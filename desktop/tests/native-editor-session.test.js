@@ -1273,6 +1273,40 @@ test('links are joined before the save: revisions Writer reports as modified mea
   }
 })
 
+test('links not looked for yet: the written file tells whether to join them and write once more', async t => {
+  t.mock.method(console, 'warn', () => {})
+  const written = ['join_links', 'save', 'links_written']
+  for (const [again, order, bytes] of [
+    [false, written, 'save 1'], ['fails', written, 'save 1'],
+    [true, [...written, 'join_links', 'selected_text', 'save', 'cut_links_again', 'selected_text'], 'save 2'],
+    ['second-save-fails', [...written, 'join_links', 'selected_text', 'save', 'cut_links_again'], null]]) {
+    const { session } = opened(), calls = []
+    session.run = await fs.mkdtemp(path.join(os.tmpdir(), 'awd-join-links-'))
+    let saves = 0
+    session.unoCall = async (action, params) => {
+      if (action === 'view') return { mode: 'all' }
+      calls.push(action)
+      if (action === 'join_links') return saves ? { joined: 1 } : { joined: 0, ask: true }
+      if (action !== 'links_written') return { success: true }
+      assert.equal(await fs.readFile(params.path, 'utf8'), 'save 1')
+      if (again === 'fails') throw Error('no reading')
+      return { again: !!again }
+    }
+    session.engine.call = async (action, params) => {
+      calls.push(action)
+      if (action === 'save') await fs.writeFile(params.path, 'save ' + ++saves)
+      if (saves === 2 && again === 'second-save-fails' && action === 'save') throw Error('no saving')
+      return { success: true }
+    }
+    try {
+      if (bytes) assert.equal(Buffer.from((await session.execute('export_document')).bytes).toString(), bytes)
+      else await assert.rejects(session.execute('export_document'), /no saving/)
+      assert.deepEqual(calls.slice(0, order.length), order, String(again))
+      assert.equal(saves, order.filter(x => x === 'save').length)
+    } finally { await fs.rm(session.run, { recursive: true, force: true }) }
+  }
+})
+
 test('typing and an AI edit that arrive while a save runs wait until the links are put back, also when writing fails', async () => {
   for (const fails of [false, true]) {
     const { session } = opened(), order = []

@@ -6115,7 +6115,7 @@ const REDLINE_DISPLAY_NONE = 0, REDLINE_DISPLAY_ALL = 2;
 // 判；读不回来就不敢派发（那等于蒙着切），宁可如实报失败。
 function applyShowChanges(on) {
   let err = null;
-  if (!on && isWriterDoc() && readShowChanges() === true) { beforeLinksAreCut(); linkStateOf().cut = true; }
+  if (!on && isWriterDoc() && readShowChanges() === true) { beforeLinksAreCut(); Object.assign(linkStateOf(), { cut: true, clean: null }); }
   try { xModel.setPropertyValue('RedlineDisplayType', shortAny(on ? REDLINE_DISPLAY_ALL : REDLINE_DISPLAY_NONE)); }
   catch (e) { err = errStr(e); }
   if (readShowChanges() === !!on) return null;
@@ -6127,7 +6127,7 @@ function applyShowChangesInMargin(on) {
   const current = readShowChangesInMargin();
   if (current === !!on || (current === null && !on)) return null;
   if (current === null) return 'ShowChangesInMargin 不受支持';
-  if (isWriterDoc()) { if (on) beforeLinksAreCut(); linkStateOf().cut = true; } // deletions in the margin are out of the model too
+  if (isWriterDoc()) { if (on) beforeLinksAreCut(); Object.assign(linkStateOf(), { cut: true, clean: null }); } // deletions in the margin are out of the model too
   try { ctrl.getViewSettings().setPropertyValue('ShowChangesInMargin', !!on); }
   catch (e) { return errStr(e); }
   return readShowChangesInMargin() === !!on ? null : 'ShowChangesInMargin 未生效';
@@ -6184,6 +6184,7 @@ function rememberInlineUndo() {
 }
 // One undo or redo step through `run` (the UndoManager, or Writer's own command).
 function undoStep(um, kind, run) {
+  linkState.clean = null; // links in pieces may come back (dev-board#2881)
   noteRedlinesMayHaveBeenRemoved();
   const other = kind === 'undo' ? 'redo' : 'undo';
   try { pruneInlineUndo(um); } catch (e) {}
@@ -6433,10 +6434,15 @@ function repairMoveRangeBookmarks() {
 // deleted or something came between them, nobody can say where the border is, not even after an undo: all links to that
 // address are then left alone and saved the way the engine does it (lost).
 const LINK_PROPS = ['HyperLinkURL', 'HyperLinkName', 'HyperLinkTarget'];
+// What one save may spend on links in all: looking, joining and cutting again. Links it has no time for are written as
+// the engine writes them. Typing waits meanwhile.
+const LINK_SAVE_LIMIT_MS = 500;
+const LINK_PACE_MS = 2; // to set one link, until it is measured
+const LINK_ASK_BYTES = 4 << 20;
 const LINK_MAKING_ACTION = /link|paste|stream_insert|insert_under_heading|replace|markdown|restore/;
-const linkState = { model: null, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [], lost: new Set() };
+const linkState = { model: null, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [], lost: new Set(), pace: LINK_PACE_MS, clean: null, changed: false, ask: false };
 function linkStateOf() {
-  if (linkState.model !== xModel) Object.assign(linkState, { model: xModel, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [], lost: new Set() });
+  if (linkState.model !== xModel) Object.assign(linkState, { model: xModel, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [], lost: new Set(), pace: LINK_PACE_MS, clean: null, changed: false, ask: false });
   return linkState;
 }
 // Every text of the document: body, table cells (nested and in headers too), headers, footers, notes, frames, text boxes.
@@ -6460,6 +6466,8 @@ function forEachStory(fn) {
   });
   const styles = xModel.getStyleFamilies().getByName('PageStyles');
   each(styles, function (style) {
+    // Not in this document; reading more of it would add it and mark the document as changed.
+    if (style.getPropertyValue('IsPhysical') !== true) return;
     for (const part of ['Header', 'Footer']) {
       if (style.getPropertyValue(part + 'IsOn') !== true) continue;
       const texts = [part + 'Text'];
@@ -6478,36 +6486,75 @@ function forEachStory(fn) {
 // engine nests the tags wrongly and the file does not open again. marked: a bookmark starts or ends before this piece.
 // Only paragraphs that hold a link are enumerated (getPropertyState asks a whole paragraph at once): the engine never
 // gives back what an enumerated paragraph costs. It must be asked on a text cursor; on a paragraph it breaks the engine.
-function forEachLinkRun(fn) {
+// A stretch of text without any link is passed in one step (over 1000 paragraphs the engine does not say, which counts as
+// linked). fn also gets the number of the run in its paragraph. look, for a save: only paragraphs with a tracked change;
+// look.late() is called often, true ends the look, a paragraph is given to fn whole or not at all; look.found is set by fn;
+// look.clean is where to start, and afterwards where the first paragraph is that was found or not reached.
+// False if it was ended early.
+function forEachLinkRun(fn, look) {
   const NO_LINK = 1; // com.sun.star.beans.PropertyState.DEFAULT_VALUE: no link anywhere in the range
+  const linked = function (cur) {
+    const state = cur.getPropertyState('HyperLinkURL');
+    return Number(state && state.value != null ? state.value : state) !== NO_LINK;
+  };
+  const late = look && look.late, from = look && look.clean;
+  let complete = true, story = -1, stop = null;
   forEachStory(function (text) {
+    story++;
+    if (!complete || (from && story < from.story)) return;
     const cur = text.createTextCursor();
     cur.gotoStart(false);
-    let more = true;
+    if (from && story === from.story) cur.gotoRange(from.at, false);
+    let more = true, near = 0, single = 0; // so many short stretches, or single paragraphs, before the next longer one
     while (more) {
+      if (late && late()) { complete = false; stop = stop || { story: story, at: cur.getStart() }; break; }
+      if (!single) {
+        cur.goRight(near ? 800 : 32000, true);
+        cur.gotoEndOfParagraph(true);
+        if (linked(cur)) {
+          cur.collapseToStart();
+          if (near) single = 8; else near = 41;
+        } else {
+          cur.collapseToEnd();
+          more = cur.gotoNextParagraph(false);
+        }
+        if (near) near--;
+        continue;
+      }
+      single--;
       cur.gotoEndOfParagraph(true);
-      const state = cur.getPropertyState('HyperLinkURL');
-      const linked = Number(state && state.value != null ? state.value : state) !== NO_LINK;
-      const paras = linked ? cur.createEnumeration() : null;
+      const paras = linked(cur) ? cur.createEnumeration() : null;
       const para = paras && paras.hasMoreElements() ? paras.nextElement() : null;
       cur.collapseToEnd();
       more = cur.gotoNextParagraph(false);
-      if (para && para.supportsService('com.sun.star.text.Paragraph')) linkRunsOf(para, fn);
+      if (para && para.supportsService('com.sun.star.text.Paragraph') && !linkRunsOf(para, fn, late)) complete = false;
+      if (look && !stop && (look.found || !complete)) stop = { story: story, at: para.getStart() };
       releaseUno(para, paras);
+      if (!complete) break;
     }
     releaseUno(cur);
   });
+  if (look) look.clean = stop;
+  return complete;
 }
-function linkRunsOf(para, fn) {
+function linkRunsOf(para, fn, late) {
+  const portions = para.createEnumeration(), all = [];
+  let stop = false, found = false;
+  while (!stop && portions.hasMoreElements()) {
+    const portion = portions.nextElement(), type = String(portion.getPropertyValue('TextPortionType'));
+    all.push([portion, type]);
+    if (type === 'Redline') found = true;
+    stop = !!late && late();
+  }
+  releaseUno(portions);
+  if (stop || (late && !found)) { for (const one of all) releaseUno(one[0]); return !stop; }
   let key = '', pieces = [], edges = [], struck = 0, follows = false, lead = false, broken = false, marked = false, between = false;
   const runs = [];
   const flush = function () {
     if (pieces.length) { runs.push({ pieces: pieces, follows: follows, crowded: false }); follows = true; }
     key = ''; pieces = [];
   };
-  const portions = para.createEnumeration();
-  while (portions.hasMoreElements()) {
-    const portion = portions.nextElement(), type = String(portion.getPropertyValue('TextPortionType'));
+  for (const [portion, type] of all) {
     if (type === 'Redline') {
       const kind = String(portion.getPropertyValue('RedlineType'));
       if (kind === 'Delete') struck += portion.getPropertyValue('IsStart') === true ? 1 : -1;
@@ -6536,23 +6583,25 @@ function linkRunsOf(para, fn) {
     releaseUno(portion);
   }
   flush();
-  releaseUno(portions);
-  for (const run of runs) { fn(run.pieces, run.follows, run.crowded); for (const p of run.pieces) releaseUno.apply(null, [p.range, p.tail].concat(p.inner)); }
+  runs.forEach(function (run, i) { fn(run.pieces, run.follows, run.crowded, i); for (const p of run.pieces) releaseUno.apply(null, [p.range, p.tail].concat(p.inner)); });
+  return true;
 }
-// Which borders can still be trusted?
-function checkSeams() {
+// Which borders can still be trusted? False if there was no time to ask all of them.
+function checkSeams(late) {
   for (const seam of linkState.seams) {
+    if (late && late()) return false;
     const text = seam.left.getText();
     if (seam.left.isCollapsed() || seam.right.isCollapsed() || text.compareRegionStarts(seam.left.getEnd(), seam.right) !== 0
       || seam.left.getString() + seam.right.getString() !== seam.text) linkState.lost.add(seam.key);
   }
+  return true;
 }
 function linkKeyOf(range) {
   return JSON.stringify(LINK_PROPS.map(function (name) { return String(range.getPropertyValue(name) || ''); }));
 }
 // The seams between these pieces: indexes i with a seam between piece i-1 and piece i. null: hands off these links. A
 // tab or a change of formatting inside one link can look like a seam too; with a field or bookmark in it, cutting there loses text.
-function seamsIn(pieces) {
+function seamsIn(pieces, late) {
   const found = new Set(), key = JSON.stringify(pieces[0].values);
   if (linkState.lost.has(key)) return null;
   const seams = linkState.seams.filter(function (seam) { return seam.key === key; });
@@ -6561,6 +6610,7 @@ function seamsIn(pieces) {
   const last = pieces[pieces.length - 1].range.getEnd();
   const mixed = pieces[0].lead || pieces.some(function (p, i) { return p.tail || (i > 0 && p.marked); });
   for (const seam of seams) {
+    if (late && late()) return null;
     try {
       if (text.compareRegionStarts(starts[0], seam.right.getEnd()) < 0 || text.compareRegionStarts(seam.left.getStart(), last) < 0) continue;
       const i = starts.findIndex(function (at) { return text.compareRegionStarts(at, seam.right) === 0; });
@@ -6639,37 +6689,81 @@ function hasTouchingLinks(xml) {
   }
   return false;
 }
+// Does a tracked change begin or end inside a link or right behind one? Only there can a link be in pieces that
+// joinSplitLinks() would join. A link that is a field counts as changed.
+function hasChangedLinks(xml) {
+  const token = /(<w:hyperlink[\s>])|(<\/w:hyperlink>)|(<\/?w:(?:ins|del|moveFrom|moveTo)[\s>])|(<\/w:p>)|<w:(?:t|delText)(?:\s[^>]*)?>[^<]|(\bHYPERLINK\s)/g;
+  let near = false, inside = false;
+  for (let m; (m = token.exec(xml));) {
+    if (m[5] || (m[3] && near)) return true;
+    if (m[1] || m[2]) { near = true; inside = !!m[1]; }
+    else if (!m[3] && (m[4] || !inside)) near = false;
+  }
+  return false;
+}
+// The same, asked of the file that was just written: a few milliseconds, where asking the engine takes 1 for each link.
+function writtenLinksChanged(chunks) {
+  const url = 'file:///tmp/ai_export_links.docx', sfa = css.ucb.SimpleFileAccess.create(context);
+  const all = [];
+  for (const c of chunks) for (let i = 0; i < c.length; i++) all.push(c[i] << 24 >> 24);
+  const stream = css.io.SequenceInputStream.createStreamFromSequence(context, all);
+  try {
+    if (sfa.exists(url)) sfa.kill(url);
+    sfa.writeFile(url, stream);
+    const names = Array.from(css.packages.zip.ZipFileAccess.createWithURL(context, url).getElementNames()).map(String);
+    return names.some(function (name) { return LINK_PARTS.test(name) && hasChangedLinks(zipEntryByteString(url, name)); });
+  } finally {
+    try { stream.closeInput(); } catch (e) {}
+    try { sfa.kill(url); } catch (e) {}
+  }
+}
+const LINK_PARTS = /^word\/(document|header|footer|footnotes|endnotes)[^/]*\.xml$/;
 // The parts of a docx that hold text, unpacked by the browser (off this thread's hands), one after the other.
-async function docxHasTouchingLinks(u8) {
+async function docxLinks(u8) {
+  const found = { touching: false, changed: false };
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   let end = -1;
   for (let i = u8.length - 22; i >= 0 && i >= u8.length - 65557; i--) if (dv.getUint32(i, true) === 0x06054b50) { end = i; break; }
-  if (end < 0) return true;
+  if (end < 0) return { touching: true, changed: true };
   for (let i = 0, p = dv.getUint32(end + 16, true); i < dv.getUint16(end + 10, true); i++) {
     const nameLen = dv.getUint16(p + 28, true), name = String.fromCharCode.apply(null, u8.subarray(p + 46, p + 46 + nameLen));
     const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), local = dv.getUint32(p + 42, true);
     p += 46 + nameLen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
-    if (!/^word\/(document|header|footer|footnotes|endnotes)[^/]*\.xml$/.test(name)) continue;
+    if (!LINK_PARTS.test(name)) continue;
     const from = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
     const packed = new Blob([u8.subarray(from, from + size)]);
-    if (hasTouchingLinks(await new Response(method ? packed.stream().pipeThrough(new DecompressionStream('deflate-raw')) : packed.stream()).text())) return true;
+    const xml = await new Response(method ? packed.stream().pipeThrough(new DecompressionStream('deflate-raw')) : packed.stream()).text();
+    found.touching = found.touching || hasTouchingLinks(xml);
+    found.changed = found.changed || hasChangedLinks(xml);
+    if (found.touching && found.changed) break;
   }
-  return false;
+  return found;
 }
 function watchLinksOf(u8, ext) {
   if (!isWriterDoc()) return;
   const model = xModel, st = linkStateOf();
   st.pending = true;
-  const settle = function (touching) {
+  const settle = function (found) {
     if (linkState.model !== model || xModel !== model || !st.pending) return;
     try {
-      st.touching = touching;
-      if (!touching) st.seams = [];
+      st.touching = found.touching;
+      if (found.changed) st.changed = true;
+      if (!found.touching) st.seams = [];
       else if (st.pending !== 'noted') noteLinkSeams(true);
     } catch (e) { log('noteLinkSeams: ' + errStr(e)); }
     st.pending = false;
   };
-  (ext === 'docx' ? docxHasTouchingLinks(u8) : Promise.resolve(true)).then(settle, function (e) { log('docxHasTouchingLinks: ' + errStr(e)); settle(true); });
+  (ext === 'docx' ? docxLinks(u8) : Promise.resolve({ touching: true })).then(settle, function (e) { log('docxLinks: ' + errStr(e)); settle({ touching: true }); });
+}
+// joinSplitLinks() left the question open. If there are links to join, the file is written once more, once for each
+// document: from then on joinSplitLinks() looks before the first writing. A large file is not unpacked for this.
+function linksToJoin(chunks, size) {
+  const st = linkState;
+  if (st.model !== xModel || !st.ask) return false;
+  st.ask = false;
+  try { st.changed = size > LINK_ASK_BYTES || writtenLinksChanged(chunks); } catch (e) { st.changed = true; log('writtenLinksChanged: ' + errStr(e)); }
+  if (!st.changed && !st.pending) st.cut = false;
+  return st.changed;
 }
 function setLinks(links) {
   const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked();
@@ -6683,15 +6777,25 @@ function setLinks(links) {
 }
 // Only the link itself is set again: no revision, no undo step, not a change of the document (the caller puts the
 // modified flag back). If anything fails the file is saved as it is. Returns what puts the links back as they were.
+// It ends early when what is left of the limit is needed to join what was found and to cut it again; cutting again is never
+// left out. The links of one paragraph are joined all or not at all.
 function joinSplitLinks() {
   const st = linkStateOf();
-  if (st.unsure || (!st.cut && !st.touching) || countRedlines() === 0) return;
-  const t0 = performance.now(), joins = [], before = [];
+  st.ask = false;
+  if (st.unsure || (!st.cut && !st.touching) || !hasAnyRedline()) return;
+  if (!st.changed) { st.ask = true; return; }
+  const t0 = performance.now(), joins = [];
+  const groups = []; // one for each paragraph
+  let before = [], group = null, sets = 0;
+  // pace: milliseconds to set one link, as measured in this document
+  const late = function () { return performance.now() - t0 + sets * st.pace > LINK_SAVE_LIMIT_MS; };
   const rangeOf = function (first, last) {
     const range = first.range.getText().createTextCursorByRange(first.range);
     range.gotoRange(last.tail || last.range.getEnd(), true);
     return range;
   };
+  const size = function (g) { return g.joins.length + g.was.length; };
+  const add = function (first, last) { group.joins.push({ range: rangeOf(first, last), values: first.values, group: group }); };
   const linkAt = function (cur) { return String(cur.getPropertyValue('HyperLinkURL') || '') !== ''; };
   // Remembers the links as they are now: one ends where a position has no link. False if there is a link without any text,
   // which a deletion that was accepted leaves behind: joining removes it, and nobody can put it back. There the position
@@ -6716,19 +6820,18 @@ function joinSplitLinks() {
       }
       const range = text.createTextCursorByRange(from);
       range.gotoRange(at, true);
-      links.push({ range: range, values: part[0].values });
+      links.push({ range: range, values: part[0].values, group: group });
       from = at;
     }
     releaseUno.apply(null, [cur, whole, first].concat(starts));
-    if (known) for (const link of links) before.push(link);
+    if (known) for (const link of links) group.was.push(link);
     return known;
   };
-  checkSeams();
-  forEachLinkRun(function (pieces, follows, crowded) {
+  const joinRun = function (pieces, follows, crowded) {
     // Joined, this link would take the note or field behind it in and touch the next link, which would then lose text.
     if (crowded) return;
     if (pieces.some(function (p) { return p.broken; }) || !pieces.some(function (p, i) { return i > 0 && p.edges.length; })) return;
-    const seams = seamsIn(pieces);
+    const seams = seamsIn(pieces, late);
     if (!seams) return;
     let from = 0;
     for (let i = 1; i <= pieces.length; i++) {
@@ -6739,24 +6842,64 @@ function joinSplitLinks() {
         // begins or ends inside it. Written piece by piece, all of its text stays a link; with a comment, note or field
         // in it that would only cut it once more.
         if (part.some(function (p, k) { return k > 0 && p.edges.length; }) && !part.some(function (p) { return p.lead || p.tail; })) {
-          if (remember(part)) for (let k = from; k < i; k++) joins.push({ range: rangeOf(pieces[k], pieces[k]), values: pieces[0].values });
+          if (remember(part)) for (let k = from; k < i; k++) add(pieces[k], pieces[k]);
         }
       } else if (!part[0].lead && part.some(function (p, k) { return k > 0 && p.edges.indexOf('Delete') >= 0; })) {
-        if (remember(part)) joins.push({ range: rangeOf(pieces[from], pieces[i - 1]), values: pieces[0].values });
+        if (remember(part)) add(pieces[from], pieces[i - 1]);
       }
       from = i;
     }
-  });
+  };
+  // Nothing new is cut before deletions are hidden again (or a step is undone): the beginning of the document without
+  // any link in pieces is not looked at twice.
+  const look = { late: late, clean: st.touching || st.pending ? null : st.clean, found: false };
+  let complete = checkSeams(late) && forEachLinkRun(function (pieces, follows, crowded, index) {
+    if (index === 0) group = { joins: [], was: [], left: false }, groups.push(group);
+    if (group.left) return;
+    const known = size(group);
+    joinRun(pieces, follows, crowded);
+    sets += size(group) - known;
+    if (late()) { sets -= size(group); group.left = true; }
+    if (group.left || pieces.length > 1) look.found = true;
+  }, look);
+  st.clean = look.clean;
+  for (const g of groups) if (g.left) { complete = false; for (const link of g.joins.concat(g.was)) releaseUno(link.range); } else joins.push.apply(joins, g.joins);
+  // Nothing joined for lack of time: one slow moment must not count for the rest of the session.
+  const slow = function () { st.pace = Math.max(LINK_PACE_MS, st.pace / 2); };
   if (!joins.length) {
-    if (!st.pending) st.cut = false; // still unknown which touching links are real: look again at the next save
+    if (!complete) slow();
+    // Still unknown which touching links are real, or not seen to the end: look again at the next save.
+    if (!st.pending && complete) st.cut = false;
     return;
   }
+  before = [].concat.apply([], groups.map(function (g) { return g.left ? [] : g.was; }));
   // Fails twice: this document is not joined any more.
   const back = function () {
-    try { setLinks(before); } catch (e) { const known = st.unsure; st.unsure = true; setLinks(before); st.unsure = known; }
+    const t = performance.now();
+    try { setLinks(before); st.pace = Math.max(st.pace, (performance.now() - t) / before.length); } catch (e) { const known = st.unsure; st.unsure = true; setLinks(before); st.unsure = known; }
   };
-  try { setLinks(joins); } catch (e) { back(); throw e; }
-  log('存盘前并回链接 / links joined before saving: ' + joins.length + ' (' + Math.round(performance.now() - t0) + 'ms)');
+  const t1 = performance.now(), done = new Set();
+  let set = 0, cuts = 0;
+  const inTime = function* () {
+    for (const join of joins) {
+      if (!done.has(join.group)) {
+        if (set) st.pace = (performance.now() - t1) / set;
+        if (performance.now() - t0 + (cuts + size(join.group)) * st.pace > LINK_SAVE_LIMIT_MS) return;
+        done.add(join.group);
+        cuts += join.group.was.length;
+      }
+      set++;
+      yield join;
+    }
+  };
+  try { setLinks(inTime()); } catch (e) { back(); throw e; }
+  if (set) st.pace = (performance.now() - t1) / set;
+  else slow();
+  for (const link of joins) releaseUno(link.range);
+  for (const link of before) if (!done.has(link.group)) releaseUno(link.range);
+  before = before.filter(function (link) { return done.has(link.group); });
+  log('存盘前并回链接 / links joined before saving: ' + set + (complete && set === joins.length ? '' : ', no time for the rest') + ' (' + Math.round(performance.now() - t0) + 'ms)');
+  if (!before.length) return;
   return back;
 }
 
@@ -10529,10 +10672,14 @@ const EXEC = {
     try {
       const store = function () { withoutAiAnchors(function () {
         if (ext === 'docx') repairMoveRangeBookmarks();
-        let cutLinksAgain = null;
-        if (ext === 'docx' && isWriterDoc()) { try { cutLinksAgain = withoutModifyListener(joinSplitLinks); } catch (e) { log('joinSplitLinks: ' + errStr(e)); } }
-        try { xModel.storeToURL('private:stream', props); }
-        finally { if (cutLinksAgain) { try { withoutModifyListener(cutLinksAgain); } catch (e) { log('cutLinksAgain: ' + errStr(e)); } } }
+        const write = function () {
+          let cutLinksAgain = null;
+          if (ext === 'docx' && isWriterDoc()) { try { cutLinksAgain = withoutModifyListener(joinSplitLinks); } catch (e) { log('joinSplitLinks: ' + errStr(e)); } }
+          try { xModel.storeToURL('private:stream', props); }
+          finally { if (cutLinksAgain) { try { withoutModifyListener(cutLinksAgain); } catch (e) { log('cutLinksAgain: ' + errStr(e)); } } }
+        };
+        write();
+        if (linksToJoin(chunks, total)) { chunks.length = total = 0; write(); }
       }); };
       if (revisionsHiddenInSettings) store(); else withInlineMarkupForExport(store);
     } finally {
@@ -16726,7 +16873,7 @@ function execCommand(reqId, action, params) {
   }
   INFLIGHT[reqId] = action;
   if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
-  if (isWriterDoc() && (LINK_MAKING_ACTION.test(action) || (/undo|redo/.test(action) && linkStateOf().touching))) linkStateOf().rescan = true; // dev-board#2881
+  if (isWriterDoc() && (LINK_MAKING_ACTION.test(action) || (/undo|redo/.test(action) && linkStateOf().touching))) Object.assign(linkStateOf(), { rescan: true, clean: null }); // dev-board#2881
   let result;
   try {
     const p = params || {};

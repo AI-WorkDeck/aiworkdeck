@@ -160,18 +160,22 @@ debug_portions() { const out = [], p = xModel.getText().createEnumeration().next
 debug_break_join(q) { breakJoin = !!q.on; return { success: true }; },
 debug_break_look(q) { breakLook = !!q.on; return { success: true }; },
 debug_break_store(q) { breakStore = !!q.on; return { success: true }; },
-debug_break_set(q) { breakSet = q.calls; return { success: true }; },`
+debug_break_set(q) { breakSet = q.calls; return { success: true }; },
+debug_clock(q) { tick = q.tick; ticks = 0; if (q.pace) linkState.pace = q.pace; return { success: true }; },
+debug_links() { return { success: true, looks: looks, stores: stores, ticks: ticks, changed: linkState.changed, cut: linkState.cut }; },`
 // What is selected, and what stands before it.
 const CARET = `function debugCaret() { const v = ctrl.getViewCursor(), c = v.getText().createTextCursorByRange(v.getStart()); c.gotoStart(true); return [c.getString(), v.getString()]; }`
 preflight()
-let patched = false
+let patched = false, clocked = false
 const server = await startServer({ patchServed(url, bytes) {
-  if (url === '/office_thread.js') return Buffer.from('let breakJoin = false, breakLook = false, breakStore = false, breakSet = [];\n' + CARET + '\n' + bytes.toString().replace('const EXEC = {', () => 'const EXEC = {\n' + DEBUG)
+  if (url === '/office_thread.js') return Buffer.from('let breakJoin = false, breakLook = false, breakStore = false, breakSet = [], tick = 0, ticks = 0, looks = 0, stores = 0;\n' + CARET + '\n' + bytes.toString().replace('const EXEC = {', () => 'const EXEC = {\n' + DEBUG)
+    // Every look at the clock while links are joined takes `tick` ms: the time runs out at the same place on any machine.
+    .replace(/\nfunction joinSplitLinks\(\) \{[^]*?\n\}/, m => { clocked = m.includes('performance.now()'); return m.replace(/performance\.now\(\)/g, '(performance.now() + tick * ++ticks)') })
     .replace('function joinSplitLinks() {', m => m + '\n  if (breakJoin) throw new Error("test: no joining");')
-    .replace('for (const link of links) LINK_PROPS.forEach(', m => 'const breaks = breakSet.shift(); for (const link of links) if (breaks && link !== links[0]) throw new Error("test: no setting"); else LINK_PROPS.forEach(')
-    .replace("try { xModel.storeToURL('private:stream', props); }\n        finally", m => { patched = true; return m.replace('{ ', '{ if (breakStore) throw new Error("test: no storing"); ') })
-    .replace('function forEachLinkRun(fn) {', m => m + '\n  if (breakLook) throw new Error("test: no looking");'))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_type_over","debug_state","debug_portions","debug_select","debug_caret_before","debug_break_join","debug_break_look","debug_break_store","debug_break_set"'))
+    .replace('for (const link of links) LINK_PROPS.forEach(', m => 'const breaks = breakSet.shift(); let nth = 0; for (const link of links) if (breaks && nth++) throw new Error("test: no setting"); else LINK_PROPS.forEach(')
+    .replace("try { xModel.storeToURL('private:stream', props); }\n          finally", m => { patched = true; return m.replace('{ ', '{ stores++; if (breakStore) throw new Error("test: no storing"); ') })
+    .replace('function forEachLinkRun(fn, look) {', m => m + '\n  if (look) looks++;\n  if (breakLook) throw new Error("test: no looking");'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_type_over","debug_state","debug_portions","debug_select","debug_caret_before","debug_break_join","debug_break_look","debug_break_store","debug_break_set","debug_clock","debug_links"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -323,6 +327,7 @@ try {
     ['joining and putting back once fail', [1, 1], false], ['putting back fails once', [0, 1], false],
     ['writing and putting back once fail', [0, 1], true]]) await check(name + ': the open document is as before', async () => {
     await load(await docx({ body: p(sentence('Buyer')) + p(sentence('Other')) })); await type([['Buyer', 1, 1, 'o'], ['Other', 1, 1, 'z']]); await aiRead()
+    await save() // from the second save on, links are joined before the file is written
     const before = await whole()
     await exec('debug_break_store', { on: store }); await exec('debug_break_set', { calls })
     try {
@@ -352,7 +357,43 @@ try {
     assert.equal(line, 'The <a:Buye><a:[-r-]><a:[-S-]><a:{+o+}>eller pays.')
     assert.ok(logs.some(l => l.includes('noteLinkSeams: ') && l.includes('no looking')), 'nothing in the log')
   })
-  assert.ok(patched, 'the store patch did not match')
+  // No tracked change at a link: the file that is written tells, the engine is not asked for links, nothing is written twice.
+  await check('no change at a link: written once, no look for links', async () => {
+    const before = await exec('debug_links')
+    await load(await docx({ body: p(sentence('Buyer') + run(' Then') + del('x') + ins('y')) + p(run('more') + ins('z')) }))
+    await type([['more', 1, 1, 'u']])
+    for (let i = 0; i < 3; i++) { await aiRead(); assert.equal((await lines()).length, 1) }
+    const after = await exec('debug_links')
+    assert.deepEqual([after.looks - before.looks, after.stores - before.stores, after.changed, after.cut], [0, 3, false, false])
+    await type([['Buyer', 1, 1, 'o']]); await aiRead() // the first change at a link: written twice, once
+    for (let i = 0; i < 2; i++) assert.match((await lines())[0], /^The <a:B\[-u-\]\{\+o\+\}yer now> pays/)
+    const last = await exec('debug_links')
+    assert.deepEqual([last.looks - after.looks, last.stores - after.stores, last.changed], [2, 3, true])
+  })
+  // Out of time at any point: what was joined is cut again, no letter loses its link, and the next save joins them all.
+  await check('out of time half way: some links are joined, the open document stays as it is', async () => {
+    const words = [...'ABCDEFGH'].map(c => c + 'uyer'), counts = [], whole8 = words.map(w => `The <a:${w[0]}[-u-]{+o+}yer now> pays.`)
+    await load(await docx({ body: words.map(w => p(sentence(w))).join('') })); await type(words.map(w => [w, 1, 1, 'o'])); await aiRead()
+    assert.deepEqual(await lines(), whole8)
+    const before = await whole(), plain = linked((await linkLines((await raw()).bytes)).lines)
+    for (const tick of [600, 60, 40, 30, 25, 20, 16, 13, 10, 8, 6, 5, 4, 3, 2]) {
+      const known = logs.length
+      await exec('debug_clock', { tick })
+      let got
+      try { got = await lines() } finally { await exec('debug_clock', { tick: 0 }) }
+      counts.push(got.filter((l, i) => l === whole8[i]).length)
+      linked(got).forEach((l, n) => { assert.equal(l.map(c => c[0]).join(''), plain[n].map(c => c[0]).join('')); l.forEach(([, on], k) => assert.ok(on || !plain[n][k][1], 'a letter lost its link: ' + got[n])) })
+      if (counts.at(-1) < 8) assert.ok(!logs.slice(known).some(l => /joined before saving: \d+ \(/.test(l)), 'the log says all were joined')
+      assert.deepEqual(await whole(), before, 'a trace in the open document, tick ' + tick)
+    }
+    console.log('     joined of 8: ' + counts)
+    assert.equal(counts[0], 0); assert.ok(counts.some(n => n > 0 && n < 8), 'never stopped half way: ' + counts)
+    assert.deepEqual(await lines(), whole8, 'with time again all are joined')
+    await exec('debug_clock', { tick: 0, pace: 5000 }) // the computer stood still while a link was set
+    for (let i = 0; i < 9; i++) await save()
+    assert.deepEqual(await lines(), whole8, 'one slow moment counts for ever')
+  })
+  assert.ok(patched && clocked, 'a patch did not match')
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')
 process.exit(failed ? 1 : 0)

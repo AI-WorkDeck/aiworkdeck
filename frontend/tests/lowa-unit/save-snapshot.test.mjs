@@ -19,7 +19,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
       } },
       withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, isWriterDoc: () => true,
       // dev-board#2881: before the bytes are written; an error there never stops the save.
-      withoutModifyListener: fn => fn(), joinSplitLinks() { events.push('join'); throw Error('cannot join') }, errStr: String, layoutHidesChanges: () => false,
+      withoutModifyListener: fn => fn(), joinSplitLinks() { events.push('join'); throw Error('cannot join') }, linksToJoin: () => false, errStr: String, layoutHidesChanges: () => false,
       post: (cmd, payload) => events.push({ cmd, ...payload }), standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 's', editGen: 0 }),
     }
@@ -38,7 +38,7 @@ test('a docx saved from the Final view is stored as it is, and the result says t
       IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (key, value) => ({ name: key, value }), post() {},
       xModel: { isModified: () => true, storeToURL(_url, props) { props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1])) } },
-      withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, withoutModifyListener: fn => fn(), joinSplitLinks() {}, log() {},
+      withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, withoutModifyListener: fn => fn(), joinSplitLinks() {}, linksToJoin: () => false, log() {},
       isWriterDoc: () => true, layoutHidesChanges: () => hidden, standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 'doc-session', editGen: 0 }),
     }

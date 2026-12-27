@@ -14,8 +14,14 @@ import time
 import zipfile
 
 LINK_PROPS = ('HyperLinkURL', 'HyperLinkName', 'HyperLinkTarget')
-# Neither opening nor saving may wait longer for the links; the session gives up a call after 45 s.
+# Opening may not wait longer for the links; the session gives up a call after 45 s.
 BUDGET_SECONDS = 10
+# What one save may spend on links in all: looking, joining and cutting again. Links it has no time for are written as
+# Writer writes them. Typing waits meanwhile.
+SAVE_SECONDS = 1
+# Up to so many paragraphs with links, found in that time, are looked at one by one; otherwise every tracked change is.
+FEW_PARAGRAPHS, FIND_SECONDS = 40, 0.3
+PACE_SECONDS = 0.01  # to join one link and to cut it again, until it is measured
 TEXT_PARTS = re.compile(r'word/(document|header|footer|footnotes|endnotes)[^/]*\.xml$')
 TOKEN = re.compile(r'<w:hyperlink[\s>]|</w:(?:hyperlink|fldSimple|p)>|<w:(?:t|delText)(?:\s[^>]*)?>[^<]'
                    r'|<w:(?:tab|br|cr|sym|drawing|pict|object|footnoteReference|endnoteReference)[\s/>]'
@@ -35,20 +41,60 @@ def has_touching_links(path):
     return False
 
 
+CHANGE = re.compile(r'(<w:hyperlink[\s>])|(</w:hyperlink>)|(</?w:(?:ins|del|moveFrom|moveTo)[\s>])'
+                    r'|(</w:p>|<w:(?:t|delText)(?:\s[^>]*)?>[^<])|(\bHYPERLINK\s)')
+
+
+def has_changed_links(path):
+    """Does a tracked change begin or end inside a link or right behind one in this docx? Only there can a link be in
+    pieces that join() would join. A link that is a field counts as changed."""
+    with zipfile.ZipFile(path) as source:
+        for name in filter(TEXT_PARTS.match, source.namelist()):
+            near = False
+            for start, end, change, other, field in CHANGE.findall(source.read(name).decode('utf-8', 'replace')):
+                if field or (change and near):
+                    return True
+                if start or end:
+                    near, inside_link = True, bool(start)
+                elif other and near and (other == '</w:p>' or not inside_link):
+                    near = False
+    return False
+
+
 def link_of(range):
     return tuple(str(range.getPropertyValue(name) or '') for name in LINK_PROPS)
 
 
-def linked_paragraphs(text):
-    """A cursor over each paragraph with a link in it. One cursor for the whole text: every UNO object that crosses
-    the process border costs about 0.5 ms, a call on a known one 0.1 ms."""
+def has_link(cursor):
+    """Is there a link anywhere in the cursor? Must be asked on a text cursor. Over 1000 text nodes Writer always says
+    no, so many lines count as yes; a table cell is one line and up to 7 nodes."""
+    return cursor.getPropertyState('HyperLinkURL').value != 'DEFAULT_VALUE' or cursor.getString().count('\n') > 140
+
+
+def linked_paragraphs(text, steps=True):
+    """A cursor over each paragraph with a link in it, None now and then in between. One cursor for the whole text:
+    every UNO object that crosses the process border costs about 0.5 ms, a call on a known one 0.1 ms. Text without any
+    link is passed in long steps; not for the seams, because with changes hidden a step may hold more than it shows."""
     cursor = text.createTextCursor()
     cursor.gotoStart(False)
-    more = True
+    more, near, single = True, 0, 0 if steps else float('inf')  # so many short steps, or single paragraphs, before the next longer one
     while more:
-        cursor.gotoEndOfParagraph(True)
-        # Asks the whole paragraph at once; must be asked on a text cursor.
-        yield cursor if cursor.getPropertyState('HyperLinkURL').value != 'DEFAULT_VALUE' else None
+        if single:
+            single -= 1
+            cursor.gotoEndOfParagraph(True)
+            yield cursor if has_link(cursor) else None
+        else:
+            yield None
+            cursor.goRight(800 if near else 14000, True)
+            cursor.gotoEndOfParagraph(True)
+            linked, short, near = has_link(cursor), near > 0, max(near - 1, 0)
+            if linked:
+                cursor.collapseToStart()
+                if short:
+                    single = 8
+                else:
+                    near = 40
+                continue
         cursor.collapseToEnd()
         more = cursor.gotoNextParagraph(False)
 
@@ -75,6 +121,8 @@ def stories(model):
     styles = model.getStyleFamilies().getByName('PageStyles')
     for index in range(styles.getCount()):
         style = styles.getByIndex(index)
+        if not style.getPropertyValue('IsPhysical'):
+            continue  # not in this document; reading more of it would add it and mark the document as changed
         for part in ('Header', 'Footer'):
             if style.getPropertyValue(part + 'IsOn'):
                 for side in ('', 'Left', 'First'):
@@ -175,6 +223,42 @@ def paragraph_of(range):
     return cursor
 
 
+PLAIN_PORTIONS = 'Text', 'Redline', 'Annotation', 'Bookmark', 'SoftPageBreak'
+
+
+def changes_of(model):
+    """Every tracked change: its kind, its ends (name, position), and whether a note or field was deleted at that end."""
+    changes = model.getRedlines().createEnumeration()
+    while changes.hasMoreElements():
+        change = changes.nextElement()
+        ends = ((name, change.getPropertyValue(name)) for name in ('RedlineStart', 'RedlineEnd'))
+        yield change.getPropertyValue('RedlineType'), ends, lambda name, change=change: deletes_a_mark(change, name)
+
+
+def changes_in(paragraph):
+    """The same for the changes in a cursor over one paragraph; an end that lies outside it is left out."""
+    found, deletion, mark = [], None, []
+    portions = paragraph.createEnumeration().nextElement().createEnumeration()
+    while portions.hasMoreElements():
+        portion = portions.nextElement()
+        kind = portion.getPropertyValue('TextPortionType')
+        if kind == 'Redline':
+            change, starts = portion.getPropertyValue('RedlineType'), portion.getPropertyValue('IsStart')
+            end = ('RedlineStart' if starts else 'RedlineEnd', portion.getStart())
+            if starts or change != 'Delete':
+                found.append((change, [end], []))
+            elif deletion:
+                deletion[1].append(end)
+            else:  # it began in a paragraph before this one
+                found.append((change, [end], mark))
+            if change == 'Delete':
+                deletion = found[-1] if starts else None
+                mark = []
+        elif kind not in PLAIN_PORTIONS:
+            (deletion[2] if deletion else mark).append(kind)
+    return [(change, ends, lambda name, marks=marks: bool(marks)) for change, ends, marks in found]
+
+
 def deletes_a_mark(change, name):
     """Was a note, field or other object deleted with the text, in the paragraph where this change starts (ends)?"""
     start, end = change.getPropertyValue('RedlineStart'), change.getPropertyValue('RedlineEnd')
@@ -191,8 +275,7 @@ def deletes_a_mark(change, name):
         cursor.gotoRange(end, True)
     portions = cursor.createEnumeration().nextElement().createEnumeration()
     while portions.hasMoreElements():
-        if portions.nextElement().getPropertyValue('TextPortionType') not in (
-                'Text', 'Redline', 'Annotation', 'Bookmark', 'SoftPageBreak'):
+        if portions.nextElement().getPropertyValue('TextPortionType') not in PLAIN_PORTIONS:
             return True
     return False
 
@@ -276,7 +359,10 @@ class NativeLinks:
         # cut: deletions were hidden since the last join. touching: links stand side by side in this document.
         # lost: links with a border that can no longer be trusted.
         self.model, self.seams, self.lost, self.unsure, self.cut, self.touching = model, [], set(), False, False, False
+        self.changed = False  # a file written before had a tracked change at a link
         self.before = []  # ([cursors], link) as they were before join()
+        self.joined = 0, 0  # links joined for this save, seconds it took
+        self.pace = PACE_SECONDS  # as measured in this document
 
     def _remember(self, at):
         seam = Seam(at)
@@ -292,10 +378,11 @@ class NativeLinks:
         """Nothing was hidden yet in this document: every border between two pieces may be a seam."""
         self._reset(model)
         self.unsure = True  # until the look is complete nothing may be joined
+        self.changed = has_changed_links(path)
         deadline = time.monotonic() + BUDGET_SECONDS
         self.touching = has_touching_links(path)
         for text in stories(model) if self.touching else ():
-            for paragraph in linked_paragraphs(text):
+            for paragraph in linked_paragraphs(text, steps=False):
                 if time.monotonic() > deadline:
                     return dict(success=True, unsure=True)
                 for pieces, _, _ in link_runs(paragraph) if paragraph else ():
@@ -389,7 +476,7 @@ class NativeLinks:
         if marks and not touches:
             right.collapseToEnd()
             right.goRight(8, True)  # another link behind a few notes, too
-            touches = right.getPropertyState('HyperLinkURL').value != 'DEFAULT_VALUE'
+            touches = has_link(right)
         return whole, link, touches or not sure or link in self.lost or self._seam_in(text, whole, link)
 
     def _seam_in(self, text, whole, link):
@@ -410,31 +497,96 @@ class NativeLinks:
             self.unsure = True
         if self.unsure or not (self.cut or self.touching):
             return dict(success=True, joined=0, unsure=self.unsure)
-        deadline, joins, complete = time.monotonic() + BUDGET_SECONDS, [], True
+        if not self.changed:
+            return dict(success=True, joined=0, ask=True)
+        start, joins = time.monotonic(), []  # joins: a list for each paragraph or link, joined all or not at all
+        # Keeps the time that so many links take to be joined and cut again.
+        late = lambda links: time.monotonic() - start + links * self.pace > SAVE_SECONDS
+        size = lambda groups: sum(map(len, groups))
         self.lost.update(seam.link for seam in self.seams if seam.lost())
+        paragraphs = self._few_linked(model)
+        changes = changes_of(model) if paragraphs is None else (
+            change for paragraph in paragraphs for change in changes_in(paragraph))
+        complete = self._look_at_changes(model, changes, lambda: late(size(joins)), joins)
+        ready, found = [], time.monotonic()
+        for group in filter(None, joins):
+            if late(size(ready) + len(group)):
+                complete = False
+                break
+            ready.append([(cursors, link, pieces) for part, link, cursors in group for pieces in [links_in(part)] if pieces])
+        joined, known = 0, time.monotonic()
+
+        def spans():
+            nonlocal joined, complete
+            for group in ready:
+                if joined:
+                    self.pace = max(self.pace, 2 * (time.monotonic() - known) / joined)
+                if late(joined + len(group)):
+                    complete = False
+                    return
+                self.before += [(pieces, link) for _, link, pieces in group]
+                for cursors, link, _ in group:
+                    joined += 1
+                    yield cursors, link
+        if any(ready):
+            try:
+                self._set(model, spans())
+            except Exception:
+                self.cut_again(model)
+                raise
+            self.joined = joined, time.monotonic() - found
+        if not (joined or complete):  # one slow moment must not count for the rest of the session
+            self.pace = max(PACE_SECONDS, self.pace / 2)
+        self.cut = joined > 0 or not complete
+        return dict(success=True, joined=joined, complete=complete)
+
+    def written(self, model, path):
+        """join() did not look at the document: is there anything to join? The file just written tells in a few
+        milliseconds; asking Writer takes 1 to 3 ms for each change or link. If so, the file is to be written again,
+        once for each document: from now on join() looks."""
+        self._own(model)
+        self.changed = has_changed_links(path)
+        if not self.changed:
+            self.cut = False
+        return dict(success=True, again=self.changed)
+
+    def _few_linked(self, model):
+        """A cursor over each paragraph with a link in it. None if there are many, or if finding them takes long."""
+        found, end = [], time.monotonic() + FIND_SECONDS
+        for text in stories(model):
+            for paragraph in linked_paragraphs(text):
+                if len(found) == FEW_PARAGRAPHS or time.monotonic() > end:
+                    return None
+                if paragraph:
+                    found.append(text.createTextCursorByRange(paragraph))
+        return found
+
+    def _joins_in(self, paragraph):
+        joins = []
+        for run in link_runs(paragraph):
+            self._collect(*run, joins)
+        return joins
+
+    def _look_at_changes(self, model, changes, late, joins):
+        """Finds the links to join from these tracked changes. False if there was no time to look at all of them."""
         marks = bool(model.getFootnotes().getCount() or model.getEndnotes().getCount() or model.getDrawPage().getCount()
                      or model.getTextFields().createEnumeration().hasMoreElements())
         text = cursors = whole = seen = queued = None
-        changes = model.getRedlines().createEnumeration()
-        while changes.hasMoreElements():
-            if time.monotonic() > deadline:
-                complete = False
-                break
-            change = changes.nextElement()
-            kind = change.getPropertyValue('RedlineType')
+        for kind, ends, deletes_mark in changes:
+            if late():
+                return False
             if kind != 'Delete' and not (kind == 'Insert' and self.touching):
                 continue
-            for name in ('RedlineStart', 'RedlineEnd'):
-                at = change.getPropertyValue(name)
+            for name, at in ends:
                 if at is None or (seen and inside(text, seen, at)):
                     continue
                 if whole and inside(text, whole, at):
                     if kind == 'Delete':
                         if not queued:
-                            joins.append((whole, link, [whole]))
+                            joins.append([(whole, link, [whole])])
                             queued = True
-                        if marks and deletes_a_mark(change, name):
-                            joins[-1] = None  # hands off this link, whatever else was deleted in it
+                        if marks and deletes_mark(name):
+                            joins[-1] = []  # hands off this link, whatever else was deleted in it
                     continue
                 try:
                     cursors[0].gotoRange(at, False)
@@ -448,35 +600,16 @@ class NativeLinks:
                 if by_piece:
                     whole = None
                     seen = paragraph_of(at)
-                    for run in link_runs(seen):
-                        self._collect(*run, joins)
+                    joins.append(self._joins_in(seen))
                     break
                 queued = kind == 'Delete'
                 if queued:
-                    joins.append((whole, link, [whole]) if not (marks and deletes_a_mark(change, name)) else None)
-        ready, before = [], []
-        for join in joins:
-            if join and time.monotonic() > deadline:
-                complete = False
-                break
-            if join:
-                part, link, cursors = join
-                pieces = links_in(part)
-                if pieces:
-                    before.append((pieces, link))
-                    ready.append((cursors, link))
-        if ready:
-            self.before = before
-            try:
-                self._set(model, ready)
-            except Exception:
-                self.cut_again(model)
-                raise
-        self.cut = bool(ready) or not complete
-        return dict(success=True, joined=sum(len(cursors) for cursors, _ in ready), complete=complete)
+                    joins.append([] if marks and deletes_mark(name) else [(whole, link, [whole])])
+        return True
 
     def cut_again(self, model):
         self._own(model)
+        start = time.monotonic()
         # No edit gets in between. If one did: a piece that is no longer one link all over is left alone.
         before = [([cursor for cursor in pieces if not cursor.isCollapsed() and '\n' not in cursor.getString()
                     and link_over(cursor) == link], link) for pieces, link in self.before]
@@ -486,6 +619,9 @@ class NativeLinks:
             except Exception:
                 self._set(model, before)
             self.before = []  # not reached if it failed twice: see join()
+            links, seconds = self.joined
+            if links:
+                self.pace = (seconds + time.monotonic() - start) / links
         return dict(success=True, cut=len(before))
 
     @staticmethod

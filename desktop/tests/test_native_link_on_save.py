@@ -8,6 +8,7 @@ headless LibreOffice with its own profile (no window):
   AWD_WRITER_SOFFICE=/Applications/LibreOffice.app/Contents/MacOS/soffice python3 -m unittest test_native_link_on_save
 """
 from pathlib import Path
+from itertools import islice
 import json
 import os
 import re
@@ -317,15 +318,24 @@ def drive(remote, folder):
                 return {name: parts.read(name) for name in parts.namelist()
                         if re.match(r'word/.*(xml|rels)$', name) and name != 'word/settings.xml'}
 
+        def join(self):
+            """As the session does it: if nothing is known yet, the file just written tells whether to join."""
+            got = self.call('join_links')
+            if got.get('ask'):
+                self.write(folder / 'asked.docx')
+                if self.call('links_written', path=str(folder / 'asked.docx'))['again']:
+                    got = self.call('join_links')
+            return got
+
         def save(self, name, again=0):
             path = folder / (name + '.docx')
             before = self.state()
-            joined = self.call('join_links')
+            joined = self.join()
             clean = self.state()[:-1] == before[:-1]
             first = self.write(path)
             self.call('cut_links_again')
             for _ in range(again):
-                self.call('join_links')
+                self.join()
                 clean = clean and self.write(path) == first
                 self.call('cut_links_again')
             clean = clean and self.state() == before
@@ -425,13 +435,14 @@ def drive(remote, folder):
 
     def breaking(model, spans):
         fail = calls.pop(0) if calls else 0
-        whole(model, spans[:1] if fail else spans)
+        whole(model, islice(spans, 1) if fail else spans)
         if fail:
             raise RuntimeError('test')
     for calls in ([1], [1, 1], [0, 1], [0, 1, 1]):
         broken = Document(folder / 'two.docx')
         broken.type([['Buyer', 1, 1, 'o'], ['Other', 1, 1, 'z']])
         broken.ai_read()
+        broken.save('broken')  # from the second save on, links are joined before the file is written
         before = broken.state()
         host.links._set = breaking
         try:
@@ -476,13 +487,85 @@ def drive(remote, folder):
             doc.type([['Buyer', 1, 1, 'o']])
             doc.ai_read()
             if saving:
-                doc.call('join_links')
+                assert doc.join()['joined']
             doc.type(edits)
             if saving:
                 doc.call('cut_links_again')
             doc.write(folder / 'typed.docx')
             out['typed'].append([read_links(folder / 'typed.docx')[0], doc.save('typed')['lines']])
             doc.model.close(True)
+    # Only read and saved: the look for links alone must not make it a changed document. A border far down is found too.
+    write_docx(folder / 'read.docx', **two(link(run('Buye') + DEL + INS + run(' now')), ''))
+    doc = Document(folder / 'read.docx')
+    doc.ai_read()
+    out['read'] = [doc.save('read')['joined'], bool(doc.model.isModified())]
+    doc.model.close(True)
+    write_docx(folder / 'far.docx', p(run('x')) * 2500 + SIDE['body'])
+    doc = Document(folder / 'far.docx')
+    out['far'] = len(host.links.seams)
+    doc.model.close(True)
+    # and so is a link that far down, when a save looks for it
+    write_docx(folder / 'deep.docx', p(run('x')) * 2500 + p(sentence('Buyer')))
+    doc = Document(folder / 'deep.docx')
+    doc.type([['Buyer', 1, 1, 'o']])
+    doc.ai_read()
+    out['deep'] = [cursor.getString() for cursor in sys.modules['native_links_uno'].linked_paragraphs(doc.model.getText())
+                   if cursor]
+    doc.model.close(True)
+    # No tracked change at a link: the file tells, nobody asks Writer, not even for its changes.
+    native, looks = sys.modules['native_links_uno'], []
+    look = native.NativeLinks._few_linked
+    native.NativeLinks._few_linked = lambda *all: looks.append(1) or look(*all)
+    write_docx(folder / 'plain.docx', p(sentence('Buyer') + run(' Then') + DEL + INS) + p(run('more') + INS))
+    doc = Document(folder / 'plain.docx')
+    doc.type([['more', 1, 1, 'u']])
+    out['early'] = []
+    for _ in range(2):
+        doc.ai_read()
+        doc.write(folder / 'early.docx')
+        out['early'].append([doc.call('join_links'), doc.call('links_written', path=str(folder / 'early.docx')),
+                             doc.call('join_links'), len(looks)])
+    doc.type([['Buyer', 1, 1, 'o']])  # the first change at a link: asked once more, then never again
+    doc.ai_read()
+    out['early'].append([doc.save('early')['lines'][0], doc.call('join_links').get('ask'), len(looks)])
+    doc.call('cut_links_again')
+    doc.model.close(True)
+    native.NativeLinks._few_linked = look
+    # Out of time at any point: every look at the clock takes `tick` seconds. Looked for by paragraph and by change.
+    words = [letter + 'uyer' for letter in 'ABCDEFGH']
+    write_docx(folder / 'eight.docx', ''.join(p(sentence(word)) for word in words))
+    out['cap'], few, clock = [], native.FEW_PARAGRAPHS, native.time
+
+    class Clock:
+        now = 0
+
+        @staticmethod
+        def monotonic():
+            Clock.now += tick
+            return Clock.now
+    for native.FEW_PARAGRAPHS in (few, 0):
+        doc = Document(folder / 'eight.docx')
+        doc.type([[word, 1, 1, 'o'] for word in words])
+        doc.ai_read()
+        doc.save('cap')
+        doc.raw()
+        got = dict(raw=read_links(folder / 'raw.docx')[0], runs=[])
+        for tick in (2, 0.2, 0.1, 0.07, 0.05, 0.04, 0.03, 0.025, 0.02, 0.015, 0.01, 0.005):
+            native.time, host.links.pace = Clock, native.PACE_SECONDS
+            try:
+                saved = doc.save('cap')
+            finally:
+                native.time = clock
+            got['runs'].append([saved['joined'], saved['clean'], saved['lines']])
+        host.links.pace = native.PACE_SECONDS
+        got['later'] = doc.save('cap')['lines']
+        host.links.pace = 5  # Writer stood still while a link was set
+        for _ in range(9):
+            doc.save('cap')
+        got['recovered'] = doc.save('cap')['lines']
+        out['cap'].append(got)
+        doc.model.close(True)
+    native.FEW_PARAGRAPHS = few
     (folder / 'out.json').write_text(json.dumps(out))
 
 
@@ -558,6 +641,38 @@ class LinkOnSave(unittest.TestCase):
 
     def test_setting_a_link_fails(self):
         self.assertEqual(self.out['fails'], [[True, 2, []]] * 3 + [[False, 0, []]])
+
+    def test_reading_and_saving_is_no_change(self):
+        self.assertEqual(self.out['read'], [1, False])
+
+    def test_links_far_down_are_found(self):
+        self.assertEqual(self.out['far'], 1)
+        self.assertEqual(self.out['deep'], ['The Buoyer now pays.'])
+
+    def test_no_change_at_a_link_is_read_from_the_file(self):
+        nothing = [dict(success=True, joined=0, ask=True), dict(success=True, again=False),
+                   dict(success=True, joined=0, unsure=False), 0]
+        self.assertEqual(self.out['early'][:2], [nothing] * 2)
+        line, ask, looks = self.out['early'][2]
+        self.assertTrue(line.startswith('The <a:B[-u-]{+o+}yer now> pays.'), line)
+        self.assertEqual([ask, looks], [None, 2])
+
+    def test_out_of_time_half_way(self):
+        whole = ['The <a:' + letter + '[-u-]{+o+}yer now> pays.' for letter in 'ABCDEFGH']
+        for got in self.out['cap']:
+            counts = [joined for joined, _, _ in got['runs']]
+            self.assertEqual(counts[0], 0)
+            self.assertTrue(any(0 < count < 8 for count in counts), counts)
+            raw = linked(got['raw'])
+            for joined, clean, lines in got['runs']:
+                with self.subTest(joined):
+                    self.assertTrue(clean, 'a trace in the open document')
+                    self.assertEqual(sum(line in whole for line in lines), joined)
+                    for old, line in zip(raw, linked(lines), strict=True):
+                        self.assertEqual([c for c, _ in line], [c for c, _ in old])
+                        self.assertFalse([c for (c, on), (_, new) in zip(old, line) if on and not new])
+            self.assertEqual(got['later'], whole, 'with time again all are joined')
+            self.assertEqual(got['recovered'], whole, 'one slow moment counts for ever')
 
     def test_a_link_made_next_to_one_stays_its_own(self):
         # edited at the border, both are saved as Writer does it

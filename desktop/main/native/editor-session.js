@@ -245,10 +245,12 @@ class NativeEditorSession {
   // Joined for the file only: afterwards cutLinksAgain() puts the links back as they were.
   async joinSplitLinks() {
     let joined = true // no answer: they may have been joined
+    this.askWritten = false
     this.joiningLinks = true
     try {
       const result = await this.unoCall('join_links'), complete = result.complete
       joined = result.joined
+      this.askWritten = result.ask === true
       if (complete === false) console.warn('[native-editor] links not all joined before saving: out of time')
       if (joined) await this.engine.call('selected_text', { documentEpoch: this.model.documentEpoch })
     } catch (error) {
@@ -265,15 +267,25 @@ class NativeEditorSession {
       console.warn('[native-editor] links not put back after saving:', error.message)
     } finally { this.joiningLinks = false }
   }
+  // Whether there is anything to join is read from the file just written; only then it is written once more.
+  async linksToJoin(file) {
+    try { return (await this.unoCall('links_written', { path: file })).again === true } catch (error) {
+      console.warn('[native-editor] links in the saved file not checked:', error.message)
+      return false
+    }
+  }
+  async saveJoined(file) {
+    const joined = await this.joinSplitLinks()
+    try {
+      const result = await this.engine.call('save', { documentEpoch: this.model.documentEpoch, path: file })
+      if (result.success !== true) throw Error('Native export failed')
+    } finally { if (joined) await this.cutLinksAgain() }
+  }
   async saveBytes() {
     const local = path.join(this.run, 'export.docx')
     this.assertWrite()
-    const joined = await this.joinSplitLinks()
-    let result
-    try {
-      result = await this.engine.call('save', { documentEpoch: this.model.documentEpoch, path: local })
-    } finally { if (joined) await this.cutLinksAgain() }
-    if (result.success !== true) throw Error('Native export failed')
+    await this.saveJoined(local)
+    if (this.askWritten && await this.linksToJoin(local)) await this.saveJoined(local)
     return { success: true, bytes: new Uint8Array(await fs.readFile(local)) }
   }
   async exportAlreadyInline(params) {

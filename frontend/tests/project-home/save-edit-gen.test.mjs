@@ -90,7 +90,7 @@ test('export_document reads the generation before storing and returns it with th
       gen++ // an edit that is not in these bytes must not raise the reported generation
       props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1]))
     } },
-    withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, withoutModifyListener: fn => fn(), joinSplitLinks() {}, log() {}, post() {},
+    withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, withoutModifyListener: fn => fn(), joinSplitLinks() {}, linksToJoin: () => false, log() {}, post() {},
     editReceipt: () => ({ editSession: 'doc-session', editGen: gen }),
     isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null,
   }

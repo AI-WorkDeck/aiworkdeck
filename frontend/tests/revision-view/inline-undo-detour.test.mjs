@@ -85,7 +85,7 @@ const buildUndoStep = ({ kind = 'undo', writer = true, inMargin = true, remember
     'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
     'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
     'suspendModifyListener', 'resumeModifyListener',
-    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
+    `const linkState = {};${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
     () => writer, () => inMargin, entries, () => ({ mode }), fn => fn(),
     next => { seen.modes.push(next); mode = next }, xModel, () => {},
     () => { listenerOff++ }, () => { listenerOff-- })
@@ -172,7 +172,7 @@ test('two remembered entries: both undo and both redo through the inline view', 
     'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
     'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
     'suspendModifyListener', 'resumeModifyListener',
-    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
+    `const linkState = {};${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
     () => true, () => true, entries, () => ({ mode }), fn => fn(), next => { seen.modes.push(next); mode = next }, xModel,
     () => {}, () => {}, () => {})
   const run = (kind) => () => { const other = kind === 'undo' ? 'redo' : 'undo'; seen.modes.push('run:' + kind); titles[other].unshift(titles[kind].shift()) }
@@ -201,7 +201,7 @@ test('rememberInlineUndo prunes entries deeper than the stack and entries of ano
   const other = {}
   const entries = { undo: [{ model: xModel, depth: 4, title: '输入' }, { model: other, depth: 1, title: '删除' }], redo: [{ model: xModel, depth: 1, title: '删除' }] }
   const remember = new Function('inlineUndoEntries', 'xModel',
-    `${declaration('topUndoEntry')};${declaration('pruneInlineUndo')};${declaration('rememberInlineUndo')};return rememberInlineUndo`)(entries, xModel)
+    `const linkState = {};${declaration('topUndoEntry')};${declaration('pruneInlineUndo')};${declaration('rememberInlineUndo')};return rememberInlineUndo`)(entries, xModel)
   remember()
   assert.deepEqual(entries.undo, [{ model: xModel, depth: 1, title: '删除' }], 'only the new entry is left')
   assert.deepEqual(entries.redo, [])

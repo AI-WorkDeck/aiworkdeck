@@ -308,6 +308,8 @@ def dispatch(method, params, model, uno_mod, context=None):
         return links.opened(model, uno_mod.fileUrlToSystemPath(params['documentUrl']))
     if method == 'join_links':
         return links.join(model)
+    if method == 'links_written':
+        return links.written(model, params['path'])
     if method == 'cut_links_again':
         return links.cut_again(model)
     if method == 'export_pdf':
