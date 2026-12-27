@@ -448,4 +448,23 @@ class InternalRefControllerTest {
                 .andExpect(jsonPath("$.text").doesNotExist());
     }
 
+
+    @Test void reviewOtherSpellings() throws Exception {
+        seed(3L, "合同/a.txt", "SECRETWORDS");
+        boundTo("acc-1", 7L);
+        when(members.hasReadPermission(3L, 7L)).thenReturn(true);
+        when(projects.getProject(3L)).thenReturn(project(3L, "p"));
+        var manifests = mock(com.checkba.version.ProjectTreeManifestService.class);
+        when(manifests.aiBlockedPaths(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.<String>any())).thenReturn(java.util.Set.of("合同/a.txt"));
+        var controller = new InternalRefController(true, SECRET, bindings, projects, members, repo, extractor, fileAccess);
+        controller.setManifests(manifests);
+        MockMvc web = MockMvcBuilders.standaloneSetup(controller).build();
+        for (String p : List.of("合同/a.txt", "合同/a.txt/", "合同/a.txt//", "/合同/a.txt", "合同//a.txt", "./合同/a.txt", "合同/./a.txt", "合同/A.txt")) {
+            var r = web.perform(post("/api/internal/ref/read").header("X-Internal-Secret", SECRET)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"externalAccountId\":\"acc-1\",\"remoteProjectId\":3,\"path\":\"" + p + "\"}")).andReturn().getResponse();
+            String b = r.getContentAsString(StandardCharsets.UTF_8);
+            System.out.println("[review] " + p + " -> " + r.getStatus() + " leaked=" + b.contains("SECRETWORDS") + " " + b);
+        }
+    }
 }

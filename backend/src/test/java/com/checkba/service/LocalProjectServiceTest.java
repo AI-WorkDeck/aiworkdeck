@@ -1038,4 +1038,36 @@ class LocalProjectServiceTest {
             appender.stop();
         }
     }
+
+    private Long reviewMarked(Path folder) throws Exception {
+        Files.writeString(folder.resolve("orig.txt"), "original text");
+        Long pid = svc.openLocalFolder(folder.toString(), false, null, null, 1L).project().getId();
+        ProjectFile f = projectFileRepository.findByProjectId(pid).get(0);
+        f.setAiBlocked(true); f.setAiBlockedAt(java.time.LocalDateTime.now());
+        projectFileRepository.saveAndFlush(f);
+        svc.reconcileProject(pid);
+        assertFalse(ProjectFileAccessService.canAiRead(projectFileRepository.findByProjectId(pid).get(0)), "control: a plain check of the folder keeps the mark");
+        return pid;
+    }
+    private void reviewShow(String what, Long pid) {
+        List<ProjectFile> rows = projectFileRepository.findByProjectId(pid);
+        for (ProjectFile f : rows) System.out.println("[review] " + what + ": id=" + f.getId() + " " + f.getName() + " deleted=" + f.getIsDeleted() + " canAiRead=" + ProjectFileAccessService.canAiRead(f));
+        assertTrue(rows.stream().noneMatch(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && ProjectFileAccessService.canAiRead(f)), what + ": the original is readable again");
+    }
+    @Test void reviewAwayAndBack(@TempDir Path folder, @TempDir Path other) throws Exception {
+        Long pid = reviewMarked(folder);
+        Files.move(folder.resolve("orig.txt"), other.resolve("x")); svc.reconcileProject(pid);
+        Files.move(other.resolve("x"), folder.resolve("orig.txt")); svc.reconcileProject(pid);
+        reviewShow("away and back", pid);
+    }
+    @Test void reviewRenamedAndEdited(@TempDir Path folder) throws Exception {
+        Long pid = reviewMarked(folder);
+        Files.delete(folder.resolve("orig.txt")); Files.writeString(folder.resolve("orig2.txt"), "original text, one word more"); svc.reconcileProject(pid);
+        reviewShow("renamed and edited", pid);
+    }
+    @Test void reviewRenamedOnly(@TempDir Path folder) throws Exception {
+        Long pid = reviewMarked(folder);
+        Files.move(folder.resolve("orig.txt"), folder.resolve("orig2.txt")); svc.reconcileProject(pid);
+        reviewShow("renamed only", pid);
+    }
 }
