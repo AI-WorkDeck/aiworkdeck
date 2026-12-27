@@ -11,6 +11,8 @@
 // 零依赖纯函数（不 import Vue / uni / '@/' 别名），node --test 可直接导入；
 // 单测在 frontend/tests/project-home/model-pricing.test.mjs。
 
+import { formatMicros } from './turnCost.js'
+
 export const PRICE_LEVEL_COUNT = 4
 
 const CURRENCY_SYMBOLS = { CNY: '¥', USD: '$' }
@@ -36,6 +38,17 @@ export function formatPriceNumber(value) {
     if (Number(s) < 100) return s
   }
   return String(Math.round(n))
+}
+
+/**
+ * 向上取到显示精度：显示的价不能低于实扣（0.252 → 0.26，2.292 → 2.3，dev-board#2835）。
+ * 1e-9 抵掉浮点误差，2.4 不会进成 2.5。
+ */
+function ceilToShown(n) {
+  if (!(n > 0)) return n
+  const digits = n < 1 ? Math.min(20, 1 - Math.floor(Math.log10(n))) : n < 100 ? 1 : 0
+  const p = 10 ** digits
+  return Math.ceil(n * p - 1e-9) / p
 }
 
 // toPrecision 对很小的数会给出科学计数法（1e-7 → '1.0e-7'），展开成普通小数
@@ -83,7 +96,8 @@ export function modelPriceTexts(model, display) {
   const sym = currencySymbol(d.currency)
   const pick = (shown, list) => {
     const v = d.basis === 'charged' ? shown : (isNum(shown) ? shown : list)
-    return isNum(v) ? sym + formatPriceNumber(v) : '-'
+    if (!isNum(v)) return '-'
+    return sym + formatPriceNumber(d.basis === 'charged' && d.currency === 'USD' ? ceilToShown(v) : v)
   }
   return {
     input: pick(model?.displayInputPerM, model?.inputPricePerM),
@@ -91,13 +105,29 @@ export function modelPriceTexts(model, display) {
   }
 }
 
+/** 参考价（dev-board#2835）：后端只有公开标价、没有核实过实际主机的价，界面要标出来。缺字段 = 不标。 */
+export function isReferencePrice(model) {
+  return model?.priceBasis === 'reference'
+}
+
+/** 有没有价格可显示：完全没有数字时整栏不显示，不写成 0 或「-」。 */
+export function hasModelPrice(model, display) {
+  const p = modelPriceTexts(model, display)
+  return p.input !== '-' && p.output !== '-'
+}
+
 /**
  * 实付价脚注用哪条文案、带哪些参数（basis='charged' 时）。
  * 人民币标价（国内站）只有平台系数，不能写成「美元标价 × 汇率 1.00」（dev-board#2027）。
+ * priced：清单带 priceBasis（standard / reference）。美元实付价 + priced 只有国际站官方通道一种情形，那里的价
+ * 不再是「标价 × 系数」，改说含多少加价、标了「参考价」的可能更高（dev-board#2835）；律所账户的网关清单没有这个字段，照旧。
  */
-export function chargedFormula(d) {
+export function chargedFormula(d, priced = false) {
   if (d.listCurrency === 'CNY' && d.marginMultiplier) {
     return { key: 'chat.modelPriceChargedSplitCnyList', params: { margin: formatFactor(d.marginMultiplier) } }
+  }
+  if (priced && d.currency === 'USD' && d.marginMultiplier > 1) {
+    return { key: 'chat.modelPriceFeeIncluded', params: { margin: feePercent(d.marginMultiplier) } }
   }
   if (d.exchangeRate && d.marginMultiplier) {
     return {
@@ -108,21 +138,40 @@ export function chargedFormula(d) {
   return { key: d.currency === 'CNY' ? 'chat.modelPriceChargedCny' : 'chat.modelPriceChargedUsd', params: { rate: formatFactor(d.factor) } }
 }
 
+/** 平台系数 → 加价百分比：1.2 → '20'，1.155 → '15.5'。 */
+function feePercent(margin) {
+  return String(Math.round((margin - 1) * 1000) / 10)
+}
+
 /**
- * 设置页「最近用量」一行的金额（dev-board#2027）。后端给了站点币种的实扣额（chargedAmount）就用它，
- * 带 ≈（汇率快照、并发轮次共用累计计数，与「本轮」可能差几分）；没有才退回美元。
- * cost 为空返回 null：平台通道「待结算」由调用方显示，绝不能顶成 0。
+ * 设置页「最近用量」一行的金额（dev-board#2632）：{ amount, exactAmount }，没有金额返回 null。
+ * 平台通道（micros + currency）：官网已结算的原样写，估算的带 ≈。自带 Key 是本机美元估算，一律带 ≈。
  */
-export function usageCostLabel(row) {
-  const amount = row && row.chargedAmount
-  if (amount !== null && amount !== undefined && amount !== '' && Number.isFinite(Number(amount))
-      && CURRENCY_SYMBOLS[row.chargedCurrency]) {
-    return '≈' + CURRENCY_SYMBOLS[row.chargedCurrency] + Number(amount).toFixed(2)
+export function usageCost(row) {
+  if (row && row.costSource === 'platform') {
+    if (!Number.isInteger(row.micros) || row.micros < 0 || !CURRENCY_SYMBOLS[row.currency]) return null
+    // 一部分由订阅额度或点数付时，金额列只写钱包付的那部分，其余由 usageOtherAmount 说明
+    const shown = formatMicros(row.paidBy ? row.micros : row.micros - (row.nonWalletMicros || 0), row.currency)
+    if (row.state === 'charged') return shown
+    return {
+      amount: shown.amount.startsWith('<') ? shown.amount : '≈' + shown.amount, // 「≈<$0.01」读不通，旁边已写「平台估算」
+      exactAmount: shown.exactAmount && '≈' + shown.exactAmount,
+    }
   }
   const cost = row && row.cost
   if (cost === null || cost === undefined || cost === '') return null
   const n = Number(cost)
-  return (row.costSource === 'estimate' ? '≈' : '') + '$' + (Number.isFinite(n) ? n : 0).toFixed(2)
+  return { amount: '≈$' + (Number.isFinite(n) ? n : 0).toFixed(2), exactAmount: '' }
+}
+
+/** 钱包之外付的那部分；没有、或整笔都不是钱包付的（来源标签已说明）返回空串。 */
+export function usageOtherAmount(row) {
+  return row && !row.paidBy && row.nonWalletMicros > 0 ? formatMicros(row.nonWalletMicros, row.currency).amount : ''
+}
+
+/** 从右往左的语言里「<$0.01」会显示成「$0.01>」，用方向隔离符包住。 */
+export function isolateAmount(amount) {
+  return `\u2066${amount}\u2069`
 }
 
 /** 后端下发的档位；缺字段或越界返回 0（不分档渲染，而不是自己算一份）。 */

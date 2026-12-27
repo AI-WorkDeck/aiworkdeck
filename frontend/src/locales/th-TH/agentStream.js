@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "stream_flush ล้มเหลว",
   "docStreamReasonBlocked": "ไม่สามารถเขียนเนื้อหาลงในเอกสารได้",
   "docStreamReasonNoBody": "โมเดลไม่ได้ส่งเนื้อหาเอกสารออกมา",
+  "docStreamReasonNoTracking": "เอกสารนี้ติดตามการเปลี่ยนแปลงไม่ได้ จึงไม่ได้เขียนอะไรลงไป",
   "docStreamReasonNothingReceived": "เอกสารไม่ได้รับเนื้อหาใดๆ",
   "missingFileIdError": "ไม่มีรหัสไฟล์",
   "fileNotFoundError": "ไม่พบไฟล์",

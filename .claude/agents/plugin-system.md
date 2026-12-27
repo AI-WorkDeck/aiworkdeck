@@ -46,7 +46,7 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 
 **Windows DPIA 运行环境（dev-board#1394）**：适配器子进程与 Java 环境检测入口都明确设置 `PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8`，前者控制上游默认文件读写、后者控制管道协议；不能只在 CI 设编码来掩盖产品问题。Windows LibreOffice 优先命令行 `soffice.com`，再兼容 `.exe`，显式配置仍受尊重。Windows Server 普通账户实测已发现 `.exe --version` 持续超时、`.com` 正常返回，完整新包回归以验收报告为准。
 
-**尽调清单与客户协作（dev-board#1421）**：`DdFilesPanel.vue` + `DdRequestEditor.vue` 现承载律师侧清单导入、草稿要求、AI 示例、发布、版本化提交复核、申诉与底稿/报告入口。`services/ddWorkflow.js` 独立封装新 API；`utils/ddWorkflow.js` 的状态汇总把 AI 结果与律师决定分开，异步任务按真实 job 状态轮询，网络失败仅继续查询同一任务。“补齐示例”仅叶项缺图参与，串行生成（最多一项在途），真实完成后再推进；失败保留当前项，明确终态失败才允许用户重试新任务。发布后冻结要求，复制新草稿再改；审核必须带 `submissionId` 和 `revision`，409 保留意见并要求刷新。归档只读。有子项且没有当前提交或旧上传的父节点按分类展示，不计入收件进度；已有父项历史材料仍保留审核。`components/dd/DdClientWorkspace.vue` 在完整 App 独立标签中连接受邀项目，不切主账号；旧 CLIENT 路径由 `DdClientChecklist.vue` 兼容。律师清单入口仍仅云端轨道开放。底稿导入走本机 `/api/projects/{pid}/dd-materials/import`，报告走 `/report`，两者异步任务查询 `/dd-materials/jobs/{id}`；来源文件与报告勾稽由后端维护。新增双语文案在 `locales/*/ddWorkflow.js`。
+**尽调清单与客户协作（dev-board#1421）**：`DdFilesPanel.vue` + `DdRequestEditor.vue` 现承载律师侧清单导入、草稿要求、AI 示例、发布、版本化提交复核、申诉与底稿/报告入口。`services/ddWorkflow.js` 独立封装新 API；`utils/ddWorkflow.js` 的状态汇总把 AI 结果与律师决定分开，异步任务按真实 job 状态轮询，网络失败仅继续查询同一任务。“补齐示例”仅叶项缺图参与，串行生成（最多一项在途），真实完成后再推进；失败保留当前项，明确终态失败才允许用户重试新任务。发布后冻结要求，复制新草稿再改；审核必须带 `submissionId` 和 `revision`，409 保留意见并要求刷新。归档只读。有子项且没有当前提交或旧上传的父节点按分类展示，不计入收件进度；已有父项历史材料仍保留审核。`components/dd/DdClientWorkspace.vue` 在完整 App 独立标签中连接受邀项目，不切主账号；旧 CLIENT 路径由 `DdClientChecklist.vue` 兼容。律师清单入口仍仅云端轨道开放。底稿导入走本机 `/api/projects/{pid}/dd-materials/import`，报告走 `/report`，两者异步任务查询 `/dd-materials/jobs/{id}`；来源文件与报告勾稽由后端维护。新增双语文案在 `locales/*/ddWorkflow.js`。 **参考图在国际站平台通道不提供（dev-board#2820）**：`ChatModelFactory.referenceImagesAvailable()` 随 `GET /api/dd/requests/{id}` 的 `referenceImagesAvailable` 下发（案件库的清单由案件库自己回答，不要改成读 `/api/ai/config`），`DdRequestEditor` 据此不显示两个生成入口；`DdAiService.example` 与 `DdAiGateway.example` 各拦一次。已生成的旧示例照常可看。
 
 **客户材料宽窄窗口（dev-board#1475）**：`DdClientChecklist.vue` 按材料区实际容器宽度显示列表/详情双栏或单栏；窄屏返回只隐藏详情，不销毁已选材料表单，保留逐项草稿与文件。`DdClientWorkspace.vue` 在空间不足时将项目/清单改为顶部选择；材料提交期间由 `busy-change` 锁定切换，异步提交捕获原 scope，并以 `operationGeneration` 拒绝重置或卸载后的回调。验收用 `frontend/tests/dd-workflow/client-responsive-fixture.mjs` 的本地合成数据，检查 382/430/620/900 宽度及上传中连续缩放；它不等于真实客户后端或真机相机验收。
 
@@ -403,6 +403,8 @@ JAR 插件拿宿主能力的唯一契约：`com.checkba:plugin-api:1.1.0`（1.0.
   `new ToolRegistry(...)` 的测试与 EvalHarness 不受影响；后台任务体由 `Jobs.start` 的包装重新绑定快照。
 - `ProjectFileService.ensureFolderPath(projectId, userId, segments)` 是「逐级确保文件夹」的单一出处：
   插件 `Files.createFolderPath`、`FileTools.move_file` 目标目录补建、会议录音目录三处都走它。
+- 插件 `Files.write` 新建文件走 `ProjectFileService.createFileWithContent`：登记与正文一次写成，写失败整笔撤回，
+  不留空登记与 0 字节文件（dev-board#2858）；别改回「先 createFile 再 save」。
 - `Settings.projectStyleProfileJson` 当前是 H 的过渡实现（项目 `_模板/画像.json` > SystemSetting
   `dd.styleProfile.default` > classpath `house-default.json`）；单元 I 合并后改调 `StyleProfiles.resolveForProject`。
 - **地雷**：`Docs.*` 依赖 `EditorBridgeService` 自己的 ThreadLocal 会话——后台任务线程上是空的，

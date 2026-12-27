@@ -29,6 +29,9 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     List<MobileTransferRequest> findByKindAndStatusAndCreatedAtBefore(
             String kind, String status, LocalDateTime cutoff);
 
+    /** 已送达、中转原件还没删掉的行，TTL 清扫每轮再删一次。 */
+    List<MobileTransferRequest> findByStatusAndStoragePathIsNotNull(String status);
+
     /** 已扣未退的行（EXPIRED/FAILED 且退款失败过或还没退），TTL 清扫每轮兜底重试一次。 */
     List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(
             List<String> statuses);
