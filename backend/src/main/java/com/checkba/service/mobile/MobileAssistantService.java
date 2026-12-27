@@ -110,7 +110,8 @@ public class MobileAssistantService {
     private List<MobileFileBackup> sourceFiles(Long user,String device,String key) {
         directory(user,device,key);
         // Scalar projections bypass the HTTP persistence context's entity cache after a long model call.
-        return summaries.currentSources(user,device,key).stream().map(source -> {
+        var aiBlocked=backupService.aiBlockedUids(user,device,key);
+        return summaries.currentSources(user,device,key).stream().filter(source -> !aiBlocked.contains(source.getUid())).map(source -> {
             var file=new MobileFileBackup();file.setUserId(user);file.setDeviceId(device);file.setProjectKey(key);
             file.setUid(source.getUid());file.setName(source.getName());file.setPath(source.getPath());
             file.setSha256(source.getSha256());file.setSize(source.getSize());return file;

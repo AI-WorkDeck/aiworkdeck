@@ -148,4 +148,21 @@ class ImSharedProjectContextTest {
                 AppLanguageScope.call("en-US", () -> ImSharedProjectContext.footer(p)));
         assertEquals("", ImSharedProjectContext.footer(new ImSharedProjectContext.Prepared(2L, List.of(7L), List.of(), "")));
     }
+
+    @Test void aFileKeptFromTheAiIsNeitherListedNorReadNorDelivered() throws Exception {
+        var original = file(1, 2, false); original.setName("青禾合同.docx"); original.setAiBlocked(true);
+        var copy = file(2, 2, false);
+        when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(original, copy));
+        when(files.findAiBlockedCandidates(2L)).thenReturn(List.of(original));
+        when(profiles.getProfile(2L)).thenReturn(List.of(Map.of("label", "备注", "fieldValue", "见青禾合同.docx")));
+        when(extractor.extract(copy)).thenReturn("正文");
+        var prepared = context.prepare(2L, List.of(7L), List.of(), "青禾合同");
+        assertFalse(prepared.text().contains("青禾"), prepared.text());
+        assertEquals(List.of(2L), prepared.fileIds());
+        verify(extractor, never()).extract(original);
+        copy.setAiBlocked(true); // marked while the answer was being written
+        assertThrows(IllegalArgumentException.class, () -> context.recheck(prepared));
+        original.setAiBlocked(false);
+        assertTrue(context.prepare(2L, List.of(7L), List.of(), "").fileIds().contains(1L), "back once allowed again");
+    }
 }

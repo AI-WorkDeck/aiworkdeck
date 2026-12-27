@@ -90,6 +90,7 @@ public class MobileRelayClientService {
     @Autowired(required = false) private com.checkba.repository.CloudConnectionRepository cloudConnections;
     @Autowired(required = false) private com.checkba.service.task.ProjectTaskService mobileTasks;
     @Autowired(required = false) private com.checkba.service.ProjectProfileService mobileProfiles;
+    @Autowired(required = false) private com.checkba.service.ProjectFileAccessService mobileFileAccess;
     @Autowired(required=false) private DesktopAssistantCopyImportService assistantCopyImporter;
     @Autowired(required=false) private com.checkba.repository.DesktopAssistantCopyReceiptRepository assistantCopyReceipts;
     private final AtomicBoolean assistantCopyRunning = new AtomicBoolean();
@@ -681,6 +682,8 @@ public class MobileRelayClientService {
                     entry.put("path", listEntryPath(file, byId)); entry.put("isFolder", folder);
                     entry.put("parentId", file.getParentId() == null ? null : file.getParentId().toString());
                     entry.put("size", file.getFileSize() == null ? 0L : file.getFileSize());
+                    // The copy stays for the lawyer's phone; the phone assistant must not read it (dev-board#2801)
+                    if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) entry.put("aiBlocked", true);
                 }
                 manifest.put("totalCount", entries.size());
                 backupJson(session, "PUT", "/api/mobile/backup/manifest", manifest);
@@ -1144,6 +1147,8 @@ public class MobileRelayClientService {
                     StringBuilder context = new StringBuilder("Project: ").append(project.getName()).append('\n');
                     context.append("Profile: ").append(mobileProfiles.getProfileFor(localIdentityService.localUserId(), project.getId())).append('\n');
                     context.append("Tasks: ").append(mobileTasks.listByProjectFor(localIdentityService.localUserId(), project.getId(), null, null, null));
+                    if (mobileFileAccess != null)
+                        context = new StringBuilder(mobileFileAccess.hideBlockedNames(project.getId(), context.toString()));
                     if (context.length() > 23_900) context.setLength(23_900);
                     if (context.length() == 23_900) context.append("\n[Context truncated; consult source files for detail.]");
                     ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId())

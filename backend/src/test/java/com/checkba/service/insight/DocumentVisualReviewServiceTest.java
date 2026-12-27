@@ -187,4 +187,13 @@ class DocumentVisualReviewServiceTest {
         } finally { pool.shutdownNow(); }
         verify(model, times(1)).generate(anyList());
     }
+
+    /** dev-board#2801: the pages come from the browser, so only this check keeps them from the model. */
+    @Test void aFileKeptFromTheAiIsNotRendered() throws Exception {
+        file.setAiBlocked(true);
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> review(1, 1)).getMessage().contains("不给 AI 看"));
+        noModel();
+        file.setAiBlocked(false);
+        assertEquals(List.of(1), review(1, 1).pages());
+    }
 }

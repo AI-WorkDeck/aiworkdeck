@@ -130,4 +130,22 @@ class WritingContextServiceTest {
         Request unknown=new Request(100L,"r1",body,"双方约定","","","合成服务合同","","contract",List.of());
         assertTrue(service.capture(1L,10L,unknown).facts().isEmpty());
     }
+
+    /** dev-board#2801: the page sends the open document's text, so the document itself must be checked. */
+    @Test void aFileKeptFromTheAiIsNeitherTheOpenDocumentNorMaterial() throws Exception {
+        ProjectFile open=file(100L,10L), ref=file(101L,10L); when(texts.extractText(ref)).thenReturn("借款本金：360000元");
+        when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(10L)).thenReturn(List.of(open, ref));
+        Snapshot before=service.capture(1L,10L,request(List.of(101L)));
+        ref.setAiBlocked(true);
+        assertEquals(List.of(100L), service.settings(1L,10L).files().stream().map(FileOption::id).toList());
+        assertRefused(() -> service.capture(1L,10L,request(List.of(101L))));
+        assertRefused(() -> service.revalidate(before,"r1"));
+        ref.setAiBlocked(false); open.setAiBlocked(true);
+        assertRefused(() -> service.capture(1L,10L,request(List.of())));
+        open.setAiBlocked(false);
+        assertDoesNotThrow(() -> service.capture(1L,10L,request(List.of(101L))));
+    }
+    private static void assertRefused(org.junit.jupiter.api.function.Executable call) {
+        assertTrue(assertThrows(IllegalArgumentException.class, call).getMessage().contains("不给 AI 看"));
+    }
 }

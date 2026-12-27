@@ -50,9 +50,7 @@ class AiBlockedReadersTest {
             "the user sends the file to people, or starts the transcription of a recording",
             "ImProjectFiles MeetingTranscriptionService",
             "chat attachments, not project files",
-            "ImAgentService",
-            "reads the phone's cloud copies, which do not carry the mark yet",
-            "MobileAssistantService");
+            "ImAgentService");
 
     @Test void everyReaderChecksTheMarkOrSaysWhyNot() throws Exception {
         Set<String> unchecked = new TreeSet<>();

@@ -701,4 +701,21 @@ class MobileAssistantServiceTest {
         assertEquals("completed",service.chat(user,chat("今天")).get("status"));
         assertFalse(service.search(user,"").isEmpty());
     }
+
+    /** dev-board#2801: the backup stays for the lawyer; the assistant neither reads nor names it, and an earlier summary goes stale. */
+    @Test void aCopyOfAFileKeptFromTheAiIsNotRead() throws Exception {
+        enable();var original=source("SYNTHETIC_ORIGINAL_TEXT");
+        service.snapshot(user,snapshot("项目资料"));
+        verify(backup).content(user,device,key,original.getUid());
+        clearInvocations(backup,model);
+        when(backup.aiBlockedUids(user,device,key)).thenReturn(Set.of(original.getUid()));
+        var old=service.search(user,"").get(0);
+        assertEquals("stale",old.get("status"));
+        assertFalse(old.toString().contains("甲方为原告"),"the summary was written from the original");
+        assertFalse(old.toString().contains("证据.txt"),old.toString());
+        service.snapshot(user,snapshot("项目资料"));
+        verify(backup,never()).content(any(),any(),any(),any());
+        var sent=org.mockito.ArgumentCaptor.forClass(ChatMessage[].class);verify(model).generate(sent.capture());
+        assertFalse(Arrays.toString(sent.getValue()).contains("证据.txt"));
+    }
 }

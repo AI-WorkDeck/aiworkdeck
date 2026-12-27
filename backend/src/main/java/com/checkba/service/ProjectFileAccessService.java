@@ -124,6 +124,10 @@ public class ProjectFileAccessService {
 
     /** Null when the AI may read the file; otherwise the notice plus the redacted copy, if there is one. */
     public String aiRefusal(ProjectFile file) {
+        return aiRefusal(file, files);
+    }
+
+    public static String aiRefusal(ProjectFile file, ProjectFileRepository files) {
         if (canAiRead(file)) return null;
         ProjectFile copy = file == null || file.getAiRedactedFileId() == null ? null
                 : files.findById(file.getAiRedactedFileId()).orElse(null);
@@ -147,8 +151,12 @@ public class ProjectFileAccessService {
      * A name inside a longer one stays, so blocking 合同.docx does not touch 采购合同.docx.
      */
     public String hideBlockedNames(Long projectId, String text) {
+        return hideBlockedNames(projectId, text, files);
+    }
+
+    public static String hideBlockedNames(Long projectId, String text, ProjectFileRepository files) {
         if (projectId == null || text == null || text.isEmpty()) return text;
-        List<String> names = aiBlockedFiles(projectId).stream().map(ProjectFile::getName)
+        List<String> names = aiBlockedFiles(projectId, files).stream().map(ProjectFile::getName)
                 .filter(n -> n != null && !n.isBlank()).distinct()
                 .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
         String hidden = text;
