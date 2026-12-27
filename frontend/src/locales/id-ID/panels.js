@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "Konten dokumen diimpor",
   "evCannotGetDocContent": "Tidak dapat mengambil konten dokumen",
   "evGenerateFailed": "Pembuatan gagal",
-  "cpUnlockHint": "{count} item riwayat lainnya tersedia — buka edisi Unlimited untuk melihatnya",
   "cpLoading": "Memuat…",
   "cpEmpty": "Belum ada catatan",
   "cpEmptyHint": "Salin teks, gambar, atau file dan akan muncul di sini",

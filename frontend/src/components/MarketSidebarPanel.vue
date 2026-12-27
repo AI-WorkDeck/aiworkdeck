@@ -451,7 +451,7 @@ export default {
         const dl = formatDownloads(m.downloads, this.$i18n && this.$i18n.locale)
         if (dl) metaParts.push(this.$t('market.downloadsCount', { count: dl }, Number(m.downloads)))
         metaParts.push(this.$t(CATEGORY_KEYS[cat] || 'market.catOther'))
-        metaParts.push(priceLabel(m))
+        if (priceLabel(m)) metaParts.push(priceLabel(m))
         const state = paidState(m, this.accountConnected)
         return {
           kind: 'skill',
@@ -480,7 +480,7 @@ export default {
         if (m.bundled) metaParts.push(this.$t('pluginPlatform.bundled'))
         const author = m.authorDisplayName || m.author
         if (author) metaParts.push(author)
-        metaParts.push(priceLabel(m))
+        if (priceLabel(m)) metaParts.push(priceLabel(m))
         const state = paidState(m, this.accountConnected)
         const localizedName = typeof this.builtinPluginName === 'function' ? this.builtinPluginName(m.id) : ''
         return {

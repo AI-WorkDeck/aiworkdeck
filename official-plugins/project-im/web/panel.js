@@ -239,8 +239,8 @@
     const projectPrivate = privateAgent(c) && c.agent.scope === 'project';
     $('agent-info-summary').hidden = true;
     $('agent-info-summary').textContent = privateAgent(c)
-      ? (projectPrivate ? '使用平台 AI 额度，结合你可读的当前项目资料在云端回复。' : '使用平台 AI 额度，结合本层级共享信息在云端回复。')
-      : '使用平台 AI 额度，结合本群公开材料在云端回复。';
+      ? (projectPrivate ? '费用从你的账户余额扣除，结合你可读的当前项目资料在云端回复。' : '费用从你的账户余额扣除，结合本层级共享信息在云端回复。')
+      : '费用从你的账户余额扣除，结合本群公开材料在云端回复。';
     $('agent-info-detail').textContent = projectPrivate
       ? '项目概况、文件目录及部分材料正文会随提问发送；不使用本机选择的模型。'
       : (privateAgent(c) ? '结合云端的团队或律所共享信息；不使用本机选择的模型。' : '群内消息与已公开的附件可用于回复；团队与律所助手还会结合本层级共享信息。不使用本机选择的模型。');
@@ -742,9 +742,9 @@
     '发起群聊': 'Start Group Chat',
     '云端助手私聊 · 仅你可见': 'Cloud Assistant Private Chat · Only visible to you',
     '云端助手群聊 · 群成员可见': 'Cloud Assistant Group Chat · Visible to group members',
-    '使用平台 AI 额度，结合你可读的当前项目资料在云端回复。': 'Replies in the cloud using platform AI credits and current project materials you can read.',
-    '使用平台 AI 额度，结合本层级共享信息在云端回复。': 'Replies in the cloud using platform AI credits and shared information at this level.',
-    '使用平台 AI 额度，结合本群公开材料在云端回复。': 'Replies in the cloud using platform AI credits and shared materials in this group.',
+    '费用从你的账户余额扣除，结合你可读的当前项目资料在云端回复。': 'Charged to your account balance; replies in the cloud using current project materials you can read.',
+    '费用从你的账户余额扣除，结合本层级共享信息在云端回复。': 'Charged to your account balance; replies in the cloud using shared information at this level.',
+    '费用从你的账户余额扣除，结合本群公开材料在云端回复。': 'Charged to your account balance; replies in the cloud using shared materials in this group.',
     '项目概况、文件目录及部分材料正文会随提问发送；不使用本机选择的模型。': 'Project overview, file tree, and relevant excerpts are sent with your prompt; local models are not used.',
     '结合云端的团队或律所共享信息；不使用本机选择的模型。': 'Uses cloud team or firm shared context; local models are not used.',
     '群内消息与已公开的附件可用于回复；团队与律所助手还会结合本层级共享信息。不使用本机选择的模型。': 'Group messages and shared attachments are used for replies; team and firm assistants also use shared context.',

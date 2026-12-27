@@ -343,7 +343,7 @@ export default {
     // 事件源（v2.7）：FileTree.loadFiles 成功后与编辑器选区变化时各发一个应用级事件，
     // 这里按插件的订阅集合转发进 iframe（未订阅不推，见 forwardEvent）
     if (this.hasPermission('speech') && host.model?.onProgress) this._unsubscribeSpeech = host.model.onProgress(event => { if (['kokoro-models', 'asr-models'].includes(event?.id)) this.forwardEvent('speech.progress', event) })
-    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:entitlements-changed', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
+    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
       const callback = () => this.forwardEvent(event, {})
       uni.$on(source, callback)
       return () => uni.$off(source, callback)

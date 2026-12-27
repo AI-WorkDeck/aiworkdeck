@@ -27,7 +27,7 @@ const send = (event, data) => page.evaluate(({ event, data }) => window.sseContr
 const choice = async (id, localAvailable = true) => {
   const conversationId = await page.evaluate(() => window.chatState.currentConversationId)
   await send('client_action', { action: 'ocr_route_required', conversationId, decisionId: id, version: '2026-10-21', fileId: 7,
-    reason: '本地扫描件识别组件尚未准备好。', notice: '云端识别会将文档页面图片发送至阿里云 OCR，平台通道按页消耗 Credits。', localAvailable })
+    reason: '本地扫描件识别组件尚未准备好。', notice: '云端识别会将文档页面图片发送至阿里云 OCR，平台通道按识别页数从账户余额扣费。', localAvailable })
   await page.waitForSelector('.ocr-choice')
 }
 try {

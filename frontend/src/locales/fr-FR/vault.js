@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Vos fichiers d’origine restent à leur place, intacts. Le résultat est enregistré dans la base de connaissances d’équipe.',
   obCostAbout: 'Consommation d’IA estimée : environ {amount}, facturée selon l’usage réel.',
   obCostUnder: 'Consommation d’IA estimée : moins de {amount}, facturée selon l’usage réel.',
-  obCostFree: 'Utilise le modèle d’IA de cet ordinateur ; aucun crédit d’IA n’est consommé.',
+  obCostFree: 'Utilise le modèle d’IA de cet ordinateur ; rien n’est facturé.',
   obCostUnknown: 'Le coût ne peut pas être estimé pour le moment ; il est facturé selon l’usage réel.',
   obStart: 'Lancer l’organisation',
   obChooseAnother: 'Choisir un autre dossier',

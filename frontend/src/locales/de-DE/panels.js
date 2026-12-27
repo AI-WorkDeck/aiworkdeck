@@ -431,7 +431,6 @@ export default {
   "evImportedDocSuccess": "Dokumentinhalt importiert",
   "evCannotGetDocContent": "Dokumentinhalt konnte nicht abgerufen werden",
   "evGenerateFailed": "Generierung fehlgeschlagen",
-  "cpUnlockHint": "{count} weitere Verlaufseinträge verfügbar — schalten Sie die Unlimited-Edition frei, um sie anzuzeigen",
   "cpLoading": "Wird geladen…",
   "cpEmpty": "Noch keine Einträge",
   "cpEmptyHint": "Kopieren Sie Text, ein Bild oder eine Datei und sie erscheinen hier",

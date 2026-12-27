@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: '元のファイルはそのままの場所に残り、変更されません。整理結果はチームナレッジベースに保存されます。',
   obCostAbout: 'AI の想定使用量:約 {amount}(実際の使用分のみ課金されます)',
   obCostUnder: 'AI の想定使用量:{amount} 未満(実際の使用分のみ課金されます)',
-  obCostFree: 'このコンピューター上の AI モデルを使用するため、AI クレジットは消費されません。',
+  obCostFree: 'このコンピューター上の AI モデルを使用するため、料金はかかりません。',
   obCostUnknown: '現在、費用を見積もれません。実際の使用分のみ課金されます。',
   obStart: '整理を開始',
   obChooseAnother: '別のフォルダを選択',

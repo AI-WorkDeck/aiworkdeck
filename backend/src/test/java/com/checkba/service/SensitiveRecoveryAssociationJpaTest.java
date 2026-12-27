@@ -37,7 +37,7 @@ class SensitiveRecoveryAssociationJpaTest {
 
     @Test void associationSurvivesPersistenceContextReloadAndRenamingWithoutExposingMetadata() throws Exception {
         var document = file("redacted.txt"); var kit = file("redacted.txt.awd-recovery");
-        var service = new ProjectFileService(files, null, null, null, null, null, null, null);
+        var service = new ProjectFileService(files, null, null, null, null, null, null);
         service.linkSensitiveRecovery(document, kit);
         long documentId = document.getId(), kitId = kit.getId();
         entityManager.clear();
@@ -55,7 +55,7 @@ class SensitiveRecoveryAssociationJpaTest {
 
     @Test void recoveryAssociationCannotCrossProjects() {
         var document = file("redacted.txt"); var kit = file("material.awd-recovery"); kit.setProjectId(3L);
-        var service = new ProjectFileService(files, null, null, null, null, null, null, null);
+        var service = new ProjectFileService(files, null, null, null, null, null, null);
         assertThrows(IllegalArgumentException.class, () -> service.linkSensitiveRecovery(document, kit));
         assertNull(document.getSensitiveRecoveryFileId());
     }
@@ -77,7 +77,7 @@ class SensitiveRecoveryAssociationJpaTest {
         var local = new com.checkba.storage.LocalFileStorageService(resolver);
         var factory = mock(com.checkba.storage.StorageServiceFactory.class); when(factory.getStorageService()).thenReturn(local);
         var fileService = new ProjectFileService(files, mock(com.checkba.service.ai.ProjectRagService.class), factory,
-                mock(com.checkba.version.WorkSessionService.class), mock(UserService.class), null,
+                mock(com.checkba.version.WorkSessionService.class), mock(UserService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class), null);
         var members = mock(ProjectMemberService.class);
         when(members.hasReadPermission(project.getId(), 9L)).thenReturn(true);

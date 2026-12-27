@@ -14,7 +14,6 @@ import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectMemberRepository;
 import com.checkba.repository.ProjectRepository;
-import com.checkba.service.quota.StageQuotaService;
 import com.checkba.storage.ProjectStorageResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.Nullable;
@@ -148,7 +147,7 @@ public class ProjectOverviewService {
     }
 
     private boolean isSystemFolderName(String name) {
-        return StageQuotaService.STAGING_FOLDER_NAME.equals(name)
+        return ProjectFileService.STAGING_FOLDER_NAME.equals(name)
                 || AI_ARTIFACT_FOLDER_NAME.equals(name);
     }
 

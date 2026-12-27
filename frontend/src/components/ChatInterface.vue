@@ -826,7 +826,7 @@
 
            <!-- Right: Token Usage
                 本轮用量（dev-board#792 / 审查 F3①）。采集一直都在，此前整块被注释掉，
-                于是「这一轮花了多少」用户完全看不见——而 Credits 是站内唯一计价单位。
+                于是「这一轮花了多少」用户完全看不见——而账户余额就是这样花掉的。
                 低调一行、只在有数时出现：为 0 说明后端还没回 token_usage（Ollama 档不回），
                 挂一个 0 会像是「这一轮不要钱」。 -->
            <view v-if="showTurnUsage" class="status-bar-right">
@@ -1012,8 +1012,8 @@
     <!-- 可选组件缺失（设计 §4.2）：确认前把体积、解锁什么、不装则什么不可用都说全，
          确认后卡片就地跳进度，装完自动重发原消息。下载中可「后台下载」收起卡片继续用对话
          （dev-board#581），装完是否重发见 useComponentRequired.shouldAutoResend。 -->
-    <OcrRoutingCard v-if="ocrRouteState" :key="ocrRouteState.decisionId" :state="ocrRouteState" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
-    <OcrConsentCard v-if="ocrConsentState" :key="ocrConsentState.decisionId" :state="ocrConsentState" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
+    <OcrRoutingCard v-if="ocrRouteState" :key="ocrRouteState.decisionId" :state="ocrRouteState" :price="ocrPrice" @retry-price="cardPrice.load" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
+    <OcrConsentCard v-if="ocrConsentState" :key="ocrConsentState.decisionId" :state="ocrConsentState" :price="ocrPrice" @retry-price="cardPrice.load" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
     <view v-if="componentReadyContinue" class="chat-component-ready">
       <text class="ccr-text">{{ $t('components.chatReadyContinue') }}</text>
       <view class="cg-btn primary" :class="{ disabled: isStreaming }" @tap="continueComponentPending">{{ $t('components.chatReadyContinueBtn') }}</view>
@@ -1132,6 +1132,8 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 import { applyPptResult } from '@/utils/pptGenerationResult.js'
 import { t } from '@/i18n'
 import { ICONS } from '@/config/icons.js'
+import { priceLines } from '@/utils/priceNoticeGate.js'
+import { createCardPrice } from '@/utils/priceNotice.js'
 import OcrRoutingCard from '@/components/OcrRoutingCard.vue'
 import OcrConsentCard from '@/components/OcrConsentCard.vue'
 import { createOcrRoutingHandler } from '@/composables/useOcrRouting.js'
@@ -1465,12 +1467,12 @@ export default {
         scrollToBottom()
       },
     })
-    const chooseOcrConsentChoice = (choice) => ocrConsentHandler.choose(choice)
+    const chooseOcrConsentChoice = (choice) => { if (choice === 'skip' || cardPrice.current()) return ocrConsentHandler.choose(choice) }
     const dismissOcrConsent = () => ocrConsentHandler.cancel()
     watch(isStreaming, (streaming) => { if (!streaming) ocrConsentHandler.continueReady() })
     watch(currentConversationId, () => ocrConsentHandler.cancel())
     onBeforeUnmount(() => ocrConsentHandler.cancel())
-    const chooseOcrRoute = (choice, remember) => ocrRouteHandler.choose(choice, remember)
+    const chooseOcrRoute = (choice, remember) => { if (choice === 'local' || cardPrice.current()) return ocrRouteHandler.choose(choice, remember) }
     const cancelOcrRoute = () => ocrRouteHandler.cancel()
     watch(isStreaming, (streaming) => { if (!streaming) ocrRouteHandler.continueReady() })
     // 0.91.0：平台通道的一轮结束后刷新钱包余额（设置页钱包卡与顶栏 chip），跳过后端缓存；
@@ -1481,6 +1483,14 @@ export default {
     })
     watch(currentConversationId, () => ocrRouteHandler.cancel())
     onBeforeUnmount(() => ocrRouteHandler.cancel())
+
+    // 问「要不要送云端识别」的两张卡上写明单价（dev-board#2827）；价格出来之前收费的按钮不能点
+    const ocrPrice = ref({ state: 'loading', text: '' })
+    const cardPrice = createCardPrice(() => priceLines(['ocr']), (value) => { ocrPrice.value = value }, getCloudAccountGeneration)
+    watch(() => [ocrRouteState.value?.decisionId, ocrConsentState.value?.decisionId].join(), (ids) => {
+      if (ids === ',') cardPrice.stop()
+      else cardPrice.load()
+    })
 
     // Bridge Stream Events to Component Events
     onClientAction((action) => {
@@ -5890,7 +5900,7 @@ export default {
        continueAnswer,
       turnCost,
       showTurnUsage,
-       ocrRouteState, chooseOcrRoute, cancelOcrRoute,
+       ocrPrice, cardPrice, ocrRouteState, chooseOcrRoute, cancelOcrRoute,
        ocrConsentState, chooseOcrConsentChoice, dismissOcrConsent,
        bubbles,
        currentConversationId,

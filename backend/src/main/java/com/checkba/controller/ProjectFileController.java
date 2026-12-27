@@ -36,7 +36,6 @@ public class ProjectFileController {
     private final ProjectMemberService projectMemberService;
     private final com.checkba.service.ProjectFileAccessService fileAccess;
     private final FileTagService fileTagService;
-    private final com.checkba.service.quota.StageQuotaService stageQuotaService;
     /** 导入本机文件后的后置钩子，与 FileController.uploadFile 上传完成时同源。 */
     private final com.checkba.service.ai.ProjectRagService projectRagService;
     private final com.checkba.service.ai.AutoTaggingService autoTaggingService;
@@ -61,35 +60,6 @@ public class ProjectFileController {
      */
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
-
-    /**
-     * 文件缓存区用量（前端顶部用量条的数据源）。
-     * GET /api/projects/{projectId}/files/stage/usage?folderId=xxx
-     *
-     * 上限常量只在后端定义一处，前端不复制——改额度时不会出现两边不一致。
-     *
-     * folderId 是全局 id，必须校验归属：只验路径上的 projectId 的话，
-     * 项目 A 的成员能拿自己的 projectId 去问项目 B 任意目录的文件数与总字节
-     * （数字主键可枚举）。与本文件其他按 fileId 操作的接口同一道闸。
-     */
-    @GetMapping("/stage/usage")
-    public Map<String, Object> stageUsage(
-            @PathVariable Long projectId,
-            @RequestParam(value = "folderId", required = false) Long folderId,
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        Long userId = getUserIdFromSession(sessionId);
-        if (userId == null) {
-            throw new UnauthorizedException("请先登录");
-        }
-        checkFileTreeAccess(projectId, userId);
-        if (folderId != null) {
-            checkFileInProject(folderId, projectId);
-        }
-        Map<String, Object> result = new HashMap<>();
-        result.put("code", 0);
-        result.put("data", stageQuotaService.usage(folderId));
-        return result;
-    }
 
     /**
      * 按相对路径解析 fileId（计划审阅 dev-board#1022）：历史回放没有 artifact saved 事件，

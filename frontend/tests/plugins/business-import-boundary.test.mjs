@@ -39,6 +39,8 @@ for (const [label, platform, root] of [['Windows', win32, 'D:\\a\\AI WorkDeck\\f
       assert.equal(rewrite(input, platform.join(root, 'src/components/Panel.vue')), expected)
     }
     assert.equal(transform(platform, root, 'insight')('import review from "@/services/contractReview.js"', file), `import review from "${normalized}/plugin-app/insight/api.js"`)
+    // 单价由宿主在 pluginInsightServices.js 里问，面板里不再问第二次
+    assert.equal(transform(platform, root, 'insight')("import { tellPrice } from '@/utils/priceNoticeGate.js'", file), `import { tellPrice } from '${normalized}/plugin-app/insight/api.js'`)
   })
   test(label + ': ordinary source imports work without rewriting sibling directories or non-code files', () => {
     const rewrite = transform(platform, root, 'search')
