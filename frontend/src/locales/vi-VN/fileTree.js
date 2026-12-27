@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Lịch sử tệp",
   "revealInFinder": "Hiện trong Finder",
   "revealInExplorer": "Hiện trong Explorer",
+  "revealInFileManager": "Hiện trong trình quản lý tệp",
   "sendFile": "Gửi…",
   "addToAiChat": "Thêm vào trò chuyện AI",
   "delete": "Xóa",

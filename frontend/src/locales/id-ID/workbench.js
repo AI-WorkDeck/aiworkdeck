@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Berkas tidak ditemukan",
   "fileNotOnDisk": "Berkas ini tidak ada di disk",
   "revealFailed": "Tidak dapat menampilkan di Finder",
+  "revealFailedExplorer": "Tidak dapat menampilkan di Explorer",
+  "revealFailedFileManager": "Tidak dapat menampilkan di pengelola berkas",
   "shareFailed": "Tidak dapat mengirim berkas ini",
   "shareUnsupported": "Pengiriman tidak didukung pada sistem ini",
   "shareClipboardHint": "Berkas disalin. Beralih ke WeChat, pilih obrolan dan tekan Ctrl+V untuk mengirim",

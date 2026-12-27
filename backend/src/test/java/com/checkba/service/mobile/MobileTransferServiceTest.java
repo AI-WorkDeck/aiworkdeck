@@ -8,10 +8,12 @@ import com.checkba.model.entity.MobileMediaInbox;
 import com.checkba.model.entity.MobileTransferRequest;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.model.entity.User;
 import com.checkba.repository.AccountBindingRepository;
 import com.checkba.repository.MobileMediaInboxRepository;
 import com.checkba.repository.MobileTransferRequestRepository;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.repository.UserRepository;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.tools.WebTools;
 import org.junit.jupiter.api.AfterEach;
@@ -66,6 +68,8 @@ class MobileTransferServiceTest {
     private AccountBindingRepository accountBindingRepository;
     @Autowired
     private ProjectRepository projectRepository;
+    @Autowired
+    private UserRepository userRepository;
     @Autowired
     private ProjectFileService projectFileService;
     @Autowired
@@ -606,6 +610,100 @@ class MobileTransferServiceTest {
     }
 
     // ==================== 门铃：新命令行即刻叫 B 来取 ====================
+
+    @Test
+    @DisplayName("同一投送请求重复到达：后到的那次不删先到那份的中转原件，接收端仍能取到")
+    void aDuplicatePushKeepsTheContentOfTheFirst() throws Exception {
+        when(billing.charge(any(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-dup"));
+        Project p = newProject(USER_A, "重复投送的项目");
+        byte[] content = "duplicate push".getBytes(StandardCharsets.UTF_8);
+        ProjectFile file = projectFileService.createFile(p.getId(), null, "dup.txt", "txt",
+                (long) content.length, null, null, USER_A);
+        storageFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(content));
+        String requestId = newRequestId();
+        var first = new java.util.concurrent.atomic.AtomicReference<MobileTransferRequest>();
+        var entered = new java.util.concurrent.atomic.AtomicBoolean();
+        // 后到的那次已经查过「没有这一行」、写好暂存；先到的那次在它建行之前提交
+        doAnswer(call -> {
+            Object stored = call.callRealMethod();
+            if (entered.compareAndSet(false, true)) {
+                Thread other = new Thread(() -> first.set(service.push(USER_A, "dev-b", "1", file.getId(), requestId)));
+                other.start();
+                other.join(30_000);
+            }
+            return stored;
+        }).when(blobStoreSpy).put(eq(USER_A), eq(requestId), any(), anyLong());
+
+        try {
+            MobileTransferRequest second = service.push(USER_A, "dev-b", "1", file.getId(), requestId);
+            assertEquals(first.get().getId(), second.getId());
+        } catch (RuntimeException conflict) {
+            // 撞约束后事务不能再读时报错也可以：客户端用同一编号重试即拿到先到的那一行
+            if (first.get() == null) throw conflict;
+        }
+
+        assertNotNull(first.get(), "先到的那次应已存好");
+        MobileTransferRequest row = transferRepository.findByUserIdAndRequestId(USER_A, requestId).orElseThrow();
+        assertEquals("STAGED", row.getStatus());
+        try (var in = service.content(USER_A, row.getId()).stream()) {
+            assertArrayEquals(content, in.readAllBytes());
+        }
+        assertEquals(row.getId(), service.push(USER_A, "dev-b", "1", file.getId(), requestId).getId());
+    }
+
+    @Test
+    @DisplayName("同一投送请求同时到达：后到的等先到的办完，只扣一次、不退款、原件只写一次")
+    void simultaneousDuplicatePushesChargeAndStageOnce() throws Exception {
+        User user = new User();
+        user.setUsername("push-" + UUID.randomUUID());
+        user.setPassword("x");
+        user.setDisplayName("投送测试");
+        Long userId = userRepository.save(user).getId();
+        bindAccount(userId, "acct-dup");
+        when(billing.charge(any(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-same"));
+        Project p = newProject(userId, "同时投送的项目");
+        byte[] content = "simultaneous push".getBytes(StandardCharsets.UTF_8);
+        ProjectFile file = projectFileService.createFile(p.getId(), null, "same.txt", "txt",
+                (long) content.length, null, null, userId);
+        storageFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(content));
+        String requestId = newRequestId();
+        var firstStaging = new java.util.concurrent.CountDownLatch(1);
+        var secondDone = new java.util.concurrent.CountDownLatch(1);
+        var puts = new java.util.concurrent.atomic.AtomicInteger();
+        // 先到的停在暂存这一步，让后到的有机会往下走；后到的若也走到暂存，就让它失败
+        doAnswer(call -> {
+            if (puts.incrementAndGet() > 1) throw new IllegalStateException("disk full");
+            firstStaging.countDown();
+            secondDone.await(700, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return call.callRealMethod();
+        }).when(blobStoreSpy).put(eq(userId), eq(requestId), any(), anyLong());
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> service.push(userId, "dev-b", "1", file.getId(), requestId));
+            assertTrue(firstStaging.await(30, java.util.concurrent.TimeUnit.SECONDS));
+            var second = pool.submit(() -> {
+                try {
+                    return service.push(userId, "dev-b", "1", file.getId(), requestId);
+                } finally {
+                    secondDone.countDown();
+                }
+            });
+            Long id = first.get(30, java.util.concurrent.TimeUnit.SECONDS).getId();
+            verify(billing, never()).refund(any(), any(), any());
+            assertEquals(id, second.get(30, java.util.concurrent.TimeUnit.SECONDS).getId());
+            verify(billing, times(1)).charge(any(), anyLong(), anyString(), anyString());
+            verify(billing, never()).refund(any(), any(), any());
+            assertEquals(1, puts.get());
+            try (var in = service.content(userId, id).stream()) {
+                assertArrayEquals(content, in.readAllBytes());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 
     @Test
     @DisplayName("LIST/PULL/PUSH 建行后各按一次门铃（kind=transfer）；按不响也不影响建行")

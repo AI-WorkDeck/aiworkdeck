@@ -359,6 +359,8 @@ export default {
   "fileMissing": "फ़ाइल नहीं मिली",
   "fileNotOnDisk": "यह फ़ाइल डिस्क पर नहीं है",
   "revealFailed": "Finder में नहीं दिखा सकते",
+  "revealFailedExplorer": "Explorer में नहीं दिखा सकते",
+  "revealFailedFileManager": "फ़ाइल मैनेजर में नहीं दिखा सकते",
   "shareFailed": "यह फ़ाइल भेज नहीं सकते",
   "shareUnsupported": "इस सिस्टम पर भेजना समर्थित नहीं है",
   "shareClipboardHint": "फ़ाइल कॉपी हो गई। WeChat पर जाएँ, कोई चैट चुनें और भेजने के लिए Ctrl+V दबाएँ",

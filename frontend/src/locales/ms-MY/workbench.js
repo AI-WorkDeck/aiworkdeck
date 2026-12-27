@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Fail tidak ditemui",
   "fileNotOnDisk": "Fail ini tidak berada dalam cakera",
   "revealFailed": "Tidak dapat menunjukkan dalam Finder",
+  "revealFailedExplorer": "Tidak dapat menunjukkan dalam Explorer",
+  "revealFailedFileManager": "Tidak dapat menunjukkan dalam pengurus fail",
   "shareFailed": "Tidak dapat menghantar fail ini",
   "shareUnsupported": "Penghantaran tidak disokong pada sistem ini",
   "shareClipboardHint": "Fail disalin. Tukar ke WeChat, pilih sembang dan tekan Ctrl+V untuk menghantar",

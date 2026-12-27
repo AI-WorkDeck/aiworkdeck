@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Το αρχείο δεν βρέθηκε",
   "fileNotOnDisk": "Αυτό το αρχείο δεν υπάρχει στον δίσκο",
   "revealFailed": "Αδυναμία εμφάνισης στο Finder",
+  "revealFailedExplorer": "Αδυναμία εμφάνισης στην Εξερεύνηση",
+  "revealFailedFileManager": "Αδυναμία εμφάνισης στη διαχείριση αρχείων",
   "shareFailed": "Αδυναμία αποστολής αυτού του αρχείου",
   "shareUnsupported": "Η αποστολή δεν υποστηρίζεται σε αυτό το σύστημα",
   "shareClipboardHint": "Το αρχείο αντιγράφηκε. Μεταβείτε στο WeChat, επιλέξτε συνομιλία και πατήστε Ctrl+V για αποστολή",

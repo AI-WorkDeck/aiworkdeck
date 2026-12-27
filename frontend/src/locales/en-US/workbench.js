@@ -389,6 +389,8 @@ export default {
   fileMissing: 'File not found',
   fileNotOnDisk: 'This file is not on disk',
   revealFailed: 'Cannot show in Finder',
+  revealFailedExplorer: 'Cannot show in Explorer',
+  revealFailedFileManager: 'Cannot show in file manager',
   shareFailed: 'Cannot send this file',
   shareUnsupported: 'Sending is not supported on this system',
   shareClipboardHint: 'File copied. Switch to WeChat, pick a chat and press Ctrl+V to send',

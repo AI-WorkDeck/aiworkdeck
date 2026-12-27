@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Dosya bulunamadı",
   "fileNotOnDisk": "Bu dosya diskte değil",
   "revealFailed": "Finder'da gösterilemiyor",
+  "revealFailedExplorer": "Gezgin'de gösterilemiyor",
+  "revealFailedFileManager": "Dosya yöneticisinde gösterilemiyor",
   "shareFailed": "Bu dosya gönderilemez",
   "shareUnsupported": "Bu sistemde gönderim desteklenmiyor",
   "shareClipboardHint": "Dosya kopyalandı. WeChat'e geçin, bir sohbet seçin ve göndermek için Ctrl+V tuşlarına basın",
