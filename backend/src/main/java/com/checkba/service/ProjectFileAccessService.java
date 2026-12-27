@@ -129,12 +129,24 @@ public class ProjectFileAccessService {
 
     public static String aiRefusal(ProjectFile file, ProjectFileRepository files) {
         if (canAiRead(file)) return null;
-        ProjectFile copy = file == null || file.getAiRedactedFileId() == null ? null
-                : files.findById(file.getAiRedactedFileId()).orElse(null);
-        if (copy == null || Boolean.TRUE.equals(copy.getIsDeleted()) || !canAiRead(copy)
-                || !Objects.equals(copy.getProjectId(), file.getProjectId())) return aiBlockedNotice();
+        ProjectFile copy = redactedCopy(file, files);
+        if (copy == null) return aiBlockedNotice();
         return aiBlockedNotice() + LangText.of("脱敏后的文件：" + copy.getName() + "（fileId=" + copy.getId() + "）",
                 " Redacted copy: " + copy.getName() + " (fileId=" + copy.getId() + ")");
+    }
+
+    /** The redacted copy to use instead; null when there is none the AI may read. */
+    private static ProjectFile redactedCopy(ProjectFile file, ProjectFileRepository files) {
+        ProjectFile copy = file == null || file.getAiRedactedFileId() == null ? null
+                : files.findById(file.getAiRedactedFileId()).orElse(null);
+        return copy == null || Boolean.TRUE.equals(copy.getIsDeleted()) || !canAiRead(copy)
+                || !Objects.equals(copy.getProjectId(), file.getProjectId()) ? null : copy;
+    }
+
+    /** The same copy as "id/name" for the lawyer's chat notice, which opens it on a click; null without one. */
+    public String redactedCopyRef(Long fileId) {
+        ProjectFile copy = fileId == null ? null : redactedCopy(files.findById(fileId).orElse(null), files);
+        return copy == null ? null : copy.getId() + "/" + copy.getName();
     }
 
     /** This project's files the AI may not read, recycle bin included. */

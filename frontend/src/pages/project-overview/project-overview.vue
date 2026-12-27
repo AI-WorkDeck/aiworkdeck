@@ -2852,6 +2852,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
+import { changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -4135,6 +4136,7 @@ export default {
           if (fileId && String(this.getPluginActiveEditor()?.fileId) === String(fileId)) return this.handleTtsClearHighlight()
         },
         prepareFile: fileId => this.prepareSensitiveFile(fileId),
+        redacted: (fileId, copy) => this.askAiAccessAfterRedaction(fileId, copy),
         chooseScope: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = scope => {
@@ -6545,6 +6547,20 @@ export default {
     // ==================== Desensitize Handlers ====================
     prepareSensitiveFile(fileId) {
         return saveSensitiveInput(fileId, this._libreRefs, this._plainTextRefs)
+    },
+    /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
+    async askAiAccessAfterRedaction(fileId, copy) {
+        const projectId = this.projectId
+        const isCurrent = () => String(this.projectId) === String(projectId)
+        try {
+            const resp = await getProjectFiles(projectId, null, true)
+            const file = (Array.isArray(resp) ? resp : resp?.data || []).find(item => String(item.id) === String(fileId))
+            if (!file || !isCurrent()) return
+            const changed = await changeAiAccess({ projectId, file, blocked: true, copy, isCurrent, openSettings: opts => this.openSettingsTab(opts) })
+            if (changed) await this.$refs.fileTree?.loadFiles?.()
+        } catch (error) {
+            uni.showToast({ title: this.$t('fileTree.aiAccessFailed'), icon: 'none' })
+        }
     },
     // 第二个参数是给面板的同步回执：没回执，面板就把「选择器打不开」显示出来，
     // 而不是让用户对着一个毫无反应的「浏览」按钮猜（dev-board B6）。

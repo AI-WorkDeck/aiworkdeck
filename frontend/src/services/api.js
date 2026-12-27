@@ -5014,6 +5014,15 @@ export function deleteMemoryFile(spaceId, path, expectedRevision) {
   }).then(unwrapEnvelope)
 }
 
+/** AI 自己记下的项目要点（当事人、日期、金额），不是文件；其他空间为空。 */
+export function getMemoryFacts(spaceId) {
+  return request({ url: '/api/ai/memory/facts', method: 'GET', params: { spaceId }, logBody: false }).then(unwrapEnvelope)
+}
+
+export function clearMemoryFacts(spaceId) {
+  return request({ url: `/api/ai/memory/facts?spaceId=${encodeURIComponent(spaceId)}`, method: 'DELETE' }).then(unwrapEnvelope)
+}
+
 export function downloadMemoryFile(spaceId, path) {
   return request({
     url: '/api/ai/memory/download',
@@ -5257,6 +5266,14 @@ export function updateProjectFileAccess(projectId, fileId, clientVisible) {
   return request({
     url: `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/access`,
     method: 'PUT', data: { clientVisible }
+  }).then(unwrapEnvelope)
+}
+
+/** 「不给 AI 看」（dev-board#2801）：redactedFileId 是脱敏后的那份，被拦时给律师和 AI 指路用。 */
+export function updateProjectFileAiAccess(projectId, fileId, aiBlocked, redactedFileId) {
+  return request({
+    url: `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/ai-access`,
+    method: 'PUT', data: redactedFileId == null ? { aiBlocked } : { aiBlocked, redactedFileId }
   }).then(unwrapEnvelope)
 }
 

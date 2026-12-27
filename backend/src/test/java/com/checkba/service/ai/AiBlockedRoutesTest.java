@@ -264,7 +264,8 @@ class AiBlockedRoutesTest {
         silent(attached);
         assertTrue(attached.contains("不给 AI 看") && attached.contains("合同-脱敏.txt"), attached);
         assertTrue(attached.contains("备忘.txt"), "the other attachment still goes through");
-        verify(sink).notice(ContextTurnSink.AI_BLOCKED, "1", original.getName(), null); // the lawyer sees which one
+        // the lawyer sees which one, and can open the redacted copy
+        verify(sink).notice(ContextTurnSink.AI_BLOCKED, "1", original.getName(), COPY + "/合同-脱敏.txt");
 
         var open = item(original);
         open.setInlineContent("甲方：" + PARTY); open.setSelectionText(PARTY); open.setCursorParagraphText(PARTY + "于本日签署");

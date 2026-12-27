@@ -125,6 +125,13 @@ test('插件看到的证据链接：不带来自它的引文、章节和位置',
   assert.equal(toPluginLink(link, paths).anchorText, PARTY)
 })
 
+test('编辑器命令被拦时：知道脱敏后的那份，就在提示里带上', async () => {
+  const kept = agent(8, [{ id: 8, name: PARTY + '.docx', aiBlocked: true }])
+  kept.vm.$refs.fileTree = { allFiles: [{ id: 8, aiBlocked: true, aiRedactedFileId: 9 }, { id: 9, name: '合同_脱敏.docx' }] }
+  await kept.vm.handleEditorCommand({ tool: 'editor_command', action: 'get_document_text', params: {}, conversationId: 'c', requestId: 'r', editorRunId: 'run' })
+  assert.deepEqual(kept.notices, [[{ kind: 'ai_blocked', detail: '9/合同_脱敏.docx' }, 'c']])
+})
+
 test('20 个语种都有这几句，对话里的提示走自己的那一句', () => {
   assert.match(read('components/ChatInterface.vue'), /case 'ai_blocked': return t\('fileTree\.aiAccessChatNotice', \{ name \}\)/)
   const locales = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))

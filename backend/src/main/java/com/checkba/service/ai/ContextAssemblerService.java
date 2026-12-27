@@ -859,7 +859,8 @@ public class ContextAssemblerService {
                               .append(attrSafe(refusal)).append("</file>\n");
                     ledger.attachment(item.getId(), item.getName(), item.getFileType(),
                             isVisionCandidate(item) ? "image" : "file", false);
-                    ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(), null);
+                    ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(),
+                            fileAccess.redactedCopyRef(parseLongOrNull(item.getId().trim())));
                     continue;
                 }
                 if (assistantWorkspace && outsideAssistantScope(item, projectIdLong)) {

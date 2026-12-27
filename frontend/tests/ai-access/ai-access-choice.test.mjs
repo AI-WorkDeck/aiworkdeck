@@ -1,0 +1,117 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 「不给 AI 看」由律师自己设、自己改回（dev-board#2801）：问什么、改什么、之后提示什么。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import zh from '../../src/locales/zh-CN/fileTree.js'
+
+const read = path => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8')
+const t = (key, params = {}) => Object.entries(params).reduce((s, [k, v]) => s.replaceAll('{' + k + '}', v), zh[key.replace('fileTree.', '')] || key)
+
+function setup({ answers = [], facts = '', files = [{ path: 'remember.md', revision: 1 }], write } = {}) {
+  const calls = { writes: [], dialogs: [], toasts: [], settings: [] }
+  const body = read('utils/aiAccess.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn { changeAiAccess, redactedCopyOf }'
+  const api = new Function('t', 'showDialog', 'errorText', 'getMemoryFacts', 'getMemoryFiles', 'getMemorySpaces', 'updateProjectFileAiAccess', 'uni', body)(
+    t, async options => { calls.dialogs.push(options); return { confirm: answers.length ? answers.shift() : true } },
+    (_error, fallback) => fallback, async id => ({ content: id === 'project:1' ? facts : '' }), async () => files,
+    async () => [{ id: 'personal', scope: 'personal', available: true }, { id: 'project:1', scope: 'project', available: true }],
+    async (...args) => { calls.writes.push(args); if (write) return write() }, { showToast: o => calls.toasts.push(o.title) })
+  const change = params => api.changeAiAccess({ projectId: 1, openSettings: o => calls.settings.push(o), ...params })
+  return { ...api, change, calls }
+}
+const settle = () => new Promise(resolve => setTimeout(resolve, 5))
+const original = (more = {}) => ({ id: 7, name: '合同.docx', ...more })
+const COPY = { id: 9, name: '合同_脱敏.docx' }
+
+test('脱敏后问一次：确认就设上，并记住是哪一份副本', async () => {
+  const { change, calls } = setup()
+  assert.equal(await change({ file: original(), blocked: true, copy: COPY }), true)
+  assert.equal(calls.dialogs.length, 1)
+  assert.equal(calls.dialogs[0].confirmText, '不给 AI 看')
+  assert.equal(calls.dialogs[0].cancelText, '仍给 AI 看')
+  assert.match(calls.dialogs[0].content, /合同_脱敏\.docx/)
+  assert.match(calls.dialogs[0].content, /之前已经发给 AI 的内容收不回来。/)
+  assert.deepEqual(calls.writes, [[1, 7, true, 9]])
+})
+
+test('选「仍给 AI 看」：什么都不改', async () => {
+  const { change, calls } = setup({ answers: [false] })
+  assert.equal(await change({ file: original(), blocked: true, copy: COPY }), false)
+  assert.deepEqual([calls.writes, calls.toasts], [[], []])
+})
+
+test('原件早就设过：再脱敏不重复问，只换成最新的副本', async () => {
+  const { change, calls } = setup({ facts: '有内容' })
+  assert.equal(await change({ file: original({ aiBlocked: true }), blocked: true, copy: COPY }), true)
+  await settle()
+  assert.deepEqual([calls.dialogs, calls.writes], [[], [[1, 7, true, 9]]])
+})
+
+test('改回来也先问，不带副本编号，也不提项目记忆', async () => {
+  const { change, calls } = setup({ facts: '有内容' })
+  await change({ file: original({ aiBlocked: true }), blocked: false })
+  await settle()
+  assert.equal(calls.dialogs.length, 1)
+  assert.match(calls.dialogs[0].content, /可以读取「合同\.docx」的全部内容/)
+  assert.deepEqual(calls.writes, [[1, 7, false, undefined]])
+})
+
+test('项目记忆里有内容才提示，由律师自己去看、去清', async () => {
+  const quiet = setup()
+  await quiet.change({ file: original(), blocked: true }); await settle()
+  assert.equal(quiet.calls.dialogs.length, 1, '只有系统建的空模板：不提示')
+  for (const more of [{ facts: '- 交易各方' }, { files: [{ path: 'remember.md', revision: 2 }] }, { files: [{ path: 'remember.md', revision: 1 }, { path: 'a.md', revision: 1 }] }]) {
+    const { change, calls } = setup(more)
+    await change({ file: original(), blocked: true }); await settle()
+    assert.equal(calls.dialogs[1]?.confirmText, '查看并清理')
+    assert.deepEqual(calls.settings, [{ nav: 'memory', service: 'project' }])
+  }
+  const later = setup({ facts: '- 交易各方', answers: [true, false] })
+  await later.change({ file: original(), blocked: true }); await settle()
+  assert.deepEqual(later.calls.settings, [])
+})
+
+test('没设成要说出来；换了项目就不写', async () => {
+  const failed = setup({ write: () => { throw new Error('x') } })
+  assert.equal(await failed.change({ file: original(), blocked: true }), false)
+  assert.deepEqual(failed.calls.toasts, ['设置失败，请重试。'])
+  const moved = setup()
+  assert.equal(await moved.change({ file: original(), blocked: true, isCurrent: () => false }), false)
+  assert.deepEqual(moved.calls.writes, [])
+})
+
+test('对话里的提示能认出副本，名字里有斜杠也不乱', () => {
+  const { redactedCopyOf } = setup()
+  assert.deepEqual(redactedCopyOf({ kind: 'ai_blocked', detail: '9/合同/脱敏.docx' }), { id: '9', name: '合同/脱敏.docx' })
+  for (const notice of [null, { kind: 'ai_blocked' }, { kind: 'ai_blocked', detail: '' }, { kind: 'truncated', detail: '9/a' }]) assert.equal(redactedCopyOf(notice), null)
+})
+
+test('文件树：右键能设能改回，原件上有标记', async () => {
+  const source = read('components/FileTree.vue')
+  assert.equal(source.split("$t('fileTree.aiAccessBadge')").length - 1, 2)
+  assert.match(source, /targetItem\.aiBlocked \? 'fileTree\.aiAccessAllow' : 'fileTree\.aiAccessBlock'/)
+  const names = [], asked = []
+  const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
+    .replace(/^import\s+([\s\S]*?)\s+from\s+['"][^'"]+['"]\s*$/gm, (_, binding) => {
+      for (const name of binding.replace(/[{}]/g, '').split(',')) names.push(name.trim().split(/\s+as\s+/).at(-1))
+      return ''
+    }).replace('export default {', 'return {')
+  const options = new Function(...names, script)(...names.map(name => name === 'changeAiAccess' ? async o => { asked.push(o); return true } : () => {}))
+  let reloads = 0
+  const vm = { ...options.data(), projectId: 1, closeContextMenu() {}, loadFiles: async () => { reloads++ } }
+  vm.handleFileAiAccess = options.methods.handleFileAiAccess.bind(vm)
+  await vm.handleFileAiAccess(original()); await vm.handleFileAiAccess(original({ aiBlocked: true }))
+  assert.deepEqual([asked.map(o => o.blocked), reloads, vm.fileAccessBusy], [[true, false], 2, false])
+  await vm.handleFileAiAccess(original({ isFolder: true })); await vm.handleFileAiAccess(original({ readOnly: true }))
+  assert.equal(asked.length, 2)
+})
+
+test('20 个语种词条齐全', () => {
+  const keys = Object.keys(zh).filter(key => /^ai(Access|Facts)/.test(key))
+  assert.equal(keys.length, 25)
+  for (const locale of readdirSync(new URL('../../src/locales/', import.meta.url)).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))) {
+    const text = read(`locales/${locale}/fileTree.js`)
+    for (const key of keys) assert.match(text, new RegExp(`"?${key}"?: ".+"`), locale + ' ' + key)
+  }
+})

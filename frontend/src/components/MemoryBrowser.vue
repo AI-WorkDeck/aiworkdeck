@@ -29,7 +29,15 @@
         <text>{{ loadError }}</text>
         <text class="memory-link" @tap="loadSpaces">{{ $t('chat.memoryRetry') }}</text>
       </view>
-      <view v-else :class="inline ? 'memory-body memory-body-inline' : 'memory-body'">
+      <view v-if="!loading && !loadError && facts" class="memory-facts">
+        <view class="memory-facts-head">
+          <text class="memory-facts-title">{{ $t('fileTree.aiFactsTitle') }}</text>
+          <text v-if="activeSpace && activeSpace.writable" class="memory-button danger" role="button" tabindex="0" @click="confirmClearFacts" @keydown.enter="confirmClearFacts">{{ $t('fileTree.aiFactsClear') }}</text>
+        </view>
+        <text class="memory-hint">{{ $t('fileTree.aiFactsNote') }}</text>
+        <text class="memory-facts-text">{{ facts }}</text>
+      </view>
+      <view v-if="!loading && !loadError" :class="inline ? 'memory-body memory-body-inline' : 'memory-body'">
         <view class="memory-files">
           <view class="memory-files-head">
             <text>{{ $t('chat.memoryFiles') }}</text>
@@ -95,8 +103,10 @@
 import { errorText } from '@/utils/errorToast.js'
 import { displayServerLabel } from '@/utils/serverLabels.js'
 import {
+  clearMemoryFacts,
   deleteMemoryFile,
   downloadMemoryFile,
+  getMemoryFacts,
   getMemoryFile,
   getMemoryFiles,
   getMemorySpaces,
@@ -119,10 +129,12 @@ export default {
     // BrowserView 遮挡——它不是全屏浮层，本来就不挡任何东西。
     // 弹窗态保留给独立宿主；工作台聊天入口统一打开设置标签。
     inline: { type: Boolean, default: false },
+    // 'project'：从「查看并清理」进来，先停在本项目的记忆（dev-board#2801）
+    scope: { type: String, default: '' },
   },
   data() {
     return {
-      spaces: [], activeSpace: null, files: [], current: null, draft: '', serverDraft: '',
+      spaces: [], activeSpace: null, facts: '', files: [], current: null, draft: '', serverDraft: '',
       // remember.md's server-managed topic block, kept out of the editable text (see splitManagedBlock)
       managedBlock: null,
       loading: false, saving: false, loadError: '', conflict: false,
@@ -166,6 +178,10 @@ export default {
     },
     projectId() {
       if (this.open) this.loadSpaces()
+    },
+    scope(value) {
+      const space = value && this.spaces.find((item) => item.available && item.scope === value)
+      if (this.open && space && !this.hasUnsavedChanges) this.selectSpace(space)
     },
   },
   mounted() {
@@ -223,7 +239,8 @@ export default {
         const data = await getMemorySpaces(this.projectId || undefined)
         if (!this.isActiveRequest(null, generation)) return
         this.spaces = Array.isArray(data) ? data : []
-        const preferred = this.spaces.find((space) => space.available && space.id === this.activeSpace?.id)
+        const preferred = (this.scope && this.spaces.find((space) => space.available && space.scope === this.scope))
+          || this.spaces.find((space) => space.available && space.id === this.activeSpace?.id)
           || this.spaces.find((space) => space.available)
         if (preferred) await this.selectSpace(preferred, generation)
       } catch (e) {
@@ -257,6 +274,7 @@ export default {
       this.loading = true
       this.loadError = ''
       this.activeSpace = space
+      this.facts = ''
       this.files = []
       this.current = null
       this.currentSpaceId = null
@@ -264,7 +282,9 @@ export default {
       this.conflict = false
       try {
         const data = await getMemoryFiles(space.id)
+        const facts = space.scope === 'project' ? await getMemoryFacts(space.id) : null
         if (!this.isActiveRequest(space.id, generation)) return
+        this.facts = facts?.content || ''
         this.files = Array.isArray(data) ? data : []
         const first = this.files.find((file) => file.path === 'remember.md') || this.files[0]
         if (first) await this.openFile(first.path, generation)
@@ -387,6 +407,24 @@ export default {
       this.draft = this.serverDraft
       this.conflict = false
     },
+    confirmClearFacts() {
+      const spaceId = this.activeSpace?.id
+      if (!spaceId || !this.activeSpace.writable) return
+      uni.showModal({
+        title: this.$t('fileTree.aiFactsClear'),
+        content: this.$t('fileTree.aiFactsClearConfirm'),
+        success: async (result) => {
+          if (!result.confirm) return
+          try {
+            await clearMemoryFacts(spaceId)
+            if (this.activeSpace?.id === spaceId) this.facts = ''
+            uni.showToast({ title: this.$t('fileTree.aiFactsCleared'), icon: 'none' })
+          } catch (e) {
+            uni.showToast({ title: errorText(e, this.$t('chat.memoryDeleteFailed')), icon: 'none' })
+          }
+        },
+      })
+    },
     confirmDelete() {
       const target = this.currentTarget()
       if (!target) return
@@ -455,6 +493,10 @@ export default {
 .space-reason { font-size: 10px; }
 .memory-loading,.memory-error,.memory-empty { margin: auto; color: var(--awd-text-3); font-size: 13px; }
 .memory-error { display: flex; gap: 10px; }
+.memory-facts { flex-shrink: 0; padding: 10px 20px; border-bottom: 1px solid var(--awd-border); }
+.memory-facts-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.memory-facts-title { color: var(--awd-text); font-size: 12px; font-weight: 600; }
+.memory-facts-text { display: block; max-height: 160px; margin-top: 6px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--awd-text-2); font-size: 12px; line-height: 1.6; }
 .memory-body { min-height: 0; flex: 1; display: flex; }
 .memory-files { width: 220px; flex-shrink: 0; overflow-y: auto; padding: 10px; border-right: 1px solid var(--awd-border); background: var(--awd-bg); }
 .memory-files-head { display: flex; justify-content: space-between; padding: 4px 6px 9px; color: var(--awd-text-2); font-size: 12px; font-weight: 600; }

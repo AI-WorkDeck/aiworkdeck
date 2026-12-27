@@ -669,6 +669,13 @@ export const agentClientActionMethods = {
         return fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
             .some(tab => tab.aiBlocked === true && String(tab.id) === String(fileId))
     },
+    /** 眼前这份原件脱敏后的那份，写法同后端 context_notice 的 detail（编号/名字）；没有就不带。 */
+    openRedactedCopy() {
+        const files = this.$refs?.fileTree?.allFiles || []
+        const byId = id => id != null && files.find(file => String(file.id) === String(id))
+        const copy = byId((byId(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)) || {}).aiRedactedFileId)
+        return copy && !copy.aiBlocked ? { detail: `${copy.id}/${copy.name}` } : {}
+    },
     /**
      * 眼前开着的是助理的文件、这条命令又没有指明别的文档：文件明明开着，不能回「请先打开一个文档」。
      * 给模型的回执和对话里给律师的一行是同一句。指明了案件文档的（切走了标签等）照旧。
@@ -679,7 +686,7 @@ export const agentClientActionMethods = {
         const assistantFile = !aimed && this.agentEditorRunCurrent(action) && (this.assistantFileOpen || this.editorHoldsAssistantFile())
         if (assistantFile) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
         const kept = !assistantFile && this.agentEditorRunCurrent(action) && this.editorHoldsAiBlockedFile()
-        if (kept) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'ai_blocked' }, action.conversationId)
+        if (kept) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
         const msg = assistantFile ? this.$t('assistants.file.notInMatter')
             : kept ? this.$t('fileTree.aiAccessRefusal')
             : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')

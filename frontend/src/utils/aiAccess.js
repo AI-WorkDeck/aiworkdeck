@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 「不给 AI 看」（dev-board#2801）：文件树右键与脱敏后的那一问共用。先问律师，再改；改完看一眼项目记忆。
+import { t } from '@/i18n'
+import { showDialog } from '@/utils/dialog.js'
+import { errorText } from '@/utils/errorToast.js'
+import { getMemoryFacts, getMemoryFiles, getMemorySpaces, updateProjectFileAiAccess } from '@/services/api.js'
+
+/** 「编号/名字」→ { id, name }；没有脱敏后的那份时为 null。 */
+export function redactedCopyOf(notice) {
+  const [, id, name] = /^(\d+)\/(.+)$/s.exec((notice && notice.kind === 'ai_blocked' && notice.detail) || '') || []
+  return id ? { id, name } : null
+}
+
+/**
+ * copy 是刚生成的脱敏副本：带着它就是「脱敏后问一次」。原件已经设过的不再问，只把指向换成最新这份。
+ * 返回是否改动了；律师点了取消或页面已换项目时为 false。
+ */
+export async function changeAiAccess({ projectId, file, blocked, copy = null, isCurrent = () => true, openSettings }) {
+  try {
+    const already = blocked && file.aiBlocked === true
+    if (!already) {
+      const name = file.name
+      const lines = blocked
+        ? [copy ? t('fileTree.aiAccessAskCopy', { copy: copy.name }) : '', t('fileTree.aiAccessBlockNote', { name }), t('fileTree.aiAccessSentNote')]
+        : [t('fileTree.aiAccessAllowNote', { name })]
+      const label = t(blocked ? 'fileTree.aiAccessBlock' : 'fileTree.aiAccessAllow')
+      const answer = await showDialog({ title: label, content: lines.filter(Boolean).join('\n'), showCancel: true,
+        confirmText: label, cancelText: t(copy ? 'fileTree.aiAccessKeep' : 'fileTree.cancel') })
+      if (!isCurrent() || !answer?.confirm) return false
+    }
+    await updateProjectFileAiAccess(projectId, file.id, blocked, copy ? copy.id : undefined)
+    if (!isCurrent() || already) return isCurrent()
+    uni.showToast({ title: t(blocked ? 'fileTree.aiAccessBlocked' : 'fileTree.aiAccessAllowed'), icon: 'none' })
+    // 不等它：文件树先刷新
+    if (blocked) offerMemoryReview(projectId, isCurrent, openSettings).catch(() => {})
+    return true
+  } catch (error) {
+    if (isCurrent()) uni.showToast({ title: errorText(error, t('fileTree.aiAccessFailed')), icon: 'none' })
+    return false
+  }
+}
+
+/** 项目记忆不随这个设置清掉：里面有内容时提示一次，由律师自己看、自己清。 */
+async function offerMemoryReview(projectId, isCurrent, openSettings) {
+  const space = (await getMemorySpaces(projectId) || []).find(item => item.scope === 'project' && item.available)
+  if (!space) return
+  const [facts, files] = await Promise.all([getMemoryFacts(space.id), getMemoryFiles(space.id)])
+  // remember.md 由系统自动建，第 1 版是空模板
+  const written = (files || []).some(item => item.path !== 'remember.md' || item.revision > 1)
+  if (!isCurrent() || (!facts?.content && !written)) return
+  const answer = await showDialog({ title: t('fileTree.aiAccessMemoryTitle'), content: t('fileTree.aiAccessMemoryNote'),
+    showCancel: true, confirmText: t('fileTree.aiAccessMemoryOpen'), cancelText: t('fileTree.aiAccessMemoryLater') })
+  if (answer?.confirm && isCurrent()) openSettings({ nav: 'memory', service: 'project' })
+}

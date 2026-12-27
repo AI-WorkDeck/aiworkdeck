@@ -1037,7 +1037,7 @@
         <scroll-view v-else-if="activeNav === 'memory'" scroll-y class="config-scroll">
           <SettingsSection :title="$t('chat.memoryTitle')" :description="$t('chat.memorySubtitle')">
               <!-- 内嵌编辑，不再是「点一个按钮才弹窗」——设置页打开即可直接改（dev-board#879）。 -->
-              <MemoryBrowser inline :open="true" :project-id="projectId" />
+              <MemoryBrowser inline :open="true" :project-id="projectId" :scope="initialService === 'project' ? 'project' : ''" />
           </SettingsSection>
         </scroll-view>
         <scroll-view v-else-if="activeNav === 'workflows'" scroll-y class="config-scroll">
