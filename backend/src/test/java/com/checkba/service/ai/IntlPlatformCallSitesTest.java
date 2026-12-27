@@ -60,7 +60,7 @@ import static org.mockito.Mockito.when;
 class IntlPlatformCallSitesTest {
     private static final String V4_PRO = "deepseek/deepseek-v4-pro";
     private static final String KIMI = "moonshotai/kimi-k3";
-    private static final String QWEN_MAX = AllowedModels.QWEN_3_8_MAX.getModelId();
+    private static final String GROK = "x-ai/grok-4.3";
     private static final String UNLISTED = "z-ai/glm-5.2";
     private static final String OWN_KEY_IMAGE = "bytedance-seed/seedream-4.5";
     private static final Duration LIMIT = Duration.ofSeconds(20);
@@ -141,7 +141,7 @@ class IntlPlatformCallSitesTest {
         all.put("writing", new Site(null, () -> stream(factory.getWritingModel(LIMIT))));
         all.put("autocomplete", new Site(null, () -> stream(factory.getAutomaticWritingModel(LIMIT))));
         all.put("autocomplete review 1", new Site(KIMI, () -> stream(factory.getAutomaticWritingReviewModel(LIMIT, 0))));
-        all.put("autocomplete review 2", new Site(QWEN_MAX, () -> stream(factory.getAutomaticWritingReviewModel(LIMIT, 1))));
+        all.put("autocomplete review 2", new Site(GROK, () -> stream(withCatalogue(() -> factory.getAutomaticWritingReviewModel(LIMIT, 1)))));
         all.put("AI PPT text", new Site(V4_PRO, () -> ppt(V4_PRO)));
         all.put("AI PPT images", new Site(intl.getPptImageModel(), () -> ppt(intl.getPptImageModel())));
         all.put("feedback triage", new Site(V4_PRO, () -> triage(V4_PRO)));
@@ -149,8 +149,19 @@ class IntlPlatformCallSitesTest {
         return all;
     }
 
-    /** Models sent without {@code only} because platform.intl lists no hosts for them; the other three settings hold. */
-    private static final List<String> SENT_WITHOUT_HOST_LIST = List.of(QWEN_MAX);
+    /** The app always has the platform's model list; Grok 4.3 is only on that one, not in {@link AllowedModels}. */
+    private <T> T withCatalogue(java.util.function.Supplier<T> build) {
+        PlatformModelCatalog catalogue = mock(PlatformModelCatalog.class);
+        when(catalogue.resolve(anyString())).thenAnswer(inv -> inv.getArgument(0));
+        when(catalogue.contains(anyString())).thenReturn(true);
+        when(channel.availableFor(any())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
+        try { return build.get(); }
+        finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", null);
+            when(channel.availableFor(any())).thenReturn(false);
+        }
+    }
 
     @Test
     @DisplayName("国际站平台通道的每个调用点：zdr、data_collection=deny、only、ignore 都在请求里")
@@ -166,7 +177,7 @@ class IntlPlatformCallSitesTest {
             assertEquals("deny", p.path("data_collection").asText(), what);
             assertEquals(intl.ignore(), strings(p.path("ignore")), what);
             assertEquals(intl.only(model), strings(p.path("only")), what);
-            assertTrue(!intl.only(model).isEmpty() || SENT_WITHOUT_HOST_LIST.contains(model), what);
+            assertFalse(intl.only(model).isEmpty(), what);
         }));
     }
 
