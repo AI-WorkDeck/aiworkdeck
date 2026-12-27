@@ -308,6 +308,21 @@ class OfficialImageConfirmationAndPermitsTest {
     }
 
     @Test
+    void parseAnswerToleratesSpacingAndStaysFastOnLongWhitespace() {
+        assertEquals(OfficialImageConfirmation.Choice.SWITCH_ACCOUNT,
+                OfficialImageConfirmation.parseAnswer("Selected:\r\n-\t 换账户 \t\r\n</ask_user_answer>", true));
+        assertEquals(OfficialImageConfirmation.Choice.INVALID,
+                OfficialImageConfirmation.parseAnswer("Selected:\n-   \n</ask_user_answer>", true));
+
+        String blanks = "\t".repeat(200_000);
+        for (String line : List.of("-" + blanks + "x" + blanks + "x", "-a" + blanks + "x")) {
+            assertEquals(OfficialImageConfirmation.Choice.INVALID,
+                    assertTimeoutPreemptively(Duration.ofSeconds(5),
+                            () -> OfficialImageConfirmation.parseAnswer("Selected:\n" + line, true)));
+        }
+    }
+
+    @Test
     void requiresConfirmationAndNotesFollowContract() {
         OwnAiAccounts accounts = new OwnAiAccounts();
         accounts.replaceAll(Map.of(

@@ -24,8 +24,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Confirmation card builder, 20-locale answer parser, AI notes, and replay approval handoff
@@ -51,7 +49,6 @@ public final class OfficialImageConfirmation {
     public static final String SLIDE_BY_SLIDE_EN = "Let AI write it slide by slide";
 
     private static final int MAX_TOPIC_CHARS = 40;
-    private static final Pattern SELECTED_LINE = Pattern.compile("(?m)^-\\s*(.+?)\\s*$");
 
     private static final Map<String, Map<String, String>> I18N = loadI18n();
     private static final Set<String> USE_OFFICIAL_LABELS = allLabelForms("useOfficialLabel", USE_OFFICIAL_ZH, USE_OFFICIAL_EN);
@@ -209,13 +206,15 @@ public final class OfficialImageConfirmation {
         String tail = other >= 0 && other > sel
                 ? answerMessage.substring(sel + 9, other)
                 : answerMessage.substring(sel + 9);
-        Matcher m = SELECTED_LINE.matcher(tail);
-        if (!m.find()) return Choice.INVALID;
-        String first = m.group(1).strip();
-        if (m.find()) {
+        String first = null;
+        // Plain line scan, no regex: the text comes from the user and may be long.
+        for (String line : tail.lines().toList()) {
+            if (!line.startsWith("-")) continue;
             // Multiple selections are invalid
-            return Choice.INVALID;
+            if (first != null) return Choice.INVALID;
+            first = line.substring(1).strip();
         }
+        if (first == null) return Choice.INVALID;
         if (USE_OFFICIAL_LABELS.contains(first)) return Choice.USE_OFFICIAL_ONCE;
         if (SWITCH_ACCOUNT_LABELS.contains(first)) return Choice.SWITCH_ACCOUNT;
         if (allowSlideBySlide && SLIDE_BY_SLIDE_LABELS.contains(first)) return Choice.SLIDE_BY_SLIDE;
