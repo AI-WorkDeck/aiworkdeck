@@ -546,12 +546,17 @@ public class LitigationVisualTools implements AgentToolComponent {
      */
     ProjectFile diagramFolder(Long projectId, Long parentId, String folderName, List<String> fileNames) {
         for (int n = 1; ; n++) {
-            ProjectFile folder = createFolderTolerant(projectId, parentId, n == 1 ? folderName : folderName + " (" + n + ")");
+            String name = n == 1 ? folderName : folderName + " (" + n + ")";
+            // 回收站里（或磁盘上没登记）的同名文件夹与新建的是同一个目录：换序号，产物才不会撞上里面的旧图
+            if (n < 99 && projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, parentId).stream()
+                    .noneMatch(f -> name.equals(f.getName())) && projectFileService.isNameTaken(projectId, parentId, name)) continue;
+            ProjectFile folder = createFolderTolerant(projectId, parentId, name);
             java.util.Set<String> taken = new java.util.HashSet<>();
             for (ProjectFile f : projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, folder.getId())) {
                 taken.add(f.getName());
             }
-            if (n >= 99 || fileNames.stream().noneMatch(taken::contains)) return folder;
+            if (n >= 99 || fileNames.stream().noneMatch(f -> taken.contains(f)
+                    || projectFileService.isNameTaken(projectId, folder.getId(), f))) return folder;
         }
     }
 
@@ -575,12 +580,15 @@ public class LitigationVisualTools implements AgentToolComponent {
 
     /** 把引擎产物搬进项目存储并登记进文件树。失败只跳过这一个文件，不毁掉整次交付。 */
     ProjectFile registerArtifact(Long projectId, Long folderId, Path src, String marker) {
+        ProjectFile pf = null;
         try {
             String name = src.getFileName().toString();
             String ext = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1) : "";
-            ProjectFile pf = projectFileService.createFile(
+            pf = projectFileService.createFile(
                     projectId, folderId, name, ext, Files.size(src), null,
-                    newMarker(marker, projectId), AGENT_USER_ID);
+                    newMarker(marker, projectId), AGENT_USER_ID,
+                    // 不与回收站里或没登记的同名文件共用路径：下面的覆盖与失败时的撤销都只碰自己这一份
+                    ProjectFileService.ConflictPolicy.RENAME);
             Path target = storageResolver.resolve(pf.getFilePath());
             Files.createDirectories(target.getParent());
             Files.move(src, target, StandardCopyOption.REPLACE_EXISTING);
@@ -589,6 +597,8 @@ public class LitigationVisualTools implements AgentToolComponent {
             return pf;
         } catch (Exception e) {
             log.warn("登记出图产物失败，跳过：{}", LogSafe.chars(src), e);
+            // src 还在 = 产物没搬进位：刚登记的那一行只有占位内容，一起撤掉
+            if (pf != null && Files.exists(src)) NewFileFailure.discard(projectFileService, pf, AGENT_USER_ID);
             return null;
         }
     }

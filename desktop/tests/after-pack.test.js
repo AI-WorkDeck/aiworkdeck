@@ -173,6 +173,7 @@ test('clean profile removes the excluded bundled plugins, standard keeps them', 
     const root = mkTmp()
     try {
       const plugins = path.join(root, 'resources', 'official-plugins')
+      fs.mkdirSync(path.join(root, 'resources', 'skills'), { recursive: true })
       for (const id of ['search', 'litigation-visual']) {
         fs.mkdirSync(path.join(plugins, id, 'web'), { recursive: true })
         fs.writeFileSync(path.join(plugins, id, 'manifest.json'), '{}')
@@ -185,6 +186,29 @@ test('clean profile removes the excluded bundled plugins, standard keeps them', 
       })
       assert.deepStrictEqual(fs.readdirSync(plugins).sort(),
         profile === 'clean' ? ['search'] : ['litigation-visual', 'search'], profile)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+})
+
+// The real backend/skills tree, laid out the way extraResources copies it.
+test('clean package has no skills/litigation-visual, the public package still does', async () => {
+  const from = require('../package.json').build.extraResources.find((r) => r.to === 'skills').from
+  for (const profile of ['clean', 'standard']) {
+    const root = mkTmp()
+    try {
+      const resources = path.join(root, 'resources')
+      fs.mkdirSync(path.join(resources, 'official-plugins'), { recursive: true })
+      fs.cpSync(path.join(__dirname, '..', from), path.join(resources, 'skills'), { recursive: true })
+      await afterPack({
+        appOutDir: root,
+        electronPlatformName: 'win32',
+        arch: 1,
+        packager: { appInfo: { productFilename: 'AI WorkDeck' }, config: { extraMetadata: { awdBuildProfile: profile } } },
+      })
+      assert.strictEqual(fs.existsSync(path.join(resources, 'skills', 'litigation-visual')), profile === 'standard', profile)
+      assert.ok(fs.existsSync(path.join(resources, 'skills', 'contract-review', 'skill.yml')), `${profile}: other skills stay`)
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

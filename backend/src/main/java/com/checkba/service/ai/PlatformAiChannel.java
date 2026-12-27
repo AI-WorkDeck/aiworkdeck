@@ -249,6 +249,7 @@ public class PlatformAiChannel {
         }
         Cached cached = current();
         if (cached == null) cached = fetch();
+        TurnGenerations.keyObtained(cached.openrouterKey, cached.owner);
         return new PlatformAiKeyService.Resolved(
                 cached.openrouterKey, fingerprint(cached.openrouterKey), cached.limitUsd,
                 cached.provider == null ? "openrouter" : cached.provider, cached.baseUrl, cached.defaultModel);

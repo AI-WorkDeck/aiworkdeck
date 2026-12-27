@@ -28,6 +28,8 @@ export default {
     error: { type: [Object, String, Error], default: null },
     // toUserMessage context: { partial, desktop, area, params, fallbackKey }
     context: { type: Object, default: () => ({}) },
+    // Already-translated text that replaces the catalogue sentence; the action and Details stay.
+    messageText: { type: String, default: '' },
     // Hide the primary button when the caller has nothing to wire it to.
     actionable: { type: Boolean, default: true },
     // X39: optional leading action { key: 'continue', title } shown before the catalogue action
@@ -45,7 +47,7 @@ export default {
       return toUserMessage(e, { desktop, ...this.context })
     },
     text() {
-      return this.$t('errors.' + this.message.key, this.message.params || {})
+      return this.messageText || this.$t('errors.' + this.message.key, this.message.params || {})
     },
     showAction() {
       return this.actionable && !!this.message.action

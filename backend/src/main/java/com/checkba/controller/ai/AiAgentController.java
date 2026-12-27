@@ -679,16 +679,128 @@ public class AiAgentController {
                         request.isExportEditable()
                     );
                     persistPptOutcome(request, effectiveUserId, outcome);
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            outcome, false, null);
                 } catch (com.checkba.service.account.AccountException e) {
                     persistPptOutcome(request, effectiveUserId, e.getMessage());
                     if (request.getConversationId() != null) {
                         sseEmitterService.send(request.getConversationId(), "account_action_required",
                                 cn.hutool.json.JSONUtil.toJsonStr(com.checkba.service.account.AccountRequired.envelope(e)));
                     }
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            null, false, "ACCOUNT");
+                } catch (RuntimeException e) {
+                    // 任何没接住的异常也要让对话里立刻知道没生成，不能停在「正在生成」
+                    log.error("PPT generation crashed", com.checkba.util.LogSafe.trace(e));
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            null, false, "UNKNOWN");
                 }
             }), pptExecutor());
 
         return ResponseEntity.ok().body("{\"status\":\"ok\", \"message\":\"PPT generation started\"}");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.tools.PptxMissingPagesService pptxMissingPagesService;
+
+    /**
+     * 只重新生成缺图的页（部分生成的演示文稿），再整份存回同一个文件。结果同样经 {@code ppt_generation_result} 推送。
+     */
+    @PostMapping("/ppt/retry-missing")
+    public ResponseEntity<?> retryMissingPptPages(@RequestBody PptRetryRequest request,
+                                                  @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = AuthController.getUserIdFromSession(sessionId);
+        if (userId == null) {
+            return ResponseEntity.status(401).body(pptError(LangText.of("请先登录", "Please sign in first")));
+        }
+        if (rateLimiter != null) rateLimiter.check(com.checkba.service.UserRateLimiter.Kind.CHAT, userId);
+        if (request.getProjectId() == null || !projectMemberService.hasWritePermission(request.getProjectId(), userId)
+                || fileAccess.isClient(request.getProjectId(), userId)) {
+            return ResponseEntity.status(403).body(pptError(LangText.of("无权写入该项目", "You do not have write access to this project")));
+        }
+        if (request.getConversationId() != null && !canUseConversation(request.getConversationId(), userId)) {
+            return ResponseEntity.status(403).body(pptError(LangText.of("无权使用该会话", "You cannot use this conversation")));
+        }
+        if (pptxMissingPagesService == null
+                || pptxMissingPagesService.serviceProjectOf(request.getProjectId(), request.getFileId()) == null) {
+            return ResponseEntity.status(404).body(pptError(LangText.of(
+                    "找不到这份演示文稿的生成记录，没法只补缺的页；可以重新生成整份",
+                    "This presentation's generation record was not found, so the missing slides cannot be redone alone; generate the whole deck again")));
+        }
+        chatModelFactory.ensurePaidAccess(userId);
+        final Long effectiveUserId = userId;
+        java.util.concurrent.CompletableFuture.runAsync(() ->
+            com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
+                try {
+                    String outcome = pptxMissingPagesService.retry(request.getProjectId(), request.getFileId(),
+                            request.getConversationId(), effectiveUserId, request.isExportEditable(), request.getLanguage());
+                    persistPptRetryOutcome(request, effectiveUserId, outcome);
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            outcome, true, null);
+                } catch (com.checkba.service.account.AccountException e) {
+                    if (request.getConversationId() != null) {
+                        sseEmitterService.send(request.getConversationId(), "account_action_required",
+                                cn.hutool.json.JSONUtil.toJsonStr(com.checkba.service.account.AccountRequired.envelope(e)));
+                    }
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            null, true, "ACCOUNT");
+                } catch (RuntimeException e) {
+                    log.error("PPT missing-page retry crashed", com.checkba.util.LogSafe.trace(e));
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            null, true, "UNKNOWN");
+                }
+            }), pptExecutor());
+        return ResponseEntity.ok().body("{\"status\":\"ok\"}");
+    }
+
+    /** 补页结果也落一条消息：重开对话能看到结果，模型下一轮也知道新文件（契约 D）。 */
+    private void persistPptRetryOutcome(PptRetryRequest request, Long userId, String outcome) {
+        if (request.getConversationId() == null || outcome == null || outcome.isBlank()) return;
+        try {
+            var p = com.checkba.service.ai.PptOutcome.payload(outcome, null);
+            String display = "partial".equals(p.get("status"))
+                    ? com.checkba.service.ai.PptOutcome.partialDisplay(outcome)
+                    : "succeeded".equals(p.get("status"))
+                    ? LangText.of("缺的页已补上，另存为“" + p.get("fileName") + "”，原文件没有改动。",
+                            "The missing slides were added and saved as “" + p.get("fileName") + "”; the original file was not changed.")
+                    : outcome.split("\n", 2)[0].trim();
+            messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
+                    request.getConversationId(), "ASSISTANT", outcome, display);
+        } catch (Exception e) {
+            log.warn("PPT 补页结果落库失败（不影响已生成的文件）: {}", LogSafe.why(e));
+        }
+    }
+
+    private static String pptError(String message) {
+        return cn.hutool.json.JSONUtil.toJsonStr(java.util.Map.of("status", "error", "message", message));
+    }
+
+    /**
+     * 生成（或补页）结束后马上告诉对话：成功 / 部分生成 / 没生成及原因代码。此前只落库，界面一直停在
+     * 「正在生成」，要从历史里重新打开才看得到失败。
+     */
+    void notifyPptResult(String conversationId, Long projectId, boolean exportEditable, String outcome,
+                         boolean retryOf, String forcedCode) {
+        if (conversationId == null) return;
+        try {
+            java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+            payload.put("conversationId", conversationId);
+            payload.put("taskId", null);
+            payload.putAll(com.checkba.service.ai.PptOutcome.payload(outcome,
+                    com.checkba.service.pack.PackText.get("pptComponentOutdated")));
+            if (forcedCode != null) {
+                payload.put("status", "failed");
+                payload.put("code", forcedCode);
+            }
+            payload.put("projectId", projectId);
+            payload.put("exportEditable", exportEditable);
+            payload.put("retryOf", retryOf);
+            sseEmitterService.send(conversationId, com.checkba.service.ai.PptOutcome.EVENT,
+                    cn.hutool.json.JSONUtil.toJsonStr(cn.hutool.json.JSONUtil.parseObj(payload,
+                            cn.hutool.json.JSONConfig.create().setIgnoreNullValue(false))));
+        } catch (Exception e) {
+            log.warn("PPT result notice failed: {}", com.checkba.util.LogSafe.why(e));
+        }
     }
 
     /**
@@ -711,10 +823,18 @@ public class AiAgentController {
             String label = request.getFileName() != null && !request.getFileName().isBlank()
                     ? request.getFileName()
                     : brief(request.getTopic(), 30);
+            // 名字被占用时存成了带序号的新文件：用户看的这句必须是实际文件名
+            String renamed = outcome.lines().filter(l -> l.startsWith(com.checkba.service.ai.tools.PptxTools.RENAMED_LINE)).findFirst()
+                    .map(l -> l.substring(com.checkba.service.ai.tools.PptxTools.RENAMED_LINE.length())).orElse(null);
             // 失败时首行本来就是可读中文（「PPTX 生成失败: …」/「错误：…」），直接当显示文案
-            String display = ok
+            String display = ok && renamed != null
+                    ? LangText.of("已生成 PPT。" + renamed + "可以直接打开，也可以让我继续修改。",
+                            "PPT generated. " + renamed + " You can open it directly, or ask me to keep editing it.")
+                    : ok
                     ? LangText.of("已生成 PPT：" + label + "。文件已放入项目文件树，可以直接打开，也可以让我继续修改。",
                             "PPT generated: " + label + ". The file has been added to the project file tree — you can open it directly, or ask me to keep editing it.")
+                    : outcome.startsWith("PPTX 部分生成")
+                    ? com.checkba.service.ai.PptOutcome.partialDisplay(outcome)
                     : outcome.split("\n", 2)[0].trim();
             messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
                     request.getConversationId(), "ASSISTANT", outcome, display);
@@ -743,6 +863,15 @@ public class AiAgentController {
     public static class TaskCancelRequest {
         private String conversationId;
         private String taskId;
+    }
+
+    @Data
+    public static class PptRetryRequest {
+        private String conversationId;
+        private Long projectId;
+        private Long fileId;
+        private boolean exportEditable;
+        private String language;
     }
 
     @Data
