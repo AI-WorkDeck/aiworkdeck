@@ -61,13 +61,17 @@ class ClientDerivedTextHttpTest {
     @Autowired UserRepository users;
     @Autowired ProjectMemberRepository members;
     @Autowired ProjectTaskRepository tasks;
+    @Autowired ProjectFileRepository files;
     @Autowired ProjectAiMessageRepository messages;
     @Autowired MessageCenterNoticeRepository notices;
     @Autowired MobileProjectSummaryRepository summaries;
     @Autowired MobileAssistantTurnRepository turns;
     @SpyBean CloudStorageQuotaService quota;
+    @SpyBean com.checkba.service.UserClock clock;
     @MockBean ChatModelFactory models;
     @MockBean WebTools webTools;
+    // This HTTP fixture must not start the application's public registry poll.
+    @MockBean com.checkba.service.ai.PluginRevocationService revocations;
 
     private static int addresses;
     private final List<String> given = new CopyOnWriteArrayList<>();
@@ -119,6 +123,7 @@ class ClientDerivedTextHttpTest {
     @BeforeEach
     void setUp() throws Exception {
         given.clear();
+        doReturn(java.time.ZonedDateTime.parse("2026-12-25T12:00:00+08:00[Asia/Shanghai]")).when(clock).now();
         ChatLanguageModel model = mock(ChatLanguageModel.class, call -> {
             if (!"generate".equals(call.getMethod().getName())) return RETURNS_DEFAULTS.answer(call);
             given.add(Arrays.deepToString(call.getRawArguments()));
@@ -138,10 +143,58 @@ class ClientDerivedTextHttpTest {
         User u = users.findById(account.id()).orElseThrow();
         u.setRole("CLIENT");
         users.save(u);
-        String due = LocalDate.now().plusDays(2).toString();
-        read(lawyer, HttpMethod.POST, "/api/tasks", Map.of("projectId", project, "title", "hearing", "dueDate", due, "notes", NOTE, "assigneeId", colleague.id()));
+        ProjectFile file = new ProjectFile();
+        file.setProjectId(project); file.setIsFolder(false); file.setName("synthetic-attachment.docx");
+        file.setSortOrder(0); file.setUserId(lawyer.id()); files.save(file);
+        String due = clock.now().toLocalDate().toString();
+        read(lawyer, HttpMethod.POST, "/api/tasks", Map.of("projectId", project, "title", "hearing", "dueDate", due,
+                "notes", NOTE, "assigneeId", colleague.id(), "fileId", file.getId(), "remindBefore", 15));
         read(lawyer, HttpMethod.POST, "/api/tasks", Map.of("projectId", project, "title", RECORDED, "dueDate", due, "origin", "next_step"));
+        read(lawyer, HttpMethod.POST, "/api/tasks", Map.of("projectId", project, "title", RECORDED + "-earlier",
+                "dueDate", clock.now().toLocalDate().minusDays(1).toString(), "origin", "next_step"));
         read(lawyer, HttpMethod.PUT, "/api/projects/" + project + "/profile/nextStep", Map.of("value", STEP));
+    }
+
+    @Test
+    void taskViewSchema() throws Exception {
+        List<JsonNode> staffRows = new ArrayList<>();
+        collectTaskViews(read(lawyer, HttpMethod.GET, "/api/projects/" + project + "/tasks", null), staffRows);
+        assertEquals(1, staffRows.size());
+        assertEquals("synthetic-attachment.docx", staffRows.get(0).path("fileName").asText());
+        assertEquals(ASSIGNEE, staffRows.get(0).path("assigneeName").asText());
+        assertEquals(15, staffRows.get(0).path("remindBefore").asInt());
+        Set<String> populated = Set.of("id", "uid", "projectId", "projectName", "title", "status", "dueDate", "dueTime");
+        for (String route : List.of("/api/projects/" + project + "/tasks", "/api/projects/" + project + "/tasks/summary",
+                "/api/calendar", "/api/calendar/summary")) {
+            for (var client : clients.entrySet()) {
+                JsonNode response = read(client.getValue(), HttpMethod.GET, route, null);
+                assertEquals(0, response.path("code").asInt(-1), route);
+                if (route.endsWith("/summary")) {
+                    assertEquals(0, response.path("data").path("overdue").asInt(-1), route);
+                    assertEquals(1, response.path("data").path("today").asInt(-1), route);
+                    assertEquals(1, response.path("data").path("week").asInt(-1), route);
+                }
+                nothingForLawyers(route, response.toString());
+                List<JsonNode> rows = new ArrayList<>();
+                collectTaskViews(response, rows);
+                assertEquals(1, rows.size(), route + " / " + client.getKey());
+                JsonNode row = rows.get(0);
+                assertEquals("OPEN", row.path("status").asText());
+                assertFalse(row.path("dueDate").asText().isEmpty());
+                row.fields().forEachRemaining(field -> {
+                    if (!populated.contains(field.getKey())) {
+                        assertTrue(field.getValue().isNull()
+                                || ("files".equals(field.getKey()) && field.getValue().isArray() && field.getValue().isEmpty()),
+                                route + " / " + field.getKey());
+                    }
+                });
+            }
+        }
+    }
+
+    private static void collectTaskViews(JsonNode value, List<JsonNode> rows) {
+        if (value.isObject() && "hearing".equals(value.path("title").asText())) rows.add(value);
+        if (value.isContainerNode()) value.forEach(child -> collectTaskViews(child, rows));
     }
 
     @Test
