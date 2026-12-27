@@ -551,5 +551,15 @@ export default {
   "ownAiModelUnavailable": "{provider} 暫時無法使用目前所選模型。請換一個模型再試。",
   "ownAiRefused": "{provider} 拒絕了這次回答。可以調整問題後重試，或換一個帳戶。",
   "ownAiOther": "{provider} 暫時沒有完成這次回答。請重試，或換一個帳戶。",
-  "ownAiSwitchInDesktop": "請到 AI WorkDeck 桌面端的設定裡更換"
+  "ownAiSwitchInDesktop": "請到 AI WorkDeck 桌面端的設定裡更換",
+  "consentCardTitle": "使用平台 AI 前，請確認一項資料處理同意",
+  "consentLabel": "單獨同意：送入 AI 的內容可能涉及境外處理",
+  "consentNoticeTitle": "可能涉及境外處理的單獨同意",
+  "consentNoticeBody": "國內站透過 AI WorkDeck 伺服器接入阿里雲百鍊。提交給 AI 的文字與相關檔案片段用於模型推論和計費；視所選模型，可能涉及境外處理。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
+  "consentView": "檢視告知",
+  "consentHide": "收起告知",
+  "consentAccept": "同意並繼續",
+  "consentFailed": "沒有記上，請再點一次",
+  "consentAt": "已於 {time} 同意",
+  "consentWithdraw": "撤回同意"
 }

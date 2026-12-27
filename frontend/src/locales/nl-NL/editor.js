@@ -1164,4 +1164,9 @@ export default {
   "noEditorHow": "Hebt u de browsereditor nooit geïnstalleerd, installeer hem dan met de handleiding hieronder of download de desktop-app om documenten te bewerken. Hebt u hem wel geïnstalleerd, laad deze pagina dan opnieuw en probeer het nog eens.",
   "noEditorDownload": "Desktop-app downloaden",
   "noEditorGuide": "Installatiehandleiding",
+  formatReadOnly: {
+    embedded: "Dit bestand bevat een ingesloten bestand dat bij het opslaan hier niet behouden kan blijven. U kunt het hier lezen en in Word of Excel bewerken.",
+    macros: "Dit bestand bevat macro’s en kan hier alleen worden gelezen, niet opgeslagen. Open het in Word, Excel of PowerPoint om het te bewerken.",
+    other: "Dit formaat kan hier alleen worden gelezen, niet opgeslagen. Gebruik eerst Office of WPS om het op te slaan als .docx, .xlsx of .pptx om het te bewerken.",
+  },
 }

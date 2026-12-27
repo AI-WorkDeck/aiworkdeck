@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "Skill dan panel dari Pasaran Plugin akan muncul dalam bar sisi setelah dipasang.",
   "showOnStartup": "Tunjukkan halaman alu-aluan semasa permulaan",
   "telemetryNotice": "Statistik penggunaan tanpa nama dihidupkan. Anda boleh mematikannya dalam Tetapan",
+  "telemetryNoticeManaged": "Statistik penggunaan tanpa nama dihidupkan dan diuruskan oleh pentadbir pelayan ini.",
   "componentsNotice": "Komponen pilihan (slaid, OCR, pertuturan) tersedia untuk dimuat turun.",
   "componentsNoticeNoSlides": "Komponen pilihan (OCR, pengecaman pertuturan) tersedia untuk dimuat turun.",
   "componentsNoticeReview": "Lihat",

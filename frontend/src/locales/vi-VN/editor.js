@@ -1164,4 +1164,9 @@ export default {
   "noEditorHow": "Nếu bạn chưa từng cài trình soạn thảo trên trình duyệt, hãy cài theo hướng dẫn bên dưới hoặc tải ứng dụng máy tính để chỉnh sửa tài liệu. Nếu đã cài, hãy tải lại trang và thử lại.",
   "noEditorDownload": "Tải ứng dụng máy tính",
   "noEditorGuide": "Hướng dẫn cài đặt",
+  formatReadOnly: {
+    embedded: "Tệp này chứa một tệp nhúng không thể giữ lại khi lưu tại đây. Bạn có thể đọc tệp tại đây và chỉnh sửa bằng Word hoặc Excel.",
+    macros: "Tệp này có macro nên chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, hãy mở bằng Word, Excel hoặc PowerPoint.",
+    other: "Định dạng này chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, trước tiên hãy dùng Office hoặc WPS để lưu thành .docx, .xlsx hoặc .pptx.",
+  },
 }

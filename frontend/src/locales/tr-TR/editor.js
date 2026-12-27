@@ -1164,4 +1164,9 @@ export default {
   "noEditorHow": "Tarayıcı düzenleyicisini hiç kurmadıysanız aşağıdaki kılavuzla kurun ya da belgeleri düzenlemek için masaüstü uygulamasını indirin. Kurduysanız bu sayfayı yenileyip tekrar deneyin.",
   "noEditorDownload": "Masaüstü uygulamasını indir",
   "noEditorGuide": "Kurulum kılavuzu",
+  formatReadOnly: {
+    embedded: "Bu dosya, burada kaydedildiğinde korunamayan bir gömülü dosya içeriyor. Dosyayı burada okuyabilir, Word veya Excel’de düzenleyebilirsiniz.",
+    macros: "Bu dosya makro içeriyor ve burada yalnızca okunabilir, kaydedilemez. Düzenlemek için Word, Excel veya PowerPoint ile açın.",
+    other: "Bu biçim burada yalnızca okunabilir, kaydedilemez. Düzenlemek için önce Office veya WPS ile .docx, .xlsx veya .pptx olarak kaydedin.",
+  },
 }

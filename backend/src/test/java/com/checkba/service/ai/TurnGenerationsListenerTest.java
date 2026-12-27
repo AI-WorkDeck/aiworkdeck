@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
@@ -21,8 +22,20 @@ class TurnGenerationsListenerTest {
 
     private HttpServer server;
 
+    private TurnGenerations.Listener listenerBefore;
+
+    /** A cached Spring context leaves its listener installed; these tests need to start without one. */
+    @BeforeEach
+    void withoutListener() {
+        listenerBefore = TurnGenerations.listener;
+        TurnGenerations.listener = null;
+    }
+
     @AfterEach
-    void stop() { if (server != null) server.stop(0); }
+    void stop() {
+        TurnGenerations.listener = listenerBefore;
+        if (server != null) server.stop(0);
+    }
 
     /** A non-streamed chat completion; {@code id} is what OpenRouter returns as the generation id. */
     private String start(String id) throws Exception {
@@ -58,12 +71,13 @@ class TurnGenerationsListenerTest {
         };
     }
 
-    private static String tag(char c) { return String.valueOf(c).repeat(32); }
+    /** Turn state is kept per tag for the whole process, so a tag must not be shared with another test. */
+    private static String newTag() { return java.util.UUID.randomUUID().toString().replace("-", ""); }
 
     @Test
     void intlCallInsideTurnRecordsGenerationId() throws Exception {
         String base = start("gen-intl-1");
-        String tag = tag('a');
+        String tag = newTag();
         PlatformTurnScope.run(tag, () -> model(base, "sk-or-synthetic").generate("hi"));
         assertEquals(List.of("gen-intl-1"), TurnGenerations.idsFor(tag));
         assertFalse(TurnGenerations.incomplete(tag));
@@ -72,7 +86,7 @@ class TurnGenerationsListenerTest {
     @Test
     void intlCallWithoutIdMarksTurnIncomplete() throws Exception {
         String base = start(null);
-        String tag = tag('b');
+        String tag = newTag();
         PlatformTurnScope.run(tag, () -> model(base, "sk-or-synthetic").generate("hi"));
         assertEquals(List.of(), TurnGenerations.idsFor(tag));
         assertTrue(TurnGenerations.incomplete(tag));
@@ -82,7 +96,7 @@ class TurnGenerationsListenerTest {
     void cnPlatformKeyGetsNoListener() throws Exception {
         assertEquals(List.of(), ChatModelFactory.turnListeners("awdai_x"));
         String base = start("gen-cn");
-        String tag = tag('c');
+        String tag = newTag();
         PlatformTurnScope.run(tag, () -> model(base, "awdai_x").generate("hi"));
         assertEquals(List.of(), TurnGenerations.idsFor(tag));
         assertFalse(TurnGenerations.incomplete(tag));
@@ -111,12 +125,13 @@ class TurnGenerationsListenerTest {
     @Test
     void aUsageRowIsLinkedByItsTokensNotByTheThreadItIsRecordedOn() {
         var usage = new dev.langchain4j.model.output.TokenUsage(26321, 77);
-        TurnGenerations.finished(tag('d'), usage);
-        TurnGenerations.finished(tag('e'), usage);
-        assertEquals(tag('d'), TurnGenerations.claim(26321, 77, tag('d')), "the turn in scope wins among equal calls");
-        assertEquals(tag('e'), TurnGenerations.claim(26321, 77, null), "recorded where no turn is in scope");
+        String d = newTag(), e = newTag(), f = newTag();
+        TurnGenerations.finished(d, usage);
+        TurnGenerations.finished(e, usage);
+        assertEquals(d, TurnGenerations.claim(26321, 77, d), "the turn in scope wins among equal calls");
+        assertEquals(e, TurnGenerations.claim(26321, 77, null), "recorded where no turn is in scope");
         assertNull(TurnGenerations.claim(26321, 77, null), "a call is claimed once");
-        assertEquals(tag('f'), TurnGenerations.claim(26321, 78, tag('f')));
+        assertEquals(f, TurnGenerations.claim(26321, 78, f));
     }
 
     @Test
@@ -139,10 +154,11 @@ class TurnGenerationsListenerTest {
         server.start();
         String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1";
         try {
+            String tag = newTag();
             var own = new OpenRouterStreamingChatModel("sk-or-own", base, "m", Duration.ofSeconds(10));
-            PlatformTurnScope.run(tag('7'), () -> new StreamBackedChatModel(own, Duration.ofSeconds(10), null)
+            PlatformTurnScope.run(tag, () -> new StreamBackedChatModel(own, Duration.ofSeconds(10), null)
                     .generate(dev.langchain4j.data.message.UserMessage.from("hi")));
-            assertEquals(List.of(), TurnGenerations.idsFor(tag('7')), "not even kept, so nothing can report it later");
+            assertEquals(List.of(), TurnGenerations.idsFor(tag), "not even kept, so nothing can report it later");
             assertTrue(told.isEmpty(), "own-key calls are the user's own business");
             assertNull(TurnGenerations.claim(26322, 5, null));
             var platform = new OpenRouterStreamingChatModel("sk-or-platform", base, "m", Duration.ofSeconds(10)).withPlatformChannel();
@@ -156,7 +172,7 @@ class TurnGenerationsListenerTest {
 
     @Test
     void streamWithoutGenerationIdMarksTurnIncomplete() {
-        String tag = "2632000000000000000000000000cccc"; // the marks are static: a tag no other test uses
+        String tag = newTag();
         assertFalse(TurnGenerations.incomplete(tag));
         TurnGenerations.markIncomplete(tag);
         assertTrue(TurnGenerations.incomplete(tag));

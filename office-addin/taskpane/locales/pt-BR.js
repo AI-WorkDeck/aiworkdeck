@@ -551,5 +551,15 @@ export default {
   "ownAiModelUnavailable": "{provider} não pode usar o modelo selecionado no momento. Troque para outro modelo e tente novamente.",
   "ownAiRefused": "{provider} recusou responder a esta solicitação. Ajuste sua pergunta e tente novamente, ou troque de conta.",
   "ownAiOther": "{provider} não conseguiu concluir esta resposta agora. Tente novamente ou troque de conta.",
-  "ownAiSwitchInDesktop": "Troque de conta nas Configurações do aplicativo desktop AI WorkDeck."
+  "ownAiSwitchInDesktop": "Troque de conta nas Configurações do aplicativo desktop AI WorkDeck.",
+  "consentCardTitle": "Antes de usar a IA da plataforma, confirme um consentimento de tratamento de dados",
+  "consentLabel": "Consentimento específico: o conteúdo enviado à IA pode ser processado fora da China continental",
+  "consentNoticeTitle": "Consentimento para possível processamento fora da China continental",
+  "consentNoticeBody": "O site da China se conecta ao Alibaba Cloud Bailian pelos servidores do AI WorkDeck. O texto e os trechos de arquivos enviados à IA são usados para inferência e cobrança; dependendo do modelo selecionado, podem ser processados fora da China continental. Você pode revogar o consentimento em Configurações, o que desativa o canal de IA da plataforma.",
+  "consentView": "Ver aviso",
+  "consentHide": "Ocultar aviso",
+  "consentAccept": "Concordar e continuar",
+  "consentFailed": "Não foi possível salvar. Tente novamente.",
+  "consentAt": "Consentimento concedido em {time}",
+  "consentWithdraw": "Retirar o consentimento"
 }

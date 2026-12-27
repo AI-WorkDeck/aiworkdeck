@@ -551,5 +551,15 @@ export default {
   "ownAiModelUnavailable": "{provider} tidak dapat menggunakan model yang dipilih buat masa ini. Tukar ke model lain dan cuba lagi.",
   "ownAiRefused": "{provider} menolak untuk menjawab permintaan ini. Laraskan soalan anda dan cuba lagi, atau tukar akaun.",
   "ownAiOther": "{provider} tidak dapat menyelesaikan jawapan ini buat masa ini. Cuba lagi atau tukar akaun.",
-  "ownAiSwitchInDesktop": "Sila tukar akaun dalam Tetapan aplikasi desktop AI WorkDeck."
+  "ownAiSwitchInDesktop": "Sila tukar akaun dalam Tetapan aplikasi desktop AI WorkDeck.",
+  "consentCardTitle": "Sebelum menggunakan AI platform, sila sahkan satu persetujuan pemprosesan data",
+  "consentLabel": "Persetujuan berasingan: kandungan yang dihantar kepada AI mungkin diproses di luar tanah besar China",
+  "consentNoticeTitle": "Persetujuan terhadap kemungkinan pemprosesan di luar tanah besar China",
+  "consentNoticeBody": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; bergantung pada model yang dipilih, kandungan itu mungkin diproses di luar tanah besar China. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
+  "consentView": "Lihat notis",
+  "consentHide": "Sembunyikan notis",
+  "consentAccept": "Setuju dan teruskan",
+  "consentFailed": "Tidak dapat disimpan. Sila cuba lagi.",
+  "consentAt": "Bersetuju pada {time}",
+  "consentWithdraw": "Tarik balik persetujuan"
 }

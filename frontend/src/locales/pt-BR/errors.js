@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "Seu crédito de IA acabou no meio desta rodada. A etapa que atingiu o limite não foi cobrada; as etapas anteriores estão no custo desta rodada abaixo. Recarregue em Configurações → Conta e saldo.",
   "balanceTooLowForRequest": "Seu saldo de IA não é suficiente para esta solicitação; ela não foi cobrada. Recarregue em Configurações → Conta e saldo.",
   "platformCreditsUnavailable": "O serviço de IA não pode atender solicitações agora por um problema do nosso lado. Não é o seu saldo, e nada foi cobrado. Tente novamente mais tarde.",
+  "modelNotConfigured": "Este servidor ainda não tem nenhum modelo de IA configurado, então tentar de novo não vai resolver. Peça ao administrador do servidor para definir a variável de ambiente OPENROUTER_API_KEY (sua própria chave de API do OpenRouter) e reiniciar o backend; depois envie esta mensagem novamente.",
   "rateLimited": "Há solicitações demais no momento, e o serviço de modelos está limitando o ritmo. Aguarde um minuto e tente novamente.",
   "modelUnavailable": "O modelo selecionado não está disponível agora. Tente novamente mais tarde ou escolha outro modelo abaixo da caixa de mensagem.",
   "modelKeyInvalid": "O provedor do modelo recusou a chave que este dispositivo ainda usa de uma configuração antiga. Entre para usar a IA do AI WorkDeck no lugar dela.",

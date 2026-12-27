@@ -26,7 +26,7 @@ import static org.mockito.Mockito.mock;
 
 /** 工具调用记录开关：两处写入点（ToolRegistry、本机 MCP）都听它；内容安全检查记录照常写。默认写。 */
 @DataJpaTest
-@Import({UserActivityLogService.class, MobileAssistantContentSafetyService.class})
+@Import({UserActivityLogService.class, com.checkba.service.ProjectMemberService.class, MobileAssistantContentSafetyService.class})
 class ToolCallRecordsSwitchTest {
 
     static class SampleTools implements AgentToolComponent {

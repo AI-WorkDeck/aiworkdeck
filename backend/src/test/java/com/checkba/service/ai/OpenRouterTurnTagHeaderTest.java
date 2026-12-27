@@ -29,19 +29,23 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Q24：平台通道（awdai_）每次请求带本轮计费标记 X-AWD-Turn；BYOK 与畸形标记一律不带。 */
 class OpenRouterTurnTagHeaderTest {
 
-    private static final String TAG = "0123456789abcdef0123456789abcdef";
+    /** Turn state is kept per tag for the whole process, so a tag must not be shared with another test class. */
+    private static final String TAG = java.util.UUID.randomUUID().toString().replace("-", "");
     private ServerSocket server;
     private final List<String> turnHeaders = new CopyOnWriteArrayList<>();
 
-    private TurnGenerations.Listener before;
+    private TurnGenerations.Listener listenerBefore;
 
-    /** A cached Spring context may have left its own listener, which would take these calls for another payer's. */
+    /** A cached Spring context leaves its listener installed; these tests need to start without one. */
     @BeforeEach
-    void withoutListener() { before = TurnGenerations.listener; TurnGenerations.listener = null; }
+    void withoutListener() {
+        listenerBefore = TurnGenerations.listener;
+        TurnGenerations.listener = null;
+    }
 
     @AfterEach
     void stop() throws IOException {
-        TurnGenerations.listener = before;
+        TurnGenerations.listener = listenerBefore;
         if (server != null) server.close();
     }
 
@@ -113,11 +117,11 @@ class OpenRouterTurnTagHeaderTest {
 
     @Test
     void internationalChannelRecordsTheGenerationIdUnderTheTurn() throws Exception {
-        String tag = "abcdefabcdefabcdefabcdefabcdef01";
+        String tag = java.util.UUID.randomUUID().toString().replace("-", "");
         run(startServer(), "sk-or-synthetic", tag);
         assertEquals(List.of("gen-1"), TurnGenerations.idsFor(tag));
         assertEquals(List.of("absent"), turnHeaders, "the intl channel never sends X-AWD-Turn");
-        String cnTag = "abcdefabcdefabcdefabcdefabcdef02";
+        String cnTag = java.util.UUID.randomUUID().toString().replace("-", "");
         run(startServer2(), "awdai_synthetic", cnTag);
         assertEquals(List.of(), TurnGenerations.idsFor(cnTag), "cn turns are summed by the site, not by id");
     }

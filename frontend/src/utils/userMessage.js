@@ -21,7 +21,7 @@ export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
   'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
-  'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'unknown',
+  'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'unknown',
   ...OWN_AI_ERROR_KEYS,
 ])
 
@@ -41,6 +41,8 @@ const ACTION = {
   platformCreditsUnavailable: 'retry',
   // dev-board#2863 (INTERFACE.md §4): own AI account failures never open official Top Up.
   ...Object.fromEntries(Object.values(OWN_AI_ERROR_SPEC).map((s) => [s.key, s.action])),
+  // dev-board#2611: the server has no model configured; retrying fails the same way, so no button.
+  modelNotConfigured: '',
 }
 
 // Q21: account-class failures of the AI channel (the backend's AccountException kinds) that signing
@@ -119,7 +121,7 @@ export function toUserMessage(err, ctx = {}) {
   const name = String((err && err.name) || '')
   const statusLabel = status && !text.includes('HTTP ' + status) ? 'HTTP ' + status : ''
   const detail = redactOwnAiSecrets([statusLabel, text].filter(Boolean).join(' · ')).slice(0, DETAIL_MAX)
-  const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: ACTION[key] || 'retry', detail })
+  const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: key in ACTION ? ACTION[key] : 'retry', detail })
   const fallback = ERROR_KEYS.includes(ctx.fallbackKey) ? ctx.fallbackKey : 'unknown'
 
   // Account and billing first: they carry their own codes regardless of HTTP status.

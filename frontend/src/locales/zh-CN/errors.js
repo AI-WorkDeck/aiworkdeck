@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "AI 额度在这一轮中途用完了。触到额度的那一步没有扣费，之前已完成的步骤计入下方的本轮费用。请到“设置 → 账户与余额”充值。",
   "balanceTooLowForRequest": "AI 余额不够这次请求，这次没有扣费。请到“设置 → 账户与余额”充值。",
   "platformCreditsUnavailable": "AI 服务暂时无法处理请求，问题在我们这一侧，与你的余额无关，这次没有扣费。请稍后再试。",
+  "modelNotConfigured": "这台服务器还没有配置 AI 模型，重试也不会成功。请服务器管理员设置环境变量 OPENROUTER_API_KEY（自备的 OpenRouter API Key）并重启后端服务，之后再发送这条消息。",
   "rateLimited": "请求太频繁，模型服务暂时限流。请等一分钟再试。",
   "modelUnavailable": "所选模型暂时不可用。请稍后重试，或在输入框下方换一个模型。",
   "modelKeyInvalid": "这台电脑还在用旧版设置里的模型 Key，已被模型服务拒绝。请登录 AI WorkDeck 账户，改用官方 AI 通道。",
