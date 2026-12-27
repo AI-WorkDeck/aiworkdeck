@@ -210,7 +210,7 @@ public class DocumentCheckpointService {
      * 返回给模型的结果描述（多文件时合并成一条，个别文件失败不影响其余文件继续恢复）。
      */
     public String restore(String conversationId, Long userId) {
-        RestoreOutcome outcome = restoreAll(conversationId, userId);
+        RestoreOutcome outcome = restoreAll(conversationId, userId, true);
         if (outcome == null) {
             return "Error: 本轮没有可恢复的文档快照（本轮尚未执行过修改类工具，或快照创建失败）。请改用 doc_undo 逐步撤销。";
         }
@@ -264,7 +264,7 @@ public class DocumentCheckpointService {
         String previous = editorBridgeService.getCurrentConversationId();
         try {
             editorBridgeService.setCurrentConversationId(conversationId);
-            RestoreOutcome outcome = restoreAll(conversationId, userId);
+            RestoreOutcome outcome = restoreAll(conversationId, userId, false);
             if (outcome == null) return new UserRestoreResult(UserRestoreStatus.NO_CHECKPOINT, null);
             if (outcome.failures().isEmpty()) clearForNewRun(conversationId);
             return new UserRestoreResult(UserRestoreStatus.DONE, outcome);
@@ -282,8 +282,12 @@ public class DocumentCheckpointService {
                 .anyMatch(f -> f == null || mayEditProjectOf(f, userId));
     }
 
-    /** 恢复全部快照文件（此刻改不了的略去，不提名字与编号）；没有可恢复的快照时返回 null。 */
-    RestoreOutcome restoreAll(String conversationId, Long userId) {
+    /**
+     * 恢复全部快照文件（此刻改不了的略去，不提名字与编号）；没有可恢复的快照时返回 null。
+     * confirmedCard：律师在确认卡上点了执行的那条路（doc_restore_checkpoint 不过卡不会分发）。前端据此报一次
+     * 「AI 改动被收回」；「撤销本次 AI 修改」由聊天面板自己报，不带（dev-board#2793）。
+     */
+    private RestoreOutcome restoreAll(String conversationId, Long userId, boolean confirmedCard) {
         Map<Long, Checkpoint> perFile = checkpoints.get(conversationId);
         if (perFile == null || !anythingToRestore(conversationId, userId)) {
             return null;
@@ -332,7 +336,7 @@ public class DocumentCheckpointService {
                 }
                 // Unlike ordinary fire-and-forget reloads, success means the active
                 // model has actually loaded the checkpoint and can safely be read.
-                checkpointAction(cp.fileId(), restoreId, "reload");
+                checkpointAction(cp.fileId(), restoreId, "reload", confirmedCard && restoredNames.isEmpty());
                 needsAbort = false;
                 restoredNames.add(file.getName());
                 restoredIds.add(cp.fileId());
@@ -358,8 +362,13 @@ public class DocumentCheckpointService {
     }
 
     private void checkpointAction(Long fileId, String restoreId, String phase) throws Exception {
-        String result = editorBridgeService.executeEditorCommand("doc_checkpoint_restore",
-                Map.of("fileId", fileId, "restoreId", restoreId, "phase", phase));
+        checkpointAction(fileId, restoreId, phase, false);
+    }
+
+    private void checkpointAction(Long fileId, String restoreId, String phase, boolean lawyerConfirmed) throws Exception {
+        Map<String, Object> params = new java.util.HashMap<>(Map.of("fileId", fileId, "restoreId", restoreId, "phase", phase));
+        if (lawyerConfirmed) params.put("lawyerConfirmed", true);
+        String result = editorBridgeService.executeEditorCommand("doc_checkpoint_restore", params);
         var response = result == null ? null : objectMapper.readTree(result);
         if (response != null && "EDITOR_RESULT_TIMEOUT".equals(response.path("code").asText())) {
             throw new IllegalStateException(com.checkba.service.LangText.of(EDITOR_TIMEOUT_ZH, EDITOR_TIMEOUT_EN));

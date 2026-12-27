@@ -39,7 +39,7 @@ export default {
   "signInRequiredNotice": "Conecta tu cuenta de AI WorkDeck para adquirir tu pase",
   "extractSpendTitle": "Confirmar el coste de la extracción con IA",
   "extractSpendBody": "{plugin} llamará a la IA unas {calls} veces, con un coste estimado de unos {amount}. El importe final se liquida al terminar. ¿Iniciar la extracción?",
-  "extractSpendBodyNoAmount": "{plugin} llamará a la IA unas {calls} veces. El coste se liquida al terminar. ¿Iniciar la extracción?",
+  "extractSpendBodyNoAmount": "{plugin} llamará a la IA unas {calls} veces. No se puede estimar el coste en este momento; se liquida al terminar. ¿Iniciar la extracción?",
   "extractSpendOk": "Iniciar extracción",
   "downloadSavedTo": "Guardado en: {path}",
   "downloadFailed": "El archivo no se ha guardado. Inténtalo de nuevo.",

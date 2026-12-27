@@ -139,6 +139,7 @@ export default {
   obCostAbout: '예상 AI 사용량: 약 {amount}, 실제 사용분만 청구됩니다.',
   obCostUnder: '예상 AI 사용량: {amount} 미만, 실제 사용분만 청구됩니다.',
   obCostFree: '이 컴퓨터의 AI 모델을 사용하므로 AI 크레딧이 사용되지 않습니다.',
+  obCostUnknown: '지금은 비용을 예상할 수 없습니다. 실제 사용분만 청구됩니다.',
   obStart: '정리 시작',
   obChooseAnother: '다른 폴더 선택',
   obNothingTitle: '이 폴더에는 정리할 자료가 없습니다',

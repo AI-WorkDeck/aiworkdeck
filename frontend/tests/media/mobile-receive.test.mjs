@@ -9,7 +9,7 @@ import zh from '../../src/locales/zh-CN/workbench.js'
 const source = readFileSync(new URL('../../src/components/MobileReceiveStatus.vue', import.meta.url), 'utf8')
 const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return')
 function create(load, onEmit = () => {}) {
-  const component = new Function('getMobileReceiveStatus', 'checkMobileReceive', 'setTimeout', 'clearTimeout', script)(load, async () => {}, () => 1, () => {})
+  const component = new Function('getMobileReceiveStatus', 'checkMobileReceive', 'setTimeout', 'clearTimeout', 'CloudAiConsentCard', 'requireCloudConsent', script)(load, async () => {}, () => 1, () => {}, {}, async () => {})
   const events = []
   const vm = { ...component.data(), projectId: 42, $emit: (...args) => { events.push(args); onEmit(...args) }, $t: (key, params = {}) => key.split('.').slice(1).reduce((o, k) => o[k], zh).replace(/\{(\w+)\}/g, (_, k) => params[k]) }
   for (const [key, fn] of Object.entries(component.methods)) vm[key] = fn.bind(vm)

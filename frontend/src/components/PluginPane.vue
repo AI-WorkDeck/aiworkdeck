@@ -79,6 +79,7 @@ import { createPluginPlatformServices } from '@/utils/pluginPlatformServices.js'
 import { createPluginDocsBridge } from '@/utils/pluginDocsBridge.js'
 import * as pluginDocsApi from '@/services/pluginDocsApi.js'
 import { PLUGIN_DOC_ACTIONS } from '@/config/pluginDocActions.js'
+import { announceAiChangesWithdrawn, withdrawsChanges } from '@/utils/aiChangesWithdrawn.js'
 import { APP_LANGUAGE_EVENT, getAppLanguage } from '@/utils/appLanguage.js'
 import { getResolvedTheme, collectThemeTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { resolveAnchor, toPluginLink, toTargetInputs } from '@/utils/pluginEvidence.js'
@@ -1144,7 +1145,11 @@ export default {
           if (!ed) return this.noActiveDocument(L('没有打开的文档，doc.exec 只作用于当前聚焦的编辑器', 'No active document. doc.exec only operates on the currently focused editor.'))
           // __agent: 修订署名 "AI WorkDeck"、Writer 修订模式行为与 AI 管线一致——
           // 插件写入可被用户逐条接受/拒绝（executor 之后还有 EDITOR_ACTIONS 第二道既有闸）
-          const r = await ed.executor(action, Object.assign({}, params.params || {}, { __agent: true }))
+          const docParams = params.params || {}
+          const projectId = this.fileProjectId() || undefined
+          const r = await ed.executor(action, Object.assign({}, docParams, { __agent: true }))
+          // The editor keeps __agent commands silent (the AI correcting itself); a plugin's undo or reject is not that (dev-board#2793)
+          if (withdrawsChanges(action, { action: docParams.action }, r)) announceAiChangesWithdrawn(projectId)
           return { ok: true, result: { result: r == null ? {} : r } }
         }
 

@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "Belum masuk",
     "pasteKeyAdvanced": "Lanjutan: tempel kunci akun",
     "pasteKeyCollapse": "Sembunyikan",
-    "pasteKeyConsentRequired": "Setujui kedua perjanjian di atas sebelum menyambung",
     "mobileSyncTitle": "Sinkronisasi seluler",
     "mobileSyncDesc": "Foto dan rekaman yang diambil di aplikasi seluler masuk ke proyek yang sesuai di komputer ini.",
     "mobileSyncNeedsLogin": "Belum masuk: sinkronisasi seluler nonaktif. Fitur ini aktif setelah Anda masuk dengan akun AI WorkDeck yang sama.",

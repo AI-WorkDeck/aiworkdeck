@@ -124,6 +124,12 @@ public class VoiceDictationService {
 
     private CrossBorderConsentService crossBorderConsent;
 
+    /** 国内站听写用的模型，不在对话菜单里；官网名单标它留在内地时不需要同意。 */
+    static final String DOMESTIC_MODEL = "qwen3.8-omni-flash";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformModelCatalog modelCatalog;
+
     public record Dictation(String text) {}
 
     /**
@@ -150,7 +156,7 @@ public class VoiceDictationService {
             throw new IllegalArgumentException("Invalid capture dictation budget");
         if (userId == null || platformAiChannel.usesMachineKey(userId) || usageAccountant == null)
             throw new IllegalStateException(LangText.of("采集预读需要账户平台通道", "Capture preview needs an account platform channel"));
-        return transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true);
+        return ConsentExemption.call(() -> transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true));
     }
 
     private SampleDictation transcribeBounded(Long userId, String audioBase64, String format, long durationMs,
@@ -195,7 +201,7 @@ public class VoiceDictationService {
 
         if (capture) usageAccountant.ensureBaselineAsync(userId);
         ObjectNode body = objectMapper.createObjectNode();
-        String effectiveModel = resolved.bailian() ? "qwen3.8-omni-flash" : dictationModel;
+        String effectiveModel = resolved.bailian() ? DOMESTIC_MODEL : dictationModel;
         body.put("model", effectiveModel);
         if (maxOutputTokens != null) body.put("max_tokens", maxOutputTokens);
         else if (resolved.bailian()) body.put("max_tokens", 4096);
@@ -256,7 +262,7 @@ public class VoiceDictationService {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (onOpenRouter(resolved, baseUrl)) OpenRouterStandardPrices.logRefusal(effectiveModel, response.statusCode(), response.body());
             // Refused because of the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
-            if (priceCap != null && OpenRouterStandardPrices.refusedForPrice(response.statusCode(), response.body())) {
+            if (OpenRouterStandardPrices.mayResend(effectiveModel, priceCap, response.statusCode(), response.body())) {
                 OpenRouterStandardPrices.Price newCap = standardPrices.afterRefusal(effectiveModel, priceCap);
                 requireConsent(userId);
                 capDropped = newCap == null;
@@ -397,7 +403,11 @@ public class VoiceDictationService {
     }
 
     private void requireConsent(Long userId) {
-        if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+        if (crossBorderConsent == null) return;
+        if (modelCatalog != null && platformAiChannel.isBailian()
+                && PlatformAiUserScope.call(userId, () -> modelCatalog.staysInMainland(DOMESTIC_MODEL))) return;
+        if (platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+        else if (platformAiChannel.usesUserKey(userId)) crossBorderConsent.requireForUserCall(userId, ConsentExemption.active());
     }
 
 }

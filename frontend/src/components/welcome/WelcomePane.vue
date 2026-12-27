@@ -184,7 +184,9 @@
           <text class="welcome-telemetry-close" :title="$t('welcome.componentsNoticeDismiss')" @tap="$emit('dismiss-components')">×</text>
         </view>
         <view v-if="telemetryNoticeVisible" class="welcome-telemetry">
-          <text class="welcome-link welcome-telemetry-text" @tap="openTelemetrySettings">{{ $t('welcome.telemetryNotice') }}</text>
+          <!-- 服务器上的非管理员关不了统计：只说明，不给去设置的链接 -->
+          <text v-if="telemetryManagedByAdmin" class="welcome-telemetry-text">{{ $t('welcome.telemetryNoticeManaged') }}</text>
+          <text v-else class="welcome-link welcome-telemetry-text" @tap="openTelemetrySettings">{{ $t('welcome.telemetryNotice') }}</text>
           <text class="welcome-telemetry-close" :title="$t('welcome.telemetryNoticeDismiss')" @tap="dismissTelemetryNotice">×</text>
         </view>
       </view>
@@ -201,7 +203,7 @@
 <script>
 import { getMyProjects, getTelemetrySettings, fetchAiModels } from '@/services/api.js'
 import { getRecentProjectIds } from '@/utils/recentProjects.js'
-import { getCurrentUser } from '@/utils/auth.js'
+import { cachedIsAdmin, getCurrentUser } from '@/utils/auth.js'
 import { isDesktopHost, host } from '@/services/host.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
@@ -213,6 +215,7 @@ import FolderCatalog from './FolderCatalog.vue'
 import AccountProjectCatalog from '@/components/project-list/AccountProjectCatalog.vue'
 import ModelSelectorDropdown from '@/components/ModelSelectorDropdown.vue'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
+import { processingGroups } from '@/utils/modelProcessing.js'
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import CloudAcceptDialog from '@/components/CloudAcceptDialog.vue'
 import { createLocalServiceRetry } from '@/utils/localServiceRetry.js'
@@ -275,6 +278,8 @@ export default {
       return model.id === 'auto' ? this.$t('chat.autoModelName') : model.name
     },
     modelGroups() {
+      const byPlace = processingGroups(this.modelCatalog.models, this.$t)
+      if (byPlace) return byPlace
       const groups = []
       for (const model of this.modelCatalog.models || []) {
         const key = `${model.region}|${model.vendor}`
@@ -309,6 +314,9 @@ export default {
         { key: 'ai-edit', title: this.$t('welcome.guideAiEdit'), desc: this.$t('welcome.guideAiEditDesc'), url: base + '/videos' },
         { key: 'plugin', title: this.$t('welcome.guidePlugin'), desc: this.$t('welcome.guidePluginDesc'), url: base + '/marketplace/plugins' },
       ]
+    },
+    telemetryManagedByAdmin() {
+      return !isDesktopHost() && !cachedIsAdmin()
     },
     telemetryNoticeVisible() {
       return this.telemetryEnabled && !this.telemetryDismissed

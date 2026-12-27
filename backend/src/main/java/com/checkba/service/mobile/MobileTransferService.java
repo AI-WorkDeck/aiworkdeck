@@ -22,7 +22,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -317,15 +321,35 @@ public class MobileTransferService {
             throw new IllegalStateException(LangText.of("文件保存失败", "Failed to save the file"), e);
         }
 
-        if (row.getStoragePath() != null) {
-            deleteMeteredBlob(row.getStoragePath());
-            row.setStoragePath(null);
-        }
         row.setStatus(STATUS_DELIVERED);
         row.setUpdatedAt(LocalDateTime.now());
         repository.save(row);
+        // 提交失败时登记和「已送达」都会撤回，只剩中转原件可以重试：等提交成功再删
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { releaseDeliveredOriginal(id); }
+        });
 
         return Map.of("fileId", record.getId(), "name", record.getName());
+    }
+
+    /** 删掉已送达那一行的中转原件；确实删掉了才清掉位置，没删成的留给 {@link #cleanupExpired} 再删。 */
+    private void releaseDeliveredOriginal(Long id) {
+        try {
+            var tx = new TransactionTemplate(cloudTransactions);
+            // afterCommit 时原事务的资源还绑在线程上，要写库必须另开事务
+            tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tx.executeWithoutResult(status -> {
+                MobileTransferRequest row = repository.findById(id).orElse(null);
+                if (row == null || !STATUS_DELIVERED.equals(row.getStatus()) || row.getStoragePath() == null) return;
+                meterStorageChange(row.getUserId());
+                blobStore.deleteQuietly(row.getStoragePath());
+                if (blobStore.exists(row.getStoragePath())) return;
+                row.setStoragePath(null);
+                repository.save(row);
+            });
+        } catch (RuntimeException e) {
+            log.warn("跨设备传输：文件已存进项目，中转原件没有删掉，下次定时清理再删 id={}", id, e);
+        }
     }
 
     /** 把拉取到的内容放进当天的文件夹并登记；放好以后只登记，不再删。 */
@@ -411,6 +435,9 @@ public class MobileTransferService {
                                        Long fileId, String requestId) {
         requireCloudPublication(userId);
         requireRequestId(requestId);
+        // 同一账户的投送排队：扣费、退款、中转原件的位置都只认 requestId。两次同时往下走，
+        // 后到的会覆盖先到的原件，它自己失败时还会退掉先到那笔仍有效的扣费
+        cloudUsers.lockStorageOwner(userId);
         Optional<MobileTransferRequest> existing = repository.findByUserIdAndRequestId(userId, requestId);
         if (existing.isPresent()) return existing.get();
 
@@ -483,9 +510,10 @@ public class MobileTransferService {
             saved = repository.save(row);
             created = true;
         } catch (DataIntegrityViolationException e) {
-            // 并发撞约束：对方那笔已经提交，我们这份多余的 blob 不需要了（不占配额也不留垃圾）
-            blobStore.deleteQuietly(stored.locator());
+            // 并发撞约束：对方那笔已经提交。locator 由 requestId 决定，对方还没被接收时用的就是同一份，不能删；
+            // 查不出对方那一行时也留着
             saved = repository.findByUserIdAndRequestId(userId, requestId).orElseThrow(() -> e);
+            if (!stored.locator().equals(saved.getStoragePath())) blobStore.deleteQuietly(stored.locator());
             created = false;
         }
         // 与 list/pull 同口径：只有真建了新行才按门铃
@@ -679,7 +707,7 @@ public class MobileTransferService {
     /**
      * 每小时一次：LIST PENDING>10 分钟、PULL PENDING>24 小时、PULL STAGED>7 天、
      * PUSH STAGED>30 天一律 EXPIRED（含删 blob）；随后统一重试一遍已扣未退的行
-     * （含刚过期的、以及此前 fail/cancel 时退款失败留下的）。
+     * （含刚过期的、以及此前 fail/cancel 时退款失败留下的）。已送达但中转原件没删掉的，这里再删一次。
      */
     @Scheduled(initialDelay = 10 * 60 * 1000, fixedDelay = 60 * 60 * 1000)
     public void cleanupExpired() {
@@ -696,6 +724,8 @@ public class MobileTransferService {
         if (expired > 0) {
             log.info("跨设备传输 TTL 清理 {} 条", expired);
         }
+        repository.findByStatusAndStoragePathIsNotNull(STATUS_DELIVERED)
+                .forEach(row -> releaseDeliveredOriginal(row.getId()));
         retryPendingRefunds();
     }
 

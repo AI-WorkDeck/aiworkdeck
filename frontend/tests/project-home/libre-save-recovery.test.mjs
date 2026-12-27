@@ -22,7 +22,8 @@ function makeVm(extra = {}, events = [], wait = setTimeout) {
     ready: true, file: { id: 7, name: '证据清单.docx' }, statusKey: 'ready',
     dirty: true, saving: false, _dirtySince: Date.now(),
     appendLog() {}, scheduleAnchorCheck() {}, $t: k => k,
-    executor: { executeCommand: async () => ({ success: true, bytes: [1, 2, 3] }) },
+    // get_doc_kind settle answers like the real worker (#2657: flushSave takes clean only from settled:true)
+    executor: { executeCommand: async (action) => action === 'get_doc_kind' ? { success: true, kind: 'writer', settled: true } : ({ success: true, bytes: [1, 2, 3] }) },
     uploadBytes: async () => {},
   }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)

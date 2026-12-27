@@ -14,6 +14,8 @@ public interface ChatSuggestionRepository extends JpaRepository<ChatSuggestion, 
             Long userId, String conversationId, Long sourceMessageId, String modelId);
     List<ChatSuggestion> findTop3ByUserIdAndConversationIdAndOutcomeInOrderByCreatedAtDesc(
             Long userId, String conversationId, List<String> outcomes);
+    Optional<ChatSuggestion> findFirstByUserIdAndConversationIdAndOutcomeOrderBySourceMessageIdDesc(
+            Long userId, String conversationId, String outcome);
     @Transactional void deleteByUserId(Long userId);
     @Transactional void deleteByConversationId(String conversationId);
     @Transactional void deleteByCreatedAtBefore(LocalDateTime cutoff);
