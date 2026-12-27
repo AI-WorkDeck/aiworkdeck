@@ -194,6 +194,6 @@ class DocumentVisualReviewServiceTest {
         assertTrue(assertThrows(IllegalArgumentException.class, () -> review(1, 1)).getMessage().contains("不给 AI 看"));
         noModel();
         file.setAiBlocked(false);
-        assertEquals(List.of(1), review(1, 1).pages());
+        assertEquals(List.of(1), review(1, 1).checkedPages());
     }
 }
