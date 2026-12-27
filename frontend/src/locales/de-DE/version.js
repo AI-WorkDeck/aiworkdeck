@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Umbenannt",
   "revertConfirmContent": "Das Projekt wird auf den Stand dieser Version zurückgesetzt. Dieses Zurücksetzen wird ebenfalls in der Zeitleiste protokolliert, sodass Sie jederzeit wieder zurückwechseln können.",
   "revertFailed": "Zurücksetzen fehlgeschlagen. Bitte versuchen Sie es später erneut.",
+  "revertKeptFromAi": "Zurückgesetzt. {count} Datei(en) bleiben für die KI gesperrt; per Rechtsklick auf die Datei können Sie dies ändern.",
   "milestoneNameRequired": "Bitte benennen Sie diesen Meilenstein",
   "markedMilestone": "Als Meilenstein markiert",
   "markMilestoneFailed": "Markieren fehlgeschlagen. Bitte versuchen Sie es später erneut.",

@@ -20,6 +20,7 @@ FileContextLoader 3
 FileController 6
 FileTools 4
 GitProviderSource 1
+ImAgentService 1
 InternalRefController 2
 LitigationTimelineTools 7
 LocalFolderAiMarks 2
@@ -43,7 +44,9 @@ SessionTitleSuggester 2
 SlideMediaTools 1
 TabularTableReaderService 1
 TemplateTools 1
+VaultAiMarks 3
 VaultDocumentConverter 6
+VaultOnboardingService 2
 WebVerifyTools 1
 
 [not a project file: settings, skills, fonts, providers, addresses, uploads handed over as they are]
@@ -141,10 +144,10 @@ SensitiveOoxml 1
 SensitiveService 4
 StorageLocationService 6
 UserController 1
-VersionController 3
+VersionController 3 checked
 VersionLifecycleService 2
 WebFavoriteService 1
-WorkSessionService 1
+WorkSessionService 1 checked
 
 [moves bytes between the user's own devices and storage]
 CloudEgressService 1
@@ -168,11 +171,7 @@ ImProjectFiles 1
 LocalAsrClient 1
 MeetingTranscriptionService 4
 
-[chat attachments, not project files]
-ImAgentService 1
-
-[the team knowledge base: its own folder, not project files]
-VaultOnboardingService 2
+[the team knowledge base: vault storage and sync; every AI reader filters marked copies through VaultAiMarks]
 VaultService 10
 VaultSyncEngine 4
 VaultSyncState 3

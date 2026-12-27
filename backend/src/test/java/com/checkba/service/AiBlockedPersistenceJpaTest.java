@@ -273,6 +273,38 @@ class AiBlockedPersistenceJpaTest {
         assertEquals(List.of(), files.findProjectsMarkedSince(at.minusMinutes(1)), "changed back");
     }
 
+    @Test void r2probeOlderTreeAfterDeletingForGood() {
+        ProjectTreeManifestService trees = trees();
+        Long id = stored(null, "a.txt", text("secret")).getId();
+        TreeManifest before = trees.capture(project);
+        ProjectFile f = files.findById(id).orElseThrow();
+        f.setAiBlocked(true);
+        ProjectFileAccessService.storeAiBlock(f, files);
+        trees.capture(project);
+        service.delete(id, 9L);
+        service.permDelete(id, 9L);
+        em.flush(); em.clear();
+        trees.applyToDatabase(project, before);
+        em.flush(); em.clear();
+        ProjectFile revived = files.findByProjectId(project).stream()
+                .filter(x -> "a.txt".equals(x.getName())).findFirst().orElseThrow();
+        assertFalse(ProjectFileAccessService.canAiRead(revived), "rebuilt from a version before the mark");
+    }
+
+    @Test void trackedFileRebuiltWithoutManifestEntryKeepsTheMark() {
+        ProjectTreeManifestService trees = trees();
+        ProjectFile f = stored(null, "tracked.txt", text("secret"));
+        f = files.findById(f.getId()).orElseThrow();
+        f.setAiBlocked(true);
+        ProjectFileAccessService.storeAiBlock(f, files);
+        service.delete(f.getId(), 9L);
+        service.permDelete(f.getId(), 9L);
+        em.flush(); em.clear();
+        when(repo.listPaths(project, "old")).thenReturn(List.of("tracked.txt"));
+        assertEquals(1, trees.indexTrackedFilesMissingFromTree(project, "old"));
+        assertFalse(ProjectFileAccessService.canAiRead(live("tracked.txt")), "newRow inherits the remembered mark");
+    }
+
     @Test void aFileJustCreatedHasItsRecordWhenTheAiAsksForIt() {
         ProjectFileAccessService access = new ProjectFileAccessService(mock(ProjectMemberService.class), mock(UserRepository.class), files);
         Long made = service.createFileWithContent(project, null, "new.txt", "txt", 9L, ProjectFileService.ConflictPolicy.FAIL,

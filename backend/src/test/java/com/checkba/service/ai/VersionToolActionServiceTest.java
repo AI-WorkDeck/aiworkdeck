@@ -345,4 +345,25 @@ class VersionToolActionServiceTest {
         assertEquals("succeeded",done.get("status")); assertEquals(false,result(done).get("landedOnCloud"));
         ack(p.command(),true); assertEquals(false,p.tool().get(5,TimeUnit.SECONDS).get("landedOnCloud"));
     }
+
+    @Test void historyHidesEarlierFileNameInCommitTitle() {
+        context();
+        String oldSha = "1111111111111111111111111111111111111111";
+        String newSha = "2222222222222222222222222222222222222222";
+        var manifests = mock(com.checkba.version.ProjectTreeManifestService.class);
+        service.setManifests(manifests);
+        when(versions.historyForUser(1L, 20, null, null, null, null, null, null, false, 7L))
+                .thenReturn(ok(Map.of("enabled", true, "entries", List.of(
+                        Map.of("sha", newSha, "message", "修改了 新名字.docx"),
+                        Map.of("sha", oldSha, "message", "初稿 客户原件.docx（保留简称客户）")))));
+        when(manifests.aiBlockedPaths(eq(1L), any(String[].class)))
+                .thenReturn(Set.of("合同/客户原件.docx", "合同/新名字.docx"));
+
+        Map<String, Object> out = service.read("history", 20, null, false);
+        String text = out.toString();
+        assertFalse(text.contains("客户原件.docx"), text);
+        assertFalse(text.contains("新名字.docx"), text);
+        assertTrue(text.contains("保留简称客户"), "only full file names are hidden: " + text);
+        verify(manifests).aiBlockedPaths(eq(1L), eq("HEAD"), eq(newSha), eq(oldSha));
+    }
 }

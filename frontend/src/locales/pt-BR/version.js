@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Renomeado",
   "revertConfirmContent": "O projeto voltará a ficar exatamente como estava nesta versão. Essa reversão também é registrada na linha do tempo, para que você sempre possa reverter novamente depois.",
   "revertFailed": "Falha ao reverter. Tente novamente mais tarde.",
+  "revertKeptFromAi": "Revertido. {count} arquivo(s) continuam bloqueados para a IA; clique com o botão direito no arquivo para alterar.",
   "milestoneNameRequired": "Dê um nome a este marco",
   "markedMilestone": "Marcado como marco",
   "markMilestoneFailed": "Falha ao marcar. Tente novamente mais tarde.",

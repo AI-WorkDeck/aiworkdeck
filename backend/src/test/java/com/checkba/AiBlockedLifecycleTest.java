@@ -65,6 +65,7 @@ class AiBlockedLifecycleTest {
     @Autowired ProjectFileRepository files;
     @Autowired ProjectRepository projects;
     @Autowired ProjectFileAccessService access;
+    @Autowired com.checkba.repository.RememberedAiMarkRepository rememberedMarks;
     @Autowired com.checkba.version.WorkSessionService sessions;
     @Autowired com.checkba.version.ProjectRepoService repos;
     @Autowired com.checkba.service.vault.VaultService vault;
@@ -150,7 +151,8 @@ class AiBlockedLifecycleTest {
         api(HttpMethod.DELETE, path("/" + original + "/permanent"), Map.of());
         assertTrue(files.findById(original).isEmpty());
 
-        api(HttpMethod.POST, "/api/projects/" + project + "/version/revert", Map.of("ref", before));
+        JsonNode revertRes = api(HttpMethod.POST, "/api/projects/" + project + "/version/revert", Map.of("ref", before));
+        assertEquals(1, revertRes.path("data").path("aiBlockedCount").asInt());
         long back = only(NAME).getId();
         assertNotEquals(original, back);
         assertEquals(CONTENT, Files.readString(root.resolve(NAME)));
@@ -159,8 +161,34 @@ class AiBlockedLifecycleTest {
 
         api(HttpMethod.PUT, path("/" + back + "/ai-access"), Map.of("aiBlocked", false));
         assertTrue(read(back).contains(PARTY), "the lawyer can still take it off");
-        api(HttpMethod.POST, "/api/projects/" + project + "/version/revert", Map.of("ref", before));
+        JsonNode revertAfterAllow = api(HttpMethod.POST, "/api/projects/" + project + "/version/revert", Map.of("ref", before));
+        assertEquals(0, revertAfterAllow.path("data").path("aiBlockedCount").asInt());
         assertTrue(read(only(NAME).getId()).contains(PARTY), "and going back once more does not undo that");
+    }
+
+    /** Another computer that cloned the repo has no local RememberedAiMark rows, so the mark comes from version history. */
+    @Test void goingBackOnAnotherComputerWithoutLocalRememberedMarksKeepsTheMark() throws Exception {
+        api(HttpMethod.PUT, path("/" + original + "/ai-access"), Map.of("aiBlocked", false));
+        files.updateAiBlock(original, null, null, null, null, false);
+        api(HttpMethod.POST, "/api/projects/" + project + "/version/enable", Map.of());
+        Long userId = projects.findById(project).orElseThrow().getUserId();
+        sessions.commitNow(project, userId, "律师", "原稿");
+        String before = repos.resolveRef(project, "HEAD");
+
+        api(HttpMethod.PUT, path("/" + original + "/ai-access"), Map.of("aiBlocked", true));
+        sessions.commitNow(project, userId, "律师", "设为不给AI看");
+        api(HttpMethod.DELETE, path("/" + original), Map.of());
+        api(HttpMethod.DELETE, path("/" + original + "/permanent"), Map.of());
+        sessions.commitNow(project, userId, "律师", "彻底删除");
+        // Simulate another computer: wipe all local RememberedAiMark rows
+        rememberedMarks.deleteAll();
+        rememberedMarks.flush();
+
+        JsonNode revertRes = api(HttpMethod.POST, "/api/projects/" + project + "/version/revert", Map.of("ref", before));
+        assertEquals(1, revertRes.path("data").path("aiBlockedCount").asInt());
+        long back = only(NAME).getId();
+        assertFalse(read(back).contains(PARTY), "history between ref and HEAD still carried the mark");
+        assertTrue(files.findById(back).orElseThrow().getAiBlocked());
     }
 
     /** The team vault holds a second copy once a file was saved there; the note carries the uid of the file it came from. */
@@ -251,12 +279,42 @@ class AiBlockedLifecycleTest {
         assertFalse(vaultMarks.onDisk().test(root.resolve(NAME)));
     }
 
-    /** A version title is stored text: only the name the file has now can be recognised in it. */
-    @Test void anOldFileNameInATitleIsNotHidden() throws Exception {
+    /** Version history hides both the current name and earlier names of a marked file in returned commit titles. */
+    @Test void versionHistoryHidesOldFileNameInEarlierCommitTitles() throws Exception {
+        api(HttpMethod.POST, "/api/projects/" + project + "/version/enable", Map.of());
+        Long userId = projects.findById(project).orElseThrow().getUserId();
+        Files.writeString(root.resolve(NAME), CONTENT + "第二条 补充。\n");
+        sessions.commitNow(project, userId, "律师", "修改了 " + NAME);
         api(HttpMethod.PUT, path("/" + original + "/rename"), Map.of("name", "新名字.txt"));
-        String shown = access.hideBlockedNames(project, "修改了 新名字.txt；修改了 " + NAME);
-        assertFalse(shown.contains("新名字.txt"), shown);
-        assertTrue(shown.contains(NAME), shown);
+        sessions.commitNow(project, userId, "律师", "改名为 新名字.txt");
+
+        ToolContext context = new ToolContext(project, "ver-title-" + project, userId, null, List.of(), null, "run", null, null, null, null, null, "看版本历史", null);
+        String out = registry.execute("version_history", "{\"limit\":20,\"includeAuto\":true}", context).output();
+        assertFalse(out.contains(NAME), "earlier name in commit title must be hidden: " + out);
+        assertFalse(out.contains("新名字.txt"), "current name in commit title must be hidden: " + out);
+        assertTrue(out.contains(ProjectFileAccessService.aiBlockedName()), out);
+    }
+
+    /** Redacting a file under a matter/folder whose name carries a replaced party name points both out without persisting terms. */
+    @Test void redactionPointsOutMatterAndFolderNamesThatCarryAReplacedTerm() throws Exception {
+        Path matterDir = Files.createDirectories(temp.resolve("exposed" + ++matters));
+        Path subDir = Files.createDirectories(matterDir.resolve(PARTY + "材料"));
+        Files.writeString(subDir.resolve("协议.txt"), CONTENT);
+        long pid = api(HttpMethod.POST, "/api/projects/open-local",
+                Map.of("localRoot", matterDir.toString(), "name", PARTY + "诉云杉案")).path("data").path("projectId").asLong();
+        long fileId = files.findByProjectId(pid).stream()
+                .filter(f -> "协议.txt".equals(f.getName())).findFirst().orElseThrow().getId();
+        var res = mvc.perform(request(HttpMethod.POST, "/api/sensitive/desensitize")
+                .header("X-AWD-Local-Token", "synthetic-test-launch")
+                .contentType(APPLICATION_JSON)
+                .content(om.writeValueAsString(Map.of("fileId", fileId, "strategies", List.of("COMPANY"), "mode", "MASK"))))
+                .andReturn().getResponse();
+        assertEquals(200, res.getStatus());
+        JsonNode body = om.readTree(res.getContentAsByteArray());
+        List<String> exposed = new java.util.ArrayList<>();
+        body.path("exposedNames").forEach(n -> exposed.add(n.asText()));
+        assertTrue(exposed.contains(PARTY + "诉云杉案"), "matter name with replaced term must be pointed out: " + body);
+        assertTrue(exposed.contains(PARTY + "材料"), "folder name with replaced term must be pointed out: " + body);
     }
 
     private void allow(long id) throws Exception { api(HttpMethod.PUT, path("/" + id + "/ai-access"), Map.of("aiBlocked", false)); }

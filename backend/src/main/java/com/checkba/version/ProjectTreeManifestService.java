@@ -177,7 +177,53 @@ public class ProjectTreeManifestService {
         return paths;
     }
 
-    public record SyncReport(int created, int updated, int softDeleted) {}
+    public record SyncReport(int created, int updated, int softDeleted, int aiBlockedCount) {
+        public SyncReport(int created, int updated, int softDeleted) {
+            this(created, updated, softDeleted, 0);
+        }
+    }
+
+    /** Marks seen in versions between the target ref and HEAD, for another computer that has no local RememberedAiMark rows. */
+    public record HistoricalMarks(Set<String> uids, Set<String> paths) {
+        public static final HistoricalMarks EMPTY = new HistoricalMarks(Set.of(), Set.of());
+    }
+
+    /**
+     * Walks versions from {@code fromRef} up to {@code toRef} in chronological order so that a file marked and later
+     * deleted on another computer still restores marked, while one explicitly switched back stays readable.
+     */
+    public HistoricalMarks aiBlockedSince(long projectId, String fromRef, String toRef) {
+        List<String> refs = new ArrayList<>();
+        try {
+            List<VersionEntry> between = repoService.commitsBetween(projectId, fromRef, toRef, 200);
+            if (between != null) {
+                for (int i = between.size() - 1; i >= 0; i--) refs.add(between.get(i).sha());
+            }
+        } catch (RuntimeException ignored) {
+            // tests with mocked repoService fall back to reading toRef alone
+        }
+        if (refs.isEmpty() && toRef != null) refs.add(toRef);
+        Map<String, String> blockedByUid = new HashMap<>();
+        Set<String> blockedWithoutUid = new HashSet<>();
+        for (String sha : refs) {
+            TreeManifest manifest = readAtRef(projectId, sha);
+            if (manifest == null || manifest.nodes() == null) continue;
+            for (TreeManifest.Node n : manifest.nodes()) {
+                if (n.isFolder()) continue;
+                String rel = n.relPath() != null ? n.relPath() : repoRelative(projectId, n.filePath());
+                String pathKey = ProjectFileAccessService.pathKey(rel == null ? null : "projects/" + projectId + "/" + rel);
+                if (Boolean.TRUE.equals(n.aiBlocked())) {
+                    if (n.uid() != null && !n.uid().isBlank()) blockedByUid.put(n.uid(), pathKey);
+                    else if (pathKey != null) blockedWithoutUid.add(pathKey);
+                } else if (!n.isDeleted() && n.uid() != null) {
+                    blockedByUid.remove(n.uid());
+                }
+            }
+        }
+        Set<String> paths = new HashSet<>(blockedWithoutUid);
+        blockedByUid.values().stream().filter(Objects::nonNull).forEach(paths::add);
+        return new HistoricalMarks(Set.copyOf(blockedByUid.keySet()), Set.copyOf(paths));
+    }
 
     /**
      * 把清单描述的文件树同步进数据库。差异同步，不是删表重建——
@@ -185,7 +231,7 @@ public class ProjectTreeManifestService {
      */
     @Transactional
     public SyncReport applyToDatabase(long projectId, TreeManifest manifest) {
-        return apply(projectId, manifest, true, null, false);
+        return apply(projectId, manifest, true, null, false, HistoricalMarks.EMPTY);
     }
 
     /**
@@ -194,7 +240,12 @@ public class ProjectTreeManifestService {
      */
     @Transactional
     public SyncReport restoreToDatabase(long projectId, TreeManifest manifest) {
-        return apply(projectId, manifest, true, null, true);
+        return apply(projectId, manifest, true, null, true, HistoricalMarks.EMPTY);
+    }
+
+    @Transactional
+    public SyncReport restoreToDatabase(long projectId, TreeManifest manifest, HistoricalMarks historical) {
+        return apply(projectId, manifest, true, null, true, historical == null ? HistoricalMarks.EMPTY : historical);
     }
 
     /**
@@ -216,7 +267,7 @@ public class ProjectTreeManifestService {
      */
     @Transactional
     public SyncReport unionApply(long projectId, TreeManifest manifest) {
-        return apply(projectId, manifest, false, null, false);
+        return apply(projectId, manifest, false, null, false, HistoricalMarks.EMPTY);
     }
 
     /**
@@ -240,7 +291,7 @@ public class ProjectTreeManifestService {
      */
     @Transactional
     public SyncReport unionApply(long projectId, TreeManifest manifest, TreeManifest base) {
-        return apply(projectId, manifest, false, base, false);
+        return apply(projectId, manifest, false, base, false, HistoricalMarks.EMPTY);
     }
 
     /**
@@ -250,7 +301,7 @@ public class ProjectTreeManifestService {
      * {@link #unionApply(long, TreeManifest, TreeManifest)} 的判定矩阵。
      */
     private SyncReport apply(long projectId, TreeManifest manifest, boolean syncDeletions, TreeManifest base,
-                             boolean goingBack) {
+                             boolean goingBack, HistoricalMarks historical) {
         try {
             Map<Long, ProjectFile> current = new HashMap<>();
             for (ProjectFile f : projectFileRepository.findByProjectId(projectId)) {
@@ -266,7 +317,14 @@ public class ProjectTreeManifestService {
                     ? baseByUid(base) : null;
 
             List<RememberedAiMark> purged = purgedMarks(projectId);
-            Map<String, ProjectFile> markedByPath = goingBack ? markedByPath(current.values(), purged) : new HashMap<>();
+            Map<String, ProjectFile> markedByPath = goingBack ? markedByPath(projectId, current.values(), purged, historical) : new HashMap<>();
+            Set<String> unblockedUids = new HashSet<>();
+            for (ProjectFile f : current.values()) {
+                if (Boolean.FALSE.equals(f.getAiBlocked()) && !Boolean.TRUE.equals(f.getIsDeleted())
+                        && ProjectFileAccessService.canAiRead(f) && f.getUid() != null) {
+                    unblockedUids.add(f.getUid());
+                }
+            }
 
             Map<Long, Long> remap = new LinkedHashMap<>();
             int created = 0, updated = 0;
@@ -309,6 +367,10 @@ public class ProjectTreeManifestService {
                         updated++;
                     }
                     ProjectFile marked = markedByPath.get(ProjectFileAccessService.pathKey(existing.getFilePath()));
+                    if (marked == null && goingBack && existing.getUid() != null
+                            && historical.uids().contains(existing.getUid()) && !unblockedUids.contains(existing.getUid())) {
+                        marked = historicalMarker(projectId, existing.getFilePath());
+                    }
                     if (marked != null && existing.getAiBlocked() == null && !Boolean.TRUE.equals(existing.getIsDeleted())
                             && !(wasInUse && Objects.equals(pathBefore, existing.getFilePath()))) {
                         ProjectFileAccessService.inheritAiBlock(projectFileRepository, existing, marked);
@@ -340,6 +402,10 @@ public class ProjectTreeManifestService {
                     ProjectFileAccessService.inheritAiBlock(fresh, asFile(mark));
                     rememberedAiMarks.delete(mark); // the row carries it again, and a lawyer decides there
                 }
+                if (goingBack && fresh.getAiBlocked() == null && node.uid() != null
+                        && historical.uids().contains(node.uid()) && !unblockedUids.contains(node.uid())) {
+                    ProjectFileAccessService.inheritAiBlock(fresh, historicalMarker(projectId, node.filePath()));
+                }
                 applyAttributes(fresh, node, targetParentId, true, false, true);
                 if (fresh.getAiBlocked() == null && !Boolean.TRUE.equals(fresh.getIsFolder())) {
                     ProjectFileAccessService.inheritAiBlock(fresh, markedByPath.get(ProjectFileAccessService.pathKey(fresh.getFilePath())));
@@ -364,7 +430,16 @@ public class ProjectTreeManifestService {
                 }
             }
 
-            return new SyncReport(created, updated, softDeleted);
+            int aiBlockedCount = 0;
+            if (goingBack) {
+                for (ProjectFile f : projectFileRepository.findByProjectId(projectId)) {
+                    if (!Boolean.TRUE.equals(f.getIsDeleted()) && !Boolean.TRUE.equals(f.getIsFolder())
+                            && !ProjectFileAccessService.canAiRead(f)) {
+                        aiBlockedCount++;
+                    }
+                }
+            }
+            return new SyncReport(created, updated, softDeleted, aiBlockedCount);
         } catch (VersionException e) {
             throw e;
         } catch (Exception e) {
@@ -386,9 +461,24 @@ public class ProjectTreeManifestService {
         return file;
     }
 
+    private static ProjectFile historicalMarker(long projectId, String filePath) {
+        ProjectFile file = new ProjectFile();
+        file.setProjectId(projectId);
+        file.setFilePath(filePath);
+        file.setAiBlocked(true);
+        file.setAiBlockedAt(LocalDateTime.now());
+        return file;
+    }
+
     /** A path where a lawyer lets the AI read the file in use is left out, whatever lay there before. */
-    private static Map<String, ProjectFile> markedByPath(Collection<ProjectFile> rows, List<RememberedAiMark> purged) {
+    private static Map<String, ProjectFile> markedByPath(long projectId, Collection<ProjectFile> rows,
+                                                         List<RememberedAiMark> purged, HistoricalMarks historical) {
         Map<String, ProjectFile> marked = new HashMap<>();
+        if (historical != null) {
+            for (String pathKey : historical.paths()) {
+                if (pathKey != null) marked.put(pathKey, historicalMarker(projectId, pathKey));
+            }
+        }
         for (RememberedAiMark mark : purged) marked.put(ProjectFileAccessService.pathKey(mark.getFilePath()), asFile(mark));
         for (ProjectFile f : rows) {
             if (!ProjectFileAccessService.canAiRead(f)) marked.put(ProjectFileAccessService.pathKey(f.getFilePath()), f);
@@ -438,6 +528,8 @@ public class ProjectTreeManifestService {
             }
         }
 
+        Map<String, ProjectFile> marked = markedByPath(projectId, rows, purgedMarks(projectId), HistoricalMarks.EMPTY);
+        Set<String> blockedRelPaths = aiBlockedPaths(projectId, ref, "HEAD");
         int created = 0;
         for (String path : repoService.listPaths(projectId, ref)) {
             if (knownFiles.contains(path) || !WorkSessionService.isSafeRepoRelativePath(path)) continue;
@@ -451,7 +543,7 @@ public class ProjectTreeManifestService {
                 String key = parentId + "/" + parts[i];
                 ProjectFile folder = liveFolders.get(key);
                 if (folder == null) {
-                    folder = newRow(projectId, ownerId, parentId, parts[i], true, null, null);
+                    folder = newRow(projectId, ownerId, parentId, parts[i], true, null, null, null);
                     liveFolders.put(key, folder);
                 }
                 parentId = folder.getId();
@@ -459,7 +551,12 @@ public class ProjectTreeManifestService {
             String name = parts[parts.length - 1];
             int dot = name.lastIndexOf('.');
             String type = dot > 0 && dot < name.length() - 1 ? name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : null;
-            newRow(projectId, ownerId, parentId, name, false, type, prefix + path);
+            String fullPath = prefix + path;
+            ProjectFile marker = marked.get(ProjectFileAccessService.pathKey(fullPath));
+            if (marker == null && blockedRelPaths.contains(ProjectFileAccessService.pathKey(path))) {
+                marker = historicalMarker(projectId, fullPath);
+            }
+            newRow(projectId, ownerId, parentId, name, false, type, fullPath, marker);
             knownFiles.add(path);
             created++;
         }
@@ -467,7 +564,7 @@ public class ProjectTreeManifestService {
     }
 
     private ProjectFile newRow(long projectId, Long ownerId, Long parentId, String name, boolean folder,
-                               String fileType, String filePath) {
+                               String fileType, String filePath, ProjectFile aiMarker) {
         ProjectFile f = new ProjectFile();
         f.setProjectId(projectId);
         f.setParentId(parentId);
@@ -481,6 +578,7 @@ public class ProjectTreeManifestService {
         f.setUid(UUID.randomUUID().toString());
         f.setCreatedAt(LocalDateTime.now());
         f.setUpdatedAt(LocalDateTime.now());
+        if (!folder && aiMarker != null) ProjectFileAccessService.inheritAiBlock(f, aiMarker);
         return projectFileRepository.save(f);
     }
 

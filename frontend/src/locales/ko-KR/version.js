@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "이름 변경됨",
   "revertConfirmContent": "프로젝트 전체가 이 버전 당시의 상태로 되돌아갑니다. 이 되돌리기 작업 자체도 타임라인에 새 버전으로 기록되므로 나중에 언제든지 다시 되돌릴 수 있습니다.",
   "revertFailed": "되돌리기에 실패했습니다. 나중에 다시 시도해 주세요.",
+  "revertKeptFromAi": "되돌렸습니다. {count}개 파일은 계속 AI 비공개로 유지되며, 파일에서 마우스 오른쪽 버튼으로 변경할 수 있습니다.",
   "milestoneNameRequired": "이 마일스톤의 이름을 입력해 주세요",
   "markedMilestone": "마일스톤으로 표시되었습니다",
   "markMilestoneFailed": "표시에 실패했습니다. 나중에 다시 시도해 주세요.",

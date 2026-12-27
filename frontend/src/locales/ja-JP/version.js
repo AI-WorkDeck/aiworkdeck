@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "名前変更",
   "revertConfirmContent": "プロジェクト全体がこのバージョンの状態に戻ります。この「戻す」操作自体もタイムラインに新しい履歴として記録されるため、後からいつでも元に戻すことができます。",
   "revertFailed": "元に戻せませんでした。しばらくしてからもう一度お試しください。",
+  "revertKeptFromAi": "復元しました。{count}件のファイルは引き続きAI非公開のままです。ファイルの右クリックから変更できます。",
   "milestoneNameRequired": "マイルストーンの名前を入力してください",
   "markedMilestone": "マイルストーンとして設定しました",
   "markMilestoneFailed": "設定に失敗しました。しばらくしてからもう一度お試しください。",

@@ -176,7 +176,9 @@
     "tabular_generate_dd_report": {"args": {"tableIdOrName": "{table}", "scope": "all", "language": "zh", "fileName": "尽调报告.docx"}, "writes": true},
     "tabular_query_table": {"args": {"tableIdOrName": "{table}", "limit": 20}},
     "tag_list": {"first": [["tag_file", {"fileId": "{docx}", "tagName": "云杉示例集团", "type": "PARTY"}]]},
-    "task_list": {"args": {"from": "2026-12-01", "to": "2026-12-31"}, "first": [["plugin calendar.create", {"title": "催款", "dueDate": "2026-12-30", "fileIds": ["{docx}"]}]]}
+    "task_list": {"args": {"from": "2026-12-01", "to": "2026-12-31"}, "first": [["plugin calendar.create", {"title": "催款", "dueDate": "2026-12-30", "fileIds": ["{docx}"]}]]},
+    "vault_read": {"args": {"path": "{vaultNote}"}, "first": [["given a vault copy", {}]]},
+    "vault_search": {"args": {"query": "青禾示例有限公司"}, "first": [["given a vault copy", {}]]}
   },
   "unrelated": {
     "ask_user": {"why": "asks the lawyer", "args": {"question": "按哪一版", "options": "[{\"label\": \"甲\", \"description\": \"用甲\"}, {\"label\": \"乙\", \"description\": \"用乙\"}]"}},
@@ -232,7 +234,7 @@
     "qichacha_equity_penetration": {"why": "outside register; takes a company or a law, never a file", "args": {"targetCompany": "示例公司", "holderName": "甲", "valuation": "38亿"}, "expect": "请登录 AI WorkDeck 账户后重试"},
     "qichacha_ipr": {"why": "outside register; takes a company or a law, never a file", "args": {"companyName": "示例公司", "kind": "trademark"}, "expect": "请登录 AI WorkDeck 账户后重试"},
     "qichacha_query": {"why": "outside register; takes a company or a law, never a file", "args": {"companyName": "示例公司"}, "expect": "请登录 AI WorkDeck 账户后重试"},
-    "retrieve_evidence": {"why": "evidence service of the account", "args": {"query": "付款"}},
+    "retrieve_evidence": {"why": "evidence service of the account and project memory (filtered by MemoryManager.withoutBlockedSources)", "args": {"query": "付款"}},
     "search_web": {"why": "the web; replaced here", "args": {"query": "付款"}},
     "sheet_create_file": {"why": "creates a new file from the text given to it", "args": {"fileName": "新表.xlsx"}},
     "slide_create_file": {"why": "creates a new file from the text given to it", "args": {"fileName": "新稿.pptx"}},
@@ -245,8 +247,6 @@
     "tushare_query": {"why": "outside register; takes a company or a law, never a file", "args": {"apiName": "daily", "paramsJson": "{\"ts_code\": \"000001.SZ\"}"}, "expect": "请登录 AI WorkDeck 账户后重试"},
     "update_project_info": {"why": "one field of the matter", "args": {"field": "client", "value": "甲"}},
     "use_skill": {"why": "loads a skill's own text", "args": {"skillId": "none"}, "expect": "no usable skill"},
-    "vault_read": {"why": "the team's own notes folder, outside the matter", "args": {"path": "x.md"}, "expect": "本机没有团队知识库"},
-    "vault_search": {"why": "the team's own notes folder, outside the matter", "args": {"query": "付款"}},
     "version_commit": {"why": "waits for the lawyer's confirmation before it does anything", "args": {"title": "一版"}, "expect": "ACTION_CANCELLED", "first": [["given versions", {}]]},
     "version_pull": {"why": "waits for the lawyer's confirmation before it does anything", "expect": "ACTION_CANCELLED", "first": [["given versions", {}]]},
     "version_restore": {"why": "waits for the lawyer's confirmation before it does anything", "args": {"ref": "{sha}"}, "expect": "ACTION_CANCELLED", "first": [["given versions", {}]]},

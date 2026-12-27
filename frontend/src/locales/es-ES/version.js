@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Renombrado",
   "revertConfirmContent": "El proyecto volverá a como se veía en esta versión. Esta reversión también se registrará en la línea de tiempo, por lo que siempre podrás revertir de nuevo más tarde.",
   "revertFailed": "Error al revertir. Inténtalo de nuevo más tarde.",
+  "revertKeptFromAi": "Revertido. {count} archivo(s) siguen ocultos para la IA; haga clic derecho en el archivo para cambiarlo.",
   "milestoneNameRequired": "Nombra este hito",
   "markedMilestone": "Marcado como hito",
   "markMilestoneFailed": "Error al marcar. Inténtalo de nuevo más tarde.",

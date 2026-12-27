@@ -414,6 +414,21 @@ class VaultOnboardingServiceTest {
     private static final String PARTY = "青禾示例有限公司";
 
     @Test
+    void r2probeTheAiGetsTheTextOfAnyFileInTheFolder() throws Exception {
+        Files.writeString(source.resolve("r2.txt"), "R2-CLIENT-NAME 付款三百万");
+        keptFromAi.add("r2.txt");
+        service().start(1L, source.toString());
+        assertTrue(ai.sent.stream().noneMatch(m -> m.contains("R2-CLIENT-NAME")), "marked original's text must not go to the model");
+
+        // Unmarked: the same file is sent as usual
+        service().dismiss();
+        ai.sent.clear();
+        keptFromAi.remove("r2.txt");
+        service().start(1L, source.toString());
+        assertTrue(ai.sent.stream().anyMatch(m -> m.contains("R2-CLIENT-NAME")), "unmarked file is read as usual");
+    }
+
+    @Test
     void aFileKeptFromTheAiIsNotSentWhileTheOthersInTheFolderAre() throws Exception {
         Files.writeString(source.resolve("原件.txt"), PARTY + " 付款三百万");
         keptFromAi.add("原件.txt");

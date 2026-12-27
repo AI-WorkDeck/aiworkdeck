@@ -203,10 +203,20 @@ public class ProjectFileAccessService {
     public static String hideBlockedNames(Long projectId, String text, ProjectFileRepository files) {
         if (projectId == null || text == null || text.isEmpty()) return text;
         List<String> names = aiBlockedFiles(projectId, files).stream().map(ProjectFile::getName)
-                .filter(n -> n != null && !n.isBlank()).distinct()
+                .filter(n -> n != null && !n.isBlank()).distinct().toList();
+        return hideNames(text, names);
+    }
+
+    /**
+     * Replaces any whole occurrence of the given file names with {@link #aiBlockedName()}, longest name first so a
+     * shorter name never eats part of a longer one. Shortened/partial names are left alone.
+     */
+    public static String hideNames(String text, java.util.Collection<String> names) {
+        if (text == null || text.isEmpty() || names == null || names.isEmpty()) return text;
+        List<String> ordered = names.stream().filter(n -> n != null && !n.isBlank()).distinct()
                 .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
         String hidden = text;
-        for (String name : names) {
+        for (String name : ordered) {
             hidden = wholeName(name).matcher(hidden).replaceAll(java.util.regex.Matcher.quoteReplacement(aiBlockedName()));
         }
         return hidden;

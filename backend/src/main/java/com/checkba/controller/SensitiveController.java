@@ -29,6 +29,12 @@ public class SensitiveController {
     private final ProjectFileService projectFileService;
     private final ProjectMemberService projectMemberService;
     private final ProjectFileAccessService fileAccess;
+    private com.checkba.repository.ProjectRepository projectRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setProjectRepository(com.checkba.repository.ProjectRepository projectRepository) {
+        this.projectRepository = projectRepository;
+    }
 
     public record Request(Long fileId, List<String> strategies, String mode, @com.fasterxml.jackson.annotation.JsonAlias("customWords") List<String> customTerms,
                           List<String> excludedTerms, String password, String recoveryKit) {
@@ -294,6 +300,7 @@ public class SensitiveController {
                 return response(200, body);
             }
             SensitiveService.Result result;
+            List<String> containerNames = action.equals("restore") ? List.of() : containerNamesOf(source);
             if (action.equals("restore")) {
                 result = sensitiveService.restoreFile(file.getAbsolutePath(), recoveryForRestore(source, request, userId), source.getName());
             } else if ("TOKEN".equals(request.options().mode())) {
@@ -305,7 +312,7 @@ public class SensitiveController {
                     SensitiveMapping mapping = loaded != null ? loaded.mapping()
                             : createMapping(source.getProjectId(), request.password(), userId, new HashMap<>());
                     int before = mapping.entries.size();
-                    SensitiveService.Result processed = sensitiveService.processFile(file.getAbsolutePath(), request.options(), source.getName(), mapping);
+                    SensitiveService.Result processed = sensitiveService.processFile(file.getAbsolutePath(), request.options(), source.getName(), mapping, containerNames);
                     if (loaded == null || mapping.entries.size() != before) {
                         try {
                             writeMapping(source, loaded == null ? null : loaded.file(), mapping, request.password(), userId);
@@ -317,7 +324,7 @@ public class SensitiveController {
                     result = processed;
                 }
             } else {
-                result = sensitiveService.processFile(file.getAbsolutePath(), request.options(), source.getName(), readOnly);
+                result = sensitiveService.processFile(file.getAbsolutePath(), request.options(), source.getName(), readOnly, containerNames);
             }
             ProjectFile saved = null;
             Path neutral = Path.of(result.path()), renamed;
@@ -356,6 +363,7 @@ public class SensitiveController {
                     "counts", result.counts(), "suspects", result.suspects(), "warnings", warnings,
                     "unresolved", result.unresolved()));
             if (mappingTermsNotApplied) body.put("mappingTermsNotApplied", true);
+            if (!result.exposedNames().isEmpty()) body.put("exposedNames", result.exposedNames());
             return response(200, body);
         } catch (ProjectFileAccessService.FileAccessDeniedException e) {
             return response(403, Map.of("error", e.getMessage()));
@@ -392,6 +400,28 @@ public class SensitiveController {
             }
         }
         throw new IllegalArgumentException(LangText.of("该文件夹下同名文件过多，请手动改名", "Too many files with this name in this folder; please rename manually"));
+    }
+
+    /** Matter name and ancestor folder names for this file, checked in memory against replaced terms (dev-board#2801). */
+    private List<String> containerNamesOf(ProjectFile source) {
+        List<String> names = new ArrayList<>();
+        if (projectRepository != null && source.getProjectId() != null) {
+            projectRepository.findById(source.getProjectId()).map(com.checkba.model.entity.Project::getName)
+                    .filter(n -> n != null && !n.isBlank()).ifPresent(names::add);
+        }
+        Set<Long> seen = new HashSet<>();
+        Long parentId = source.getParentId();
+        while (parentId != null && seen.add(parentId) && seen.size() <= 32) {
+            try {
+                ProjectFile folder = projectFileService.getFile(parentId);
+                if (folder == null) break;
+                if (folder.getName() != null && !folder.getName().isBlank()) names.add(folder.getName());
+                parentId = folder.getParentId();
+            } catch (RuntimeException missing) {
+                break;
+            }
+        }
+        return names;
     }
 
     private static String relativePath(ProjectFile source, String name) {

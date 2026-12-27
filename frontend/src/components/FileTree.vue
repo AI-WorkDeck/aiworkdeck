@@ -1572,7 +1572,8 @@ export default {
       this.fileAccessBusy = true
       try {
         const changed = await changeAiAccess({ projectId, file: item, blocked: !item.aiBlocked, isCurrent,
-          openSettings: opts => uni.$emit('awd:open-settings', opts) })
+          openSettings: opts => uni.$emit('awd:open-settings', opts),
+          openVault: path => uni.$emit('awd:open-vault', path ? { path } : {}) })
         if (changed) await this.loadFiles()
       } finally {
         if (isCurrent()) this.fileAccessBusy = false

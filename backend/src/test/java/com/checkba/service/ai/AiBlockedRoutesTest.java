@@ -449,6 +449,13 @@ class AiBlockedRoutesTest {
         original.setAiBlocked(false);
         reads.forEach((how, read) -> assertEquals(2, read.get().size(), how));
         assertEquals(1, manager.retrieveFileMemories(MATTER, ORIGINAL).size());
+
+        // Fail closed when the file-access check service is not wired
+        manager.setFileAccess(null);
+        var general = memory(3L, "通用备注", null);
+        when(entries.findTopImportantMemories(any(), any())).thenReturn(List.of(kept, general));
+        assertEquals(List.of(3L), manager.retrieveMemories(MATTER, "", null, 5).stream().map(m -> m.getId()).toList());
+        assertTrue(manager.retrieveFileMemories(MATTER, ORIGINAL).isEmpty());
     }
 
     private static com.checkba.model.entity.MemoryEntry memory(long id, String text, Long source) {

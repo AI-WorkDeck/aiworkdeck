@@ -63,10 +63,15 @@ public class SensitiveService {
      */
     public record Result(String path, String recoveryKit, Map<String, Integer> counts,
                          Map<String, Integer> suspects, List<String> warnings, String name,
-                         List<Map<String, Object>> unresolved) {
+                         List<Map<String, Object>> unresolved, List<String> exposedNames) {
+        public Result(String path, String recoveryKit, Map<String, Integer> counts,
+                      Map<String, Integer> suspects, List<String> warnings, String name,
+                      List<Map<String, Object>> unresolved) {
+            this(path, recoveryKit, counts, suspects, warnings, name, unresolved, List.of());
+        }
         public Result(String path, String recoveryKit, Map<String, Integer> counts,
                       Map<String, Integer> suspects, List<String> warnings, String name) {
-            this(path, recoveryKit, counts, suspects, warnings, name, List.of());
+            this(path, recoveryKit, counts, suspects, warnings, name, List.of(), List.of());
         }
     }
     /** suspectItems：疑似号码的原值与类型（去重、最多 100 条），只在本机预览里给，面板据此提供「仍然遮蔽」。 */
@@ -198,11 +203,17 @@ public class SensitiveService {
         return processFile(filePath, options, sourceName, null);
     }
 
-    /**
-     * @param mapping project mapping shared by every round (dev-board#1897), mutated in place:
-     *                known originals reuse their code, new ones are appended. Null = one-off codes.
-     */
     public Result processFile(String filePath, Options options, String sourceName, SensitiveMapping mapping) throws Exception {
+        return processFile(filePath, options, sourceName, mapping, List.of());
+    }
+
+    /**
+     * @param mapping        project mapping shared by every round (dev-board#1897), mutated in place:
+     *                       known originals reuse their code, new ones are appended. Null = one-off codes.
+     * @param containerNames matter name and ancestor folder names; checked in memory against replaced terms (dev-board#2801)
+     */
+    public Result processFile(String filePath, Options options, String sourceName, SensitiveMapping mapping,
+                              List<String> containerNames) throws Exception {
         Path source = Path.of(filePath);
         boolean reversible = options.mode().equals("TOKEN");
         String ext = validateSource(source, reversible);
@@ -213,13 +224,13 @@ public class SensitiveService {
             Path docx = pdfToDocx(source);
             try {
                 String name = sourceName == null || sourceName.isBlank() ? source.getFileName().toString() : sourceName;
-                Result inner = processFile(docx.toString(), options, stem(name, source) + ".docx", mapping);
+                Result inner = processFile(docx.toString(), options, stem(name, source) + ".docx", mapping, containerNames);
                 // The redacted output belongs next to the source like every other output; only the
                 // unredacted intermediate lives in the system temp dir.
                 Path dest = outputPath(source, "docx", LangText.of("已脱敏", "Redacted"));
                 Files.move(Path.of(inner.path()), dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 return new Result(dest.toString(), inner.recoveryKit(), inner.counts(), inner.suspects(),
-                        pdfDocxWarnings(inner.warnings()), inner.name(), inner.unresolved());
+                        pdfDocxWarnings(inner.warnings()), inner.name(), inner.unresolved(), inner.exposedNames());
             } finally { Files.deleteIfExists(docx); }
         }
         SensitiveOoxml doc = OOXML_EXTENSIONS.contains(ext) ? new SensitiveOoxml(source) : null;
@@ -242,7 +253,10 @@ public class SensitiveService {
             if (counts.isEmpty()) messages.add(LangText.of("未识别到敏感信息，本次没有替换任何内容。", "No sensitive items were detected; no content was replaced."));
             addNamesToCheck(engine, messages);
             if (neutral) messages.add(LangText.of("原文件名里含有已隐去的名称或其简称，副本已改用中性的文件名。", "The original file name contained a hidden name or part of one, so the copy was given a neutral file name."));
-            return new Result(dest.toString(), kit, counts, engine.suspects(), messages, name);
+            List<String> exposedNames = containerNames == null ? List.of() : containerNames.stream()
+                    .filter(Objects::nonNull).map(String::trim).filter(n -> !n.isEmpty())
+                    .filter(engine::mentionsReplaced).distinct().toList();
+            return new Result(dest.toString(), kit, counts, engine.suspects(), messages, name, List.of(), exposedNames);
         } catch (Exception e) { Files.deleteIfExists(dest); throw e; }
     }
 

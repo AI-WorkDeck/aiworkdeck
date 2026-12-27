@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Yeniden Adlandırıldı",
   "revertConfirmContent": "Proje, bu sürümdeki görünümüne geri dönecek. Bu geri dönüş işlemi de zaman tünelinde kaydedilir, böylece istediğiniz zaman tekrar geri dönebilirsiniz.",
   "revertFailed": "Geri dönüş başarısız oldu. Lütfen daha sonra tekrar deneyin.",
+  "revertKeptFromAi": "Geri alındı. {count} dosya yapay zekâdan gizli kalmaya devam ediyor; değiştirmek için dosyaya sağ tıklayın.",
   "milestoneNameRequired": "Lütfen bu kilometre taşını adlandırın",
   "markedMilestone": "Kilometre taşı olarak işaretlendi",
   "markMilestoneFailed": "İşaretlenemedi. Lütfen daha sonra tekrar deneyin.",

@@ -124,7 +124,7 @@ public class HostServiceRegistry {
     private com.checkba.service.ProjectFileAccessService fileAccess;
 
     @org.springframework.beans.factory.annotation.Autowired
-    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
         this.fileAccess = fileAccess;
     }
 
@@ -177,6 +177,9 @@ public class HostServiceRegistry {
         if (assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(contextProjectId)) {
             throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
         }
+        if (fileAccess == null) {
+            throw new IllegalArgumentException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
+        }
         Map<String, Object> safe = args == null ? Map.of() : args;
         Long projectId = longArg(safe, "projectId");
         if (projectId == null) projectId = contextProjectId;
@@ -190,7 +193,7 @@ public class HostServiceRegistry {
         }
         String text = result instanceof String s ? s : cn.hutool.json.JSONUtil.toJsonStr(result);
         // The project may be another than the open one, which is all the common exit of the tools knows (dev-board#2801)
-        if (fileAccess != null) text = fileAccess.hideBlockedNames(projectId, text);
+        text = fileAccess.hideBlockedNames(projectId, text);
         return text.length() <= MAX_RESULT_CHARS ? text
                 : text.substring(0, MAX_RESULT_CHARS) + "\n...[truncated, narrow the request]";
     }

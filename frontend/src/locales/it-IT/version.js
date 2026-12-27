@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Rinominato",
   "revertConfirmContent": "Il progetto tornerà allo stato in cui si trovava in questa versione. Anche questo ripristino viene registrato nella cronologia, quindi potrai sempre annullarlo in seguito.",
   "revertFailed": "Ripristino non riuscito. Riprova più tardi.",
+  "revertKeptFromAi": "Ripristinato. {count} file restano nascosti all’IA; fai clic destro sul file per modificare l’impostazione.",
   "milestoneNameRequired": "Assegna un nome a questo traguardo",
   "markedMilestone": "Contrassegnato come traguardo",
   "markMilestoneFailed": "Impossibile contrassegnare. Riprova più tardi.",

@@ -174,22 +174,57 @@ public class VersionToolActionService {
                 to == null ? "HEAD" : to, from != null ? from : to == null ? "HEAD" : to + "^");
     }
 
-    /** What the AI gets to see: the path of a file kept from it is not named, under its earlier names either. */
+    /** What the AI gets to see: paths and titles do not name a file kept from it, under its earlier names either. */
     private Map<String, Object> visible(ResponseEntity<Map<String, Object>> response, long projectId, String... refs) {
         Map<String, Object> data = data(response);
         if (manifests == null || Boolean.FALSE.equals(data.get("enabled"))) return data;
-        Set<String> kept = manifests.aiBlockedPaths(projectId, refs);
-        return kept.isEmpty() ? data : mapper.convertValue(hidden(data, kept), new TypeReference<>() {});
+        LinkedHashSet<String> allRefs = new LinkedHashSet<>();
+        if (refs != null) {
+            for (String ref : refs) if (ref != null && !ref.isBlank()) allRefs.add(ref);
+        }
+        collectCommitRefs(data, allRefs);
+        Set<String> kept = manifests.aiBlockedPaths(projectId, allRefs.toArray(String[]::new));
+        if (kept.isEmpty()) return data;
+        List<String> keptNames = kept.stream().map(VersionToolActionService::fileNameOf)
+                .filter(n -> !n.isBlank()).distinct().toList();
+        return mapper.convertValue(hidden(data, kept, keptNames), new TypeReference<>() {});
     }
 
-    private static Object hidden(Object value, Set<String> kept) {
+    private static void collectCommitRefs(Object value, Set<String> out) {
+        if (value instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                Object k = entry.getKey();
+                Object v = entry.getValue();
+                if (v instanceof String s && k instanceof String key
+                        && ("sha".equals(key) || "headSha".equals(key) || "commitSha".equals(key)
+                                || "mainlineTip".equals(key) || "sessionTip".equals(key) || "cloudTip".equals(key))
+                        && s.matches("[0-9a-fA-F]{7,40}")) {
+                    out.add(s);
+                } else {
+                    collectCommitRefs(v, out);
+                }
+            }
+        } else if (value instanceof List<?> list) {
+            for (Object item : list) collectCommitRefs(item, out);
+        }
+    }
+
+    private static String fileNameOf(String path) {
+        if (path == null) return "";
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(slash + 1) : path;
+    }
+
+    private static Object hidden(Object value, Set<String> keptPaths, List<String> keptNames) {
         if (value instanceof Map<?, ?> map) {
             Map<Object, Object> out = new LinkedHashMap<>();
-            map.forEach((k, v) -> out.put(k, hidden(v, kept)));
+            map.forEach((k, v) -> out.put(k, hidden(v, keptPaths, keptNames)));
             return out;
         }
-        if (value instanceof List<?> list) return list.stream().map(v -> hidden(v, kept)).toList();
-        return value instanceof String s && kept.contains(ProjectFileAccessService.pathKey(s)) ? ProjectFileAccessService.aiBlockedName() : value;
+        if (value instanceof List<?> list) return list.stream().map(v -> hidden(v, keptPaths, keptNames)).toList();
+        if (!(value instanceof String s)) return value;
+        if (keptPaths.contains(ProjectFileAccessService.pathKey(s))) return ProjectFileAccessService.aiBlockedName();
+        return ProjectFileAccessService.hideNames(s, keptNames);
     }
 
     private boolean merged(Action action, Map<?, ?> conflict) {

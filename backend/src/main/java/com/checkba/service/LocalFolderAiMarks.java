@@ -61,6 +61,7 @@ class LocalFolderAiMarks {
             RememberedAiMark mark = new RememberedAiMark();
             mark.setProjectId(projectId);
             mark.setFilePath(f.getFilePath());
+            mark.setFileSize(f.getFileSize());
             mark.setBlockedAt(f.getAiBlockedAt());
             mark.setRedactedFileId(f.getAiRedactedFileId());
             mark.setRedactedPath(copy == null ? null : copy.getFilePath());
@@ -102,15 +103,48 @@ class LocalFolderAiMarks {
                     return;
                 }
             }
+            String foundExt = LocalProjectService.extensionOf(found.getName());
+            Long foundSize = found.getFileSize();
+            boolean nonEmpty = foundSize != null && foundSize > 0;
             for (ProjectFile f : vanished.values()) {
-                // Renamed (or moved) and edited at once: nothing proves it is this file, so it is marked until a lawyer says otherwise
+                // Renamed (or moved) and edited at once, or moved and renamed unchanged: mark until a lawyer says otherwise
                 if (!ProjectFileAccessService.canAiRead(f)
-                        && Objects.equals(LocalProjectService.extensionOf(f.getName()), LocalProjectService.extensionOf(found.getName()))
-                        && (Objects.equals(f.getParentId(), found.getParentId()) || found.getName().equals(f.getName()))) {
+                        && Objects.equals(LocalProjectService.extensionOf(f.getName()), foundExt)
+                        && (Objects.equals(f.getParentId(), found.getParentId()) || found.getName().equals(f.getName())
+                                || nonEmpty && Objects.equals(f.getFileSize(), foundSize))) {
                     ProjectFileAccessService.inheritAiBlock(found, f);
                     found.setAiBlockGuessed(true);
+                    return;
                 }
             }
+            if (nonEmpty) {
+                for (ProjectFile f : kept) {
+                    // Duplicated outside the app: same extension and non-zero size as a marked file still in place
+                    if (Objects.equals(LocalProjectService.extensionOf(f.getName()), foundExt)
+                            && Objects.equals(f.getFileSize(), foundSize)) {
+                        ProjectFileAccessService.inheritAiBlock(found, f);
+                        found.setAiBlockGuessed(true);
+                        return;
+                    }
+                }
+                for (RememberedAiMark rememberedMark : marks.values()) {
+                    // Moved away and brought back under another name: same extension and non-zero size
+                    if (Objects.equals(extensionOfPath(rememberedMark.getFilePath()), foundExt)
+                            && Objects.equals(rememberedMark.getFileSize(), foundSize)) {
+                        found.setAiBlocked(true);
+                        found.setAiBlockedAt(rememberedMark.getBlockedAt());
+                        found.setAiRedactedFileId(rememberedMark.getRedactedFileId());
+                        found.setAiBlockGuessed(true);
+                        return;
+                    }
+                }
+            }
+        }
+
+        private static String extensionOfPath(String filePath) {
+            if (filePath == null) return "";
+            int slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+            return LocalProjectService.extensionOf(slash >= 0 ? filePath.substring(slash + 1) : filePath);
         }
 
         private boolean sameOnDisk(ProjectFile a, ProjectFile b) {

@@ -30,5 +30,7 @@ public class RememberedAiMark {
     /** Which file it was in the versions' file lists; empty when no version ever listed it, null for a local folder's own notes. */
     @Column(length = 64)
     private String fileUid;
+    /** Byte size of the file when it left a local folder, to recognise it if moved and renamed unchanged. */
+    private Long fileSize;
     private LocalDateTime blockedAt;
 }

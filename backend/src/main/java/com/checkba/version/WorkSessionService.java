@@ -1758,8 +1758,12 @@ public class WorkSessionService {
         }
     }
 
-    /** 退回结果：新版本的提交号，以及被这次退回改动过、且仍在数据库中的文件 id 列表。 */
-    public record RevertResult(String sha, List<Long> affectedFileIds) {}
+    /** 退回结果：新版本的提交号、被这次退回改动过且仍在数据库中的文件 id 列表，以及退回后仍不给 AI 看的文件数。 */
+    public record RevertResult(String sha, List<Long> affectedFileIds, int aiBlockedCount) {
+        public RevertResult(String sha, List<Long> affectedFileIds) {
+            this(sha, affectedFileIds, 0);
+        }
+    }
 
     /**
      * 退回到某一版。**不是历史重写**：把目标版本的内容还原到工作区，
@@ -1787,10 +1791,12 @@ public class WorkSessionService {
             // "退回到早先的版本"提交），再 diff(ref, HEAD) 结果就不对了。这份列表
             // 之后还要拿来匹配受影响文件，覆盖前留存、不要事后再 diff 一次。
             List<FileChange> changes = repoService.diffNameStatus(projectId, ref, "HEAD");
+            ProjectTreeManifestService.HistoricalMarks historical = manifestService.aiBlockedSince(projectId, ref, "HEAD");
 
             restoreWorkTreeFrom(projectId, ref, changes);
             TreeManifest earlier = manifestService.readAtRef(projectId, ref);
-            if (earlier != null) manifestService.restoreToDatabase(projectId, earlier);
+            int aiBlockedCount = earlier != null
+                    ? manifestService.restoreToDatabase(projectId, earlier, historical).aiBlockedCount() : 0;
             manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
 
             String sha = repoService.commitAll(projectId,
@@ -1817,7 +1823,7 @@ public class WorkSessionService {
                 });
             }
 
-            return new RevertResult(sha, affectedFileIds);
+            return new RevertResult(sha, affectedFileIds, aiBlockedCount);
         } finally {
             lock.unlock();
         }

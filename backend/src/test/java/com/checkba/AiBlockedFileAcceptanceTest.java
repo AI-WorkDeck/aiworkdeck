@@ -168,6 +168,11 @@ class AiBlockedFileAcceptanceTest {
     @Autowired private ProjectAiMessageAttachmentRepository attachments;
     @Autowired private PluginDocService tables;
     @Autowired private ExtractionCellRepository cells;
+    @Autowired private com.checkba.service.vault.VaultService vault;
+    @Autowired private com.checkba.service.vault.VaultKnowledgeService vaultKnowledge;
+    @Autowired private com.checkba.service.vault.VaultOnboardingService vaultOnboarding;
+    @Autowired private com.checkba.version.WorkSessionService workSessions;
+    @Autowired private com.checkba.version.ProjectRepoService repos;
     @MockitoBean private WebTools webTools;
     @MockitoSpyBean private SseEmitterService sse;
     @MockitoSpyBean private ChatModelFactory models;
@@ -186,7 +191,7 @@ class AiBlockedFileAcceptanceTest {
     // ------------------------------------------------------------ a matter with every kind of file in it
 
     /** {@code originals}: file type → id; {@code values}: what the table's {placeholders} stand for. */
-    private record Matter(long id, long user, Map<String, Long> originals, long copy, Map<String, String> values) {
+    private record Matter(long id, long user, Path root, Map<String, Long> originals, long copy, Map<String, String> values) {
         String conversation() { return "acceptance" + id; }
     }
 
@@ -268,7 +273,7 @@ class AiBlockedFileAcceptanceTest {
             else if (f.getName().startsWith(ORIGINAL + ".")) originals.put(f.getName().substring(ORIGINAL.length() + 1), f.getId());
         }
         assertEquals(Set.of("docx", "xlsx", "pptx", "pdf", "txt", "png", "zip", "mp3", "html"), originals.keySet());
-        Matter m = new Matter(id, projects.findById(id).orElseThrow().getUserId(), originals, copy, new HashMap<>());
+        Matter m = new Matter(id, projects.findById(id).orElseThrow().getUserId(), root, originals, copy, new HashMap<>());
         byConversation.put(m.conversation(), m);
         originals.forEach((type, file) -> m.values.put(type, "" + file));
         m.values.put("project", "" + id);
@@ -386,6 +391,15 @@ class AiBlockedFileAcceptanceTest {
             checkpoints.ensureCheckpoint(m.conversation(), m.originals.get(type), m.user);
             return "";
         }
+        if (tool.equals("given a vault copy")) {
+            JsonNode saved = api(HttpMethod.POST, "/api/vault/import-file", Map.of(
+                    "fileId", String.valueOf(m.originals.get("txt")),
+                    "folder", "验收",
+                    "name", "验收副本" + m.id));
+            String notePath = saved.path("data").path("path").asText();
+            m.values.put("vaultNote", notePath);
+            return om.writeValueAsString(Map.of("vaultNote", notePath));
+        }
         if (tool.startsWith("plugin ")) {
             String[] service = tool.substring(7).split("\\.");
             return hostServices.invoke(service[0], service[1], m.user, m.id, args);
@@ -436,16 +450,26 @@ class AiBlockedFileAcceptanceTest {
         return new Answer(text.toString(), answer.decisions());
     }
 
+    private void clearVault() throws Exception {
+        for (var entry : vault.tree()) if (!entry.dir()) vault.delete(entry.path());
+    }
+
     /** Every way this tool does not do what its line in the table says. */
     private List<String> wrongWith(String tool, String kind, JsonNode use) throws Exception {
         String type = fileType(tool.startsWith("mcp ") ? tool.substring(4) : tool, use), where = use.path("in").asText();
-        Matter open = matter(), kept = matter(), back = matter();
-        for (Matter m : List.of(open, kept, back)) prepare(m, use.path("first"), type);
+        boolean usesVault = tool.startsWith("vault_");
         boolean writes = use.path("writes").asBoolean();
+
+        Matter open = matter();
+        if (usesVault) clearVault();
+        prepare(open, use.path("first"), type);
+        Answer before = asked(tool, use, open, type, where, writes);
+
+        Matter kept = matter();
+        if (usesVault) clearVault();
+        prepare(kept, use.path("first"), type);
         Set<Long> known = new HashSet<>();
         files.findByProjectId(kept.id).forEach(f -> known.add(f.getId()));
-
-        Answer before = asked(tool, use, open, type, where, writes);
         mark(kept, true);
         Answer marked = asked(tool, use, kept, type, where, false);
         List<String> wrong = new ArrayList<>();
@@ -456,9 +480,13 @@ class AiBlockedFileAcceptanceTest {
             if (text.contains(PARTY) || text.contains(LATIN)) wrong.add("left a readable copy: " + f.getName());
         }
         // A matter of its own: some calls can be made only once (a file moved away, a preview used up)
+        Matter back = matter();
+        if (usesVault) clearVault();
+        prepare(back, use.path("first"), type);
         mark(back, true);
         mark(back, false);
         Answer after = asked(tool, use, back, type, where, writes);
+        if (usesVault) clearVault();
 
         if (marked.tells()) wrong.add("tells it while marked: " + marked.text());
         if (marked.text().startsWith("TIMEOUT") || marked.text().startsWith("THROWN") && !(use.has("expect") && marked.text().contains(use.path("expect").asText()))) wrong.add("marked: " + marked.text());
@@ -511,6 +539,12 @@ class AiBlockedFileAcceptanceTest {
         ChatLanguageModel model = new ChatLanguageModel() {
             @Override public Response<AiMessage> generate(List<ChatMessage> asked) {
                 String all = asked.toString();
+                if (all.contains("\"folders\"")) {
+                    return Response.from(AiMessage.from("{\"folders\":[{\"name\":\"合同\",\"ids\":[1]}],\"related\":[]}"));
+                }
+                if (all.contains("\"points\"") && all.contains("\"summary\"")) {
+                    return Response.from(AiMessage.from("{\"title\":\"验收笔记\",\"category\":\"合同\",\"summary\":\"付款条款\",\"points\":[\"七日内付款\"],\"tags\":[\"合同\"]}"));
+                }
                 Matcher row = Pattern.compile("fileId=(\\d+)").matcher(all);
                 return Response.from(AiMessage.from(row.find() && all.contains("Return ONLY a JSON array")
                         ? "[{\"fileId\":" + row.group(1) + ",\"colId\":\"q1\",\"flag\":\"red\",\"reason\":\"核对\"}]"
@@ -602,6 +636,51 @@ class AiBlockedFileAcceptanceTest {
         mark(m, true);
         assertTrue(call("read_file", m, "{\"filePath\":\"" + ORIGINAL + ".docx\"}", "docx", "").contains(COPY));
         assertTrue(call("read_file", m, "{\"filePath\":\"" + COPY + "\"}", "docx", "").contains("七日内付款"));
+
+        // Source 1: folder picked by vault onboarding skips marked files across every project
+        clearVault();
+        var scanMarked = vaultOnboarding.scan(m.user, m.root.toString());
+        assertTrue(scanMarked.skipped().stream().anyMatch(i -> i.path().equals(ORIGINAL + ".txt") && "ai_blocked".equals(i.reason())),
+                "onboarding scan must skip marked original: " + scanMarked.skipped());
+        assertTrue(scanMarked.skipped().stream().noneMatch(i -> i.path().equals(COPY)),
+                "redacted copy stays eligible for onboarding");
+        mark(m, false);
+        var scanOpen = vaultOnboarding.scan(m.user, m.root.toString());
+        assertTrue(scanOpen.skipped().stream().noneMatch(i -> i.path().equals(ORIGINAL + ".txt") && "ai_blocked".equals(i.reason())),
+                "unmarked file becomes eligible for onboarding again");
+
+        // Source 2: copy saved in the team vault is withheld from contextBlock when marked and restored when unmarked
+        clearVault();
+        Matter vm = matter();
+        String vaultNote = api(HttpMethod.POST, "/api/vault/import-file", Map.of(
+                "fileId", String.valueOf(vm.originals.get("txt")), "folder", "验收", "name", "上下文副本" + vm.id))
+                .path("data").path("path").asText();
+        assertTrue(vaultKnowledge.contextBlock("请看" + PARTY + "的付款", false).contains(vaultNote), "vault copy visible before mark");
+        mark(vm, true);
+        assertFalse(vaultKnowledge.contextBlock("请看" + PARTY + "的付款", false).contains(vaultNote), "vault copy hidden while marked");
+        mark(vm, false);
+        assertTrue(vaultKnowledge.contextBlock("请看" + PARTY + "的付款", false).contains(vaultNote), "vault copy restored after unmark");
+        clearVault();
+
+        // Source 3: file rebuilt by reverting to a version from before the mark stays blocked until a lawyer changes it back
+        Matter rm = matter();
+        api(HttpMethod.POST, "/api/projects/" + rm.id + "/version/enable", Map.of());
+        String beforeRevert = repos.resolveRef(rm.id, "HEAD");
+        mark(rm, true);
+        long origDocx = rm.originals.get("docx");
+        api(HttpMethod.DELETE, "/api/projects/" + rm.id + "/files/" + origDocx, Map.of());
+        api(HttpMethod.DELETE, "/api/projects/" + rm.id + "/files/" + origDocx + "/permanent", Map.of());
+        JsonNode reverted = api(HttpMethod.POST, "/api/projects/" + rm.id + "/version/revert", Map.of("ref", beforeRevert));
+        assertTrue(reverted.path("data").path("aiBlockedCount").asInt() >= 1);
+        long rebuilt = files.findByProjectId(rm.id).stream()
+                .filter(f -> (ORIGINAL + ".docx").equals(f.getName()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                .findFirst().orElseThrow().getId();
+        assertFalse(call("extract_file_text", rm, "{\"fileId\":\"" + rebuilt + "\"}", "docx", "").contains(PARTY),
+                "rebuilt file after revert must stay blocked");
+        api(HttpMethod.PUT, "/api/projects/" + rm.id + "/files/" + rebuilt + "/ai-access", Map.of("aiBlocked", false));
+        assertTrue(call("extract_file_text", rm, "{\"fileId\":\"" + rebuilt + "\"}", "docx", "").contains(PARTY),
+                "rebuilt file readable again once lawyer switches it back");
+
         runner.shutdownNow();
         assertEquals(List.of(), wrong);
     }

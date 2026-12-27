@@ -1184,4 +1184,48 @@ class LocalProjectServiceTest {
         assertFalse(ProjectFileAccessService.canAiRead(row(pid, "orig.txt")));
         assertEquals(MARKED_AT, row(pid, "orig.txt").getAiBlockedAt());
     }
+
+    @Test
+    void r2probeMovedAndRenamedUnchanged(@TempDir Path folder) throws Exception {
+        Files.createDirectories(folder.resolve("sub"));
+        Files.writeString(folder.resolve("sub/z.txt"), "z");
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.move(folder.resolve("orig.txt"), folder.resolve("sub/other.txt"));
+        check(pid);
+        ProjectFile moved = row(pid, "other.txt");
+        assertFalse(ProjectFileAccessService.canAiRead(moved), "moved and renamed, content the same");
+        assertEquals(true, moved.getAiBlockGuessed());
+    }
+
+    @Test
+    void r2probeDuplicatedOutside(@TempDir Path folder) throws Exception {
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.copy(folder.resolve("orig.txt"), folder.resolve("orig 2.txt"));
+        check(pid);
+        ProjectFile dup = row(pid, "orig 2.txt");
+        assertFalse(ProjectFileAccessService.canAiRead(dup), "a copy made outside");
+        assertEquals(true, dup.getAiBlockGuessed());
+    }
+
+    @Test
+    void r2probeAwayThenBackUnderAnotherName(@TempDir Path folder, @TempDir Path other) throws Exception {
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.move(folder.resolve("orig.txt"), other.resolve("x"));
+        check(pid);
+        Files.move(other.resolve("x"), folder.resolve("back.txt"));
+        check(pid);
+        ProjectFile back = row(pid, "back.txt");
+        assertFalse(ProjectFileAccessService.canAiRead(back), "back under another name");
+        assertEquals(true, back.getAiBlockGuessed());
+    }
+
+    @Test
+    void zeroByteFileIsNotMatchedBySize(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("empty.txt"), "");
+        Long pid = svc.openLocalFolder(folder.toString(), false, null, null, 1L).project().getId();
+        projectFileRepository.updateAiBlock(row(pid, "empty.txt").getId(), true, MARKED_AT, null, null, false);
+        Files.writeString(folder.resolve("another-empty.txt"), "");
+        check(pid);
+        assertTrue(ProjectFileAccessService.canAiRead(row(pid, "another-empty.txt")), "zero-byte files are not guessed by size");
+    }
 }

@@ -4136,7 +4136,7 @@ export default {
           if (fileId && String(this.getPluginActiveEditor()?.fileId) === String(fileId)) return this.handleTtsClearHighlight()
         },
         prepareFile: fileId => this.prepareSensitiveFile(fileId),
-        redacted: (fileId, copy) => this.askAiAccessAfterRedaction(fileId, copy),
+        redacted: (fileId, copy, exposedNames) => this.askAiAccessAfterRedaction(fileId, copy, exposedNames),
         chooseScope: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = scope => {
@@ -4557,6 +4557,10 @@ export default {
     if (this._onOpenSettings) {
       uni.$off('awd:open-settings', this._onOpenSettings)
       this._onOpenSettings = null
+    }
+    if (this._onOpenVault) {
+      uni.$off('awd:open-vault', this._onOpenVault)
+      this._onOpenVault = null
     }
     if (this._onOpenLawFirmPlugin) {
       uni.$off('awd:open-lawfirm-plugin', this._onOpenLawFirmPlugin)
@@ -5072,6 +5076,11 @@ export default {
       this.openSettingsTab(opts || {})
     }
     uni.$on('awd:open-settings', this._onOpenSettings)
+    this._onOpenVault = (opts) => {
+      if (!this.isActiveOverviewInstance()) return
+      this.openVaultTab(opts || {})
+    }
+    uni.$on('awd:open-vault', this._onOpenVault)
     this._onOpenLawFirmPlugin = (opts) => {
       if (!this.isActiveOverviewInstance()) return
       this.handleOpenLawFirmPlugin(opts || {})
@@ -6549,14 +6558,18 @@ export default {
         return saveSensitiveInput(fileId, this._libreRefs, this._plainTextRefs)
     },
     /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
-    async askAiAccessAfterRedaction(fileId, copy) {
+    async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
         const projectId = this.projectId
         const isCurrent = () => String(this.projectId) === String(projectId)
         try {
             const resp = await getProjectFiles(projectId, null, true)
             const file = (Array.isArray(resp) ? resp : resp?.data || []).find(item => String(item.id) === String(fileId))
             if (!file || !isCurrent()) return
-            const changed = await changeAiAccess({ projectId, file, blocked: true, copy, isCurrent, openSettings: opts => this.openSettingsTab(opts) })
+            const changed = await changeAiAccess({
+                projectId, file, blocked: true, copy, exposedNames, isCurrent,
+                openSettings: o => this.openSettingsTab(o),
+                openVault: path => this.openVaultTab(path ? { path } : {})
+            })
             if (changed) await this.$refs.fileTree?.loadFiles?.()
         } catch (error) {
             uni.showToast({ title: this.$t('fileTree.aiAccessFailed'), icon: 'none' })

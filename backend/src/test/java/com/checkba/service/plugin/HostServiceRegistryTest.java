@@ -47,7 +47,9 @@ class HostServiceRegistryTest {
         when(lawfirmProvider.getIfAvailable()).thenReturn(lawfirm);
         when(imProvider.getIfAvailable()).thenReturn(im);
         when(lawfirm.canViewFirmWide(7L)).thenReturn(true); // 默认律所管理员；普通成员用例里改成 false
-        return new HostServiceRegistry(tasks, members, null, null, null, lawfirmProvider, imProvider);
+        var reg = new HostServiceRegistry(tasks, members, null, null, null, lawfirmProvider, imProvider);
+        reg.setFileAccess(access());
+        return reg;
     }
 
     @Test
@@ -147,6 +149,15 @@ class HostServiceRegistryTest {
     }
 
     @Test
+    void refusesEveryCallWhenFileAccessIsNotWired() {
+        HostServiceRegistry unwired = new HostServiceRegistry(tasks, members, null, null, null, lawfirmProvider, imProvider);
+        when(members.hasReadPermission(5L, 7L)).thenReturn(true);
+        assertThrows(IllegalArgumentException.class,
+                () -> unwired.invoke("calendar", "list", 7L, 5L, Map.of()));
+        verify(tasks, never()).listByProjectFor(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void unknownOperationAndMissingUserAreRefused() {
         assertThrows(IllegalArgumentException.class, () -> registry.invoke("calendar", "nope", 7L, 5L, Map.of()));
         assertThrows(IllegalArgumentException.class, () -> registry.invoke("calendar", "listForUser", null, 5L, Map.of()));
@@ -158,7 +169,9 @@ class HostServiceRegistryTest {
     private HostServiceRegistry withSensitive(com.checkba.controller.SensitiveController controller) {
         ObjectProvider<com.checkba.controller.SensitiveController> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(controller);
-        return new HostServiceRegistry(tasks, members, null, null, provider, lawfirmProvider, imProvider);
+        var reg = new HostServiceRegistry(tasks, members, null, null, provider, lawfirmProvider, imProvider);
+        reg.setFileAccess(access());
+        return reg;
     }
 
     @Test

@@ -122,7 +122,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 | 校验脚本与测试 | `scripts/verify-vault-starter-templates.mjs`、`VaultStarterTemplatesServiceTest.java`、`frontend/tests/vault/vault-starter-templates-2563.test.mjs` |
 
 ## 「不给 AI 看」的文件（dev-board#2801）
-设了标记的项目文件不能存入知识库；标记以前已经存进去的那份不跟着变。
+设了标记的项目文件不能存入知识库，也不进首次引导（`VaultOnboardingService` 按 `VaultAiMarks.onDisk()` 跨全机项目跳过，写出的笔记与总目录补记 `awd-source-uid`）；存入的副本及可按 `awd-source-uid`/本机来源编号/内容哈希认出的旧副本，在 `vault_search`、`vault_read`、`contextBlock`、`VaultAskService`、`ClientAgentBuilderService`、`ImAgentService` 与 `VaultMemoryGateway` 全部过滤。设标记时经 `GET /api/vault/copies` 区分已一并拦住与认不出来源的笔记并弹窗给入口。
 
 ## 已知地雷
 

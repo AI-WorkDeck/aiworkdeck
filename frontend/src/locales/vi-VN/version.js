@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Đã đổi tên",
   "revertConfirmContent": "Dự án sẽ quay trở lại trạng thái ở phiên bản này. Chính thao tác khôi phục này cũng được ghi lại trên dòng thời gian, nên bạn luôn có thể khôi phục lại sau này.",
   "revertFailed": "Khôi phục thất bại. Vui lòng thử lại sau.",
+  "revertKeptFromAi": "Đã khôi phục. {count} tệp vẫn được ẩn khỏi AI; nhấp chuột phải vào tệp để thay đổi.",
   "milestoneNameRequired": "Vui lòng đặt tên cho cột mốc này",
   "markedMilestone": "Đã đánh dấu là cột mốc",
   "markMilestoneFailed": "Đánh dấu thất bại. Vui lòng thử lại sau.",

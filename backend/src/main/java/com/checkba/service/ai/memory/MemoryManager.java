@@ -113,7 +113,10 @@ public class MemoryManager {
 
     /** Memories taken from a file the AI may not read stay stored but are not handed out (dev-board#2801). */
     private List<MemoryEntry> withoutBlockedSources(Long projectId, List<MemoryEntry> entries) {
-        if (fileAccess == null || entries == null || entries.stream().noneMatch(e -> e.getSourceFileId() != null)) return entries;
+        if (entries == null || entries.stream().noneMatch(e -> e.getSourceFileId() != null)) return entries;
+        if (fileAccess == null) {
+            return entries.stream().filter(e -> e.getSourceFileId() == null).toList();
+        }
         Set<Long> blocked = fileAccess.aiBlockedFiles(projectId).stream()
                 .map(com.checkba.model.entity.ProjectFile::getId).collect(Collectors.toSet());
         return entries.stream().filter(e -> !blocked.contains(e.getSourceFileId())).toList();

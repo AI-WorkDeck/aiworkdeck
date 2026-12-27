@@ -26,6 +26,8 @@ public final class SensitiveTextEngine {
     private final Map<String, String> known = new LinkedHashMap<>();
     private final Map<String, String> valueTokens = new LinkedHashMap<>();
     private final Map<String, String> recovery = new LinkedHashMap<>();
+    /** Request-scoped terms actually replaced in this round; never logged or persisted (dev-board#2801). */
+    private final Set<String> replacedValues = new LinkedHashSet<>();
     private final Map<String, Integer> counts = new LinkedHashMap<>();
     /** 形似但校验失败的号码候选（按类型计数）：不处理，但要让用户看见（dev-board C2）。 */
     private final Map<String, Integer> suspects = new LinkedHashMap<>();
@@ -314,6 +316,7 @@ public final class SensitiveTextEngine {
     }
 
     private String replacementFor(String code, String value) {
+        if (value != null && !value.isEmpty()) replacedValues.add(value);
         SensitiveType type = SensitiveType.fromCode(code);
         String label = label(code, value);
         if (reversible && mapping != null) {
@@ -375,6 +378,20 @@ public final class SensitiveTextEngine {
                 String part = own.substring(i, i + 2);
                 if (!excluded.contains(part) && rest.contains(part)) return true;
             }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a matter or folder name contains any term replaced in this round (dev-board#2801).
+     * Checked in memory only; replaced terms are never logged or written to disk.
+     */
+    public boolean mentionsReplaced(String label) {
+        if (label == null || label.isBlank() || replacedValues.isEmpty()) return false;
+        String lower = label.toLowerCase(Locale.ROOT);
+        for (String value : replacedValues) {
+            if (value.isEmpty()) continue;
+            if (label.contains(value) || (value.length() >= 3 && lower.contains(value.toLowerCase(Locale.ROOT)))) return true;
         }
         return false;
     }

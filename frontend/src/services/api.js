@@ -5399,6 +5399,7 @@ export const saveMarkdownToVault = (folder, name, markdown, category) =>
 export const importFileToVault = (fileId, folder, name, { category, replaceNames } = {}) =>
   vaultCall('/import-file', 'POST', { fileId, folder, name, category, replaceNames: !!replaceNames }, 150000);
 export const previewVaultImport = (fileId) => vaultCall('/import-file/preview', 'POST', { fileId }, 60000);
+export const getVaultFileCopies = (fileId) => vaultCall(`/copies?fileId=${encodeURIComponent(fileId)}`);
 // 知识库首页、问知识库、已核 / 待核（dev-board#2472，知识库方案 A）
 export const getVaultHome = () => vaultCall('/home');
 export const getVaultNoteReview = (path) => vaultCall(`/review?${vq(path)}`);
