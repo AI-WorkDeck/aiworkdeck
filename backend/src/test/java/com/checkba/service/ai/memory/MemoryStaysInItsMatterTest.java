@@ -234,6 +234,16 @@ class MemoryStaysInItsMatterTest {
         assertTrue(card().toCoreContext().contains("对接人: 赵一"), card().toCoreContext());
     }
 
+    /** 另一台电脑删了页面，同步回来：同名的早先版本也不能再进卡片和检索（第二轮审查 C）。 */
+    @Test
+    void aDeletionSyncedFromAnotherComputerAlsoRemovesTheEarlierVersions() {
+        tools.save_memory("reference", "解除", "《民法典》第五百六十三条", false, "project", null);
+        tools.save_memory("decision", "解除", "暂不解除", false, "project", null);
+        pages.tombstoneSourceAndDeleteLegacy(documents.findBySpaceIdAndPath(space("project").id(), page("解除").path()).orElseThrow().getSourceMemoryUid());
+        assertTrue(manager.retrieveMemories(matter.getId(), "解除", null, 5).isEmpty());
+        assertFalse(card().toCoreContext().contains("第五百六十三条"), card().toCoreContext());
+    }
+
     /** 同样的情形，用户在记忆页删了唯一看得到的「对接人」：被它盖住、没有页面的那条项目记忆也不能再进卡片和检索（第二轮审查 A）。 */
     @Test
     void deletingTheOnlyVisiblePageAlsoStopsTheHiddenProjectMemoryOfTheSameName() {

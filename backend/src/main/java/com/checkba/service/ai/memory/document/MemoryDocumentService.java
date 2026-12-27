@@ -335,18 +335,24 @@ public class MemoryDocumentService {
             Long key=personal?entry.getUserId():entry.getProjectId();
             if(key!=null)beginReduction(personal?"user":"project",String.valueOf(key));
         });
-        Optional<MemoryEntry> gone = documents.findBySourceMemoryUid(sourceMemoryUid).flatMap(this::cardSource);
-        documents.findBySourceMemoryUid(sourceMemoryUid).filter(d -> !d.isDeleted()).ifPresent(d -> {
-            MemoryDocumentSpace space=spaces.findById(d.getSpaceId()).orElseThrow();
-            beginReduction(space);
+        List<MemoryEntry> gone = new ArrayList<>(1);
+        documents.findBySourceMemoryUid(sourceMemoryUid).flatMap(this::cardSource).ifPresent(gone::add);
+        Optional<MemoryDocument> page = documents.findBySourceMemoryUid(sourceMemoryUid).filter(d -> !d.isDeleted());
+        MemoryDocumentSpace pageSpace = page.map(d -> spaces.findById(d.getSpaceId()).orElseThrow()).orElse(null);
+        page.ifPresent(d -> {
+            beginReduction(pageSpace);
             d.setDeleted(true);
             d.setRevision(d.getRevision() + 1);
             d.setUpdatedAt(LocalDateTime.now());
             documents.save(d);
-            refreshIndex(space, null, true);
         });
         legacyEntries.findFirstByUid(sourceMemoryUid).ifPresent(legacyEntries::delete);
-        gone.ifPresent(before -> afterCommit(() -> takeOutOfCoreCard(before)));
+        // 另一台电脑删的也一样：同名、页面已被盖住的早先版本跟着删（第二轮审查 C）
+        if (page.isPresent() && (!gone.isEmpty() || isMemoryEntryPage(page.get()))) {
+            gone.addAll(deleteEarlierVersions(pageSpace, page.get().getTitle()));
+        }
+        if (pageSpace != null) refreshIndex(pageSpace, null, true);
+        gone.forEach(before -> afterCommit(() -> takeOutOfCoreCard(before)));
     }
 
     /** 核心信息卡在自己的事务里改：要等这里的删除提交了，才看得出来源没有了。 */
