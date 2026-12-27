@@ -57,7 +57,7 @@ class ContractReviewServiceTest {
         file = new ProjectFile(); file.setId(3L); file.setProjectId(1L); file.setName("合同.docx");
         when(files.findById(3L)).thenReturn(Optional.of(file));
         when(texts.extractText(file)).thenReturn(TEXT);
-        when(models.auxModelIdInEffect()).thenReturn("test-model");
+        when(models.modelIdOf(any())).thenReturn("test-model");
         when(models.getAuxChatModel(any())).thenReturn(model);
         when(model.generate(anyList())).thenAnswer(i -> {
             assertEquals(2L, PlatformAiUserScope.current());

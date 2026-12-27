@@ -143,6 +143,9 @@ export default {
     "versionSaveBusy": "버전 기록을 정리 중이어서 변경 사항이 아직 저장되지 않았습니다. 잠시 후 다시 시도해 주세요.",
     "localVersionSaveBusy": "버전 기록을 정리 중이어서 저장 결과를 아직 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.",
     "saveRetryScheduled": "저장하지 못했습니다. {seconds}초 후 자동으로 다시 시도합니다",
+    "latestUnsaved": "방금 변경한 내용이 아직 저장되지 않았습니다",
+    "saveUnconfirmed": "최근 변경 사항이 저장되었는지 확인할 수 없습니다",
+    "calcCellEditing": "셀을 아직 입력하는 중입니다. Enter 키를 누른 뒤 다시 저장하세요",
     "contentSaveReloadRequired": "이전 저장이 중단되었습니다. 먼저 수정본을 다른 이름으로 저장한 다음 파일을 다시 불러와 주세요.",
     "contentSaveConflict": "다른 곳에서 파일이 변경되었습니다. 먼저 수정본을 다른 이름으로 저장한 다음 파일을 다시 열어 주세요.",
     "desktopOnly": "데스크톱 앱 전용"
@@ -1165,4 +1168,9 @@ export default {
   "noEditorHow": "브라우저 편집기를 설치한 적이 없다면 아래 설치 안내에 따라 설치하거나 데스크톱 앱을 다운로드해 편집하세요. 이미 설치했다면 이 페이지를 새로고침한 뒤 다시 시도하세요.",
   "noEditorDownload": "데스크톱 앱 다운로드",
   "noEditorGuide": "설치 안내",
+  formatReadOnly: {
+    embedded: "이 파일에는 여기서 저장할 때 유지할 수 없는 포함된 파일이 있습니다. 여기서 읽고 Word 또는 Excel에서 편집할 수 있습니다.",
+    macros: "이 파일에는 매크로가 있어 여기서는 읽기만 가능하며 저장할 수 없습니다. 편집하려면 Word, Excel 또는 PowerPoint에서 여세요.",
+    other: "이 형식은 여기서 읽기만 가능하며 저장할 수 없습니다. 편집하려면 먼저 Office 또는 WPS에서 .docx, .xlsx 또는 .pptx로 저장하세요.",
+  },
 }

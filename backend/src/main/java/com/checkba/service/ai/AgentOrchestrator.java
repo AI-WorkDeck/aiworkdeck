@@ -141,6 +141,73 @@ public class AgentOrchestrator {
     private volatile com.checkba.repository.ProjectTaskRepository assignmentProjectTasks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.assignment.MatterAmounts matterAmounts;
+
+    /** 这些只读工具的结果可能是算出来的、模型转述的或以前存下的记忆，里面的数不算出处（dev-board#2810）。 */
+    private static final Set<String> NOT_A_SOURCE = Set.of("calculate", "run_python", "review_files", "dispatch_subtask",
+            "memory_list", "memory_read", "memory_search", "query_memory");
+    /** 结果里可能混着记忆的只读工具：团队记忆就是知识库的 AI Memory/ 文件夹，证据检索的记忆条目编号是 memory:。只去掉这些条目。 */
+    private static final Set<String> MAY_HOLD_MEMORY = Set.of("vault_read", "vault_search", "retrieve_evidence");
+    private static final java.util.regex.Pattern STORED_MEMORY = java.util.regex.Pattern.compile(
+            "(?ms)\\Apath=AI Memory/.*|^- AI Memory/.*?(?=^- |\\z)|^\\d+\\. \\[memory:.*?(?=^\\d+\\. \\[|\\z)");
+
+    /** 读回来的材料里写着的数记进账本；助理自己以前写的草稿不算。 */
+    private void noteGivenAmounts(RunGuard guard, String conversationId, String toolName, String argsJson, ToolRegistry.ToolResult result) {
+        if (guard == null || !result.success() || NOT_A_SOURCE.contains(toolName) || !toolRegistry.isReadOnlyTool(toolName)) return;
+        Long fileId = assignmentReadFileId(argsJson);
+        try {
+            if (fileId != null && matterAmounts != null && projectFileService.findFile(fileId).filter(matterAmounts::draft).isPresent()) return;
+        } catch (RuntimeException e) {
+            return;
+        }
+        String given = result.output();
+        if (given != null && MAY_HOLD_MEMORY.contains(toolName)) given = STORED_MEMORY.matcher(given).replaceAll("");
+        FileReadLedger.noteGiven(conversationId, given);
+    }
+
+    /** 随系统提示给模型的文件正文：打开着的文档、随消息附上的文件。 */
+    private static final java.util.regex.Pattern INLINED_FILE = java.util.regex.Pattern.compile("(?s)<(active_document|file) ([^>]*)>(.*?)</\\1>");
+    private static final java.util.regex.Pattern INLINED_ID = java.util.regex.Pattern.compile("\\bid=\"(\\d{1,18})\"");
+
+    /** 内联在系统提示里的文件正文也是给过模型的材料（Word、WPS 窗格里打开的文档只在这里）；系统提示的其余部分、助理自己的草稿不算。 */
+    private void noteInlinedFiles(String conversationId, String system) {
+        var m = INLINED_FILE.matcher(system);
+        while (m.find()) {
+            var id = INLINED_ID.matcher(m.group(2));
+            try {
+                if (id.find() && matterAmounts != null
+                        && projectFileService.findFile(Long.valueOf(id.group(1))).filter(matterAmounts::draft).isPresent()) continue;
+            } catch (RuntimeException e) {
+                // 查不出是不是草稿：照算出处，宁可不提醒
+            }
+            FileReadLedger.noteGiven(conversationId, m.group(3));
+        }
+    }
+
+    /** 回答里有文件里找不到的违约金、利息金额：给律师看的那一句，不进正文（见 RunGuard.amountNote）；没有就是空串（dev-board#2810）。 */
+    private String lateChargeNotice(String conversationId, String projectId, List<String> said, String answer) {
+        List<LateChargeAmounts.Amount> amounts = new java.util.ArrayList<>(LateChargeAmounts.find(answer));
+        if (amounts.isEmpty()) return "";
+        said.forEach(s -> FileReadLedger.noteGiven(conversationId, s));
+        var given = FileReadLedger.given(conversationId);
+        amounts.removeIf(a -> LateChargeAmounts.known(a, given));
+        if (!amounts.isEmpty() && matterAmounts != null) try {
+            Set<Long> projects = new java.util.LinkedHashSet<>(List.of(Long.valueOf(projectId)));
+            FileReadLedger.chatReads(conversationId).read().stream().limit(50)
+                    .forEach(id -> projectFileService.findFile(id).ifPresent(f -> projects.add(f.getProjectId())));
+            var found = matterAmounts.of(projects, java.time.Duration.ofSeconds(5));
+            if (!found.clear()) return "";
+            amounts.removeIf(a -> LateChargeAmounts.known(a, found.numbers()));
+        } catch (RuntimeException e) {
+            log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 查不了就不说，不影响收尾
+            return "";
+        }
+        if (amounts.isEmpty()) return "";
+        String note = com.checkba.service.assignment.AssignmentTexts.lateChargeNotice(answer, LateChargeAmounts.named(amounts.stream()));
+        return answer.endsWith(note) ? "" : note;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentFileRows(com.checkba.repository.ProjectFileRepository rows) {
         this.assignmentFileRows = rows;
     }
@@ -348,8 +415,12 @@ public class AgentOrchestrator {
          * 防止跑了半天的旧一轮把期间用户重连建立的新连接误杀（见 SseEmitterService.close）。
          */
         final long connectionEpoch;
+        /** 回答里的违约金、利息金额在文件里没找到时给律师看的那一句（dev-board#2810）：随 bubble_end 下发、单独存一列，不进正文。 */
+        String amountNote;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
         private final StringBuilder streamContent = new StringBuilder();
+        /** 选择器里选的模型（可为 auto）：交办确认卡按它定模型（dev-board#2817）。 */
+        volatile String requestedModelId;
         /** X39：续写时被续上的那条回答的干净正文（去掉中断标记），作为本轮落库内容的前缀。 */
         String continuationPrefix;
         /** D34：最近一次工具调用是否失败（伪工具 final 无正文时据此决定重试还是收尾）。 */
@@ -1126,7 +1197,10 @@ public class AgentOrchestrator {
         if (guard.notSavedLead != null) content = guard.notSavedLead + content;
         synchronized (guard) {
             String reasoning = guard.trace.reasoningJson();
-            Long id = notice != null
+            Long id = guard.amountNote != null
+                    ? messageService.upsertAssistantMessage(
+                            projectId, userId, guard.conversationId, guard.assistantMessageId, content, reasoning, notice, guard.amountNote)
+                    : notice != null
                     ? messageService.upsertAssistantMessage(
                             projectId, userId, guard.conversationId, guard.assistantMessageId, content, reasoning, notice)
                     : reasoning == null
@@ -1683,6 +1757,9 @@ public class AgentOrchestrator {
         StringBuilder sb = new StringBuilder("{\"status\":\"").append(status).append('"');
         if (reason != null) {
             sb.append(",\"reason\":\"").append(reason).append('"');
+        }
+        if (guard != null && guard.amountNote != null) {
+            sb.append(",\"amountNote\":\"").append(jsonEscape(guard.amountNote)).append('"');
         }
         return sb.append(",\"documentEdited\":")
                 .append(guard != null && guard.documentEdited())
@@ -2957,6 +3034,7 @@ public class AgentOrchestrator {
         if (guard != null && guard.assignmentRun && TASK_LIST_TOOL.equals(toolName)) {
             FileReadLedger.recordSchedule(conversationId, result.success());
         }
+        noteGivenAmounts(guard, conversationId, toolName, argsJson, result);
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
         if (guard != null && !result.success()) guard.restartUnsafe = true;
@@ -3856,6 +3934,7 @@ public class AgentOrchestrator {
                         try {
                             requireInboxExecutionAccess(conversationId, row.getId(), userId);
                             if (!restartAccountMatches(cp)) throw new SecurityException("Account changed during restart");
+                            guard.requestedModelId = request.getModel();
                             runLoop(resolveStreamingModel(cp.path("modelId").asText(), guard), messages,
                                     conversationId, String.valueOf(projectId), userId, cp.path("modelId").asText(),
                                     cp.path("depth").asInt(), executionLog,
@@ -4318,6 +4397,7 @@ public class AgentOrchestrator {
             java.util.List<AiAgentController.ContextItem> resolvedContextItems = request.getContextItems() != null
                     ? request.getContextItems()
                     : convertFileIdsToContextItems(request.getFileIds());
+            if (guard.assignmentRun && chatModelFactory.requireAssignmentModel(request.getModel())) request.setModel(null);
             AllowedModels.Region networkRegion = AllowedModels.Region.INTERNATIONAL;
             SmartModelRouter.RouteDecision routeDecision =
                     (smartModelRouter != null ? smartModelRouter : new SmartModelRouter()).route(
@@ -4336,6 +4416,7 @@ public class AgentOrchestrator {
                         : chatModelFactory.adaptPlatformRoute(routeDecision, imageInput);
             }
             String effectiveModelId = routeDecision.effectiveModelId();
+            guard.requestedModelId = request.getModel();
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
                 submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
             }
@@ -4450,6 +4531,13 @@ public class AgentOrchestrator {
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
                     : request.getFileIds() != null && !request.getFileIds().isEmpty();
+            // 律师的话、随它带进来的附件与打开着的文档里写着的数，都算有出处（dev-board#2810）；「你记住的事」不算，到点运行也一样
+            for (dev.langchain4j.data.message.ChatMessage m : messages) {
+                if (m instanceof dev.langchain4j.data.message.UserMessage u) u.contents().forEach(c -> {
+                    if (c instanceof dev.langchain4j.data.message.TextContent t) FileReadLedger.noteGiven(conversationId, t.text());
+                });
+                else if (m instanceof dev.langchain4j.data.message.SystemMessage s) noteInlinedFiles(conversationId, s.text());
+            }
             if (!guard.assignmentRun) {
                 FileReadLedger.openChat(conversationId, firstTurn);
                 guard.dateSources.settleBodies(conversationId, guard.activeFileId);
@@ -5829,6 +5917,10 @@ public class AgentOrchestrator {
                     sendTextDelta(guard, notSaved);
                     content = content + notSaved;
                 }
+            }
+            if (!guard.assignmentRun && !content.isEmpty()) {
+                String lateCharge = lateChargeNotice(conversationId, projectId, guard.opinionInstructions, userVisibleText(content));
+                guard.amountNote = lateCharge.isEmpty() ? null : lateCharge;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
@@ -8200,7 +8292,11 @@ public class AgentOrchestrator {
                         : projectFileService.findFile(fileId)
                                 .filter(f -> confirmProject.equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
                                 .map(com.checkba.model.entity.ProjectFile::getName).orElse(null));
-        AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson);
+        AskUserQuestion.CardModel cardModel = assignment
+                ? com.checkba.service.assignment.AssignmentModels.forCard(guard.requestedModelId, chatModelFactory) : null;
+        if (cardModel != null) question = question.withModel(cardModel);
+        AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson,
+                cardModel == null ? null : cardModel.id());
         if (inboxService != null) {
             if (isCurrentRun(guard)) inboxService.rememberPendingCall(guard.runId, question.id(), pending);
         } else {
@@ -8513,8 +8609,9 @@ public class AgentOrchestrator {
         editorBridgeService.setCurrentConversationId(conversationId);
         ToolRegistry.ToolResult r;
         try {
+            // 交办按卡上写的模型建（dev-board#2817），不是回答确认的这一轮的
             r = dispatchTool(pending.tool(), pending.argsJson(),
-                    Long.parseLong(projectId), conversationId, userId, modelId, guard);
+                    Long.parseLong(projectId), conversationId, userId, pending.modelIdOr(modelId), guard);
         } finally {
             if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.withdraw(conversationId);
         }

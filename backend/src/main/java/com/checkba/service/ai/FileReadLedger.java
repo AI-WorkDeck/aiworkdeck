@@ -53,6 +53,8 @@ public final class FileReadLedger {
 
     private static final class Book {
         final Set<DateRange> scheduleRanges = new LinkedHashSet<>();
+        /** 模型看到的材料里写着的数（dev-board#2810）：律师的话、日程、读到的文件正文。 */
+        final java.util.NavigableSet<java.math.BigDecimal> given = new java.util.concurrent.ConcurrentSkipListSet<>();
         final Set<Long> read = new LinkedHashSet<>();
         final Set<Long> failed = new LinkedHashSet<>();
         final Set<Long> partial = new LinkedHashSet<>();
@@ -163,6 +165,22 @@ public final class FileReadLedger {
     public static void loseTrack(String conversationId) {
         if (conversationId == null || armed(conversationId)) return;
         CHATS.computeIfAbsent(conversationId, k -> new Book()).tracked = false;
+    }
+
+    /** 一段材料给了模型：里面的数以后不算「AI 自己算的」。 */
+    public static void noteGiven(String conversationId, String text) {
+        if (conversationId == null || text == null) return;
+        Book book = BOOKS.get(conversationId);
+        if (book == null) book = CHATS.computeIfAbsent(conversationId, k -> new Book());
+        LateChargeAmounts.collect(text, book.given);
+    }
+
+    /** 这条会话的材料里写着的数；没有账（应用重启过）返回 null。 */
+    public static java.util.NavigableSet<java.math.BigDecimal> given(String conversationId) {
+        if (conversationId == null) return null;
+        Book book = BOOKS.get(conversationId);
+        if (book == null) book = CHATS.get(conversationId);
+        return book == null ? null : book.given;
     }
 
     private static Reads readsOf(Book book) {

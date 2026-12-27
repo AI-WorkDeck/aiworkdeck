@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "Skills und Panels aus dem Plugin-Marktplatz erscheinen nach der Installation in der Seitenleiste.",
   "showOnStartup": "Willkommensseite beim Start anzeigen",
   "telemetryNotice": "Anonyme Nutzungsstatistiken sind aktiviert. Sie können sie in den Einstellungen deaktivieren",
+  "telemetryNoticeManaged": "Anonyme Nutzungsstatistiken sind aktiviert und werden vom Administrator dieses Servers verwaltet.",
   "componentsNotice": "Optionale Komponenten (Folien, Texterkennung, Sprache) können heruntergeladen werden.",
   "componentsNoticeNoSlides": "Optionale Komponenten (Texterkennung, Spracherkennung) können heruntergeladen werden.",
   "componentsNoticeReview": "Ansehen",

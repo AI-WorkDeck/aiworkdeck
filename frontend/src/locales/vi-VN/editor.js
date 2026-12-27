@@ -143,6 +143,9 @@ export default {
     "versionSaveBusy": "Đang xử lý lịch sử phiên bản, thay đổi chưa được lưu. Vui lòng thử lại sau giây lát.",
     "localVersionSaveBusy": "Đang xử lý lịch sử phiên bản, kết quả lưu chưa được xác nhận. Vui lòng thử lại sau giây lát.",
     "saveRetryScheduled": "Lưu không thành công; sẽ tự động thử lại sau {seconds} giây",
+    "latestUnsaved": "Các thay đổi gần nhất của bạn chưa được lưu",
+    "saveUnconfirmed": "Không thể xác nhận rằng các thay đổi mới nhất của bạn đã được lưu",
+    "calcCellEditing": "Một ô vẫn đang được nhập. Nhấn Enter rồi lưu lại",
     "contentSaveReloadRequired": "Lần lưu trước đã dừng. Hãy lưu bản sao các chỉnh sửa hiện tại rồi tải lại tệp.",
     "contentSaveConflict": "Tệp đã được cập nhật ở nơi khác. Hãy lưu bản sao các chỉnh sửa hiện tại rồi mở lại tệp.",
     "desktopOnly": "Chỉ khả dụng trên bản máy tính"
@@ -1165,4 +1168,9 @@ export default {
   "noEditorHow": "Nếu bạn chưa từng cài trình soạn thảo trên trình duyệt, hãy cài theo hướng dẫn bên dưới hoặc tải ứng dụng máy tính để chỉnh sửa tài liệu. Nếu đã cài, hãy tải lại trang và thử lại.",
   "noEditorDownload": "Tải ứng dụng máy tính",
   "noEditorGuide": "Hướng dẫn cài đặt",
+  formatReadOnly: {
+    embedded: "Tệp này chứa một tệp nhúng không thể giữ lại khi lưu tại đây. Bạn có thể đọc tệp tại đây và chỉnh sửa bằng Word hoặc Excel.",
+    macros: "Tệp này có macro nên chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, hãy mở bằng Word, Excel hoặc PowerPoint.",
+    other: "Định dạng này chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, trước tiên hãy dùng Office hoặc WPS để lưu thành .docx, .xlsx hoặc .pptx.",
+  },
 }

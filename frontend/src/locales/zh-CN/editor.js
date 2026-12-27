@@ -149,6 +149,9 @@ export default {
     versionSaveBusy: '正在整理版本，改动尚未保存，请稍后重试',
     localVersionSaveBusy: '正在整理版本，保存结果待确认，请稍后重试',
     saveRetryScheduled: '保存失败，{seconds} 秒后自动重试',
+    latestUnsaved: '刚改的内容还没有保存',
+    saveUnconfirmed: '无法确认刚改的内容已经保存',
+    calcCellEditing: '单元格仍在输入，按 Enter 后再保存',
     contentSaveReloadRequired: '旧保存已停止，请先另存当前改动，再重新加载文件',
     contentSaveConflict: '文件已在别处更新，请先另存当前改动，再重新打开',
     desktopOnly: '仅桌面版可用',
@@ -1139,4 +1142,9 @@ export default {
   noEditorHow: '如果从没装过浏览器编辑器，按下面的安装说明装上，或下载桌面版来编辑文档；如果已经装过，请刷新本页再试。',
   noEditorDownload: '下载桌面版',
   noEditorGuide: '安装说明',
+  formatReadOnly: {
+    embedded: "这个文件里嵌着的文件在这里保存会丢失，所以只能阅读。要修改，请用 Word 或 Excel 打开。",
+    macros: "这个文件带宏，在这里只能阅读，不能保存。要修改，请用 Word、Excel 或 PowerPoint 打开。",
+    other: "这种格式在这里只能阅读，不能保存。要修改，请先用 Office 或 WPS 另存为 .docx、.xlsx 或 .pptx。",
+  },
 }

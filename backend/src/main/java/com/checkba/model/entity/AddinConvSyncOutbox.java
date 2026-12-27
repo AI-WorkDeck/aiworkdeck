@@ -49,6 +49,10 @@ public class AddinConvSyncOutbox {
     @Column(columnDefinition = "TEXT")
     private String displayContent;
 
+    /** 金额提醒那一句（dev-board#2810，见 ProjectAiMessage.amountNote）。 */
+    @Column(columnDefinition = "TEXT")
+    private String amountNote;
+
     /** 来源通道：office-word / office-excel / office-powerpoint / wps-word / wps-excel / wps-powerpoint。 */
     @Column(name = "source_channel", length = 32)
     private String sourceChannel;
@@ -78,6 +82,8 @@ public class AddinConvSyncOutbox {
     public void setContent(String content) { this.content = content; }
     public String getDisplayContent() { return displayContent; }
     public void setDisplayContent(String displayContent) { this.displayContent = displayContent; }
+    public String getAmountNote() { return amountNote; }
+    public void setAmountNote(String amountNote) { this.amountNote = amountNote; }
     public String getSourceChannel() { return sourceChannel; }
     public void setSourceChannel(String sourceChannel) { this.sourceChannel = sourceChannel; }
     public LocalDateTime getMessageCreatedAt() { return messageCreatedAt; }

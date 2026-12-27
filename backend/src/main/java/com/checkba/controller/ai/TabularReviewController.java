@@ -170,6 +170,9 @@ public class TabularReviewController {
             return PluginDocController.error("quota_exceeded", e.getMessage());
         } catch (PluginBridgeException e) {
             return PluginDocController.error(e.code(), e.getMessage());
+        } catch (com.checkba.service.account.AccountException e) {
+            // 缺同意、余额不足、未连接：重试没有用，原话告诉用户
+            return PluginDocController.error("ai_unavailable", e.getMessage());
         } catch (RuntimeException e) {
             log.warn("TabularReviewController error: plugin={} project={} usesAi={} err={}",
                     pluginId, projectId, usesAi, LogSafe.why(e));

@@ -75,6 +75,7 @@
     "test:lowa-evidence-drop": "node tests/lowa-e2e/evidence-drop-click.mjs",
     "test:writing-desktop": "node tests/desktop-e2e/writing.mjs",
     "test:lowa-completion": "node tests/lowa-e2e/completion.mjs",
+    "test:lowa-embedded-office": "node tests/lowa-e2e/embedded-office.mjs",
     "test:lowa-unit": "node --test tests/lowa-unit/*.test.mjs",
     "test:lowa-comparison-contract": "node tests/lowa-e2e/comparison-contract-versions.mjs",
     "test:lowa-e2e": "node tests/lowa-e2e/run.mjs",

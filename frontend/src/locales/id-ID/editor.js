@@ -143,6 +143,9 @@ export default {
     "versionSaveBusy": "Riwayat versi sedang sibuk; perubahan belum disimpan. Silakan coba lagi sesaat.",
     "localVersionSaveBusy": "Riwayat versi sedang sibuk; hasil penyimpanan belum terkonfirmasi. Silakan coba lagi sesaat.",
     "saveRetryScheduled": "Gagal menyimpan; akan dicoba lagi otomatis dalam {seconds} dtk",
+    "latestUnsaved": "Perubahan terakhir Anda belum disimpan",
+    "saveUnconfirmed": "Tidak dapat memastikan perubahan terbaru Anda telah disimpan",
+    "calcCellEditing": "Sel masih sedang diedit. Tekan Enter, lalu simpan lagi",
     "contentSaveReloadRequired": "Penyimpanan sebelumnya dihentikan. Simpan salinan editan Anda, lalu muat ulang berkas.",
     "contentSaveConflict": "Berkas telah berubah di tempat lain. Simpan salinan editan Anda, lalu buka kembali berkas.",
     "desktopOnly": "Hanya aplikasi desktop"
@@ -1165,4 +1168,9 @@ export default {
   "noEditorHow": "Jika Anda belum pernah memasang editor browser, pasang dengan panduan di bawah, atau unduh aplikasi desktop untuk mengedit dokumen. Jika sudah memasangnya, muat ulang halaman ini lalu coba lagi.",
   "noEditorDownload": "Unduh aplikasi desktop",
   "noEditorGuide": "Panduan pemasangan",
+  formatReadOnly: {
+    embedded: "File ini berisi file tertanam yang tidak dapat dipertahankan saat disimpan di sini. Anda dapat membacanya di sini dan mengeditnya di Word atau Excel.",
+    macros: "File ini berisi makro dan hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, buka di Word, Excel atau PowerPoint.",
+    other: "Format ini hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, gunakan Office atau WPS terlebih dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
+  },
 }

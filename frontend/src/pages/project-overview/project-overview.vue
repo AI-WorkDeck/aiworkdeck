@@ -791,6 +791,7 @@
             v-show="leftPaneKey === 'files'"
             ref="fileTree"
             enable-tag-view
+            built-in-pdf-export
             :project-id="projectId"
             :watch-local-files="canWatchLocalProjectFiles"
             :selection-mode="fileBatchMode"
@@ -2653,6 +2654,7 @@
       <CloudTransferStatus v-if="collabLinked" :project-id="projectId" />
       <BackendHealthStatus />
       <MobileBackupConsent v-if="isDesktopApp" />
+      <CloudAiConsentDialog v-if="isDesktopApp" />
       <MobileReceiveStatus v-if="isDesktopApp" :project-id="hasNamedProject ? projectId : null" @received="$refs.fileTree && $refs.fileTree.loadFiles()" />
       <view v-if="dailyDigest" class="status-item status-digest" role="status" :title="dailyDigest">
         <view class="status-dot amber"></view>
@@ -2687,6 +2689,7 @@
 import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { revealFailedKey } from '@/utils/windowChrome.js'
 import { showActionToast } from '@/utils/toast.js'
 import { workerText } from '@/utils/editNotApplied.js'
 import { readEditorChatContext } from '@/utils/chatEditorContext.js'
@@ -2973,6 +2976,7 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import CloudAiConsentDialog from '@/components/account/CloudAiConsentDialog.vue'
 import {
   shouldPromptOptionalComponents,
   mergePromptedPackIds,
@@ -3079,6 +3083,7 @@ export default {
     MobileReceiveStatus,
     CloudTransferStatus,
     MobileBackupConsent,
+    CloudAiConsentDialog,
     LibreOfficeEditor,
     BrowserPane,
     QuickOpenPanel,
@@ -4973,7 +4978,7 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true })
       this.flushTabSnapshot()
       return result
     })
@@ -5966,7 +5971,7 @@ export default {
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
             uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
@@ -6097,7 +6102,7 @@ export default {
         }
         if (path) await host.fs.showItemInFolder(path)
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('workbench.revealFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t(revealFailedKey())), icon: 'none' })
       }
     },
     // 文件树右键「发送…」/ 菜单「文件 > 发送…」（dev-board#382）：后端解析物理路径，
@@ -7102,7 +7107,7 @@ export default {
       // 用户「退出登录」等于顺手丢掉最后几秒的修改。
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -7989,7 +7994,7 @@ export default {
     async flushBeforeLeaving() {
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
             uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),

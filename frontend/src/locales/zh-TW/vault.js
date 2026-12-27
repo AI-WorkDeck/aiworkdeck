@@ -139,6 +139,7 @@ export default {
   obCostAbout: '預計消耗 AI 額度約 {amount}，依實際用量扣除。',
   obCostUnder: '預計消耗 AI 額度不超過 {amount}，依實際用量扣除。',
   obCostFree: '使用本機模型整理，不消耗 AI 額度。',
+  obCostUnknown: '暫時無法估算費用，依實際用量扣除。',
   obStart: '開始整理',
   obChooseAnother: '換一個資料夾',
   obNothingTitle: '未找到可整理的資料',

@@ -655,6 +655,7 @@ class PluginHostImplTest {
         when(chatModelFactory.namedHelperModelId("qwen/qwen3.8-max", "anthropic/claude-sonnet-5.5"))
                 .thenReturn("deepseek/deepseek-v4-flash");
         when(chatModelFactory.getChatModel("deepseek/deepseek-v4-flash")).thenReturn(helper);
+        when(chatModelFactory.modelIdOf(helper)).thenReturn("deepseek/deepseek-v4-flash");
 
         String out = host.llm().complete("sys", "user text", new com.checkba.plugin.api.LlmOptions("qwen/qwen3.8-max", 0.0, 100));
 

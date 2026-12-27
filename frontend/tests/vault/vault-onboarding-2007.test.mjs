@@ -3,7 +3,7 @@
 // dev-board#2007: first-run guided flow that turns a folder of files into an organised vault.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import {
   onboardingStage, costText, kindRows, skipReasonKey, progressOf, revealStats, failedItems, askAiPrompt,
 } from '../../src/components/vault/vaultOnboarding.js'
@@ -24,6 +24,18 @@ test('cost estimate is shown in the site currency, rounded up, never as a false 
   assert.equal(costText({ currency: 'USD', amount: 1.5, channel: 'byok' }, t), 'vault.obCostAbout{"amount":"$1.50"}')
   assert.equal(costText({ currency: 'USD', amount: 0, channel: 'local' }, t), 'vault.obCostFree')
   assert.equal(costText(null, t), '')
+})
+
+test('an unknown price is said in words in every language, never shown as a small amount (dev-board#2837)', async () => {
+  assert.equal(costText({ currency: 'CNY', amount: null, channel: 'platform' }, t), 'vault.obCostUnknown')
+  assert.equal(costText({ currency: 'USD', channel: 'byok' }, t), 'vault.obCostUnknown')
+  const locales = new URL('../../src/locales/', import.meta.url)
+  const names = readdirSync(locales).filter((n) => /^[a-z]{2}-[A-Z]{2}$/.test(n))
+  assert.equal(names.length, 20)
+  for (const n of names) {
+    const text = (await import(new URL(`${n}/vault.js`, locales))).default.obCostUnknown
+    assert.ok(text && !/[{}]/.test(text), n)
+  }
 })
 
 test('file kinds are listed in a fixed order with counts', () => {

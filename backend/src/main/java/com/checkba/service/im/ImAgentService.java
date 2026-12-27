@@ -254,7 +254,7 @@ public class ImAgentService {
             requireProjectReplyAccess(snapshot.projectId(),snapshot.userId());
             String prompt=context;
             String answer=PlatformAiUserScope.call(snapshot.userId(),()-> {
-                var platform=models.getPlatformChatModel(Duration.ofSeconds(45),1800);
+                var platform=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformChatModel(Duration.ofSeconds(45),1800));
                 var response=platform.model().generate(
                         SystemMessage.from("你是AI WorkDeck的"+snapshot.name()+"。你是明确标识的AI成员，不是真人律师。"
                                 +"仅根据这次提供的会话和资料进行只读讨论。没有编辑、发送、联网、检索文件或任何其他工具；不得声称已执行操作。"
@@ -376,6 +376,9 @@ public class ImAgentService {
     }
 
     private static String failureMessage(Exception failure) {
+        // 缺跨境单独同意不是额度问题：原样说清楚（dev-board#2650）
+        if (failure instanceof com.checkba.service.account.AccountException account
+                && com.checkba.service.ai.CrossBorderConsentService.REASON.equals(account.getReason())) return account.getMessage();
         if (failure instanceof com.checkba.service.account.AccountException account) return switch(account.getKind()) {
             case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接AI WorkDeck账户后重试", "Please reconnect your AI WorkDeck account and try again");
             case CONFLICT -> com.checkba.service.LangText.of("当前账户的AI额度不可用，请检查账户余额与额度后重试", "AI quota is unavailable for this account; please check your balance and quota and try again");

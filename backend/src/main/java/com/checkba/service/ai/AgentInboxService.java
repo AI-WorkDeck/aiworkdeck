@@ -313,8 +313,19 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         }
     }
 
-    /** 破坏性工具确认闸挂起的调用（随本轮请求快照落库，应用重启后仍能重放）。 */
-    public record PendingCall(String tool, String argsJson) {}
+    /**
+     * 破坏性工具确认闸挂起的调用（随本轮请求快照落库，应用重启后仍能重放）。
+     * modelId：交办确认卡上写的模型（dev-board#2817）；别的工具、升级前出的卡为 null。
+     */
+    public record PendingCall(String tool, String argsJson, String modelId) {
+        public PendingCall(String tool, String argsJson) {
+            this(tool, argsJson, null);
+        }
+
+        public String modelIdOr(String fallback) {
+            return modelId == null ? fallback : modelId;
+        }
+    }
 
     public void rememberPendingCall(String runId, String questionId, PendingCall call) {
         var latest = repository.findByRunIdAndState(runId, APPLIED).stream().max(Comparator.comparingLong(row ->

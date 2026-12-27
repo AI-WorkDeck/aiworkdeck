@@ -143,6 +143,9 @@ export default {
     "versionSaveBusy": "El historial de versiones está ocupado; los cambios aún no se han guardado. Inténtalo de nuevo en breve.",
     "localVersionSaveBusy": "El historial de versiones está ocupado; el resultado del guardado no está confirmado. Inténtalo de nuevo en breve.",
     "saveRetryScheduled": "No se pudo guardar; se reintentará automáticamente en {seconds} s",
+    "latestUnsaved": "Tus últimos cambios aún no se han guardado",
+    "saveUnconfirmed": "No se pudo confirmar que se guardaran tus últimos cambios",
+    "calcCellEditing": "Todavía se está editando una celda. Pulsa Intro y vuelve a guardar",
     "contentSaveReloadRequired": "El guardado anterior se detuvo. Guarda una copia de tus cambios y vuelve a cargar el archivo.",
     "contentSaveConflict": "El archivo cambió en otro lugar. Guarda una copia de tus cambios y vuelve a abrir el archivo.",
     "desktopOnly": "Solo en la aplicación de escritorio"
@@ -1165,4 +1168,9 @@ export default {
   "noEditorHow": "Si nunca instaló el editor del navegador, instálelo con la guía de abajo o descargue la aplicación de escritorio para editar documentos. Si ya lo instaló, vuelva a cargar esta página e inténtelo de nuevo.",
   "noEditorDownload": "Descargar aplicación de escritorio",
   "noEditorGuide": "Guía de instalación",
+  formatReadOnly: {
+    embedded: "Este archivo contiene un archivo incrustado que no se puede conservar al guardarlo aquí. Puede leerlo aquí y editarlo en Word o Excel.",
+    macros: "Este archivo contiene macros y aquí solo se puede leer, no guardar. Para editarlo, ábralo en Word, Excel o PowerPoint.",
+    other: "Este formato aquí solo se puede leer, no guardar. Para editarlo, primero use Office o WPS para guardarlo como .docx, .xlsx o .pptx.",
+  },
 }

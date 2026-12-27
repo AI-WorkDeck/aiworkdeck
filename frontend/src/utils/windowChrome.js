@@ -58,14 +58,30 @@ function classes() {
  * 传真实的 document.documentElement.classList 或测试用的假 Set 都行。
  */
 /**
- * 「在访达中显示 / 在资源管理器中显示」按平台选文案键：Windows 叫资源管理器，其余沿用访达。
+ * 「在访达中显示 / 在资源管理器中显示」按平台选文案键：Windows 叫资源管理器，Linux 叫文件管理器，其余沿用访达（dev-board#2610）。
  * 判别同 initWindowChrome（preload 的 host.chrome.platform）；老壳没有这个命名空间时退到
  * navigator.platform。浏览器端这几处按钮本来就不走这条文案。
  */
-export function revealInFolderKey() {
-  const platform = (host.chrome && host.chrome.platform)
-    || (typeof navigator !== 'undefined' && /^win/i.test(navigator.platform || '') ? 'win32' : '')
-  return platform === 'win32' ? 'fileTree.revealInExplorer' : 'fileTree.revealInFinder'
+export function hostPlatform() {
+  if (host.chrome && host.chrome.platform) return host.chrome.platform
+  const nav = typeof navigator !== 'undefined' ? String(navigator.platform || '') : ''
+  if (/^win/i.test(nav)) return 'win32'
+  // Android 的 navigator.platform 也含 Linux，但它不是桌面文件管理器场景
+  if (/linux/i.test(nav) && !/android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent || '' : '')) return 'linux'
+  return ''
+}
+
+export function revealInFolderKey(platform = hostPlatform()) {
+  if (platform === 'win32') return 'fileTree.revealInExplorer'
+  if (platform === 'linux') return 'fileTree.revealInFileManager'
+  return 'fileTree.revealInFinder'
+}
+
+/** 「无法在访达中显示」的同一套按平台选键（dev-board#2610）。 */
+export function revealFailedKey(platform = hostPlatform()) {
+  if (platform === 'win32') return 'workbench.revealFailedExplorer'
+  if (platform === 'linux') return 'workbench.revealFailedFileManager'
+  return 'workbench.revealFailed'
 }
 
 export function applyChromeState(classList, data) {
