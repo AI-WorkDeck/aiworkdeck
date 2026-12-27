@@ -4948,6 +4948,9 @@ let keyRobot = null;
 // store the model before the text is in it; the keys then land during/after the export and, with the modified
 // flag reset by the save, nothing re-saves (0.98.0 walk C1). Exports drain these keys first.
 let nativeKeysPending = false;
+// Text input (posted keys that change content, a PPT text edit) since the last saved export. A settle reports it as
+// `changed` so the host saves even when the throttled 'modified' was dropped (IME commit then close, 0.98.1).
+let inputSinceExport = false;
 // Returns false when the keys could not be applied; they stay pending, so the next drain tries again and a settle
 // does not report them applied (#2657 B2).
 function drainNativeKeys() {
@@ -5181,6 +5184,7 @@ function impressEditEnded() {
   reportImpressChange();
 }
 function reportImpressChange() {
+  inputSinceExport = true;
   let was = true;
   try { was = !!xModel.isModified(); if (!was) xModel.setModified(true); } catch (e) {}
   // false -> true is reported by the modify listener; a flag that was already set reports nothing by itself
@@ -5242,12 +5246,23 @@ function scheduleNativeKeySelectionRefresh() {
 // again on close and a read-only one asked about unsaved changes. Only while such keys are applied in a text edit of a
 // clean document nothing was typed into, the modify listener reports nothing and the flag is cleared again.
 let impressQuietKeys = 0;
+// Which of these keys change content, for `inputSinceExport` (#2738 F1): characters, Backspace and Delete always do
+// (outside a Calc cell edit, Delete and Backspace clear the cell). Tab and Return only move the selection in Calc when
+// no cell is being edited and in Impress when no text is being edited (Tab to the next object, Return on a selected
+// shape enters its text); in a text edit they insert. Calc gives no readable cell-edit state, so there they count
+// when the engine marks the model modified while applying them (Return committing an edit does).
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
     try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
   }
+  const textInput = keys.some(function (k) { return k.key ? /^(BACKSPACE|DELETE)$/.test(k.key) : !!k.ch; });
+  const navInput = !textInput && keys.some(function (k) { return /^(RETURN|TAB)$/.test(k.key || ''); });
+  // unknown counts as editing: a missed change loses text, a false one only saves again
+  const editingText = navInput && isImpressDoc() && impressTextEditState() !== false;
+  let wasModified = true;
+  if (navInput && !editingText) { try { wasModified = !!xModel.isModified(); } catch (e) {} }
   const source = ctrl.getFrame().getComponentWindow();
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -5257,6 +5272,7 @@ function postNativeKeys(keys) {
     keyRobot.keyRelease(ev);
   }
   nativeKeysPending = true;
+  if (textInput || (navInput && editingText)) inputSinceExport = true;
   if (isImpressDoc()) {
     if (keys.some(function (k) { return !(k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key)); })) impressEditTyped = true;
     noteImpressTyping();
@@ -5270,6 +5286,7 @@ function postNativeKeys(keys) {
     drainNativeKeys();
     if (quiet) { try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {} }
   } finally { if (quiet) impressQuietKeys--; }
+  if (navInput && !editingText && !wasModified) { try { if (xModel.isModified()) inputSinceExport = true; } catch (e) {} }
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
@@ -10632,6 +10649,9 @@ const EXEC = {
       // 传回去成了「待提交」（教程反馈 15，lowa-e2e open-not-dirty 实证）。
       // 装载结果就是磁盘上的文件：清掉这个标志，真编辑照常置位。
       try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {}
+      // Input typed into the previous model is not this model's: a settle must not report it as a change of the new
+      // document (a reload after discarding changes would otherwise save the file just opened, #2738 F2).
+      inputSinceExport = false;
       // 监听器放到规范化与清标志之后再装（台账 B10）：装早了，上面这些装载期改动（修订开关、
       // 显示模式、锚点清场；旧版 Word 2/6、Excel 5/95 导入时尤其多）会先向宿主报一声 modified，
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
@@ -10826,6 +10846,8 @@ const EXEC = {
     if (verify && drained && !verify.pending && !verify.unknown && BINARY_EXPORT_EXTS[ext]) verify.modelReadAfterStore = true;
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
+    // The host's save holds this input now; a later settle reports only what comes after it.
+    if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0) inputSinceExport = false;
     let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
@@ -16735,7 +16757,7 @@ const EXEC = {
     if (p && p.settle) {
       const code = settleInput(!!p.endTextEdit);
       if (code) return { success: true, kind: docKindOf(), settled: false, code: code };
-      return { success: true, kind: docKindOf(), settled: true };
+      return { success: true, kind: docKindOf(), settled: true, changed: inputSinceExport };
     }
     return { success: true, kind: docKindOf() };
   },

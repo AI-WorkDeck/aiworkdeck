@@ -40,7 +40,7 @@ function worker(status) {
     log: m => st.logs.push(m), errStr: e => String(e && e.message || e), docKindOf: () => 'calc',
   }
   return new Function(...Object.keys(env),
-    'let nativeKeysPending = false, impressEditSaved = false, impressEditTyped = false;\n' +
+    'let nativeKeysPending = false, impressEditSaved = false, impressEditTyped = false, inputSinceExport = false;\n' +
     'const lastEdited = { model: xModel, kind: "calc", sheet: 0, col: 0, row: 0 };\n' +
     drainSrc + '\n' + cellSrc + '\n' + settleSrc + '\n' + expectSrc +
     '\nreturn { expectation: lastEditedExpectation, kinds: {\n' + kindSrc + '\n} };')(...Object.values(env))
