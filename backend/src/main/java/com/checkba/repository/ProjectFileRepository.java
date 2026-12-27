@@ -37,6 +37,16 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     List<ProjectFile> findAiBlockedCandidates(@org.springframework.data.repository.query.Param("projectId") Long projectId);
 
     /**
+     * The only way the AI mark of a stored row changes (dev-board#2801); saving the row leaves it alone.
+     * With {@code undecidedOnly} a row somebody has already set either way stays as it is.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.aiBlocked = :blocked, f.aiBlockedAt = :at, f.aiRedactedFileId = :copyId, f.aiBlockGuessed = :guessed "
+            + "WHERE f.id = :id AND (:undecidedOnly = false OR f.aiBlocked IS NULL)")
+    int updateAiBlock(Long id, Boolean blocked, java.time.LocalDateTime at, Long copyId, Boolean guessed, boolean undecidedOnly);
+
+    /**
      * 悲观行锁读取（SELECT ... FOR UPDATE）。用于把「查当前用量 + 判断放行」钉进调用方
      * 已经开着的那个事务里：行锁与事务同生命周期，提交/回滚前不释放——不像进程内锁那样
      * 在方法返回时就提前释放，能正确堵住 check-then-act 竞态（见 StageQuotaService.checkAdmission

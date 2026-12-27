@@ -86,7 +86,7 @@ public class SessionTitleSuggester {
         StringBuilder out = new StringBuilder();
         Set<String> kept = manifests == null ? Set.of() : manifests.aiBlockedPaths(projectId, preview.base());
         for (FileChange change : preview.changes()) {
-            if (kept.contains(change.path())) continue; // 不给 AI 看的文件：名字和正文都不送（dev-board#2801）
+            if (kept.contains(com.checkba.service.ProjectFileAccessService.pathKey(change.path()))) continue; // 不给 AI 看的文件：名字和正文都不送（dev-board#2801）
             String before = textAt(projectId, preview.base(), change.path());
             String after = textInWorkTree(projectId, change.path());
             if (before == null && after == null) continue; // 本次新建又删掉，净改动为零

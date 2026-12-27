@@ -245,7 +245,33 @@ public class ProjectFileAccessService {
         }
     }
 
-    /** Copies, comparisons, conversions and archives carry the same words as their sources. */
+    /**
+     * One spelling per place, so that a slash too many, "./" or another Unicode form of the same name cannot get
+     * around a comparison of paths.
+     */
+    public static String pathKey(String path) {
+        if (path == null) return null;
+        return java.util.Arrays.stream(java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).split("/"))
+                .filter(part -> !part.isEmpty() && !".".equals(part)).collect(Collectors.joining("/"));
+    }
+
+    /** Writes the mark this object carries to its row. A row that is not stored yet gets it when it is saved. */
+    public static void storeAiBlock(ProjectFile file, ProjectFileRepository files) {
+        files.updateAiBlock(file.getId(), file.getAiBlocked(), file.getAiBlockedAt(), file.getAiRedactedFileId(),
+                file.getAiBlockGuessed(), false);
+    }
+
+    /** {@link #inheritAiBlock(ProjectFile, ProjectFile...)} for a file that already has its row. */
+    public static void inheritAiBlock(ProjectFileRepository files, ProjectFile derived, ProjectFile... sources) {
+        if (java.util.Arrays.stream(sources).allMatch(s -> s == null || canAiRead(s))) return;
+        inheritAiBlock(derived, sources);
+        storeAiBlock(derived, files);
+    }
+
+    /**
+     * Copies, comparisons, conversions and archives carry the same words as their sources. For a file not stored yet:
+     * the mark goes in with the new row.
+     */
     public static void inheritAiBlock(ProjectFile derived, ProjectFile... sources) {
         for (ProjectFile source : sources) {
             if (source == null || canAiRead(source)) continue;
@@ -280,6 +306,8 @@ public class ProjectFileAccessService {
         }
         if (blocked && !Boolean.TRUE.equals(file.getAiBlocked())) file.setAiBlockedAt(java.time.LocalDateTime.now());
         file.setAiBlocked(blocked);
-        return files.save(file);
+        file.setAiBlockGuessed(null); // a lawyer has decided
+        storeAiBlock(file, files);
+        return file;
     }
 }

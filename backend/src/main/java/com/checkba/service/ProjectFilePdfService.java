@@ -221,7 +221,7 @@ public class ProjectFilePdfService {
             }
             throw new IllegalArgumentException(LangText.of("保存 PDF 文件失败: " + e.getMessage(), "Failed to save PDF: " + e.getMessage()), e);
         }
-        ProjectFileAccessService.inheritAiBlock(created, sources);
+        ProjectFileAccessService.inheritAiBlock(projectFileRepository, created, sources);
         created.setFileSize((long) pdfBytes.length);
         created.setUpdatedAt(LocalDateTime.now());
         return projectFileRepository.save(created);

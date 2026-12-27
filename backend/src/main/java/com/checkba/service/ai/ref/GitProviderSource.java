@@ -92,7 +92,7 @@ public class GitProviderSource implements RefSource {
                 List<String> paths = client.listPaths(ref, token);
                 Set<String> kept = paths.contains(MANIFEST) ? keptFromAi(ref, token) : Set.of();
                 for (String path : paths) {
-                    if (path.startsWith(MANIFEST_PREFIX) || kept.contains(path)) {
+                    if (path.startsWith(MANIFEST_PREFIX) || kept.contains(ProjectFileAccessService.pathKey(path))) {
                         continue;
                     }
                     if (taken >= MAX_PER_REPO) {
@@ -144,7 +144,7 @@ public class GitProviderSource implements RefSource {
             throw new RefSourceException(NOT_FOUND);
         }
         String path = raw.substring(i + 1);
-        if (path.isBlank() || path.startsWith(MANIFEST_PREFIX)) {
+        if (path.isBlank() || ProjectFileAccessService.pathKey(path).startsWith(MANIFEST_PREFIX)) {
             throw new RefSourceException(NOT_FOUND);
         }
         AddinGitRepoLink link = q.userId() == null ? null
@@ -159,7 +159,7 @@ public class GitProviderSource implements RefSource {
         try {
             GitProviderClient.RepoRef ref = refOf(link);
             String token = tokenOf(link);
-            if (keptFromAi(ref, token).contains(path)) {
+            if (keptFromAi(ref, token).contains(ProjectFileAccessService.pathKey(path))) {
                 throw new RefSourceException(ProjectFileAccessService.aiBlockedNotice());
             }
             bytes = client.readFile(ref, token, path);

@@ -70,7 +70,7 @@ public class ProjectFileCleanCopyService {
             }
             throw new IllegalArgumentException(LangText.of("保存清洁稿失败", "Failed to save the clean copy"), e);
         }
-        ProjectFileAccessService.inheritAiBlock(created, source);
+        ProjectFileAccessService.inheritAiBlock(projectFileRepository, created, source);
         created.setFileSize((long) bytes.length);
         created.setUpdatedAt(LocalDateTime.now());
         return new CleanCopy(projectFileRepository.save(created), clean.revisions(), clean.comments());

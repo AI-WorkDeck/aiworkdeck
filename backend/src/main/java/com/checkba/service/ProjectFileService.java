@@ -2202,7 +2202,7 @@ public class ProjectFileService {
             throw new IllegalArgumentException(LangText.of("恢复材料无法与该文件关联", "Recovery material cannot be associated with this file"));
         }
         recovery.setAiBlocked(true); // holds after a rename as well (dev-board#2801)
-        projectFileRepository.save(recovery);
+        ProjectFileAccessService.storeAiBlock(recovery, projectFileRepository);
         document.setSensitiveRecoveryFileId(recovery.getId());
         projectFileRepository.saveAndFlush(document);
     }
@@ -2216,6 +2216,7 @@ public class ProjectFileService {
         }
         file.setSensitiveMapping(mapping ? Boolean.TRUE : null);
         file.setAiBlocked(true); // a retired mapping still holds the originals
+        ProjectFileAccessService.storeAiBlock(file, projectFileRepository);
         projectFileRepository.saveAndFlush(file);
     }
 
@@ -2225,7 +2226,8 @@ public class ProjectFileService {
                                            Long fileSize, String filePath, String wpsFileId, Long userId) {
         ProjectFile created = createFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId);
         created.setAiBlocked(true);
-        return projectFileRepository.save(created);
+        ProjectFileAccessService.storeAiBlock(created, projectFileRepository);
+        return created;
     }
 
     /** 按 id 查行（含回收站里的）；不存在时回空，不抛错。 */
@@ -2893,10 +2895,7 @@ public class ProjectFileService {
                 if (ext.length() > 32) ext = ext.substring(0, 32);
                 ProjectFile rec = createFile(projectId, parentId, fileName, ext, (long) data.length,
                         null, generateWpsFileId(projectId), userId);
-                if (!ProjectFileAccessService.canAiRead(pf)) {
-                    ProjectFileAccessService.inheritAiBlock(rec, pf);
-                    projectFileRepository.save(rec);
-                }
+                ProjectFileAccessService.inheritAiBlock(projectFileRepository, rec, pf);
                 storageServiceFactory.getStorageService().save(rec.getFilePath(), new java.io.ByteArrayInputStream(data));
                 totals[0]++;
             });
@@ -2977,10 +2976,7 @@ public class ProjectFileService {
             long size = java.nio.file.Files.size(tmp);
             ProjectFile created = createFile(projectId, first.getParentId(), zipName, "zip", size,
                     null, generateWpsFileId(projectId), userId, ConflictPolicy.RENAME);
-            if (!blocked.isEmpty()) {
-                ProjectFileAccessService.inheritAiBlock(created, blocked.toArray(ProjectFile[]::new));
-                projectFileRepository.save(created);
-            }
+            ProjectFileAccessService.inheritAiBlock(projectFileRepository, created, blocked.toArray(ProjectFile[]::new));
             try (java.io.InputStream in = java.nio.file.Files.newInputStream(tmp)) {
                 storageServiceFactory.getStorageService().save(created.getFilePath(), in);
             }

@@ -112,8 +112,12 @@ public class ProjectFile {
      * Not for the AI (dev-board#2801). Null: never set; FALSE: a lawyer switched it back, so an older
      * project manifest may not set it again. Never decide on this field alone: ask
      * {@link com.checkba.service.ProjectFileAccessService#canAiRead}.
+     *
+     * <p>This field and the three below are written with a new row and after that only by
+     * {@link com.checkba.repository.ProjectFileRepository#updateAiBlock}: a save of the whole row that was read
+     * before the mark was set would otherwise put the old value back.
      */
-    @Column
+    @Column(updatable = false)
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
     private Boolean aiBlocked;
 
@@ -121,7 +125,7 @@ public class ProjectFile {
     public void setAiBlocked(Boolean aiBlocked) { this.aiBlocked = aiBlocked; }
 
     /** When the mark was last set; what a conversation read before then is not sent again. Null if it never was readable. */
-    @Column
+    @Column(updatable = false)
     @com.fasterxml.jackson.annotation.JsonIgnore
     private java.time.LocalDateTime aiBlockedAt;
 
@@ -129,12 +133,20 @@ public class ProjectFile {
     public void setAiBlockedAt(java.time.LocalDateTime aiBlockedAt) { this.aiBlockedAt = aiBlockedAt; }
 
     /** The redacted copy to offer when the AI is refused this file. */
-    @Column
+    @Column(updatable = false)
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
     private Long aiRedactedFileId;
 
     public Long getAiRedactedFileId() { return aiRedactedFileId; }
     public void setAiRedactedFileId(Long aiRedactedFileId) { this.aiRedactedFileId = aiRedactedFileId; }
+
+    /** TRUE: marked because it may be a marked file that was renamed and edited outside the app; nobody has confirmed it yet. */
+    @Column(updatable = false)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Boolean aiBlockGuessed;
+
+    public Boolean getAiBlockGuessed() { return aiBlockGuessed; }
+    public void setAiBlockGuessed(Boolean aiBlockGuessed) { this.aiBlockGuessed = aiBlockGuessed; }
 
     /**
      * WPS 文件 ID（仅文件有效，用于 WPS 在线编辑）

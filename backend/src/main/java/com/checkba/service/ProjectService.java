@@ -87,7 +87,7 @@ public class ProjectService {
      * 新增项目级实体时同步往这里加一条。
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
-            "ProjectMember", "ProjectFile", "ProjectVariable", "ProjectProfileField",
+            "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest");

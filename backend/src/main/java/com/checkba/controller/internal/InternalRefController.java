@@ -147,14 +147,14 @@ public class InternalRefController {
         Long projectId = asLong(body == null ? null : body.get("remoteProjectId"));
         String path = str(body, "path");
         if (userId == null || projectId == null || path == null || path.isBlank()
-                || path.startsWith(MANIFEST_PREFIX)
+                || com.checkba.service.ProjectFileAccessService.pathKey(path).startsWith(MANIFEST_PREFIX)
                 || !members.hasReadPermission(projectId, userId)
                 || members.isClient(projectId, userId) || fileAccess.isClient(projectId, userId)) {
             return ResponseEntity.ok(fail(NO_ACCESS));
         }
         byte[] bytes;
         try {
-            if (keptFromAi(projectId).contains(path)) {
+            if (keptFromAi(projectId).contains(com.checkba.service.ProjectFileAccessService.pathKey(path))) {
                 return ResponseEntity.ok(fail(com.checkba.service.ProjectFileAccessService.aiBlockedNotice()));
             }
             bytes = repoService.readBlobAtCommit(projectId, repoService.mainBranch(), path);
@@ -258,7 +258,7 @@ public class InternalRefController {
                 if (out.size() >= MAX_ENTRIES) {
                     return;
                 }
-                if (path == null || path.startsWith(MANIFEST_PREFIX) || kept.contains(path)) {
+                if (path == null || path.startsWith(MANIFEST_PREFIX) || kept.contains(com.checkba.service.ProjectFileAccessService.pathKey(path))) {
                     continue;
                 }
                 String name = fileName(path);

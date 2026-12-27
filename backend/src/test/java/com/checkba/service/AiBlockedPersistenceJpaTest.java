@@ -94,7 +94,8 @@ class AiBlockedPersistenceJpaTest {
     private ProjectFile blocked(Long parent, String name, byte[] content) {
         ProjectFile f = stored(parent, name, content);
         f.setAiBlocked(true);
-        return files.saveAndFlush(f);
+        ProjectFileAccessService.storeAiBlock(f, files);
+        return f;
     }
 
     private ProjectFile reload(Long id) { em.flush(); em.clear(); return files.findById(id).orElseThrow(); }
@@ -185,13 +186,13 @@ class AiBlockedPersistenceJpaTest {
         Long id = stored(null, "a.txt", text("secret")).getId();
         TreeManifest before = trees.capture(project);
         assertFalse(json.valueToTree(before).toString().contains("aiBlocked"), "an unmarked project keeps its old manifest");
-        ProjectFile f = files.findById(id).orElseThrow(); f.setAiBlocked(true); files.saveAndFlush(f);
+        ProjectFile f = files.findById(id).orElseThrow(); f.setAiBlocked(true); ProjectFileAccessService.storeAiBlock(f, files);
         TreeManifest marked = trees.capture(project);
 
         trees.applyToDatabase(project, before);
         assertFalse(ProjectFileAccessService.canAiRead(reload(id)));
 
-        f = files.findById(id).orElseThrow(); f.setAiBlocked(false); files.saveAndFlush(f);
+        f = files.findById(id).orElseThrow(); f.setAiBlocked(false); ProjectFileAccessService.storeAiBlock(f, files);
         trees.applyToDatabase(project, marked);
         assertTrue(ProjectFileAccessService.canAiRead(reload(id)));
 

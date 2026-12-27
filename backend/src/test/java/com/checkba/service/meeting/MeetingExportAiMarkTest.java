@@ -8,13 +8,14 @@ import com.checkba.service.*;
 import com.checkba.storage.*;
 import org.junit.jupiter.api.Test;
 import java.util.*;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-class ReviewTranscriptTest {
+/** dev-board#2801: what is written from a marked recording is marked as well. */
+class MeetingExportAiMarkTest {
     @Test
-    void transcriptOfAMarkedRecordingIsKeptToo() throws Exception {
+    void exportsFollowTheMarkOfTheRecording() throws Exception {
         MeetingRecordingRepository meetings = mock(MeetingRecordingRepository.class);
         ProjectFileRepository files = mock(ProjectFileRepository.class);
         ProjectFileService service = mock(ProjectFileService.class);
@@ -34,7 +35,13 @@ class ReviewTranscriptTest {
         m.setStatus(MeetingRecording.STATUS_TRANSCRIBED);
         m.setTranscriptJson("[{\"speaker\":\"1\",\"start\":1,\"end\":2,\"text\":\"secret\"}]");
         when(meetings.findById(9L)).thenReturn(Optional.of(m));
-        ProjectFile out = new MeetingRecordingService(meetings, files, service, factory).exportTranscript(9L, 7L).file();
-        assertFalse(ProjectFileAccessService.canAiRead(out), "[review] AI may read the transcript of a marked recording");
+        MeetingRecordingService recordings = new MeetingRecordingService(meetings, files, service, factory);
+        assertFalse(ProjectFileAccessService.canAiRead(recordings.exportTranscript(9L, 7L).file()), "transcript");
+        assertFalse(ProjectFileAccessService.canAiRead(recordings.saveInterviewDocx(m, 7L, "Q\nA")), "interview record");
+        verify(files, times(2)).updateAiBlock(eq(200L), eq(true), any(), any(), any(), eq(false));
+
+        audio.setAiBlocked(false);
+        assertTrue(ProjectFileAccessService.canAiRead(recordings.exportTranscript(9L, 7L).file()));
+        assertTrue(ProjectFileAccessService.canAiRead(recordings.saveInterviewDocx(m, 7L, "Q\nA")));
     }
 }

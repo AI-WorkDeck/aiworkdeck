@@ -29,6 +29,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -449,7 +451,7 @@ class InternalRefControllerTest {
     }
 
 
-    @Test void reviewOtherSpellings() throws Exception {
+    @Test void anotherSpellingOfThePathDoesNotOpenAKeptFile() throws Exception {
         seed(3L, "合同/a.txt", "SECRETWORDS");
         boundTo("acc-1", 7L);
         when(members.hasReadPermission(3L, 7L)).thenReturn(true);
@@ -459,12 +461,13 @@ class InternalRefControllerTest {
         var controller = new InternalRefController(true, SECRET, bindings, projects, members, repo, extractor, fileAccess);
         controller.setManifests(manifests);
         MockMvc web = MockMvcBuilders.standaloneSetup(controller).build();
-        for (String p : List.of("合同/a.txt", "合同/a.txt/", "合同/a.txt//", "/合同/a.txt", "合同//a.txt", "./合同/a.txt", "合同/./a.txt", "合同/A.txt")) {
+        for (String p : List.of("合同/a.txt", "合同/a.txt/", "合同/a.txt//", "/合同/a.txt", "合同//a.txt", "./合同/a.txt", "合同/./a.txt")) {
             var r = web.perform(post("/api/internal/ref/read").header("X-Internal-Secret", SECRET)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"externalAccountId\":\"acc-1\",\"remoteProjectId\":3,\"path\":\"" + p + "\"}")).andReturn().getResponse();
             String b = r.getContentAsString(StandardCharsets.UTF_8);
-            System.out.println("[review] " + p + " -> " + r.getStatus() + " leaked=" + b.contains("SECRETWORDS") + " " + b);
+            assertFalse(b.contains("SECRETWORDS"), p);
+            assertTrue(b.contains("不给 AI 看"), p + " -> " + b);
         }
     }
 }

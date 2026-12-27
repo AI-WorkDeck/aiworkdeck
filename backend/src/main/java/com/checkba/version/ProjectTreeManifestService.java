@@ -85,7 +85,7 @@ public class ProjectTreeManifestService {
                             f.getParentId() == null ? null : uidById.get(f.getParentId()),
                             repoRelative(projectId, f.getFilePath()),
                             authorUsername(f.getUserId(), authorCache),
-                            Boolean.TRUE.equals(f.getAiBlocked()) ? Boolean.TRUE : null))
+                            ProjectFileAccessService.canAiRead(f) ? null : Boolean.TRUE))
                     .toList();
             return new TreeManifest(TreeManifest.CURRENT_VERSION, nodes);
         } catch (Exception e) {
@@ -126,6 +126,7 @@ public class ProjectTreeManifestService {
     /**
      * Where the files kept from the AI (dev-board#2801) lie now and lay in the given versions, relative to the
      * repository. A rename leaves the earlier name in history, so the current paths alone are not enough.
+     * Compare with {@link ProjectFileAccessService#pathKey}: that is how they are spelled here.
      */
     public Set<String> aiBlockedPaths(long projectId, String... refs) {
         Map<String, ProjectFile> byUid = new HashMap<>();
@@ -134,7 +135,7 @@ public class ProjectTreeManifestService {
         for (ProjectFile f : projectFileRepository.findByProjectId(projectId)) {
             byId.put(f.getId(), f);
             if (f.getUid() != null) byUid.put(f.getUid(), f);
-            if (!ProjectFileAccessService.canAiRead(f)) paths.add(repoRelative(projectId, f.getFilePath()));
+            if (!ProjectFileAccessService.canAiRead(f)) paths.add(ProjectFileAccessService.pathKey(repoRelative(projectId, f.getFilePath())));
         }
         for (String ref : refs) {
             TreeManifest manifest = readAtRef(projectId, ref);
@@ -145,7 +146,7 @@ public class ProjectTreeManifestService {
                 // never set (a pushed version not applied here yet), leaves only what the version noted
                 if (f == null || f.getAiBlocked() == null ? Boolean.TRUE.equals(n.aiBlocked())
                         : !ProjectFileAccessService.canAiRead(f)) {
-                    paths.add(n.relPath() != null ? n.relPath() : repoRelative(projectId, n.filePath()));
+                    paths.add(ProjectFileAccessService.pathKey(n.relPath() != null ? n.relPath() : repoRelative(projectId, n.filePath())));
                 }
             }
         }
@@ -158,7 +159,7 @@ public class ProjectTreeManifestService {
         Set<String> paths = new HashSet<>();
         if (manifest == null || manifest.length == 0) return paths;
         for (JsonNode n : new ObjectMapper().readTree(manifest).path("nodes")) {
-            if (n.path("aiBlocked").asBoolean(false) && n.hasNonNull("relPath")) paths.add(n.get("relPath").asText());
+            if (n.path("aiBlocked").asBoolean(false) && n.hasNonNull("relPath")) paths.add(ProjectFileAccessService.pathKey(n.get("relPath").asText()));
         }
         return paths;
     }
@@ -553,7 +554,10 @@ public class ProjectTreeManifestService {
         // dev-board#2801: the mark travels with the tree but only onto rows where nobody has decided yet,
         // so going back to an older version neither removes a mark nor undoes a lawyer's switch.
         if (Boolean.TRUE.equals(n.aiBlocked()) && f.getAiBlocked() == null) {
-            f.setAiBlocked(true); f.setAiBlockedAt(java.time.LocalDateTime.now()); changed = true;
+            f.setAiBlocked(true); f.setAiBlockedAt(LocalDateTime.now()); changed = true;
+            if (f.getId() != null) {
+                projectFileRepository.updateAiBlock(f.getId(), true, f.getAiBlockedAt(), f.getAiRedactedFileId(), null, true);
+            }
         }
         if (f.getIsFolder() == null || f.getIsFolder() != n.isFolder()) {
             f.setIsFolder(n.isFolder()); changed = true;

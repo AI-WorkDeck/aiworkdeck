@@ -189,7 +189,7 @@ public class VersionToolActionService {
             return out;
         }
         if (value instanceof List<?> list) return list.stream().map(v -> hidden(v, kept)).toList();
-        return value instanceof String s && kept.contains(s) ? ProjectFileAccessService.aiBlockedName() : value;
+        return value instanceof String s && kept.contains(ProjectFileAccessService.pathKey(s)) ? ProjectFileAccessService.aiBlockedName() : value;
     }
 
     private boolean merged(Action action, Map<?, ?> conflict) {

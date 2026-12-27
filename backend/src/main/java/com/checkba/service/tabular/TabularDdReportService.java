@@ -176,7 +176,7 @@ public class TabularDdReportService {
                 ProjectFileService.ConflictPolicy.RENAME, docxBytes, null);
         if (scopedRows.stream().anyMatch(r -> kept.contains(r.fileId()))) {
             created.setAiBlocked(true);
-            created = projectFileRepository.save(created);
+            com.checkba.service.ProjectFileAccessService.storeAiBlock(created, projectFileRepository);
         }
 
         if (editorBridgeService != null) {
