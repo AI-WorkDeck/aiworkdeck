@@ -2065,7 +2065,10 @@ export default {
         } else if (msg.type === 'ime-composing') {
           this._imeComposing = !!msg.composing
           this._lastInteractionAt = Date.now()
-          if (this._imeComposing) this._imeComposingAt = this._lastInteractionAt
+          if (this._imeComposing) {
+            this._imeComposingAt = this._lastInteractionAt
+            this._imeCompositionSeq = (this._imeCompositionSeq || 0) + 1 // a save started before it never commits the cell
+          }
         } else if (msg.type === 'engine-failed') {
           this.$emit('engine-failed')
           // 已装着文档的实例：引擎中止后画布还停在最后一帧，看着能编辑其实已经死了（R-086）。
@@ -3541,7 +3544,10 @@ export default {
     // Never while an input method is composing: the phrase being composed is not in the cell yet, and committing the
     // cell under it would make the phrase start a new entry that replaces the cell when it commits. Composing in a
     // sheet is answered with the "cell still being edited, press Enter" hint and the save is not taken as holding it.
-    async settleEngineInput({ final = false, commitCell = false } = {}) {
+    // ime: the composition state when the flush started ({composing, seq}). A composition open then, or one that began
+    // since, has put its phrase into the cell as a new entry (or will): the cell is never committed for that save, and
+    // the engine's own answer reports the cell still being edited (dev-board#2825 r2).
+    async settleEngineInput({ final = false, commitCell = false, ime = null } = {}) {
       this._settleCode = null
       if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
       // a composition that has not been committed yet would arrive after the answer
@@ -3550,7 +3556,8 @@ export default {
         return false
       }
       try {
-        const commit = !!commitCell && this.docKind === 'calc'
+        const composedSince = !!ime && (ime.composing || (this._imeCompositionSeq || 0) !== ime.seq)
+        const commit = !!commitCell && this.docKind === 'calc' && !composedSince
         const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}) }, { background: true, timeoutMs: 5000 })
         if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
         // the commit's own 'modified' may still be on its way (or fall in the relay's 500 ms throttle): dirty now, so
@@ -3613,9 +3620,10 @@ export default {
       const commit = !!(final || commitCell)
       if (!this._flushPromise || (final && !this._flushFinal) || (commit && !this._flushCommit)) {
         const prev = this._flushPromise
+        const ime = { composing: this.imeComposingNow(), seq: this._imeCompositionSeq || 0 }
         const mine = (async () => {
           if (prev) { try { await prev } catch (e) { /* its own caller reports it */ } }
-          return this.runFlush(final, commit)
+          return this.runFlush(final, commit, ime)
         })().finally(() => {
           if (this._flushPromise !== mine) return
           this._flushPromise = null
@@ -3638,7 +3646,7 @@ export default {
         ])
       } finally { clearTimeout(timer) }
     },
-    async runFlush(final, commitCell = false) {
+    async runFlush(final, commitCell = false, ime = null) {
       while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
       if (this._saveDiscarded) return false
       if (this._anchorChecker) { try { await this._anchorChecker.flush() } catch (e) { /* 结账失败不拦保存 */ } }
@@ -3650,7 +3658,7 @@ export default {
       // an explicit save of a dirty sheet settles too, so the cell still being typed into is committed into the save
       // (dev-board#2825); a dirty Word / PPT ordinary flush keeps the old path
       if (final || !this.dirty || (commitCell && this.docKind === 'calc')) {
-        settled = await this.settleEngineInput({ final, commitCell }); settleCode = this._settleCode
+        settled = await this.settleEngineInput({ final, commitCell, ime }); settleCode = this._settleCode
       } else settled = await this.waitImeCommitted()
       if (this._saveDiscarded) return false
       if (this.dirty) {

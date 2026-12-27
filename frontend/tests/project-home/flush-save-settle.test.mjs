@@ -41,6 +41,7 @@ function makeVm(guest, extra = {}) {
   Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {}, noteViewPosition() {}, scheduleAutoSave() {} }, extra)
   vm.executor = createRelayExecutor(transport)
   vm.subscribeHostEvents(transport)
+  vm.__emit = emit // a guest message not tied to a command (an IME event)
   return vm
 }
 const result = (msg, r) => ({ type: 'result', reqId: msg.reqId, result: r })
@@ -682,4 +683,30 @@ test('2825: Word and PPT explicit saves send the same settle as before (no commi
     await vm2.retrySave({ commitCell: true })
     assert.deepEqual(dirtyParams, [], docKind + ': a dirty explicit save is not settled, as before')
   }
+})
+
+test('2825 r2: a composition open when the save starts ends during the wait: the cell is still not committed', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, _imeComposing: true, _imeComposingAt: Date.now() })
+  // the phrase commits 200 ms into the wait: it starts a new entry in the cell; Enter under it would replace the cell
+  setTimeout(() => vm.__emit({ type: 'ime-composing', composing: false }), 200)
+  assert.equal(await vm.retrySave({ commitCell: true }), false)
+  assert.equal(settleParams(guest).some(p => p.commitCell), false, 'commitCell is never sent for a save that started while composing')
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.calcCellEditing, true)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  // the next Cmd+S (no composition) commits and saves
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r2: a new composition that starts and ends while the save waits: not committed either', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, _imeComposing: true, _imeComposingAt: Date.now() })
+  setTimeout(() => vm.__emit({ type: 'ime-composing', composing: false }), 100)
+  setTimeout(() => vm.__emit({ type: 'ime-composing', composing: true }), 130)
+  setTimeout(() => vm.__emit({ type: 'ime-composing', composing: false }), 180)
+  assert.equal(await vm.flushSave({ final: true }), false)
+  assert.equal(settleParams(guest).some(p => p.commitCell), false)
+  assert.equal(vm.latestUnsaved, true)
 })
