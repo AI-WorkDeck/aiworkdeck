@@ -160,6 +160,15 @@ class ModelProcessingPlaceTest {
     }
 
     @Test
+    @DisplayName("名单上已经没有的型号：没有同意也不换，留给交办的「模型已不可用」暂停")
+    void aWithdrawnModelIsLeftToThePauseOfTheStandingTask() {
+        listed("stay-text");   // the default (stay-max) may leave, so a replacement would be named
+        assertNull(factory.unattendedReplacement(1L, AllowedModels.QWEN_3_7_FLASH.getModelId()));
+        assertNull(factory.unattendedReplacement(1L, "gone-pro"));
+        assertEquals("Name stay-text", factory.unattendedReplacement(1L, null).name());
+    }
+
+    @Test
     @DisplayName("阿里云改口：官网把模型移出名单后，手里已有的模型也发不出下一次；撤回只影响可能离开的")
     void aCorrectionReachesModelsAlreadyInUse() {
         listed("stay-max", "stay-text");

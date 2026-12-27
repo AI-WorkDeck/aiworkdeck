@@ -23,7 +23,7 @@ public record AssignmentConfirmCard(AssignmentService assignments, AgentInboxSer
 
     public static final String ALREADY_HANDLED = "ALREADY_HANDLED";
 
-    /** projectId：对话所在的项目。返回 {status: CONFIRMED | CANCELLED | ALREADY_HANDLED, assignment, reply, decisionLabel?}。 */
+    /** projectId：对话所在的项目；modelId：只在卡上没写模型（升级前出的卡）时用。返回 {status: CONFIRMED | CANCELLED | ALREADY_HANDLED, assignment, reply, decisionLabel?}。 */
     public Map<String, Object> decide(Long userId, Long projectId, String conversationId, String questionId,
                                       boolean confirm, String modelId) {
         assignments.requireProject(projectId, userId);
@@ -46,12 +46,13 @@ public record AssignmentConfirmCard(AssignmentService assignments, AgentInboxSer
                 conversationId, projectId, userId, questionId, AssignmentConfirmation.TOOL,
                 pending -> {
                     AssignmentDraft draft = AssignmentDraft.fromArgsJson(pending.argsJson()).validate();
+                    String model = pending.modelIdOr(modelId);
                     target[0] = targets == null ? null : targets.resolve(pending.argsJson(), projectId, userId);
                     if (target[0] == null || !target[0].fromAssistant() && target[0].problem() == null) {
-                        return assignments.create(draft, projectId, userId, conversationId, modelId, LangText.localeCode());
+                        return assignments.create(draft, projectId, userId, conversationId, model, LangText.localeCode());
                     }
                     if (target[0].problem() != null) throw new IllegalArgumentException(target[0].problem());
-                    return assignments.create(draft, target[0].projectId(), userId, conversationId, modelId,
+                    return assignments.create(draft, target[0].projectId(), userId, conversationId, model,
                             LangText.localeCode(), target[0].assistantId());
                 });
         if (created == null) return view(ALREADY_HANDLED, null, null);

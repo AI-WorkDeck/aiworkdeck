@@ -165,6 +165,7 @@
               :multi-select="!!bubble.question.multiSelect"
               :allow-other="bubble.question.allowOther !== false"
               :confirm-kind="bubble.question.confirmKind || ''"
+              :model-name="bubble.question.modelName || ''"
               :submitting="!!bubble.question.submitting"
               :answer="bubble.question.answer || null"
               @answer="$emit('answer-question', $event)"
