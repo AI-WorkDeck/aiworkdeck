@@ -13,7 +13,7 @@ import java.time.Instant;
 
 /**
  * 云端（server 模式）每个用户自己的跨境单独同意（dev-board#2650）。桌面本机的那份在 system_setting 里，两份互不相认。
- * 撤回只写 {@code withdrawnAt}：什么时候、对哪一版告知同意过要查得到。
+ * 这里只有现在的回答，会被下一次盖掉；每次同意、撤回的留痕在 {@link UserCrossBorderConsentRecord}。
  */
 @Entity
 @Table(name = "user_cross_border_consent")
@@ -35,4 +35,7 @@ public class UserCrossBorderConsent {
 
     /** 有值 = 这个人现在的回答是「不」（撤回，或被问到时没有同意）。 */
     private Instant withdrawnAt;
+
+    /** true = 这一行里的回答都已经留痕；空 = 有留痕之前写下的，还要补记。 */
+    private Boolean recorded;
 }

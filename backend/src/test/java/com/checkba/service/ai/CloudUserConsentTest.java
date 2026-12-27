@@ -110,6 +110,9 @@ class CloudUserConsentTest {
         when(account.currentAccountIdOrNull()).thenReturn("server-account");
         consent = new CrossBorderConsentService(settings, account, site);
         consent.setUserConsents(repo);
+        CrossBorderConsentRecordService records = mock(CrossBorderConsentRecordService.class);
+        when(records.prepare(any())).thenReturn(true);
+        consent.setConsentRecords(records);
         consent.setTransactionManager(mock(org.springframework.transaction.PlatformTransactionManager.class));
         factory = new ChatModelFactory(new AiModelProperties(), settings, channel,
                 mock(PlatformCreditsGate.class), mock(PlatformUsageAccountant.class),
