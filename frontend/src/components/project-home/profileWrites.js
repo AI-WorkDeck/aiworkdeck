@@ -110,7 +110,7 @@ registerQuitSave('profile-writes', async () => {
   const results = await Promise.race([Promise.all(running), limit])
   clearTimeout(timer)
   return { failed: failed + results.filter((r) => r.state === 'changed' || (['failed', 'forbidden'].includes(r.state) && typeof r.error.code === 'number')).length }
-})
+}, { profile: true })
 
 // ---- 同一个字段的写一个接一个：后一次要拿前一次存成的值作原值 ----
 const lines = new Map()

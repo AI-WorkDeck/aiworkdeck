@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'Geschätzte KI-Nutzung: etwa {amount}, abgerechnet nach tatsächlichem Verbrauch.',
   obCostUnder: 'Geschätzte KI-Nutzung: unter {amount}, abgerechnet nach tatsächlichem Verbrauch.',
   obCostFree: 'Verwendet das KI-Modell auf diesem Computer; es werden keine KI-Guthaben verbraucht.',
+  obCostUnknown: 'Die Kosten lassen sich derzeit nicht schätzen; abgerechnet wird nach tatsächlichem Verbrauch.',
   obStart: 'Ordnen starten',
   obChooseAnother: 'Anderen Ordner wählen',
   obNothingTitle: 'In diesem Ordner gibt es nichts zu ordnen',

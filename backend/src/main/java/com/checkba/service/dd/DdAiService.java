@@ -121,6 +121,7 @@ public class DdAiService {
     }
 
     public synchronized DdAiJob example(Long itemId, Long userId) {
+        ai.requireExamplesAvailable();
         DdItem item = items.findById(itemId).orElseThrow(() -> new DdProcessingException(LangText.of("清单项不存在", "Checklist item not found")));
         if (!"DRAFT".equals(dd.getRequest(item.getDdRequestId()).getStatus())) throw new DdProcessingException(LangText.of("已发布清单的示例不能直接替换", "Examples in a published checklist cannot be replaced directly"));
         Optional<DdAiJob> existing = jobs.findFirstByKindAndItemIdAndStatusInOrderByCreatedAtDesc("EXAMPLE", itemId, List.of("QUEUED", "RUNNING"));

@@ -19,10 +19,10 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 - `account-login.md`：手机密码登录桥、历史身份继承。红线：客户端不得把受限 setupToken 当 sessionId。
 - `cloud-catalog.md`：账户统一目录、云项目位置、持久云归档、临时项目转存。红线：插件归档不能当桌面原件的替代来源；配额不退回机器级账户；请求与导入必须带 `accountScope`，换账户立即拒绝旧面板操作。
 - `cloud-backup.md`：手机预览、备份同意、文件备份、大文件历史对象、云空间已满、清除云端历史、按量计费下的暂停。红线：客户端文件名和本机权益不能当云端权限；PUT 同意必须显式传 `enabled`；首次启用前先核对真实桶的生命周期规则，换前缀不够；关闭同意立即禁读；上传失败不回退为 Git blob；60 秒轮询不许带 `retry=true`；新增准入点不直接用全局 `postpaidEnabled()`；恢复账户与开启备份是两步。
-- `capture-and-moves.md`：现场采集整理、归档移动。红线：`organize` 必须由用户明确开启；生成名在首次落库前冻结，之后不 rename；移动不重写旧 `clientMediaId` 的目标，也不走收费的 PULL/PUSH；目标真实落盘且大小与 SHA256 一致后才移除源；任意非零 code 不等于可重新选目标。
+- `capture-and-moves.md`：现场采集整理、归档移动。红线：`organize` 必须由用户明确开启；生成名在首次落库前冻结，之后不 rename；移动不重写旧 `clientMediaId` 的目标，也不走收费的 PULL/PUSH；目标真实落盘且大小与 SHA256 一致后才移除源；任意非零 code 不等于可重新选目标；云端 AI 单独同意为 `ask` / `blocked` 时传 `organize=false`，采集件照常保存。
 - `addin-mirror.md`：Office/WPS 插件归档的对话镜像与文档镜像。红线：字节先落、库后动；绝不落一份不比已落盘更新的快照。
 - `receive-status.md`：桌面底栏收件进度、录音自动转写入口。红线：重启后的空列表不能说成云端没有待收件；`landAndAck` 早退不当成功；核对项目用完整 deviceId 加项目 key，不按名称。
-- `file-transfer.md`：跨设备文件传输（LIST / PULL / PUSH）与计费、iOS 项目文件读取。红线：计费未配置就拒绝，绝不免费放行；先报价、用户确认、持久化 `requestId`，再创建；失败、过期、取消一律退款；清单不完整必须提示；STAGED 不能取消。
+- `file-transfer.md`：跨设备文件传输（LIST / PULL / PUSH）与计费、iOS 项目文件读取。红线：计费未配置就拒绝，绝不免费放行；先报价、用户确认、持久化 `requestId`，再创建；失败、过期、取消一律退款；清单不完整必须提示；STAGED 不能取消；重收靠 `metaJson` 里的编号认，不靠文件名；放好后登记失败也不删；中转原件等事务提交成功后才删；`push` 先锁账户那一行再查重。
 
 **桌面直连与助理**
 
@@ -84,8 +84,8 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
 - 影像幂等键 = (userId, clientMediaId)，clientMediaId 只收 UUID 形态（路径穿越围栏）。
 - 删除由 ACK 触发，TTL（30 天，dev-board#226 从 7 天延长）只是兜底——两个机制不能混。
 - `mediaType ∈ {image, video, audio}`（audio 自 dev-board#228）。桌面落盘根目录由它推导：
-  audio → 「现场录音」，其余 → 「现场影像」；rootFolder 同时参与幂等判据与 storagePath
-  拼接，改动必须两处同源（`MobileRelayClientService.landAndAck`）。
+  audio → 「现场录音」，其余 → 「现场影像」；rootFolder 决定存储路径，也决定
+  没有编号的早期登记去哪棵目录下找（`MobileRelayClientService.landReceived`）。
   **但 `mediaType` 只决定目录，绝不能当 `project_file.file_type` 落库**（dev-board#417，
   见地雷 9）：file_type 全仓语义是**文件扩展名**，落盘时一律走
   `MobileRelayClientService.fileTypeOf(landedName, mediaType)`（有扩展名取扩展名，
@@ -97,8 +97,15 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
   客户端能透传到界面的形状（非 2xx 的 body 会被客户端丢弃，别改成 413）。
 - `GET /api/mobile/media/usage` → `{usedBytes, quotaBytes}`（裸对象）；
   `/media/status` 未投递件带 `expiresAt`（createdAt+TTL，ISO 字符串）供手机端做到期提醒。
-- 桌面落盘文件名 = 原名 + clientMediaId 前 8 位（`landedFileName`）：跨轮重试的幂等锚点，
-  「同名已在 → 只补 ACK」。
+- 桌面落盘文件名 = 原名 + clientMediaId 前 8 位（`landedFileName`），只为便于辨认；位置被占时还会再带 ` (1)`。
+  **重收靠登记行 metaJson 里的编号认，不靠文件名**（dev-board#2858）：影像 `mobileCaptureId` = 完整 clientMediaId
+  加 `mobileCaptureSource` = `documentOrigin()`（手机给的编号只在同一云端账号内唯一，两项都相同才算收过），
+  投送 `mobileTransferId` = `documentOrigin():命令 id`（命令 id 只在同一云端账号内唯一）。查找范围含回收站；
+  编号相同就只补 ACK，不下载不写盘。早期登记没有编号（同一根目录下同名）或有影像编号没有来源：内容一致才算同一份并补齐；来源不同一律另存。
+  认不准一律另存——ACK 后云端即删原件，误补等于丢掉新内容。
+  `importCatalogFile`（取回云端目录或传输里的一份，落「云端文件/」）用同一套落盘（`placeAndRegister`），编号是
+  `cloudFetchId` = `documentOrigin():transfer-<id>` 或 `:<fileUid>`，只认「云端文件」里在用的；传输的同名文件没有编号时，内容一致才算取回过。
+  账户核对在移到位之前；失败只删自己放上去、没有登记行指着的那份（dev-board#2862）。
 - 客户端换账号守卫：state 里的账户指纹与 `AccountService.accountFingerprintOrNull()`
   不一致即作废令牌重桥接（平台 AI key 在 PR#334 栽过同形状的坑）。
 - **在线判定**（dev-board#250，`MobileRelayStoreService.ONLINE_WINDOW = 180s`）：桌面端
@@ -125,10 +132,13 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
    即已提交；旧实现先 `createFile`（建库 + `createFromTemplate` 物化模板文件）再
    `storage.save(...)` 写真实字节，`save` 抛 IOException（网络中断/磁盘满）时行已落库、
    ACK 没发，下一轮的幂等判据只按"同名文件已在数据库"判断、误判成已完成直接补 ACK——
-   服务端随之删除中转区原件，现场影像永久丢失却显示"已送达"。修复后把
-   `storage.save` 挪到 `createFile` 之前、显式传入按 `MEDIA_ROOT_FOLDER/日期/落盘文件名`
-   算出的确定性存储路径（不再依赖 `createFile` 自动推导），落库这一步失败或落盘失败
-   都不会产生"行已落库但字节没写对"的空壳。新增任何"先建库拿到路径、再写字节"的
+   服务端随之删除中转区原件，现场影像永久丢失却显示"已送达"。现在影像与投送共用
+   `landReceived`：先完整写进同目录的 `~$awd-receive-*.tmp`，再 `moveNew` 无覆盖地移到
+   `availablePlace` 给的位置，最后 `registerFile` 带编号登记；位置上原有的文件（回收站里的、
+   没登记的、另一份的）一个字节都不动，没登记但内容一致的直接登记它（dev-board#2858，护栏
+   `MobileRelayLandingTest`）。移到位后登记失败，先核那个位置的 SHA-256 仍是刚收到的：有行指着它（含回收站）
+   且能补上并读回编号才认下，没有任何行指着它才删，其余什么都不动、不发 ACK——不能只凭路径删或认。之后的 rememberCapture / 标签 / 转写都用返回的那一行，别再按名字找。
+   新增任何"先建库拿到路径、再写字节"的
    两段式落地路径都要检查这条顺序。护栏 `MobileRelayClientHttpTest.
    pollInboxFailedSaveLeavesNoOrphanRowAndRedownloadsNextRound`。
 6. **`storeMedia` 的先查后插之间没有锁**（同批修复）：`MobileRelayStoreService.storeMedia`

@@ -69,6 +69,10 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
             + "and (f.isFolder is null or f.isFolder = false) group by f.projectId")
     List<Object[]> countFilesByProjectIds(@org.springframework.data.repository.query.Param("projectIds") java.util.Collection<Long> projectIds);
 
+    /** 只要名字（文件与文件夹），不加载整行：建议语核对文件名用（dev-board#2821）。 */
+    @Query("select f.name from ProjectFile f where f.projectId = :projectId and f.isDeleted = false order by f.id desc")
+    List<String> findNames(@org.springframework.data.repository.query.Param("projectId") Long projectId, org.springframework.data.domain.Pageable page);
+
     /** 少量标签恢复只读取给定 ID，不加载完整项目文件清单。 */
     List<ProjectFile> findByProjectIdAndIdInAndIsDeletedFalse(Long projectId, List<Long> fileIds);
 

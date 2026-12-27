@@ -80,6 +80,7 @@ class AssistantMatterToolsTest {
     AssignmentTools assignmentTools;
     AssignmentTargets targets;
     ToolRegistry registry;
+    TaskTools taskTools;
     /** 工具看到的文件表：照转真库，单个用例可以让它出错。 */
     ProjectFileRepository listed;
     Long alice;
@@ -120,7 +121,10 @@ class AssistantMatterToolsTest {
         assignmentTools.setProjects(projects);
         assignmentTools.setTargets(targets);
         listed = mock(ProjectFileRepository.class, org.mockito.AdditionalAnswers.delegatesTo(files));
-        TaskTools taskTools = new TaskTools(tasks);
+        taskTools = new TaskTools(tasks);
+        taskTools.messages = messages;
+        taskTools.assignments = assignmentService;
+        when(messages.conversationScopeOf("run-conv")).thenReturn(com.checkba.service.ai.ConversationIssuanceService.ASSIGNMENT_SCOPE);
         taskTools.recentFileRows = listed;
         taskTools.clientCapabilities = capabilities;
         taskTools.fileAccess = new com.checkba.service.ProjectFileAccessService(members, users, files);
@@ -555,6 +559,7 @@ class AssistantMatterToolsTest {
     @Test
     void onlyTheOwnersAssistantChatHasTheTools() {
         for (String tool : AssistantChatPolicy.ONLY_TOOLS) {
+            if (!AssistantChatPolicy.ASSISTANT_CHAT_TOOLS.contains(tool)) continue;   // refused by name, below
             String args = "{\"matterId\":" + covered + ",\"fileId\":1,\"text\":\"x\"}";
             assertEquals("Error: 只有在助理对话里才能这样做。", call(tool, args, covered, alice), tool);
             assertEquals("Error: 只有在助理对话里才能这样做。", call(tool, args, assistant.getHomeProjectId(), bob), tool);
@@ -612,23 +617,24 @@ class AssistantMatterToolsTest {
     // ---------------------------------------------------------------- remembering
 
     @Test
-    void remembersOnceAndForgets() {
-        assertEquals("已记住：客户都用全称", call("assistant_remember", "{\"text\":\" 客户都用全称 \"}"));
-        call("assistant_remember", "{\"text\":\"客户都用全称\"}");
-        call("assistant_remember", "{\"text\":\"客户来访先发短信\"}");
+    void onlyTheProgramSavesAndTheModelCannotDelete() {
+        String refused = call("assistant_remember", "{\"text\":\"催告函已发出\"}");
+        assertTrue(refused.startsWith("Error: 助理对话里不能自己存记忆") && memoryRows.count() == 0, refused);
+        // 程序照律师的原话存，走的是同一条写入路径
+        AssistantChatPolicy policy = new AssistantChatPolicy(assistants, projects, runs, assignmentRows, true);
+        for (String words : List.of("客户都用全称", "客户都用全称", "客户来访先发短信")) {
+            assertEquals(words, policy.remember(assistant.getHomeProjectId(), alice, words, "conv-1"));
+        }
+        assertNull(policy.remember(covered, alice, "x", "conv-1"), "a matter chat has no assistant memory");
         List<UserAssistantMemory> rows = assistants.memories(assistant.getId());
         assertEquals(2, rows.size(), "the same text is kept once");
         assertTrue(rows.stream().allMatch(r -> Boolean.TRUE.equals(AssistantService.memoryView(r).get("fromChat"))));
-        assertTrue(call("assistant_remember", "{\"text\":\"" + "长".repeat(501) + "\"}").startsWith("Error:"));
-        assertTrue(call("assistant_remember", "{\"text\":\" \"}").startsWith("Error:"));
 
-        String several = call("assistant_forget", "{\"text\":\"客户\"}");
-        assertTrue(several.startsWith("Error:") && several.contains("先发短信") && several.contains("全称"), several);
-        assertEquals("已忘掉：客户来访先发短信", call("assistant_forget", "{\"text\":\"先发短信\"}"));
-        assertEquals("已忘掉：客户都用全称", call("assistant_forget", "{\"memoryId\":" + rows.get(1).getId() + "}"));
-        assertTrue(assistants.memories(assistant.getId()).isEmpty());
-        assertEquals(0, memoryRows.count(), "the rows are gone, not marked");
-        assertTrue(call("assistant_forget", "{\"text\":\"没有的\"}").startsWith("Error:"));
+        // 删也只在「记忆」页：模型点名就拒绝，一条都不少
+        for (String args : List.of("{\"text\":\"先发短信\"}", "{\"memoryId\":" + rows.get(0).getId() + "}")) {
+            assertEquals("Error: 助理对话里不能自己删记忆。律师在「记忆」页里删除。", call("assistant_forget", args));
+        }
+        assertEquals(2, memoryRows.count());
     }
 
     // ---------------------------------------------------------------- standing instructions
@@ -747,5 +753,85 @@ class AssistantMatterToolsTest {
         assertEquals(assistant.getId(), policy.assistantForRun("run-conv").orElseThrow().getId());
         assertTrue(policy.assistantForRun("other").isEmpty());
         assertEquals("诉讼助理", assignmentService.entryView(r).get("assistantName"));
+    }
+
+    // ---------------------------------------------------------------- 交办运行查本案的日程和待办
+
+    ProjectTask dated(Long projectId, String title, String type) {
+        ProjectTask t = new ProjectTask();
+        t.setUid(UUID.randomUUID().toString());
+        t.setProjectId(projectId);
+        t.setTitle(title);
+        t.setDueDate(LocalDate.of(2027, 1, 15));
+        t.setStatus("OPEN");
+        t.setSource("user");
+        t.setUserId(alice);
+        t.setType(type);
+        t.setPriority("NORMAL");
+        return taskRows.save(t);
+    }
+
+    /** 在交办运行的会话里（assignment 作用域）查日程。 */
+    String inRun(String args, Long projectId, Long userId) {
+        return registry.execute("task_list", args, new ToolContext(projectId, "run-conv", userId, "m")).output();
+    }
+
+    @Test
+    void aRunThatNamesAnotherMatterGetsOnlyItsOwnMattersCalendarAndToDos() {
+        dated(covered, "张三案开庭", "HEARING");
+        dated(covered, "整理证据", "TODO");
+        dated(uncovered, "李四案举证", "DEADLINE");
+        String chat = call("task_list", "{\"project\":\"李四案\"}", covered, alice);
+        assertTrue(chat.contains("李四案举证"), "an ordinary chat may ask about her other matter: " + chat);
+        for (String args : List.of("{}", "{\"project\":\"李四案\"}", "{\"project\":\"" + uncovered + "\",\"projectId\":" + uncovered + "}",
+                "{\"project\":\"李四案\",\"from\":\"2027-01-01\",\"to\":\"2027-01-31\"}")) {
+            String out = inRun(args, covered, alice);
+            assertTrue(out.contains("张三案开庭") && out.contains("整理证据") && out.contains("2027-01-15 周五"), args + " → " + out);
+            assertFalse(out.contains("李四"), args + " → " + out);
+        }
+        taskRows.deleteAll(taskRows.findAll().stream().filter(t -> covered.equals(t.getProjectId())).toList());
+        String none = inRun("{\"project\":\"李四案\"}", covered, alice);
+        assertEquals("本案的日程和待办里没有登记任何事项。", none);
+    }
+
+    @Test
+    void aRunReadsNoCalendarOnceItsCreatorCanNoLongerReadTheMatter() {
+        dated(covered, "张三案开庭", "HEARING");
+        member(covered, bob, "MEMBER");
+        assertTrue(inRun("{}", covered, bob).contains("张三案开庭"));
+        projectMembers.deleteAll();
+        var refused = registry.execute("task_list", "{}", new ToolContext(covered, "run-conv", bob, "m"));
+        assertFalse(refused.success(), "a refusal is recorded as not read, never as an empty calendar");
+        assertEquals("错误：现在不能查看本案的日程和待办。", refused.output());
+        member(covered, bob, "CLIENT");
+        assertEquals("错误：现在不能查看本案的日程和待办。", inRun("{}", covered, bob), "a client member gets nothing either");
+    }
+
+    @Test
+    void theLedgerKeepsTheDateRangeOfSuccessfulCalendarReadsOnly() {
+        com.checkba.service.ai.FileReadLedger.arm("run-conv");
+        try {
+            inRun("{\"from\":\"2026-12-22\",\"to\":\"2026-12-28\"}", covered, alice);
+            inRun("{\"from\":\"2027-01-01\"}", covered, bob);   // no access: not a read
+            inRun("{\"from\":\"soon\"}", covered, alice);       // not a date: not a read
+            assertEquals(Set.of(new com.checkba.service.ai.FileReadLedger.DateRange(LocalDate.of(2026, 12, 22), LocalDate.of(2026, 12, 28))),
+                    com.checkba.service.ai.FileReadLedger.of("run-conv").scheduleRanges());
+        } finally {
+            com.checkba.service.ai.FileReadLedger.forget("run-conv");
+        }
+    }
+
+    @Test
+    void aFailedCalendarReadInARunIsAnErrorNotAnEmptyCalendar() {
+        ProjectTaskService broken = mock(ProjectTaskService.class);
+        when(broken.listByProjectFor(any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("db down"));
+        TaskTools tools = new TaskTools(broken);
+        tools.messages = taskTools.messages;
+        tools.assignments = assignmentService;
+        ToolRegistry failing = new ToolRegistry(List.of(tools), new PluginService(), new ClientCapabilityService());
+        failing.init();
+        var out = failing.execute("task_list", "{}", new ToolContext(covered, "run-conv", alice, "m"));
+        assertFalse(out.success());
+        assertEquals("错误：本案的日程和待办读取出错，这次没有查到。", out.output());
     }
 }

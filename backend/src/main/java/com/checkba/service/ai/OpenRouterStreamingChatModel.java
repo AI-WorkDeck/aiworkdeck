@@ -397,6 +397,14 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return this;
     }
 
+    /** International platform channel, paid by the AI WorkDeck account: its calls are reported to the website. */
+    private volatile boolean platformChannel;
+
+    OpenRouterStreamingChatModel withPlatformChannel() {
+        this.platformChannel = true;
+        return this;
+    }
+
     /** Price caps, looked up on every send (instances are cached, prices are not). Null = the channel has none. */
     private volatile OpenRouterStandardPrices standardPrices;
 
@@ -601,8 +609,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         session.modelForLog = modelName;
         session.offerTools(toolSpecifications);
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
-        final String generationTag = apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
+        final String generationTag = apiKey != null && !apiKey.startsWith("awdai_")
+                && platformChannel ? TurnGenerations.tagOrNew(turnTagOf(handler)) : null;   // own-key calls are never collected
+        final Object payer = generationTag == null ? null : TurnGenerations.payerNow(apiKey);
+        session.payer = payer;
         session.generationTag = generationTag;
+        session.platformChannel = platformChannel;
         session.providerCost = providerCostChannel;
         // Explicit paid writing requests do not transparently retry a failed connection.
         // International general chat retains its original policy; domestic requests never replay uncertain charges.
@@ -649,7 +661,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 : new java.util.function.BiPredicate<>() {
             @Override public boolean test(Integer status, String errBody) {
                 Integer afford = status == 402 ? affordRetryCap(errBody) : null;
-                boolean forPrice = priceCap != null && OpenRouterStandardPrices.refusedForPrice(status, errBody);
+                boolean forPrice = OpenRouterStandardPrices.mayResend(modelName, priceCap, status, errBody);
                 if (afford == null && !forPrice) return false;
                 if (!(forPrice ? capRetryUsed : affordRetryUsed).compareAndSet(false, true)) return false;
                 OpenRouterStandardPrices.Price newCap = forPrice ? prices.afterRefusal(modelName, priceCap) : null;
@@ -696,6 +708,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
+                next.platformChannel = platformChannel;
+                next.payer = payer;
                 next.providerCost = session.providerCost;
                 next.onAnswer = old.onAnswer;
                 var retryBody = new java.util.concurrent.atomic.AtomicReference<>(withProviderRequeue(liveBody.get(), from, providerRouting.sort()));
@@ -721,6 +735,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
+                next.platformChannel = platformChannel;
+                next.payer = payer;
                 // 复审 12 R12-2：出字后换家，第一家已经出过字、也会计费，第二家的 usage.cost 不含它——这次调用不报实扣，
                 // 估算退回对账差分或 token 全价，绝不少算第一家
                 next.providerCost = false;
@@ -1385,6 +1401,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
 
         /** Q24 国际：OpenRouter 的生成 id 记到本轮标记下（只在内存里），之后按 id 查实扣金额。null = 不记。 */
         volatile String generationTag;
+        volatile boolean platformChannel;
+        volatile Object payer;
         /** 这条流来自直连 OpenRouter：读 usage.cost（dev-board#2512）。 */
         volatile boolean providerCost;
         /** 最后一个 usage 块里的 cost（已核过范围）；收尾时报给 handler。 */
@@ -1463,9 +1481,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (!generationReported && generationTag != null) {
                 generationReported = true;
                 JsonNode gid = root.get("id");
-                if (gid != null && gid.isTextual()) TurnGenerations.record(generationTag, gid.asText());
+                TurnGenerations.platformCall(generationTag, gid == null ? null : gid.textValue(), payer);
                 // 与非流式监听同口径（#2274 评审 S7）：拿不到生成 id 的那一轮，金额标成查不全
-                else TurnGenerations.markIncomplete(generationTag);
             }
             if (!providerReported) {
                 // 分片顶层的 provider：排在内容回调之前，TTFT 那条日志才能带上它
@@ -1560,6 +1577,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             dev.langchain4j.model.output.Response<AiMessage> response;
             try {
                 response = builder.build();
+                if (platformChannel) TurnGenerations.finished(generationTag, response != null && response.tokenUsage() != null
+                        ? response.tokenUsage() : reportedUsage);
             } catch (Exception e) {
                 // settled is already true: calling fail() here would silently discard this terminal.
                 handler.onError(new EmptyResponseException(reportedUsage));

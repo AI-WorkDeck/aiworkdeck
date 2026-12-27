@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Fallimento e ristrutturazione",
   "matterTypeOtherLegal": "Altre pratiche legali",
   "matterTypeNonLegal": "Questioni non legali",
+  "quitErrors": {
+    "saveFailedProfile": "I dati della pratica non sono stati salvati. L'applicazione rimane aperta; controlla i dati della pratica nella Panoramica del progetto e riprova.",
+    "saveFailedBoth": "Alcuni documenti e i dati della pratica non sono stati salvati. L'applicazione rimane aperta; controlla i tuoi documenti e i dati della pratica e riprova."
+  },
   "dailyDigest": {
     "todayAndOverdue": "Tutti i progetti · In scadenza oggi: {count}, in ritardo: {overdue}",
     "todayOnly": "Tutti i progetti · In scadenza oggi: {count}",

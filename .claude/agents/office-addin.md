@@ -34,10 +34,10 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 
 - `tool-bridge.md`：执行器、宿主版本门槛、超时分级、锚点定位。红线：一次调用做 N 件事的原语必须进超时表，否则内容会写两遍；写入超时不许直接重试，先读取核对；绝不自造坐标；`revisionIndex` 每次重新读，不缓存。
 - `batch-and-pass.md`：`office_replace_batch`、整篇分段过卷（OfficePass）。红线：Office 与 WPS 共用一份入参校验；切的必须是模型看到的那一份字节；120 步是硬上限；清状态只挂在取消路径；Office 靠活 Range，WPS 用裸偏移、整批从右到左，偏移与 Find 不混跑。
-- `word-editing.md`：Word 面查找替换、最小编辑、标准格式、编号、表格、页眉页脚。红线：改颗粒度不许动最终文本；标准格式三处数值逐字一致；修改后恢复用户原有的修订开关；没给 text 就不动页眉页脚文字；中文编号只能手写。
+- `word-editing.md`：Word 面查找替换、最小编辑、标准格式、编号、表格、页眉页脚。红线：改颗粒度不许动最终文本；标准格式三处数值逐字一致；修改后恢复用户原有的修订开关；没给 text 就不动页眉页脚文字；中文编号只能手写；留不下修订痕迹的写入，落笔前必须过 `requireUntracked`，律师没同意就一字不写；整条消息只有命令才算要求接受 / 拒绝修订；`answerStatus` 那一行不许删。
 - `excel.md`：Excel 读取、批量替换、排序、条件格式、保护，含 WPS 表格共用的部分。红线：读取截断发生在过桥之前；删除工作表前先查总数；安全动作不静默降级；条件格式的语义是替换；批量替换必须能回退；插行时非空行的格式不动；不用 Copy + PasteSpecial；散点替换不用 `excel_set_values` 整块回写。
 - `powerpoint.md`：PPT 文字、插页、分组与版本门槛。红线：不绕过 `requirePptTextApi`；`ppt_replace_text` 只改命中的那一段；不用 preview-only 的 `AddSlideOptions.index`；1.8 不可用时只收顶层、不报错。
-- `native-files.md`：`file_*` 新建、打开、另存与身份边界，Excel 原生验证。红线：文件命令不进 Word 前缀分流；跨窗格一律拒绝 `file_*`；create/open 成功后锁住本轮后续命令；真正的新副本不套首次保存分支；`FileSystem.Exists` 严格为 false 才写；超时不等于没执行，不盲目重放；不把 Office 的通过记录算到 WPS 头上。
+- `native-files.md`：`file_*` 新建、打开、另存与身份边界，Excel 原生验证。红线：文件命令不进 Word 前缀分流；跨窗格一律拒绝 `file_*`；create/open 成功后锁住本轮后续命令；真正的新副本不套首次保存分支；`FileSystem.Exists` 严格为 false 才写；超时不等于没执行，不盲目重放；不把 Office 的通过记录算到 WPS 头上；上传失败时，回执有 `uniquePath:true` 才彻底删掉刚建的空记录。
 
 **WPS**
 

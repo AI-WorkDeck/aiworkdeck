@@ -64,6 +64,17 @@ public class SystemSettingService {
         this.transactions = new TransactionTemplate(manager);
     }
 
+    /** 这个前缀下的全部配置。 */
+    public Map<String, String> getByPrefix(String prefix) {
+        Map<String, String> found = new HashMap<>();
+        for (SystemSetting s : systemSettingRepository.findByKeyStartingWith(prefix)) found.put(s.getKey(), s.getValue());
+        return found;
+    }
+
+    public void remove(String key) {
+        systemSettingRepository.findByKey(key).ifPresent(systemSettingRepository::delete);
+    }
+
     /**
      * 设置 / 更新单个 key 的值
      */

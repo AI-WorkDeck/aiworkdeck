@@ -61,6 +61,11 @@ final class StandingClock {
     private static final Pattern ZH_THIRD = Pattern.compile("[他她它]|对方|被告|原告|[甲乙丙]方|员工|公司|法院|合同|协议|约定|规定|条款|租客|承租|出租|客户|证人|法官|昨天|上周");
     private static final Pattern ZH_NOT = Pattern.compile("取消|停掉|停止|关掉|删掉|暂停|改[成到为]|别再|不用|不要再"
             + "|我(?:发|列|写|出)?的(?:那|这|摘要|邮件|人)|(?:是谁|在哪里?|为什么|怎么[^，,。]{0,6}|多少|违[约法]|合法|算[^，,。]{0,6})[。！!]?$");
+    /** 只有列出来的「不用 + 写内容的动词」（别的不用算、不要写结论）不算不要定时（dev-board#2811）；这一小句里再有定时的说法、或以「了」收住，就不在此列。 */
+    private static final String ZH_CUT = "，,。；;！!：、（）()";
+    private static final Pattern ZH_LIMIT = Pattern.compile("(?<=^|[" + ZH_CUT + "])(?:[^" + ZH_CUT + "每提我后这那\\d]{0,12}(?:的|其他|其它|其余)(?:不用|不要|别)再?(?:算|写|附|列|加|管|引用|分析|解释|说明|总结)"
+            + "|(?:也|但|请)?(?:不用|不要|别)再?(?:解释|说明|分析|(?:算|写|附|列|加|引用|总结)(?=[^" + ZH_CUT + "])))"
+            + "(?:(?!每|\\d{1,2}[:点]|定时|定期|交办|提醒|推送|自动|任务|日程|日历|给我|取消)[^" + ZH_CUT + "设停发了啦吧它]){0,30}(?=$|[" + ZH_CUT + "])");
     private static final Pattern ZH_POLITE_END = Pattern.compile("[，,]?(?:好吗|可以吗|行吗|好不好|行不行)[？?]?$");
     private static final Pattern ZH_POLITE_START = Pattern.compile("^(?:请?你(?:能不能|能否|可不可以|可以|能)|(?:能不能|能否|可不可以)(?:请|让)?(?:你|帮我))");
     private static final Pattern ZH_QUESTION = Pattern.compile("[？?]|[吗呢][。！!]?$");
@@ -76,7 +81,7 @@ final class StandingClock {
             + "(?:\\s+in\\s+the\\s+(?<p>morning|afternoon|evening))?");
     private static final String EN_OPEN = "(?:(?:from now on|going forward|please|okay|ok|also|can you|could you|would you|will you|i want you to"
             + "|i'd like you to|i would like you to|automatically)[\\s,:]*)*+";
-    private static final String EN_ASK = "(?:send|give|remind|tell|show|email|list|summari[sz]e|prepare|brief|draft|write|compile|notify|review|check|go through|let me know)"
+    private static final String EN_ASK = "(?:send|give|remind|tell|show|email|list|summari[sz]e|prepare|brief|draft|write|compile|notify|review|check|go through|let me know|make it a standing instruction)"
             + "\\b(?!-|\\s+(?:is|are|was|were|must|shall|has|have|meetings?)\\b)";
     private static final String EN_TIME = "(?:®[\\s,]*©|©[\\s,]*®)";
     private static final String EN_GAP = "(?:(?!\\b(?:that|which|who|whose|when|where|start\\w*|held|begin\\w*|pays?|paid|due|hearings?|payments?|scheduled)\\b)[^®©:]){0,120}";
@@ -87,7 +92,14 @@ final class StandingClock {
             Pattern.compile("^" + EN_OPEN + "®[\\s,]*" + EN_OPEN + EN_ASK + EN_GAP + "©\\s*(?:$|,)"),
             Pattern.compile("^" + EN_OPEN + "(?:set up|create|schedule)\\s+an?\\s+®[^®©]{0,40}[:,]\\s*©[\\s,]*" + EN_ASK));
     private static final Pattern EN_NOT = Pattern.compile("\\b(?:stop|cancel|delete|pause|don't|do not|no longer|instead of)\\b");
+    private static final Pattern EN_LIMIT = Pattern.compile("(?<=^|[,.;:!?\\n(]|[,.;:!?\\n(] |and |but )(?:please )?(?:don't|do not) (?:calculate|include|add|list|write|attach|analy[sz]e|explain|quote) "
+            + "(?!(?:this|that|them|these|me|my|to)\\b)(?:(?!\\b(?:every|each|daily|weekly|monthly|at \\d|schedul|remind|send|recurring|standing|tasks?\\b|instructions?\\b|calendar|it\\b|any ?more|again|automat|stop|cancel))"
+            + "[^,.;:!?\\n]){1,80}(?=$|[,.;:!?\\n])");
     private static final Pattern EN_POLITE_START = Pattern.compile("^(?:can|could|would|will) you\\b");
+
+    /** 说的是已有的那条交办（问状态、要改、要停），不是要新设：没有查改停的工具，模型只能用文字答，不能接「没有设成」。 */
+    private static final Pattern EXISTING = Pattern.compile("(?<!设成|设个|设一条)交办|设过|已经设|还在|删|改一下|先别|吧[。！!]?$"
+            + "|\\b(?:already|existing|that one|is that)\\b", Pattern.CASE_INSENSITIVE);
 
     /** 整句里引起来的内容（案件名、引用的话）不参与判断。 */
     private static final Pattern QUOTED = Pattern.compile(
@@ -158,6 +170,44 @@ final class StandingClock {
         return s.substring(0, 1).toUpperCase(Locale.ROOT) + s.substring(1);
     }
 
+    /**
+     * 给了交办提示、这一轮却没有出确认卡时，程序接在回答末尾给律师看的一句：没有设成，怎样说就能设。
+     * 只管本类认出来的说法；旧规则（新文件、动词式重复、日期临近）给的提示不加，返回空串，免得接在普通法律回答后面。
+     */
+    static String notSetNotice(String text) {
+        Reading r = read(text);
+        Scan s = scan(text);
+        if (s == null || EXISTING.matcher(QUOTED.matcher(text).replaceAll("").replaceAll("(?<!\\w)\\s+|\\s+(?!\\w)", "")).find()) return "";
+        if (r != null) {
+            String zh = r.dayOfWeek() == null ? "每天" : "每周" + ZH_DAYS.charAt(r.dayOfWeek() - 1);
+            String en = r.dayOfWeek() == null ? "every day" : "every " + capital(EN_DAY.split("\\|")[r.dayOfWeek() - 1]);
+            return r.time() == null
+                    ? LangText.of("\n\n这次还没有设成定时。想让我" + zh + "自动做，回一句“设成交办，" + zh + "”，再写上几点（上午还是下午）。",
+                            "\n\nNothing was set to repeat this time. To have me do it " + en + ", reply \"Make it a standing instruction, " + en + "\" and add the time (am or pm).")
+                    : LangText.of("\n\n这次还没有设成定时。想让我" + zh + " " + r.time() + " 自动做，回一句“设成交办，" + zh + " " + r.time() + "”就行。",
+                            "\n\nNothing was set to repeat this time. To have me do it " + en + " at " + r.time() + ", reply \"Make it a standing instruction, " + en + " at " + r.time() + "\".");
+        }
+        return LangText.of("\n\n这次还没有设成定时。目前只能设“每天”或“每周某一天”的一个时间；选好后回一句“设成交办”，写明哪一种、几点。",
+                "\n\nNothing was set to repeat this time. Right now only one time every day, or one time on one day each week, can be set; reply \"Make it a standing instruction\" with the one you want and the time.");
+    }
+
+    private static final String STOP_ZH = "取消|停掉|停止|关掉|删掉|暂停", NO_ZH = STOP_ZH + "|不用|不要|不必|无需|不需要|别(?![的人处家])", NO_EN = "\\b(?:stop|cancel|delete|pause|don't|do not|no longer|no need)\\b";
+    private static final Pattern REFUSAL = Pattern.compile("(?:" + NO_ZH + ")再?算?|" + NO_EN);
+    /** 直接说停、说不要某条定时的：取消每天 9:00 的提醒、那条交办停掉、cancel the daily 9:00 reminder。 */
+    private static final Pattern STOPS_ONE = Pattern.compile("(?:(?:" + NO_ZH + ")[^" + ZH_CUT + "]{0,12}(?:定时(?:任务)?|交办)|(?:" + STOP_ZH + ")[^" + ZH_CUT + "]{0,12}提醒)(?=$|[了吧" + ZH_CUT + "])"
+            + "|(?:" + STOP_ZH + ")[^" + ZH_CUT + "]{0,12}每[^" + ZH_CUT + "]{0,8}\\d{1,2}[:点]|(?:定时(?:任务)?|交办|的提醒)(?:都|也|先|就|帮我){0,2}(?:" + STOP_ZH + "|不用了|不要了)|" + NO_EN
+            + "[^,.;!?\\n]{0,40}\\b(?:(?:recurring|scheduled|standing) (?:tasks?|instructions?|reminders?)|(?:daily|weekly|every|each)\\b[^,.;!?\\n]{0,20}\\d)");
+
+    /** 见 {@link StandingRequest#unclearNotice}。粘贴的长文、问句、点确认卡的回答不管。 */
+    static String unclearNotice(String text) {
+        if (text == null || text.length() > StandingRequest.MAX_TYPED_LENGTH || text.stripLeading().startsWith("<ask_user_answer")) return "";
+        String t = QUOTED.matcher(text.toLowerCase(Locale.ROOT).replace('\u2019', '\'')).replaceAll("§"), s = t.replaceAll("(?<!\\w)\\s+|\\s+(?!\\w)", "");
+        if (!REFUSAL.matcher(s).find() || ZH_QUESTION.matcher(s).find()
+                || !STOPS_ONE.matcher(s).find() && scan(REFUSAL.matcher(t).replaceAll("")) == null) return "";
+        return LangText.of("\n\n这次没有新设定时任务，已有的也没有改动。要新设，请换个说法再说一次；要停用已有的，请到助理的“交办”页操作。",
+                "\n\nNo scheduled task was set up this time, and existing ones were not changed. To set one up, please say it again in other words; to stop an existing one, go to the assistant's Standing Instructions page.");
+    }
+
     /** kinds：D 每天、1–7 每周几、X 一周多天、O 工作日、M 每月；times：HH:mm，读不准的记 ?钟点；rest：去掉时间之后的原句。 */
     private record Scan(boolean zh, Set<String> kinds, Set<String> times, String rest) {
         /** 交办工具设不了的那种频率（O / M / X）；设得了或说法不止一种时为空串。 */
@@ -178,7 +228,7 @@ final class StandingClock {
 
     private static Scan scanZh(String s) {
         s = ZH_POLITE_END.matcher(s).replaceAll("");
-        if (ZH_NOT.matcher(s).find() || ZH_QUESTION.matcher(s).find() && !ZH_POLITE_START.matcher(s).find()) return null;
+        if (ZH_NOT.matcher(ZH_LIMIT.matcher(s).replaceAll("§")).find() || ZH_QUESTION.matcher(s).find() && !ZH_POLITE_START.matcher(s).find()) return null;
         Set<String> kinds = new HashSet<>(), times = new HashSet<>();
         String marked = ZH_REPEAT.matcher(s).replaceAll(m -> {
             String w = m.group(2);
@@ -206,7 +256,7 @@ final class StandingClock {
     }
 
     private static Scan scanEn(String s) {
-        if (EN_NOT.matcher(s).find() || s.contains("?") && !EN_POLITE_START.matcher(s).find()) return null;
+        if (EN_NOT.matcher(EN_LIMIT.matcher(s).replaceAll("")).find() || s.contains("?") && !EN_POLITE_START.matcher(s).find()) return null;
         for (String sentence : s.split("[;!?\\n]|\\.(?=\\s|$)")) {
             Set<String> kinds = new HashSet<>(), times = new HashSet<>(), dayPart = new HashSet<>();
             String marked = EN_REPEAT.matcher(sentence.strip()).replaceAll(m -> {

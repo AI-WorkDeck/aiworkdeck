@@ -77,7 +77,7 @@ class LocalCoreHttpReadsTest {
         execute("DELETE FROM system_setting");
         var repository = org.mockito.Mockito.mock(com.checkba.repository.SystemSettingRepository.class);
         var controller = new com.checkba.controller.DocumentGeneratorController(
-                new com.checkba.service.document.DocumentGeneratorSettings(new com.checkba.service.SystemSettingService(repository)));
+                new com.checkba.service.document.DocumentGeneratorSettings(new com.checkba.service.SystemSettingService(repository)), null);
         org.mockito.Mockito.when(repository.findByKey("document.generator.enabled")).thenReturn(java.util.Optional.empty());
         assertEquals(controller.getSettings(), json(get(path, null)));
         for (String value : new String[]{"false", "TRUE", "", "invalid", null}) {

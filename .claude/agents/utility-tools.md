@@ -27,14 +27,14 @@ description: 辅助小工具领域。任务涉及浏览器面板、截图/OCR、
 
 - `search-and-tags.md`：全文搜索、索引缓存、标签检索、标签类型。红线：写缓存判据与 `ProjectFileTextExtractor` 一致；逐文件核对权限，不跨请求缓存；全文未完成时明确写出结果不完整；手工标签一律不碰；类型判断只走 `normalizeTagType()`。
 - `staging-and-storage.md`：文件暂存区与额度、文件存储位置、回收站送系统废纸篓。红线：暂存额度在移入时拦截，已有文件一律不动；`folderId` 必须过 `checkFileInProject`；迁移后原目录保留，绝不删；嵌套判断在 `toRealPath()` 之后做；拖放必须回落到 `window.event`；权益失效后自选存储位置照常可读写；迁移完要复查源侧再换指针，否则迁移期间自动保存的文件留在旧目录。
-- `file-preview.md`：文件预览与插入、Office 转 PDF、底稿定位（EvidenceLink `locator`）、PDF 保活与页级操作、图片缩放、音视频播放器。红线：locator 口径不许在前端改，缺字段只打开文件，绝不补默认值凑高亮；带定位绝不自动播放；模板里不出现 `<video>`/`<audio>`；图片滚轮与双击不写回模板；`commons-lang3` 不降到 3.14 以下（现覆盖为 3.18.0）；转换重试不能提前清保存闸；PDF 更新失败不得报成功。
+- `file-preview.md`：文件预览与插入、Office 转 PDF、底稿定位（EvidenceLink `locator`）、PDF 保活与页级操作、图片缩放、音视频播放器。红线：locator 口径不许在前端改，缺字段只打开文件，绝不补默认值凑高亮；带定位绝不自动播放；模板里不出现 `<video>`/`<audio>`；图片滚轮与双击不写回模板；`commons-lang3` 不降到 3.14 以下（现覆盖为 3.18.0）；转换重试不能提前清保存闸；PDF 更新失败不得报成功；新增 `FileTree` 宿主接 `file-export-pdf` 时一并加 `built-in-pdf-export`；生成字幕先过 `ensureAsrNotice`。
 - `archive-preview.md`：压缩包内文件预览与原生拖出。红线：zip/rar/7z 必须在 wpsFileId 兜底之前排除；临时文件不在 dragend 删除；启动失败必须结束本次拖出身份。
 
 **语音与其他面板**
 
 - `speech.md`：朗读面板、即时朗读、Kokoro 模型与离线、洁净版朗读。红线：模型下完必须显式 `ensure('kokoro-service')`；停止或改文后旧任务失效，禁止迟到播放；不能直接拼接多个 RIFF 文件；大陆网络 401 不用 hf_xet 去修。
 - `recording.md`：会议录音、转写、QTA、付费确认、卡死判定、本地 ASR、自动转写与访谈笔录。红线：`projectId` 与 `status='starting'` 同步写入；轨道必须 stop；QTA 原件不上传、不送 ASR；提交付费转写前每次都问，确认框不显示余额；0 或缺字段不许说「没扣费」；卡死判定的锚点不用 `updatedAt`，且在 `refreshLock` 锁内做；`LOCAL` 阶段文案不出现「上传」；「音频 ↔ 转写稿」不另建关联表；重试先查原 `taskId`。
-- `misc-panels.md`：工作记录、下载与插件导出、变量库（已隐藏）、可选软件检测。红线：不再用宿主 window blur 判空闲；客户账号不做工作记录；变量库的休眠件别误删；插件导出等对话框有结果才回复。
+- `misc-panels.md`：工作记录、下载与插件导出、变量库（已隐藏）、可选软件检测。红线：不再用宿主 window blur 判空闲；客户账号不做工作记录；变量库的休眠件别误删；插件导出等对话框有结果才回复；带 `projectId` 的工作记录只收、只给本人能读的项目。
 
 ## preload IPC 通道（desktop/preload/preload.js，window.checkbaDesktop）
 

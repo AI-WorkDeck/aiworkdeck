@@ -142,6 +142,9 @@ export default {
     "versionSaveBusy": "Versiegeschiedenis is bezet; wijzigingen zijn nog niet opgeslagen. Probeer het zo opnieuw.",
     "localVersionSaveBusy": "Versiegeschiedenis is bezet; het opslagresultaat is nog niet bevestigd. Probeer het zo opnieuw.",
     "saveRetryScheduled": "Opslaan mislukt; automatisch opnieuw over {seconds} s",
+    "latestUnsaved": "Je laatste wijzigingen zijn nog niet opgeslagen",
+    "saveUnconfirmed": "Kan niet bevestigen dat je laatste wijzigingen zijn opgeslagen",
+    "calcCellEditing": "Er wordt nog in een cel getypt. Druk op Enter en sla daarna opnieuw op",
     "contentSaveReloadRequired": "Het eerdere opslaan is gestopt. Sla eerst een kopie van uw bewerkingen op en laad het bestand daarna opnieuw.",
     "contentSaveConflict": "Het bestand is elders gewijzigd. Sla eerst een kopie van uw bewerkingen op en open het bestand daarna opnieuw.",
     "desktopOnly": "Alleen in de desktop-app"
@@ -1158,5 +1161,15 @@ export default {
     "PicturewithCaption": "Afbeelding met bijschrift",
     "TitleandVerticalText": "Titel en verticale tekst",
     "VerticalTitleandText": "Verticale titel en tekst",
+  },
+  "noEditorTitle": "Geen webeditor gevonden. Voorlopig alleen voorbeeldweergave.",
+  "noEditorNoPreviewTitle": "Geen webeditor gevonden. Dit bestandstype kan voorlopig niet in de browser worden weergegeven.",
+  "noEditorHow": "Hebt u de browsereditor nooit geïnstalleerd, installeer hem dan met de handleiding hieronder of download de desktop-app om documenten te bewerken. Hebt u hem wel geïnstalleerd, laad deze pagina dan opnieuw en probeer het nog eens.",
+  "noEditorDownload": "Desktop-app downloaden",
+  "noEditorGuide": "Installatiehandleiding",
+  formatReadOnly: {
+    embedded: "Dit bestand bevat een ingesloten bestand dat bij het opslaan hier niet behouden kan blijven. U kunt het hier lezen en in Word of Excel bewerken.",
+    macros: "Dit bestand bevat macro’s en kan hier alleen worden gelezen, niet opgeslagen. Open het in Word, Excel of PowerPoint om het te bewerken.",
+    other: "Dit formaat kan hier alleen worden gelezen, niet opgeslagen. Gebruik eerst Office of WPS om het op te slaan als .docx, .xlsx of .pptx om het te bewerken.",
   },
 }

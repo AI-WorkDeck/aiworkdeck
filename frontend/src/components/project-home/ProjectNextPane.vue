@@ -8,6 +8,8 @@
   规则（谁当主角、给哪些按钮、切几行、时间怎么说）全在 overviewNext.js；数据读 projectOverviewStore 与
   taskStore，与左栏 ProjectHomePane 共用，不各取一遍。组件自己不跳页、不开弹窗，一律 emit 给宿主。
 
+  拖文件进来：能写的案卷整个主列都接（平时不显示投放区，拖到上面才整列高亮）。
+
   权限：canEdit 为假时不出现任何写操作，投放区与拖入导入一并没有；isClient 时没有主角，
   任务只列标题与日期、点不开，不取文件树与对话，任何地方不出现文件名、负责人与对话标题。宿主还没确认身份（accessReady=false）时先不画，
   确认过之后身份重查期间沿用上一次的结论，按钮不闪。
@@ -15,9 +17,10 @@
 <template>
   <!-- 内容到齐之前整块不露面：宿主的底色与原来的空态相同，不先冒出一块空白面板 -->
   <view
-    v-show="ready || refused"
+    v-show="ready || refused || onlyIdentityError"
     class="project-next-pane awd-hairline-scroll"
-    :data-awd-file-drop="dropShown ? '' : null"
+    :class="{ 'is-dropping': dropLit }"
+    :data-awd-file-drop="dropTaken ? '' : null"
     @dragenter="onDragOver"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -25,6 +28,8 @@
   >
     <!-- 打不开这个项目：只有这一句，没有引导、没有按钮 -->
     <view v-if="refused" class="next-column"><text class="next-nothing next-refused" role="status">{{ $t('projects.next.cannotOpen') }}</text></view>
+    <!-- 客户的首屏本来没有主列；此刻是还不知道他是谁，只给「重试」，不把任务先画出来 -->
+    <view v-else-if="onlyIdentityError" class="next-column"><AwdInlineError :error="shownError" :message-text="loadErrorText(shownError, tr)" @action="retry" /></view>
     <view v-else class="next-column">
       <!-- 主角 -->
       <view v-if="hero && hero.kind !== 'empty'" class="next-hero" :data-hero="hero.kind">
@@ -86,7 +91,7 @@
       </view>
       </Transition>
 
-      <AwdInlineError v-if="settled && shownError" :error="shownError" :message-text="loadErrorText(shownError, tr)" @action="refresh" />
+      <AwdInlineError v-if="settled && shownError" :error="shownError" :message-text="loadErrorText(shownError, tr)" @action="retry" />
 
       <!-- 空项目 -->
       <template v-if="showDropZone">
@@ -209,6 +214,8 @@ const RESERVED = 'reserved'
 /** 没有照他按的做，或只做了一半：说明为什么 */
 const BLOCKED_TEXT = { undo: 'projects.next.undoBlocked', complete: 'projects.next.completeBlocked', kept: 'projects.next.taskKept' }
 const NO_FILES = { recent: [], total: 0, templateFileId: null, rootNames: [] }
+/** 宿主只说没读到；为什么没读到不重要，说「加载失败，请稍后重试」 */
+const IDENTITY_UNREAD = new Error('')
 const NO_CONVERSATIONS = { rows: [], more: false }
 
 export default {
@@ -226,6 +233,8 @@ export default {
      * 这个身份只是上次的记录、这次还没确认：先画任务、文件与按钮，手填的下一步、负责人、对话等确认后再补
      */
     provisional: { type: Boolean, default: false },
+    /** 项目信息或当前用户没读到：别的都读到了也要给「重试」，不然按钮、项目名没有办法回来 */
+    identityFailed: { type: Boolean, default: false },
     /** 左栏的概览面板正开着（它会显示档案读不到） */
     homeOpen: { type: Boolean, default: false },
     /** 宿主的任务弹窗正开着：它没有焦点圈，Tab 能走到底下来，这期间主列一律不收写动作 */
@@ -237,9 +246,10 @@ export default {
   },
   // open-task(task | null=新建)；open-file({fileId})；view-all('files'|'conversations')，任务就地展开；
   // access-refused：后端说我不能改这份案卷，请宿主重新认一次我是谁；
+  // retry：点了错误行的「重试」。项目信息与身份可能同一时刻也没读到，由宿主一起补；
   // ready-change(有没有可见内容)：没有时宿主别收标签栏；
   // import-files(File[]) 在 drop 同步阶段就已捕获；new-document(触发按钮的 DOM，菜单贴着它弹)
-  emits: ['open-task', 'open-file', 'open-conversation', 'view-all', 'new-document', 'choose-files', 'import-files', 'ready-change', 'access-refused'],
+  emits: ['open-task', 'open-file', 'open-conversation', 'view-all', 'new-document', 'choose-files', 'import-files', 'ready-change', 'access-refused', 'retry'],
   data() {
     return {
       now: new Date(),
@@ -319,10 +329,14 @@ export default {
      * 没有到点的任务时一定要说：主角本该可能是手填的下一步，不能拿别的事顶上。
      */
     shownError() {
+      const identity = this.identityFailed ? IDENTITY_UNREAD : null
       if (this.tasksUnread) return this.tasksUnread
-      if (this.rules.isClient) return this.clientUnread
+      if (this.rules.isClient) return this.clientUnread || identity
       const told = this.homeOpen && !this.rules.provisional && !!urgentTask(this.tasks, this.rules, this.now)
-      return (!told && this.partError('profile')) || this.partError('files')
+      return (!told && this.partError('profile')) || this.partError('files') || identity
+    },
+    onlyIdentityError() {
+      return this.identityFailed && this.rules.isClient && !this.homeOpen
     },
     /** 客户（或身份读不到、先按客户处理的人）平时不拿错误打扰他；但一样都没读到时要说，不能说成「还没有内容」 */
     clientUnread() {
@@ -465,9 +479,17 @@ export default {
       return this.settled && !this.rules.canEdit && !this.loadError && !this.shownError && (!this.hero || this.hero.kind === 'empty')
         && !this.taskList.rows.length && !this.files.recent.length && !this.showConversations
     },
-    /** 投放区露着：App.vue 据此不把拖进来的文件夹当成「打开为项目」，导入进行中也一样 */
+    /** 投放区露着 */
     dropShown() {
-      return !this.refused && (this.showDropZone || this.showDropStrip || (this.importing && this.rules.canEdit))
+      return this.showDropZone || this.showDropStrip
+    },
+    /** 拖进来的文件归主列：App.vue 据此不把文件夹当成「打开为项目」，导入进行中也一样 */
+    dropTaken() {
+      return !this.refused && this.rules.canEdit
+    },
+    /** 整列高亮：正拖着文件停在上面；没有投放区可亮时，导入进行中也亮着 */
+    dropLit() {
+      return this.dropTaken && (this.dropActive || (this.importing && !this.dropShown))
     },
   },
   watch: {
@@ -590,6 +612,10 @@ export default {
     partError(name) {
       const part = this.rules.isClient ? null : overviewPart(this.projectId, name)
       return part && part.error && !part.data ? part.error : null
+    },
+    retry() {
+      this.$emit('retry')
+      this.refresh()
     },
     /** 宿主显式刷新（页面重新可见） */
     refresh() {
@@ -923,9 +949,14 @@ export default {
     },
 
     // ---- 拖文件进来：与资源管理器同一条导入链路（utils/fileTreeExternalDrop.js） ----
+    /** 拖的是不是文件。整列都接，所以比资源管理器严：只带网址的（网页链接）不算，路过时不亮 */
+    carriesFiles(dt) {
+      return isExternalFileDrag(dt) && ([...(dt.types || [])].includes('Files')
+        || [...(dt.items || [])].some((item) => item && item.kind === 'file'))
+    },
     onDragOver(e) {
       const dt = nativeDataTransfer(e)
-      if (!this.dropShown || !isExternalFileDrag(dt)) return
+      if (!this.dropTaken || !this.carriesFiles(dt)) return
       if (e.preventDefault) e.preventDefault()
       try { dt.dropEffect = this.importing ? 'none' : 'copy' } catch (_) { /* 只读的 DataTransfer */ }
       this.dropActive = !this.importing
@@ -940,7 +971,7 @@ export default {
     onDrop(e) {
       const dt = nativeDataTransfer(e)
       this.dropActive = false
-      if (!this.dropShown || !isExternalFileDrag(dt)) return
+      if (!this.dropTaken || !this.carriesFiles(dt)) return
       if (e.preventDefault) e.preventDefault()
       if (!claimExternalDrop(nativeEvent(e))) return
       if (this.importing) return // 上一批还在导入：这次不收，也不让它落到别处

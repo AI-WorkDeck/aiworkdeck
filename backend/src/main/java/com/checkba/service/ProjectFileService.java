@@ -311,14 +311,17 @@ public class ProjectFileService {
 
     /** 新建文件遇到同名时的处置策略。 */
     public enum ConflictPolicy {
-        /** 同名直接抛异常（既有行为，前端 REST 路径走这条，不改语义）。 */
+        /**
+         * 同名文件在用时抛异常（前端 REST 路径走这条）。名字只被旧内容占着（回收站里的，或磁盘上没登记的）时
+         * 自动加 "(n)"，旧内容不动；调用方给了 filePath 的是登记那个位置已有的文件，不改名。
+         */
         FAIL,
         /** 同名自动改名 "name (n).ext" 直到不冲突（后端内部落盘调用点，如导出/OCR 批量保存）。 */
         RENAME
     }
 
     /**
-     * 创建文件（同名报错，既有行为不变）
+     * 创建文件（同名文件在用时报错，见 {@link ConflictPolicy#FAIL}）；返回的名字可能带编号，以返回值为准
      */
     @Transactional
     public ProjectFile createFile(Long projectId, Long parentId, String name, String fileType,
@@ -327,7 +330,7 @@ public class ProjectFileService {
     }
 
     /**
-     * 创建文件，可选同名冲突策略：FAIL（默认，同名报错）或 RENAME（自动加 "(n)" 直到不冲突）。
+     * 创建文件，可选同名冲突策略：FAIL（默认，同名文件在用时报错）或 RENAME（自动加 "(n)" 直到不冲突）。
      */
     @Transactional
     public ProjectFile createFile(Long projectId, Long parentId, String name, String fileType,
@@ -345,9 +348,65 @@ public class ProjectFileService {
     @Transactional
     public ProjectFile createFileWithContent(Long projectId, Long parentId, String name, String fileType, Long userId,
                                              ConflictPolicy policy, byte[] content, String metaJson) {
+        return createFileWithContent(projectId, parentId, name, fileType, userId, policy, content, metaJson, null);
+    }
+
+    /** 同上，另带调用方的 wpsFileId（AI 导出的 Word 用）。 */
+    @Transactional
+    public ProjectFile createFileWithContent(Long projectId, Long parentId, String name, String fileType, Long userId,
+                                             ConflictPolicy policy, byte[] content, String metaJson, String wpsFileId) {
         if (content == null) throw new IllegalArgumentException("content must not be null");
-        return createFileInternal(projectId, parentId, name, fileType, (long) content.length, null, null, userId, policy,
+        return createFileInternal(projectId, parentId, name, fileType, (long) content.length, null, wpsFileId, userId, policy,
                 content, metaJson);
+    }
+
+    /** 登记一份已经写在 filePath 上的文件；metaJson 与文件行同一次保存（手机影像、跨设备投送落盘用）。 */
+    @Transactional
+    public ProjectFile registerFile(Long projectId, Long parentId, String name, String fileType, Long fileSize,
+                                    String filePath, String metaJson, Long userId) {
+        if (!StringUtils.hasText(filePath)) throw new IllegalArgumentException("filePath must not be blank");
+        return createFileInternal(projectId, parentId, name, fileType, fileSize, filePath, null, userId,
+                ConflictPolicy.FAIL, null, metaJson);
+    }
+
+    /** 项目里登记过的全部文件，含回收站里的，不含文件夹。 */
+    public List<ProjectFile> filesIncludingRecycled(Long projectId) {
+        return projectFileRepository.findByProjectId(projectId).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+    }
+
+    /** 给已登记的文件（含回收站里的）补一项元数据，其余内容不变；已有这一项，或原元数据不是 JSON 对象时不动。 */
+    @Transactional
+    public void addMetaValue(Long fileId, String key, String value) {
+        ProjectFile file = projectFileRepository.findById(fileId).orElseThrow();
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+            com.fasterxml.jackson.databind.JsonNode meta = StringUtils.hasText(file.getMetaJson())
+                    ? json.readTree(file.getMetaJson()) : json.createObjectNode();
+            if (!(meta instanceof com.fasterxml.jackson.databind.node.ObjectNode object) || object.has(key)) return;
+            file.setMetaJson(json.writeValueAsString(object.put(key, value)));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            log.warn("文件 {} 的元数据无法解析，不补写 {}", fileId, key);
+            return;
+        }
+        projectFileRepository.save(file);
+    }
+
+    /**
+     * write_file：同名已登记就就地覆盖内容，否则一次建好带内容的文件。两条路都先查空间再写盘；
+     * 失败时整笔回滚，不留没有登记的文件。磁盘上有同名但没有登记的文件时换个序号，不碰那一份。
+     */
+    @Transactional
+    public ProjectFile writeFileContent(Long projectId, Long parentId, String name, String fileType, byte[] content,
+                                        Long userId) {
+        parentId = resolveParentId(projectId, parentId);
+        Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
+                projectId, parentId, name.trim());
+        if (existing.isPresent()) {
+            requireManagedFile(existing.get());
+            return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
+        }
+        return createFileWithContent(projectId, parentId, name, fileType, userId, ConflictPolicy.RENAME, content, null);
     }
 
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
@@ -364,10 +423,14 @@ public class ProjectFileService {
             throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
         }
 
+        // 先查空间再定名：官方云在这里取得所有者锁，两个同名新建排队，后来的看得到先来的名字与磁盘文件
+        if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, fileSize == null ? 0 : fileSize);
+
         String finalName = name.trim();
         if (policy == ConflictPolicy.RENAME) {
             finalName = resolveConflictingName(projectId, parentId, finalName);
-        } else if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, finalName, -1L)) {
+        } else if (!StringUtils.hasText(filePath) && !claimPath(buildPhysicalPath(projectId, parentId, finalName))
+                || projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, finalName, -1L)) {
             // 检查同名文件是否存在（与 RENAME 对称：按 trim 后的名字查，落库的也是 trim 后的名字）
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
         }
@@ -376,8 +439,11 @@ public class ProjectFileService {
                 && diskNameUsedByLiveRow(projectId, parentId, finalName, null)) {
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
         }
-
-        if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, fileSize == null ? 0 : fileSize);
+        // 名字只被旧内容占着：加编号另放，旧内容不动
+        if (policy == ConflictPolicy.FAIL && !StringUtils.hasText(filePath)
+                && nameHeldByOldContent(projectId, parentId, finalName)) {
+            finalName = resolveConflictingName(projectId, parentId, finalName);
+        }
 
         // 获取当前父文件夹下的最大排序序号（单条聚合查询，见 ProjectFileRepository.maxSortOrder）
         Integer maxSortOrder = projectFileRepository.maxSortOrder(projectId, parentId);
@@ -409,8 +475,10 @@ public class ProjectFileService {
         // 于是读路径也被迫保留那个副作用，任何一份正文丢失的文档都会被静默读成空白模板。
         // 建与读拆开后，这里明确表达「创建」，load() 得以回归纯读（文件不存在就报错）。
         boolean officialCloud = cloudStorageQuota != null && cloudStorageQuota.isEnabled();
-        boolean existedBeforeTemplate = officialCloud && storageServiceFactory.getStorageService().exists(filePath);
-        if (officialCloud && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath);
+        // 带内容建文件在自托管与桌面也清理：提交失败时不留没有登记的文件。原先就在的文件一律不删。
+        boolean cleansUp = officialCloud || content != null && cloudStorageQuota != null;
+        boolean existedBeforeTemplate = cleansUp && storageServiceFactory.getStorageService().exists(filePath);
+        if (cleansUp && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath, content);
         try {
             if (content != null) {
                 storageServiceFactory.getStorageService().save(filePath, new java.io.ByteArrayInputStream(content));
@@ -427,7 +495,8 @@ public class ProjectFileService {
                 throw e;
             }
             // 带内容建文件（交办结果）写不进去就整笔回滚：不留一行没有文件的记录
-            if (content != null) throw new IllegalStateException("文件写入失败: " + e.getMessage(), e);
+            if (content != null) throw new IllegalStateException(
+                    LangText.of("文件写入失败: ", "Failed to write file: ") + e.getMessage(), e);
             log.warn("物理文件创建失败（首次保存时会重新写入）: {}", LogSafe.chars(filePath), e);
         }
 
@@ -486,6 +555,8 @@ public class ProjectFileService {
         if (transactional) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
+                        /** 清理排在释放路径占用之前，见 claimPath。 */
+                        @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                         @Override public void afterCommit() {
                             // afterCommit 仍绑定已提交的 EntityManager；工作段写入必须另开事务。
                             try {
@@ -911,7 +982,7 @@ public class ProjectFileService {
      * </ul>
      */
     private String resolveConflictingName(Long projectId, Long parentId, String name) {
-        if (!conflictingNameTaken(projectId, parentId, name)) {
+        if (claimPath(buildPhysicalPath(projectId, parentId, name)) && !conflictingNameTaken(projectId, parentId, name)) {
             return name;
         }
         String base = name;
@@ -923,7 +994,7 @@ public class ProjectFileService {
         }
         for (int i = 1; i <= 1000; i++) {
             String candidate = base + " (" + i + ")" + ext;
-            if (!conflictingNameTaken(projectId, parentId, candidate)) {
+            if (claimPath(buildPhysicalPath(projectId, parentId, candidate)) && !conflictingNameTaken(projectId, parentId, candidate)) {
                 return candidate;
             }
         }
@@ -946,6 +1017,13 @@ public class ProjectFileService {
         parentId = resolveParentId(projectId, parentId);
         String free = resolveConflictingName(projectId, parentId, name.trim());
         return new NewFilePlace(free, buildPhysicalPath(projectId, parentId, free));
+    }
+
+    /** 新建的文件会不会落在旧内容身上：同一文件夹的回收站里有同名的，或磁盘上那个位置已经有东西。要在排除在用的同名文件之后问。 */
+    private boolean nameHeldByOldContent(Long projectId, Long parentId, String name) {
+        return storageServiceFactory.getStorageService().exists(buildPhysicalPath(projectId, parentId, name))
+                || getAllChildrenIncludingDeleted(projectId, parentId).stream()
+                        .anyMatch(r -> Boolean.TRUE.equals(r.getIsDeleted()) && name.equals(r.getName()));
     }
 
     private boolean conflictingNameTaken(Long projectId, Long parentId, String candidate) {
@@ -1050,7 +1128,8 @@ public class ProjectFileService {
         // 检查同名文件是否存在。必须用补完后缀的最终名字来查——用户只填主名时后缀会被自动补回，
         // 拿裸名字查重会放过与既有同后缀文件的碰撞，物理路径又由名字派生，会覆盖掉对方的内容。
         if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(
-                file.getProjectId(), file.getParentId(), finalNewName, fileId)) {
+                file.getProjectId(), file.getParentId(), finalNewName, fileId)
+                || placeHeldByOldContent(file, file.getParentId(), finalNewName)) {
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件/文件夹: ", "A file or folder with this name already exists: ") + finalNewName);
         }
 
@@ -1411,6 +1490,53 @@ public class ProjectFileService {
                 });
     }
 
+    /**
+     * 把 file 移动或改名到这个位置，会不会占掉旧内容的名字：同名的在回收站里，或磁盘上已经有一份没登记的。
+     * file 自己现在的位置不算。要在改动 file 之前问。
+     */
+    private boolean placeHeldByOldContent(ProjectFile file, Long parentId, String name) {
+        Long projectId = file.getProjectId();
+        boolean samePlace = Objects.equals(file.getParentId(), parentId) && name.equals(file.getName());
+        if (!samePlace && getAllChildrenIncludingDeleted(projectId, parentId).stream()
+                .anyMatch(r -> Boolean.TRUE.equals(r.getIsDeleted()) && name.equals(r.getName()))) {
+            return true;
+        }
+        String path = buildPhysicalPath(projectId, parentId, name);
+        if (!Boolean.TRUE.equals(file.getIsFolder())) return heldByAnotherFile(path, file.getFilePath());
+        if (samePlace) return false;
+        if (localFolderDir(projectId, parentId, name) != null) {
+            return heldByAnotherFile(path, buildPhysicalPath(projectId, file.getParentId(), file.getName()));
+        }
+        // 托管项目的目录可以是移走后留下的空壳，或装着改过名的文件夹里的文件：只看里面的文件会不会撞上旧文件
+        return childrenHeldByOldContent(file, path);
+    }
+
+    /** 托管项目：文件夹落到 folderPath 后，里面有没有文件会撞上一份不在用的旧文件。撞上在用的不算，那一份会留在原处。 */
+    private boolean childrenHeldByOldContent(ProjectFile folder, String folderPath) {
+        for (ProjectFile child : projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(folder.getProjectId(), folder.getId())) {
+            String path = folderPath + "/" + child.getName();
+            if (Boolean.TRUE.equals(child.getIsFolder())
+                    ? childrenHeldByOldContent(child, path)
+                    : heldByAnotherFile(path, child.getFilePath()) && !usedByLiveFile(folder.getProjectId(), path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean usedByLiveFile(Long projectId, String path) {
+        return projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
+                .map(ProjectFile::getFilePath)
+                .anyMatch(other -> other != null && foldPath(path).equals(foldPath(other))
+                        && storageServiceFactory.getStorageService().isSameFile(path, other));
+    }
+
+    /** path 上已经有东西，而且不是 ownPath 那一份自己。 */
+    private boolean heldByAnotherFile(String path, String ownPath) {
+        var storage = storageServiceFactory.getStorageService();
+        return StringUtils.hasText(ownPath) && storage.exists(path) && !storage.isSameFile(path, ownPath);
+    }
+
     /** 往这个位置写会不会落在另一份在用的文件身上。完全同名的那条登记不算：调用方把它当作更新同一份。 */
     public boolean nameHeldByAnotherLiveFile(Long projectId, Long parentId, String name) {
         Long parent = parentId == null || parentId == 0L ? null : parentId;
@@ -1524,7 +1650,8 @@ public class ProjectFileService {
         boolean changesFolder = !Objects.equals(file.getParentId(), targetParentId);
         if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(
                 file.getProjectId(), targetParentId, file.getName(), fileId)
-                || changesFolder && diskNameUsedByLiveRow(file.getProjectId(), targetParentId, file.getName(), fileId)) {
+                || changesFolder && (diskNameUsedByLiveRow(file.getProjectId(), targetParentId, file.getName(), fileId)
+                || placeHeldByOldContent(file, targetParentId, file.getName()))) {
             throw new IllegalArgumentException(LangText.of("目标文件夹下已存在同名文件/文件夹: ", "A file or folder with this name already exists in the target folder: ") + file.getName());
         }
 
@@ -1653,9 +1780,10 @@ public class ProjectFileService {
     }
 
     private ProjectFile moveSingleFileWithPhysical(ProjectFile file, String oldFilePath, Long oldParentId) {
-        // 文件的实际位置可以和文件夹名不一致（托管项目的文件夹改名不动磁盘）：按名字算出的位置被另一份在用文件占着时只更新登记
+        // 文件的实际位置可以和文件夹名不一致（托管项目的文件夹改名不动磁盘）：按名字算出的位置被另一份文件占着时只更新登记
         if (StringUtils.hasText(oldFilePath)
-                && !diskNameUsedByLiveRow(file.getProjectId(), file.getParentId(), file.getName(), file.getId())) {
+                && !diskNameUsedByLiveRow(file.getProjectId(), file.getParentId(), file.getName(), file.getId())
+                && !heldByAnotherFile(buildPhysicalPath(file.getProjectId(), file.getParentId(), file.getName()), oldFilePath)) {
             String newFilePath = buildPhysicalPath(file.getProjectId(), file.getParentId(), file.getName());
             file.setFilePath(newFilePath);
             try {
@@ -1687,7 +1815,8 @@ public class ProjectFileService {
             String newPath = buildPhysicalPath(child.getProjectId(), child.getParentId(), child.getName());
             if (oldPath.equals(newPath)) continue;
             // 那个位置是另一份文件：这一份留在原处，登记不变
-            if (diskNameUsedByLiveRow(child.getProjectId(), child.getParentId(), child.getName(), child.getId())) continue;
+            if (diskNameUsedByLiveRow(child.getProjectId(), child.getParentId(), child.getName(), child.getId())
+                    || heldByAnotherFile(newPath, oldPath)) continue;
             try {
                 movePhysicalFile(oldPath, newPath);
                 child.setFilePath(newPath);
@@ -1708,7 +1837,7 @@ public class ProjectFileService {
             if (Objects.equals(source.getParentId(), targetParentId)) {
                 desiredName = LangText.of("【副本】", "Copy of ") + desiredName;
             }
-            String newFolderName = resolveUniqueName(projectId, targetParentId, desiredName);
+            String newFolderName = resolveConflictingName(projectId, targetParentId, desiredName.trim());
             ProjectFile newFolder = new ProjectFile();
             newFolder.setProjectId(projectId);
             newFolder.setParentId(targetParentId);
@@ -1737,7 +1866,7 @@ public class ProjectFileService {
         if (Objects.equals(source.getParentId(), targetParentId)) {
             desiredName = LangText.of("【副本】", "Copy of ") + desiredName;
         }
-        String newName = resolveUniqueName(projectId, targetParentId, desiredName);
+        String newName = resolveConflictingName(projectId, targetParentId, desiredName.trim());
         ProjectFile newFile = new ProjectFile();
         newFile.setProjectId(projectId);
         newFile.setParentId(targetParentId);
@@ -1757,7 +1886,7 @@ public class ProjectFileService {
         // copy physical
         if (StringUtils.hasText(source.getFilePath())) {
             boolean officialCloud = cloudStorageQuota != null && cloudStorageQuota.isEnabled();
-            if (officialCloud) removeNewCloudFileOnRollback(projectId, newPath);
+            if (officialCloud) removeNewCloudFileOnRollback(projectId, newPath, null);
             try {
                 copyPhysicalFile(source.getFilePath(), newPath);
             } catch (Exception e) {
@@ -1768,39 +1897,98 @@ public class ProjectFileService {
         return saved;
     }
 
-    private void removeNewCloudFileOnRollback(Long projectId, String path) {
+    /** 正在被某个未结束的事务使用的新文件路径（归一后的键）→ 占用它的事务。 */
+    private final java.util.concurrent.ConcurrentMap<String, PathClaims> pathClaims = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 新建文件先占住存储路径，再查登记与磁盘，占到事务结束（含回滚清理）为止。返回 false = 另一个还没提交的事务正在用它，
+     * 登记里查不到，按「名字已被占用」处理；不等待，所以不会与数据库锁、版本锁互相等死，也不占着连接排队。
+     * 官方云由所有者行锁排队，不走这里。只在本进程内有效：自托管与桌面都是一个后端进程、文件在本机磁盘。
+     */
+    private boolean claimPath(String path) {
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()
+                || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return true;
+        PathClaims mine = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
+        if (mine == null) {
+            mine = new PathClaims();
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(mine);
+            mine.resume();
+        }
+        // 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变
+        String key = java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+        PathClaims holder = pathClaims.putIfAbsent(key, mine);
+        if (holder == null) mine.keys.add(key);
+        return holder == null || holder == mine;
+    }
+
+    /** 一个事务占住的路径。嵌套的新事务是另一个占用者，所以挂起时要解绑。 */
+    private final class PathClaims implements org.springframework.transaction.support.TransactionSynchronization {
+        private final List<String> keys = new ArrayList<>();
+
+        @Override public void resume() {
+            org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(ProjectFileService.this, this);
+        }
+        @Override public void suspend() {
+            org.springframework.transaction.support.TransactionSynchronizationManager.unbindResourceIfPossible(ProjectFileService.this);
+        }
+        @Override public void afterCompletion(int status) {
+            suspend();
+            keys.forEach(key -> pathClaims.remove(key, this));
+        }
+    }
+
+    /**
+     * 回滚时删掉本次新写的文件。written 非空时，磁盘内容还等于它才删：自托管与桌面上用户可能已用自己的文件换掉它。
+     * 别的新建不会用到同一路径（见 {@link #claimPath}）。null = 官方云的模板与复制，全程持有所有者锁。
+     */
+    private void removeNewCloudFileOnRollback(Long projectId, String path, byte[] written) {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return;
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                 new org.springframework.transaction.support.TransactionSynchronization() {
+                    /** 排在释放路径占用之前。 */
+                    @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                     @Override public void afterCompletion(int status) {
                         if (status == STATUS_COMMITTED) return;
-                        try { cloudStorageQuota.removeRolledBackFile(projectId, path); }
+                        try {
+                            if (written != null && !contentEquals(path, written)) return;
+                            cloudStorageQuota.removeRolledBackFile(projectId, path);
+                        }
                         catch (Exception e) { log.error("Cloud rollback could not remove new file: {}", LogSafe.chars(path), e); }
                     }
                 });
     }
 
-    private String resolveUniqueName(Long projectId, Long parentId, String desiredName) {
-        if (!StringUtils.hasText(desiredName)) return desiredName;
-        String base = desiredName.trim();
-        String ext = "";
-        int dot = base.lastIndexOf('.');
-        if (dot > 0 && dot < base.length() - 1) {
-            ext = base.substring(dot);
-            base = base.substring(0, dot);
+    /** 覆盖前的内容；不在事务里（没有回滚可言）或原先没有文件时为 null。 */
+    private byte[] bytesToRestore(String key) {
+        var storage = storageServiceFactory.getStorageService();
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()
+                || !storage.exists(key)) return null;
+        try (var in = storage.load(key).getInputStream()) {
+            return in.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
-        String candidate = base + ext;
-        int i = 1;
-        while (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, candidate, -1L)
-                || diskNameUsedByLiveRow(projectId, parentId, candidate, null)) {
-            candidate = base + " (" + i + ")" + ext;
-            i++;
-            if (i > 1000) {
-                candidate = base + "-" + UUID.randomUUID() + ext;
-                break;
-            }
-        }
-        return candidate;
+    }
+
+    /** 覆盖后事务回滚：把原内容写回去，免得登记说没改、磁盘上却已经改了。期间被别人再写过就不动。 */
+    private void restoreContentOnRollback(String key, byte[] before, byte[] written) {
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCompletion(int status) {
+                        if (status != STATUS_ROLLED_BACK) return;
+                        try {
+                            if (contentEquals(key, written))
+                                storageServiceFactory.getStorageService().save(key, new java.io.ByteArrayInputStream(before));
+                        } catch (Exception e) { log.error("Rollback could not restore the previous content: {}", LogSafe.chars(key), LogSafe.trace(e)); }
+                    }
+                });
+    }
+
+    /** 磁盘上现在的内容是否就是 written；文件不在时为 false。 */
+    private boolean contentEquals(String key, byte[] written) throws java.io.IOException {
+        var storage = storageServiceFactory.getStorageService();
+        if (!storage.exists(key)) return false;
+        try (var in = storage.load(key).getInputStream()) { return java.util.Arrays.equals(in.readAllBytes(), written); }
     }
 
     public String generateWpsFileId(Long projectId) {
@@ -2093,7 +2281,9 @@ public class ProjectFileService {
             cloudStorageQuota.requireFileCapacity(file, bytes.length, false);
             key = StringUtils.hasText(file.getFilePath()) ? file.getFilePath() : file.getWpsFileId();
         }
+        byte[] before = bytesToRestore(key);
         storageServiceFactory.getStorageService().save(key, new java.io.ByteArrayInputStream(bytes));
+        if (before != null) restoreContentOnRollback(key, before, bytes);
         file.setFileSize((long) bytes.length);
         file.setUpdatedAt(LocalDateTime.now());
         ProjectFile saved = projectFileRepository.save(file);
@@ -2275,6 +2465,10 @@ public class ProjectFileService {
             // 创建新文件
             if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId,
                     content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+            // 名字只被旧内容占着：加编号另放，旧内容不动
+            if (nameHeldByOldContent(projectId, convFolder.getId(), finalName)) {
+                finalName = resolveConflictingName(projectId, convFolder.getId(), finalName);
+            }
             String logicalPath = "AI Assistant Files/" + convFolder.getName() + "/" + finalName;
             String physicalPath = buildPhysicalPath(projectId, convFolder.getId(), finalName);
             
@@ -2521,6 +2715,9 @@ public class ProjectFileService {
         String ext = dot > 0 ? name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
         if (ext.length() > 32) ext = ext.substring(0, 32);
         String target = requireProjectScopedPath(projectId, buildPhysicalPath(projectId, parentId, name));
+        if (!claimPath(target)) {
+            throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + name);
+        }
         String staging = "projects/" + projectId + "/.awd/archive-" + UUID.randomUUID() + ".tmp";
         var storage = storageServiceFactory.getStorageService();
         boolean[] published = {false};
@@ -2528,6 +2725,8 @@ public class ProjectFileService {
         if (transactional) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
+                        /** 清理排在释放路径占用之前，见 claimPath。 */
+                        @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                         @Override public void afterCommit() {
                             try {
                                 if (transactionManager == null) { signalChange(projectId, userId); return; }
@@ -2631,7 +2830,7 @@ public class ProjectFileService {
         String topFolder = singleTopFolder(pf, bytes);
         String stripPrefix = topFolder == null ? null : topFolder + "/";
         if (topFolder != null) baseName = topFolder;
-        String folderName = resolveUniqueName(projectId, pf.getParentId(), baseName);
+        String folderName = resolveConflictingName(projectId, pf.getParentId(), baseName.trim());
         ProjectFile root = createFolder(projectId, pf.getParentId(), folderName, userId);
 
         // 条目路径 -> 已建文件夹 id 缓存；计数与总量护栏
@@ -2671,7 +2870,7 @@ public class ProjectFileService {
                 }
                 totals[2] += data.length;
                 if (totals[2] > MAX_EXTRACT_TOTAL) throw new IllegalArgumentException(LangText.of("解压后总量超过上限", "Extracted size exceeds the limit"));
-                String fileName = resolveUniqueName(projectId, parentId, segs[segs.length - 1]);
+                String fileName = resolveConflictingName(projectId, parentId, segs[segs.length - 1].trim());
                 String ext = "";
                 int d2 = fileName.lastIndexOf('.');
                 if (d2 > 0 && d2 < fileName.length() - 1) ext = fileName.substring(d2 + 1).toLowerCase();

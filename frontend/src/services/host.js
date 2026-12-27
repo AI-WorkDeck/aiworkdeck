@@ -46,15 +46,78 @@ function webEditorDescriptor() {
 // Web 态编辑器是否真的部署了。桌面版引擎随包走、必然存在，Web 版却取决于运维
 // 有没有把 frontend/dist/zetaoffice 放到站点下（dev server 上就没有）。
 // 不探测的话，宿主会照常挂 iframe，然后停在「正在启动文档引擎」直到超时——
-// 用户看到的是卡死而不是「这里没有编辑器」。探一次、缓存结果。
+// 用户看到的是卡死而不是「这里没有编辑器」。
+//
+// 结论分三种（dev-board#1940）：
+// - 装了：缓存；
+// - 没装（404、410，或 dev server / SPA 回退给的本应用首页）：isAvailable() 给 false，但这个结论 60 秒后过期、再问就重探——
+//   发布中途的一次 404 或回退页不能让装好了的站点一直被说成没装；
+// - 说不准（5xx、429 等其他状态、认不出是本应用首页的 HTML（登录页、维护页、网关错误页）、断网、超时）：
+//   isAvailable() 以 reject 表达、不缓存，下次重探。调用方据此不显示「没装」。
+// 已知限制：站点挂在子路径（如 /workdeck/）下时，这里与 webEditorDescriptor 仍按根路径 /zetaoffice/ 找。
+const PROBE_TIMEOUT_MS = 8000
+const MISSING_TTL_MS = 60000
 let webEditorProbe = null
+let webEditorMissingAt = 0
 function probeWebEditor() {
+  if (webEditorProbe && webEditorMissingAt && Date.now() - webEditorMissingAt >= MISSING_TTL_MS) webEditorProbe = null
   if (!webEditorProbe) {
-    webEditorProbe = fetch(webEditorDescriptor().url, { method: 'HEAD' })
-      .then((r) => r.ok)
-      .catch(() => false)
+    webEditorMissingAt = 0
+    webEditorProbe = checkWebEditor().then((ok) => {
+      if (!ok) webEditorMissingAt = Date.now()
+      return ok
+    }, (err) => {
+      webEditorProbe = null
+      throw err
+    })
   }
   return webEditorProbe
+}
+
+// 画布 id 的写法要宽容：HTML 压缩器可能写成 id=qtcanvas、id='qtcanvas' 或 id = "qtcanvas"
+const QTCANVAS_MARKER = /\sid\s*=\s*["']?qtcanvas(?![\w-])/i
+// 本应用自己的首页（frontend/index.html）：Vue 的挂载点 <div id="app">。dev server 和 SPA 回退对不存在的路径回的就是它
+const APP_SHELL_MARKER = /<div\s[^>]*\bid\s*=\s*["']?app(?![\w-])/i
+const MISSING_STATUS = new Set([404, 410])
+
+// 带超时的 GET：超时连同读 body 一起算；读完（或只要响应头）就 abort，不把整个引擎文件拉下来。
+// 回的是 HTML 时总读 body，用来分辨「本应用首页」和别的页面
+async function probeGet(url, { headers, readBody } = {}) {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS) : null
+  try {
+    const res = await fetch(url, { headers, cache: 'no-store', signal: ctrl?.signal })
+    const type = res.headers.get('content-type') || ''
+    const body = res.ok && (readBody || /text\/html/i.test(type)) ? await res.text() : ''
+    return { status: res.status, ok: res.ok, type, body }
+  } finally {
+    if (timer) clearTimeout(timer)
+    ctrl?.abort()
+  }
+}
+
+function unknownProbe(what, status) {
+  return new Error(`web editor probe inconclusive: ${what} HTTP ${status}`)
+}
+
+// 只看状态码会误判：dev server 和 SPA 回退对不存在的路径一律回 200 + 应用首页
+// （dev-board#1940，浏览器里卡在「启动文档引擎 12%」）。编辑器页要认出画布元素，
+// 引擎文件要在且不是 HTML。引擎用 GET + Range 取 1 字节而不是 HEAD：有的网关只放行 GET。
+// 回的 HTML 只有认得出是本应用首页才算没装，别的 HTML 一律说不准。
+async function checkWebEditor() {
+  const page = await probeGet(webEditorDescriptor().url, { readBody: true })
+  if (MISSING_STATUS.has(page.status)) return false
+  if (!page.ok) throw unknownProbe('editor.html', page.status)
+  if (!QTCANVAS_MARKER.test(page.body)) {
+    if (APP_SHELL_MARKER.test(page.body)) return false
+    throw unknownProbe('editor.html (unrecognised page)', page.status)
+  }
+  const engine = await probeGet(WEB_EDITOR_BASE + 'lowa/soffice.js', { headers: { Range: 'bytes=0-0' } })
+  if (MISSING_STATUS.has(engine.status)) return false
+  if (!engine.ok) throw unknownProbe('soffice.js', engine.status)
+  if (!/text\/html/i.test(engine.type)) return true
+  if (APP_SHELL_MARKER.test(engine.body)) return false
+  throw unknownProbe('soffice.js (unrecognised page)', engine.status)
 }
 
 // Web 态的 draw.io：与 zetaoffice 同一套「探一次、缓存结果」的思路。资源是否部署

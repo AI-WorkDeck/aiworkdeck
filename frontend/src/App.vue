@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
 import { errorText } from '@/utils/errorToast.js'
-import { getSessionId } from '@/utils/auth.js'
+import { getSessionId, writesDefaultLanguage } from '@/utils/auth.js'
 import { openLocalRootPath, openLocalFilePath } from '@/utils/ideOpen.js'
 import { track } from '@/utils/telemetryClient.js'
 import { host, isDesktopHost } from '@/services/host.js'
@@ -38,7 +38,8 @@ export default {
       // fire-and-forget：后端没起来也不能拦启动，下次切换/启动会再补。
       // 浏览器态未登录时不发——POST 会回「未登录」，request 包装器据此清会话
       // 并 reLaunch 登录页，启动链会被这条后台同步搅乱；桌面 local-mode 恒可发。
-      if (isDesktopHost() || getSessionId()) {
+      // 服务器上只有管理员发（见 writesDefaultLanguage）。
+      if (writesDefaultLanguage()) {
         try { saveAppLanguageRemote(canonical).catch(() => {}) } catch (e) { /* ignore */ }
       }
     }
@@ -117,7 +118,8 @@ export default {
           setGlobalOverlay(!awaitingChoice, 'desktop-quit')
           return reportQuitStage(stage)
         },
-        errorText: key => this.$t('admin.quitErrors.' + key),
+        // 提到案件信息的两句在 projects 里：admin 词条打进了语音插件包，改它要重建插件
+        errorText: key => this.$t((['saveFailedProfile', 'saveFailedBoth'].includes(key) ? 'projects' : 'admin') + '.quitErrors.' + key),
       })
       let preparing = false
       const releaseQuitOverlay = () => {
@@ -191,7 +193,7 @@ export default {
       window.addEventListener('drop', (e) => {
         try {
           // 落点在文件树里的一律让给文件树（dev-board#363：拖文件夹进目录节点 = 上传进去，
-          // 不是「打开为项目」）；项目概览正开着投放区时同理（data-awd-file-drop）。窗口其余位置照旧接管。
+          // 不是「打开为项目」）；项目概览的主列接文件时同理（data-awd-file-drop）。窗口其余位置照旧接管。
           const t = e.target
           if (t && typeof t.closest === 'function' && t.closest('.file-tree, [data-awd-file-drop]')) return
           const items = e.dataTransfer && e.dataTransfer.items
@@ -735,6 +737,7 @@ html.is-desktop .amb-mask,
 html.is-desktop .as-dialog-mask,
 html.is-desktop .as-menu-mask,
 html.is-desktop .awd-dialog-mask,
+html.is-desktop .cloud-consent-overlay,
 html.is-desktop .awd-dlg-mask,
 html.is-desktop .awd-mask,
 html.is-desktop .awd-perm-mask,

@@ -48,5 +48,6 @@ export default {
   "aiRowName": "AI-chat en schrijven",
   "aiRowDesc": "AI loopt niet via deze route: modelaanvragen gaan rechtstreeks vanaf dit apparaat naar de gekozen aanbieder en passeren nooit de servers van AI WorkDeck. Aanbieder, model en accountsaldo stel je in onder AI-instellingen.",
   "goAiSettings": "AI-instellingen openen",
-  "localAsrPending": "Het lokale transcriptiemodel is nog niet gedownload, waardoor de optie \"Op dit apparaat\" nog niet beschikbaar is. Schakel \"Opnamen op dit apparaat houden\" in het vergaderpaneel in om het daar te downloaden (ongeveer 1,5 GB), of download het onder Componenten."
+  "localAsrPending": "Het lokale transcriptiemodel is nog niet gedownload, waardoor de optie \"Op dit apparaat\" nog niet beschikbaar is. Schakel \"Opnamen op dit apparaat houden\" in het vergaderpaneel in om het daar te downloaden (ongeveer 1,5 GB), of download het onder Componenten.",
+  "consentWithdrawByAdmin": "Deze server wordt beheerd door een beheerder. Neem contact op met de beheerder om de toestemming in te trekken.",
 }

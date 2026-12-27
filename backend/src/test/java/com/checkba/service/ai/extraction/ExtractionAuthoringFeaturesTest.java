@@ -155,6 +155,7 @@ class ExtractionAuthoringFeaturesTest {
 
         when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
         when(chatModelFactory.auxModelIdInEffect()).thenReturn("gemini-2.5-flash");
+        when(chatModelFactory.modelIdOf(any())).thenReturn("gemini-2.5-flash");
         when(chatModelFactory.getAuxChatModel(any(Duration.class))).thenReturn(model);
         when(hostFactory.tryAcquireExtractionCall(anyString(), anyLong())).thenReturn(0L);
         when(costService.rate()).thenReturn(new ExtractionCostService.Rate("byok", "USD", 1.0));

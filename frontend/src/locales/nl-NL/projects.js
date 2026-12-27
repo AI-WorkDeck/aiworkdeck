@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Faillissement & herstructurering",
   "matterTypeOtherLegal": "Overige juridische zaken",
   "matterTypeNonLegal": "Niet-juridische zaken",
+  "quitErrors": {
+    "saveFailedProfile": "De zaakgegevens konden niet worden opgeslagen. De app blijft open; controleer de zaakgegevens in het projectoverzicht en probeer het opnieuw.",
+    "saveFailedBoth": "Sommige documenten en de zaakgegevens konden niet worden opgeslagen. De app blijft open; controleer uw documenten en de zaakgegevens en probeer het opnieuw."
+  },
   "dailyDigest": {
     "todayAndOverdue": "Alle projecten · Vandaag vervallen: {count}, achterstallig: {overdue}",
     "todayOnly": "Alle projecten · Vandaag vervallen: {count}",

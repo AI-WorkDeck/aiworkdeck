@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Falência e reestruturação",
   "matterTypeOtherLegal": "Outros assuntos jurídicos",
   "matterTypeNonLegal": "Assuntos não jurídicos",
+  "quitErrors": {
+    "saveFailedProfile": "Os dados do caso não puderam ser salvos. O aplicativo permanece aberto; verifique os dados do caso na Visão geral do projeto e tente novamente.",
+    "saveFailedBoth": "Alguns documentos e os dados do caso não puderam ser salvos. O aplicativo permanece aberto; verifique seus documentos e os dados do caso e tente novamente."
+  },
   "dailyDigest": {
     "todayAndOverdue": "Todos os projetos · Vencem hoje: {count}, atrasadas: {overdue}",
     "todayOnly": "Todos os projetos · Vencem hoje: {count}",

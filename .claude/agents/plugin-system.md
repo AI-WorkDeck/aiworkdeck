@@ -26,10 +26,10 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 - `web-plugin-bridge.md`：三方 Web 插件、桥协议、各版本新增方法、KV、原生包。红线：绝不给 sandbox 加 `allow-same-origin`；桥消息双向校验来源；`tools.invoke` 只认本插件 manifest 声明的工具；SDK 分发副本与源头逐字节一致。
 - `web-plugin-views.md`：视图与标签、全局视图、宿主入口「审阅」、图标回退。红线：`ui.openWorkspace` 只能打开自己已声明的 workspace；插件禁止 Alt 双开；sidebar-only 不得被补出标签；图标接口只给 manifest 指到的那一个文件。
 - `declarative-tools.md`：声明式 Agent 工具、宿主服务表、权限升级重新同意、官方插件声明的工具。红线：权限升级必须重新征得同意；`destructive` 一律先出确认卡，`confirm:never` 无效；`services.json` 与 `HostServiceRegistry` 同批改；律所写类动作不进表；工具名以插件 id 前缀开头；律所本机台账只在桌面端可用，团队服务器一律拒绝（旧表无法按律所隔离）。
-- `host-spi.md`：plugin-api、上下文、`Docs.*`、`Evidence.linkAtQuote`、后台任务。红线：先 install plugin-api 再构建 backend；不绕开 `PluginHostImpl` 直接调 bridge；插件不自己拼证据链接原语。
+- `host-spi.md`：plugin-api、上下文、`Docs.*`、`Evidence.linkAtQuote`、后台任务。红线：先 install plugin-api 再构建 backend；不绕开 `PluginHostImpl` 直接调 bridge；插件不自己拼证据链接原语；插件 `Files.write` 新建文件走 `createFileWithContent`，不许先建再存。
 - `evidence-provider.md`：证据来源插件。红线：`sourceId()` 与 manifest 声明逐字一致才注册；插件不实现内部接口 `EvidenceRetriever`。
 - `contributions.md`：模板、画像、设置、皮肤、主题画廊、HR 模板包下架。红线：皮肤预览 iframe 仅 `allow-scripts`；正式包必须带上皮肤与 l10n 资源。
-- `docs-and-extract.md`：`docs.*` 与 `extract.*`。红线：单值不超过 16000 字符；费用确认框由宿主渲染，不加「免确认」参数；停用 / 封禁在下一次调用前停下；预估从不做扫描件识别；运行线程在发起人的付费作用域里读文件。
+- `docs-and-extract.md`：`docs.*` 与 `extract.*`。红线：单值不超过 16000 字符；费用确认框由宿主渲染，不加「免确认」参数；停用 / 封禁在下一次调用前停下；预估从不做扫描件识别；运行线程在发起人的付费作用域里读文件；实体里把 `length` 改成 TEXT 必须配升级修复。
 - `capabilities.md`：能力槽与能力包。红线：`capability_install` 只出计划、绝不落盘，等用户确认；免签路径不许绕过签名闸；槽注入用 `@Autowired(required=false)`。
 - `plugin-dev.md`：本机免签直装、骨架、内置 skill。红线：dev 安装只收纯 Web 插件；改桥协议或 manifest 规则时同步 `plugin-dev/prompt.md`；文本扩展名两张表一致。
 - `connections-and-services.md`：声明式连接、作用域、计费状态、完整验收、代理解析、`chat.send` 回执。红线：plugin-user / plugin-project 作用域不与旧键混用；测试夹具不进生产、不放宽 SSRF；离线缓存不当成新的支付确认。
@@ -42,7 +42,7 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 - `project-im.md`：项目沟通、沟通助手、客户可见范围、客户门户、轮询成本。红线：客户默认只看入群之后的消息，新增读取路径都要套这个下限；邀请时显式选身份；只有具名码能用项目沟通，且只进该码项目的群；发送必须串行；会改变已显示消息的变化都要动 `revision`；共享附件只给 `clientVisible=true`；沟通助手只用提问者的平台额度，不借机器 Key。
 - `lawfirm-management.md`：律所管理、利冲、客户管理、律所云端、计时收费、审计日志。红线：「全所」只给真正的全所数据；等锁之后用加锁查询重读；账单只读快照费率；经插件桥的调用按最小权限放行；审计只放标量，不放正文 / 提示词 / 令牌；金额从真实数字格式化，不在译文里拼单位；律师端镜像（`cloudMatterId` 非空）不进审核、出账单与统计（工时会算两遍）。
 - `summit-legal-and-pitch.md`：Summit Legal、投标提案、个人经验分享。红线：不得把 Summit Legal 写成律所、律师或法律意见提供方；经验只能分享给自己当前所在团队；XML 解析用 `newDefaultInstance`。
-- `due-diligence.md`：尽调清单与客户协作。红线：审核必须带 `submissionId` 与 `revision`；网核只留接口，任何联网抓取都不进这个包。
+- `due-diligence.md`：尽调清单与客户协作。红线：审核必须带 `submissionId` 与 `revision`；网核只留接口，任何联网抓取都不进这个包；参考图在国际站平台通道不提供，清单由案件库自己回答。
 - `dpia.md`：DPIA 工作台与 Windows 运行环境。红线：AI 不代点人工确认；编码问题在产品里修，不能只在 CI 设。
 - `voice-and-recording.md`：会议录音、语音合成、合并后的「语音」。红线：听悟只收公网 URL，转写完即删；录音单例绝不搬进页面组件。
 - `tencent-meeting.md`：CLI 契约、授权、自动同步、内置面板。红线：新实例不能取消旧授权；失败不伪造成功；登录锁持有期间不并发 CLI；实体索引用数据库列名。

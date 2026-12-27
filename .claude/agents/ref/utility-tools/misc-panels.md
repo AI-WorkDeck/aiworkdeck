@@ -14,6 +14,9 @@ metaInfo 追加 `IdleSegments: <开始毫秒>-<结束毫秒>;...`，`PersonalWor
 `isFocused()` + `powerMonitor.getSystemIdleTime()`）。**不许再用宿主 window blur**：编辑器 webview / BrowserView
 获得焦点就会触发。页面 onHide 只 `flushActiveSession()`，不关录制；`/api/activity/history?from&to` 默认本月，
 有范围时上限 5000 并回 `truncated`。回归 `npm run test:work-log`、`UserActivityLogServiceTest`。
+带 `projectId` 的上报只收本人能读的项目（不收的照常回成功），`projectName` 只给本人现在能读的项目；桌面端（`security.local-mode`）
+不看这两条。收藏同口径：`POST /api/projects/{id}/favorites` 要能读该项目（客户成员可以），`/api/favorites/my` 的 `projectName` 读不到时为 null。
+回归 `ProjectScopedRecordsTest`、`DesktopScopedRecordsTest`。
 **下载**：`DownloadList.vue` 是**孤儿组件**（全仓库无引用、未挂载）；文件下载实际走 FileController `GET /api/files/{fileId}/download`。
 **插件导出 `files.download`（表格化审阅 film round 1 #14）**：`PluginPane.saveDownload` → `utils/hostDownload.js` 的 `runHostDownload`：
 先 `host.fs.setNextDownloadFolder(项目根, 文件名)`（IPC `fs:setNextDownloadFolder`，主进程核实是已存在的绝对目录；每次导出登记一条 `{token, filename, dir}`，will-download 按文件名认领最早一条、两分钟过期，done 回报带 `token`，`watchDownloadDone(fs, name, {token})` 按 token 认领——不要改回单槽位/按文件名认领，并发同名导出和中间插进来的浏览器下载会串，review-2409 #8），

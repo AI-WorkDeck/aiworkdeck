@@ -17,7 +17,7 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 
 **启动与引擎**
 
-- `boot-and-host.md`：启动链路、`host.js`、`LibreOfficeEditor.vue`、`librePool.js` 保活池与备胎、三种传输适配器、冷开首个模型、换屏缩放、交互卡顿根因、低内存预算。红线：前端访问壳只经 `services/host.js`；渲染层与代理一律用 IPC 回的实际 origin，不写死端口；活动文件与保存失败的实例不淘汰；不恢复 Chromium 后台节流或 `display:none`；`ui_ready` 只在首个模型真正成功后发出；缺 `bytes` 的 `load_document` 只更新署名，清场要用 `blank`；`.editors-grid` 必须常驻。
+- `boot-and-host.md`：启动链路、`host.js`、`LibreOfficeEditor.vue`、`librePool.js` 保活池与备胎、三种传输适配器、冷开首个模型、换屏缩放、交互卡顿根因、低内存预算。红线：前端访问壳只经 `services/host.js`；渲染层与代理一律用 IPC 回的实际 origin，不写死端口；活动文件与保存失败的实例不淘汰；不恢复 Chromium 后台节流或 `display:none`；`ui_ready` 只在首个模型真正成功后发出；缺 `bytes` 的 `load_document` 只更新署名，清场要用 `blank`；`.editors-grid` 必须常驻；网页编辑器探测分三态，「说不准」不缓存、不显示「没装」；改编辑器页的 canvas id 或引擎文件名要同步探测。
 - `engine-heap.md`：引擎 OOM、按堆高水位换引擎、崩溃后恢复与光标。红线：worker 自己建的 UNO 游标/区域用完必须 `releaseUno`（漏了约一分钟就能把引擎写崩）；不许为了记光标位置重建段落索引；整表读用 `sliced: true`，遇 `REVIEW_READ_SUPERSEDED` 保留旧数据重读；测试里强制 GC 只发给 `em-pthread_1`。
 - `engine-build.md`：当前引擎基线与分平台版本、`lowa-build/`、资产下载、输入时钟与 Calc 标题补丁。红线：重编的引擎发布前启动冒烟至少 40 次；换引擎前后 `test:lowa-revision-roundtrip` 必须绿（说明在 `revision-view.md`）；Windows 与网页 demo 用 1 GB 版；`mega-build.sh` 必须带 `--with-wasm-module=calc writer impress`，漏了产物没有 Impress。
 - `native-candidate.md`：`AWD_EDITOR_ENGINE=lok` 的原生候选、LOK 侧车、原生审阅与补全、原生 PDF。红线：选中原生后失败不得把写命令重放到另一引擎；未知身份按只读；返回字节前核对当前视口画面与坐标回执；替换修订列表后不得用旧证明；不用界面等待或自动重试掩盖竞争。
@@ -25,8 +25,8 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 **打开、保存与文件**
 
 - `loading-and-failures.md`：空白页、装载预算、`retryLoad`、失败分类、relay 自愈、探活、WebGL 检查、首次显示的菜单屏障、损坏文件。红线：webview 必须带 `backgroundThrottling=no`，非激活实例不许用 `v-show`；装载失败的编辑器不接 AI 命令，回 `EDITOR_LOAD_FAILED`（写进去会报成功却永不落盘）；启动中回 `EDITOR_BOOTING`，等待上限低于后端命令超时；`unresponsive` 只记日志不重启；备胎过继前先探活；诊断不新增出站请求。
-- `saving.md`：保存提示、失败重试、保存序号围栏、改名/移动后的保存、关闭与放弃、回收站、只打开不写盘、检查点屏障、导出 PDF、Generator 元数据。红线：失败保留 `dirty`，不能跳过保存直接关；409/404、401/403、其他 4xx、装载失败等不自动重试；装载失败的空白文档不得覆盖真文件；旧序号回 `STALE_SAVE` 不写字节；`mustExist` 绝不在旧路径重建文件；只打开不许标脏写盘，Office 97 之前的格式只读；`uncertain` 上传不得当成已停止，回执丢失只有 `RECEIPT_NOT_FOUND` 才重发原字节；放弃后迟到的导出不得再上传；最终稿导出 PDF 后必须作废段落索引；打标异常退回原字节。
-- `new-and-legacy-files.md`：随包新建模板、缺省字号、限制编辑写回、表格第一屏预览、带密码文件、旧格式。红线：后端 `new XWPFDocument()` 一律经 `DocxDefaults.apply`；存盘只写回原文件写过的缺省；文档保护元素逐字节写回（否则密码保护失效）；**加密失败整笔保存失败，绝不写明文**，加密文件不写预览缓存；带密码的旧格式只读；`submitPassword` 不能提前撤 `docLoadFailed`；预览画不准就不显示。
+- `saving.md`：保存提示、失败重试、保存序号围栏、改名/移动后的保存、关闭与放弃、回收站、只打开不写盘、检查点屏障、导出 PDF、Generator 元数据。红线：失败保留 `dirty`，不能跳过保存直接关；409/404、401/403、其他 4xx、装载失败等不自动重试；装载失败的空白文档不得覆盖真文件；旧序号回 `STALE_SAVE` 不写字节；`mustExist` 绝不在旧路径重建文件；只打开不许标脏写盘，Office 97 之前的格式只读；`uncertain` 上传不得当成已停止，回执丢失只有 `RECEIPT_NOT_FOUND` 才重发原字节；放弃后迟到的导出不得再上传；最终稿导出 PDF 后必须作废段落索引；打标异常退回原字节；worker 里不长期持有形状代理；只有 `settled:true` 才算干净；PPT / Excel 在导出的字节里读回最新输入才显示「已保存」；`final` 不论脏不脏都 settle 并带 `endTextEdit`。
+- `new-and-legacy-files.md`：随包新建模板、缺省字号、限制编辑写回、表格第一屏预览、带密码文件、旧格式。红线：后端 `new XWPFDocument()` 一律经 `DocxDefaults.apply`；存盘只写回原文件写过的缺省；文档保护元素逐字节写回（否则密码保护失效）；**加密失败整笔保存失败，绝不写明文**，加密文件不写预览缓存；带密码的旧格式只读；`submitPassword` 不能提前撤 `docLoadFailed`；预览画不准就不显示；装载组件一律走 `loadOfficeComponent`（首次导入前先写好两项设置）；带嵌入 Office 对象的文件按只读打开，不提供另存副本；宿主 `officeSaveFormat.js` 与 worker 同步。
 - `plain-text.md`：`PlainTextEditor.vue`、Markdown、计划审阅态。红线：版本退回或 AI 直改后必须走 `reloadPlainTextInstances(fileId)`，否则旧内容会被存回去；specs 用到的文件不 import `@codemirror/*`。
 
 **输入与界面**
@@ -39,7 +39,7 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 
 - `revision-view.md`：修订显示三态、AI 命令守卫、最终稿里的编辑、撤销、修订处置、署名、批注底色与删除、审阅区宽度、修订往返守卫。**动任何写正文、读正文、导出或切视图的代码前都要读。** 红线：切换只走 `applyUserRevisionView` / `applyRevisionView`，显示与否只读 `ShowChanges`；后台路径不切用户的版面显示；写已有正文区间一律走 `writeRangeTracked`，新的选区编辑入口包 `acrossHiddenMark`，拒写时调用方必须检查返回值（否则别人的隐藏删除会丢）；最终稿里只删看得见的字；docx 导出必须是内联全部修订，绕开执行器客户端的新路径要自己去掉 `revisionsHiddenInSettings` 标记；包装函数先判 `isWriterDoc()`，不在非 Writer 上问 Writer 属性；守卫里不 `refresh()`、导出里必须 `refresh()`，还原视图后补一次正文读；守卫跳过条件与 `completionGuard()` 同步改；处置修订看条数变化，不信 dispatch 返回；插批注与建链接在 `RecordChanges` 关闭下做；署名不回落 username；打字路径不等审阅元数据、不逐键读几何；审阅区宽度只有两处可写；页边 / 气泡视图下录的修订处置，只能回到记录它的那种视图里撤销（否则引擎卡死丢稿），也不能把所有撤销一律切内联。
 - `review-panel.md`：`ReviewPanel.vue`、计数与刷新、归并显示、当前位置接受/拒绝、版面检查、悬停卡。红线：读失败不许把计数清零；写入判定是「只读白名单之外一律算写入」；`selfAuthor` 与引擎署名同源，拿不到用户名的非 AI 作者一律 `other`；不同作者、不同类型绝不合并；最终稿里不处置看不见的删除，不调「接受全部」绕过命中问题；首开与 resize 不全量读修订；版面检查不自动运行，图片只在用户确认页数与用量后送出。
-- `completion-and-ai-review.md`：自动补全、语义写作、AI 审校浮球与清单、右键查询、证据链接单击与拖放。红线：自动调用都在花用户的钱，停笔、间隔、正文哈希三道闸缺一不可，失败不原地重试；绝不替明确关过的人重新打开付费链路；禁止模型回退、换家重发；取正文必须带 `__agent: true`；`stale` / `selection-mismatch` / `readonly` 等错误不降级成普通插入；取消或关闭后的迟到结果不复活；定位禁用 `find_text_locations`；切项目或文档后丢弃旧结果。
+- `completion-and-ai-review.md`：自动补全、语义写作、AI 审校浮球与清单、右键查询、证据链接单击与拖放。红线：自动调用都在花用户的钱，停笔、间隔、正文哈希三道闸缺一不可，失败不原地重试；绝不替明确关过的人重新打开付费链路；禁止模型回退、换家重发；取正文必须带 `__agent: true`；`stale` / `selection-mismatch` / `readonly` 等错误不降级成普通插入；取消或关闭后的迟到结果不复活；定位禁用 `find_text_locations`；切项目或文档后丢弃旧结果；含义务、承诺或结论的分句必须逐字见于来源；标题带「合同」的报告仍按合同处理。
 
 **表格、演示与命令**
 

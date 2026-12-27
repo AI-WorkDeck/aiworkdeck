@@ -791,6 +791,7 @@
             v-show="leftPaneKey === 'files'"
             ref="fileTree"
             enable-tag-view
+            built-in-pdf-export
             :project-id="projectId"
             :watch-local-files="canWatchLocalProjectFiles"
             :selection-mode="fileBatchMode"
@@ -871,7 +872,9 @@
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
             :access-ready="overviewAccessReady && !overviewProvisional"
+            :identity-failed="overviewIdentityFailed && !showProjectNext"
             @access-refused="onOverviewAccessRefused"
+            @retry="onOverviewRetry"
             @open-conversation="openConversationInPanel"
             @view-versions="toggleLeftPane('version')"
           />
@@ -1176,6 +1179,7 @@
                   :is-client="overviewIsClient"
                   :access-ready="overviewAccessReady"
                   :provisional="overviewProvisional"
+                  :identity-failed="overviewIdentityFailed"
                   :home-open="overviewHomeOpen"
                   :dialog-open="!!(taskDialog && taskDialog.visible)"
                   :importing="projectImporting"
@@ -1189,6 +1193,7 @@
                   @import-files="onOverviewImportFiles"
                   @ready-change="overviewReady = $event"
                   @access-refused="onOverviewAccessRefused"
+                  @retry="onOverviewRetry"
                 />
                 <!-- 客户的首屏：一行标题。任务要他自己打开左栏「项目概览」才出现（overviewAudience.js） -->
                 <view v-else-if="overviewSettled" class="client-quiet"><text class="empty-title">{{ $t('workbench.emptyWorkspace') }}</text></view>
@@ -2649,6 +2654,7 @@
       <CloudTransferStatus v-if="collabLinked" :project-id="projectId" />
       <BackendHealthStatus />
       <MobileBackupConsent v-if="isDesktopApp" />
+      <CloudAiConsentDialog v-if="isDesktopApp" />
       <MobileReceiveStatus v-if="isDesktopApp" :project-id="hasNamedProject ? projectId : null" @received="$refs.fileTree && $refs.fileTree.loadFiles()" />
       <view v-if="dailyDigest" class="status-item status-digest" role="status" :title="dailyDigest">
         <view class="status-dot amber"></view>
@@ -2683,6 +2689,7 @@
 import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { revealFailedKey } from '@/utils/windowChrome.js'
 import { showActionToast } from '@/utils/toast.js'
 import { workerText } from '@/utils/editNotApplied.js'
 import { readEditorChatContext } from '@/utils/chatEditorContext.js'
@@ -2705,6 +2712,8 @@ import { addPluginImFileToAi } from '@/utils/pluginImAi.js'
 import { saveSensitiveInput } from './sensitiveWorkflow.js'
 import LibreOfficeEditor from '@/components/LibreOfficeEditor.vue'
 import { host, isDesktopHost } from '@/services/host.js'
+import { AI_CHANGES_WITHDRAWN, createWithdrawalReporter } from '@/utils/aiChangesWithdrawn.js'
+import { withdrawChatSuggestions } from '@/services/api.js'
 import BrowserPane from '@/components/BrowserPane.vue'
 import FileTree from '@/components/FileTree.vue'
 import QuickOpenPanel from '@/components/QuickOpenPanel.vue'
@@ -2967,6 +2976,7 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import CloudAiConsentDialog from '@/components/account/CloudAiConsentDialog.vue'
 import {
   shouldPromptOptionalComponents,
   mergePromptedPackIds,
@@ -3073,6 +3083,7 @@ export default {
     MobileReceiveStatus,
     CloudTransferStatus,
     MobileBackupConsent,
+    CloudAiConsentDialog,
     LibreOfficeEditor,
     BrowserPane,
     QuickOpenPanel,
@@ -4563,6 +4574,10 @@ export default {
       uni.$off('awd:selection-changed', this._onEditorSelectionChanged)
       this._onEditorSelectionChanged = null
     }
+    if (this._onAiChangesWithdrawn) {
+      uni.$off(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
+      this._onAiChangesWithdrawn = null
+    }
     if (this._onEntitlementsChanged) {
       uni.$off('awd:entitlements-changed', this._onEntitlementsChanged)
       this._onEntitlementsChanged = null
@@ -4963,7 +4978,7 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true })
       this.flushTabSnapshot()
       return result
     })
@@ -5107,6 +5122,12 @@ export default {
       this.refreshActiveSelection(payload)
     }
     uni.$on('awd:selection-changed', this._onEditorSelectionChanged)
+    // dev-board#2793: the mark is written per matter, so it does not need an open conversation (after a restart, after New chat)
+    if (isDesktopHost()) {
+      const report = createWithdrawalReporter(() => this.projectId, projectId => withdrawChatSuggestions({ projectId }))
+      this._onAiChangesWithdrawn = projectId => { if (this.isActiveOverviewInstance()) report(projectId) }
+      uni.$on(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
+    }
     this.setupResponsiveListener()
     this.setupPanelOverlayDismiss()
     // IDE 化：窗口重新聚焦时刷新文件树——外部改动（Finder 增删改）都发生在
@@ -5374,6 +5395,7 @@ export default {
     projectSwitcherOpen: 'trapSwitcherTab',
     overviewIsClient(client) { if (client) this.closeTaskDialog() },
     overviewAccessToRemember(signature) { this.rememberOverviewAccess(signature) },
+    overviewUnread(unread) { this.onOverviewUnread(unread) },
     overviewConversationKey(key, before) { this.syncOverviewConversations(key, before) },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
     historyFilter(value) {
@@ -5949,7 +5971,7 @@ export default {
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -6077,7 +6099,7 @@ export default {
         }
         if (path) await host.fs.showItemInFolder(path)
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('workbench.revealFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t(revealFailedKey())), icon: 'none' })
       }
     },
     // 文件树右键「发送…」/ 菜单「文件 > 发送…」（dev-board#382）：后端解析物理路径，
@@ -7082,7 +7104,7 @@ export default {
       // 用户「退出登录」等于顺手丢掉最后几秒的修改。
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -7969,7 +7991,7 @@ export default {
     async flushBeforeLeaving() {
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false

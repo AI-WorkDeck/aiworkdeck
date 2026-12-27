@@ -14,7 +14,7 @@ export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
   'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
-  'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'unknown',
+  'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'unknown',
 ])
 
 // What the primary button does for each message. The component renders it; callers wire it.
@@ -31,6 +31,8 @@ const ACTION = {
   balanceTooLowForRequest: 'topUp',
   // 0.95.2: the platform's own provider account is short; nothing for the user to top up.
   platformCreditsUnavailable: 'retry',
+  // dev-board#2611: the server has no model configured; retrying fails the same way, so no button.
+  modelNotConfigured: '',
 }
 
 // Q21: account-class failures of the AI channel (the backend's AccountException kinds) that signing
@@ -92,7 +94,7 @@ export function toUserMessage(err, ctx = {}) {
   const name = String((err && err.name) || '')
   const statusLabel = status && !text.includes('HTTP ' + status) ? 'HTTP ' + status : ''
   const detail = [statusLabel, text].filter(Boolean).join(' · ').slice(0, DETAIL_MAX)
-  const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: ACTION[key] || 'retry', detail })
+  const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: key in ACTION ? ACTION[key] : 'retry', detail })
   const fallback = ERROR_KEYS.includes(ctx.fallbackKey) ? ctx.fallbackKey : 'unknown'
 
   // Account and billing first: they carry their own codes regardless of HTTP status.
