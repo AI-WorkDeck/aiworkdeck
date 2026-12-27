@@ -58,6 +58,7 @@ class TokenUsageServicePlatformTest {
 
     @Test void platformRowsKeepTheTurnTheyBelongTo() {
         // dev-board#2632: the website prices turns, so a row must know its turn
+        // counts no other test uses: recording finds a finished call by its token counts, across the whole process (dev-board#2896)
         var repository=mock(TokenUsageRepository.class);
         var models=mock(ChatModelFactory.class);
         when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
@@ -66,10 +67,10 @@ class TokenUsageServicePlatformTest {
         when(account.billingAccountOrNull()).thenReturn("intl:a1");
         service.setAccountService(account);
         String tag="2632000000000000000000000000aaaa";
-        PlatformTurnScope.run(tag,()->service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c"));
-        service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c");
+        PlatformTurnScope.run(tag,()->service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(26320,32),"c"));
+        service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(26320,32),"c");
         PlatformTurnScope.run(tag,PlatformTurnScope::markUntaggedSpend);
-        PlatformTurnScope.run(tag,()->service.recordPlatformUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c"));
+        PlatformTurnScope.run(tag,()->service.recordPlatformUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(26320,32),"c"));
         var capture=ArgumentCaptor.forClass(TokenUsage.class);verify(repository,times(3)).save(capture.capture());
         assertEquals(tag,capture.getAllValues().get(0).getTurnTag());
         assertNull(capture.getAllValues().get(1).getTurnTag());
