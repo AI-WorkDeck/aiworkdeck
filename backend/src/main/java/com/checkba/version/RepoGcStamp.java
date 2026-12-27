@@ -8,10 +8,18 @@ import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 /**
@@ -54,14 +63,43 @@ final class RepoGcStamp {
     /**
      * Deletes the half-written packs of a repack that was killed; they can be as large as the repository. JGit does the
      * same, but only at the end of the next repack, which may not be needed, or may not fit on the disk because of them.
+     *
+     * <p>Age alone does not prove that a pack was given up: after a clock change a running repack looks old too. So this
+     * holds JGit's own lock, the system lock on {@code gc.pid}, and deletes nothing when it cannot have it.
      */
     static void deleteUnfinishedPacks(Repository repo, Instant now) throws IOException {
-        Path pid = repo.getDirectory().toPath().resolve("gc.pid");
         Path dir = repo.getDirectory().toPath().resolve("objects").resolve("pack");
-        if (!Files.isDirectory(dir) || changedAfter(pid, now.minus(GC_LOCK_WAIT))) return;
-        try (var files = Files.newDirectoryStream(dir, "gc_*_tmp")) {
-            for (Path f : files) if (!changedAfter(f, now.minus(UNFINISHED_PACK_WAIT))) Files.deleteIfExists(f);
+        if (unfinishedPacks(dir, now).isEmpty()) return;
+        Path pid = repo.getDirectory().toPath().resolve("gc.pid");
+        if (changedAfter(pid, now.minus(GC_LOCK_WAIT))) return;
+        boolean leftOver = Files.exists(pid);
+        Object file = leftOver ? fileKey(pid) : null;
+        try (FileChannel channel = FileChannel.open(pid, StandardOpenOption.WRITE,
+                leftOver ? LinkOption.NOFOLLOW_LINKS : StandardOpenOption.CREATE_NEW);
+             FileLock lock = channel.tryLock()) {
+            // Another cleanup can have ended, and a third one begun with a new gc.pid, since the file was opened.
+            if (lock == null || leftOver && !Objects.equals(file, fileKey(pid))) return;
+            try {
+                for (Path f : unfinishedPacks(dir, now)) Files.deleteIfExists(f);
+            } finally {
+                Files.deleteIfExists(pid);   // while the lock is still held, so it cannot be somebody else's new file
+            }
+        } catch (OverlappingFileLockException | FileAlreadyExistsException | NoSuchFileException busy) {
+            // Another cleanup is running, or just began or ended. Tried again the next night.
         }
+    }
+
+    private static Object fileKey(Path file) throws IOException {
+        return Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
+    }
+
+    private static List<Path> unfinishedPacks(Path dir, Instant now) throws IOException {
+        List<Path> old = new ArrayList<>();
+        if (!Files.isDirectory(dir)) return old;
+        try (var files = Files.newDirectoryStream(dir, "gc_*_tmp")) {
+            for (Path f : files) if (!changedAfter(f, now.minus(UNFINISHED_PACK_WAIT))) old.add(f);
+        }
+        return old;
     }
 
     private static boolean changedAfter(Path file, Instant moment) throws IOException {
