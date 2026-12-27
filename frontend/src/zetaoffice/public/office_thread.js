@@ -4941,10 +4941,33 @@ function commitCalcCellEdit() {
     postNativeKeys([{ key: 'RETURN' }]);
     if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
     if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
-    if (sel) { try { ctrl.select(sel); } catch (e) { log('commitCalcCellEdit: selection not restored: ' + errStr(e)); } }
+    if (sel) restoreCalcSelectionAfterEnter(sel);
     return true;
   } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
   finally { releaseUno(sel); }
+}
+// Put the selection back the way the user had it before the commit's Enter (dev-board#2825 r2, fix 3).
+// One cell: Enter moved the cursor down; select() puts it back but marks the cell (a marked cell makes the next Enter
+// only commit, not move), so the mark is dropped with an empty selection, which leaves the cursor where it is.
+// A range (or several): Enter moved the active cell one step inside the marked range and kept the range; select()
+// would move the active cell to the range's start, so Shift+Enter steps it back instead and the range stays as it was.
+function restoreCalcSelectionAfterEnter(sel) {
+  let single = false;
+  try { single = !!sel.supportsService('com.sun.star.sheet.SheetCell'); } catch (e) { single = false; }
+  if (single) {
+    let none = null;
+    try {
+      ctrl.select(sel);
+      none = xModel.createInstance('com.sun.star.sheet.SheetCellRanges');
+      ctrl.select(none);
+    } catch (e) { log('commitCalcCellEdit: selection not restored: ' + errStr(e)); }
+    finally { releaseUno(none); }
+    return;
+  }
+  try {
+    postNativeKeys([{ key: 'RETURN', shift: true }]);
+    if (nativeKeysPending) log('commitCalcCellEdit: Shift+Enter was not applied, the active cell stays one step on');
+  } catch (e) { log('commitCalcCellEdit: active cell not restored: ' + errStr(e)); }
 }
 // The host shows "a cell is still being edited, press Enter" instead of "saved" while a Calc cell holds input the model
 // does not have (Calc reports no change then, so an autosave has nothing to save and the bar would keep saying saved,

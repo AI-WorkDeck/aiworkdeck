@@ -24,11 +24,18 @@ const kindSrc = source.slice(kindStart, source.indexOf('  // housekeeping: drop 
 // opts.onKeys(keys, st): what posting keys does (dev-board#2825: Enter ends the cell edit by setting st.status = false).
 function worker(status, opts = {}) {
   const st = { logs: [], status, keys: [], selected: [], posts: [] }
-  const selection = { name: 'B3' }
+  // opts.range: the user had a range marked (B2:B4), not one cell
+  const selection = opts.range
+    ? { name: 'B2:B4', supportsService: n => n === 'com.sun.star.sheet.SheetCellRange' }
+    : { name: 'B3', supportsService: n => n === 'com.sun.star.sheet.SheetCell' || n === 'com.sun.star.sheet.SheetCellRange' }
+  const noSelection = { name: 'empty SheetCellRanges' }
   const ctrl = { getSelection: () => selection, select: s => { st.selected.push(s); return true } }
   // a sheet whose cell reads as empty: what the model holds while the typed text is still in the cell editor
   const cell = { getType: () => 'EMPTY' }
-  const xModel = { getSheets: () => ({ getByIndex: () => ({ getCellByPosition: () => cell }) }) }
+  const xModel = {
+    getSheets: () => ({ getByIndex: () => ({ getCellByPosition: () => cell }) }),
+    createInstance: name => { assert.equal(name, 'com.sun.star.sheet.SheetCellRanges'); return noSelection },
+  }
   const env = {
     st, xModel, nativeKeyDoc: () => true, isImpressDoc: () => false, isCalcDoc: () => true, context: {},
     css: { awt: { Toolkit: { create: () => ({ processEventsToIdle() {} }) } }, table: { CellContentType: { EMPTY: 'EMPTY' } } },
@@ -40,15 +47,15 @@ function worker(status, opts = {}) {
       return { enabled: st.status }
     },
     impressTextEditState: () => false, impressTextEditing: () => false, impressEditEnded() {},
-    postNativeKeys: keys => { st.keys.push(...keys.map(k => k.key)); if (opts.onKeys) opts.onKeys(keys, st) },
-    ctrl, selection, post: (cmd, data) => st.posts.push([cmd, data]), docSeq: 7,
+    postNativeKeys: keys => { st.keys.push(...keys.map(k => k.shift ? 'Shift+' + k.key : k.key)); if (opts.onKeys) opts.onKeys(keys, st) },
+    ctrl, selection, noSelection, post: (cmd, data) => st.posts.push([cmd, data]), docSeq: 7,
     log: m => st.logs.push(m), errStr: e => String(e && e.message || e), docKindOf: () => 'calc',
   }
   return new Function(...Object.keys(env),
     'let nativeKeysPending = false, impressEditSaved = false, impressEditTyped = false;\n' +
     'const lastEdited = { model: xModel, kind: "calc", sheet: 0, col: 0, row: 0 };\n' +
     drainSrc + '\n' + cellSrc + '\n' + settleSrc + '\n' + expectSrc +
-    '\nreturn { st, selection, reportCalcCellEdit, expectation: lastEditedExpectation, kinds: {\n' + kindSrc + '\n} };')(...Object.values(env))
+    '\nreturn { st, selection, noSelection, reportCalcCellEdit, expectation: lastEditedExpectation, kinds: {\n' + kindSrc + '\n} };')(...Object.values(env))
 }
 
 test('a cell still being typed into: ordinary settle (Cmd+S) is not settled, CELL_EDIT_NOT_ENDED', () => {
@@ -90,7 +97,8 @@ test('commitCell: the open cell is committed with Enter and the selection put ba
   assert.equal(res.settled, true)
   assert.equal(res.committedCell, true)
   assert.deepEqual(w.st.keys, ['RETURN'])
-  assert.deepEqual(w.st.selected, [w.selection], 'the selection Enter moved is put back')
+  assert.deepEqual(w.st.selected, [w.selection, w.noSelection],
+    'the cell Enter moved off is selected again, then unmarked so the next Enter moves down as usual (r2 fix 3)')
   assert.deepEqual(w.st.posts, [], 'the cell was never reported as being edited, so no change to report')
 })
 
@@ -133,4 +141,14 @@ test('cell-edit is reported to the host on change only', () => {
   w.st.status = false; w.reportCalcCellEdit(); w.reportCalcCellEdit()
   w.st.status = 'none'; w.reportCalcCellEdit()
   assert.deepEqual(w.st.posts, [['cell-edit', { editing: true, documentSeq: 7 }], ['cell-edit', { editing: false, documentSeq: 7 }]])
+})
+
+// dev-board#2825 r2, fix 3: a marked range keeps the range and its active cell
+test('commitCell with a range marked: Shift+Enter steps the active cell back, the range is never reselected', () => {
+  const w = worker(true, { range: true, onKeys: (keys, st) => { if (keys.some(k => k.key === 'RETURN')) st.status = false } })
+  const res = w.kinds.get_doc_kind({ settle: true, commitCell: true })
+  assert.equal(res.settled, true)
+  assert.equal(res.committedCell, true)
+  assert.deepEqual(w.st.keys, ['RETURN', 'Shift+RETURN'], 'Enter commits and moves inside the range, Shift+Enter moves back')
+  assert.deepEqual(w.st.selected, [], 'select() would put the active cell on the range start, so it is not used')
 })

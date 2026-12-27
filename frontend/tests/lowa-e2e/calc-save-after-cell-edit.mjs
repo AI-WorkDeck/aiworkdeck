@@ -130,6 +130,7 @@ try {
     await page.mouse.click(...B3); await pause(500)
   }
   const results = []
+  const checkAt = (label, ref, expected) => { const actual = cellValue(disk, ref); const ok = actual === expected; results.push([label + ' (' + ref + ')', ok, actual, expected]); console.log((ok ? 'ok   ' : 'FAIL ') + label + ': ' + ref + ' on disk=' + JSON.stringify(actual) + ' want ' + JSON.stringify(expected)) }
   const check = (label, expected) => { const actual = cellValue(disk, 'B3'); const ok = actual === expected; results.push([label, ok, actual, expected]); console.log((ok ? 'ok   ' : 'FAIL ') + label + ': B3 on disk=' + JSON.stringify(actual) + ' want ' + JSON.stringify(expected)) }
   const cases = {
     'click-cell': async () => {
@@ -162,6 +163,27 @@ try {
       check('typing in a cell, Cmd+S without leaving it', '123')
       const at = await activeCell(); results.push(['the selection stays on B3 after the commit', at === 'B3', at, 'B3'])
       await type('9'); await saveCommitting(false); check('typing over the same cell again, Cmd+S', '9')
+      // r2 fix 3: the cell is not left marked, so the next Enter moves down as usual (a marked cell would keep B3)
+      await type('5'); await page.keyboard.press('Enter'); await type('6'); await page.keyboard.press('Enter'); await saveIfDirty()
+      checkAt('after the commit, typing and Enter moves down as usual', 'B3', '5'); checkAt('after the commit, the next cell typed after Enter', 'B4', '6')
+    },
+    // r2 fix 3: a marked range B3:B5 with the active cell inside it (B4): the commit keeps the range and the active cell
+    'range-in-cell': async () => {
+      await fresh()
+      await page.mouse.move(...B3); await page.mouse.down(); await page.mouse.move(B3[0], B3[1] + 20, { steps: 4 })
+      await page.mouse.move(B3[0], B3[1] + 40, { steps: 4 }); await page.mouse.up(); await pause(400) // B3:B5 marked, active B3
+      await type('9'); await page.keyboard.press('Enter'); await pause(200) // B3 = 9, active B4 inside the range
+      await type('1'); const r = await saveCommitting(false)
+      results.push(['Cmd+S in a cell of a marked range answers committedCell', r.committedCell === true, r.committedCell, true])
+      checkAt('range: the cell typed into is committed', 'B4', '1'); checkAt('range: the cell before it is untouched', 'B3', '9')
+      // the active cell is still B4: typing replaces B4 (not B3, the range start, where select() would have put it)
+      await type('2'); await page.keyboard.press('Enter'); await type('3'); await page.keyboard.press('Enter')
+      // the range is still marked: Enter on its last cell wraps to its first (B3), not out of it to B6
+      await type('4'); await page.keyboard.press('Enter'); await saveIfDirty()
+      checkAt('range: typing after the commit goes to the same active cell', 'B4', '2')
+      checkAt('range: Enter moves on inside the range', 'B5', '3')
+      checkAt('range: Enter on the last cell wraps to the first (range kept)', 'B3', '4')
+      checkAt('range: nothing went out of the range', 'B6', '')
     },
     'close-quit-in-cell': async () => {
       await fresh(); await ime('ceshi', '测试'); await saveCommitting(true); check('Chinese typed in a cell, close the tab / quit without leaving it', '测试')
