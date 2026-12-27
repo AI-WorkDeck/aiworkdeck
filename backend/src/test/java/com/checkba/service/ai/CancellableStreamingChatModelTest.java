@@ -76,7 +76,7 @@ class CancellableStreamingChatModelTest {
 
     @Test
     void withOwnAccountRunsRewriterLastAndDropsOfficialBillingTags() throws Exception {
-        String turnTag = "0123456789abcdef0123456789abcdef";
+        String turnTag = "286300000000000000000000000000c1"; // TurnGenerations is static: a tag no other test uses
         OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
                 "awdai_fake_should_not_tag", baseUrl, "deepseek/deepseek-v4-pro",
                 Duration.ofSeconds(5), 4, "high", null)
