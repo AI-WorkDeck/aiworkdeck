@@ -250,7 +250,7 @@ export default {
     // 失败或旧后端没有 billingLine 就保持原有充值流程
     async checkBillingLine() {
       try {
-        const balance = await getAccountBalance()
+        const balance = await getAccountBalance({ fresh: true })
         if (!this.visible) return
         this.balance = balance
         this.bqtOnly = isBqtBillingLine(balance)

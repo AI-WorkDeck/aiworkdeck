@@ -93,6 +93,18 @@ test('Pro: no answer, no price', async (t) => {
   assert.doesNotMatch(a.text(), /¥|proTerms|proPrice/)
 })
 
+// Without fresh the local service may answer from its 60-second memory, also when the website is down.
+test('a price is asked of the website, not of the 60-second memory', async (t) => {
+  const getAccountBalance = async (opts) => (opts && opts.fresh ? { connected: true, available: false } : balance())
+  for (const component of ['components/RechargeDialog.vue', 'components/ProSubscribeDialog.vue']) {
+    const a = await open(t, component, 'cn', {
+      getAccountBalance, createAccountSubscriptionOrder: async () => { throw new Error('no price') },
+    })
+    assert.doesNotMatch(a.text(), /proTerms|proPrice/, component)
+  }
+  assert.match(read('components/admin/AdminPane.vue'), /this\.loadWallet\(true\) \/\/ 会员钱包卡/)
+})
+
 test('neither window carries a Pro price of its own', () => {
   for (const file of ['components/RechargeDialog.vue', 'components/ProSubscribeDialog.vue', 'utils/prices.js']) {
     assert.doesNotMatch(read(file), /\b990\b|14900|149\.00/, file)

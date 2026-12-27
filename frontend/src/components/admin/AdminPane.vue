@@ -2208,8 +2208,8 @@ export default {
       if (nav.key === 'account') {
         this.loadSite()
         this.loadAccount()
-        this.loadWallet() // 会员钱包卡：余额 + 等级/成长值
-        // 权益决定「更改位置」按钮出不出现；当前位置本身无论有没有权益都要显示
+        this.loadWallet(true) // 会员钱包卡：余额 + 等级/成长值
+        // 当前位置和「更改位置」对谁都显示，不看权益
         this.loadStorageLocation()
         this.loadIdentityCandidates()
         refreshEntitlements()

@@ -165,7 +165,7 @@ export default {
       this.lastSite = this.site
       this.loadPrices()
       try {
-        const balance = await getAccountBalance()
+        const balance = await getAccountBalance({ fresh: true })
         if (!this.visible) return
         this.balance = balance
         this.bqtOnly = isBqtBillingLine(balance)
