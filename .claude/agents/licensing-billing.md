@@ -679,6 +679,12 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 启动征求框每次启动只问一次（模块级 `consentCheckedThisRun`），不随工作台页面重建重来。
 后端 `AdminConfigController` 只在「切换到官方通道」时要求同意；已经在官方通道上的人撤回后仍能保存其他设置。
 
+**云端用户各自的同意（dev-board#2650）**：官方云后端上用自己平台密钥的用户（`PlatformAiChannel.usesUserKey`）不看机器级记录，
+看表 `user_cross_border_consent`（一人一行：站点、告知版本、同意时间、撤回时间）。同一道闸 `ChatModelFactory.consentGate()` 按用户分流，听写同理；
+同一组端点 `/api/ai/cross-border-consent` 在云端只动调用者自己那行。桌面给过的同意**不**带到云端，国际站不征求。
+发对话被拦时回包是 HTTP 200 + `code:1`，旧版插件不看这个 code 会一直等，所以 `clientCapability=office` 的请求另从 SSE 发一条 `error`。
+征求入口目前只有插件（对话框上方的卡、账户菜单里撤回），所以 `ai.user-consent.check` 默认 `asking`：都要同意，只有在入口用 `ConsentExemption` 明写的不拦：手机采集整理、手机助理、会话助理、客户问答助手，要等桌面端与手机端都能征求后改成 `all`。案件库（profile `case`，自己的库）先 `off`。说过「不」的人（撤回，或 `DELETE` 时还没有同意过）不看开关，所有功能当场停。
+
 **跨境同意按「账户 + 站点」记录，且有运行时闸（dev-board#1713，问题 130）**：判定与记录只在
 `service/ai/CrossBorderConsentService`。键：`ai.crossBorder.consentAt/consentVersion`（原有）+
 `consentAccount`（官网 accountId，缺时 `fp:`+Key 指纹）+ `consentSite` + `consentPendingAt`。

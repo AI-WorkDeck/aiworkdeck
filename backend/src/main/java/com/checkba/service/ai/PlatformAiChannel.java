@@ -218,6 +218,11 @@ public class PlatformAiChannel {
         return !perUserApplies(userId) && !strictMultiTenant();
     }
 
+    /** 这次调用用的是该用户自己的平台密钥（官方云后端上的插件用户）。 */
+    public boolean usesUserKey(Long userId) {
+        return perUserApplies(userId);
+    }
+
     /** 多租户形态（本实例存在任一桥接绑定）下，机器级回落是禁止的。 */
     private boolean strictMultiTenant() {
         return !localMode && perUser.multiTenant();

@@ -534,5 +534,15 @@ export default {
   "languageFollowSystem": "System folgen",
   "languageSearchPlaceholder": "Sprachen suchen…",
   "languageNoMatch": "Keine übereinstimmenden Sprachen",
-  "pausedByUser": "(Auf Ihren Wunsch pausiert. Senden Sie „weiter“, um dieselbe Aufgabe fortzusetzen.)"
+  "pausedByUser": "(Auf Ihren Wunsch pausiert. Senden Sie „weiter“, um dieselbe Aufgabe fortzusetzen.)",
+  "consentCardTitle": "Bitte bestätigen Sie vor der Nutzung der Plattform-KI eine Einwilligung zur Datenverarbeitung",
+  "consentLabel": "Gesonderte Einwilligung: An die KI übermittelte Inhalte können außerhalb Festlandchinas verarbeitet werden",
+  "consentNoticeTitle": "Einwilligung in eine mögliche Verarbeitung außerhalb Festlandchinas",
+  "consentNoticeBody": "Die China-Website ist über AI WorkDeck-Server mit Alibaba Cloud Bailian verbunden. An die KI übermittelte Texte und Dateiauszüge werden für Inferenz und Abrechnung verwendet; je nach gewähltem Modell kann dabei eine Verarbeitung außerhalb Festlandchinas erfolgen. Sie können die Einwilligung in den Einstellungen widerrufen; dadurch wird der KI-Kanal der Plattform deaktiviert.",
+  "consentView": "Hinweis anzeigen",
+  "consentHide": "Hinweis ausblenden",
+  "consentAccept": "Zustimmen und fortfahren",
+  "consentFailed": "Konnte nicht gespeichert werden. Bitte erneut versuchen.",
+  "consentAt": "Eingewilligt am {time}",
+  "consentWithdraw": "Einwilligung widerrufen"
 }
