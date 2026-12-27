@@ -275,7 +275,7 @@ export default {
   "registerSuccessToast": "تم التسجيل بنجاح",
   "registerFailedToast": "فشل التسجيل",
   "newOrOpenProjectTitle": "إنشاء مشروع أو فتحه",
-  "newProjectSubtitle": "المProject هو مجرد مجلد على جهاز الكمبيوتر لديك: تبقى الملفات في مكانها وتكون مرئية دائمًا في Finder.",
+  "newProjectSubtitle": "المشروع هو مجرد مجلد على جهاز الكمبيوتر لديك: تبقى الملفات في مكانها ويمكنك رؤيتها هناك دائمًا.",
   "openFolderTitle": "فتح مجلد…",
   "openFolderDesc": "افتح مجلدًا موجودًا على جهاز الكمبيوتر لديك كمشروع — تُضاف ملفاته تلقائيًا إلى شجرة الملفات",
   "createFolderTitle": "مجلد مشروع جديد…",

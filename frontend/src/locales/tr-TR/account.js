@@ -275,7 +275,7 @@ export default {
   "registerSuccessToast": "Kayıt başarıyla tamamlandı",
   "registerFailedToast": "Kayıt başarısız oldu",
   "newOrOpenProjectTitle": "Proje Oluştur veya Aç",
-  "newProjectSubtitle": "Proje, bilgisayarınızda yalnızca bir klasördür: dosyalar yerinde kalır ve Finder'da her zaman görünür.",
+  "newProjectSubtitle": "Proje, bilgisayarınızda yalnızca bir klasördür: dosyalar yerinde kalır ve onları orada her zaman görebilirsiniz.",
   "openFolderTitle": "Klasör Aç…",
   "openFolderDesc": "Bilgisayarınızdaki mevcut bir klasörü proje olarak açın — dosyaları otomatik olarak dosya ağacına eklenir",
   "createFolderTitle": "Yeni Proje Klasörü…",

@@ -3,6 +3,7 @@
 // 文档编辑器域：LibreOfficeEditor / ReviewPanel / DocDiffViewer /
 // CompareDocDialog / VariablePanel / DrawioEditor 的用户可见文案。
 export default {
+  invalidDocxSave: "此次保存未成功，原文件未被改动。请保持文档打开，逐步撤销最近几次编辑，每次重试保存，直到成功。",
   officeToolNames: {
     "deadline_compute": "计算法定期限",
     "listAttachedFiles": "列出本轮附件",
@@ -148,6 +149,9 @@ export default {
     versionSaveBusy: '正在整理版本，改动尚未保存，请稍后重试',
     localVersionSaveBusy: '正在整理版本，保存结果待确认，请稍后重试',
     saveRetryScheduled: '保存失败，{seconds} 秒后自动重试',
+    latestUnsaved: '刚改的内容还没有保存',
+    saveUnconfirmed: '无法确认刚改的内容已经保存',
+    calcCellEditing: '单元格仍在输入，按 Enter 后再保存',
     contentSaveReloadRequired: '旧保存已停止，请先另存当前改动，再重新加载文件',
     contentSaveConflict: '文件已在别处更新，请先另存当前改动，再重新打开',
     desktopOnly: '仅桌面版可用',

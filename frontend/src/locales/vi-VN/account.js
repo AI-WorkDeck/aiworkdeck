@@ -275,7 +275,7 @@ export default {
   "registerSuccessToast": "Đăng ký thành công",
   "registerFailedToast": "Đăng ký thất bại",
   "newOrOpenProjectTitle": "Tạo hoặc Mở Dự án",
-  "newProjectSubtitle": "Dự án chỉ là một thư mục trên máy tính của bạn: các tệp vẫn ở nguyên vị trí và luôn hiển thị trong Finder.",
+  "newProjectSubtitle": "Dự án chỉ là một thư mục trên máy tính của bạn: các tệp vẫn ở nguyên vị trí và bạn luôn xem được chúng ở đó.",
   "openFolderTitle": "Mở Thư mục…",
   "openFolderDesc": "Mở một thư mục hiện có trên máy tính của bạn làm dự án — các tệp trong đó sẽ tự động được thêm vào cây thư mục",
   "createFolderTitle": "Thư mục Dự án Mới…",

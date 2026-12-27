@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Penyimpanan gagal. Fail terdahulu tidak berubah. Biarkan dokumen terbuka. Buat asal beberapa suntingan terakhir satu demi satu dan cuba simpan selepas setiap langkah sehingga berjaya.",
   officeToolNames: {
     "deadline_compute": "Kira tarikh akhir",
     "listAttachedFiles": "Senaraikan lampiran giliran ini",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "Sejarah versi sedang sibuk; perubahan belum disimpan. Sila cuba sebentar lagi.",
     "localVersionSaveBusy": "Sejarah versi sedang sibuk; hasil simpanan belum disahkan. Sila cuba sebentar lagi.",
     "saveRetryScheduled": "Gagal menyimpan; akan dicuba semula secara automatik dalam {seconds} saat",
+    "latestUnsaved": "Perubahan terkini anda belum disimpan",
+    "saveUnconfirmed": "Tidak dapat mengesahkan perubahan terkini anda telah disimpan",
+    "calcCellEditing": "Sel masih sedang disunting. Tekan Enter, kemudian simpan semula",
     "contentSaveReloadRequired": "Simpanan terdahulu telah dihentikan. Simpan salinan suntingan anda, kemudian muatkan semula fail.",
     "contentSaveConflict": "Fail telah berubah di tempat lain. Simpan salinan suntingan anda, kemudian buka semula fail.",
     "desktopOnly": "Aplikasi desktop sahaja"

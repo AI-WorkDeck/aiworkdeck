@@ -6,9 +6,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createI18n } from 'vue-i18n'
 
-const LOCALES = new URL('../../src/locales/', import.meta.url).pathname
+const LOCALES = fileURLToPath(new URL('../../src/locales/', import.meta.url))
 const KEYS = ['timelineExecuted', 'timelineExecuting', 'timelineExecutionError', 'timelineAwaitingApproval', 'roundsN']
 const codes = readdirSync(LOCALES).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
 const messages = {}

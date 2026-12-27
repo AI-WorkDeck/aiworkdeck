@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "此次儲存未成功，原檔案未被改動。請保持文件開啟，逐步復原最近幾次編輯，每次重試儲存，直到成功。",
   officeToolNames: {
     "deadline_compute": "計演算法定期限",
     "listAttachedFiles": "列出本輪附件",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "正在整理版本，改動尚未儲存，請稍後重試",
     "localVersionSaveBusy": "正在整理版本，儲存結果待確認，請稍後重試",
     "saveRetryScheduled": "儲存失敗，{seconds} 秒後自動重試",
+    "latestUnsaved": "剛改的內容還沒有儲存",
+    "saveUnconfirmed": "無法確認剛改的內容已經儲存",
+    "calcCellEditing": "儲存格仍在輸入，按 Enter 後再儲存",
     "contentSaveReloadRequired": "舊儲存已停止，請先另存目前改動，再重新載入檔案",
     "contentSaveConflict": "檔案已在別處更新，請先另存目前改動，再重新開啟",
     "desktopOnly": "僅桌面版可用"

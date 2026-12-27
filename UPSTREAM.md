@@ -140,3 +140,12 @@ checked against msoffcrypto-tool as an independent implementation.
 | Upstream Publishers | [Common Paper](https://commonpaper.com/standards/) (pinned GitHub commits per repo under `github.com/CommonPaper`, `CC-BY-4.0`; Mutual NDA uses matched v1.0 Cover Page + v1.0 Standard Terms at `2a3068b6c0ab`); [Bonterms](https://bonterms.com/download-center/) (pinned GitHub commits under `github.com/Bonterms`, `CC-BY-4.0`, unmodified Cover/Setup Pages incorporating separately published Standard Terms); [General Legal](https://github.com/General-Legal/legal-templates) (pinned commit `bac15c1ec456f813e806907bcbcb1d469ddab256`, `docx-originals/`, `CC0-1.0`, unmodified originals; Employee Offer Letter explicitly restricted to California Exempt Employees Only); State Administration for Market Regulation (SAMR) National Model Contract Library ([`htsfwb.samr.gov.cn`](https://htsfwb.samr.gov.cn/National), official unmodified `.docx` downloads `GF-2025-2614`, `GF-2025-1001`, `GF-2025-2615`, `GF-2025-2616`, `GF-2025-2617`, `GF-2000-0101`, `LicenseRef-PRC-Official-Model` under PRC Copyright Law Art. 5(1) & SAMR Library Terms of Use) |
 | Local Path | `backend/src/main/resources/vault-starter-templates/` (`manifest.json` + `THIRD-PARTY-NOTICES.md` + 24 `.docx` files, ~1.61 MB total) |
 | Integrity & Licensing | Each publisher's license or official publication basis applies independently to its templates, separate from AI WorkDeck's AGPL-3.0-or-later software license. Bonterms, General Legal, and SAMR `.docx` files are bundled byte-identically unmodified; Common Paper `.docx` files are formatted from pinned official CC BY 4.0 Markdown standard terms preserving verbatim provisions and explicit hierarchical clause numbering (`1.`, `1.1`, `2.1`, `a.`). Pinned refs, checksums, hierarchy, version consistency, and licenses are verified by `scripts/verify-vault-starter-templates.mjs` and `VaultStarterTemplatesServiceTest` (dev-board#2563). |
+
+## 7. saxes (DOCX save validation)
+
+| Field | Value |
+|---|---|
+| Upstream | [lddubeau/saxes](https://github.com/lddubeau/saxes), npm `saxes` 6.0.0 (lockfile pins integrity) |
+| License | ISC; dependency source and license remain unmodified |
+| Local use | `frontend/src/utils/docxSaveGuard.js`: streaming XML well-formedness checks, no external entity resolution |
+| Adaptation | No vendored source or upstream modifications; promoted from an existing test dependency to a direct runtime dependency |

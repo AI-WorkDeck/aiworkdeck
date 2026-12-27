@@ -109,11 +109,17 @@ function toast(title) {
   try { uni.showToast({ title, icon: 'none' }) } catch (e) { /* ignore */ }
 }
 
+// The workbench owns its save barrier; outside it, preserve the original navigation.
+function navigateFromMenu(url) {
+  if (state.page === 'workbench') uni.$emit(COMMAND_EVENT, { verb: 'leaveWorkbench', arg: url })
+  else uni.reLaunch({ url })
+}
+
 /** app:* —— 与页面无关的命令，桥自己执行。 */
 async function runAppCommand(verb, arg) {
   switch (verb) {
     case 'newProject':
-      uni.reLaunch({ url: '/pages/newproject/index' })
+      navigateFromMenu('/pages/newproject/index')
       return
     case 'openFolder': {
       const { openFolderFlow } = await import('@/utils/ideOpen.js')
@@ -126,6 +132,10 @@ async function runAppCommand(verb, arg) {
       return
     }
     case 'closeProject':
+      if (state.page === 'workbench') {
+        uni.$emit(COMMAND_EVENT, { verb: 'closeProject' })
+        return
+      }
       uni.reLaunch({ url: '/pages/project-list/project-list' })
       return
     case 'openSettings':
@@ -235,12 +245,12 @@ async function handleAction(action) {
   // 动态条目：id 带冒号后缀
   if (action.startsWith('file.openRecent:')) {
     const id = action.slice('file.openRecent:'.length)
-    uni.reLaunch({ url: '/pages/project-overview/project-overview?id=' + encodeURIComponent(id) })
+    navigateFromMenu('/pages/project-overview/project-overview?id=' + encodeURIComponent(id))
     return
   }
   if (action.startsWith('go.switchProject:')) {
     const id = action.slice('go.switchProject:'.length)
-    uni.reLaunch({ url: '/pages/project-overview/project-overview?id=' + encodeURIComponent(id) })
+    navigateFromMenu('/pages/project-overview/project-overview?id=' + encodeURIComponent(id))
     return
   }
   if (action.startsWith('view.open:')) {

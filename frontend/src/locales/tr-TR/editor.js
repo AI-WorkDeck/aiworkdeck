@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Kaydedilemedi. Önceki dosya değişmedi. Belgeyi açık tutun. Son birkaç düzenlemeyi tek tek geri alın ve başarılı olana kadar her adımda yeniden kaydetmeyi deneyin.",
   officeToolNames: {
     "deadline_compute": "Süre hesapla",
     "listAttachedFiles": "Bu turun eklerini listele",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "Sürüm geçmişi meşgul; değişiklikler henüz kaydedilmedi. Lütfen birazdan tekrar deneyin.",
     "localVersionSaveBusy": "Sürüm geçmişi meşgul; kaydetme sonucu doğrulanmadı. Lütfen birazdan tekrar deneyin.",
     "saveRetryScheduled": "Kaydedilemedi; {seconds} sn içinde otomatik olarak yeniden denenecek",
+    "latestUnsaved": "Son değişiklikleriniz henüz kaydedilmedi",
+    "saveUnconfirmed": "Son değişikliklerinizin kaydedildiği doğrulanamadı",
+    "calcCellEditing": "Bir hücre hâlâ düzenleniyor. Enter tuşuna basın, ardından yeniden kaydedin",
     "contentSaveReloadRequired": "Önceki kaydetme işlemi durduruldu. Düzenlemelerinizin bir kopyasını kaydedin, ardından dosyayı yeniden yükleyin.",
     "contentSaveConflict": "Dosya başka bir yerde değiştirildi. Düzenlemelerinizin bir kopyasını kaydedin, ardından dosyayı yeniden açın.",
     "desktopOnly": "Yalnızca masaüstü uygulaması"

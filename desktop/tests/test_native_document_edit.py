@@ -95,16 +95,24 @@ class EditContracts(unittest.TestCase):
                  ['总价¥860,000元', '总价¥960,000元'], ['违约金为0.5%', '违约金为0.75%'], ['不超过100元', '不超过1000元'],
                  ['支付30，乙方确认', '支付30，甲方确认'],
                  ['prix de 1\u202f000,50\u00a0€ HT', 'prix de 1\u202f250,75\u00a0€ HT'],
-                 ['soit 12\u00a0500,00 €', 'soit 13\u00a0500,00 €'], ['de 1\u00a0% par jour', 'de 2\u00a0% par jour']]
+                 ['soit 12\u00a0500,00 €', 'soit 13\u00a0500,00 €'], ['de 1\u00a0% par jour', 'de 2\u00a0% par jour'],
+                 # dev-board#2866: whole words, rewritten phrases, accents, apostrophes, mixed languages
+                 ['Either party may terminate this Agreement', 'Seller may terminate this Agreement'],
+                 ['Buyer shall pay Seller', 'Seller shall pay Buyer'],
+                 ['within thirty (30) days of the invoice', 'no later than ten (10) days after the date of receipt'],
+                 ["the Seller's sole liability", 'the Buyer\u2019s entire liability'],
+                 ['résiliation de plein droit', 'résolution de plein gré'], ['on the 10th day', 'on the 12th day'],
+                 ['甲方Seller应交付goods', '甲方Buyer应交付services'], ['ราคา 100 บาท', 'ราคา 200 บาท'],
+                 ['the \ufffc big house', 'a \ufffc small house'], ['', 'New words'], ['Old words', '']]
         script = r'''
 const fs=require('node:fs'),vm=require('node:vm');const src=fs.readFileSync(process.argv[1],'utf8');
 const start=src.indexOf('const MINIMAL_EDITS_MAX_D ='),end=src.indexOf('// —— 最小修订比对',start);
-const context={};vm.runInNewContext(src.slice(start,end)+';this.plan=minimalEdits',context);
+const context={};vm.runInNewContext(src.slice(start,end)+';this.plan=(a,b)=>[minimalEdits(a,b),wordEdits(a,b)]',context);
 const input=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(input.map(([a,b])=>context.plan(a,b))));
 '''
         result = subprocess.run(['node', '-e', script, str(source)], input=json.dumps(pairs),
                                 capture_output=True, text=True, check=True, timeout=15)
-        self.assertEqual([edit.minimal_edits(*pair) for pair in pairs], json.loads(result.stdout))
+        self.assertEqual([[edit.minimal_edits(*pair), edit.word_edits(*pair)] for pair in pairs], json.loads(result.stdout))
 
     def test_actual_model_readonly_and_stale_anchor_fail_closed(self):
         commands = edit.NativeDocumentEdits(document.NativeDocumentCommands())

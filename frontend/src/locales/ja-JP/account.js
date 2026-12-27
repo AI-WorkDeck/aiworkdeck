@@ -275,7 +275,7 @@ export default {
   "registerSuccessToast": "登録が完了しました",
   "registerFailedToast": "登録に失敗しました",
   "newOrOpenProjectTitle": "プロジェクトを作成または開く",
-  "newProjectSubtitle": "プロジェクトはコンピュータ上の1つのフォルダにすぎません。ファイルは元の場所に保持され、Finder で常に表示されます。",
+  "newProjectSubtitle": "プロジェクトはコンピュータ上の1つのフォルダにすぎません。ファイルは元の場所に保持され、そのフォルダでいつでも確認できます。",
   "openFolderTitle": "フォルダを開く…",
   "openFolderDesc": "コンピュータ上の既存のフォルダをプロジェクトとして開く — ファイルは自動的にファイルツリーに追加されます",
   "createFolderTitle": "新規プロジェクトフォルダ…",

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Das Speichern ist fehlgeschlagen. Die bisherige Datei ist unverändert. Lassen Sie das Dokument geöffnet. Machen Sie die letzten Änderungen nacheinander rückgängig und versuchen Sie nach jedem Schritt erneut zu speichern, bis es klappt.",
   officeToolNames: {
     "deadline_compute": "Frist berechnen",
     "listAttachedFiles": "Anhänge dieses Durchlaufs auflisten",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "Versionsverlauf ist beschäftigt; Änderungen sind noch nicht gespeichert. Bitte versuchen Sie es gleich erneut.",
     "localVersionSaveBusy": "Versionsverlauf ist beschäftigt; das Speicherergebnis ist noch unbestätigt. Bitte versuchen Sie es gleich erneut.",
     "saveRetryScheduled": "Speichern fehlgeschlagen; neuer Versuch automatisch in {seconds} s",
+    "latestUnsaved": "Ihre letzten Änderungen sind noch nicht gespeichert",
+    "saveUnconfirmed": "Es konnte nicht bestätigt werden, dass Ihre letzten Änderungen gespeichert wurden",
+    "calcCellEditing": "Eine Zelle wird noch bearbeitet. Drücken Sie die Eingabetaste und speichern Sie dann erneut",
     "contentSaveReloadRequired": "Der vorherige Speichervorgang wurde gestoppt. Speichern Sie eine Kopie Ihrer Änderungen und laden Sie die Datei anschließend neu.",
     "contentSaveConflict": "Die Datei wurde an anderer Stelle geändert. Speichern Sie eine Kopie Ihrer Änderungen und öffnen Sie die Datei anschließend erneut.",
     "desktopOnly": "Nur in der Desktop-App verfügbar"

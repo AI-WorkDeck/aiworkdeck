@@ -3,6 +3,7 @@
 // Document editor domain: user-visible copy for LibreOfficeEditor / ReviewPanel /
 // DocDiffViewer / CompareDocDialog / VariablePanel / DrawioEditor.
 export default {
+  invalidDocxSave: "This save did not work. The earlier file is unchanged. Keep the document open. Undo the last few edits one by one, retrying the save after each until it works.",
   officeToolNames: {
     "deadline_compute": "Compute deadline",
     "listAttachedFiles": "List turn attachments",
@@ -144,6 +145,9 @@ export default {
     versionSaveBusy: 'Version history is busy; changes are not saved yet. Please retry shortly.',
     localVersionSaveBusy: 'Version history is busy; the save result is unconfirmed. Please retry shortly.',
     saveRetryScheduled: 'Save failed; retrying automatically in {seconds}s',
+    latestUnsaved: 'Your latest changes are not saved yet',
+    saveUnconfirmed: 'Could not confirm that your latest changes were saved',
+    calcCellEditing: 'A cell is still being edited. Press Enter, then save again',
     contentSaveReloadRequired: 'The earlier save was stopped. Save a copy of your edits, then reload the file.',
     contentSaveConflict: 'The file changed elsewhere. Save a copy of your edits, then reopen the file.',
     desktopOnly: 'Desktop app only',

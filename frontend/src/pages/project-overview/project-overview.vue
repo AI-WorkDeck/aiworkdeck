@@ -4969,7 +4969,7 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true })
       this.flushTabSnapshot()
       return result
     })
@@ -5959,9 +5959,12 @@ export default {
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+              showCancel: false, confirmText: this.$t('editor.keepEditing') })
+          } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
       } catch (e) {
@@ -7092,7 +7095,7 @@ export default {
       // 用户「退出登录」等于顺手丢掉最后几秒的修改。
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -7979,9 +7982,12 @@ export default {
     async flushBeforeLeaving() {
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+              showCancel: false, confirmText: this.$t('editor.keepEditing') })
+          } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
         return true

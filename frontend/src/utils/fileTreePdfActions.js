@@ -49,8 +49,9 @@ export function builtInPdfFallbackTarget(error, items) {
 }
 
 // A persistent recovery action reuses the normal file-open route; it never replaces an open editor's bytes.
-export function pdfConversionRecoveryOptions({ error, items, t, openFile, exportFile }) {
-  const office = (items || []).find(item => ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(resolveFileExtension(item)))
+// canRecover=false：宿主没接 file-export-pdf / file-open（文件选择器），只说明失败，不给按钮（dev-board#2784）。
+export function pdfConversionRecoveryOptions({ error, items, t, openFile, exportFile, canRecover = true }) {
+  const office = canRecover && (items || []).find(item => ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(resolveFileExtension(item)))
   const guidance = office ? t(items.length > 1 ? 'fileTree.pdfRecoveryMerge' : 'fileTree.pdfRecoveryExport') : ''
   return {
     title: t('fileTree.convertToPdfFailed'),

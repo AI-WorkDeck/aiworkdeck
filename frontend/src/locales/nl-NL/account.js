@@ -275,7 +275,7 @@ export default {
   "registerSuccessToast": "Succesvol geregistreerd",
   "registerFailedToast": "Registratie mislukt",
   "newOrOpenProjectTitle": "Project maken of openen",
-  "newProjectSubtitle": "Een project is gewoon een map op uw computer: bestanden blijven op hun plek en zijn altijd zichtbaar in Finder.",
+  "newProjectSubtitle": "Een project is gewoon een map op uw computer: bestanden blijven op hun plek en u kunt ze daar altijd bekijken.",
   "openFolderTitle": "Map openen…",
   "openFolderDesc": "Open een bestaande map op uw computer als project — de bestanden worden automatisch toegevoegd aan de bestandsboom",
   "createFolderTitle": "Nieuwe projectmap…",

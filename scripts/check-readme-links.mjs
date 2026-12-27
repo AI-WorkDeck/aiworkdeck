@@ -8,8 +8,9 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const files = process.argv.slice(2).length ? process.argv.slice(2) : ['README.md', 'README.zh-CN.md'];
 
 // GitHub heading slugs: lowercase, drop punctuation, spaces -> '-', duplicates get -1, -2 ...
