@@ -3480,8 +3480,11 @@ export default {
     },
     // commitCell: the user asked to save (Cmd+S, the retry link): an Excel cell still being typed into is committed
     // first (dev-board#2825). Automatic retries leave it alone.
+    // An Excel commit asked for while an autosave export is running is not dropped: flushSave waits for that save and
+    // then commits and saves (dev-board#2825 r2). Word and PPT return at once while saving, as before.
     async retrySave({ commitCell = false } = {}) {
-      if (this.saving || this._saveDiscarded) return false
+      const commit = !!commitCell && this.docKind === 'calc'
+      if ((this.saving && !commit) || this._saveDiscarded) return false
       clearTimeout(this._saveRetryTimer)
       this._saveRetryTimer = null
       this._savePaused = false

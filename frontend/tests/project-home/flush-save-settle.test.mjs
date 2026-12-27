@@ -740,3 +740,16 @@ test('2825 r2: Word and PPT: Cmd+S while an autosave export runs still returns a
     assert.deepEqual(calls, [], docKind)
   }
 })
+
+test('2825 r2: Excel: Cmd+S while an autosave export runs is not lost: after that save the cell is committed and saved', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
+  const asked = vm.retrySave({ commitCell: true })
+  await new Promise(r => setTimeout(r, 150))
+  assert.deepEqual(settleParams(guest), [], 'waits for the running export')
+  vm.saving = false // the autosave export finishes
+  assert.equal(await asked, true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
