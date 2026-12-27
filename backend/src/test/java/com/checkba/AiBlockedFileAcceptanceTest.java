@@ -137,7 +137,9 @@ class AiBlockedFileAcceptanceTest {
         boolean id = n.endsWith("id") || n.endsWith("ids");
         if (type == boolean.class || type == Boolean.class) return false;
         if (type == int.class || type == Integer.class || type == long.class || type == Long.class
-                || type == double.class || type == Double.class) return id ? fileId : 1;
+                || type == double.class || type == Double.class) return id ? fileId
+                : n.contains("offset") || n.contains("start") ? 0 // all of the text, not one character of it
+                : n.contains("limit") || n.contains("max") || n.contains("length") || n.contains("size") || n.contains("end") ? 5000 : 1;
         Object one = id ? (Object) fileId : n.contains("path") || n.contains("name") || n.equals("file") ? ORIGINAL : "付款";
         return Collection.class.isAssignableFrom(type) || type.isArray() || n.endsWith("ids") ? List.of(one)
                 : type == String.class ? String.valueOf(one) : one;
@@ -234,7 +236,7 @@ class AiBlockedFileAcceptanceTest {
         before.putAll(askEveryMcpTool(projectId, original));
         Set<String> toldParty = naming(before, PARTY), toldName = naming(before, IN_NAME);
         System.out.println("[2801] before: " + before.size() + " asked; party from " + toldParty + "; file name from " + toldName);
-        assertTrue(toldParty.contains("read_file") && toldParty.contains("mcp read_file"), toldParty.toString());
+        assertTrue(toldParty.contains("read_file") && toldParty.contains("mcp read_file"), before.get("mcp read_file"));
         assertFalse(toldName.isEmpty());
 
         assertEquals(0, api(HttpMethod.PUT, setting, Map.of("aiBlocked", true, "redactedFileId", copy)).path("code").asInt());
