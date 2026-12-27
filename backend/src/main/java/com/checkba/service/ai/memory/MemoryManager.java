@@ -1031,6 +1031,11 @@ public class MemoryManager {
         return projectMemoryRepository.findByProjectId(projectId).map(pm -> CoreCard.current(pm, sourcesOf(pm)));
     }
 
+    /** 库里整张卡，不滤。只给要改卡再存回去的地方用：滤过的卡存回去会抹掉只是暂时看不到的行。 */
+    Optional<ProjectMemory> getStoredProjectMemory(Long projectId) {
+        return projectMemoryRepository.findByProjectId(projectId);
+    }
+
     private List<MemoryEntry> sourcesOf(ProjectMemory pm) {
         List<MemoryEntry> found = new ArrayList<>();
         Set<String> keys = CoreCard.sourceKeys(pm);

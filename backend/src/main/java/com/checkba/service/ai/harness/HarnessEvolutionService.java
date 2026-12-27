@@ -656,6 +656,11 @@ public class HarnessEvolutionService {
         if (normalizedScope.equals(existing.scope()) && !STATUS_REVERTED.equals(existing.status())) {
             return existing;
         }
+        if (SCOPE_PROJECT.equals(normalizedScope) && existing.projectId() == null) {
+            // 旧版本在案件外学到的规则：没有案件可放。照写会落回同一份个人记忆，随后的删除就把它删了
+            throw new IllegalArgumentException(LangText.of("这条规则不是在案件里学到的，不能改存到案件里；规则留在原处",
+                    "This rule was not learned in a matter, so it can't be moved into one; the rule stays where it was"));
+        }
         Long effectiveUser = userId != null ? userId : existing.userId();
         String markdown = buildMemoryMarkdown(
                 existing.title(),
@@ -670,7 +675,8 @@ public class HarnessEvolutionService {
             throw new IllegalArgumentException(LangText.of("现在存不到选的范围，规则留在原处", "It can't be saved there right now; the rule stays where it was"));
         }
         // 新的存好了才删旧的
-        if (!STATUS_REVERTED.equals(existing.status())) {
+        boolean samePlace = writeOutcome.spaceId().equals(existing.memorySpaceId());
+        if (!STATUS_REVERTED.equals(existing.status()) && !samePlace) {
             deleteFromMemorySpace(effectiveUser, existing.memorySpaceId(), existing.memoryPath(), existing.memoryRevision());
         }
 
