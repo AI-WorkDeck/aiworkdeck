@@ -48,5 +48,6 @@ export default {
   "aiRowName": "Chat y redacción con IA",
   "aiRowDesc": "La IA no utiliza esta vía: las solicitudes al modelo van directamente desde este dispositivo al proveedor que elija y nunca pasan por los servidores de AI WorkDeck. El proveedor, el modelo y el saldo se configuran en Ajustes de IA.",
   "goAiSettings": "Abrir ajustes de IA",
-  "localAsrPending": "El modelo de transcripción en el dispositivo aún no se ha descargado, por lo que la opción «En este dispositivo» todavía no está disponible. Active «Mantener grabaciones en este dispositivo» en el panel de reuniones para descargarlo allí (aprox. 1,5 GB), o descárguelo en Componentes."
+  "localAsrPending": "El modelo de transcripción en el dispositivo aún no se ha descargado, por lo que la opción «En este dispositivo» todavía no está disponible. Active «Mantener grabaciones en este dispositivo» en el panel de reuniones para descargarlo allí (aprox. 1,5 GB), o descárguelo en Componentes.",
+  "consentWithdrawByAdmin": "Un administrador gestiona este servidor. Para retirar el consentimiento, póngase en contacto con el administrador.",
 }
