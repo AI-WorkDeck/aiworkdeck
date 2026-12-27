@@ -56,6 +56,28 @@ class OfficeSavePublicationTest {
                 new ProjectFileContentService.SaveOrder("open-one", sequence), accepted);
     }
 
+    @Test void pendingInputHeaderIsPartOfTheOrdinaryUploadOrder() {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setParameter("saveSession", "open-one"); request.setParameter("saveSeq", "1");
+        request.addHeader("X-AWD-Office-Input-Pending", "1");
+        ProjectFileContentService.SaveOrder order = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                com.checkba.controller.FileController.class, "saveOrder", request);
+        assertNotNull(order); assertTrue(order.inputPending());
+    }
+
+    @Test void pendingInputKeepsAnExportWithoutChangingTheSourceEvenWhenNothingIsLost() throws Exception {
+        byte[] exported = preparePair("contract.docx"), original = Files.readAllBytes(source);
+        var pending = assertThrows(ProjectFileContentService.OfficeLossException.class, () ->
+                content.upload(11, 7, 3L, new ByteArrayInputStream(exported), exported.length, null, true, null,
+                        new ProjectFileContentService.SaveOrder("open-one", 1, null, null, true), Set.of()));
+        assertEquals("OFFICE_INPUT_PENDING", pending.reason());
+        assertArrayEquals(original, Files.readAllBytes(source));
+        assertTrue(pending.draft().findings().isEmpty());
+        assertEquals(exported.length, pending.draft().size());
+        save(exported, 2, Set.of());
+        assertArrayEquals(exported, Files.readAllBytes(source));
+    }
+
     @Test void actualLosslessUploadPublishesWithoutAQuestionAndKeepsTheOriginal() throws Exception {
         byte[] exported = preparePair("contract.docx"), original = Files.readAllBytes(source);
         assertTrue(save(exported, 1, Set.of()).complete());

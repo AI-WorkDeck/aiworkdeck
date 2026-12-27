@@ -12,6 +12,8 @@ import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
+import { contentSha256 } from '../../src/utils/localContentProtocol.js'
 import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
 import { storedZip } from '../_lib/stored-zip.mjs'
 
@@ -23,8 +25,8 @@ const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</scri
 // guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
 function makeVm(guest, extra = {}) {
   const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl',
-    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', body)(...Object.values(barriers),
-    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput)
+    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', 'confirmOfficeDraft', body)(...Object.values(barriers),
+    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput, confirmOfficeDraft)
   const subscribers = new Set()
   const queue = []
   let draining = false
@@ -353,10 +355,10 @@ test('F2: a missing part the bytes must have (no slide part): not saved', async 
   assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
 })
 
-test('F1: input still being typed in (pending): the bytes go out, the document stays dirty, no failure, autosave not paused', async () => {
+test('F1: pending input sends a recovery-only export and keeps autosave waiting', async () => {
   let uploads = 0
   const guest = exporting([{ bytes: pptx('Hel'), verify: { kind: 'impress', pending: true } }])
-  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(), uploadBytes: async () => { uploads++ } })
+  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(), uploadBytes: async (_url, _bytes, _name, options) => { assert.equal(options?.inputPending, true); uploads++ } })
   await vm.autoSave()
   assert.equal(uploads, 1)
   assert.equal(guest.exports(), 1, 'pending is not "missing": no second export')
@@ -553,4 +555,18 @@ test('failure 2: a dirty sheet saved while a cell is still being typed in (verif
   assert.equal(guest.exports, 1)
   assert.equal(vm.dirty, true)
   assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+test('pending-cell recovery acknowledgement never claims the source was saved or asks about loss', async () => {
+  const guest = exporting([{ bytes: pptx('Hel'), verify: { kind: 'impress', pending: true } }])
+  let drafts = 0
+  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(),
+    uploadBytes: async (_url, bytes, _name, options) => {
+      assert.equal(options.inputPending, true); drafts++
+      throw Object.assign(Error('pending'), { reason: 'OFFICE_INPUT_PENDING', saveNotPublished: true,
+        officeDraft: { id: 'durable-export', revision: vm._saveSeq, size: bytes.length, sha256: await contentSha256(bytes), findings: [] } })
+    }, handleOfficeContentLoss: () => assert.fail('pending input is not a content-loss question') })
+  await vm.autoSave()
+  assert.equal(drafts, 1); assert.equal(vm.dirty, true); assert.equal(vm._savedOnce, undefined)
+  assert.notEqual(vm.statusKey, 'saveFailed'); assert.ok(!vm._savePaused)
 })

@@ -169,3 +169,10 @@ test('a typed pre-publication loss response carries its durable draft to the hos
     code: -1, reason: 'OFFICE_CONTENT_LOSS', writeState: 'not_started', draft,
   }) }), error => error.reason === 'OFFICE_CONTENT_LOSS' && error.saveNotPublished === true && error.officeDraft.id === 'durable')
 })
+
+test('a pending-input draft receipt proves that source publication did not start', async () => {
+  const pending = await createLocalContentSave(metadata, Uint8Array.of(1, 2, 3))
+  await assert.rejects(saveLocalContent(pending, { send: async () => json(409, {
+    code: -1, reason: 'OFFICE_INPUT_PENDING', writeState: 'not_started', draft: { id: 'pending-input', findings: [] },
+  }) }), error => error.reason === 'OFFICE_INPUT_PENDING' && error.saveNotPublished === true && error.officeDraft.id === 'pending-input')
+})

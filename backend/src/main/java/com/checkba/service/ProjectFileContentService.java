@@ -74,8 +74,9 @@ public class ProjectFileContentService {
      * editSession/editGen (dev-board#2262): the loaded document's session and its edit generation at export;
      * null when the editor did not send them.
      */
-    public record SaveOrder(String session, long seq, String editSession, Long editGen) {
-        public SaveOrder(String session, long seq) { this(session, seq, null, null); }
+    public record SaveOrder(String session, long seq, String editSession, Long editGen, boolean inputPending) {
+        public SaveOrder(String session, long seq) { this(session, seq, null, null, false); }
+        public SaveOrder(String session, long seq, String editSession, Long editGen) { this(session, seq, editSession, editGen, false); }
     }
     public record TextResult(ProjectFile file, String before, String after, boolean changed) {}
 
@@ -206,10 +207,10 @@ public class ProjectFileContentService {
             var context = new com.checkba.storage.PendingOfficeDraftStore.Context(actor, file.getUid(), session);
             var pending = new com.checkba.service.office.OfficeSaveGuard(originals(file.getProjectId())).check(
                     storageResolver.resolve(file.getFilePath()), staged, file.getFileType(), context,
-                    saveOrder == null ? 0 : saveOrder.seq(), accepted);
+                    saveOrder == null ? 0 : saveOrder.seq(), accepted, saveOrder != null && saveOrder.inputPending());
             if (pending != null) throw new OfficeLossException("OFFICE_CONTENT_LOSS", pending);
-        } catch (com.checkba.service.office.OfficeSaveGuard.InspectionFailure failure) {
-            throw new OfficeLossException("OFFICE_INSPECTION_FAILED", failure.draft());
+        } catch (com.checkba.service.office.OfficeSaveGuard.DecisionRequired failure) {
+            throw new OfficeLossException(failure.getMessage(), failure.draft());
         } catch (IOException failure) { throw originalUnavailable(failure); }
     }
 

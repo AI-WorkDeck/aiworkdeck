@@ -3927,7 +3927,7 @@ export default {
       const saveContext = this._backendSaveContext || 0
       const saveProjectId = this.projectId
       let uploadRecoverySeq = null
-      let officeExport = null, officeInputCheck = null
+      let officeExport = null, officeInputCheck = null, officeInputKind = null
       const inputRecorder = this._inputRecorder
       let inputRevision = 0
       this.backendFailedUpload = null
@@ -4016,6 +4016,7 @@ export default {
             documentCheckpointGeneration(this.projectId, fileId) !== generation) return false
         officeExport = u8
         officeInputCheck = check
+        officeInputKind = res.verify?.kind || null
         this.appendLog('  ← exported ' + u8.length + ' bytes, uploading…')
         const tUpload = Date.now()
         // mustExist=1（BUG-14 / v0.49.0 C4-03）：这份文件磁盘上本来就有（元数据非空，或本会话
@@ -4028,7 +4029,7 @@ export default {
         this._saveSeq = (this._saveSeq || 0) + 1
         if (this._localContentMetadata) {
           const pending = await createLocalContentSave(this._localContentMetadata, u8, edit)
-          Object.assign(pending, { fileId, projectId: saveProjectId, generation, saveContext, recoverySession: edit?.editSession || this._saveSessionId, recoveryRevision: this._saveSeq })
+          Object.assign(pending, { fileId, projectId: saveProjectId, generation, saveContext, recoverySession: edit?.editSession || this._saveSessionId, recoveryRevision: this._saveSeq, inputPending: check === 'pending' })
           if (this._reloading || this._saveDiscarded || checkpointSaveBarrier(this.projectId, fileId) ||
               documentCheckpointGeneration(this.projectId, fileId) !== generation ||
               saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId ||
@@ -4048,7 +4049,7 @@ export default {
           for (let attempt = 0; ; attempt++) {
             safeToOverwrite = false
             try {
-              await this.uploadBytes(url, u8, name)
+              await this.uploadBytes(url, u8, name, { inputPending: check === 'pending' })
               break
             } catch (e) {
               // 本会话更新的一笔已经落盘（只可能比这份字节新），这笔不算失败。
@@ -4128,7 +4129,12 @@ export default {
             return false
           }
           // The question must not claim that a draft contains input the engine has not applied.
-          if (officeInputCheck === 'pending') { this._savePending = true; this.calcCellEditing = true; return false }
+          if (officeInputCheck === 'pending') {
+            try { await confirmOfficeDraft({ bytes: officeExport, revision: this._saveSeq, serverDraft: e.officeDraft }) }
+            catch (_) { this.officeRecoveryError = 'storageFailed'; this.statusKey = 'saveFailed'; return false }
+            if (saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId || this.projectId !== saveProjectId) return false
+            this._savePending = true; this.calcCellEditing = officeInputKind === 'calc'; return false
+          }
           if (officeInputCheck === 'missing') { this.markLatestUnsaved(); return false }
           if (officeInputCheck === 'unknown') { this.markSaveUnconfirmed(); return false }
           try { await this.handleOfficeContentLoss(officeExport, e.officeDraft, saveContext, { allowQuestion: this._officeDraftCurrent }) }
@@ -4185,7 +4191,8 @@ export default {
         saved = await saveLocalContent(pending, {
           headers: { ...(getAuthHeaders() || {}), 'X-AWD-Office-Loss-Consent': this.officeLossConsent().join(','),
             'X-AWD-Recovery-Session': pending.recoverySession || pending.operationId,
-            'X-AWD-Recovery-Revision': String(pending.recoveryRevision || 0) },
+            'X-AWD-Recovery-Revision': String(pending.recoveryRevision || 0),
+            ...(pending.inputPending ? { 'X-AWD-Office-Input-Pending': '1' } : {}) },
           onXhr: (xhr, finished) => {
             if (xhr) this._saveXhr = xhr
             else if (this._saveXhr === finished) this._saveXhr = null
@@ -4410,7 +4417,7 @@ export default {
     },
     // Authed multipart POST — the upload twin of fetchArrayBuffer (backend
     // contract: POST /api/files/{fileId}/upload, part name "file").
-    async uploadBytes(url, u8, filename) {
+    async uploadBytes(url, u8, filename, { inputPending = false } = {}) {
       const fileId = this.file?.id
       const projectId = this.projectId
       const headers = await getCloudWriteHeaders(url)
@@ -4423,6 +4430,7 @@ export default {
         xhr.open('POST', url, true)
         xhr.timeout = 60000
         Object.keys(headers).forEach((k) => { if (k.toLowerCase() !== 'content-type') xhr.setRequestHeader(k, headers[k]) })
+        if (inputPending) xhr.setRequestHeader('X-AWD-Office-Input-Pending', '1')
         const consent = this.officeLossConsent()
         if (consent.length) xhr.setRequestHeader('X-AWD-Office-Loss-Consent', consent.join(','))
         xhr.onload = () => {
@@ -4430,7 +4438,7 @@ export default {
           let response
           try { response = JSON.parse(xhr.response) } catch { /* An unreadable error cannot prove no write occurred. */ }
           const officeDraft = xhr.status === 409 && response?.code === -1 && response.writeState === 'not_started' &&
-            ['OFFICE_CONTENT_LOSS', 'OFFICE_INSPECTION_FAILED'].includes(response.reason) ? response.draft : null
+            ['OFFICE_CONTENT_LOSS', 'OFFICE_INSPECTION_FAILED', 'OFFICE_INPUT_PENDING'].includes(response.reason) ? response.draft : null
           const saveNotPublished = !!officeDraft || (xhr.status === 423 && response?.code === -1 &&
             response.reason === 'VERSION_BUSY' && response.writeState === 'not_started')
           reject(Object.assign(new Error('HTTP ' + xhr.status), {
