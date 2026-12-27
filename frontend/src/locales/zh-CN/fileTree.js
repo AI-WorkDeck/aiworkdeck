@@ -187,6 +187,8 @@ export default {
   moveToRootSuccess: '移动到根目录成功',
   importSuccessCount: '成功导入 {count} 个文件',
   importPartialResult: '成功 {success} 个，失败 {fail} 个',
+  importFailedItem: '{name}：{reason}',
+  importFailedMore: '等 {count} 个没有导入',
   importFileFailedRetry: '文件导入失败，请重试',
   importFailed: '导入失败',
   importDropUnreadable: '来源未提供可读取的文件，请先保存到本机，再从文件夹拖入',

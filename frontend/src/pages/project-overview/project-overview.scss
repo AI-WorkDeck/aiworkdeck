@@ -315,6 +315,11 @@ $color-accent: var(--awd-mint); // Mint Green
   }
 }
 
+.switcher-item:focus-visible {
+  outline: var(--awd-focus-width) solid var(--awd-accent-text);
+  outline-offset: -2px;
+}
+
 .switcher-item-name {
   font-size: 13px;
   color: var(--awd-text);
@@ -352,6 +357,12 @@ $color-accent: var(--awd-mint); // Mint Green
     color: var(--awd-accent-text);
     font-size: 13px;
   }
+}
+
+.switcher-welcome text,
+.switcher-archive text {
+  color: var(--awd-accent-text);
+  font-size: var(--awd-font-size-body);
 }
 
 /* 「项目概览」在上、「全部项目…」在下时只保留一条分隔线 */
@@ -895,6 +906,39 @@ $color-accent: var(--awd-mint); // Mint Green
   @include flex-center;
   flex-direction: column;
   background: var(--awd-surface);
+}
+
+/* 项目概览的主列：与空态同一层，盖在常驻网格上（备胎保持原尺寸继续 boot） */
+.project-next-host {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--awd-surface);
+}
+
+/* 客户首屏那一行标题：与空态标题同位同款，没有图标、副标题和链接。
+   前后两块占位等于空态里的图标砖（92 + 上下描边 2 + 间距 22）与下面两行小字，标题因此落在原来的高度 */
+.client-quiet {
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding-bottom: 5vh;
+  @include flex-center;
+}
+
+.client-quiet::before {
+  content: '';
+  flex: none;
+  height: 94px;
+}
+
+.client-quiet::after {
+  @extend .empty-sub;
+  content: '\200b\A\200b';
+  flex: none;
+  padding-bottom: 10px;
+  white-space: pre;
 }
 
 .empty-workspace .empty-content {
@@ -4770,6 +4814,18 @@ $color-accent: var(--awd-mint); // Mint Green
   &.status-brand {
     color: var(--awd-text);
   }
+}
+
+/* 当日事项摘要：放不下时省略，不把别的状态挤出去 */
+.status-digest {
+  min-width: 0;
+  color: var(--awd-text);
+}
+
+.status-digest-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status-dot {

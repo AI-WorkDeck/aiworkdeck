@@ -67,10 +67,11 @@ test('WPS 文字：强制修订 + TrackRevisions 不可用 → 拒绝执行', as
     assert.equal(r.ok, false)
     assert.match(r.error, /无法标记修订/)
     assert.equal(state.text, '')
-    // 不带强制标记时仍按原契约降级直改（本窗格自己的写入不受影响），且强制状态没有泄漏
+    // 不带强制标记时是「先问律师」，且强制状态没有泄漏
     const plain = await executeWpsCommand('insert_text', { text: '本窗格' })
-    assert.equal(plain.ok, true)
-    assert.equal(plain.data.tracked, false)
+    assert.equal(plain.ok, false)
+    assert.equal(plain.untracked, 'document')
+    assert.equal(state.text, '')
   } finally { restore() }
 })
 

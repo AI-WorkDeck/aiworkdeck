@@ -19,7 +19,7 @@ function method(name) {
 
 const start = method('startActivityTracking')
 
-async function run({ notice, option, confirm = true }) {
+async function run({ notice, option, confirm = true, desktop = true }) {
   const dialogs = []
   let toggled = 0
   const tracker = {
@@ -30,6 +30,7 @@ async function run({ notice, option, confirm = true }) {
   const showDialog = (opts) => { dialogs.push(opts); return Promise.resolve({ confirm, cancel: !confirm, option }) }
   const vm = {
     hasNamedProject: true,
+    isDesktopApp: desktop,
     isRecording: false,
     trackCurrentTab() {},
     toggleRecording() { toggled++; this.isRecording = false },
@@ -49,6 +50,17 @@ test('first open shows one notice with an off switch, unchecked, and no cancel b
   assert.equal(dialogs[0].showCancel, false)
   assert.equal(toggled, 0)
   assert.equal(vm.isRecording, true)
+})
+
+test('the web version says the log is kept on the server, for how long, in every locale', async () => {
+  const { dialogs } = await run({ notice: true, option: false, desktop: false })
+  assert.equal(dialogs[0].content, 'workbenchOps.recordingDefaultOnBodyWeb')
+  assert.match(page, /class="status-item status-recording[^>]*:title="\$t\(isDesktopApp \? 'workbench\.recordingActiveTip' : 'workbenchOps\.recordingActiveTipWeb'\)"/)
+  const dir = new URL('../../src/locales/', import.meta.url)
+  for (const loc of readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)) {
+    const words = (await import(new URL(`${loc}/workbenchOps.js`, dir))).default
+    for (const key of ['recordingDefaultOnBodyWeb', 'recordingActiveTipWeb']) assert.match(words[key], /180/, `${loc}.${key}`)
+  }
 })
 
 test('ticking the switch and confirming turns recording off', async () => {

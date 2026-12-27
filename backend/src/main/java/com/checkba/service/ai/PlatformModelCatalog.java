@@ -28,14 +28,28 @@ public class PlatformModelCatalog {
     long retryDelayMs = 500;
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     private record Snapshot(long expiresAt, Catalog catalog) {}
-    /** @param note hint key from the gateway (e.g. long_files); the clients hold the wording and skip keys they do not know */
+    /**
+     * @param note hint key from the gateway (e.g. long_files); the clients hold the wording and skip keys they do not know
+     * @param priceKnown false: the model has no approved-host list. The two prices are then only OpenRouter's list price, often
+     *                   that of a host we do not use: show it marked as a reference price; a spending limit must not trust it alone.
+     */
     public record Model(String id, String name, String vendor, int contextLength, int maxOutputTokens,
                         boolean supportsTools, boolean supportsVision, double inputPricePerMillion,
-                        double outputPricePerMillion, boolean tiered, String note) {
+                        double outputPricePerMillion, boolean tiered, String note, boolean priceKnown) {
         public Model(String id, String name, String vendor, int contextLength, int maxOutputTokens, boolean supportsTools,
                      boolean supportsVision, double inputPricePerMillion, double outputPricePerMillion, boolean tiered) {
             this(id, name, vendor, contextLength, maxOutputTokens, supportsTools, supportsVision,
-                    inputPricePerMillion, outputPricePerMillion, tiered, null);
+                    inputPricePerMillion, outputPricePerMillion, tiered, null, true);
+        }
+        public Model(String id, String name, String vendor, int contextLength, int maxOutputTokens, boolean supportsTools,
+                     boolean supportsVision, double inputPricePerMillion, double outputPricePerMillion, boolean tiered, String note) {
+            this(id, name, vendor, contextLength, maxOutputTokens, supportsTools, supportsVision,
+                    inputPricePerMillion, outputPricePerMillion, tiered, note, true);
+        }
+        public Model(String id, String name, String vendor, int contextLength, int maxOutputTokens, boolean supportsTools,
+                     boolean supportsVision, double inputPricePerMillion, double outputPricePerMillion, boolean tiered, boolean priceKnown) {
+            this(id, name, vendor, contextLength, maxOutputTokens, supportsTools, supportsVision,
+                    inputPricePerMillion, outputPricePerMillion, tiered, null, priceKnown);
         }
     }
     /**
@@ -164,13 +178,17 @@ public class PlatformModelCatalog {
                 Map<?, ?> architecture = row.get("architecture") instanceof Map<?, ?> map ? map : Map.of();
                 if (!(architecture.get("output_modalities") instanceof List<?> outputs) || !outputs.contains("text")) continue;
                 Map<?, ?> price = row.get("pricing") instanceof Map<?, ?> map ? map : Map.of();
-                if (!validPrice(price.get("prompt")) || !validPrice(price.get("completion"))) continue;
                 boolean tools = row.get("supported_parameters") instanceof List<?> parameters && parameters.contains("tools");
                 boolean vision = architecture.get("input_modalities") instanceof List<?> inputs && inputs.contains("image");
+                AllowedModels.PriceTier approved = IntlPlatformPrices.tier(id, 0);
+                // routers such as openrouter/auto are listed at -1: no price of their own, not a model to offer
+                if (approved == null && (!validPrice(price.get("prompt")) || !validPrice(price.get("completion")))) continue;
                 Map<?, ?> top = row.get("top_provider") instanceof Map<?, ?> map ? map : Map.of();
                 models.add(new Model(id, name, id.contains("/") ? id.substring(0, id.indexOf('/')) : "OpenRouter",
                         integer(row.get("context_length")), integer(top.get("max_completion_tokens")), tools, vision,
-                        number(price.get("prompt")) * 1_000_000, number(price.get("completion")) * 1_000_000, price.get("overrides") instanceof List<?> tiers && !tiers.isEmpty()));
+                        approved != null ? approved.inputPricePerM() : number(price.get("prompt")) * 1_000_000,
+                        approved != null ? approved.outputPricePerM() : number(price.get("completion")) * 1_000_000,
+                        price.get("overrides") instanceof List<?> tiers && !tiers.isEmpty(), approved != null));
             }
         }
         if (models.isEmpty()) throw new IllegalArgumentException("empty catalogue");
@@ -237,6 +255,9 @@ public class PlatformModelCatalog {
         return fit.stream().filter(m -> model == null || !model.supportsVision() || m.supportsVision()).findFirst()
                 .or(() -> needsVision ? java.util.Optional.empty() : fit.stream().findFirst()).map(Model::id).orElse(null);
     }
+
+    /** The international site's platform channel. No network call. */
+    public boolean international() { return !channel.isBailian(); }
 
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }
     public Model model(String id) { return current().models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }

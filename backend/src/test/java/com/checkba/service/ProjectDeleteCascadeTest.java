@@ -222,6 +222,22 @@ class ProjectDeleteCascadeTest {
         directoryPurgeMarkers.clear(projectId);
     }
 
+    /** 插件文档快照顶替前留下的旧内容在项目文件夹之外，删项目时一起清；别的项目的不动。 */
+    @Test
+    void deleteProject_removesTheKeptPreviousDocuments() throws IOException {
+        Long projectId = seedProject();
+        Path kept = storageResolver.globalRoot().resolve("mirror-previous");
+        Path own = kept.resolve(projectId.toString()).resolve("a.docx");
+        Path other = kept.resolve(projectId + "0").resolve("a.docx");
+        for (Path file : java.util.List.of(own, other)) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "旧内容");
+        }
+        projectService.deleteProject(projectId);
+        assertFalse(Files.exists(own.getParent()));
+        assertTrue(Files.exists(other));
+    }
+
     @Test
     void deleteProject_clearsEveryProjectScopedTableAndOnDiskDirectory() throws IOException {
         Long projectId = seedProject();
@@ -371,13 +387,29 @@ class ProjectDeleteCascadeTest {
         Long otherProjectId = seedProject();
         String suggestionId = saveSuggestion(projectId);
         String otherSuggestionId = saveSuggestion(otherProjectId);
+        String markId = saveWithdrawalMark(projectId);
+        String otherMarkId = saveWithdrawalMark(otherProjectId);
 
         projectService.deleteProject(projectId);
 
         assertFalse(chatSuggestionRepository.existsById(suggestionId), "已删项目的建议与修改反馈不应残留");
         assertTrue(aiMessageRepository.findByProjectIdOrderByCreatedAtAsc(projectId).isEmpty());
         assertTrue(chatSuggestionRepository.existsById(otherSuggestionId), "其他项目的建议不应被删除");
+        assertFalse(chatSuggestionRepository.existsById(markId), "已删项目的撤回标记不应残留");
+        assertTrue(chatSuggestionRepository.existsById(otherMarkId), "其他项目的撤回标记不应被删除");
         assertFalse(aiMessageRepository.findByProjectIdOrderByCreatedAtAsc(otherProjectId).isEmpty());
+    }
+
+    /** 撤回标记按案件记（dev-board#2793）：conversation_id 是 project-<id>，不是任何一条会话的 id。 */
+    private String saveWithdrawalMark(Long projectId) {
+        ChatSuggestion mark = new ChatSuggestion();
+        mark.setId(UUID.randomUUID().toString());
+        mark.setUserId(9000L);
+        mark.setConversationId("project-" + projectId);
+        mark.setSourceMessageId(1L);
+        mark.setOutcome("withdrawn");
+        mark.setCreatedAt(LocalDateTime.now());
+        return chatSuggestionRepository.save(mark).getId();
     }
 
     private String saveSuggestion(Long projectId) {

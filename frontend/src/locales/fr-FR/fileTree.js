@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "Déplacé vers le répertoire racine",
   "importSuccessCount": "{count} élément(s) importé(s)",
   "importPartialResult": "{success} réussi(s), {fail} échoué(s)",
+  "importFailedItem": "{name} : {reason}",
+  "importFailedMore": "{count} fichiers non importés au total",
   "importFileFailedRetry": "Échec de l'importation du fichier, veuillez réessayer",
   "importFailed": "Échec de l'importation",
   "importDropUnreadable": "La source n'a pas fourni de fichier lisible. Enregistrez-le sur votre ordinateur, puis faites-le glisser depuis son dossier.",

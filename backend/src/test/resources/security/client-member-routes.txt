@@ -6,9 +6,9 @@ GET /api/calendar                                        # tasks: title, status 
 GET /api/calendar/summary                                # same
 GET /api/projects/{projectId}/tasks                      # same
 GET /api/projects/{projectId}/tasks/summary              # same, counts without next-step tasks
-GET /api/projects/{projectId}/profile                    # without the next step
-GET /api/projects/{projectId}/overview/stats             # counts of the files the client can see; no background runs
-GET /api/projects/my                                     # project cards, profile without the next step
+GET /api/projects/{projectId}/profile                    # without the next step entry
+GET /api/projects/{projectId}/overview/stats             # counts of the files the client can see; without background runs and the member count
+GET /api/projects/my                                     # project cards, without the next step and the lead
 GET /api/projects/{id}                                   # without the folder on the lawyer's computer
 GET /api/dd/projects/{projectId}                         # published checklists
 GET /api/dd/requests/{requestId}                         # a published checklist; other people's uploads only as "submitted"
@@ -27,6 +27,7 @@ GET /api/addin/git-links
 DELETE /api/addin/git-links/{id}
 GET /api/agent/harness/evolutions
 GET /api/ai/conversations
+GET /api/ai/memory/spaces                                # their personal memory; the project's memory as unavailable, without its id
 GET /api/ai/conversations/search
 GET /api/mobile/assignments/inbox
 GET /api/mobile/assignments/inbox/{id}

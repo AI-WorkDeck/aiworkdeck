@@ -3,9 +3,12 @@
 
 package com.checkba.controller;
 
+import com.checkba.exception.ProjectReadForbiddenException;
+import com.checkba.exception.ProjectWriteForbiddenException;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.ProjectMemberService;
+import com.checkba.service.ProjectNextStepService;
 import com.checkba.service.ProjectOverviewService;
 import com.checkba.service.ProjectProfileService;
 import com.checkba.service.task.ProjectTaskService;
@@ -13,6 +16,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -55,17 +59,20 @@ public class ProjectOverviewController {
     private final ProjectProfileService projectProfileService;
     private final ProjectAiMessageService projectAiMessageService;
     private final ProjectTaskService projectTaskService;
+    private final ProjectNextStepService nextStepService;
 
     public ProjectOverviewController(ProjectMemberService projectMemberService,
                                      ProjectOverviewService overviewService,
                                      ProjectProfileService projectProfileService,
                                      ProjectAiMessageService projectAiMessageService,
-                                     ProjectTaskService projectTaskService) {
+                                     ProjectTaskService projectTaskService,
+                                     ProjectNextStepService nextStepService) {
         this.projectMemberService = projectMemberService;
         this.overviewService = overviewService;
         this.projectProfileService = projectProfileService;
         this.projectAiMessageService = projectAiMessageService;
         this.projectTaskService = projectTaskService;
+        this.nextStepService = nextStepService;
     }
 
     /**
@@ -82,7 +89,7 @@ public class ProjectOverviewController {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("未登录");
         if (projectId == null || !projectMemberService.hasReadPermission(projectId, userId)) {
-            throw new IllegalArgumentException(LangText.of("无权访问该项目", "You don't have permission to access this project"));
+            throw new ProjectReadForbiddenException();
         }
         return userId;
     }
@@ -96,7 +103,7 @@ public class ProjectOverviewController {
         if (projectId == null
                 || !projectMemberService.hasWritePermission(projectId, userId)
                 || projectMemberService.isClient(projectId, userId)) {
-            throw new IllegalArgumentException(LangText.of("无权修改该项目", "You don't have permission to modify this project"));
+            throw new ProjectWriteForbiddenException();
         }
         return userId;
     }
@@ -146,7 +153,7 @@ public class ProjectOverviewController {
 
     // ==================== 项目档案 ====================
 
-    /** 档案读：固定五个字段全量返回，未填的也返回、值为 null。不拒 CLIENT，但「下一步」只给律师（对客户按未填返回）。 */
+    /** 档案读：固定五个字段全量返回，未填的也返回、值为 null。不拒 CLIENT，但「下一步」只给律师（给客户的回包里没有这一项）。 */
     @GetMapping("/profile")
     public ResponseEntity<Map<String, Object>> getProfile(
             @PathVariable Long projectId,
@@ -156,7 +163,12 @@ public class ProjectOverviewController {
         return ok(Map.of("fields", fields));
     }
 
-    /** 档案手填单字段（A 期唯一的写入通道）。value 为空即清空该字段。 */
+    /**
+     * 档案手填单字段（A 期唯一的写入通道）。value 为空即清空该字段。
+     *
+     * body 里出现 expected 这个键（值可为 null = 我看到的是没填过）就先比对库里的值，不同则不写，
+     * 回 reason=PROFILE_CHANGED 与该字段的现状；不带这个键的是旧客户端，照原样直接写。
+     */
     @PutMapping("/profile/{fieldKey}")
     public ResponseEntity<Map<String, Object>> saveProfileField(
             @PathVariable Long projectId,
@@ -165,7 +177,32 @@ public class ProjectOverviewController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireWrite(projectId, sessionId);
         String value = body == null ? null : body.get("value");
+        if (body != null && body.containsKey("expected")) {
+            return ok(projectProfileService.saveUserFieldIfUnchanged(projectId, fieldKey, value, body.get("expected")));
+        }
         return ok(projectProfileService.saveUserField(projectId, fieldKey, value));
+    }
+
+    /** 手填的下一步标为完成。body: {expected, taskUid}；taskUid 由客户端生成，重发同一个不会记第二条。返回 {field, task}。 */
+    @PostMapping("/profile/nextStep/complete")
+    public ResponseEntity<Map<String, Object>> completeNextStep(
+            @PathVariable Long projectId,
+            @RequestBody(required = false) Map<String, String> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireWrite(projectId, sessionId);
+        Map<String, String> b = body == null ? Map.of() : body;
+        return ok(nextStepService.complete(projectId, userId, b.get("expected"), b.get("taskUid")));
+    }
+
+    /** 撤销上一条。body: {taskUid, value}，value 是原文。返回 {field, taskKept}。 */
+    @PostMapping("/profile/nextStep/restore")
+    public ResponseEntity<Map<String, Object>> restoreNextStep(
+            @PathVariable Long projectId,
+            @RequestBody(required = false) Map<String, String> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        requireWrite(projectId, sessionId);
+        Map<String, String> b = body == null ? Map.of() : body;
+        return ok(nextStepService.restore(projectId, b.get("taskUid"), b.get("value")));
     }
 
     // ==================== 会话列表 ====================

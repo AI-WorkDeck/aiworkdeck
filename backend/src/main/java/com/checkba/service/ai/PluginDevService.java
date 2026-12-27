@@ -120,6 +120,12 @@ public class PluginDevService {
         if (projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, devRoot.getId(), id).isPresent()) {
             throw new IllegalArgumentException(LangText.of("插件项目已存在: ", "Plugin project already exists: ") + id);
         }
+        // 装机按固定文件名读，不能建成带编号的一套
+        if (projectFileService.isNameTaken(projectId, devRoot.getId(), id)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "没有创建：同名的旧插件文件夹在回收站里，或在项目文件夹里没有登记。旧文件没有改动，请先把它彻底删除或改名，或换一个插件 ID: ",
+                    "Nothing was created: an old plugin folder with this name is in the recycle bin, or is in the project folder but not registered. It was not changed. Permanently delete or rename it first, or use another plugin ID: ") + id);
+        }
 
         ProjectFile folder = projectFileService.createFolder(projectId, devRoot.getId(), id, userId);
         ProjectFile web = projectFileService.createFolder(projectId, folder.getId(), "web", userId);

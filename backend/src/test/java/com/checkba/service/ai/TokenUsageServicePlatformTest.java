@@ -55,4 +55,27 @@ class TokenUsageServicePlatformTest {
         assertEquals("platform",platform.getCostSource());
         assertNull(own.getProviderCost(),"only platform rows carry it");
     }
+
+    @Test void platformRowsKeepTheTurnTheyBelongTo() {
+        // dev-board#2632: the website prices turns, so a row must know its turn
+        var repository=mock(TokenUsageRepository.class);
+        var models=mock(ChatModelFactory.class);
+        when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        var service=new TokenUsageService(repository,models,mock(PlatformUsageAccountant.class));
+        var account=mock(com.checkba.service.account.AccountService.class);
+        when(account.billingAccountOrNull()).thenReturn("intl:a1");
+        service.setAccountService(account);
+        String tag="2632000000000000000000000000aaaa";
+        PlatformTurnScope.run(tag,()->service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c"));
+        service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c");
+        PlatformTurnScope.run(tag,PlatformTurnScope::markUntaggedSpend);
+        PlatformTurnScope.run(tag,()->service.recordPlatformUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c"));
+        var capture=ArgumentCaptor.forClass(TokenUsage.class);verify(repository,times(3)).save(capture.capture());
+        assertEquals(tag,capture.getAllValues().get(0).getTurnTag());
+        assertNull(capture.getAllValues().get(1).getTurnTag());
+        assertEquals(tag,capture.getAllValues().get(2).getTurnTag());
+        assertEquals("intl:a1",capture.getAllValues().get(0).getBilledTo());
+        assertNull(capture.getAllValues().get(0).getPresentationSpend());
+        assertTrue(capture.getAllValues().get(2).getPresentationSpend());
+    }
 }
