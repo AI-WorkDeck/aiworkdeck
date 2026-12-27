@@ -24,6 +24,7 @@ export default {
   guidePluginDesc: '插件市场里的技能与面板，装上就出现在左栏。',
   showOnStartup: '启动时显示欢迎页',
   telemetryNotice: '已开启匿名使用统计，可在设置中关闭',
+  telemetryNoticeManaged: '已开启匿名使用统计，由这台服务器的管理员管理。',
   componentsNotice: "有可选组件可以下载（幻灯片、扫描件识别、语音）。",
   componentsNoticeNoSlides: "有可选组件可以下载（扫描件识别、语音识别）。",
   componentsNoticeReview: "查看",

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Không lưu được. Tệp trước đó không thay đổi. Hãy giữ tài liệu đang mở. Hoàn tác các chỉnh sửa gần đây từng bước và thử lưu lại sau mỗi bước cho đến khi thành công.",
   officeToolNames: {
     "deadline_compute": "Tính thời hạn",
     "listAttachedFiles": "Liệt kê tệp đính kèm lượt này",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "Đang xử lý lịch sử phiên bản, thay đổi chưa được lưu. Vui lòng thử lại sau giây lát.",
     "localVersionSaveBusy": "Đang xử lý lịch sử phiên bản, kết quả lưu chưa được xác nhận. Vui lòng thử lại sau giây lát.",
     "saveRetryScheduled": "Lưu không thành công; sẽ tự động thử lại sau {seconds} giây",
+    "latestUnsaved": "Các thay đổi gần nhất của bạn chưa được lưu",
+    "saveUnconfirmed": "Không thể xác nhận rằng các thay đổi mới nhất của bạn đã được lưu",
+    "calcCellEditing": "Một ô vẫn đang được nhập. Nhấn Enter rồi lưu lại",
     "contentSaveReloadRequired": "Lần lưu trước đã dừng. Hãy lưu bản sao các chỉnh sửa hiện tại rồi tải lại tệp.",
     "contentSaveConflict": "Tệp đã được cập nhật ở nơi khác. Hãy lưu bản sao các chỉnh sửa hiện tại rồi mở lại tệp.",
     "desktopOnly": "Chỉ khả dụng trên bản máy tính"

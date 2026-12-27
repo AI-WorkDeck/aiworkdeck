@@ -24,6 +24,7 @@ export default {
   guidePluginDesc: 'Skills and panels from the Marketplace show up in the sidebar once installed.',
   showOnStartup: 'Show welcome page on startup',
   telemetryNotice: 'Anonymous usage statistics are on. You can turn them off in Settings.',
+  telemetryNoticeManaged: 'Anonymous usage statistics are on, managed by this server\'s administrator.',
   componentsNotice: "Optional components (slides, OCR, speech) are available to download.",
   componentsNoticeNoSlides: "Optional components (OCR, speech recognition) are available to download.",
   componentsNoticeReview: "Review",

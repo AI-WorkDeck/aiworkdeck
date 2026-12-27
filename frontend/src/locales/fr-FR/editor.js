@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Cet enregistrement a échoué. Le fichier précédent est inchangé. Gardez le document ouvert. Annulez les dernières modifications une par une et réessayez d’enregistrer après chaque étape, jusqu’à ce que cela fonctionne.",
   officeToolNames: {
     "deadline_compute": "Calculer le délai",
     "listAttachedFiles": "Lister les pièces jointes du tour",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "L’historique des versions est occupé ; les modifications ne sont pas encore enregistrées. Veuillez réessayer dans un instant.",
     "localVersionSaveBusy": "L’historique des versions est occupé ; le résultat de l’enregistrement n’est pas confirmé. Veuillez réessayer dans un instant.",
     "saveRetryScheduled": "Échec de l’enregistrement ; nouvel essai automatique dans {seconds} s",
+    "latestUnsaved": "Vos dernières modifications ne sont pas encore enregistrées",
+    "saveUnconfirmed": "Impossible de confirmer que vos dernières modifications ont été enregistrées",
+    "calcCellEditing": "Une cellule est encore en cours de saisie. Appuyez sur Entrée, puis enregistrez à nouveau",
     "contentSaveReloadRequired": "L’enregistrement précédent a été interrompu. Enregistrez une copie de vos modifications, puis rechargez le fichier.",
     "contentSaveConflict": "Le fichier a été modifié ailleurs. Enregistrez une copie de vos modifications, puis rouvrez le fichier.",
     "desktopOnly": "Application de bureau uniquement"

@@ -5,6 +5,10 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 
 # 侧边栏与工作台外壳 领域地图
 
+## 原生菜单离开前保存（dev-board#2889）
+
+`appMenuBridge` 的新建项目（含快捷键）、最近项目、切换项目和关闭项目，位于工作台时须交 `menuCommands` 的 `leaveWorkbench`，不能直接 `uni.reLaunch`。打开文件/文件夹沿用 `localOpenCoordinator` 的同一出口；工作台之外保持原导航。回归：`menu-departure-save.test.mjs`。
+
 ## 目录入口统一（dev-board#1582，2026-10-28）
 
 `projects` 不再占 rail 或左栏面板。顶部具名项目与无项目态共用完整目录切换器，支持搜索，按本机最近访问优先排列；不再只截取最近几项。欢迎页「更多」展开 `components/welcome/FolderCatalog.vue` 的完整本机目录列表，账户项目由 `components/project-list/AccountProjectCatalog.vue` 承载，保留协作入口和 CLIENT 权限边界。
@@ -1441,8 +1445,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   （连同 `aiProviderOptions` / `onPickProvider` / `accountOutOfCredits` 与对应 i18n 键）。
   兜底：后端回来的 `form.ai.activeProvider` 不是 `AWD_CLOUD`（老用户以前切过）时，
   面板顶部渲染 `legacyProvider` 提示条 + 「切换到官方通道」（`switchToOfficialChannel`：
-  置 AWD_CLOUD 走既有 `handleSave`；没勾跨境同意先 toast 拦下，后端 `crossBorderBlockReason`
-  仍把关）。`handleSave` 因此返回布尔值，失败时把 activeProvider 还原。
+  置 AWD_CLOUD 走既有 `handleSave`）。`handleSave` 因此返回布尔值，失败时把 activeProvider 还原。
   **`form` 不再带 `external` 与 `ollama*` 字段**——`AdminConfigController.toSettingsUpdates`
   对 null/缺省字段跳过不写（`putIfPresent`），老用户库里的 key 不会被清空；空串才是「显式清空」。
   契约与键名见 ai-chat.md 与 licensing-billing.md。

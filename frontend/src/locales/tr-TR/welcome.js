@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "Eklenti mağazasındaki beceriler ve paneller, yüklendikten sonra kenar çubuğunda görünür.",
   "showOnStartup": "Başlangıçta karşılama sayfasını göster",
   "telemetryNotice": "Anonim kullanım istatistikleri açık. Bunları Ayarlar'dan kapatabilirsiniz",
+  "telemetryNoticeManaged": "Anonim kullanım istatistikleri açık ve bu sunucunun yöneticisi tarafından yönetiliyor.",
   "componentsNotice": "İndirilebilir isteğe bağlı bileşenler var (slaytlar, OCR, konuşma).",
   "componentsNoticeNoSlides": "İndirilebilir isteğe bağlı bileşenler var (OCR, konuşma tanıma).",
   "componentsNoticeReview": "İncele",

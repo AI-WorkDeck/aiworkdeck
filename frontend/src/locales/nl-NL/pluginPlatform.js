@@ -39,7 +39,7 @@ export default {
   "signInRequiredNotice": "Koppel uw AI WorkDeck-account om uw pas aan te schaffen",
   "extractSpendTitle": "Kosten van AI-extractie bevestigen",
   "extractSpendBody": "{plugin} roept de AI ongeveer {calls} keer aan, met geschatte kosten van ongeveer {amount}. Het definitieve bedrag wordt na afloop verrekend. Extractie starten?",
-  "extractSpendBodyNoAmount": "{plugin} roept de AI ongeveer {calls} keer aan. De kosten worden na afloop verrekend. Extractie starten?",
+  "extractSpendBodyNoAmount": "{plugin} roept de AI ongeveer {calls} keer aan. De kosten kunnen nu niet worden geschat; ze worden na afloop verrekend. Extractie starten?",
   "extractSpendOk": "Extractie starten",
   "downloadSavedTo": "Opgeslagen in: {path}",
   "downloadFailed": "Het bestand is niet opgeslagen. Probeer het opnieuw.",

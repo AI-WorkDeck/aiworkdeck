@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-22
+更新日期：2026-12-27
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -30,7 +30,7 @@
 
 建议及采纳、修改、忽略结果只在本机保留 30 天；删除或回退会话时同步清除该会话的建议记录。采纳或修改必须关联后端已接收的那条用户消息；发送失败不记为采纳。生成同一会话的后续建议时，最近 3 条反馈（包括建议文字及用户最终发送文字的前 500 字符）会随上下文发送给当前模型，用于调整建议；不会自动训练模型，也不进入匿名使用统计或另行回传给 AI WorkDeck。建议请求使用与原对话相同的模型供应商数据流。
 
-**文档自动补全（桌面端，可关闭）。** 开启后，停笔时使用当前默认主模型生成短建议，再把同一候选、光标附近原文和候选引用的依据交给当前通道的两个审读模型分别审读（国内平台为 Qwen3.8 Max、Qwen3.8 Flash；国际平台及 OpenRouter 自备密钥为 Kimi K3、Qwen3.8 Max）。生成使用有界的当前文档上下文及你明确选择的参考材料，不自动扫描项目；审读仅接收该候选所引用的依据，不另行读取附件。这些调用通过当前站点的平台额度或自备密钥通道计费，共享30秒期限；本地模型通道不转发云端。正文与候选不写入该建议服务的日志或数据库，也不用于自动训练。模型审读不能保证正确，建议仅在你接受后插入，接受前还会核对文档版本和光标位置。可在自动补全设置或 AI 审校面板关闭并重新开启；关闭会取消在途任务，已发生的用量仍可能结算。手动本地词库不受影响。
+**文档自动补全（桌面端，可关闭）。** 开启后，停笔时使用当前默认主模型生成短建议，再把同一候选、光标附近原文和候选引用的依据交给当前通道的两个审读模型分别审读（国内平台为 Qwen3.8 Max、Qwen3.8 Flash；国际平台为 Kimi K3、Grok 4.3；OpenRouter 自备密钥为 Kimi K3、Qwen3.8 Max）。生成使用有界的当前文档上下文及你明确选择的参考材料，不自动扫描项目；审读仅接收该候选所引用的依据，不另行读取附件。这些调用通过当前站点的平台额度或自备密钥通道计费，共享30秒期限；本地模型通道不转发云端。正文与候选不写入该建议服务的日志或数据库，也不用于自动训练。模型审读不能保证正确，建议仅在你接受后插入，接受前还会核对文档版本和光标位置。可在自动补全设置或 AI 审校面板关闭并重新开启；关闭会取消在途任务，已发生的用量仍可能结算。手动本地词库不受影响。
 
 **智能决策辅助（实验性，可选）。** 对话输入框下方显示开启/关闭状态，默认关闭，偏好按本机的登录用户和服务器分别保存。该功能仅适用于 OpenRouter 通道；国内百炼通道不调用 Jev。开启后，本次输入及可用工具的类目、工具名会经当前 OpenRouter 通道发送给 **TypeSafe Jev**，仅用于预选工具类目，尝试减少提供给主模型的工具说明 token 和总费用；它不更换你选定的主模型。Jev 调用本身会产生少量费用，按当前平台额度或自带密钥结算，回复可能稍慢；单次判断最多等待 2.5 秒，低置信度、超时或不可用时沿用原流程，不保证每次更快或更省。
 
@@ -160,6 +160,10 @@
 - **不含**文档内容、文件内容、对话或提示词、口令、验证码、访问码与令牌；
 - 只有本所律所管理员能在「设置 → 审计日志」查看与导出；记录只增不改、按律所做哈希链防篡改，默认保留 3 年后自动清除。没有律所归属的个人账户、桌面单机不记。
 
+## 三之三、会留下的记录：AI 境外处理的同意（国内站账户）
+
+你在桌面端同意或撤回同意「AI 内容可能涉及境外处理」时，桌面端会把这次回答发给国内站官网（www.aiworkdeck.com），作为你是否同意过的证明；断网时先存在本机，连上后补发，升级前已在本机同意过的补发一次并注明是补记。只记账户编号、同意或撤回、回答的时间、收到的时间、告知版本、来自桌面端、是否补发，以及一个只用来避免重复的随机编号，不含电脑名称、IP 地址、邮箱和你的任何文件或对话。这次发送和其他访问一样，会在官网访问日志中留下 IP 地址和时间，按访问日志的保存期限处理。记录在账户存续期间保留，注销后再保留 3 年，之后删除；遇到投诉、监管问询或争议时，留到处理完。
+
 ## 四、怎么让它不经过我们
 
 「系统管理 → 平台服务」里每一项都可以改档，改完立即生效：
@@ -266,7 +270,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-22
+Last updated: 2026-12-27
 
 ## Part 1 — Platform services
 
@@ -280,7 +284,7 @@ Explicitly enabled cloud backups, shared projects and cross-device transfers fol
 
 Suggestions and acceptance, editing or dismissal feedback are stored only on this device for 30 days and cleared when the conversation is deleted or rolled back. Acceptance or editing must reference a user message durably received by the backend; failed sends are not counted as acceptance. Up to three recent feedback examples from the same conversation, including the proposal and the first 500 characters of the message actually sent, accompany later suggestion requests to your current model. They do not automatically train a model, enter anonymous usage statistics, or get separately reported to AI WorkDeck. Suggestion requests follow the same provider data flow as the original conversation.
 
-**Document autocomplete (desktop, optional).** When enabled, a pause in typing may send bounded document context and references you explicitly selected to your default main model for a short suggestion; it does not scan the project. Two review models (Qwen3.8 Max and Qwen3.8 Flash on the China platform; Kimi K3 and Qwen3.8 Max on OpenRouter) then independently receive the same candidate, text around the cursor and only the evidence cited by that candidate, without separately reading attachments. All three calls use the current site’s platform credits or your own key and share a 30-second deadline. The local-model channel does not switch to cloud providers. This suggestion service does not log or store document/candidate text in its database or use it for automatic training. Review is not a correctness guarantee: nothing is inserted until you accept, after another document-version and cursor check. Turn autocomplete off or back on in autocomplete settings or the AI review panel. Disabling cancels pending work, but usage already incurred may still be billed. Manual local vocabulary remains available.
+**Document autocomplete (desktop, optional).** When enabled, a pause in typing may send bounded document context and references you explicitly selected to your default main model for a short suggestion; it does not scan the project. Two review models (Qwen3.8 Max and Qwen3.8 Flash on the China platform; Kimi K3 and Grok 4.3 on the international platform; Kimi K3 and Qwen3.8 Max with your own OpenRouter key) then independently receive the same candidate, text around the cursor and only the evidence cited by that candidate, without separately reading attachments. All three calls use the current site’s platform credits or your own key and share a 30-second deadline. The local-model channel does not switch to cloud providers. This suggestion service does not log or store document/candidate text in its database or use it for automatic training. Review is not a correctness guarantee: nothing is inserted until you accept, after another document-version and cursor check. Turn autocomplete off or back on in autocomplete settings or the AI review panel. Disabling cancels pending work, but usage already incurred may still be billed. Manual local vocabulary remains available.
 
 **Decision assistance (experimental, optional).** An on/off control below the chat input is off by default. Its preference is stored separately for each signed-in user and server on this device. This feature applies only to OpenRouter; the Bailian platform channel does not call Jev. When enabled, your current input and the available tool categories and names are sent to **TypeSafe Jev** through your current OpenRouter channel, solely to preselect tool categories. It tries to reduce tool-description tokens and total cost without changing your chosen main model. The Jev call itself adds a small charge, billed through your platform credits or your own key, and replies may be slightly slower. Each decision waits at most 2.5 seconds; low confidence, timeouts or unavailability keep the original workflow. Faster or cheaper replies are not guaranteed.
 
@@ -368,6 +372,8 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **What is kept: billing entries.** Each platform-sourced call leaves one ledger entry under your account recording the service name, operation, quantity (minutes / pages / calls / thousand characters), amount charged, timestamp, and idempotency key. It contains no request content, no result content, and no file names. These are financial records, kept for the life of the account, and visible to you under Settings → Account and Usage.
 
 **What is kept: firm audit log (firm accounts).** When your account belongs to a law firm in the account directory, the official collaboration service (or your firm's team server) keeps an audit log for that firm: sign-ins and wrong passwords (including website password sign-in failures), device connections and revocations, account key issuance and revocation, joining or leaving the firm and firm role changes (the website forwards those to the case service over an internal channel), denied access to firm-restricted resources (one record per person and resource every 10 minutes), projects added to the Case Library and first downloaded to a device, project member changes, client access codes and client portal sign-ins, conversation invitations (including the "can see earlier messages" choice) and removals, file downloads through the server, firm cloud switches and conflict committee appointments. Each record has the time, actor, target (such as a file, project or device name), source IP and client identifier. It contains no document content, file content, conversations or prompts, passwords, codes or tokens. Only the firm's administrators can view and export it under Settings → Audit Log. Records are append-only, hash-chained per firm, and removed automatically after 3 years by default. Personal accounts without a firm and the stand-alone desktop record nothing.
+
+**What is kept: your answers on AI processing outside mainland China (China-site accounts).** When you agree in the desktop app that AI content may be processed outside mainland China, or withdraw that, the desktop app sends this answer to the China website (www.aiworkdeck.com) as proof of whether you agreed. Without a connection it is kept on your computer and sent later; a consent you gave on this computer before the upgrade is sent once and marked as added later. The record holds only the account ID, whether you agreed or withdrew, when you answered, when we received it, the notice version, that it came from the desktop app, whether it was sent later, and a random number used only to avoid duplicates. It holds no computer name, IP address or email, and none of your files or conversations. Like any other visit, the request leaves your IP address and the time in our website access logs, which are kept for the access-log retention period. The record is kept while the account exists and for 3 years after the account is closed, then deleted; if there is a complaint, a regulator's inquiry or a dispute, it is kept until that is resolved.
 
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
 

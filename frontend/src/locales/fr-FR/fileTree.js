@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Historique du fichier",
   "revealInFinder": "Afficher dans le Finder",
   "revealInExplorer": "Afficher dans l'Explorateur",
+  "revealInFileManager": "Afficher dans le gestionnaire de fichiers",
   "sendFile": "Envoyer…",
   "addToAiChat": "Ajouter à la discussion IA",
   "delete": "Supprimer",

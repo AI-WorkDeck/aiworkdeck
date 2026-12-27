@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "Skill dan panel dari Marketplace Plugin akan muncul di bilah samping setelah diinstal.",
   "showOnStartup": "Tampilkan halaman sambutan saat memulai",
   "telemetryNotice": "Statistik penggunaan anonim aktif. Anda dapat menonaktifkannya di Pengaturan",
+  "telemetryNoticeManaged": "Statistik penggunaan anonim aktif dan dikelola oleh administrator server ini.",
   "componentsNotice": "Komponen opsional (slide, OCR, suara) tersedia untuk diunduh.",
   "componentsNoticeNoSlides": "Komponen opsional (OCR, pengenalan suara) tersedia untuk diunduh.",
   "componentsNoticeReview": "Lihat",

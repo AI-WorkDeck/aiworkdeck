@@ -267,18 +267,13 @@
                     :placeholder="$t('admin.accountKeyPlaceholder')"
                   />
                 </SettingsRow>
-                <!-- 与登录弹层同样的两项同意：后端默认供应商就是官方通道，连上账户就是内容
-                     开始能出境的时点，所以粘 Key 这条路也必须先取得（绝不预勾选） -->
+                <!-- 与登录弹层同样的协议同意（绝不预勾选） -->
                 <view class="account-consent">
                   <view class="account-consent-row" @tap="keyAgreementChecked = !keyAgreementChecked">
                     <view class="account-consent-mark" :class="{ checked: keyAgreementChecked }"></view>
                     <text class="account-consent-text">
                       {{ $t('onboarding.unlock.agreePrefix') }}{{ $t('onboarding.unlock.termsName') }}{{ $t('onboarding.unlock.agreeAnd') }}{{ $t('onboarding.unlock.privacyName') }}
                     </text>
-                  </view>
-                  <view v-if="crossBorderApplies" class="account-consent-row" @tap="keyCrossBorderChecked = !keyCrossBorderChecked">
-                    <view class="account-consent-mark" :class="{ checked: keyCrossBorderChecked }"></view>
-                    <text class="account-consent-text">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderLabelDomestic' : 'onboarding.unlock.crossBorderLabel') }}</text>
                   </view>
                 </view>
                 <view class="account-connect-actions">
@@ -713,20 +708,25 @@
           class="config-scroll"
         >
           <!-- 隐私与数据：跨境传输同意 / 匿名使用统计开关 / 文档属性 / 本地使用统计 都收在这一页 -->
-          <SettingsSection v-if="crossBorderApplies" :title="$t(isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic' : 'admin.consentTitle')">
+          <SettingsSection v-if="crossBorderApplies" :title="$t(modelsLabelled ? 'admin.leaveModelsTitle' : isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic' : 'admin.consentTitle')">
               <!-- 跨境传输的单独同意（个保法第三十九条）。官方通道会把内容送往境外，
                  所以征求同意的站点上它恒显示（站点表 cross-border-consent: false 的站点不显示）。
                  绝不预勾选——预勾选的同意是无效的。 -->
             <view class="consent-box">
               <text class="consent-body">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderNoticeBodyDomestic' : 'onboarding.unlock.crossBorderNoticeBody') }}</text>
-              <view class="consent-check" @tap="toggleCrossBorderConsent">
+              <view class="consent-check" :class="{ 'is-locked': consentLocked }" :aria-disabled="consentLocked ? 'true' : 'false'" @tap="toggleCrossBorderConsent">
                 <view class="consent-box-mark" :class="{ checked: crossBorderConsented }"></view>
                 <text class="consent-check-label">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderLabelDomestic' : 'admin.consentCheckLabel') }}</text>
               </view>
               <text v-if="crossBorderConsentAt" class="consent-meta">{{ $t('admin.consentAt', { time: formatConsentAt }) }}</text>
-              <text v-else class="consent-meta" role="status">{{ $t('admin.consentMissing') }}</text>
+              <text v-else class="consent-meta" role="status">{{ $t(modelsLabelled ? 'admin.leaveModelsMissing' : 'admin.consentMissing') }}</text>
+              <text v-if="consentLocked && !isDesktop" class="consent-meta">{{ $t('platform.consentWithdrawByAdmin') }}</text>
               <text class="consent-link" @tap="openPrivacyCrossBorder">{{ $t('admin.consentPrivacyLink') }}</text>
             </view>
+          </SettingsSection>
+
+          <SettingsSection v-if="cloudConsentAnswer !== null" :title="$t('cloudConsent.setting')">
+            <view class="consent-box"><CloudAiConsentCard setting :answer="cloudConsentAnswer" /></view>
           </SettingsSection>
 
           <SettingsSection :title="$t('admin.telemetrySectionTitle')" :description="$t('admin.telemetrySubtitle')">
@@ -740,7 +740,7 @@
                   </view>
                   <AwdSwitch
                     :checked="telemetrySettings.rollupEnabled"
-                    :disabled="telemetryBusy"
+                    :disabled="telemetryBusy || !isAdminUser"
                     @change="onToggleTelemetry('rollupEnabled', $event)"
                   />
                 </view>
@@ -755,7 +755,7 @@
                   </view>
                   <AwdSwitch
                     :checked="telemetrySettings.eventsEnabled"
-                    :disabled="telemetryBusy"
+                    :disabled="telemetryBusy || !isAdminUser"
                     @change="onToggleTelemetry('eventsEnabled', $event)"
                   />
                 </view>
@@ -766,9 +766,9 @@
               </view>
           </SettingsSection>
 
-          <DocGeneratorSetting />
+          <DocGeneratorSetting :disabled="!isAdminUser" />
 
-          <SettingsSection :title="$t('admin.localStatsTitle')" :description="$t('admin.localStatsSubtitle')">
+          <SettingsSection v-if="isAdminUser" :title="$t('admin.localStatsTitle')" :description="$t('admin.localStatsSubtitle')">
               <template #actions>
                 <view class="telemetry-days-row">
                   <text
@@ -1120,7 +1120,7 @@ import {
   packUninstall,
   firmCloudAction,
 } from '@/services/api.js'
-import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
+import { cachedIsAdmin, getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { isReferencePrice, isolateAmount, usageCost, usageOtherAmount } from '@/utils/modelPricing.js'
 import { effectiveModelSetting, modelFieldsToSave } from '@/utils/modelSettings.js'
@@ -1130,6 +1130,8 @@ import { host } from '@/services/host.js'
 import { signOut } from '@/utils/signOut.js'
 import { requireAccount, requireSubscription, broadcastAccountChanged, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { recordAccountConsents } from '@/utils/accountConsent.js'
+import { cloudConsent, CLOUD_CONSENT_CHANGED_EVENT } from '@/services/cloudAiConsent.js'
+import CloudAiConsentCard from '@/components/account/CloudAiConsentCard.vue'
 import { refreshEntitlements, isEnabled, FEATURES } from '@/composables/useEntitlement.js'
 import { loadIdentityProfile, readNudgeRecords, markNudgeShown, PROFILE_SOURCE } from '@/services/accountProfile.js'
 import { shouldPromptNameNudge } from '@/utils/identityProfile.js'
@@ -1187,18 +1189,6 @@ const NAV_LABEL_KEYS = {
   feedback: 'admin.navFeedback',
 }
 
-/**
- * 缓存里的登录用户是不是管理员。isAdmin 由 /api/auth/me 下发（桌面单机=全员管理员；
- * 云端=仅 admin 账号），username==='admin' 兜底兼容缓存的旧 userInfo（无 isAdmin 字段）。
- * **读不到用户时按管理员处理**：桌面单机免登下本来就没有会话缓存，按 false 起步会让
- * 整个「系统」组在首帧消失、默认面板也落空。真值在 loadUserInfo() 里覆盖。
- */
-function cachedIsAdmin() {
-  const u = getCurrentUser()
-  if (!u) return true
-  return u.isAdmin === true || u.username === 'admin'
-}
-
 export function resolveAdminNavKey(key) {
   if (!key) return ''
   const k = String(key).trim()
@@ -1223,7 +1213,7 @@ export default {
     DocGeneratorSetting,
     VaultLocationSetting,
     OcrRoutingSettings,
-    UnlockHint, RechargeDialog, AwdSelect, AwdSwitch,
+    UnlockHint, RechargeDialog, AwdSelect, AwdSwitch, CloudAiConsentCard,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
     McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
     LanguagePicker, SettingsSection, SettingsRow,
@@ -1270,6 +1260,10 @@ export default {
       activeNav: cachedIsAdmin() ? 'ai' : 'personal_settings',
       /** 服务端记录的同意时间戳；空 = 未同意或告知文本已改版需重新征求 */
       crossBorderConsentAt: '',
+      crossBorderConsentShared: false,
+      /** 云端功能的单独同意：'yes' | 'no' | ''；null = 不适用或查不到，不显示 */
+      cloudConsentAnswer: null,
+      modelsLabelled: false,
       crossBorderApplies: true,
       // 三组导航（个人 / 系统 / 我的工作）。group 只决定排版分组，可见性一律在 visibleNavItems 里判。
       navItems: [
@@ -1426,7 +1420,6 @@ export default {
       // 粘 Key 退成高级入口（登录后置，dev-board#1046）：默认收起；两项同意都绝不预勾选
       keyPasteOpen: false,
       keyAgreementChecked: false,
-      keyCrossBorderChecked: false,
       entitlementBusy: false,
       // 文件缓存区存储位置（PR-C）
       // { path, defaultPath, custom, available, movedAt, entitled }
@@ -1578,6 +1571,10 @@ export default {
       return !!p && p !== 'AWD_CLOUD'
     },
     // 已同意 = 本次刚勾选，或服务端有记录且本次没撤回
+    /** 整台服务器共用的那份同意由管理员撤回，非管理员看到的勾选框是灰的；自己那份自己撤。桌面端本机用户就是管理员。 */
+    consentLocked() {
+      return this.crossBorderConsented && this.crossBorderConsentShared && !this.isAdminUser
+    },
     crossBorderConsented() {
       return !!this.crossBorderConsentAt
     },
@@ -1754,6 +1751,11 @@ export default {
     // 也会打开这一页，不能让他一进来就吃这条提示。真值到手后在 loadUserInfo()
     // 里补跑一次。
     this.loadAdminSections()
+    // 非管理员在「隐私与数据」里也要看到服务器上的真实状态
+    if (!this.isAdminUser) {
+      this.loadTelemetry()
+      this.loadConsent()
+    }
     // 官网链接预热：本页多处「跳官网」（取 Key、解锁提示、广场购买）都是同步取地址，
     // 而 siteLinks 的模块缓存不会被面板自己的 getSiteStatus 顺带填上。
     // 不预热时第一次点击只能拿到兜底站点，国际站用户会被送到没有他账户的站
@@ -1784,11 +1786,13 @@ export default {
     // 登录弹层 / 退出登录之后（任何地方触发的）：账户分区、钱包、资料一起刷新（登录后置，dev-board#1046）
     this._onAccountChanged = () => this.onAccountChanged()
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
-    this._onConsentChanged = (at) => {
+    this._onConsentChanged = (at, shared) => {
       this._consentSeq = (this._consentSeq || 0) + 1
       this.crossBorderConsentAt = at || ''
+      this.crossBorderConsentShared = shared === true
     }
     uni.$on('awd:consent-changed', this._onConsentChanged)
+    uni.$on(CLOUD_CONSENT_CHANGED_EVENT, this.showCloudConsent)
     if (this.isDesktop) {
       // AI 面板的「AI WorkDeck 云端」选项是否可选，取决于是否已连接账户。
       // status 是后端纯本地读盘，不打官网，可以随页面加载
@@ -1840,6 +1844,7 @@ export default {
       this._onAccountChanged = null
     }
     if (this._onConsentChanged) {
+      uni.$off(CLOUD_CONSENT_CHANGED_EVENT, this.showCloudConsent)
       uni.$off('awd:consent-changed', this._onConsentChanged)
       this._onConsentChanged = null
     }
@@ -1937,6 +1942,7 @@ export default {
       await this.loadTelemetrySummary()
     },
     async loadTelemetrySummary() {
+      if (!this.isAdminUser) return
       try {
         const r = await getTelemetrySummary(this.telemetryDays)
         if (r && r.code === 0) {
@@ -2631,6 +2637,8 @@ export default {
     // 勾选与撤回都当场生效，不等「保存配置」（撤回要和给予一样容易，个保法第十五条）。没记上就保持原样并说明
     async toggleCrossBorderConsent() {
       if (this.consentBusy) return
+      // 整台服务器共用的那份：谁都能给，撤回只有管理员能做，这时勾选框是灰的
+      if (this.consentLocked) return
       this.consentBusy = true
       try {
         // 新状态由 awd:consent-changed 写回（_onConsentChanged）
@@ -2647,14 +2655,8 @@ export default {
       // 而这个入口恰恰是在向他征求出境同意。cross-border 是两站共用的锚点 id。
       openExternalUrl(siteBaseUrl() + '/legal/privacy#cross-border')
     },
-    // 老用户「切换到官方通道」：置 AWD_CLOUD 后走既有保存路径。后端的跨境同意闸
-    //（crossBorderBlockReason）仍然把关，没勾同意会回 400，这里提前说清楚省一次往返。
+    // 老用户「切换到官方通道」：置 AWD_CLOUD 后走既有保存路径。
     async switchToOfficialChannel() {
-      if (this.crossBorderApplies && !this.crossBorderConsented) {
-        uni.showToast({ title: this.$t('admin.switchNeedsConsent', { page: this.$t('admin.navTelemetry') }), icon: 'none' })
-        this.onNavTap({ key: 'telemetry' })
-        return
-      }
       const prev = this.form.ai.activeProvider
       this.form.ai.activeProvider = 'AWD_CLOUD'
       const ok = await this.handleSave()
@@ -3039,14 +3041,14 @@ export default {
         uni.showToast({ title: this.$t('admin.pasteKeyFirst'), icon: 'none' })
         return
       }
-      // 粘 Key 与登录弹层同一道同意闸（accountConsent.js 文件头）
-      if (!this.keyAgreementChecked || (this.crossBorderApplies && !this.keyCrossBorderChecked)) {
-        uni.showToast({ title: this.$t('account.accountEntry.pasteKeyConsentRequired'), icon: 'none' })
+      // 与登录弹层同一道协议同意
+      if (!this.keyAgreementChecked) {
+        uni.showToast({ title: this.$t('onboarding.unlock.agreementRequired'), icon: 'none' })
         return
       }
       this.accountBusy = true
       try {
-        await recordAccountConsents({ crossBorder: this.crossBorderApplies })
+        await recordAccountConsents()
         const res = await connectAccount(key)
         this.accountKeyInput = ''
         this.keyPasteOpen = false
@@ -3198,16 +3200,31 @@ export default {
         }
       }
     },
+    async loadCloudConsent() {
+      const seq = this._consentSeq
+      try { const status = await cloudConsent(); if (seq === this._consentSeq) this.showCloudConsent(status) } catch (e) { if (seq === this._consentSeq) this.cloudConsentAnswer = null }
+    },
+    /** 没有要问的、也没有回答过（模型留在内地、国际站）就不显示 */
+    showCloudConsent({ state, answer } = {}) {
+      this.cloudConsentAnswer = answer || state === 'ask' ? answer || '' : null
+    },
     // 登录、换账户后同意状态会变；读得慢时不许盖掉刚做的勾选
     async loadConsent() {
       const seq = this._consentSeq
+      this.loadCloudConsent()
       try {
         const res = await getCrossBorderConsent()
-        if (seq === this._consentSeq) this.crossBorderConsentAt = (res && (res.data || res).consentAt) || ''
+        const now = (res && (res.data || res)) || {}
+        // 有留在内地的模型时，撤回只影响可能离开的那些（dev-board#2650）
+        this.modelsLabelled = !!now.mainlandModel
+        if (seq !== this._consentSeq) return
+        this.crossBorderConsentAt = now.consentAt || ''
+        this.crossBorderConsentShared = now.shared === true
       } catch (e) { /* 保留上次的状态 */ }
     },
     async loadConfig() {
       const consentSeq = this._consentSeq
+      this.loadCloudConsent()
       try {
         const data = await getAdminConfig()
         if (data && data.ai) {
@@ -4665,6 +4682,10 @@ $brand-accent: $brand-mint;
   gap: var(--awd-space-2);
   margin-top: var(--awd-space-3);
   cursor: pointer;
+}
+.consent-check.is-locked {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .consent-box-mark {
   width: 14px;

@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "Los Skills y paneles del Mercado de plugins aparecen en la barra lateral una vez instalados.",
   "showOnStartup": "Mostrar la página de bienvenida al iniciar",
   "telemetryNotice": "Las estadísticas de uso anónimas están activadas. Puede desactivarlas en Configuración",
+  "telemetryNoticeManaged": "Las estadísticas de uso anónimas están activadas y las gestiona el administrador de este servidor.",
   "componentsNotice": "Hay componentes opcionales para descargar (diapositivas, OCR, voz).",
   "componentsNoticeNoSlides": "Hay componentes opcionales para descargar (OCR, reconocimiento de voz).",
   "componentsNoticeReview": "Ver",

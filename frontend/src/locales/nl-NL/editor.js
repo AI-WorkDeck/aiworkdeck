@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Opslaan is mislukt. Het eerdere bestand is ongewijzigd. Houd het document open. Maak de laatste bewerkingen één voor één ongedaan en probeer na elke stap opnieuw op te slaan, totdat het lukt.",
   officeToolNames: {
     "deadline_compute": "Termijn berekenen",
     "listAttachedFiles": "Bijlagen van deze beurt tonen",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "Versiegeschiedenis is bezet; wijzigingen zijn nog niet opgeslagen. Probeer het zo opnieuw.",
     "localVersionSaveBusy": "Versiegeschiedenis is bezet; het opslagresultaat is nog niet bevestigd. Probeer het zo opnieuw.",
     "saveRetryScheduled": "Opslaan mislukt; automatisch opnieuw over {seconds} s",
+    "latestUnsaved": "Je laatste wijzigingen zijn nog niet opgeslagen",
+    "saveUnconfirmed": "Kan niet bevestigen dat je laatste wijzigingen zijn opgeslagen",
+    "calcCellEditing": "Er wordt nog in een cel getypt. Druk op Enter en sla daarna opnieuw op",
     "contentSaveReloadRequired": "Het eerdere opslaan is gestopt. Sla eerst een kopie van uw bewerkingen op en laad het bestand daarna opnieuw.",
     "contentSaveConflict": "Het bestand is elders gewijzigd. Sla eerst een kopie van uw bewerkingen op en open het bestand daarna opnieuw.",
     "desktopOnly": "Alleen in de desktop-app"

@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "Les compétences et panneaux de la Marketplace de plugins apparaissent dans la barre latérale une fois installés.",
   "showOnStartup": "Afficher la page de bienvenue au démarrage",
   "telemetryNotice": "Les statistiques d'utilisation anonymes sont activées. Vous pouvez les désactiver dans les Paramètres",
+  "telemetryNoticeManaged": "Les statistiques d'utilisation anonymes sont activées et gérées par l'administrateur de ce serveur.",
   "componentsNotice": "Des composants optionnels (diapositives, OCR, voix) sont disponibles au téléchargement.",
   "componentsNoticeNoSlides": "Des composants optionnels (OCR, reconnaissance vocale) sont disponibles au téléchargement.",
   "componentsNoticeReview": "Voir",

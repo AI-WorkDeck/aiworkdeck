@@ -176,6 +176,8 @@ test('3: the chat panel calls an answer finished only when the backend did', () 
   assert.equal(last({ role: 'ASSISTANT', content: 'x', status: 'finished', errorNotice: {} }), 'failed')
   assert.equal(last({ role: 'ASSISTANT', content: 'x', status: 'paused' }), 'failed')
   assert.equal(last({ role: 'ASSISTANT', content: 'which side?', status: 'awaiting_input' }), 'waiting')
+  // Stopped by the consent card: neither a result nor a failure, the same question goes out again after the click
+  for (const status of ['failed', 'finished', undefined]) assert.equal(last({ role: 'ASSISTANT', content: '', status, consentRequired: true }), 'waiting')
 })
 
 test('4: words in the chat box or the Welcome box are kept, and the request goes out beside them', async () => {

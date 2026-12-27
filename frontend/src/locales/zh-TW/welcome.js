@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "外掛市集裡的技能與面板，裝上就出現在左欄。",
   "showOnStartup": "啟動時顯示歡迎頁",
   "telemetryNotice": "已開啟匿名使用統計，可在設定中關閉",
+  "telemetryNoticeManaged": "已開啟匿名使用統計，由這台伺服器的管理員管理。",
   "componentsNotice": "有可選元件可以下載（簡報、掃描件辨識、語音）。",
   "componentsNoticeNoSlides": "有可選元件可以下載（掃描件辨識、語音辨識）。",
   "componentsNoticeReview": "查看",

@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "Skills en panelen uit de plugin-marktplaats verschijnen in de zijbalk zodra ze zijn geïnstalleerd.",
   "showOnStartup": "Welkomstpagina tonen bij het opstarten",
   "telemetryNotice": "Anonieme gebruiksstatistieken staan aan. Je kunt ze uitschakelen in Instellingen",
+  "telemetryNoticeManaged": "Anonieme gebruiksstatistieken staan aan en worden beheerd door de beheerder van deze server.",
   "componentsNotice": "Er zijn optionele onderdelen te downloaden (dia’s, OCR, spraak).",
   "componentsNoticeNoSlides": "Er zijn optionele onderdelen te downloaden (OCR, spraakherkenning).",
   "componentsNoticeReview": "Bekijken",
