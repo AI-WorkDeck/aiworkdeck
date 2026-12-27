@@ -372,6 +372,8 @@ export function useAgentStream() {
         // 「已送达」，否则每条普通消息下面都挂一行噪音）。
         inboxMessageId: null,
         clientRequestId: null,
+        // 原样重发时请求号可能换新，这里记第一次的那个（utils/askedTurn.js）
+        askedAs: null,
         receiptState: '',
         submissionMode: '',
         wasPendingInbox: false,
@@ -915,7 +917,7 @@ export function useAgentStream() {
     const sendMessage = async ({
         prompt, displayText = '', contentHtml = '', fileList = [], projectId,
         modelId = 'default', mode = 'AGENT', activeContext = null, assistantFileOpen = false, skillIds = [],
-        submissionMode = 'steer', clientRequestId = '', decisionAssistEnabled = false,
+        submissionMode = 'steer', clientRequestId = '', askedAs = null, decisionAssistEnabled = false,
         _userImages = [], _userContextFiles = [],
         // X39：接着写这个中途断开的气泡（不新建用户/助手气泡，续写追加进同一个气泡）
         continueBubble = null
@@ -978,6 +980,7 @@ export function useAgentStream() {
             if (!continueTurn && !userBubble) {
                 userBubble = createUserBubble(prompt, _userImages, _userContextFiles, contentHtml, displayText)
                 userBubble.clientRequestId = requestId
+                userBubble.askedAs = askedAs
                 userBubble.activeContext = activeContextSnapshot
                 bubbles.value.push(userBubble)
             }

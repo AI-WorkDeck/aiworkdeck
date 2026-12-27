@@ -5,10 +5,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as firstTasks from '../../src/components/welcome/firstTasks.js'
+import { lastAsked, turnState } from '../../src/utils/askedTurn.js'
 
 const source = readFileSync(new URL('../../src/pages/project-overview/firstTaskRunner.js', import.meta.url), 'utf8')
   .replace(/^import .*\n/gm, '').replace(/const pause = .*\n/, '').replace('export default', 'return')
 const PROMPT = 'welcome.firstContractPrompt'
+const LAW = 'welcome.firstLawPrompt'
+const STATUS = { finished: 'finished', waiting: 'awaiting_input', failed: '' }
 
 /** onTick runs while the runner waits; every wait moves the clock 250 ms */
 function workbench({ onTick = () => {}, scratch = true, hasProject = false, box = '', ready = true, account = true, ids = [7], onSampleRequest = async () => {} } = {}) {
@@ -32,13 +35,23 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
   }
   const mixin = new Function(...Object.keys(deps), source)(...Object.values(deps))
   const chat = {
-    text: box, running: false, answer: '', currentConversationId: null,
+    text: box, running: false, bubbles: [], asked: 0, currentConversationId: null,
     tag: '', composerText: () => chat.tag + chat.text, typedText: () => chat.text, fillComposer: (x) => { chat.text = x; chat.tag = ''; chat.focus++ }, clearComposer: () => { chat.text = ''; chat.tag = '' }, focus: 0, focusComposer() {},
-    menuState: () => ({ aiRunning: chat.running, lastAnswer: chat.answer }),
-    begin() { chat.currentConversationId = 'c1'; chat.running = true; return page.noteFirstTaskProgress() },
-    end(answer) { chat.running = false; chat.answer = answer; return page.noteFirstTaskProgress() },
-    sendQuickPrompt: (x) => { log.push(['send', x]); chat.text = ''; chat.begin() },
-    sendExternalPrompt: async (x, options) => { log.push(['send beside', x, options.fileId]); chat.text = chat.typedMeanwhile || ''; chat.begin(); return 'c1' } /* the panel swaps its input box */,
+    menuState: () => ({ aiRunning: chat.running }), lastAsked: () => lastAsked(chat.bubbles), turnState: id => turnState(chat.bubbles, id),
+    // The text defaults to the sample's own request
+    begin(text = page.firstTask?.kind === 'law' ? LAW : PROMPT, askedAs = null) {
+      chat.bubbles.push({ role: 'USER', clientRequestId: `r${++chat.asked}`, askedAs, content: text }, { role: 'ASSISTANT', isStreaming: true })
+      chat.currentConversationId ||= 'c1'; chat.running = true
+      return page.noteFirstTaskProgress()
+    },
+    cut() { return chat.bubbles.splice(chat.bubbles.findLastIndex(b => b.role === 'USER'))[0] },
+    /** Rolled back by the user: the question goes back into the box */
+    rollBack() { chat.text = chat.cut().content; return page.noteFirstTaskProgress() },
+    /** 「重试」 or the consent card: cut and sent again in one go */
+    retry() { const last = chat.cut(); return chat.begin(last.content, last.askedAs || last.clientRequestId) },
+    end(answer) { chat.running = false; Object.assign(chat.bubbles.at(-1), { isStreaming: false, status: STATUS[answer] }); return page.noteFirstTaskProgress() },
+    sendQuickPrompt: (x) => { log.push(['send', x]); chat.text = ''; chat.begin(x) },
+    sendExternalPrompt: async (x, options) => { log.push(['send beside', x, options.fileId]); chat.text = chat.typedMeanwhile || ''; chat.begin(x); return 'c1' } /* the panel swaps its input box */,
     uploadLocalFilesAndAddContext: async ([f]) => { page.chatWorkspaceFiles.push({ id: 9, name: f.name }); chat.tag = `@${f.name} ×` },
   }
   const page = {
@@ -46,7 +59,7 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
     $t: k => k, $nextTick: async () => {}, $refs: { chatInterface: chat },
     leftFiles: [], rightFiles: [], chatWorkspaceFiles: [], currentActiveTab: null, ready, failed: false,
     switchViewMode: async () => { page.switched = true; if (!page.hasProject) { page.hasProject = true; page.isScratchWorkspace = scratch } return true },
-    handleChatSidebarNewChat: () => { chat.currentConversationId = null; chat.answer = ''; chat.text = '' }, // swaps the box too
+    handleChatSidebarNewChat: () => { chat.currentConversationId = null; chat.bubbles = []; chat.text = '' }, // swaps the box too
     loadChatWorkspaceFiles: async () => {},
     openFile: (f) => { page.leftFiles.push(f); page.currentActiveTab = f; log.push(['open', f.name]) },
     onExplorerOcr: async () => { if (page.ready) page.chatWorkspaceFiles.push({ id: 8, name: 'x.docx' }) },
@@ -61,8 +74,10 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
     get: () => front,
     set: (tab) => { const before = front?.id; front = tab; if (tab?.id !== before) mixin.watch?.['currentActiveTab.id']?.call(page, tab?.id, before) },
   })
+  /** The user opens another conversation: the page learns its number from the chat panel */
+  const openChat = (id, bubbles = []) => { Object.assign(chat, { currentConversationId: id, bubbles, running: false }); mixin.watch?.currentConversationId?.call(page, id) }
   Object.defineProperty(page, 'firstTasksHere', { get: () => mixin.computed.firstTasksHere.call(page) })
-  return { page, chat, log, clock, leave: () => mixin.beforeUnmount.call(page), left: () => firstTasks.firstTasksLeft(uniStorage), over: () => firstTasks.firstTasksOver(uniStorage), sends: () => log.filter(x => x[0].startsWith('send')), samples: () => log.filter(x => x[0] === 'sample').map(x => x[3] || null), toasts: () => log.filter(x => x[0] === 'toast').map(x => x[1]) }
+  return { page, chat, log, clock, openChat, leave: () => mixin.beforeUnmount.call(page), left: () => firstTasks.firstTasksLeft(uniStorage), over: () => firstTasks.firstTasksOver(uniStorage), sends: () => log.filter(x => x[0].startsWith('send')), samples: () => log.filter(x => x[0] === 'sample').map(x => x[3] || null), toasts: () => log.filter(x => x[0] === 'toast').map(x => x[1]) }
 }
 const opening = (change) => workbench({ ready: false, onTick: (page, n) => { if (n === 3) change(page, page.$refs.chatInterface); if (n === 6) page.ready = true } })
 
@@ -154,30 +169,93 @@ test('3: only a finished answer in this conversation is a result', async () => {
   }
   const w = workbench()
   await w.page.startFirstTask('law')
-  w.chat.currentConversationId = 'old'
-  await w.chat.end('finished')
-  assert.equal(w.page.firstTask.done, false)
+  w.openChat('old', [{ role: 'USER', clientRequestId: 'o', content: 'old' }, { role: 'ASSISTANT', status: 'finished' }])
+  await w.page.noteFirstTaskProgress()
+  assert.deepEqual([w.page.firstTask, w.left().length], [null, 3])
   // Retry on the failed answer itself also counts
   const r = workbench()
-  await r.page.startFirstTask('law'); await r.chat.end('failed'); await r.chat.begin()
+  await r.page.startFirstTask('law'); await r.chat.end('failed'); await r.chat.retry()
   assert.equal(r.page.firstTask.failed, false)
   await r.chat.end('finished')
   assert.equal(r.page.firstTask.done, true)
 })
 
-test('3: the chat panel calls an answer finished only when the backend did', () => {
-  const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
-  const body = chat.match(/const lastAnswer = \(\) => \{([\s\S]*?)\n    \}/)[1]
-  const last = (...list) => new Function('bubbles', body)({ value: list })
-  assert.equal(last(), '')
-  assert.equal(last({ role: 'USER', content: 'x' }), '')
-  assert.equal(last({ role: 'ASSISTANT', content: 'done', status: 'finished' }), 'finished')
-  assert.equal(last({ role: 'ASSISTANT', content: 'no network' }), 'failed')
-  assert.equal(last({ role: 'ASSISTANT', content: 'x', status: 'finished', errorNotice: {} }), 'failed')
-  assert.equal(last({ role: 'ASSISTANT', content: 'x', status: 'paused' }), 'failed')
-  assert.equal(last({ role: 'ASSISTANT', content: 'which side?', status: 'awaiting_input' }), 'waiting')
-  // Stopped by the consent card: neither a result nor a failure, the same question goes out again after the click
-  for (const status of ['failed', 'finished', undefined]) assert.equal(last({ role: 'ASSISTANT', content: '', status, consentRequired: true }), 'waiting')
+test('3: another question in the same conversation is never the result of the sample', async () => {
+  for (const before of ['failed', 'waiting on consent']) {
+    const w = workbench()
+    await w.page.startFirstTask('law')
+    await w.chat.end('failed')
+    if (before !== 'failed') { w.page.firstTask.failed = false; w.chat.bubbles.at(-1).consentRequired = true }
+    await w.chat.begin('my own question')
+    await w.chat.end('finished')
+    assert.deepEqual([w.page.firstTask.done, w.page.firstTask.failed, w.left().includes('law')], [false, before === 'failed', true], before)
+  }
+  // Asked by hand while the sample was opening, with the sample in front
+  const early = opening((page, chat) => { chat.text = ''; return chat.begin('what is a closing date?') })
+  await early.page.startFirstTask('contract')
+  await early.chat.end('finished')
+  assert.deepEqual([early.page.firstTask, early.sends(), early.left().length], [null, [], 3])
+  // The request with words of the user's own added is still the sample
+  const more = opening((page, chat) => { chat.text = ''; return chat.begin(`${PROMPT} Keep it short.`) })
+  await more.page.startFirstTask('contract')
+  await more.chat.end('finished')
+  assert.equal(more.page.firstTask.done, true)
+})
+
+test('3: a question that cuts into the running sample is not its result', async () => {
+  const w = workbench()
+  await w.page.startFirstTask('law')
+  Object.assign(w.chat.bubbles.at(-1), { isStreaming: false, content: 'half' })
+  await w.chat.begin('my own question')
+  await w.chat.end('finished')
+  assert.deepEqual([w.page.firstTask.done, w.page.firstTask.failed, w.left().includes('law')], [false, true, true])
+})
+
+test('3: a reply to what the sample asked back leads to its result', async () => {
+  const w = workbench()
+  await w.page.startFirstTask('contract')
+  await w.chat.end('waiting')
+  await w.chat.begin('the Buyer')
+  await w.chat.end('finished')
+  assert.equal(w.page.firstTask.done, true)
+})
+
+test('3: after the consent card the sample goes out again and counts', async () => {
+  const w = workbench()
+  await w.page.startFirstTask('law')
+  w.chat.bubbles.at(-1).consentRequired = true
+  await w.chat.end('failed')
+  assert.deepEqual([w.page.firstTask.done, w.page.firstTask.failed], [false, false])
+  await w.chat.retry()
+  await w.chat.end('finished')
+  assert.equal(w.page.firstTask.done, true)
+})
+
+test('3: rolled back, or another conversation opened: the wait ends and the sample can start again', async () => {
+  const cases = {
+    'rolled back': async w => { await w.chat.end('waiting'); await w.chat.rollBack() },
+    'consent card, then rolled back': async w => { w.chat.bubbles.at(-1).consentRequired = true; await w.chat.end('failed'); await w.chat.rollBack() },
+    'another conversation while it runs': async w => w.openChat('old'),
+    'a new conversation while it waits': async w => { await w.chat.end('waiting'); w.openChat(null) },
+  }
+  for (const [name, leave] of Object.entries(cases)) {
+    const w = workbench()
+    await w.page.startFirstTask('law')
+    await leave(w)
+    assert.deepEqual([w.page.firstTask, w.left().includes('law')], [null, true], name)
+    w.chat.text = ''
+    await w.page.startFirstTask('law')
+    await w.chat.end('finished')
+    assert.deepEqual([w.sends().length, w.page.firstTask.done], [2, true], name)
+  }
+  // A result or a failure that is already on screen keeps its line
+  for (const answer of ['finished', 'failed']) {
+    const w = workbench()
+    await w.page.startFirstTask('law')
+    await w.chat.end(answer)
+    w.openChat('old')
+    assert.equal(w.page.firstTask[answer === 'finished' ? 'done' : 'failed'], true, answer)
+  }
 })
 
 test('4: words in the chat box or the Welcome box are kept, and the request goes out beside them', async () => {

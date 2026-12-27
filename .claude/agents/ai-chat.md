@@ -2403,3 +2403,10 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - 卡片由重发换掉整条气泡来收，`RootBubble` 不许自己先把 `consentRequired` 置假：重发可能没开始。
 - 重发截断后到 `sendMessage` 之间**不能 await**：第一条提问会经过空状态，输入框被换掉，用户刚打的字就没了。
 - 回归：`tests/chat-presentation-ui/cross-border-consent.mjs`（真组件，不在 CI）、`tests/chat/consent-blocked-draft.test.mjs`。
+
+## 某一问的下落（dev-board#2750）
+
+- `utils/askedTurn.js` 从气泡里读「这一问」走到哪了：`gone / running / waiting / finished / failed`；`ChatInterface` 暴露 `lastAsked()`、`turnState(id)`。欢迎页示例（`pages/project-overview/firstTaskRunner.js`）按它判断示例有没有结果，同一段对话里问别的问题不算；示例那一问被回退或换了对话就结束等待。
+- 原样重发可能换新的 `clientRequestId`，要把 `askedAs` 传给 `sendMessage`，否则重发后就认不出是同一问。
+- `menu-state` 在最后一问变了时也会发。
+- 回归：`tests/chat/asked-turn.test.mjs`、`tests/project-home/first-task-runner.test.mjs`。

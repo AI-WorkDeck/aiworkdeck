@@ -1105,6 +1105,7 @@ import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
 import { dropChatDraft, stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
+import { askedId, lastAsked, turnState } from '@/utils/askedTurn.js'
 import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
@@ -3547,6 +3548,7 @@ export default {
             mode: currentModeId.value,
             skillIds: currentSkillIds(),
             activeContext: resendActiveContext,
+            askedAs: askedId(source),
             // 被同意卡拦下的那条原样重发（粘贴的图只在 held.fileList 里），可能再被拦一次：附件记录要跟着新气泡走。
             // 服务端明说没收，请求号就沿用，与输入框重发失败草稿同一口径
             ...(held ? {
@@ -5715,20 +5717,10 @@ export default {
     const menuState = () => ({
       aiRunning: !!isStreaming.value || runningTasks.value.length > 0,
       aiMode: currentModeId.value,
-      lastAnswer: lastAnswer(),
     })
-    /** 最后一条回答的终态（欢迎页示例据此给出下一步）：只认后端说的 finished，报错、停止、断线都不算 */
-    const lastAnswer = () => {
-      const last = bubbles.value[bubbles.value.length - 1]
-      if (!last || last.role === 'USER') return ''
-      if (last.consentRequired) return 'waiting' // 同意卡等用户点，点完会原样重发
-      if (last.status === 'finished' && !last.errorNotice) return 'finished'
-      return String(last.status || '').startsWith('awaiting') ? 'waiting' : 'failed'
-    }
-
-    // 菜单栏的「停止当前任务」置灰与「模式」勾选跟着这两个信号走。
+    // 菜单栏的「停止当前任务」置灰与「模式」勾选跟着这些信号走；最后一问换了也报，欢迎页示例靠它知道那一问被回退了。
     // 不轮询：变了才广播一次，宿主收到后重推菜单状态。
-    watch([isStreaming, currentModeId, runningTasks], () => emit('menu-state'))
+    watch([isStreaming, currentModeId, runningTasks, () => lastAsked(bubbles.value)?.id], () => emit('menu-state'))
 
     // ---- 计划审阅（dev-board#1022）----
     // 编辑器回传的审阅态，按 fileId 索引，传给 RootBubble → ArtifactCard 显示「修订中 · …」。
@@ -5879,6 +5871,9 @@ export default {
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
       startNewChat, menuSetMode, menuStop, menuState,
+      // 某一问的下落（欢迎页示例据此给出下一步）
+      lastAsked: () => lastAsked(bubbles.value),
+      turnState: (id) => turnState(bubbles.value, id),
       uploadLocalFilesAndAddContext,
       handleReviewSubmit, handleReviewState,
       focusComposer,

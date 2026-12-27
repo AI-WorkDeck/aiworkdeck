@@ -20,7 +20,7 @@ export default {
     return {
       firstTaskBusy: false,
       /**
-       * The sample on screen; null = none. fileId: the contract; sawRun: the AI has started, in `conversation`;
+       * The sample on screen; null = none. fileId: the contract; sawRun: the AI has started, on `question` in `conversation`;
        * done: there is a result; failed: it ended without one; left: the samples still to try.
        */
       firstTask: null,
@@ -40,6 +40,10 @@ export default {
       if (chat?.composerText?.() === this.$t('welcome.firstContractPrompt')) chat.clearComposer()
       if (!task.failed) this.firstTask = null
     },
+    /** The user went to another conversation while the sample was being answered */
+    currentConversationId(now) {
+      if (this.firstTask?.sawRun && now !== this.firstTask.conversation) this.dropFirstTask()
+    },
   },
   beforeUnmount() { this.firstTask = null }, // ends a wait for the editor
   methods: {
@@ -54,7 +58,7 @@ export default {
       try {
         if (!(await requireAccount({ reason: 'ai' }))) return
         if (!(await this.openFirstTaskChat(kind !== 'law', typed))) return
-        this.firstTask = { kind, fileId: null, conversation: null, sawRun: false, done: false, failed: false, left: [] }
+        this.firstTask = { kind, fileId: null, conversation: null, question: null, sawRun: false, done: false, failed: false, left: [] }
         task = this.firstTask
         let file = null
         if (kind !== 'law') {
@@ -195,26 +199,42 @@ export default {
       task.left = firstTasksLeft(uniStorage)
     },
 
-    /** The chat panel reports start and stop. Only a finished answer is a result, an error is not. */
+    /** The chat panel reports start, stop, and a question that came or went. Only the sample's own answer counts. */
     async noteFirstTaskProgress() {
       const chat = this.$refs.chatInterface
       const task = this.firstTask
       if (!task || task.done || task.kind === 'scan' || !chat?.menuState) return
       if (chat.menuState().aiRunning) {
         if (!task.sawRun) {
+          const asked = chat.lastAsked()
+          if (!asked) return
           // Another question, asked while the sample was still opening
-          if (task.kind === 'contract' && !this.sampleInFront(task)) { this.firstTask = null; return }
+          if ((task.kind === 'contract' && !this.sampleInFront(task)) || !this.isSampleRequest(task, asked.text)) return this.dropFirstTask()
           task.sawRun = true
+          task.question = asked.id
           task.conversation = chat.currentConversationId
         }
-        task.failed = false
+        if (chat.turnState(task.question) === 'running') task.failed = false
         return
       }
       if (!task.sawRun) return
       await this.$nextTick()
-      const { aiRunning, lastAnswer } = chat.menuState()
-      if (aiRunning || chat.currentConversationId !== task.conversation || lastAnswer === 'waiting') return
-      this.settleFirstTask(task, lastAnswer === 'finished')
+      if (this.firstTask !== task || chat.menuState().aiRunning) return
+      if (chat.currentConversationId !== task.conversation) return this.dropFirstTask()
+      const state = chat.turnState(task.question)
+      if (state === 'gone') return this.dropFirstTask()
+      if (state === 'finished' || state === 'failed') this.settleFirstTask(task, state === 'finished')
+    },
+
+    /** The request of the sample, as it is or with words of the user's own added */
+    isSampleRequest(task, text) {
+      const flat = words => String(words).replace(/\s+/g, ' ').trim()
+      return flat(text).includes(flat(this.$t(task.kind === 'law' ? 'welcome.firstLawPrompt' : 'welcome.firstContractPrompt')))
+    },
+
+    /** Stops waiting, so the sample can start again. A failure on screen stays: it offers that already. */
+    dropFirstTask() {
+      if (this.firstTask && !this.firstTask.done && !this.firstTask.failed) this.firstTask = null
     },
 
     /** 「换成你自己的文件」 / 「问你自己的问题」 */

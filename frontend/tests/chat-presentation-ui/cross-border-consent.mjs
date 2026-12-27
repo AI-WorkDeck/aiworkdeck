@@ -232,6 +232,30 @@ const cases = {
     assert.equal(s.posts.length, 2)
     assert.equal(await page.evaluate(() => window.rollbackCalls.length), 1)
   },
+  '4 the question keeps its identity through every resend, and a rollback is reported': async () => {
+    await open({ empty: true })
+    await page.evaluate(() => { window.chatFixtureProps.onMenuState = () => { window.menuStates++ }; window.chat.sendQuickPrompt('示例问题') })
+    await rest()
+    const asked = await page.evaluate(() => window.chat.lastAsked())
+    assert.equal(asked.text, '示例问题')
+    const state = () => page.evaluate(id => [window.chat.turnState(id), window.chat.lastAsked()?.id === id], asked.id)
+    assert.deepEqual(await state(), ['waiting', true])
+    await answerCard('ok')
+    assert.deepEqual(await state(), ['running', true])
+    // Stopped again while answering: this resend gets a new request number
+    await page.evaluate(() => { const last = window.chatState.bubbles.at(-1); last.consentRequired = true; last.isStreaming = false; window.chatState.isStreaming = false; window.chatState.agentRunStatus = 'ERROR' })
+    await answerCard('ok')
+    const { posts } = await look()
+    assert.notEqual(posts.at(-1).clientRequestId, posts[0].clientRequestId)
+    assert.deepEqual(await state(), ['running', true])
+    await page.evaluate(() => { const last = window.chatState.bubbles.at(-1); last.status = 'finished'; last.isStreaming = false; window.chatState.isStreaming = false })
+    await rest()
+    assert.deepEqual(await state(), ['finished', true])
+    await page.evaluate(() => { window.menuStates = 0; window.chatState.openRollbackDialog(window.chatState.bubbles.at(-2), window.chatState.bubbles.length - 2); return window.chatState.confirmRollback() })
+    await rest()
+    assert.equal((await state())[0], 'gone')
+    assert.ok(await page.evaluate(() => window.menuStates) > 0, 'the workbench hears about it')
+  },
 }
 
 let failed = 0
