@@ -68,6 +68,8 @@ class ClientDerivedTextHttpTest {
     @SpyBean CloudStorageQuotaService quota;
     @MockBean ChatModelFactory models;
     @MockBean WebTools webTools;
+    // This HTTP fixture must not start the application's public registry poll.
+    @MockBean com.checkba.service.ai.PluginRevocationService revocations;
 
     private static int addresses;
     private final List<String> given = new CopyOnWriteArrayList<>();
@@ -142,6 +144,37 @@ class ClientDerivedTextHttpTest {
         read(lawyer, HttpMethod.POST, "/api/tasks", Map.of("projectId", project, "title", "hearing", "dueDate", due, "notes", NOTE, "assigneeId", colleague.id()));
         read(lawyer, HttpMethod.POST, "/api/tasks", Map.of("projectId", project, "title", RECORDED, "dueDate", due, "origin", "next_step"));
         read(lawyer, HttpMethod.PUT, "/api/projects/" + project + "/profile/nextStep", Map.of("value", STEP));
+    }
+
+    @Test
+    void taskViewSchema() throws Exception {
+        Set<String> populated = Set.of("id", "uid", "projectId", "projectName", "title", "status", "dueDate", "dueTime");
+        for (String route : List.of("/api/projects/" + project + "/tasks", "/api/projects/" + project + "/tasks/summary",
+                "/api/calendar", "/api/calendar/summary")) {
+            for (var client : clients.entrySet()) {
+                JsonNode response = read(client.getValue(), HttpMethod.GET, route, null);
+                assertEquals(0, response.path("code").asInt(-1), route);
+                nothingForLawyers(route, response.toString());
+                List<JsonNode> rows = new ArrayList<>();
+                collectTaskViews(response, rows);
+                assertEquals(1, rows.size(), route + " / " + client.getKey());
+                JsonNode row = rows.get(0);
+                assertEquals("OPEN", row.path("status").asText());
+                assertFalse(row.path("dueDate").asText().isEmpty());
+                row.fields().forEachRemaining(field -> {
+                    if (!populated.contains(field.getKey())) {
+                        assertTrue(field.getValue().isNull()
+                                || ("files".equals(field.getKey()) && field.getValue().isArray() && field.getValue().isEmpty()),
+                                route + " / " + field.getKey());
+                    }
+                });
+            }
+        }
+    }
+
+    private static void collectTaskViews(JsonNode value, List<JsonNode> rows) {
+        if (value.isObject() && "hearing".equals(value.path("title").asText())) rows.add(value);
+        if (value.isContainerNode()) value.forEach(child -> collectTaskViews(child, rows));
     }
 
     @Test
