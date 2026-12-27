@@ -20,6 +20,10 @@ public interface UserCrossBorderConsentRepository extends JpaRepository<UserCros
             + "and c.noticeVersion = :version and c.withdrawnAt is null")
     Optional<Instant> validSince(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version);
 
+    /** 还没撤回的那次同意是对哪一版告知的。 */
+    @Query("select c.noticeVersion from UserCrossBorderConsent c where c.userId = :userId and c.site = :site and c.withdrawnAt is null")
+    Optional<String> versionInForce(@Param("userId") Long userId, @Param("site") String site);
+
     @Query("select count(c) > 0 from UserCrossBorderConsent c where c.userId = :userId and c.site = :site and c.withdrawnAt is not null")
     boolean saidNo(@Param("userId") Long userId, @Param("site") String site);
 
@@ -28,8 +32,8 @@ public interface UserCrossBorderConsentRepository extends JpaRepository<UserCros
 
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(nativeQuery = true, value = "insert into user_cross_border_consent (user_id, site, notice_version, withdrawn_at) "
-            + "values (:userId, :site, :version, :at)")
+    @Query(nativeQuery = true, value = "insert into user_cross_border_consent (user_id, site, notice_version, withdrawn_at, recorded) "
+            + "values (:userId, :site, :version, :at, true)")
     int insertNo(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version, @Param("at") Instant at);
 
     /** 撤回过、或是对别的站点 / 旧告知的同意换成新的一次；已经有效的不动。 */
@@ -42,8 +46,8 @@ public interface UserCrossBorderConsentRepository extends JpaRepository<UserCros
     /** 真的只插入：别人刚插了同一个人的行就报唯一键冲突，由 FirstCreate 重来。save() 遇到这种情况会悄悄覆盖。 */
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(nativeQuery = true, value = "insert into user_cross_border_consent (user_id, site, notice_version, consent_at) "
-            + "values (:userId, :site, :version, :at)")
+    @Query(nativeQuery = true, value = "insert into user_cross_border_consent (user_id, site, notice_version, consent_at, recorded) "
+            + "values (:userId, :site, :version, :at, true)")
     int insert(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version, @Param("at") Instant at);
 
     @Transactional
