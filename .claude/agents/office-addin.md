@@ -255,6 +255,12 @@ password/setup不展示控件。AppSource注册、条款、隐私入口及高级
   - **律师的回答要带现状**（`answerStatus`，写在 `<ask_user_answer>` 里，气泡不显示）：上一轮的工具回执不会带进下一轮，只发「继续」时真实模型（Qwen）没去接受修订就说已全部接受。不要删这一行。**只说停下的那一步**，不许说「整份文档都没改」：同一个请求里前面的步骤可能已经写进去了，说错了模型会漏报或再改一遍；回绝用的几句（`NOT_CHANGED_*` 等）同理。选「不要动」时，**发出前现读正文里还剩几处修订**（`hostBridge.countTrackedChanges` 回 `{left, silent}`，读不出 `left` 是 null），不许不看就写「还在」：前面的步骤可能已经全部接受了（dev-board#2851）。措辞两条线：这是**继续之前**数的，不是现在的总数，之后的改动以工具回执为准；**只数了正文**，页眉、页脚、脚注、尾注、文本框没查过，不许让模型对那里下结论。
   - **律师的回答一定要发出去**：3 秒没有回音（`silent`）就不再读正文，其余情况读正文最多等 10 秒（`send` 的 `docReadLimit`）。没读到就只带文档身份发出，并写上 `TEXT_UNREAD_NOTE`（现状未知，不许把以前的正文当现状）。「附带文档」默认是开的，测试要开着测。
   - 旧 Word 与受限 WPS 文档只在 `trackingChoice.test.js` 里模拟过，没有真机结论。
+- **受保护的 Word 文档（dev-board#2918）**：文字文档的写命令都经 `hostBridge.executeCommand` → `lib/protectedDoc.js` 的 `guardProtected`，新增写命令不用另外处理；只读命令要登记进 `docSnapshot.isReadOnlyCommand`，否则会被当成写命令拦下。
+  - 真 Word 16.0.20625 的表现：**只许批注**的改字报 `GeneralException`、批注写得进；**整份只读**的改字同上，批注报 `AccessDenied`；**标为最终版**的 `protectionType` 是「没有保护」，所有写入都报 `AccessDenied`。**加粗等格式在受保护处不报错也不生效**，不能拿「没报错」当做成了（有可编辑区时做完要比对正文 OOXML）。
+  - 保护类型读 `document.protectionType`（WordApiDesktop 1.4）；没有这个接口的先看 `properties.security & 8`，再从导出的 docx 里认。**可编辑区（`w:permStart`）只在 `getFileAsync` 导出的文件里看得到，`body.getOoxml()` 不带**。没有可编辑区就在落笔前拦下；有的、或看不出的，先让 Word 判断，被拒之后再说明。
+  - 只许批注时出卡问「只写批注 / 不改」（reason `commentsOnly`，答案 `comments` / `none`）；整份只读和最终版写不了批注，**不给这个选项**，直接说明。别的窗格发来的写入只回原因，不出卡。
+  - 失败结果里 `error` 给模型，`shown` 给律师看：窗格不许显示英文错误码。没有保护的宿主错误仍带错误码（dev-board#288）。
+  - 旧版 Word（没有 Desktop 1.4）与受保护的 WPS 文档只模拟过；Mac 版 Word 没有验证。
 - **PowerPoint 文本读写要 PowerPointApi 1.4**（TextFrame/TextRange；Microsoft 365 较新版本才有，2019/2021 永久版没有）——执行器 requirePptTextApi 前置报错，别绕开它直接调 API。Excel 查找是客户端扫已用区域（兼容旧宿主），别改成 ExcelApi 1.9 的 findAll。
 - **Excel 格式/结构面（批次 6）需求集分层**：单元格格式/边框/行列插删/选中区域都是 ExcelApi 1.1；合并/取消合并、区域排序、列宽/行高（`format.columnWidth`/`format.rowHeight`）是 ExcelApi 1.2；条件格式（`range.conditionalFormats`）是 **ExcelApi 1.6**；自动筛选（`worksheet.autoFilter`）是 **ExcelApi 1.9**；冻结窗格（`worksheet.freezePanes`）是 **ExcelApi 1.7**——后三者执行器各自 `excelApiSupported('1.6'|'1.9'|'1.7')` 前置守卫，不支持时报明确错误而不是死等 30 秒。
 - **条件格式每次 apply 是替换不是叠加**：`excel_conditional_format` 在套新规则前先对该区域 `conditionalFormats.clearAll()`，与桌面端 `sheet_conditional_format` 同口径（每次调用替换区域现有规则）——不要改成累加多条规则，否则重复调用会在同一区域堆规则。`ConditionalCellValueOperator` 归一后是纯小写 token（`greaterthan`/`lessthan`/`between`/`equalto`，`normalizeEnum` 统一小写化丢了原始驼峰，JS 侧 `EXCEL_CF_OPERATORS` 映射表按小写键取值）。
