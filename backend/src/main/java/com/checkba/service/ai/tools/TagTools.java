@@ -8,6 +8,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.Tag;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.FileTagService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.TagService;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -49,6 +50,8 @@ public class TagTools implements AgentToolComponent {
         }
 
         List<Tag> tags = tagService.getProjectTags(projectId);
+        List<ProjectFile> kept = ProjectFileAccessService.aiBlockedFiles(projectId, projectFileRepository);
+        if (!kept.isEmpty()) tags = fileTagService.withoutTagsOnlyOn(kept, tags);
         if (tags.isEmpty()) {
             return "当前项目暂无标签。";
         }

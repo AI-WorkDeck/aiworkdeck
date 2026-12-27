@@ -98,4 +98,18 @@ class AutoTaggingServiceTest {
 
         verify(documentTextService).extractText(any());
     }
+
+    @Test
+    @DisplayName("a file kept from the AI is not read for tags")
+    void aFileKeptFromTheAiGetsNoTags() {
+        DocumentTextService text = mock(DocumentTextService.class);
+        AutoTaggingService tagging = service(mock(FileTagService.class), text);
+        com.checkba.service.ProjectFileAccessService access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.aiRefusal(10L)).thenReturn("kept");
+        tagging.setFileAccess(access);
+
+        tagging.autoTagFile(1L, 10L, "some/path.docx", 42L);
+
+        verifyNoInteractions(text);
+    }
 }

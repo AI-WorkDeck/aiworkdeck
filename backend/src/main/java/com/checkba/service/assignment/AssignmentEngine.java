@@ -18,6 +18,7 @@ import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.ai.LateChargeAmounts;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.revision.PendingRevisionService;
 import com.checkba.storage.StorageServiceFactory;
@@ -1383,7 +1384,11 @@ public class AssignmentEngine {
         try {
             JsonNode detail = r.getTriggerDetail() == null ? JSON.createObjectNode() : JSON.readTree(r.getTriggerDetail());
             for (JsonNode f : detail.path("files")) {
-                triggered.add(new AssignmentPrompt.FileRef(f.path("id").asLong(), f.path("name").asText(""), null));
+                long id = f.path("id").asLong();
+                // marked since the run was queued: its name stays out, the reading tool names the redacted copy
+                boolean kept = files.findById(id).filter(row -> !ProjectFileAccessService.canAiRead(row)).isPresent();
+                triggered.add(new AssignmentPrompt.FileRef(id,
+                        kept ? ProjectFileAccessService.aiBlockedName() : f.path("name").asText(""), null));
             }
             scheduledFor = detail.path("scheduledFor").asText(null);
         } catch (Exception ignored) {
@@ -1402,6 +1407,7 @@ public class AssignmentEngine {
         Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
         return files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId()).stream()
                 .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !aiSubtree.contains(f.getId()) && !underAssistantFolderByPath(f))
+                .filter(ProjectFileAccessService::canAiRead)
                 .filter(f -> !sensitive(f))   // 与新文件扫描同口径（复审 11）：脱敏恢复包与映射表不列
                 .sorted(Comparator.comparing(AssignmentEngine::lastChange).reversed())
                 .limit(MAX_LISTED_PROJECT_FILES)

@@ -128,6 +128,13 @@ public class HostServiceRegistry {
         this.fileAccess = fileAccess;
     }
 
+    private com.checkba.service.FileTagService fileTags;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setFileTags(com.checkba.service.FileTagService fileTags) {
+        this.fileTags = fileTags;
+    }
+
     private com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -275,7 +282,10 @@ public class HostServiceRegistry {
     private Object searchTags(Call call) {
         Long projectId = requireProject(call, false);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (var tag : tags.getProjectTags(projectId)) {
+        var visible = tags.getProjectTags(projectId);
+        var kept = fileAccess == null ? List.<com.checkba.model.entity.ProjectFile>of() : fileAccess.aiBlockedFiles(projectId);
+        if (!kept.isEmpty()) visible = fileTags == null ? List.of() : fileTags.withoutTagsOnlyOn(kept, visible);
+        for (var tag : visible) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", tag.getId());
             row.put("name", tag.getName());

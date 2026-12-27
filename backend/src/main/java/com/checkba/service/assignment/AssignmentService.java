@@ -1097,6 +1097,8 @@ public class AssignmentService {
                     || Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID)
                     || AssignmentEngine.generatedOrBlank(f.getMetaJson()) || AssignmentEngine.sensitive(f)) {
                 settled = true;   // 永远不算新文件
+            } else if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) {
+                settled = false;  // kept from the AI: not read now, and still new if a lawyer switches it back
             } else if (f.getFileSize() == null || f.getFileSize() <= 0) {
                 settled = false;  // 还没有内容：之后写进内容就算新文件
             } else {
