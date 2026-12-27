@@ -40,6 +40,7 @@ export default {
   "extractSpendTitle": "AI çıkarma maliyetini onaylayın",
   "extractSpendBody": "{plugin}, AI hizmetini yaklaşık {calls} kez çağıracak; tahmini maliyet yaklaşık {amount}. Kesin tutar işlem bitince hesaplanır. Çıkarma başlatılsın mı?",
   "extractSpendBodyNoAmount": "{plugin}, AI hizmetini yaklaşık {calls} kez çağıracak. Maliyet şu anda tahmin edilemiyor; işlem bitince hesaplanır. Çıkarma başlatılsın mı?",
+  "extractSpendBodyOwn": "{plugin}, AI hizmetini yaklaşık {calls} kez çağıracak. Model ücretleri kendi yapay zekâ hesabınıza yansıtılır. Çıkarma başlatılsın mı?",
   "extractSpendOk": "Çıkarmayı Başlat",
   "downloadSavedTo": "Şuraya kaydedildi: {path}",
   "downloadFailed": "Dosya kaydedilmedi. Lütfen tekrar deneyin.",

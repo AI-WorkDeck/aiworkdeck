@@ -173,6 +173,7 @@ public class ChatModelFactory {
     public PlatformModelCatalog.Catalog platformCatalog() { return platformModelCatalog.current(); }
     /** 按这个编号实际会运行的模型的显示名（与模型选择器同一来源），不联网；说不准时返回 null。 */
     public String knownModelName(String id) {
+        if (usesOwnAccount()) return ownModelName(id);
         if (usesProviderCatalog()) {
             String name = platformModelCatalog.knownName(id);
             if (name != null) return name;
@@ -185,6 +186,20 @@ public class ChatModelFactory {
         }
         AllowedModels known = AllowedModels.fromId(id);
         return known == null ? id : known.getDisplayName();
+    }
+
+    /** 自己的 AI 账户：模型名单里有名字就用它，否则「账户名 · 编号」；自定义服务没有名单（dev-board#2863）。只读本机，不联网。 */
+    private String ownModelName(String id) {
+        String model;
+        try {
+            model = ownAiRouting.modelFor(id);
+        } catch (com.checkba.service.ai.own.OwnAiException noModelYet) {
+            return null;   // 说不准会用哪个
+        }
+        return ownAiRouting.selectableModels().stream()
+                .filter(m -> m.id().equals(model) && m.name() != null && !m.name().isBlank() && !m.name().equals(model))
+                .map(com.checkba.service.ai.own.OwnAiProvider.ModelOption::name)
+                .findFirst().orElseGet(() -> ownAccountDisplayName() + " · " + model);
     }
 
     /**

@@ -2008,4 +2008,24 @@ class ChatModelFactoryTest {
         assertEquals(factory.resolveEffectiveModelId(flash), factory.modelIdOf(factory.getAuxChatModel()));
         assertEquals(flash, factory.modelIdOf(mock(ChatLanguageModel.class)));
     }
+
+    /** dev-board#2863: the assignment card names the user's own model without asking anyone. */
+    @Test
+    void knownModelNameOnAnOwnAccount() {
+        var own = mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        when(own.active()).thenReturn(true);
+        when(own.activeProvider()).thenReturn(java.util.Optional.of(com.checkba.service.ai.own.OwnAiProvider.DEEPSEEK));
+        when(own.selectableModels()).thenReturn(java.util.List.of(
+                new com.checkba.service.ai.own.OwnAiProvider.ModelOption("listed", "Listed Pro", false),
+                new com.checkba.service.ai.own.OwnAiProvider.ModelOption("typed-in", "typed-in", false)));
+        when(own.modelFor(any())).thenAnswer(inv -> inv.getArgument(0));
+        factory.setOwnAiRoutingForTest(own);
+        assertEquals("Listed Pro", factory.knownModelName("listed"));
+        assertEquals("DeepSeek · typed-in", factory.knownModelName("typed-in"));
+        assertEquals("DeepSeek · not-listed", factory.knownModelName("not-listed"));
+        when(own.modelFor(any())).thenThrow(new com.checkba.service.ai.own.OwnAiException(
+                com.checkba.service.ai.own.OwnAiProvider.CUSTOM, com.checkba.service.ai.own.OwnAiException.Reason.MODEL_UNAVAILABLE));
+        assertNull(factory.knownModelName("listed"));
+        verifyNoInteractions(platformAiChannel, creditsGate);
+    }
 }

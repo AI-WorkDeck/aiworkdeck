@@ -40,6 +40,7 @@ export default {
   "extractSpendTitle": "AI 抽出の費用を確認",
   "extractSpendBody": "「{plugin}」は AI を約 {calls} 回呼び出します。見積もり費用は約 {amount} で、実際の金額は精算時に確定します。抽出を開始しますか？",
   "extractSpendBodyNoAmount": "「{plugin}」は AI を約 {calls} 回呼び出します。現在、費用を見積もれません。費用は精算時に確定します。抽出を開始しますか？",
+  "extractSpendBodyOwn": "「{plugin}」は AI を約 {calls} 回呼び出します。モデル料金はご自身の AI アカウントに請求されます。抽出を開始しますか？",
   "extractSpendOk": "抽出を開始",
   "downloadSavedTo": "保存先：{path}",
   "downloadFailed": "ファイルを保存できませんでした。もう一度お試しください。",

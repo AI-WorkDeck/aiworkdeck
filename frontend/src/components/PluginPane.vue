@@ -657,7 +657,10 @@ export default {
         if (row && typeof row.name === 'string' && row.name.trim()) plugin = row.name.trim()
       } catch (_) { /* 名称取不到就显示 id */ }
       const calls = Number.isFinite(estimate.calls) ? estimate.calls : 0
-      const content = amount
+      const content = cost.channel === 'own'
+        // 走用户自己的 AI 账户：费用由那一家收，不报金额（dev-board#2863）
+        ? this.$t('pluginPlatform.extractSpendBodyOwn', { plugin, calls })
+        : amount
         ? this.$t('pluginPlatform.extractSpendBody', { plugin, calls, amount })
         : this.$t('pluginPlatform.extractSpendBodyNoAmount', { plugin, calls })
       return new Promise(resolve => uni.showModal({
