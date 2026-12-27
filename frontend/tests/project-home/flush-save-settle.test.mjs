@@ -788,3 +788,33 @@ test('2825 r2: Excel: Cmd+S during an ordinary flush (no commit) runs its own co
   assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false }, { settle: true, endTextEdit: false, commitCell: true }])
   assert.equal(guest.exports, 1)
 })
+
+test('2825: a cell-edit report from a document this editor has since replaced is ignored; the current one and an unnumbered one are taken', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  const vm = makeVm(guest, { docKind: 'calc', calcCellEditing: false })
+  const tick = () => new Promise(r => setTimeout(r, 10))
+  vm._calcDocSeq = 3 // load_document answered documentSeq 3
+  vm.__emit({ type: 'cell-edit', editing: true, documentSeq: 2 }); await tick()
+  assert.equal(vm.calcCellEditing, false, 'the previous document\'s open cell must not hold the new one')
+  vm.__emit({ type: 'cell-edit', editing: true, documentSeq: 3 }); await tick()
+  assert.equal(vm.calcCellEditing, true)
+  vm.__emit({ type: 'cell-edit', editing: false, documentSeq: 2 }); await tick()
+  assert.equal(vm.calcCellEditing, true, 'nor end it')
+  vm.__emit({ type: 'cell-edit', editing: false }); await tick()
+  assert.equal(vm.calcCellEditing, false)
+})
+
+test('2825: an engine remount clears the open-cell state (the edit ended with no key or click)', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  const vm = makeVm(guest, { docKind: 'calc', startBootTrickle() {}, mountEditor: async () => {} })
+  const tick = () => new Promise(r => setTimeout(r, 10))
+  vm._calcDocSeq = 5
+  vm.__emit({ type: 'cell-edit', editing: true, documentSeq: 5 }); await tick()
+  assert.equal(vm.calcCellEditing, true)
+  await vm.remountEditor()
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm._calcCellEditLive, false)
+  assert.equal(vm._calcDocSeq, null, 'the new worker counts documents from 0 again')
+})

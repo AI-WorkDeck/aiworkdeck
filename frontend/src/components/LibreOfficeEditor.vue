@@ -1777,6 +1777,10 @@ export default {
       // 崩溃自愈与 relay 超时自愈则必须靠它把加载面板重新亮出来。
       this._endpointUp = false
       this._imeComposing = false // the guest that was composing is gone; its compositionend never comes (finding 7)
+      // dev-board#2825: so is the cell it was editing; the new worker counts documents from 0 again
+      this.calcCellEditing = false
+      this._calcCellEditLive = false
+      this._calcDocSeq = null
       this.ready = false
       this.chromeInitialized = false
       this.chromeInitFailed = false
@@ -1994,7 +1998,10 @@ export default {
         } else if (msg.type === 'cell-edit') {
           // dev-board#2825: a Calc cell holds typed input the model does not have yet (Calc reports no change then, so
           // an autosave has nothing to save): never "saved" while it does
-          if (this.docKind === 'calc' && this.ready) {
+          // A report from a document this editor has since replaced is dropped (seqs only grow within one worker; a
+          // report without a seq, or one from a newer load still in flight, is taken)
+          const staleDoc = typeof msg.documentSeq === 'number' && typeof this._calcDocSeq === 'number' && msg.documentSeq < this._calcDocSeq
+          if (this.docKind === 'calc' && this.ready && !staleDoc) {
             this._calcCellEditLive = msg.editing === true
             this.calcCellEditing = this._calcCellEditLive
           }
@@ -2978,6 +2985,7 @@ export default {
       if (res.kind) this.docKind = res.kind
       this.calcCellEditing = false // belonged to the document this one replaces
       this._calcCellEditLive = false
+      this._calcDocSeq = typeof res.documentSeq === 'number' ? res.documentSeq : null
       // 之后每一笔保存都按它重新加密（sealForStorage）；明文文件清空。旧格式进只读（legacyProtected）
       this._docCrypto = crypt
       this._pendingCrypto = null
