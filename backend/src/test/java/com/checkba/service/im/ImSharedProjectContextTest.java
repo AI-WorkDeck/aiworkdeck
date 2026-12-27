@@ -154,7 +154,7 @@ class ImSharedProjectContextTest {
         var copy = file(2, 2, false);
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(original, copy));
         when(files.findAiBlockedCandidates(2L)).thenReturn(List.of(original));
-        when(profiles.getProfile(2L)).thenReturn(List.of(Map.of("label", "备注", "fieldValue", "见青禾合同.docx")));
+        when(profiles.getProfile(2L)).thenReturn(List.of(Map.of("label", "备注", "fieldValue", "见《青禾合同.docx》")));
         when(extractor.extract(copy)).thenReturn("正文");
         var prepared = context.prepare(2L, List.of(7L), List.of(), "青禾合同");
         assertFalse(prepared.text().contains("青禾"), prepared.text());

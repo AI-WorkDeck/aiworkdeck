@@ -44,9 +44,9 @@ class AiBlockedReadersTest {
                     + "ProjectFileCleanCopyService ProjectFileContentService ProjectFilePdfLocateController ProjectFilePdfService "
                     + "ProjectRepoService ScratchTransferService UserController VersionController WebFavoriteService",
             "moves bytes between the user's own devices and storage",
-            "DocumentMirrorWriter MobileCaptureMoveFiles MobileRelayClientService MobileTransferService ProjectCatalogService",
+            "DocumentMirrorWriter MobileCaptureMoveFiles MobileTransferService ProjectCatalogService",
             "text comes from a service that refuses marked files; the direct read is for a hash",
-            "DdMaterialService DocInsightService",
+            "DdMaterialService",
             "the user sends the file to people, or starts the transcription of a recording",
             "ImProjectFiles MeetingTranscriptionService",
             "chat attachments, not project files",
