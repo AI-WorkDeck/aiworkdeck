@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "आपकी फ़ाइलों के पुराने संस्करणों द्वारा लिया गया डिस्क स्थान। आपकी वर्तमान फ़ाइलें इसमें शामिल नहीं हैं।",
   "versionUsageCounting": "गणना हो रही है…",
   "versionUsageUpTo": "अधिकतम {size}",
+  "versionUsageAbout": "लगभग {size}",
+  "versionUsageUnknown": "गणना नहीं हो सकी",
   "versionUsageUpToNote": "जो बड़ी फ़ाइल बदली नहीं है, वह अपने पुराने संस्करण के साथ डिस्क स्थान साझा करती है, इसलिए वास्तविक उपयोग कम हो सकता है।",
   "versionUsageIncomplete": "कुछ आइटम पढ़े नहीं जा सके, इसलिए वास्तविक उपयोग अधिक हो सकता है।",
   "versionUsageShowProjects": "प्रोजेक्ट के अनुसार दिखाएँ",

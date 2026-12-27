@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "파일의 이전 버전이 사용하는 디스크 공간입니다. 현재 파일은 포함되지 않습니다.",
   "versionUsageCounting": "계산 중…",
   "versionUsageUpTo": "최대 {size}",
+  "versionUsageAbout": "약 {size}",
+  "versionUsageUnknown": "계산할 수 없음",
   "versionUsageUpToNote": "변경되지 않은 큰 파일은 이전 버전과 디스크 공간을 공유하므로 실제 사용량은 더 적을 수 있습니다.",
   "versionUsageIncomplete": "일부 항목을 읽을 수 없어 실제 사용량은 더 많을 수 있습니다.",
   "versionUsageShowProjects": "프로젝트별로 보기",

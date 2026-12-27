@@ -216,6 +216,28 @@ class VersionSpaceServiceTest {
         assertArrayEquals(later, Files.readAllBytes(file(7, "证据/甲.mp4")));
     }
 
+    /** Another program writes to the file during the clone: first half old, second half new, same length. */
+    @Test void aCloneThatIsHalfOldAndHalfNewNeverTakesThePlaceOfAVersion() throws Exception {
+        var found = candidates(7);
+        byte[] later = bytes(11, 300_000), mixed = bytes(1, 300_000);
+        System.arraycopy(later, 150_000, mixed, 150_000, 150_000);
+        Path video = file(7, "证据/甲.mp4");
+        Object inode = Files.getAttribute(object(bytes(1, 300_000)), "unix:ino");
+        int[] torn = {0};
+        TestCloner.with(store, (source, target) -> {
+            boolean half = source.equals(video);
+            if (half) torn[0]++;
+            Files.write(target, half ? mixed : Files.readAllBytes(source));
+            return true;   // the project file itself is the old one again: only a look at the clone finds this
+        });
+        var outcome = service.releaseProject(7, "甲案", found, () -> false);
+        assertEquals(1, torn[0]);
+        assertEquals(List.of(ProblemKind.SKIPPED), kinds(outcome));
+        assertEquals(300_000, outcome.bytes());
+        assertEquals(inode, Files.getAttribute(object(bytes(1, 300_000)), "unix:ino"));
+        assertAllVersions();
+    }
+
     @Test void aDamagedVersionIsReportedAndNotReplaced() throws Exception {
         var found = candidates(7);
         byte[] bad = bytes(66, 300_000);
@@ -261,7 +283,7 @@ class VersionSpaceServiceTest {
 
     /** dev-board#2792, #2747: the nightly work and everything that reads the store leave the old copies alone. */
     @Test void keptCopiesAreNeitherObjectsNorGarbage() throws Exception {
-        long usage = store.usageBytes(7);
+        long usage = store.usageBytes(7), onDisk = repo.diskUsageBytes(7);
         var list = List.copyOf(store.list(7));
         cutPowerAt("checked", 1);
         assertThrows(PowerCut.class, () -> release(7));
@@ -270,6 +292,7 @@ class VersionSpaceServiceTest {
             Files.setLastModifiedTime(kept.resolve(name), FileTime.from(Instant.parse("2020-01-01T00:00:00Z")));
         }
         assertEquals(3, service.sharing().kept(7).size());
+        assertTrue(Math.abs(repo.diskUsageBytes(7) - onDisk) < 100_000, "the old copies are 700,000 bytes");
 
         repo.gc(7);
         repo.gc(7);

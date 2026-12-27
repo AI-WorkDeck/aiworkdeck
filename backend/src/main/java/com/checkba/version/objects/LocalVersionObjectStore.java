@@ -141,7 +141,7 @@ public class LocalVersionObjectStore {
 
     private Path cloneMarker(long projectId) { return projectRoot(projectId).resolve("has-clones"); }
 
-    private Path objectsRoot(long projectId) { return projectRoot(projectId).resolve("sha256"); }
+    public Path objectsRoot(long projectId) { return projectRoot(projectId).resolve("sha256"); }
 
     void setClonerForTest(FileCloner cloner) { this.cloner = cloner; }
 

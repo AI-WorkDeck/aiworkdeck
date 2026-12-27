@@ -30,7 +30,7 @@ function row(answers) {
   const vm = { ...component.data(), ...component.methods, $t: (key, args) => (args ? `${key}:${args.size}` : key) }
   return { vm, calls, timers, component }
 }
-const answer = (over) => ({ counting: false, counted: true, incomplete: false, totalBytes: 0, upTo: false, projects: [], ...over })
+const answer = (over) => ({ counting: false, counted: true, incomplete: false, totalBytes: 0, upTo: false, approximate: false, projects: [], ...over })
 
 test('asks for a new count once, then only looks for the result until it is ready', async () => {
   const { vm, calls, timers } = row([answer({ counting: true, counted: false }), answer({ totalBytes: 5 })])
@@ -65,6 +65,18 @@ test('sizes are readable, and say "up to" when files share space', () => {
   assert.equal(vm.sizeText(1, false), '1 KB')
   assert.equal(vm.sizeText(300 * 1024 * 1024, false), '300 MB')
   assert.equal(vm.sizeText(1.5 * 1024 ** 3, true), 'admin.versionUsageUpTo:1.5 GB')
+})
+
+test('an estimate says "about", also when files share space', () => {
+  const { vm } = row([])
+  assert.equal(vm.sizeText(4096, false, true), 'admin.versionUsageAbout:4 KB')
+  assert.equal(vm.sizeText(4096, true, true), 'admin.versionUsageAbout:4 KB')
+  assert.match(sfc, /sizeText\(usage\.totalBytes, usage\.upTo, usage\.approximate\)/)
+  assert.match(sfc, /sizeText\(project\.bytes, project\.upTo, usage\.approximate\)/)
+})
+
+test('when nothing could be counted there are words instead of "0 KB"', () => {
+  assert.match(sfc, /v-else-if="usage\.incomplete && !usage\.projects\.length"[^>]*>\{\{ \$t\('admin\.versionUsageUnknown'\) \}\}/)
 })
 
 test('the row is registered in Settings, under the storage location', () => {

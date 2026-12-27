@@ -8,7 +8,8 @@
   <view v-if="usage">
     <SettingsRow :label="$t('admin.versionUsageLabel')" :hint="$t('admin.versionUsageHint')">
       <text v-if="!usage.counted" class="version-usage-size">{{ $t('admin.versionUsageCounting') }}</text>
-      <text v-else class="version-usage-size">{{ sizeText(usage.totalBytes, usage.upTo) }}</text>
+      <text v-else-if="usage.incomplete && !usage.projects.length" class="version-usage-size">{{ $t('admin.versionUsageUnknown') }}</text>
+      <text v-else class="version-usage-size">{{ sizeText(usage.totalBytes, usage.upTo, usage.approximate) }}</text>
       <text v-if="usage.projects.length" class="version-usage-toggle" @tap="open = !open">
         {{ open ? $t('admin.versionUsageHideProjects') : $t('admin.versionUsageShowProjects') }}
       </text>
@@ -16,7 +17,7 @@
     <view v-if="open" class="version-usage-projects">
       <view v-for="project in usage.projects" :key="project.id" class="version-usage-project">
         <text class="version-usage-name">{{ project.name }}</text>
-        <text class="version-usage-size">{{ sizeText(project.bytes, project.upTo) }}</text>
+        <text class="version-usage-size">{{ sizeText(project.bytes, project.upTo, usage.approximate) }}</text>
       </view>
     </view>
     <text v-if="usage.upTo" class="version-usage-note">{{ $t('admin.versionUsageUpToNote') }}</text>
@@ -56,11 +57,12 @@ export default {
         this.usage = null
       }
     },
-    sizeText(bytes, upTo) {
+    sizeText(bytes, upTo, approximate) {
       const n = Number(bytes) || 0
       let size = Math.ceil(n / 1024) + ' KB'
       if (n >= 1024 * 1024 * 1024) size = (n / 1024 / 1024 / 1024).toFixed(1) + ' GB'
       else if (n >= 1024 * 1024) size = Math.round(n / 1024 / 1024) + ' MB'
+      if (approximate) return this.$t('admin.versionUsageAbout', { size })
       return upTo ? this.$t('admin.versionUsageUpTo', { size }) : size
     },
   },
