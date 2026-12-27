@@ -9,6 +9,7 @@
     <SettingsRow :label="$t('admin.versionUsageLabel')" :hint="$t('admin.versionUsageHint')">
       <text v-if="!usage.counted" class="version-usage-size">{{ $t('admin.versionUsageCounting') }}</text>
       <text v-else-if="usage.incomplete && !usage.projects.length" class="version-usage-size">{{ $t('admin.versionUsageUnknown') }}</text>
+      <text v-else-if="!usage.projects.length" class="version-usage-size">{{ $t('admin.versionUsageNone') }}</text>
       <text v-else class="version-usage-size">{{ sizeText(usage.totalBytes, usage.upTo, usage.approximate) }}</text>
       <text v-if="usage.projects.length" class="version-usage-toggle" @tap="open = !open">
         {{ open ? $t('admin.versionUsageHideProjects') : $t('admin.versionUsageShowProjects') }}

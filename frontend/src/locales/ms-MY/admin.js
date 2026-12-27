@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "Sehingga {size}",
   "versionUsageAbout": "Kira-kira {size}",
   "versionUsageUnknown": "Tidak dapat dikira",
+  "versionUsageNone": "Tiada sejarah versi ditemui",
   "versionUsageUpToNote": "Fail besar yang tidak berubah berkongsi ruang cakera dengan versi terdahulunya, jadi penggunaan sebenar mungkin lebih rendah.",
   "versionUsageIncomplete": "Sesetengah item tidak dapat dibaca, jadi penggunaan sebenar mungkin lebih tinggi.",
   "versionUsageShowProjects": "Tunjukkan Mengikut Projek",

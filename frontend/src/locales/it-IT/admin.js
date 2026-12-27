@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "Fino a {size}",
   "versionUsageAbout": "Circa {size}",
   "versionUsageUnknown": "Calcolo non riuscito",
+  "versionUsageNone": "Nessuna cronologia delle versioni trovata",
   "versionUsageUpToNote": "Un file di grandi dimensioni non modificato condivide lo spazio su disco con la sua versione precedente, quindi l'uso effettivo può essere inferiore.",
   "versionUsageIncomplete": "Non è stato possibile leggere alcuni elementi, quindi l'uso effettivo può essere superiore.",
   "versionUsageShowProjects": "Mostra per progetto",

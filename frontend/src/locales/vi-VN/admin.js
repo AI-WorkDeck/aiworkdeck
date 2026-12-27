@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "Tối đa {size}",
   "versionUsageAbout": "Khoảng {size}",
   "versionUsageUnknown": "Không thể tính",
+  "versionUsageNone": "Không tìm thấy lịch sử phiên bản",
   "versionUsageUpToNote": "Tệp lớn chưa thay đổi dùng chung dung lượng ổ đĩa với phiên bản trước của nó, nên mức sử dụng thực tế có thể thấp hơn.",
   "versionUsageIncomplete": "Không đọc được một số mục, nên mức sử dụng thực tế có thể cao hơn.",
   "versionUsageShowProjects": "Hiển thị theo dự án",

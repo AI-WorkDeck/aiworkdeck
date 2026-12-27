@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "Έως {size}",
   "versionUsageAbout": "Περίπου {size}",
   "versionUsageUnknown": "Δεν ήταν δυνατός ο υπολογισμός",
+  "versionUsageNone": "Δεν βρέθηκε ιστορικό εκδόσεων",
   "versionUsageUpToNote": "Ένα μεγάλο αρχείο που δεν έχει αλλάξει μοιράζεται τον χώρο του στον δίσκο με την προηγούμενη έκδοσή του, οπότε η πραγματική χρήση μπορεί να είναι μικρότερη.",
   "versionUsageIncomplete": "Δεν ήταν δυνατή η ανάγνωση ορισμένων στοιχείων, οπότε η πραγματική χρήση μπορεί να είναι μεγαλύτερη.",
   "versionUsageShowProjects": "Προβολή ανά έργο",

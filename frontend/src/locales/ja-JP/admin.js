@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "最大 {size}",
   "versionUsageAbout": "約 {size}",
   "versionUsageUnknown": "計算できませんでした",
+  "versionUsageNone": "バージョン履歴が見つかりません",
   "versionUsageUpToNote": "変更されていない大きなファイルは以前のバージョンとディスク容量を共有するため、実際の使用量はこれより少ない場合があります。",
   "versionUsageIncomplete": "一部の項目を読み取れなかったため、実際の使用量はこれより多い場合があります。",
   "versionUsageShowProjects": "プロジェクト別に表示",

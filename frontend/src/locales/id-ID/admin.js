@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "Hingga {size}",
   "versionUsageAbout": "Sekitar {size}",
   "versionUsageUnknown": "Tidak dapat dihitung",
+  "versionUsageNone": "Riwayat versi tidak ditemukan",
   "versionUsageUpToNote": "File besar yang tidak berubah berbagi ruang disk dengan versi lamanya, sehingga pemakaian sebenarnya bisa lebih kecil.",
   "versionUsageIncomplete": "Sebagian item tidak dapat dibaca, sehingga pemakaian sebenarnya bisa lebih besar.",
   "versionUsageShowProjects": "Tampilkan per Proyek",
