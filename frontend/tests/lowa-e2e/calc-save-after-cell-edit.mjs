@@ -5,7 +5,10 @@
 // emulated as in ppt-save-after-click-outside.mjs: a save (export_document with saveSnapshotId) clears dirty, a
 // 'modified' after that snapshot sets it, Cmd+S / closing the tab / quitting first ask the engine to settle its input
 // (get_doc_kind settle, LibreOfficeEditor.flushSave) and export only when dirty. The value is read from
-// xl/worksheets/sheet1.xml of the saved bytes. Typing in a cell without leaving it is a separate known issue (0.99.0).
+// xl/worksheets/sheet1.xml of the saved bytes. Typing in a cell without leaving it (dev-board#2825): Cmd+S, the retry
+// link, closing the tab and quitting ask the settle to commit the open cell (commitCell, as Enter would); autosave does
+// not, the worker reports the open cell ('cell-edit') so the bar shows the press-Enter hint instead of saved; while an
+// IME composition is open the host sends no commitCell, so no half-typed pinyin reaches the cell.
 // Worker under test: PPT_SAVE_WORKER=<office_thread.js> (default: this tree's source), served in place of dist's.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -18,14 +21,14 @@ const WORKER = process.env.PPT_SAVE_WORKER || path.resolve(here, '../../src/zeta
 preflight([['blank-a4.xlsx', TEMPLATE], ['office_thread.js', WORKER]])
 const ROUNDS = Number(process.env.CALC_SAVE_ROUNDS || 3)
 
-const DEBUG = 'debug_save_books() { return { success: true, posts: MOD_POSTS, snapPosts: SNAP_POSTS }; },'
+const DEBUG = 'debug_save_books() { return { success: true, posts: MOD_POSTS, snapPosts: SNAP_POSTS, cellEdits: CELL_EDITS.slice() }; },'
 // Every 'modified' the worker actually sends (all paths: modify listener, end of a batch, reportImpressChange), and how
 // many had been sent when the last save snapshot went out: the host's dirty flag is "a modified after the snapshot".
 function patchWorker(src) {
   const anchors = ['function post(cmd, data) {', 'const EXEC = {']
   for (const a of anchors) assert.ok(src.includes(a), 'worker anchor missing: ' + a)
-  return 'let MOD_POSTS = 0, SNAP_POSTS = 0;\n' + src
-    .replace(anchors[0], anchors[0] + "\n  if (cmd === 'modified') MOD_POSTS++;\n  if (cmd === 'save-snapshot') SNAP_POSTS = MOD_POSTS;")
+  return 'let MOD_POSTS = 0, SNAP_POSTS = 0, CELL_EDITS = [];\n' + src
+    .replace(anchors[0], anchors[0] + "\n  if (cmd === 'modified') MOD_POSTS++;\n  if (cmd === 'save-snapshot') SNAP_POSTS = MOD_POSTS;\n  if (cmd === 'cell-edit') CELL_EDITS.push(!!(data && data.editing));")
     .replace(anchors[1], anchors[1] + '\n' + DEBUG)
 }
 const server = await startServer({ patchServed(url, bytes) {
@@ -104,6 +107,16 @@ try {
     }
     if (await dirty()) await save()
   }
+  // Cmd+S / retry (final=false) and close / quit (final=true) with the cell still open: the host settles with commitCell
+  // (LibreOfficeEditor.settleEngineInput); a commit makes the sheet dirty on the host side, so it is saved
+  const saveCommitting = async (final = false) => {
+    const r = await exec('get_doc_kind', { settle: true, commitCell: true, ...(final ? { endTextEdit: true } : {}) })
+    assert.equal(r.settled, true, 'the open cell was committed: ' + JSON.stringify(r))
+    await save()
+    return r
+  }
+  const activeCell = async () => (await exec('sheet_get_active_cell', {})).address
+  const lastCellEdit = async () => { const e = (await exec('debug_save_books')).cellEdits; return e.length ? e[e.length - 1] : null }
   const cdp = await page.createCDPSession()
   const ime = async (pinyin, text) => {
     await cdp.send('Input.imeSetComposition', { text: pinyin, selectionStart: pinyin.length, selectionEnd: pinyin.length }); await pause(400)
@@ -141,6 +154,37 @@ try {
       await type('3'); await page.mouse.click(...D6); await saveIfDirty(); check('autosave while typing in the cell, click another cell, Cmd+S / close', '123')
     },
   }
+  // dev-board#2825: the cell is never left
+  Object.assign(cases, {
+    'cmd-s-in-cell': async () => {
+      await fresh(); await type('123'); const r = await saveCommitting(false)
+      results.push(['Cmd+S in the cell answers committedCell', r.committedCell === true, r.committedCell, true])
+      check('typing in a cell, Cmd+S without leaving it', '123')
+      const at = await activeCell(); results.push(['the selection stays on B3 after the commit', at === 'B3', at, 'B3'])
+      await type('9'); await saveCommitting(false); check('typing over the same cell again, Cmd+S', '9')
+    },
+    'close-quit-in-cell': async () => {
+      await fresh(); await ime('ceshi', '测试'); await saveCommitting(true); check('Chinese typed in a cell, close the tab / quit without leaving it', '测试')
+    },
+    'autosave-in-cell-reported': async () => {
+      await fresh(); await type('45'); await pause(1500)
+      const open = await lastCellEdit(); results.push(['the worker reports the open cell (the bar shows the hint, not saved)', open === true, open, true])
+      await saveIfDirty(true) // autosave: no commit, the open cell is left alone
+      check('autosave while the cell is open writes nothing new', '')
+      await saveCommitting(false); check('then Cmd+S commits it', '45')
+      const closed = await lastCellEdit(); results.push(['the worker reports the cell closed after the commit', closed === false, closed, false])
+    },
+    // pinyin still being composed: the host does not ask for a commit (LibreOfficeEditor.settleEngineInput gives up while
+    // _imeComposing), so the settle is not settled and the file has neither the pinyin nor the earlier digit
+    'composition-in-cell': async () => {
+      await fresh(); await type('1')
+      await cdp.send('Input.imeSetComposition', { text: 'zhong', selectionStart: 5, selectionEnd: 5 }); await pause(400)
+      await saveIfDirty(true)
+      const v = cellValue(disk, 'B3'); results.push(['no half-typed pinyin on disk', !/zhong/.test(v), v, 'no "zhong"'])
+      await cdp.send('Input.insertText', { text: '中' }); await exec('get_ui_state', {}); await pause(300)
+      await saveCommitting(false); check('composition finished, then Cmd+S without leaving the cell', '1中')
+    },
+  })
   for (let round = 1; round <= ROUNDS; round++)
     for (const [name, run] of Object.entries(cases)) { console.log('-- ' + name + ' round ' + round); await run() }
   const failed = results.filter(r => !r[1])

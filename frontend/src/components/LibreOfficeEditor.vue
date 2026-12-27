@@ -143,7 +143,7 @@
     <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
-        <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave">{{ $t('editor.retrySave') }}</text>
+        <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave({ commitCell: true })">{{ $t('editor.retrySave') }}</text>
         <text v-if="statusKey === 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
         <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" :class="{ busy: binRestoreBusy }" @tap="restoreFromBin">{{ $t('editor.restoreFromBin') }}</text>
         <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" @tap="closeBinnedTab">{{ $t('editor.closeBinnedTab') }}</text>
@@ -1989,7 +1989,15 @@ export default {
             fileId: this.file && this.file.id, meta: this.withHostPoint(msg.meta) })
         } else if (msg.type === 'save-request') {
           // Cmd/Ctrl+S（WASM 覆盖层与原生输入同一条）：与「重试保存」同一路径，退避等待或暂停中也立即保存。
-          this.retrySave()
+          // An explicit save commits an Excel cell still being typed into, the way Enter does (dev-board#2825).
+          this.retrySave({ commitCell: true })
+        } else if (msg.type === 'cell-edit') {
+          // dev-board#2825: a Calc cell holds typed input the model does not have yet (Calc reports no change then, so
+          // an autosave has nothing to save): never "saved" while it does
+          if (this.docKind === 'calc' && this.ready) {
+            this._calcCellEditLive = msg.editing === true
+            this.calcCellEditing = this._calcCellEditLive
+          }
         } else if (msg.type === 'review-changed' && this._nativeSurface) {
           const owner = this._nativeSurface
           clearTimeout(this._reviewRefreshTimer)
@@ -2013,8 +2021,9 @@ export default {
         } else if (msg.type === 'modified') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
           if (this.inputError) this.inputError = ''
-          // the cell being typed into was committed (Enter, another cell): the hint no longer applies
-          if (this.calcCellEditing) this.calcCellEditing = false
+          // the cell being typed into was committed (Enter, another cell): the hint no longer applies, unless the engine
+          // still reports a cell being typed into (dev-board#2825)
+          if (this.calcCellEditing && !this._calcCellEditLive) this.calcCellEditing = false
           this.announceDocActivity()
           this.onDocModified()
         } else if (msg.type === 'changes-withdrawn') {
@@ -2964,6 +2973,8 @@ export default {
       this._checkpointInvalidated = false
       this.embeddedReadOnly = res.readOnlyReason === 'embedded'
       if (res.kind) this.docKind = res.kind
+      this.calcCellEditing = false // belonged to the document this one replaces
+      this._calcCellEditLive = false
       // 之后每一笔保存都按它重新加密（sealForStorage）；明文文件清空。旧格式进只读（legacyProtected）
       this._docCrypto = crypt
       this._pendingCrypto = null
@@ -3464,12 +3475,14 @@ export default {
       }
       if (this.dirty) this.scheduleAutoSave()
     },
-    async retrySave() {
+    // commitCell: the user asked to save (Cmd+S, the retry link): an Excel cell still being typed into is committed
+    // first (dev-board#2825). Automatic retries leave it alone.
+    async retrySave({ commitCell = false } = {}) {
       if (this.saving || this._saveDiscarded) return false
       clearTimeout(this._saveRetryTimer)
       this._saveRetryTimer = null
       this._savePaused = false
-      return this.flushSave()
+      return this.flushSave({ commitCell })
     },
     // B7：保存失败后的有界退避自动重试。只对两类失败开放——服务端明确未开始写入
     // （版本忙），或结果不明但有保存序号围栏兜底的上传（网络/超时/5xx：迟到的旧上传会被
@@ -3523,14 +3536,31 @@ export default {
     // final (the tab closes, the app quits): a PPT text still being edited is ended first so its text is committed.
     // _settleCode keeps the engine's reason when it answered not settled (CELL_EDIT_NOT_ENDED, TEXT_EDIT_UNKNOWN, ...),
     // else null.
-    async settleEngineInput({ final = false } = {}) {
+    // commitCell (an explicit save of an Excel sheet: Cmd+S, closing the tab, quitting, dev-board#2825): the engine
+    // commits the cell still being typed into, the way Enter does, and the editor turns dirty so it is saved.
+    // Never while an input method is composing: the phrase being composed is not in the cell yet, and committing the
+    // cell under it would make the phrase start a new entry that replaces the cell when it commits. Composing in a
+    // sheet is answered with the "cell still being edited, press Enter" hint and the save is not taken as holding it.
+    async settleEngineInput({ final = false, commitCell = false } = {}) {
       this._settleCode = null
       if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
       // a composition that has not been committed yet would arrive after the answer
-      if (!(await this.waitImeCommitted())) return false
+      if (!(await this.waitImeCommitted())) {
+        if (this.docKind === 'calc') this._settleCode = 'CELL_EDIT_NOT_ENDED'
+        return false
+      }
       try {
-        const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final }, { background: true, timeoutMs: 5000 })
+        const commit = !!commitCell && this.docKind === 'calc'
+        const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}) }, { background: true, timeoutMs: 5000 })
         if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
+        // the commit's own 'modified' may still be on its way (or fall in the relay's 500 ms throttle): dirty now, so
+        // this flush saves it; runFlush saves at once, no autosave timer
+        if (r && r.success === true && r.committedCell === true) {
+          this.calcCellEditing = false
+          this._calcCellEditLive = false
+          this.onDocModified()
+          clearTimeout(this._saveTimer)
+        }
         return !!(r && r.success === true && r.settled === true)
       } catch (e) { return false }
     },
@@ -3575,23 +3605,28 @@ export default {
     // final (closing the tab, quitting, leaving): the engine's input is settled and a PPT text edit ended even when the
     // editor is already dirty (#2657 R1), and a final caller never settles for an ordinary flush already running: its
     // own final flush runs after that one.
-    async flushSave({ timeoutMs, final = false } = {}) {
+    // commitCell (Cmd+S, the retry link; final implies it): an Excel cell still being typed into is committed before the
+    // save (dev-board#2825). Other ordinary flushes (page hidden, AI prep, eviction) leave the user's cell alone.
+    async flushSave({ timeoutMs, final = false, commitCell = false } = {}) {
       if (this._pendingReload) return false
       clearTimeout(this._saveTimer)
-      if (!this._flushPromise || (final && !this._flushFinal)) {
+      const commit = !!(final || commitCell)
+      if (!this._flushPromise || (final && !this._flushFinal) || (commit && !this._flushCommit)) {
         const prev = this._flushPromise
         const mine = (async () => {
           if (prev) { try { await prev } catch (e) { /* its own caller reports it */ } }
-          return this.runFlush(final)
+          return this.runFlush(final, commit)
         })().finally(() => {
           if (this._flushPromise !== mine) return
           this._flushPromise = null
           this._flushFinal = false
+          this._flushCommit = false
           // flush 等待期间的新输入曾被闸挡住排程；保留标签后必须补排。
           if (this.dirty) this.scheduleAutoSave()
         })
         this._flushPromise = mine
         this._flushFinal = !!final
+        this._flushCommit = commit
       }
       const pending = this._flushPromise
       if (!(timeoutMs > 0)) return pending
@@ -3603,7 +3638,7 @@ export default {
         ])
       } finally { clearTimeout(timer) }
     },
-    async runFlush(final) {
+    async runFlush(final, commitCell = false) {
       while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
       if (this._saveDiscarded) return false
       if (this._anchorChecker) { try { await this._anchorChecker.flush() } catch (e) { /* 结账失败不拦保存 */ } }
@@ -3612,8 +3647,11 @@ export default {
       // flush always does, dirty or not; a dirty ordinary flush still waits for a composition to commit
       const wasDirty = this.dirty
       let settled = true, settleCode = null
-      if (final || !this.dirty) { settled = await this.settleEngineInput({ final }); settleCode = this._settleCode }
-      else settled = await this.waitImeCommitted()
+      // an explicit save of a dirty sheet settles too, so the cell still being typed into is committed into the save
+      // (dev-board#2825); a dirty Word / PPT ordinary flush keeps the old path
+      if (final || !this.dirty || (commitCell && this.docKind === 'calc')) {
+        settled = await this.settleEngineInput({ final, commitCell }); settleCode = this._settleCode
+      } else settled = await this.waitImeCommitted()
       if (this._saveDiscarded) return false
       if (this.dirty) {
         this.dirty = false
@@ -3932,7 +3970,7 @@ export default {
         this.latestUnsaved = false
         this.saveUnconfirmed = false
         // a Calc cell still being typed in: the same "press Enter" hint as a settle that found it (failure 2)
-        this.calcCellEditing = check === 'pending' && !!(res.verify && res.verify.kind === 'calc')
+        this.calcCellEditing = (check === 'pending' && !!(res.verify && res.verify.kind === 'calc')) || (this.docKind === 'calc' && !!this._calcCellEditLive)
         if (check === 'pending') {
           // input not handed to the model yet (a PPT text or a Calc cell still being typed in): the bytes went out, the
           // document stays dirty; the end of the edit reports a change and the next save reads it back

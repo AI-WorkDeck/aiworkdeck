@@ -4929,6 +4929,35 @@ function calcCellEditState() {
   if (!isCalcDoc()) return false;
   try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
 }
+// dev-board#2825: an explicit save (Cmd+S, closing the tab, quitting) commits the cell being typed into for the user,
+// the way Enter does, then puts the selection back where it was (Enter moves it down). Only the engine's own cell
+// editor is committed: an input-method phrase still being composed lives in the editor page's overlay, not in the
+// cell, and the host never asks for a commit while one is (half-typed pinyin is never written into a cell).
+// Returns true once the engine answers that the cell is no longer being edited.
+function commitCalcCellEdit() {
+  let sel = null;
+  try { sel = ctrl.getSelection(); } catch (e) { sel = null; }
+  try {
+    postNativeKeys([{ key: 'RETURN' }]);
+    if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
+    if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
+    if (sel) { try { ctrl.select(sel); } catch (e) { log('commitCalcCellEdit: selection not restored: ' + errStr(e)); } }
+    return true;
+  } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
+  finally { releaseUno(sel); }
+}
+// The host shows "a cell is still being edited, press Enter" instead of "saved" while a Calc cell holds input the model
+// does not have (Calc reports no change then, so an autosave has nothing to save and the bar would keep saying saved,
+// dev-board#2825). Reported on change only: after posted keys settle and when the selection changes.
+let calcCellEditReported = false, calcCellEditModel = null;
+function reportCalcCellEdit() {
+  if (calcCellEditModel !== xModel) { calcCellEditModel = xModel; calcCellEditReported = false; }
+  if (!isCalcDoc()) return;
+  const now = calcCellEditState() === true;
+  if (now === calcCellEditReported) return;
+  calcCellEditReported = now;
+  post('cell-edit', { editing: now, documentSeq: docSeq });
+}
 // What the saved bytes must hold for the place typed into last, read from the model after the export.
 // null: nothing typed (or slides moved since): nothing to check.
 // { pending }: input not handed to the model yet (a PPT text still being edited, a Calc cell still being typed into):
@@ -5052,8 +5081,8 @@ function reportImpressChange() {
 // text edit asked to end is still going on (TEXT_EDIT_NOT_ENDED, R2) or the engine did not say whether it is
 // (TEXT_EDIT_UNKNOWN, B2). Its text is then not known to be committed, so the save cannot be taken as holding it; the
 // host keeps the document. Only a positive answer counts as settled.
-function settleInput(endTextEdit) {
-  let code = null;
+function settleInput(endTextEdit, commitCell) {
+  let code = null, committedCell = false;
   if (nativeKeyDoc()) { nativeKeysPending = true; if (!drainNativeKeys()) code = 'INPUT_NOT_APPLIED'; }
   if (endTextEdit && isImpressDoc()) {
     const editing = impressTextEditState();
@@ -5072,15 +5101,21 @@ function settleInput(endTextEdit) {
     else impressEditTyped = false;
   }
   // A Calc cell still being typed into holds input the model does not have (Calc reports no change while a cell is
-  // typed into, so a clean document would look saved). Not committed for the user: Enter is theirs to press
-  // (#2657 second block, failure 2).
+  // typed into, so a clean document would look saved, #2657 second block, failure 2). commitCell (an explicit save:
+  // Cmd+S, closing the tab, quitting, dev-board#2825): committed for the user the way Enter does. Otherwise, or when
+  // the commit does not take, the save cannot hold it and the host says a cell is still being edited.
   if (isCalcDoc()) {
-    const cellEdit = calcCellEditState();
+    let cellEdit = calcCellEditState();
+    if (cellEdit === true && commitCell && !code) {
+      if (commitCalcCellEdit()) { committedCell = true; cellEdit = false; log('settle: committed the cell being typed into'); }
+      else cellEdit = calcCellEditState();
+    }
     if (cellEdit === true) { log('settle: a cell is still being typed into'); code = code || 'CELL_EDIT_NOT_ENDED'; }
     else if (cellEdit === null) { log('settle: the cell edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+    try { reportCalcCellEdit(); } catch (e) {}
   }
   if (impressEditSaved) impressEditEnded();
-  return code;
+  return { code: code, committedCell: committedCell };
 }
 let nativeKeyRefreshTimer = 0;
 function scheduleNativeKeySelectionRefresh() {
@@ -5090,6 +5125,8 @@ function scheduleNativeKeySelectionRefresh() {
     nativeKeyRefreshTimer = 0;
     // Esc (or Tab out) can end a text edit without changing the selection
     if (impressEditSaved) { try { impressEditEnded(); } catch (e) {} }
+    // a cell typed into, or one Esc / Enter / Tab ended (dev-board#2825)
+    if (isCalcDoc()) { try { reportCalcCellEdit(); } catch (e) {} }
     try { post('sel_changed', { cursorRectRaw: EXEC.get_cursor_rect(), documentSeq: docSeq }); } catch (e) {}
   }, 60);
 }
@@ -7319,6 +7356,8 @@ function installSelectionListener(controller) {
     selectionChanged() {
       // clicking outside the text being edited ends the edit; checked after the engine has finished the click
       if (impressEditSaved && typeof setTimeout === 'function') setTimeout(function () { try { impressEditEnded(); } catch (e) {} }, 0);
+      // a click on another cell ends a cell edit even when it changed nothing (no 'modified' then, dev-board#2825)
+      if (calcCellEditReported && typeof setTimeout === 'function') setTimeout(function () { try { reportCalcCellEdit(); } catch (e) {} }, 0);
       if (suppressSelectionEvent) return;
       try { post('sel_changed'); } catch (e) { /* ignore */ }
     },
@@ -16589,9 +16628,9 @@ const EXEC = {
   // this answer and reaches the host ahead of it.
   get_doc_kind(p) {
     if (p && p.settle) {
-      const code = settleInput(!!p.endTextEdit);
-      if (code) return { success: true, kind: docKindOf(), settled: false, code: code };
-      return { success: true, kind: docKindOf(), settled: true };
+      const r = settleInput(!!p.endTextEdit, !!p.commitCell);
+      if (r.code) return { success: true, kind: docKindOf(), settled: false, code: r.code, committedCell: r.committedCell };
+      return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell };
     }
     return { success: true, kind: docKindOf() };
   },

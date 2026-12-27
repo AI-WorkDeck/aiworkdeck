@@ -21,8 +21,11 @@ const kindStart = source.indexOf('  get_doc_kind(p) {')
 const kindSrc = source.slice(kindStart, source.indexOf('  // housekeeping: drop the hidden anchor bookmarks.', kindStart))
 
 // status: the soft-hyphen status lookup answer: true / false (enabled), 'none' (no status) or 'throw'.
-function worker(status) {
-  const st = { logs: [] }
+// opts.onKeys(keys, st): what posting keys does (dev-board#2825: Enter ends the cell edit by setting st.status = false).
+function worker(status, opts = {}) {
+  const st = { logs: [], status, keys: [], selected: [], posts: [] }
+  const selection = { name: 'B3' }
+  const ctrl = { getSelection: () => selection, select: s => { st.selected.push(s); return true } }
   // a sheet whose cell reads as empty: what the model holds while the typed text is still in the cell editor
   const cell = { getType: () => 'EMPTY' }
   const xModel = { getSheets: () => ({ getByIndex: () => ({ getCellByPosition: () => cell }) }) }
@@ -32,18 +35,20 @@ function worker(status) {
     unoEnumVal: v => v, enumEq: (a, b) => a === b, colLetterOf: () => 'A', releaseUno() {},
     unoCommandStatus: name => {
       assert.equal(name, '.uno:InsertSoftHyphen')
-      if (status === 'throw') throw new Error('status failed')
-      if (status === 'none') return null
-      return { enabled: status }
+      if (st.status === 'throw') throw new Error('status failed')
+      if (st.status === 'none') return null
+      return { enabled: st.status }
     },
-    impressTextEditState: () => false, impressTextEditing: () => false, impressEditEnded() {}, postNativeKeys() {},
+    impressTextEditState: () => false, impressTextEditing: () => false, impressEditEnded() {},
+    postNativeKeys: keys => { st.keys.push(...keys.map(k => k.key)); if (opts.onKeys) opts.onKeys(keys, st) },
+    ctrl, selection, post: (cmd, data) => st.posts.push([cmd, data]), docSeq: 7,
     log: m => st.logs.push(m), errStr: e => String(e && e.message || e), docKindOf: () => 'calc',
   }
   return new Function(...Object.keys(env),
     'let nativeKeysPending = false, impressEditSaved = false, impressEditTyped = false;\n' +
     'const lastEdited = { model: xModel, kind: "calc", sheet: 0, col: 0, row: 0 };\n' +
     drainSrc + '\n' + cellSrc + '\n' + settleSrc + '\n' + expectSrc +
-    '\nreturn { expectation: lastEditedExpectation, kinds: {\n' + kindSrc + '\n} };')(...Object.values(env))
+    '\nreturn { st, selection, reportCalcCellEdit, expectation: lastEditedExpectation, kinds: {\n' + kindSrc + '\n} };')(...Object.values(env))
 }
 
 test('a cell still being typed into: ordinary settle (Cmd+S) is not settled, CELL_EDIT_NOT_ENDED', () => {
@@ -76,4 +81,56 @@ test('the engine does not say (status lookup throws or gives nothing): unknown, 
 test('the export expectation: typing pending, unknown kept distinct', () => {
   assert.deepEqual(worker(true).expectation(), { kind: 'calc', pending: true })
   for (const status of ['throw', 'none']) assert.deepEqual(worker(status).expectation(), { kind: 'calc', unknown: true }, status)
+})
+
+// dev-board#2825: an explicit save (Cmd+S, closing the tab, quitting) commits the open cell for the user
+test('commitCell: the open cell is committed with Enter and the selection put back; settled', () => {
+  const w = worker(true, { onKeys: (keys, st) => { if (keys.some(k => k.key === 'RETURN')) st.status = false } })
+  const res = w.kinds.get_doc_kind({ settle: true, commitCell: true })
+  assert.equal(res.settled, true)
+  assert.equal(res.committedCell, true)
+  assert.deepEqual(w.st.keys, ['RETURN'])
+  assert.deepEqual(w.st.selected, [w.selection], 'the selection Enter moved is put back')
+  assert.deepEqual(w.st.posts, [], 'the cell was never reported as being edited, so no change to report')
+})
+
+test('commitCell: Enter does not end the edit (a dialog, a refused value): not settled, CELL_EDIT_NOT_ENDED, no reselect', () => {
+  const w = worker(true)
+  const res = w.kinds.get_doc_kind({ settle: true, commitCell: true, endTextEdit: true })
+  assert.equal(res.settled, false)
+  assert.equal(res.code, 'CELL_EDIT_NOT_ENDED')
+  assert.equal(res.committedCell, false)
+  assert.deepEqual(w.st.keys, ['RETURN'])
+  assert.deepEqual(w.st.selected, [])
+})
+
+test('commitCell: unknown after Enter stays unknown (never taken as committed)', () => {
+  const w = worker(true, { onKeys: (keys, st) => { st.status = 'none' } })
+  const res = w.kinds.get_doc_kind({ settle: true, commitCell: true })
+  assert.equal(res.settled, false)
+  assert.equal(res.code, 'TEXT_EDIT_UNKNOWN')
+  assert.equal(res.committedCell, false)
+})
+
+test('commitCell: no cell open, or state unknown: no key is posted', () => {
+  for (const status of [false, 'none', 'throw']) {
+    const w = worker(status)
+    w.kinds.get_doc_kind({ settle: true, commitCell: true })
+    assert.deepEqual(w.st.keys, [], String(status))
+  }
+})
+
+test('without commitCell (autosave, other flushes) the open cell is left alone', () => {
+  const w = worker(true)
+  const res = w.kinds.get_doc_kind({ settle: true })
+  assert.equal(res.code, 'CELL_EDIT_NOT_ENDED')
+  assert.deepEqual(w.st.keys, [])
+})
+
+test('cell-edit is reported to the host on change only', () => {
+  const w = worker(true)
+  w.reportCalcCellEdit(); w.reportCalcCellEdit()
+  w.st.status = false; w.reportCalcCellEdit(); w.reportCalcCellEdit()
+  w.st.status = 'none'; w.reportCalcCellEdit()
+  assert.deepEqual(w.st.posts, [['cell-edit', { editing: true, documentSeq: 7 }], ['cell-edit', { editing: false, documentSeq: 7 }]])
 })
