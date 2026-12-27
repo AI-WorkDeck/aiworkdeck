@@ -78,8 +78,11 @@ public final class ToolFileGuard {
 
     /** The name a list shows the model. A file name can carry the very name that was redacted. */
     public static String listedName(ProjectFile file) {
-        return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? file.getName()
-                : com.checkba.service.LangText.of("一份不给 AI 看的文件", "a file kept from the AI");
+        return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? file.getName() : keptName();
+    }
+
+    public static String keptName() {
+        return com.checkba.service.LangText.of("一份不给 AI 看的文件", "a file kept from the AI");
     }
 
     /** 按编号取本项目里的一份文件；查不到、已删除、在别的项目里都是 null（回 {@link #notInProject}）。 */

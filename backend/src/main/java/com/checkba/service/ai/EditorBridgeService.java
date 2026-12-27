@@ -51,6 +51,31 @@ public class EditorBridgeService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private StyleProfileResolver styleProfileResolver;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    /**
+     * The one gate for every editor command a tool sends (dev-board#2801): the open document may be a file the lawyer
+     * keeps from the AI. Commands the app sends for the lawyer run without a tool context and are not stopped.
+     */
+    private String aiBlockedRefusal(Map<String, Object> params) {
+        var context = com.checkba.service.ai.tools.ToolContextHolder.get();
+        if (context == null || fileAccess == null) return null;
+        String refusal = fileAccess.aiRefusal(context.activeFileId());
+        if (refusal == null && params != null && params.get("fileId") != null) {
+            try {
+                refusal = fileAccess.aiRefusal(Long.valueOf(String.valueOf(params.get("fileId")).trim()));
+            } catch (NumberFormatException notAnId) {
+                return null;
+            }
+        }
+        return refusal;
+    }
+
     /** 仅测试用：手工 new 的实例挂上解析器。 */
     void setStyleProfileResolver(StyleProfileResolver resolver) {
         this.styleProfileResolver = resolver;
@@ -869,6 +894,12 @@ public class EditorBridgeService {
         String conversationId = currentConversationId.get();
         if (conversationId == null) {
             return "{\"error\": \"No active conversation. Please ensure a document is open.\"}";
+        }
+
+        String blocked = aiBlockedRefusal(params);
+        if (blocked != null) {
+            recordBridge(action, "ai_blocked", conversationId, System.currentTimeMillis());
+            return errorJson(blocked);
         }
 
         // 本轮重复整段插入直接拦下，一个 worker 命令都不发（dev-board#464）

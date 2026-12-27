@@ -117,7 +117,8 @@ class ProjectFileAccessControllerTest {
         file.setName("a.docx");
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
-            files10.perform(put(url).contentType("application/json").content("{\"aiBlocked\":true}")).andExpect(status().isUnauthorized());
+            files10.perform(put(url).contentType("application/json").content("{\"aiBlocked\":true}"))
+                    .andExpect(jsonPath("$.code").value(com.checkba.config.GlobalExceptionHandler.CODE_UNAUTHENTICATED));
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
             for (String body : new String[]{"{}", "{\"aiBlocked\":\"true\"}", "{\"aiBlocked\":true,\"redactedFileId\":\"2\"}"}) {
                 files10.perform(put(url).header("X-Session-Id", "s").contentType("application/json").content(body)).andExpect(status().isBadRequest());

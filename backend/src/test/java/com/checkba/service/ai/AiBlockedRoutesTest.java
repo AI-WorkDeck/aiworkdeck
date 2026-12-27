@@ -208,6 +208,98 @@ class AiBlockedRoutesTest {
         assertTrue(ask(rag).contains(PARTY));
     }
 
+    private FileContextLoader folderLoader() throws IOException {
+        for (ProjectFile f : rows) when(files.getFileBytes(f.getId())).thenReturn(Files.readAllBytes(disk.resolve(f.getFilePath())));
+        when(files.getFilesByParent(MATTER, 50L)).thenAnswer(i -> live());
+        ProjectFile folder = new ProjectFile();
+        folder.setId(50L); folder.setProjectId(MATTER); folder.setIsFolder(true); folder.setName("合同");
+        when(files.getFile(50L)).thenReturn(folder);
+        var loader = new FileContextLoader(files, new FileContentExtractorService(mock(OcrService.class), new com.checkba.config.AiContextProperties()),
+                new com.checkba.config.AiContextProperties(), resolver, mock(com.checkba.service.file.ProjectFileTextExtractor.class));
+        loader.setFileAccess(access);
+        return loader;
+    }
+
+    @Test void aFolderGivenToTheAiCarriesTheOtherFilesOnly() throws Exception {
+        FileContextLoader loader = folderLoader();
+        for (String given : List.of(loader.buildFolderContext("50", String.valueOf(MATTER), 0), loader.collectFolderContent(MATTER, 50L),
+                loader.extractFileText(original))) {
+            silent(given);
+            assertTrue(given.contains("不给 AI 看"), given);
+        }
+        assertTrue(loader.buildFolderContext("50", String.valueOf(MATTER), 0).contains("甲公司"));
+        original.setAiBlocked(false);
+        assertTrue(loader.buildFolderContext("50", String.valueOf(MATTER), 0).contains(PARTY));
+        assertTrue(loader.collectFolderContent(MATTER, 50L).contains(PARTY));
+    }
+
+    private static com.checkba.controller.ai.AiAgentController.ContextItem item(ProjectFile f) {
+        var item = new com.checkba.controller.ai.AiAgentController.ContextItem();
+        item.setId(String.valueOf(f.getId())); item.setName(f.getName()); item.setFileType(f.getFileType());
+        return item;
+    }
+
+    private String assembled(ContextAssemblerService assembler, com.checkba.controller.ai.AiAgentController.ContextItem open,
+                             List<com.checkba.controller.ai.AiAgentController.ContextItem> attached, ContextTurnSink sink) {
+        return assembler.assemble("conv-1", "run-1", "甲方是谁", attached, open, null, null, String.valueOf(MATTER),
+                com.checkba.model.ai.AgentMode.AGENT, USER, null, sink).toString();
+    }
+
+    @Test void neitherAnAttachmentNorTheOpenDocumentReachesTheModel() {
+        LegalTools legal = mock(LegalTools.class);
+        when(legal.read_document(any())).thenReturn("甲方：" + PARTY);
+        ProjectAiMessageService history = mock(ProjectAiMessageService.class);
+        var memory = mock(com.checkba.service.ai.memory.MemoryManager.class);
+        when(memory.getProjectMemory(anyLong())).thenReturn(Optional.empty());
+        var skills = mock(com.checkba.service.ai.skill.SkillRouter.class);
+        when(skills.match(anyString())).thenReturn(Optional.empty());
+        var assembler = new ContextAssemblerService(legal, history, mock(FileContextLoader.class), new com.checkba.config.AiContextProperties(),
+                skills, new ClientCapabilityService(), new InlineContentCache(), memory, mock(ContextCompressor.class),
+                mock(AppLanguageService.class), mock(ChatModelFactory.class), files);
+        assembler.setFileAccess(access);
+        ContextTurnSink sink = mock(ContextTurnSink.class);
+
+        String attached = assembled(assembler, null, List.of(item(original), item(row(OTHER).orElseThrow())), sink);
+        silent(attached);
+        assertTrue(attached.contains("不给 AI 看") && attached.contains("合同-脱敏.txt"), attached);
+        assertTrue(attached.contains("备忘.txt"), "the other attachment still goes through");
+        verify(sink).notice(ContextTurnSink.AI_BLOCKED, "1", original.getName(), null); // the lawyer sees which one
+
+        var open = item(original);
+        open.setInlineContent("甲方：" + PARTY); open.setSelectionText(PARTY); open.setCursorParagraphText(PARTY + "于本日签署");
+        String withOpen = assembled(assembler, open, null, ContextTurnSink.NOOP);
+        silent(withOpen);
+        assertTrue(withOpen.contains("编辑器里开着一份文件") && withOpen.contains("合同-脱敏.txt"), withOpen);
+        verify(legal, never()).read_document("1");
+
+        original.setAiBlocked(false);
+        assertTrue(assembled(assembler, open, null, ContextTurnSink.NOOP).contains(PARTY));
+    }
+
+    @Test void noEditorCommandRunsOnTheOpenOriginal() throws Exception {
+        SseEmitterService sse = mock(SseEmitterService.class);
+        EditorBridgeService bridge = new EditorBridgeService(sse, new com.fasterxml.jackson.databind.ObjectMapper(),
+                mock(com.checkba.service.telemetry.TelemetryService.class));
+        bridge.setFileAccess(access);
+        bridge.setCurrentConversationId("conv-1");
+        try {
+            ToolContextHolder.set(new ToolContext(MATTER, "conv-1", USER, null, null, null, "run-1", null, () -> false, null, ORIGINAL));
+            for (String action : List.of("get_document_text", "get_selection", "get_cursor_context", "find_replace", "sheet_read_range", "slide_get_page", "export_pdf")) {
+                String answer = bridge.executeEditorCommand(action, Map.of(), 1);
+                assertTrue(answer.contains("不给 AI 看"), action + ": " + answer);
+                silent(answer);
+            }
+            ToolContextHolder.set(new ToolContext(MATTER, "conv-1", USER, null, null, null, "run-1", null, () -> false, null, COPY));
+            assertTrue(bridge.executeEditorCommand("doc_open_file_sync", Map.of("fileId", ORIGINAL), 1).contains("不给 AI 看"));
+            verifyNoInteractions(sse);
+            bridge.executeEditorCommand("get_document_text", Map.of(), 1);
+            verify(sse).send(eq("conv-1"), eq("client_action"), any());
+        } finally {
+            ToolContextHolder.clear();
+            bridge.setCurrentConversationId(null);
+        }
+    }
+
     private static String ask(ProjectRagService rag) {
         return rag.getRetrieverForProject(String.valueOf(MATTER)).retrieve(Query.from("甲方是谁")).stream()
                 .map(c -> c.textSegment().text()).collect(Collectors.joining("\n"));

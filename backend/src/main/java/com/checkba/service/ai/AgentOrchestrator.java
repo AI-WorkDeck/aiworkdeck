@@ -1999,7 +1999,8 @@ public class AgentOrchestrator {
                 try {
                     Long active = Long.parseLong(request.getActiveContext().getId().trim());
                     guard.activeFileId = worksWithFile(active, input.getProjectId(), userId) ? active : null;
-                    guard.activeFileName = guard.activeFileId == null ? null : request.getActiveContext().getName();
+                    guard.activeFileName = guard.activeFileId == null ? null
+                            : nameForAi(guard.activeFileId, request.getActiveContext().getName());
                 } catch (NumberFormatException ignore) { }
             }
             // 插话按顺序补进授权范围数据：核验以原指令为门控、以全序列为范围（dev-board#1097）
@@ -2880,6 +2881,17 @@ public class AgentOrchestrator {
         return ASK_READ_TOOLS.contains(toolName) || toolRegistry.declaredReadToolNames().contains(toolName);
     }
 
+    /** The lawyer keeps this file from the AI (dev-board#2801). */
+    private boolean keptFromAi(Long fileId) {
+        return fileId != null && projectFileService != null && projectFileService.findFile(fileId)
+                .filter(f -> !com.checkba.service.ProjectFileAccessService.canAiRead(f)).isPresent();
+    }
+
+    /** The open file's name goes into tool replies and reminders the model reads. */
+    private String nameForAi(Long fileId, String name) {
+        return keptFromAi(fileId) ? com.checkba.service.ai.tools.ToolFileGuard.keptName() : name;
+    }
+
     /**
      * 编号来自请求体或模型参数：只有会话项目里的、或本人以律师身份参加的项目里的文件，才当作活跃文档（建快照另按写权限判断）。
      * 查不到的编号放行（没有内容可取，后面的步骤各自处理）。
@@ -3457,8 +3469,8 @@ public class AgentOrchestrator {
         try {
             com.checkba.model.entity.ProjectFile f = projectFileService.getFile(guard.activeFileId);
             if (f != null && f.getName() != null && !f.getName().isBlank()) {
-                guard.activeFileName = f.getName();
-                return f.getName();
+                guard.activeFileName = com.checkba.service.ai.tools.ToolFileGuard.listedName(f);
+                return guard.activeFileName;
             }
         } catch (Exception e) {
             log.debug("活跃文档 {} 取名失败，file_change 只带 id: {}", guard.activeFileId, LogSafe.why(e));
@@ -4285,7 +4297,8 @@ public class AgentOrchestrator {
                 try {
                     Long active = Long.parseLong(request.getActiveContext().getId().trim());
                     guard.activeFileId = worksWithFile(active, request.getProjectId(), userId) ? active : null;
-                    guard.activeFileName = guard.activeFileId == null ? null : request.getActiveContext().getName();
+                    guard.activeFileName = guard.activeFileId == null ? null
+                            : nameForAi(guard.activeFileId, request.getActiveContext().getName());
                 } catch (NumberFormatException ignore) { /* 非数字 ID（如临时文件）不做检查点 */ }
             }
             guard.defaultOutputFolderId = com.checkba.service.ai.tools.GeneratedFileLocation.initialParent(
@@ -7058,7 +7071,7 @@ public class AgentOrchestrator {
                         List.of(), 0);
             } else {
                 // 当前稿由系统读好附进任务（W6）：核验员不读正文就交卷时，命题只能是它自己编的
-                OpinionCompletionCheck.DraftText draft = readOpinionDraftText();
+                OpinionCompletionCheck.DraftText draft = keptFromAi(guard.opinionTargetFileId) ? null : readOpinionDraftText();
                 if (draft == null) {
                     outcome = com.checkba.service.ai.subagent.SubAgentResult.failure("opinion-completion-check",
                             LangText.of("无法从编辑器读出目标文档的当前稿，独立核验未进行；请自行回读正文并对照底稿核实。",
@@ -7137,6 +7150,7 @@ public class AgentOrchestrator {
     private List<OpinionCompletionCheck.ManifestEntry> projectFileManifest(String projectId) {
         try {
             return projectFileService.listRelativePaths(Long.parseLong(projectId), null, 2000).stream()
+                    .filter(e -> com.checkba.service.ProjectFileAccessService.canAiRead(e.getValue()))
                     .map(e -> new OpinionCompletionCheck.ManifestEntry(e.getValue().getId(), e.getKey()))
                     .toList();
         } catch (Exception e) {
@@ -8361,7 +8375,7 @@ public class AgentOrchestrator {
                 // 只有真的去读过的才点名：范围外、不存在的文件没有记录
                 com.checkba.model.entity.ProjectFile file = (failed || reads.read().contains(fileId)) && projectFileService != null
                         ? projectFileService.findFile(fileId).orElse(null) : null;
-                if (file != null) name = file.getName();
+                if (file != null) name = com.checkba.service.ai.tools.ToolFileGuard.listedName(file);
             }
             guard.dateSources.noteToolResult(conversationId, toolName, fileId, name, result + note, today);
             String appendix = DateSources.reads(toolName) ? DateSources.appendix(result, failed, today) : note;

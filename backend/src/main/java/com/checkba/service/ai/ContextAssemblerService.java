@@ -344,10 +344,26 @@ public class ContextAssemblerService {
                 ? "\n[Attached to this message. Read the ones you need with extract_file_text; a folder ID lists its children:"
                 : "\n[随这条消息附上的文件。需要哪份就用 extract_file_text 读；文件夹 ID 会列出子项：");
         for (com.checkba.controller.ai.AiAgentController.ContextItem item : items) {
-            sb.append("\n- fileId=").append(item.getId()).append(' ').append(attrSafe(item.getName()));
+            String refusal = aiRefusal(item);
+            sb.append("\n- fileId=").append(item.getId()).append(' ').append(attrSafe(refusal == null ? item.getName() : refusal));
             if (outsideAssistantScope(item, workspaceId)) sb.append(english ? " - " : "：").append(outsideAssistantScopeNote(english));
         }
         return sb.append(']').toString();
+    }
+
+    /** Why the AI may not see this item; null when it may. */
+    private String aiRefusal(com.checkba.controller.ai.AiAgentController.ContextItem item) {
+        if (fileAccess == null || item == null || item.isDir() || item.getId() == null) return null;
+        return fileAccess.aiRefusal(parseLongOrNull(item.getId().trim()));
+    }
+
+    private static String openFileKeptNote(String refusal, boolean english) {
+        if (refusal == null) return "";
+        return english
+                ? "\n\n[System reminder] A file is open in the editor, but it is set as not for the AI. You were not given its text, selection or name, "
+                    + "and document tools do not work on it. If the user asks about it, tell them: \"" + refusal + "\" Do not say that no document is open."
+                : "\n\n[系统提醒] 编辑器里开着一份文件，它已设为不给 AI 看：正文、选中的文字和文件名都没有给你，文档工具对它也不起作用。"
+                    + "用户问到这份文件时，照实告诉用户：「" + refusal + "」不要说「没有打开的文档」。";
     }
 
     /** 读不到返回 null（调用方据此决定不缓存）。 */
@@ -512,6 +528,9 @@ public class ContextAssemblerService {
         final Long scopeProject = parseLongOrNull(projectId);
         final boolean assistantWorkspace = assistantPolicy != null && assistantPolicy.isAssistantWorkspace(scopeProject);
         if (assistantWorkspace) activeContext = null;
+        // The open document is one the lawyer keeps from the AI: no body, selection, cursor paragraph, picture or name (dev-board#2801).
+        final String openFileRefusal = aiRefusal(activeContext);
+        if (openFileRefusal != null) activeContext = null;
         final java.util.function.LongPredicate readable = assistantPolicy == null ? null
                 : assistantPolicy.readableProjects(scopeProject, userId);
 
@@ -837,6 +856,15 @@ public class ContextAssemblerService {
                             item.isDir() ? "folder" : isVisionCandidate(item) ? "image" : "file", false);
                     if (!item.isDir()) ledger.bodyMissing(item.getId(), item.getName(), false);
                     deferredCount++;
+                    continue;
+                }
+                String refusal = aiRefusal(item);
+                if (refusal != null) {
+                    systemText.append("<file id=\"").append(item.getId()).append("\">")
+                              .append(attrSafe(refusal)).append("</file>\n");
+                    ledger.attachment(item.getId(), item.getName(), item.getFileType(),
+                            isVisionCandidate(item) ? "image" : "file", false);
+                    ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(), null);
                     continue;
                 }
                 if (item.isDir()) {
@@ -1441,6 +1469,7 @@ public class ContextAssemblerService {
                 : activeDocumentReminder(activeContext,
                         clientCapabilityService.capabilityOf(conversationId),
                         clientCapabilityService.officeHostOf(conversationId)))
+                + openFileKeptNote(openFileRefusal, english)
                 + templateProfileFact(activeContext, clientCapabilityService.capabilityOf(conversationId), projectId)
                 + clarificationReminder(agentMode, userPrompt, english)
                 + questionPresentationReminder(agentMode, english);

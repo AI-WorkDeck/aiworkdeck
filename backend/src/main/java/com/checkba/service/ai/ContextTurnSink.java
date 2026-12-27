@@ -38,6 +38,8 @@ public interface ContextTurnSink {
     String IMAGE_TOO_LARGE = "image_too_large";
     /** 抽不出任何正文（扫描件无文字层、格式不支持、读盘失败、OCR 一个字没认出来）。 */
     String UNREADABLE = "unreadable";
+    /** The lawyer keeps this file from the AI (dev-board#2801); neither its text nor its name was sent. */
+    String AI_BLOCKED = "ai_blocked";
     /**
      * 本轮附件正文的<b>合计</b>字符额度已经用完，这一条一个字的正文都没进去
      * （{@code ai.context.files.max-total-attachment-chars}，dev-board#812 K32 ⑦）。

@@ -117,6 +117,11 @@ public class ProjectFileAccessService {
                 "This file is set as not for the AI. Use the redacted copy, or change the setting on the file.");
     }
 
+    /** The same by id, for callers that only know which file is open. Null for an unknown id. */
+    public String aiRefusal(Long fileId) {
+        return fileId == null ? null : files.findById(fileId).map(this::aiRefusal).orElse(null);
+    }
+
     /** Null when the AI may read the file; otherwise the notice plus the redacted copy, if there is one. */
     public String aiRefusal(ProjectFile file) {
         if (canAiRead(file)) return null;
