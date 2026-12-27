@@ -66,6 +66,7 @@ export default {
   "fileHistory": "फ़ाइल इतिहास",
   "revealInFinder": "Finder में दिखाएँ",
   "revealInExplorer": "Explorer में दिखाएँ",
+  "revealInFileManager": "फ़ाइल मैनेजर में दिखाएँ",
   "sendFile": "भेजें…",
   "addToAiChat": "AI चैट में जोड़ें",
   "delete": "हटाएँ",
