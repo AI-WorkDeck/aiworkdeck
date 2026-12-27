@@ -52,7 +52,29 @@ test('Word web PDF denied before reading; iPad uses 64KiB', async () => {
 })
 test('failed upload does not report success and preserves recovery fileId', async () => {
   const f = fixture(); f.env.uploadFileBytes = async () => { throw new Error('upload failed') }
+  f.env.createProjectFile = async () => ({ id: 12, name: 'result.pdf', uniquePath: true })
+  f.env.discardProjectFile = async () => false
   await assert.rejects(executeFileOperation('file_export_pdf', {}, f.env), e => e.partialResult.fileId === 12 && e.partialResult.uploaded === false && e.partialResult.exported === false)
+})
+test('failed upload takes back exactly the record it created, only when its storage path is unshared', async () => {
+  for (const uniquePath of [true, false, undefined]) {
+    const f = fixture(); const discarded = []; let asked
+    f.env.createProjectFile = async (settings, projectId, body) => { asked = body; return { id: 41, name: 'document (1).pdf', uniquePath } }
+    f.env.uploadFileBytes = async () => { throw new Error('upload failed') }
+    f.env.discardProjectFile = async (settings, projectId, id) => { discarded.push([projectId, id]); return true }
+    await assert.rejects(executeFileOperation('file_export_pdf', {}, f.env), e => e.message === 'upload failed'
+      && (uniquePath === true ? e.partialResult === undefined : e.partialResult.fileId === 41))
+    assert.equal(asked.uniqueName, true)
+    // An older server does not vouch for the path: the record may share bytes with a file in the recycle bin.
+    assert.deepEqual(discarded, uniquePath === true ? [[3, 41]] : [])
+  }
+})
+test('successful export never sends a delete', async () => {
+  const f = fixture(); let discarded = 0
+  f.env.createProjectFile = async () => ({ id: 12, name: 'document.pdf', uniquePath: true })
+  f.env.discardProjectFile = async () => { discarded++; return true }
+  await executeFileOperation('file_export_pdf', {}, f.env)
+  assert.equal(discarded, 0)
 })
 test('create has host-only semantics and refuses cross-host and file inputs', async () => {
   const f = fixture('excel'); let calls = 0; f.env.Excel = { createWorkbook: async () => calls++ }

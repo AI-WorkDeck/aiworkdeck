@@ -442,13 +442,9 @@ class PluginHostImpl implements PluginHost {
             ProjectFileService.ConflictPolicy p = policy == ConflictPolicy.RENAME
                     ? ProjectFileService.ConflictPolicy.RENAME : ProjectFileService.ConflictPolicy.FAIL;
             String type = ext(name);
-            ProjectFile created = f.projectFileService.createFile(projectId, parentId, name.trim(),
-                    type.isEmpty() ? "bin" : type, (long) data.length, null, null, c.userId(), p);
-            try {
-                f.storageServiceFactory.getStorageService().save(created.getFilePath(), new ByteArrayInputStream(data));
-            } catch (Exception e) {
-                throw new IllegalStateException(LangText.of("写入文件失败: ", "Failed to write file: ") + e.getMessage(), e);
-            }
+            // 登记与正文一次写成：写不进去就整笔撤回，不留空登记与空文件
+            ProjectFile created = f.projectFileService.createFileWithContent(projectId, parentId, name.trim(),
+                    type.isEmpty() ? "bin" : type, c.userId(), p, data, null);
             return info(created, index(projectId));
         }
 

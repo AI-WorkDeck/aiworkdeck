@@ -1463,6 +1463,24 @@ class OfficeEditToolsTest {
     }
 
     @Test
+    @DisplayName("office_pass_step：没留修订痕迹、改成批注的说明要传给模型（dev-board#2839）")
+    void passStepKeepsTheTrackingReceipt() {
+        inlineContentCache.put("conv-1", passDoc());
+        when(bridge.executeOfficeCommand(eq("conv-1"), eq("replace_batch"), anyMap()))
+                .thenReturn("{\"replaced\":1,\"requested\":1,\"failed\":[],\"tracked\":false,\"trackingNote\":\"untracked\"}")
+                .thenReturn("{\"textChanged\":false,\"commented\":1,\"failed\":[],\"note\":\"in a comment\"}");
+        String json = "[{\"searchText\":\"第1条\",\"replaceText\":\"第一条\"}]";
+
+        tools.office_pass_step("conv-1", "[]", null);
+        var direct = parse(tools.office_pass_step("conv-1", json, null)).path("applied");
+        assertFalse(direct.path("tracked").asBoolean(true));
+        assertEquals("untracked", direct.path("trackingNote").asText());
+        var commented = parse(tools.office_pass_step("conv-1", json, true)).path("applied");
+        assertEquals(1, commented.path("commented").asInt());
+        assertEquals("in a comment", commented.path("note").asText());
+    }
+
+    @Test
     @DisplayName("office_pass_step：清单校验失败返回 Error 且游标不前进（dev-board#422）")
     void passStepValidationFailureKeepsCursor() {
         inlineContentCache.put("conv-1", passDoc());

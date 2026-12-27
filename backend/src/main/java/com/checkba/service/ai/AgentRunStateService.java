@@ -147,6 +147,27 @@ public class AgentRunStateService {
         return conversationId == null ? null : turnModels.get(conversationId);
     }
 
+    /** 本轮组装时读到的当前文档；只留最近几个会话的，只在内存，给建议语核对名字用（dev-board#2821）。 */
+    public record TurnDocument(String name, String text) {}
+
+    private final Map<String, TurnDocument> turnDocuments = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>() {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, TurnDocument> eldest) { return size() > 4; }
+            });
+
+    /** name 为 null = 这一轮没有当前文档。 */
+    public void noteTurnDocument(String conversationId, String name, String text) {
+        if (conversationId == null) return;
+        turnDocuments.remove(conversationId);
+        if (name == null) return;
+        String body = text == null ? "" : text;
+        turnDocuments.put(conversationId, new TurnDocument(name, body.substring(0, Math.min(body.length(), SuggestionGrounding.MAX_SCAN))));
+    }
+
+    public TurnDocument turnDocument(String conversationId) {
+        return conversationId == null ? null : turnDocuments.get(conversationId);
+    }
+
     /** Shutdown acknowledgement requires durable state; unlike ordinary UI state this must fail closed. */
     public void suspendForRestart(String conversationId, Long projectId, Long userId) {
         if (projectGone(conversationId, projectId)) return;

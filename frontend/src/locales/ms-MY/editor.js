@@ -1159,4 +1159,14 @@ export default {
     "TitleandVerticalText": "Tajuk dan Teks Menegak",
     "VerticalTitleandText": "Tajuk Menegak dan Teks",
   },
+  "noEditorTitle": "Editor web tidak ditemui. Buat masa ini hanya pratonton.",
+  "noEditorNoPreviewTitle": "Editor web tidak ditemui. Buat masa ini jenis fail ini tidak boleh dipratonton dalam pelayar.",
+  "noEditorHow": "Jika anda belum pernah memasang editor pelayar, pasangnya mengikut panduan di bawah, atau muat turun aplikasi desktop untuk menyunting dokumen. Jika sudah memasangnya, muat semula halaman ini dan cuba lagi.",
+  "noEditorDownload": "Muat turun aplikasi desktop",
+  "noEditorGuide": "Panduan pemasangan",
+  formatReadOnly: {
+    embedded: "Fail ini mengandungi fail terbenam yang tidak dapat dikekalkan apabila disimpan di sini. Anda boleh membacanya di sini dan menyuntingnya dalam Word atau Excel.",
+    macros: "Fail ini mengandungi makro dan hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, buka dalam Word, Excel atau PowerPoint.",
+    other: "Format ini hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, gunakan Office atau WPS dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
+  },
 }

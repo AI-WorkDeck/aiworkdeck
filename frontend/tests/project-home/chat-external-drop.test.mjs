@@ -3,13 +3,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { nativeDataTransfer, captureDroppedFiles, isExternalFileDrag, importDroppedFile, isPreImportReadError } from '../../src/utils/fileTreeExternalDrop.js'
+import { nativeDataTransfer, captureDroppedFiles, isExternalFileDrag, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '../../src/utils/fileTreeExternalDrop.js'
 import { createImportBatch, runImportBatch, captureDropEntries, walkDropEntries } from '../../src/utils/chatImportBatch.js'
 import { consumePluginImDrag } from '../../src/utils/pluginImDrag.js'
 const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
 const overview = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 
-function makeChat({ failure = false, folder = false, skipped = 0 } = {}) {
+function makeChat({ savedName = 'source.txt', failure = false, folder = false, skipped = 0 } = {}) {
   const calls = [], attached = [], toasts = [], emitted = [], isUploading = { value: false }
   const host = { fs: {
     getPathForFile: file => file.localPath || '',
@@ -19,14 +19,14 @@ function makeChat({ failure = false, folder = false, skipped = 0 } = {}) {
   const importLocalFile = async (...args) => {
     calls.push(['import', ...args])
     if (failure) throw failure instanceof Error ? failure : Error('import failed')
-    return { data: { id: 4, name: folder ? 'folder' : 'source.txt', fileType: folder ? 'folder' : 'txt', isFolder: folder }, importedFileCount: 8, skippedCount: skipped }
+    return { data: { id: 4, name: folder ? 'folder' : savedName, fileType: folder ? 'folder' : 'txt', isFolder: folder }, importedFileCount: 8, skippedCount: skipped }
   }
   const body = chat.slice(chat.indexOf('    const importBatch ='), chat.indexOf('    // Upload file content to storage'))
-  const names = ['props', 'isUploading', 'host', 'captureDroppedFiles', 'importDroppedFile', 'importLocalFile', 'addFile', 'uni', 't', 'createFile', 'ref', 'computed', 'onBeforeUnmount', 'createImportBatch', 'runImportBatch', 'captureDropEntries', 'walkDropEntries', 'isPreImportReadError', 'emit']
+  const names = ['props', 'isUploading', 'host', 'captureDroppedFiles', 'importDroppedFile', 'importLocalFile', 'addFile', 'uni', 't', 'createFile', 'ref', 'computed', 'onBeforeUnmount', 'createImportBatch', 'runImportBatch', 'captureDropEntries', 'walkDropEntries', 'isPreImportReadError', 'savedUnderAnotherName', 'emit']
   const api = new Function(...names, body + '; return { uploadLocalFilesAndAddContext, importBatch }')(
     { projectId: '42' }, isUploading, host, captureDroppedFiles, importDroppedFile, importLocalFile,
     file => attached.push(file), { showToast: o => toasts.push(o.title) }, key => key,
-    () => assert.fail('desktop must never create an empty placeholder'), value => ({ value }), fn => ({ get value() { return fn() } }), () => {}, createImportBatch, runImportBatch, captureDropEntries, walkDropEntries, isPreImportReadError,
+    () => assert.fail('desktop must never create an empty placeholder'), value => ({ value }), fn => ({ get value() { return fn() } }), () => {}, createImportBatch, runImportBatch, captureDropEntries, walkDropEntries, isPreImportReadError, savedUnderAnotherName,
     (event, payload) => emitted.push([event, payload]),
   )
   const handler = overview.slice(overview.indexOf('    handleAiDrop(e) {'), overview.indexOf('    /** 把一份项目文件挂进 AI 上下文'))
@@ -47,6 +47,14 @@ test('AI input items-only File bytes are imported once and attached only after s
   assert.deepEqual(c.calls[1].slice(1), [42, '/tmp/awd-drop-test/source.txt', null])
   assert.equal(c.attached.length, 1)
   assert.equal(c.isUploading.value, false)
+  assert.ok(!c.toasts.includes('editor.copySavedPlain'))
+})
+
+test('AI import says so when the file is saved under another name', async () => {
+  const c = makeChat({ savedName: 'source (1).txt' })
+  await c.api.uploadLocalFilesAndAddContext([new File(['bytes'], 'source.txt')])
+  assert.ok(c.toasts.includes('editor.copySavedPlain'))
+  assert.equal(c.attached[0].name, 'source (1).txt')
 })
 
 test('AI import failure releases the temp token and never attaches an empty document', async () => {
