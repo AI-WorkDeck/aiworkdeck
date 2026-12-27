@@ -476,6 +476,55 @@ class MemoryStaysInItsMatterTest {
         }
     }
 
+    /** 平时只说「栖山」，项目里写的是「栖山酒店」或「栖山假日酒店」：也是本案的名称，不能进个人记忆。 */
+    @Test
+    void theShortWayToSayANameIsTheNameToo() {
+        for (String matterName : List.of("栖山酒店设备争议（棠浦电器）", "栖山假日酒店设备争议（棠浦电器）", "北京栖山酒店合同纠纷")) {
+            in(project(matterName, "BLANK"));
+            String answer = tools.save_memory("preference", "函件写法", "栖山这家客户的函，标题下面要有一行“抄送：栖山法务部”", false, "user", null);
+            assertTrue(answer.contains("作用域: project"), matterName + ": " + answer);
+            assertTrue(tools.save_memory("preference", "金额", "金额前面都加上“人民币”", false, "user", null).contains("作用域: user"), matterName);
+        }
+        in(project("栖山酒店设备争议（棠浦电器）", "BLANK"));
+        assertTrue(tools.save_memory("preference", "语气", "给棠浦的函语气客气", false, "user", null).contains("作用域: project"));
+        in(project("北京市人民医院药品采购合同纠纷", "BLANK"));
+        assertTrue(tools.save_memory("preference", "金额", "金额前面都加上“人民币”", false, "user", null).contains("作用域: user"));
+        in(project("大写金额票据纠纷", "BLANK"));
+        assertTrue(tools.save_memory("preference", "金额", "金额后面都要用括号写上大写", false, "user", null).contains("作用域: user"));
+    }
+
+    @Test
+    void openingsAreTakenAfterThePlaceAndNeverFromCommonWords() {
+        for (String name : List.of("北京栖山酒店", "栖山假日酒店", "浙江嘉兴栖山假日酒店", "义乌市栖山假日酒店有限公司", "嘉兴栖山")) {
+            java.util.Set<String> out = of(name + "合同纠纷");
+            MatterNames.addOpenings(out);
+            assertTrue(out.contains("栖山"), name + " " + out);
+        }
+        java.util.Set<String> none = new java.util.LinkedHashSet<>();
+        for (String name : List.of("北京市人民医院合同纠纷", "人民商场租赁合同", "关于双方往来款的争议", "上海第一百货", "华东师范大学采购", "跨境电商平台合规", "公司章程模板", "常年法律顾问")) none.addAll(of(name));
+        MatterNames.addOpenings(none);
+        for (String habit : List.of("金额前面都加上“人民币”", "我的函里称呼对方都写“贵方”", "函的标题写“关于什么什么的函”", "双方名称第一次出现写全称", "日期写成 2027 年 5 月 6 日", "上海的法院用当地的格式")) {
+            assertTrue(none.stream().noneMatch(habit::contains), habit + " " + none);
+        }
+    }
+
+    /** 两三个字的名称和人的姓名本来就短，不再往下截：截成两个字会碰上不相干的话。 */
+    @Test
+    void shortNamesAndPeopleAreNotCutFurther() {
+        for (String name : List.of("栖山", "栖山阁", "高明远", "王安全")) {
+            java.util.Set<String> out = of(name + "合同纠纷");
+            MatterNames.addOpenings(out);
+            assertEquals(java.util.Set.of(name), out, name);
+        }
+        java.util.Set<String> people = of("高明远与王方便离婚纠纷");
+        MatterNames.addOpenings(people);
+        assertTrue(people.containsAll(List.of("高明远", "王方便")), people.toString());
+        for (String habit : List.of("把结论写得高明一点", "写得方便客户看")) assertTrue(people.stream().noneMatch(habit::contains), habit + " " + people);
+        in(project("高明远与王方便离婚纠纷", "BLANK"));
+        assertTrue(tools.save_memory("preference", "称呼", "给高明远的函写全名", false, "user", null).contains("作用域: project"));
+        assertTrue(tools.save_memory("preference", "语气", "结论写得高明一点", false, "user", null).contains("作用域: user"));
+    }
+
     @Test
     void companyNamesInFilesAreReadBothWays() {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
