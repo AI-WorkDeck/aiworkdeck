@@ -1173,4 +1173,40 @@ export default {
     macros: "Ce fichier contient des macros. Vous pouvez le lire ici, mais pas l’enregistrer. Pour le modifier, ouvrez-le dans Word, Excel ou PowerPoint.",
     other: "Ce format est accessible ici en lecture seule, sans enregistrement. Pour le modifier, utilisez d’abord Office ou WPS pour l’enregistrer au format .docx, .xlsx ou .pptx.",
   },
+  officeRecovery: {
+    copySuffix: "Copie",
+    originalKept: "Original conservé",
+    restoreOriginal: "Restaurer l’original",
+    draftKept: "Modifications non enregistrées conservées",
+    resume: "Continuer à modifier",
+    recoveryUnavailable: "Impossible de charger les fichiers conservés. Réessayez.",
+    restoring: "Restauration de l’original…",
+    restored: "Original restauré",
+    restoreFailed: "Impossible de restaurer l’original. Réessayez.",
+    resuming: "Ouverture des modifications conservées…",
+
+    "loss": "L’enregistrement supprimera {items}.",
+    "saveCopy": "Enregistrer une copie",
+    "saveAnyway": "Enregistrer quand même",
+    "waiting": "En attente de votre choix ; le fichier original n’a pas été remplacé.",
+    "inspectionFailed": "Ce fichier n’a pas pu être vérifié ; l’original est inchangé et vos modifications sont conservées dans un brouillon.",
+    "storageFailed": "Impossible de conserver un brouillon de récupération sur cet appareil ; le fichier original est inchangé.",
+    "storageFull": "L’espace de récupération est plein ; le fichier original n’a pas été remplacé.",
+    "features": {
+      equations: "équations",
+      contentControls: "contrôles de contenu",
+      revisions: "modifications suivies",
+      signatures: "lignes de signature",
+
+      "smartArt": "les graphiques SmartArt",
+      "activeX": "les contrôles ActiveX",
+      "embeddedFiles": "les fichiers intégrés",
+      "charts": "les graphiques",
+      "images": "les images",
+      "media": "les contenus audio ou vidéo",
+      "comments": "les commentaires",
+      "other": "d’autres contenus"
+    }
+  },
+
 }

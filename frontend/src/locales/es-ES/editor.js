@@ -1173,4 +1173,40 @@ export default {
     macros: "Este archivo contiene macros y aquí solo se puede leer, no guardar. Para editarlo, ábralo en Word, Excel o PowerPoint.",
     other: "Este formato aquí solo se puede leer, no guardar. Para editarlo, primero use Office o WPS para guardarlo como .docx, .xlsx o .pptx.",
   },
+  officeRecovery: {
+    copySuffix: "Copia",
+    originalKept: "Original conservado",
+    restoreOriginal: "Restaurar original",
+    draftKept: "Cambios sin guardar conservados",
+    resume: "Seguir editando",
+    recoveryUnavailable: "No se pudieron cargar los archivos conservados. Inténtalo de nuevo.",
+    restoring: "Restaurando el original…",
+    restored: "Original restaurado",
+    restoreFailed: "No se pudo restaurar el original. Inténtalo de nuevo.",
+    resuming: "Abriendo los cambios conservados…",
+
+    "loss": "Al guardar se perderán {items}.",
+    "saveCopy": "Guardar una copia",
+    "saveAnyway": "Guardar de todos modos",
+    "waiting": "Esperando tu elección; el archivo original no se ha sobrescrito.",
+    "inspectionFailed": "No se pudo comprobar este archivo; el original no ha cambiado y tus cambios se conservan en un borrador.",
+    "storageFailed": "No se pudo conservar un borrador de recuperación en este dispositivo; el archivo original no ha cambiado.",
+    "storageFull": "El espacio de recuperación está lleno; el archivo original no se ha sobrescrito.",
+    "features": {
+      equations: "ecuaciones",
+      contentControls: "controles de contenido",
+      revisions: "cambios registrados",
+      signatures: "líneas de firma",
+
+      "smartArt": "los gráficos SmartArt",
+      "activeX": "los controles ActiveX",
+      "embeddedFiles": "los archivos incrustados",
+      "charts": "los gráficos",
+      "images": "las imágenes",
+      "media": "el audio o vídeo",
+      "comments": "los comentarios",
+      "other": "otros contenidos"
+    }
+  },
+
 }

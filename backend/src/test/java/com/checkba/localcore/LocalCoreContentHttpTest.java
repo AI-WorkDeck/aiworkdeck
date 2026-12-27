@@ -376,6 +376,33 @@ class LocalCoreContentHttpTest {
         assertEquals(400, error.getStatus()); assertEquals(0, error.getContentAsByteArray().length);
     }
 
+    @Test void officeLossReturnsDurableDraftBeforePublicationAndConsentUsesTheOpenDocument() throws Exception {
+        Path fixtures = Path.of("src/test/resources/office-loss-2891");
+        byte[] original = Files.readAllBytes(fixtures.resolve("source/smartart-minimal.docx"));
+        byte[] exported = Files.readAllBytes(fixtures.resolve("exported/smartart-minimal.docx"));
+        Files.write(document, original);
+        execute("UPDATE project_file SET file_type='docx', file_size=? WHERE id=1001", original.length);
+        String digest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(original));
+        var request = put(UUID.randomUUID(), "");
+        request.setContent(exported); request.removeHeader("Content-Length"); request.addHeader("Content-Length", exported.length);
+        request.removeHeader(EXPECTED_SHA256); request.addHeader(EXPECTED_SHA256, digest);
+        request.addHeader("X-AWD-Recovery-Session", "open-document"); request.addHeader("X-AWD-Recovery-Revision", "1");
+        var response = handle(request);
+        assertEquals(409, response.getStatus(), response.getContentAsString());
+        var body = json(response);
+        assertEquals("OFFICE_CONTENT_LOSS", body.path("reason").asText());
+        assertEquals("not_started", body.path("writeState").asText());
+        assertEquals("open-document", body.path("draft").path("context").path("documentSession").asText());
+        assertArrayEquals(original, Files.readAllBytes(document));
+        request.removeHeader(OPERATION); request.addHeader(OPERATION, UUID.randomUUID().toString());
+        request.removeHeader("X-AWD-Recovery-Revision"); request.addHeader("X-AWD-Recovery-Revision", "2");
+        request.addHeader("X-AWD-Office-Loss-Consent", body.path("draft").path("findings").get(0).path("fingerprint").asText());
+        request.setContent(exported);
+        var accepted = handle(request);
+        assertEquals(200, accepted.getStatus(), accepted.getContentAsString());
+        assertArrayEquals(exported, Files.readAllBytes(document));
+    }
+
     private LocalCoreContentHttp adapter(LongFunction<LocalCoreContentService.PublicationGuard> guards,
                                          LocalCoreContentHttp.SnapshotHook hook, long limit) throws IOException {
         return new LocalCoreContentHttp(database, store, content, mapper, snapshots, limit, guards, hook);
@@ -411,7 +438,7 @@ class LocalCoreContentHttpTest {
     }
     private void file(long id, long owner, String name, boolean visible) throws Exception {
         Files.writeString(document.resolveSibling(name), ORIGINAL);
-        execute("INSERT INTO project_file(id,project_id,is_folder,name,file_type,file_size,file_path,user_id,client_visible,is_deleted,uid) VALUES(?,101,FALSE,?,'docx',?,?,?, ?,FALSE,?)",
+        execute("INSERT INTO project_file(id,project_id,is_folder,name,file_type,file_size,file_path,user_id,client_visible,is_deleted,uid) VALUES(?,101,FALSE,?,'txt',?,?,?, ?,FALSE,?)",
                 id, name, bytes(ORIGINAL).length, "projects/101/" + name, owner, visible, "file-" + id);
     }
     private void execute(String sql, Object... values) throws SQLException {

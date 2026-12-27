@@ -1173,4 +1173,40 @@ export default {
     macros: "Este arquivo contém macros e aqui só pode ser lido, não salvo. Para editá-lo, abra-o no Word, Excel ou PowerPoint.",
     other: "Este formato aqui só pode ser lido, não salvo. Para editá-lo, primeiro use o Office ou WPS para salvá-lo como .docx, .xlsx ou .pptx.",
   },
+  officeRecovery: {
+    copySuffix: "Cópia",
+    originalKept: "Original preservado",
+    restoreOriginal: "Restaurar original",
+    draftKept: "Alterações não salvas preservadas",
+    resume: "Continuar editando",
+    recoveryUnavailable: "Não foi possível carregar os arquivos preservados. Tente novamente.",
+    restoring: "Restaurando o original…",
+    restored: "Original restaurado",
+    restoreFailed: "Não foi possível restaurar o original. Tente novamente.",
+    resuming: "Abrindo as alterações preservadas…",
+
+    "loss": "Ao salvar, {items} serão removidos.",
+    "saveCopy": "Salvar uma cópia",
+    "saveAnyway": "Salvar mesmo assim",
+    "waiting": "Aguardando sua escolha; o arquivo original não foi substituído.",
+    "inspectionFailed": "Não foi possível verificar este arquivo; o original está intacto e suas alterações foram guardadas em um rascunho.",
+    "storageFailed": "Não foi possível guardar um rascunho de recuperação neste dispositivo; o arquivo original está intacto.",
+    "storageFull": "O espaço de recuperação está cheio; o arquivo original não foi substituído.",
+    "features": {
+      equations: "equações",
+      contentControls: "controles de conteúdo",
+      revisions: "alterações controladas",
+      signatures: "linhas de assinatura",
+
+      "smartArt": "os diagramas SmartArt",
+      "activeX": "os controles ActiveX",
+      "embeddedFiles": "os arquivos incorporados",
+      "charts": "os gráficos",
+      "images": "as imagens",
+      "media": "o áudio ou vídeo",
+      "comments": "os comentários",
+      "other": "outros conteúdos"
+    }
+  },
+
 }

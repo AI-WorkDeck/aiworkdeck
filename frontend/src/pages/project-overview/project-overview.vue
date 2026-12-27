@@ -1278,7 +1278,8 @@
                       :insight-subscribed="insightSubscribedFor(file)"
                       :active="!!(activeFileLeft && activeFileLeft.id === file.id)"
                       @cursor-context="onEditorCursorContext"
-                      @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
+                      @restore-original="restoreOfficeOriginal($event)"
+                            @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
                     />
                   </view>
                   <!-- 预热备胎实例（librePool.js）：file=null 时是后台预 boot 的
@@ -1307,7 +1308,8 @@
                       :insight-subscribed="insightSubscribedFor(sp.file)"
                       :active="!!(sp.file && activeFileLeft && activeFileLeft.id === sp.file.id)"
                       @cursor-context="onEditorCursorContext"
-                      @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
+                      @restore-original="restoreOfficeOriginal($event)"
+                            @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
                     />
                   </view>
                   <!-- 网页标签保活池（Web/H5）：与上面的编辑器保活池同形制——按标签建实例、
@@ -1628,7 +1630,8 @@
                       :insight-subscribed="insightSubscribedFor(file)"
                       :active="!!(activeFileRight && activeFileRight.id === file.id)"
                       @cursor-context="onEditorCursorContext"
-                      @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
+                      @restore-original="restoreOfficeOriginal($event)"
+                            @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
                     />
                   </view>
                   <!-- 网页标签保活池（见左窗格同名注释）。跨窗格拖拽是"在另一侧也打开同一

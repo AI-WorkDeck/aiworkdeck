@@ -150,8 +150,15 @@
         <text v-if="legacyProtected" class="libre-save-retry libre-legacy-copy" :class="{ busy: legacyCopyBusy }" @tap="saveProtectedCopy">{{ legacyCopyBusy ? $t('editor.legacyProtected.copying') : $t(legacyImport ? 'editor.legacyProtected.saveCopyPlain' : 'editor.legacyProtected.saveCopy', { ext: legacyProtected }) }}</text>
       </view>
     </view>
+    <view v-if="officeLossWaiting && officeLossFindings.length" class="libre-office-loss" role="region" :aria-label="officeLossDescription">
+      <text>{{ officeLossDescription }}</text>
+      <button type="button" @click="resolveOfficeLoss('copy')">{{ $t('editor.officeRecovery.saveCopy') }}</button>
+      <button type="button" @click="resolveOfficeLoss('overwrite')">{{ $t('editor.officeRecovery.saveAnyway') }}</button>
+    </view>
     <!-- 外部 Agent（MCP propose_revision）的待审修订：仅激活的已打开文件显示，接受后以修订痕迹落入文档 -->
     <!-- PendingRevisionBar 在 main.js 全局注册：不进本组件的 script，免得抽取源码构建组件的测试夹具逐个补桩 -->
+    <OfficeRecoveryBar v-if="file && file.id && active && canWrite" ref="officeRecoveryBar" :refresh-signal="backendHealthRecoverySeq || 0" :project-id="projectId" :file="file" :active="active" :can-write="canWrite && !formatReadOnly"
+      @restore="$emit('restore-original', $event)" @resume="resumeOfficeRecovery" @copy="saveOfficeRecoveryCopy" />
     <PendingRevisionBar v-if="file && file.id && active" :project-id="projectId" :file-id="file.id" :executor="pendingRevisionExecutor" />
     <!-- AssignmentDraftBar 在 main.js 全局注册：交办待处理草稿的紧凑单行接受/忽略条，普通文件零占位（Round-5 P1 #4c / Round-7 P1-1）。
          在遮罩覆盖期间即挂载并预取待处理记录，避免揭开遮罩后晚到的 35px 插入挤压画布引发黑帧。 -->
@@ -265,6 +272,10 @@
 </template>
 
 <script>
+import { setGlobalOverlay } from '@/utils/overlayState.js'
+import { OfficeLossDecision } from '@/utils/officeLossDecision.js'
+import { writeOfficeDraft } from '@/utils/officeRecoveryDrafts.js'
+import { showDialog } from '@/utils/dialog.js'
 import { isOfficeSaveSupported } from '@/utils/officeSaveFormat.js'
 import { errorText } from '@/utils/errorToast.js'
 import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
@@ -420,7 +431,7 @@ export default {
   // 「第 x/y 处」进度，{reqId, done, total}；reqId 可用 executeCommand('cancel', {reqId}) 喊停。
   // cursor-context：画布点击/光标移动时客体页回传的光标邻域（仅在 insightSubscribed
   //   为真时才产生——不订阅时客体页一条都不发，常态零开销）。
-  emits: ['close', 'ready', 'engine-failed', 'open-url', 'menu-state', 'evidence-drop', 'locator-consumed', 'open-evidence-target', 'command-progress', 'cursor-context', 'open-history'],
+  emits: ['close', 'ready', 'engine-failed', 'open-url', 'menu-state', 'evidence-drop', 'locator-consumed', 'open-evidence-target', 'command-progress', 'cursor-context', 'open-history', 'restore-original'],
   // 写作辅助卡片遇到配置类检索失败时要指一条真路（dev-board#688 D3）。设置在工作台里是
   // 一个标签（dev-board#582），组件拿不到页面实例，只能靠宿主注入——与 MarketDetailPane 同口径。
   inject: { openSettingsTab: { default: null }, openLegalReferenceTab: { default: null } },
@@ -515,6 +526,9 @@ export default {
       // 状态用 key 存（editor.status.* 命名空间），显示时经 $t 取文案；
       // isError/displayStatus 与「安静保存」的自比较全部按 key 判断，
       // zh 渲染结果与判定行为都与迁移前逐字节一致。
+      officeLossWaiting: false,
+      officeRecoveryError: '',
+      officeLossFindings: [],
       statusKey: 'booting',
       log: '',
       webviewEl: null,
@@ -636,7 +650,13 @@ export default {
       return !this.inlineReviewState || this.inlineReviewState.ai !== false
     },
     // 不用浮动胶囊提示保存，固定细栏在防抖等待期间也明确显示未落盘状态。
+    officeLossDescription() {
+      const items = [...new Set(this.officeLossFindings.map(finding => this.$t('editor.officeRecovery.features.' + finding.kind)))].join(', ')
+      return this.$t('editor.officeRecovery.loss', { items })
+    },
     saveStateText() {
+      if (this.officeRecoveryError) return this.$t('editor.officeRecovery.' + this.officeRecoveryError)
+      if (this.officeLossWaiting) return this.$t('editor.officeRecovery.waiting')
       if (this.formatReadOnly && this.ready && this.file && !this.loadingOverlayVisible && !this.docLoadFailed) return this.formatReadOnlyText
       if (!this.ready || !this.file || this.loadingOverlayVisible || this.docLoadFailed) return ''
       if (!this.saving && this.localSaveReason === 'DOCX_INVALID_XML') return this.localContentSaveText
@@ -977,6 +997,11 @@ export default {
       }
     },
     invalidateBackendSaveHint() {
+      this._officeLossDecision?.open(null)
+      this._officeLossDocument = null
+      this._officeDraftCurrent = false
+      this.officeLossWaiting = false
+      this.officeRecoveryError = ''
       this.backendFailedUpload = null
       this.versionSaveBusy = false
       this.localSaveReason = null
@@ -2858,6 +2883,14 @@ export default {
       }
       assertCurrentGeneration()
       let bytes = new Uint8Array(buf || new ArrayBuffer(0))
+      const recovery = this._pendingOfficeRecovery
+      if (recovery) {
+        const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+        assertCurrentGeneration()
+        if (recovery.projectId !== this.projectId || recovery.fileId !== fileId || digest !== recovery.draft.sourceSha256)
+          throw new Error('OFFICE_RECOVERY_SOURCE_CHANGED')
+        bytes = recovery.bytes.slice()
+      }
       const name = f.name || (String(fileId) + '.' + String(f.fileType || 'docx'))
       // 用户自己从空白新建的 Word：作者本人打字不记修订（dev-board#1910）；别的文档不传，worker 默认开修订
       const draftOptions = draftLoadOptions(f, await currentUserIdForDraft())
@@ -3401,6 +3434,7 @@ export default {
       const wasEdited = this.editedThisSession
       this.editedThisSession = true
       this.dirty = true
+      this._officeDraftCurrent = false
       if (!wasEdited) {
         this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
@@ -3461,6 +3495,7 @@ export default {
         this.dirty = true
         return
       }
+      if (!ok && !this._saveDiscarded && this.officeLossWaiting) { this.dirty = true; return }
       if (!ok && !this._saveDiscarded) {
         // 失败后停掉打字防抖的排程，改由 armSaveRetry 按退避重试（只对安全的失败类别）；
         // 引擎超时要先等在途导出结清，不能每 15 秒再堆一笔导出。
@@ -3626,7 +3661,10 @@ export default {
         this._dirtySince = 0
         const ok = await this.saveDocument({ trackSnapshot: true })
         if (!ok && !this._saveDiscarded && this._savePending) { this.dirty = true; return false }
-        if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
+        if (!ok && !this._saveDiscarded) {
+          this.dirty = true
+          if (!this.officeLossWaiting) { this._savePaused = true; this.armSaveRetry() }
+        }
         if (!ok || this.dirty) return false
       }
       // a clean editor's ordinary flush (Cmd+S, LRU eviction, insight prep) that could not confirm the engine's input
@@ -3752,6 +3790,93 @@ export default {
       this.dirty = false
       this._dirtySince = 0
     },
+    officeLossConsent() {
+      if (!this._officeLossDecision || this._officeLossDocument !== `${this.projectId}:${this.file?.id}:${this._backendSaveContext || 0}`) return []
+      return [...new Set([...this._officeLossDecision.decisions].filter(([, action]) => action === 'overwrite')
+        .flatMap(([key]) => JSON.parse(key).map(finding => finding.fingerprint)))]
+    },
+    async handleOfficeContentLoss(bytes, draft, saveContext) {
+      if (saveContext !== (this._backendSaveContext || 0) || !this.file?.id || !draft?.context ||
+          !draft.findings?.length || this._saveDiscarded || this._reloading) return false
+      const file = this.file, projectId = this.projectId
+      if (file.uid && file.uid !== draft.context.fileUid) return false
+      const documentKey = `${projectId}:${file.id}:${saveContext}`
+      const current = () => this.file?.id === file.id && this.projectId === projectId &&
+        (this._backendSaveContext || 0) === saveContext && !this._saveDiscarded && !this._reloading
+      if (this._officeLossDocument !== documentKey) {
+        this._officeLossDocument = documentKey
+        this._officeLossDecision = new OfficeLossDecision({
+          persistDraft: record => writeOfficeDraft(record),
+          choose: async ({ findings }) => {
+            const items = [...new Set(findings.map(finding => this.$t('editor.officeRecovery.features.' + finding.kind)))].join(', ')
+            const result = await showDialog({ content: this.$t('editor.officeRecovery.loss', { items }),
+              showCancel: false, danger: false, confirmText: this.$t('editor.officeRecovery.saveCopy'),
+              secondaryText: this.$t('editor.officeRecovery.saveAnyway') })
+            if (!current()) return null
+            if (result.secondary === true) { this.officeLossWaiting = false; return 'overwrite' }
+            return result.confirm === true ? 'copy' : null
+          },
+          saveCopy: async record => { if (current()) return this.saveOfficeRecoveryCopy(record) },
+          retrySave: async () => {
+            if (!current()) return
+            await new Promise(resolve => setTimeout(resolve, 0))
+            if (current()) await this.retrySave()
+          },
+        })
+        this._officeLossDecision.open(documentKey)
+      }
+      const scope = `${new URL(getFileBytesUrl(file.id)).origin}/${draft.context.actorId}/${projectId}/${draft.context.fileUid}`
+      this.officeLossWaiting = true
+      this.dirty = true
+      this.officeRecoveryError = ''
+      this.officeLossFindings = draft.findings
+      this.$refs?.officeRecoveryBar?.refresh()
+      await this._officeLossDecision.check(bytes, draft.findings, {
+        key: `${scope}/${draft.context.documentSession}`, scope, revision: draft.revision,
+        sourceSha256: draft.sourceSha256, serverDraftId: draft.id, fileName: file.name,
+      })
+      return false
+    },
+    async resolveOfficeLoss(action) {
+      const decision = this._officeLossDecision, record = decision?.durable
+      if (!record || this._officeLossDocument !== `${this.projectId}:${this.file?.id}:${this._backendSaveContext || 0}`) return false
+      if (action === 'copy') return this.saveOfficeRecoveryCopy(record)
+      if (action !== 'overwrite') return false
+      decision.decisions.set(JSON.stringify(record.findings), 'overwrite')
+      this.officeLossWaiting = false
+      return this.retrySave()
+    },
+    async resumeOfficeRecovery(record) {
+      if (!this.canWrite || this.formatReadOnly || this.saving || this._reloading ||
+          record.projectId !== this.projectId || record.fileId !== this.file?.id) return false
+      const overlay = Symbol('office-recovery')
+      setGlobalOverlay(true, overlay)
+      uni.showLoading({ title: this.$t('editor.officeRecovery.resuming'), mask: true })
+      try {
+        const flushed = await this.flushSave({ final: true })
+        if (!flushed && !(this.officeLossWaiting && this._officeDraftCurrent)) return false
+        if (record.projectId !== this.projectId || record.fileId !== this.file?.id) return false
+        this._pendingOfficeRecovery = record
+        const loaded = await this.reloadFromBackend()
+        if (!loaded) return false
+        this.onDocModified()
+        return true
+      } finally { this._pendingOfficeRecovery = null; uni.hideLoading(); setGlobalOverlay(false, overlay) }
+    },
+    async saveOfficeRecoveryCopy(record) {
+      if (!record?.bytes?.length) return false
+      const url = URL.createObjectURL(new Blob([record.bytes], { type: 'application/octet-stream' }))
+      const link = document.createElement('a')
+      link.href = url
+      const name = record.fileName || this.file?.name || 'document.docx'
+      const extension = ['docx', 'xlsx', 'pptx'].includes(this.file?.fileType) ? this.file.fileType : name.split('.').pop()
+      const stem = name.toLowerCase().endsWith('.' + extension) ? name.slice(0, -(extension.length + 1)) : name
+      link.download = `${stem} (${this.$t('editor.officeRecovery.copySuffix')}).${extension}`
+      document.body.appendChild(link); link.click(); link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+      // Starting a browser download is not proof it finished. Keep the recovery draft and dirty state.
+      return true
+    },
     async saveDocument({ trackSnapshot = false } = {}) {
       this._savePending = false
       const f = this.file
@@ -3784,6 +3909,7 @@ export default {
       const saveContext = this._backendSaveContext || 0
       const saveProjectId = this.projectId
       let uploadRecoverySeq = null
+      let officeExport = null, officeInputCheck = null
       this.backendFailedUpload = null
       this.versionSaveBusy = false
       this.localSaveReason = null
@@ -3867,6 +3993,8 @@ export default {
         u8 = await this.sealForStorage(u8, fileId)
         if (this._reloading || this._saveDiscarded || checkpointSaveBarrier(this.projectId, fileId) ||
             documentCheckpointGeneration(this.projectId, fileId) !== generation) return false
+        officeExport = u8
+        officeInputCheck = check
         this.appendLog('  ← exported ' + u8.length + ' bytes, uploading…')
         const tUpload = Date.now()
         // mustExist=1（BUG-14 / v0.49.0 C4-03）：这份文件磁盘上本来就有（元数据非空，或本会话
@@ -3875,9 +4003,11 @@ export default {
         const mustExist = f.fileSize > 0 || this._savedOnce
         safeToOverwrite = false
         uploadRecoverySeq = this.backendHealthRecoverySeq || 0
+        if (!this._saveSessionId) this._saveSessionId = globalThis.crypto.randomUUID()
+        this._saveSeq = (this._saveSeq || 0) + 1
         if (this._localContentMetadata) {
           const pending = await createLocalContentSave(this._localContentMetadata, u8, edit)
-          Object.assign(pending, { fileId, projectId: saveProjectId, generation, saveContext })
+          Object.assign(pending, { fileId, projectId: saveProjectId, generation, saveContext, recoverySession: edit?.editSession || this._saveSessionId, recoveryRevision: this._saveSeq })
           if (this._reloading || this._saveDiscarded || checkpointSaveBarrier(this.projectId, fileId) ||
               documentCheckpointGeneration(this.projectId, fileId) !== generation ||
               saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId ||
@@ -3889,8 +4019,6 @@ export default {
           // 保存序号围栏（B7）：同一编辑器实例的会话 id + 单调序号。结果不明的旧上传若迟到，
           // 后端在内容锁内发现本会话已落过更大的序号，回 409 STALE_SAVE 且一个字节都不写——
           // 失败后才能安全地自动重存当前（更新的）内容。走查询参数（同 mustExist），旧后端直接忽略。
-          if (!this._saveSessionId) this._saveSessionId = globalThis.crypto.randomUUID()
-          this._saveSeq = (this._saveSeq || 0) + 1
           const url = getFileWriteUrl(fileId) + '?' + (mustExist ? 'mustExist=1&' : '') +
             'saveSession=' + encodeURIComponent(this._saveSessionId) + '&saveSeq=' + this._saveSeq +
             (edit ? '&editSession=' + encodeURIComponent(edit.editSession) + '&editGen=' + edit.editGen : '')
@@ -3904,7 +4032,7 @@ export default {
             } catch (e) {
               // 本会话更新的一笔已经落盘（只可能比这份字节新），这笔不算失败。
               if (e?.staleSave === true) { this.appendLog('  ← newer save already landed (STALE_SAVE)'); break }
-              if (e?.saveNotPublished !== true || attempt >= 3) throw e
+              if (e?.officeDraft || e?.saveNotPublished !== true || attempt >= 3) throw e
               safeToOverwrite = true
               this.appendLog('save waiting for version work; retry ' + (attempt + 1))
               await new Promise(resolve => setTimeout(resolve, 1000))
@@ -3918,6 +4046,8 @@ export default {
         }
         safeToOverwrite = true
         this._savedOnce = true
+        this.officeLossWaiting = false
+        this.officeRecoveryError = ''
         this.savedThisSession = true
         this.scheduleSlidePreviewCapture(u8)
         // 保存确认后通知项目入口刷新；过期文件/重载中的回执不参与当前状态。
@@ -3957,8 +4087,40 @@ export default {
           this.appendLog('save aborted: document engine stopped')
           return false
         }
+        if (e?.saveNotPublished === true && e?.officeDraft && officeExport &&
+            saveContext === (this._backendSaveContext || 0) && this.file?.id === fileId && this.projectId === saveProjectId) {
+          safeToOverwrite = true
+          if (this._localContentPending) {
+            resolveDocumentSaveOperation(saveProjectId, fileId, this._localContentPending.operationId)
+            this._localContentPending = null
+          }
+          this._officeDraftCurrent = !this.dirty && (officeInputCheck === 'ok' || officeInputCheck === 'none')
+          this.dirty = true
+          this._saveRetryKind = null
+          this._savePaused = false
+          this.statusKey = 'ready'
+          this.$refs?.officeRecoveryBar?.refresh()
+          if (e.reason === 'OFFICE_INSPECTION_FAILED') {
+            this.officeRecoveryError = 'inspectionFailed'
+            this.statusKey = 'saveFailed'
+            return false
+          }
+          // The question must not claim that a draft contains input the engine has not applied.
+          if (officeInputCheck === 'pending') { this._savePending = true; this.calcCellEditing = true; return false }
+          if (officeInputCheck === 'missing') { this.markLatestUnsaved(); return false }
+          if (officeInputCheck === 'unknown') { this.markSaveUnconfirmed(); return false }
+          try { await this.handleOfficeContentLoss(officeExport, e.officeDraft, saveContext) }
+          catch {
+            this.officeRecoveryError = 'storageFailed'
+            this.statusKey = 'saveFailed'
+            this.officeLossWaiting = false
+          }
+          return false
+        }
         // Only the server's explicit pre-publication busy response proves this upload
         // cannot arrive later. Network failures and other statuses retain the write guard.
+        if (e?.reason === 'ORIGINAL_STORE_FULL') this.officeRecoveryError = 'storageFull'
+        else if (e?.reason === 'ORIGINAL_UNAVAILABLE') this.officeRecoveryError = 'storageFailed'
         const notPublished = uploadRecoverySeq !== null && e?.saveNotPublished === true
         this.localSaveReason = e?.code === 'DOCX_INVALID_XML' ? e.code : this._localContentPending ? e?.reason || null : null
         if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave()
@@ -3999,7 +4161,9 @@ export default {
       let saved
       try {
         saved = await saveLocalContent(pending, {
-          headers: getAuthHeaders() || {},
+          headers: { ...(getAuthHeaders() || {}), 'X-AWD-Office-Loss-Consent': this.officeLossConsent().join(','),
+            'X-AWD-Recovery-Session': pending.recoverySession || pending.operationId,
+            'X-AWD-Recovery-Revision': String(pending.recoveryRevision || 0) },
           onXhr: (xhr, finished) => {
             if (xhr) this._saveXhr = xhr
             else if (this._saveXhr === finished) this._saveXhr = null
@@ -4237,14 +4401,18 @@ export default {
         xhr.open('POST', url, true)
         xhr.timeout = 60000
         Object.keys(headers).forEach((k) => { if (k.toLowerCase() !== 'content-type') xhr.setRequestHeader(k, headers[k]) })
+        const consent = this.officeLossConsent()
+        if (consent.length) xhr.setRequestHeader('X-AWD-Office-Loss-Consent', consent.join(','))
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) return resolve(xhr.response)
           let response
           try { response = JSON.parse(xhr.response) } catch { /* An unreadable error cannot prove no write occurred. */ }
-          const saveNotPublished = xhr.status === 423 && response?.code === -1 &&
-            response.reason === 'VERSION_BUSY' && response.writeState === 'not_started'
+          const officeDraft = xhr.status === 409 && response?.code === -1 && response.writeState === 'not_started' &&
+            ['OFFICE_CONTENT_LOSS', 'OFFICE_INSPECTION_FAILED'].includes(response.reason) ? response.draft : null
+          const saveNotPublished = !!officeDraft || (xhr.status === 423 && response?.code === -1 &&
+            response.reason === 'VERSION_BUSY' && response.writeState === 'not_started')
           reject(Object.assign(new Error('HTTP ' + xhr.status), {
-            status: xhr.status, backendUnavailable: xhr.status >= 500, saveNotPublished,
+            status: xhr.status, backendUnavailable: xhr.status >= 500, saveNotPublished, officeDraft,
             staleSave: xhr.status === 409 && response?.reason === 'STALE_SAVE',
             reason: response?.reason || undefined,
           }))
@@ -4261,6 +4429,8 @@ export default {
 </script>
 
 <style scoped>
+.libre-office-loss { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; background: var(--awd-surface); color: var(--awd-text); font-size: 13px; }
+.libre-office-loss button { margin: 0; padding: 3px 10px; font-size: 13px; line-height: 1.5; }
 .libre-input-error { display: flex; align-items: center; gap: 12px; padding: 6px 12px; color: var(--awd-danger); background: var(--awd-surface); font-size: 13px; }
 .libre-memory-renew { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--awd-surface) 70%, transparent); }
 .libre-memory-renew-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(420px, calc(100% - 32px)); padding: 16px; border-radius: 8px; background: var(--awd-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }

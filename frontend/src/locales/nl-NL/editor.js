@@ -1173,4 +1173,40 @@ export default {
     macros: "Dit bestand bevat macro’s en kan hier alleen worden gelezen, niet opgeslagen. Open het in Word, Excel of PowerPoint om het te bewerken.",
     other: "Dit formaat kan hier alleen worden gelezen, niet opgeslagen. Gebruik eerst Office of WPS om het op te slaan als .docx, .xlsx of .pptx om het te bewerken.",
   },
+  officeRecovery: {
+    copySuffix: "Kopie",
+    originalKept: "Origineel bewaard",
+    restoreOriginal: "Origineel herstellen",
+    draftKept: "Niet-opgeslagen wijzigingen bewaard",
+    resume: "Verder bewerken",
+    recoveryUnavailable: "De bewaarde bestanden konden niet worden geladen. Probeer het opnieuw.",
+    restoring: "Origineel herstellen…",
+    restored: "Origineel hersteld",
+    restoreFailed: "Het origineel kon niet worden hersteld. Probeer het opnieuw.",
+    resuming: "Bewaarde wijzigingen openen…",
+
+    "loss": "Bij het opslaan verdwijnen {items}.",
+    "saveCopy": "Een kopie opslaan",
+    "saveAnyway": "Toch opslaan",
+    "waiting": "Wachten op uw keuze; het oorspronkelijke bestand is niet overschreven.",
+    "inspectionFailed": "Dit bestand kon niet worden gecontroleerd; het origineel is ongewijzigd en uw wijzigingen zijn als concept bewaard.",
+    "storageFailed": "Op dit apparaat kon geen herstelconcept worden bewaard; het oorspronkelijke bestand is ongewijzigd.",
+    "storageFull": "De herstelopslag is vol; het oorspronkelijke bestand is niet overschreven.",
+    "features": {
+      equations: "vergelijkingen",
+      contentControls: "inhoudsbesturingselementen",
+      revisions: "bijgehouden wijzigingen",
+      signatures: "handtekeningregels",
+
+      "smartArt": "SmartArt-afbeeldingen",
+      "activeX": "ActiveX-besturingselementen",
+      "embeddedFiles": "ingesloten bestanden",
+      "charts": "grafieken",
+      "images": "afbeeldingen",
+      "media": "audio of video",
+      "comments": "opmerkingen",
+      "other": "andere inhoud"
+    }
+  },
+
 }

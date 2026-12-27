@@ -1173,4 +1173,40 @@ export default {
     macros: "這個檔案帶有巨集，在這裡只能閱讀，不能儲存。要修改，請用 Word、Excel 或 PowerPoint 開啟。",
     other: "這種格式在這裡只能閱讀，不能儲存。要修改，請先用 Office 或 WPS 另存為 .docx、.xlsx 或 .pptx。",
   },
+  officeRecovery: {
+    copySuffix: "副本",
+    originalKept: "原件已保留",
+    restoreOriginal: "還原原件",
+    draftKept: "未儲存的修改已保留",
+    resume: "繼續編輯",
+    recoveryUnavailable: "暫時無法讀取保留的檔案，請重試。",
+    restoring: "正在還原原件…",
+    restored: "原件已還原",
+    restoreFailed: "原件還原失敗，請重試。",
+    resuming: "正在開啟保留的修改…",
+
+    "loss": "儲存會遺失{items}。",
+    "saveCopy": "另存副本",
+    "saveAnyway": "仍然儲存",
+    "waiting": "等待你的選擇，原始檔案未被覆寫。",
+    "inspectionFailed": "無法檢查這份檔案；原始檔案未被覆寫，修改已保留為草稿。",
+    "storageFailed": "無法在此裝置保留復原草稿，原始檔案未被覆寫。",
+    "storageFull": "復原儲存空間已滿，原始檔案未被覆寫。",
+    "features": {
+      equations: "公式",
+      contentControls: "內容控制項",
+      revisions: "修訂記錄",
+      signatures: "簽名行",
+
+      "smartArt": "SmartArt 圖形",
+      "activeX": "ActiveX 控制項",
+      "embeddedFiles": "內嵌檔案",
+      "charts": "圖表",
+      "images": "圖片",
+      "media": "音訊或影片",
+      "comments": "註解",
+      "other": "其他內容"
+    }
+  },
+
 }

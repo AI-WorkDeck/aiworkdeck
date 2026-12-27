@@ -4,7 +4,10 @@
 // 标签激活与 FileTree 选中同步、关闭（Office 文档出池前先落盘）、可打开性判定与文档对比标签。
 // 经展开进组件 methods（纯搬移，Phase 2 外置），`this` 即 project-overview 页面实例。
 
-import { getProjectFiles, fetchProjectFileBytes, createComparisonFile, getFileDetail } from '@/services/api.js'
+import { getProjectFiles, fetchProjectFileBytes, createComparisonFile, getFileDetail, getRetainedOfficeOriginal, restoreRetainedOfficeOriginal, getApiBaseUrl } from '@/services/api.js'
+import { protectProjectVersionEditors } from '@/utils/projectVersionEditors.js'
+import { getCurrentUser, getSessionId } from '@/utils/auth.js'
+import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { activityTracker } from '@/utils/activityTracker.js'
 import { ICONS as GLYPHS, fileGlyph } from '@/config/icons.js'
 import { getPluginAvatarUrl, getPluginGlyphPaths, usablePluginAvatar, markPluginIconBroken } from '@/config/pluginIcons.js'
@@ -52,6 +55,53 @@ function tabDomId(pane, fileId) {
 }
 
 export const fileOpenTabsMethods = {
+    async restoreOfficeOriginal({ projectId, fileId }) {
+        if (!projectId || !fileId || this._officeRestoreOperation) return false
+        const instances = () => [...new Set([...Object.values(this._libreRefs || {}), ...Object.values(this._plainTextRefs || {})])]
+            .filter(inst => !inst?._vault && String(inst?.file?.id) === String(fileId) && String(inst.projectId) === String(projectId))
+        const captured = instances()
+        if (!captured.length) return false
+        const operationId = crypto.randomUUID()
+        const identity = () => JSON.stringify([getApiBaseUrl(), getCurrentUser()?.id, getSessionId()])
+        const owner = identity()
+        const current = () => this._officeRestoreOperation === operationId && owner === identity() &&
+            instances().length === captured.length && captured.every(inst => instances().includes(inst))
+        this._officeRestoreOperation = operationId
+        const holder = Symbol('restore-original')
+        let protection = null, started = false, settled = false
+        setGlobalOverlay(true, holder)
+        uni.showLoading({ title: this.$t('editor.officeRecovery.restoring'), mask: true })
+        try {
+            for (const inst of captured) {
+                const saved = await inst.flushSave({ final: true })
+                if (!current() || (!saved && !(inst.officeLossWaiting && inst._officeDraftCurrent))) throw new Error('restoreFailed')
+            }
+            protection = await protectProjectVersionEditors({ projectId, operationId, fileIds: [fileId], instances: captured,
+                current, registered: inst => instances().includes(inst) })
+            const response = await getRetainedOfficeOriginal(projectId, fileId)
+            const state = response?.data || response
+            if (!current() || !state?.original || !state.currentSha256 ||
+                captured.some(inst => inst.file.uid && inst.file.uid !== state.fileUid)) throw new Error('restoreFailed')
+            started = true
+            await restoreRetainedOfficeOriginal(projectId, fileId, state.currentSha256, state.fileUid)
+            settled = true
+            if (!current() || !await protection.reload()) throw new Error('restoreFailed')
+            protection.release()
+            uni.$emit('awd:file-saved', { projectId, fileId })
+            uni.showToast({ title: this.$t('editor.officeRecovery.restored'), icon: 'none' })
+            return true
+        } catch (error) {
+            protection?.invalidate()
+            // An unanswered restore may still be writing. Keep its generation fence in that case.
+            if (!started || settled || error?.data?.writeState === 'not_started') protection?.release()
+            uni.showToast({ title: this.$t('editor.officeRecovery.restoreFailed'), icon: 'none' })
+            return false
+        } finally {
+            uni.hideLoading()
+            setGlobalOverlay(false, holder)
+            if (this._officeRestoreOperation === operationId) this._officeRestoreOperation = null
+        }
+    },
     handleFileTreeSelect(file) {
       if (!file || file.isFolder) return
       if (this.quickLookFile) { this.quickLookFile = file; return }

@@ -4,6 +4,7 @@ import {
 	createSSRApp
 } from "vue";
 import App from "./App.vue";
+import OfficeRecoveryBar from "./components/OfficeRecoveryBar.vue";
 import PendingRevisionBar from "./components/PendingRevisionBar.vue";
 import AssignmentDraftBar from "./components/assignments/AssignmentDraftBar.vue";
 import AwdEmptyState from "./components/AwdEmptyState.vue";
@@ -33,6 +34,7 @@ export function createApp() {
 	app.mount = (...args) => { localeReady.then(() => mountNow(...args)); };
 	// 编辑器顶栏的外部修订待审条（LibreOfficeEditor 模板内使用）
 	app.component("PendingRevisionBar", PendingRevisionBar);
+	app.component("OfficeRecoveryBar", OfficeRecoveryBar);
 	// 交办待处理草稿的文档内决定条（Round-5 P1 #4c；LibreOfficeEditor 模板内使用）
 	app.component("AssignmentDraftBar", AssignmentDraftBar);
 	// X-S1：统一的空 / 错误 / 加载态，全局注册，列表与面板直接用

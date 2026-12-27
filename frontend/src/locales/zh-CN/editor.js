@@ -1147,4 +1147,40 @@ export default {
     macros: "这个文件带宏，在这里只能阅读，不能保存。要修改，请用 Word、Excel 或 PowerPoint 打开。",
     other: "这种格式在这里只能阅读，不能保存。要修改，请先用 Office 或 WPS 另存为 .docx、.xlsx 或 .pptx。",
   },
+  officeRecovery: {
+    copySuffix: "副本",
+    originalKept: "原件已保留",
+    restoreOriginal: "恢复原件",
+    draftKept: "未保存的修改已保留",
+    resume: "继续编辑",
+    recoveryUnavailable: "暂时无法读取保留的文件，请重试。",
+    restoring: "正在恢复原件…",
+    restored: "原件已恢复",
+    restoreFailed: "原件恢复失败，请重试。",
+    resuming: "正在打开保留的修改…",
+
+    "loss": "保存会丢失{items}。",
+    "saveCopy": "另存副本",
+    "saveAnyway": "仍然保存",
+    "waiting": "等待你的选择，原文件未被覆盖。",
+    "inspectionFailed": "无法检查这份文件；原文件未被覆盖，改动已保留为草稿。",
+    "storageFailed": "无法在此设备保留恢复草稿，原文件未被覆盖。",
+    "storageFull": "恢复区已满，原文件未被覆盖。",
+    "features": {
+      equations: "公式",
+      contentControls: "内容控件",
+      revisions: "修订记录",
+      signatures: "签名行",
+
+      "smartArt": "SmartArt 图形",
+      "activeX": "ActiveX 控件",
+      "embeddedFiles": "嵌入文件",
+      "charts": "图表",
+      "images": "图片",
+      "media": "音频或视频",
+      "comments": "批注",
+      "other": "其他内容"
+    }
+  },
+
 }

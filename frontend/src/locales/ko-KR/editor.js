@@ -1173,4 +1173,40 @@ export default {
     macros: "이 파일에는 매크로가 있어 여기서는 읽기만 가능하며 저장할 수 없습니다. 편집하려면 Word, Excel 또는 PowerPoint에서 여세요.",
     other: "이 형식은 여기서 읽기만 가능하며 저장할 수 없습니다. 편집하려면 먼저 Office 또는 WPS에서 .docx, .xlsx 또는 .pptx로 저장하세요.",
   },
+  officeRecovery: {
+    copySuffix: "사본",
+    originalKept: "원본이 보관되었습니다",
+    restoreOriginal: "원본 복원",
+    draftKept: "저장하지 않은 변경 내용이 보관되었습니다",
+    resume: "계속 편집",
+    recoveryUnavailable: "보관된 파일을 불러오지 못했습니다. 다시 시도해 주세요.",
+    restoring: "원본 복원 중…",
+    restored: "원본이 복원되었습니다",
+    restoreFailed: "원본을 복원하지 못했습니다. 다시 시도해 주세요.",
+    resuming: "보관된 변경 내용 여는 중…",
+
+    "loss": "저장하면 {items} 항목이 사라집니다.",
+    "saveCopy": "사본으로 저장",
+    "saveAnyway": "그래도 저장",
+    "waiting": "선택을 기다리는 중입니다. 원본 파일은 덮어쓰지 않았습니다.",
+    "inspectionFailed": "이 파일을 확인할 수 없습니다. 원본은 그대로 두고 편집 내용을 초안으로 보관했습니다.",
+    "storageFailed": "이 기기에 복구용 초안을 보관할 수 없습니다. 원본 파일은 변경되지 않았습니다.",
+    "storageFull": "복구 저장 공간이 가득 찼습니다. 원본 파일은 덮어쓰지 않았습니다.",
+    "features": {
+      equations: "수식",
+      contentControls: "콘텐츠 컨트롤",
+      revisions: "변경 내용 추적",
+      signatures: "서명란",
+
+      "smartArt": "SmartArt 도형",
+      "activeX": "ActiveX 컨트롤",
+      "embeddedFiles": "포함된 파일",
+      "charts": "차트",
+      "images": "이미지",
+      "media": "오디오 또는 비디오",
+      "comments": "댓글",
+      "other": "기타 내용"
+    }
+  },
+
 }

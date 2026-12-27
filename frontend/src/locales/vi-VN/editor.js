@@ -1173,4 +1173,40 @@ export default {
     macros: "Tệp này có macro nên chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, hãy mở bằng Word, Excel hoặc PowerPoint.",
     other: "Định dạng này chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, trước tiên hãy dùng Office hoặc WPS để lưu thành .docx, .xlsx hoặc .pptx.",
   },
+  officeRecovery: {
+    copySuffix: "Bản sao",
+    originalKept: "Đã giữ bản gốc",
+    restoreOriginal: "Khôi phục bản gốc",
+    draftKept: "Đã giữ các thay đổi chưa lưu",
+    resume: "Tiếp tục chỉnh sửa",
+    recoveryUnavailable: "Không thể tải các tệp đã giữ. Vui lòng thử lại.",
+    restoring: "Đang khôi phục bản gốc…",
+    restored: "Đã khôi phục bản gốc",
+    restoreFailed: "Không thể khôi phục bản gốc. Vui lòng thử lại.",
+    resuming: "Đang mở các thay đổi đã giữ…",
+
+    "loss": "Việc lưu sẽ làm mất {items}.",
+    "saveCopy": "Lưu bản sao",
+    "saveAnyway": "Vẫn lưu",
+    "waiting": "Đang chờ bạn chọn; tệp gốc chưa bị ghi đè.",
+    "inspectionFailed": "Không thể kiểm tra tệp này; tệp gốc không đổi và các chỉnh sửa đã được giữ trong bản nháp.",
+    "storageFailed": "Không thể giữ bản nháp khôi phục trên thiết bị này; tệp gốc không đổi.",
+    "storageFull": "Bộ nhớ khôi phục đã đầy; tệp gốc chưa bị ghi đè.",
+    "features": {
+      equations: "phương trình",
+      contentControls: "điều khiển nội dung",
+      revisions: "các thay đổi được theo dõi",
+      signatures: "dòng chữ ký",
+
+      "smartArt": "sơ đồ SmartArt",
+      "activeX": "điều khiển ActiveX",
+      "embeddedFiles": "tệp nhúng",
+      "charts": "biểu đồ",
+      "images": "hình ảnh",
+      "media": "âm thanh hoặc video",
+      "comments": "chú thích",
+      "other": "nội dung khác"
+    }
+  },
+
 }

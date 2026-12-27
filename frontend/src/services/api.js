@@ -2754,6 +2754,29 @@ export function saveSensitiveMapping(payload, opts = {}) {
   return request({ signal: opts.signal, logBody: false, url: '/api/sensitive/mapping/save', method: 'POST', data: payload, timeout: 120000 });
 }
 
+export function getRetainedOfficeOriginal(projectId, fileId) {
+  return request({ url: `/api/files/${fileId}/original?projectId=${encodeURIComponent(projectId)}`, method: 'GET' })
+}
+
+export function restoreRetainedOfficeOriginal(projectId, fileId, expectedSha256, fileUid) {
+  return request({ url: `/api/files/${fileId}/original/restore?projectId=${encodeURIComponent(projectId)}`,
+    method: 'POST', data: { expectedSha256, fileUid }, logBody: false })
+}
+
+export function listOfficeRecoveryDrafts(projectId, fileId) {
+  return request({ url: `/api/files/${fileId}/office-drafts?projectId=${encodeURIComponent(projectId)}`, method: 'GET', logBody: false })
+}
+
+export async function readOfficeRecoveryDraft(projectId, fileId, draft) {
+  const url = `${getApiBaseUrl().replace(/\/$/, '')}/api/files/${fileId}/office-drafts/${encodeURIComponent(draft.id)}?projectId=${encodeURIComponent(projectId)}&documentSession=${encodeURIComponent(draft.context.documentSession)}&sha256=${encodeURIComponent(draft.sha256)}`
+  const response = await fetch(url, { headers: getAuthHeaders(), cache: 'no-store' })
+  if (!response.ok) throw new Error('OFFICE_DRAFT_UNAVAILABLE')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+  if (bytes.length !== draft.size || hash !== draft.sha256) throw new Error('OFFICE_DRAFT_DAMAGED')
+  return bytes
+}
+
 // 获取文件详情
 export function getFileDetail(projectId, fileId) {
   return request({

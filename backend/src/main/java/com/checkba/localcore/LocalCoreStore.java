@@ -59,6 +59,66 @@ public final class LocalCoreStore {
     public record FileTarget(long id, long projectId, String uid, String storageKey, String externalPath,
                              Path path, Actor actor, boolean canWrite, String name, String fileType) {}
 
+    void retainOriginalUnlessVersioned(Connection connection, FileTarget target, Path beforeImage) throws IOException, SQLException {
+        if (target.externalPath() == null || target.externalPath().isBlank()) {
+            Map<String, Object> project = project(connection, target.projectId());
+            if (!Boolean.TRUE.equals(project.get("versionOptOut")) && originalInHistory(target, beforeImage, string(project, "uid"))) return;
+        }
+        com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, target.projectId()).retain(target.uid(), beforeImage);
+    }
+
+    /** Only proven byte-for-byte history permits omission of a retained original. Never creates a repo. */
+    private boolean originalInHistory(FileTarget target, Path beforeImage, String projectUid) {
+        Path gitDir = storageRoot.resolve("repos").resolve("project-" + target.projectId() + ".git");
+        String prefix = "projects/" + target.projectId() + "/";
+        if (projectUid == null || !target.storageKey().startsWith(prefix) || !Files.isDirectory(gitDir, LinkOption.NOFOLLOW_LINKS)) return false;
+        try (var repo = new org.eclipse.jgit.storage.file.FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+             var walk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
+            if (!projectUid.equals(repo.getConfig().getString("awd", null, "projectUid"))) return false;
+            var head = repo.resolve("HEAD");
+            if (head == null) return false;
+            var commit = walk.parseCommit(head);
+            try (var tree = org.eclipse.jgit.treewalk.TreeWalk.forPath(repo, target.storageKey().substring(prefix.length()), commit.getTree())) {
+                if (tree == null) return false;
+                var blob = repo.open(tree.getObjectId(0));
+                if (com.checkba.version.ProjectRepoService.hasObjectFormat(commit)
+                        && blob.getSize() <= com.checkba.version.objects.VersionObjectPointer.MAX_BYTES) {
+                    var pointer = com.checkba.version.objects.VersionObjectPointer.parse(blob.getBytes());
+                    if (pointer != null) {
+                        Path object = com.checkba.version.objects.LocalVersionObjectStore.path(storageRoot, target.projectId(), pointer.sha256());
+                        if (!Files.isRegularFile(object, LinkOption.NOFOLLOW_LINKS) || Files.size(object) != pointer.size()) return false;
+                        try (var input = Files.newInputStream(object, LinkOption.NOFOLLOW_LINKS)) { return sameBytes(input, beforeImage); }
+                    }
+                }
+                try (var input = blob.openStream()) { return sameBytes(input, beforeImage); }
+            }
+        } catch (IOException | RuntimeException unavailable) { return false; }
+    }
+
+    private static boolean sameBytes(java.io.InputStream historical, Path source) throws IOException {
+        try (var current = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS)) {
+            while (true) {
+                byte[] before = historical.readNBytes(65536), now = current.readNBytes(65536);
+                if (!java.util.Arrays.equals(before, now)) return false;
+                if (before.length == 0) return true;
+            }
+        }
+    }
+
+    void checkOfficeSave(FileTarget target, Path candidate, String session, long revision, Set<String> accepted)
+            throws IOException {
+        var context = new com.checkba.storage.PendingOfficeDraftStore.Context(target.actor().id(), target.uid(), session);
+        var pending = new com.checkba.service.office.OfficeSaveGuard(
+                com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, target.projectId()))
+                .check(target.path(), candidate, target.fileType(), context, revision, accepted);
+        if (pending != null) throw new com.checkba.service.office.OfficeSaveGuard.DecisionRequired("OFFICE_CONTENT_LOSS", pending, null);
+    }
+
+    void completeOfficeSave(long projectId, long actorId, String uid, String session, long revision) throws IOException {
+        new com.checkba.storage.PendingOfficeDraftStore(com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, projectId))
+                .completeThrough(new com.checkba.storage.PendingOfficeDraftStore.Context(actorId, uid, session), revision);
+    }
+
     public static final class LocalCoreException extends IllegalStateException {
         private final String code;
         private final int status;

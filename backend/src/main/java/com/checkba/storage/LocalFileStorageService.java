@@ -272,6 +272,7 @@ public class LocalFileStorageService implements StorageService {
                 if (append) Files.copy(original, out);
                 input.transferTo(out);
             }
+            storageResolver.retainExternalOriginal(key, original);
             // An external rename/deletion while uploading must not resurrect the old path.
             if (!resolveFilePath(key).equals(original) || !Files.isRegularFile(original)) {
                 throw new IOException("原文件位置已变化，请重新打开文件");

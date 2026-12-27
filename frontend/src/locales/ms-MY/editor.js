@@ -1173,4 +1173,40 @@ export default {
     macros: "Fail ini mengandungi makro dan hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, buka dalam Word, Excel atau PowerPoint.",
     other: "Format ini hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, gunakan Office atau WPS dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
   },
+  officeRecovery: {
+    copySuffix: "Salinan",
+    originalKept: "Fail asal disimpan",
+    restoreOriginal: "Pulihkan fail asal",
+    draftKept: "Perubahan yang belum disimpan telah disalin",
+    resume: "Teruskan menyunting",
+    recoveryUnavailable: "Fail yang disimpan tidak dapat dimuatkan. Cuba lagi.",
+    restoring: "Memulihkan fail asal…",
+    restored: "Fail asal dipulihkan",
+    restoreFailed: "Fail asal tidak dapat dipulihkan. Cuba lagi.",
+    resuming: "Membuka perubahan yang disimpan…",
+
+    "loss": "Penyimpanan akan membuang {items}.",
+    "saveCopy": "Simpan salinan",
+    "saveAnyway": "Simpan juga",
+    "waiting": "Menunggu pilihan anda; fail asal belum ditulis ganti.",
+    "inspectionFailed": "Fail ini tidak dapat diperiksa; fail asal tidak berubah dan suntingan anda disimpan sebagai draf.",
+    "storageFailed": "Draf pemulihan tidak dapat disimpan pada peranti ini; fail asal tidak berubah.",
+    "storageFull": "Ruang pemulihan penuh; fail asal belum ditulis ganti.",
+    "features": {
+      equations: "persamaan",
+      contentControls: "kawalan kandungan",
+      revisions: "perubahan dijejak",
+      signatures: "baris tandatangan",
+
+      "smartArt": "rajah SmartArt",
+      "activeX": "kawalan ActiveX",
+      "embeddedFiles": "fail terbenam",
+      "charts": "carta",
+      "images": "imej",
+      "media": "audio atau video",
+      "comments": "komen",
+      "other": "kandungan lain"
+    }
+  },
+
 }

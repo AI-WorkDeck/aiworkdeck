@@ -1173,4 +1173,40 @@ export default {
     macros: "File ini berisi makro dan hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, buka di Word, Excel atau PowerPoint.",
     other: "Format ini hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, gunakan Office atau WPS terlebih dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
   },
+  officeRecovery: {
+    copySuffix: "Salinan",
+    originalKept: "File asli disimpan",
+    restoreOriginal: "Pulihkan file asli",
+    draftKept: "Perubahan yang belum disimpan telah dicadangkan",
+    resume: "Lanjutkan mengedit",
+    recoveryUnavailable: "File yang disimpan tidak dapat dimuat. Coba lagi.",
+    restoring: "Memulihkan file asli…",
+    restored: "File asli dipulihkan",
+    restoreFailed: "File asli tidak dapat dipulihkan. Coba lagi.",
+    resuming: "Membuka perubahan yang disimpan…",
+
+    "loss": "Penyimpanan akan menghapus {items}.",
+    "saveCopy": "Simpan salinan",
+    "saveAnyway": "Tetap simpan",
+    "waiting": "Menunggu pilihan Anda; berkas asli belum ditimpa.",
+    "inspectionFailed": "Berkas ini tidak dapat diperiksa; berkas asli tetap utuh dan perubahan Anda disimpan sebagai draf.",
+    "storageFailed": "Draf pemulihan tidak dapat disimpan di perangkat ini; berkas asli tidak berubah.",
+    "storageFull": "Penyimpanan pemulihan penuh; berkas asli belum ditimpa.",
+    "features": {
+      equations: "persamaan",
+      contentControls: "kontrol konten",
+      revisions: "perubahan terlacak",
+      signatures: "baris tanda tangan",
+
+      "smartArt": "diagram SmartArt",
+      "activeX": "kontrol ActiveX",
+      "embeddedFiles": "berkas tersemat",
+      "charts": "bagan",
+      "images": "gambar",
+      "media": "audio atau video",
+      "comments": "komentar",
+      "other": "konten lainnya"
+    }
+  },
+
 }

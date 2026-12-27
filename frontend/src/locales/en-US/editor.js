@@ -1142,4 +1142,40 @@ export default {
     macros: "This file has macros and can only be read here, not saved. To edit it, open it in Word, Excel or PowerPoint.",
     other: "This format can only be read here, not saved. To edit it, first use Office or WPS to save it as .docx, .xlsx or .pptx.",
   },
+  officeRecovery: {
+    copySuffix: "Copy",
+    originalKept: "Original kept",
+    restoreOriginal: "Restore original",
+    draftKept: "Unsaved changes kept",
+    resume: "Continue editing",
+    recoveryUnavailable: "Your kept files could not be loaded. Try again.",
+    restoring: "Restoring original…",
+    restored: "Original restored",
+    restoreFailed: "The original could not be restored. Try again.",
+    resuming: "Opening kept changes…",
+
+    "loss": "Saving will remove {items}.",
+    "saveCopy": "Save as a copy",
+    "saveAnyway": "Save anyway",
+    "waiting": "Waiting for your choice; the original file has not been overwritten.",
+    "inspectionFailed": "This file could not be checked; the original is unchanged and your edits are kept as a draft.",
+    "storageFailed": "A recovery draft could not be kept on this device; the original file is unchanged.",
+    "storageFull": "Recovery storage is full; the original file has not been overwritten.",
+    "features": {
+      equations: "equations",
+      contentControls: "content controls",
+      revisions: "tracked changes",
+      signatures: "signature lines",
+
+      "smartArt": "SmartArt diagrams",
+      "activeX": "ActiveX controls",
+      "embeddedFiles": "embedded files",
+      "charts": "charts",
+      "images": "images",
+      "media": "audio or video",
+      "comments": "comments",
+      "other": "other content"
+    }
+  },
+
 }

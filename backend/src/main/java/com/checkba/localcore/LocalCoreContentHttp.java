@@ -3,6 +3,7 @@
 package com.checkba.localcore;
 
 import com.checkba.service.DeviceTokenService;
+import com.checkba.service.office.OfficeSaveGuard;
 import com.checkba.version.VersionException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -161,7 +162,15 @@ public final class LocalCoreContentHttp {
                 // No request stream is acquired before malformed requests and current ACLs fail.
                 try (Connection c = readConnection()) { requireSaveTarget(store.fileTargetForWrite(c, projectId, fileId), save); }
                 var guard = Objects.requireNonNull(guardForProject.apply(projectId));
-                var saved = content.save(save, request.getInputStream(), guard);
+                String recoverySession = header(request, "X-AWD-Recovery-Session", false);
+                String revision = header(request, "X-AWD-Recovery-Revision", false);
+                if ((recoverySession == null) != (revision == null) || (recoverySession != null &&
+                        (recoverySession.isBlank() || recoverySession.length() > 128))) throw new HttpFailure(400, "INVALID_SAVE_REQUEST");
+                long recoveryRevision = revision == null ? 0 : length(revision, false);
+                Set<String> consent;
+                try { consent = OfficeSaveGuard.parseConsent(header(request, "X-AWD-Office-Loss-Consent", false)); }
+                catch (IllegalArgumentException invalid) { throw new HttpFailure(400, "INVALID_SAVE_REQUEST"); }
+                var saved = content.save(save, request.getInputStream(), guard, recoverySession, recoveryRevision, consent);
                 noteSavedEditGen(request, fileId);
                 receipt(response, saved);
             } else throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
@@ -174,6 +183,7 @@ public final class LocalCoreContentHttp {
             int status = switch (reason) {
                 case "INVALID_SAVE_REQUEST", "CONTENT_LENGTH_MISMATCH" -> 400;
                 case "CONTENT_TOO_LARGE" -> 413;
+                case "ORIGINAL_STORE_FULL", "ORIGINAL_UNAVAILABLE" -> 507;
                 case "OPERATION_REUSE", "OPERATION_CANCELLED", "CONTENT_CONFLICT", "IDENTITY_CHANGED", "LEGACY_UID_REQUIRED", "TARGET_CHANGED", "PENDING_SAVE_REQUIRES_RECOVERY" -> 409;
                 default -> 500;
             };
@@ -183,6 +193,11 @@ public final class LocalCoreContentHttp {
                     "VERSION_BUSY".equals(failure.getKind()) ? "VERSION_BUSY" : "CONTENT_SAVE_FAILED");
         } catch (SQLException failure) {
             error(response, head, 500, "CONTENT_STORAGE_FAILED");
+        } catch (OfficeSaveGuard.DecisionRequired failure) {
+            response.setStatus(409);
+            response.setContentType("application/json;charset=UTF-8");
+            json.writeValue(response.getOutputStream(), Map.of("code", -1, "reason", failure.getMessage(),
+                    "writeState", "not_started", "draft", failure.draft()));
         } catch (IOException failure) {
             if (response.isCommitted()) throw failure;
             error(response, head, 500, "CONTENT_IO_FAILED");

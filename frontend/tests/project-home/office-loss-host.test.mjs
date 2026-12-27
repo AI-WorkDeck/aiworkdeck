@@ -1,0 +1,80 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { OfficeLossDecision } from '../../src/utils/officeLossDecision.js'
+
+const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
+const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
+  .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
+  .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
+const findings = [{ kind: 'smartArt', count: 4, fingerprint: 'a'.repeat(64) }]
+const draft = { id: 'draft-one', revision: 1, sourceSha256: 'b'.repeat(64), findings,
+  context: { actorId: 3, fileUid: 'stable-file', documentSession: 'open-one' } }
+
+function vm({ choose, persist = async () => true, copy = async () => true } = {}) {
+  const options = new Function('OfficeLossDecision', 'writeOfficeDraft', 'showDialog', 'getFileBytesUrl',
+    'getCurrentUser', 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'setGlobalOverlay', body)(
+    OfficeLossDecision, persist, choose, id => `https://synthetic.example/api/files/${id}/download`,
+    () => ({ id: 3 }), null, null, null, () => {})
+  const instance = { file: { id: 7, uid: 'stable-file', name: 'contract.docx' }, projectId: 9,
+    _backendSaveContext: 1, $t: (key, values) => values?.items ? `${key}: ${values.items}` : key }
+  for (const [key, method] of Object.entries(options.methods)) instance[key] = method.bind(instance)
+  instance.saveOfficeRecoveryCopy = copy
+  instance.retrySave = async () => true
+  return instance
+}
+
+test('the actual host persists bytes before a two-choice default-copy dialog', async () => {
+  const events = [], choice = deferred()
+  const host = vm({ persist: async record => { events.push('persist'); assert.deepEqual([...record.bytes], [1, 2]); return true },
+    choose: options => { events.push('dialog'); assert.equal(options.showCancel, false); assert.equal(options.danger, false)
+      assert.equal(options.confirmText, 'editor.officeRecovery.saveCopy'); assert.equal(options.secondaryText, 'editor.officeRecovery.saveAnyway')
+      assert.match(options.content, /smartArt/); return choice.promise } })
+  assert.equal(await host.handleOfficeContentLoss(Uint8Array.of(1, 2), draft, 1), false)
+  assert.deepEqual(events, ['persist', 'dialog'])
+  assert.equal(host.officeLossWaiting, true)
+  choice.resolve({ confirm: true, cancel: false })
+  await host._officeLossDecision.whenChoiceSettled()
+  assert.deepEqual(host.officeLossConsent(), [])
+})
+
+test('escape or backdrop dismissal never becomes permission to overwrite', async () => {
+  const host = vm({ choose: async () => ({ confirm: false, cancel: true }) })
+  await host.handleOfficeContentLoss(Uint8Array.of(1), draft, 1)
+  await host._officeLossDecision.whenChoiceSettled()
+  assert.deepEqual(host.officeLossConsent(), [])
+  assert.equal(host.officeLossWaiting, true)
+})
+
+test('only the secondary save-anyway action permits those findings', async () => {
+  const host = vm({ choose: async () => ({ confirm: false, cancel: false, secondary: true }) })
+  await host.handleOfficeContentLoss(Uint8Array.of(1), draft, 1)
+  await host._officeLossDecision.whenChoiceSettled()
+  assert.deepEqual(host.officeLossConsent(), [findings[0].fingerprint])
+})
+
+test('a response for a previous loaded document cannot open a question in the new one', async () => {
+  const host = vm({ choose: () => assert.fail('stale question'), persist: () => assert.fail('stale draft') })
+  host._backendSaveContext = 2
+  assert.equal(await host.handleOfficeContentLoss(Uint8Array.of(1), draft, 1), false)
+  assert.equal(host._officeLossDecision, undefined)
+})
+
+
+test('resuming retained changes requires current input to be saved or durably retained first', async () => {
+  globalThis.uni = { showLoading() {}, hideLoading() {} }
+  const host = vm(), record = { projectId: 9, fileId: 7, bytes: Uint8Array.of(9), draft }
+  host.canWrite = true; host.formatReadOnly = false
+  host.flushSave = async () => false
+  host.reloadFromBackend = () => assert.fail('unprotected current input must stay in the editor')
+  assert.equal(await host.resumeOfficeRecovery(record), false)
+  host.flushSave = async () => true
+  host.reloadFromBackend = async () => { assert.equal(host._pendingOfficeRecovery, record); return true }
+  let modified = false; host.onDocModified = () => { modified = true }
+  assert.equal(await host.resumeOfficeRecovery(record), true)
+  assert.equal(modified, true)
+  assert.equal(host._pendingOfficeRecovery, null)
+})

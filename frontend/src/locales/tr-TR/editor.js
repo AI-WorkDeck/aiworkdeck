@@ -1173,4 +1173,40 @@ export default {
     macros: "Bu dosya makro içeriyor ve burada yalnızca okunabilir, kaydedilemez. Düzenlemek için Word, Excel veya PowerPoint ile açın.",
     other: "Bu biçim burada yalnızca okunabilir, kaydedilemez. Düzenlemek için önce Office veya WPS ile .docx, .xlsx veya .pptx olarak kaydedin.",
   },
+  officeRecovery: {
+    copySuffix: "Kopya",
+    originalKept: "Özgün dosya saklandı",
+    restoreOriginal: "Özgün dosyayı geri yükle",
+    draftKept: "Kaydedilmemiş değişiklikler saklandı",
+    resume: "Düzenlemeye devam et",
+    recoveryUnavailable: "Saklanan dosyalar yüklenemedi. Yeniden deneyin.",
+    restoring: "Özgün dosya geri yükleniyor…",
+    restored: "Özgün dosya geri yüklendi",
+    restoreFailed: "Özgün dosya geri yüklenemedi. Yeniden deneyin.",
+    resuming: "Saklanan değişiklikler açılıyor…",
+
+    "loss": "Kaydetmek {items} içeriğinin kaybolmasına neden olacak.",
+    "saveCopy": "Kopyasını kaydet",
+    "saveAnyway": "Yine de kaydet",
+    "waiting": "Seçiminiz bekleniyor; özgün dosyanın üzerine yazılmadı.",
+    "inspectionFailed": "Bu dosya denetlenemedi; özgün dosya değişmedi ve düzenlemeleriniz taslak olarak saklandı.",
+    "storageFailed": "Bu cihazda kurtarma taslağı saklanamadı; özgün dosya değişmedi.",
+    "storageFull": "Kurtarma alanı dolu; özgün dosyanın üzerine yazılmadı.",
+    "features": {
+      equations: "denklemler",
+      contentControls: "içerik denetimleri",
+      revisions: "izlenen değişiklikler",
+      signatures: "imza satırları",
+
+      "smartArt": "SmartArt çizimleri",
+      "activeX": "ActiveX denetimleri",
+      "embeddedFiles": "gömülü dosyalar",
+      "charts": "grafikler",
+      "images": "resimler",
+      "media": "ses veya video",
+      "comments": "açıklamalar",
+      "other": "diğer içerik"
+    }
+  },
+
 }

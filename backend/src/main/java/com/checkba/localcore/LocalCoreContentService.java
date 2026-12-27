@@ -153,7 +153,14 @@ public final class LocalCoreContentService {
      * authority leases, JPA authorization or handoff policy; those remain the integration's job.
      */
     public SaveReceipt save(SaveRequest request, InputStream content, PublicationGuard guard) throws IOException, SQLException {
+        return save(request, content, guard, null, 0, Set.of());
+    }
+
+    public SaveReceipt save(SaveRequest request, InputStream content, PublicationGuard guard,
+                            String recoverySession, long recoveryRevision, Set<String> acceptedOfficeLosses) throws IOException, SQLException {
         validate(request);
+        String documentSession = recoverySession == null ? request.operationId().toString() : recoverySession;
+        if (documentSession.isBlank() || documentSession.length() > 128 || recoveryRevision < 0) throw failure("INVALID_SAVE_REQUEST");
         if (request.contentLength() > maxBytes) throw failure("INVALID_SAVE_REQUEST");
         Objects.requireNonNull(content);
         Objects.requireNonNull(guard);
@@ -168,11 +175,15 @@ public final class LocalCoreContentService {
                 removeTemporary(root, upload); throw failure;
             }
             try {
-                return guard.run(() -> {
+                SaveReceipt saved = guard.run(() -> {
                     publication.lock();
-                    try { return publish(root, upload, incoming, request); }
+                    try { return publish(root, upload, incoming, request, documentSession, recoveryRevision, acceptedOfficeLosses); }
                     finally { publication.unlock(); }
                 });
+                try { store.completeOfficeSave(request.projectId(), request.actorId(), request.uid(), documentSession, recoveryRevision); }
+                catch (IOException cleanup) { System.getLogger(LocalCoreContentService.class.getName()).log(
+                        System.Logger.Level.WARNING, "Saved document; its recovery draft could not be removed", cleanup); }
+                return saved;
             } finally {
                 removeTemporary(root, upload);
             }
@@ -268,7 +279,8 @@ public final class LocalCoreContentService {
     }
 
     private SaveReceipt publish(Directory root, Path upload, Image incoming,
-                                SaveRequest request) throws IOException, SQLException {
+                                SaveRequest request, String recoverySession, long recoveryRevision,
+                                Set<String> acceptedOfficeLosses) throws IOException, SQLException {
         boolean published = false;
         try (Connection c = connection()) {
             try {
@@ -302,6 +314,7 @@ public final class LocalCoreContentService {
                         commitDurably(c); faults.at(FaultPoint.AFTER_COMMIT); return result;
                     }
                     if (!current.sha().equals(request.expectedSha256())) throw failure("CONTENT_CONFLICT");
+                    store.checkOfficeSave(target, journalRoot.resolve(upload), recoverySession, recoveryRevision, acceptedOfficeLosses);
                     if (manifest == null) {
                         Path before = name(request.operationId(), ".before");
                         // A crash before publishing the manifest may leave unreferenced image files.
@@ -320,6 +333,9 @@ public final class LocalCoreContentService {
                         faults.at(FaultPoint.AFTER_MANIFEST);
                     }
                     // Never use a manifest path as authority: re-read the live target and DD/ACL now.
+                    try { store.retainOriginalUnlessVersioned(c, target, journalRoot.resolve(name(request.operationId(), ".before"))); }
+                    catch (IOException error) { throw new ContentException("ORIGINAL_STORE_FULL".equals(error.getMessage())
+                            ? "ORIGINAL_STORE_FULL" : "ORIGINAL_UNAVAILABLE", false, error); }
                     requireTarget(manifest, authorize(c, request));
                     Image beforePublish = image(parent, name, null);
                     if (!beforePublish.sha().equals(request.expectedSha256()) || !Objects.equals(beforePublish.fileKey(), current.fileKey()))

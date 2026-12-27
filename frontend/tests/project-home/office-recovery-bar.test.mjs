@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const source = readFileSync(new URL('../../src/components/OfficeRecoveryBar.vue', import.meta.url), 'utf8')
+const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
+  .replace(/^import .*$/gm, '').replace('export default {', 'return {')
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
+const draft = { id: 'draft-one', sourceSha256: 'source', savedAt: '2026-12-27T00:00:00Z',
+  context: { documentSession: 'session', actorId: 3, fileUid: 'stable' } }
+function vm({ status = async () => ({ data: { original: { keptAt: '2026-12-27T00:00:00Z' }, currentSha256: 'source', fileUid: 'stable' } }),
+  drafts = async () => ({ data: [draft] }), bytes = async () => Uint8Array.of(1, 2, 3) } = {}) {
+  const options = new Function('getRetainedOfficeOriginal', 'listOfficeRecoveryDrafts', 'readOfficeRecoveryDraft', body)(status, drafts, bytes)
+  const events = [], instance = { ...options.data(), projectId: 9, file: { id: 7, uid: 'stable', name: 'contract.docx' },
+    active: true, canWrite: true, $emit: (...args) => events.push(args), $t: key => key }
+  for (const [key, method] of Object.entries(options.methods)) instance[key] = method.bind(instance)
+  return { instance, events }
+}
+
+test('kept originals and pending drafts stay visible after reopening the file', async () => {
+  const { instance } = vm()
+  await instance.refresh()
+  assert.notEqual(instance.original, null)
+  assert.equal(instance.drafts[0].id, draft.id)
+  assert.equal(instance.currentSha256, 'source')
+})
+
+test('restoring is one explicit click and delegates to the shared editor save barrier', async () => {
+  const { instance, events } = vm()
+  await instance.refresh()
+  instance.restore()
+  assert.deepEqual(events, [['restore', { projectId: 9, fileId: 7 }]])
+})
+
+test('a late response cannot expose the previous file recovery entries in the next file', async () => {
+  const wait = deferred(), { instance } = vm({ status: () => wait.promise })
+  const refreshing = instance.refresh()
+  instance.file = { id: 8, uid: 'other' }
+  wait.resolve({ data: { original: { keptAt: 'old' }, currentSha256: 'old', fileUid: 'stable' } })
+  await refreshing
+  assert.equal(instance.original, null)
+  assert.deepEqual(instance.drafts, [])
+})
+
+test('resume checks the source digest and passes exact draft bytes without an upload', async () => {
+  const { instance, events } = vm()
+  await instance.refresh()
+  assert.equal(await instance.resume(draft), true)
+  assert.deepEqual(events[0][0], 'resume')
+  assert.deepEqual([...events[0][1].bytes], [1, 2, 3])
+  instance.currentSha256 = 'newer-source'
+  assert.equal(await instance.resume(draft), false)
+  assert.equal(events.length, 1)
+})

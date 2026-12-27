@@ -34,8 +34,14 @@ public class LocalVersionObjectStore {
     public LocalVersionObjectStore(ProjectStorageResolver storage) { this.storage = storage; }
 
     public Path path(long projectId, String sha256) {
+        return path(storage.globalRoot(), projectId, sha256);
+    }
+
+    /** Shared with the desktop core's read-only check of an existing version. */
+    public static Path path(Path storageRoot, long projectId, String sha256) {
         new ObjectRef(sha256, 0);
-        Path root = projectRoot(projectId);
+        if (projectId < 0) throw new IllegalArgumentException("Invalid project id");
+        Path root = storageRoot.toAbsolutePath().normalize().resolve("version-objects").resolve("project-" + projectId);
         Path resolved = root.resolve("sha256").resolve(sha256.substring(0, 2)).resolve(sha256).normalize();
         if (!resolved.startsWith(root)) throw new IllegalArgumentException("Invalid version object path");
         return resolved;

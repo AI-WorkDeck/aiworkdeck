@@ -1173,4 +1173,40 @@ export default {
     macros: "Diese Datei enthält Makros und kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten öffnen Sie sie in Word, Excel oder PowerPoint.",
     other: "Dieses Format kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten speichern Sie es zuerst mit Office oder WPS als .docx, .xlsx oder .pptx.",
   },
+  officeRecovery: {
+    copySuffix: "Kopie",
+    originalKept: "Original aufbewahrt",
+    restoreOriginal: "Original wiederherstellen",
+    draftKept: "Ungespeicherte Änderungen aufbewahrt",
+    resume: "Weiter bearbeiten",
+    recoveryUnavailable: "Die aufbewahrten Dateien konnten nicht geladen werden. Bitte erneut versuchen.",
+    restoring: "Original wird wiederhergestellt…",
+    restored: "Original wiederhergestellt",
+    restoreFailed: "Das Original konnte nicht wiederhergestellt werden. Bitte erneut versuchen.",
+    resuming: "Aufbewahrte Änderungen werden geöffnet…",
+
+    "loss": "Beim Speichern gehen {items} verloren.",
+    "saveCopy": "Als Kopie speichern",
+    "saveAnyway": "Trotzdem speichern",
+    "waiting": "Ihre Entscheidung steht aus; die Originaldatei wurde nicht überschrieben.",
+    "inspectionFailed": "Diese Datei konnte nicht geprüft werden; das Original ist unverändert und Ihre Änderungen sind als Entwurf aufbewahrt.",
+    "storageFailed": "Auf diesem Gerät konnte kein Entwurf zur Wiederherstellung gespeichert werden; die Originaldatei ist unverändert.",
+    "storageFull": "Der Speicher für die Wiederherstellung ist voll; die Originaldatei wurde nicht überschrieben.",
+    "features": {
+      equations: "Formeln",
+      contentControls: "Inhaltssteuerelemente",
+      revisions: "nachverfolgte Änderungen",
+      signatures: "Signaturzeilen",
+
+      "smartArt": "SmartArt-Grafiken",
+      "activeX": "ActiveX-Steuerelemente",
+      "embeddedFiles": "eingebettete Dateien",
+      "charts": "Diagramme",
+      "images": "Bilder",
+      "media": "Audio oder Video",
+      "comments": "Kommentare",
+      "other": "weitere Inhalte"
+    }
+  },
+
 }

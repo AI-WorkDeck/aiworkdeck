@@ -1173,4 +1173,40 @@ export default {
     macros: "このファイルにはマクロが含まれているため、ここでは閲覧のみ可能で、保存できません。編集するには Word、Excel または PowerPoint で開いてください。",
     other: "この形式はここでは閲覧のみ可能で、保存できません。編集するには、まず Office または WPS で .docx、.xlsx または .pptx として保存してください。",
   },
+  officeRecovery: {
+    copySuffix: "コピー",
+    originalKept: "元のファイルを保存済み",
+    restoreOriginal: "元に戻す",
+    draftKept: "未保存の変更を保持しています",
+    resume: "編集を続ける",
+    recoveryUnavailable: "保持したファイルを読み込めませんでした。もう一度お試しください。",
+    restoring: "元のファイルを復元中…",
+    restored: "元のファイルを復元しました",
+    restoreFailed: "復元できませんでした。もう一度お試しください。",
+    resuming: "保持した変更を開いています…",
+
+    "loss": "保存すると{items}が失われます。",
+    "saveCopy": "コピーを保存",
+    "saveAnyway": "そのまま保存",
+    "waiting": "選択を待っています。元のファイルは上書きされていません。",
+    "inspectionFailed": "このファイルを確認できませんでした。元のファイルは変更せず、編集内容を下書きに保存しました。",
+    "storageFailed": "この端末に復元用の下書きを保存できませんでした。元のファイルは変更されていません。",
+    "storageFull": "復元用の保存領域がいっぱいです。元のファイルは上書きされていません。",
+    "features": {
+      equations: "数式",
+      contentControls: "コンテンツコントロール",
+      revisions: "変更履歴",
+      signatures: "署名欄",
+
+      "smartArt": "SmartArt 図形",
+      "activeX": "ActiveX コントロール",
+      "embeddedFiles": "埋め込みファイル",
+      "charts": "グラフ",
+      "images": "画像",
+      "media": "音声や動画",
+      "comments": "コメント",
+      "other": "その他の内容"
+    }
+  },
+
 }
