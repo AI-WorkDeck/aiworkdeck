@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "AI 記在專案記憶裡的內容不會隨著這個設定清掉，裡面可能有原件上的資訊。",
   "aiAccessMemoryOpen": "檢視並清理",
   "aiAccessMemoryLater": "以後再說",
+  "aiAccessMemoryUnread": "現在讀不到專案記憶，不知道裡面有沒有內容。",
+  "aiAccessMemoryEmpty": "專案記憶裡沒有內容",
   "aiAccessEarlier": "這段對話可能讀過不給 AI 看的原件，建議新開一段。",
   "aiAccessOpenCopy": "開啟「{name}」",
   "aiFactsTitle": "AI 記下的專案要點",

@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Những gì AI đã lưu trong bộ nhớ dự án không bị xóa theo cài đặt này. Trong đó có thể có thông tin từ bản gốc.",
   "aiAccessMemoryOpen": "Xem và xóa",
   "aiAccessMemoryLater": "Để sau",
+  "aiAccessMemoryUnread": "Hiện không đọc được bộ nhớ dự án nên chưa biết trong đó có nội dung hay không.",
+  "aiAccessMemoryEmpty": "Bộ nhớ dự án trống",
   "aiAccessEarlier": "Cuộc trò chuyện này có thể đã đọc bản gốc không cho AI xem. Bạn nên bắt đầu cuộc trò chuyện mới.",
   "aiAccessOpenCopy": "Mở “{name}”",
   "aiFactsTitle": "Thông tin chính của dự án do AI lưu",

@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "O que a IA salvou na memória do projeto não é apagado por esta configuração. Pode haver informações do original.",
   "aiAccessMemoryOpen": "Ver e limpar",
   "aiAccessMemoryLater": "Mais tarde",
+  "aiAccessMemoryUnread": "Não foi possível ler a memória do projeto, então não se sabe se há algo nela.",
+  "aiAccessMemoryEmpty": "A memória do projeto está vazia",
   "aiAccessEarlier": "Esta conversa pode ter lido um original não mostrado à IA. Recomendamos iniciar uma nova.",
   "aiAccessOpenCopy": "Abrir “{name}”",
   "aiFactsTitle": "Pontos principais do projeto salvos pela IA",

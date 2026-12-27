@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Kandungan yang disimpan AI dalam memori projek tidak dipadamkan oleh tetapan ini. Mungkin ada maklumat daripada dokumen asal di dalamnya.",
   "aiAccessMemoryOpen": "Lihat dan kosongkan",
   "aiAccessMemoryLater": "Kemudian",
+  "aiAccessMemoryUnread": "Memori projek tidak dapat dibaca sekarang, jadi tidak diketahui sama ada terdapat kandungan di dalamnya.",
+  "aiAccessMemoryEmpty": "Memori projek kosong",
   "aiAccessEarlier": "Perbualan ini mungkin pernah membaca dokumen asal yang tidak ditunjukkan kepada AI. Kami cadangkan anda memulakan perbualan baharu.",
   "aiAccessOpenCopy": "Buka “{name}”",
   "aiFactsTitle": "Maklumat utama projek yang disimpan AI",

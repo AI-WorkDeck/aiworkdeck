@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Este ajuste no borra lo que la IA guardó en la memoria del proyecto. Puede contener información del original.",
   "aiAccessMemoryOpen": "Revisar y borrar",
   "aiAccessMemoryLater": "Más tarde",
+  "aiAccessMemoryUnread": "No se pudo leer la memoria del proyecto, así que no se sabe si contiene algo.",
+  "aiAccessMemoryEmpty": "La memoria del proyecto está vacía",
   "aiAccessEarlier": "Es posible que en esta conversación se haya leído un original no visible para la IA. Le recomendamos iniciar una nueva.",
   "aiAccessOpenCopy": "Abrir «{name}»",
   "aiFactsTitle": "Datos clave del proyecto guardados por la IA",

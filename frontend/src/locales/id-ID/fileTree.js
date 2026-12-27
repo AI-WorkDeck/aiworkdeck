@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Isi yang disimpan AI di memori proyek tidak terhapus oleh pengaturan ini. Di dalamnya mungkin ada informasi dari dokumen asli.",
   "aiAccessMemoryOpen": "Lihat dan hapus",
   "aiAccessMemoryLater": "Nanti saja",
+  "aiAccessMemoryUnread": "Memori proyek belum dapat dibaca, jadi belum diketahui apakah ada isinya.",
+  "aiAccessMemoryEmpty": "Memori proyek kosong",
   "aiAccessEarlier": "Percakapan ini mungkin pernah membaca dokumen asli yang tidak ditampilkan ke AI. Sebaiknya mulai percakapan baru.",
   "aiAccessOpenCopy": "Buka “{name}”",
   "aiFactsTitle": "Informasi utama proyek yang disimpan AI",

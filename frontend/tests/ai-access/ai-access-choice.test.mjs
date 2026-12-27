@@ -9,12 +9,12 @@ import zh from '../../src/locales/zh-CN/fileTree.js'
 const read = path => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8')
 const t = (key, params = {}) => Object.entries(params).reduce((s, [k, v]) => s.replaceAll('{' + k + '}', v), zh[key.replace('fileTree.', '')] || key)
 
-function setup({ answers = [], facts = '', files = [{ path: 'remember.md', revision: 1 }], write } = {}) {
+function setup({ answers = [], facts = '', files = [{ path: 'remember.md', revision: 1 }], write, unread = 0 } = {}) {
   const calls = { writes: [], dialogs: [], toasts: [], settings: [] }
   const body = read('utils/aiAccess.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn { changeAiAccess, redactedCopyOf }'
   const api = new Function('t', 'showDialog', 'errorText', 'getMemoryFacts', 'getMemoryFiles', 'getMemorySpaces', 'updateProjectFileAiAccess', 'uni', body)(
     t, async options => { calls.dialogs.push(options); return { confirm: answers.length ? answers.shift() : true } },
-    (_error, fallback) => fallback, async id => ({ content: id === 'project:1' ? facts : '' }), async () => files,
+    (_error, fallback) => fallback, async id => { if (unread-- > 0) throw new Error('offline'); return { content: id === 'project:1' ? facts : '' } }, async () => files,
     async () => [{ id: 'personal', scope: 'personal', available: true }, { id: 'project:1', scope: 'project', available: true }],
     async (...args) => { calls.writes.push(args); if (write) return write() }, { showToast: o => calls.toasts.push(o.title) })
   const change = params => api.changeAiAccess({ projectId: 1, openSettings: o => calls.settings.push(o), ...params })
@@ -72,6 +72,22 @@ test('项目记忆里有内容才提示，由律师自己去看、去清', async
   assert.deepEqual(later.calls.settings, [])
 })
 
+test('项目记忆读不到：标记照样设好，仍提醒去看，能重试', async () => {
+  const found = setup({ unread: 1, facts: '- 交易各方' })
+  assert.equal(await found.change({ file: original(), blocked: true }), true); await settle()
+  assert.deepEqual([found.calls.writes, found.calls.toasts], [[[1, 7, true, undefined]], ['已设为不给 AI 看']])
+  assert.deepEqual(found.calls.dialogs.slice(1).map(d => d.confirmText), ['common.retry', '查看并清理'])
+  assert.match(found.calls.dialogs[1].content, /现在读不到项目记忆[^]*不会随着这个设置清掉/)
+  assert.deepEqual(found.calls.settings, [{ nav: 'memory', service: 'project' }])
+  const empty = setup({ unread: 2 })
+  await empty.change({ file: original(), blocked: true }); await settle()
+  assert.equal(empty.calls.dialogs.length, 3, '还读不到就再问一次')
+  assert.equal(empty.calls.toasts.at(-1), '项目记忆里没有内容')
+  const later = setup({ unread: 9, answers: [true, false] })
+  await later.change({ file: original(), blocked: true }); await settle()
+  assert.deepEqual([later.calls.dialogs.length, later.calls.settings], [2, []])
+})
+
 test('没设成要说出来；换了项目就不写', async () => {
   const failed = setup({ write: () => { throw new Error('x') } })
   assert.equal(await failed.change({ file: original(), blocked: true }), false)
@@ -109,7 +125,7 @@ test('文件树：右键能设能改回，原件上有标记', async () => {
 
 test('20 个语种词条齐全', () => {
   const keys = Object.keys(zh).filter(key => /^ai(Access|Facts)/.test(key))
-  assert.equal(keys.length, 25)
+  assert.equal(keys.length, 27)
   for (const locale of readdirSync(new URL('../../src/locales/', import.meta.url)).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))) {
     const text = read(`locales/${locale}/fileTree.js`)
     for (const key of keys) assert.match(text, new RegExp(`"?${key}"?: ".+"`), locale + ' ' + key)

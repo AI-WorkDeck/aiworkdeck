@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Was die KI im Projektgedächtnis gespeichert hat, wird durch diese Einstellung nicht gelöscht. Es kann Angaben aus dem Original enthalten.",
   "aiAccessMemoryOpen": "Ansehen und löschen",
   "aiAccessMemoryLater": "Später",
+  "aiAccessMemoryUnread": "Das Projektgedächtnis konnte gerade nicht gelesen werden. Ob etwas darin steht, ist nicht bekannt.",
+  "aiAccessMemoryEmpty": "Das Projektgedächtnis ist leer",
   "aiAccessEarlier": "In dieser Unterhaltung wurde möglicherweise ein für die KI gesperrtes Original gelesen. Beginnen Sie am besten eine neue.",
   "aiAccessOpenCopy": "„{name}“ öffnen",
   "aiFactsTitle": "Von der KI gespeicherte Eckdaten des Projekts",

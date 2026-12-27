@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "AI가 프로젝트 메모리에 저장한 내용은 이 설정으로 지워지지 않습니다. 원본의 정보가 들어 있을 수 있습니다.",
   "aiAccessMemoryOpen": "확인하고 지우기",
   "aiAccessMemoryLater": "나중에",
+  "aiAccessMemoryUnread": "프로젝트 메모리를 읽지 못해 내용이 있는지 확인하지 못했습니다.",
+  "aiAccessMemoryEmpty": "프로젝트 메모리에 내용이 없습니다",
   "aiAccessEarlier": "이 대화에서 AI에 보이지 않는 원본을 이미 읽었을 수 있습니다. 새 대화를 시작하는 것이 좋습니다.",
   "aiAccessOpenCopy": "“{name}” 열기",
   "aiFactsTitle": "AI가 저장한 프로젝트 요점",

@@ -44,6 +44,8 @@ export default {
   aiAccessMemoryNote: "AI 记在项目记忆里的内容不会随着这个设置清掉，里面可能有原件上的信息。",
   aiAccessMemoryOpen: "查看并清理",
   aiAccessMemoryLater: "以后再说",
+  aiAccessMemoryUnread: "现在读不到项目记忆，不知道里面有没有内容。",
+  aiAccessMemoryEmpty: "项目记忆里没有内容",
   aiAccessEarlier: "这段对话可能读过不给 AI 看的原件，建议新开一段。",
   aiAccessOpenCopy: "打开“{name}”",
   aiFactsTitle: "AI 记下的项目要点",

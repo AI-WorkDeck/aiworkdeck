@@ -44,6 +44,8 @@ export default {
   aiAccessMemoryNote: "What the AI saved in the project memory is not cleared by this setting. It may contain information from the original.",
   aiAccessMemoryOpen: "Review and clear",
   aiAccessMemoryLater: "Later",
+  aiAccessMemoryUnread: "The project memory could not be read just now, so we do not know whether there is anything in it.",
+  aiAccessMemoryEmpty: "The project memory is empty",
   aiAccessEarlier: "This conversation may have read an original that is not for the AI. We suggest starting a new one.",
   aiAccessOpenCopy: "Open “{name}”",
   aiFactsTitle: "Key project facts saved by the AI",

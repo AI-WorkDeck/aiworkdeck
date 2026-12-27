@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "AIがプロジェクトのメモリに保存した内容は、この設定では消えません。原本の情報が含まれている可能性があります。",
   "aiAccessMemoryOpen": "確認して消去",
   "aiAccessMemoryLater": "あとで",
+  "aiAccessMemoryUnread": "プロジェクトのメモリを読み取れなかったため、内容があるかどうか確認できていません。",
+  "aiAccessMemoryEmpty": "プロジェクトのメモリには何もありません",
   "aiAccessEarlier": "この会話では、AIに見せない原本がすでに読み取られている可能性があります。新しい会話を始めることをおすすめします。",
   "aiAccessOpenCopy": "「{name}」を開く",
   "aiFactsTitle": "AIが保存したプロジェクトの要点",

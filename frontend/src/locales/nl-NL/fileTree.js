@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Wat de AI in het projectgeheugen heeft opgeslagen, wordt door deze instelling niet gewist. Er kan informatie uit het origineel in staan.",
   "aiAccessMemoryOpen": "Bekijken en wissen",
   "aiAccessMemoryLater": "Later",
+  "aiAccessMemoryUnread": "Het projectgeheugen kon niet worden gelezen. Het is dus niet bekend of er iets in staat.",
+  "aiAccessMemoryEmpty": "Het projectgeheugen is leeg",
   "aiAccessEarlier": "In dit gesprek is mogelijk een origineel gelezen dat niet voor de AI is. We raden aan een nieuw gesprek te beginnen.",
   "aiAccessOpenCopy": "‘{name}’ openen",
   "aiFactsTitle": "Kerngegevens van het project, opgeslagen door de AI",

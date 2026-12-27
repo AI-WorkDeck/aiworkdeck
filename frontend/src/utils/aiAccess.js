@@ -41,15 +41,27 @@ export async function changeAiAccess({ projectId, file, blocked, copy = null, is
   }
 }
 
-/** 项目记忆不随这个设置清掉：里面有内容时提示一次，由律师自己看、自己清。 */
+/** 项目记忆不随这个设置清掉：里面有内容时提示一次，由律师自己看、自己清。读不到时也要说，标记照样有效。 */
 async function offerMemoryReview(projectId, isCurrent, openSettings) {
+  for (let retried = false; ; retried = true) {
+    const written = await memoryWritten(projectId).catch(() => null)
+    if (!isCurrent()) return
+    if (written === false) {
+      if (retried) uni.showToast({ title: t('fileTree.aiAccessMemoryEmpty'), icon: 'none' })
+      return
+    }
+    const lines = [written === null ? t('fileTree.aiAccessMemoryUnread') : '', t('fileTree.aiAccessMemoryNote')]
+    const answer = await showDialog({ title: t('fileTree.aiAccessMemoryTitle'), content: lines.filter(Boolean).join('\n'), showCancel: true,
+      confirmText: t(written ? 'fileTree.aiAccessMemoryOpen' : 'common.retry'), cancelText: t('fileTree.aiAccessMemoryLater') })
+    if (!answer?.confirm || !isCurrent()) return
+    if (written) return openSettings({ nav: 'memory', service: 'project' })
+  }
+}
+
+async function memoryWritten(projectId) {
   const space = (await getMemorySpaces(projectId) || []).find(item => item.scope === 'project' && item.available)
-  if (!space) return
+  if (!space) return false
   const [facts, files] = await Promise.all([getMemoryFacts(space.id), getMemoryFiles(space.id)])
   // remember.md 由系统自动建，第 1 版是空模板
-  const written = (files || []).some(item => item.path !== 'remember.md' || item.revision > 1)
-  if (!isCurrent() || (!facts?.content && !written)) return
-  const answer = await showDialog({ title: t('fileTree.aiAccessMemoryTitle'), content: t('fileTree.aiAccessMemoryNote'),
-    showCancel: true, confirmText: t('fileTree.aiAccessMemoryOpen'), cancelText: t('fileTree.aiAccessMemoryLater') })
-  if (answer?.confirm && isCurrent()) openSettings({ nav: 'memory', service: 'project' })
+  return !!facts?.content || (files || []).some(item => item.path !== 'remember.md' || item.revision > 1)
 }

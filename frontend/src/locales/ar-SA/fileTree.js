@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "ما حفظه الذكاء الاصطناعي في ذاكرة المشروع لا يُمحى بهذا الإعداد، وقد يتضمن معلومات من الأصل.",
   "aiAccessMemoryOpen": "المراجعة والمسح",
   "aiAccessMemoryLater": "لاحقًا",
+  "aiAccessMemoryUnread": "تعذّرت قراءة ذاكرة المشروع الآن، ولا يُعرف ما إذا كان فيها محتوى.",
+  "aiAccessMemoryEmpty": "ذاكرة المشروع فارغة",
   "aiAccessEarlier": "ربما قُرئ في هذه المحادثة أصل لا يُعرض على الذكاء الاصطناعي. ننصح ببدء محادثة جديدة.",
   "aiAccessOpenCopy": "فتح «{name}»",
   "aiFactsTitle": "أهم معلومات المشروع التي حفظها الذكاء الاصطناعي",

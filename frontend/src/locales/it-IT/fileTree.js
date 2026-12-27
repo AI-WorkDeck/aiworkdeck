@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Questa impostazione non cancella ciò che l'IA ha salvato nella memoria del progetto. Potrebbe contenere informazioni dell'originale.",
   "aiAccessMemoryOpen": "Controlla e cancella",
   "aiAccessMemoryLater": "Più tardi",
+  "aiAccessMemoryUnread": "Non è stato possibile leggere la memoria del progetto, quindi non si sa se contiene qualcosa.",
+  "aiAccessMemoryEmpty": "La memoria del progetto è vuota",
   "aiAccessEarlier": "In questa conversazione potrebbe essere stato letto un originale non mostrato all'IA. Ti consigliamo di iniziarne una nuova.",
   "aiAccessOpenCopy": "Apri «{name}»",
   "aiFactsTitle": "Dati chiave del progetto salvati dall'IA",

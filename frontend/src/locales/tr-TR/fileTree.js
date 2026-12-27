@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Yapay zekânın proje belleğine kaydettikleri bu ayarla silinmez. Asıl belgeden bilgiler içerebilir.",
   "aiAccessMemoryOpen": "İncele ve temizle",
   "aiAccessMemoryLater": "Daha sonra",
+  "aiAccessMemoryUnread": "Proje belleği şu anda okunamadı. İçinde bir şey olup olmadığı bilinmiyor.",
+  "aiAccessMemoryEmpty": "Proje belleği boş",
   "aiAccessEarlier": "Bu sohbette yapay zekâya gösterilmeyen bir asıl belge okunmuş olabilir. Yeni bir sohbet başlatmanızı öneririz.",
   "aiAccessOpenCopy": "“{name}” dosyasını aç",
   "aiFactsTitle": "Yapay zekânın kaydettiği proje bilgileri",

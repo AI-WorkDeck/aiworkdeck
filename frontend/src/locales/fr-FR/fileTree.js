@@ -43,6 +43,8 @@ export default {
   "aiAccessMemoryNote": "Ce que l'IA a enregistré dans la mémoire du projet n'est pas effacé par ce réglage. Des informations de l'original peuvent s'y trouver.",
   "aiAccessMemoryOpen": "Consulter et effacer",
   "aiAccessMemoryLater": "Plus tard",
+  "aiAccessMemoryUnread": "La mémoire du projet n'a pas pu être lue. On ne sait donc pas si elle contient quelque chose.",
+  "aiAccessMemoryEmpty": "La mémoire du projet est vide",
   "aiAccessEarlier": "Cette conversation a peut-être lu un original qui n'est pas montré à l'IA. Nous vous conseillons d'en commencer une nouvelle.",
   "aiAccessOpenCopy": "Ouvrir « {name} »",
   "aiFactsTitle": "Points clés du projet enregistrés par l'IA",
