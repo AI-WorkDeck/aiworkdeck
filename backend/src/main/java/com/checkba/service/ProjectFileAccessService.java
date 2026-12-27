@@ -224,6 +224,19 @@ public class ProjectFileAccessService {
                 || !blocked.isEmpty() && blocked.contains(real(path));
     }
 
+    /** {@link #aiRefusal(ProjectFile)} for a blocked file found by its path. */
+    public String aiRefusalOnDisk(Long projectId, ProjectStorageResolver storage, Path path) {
+        for (ProjectFile file : aiBlockedFiles(projectId)) {
+            try {
+                if (file.getFilePath() != null && !Boolean.TRUE.equals(file.getIsDeleted())
+                        && real(storage.resolve(file.getFilePath())).equals(real(path))) return aiRefusal(file);
+            } catch (RuntimeException unresolved) {
+                // not on this machine, so not the file being read
+            }
+        }
+        return aiBlockedNotice();
+    }
+
     private static Path real(Path path) {
         try {
             return path.toRealPath();

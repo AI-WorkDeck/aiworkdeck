@@ -226,8 +226,9 @@ public class FileTools implements AgentToolComponent {
                 if (".awd".equalsIgnoreCase(folder) || ".git".equalsIgnoreCase(folder)) return "Error: File does not exist.";
             }
             if (SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString())) return SensitiveRecoveryKit.aiReadNotice();
-            if (aiBlockedOnDisk(com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong()).test(path)) {
-                return "Error: " + com.checkba.service.ProjectFileAccessService.aiBlockedNotice();
+            Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
+            if (aiBlockedOnDisk(projectId).test(path)) {
+                return "Error: " + fileAccess.aiRefusalOnDisk(projectId, storageResolver, path);
             }
             if (Files.size(path) > 10 * 1024 * 1024) return "Error: File too large (>10MB).";
             

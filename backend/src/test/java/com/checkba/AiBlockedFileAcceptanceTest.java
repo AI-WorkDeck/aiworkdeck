@@ -248,7 +248,7 @@ class AiBlockedFileAcceptanceTest {
         assertEquals(Set.of(), naming(blocked, PARTY));
         assertEquals(Set.of(), naming(blocked, IN_NAME));
         assertTrue(blocked.get("read_file").contains(COPY), "the refusal names the redacted copy: " + blocked.get("read_file"));
-        String readCopy = registry.execute("read_file", om.writeValueAsString(Map.of("fileId", copy)), ctx).output();
+        String readCopy = registry.execute("read_file", om.writeValueAsString(Map.of("filePath", COPY)), ctx).output();
         assertTrue(readCopy.contains("七日内付款"), readCopy);
 
         // The lawyer changes it back: every tool that answered before answers again
@@ -268,7 +268,7 @@ class AiBlockedFileAcceptanceTest {
         // and none of them left a readable copy behind
         for (ProjectFile file : files.findByProjectId(projectId)) {
             if (!ProjectFileAccessService.canAiRead(file) || Boolean.TRUE.equals(file.getIsFolder())) continue;
-            String text = registry.execute("read_file", om.writeValueAsString(Map.of("fileId", file.getId())), ctx).output();
+            String text = registry.execute("extract_file_text", om.writeValueAsString(Map.of("fileId", String.valueOf(file.getId()))), ctx).output();
             assertFalse(text.contains(PARTY), file.getName());
         }
         runner.shutdownNow();
