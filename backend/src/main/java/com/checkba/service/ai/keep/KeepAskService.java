@@ -55,6 +55,20 @@ public class KeepAskService {
     private static final Pattern SPECIFIC = Pattern.compile("\\d[\\d,，.]*\\s*(?:元|万|亿|美元|%|％)|[$¥€£]\\s*\\d|\\d{1,4}\\s*年|\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日|\\d{4}-\\d{1,2}-\\d{1,2}|〔[^〕]*〕\\s*\\d*\\s*号|〔\\s*\\d{4}|第?\\s*\\d+\\s*号"
             + "|\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2}\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern EXAMPLE = Pattern.compile("(?:例如|比如|譬如|像(?=[“\"\\s]*\\d)|\\b(?:for example|e\\.g\\.|such as)|\\blike(?=\\s+[“\"]?\\d)).*$|[（(][^）)]*[）)]", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    /**
+     * 指着眼前案件的说法（中文与英文，其余语言认不出时由小模型标）：就算一个名称也没认出来，也默认只用在本案，律师可以在卡上改。
+     * 「对方」单独出现不算（通用习惯里常写「称呼对方都写贵方」），只有和眼前案件的事或人连着说才算。
+     */
+    private static final Pattern THIS_MATTER_REF = Pattern.compile(
+            "(?:这家|这个|该|这位|此)客户|(?:这家|这个|该|此)(?:公司|企业|单位)|(?:这个|该|此|这一)(?:案子|案件|项目|纠纷)|本案|本项目|这件事(?:情)?|(?:这位|这个|该|此)当事人"
+                    + "|(?:这家|这个|该|此)对方|对方(?:的)?(?:对接人|联系人|负责人|经办人|代表|法务|律师|老板|经理|主管|法定代表人|董事长|总经理|账号|银行|地址|邮箱|电话)(?:是|为|叫|换|改|变|已|现|叫作|名为)"
+                    + "|对方(?:已经|已|后来|刚才|刚刚|此前|之前|目前|现在|到期|至今|电话里|邮件里|来函|回复说|表示|同意|拒绝|否认|确认|答应|承诺|没按|未能|拖欠)"
+                    + "|\\b(?:this|the current)\\s+(?:client|customer|company|matter|case|project|dispute|deal|transaction|party)\\b"
+                    + "|\\bthis\\s+(?:counterparty|opposing\\s+party|other\\s+side)\\b"
+                    + "|\\b(?:the\\s+)?(?:counterparty|opposing\\s+party|other\\s+side)(?:'s\\s+(?:contact|representative|counsel|lawyer|manager|address|email|account)\\s+(?:is|was|changed|has\\s+changed|switched)|\\s+(?:has\\s+agreed|agreed|refused|confirmed|offered|paid|defaulted|failed\\s+to|already|said|stated|replied|is\\s+now))\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final String REF_HANT = "這個該對當糾聯負經換後來拒絕確認承諾違賬郵電";
+    private static final String REF_HANS = "这个该对当纠联负经换后来拒绝确认承诺违账邮电";
 
     /** 一句话被从中间切开时的后半句：接回前一条。 */
     private static final Pattern SECOND_HALF = Pattern.compile("^(?:例如|比如|譬如|像|都?(?:写成|改成|换成)|都(?:写|用|改|换)|而是|不是|for example|e\\.g\\.|such as)", Pattern.CASE_INSENSITIVE);
@@ -271,7 +285,18 @@ public class KeepAskService {
     }
 
     private static boolean aboutHere(JsonNode item, String text) {
-        return item.path("fact").asBoolean(true) || named(item.path("names"), text);
+        return item.path("fact").asBoolean(true) || named(item.path("names"), text) || pointsToThisMatter(text);
+    }
+
+    static boolean pointsToThisMatter(String text) {
+        if (text == null || text.isBlank()) return false;
+        String own = EXAMPLE.matcher(text).replaceAll("");
+        StringBuilder norm = new StringBuilder(own.replace('’', '\'').replace("專案", "项目").replace("聯繫", "联系"));
+        for (int i = 0; i < norm.length(); i++) {
+            int at = REF_HANT.indexOf(norm.charAt(i));
+            if (at >= 0) norm.setCharAt(i, REF_HANS.charAt(at));
+        }
+        return THIS_MATTER_REF.matcher(norm).find();
     }
 
     private JsonNode ask(String prompt, Long projectId, Long userId, String conversationId) {
@@ -291,10 +316,19 @@ public class KeepAskService {
         }
     }
 
-    /** 律师明说了以后照办，却一条也没拆出来：小模型偶尔会漏，再问一次，只再问这一次。 */
+    /** 律师明说了以后照办，却一条也没拆出来，或第一次问超时/出错：再问一次，总共最多两次。 */
     private List<Line> split(Turn turn, String conversationId) {
-        List<Line> lines = splitOnce(turn, conversationId);
+        List<Line> lines = trySplitOnce(turn, conversationId);
         return lines.isEmpty() ? splitOnce(turn, conversationId) : lines;
+    }
+
+    private List<Line> trySplitOnce(Turn turn, String conversationId) {
+        try {
+            return splitOnce(turn, conversationId);
+        } catch (Exception e) {
+            log.warn("First split failed, trying once more: {}", LogSafe.why(e));
+            return List.of();
+        }
     }
 
     private List<Line> splitOnce(Turn turn, String conversationId) {

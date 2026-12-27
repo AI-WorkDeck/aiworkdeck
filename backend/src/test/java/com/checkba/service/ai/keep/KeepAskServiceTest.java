@@ -183,6 +183,98 @@ class KeepAskServiceTest {
         assertEquals(0, stored());
     }
 
+    /** 第一次问超时或出错时也再问一次；第二次成了就照常问，第二次还超时就停在两次并告诉律师没记下。 */
+    @Test
+    void aTimeoutIsTriedOnceMoreAndNeverAThirdTime() {
+        when(model.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException("timeout"))
+                .thenReturn(answer("{\"items\":[{\"text\":\"写函一律用“贵公司”\",\"names\":[],\"fact\":false}]}"));
+        said("以后写函都用贵公司");
+        assertEquals(List.of("写函一律用“贵公司”"), service.question(user, "c").lines().stream().map(KeepAskService.Line::text).toList());
+        verify(model, times(2)).generate(any(ChatMessage[].class));
+        assertEquals(0, stored());
+
+        clearInvocations(model);
+        when(model.generate(any(ChatMessage[].class))).thenThrow(new RuntimeException("timeout"));
+        said("以后写函都用贵公司");
+        assertTrue(service.question(user, "c").none());
+        verify(model, times(2)).generate(any(ChatMessage[].class));
+        assertEquals(0, stored());
+    }
+
+    /** 指着眼前案件的说法（中英文）：就算没认出名称也默认只用在本案，律师可以改；单独出现的「对方」不算。 */
+    @Test
+    void phrasesPointingToThisMatterDefaultToThisMatterWhileStandaloneCounterpartyDoesNot() {
+        for (String line : List.of(
+                "这家客户的函，标题下面要有一行“抄送：法务部”",
+                "这个客户不想提“诉讼”",
+                "该公司的函不写感叹号",
+                "这个案子以后都用英文回复",
+                "这个项目的文件先列风险",
+                "本案不提违约",
+                "这件事，对方的对接人换成秦舸了",
+                "对方已经同意分期付款",
+                "对方的对接人换成沈渔了",
+                "This client wants short emails",
+                "In this matter, avoid the word breach",
+                "This company prefers formal tone",
+                "For this project, always cc legal",
+                "The counterparty already agreed to pay in instalments",
+                "The other side's contact is now Ms Lin")) {
+            splits("{\"text\":\"" + line.replace("\"", "\\\"") + "\",\"names\":[],\"fact\":false}");
+            said("以后所有案件都这样");
+            KeepAskService.Question q = service.question(user, "c");
+            assertFalse(q.direct(), line);
+            assertEquals(1, q.lines().size(), line);
+            assertTrue(q.lines().get(0).here(), line);
+            assertFalse(q.lines().get(0).fixed(), line);
+        }
+        for (String general : List.of(
+                "以后我的函里称呼对方都写“贵方”，不写“贵司”“贵公司”",
+                "以后我写的函里不用“您”，对方就写“贵公司”",
+                "写给对方的函语气客气一点",
+                "对方名称第一次出现写全称",
+                "From now on, use \"the Company\" instead of \"you\".",
+                "In letters to the counterparty, keep it brief.")) {
+            splits("{\"text\":\"" + general.replace("\"", "\\\"") + "\",\"names\":[],\"fact\":false}");
+            said("以后都这样");
+            KeepAskService.Question q = service.question(user, "c");
+            assertEquals(1, q.lines().size(), general);
+            assertFalse(q.lines().get(0).here(), general);
+            assertFalse(q.lines().get(0).fixed(), general);
+        }
+    }
+
+    /** 栖山酒店场景：小模型漏标 names 和 fact 时，简称与「这家客户」仍各自守住，选「所有案件」也不会串进另一个案件。 */
+    @Test
+    void qishanShortNameAndDeicticPhraseStayOutOfTheOtherMatter() {
+        Project qishan = project("栖山酒店设备争议（棠浦电器）", "BLANK");
+        Project yunxiu = project("云岫书店装修争议（苇泽装饰）", "BLANK");
+        ProjectAiMessage msg = new ProjectAiMessage();
+        msg.setRole("ASSISTANT");
+        msg.setContent("好的。");
+        msg.setProjectId(qishan.getId());
+        when(messages.canUseConversation("c-qishan", user)).thenReturn(true);
+        when(messages.listByConversationIdPage(eq("c-qishan"), isNull(), anyInt())).thenReturn(List.of(msg));
+        when(runs.turnModel("c-qishan")).thenReturn("ran");
+
+        splits(
+                "{\"text\":\"给栖山的函，标题下面要有一行“抄送：栖山法务部”\",\"names\":[],\"fact\":false}",
+                "{\"text\":\"这家客户不想提“诉讼”，都写成“通过法律途径解决”\",\"names\":[],\"fact\":false}",
+                "{\"text\":\"以后我写的函里不用“您”，对方就写“贵公司”\",\"names\":[],\"fact\":false}");
+        service.turnEnded("c-qishan", user, qishan.getId(), null, List.of("以后都这样"));
+        KeepAskService.Question q = service.question(user, "c-qishan");
+        assertEquals(List.of(true, true, false), q.lines().stream().map(KeepAskService.Line::here).toList());
+        assertEquals(List.of(true, false, false), q.lines().stream().map(KeepAskService.Line::fixed).toList());
+
+        List<KeepAskService.Choice> choices = q.lines().stream().map(l -> new KeepAskService.Choice(l.text(), l.here(), false)).toList();
+        service.save(user, "c-qishan", choices, true);
+
+        List<String> inOther = here(yunxiu);
+        assertEquals(List.of("以后我写的函里不用“您”，对方就写“贵公司”"), inOther);
+        assertTrue(inOther.stream().noneMatch(s -> s.contains("栖山") || s.contains("这家客户")), inOther.toString());
+    }
+
     /** 标成本案的，律师能改；带着本案名称、金额的改不了，存的时候也守着。 */
     @Test
     void theLawyerCanWidenALineThatOnlyLookedLikeThisMatter() {
