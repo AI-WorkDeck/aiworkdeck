@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "ยินยอมและใช้",
   "modelConsentUseMainland": "ใช้โมเดลในแผ่นดินใหญ่",
   "modelConsentSwitched": "เปลี่ยนเป็น {name} แล้ว เนื้อหาอยู่ในจีนแผ่นดินใหญ่",
+  "consentCardOutdated": "บัญชี AI หรือรายการโมเดลของคุณเปลี่ยนไปแล้ว จึงยังไม่ได้ดำเนินการใด ๆ หากยังต้องการ โปรดลองอีกครั้ง",
   "modelConsentOnce": "ถามเพียงครั้งเดียว ถอนได้ที่เมนูบัญชี",
   "consentWithdraw": "ถอนความยินยอม"
 }

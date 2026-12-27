@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "アカウントを切り替える",
   officialImageSwitchDesc: "設定を開いて自分で選びます。今はまだ何も変更されません",
   officialImagePermitInvalid: "今回の公式 AI 許可は無効になりました。もう一度生成を開始してください。",
+  officialImageConsentDeclined: "同意されなかったため、今回は生成されず、料金もかかっていません。",
 }

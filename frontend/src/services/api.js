@@ -482,7 +482,7 @@ async function request(options) {
             // dev-board#2204: FOREIGN_REPOSITORY names the folder; the UI words come from the locale, the path from here
             if (res.data.repoPath) bizErr.repoPath = res.data.repoPath;
             // 对话以外的功能撞上同意闸（听写、解析……）：工作台就地弹同意框，不让用户自己去设置里找
-            if (bizErr.reason === 'cross_border_consent_required' && options.accountPrompt !== false) {
+            if (bizErr.reason === 'cross_border_consent_required' && options.accountPrompt !== false && options.consentPrompt !== false) {
               uni.$emit?.('awd:consent-required')
             }
             if (isCreditsRequired(bizErr) && options.accountPrompt !== false) {
@@ -722,6 +722,8 @@ export function performPptGeneration(payload) {
     url: '/api/agent/ppt/generate',
     method: 'POST',
     data: payload,
+    // With a one-time permit the chat asks for the consent itself and then sends the same request again.
+    consentPrompt: !(payload && payload.officialPermit),
     // Always suppress request & response body logs so officialPermit can never appear in console logs.
     logBody: false,
     header: {
@@ -740,6 +742,7 @@ export function retryMissingPptPages(payload) {
     url: '/api/agent/ppt/retry-missing',
     method: 'POST',
     data: payload,
+    consentPrompt: !(payload && payload.officialPermit),
     // Always suppress request & response body logs: even the first 409 response carries an issued officialPermit.
     logBody: false,
     header: {

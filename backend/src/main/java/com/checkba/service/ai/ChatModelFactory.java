@@ -1583,6 +1583,18 @@ public class ChatModelFactory {
         if (gate != null) gate.run();
     }
 
+    /** 国内平台做演示文稿图片与单张图用的模型。 */
+    public static final String DOMESTIC_IMAGE_MODEL = "qwen-image-3.0";
+
+    /**
+     * 官方做图之前先问同意（dev-board#2863）。排在 {@link #ensurePaidAccess} 之前：那一步在「有内地文本模型可换」时会放行，
+     * 并开始查余额、记试用、取密钥；而做图换不了别的模型，不同意就不该在平台留下任何记录。至多读一次模型目录，国际站与自己的账户不管。
+     */
+    public void requireImageConsent(Long userId) {
+        if (resolveProvider() != AiModelProperties.Provider.AWD_CLOUD || !platformAiChannel.isBailian()) return;
+        PlatformAiUserScope.run(userId, () -> requireConsentForFixedModel(DOMESTIC_IMAGE_MODEL));
+    }
+
     /**
      * 云端功能（手机采集整理、会话助理、客户问答助手）对这个人要不要出问题，与总开关 {@code ai.user-consent.check} 无关：
      * {@code ask} 还没回答过，而用到的模型可能离开内地；{@code blocked} 说过「不」，又没有留在内地的模型可换；其余 {@code ok}。

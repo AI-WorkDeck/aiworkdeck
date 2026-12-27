@@ -240,6 +240,13 @@ public final class OfficialImageConfirmation {
                 "This confirmation is no longer valid; image generation was NOT run. Do not retry or switch to Official AI.");
     }
 
+    /** Shown to the user as it is: the consent came after the time the approval lasts. */
+    public static String consentTimedOutNotice() {
+        return LangText.of(
+                "等待同意的时间过了，这次没有生成，也没有扣费。还需要的话，再说一次就行。",
+                "The time to give your consent ran out, so nothing was made and nothing was charged. If you still need it, just ask again.");
+    }
+
     /** The user did say yes, but the card had ended in the meantime; the AI must not call that a cancellation. */
     public static String cardNoLongerValidNote() {
         return LangText.of(

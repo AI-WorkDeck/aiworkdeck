@@ -260,7 +260,7 @@ export async function fetchModels({ serverUrl, token }) {
     if (!resp.ok) return null
     const data = await resp.json()
     if (data && Array.isArray(data.models)) {
-      return { models: data.models, defaultModel: data.defaultModel || '' }
+      return { models: data.models, defaultModel: data.defaultModel || '', priceDisplay: data.priceDisplay || null }
     }
   } catch (e) {
     // 静默降级

@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Cambia account",
   officialImageSwitchDesc: "Apre le Impostazioni per farti scegliere; per ora non cambia nulla",
   officialImagePermitInvalid: "Questa autorizzazione una tantum per l’AI ufficiale non è più valida. Avvia di nuovo la generazione.",
+  officialImageConsentDeclined: "Non hai dato il consenso, quindi questa volta non è stato generato né addebitato nulla.",
 }

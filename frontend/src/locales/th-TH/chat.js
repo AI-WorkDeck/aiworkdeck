@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "เปลี่ยนบัญชี",
   officialImageSwitchDesc: "เปิดหน้าการตั้งค่าเพื่อให้คุณเลือกเอง ตอนนี้ยังไม่มีอะไรเปลี่ยนแปลง",
   officialImagePermitInvalid: "สิทธิ์ใช้ AI อย่างเป็นทางการสำหรับครั้งนี้หมดอายุแล้ว โปรดเริ่มสร้างใหม่อีกครั้ง",
+  officialImageConsentDeclined: "คุณไม่ได้ให้ความยินยอม ครั้งนี้จึงไม่มีการสร้างและไม่มีการเรียกเก็บเงิน",
 }

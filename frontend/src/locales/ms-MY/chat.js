@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Tukar akaun",
   officialImageSwitchDesc: "Membuka Tetapan supaya anda pilih sendiri; tiada apa yang diubah sekarang",
   officialImagePermitInvalid: "Kebenaran sekali guna untuk AI rasmi ini tidak lagi sah. Sila mulakan semula.",
+  officialImageConsentDeclined: "Anda tidak bersetuju, jadi kali ini tiada apa-apa dijana dan tiada caj dikenakan.",
 }

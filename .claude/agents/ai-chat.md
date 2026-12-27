@@ -52,6 +52,9 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
   - 点「用官方一次」才签发一次性许可。点停止、上一轮结束后再发新消息、换账户，都会作废没用掉的许可。等用户回答的卡也登记在 `OfficialImagePermits`（只在内存）：停止（`AgentOrchestrator.setCancelled` → `stopConversation`，没有活动轮次也要调）、切换账户、这一家换密钥或移除、应用重启都会让旧卡作废，要重新问；**发新消息只作废许可，不删卡登记**，因为点按钮本身就是一条新消息。取卡登记和签发许可在同一把锁里（`approveCard`）。上一轮还在跑时发的消息（插话或排队，`RunGuard.drained`）不作废，切换对话也不作废。
   - 没人能点按钮的场合（交办、子任务、ASK）不出卡，照实说这一步没做。
   - 凭许可走官方时，余额检查必须写在 `OfficialImagePermits.runAuthorizedOfficial` 里面，在外面调等于没查。
+  - 官方做图在余额检查**之前**先调 `ChatModelFactory.requireImageConsent`（同样写在官方作用域里）：`ensurePaidAccess` 见到有留在内地的文本模型就放行，并开始查余额、记试用、取密钥，而做图没有内地模型可换。平台上不留记录。
+  - **先问同意，再取许可**：点「用官方 AI 这一次」后，`/api/agent/chat` 先调 `AgentOrchestrator.requireOfficialImageConsent`（只看不取），缺同意就把卡和待执行的调用留住（`holdCardForConsent`）并抛 `cross_border_consent_required`，桌面与加载项出现成的同意卡；同意后前端原样重发同一句回答，才取卡、签发许可、执行一次。`handleUserMessage` 里有同样的兜底。直连生成 PPT 与补缺页同理：`holds` → 问同意 → `consume`，请求带 `consentPrompt: false`，由 `ChatInterface` 自己的对话框问。期限从第一次点起算，**不因等同意而顺延**；过期（`takeExpiredCard`）直接说没有生成、没有扣费，不再问模型；拒绝则不发送、不扣费。同一许可不会用两次。回归 `OfficialImageConsentJoinTest`、`frontend/tests/account/image-consent-and-account-switch.test.mjs`。
+  - 工具在后台被这道闸拦下时发 `account_action_required`（`reason` 原样带出），桌面端由 `useAgentStream` 弹同意框。端到端回归 `OfficialImageConsentFlowsTest`。
 - 自己账户的密钥交给 pptx-service 时带 `no_redirects`，那边不跟随重定向；官方通道与 OpenRouter 自填密钥不带这个字段。
 - 验证：`AgentOrchestratorOwnAccountTest`（真工厂 + 两台假服务器，断言官方收到 0 次）、`AgentOrchestratorOfficialImageTest`、`OfficialImageFlowsTest`、`SubAgentServiceTest`、pptx-service 的 `test_own_account_no_redirects.py`。辅助类 `own/OwnAiRoutingFixture`。
 - 已知口径：请求进行中切换账户时，页脚用量按完成时的账户归属，可能归错；服务器实际扣费不受影响。

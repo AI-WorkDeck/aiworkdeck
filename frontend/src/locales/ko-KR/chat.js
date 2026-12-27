@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "계정 전환",
   officialImageSwitchDesc: "설정을 열어 직접 선택합니다. 지금은 아무것도 변경되지 않습니다",
   officialImagePermitInvalid: "이번 공식 AI 일회성 허가가 만료되었습니다. 다시 생성해 주세요.",
+  officialImageConsentDeclined: "동의하지 않으셔서 이번에는 생성되지 않았고 요금도 부과되지 않았습니다.",
 }

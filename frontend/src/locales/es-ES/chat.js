@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Cambiar de cuenta",
   officialImageSwitchDesc: "Abre Ajustes para que elijas; no se cambiará nada ahora mismo",
   officialImagePermitInvalid: "El permiso puntual para la IA oficial ya no es válido. Vuelve a iniciar la generación.",
+  officialImageConsentDeclined: "No diste tu consentimiento, así que esta vez no se generó nada ni se cobró nada.",
 }

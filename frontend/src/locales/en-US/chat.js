@@ -742,4 +742,5 @@ export default {
   officialImageSwitchLabel: "Switch account",
   officialImageSwitchDesc: "Open Settings so you can choose; nothing changes right now",
   officialImagePermitInvalid: "This one-time Official AI permission is no longer valid. Please start again.",
+  officialImageConsentDeclined: "You did not agree, so nothing was made this time and nothing was charged.",
 }

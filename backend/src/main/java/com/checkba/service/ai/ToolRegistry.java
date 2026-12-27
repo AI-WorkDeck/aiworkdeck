@@ -1767,7 +1767,8 @@ public class ToolRegistry {
             if (accountError.getKind() != com.checkba.service.account.AccountException.Kind.NOT_CONNECTED
                     && accountError.getKind() != com.checkba.service.account.AccountException.Kind.UNAUTHORIZED
                     && !"no_credits".equals(accountError.getReason())
-                    && !"insufficient_credits".equals(accountError.getReason())) return null;
+                    && !"insufficient_credits".equals(accountError.getReason())
+                    && !com.checkba.service.ai.CrossBorderConsentService.REASON.equals(accountError.getReason())) return null;
             payload = com.checkba.service.account.AccountRequired.envelope(accountError);
         } else {
             return null;

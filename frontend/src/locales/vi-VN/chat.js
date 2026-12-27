@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Đổi tài khoản",
   officialImageSwitchDesc: "Mở Cài đặt để bạn tự chọn; hiện tại chưa có gì thay đổi",
   officialImagePermitInvalid: "Giấy phép dùng một lần cho AI chính thức đã hết hiệu lực. Vui lòng tạo lại.",
+  officialImageConsentDeclined: "Bạn chưa đồng ý nên lần này không tạo gì và cũng không tính phí.",
 }

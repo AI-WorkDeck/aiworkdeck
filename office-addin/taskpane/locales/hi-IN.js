@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "सहमत हों और उपयोग करें",
   "modelConsentUseMainland": "मुख्यभूमि मॉडल का उपयोग करें",
   "modelConsentSwitched": "{name} पर बदल दिया गया। सामग्री मुख्यभूमि चीन में रहती है।",
+  "consentCardOutdated": "आपका AI खाता या मॉडल सूची बदल गई है, इसलिए कुछ नहीं किया गया। अब भी ज़रूरत हो तो कृपया फिर से प्रयास करें।",
   "modelConsentOnce": "केवल एक बार पूछा जाता है। इसे खाता मेनू में वापस ले सकते हैं।",
   "consentWithdraw": "सहमति वापस लें"
 }

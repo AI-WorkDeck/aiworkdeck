@@ -626,6 +626,7 @@ export const EN = {
   modelConsentAccept: 'Agree and use',
   modelConsentUseMainland: 'Use a mainland model',
   modelConsentSwitched: 'Switched to {name}. Content stays in mainland China.',
+  consentCardOutdated: 'Your AI account or model list has changed, so nothing was done. Please try again if you still need it.',
   modelConsentOnce: 'Asked only once. You can withdraw this in the account menu.',
   consentWithdraw: 'Withdraw consent',
 }

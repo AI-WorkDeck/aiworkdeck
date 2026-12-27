@@ -248,6 +248,7 @@ password/setup不展示控件。AppSource注册、条款、隐私入口及高级
 - **改律所标准格式规范要改三处**：worker `HOUSE`（frontend/src/zetaoffice/public/office_thread.js）+ 后端 `DocxStyleHelper` + 插件端 `HOUSE`（officeExecutor.js）。三处数值必须逐字一致（正文 12 磅、主标题 16 磅、段后 18 磅、行距 16 磅、首行缩进 24 磅、表格 10 磅）。
 - 修改类命令必须恢复用户原有的修订开关状态（withTracking 的 finally 恢复），别改成常开。
 - **留不下修订痕迹的写入，律师没同意就不许落笔（dev-board#2839）**。判定与回答在 `lib/trackingChoice.js`（按「文档 + 原因」只记在内存里，新对话即收回），两族的 `withTracking` / 表格删行删列 / `set_page_setup` 落笔前调 `requireUntracked(reason)`，没同意就抛错、一个字不写。新增不进修订的 Word 写命令照此办理。
+- **同意卡上的「改用内地模型」先问一次现在用的是谁（dev-board#2863）**：`chatSession.useMainlandModel` 重新取 `/api/ai/models`，`priceDisplay.channel === 'byok'`（自己的 AI 账户或自备 Key）时只收起卡片，不把官方名单里的模型写进去，也不替用户重发。`fetchModels` 因此要带回 `priceDisplay`。同意卡绑定出卡时的渠道与模型清单（`catalogMark`）：渠道或清单一变，旧卡立即作废；「改用内地模型」和「同意并继续」点下去都要先过 `consentStillValid`，再核一次目标模型还在当前清单里。新加的卡片按钮也要走这一道。
   - 命令**当场回绝**，不挂着等律师：后端对一条命令只等 30 秒，超时后再落笔就是改两遍。律师点选后作为下一条消息发出（`ask_user_answer` 格式，编号 `track-` 开头），后端契约没有变化，新旧窗格与后端可以混用。
   - 「只写批注」由 `hostBridge.executeCommand` 把 replace_text / replace_batch / 带锚点的 insert_text 直接变成批注，其余命令回绝。Word 的批注与修订同在 WordApi 1.4，旧 Word 两样都没有，所以那里的第二个选项是「只写在对话里」。
   - 开了修订必须**读回来看**（接口在、文档受限时写了不生效）。步骤名的「（修订）」由 `commandDisplayName(command, tracked)` 按回执加，字典里的命令名不许再写死这两个字。

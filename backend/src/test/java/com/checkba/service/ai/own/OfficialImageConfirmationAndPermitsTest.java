@@ -588,6 +588,37 @@ class OfficialImageConfirmationAndPermitsTest {
     }
 
     @Test
+    void waitingForTheConsentKeepsOneCardForOnePermitAndAddsNoTime() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-26T00:00:00Z"));
+        OfficialImagePermits permits = new OfficialImagePermits(clock, Duration.ofMinutes(10));
+        OfficialImagePermits.Scope scope = OfficialImagePermits.Scope.forImage(1L, 2L, "conv-wait", "deepseek", "k", "p", "1:1", null);
+        permits.registerCard("card", 1L, "conv-wait", "deepseek");
+        permits.registerCard("late", 1L, "conv-wait", "deepseek");
+        permits.holdCardForConsent("card");
+        permits.holdCardForConsent("late");
+        clock.advance(Duration.ofMinutes(8));
+        permits.holdCardForConsent("card");
+        permits.holdCardForConsent("late");
+        assertFalse(permits.cardWaiting("card", 9L, "conv-wait", "deepseek"), "another user's card");
+        assertFalse(permits.takeExpiredCard("card"));
+
+        String[] issued = new String[1];
+        assertTrue(permits.approveCard("card", 1L, "conv-wait", "deepseek", OfficialImagePermits.Action.IMAGE,
+                () -> issued[0] = permits.issue(scope)));
+        assertTrue(permits.holds(issued[0], scope));
+        assertTrue(permits.holds(issued[0], scope), "looking takes nothing");
+        clock.advance(Duration.ofMinutes(2));
+        assertFalse(permits.holds(issued[0], scope), "ends ten minutes after the first press, not after the permit");
+        assertFalse(permits.consume(issued[0], scope));
+
+        assertFalse(permits.approveCard("late", 1L, "conv-wait", "deepseek", OfficialImagePermits.Action.IMAGE,
+                () -> { throw new AssertionError("no permit after the wait has run out"); }));
+        assertTrue(permits.takeExpiredCard("late"));
+        assertFalse(permits.takeExpiredCard("late"));
+        OfficialImageConfirmation.withdrawReplay("conv-wait");
+    }
+
+    @Test
     void folderNormalizationEquatesOnlyRootZeroAndNullAndBindsAliasesAndFrozenDefault() {
         OfficialImagePermits.Scope deckZero = OfficialImagePermits.Scope.forDeck(
                 10L, 20L, "conv-1", "deepseek", "t", 0L, "f", "s", "zh");

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import {
   postChat, postCancel, postOfficeResult, createConversation, fetchConversationHistory,
   fetchConversations, fetchModels, fetchSkills, fetchProjectFiles,
@@ -196,14 +196,39 @@ export const sendFailed = ref(false)
 export const consentRequired = ref(false)
 /** 同意之后接着做刚被拒绝的那件事（发那句话、转写那段录音）；没有就只收卡，用户没写完的草稿不替他发 */
 let afterConsent = null
+/**
+ * 屏上这张卡是对着哪一份清单出的（dev-board#2863）：{ mark: { channel, list }, modelId }。
+ * 之后换了 AI 账户，这张卡连同它要接着做的事一起作废；要换模型的卡，清单变了也作废。
+ */
+let consentCard = null
+function catalogMark(cat = modelCatalog.value) {
+  if (!cat) return null
+  return {
+    channel: cat.priceDisplay?.channel || '',
+    list: JSON.stringify(cat.models.map((m) => [m.id, m.mainland]))
+  }
+}
+function sameCatalog(a, b, listToo = true) {
+  return !a || !b || (a.channel === b.channel && (!listToo || a.list === b.list))
+}
+function closeConsent() {
+  consentRequired.value = false
+  consentModel.value = null
+  consentMainland.value = null
+  afterConsent = null
+  consentCard = null
+}
 export function askConsent(then = null, modelId = '') {
+  const card = !then && consentRequired.value && consentCard
+    ? { ...consentCard } : { mark: catalogMark(), modelId }
+  consentCard = card
   const model = modelId && modelCatalog.value ? modelCatalog.value.models.find((m) => m.id === modelId) : null
   consentModel.value = model || null
   const settings = ctx.settings
   consentMainland.value = null
   if (settings) {
     crossBorderConsent(settings).then((state) => {
-      if (ctx.settings === settings) consentMainland.value = (state && state.mainlandModel) || null
+      if (ctx.settings === settings && consentCard === card) consentMainland.value = (state && state.mainlandModel) || null
     }).catch(() => { /* 没有名单就用原来那套文字 */ })
   }
   // 只是又被拦了一次（比如原来那一轮的下一步）时，别把已经等着的那件事冲掉
@@ -455,8 +480,7 @@ export async function activateSession({ settings, projectId }) {
   ctx.projectId = pid
   const gen = ++generation
 
-  consentRequired.value = false
-  afterConsent = null
+  closeConsent()
   // 换了项目或账户：旧会话的连接与消息一律丢弃
   closeConnection()
   messages.value = []
@@ -549,11 +573,22 @@ export async function syncActiveDocument() {
   return true
 }
 
+/** 拉一次模型清单；等的时候又拉了新的、或换了连接，这份就过时了，返回 undefined */
+let modelLoad = 0
+async function loadModels(settings) {
+  const load = ++modelLoad
+  const { token, serverUrl } = settings
+  const cat = await fetchModels(settings)
+  const now = ctx.settings
+  return load === modelLoad && now && now.token === token && now.serverUrl === serverUrl ? cat : undefined
+}
+
 /** 模型与 skill 清单：与会话无关，按连接配置拉一次；全部静默降级 */
 async function refreshCatalogs() {
   if (!ctx.settings || !isConfigured(ctx.settings)) return
   const settings = ctx.settings
-  fetchModels(settings).then((cat) => {
+  loadModels(settings).then((cat) => {
+    if (cat === undefined) return
     modelCatalog.value = cat
     // 记住的模型已不在清单里（下线/换区）：回落后端默认，别让请求 400
     if (cat && selectedModel.value && !cat.models.some((m) => m.id === selectedModel.value)) {
@@ -593,23 +628,48 @@ export async function pickModel(modelId) {
   if (!mayLeave(modelId)) return chooseModel(modelId)
   const settings = { ...ctx.settings }
   const gen = generation
+  const mark = catalogMark()
   let state = null
   // 查不到就照样出卡：后端那道闸也会拦
   try { state = await crossBorderConsent(settings) } catch (e) { /* 出卡 */ }
-  if (movedOn(gen, settings)) return
+  if (movedOn(gen, settings) || !sameCatalog(mark, catalogMark())) return
   if (state && state.consentAt) return chooseModel(modelId)
   askConsent(() => chooseModel(modelId), modelId)
+}
+
+/** 清单换了（含换成自己的 AI 账户）：对着旧清单出的卡当场收掉 */
+watch(modelCatalog, () => {
+  if (consentCard && !sameCatalog(consentCard.mark, catalogMark(), !!consentCard.modelId)) closeConsent()
+}, { flush: 'sync' })
+
+/**
+ * 点卡片上的按钮时再核对一次：手上的清单可能是换账户之前拉的，所以重新拉；拉不到就用手上的。
+ * modelId 是点了之后要换过去的模型，必须还在当前清单里。对不上就只收卡并说明，不换模型、不发话。
+ */
+async function consentStillValid(modelId) {
+  const card = consentCard
+  if (!card) return false
+  const settings = { ...ctx.settings }
+  const gen = generation
+  const fresh = await loadModels(settings)
+  if (movedOn(gen, settings)) return false
+  if (fresh) modelCatalog.value = fresh
+  if (consentCard === card) {
+    if (!modelId || modelCatalog.value?.models.some((m) => m.id === modelId)) return true
+    closeConsent()
+  }
+  // 等的时候换成了另一张卡：那张卡还等着他看，不说这句
+  if (!consentCard) notice.value = t('consentCardOutdated')
+  return false
 }
 
 /** 「改用内地模型」：换过去，再做刚被拦下的那件事（发那句话） */
 export async function useMainlandModel() {
   const model = consentMainland.value
-  if (!model) return
+  if (!model || !(await consentStillValid(model.id))) return
   chooseModel(model.id)
-  consentRequired.value = false
   const then = consentModel.value ? null : afterConsent
-  afterConsent = null
-  consentModel.value = null
+  closeConsent()
   notice.value = t('modelConsentSwitched', { name: model.name })
   if (then) await then()
 }
@@ -2197,6 +2257,9 @@ export function openModelList() {
 /** 用户点了「同意并继续」：记下同意，再把留在输入框里的那句话发出去。没记上返回 false。 */
 export async function acceptConsent() {
   const gen = generation
+  const card = consentCard
+  // 换了 AI 账户或清单：同意的不再是卡上说的那件事，不记同意也不接着做
+  if (!(await consentStillValid(card && card.modelId))) return true
   try {
     await crossBorderConsent(ctx.settings, 'POST')
   } catch (e) {
@@ -2204,10 +2267,9 @@ export async function acceptConsent() {
     return false
   }
   // 等回包时换了账户或会话：这份同意属于前一个人，不替后一个人发任何东西
-  if (gen !== generation) return true
-  consentRequired.value = false
+  if (gen !== generation || consentCard !== card) return true
   const then = afterConsent
-  afterConsent = null
+  closeConsent()
   if (then) await then()
   return true
 }

@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Account wisselen",
   officialImageSwitchDesc: "Opent Instellingen zodat je zelf kiest; er wordt nu niets gewijzigd",
   officialImagePermitInvalid: "Deze eenmalige toestemming voor de officiële AI is niet meer geldig. Start opnieuw.",
+  officialImageConsentDeclined: "Je hebt geen toestemming gegeven, dus er is deze keer niets gemaakt en niets in rekening gebracht.",
 }

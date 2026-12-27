@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "Akkoord en gebruiken",
   "modelConsentUseMainland": "Vastelandmodel gebruiken",
   "modelConsentSwitched": "Overgeschakeld naar {name}. Inhoud blijft op het Chinese vasteland.",
+  "consentCardOutdated": "Uw AI-account of de modellijst is gewijzigd, dus er is niets uitgevoerd. Probeer het opnieuw als u dit nog nodig hebt.",
   "modelConsentOnce": "Wordt maar één keer gevraagd. Intrekken kan via het accountmenu.",
   "consentWithdraw": "Toestemming intrekken"
 }

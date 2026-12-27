@@ -298,6 +298,9 @@ public class AiAgentController {
         }
         try {
             chatModelFactory.requireConsentForModel(userId, request.getModel());
+            // 用着自己的账户、点了「用官方 AI 这一次」：同意要在收下这条消息之前问，同意后原样重发就能接上
+            agentOrchestrator.requireOfficialImageConsent(request.getConversationId(), request.getProjectId(), userId,
+                    request.getMessage(), request.getAgentMode());
             chatModelFactory.ensurePaidAccess(userId);
         } catch (com.checkba.service.account.AccountException e) {
             // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）。
@@ -686,6 +689,13 @@ public class AiAgentController {
                             request.getFileName(),
                             request.getStyle(),
                             request.getLanguage());
+            // Ask before the permit is taken: after "agree" the same request goes on with the same permit.
+            // Inside the official scope, because outside it the check looks at the user's own account and passes.
+            if (ownWithoutImage && officialImagePermits != null
+                    && officialImagePermits.holds(request.getOfficialPermit(), expected)) {
+                com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                        () -> chatModelFactory.requireImageConsent(userId));
+            }
             boolean consumed = officialImagePermits != null
                     && officialImagePermits.consume(request.getOfficialPermit(), expected);
             if (!ownWithoutImage || !consumed) {
@@ -817,6 +827,13 @@ public class AiAgentController {
                 body.put("provider", providerId);
                 body.put("message", com.checkba.service.ai.own.OfficialImageConfirmation.retryImageRequiredMessage(providerId));
                 return ResponseEntity.status(409).body(body);
+            }
+            // Ask before the permit is taken: after "agree" the same request goes on with the same permit.
+            // Inside the official scope, because outside it the check looks at the user's own account and passes.
+            if (ownWithoutImage && officialImagePermits != null
+                    && officialImagePermits.holds(request.getOfficialPermit(), retryScope)) {
+                com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                        () -> chatModelFactory.requireImageConsent(userId));
             }
             boolean consumed = officialImagePermits != null
                     && officialImagePermits.consume(request.getOfficialPermit(), retryScope);

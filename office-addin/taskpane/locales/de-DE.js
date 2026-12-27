@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "Zustimmen und verwenden",
   "modelConsentUseMainland": "Festland-Modell verwenden",
   "modelConsentSwitched": "Gewechselt zu {name}. Inhalte bleiben in Festlandchina.",
+  "consentCardOutdated": "Ihr KI-Konto oder die Modellliste hat sich geändert, daher wurde nichts ausgeführt. Bitte versuchen Sie es bei Bedarf erneut.",
   "modelConsentOnce": "Wird nur einmal gefragt. Widerruf im Kontomenü.",
   "consentWithdraw": "Einwilligung widerrufen"
 }

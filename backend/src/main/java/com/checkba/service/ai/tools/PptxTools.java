@@ -1117,6 +1117,11 @@ public class PptxTools implements AgentToolComponent {
         AiModelProperties.OpenRouter orConfig = aiModelProperties.getOpenRouter();
         AiModelProperties.Provider provider = chatModelFactory.resolveProvider();
 
+        if (provider == AiModelProperties.Provider.AWD_CLOUD) {
+            // 做图的同意排在最前：不同意时平台那边不查余额、不记试用、不取做图用的密钥（dev-board#2863）
+            chatModelFactory.requireImageConsent(com.checkba.service.ai.PlatformAiUserScope.current());
+        }
+
         // 文本模型与对话使用相同的供应商目录和旧模型迁移规则。
         String textModel = chatModelFactory.resolveEffectiveModelId(modelId);
         String imageModel = PptxServiceClient.IMAGE_MODEL;
@@ -1128,8 +1133,7 @@ public class PptxTools implements AgentToolComponent {
             // BYOK key 等于拿用户的钱去跑，还会掩盖「额度未就绪」这类需要去官网处理的状态。
             chatModelFactory.ensurePaidAccess(com.checkba.service.ai.PlatformAiUserScope.current());
             if (platformAiChannel.isBailian()) {
-                imageModel = "qwen-image-3.0";
-                chatModelFactory.requireConsentForFixedModel(imageModel);
+                imageModel = com.checkba.service.ai.ChatModelFactory.DOMESTIC_IMAGE_MODEL;
             } else {
                 // 国际站：闭源图像模型被 Workspace 拒、旧默认模型没有零留存端点（2026-12-25），按 platform.intl 配置
                 imageModel = chatModelFactory.intlPptImageModel();

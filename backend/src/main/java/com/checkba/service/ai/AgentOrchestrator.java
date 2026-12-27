@@ -4384,7 +4384,21 @@ public class AgentOrchestrator {
             AgentInboxService.Clarification clarification = inboxService == null ? null
                     : inboxService.takeClarification(conversationId, request.getProjectId(), userId, request.getMessage(),
                             request.getActiveContext() == null ? null : request.getActiveContext().getId());
+            requireOfficialImageConsent(conversationId, request.getProjectId(), userId, request.getMessage(), agentMode);
             AgentInboxService.PendingCall pendingCall = takePendingCall(conversationId, projectId, userId, request.getMessage());
+            // 等跨境同意等过了时间：直接说一句，不再问模型（模型不能替这句话改口）
+            if (pendingCall != null && pendingCall.ownAccount() != null && officialImagePermits != null
+                    && officialImageDeclined(pendingCall, request.getMessage(), agentMode) == null
+                    && officialImagePermits.takeExpiredCard(answeredQuestionId(request.getMessage()))) {
+                String notice = OfficialImageConfirmation.consentTimedOutNotice();
+                sendTextDelta(guard, notice);
+                saveAssistantMessage(guard, projectId, userId, notice);
+                markRunState(guard, AgentRunStateService.RunStatus.FINISHED);
+                sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "finished"));
+                closeSse(guard);
+                endRun(guard);
+                return;
+            }
             skillRouter.activateForTurn(conversationId, guard.runId, request.getMessage(),
                     request.getPinnedSkillId(), skillsEffective ? request.getSkillIds() : null);
             if (clarification != null && skillsEffective) {
@@ -8678,6 +8692,28 @@ public class AgentOrchestrator {
         }
         String questionId = answeredQuestionId(message);
         return questionId == null ? null : memoryPendingCalls.remove(conversationId + "|" + questionId);
+    }
+
+    /**
+     * 律师点了「用官方 AI 这一次」而还没给跨境同意：在签发许可之前就抛出同意请求（dev-board#2863）。
+     * 卡片、冻结的参数和账户都留着，同意后同一个回答再发一次就从这里接着走；等待时间从第一次点算起，不顺延。
+     * 不是这种回答、或这张卡已经不算数时什么都不做，由后面照常处理。
+     */
+    public void requireOfficialImageConsent(String conversationId, Long projectId, Long userId, String message, AgentMode mode) {
+        String cardId = AskUserQuestion.isAnswerMessage(message) ? answeredQuestionId(message) : null;
+        if (cardId == null || projectId == null || officialImagePermits == null) return;
+        AgentInboxService.PendingCall pending = inboxService != null
+                ? inboxService.peekPendingCall(conversationId, projectId, userId, message)
+                : memoryPendingCalls.get(conversationId + "|" + cardId);
+        if (pending == null || pending.ownAccount() == null || officialImageDeclined(pending, message, mode) != null
+                || !officialImagePermits.cardWaiting(cardId, userId, conversationId, pending.ownAccount())) return;
+        try {
+            // Inside the official scope: outside it the check looks at the user's own account and passes
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(() -> chatModelFactory.requireImageConsent(userId));
+        } catch (com.checkba.service.account.AccountException e) {
+            if (CrossBorderConsentService.REASON.equals(e.getReason())) officialImagePermits.holdCardForConsent(cardId);
+            throw e;
+        }
     }
 
     private static String answeredQuestionId(String message) {

@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Changer de compte",
   officialImageSwitchDesc: "Ouvre les Paramètres pour vous laisser choisir ; rien n’est modifié pour l’instant",
   officialImagePermitInvalid: "Cette autorisation ponctuelle pour l’IA officielle n’est plus valide. Veuillez relancer la génération.",
+  officialImageConsentDeclined: "Vous n’avez pas donné votre accord : rien n’a été généré cette fois et rien n’a été facturé.",
 }

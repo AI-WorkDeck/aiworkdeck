@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "Concordar e usar",
   "modelConsentUseMainland": "Usar um modelo continental",
   "modelConsentSwitched": "Alterado para {name}. O conteúdo permanece na China continental.",
+  "consentCardOutdated": "Sua conta de IA ou a lista de modelos mudou, então nada foi executado. Tente novamente se ainda precisar.",
   "modelConsentOnce": "Perguntado só uma vez. Você pode retirar no menu da conta.",
   "consentWithdraw": "Retirar o consentimento"
 }

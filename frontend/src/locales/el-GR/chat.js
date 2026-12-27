@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Αλλαγή λογαριασμού",
   officialImageSwitchDesc: "Ανοίγει τις Ρυθμίσεις για να επιλέξετε· τίποτα δεν αλλάζει ακόμη",
   officialImagePermitInvalid: "Η εφάπαξ άδεια για το επίσημο AI δεν ισχύει πλέον. Ξεκινήστε ξανά τη δημιουργία.",
+  officialImageConsentDeclined: "Δεν δώσατε συγκατάθεση, οπότε αυτή τη φορά δεν δημιουργήθηκε τίποτα και δεν χρεώθηκε τίποτα.",
 }

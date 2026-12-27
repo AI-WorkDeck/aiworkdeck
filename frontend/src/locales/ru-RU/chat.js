@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Сменить аккаунт",
   officialImageSwitchDesc: "Откроются Настройки, чтобы вы выбрали сами; сейчас ничего не изменится",
   officialImagePermitInvalid: "Одноразовое разрешение для официального AI больше не действительно. Запустите генерацию заново.",
+  officialImageConsentDeclined: "Вы не дали согласие, поэтому в этот раз ничего не создано и ничего не списано.",
 }

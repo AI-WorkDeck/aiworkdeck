@@ -638,6 +638,7 @@ export const ZH = {
   modelConsentAccept: '同意并使用',
   modelConsentUseMainland: '改用内地模型',
   modelConsentSwitched: '已改用 {name}，内容留在中国内地。',
+  consentCardOutdated: 'AI 账户或模型清单已经变了，这次没有执行。需要的话请重新操作一次。',
   modelConsentOnce: '只问这一次，可在账户菜单中撤回。',
   consentWithdraw: '撤回同意',
 }

@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "동의하고 사용",
   "modelConsentUseMainland": "본토 모델 사용",
   "modelConsentSwitched": "{name}(으)로 변경했습니다. 콘텐츠가 중국 본토에 남습니다.",
+  "consentCardOutdated": "AI 계정 또는 모델 목록이 바뀌어 이번에는 실행하지 않았습니다. 필요하면 다시 시도해 주세요.",
   "modelConsentOnce": "한 번만 묻습니다. 계정 메뉴에서 철회할 수 있습니다.",
   "consentWithdraw": "동의 철회"
 }

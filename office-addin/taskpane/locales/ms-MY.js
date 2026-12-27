@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "Setuju dan gunakan",
   "modelConsentUseMainland": "Guna model tanah besar",
   "modelConsentSwitched": "Ditukar kepada {name}. Kandungan kekal di tanah besar China.",
+  "consentCardOutdated": "Akaun AI atau senarai model anda telah berubah, jadi tiada apa-apa dijalankan. Sila cuba lagi jika masih diperlukan.",
   "modelConsentOnce": "Ditanya sekali sahaja. Boleh ditarik balik di menu akaun.",
   "consentWithdraw": "Tarik balik persetujuan"
 }

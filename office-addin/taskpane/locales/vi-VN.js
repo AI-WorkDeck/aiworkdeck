@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "Đồng ý và dùng",
   "modelConsentUseMainland": "Dùng mô hình đại lục",
   "modelConsentSwitched": "Đã chuyển sang {name}. Nội dung ở lại Trung Quốc đại lục.",
+  "consentCardOutdated": "Tài khoản AI hoặc danh sách mô hình của bạn đã thay đổi nên chưa thực hiện gì. Vui lòng thử lại nếu bạn vẫn cần.",
   "modelConsentOnce": "Chỉ hỏi một lần. Có thể rút lại trong menu tài khoản.",
   "consentWithdraw": "Rút lại sự đồng ý"
 }

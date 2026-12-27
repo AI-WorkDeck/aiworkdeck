@@ -1366,6 +1366,9 @@ export function useAgentStream() {
             if (isCreditsRequired(payload) && currentAssistantBubble.value && !currentAssistantBubble.value.errorNotice) {
                 currentAssistantBubble.value.errorNotice = toUserMessage(payload, { fallbackKey: 'balanceLow' })
             }
+            // 工具跑到一半要用官方模型而还没有跨境同意：弹同意框。只在这里弹——
+            // 发送当场被拒的那条路气泡里已经有同意卡（dev-board#2863）
+            if (payload?.reason === 'cross_border_consent_required') uni.$emit?.('awd:consent-required')
             promptAccountAction(payload)
             return
         }

@@ -75,13 +75,13 @@ class AgentOrchestratorOfficialImageTest {
     private static final String IMAGE_ARGS =
             "{\"requestKey\":\"cover-1\",\"prompt\":\"天平\",\"aspectRatio\":\"16:9\"}";
 
-    private ChatModelFactory chatModelFactory;
+    ChatModelFactory chatModelFactory;
     private ProjectAiMessageService messageService;
-    private ProjectFileService projectFiles;
-    private ToolRegistry toolRegistry;
-    private ImageAssetGenerationRepository imageTasks;
-    private AgentOrchestrator orchestrator;
-    private OwnAiRoutingFixture account;
+    ProjectFileService projectFiles;
+    ToolRegistry toolRegistry;
+    ImageAssetGenerationRepository imageTasks;
+    AgentOrchestrator orchestrator;
+    OwnAiRoutingFixture account;
     private OfficialImagePermits permits;
     private final List<String> cards = new CopyOnWriteArrayList<>();
     private final List<String> errors = new CopyOnWriteArrayList<>();
@@ -91,7 +91,7 @@ class AgentOrchestratorOfficialImageTest {
     private volatile Runnable whileToolRuns = () -> { };
     private int official;
 
-    private static class ScriptModel implements StreamingChatLanguageModel {
+    static class ScriptModel implements StreamingChatLanguageModel {
         private final List<AiMessage> script;
         final AtomicInteger calls = new AtomicInteger();
         volatile List<ChatMessage> lastMessages = List.of();
@@ -228,11 +228,11 @@ class AgentOrchestratorOfficialImageTest {
         return model;
     }
 
-    private ScriptModel ask(String conversationId, String tool, String args) {
+    ScriptModel ask(String conversationId, String tool, String args) {
         return run(conversationId, "做一份股东会 PPT", null, null, call(tool, args), AiMessage.from("好的"));
     }
 
-    private ScriptModel press(String conversationId, String card, String label) {
+    ScriptModel press(String conversationId, String card, String label) {
         return run(conversationId, answer(card, label), null, null, AiMessage.from("好的"));
     }
 
@@ -245,7 +245,7 @@ class AgentOrchestratorOfficialImageTest {
                 + label + "\n</ask_user_answer>";
     }
 
-    private String onlyCard() {
+    String onlyCard() {
         assertEquals(1, cards.size(), cards.toString());
         assertEquals("official_image", JSONUtil.parseObj(cards.get(0)).getStr("confirmKind"));
         assertEquals(List.of(), ran, "nothing runs before the user answers");

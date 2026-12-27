@@ -287,6 +287,18 @@
       </view>
     </view>
 
+    <!-- "Official AI this once" was approved but the cross-border consent is missing: ask here, then send the same request again -->
+    <view v-awd-modal="declineImageConsent" v-if="imageConsentDialog" class="awd-dialog-mask" style="z-index: 3250;" @tap="declineImageConsent">
+      <view class="awd-dialog" role="dialog" aria-modal="true" @tap.stop>
+        <view class="awd-dialog-body">
+          <CrossBorderConsentCard bare @accepted="acceptImageConsent" />
+        </view>
+        <view class="awd-dialog-footer">
+          <button class="awd-btn awd-btn-secondary" @tap="declineImageConsent">{{ $t('onboarding.unlock.consentLater') }}</button>
+        </view>
+      </view>
+    </view>
+
     <!-- Official AI one-time image confirmation modal for retrying missing PPT slides (INTERFACE.md §7.4) -->
     <view
       v-awd-modal="cancelOfficialImageRetry"
@@ -3309,6 +3321,19 @@ export default {
     const pptConfigData = ref(null)
     const pptExportEditable = ref(false)
 
+    // The backend checks the consent before it takes the permit, so the same permit is still good for one use.
+    const imageConsentDialog = ref(null)
+    const acceptImageConsent = () => {
+       const pending = imageConsentDialog.value
+       imageConsentDialog.value = null
+       return pending ? pending.resend() : undefined
+    }
+    const declineImageConsent = () => {
+       const pending = imageConsentDialog.value
+       imageConsentDialog.value = null
+       if (pending) pending.declined()
+    }
+
     const nextPptClientRequestId = () => {
        try {
           if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
@@ -3357,6 +3382,7 @@ export default {
        if (blockUntaggedAfterStop) dropUntaggedPermitAfterStop = true
        if (unmounting) pptComponentUnmounted = true
        if (typeof officialImageRetryDialog !== 'undefined') officialImageRetryDialog.value = null
+       imageConsentDialog.value = null
     }
 
     const beginPptTurn = (clientRequestId, { continuingRun = false } = {}) => {
@@ -3406,6 +3432,10 @@ export default {
        pptConfigData.value = null
        // Optionally notify backend of cancellation? Not strictly needed as AI task handles timeout or just hangs.
        // Ideally we should tell user "Cancelled".
+       pushPptNote(t('chat.pptCancelled'))
+    }
+
+    const pushPptNote = (content) => {
        // 形状必须与 useAgentStream.createAssistantBubble 一致：RootBubble 对
        // thinking.status / processes.length / artifacts.length 都是裸解引用，
        // 少字段就在渲染时抛 TypeError，Vue 3 把这条气泡换成空注释节点——
@@ -3420,7 +3450,7 @@ export default {
           walkthrough: '',
           question: null,
           isStreaming: false,
-          content: t('chat.pptCancelled'),
+          content,
           timestamp: new Date().toLocaleTimeString()
        })
     }
@@ -3441,6 +3471,10 @@ export default {
           conversationId: currentConversationId.value
        }
 
+       await sendPptGeneration(params, hasPermit, epoch)
+    }
+
+    const sendPptGeneration = async (params, hasPermit, epoch) => {
        // 结果可能比这次请求的回执先到（任务还没登记就失败）：那时不能再补一条「开始生成」
        const resultSeqAtStart = pptResultSeq
        try {
@@ -3473,6 +3507,13 @@ export default {
              message: err && err.message,
           })
           if (hasPermit && officialImagePromptEpoch !== epoch) return
+          if (hasPermit && err && err.reason === 'cross_border_consent_required') {
+             imageConsentDialog.value = {
+                resend: () => sendPptGeneration(params, hasPermit, epoch),
+                declined: () => pushPptNote(t('chat.officialImageConsentDeclined')),
+             }
+             return
+          }
           const title = isOfficialPermitInvalid(err)
              ? t('chat.officialImagePermitInvalid')
              : t('chat.pptStartFailed')
@@ -3533,6 +3574,10 @@ export default {
        // Clear immediately so the one-time officialPermit is sent at most once (INTERFACE.md §7.4).
        const epoch = currentOfficialImageEpoch()
        officialImageRetryDialog.value = null
+       await sendOfficialImageRetry(pending, epoch)
+    }
+
+    const sendOfficialImageRetry = async (pending, epoch) => {
        const { msg, retry, officialPermit } = pending
        msg.pptRetry = { ...retry, state: 'running', error: '' }
        try {
@@ -3545,6 +3590,14 @@ export default {
        } catch (err) {
           if (currentOfficialImageEpoch() !== epoch) {
              msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
+          if (err && err.reason === 'cross_border_consent_required') {
+             msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             imageConsentDialog.value = {
+                resend: () => sendOfficialImageRetry(pending, epoch),
+                declined: () => { msg.pptRetry = { ...msg.pptRetry, error: t('chat.officialImageConsentDeclined') } },
+             }
              return
           }
           const message = isOfficialPermitInvalid(err)
@@ -6439,6 +6492,9 @@ export default {
        confirmOfficialImageRetry,
        switchAccountFromOfficialImageRetry,
        cancelOfficialImageRetry,
+       imageConsentDialog,
+       acceptImageConsent,
+       declineImageConsent,
        pptRetryMemo,
        // File Changes Status
        fileChanges,

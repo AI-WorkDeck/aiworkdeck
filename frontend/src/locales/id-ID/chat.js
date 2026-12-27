@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "Ganti akun",
   officialImageSwitchDesc: "Membuka Pengaturan agar Anda memilih sendiri; belum ada yang diubah sekarang",
   officialImagePermitInvalid: "Izin sekali pakai untuk AI resmi sudah tidak berlaku. Silakan mulai lagi.",
+  officialImageConsentDeclined: "Anda tidak menyetujui, jadi kali ini tidak ada yang dibuat dan tidak ada biaya.",
 }

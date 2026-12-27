@@ -570,6 +570,7 @@ export default {
   "modelConsentAccept": "同意して使用",
   "modelConsentUseMainland": "本土のモデルを使用",
   "modelConsentSwitched": "{name} に切り替えました。内容は中国本土にとどまります。",
+  "consentCardOutdated": "AI アカウントまたはモデル一覧が変わったため、今回は実行していません。必要な場合はもう一度操作してください。",
   "modelConsentOnce": "確認は一度だけです。アカウントメニューで撤回できます。",
   "consentWithdraw": "同意を撤回"
 }

@@ -697,4 +697,5 @@ export default {
   officialImageSwitchLabel: "खाता बदलें",
   officialImageSwitchDesc: "चुनने के लिए सेटिंग्स खोलता है; अभी कुछ नहीं बदलेगा",
   officialImagePermitInvalid: "इस बार की आधिकारिक AI अनुमति अब मान्य नहीं रही। कृपया फिर से शुरू करें।",
+  officialImageConsentDeclined: "आपने सहमति नहीं दी, इसलिए इस बार कुछ नहीं बनाया गया और कोई शुल्क नहीं लगा।",
 }

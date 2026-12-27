@@ -401,6 +401,13 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         }
     }
 
+    /** 这条回答对应的挂起调用，只看不取：先问跨境同意，同意之后还是同一个调用（dev-board#2863）。 */
+    public PendingCall peekPendingCall(String conversationId, Long projectId, Long userId, String answer) {
+        String questionId = answeredQuestionId(answer);
+        AgentInboxItem row = questionId == null ? null : awaitingRow(conversationId, projectId, userId, questionId);
+        return row == null ? null : pendingCallOf(row);
+    }
+
     /** 这个编号此刻真的是一张等着确认的卡时，确认之后要执行的工具；模型自己写的、过期的编号为 null。 */
     public String awaitingTool(String conversationId, Long projectId, Long userId, String questionId) {
         if (questionId == null || questionId.isBlank()) return null;

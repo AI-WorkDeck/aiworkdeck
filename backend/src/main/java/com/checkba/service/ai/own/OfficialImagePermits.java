@@ -121,11 +121,20 @@ public class OfficialImagePermits {
     private final Duration ttl;
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
 
-    /** A card the user has not answered yet; providerId is the account named on it. */
-    private record Card(Long userId, String conversationId, String providerId) {
+    /**
+     * A card the user has not answered yet; providerId is the account named on it. {@code deadline} is set once
+     * the user has pressed "official AI, this once" and still has to give the cross-border consent.
+     */
+    private record Card(Long userId, String conversationId, String providerId, Instant deadline) {
         Card {
             conversationId = conversationId == null ? "" : conversationId.trim();
             providerId = providerId == null ? "" : providerId.trim().toLowerCase(Locale.ROOT);
+        }
+
+        boolean belongsTo(Long user, String conversation, String provider) {
+            Card other = new Card(user, conversation, provider, null);
+            return Objects.equals(userId, other.userId) && conversationId.equals(other.conversationId)
+                    && providerId.equals(other.providerId);
         }
     }
 
@@ -188,7 +197,7 @@ public class OfficialImagePermits {
     /** Remembers a card shown to the user; without this record its answer runs nothing. */
     public void registerCard(String cardId, Long userId, String conversationId, String providerId) {
         synchronized (lock) {
-            cards.put(cardId, new Card(userId, conversationId, providerId));
+            cards.put(cardId, new Card(userId, conversationId, providerId, null));
             if (cards.size() > MAX_ENTRIES) {
                 var oldest = cards.keySet().iterator();
                 oldest.next();
@@ -197,16 +206,54 @@ public class OfficialImagePermits {
         }
     }
 
+    /** Whether pressing "official AI, this once" on this card would still run it. Takes nothing. */
+    public boolean cardWaiting(String cardId, Long userId, String conversationId, String providerId) {
+        synchronized (lock) {
+            Card card = cardId == null ? null : cards.get(cardId);
+            return card != null && card.belongsTo(userId, conversationId, providerId) && !expired(card);
+        }
+    }
+
+    /**
+     * The user pressed "official AI, this once" but the cross-border consent is missing: the card waits for that
+     * consent as long as a permit would live, counted from the first press. Pressing again does not add time.
+     */
+    public void holdCardForConsent(String cardId) {
+        synchronized (lock) {
+            cards.computeIfPresent(cardId, (id, c) -> c.deadline() != null ? c
+                    : new Card(c.userId(), c.conversationId(), c.providerId(), clock.instant().plus(ttl)));
+        }
+    }
+
+    /** True (and the card is gone) when the wait for the consent ran out. */
+    public boolean takeExpiredCard(String cardId) {
+        synchronized (lock) {
+            Card card = cardId == null ? null : cards.get(cardId);
+            return card != null && expired(card) && cards.remove(cardId, card);
+        }
+    }
+
+    private boolean expired(Card card) {
+        return card.deadline() != null && !clock.instant().isBefore(card.deadline());
+    }
+
     /**
      * The user answered "official AI, this once": takes the card, then issues its permit and stages the replay.
+     * A permit issued after waiting for the consent ends no later than that wait.
      *
      * @return false when the card has already ended; then {@code issue} is not called
      */
     public boolean approveCard(String cardId, Long userId, String conversationId, String providerId,
                                Action action, Supplier<String> issue) {
         synchronized (lock) {
-            if (cardId == null || !cards.remove(cardId, new Card(userId, conversationId, providerId))) return false;
-            OfficialImageConfirmation.approveReplay(conversationId, action, issue.get());
+            if (!cardWaiting(cardId, userId, conversationId, providerId)) return false;
+            Instant deadline = cards.remove(cardId).deadline();
+            String permitId = issue.get();
+            if (deadline != null) {
+                entries.computeIfPresent(permitId, (id, e) -> deadline.isBefore(e.expiresAt())
+                        ? new Entry(e.scope(), deadline) : e);
+            }
+            OfficialImageConfirmation.approveReplay(conversationId, action, permitId);
             return true;
         }
     }
@@ -275,6 +322,12 @@ public class OfficialImagePermits {
             entries.put(id, new Entry(scope, clock.instant().plus(ttl)));
         }
         return id;
+    }
+
+    /** Whether {@link #consume} would accept this permit right now. Takes nothing. */
+    public boolean holds(String permitId, Scope expected) {
+        Entry entry = permitId == null || permitId.isBlank() ? null : entries.get(permitId);
+        return entry != null && clock.instant().isBefore(entry.expiresAt()) && entry.scope().equals(expected);
     }
 
     /**

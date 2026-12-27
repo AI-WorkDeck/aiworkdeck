@@ -749,4 +749,5 @@ export default {
   officialImageSwitchLabel: "换账户",
   officialImageSwitchDesc: "打开设置，由你来选；现在什么都不会改",
   officialImagePermitInvalid: "这次的官方 AI 许可已失效，请重新发起生成。",
+  officialImageConsentDeclined: "你没有同意，所以这次没有生成，也没有扣费。",
 }
