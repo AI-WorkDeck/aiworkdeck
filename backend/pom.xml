@@ -488,9 +488,9 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <forkNode implementation="org.apache.maven.plugin.surefire.extensions.SurefireForkNodeFactory"/>
-                    <!-- 全量套件跑到末尾常驻约 3.5GB（50+ 个 Spring 测试上下文同时存活）。不写的话堆上限是
-                         机器内存的 1/4：CI 的 16GB runner 只有约 3.9GB，再多一个上下文就 Java heap space
-                         （PR#1519 首次 CI 即如此）。显式给定，本机与 CI 一致。 -->
+                    <!-- 不写的话堆上限是机器内存的 1/4：CI 的 16GB runner 只有约 3.9GB，全量套件不够用
+                         （PR#1519 首次 CI 即如此）。显式给定，本机与 CI 一致。同时存活的 Spring 测试上下文个数由
+                         src/test/resources/spring.properties 限制，已关闭的由 ClosedContextReleaseListener 放手。 -->
                     <!-- 2026-11-28: desktop-profile tests default every data path to ${user.home}/.aiworkdeck; a local run
                          used the owner's real home and refreshed their account against production. Every test JVM gets an
                          isolated home under target/ (TestHomeIsolationTest fails the build without it). -->

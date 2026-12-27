@@ -72,6 +72,28 @@ public class ChatModelFactory {
         return resolveProvider() == AiModelProperties.Provider.AWD_CLOUD && !platformAiChannel.isBailian();
     }
 
+    /** Standard prices for {@code provider.max_price} on the intl channel. Field-injected; null = no cap. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private OpenRouterStandardPrices standardPrices;
+
+    void setStandardPricesForTest(OpenRouterStandardPrices p) { this.standardPrices = p; }
+
+    /**
+     * Intl platform requests to OpenRouter ask for the standard tier and are capped at the model's standard price. Every
+     * other channel is left alone.
+     */
+    private OpenRouterStreamingChatModel atStandardPrice(OpenRouterStreamingChatModel model, String baseUrl,
+                                                        boolean intl) {
+        if (!intl || !acceptsProviderRouting(baseUrl)) return model;
+        return model.withStandardPrices(standardPrices).withStandardTier();
+    }
+
+    /** AI PPT / image-asset model on the intl platform channel (platform.intl.ppt-image-model). */
+    public String intlPptImageModel() {
+        String m = intlProps().getPptImageModel();
+        return m == null || m.isBlank() ? com.checkba.config.PlatformIntlProperties.defaults().getPptImageModel() : m.trim();
+    }
+
     /** Model the intl ToS safety net switches to: the catalogue default (already the intl default after filtering). */
     public String intlDefaultModel() {
         if (platformModelCatalog != null) {
@@ -80,9 +102,34 @@ public class ChatModelFactory {
         return intlProps().getDefaultModel();
     }
 
+    /**
+     * No host the international platform may use serves this model: it is left out of the model lists and never the default
+     * (dev-board#2835). Own key, China site and firm gateway are not affected; neither are internal calls that name a model.
+     * A stored choice of such a model falls back to the site default in chat; a standing assignment keeps the stored id.
+     */
+    public boolean notOffered(String modelId) {
+        return intlProps().isUnserved(modelId) && intlPlatform() && !firmGateway();
+    }
+
+    /** A firm account goes through the website gateway on either site; {@link #intlPlatform()} only looks at the site. */
+    private boolean firmGateway() {
+        try {
+            var connection = platformAiChannel.connection();
+            return connection != null && connection.bailian();
+        } catch (RuntimeException e) {
+            return false; // no account or no key yet: the public list applies
+        }
+    }
+
+    private String offeredOrDefault(String resolved) {
+        return notOffered(resolved) ? platformModelCatalog.current().defaultModel() : resolved;
+    }
+
     public PlatformModelCatalog.Catalog platformCatalog() { return platformModelCatalog.current(); }
+    /** May this model be picked and saved in the settings. */
     public boolean isAvailableModel(String id) {
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);
+        if (notOffered(id)) return false;
         // Existing legal OpenRouter selections remain saveable during domestic migration.
         if (isDomesticPlatform() && AllowedModels.isAllowed(id)) {
             return platformModelCatalog.model(platformModelCatalog.resolve(id)) != null;
@@ -106,7 +153,14 @@ public class ChatModelFactory {
         } while (next != null && stay && !platformModelCatalog.staysInMainland(next) && skip.add(next.toLowerCase(java.util.Locale.ROOT)));
         return next != null && stay && !platformModelCatalog.staysInMainland(next) ? null : next;
     }
+    /** Chat: a saved or picked model this site no longer offers becomes the site default, as in the picker. */
     public SmartModelRouter.RouteDecision adaptPlatformRoute(SmartModelRouter.RouteDecision route, boolean vision) {
+        return adaptPlatformRoute(route, vision, false);
+    }
+
+    /** @param assignmentRun a standing assignment's run: its stored model is never replaced because we do not offer it */
+    public SmartModelRouter.RouteDecision adaptPlatformRoute(SmartModelRouter.RouteDecision route, boolean vision,
+                                                             boolean assignmentRun) {
         if (!usesProviderCatalog()) return route;
         if (route.routed()) {
             // 自动选择只用留在内地的模型；名单为空（阿里云还没确认）时照旧
@@ -123,7 +177,8 @@ public class ChatModelFactory {
             return mainland == null ? chosen : new SmartModelRouter.RouteDecision(chosen.requestedModel(), mainland,
                     platformModelCatalog.model(mainland).name(), chosen.tier(), chosen.reasoningEffort(), true);
         }
-        String resolved = withConsent(platformModelCatalog.resolve(route.effectiveModelId()));
+        String resolved = withConsent(!assignmentRun && notOffered(route.effectiveModelId())
+                ? platformModelCatalog.current().defaultModel() : platformModelCatalog.resolve(route.effectiveModelId()));
         var model = platformModelCatalog.model(resolved);
         return new SmartModelRouter.RouteDecision(route.requestedModel(), resolved, model.name(),
                 route.tier(), route.reasoningEffort(), false);
@@ -319,7 +374,7 @@ public class ChatModelFactory {
      */
     public String resolveDefaultModel() {
         String configured = AllowedModels.canonicalModelId(getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()));
-        return canResolvePlatformCatalog() ? platformModelCatalog.resolve(configured) : configured;
+        return canResolvePlatformCatalog() ? offeredOrDefault(platformModelCatalog.resolve(configured)) : configured;
     }
 
     /**
@@ -763,6 +818,14 @@ public class ChatModelFactory {
         return !bailianWritingReview();
     }
 
+    /**
+     * Due-diligence reference images are not offered on the international platform channel (dev-board#2820; image
+     * quality: #2822). Sent with the checklist, so the client asks the server that would run the job.
+     */
+    public boolean referenceImagesAvailable() {
+        return !intlPlatform();
+    }
+
     private OpenRouterStreamingChatModel createWritingModel(java.time.Duration timeout, boolean automatic, String reviewModel) {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("Writing request deadline expired");
@@ -770,7 +833,8 @@ public class ChatModelFactory {
         long started = System.nanoTime();
         String requestedModel = reviewModel != null ? reviewModel : automatic ? resolveDefaultModel() : validatedAuxModelId();
         if (usesProviderCatalog()) requestedModel = platformModelCatalog.resolve(requestedModel);
-        if (automatic && !isAvailableModel(requestedModel)) {
+        // the platform catalogue was checked just above; the reviewer may be a model the lists leave out (notOffered)
+        if (automatic && !usesProviderCatalog() && !AllowedModels.isAllowed(requestedModel)) {
             throw new com.checkba.exception.FeatureNotConfiguredException("ai-default-model",
                     "当前主模型不在可用模型清单内，请在设置中重新选择；未改用辅助模型");
         }
@@ -792,6 +856,8 @@ public class ChatModelFactory {
                 aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), reviewModel != null ? (AllowedModels.KIMI_K3.getModelId().equals(reviewModel) ? "high" : "low") : automatic ? reasoningEffortFor(target.modelId()) : null,
                 platform && connection.bailian() ? null : forEndpoint(baseUrl, automatic ? providerRoutingFor(target.modelId(), platform)
                         : zdrRoutingFor(target.modelId(), platform)));
+        if (platform && !connection.bailian()) model.withPlatformChannel();
+        atStandardPrice(model, baseUrl, platform && !connection.bailian());
         return platform ? model.withBeforeSend(consentGate(target.modelId())) : model;
     }
 
@@ -821,8 +887,11 @@ public class ChatModelFactory {
         OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId));
         if (routing == null) return null;
         try {
-            return new com.fasterxml.jackson.databind.ObjectMapper()
-                    .readTree(OpenRouterStreamingChatModel.withProviderRouting("{}", routing)).get("provider").toString();
+            String body = OpenRouterStreamingChatModel.withProviderRouting("{}", routing);
+            if (intlPlatform() && standardPrices != null) {
+                body = OpenRouterStreamingChatModel.withMaxPrice(body, standardPrices.ofToday(modelId));
+            }
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(body).get("provider").toString();
         } catch (java.io.IOException | RuntimeException e) {
             throw new IllegalStateException("Cannot build the provider routing for " + modelId, e);
         }
@@ -870,6 +939,54 @@ public class ChatModelFactory {
         return OpenRouterStreamingChatModel.ProviderRouting.intl(base, p.only(modelId), p.ignore());
     }
 
+    /** intl platform requests that must not go out without a host list: throws instead (dev-board#2820). */
+    private OpenRouterStreamingChatModel.ProviderRouting requireIntlRouting(String modelId, String baseUrl) {
+        OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId, true));
+        if (routing == null || routing.only().isEmpty()) {
+            log.warn("Request not sent: no host list for model={} or the endpoint takes no provider settings (platform.intl)", modelId);
+            throw new IllegalStateException("The platform.intl provider settings cannot be applied to " + modelId);
+        }
+        return routing;
+    }
+
+    /**
+     * Body of a request sent with {@link #decisionCredentials} instead of a model from this factory (tool preselection,
+     * due-diligence reference image). International platform channel: the same provider settings as chat, or an
+     * IllegalStateException and nothing is sent. Own keys and the awdai_ gateway: the body as given.
+     */
+    public String withPlatformRouting(String body, String modelId, DecisionCredentials credentials) {
+        if (!credentials.platform() || credentials.apiKey() == null || credentials.apiKey().startsWith("awdai_")) return body;
+        return OpenRouterStreamingChatModel.withProviderRouting(body, requireIntlRouting(modelId, credentials.baseUrl()));
+    }
+
+    /**
+     * Model for feedback triage (our own optimizer process). International platform channel: only a model with a host
+     * list; a partner firm's awdai_ gateway key goes to the gateway as before. Own OpenRouter key: always
+     * data_collection=deny (legal/PRIVACY.md: feedback is not used for training), plus zdr where the
+     * model is known to have a zero-retention host; without these settings nothing is sent. Every other own-key call
+     * is unchanged.
+     */
+    public ChatLanguageModel getFeedbackTriageModel(String modelId) {
+        if (intlPlatform() && !platformConnection().apiKey().startsWith("awdai_"))
+            requireIntlRouting(resolveEffectiveModelId(modelId), aiModelProperties.getOpenRouter().getBaseUrl());
+        ResolvedTarget target = resolveTarget(modelId, true);
+        if (target.channel() != AiModelProperties.Provider.OPENROUTER) return getChatModel(modelId);
+        String id = target.modelId(), apiKey = resolveOpenRouterApiKey(), baseUrl = resolveOpenRouterBaseUrl();
+        requireByokKey(apiKey);
+        if (apiKey.startsWith("awdai_") || !acceptsProviderRouting(baseUrl))
+            throw new IllegalStateException("Feedback triage needs an OpenRouter key and address: data_collection=deny cannot be sent otherwise");
+        OpenRouterStreamingChatModel.ProviderRouting base = zdrRoutingFor(id, false);
+        java.util.List<String> order = base == null ? java.util.List.of() : base.order();   // preferred-providers: zero-retention hosts
+        OpenRouterStreamingChatModel.ProviderRouting routing = new OpenRouterStreamingChatModel.ProviderRouting(null,
+                java.util.List.of(), true, 0, isZdrForced(id) || !intlProps().only(id).isEmpty() || !order.isEmpty(),
+                order, java.util.List.of(), java.util.List.of(), true);
+        recordModelUse(target.channel().name(), id, false);
+        java.time.Duration timeout = aiModelProperties.getOpenRouter().getTimeout();
+        return DsmlSafeChatModel.of(new StreamBackedChatModel(new OpenRouterStreamingChatModel(apiKey, baseUrl, id, timeout,
+                aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(id), routing),
+                timeout, null, BYOK_BACKGROUND_ATTEMPTS), id);
+    }
+
     /**
      * 后台非流式调用（起标题、摘要、记忆、解析……）也带隐私路由：langchain4j 0.36 的 OpenAiChatModel 加不了
      * 请求体字段，名单内模型改走 {@link StreamBackedChatModel}。awdai_ 网关丢弃 provider 偏好、百炼不是 OpenRouter，
@@ -895,7 +1012,8 @@ public class ChatModelFactory {
         if (routing == null) return null;
         OpenRouterStreamingChatModel transport = new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing);
-        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP);   // bailian/awdai_ returned null above
+        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel();   // bailian/awdai_ returned null above
+        atStandardPrice(transport, baseUrl, platform);
         return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts), modelId);
     }
 
@@ -1128,9 +1246,9 @@ public class ChatModelFactory {
     /** Explicit platform consumers also use the site catalogue when the desktop default is BYOK/local. */
     private String resolvePlatformModel(String targetModel, boolean logFallback) {
         if (platformModelCatalog != null && platformAiChannel.availableFor(PlatformAiUserScope.current())) {
-            String requested = "default".equals(targetModel)
-                    ? getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()) : targetModel;
-            return withConsent(platformModelCatalog.resolve(requested));
+            if (!"default".equals(targetModel)) return withConsent(platformModelCatalog.resolve(targetModel));
+            return withConsent(offeredOrDefault(platformModelCatalog.resolve(
+                    getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()))));
         }
         // intl: never send a closed-weight id the region rule denies, even without a catalogue (item 302)
         if (AiRegionPolicy.isClosedWeight(targetModel) && !regionPolicy().allowsPlatform(targetModel)
@@ -1358,12 +1476,12 @@ public class ChatModelFactory {
     }
 
     /**
-     * Q24：国际平台通道（非 awdai_）的非流式模型挂上生成 id 记录器（{@link TurnGenerations#NON_STREAMED}），
+     * Q24：国际平台通道（非 awdai_）的非流式模型挂上生成 id 记录器（{@link TurnGenerations#nonStreamed}），
      * 国内站靠请求头记账，不挂。
      */
     static java.util.List<dev.langchain4j.model.chat.listener.ChatModelListener> turnListeners(String apiKey) {
         return apiKey != null && !apiKey.startsWith("awdai_")
-                ? java.util.List.of(TurnGenerations.NON_STREAMED) : java.util.List.of();
+                ? java.util.List.of(TurnGenerations.nonStreamed(apiKey)) : java.util.List.of();
     }
 
     /** 缓存 key 带密钥指纹：官网撤销重发后指纹变化，旧实例自然作废。 */
@@ -1612,9 +1730,12 @@ public class ChatModelFactory {
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             var model = streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
-            if (model instanceof OpenRouterStreamingChatModel or) or.withBeforeSend(consentGate(modelId));
+            if (model instanceof OpenRouterStreamingChatModel or) {
+                or.withBeforeSend(consentGate(modelId));
+                atStandardPrice(or, baseUrl, !connection.bailian());
+            }
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or
-                    ? or.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP) : model;
+                    ? or.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel() : model;
         });
     }
 

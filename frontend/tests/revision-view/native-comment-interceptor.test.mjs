@@ -10,7 +10,7 @@ const begin = source.indexOf('// ---- Native comment requests')
 const end = source.indexOf('// ---- boot:', begin)
 class UnoAny { constructor(val) { this.val = val } }
 
-function environment({ width = 280, fails = false } = {}) {
+function environment({ width = 280, fails = false, canUndo = null } = {}) {
   const calls = [], events = [], status = [], registrations = [], releases = [], inline = []
   const delegate = {
     dispatch(url, args) { calls.push({ command: url.Complete, args }); inline.push('dispatch ' + url.Complete) },
@@ -27,11 +27,11 @@ function environment({ width = 280, fails = false } = {}) {
     releaseDispatchProviderInterceptor(interceptor) { releases.push(interceptor) },
   }
   const controller = { getFrame: () => frame, getPropertyValue: () => width }
-  const realm = vm.createContext({ ctrl: controller, docSeq: 4,
+  const realm = vm.createContext({ ctrl: controller, docSeq: 4, INFLIGHT: {},
     zetajs: { unoObject: (_interfaces, implementation) => implementation, fromAny: value => value instanceof UnoAny ? value.val : value },
     css: { frame: { XDispatch: 'dispatch', XDispatchProviderInterceptor: 'interceptor', XInterceptorInfo: 'info' } },
     post: (cmd, payload) => events.push({ cmd, ...payload }), log() {}, errStr: e => e.message,
-    xModel: { getUndoManager: () => ({}) },
+    xModel: { getUndoManager: () => (canUndo == null ? {} : { isUndoPossible: () => canUndo }) },
     undoStep: (_um, kind, run) => { inline.push('step ' + kind); run() },
   })
   assert.ok(begin >= 0 && end > begin, 'worker contains the native comment interception seam')
@@ -65,7 +65,8 @@ test('comments with supplied text and unrelated commands retain native dispatch 
   assert.deepEqual(e.calls, [{ command: '.uno:InsertAnnotation', args }, { command: '.uno:Bold', args: [] }])
   assert.deepEqual(e.status, [['add', listener, url], ['remove', listener, url]])
   assert.equal(e.events.length, 0)
-  assert.deepEqual(Array.from(e.registrations[0].getInterceptedURLs()), ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:ExportDirectToPDF', '.uno:ExportToPDF',
+  assert.deepEqual(Array.from(e.registrations[0].getInterceptedURLs()), ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo',
+    '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF',
     '.uno:Quit', '.uno:OpenRemote', '.uno:WebHtml'])
 })
 
@@ -103,6 +104,25 @@ test("Writer's own undo/redo go through the worker's undo step; other commands d
   for (const command of ['.uno:Undo', '.uno:Redo']) e.query(command).dispatch({ Complete: command }, [])
   e.query('.uno:Bold').dispatch({ Complete: '.uno:Bold' }, [])
   assert.deepEqual(e.inline, ['step undo', 'dispatch .uno:Undo', 'step redo', 'dispatch .uno:Redo', 'dispatch .uno:Bold'])
+})
+
+// dev-board#2793: earlier chat suggestions are void once the lawyer takes changes back from the engine's own menu or keys.
+test("Writer's own Undo and Reject Change are reported after the native dispatch; accept, redo and our own commands are not", () => {
+  const e = environment(); e.install()
+  const own = ['.uno:Undo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges']
+  for (const command of [...own, '.uno:Redo', '.uno:AcceptTrackedChange']) e.query(command).dispatch({ Complete: command }, ['arg'])
+  assert.deepEqual(e.calls.map(c => c.command), [...own, '.uno:Redo', '.uno:AcceptTrackedChange'])
+  assert.deepEqual(e.events, own.map(() => ({ cmd: 'undone' })))
+  vm.runInContext("INFLIGHT.r1 = 'resolve_revision'", e.realm)
+  assert.equal(e.query('.uno:RejectTrackedChange'), e.slave.queryDispatch(), 'our own command gets the native dispatch object itself')
+})
+
+test("Writer's own Undo with nothing left to undo is dispatched but not reported", () => {
+  for (const [canUndo, reported] of [[false, 0], [true, 1], [null, 1]]) { // null: the engine cannot tell
+    const e = environment({ canUndo }); e.install()
+    e.query('.uno:Undo').dispatch({ Complete: '.uno:Undo' }, [])
+    assert.deepEqual([e.calls.length, e.events.length], [1, reported], String(canUndo))
+  }
 })
 
 test('without readable review support a cached dispatch checks the current gutter, not the state when the menu was built', () => {

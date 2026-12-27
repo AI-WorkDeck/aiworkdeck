@@ -262,15 +262,22 @@ public class DocumentEditTools implements AgentToolComponent {
                 projectId, parentId, trimmed, fileType, null, null, wpsId, AGENT_USER_ID,
                 ProjectFileService.ConflictPolicy.RENAME);
 
-        java.nio.file.Path projectDataDir = storageResolver.projectRoot(projectId).normalize();
-        java.nio.file.Path targetPath = storageResolver.resolve(file.getFilePath()).normalize();
-        if (!targetPath.startsWith(projectDataDir)) {
-            throw new IllegalArgumentException("非法文件名，路径越出项目目录: " + file.getFilePath());
+        java.nio.file.Path targetPath;
+        try {
+            java.nio.file.Path projectDataDir = storageResolver.projectRoot(projectId).normalize();
+            targetPath = storageResolver.resolve(file.getFilePath()).normalize();
+            if (!targetPath.startsWith(projectDataDir)) {
+                throw new IllegalArgumentException("非法文件名，路径越出项目目录: " + file.getFilePath());
+            }
+            if (targetPath.getParent() != null) {
+                java.nio.file.Files.createDirectories(targetPath.getParent());
+            }
+            writer.write(targetPath);
+        } catch (Exception e) {
+            // 行已建好、内容没写成：别在项目里留一份空模板
+            NewFileFailure.discard(projectFileService, file, AGENT_USER_ID);
+            throw e;
         }
-        if (targetPath.getParent() != null) {
-            java.nio.file.Files.createDirectories(targetPath.getParent());
-        }
-        writer.write(targetPath);
 
         // createFile 建行时还没有字节，大小在这里补回（否则文件树显示 0 字节）
         try {
@@ -281,6 +288,11 @@ public class DocumentEditTools implements AgentToolComponent {
             log.warn("回写新建文件大小失败: fileId={}", file.getId(), e);
         }
         return file;
+    }
+
+    /** 空间不够说清楚；其余原因照旧原样回给模型（不带服务器路径）。 */
+    private static String newFileError(Exception e) {
+        return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + NewFileFailure.detail(e);
     }
 
     /**
@@ -431,7 +443,7 @@ public class DocumentEditTools implements AgentToolComponent {
             return createdHere == null ? message : GeneratedFileLocation.createdResult(file, message);
         } catch (Exception e) {
             log.error("Failed to start doc stream", e);
-            return "Error: " + e.getMessage();
+            return newFileError(e);
         }
     }
 
@@ -848,12 +860,13 @@ public class DocumentEditTools implements AgentToolComponent {
         }
         String name = exportPdfName(fileName, source.getName());
         java.nio.file.Path temp = null;
+        ProjectFile created = null;
         try {
             java.nio.file.Path projectRoot = storageResolver.projectRoot(source.getProjectId());
             java.nio.file.Files.createDirectories(projectRoot);
             temp = projectRoot.resolve(".export-pdf-" + System.nanoTime() + ".pdf");
             java.nio.file.Files.write(temp, bytes);
-            ProjectFile created = projectFileService.createFile(
+            created = projectFileService.createFile(
                     source.getProjectId(), source.getParentId(), name, "pdf",
                     (long) bytes.length, null,
                     "project_" + source.getProjectId() + "_ai_" + System.currentTimeMillis(),
@@ -869,7 +882,10 @@ public class DocumentEditTools implements AgentToolComponent {
                     source.getName(), created.getName(), created.getId(), Math.max(1, bytes.length / 1024)));
         } catch (Exception e) {
             log.error("Failed to save exported pdf: {}", LogSafe.chars(name), e);
-            return "Error: 导出 PDF 失败：保存到项目时出错：" + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            // temp 还在 = 字节没搬进位：刚登记的那一行只有占位内容，一起撤掉
+            if (created != null && temp != null) NewFileFailure.discard(projectFileService, created, AGENT_USER_ID);
+            return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e)
+                    : "Error: 导出 PDF 失败：保存到项目时出错：" + NewFileFailure.detail(e);
         } finally {
             if (temp != null) {
                 try {
@@ -2467,6 +2483,7 @@ public class DocumentEditTools implements AgentToolComponent {
     @ToolMeta(displayName = "新建演示文稿", category = "slides", fileEffect = "ADDED")
     @Tool("新建一个原生可编辑的 16:9 PPTX（含一页空白）并打开；已有 Word 参考文档时也在这里新建。\n"
             + "何时用：用户要做 PPT。slide_* 工具在创建成功前可能不可见，不要等它们出现再建。有参考文档时先看结构和实际渲染（doc_export_pdf 后 pdf_inspect_visual purpose=reference），只有结构化文字不能确定外观。\n"
+            + "内容只用用户给的材料：资料里没有的事实（当事人、各方立场、日期、金额、结论）不要写，推断或计算出的内容在页面上注明。"
             + "内容、背景、格式用 slide_* 原语编排，不需要图像生成服务。指定目标文件夹时先用 doc_list_project_files(foldersOnly=true) 取 ID；已有文件不会被覆盖；省略 parentFolderId 沿用源文档目录，0 表示根目录。")
     public String slide_create_file(
             @P("文件名，可省略 .pptx 后缀") String fileName,
@@ -2491,7 +2508,7 @@ public class DocumentEditTools implements AgentToolComponent {
             return GeneratedFileLocation.createdResult(file, com.checkba.service.LangText.of(
                     "已创建可编辑演示文稿，含1张空白页。打开后先读取页面尺寸，再组合幻灯片工具制作。",
                     "Created an editable presentation with one blank slide. Read its dimensions after opening, then compose it with slide tools."));
-        } catch (Exception e) { return "Error: " + e.getMessage(); }
+        } catch (Exception e) { return newFileError(e); }
     }
 
     @ToolMeta(displayName = "新建表格文件", category = "document", fileEffect = "ADDED")
@@ -2534,7 +2551,7 @@ public class DocumentEditTools implements AgentToolComponent {
                     "请等待编辑器加载完成后，用 sheet_write_cells 写入内容。", file.getId(), file.getName()));
         } catch (Exception e) {
             log.error("Failed to create xlsx file", e);
-            return "Error: " + e.getMessage();
+            return newFileError(e);
         }
     }
 

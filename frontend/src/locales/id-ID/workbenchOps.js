@@ -97,4 +97,6 @@ export default {
     "closeAll": "Tutup semua"
   },
   "rightPaneHint": "Seret tab ke sini, atau klik panel ini lalu buka file dari Penjelajah.",
+  "recordingActiveTipWeb": "Waktu Anda di file dan halaman web dicatat per proyek di server dan disimpan selama 180 hari, siap diimpor sebagai entri waktu. Klik untuk melihat log; untuk menjeda, gunakan tombol rekam di bilah atas.",
+  "recordingDefaultOnBodyWeb": "Waktu di file dan halaman web dicatat per proyek di server dan disimpan selama 180 hari. Anda dapat mengimpornya ke catatan jam kerja pada akhir bulan.",
 }
