@@ -60,9 +60,8 @@ const scope = (line, here) => {
   line.here = here
   if (!here) line.asked = line.text.trim()
 }
+/** 选「所有案件」时不把标成「只用在本案」的几条一并放开：卡上照样标明，律师要改哪条自己点哪条。 */
 const pick = (all) => {
-  // 一条能用到别处的都没有，却选了「所有案件」：说的就是这几条
-  if (all && !props.ask.all && props.ask.lines.every((l) => l.here)) props.ask.lines.filter((l) => !l.fixed).forEach((l) => scope(l, false))
   props.ask.all = all
 }
 </script>

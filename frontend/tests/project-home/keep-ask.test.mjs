@@ -18,9 +18,8 @@ const read = (rel) => readFileSync(new URL('../../src/' + rel, import.meta.url),
 const tick = async () => { for (let i = 0; i < 3; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }
 const run = (source, scope) => new Function(...Object.keys(scope), source)(...Object.values(scope))
 
-function setup(answers, input) {
+function setup(answers, input, storage = {}) {
   const calls = []
-  const storage = {}
   const uni = { getStorageSync: (k) => storage[k], setStorageSync: (k, v) => { storage[k] = v } }
   const api = Object.fromEntries(['requestKeepAsk', 'saveKeepAsk', 'undoKeepAsk'].map((name) => [name, async (...args) => {
     calls.push([name, ...args])
@@ -35,7 +34,7 @@ function setup(answers, input) {
   const streaming = Vue.ref(false)
   const held = []
   const keep = useKeepAsk({ conversationId, projectId: () => project.value, streaming, hold: (add) => { held.push(1); add() }, input: Vue.shallowRef(input) })
-  return { ...keep, conversationId, project, streaming, calls, held, answers }
+  return { ...keep, conversationId, project, streaming, calls, held, answers, storage }
 }
 const TWO = { lines: [{ text: '写函一律用“贵公司”', here: false }, { text: '给青砚的函不写“违约”', here: true, fixed: true }], allMatters: false, saved: [] }
 const names = (calls) => calls.map((c) => c[0])
@@ -109,11 +108,35 @@ test('Not now: the same line is not asked again in this matter, but it is in ano
   assert.deepEqual([...new Set(names(k.calls))], ['requestKeepAsk'])
 })
 
-test('no question, or the question fails: nothing is shown', async () => {
+test('no question shows nothing; a timeout or failure tells the lawyer it was not remembered', async () => {
   const k = setup({ requestKeepAsk: {} })
   await k.finished(); assert.equal(k.ask.value, null)
   k.answers.requestKeepAsk = new Error('timeout')
-  await k.finished(); assert.equal(k.ask.value, null)
+  await k.finished()
+  assert.equal(k.ask.value.state, 'none')
+})
+
+test('leaving for another matter or closing while waiting never saves to the wrong place and says nothing was remembered on return', async () => {
+  let answer
+  const storage = {}
+  const k = setup({ requestKeepAsk: () => new Promise((r) => { answer = r }), saveKeepAsk: { saved: [{ space: 'user' }] } }, null, storage)
+  const asking = k.finished()
+  // Switch to another matter before the 2nd try comes back.
+  k.project.value = 2; k.conversationId.value = 'c2'; await tick()
+  answer({ lines: [TWO.lines[0]], allMatters: true, direct: true })
+  await asking
+  assert.equal(k.ask.value, null, 'nothing shown in the other matter')
+  assert.deepEqual(names(k.calls), ['requestKeepAsk'], 'nothing saved to the other matter or behind the lawyer')
+  // Returning to the original conversation tells the lawyer it was not remembered.
+  k.project.value = 1; k.conversationId.value = 'c1'; await tick()
+  assert.equal(k.ask.value.state, 'none')
+  // Closing the app while waiting: a fresh session opening c1 sees the same notice instead of silent loss.
+  let never
+  k.answers.requestKeepAsk = () => new Promise((r) => { never = r })
+  k.finished()
+  const reopened = setup({ requestKeepAsk: {} }, null, storage)
+  assert.equal(reopened.ask.value.state, 'none')
+  assert.equal(typeof never, 'function')
 })
 
 test('nothing could be kept: one line says so, without a question', async () => {
@@ -239,16 +262,75 @@ test('a line taken for one of this matter: the card says so and one click change
   m.close()
 })
 
-test('the only line was marked: All matters means that line; words changed later are checked again', async () => {
-  const k = setup({ requestKeepAsk: { lines: [MARKED], allMatters: false }, saveKeepAsk: { saved: [{ space: 'user' }] } })
+test('choosing All matters never unlocks marked lines in bulk; each marked line stays visible as this matter until clicked itself', async () => {
+  const SECOND_MARKED = { text: '这家客户不想提“诉讼”，都写成“通过法律途径解决”', here: true, fixed: false }
+  const k = setup({ requestKeepAsk: { lines: [MARKED, SECOND_MARKED], allMatters: false }, saveKeepAsk: { saved: [{ space: 'project' }, { space: 'project' }] } })
   await k.finished()
   const m = mountKeep(k.ask.value); await tick()
   assert.deepEqual(pressed(m.host), [zhChat.keepHere])
-  m.host.querySelectorAll('[aria-pressed]')[1].click(); await tick()
-  assert.equal(m.state.lines[0].here, false)
-  m.state.lines[0].text = '写给胡敏的函前面加上“人民币”'
+  // Clicking the bottom "All matters" toggle must NOT flip either marked line to here=false.
+  m.host.querySelectorAll('.keep-foot [aria-pressed]')[1].click(); await tick()
+  assert.equal(m.state.all, true)
+  assert.deepEqual(m.state.lines.map((l) => l.here), [true, true])
+  assert.deepEqual(pressed(m.host), [zhChat.keepOnlyHere, zhChat.keepOnlyHere, zhChat.keepAll], 'the card shows both lines still stay in this matter')
   await k.save()
-  assert.deepEqual(k.calls.at(-1)[2], { lines: [{ text: '写给胡敏的函前面加上“人民币”', here: false, edited: true }], allMatters: true })
+  assert.deepEqual(k.calls.at(-1)[2], {
+    lines: [
+      { text: MARKED.text, here: true, edited: false },
+      { text: SECOND_MARKED.text, here: true, edited: false },
+    ],
+    allMatters: true,
+  })
+  // Explicitly clicking "All matters" on the first line alone widens only that line; words changed later are checked again.
+  const k2 = setup({ requestKeepAsk: { lines: [MARKED, SECOND_MARKED], allMatters: false }, saveKeepAsk: { saved: [{ space: 'user' }, { space: 'project' }] } })
+  await k2.finished()
+  const m2 = mountKeep(k2.ask.value); await tick()
+  m2.host.querySelectorAll('.keep-foot [aria-pressed]')[1].click(); await tick()
+  m2.host.querySelectorAll('.keep-scope-line')[0].querySelectorAll('button')[1].click(); await tick()
+  assert.deepEqual(m2.state.lines.map((l) => l.here), [false, true])
+  m2.state.lines[0].text = '写给胡敏的函前面加上“人民币”'
+  await k2.save()
+  assert.deepEqual(k2.calls.at(-1)[2], {
+    lines: [
+      { text: '写给胡敏的函前面加上“人民币”', here: false, edited: true },
+      { text: SECOND_MARKED.text, here: true, edited: false },
+    ],
+    allMatters: true,
+  })
+  m.close(); m2.close()
+})
+
+test('clicking All matters on the real card and saving never leaks a marked matter rule into another matter', async () => {
+  const matterA = []
+  const matterB = []
+  const k = setup({
+    requestKeepAsk: {
+      lines: [
+        { text: '我的函里写金额，前面都加上“人民币”，比如人民币 5,000 元', here: true, fixed: false },
+        { text: '这家客户不想提“诉讼”，都写成“通过法律途径解决”', here: true, fixed: false },
+      ],
+      allMatters: false,
+    },
+    saveKeepAsk: () => {
+      const payload = k.calls.at(-1)[2]
+      const saved = payload.lines.map((l, i) => {
+        const scope = payload.allMatters && !l.here ? 'user' : 'project'
+        matterA.push(l.text)
+        if (scope === 'user') matterB.push(l.text)
+        return { space: scope, path: `kept/k${i}.md`, revision: 1 }
+      })
+      return { saved }
+    },
+  })
+  await k.finished()
+  const m = mountKeep(k.ask.value); await tick()
+  // Click the bottom "All matters" button on the real KeepAsk component, then click "Remember".
+  m.host.querySelectorAll('.keep-foot [aria-pressed]')[1].click(); await tick()
+  m.host.querySelector('.keep-save').click(); await tick()
+  assert.deepEqual(m.events, ['save'])
+  await k.save()
+  assert.equal(matterB.length, 0, `leaked to another matter: ${JSON.stringify(matterB)}`)
+  assert.equal(matterA.length, 2)
   m.close()
 })
 
