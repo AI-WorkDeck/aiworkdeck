@@ -91,6 +91,9 @@ metaInfo 追加 `IdleSegments: <开始毫秒>-<结束毫秒>;...`，`PersonalWor
 `isFocused()` + `powerMonitor.getSystemIdleTime()`）。**不许再用宿主 window blur**：编辑器 webview / BrowserView
 获得焦点就会触发。页面 onHide 只 `flushActiveSession()`，不关录制；`/api/activity/history?from&to` 默认本月，
 有范围时上限 5000 并回 `truncated`。回归 `npm run test:work-log`、`UserActivityLogServiceTest`。
+带 `projectId` 的上报只收本人能读的项目（不收的照常回成功），`projectName` 只给本人现在能读的项目；桌面端（`security.local-mode`）
+不看这两条。收藏同口径：`POST /api/projects/{id}/favorites` 要能读该项目（客户成员可以），`/api/favorites/my` 的 `projectName` 读不到时为 null。
+回归 `ProjectScopedRecordsTest`、`DesktopScopedRecordsTest`。
 - 跨窗格双开在 Web 下是**两个独立 iframe**（`tabDragSplit.moveTabTo` 跨窗格复制了 tab 对象，
   左右各有自己的 `tab.url`），与桌面端「一个 BrowserView、`wanted` 计数」不是一回事。
 

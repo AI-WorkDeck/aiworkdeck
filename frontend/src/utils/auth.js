@@ -4,6 +4,7 @@
 // 说明：管理用户登录状态和 sessionId
 
 import { getAppLanguage } from './appLanguage.js'
+import { isDesktopHost } from '../services/host.js'
 
 const SESSION_KEY = 'checkba_session_id'
 const USER_KEY = 'checkba_user'
@@ -91,6 +92,27 @@ export function getCurrentUser() {
     console.error('获取用户信息失败:', e)
     return null
   }
+}
+
+/**
+ * 缓存里的登录用户是不是管理员。isAdmin 由 /api/auth/me 下发（桌面单机=全员管理员；
+ * 云端=仅 admin 账号），username==='admin' 兜底兼容缓存的旧 userInfo（无 isAdmin 字段）。
+ * **读不到用户时按管理员处理**：桌面单机免登下本来就没有会话缓存，按 false 起步会让
+ * 整个「系统」组在首帧消失、默认面板也落空。真值在 AdminPane 的 loadUserInfo() 里覆盖。
+ */
+export function cachedIsAdmin() {
+  const u = getCurrentUser()
+  if (!u) return true
+  return u.isAdmin === true || u.username === 'admin'
+}
+
+/**
+ * 要不要把界面语言写到后端的默认语言（POST /api/app/language）。桌面端写的是本机，恒写；
+ * 服务器上那是全体用户的默认语言，只有管理员写。普通用户自己的语言存在本机浏览器，
+ * 随每个请求的 X-App-Language 头带过去，不靠这一次写入。
+ */
+export function writesDefaultLanguage() {
+  return isDesktopHost() || !!(getSessionId() && getCurrentUser() && cachedIsAdmin())
 }
 
 /**
