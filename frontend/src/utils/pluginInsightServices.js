@@ -34,12 +34,14 @@ export function createPluginInsightServices({ projectId, permissions, isCurrent,
     if (operation === 'prepare') return actions.prepareInsight(docFileId)
     if (operation === 'get') return getDocInsight(projectId(), docFileId)
     const priceAccepted = async services => {
-      if (!await tellPrice(services)) fail('cancelled', 'Request cancelled')
+      const price = await tellPrice(services)
+      if (!price) fail('cancelled', 'Request cancelled')
       checkDocument()
+      return price.payer
     }
     if (operation === 'parse') {
-      await priceAccepted(['law', 'company'])
-      return parseDocInsight(projectId(), docFileId)
+      const payer = await priceAccepted(['law', 'company'])
+      return parseDocInsight(projectId(), docFileId, payer)
     }
     if (operation === 'entity' || operation === 'refreshEntity') {
       const data = unwrap(await getDocInsight(projectId(), docFileId))
@@ -47,8 +49,8 @@ export function createPluginInsightServices({ projectId, permissions, isCurrent,
       const entity = (data?.entities || []).find(row => String(row.id) === String(params.entityId))
       if (!entity) fail('not_found', 'Entity not found in this document')
       if (operation === 'entity') return getDocInsightEntity(projectId(), entity.id)
-      if (['COMPANY', 'LAW', 'CASE'].includes(entity.kind)) await priceAccepted([entity.kind === 'COMPANY' ? 'company' : 'law'])
-      return refreshDocInsightEntity(projectId(), entity.id)
+      const payer = ['COMPANY', 'LAW', 'CASE'].includes(entity.kind) ? await priceAccepted([entity.kind === 'COMPANY' ? 'company' : 'law']) : undefined
+      return refreshDocInsightEntity(projectId(), entity.id, payer)
     }
     if (operation === 'execute') {
       allowed('editor')

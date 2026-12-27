@@ -65,6 +65,8 @@ class PlatformServiceControllerTest {
         PlatformGatewayClient gateway = mock(PlatformGatewayClient.class);
         SiteProfileService site = mock(SiteProfileService.class);
         when(site.currentSite()).thenAnswer(inv -> rows.getOrDefault("test.site", "cn"));
+        when(account.payer()).thenAnswer(inv -> !connected ? ""
+                : rows.getOrDefault("test.site", "cn") + ":" + rows.getOrDefault("test.account", "a") + "#k");
         PlatformServiceController controller = new PlatformServiceController(resolver, settings, account,
                 mock(MachineAccountGuard.class), gateway);
         ReflectionTestUtils.setField(controller, "paidServicePrices",
@@ -475,13 +477,15 @@ class PlatformServiceControllerTest {
 
         Map<String, Object> first = notice(f, false, "pkulaw", "qichacha", "asr");
         assertEquals("cn", first.get("site"));
+        assertEquals("cn:a#k", first.get("payer"));
         assertEquals(List.of("pkulaw"), first.get("ask"), "没开放的不挡；录音转写另有自己的确认");
         assertTrue(first.get("services").toString().contains("60"), first.toString());
 
         assertEquals(true, data(f.controller().agreeToPrice(null,
-                new PlatformServiceController.PriceAgreement("cn", List.of("pkulaw", "nonsense")))).get("agreed"));
+                new PlatformServiceController.PriceAgreement("cn:a#k", List.of("pkulaw", "nonsense")))).get("agreed"));
         clearInvocations(f.gateway());
         assertEquals(List.of(), notice(f, false, "pkulaw").get("ask"));
+        assertEquals("cn:a#k", notice(f, false, "pkulaw").get("payer"), "不问价格时也要说是哪个账户，随后的调用按它核对");
         verify(f.gateway(), never()).getPricing(anyInt());
         assertEquals(List.of("pkulaw"), notice(f, true, "pkulaw").get("ask"), "本来就每次都问的窗口每次都要价格");
         assertFalse(f.rows().keySet().toString().contains("nonsense"));
@@ -504,12 +508,19 @@ class PlatformServiceControllerTest {
     }
 
     @Test
-    @DisplayName("先给价格：看着旧站点的价格点的「继续」不算新站点的同意")
-    void agreementBelongsToTheSiteShown() {
+    @DisplayName("先给价格：看着旧站点、旧账户的价格点的「继续」不算现在这个的同意；认不出账户也不算")
+    void agreementBelongsToTheSiteAndAccountShown() {
         Fixture f = fixture(true, true);
-        f.rows().put("test.site", "intl");
-        assertEquals(false, data(f.controller().agreeToPrice(null,
-                new PlatformServiceController.PriceAgreement("cn", List.of("ocr")))).get("agreed"));
+        for (Map<String, String> now : List.of(Map.of("test.site", "intl"), Map.of("test.site", "cn", "test.account", "b"))) {
+            f.rows().putAll(now);
+            assertEquals(false, data(f.controller().agreeToPrice(null,
+                    new PlatformServiceController.PriceAgreement("cn:a#k", List.of("ocr")))).get("agreed"));
+        }
+        f.rows().put("test.account", "?");
+        for (String nobody : java.util.Arrays.asList("cn:?#k", "", null)) {
+            assertEquals(false, data(f.controller().agreeToPrice(null,
+                    new PlatformServiceController.PriceAgreement(nobody, List.of("ocr")))).get("agreed"));
+        }
         assertFalse(f.rows().keySet().toString().contains("price.agreed"), f.rows().toString());
     }
 

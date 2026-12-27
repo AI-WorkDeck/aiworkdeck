@@ -246,6 +246,17 @@ public class AccountService {
     }
 
     /**
+     * 现在付款的是谁、哪一次连接（dev-board#2827）：{@code <站点>:<账户 id>#<Key 指纹>}。
+     * 没有连接是空串；账户 id 还不知道时 id 写成 {@code ?}。不含 Key。
+     */
+    public synchronized String payer() {
+        String key = currentKeyOrNull();
+        if (key == null) return "";
+        String accountId = currentAccountIdOrNull();
+        return siteProfileService.currentSite() + ":" + (accountId == null ? "?" : accountId) + "#" + fingerprintOf(key);
+    }
+
+    /**
      * 已连接账户在官网侧的展示名；未连接、或官网还没给过名字时返回 null。
      *
      * <p><b>纯本地读，绝不出网</b>，口径同 {@link #currentAccountIdOrNull()}。调用方是

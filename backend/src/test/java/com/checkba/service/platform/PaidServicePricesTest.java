@@ -45,6 +45,11 @@ class PaidServicePricesTest {
         when(settings.get(anyString(), any())).thenAnswer(inv -> rows.getOrDefault(inv.<String>getArgument(0), inv.getArgument(1)));
         doAnswer(inv -> rows.put(inv.getArgument(0), inv.getArgument(1))).when(settings).set(anyString(), any());
         when(account.currentKeyOrNull()).thenReturn("awdk_test");
+        // Key 的写法「账户/第几次登录」：同一个账户重新登录，账户 id 不变、Key 变
+        when(account.payer()).thenAnswer(inv -> {
+            String key = account.currentKeyOrNull();
+            return key == null ? "" : site.currentSite() + ":" + key.split("/")[0] + "#" + key;
+        });
         when(site.currentSite()).thenReturn("cn");
         answers(PRICES);
     }
@@ -158,11 +163,100 @@ class PaidServicePricesTest {
         mine.setUserConnections(own);
         assertEquals(Set.of("qichacha", "ocr"), mine.toAsk(all, 7L));
 
-        prices().agree("cn", "pkulaw");
+        prices().agree(prices().payer(), "pkulaw");
         assertEquals(Set.of("qichacha", "ocr"), prices().toAsk(all, 7L));
         when(site.currentSite()).thenReturn("intl");
         assertEquals(all, prices().toAsk(all, 7L), "换了站点价格不同，另问一次");
         when(account.currentKeyOrNull()).thenReturn(null);
         assertEquals(Set.of(), prices().toAsk(all, 7L));
+    }
+
+    @Test
+    @DisplayName("Review: consent given for account A must not apply to account B on the same site")
+    void reviewAccountSwitchMustNotInheritConsent() {
+        PaidServicePrices p = prices();
+        p.agree(p.payer(), "pkulaw");
+        when(account.currentKeyOrNull()).thenReturn("mock-account-B");
+        assertEquals(Set.of("pkulaw"), p.toAsk(Set.of("pkulaw"), 7L));
+    }
+
+    @Test
+    @DisplayName("换走再换回：B 没同意过要问，换回 A（重新登录，Key 变了）不用再问；早先只按站点记的不算")
+    void agreementFollowsTheAccount() {
+        PaidServicePrices p = prices();
+        Set<String> law = Set.of("pkulaw");
+        rows.put("price.agreed.cn.pkulaw", "true");
+        assertEquals(law, p.toAsk(law, 7L), "旧记录不知道是哪个账户点的");
+        when(account.currentKeyOrNull()).thenReturn("a/1");
+        p.agree(p.payer(), "pkulaw");
+        when(account.currentKeyOrNull()).thenReturn("b/1");
+        assertEquals(law, p.toAsk(law, 7L));
+        when(account.currentKeyOrNull()).thenReturn("a/2");
+        assertEquals(Set.of(), p.toAsk(law, 7L));
+        assertFalse(rows.toString().contains("a/1"), "Key 不写进设置");
+    }
+
+    @Test
+    @DisplayName("认不出是哪个账户：不记同意、不给价格；查价时把账户 id 补上就给价格")
+    void unknownAccountNeverAgrees() {
+        String unknown = "cn:?#awdk_test";
+        doReturn(unknown).when(account).payer();
+        PaidServicePrices p = prices();
+        p.agree(unknown, "pkulaw");
+        p.agree("", "pkulaw");
+        p.agree(null, "pkulaw");
+        assertEquals(Map.of(), rows);
+        assertEquals(Set.of("pkulaw"), p.toAsk(Set.of("pkulaw"), 7L));
+        var quote = p.lookUp();
+        assertNull(p.priceText(quote, "pkulaw"));
+        assertTrue(quote.charges("pkulaw"), "当作还不知道价格，先不调用");
+
+        doAnswer(inv -> {
+            doReturn("cn:a#awdk_test").when(account).payer();
+            return Map.of();
+        }).when(account).profileIdentity();
+        quote = p.lookUp();
+        assertEquals("cn:a#awdk_test", quote.payer());
+        assertNotNull(p.priceText(quote, "pkulaw"));
+    }
+
+    @Test
+    @DisplayName("查价期间换了账户：不给价格")
+    void noPriceWhenTheAccountChangesMeanwhile() throws Exception {
+        doAnswer(inv -> {
+            when(account.currentKeyOrNull()).thenReturn("b");
+            return new ObjectMapper().readTree(PRICES);
+        }).when(gateway).getPricing(anyInt());
+        PaidServicePrices p = prices();
+        assertNull(p.priceText(p.lookUp(), "pkulaw"));
+    }
+
+    @Test
+    @DisplayName("按钮花余额：账户还是看价格时那个才执行，执行期间带着它；换了不执行；没带来就一分不许花；没有平台代采的部署照旧")
+    void spendIsBoundToTheAccountThatSawThePrice() {
+        PaidServicePrices p = prices();
+        String seen = p.payer();
+        assertEquals(seen, p.spend(seen, PaidCallScope::payer));
+        assertNull(PaidCallScope.payer(), "执行完就放下");
+        assertEquals("", p.spend(null, PaidCallScope::payer));
+        when(account.currentKeyOrNull()).thenReturn("b");
+        assertThrows(GatewayException.class, () -> p.spend(seen, () -> fail("must not run")));
+        assertNull(prices(false).spend(null, PaidCallScope::payer));
+    }
+
+    @Test
+    @DisplayName("换线程执行时，付款账户跟着走（含 PlatformAiUserScope.wrap）")
+    void thePayerFollowsTheWorkToAnotherThread() throws Exception {
+        List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        PaidCallScope.call("cn:a#1", () -> {
+            for (Runnable task : List.<Runnable>of(PaidCallScope.wrap(() -> seen.add(PaidCallScope.payer())),
+                    com.checkba.service.ai.PlatformAiUserScope.wrap((Runnable) () -> seen.add(PaidCallScope.payer())))) {
+                Thread t = new Thread(task);
+                t.start();
+                try { t.join(); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            }
+            return null;
+        });
+        assertEquals(List.of("cn:a#1", "cn:a#1"), seen);
     }
 }

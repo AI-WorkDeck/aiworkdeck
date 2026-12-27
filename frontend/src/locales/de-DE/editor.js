@@ -986,7 +986,7 @@ export default {
     "aiBusy": "KI-Prüfung läuft",
     "aiOffState": "KI-Prüfung ist ausgeschaltet (Regelprüfungen laufen weiter)",
     "blocked": {
-      "DEEP_QUOTA": "KI-Prüfung pausiert: Das Guthaben des Kontos ist aufgebraucht",
+      "DEEP_QUOTA": "KI-Prüfung pausiert: Das Kontoguthaben reicht nicht aus",
       "DEEP_RATE_LIMITED": "KI-Prüfung pausiert: Der Modelldienst begrenzt die Anfragerate",
       "DEEP_MODEL_UNAVAILABLE": "KI-Prüfung pausiert: Das Hilfsmodell ist nicht verfügbar",
       "DEEP_REGION": "KI-Prüfung pausiert: Der Anbieter hat diese Netzwerkregion abgelehnt",

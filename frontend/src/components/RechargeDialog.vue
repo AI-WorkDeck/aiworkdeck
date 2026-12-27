@@ -315,6 +315,9 @@ export default {
         // or start polling behind a closed dialog (same guard as ProSubscribeDialog / PluginSubscribeDialog).
         // Opened again, another site or account meanwhile: this order belongs to the one before.
         if (!current()) return
+        // 图画出来要等：每次等完都要还是这一次打开、这个账户、这张订单
+        this._order = res
+        const mine = () => current() && this._order === res
         this.amountCents = (res && res.amount) || cents
         this.outTradeNo = (res && res.outTradeNo) || ''
         if (res && res.present === 'redirect' && res.redirectUrl) {
@@ -325,14 +328,17 @@ export default {
           // qrCode（已是 dataURL 图片），有现成图片就直接用
           const qrCode = res && res.qrCode
           const codeUrl = res && res.codeUrl
+          let picture = ''
           if (qrCode && String(qrCode).startsWith('data:')) {
-            this.qrDataUrl = qrCode
+            picture = qrCode
           } else if (codeUrl || qrCode) {
             // qrcode 库懒加载（照 PersonalSettingsPanel TOTP 的用法），主包不背这个体积
             const QRCode = (await import('qrcode')).default
-            this.qrDataUrl = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
+            if (!mine()) return
+            picture = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
           }
-          if (!current()) return
+          if (!mine()) return
+          this.qrDataUrl = picture
           this.step = 'qrcode'
         }
         if (this.outTradeNo) this.startPolling()
@@ -349,14 +355,14 @@ export default {
       this._pollTimer = setInterval(() => this.pollOnce(), POLL_INTERVAL_MS)
     },
     async pollOnce() {
-      const current = this.askedNow()
+      const asked = this.outTradeNo, still = this.askedNow(), current = () => still() && asked === this.outTradeNo
       if (Date.now() - this._pollStartedAt > POLL_MAX_MS) {
         this.stopPolling()
         this.pollTimedOut = true
         return
       }
       try {
-        const res = await getRechargeStatus(this.outTradeNo)
+        const res = await getRechargeStatus(asked)
         if (!current()) return
         const order = res && res.order
         if (order && order.status === 'paid') {

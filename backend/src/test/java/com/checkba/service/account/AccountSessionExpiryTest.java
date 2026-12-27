@@ -279,4 +279,23 @@ class AccountSessionExpiryTest {
         assertThrows(RuntimeException.class, () -> client.postJson("/api/gateway/asr/ticket", Map.of(), false, 10));
         assertExpired(service);
     }
+
+    /** 付款的是谁（dev-board#2827）：站点、账户、哪一次连接；不含 Key。 */
+    @Test void payerNamesTheAccountAndTheConnection() {
+        Transport transport = new Transport();
+        AccountService service = new AccountService(site, directory.toString(), transport, null);
+        assertEquals("", service.payer());
+        service.connect(KEY);
+        String first = service.payer();
+        assertTrue(first.startsWith("cn:synthetic-account#"), first);
+        assertFalse(first.contains(KEY));
+        service.connect(NEW_KEY);
+        assertNotEquals(first, service.payer());
+        assertTrue(service.payer().startsWith("cn:synthetic-account#"));
+        transport.reply = new AccountTransport.Reply(200, "{\"displayName\":\"Test\"}");
+        service.connect(KEY);
+        assertTrue(service.payer().startsWith("cn:?#"), service.payer());
+        service.disconnect();
+        assertEquals("", service.payer());
+    }
 }

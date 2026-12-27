@@ -224,7 +224,8 @@ export const ocrActionMethods = {
       const imageData = this.ocrImageDataUrl // Cache data
       // Close overlay immediately
       this.closeOcrOverlay()
-      if (!await tellPrice(['ocr'])) return
+      const price = await tellPrice(['ocr'])
+      if (!price) return
 
       this.ocrLoading = true // Should I use global loading? closeOcrOverlay resets ocrLoading.
       // Resetting ocrLoading via closeOcrOverlay is correct?
@@ -234,7 +235,7 @@ export const ocrActionMethods = {
       uni.showLoading({ title: this.$t('workbenchOps.recognizing') })
 
       try {
-        const res = await ocrRecognize(imageData)
+        const res = await ocrRecognize(imageData, price.payer)
         const text = (res?.data?.text || '').trim()
         if (text) {
           // Auto copy

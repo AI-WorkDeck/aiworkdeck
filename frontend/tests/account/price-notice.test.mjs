@@ -6,6 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { createWritingAssistanceHost } from '../../src/composables/writingAssistanceHost.js'
 import { createPriceNotice, createCardPrice } from '../../src/utils/priceNotice.js'
 
 const read = (path) => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8')
@@ -17,7 +18,7 @@ const ROWS = [
   { service: 'qichacha', op: '*', cents: 30 }, { service: 'qichacha', op: 'eci_info', cents: 100 },
   { service: 'ocr', op: 'recognize', cents: 9 },
 ]
-const priced = (ask, site = 'cn') => ({ site, ask, services: ROWS.filter((r) => ask.includes(r.service)) })
+const priced = (ask, site = 'cn', payer = `${site}:a#1`) => ({ site, payer, ask, services: ROWS.filter((r) => ask.includes(r.service)) })
 
 /** 一个会记住「继续」的假后端；log 是用户看到和发生的事，按先后 */
 function fixture(over = {}) {
@@ -39,13 +40,13 @@ function fixture(over = {}) {
 
 test('the first use names the price of each service and asks; after Continue it does not ask again', async () => {
   const f = fixture()
-  assert.equal(await f.tellPrice(['law', 'company']), true)
+  assert.deepEqual(await f.tellPrice(['law', 'company']), { payer: 'cn:a#1' })
   assert.deepEqual(f.dialogs, [{
     title: 'prices.listTitle', content: 'prices.law  prices.perCall(¥0.6)\nprices.company  prices.perCall(prices.from(¥0.3))',
     showCancel: true, confirmText: 'prices.go', cancelText: 'prices.notNow',
   }])
   assert.deepEqual([...f.agreed], ['pkulaw', 'qichacha'])
-  assert.equal(await f.tellPrice(['law']), true)
+  assert.deepEqual(await f.tellPrice(['law']), { payer: 'cn:a#1' })
   assert.equal(f.dialogs.length, 1)
 })
 
@@ -58,8 +59,8 @@ test('Not now spends nothing and is asked again next time', async () => {
 })
 
 test('nothing to ask: go on without a window', async () => {
-  const f = fixture({ getNotice: async () => ({ site: '', ask: [], services: [] }) })
-  assert.equal(await f.tellPrice(['law']), true)
+  const f = fixture({ getNotice: async () => ({ site: '', payer: 'cn:a#1', ask: [], services: [] }) })
+  assert.deepEqual(await f.tellPrice(['law']), { payer: 'cn:a#1' })
   assert.equal(await f.priceLines(['law']), '')
   assert.equal(f.dialogs.length, 0)
 })
@@ -83,17 +84,27 @@ for (const [name, getNotice] of [
 test('Try again asks once more and then shows the price', async () => {
   let asked = 0
   const f = fixture({ getNotice: async (services) => ++asked === 1 ? { site: 'cn', ask: services, services: [] } : priced(services) })
-  assert.equal(await f.tellPrice(['law']), true)
+  assert.deepEqual(await f.tellPrice(['law']), { payer: 'cn:a#1' })
   assert.deepEqual(f.dialogs.map((d) => d.content), ['prices.unavailable', 'prices.law  prices.perCall(¥0.6)'])
 })
 
-test('a price seen for one site is no yes for the other site', async () => {
+test('a price seen for one site or account is no yes for another', async () => {
+  for (const next of ['cn:b#2', 'cn:a#2']) {
+    let payer = 'cn:a#1'
+    const said = [], f = fixture({
+      getNotice: async (services) => priced(services, 'cn', payer),
+      agree: async (seen) => { said.push(seen); payer = next; return { agreed: seen === next } },
+    })
+    assert.deepEqual(await f.tellPrice(['law']), { payer: next })
+    assert.deepEqual(said, ['cn:a#1', next])
+    assert.equal(f.dialogs.length, 2)
+  }
   let site = 'cn'
   const f = fixture({
     getNotice: async (services) => priced(services, site),
-    agree: async (seen) => { const same = seen === site || site === 'done'; site = 'intl'; return { agreed: same && seen === 'intl' } },
+    agree: async (seen) => { site = 'intl'; return { agreed: seen === 'intl:a#1' } },
   })
-  assert.equal(await f.tellPrice(['law']), true)
+  assert.deepEqual(await f.tellPrice(['law']), { payer: 'intl:a#1' })
   assert.deepEqual(f.dialogs.map((d) => d.content), ['prices.law  prices.perCall(¥0.6)', 'prices.law  prices.perCall($0.60)\nprices.rounded'])
 })
 
@@ -101,7 +112,7 @@ test('a line for windows that already ask, also when the service was agreed to b
   const f = fixture()
   await f.tellPrice(['ocr'])
   assert.equal(await f.priceLines(['ocr']), 'prices.ocr  prices.perPage(¥0.09)')
-  assert.equal(await f.knownPriceLines(['ocr']), 'prices.ocr  prices.perPage(¥0.09)')
+  assert.deepEqual(await f.knownPriceLines(['ocr']), { text: 'prices.ocr  prices.perPage(¥0.09)', payer: 'cn:a#1' })
   assert.equal(f.dialogs.length, 1)
 })
 
@@ -110,7 +121,7 @@ test('a window that already asks does not open without its price', async () => {
   const getNotice = async (services) => ++asked < 3 ? { site: 'cn', ask: services, services: [] } : priced(services)
   assert.equal(await fixture({ getNotice, answers: [false] }).knownPriceLines(['ocr']), null)
   const f = fixture({ getNotice })
-  assert.equal(await f.knownPriceLines(['ocr']), 'prices.ocr  prices.perPage(¥0.09)')
+  assert.deepEqual(await f.knownPriceLines(['ocr']), { text: 'prices.ocr  prices.perPage(¥0.09)', payer: 'cn:a#1' })
   assert.deepEqual(f.dialogs.map((d) => d.confirmText), ['prices.retry'])
 })
 
@@ -125,24 +136,32 @@ function methodsOf(path, deps, pick) {
   const body = script.replace(/^import [\s\S]*?from .*$/gm, '').replace(/^export default/m, 'return').replace(/^export /gm, '')
   return new Function(...names, 'uni', body + (pick ? `\nreturn ${pick}` : ''))(...names.map((n) => deps[n]), deps.uni)
 }
+const editorHost = (f) => createWritingAssistanceHost({ projectId: 1, fileId: 2, userId: 3, execute: async () => ({}), send() {}, writable: true, language: 'zh-CN',
+  storage: { getItem: () => null, setItem() {} }, translate: (k) => k, tellPrice: f.tellPrice,
+  api: { list: async () => ({ items: [] }), lookup: async (id, data) => { f.log.push('call'); f.payer = data.payer; return {} } } })
 const uni = { showLoading() {}, hideLoading() {}, showToast() {} }
 
 const ENTRIES = {
+  'look up a selection in the editor': { price: /prices\.law .*¥0\.6/, async start(f) {
+    const host = editorHost(f)
+    await host.handle({ type: 'writing-request', id: 1, session: host.session, action: 'lookup', data: { kind: 'LAW', text: '民法典' } })
+    host.destroy()
+  } },
   'check online': { price: /prices\.law .*¥0\.6[\s\S]*prices\.company .*¥0\.3/, start(f) {
-    const { methods } = methodsOf('components/InsightPane.vue', { tellPrice: f.tellPrice, parseDocInsight: async () => f.log.push('call') })
+    const { methods } = methodsOf('components/InsightPane.vue', { tellPrice: f.tellPrice, parseDocInsight: async (...args) => { f.log.push('call'); f.payer = args[2] } })
     return methods[Object.keys(methods).find((name) => String(methods[name]).includes('parseDocInsight('))]
       .call({ pid: 1, did: 2, canWrite: true, canParse: true, prepareDocument: async () => true, load: async () => {}, $t: (k) => k, $emit() {} })
   } },
   'look up one law again': { price: /prices\.law .*¥0\.6/, start: (f) => refresh(f, 'LAW') },
   'look up one company again': { price: /prices\.company .*¥0\.3/, start: (f) => refresh(f, 'COMPANY') },
   'recognise a screenshot': { price: /prices\.ocr .*¥0\.09/, start(f) {
-    const methods = methodsOf('pages/project-overview/ocrActions.js', { tellPrice: f.tellPrice, ocrRecognize: async () => { f.log.push('call'); return {} }, uni }, 'ocrActionMethods')
+    const methods = methodsOf('pages/project-overview/ocrActions.js', { tellPrice: f.tellPrice, ocrRecognize: async (...args) => { f.log.push('call'); f.payer = args[1]; return {} }, uni }, 'ocrActionMethods')
     return methods.ocrDoRecognize.call({ ocrImageDataUrl: 'data:x', closeOcrOverlay() {}, $t: (k) => k })
   } },
 }
 const pane = (over) => ({ pid: 1, did: 2, canWrite: true, entities: [], details: {}, detailLoading: {}, detailErr: {}, $t: (k) => k, ...over })
 function refresh(f, kind, vm = pane()) {
-  const { methods } = methodsOf('components/InsightPane.vue', { tellPrice: f.tellPrice, unwrap: (v) => v, refreshDocInsightEntity: async () => { f.log.push('call'); return {} } })
+  const { methods } = methodsOf('components/InsightPane.vue', { tellPrice: f.tellPrice, unwrap: (v) => v, refreshDocInsightEntity: async (...args) => { f.log.push('call'); f.payer = args[2]; return {} } })
   return methods.refreshEntity.call(vm, { id: 5, kind })
 }
 
@@ -152,6 +171,7 @@ for (const [name, entry] of Object.entries(ENTRIES)) {
     await entry.start(f)
     assert.deepEqual(f.log, ['dialog', 'call'])
     assert.match(f.dialogs[0].content, entry.price)
+    assert.equal(f.payer, 'cn:a#1', 'the call names the account that saw the price')
   })
   test(`${name}: Not now, no price or a slow price means no call`, async () => {
     for (const over of [
@@ -247,10 +267,24 @@ test('the price of a card: loading, then the answer; an answer for the card befo
   assert.deepEqual(seen, [loading, loading, { state: 'unknown', text: '' }, loading, { state: 'ready', text: 'new' }, loading])
 })
 
+test('another account came while a card was open: the click does not count, the price is asked again', async () => {
+  let account = 1, asked = 0
+  const price = createCardPrice(async () => { asked++; return '¥0.09' }, () => {}, () => account)
+  await price.load()
+  assert.equal(price.current(), true)
+  account = 2
+  assert.equal(price.current(), false)
+  await settle()
+  assert.equal(asked, 2)
+  assert.equal(price.current(), true)
+})
+
 test('the chat gives both cards their price and asks again on Try again', () => {
   const chat = read('components/ChatInterface.vue')
   assert.equal(chat.split(':price="ocrPrice" @retry-price="cardPrice.load"').length - 1, 2)
   assert.match(chat, /createCardPrice\(\(\) => priceLines\(\['ocr'\]\)/)
+  assert.match(chat, /createCardPrice\([^\n]*getCloudAccountGeneration\)/)
+  assert.equal(chat.split('cardPrice.current()').length - 1, 2, 'both cards check the account on a click')
   assert.doesNotMatch(chat, /tool_started/, 'the price of a tool is asked by the backend, before the call')
 })
 

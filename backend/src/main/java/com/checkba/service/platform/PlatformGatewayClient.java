@@ -80,6 +80,7 @@ public class PlatformGatewayClient {
         String key = connection.key();
         if (key == null) throw new GatewayException(GatewayException.Kind.NOT_CONNECTED,
                 LangText.of("请登录 AI WorkDeck 账户后使用此功能", "Sign in to your AI WorkDeck account to use this feature"));
+        requirePayer(connection);
         long requestVersion = connection.generation();
         String body;
         try {
@@ -151,7 +152,22 @@ public class PlatformGatewayClient {
     }
 
     private void requireCurrent(AccountService.ConnectionSnapshot connection) {
-        if (!accountService.isCurrentConnection(connection)) throw new GatewayException(GatewayException.Kind.BAD_REQUEST,
+        if (!accountService.isCurrentConnection(connection)) throw accountChanged();
+    }
+
+    /**
+     * 用户按某个账户的价格点了「继续」（{@link PaidCallScope}）：要发出去的这个连接必须就是它的，否则不发。
+     * 先取连接、再认账户、最后确认连接没变：认出来的账户才一定是这个连接的。
+     */
+    private void requirePayer(AccountService.ConnectionSnapshot connection) {
+        String payer = PaidCallScope.payer();
+        if (payer == null) return;
+        if (!PaidServicePrices.known(payer) || !payer.equals(accountService.payer())) throw accountChanged();
+        requireCurrent(connection);
+    }
+
+    static GatewayException accountChanged() {
+        return new GatewayException(GatewayException.Kind.BAD_REQUEST,
                 LangText.of("账户已变化，请重试", "Account changed; please try again"));
     }
 

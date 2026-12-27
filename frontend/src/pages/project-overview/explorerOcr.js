@@ -44,7 +44,7 @@ export default {
           try { await host.services.ensure(name) } catch (e) { /* not installed or failed to start */ }
         }
       }
-      let batch
+      let batch, payer // 用户看价格时的付款账户，随每个文件带给后端
       try {
         batch = await runOcrBatch({
           items,
@@ -52,6 +52,7 @@ export default {
           recognize: async (item, { consentVersion, name, route }) => {
             const body = { jobId, output: spec.output, name, consentVersion }
             if (route) body.route = route
+            if (payer) body.payer = payer
             // Server deployments rate-limit OCR per user (HTTP 429 + retryAfterSeconds). A long batch of
             // quick images can outrun it; wait out the hint and continue instead of failing those files.
             for (let attempt = 0; ; attempt++) {
@@ -72,10 +73,11 @@ export default {
             if (price === null) return false
             const result = await showDialog({
               title: this.$t('workbenchOps.ocrLocalFailedTitle'),
-              content: `${this.$t('workbenchOps.ocrLocalFailedReason', { reason: reason || '' })}\n\n${notice || ''}${price && '\n\n' + price}\n\n${this.$t('workbenchOps.ocrLocalFailedHint')}`,
+              content: `${this.$t('workbenchOps.ocrLocalFailedReason', { reason: reason || '' })}\n\n${notice || ''}${price.text && '\n\n' + price.text}\n\n${this.$t('workbenchOps.ocrLocalFailedHint')}`,
               checkLabel: this.$t('workbenchOps.ocrConsentCheck'),
               confirmText: this.$t('workbenchOps.ocrLocalFailedConfirm'),
             })
+            if (result.confirm) payer = price.payer
             return !!result.confirm
           },
           requestConsent: async ({ notice }) => {
@@ -83,10 +85,11 @@ export default {
             if (price === null) return false
             const result = await showDialog({
               title: this.$t('workbenchOps.ocrConsentTitle'),
-              content: `${notice || ''}${price && '\n\n' + price}\n\n${this.$t('workbenchOps.ocrConsentHint')}`,
+              content: `${notice || ''}${price.text && '\n\n' + price.text}\n\n${this.$t('workbenchOps.ocrConsentHint')}`,
               checkLabel: this.$t('workbenchOps.ocrConsentCheck'),
               confirmText: this.$t('workbenchOps.ocrConsentConfirm'),
             })
+            if (result.confirm) payer = price.payer
             return !!result.confirm
           },
           onProgress: ({ index, item }) => { this.explorerOcr.index = index; this.explorerOcr.name = item.name },

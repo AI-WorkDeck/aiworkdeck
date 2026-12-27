@@ -208,6 +208,9 @@ export default {
       try {
         const res = await createAccountSubscriptionOrder()
         if (!current()) return
+        // 图画出来要等：每次等完都要还是这一次打开、这个账户、这张订单
+        this._order = res
+        const mine = () => current() && this._order === res
         // 下单时后端又问过一次官网（首次价可能刚好用完），以那一次的价格为准
         if (res && res.introOffer) this.balance = { subscription: { introOffer: res.introOffer } }
         if (res && res.skuId) this.skuId = String(res.skuId)
@@ -221,13 +224,16 @@ export default {
         } else {
           const qrCode = res && res.qrCode
           const codeUrl = res && res.codeUrl
+          let picture = ''
           if (qrCode && String(qrCode).startsWith('data:')) {
-            this.qrDataUrl = qrCode
+            picture = qrCode
           } else if (codeUrl || qrCode) {
             const QRCode = (await import('qrcode')).default
-            this.qrDataUrl = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
+            if (!mine()) return
+            picture = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
           }
-          if (!current()) return
+          if (!mine()) return
+          this.qrDataUrl = picture
           this.step = 'qrcode'
         }
         if (this.outTradeNo) this.startPolling()
@@ -244,22 +250,23 @@ export default {
       this._pollTimer = setInterval(() => this.pollOnce(), POLL_INTERVAL_MS)
     },
     async pollOnce() {
-      const current = this.askedNow()
+      const asked = this.outTradeNo, still = this.askedNow(), current = () => still() && asked === this.outTradeNo
       if (Date.now() - this._pollStartedAt > POLL_MAX_MS) {
         this.stopPolling()
         this.pollTimedOut = true
         return
       }
       try {
-        const res = await getRechargeStatus(this.outTradeNo)
+        const res = await getRechargeStatus(asked)
         if (!current()) return
         const order = res && res.order
         if (order && order.status === 'paid') {
           this.stopPolling()
           try { await refreshEntitlements(true) } catch (e) { /* best-effort */ }
-          uni.showToast({ title: this.$t('admin.proSubscribeSuccess'), icon: 'success' })
           uni.$emit('awd:wallet-refresh')
           uni.$emit('awd:entitlements-changed', { source: 'subscription' })
+          if (!current()) return
+          uni.showToast({ title: this.$t('admin.proSubscribeSuccess'), icon: 'success' })
           this.$emit('subscribed', { skuId: this.skuId, outTradeNo: this.outTradeNo })
           this.close()
         }

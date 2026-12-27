@@ -724,14 +724,14 @@ public class DocInsightService {
         Long runId = run.getId();
         try {
             // 身份不跟随线程池，必须在提交时显式重放（见类注释「跨线程红线」）
-            pool.submit(() -> PlatformAiUserScope.run(userId, () -> {
+            pool.submit(com.checkba.service.platform.PaidCallScope.wrap(() -> PlatformAiUserScope.run(userId, () -> {
                 try {
                     phase(runId, LangText.of("读取文档", "Reading the document"));
                     pipeline(runId, projectId, file, userId);
                 } finally {
                     inFlight.remove(key);
                 }
-            }));
+            })));
         } catch (RejectedExecutionException e) {
             String busy = LangText.of("解析任务较多，请稍后重试；本次未开始解析，不会调用 AI 或外部检索。",
                     "Parsing is busy. Please try again later; this request did not start AI or external lookups.");

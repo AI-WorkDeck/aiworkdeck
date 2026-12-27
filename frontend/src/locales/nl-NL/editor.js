@@ -986,7 +986,7 @@ export default {
     "aiBusy": "AI-controle actief",
     "aiOffState": "AI-controle staat uit (regelcontroles blijven draaien)",
     "blocked": {
-      "DEEP_QUOTA": "AI-controle gepauzeerd: het tegoed van het account is op",
+      "DEEP_QUOTA": "AI-controle gepauzeerd: het accountsaldo is onvoldoende",
       "DEEP_RATE_LIMITED": "AI-controle gepauzeerd: de modelservice beperkt het aantal verzoeken",
       "DEEP_MODEL_UNAVAILABLE": "AI-controle gepauzeerd: het hulpmodel is niet beschikbaar",
       "DEEP_REGION": "AI-controle gepauzeerd: de provider heeft deze netwerkregio geweigerd",

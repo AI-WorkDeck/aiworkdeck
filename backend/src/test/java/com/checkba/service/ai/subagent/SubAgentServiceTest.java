@@ -493,9 +493,15 @@ class SubAgentServiceTest {
         verify(registry, never()).execute(eq("law_search"), any(), any());
 
         when(prices.toAsk(any(), any())).thenReturn(Set.of());
+        when(prices.payer()).thenReturn("cn:a#1");
+        var spentAs = new java.util.ArrayList<String>();
+        when(registry.execute(eq("law_search"), any(), any())).thenAnswer(inv -> {
+            spentAs.add(com.checkba.service.platform.PaidCallScope.payer());
+            return new ToolRegistry.ToolResult("条文", null, true);
+        });
         when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{}"), textTurn("最终结果"));
         service.dispatch("任务", "结果", List.of("law_search"), PARENT_CTX);
-        verify(registry, times(1)).execute(eq("law_search"), any(), any());
+        assertEquals(List.of("cn:a#1"), spentAs, "只花刚核对过的账户");
     }
 
     @Test

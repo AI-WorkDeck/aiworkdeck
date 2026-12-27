@@ -53,8 +53,8 @@ public class PaidServicePrices {
     /** 一项单价，金额是该站货币的分。 */
     public record Row(String service, String op, String unit, double cents) {}
 
-    /** 一次查价的结果；rows 是开放的那几行，live = 官网当次的回答。 */
-    public record Quote(String site, List<Row> rows, boolean live) {
+    /** 一次查价的结果；rows 是开放的那几行，live = 官网当次的回答，payer = 价格是给谁看的（{@link #payer()}）。 */
+    public record Quote(String site, List<Row> rows, boolean live, String payer) {
         /** 用这一项会不会扣钱。官网当次说没开放（它会拒绝，不扣费）或标价 0 的不会；其余一律当会。 */
         public boolean charges(String service) {
             return !live || rows.stream().anyMatch(r -> service.equals(r.service()) && r.cents() != 0);
@@ -102,29 +102,51 @@ public class PaidServicePrices {
 
     /** 其中哪几项用之前要先给价格。 */
     public Set<String> toAsk(Set<String> services, Long userId) {
-        String site = sites.currentSite();
-        return services.stream().filter(s -> spendsBalance(s, userId) && !agreed(site, s)).collect(Collectors.toSet());
+        String payer = payer();
+        return services.stream().filter(s -> spendsBalance(s, userId) && !agreed(payer, s)).collect(Collectors.toSet());
     }
 
-    /** 用户在这个站点看过这项服务的价格并点了「继续」。 */
-    public boolean agreed(String site, String service) {
-        return "true".equals(settings.get(agreedKey(site, service), null));
+    /** 现在付款的账户与这次连接（{@link AccountService#payer()}）。 */
+    public String payer() {
+        return accountService.payer();
     }
 
-    public void agree(String site, String service) {
-        settings.set(agreedKey(site, service), "true");
+    /** 知道是哪个账户；没登录、账户 id 还没拿到时是 false，那时谁也没有同意过。 */
+    public static boolean known(String payer) {
+        return payer != null && !payer.isEmpty() && !payer.contains(":?#");
     }
 
-    private static String agreedKey(String site, String service) {
-        return "price.agreed." + site + "." + service;
+    /** 用这个账户付款时，看过这项服务的价格并点了「继续」。同一个账户重新登录不用再问；早先只按站点记的不算。 */
+    public boolean agreed(String payer, String service) {
+        return known(payer) && "true".equals(settings.get(agreedKey(payer, service), null));
     }
 
-    /** 现在的价格；最多等 {@link #wait}。迟到的回答仍会存下，下一次用得上。 */
+    public void agree(String payer, String service) {
+        if (known(payer)) settings.set(agreedKey(payer, service), "true");
+    }
+
+    private static String agreedKey(String payer, String service) {
+        return "price.agreed." + payer.substring(0, payer.lastIndexOf('#')) + "." + service;
+    }
+
+    /**
+     * 界面上的按钮去用付费服务：seen 是用户看价格时的账户（price-notice 回的 payer），已经不是它就不调用；
+     * 没带来就当没看过，不许花余额。不走官方通道的部署没有余额可花，照常执行。
+     */
+    public <T, X extends Exception> T spend(String seen, PaidCallScope.Work<T, X> body) throws X {
+        if (!resolver.platformAvailable()) return body.run();
+        if (seen != null && !seen.equals(payer())) throw PlatformGatewayClient.accountChanged();
+        return PaidCallScope.call(seen == null ? "" : seen, body);
+    }
+
+    /** 现在的价格；最多等 {@link #wait}。迟到的回答仍会存下，下一次用得上。查价期间换了账户或网站、或不知道是哪个账户时不给价格。 */
     public Quote lookUp() {
         String site = sites.currentSite();
+        String asked = payer();
         Quote quote = null;
         try {
             quote = CompletableFuture.supplyAsync(() -> {
+                if (!asked.isEmpty() && !known(asked)) learnAccount();
                 return read(site, gateway.getPricing((int) Math.max(1, wait.toSeconds())));
             }, PaidServicePrices::inBackground).get(wait.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
@@ -132,8 +154,24 @@ public class PaidServicePrices {
         } catch (Exception e) {
             log.info("官网价格没有取到：{}", e.getClass().getSimpleName());
         }
-        if (!site.equals(sites.currentSite())) return new Quote(site, List.of(), false);
-        return quote != null ? quote : new Quote(site, lastRows(site), false);
+        String payer = payer();
+        if (!site.equals(sites.currentSite()) || !connection(asked).equals(connection(payer)) || !payer.isEmpty() && !known(payer)) {
+            return new Quote(site, List.of(), false, payer);
+        }
+        return quote != null ? new Quote(site, quote.rows(), quote.live(), payer) : new Quote(site, lastRows(site), false, payer);
+    }
+
+    private static String connection(String payer) {
+        return payer.substring(payer.lastIndexOf('#') + 1);
+    }
+
+    /** 老版本留下的账户文件没有账户 id：问一次官网（拿到后会存下）。 */
+    private void learnAccount() {
+        try {
+            accountService.profileIdentity();
+        } catch (RuntimeException e) {
+            log.info("账户 id 没有取到：{}", e.getClass().getSimpleName());
+        }
     }
 
     private static void inBackground(Runnable task) {
@@ -147,7 +185,7 @@ public class PaidServicePrices {
         if (!site.equals(sites.currentSite())) throw new IllegalStateException("site changed");
         List<Row> rows = rowsOf(root);
         remember(site, rows);
-        return new Quote(site, rows, !root.path("pricing").isEmpty());
+        return new Quote(site, rows, !root.path("pricing").isEmpty(), payer());
     }
 
     public String currentSite() {

@@ -180,38 +180,40 @@ public class PlatformServiceController {
     }
 
     /**
-     * 点收费功能之前要不要先给价格、给什么价格（dev-board#2827）：{site, ask, services}。
-     * ask 是会从余额扣钱、用户还没看过价格的那几项（always = 看过也要，给本来就每次都问的窗口）；
+     * 点收费功能之前要不要先给价格、给什么价格（dev-board#2827）：{site, payer, ask, services}。
+     * ask 是会从余额扣钱、这个账户还没看过价格的那几项（always = 看过也要，给本来就每次都问的窗口）；
      * 空 = 直接用。ask 里的服务在 services 里没有价 = 暂时查不到，界面不许调用它。
+     * payer 是这些价格给哪个账户看的：点「继续」和随后真正调用时都要原样带回来，对不上就不调用。
      */
     @GetMapping("/api/platform-services/price-notice")
     public Map<String, Object> priceNotice(@RequestHeader(value = "X-Session-Id", required = false) String sessionId,
                                            @RequestParam List<String> services,
                                            @RequestParam(defaultValue = "false") boolean always) {
-        Map<String, Object> nothing = Map.of("site", "", "ask", List.of(), "services", List.of());
+        Map<String, Object> nothing = Map.of("site", "", "payer", "", "ask", List.of(), "services", List.of());
         // 团队服务器与云端实例没有平台代采：谁来问都是「不用问」，不必是管理员
         if (!resolver.platformAvailable()) return Map.of("code", 0, "data", nothing);
         machineAccountGuard.requireMachineScope(sessionId);
+        String payer = paidServicePrices.payer();
         List<String> ask = services.stream().filter(PAID_SERVICES::contains)
                 .filter(s -> paidServicePrices.spendsBalance(s, PlatformAiUserScope.current()))
-                .filter(s -> always || !paidServicePrices.agreed(paidServicePrices.currentSite(), s)).toList();
-        if (ask.isEmpty()) return Map.of("code", 0, "data", nothing);
+                .filter(s -> always || !paidServicePrices.agreed(payer, s)).toList();
+        if (ask.isEmpty()) return Map.of("code", 0, "data", Map.of("site", "", "payer", payer, "ask", List.of(), "services", List.of()));
         PaidServicePrices.Quote quote = paidServicePrices.lookUp();
-        return Map.of("code", 0, "data", Map.of("site", quote.site(),
+        return Map.of("code", 0, "data", Map.of("site", quote.site(), "payer", quote.payer(),
                 "ask", ask.stream().filter(quote::charges).toList(), "services", priced(quote)));
     }
 
-    /** 用户看过 site 的价格并点了「继续」。agreed=false = 这期间换了站点，那不是现在的价格，界面要重新问。 */
+    /** payer 的用户看过价格并点了「继续」。agreed=false = 这期间换了账户或网站、或认不出账户：没有记，界面要重新问。 */
     @PostMapping("/api/platform-services/price-notice")
     public Map<String, Object> agreeToPrice(@RequestHeader(value = "X-Session-Id", required = false) String sessionId,
                                             @RequestBody PriceAgreement body) {
         machineAccountGuard.requireMachineScope(sessionId);
-        boolean agreed = paidServicePrices.currentSite().equals(body.site());
-        if (agreed) body.services().stream().filter(PAID_SERVICES::contains).forEach(s -> paidServicePrices.agree(body.site(), s));
+        boolean agreed = PaidServicePrices.known(body.payer()) && body.payer().equals(paidServicePrices.payer());
+        if (agreed) body.services().stream().filter(PAID_SERVICES::contains).forEach(s -> paidServicePrices.agree(body.payer(), s));
         return Map.of("code", 0, "data", Map.of("agreed", agreed));
     }
 
-    public record PriceAgreement(String site, List<String> services) {}
+    public record PriceAgreement(String payer, List<String> services) {}
 
     private static final Set<String> PAID_SERVICES = Set.of(ExternalServiceProvider.PKULAW,
             ExternalServiceProvider.QICHACHA, ExternalServiceProvider.OCR);

@@ -2046,7 +2046,7 @@ export function getPlatformPrices() {
   }).then(unwrapEnvelope);
 }
 
-// 首次花余额之前要不要先说价：{ site, ask: [服务], services: [{ service, op, unit, cents }] }。
+// 首次花余额之前要不要先说价：{ site, payer, ask: [服务], services: [{ service, op, unit, cents }] }。
 // ask 空 = 直接用；在 ask 里却没有价格 = 查不到，不许调用。always = 点过「继续」的也给价格。
 export function getPriceNotice(services, always = false) {
   return request({
@@ -2055,12 +2055,12 @@ export function getPriceNotice(services, always = false) {
   }).then(unwrapEnvelope);
 }
 
-// 用户看过 site 的价格点了「继续」。{ agreed: false } = 已经换了站点，要再问一次。
-export function agreeToPrices(site, services) {
+// payer 的用户看过价格点了「继续」。{ agreed: false } = 已经换了账户或网站，要再问一次。
+export function agreeToPrices(payer, services) {
   return request({
     url: '/api/platform-services/price-notice',
     method: 'POST',
-    data: { site, services },
+    data: { payer, services },
     header: {
       'Content-Type': 'application/json',
     },
@@ -2840,11 +2840,11 @@ export function getFileText(fileId, purpose) {
 }
 
 // OCR：截图识别（后端调用阿里云）
-export function ocrRecognize(imageBase64) {
+export function ocrRecognize(imageBase64, payer) {
   return request({
     url: '/api/ocr/recognize',
     method: 'POST',
-    data: { imageBase64 },
+    data: { imageBase64, payer },
     header: {
       'Content-Type': 'application/json',
     },
@@ -2980,8 +2980,8 @@ export function reviewDocumentLayout(projectId, data) {
 export function reviewDocInsight(projectId, data, options = {}) {
   return request({ url: `/api/projects/${projectId}/insight/review`, method: 'POST', data, logBody: false, timeout: data.deep ? 120000 : 30000, ...options })
 }
-export function parseDocInsight(projectId, docFileId) {
-  return request({ url: `/api/projects/${projectId}/insight/parse`, method: 'POST', data: { docFileId } })
+export function parseDocInsight(projectId, docFileId, payer) {
+  return request({ url: `/api/projects/${projectId}/insight/parse`, method: 'POST', data: { docFileId, payer } })
 }
 /** 最近一次解析结果：run + 实体（列表里不带检索详情）+ 全部发现（含 detail）。run=null = 没解析过。 */
 export function getDocInsight(projectId, docFileId) {
@@ -2992,8 +2992,8 @@ export function getDocInsightEntity(projectId, entityId) {
   return request({ url: `/api/projects/${projectId}/insight/entities/${entityId}`, method: 'GET' })
 }
 /** 重新检索一个实体（绕过 7 天缓存，花外部库额度，要写权限）。 */
-export function refreshDocInsightEntity(projectId, entityId) {
-  return request({ url: `/api/projects/${projectId}/insight/entities/${entityId}/refresh`, method: 'POST' })
+export function refreshDocInsightEntity(projectId, entityId, payer) {
+  return request({ url: `/api/projects/${projectId}/insight/entities/${entityId}/refresh${payer ? '?payer=' + encodeURIComponent(payer) : ''}`, method: 'POST' })
 }
 
 // Local writing vocabulary. Only lookupWritingSelection performs external retrieval.

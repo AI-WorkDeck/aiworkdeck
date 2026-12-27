@@ -447,8 +447,9 @@ export default {
         if (!stillCurrent()) return
         if (!saved) { this.error = this.$t('insight.saveRequired'); return }
         if (!this.canWrite) return
-        if (!await tellPrice(['law', 'company']) || !stillCurrent()) return
-        await parseDocInsight(forProject, forDoc)
+        const price = await tellPrice(['law', 'company'])
+        if (!price || !stillCurrent()) return
+        await parseDocInsight(forProject, forDoc, price.payer)
         if (stillCurrent()) await this.load()
       } catch (e) {
         if (stillCurrent() && e?.code !== 'cancelled') this.error = (e && e.message) || this.$t('insight.parseFailed')
@@ -519,13 +520,13 @@ export default {
     async refreshEntity(e) {
       if (!this.pid || !e || !e.id || !this.canWrite) return
       const forProject = this.pid, forDoc = this.did
-      if (['COMPANY', 'LAW', 'CASE'].includes(e.kind)
-        && !await tellPrice([e.kind === 'COMPANY' ? 'company' : 'law'])) return
+      const price = !['COMPANY', 'LAW', 'CASE'].includes(e.kind) || await tellPrice([e.kind === 'COMPANY' ? 'company' : 'law'])
+      if (!price) return
       if (this._disposed || this.pid !== forProject || this.did !== forDoc) return
       this.detailLoading = { ...this.detailLoading, [e.id]: true }
       this.detailErr = { ...this.detailErr, [e.id]: '' }
       try {
-        const v = unwrap(await refreshDocInsightEntity(this.pid, e.id)) || {}
+        const v = unwrap(await refreshDocInsightEntity(this.pid, e.id, price.payer)) || {}
         const next = this.entities.map((x) => (x.id === e.id
           ? { ...x, retrievalStatus: v.retrievalStatus, retrievalSource: v.retrievalSource, retrievalNote: v.retrievalNote, retrievalHint: v.retrievalHint || null, hasDetail: v.hasDetail, fetchedAt: v.fetchedAt }
           : x))

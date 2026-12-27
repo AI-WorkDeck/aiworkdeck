@@ -419,6 +419,8 @@ public class AgentOrchestrator {
         String amountNote;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
         private final StringBuilder streamContent = new StringBuilder();
+        /** 刚过价格闸的付费工具只能花哪个账户的余额；null = 不限（见 PaidCallScope，dev-board#2827）。 */
+        String checkedPayer;
         /** 选择器里选的模型（可为 auto）：交办确认卡按它定模型（dev-board#2817）。 */
         volatile String requestedModelId;
         /** X39：续写时被续上的那条回答的干净正文（去掉中断标记），作为本轮落库内容的前缀。 */
@@ -3025,6 +3027,9 @@ public class AgentOrchestrator {
                     + "(" + AgentTagProtocol.escape(truncate(argsJson, 200)) + ")</tool_code></process>\n";
             result = boundedAttachmentRead(guard, () -> toolRegistry.execute(toolName, argsJson, readContext), attachmentReadTimeout);
             guard.pendingAttachmentRead = null;
+        } else if (guard != null && com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName) != null) {
+            result = com.checkba.service.platform.PaidCallScope.call(guard.checkedPayer,
+                    () -> toolRegistry.execute(toolName, argsJson, readContext));
         } else {
             result = toolRegistry.execute(toolName, argsJson, ctx);
         }
@@ -8281,7 +8286,7 @@ public class AgentOrchestrator {
      */
     private AskUserQuestion confirmationGate(RunGuard guard, String toolName, String argsJson,
                                              String projectId, Long userId) {
-        if (!toolRegistry.requiresConfirmation(toolName)) return priceGate(guard, toolName, argsJson, projectId, userId);
+        if (!toolRegistry.requiresConfirmation(toolName)) return priceGate(guard, toolName, argsJson, projectId, userId, false);
         boolean assignment = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName);
         String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = toolName;
@@ -8325,31 +8330,45 @@ public class AgentOrchestrator {
 
     /**
      * 第一次用到从余额扣钱的法律检索、企业信息（dev-board#2827）：调用之前给价格卡并存起原调用，否则 null。
-     * 没人在场的交办运行不问。
+     * 没人在场的交办运行不问。always = 点的是给另一个账户看的卡：现在这个账户就算以前同意过也重新给一张。
+     * 放行时把核对过的账户记在 guard.checkedPayer，发出请求前还要对一次。
      */
-    private AskUserQuestion priceGate(RunGuard guard, String toolName, String argsJson, String projectId, Long userId) {
+    private AskUserQuestion priceGate(RunGuard guard, String toolName, String argsJson, String projectId, Long userId, boolean always) {
+        guard.checkedPayer = null;
         com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
         String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName);
         if (prices == null || service == null || guard.assignmentRun || !toolRegistry.hasTool(toolName)
-                || assistantChatRefusal(guard, toolName, Long.valueOf(projectId)) != null
-                || prices.toAsk(Set.of(service), userId).isEmpty()) return null;
+                || assistantChatRefusal(guard, toolName, Long.valueOf(projectId)) != null) return null;
+        guard.checkedPayer = prices.payer();
+        if (!prices.spendsBalance(service, userId) || !always && prices.agreed(guard.checkedPayer, service)) return null;
         var quote = prices.lookUp();
+        guard.checkedPayer = quote.payer();
         if (!quote.charges(service)) return null;
         AskUserQuestion question = PriceCard.question(prices, quote, service);
-        rememberPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson));
+        rememberPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson, null,
+                prices.priceText(quote, service) == null ? null : quote.payer()));
         log.info("Paid tool {} for {} awaits the user's answer to its price ({})", toolName, guard.conversationId, question.id());
         return question;
     }
 
-    /** 对价格卡的回答：「继续」记下来；价格还不知道、或卡上是另一个站点的价格时再给一张卡，否则 null = 可以往下走。 */
+    /**
+     * 对价格卡的回答。「继续」而付款账户还是看卡时那个：记下来，null = 可以往下走。
+     * 账户或网站已经变了、认不出是谁：这张卡作废，不记也不调用，给现在的账户另出一张。
+     */
     private AskUserQuestion priceAgain(RunGuard guard, AgentInboxService.PendingCall pending, String message,
                                        String projectId, Long userId) {
         String service = pending == null ? null : com.checkba.service.platform.PaidServicePrices.serviceOfTool(pending.tool());
         PriceCard.Answer answer = service == null ? PriceCard.Answer.NOT_NOW : PriceCard.answer(message);
         if (answer == PriceCard.Answer.NOT_NOW) return null;
-        String site = PriceCard.site(message);
-        if (answer == PriceCard.Answer.CONTINUE && site != null && paidServicePrices != null) paidServicePrices.agree(site, service);
-        return priceGate(guard, pending.tool(), pending.argsJson(), projectId, userId);
+        com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
+        if (prices == null) return null;
+        String payer = pending.payer();
+        if (answer == PriceCard.Answer.CONTINUE && com.checkba.service.platform.PaidServicePrices.known(payer) && payer.equals(prices.payer())) {
+            prices.agree(payer, service);
+            guard.checkedPayer = payer;
+            return null;
+        }
+        return priceGate(guard, pending.tool(), pending.argsJson(), projectId, userId, answer == PriceCard.Answer.CONTINUE);
     }
 
     /**

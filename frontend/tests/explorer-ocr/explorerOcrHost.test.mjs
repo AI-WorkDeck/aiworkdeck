@@ -10,7 +10,7 @@ import * as utils from '../../src/utils/explorerOcr.js'
 const source = readFileSync(new URL('../../src/pages/project-overview/explorerOcr.js', import.meta.url), 'utf8')
   .replace(/^import[\s\S]*?from '[^']+'\n/gm, '').replace('export default', 'return')
 
-function fixture({ server, dialog = async () => ({ confirm: true }), host = { services: null } } = {}) {
+function fixture({ server, dialog = async () => ({ confirm: true }), host = { services: null }, price = { text: '', payer: '' } } = {}) {
   const calls = []
   const mixin = new Function('recognizeProjectFileText', 'cancelProjectFileOcr', 'promptFeatureNotConfigured', 'showDialog',
     'runOcrBatch', 'summarizeOcrBatch', 'joinCopiedTexts', 'sideBySidePlan', 'openOcrSideBySide', 'ocrOutputName', 'uni', 'host', 'knownPriceLines', source)(
@@ -20,7 +20,7 @@ function fixture({ server, dialog = async () => ({ confirm: true }), host = { se
     async opts => { calls.push(['dialog', opts]); return dialog(opts) },
     utils.runOcrBatch, utils.summarizeOcrBatch, utils.joinCopiedTexts, utils.sideBySidePlan, utils.openOcrSideBySide, utils.ocrOutputName,
     { showToast: p => calls.push(['toast', p.title]) },
-    host, async () => '',
+    host, async () => price,
   )
   const vm = {
     projectId: 12, leftFiles: [], rightFiles: [], splitMode: false, focusedPane: 'left',
@@ -208,4 +208,11 @@ test('server 429 rate limit: waits the retry hint and finishes the file instead 
 
 test('#1941: a not-included result is worded with the shared "not included in this edition" string', () => {
   assert.match(source, /f\.reason === 'notIncluded' \? this\.\$t\('components\.notIncludedState'\)/)
+})
+
+test('cloud recognition after the price was shown names the account that saw it (dev-board#2827)', async () => {
+  const { vm, calls } = fixture({ price: { text: '¥0.09', payer: 'cn:a#1' },
+    server: (id, data) => data.consentVersion === 'v9' ? { status: 'done', text: 'T' } : { status: 'consent_required', notice: 'n', version: 'v9' } })
+  await vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
+  assert.deepEqual(calls.filter(c => c[0] === 'api').map(c => c[3].payer), [undefined, 'cn:a#1'])
 })

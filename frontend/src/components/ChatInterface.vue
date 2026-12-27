@@ -1465,12 +1465,12 @@ export default {
         scrollToBottom()
       },
     })
-    const chooseOcrConsentChoice = (choice) => ocrConsentHandler.choose(choice)
+    const chooseOcrConsentChoice = (choice) => { if (choice === 'skip' || cardPrice.current()) return ocrConsentHandler.choose(choice) }
     const dismissOcrConsent = () => ocrConsentHandler.cancel()
     watch(isStreaming, (streaming) => { if (!streaming) ocrConsentHandler.continueReady() })
     watch(currentConversationId, () => ocrConsentHandler.cancel())
     onBeforeUnmount(() => ocrConsentHandler.cancel())
-    const chooseOcrRoute = (choice, remember) => ocrRouteHandler.choose(choice, remember)
+    const chooseOcrRoute = (choice, remember) => { if (choice === 'local' || cardPrice.current()) return ocrRouteHandler.choose(choice, remember) }
     const cancelOcrRoute = () => ocrRouteHandler.cancel()
     watch(isStreaming, (streaming) => { if (!streaming) ocrRouteHandler.continueReady() })
     // 0.91.0：平台通道的一轮结束后刷新钱包余额（设置页钱包卡与顶栏 chip），跳过后端缓存；
@@ -1484,7 +1484,7 @@ export default {
 
     // 问「要不要送云端识别」的两张卡上写明单价（dev-board#2827）；价格出来之前收费的按钮不能点
     const ocrPrice = ref({ state: 'loading', text: '' })
-    const cardPrice = createCardPrice(() => priceLines(['ocr']), (value) => { ocrPrice.value = value })
+    const cardPrice = createCardPrice(() => priceLines(['ocr']), (value) => { ocrPrice.value = value }, getCloudAccountGeneration)
     watch(() => [ocrRouteState.value?.decisionId, ocrConsentState.value?.decisionId].join(), (ids) => {
       if (ids === ',') cardPrice.stop()
       else cardPrice.load()

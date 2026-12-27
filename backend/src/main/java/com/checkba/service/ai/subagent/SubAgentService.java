@@ -687,6 +687,7 @@ public class SubAgentService {
         }
         // 用户还没看过价格的收费服务：子 Agent 出不了价格卡，交回主 Agent 先给价格（dev-board#2827）
         String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(resolved);
+        String payer = service == null || paidServicePrices == null ? null : paidServicePrices.payer();
         if (service != null && paidServicePrices != null
                 && !paidServicePrices.toAsk(Set.of(service), subCtx.userId()).isEmpty()) {
             return "Error: " + LangText.of(
@@ -695,7 +696,9 @@ public class SubAgentService {
                             + "Say in your result what needs to be looked up; the main agent will call it.");
         }
         toolsUsed.add(resolved);
-        ToolRegistry.ToolResult result = toolRegistry.execute(rawName, argsJson, subCtx);
+        // 只能花刚核对过的那个账户的余额；期间换了账户，请求发不出去
+        ToolRegistry.ToolResult result = com.checkba.service.platform.PaidCallScope.call(payer,
+                () -> toolRegistry.execute(rawName, argsJson, subCtx));
         com.checkba.service.ai.DateSources.noteText(subCtx.conversationId(), resolved, argsJson, result.output(), subCtx.activeFileId(),
                 toolRegistry.runsPluginCode(resolved));
         if (result.success() && READ_FILE_TOOLS.contains(resolved)) {
