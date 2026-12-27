@@ -526,6 +526,7 @@ class ExtractionRunServiceTest {
         service.resume(PLUGIN, PROJECT, USER, r.getId());
         assertEquals("done", awaitFinished(r.getId()).get("status"));
         assertEquals("clause", cellsOf(table).get("20:law").get("basis"));
+        assertEquals("test/model", runs.findById(r.getId()).orElseThrow().getModelId(), "a resumed run names the model it now sends to");
     }
 
     @Test
@@ -646,6 +647,43 @@ class ExtractionRunServiceTest {
         Map<String, Object> other = new HashMap<>(b);
         other.put("tableId", table);
         assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.estimate("other-plugin", PROJECT, USER, other)).code());
+    }
+
+    @Test
+    @DisplayName("dev-board#2837：实际模型的 id 与价格按付费人的身份取（多租户平台目录按身份读），运行与 token_usage 都记它；价未知时 cents 为 null")
+    @SuppressWarnings("unchecked")
+    void modelIdAndPriceAreReadAsThePayer() throws Exception {
+        when(factory.auxModelIdInEffect()).thenAnswer(inv ->
+                Long.valueOf(USER).equals(com.checkba.service.ai.PlatformAiUserScope.current()) ? "qwen3.8-max" : "no-identity");
+        List<String> priced = java.util.Collections.synchronizedList(new ArrayList<>());
+        service.shutdown();
+        service = newService(runs, cells, new ExtractionCostService(tokenUsageService, tokenUsages, usages) {
+            @Override
+            public BigDecimal estimateCents(String modelId, long in, long out, int typical, Rate rate) {
+                priced.add(modelId + "@" + com.checkba.service.ai.PlatformAiUserScope.current());
+                return null;
+            }
+        });
+        file(90, "a.docx", "第一条 本合同有效期三年。");
+        model.rule = req -> req.answer("x", false, "{}", null, null);
+        String table = table();
+        List<Map<String, Object>> cols = List.of(col("x", "text", "合同期限"));
+        Map<String, Object> b = new HashMap<>();
+        b.put("fileIds", List.of(90L));
+        b.put("columns", cols);
+        Map<String, Object> est = service.estimate(PLUGIN, PROJECT, USER, b);
+        assertTrue(est.containsKey("cents"));
+        assertEquals(null, est.get("cents"));
+
+        String runId = start(table, List.of(90L), cols);
+        Map<String, Object> run = awaitFinished(runId);
+        assertEquals(null, ((Map<String, Object>) run.get("estimate")).get("cents"));
+        assertEquals(java.util.Set.of("qwen3.8-max@" + USER), java.util.Set.copyOf(priced));
+        assertEquals("qwen3.8-max", runs.findById(runId).orElseThrow().getModelId());
+        Mockito.verify(tokenUsageService, Mockito.atLeastOnce())
+                .recordUsageReturningId(any(), any(), Mockito.eq("qwen3.8-max"), any(), any());
+        Mockito.verify(tokenUsageService, Mockito.never())
+                .recordUsageReturningId(any(), any(), Mockito.eq("no-identity"), any(), any());
     }
 
     @Test

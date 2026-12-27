@@ -712,7 +712,7 @@ public class DocInsightService {
             run.setDocFileId(docFileId);
             run.setStatus(DocInsightRun.STATUS_RUNNING);
             run.setPhase(LangText.of("等待解析", "Waiting to parse"));
-            run.setModel(chatModelFactory.auxModelIdInEffect());
+            run.setModel(PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect));
             run.setStartedAt(LocalDateTime.now());
             run = runs.save(run);
         } catch (RuntimeException e) {

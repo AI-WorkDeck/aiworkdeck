@@ -1773,4 +1773,116 @@ class ChatModelFactoryTest {
         factory.setAiRegionPolicyForTest(AiRegionFixtures.observed("US", "anthropic"));
         assertEquals("anthropic/claude-sonnet-5.5", factory.resolveTarget("anthropic/claude-sonnet-5.5", false).modelId());
     }
+
+    // ---- dev-board#2837: the id in effect is the id really sent
+
+    private static final String CHINA_MAX_ONLY = """
+            {"currency":"CNY","marginMultiplier":1.2,"defaultModel":"qwen3.8-max","models":[{"id":"qwen3.8-max","name":"Max",
+            "supportsTools":true,"supportsVision":true,"contextLength":1000000,"inputPricePerMillion":12,"outputPricePerMillion":36}]}""";
+
+    /** The real catalogue over a canned reply. */
+    private PlatformModelCatalog realCatalogue(int status, String body) {
+        var catalogue = new PlatformModelCatalog(platformAiChannel,
+                (method, url, key, payload) -> new com.checkba.service.account.AccountTransport.Reply(status, body),
+                properties.getOpenRouter().getBaseUrl());
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
+        return catalogue;
+    }
+
+    /** The "model" of the request that getAuxChatModel really sends. */
+    private String sentAuxModel(java.util.function.Consumer<String> baseUrl) throws Exception {
+        var sent = new java.util.concurrent.atomic.AtomicReference<String>();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            sent.set(new com.fasterxml.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody()).path("model").asText());
+            byte[] bytes = "{\"id\":\"x\",\"object\":\"chat.completion\",\"created\":1,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+        });
+        server.start();
+        try {
+            baseUrl.accept("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+            factory.getAuxChatModel(java.time.Duration.ofSeconds(5)).generate("synthetic");
+            return sent.get();
+        } finally { server.stop(0); }
+    }
+
+    private void chinaPlatform() {
+        setDbProvider("AWD_CLOUD");
+        when(platformAiChannel.availableFor(any())).thenReturn(true);
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        when(platformAiChannel.apiKey()).thenReturn("awdai_synthetic");
+        when(platformAiChannel.baseUrl(anyString())).thenReturn("http://127.0.0.1:1/v1");
+    }
+
+    @Test
+    @DisplayName("国内平台目录没有 flash：生效 id 就是请求里真正发出去的模型，token_usage 行也记它")
+    void auxModelIdInEffectIsTheModelReallySentAndRecorded() throws Exception {
+        chinaPlatform();
+        realCatalogue(200, CHINA_MAX_ONLY);
+        String sent = sentAuxModel(base -> when(platformAiChannel.baseUrl(anyString())).thenReturn(base));
+        assertEquals("qwen3.8-max", sent);
+        assertEquals(sent, factory.auxModelIdInEffect());
+
+        var rows = mock(com.checkba.repository.TokenUsageRepository.class);
+        new TokenUsageService(rows, factory, usageAccountant).recordUsage(1L, 72L, factory.auxModelIdInEffect(),
+                new dev.langchain4j.model.output.TokenUsage(14_716, 5_182), null);
+        var row = org.mockito.ArgumentCaptor.forClass(com.checkba.model.entity.TokenUsage.class);
+        verify(rows).save(row.capture());
+        assertEquals("qwen3.8-max", row.getValue().getModel());
+    }
+
+    @Test
+    @DisplayName("国内平台预估从头到尾：真正发出去的模型 × 人民币目录价 × 加价（14,716 / 5,182 token → 43.58 分），账户汇率 7.1 不参与")
+    void theChinaEstimatePricesTheModelReallySentInCny() {
+        chinaPlatform();
+        var catalogue = realCatalogue(200, CHINA_MAX_ONLY);
+        var display = mock(ModelPriceDisplayService.class);
+        when(display.currentRate()).thenReturn(new ModelPriceDisplayService.ChargedRate("CNY", 7.1, 1.2, "reported", "live", null));
+        var cost = new com.checkba.service.ai.extraction.ExtractionCostService(
+                new TokenUsageService(mock(com.checkba.repository.TokenUsageRepository.class), factory, usageAccountant), null, null);
+        cost.setCatalog(catalogue);
+        cost.setPriceDisplay(display);
+        var cents = cost.estimateCents(factory.auxModelIdInEffect(), 14_716, 5_182, 2_102, cost.rate());
+        assertNotNull(cents, "the model really sent has a catalogue price");
+        assertEquals(43.58, cents.doubleValue(), 0.005);
+    }
+
+    @Test
+    @DisplayName("国际平台与自备 Key：生效 id 不变，也等于发出去的模型；本地 Ollama 是本地模型")
+    void auxModelIdInEffectIsUnchangedOnTheOtherChannels() throws Exception {
+        String flash = AllowedModels.QWEN_3_7_FLASH.getModelId();
+        setDbProvider("OPENROUTER");
+        assertEquals(flash, factory.auxModelIdInEffect());
+        assertEquals(flash, sentAuxModel(base -> properties.getOpenRouter().setBaseUrl(base)));
+
+        setDbProvider("AWD_CLOUD");
+        when(platformAiChannel.availableFor(any())).thenReturn(true);
+        when(platformAiChannel.apiKey()).thenReturn("sk-or-synthetic");
+        String helper = factory.helperModelId(factory.helperKeyModel()); // what the method returned before
+        realCatalogue(200, """
+                {"data":[{"id":"%s","context_length":1000000,"architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+                "supported_parameters":["tools"],"pricing":{"prompt":"0.0000001","completion":"0.0000004"}}]}""".formatted(helper));
+        String sent = sentAuxModel(base -> {
+            properties.getOpenRouter().setBaseUrl(base);
+            when(platformAiChannel.baseUrl(anyString())).thenReturn(base);
+        });
+        assertEquals(helper, sent);
+        assertEquals(helper, factory.auxModelIdInEffect());
+
+        setDbProvider("OLLAMA");
+        assertEquals(factory.resolveEffectiveModelId(flash), factory.auxModelIdInEffect());
+        assertNotEquals(flash, factory.auxModelIdInEffect());
+    }
+
+    @Test
+    @DisplayName("平台目录读不到：生效 id 不抛错（回配置的名字），记账照常落行")
+    void auxModelIdInEffectNeverThrowsWhenTheCatalogueIsUnreadable() {
+        chinaPlatform();
+        realCatalogue(503, "{}");
+        assertThrows(com.checkba.service.account.AccountException.class, () -> factory.getAuxChatModel());
+        String id = assertDoesNotThrow(() -> factory.auxModelIdInEffect());
+        assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(), id);
+    }
 }

@@ -181,3 +181,37 @@ test('#5：收起「加一列」（取消或 Esc）后焦点回到「加一列�
   assert.equal(p.q('#nc-name'), null)
   assert.equal(p.doc.activeElement, p.q('[data-act="addColOpen"]'), 'Esc 后焦点在「加一列」')
 })
+
+// ---------------------------------------------------------------- dev-board#2837
+test('#2837：宿主不知道价格（cents 为 null）时运行前明说无法估算，不用上次的单价凑数，也不说「开始后显示」', async (t) => {
+  const host = await seededHost(base({ cols: undefined }))
+  const orig = host.call
+  host.call = (m, params) => (m === 'extract.estimate'
+    ? Promise.resolve({ calls: 5, windows: 5, cents: null, currency: 'CNY', channel: 'platform', needsConfirmation: false })
+    : m === 'storage.get' && params && params.key === 'rate' ? Promise.resolve({ value: { centsPerCall: 0.2, currency: 'CNY' } }) : orig(m, params))
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  p.q('input[data-sall]').click(); await tick()
+  await p.until(() => /暂时无法估算花费/.test(p.q('.setup-foot .est').textContent), 2000)
+  const text = p.q('.setup-foot .est').textContent
+  assert.match(text, /约 5 次 AI 调用/)
+  assert.doesNotMatch(text, /¥|￥|CNY|开始后显示/)
+})
+
+test('#2837：等确认时宿主给不出预计花费，状态行写无法估算，不留空', async (t) => {
+  const host = await seededHost(base({ confirmAbove: 2 }))
+  const orig = host.call
+  host.call = async (m, params) => {
+    const r = await orig(m, params)
+    if (r && r.run) {
+      if (r.run.estimate) r.run.estimate.cents = null
+      if (r.run.cost) r.run.cost.estimateCents = null
+    }
+    return r
+  }
+  host.opts.onConfirm = async () => { throw new Error('offline') }
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  p.q('[data-act="runPending"]').click()
+  await p.until(() => p.state().run && p.state().run.status === 'awaiting_confirmation' && /暂时无法估算花费/.test(p.doc.body.textContent), 3000)
+})

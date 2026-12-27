@@ -82,7 +82,8 @@ public class MeetingAutoInterviewService {
             try {
                 TokenUsageService tokens = usage.getIfAvailable();
                 if (tokens != null && r.tokenUsage() != null)
-                    tokens.recordUsage(projectId, userId, models.getObject().auxModelIdInEffect(), r.tokenUsage(), null);
+                    tokens.recordUsage(projectId, userId,
+                            PlatformAiUserScope.call(userId, models.getObject()::auxModelIdInEffect), r.tokenUsage(), null);
             } catch (Exception e) {
                 log.warn("auto interview usage record failed: {}", LogSafe.why(e));
             }

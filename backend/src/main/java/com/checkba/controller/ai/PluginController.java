@@ -380,7 +380,7 @@ public class PluginController {
             return ResponseEntity.ok(errorCoded("quota_exceeded", e.getMessage()));
         }
         try {
-            String modelId = chatModelFactory.auxModelIdInEffect();
+            String modelId = com.checkba.service.ai.PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect);
             java.util.List<dev.langchain4j.data.message.ChatMessage> messages = new java.util.ArrayList<>();
             if (system != null && !system.isBlank()) {
                 messages.add(dev.langchain4j.data.message.SystemMessage.from(system));

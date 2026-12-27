@@ -426,7 +426,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<Long, ProjectFile> byId = projectFilesInScope(projectId, userId, allMemberIds);
         Map<String, ExtractionPrompts.PlaybookRef> estPlaybooks = loadPlaybooksForEstimate(projectId, userId, cols);
         long maxPbChars = maxPlaybookCharsAcrossCols(cols, estPlaybooks);
-        String modelId = chatModelFactory.auxModelIdInEffect();
+        String modelId = modelIdFor(userId);
         ExtractionCostService.Rate rate = costService.rate();
         Estimate est = new Estimate();
         int unread = 0;
@@ -468,7 +468,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("calls", est.calls);
         out.put("windows", est.windows);
-        out.put("cents", cents(costService.estimateCents(modelId, est.tokensIn, est.tokensOut, est.typicalPrompt, rate)));
+        out.put("cents", cents(PlatformAiUserScope.call(userId, () ->
+                costService.estimateCents(modelId, est.tokensIn, est.tokensOut, est.typicalPrompt, rate))));
         out.put("currency", rate.currency());
         out.put("channel", rate.channel());
         out.put("approximate", true);
@@ -610,7 +611,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             run.setCellsTotal(cellsTotal);
             run.setCreatedAt(now);
             run.setUpdatedAt(now);
-            run.setModelId(chatModelFactory.auxModelIdInEffect());
+            run.setModelId(modelIdFor(userId));
             ExtractionCostService.Rate rate = costService.rate();
             run.setChannel(rate.channel());
             run.setCurrency(rate.currency());
@@ -856,6 +857,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             max = Math.max(max, uniquePlaybookChars(batch, playbooks));
         }
         return max;
+    }
+
+    /** {@link #modelFor} 真正发给哪个模型：平台目录按身份读，要在同一个身份里取（dev-board#2837）。 */
+    private String modelIdFor(Long userId) {
+        return PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect);
     }
 
     private ChatLanguageModel modelFor(Long userId) {
@@ -1237,7 +1243,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         run.setFilesFailed(filesFailed);
         run.setEstimateCalls((int) Math.min(Integer.MAX_VALUE, calls));
         run.setEstimateWindows((int) Math.min(Integer.MAX_VALUE, est.windows));
-        run.setEstimateCents(costService.estimateCents(run.getModelId(), est.tokensIn, est.tokensOut, est.typicalPrompt, ctx.rate));
+        run.setEstimateCents(PlatformAiUserScope.call(run.getUserId(), () ->
+                costService.estimateCents(run.getModelId(), est.tokensIn, est.tokensOut, est.typicalPrompt, ctx.rate)));
         if (calls > confirmThreshold && run.getConfirmedAt() == null) {
             run.setStatus(ExtractionRun.AWAITING_CONFIRMATION);
             // 等确认可能等很久：读好的正文不占着内存（确认后从缓存取或重读）
@@ -2175,6 +2182,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         RunCtx ctx = new RunCtx(r, cols);
         ctx.rate = costService.rate();
         ctx.model = modelFor(userId);
+        r.setModelId(modelIdFor(userId));
         ctx.playbooksByCol.putAll(loadPlaybooks(r.getProjectId(), userId, cols, r.getLanguage()));
         for (var entry : savedPlaybookHashes.entrySet()) {
             var current = ctx.playbooksByCol.get(entry.getKey());
@@ -2751,7 +2759,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         try {
             if (r != null && r.tokenUsage() != null) {
-                tokenUsageService.recordUsageReturningId(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
+                tokenUsageService.recordUsageReturningId(projectId, userId, modelIdFor(userId), r.tokenUsage(), null);
             }
         } catch (Exception e) {
             log.warn("parseDrl usage record failed: {}", LogSafe.why(e));

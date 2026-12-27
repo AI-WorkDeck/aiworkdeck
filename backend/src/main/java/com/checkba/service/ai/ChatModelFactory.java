@@ -461,9 +461,20 @@ public class ChatModelFactory {
         return zdr != null ? zdr : auxModelResolver.auxModelId();
     }
 
-    /** {@link #getAuxChatModel()} 这一刻实际用的模型 ID：记账要记它，不能记配置的辅助模型。 */
+    /**
+     * {@link #getAuxChatModel()} 这一刻真正发出去的模型 ID（dev-board#2837）：与发送走同一条路（平台目录换过的、
+     * 本地 Ollama 的都算），预估与记账要记它，不能记配置的辅助模型。平台目录按身份读，要在发送用的同一个
+     * {@link PlatformAiUserScope} 里调。不抛错：目录读不到时给配置的名字——记账发生在调用成功之后，不能因此丢掉结果。
+     */
     public String auxModelIdInEffect() {
-        return helperModelId(helperKeyModel());
+        String key = null;
+        try {
+            key = helperKeyModel();
+            return resolveEffectiveModelId(validatedHelperModelId(key));
+        } catch (RuntimeException e) {
+            log.warn("Helper model in effect is unknown, using the configured one: {}", com.checkba.util.LogSafe.why(e));
+            return helperModelId(key);
+        }
     }
 
     /**

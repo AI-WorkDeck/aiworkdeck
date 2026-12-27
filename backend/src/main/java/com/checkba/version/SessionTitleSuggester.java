@@ -166,7 +166,8 @@ public class SessionTitleSuggester {
     private void recordUsage(long projectId, Long userId, Response<AiMessage> r) {
         try {
             if (r.tokenUsage() != null) {
-                tokenUsageService.recordUsage(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
+                tokenUsageService.recordUsage(projectId, userId,
+                        PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect), r.tokenUsage(), null);
             }
         } catch (Exception e) {
             log.warn("提交说明 token 记账失败: {}", LogSafe.why(e));

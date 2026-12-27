@@ -2037,7 +2037,7 @@
     let text; let cls = '';
     if (R.status === 'awaiting_confirmation') {
       text = S.startedRunId === R.id ? t('panel.st.confirming', { calls: est.calls || '' }) : t('panel.st.confirmingOther'); cls = 'warn';
-      costFrag = S.startedRunId === R.id && estText ? t('panel.cost.estimate', { e: estText }) : '';
+      costFrag = S.startedRunId !== R.id ? '' : estText ? t('panel.cost.estimate', { e: estText }) : t('panel.cost.unknown');
     } else if (active) {
       cls = 'busy';
       if (S.runLabel) text = t('panel.st.runningCol', { col: S.runLabel, d: c.cellsDone || 0, n: c.cellsTotal || 0 });
@@ -3596,7 +3596,9 @@
       // 没拿到时用上次记下的单价，再没有就说开始后显示
       const e = M.estimate(n, aiCols.length, lastRate());
       const he = hostEstimate();
-      if (he.state === 'done' && he.res) msg = t('panel.setup.est', { n, c: aiCols.length, calls: he.res.calls, cost: money(he.res.cents, he.res.currency), min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
+      // 宿主答了、但不知道实际所用模型的价：明说无法估算，不拿上次的单价凑一个数（dev-board#2837）
+      if (he.state === 'done' && he.res && he.res.unknown) msg = t('panel.setup.estUnknown', { n, c: aiCols.length, calls: he.res.calls, min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
+      else if (he.state === 'done' && he.res) msg = t('panel.setup.est', { n, c: aiCols.length, calls: he.res.calls, cost: money(he.res.cents, he.res.currency), min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
       else if (e.cents != null) msg = t('panel.setup.est', { n, c: aiCols.length, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes });
       else if (he.state === 'pending') msg = t('panel.setup.estLoading', { n, c: aiCols.length, calls: e.calls, min: e.minutes });
       else msg = t('panel.setup.estCostLater', { n, c: aiCols.length, calls: e.calls, min: e.minutes });
@@ -3652,6 +3654,7 @@
     try {
       const r = await window.awd.call('extract.estimate', params);
       if (r && r.calls > 0 && r.cents != null && isFinite(r.cents) && r.currency) res = { calls: +r.calls, cents: +r.cents, currency: r.currency };
+      else if (r && r.calls > 0 && r.cents == null) res = { calls: +r.calls, unknown: true };
     } catch (e) {
       if (e && e.code === 'unknown_method') {
         EST.off = true;
