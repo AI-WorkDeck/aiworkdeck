@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "En fazla {size}",
   "versionUsageAbout": "Yaklaşık {size}",
   "versionUsageUnknown": "Hesaplanamadı",
+  "versionUsageNone": "Sürüm geçmişi bulunamadı",
   "versionUsageUpToNote": "Değişmemiş büyük bir dosya, disk alanını önceki sürümüyle paylaşır; bu nedenle gerçek kullanım daha düşük olabilir.",
   "versionUsageIncomplete": "Bazı öğeler okunamadı; bu nedenle gerçek kullanım daha yüksek olabilir.",
   "versionUsageShowProjects": "Projeye Göre Göster",

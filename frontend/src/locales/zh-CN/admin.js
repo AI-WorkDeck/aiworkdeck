@@ -248,6 +248,7 @@ export default {
   versionUsageUpTo: '最多 {size}',
   versionUsageAbout: '约 {size}',
   versionUsageUnknown: '未能统计',
+  versionUsageNone: '没有找到版本记录',
   versionUsageUpToNote: '未改动的大文件与它的历史版本共用磁盘空间，实际占用可能更少。',
   versionUsageIncomplete: '有内容未能读取，实际占用可能更多。',
   versionUsageShowProjects: '按项目查看',

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const sfc = read('../../src/components/settings/VersionUsageRow.vue')
 const pane = read('../../src/components/admin/AdminPane.vue')
+const zh = (await import('../../src/locales/zh-CN/admin.js')).default
 
 function row(answers) {
   const calls = []
@@ -76,6 +77,31 @@ test('an estimate says "about", also when files share space', () => {
 
 test('when nothing could be counted there are words instead of "0 KB"', () => {
   assert.match(sfc, /v-else-if="usage\.incomplete && !usage\.projects\.length"[^>]*>\{\{ \$t\('admin\.versionUsageUnknown'\) \}\}/)
+})
+
+// The first of the row's v-if / v-else-if / v-else texts that applies, as Vue would choose it
+function shown(usage) {
+  const { vm } = row([])
+  vm.usage = usage
+  vm.$t = (key, args = {}) => zh[key.replace('admin.', '')].replace(/\{(\w+)\}/g, (_, name) => args[name])
+  // eslint-disable-next-line no-new-func
+  const run = (code) => new Function('vm', `with (vm) { return (${code}) }`)(vm)
+  const texts = sfc.match(/<SettingsRow[\s\S]*?<\/SettingsRow>/)[0]
+    .matchAll(/<text (?:v-(?:else-)?if="([^"]*)"|v-else) class="version-usage-size">\{\{ (.*?) \}\}<\/text>/g)
+  for (const [, condition, text] of texts) if (!condition || run(condition)) return run(text)
+}
+
+test('a finished count that found nothing says so, and never "0 KB"', () => {
+  assert.equal(shown(answer()), '没有找到版本记录')
+})
+
+test('the other states keep their words', () => {
+  const projects = [{ id: 7, name: '甲项目', bytes: 2048, upTo: false }]
+  assert.equal(shown(answer({ counting: true, counted: false })), zh.versionUsageCounting)
+  assert.equal(shown(answer({ incomplete: true })), '未能统计')
+  assert.equal(shown(answer({ totalBytes: 2048, projects })), '2 KB')
+  assert.equal(shown(answer({ totalBytes: 2048, projects, incomplete: true })), '2 KB')
+  assert.equal(shown(answer({ totalBytes: 2048, projects, upTo: true })), '最多 2 KB')
 })
 
 test('the row is registered in Settings, under the storage location', () => {

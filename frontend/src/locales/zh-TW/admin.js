@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "最多 {size}",
   "versionUsageAbout": "約 {size}",
   "versionUsageUnknown": "未能統計",
+  "versionUsageNone": "沒有找到版本記錄",
   "versionUsageUpToNote": "未改動的大型檔案與它的歷史版本共用磁碟空間，實際佔用可能更少。",
   "versionUsageIncomplete": "有內容未能讀取，實際佔用可能更多。",
   "versionUsageShowProjects": "依專案檢視",

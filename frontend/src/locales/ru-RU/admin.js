@@ -227,6 +227,7 @@ export default {
   "versionUsageUpTo": "До {size}",
   "versionUsageAbout": "Около {size}",
   "versionUsageUnknown": "Не удалось подсчитать",
+  "versionUsageNone": "История версий не найдена",
   "versionUsageUpToNote": "Большой файл, который не менялся, использует общее место на диске со своей прежней версией, поэтому фактически может быть занято меньше.",
   "versionUsageIncomplete": "Некоторые элементы не удалось прочитать, поэтому фактически может быть занято больше.",
   "versionUsageShowProjects": "Показать по проектам",
