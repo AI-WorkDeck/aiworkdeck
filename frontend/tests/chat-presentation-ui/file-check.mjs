@@ -120,7 +120,7 @@ try {
   await page.evaluate(() => { window.chatRefuse = true })
   await page.type('.batch-input input, input.batch-input', '控制权变更条款')
   await page.click('[data-scope="all"]')
-  await page.waitForFunction(() => /AI 额度已用完/.test(document.querySelector('.chat-interface').innerText), { timeout: 10000 })
+  await page.waitForFunction(() => /余额已用完/.test(document.querySelector('.chat-interface').innerText), { timeout: 10000 })
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('.chat-interface [contenteditable]')].map(e => e.innerText.trim()).join('')), '', 'the instruction never lands in the input')
   await page.evaluate(() => { window.chatRefuse = false; window.chat.loadMessages('synthetic-empty', []) })
   await page.waitForSelector('.batch-error')

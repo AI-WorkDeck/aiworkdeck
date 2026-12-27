@@ -13,8 +13,8 @@ const src = readFileSync(new URL('../../src/components/MarketPane.vue', import.m
 const side = readFileSync(new URL('../../src/components/MarketSidebarPanel.vue', import.meta.url), 'utf8')
 
 test('skill card: no slug under the title', () => {
-  assert.match(src, /<text class="card-id">v\{\{ m\.version \|\| '1\.0\.0' \}\} · \{\{ priceTag\(m\) \}\}<\/text>/)
-  assert.doesNotMatch(src, /\{\{ m\.id \}\} · v\{\{ m\.version \|\| '1\.0\.0' \}\} · \{\{ priceTag\(m\) \}\}/)
+  assert.match(src, /<text class="card-id">v\{\{ m\.version \|\| '1\.0\.0' \}\}\{\{ priceTag\(m\) && ' · ' \+ priceTag\(m\) \}\}<\/text>/)
+  assert.doesNotMatch(src, /\{\{ m\.id \}\} · v\{\{ m\.version \|\| '1\.0\.0' \}\}/)
 })
 
 test('skill and plugin cards tag Chinese-only entries outside a Chinese UI', () => {

@@ -66,6 +66,8 @@ const JAVA_OTHER = [
   /BqtBilling\.java: /, /AssignmentTexts\.java: 本月剩余额度不够再跑一次/, /AssignmentService\.java: 本月剩余额度不够再跑一次/,
   /ObjectConsentGate\.java: /, /MobileAssistantService\.java: /, /LawSourceDownPolicy\.java: /, /LogSafe\.java: /, /log\.(warn|info|debug|error)\(/,
   /信用代码|credit code/i, /platform-credits\.json/,
+  // 官网定稿的一句：送的额度只能试 AI（下面的用例锁住它与前端一致）
+  /^PlatformGatewayClient\.java: (送你的额度只能试 AI。|Your free credit is only for trying the AI\.)/,
 ]
 // lawfirm-management: credit code, credit notes, receivables; tabular-review: loan (credit) agreements
 const PLUGIN_OTHER = [/^aifirm-partner\.panel\.m\.budget\.low: /, /^lawfirm-management\./, /^tabular-review\.panel\.tpl\.loan\./]
@@ -83,6 +85,16 @@ test('backend messages: money is ¥ or $, never credits', () => {
     }
   }
   assert.deepEqual(bad, [])
+})
+
+test('the refusal for free credit reads the same in the backend as in the app', async () => {
+  const src = readFileSync(join(REPO, 'backend/src/main/java/com/checkba/service/platform/PlatformGatewayClient.java'), 'utf8')
+  const rows = [...src.matchAll(/Map\.entry\("([a-z]{2}-[A-Z]{2})", "([^"]+)"\)/g)]
+  assert.equal(rows.length, 19)
+  for (const [, locale, text] of rows) {
+    const messages = (await import(`../../src/locales/${locale}/prices.js`)).default
+    assert.equal(text, messages.freeOnly, locale)
+  }
 })
 
 test('the scan-recognition notice says balance in every language it has', () => {

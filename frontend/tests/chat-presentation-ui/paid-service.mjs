@@ -50,7 +50,7 @@ try {
       const path = new URL(options.url).pathname
       let data
       if (path === '/api/account/status') data = { connected: !!window.paidConnected }
-      else if (path === '/api/site') data = { current: 'cn', multiSite: false, sites: [] }
+      else if (path === '/api/site') data = { current: 'cn', multiSite: false, sites: [{ id: 'cn', baseUrl: 'https://www.example.invalid' }] }
       else if (path === '/api/account/login') { window.invalidLoginCalls = (window.invalidLoginCalls || 0) + 1; data = { code: 1, kind: 'UNAUTHORIZED', message: '合成验证码错误，请重试' } }
       else if (path === '/api/account/captcha-config') data = { provider: '' }
       else if (path === '/api/license/status') data = { trialCodeEnabled: false }
@@ -86,7 +86,7 @@ try {
   assert.equal(await page.evaluate(() => window.paidError), 'no_credits')
   assert.match(await page.$eval('.recharge-dialog .awd-btn-primary', el => el.textContent), /50/)
   await page.type('.recharge-custom-input', '25.50')
-  assert.match(await page.$eval('.recharge-dialog .awd-btn-primary', el => el.textContent), /25.50/)
+  assert.match(await page.$eval('.recharge-dialog .awd-btn-primary', el => el.textContent), /¥25\.5$/)
   await page.screenshot({ path: `${artifacts}/recharge.png` })
   await page.click('.recharge-dialog .awd-btn-primary')
   await page.waitForSelector('img.recharge-qr', { visible: true })
