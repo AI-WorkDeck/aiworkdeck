@@ -11,9 +11,9 @@ const t = (key, params = {}) => Object.entries(params).reduce((s, [k, v]) => s.r
 
 function setup({ answers = [], facts = '', files = [{ path: 'remember.md', revision: 1 }], write, unread = 0 } = {}) {
   const calls = { writes: [], dialogs: [], toasts: [], settings: [] }
-  const body = read('utils/aiAccess.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn { changeAiAccess, redactedCopyOf }'
+  const body = read('utils/aiAccess.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn { changeAiAccess, askGuessedFiles, redactedCopyOf }'
   const api = new Function('t', 'showDialog', 'errorText', 'getMemoryFacts', 'getMemoryFiles', 'getMemorySpaces', 'updateProjectFileAiAccess', 'uni', body)(
-    t, async options => { calls.dialogs.push(options); return { confirm: answers.length ? answers.shift() : true } },
+    t, async options => { calls.dialogs.push(options); const a = answers.length ? answers.shift() : true; return typeof a === 'object' ? a : { confirm: a } },
     (_error, fallback) => fallback, async id => { if (unread-- > 0) throw new Error('offline'); return { content: id === 'project:1' ? facts : '' } }, async () => files,
     async () => [{ id: 'personal', scope: 'personal', available: true }, { id: 'project:1', scope: 'project', available: true }],
     async (...args) => { calls.writes.push(args); if (write) return write() }, { showToast: o => calls.toasts.push(o.title) })
@@ -32,6 +32,7 @@ test('脱敏后问一次：确认就设上，并记住是哪一份副本', async
   assert.equal(calls.dialogs[0].cancelText, '仍给 AI 看')
   assert.match(calls.dialogs[0].content, /合同_脱敏\.docx/)
   assert.match(calls.dialogs[0].content, /之前已经发给 AI 的内容收不回来。/)
+  assert.match(calls.dialogs[0].content, /在 Word、Excel、PowerPoint 等外部窗格里打开的原件，不受这个设置管。/)
   assert.deepEqual(calls.writes, [[1, 7, true, 9]])
 })
 
@@ -125,9 +126,30 @@ test('文件树：右键能设能改回，原件上有标记', async () => {
 
 test('20 个语种词条齐全', () => {
   const keys = Object.keys(zh).filter(key => /^ai(Access|Facts)/.test(key))
-  assert.equal(keys.length, 27)
+  assert.equal(keys.length, 29)
   for (const locale of readdirSync(new URL('../../src/locales/', import.meta.url)).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))) {
     const text = read(`locales/${locale}/fileTree.js`)
     for (const key of keys) assert.match(text, new RegExp(`"?${key}"?: ".+"`), locale + ' ' + key)
   }
+})
+
+test('认不准的文件：说一次，可以一键改回，直接关掉时标记留着', async () => {
+  const guess = (id, more = {}) => ({ id, name: `猜${id}.docx`, aiBlocked: true, aiBlockGuessed: true, ...more })
+  const files = [guess(1), guess(2), guess(3, { aiBlockGuessed: false }), guess(4, { aiBlocked: false })]
+  const back = setup({ answers: [{ confirm: false, secondary: true }] })
+  assert.equal(await back.askGuessedFiles({ projectId: 1, files }), true)
+  assert.match(back.calls.dialogs[0].content, /这个文件可能是刚才那份，先设为不给 AI 看/)
+  assert.match(back.calls.dialogs[0].content, /猜1\.docx\n猜2\.docx$/)
+  assert.equal(back.calls.dialogs[0].secondaryText, '改回给 AI 看')
+  assert.deepEqual(back.calls.writes, [[1, 1, false], [1, 2, false]])
+  assert.equal(await back.askGuessedFiles({ projectId: 1, files }), false, '同一份只问一次')
+  assert.equal(back.calls.dialogs.length, 1)
+
+  const keep = setup()
+  assert.equal(await keep.askGuessedFiles({ projectId: 1, files: [guess(1)] }), true)
+  assert.deepEqual(keep.calls.writes, [[1, 1, true]])
+
+  const closed = setup({ answers: [{ confirm: false, cancel: true }] })
+  assert.equal(await closed.askGuessedFiles({ projectId: 1, files: [guess(1)] }), false)
+  assert.deepEqual(closed.calls.writes, [])
 })

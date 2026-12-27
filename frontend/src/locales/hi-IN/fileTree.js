@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "AI को फिर से दिखाएँ",
   "aiAccessBlockNote": "AI अब “{name}” नहीं पढ़ेगा। फ़ाइल पर राइट-क्लिक करके आप इसे कभी भी बदल सकते हैं।",
   "aiAccessSentNote": "AI को पहले भेजी जा चुकी सामग्री वापस नहीं ली जा सकती।",
+  "aiAccessOfficeNote": "यह सेटिंग Word, Excel या PowerPoint में AI पैनल के साथ खोली गई मूल फ़ाइल पर लागू नहीं होती।",
+  "aiAccessGuessNote": "यह वही फ़ाइल हो सकती है जिसे आपने पहले AI से छिपाया था, इसलिए अभी इसे AI को नहीं दिखाया जा रहा:\n{names}",
   "aiAccessAllowNote": "AI “{name}” की पूरी सामग्री पढ़ सकेगा।",
   "aiAccessAskCopy": "रिडैक्टेड प्रति “{copy}” तैयार है।",
   "aiAccessKeep": "AI को दिखाते रहें",

@@ -166,6 +166,7 @@ class HostServiceRegistryTest {
         var controller = mock(com.checkba.controller.SensitiveController.class);
         doReturn(org.springframework.http.ResponseEntity.ok(Map.of("counts", Map.of()))).when(controller).executeAs(any(), eq(7L), any());
         var reg = withSensitive(controller);
+        reg.setFileAccess(access());
         var captor = org.mockito.ArgumentCaptor.forClass(com.checkba.controller.SensitiveController.Request.class);
 
         reg.invoke("sensitive", "redact", 7L, null, Map.of("fileId", 3, "mode", "TOKEN"));
@@ -229,7 +230,7 @@ class HostServiceRegistryTest {
         doReturn(org.springframework.http.ResponseEntity.ok(Map.of("counts", Map.of("PHONE", 1), "warnings", List.of(), "text", "青禾示例有限公司")))
                 .when(controller).executeAs(any(), eq(7L), any());
         var reg = withSensitive(controller);
-        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        var access = access();
         when(access.aiRefusal(3L)).thenReturn("kept");
         reg.setFileAccess(access);
         var captor = org.mockito.ArgumentCaptor.forClass(com.checkba.controller.SensitiveController.Request.class);
@@ -423,6 +424,35 @@ class HostServiceRegistryTest {
         // 模型传的 userId 不影响：只按服务端身份汇总
         assertTrue(registry.invoke("worklog", "summary", 7L, 5L, Map.of("userId", 99)).contains("3.5"));
         verify(worklog).summarize(7L, 5L);
+    }
+
+    /** dev-board#2801: a plugin may name another project than the open one, so the names are hidden here too. */
+    @Test
+    void answersDoNotNameFilesKeptFromTheAi() {
+        var worklog = mock(com.checkba.service.activity.WorklogSummaryService.class);
+        registry.setWorklog(worklog);
+        when(members.hasReadPermission(5L, 7L)).thenReturn(true);
+        when(worklog.summarize(7L, 5L)).thenReturn(Map.of("topFiles", List.of(Map.of("name", "云杉示例集团合同.docx", "hours", 2))));
+        var files = mock(com.checkba.repository.ProjectFileRepository.class);
+        var original = new com.checkba.model.entity.ProjectFile();
+        original.setName("云杉示例集团合同.docx");
+        when(files.findAiBlockedCandidates(5L)).thenReturn(List.of(original));
+        var access = access();
+        when(access.hideBlockedNames(any(), any())).thenAnswer(i -> com.checkba.service.ProjectFileAccessService
+                .hideBlockedNames(i.getArgument(0), i.getArgument(1), files));
+        registry.setFileAccess(access);
+
+        assertTrue(registry.invoke("worklog", "summary", 7L, 9L, Map.of("projectId", 5)).contains("云杉示例集团"), "control");
+        original.setAiBlocked(true);
+        String out = registry.invoke("worklog", "summary", 7L, 9L, Map.of("projectId", 5));
+        assertFalse(out.contains("云杉示例集团"), out);
+        assertTrue(out.contains("hours"), out);
+    }
+
+    private static com.checkba.service.ProjectFileAccessService access() {
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.hideBlockedNames(any(), any())).thenAnswer(i -> i.getArgument(1));
+        return access;
     }
 
     private static Long eq5() { return org.mockito.ArgumentMatchers.eq(5L); }

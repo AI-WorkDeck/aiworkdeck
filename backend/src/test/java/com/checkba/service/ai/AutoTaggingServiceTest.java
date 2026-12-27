@@ -80,7 +80,9 @@ class AutoTaggingServiceTest {
         when(fileTags.getTagsByFileId(8L)).thenReturn(List.of(manualTag()));
         DocumentTextService documentTextService = mock(DocumentTextService.class);
 
-        service(fileTags, documentTextService).autoTagFile(1L, 8L, "some/path.docx", 42L);
+        AutoTaggingService tagging = service(fileTags, documentTextService);
+        tagging.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
+        tagging.autoTagFile(1L, 8L, "some/path.docx", 42L);
 
         // 判据是「有没有系统标签」而不是「有没有标签」——用户自己打过标签的文件
         // 不该因此永远拿不到自动标签
@@ -94,7 +96,9 @@ class AutoTaggingServiceTest {
         when(fileTags.getTagsByFileId(9L)).thenThrow(new RuntimeException("db down"));
         DocumentTextService documentTextService = mock(DocumentTextService.class);
 
-        service(fileTags, documentTextService).autoTagFile(1L, 9L, "some/path.docx", 42L);
+        AutoTaggingService tagging = service(fileTags, documentTextService);
+        tagging.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
+        tagging.autoTagFile(1L, 9L, "some/path.docx", 42L);
 
         verify(documentTextService).extractText(any());
     }
@@ -110,6 +114,14 @@ class AutoTaggingServiceTest {
 
         tagging.autoTagFile(1L, 10L, "some/path.docx", 42L);
 
+        verifyNoInteractions(text);
+    }
+
+    @Test
+    @DisplayName("without the check nothing is read for tags")
+    void withoutTheCheckNothingIsRead() {
+        DocumentTextService text = mock(DocumentTextService.class);
+        service(mock(FileTagService.class), text).autoTagFile(1L, 11L, "some/path.docx", 42L);
         verifyNoInteractions(text);
     }
 }

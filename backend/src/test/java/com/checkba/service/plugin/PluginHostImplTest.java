@@ -334,6 +334,8 @@ class PluginHostImplTest {
 
     @Test
     void evidenceLinkAtQuoteGoesThroughTheHostAnchorFlow() {
+        file(3, "a.docx", false);
+        file(4, "b.pdf", false);
         // 插件不许自己拼 worker 原语建链：宿主按引文查找→选中→打书签→套超链接→落库，与 doc_link_evidence 同一份实现
         when(editorBridge.executeEditorCommand(eq("find_text_locations"), anyMap()))
                 .thenReturn("{\"matches\":[{\"anchorId\":\"a1\",\"text\":\"表1-1 收购人主体基本情况表\"}]}");
@@ -357,6 +359,8 @@ class PluginHostImplTest {
     @Test
     @DisplayName("Evidence.create 映射到 EvidenceLinkService.create(createdByKind=plugin)")
     void evidenceCreatePassesPluginKind() {
+        file(3, "a.docx", false);
+        file(4, "b.pdf", false);
         EvidenceLinkViews.LinkView view = new EvidenceLinkViews.LinkView(5L, "EVID_X", 3L, "anchor", "hash", "1.2", "title",
                 "active", "plugin", null, null, List.of(
                 new EvidenceLinkViews.TargetView(8L, 4L, new EvidenceLinkViews.FileBrief(4L, "b.pdf", "pdf", null, false),

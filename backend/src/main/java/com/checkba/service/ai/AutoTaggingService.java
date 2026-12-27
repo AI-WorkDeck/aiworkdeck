@@ -67,7 +67,7 @@ public class AutoTaggingService {
     public void autoTagFile(Long projectId, Long fileId, String storagePath, Long userId) {
         // 桌面端导入/保存不应在用户主动调用 AI 前读取并发送未脱敏正文。
         if (!autoTaggingEnabled) return;
-        if (fileAccess != null && fileAccess.aiRefusal(fileId) != null) return;
+        if (com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, fileId) != null) return;
         // 还没给跨境同意、也没有留在内地的模型可用：正文不送模型，标签就不打（dev-board#2650）
         if (chatModelFactory.blockedWithoutConsent(userId)) return;
         // 平台通道按用户计费：这次 LLM 调用要落在上传者本人的额度上

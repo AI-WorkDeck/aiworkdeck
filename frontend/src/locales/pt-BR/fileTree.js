@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "Voltar a mostrar à IA",
   "aiAccessBlockNote": "A IA deixará de ler “{name}”. Você pode mudar isso a qualquer momento clicando com o botão direito no arquivo.",
   "aiAccessSentNote": "O que já foi enviado à IA não pode ser recuperado.",
+  "aiAccessOfficeNote": "Esta configuração não abrange um original aberto no Word, Excel ou PowerPoint com o painel de IA.",
+  "aiAccessGuessNote": "Este pode ser o arquivo que você ocultou da IA antes, por isso ele não é mostrado à IA por enquanto:\n{names}",
   "aiAccessAllowNote": "A IA poderá ler todo o conteúdo de “{name}”.",
   "aiAccessAskCopy": "A cópia anonimizada “{copy}” está pronta.",
   "aiAccessKeep": "Continuar mostrando à IA",

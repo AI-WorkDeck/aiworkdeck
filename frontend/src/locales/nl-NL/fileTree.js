@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "Weer aan de AI tonen",
   "aiAccessBlockNote": "De AI leest ‘{name}’ niet meer. U kunt dit altijd wijzigen door met de rechtermuisknop op het bestand te klikken.",
   "aiAccessSentNote": "Wat al naar de AI is gestuurd, kan niet worden teruggehaald.",
+  "aiAccessOfficeNote": "Deze instelling geldt niet voor een origineel dat in Word, Excel of PowerPoint met het AI-venster is geopend.",
+  "aiAccessGuessNote": "Dit is mogelijk het bestand dat u eerder voor de AI had verborgen. Het wordt daarom voorlopig niet aan de AI getoond:\n{names}",
   "aiAccessAllowNote": "De AI kan dan de volledige inhoud van ‘{name}’ lezen.",
   "aiAccessAskCopy": "De geanonimiseerde kopie ‘{copy}’ is klaar.",
   "aiAccessKeep": "Aan de AI blijven tonen",

@@ -287,9 +287,9 @@ class PluginHostImpl implements PluginHost {
         return pf;
     }
 
-    /** The same when the file may be gone or unknown: links keep file ids for longer than the files live. */
+    /** Links keep file ids for longer than the files live; a file without a record counts as kept. */
     private boolean keptFromAi(Long fileId) {
-        return fileId != null && f.projectFileRepository.findById(fileId).filter(p -> !ProjectFileAccessService.canAiRead(p)).isPresent();
+        return fileId != null && f.projectFileRepository.findById(fileId).filter(ProjectFileAccessService::canAiRead).isEmpty();
     }
 
     private void refuseIfKept(Long fileId) {

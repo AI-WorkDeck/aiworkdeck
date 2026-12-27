@@ -688,6 +688,7 @@ export default {
   "pptFileOpen": "Buka fail",
   "pptRetryConfirmTitle": "Jana semula slaid yang tiada sahaja",
   "pptRetryConfirmBody": "Slaid tanpa gambar akan dilukis semula (slaid tersebut dicaj sekali lagi). Persembahan yang lengkap disimpan sebagai fail baharu dengan \"(completed)\" pada namanya. Fail asal tidak diubah.",
+  "restartAiBlocked": "Selepas jawapan ini bermula, ada fail yang ditetapkan supaya tidak ditunjukkan kepada AI, jadi jawapan tidak dapat diteruskan. Sila tanya semula.",
   "pptRetrySavedAsNew": "Disimpan sebagai fail baharu; fail asal \"{original}\" tidak diubah.",
   "pptRetryStartFailed": "Penjanaan semula tidak dapat dimulakan: {message}"
 }

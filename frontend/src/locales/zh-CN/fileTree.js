@@ -34,6 +34,8 @@ export default {
   aiAccessAllow: "改回给 AI 看",
   aiAccessBlockNote: "设为不给 AI 看后，AI 不再读取“{name}”。可以随时在文件上右键改回。",
   aiAccessSentNote: "之前已经发给 AI 的内容收不回来。",
+  aiAccessOfficeNote: "在 Word、Excel、PowerPoint 等外部窗格里打开的原件，不受这个设置管。",
+  aiAccessGuessNote: "这个文件可能是刚才那份，先设为不给 AI 看：\n{names}",
   aiAccessAllowNote: "改回后，AI 可以读取“{name}”的全部内容。",
   aiAccessAskCopy: "已生成脱敏后的“{copy}”。",
   aiAccessKeep: "仍给 AI 看",

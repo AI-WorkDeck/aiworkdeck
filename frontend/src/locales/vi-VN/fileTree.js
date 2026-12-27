@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "Cho AI xem lại",
   "aiAccessBlockNote": "AI sẽ không đọc “{name}” nữa. Bạn có thể đổi lại bất cứ lúc nào bằng cách nhấp chuột phải vào tệp.",
   "aiAccessSentNote": "Nội dung đã gửi cho AI trước đó không thể thu hồi.",
+  "aiAccessOfficeNote": "Cài đặt này không áp dụng cho bản gốc đang mở trong Word, Excel hoặc PowerPoint có ngăn AI.",
+  "aiAccessGuessNote": "Đây có thể là tệp mà trước đó bạn không cho AI xem, nên tạm thời chưa cho AI xem:\n{names}",
   "aiAccessAllowNote": "AI sẽ đọc được toàn bộ nội dung của “{name}”.",
   "aiAccessAskCopy": "Đã tạo bản đã che giấu “{copy}”.",
   "aiAccessKeep": "Vẫn cho AI xem",

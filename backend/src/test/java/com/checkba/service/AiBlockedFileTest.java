@@ -145,4 +145,24 @@ class AiBlockedFileTest {
         original.setAiBlocked(true);
         assertTrue(new ObjectMapper().findAndRegisterModules().writeValueAsString(original).contains("\"aiBlocked\":true"));
     }
+
+    @Test void withoutARecordOrWithoutTheCheckTheAiGetsNothing() {
+        when(files.findById(1L)).thenReturn(Optional.of(original));
+        assertNull(access.aiRefusal(1L));
+        assertNull(access.aiRefusal((Long) null), "no file is open");
+        String unknown = access.aiRefusal(99L);
+        assertEquals(ProjectFileAccessService.noRecordNotice(), unknown);
+        assertEquals(unknown, ProjectFileAccessService.aiRefusal(access, 99L));
+        assertEquals(unknown, ProjectFileAccessService.aiRefusal(null, 1L));
+        assertNull(ProjectFileAccessService.aiRefusal((ProjectFileAccessService) null, (Long) null));
+    }
+
+    @Test void aTranscriptOutlivesItsDeletedRecording() {
+        when(files.findById(1L)).thenReturn(Optional.of(original));
+        assertNull(ProjectFileAccessService.aiRefusalOfTranscript(access, 1L));
+        assertNull(ProjectFileAccessService.aiRefusalOfTranscript(access, 99L), "the recording was deleted for good");
+        assertNotNull(ProjectFileAccessService.aiRefusalOfTranscript(null, 1L));
+        original.setAiBlocked(true);
+        assertNotNull(ProjectFileAccessService.aiRefusalOfTranscript(access, 1L));
+    }
 }

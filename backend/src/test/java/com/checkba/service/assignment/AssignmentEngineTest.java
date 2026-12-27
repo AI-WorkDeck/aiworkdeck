@@ -69,6 +69,7 @@ class AssignmentEngineTest {
     @Autowired AssistantAssignmentRunRepository runs;
     @Autowired AssistantAssignmentSeenFileRepository seen;
     @Autowired ProjectFileRepository files;
+    @Autowired jakarta.persistence.EntityManager entities;
     @Autowired ProjectRepository projects;
     @Autowired TokenUsageRepository usage;
     @Autowired PlatformTransactionManager transactions;
@@ -2744,20 +2745,25 @@ class AssignmentEngineTest {
         @Override public Instant instant() { return instant; }
     }
 
+    /** The way the service sets it: a plain save leaves the mark as it is. */
+    private void mark(ProjectFile f, boolean blocked) {
+        files.saveAndFlush(f);
+        assertEquals(1, files.updateAiBlock(f.getId(), blocked, clock.now(), null, null, false));
+        entities.clear();
+    }
+
     @Test
     @org.junit.jupiter.api.DisplayName("a new file kept from the AI starts no run, and is read once it is switched back")
     void aNewFileKeptFromTheAiWaitsUntilItIsSwitchedBack() {
         AssistantAssignment a = watermarked();
         long start = reload(a).getFileWatermark();
         ProjectFile kept = file("青禾示例有限公司合同.pdf", "kept-1", "sha-kept-1", clock.now().minusMinutes(5));
-        kept.setAiBlocked(true);
-        files.save(kept);
+        mark(kept, true);
         assertEquals(0, engine.sweepNewFiles());
         clock.advanceSeconds(7200);
         assertEquals(0, engine.sweepNewFiles());
         assertEquals(start, reload(a).getFileWatermark(), "the watermark does not pass it");
-        kept.setAiBlocked(false);
-        files.save(kept);
+        mark(kept, false);
         engine.sweepNewFiles();
         engine.sweepNewFiles();
         assertEquals(1, runsOf(a).size(), "read once after a lawyer switched it back");
@@ -2770,11 +2776,9 @@ class AssignmentEngineTest {
         ProjectFile trigger = file("青禾示例有限公司合同.pdf", "kept-2", "sha-kept-2", clock.now().minusMinutes(5));
         ProjectFile other = file("青禾示例有限公司章程.pdf", "kept-3", "sha-kept-3", clock.now().minusDays(9));
         file("普通材料.pdf", "kept-4", "sha-kept-4", clock.now().minusMinutes(5));
-        other.setAiBlocked(true);
-        files.save(other);
+        mark(other, true);
         assertEquals(1, engine.sweepNewFiles());
-        trigger.setAiBlocked(true);
-        files.save(trigger);
+        mark(trigger, true);
         engine.dispatch();
         assertTrue(runner.lastPrompt.contains("普通材料.pdf"), runner.lastPrompt);
         assertTrue(runner.lastPrompt.contains("一份不给 AI 看的文件"), runner.lastPrompt);

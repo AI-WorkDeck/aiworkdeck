@@ -117,9 +117,38 @@ public class ProjectFileAccessService {
                 "This file is set as not for the AI. Use the redacted copy, or change the setting on the file.");
     }
 
-    /** The same by id, for callers that only know which file is open. Null for an unknown id. */
+    /** What the AI gets when nobody can tell whether the file is kept from it. */
+    public static String noRecordNotice() {
+        return LangText.of("找不到这份文件的记录，先不给 AI 看。请刷新文件列表后重试。",
+                "There is no record of this file, so it is not given to the AI. Refresh the file list and try again.");
+    }
+
+    /** The same by id, for callers that only know which file is open. An id without a record is refused; null is no file. */
     public String aiRefusal(Long fileId) {
-        return fileId == null ? null : files.findById(fileId).map(this::aiRefusal).orElse(null);
+        if (fileId == null) return null;
+        ProjectFile file = files.findById(fileId).orElse(null);
+        return file == null ? noRecordNotice() : aiRefusal(file);
+    }
+
+    /** By id where the check itself may not be there; without it the file is refused. */
+    public static String aiRefusal(ProjectFileAccessService access, Long fileId) {
+        if (fileId == null) return null;
+        return access == null ? noRecordNotice() : access.aiRefusal(fileId);
+    }
+
+    /**
+     * For a transcript, whose mark is on its recording. Lawyers delete large recordings and keep the transcript, so a
+     * recording that no longer has a record does not stop it.
+     */
+    public static String aiRefusalOfTranscript(ProjectFileAccessService access, Long audioFileId) {
+        if (audioFileId == null) return null;
+        if (access == null) return noRecordNotice();
+        return access.files.findById(audioFileId).map(access::aiRefusal).orElse(null);
+    }
+
+    /** Projects with a file that was kept from the AI at this time or later. */
+    public List<Long> projectsMarkedSince(java.time.LocalDateTime since) {
+        return files.findProjectsMarkedSince(since);
     }
 
     /** Null when the AI may read the file; otherwise the notice plus the redacted copy, if there is one. */

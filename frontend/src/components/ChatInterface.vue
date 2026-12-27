@@ -5737,6 +5737,11 @@ export default {
         const connected = await reattachSSE(conversationId)
         if (!connected || !stillCurrent()) return false
         const result = await resumeAgentRestart({ conversationId, projectId, activeFileId })
+        if (result.reason === 'ai_blocked') {
+          // 接不下去了：检查点已作废，说清楚后按处理完算，不留「可重试」的任务
+          uni.showModal({ title: t('fileTree.aiAccessBlock'), content: t('chat.restartAiBlocked'), showCancel: false, confirmText: t('chat.gotIt') })
+          return true
+        }
         return result.resumed === true
       } finally { restartResuming = false }
     }

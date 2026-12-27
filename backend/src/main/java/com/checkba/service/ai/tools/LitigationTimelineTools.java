@@ -178,6 +178,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
 
             List<String> relPaths = new ArrayList<>();
             List<String> unreadable = new ArrayList<>();
+            List<String> sourceIds = new ArrayList<>();
             int idx = 0;
             for (ProjectFile pf : resolveMaterials(materialFileIds)) {
                 String kept = ToolFileGuard.rejectIfAiBlocked(pf, fileAccess);
@@ -215,6 +216,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
                 Files.writeString(dst, normalizeChineseDates(com.checkba.service.DocxPendingRevisionText.stripMarkers(text)),
                         StandardCharsets.UTF_8);
                 relPaths.add("materials/" + dst.getFileName());
+                sourceIds.add(String.valueOf(pf.getId()));
             }
             if (relPaths.isEmpty()) {
                 SESSIONS.remove(sessionKey());
@@ -223,6 +225,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
                         + "\n请按上面列出的原因处理，或换用其他材料后重新开始。";
             }
 
+            Files.write(s.workdir.resolve(SOURCES), sourceIds, StandardCharsets.UTF_8);
             LitigationVisualService.Result r = litviz.timeline(s.workdir, "read", relPaths, null);
             if (!r.ok()) {
                 return "Error: 读入材料失败：" + errorOf(r);
@@ -289,6 +292,8 @@ public class LitigationTimelineTools implements AgentToolComponent {
         if (s == null || !Files.isDirectory(s.workdir)) {
             return "时间轴会话不存在或已过期。先调 litigation_timeline_start 读入材料。";
         }
+        String kept = materialKeptFromAi(s);
+        if (kept != null) return kept;
         try {
             String fileErr = writeModelFiles(s.workdir, modelFilesJson);
             if (fileErr != null) return fileErr;
@@ -471,6 +476,8 @@ public class LitigationTimelineTools implements AgentToolComponent {
         if (s == null || !Files.isDirectory(s.workdir)) {
             return "时间轴会话不存在或已过期。先调 litigation_timeline_start 读入材料。";
         }
+        String kept = materialKeptFromAi(s);
+        if (kept != null) return kept;
         try {
             String fileErr = writeModelFiles(s.workdir, modelFilesJson);
             if (fileErr != null) return fileErr;
@@ -848,6 +855,33 @@ public class LitigationTimelineTools implements AgentToolComponent {
         SESSIONS.put(key, s);
         log.info("litigation timeline session restored from {}", LogSafe.chars(dir));
         return s;
+    }
+
+    /** File IDs whose text lies in the work folder, one per line. */
+    private static final String SOURCES = "sources.txt";
+
+    /**
+     * The later steps quote the materials from the work folder. A material kept from the AI since start ends the run
+     * and removes that text (dev-board#2801); so does one whose record, or a folder whose list, cannot be found.
+     */
+    private String materialKeptFromAi(Session s) {
+        String kept = null;
+        try {
+            for (String id : Files.readAllLines(s.workdir.resolve(SOURCES), StandardCharsets.UTF_8)) {
+                ProjectFile file = projectFileRepository.findById(Long.parseLong(id)).orElse(null);
+                kept = file == null ? "Error: " + com.checkba.service.ProjectFileAccessService.noRecordNotice()
+                        : ToolFileGuard.rejectIfAiBlocked(file, fileAccess);
+                if (kept != null) break;
+            }
+        } catch (java.io.IOException | NumberFormatException e) {
+            kept = "Error: " + com.checkba.service.ProjectFileAccessService.noRecordNotice();
+        }
+        if (kept == null) return null;
+        SESSIONS.remove(sessionKey());
+        deleteTreeQuietly(s.workdir);
+        return kept + "\n" + com.checkba.service.LangText.of(
+                "这条时间轴读过这份材料，不能接着做。请换用其他材料，重新调 litigation_timeline_start。",
+                "This timeline was built from that material and cannot continue. Call litigation_timeline_start again with other materials.");
     }
 
     private static String sessionKey() {

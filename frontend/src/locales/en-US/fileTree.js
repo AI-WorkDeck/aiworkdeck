@@ -34,6 +34,8 @@ export default {
   aiAccessAllow: "Let the AI read it again",
   aiAccessBlockNote: "The AI will no longer read “{name}”. You can change this at any time by right-clicking the file.",
   aiAccessSentNote: "Anything already sent to the AI cannot be taken back.",
+  aiAccessOfficeNote: "This setting does not cover an original opened in Word, Excel or PowerPoint with the AI pane.",
+  aiAccessGuessNote: "This may be the file you kept from the AI earlier, so it is kept from the AI for now:\n{names}",
   aiAccessAllowNote: "The AI will be able to read everything in “{name}”.",
   aiAccessAskCopy: "The redacted copy “{copy}” is ready.",
   aiAccessKeep: "Let the AI keep reading it",

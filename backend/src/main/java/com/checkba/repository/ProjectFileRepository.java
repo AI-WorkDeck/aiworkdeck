@@ -36,6 +36,9 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
     List<ProjectFile> findAiBlockedCandidates(@org.springframework.data.repository.query.Param("projectId") Long projectId);
 
+    @Query("SELECT DISTINCT f.projectId FROM ProjectFile f WHERE f.aiBlocked = true AND f.aiBlockedAt >= :since")
+    List<Long> findProjectsMarkedSince(@org.springframework.data.repository.query.Param("since") java.time.LocalDateTime since);
+
     /**
      * The only way the AI mark of a stored row changes (dev-board#2801); saving the row leaves it alone.
      * With {@code undecidedOnly} a row somebody has already set either way stays as it is.

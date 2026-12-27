@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "Mostra di nuovo all'IA",
   "aiAccessBlockNote": "L'IA non leggerà più «{name}». Puoi cambiare in qualsiasi momento con un clic destro sul file.",
   "aiAccessSentNote": "Ciò che è già stato inviato all'IA non può essere ritirato.",
+  "aiAccessOfficeNote": "Questa impostazione non riguarda un originale aperto in Word, Excel o PowerPoint con il riquadro IA.",
+  "aiAccessGuessNote": "Potrebbe essere il file che avevi nascosto all'IA, quindi per ora non le viene mostrato:\n{names}",
   "aiAccessAllowNote": "L'IA potrà leggere tutto il contenuto di «{name}».",
   "aiAccessAskCopy": "La copia oscurata «{copy}» è pronta.",
   "aiAccessKeep": "Continua a mostrarlo all'IA",

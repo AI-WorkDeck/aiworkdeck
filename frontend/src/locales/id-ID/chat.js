@@ -688,6 +688,7 @@ export default {
   "pptFileOpen": "Buka file",
   "pptRetryConfirmTitle": "Buat ulang hanya slide yang kurang",
   "pptRetryConfirmBody": "Slide tanpa gambar digambar ulang (slide tersebut ditagih lagi). Presentasi yang sudah lengkap disimpan sebagai file baru dengan \"(completed)\" pada namanya. File asli tidak diubah.",
+  "restartAiBlocked": "Setelah jawaban ini dimulai, ada file yang diatur agar tidak ditampilkan ke AI, sehingga jawaban tidak dapat dilanjutkan. Silakan ajukan pertanyaan lagi.",
   "pptRetrySavedAsNew": "Disimpan sebagai file baru; file asli \"{original}\" tidak diubah.",
   "pptRetryStartFailed": "Pembuatan ulang tidak dapat dimulai: {message}"
 }

@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "Yapay zekâya yeniden göster",
   "aiAccessBlockNote": "Yapay zekâ artık “{name}” dosyasını okumaz. Dosyaya sağ tıklayarak bunu istediğiniz zaman değiştirebilirsiniz.",
   "aiAccessSentNote": "Yapay zekâya daha önce gönderilenler geri alınamaz.",
+  "aiAccessOfficeNote": "Bu ayar, Word, Excel veya PowerPoint'te yapay zekâ bölmesiyle açılan asıl belgeyi kapsamaz.",
+  "aiAccessGuessNote": "Bu, daha önce yapay zekâya göstermediğiniz dosya olabilir; bu yüzden şimdilik yapay zekâya gösterilmiyor:\n{names}",
   "aiAccessAllowNote": "Yapay zekâ “{name}” dosyasının tüm içeriğini okuyabilecek.",
   "aiAccessAskCopy": "Sansürlenmiş kopya “{copy}” hazır.",
   "aiAccessKeep": "Yapay zekâya göstermeye devam et",

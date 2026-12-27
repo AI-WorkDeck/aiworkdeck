@@ -673,7 +673,7 @@ public class FileController {
     public ResponseEntity<Map<String, Object>> getFileText(
             @PathVariable("fileId") Long fileId,
             @RequestParam(value = "token", required = false) String token,
-            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入用
+            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入、合同审阅找当事人用
             @RequestParam(value = "purpose", required = false) String purpose,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader) {
         try {
@@ -685,9 +685,10 @@ public class FileController {
                 return ResponseEntity.status(403).body(Map.of("code", -1, "message", com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE));
             }
 
+            // both go to plugin panels and AI features, so both refuse files kept from the AI (dev-board#2801)
             String text = "read".equals(purpose)
                     ? documentTextService.extractReadingText(fileOpt.get())
-                    : documentTextService.extractText(fileOpt.get()); // plugins and AI features; refuses files kept from the AI
+                    : documentTextService.extractText(fileOpt.get());
 
             return ResponseEntity.ok(Map.of("code", 0, "data", text));
         } catch (Exception e) {

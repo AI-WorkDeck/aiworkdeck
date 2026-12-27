@@ -365,8 +365,8 @@ public class ContextAssemblerService {
 
     /** Why the AI may not see this item; null when it may. */
     private String aiRefusal(com.checkba.controller.ai.AiAgentController.ContextItem item) {
-        if (fileAccess == null || item == null || item.isDir() || item.getId() == null) return null;
-        return fileAccess.aiRefusal(parseLongOrNull(item.getId().trim()));
+        if (item == null || item.isDir() || item.getId() == null) return null;
+        return com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, parseLongOrNull(item.getId().trim()));
     }
 
     private static String openFileKeptNote(String refusal, boolean english) {
@@ -860,7 +860,7 @@ public class ContextAssemblerService {
                     ledger.attachment(item.getId(), item.getName(), item.getFileType(),
                             isVisionCandidate(item) ? "image" : "file", false);
                     ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(),
-                            fileAccess.redactedCopyRef(parseLongOrNull(item.getId().trim())));
+                            fileAccess == null ? null : fileAccess.redactedCopyRef(parseLongOrNull(item.getId().trim())));
                     continue;
                 }
                 if (assistantWorkspace && outsideAssistantScope(item, projectIdLong)) {

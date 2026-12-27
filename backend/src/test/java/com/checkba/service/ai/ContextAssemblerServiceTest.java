@@ -86,6 +86,7 @@ class ContextAssemblerServiceTest {
                 new AiContextProperties(), skillRouter, capabilityService, inlineContentCache,
                 memoryManager, contextCompressor, appLanguageService,
                 chatModelFactory, projectFileService);
+        assembler.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
         memoryDocumentService = mock(MemoryDocumentService.class);
         assembler.setMemoryDocumentServiceForTest(memoryDocumentService);
     }
@@ -1530,11 +1531,13 @@ class ContextAssemblerServiceTest {
         file.setName("现场照片.png");
         when(fileService.getFile(555L)).thenReturn(file);
         when(fileService.getFileBytes(555L)).thenReturn(bytes);
-        return new ContextAssemblerService(
+        ContextAssemblerService built = new ContextAssemblerService(
                 legalTools, mockedMessageService(), mock(FileContextLoader.class),
                 new AiContextProperties(), mockedSkillRouter(), new ClientCapabilityService(),
                 new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
                 mock(com.checkba.service.AppLanguageService.class), factory, fileService);
+        built.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
+        return built;
     }
 
     @Test
@@ -1585,6 +1588,7 @@ class ContextAssemblerServiceTest {
                 new AiContextProperties(), mockedSkillRouter(), new ClientCapabilityService(),
                 new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
                 en, mockedChatModelFactory(), mock(com.checkba.service.ProjectFileService.class));
+        english.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
 
         String systemText = ((SystemMessage) english.assemble("conv-1", "run-1", "read it",
                 List.of(imageItem("555", "photo.png")), null,
@@ -1614,6 +1618,7 @@ class ContextAssemblerServiceTest {
                 props, mockedSkillRouter(), new ClientCapabilityService(),
                 new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
                 mock(com.checkba.service.AppLanguageService.class), factory, fileService);
+        a.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
 
         List<ChatMessage> messages = a.assemble("conv-1", "run-1", "看图",
                 List.of(imageItem("555", "现场照片.png")), null,
@@ -2221,11 +2226,13 @@ class ContextAssemblerServiceTest {
         }
         com.checkba.service.AppLanguageService lang = mock(com.checkba.service.AppLanguageService.class);
         when(lang.isEnglish()).thenReturn(english);
-        return new ContextAssemblerService(
+        ContextAssemblerService built = new ContextAssemblerService(
                 legalTools, mockedMessageService(), mock(FileContextLoader.class),
                 new AiContextProperties(), mockedSkillRouter(), new ClientCapabilityService(),
                 new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
                 lang, factory, fileService);
+        built.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
+        return built;
     }
 
     @Test

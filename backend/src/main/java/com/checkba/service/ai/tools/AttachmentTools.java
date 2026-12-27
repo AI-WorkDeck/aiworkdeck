@@ -70,7 +70,8 @@ public class AttachmentTools implements AgentToolComponent {
     /** A file the lawyer keeps from the AI is listed with the refusal, not with its name (dev-board#2801). */
     private String nameForAi(com.checkba.model.entity.ProjectAiMessageAttachment row) {
         String id = row.getFileId() == null ? "" : row.getFileId().trim();
-        String refusal = fileAccess == null || !id.matches("[0-9]{1,18}") ? null : fileAccess.aiRefusal(Long.valueOf(id));
+        String refusal = !id.matches("[0-9]{1,18}") ? null
+                : com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, Long.valueOf(id));
         return refusal == null ? row.getName() : refusal;
     }
 

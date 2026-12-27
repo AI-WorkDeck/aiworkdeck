@@ -156,7 +156,7 @@ public class MeetingTools implements AgentToolComponent {
             return LangText.of("该会议不属于当前项目。",
                     "That meeting does not belong to the current project.");
         }
-        String refusal = fileAccess == null ? null : fileAccess.aiRefusal(meeting.getAudioFileId());
+        String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting.getAudioFileId());
         if (refusal != null) return refusal;
         if (!MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
             return LangText.of(

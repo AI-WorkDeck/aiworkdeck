@@ -139,16 +139,17 @@ class ProjectFileAccessControllerTest {
             verify(rag, times(2)).refreshProjectKnowledge("10");
         }
     }
-    @Test void theTextEndpointKeepsABlockedFileFromPluginsButReadsItAloudToTheUser() throws Exception {
+    /** Reading aloud hands the text to a plugin panel, contract review takes party names from it for the AI: refused as well. */
+    @Test void theTextEndpointRefusesABlockedFileForEveryPurpose() throws Exception {
         file.setUserId(7L); file.setAiBlocked(true);
-        when(text.extractText(file)).thenThrow(new java.io.IOException(ProjectFileAccessService.aiBlockedNotice()));
-        when(text.extractReadingText(file)).thenReturn("own eyes");
+        org.springframework.test.util.ReflectionTestUtils.setField(downloads, "documentTextService", new DocumentTextService(null));
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
-            mvc.perform(get("/api/files/1/text").param("token", "s")).andExpect(jsonPath("$.data").doesNotExist());
-            mvc.perform(get("/api/files/1/text").param("token", "s").param("purpose", "read"))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.data").value("own eyes"));
-            verify(text, never()).extractTextForUser(any());
+            for (String purpose : new String[]{"", "read"}) {
+                mvc.perform(get("/api/files/1/text").param("token", "s").param("purpose", purpose))
+                        .andExpect(jsonPath("$.data").doesNotExist())
+                        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("已设为不给 AI 看")));
+            }
         }
     }
 }

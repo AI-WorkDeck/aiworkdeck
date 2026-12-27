@@ -22,7 +22,8 @@ export async function changeAiAccess({ projectId, file, blocked, copy = null, is
     if (!already) {
       const name = file.name
       const lines = blocked
-        ? [copy ? t('fileTree.aiAccessAskCopy', { copy: copy.name }) : '', t('fileTree.aiAccessBlockNote', { name }), t('fileTree.aiAccessSentNote')]
+        ? [copy ? t('fileTree.aiAccessAskCopy', { copy: copy.name }) : '', t('fileTree.aiAccessBlockNote', { name }),
+            t('fileTree.aiAccessOfficeNote'), t('fileTree.aiAccessSentNote')]
         : [t('fileTree.aiAccessAllowNote', { name })]
       const label = t(blocked ? 'fileTree.aiAccessBlock' : 'fileTree.aiAccessAllow')
       const answer = await showDialog({ title: label, content: lines.filter(Boolean).join('\n'), showCancel: true,
@@ -39,6 +40,30 @@ export async function changeAiAccess({ projectId, file, blocked, copy = null, is
     if (isCurrent()) uni.showToast({ title: errorText(error, t('fileTree.aiAccessFailed')), icon: 'none' })
     return false
   }
+}
+
+const guessesAsked = new Set()
+
+/**
+ * 在应用外改名又改了内容的文件认不准，后端先按「可能是刚才那份」设上；这里告诉律师一次，一个按钮就能改回。
+ * 直接关掉对话框时标记留着。返回是否有改动，要不要刷新文件树由调用方定。
+ */
+export async function askGuessedFiles({ projectId, files, isCurrent = () => true }) {
+  const key = file => `${projectId}/${file.id}`
+  const guessed = files.filter(file => file.aiBlocked && file.aiBlockGuessed && !guessesAsked.has(key(file)))
+  if (!guessed.length) return false
+  guessed.forEach(file => guessesAsked.add(key(file)))
+  const names = guessed.slice(0, 5).map(file => file.name).concat(guessed.length > 5 ? ['…'] : []).join('\n')
+  const answer = await showDialog({ title: t('fileTree.aiAccessBlock'), content: t('fileTree.aiAccessGuessNote', { names }), showCancel: false,
+    confirmText: t('fileTree.aiAccessBlock'), secondaryText: t('fileTree.aiAccessAllow') })
+  if (!isCurrent() || !(answer?.confirm || answer?.secondary)) return false
+  try {
+    for (const file of guessed) await updateProjectFileAiAccess(projectId, file.id, !!answer.confirm)
+    if (answer.secondary && isCurrent()) uni.showToast({ title: t('fileTree.aiAccessAllowed'), icon: 'none' })
+  } catch (error) {
+    if (isCurrent()) uni.showToast({ title: errorText(error, t('fileTree.aiAccessFailed')), icon: 'none' })
+  }
+  return isCurrent()
 }
 
 /** 项目记忆不随这个设置清掉：里面有内容时提示一次，由律师自己看、自己清。读不到时也要说，标记照样有效。 */

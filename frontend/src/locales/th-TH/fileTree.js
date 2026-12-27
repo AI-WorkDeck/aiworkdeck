@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "ให้ AI เห็นอีกครั้ง",
   "aiAccessBlockNote": "AI จะไม่อ่าน “{name}” อีก คุณเปลี่ยนกลับได้ทุกเมื่อโดยคลิกขวาที่ไฟล์",
   "aiAccessSentNote": "เนื้อหาที่ส่งให้ AI ไปแล้วเรียกคืนไม่ได้",
+  "aiAccessOfficeNote": "การตั้งค่านี้ไม่ครอบคลุมต้นฉบับที่เปิดใน Word, Excel หรือ PowerPoint พร้อมแผง AI",
+  "aiAccessGuessNote": "นี่อาจเป็นไฟล์ที่คุณเคยตั้งไม่ให้ AI เห็น จึงตั้งไม่ให้ AI เห็นไว้ก่อน:\n{names}",
   "aiAccessAllowNote": "AI จะอ่านเนื้อหาทั้งหมดของ “{name}” ได้",
   "aiAccessAskCopy": "สร้างสำเนาที่ลบข้อมูลลับแล้ว “{copy}” เรียบร้อยแล้ว",
   "aiAccessKeep": "ให้ AI เห็นต่อไป",

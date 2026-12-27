@@ -2753,7 +2753,8 @@ public class AgentOrchestrator {
     private dev.langchain4j.data.message.ChatMessage withEditStateNote(java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
                                                                        RunGuard guard, String conversationId) {
         dev.langchain4j.data.message.ChatMessage message = messages.get(messages.size() - 1);
-        if (guard == null || guard.assistantChat || guard.activeFileId == null
+        // the note quotes earlier wording of the document: none for a file kept from the AI (dev-board#2801)
+        if (guard == null || guard.assistantChat || guard.activeFileId == null || keptFromAi(guard.activeFileId)
                 || !(message instanceof dev.langchain4j.data.message.UserMessage user)) {
             return message;
         }
@@ -2883,8 +2884,8 @@ public class AgentOrchestrator {
 
     /** The lawyer keeps this file from the AI (dev-board#2801). */
     private boolean keptFromAi(Long fileId) {
-        return fileId != null && projectFileService != null && projectFileService.findFile(fileId)
-                .filter(f -> !com.checkba.service.ProjectFileAccessService.canAiRead(f)).isPresent();
+        return fileId != null && (projectFileService == null || projectFileService.findFile(fileId)
+                .filter(com.checkba.service.ProjectFileAccessService::canAiRead).isEmpty());
     }
 
     /** The open file's name goes into tool replies and reminders the model reads. */
@@ -3870,6 +3871,32 @@ public class AgentOrchestrator {
         return java.util.Map.of("aborted", true, "resumed", resumed, "paused", paused);
     }
 
+    /**
+     * A file was kept from the AI after the interrupted answer began. Its text may already be anywhere in the saved
+     * messages, so the answer is not continued; the lawyer asks again and the new turn leaves the file out (dev-board#2801).
+     */
+    public static final class MarkedSinceRestart extends RuntimeException {}
+
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    private boolean markedSince(java.time.LocalDateTime began, Long userId) {
+        if (fileAccess == null || began == null) return true;
+        for (Long marked : fileAccess.projectsMarkedSince(began)) {
+            try {
+                requireInboxProjectAccess(marked, userId);
+                return true;
+            } catch (SecurityException notTheirs) {
+                // a project this user cannot read, so its files are not in the answer
+            }
+        }
+        return false;
+    }
+
     public boolean resumeRestart(String conversationId, Long projectId, Long activeFileId, Long userId) {
         if (inboxService == null || restartAttempts.containsKey(userId)) return false;
         // 助理对话没有当前文档：客户端报来的是桌面上碰巧开着的那份，不拿它核对
@@ -3893,6 +3920,11 @@ public class AgentOrchestrator {
             if (!java.util.Objects.equals(expectedFileId, activeFileId)) return false;
             var request = inboxService.requestMetadataOf(row);
             if ("office".equalsIgnoreCase(request.getClientCapability())) return false;
+            if (markedSince(row.getCreatedAt(), userId)) {
+                inboxService.consumeRestartCheckpoint(row.getId());
+                parkedRestarts.remove(conversationId);
+                throw new MarkedSinceRestart();
+            }
             var messages = new java.util.ArrayList<>(dev.langchain4j.data.message.ChatMessageDeserializer
                     .messagesFromJson(cp.path("messages").asText()));
             StringBuilder executionLog = new StringBuilder(cp.path("executionLog").asText());

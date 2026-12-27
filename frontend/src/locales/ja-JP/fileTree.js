@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "AIに見せる設定に戻す",
   "aiAccessBlockNote": "「{name}」をAIが読み取らなくなります。ファイルの右クリックからいつでも戻せます。",
   "aiAccessSentNote": "すでにAIに送った内容は取り消せません。",
+  "aiAccessOfficeNote": "Word、Excel、PowerPointのAIパネルで開いている原本には、この設定は適用されません。",
+  "aiAccessGuessNote": "先ほどのファイルの可能性があるため、ひとまずAIに見せない設定にしました：\n{names}",
   "aiAccessAllowNote": "AIが「{name}」の内容をすべて読み取れるようになります。",
   "aiAccessAskCopy": "マスキング済みの「{copy}」を作成しました。",
   "aiAccessKeep": "引き続きAIに見せる",

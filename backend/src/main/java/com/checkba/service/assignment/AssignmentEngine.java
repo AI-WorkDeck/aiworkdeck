@@ -1386,7 +1386,7 @@ public class AssignmentEngine {
             for (JsonNode f : detail.path("files")) {
                 long id = f.path("id").asLong();
                 // marked since the run was queued: its name stays out, the reading tool names the redacted copy
-                boolean kept = files.findById(id).filter(row -> !ProjectFileAccessService.canAiRead(row)).isPresent();
+                boolean kept = files.findById(id).filter(ProjectFileAccessService::canAiRead).isEmpty();
                 triggered.add(new AssignmentPrompt.FileRef(id,
                         kept ? ProjectFileAccessService.aiBlockedName() : f.path("name").asText(""), null));
             }

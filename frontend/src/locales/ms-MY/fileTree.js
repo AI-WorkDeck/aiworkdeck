@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "Tunjukkan semula kepada AI",
   "aiAccessBlockNote": "AI tidak akan membaca “{name}” lagi. Anda boleh mengubahnya pada bila-bila masa dengan klik kanan pada fail.",
   "aiAccessSentNote": "Kandungan yang sudah dihantar kepada AI tidak dapat ditarik balik.",
+  "aiAccessOfficeNote": "Tetapan ini tidak meliputi dokumen asal yang dibuka dalam Word, Excel atau PowerPoint dengan panel AI.",
+  "aiAccessGuessNote": "Ini mungkin fail yang anda sembunyikan daripada AI sebelum ini, jadi buat masa ini ia tidak ditunjukkan kepada AI:\n{names}",
   "aiAccessAllowNote": "AI akan dapat membaca semua kandungan “{name}”.",
   "aiAccessAskCopy": "Salinan yang disunting “{copy}” sudah siap.",
   "aiAccessKeep": "Terus tunjukkan kepada AI",

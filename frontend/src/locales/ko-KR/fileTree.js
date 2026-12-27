@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "AI에 다시 보이기",
   "aiAccessBlockNote": "AI가 더 이상 “{name}”을(를) 읽지 않습니다. 파일을 마우스 오른쪽 버튼으로 클릭해 언제든지 되돌릴 수 있습니다.",
   "aiAccessSentNote": "이미 AI에 보낸 내용은 회수할 수 없습니다.",
+  "aiAccessOfficeNote": "Word, Excel, PowerPoint의 AI 창에서 연 원본에는 이 설정이 적용되지 않습니다.",
+  "aiAccessGuessNote": "이전에 AI에 보이지 않게 한 파일일 수 있어 우선 AI에 보이지 않게 설정했습니다:\n{names}",
   "aiAccessAllowNote": "AI가 “{name}”의 모든 내용을 읽을 수 있게 됩니다.",
   "aiAccessAskCopy": "마스킹된 사본 “{copy}”을(를) 만들었습니다.",
   "aiAccessKeep": "계속 AI에 보이기",

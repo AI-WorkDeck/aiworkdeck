@@ -33,6 +33,8 @@ export default {
   "aiAccessAllow": "Für die KI freigeben",
   "aiAccessBlockNote": "Die KI liest „{name}“ nicht mehr. Sie können das jederzeit per Rechtsklick auf die Datei ändern.",
   "aiAccessSentNote": "Was bereits an die KI gesendet wurde, lässt sich nicht zurückholen.",
+  "aiAccessOfficeNote": "Diese Einstellung gilt nicht für ein Original, das in Word, Excel oder PowerPoint mit dem KI-Bereich geöffnet ist.",
+  "aiAccessGuessNote": "Dies könnte die zuvor gesperrte Datei sein. Sie ist deshalb vorerst für die KI gesperrt:\n{names}",
   "aiAccessAllowNote": "Die KI kann dann den gesamten Inhalt von „{name}“ lesen.",
   "aiAccessAskCopy": "Die geschwärzte Kopie „{copy}“ wurde erstellt.",
   "aiAccessKeep": "Weiter für die KI freigeben",

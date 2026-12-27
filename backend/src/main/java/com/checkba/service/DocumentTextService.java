@@ -262,8 +262,9 @@ public class DocumentTextService {
                 parse(new java.io.ByteArrayInputStream(DocxPendingRevisionText.withoutComments(in.readAllBytes()))));
     }
 
-    /** {@link #extractText} 的朗读口径；不进缓存（只有导入这一处用，量小）。给本人听，不给 AI，所以不查「不给 AI 看」。 */
+    /** {@link #extractText} 的朗读口径；不进缓存（用的地方少，量小）。结果交给插件面板和合同审阅，同样不给已设为不给 AI 看的文件。 */
     public String extractReadingText(ProjectFile file) throws IOException, TikaException {
+        refuseAi(file);
         if (SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath()))
             throw new IOException(SensitiveRecoveryKit.aiReadNotice());
         String filePath = resolvePath(file);

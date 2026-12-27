@@ -920,7 +920,7 @@ import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, create
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
-import { changeAiAccess } from '@/utils/aiAccess.js'
+import { askGuessedFiles, changeAiAccess } from '@/utils/aiAccess.js'
 import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles, collectSubtreeIds } from '@/utils/fileTreeRecycle.js'
 import { groupByParent, buildTreeFromGroups } from '@/utils/fileTreeBuild.js'
 import { evidenceRefCounts } from '@/services/api.js'
@@ -1733,6 +1733,9 @@ export default {
 
           this.files = this.buildTreeView(this.allFiles, this.parentId)
           if (typeof this.saveSnapshotToCache === 'function') this.saveSnapshotToCache()
+          const here = () => String(projectId) === String(this.projectId)
+          askGuessedFiles({ projectId, files: this.allFiles.filter(f => !f.readOnly), isCurrent: here })
+            .then(changed => { if (changed) this.loadFiles() }).catch(() => {})
         } else {
           // 只加载当前文件夹下的文件
           let files = await getProjectFiles(projectId, this.parentId)

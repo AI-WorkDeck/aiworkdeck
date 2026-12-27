@@ -202,4 +202,24 @@ class AiBlockedPersistenceJpaTest {
         ProjectFile revived = files.findByProjectId(project).stream().filter(x -> "a.txt".equals(x.getName())).findFirst().orElseThrow();
         assertFalse(ProjectFileAccessService.canAiRead(revived), "a row rebuilt from the tree keeps the mark");
     }
+
+    @Test void onlyMarksSetAtOrAfterTheGivenTimeCount() {
+        ProjectFile f = stored(null, "a.txt", text("secret"));
+        var at = java.time.LocalDateTime.of(2026, 12, 1, 9, 0);
+        f.setAiBlocked(true); f.setAiBlockedAt(at); ProjectFileAccessService.storeAiBlock(f, files);
+        assertEquals(List.of(project), files.findProjectsMarkedSince(at));
+        assertEquals(List.of(project), files.findProjectsMarkedSince(at.minusMinutes(1)));
+        assertEquals(List.of(), files.findProjectsMarkedSince(at.plusSeconds(1)));
+        f = files.findById(f.getId()).orElseThrow(); f.setAiBlocked(false); ProjectFileAccessService.storeAiBlock(f, files);
+        em.clear();
+        assertEquals(List.of(), files.findProjectsMarkedSince(at.minusMinutes(1)), "changed back");
+    }
+
+    @Test void aFileJustCreatedHasItsRecordWhenTheAiAsksForIt() {
+        ProjectFileAccessService access = new ProjectFileAccessService(mock(ProjectMemberService.class), mock(UserRepository.class), files);
+        Long made = service.createFileWithContent(project, null, "new.txt", "txt", 9L, ProjectFileService.ConflictPolicy.FAIL,
+                text("new"), null).getId();
+        assertNull(access.aiRefusal(made));
+        assertNotNull(access.aiRefusal(made + 1000));
+    }
 }

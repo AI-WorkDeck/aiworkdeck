@@ -189,6 +189,8 @@ public class HostServiceRegistry {
             throw new IllegalArgumentException(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
         }
         String text = result instanceof String s ? s : cn.hutool.json.JSONUtil.toJsonStr(result);
+        // The project may be another than the open one, which is all the common exit of the tools knows (dev-board#2801)
+        if (fileAccess != null) text = fileAccess.hideBlockedNames(projectId, text);
         return text.length() <= MAX_RESULT_CHARS ? text
                 : text.substring(0, MAX_RESULT_CHARS) + "\n...[truncated, narrow the request]";
     }
@@ -318,7 +320,7 @@ public class HostServiceRegistry {
         List<String> excludedTerms = strings(a.get("excludedTerms"));
         // An original kept from the AI can still be redacted, but the caller cannot narrow what is hidden or read
         // the text around it: "phone numbers only" would hand over the parties' names (dev-board#2801).
-        boolean kept = fileAccess != null && fileAccess.aiRefusal(fileId) != null;
+        boolean kept = com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, fileId) != null;
         if (kept) {
             var all = new java.util.LinkedHashSet<>(SENSITIVE_DEFAULT_STRATEGIES);
             if (strategies != null) all.addAll(strategies);
