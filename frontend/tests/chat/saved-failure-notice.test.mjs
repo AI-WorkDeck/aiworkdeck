@@ -23,6 +23,7 @@ const LIVE = {
   timeout: ['errors', 'timeout'],
   balanceTooLowForRequest: ['errors', 'balanceTooLowForRequest'],
   platformCreditsUnavailable: ['errors', 'platformCreditsUnavailable'],
+  modelNotConfigured: ['errors', 'modelNotConfigured'],
 }
 
 test('saved failure notices match the live ones in every language', async () => {
@@ -44,4 +45,18 @@ test('the live notice is the one the backend saved, not a second guess from the 
   }
   // Part of the answer is on screen: keep it and offer Retry, as before.
   assert.equal(toUserMessage('Stream Error: terminated [AI_NOTICE:unknown]', { partial: true }).key, 'streamInterrupted')
+})
+
+// dev-board#2611: a server with no model configured is not a transient failure. Say so, name where the admin
+// configures it, and offer no Retry button (retrying fails the same way).
+test('no model configured: its own notice, no Retry', async () => {
+  const m = toUserMessage('Internal Error: 当前 AI 供应商是「自备 Key」（OpenRouter），但没有配置 API Key。 [AI_NOTICE:modelNotConfigured]', { partial: false })
+  assert.equal(m.key, 'modelNotConfigured')
+  assert.equal(m.action, '')
+  for (const locale of ['zh-CN', 'en-US']) {
+    const text = (await import(`../../src/locales/${locale}/errors.js`)).default.modelNotConfigured
+    assert.match(text, /OPENROUTER_API_KEY/, locale)
+  }
+  // The generic failure still offers Retry.
+  assert.equal(toUserMessage('Internal Error: x [AI_NOTICE:unknown]', { partial: false }).action, 'retry')
 })

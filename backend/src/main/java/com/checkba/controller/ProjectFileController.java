@@ -400,6 +400,14 @@ public class ProjectFileController {
         // 存储键一律由服务端按 projectId + 目录结构生成：请求体里的 filePath 曾被原样落库，
         // 可指向他人项目的文件，再借这条记录下载/覆盖对方的文档。
         // wpsFileId 同理由服务端生成（dev-board#1035）：客户端传的一律忽略，免得撞号或冒用会话文件夹的标记
+        // uniqueName：同名自动加序号，新文件不与任何已有文件（含回收站里的、磁盘上没登记的）共用存储路径
+        if (request.isUniqueName()) {
+            ProjectFile unique = projectFileService.createFile(projectId, request.getParentId(), request.getName(),
+                    request.getFileType(), request.getFileSize(), null, projectFileService.generateWpsFileId(projectId),
+                    userId, ProjectFileService.ConflictPolicy.RENAME);
+            unique.setUniquePath(true);
+            return unique;
+        }
         ProjectFile created = projectFileService.createFile(
                 projectId,
                 request.getParentId(),
@@ -416,6 +424,21 @@ public class ProjectFileController {
             projectFileService.markBlankDraft(created);
         }
         return created;
+    }
+
+    /** 欢迎页「先试一件事」的示例文件（全部虚构）。POST /api/projects/{projectId}/files/sample {kind: contract|scan, reuse?: 上次建的文件编号} */
+    @PostMapping("/sample")
+    public ProjectFile createSample(
+            @PathVariable Long projectId,
+            @RequestBody Map<String, String> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        checkFileWriteAccess(projectId, userId);
+        String reuse = body.get("reuse");
+        return projectFileService.createSample(projectId, com.checkba.storage.SampleDocuments.of(body.get("kind")),
+                reuse != null && reuse.matches("\\d{1,18}") ? Long.valueOf(reuse) : null,
+                body.get("reuseName"), userId);
     }
 
     /** 已完成的 DOCX 比对稿一次性入库；绝不创建空白占位文件。 */
@@ -947,7 +970,10 @@ public class ProjectFileController {
         private String name;
         private String fileType;
         private Long fileSize;
+        private boolean uniqueName;
 
+        public boolean isUniqueName() { return uniqueName; }
+        public void setUniqueName(boolean uniqueName) { this.uniqueName = uniqueName; }
         public Long getParentId() { return parentId; }
         public void setParentId(Long parentId) { this.parentId = parentId; }
         public String getName() { return name; }

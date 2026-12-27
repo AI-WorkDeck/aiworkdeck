@@ -26,7 +26,9 @@ public final class VersionObjectFilters {
     private static final String MEDIA = "jgit://awd/media";
     private static final Set<String> MEDIA_EXTENSIONS = Set.of("mp3", "mp4", "m4a", "m4v", "wav", "webm",
             "mov", "avi", "mkv", "ogg", "oga", "ogv", "flac", "aac", "wma", "wmv", "aiff", "aif",
-            "opus", "amr", "3gp", "mpeg", "mpg");
+            "opus", "amr", "3gp", "mpeg", "mpg", "flv", "qta", "caf");
+    /** The only files that are always plain git blobs. Everything else below .awd/ follows the normal rules. */
+    private static final Set<String> METADATA = Set.of(".awd/tree.json", ".awd/profile.json");
     private static final ThreadLocal<Boolean> STAGING = ThreadLocal.withInitial(() -> false);
     private static final ThreadLocal<Map<String, Set<LocalVersionObjectStore.ObjectRef>>> MATERIALIZING =
             ThreadLocal.withInitial(Map::of);
@@ -68,7 +70,7 @@ public final class VersionObjectFilters {
         var index = repo.readDirCache();
         for (int i = 0; i < index.getEntryCount(); i++) paths.add(index.getEntry(i).getPathString());
         for (String path : paths) {
-            if (path.startsWith(".awd/")) continue;
+            if (METADATA.contains(path)) continue;
             String name = "awd-path-" + ObjectId.fromRaw(sha1((key + "\n" + path).getBytes(StandardCharsets.UTF_8))).name();
             String clean = "jgit://awd/" + name + "/clean";
             String smudge = "jgit://awd/" + name + "/smudge";
@@ -82,7 +84,7 @@ public final class VersionObjectFilters {
         } catch (org.eclipse.jgit.errors.ConfigInvalidException e) {
             throw new IOException("Version filter configuration is invalid", e);
         }
-        rules.add(new org.eclipse.jgit.attributes.AttributesRule(".awd/**", "-filter"));
+        for (String path : METADATA) rules.add(new org.eclipse.jgit.attributes.AttributesRule("/" + path, "-filter"));
         if (!(repo instanceof VersionObjectRepository versionRepo)) {
             throw new IOException("Version repository adapter is required");
         }
@@ -144,7 +146,7 @@ public final class VersionObjectFilters {
         try (source) {
             // null deliberately bypasses legacy-index preservation. The caller is creating a new
             // baseline, while the current index may already contain the edited working bytes.
-            if (relativePath.startsWith(".awd/")) {
+            if (METADATA.contains(relativePath)) {
                 source.transferTo(encoded);
                 encoded.close();
             } else clean(repo, source, encoded, isMedia(relativePath), null).run();

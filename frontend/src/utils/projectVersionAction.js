@@ -88,8 +88,10 @@ export function createProjectVersionActionRunner(deps) {
       }
       if (!terminal(receipt)) throw new Error('aiActionUnknown')
       settled = true
-      assertCurrent()
       const result = receipt.result || {}
+      // The server only dispatches a restore after the lawyer approved its card; once it ran, later reload trouble changes nothing.
+      if (operation === 'restore' && receipt.status === 'succeeded' && result.affectedFileIds?.length) deps.withdrawn?.(projectId)
+      assertCurrent()
       let autoMerged = false
       deps.progress('reloading')
       let status = await deps.readStatus()

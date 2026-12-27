@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "stream_flush विफल रहा",
   "docStreamReasonBlocked": "सामग्री दस्तावेज़ में नहीं लिखी जा सकी",
   "docStreamReasonNoBody": "मॉडल ने कोई दस्तावेज़ मुख्यभाग उत्पन्न नहीं किया",
+  "docStreamReasonNoTracking": "इस दस्तावेज़ में बदलाव ट्रैक नहीं हो सकते, इसलिए कुछ नहीं लिखा गया",
   "docStreamReasonNothingReceived": "दस्तावेज़ को कोई सामग्री प्राप्त नहीं हुई",
   "missingFileIdError": "फ़ाइल ID अनुपस्थित है",
   "fileNotFoundError": "फ़ाइल नहीं मिली",

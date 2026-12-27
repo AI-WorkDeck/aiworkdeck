@@ -318,7 +318,7 @@ export default {
 
   // ---- newproject/index.vue ----
   newOrOpenProjectTitle: 'Create or Open a Project',
-  newProjectSubtitle: 'A project is just a folder on your computer: files stay in place and are always visible in Finder.',
+  newProjectSubtitle: 'A project is just a folder on your computer: files stay in place and you can always see them there.',
   openFolderTitle: 'Open Folder…',
   openFolderDesc: 'Open an existing folder on your computer as a project — its files are added to the file tree automatically',
   createFolderTitle: 'New Project Folder…',
@@ -370,7 +370,6 @@ export default {
     notSignedIn: 'Not signed in',
     pasteKeyAdvanced: 'Advanced: paste an account key',
     pasteKeyCollapse: 'Hide',
-    pasteKeyConsentRequired: 'Check both agreements above before connecting',
     mobileSyncTitle: 'Mobile sync',
     mobileSyncDesc: 'Photos and recordings taken in the mobile app land in the matching project on this computer.',
     mobileSyncNeedsLogin: 'Not signed in: mobile sync is off. It turns on once you sign in with the same AI WorkDeck account.',

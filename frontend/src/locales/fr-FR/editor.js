@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Cet enregistrement a échoué. Le fichier précédent est inchangé. Gardez le document ouvert. Annulez les dernières modifications une par une et réessayez d’enregistrer après chaque étape, jusqu’à ce que cela fonctionne.",
   officeToolNames: {
     "deadline_compute": "Calculer le délai",
     "listAttachedFiles": "Lister les pièces jointes du tour",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "L’historique des versions est occupé ; les modifications ne sont pas encore enregistrées. Veuillez réessayer dans un instant.",
     "localVersionSaveBusy": "L’historique des versions est occupé ; le résultat de l’enregistrement n’est pas confirmé. Veuillez réessayer dans un instant.",
     "saveRetryScheduled": "Échec de l’enregistrement ; nouvel essai automatique dans {seconds} s",
+    "latestUnsaved": "Vos dernières modifications ne sont pas encore enregistrées",
+    "saveUnconfirmed": "Impossible de confirmer que vos dernières modifications ont été enregistrées",
+    "calcCellEditing": "Une cellule est encore en cours de saisie. Appuyez sur Entrée, puis enregistrez à nouveau",
     "contentSaveReloadRequired": "L’enregistrement précédent a été interrompu. Enregistrez une copie de vos modifications, puis rechargez le fichier.",
     "contentSaveConflict": "Le fichier a été modifié ailleurs. Enregistrez une copie de vos modifications, puis rouvrez le fichier.",
     "desktopOnly": "Application de bureau uniquement"
@@ -1158,5 +1162,15 @@ export default {
     "PicturewithCaption": "Image avec légende",
     "TitleandVerticalText": "Titre et texte vertical",
     "VerticalTitleandText": "Titre vertical et texte",
+  },
+  "noEditorTitle": "Aucun éditeur web trouvé. Aperçu uniquement pour l’instant.",
+  "noEditorNoPreviewTitle": "Aucun éditeur web trouvé. Ce type de fichier ne peut pas être prévisualisé dans le navigateur pour l’instant.",
+  "noEditorHow": "Si vous n’avez jamais installé l’éditeur du navigateur, installez-le avec le guide ci-dessous, ou téléchargez l’application de bureau pour modifier vos documents. Si vous l’avez installé, rechargez cette page et réessayez.",
+  "noEditorDownload": "Télécharger l’application de bureau",
+  "noEditorGuide": "Guide d’installation",
+  formatReadOnly: {
+    embedded: "Ce fichier contient un fichier incorporé qui ne peut pas être conservé lors de l’enregistrement ici. Vous pouvez le lire ici et le modifier dans Word ou Excel.",
+    macros: "Ce fichier contient des macros. Vous pouvez le lire ici, mais pas l’enregistrer. Pour le modifier, ouvrez-le dans Word, Excel ou PowerPoint.",
+    other: "Ce format est accessible ici en lecture seule, sans enregistrement. Pour le modifier, utilisez d’abord Office ou WPS pour l’enregistrer au format .docx, .xlsx ou .pptx.",
   },
 }

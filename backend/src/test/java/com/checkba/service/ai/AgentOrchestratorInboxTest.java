@@ -119,7 +119,7 @@ class AgentOrchestratorInboxTest {
                 new RunLoopCompactor(props, new ContextCompressor(null, null, props)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class), new OfficePassStateStore());
+                new OfficePassStateStore());
         created.setInboxService(inbox);
         org.springframework.test.util.ReflectionTestUtils.setField(created, "projectMemberService", members);
         return created;
@@ -270,6 +270,36 @@ class AgentOrchestratorInboxTest {
         assertEquals(AgentInboxService.PENDING, noProject.getState());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"每天 06:56 把这周要办的事列给我,还没有设成,false", "每天 06:56 把这周要办的事列给我,还没有设成,true",
+            "每天 06:56 提醒我看期限；请停止,没有新设定时任务,false", "每天 06:56 提醒我看期限；请停止,没有新设定时任务,true"})
+    void anInterjectionCancelsTheClosingSentence(String text, String sentence, boolean interject) throws Exception {
+        var assignments = mock(com.checkba.service.ai.tools.AssignmentTools.class);
+        when(assignments.offeredIn(any(), any(), anyString())).thenReturn(true);
+        orchestrator.setAssignmentTools(assignments);
+        when(tools.hasTool("create_assignment")).thenReturn(true);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
+                AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("好的。")));
+        var ask = request(text, "clock-first", "steer");
+        ask.setMode("AGENT");
+        var first = inbox.submit(ask, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        if (interject) inbox.submit(request("算了不用设", "clock-steer", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(2, modelRequests.size());
+        assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains(sentence)), sseEvents.toString());
+    }
+
     // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
 
     private com.checkba.service.assistant.AssistantChatPolicy assistantWorkspace(ClientCapabilityService caps) {
@@ -327,6 +357,284 @@ class AgentOrchestratorInboxTest {
         verify(assembler, times(2)).assemble(any(), any(), any(), any(), active.capture(), any(), any(), any(), any(), any(), any(), any());
         assertEquals(Arrays.asList(null, null), active.getAllValues());
         verify(tools, never()).getAllSpecifications(any(), any());
+    }
+
+    /** 中途插的一句以「记住：」开头：照原字存一次；开头那条没有这样写，不存。 */
+    @Test
+    void aSteeredRememberMessageIsStoredOnce() throws Exception {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+            if (entered.getCount() > 0) { entered.countDown(); await(release); }
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "a"))),
+                AiMessage.from(List.of(tool("list_matters", "b"))), AiMessage.from("已记住：对方财务姓周")));
+        var first = inbox.submit(request("起草一封催告函，另外记住：函已发出", "rm-1", "steer"), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        inbox.submit(request("记住：对方财务姓周", "rm-2", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        verify(policy, times(1)).remember(any(), any(), any(), any());
+        verify(policy).remember(42L, 7L, "对方财务姓周", CONV);
+        // 开头那条要记的没有存，那条回答开头就说了；插话的这条存了，不再说
+        String events = sseEvents.toString();
+        assertTrue(events.contains("已记住：对方财务姓周"), events);
+        assertEquals(2, events.split("没有存进记忆", -1).length, events);
+        assertTrue(events.indexOf("没有存进记忆") < events.indexOf("已记住：对方财务姓周"), events);
+    }
+
+    /** 模型正停下来问律师时到的「记住：」：留在待处理里，律师答完卡的那一轮开头就存，不丢也不当成答案。 */
+    @Test
+    void aRememberMessageArrivingWithAQuestionCardIsStoredInTheNextTurn() {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        var late = new java.util.concurrent.atomic.AtomicReference<AgentInboxItem>();
+        when(tools.execute(eq("ask_user"), any(), any())).thenAnswer(inv -> {
+            late.set(inbox.submit(request("记住：对方财务姓周", "card-2", "steer"), 7L));
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user")
+                .arguments("{\"question\":\"哪个案件？\",\"options\":[\"甲\",\"乙\"]}").build())), AiMessage.from("好的")));
+        orchestrator.acceptInboxSubmission(inbox.submit(request("起草一封催告函", "card-1", "steer"), 7L).getId());
+        assertEquals(1, modelRequests.size(), "the turn stopped at the card");
+        assertEquals(AgentInboxService.PENDING, late.get().getState());
+        verify(policy, never()).remember(any(), any(), any(), any());
+
+        orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"x\">\nQuestion: 哪个案件？\nSelected:\n- 甲\n</ask_user_answer>", "card-3", "steer"), 7L).getId());
+        verify(policy, times(1)).remember(42L, 7L, "对方财务姓周", CONV);
+        assertEquals(AgentInboxService.APPLIED, late.get().getState());
+        assertTrue(sseEvents.toString().contains("已记住：对方财务姓周"));
+    }
+
+    private static final String LATE_ZH = "文中有的违约金或利息金额，在能读到的文件里没有找到，可能是 AI 算的，请核对后再用。";
+    private static final String LATE_EN = "Some penalty or interest amounts were not found in the files that could be read and may have been calculated by AI. Please check them before use.";
+
+    /**
+     * 一轮普通对话，模型依次回 replies；返回收尾时给律师看的那一句（没有就是空串）。
+     * 每次都核对：显示的与存下的是同一句（只显示没存、只存没显示都会红），正文与正文增量里绝没有它。
+     */
+    private String lateChargeTurn(String key, String said, com.checkba.service.assignment.MatterAmounts matter, AiMessage... replies) {
+        if (FileReadLedger.given(CONV) != null) FileReadLedger.given(CONV).clear();   // 账本是静态的：别的测试在同一个对话里说过的数不算
+        orchestrator.matterAmounts = matter;
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(replies));
+        clearInvocations(messageService);
+        orchestrator.acceptInboxSubmission(inbox.submit(request(said, key, "steer"), 7L).getId());
+        String end = sseEvents.stream().filter(e -> e.startsWith("bubble_end:")).reduce((a, b) -> b).orElseThrow();
+        String shown = cn.hutool.json.JSONUtil.parseObj(end.substring("bubble_end:".length())).getStr("amountNote", "");
+        var saves = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage")).toList();
+        Object[] last = saves.get(saves.size() - 1).getArguments();
+        assertEquals(shown, last.length < 8 ? "" : last[7], "shown and stored must be the same sentence");
+        for (var save : saves) assertFalse(save.getArgument(4, String.class).contains("能读到的文件里") || save.getArgument(4, String.class).contains("were not found in the files"), "never part of the answer");
+        for (String e : sseEvents) if (!e.startsWith("bubble_end:")) assertFalse(e.contains("能读到的文件里") || e.contains("were not found in the files"), e);
+        return shown;
+    }
+
+    private void system(String text) {
+        doAnswer(inv -> new ArrayList<ChatMessage>(List.of(SystemMessage.from(text), UserMessage.from(String.valueOf((Object) inv.getArgument(2))))))
+                .when(assembler).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    /** Word、WPS 窗格里打开的文档只内联在系统提示里：里面写着的金额是有出处的。对话摘要、打开的助理草稿不算。 */
+    @Test
+    void anAmountInTheOpenDocumentGetsNoNotice() {
+        AiMessage answer = AiMessage.from("合同第八条约定违约金5,123元。");
+        system("rules <active_document name=\"合同.docx\"><![CDATA[第八条 逾期超过30日的，另付违约金5,123元。]]></active_document>");
+        assertEquals("", lateChargeTurn("open-doc", "这份合同的违约金是多少", matterWith(true), answer));
+        system("rules <file id=\"9\" name=\"别的案件.docx\" project=\"乙案\"><![CDATA[违约金5,123元。]]></file>");
+        assertEquals("", lateChargeTurn("open-file", "附件里的违约金是多少", matterWith(true), answer));
+        system("[对话历史摘要] 助理算出违约金5,123元");
+        assertTrue(lateChargeTurn("open-none", "违约金是多少", matterWith(true), answer).contains(LATE_ZH));
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        when(files.findFile(9L)).thenReturn(Optional.of(new com.checkba.model.entity.ProjectFile()));
+        var matter = matterWith(true);
+        when(matter.draft(any())).thenReturn(true);
+        system("rules <active_document id=\"9\" name=\"草稿.docx\"><![CDATA[违约金5,123元。]]></active_document>");
+        assertTrue(lateChargeTurn("open-draft", "违约金是多少", matter, answer).contains(LATE_ZH));
+    }
+
+    private static com.checkba.service.assignment.MatterAmounts matterWith(boolean clear, String... numbers) {
+        var matter = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(matter.of(any(), any())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(
+                new java.util.TreeSet<>(java.util.Arrays.stream(numbers).map(java.math.BigDecimal::new).toList()), clear));
+        return matter;
+    }
+
+    /** dev-board#2810：回答里有文件里找不到的违约金金额，收尾时另给一句并点出金额；只写了比率、天数或本金的不给；查文件出错、没查完就不说。 */
+    @Test
+    void aChatAnswerWithALateChargeNotFoundInTheFilesGetsTheNotice() {
+        String zh = lateChargeTurn("lc-zh", "欠租情况怎么样", matterWith(true), AiMessage.from("逾期违约金截至今天约2,265元（10月1,215元 + 11月750元 + 12月300元）"));
+        assertEquals(LATE_ZH + "（指：2,265元、1,215元、750元等）", zh);
+        String en = lateChargeTurn("lc-en", "how is the rent", matterWith(true), AiMessage.from("Late charges to date come to RMB 2,265."));
+        assertEquals(LATE_EN + " (Amounts: RMB 2,265.)", en);
+        String none = lateChargeTurn("lc-none", "欠租情况怎么样", matterWith(true), AiMessage.from("每日千分之三（年化约109.5%），10月租金已逾期81天，欠付租金90,000元。"));
+        assertEquals("", none);
+        AiMessage answer = AiMessage.from("违约金合计2,265元。");
+        var broken = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(broken.of(any(), any())).thenThrow(new IllegalStateException("disk"));
+        assertEquals("", lateChargeTurn("lc-broken", "欠租情况怎么样", broken, answer), "the files could not be checked: say nothing");
+        assertEquals(LATE_ZH + "（指：2,265元）", lateChargeTurn("lc-one", "欠租情况怎么样", matterWith(true), answer));
+        assertFalse(lateChargeTurn("lc-unclear", "欠租情况怎么样", matterWith(false), answer).contains(LATE_ZH), "not every file was looked at: say nothing");
+    }
+
+    /** 律师自己说的、案件别的文件里有的，都不补；数是计算器算的，照补。 */
+    @Test
+    void aLateChargeWithASourceGetsNoNotice() {
+        AiMessage answer = AiMessage.from("违约金合计2,265元。");
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("违约金 2,265 元", null, true));
+        assertTrue(lateChargeTurn("src-calc", "欠租情况怎么样", matterWith(true), AiMessage.from(List.of(tool("calculate", "c"))), answer).contains(LATE_ZH));
+        assertFalse(lateChargeTurn("src-matter", "欠租情况怎么样", matterWith(true, "2265"), answer).contains(LATE_ZH));
+        assertFalse(lateChargeTurn("src-said", "对方认可违约金2265元，写一句回复", matterWith(true), answer).contains(LATE_ZH));
+    }
+
+    /** 以前存下的记忆不算出处，不管由哪个工具读回来；同一个工具读回来的知识库笔记、别的证据仍算。 */
+    @Test
+    void anAmountFoundOnlyInStoredMemoryGetsTheNotice() {
+        AiMessage answer = AiMessage.from("违约金合计2,265元。");
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        String other = "- 范本/催告函.md | 引用写法 [[催告函]]\n  先发函\n", saved = "- AI Memory/租金.md | 引用写法 [[租金]]\n  违约金 2,265 元\n";
+        String[][] memory = {{"memory_read", "违约金 2,265 元"}, {"memory_search", "违约金 2,265 元"}, {"memory_list", "违约金 2,265 元"}, {"query_memory", "违约金 2,265 元"},
+                {"vault_read", "path=AI Memory/租金.md 引用写法 [[租金]]\n\n# 租金\n违约金 2,265 元"}, {"vault_search", "找到 2 篇相关笔记：\n" + saved + other},
+                {"retrieve_evidence", "1. [ext:1] 无关\n   来源: a\n2. [memory:7] 违约金 2,265 元\n   来源: checkba://memory/7\n"}};
+        String[][] material = {{"vault_read", "path=案件/租金.md 引用写法 [[租金]]\n\n违约金 2,265 元"}, {"vault_search", "找到 2 篇相关笔记：\n" + saved.replace("2,265", "1") + "- 案件/租金.md | 引用写法 [[租金]]\n  违约金 2,265 元\n"},
+                {"retrieve_evidence", "1. [memory:7] 无关\n   来源: a\n2. [ext:1] 违约金 2,265 元\n   来源: b\n"}};
+        for (String[] t : memory) assertTrue(afterReading("mem", t, answer).contains(LATE_ZH), t[0]);
+        for (String[] t : material) assertEquals("", afterReading("mat", t, answer), t[0]);
+    }
+
+    private String afterReading(String key, String[] tool, AiMessage answer) {
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(tool[1], null, true));
+        return lateChargeTurn(key + tool[0], "欠租情况怎么样", matterWith(true), AiMessage.from(List.of(tool(tool[0], "m"))), answer);
+    }
+
+    /** 「帮我记一下」先被问了是哪个案件：答完卡的那一轮是另一条回答，开头照样有这一句。上一条已经用「记住：」存过的，不补。 */
+    @Test
+    void aRequestThatLedToAQuestionCardIsStillAnswered() {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage card = AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user")
+                .arguments("{\"question\":\"哪个案件？\",\"options\":[\"甲\",\"乙\"]}").build()));
+        for (String said : List.of("帮我记一下，客户只接受邮件", "记住：客户只接受邮件")) {
+            sseEvents.clear();
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(card, AiMessage.from("明白，我记下：客户只接受邮件。")));
+            String id = inbox.submit(request(said, "lead-" + said.length(), "steer"), 7L).getId();
+            orchestrator.acceptInboxSubmission(id);
+            assertEquals(said.startsWith("帮我"), sseEvents.toString().contains("没有存进记忆"), "said before the model asks anything: " + said);
+            sseEvents.clear();
+            String question = cn.hutool.json.JSONUtil.parseObj(rows.get(id).getRequestJson()).getStr("_clarificationQuestionId");
+            orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"" + question
+                    + "\">\nQuestion: 哪个案件？\nSelected:\n- 甲\n</ask_user_answer>", "pick-" + said.length(), "steer"), 7L).getId());
+            assertEquals(said.startsWith("帮我") ? 2 : 1, sseEvents.toString().split("没有存进记忆", -1).length, said);
+        }
+    }
+
+    /** 律师确认了交办卡，这一轮真设成了：不能告诉律师没存；没设成就照说。 */
+    @Test
+    void anAssignmentSetInTheTurnIsNotCalledUnsaved() {
+        assistantWorkspace(new ClientCapabilityService());
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        when(tools.execute(eq("create_assignment"), any(), any())).thenReturn(new ToolRegistry.ToolResult("已创建", null, true),
+                new ToolRegistry.ToolResult("Error: not created", null, false));
+        for (String key : List.of("set", "failed")) {
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user")
+                    .arguments("{\"question\":\"执行？\",\"options\":[\"执行\",\"取消\"]}").build())), AiMessage.from("好的")));
+            String id = inbox.submit(request("帮我记一下，每周一给我一份摘要", key, "steer"), 7L).getId();
+            orchestrator.acceptInboxSubmission(id);
+            String question = cn.hutool.json.JSONUtil.parseObj(rows.get(id).getRequestJson()).getStr("_clarificationQuestionId");
+            inbox.rememberPendingCall(rows.get(id).getRunId(), question, new AgentInboxService.PendingCall("create_assignment", "{}"));
+            sseEvents.clear();
+            orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"" + question
+                    + "\">\nQuestion: 执行？\nSelected:\n- 执行\n</ask_user_answer>", key + "-ok", "steer"), 7L).getId());
+            assertEquals(key.equals("failed"), sseEvents.toString().contains("没有存进记忆"), key + sseEvents);
+        }
+    }
+
+    /** 中途插的一句要记：插话之后的那条回答开头有这一句，前一条没有；重启续跑后仍补在落库正文前，不重复。 */
+    @Test
+    void aSteeredRequestLeadsTheAnswerAfterIt() throws Exception {
+        assistantWorkspace(new ClientCapabilityService());
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+            if (entered.getCount() > 0) { entered.countDown(); await(release); }
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "a"))),
+                AiMessage.from("好的，已记下。")));
+        var first = inbox.submit(request("起草一封催告函", "ld-1", "steer"), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        inbox.submit(request("帮我记一下，客户只接受邮件", "ld-2", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(messageService, atLeast(2)).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        assertFalse(saved.getAllValues().get(0).contains("没有存进记忆"), saved.getAllValues().get(0));
+        String last = saved.getValue();
+        assertTrue(last.startsWith("这条没有存进记忆") && last.endsWith("好的，已记下。") && last.split("没有存进记忆", -1).length == 2, last);
+        assertEquals(2, sseEvents.toString().split("没有存进记忆", -1).length);
+    }
+
+    /** 同一轮只说一次：开头说过，插话之后的新气泡不再说。先「记住：A」存了、再插话要记 B，B 没存，照说。 */
+    @Test
+    void theSentenceIsSaidOncePerTurn() throws Exception {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        String[][] turns = {{"帮我记一下，客户只接受邮件", "日期改成周五"}, {"帮我记一下，客户只接受邮件", "再记一下，对方财务姓周"}, {"记住：客户只接受邮件", "帮我记一下，对方财务姓周"}};
+        for (int i = 0; i < turns.length; i++) {
+            sseEvents.clear();
+            clearInvocations(messageService);
+            CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+            when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+                if (entered.getCount() > 0) { entered.countDown(); await(release); }
+                return new ToolRegistry.ToolResult("ok", null, true);
+            });
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "once-" + i))),
+                    AiMessage.from("好的，已记下。")));
+            var first = inbox.submit(request(turns[i][0], "once-a" + i, "steer"), 7L);
+            Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+            run.start();
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            inbox.submit(request(turns[i][1], "once-b" + i, "steer"), 7L);
+            release.countDown();
+            run.join(5000);
+            assertFalse(run.isAlive());
+            assertEquals(2, sseEvents.toString().split("没有存进记忆", -1).length, String.join(" / ", turns[i]) + sseEvents);
+            var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(messageService, atLeast(2)).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+            assertEquals(i == 2, saved.getValue().startsWith("这条没有存进记忆"), saved.getValue());
+        }
+    }
+
+    @Test
+    void theLeadSurvivesARestart() {
+        durableRunStates();
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        var item = inbox.submit(request("帮我记一下，客户只接受邮件", "ld-restart", "steer"), 7L);
+        when(tools.execute(eq("list_matters"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("two matters", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("list_matters", "t1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        wire(policy, new ClientCapabilityService());
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("好的")));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
+        var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(messageService, atLeastOnce()).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        assertTrue(saved.getValue().startsWith("这条没有存进记忆") && saved.getValue().endsWith("好的"), saved.getValue());
+        assertEquals(2, saved.getValue().split("没有存进记忆", -1).length, saved.getValue());
     }
 
     /** 走查：助理写的文件开在前面，案件对话答「当前没有打开的文档」。开跑与插话两处都要说实情，助理对话与有当前文档时不说。 */

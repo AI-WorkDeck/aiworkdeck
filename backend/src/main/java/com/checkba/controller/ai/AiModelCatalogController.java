@@ -147,10 +147,13 @@ public class AiModelCatalogController {
     private ResponseEntity<?> providerModels() {
         com.checkba.service.ai.PlatformModelCatalog.Catalog catalog = chatModelFactory.platformCatalog();
         boolean domestic = "bailian".equals(catalog.provider());
+        // The gateway also serves firm accounts on the international site, whose list is in USD (dev-board#2835)
+        boolean cny = "CNY".equals(catalog.currency());
         ModelPriceDisplayService.ChargedRate rate = domestic || priceDisplayService == null ? null : priceDisplayService.currentRate();
         double factor = domestic ? catalog.marginMultiplier() : rate == null ? 1 : rate.factor();
         List<Map<String, Object>> models = new ArrayList<>();
         for (var m : catalog.models()) {
+            if (chatModelFactory.notOffered(m.id())) continue;
             Map<String, Object> dto = new LinkedHashMap<>();
             dto.put("id", m.id()); dto.put("name", m.name()); dto.put("vendor", m.vendor());
             dto.put("aliases", List.of()); dto.put("region", "GLOBAL");
@@ -158,20 +161,26 @@ public class AiModelCatalogController {
             dto.put("vision", m.supportsVision()); dto.put("tools", m.supportsTools());
             dto.put("inputPricePerM", m.inputPricePerMillion()); dto.put("outputPricePerM", m.outputPricePerMillion());
             dto.put("tiered", m.tiered());
+            // 名单为空 = 阿里云还没有确认任何一个：界面照旧，不显示处理地点（dev-board#2650）
+            if (!catalog.mainlandModels().isEmpty()) dto.put("mainland", catalog.mainlandModels().contains(m.id()));
+            if (m.note() != null) dto.put("note", m.note());
             dto.put("displayInputPerM", roundPrice(m.inputPricePerMillion() * factor));
             dto.put("displayOutputPerM", roundPrice(m.outputPricePerMillion() * factor));
             double weighted = (m.inputPricePerMillion() * .8 + m.outputPricePerMillion() * .2);
-            dto.put("priceLevel", domestic ? (weighted <= 2 ? 1 : weighted <= 7 ? 2 : weighted <= 21 ? 3 : 4)
+            dto.put("priceLevel", cny ? (weighted <= 2 ? 1 : weighted <= 7 ? 2 : weighted <= 21 ? 3 : 4)
                     : (weighted <= .3 ? 1 : weighted <= 1 ? 2 : weighted <= 3 ? 3 : 4));
+            // standard = what our hosts charge at most, with the account's factor; reference = the charge can be higher: OpenRouter's
+            // list price, or any price while the account's factor cannot be read (dev-board#2835)
+            if (!domestic) dto.put("priceBasis", m.priceKnown() && rate != null ? "standard" : "reference");
             models.add(dto);
         }
         Map<String, Object> display = new LinkedHashMap<>(priceDisplay(AiModelProperties.Provider.AWD_CLOUD, rate));
         if (domestic) {
-            display.put("currency", "CNY"); display.put("basis", "charged"); display.put("factor", factor);
+            display.put("currency", cny ? "CNY" : "USD"); display.put("basis", "charged"); display.put("factor", factor);
             display.put("exchangeRate", 1); display.put("marginMultiplier", factor);
             // dev-board#2027: the vendor prices are already CNY; the footnote must not read "USD list × rate 1.00".
             // exchangeRate stays 1 for older desktops that read it.
-            display.put("listCurrency", "CNY");
+            if (cny) display.put("listCurrency", "CNY");
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("provider", catalog.provider()); body.put("networkRegion", "GLOBAL");

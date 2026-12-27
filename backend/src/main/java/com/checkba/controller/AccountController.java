@@ -15,6 +15,7 @@ import com.checkba.service.ai.PlatformAiChannel;
 import com.checkba.service.entitlement.EntitlementService;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.PlatformUsageAccountant;
+import com.checkba.service.ai.RecentUsageService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -30,7 +31,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -82,9 +82,9 @@ public class AccountController {
     private final com.checkba.service.team.TeamSettingsCache teamSettingsCache;
     private final AccountIdentitySync identitySync;
 
-    /** Site currency, rate and margin for the usage rows (dev-board#2027); optional so tests and old wiring keep working. */
+    /** What each turn was charged, or an estimate (dev-board#2632); field-injected so tests and old wiring keep working. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.ai.ModelPriceDisplayService priceDisplayService;
+    private RecentUsageService recentUsageService;
 
     public AccountController(AccountService accountService,
                              PlatformAiChannel platformAiChannel,
@@ -914,88 +914,72 @@ public class AccountController {
     /** 明细列表的条数上限：设置页只是「最近用量」，全量导出不是本端点的职责。 */
     private static final int RECENT_LIMIT = 50;
 
+    /** 打开设置页时最多等官网这么久，没答完的下次打开再显示。 */
+    private static final java.time.Duration CHARGE_WAIT = java.time.Duration.ofSeconds(2);
+
     private Map<String, Object> localUsage(Long userId) {
         List<TokenUsage> records = userId == null ? List.of() : tokenUsageRepository.findByUserId(userId);
         long prompt = 0;
         long completion = 0;
         long total = 0;
-        BigDecimal platformCost = BigDecimal.ZERO;
         BigDecimal estimatedCost = BigDecimal.ZERO;
         for (TokenUsage record : records) {
             prompt += record.getPromptTokens() == null ? 0 : record.getPromptTokens();
             completion += record.getCompletionTokens() == null ? 0 : record.getCompletionTokens();
             total += record.getTotalTokens() == null ? 0 : record.getTotalTokens();
-            if (record.getCost() == null) continue;
-            if (PlatformUsageAccountant.SOURCE_PLATFORM.equals(record.getCostSource())) {
-                platformCost = platformCost.add(record.getCost());
-            } else {
-                estimatedCost = estimatedCost.add(record.getCost());
-            }
+            if (record.getCost() == null || PlatformUsageAccountant.SOURCE_PLATFORM.equals(record.getCostSource())) continue;
+            estimatedCost = estimatedCost.add(record.getCost());
         }
+        List<RecentUsageService.Line> lines = recentUsageService == null ? List.of()
+                : recentUsageService.lines(userId, records, RECENT_LIMIT, CHARGE_WAIT);
         Map<String, Object> local = new LinkedHashMap<>();
         local.put("records", records.size());
         local.put("promptTokens", prompt);
         local.put("completionTokens", completion);
         local.put("totalTokens", total);
-        // 平台通道的实际扣费（美元），已完成对账的部分
-        local.put("platformCostUsd", platformCost.toPlainString());
+        local.put("platformTotals", platformTotals(lines));
+        // 平台通道里算不出金额的条数：合计不含它们
+        local.put("platformWithoutAmount", lines.stream()
+                .filter(l -> PlatformUsageAccountant.SOURCE_PLATFORM.equals(l.costSource()) && l.micros() == null).count());
+        // 官网的回答没在时限内到齐：页面过几秒再读一次就有了
+        local.put("chargesOnTheWay", recentUsageService != null && recentUsageService.stillAsking());
         // BYOK 的本地估算（美元），**不是账单**
         local.put("estimatedCostUsd", estimatedCost.toPlainString());
-        local.put("recent", recentRows(records, chargedRateOrNull()));
+        local.put("recent", lines.stream().limit(RECENT_LIMIT).map(AccountController::usageRow).toList());
         return local;
     }
 
     /**
-     * 明细行：只挑设置页要展示的字段，不直接序列化实体
-     * （实体里还有 userId/projectId/conversationId，与「最近用量」无关）。
-     * cost 为 null 原样保留——平台通道对账未完成时前端显示「待结算」，绝不能顶成 0。
+     * 平台通道合计，按币种分开（切过站点的机器两种都有）。chargedMicros 是官网已结算、从钱包扣的（订阅与点数付的不算），
+     * estimatedMicros 是本机按「实扣 × 汇率 × 加价」估的，两者不混成一个数。
      */
-    private com.checkba.service.ai.ModelPriceDisplayService.ChargedRate chargedRateOrNull() {
-        if (priceDisplayService == null) return null;
-        try {
-            return priceDisplayService.currentRate();
-        } catch (RuntimeException e) {
-            log.debug("usage rows: charged rate unavailable, rows stay in vendor USD: {}", e.toString());
-            return null;
+    private static List<Map<String, Object>> platformTotals(List<RecentUsageService.Line> lines) {
+        Map<String, long[]> byCurrency = new java.util.TreeMap<>();
+        for (RecentUsageService.Line l : lines) {
+            if (l.micros() == null) continue;
+            long[] sums = byCurrency.computeIfAbsent(l.currency(), k -> new long[2]);
+            if (RecentUsageService.CHARGED.equals(l.state())) sums[0] += l.micros() - l.nonWalletMicros();
+            else sums[1] += l.micros();
         }
+        return byCurrency.entrySet().stream().map(e -> Map.<String, Object>of("currency", e.getKey(),
+                "chargedMicros", e.getValue()[0], "estimatedMicros", e.getValue()[1])).toList();
     }
 
-    /**
-     * dev-board#2027: what the website actually took for one platform call, in the site currency.
-     * {@code cost} is the website's USD equivalent of the vendor cost before the platform margin; the website
-     * settles each call as cost × rate × margin, rounded up to the whole cent/fen. Approximate (rate snapshot,
-     * concurrent turns share one cumulative counter), so the UI marks it with ≈. Null when we can't know.
-     */
-    static BigDecimal chargedAmount(TokenUsage record, com.checkba.service.ai.ModelPriceDisplayService.ChargedRate rate) {
-        if (rate == null || record.getCost() == null
-                || !PlatformUsageAccountant.SOURCE_PLATFORM.equals(record.getCostSource())) return null;
-        return record.getCost()
-                .multiply(BigDecimal.valueOf(rate.exchangeRate()))
-                .multiply(BigDecimal.valueOf(rate.marginMultiplier()))
-                .setScale(2, java.math.RoundingMode.CEILING);
-    }
-
-    private static List<Map<String, Object>> recentRows(List<TokenUsage> records,
-                                                        com.checkba.service.ai.ModelPriceDisplayService.ChargedRate rate) {
-        return records.stream()
-                .sorted(Comparator.comparing(TokenUsage::getCreatedAt,
-                        Comparator.nullsLast(Comparator.reverseOrder())))
-                .limit(RECENT_LIMIT)
-                .map(record -> {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("model", record.getModel());
-                    row.put("createdAt", record.getCreatedAt());
-                    row.put("totalTokens", record.getTotalTokens());
-                    row.put("cost", record.getCost());
-                    row.put("costSource", record.getCostSource());
-                    BigDecimal charged = chargedAmount(record, rate);
-                    if (charged != null) {
-                        row.put("chargedAmount", charged);
-                        row.put("chargedCurrency", rate.currency());
-                    }
-                    return row;
-                })
-                .toList();
+    /** 明细行：只挑设置页要展示的字段，不直接序列化实体。 */
+    private static Map<String, Object> usageRow(RecentUsageService.Line line) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("model", line.model());
+        row.put("createdAt", line.createdAt());
+        row.put("totalTokens", line.totalTokens());
+        row.put("costSource", line.costSource());
+        row.put("cost", line.ownKeyCost());
+        row.put("state", line.state());
+        row.put("micros", line.micros());
+        row.put("nonWalletMicros", line.nonWalletMicros());
+        row.put("currency", line.currency());
+        row.put("paidBy", line.paidBy());
+        row.put("partial", line.partial());
+        return row;
     }
 
     private Map<String, Object> platformUsage() {

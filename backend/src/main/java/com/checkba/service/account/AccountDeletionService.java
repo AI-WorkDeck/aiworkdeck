@@ -98,6 +98,10 @@ public class AccountDeletionService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileAssistantConsentRepository assistantConsents;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.UserCrossBorderConsentRepository crossBorderConsents;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.ai.CrossBorderConsentRecordService crossBorderRecords;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileProjectSummaryRepository assistantSummaries;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileAssistantTurnRepository assistantTurns;
@@ -109,6 +113,8 @@ public class AccountDeletionService {
     private com.checkba.repository.MobileCalendarPushDeviceRepository calendarPushDevices;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileCalendarDeliveryRepository calendarDeliveries;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileMediaMoveRepository mediaMoves;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -185,6 +191,9 @@ public class AccountDeletionService {
         if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
+        // 每次同意、撤回的留痕是证明：留下，从现在起算三年（dev-board#2650）；只删现状那一行
+        if (crossBorderRecords != null) crossBorderRecords.close(userId, java.time.Instant.now());
+        if (crossBorderConsents != null) crossBorderConsents.deleteById(userId);
         if (calendarDeliveries != null) calendarDeliveries.deleteByUserId(userId);
         if (calendarPushDevices != null) calendarPushDevices.deleteByUserId(userId);
         if (calendarSnapshots != null) calendarSnapshots.deleteByUserId(userId);
@@ -206,6 +215,8 @@ public class AccountDeletionService {
         long sessions = sessionRepository.deleteByUserId(userId);
         bindingRepository.deleteByUserId(userId);
         deviceTokenRepository.deleteByUserId(userId);
+        // 插件关联的 GitHub / Gitee 仓库，行里有这个人的访问令牌（加密存放）
+        if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
         completionEntryRepository.deleteByScopeKey("u:" + userId);
         userRepository.deleteById(userId);
 

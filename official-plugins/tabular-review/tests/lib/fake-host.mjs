@@ -29,6 +29,7 @@ export function bridgeError(code, message) {
  *   tableCost: false                       老宿主：extract.status 的 run 不带 tableCost（默认带，contract-changes 26）
  *   ocr: false                             #2409 之前的宿主：cost / tableCost 不带 ocr（默认带 'billed_separately'，contract-changes 29）
  *   excludedRuns: n                        tableCost.excludedRuns：别的币种、没加进 cents 的运行个数（默认 0，contract-changes 30）
+ *   unknownPrice: ['run2']                 这些运行的宿主不知道价格：预估和结算都是 null；有调用时 tableCost.cents 为 null、计入 unknownRuns（dev-board#2837）
  *   download: 'saved' | 'cancelled' | 'failed' | 'started'   files.download 的结局（默认 'started'：网页版，立刻回复、不带 saved）
  *   extract.estimate / ui.openSettings（film r2 宿主新增）默认有；unknown: ['extract.estimate', 'ui.openSettings'] 模拟老宿主
  *
@@ -39,7 +40,7 @@ export function createFakeHost(opts = {}) {
   opts = Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined))
   const o = Object.assign({
     projectId: '5', files: [], kv: {}, failures: {}, partial: {}, filesPerStep: 3, centsPerCall: 0.08, currency: 'USD',
-    confirmAbove: 300, autoStep: true, tableCost: true, ocr: true, excludedRuns: 0, download: 'started', ai: { ready: true, channel: 'platform' }, unknown: [],
+    confirmAbove: 300, autoStep: true, tableCost: true, ocr: true, excludedRuns: 0, unknownPrice: [], download: 'started', ai: { ready: true, channel: 'platform' }, unknown: [],
     onConfirm: async () => true, onSignIn: async () => true,
     text: () => '', answer: defaultAnswer, hash: () => 'h'
   }, opts)
@@ -92,6 +93,7 @@ export function createFakeHost(opts = {}) {
     for (const r of runs.values()) if (r.tableId === tableId) last = r
     return activeRun(tableId) || last
   }
+  const priced = (r) => !o.unknownPrice.includes(r.id)
   function statusView(r) {
     if (!r) return { run: null, files: [] }
     const files = r.files.map((f) => Object.assign({}, f, { windows: f.windowsDone + '/' + f.windowsTotal, retryable: !!f.failureClass && !UNREADABLE.includes(f.failureClass) }))
@@ -103,8 +105,8 @@ export function createFakeHost(opts = {}) {
         id: r.id, tableId: r.tableId, status: r.status, phase: r.status === 'awaiting_confirmation' ? 'confirming' : r.status === 'running' ? 'extracting' : finished ? 'finished' : 'reading',
         language: r.language,
         counts: { filesTotal: r.files.length, filesRead: done, filesPartial: r.files.filter((f) => f.charsRead < f.charsTotal && f.status === 'done').length, filesFailed: r.files.filter((f) => f.status === 'failed').length, filesDone: done, cellsTotal: r.cellsTotal, cellsDone, calls: r.calls },
-        estimate: { calls: r.estCalls, windows: r.files.length, cents: r.estCalls * o.centsPerCall, currency: o.currency },
-        cost: { estimateCents: r.estCalls * o.centsPerCall, settledCents: r.settled ? r.calls * o.centsPerCall : null, settled: !!r.settled, channel: o.ai.channel || 'platform', currency: o.currency, ...(o.ocr ? { ocr: 'billed_separately' } : {}) },
+        estimate: { calls: r.estCalls, windows: r.files.length, cents: priced(r) ? r.estCalls * o.centsPerCall : null, currency: o.currency },
+        cost: { estimateCents: priced(r) ? r.estCalls * o.centsPerCall : null, settledCents: r.settled ? r.calls * o.centsPerCall : null, settled: !!r.settled, channel: o.ai.channel || 'platform', currency: o.currency, ...(o.ocr ? { ocr: 'billed_separately' } : {}) },
         needsConfirmation: r.status === 'awaiting_confirmation',
         remainingFiles: r.files.filter((f) => f.status !== 'done' && f.status !== 'failed').length,
         createdAt: r.createdAt, confirmedAt: null, finishedAt: finished ? now() : null, error: r.error || null,
@@ -115,15 +117,15 @@ export function createFakeHost(opts = {}) {
   }
   /** 这张表所有运行的花费：结束的按实际发出的调用（没调用 AI 的重读是 0），进行中的按预估（同宿主 ExtractionRunService.tableCost） */
   function tableCostOf(cur) {
-    let cents = 0; let n = 0; let settled = true
+    let cents = 0; let n = 0; let settled = true; let unknown = 0
     for (const r of runs.values()) {
       if (r.tableId !== cur.tableId) continue
       const active = ACTIVE.includes(r.status)
-      cents += (active ? r.estCalls : r.calls) * o.centsPerCall
+      if (o.unknownPrice.includes(r.id)) { if (r.calls > 0) unknown++ } else cents += (active ? r.estCalls : r.calls) * o.centsPerCall
       if (!r.settled) settled = false
       n++
     }
-    return { cents: Math.round(cents * 100) / 100, settled, currency: o.currency, runs: n, ...(o.ocr ? { excludedRuns: o.excludedRuns, ocr: 'billed_separately' } : {}) }
+    return { cents: unknown ? null : Math.round(cents * 100) / 100, unknownRuns: unknown, settled, currency: o.currency, runs: n, ...(o.ocr ? { excludedRuns: o.excludedRuns, ocr: 'billed_separately' } : {}) }
   }
   function finishFile(r, f) {
     const cls = o.failures[f.fileId]

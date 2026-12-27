@@ -442,13 +442,9 @@ class PluginHostImpl implements PluginHost {
             ProjectFileService.ConflictPolicy p = policy == ConflictPolicy.RENAME
                     ? ProjectFileService.ConflictPolicy.RENAME : ProjectFileService.ConflictPolicy.FAIL;
             String type = ext(name);
-            ProjectFile created = f.projectFileService.createFile(projectId, parentId, name.trim(),
-                    type.isEmpty() ? "bin" : type, (long) data.length, null, null, c.userId(), p);
-            try {
-                f.storageServiceFactory.getStorageService().save(created.getFilePath(), new ByteArrayInputStream(data));
-            } catch (Exception e) {
-                throw new IllegalStateException(LangText.of("写入文件失败: ", "Failed to write file: ") + e.getMessage(), e);
-            }
+            // 登记与正文一次写成：写不进去就整笔撤回，不留空登记与空文件
+            ProjectFile created = f.projectFileService.createFileWithContent(projectId, parentId, name.trim(),
+                    type.isEmpty() ? "bin" : type, c.userId(), p, data, null);
             return info(created, index(projectId));
         }
 
@@ -869,11 +865,11 @@ class PluginHostImpl implements PluginHost {
             LlmOptions opt = o == null ? LlmOptions.cheap() : o;
             // 平台通道：modelId 为空走辅助模型（便宜档，与自动打标签同一条）；温度/最大 token 由通道侧模型配置决定
             // dev-board#2280：插件点名的模型也受零留存约束——名单外的改走零留存辅助模型
-            String modelId = StringUtils.hasText(opt.modelId())
-                    ? f.chatModelFactory.namedHelperModelId(opt.modelId(), f.chatModelFactory.helperKeyModel())
-                    : f.chatModelFactory.auxModelIdInEffect();
             ChatLanguageModel model = StringUtils.hasText(opt.modelId())
-                    ? f.chatModelFactory.getChatModel(modelId) : f.chatModelFactory.getAuxChatModel();
+                    ? f.chatModelFactory.getChatModel(
+                            f.chatModelFactory.namedHelperModelId(opt.modelId(), f.chatModelFactory.helperKeyModel()))
+                    : f.chatModelFactory.getAuxChatModel();
+            String modelId = f.chatModelFactory.modelIdOf(model);
             List<ChatMessage> messages = new ArrayList<>();
             if (StringUtils.hasText(systemPrompt)) messages.add(SystemMessage.from(systemPrompt));
             messages.add(UserMessage.from(userPrompt));

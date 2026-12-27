@@ -239,6 +239,12 @@ public class AccountService {
         return state.accountId == null || state.accountId.isBlank() ? null : state.accountId;
     }
 
+    /** Who pays for platform calls right now: site and stable account id; null when either is unknown. */
+    public synchronized String billingAccountOrNull() {
+        String accountId = currentAccountIdOrNull();
+        return accountId == null ? null : (domesticAiPlatform() ? "cn:" : "intl:") + accountId;
+    }
+
     /**
      * 已连接账户在官网侧的展示名；未连接、或官网还没给过名字时返回 null。
      *
@@ -317,6 +323,19 @@ public class AccountService {
         if (connection.key() == null) throw new AccountException(AccountException.Kind.NOT_CONNECTED,
                 LangText.of(NOT_CONNECTED_MESSAGE));
         return connection;
+    }
+
+    /**
+     * POST /api/account/ai-consent：给一次同意或撤回留痕。只回状态码（没发出去为负），由调用方决定重不重发；
+     * 后台任务，不因为它判账户掉线。
+     */
+    public int sendConsentRecord(ConnectionSnapshot connection, Map<String, Object> fields) {
+        try {
+            return transport.send("POST", connection.baseUrl() + "/api/account/ai-consent", connection.key(),
+                    objectMapper.writeValueAsString(fields)).status();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // ==================== 官网数据拉取 ====================

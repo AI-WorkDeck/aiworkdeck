@@ -19,6 +19,8 @@ let zetajs, css;
 let context, desktop, xModel, ctrl;
 let anchorSeq = 0; // names hidden bookmarks used as stable location anchors (§0.2)
 let docSeq = 0;    // names the MEMFS temp file for each loaded user document
+let formatReadOnlyModel = null;
+let formatReadOnlyReason = '';
 let saveSeq = 0;   // names the MEMFS temp file for each export (save) round-trip
 
 function post(cmd, data) {
@@ -78,6 +80,34 @@ function setRedlineAuthor(name) {
   currentRedlineAuthor = n;
 }
 
+// Keep embedded Office payloads as their original package streams. Converting them
+// to Calc/Writer subdocuments loses them on the outer document's OOXML export.
+let embeddedOfficeImportsReady = false;
+function prepareEmbeddedOfficeImports() {
+  if (!embeddedOfficeImportsReady) {
+    let provider, access;
+    try {
+      provider = context.getServiceManager().createInstanceWithContext(
+        'com.sun.star.configuration.ConfigurationProvider', context);
+      access = provider.createInstanceWithArguments('com.sun.star.configuration.ConfigurationUpdateAccess',
+        [mkProp('nodepath', '/org.openoffice.Office.Common/Filter/Microsoft/Import')]);
+      access.replaceByName('ExcelToCalc', false);
+      access.replaceByName('WinWordToWriter', false);
+      access.commitChanges();
+      if (access.getByName('ExcelToCalc') !== false || access.getByName('WinWordToWriter') !== false)
+        throw new Error('Embedded Office import settings were not applied');
+      embeddedOfficeImportsReady = true;
+    } catch (e) {
+      log('Embedded Office preservation unavailable; retrying on next load: ' + errStr(e));
+    } finally { releaseUno(access, provider); }
+  }
+  return embeddedOfficeImportsReady;
+}
+function loadOfficeComponent(url, target, flags, args) {
+  prepareEmbeddedOfficeImports();
+  return desktop.loadComponentFromURL(url, target, flags, args);
+}
+
 // LibreOffice import filter names by extension — used only for the stream-load
 // fallback (private:stream has no URL extension to auto-detect a filter from).
 const IMPORT_FILTERS = {
@@ -87,6 +117,105 @@ const IMPORT_FILTERS = {
   rtf: 'Rich Text Format', txt: 'Text',
   odt: 'writer8', ods: 'calc8', odp: 'impress8',
 };
+// Exports whose bytes are an OLE2 compound file, not a zip: the host cannot read their parts back (#2657).
+const BINARY_EXPORT_EXTS = { doc: true, xls: true, ppt: true };
+
+// Known renamed files keep their stored format; explicit Office extensions win.
+// Without either an extension or a stored format, keep the legacy DOCX default.
+function officeFileExtension(name, fileType) {
+  const ext = ((String(name || '').match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
+  const office = /^(wps|wpt|docx?|dotx?|docm|dotm|rtf|odt|et|ett|ets|xlsx?|xltx?|xlsm|xltm|xlsb|csv|pptx?|pptm|potx?|potm|ppsx?|ppsm|odp|ods|txt)$/;
+  const stored = String(fileType || '').toLowerCase();
+  return !office.test(ext) && /^(docx?|xlsx?|pptx?|rtf|txt|odt|ods|odp)$/.test(stored) ? stored : ext || stored || 'docx';
+}
+function inspectEmbeddedOfficeParts(names, readPart, allEmbedded) {
+  const attr = (tag, name) => ((tag.match(new RegExp('(?:^|\\s)(?:[^\\s:]+:)?' + name + '\\s*=\\s*(["\'])(.*?)\\1')) || [])[2] || '').replace(/&amp;/g, '&');
+  const tags = (xml, name) => xml.match(new RegExp('<(?:[^\\s<>:/]+:)?' + name + '\\b[^>]*>', 'g')) || [];
+  const resolve = (source, target) => {
+    const parts = [];
+    for (const part of (target.startsWith('/') ? target : source.slice(0, source.lastIndexOf('/') + 1) + target).split('/')) {
+      if (part === '..') parts.pop(); else if (part && part !== '.') parts.push(part);
+    }
+    return parts.join('/');
+  };
+  const partTypes = new Map(), defaults = new Map(), riskyParts = new Set();
+  const types = names.includes('[Content_Types].xml') ? readPart('[Content_Types].xml') : '';
+  for (const tag of tags(types, 'Default')) defaults.set(attr(tag, 'Extension').toLowerCase(), attr(tag, 'ContentType'));
+  for (const tag of tags(types, 'Override')) {
+    const part = resolve('', attr(tag, 'PartName')), type = attr(tag, 'ContentType');
+    partTypes.set(part, type);
+  }
+  const contentType = part => partTypes.get(part) || defaults.get((part.match(/\.([^/.]+)$/) || [])[1]?.toLowerCase()) || '';
+  for (const part of new Set([...names, ...partTypes.keys()])) {
+    const type = contentType(part);
+    if (/(?:wordprocessingml\.(?:footnotes|endnotes|comments)|spreadsheetml\.worksheet)\+xml$/.test(type)) riskyParts.add(part);
+  }
+  const relationships = [], objectParts = new Set();
+  // Read all small relationship parts before any object XML: ZIP order cannot
+  // make a large body hide a known lossy story or a nonstandard worksheet path.
+  for (const name of names.filter(name => name.endsWith('.rels'))) {
+    const source = name === '_rels/.rels' ? '' : name.replace(/(^|\/)_rels\/([^/]+)\.rels$/, '$1$2');
+    for (const tag of tags(readPart(name), 'Relationship')) {
+      if (/^External$/i.test(attr(tag, 'TargetMode'))) continue;
+      const type = attr(tag, 'Type'), target = resolve(source, attr(tag, 'Target'));
+      if (/\/(footnotes|endnotes|comments|worksheet)$/.test(type)) riskyParts.add(target);
+      if (/\/(package|oleObject)$/.test(type)) relationships.push({ source, target });
+    }
+  }
+  for (const { source, target } of relationships) {
+    if (riskyParts.has(source) || /^(word\/(footnotes|endnotes|comments)\.xml|xl\/worksheets\/[^/]+\.xml)$/.test(source)) return 'embedded';
+    const type = contentType(target);
+    const affected = /\.(docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm)$/i.test(target) || /(?:wordprocessingml|spreadsheetml)\.|vnd\.ms-(?:word|excel)\./i.test(type);
+    const chart = /\/charts\//.test(source) || /drawingml\.chart\+xml$/.test(contentType(source));
+    if (allEmbedded && affected && !chart) return 'embedded';
+    if (/^word\/[^/]+\.xml$/.test(source)) objectParts.add(source);
+  }
+  for (const name of objectParts) {
+    if (!names.includes(name)) continue;
+    const xml = readPart(name);
+    let groupDepth = 0;
+    for (const tag of xml.match(/<\/?(?:[^\s<>:/]+:)?(?:group|wgp|wpc|OLEObject)\b[^>]*>/g) || []) {
+      if (/<\/?(?:[^\s<>:/]+:)?OLEObject\b/.test(tag)) { if (groupDepth) return 'embedded'; }
+      else if (/<\/(?:[^\s<>:/]+:)?(?:group|wgp|wpc)\b/.test(tag)) groupDepth--;
+      else if (!/\/\s*>$/.test(tag)) groupDepth++;
+    }
+    const objects = xml.match(/<(?:[^\s<>:/]+:)?object\b[^>]*>[\s\S]*?<\/(?:[^\s<>:/]+:)?object>/g) || [];
+    if (objects.some(object => /<(?:[^\s<>:/]+:)?OLEObject\b/.test(object) && !/<(?:[^\s<>:/]+:)?imagedata\b/.test(object))) return 'embedded';
+  }
+  return '';
+}
+
+function embeddedOfficeReadOnlyReason(url) {
+  const allEmbedded = !prepareEmbeddedOfficeImports();
+  let zip;
+  try {
+    zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
+    const names = Array.from(zip.getElementNames());
+    if (names.length > 20000) throw new Error('package inspection entry limit');
+    const deadline = Date.now() + 1500;
+    let total = 0;
+    return inspectEmbeddedOfficeParts(names, function (name) {
+      if (Date.now() > deadline) throw new Error('package inspection time limit');
+      let stream, text = '';
+      try {
+        stream = zip.getByName(name);
+        for (;;) {
+          const bytes = {}, n = stream.readBytes(bytes, 65536);
+          if (!(n > 0)) break;
+          total += n;
+          if (total > 16 * 1024 * 1024 || Date.now() > deadline) throw new Error('package inspection limit');
+          for (const b of bytes.val) text += String.fromCharCode(b & 255);
+        }
+        return text;
+      } finally { if (stream) try { stream.closeInput(); } catch (e) {} releaseUno(stream); }
+    }, allEmbedded);
+  } catch (e) {
+    // Inspection is best-effort: a damaged/large package keeps the existing open
+    // behavior, with a diagnostic. It is never presented as verified preservation.
+    log('Embedded Office inspection skipped: ' + errStr(e));
+    return '';
+  } finally { releaseUno(zip); }
+}
 
 // §0.2 anchors: a bookmark spanning a text range is a STABLE location handle that
 // moves with edits — the model-native replacement for fragile integer offsets.
@@ -2095,6 +2224,98 @@ function minimalEdits(oldStr, newStr) {
   }
   return numericTokenEdits(oldStr, newStr, edits);
 }
+// Languages that put spaces between words (dev-board#2866): a word is changed whole. By characters, "Either party"
+// → "Seller" came out as "EitheSeller party", struck and inserted letters mixed. A word (letters with their accents,
+// digits in front as in 10th, an apostrophe inside) counts as one unit in the diff; Chinese, Japanese, Thai and the
+// like, digits, spaces and punctuation stay one character each, so for them nothing changes.
+// Only applyMinimalRedline writes these, and only over a word that is one plain piece of text (isPlainPiece below).
+const MINIMAL_EDITS_WORD = /[0-9]*(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+(?:['’](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+)*/gu;
+// Returns the units of str as one code each (the same unit has the same code in both texts) and where each begins.
+function wordUnits(str, codes) {
+  let code = '', i = 0;
+  const at = [];
+  const add = function (unit) {
+    if (!codes.has(unit)) codes.set(unit, codes.size);
+    code += String.fromCharCode(codes.get(unit));
+    at.push(i);
+    i += unit.length;
+  };
+  for (const m of str.matchAll(MINIMAL_EDITS_WORD)) {
+    while (i < m.index) add(str.charAt(i));
+    add(m[0]);
+  }
+  while (i < str.length) add(str.charAt(i));
+  at.push(i);
+  return { code: code, at: at };
+}
+function wordEdits(oldStr, newStr) {
+  const codes = new Map(), oUnits = wordUnits(oldStr, codes), nUnits = wordUnits(newStr, codes);
+  if (codes.size > 0xFFFF) return [{ start: 0, delLen: oldStr.length, insText: newStr }]; // more than a code can hold
+  const o = oUnits.code, n = nUnits.code;
+  const oLen = o.length, nLen = n.length;
+  let p = 0;
+  const maxP = Math.min(oLen, nLen);
+  while (p < maxP && o.charCodeAt(p) === n.charCodeAt(p)) p++;
+  let s = 0;
+  while (s < maxP - p && o.charCodeAt(oLen - 1 - s) === n.charCodeAt(nLen - 1 - s)) s++;
+  const oMid = o.slice(p, oLen - s), nMid = n.slice(p, nLen - s);
+  if (!oMid && !nMid) return [];
+  // 纯插入/纯删除本身就是一条片段；差异步数超上限（面目全非）也退化成整块替换。
+  const edits = (oMid && nMid && myersEdits(oMid, nMid, MINIMAL_EDITS_MAX_D)) || [{ start: 0, delLen: oMid.length, insText: nMid }];
+  // From units back to characters.
+  const units = Array.from(codes.keys());
+  for (let k = 0; k < edits.length; k++) {
+    const e = edits[k], from = p + e.start;
+    e.start = oUnits.at[from];
+    e.delLen = oUnits.at[from + e.delLen] - e.start;
+    e.insText = e.insText.split('').map(function (c) { return units[c.charCodeAt(0)]; }).join('');
+  }
+  // Cleanup: a SINGLE stray equal char sandwiched between two edits (LCS 在中文
+  // 里常捞到巧合的"的/、"之类) makes choppy, confusing redlines — fold it into
+  // one combined edit. edits is descending; [k+1] is the LEFT neighbor.
+  for (let k = 0; k + 1 < edits.length; ) {
+    const right = edits[k], left = edits[k + 1];
+    const gap = right.start - (left.start + left.delLen);
+    if (gap >= 0 && gap <= 1) {
+      left.insText = left.insText + oldStr.slice(left.start + left.delLen, right.start) + right.insText;
+      left.delLen = left.delLen + gap + right.delLen;
+      edits.splice(k, 1);
+    } else k++;
+  }
+  return wordPhraseEdits(oldStr, numericTokenEdits(oldStr, newStr, edits));
+}
+// A phrase that was rewritten reads as one replacement, not as word by word with an unchanged "the" or "of" in
+// between: two changes become one when fewer than 3 unchanged words or marks part them AND both changes are longer
+// than what parts them. Two single words changed in a sentence (Buyer shall pay Seller) stay two changes.
+const MINIMAL_EDITS_UNIT = /[0-9]*(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+(?:['’](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+)*|[0-9]+|\S/gu;
+// Never taken into a phrase: characters of languages without spaces, objects in the text, control characters.
+const MINIMAL_EDITS_APART = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー\p{C}\uFFFC]/u;
+function wordPhraseEdits(oldStr, edits) {
+  const size = function (str) { return (str.match(MINIMAL_EDITS_UNIT) || []).length; };
+  const longer = function (e) { return Math.max(size(oldStr.substr(e.start, e.delLen)), size(e.insText)); };
+  const words = function (e) { return (oldStr.substr(e.start, e.delLen) + e.insText).search(MINIMAL_EDITS_WORD) >= 0; };
+  for (let k = 0; k + 1 < edits.length; ) {
+    const right = edits[k], left = edits[k + 1];
+    const between = oldStr.slice(left.start + left.delLen, right.start), gap = size(between);
+    if (gap < 3 && gap < longer(left) && gap < longer(right) && words(left) && words(right) && !MINIMAL_EDITS_APART.test(between)) {
+      left.delLen = right.start + right.delLen - left.start;
+      left.insText += between + right.insText;
+      edits.splice(k, 1);
+      if (k > 0) k--; // the longer change may now take in its right neighbour
+    } else k++;
+  }
+  // A space both texts have at the edge of a change is not part of it.
+  for (const e of edits) {
+    if (!words(e)) continue;
+    while (e.delLen && oldStr.charAt(e.start) === ' ' && e.insText.charAt(0) === ' ') {
+      e.start++; e.delLen--; e.insText = e.insText.slice(1);
+    }
+    while (e.delLen && oldStr.charAt(e.start + e.delLen - 1) === ' ' && e.insText.slice(-1) === ' ') {
+      e.delLen--; e.insText = e.insText.slice(0, -1);
+    }
+  }
+  return edits;
+}
 // Q23: a figure is redlined as a whole token. Char-level diff turned 70% → 30% into
 // struck 7 + inserted 3 + unchanged 0%, which reads as 730%. Any edit that touches a
 // number grows over the unchanged digits, numerals, separators and % around it, so the
@@ -2156,7 +2377,7 @@ function comparisonRefinePlan(oldText, newText) {
   const o = String(oldText == null ? '' : oldText), n = String(newText == null ? '' : newText);
   if (!o || !n || o === n) return null;
   if (/[\r\n]/.test(o) || /[\r\n]/.test(n)) return null; // 跨段改动不是这里的活
-  const edits = minimalEdits(o, n);
+  const edits = wordEdits(o, n);
   if (!edits.length) return null;
   let deleted = 0;
   for (let k = 0; k < edits.length; k++) deleted += edits[k].delLen;
@@ -2168,7 +2389,10 @@ function comparisonRefinePlan(oldText, newText) {
 // 整块替换；差异不止一块（甲方→乙方 与 三日→五日 两处）时整块替换会把两处之间没改的
 // 字一起删了重打，必须走逐命中的 applyMinimalRedline 路径。
 function replaceAllIsSingleBlock(findText, replaceText) {
-  return minimalEdits(String(findText == null ? '' : findText), String(replaceText == null ? '' : replaceText)).length <= 1;
+  const o = String(findText == null ? '' : findText), n = String(replaceText == null ? '' : replaceText);
+  const edits = minimalEdits(o, n);
+  // A change inside a word (Buyer → Seller) goes hit by hit: only there each word is checked for what it holds
+  return edits.length <= 1 && JSON.stringify(edits) === JSON.stringify(wordEdits(o, n));
 }
 // dev-board#2237: in the user's Final view the view cursor (getString, goRight, keys) counts only the text shown, while
 // every model cursor and range also counts the hidden deletions; and to goRight a comment anchor is a character that
@@ -2217,6 +2441,41 @@ function shownString(range) {
   releaseUno(...t.runs.map(function (r) { return r.range; }));
   return t.text;
 }
+// dev-board#2866 (review of #2716): setString over a whole word rebuilds it, so half-word bold, a link, a footnote, a
+// bookmark or the end of a comment in it was lost, and none of these show in the text (a footnote reads as "1").
+// True only when the editor's own portions of the piece and one character on each side say it is part of ONE text
+// portion, with nothing else inside or touching either end, and no edge of a link there. Any doubt is false.
+function isPlainPiece(piece) {
+  const own = [];
+  const keep = function (o) { own.push(o); return o; };
+  try {
+    const t = keep(piece.getText()), from = keep(piece.getStart()), to = keep(piece.getEnd());
+    const around = keep(t.createTextCursorByRange(from)), end = keep(t.createTextCursorByRange(to));
+    around.goLeft(1, false);
+    end.goRight(1, false);
+    around.gotoRange(end, true);
+    let home = 0;
+    const paras = keep(around.createEnumeration());
+    while (paras.hasMoreElements()) {
+      const portions = keep(keep(paras.nextElement()).createEnumeration());
+      while (portions.hasMoreElements()) {
+        const p = keep(portions.nextElement()), type = String(p.getPropertyValue('TextPortionType'));
+        if (type === 'SoftPageBreak') continue; // where the page happens to end, nothing in the text
+        const start = keep(p.getStart()), stop = keep(p.getEnd());
+        // compareRegionStarts(a, b): 1 = a begins before b, 0 = same place, -1 = after
+        const left = t.compareRegionStarts(stop, from), right = t.compareRegionStarts(to, start);
+        if (left > 0 || right > 0) continue; // ends before the piece, or begins behind it
+        if (type !== 'Text') return false;
+        const link = String(p.getPropertyValue('HyperLinkURL') || '');
+        if (left === 0 || right === 0) { if (link) return false; continue; } // a neighbour
+        const begins = t.compareRegionStarts(start, from), ends = t.compareRegionStarts(to, stop);
+        if (begins < 0 || ends < 0 || (link && (begins === 0 || ends === 0))) return false;
+        home++;
+      }
+    }
+    return home === 1;
+  } catch (e) { return false; } finally { releaseUno.apply(null, own); }
+}
 // Apply newText onto range as char-granular tracked edits. Returns true when
 // handled (caller must NOT also setString), false when the caller should fall
 // back to its existing whole-range path. Callers ensure RecordChanges is on.
@@ -2242,8 +2501,10 @@ function applyMinimalRedline(range, newText) {
     if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
     if (oldText === txt) return true; // 无差异：不留任何修订痕迹
     if (!oldText.length) return false; // pure insert — caller's path is fine
-    const edits = minimalEdits(oldText, txt);
-    if (edits.length === 1 && edits[0].delLen === oldText.length && edits[0].start === 0) return false; // 全量替换，没有更细的
+    const whole = function (list) { return list.length === 1 && list[0].delLen === oldText.length && list[0].start === 0; };
+    const words = wordEdits(oldText, txt);
+    if (whole(words) && whole(minimalEdits(oldText, txt))) return false; // 全量替换，没有更细的
+    const edits = [];
     t = range.getText();
     startCur = t.createTextCursorByRange(range.getStart());
     // Outside Final: does goRight count this range like oldText does? Not with a comment anchor or a field in it; then
@@ -2266,20 +2527,30 @@ function applyMinimalRedline(range, newText) {
       throw new Error('character ' + k + ' is not plain text');
     };
     const behind = function (k) { const c = before(k); if (!c.goRight(1, false)) throw new Error('goRight behind ' + k + ' failed'); return c; };
+    const place = function (e) {
+      let cur;
+      if (straight) {
+        cur = t.createTextCursorByRange(startCur);
+        if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
+        if (e.delLen > 0 && !(cur.goRight(e.delLen, true) && String(cur.getString()) === oldText.substr(e.start, e.delLen)))
+          throw new Error('the text at ' + e.start + ' is not the text to replace');
+      } else {
+        cur = e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
+        if (e.delLen > 0) { const end = behind(e.start + e.delLen - 1); try { cur.gotoRange(end, true); } finally { releaseUno(end); } }
+      }
+      return cur;
+    };
+    const add = function (e) { plans.push(place(e)); edits.push(e); };
     try {
-      for (let k = 0; k < edits.length; k++) {   // right to left: text left of a later piece never moves
-        const e = edits[k];
-        let cur;
-        if (straight) {
-          cur = t.createTextCursorByRange(startCur);
-          if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
-          if (e.delLen > 0 && !(cur.goRight(e.delLen, true) && String(cur.getString()) === oldText.substr(e.start, e.delLen)))
-            throw new Error('the text at ' + e.start + ' is not the text to replace');
-        } else {
-          cur = e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
-          if (e.delLen > 0) { const end = behind(e.start + e.delLen - 1); try { cur.gotoRange(end, true); } finally { releaseUno(end); } }
-        }
-        plans.push(cur);
+      for (const e of words) {   // right to left: text left of a later piece never moves
+        const small = minimalEdits(oldText.substr(e.start, e.delLen), e.insText);
+        if (!e.delLen || (small.length === 1 && small[0].delLen === e.delLen)) { add(e); continue; }
+        // A change by whole words: only over plain text, otherwise the letters that differ
+        let cur = null;
+        try { cur = place(e); } catch (err) {}
+        if (cur && isPlainPiece(cur)) { plans.push(cur); edits.push(e); continue; }
+        releaseUno(cur);
+        for (const part of small) add({ start: e.start + part.start, delLen: part.delLen, insText: part.insText });
       }
     } catch (e) { log('applyMinimalRedline: ' + errStr(e) + ' (nothing written)'); return false; }
     let applied = 0;
@@ -2925,11 +3196,13 @@ function calcScriptKind(selInfo) {
 }
 // Impress：工具栏的字体作用于整个形状的文字（format_selection → slide_format_text 不带 anchorText），按形状文字的头尾判定。
 function impressScriptKind(shape, textRange) {
-  let selected = '';
+  let selected = '', t = null;
   try {
-    if (shape) selected = textEnds(shape.getText());
-    else if (textRange) selected = textEnds(textRange.getText());
+    t = shape ? shape.getText() : textRange ? textRange.getText() : null;
+    if (t) selected = textEnds(t);
   } catch (err) { selected = { text: '', partial: true }; }
+  // a kept reference keeps the shape's text cache (releaseImpressRead)
+  if (t && t !== shape && t !== textRange) releaseUno(t);
   return engineScriptKind(selected, '', '');
 }
 // 中文字号名 → 磅值映射（兼容「小四」「小四号」「四号」「五号」「三号」「小三」等律师常用口令）
@@ -4667,19 +4940,314 @@ const NOT_PRESENTATION_MSG = '当前打开的不是演示文稿：slide_* 原语
 function nativeKeyDoc() { return isCalcDoc() || isImpressDoc(); }
 const NATIVE_ARROWS = { left: 'LEFT', right: 'RIGHT', up: 'UP', down: 'DOWN' };
 const NATIVE_UI_KEYS = { line_start: 'HOME', line_end: 'END', line_start_sel: 'HOME', line_end_sel: 'END', page_up: 'PAGEUP', page_down: 'PAGEDOWN', escape: 'ESCAPE' };
+// Posted keys that move or end, never change, text (#2657 finding 4: they do not make a PPT text edit "typed").
+const NATIVE_TEXT_NEUTRAL_KEYS = new Set(['LEFT', 'RIGHT', 'UP', 'DOWN', 'HOME', 'END', 'PAGEUP', 'PAGEDOWN', 'ESCAPE']);
 let keyRobot = null;
+// Keys posted through keyRobot are applied when Qt next runs its event loop, not inside the command that posted
+// them. An export queued right behind them (Cmd+S just after an IME commit in a PPT title or a Calc cell) would
+// store the model before the text is in it; the keys then land during/after the export and, with the modified
+// flag reset by the save, nothing re-saves (0.98.0 walk C1). Exports drain these keys first.
+let nativeKeysPending = false;
+// Returns false when the keys could not be applied; they stay pending, so the next drain tries again and a settle
+// does not report them applied (#2657 B2).
+function drainNativeKeys() {
+  if (!nativeKeysPending) return true;
+  nativeKeysPending = false;
+  try { css.awt.Toolkit.create(context).processEventsToIdle(); return true; }
+  catch (e) { nativeKeysPending = true; log('drainNativeKeys: ' + errStr(e)); return false; }
+}
+// Impress text editing and saving (0.98.0 walks C1, Windows 12-26 A/B/C, Mac 12-25). While a shape's text is being
+// edited, the typed text lives in the edit view; a UNO read of that shape's text (shape.getText(), getString, a text
+// cursor) through the model fills the shape's UNO text cache with the text of that moment and can leave the model
+// short of the last keys when editing ends (measured headless r16: title "Hell" on disk and in the model while the
+// screen showed "Hello"). And after a text edit that an export read part-way, the first read once editing has ended
+// still returns the text of that export: the next save stores the old text, the second one the new (one save late).
+// So: the toolbar reads the format through command states while text is being edited (impressEditCharFormat), never
+// the shape's text; exports read every shape typed into since the last export once before storing (that read brings
+// the cache to the model's text) and read it again afterwards; a text edit that an export read part-way reports a
+// change when it ends, so the host saves the committed text.
+function unoCommandStatus(name) {
+  const u = new css.util.URL({ Complete: name });
+  const h = { val: u };
+  css.util.URLTransformer.create(context).parseStrict(h);
+  const url = h.val && h.val.Complete ? h.val : u;
+  const d = ctrl.getFrame().queryDispatch(url, '', 0);
+  if (!d) return null;
+  let out = null;
+  const l = zetajs.unoObject([css.frame.XStatusListener], {
+    statusChanged(e) { let v; try { v = zetajs.fromAny(e.State); } catch (x) {} out = { enabled: !!e.IsEnabled, state: v }; },
+    disposing() {},
+  });
+  d.addStatusListener(l, url);
+  d.removeStatusListener(l, url);
+  return out;
+}
+// Inserting a soft hyphen is only available while text is being edited (measured r16: off with no selection, with a
+// shape selected and after Esc; on in an empty or typed title being edited).
+function impressTextEditing() {
+  return impressTextEditState() === true;
+}
+// true / false when the engine answered, null when it did not (the status lookup threw or gave no status). Only the
+// closing settle and impressEditEnded tell unknown from "not editing" (#2657 B2, finding 6); other callers treat
+// unknown as not editing.
+function impressTextEditState() {
+  if (!isImpressDoc()) return false;
+  try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
+}
+// A UNO shape reference the worker keeps after a read keeps that shape's UNO text cache alive: while its text is
+// being edited, every later read through it, the export's included, returns the text of its first read (measured
+// headless r16: with the toolbar's references kept, three saves with the caret in the box all stored the same empty
+// title; with none kept each save had the text typed so far). The toolbar's read lets go of the references it took.
+function releaseImpressRead(ctx) {
+  if (!ctx) return;
+  releaseUno(ctx.selectedShape, ctx.textRange, ctx.selectedRawShape, ctx.fallbackShape, ctx.page);
+}
+// The character format at the caret of the text being edited, from the same command states LibreOffice's own toolbar
+// shows. Same fields as shapeCharFormat.
+function impressEditCharFormat() {
+  const out = {};
+  const on = function (name) { try { const st = unoCommandStatus(name); return !!(st && st.state === true); } catch (e) { return false; } };
+  out.bold = on('.uno:Bold');
+  out.italic = on('.uno:Italic');
+  out.underline = on('.uno:Underline');
+  out.strikethrough = on('.uno:Strikeout');
+  try { const st = unoCommandStatus('.uno:CharFontName'); if (st && st.state && st.state.Name) out.fontName = String(st.state.Name); } catch (e) {}
+  try { const st = unoCommandStatus('.uno:FontHeight'); if (st && st.state && Number(st.state.Height) > 0) out.fontSize = Number(st.state.Height); } catch (e) {}
+  try {
+    const st = unoCommandStatus('.uno:Color');
+    if (st && typeof st.state === 'number') out.color = st.state === -1 ? 'auto' : '#' + ('000000' + (st.state >>> 0).toString(16)).slice(-6);
+  } catch (e) {}
+  out.alignment = on('.uno:CenterPara') ? 'center' : on('.uno:RightPara') ? 'right' : on('.uno:JustifyPara') ? 'justify' : 'left';
+  return out;
+}
+// Slides (0-based) typed into since the last export, and whether an export read the text being edited.
+const impressTypedPages = new Set();
+let impressEditSaved = false, impressTypedModel = null, impressTypedAll = false;
+// Keys that may change text were posted into the slides since a closing settle last saw no text edit going on (or
+// ended one). Only then does
+// a closing settle that ends the edit report a change (#2657 finding 4: one click into a box of an encrypted or pre-97
+// read-only file, then close, was reported as an edit and the close warned about it).
+let impressEditTyped = false;
+// all of this belongs to one loaded document
+function impressSaveStateFor() {
+  if (impressTypedModel === xModel) return;
+  impressTypedModel = xModel; impressTypedPages.clear(); impressEditSaved = false; impressTypedAll = false; impressEditTyped = false;
+}
+// Slides were added, deleted, moved, or an undo/redo may have done so: the positions noted no longer name the slides
+// typed on, so the next save reads every slide (execCommand, structure_changed).
+function noteImpressStructureChanged() {
+  impressSaveStateFor();
+  if (lastEdited && lastEdited.kind === 'impress') lastEdited = null; // its position no longer names the slide
+  if (impressTypedPages.size || impressEditSaved) impressTypedAll = true;
+}
+function currentSlideIndex0() {
+  try { return Number(ctrl.getCurrentPage().getPropertyValue('Number')) - 1; } catch (e) { return -1; }
+}
+function noteImpressTyping() {
+  impressSaveStateFor();
+  const i = currentSlideIndex0();
+  if (i >= 0) impressTypedPages.add(i);
+  lastEdited = i >= 0 ? { model: xModel, kind: 'impress', slide: i } : null;
+}
+// The place typed into last (a slide, a cell): after a save the host reads it back from the saved bytes
+// (savedInputCheck.js, #2657 block 2).
+let lastEdited = null;
+function noteCalcTyping() {
+  try {
+    const sheet = ctrl.getActiveSheet();
+    const sel = ctrl.getSelection();
+    let a = null;
+    if (sel && typeof sel.getCellAddress === 'function') a = sel.getCellAddress();
+    let idx = -1;
+    try { const n = String(sheet.getName()); const names = xModel.getSheets().getElementNames(); idx = names.indexOf(n); } catch (e) {}
+    lastEdited = a && idx >= 0 ? { model: xModel, kind: 'calc', sheet: idx, col: a.Column, row: a.Row } : null;
+    releaseUno(sel, sheet);
+  } catch (e) { lastEdited = null; }
+}
+// A Calc cell being typed into (not yet committed): soft hyphens can be inserted only in cell edit mode.
+// true / false when the engine answered, null when it did not (the status lookup threw or gave no status), the way
+// impressTextEditState tells them apart. An unknown state is not taken as "not typing" (#2657 second block, failure 2).
+function calcCellEditState() {
+  if (!isCalcDoc()) return false;
+  try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
+}
+// What the saved bytes must hold for the place typed into last, read from the model after the export.
+// null: nothing typed (or slides moved since): nothing to check.
+// { pending }: input not handed to the model yet (a PPT text still being edited, a Calc cell still being typed into):
+// the save cannot hold it; the host keeps the document dirty, and the end of the edit reports a change.
+// { unknown }: typed, but the model could not be read: the host cannot confirm the save.
+function lastEditedExpectation() {
+  const le = lastEdited;
+  if (!le || le.model !== xModel) return null;
+  try {
+    if (le.kind === 'impress') {
+      if (!isImpressDoc()) return null;
+      if (impressTextEditing()) { impressEditSaved = true; return { kind: 'impress', pending: true }; }
+      // every shape's text as it is, one entry a shape (empty ones left out); compared shape by shape
+      const texts = readSlideShapeTexts([le.slide]).filter(function (t) { return typeof t === 'string' && t !== ''; });
+      return { kind: 'impress', slide: le.slide, texts: texts };
+    }
+    if (le.kind === 'calc') {
+      if (!isCalcDoc()) return null;
+      const cellEdit = calcCellEditState();
+      if (cellEdit === true) return { kind: 'calc', pending: true };
+      if (cellEdit === null) return { kind: 'calc', unknown: true };
+      const sheets = xModel.getSheets();
+      const sheet = sheets.getByIndex(le.sheet);
+      const cell = sheet.getCellByPosition(le.col, le.row);
+      const type = unoEnumVal(cell.getType());
+      const T = css.table.CellContentType;
+      const out = { kind: 'calc', sheet: le.sheet, cell: colLetterOf(le.col) + (le.row + 1) };
+      if (enumEq(type, T.VALUE)) out.value = Number(cell.getValue());
+      else if (enumEq(type, T.TEXT)) out.text = String(cell.getString());
+      else if (enumEq(type, T.EMPTY)) out.empty = true;
+      else if (enumEq(type, T.FORMULA)) {
+        out.formula = String(cell.getFormula());
+        let err = 0; try { err = cell.getError(); } catch (e) {}
+        if (!err) {
+          let isValue = false;
+          try {
+            const FR_VALUE = (css.sheet && css.sheet.FormulaResult && css.sheet.FormulaResult.VALUE != null) ? css.sheet.FormulaResult.VALUE : 1;
+            isValue = unoEnumVal(cell.getPropertyValue('FormulaResultType')) === unoEnumVal(FR_VALUE);
+          } catch (e) {}
+          if (isValue) out.value = Number(cell.getValue()); else out.text = String(cell.getString());
+        }
+      } else out.unknown = true;
+      releaseUno(cell, sheet, sheets);
+      return out;
+    }
+  } catch (e) { log('lastEditedExpectation: ' + errStr(e)); return { kind: le.kind, unknown: true }; }
+  return null;
+}
+// One read of every shape's text on the given slides.
+function readSlideShapeTexts(indexes) {
+  const out = [];
+  let pages = null; try { pages = xModel.getDrawPages(); } catch (e) { return out; }
+  for (const i of indexes) {
+    let page = null; try { page = pages.getByIndex(i); } catch (e) { continue; }
+    let n = 0; try { n = page.getCount(); } catch (e) { n = 0; }
+    for (let k = 0; k < n; k++) {
+      let shape = null;
+      try { shape = page.getByIndex(k); out.push(shapeText(shape)); } catch (e) { out.push(null); }
+      releaseUno(shape);
+    }
+    releaseUno(page);
+  }
+  releaseUno(pages);
+  return out;
+}
+// Before an Impress export: read the slides typed into, except the one whose text is being edited (the export reads
+// that once; the end of the edit then reports a change, see impressEditEnded). Returns what to check afterwards.
+function primeTypedShapeTexts() {
+  impressSaveStateFor();
+  if (!impressTypedPages.size) return null;
+  let skip = -1;
+  if (impressTextEditing()) { impressEditSaved = true; skip = currentSlideIndex0(); }
+  let all = [];
+  if (impressTypedAll) { let n = 0; try { n = xModel.getDrawPages().getCount(); } catch (e) {} for (let i = 0; i < n; i++) all.push(i); }
+  const pages = (impressTypedAll ? all : Array.from(impressTypedPages)).filter(function (i) { return i !== skip; });
+  return pages.length ? { pages: pages, all: impressTypedAll, skip: skip, texts: readSlideShapeTexts(pages) } : null;
+}
+// After the export the same slides must read the same. If one does not, the export may hold the older text: the
+// document reports a change and the host saves again. Otherwise those slides are settled.
+function checkTypedShapeTexts(before) {
+  if (!before) return true;
+  const after = readSlideShapeTexts(before.pages);
+  const same = after.length === before.texts.length && after.every(function (t, i) { return t === before.texts[i]; });
+  if (same) {
+    before.pages.forEach(function (i) { impressTypedPages.delete(i); });
+    // after a structural change only the slide being edited (if any) stays to be read
+    if (before.all) { impressTypedAll = false; if (before.skip >= 0) impressTypedPages.add(before.skip); }
+  }
+  else log('impress export: shape text changed while saving; saving again');
+  return same;
+}
+// export_document: before storing (returns what to check afterwards) and after.
+function impressSaveStart() {
+  if (!isImpressDoc()) return null;
+  if (impressEditSaved) impressEditEnded();
+  return primeTypedShapeTexts();
+}
+function impressSaveDone(before) {
+  if (!checkTypedShapeTexts(before)) reportImpressChange();
+}
+// A text edit that an export read part-way has ended: report a change so the committed text is saved.
+// Only a positive "not editing" counts (#2657 finding 6): when the engine does not say, the edit may still be going
+// on, so the flag stays and the next selection change, save or settle asks again.
+function impressEditEnded() {
+  impressSaveStateFor();
+  if (!impressEditSaved || impressTextEditState() !== false) return;
+  impressEditSaved = false;
+  reportImpressChange();
+}
+function reportImpressChange() {
+  let was = true;
+  try { was = !!xModel.isModified(); if (!was) xModel.setModified(true); } catch (e) {}
+  // false -> true is reported by the modify listener; a flag that was already set reports nothing by itself
+  if (was) { editGen++; post('modified'); }
+}
+// Input the engine has not applied yet (posted keys, an Enter that commits a Calc cell) and a PPT text edit that has
+// ended: applied and reported now (get_doc_kind settle).
+// endTextEdit (the editor is about to close: tab closed, app quitting): a PPT text being edited is ended the way Esc
+// ends it, so the box's text is committed to the slide before the save reads it.
+// Returns null when settled, else a code: the posted keys could not be applied (INPUT_NOT_APPLIED, #2657 B2), the
+// text edit asked to end is still going on (TEXT_EDIT_NOT_ENDED, R2) or the engine did not say whether it is
+// (TEXT_EDIT_UNKNOWN, B2). Its text is then not known to be committed, so the save cannot be taken as holding it; the
+// host keeps the document. Only a positive answer counts as settled.
+function settleInput(endTextEdit) {
+  let code = null;
+  if (nativeKeyDoc()) { nativeKeysPending = true; if (!drainNativeKeys()) code = 'INPUT_NOT_APPLIED'; }
+  if (endTextEdit && isImpressDoc()) {
+    const editing = impressTextEditState();
+    if (editing === null) { log('settle: the text edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+    else if (editing) {
+      postNativeKeys([{ key: 'ESCAPE' }]);
+      // report the change below, so the closing save writes the committed text; an edit nothing was typed into (a
+      // click) changed nothing (finding 4)
+      if (impressEditTyped) impressEditSaved = true;
+      const after = impressTextEditState();
+      if (after === true) { log('settle: the text edit did not end'); code = code || 'TEXT_EDIT_NOT_ENDED'; }
+      else if (after === null) { log('settle: the text edit state after Esc is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+      else if (nativeKeysPending) { log('settle: Esc was not applied'); code = code || 'INPUT_NOT_APPLIED'; }
+      else impressEditTyped = false;
+    }
+    else impressEditTyped = false;
+  }
+  // A Calc cell still being typed into holds input the model does not have (Calc reports no change while a cell is
+  // typed into, so a clean document would look saved). Not committed for the user: Enter is theirs to press
+  // (#2657 second block, failure 2).
+  if (isCalcDoc()) {
+    const cellEdit = calcCellEditState();
+    if (cellEdit === true) { log('settle: a cell is still being typed into'); code = code || 'CELL_EDIT_NOT_ENDED'; }
+    else if (cellEdit === null) { log('settle: the cell edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+  }
+  if (impressEditSaved) impressEditEnded();
+  return code;
+}
 let nativeKeyRefreshTimer = 0;
 function scheduleNativeKeySelectionRefresh() {
   if (typeof setTimeout !== 'function') return;
   if (nativeKeyRefreshTimer) clearTimeout(nativeKeyRefreshTimer);
   nativeKeyRefreshTimer = setTimeout(function () {
     nativeKeyRefreshTimer = 0;
+    // Esc (or Tab out) can end a text edit without changing the selection
+    if (impressEditSaved) { try { impressEditEnded(); } catch (e) {} }
     try { post('sel_changed', { cursorRectRaw: EXEC.get_cursor_rect(), documentSeq: docSeq }); } catch (e) {}
   }, 60);
 }
 // keys: [{key:'RETURN'|..., shift, ch}]；key 缺省 = 纯字符（KeyCode 0）。
+// #2657 second block, failure 3: LibreOffice marks the document modified when a text edit of an EMPTY placeholder
+// (a click into it, nothing typed) handles a navigation key or ends on Esc (measured r16: 2 modified events on the
+// closing settle's Esc, 4 more for arrows, Home, End; the worker had reported no edit). A writable file was then saved
+// again on close and a read-only one asked about unsaved changes. Only while such keys are applied in a text edit of a
+// clean document nothing was typed into, the modify listener reports nothing and the flag is cleared again.
+let impressQuietKeys = 0;
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
+  let quiet = false;
+  if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
+    try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
+  }
   const source = ctrl.getFrame().getComponentWindow();
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -4688,6 +5256,20 @@ function postNativeKeys(keys) {
     keyRobot.keyPress(ev);
     keyRobot.keyRelease(ev);
   }
+  nativeKeysPending = true;
+  if (isImpressDoc()) {
+    if (keys.some(function (k) { return !(k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key)); })) impressEditTyped = true;
+    noteImpressTyping();
+  }
+  else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor
+  // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
+  // text box, another cell) or a command right behind could be handled first and the last key went nowhere
+  // (headless r16: "HelloNo" saved for "HelloNow"). Measured about 2-5 ms a key.
+  if (quiet) impressQuietKeys++;
+  try {
+    drainNativeKeys();
+    if (quiet) { try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {} }
+  } finally { if (quiet) impressQuietKeys--; }
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
@@ -5024,7 +5606,9 @@ function ensureShapeNames(page) {
 // 形状文字：大多数形状（文本框/标题/占位符）实现 drawing.Text；线条/连接符/表格
 // 外壳等不实现，统一 try/catch 归零而非抛错，读取面据此判断"这个形状没有文字"。
 function shapeText(shape) {
-  try { return shape.getText().getString() || ''; } catch (e) { return ''; }
+  let t = null;
+  try { t = shape.getText(); return t.getString() || ''; } catch (e) { return ''; }
+  finally { if (t && t !== shape) releaseUno(t); } // a kept reference keeps the shape's text cache (releaseImpressRead)
 }
 // 鸭子类型表格判定：真机实测（r4，e2e 组 23）——刚用
 // createInstance('com.sun.star.drawing.TableShape') + page.add() 建出来的表格
@@ -5160,7 +5744,9 @@ function shapeCharFormat(shape) {
     catch (e) { cur = null; }
   }
   const src = cur || shape;
-  if (!src || typeof src.getPropertyValue !== 'function') return null;
+  // a kept reference keeps the shape's text cache (releaseImpressRead)
+  const done = function (r) { releaseUno(cur); if (xText !== shape) releaseUno(xText); return r; };
+  if (!src || typeof src.getPropertyValue !== 'function') return done(null);
   const out = {};
   try { out.fontName = src.getPropertyValue('CharFontName'); } catch (e) {}
   try { out.fontNameAsian = src.getPropertyValue('CharFontNameAsian'); } catch (e) {}
@@ -5182,7 +5768,7 @@ function shapeCharFormat(shape) {
     out.alignment = enumEq(a, A.CENTER) ? 'center' : enumEq(a, A.RIGHT) ? 'right'
       : (enumEq(a, A.BLOCK) || enumEq(a, A.STRETCH)) ? 'justify' : 'left';
   } catch (e) {}
-  return out;
+  return done(out);
 }
 
 // Pane configuration is view-only and belongs to one loaded document.
@@ -5603,10 +6189,15 @@ function activeImpressSelection() {
   }
   let name = '';
   try { if (shape && shape.getName) name = String(shape.getName() || ''); } catch (e) {}
-  return { slideNumber: slideNumber, currentSlideIndex: slideNumber - 1, slideCount: pages.getCount(),
+  const out = { slideNumber: slideNumber, currentSlideIndex: slideNumber - 1, slideCount: pages.getCount(),
     shapeCount: page.getCount(), selectedShape: shape, selectedShapeIndex: -1, selectedShapeName: name, textRange: textRange };
+  // a kept reference keeps the edited shape's UNO text cache alive (see releaseImpressRead)
+  if (selection !== textRange && selection !== shape) releaseUno(selection);
+  releaseUno(page, pages);
+  return out;
 }
-function activeImpressContext(wantShapeName) {
+// editing: text is being edited in the selected shape; its text is not read (see impressEditCharFormat).
+function activeImpressContext(wantShapeName, editing) {
   let page = null, pageShapes = null;
   try { if (ctrl && ctrl.getCurrentPage) page = ctrl.getCurrentPage(); } catch (e) {}
   let pages = null, slideCount = 0;
@@ -5662,6 +6253,7 @@ function activeImpressContext(wantShapeName) {
     if (cand && (!page || !unoSameDrawPage(cand, page)) && (typeof cand.getPosition === 'function' || typeof cand.getSize === 'function')) {
       selectedRawShape = cand;
     }
+    if (editing && sel && sel !== selectedRawShape) releaseUno(sel); // see releaseImpressRead
   } catch (e) {}
   const shapes = [];
   let fallbackShape = null, fallbackIndex = -1, selectedShapeIndex = -1, selectedShapeName = '';
@@ -5675,7 +6267,8 @@ function activeImpressContext(wantShapeName) {
       if (!s) continue;
       let nm = ''; try { nm = s.getName ? String(s.getName() || '') : ''; } catch (e) {}
       const kind = shapeKind(s);
-      const txt = shapeText(s);
+      // while text is being edited no shape's text is read here: the selection may be a text range that names no shape
+      const txt = editing ? '' : shapeText(s);
       let pos = null, size = null;
       try { pos = s.getPosition(); } catch (e) {}
       try { size = s.getSize(); } catch (e) {}
@@ -5719,6 +6312,8 @@ function activeImpressContext(wantShapeName) {
       selectedShapeName = rs.name;
     }
   }
+  // the toolbar's read while text is being edited keeps only what it returns (see releaseImpressRead)
+  if (editing && pageShapes) for (const sh of pageShapes) if (sh !== selectedRawShape && sh !== fallbackShape && sh !== targetShape) releaseUno(sh);
   return {
     page: page,
     slideNumber: slideNumber,
@@ -5743,7 +6338,8 @@ function activeImpressContext(wantShapeName) {
     shapes: shapes,
   };
 }
-function impressShapeDetail(shape, index0) {
+// noText: the shape's text is being edited; its text is left out (see impressEditCharFormat).
+function impressShapeDetail(shape, index0, noText) {
   if (!shape) return null;
   let name = ''; try { name = shape.getName ? String(shape.getName() || '') : ''; } catch (e) {}
   const kind = shapeKind(shape);
@@ -5763,7 +6359,7 @@ function impressShapeDetail(shape, index0) {
     width: size ? hmmToPt(size.Width) : 0,
     height: size ? hmmToPt(size.Height) : 0,
     isTable: kind === 'table',
-    text: shapeText(shape),
+    text: noText ? '' : shapeText(shape),
   };
   if (detail.isTable) {
     try {
@@ -6496,8 +7092,21 @@ function installReviewCommentInterceptor(controller) {
       if (native && (url.Complete === '.uno:Undo' || url.Complete === '.uno:Redo')) {
         return zetajs.unoObject([css.frame.XDispatch], {
           dispatch(command, args) {
-            undoStep(xModel.getUndoManager(), url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+            const um = xModel.getUndoManager();
+            let undone = url.Complete === '.uno:Undo';
+            try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
+            undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+            if (undone) post('undone');
           },
+          addStatusListener(listener, command) { native.addStatusListener(listener, command); },
+          removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
+        });
+      }
+      // Writer's own context menu "Reject Change" (dev-board#2793). Our commands dispatch the same URLs and report
+      // through the executor: while one is running they get the native object, unchanged.
+      if (native && url.Complete.indexOf('.uno:Reject') === 0 && !Object.keys(INFLIGHT).length) {
+        return zetajs.unoObject([css.frame.XDispatch], {
+          dispatch(command, args) { native.dispatch(command, args); post('undone'); },
           addStatusListener(listener, command) { native.addStatusListener(listener, command); },
           removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
         });
@@ -6537,7 +7146,7 @@ function installReviewCommentInterceptor(controller) {
     };
     state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
       // Avoid a JS callback for every menu/toolbar command queried by Writer.
-      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
+      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
       queryDispatch: query,
       queryDispatches(requests) {
         return requests.map(function (r) { return query(r.FeatureURL, r.FrameName, r.SearchFlags); });
@@ -6732,7 +7341,7 @@ function bootDoc(initialDocument = false) {
   // The relay is usable without a model. A cold file loads directly through the
   // normal load_document path; ui_ready belongs to that successful first model.
   if (initialDocument) { log('等待首个真实文档 / waiting for first document'); return; }
-  xModel = desktop.loadComponentFromURL('private:factory/swriter', '_default', 0, []);
+  xModel = loadOfficeComponent('private:factory/swriter', '_default', 0, []);
   bootBlankModel = xModel;
   ctrl = xModel.getCurrentController();
   installReviewCommentInterceptor(ctrl);
@@ -6805,6 +7414,7 @@ function installModifyListener(model) {
       // 所以在途只有读命令（白名单）或没有命令时：未修改 = 没有编辑，保留；已修改再按正文比对。
       // 在途有写命令（或认不出的命令）照旧立即作废。isModified 本来就要读（下面决定是否上报），不多花一次调用。
       if (exportInFlight || viewChangeInFlight) { invalidateParaIndex(); return; } // 视图切换/导出：原样作废（只读失效），不上报
+      if (impressQuietKeys) return; // a click-only PPT text edit handling navigation keys or Esc (see postNativeKeys)
       let modifiedNow = true;
       try { modifiedNow = !!model.isModified(); } catch (e) { modifiedNow = true; }
       try { keep = onlyReadsInFlight() && (!modifiedNow || indexStillMatchesBody()); } catch (e) { keep = false; }
@@ -6849,6 +7459,8 @@ let suppressSelectionEvent = false;
 function installSelectionListener(controller) {
   const listener = zetajs.unoObject([css.view.XSelectionChangeListener], {
     selectionChanged() {
+      // clicking outside the text being edited ends the edit; checked after the engine has finished the click
+      if (impressEditSaved && typeof setTimeout === 'function') setTimeout(function () { try { impressEditEnded(); } catch (e) {} }, 0);
       if (suppressSelectionEvent) return;
       try { post('sel_changed'); } catch (e) { /* ignore */ }
     },
@@ -7571,6 +8183,8 @@ function compareWithBytes(raw, url) {
     sfa.writeFile(url, stream);
     try { stream.closeInput(); } catch (e) {}
   } catch (e) { return { success: false, stage: 'memfs', message: errStr(e) }; }
+  if ((formatReadOnlyModel && formatReadOnlyModel === xModel) || embeddedOfficeReadOnlyReason(url))
+    return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: 'embedded' };
   // 顺序是硬的：先藏 chrome 再派发，否则弹原生「管理修订」对话框（见 hideNativeChrome）。
   hideNativeChrome();
   try {
@@ -8371,7 +8985,8 @@ const EXEC = {
       if (r && r.success) r.total = r.replaced || 0;
       return r;
     }
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
+    const model = xModel, marks = { on: 0, off: 0, unknown: 0 }; // read in the document written to, at each write
     const all = p.replaceAll !== false;
     const replaceText = String(p.replaceText || '');
     if (all) {
@@ -8383,8 +8998,9 @@ const EXEC = {
         ? nativeTrackedReplaceAll(String(p.findText || ''), replaceText, !!p.matchCase)
         : null;
       if (fast) {
+        noteMark(marks, model, fast.n);
         invalidateParaIndex();
-        return { success: true, replaced: fast.n, total: fast.n, recordChanges: true };
+        return Object.assign({ success: true, replaced: fast.n, total: fast.n }, marksReceipt(marks, model));
       }
     }
     const sd = xModel.createSearchDescriptor();
@@ -8415,13 +9031,13 @@ const EXEC = {
         }
         const hit = hits[i];
         const w = writeRangeTracked(hit, replaceText);
-        if (!w || w.success !== false) n++;
+        if (!w || w.success !== false) { n++; noteMark(marks, model, 1); }
       }
     } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
     if (hits[0]) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动
     invalidateParaIndex();
-    const r = { success: true, replaced: n, total: total, recordChanges: true };
+    const r = Object.assign({ success: true, replaced: n, total: total }, marksReceipt(marks, model));
     if (cancelled) { r.cancelled = true; r.done = n; }
     return r;
   },
@@ -8521,7 +9137,7 @@ const EXEC = {
   },
   // [verified-extend] replace the Nth (0-based) match under RecordChanges.
   replace_nth_match(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.findText || ''));
     const idx = Number(p.matchIndex) || 0;
@@ -8539,7 +9155,7 @@ const EXEC = {
   },
   // [verified-extend] delete the Nth match (replace with empty) under RecordChanges.
   delete_match(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.findText || ''));
     const idx = Number(p.matchIndex) || 0;
@@ -8557,7 +9173,7 @@ const EXEC = {
   },
   // [verified-extend] delete all/first occurrences under RecordChanges.
   delete_text(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.text || ''));
     const all = p.deleteAll !== false;
@@ -8583,7 +9199,7 @@ const EXEC = {
   },
   // [verified-extend] modify the Nth paragraph's text under RecordChanges.
   modify_paragraph(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const idx = Number(p.index) || 0;
     const el = paraAt(idx);
     if (!el) return { success: false, message: 'paragraph index out of range: ' + idx };
@@ -8722,7 +9338,7 @@ const EXEC = {
   // [verified] §0.2 anchor-based replace, under RecordChanges (redline).
   replace_at_position(p) {
     if (!p.anchor) return { success: false, message: 'replace_at_position requires {anchor}; integer offsets unsupported (§0.2)' };
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const range = anchorRange(String(p.anchor));
     if (!range) return { success: false, message: 'anchor not found: ' + p.anchor };
     const anchorError = anchorEditError(p.anchor, range);
@@ -9279,9 +9895,13 @@ const EXEC = {
     }
     if (isImpressDoc()) {
       const selectionOnly = p.scope === 'selection';
-      const ctx = selectionOnly ? activeImpressSelection() : activeImpressContext();
+      if (impressEditSaved) impressEditEnded();
+      // while text is being edited, nothing here may read the shape's text (see impressEditCharFormat)
+      const editing = impressTextEditing();
+      if (editing) noteImpressTyping();
+      const ctx = selectionOnly ? activeImpressSelection() : activeImpressContext(undefined, editing);
       const shape = ctx.selectedShape;
-      const sf = (shape ? shapeCharFormat(shape) : null) || {};
+      const sf = (editing ? impressEditCharFormat() : shape ? shapeCharFormat(shape) : null) || {};
       out.character = {
         bold: !!sf.bold,
         italic: !!sf.italic,
@@ -9291,6 +9911,7 @@ const EXEC = {
         subscript: false,
         font: sf.fontName || '',
         fontAsian: sf.fontNameAsian || sf.fontName || '',
+        // one read whose references are all let go at once (impressScriptKind, releaseImpressRead), like the export's
         script: impressScriptKind(shape, ctx.textRange),
         sizePt: sf.fontSize || 18,
         color: sf.color || 'auto',
@@ -9306,7 +9927,7 @@ const EXEC = {
       const view = { zoom: 100 };
       try { view.zoom = Number(ctrl.getPropertyValue('ZoomValue')) || 100; } catch (e) {}
       out.view = view;
-      const detail = shape ? impressShapeDetail(shape, ctx.selectedShapeIndex) : null;
+      const detail = shape ? impressShapeDetail(shape, ctx.selectedShapeIndex, editing) : null;
       if (selectionOnly && detail) { delete detail.index; detail.shapeIndex = -1; }
       out.selection = {
         collapsed: ctx.textRange ? !String(ctx.textRange.getString() || '').length : !shape,
@@ -9338,6 +9959,7 @@ const EXEC = {
         shapes: ctx.shapes || [],
       };
       if (selectionOnly) out.scope = 'selection';
+      releaseImpressRead(ctx);
       out.formatPainter = false; // PPT 不支持格式刷（见 setFormatPainter）；给 false 让编辑页把刷子光标收掉
       readUndo();
       return out;
@@ -9901,7 +10523,7 @@ const EXEC = {
       r.saveMs = Math.round(performance.now() - tSave);
 
       const tLoad = performance.now();
-      const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
+      const loaded = loadOfficeComponent(url, '_default', 0, []);
       r.loadMs = Math.round(performance.now() - tLoad);
 
       // The loaded docx now owns the frame; retarget the worker's model/controller
@@ -9930,8 +10552,7 @@ const EXEC = {
     // 派发层 runTracked 逐条开修订。别人来的文档宿主不传，照旧开。
     const recordOnLoad = !(p && p.recordChanges === false);
     const name = String(p && p.name || 'document.docx');
-    const m = name.match(/\.([A-Za-z0-9]+)$/);
-    const ext = (m ? m[1] : 'docx').toLowerCase();
+    const ext = officeFileExtension(name, p && p.fileType);
 
     // Normalize the transported bytes. The host sends a Uint8Array; structured
     // clone across the relay/worker hops may surface it as Uint8Array /
@@ -9955,6 +10576,7 @@ const EXEC = {
     // 打开时记下的原文件（statedDocx、占位字体）属于当前模型，只在真换上新模型时换（dev-board#2375 复核 P1）：
     // 上面只换署名、空字节两条不换模型，记录照旧；下面换文档失败、原模型留着的，把记录还回去。
     // 丢了记录，下一次存盘就不再按原文件改写，屏幕上补的缺省（中文 11 磅等）会被写进文件。
+    let readOnlyReason = !IMPORT_FILTERS[ext] ? 'format' : '';
     const keptStated = [standInScriptFonts, statedDocx];
     const keepStated = () => { standInScriptFonts = keptStated[0]; statedDocx = keptStated[1]; };
     standInScriptFonts = {};
@@ -9967,6 +10589,8 @@ const EXEC = {
     const retarget = (loaded) => {
       const previous = xModel;
       xModel = loaded;
+      formatReadOnlyReason = blank ? '' : readOnlyReason;
+      formatReadOnlyModel = formatReadOnlyReason ? loaded : null;
       ctrl = loaded.getCurrentController();
       installReviewCommentInterceptor(ctrl);
       installContextMenuInterceptor(ctrl);
@@ -10026,7 +10650,7 @@ const EXEC = {
     // blank：换回一份全新的空白 Writer 文档（台账 B5）。QuickLook 借预热备胎渲染幻灯片后
     // 用它清场，备胎原样归还池子，紧接着打开文件仍是热引擎；上一份文档照常经 retarget 关闭。
     if (blank) {
-      const loaded = desktop.loadComponentFromURL('private:factory/swriter', '_default', 0, []);
+      const loaded = loadOfficeComponent('private:factory/swriter', '_default', 0, []);
       if (!loaded) { keepStated(); return { success: false, message: 'load_document: blank document could not be created' }; }
       retarget(loaded);
       return { success: true, blank: true, name: name, kind: docKindOf() };
@@ -10060,14 +10684,15 @@ const EXEC = {
       sfa.writeFile(url, stream);
       try { stream.closeInput(); } catch (e) {}
       writtenUrl = url;
+      if (!readOnlyReason && u8[0] === 0x50 && u8[1] === 0x4b) readOnlyReason = embeddedOfficeReadOnlyReason(url);
       try { if (ext === 'docx') wordDefaults = docxMissingWordDefaults(u8, url); } catch (e) { log('docxMissingWordDefaults: ' + errStr(e)); }
-      const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
+      const loaded = loadOfficeComponent(url, '_default', 0, [mkProp('ReadOnly', !!readOnlyReason), mkProp('AsTemplate', false)]);
       if (loaded) {
         try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
-        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf() };
+        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason };
       }
       errs.push('file: loadComponentFromURL returned null');
     } catch (e) { errs.push('file: ' + errStr(e)); }
@@ -10077,9 +10702,9 @@ const EXEC = {
     try {
       const filter = IMPORT_FILTERS[ext];
       const stream2 = css.io.SequenceInputStream.createStreamFromSequence(context, bytes);
-      const args = [mkProp('InputStream', stream2)];
+      const args = [mkProp('InputStream', stream2), mkProp('ReadOnly', !!readOnlyReason), mkProp('AsTemplate', false)];
       if (filter) args.push(mkProp('FilterName', filter));
-      const loaded = desktop.loadComponentFromURL('private:stream', '_default', 0, args);
+      const loaded = loadOfficeComponent('private:stream', '_default', 0, args);
       if (loaded) {
         standInScriptFonts = {};
         statedDocx = null;
@@ -10091,7 +10716,7 @@ const EXEC = {
         } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
-        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf() };
+        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason };
       }
       errs.push('stream: loadComponentFromURL returned null');
     } catch (e) { errs.push('stream: ' + errStr(e)); }
@@ -10128,10 +10753,11 @@ const EXEC = {
   },
   export_document(p) {
     const name = String(p && p.name || 'document.docx');
-    const m = name.match(/\.([A-Za-z0-9]+)$/);
-    const ext = (m ? m[1] : 'docx').toLowerCase();
+    const ext = officeFileExtension(name, p && p.fileType);
+    if (formatReadOnlyModel && formatReadOnlyModel === xModel) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: formatReadOnlyReason };
     // Word 2007 导出会将 compatibilityMode 15 降为 12；现代过滤器保留旧文档的较低模式。
     const filter = ext === 'docx' ? 'Office Open XML Text' : IMPORT_FILTERS[ext];
+    if (!filter) return { success: false, code: 'UNSUPPORTED_EXPORT_FORMAT' };
 
     // Stream the store STRAIGHT INTO JS via a UNO XOutputStream implemented
     // here. Do NOT storeToURL a MEMFS file and read it back with Module.FS:
@@ -10158,12 +10784,17 @@ const EXEC = {
     // 既要在导出期间闭掉上报，也要把标志恢复成导出前的值。
     // 导出是同步的、跑在这条 office 线程上，期间不可能有用户编辑挤进来，
     // 复原不会吃掉真实修改；宿主侧的 dirty 是另一套独立记账，也不受影响。
+    // Before the modified flag, the edit receipt and the save snapshot. Keys that could not be applied (#2657 finding
+    // 3): the bytes still go out (they hold what is in the model), but no save snapshot, the modified flag stays set
+    // and the result says so — the host does not show "saved".
+    const drained = drainNativeKeys();
+    const typedTexts = impressSaveStart(); // likewise: it may report the end of a text edit
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
     // dev-board#2262: what these bytes contain — every edit up to this generation (export is synchronous).
     const edit = editReceipt();
     // The office queue has now applied earlier IME/AI writes. Export is
     // synchronous: later input can only modify the model after this snapshot.
-    if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
+    if (drained && Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
     exportInFlight = true;
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
@@ -10180,11 +10811,19 @@ const EXEC = {
       // Writer/Calc 每笔都广播，不受影响；宿主 dirty 独立记账，上传失败照常重试。其余导出（另存副本、比对）照旧复原。
       const savedSnapshot = Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0;
       try {
-        const target = savedSnapshot ? false : wasModified;
+        const target = savedSnapshot ? !drained : wasModified;
         if (!!xModel.isModified() !== target) xModel.setModified(target);
       } catch (e) { /* 只读文档等场景可能拒绝，忽略 */ }
       exportInFlight = false;
     }
+    impressSaveDone(typedTexts);
+    const verify = Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0 ? lastEditedExpectation() : null;
+    // #2657: a binary format (.ppt, .xls, .doc) cannot be read back by the host (the check reads zip parts). For these
+    // the evidence is this command itself: the keys were drained, the store ran synchronously on this thread and the
+    // expectation was read from the same model right after it, with no turn of the event loop in between. The host
+    // takes that as saved only for an OLE2 (CFB) file carrying this mark; undrained input and pending or unknown
+    // expectations never get it. Not covered: an export filter that drops what the model holds.
+    if (verify && drained && !verify.pending && !verify.unknown && BINARY_EXPORT_EXTS[ext]) verify.modelReadAfterStore = true;
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
     let u8 = new Uint8Array(total);
@@ -10192,7 +10831,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -10215,6 +10854,8 @@ const EXEC = {
   export_pdf(p) {
     const filter = { writer: 'writer_pdf_Export', calc: 'calc_pdf_Export', impress: 'impress_pdf_Export' }[docKindOf()];
     if (!filter) return { success: false, error: '当前文档类型不支持导出 PDF', message: '当前文档类型不支持导出 PDF' };
+    drainNativeKeys();
+    const typedTexts = impressSaveStart(); // the slides typed on read afresh, as for a save (#2657)
     const chunks = [];
     let total = 0;
     const sink = zetajs.unoObject([css.io.XOutputStream], {
@@ -10263,6 +10904,7 @@ const EXEC = {
       try { if (!!xModel.isModified() !== wasModified) xModel.setModified(wasModified); } catch (e) { /* ignore */ }
       exportInFlight = false;
     }
+    impressSaveDone(typedTexts);
     if (total === 0) return { success: false, error: 'PDF 导出结果为空', message: 'PDF 导出结果为空' };
     const u8 = new Uint8Array(total);
     let off = 0;
@@ -10280,7 +10922,7 @@ const EXEC = {
     const out = {};
     for (const m of ['swriter', 'scalc', 'simpress', 'sdraw']) {
       try {
-        const c = desktop.loadComponentFromURL('private:factory/' + m, '_blank', 0, [mkProp('Hidden', true)]);
+        const c = loadOfficeComponent('private:factory/' + m, '_blank', 0, [mkProp('Hidden', true)]);
         out[m] = !!c;
         try { if (c) c.close(false); } catch (e) { try { c.dispose(); } catch (e2) {} }
       } catch (e) { out[m] = 'error: ' + errStr(e); }
@@ -10948,7 +11590,7 @@ const EXEC = {
     const text = String(p.text == null ? '' : p.text);
     let oldText = '';
     try { oldText = String(cell.getString()); } catch (e) {}
-    const rcOn = recordChangesOn();
+    const rcState = recordChangesState(xModel), rcOn = rcState === true;
     let via = 'setString';
     try {
       if (rcOn && oldText.length) {
@@ -10971,7 +11613,7 @@ const EXEC = {
     try { ctrl.getViewCursor().gotoRange(cell.getStart(), false); } catch (e) {}
     return {
       success: true, table: r.name, tableIndex: r.index, cell: ref.name,
-      oldText: oldText, text: text, via: via, recordChanges: rcOn,
+      oldText: oldText, text: text, via: via, recordChanges: rcState,
     };
   },
   // [表格·改] 插入行。position = 1 开始的行号，新行插在该行之前；缺省追加到表尾。
@@ -11033,7 +11675,7 @@ const EXEC = {
       success: true, table: r.name, tableIndex: r.index,
       deletedAt: n, count: count, removedRows: removed,
       rows: after.rows, cols: after.cols,
-      recordChanges: recordChangesOn(), redlineDelta: rlDelta,
+      recordChanges: recordChangesState(xModel), redlineDelta: rlDelta,
       trackedAsRevision: removed !== count && rlDelta > 0,
     };
   },
@@ -11094,7 +11736,7 @@ const EXEC = {
       success: true, table: r.name, tableIndex: r.index,
       deletedAt: colLetterOf(c), count: count, removedCols: removed,
       rows: after.rows, cols: after.cols,
-      recordChanges: recordChangesOn(), redlineDelta: rlDelta,
+      recordChanges: recordChangesState(xModel), redlineDelta: rlDelta,
       trackedAsRevision: removed !== count && rlDelta > 0,
     };
   },
@@ -12835,6 +13477,7 @@ const EXEC = {
       if (p.__reqId) post('progress', { reqId: p.__reqId, stage: 'loading' });
       const loaded = EXEC.load_document({ bytes: p.revisedBytes, name: 'revised.docx', authorName: previousAuthor });
       if (!loaded.success) throw new Error(loaded.message || stage);
+      if (loaded.readOnlyReason) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: loaded.readOnlyReason };
       if (docKindOf() !== 'writer') throw new Error('comparison requires Writer documents');
       stage = 'normalize-revised';
       if (p.__reqId) post('progress', { reqId: p.__reqId, stage: 'normalizing' });
@@ -12850,7 +13493,7 @@ const EXEC = {
       // final projection. Do not load/export the baseline in a visible model:
       // that adds two full-document layout passes for large documents.
       const compared = compareWithBytes(p.baseBytes, 'file:///tmp/awd_standalone_base.docx');
-      if (!compared.success) return { success: false, stage: stage, message: compared.message };
+      if (!compared.success) return { ...compared, stage: stage };
       // dev-board#1126 需求一：把同起点的整删整插对重写成字符级最小修订。
       // best-effort：失败只是保留原生形态，绝不让整次比较报错。
       let refined = 0;
@@ -12938,6 +13581,7 @@ const EXEC = {
     // 共同的上一版各扫一遍段落格式指纹，按 otherChunks 对齐段序后逐段比。
     let t = Date.now();
     let ld = EXEC.load_document({ bytes: p && p.otherBytes, name: name });
+    if (ld && ld.readOnlyReason) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: ld.readOnlyReason };
     if (!ld || ld.success !== true || ld.empty) return fail('load-other', (ld && ld.message) || '另一侧的稿是空的');
     const otherScan = paragraphScan();
     const otherRecs = docRevisionSegments();
@@ -12954,6 +13598,7 @@ const EXEC = {
     elapsedMs.loadOther = Date.now() - t;
     t = Date.now();
     ld = EXEC.load_document({ bytes: p && p.baseBytes, name: name });
+    if (ld && ld.readOnlyReason) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: ld.readOnlyReason };
     if (!ld || ld.success !== true || ld.empty) return fail('load-base', (ld && ld.message) || '共同的上一版是空的');
     const baseScan = paragraphScan();
     elapsedMs.loadBase = Date.now() - t;
@@ -13003,6 +13648,7 @@ const EXEC = {
     // 原有的待处理修订一条不动、原样保留。
     t = Date.now();
     ld = EXEC.load_document({ bytes: p && p.mainBytes, name: name });
+    if (ld && ld.readOnlyReason) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: ld.readOnlyReason };
     if (!ld || ld.success !== true || ld.empty) return fail('load-main', (ld && ld.message) || '主稿那一版是空的');
     elapsedMs.loadMain = Date.now() - t;
 
@@ -13327,6 +13973,8 @@ const EXEC = {
   },
   office_activate_item(p) {
     if (!p || p.documentSeq !== docSeq) return { success: false, message: '文档已切换，请重试' };
+    // keys typed just before the slide panel click belong to the text being edited on this slide (#2657)
+    drainNativeKeys();
     try {
       if (isCalcDoc()) {
         const sheets = xModel.getSheets();
@@ -16080,7 +16728,15 @@ const EXEC = {
   // [诊断] 当前文档内核类型——host UI（审阅按钮等）按 kind 隐藏的判据。常规打开
   // 路径优先用 load_document 返回值里的 kind（省一次往返），本 action 供换文档
   // 之外的场景（如 e2e 探针）直接查询。
-  get_doc_kind() {
+  // settle:true (LibreOfficeEditor.flushSave before it decides nothing needs saving, #2657): first apply the input the
+  // engine has not handled yet and report the end of a text edit, so each change they make posts 'modified' before
+  // this answer and reaches the host ahead of it.
+  get_doc_kind(p) {
+    if (p && p.settle) {
+      const code = settleInput(!!p.endTextEdit);
+      if (code) return { success: true, kind: docKindOf(), settled: false, code: code };
+      return { success: true, kind: docKindOf(), settled: true };
+    }
     return { success: true, kind: docKindOf() };
   },
   // housekeeping: drop the hidden anchor bookmarks.
@@ -16335,6 +16991,17 @@ function runRevisionResolution(fn, p, action) {
   return record(result);
 }
 
+function formatReadOnlyAllows(action, params) {
+  if (action === 'ui_command') return [
+    'select_all', 'page_up', 'page_down', 'line_start', 'line_end', 'line_start_sel', 'line_end_sel',
+    'word_left', 'word_right', 'word_left_sel', 'word_right_sel', 'escape', 'formatting_marks',
+  ].includes(params && params.name);
+  if (action === 'tab_key') return nativeKeyDoc();
+  if (action === 'sheet_manage_sheets') return String(params && (params.op || params.action) || '').toLowerCase() === 'activate';
+  return agentOnlyReads(action) || SLIDE_READ_ACTION_RE.test(action) || /^sheet_(get_|read_|list_)/.test(action)
+    || ['sheet_select_range', 'sheet_search', 'set_host_context_menu', 'set_style_profile', 'cancel'].includes(action);
+}
+
 function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
@@ -16352,7 +17019,12 @@ function execCommand(reqId, action, params) {
     // Host toolbar and guest IME undo/redo share this completion path. Page
     // order can change without a count change, independently of save/typing.
     if (result && result.success && ['slide_add_page', 'slide_delete_page', 'slide_move_page', 'undo', 'redo'].includes(action)
-        && commandDocSeq === docSeq && isImpressDoc()) post('structure_changed', { documentSeq: docSeq });
+        && commandDocSeq === docSeq && isImpressDoc()) { noteImpressStructureChanged(); post('structure_changed', { documentSeq: docSeq }); }
+    // #2657: a slide command (an AI read or write) that ran while the user's text was being edited read that text
+    // through references it may keep until the next GC: saves while that edit stays open may hold the older text, so
+    // the end of the edit reports a change and the next save reads the slide afresh.
+    if (/^slide_/.test(action) && action !== 'slide_get_thumbnail' && action !== 'slide_show_control'
+        && commandDocSeq === docSeq && isImpressDoc() && impressTextEditing()) { noteImpressTyping(); impressEditSaved = true; }
     post('result', { reqId: reqId, result: result });
     if (!Object.keys(INFLIGHT).length) releaseRetiredParaRanges();
   };
@@ -16360,6 +17032,10 @@ function execCommand(reqId, action, params) {
   // first import. A rejected import stays retryable and never exposes a blank.
   if (!xModel && !['load_document', 'set_app_theme', 'set_host_context_menu', 'set_style_profile'].includes(action)) {
     finish({ success: false, code: 'DOCUMENT_NOT_READY', message: 'Document is not loaded yet' });
+    return;
+  }
+  if (formatReadOnlyModel && formatReadOnlyModel === xModel && !formatReadOnlyAllows(action, params)) {
+    finish({ success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: formatReadOnlyReason });
     return;
   }
   INFLIGHT[reqId] = action;
@@ -16382,7 +17058,9 @@ function execCommand(reqId, action, params) {
       // author at execution time, not while that other command is still editing.
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
-      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }) : fn(p); };
+      const refused = p.__agent ? refusedByLawyer(action, p.__untracked) : null;
+      if (refused) return refused;
+      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p); };
       return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
@@ -16435,24 +17113,97 @@ function withModifySuspended(fn, mayBeTextOnly, keepsSpanning) {
 // AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。
 const AGENT_UNTRACKED_ACTIONS = new Set(['set_track_changes', 'undo', 'redo', 'save_document', 'clear_anchors', 'set_chrome', 'set_view_options', 'set_revision_view']);
 
+// dev-board#2839: AI commands that only read or move the view. Anything not listed counts as an edit, so a new
+// command is refused rather than run without a mark when tracked changes cannot be switched on.
+const AGENT_VIEW_ACTIONS = new Set([
+  'table_read', 'var_list', 'check_link_anchors', 'debug_revisions', 'probe_modules', 'capture_writing_context',
+  'find_navigate', 'goto', 'goto_revision', 'goto_comment', 'goto_bookmark', 'goto_review_range', 'select_paragraph',
+  'set_selection', 'collapse_selection', 'move_cursor', 'clear_anchors', 'stash_selection_for_drag',
+  'office_get_navigation', 'office_activate_item', 'restore_view_position', 'set_zoom', 'set_app_theme', 'set_chrome',
+  'set_view_options', 'set_revision_view', 'set_review_balloons', 'save_document', 'warm_engine',
+]);
+function agentOnlyReads(action) {
+  return AGENT_VIEW_ACTIONS.has(action) || FINAL_TEXT_READ_ACTIONS.has(action) || /^(get_|list_|find_text|export_|load_)/.test(action);
+}
+function agentOnlyComments(action) { return /(^|_)comment(_|$)/.test(action); }
+// Deleting a table row or column never leaves a mark; its own confirmation card says so before the lawyer agrees.
+const NEVER_TRACKED_ACTIONS = new Set(['table_delete_row', 'table_delete_col']);
+
+// The lawyer's answer for this document, sent by the host with each command: 'comments' = the text stays as it is,
+// 'stop' = nothing is written at all.
+function refusedByLawyer(action, choice) {
+  if ((choice !== 'comments' && choice !== 'stop') || !isWriterDoc() || agentOnlyReads(action)) return null;
+  if (choice === 'comments' && agentOnlyComments(action)) return null;
+  return { success: false, code: 'TRACKING_DECLINED', message: '按你的选择，这一步没有写入' };
+}
+
 // 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
 // 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）；切走文档时不碰新文档。
-function runTracked(fn) {
+// 开不了修订（读写抛错，或写了没生效）就一字不写，回 TRACKING_UNAVAILABLE 让后端先问律师（dev-board#2839）；
+// 律师答了「直接改」（choice = 'direct'）才照写。那是许可，不是没留痕的证据：回执按写入时读到的开关写（labelMarks）。
+// 编辑命令里自带的那次开关只给律师自己的操作用（!p.__agent）：AI 的再开一次会抛错，让「直接改」落空。
+function runTracked(fn, action, choice) {
   if (!isWriterDoc()) return fn();
   const model = xModel;
-  let was = true;
-  try { was = !!model.getPropertyValue('RecordChanges'); } catch (e) { return fn(); }
-  if (was) return fn();
-  try { model.setPropertyValue('RecordChanges', true); } catch (e) { return fn(); }
+  const recording = function () { return !!model.getPropertyValue('RecordChanges'); };
+  let was = null; // null = could not be read
+  let on = false;
+  try {
+    was = recording();
+    if (!was) { model.setPropertyValue('RecordChanges', true); on = recording(); }
+  } catch (e) { log('修订打不开 / tracked changes unavailable: ' + errStr(e)); }
+  const silent = agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action);
+  if (silent && (was || !on)) return fn();
+  if (was) on = true;
+  if (!on && choice !== 'direct') return { success: false, code: 'TRACKING_UNAVAILABLE', message: '这份文档不能留修订痕迹，这一步没有写入' };
   const restore = function () {
-    if (model !== xModel) return;
+    if (model !== xModel || was !== false) return; // "off" goes back only when "off" was really read (dev-board#2851)
     try { model.setPropertyValue('RecordChanges', false); } catch (e) {}
+  };
+  const before = on ? true : recordChangesState(model);
+  const done = function (v, async) {
+    const after = recordChangesState(model);
+    restore();
+    // A sync edit runs right between the two reads, so one good read is enough. During an async edit the switch may
+    // have moved, so both must say the same.
+    const state = before === after ? after : async || (before !== null && after !== null) ? null : before === null ? after : before;
+    return silent ? v : labelMarks(v, state);
   };
   let r;
   try { r = fn(); } catch (e) { restore(); throw e; }
-  if (r && typeof r.then === 'function') return r.then(function (v) { restore(); return v; }, function (e) { restore(); throw e; });
-  restore();
-  return r;
+  if (r && typeof r.then === 'function') return r.then(function (v) { return done(v, true); }, function (e) { restore(); throw e; });
+  return done(r, false);
+}
+
+// Did an edit leave a mark? true / false = the switch was read in that document; null = it could not be read. A failed
+// read never means "no mark" (dev-board#2851).
+function recordChangesState(model) {
+  try { return !!model.getPropertyValue('RecordChanges'); } catch (e) { return null; }
+}
+const UNCONFIRMED_NOTE = 'It could not be confirmed whether this edit left a tracked change. Say so; do not call it tracked or untracked.';
+// recordChanges and untracked always say the same: true / absent, false / true, null / absent with a note.
+// A command that read the switch itself at each write (it reports recordChanges) knows better than the wrapper.
+function labelMarks(v, state) {
+  if (!v || typeof v !== 'object' || v.success === false || v.replaced === 0) return v;
+  const mark = 'recordChanges' in v ? v.recordChanges : state;
+  if (mark === true) return v;
+  v.recordChanges = mark;
+  if (mark === false) v.untracked = true;
+  else if (!v.trackingNote) v.trackingNote = UNCONFIRMED_NOTE;
+  return v;
+}
+function noteMark(marks, model, count) {
+  const state = recordChangesState(model);
+  marks[state === null ? 'unknown' : state ? 'on' : 'off'] += count;
+}
+function marksReceipt(marks, model) {
+  const total = marks.on + marks.off + marks.unknown;
+  if (!total) return { recordChanges: recordChangesState(model) };
+  if (marks.on === total) return { recordChanges: true };
+  if (marks.off === total) return { recordChanges: false };
+  if (marks.unknown === total) return { recordChanges: null, trackingNote: UNCONFIRMED_NOTE };
+  return { recordChanges: null, trackingNote: marks.on + ' of the ' + total + ' replacements were written as tracked changes, '
+    + marks.off + ' were written without a mark, and for ' + marks.unknown + ' it could not be confirmed. Say this; do not describe all of them the same way.' };
 }
 
 // Impress 的不少 UNO 写入（备注、字符格式等）不置 modified、也不发修改事件：宿主收不到「有改动」，
@@ -16470,6 +17221,10 @@ Module.zetajs.then(function (pZetajs) {
   zetajs = pZetajs;
   css = zetajs.uno.com.sun.star;
   zetajs.mainPort.onmessage = function (e) {
+    if (formatReadOnlyModel && formatReadOnlyModel === xModel && ['redline', 'perf', 'inserttext'].includes(e.data.cmd)) {
+      log('Read-only document: diagnostic write skipped');
+      return;
+    }
     switch (e.data.cmd) {
       case 'exec': execCommand(e.data.reqId, e.data.action, e.data.params); break;
       case 'selection': testSelection(); break;

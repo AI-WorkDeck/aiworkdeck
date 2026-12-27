@@ -35,7 +35,7 @@ public class MatterNames {
     private static final Pattern COMPANY = Pattern.compile("[\\u4e00-\\u9fa5（）()]{2,30}?(?:股份有限公司|有限责任公司|有限公司|集团)");
     private static final Pattern COMPANY_END = Pattern.compile("(?:集团)?(?:股份有限公司|有限责任公司|有限公司|股份公司|集团公司|公司|集团)$");
     private static final Pattern COMPANY_END_EN = Pattern.compile(
-            "[,\\s]+(?:co\\.?,?\\s*ltd|ltd|limited|llc|inc|corp|corporation|plc|gmbh|s\\.a|company)\\.?$", Pattern.CASE_INSENSITIVE);
+            "(?<![,\\s])[,\\s]++(?:co\\.?,?\\s*ltd|ltd|limited|llc|inc|corp|corporation|plc|gmbh|s\\.a|company)\\.?$", Pattern.CASE_INSENSITIVE);
     /** 正文里公司名前面常粘着的话。字号里也可能有这些字，所以粘着的和去掉的两种都当候选。 */
     private static final Pattern LEAD_IN = Pattern.compile("客户|委托人|甲方|乙方|丙方|对方|我方|原告|被告|第三人|申请人|关于|以及|委托|代表|由|与|和|及|向|为|是|致|系|给");
     private static final Pattern PLACE = Pattern.compile("^(?:中国|(?:北京|上海|天津|重庆|广东|浙江|江苏|山东|四川|湖北|湖南|福建|河南|河北|安徽|辽宁|陕西|"
@@ -69,7 +69,7 @@ public class MatterNames {
             + "settlement mediation appeal hearing court trial evidence research memo memorandum report annual quarterly monthly internal external client customer vendor counterparty my our all other misc "
             + "international national global first second phase part series round seed fund partnership partners franchise agency marketing advertising import export shipping transport logistics").split(" ")));
     /** 法院案号：与名称无关，也只属于某一案。 */
-    private static final Pattern COURT_NUMBER = Pattern.compile("[（(〔\\[]\\s*20\\d{2}\\s*[)）〕\\]]\\s*[\\u4e00-\\u9fa5]{1,3}\\s*\\d{0,6}\\s*[民刑行执破知商财仲][\\u4e00-\\u9fa5]{0,4}\\s*第?\\s*\\d+\\s*号");
+    private static final Pattern COURT_NUMBER = Pattern.compile("[（(〔\\[]\\s*+20\\d{2}\\s*+[)）〕\\]]\\s*+[\\u4e00-\\u9fa5]{1,3}\\s*+(?:\\d{1,6}\\s*+)?[民刑行执破知商财仲][\\u4e00-\\u9fa5]{0,4}\\s*+(?:第\\s*+)?\\d++\\s*+号");
 
     private final ProjectRepository projects;
     private final ProjectProfileFieldRepository profiles;

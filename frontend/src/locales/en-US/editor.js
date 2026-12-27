@@ -3,6 +3,7 @@
 // Document editor domain: user-visible copy for LibreOfficeEditor / ReviewPanel /
 // DocDiffViewer / CompareDocDialog / VariablePanel / DrawioEditor.
 export default {
+  invalidDocxSave: "This save did not work. The earlier file is unchanged. Keep the document open. Undo the last few edits one by one, retrying the save after each until it works.",
   officeToolNames: {
     "deadline_compute": "Compute deadline",
     "listAttachedFiles": "List turn attachments",
@@ -144,6 +145,9 @@ export default {
     versionSaveBusy: 'Version history is busy; changes are not saved yet. Please retry shortly.',
     localVersionSaveBusy: 'Version history is busy; the save result is unconfirmed. Please retry shortly.',
     saveRetryScheduled: 'Save failed; retrying automatically in {seconds}s',
+    latestUnsaved: 'Your latest changes are not saved yet',
+    saveUnconfirmed: 'Could not confirm that your latest changes were saved',
+    calcCellEditing: 'A cell is still being edited. Press Enter, then save again',
     contentSaveReloadRequired: 'The earlier save was stopped. Save a copy of your edits, then reload the file.',
     contentSaveConflict: 'The file changed elsewhere. Save a copy of your edits, then reopen the file.',
     desktopOnly: 'Desktop app only',
@@ -1127,5 +1131,15 @@ export default {
     PicturewithCaption: 'Picture with Caption',
     TitleandVerticalText: 'Title and Vertical Text',
     VerticalTitleandText: 'Vertical Title and Text',
+  },
+  noEditorTitle: 'No web editor found. Preview only for now.',
+  noEditorNoPreviewTitle: 'No web editor found. This file type cannot be previewed in the browser for now.',
+  noEditorHow: 'If you have never installed the browser editor, install it with the guide below, or download the desktop app to edit documents. If you have installed it, refresh this page and try again.',
+  noEditorDownload: 'Download desktop app',
+  noEditorGuide: 'Installation guide',
+  formatReadOnly: {
+    embedded: "This file contains an embedded file that cannot be kept when saving here. You can read it here and edit it in Word or Excel.",
+    macros: "This file has macros and can only be read here, not saved. To edit it, open it in Word, Excel or PowerPoint.",
+    other: "This format can only be read here, not saved. To edit it, first use Office or WPS to save it as .docx, .xlsx or .pptx.",
   },
 }

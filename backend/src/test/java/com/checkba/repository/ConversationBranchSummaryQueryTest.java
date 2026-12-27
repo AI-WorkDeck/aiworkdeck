@@ -120,4 +120,13 @@ class ConversationBranchSummaryQueryTest {
         assertEquals(1, rows.size());
         assertEquals("c-origin", rows.get(0)[0]);
     }
+
+    @Test
+    void latestIdCoversEveryConversationOfTheProject() {
+        msg("latest-a", "USER", "一", null, null, null, BASE);
+        msg("latest-b", "USER", "二", null, null, null, BASE);
+        Long newest = repository.findAll().stream().map(ProjectAiMessage::getId).max(Long::compare).orElseThrow();
+        assertEquals(newest, repository.findLatestIdByProjectId(1L));
+        assertNull(repository.findLatestIdByProjectId(404L));
+    }
 }

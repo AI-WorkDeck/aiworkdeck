@@ -359,6 +359,8 @@ export default {
   "fileMissing": "파일을 찾을 수 없습니다",
   "fileNotOnDisk": "이 파일은 디스크에 없습니다",
   "revealFailed": "Finder에서 표시할 수 없습니다",
+  "revealFailedExplorer": "탐색기에서 표시할 수 없습니다",
+  "revealFailedFileManager": "파일 관리자에서 표시할 수 없습니다",
   "shareFailed": "이 파일을 보낼 수 없습니다",
   "shareUnsupported": "이 시스템에서는 전송이 지원되지 않습니다",
   "shareClipboardHint": "파일이 복사되었습니다. WeChat으로 전환하여 채팅을 선택하고 Ctrl+V를 눌러 보내세요",

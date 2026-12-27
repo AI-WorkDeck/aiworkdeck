@@ -76,22 +76,30 @@ async function api(ep, opts = {}) {
 
 // ---------- 演示数据：虚构项目 + 4 份虚构 docx（fixtures/evidence-demo-1076） ----------
 let demoCreatedAt = 0 // when the demo project was created (this machine's clock = the backend's)
+const demoFileIds = {} // 文件名 -> id
 async function seedDemoProject() {
   const proj = await api('/api/projects', { method: 'POST', body: { name: DEMO_PROJECT, projectType: 'BLANK' } })
   demoCreatedAt = Date.now()
   if (!proj || !proj.id) throw new Error('建演示项目失败: ' + JSON.stringify(proj).slice(0, 200))
   const files = fs.readdirSync(DEMO_DIR).filter((n) => n.endsWith('.docx')).sort()
+  const pending = []
   for (const name of files) {
     const bytes = fs.readFileSync(path.join(DEMO_DIR, name))
     const created = await api('/api/projects/' + proj.id + '/files/file', {
       method: 'POST', body: { parentId: null, name, fileType: 'docx', fileSize: bytes.length },
     })
     if (!created || !created.id) throw new Error('建文件失败: ' + name)
+    demoFileIds[name] = created.id
+    pending.push({ id: created.id, name, bytes })
+  }
+  // 倒着写字节：概览把最近改过的文件当主角，时间按分钟比、同一分钟按名字排。正着写时若中途跨了分钟，
+  // 主角会从 01 变成后写的那份；倒着写，跨不跨分钟都是 01、02、03、04。
+  for (const { id, name, bytes } of pending.reverse()) {
     // 新项目的版本库初始化期间写入会回 423 VERSION_BUSY（未开始写），等它让出再写
     for (let attempt = 1; ; attempt++) {
       const form = new FormData()
       form.append('file', new Blob([bytes]), name)
-      const r = await fetch(BACKEND + '/api/files/' + created.id + '/upload', { method: 'POST', headers: { 'X-App-Language': 'zh-CN' }, body: form })
+      const r = await fetch(BACKEND + '/api/files/' + id + '/upload', { method: 'POST', headers: { 'X-App-Language': 'zh-CN' }, body: form })
       if (r.status === 423 && attempt < 60) { await sleep(500); continue }
       const j = await r.json().catch(() => null)
       if (!r.ok || !j || j.code !== 0) throw new Error('写字节失败: ' + name + ' HTTP ' + r.status)
@@ -113,6 +121,30 @@ async function seedDemoProject() {
   }
   console.log('版本记录落定用时 ' + Math.round((Date.now() - settleStart) / 1000) + 's')
   return proj.id
+}
+
+// 「项目概览」那张的任务：截止日写死，配合同一张图固定的页面时钟（shot.clock），哪天出图都是「明天截止」。
+// 对别的图来说这些日期早就过了，左侧「日程」会带上逾期数字，所以截完就删，不留给后面的图。
+const OVERVIEW_CLOCK = new Date(2026, 2, 17, 10, 0).getTime() // 本地 2026-03-17 10:00，周二
+const OVERVIEW_TASKS = [
+  { title: '核对签收单上的日期，补一份说明', dueDate: '2026-03-18', file: '03-签收单.docx' },
+  { title: '整理付款时间表', dueDate: '2026-03-19' },
+  { title: '起草起诉状初稿', dueDate: '2026-03-23' },
+]
+let overviewTaskIds = []
+async function seedOverviewTasks(projectId) {
+  for (const { title, dueDate, file } of OVERVIEW_TASKS) {
+    const r = await api('/api/tasks', { method: 'POST', body: { projectId, title, dueDate, type: 'TODO', fileIds: file ? [demoFileIds[file]] : [] } })
+    if (!r || r.code !== 0) throw new Error('建任务失败: ' + JSON.stringify(r).slice(0, 200))
+    overviewTaskIds.push(r.data.id)
+  }
+}
+async function removeOverviewTasks() {
+  for (const id of overviewTaskIds) {
+    const r = await api('/api/tasks/' + id, { method: 'DELETE' })
+    if (!r || r.code !== 0) throw new Error('删任务失败: ' + JSON.stringify(r).slice(0, 200))
+  }
+  overviewTaskIds = []
 }
 
 // ---------- 静态服务：H5 产物（桌面壳加载的同一份）+ 在线广场夹具 ----------
@@ -150,6 +182,8 @@ async function normalizeTimes(page) {
       const t = n.textContent
       const v = t
         .replace(/\d+\s*(秒|分钟|小时|天)前/g, '刚刚')
+        // 页面时钟停在建项目那一刻，造数据跨了零点时当天的时间会写成「12月24日 00:01」
+        .replace(/(今天|昨天|(\d{4}年)?\d{1,2}月\d{1,2}日) \d{1,2}:\d{2}/g, '今天 09:30')
         .replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?/g, '2026-03-18 09:30')
         .replace(/\d{4}-\d{2}-\d{2}/g, '2026-03-18')
       if (v !== t) n.textContent = v
@@ -277,18 +311,36 @@ const SHOTS = [
     id: 'workspace-welcome',
     async prepare(page, { base, projectId }) {
       await openWorkbench(page, base, projectId)
-      await clickText(page, '打开欢迎页')
+      // 顶栏项目切换器里的「打开欢迎页」，点了切换器自己收起
+      await page.click('.project-switcher')
+      await page.waitForSelector('.switcher-welcome', { visible: true })
+      await page.click('.switcher-welcome')
       await waitText(page, '上手指南')
       await waitText(page, '当前项目')
     },
   },
   {
     id: 'project-overview',
+    clock: OVERVIEW_CLOCK,
+    cleanup: removeOverviewTasks,
     async prepare(page, { base, projectId }) {
+      await seedOverviewTasks(projectId)
       await openWorkbench(page, base, projectId)
       await clickTitle(page, '项目概览')
-      await waitText(page, '4 个文件')
+      // 左栏：案件信息 + 动态（两条版本记录）；中栏：主角是明天截止的那条任务（实心「打开 03-签收单.docx」），
+      // 下面两条任务、四份文件。各组数据都到齐才渲染，等到它们画面就不再变
+      await page.waitForSelector('.project-home-pane .profile-header', { visible: true, timeout: 20000 })
       await waitText(page, '初始版本')
+      await waitText(page, '等 4 份文件')
+      await page.waitForSelector('.project-next-pane .next-hero[data-hero="task"]', { visible: true, timeout: 20000 })
+      await page.waitForFunction((task) => {
+        const pane = document.querySelector('.project-next-pane')
+        const text = (sel) => { const el = pane.querySelector(sel); return el ? el.innerText.trim() : '' }
+        return text('.next-hero-title') === task.title && text('.next-hero-when') === '明天截止'
+          && text('.next-hero-date') === '· 3月18日 周三' && text('.next-hero .next-open').includes(task.file)
+          && pane.querySelectorAll('.next-task-row').length === 2 && pane.querySelectorAll('.next-file-row').length === 4
+      }, { timeout: 20000 }, OVERVIEW_TASKS[0])
+      if (await page.evaluate(() => document.body.innerText.includes('逾期'))) throw new Error('画面里出现了「逾期」')
     },
   },
   {
@@ -426,12 +478,13 @@ try {
     if (shot.viewport) await page.setViewport(shot.viewport)
     const errors = []
     page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)))
-    await page.evaluateOnNewDocument((apiBase, clockAnchor) => {
+    await page.evaluateOnNewDocument((apiBase, clockAnchor, digestDate) => {
       // Time-independent shots (CEO 11-30, after ui-client-collab flaked at 0.238%):
       // 1. The page clock starts a few seconds after the demo project was created, however long the run has taken,
       //    so relative times render as 「刚刚」 from the first paint. normalizeTimes rewrote them only after layout,
       //    while the header's fit-to-width logic (C43) had already measured the longer 「N 分钟前」 text.
       //    The clock still runs at real speed, so timers, debounces and polling behave normally.
+      //    A shot with its own `clock` (project-overview) starts from that fixed moment instead.
       const RealDate = Date
       const offset = clockAnchor + 5000 - RealDate.now()
       window.Date = new Proxy(RealDate, {
@@ -462,14 +515,18 @@ try {
         // 值要按 uni-h5 的存储格式写：裸 'false' 读回来是字符串，会被当成开。
         localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: false }))
         localStorage.setItem('awd_work_log_recording_notice', 'shown')
+        // 固定时钟的那张：底栏的当日事项提示按后端的真实日期数「逾期」，每天第一次打开出现 5 秒。按今天已提示过起步
+        if (digestDate) localStorage.setItem('awd_task_digest_date', digestDate)
       } catch (e) { /* ignore */ }
-    }, BACKEND, CLOCK_ANCHOR)
+    }, BACKEND, shot.clock || CLOCK_ANCHOR, shot.clock ? '2026-03-17' : '')
     // 浏览器侧不出站：只放行本机前后端（远端字体、头像等一律拦掉，免得网络抖动进截图）
     const actual = path.join(OUT, shot.id + '.png')
     try {
       await shot.prepare(page, { base, projectId })
       await page.addStyleTag({ content: FREEZE_CSS })
-      await page.mouse.move(0, (shot.viewport || VIEWPORT).height - 1) // 鼠标挪开，避免悬停态进截图
+      // 鼠标挪开，避免悬停态进截图。停在 (0,0)：2x 截图过程中 Chrome 会按一半坐标重算悬停，
+      // 停在左下角时会落到左侧导航中间那一项上（macOS 上实见）
+      await page.mouse.move(0, 0)
       await page.evaluate(() => document.fonts.ready)
       await sleep(800)
       await normalizeTimes(page)
@@ -480,6 +537,8 @@ try {
       console.log('  [FAIL] ' + shot.id + ' 准备失败: ' + e.message + (errors.length ? '\n    pageerror: ' + errors.join(' | ') : ''))
       await context.close()
       continue
+    } finally {
+      if (shot.cleanup) await shot.cleanup()
     }
     const baseline = path.join(BASELINE_DIRS[shot.dir || 'marketing'], shot.id + '.png')
     if (MODE === 'update') {
