@@ -25,7 +25,7 @@ test('no component has a blur or a glass colour of its own', () => {
   const own = []
   for (const file of sources) {
     for (const [, value] of read(file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/backdrop-filter:\s*([^;}]+)/g)) {
-      if (!/^(none|var\(--awd-glass-filter\)|blur\(var\(--awd-(glass-)?blur-[a-z]+\)\)|blur\(0\))$/.test(value.trim())) own.push(`${file}: ${value}`)
+      if (!/^(none|var\(--awd-glass-filter(-scrim)?\)|blur\(var\(--awd-(glass-)?blur-[a-z]+\)\)|blur\(0\))$/.test(value.trim())) own.push(`${file}: ${value}`)
     }
   }
   assert.deepEqual(own, [])
@@ -44,6 +44,12 @@ test('nothing that blurs its backdrop fades in: the sharp page would show throug
   assert.match(css, /html\[data-glass\] \.awd-float\.awd-float \{\s*animation: awd-float-in/)
   assert.doesNotMatch(css, /awd-float > \*/)
   for (const file of sources.filter((f) => f.endsWith('.vue'))) assert.doesNotMatch(read(file), /<[tT]ransition(?!-)[^>]*>\s*<[^>]*awd-float/, file)
+})
+
+test('in a see-through window every blur makes its copy opaque: the sharp page would show on top', () => {
+  const blocks = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes('[data-glass-window]')).map((m) => m[2]).join('')
+  for (const name of ['--awd-glass-filter', '--awd-glass-filter-scrim']) assert.match(blocks, new RegExp(`${name}: blur\\([^;]*url\\('#awd-glass-opaque'\\);`))
+  assert.match(css, /\.awd-scrim:not\(\.awd-dlg-mask--clear\) \{[^}]*backdrop-filter: var\(--awd-glass-filter-scrim\)/)
 })
 
 test('the opening below a title bar fly-out has its size and corners', async () => {

@@ -36,6 +36,7 @@ html[data-glass] {
   --awd-glass-float-ground: var(--awd-surface);
   --awd-glass-float: color-mix(in srgb, var(--awd-glass-float-ground) var(--awd-glass-float-tint), transparent);
   --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate));
+  --awd-glass-filter-scrim: blur(var(--awd-glass-blur-scrim));
   --awd-glass-text: var(--awd-text);
   /* Second and third text level come closer to the first: glass costs contrast, 4.5:1 must hold. */
   --awd-glass-text-2: color-mix(in srgb, var(--awd-glass-text) 95%, var(--awd-text-2));
@@ -51,6 +52,7 @@ html[data-glass] {
    menu. The last step, an SVG filter that utils/glass.js puts into the page, makes the copy opaque. */
 html[data-glass-window] {
   --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate)) url('#awd-glass-opaque');
+  --awd-glass-filter-scrim: blur(var(--awd-glass-blur-scrim)) url('#awd-glass-opaque');
 }
 html[data-glass][data-theme='dark'] {
   /* Dark on dark would hide that the menu is glass: it is a step lighter than the page. */
@@ -186,8 +188,8 @@ html[data-glass] .awd-float.awd-float-parent::before {
 
 /* Behind a dialog. The dialog itself is a form or a text and stays solid. */
 html[data-glass] .awd-scrim:not(.awd-dlg-mask--clear) {
-  -webkit-backdrop-filter: blur(var(--awd-glass-blur-scrim));
-  backdrop-filter: blur(var(--awd-glass-blur-scrim));
+  -webkit-backdrop-filter: var(--awd-glass-filter-scrim);
+  backdrop-filter: var(--awd-glass-filter-scrim);
 }
 
 /* A fly-out from the title bar: the content steps back a little. */
@@ -220,12 +222,12 @@ html[data-glass] .awd-scrim.awd-scrim > * {
   animation: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* Behind a dialog the blur itself grows; the solid dialog comes in on top. */
+  /* Behind a dialog only the dimming grows (a filter with url() cannot); the solid dialog comes in on top. */
   html[data-glass] .awd-scrim.awd-scrim:not(.awd-dlg-mask--clear) {
     animation: awd-scrim-in var(--awd-motion-fast) ease-out;
   }
   @keyframes awd-scrim-in {
-    from { background-color: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); }
+    from { background-color: transparent; }
   }
   html[data-glass] .awd-float.awd-float {
     animation: awd-float-in calc(var(--awd-motion-fast) + 40ms) cubic-bezier(0.2, 0, 0, 1);
