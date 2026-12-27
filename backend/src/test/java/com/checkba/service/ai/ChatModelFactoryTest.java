@@ -120,6 +120,8 @@ class ChatModelFactoryTest {
         when(platformAiChannel.isBailian()).thenReturn(true);
         assertEquals(java.util.List.of("Qwen3.8 Max", "Qwen3.8 Flash"), factory.automaticWritingReviewModelNames());
         when(platformAiChannel.isBailian()).thenReturn(false);
+        assertEquals(java.util.List.of("Kimi K3", "Grok 4.3"), factory.automaticWritingReviewModelNames());
+        setDbProvider("OPENROUTER");
         assertEquals(java.util.List.of("Kimi K3", "Qwen3.8 Max"), factory.automaticWritingReviewModelNames());
     }
 
@@ -418,6 +420,12 @@ class ChatModelFactoryTest {
                 () -> factory.getWritingModel(java.time.Duration.ofSeconds(1)));
         assertThrows(com.checkba.service.account.AccountException.class,
                 () -> factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(1)));
+        // Grok 4.3, the second reviewer here, is only on the platform's model list
+        PlatformModelCatalog catalogue = mock(PlatformModelCatalog.class);
+        when(catalogue.resolve(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(catalogue.contains(any())).thenReturn(true);
+        when(platformAiChannel.availableFor(any())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
         for (int reviewer : new int[]{0, 1}) assertThrows(com.checkba.service.account.AccountException.class,
                 () -> factory.getAutomaticWritingReviewModel(java.time.Duration.ofSeconds(1), reviewer));
         assertThrows(com.checkba.service.account.AccountException.class, () -> factory.ensurePaidAccess(1L));

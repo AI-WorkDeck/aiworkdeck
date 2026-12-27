@@ -5,6 +5,7 @@ package com.checkba.controller.ai;
 
 import com.checkba.controller.AuthController;
 import com.checkba.service.LangText;
+import com.checkba.service.account.MachineAccountGuard;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.CrossBorderConsentService;
 import com.checkba.service.ai.PlatformAiChannel;
@@ -25,6 +26,7 @@ import java.util.Map;
  * <p>判据与 {@link ChatModelFactory#crossBorderConsentRequired} 同一份（也就是运行时闸本身），
  * 前端据此在启动时、或对话被拦下时原地征求，用户不用跳去设置页。桌面本机记录与设置页勾选写同样的键；
  * 官方云后端上每个用户记自己那份（dev-board#2650），桌面给过的同意不带过来。
+ * 本机那份是整台机器共用的：任何登录用户都能给予；server 模式下只有管理员能撤回，桌面端本机用户照常。
  */
 @RestController
 @RequestMapping("/api/ai")
@@ -34,6 +36,7 @@ public class CrossBorderConsentController {
     private final ChatModelFactory chatModelFactory;
     private final CrossBorderConsentService crossBorderConsent;
     private final PlatformAiChannel platformAiChannel;
+    private final MachineAccountGuard machineAccountGuard;
 
     @GetMapping("/cross-border-consent")
     public ResponseEntity<?> status(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
@@ -48,6 +51,7 @@ public class CrossBorderConsentController {
                 "applies", crossBorderConsent.appliesToCurrentSite(),
                 "consentAt", ownRecord(userId) ? crossBorderConsent.userConsentAtForDisplay(userId)
                         : crossBorderConsent.consentAtForDisplay(),
+                "shared", !ownRecord(userId),
                 "site", crossBorderConsent.currentSite(),
                 "noticeVersion", CrossBorderConsentService.NOTICE_VERSION);
     }
@@ -66,8 +70,12 @@ public class CrossBorderConsentController {
     public ResponseEntity<?> withdraw(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) return ResponseEntity.status(401).body(LangText.of("请先登录", "Please sign in first"));
-        if (ownRecord(userId)) crossBorderConsent.withdrawForUser(userId);
-        else crossBorderConsent.withdraw();
+        if (ownRecord(userId)) {
+            crossBorderConsent.withdrawForUser(userId);
+        } else {
+            machineAccountGuard.requireServerSettingScope(sessionId);
+            crossBorderConsent.withdraw();
+        }
         return ResponseEntity.ok(view(userId));
     }
 

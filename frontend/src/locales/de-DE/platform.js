@@ -48,5 +48,6 @@ export default {
   "aiRowName": "KI-Chat & Schreiben",
   "aiRowDesc": "KI nutzt diesen Weg nicht: Modellanfragen gehen direkt von diesem Gerät an den von Ihnen gewählten Anbieter und laufen niemals über Server von AI WorkDeck. Anbieter, Modell und Kontoguthaben werden unter „KI-Einstellungen“ konfiguriert.",
   "goAiSettings": "KI-Einstellungen öffnen",
-  "localAsrPending": "Das lokale Transkriptionsmodell wurde noch nicht heruntergeladen, daher wird die Option „Auf diesem Gerät“ noch nicht angeboten. Aktivieren Sie im Besprechungsbereich „Aufnahmen auf diesem Gerät behalten“, um es dort herunterzuladen (ca. 1,5 GB), oder laden Sie es unter „Komponenten“ herunter."
+  "localAsrPending": "Das lokale Transkriptionsmodell wurde noch nicht heruntergeladen, daher wird die Option „Auf diesem Gerät“ noch nicht angeboten. Aktivieren Sie im Besprechungsbereich „Aufnahmen auf diesem Gerät behalten“, um es dort herunterzuladen (ca. 1,5 GB), oder laden Sie es unter „Komponenten“ herunter.",
+  "consentWithdrawByAdmin": "Dieser Server wird von einem Administrator verwaltet. Wenn Sie die Einwilligung widerrufen möchten, wenden Sie sich an den Administrator.",
 }
