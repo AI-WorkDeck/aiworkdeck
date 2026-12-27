@@ -667,6 +667,7 @@ export default {
       return this.ready && !!this.file && !this.loadingOverlayVisible && !this.docLoadFailed
         && !this.formatReadOnly && !this.legacyProtected && !this.saving && !this.localContentSaveText
         && this.statusKey === 'ready' && !this.dirty && !this.inputError && !this.savedThisSession
+        && !this.calcCellEditing
     },
     displayStatus() {
       if (this.saveStateText) return ''
@@ -2017,9 +2018,10 @@ export default {
           this._reviewRefreshTimer = setTimeout(() => {
             if (this._nativeSurface === owner && this.reviewOpen) this.reviewRefreshKey++
           }, 1000)
+        } else if (msg.type === 'user-input') {
+          this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
         } else if (msg.type === 'interaction') {
           this._lastInteractionAt = Date.now()
-          this._userInputSeq = (this._userInputSeq || 0) + 1 // runFlush: input after the save request blocks its commit
           this.announceDocActivity()
           // C5：律师第一次点进这份文档（通常紧接着就要改字）——让工作台趁这一刻联网核对一次
           // 团队案件库，别让他在过时的稿子上动手。每次打开一份文件只发一次。
@@ -3581,7 +3583,7 @@ export default {
         const endedJustBefore = !!this._imeEndedAt && (Date.now() - this._imeEndedAt < IME_END_COMMIT_GUARD_MS || (!!ime && ime.at - this._imeEndedAt < IME_END_COMMIT_GUARD_MS))
         // the user typed (or composed) since the save request (it waited for an autosave export or an earlier flush):
         // Enter now would land in the middle of that input, so this save does not commit (the next Cmd+S does). The
-        // editor page throttles 'interaction' to one per 100 ms: a key within 100 ms of an earlier one can go unreported
+        // editor page reports every input separately from the 100 ms-throttled idle activity message
         const typedSince = !!ime && typeof ime.input === 'number' && (this._userInputSeq || 0) !== ime.input
         const composedSince = !!ime && (ime.composing || (this._imeCompositionSeq || 0) !== ime.seq || endedJustBefore || typedSince)
         const commit = !!commitCell && this.docKind === 'calc' && !composedSince
@@ -3709,7 +3711,7 @@ export default {
         if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN') this.markLatestUnsaved()
         return false
       }
-      if (this.calcCellEditing) this.calcCellEditing = false
+      if (this.calcCellEditing && !this._calcCellEditLive) this.calcCellEditing = false
       if (this._saveDiscarded) return false
       // #2657 F5: a settled flush with nothing left unsaved clears an earlier "latest not saved" (a Cmd+S whose settle
       // timed out); otherwise the bar stays failed and checkpoint restore stays blocked though everything is saved

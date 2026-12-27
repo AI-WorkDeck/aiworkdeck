@@ -309,7 +309,9 @@ function relayModified(d) {
 let lastInteractionRelay = 0
 for (const event of ['keydown', 'pointerdown', 'wheel']) {
   document.addEventListener(event, e => {
-    if (!e.isTrusted || Date.now() - lastInteractionRelay < 100) return
+    if (!e.isTrusted) return
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input' }) } catch (_) {}
+    if (Date.now() - lastInteractionRelay < 100) return
     lastInteractionRelay = Date.now()
     try { hostTransport.send({ __lo: 'lo-relay', type: 'interaction' }) } catch (_) {}
   }, { capture: true, passive: true })

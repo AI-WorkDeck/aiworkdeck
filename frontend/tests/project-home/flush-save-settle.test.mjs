@@ -37,6 +37,7 @@ function makeVm(guest, extra = {}) {
   }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
   Object.defineProperty(vm, 'saveStateText', { get: () => options.computed.saveStateText.call(vm) })
+  Object.defineProperty(vm, 'saveBarQuiet', { get: () => options.computed.saveBarQuiet.call(vm) })
   Object.defineProperty(vm, 'loadingOverlayVisible', { get: () => false })
   Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {}, noteViewPosition() {}, scheduleAutoSave() {} }, extra)
   vm.executor = createRelayExecutor(transport)
@@ -852,7 +853,7 @@ test('2825 r3: Cmd+S while an autosave exports: the user types during the wait, 
   const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
   const p = vm.retrySave({ commitCell: true })
   // the user keeps typing into the cell while the save waits for the autosave export: Enter now would land mid-word
-  setTimeout(() => vm.__emit({ type: 'interaction' }), 50)
+  setTimeout(() => vm.__emit({ type: 'user-input' }), 50)
   setTimeout(() => { vm.saving = false }, 150)
   assert.equal(await p, false)
   assert.equal(settleParams(guest).some(prm => prm.commitCell), false, 'commitCell is not sent after input during the wait')
@@ -881,4 +882,67 @@ test('2825 r3: input reported before the save request (the Cmd+S keydown itself)
   for (let i = 0; i < 50 && guest.exports === 0; i++) await new Promise(r => setTimeout(r, 10))
   assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
   assert.equal(guest.exports, 1)
+})
+
+test('2825 review: a new cell edit during upload stays marked after the flush', async () => {
+  const guest = cellCommit()
+  let uploadStarted
+  let releaseUpload
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+  })
+  const saving = vm.retrySave({ commitCell: true })
+  await started
+  guest.typing = true
+  guest.emit({ type: 'cell-edit', editing: true })
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(vm._calcCellEditLive, true)
+  releaseUpload()
+  assert.equal(await saving, true)
+  assert.equal(vm.calcCellEditing, true)
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+test('2825 review: real editor-main throttling still counts a second input within 100 ms before committing', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
+  const main = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+  const start = main.indexOf('// Only real input resets the save idle window; toolbar reads and thumbnails do not.')
+  const end = main.indexOf('// Mouse button state for the host\'s autosave', start)
+  assert.ok(start >= 0 && end > start, 'extract the real editor-main interaction listener')
+  const listeners = {}
+  const document = { addEventListener: (type, fn) => { listeners[type] = fn } }
+  let now = 1000
+  const sent = []
+  const hostTransport = { send: msg => { sent.push(msg); vm.__emit(msg) } }
+  new Function('document', 'hostTransport', 'Date', main.slice(start, end))(document, hostTransport, { now: () => now })
+  assert.equal(typeof listeners.keydown, 'function')
+  listeners.keydown({ isTrusted: true })
+  await new Promise(r => setTimeout(r, 10))
+  const saving = vm.retrySave({ commitCell: true })
+  now += 50
+  listeners.keydown({ isTrusted: true })
+  await new Promise(r => setTimeout(r, 20))
+  setTimeout(() => { vm.saving = false }, 150)
+  assert.equal(await saving, false)
+  assert.equal(sent.filter(msg => msg.type === 'interaction').length, 1, 'the second activity report is throttled')
+  assert.equal(settleParams(guest).some(params => params.commitCell), false)
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+test('2825 review: a first, still-open cell edit is not hidden by the quiet save bar', () => {
+  const vm = makeVm(() => {}, {
+    docKind: 'calc',
+    savedThisSession: false,
+    calcCellEditing: true,
+    dirty: false,
+  })
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  assert.equal(vm.saveBarQuiet, false)
 })
