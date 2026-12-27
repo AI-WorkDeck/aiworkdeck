@@ -87,8 +87,7 @@ public class LocalVersionObjectStore {
             // The name comes from the clone itself. The original may already have changed again.
             ObjectRef actual;
             try (InputStream in = Files.newInputStream(temporary, LinkOption.NOFOLLOW_LINKS)) { actual = fingerprint(in); }
-            Path marker = cloneMarker(projectId);
-            if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) Files.createFile(marker);
+            markClones(projectId);
             String clone = fileId(temporary);
             publish(projectId, temporary, actual);
             if (clone.equals(fileId(path(projectId, actual.sha256())))) recordShared(projectId, actual, file);
@@ -107,6 +106,11 @@ public class LocalVersionObjectStore {
     /** True when objects may share disk space with project files, so {@link #usageBytes} is an upper limit. */
     public boolean hasClones(long projectId) {
         return Files.exists(cloneMarker(projectId), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** Comes before the first clone gets its place, and is never taken back: a number too careful is no harm. */
+    void markClones(long projectId) throws IOException {
+        if (!hasClones(projectId)) Files.createFile(cloneMarker(projectId));
     }
 
     /**

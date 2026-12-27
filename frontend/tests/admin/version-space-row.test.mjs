@@ -78,10 +78,11 @@ test('not shown where sharing is impossible, but an unfinished project is still 
 
 test('every problem names the project', () => {
   const { vm } = row([])
-  for (const kind of ['UNREAD', 'DAMAGED', 'SKIPPED', 'RESTORED', 'UNFINISHED']) {
+  for (const kind of ['UNREAD', 'DAMAGED', 'SKIPPED', 'RESTORED', 'UNFINISHED', 'NO_ROOM', 'DISK_FULL']) {
     assert.match(vm.problemText({ id: 7, name: '甲项目', kind, count: 3 }), /甲项目/)
   }
   assert.match(vm.problemText({ id: 7, name: '甲项目', kind: 'SKIPPED', count: 3 }), /3/)
+  assert.match(vm.problemText({ id: 7, name: '甲项目', kind: 'DISK_FULL', count: 0 }), /磁盘已满，腾出空间后会自动接着恢复/)
 })
 
 test('follows the work until it is done, then has the space counted again', async () => {

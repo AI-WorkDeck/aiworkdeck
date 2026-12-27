@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "Einige Dateien in „{name}“ wurden nicht bearbeitet, möglicherweise weil sie gerade geändert wurden. Prüfen Sie später erneut. Anzahl der Dateien: {count}.",
   "versionSpaceRestored": "„{name}“ hat die anschließende Prüfung nicht bestanden. Der vorherige Zustand wurde vollständig wiederhergestellt und kein Speicherplatz freigegeben.",
   "versionSpaceUnfinished": "„{name}“ ist noch nicht fertig. Der Vorgang wird beim nächsten Start der App fortgesetzt.",
+  "versionSpaceNoRoom": "Für „{name}“ ist nicht genügend freier Speicherplatz vorhanden, um zu beginnen. Es wurde nichts geändert.",
+  "versionSpaceDiskFull": "„{name}“: Der Datenträger ist voll. Die Wiederherstellung wird automatisch fortgesetzt, sobald wieder Platz frei ist.",
   "unlockHintStorage": "Das Ändern des Speicherorts ist Teil der Staging Area Unlimited-Edition. Vorhandene Dateien sind nicht betroffen und bleiben im obigen Ordner.",
   "migrating": "Migration läuft...",
   "changeLocationButton": "Speicherort ändern",

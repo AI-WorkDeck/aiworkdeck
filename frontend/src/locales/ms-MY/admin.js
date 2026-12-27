@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "Sesetengah fail dalam “{name}” dibiarkan seperti sedia ada, mungkin kerana baru sahaja berubah. Semak semula kemudian. Bilangan fail: {count}.",
   "versionSpaceRestored": "“{name}” tidak lulus semakan selepas itu. Semuanya dikembalikan seperti asal dan tiada ruang dikosongkan.",
   "versionSpaceUnfinished": "“{name}” belum selesai. Ia akan diteruskan apabila aplikasi dimulakan semula.",
+  "versionSpaceNoRoom": "Ruang kosong pada cakera tidak mencukupi untuk memulakan “{name}”. Tiada apa-apa yang diubah.",
+  "versionSpaceDiskFull": "“{name}”: cakera penuh. Pemulihan akan diteruskan secara automatik apabila terdapat ruang kosong.",
   "unlockHintStorage": "Menukar lokasi storan adalah sebahagian daripada edisi Staging Area Unlimited. Fail sedia ada tidak terjejas dan kekal dalam folder di atas.",
   "migrating": "Memindahkan...",
   "changeLocationButton": "Tukar Lokasi",

@@ -4,6 +4,7 @@
 package com.checkba.version;
 
 import com.checkba.model.entity.Project;
+import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.storage.StorageProperties;
@@ -12,11 +13,13 @@ import com.checkba.version.VersionSpaceService.ProblemKind;
 import com.checkba.version.objects.LocalVersionObjectStore;
 import com.checkba.version.objects.LocalVersionObjectStore.ObjectRef;
 import com.checkba.version.objects.TestCloner;
+import com.checkba.version.objects.TestDisk;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -39,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -49,6 +53,7 @@ class VersionSpaceServiceTest {
     private static final long USER = 3;
     @TempDir Path root;
     private final ProjectService projects = mock(ProjectService.class);
+    private final ProjectMemberService members = mock(ProjectMemberService.class);
     private final ReentrantLock lock = new ReentrantLock();
     private final WorkSessionService sessions = mock(WorkSessionService.class);
     private ProjectRepoService repo;
@@ -66,6 +71,8 @@ class VersionSpaceServiceTest {
             try { call.getArgument(1, Runnable.class).run(); } finally { lock.unlock(); }
             return null;
         }).when(sessions).runLocked(anyLong(), any());
+        when(members.hasReadPermission(anyLong(), eq(USER))).thenReturn(true);
+        when(members.hasWritePermission(anyLong(), eq(USER))).thenReturn(true);
         var props = new StorageProperties();
         props.getLocal().setRootPath(root.toString());
         repo = new ProjectRepoService(new ProjectStorageResolver(props, null));
@@ -78,7 +85,7 @@ class VersionSpaceServiceTest {
         write(7, "证据/乙.mp4", bytes(4, 200_000));   // same size, other content: the old one is the only copy
         save(7);
         TestCloner.on(store, root);
-        service = new VersionSpaceService(projects, repo, sessions);
+        service = new VersionSpaceService(projects, repo, sessions, members);
     }
 
     @Test void onlyFilesThatAreAlsoStoredAreOffered() throws Exception {
@@ -133,7 +140,7 @@ class VersionSpaceServiceTest {
         assertAllVersions();
         assertEquals(4, store.list(7).size());
         assertFalse(service.sharing().pending(7));
-        assertEquals(List.of(), service.status(USER).problems());
+        assertEquals(List.of(), status(7).problems());
     }
 
     /** The result of the first check is on the disk, but the copy went bad before the old one was deleted. */
@@ -389,6 +396,351 @@ class VersionSpaceServiceTest {
         assertAllVersions();
     }
 
+    // ---------------------------------------------------------------- what is written down never allows a deletion
+
+    @Test void anUnknownStateInTheRecordDoesNotAllowDeleting() throws Exception {
+        badRecordAndBadCopy(record -> record.replace(" ok", " unknown"));
+    }
+
+    @Test void anEmptyRecordDoesNotAllowDeleting() throws Exception {
+        badRecordAndBadCopy(record -> "awd-replaced 1\nend\n");
+    }
+
+    @Test void okTurnedIntoBadDoesNotAllowDeleting() throws Exception {
+        badRecordAndBadCopy(record -> record.replace(" ok", " bad"));
+    }
+
+    /** Interrupted before deleting; then the record, one new copy and its project file all change. */
+    private void badRecordAndBadCopy(java.util.function.UnaryOperator<String> change) throws Exception {
+        cutPowerAt("checked", 1);
+        assertThrows(PowerCut.class, () -> release(7));
+        Path record = store.projectRoot(7).resolve("replaced/baseline");
+        String before = Files.readString(record);
+        Files.writeString(record, change.apply(before));
+        assertNotEquals(before, Files.readString(record));
+        Files.write(object(bytes(1, 300_000)), bytes(66, 300_000));
+        write(7, "证据/甲.mp4", bytes(88, 300_000));
+        restart();
+        service.recover(7);
+        assertAllVersions();
+        assertFalse(service.sharing().pending(7));
+        assertEquals(ProblemKind.RESTORED, status(7).problems().get(0).kind());
+    }
+
+    /** Whichever line is missing, and also when nothing else is wrong: the old copies go back. */
+    @Test void aRecordWithAMissingLineIsABadRecord() throws Exception {
+        for (int missing = 0, lines = 1; missing < lines; missing++) {
+            restart();
+            var before = inodes();
+            cutPowerAt("checked", 1);
+            assertThrows(PowerCut.class, () -> release(7));
+            Path record = store.projectRoot(7).resolve("replaced/baseline");
+            List<String> text = new ArrayList<>(Files.readAllLines(record));
+            lines = text.size();
+            assertTrue(lines >= 6, "header, commits, four objects");
+            text.remove(missing);
+            Files.write(record, text);
+            restart();
+            service.recover(7);
+            assertAllVersions();
+            assertEquals(before, inodes(), "line " + missing);
+            assertEquals(ProblemKind.RESTORED, status(7).problems().get(0).kind());
+        }
+    }
+
+    @Test void aCopyThatGoesBadAfterTheCheckDoesNotCostTheOldOne() throws Exception {
+        service.sharing().onStep(name -> {
+            if (!name.equals("checked")) return;
+            try {
+                Files.write(object(bytes(1, 300_000)), bytes(66, 300_000));
+                write(7, "证据/甲.mp4", bytes(88, 300_000));
+            } catch (IOException e) { throw new IllegalStateException(e); }
+        });
+        assertEquals(List.of(ProblemKind.RESTORED), kinds(release(7)));
+        assertAllVersions();
+        assertFalse(service.sharing().pending(7));
+    }
+
+    @Test void theCreationTimeStaysTheSame() throws Exception {
+        assumeTrue(System.getProperty("os.name").startsWith("Mac"), "other systems cannot set it");
+        Path stored = object(bytes(1, 300_000)), other = object(bytes(3, 100_000));
+        Files.setAttribute(stored, "basic:creationTime", FileTime.from(Instant.parse("2020-01-02T03:04:05Z")));
+        Object first = Files.getAttribute(stored, "basic:creationTime"), second = Files.getAttribute(other, "basic:creationTime");
+        assertEquals(600_000, release(7).bytes());
+        assertEquals(first, Files.getAttribute(stored, "basic:creationTime"));
+        assertEquals(second, Files.getAttribute(other, "basic:creationTime"));
+    }
+
+    @Test void theNumberSaysUpToAfterAnInterruptionToo() throws Exception {
+        TestCloner.off(store);
+        assertFalse(store.hasClones(7));
+        TestCloner.on(store, root);
+        boolean[] marked = {false};
+        service.sharing().onStep(name -> {
+            if (name.equals("kept")) marked[0] = store.hasClones(7);   // the first clone is not in place yet
+            if (name.equals("replaced")) throw new PowerCut();
+        });
+        assertThrows(PowerCut.class, () -> release(7));
+        assertTrue(marked[0]);
+        restart();
+        service.recover(7);
+        assertTrue(store.hasClones(7));
+        assertAllVersions();
+    }
+
+    /** Reading a file that is only in iCloud would download it. */
+    @Test void aFileThatIsOnlyInTheCloudIsNeitherOfferedNorTouched() throws Exception {
+        var found = candidates(7);
+        repo.setICloudFileMaterializerForTest(new ICloudFileMaterializer(true, (command, seconds) ->
+                new com.checkba.service.optimizer.ProcessRunner.Result(0, command.get(1).endsWith("甲.mp4") ? command.get(1) + "\n" : "", "")));
+        assertFalse(candidates(7).stream().anyMatch(c -> c.file().endsWith("甲.mp4")));
+        assertEquals(2, candidates(7).size());
+        Object inode = Files.getAttribute(object(bytes(1, 300_000)), "unix:ino");
+        var outcome = service.releaseProject(7, "甲案", found, () -> false);
+        assertEquals(List.of(ProblemKind.SKIPPED), kinds(outcome));
+        assertEquals(300_000, outcome.bytes());
+        assertEquals(inode, Files.getAttribute(object(bytes(1, 300_000)), "unix:ino"));
+    }
+
+    /** A correct checksum does not make a wrong record right. */
+    @ParameterizedTest
+    @ValueSource(strings = {"unknown state", "same object twice", "same object with two sizes", "same commit twice", "unknown line", "other version"})
+    void aRecordThatContradictsItselfIsABadRecord(String what) throws Exception {
+        var before = inodes();
+        cutPowerAt("checked", 1);
+        assertThrows(PowerCut.class, () -> release(7));
+        Path record = store.projectRoot(7).resolve("replaced/baseline");
+        List<String> text = new ArrayList<>(Files.readAllLines(record));
+        text.remove(text.size() - 1);
+        String object = text.get(text.size() - 1), commit = text.get(1);
+        assertTrue(object.startsWith("object ") && commit.startsWith("tip "));
+        switch (what) {
+            case "unknown state" -> text.set(text.size() - 1, object.replace(" ok", " fine"));
+            case "same object twice" -> text.add(object);
+            case "same object with two sizes" -> text.add(object.replace(" ok", "0 ok"));
+            case "same commit twice" -> text.add(2, commit);
+            case "unknown line" -> text.add("");
+            default -> text.set(0, "awd-replaced 1");
+        }
+        String all = String.join("\n", text) + "\n";
+        Files.writeString(record, all + "sum " + ref(all.getBytes(java.nio.charset.StandardCharsets.UTF_8)).sha256() + "\n");
+        restart();
+        assertThrows(IOException.class, () -> service.sharing().baseline(7));
+        service.recover(7);
+        assertAllVersions();
+        assertEquals(before, inodes());
+        assertFalse(service.sharing().pending(7));
+    }
+
+    /** A file that was never replaced is missing afterwards: each replaced one is fine by itself, still all go back. */
+    @Test void aFileThatIsMissingElsewherePutsEverythingBackToo() throws Exception {
+        var before = inodes();
+        Path onlyCopy = object(bytes(2, 200_000));
+        service.sharing().onStep(name -> { if (name.equals("replaced")) onlyCopy.toFile().delete(); });
+        var outcome = release(7);
+        assertEquals(List.of(ProblemKind.RESTORED), kinds(outcome));
+        assertEquals(0, outcome.bytes());
+        before.remove(ref(bytes(2, 200_000)).sha256());
+        assertEquals(before, inodes());
+        assertFalse(service.sharing().pending(7));
+    }
+
+    @Test void theSameAfterAnInterruption() throws Exception {
+        var before = inodes();
+        cutPowerAt("checked", 1);
+        assertThrows(PowerCut.class, () -> release(7));
+        Files.delete(object(bytes(2, 200_000)));
+        restart();
+        service.recover(7);
+        assertEquals(ProblemKind.RESTORED, status(7).problems().get(0).kind());
+        before.remove(ref(bytes(2, 200_000)).sha256());
+        assertEquals(before, inodes());
+        assertFalse(service.sharing().pending(7));
+    }
+
+    // ---------------------------------------------------------------- what has to be on the disk before the next step
+
+    @Test void nothingIsReplacedOrDeletedBeforeTheStepBeforeIsOnTheDisk() throws Exception {
+        List<String> events = new ArrayList<>();
+        Path home = store.projectRoot(7);
+        String one = service.candidates(7, () -> false).get(0).object().sha256();
+        TestDisk.on(service.sharing(), path -> events.add("force " + home.relativize(path)));
+        service.sharing().onStep(events::add);
+        release(7);
+
+        assertEquals(List.of("force replaced/reserve", "force replaced/baseline.tmp", "force replaced", "force ",
+                "cloned", "force replaced/" + one + ".new", "force ", "force replaced", "kept",
+                "force sha256/" + one.substring(0, 2), "replaced"), events.subList(0, 11));
+        int checked = events.indexOf("checked");
+        assertEquals(List.of("force replaced/checked", "force replaced"), events.subList(checked - 2, checked));
+        assertEquals("force ", events.get(events.size() - 1));
+    }
+
+    @Test void whatIsPutBackIsOnTheDiskBeforeItCounts() throws Exception {
+        List<String> events = new ArrayList<>();
+        Path home = store.projectRoot(7);
+        TestDisk.on(service.sharing(), path -> events.add("force " + home.relativize(path)));
+        service.sharing().onStep(name -> { damage(name); events.add(name); });
+        release(7);
+        int restoring = events.indexOf("restoring");
+        assertEquals(List.of("force replaced/restoring", "force replaced"), events.subList(restoring - 2, restoring));
+        int back = events.lastIndexOf("put back");
+        assertEquals("force sha256", events.get(back + 1));
+        assertTrue(events.stream().skip(back + 2).filter(e -> e.startsWith("force sha256/")).count() > 0, events.toString());
+        assertEquals("force ", events.get(events.size() - 1), "the notes are removed last");
+    }
+
+    // ---------------------------------------------------------------- a full disk
+
+    private static final IOException FULL = new java.nio.file.FileSystemException("x", null, "No space left on device");
+
+    @Test void theReserveIsRealSpaceAndIsGoneAfterwards() throws Exception {
+        Path reserve = store.projectRoot(7).resolve("replaced/reserve");
+        long[] seen = {0};
+        long usage = repo.diskUsageBytes(7);
+        service.sharing().onStep(name -> {
+            if (!name.equals("cloned") || seen[0] > 0) return;
+            try {
+                seen[0] = 512 * ((Number) Files.getAttribute(reserve, "unix:blocks")).longValue();
+                assertTrue(Math.abs(repo.diskUsageBytes(7) - usage) < 1_000_000, "not part of the space used");
+            } catch (UnsupportedOperationException | IllegalArgumentException e) {
+                seen[0] = reserve.toFile().length();
+            } catch (IOException e) { throw new IllegalStateException(e); }
+        });
+        assertEquals(600_000, release(7).bytes());
+        assertTrue(seen[0] >= TestDisk.RESERVE_BYTES, "occupied: " + seen[0]);
+        assertFalse(Files.exists(reserve.getParent()));
+    }
+
+    @Test void withoutRoomForTheReserveNothingStarts() throws Exception {
+        var before = inodes();
+        TestDisk.on(service.sharing(), path -> { if (path.endsWith("reserve")) throw FULL; });
+        var outcome = release(7);
+        assertEquals(List.of(ProblemKind.NO_ROOM), kinds(outcome));
+        assertEquals(0, outcome.bytes());
+        assertEquals(before, inodes());
+        assertFalse(service.sharing().pending(7), "nothing is left behind");
+    }
+
+    @Test void aReserveLeftByAnInterruptionGoesAtTheNextStart() throws Exception {
+        TestDisk.on(service.sharing(), path -> { if (path.endsWith("baseline.tmp")) throw new PowerCut(); });
+        assertThrows(PowerCut.class, () -> release(7));
+        assertTrue(Files.exists(store.projectRoot(7).resolve("replaced/reserve")));
+        restart();
+        service.recover(7);
+        assertFalse(service.sharing().pending(7));
+        assertAllVersions();
+    }
+
+    @Test void onAFullDiskTheReserveIsGivenUpAndEverythingGoesBack() throws Exception {
+        var before = inodes();
+        Path reserve = store.projectRoot(7).resolve("replaced/reserve");
+        int[] refused = {0};
+        damageAfterReplacing();
+        TestDisk.on(service.sharing(), path -> {
+            if (path.endsWith("restoring") && Files.exists(reserve)) { refused[0]++; throw FULL; }
+        });
+        assertEquals(List.of(ProblemKind.RESTORED), kinds(release(7)));
+        assertEquals(1, refused[0]);
+        assertAllVersions();
+        assertEquals(before, inodes());
+        assertFalse(service.sharing().pending(7));
+    }
+
+    /** The disk is full either before the first old copy is back or after the last one. */
+    @ParameterizedTest
+    @ValueSource(strings = {"replaced/restoring", "sha256"})
+    void whenEvenTheReserveIsNotEnoughItGoesOnByItselfOnceThereIsSpace(String where) throws Exception {
+        var before = inodes();
+        boolean[] full = {true};
+        damageAfterReplacing();
+        TestDisk.on(service.sharing(), path -> { if (full[0] && path.toString().contains(where)
+                && Files.exists(store.projectRoot(7).resolve("replaced/restoring"))) throw FULL; });
+        assertEquals(List.of(ProblemKind.DISK_FULL), kinds(release(7)));
+        assertEquals(ProblemKind.DISK_FULL, status(7).problems().get(0).kind());
+        assertTrue(service.sharing().pending(7));
+        if (!where.equals("sha256")) assertEquals(3, service.sharing().kept(7).size(), "all still kept");
+
+        service.retryMillis = 20;
+        service.finishInterruptedRuns();   // the app is still running; nobody does anything
+        Thread.sleep(200);
+        assertEquals(List.of(ProblemKind.DISK_FULL), status(7).problems().stream().map(VersionSpaceService.Problem::kind).toList());
+        full[0] = false;
+        for (int i = 0; i < 500 && status(7).problems().get(0).kind() == ProblemKind.DISK_FULL; i++) Thread.sleep(10);
+        assertEquals(ProblemKind.RESTORED, status(7).problems().get(0).kind());
+        assertAllVersions();
+        assertEquals(before, inodes());
+        assertFalse(service.sharing().pending(7));
+    }
+
+    // ---------------------------------------------------------------- who may see and change what
+
+    @Test void aClientSeesNothingAndCannotStartAnything() throws Exception {
+        when(members.isClient(7L, USER)).thenReturn(true);
+        nothingCanBeStarted(false);
+    }
+
+    @Test void aReadOnlyMemberSeesTheNameButCannotStartAnything() throws Exception {
+        when(members.hasWritePermission(7L, USER)).thenReturn(false);
+        nothingCanBeStarted(true);
+    }
+
+    private void nothingCanBeStarted(boolean seesName) throws Exception {
+        cutPowerAt("checked", 1);
+        assertThrows(PowerCut.class, () -> release(7));
+        Files.write(object(bytes(1, 300_000)), bytes(66, 300_000));
+        restart();
+        service.recover(7);   // leaves a message with the name of the project
+        var before = inodes();
+        var space = status(7);
+        assertEquals(seesName ? List.of("甲案") : List.of(), space.problems().stream().map(VersionSpaceService.Problem::name).toList());
+        assertFalse(space.available());
+        service.check(USER);
+        assertEquals(0, finished().bytes());
+        service.release(USER);
+        assertEquals(List.of(), finished().projects());
+        assertEquals(before, inodes());
+    }
+
+    @Test void whoIsRemovedAfterTheCheckSeesAndChangesNothing() throws Exception {
+        assertTrue(status(7).available());
+        service.check(USER);
+        assertEquals(600_000, finished().bytes());
+        var before = inodes();
+        when(members.hasReadPermission(7L, USER)).thenReturn(false);
+        var space = service.status(USER);
+        assertEquals(List.of(), space.projects());
+        assertEquals(0, space.bytes());
+        service.release(USER);
+        finished();
+        assertEquals(before, inodes());
+    }
+
+    /** Removed from both projects while the first one is being worked on: that one is finished, the other not begun. */
+    @Test void whoIsRemovedMeanwhileLeavesNothingHalfDone() throws Exception {
+        TestCloner.off(store);
+        write(8, "庭审.mp4", bytes(12, 900_000));
+        save(8);
+        TestCloner.on(store, root);
+        var list = List.of(named(7, "甲案"), named(8, "乙案"));
+        when(projects.getUserProjects(USER)).thenReturn(list);
+        Object other = Files.getAttribute(store.path(8, ref(bytes(12, 900_000)).sha256()), "unix:ino");
+        service.check(USER);
+        assertEquals(1_500_000, finished().bytes());
+        service.sharing().onStep(name -> {
+            if (name.equals("replaced")) when(members.hasReadPermission(anyLong(), eq(USER))).thenReturn(false);
+        });
+        service.release(USER);
+        var done = finished();
+        assertEquals(600_000, done.bytes());
+        assertEquals(List.of(), done.projects());
+        assertEquals(List.of(), done.problems());
+        assertFalse(service.sharing().pending(7));
+        assertFalse(service.sharing().pending(8));
+        assertEquals(other, Files.getAttribute(store.path(8, ref(bytes(12, 900_000)).sha256()), "unix:ino"));
+        assertAllVersions();
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private void cutPowerAt(String step, int time) {
@@ -406,7 +758,7 @@ class VersionSpaceServiceTest {
         try { Files.write(object(bytes(3, 100_000)), bytes(66, 100_000)); } catch (IOException e) { throw new IllegalStateException(e); }
     }
 
-    private void restart() { service = new VersionSpaceService(projects, repo, sessions); }
+    private void restart() { service = new VersionSpaceService(projects, repo, sessions, members); }
 
     private List<VersionSpaceService.Candidate> candidates(long project) throws IOException {
         return service.candidates(project, () -> false);

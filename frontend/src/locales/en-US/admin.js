@@ -271,6 +271,8 @@ export default {
   versionSpaceSkipped: 'Some files in “{name}” were left as they were, perhaps because they had just changed. Check again later. Number of files: {count}.',
   versionSpaceRestored: '“{name}” did not pass the check afterwards. Everything was put back as it was, and no space was freed up.',
   versionSpaceUnfinished: '“{name}” is not finished yet. It will continue the next time the app starts.',
+  versionSpaceNoRoom: 'There is not enough free disk space to start on “{name}”. Nothing was changed.',
+  versionSpaceDiskFull: '“{name}”: the disk is full. Restoring will continue by itself once there is free space.',
   unlockHintStorage: 'Changing the storage location is part of the Staging Area Unlimited edition. Existing files are unaffected and remain in the folder above.',
   migrating: 'Migrating...',
   changeLocationButton: 'Change Location',

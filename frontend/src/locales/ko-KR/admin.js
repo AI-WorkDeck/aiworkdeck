@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "“{name}”의 일부 파일은 방금 변경되었을 수 있어 처리하지 않았습니다. 나중에 다시 확인하세요. 파일 수: {count}",
   "versionSpaceRestored": "“{name}” 항목은 처리 후 확인을 통과하지 못해 모두 원래대로 되돌렸습니다. 확보한 공간은 없습니다.",
   "versionSpaceUnfinished": "“{name}” 처리가 아직 끝나지 않았습니다. 다음에 앱을 시작하면 계속됩니다.",
+  "versionSpaceNoRoom": "디스크 여유 공간이 부족하여 “{name}” 처리를 시작하지 않았습니다. 변경된 내용은 없습니다.",
+  "versionSpaceDiskFull": "“{name}”: 디스크가 가득 찼습니다. 여유 공간이 생기면 복원이 자동으로 계속됩니다.",
   "unlockHintStorage": "저장 위치 변경은 Staging Area Unlimited 에디션의 일부입니다. 기존 파일은 영향을 받지 않으며 위 폴더에 그대로 유지됩니다.",
   "migrating": "마이그레이션 중...",
   "changeLocationButton": "위치 변경",

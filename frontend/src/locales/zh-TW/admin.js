@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "「{name}」中有檔案沒有處理，可能是剛剛改動過，請稍後再檢查一次。數量：{count}。",
   "versionSpaceRestored": "「{name}」處理後核對未通過，已全部恢復原狀，沒有釋放空間。",
   "versionSpaceUnfinished": "「{name}」還沒有處理完，下次啟動時會繼續。",
+  "versionSpaceNoRoom": "磁碟剩餘空間不足，沒有開始處理「{name}」，沒有作任何變更。",
+  "versionSpaceDiskFull": "「{name}」：磁碟已滿，騰出空間後會自動接著恢復。",
   "unlockHintStorage": "更改儲存位置屬於「檔案快取區無限版」。既有檔案不受影響，仍在上面的目錄裡。",
   "migrating": "遷移中...",
   "changeLocationButton": "更改位置",

@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "Sommige bestanden in ‘{name}’ zijn ongemoeid gelaten, mogelijk omdat ze net waren gewijzigd. Controleer later opnieuw. Aantal bestanden: {count}.",
   "versionSpaceRestored": "‘{name}’ heeft de controle achteraf niet doorstaan. Alles is teruggezet zoals het was en er is geen ruimte vrijgemaakt.",
   "versionSpaceUnfinished": "‘{name}’ is nog niet klaar. Dit gaat verder wanneer de app de volgende keer wordt gestart.",
+  "versionSpaceNoRoom": "Er is niet genoeg vrije schijfruimte om met ‘{name}’ te beginnen. Er is niets gewijzigd.",
+  "versionSpaceDiskFull": "‘{name}’: de schijf is vol. Het terugzetten gaat vanzelf verder zodra er weer ruimte vrij is.",
   "unlockHintStorage": "Het wijzigen van de opslaglocatie maakt deel uit van de Staging Area Unlimited-editie. Bestaande bestanden worden niet beïnvloed en blijven in de bovenstaande map.",
   "migrating": "Migreren...",
   "changeLocationButton": "Locatie wijzigen",

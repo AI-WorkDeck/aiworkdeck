@@ -271,6 +271,8 @@ export default {
   versionSpaceSkipped: '“{name}”中有文件没有处理，可能是刚刚改动过，请稍后再检查一次。数量：{count}。',
   versionSpaceRestored: '“{name}”处理后核对未通过，已全部恢复原样，没有释放空间。',
   versionSpaceUnfinished: '“{name}”还没有处理完，下次启动时会继续。',
+  versionSpaceNoRoom: '磁盘剩余空间不足，没有开始处理“{name}”，没有作任何改动。',
+  versionSpaceDiskFull: '“{name}”：磁盘已满，腾出空间后会自动接着恢复。',
   unlockHintStorage: '更改存储位置属于“文件缓存区无限版”。已有文件不受影响，仍在上面这个目录里。',
   migrating: '迁移中...',
   changeLocationButton: '更改位置',

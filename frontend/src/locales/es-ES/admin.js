@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "Algunos archivos de «{name}» se han dejado como estaban, quizá porque acababan de cambiar. Vuelva a comprobarlo más tarde. Número de archivos: {count}.",
   "versionSpaceRestored": "«{name}» no superó la comprobación posterior. Todo se ha dejado como estaba y no se ha liberado espacio.",
   "versionSpaceUnfinished": "«{name}» aún no ha terminado. Continuará la próxima vez que se inicie la aplicación.",
+  "versionSpaceNoRoom": "No hay suficiente espacio libre en el disco para empezar con «{name}». No se ha cambiado nada.",
+  "versionSpaceDiskFull": "«{name}»: el disco está lleno. La restauración continuará automáticamente en cuanto haya espacio libre.",
   "unlockHintStorage": "Cambiar la ubicación de almacenamiento forma parte de la edición Staging Area Unlimited. Los archivos existentes no se ven afectados y permanecen en la carpeta anterior.",
   "migrating": "Migrando...",
   "changeLocationButton": "Cambiar ubicación",

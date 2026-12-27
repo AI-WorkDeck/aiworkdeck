@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "“{name}” içindeki bazı dosyalar olduğu gibi bırakıldı; az önce değişmiş olabilirler. Daha sonra yeniden denetleyin. Dosya sayısı: {count}.",
   "versionSpaceRestored": "“{name}” sonraki denetimi geçemedi. Her şey eski haline getirildi ve alan açılmadı.",
   "versionSpaceUnfinished": "“{name}” henüz bitmedi. Uygulama bir sonraki açılışında devam edecek.",
+  "versionSpaceNoRoom": "“{name}” için işleme başlamaya yetecek boş disk alanı yok. Hiçbir şey değiştirilmedi.",
+  "versionSpaceDiskFull": "“{name}”: disk dolu. Boş alan açıldığında geri yükleme kendiliğinden devam edecek.",
   "unlockHintStorage": "Depolama konumunu değiştirmek, Hazırlık Alanı Sınırsız sürümünün bir parçasıdır. Mevcut dosyalar etkilenmez ve yukarıdaki klasörde kalır.",
   "migrating": "Taşınıyor...",
   "changeLocationButton": "Konumu Değiştir",

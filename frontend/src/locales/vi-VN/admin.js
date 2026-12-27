@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "Một số tệp trong “{name}” được giữ nguyên, có thể vì vừa mới thay đổi. Hãy kiểm tra lại sau. Số tệp: {count}.",
   "versionSpaceRestored": "“{name}” không đạt lần kiểm tra sau khi xử lý. Mọi thứ đã được khôi phục như cũ và không giải phóng dung lượng nào.",
   "versionSpaceUnfinished": "“{name}” chưa xử lý xong. Quá trình sẽ tiếp tục vào lần khởi động ứng dụng tiếp theo.",
+  "versionSpaceNoRoom": "Ổ đĩa không đủ dung lượng trống để bắt đầu xử lý “{name}”. Không có gì bị thay đổi.",
+  "versionSpaceDiskFull": "“{name}”: ổ đĩa đã đầy. Việc khôi phục sẽ tự động tiếp tục khi có dung lượng trống.",
   "unlockHintStorage": "Việc thay đổi vị trí lưu trữ thuộc bản Staging Area Unlimited. Các tệp hiện có không bị ảnh hưởng và vẫn nằm trong thư mục phía trên.",
   "migrating": "Đang di chuyển...",
   "changeLocationButton": "Thay đổi vị trí",

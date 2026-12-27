@@ -45,6 +45,8 @@ const PROBLEMS = {
   SKIPPED: 'admin.versionSpaceSkipped',
   RESTORED: 'admin.versionSpaceRestored',
   UNFINISHED: 'admin.versionSpaceUnfinished',
+  NO_ROOM: 'admin.versionSpaceNoRoom',
+  DISK_FULL: 'admin.versionSpaceDiskFull',
 }
 
 export default {

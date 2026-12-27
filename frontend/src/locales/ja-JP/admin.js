@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "「{name}」の一部のファイルは処理しませんでした。直前に変更された可能性があります。後でもう一度確認してください。ファイル数：{count}",
   "versionSpaceRestored": "「{name}」は処理後の確認で問題が見つかったため、すべて元の状態に戻しました。容量は解放していません。",
   "versionSpaceUnfinished": "「{name}」の処理はまだ終わっていません。次回の起動時に続行します。",
+  "versionSpaceNoRoom": "ディスクの空き容量が足りないため、「{name}」の処理は開始していません。何も変更していません。",
+  "versionSpaceDiskFull": "「{name}」：ディスクがいっぱいです。空き容量ができると、復元を自動的に続行します。",
   "unlockHintStorage": "保存先の変更はステージングエリアUnlimitedエディションの機能です。既存のファイルには影響せず、上記のフォルダーにそのまま残ります。",
   "migrating": "移行中...",
   "changeLocationButton": "保存先を変更",

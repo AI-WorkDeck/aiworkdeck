@@ -250,6 +250,8 @@ export default {
   "versionSpaceSkipped": "Beberapa file di “{name}” dibiarkan apa adanya, mungkin karena baru saja berubah. Periksa lagi nanti. Jumlah file: {count}.",
   "versionSpaceRestored": "“{name}” tidak lolos pemeriksaan setelahnya. Semuanya dikembalikan seperti semula dan tidak ada ruang yang dikosongkan.",
   "versionSpaceUnfinished": "“{name}” belum selesai. Proses akan dilanjutkan saat aplikasi dimulai berikutnya.",
+  "versionSpaceNoRoom": "Ruang kosong di disk tidak cukup untuk memulai “{name}”. Tidak ada yang diubah.",
+  "versionSpaceDiskFull": "“{name}”: disk penuh. Pemulihan akan dilanjutkan secara otomatis setelah tersedia ruang kosong.",
   "unlockHintStorage": "Mengubah lokasi penyimpanan adalah bagian dari edisi Staging Area Unlimited. File yang ada tidak terpengaruh dan tetap berada di folder di atas.",
   "migrating": "Sedang bermigrasi...",
   "changeLocationButton": "Ubah Lokasi",

@@ -3,6 +3,8 @@
 
 package com.checkba.version;
 
+import com.checkba.model.entity.Project;
+import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.version.objects.LocalVersionObjectStore.ObjectRef;
 import com.checkba.version.objects.VersionObjectSharing;
@@ -25,8 +27,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * "Free Up Space" in Settings (dev-board#2792). A large file that has not changed since it was saved is on the disk
@@ -36,6 +39,9 @@ import java.util.concurrent.Executors;
  * <p>One project at a time: write down what the history contains, replace, find all of it again by reading it, and
  * only then delete the old copies. If anything is missing, all old copies go back. After an interruption the next
  * start does the check again; it never deletes because of an earlier result.
+ *
+ * <p>Names are shown to members who are not clients, as in the version history. Only what a user may change is
+ * offered, and that is asked again before each project starts. A project that has started is always brought to an end.
  */
 @Slf4j
 @Service
@@ -43,8 +49,11 @@ public class VersionSpaceService {
 
     public enum Phase { IDLE, CHECKING, CHECKED, RELEASING, DONE }
 
-    /** DAMAGED: files that were unreadable before we started. SKIPPED: files left as they were. */
-    public enum ProblemKind { UNREAD, DAMAGED, SKIPPED, RESTORED, UNFINISHED }
+    /**
+     * DAMAGED: files that were unreadable before we started. SKIPPED: files left as they were.
+     * NO_ROOM: not started, the disk is nearly full. DISK_FULL: unfinished, goes on by itself once there is space.
+     */
+    public enum ProblemKind { UNREAD, DAMAGED, SKIPPED, RESTORED, UNFINISHED, NO_ROOM, DISK_FULL }
 
     public record ProjectSpace(long id, String name, long bytes) {}
 
@@ -75,20 +84,24 @@ public class VersionSpaceService {
 
     private final ProjectService projects;
     private final ProjectRepoService repos;
+    private final ProjectMemberService members;
     private final VersionObjectSharing sharing;
     private final Map<Long, Job> jobs = new ConcurrentHashMap<>();
-    /** What the check at the start of the app found, until the next run on that project. */
+    /** How interrupted or unfinished work ended, or why it has not, until the next run on that project. */
     private final Map<Long, ProblemKind> recovered = new ConcurrentHashMap<>();
+    long retryMillis = 60_000;
     /** One thread: never two projects, and never a new run during the check at the start of the app. */
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "version-space");
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY);
         return thread;
     });
 
-    public VersionSpaceService(ProjectService projects, ProjectRepoService repos, WorkSessionService sessions) {
+    public VersionSpaceService(ProjectService projects, ProjectRepoService repos, WorkSessionService sessions,
+                               ProjectMemberService members) {
         this.projects = projects;
+        this.members = members;
         this.repos = repos;
         this.sharing = new VersionObjectSharing(repos.objects(), sessions::runLocked);
     }
@@ -104,22 +117,46 @@ public class VersionSpaceService {
                 log.warn("Interrupted space sharing could not be looked up", e);
             }
         });
+        worker.scheduleWithFixedDelay(this::resumeAfterFullDisk, retryMillis, retryMillis, TimeUnit.MILLISECONDS);
     }
 
+    private void resumeAfterFullDisk() {
+        recovered.forEach((projectId, kind) -> {
+            if (kind == ProblemKind.DISK_FULL && sharing.hasRoom(projectId)) recover(projectId);
+        });
+    }
+
+    // Parameter order of all three rules: project first, then user.
+    private boolean mayRead(long projectId, long userId) {
+        return members.hasReadPermission(projectId, userId) && !members.isClient(projectId, userId);
+    }
+
+    private boolean mayChange(long projectId, long userId) {
+        return mayRead(projectId, userId) && members.hasWritePermission(projectId, userId);
+    }
+
+    /** Rights can change between two calls, so everything kept from before is filtered again here. */
     public Space status(long userId) {
         Job job = jobs.computeIfAbsent(userId, id -> new Job());
-        synchronized (job) { if (job.running()) return view(job, true, job.problems); }
-        boolean available = false;
-        Set<Problem> problems = new LinkedHashSet<>();
-        for (var project : projects.getUserProjects(userId)) {
-            available |= available(project.getId());
-            var kind = recovered.get(project.getId());
-            if (kind != null) problems.add(new Problem(project.getId(), project.getName(), kind, 0));
-        }
+        Map<Long, String> names = new LinkedHashMap<>();
+        for (Project project : projects.getUserProjects(userId)) names.put(project.getId(), project.getName());
+        Space now;
         synchronized (job) {
-            problems.addAll(job.problems);
-            return view(job, available, problems);
+            now = new Space(job.running(), job.phase, job.running() && job.stop, job.position, job.total, job.bytes,
+                    job.projects, List.copyOf(job.problems));
         }
+        Set<Problem> problems = new LinkedHashSet<>();
+        recovered.forEach((id, kind) -> {
+            if (names.containsKey(id)) problems.add(new Problem(id, names.get(id), kind, 0));
+        });
+        // Unfinished work can have ended since; "recovered" knows.
+        now.problems().stream().filter(p -> p.kind() != ProblemKind.UNFINISHED && p.kind() != ProblemKind.DISK_FULL)
+                .forEach(problems::add);
+        problems.removeIf(p -> !names.containsKey(p.id()) || !mayRead(p.id(), userId));
+        var found = now.projects().stream().filter(p -> names.containsKey(p.id()) && mayChange(p.id(), userId)).toList();
+        boolean available = now.available() || names.keySet().stream().anyMatch(id -> available(id) && mayChange(id, userId));
+        long bytes = now.phase() == Phase.CHECKED ? found.stream().mapToLong(ProjectSpace::bytes).sum() : now.bytes();
+        return new Space(available, now.phase(), now.stopping(), now.position(), now.total(), bytes, found, List.copyOf(problems));
     }
 
     /** Reads only. Finds project files whose content is also stored as a version of its own. */
@@ -131,8 +168,8 @@ public class VersionSpaceService {
                 job.candidates.clear();
                 worker.execute(() -> runCheck(userId, job));
             }
-            return view(job, true, job.problems);
         }
+        return status(userId);
     }
 
     /** Works on what the last check found, and on nothing else. */
@@ -143,8 +180,8 @@ public class VersionSpaceService {
                 start(job, Phase.RELEASING);
                 worker.execute(() -> runRelease(userId, job));
             }
-            return view(job, true, job.problems);
         }
+        return status(userId);
     }
 
     /** The project being worked on is still brought to an end, so that nothing is left half done. */
@@ -166,18 +203,14 @@ public class VersionSpaceService {
         job.problems = new ArrayList<>();
     }
 
-    private static Space view(Job job, boolean available, java.util.Collection<Problem> problems) {
-        return new Space(available, job.phase, job.running() && job.stop, job.position, job.total, job.bytes,
-                job.projects, List.copyOf(problems));
-    }
-
     private static boolean stopped(Job job) { synchronized (job) { return job.stop; } }
 
     private void runCheck(long userId, Job job) {
         List<ProjectSpace> found = new ArrayList<>();
         Phase end = Phase.IDLE;
         try {
-            var list = projects.getUserProjects(userId).stream().filter(p -> available(p.getId())).toList();
+            var list = projects.getUserProjects(userId).stream()
+                    .filter(p -> available(p.getId()) && mayChange(p.getId(), userId)).toList();
             synchronized (job) { job.total = list.size(); }
             for (var project : list) {
                 if (stopped(job)) return;
@@ -215,6 +248,7 @@ public class VersionSpaceService {
             for (var project : list) {
                 if (stopped(job)) return;
                 synchronized (job) { job.position++; }
+                if (!mayChange(project.getId(), userId)) continue;   // taken away since the check
                 Outcome outcome = releaseProject(project.getId(), project.getName(), job.candidates.get(project.getId()),
                         () -> stopped(job));
                 synchronized (job) {
@@ -268,7 +302,9 @@ public class VersionSpaceService {
         List<Problem> problems = new ArrayList<>();
         try {
             if (sharing.pending(projectId)) recover(projectId);
-            if (sharing.pending(projectId)) return outcome(projectId, name, ProblemKind.UNFINISHED);
+            if (sharing.pending(projectId)) {
+                return unfinished(projectId, name, recovered.getOrDefault(projectId, ProblemKind.UNFINISHED));
+            }
             recovered.remove(projectId);
 
             Baseline baseline = readBaseline(projectId);
@@ -302,24 +338,35 @@ public class VersionSpaceService {
 
             if (sharing.kept(projectId).isEmpty()) {
                 sharing.finish(projectId);
-            } else if (everythingIsThere(projectId, baseline)) {
-                sharing.deleteKept(projectId, replaced);
-            } else {
+            } else if (!everythingIsThere(projectId, baseline) || !sharing.deleteKept(projectId, replaced)) {
                 bytes = 0;
-                problems.add(new Problem(projectId, name,
-                        sharing.putBack(projectId) ? ProblemKind.RESTORED : ProblemKind.UNFINISHED, 0));
+                if (!sharing.putBack(projectId)) return unfinished(projectId, name, ProblemKind.UNFINISHED);
+                problems.add(new Problem(projectId, name, ProblemKind.RESTORED, 0));
             }
             return new Outcome(bytes, problems);
         } catch (VersionObjectSharing.HistoryGone e) {
             return new Outcome(0, List.of());
+        } catch (VersionObjectSharing.NoRoom e) {
+            log.warn("Version space was not freed, too little free space: project={}", projectId, e);
+            return outcome(projectId, name, ProblemKind.NO_ROOM);
         } catch (IOException | RuntimeException e) {
             log.warn("Version space was not freed completely: project={}", projectId, e);
-            return outcome(projectId, name, sharing.pending(projectId) ? ProblemKind.UNFINISHED : ProblemKind.UNREAD);
+            return sharing.pending(projectId) ? unfinished(projectId, name, reason(projectId, e))
+                    : outcome(projectId, name, ProblemKind.UNREAD);
         }
     }
 
     private static Outcome outcome(long projectId, String name, ProblemKind kind) {
         return new Outcome(0, List.of(new Problem(projectId, name, kind, 0)));
+    }
+
+    private Outcome unfinished(long projectId, String name, ProblemKind kind) {
+        recovered.put(projectId, kind);
+        return outcome(projectId, name, kind);
+    }
+
+    private ProblemKind reason(long projectId, Exception e) {
+        return sharing.isDiskFull(projectId, e) ? ProblemKind.DISK_FULL : ProblemKind.UNFINISHED;
     }
 
     /** Everything stored counts, also what no version points to: its old copy will be deleted as well. */
@@ -362,16 +409,17 @@ public class VersionSpaceService {
                 try { baseline = sharing.baseline(projectId); }
                 catch (IOException | RuntimeException e) { log.warn("Baseline is unreadable: project={}", projectId, e); }
             }
-            if (sharing.kept(projectId).isEmpty()) {
+            if (sharing.kept(projectId).isEmpty() && !sharing.restoring(projectId)) {
                 sharing.finish(projectId);
-            } else if (baseline != null && everythingIsThere(projectId, baseline)) {
-                sharing.deleteKept(projectId, Map.of());
+                recovered.remove(projectId);
+            } else if (baseline != null && everythingIsThere(projectId, baseline) && sharing.deleteKept(projectId, Map.of())) {
+                recovered.remove(projectId);
             } else {
                 recovered.put(projectId, sharing.putBack(projectId) ? ProblemKind.RESTORED : ProblemKind.UNFINISHED);
             }
             log.info("Interrupted space sharing was brought to an end: project={}", projectId);
         } catch (IOException | RuntimeException e) {
-            recovered.put(projectId, ProblemKind.UNFINISHED);
+            recovered.put(projectId, reason(projectId, e));
             log.warn("Interrupted space sharing could not be brought to an end: project={}", projectId, e);
         }
     }
