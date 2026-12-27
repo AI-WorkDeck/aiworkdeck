@@ -262,6 +262,29 @@ public class ProjectRepoService {
     }
 
     /**
+     * What this project's history takes on this disk: the repository and the stored large files (dev-board#2792).
+     * Unlike {@link #repoSizeBytes} it subtracts nothing and reports an error instead of a number that is too small.
+     */
+    public long diskUsageBytes(long projectId) throws IOException {
+        long[] total = {0};
+        Path dir = gitDir(projectId);
+        if (Files.isDirectory(dir)) {
+            Files.walkFileTree(dir, new java.nio.file.SimpleFileVisitor<>() {
+                @Override public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) {
+                    if (attrs.isRegularFile()) total[0] += attrs.size();
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+                @Override public java.nio.file.FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
+                    // A save in progress removes its own temporary files.
+                    if (e instanceof java.nio.file.NoSuchFileException) return java.nio.file.FileVisitResult.CONTINUE;
+                    throw e;
+                }
+            });
+        }
+        return Math.addExact(total[0], objectStore.usageBytes(projectId));
+    }
+
+    /**
      * 删掉整个版本库目录（关闭版本记录用，dev-board#438）。
      *
      * <p><b>只动 gitDir 与本项目版本对象目录，绝不碰工作区</b>——工作区里是律师自己的文件，关闭版本记录
@@ -947,6 +970,17 @@ public class ProjectRepoService {
         }
     }
 
+    private static List<String> filesOnDisk(Repository repo) throws IOException {
+        List<String> files = new ArrayList<>();
+        try (var walk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
+            walk.addTree(new org.eclipse.jgit.treewalk.FileTreeIterator(repo));
+            walk.setFilter(new org.eclipse.jgit.treewalk.filter.NotIgnoredFilter(0));
+            walk.setRecursive(true);
+            while (walk.next()) files.add(walk.getPathString());
+        }
+        return files;
+    }
+
     private void stageAll(Git git) throws Exception {
         stageAll(git, null);
     }
@@ -985,6 +1019,7 @@ public class ProjectRepoService {
             }
             editor.commit();
         } finally { index.unlock(); }
+        VersionObjectFilters.addNewFiles(repo, changes == null ? filesOnDisk(repo) : changes.getUntracked());
         VersionObjectFilters.staging(() -> {
             if (paths == null) {
                 git.add().addFilepattern(".").call();
