@@ -347,6 +347,27 @@ class DocumentMirrorLandingTest {
         assertEquals("快照三", kept(), "没有状态文件：同上");
     }
 
+    @Test
+    void oldContentInTheRecycleBinIsKeptWhenASnapshotWithTheSameNameArrives() throws Exception {
+        land("快照一");
+        ProjectFile old = row();
+        byte[] oldBytes = utf8("删除前律师在桌面改的");
+        Files.write(disk(), oldBytes);
+        files.delete(old.getId(), USER);
+
+        assertTrue(land("快照二"));
+
+        ProjectFile live = rows.findByProjectId(projectId).stream()
+                .filter(f -> NAME.equals(f.getName()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                .reduce((a, b) -> fail("one live file expected")).orElseThrow();
+        assertEquals("快照二", Files.readString(resolver.resolve(live.getFilePath())));
+        try (var list = Files.list(keptDir())) {
+            List<Path> kept = list.filter(p -> p.toString().endsWith(".docx")).toList();
+            assertEquals(1, kept.size(), kept.toString());
+            assertArrayEquals(oldBytes, Files.readAllBytes(kept.get(0)));
+        }
+    }
+
     // ==================== 同一文件积压的几份快照 ====================
 
     private static final String T1 = "2026-12-25T09:00:00.123456", T2 = "2026-12-25T09:05:00";

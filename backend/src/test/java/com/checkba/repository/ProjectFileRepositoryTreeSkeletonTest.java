@@ -102,4 +102,15 @@ class ProjectFileRepositoryTreeSkeletonTest {
         assertEquals(List.of("现场影像-20260817-173704.mov", "现场影像-20260902-191122-D160-d16044f3.jpg"),
                 dirty.stream().map(ProjectFile::getName).sorted().toList());
     }
+
+    /** dev-board#2821: names only, living rows of one project, bounded, newest first. */
+    @Test
+    void findNamesIsBoundedToLivingRowsOfOneProject() {
+        row(70L, null, true, "合同", false);
+        row(70L, null, false, "采购合同.docx", false);
+        row(70L, null, false, "已删.docx", true);
+        row(71L, null, false, "别的案件.docx", false);
+        assertEquals(List.of("采购合同.docx", "合同"), repository.findNames(70L, org.springframework.data.domain.PageRequest.of(0, 10)));
+        assertEquals(List.of("采购合同.docx"), repository.findNames(70L, org.springframework.data.domain.PageRequest.of(0, 1)));
+    }
 }

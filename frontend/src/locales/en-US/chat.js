@@ -88,7 +88,7 @@ export default {
   rollbackWarning: 'The current conversation will be saved as a branch first, then rolled back to this message for you to edit and resend.',
   rollbackArchiveNote: 'The archive appears under Recent chats as the original title plus " · before rollback", and stays available.',
   rollbackDocTip: 'If the assistant modified documents (Word/PPT) in later turns, file contents will not be rolled back automatically.',
-  rollbackDocTipLink: 'AI document edits are recorded as tracked changes; use Reject Changes in the editor to restore the original text.',
+  rollbackDocTipLink: 'Most AI text edits are tracked, and you can reject them in the editor. Edits that leave no mark, such as deleted table rows or columns, can only be restored with Undo, before you close the document.',
   rollbackPreviewLabel: 'Will roll back to and edit:',
   rollbackBtn: 'Roll Back',
   // The two buttons must spell out the difference: rolling back changes this conversation, branching does not.
@@ -280,6 +280,7 @@ export default {
   modelPriceChargedSplitCny: 'Charged price = vendor USD list price × exchange rate {rate} × platform multiplier {margin}',
   modelPriceChargedSplitUsd: 'Charged price = vendor USD list price × platform multiplier {margin}',
   modelPriceChargedSplitCnyList: 'Charged price = vendor CNY list price × platform multiplier {margin}',
+  modelPriceFeeIncluded: 'Prices include our {margin}% fee. You pay for what you use, usually no more than the price shown; models marked Reference price can cost more.',
   modelPriceWithMeta: '{main} ({meta})',
   modelPriceMetaSep: ', ',
   modelPriceSourceLive: 'live rate',
@@ -297,6 +298,8 @@ export default {
   modelPriceLevel4: 'Flagship',
   modelPriceLevelTitle: 'Price tier: {name}',
   modelPriceAria: 'Input {input}, output {output}, per 1M tokens',
+  modelPriceReference: 'Reference price',
+  modelPriceReferenceHint: 'You are charged for actual use, which can be higher.',
   modelUnavailableSwitch: 'Your last selected model is no longer available. Switched to "{name}".',
   vendorOther: 'Other',
   // ---- Mode selector ----

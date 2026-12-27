@@ -534,5 +534,15 @@ export default {
   "languageFollowSystem": "시스템 설정 따르기",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(요청하신 대로 일시 중지했습니다. 같은 작업을 이어서 하려면 ‘계속’을 보내세요.)"
+  "pausedByUser": "(요청하신 대로 일시 중지했습니다. 같은 작업을 이어서 하려면 ‘계속’을 보내세요.)",
+  "consentCardTitle": "플랫폼 AI를 사용하기 전에 데이터 처리 동의 한 가지를 확인해 주세요",
+  "consentLabel": "별도 동의: AI에 제출한 내용은 중국 본토 외에서 처리될 수 있습니다",
+  "consentNoticeTitle": "중국 본토 외 처리 가능성에 대한 별도 동의",
+  "consentNoticeBody": "중국 사이트는 AI WorkDeck 서버를 통해 Alibaba Cloud Bailian에 연결됩니다. AI에 제출한 텍스트와 파일 발췌는 추론과 과금에 사용되며, 선택한 모델에 따라 중국 본토 외에서 처리될 수 있습니다. 설정에서 동의를 철회할 수 있으며, 철회하면 플랫폼 AI 채널이 비활성화됩니다.",
+  "consentView": "고지 사항 보기",
+  "consentHide": "안내 접기",
+  "consentAccept": "동의하고 계속",
+  "consentFailed": "저장하지 못했습니다. 다시 시도해 주세요",
+  "consentAt": "동의 일시: {time}",
+  "consentWithdraw": "동의 철회"
 }

@@ -1133,4 +1133,14 @@ export default {
     TitleandVerticalText: '标题和竖排文字',
     VerticalTitleandText: '竖排标题与文本',
   },
+  noEditorTitle: '未找到网页编辑器，现在只能预览',
+  noEditorNoPreviewTitle: '未找到网页编辑器，这类文件暂时不能在网页里预览',
+  noEditorHow: '如果从没装过浏览器编辑器，按下面的安装说明装上，或下载桌面版来编辑文档；如果已经装过，请刷新本页再试。',
+  noEditorDownload: '下载桌面版',
+  noEditorGuide: '安装说明',
+  formatReadOnly: {
+    embedded: "这个文件里嵌着的文件在这里保存会丢失，所以只能阅读。要修改，请用 Word 或 Excel 打开。",
+    macros: "这个文件带宏，在这里只能阅读，不能保存。要修改，请用 Word、Excel 或 PowerPoint 打开。",
+    other: "这种格式在这里只能阅读，不能保存。要修改，请先用 Office 或 WPS 另存为 .docx、.xlsx 或 .pptx。",
+  },
 }
