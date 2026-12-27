@@ -79,7 +79,7 @@ export function answerStatus(reason, choice, left = null) {
 }
 function leftStatus(left) {
   if (left === null) return 'The task pane could not read how many tracked changes are in the document now. Leave any that are there as they are, and go on with the rest of the request. Do not say whether tracked changes remain unless a tool has shown it.'
-  if (left === 0) return 'The task pane has just looked: no tracked changes are left in the main text of the document. Go on with the rest of the request, and say that none are left there. That includes the marks of edits made earlier in this conversation: do not say that any of them can still be accepted or rejected.'
+  if (left === 0) return 'The task pane looked before this step: at that moment no tracked changes were left in the main text of the document. Go on with the rest of the request, and say that none were left at that point. That includes the marks of edits made earlier in this conversation: do not say that any of them can still be accepted or rejected. If you make a new edit after this and its result says it was tracked, that new mark is still in the document: say so, and do not say that the document has no tracked changes.'
   const some = left === 1 ? '1 tracked change is' : `${left} tracked changes are`
   return `The task pane has just looked: ${some} in the main text of the document now. They must stay as they are. Go on with the rest of the request, and say how many are still there.`
 }
