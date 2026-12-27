@@ -162,14 +162,27 @@ async function ready(expectedEffective, jarFile) {
   check(true, `Backend build fingerprint matches ${path.relative(os.homedir(), jarFile).startsWith('..') ? 'bundled app.jar' : '~/' + path.relative(os.homedir(), jarFile)}`)
   await until(() => main("process.mainModule.require('electron').BrowserWindow.getAllWindows().some(w=>/index\\.html/.test(w.webContents.getURL())&&!w.webContents.isLoadingMainFrame())"), 'native main document loaded', 180)
   await until(() => renderer('!!window.checkbaDesktop?.update && !!document.querySelector(".page-project-overview") && document.readyState === "complete"'), 'installed workbench renderer', 180)
-  const status = await renderer('window.checkbaDesktop.update.status()')
+  // checkba:update-status answers a fallback {disabled:true, effectiveVersion: app.getVersion()} until main.js
+  // creates updateService (after the main window loads, alongside startOptional). Record that early answer, then
+  // wait for the real service snapshot instead of judging the fallback.
+  const earlyStatus = await renderer('window.checkbaDesktop.update.status()')
+  const statusWaitStart = Date.now()
+  let status = earlyStatus
+  try {
+    status = await until(async () => { const s = await renderer('window.checkbaDesktop.update.status()'); return s && !s.disabled && s.effectiveVersion === expectedEffective ? s : false }, `update service reports effective ${expectedEffective}`, 240)
+  } catch { status = await renderer('window.checkbaDesktop.update.status()') }
+  const overlayEffective = await main("(()=>{const m=process.mainModule;const r=m.require('module').createRequire(m.filename);const {app}=m.require('electron');return r('./services/overlay').effectiveVersion({packaged:app.isPackaged,dataDir:r('./awd-home').dataDir(),appVersion:app.getVersion()})})()")
   const identity = await main(`(()=>{const {app,BrowserWindow}=process.mainModule.require('electron');const w=BrowserWindow.getAllWindows().find(w=>w.isVisible()&&/index\\.html/.test(w.webContents.getURL()));return {pid:process.pid,execPath:process.execPath,shellVersion:app.getVersion(),visible:!!w,rendererEntry:w?decodeURIComponent(new URL(w.webContents.getURL()).pathname):null}})()`)
   identity.updateStatus = { appVersion: status.appVersion, effectiveVersion: status.effectiveVersion, phase: status.phase, available: status.available, error: status.error || null }
+  identity.earlyUpdateStatus = { appVersion: earlyStatus.appVersion, effectiveVersion: earlyStatus.effectiveVersion, phase: earlyStatus.phase, disabled: !!earlyStatus.disabled }
+  identity.updateStatusWaitSeconds = Math.round((Date.now() - statusWaitStart) / 1000)
+  identity.mainProcessOverlayEffectiveVersion = overlayEffective
   identity.bundleVersion = plist(app, 'CFBundleShortVersionString')
   save(`launch-${launchIndex}-identity.json`, identity)
   check(identity.pid === child.pid && identity.execPath === path.join(app, 'Contents/MacOS/AI WorkDeck') && identity.visible, 'Running app identity and visible native window')
   check(identity.shellVersion === versions.baseline && identity.bundleVersion === versions.baseline && status.appVersion === versions.baseline, `Installed shell stays ${versions.baseline}`)
-  check(status.effectiveVersion === expectedEffective, `Updater reports effective version ${expectedEffective}`)
+  check(overlayEffective === expectedEffective, `Main-process overlay.effectiveVersion is ${expectedEffective}`)
+  check(!status.disabled && status.effectiveVersion === expectedEffective, `Updater reports effective version ${expectedEffective}`)
   return identity
 }
 async function quit() {
