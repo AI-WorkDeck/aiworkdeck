@@ -6,13 +6,16 @@
 -->
 <template>
   <div class="consent-card" role="group" :aria-label="t('consentCardTitle')">
-    <div class="consent-title">{{ t('consentCardTitle') }}</div>
-    <div class="consent-text">{{ t('consentLabel') }}</div>
+    <div class="consent-title">{{ consentModel && consentMainland ? t('modelConsentTitle', { name: consentModel.name }) : t('consentCardTitle') }}</div>
+    <div class="consent-text">{{ consentMainland ? t('modelConsentText') : t('consentLabel') }}</div>
     <div v-if="noticeOpen" class="consent-text consent-notice">{{ t('consentNoticeBody') }}</div>
     <div class="consent-actions">
-      <button type="button" class="consent-accept" :disabled="busy" @click="accept">{{ t('consentAccept') }}</button>
+      <button type="button" class="consent-accept" :class="{ equal: consentMainland }" :disabled="busy" @click="accept">{{ t(consentMainland ? 'modelConsentAccept' : 'consentAccept') }}</button>
+      <!-- 两个选择一样重：同意必须是自由选择 -->
+      <button v-if="consentMainland" type="button" class="consent-accept equal" :disabled="busy" @click="useMainlandModel">{{ t('modelConsentUseMainland') }}</button>
       <button type="button" class="consent-link" :aria-expanded="noticeOpen ? 'true' : 'false'" @click="noticeOpen = !noticeOpen">{{ noticeOpen ? t('consentHide') : t('consentView') }}</button>
     </div>
+    <div v-if="consentMainland" class="consent-text consent-once">{{ t('modelConsentOnce') }}</div>
     <div v-if="failed" class="consent-error" role="alert">{{ t('consentFailed') }}</div>
   </div>
 </template>
@@ -20,7 +23,7 @@
 <script setup>
 import { ref } from 'vue'
 import { t } from '../lib/i18n.js'
-import { acceptConsent } from '../lib/chatSession.js'
+import { acceptConsent, consentModel, consentMainland, useMainlandModel } from '../lib/chatSession.js'
 
 const noticeOpen = ref(false)
 const busy = ref(false)
@@ -63,6 +66,9 @@ async function accept() {
   cursor: pointer;
 }
 .consent-accept:hover { background: var(--awd-primary-hover); }
+.consent-accept.equal { border: 1px solid var(--awd-border-strong); background: var(--awd-surface); color: var(--awd-text); }
+.consent-accept.equal:hover { background: var(--awd-mint-pale); }
+.consent-once { font-size: 11.5px; }
 .consent-accept:disabled { opacity: 0.6; cursor: default; }
 .consent-link { min-height: 28px; padding: 0; border: 0; background: none; color: var(--awd-accent); font: inherit; font-size: 12px; cursor: pointer; }
 .consent-error { font-size: 12px; color: var(--awd-danger); }

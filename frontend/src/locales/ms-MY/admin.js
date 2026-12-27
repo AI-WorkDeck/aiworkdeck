@@ -88,6 +88,8 @@ export default {
   "consentTitle": "Persetujuan berasingan untuk memberikan maklumat peribadi ke luar negara",
   "consentCheckLabel": "Saya telah membaca notis di atas dan bersetuju memindahkan kandungan berkaitan kepada penerima di luar negara untuk diproses",
   "consentAt": "Bersetuju pada {time}",
+  "leaveModelsTitle": "Model yang mungkin keluar dari tanah besar China",
+  "leaveModelsMissing": "Belum dipersetujui. Model ini tidak tersedia; model lain berfungsi seperti biasa.",
   "consentMissing": "Tiada persetujuan sekarang, jadi AI platform dimatikan. Tandakan kotak untuk menggunakannya semula",
   "consentPrivacyLink": "Lihat bahagian \"Pemindahan Maklumat Peribadi Merentasi Sempadan\" dalam Polisi Privasi",
   "modelSelectionTitle": "Pemilihan Model",

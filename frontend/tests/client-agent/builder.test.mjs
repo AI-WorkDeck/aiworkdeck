@@ -22,6 +22,8 @@ async function builder(api = {}) {
     reconnectOfficialCloud: api.reconnect || (async () => { sent.reconnected = (sent.reconnected || 0) + 1 }),
     getAppLanguage: () => 'zh-CN',
     errorText: (e, fallback) => (e && e.message) || fallback,
+    requireCloudConsent: api.consent || (async () => {}),
+    CloudAiConsentCard: {},
   })
   const vm = instance(opts, { $t: await translator(), projectId: 5 })
   return { vm, sent }

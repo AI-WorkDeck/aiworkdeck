@@ -8,18 +8,23 @@
 -->
 <template>
   <div class="awd-consent-card" :class="{ 'is-bare': bare }" role="group" :aria-label="$t('onboarding.unlock.consentCardTitle')">
-    <div class="awd-consent-title">{{ $t('onboarding.unlock.consentCardTitle') }}</div>
-    <div class="awd-consent-label">{{ $t(key('crossBorderLabel')) }}</div>
+    <div class="awd-consent-title">{{ modelName && mainlandModel ? $t('chat.modelConsentTitle', { name: modelName }) : $t('onboarding.unlock.consentCardTitle') }}</div>
+    <div class="awd-consent-label">{{ mainlandModel ? $t('chat.modelConsentText') : $t(key('crossBorderLabel')) }}</div>
     <div v-if="noticeOpen" class="awd-consent-notice">{{ $t(key('crossBorderNoticeBody')) }}</div>
     <div class="awd-consent-actions">
       <!-- component :is 'button'：uni-h5 会把模板里的 <button> 换成自带样式的 uni-button -->
-      <component :is="'button'" type="button" class="awd-btn awd-btn-primary awd-consent-accept" :disabled="busy" @click="accept">
-        {{ $t('onboarding.unlock.consentAccept') }}
+      <component :is="'button'" type="button" class="awd-btn awd-consent-accept" :class="offersMainland ? 'is-equal' : 'awd-btn-primary'" :disabled="busy" @click="accept">
+        {{ $t(mainlandModel ? 'chat.modelConsentAccept' : 'onboarding.unlock.consentAccept') }}
+      </component>
+      <!-- 两个选择一样重：同意必须是自由选择，不能被按钮样式推着走 -->
+      <component v-if="offersMainland" :is="'button'" type="button" class="awd-btn awd-consent-accept is-equal" :disabled="busy" @click="$emit('use-mainland', mainlandModel)">
+        {{ $t('chat.modelConsentUseMainland') }}
       </component>
       <component :is="'button'" type="button" class="awd-consent-link" :aria-expanded="noticeOpen ? 'true' : 'false'" @click="noticeOpen = !noticeOpen">
         {{ $t(noticeOpen ? 'onboarding.unlock.consentHideNotice' : 'onboarding.unlock.crossBorderView') }}
       </component>
     </div>
+    <div v-if="mainlandModel" class="awd-consent-once">{{ $t('chat.modelConsentOnce') }}</div>
     <div v-if="failed" class="awd-consent-error" role="alert">{{ $t('onboarding.unlock.consentFailed') }}</div>
   </div>
 </template>
@@ -34,16 +39,26 @@ export default {
     site: { type: String, default: '' },
     /** 放在对话框里时去掉自身边框与内边距，免得框套框 */
     bare: { type: Boolean, default: false },
+    /** 用户要用的那个模型的名字；给了就写进标题 */
+    modelName: { type: String, default: '' },
+    /** 这里能不能换成留在内地的模型（对话能换；听写、做图用固定模型，不能） */
+    canSwitch: { type: Boolean, default: false },
   },
-  emits: ['accepted'],
+  emits: ['accepted', 'use-mainland'],
   data() {
-    return { currentSite: this.site, noticeOpen: false, busy: false, failed: false }
+    return { currentSite: this.site, noticeOpen: false, busy: false, failed: false, mainlandModel: null }
+  },
+  computed: {
+    offersMainland() {
+      return this.canSwitch && !!this.mainlandModel
+    },
   },
   async mounted() {
-    if (this.currentSite) return
     try {
       const res = await getCrossBorderConsent()
-      this.currentSite = (res && (res.data || res).site) || ''
+      const state = (res && (res.data || res)) || {}
+      if (!this.currentSite) this.currentSite = state.site || ''
+      this.mainlandModel = state.mainlandModel || null
     } catch (e) {
       // 拿不到站点就用国内站措辞（默认站点）
     }
@@ -104,7 +119,8 @@ export default {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: var(--awd-space-4);
+  flex-wrap: wrap;
+  gap: var(--awd-space-3);
   margin-top: var(--awd-space-1);
 }
 .awd-consent-accept {
@@ -124,6 +140,18 @@ export default {
 }
 .awd-consent-accept:hover {
   background: var(--awd-accent-hover);
+}
+.awd-consent-accept.is-equal {
+  border-color: var(--awd-border-strong);
+  background: var(--awd-surface);
+  color: var(--awd-text);
+}
+.awd-consent-accept.is-equal:hover {
+  background: var(--awd-accent-soft);
+}
+.awd-consent-once {
+  font-size: 12px;
+  color: var(--awd-text-2);
 }
 .awd-consent-accept:disabled {
   opacity: 0.6;

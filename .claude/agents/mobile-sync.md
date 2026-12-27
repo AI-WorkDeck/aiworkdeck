@@ -55,6 +55,8 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 
 ## 可选采集整理（dev-board#1630，2026-10-30）
 
+- 整理前先问一次云端 AI 的单独同意：`GET/POST/DELETE /api/mobile/ai-consent` → `{state: ask|ok|blocked, answer}`（dev-board#2650，判据与另一台服务器的关系见 `licensing-billing.md`）。`ask`、`blocked` 时手机传 `organize=false`，采集件照常上传保存。
+
 - `POST /api/mobile/media` 新增可选 multipart `organize=true`，缺省关闭；仅照片、视频、录音参与。`document` 插件镜像协议完全不变。手机必须在用户明确开启后发送，提示按账户额度计费、录音仅抽样预读。
 - `MobileCaptureOrganizationService` 在存储前按 `(userId,clientMediaId)` 固定一次结果，权限/大小/当前接收回执先于模型；不在数据库事务里等待模型。`processing` 并发请求要求使用同UUID稍后重试；超过120秒的中断记录冻结为 `failed` 原名，不自动再次花费。成功、失败与跳过都保留原字节；已存储/移动的回执优先于旧整理目标。
 - 新表 `mobile_capture_organization` 保存原名、基础名、类型、规则版本、内容SHA256、状态、客观字段与标签；账户注销删除派生记录。`ready/needs_review/skipped/failed` 随 upload/status/inbox 的 `organization` 返回，`fileName` 是规则基础名，`archiveName` 是附防重标记后的实际归档名，手机展示以后者为准。旧服务器无字段不能当作整理成功。`failed` 且原因用户能处理时另带可选 `notice`（一句按请求语言的说明，dev-board#2377：零留存默认模型下图片/视频不整理），客户端应原样显示以替代通用的「未应用自动整理」；可空列 `reason` 存原因码。

@@ -18,7 +18,7 @@ globalThis.Word = {
   run: async (cb) => cb({ document: { body: { load() {}, text: '' } }, sync: async () => {} })
 }
 
-const { activateSession, send, messages, banner, input, sendFailed, streaming, consentRequired, acceptConsent, askConsent } = await import('./chatSession.js')
+const { activateSession, send, messages, banner, input, sendFailed, streaming, consentRequired, acceptConsent, askConsent, pickModel, modelGroups, modelCatalog, selectedModel, useMainlandModel, consentModel, consentMainland } = await import('./chatSession.js')
 const { crossBorderConsent, postDictate } = await import('./api.js')
 const { t } = await import('./i18n.js')
 
@@ -43,7 +43,7 @@ function backend({ agreed = false, saveFails = false } = {}) {
       return { ok: true, status: 200, body: { getReader: () => ({ read: () => new Promise((resolve) => { state.sse = resolve }) }) } }
     }
     if (url.endsWith('/api/ai/cross-border-consent')) {
-      calls.consent.push(options.method)
+      calls.consent.push(options.method || 'GET')
       if (saveFails) return reply({}, 500)
       if (options.method === 'POST') state.agreed = true
       return reply({ required: !state.agreed, applies: true, consentAt: state.agreed ? '2026-12-23T12:00:00Z' : '' })
@@ -83,7 +83,7 @@ test('同意后：先记下，再把同一句话发出去', async () => {
   input.value = '看一下第三条'
   await send()
   assert.equal(await acceptConsent(), true)
-  assert.deepEqual(calls.consent, ['POST'])
+  assert.deepEqual(calls.consent.filter((m) => m !== 'GET'), ['POST'])
   assert.deepEqual(calls.chat, ['看一下第三条', '看一下第三条'])
   assert.equal(consentRequired.value, false)
   assert.equal(input.value, '')
@@ -234,6 +234,37 @@ test('听写要同意：接着转写，不把输入框里没写完的话发出�
   assert.equal(retried, 1)
   assert.deepEqual(calls.chat, [])
   assert.equal(input.value, '写了一半')
+})
+
+test('模型标记：没有名单不分组；选可能离开的先问，同意后才换；也可以改用内地模型', async () => {
+  store.clear()
+  const { calls, state } = backend()
+  await activateSession({ settings: SETTINGS, projectId: 'p11' })
+  modelCatalog.value = { models: [{ id: 'a', name: 'A' }], defaultModel: 'a' }
+  assert.deepEqual(modelGroups.value.map((g) => [g.title, g.models.length]), [['', 1]])
+  modelCatalog.value = { models: [{ id: 'a', name: 'A', mainland: true }, { id: 'b', name: 'B', mainland: false }, { id: 'c', name: 'C' }], defaultModel: 'a' }
+  assert.deepEqual(modelGroups.value.map((g) => [g.key, g.models.map((m) => m.id)]), [['stay', ['a']], ['leave', ['b', 'c']]])
+  await pickModel('a')
+  assert.equal(selectedModel.value, 'a')
+  assert.equal(consentRequired.value, false)
+  input.value = '写好的话'
+  await pickModel('b')
+  assert.equal(selectedModel.value, 'a')
+  assert.equal(consentRequired.value, true)
+  assert.equal(consentModel.value.name, 'B')
+  consentMainland.value = { id: 'a', name: 'A' }
+  await useMainlandModel()
+  assert.equal(consentRequired.value, false)
+  assert.equal(selectedModel.value, 'a')
+  await pickModel('b')
+  await acceptConsent()
+  assert.equal(selectedModel.value, 'b')
+  assert.equal(input.value, '写好的话')
+  assert.deepEqual(calls.chat, [])
+  state.agreed = true
+  await pickModel('c')
+  assert.equal(selectedModel.value, 'c')
+  await pickModel('')
 })
 
 test('听写被拒带着原因；旧后端没有这个端点时不出入口', async () => {

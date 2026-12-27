@@ -88,6 +88,8 @@ export default {
   "consentTitle": "Kişisel bilgilerin yurt dışına verilmesine ayrı onay",
   "consentCheckLabel": "Yukarıdaki bildirimi okudum ve ilgili içeriğin işlenmesi için yurt dışındaki alıcıya aktarılmasına onay veriyorum",
   "consentAt": "Onay tarihi: {time}",
+  "leaveModelsTitle": "Çin anakarasından çıkabilecek modeller",
+  "leaveModelsMissing": "Onay verilmedi. Bu modeller kullanılamaz, diğerleri her zamanki gibi çalışır.",
   "consentMissing": "Şu anda onay yok, bu yüzden platform yapay zekâsı kapalı. Yeniden kullanmak için kutuyu işaretleyin",
   "consentPrivacyLink": "Gizlilik Politikası'nın \"Kişisel Bilgilerin Sınır Ötesi Aktarımı\" bölümünü görüntüle",
   "modelSelectionTitle": "Model seçimi",

@@ -88,6 +88,8 @@ export default {
   "consentTitle": "Gesonderte Einwilligung zur Übermittlung personenbezogener Daten ins Ausland",
   "consentCheckLabel": "Ich habe den obigen Hinweis gelesen und willige in die Übermittlung der betreffenden Inhalte an den Empfänger im Ausland zur Verarbeitung ein",
   "consentAt": "Eingewilligt am {time}",
+  "leaveModelsTitle": "Modelle, die Festlandchina verlassen können",
+  "leaveModelsMissing": "Nicht zugestimmt. Diese Modelle sind nicht verfügbar, alle anderen funktionieren wie gewohnt.",
   "consentMissing": "Derzeit liegt keine Einwilligung vor, daher ist die Plattform-KI ausgeschaltet. Setzen Sie das Häkchen, um sie wieder zu nutzen",
   "consentPrivacyLink": "Abschnitt „Grenzüberschreitende Übermittlung personenbezogener Daten“ der Datenschutzerklärung anzeigen",
   "modelSelectionTitle": "Modellauswahl",

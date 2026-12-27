@@ -912,6 +912,9 @@ public class AssignmentEngine {
                 r.setConversationId(conversation);
                 r.setCostState(AssistantAssignmentRun.COST_PENDING);
                 r.setEntryTag(AssignmentPrompt.newEntryTag());
+                var replaced = runner.replacedModel(a);
+                r.setReplacedModelId(replaced == null ? null : replaced.id());
+                r.setReplacedModel(replaced == null ? null : replaced.name());
                 r.setPlatformDispatch(runner.platformChannel());
                 saved = runs.save(r);
                 started = runner.start(saved, a, prompt(saved, a), conversation);
@@ -1042,6 +1045,13 @@ public class AssignmentEngine {
         return names.size() > BASIS_NAMES ? names.subList(0, BASIS_NAMES) : names;
     }
 
+    /** 换了模型就在结果里说明：没有人在场时不悄悄换（dev-board#2650）。 */
+    static String withReplacedModel(String basis, String model) {
+        if (model == null) return basis;
+        String line = AssignmentTexts.replacedModel(model);
+        return basis == null || basis.isBlank() ? line : basis + "\n\n" + line;
+    }
+
     /** 存稿正文说到已发出、送达、提交或付款时，文末由程序加一句以回执或原件为准（{@link AssignmentTexts#receiptReminder}）。 */
     private static AssignmentPrompt.Entry withReceiptReminder(AssignmentPrompt.Entry e) {
         String reminder = AssignmentTexts.receiptReminder(e.body());
@@ -1090,7 +1100,7 @@ public class AssignmentEngine {
             if (!AssistantAssignmentRun.RUNNING.equals(latest.getStatus())) return;
             // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
             AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
-                    .withBasis(basisLineFor(a, runner.fileReads(latest)));
+                    .withBasis(withReplacedModel(basisLineFor(a, runner.fileReads(latest)), latest.getReplacedModel()));
             String lateCharges = lateChargeNotice(a, latest, entry, answer);
             if (a.isProposeRevision()) {
                 harvestRevisionProposal(a, latest, answer, entry, lateCharges, now);
