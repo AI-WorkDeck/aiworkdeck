@@ -1981,8 +1981,10 @@ export default {
           else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-error') {
           this.showEditNotApplied(msg, { sure: msg.refused === true })
-        } else if (msg.type === 'modified') {
+        } else if (msg.type === 'modified' || msg.type === 'input-committed') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
+          // input-committed：输入法上屏成功（不节流）。PPT 的上屏走原生按键，引擎不报 modified，
+          // 而 modified 的中继有 500ms 前沿节流，这里不能只等它（0.98.1）。
           if (this.inputError) this.inputError = ''
           this.announceDocActivity()
           this.onDocModified()
@@ -3475,7 +3477,11 @@ export default {
       if (!(await this.waitImeCommitted())) return false
       try {
         const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final }, { background: true, timeoutMs: 5000 })
-        return !!(r && r.success === true && r.settled === true)
+        const settled = !!(r && r.success === true && r.settled === true)
+        // changed: input reached the engine since its last export (PPT native keys report no modified). The host may
+        // never have heard of it; mark the document unsaved so the caller's flush saves it (0.98.1).
+        if (settled && r.changed === true) this.onDocModified()
+        return settled
       } catch (e) { return false }
     },
     // The browser still composing (IME): its phrase is not in the document yet. Waits up to 1.5 s for it to commit.

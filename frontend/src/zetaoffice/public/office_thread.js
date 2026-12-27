@@ -4675,6 +4675,9 @@ let keyRobot = null;
 // store the model before the text is in it; the keys then land during/after the export and, with the modified
 // flag reset by the save, nothing re-saves (0.98.0 walk C1). Exports drain these keys first.
 let nativeKeysPending = false;
+// Text input (posted keys that change content, a PPT text edit) since the last saved export. A settle reports it as
+// `changed` so the host saves even when the throttled 'modified' was dropped (IME commit then close, 0.98.1).
+let inputSinceExport = false;
 // Returns false when the keys could not be applied; they stay pending, so the next drain tries again and a settle
 // does not report them applied (#2657 B2).
 function drainNativeKeys() {
@@ -4828,6 +4831,7 @@ function impressEditEnded() {
   reportImpressChange();
 }
 function reportImpressChange() {
+  inputSinceExport = true;
   let was = true;
   try { was = !!xModel.isModified(); if (!was) xModel.setModified(true); } catch (e) {}
   // false -> true is reported by the modify listener; a flag that was already set reports nothing by itself
@@ -4882,6 +4886,7 @@ function postNativeKeys(keys) {
     keyRobot.keyRelease(ev);
   }
   nativeKeysPending = true;
+  if (keys.some(function (k) { return k.ch || /^(RETURN|BACKSPACE|DELETE|TAB)$/.test(k.key || ''); })) inputSinceExport = true;
   if (isImpressDoc()) noteImpressTyping();
   // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
   // text box, another cell) or a command right behind could be handled first and the last key went nowhere
@@ -10411,6 +10416,8 @@ const EXEC = {
     impressSaveDone(typedTexts);
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
+    // The host's save holds this input now; a later settle reports only what comes after it.
+    if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0) inputSinceExport = false;
     let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
@@ -16316,7 +16323,7 @@ const EXEC = {
     if (p && p.settle) {
       const code = settleInput(!!p.endTextEdit);
       if (code) return { success: true, kind: docKindOf(), settled: false, code: code };
-      return { success: true, kind: docKindOf(), settled: true };
+      return { success: true, kind: docKindOf(), settled: true, changed: inputSinceExport };
     }
     return { success: true, kind: docKindOf() };
   },
