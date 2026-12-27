@@ -41,6 +41,7 @@ class ModelProcessingPlaceTest {
     private final Map<String, String> stored = new HashMap<>(Map.of("ai.activeProvider", "AWD_CLOUD"));
     private final AtomicInteger sent = new AtomicInteger();
     private String mainland = "";
+    private String helpers = "";
     private long now = 1_000_000;
     private HttpServer server;
     private CrossBorderConsentService consent;
@@ -63,8 +64,8 @@ class ModelProcessingPlaceTest {
         when(channel.baseUrl(anyString())).thenReturn(base);
         AccountTransport transport = mock(AccountTransport.class);
         when(transport.send(any(), any(), any(), any())).thenAnswer(inv -> new AccountTransport.Reply(200, """
-                {"defaultModel":"stay-max","currency":"CNY","marginMultiplier":1,"models":[%s,%s,%s]%s}""".formatted(
-                model("stay-max", true), model("stay-text", false), model("leave-pro", true), mainland)));
+                {"defaultModel":"stay-max","currency":"CNY","marginMultiplier":1,"models":[%s,%s,%s]%s%s}""".formatted(
+                model("stay-max", true), model("stay-text", false), model("leave-pro", true), mainland, helpers)));
         PlatformModelCatalog catalog = new PlatformModelCatalog(channel, transport, "https://openrouter.ai/api/v1");
         catalog.clock = () -> now;
         SiteProfileService site = mock(SiteProfileService.class);
@@ -167,6 +168,29 @@ class ModelProcessingPlaceTest {
         refused(() -> leaving.generate(HI));
         assertThrows(RuntimeException.class, () -> held.generate(HI));
         assertTrue(sent.get() > before, "a mainland model goes on after the withdrawal");
+    }
+
+    @Test
+    @DisplayName("采集整理、自动写作审读点名用的模型不在菜单里：官网另列就能用，菜单与默认不变；旧官网没有这一项时照旧报未配置")
+    void helperModelsAreUsedByNameOnly() {
+        listed("stay-max", "stay-text", "qwen3.8-flash", "qwen3.8-max", "qwen3.8-omni-flash");
+        ReflectionTestUtils.setField(factory, "localMode", true);
+        var timeout = java.time.Duration.ofSeconds(5);
+        java.util.function.Supplier<String> capture = () -> PlatformAiUserScope.call(1L, () -> factory.getPlatformAuxChatModel(timeout, 100, true).modelId());
+        assertThrows(com.checkba.exception.FeatureNotConfiguredException.class, capture::get);
+        assertThrows(AccountException.class, () -> factory.getAutomaticWritingReviewModel(timeout, 1));
+
+        helpers = ",\"helperModels\":[" + model("qwen3.8-flash", true) + "," + model("qwen3.8-max", true) + "]";
+        now += 61_000;
+        assertEquals("qwen3.8-flash", capture.get());
+        assertEquals("qwen3.8-flash", factory.getAutomaticWritingReviewModel(timeout, 1).modelName());
+        assertFalse(factory.isAvailableModel("qwen3.8-flash"), "not a choice in the menu");
+        assertEquals(List.of("stay-max", "stay-text", "leave-pro"), factory.platformCatalog().models().stream().map(PlatformModelCatalog.Model::id).toList());
+        assertFalse(factory.crossBorderConsentRequired(1L));
+
+        listed("stay-max", "stay-text", "qwen3.8-max");   // the supplier takes its word back: no consent, so not this model
+        assertNotEquals("qwen3.8-flash", capture.get());
+        refused(() -> factory.getAutomaticWritingReviewModel(timeout, 1));
     }
 
     @Test
