@@ -67,6 +67,10 @@ class AiBlockedLifecycleTest {
     @Autowired ProjectFileAccessService access;
     @Autowired com.checkba.version.WorkSessionService sessions;
     @Autowired com.checkba.version.ProjectRepoService repos;
+    @Autowired com.checkba.service.vault.VaultService vault;
+    @Autowired com.checkba.service.vault.VaultKnowledgeService knowledge;
+    @Autowired com.checkba.service.vault.VaultAiMarks vaultMarks;
+    @Autowired com.checkba.service.clientagent.ClientAgentBuilderService clientAgents;
 
     private static int matters;
     private Path root;
@@ -82,6 +86,11 @@ class AiBlockedLifecycleTest {
         assertTrue(read(original).contains(PARTY));
         api(HttpMethod.PUT, "/api/projects/" + project + "/files/" + original + "/ai-access", Map.of("aiBlocked", true));
         assertFalse(read(original).contains(PARTY));
+    }
+
+    /** The vault is one for all tests here; a note left behind would look like a copy of the next test's file. */
+    @org.junit.jupiter.api.AfterEach void emptyTheVault() throws Exception {
+        for (var entry : vault.tree()) if (!entry.dir()) vault.delete(entry.path());
     }
 
     @Test void aCopyMadeInTheAppKeepsTheMark() throws Exception {
@@ -154,12 +163,126 @@ class AiBlockedLifecycleTest {
         assertTrue(read(only(NAME).getId()).contains(PARTY), "and going back once more does not undo that");
     }
 
+    /** The team vault holds a second copy once a file was saved there; the note carries the uid of the file it came from. */
+    @Test void aCopySavedInTheTeamVaultIsKeptFromTheAiToo() throws Exception {
+        allow(original);
+        String note = saveToVault("知识库副本" + matters);
+        assertVaultReads(note, true);
+
+        block(original);
+        assertVaultReads(note, false);
+        assertEquals(List.of(note), copies("same"));
+        assertEquals(List.of(), copies("maybe"));
+        assertTrue(vault.read(note).content().contains(PARTY), "the lawyer still reads it");
+
+        allow(original);
+        assertVaultReads(note, true);
+        block(original);
+        api(HttpMethod.DELETE, path("/" + original), Map.of());
+        assertVaultReads(note, false);
+        api(HttpMethod.DELETE, path("/" + original + "/permanent"), Map.of());
+        assertVaultReads(note, false);
+    }
+
+    /** Notes saved before the uid was written: the ids they carry only mean something on the computer that saved them. */
+    @Test void anOlderCopyIsRecognisedByItsIdsAndOtherwiseOnlyPointedOut() throws Exception {
+        allow(original);
+        String saved = saveToVault("旧副本" + matters);
+        String old = vault.read(saved).content().replaceAll("(?m)^awd-source-uid:.*\n", "");
+        vault.delete(saved);
+        String mine = vault.create("旧/本机存的" + matters + ".md", old, false).path();
+        String theirs = vault.create("旧/同事存的" + matters + ".md", old.replace("awd-review:", "awd-saved-by: someone-else\nawd-review:")
+                .replaceAll("(?m)^awd-source:.*\n", ""), false).path();
+        String sameName = vault.create("旧/" + matters + "/" + NAME.replace(".txt", ".md"), "甲方：" + PARTY, false).path();
+        String unrelated = vault.create("旧/无关" + matters + ".md", "云杉木材介绍，" + PARTY, false).path();
+        block(original);
+        assertVaultReads(mine, false);
+        for (String readable : List.of(theirs, sameName, unrelated)) assertVaultReads(readable, true);
+        assertEquals(List.of(mine), copies("same"));
+        assertEquals(java.util.Set.of(theirs, sameName), java.util.Set.copyOf(copies("maybe")));
+    }
+
+    @Test void aMarkdownFileCopiedIntoTheVaultAsItIsIsRecognisedByItsContent() throws Exception {
+        Path outside = Files.createDirectories(temp.resolve("md" + matters)).resolve("办案笔记.md");
+        Files.writeString(outside, "# 办案笔记 " + matters + "\n" + CONTENT);
+        long file = api(HttpMethod.POST, path("/import-local"), Map.of("sourcePath", outside.toString())).path("data").path("id").asLong();
+        String note = vault.create("随手/另起的名字" + matters + ".md", Files.readString(outside), false).path();
+        assertVaultReads(note, true);
+        block(file);
+        assertVaultReads(note, false);
+        vault.write(note, "# 重写过\n甲方：" + PARTY, vault.read(note).revision());
+        assertVaultReads(note, true);
+    }
+
+    /** The first-time setup of the vault reads any folder of the disk, and that may be the folder of a project. */
+    @Test void aFolderPickedFromTheDiskIsCheckedAgainstTheFilesOfEveryProject() throws Exception {
+        Path plain = Files.writeString(root.resolve("普通材料.txt"), "普通材料");
+        assertTrue(vaultMarks.onDisk().test(root.resolve(NAME)));
+        assertFalse(vaultMarks.onDisk().test(plain));
+        assertEquals(original, vaultMarks.fileAt(root.resolve(NAME)).getId());
+        assertNotNull(files.findById(original).orElseThrow().getUid(), "so that the note can carry it");
+        assertNull(vaultMarks.fileAt(plain), "not in the list of the project yet");
+
+        api(HttpMethod.DELETE, path("/" + original), Map.of());
+        assertTrue(vaultMarks.onDisk().test(root.resolve(NAME)), "still on disk while in the recycle bin");
+        Path outside = Files.writeString(Files.createDirectories(temp.resolve("loose" + matters)).resolve("单独打开.txt"), CONTENT);
+        ProjectFile loose = new ProjectFile();
+        loose.setProjectId(project);
+        loose.setUserId(projects.findById(project).orElseThrow().getUserId());
+        loose.setName("单独打开.txt");
+        loose.setExternalPath(outside.toString());
+        loose.setFilePath("projects/" + project + "/loose/x/单独打开.txt");
+        loose.setIsFolder(false);
+        loose.setIsDeleted(false);
+        loose.setSortOrder(0);
+        loose.setAiBlocked(true);
+        loose.setCreatedAt(java.time.LocalDateTime.now());
+        loose.setUpdatedAt(java.time.LocalDateTime.now());
+        loose = files.saveAndFlush(loose);
+        assertTrue(vaultMarks.onDisk().test(outside));
+        assertEquals(loose.getId(), vaultMarks.fileAt(outside).getId());
+        loose.setIsDeleted(true);
+        files.saveAndFlush(loose);
+        assertTrue(vaultMarks.onDisk().test(outside), "off the list, still on the disk");
+        api(HttpMethod.POST, path("/" + original + "/restore"), Map.of());
+        allow(original);
+        files.updateAiBlock(loose.getId(), false, null, null, null, false);
+        assertFalse(vaultMarks.onDisk().test(outside));
+        assertFalse(vaultMarks.onDisk().test(root.resolve(NAME)));
+    }
+
     /** A version title is stored text: only the name the file has now can be recognised in it. */
     @Test void anOldFileNameInATitleIsNotHidden() throws Exception {
         api(HttpMethod.PUT, path("/" + original + "/rename"), Map.of("name", "新名字.txt"));
         String shown = access.hideBlockedNames(project, "修改了 新名字.txt；修改了 " + NAME);
         assertFalse(shown.contains("新名字.txt"), shown);
         assertTrue(shown.contains(NAME), shown);
+    }
+
+    private void allow(long id) throws Exception { api(HttpMethod.PUT, path("/" + id + "/ai-access"), Map.of("aiBlocked", false)); }
+    private void block(long id) throws Exception { api(HttpMethod.PUT, path("/" + id + "/ai-access"), Map.of("aiBlocked", true)); }
+
+    private String saveToVault(String name) throws Exception {
+        return api(HttpMethod.POST, "/api/vault/import-file", Map.of("fileId", String.valueOf(original), "folder", "存入", "name", name))
+                .path("data").path("path").asText();
+    }
+
+    private List<String> copies(String kind) throws Exception {
+        List<String> paths = new java.util.ArrayList<>();
+        api(HttpMethod.GET, "/api/vault/copies?fileId=" + original, Map.of()).path("data").path(kind).forEach(n -> paths.add(n.path("path").asText()));
+        return paths;
+    }
+
+    /** Every way the AI gets at a note: the two tools, what goes along with each question, and the client assistant. */
+    private void assertVaultReads(String note, boolean readable) throws Exception {
+        long user = projects.findById(project).orElseThrow().getUserId();
+        ToolContext context = new ToolContext(project, "life" + project, user, null, List.of(), null, "run", null, null, null, null, null, "请看付款", null);
+        String folder = note.substring(0, note.indexOf('/'));
+        var agent = com.checkba.service.clientagent.ClientAgentDefinition.from(Map.of("folders", List.of(folder)));
+        assertEquals(readable, registry.execute("vault_read", om.writeValueAsString(Map.of("path", note)), context).output().contains(PARTY), "vault_read");
+        assertEquals(readable, knowledge.search(PARTY, 20).stream().anyMatch(e -> e.path().equals(note)), "vault_search");
+        assertEquals(readable, knowledge.contextBlock("请看青禾示例有限公司的付款", false).contains(note), "each question");
+        assertEquals(readable, clientAgents.snapshot(agent).docs().stream().anyMatch(d -> d.path().equals(note)), "client assistant");
     }
 
     private ProjectFile only(String name) {

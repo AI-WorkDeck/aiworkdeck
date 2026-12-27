@@ -10,6 +10,7 @@ import com.checkba.service.ai.memory.document.MemoryFileView;
 import com.checkba.service.ai.memory.document.MemoryOrganizationGateway;
 import com.checkba.service.ai.memory.document.MemorySpaceView;
 import com.checkba.service.ai.memory.document.RemoteMemoryOrganizationGateway;
+import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultService;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -43,11 +44,13 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
     private final RemoteMemoryOrganizationGateway remote;
     private final VaultSyncService sync;
     private final VaultService vault;
+    private final VaultAiMarks aiMarks;
 
-    public VaultMemoryGateway(RemoteMemoryOrganizationGateway remote, VaultSyncService sync, VaultService vault) {
+    public VaultMemoryGateway(RemoteMemoryOrganizationGateway remote, VaultSyncService sync, VaultService vault, VaultAiMarks aiMarks) {
         this.remote = remote;
         this.sync = sync;
         this.vault = vault;
+        this.aiMarks = aiMarks;
     }
 
     private boolean local(String spaceId) {
@@ -203,7 +206,7 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
         } catch (IOException e) {
             return null;
         }
-        if (n == null) return null;
+        if (n == null || aiMarks.current().blocks(n)) return null; // memory is what the AI reads; the note itself stays in the vault
         Matcher m = HEADING.matcher(n.content());
         String title = m.find() ? m.group(1) : memoryPath.replaceAll("\\.md$", "");
         LocalDateTime updated = LocalDateTime.ofInstant(Instant.now(), ZoneId.systemDefault());

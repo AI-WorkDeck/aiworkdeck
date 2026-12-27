@@ -13,4 +13,8 @@ public interface RememberedAiMarkRepository extends JpaRepository<RememberedAiMa
     List<RememberedAiMark> findByProjectIdAndFileUidIsNull(Long projectId);
 
     List<RememberedAiMark> findByProjectIdAndFileUidIsNotNull(Long projectId);
+
+    List<RememberedAiMark> findByFileUidIsNotNull();
+
+    boolean existsByFileUid(String fileUid);
 }

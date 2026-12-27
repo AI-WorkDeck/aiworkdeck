@@ -258,6 +258,24 @@ public class ProjectFileAccessService {
                 || !blocked.isEmpty() && blocked.contains(real(path));
     }
 
+    /** The same for every project on this computer, for a folder the lawyer picks from the disk. */
+    public Predicate<Path> aiBlockedOnDisk(ProjectStorageResolver storage) {
+        Predicate<Path> any = path -> false;
+        Set<Path> loose = new HashSet<>();
+        Set<Long> projects = new HashSet<>();
+        for (ProjectFile file : files.findAllAiBlockedCandidates()) {
+            if (canAiRead(file)) continue;
+            if (projects.add(file.getProjectId())) any = any.or(aiBlockedOnDisk(file.getProjectId(), storage));
+            // A file opened by itself stays where it is when it leaves the list, unless it was opened again since
+            String outside = file.getExternalPath();
+            if (outside != null && !outside.isBlank() && (!Boolean.TRUE.equals(file.getIsDeleted())
+                    || files.findFirstByProjectIdAndExternalPathAndIsDeletedFalse(file.getProjectId(), outside).isEmpty())) {
+                loose.add(real(Path.of(outside)));
+            }
+        }
+        return any.or(path -> !loose.isEmpty() && loose.contains(real(path)));
+    }
+
     /** {@link #aiRefusal(ProjectFile)} for a blocked file found by its path. */
     public String aiRefusalOnDisk(Long projectId, ProjectStorageResolver storage, Path path) {
         for (ProjectFile file : aiBlockedFiles(projectId)) {
@@ -271,7 +289,8 @@ public class ProjectFileAccessService {
         return aiBlockedNotice();
     }
 
-    private static Path real(Path path) {
+    /** Letter case and links resolved where the file exists. */
+    public static Path real(Path path) {
         try {
             return path.toRealPath();
         } catch (IOException missing) {

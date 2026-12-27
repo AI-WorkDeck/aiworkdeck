@@ -20,6 +20,12 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     Optional<ProjectFile> findFirstByProjectIdAndExternalPathAndIsDeletedFalse(Long projectId, String externalPath);
 
+    Optional<ProjectFile> findFirstByExternalPathAndIsDeletedFalse(String externalPath);
+
+    /** Whether the file with this uid is kept from the AI in any project; for copies that only know the uid. */
+    @Query("SELECT COUNT(f) > 0 FROM ProjectFile f WHERE f.uid = :uid AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
+    boolean isAiBlockedUid(@org.springframework.data.repository.query.Param("uid") String uid);
+
     @org.springframework.data.jpa.repository.Modifying
     @org.springframework.data.jpa.repository.Query("UPDATE ProjectFile p SET p.uid = :uid WHERE p.id = :id AND ((:previous IS NULL AND p.uid IS NULL) OR p.uid = :previous)")
     int assignCatalogUidIfUnchanged(Long id, String previous, String uid);
@@ -35,6 +41,10 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     /** Rows that carry an AI mark, recycle bin included; ProjectFileAccessService.canAiRead decides (dev-board#2801). */
     @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
     List<ProjectFile> findAiBlockedCandidates(@org.springframework.data.repository.query.Param("projectId") Long projectId);
+
+    /** The same in every project: the team vault belongs to none of them. */
+    @Query("SELECT f FROM ProjectFile f WHERE f.aiBlocked = true OR f.sensitiveMapping = true")
+    List<ProjectFile> findAllAiBlockedCandidates();
 
     @Query("SELECT DISTINCT f.projectId FROM ProjectFile f WHERE f.aiBlocked = true AND f.aiBlockedAt >= :since")
     List<Long> findProjectsMarkedSince(@org.springframework.data.repository.query.Param("since") java.time.LocalDateTime since);
