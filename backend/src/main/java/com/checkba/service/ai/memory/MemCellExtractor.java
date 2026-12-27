@@ -223,7 +223,7 @@ public class MemCellExtractor {
                     SystemMessage.from("你是一个专业的法律信息提取助手。"),
                     UserMessage.from(prompt)
             );
-            recordUsage(response, projectId, conversationId);
+            recordUsage(response, chatModelFactory.modelIdOf(model), projectId, conversationId);
 
             responseText = response.content().text();
             log.debug("LLM extraction response length: {}", responseText.length());
@@ -248,14 +248,14 @@ public class MemCellExtractor {
      * 记账失败绝不影响抽取结果。
      */
     private void recordUsage(dev.langchain4j.model.output.Response<AiMessage> response,
-                            Long projectId, String conversationId) {
+                            String modelId, Long projectId, String conversationId) {
         if (response == null || response.tokenUsage() == null) {
             return;
         }
         try {
             tokenUsageService.recordUsage(projectId,
                     com.checkba.service.ai.PlatformAiUserScope.current(),
-                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
+                    modelId, response.tokenUsage(), conversationId);
         } catch (Exception e) {
             log.warn("MemCell 抽取 token 记账失败（不影响抽取结果）: {}", LogSafe.why(e));
         }

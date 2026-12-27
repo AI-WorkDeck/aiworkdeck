@@ -180,10 +180,10 @@ public class VaultOnboardingService {
             @Override
             public String complete(Long userId, String system, String user) {
                 return PlatformAiUserScope.call(userId, () -> {
-                    var response = models.getAuxChatModel(Duration.ofSeconds(120))
-                            .generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
+                    var model = models.getAuxChatModel(Duration.ofSeconds(120));
+                    var response = model.generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
                     if (response.tokenUsage() != null) {
-                        usage.recordUsage(null, userId, models.auxModelIdInEffect(), response.tokenUsage(), "vault-onboarding");
+                        usage.recordUsage(null, userId, models.modelIdOf(model), response.tokenUsage(), "vault-onboarding");
                     }
                     return response.content() == null ? "" : String.valueOf(response.content().text());
                 });

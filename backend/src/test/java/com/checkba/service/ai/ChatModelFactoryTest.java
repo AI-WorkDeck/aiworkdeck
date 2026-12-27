@@ -1885,4 +1885,91 @@ class ChatModelFactoryTest {
         String id = assertDoesNotThrow(() -> factory.auxModelIdInEffect());
         assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(), id);
     }
+
+    private static final String CHINA_PLUS_ONLY = CHINA_MAX_ONLY.replace("qwen3.8-max", "qwen3.8-plus");
+
+    /** Runs {@code call} on the China platform against a local model endpoint; {@code whileAnswering} happens during the paid call. */
+    private String modelSentWhile(Runnable whileAnswering, java.util.concurrent.Callable<?> call) throws Exception {
+        var sent = new java.util.concurrent.atomic.AtomicReference<String>();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            sent.set(new com.fasterxml.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody()).path("model").asText());
+            whileAnswering.run();
+            byte[] bytes = ("{\"id\":\"x\",\"object\":\"chat.completion\",\"created\":1,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\","
+                    + "\"content\":\"{}\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12}}")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            when(platformAiChannel.baseUrl(anyString())).thenReturn(base);
+            call.call();
+            return sent.get();
+        } finally { server.stop(0); }
+    }
+
+    private final java.util.concurrent.atomic.AtomicInteger catalogueReads = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** A catalogue without a snapshot: every use reads it (counted). */
+    private void freshCatalogue(int status, String body) {
+        var catalogue = new PlatformModelCatalog(platformAiChannel, (method, url, key, payload) -> {
+            catalogueReads.incrementAndGet();
+            return new com.checkba.service.account.AccountTransport.Reply(status, body);
+        }, properties.getOpenRouter().getBaseUrl());
+        catalogue.retryDelayMs = 1;
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
+    }
+
+    @Test
+    @DisplayName("dev-board#2837 复核 1：发送之后目录默认变了或读不到，模型对象的 id 仍是真正发出去的那个，且不再读目录")
+    void theIdOfAModelObjectIsFixedWhenItIsBuilt() throws Exception {
+        chinaPlatform();
+        for (Runnable later : java.util.List.<Runnable>of(() -> freshCatalogue(200, CHINA_PLUS_ONLY), () -> freshCatalogue(503, "{}"))) {
+            for (java.util.function.Supplier<ChatLanguageModel> build : java.util.List.<java.util.function.Supplier<ChatLanguageModel>>of(
+                    () -> factory.getAuxChatModel(), () -> factory.getAuxChatModel(java.time.Duration.ofSeconds(5)))) {
+                freshCatalogue(200, CHINA_MAX_ONLY);
+                var model = new java.util.concurrent.atomic.AtomicReference<ChatLanguageModel>();
+                String sent = modelSentWhile(later, () -> {
+                    model.set(build.get());
+                    return model.get().generate("synthetic");
+                });
+                assertEquals("qwen3.8-max", sent);
+                int reads = catalogueReads.get();
+                assertEquals(sent, factory.modelIdOf(model.get()));
+                assertEquals(reads, catalogueReads.get(), "no catalogue read after the call");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#2837 复核 1：真实调用方（尽调结构化调用）在目录默认变了、读不到时都记真正发出去的模型，记账不再读目录")
+    void aRealCallerRecordsTheModelReallySent() throws Exception {
+        chinaPlatform();
+        for (Runnable later : java.util.List.<Runnable>of(() -> freshCatalogue(200, CHINA_PLUS_ONLY), () -> freshCatalogue(503, "{}"))) {
+            freshCatalogue(200, CHINA_MAX_ONLY);
+            TokenUsageService usage = mock(TokenUsageService.class);
+            var gateway = new com.checkba.service.dd.DdAiGateway(factory, usage, new com.fasterxml.jackson.databind.ObjectMapper());
+            var readsWhenAnswered = new java.util.concurrent.atomic.AtomicInteger();
+            String sent = modelSentWhile(() -> { later.run(); readsWhenAnswered.set(catalogueReads.get()); },
+                    () -> gateway.structured(1L, 72L, "synthetic", "synthetic"));
+            assertEquals("qwen3.8-max", sent);
+            assertEquals(readsWhenAnswered.get(), catalogueReads.get(), "no catalogue read after the call");
+            verify(usage).recordUsage(eq(1L), eq(72L), eq(sent), any(), eq("dd-workflow"));
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#2837 复核 1：自备 Key、本地 Ollama、点名的模型同样按对象记；不是本工厂交出的对象给配置的名字，不读目录")
+    void modelIdOfOnTheOtherChannels() {
+        String flash = AllowedModels.QWEN_3_7_FLASH.getModelId();
+        setDbProvider("OPENROUTER");
+        assertEquals(flash, factory.modelIdOf(factory.getAuxChatModel()));
+        String named = "anthropic/claude-sonnet-5.5";
+        assertEquals(named, factory.modelIdOf(factory.getChatModel(named)));
+        setDbProvider("OLLAMA");
+        assertEquals(factory.resolveEffectiveModelId(flash), factory.modelIdOf(factory.getAuxChatModel()));
+        assertEquals(flash, factory.modelIdOf(mock(ChatLanguageModel.class)));
+    }
 }

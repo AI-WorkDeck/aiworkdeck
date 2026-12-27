@@ -398,7 +398,7 @@ public class TabularColumnAuthoringService {
         try {
             if (r != null && r.tokenUsage() != null) {
                 tokenUsageService.recordUsageReturningId(projectId, userId,
-                        PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect), r.tokenUsage(), null);
+                        chatModelFactory.modelIdOf(model), r.tokenUsage(), null);
             }
         } catch (Exception e) {
             log.warn("{} usage record failed: {}", opName, LogSafe.why(e));

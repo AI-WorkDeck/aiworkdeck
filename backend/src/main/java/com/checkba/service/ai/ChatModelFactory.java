@@ -462,9 +462,11 @@ public class ChatModelFactory {
     }
 
     /**
-     * {@link #getAuxChatModel()} 这一刻真正发出去的模型 ID（dev-board#2837）：与发送走同一条路（平台目录换过的、
-     * 本地 Ollama 的都算），预估与记账要记它，不能记配置的辅助模型。平台目录按身份读，要在发送用的同一个
-     * {@link PlatformAiUserScope} 里调。不抛错：目录读不到时给配置的名字——记账发生在调用成功之后，不能因此丢掉结果。
+     * {@link #getAuxChatModel()} 这一刻会发出去的模型 ID（dev-board#2837）：与发送走同一条路（平台目录换过的、
+     * 本地 Ollama 的都算），<b>只用于还没建模型时的预估与展示</b>。平台目录按身份读，要在发送用的同一个
+     * {@link PlatformAiUserScope} 里调。不抛错：目录读不到时给配置的名字。
+     *
+     * <p>记账不要用它：它会再读一次目录，调用期间目录默认变了就记错模型。记账用 {@link #modelIdOf}。
      */
     public String auxModelIdInEffect() {
         String key = null;
@@ -475,6 +477,26 @@ public class ChatModelFactory {
             log.warn("Helper model in effect is unknown, using the configured one: {}", com.checkba.util.LogSafe.why(e));
             return helperModelId(key);
         }
+    }
+
+    /** 交出去的每个模型对象发的是哪个模型 id。弱引用；模型包装类都没有重写 equals，等于按对象身份。 */
+    private final Map<ChatLanguageModel, String> handedOut =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private ChatLanguageModel handOut(ChatLanguageModel model, String modelId) {
+        handedOut.put(model, modelId);
+        return model;
+    }
+
+    /**
+     * 本工厂交出的这个模型对象发出去的模型 ID（dev-board#2837）：建模型时就定下，不再读目录，也不需要身份作用域。
+     * 调用之后记账一律用它。不是本工厂交出的对象给配置的辅助模型名，同样不读目录。
+     */
+    public String modelIdOf(ChatLanguageModel model) {
+        String id = handedOut.get(model);
+        if (id != null) return id;
+        log.warn("Model id of an unknown model object requested, using the configured helper model");
+        return auxModelResolver.auxModelId();
     }
 
     /**
@@ -535,11 +557,11 @@ public class ChatModelFactory {
         long started = System.nanoTime();
         ResolvedTarget target = resolveTarget(modelId, true);
         recordModelUse(target.channel().name(), target.modelId(), false);
-        if (target.channel() == AiModelProperties.Provider.MOCK) return MockChatModel.INSTANCE;
+        if (target.channel() == AiModelProperties.Provider.MOCK) return handOut(MockChatModel.INSTANCE, target.modelId());
         if (target.channel() == AiModelProperties.Provider.OLLAMA) {
-            return DsmlSafeChatModel.of(OllamaChatModel.builder().baseUrl(resolveOllamaBaseUrl()).modelName(target.modelId())
+            return handOut(DsmlSafeChatModel.of(OllamaChatModel.builder().baseUrl(resolveOllamaBaseUrl()).modelName(target.modelId())
                     .temperature(aiModelProperties.getOllama().getTemperature()).numPredict(maxOutputTokens)
-                    .timeout(remainingTimeout(timeout, started)).maxRetries(0).build(), target.modelId());
+                    .timeout(remainingTimeout(timeout, started)).maxRetries(0).build(), target.modelId()), target.modelId());
         }
         boolean platform = target.channel() == AiModelProperties.Provider.AWD_CLOUD;
         PlatformAiKeyService.Resolved connection = platform ? platformConnection() : null;
@@ -547,12 +569,12 @@ public class ChatModelFactory {
         String baseUrl = platform ? platformBaseUrl(connection) : resolveOpenRouterBaseUrl();
         ChatLanguageModel routed = privacyRoutedChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
                 maxOutputTokens, platform && connection.bailian(), platform);
-        if (routed != null) return routed;
-        return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
+        if (routed != null) return handOut(routed, target.modelId());
+        return handOut(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
                 .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
-                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? consentGate() : null);
+                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? consentGate() : null), target.modelId());
     }
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
@@ -1186,12 +1208,12 @@ public class ChatModelFactory {
      */
     public ChatLanguageModel getChatModel(String modelId) {
         ResolvedTarget target = resolveTarget(modelId, true);
-        return switch (target.channel()) {
+        return handOut(switch (target.channel()) {
             case AWD_CLOUD -> getOrCreatePlatformModel(target.modelId());
             case OLLAMA -> getOrCreateOllamaModel(target.modelId());
             case MOCK -> MockChatModel.INSTANCE;
             default -> getOrCreateOpenRouterModel(target.modelId());
-        };
+        }, target.modelId());
     }
 
     private ChatLanguageModel getOrCreateOpenRouterModel(String modelId) {

@@ -357,7 +357,6 @@ public class DocInsightService {
     private List<Claim> extractDeep(String text, Long projectId, Long userId,
                                     List<InlineDeepReview.Issue> issues, DeepRun run) {
         long deadline = nanoTime.getAsLong() + deepBudget.totalNanos();
-        String modelId = chatModelFactory.auxModelIdInEffect();
         // 语言可能来自请求作用域（AppLanguageScope），不跟随工作线程：在这里取一次
         boolean english = LangText.isEnglish();
         List<String> chunks = DocInsightExtraction.chunks(text, props.getChunkChars(), props.getChunkOverlap());
@@ -366,7 +365,7 @@ public class DocInsightService {
         List<List<InlineDeepReview.Issue>> issuesByChunk =
                 new ArrayList<>(java.util.Collections.nCopies(total, List.<InlineDeepReview.Issue>of()));
         java.util.function.IntPredicate review = index -> reviewChunk(index, total, chunks.get(index), deadline,
-                modelId, english, projectId, userId, run, claimsByChunk, issuesByChunk);
+                english, projectId, userId, run, claimsByChunk, issuesByChunk);
         if (total > 0 && review.test(0) && total > 1) {
             java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger(1);
             java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
@@ -421,7 +420,7 @@ public class DocInsightService {
      *
      * @return true = 可以继续后面的块；false = 本轮该停了（预算耗尽或不可重试的传输失败）
      */
-    private boolean reviewChunk(int index, int total, String chunk, long deadline, String modelId, boolean english,
+    private boolean reviewChunk(int index, int total, String chunk, long deadline, boolean english,
                                 Long projectId, Long userId, DeepRun run,
                                 List<List<Claim>> claimsByChunk, List<List<InlineDeepReview.Issue>> issuesByChunk) {
         // 同一块最多发两次：原调用 + 本轮那一次自动重试（整轮共享上限，见 DEEP_MAX_RETRIES）
@@ -429,7 +428,7 @@ public class DocInsightService {
             long remaining = deadline - nanoTime.getAsLong();
             if (remaining < deepBudget.minAttemptNanos()) {
                 run.fail(DEEP_REASON_BUDGET);
-                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, false);
+                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, null, false);
                 return false;
             }
             // 留出重试预算：不留的话一个挂死的调用吃光 105 秒、一条发现都不返回
@@ -448,14 +447,14 @@ public class DocInsightService {
             }
             if (!acquired) {
                 run.fail(DEEP_REASON_BUDGET);
-                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, false);
+                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, null, false);
                 return false;
             }
             try {
             remaining = deadline - nanoTime.getAsLong();
             if (remaining < deepBudget.minAttemptNanos()) {
                 run.fail(DEEP_REASON_BUDGET);
-                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, false);
+                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, null, false);
                 return false;
             }
             attempt = run.canRetry() && remaining > deepBudget.retryReserveNanos() * 2
@@ -465,8 +464,10 @@ public class DocInsightService {
             // 再做 DNS/TLS，这些不是模型时间。分开记才能证实/排除「首轮冷启动」这个猜想，
             // 不然日志里只有一个总耗时，谁也说不清 105 秒花在哪儿（D4 现场）。
             long setup = 0L;
+            String modelId = null; // 建模型之前就失败的没有模型
             try {
                 ChatLanguageModel model = chatModelFactory.getAuxChatModel(java.time.Duration.ofNanos(attempt));
+                modelId = chatModelFactory.modelIdOf(model);
                 setup = nanoTime.getAsLong() - startedAt;
                 Response<AiMessage> response = model.generate(List.of(UserMessage.from(
                         InlineDeepReview.prompt(chunk, english))));
@@ -480,7 +481,7 @@ public class DocInsightService {
                     boolean retrying = run.tryRetry();
                     if (!retrying) run.fail(DEEP_REASON_UNPARSEABLE);
                     logDeepFailure(index, total, chunk, DEEP_REASON_UNPARSEABLE,
-                            attempt, setup, elapsed - setup, null, retrying);
+                            attempt, setup, elapsed - setup, modelId, null, retrying);
                     if (retrying) continue;
                 }
                 claimsByChunk.set(index, parsed.claims());
@@ -504,7 +505,7 @@ public class DocInsightService {
                         && deadline - nanoTime.getAsLong() >= deepBudget.minAttemptNanos() && run.tryRetry();
                 if (!retrying) run.fail(reason);
                 logDeepFailure(index, total, chunk, reason,
-                        attempt, setup, elapsed - setup, e, retrying);
+                        attempt, setup, elapsed - setup, modelId, e, retrying);
                 if (retrying) continue;
                 // Transport/account failures are not chunk-specific; do not pay for more doomed calls.
                 return false;
@@ -572,7 +573,7 @@ public class DocInsightService {
      * 「105 秒花在哪儿」永远只能猜。正文一个字都不进日志（隐私边界同 spec）。
      */
     private void logDeepFailure(int index, int total, String chunk, String reason, long budgetNanos,
-                                long setupNanos, long callNanos, Throwable e, boolean retrying) {
+                                long setupNanos, long callNanos, String modelId, Throwable e, boolean retrying) {
         Integer status = null;
         for (Throwable t = e; t != null; t = (t.getCause() == t ? null : t.getCause())) {
             if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) { status = http.code(); break; }
@@ -580,7 +581,7 @@ public class DocInsightService {
         log.warn("深入审校{}: chunk={}/{} chars={} budgetMs={} setupMs={} callMs={} reason={} status={} model={} err={}",
                 retrying ? "片段失败，自动重试一次" : "片段失败，保留已完成结果",
                 index + 1, total, chunk.length(), millis(budgetNanos), millis(setupNanos), millis(callNanos),
-                reason, status, chatModelFactory.auxModelIdInEffect(),
+                reason, status, modelId == null ? "-" : modelId,
                 e == null ? "-" : LogSafe.why(e));
     }
 
@@ -812,7 +813,6 @@ public class DocInsightService {
     private int extract(Long runId, String text, List<RawEntity> into, List<Claim> claims,
                          Long projectId, Long userId) {
         List<String> chunks = DocInsightExtraction.chunks(text, props.getChunkChars(), props.getChunkOverlap());
-        String modelId = chatModelFactory.auxModelIdInEffect();
         int failedChunks = 0;
         for (int i = 0; i < chunks.size(); i++) {
             phase(runId, LangText.of("抽取实体 ", "Extracting entities ") + (i + 1) + "/" + chunks.size());
@@ -824,7 +824,7 @@ public class DocInsightService {
                 // 单测里 mock 掉之后不会转发到真正的实现，stub 会落空
                 Response<AiMessage> response = model.generate(
                         List.of(UserMessage.from(DocInsightExtraction.prompt(chunks.get(i)))));
-                recordUsage(response, modelId, projectId, userId);
+                recordUsage(response, chatModelFactory.modelIdOf(model), projectId, userId);
                 Parsed parsed = DocInsightExtraction.parse(
                         response.content() == null ? null : response.content().text(), om);
                 if (!parsed.valid()) {

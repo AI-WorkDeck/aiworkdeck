@@ -180,6 +180,7 @@ class ExtractionRunServiceTest {
         factory = Mockito.mock(ChatModelFactory.class);
         when(factory.getAuxChatModel(any(Duration.class))).thenReturn(model);
         when(factory.auxModelIdInEffect()).thenReturn("test/model");
+        when(factory.modelIdOf(any())).thenReturn("test/model");
         when(factory.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
         when(factory.platformContextBudget(any(), anyInt(), anyDouble())).thenAnswer(inv -> inv.getArgument(1));
         tokenUsageService = Mockito.mock(TokenUsageService.class);
@@ -655,6 +656,13 @@ class ExtractionRunServiceTest {
     void modelIdAndPriceAreReadAsThePayer() throws Exception {
         when(factory.auxModelIdInEffect()).thenAnswer(inv ->
                 Long.valueOf(USER).equals(com.checkba.service.ai.PlatformAiUserScope.current()) ? "qwen3.8-max" : "no-identity");
+        // the id belongs to the model object: it says who the model was built for
+        java.util.concurrent.atomic.AtomicReference<Long> builtFor = new java.util.concurrent.atomic.AtomicReference<>();
+        when(factory.getAuxChatModel(any(Duration.class))).thenAnswer(inv -> {
+            builtFor.set(com.checkba.service.ai.PlatformAiUserScope.current());
+            return model;
+        });
+        when(factory.modelIdOf(model)).thenAnswer(inv -> Long.valueOf(USER).equals(builtFor.get()) ? "qwen3.8-max" : "no-identity");
         List<String> priced = java.util.Collections.synchronizedList(new ArrayList<>());
         service.shutdown();
         service = newService(runs, cells, new ExtractionCostService(tokenUsageService, tokenUsages, usages) {
@@ -1040,6 +1048,60 @@ class ExtractionRunServiceTest {
         assertNull(runs.findById("01TABLECOSTOLDCNY00000000B").orElseThrow().getSettledCents());
         assertEquals("billed_separately", total.get("ocr"));
         assertEquals("billed_separately", ((Map<String, Object>) run.get("cost")).get("ocr"));
+    }
+
+    /** A finished run that made paid calls: its usage row has no cost yet. */
+    private ExtractionRun paidRun(String id, String table, BigDecimal estimate) {
+        ExtractionRun r = finishedRun(id, table, "USD", estimate, null);
+        r.setCalls(3);
+        TokenUsage u = new TokenUsage();
+        u.setProjectId(PROJECT);
+        u.setUserId(USER);
+        u.setModel("m");
+        u.setPromptTokens(1);
+        u.setCompletionTokens(1);
+        u.setTotalTokens(2);
+        u.setCostSource("platform");
+        u.setCreatedAt(LocalDateTime.now());
+        com.checkba.model.entity.ExtractionRunUsage link = new com.checkba.model.entity.ExtractionRunUsage();
+        link.setRunId(id);
+        link.setTokenUsageId(tokenUsages.save(u).getId());
+        usages.save(link);
+        return runs.save(r);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> tableCostOf(ExtractionRun current) {
+        return (Map<String, Object>) ((Map<String, Object>) service.status(PLUGIN, PROJECT, current.getId()).get("run")).get("tableCost");
+    }
+
+    @Test
+    @DisplayName("dev-board#2837：有过付费调用、结算与预估都未知的运行不当 0——合计为 null 并报出几次；没有调用的运行仍是 0")
+    void tableCostIsUnknownWhenAPaidRunHasNoAmount() {
+        String old = table();
+        paidRun("01UNKNOWNOLDRUN0000000000A", old, null);
+        ExtractionRun known = finishedRun("01UNKNOWNOLDCURRENT000000B", old, "USD", null, new BigDecimal("2"));
+        Map<String, Object> total = tableCostOf(known);
+        assertTrue(total.containsKey("cents"));
+        assertNull(total.get("cents"), "an unknown earlier run is not 0: " + total);
+        assertEquals(1, total.get("unknownRuns"));
+        assertEquals(2, total.get("runs"));
+
+        String now = table();
+        finishedRun("01UNKNOWNNOWOLD0000000000C", now, "USD", null, new BigDecimal("2"));
+        total = tableCostOf(paidRun("01UNKNOWNNOWCURRENT000000D", now, null));
+        assertNull(total.get("cents"), "the current run is unknown: " + total);
+        assertEquals(1, total.get("unknownRuns"));
+
+        String estimated = table();
+        total = tableCostOf(paidRun("01UNKNOWNESTIMATED0000000E", estimated, new BigDecimal("5")));
+        assertEquals(5.0, ((Number) total.get("cents")).doubleValue(), 1e-6);
+        assertEquals(0, total.get("unknownRuns"));
+
+        String noCalls = table();
+        total = tableCostOf(finishedRun("01UNKNOWNNOCALLS000000000F", noCalls, "USD", null, null));
+        assertEquals(0.0, ((Number) total.get("cents")).doubleValue(), 1e-6);
+        assertEquals(0, total.get("unknownRuns"));
     }
 
     @Test

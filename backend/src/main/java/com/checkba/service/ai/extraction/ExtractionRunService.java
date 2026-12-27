@@ -611,7 +611,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             run.setCellsTotal(cellsTotal);
             run.setCreatedAt(now);
             run.setUpdatedAt(now);
-            run.setModelId(modelIdFor(userId));
+            run.setModelId(chatModelFactory.modelIdOf(model));
             ExtractionCostService.Rate rate = costService.rate();
             run.setChannel(rate.channel());
             run.setCurrency(rate.currency());
@@ -859,7 +859,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         return max;
     }
 
-    /** {@link #modelFor} 真正发给哪个模型：平台目录按身份读，要在同一个身份里取（dev-board#2837）。 */
+    /** 还没建模型时的预估用：{@link #modelFor} 会发给哪个模型，平台目录按身份读，要在同一个身份里取（dev-board#2837）。记账用 modelIdOf。 */
     private String modelIdFor(Long userId) {
         return PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect);
     }
@@ -2182,7 +2182,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         RunCtx ctx = new RunCtx(r, cols);
         ctx.rate = costService.rate();
         ctx.model = modelFor(userId);
-        r.setModelId(modelIdFor(userId));
+        r.setModelId(chatModelFactory.modelIdOf(ctx.model));
         ctx.playbooksByCol.putAll(loadPlaybooks(r.getProjectId(), userId, cols, r.getLanguage()));
         for (var entry : savedPlaybookHashes.entrySet()) {
             var current = ctx.playbooksByCol.get(entry.getKey());
@@ -2456,12 +2456,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     /**
      * 这张表所有运行合计花了多少（同一币种；每次运行按已结算金额，没结算的按预估）。只重读了一份扫描件这类
      * 没有调用 AI 的运行花费是 0，界面用这个合计就不会把表的花费显示成 0（film #5 / #11）。
+     * 有过调用、结算与预估却都未知的运行不当 0：计入 unknownRuns，cents 为 null（dev-board#2837）。
      */
     private Map<String, Object> tableCost(ExtractionRun current, BigDecimal currentSettled, String currency) {
         BigDecimal sum = BigDecimal.ZERO;
         boolean allSettled = true;
         int counted = 0;
         int excluded = 0;
+        int unknown = 0;
         ExtractionCostService.Rate now = null;
         for (ExtractionRun r : runs.findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(current.getPluginId(),
                 current.getProjectId(), current.getTableRef())) {
@@ -2494,11 +2496,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             else {
                 allSettled = false;
                 if (est != null) sum = sum.add(est);
+                else if ((isCurrent ? current : r).getCalls() > 0) unknown++;
             }
             counted++;
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("cents", cents(sum));
+        m.put("cents", unknown > 0 ? null : cents(sum));
+        m.put("unknownRuns", unknown);
         m.put("settled", allSettled);
         m.put("currency", currency);
         m.put("runs", counted);
@@ -2759,7 +2763,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         try {
             if (r != null && r.tokenUsage() != null) {
-                tokenUsageService.recordUsageReturningId(projectId, userId, modelIdFor(userId), r.tokenUsage(), null);
+                tokenUsageService.recordUsageReturningId(projectId, userId, chatModelFactory.modelIdOf(model), r.tokenUsage(), null);
             }
         } catch (Exception e) {
             log.warn("parseDrl usage record failed: {}", LogSafe.why(e));
