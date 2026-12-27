@@ -30,7 +30,7 @@
         </view>
         <view class="actions">
           <button v-if="editable" :disabled="busy" @tap="addItem(null)">{{ $t('ddWorkflow.addItem') }}</button>
-          <button v-if="editable" :disabled="busy || (!missingExamples.length && !exampleBatch)" @tap="generateMissingExamples">{{ $t(exampleBatch ? 'ddWorkflow.resumeExamples' : 'ddWorkflow.completeExamples') }}</button>
+          <button v-if="canGenerateExamples" :disabled="busy || (!missingExamples.length && !exampleBatch)" @tap="generateMissingExamples">{{ $t(exampleBatch ? 'ddWorkflow.resumeExamples' : 'ddWorkflow.completeExamples') }}</button>
           <button v-if="canWrite" :disabled="busy || !hasMaterials" @tap="syncMaterials">{{ $t('ddWorkflow.importMaterials') }}</button>
           <button v-if="canWrite" :disabled="busy || !counts.APPROVED" @tap="createReport">{{ $t('ddWorkflow.draftReport') }}</button>
         </view>
@@ -58,8 +58,8 @@
             <button v-if="selected.parentId" :disabled="busy" @tap="outdent">{{ $t('ddWorkflow.outdent') }}</button>
             <button :disabled="busy" @tap="deleteItem">{{ $t('ddWorkflow.deleteItem') }}</button>
           </view>
-          <view v-if="!selectedIsCategory" class="detail-section">
-            <view class="detail-heading"><text>{{ $t('ddWorkflow.example') }}</text><button v-if="editable" :disabled="busy || itemDirty" @tap="generateExample">{{ $t(selected.exampleFileId ? 'ddWorkflow.regenerateExample' : 'ddWorkflow.generateExample') }}</button></view>
+          <view v-if="!selectedIsCategory && (referenceImagesAvailable || selected.exampleFileId)" class="detail-section">
+            <view class="detail-heading"><text>{{ $t('ddWorkflow.example') }}</text><button v-if="canGenerateExamples" :disabled="busy || itemDirty" @tap="generateExample">{{ $t(selected.exampleFileId ? 'ddWorkflow.regenerateExample' : 'ddWorkflow.generateExample') }}</button></view>
             <text class="muted explanatory">{{ $t('ddWorkflow.exampleHint') }}</text>
             <image v-if="selected.exampleFileId" class="example-image" :src="exampleUrl" mode="widthFix" @error="exampleError = true" />
             <text v-if="exampleError" class="error">{{ $t('ddWorkflow.exampleLoadFailed') }}</text>
@@ -121,9 +121,10 @@ export default {
   name: 'DdRequestEditor', components: { DdClientChecklist },
   props: { requestId: { type: [String, Number], required: true }, projectId: { type: [String, Number], required: true }, clientView: Boolean, focusItemId: { type: [String, Number], default: null }, canWrite: { type: Boolean, default: true }, remoteSignal: { type: String, default: null } },
   emits: ['changed', 'deleted', 'invite-client', 'reload-files', 'open-file'],
-  data: () => ({ request: null, requestName: '', items: [], submissions: {}, selectedId: null, itemTitle: '', itemDescription: '', filter: 'ALL', search: '', loading: false, busy: false, busyLabel: '', error: '', notice: '', elapsed: 0, fetchSeq: 0, deleted: false, aiReviewEnabled: true, reviewReason: '', comments: [], commentText: '', commentsLoading: false, history: [], historyVisible: false, historyLoading: false, exampleError: false, pendingJob: null, exampleBatch: null }),
+  data: () => ({ request: null, requestName: '', items: [], submissions: {}, selectedId: null, itemTitle: '', itemDescription: '', filter: 'ALL', search: '', loading: false, busy: false, busyLabel: '', error: '', notice: '', elapsed: 0, fetchSeq: 0, deleted: false, aiReviewEnabled: true, reviewReason: '', comments: [], commentText: '', commentsLoading: false, history: [], historyVisible: false, historyLoading: false, exampleError: false, referenceImagesAvailable: true, pendingJob: null, exampleBatch: null }),
   computed: {
     editable() { return !this.clientView && this.canWrite && this.request?.status === 'DRAFT' },
+    canGenerateExamples() { return this.editable && this.referenceImagesAvailable },
     canReview() { return !this.clientView && this.canWrite && !!this.request && !['ARCHIVED', 'COMPLETED'].includes(this.request.status) },
     selected() { return this.items.find(item => String(item.id) === String(this.selectedId)) || null },
     missingExamples() { return this.items.filter(item => !this.items.some(child => String(child.parentId) === String(item.id)) && !item.exampleFileId) },
@@ -162,6 +163,7 @@ export default {
         if (seq !== this.fetchSeq) return false
         const data = response.data || response
         this.request = data.request; this.items = data.items || []; this.submissions = data.submissionsByItem || {}
+        this.referenceImagesAvailable = data.referenceImagesAvailable !== false
         this.requestName = this.request.name
         this.aiReviewEnabled = this.request.aiReviewEnabled !== false
         const item = this.items.find(item => String(item.id) === String(this.selectedId || this.focusItemId)) || this.items[0]
@@ -229,7 +231,7 @@ export default {
     },
     async resumeJob() { if (!this.pendingJob || this.busy) return; if (this.pendingJob.kind === 'example-batch') return this.generateMissingExamples(); const { job, kind, itemId, attempt } = this.pendingJob; await this.run('processing', () => this.performJob(job, kind, itemId, attempt)) },
     async generateMissingExamples() {
-      if (!this.editable || this.busy || (this.itemDirty && !await this.saveItem())) return
+      if (!this.canGenerateExamples || this.busy || (this.itemDirty && !await this.saveItem())) return
       if (this.pendingJob && this.pendingJob.kind !== 'example-batch') return this.resumeJob()
       if (!this.exampleBatch) this.exampleBatch = { items: this.missingExamples.map(item => ({ id: item.id, title: item.title })), index: 0 }
       if (!this.exampleBatch.items.length) { this.exampleBatch = null; return }
@@ -256,7 +258,7 @@ export default {
         this.exampleBatch = null
       })
     },
-    async generateExample() { if (this.pendingJob) return this.resumeJob(); if (!this.editable || this.itemDirty) return; const id = this.selected.id; await this.run('generatingExample', async () => this.performJob(await generateDdExample(id, this.projectId), 'example', id)) },
+    async generateExample() { if (this.pendingJob) return this.resumeJob(); if (!this.canGenerateExamples || this.itemDirty) return; const id = this.selected.id; await this.run('generatingExample', async () => this.performJob(await generateDdExample(id, this.projectId), 'example', id)) },
     async retryVerification() { if (this.pendingJob) return this.resumeJob(); if (!this.canReview || !this.submission) return; const id = this.selected.id; await this.run('verifying', async () => this.performJob(await retryDdVerification(id, this.submission.id, this.projectId), 'verify', id)) },
     async review(status) {
       if (!this.canReview || !this.selected || (status === 'REJECTED' && !this.reviewReason.trim())) return

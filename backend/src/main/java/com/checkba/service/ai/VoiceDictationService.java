@@ -150,7 +150,7 @@ public class VoiceDictationService {
             throw new IllegalArgumentException("Invalid capture dictation budget");
         if (userId == null || platformAiChannel.usesMachineKey(userId) || usageAccountant == null)
             throw new IllegalStateException(LangText.of("采集预读需要账户平台通道", "Capture preview needs an account platform channel"));
-        return transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true);
+        return ConsentExemption.call(() -> transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true));
     }
 
     private SampleDictation transcribeBounded(Long userId, String audioBase64, String format, long durationMs,
@@ -256,7 +256,7 @@ public class VoiceDictationService {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (onOpenRouter(resolved, baseUrl)) OpenRouterStandardPrices.logRefusal(effectiveModel, response.statusCode(), response.body());
             // Refused because of the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
-            if (priceCap != null && OpenRouterStandardPrices.refusedForPrice(response.statusCode(), response.body())) {
+            if (OpenRouterStandardPrices.mayResend(effectiveModel, priceCap, response.statusCode(), response.body())) {
                 OpenRouterStandardPrices.Price newCap = standardPrices.afterRefusal(effectiveModel, priceCap);
                 requireConsent(userId);
                 capDropped = newCap == null;
@@ -397,7 +397,9 @@ public class VoiceDictationService {
     }
 
     private void requireConsent(Long userId) {
-        if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+        if (crossBorderConsent == null) return;
+        if (platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+        else if (platformAiChannel.usesUserKey(userId)) crossBorderConsent.requireForUserCall(userId, ConsentExemption.active());
     }
 
 }

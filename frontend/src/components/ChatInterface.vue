@@ -1098,6 +1098,7 @@ import AgentInbox from './AgentInbox.vue'
 import NowDoingStrip from './AgentMessage/NowDoingStrip.vue'
 import { useAgentStream } from '@/composables/useAgentStream.js'
 import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
@@ -3908,6 +3909,7 @@ export default {
             let body = null
             try { body = await response.json() } catch (e) { /* 读不出来按状态码判 */ }
             view = undoResultView(response.status, body, t)
+            if (view.state === 'done' || body?.status === 'partial') announceAiChangesWithdrawn()
           } catch (e) {
             view = { state: 'idle', message: t('chat.undoRunFailed', { error: e.message || String(e) }) }
           }

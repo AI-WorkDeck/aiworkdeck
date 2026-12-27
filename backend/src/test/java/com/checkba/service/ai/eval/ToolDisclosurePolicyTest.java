@@ -680,6 +680,12 @@ class ToolDisclosurePolicyTest {
         categories.put("Annotate the second paragraph", "revision");
         categories.put("Add a comment on the penalty clause", "revision");
         categories.put("What deadlines do I have this week?", "task");
+        categories.put("接下来一周，我有哪些要盯的日期？", "task");
+        categories.put("这几天往后一周，这个案子有什么要办的？", "task");
+        categories.put("下周我要盯哪些日期？", "task");
+        categories.put("未来七天有什么要办的？", "task");
+        categories.put("What do I need to watch in the coming week?", "task");
+        categories.put("What is on in the next 7 days?", "task");
         categories.put("Set up a reminder for next Wednesday", "task");
         categories.put("When does the appeal period end?", "task");
         categories.put("Put the hearing on my calendar", "task");

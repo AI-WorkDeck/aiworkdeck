@@ -221,8 +221,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 为了发布行业层面的趋势报告（例如「本月合同审查类事务占比上升」），应用会给每个 AI 会话打一个粗粒度的类型标签（11 类枚举：公司治理、资本市场证券、并购交易、争议解决、合同审查起草、合规监管、知识产权、劳动人事、破产重整、其他法律事务、非法律事务）：
 
 - 命中 skill 时直接取 skill 声明的类别，不读取任何内容；
-- 未命中时由本机配置的 AI 模型对会话首条消息做一次分类，**只保留标签**，消息原文不落库、不上传；
-- 「分享匿名使用统计」关闭时，分类完全不运行。
+- 未命中 skill 的会话不打标签，**不会为此调用 AI 模型**，也不产生额外费用。
 
 ## 八、可选的明细分享（默认关闭）
 
@@ -380,7 +379,7 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 
 **What usage statistics never collect:** document and contract content, AI conversation text, file names and paths, project/client names, conversation summaries and extracted entities, credentials. This is enforced structurally by an attribute whitelist in the collection layer, locked by automated tests. This covers the statistics channel only; platform services you invoke send what that call requires to the vendor, per Part 1.
 
-**What is shared by default (one switch to turn off):** one aggregated record per day to aiworkdeck.com containing a random install UUID (unrelated to device or identity), app version and OS platform, daily counts of feature usage, model/provider/skill distribution as enum counts, a coarse legal-matter-type distribution (11 fixed categories; derived from skill category or a local AI classification of which only the label is kept), and token totals.
+**What is shared by default (one switch to turn off):** one aggregated record per day to aiworkdeck.com containing a random install UUID (unrelated to device or identity), app version and OS platform, daily counts of feature usage, model/provider/skill distribution as enum counts, a coarse legal-matter-type distribution (11 fixed categories; taken only from the category of the skill used — no AI model is called for this, and conversations without a skill get no label), and token totals.
 
 **Optional detail sharing (off by default):** de-identified action-level events (enum action names, durations, outcomes) with one-way hashed session keys.
 
