@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'Tahmini yapay zeka kullanımı: yaklaşık {amount}, gerçek kullanıma göre ücretlendirilir.',
   obCostUnder: 'Tahmini yapay zeka kullanımı: {amount} altında, gerçek kullanıma göre ücretlendirilir.',
   obCostFree: 'Bu bilgisayardaki yapay zeka modeli kullanılır; ücret alınmaz.',
+  obCostUnknown: 'Maliyet şu anda tahmin edilemiyor; ücret gerçek kullanıma göre alınır.',
   obStart: 'Düzenlemeyi başlat',
   obChooseAnother: 'Başka klasör seç',
   obNothingTitle: 'Bu klasörde düzenlenecek bir şey yok',

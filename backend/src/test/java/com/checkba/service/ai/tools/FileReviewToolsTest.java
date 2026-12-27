@@ -113,7 +113,7 @@ class FileReviewToolsTest {
             if (f.getId() == 15L) throw new IOException(new org.apache.tika.exception.EncryptedDocumentException("locked"));
             return texts.get(f.getId());
         });
-        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.modelIdOf(any())).thenReturn("aux");
         return texts;
     }
 
@@ -307,7 +307,7 @@ class FileReviewToolsTest {
             if (f.getId() == 22L) Thread.sleep(5_000);
             return "第1条 双方应保密。";
         });
-        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.modelIdOf(any())).thenReturn("aux");
         when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
         ProjectContextHolder.setProjectId("7");
         tools.readBudgetMs = 300;
@@ -352,7 +352,7 @@ class FileReviewToolsTest {
         for (long i = 1; i <= FileReviewTools.PACK_FILES + 1; i++) rows.add(row(i, "合同" + i + ".docx", null, false));
         when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
         when(extractor.extractText(any())).thenReturn("第1条 控制权变更须经同意。");
-        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.modelIdOf(any())).thenReturn("aux");
         CountDownLatch interruptSeen = new CountDownLatch(1);
         CountDownLatch firstPackDone = new CountDownLatch(1);
         AtomicReference<Thread> judging = new AtomicReference<>();
@@ -436,7 +436,7 @@ class FileReviewToolsTest {
                 new Object[]{32L, null, false, "合同.awd-recovery"}, new Object[]{33L, null, false, "脱敏映射表.xlsx"}));
         List<Long> extracted = new java.util.concurrent.CopyOnWriteArrayList<>();
         when(extractor.extractText(any())).thenAnswer(inv -> { ProjectFile f = inv.getArgument(0); extracted.add(f.getId()); return "第3条 控制权变更"; });
-        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.modelIdOf(any())).thenReturn("aux");
         when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
         ProjectContextHolder.setProjectId("7");
         com.checkba.service.ai.FileReadLedger.arm("conv-r162");
@@ -460,7 +460,7 @@ class FileReviewToolsTest {
         when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
         when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of());
         when(extractor.extractText(any())).thenReturn("第3条 控制权变更");
-        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.modelIdOf(any())).thenReturn("aux");
         java.util.concurrent.atomic.AtomicInteger judged = new java.util.concurrent.atomic.AtomicInteger();
         ChatLanguageModel inner = judge(new AtomicBoolean(false), new ArrayList<>());
         when(models.getAuxChatModel(any(Duration.class))).thenReturn(new ChatLanguageModel() {
@@ -499,7 +499,7 @@ class FileReviewToolsTest {
         when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
         when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of());
         when(extractor.extractText(any())).thenReturn("第3条 控制权变更");
-        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.modelIdOf(any())).thenReturn("aux");
         java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger max = new java.util.concurrent.atomic.AtomicInteger();
         ChatLanguageModel inner = judge(new AtomicBoolean(false), new ArrayList<>());

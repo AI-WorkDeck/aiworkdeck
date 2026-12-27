@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'AI の想定使用量:約 {amount}(実際の使用分のみ課金されます)',
   obCostUnder: 'AI の想定使用量:{amount} 未満(実際の使用分のみ課金されます)',
   obCostFree: 'このコンピューター上の AI モデルを使用するため、料金はかかりません。',
+  obCostUnknown: '現在、費用を見積もれません。実際の使用分のみ課金されます。',
   obStart: '整理を開始',
   obChooseAnother: '別のフォルダを選択',
   obNothingTitle: 'このフォルダには整理できる資料がありません',

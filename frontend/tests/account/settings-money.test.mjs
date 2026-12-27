@@ -37,12 +37,14 @@ const page = (site, data) => ({
   walletData: { loaded: true, available: true, balanceCents: 2000, subscription: data.subscription || null }, prices: { services: [], offers: {} }, ...data,
 })
 const computed = { ...member('isCnSite'), ...member('walletCurrencySymbol'), ...member('walletBalanceText'), ...member('subscription'), ...member('pro'), ...member('proContents') }
+/** Vue's own output only: a tag becomes a space, a comment nothing */
+const textOf = (html) => html.split('<').map((part, i) => (i === 0 ? part : (part.startsWith('!--') ? '' : ' ') + part.slice(part.indexOf('>') + 1))).join('')
 async function show(site, all, data = {}) {
   const app = Vue.createSSRApp({ ssrRender, data: () => page(site, data), computed, methods: { ...member('subscriptionAmount'), formatUsageTime: (v) => v, tierDisplayName: (t) => t.key } })
   app.component('SettingsSection', { props: ['title', 'description'], render() { return Vue.h('section', [this.title, '|', this.description, '|', this.$slots.default?.()]) } })
   app.config.globalProperties.$t = words(all)
   app.config.warnHandler = () => {}
-  return (await SSR.renderToString(app)).replace(/<!--.*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/[\u2066\u2069]/g, '').replace(/\s+/g, ' ')
+  return textOf(await SSR.renderToString(app)).replace(/[\u2066\u2069]/g, '').replace(/\s+/g, ' ')
 }
 const offer = (over = {}) => ({ active: false, introOffer: { eligible: true, priceCents: 990, standardPriceCents: 14900, totalMonths: 3, ...over } })
 const CN = { services: [], offers: { monthlyLimitCents: 74500, weeklyLimitCents: 20000, cloudStorageBytes: 3221225472 } }

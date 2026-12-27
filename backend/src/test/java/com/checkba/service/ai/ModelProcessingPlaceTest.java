@@ -59,6 +59,8 @@ class ModelProcessingPlaceTest {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         when(channel.isBailian()).thenReturn(true);
         when(channel.usesMachineKey(any())).thenReturn(true);
+        when(channel.usesMachineKey(7L)).thenReturn(false);   // 7：云端用户，从没被问过
+        when(channel.usesUserKey(7L)).thenReturn(true);
         when(channel.availableFor(any())).thenReturn(true);
         when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("awdai_synthetic", "fp", null, "bailian", base, "stay-max"));
         when(channel.baseUrl(anyString())).thenReturn(base);
@@ -118,6 +120,14 @@ class ModelProcessingPlaceTest {
     }
 
     @Test
+    @DisplayName("云端还问不了人的功能照常运行，但只用留在内地的模型")
+    void cloudWorkThatCannotAskStaysInTheMainland() {
+        listed("stay-max", "stay-text");
+        assertEquals("stay-max", ConsentExemption.call(() -> factory.unattendedReplacement(7L, "leave-pro")).id());
+        assertNull(ConsentExemption.call(() -> factory.unattendedReplacement(7L, "stay-text")));
+    }
+
+    @Test
     @DisplayName("留在内地的不问；当面选可能离开的要问；自动选择只用留在内地的")
     void onlyModelsThatMayLeaveAsk() {
         listed("stay-max", "stay-text");
@@ -147,6 +157,15 @@ class ModelProcessingPlaceTest {
         consent.record();
         assertEquals("leave-pro", factory.resolveEffectiveModelId("leave-pro"));
         assertNull(factory.unattendedReplacement(1L, "leave-pro"));
+    }
+
+    @Test
+    @DisplayName("名单上已经没有的型号：没有同意也不换，留给交办的「模型已不可用」暂停")
+    void aWithdrawnModelIsLeftToThePauseOfTheStandingTask() {
+        listed("stay-text");   // the default (stay-max) may leave, so a replacement would be named
+        assertNull(factory.unattendedReplacement(1L, AllowedModels.QWEN_3_7_FLASH.getModelId()));
+        assertNull(factory.unattendedReplacement(1L, "gone-pro"));
+        assertEquals("Name stay-text", factory.unattendedReplacement(1L, null).name());
     }
 
     @Test

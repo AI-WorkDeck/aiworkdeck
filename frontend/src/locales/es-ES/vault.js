@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'Uso estimado de IA: unos {amount}, cobrado según el consumo real.',
   obCostUnder: 'Uso estimado de IA: menos de {amount}, cobrado según el consumo real.',
   obCostFree: 'Usa el modelo de IA de este ordenador; no se cobra nada.',
+  obCostUnknown: 'No se puede estimar el coste en este momento; se cobra según el consumo real.',
   obStart: 'Empezar a organizar',
   obChooseAnother: 'Elegir otra carpeta',
   obNothingTitle: 'No hay nada que organizar en esta carpeta',

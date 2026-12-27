@@ -10,7 +10,10 @@
   <div class="awd-consent-card" :class="{ 'is-bare': bare }" role="group" :aria-label="$t('onboarding.unlock.consentCardTitle')">
     <div class="awd-consent-title">{{ modelName && mainlandModel ? $t('chat.modelConsentTitle', { name: modelName }) : $t('onboarding.unlock.consentCardTitle') }}</div>
     <div class="awd-consent-label">{{ mainlandModel ? $t('chat.modelConsentText') : $t(key('crossBorderLabel')) }}</div>
-    <div v-if="noticeOpen" class="awd-consent-notice">{{ $t(key('crossBorderNoticeBody')) }}</div>
+    <div v-if="noticeOpen" class="awd-consent-notice">
+      {{ $t(key('crossBorderNoticeBody')) }}
+      <component :is="'button'" v-if="currentSite !== 'intl'" type="button" class="awd-consent-link" @click="openModelList">{{ $t('onboarding.unlock.modelListLink') }}</component>
+    </div>
     <div class="awd-consent-actions">
       <!-- component :is 'button'：uni-h5 会把模板里的 <button> 换成自带样式的 uni-button -->
       <component :is="'button'" type="button" class="awd-btn awd-consent-accept" :class="offersMainland ? 'is-equal' : 'awd-btn-primary'" :disabled="busy" @click="accept">
@@ -31,6 +34,8 @@
 
 <script>
 import { getCrossBorderConsent, acceptCrossBorderConsent } from '@/services/api.js'
+import { siteBaseUrl } from '@/utils/siteLinks.js'
+import { openExternalUrl } from '@/utils/externalLink.js'
 
 export default {
   name: 'CrossBorderConsentCard',
@@ -66,6 +71,9 @@ export default {
   methods: {
     key(name) {
       return `onboarding.unlock.${name}${this.currentSite === 'intl' ? '' : 'Domestic'}`
+    },
+    openModelList() {
+      openExternalUrl(siteBaseUrl() + '/legal/ai-models')
     },
     async accept() {
       if (this.busy) return

@@ -27,7 +27,8 @@ public class PlatformModelCatalog {
     private final Map<String, Snapshot> cache = new ConcurrentHashMap<>();
     long retryDelayMs = 500;
     java.util.function.LongSupplier clock = System::currentTimeMillis;
-    private record Snapshot(long expiresAt, Catalog catalog) {}
+    /** @param stale kept because a refresh failed: good enough to run on, not to decide that a model is gone */
+    private record Snapshot(long expiresAt, Catalog catalog, boolean stale) {}
     /**
      * @param note hint key from the gateway (e.g. long_files); the clients hold the wording and skip keys they do not know
      * @param priceKnown false: the model has no approved-host list. The two prices are then only OpenRouter's list price, often
@@ -58,17 +59,19 @@ public class PlatformModelCatalog {
      *                       outside the menu; everything else, and everything on an older website, may leave
      * @param helperModels   China site: not in the menu, but served when called by name (sorting of captures, review of
      *                       automatic writing, dictation); empty on an older website
+     * @param unreadable   gateway rows we had to drop: their ids, "" for a row without one (dev-board#2817)
      */
     public record Catalog(String provider, String currency, String defaultModel,
-                          double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels, List<Model> helperModels) {
+                          double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels, List<Model> helperModels,
+                          Set<String> unreadable) {
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels) {
-            this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, mainlandModels, List.of());
+            this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, mainlandModels, List.of(), Set.of());
         }
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden) {
             this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, Set.of());
         }
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models) {
-            this(provider, currency, defaultModel, marginMultiplier, models, 0);
+            this(provider, currency, defaultModel, marginMultiplier, models, 0, Set.of());
         }
     }
 
@@ -103,29 +106,26 @@ public class PlatformModelCatalog {
 
     public Catalog current() {
         PlatformAiKeyService.Resolved connection = channel.connection();
-        String base = connection.bailian() ? connection.baseUrl() : openRouterBase;
-        String key = base + ":" + connection.fingerprint();
+        String key = key(connection);
         Snapshot previous = cache.get(key);
         if (previous != null && previous.expiresAt() > clock.getAsLong()) return previous.catalog();
-        AccountTransport.Reply reply = fetch(base, connection);
+        AccountTransport.Reply reply = fetch(connection);
         if (reply.status() == 401 || reply.status() == 403) {
             // key 已被吊销/重发：走现有的作废通知，再取一次 key 重拉
             channel.onKeyRejected(PlatformAiUserScope.current(), connection.fingerprint());
             connection = channel.connection();
-            base = connection.bailian() ? connection.baseUrl() : openRouterBase;
-            key = base + ":" + connection.fingerprint();
+            key = key(connection);
             previous = cache.get(key);
-            reply = fetch(base, connection);
+            reply = fetch(connection);
         }
         if (reply.networkFailure() || reply.status() != 200) {
             if (previous != null) {
                 log.warn("Model catalogue refresh failed (status={}), serving stale snapshot", reply.status());
                 // A failed refresh must not make every subsequent file repeat the same network wait.
-                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
+                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog(), true));
                 return previous.catalog();
             }
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("模型目录暂时不可用，请稍后重试", "The model catalogue is temporarily unavailable. Retry shortly"));
+            throw notReadable();
         }
         Catalog catalog;
         try { catalog = parse(reply.body(), connection.bailian(), connection.defaultModel()); }
@@ -133,19 +133,29 @@ public class PlatformModelCatalog {
             if (previous != null) {
                 log.warn("Model catalogue response unparseable, serving stale snapshot");
                 // A failed refresh must not make every subsequent file repeat the same network wait.
-                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
+                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog(), true));
                 return previous.catalog();
             }
             throw new AccountException(AccountException.Kind.MALFORMED,
                     LangText.of("模型目录数据不完整，请稍后重试", "The model catalogue is incomplete. Retry shortly"));
         }
         if (cache.size() >= 256) cache.clear();
-        cache.put(key, new Snapshot(clock.getAsLong() + 60_000, catalog));
+        cache.put(key, new Snapshot(clock.getAsLong() + 60_000, catalog, false));
         return catalog;
     }
 
+    private String base(PlatformAiKeyService.Resolved connection) {
+        return connection.bailian() ? connection.baseUrl() : openRouterBase;
+    }
+
+    /** Cache key of an account's catalogue: endpoint and credential. */
+    private String key(PlatformAiKeyService.Resolved connection) {
+        return base(connection) + ":" + connection.fingerprint();
+    }
+
     /** 拉一次目录；网络失败或非 200（401/403 除外，交给调用方换 key）时退避后重试一次。 */
-    private AccountTransport.Reply fetch(String base, PlatformAiKeyService.Resolved connection) {
+    private AccountTransport.Reply fetch(PlatformAiKeyService.Resolved connection) {
+        String base = base(connection);
         AccountTransport.Reply reply = transport.send("GET", base + "/models", connection.apiKey(), null);
         if (reply.status() == 200 || reply.status() == 401 || reply.status() == 403) return reply;
         log.warn("Model catalogue fetch failed (status={}), retrying once", reply.status());
@@ -162,12 +172,17 @@ public class PlatformModelCatalog {
         if (!(raw instanceof List<?> items)) throw new IllegalArgumentException("models");
         List<Model> models = new ArrayList<>();
         int regionHidden = 0;
+        Set<String> unreadable = new HashSet<>();
         for (Object item : items) {
-            if (!(item instanceof Map<?, ?> row) || !(row.get("id") instanceof String id) || id.isBlank()) continue;
+            if (!(item instanceof Map<?, ?> row) || !(row.get("id") instanceof String id) || id.isBlank()) {
+                unreadable.add("");
+                continue;
+            }
             String name = row.get("name") instanceof String value ? value : id;
             if (bailian) {
                 Model model = bailianModel(row, id, name);
-                if (model != null) models.add(model);
+                if (model == null) unreadable.add(id);
+                else models.add(model);
             } else {
                 // closed-weight families: only where the region rule allows them (item 302); all switches off = none
                 AiRegionPolicy.Verdict verdict = region().platform(id);
@@ -217,7 +232,7 @@ public class PlatformModelCatalog {
                     if (model != null) helpers.add(model);
                 }
         return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden,
-                Collections.unmodifiableSet(mainland), List.copyOf(helpers));
+                Collections.unmodifiableSet(mainland), List.copyOf(helpers), Set.copyOf(unreadable));
     }
 
     private static Model bailianModel(Map<?, ?> row, String id, String name) {
@@ -260,27 +275,97 @@ public class PlatformModelCatalog {
     public boolean international() { return !channel.isBailian(); }
 
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }
-    public Model model(String id) { return current().models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
 
     /** A model the app itself calls by name and the menu does not offer; null if the website does not serve it. Never for a choice the user makes. */
     public Model helper(String id) { return current().helperModels().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
 
-    public String resolve(String requested) {
+    /**
+     * The gateway's own list does not have this model, for certain ({@link #requireCertain()}). In doubt it throws like an
+     * unreadable catalogue: a stored choice must not be lost. A doubtful list is still enough to say that a model is there.
+     */
+    boolean gatewayLacks(String id) {
+        Catalog catalog = current();
+        if (catalog.models().stream().anyMatch(m -> m.id().equals(id))) return false;
+        requireCertain(catalog);
+        return true;
+    }
+
+    /**
+     * Throws like an unreadable catalogue unless the gateway's list is certain: it belongs to the account connected now (asked
+     * again, the account may change during the fetch), was not kept after a failed refresh, and has no unreadable row.
+     */
+    void requireCertain() { requireCertain(current()); }
+
+    private void requireCertain(Catalog catalog) {
+        PlatformAiKeyService.Resolved connection = channel.connection();
+        Snapshot own = cache.get(key(connection));
+        if (!connection.bailian() || own == null || own.catalog() != catalog || own.stale()
+                || !catalog.unreadable().isEmpty()) throw notReadable();
+    }
+
+    public Model model(String id) { return find(current(), id); }
+
+    /** 当前账户的密钥最近读到的目录（过期的也算），不联网；没读过返回 null。看密钥不看站点：国际站的团队账户走百炼网关。 */
+    Catalog known() {
+        String key = ":" + channel.keyFingerprint();
+        return cache.entrySet().stream().filter(e -> e.getKey().endsWith(key)).map(Map.Entry::getValue)
+                .max(java.util.Comparator.comparingLong(Snapshot::expiresAt)).map(Snapshot::catalog).orElse(null);
+    }
+
+    /**
+     * 按这个编号实际会运行的模型的显示名，来自 {@link #known}；没见过返回 null。
+     * {@link #resolveModel} 会悄悄换成默认模型的地区不提供的闭源模型，写默认模型的名字，两处要一起改；
+     * 百炼网关（国内站、团队账户）没有的编号不换名字：交办不会换模型跑，会暂停（{@link ChatModelFactory#requireAssignmentModel}）。
+     */
+    String knownName(String requested) {
+        Catalog catalog = known();
+        if (catalog == null) return null;
+        String id = AllowedModels.canonicalModelId(requested);
+        boolean replaced = !"bailian".equals(catalog.provider()) && catalog.models().stream().noneMatch(m -> m.id().equals(id)) && !region().allowsPlatform(id);
+        String runs = replaced ? catalog.defaultModel() : id;
+        return catalog.models().stream().filter(m -> m.id().equals(runs)).map(Model::name).findFirst().orElse(null);
+    }
+
+    public String resolve(String requested) { return resolveModel(requested, false).id(); }
+
+    /**
+     * The model that runs for this choice, id and name from one catalogue.
+     *
+     * @param assignmentRun a standing task's run: a model it names that the gateway's list does not have is a passing failure,
+     *                      never another model. The guard ({@link ChatModelFactory#requireAssignmentModel}) let it through, so
+     *                      the list changed since; the next run meets the guard.
+     */
+    Model resolveModel(String requested, boolean assignmentRun) {
         Catalog catalog = current();
         String id = AllowedModels.canonicalModelId(requested);
-        if (catalog.models().stream().anyMatch(m -> m.id().equals(id))) return id;
+        Model listed = find(catalog, id);
+        if (listed != null) return listed;
+        boolean named = requested != null && !requested.isBlank() && !"default".equals(requested) && !SmartModelRouter.isAutoModel(requested);
+        if (assignmentRun && named && "bailian".equals(catalog.provider())) throw notReadable();
         // an explicit or saved pick of a closed-weight model the region rule denies falls back to the intl default, silently
         if ("openrouter".equals(catalog.provider()) && !region().allowsPlatform(id)) {
             log.info("Model {} is not offered on the international platform, using {}", id, catalog.defaultModel());
-            return catalog.defaultModel();
+            return find(catalog, catalog.defaultModel());
         }
         // Saved pre-migration OpenRouter choices cannot be sent to Bailian unchanged.
-        if (requested == null || requested.isBlank() || "default".equals(requested)
-                || SmartModelRouter.isAutoModel(requested) || "bailian".equals(catalog.provider()) && AllowedModels.isAllowed(requested)) {
-            return catalog.defaultModel();
+        if (!named || "bailian".equals(catalog.provider()) && AllowedModels.isAllowed(requested)) {
+            return find(catalog, catalog.defaultModel());
         }
+        throw unavailable();
+    }
+
+    private static Model find(Catalog catalog, String id) {
+        return catalog.models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private static AccountException notReadable() {
+        return new AccountException(AccountException.Kind.NETWORK,
+                LangText.of("模型目录暂时不可用，请稍后重试", "The model catalogue is temporarily unavailable. Retry shortly"));
+    }
+
+    static AccountException unavailable() {
         // reason 让后台交办认出「模型没了」（dev-board#2509）：暂停并在恢复时改用默认模型，而不是每次触发都照样失败
-        throw new AccountException(AccountException.Kind.CONFLICT,
+        return new AccountException(AccountException.Kind.CONFLICT,
                 LangText.of("所选模型已不可用，请从模型列表重新选择", "The selected model is unavailable. Choose another model from the catalogue"),
                 MODEL_UNAVAILABLE_REASON);
     }

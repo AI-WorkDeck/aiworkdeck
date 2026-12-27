@@ -410,7 +410,7 @@ public class VaultController {
     @PostMapping("/onboarding/scan")
     public ResponseEntity<Map<String, Object>> onboardingScan(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                               @RequestBody Map<String, Object> body) {
-        return handle(sid, u -> onboarding.scan(str(body, "path")));
+        return handle(sid, u -> onboarding.scan(u, str(body, "path")));
     }
 
     @PostMapping("/onboarding/start")

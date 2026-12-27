@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'Mức dùng AI ước tính: khoảng {amount}, tính theo mức dùng thực tế.',
   obCostUnder: 'Mức dùng AI ước tính: dưới {amount}, tính theo mức dùng thực tế.',
   obCostFree: 'Dùng mô hình AI trên máy tính này; không mất phí.',
+  obCostUnknown: 'Hiện chưa thể ước tính chi phí; phí được tính theo mức dùng thực tế.',
   obStart: 'Bắt đầu sắp xếp',
   obChooseAnother: 'Chọn thư mục khác',
   obNothingTitle: 'Thư mục này không có gì để sắp xếp',
