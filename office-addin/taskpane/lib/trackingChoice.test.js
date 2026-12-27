@@ -548,7 +548,7 @@ test('律师的回答带着现状一起发出：模型看得到什么都还没�
   assert.ok((await sent(2, 'yes', ACCEPT_ALL, 1)).includes(answerStatus('resolve', 'comments', 1)))
   assert.ok((await sent(3, 'no', EDIT, 0)).includes(answerStatus('version', 'direct')))
   assert.match(answerStatus('resolve', 'direct'), /step that stopped has not been done.*Call the accept or reject tool again/)
-  assert.match(answerStatus('resolve', 'comments', 1), /must stay as they are/)
+  assert.match(answerStatus('resolve', 'comments', 1), /Leave those changes untouched/)
   assert.match(answerStatus('version', 'direct'), /step that stopped has not been written/)
 })
 
@@ -569,28 +569,85 @@ for (const [host, make] of [['Word', (n) => word(n, '付款。', 'yes')], ['WPS'
       await pick(1); await until(() => srv.chats.length === 2, '第二条'); await idle()
       return srv.chats[1].message
     }
-    assert.match(await told(3), /3 tracked changes are in the main text .*now.*still there/)
-    assert.match(await told(1), /1 tracked change is in the main text .*now.*still there/)
+    // 数的是继续之前的数，不是答话那一刻的总数；只数正文，别处没看过就不许说
+    const elsewhere = /headers, footers, footnotes, endnotes, or text boxes/
+    for (const [n, words] of [[3, /counted 3 tracked changes in the main text\./], [1, /counted 1 tracked change in the main text\./]]) {
+      const some = await told(n)
+      assert.match(some, words)
+      assert.match(some, /Before continuing.*count at that time, not a current total after later edits/)
+      assert.match(some, /later edits using their tool receipts.*Do not give a current total unless a later count confirms it/)
+      assert.match(some, elsewhere)
+      assert.doesNotMatch(some, /still there|document now/)
+    }
     const none = await told(0)
-    assert.match(none, /no tracked changes were left in the main text/)
-    assert.doesNotMatch(none, /still there|must stay as they are/)
-    assert.match(none, /edits made earlier in this conversation.*can still be accepted or rejected/, '前面自己改的那处，痕迹也没了')
-    assert.match(none, /looked before this step/, '没有痕迹是数的那一刻，不是答话的那一刻')
-    assert.match(none, /new edit.*after this.*tracked.*still in the document/, '之后自己新留的痕迹还在，不能说文档里没有痕迹')
+    assert.match(none, /Before continuing.*no tracked changes in the main text.*at that time/)
+    assert.doesNotMatch(none, /still there|Leave those changes untouched/)
+    assert.match(none, /marks of earlier edits to the main text can still be accepted or rejected/, '前面自己在正文改的那处，痕迹也没了')
+    assert.doesNotMatch(none, /edits made earlier in this conversation/, '页眉、脚注里的没数过')
+    assert.match(none, /later edits using their tool receipts/, '之后自己新留的痕迹照回执说')
+    assert.match(none, /do not say that the document has no tracked changes/)
     const unknown = await told('fails')
-    assert.match(unknown, /could not read how many tracked changes/)
-    assert.doesNotMatch(unknown, /still there|no tracked changes (?:are|were) left/)
+    assert.match(unknown, /could not read how many tracked changes are in the main text/)
+    assert.doesNotMatch(unknown, /still there|no tracked changes in the main text/)
+    for (const s of [none, unknown]) {
+      assert.match(s, elsewhere)
+      assert.match(s, /not checked.*say nothing about tracked changes there/)
+    }
     for (const s of [none, unknown]) assert.match(s, /step that stopped was not done/)
   })
 }
 
-test('读修订数时 Word 一直不回：等一会儿就照「不知道」发出，不会卡住', async () => {
-  const { doc, srv } = await askedToResolve('挂起', (n) => word(n, '付款。', 'yes'))
-  doc.gate = new Promise(() => {})
-  await Promise.race([pick(1), new Promise((r) => setTimeout(r, 6000))])
-  assert.equal(srv.chats.length, 2)
-  assert.match(srv.chats[1].message, /could not read how many tracked changes/)
-  await idle()
+for (const attached of [true, false]) {
+  test(`读修订数时 Word 一直不回（附带文档${attached ? '开' : '关'}）：照「不知道」发出，带文档身份、不带正文`, async () => {
+    const { doc, srv } = await askedToResolve('挂起' + attached, (n) => word(n, '付款。', 'yes'))
+    S.includeDocument.value = attached
+    doc.gate = new Promise(() => {})
+    const start = Date.now()
+    await Promise.race([pick(1), new Promise((r) => setTimeout(r, 6000))])
+    assert.equal(srv.chats.length, 2)
+    assert.ok(Date.now() - start < 3900, '数不出来之后不再等一次正文')
+    const { message, activeContext } = srv.chats[1]
+    assert.match(message, /could not read how many tracked changes/)
+    assert.equal(/text of the document could not be read.*current state is unknown/.test(message), attached)
+    assert.match(message, /<\/ask_user_answer>$/)
+    assert.equal(activeContext.id, 'office-current-document')
+    assert.ok(activeContext.name.includes('挂起'))
+    assert.equal(activeContext.inlineContent, undefined)
+    assert.equal(activeContext.inlineContentHash, undefined)
+    await idle()
+    assert.equal(last().trackingAsk, undefined)
+  })
+}
+
+test('修订数读到了、正文却一直不回：回答照样发出，不拿上一轮的正文充数；后来才回来的正文不再使用', async () => {
+  const again = await askedToResolve('正文挂起二', (n) => word(n, '付款。', 'yes'))
+  S.includeDocument.value = true
+  // 第一次 sync（数修订）照常回，之后（读正文）按住
+  let free
+  const held = new Promise((r) => { free = r })
+  let syncs = 0
+  Object.defineProperty(again.doc, 'gate', { configurable: true, get: () => (++syncs > 1 ? held : null) })
+  const realTimeout = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...a) => realTimeout(fn, ms === 10000 ? 50 : ms, ...a)
+  try {
+    await Promise.race([pick(1), new Promise((r) => realTimeout(r, 2000))])
+  } finally { globalThis.setTimeout = realTimeout }
+  assert.equal(again.srv.chats.length, 2)
+  const { message, activeContext } = again.srv.chats[1]
+  assert.match(message, /counted 1 tracked change in the main text/)
+  assert.match(message, /text of the document could not be read.*current state is unknown/)
+  assert.equal(activeContext.inlineContent, undefined)
+  assert.equal(activeContext.inlineContentHash, undefined)
+  free(); await idle()
+  assert.equal(again.srv.chats.length, 2)
+})
+
+test('附带文档开着、Word 正常：回答照旧带正文，不说读不出', async () => {
+  const { srv } = await askedToResolve('附带', (n) => word(n, '付款。', 'yes'))
+  S.includeDocument.value = true
+  await pick(1); await idle()
+  assert.equal(srv.chats[1].activeContext.inlineContent, '付款。')
+  assert.doesNotMatch(srv.chats[1].message, /could not be read/)
 })
 
 test('读修订数的这一会儿：连点只发一次；换了文档不发，切回来还能再答；律师先发了别的话就不插进去', async () => {

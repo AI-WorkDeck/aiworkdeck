@@ -137,13 +137,13 @@ export async function executeCommand(command, args, executionContext = {}) {
   return result
 }
 
-/** 当前 Word / WPS 文字文档里此刻的修订数；读不出，或 3 秒没有回音，回 null（dev-board#2851） */
+/** 当前 Word / WPS 文字文档正文里此刻的修订数 left，读不出是 null；silent = 3 秒没有回音，宿主可能卡住了（dev-board#2851） */
 export async function countTrackedChanges() {
-  if (hostFamily() === 'wps') return countWpsTrackedChanges()
+  if (hostFamily() === 'wps') return { left: countWpsTrackedChanges(), silent: false }
   let timer
-  const late = new Promise((resolve) => { timer = setTimeout(resolve, 3000, null) })
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, 3000, { left: null, silent: true }) })
   try {
-    return await Promise.race([countOfficeTrackedChanges(), late])
+    return await Promise.race([countOfficeTrackedChanges().then((left) => ({ left, silent: false })), late])
   } finally {
     clearTimeout(timer)
   }

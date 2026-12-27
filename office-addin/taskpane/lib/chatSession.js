@@ -27,7 +27,7 @@ import {
 import { runCrossDocWrite, mergeCrossDocBanner } from './crossDocWrite.js'
 import { record as recordRevision, bindDocument } from './revisionLog.js'
 import { legalUrl, openExternal } from './site.js'
-import { answerStatus, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
+import { answerStatus, TEXT_UNREAD_NOTE, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
 
 /**
  * 本窗格的宿主标签，用作会话 ID 存储键的一层作用域（settings.loadConversationId）。
@@ -1621,6 +1621,9 @@ function askBeforeUntracked(assistant, reason, docKey) {
   bumpScroll()
 }
 
+/** 在问题卡回答的收尾标签前插一行只给模型看的话 */
+const noteInAnswer = (prompt, note) => prompt.replace(/\n(?=<\/[^\n]*$)/, () => `\n${note}\n`)
+
 /** 律师答了「能不能不留痕直接改」：记下这份文档的选择，并作为下一条消息发出去接着做 */
 export async function answerTrackingAsk(answer) {
   const last = messages.value[messages.value.length - 1]
@@ -1636,10 +1639,11 @@ export async function answerTrackingAsk(answer) {
   const choice = index === 0 ? 'direct' : 'comments'
   // 「不要动」要告诉模型还剩几处：发出前现读（dev-board#2851）。读的这一会儿连点、换文档、先发了别的话都不算数
   let left = null
+  let silent = false
   if (ask.reason === 'resolve' && choice === 'comments') {
     if (countingFor === ask.id) return { needSettings: false }
     countingFor = ask.id
-    try { left = await countTrackedChanges() } finally { countingFor = null }
+    try { ({ left, silent } = await countTrackedChanges()) } finally { countingFor = null }
     const now = messages.value[messages.value.length - 1]
     if (!now || !now.trackingAsk || now.trackingAsk.id !== ask.id || ask.answered || streaming.value) return { needSettings: false }
     if (documentIdentity().key !== ask.docKey) {
@@ -1648,8 +1652,10 @@ export async function answerTrackingAsk(answer) {
     }
   }
   const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
-  return send(formatted.prompt.replace(/\n(?=<\/[^\n]*$)/, `\n${answerStatus(ask.reason, choice, left)}\n`), {
+  return send(noteInAnswer(formatted.prompt, answerStatus(ask.reason, choice, left)), {
     displayText: formatted.displayText,
+    // 律师的回答一定要发出去：刚才已经没有回音就不再读正文，否则最多等 10 秒
+    docReadLimit: silent ? 0 : 10000,
     onAccepted: () => {
       setTrackingChoice(ask.docKey, ask.reason, choice)
       ask.answered = true
@@ -1806,7 +1812,14 @@ function closeConnection() {
  * 读当前文档正文并算内容哈希。与「确保连接」并行跑——它是发送路径上唯一的长活儿
  * （整篇正文最多 20 万字符），不该排在建连后面等。
  */
-async function readDocumentForSend() {
+async function readDocumentForSend(limitMs) {
+  if (limitMs === undefined) return readDocumentNow()
+  if (!limitMs) return { doc: null, hash: '' }
+  let timer
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, limitMs, { doc: null, hash: '' }) })
+  try { return await Promise.race([readDocumentNow(), late]) } finally { clearTimeout(timer) }
+}
+async function readDocumentNow() {
   const startedAt = nowMs()
   const doc = await readActiveDocument()
   const hash = doc ? await hashContent(doc.inlineContent) : ''
@@ -2050,6 +2063,7 @@ function finishStopLocally() {
  *     用户气泡与落库的 displayContent 是这一句；
  *   - onAccepted：消息确定要发出（过了所有前置守卫、用户气泡已入列）的那一刻回调，
  *     问题卡据此把选择记成只读态。前置守卫没过就不调，卡片仍可再点。
+ *   - docReadLimit：读正文最多等几毫秒（0 = 不读），到时只带文档身份发出，并告诉模型现状未知（问题卡作答）。
  */
 export async function send(overrideText, sendOpts) {
   const override = typeof overrideText === 'string' ? overrideText : null
@@ -2102,7 +2116,7 @@ export async function send(overrideText, sendOpts) {
     // 会话 ID 与 SSE 连接正常情况下已由预连备好，这里的 preconnect 只是兜底重试；
     // 读文档与它并行——两件事互不依赖，串起来就是白等一个往返。
     const [read] = await Promise.all([
-      includeDocument.value ? readDocumentForSend() : Promise.resolve(null),
+      includeDocument.value ? readDocumentForSend(opts.docReadLimit) : Promise.resolve(null),
       preconnect()
     ])
 
@@ -2120,7 +2134,8 @@ export async function send(overrideText, sendOpts) {
     if (!activeContext) activeContext = readDocumentMeta()
 
     const clientRequestId = randomId()
-    const buildPayload = (context) => buildChatPayload({ clientRequestId, projectId, prompt, displayText }, context)
+    const told = read && !read.doc && opts.docReadLimit !== undefined ? noteInAnswer(prompt, TEXT_UNREAD_NOTE) : prompt
+    const buildPayload = (context) => buildChatPayload({ clientRequestId, projectId, prompt: told, displayText }, context)
 
     try {
       await postChat(settings, buildPayload(activeContext))
@@ -2154,7 +2169,7 @@ export async function send(overrideText, sendOpts) {
     if (perfRound) perfRound.chatAcceptedMs = perfSince()
   } catch (e) {
     if (gen !== generation) return { needSettings: false }
-    failSend(e, assistant, userBubble, prompt, displayText)
+    failSend(e, assistant, userBubble, prompt, displayText, opts.docReadLimit)
   }
   return { needSettings: false }
 }
@@ -2164,7 +2179,7 @@ export async function send(overrideText, sendOpts) {
  * 原文放回输入框（用户正打着别的内容时不覆盖）并给「重试」；错误说明走横幅。
  * 带 displayText 的（问题卡作答）发出的是结构化文本，放回输入框没有意义，保留气泡、只在错误行说明。
  */
-function failSend(e, assistant, userBubble, prompt, displayText) {
+function failSend(e, assistant, userBubble, prompt, displayText, docReadLimit) {
   const text = sendErrorText(e)
   disableDocDedup()
   finishStreaming()
@@ -2177,7 +2192,7 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
         const i = messages.value.indexOf(m)
         if (i >= 0) messages.value.splice(i, 1)
       }
-      return send(prompt, { displayText })
+      return send(prompt, { displayText, docReadLimit })
     })
     return
   }

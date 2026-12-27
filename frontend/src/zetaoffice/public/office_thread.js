@@ -8844,6 +8844,7 @@ const EXEC = {
       return r;
     }
     if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
+    const model = xModel, marks = { on: 0, off: 0, unknown: 0 }; // read in the document written to, at each write
     const all = p.replaceAll !== false;
     const replaceText = String(p.replaceText || '');
     if (all) {
@@ -8855,8 +8856,9 @@ const EXEC = {
         ? nativeTrackedReplaceAll(String(p.findText || ''), replaceText, !!p.matchCase)
         : null;
       if (fast) {
+        noteMark(marks, model, fast.n);
         invalidateParaIndex();
-        return { success: true, replaced: fast.n, total: fast.n, recordChanges: recordChangesOn() };
+        return Object.assign({ success: true, replaced: fast.n, total: fast.n }, marksReceipt(marks, model));
       }
     }
     const sd = xModel.createSearchDescriptor();
@@ -8887,13 +8889,13 @@ const EXEC = {
         }
         const hit = hits[i];
         const w = writeRangeTracked(hit, replaceText);
-        if (!w || w.success !== false) n++;
+        if (!w || w.success !== false) { n++; noteMark(marks, model, 1); }
       }
     } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
     if (hits[0]) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动
     invalidateParaIndex();
-    const r = { success: true, replaced: n, total: total, recordChanges: recordChangesOn() };
+    const r = Object.assign({ success: true, replaced: n, total: total }, marksReceipt(marks, model));
     if (cancelled) { r.cancelled = true; r.done = n; }
     return r;
   },
@@ -11446,7 +11448,7 @@ const EXEC = {
     const text = String(p.text == null ? '' : p.text);
     let oldText = '';
     try { oldText = String(cell.getString()); } catch (e) {}
-    const rcOn = recordChangesOn();
+    const rcState = recordChangesState(xModel), rcOn = rcState === true;
     let via = 'setString';
     try {
       if (rcOn && oldText.length) {
@@ -11469,7 +11471,7 @@ const EXEC = {
     try { ctrl.getViewCursor().gotoRange(cell.getStart(), false); } catch (e) {}
     return {
       success: true, table: r.name, tableIndex: r.index, cell: ref.name,
-      oldText: oldText, text: text, via: via, recordChanges: rcOn,
+      oldText: oldText, text: text, via: via, recordChanges: rcState,
     };
   },
   // [表格·改] 插入行。position = 1 开始的行号，新行插在该行之前；缺省追加到表尾。
@@ -11531,7 +11533,7 @@ const EXEC = {
       success: true, table: r.name, tableIndex: r.index,
       deletedAt: n, count: count, removedRows: removed,
       rows: after.rows, cols: after.cols,
-      recordChanges: recordChangesOn(), redlineDelta: rlDelta,
+      recordChanges: recordChangesState(xModel), redlineDelta: rlDelta,
       trackedAsRevision: removed !== count && rlDelta > 0,
     };
   },
@@ -11592,7 +11594,7 @@ const EXEC = {
       success: true, table: r.name, tableIndex: r.index,
       deletedAt: colLetterOf(c), count: count, removedCols: removed,
       rows: after.rows, cols: after.cols,
-      recordChanges: recordChangesOn(), redlineDelta: rlDelta,
+      recordChanges: recordChangesState(xModel), redlineDelta: rlDelta,
       trackedAsRevision: removed !== count && rlDelta > 0,
     };
   },
@@ -16996,7 +16998,7 @@ function refusedByLawyer(action, choice) {
 // 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
 // 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）；切走文档时不碰新文档。
 // 开不了修订（读写抛错，或写了没生效）就一字不写，回 TRACKING_UNAVAILABLE 让后端先问律师（dev-board#2839）；
-// 律师答了「直接改」（choice = 'direct'）才照写，回执带 untracked。
+// 律师答了「直接改」（choice = 'direct'）才照写。那是许可，不是没留痕的证据：回执按写入时读到的开关写（labelMarks）。
 // 编辑命令里自带的那次开关只给律师自己的操作用（!p.__agent）：AI 的再开一次会抛错，让「直接改」落空。
 function runTracked(fn, action, choice) {
   if (!isWriterDoc()) return fn();
@@ -17008,22 +17010,58 @@ function runTracked(fn, action, choice) {
     was = recording();
     if (!was) { model.setPropertyValue('RecordChanges', true); on = recording(); }
   } catch (e) { log('修订打不开 / tracked changes unavailable: ' + errStr(e)); }
-  if (was) return fn();
-  if (!on && (agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action))) return fn();
+  const silent = agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action);
+  if (silent && (was || !on)) return fn();
+  if (was) on = true;
   if (!on && choice !== 'direct') return { success: false, code: 'TRACKING_UNAVAILABLE', message: '这份文档不能留修订痕迹，这一步没有写入' };
   const restore = function () {
     if (model !== xModel || was !== false) return; // "off" goes back only when "off" was really read (dev-board#2851)
     try { model.setPropertyValue('RecordChanges', false); } catch (e) {}
   };
-  const done = function (v) {
+  const before = on ? true : recordChangesState(model);
+  const done = function (v, async) {
+    const after = recordChangesState(model);
     restore();
-    if (!on && v && typeof v === 'object' && v.success !== false) v.untracked = true;
-    return v;
+    // A sync edit runs right between the two reads, so one good read is enough. During an async edit the switch may
+    // have moved, so both must say the same.
+    const state = before === after ? after : async || (before !== null && after !== null) ? null : before === null ? after : before;
+    return silent ? v : labelMarks(v, state);
   };
   let r;
   try { r = fn(); } catch (e) { restore(); throw e; }
-  if (r && typeof r.then === 'function') return r.then(done, function (e) { restore(); throw e; });
-  return done(r);
+  if (r && typeof r.then === 'function') return r.then(function (v) { return done(v, true); }, function (e) { restore(); throw e; });
+  return done(r, false);
+}
+
+// Did an edit leave a mark? true / false = the switch was read in that document; null = it could not be read. A failed
+// read never means "no mark" (dev-board#2851).
+function recordChangesState(model) {
+  try { return !!model.getPropertyValue('RecordChanges'); } catch (e) { return null; }
+}
+const UNCONFIRMED_NOTE = 'It could not be confirmed whether this edit left a tracked change. Say so; do not call it tracked or untracked.';
+// recordChanges and untracked always say the same: true / absent, false / true, null / absent with a note.
+// A command that read the switch itself at each write (it reports recordChanges) knows better than the wrapper.
+function labelMarks(v, state) {
+  if (!v || typeof v !== 'object' || v.success === false || v.replaced === 0) return v;
+  const mark = 'recordChanges' in v ? v.recordChanges : state;
+  if (mark === true) return v;
+  v.recordChanges = mark;
+  if (mark === false) v.untracked = true;
+  else if (!v.trackingNote) v.trackingNote = UNCONFIRMED_NOTE;
+  return v;
+}
+function noteMark(marks, model, count) {
+  const state = recordChangesState(model);
+  marks[state === null ? 'unknown' : state ? 'on' : 'off'] += count;
+}
+function marksReceipt(marks, model) {
+  const total = marks.on + marks.off + marks.unknown;
+  if (!total) return { recordChanges: recordChangesState(model) };
+  if (marks.on === total) return { recordChanges: true };
+  if (marks.off === total) return { recordChanges: false };
+  if (marks.unknown === total) return { recordChanges: null, trackingNote: UNCONFIRMED_NOTE };
+  return { recordChanges: null, trackingNote: marks.on + ' of the ' + total + ' replacements were written as tracked changes, '
+    + marks.off + ' were written without a mark, and for ' + marks.unknown + ' it could not be confirmed. Say this; do not describe all of them the same way.' };
 }
 
 // Impress 的不少 UNO 写入（备注、字符格式等）不置 modified、也不发修改事件：宿主收不到「有改动」，

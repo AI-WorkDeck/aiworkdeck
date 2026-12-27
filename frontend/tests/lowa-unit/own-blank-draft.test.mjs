@@ -243,6 +243,12 @@ function realEdits(h) {
 }
 const ARGS = { findText: '三十日', text: '三十日', replaceText: '十五日', newText: '十五日', anchor: 'a' }
 
+function assertUnconfirmed(got) {
+  assert.equal(got.recordChanges, null, JSON.stringify(got))
+  assert.equal(got.untracked, undefined, JSON.stringify(got))
+  assert.match(got.trackingNote, /could not be confirmed/)
+}
+
 for (const name of EDITS) {
   for (const broken of ['write', 'read', 'ignored']) {
     test(`"direct" really writes with ${name} when the switch fails (${broken}), and nothing is written before the answer`, async () => {
@@ -259,7 +265,9 @@ for (const name of EDITS) {
       assert.equal(doc.text, '三十日')
       const got = await send('direct', 'direct')
       assert.equal(got.success, true, JSON.stringify(got))
-      assert.equal(got.untracked, true)
+      // "edit directly" is permission, not proof: a switch that cannot be read says nothing about the mark
+      if (broken === 'read') assertUnconfirmed(got)
+      else assert.deepEqual([got.recordChanges, got.untracked], [false, true])
       assert.equal(doc.text, name.startsWith('delete') ? '' : '十五日')
     })
   }
@@ -289,11 +297,12 @@ for (const wholeAtOnce of [false, true]) {
     return h.results[0].result
   }
   test(`find_replace (${how}): the receipt says the edit was recorded only when it was`, async () => {
-    for (const broken of ['write', 'read', 'ignored']) {
+    for (const broken of ['write', 'ignored']) {
       const got = await run({ broken }, { __agent: true, __untracked: 'direct' })
       assert.equal(got.untracked, true, broken)
       assert.equal(got.recordChanges, false, broken)
     }
+    for (const recordChanges of [true, false]) assertUnconfirmed(await run({ broken: 'read', recordChanges }, { __agent: true, __untracked: 'direct' }))
     for (const p of [{ __agent: true }, {}]) {
       const got = await run({}, p)
       assert.equal(got.recordChanges, true)
@@ -314,4 +323,110 @@ test('runTracked: a switch that could not be read is left as it was, also after 
     assert.deepEqual(h.model.writes, [], action)
   }
   assert.equal(h.model.value, true)
+})
+
+// dev-board#2851, review: three states (tracked, not tracked, could not be confirmed), read in the document that was
+// written, at the time of writing.
+const settle = async () => { for (let i = 0; i < 80; i++) await Promise.resolve() }
+const DIRECT = { ...ARGS, __agent: true, __untracked: 'direct' }
+
+test('receipt: tracking really on but unreadable is "could not be confirmed", never "not tracked"', async () => {
+  const h = workerHarness({ recordChanges: true, broken: 'read' })
+  const doc = realEdits(h)
+  h.dispatch('x', 'find_replace', DIRECT)
+  await settle()
+  assert.deepEqual(doc.recordedAt, [true])
+  assertUnconfirmed(h.results[0].result)
+})
+
+test('receipt: one failed read before the edit does not make a tracked edit both tracked and untracked', async () => {
+  for (const name of EDITS) {
+    const h = workerHarness({ recordChanges: true })
+    realEdits(h)
+    let calls = 0
+    h.model.getPropertyValue = () => { if (++calls === 1) throw new Error('transient read failure'); return true }
+    h.dispatch('x', name, DIRECT)
+    await settle()
+    const got = h.results[0].result
+    assert.equal(got.success, true, JSON.stringify(got))
+    assert.equal(got.untracked, undefined, name)
+    assert.notEqual(got.recordChanges, false, name)
+  }
+})
+
+// 60 hits, cancelled after the first batch of 30; between() runs at that point
+async function sixty(h, doc, between, params = DIRECT, cancel = true) {
+  const hit = h.model.findFirst()
+  h.model.findAll = () => ({ getCount: () => 60, getByIndex: () => hit })
+  h.ctx.postProgress = () => {}
+  h.ctx.batchBreak = async () => { between(); return cancel }
+  h.dispatch('x', 'find_replace', params)
+  await settle()
+  assert.equal(doc.recordedAt.length, cancel ? 30 : 60)
+  return h.results[0].result
+}
+
+test('receipt: it describes the document that was written, not the one open at the end', async () => {
+  for (const params of [DIRECT, ARGS]) {
+    let h = workerHarness({ recordChanges: true })
+    let got = await sixty(h, realEdits(h), () => h.switchDocument(false), params)
+    assert.equal(got.recordChanges, true)
+    assert.equal(got.untracked, undefined)
+  }
+  const h = workerHarness({ broken: 'write' })
+  const got = await sixty(h, realEdits(h), () => h.switchDocument(true))
+  assert.deepEqual([got.recordChanges, got.untracked], [false, true])
+})
+
+test('receipt: when only part of the changes is confirmed, it says how many', async () => {
+  let h = workerHarness({ recordChanges: true })
+  let got = await sixty(h, realEdits(h), () => { h.model.getPropertyValue = () => { throw new Error('gone') } }, DIRECT, false)
+  assert.equal(got.replaced, 60)
+  assert.equal(got.recordChanges, null)
+  assert.equal(got.untracked, undefined)
+  assert.match(got.trackingNote, /30 of the 60 .*tracked.*0 .*without.*30 .*could not be confirmed/)
+
+  h = workerHarness({ recordChanges: true })
+  got = await sixty(h, realEdits(h), () => { h.ctx.xModel.setPropertyValue('RecordChanges', false) }, DIRECT, false)
+  assert.equal(got.recordChanges, null)
+  assert.equal(got.untracked, undefined)
+  assert.match(got.trackingNote, /30 of the 60 .*tracked.*30 .*without.*0 .*could not be confirmed/)
+})
+
+test('receipt: an async edit is called tracked only when that was read before and after it', async () => {
+  const run = async (between) => {
+    const h = workerHarness({ recordChanges: true })
+    let finish
+    h.actions.apply_house_style = () => new Promise((resolve) => { finish = resolve })
+    h.dispatch('x', 'apply_house_style', { __agent: true, __untracked: 'direct' })
+    between(h)
+    finish({ success: true })
+    await settle()
+    return h.results[0].result
+  }
+  assert.deepEqual(await run(() => {}), { success: true })
+  assert.deepEqual(await run((h) => h.switchDocument(false)), { success: true })
+  assertUnconfirmed(await run((h) => { h.model.getPropertyValue = () => { throw new Error('closed') } }))
+  assertUnconfirmed(await run((h) => h.model.setPropertyValue('RecordChanges', false)))
+})
+
+test('receipt: nothing replaced means nothing is said to be written without a mark', async () => {
+  const h = workerHarness({ broken: 'read' })
+  realEdits(h)
+  h.model.findAll = () => ({ getCount: () => 0 })
+  h.dispatch('x', 'find_replace', DIRECT)
+  await settle()
+  const got = h.results[0].result
+  assert.deepEqual([got.replaced, got.recordChanges, got.untracked, got.trackingNote], [0, null, undefined, undefined])
+})
+
+test('runTracked: tracking that was on stays on after an async error and a document switch', async () => {
+  const h = workerHarness({ recordChanges: true })
+  let fail
+  h.actions.find_replace = () => new Promise((_, reject) => { fail = reject })
+  h.dispatch('x', 'find_replace', { __agent: true })
+  const other = h.switchDocument(true)
+  fail(new Error('synthetic failure'))
+  await settle()
+  assert.deepEqual([h.model.value, other.value, h.model.writes, other.writes], [true, true, [], []])
 })
