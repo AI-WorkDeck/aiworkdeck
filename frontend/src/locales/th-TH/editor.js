@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "บันทึกไม่สำเร็จ ไฟล์เดิมไม่เปลี่ยนแปลง โปรดเปิดเอกสารค้างไว้ เลิกทำการแก้ไขล่าสุดทีละรายการ แล้วลองบันทึกหลังแต่ละขั้นตอนจนกว่าจะสำเร็จ",
   officeToolNames: {
     "deadline_compute": "คำนวณกำหนดเวลา",
     "listAttachedFiles": "แสดงไฟล์แนบของรอบนี้",
