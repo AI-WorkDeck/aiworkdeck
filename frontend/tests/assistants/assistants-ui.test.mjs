@@ -58,12 +58,13 @@ function load(path, deps) {
 const ChatStub = {
   props: ['assistantMode', 'visible', 'projectId', 'projectName', 'conversationTitle', 'recentHistory', 'openers'],
   emits: ['toggle-history', 'load-history', 'refresh-history', 'new-chat', 'conversation-changed', 'client-action', 'message-action', 'artifact-open-tab', 'open-file', 'menu-state'],
-  data: () => ({ loaded: [], text: '', focused: 0 }),
+  data: () => ({ loaded: [], text: '', blocked: '', focused: 0 }),
   methods: {
     loadMessages(id, page) { this.loaded.push([id, page]); this.$emit('conversation-changed', id) },
     loadConversationMetadata() {},
     fillComposer(text) { this.text = text },
     composerText() { return this.text },
+    unsentText() { return this.text || this.blocked },
     focusComposer() { this.focused++ },
   },
   template: '<div class="chat-interface">{{ projectId }}|{{ openers.join("|") }}</div>',
@@ -894,6 +895,9 @@ test('A14 草稿：切标签前与写快照前都收到标签上；重启后填�
   assert.equal(chat.text, '上次没发的')
   chat.text = '又改了'; page.keepDraft()
   assert.equal(tab.assistantDraft, '又改了')
+  chat.text = ''; chat.blocked = '停在同意卡那里的话'; page.keepDraft()
+  assert.equal(tab.assistantDraft, '停在同意卡那里的话')
+  chat.blocked = ''
   chat.text = ''; page.keepDraft()
   assert.equal(tab.assistantDraft, '', '发出去了就不留')
   view.$('.ast-chat').dispatchEvent(new dom.window.Event('input', { bubbles: true }))
