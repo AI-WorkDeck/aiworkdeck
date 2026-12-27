@@ -817,7 +817,7 @@ class PluginHostImpl implements PluginHost {
                         "编辑器原语不在白名单内: ", "Editor action not allowed: ") + action);
             }
             // a background job has no tool context, so the bridge cannot check the file named here
-            if (params != null && params.get("fileId") instanceof Object id) refuseIfKept(fileIdOf(id));
+            if (params != null) refuseIfKept(fileIdOf(params.get("fileId")));
             return withConversation(conv, () -> f.editorBridgeService.executeEditorCommand(action, params == null ? Map.of() : params));
         }
 
