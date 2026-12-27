@@ -15,9 +15,16 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -144,6 +151,162 @@ class RepoMaintenanceTest {
         assertTrue(repo.log(7L, "master", 100).stream().anyMatch(v -> v.sha().equals(aTip)),
                 "回收分支引用不得动历史——A 的提交仍须从主线可达");
         assertEquals("A 的改动", new String(repo.readBlobAtCommit(7L, aTip, "合同.txt")));
+    }
+
+    /** dev-board#2792: the nightly job rewrote every pack, also of repositories nobody had touched for weeks. */
+    @Test
+    void nightlyJobLeavesAnUnchangedRepositoryAloneAndRepacksAfterARealChange(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        save(root, repo, "二稿");
+        RepoMaintenanceJob job = job(repo);
+
+        job.runDaily();
+        assertEquals(0, looseObjects(repo), "第一次维护应把对象打进包里");
+        var packed = packs(repo);
+        assertFalse(packed.isEmpty());
+
+        job.runDaily();
+        job.runDaily();
+        assertEquals(packed, packs(repo), "没有新改动时，包文件不许重写");
+
+        String third = save(root, repo, "三稿");
+        assertTrue(looseObjects(repo) > 0);
+        job.runDaily();
+        assertNotEquals(packed, packs(repo), "有新版本时仍要重新打包");
+        assertEquals(0, looseObjects(repo));
+        assertEquals(3, repo.log(7L, "HEAD", 100).size());
+        assertEquals("三稿", new String(repo.readBlobAtCommit(7L, third, "合同.txt")));
+    }
+
+    /** JGit keeps a replaced pack for an hour; the following night has to remove it, and then rest. */
+    @Test
+    void packReplacedTooRecentlyToDeleteIsRemovedTheNextNight(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        repo.gc(7L);
+        save(root, repo, "二稿");
+        repo.gc(7L);
+        assertEquals(2, packs(repo).size(), "前提：刚被替换的旧包 JGit 当场不删");
+
+        // The hour is over for JGit, while the pack files themselves stay as they are.
+        try (var git = repo.open(7L)) {
+            git.getConfig().setString("gc", null, "prunePackExpire", "now");
+            git.getConfig().save();
+        }
+        var waiting = packs(repo);
+        repo.gc(7L);
+        assertEquals(waiting, packs(repo), "等待期内不许重写");
+        repo.setGcClockForTest(Clock.offset(Clock.systemUTC(), Duration.ofDays(1)));
+        repo.gc(7L);
+        var settled = packs(repo);
+        assertEquals(1, settled.size(), "旧包第二晚必须删掉，不能因为「没有改动」永远留着");
+
+        repo.setGcClockForTest(Clock.offset(Clock.systemUTC(), Duration.ofDays(60)));
+        repo.gc(7L);
+        assertEquals(settled, packs(repo), "清干净之后不再重写");
+        assertEquals(2, repo.log(7L, "HEAD", 100).size());
+    }
+
+    /** Objects of a discarded branch become loose first and may only be deleted after two weeks. */
+    @Test
+    void discardedObjectsAreStillCleanedUpWhenNothingElseChanges(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        repo.createBranch(7L, "work/x", "HEAD");
+        repo.checkoutBranch(7L, "work/x");
+        String dropped = save(root, repo, "不要了");
+        repo.checkoutBranch(7L, "master");
+        try (var git = repo.open(7L)) {
+            var delete = git.updateRef("refs/heads/work/x");
+            delete.setForceUpdate(true);
+            delete.delete();
+        }
+        deleteTree(repo.gitDir(7L).resolve("logs"));
+        repo.gc(7L);
+        assertTrue(looseObjects(repo) > 0, "前提：未满两周的不可达对象还在");
+        var packed = packs(repo);
+        repo.gc(7L);
+        assertEquals(packed, packs(repo), "等待期内不许每晚重写");
+
+        for (Path loose : loose(repo)) age(loose, Duration.ofDays(16));
+        repo.setGcClockForTest(Clock.offset(Clock.systemUTC(), Duration.ofDays(16)));
+        repo.gc(7L);
+        assertEquals(0, looseObjects(repo), "过了等待期必须补一次清理");
+        assertThrows(Exception.class, () -> repo.readBlobAtCommit(7L, dropped, "合同.txt"));
+        assertEquals("初稿", new String(repo.readBlobAtCommit(7L, "HEAD", "合同.txt")));
+    }
+
+    @Test
+    void failedMaintenanceIsTriedAgain(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        Path objects = repo.gitDir(7L).resolve("objects");
+        String tip = repo.resolveRef(7L, "HEAD");
+        Path commit = objects.resolve(tip.substring(0, 2)).resolve(tip.substring(2));
+        byte[] good = Files.readAllBytes(commit);
+        commit.toFile().setWritable(true);
+        Files.write(commit, new byte[]{1, 2, 3});
+        repo.gc(7L);
+        assertTrue(packs(repo).isEmpty(), "前提：这次维护失败了");
+        Files.write(commit, good);
+        repo.gc(7L);
+        assertFalse(packs(repo).isEmpty(), "失败的维护不能被记成已完成");
+        assertEquals(1, repo.log(7L, "HEAD", 100).size());
+    }
+
+    private static ProjectRepoService service(Path root) throws Exception {
+        Files.createDirectories(root.resolve("projects/7"));
+        Files.writeString(root.resolve("projects/7/合同.txt"), "初稿");
+        StorageProperties props = new StorageProperties();
+        props.getLocal().setRootPath(root.toAbsolutePath().toString());
+        ProjectRepoService repo = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
+        repo.init(7L, "陆知微", "lawyer@example.test");
+        return repo;
+    }
+
+    private static String save(Path root, ProjectRepoService repo, String text) throws Exception {
+        Files.writeString(root.resolve("projects/7/合同.txt"), text);
+        return repo.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
+    }
+
+    private static RepoMaintenanceJob job(ProjectRepoService repo) {
+        Project p = new Project();
+        p.setId(7L);
+        ProjectRepository projects = mock(ProjectRepository.class);
+        when(projects.findAll()).thenReturn(List.of(p));
+        WorkSessionRepository sessions = mock(WorkSessionRepository.class);
+        when(sessions.findByProjectIdOrderByStartedAtDesc(7L)).thenReturn(List.of());
+        return new RepoMaintenanceJob(projects, repo, workSessionService(repo, sessions));
+    }
+
+    /** Path to inode and write time: a rewritten pack differs even when its name is the same. */
+    private static Map<Path, String> packs(ProjectRepoService repo) throws Exception {
+        Map<Path, String> out = new TreeMap<>();
+        try (var files = Files.list(repo.gitDir(7L).resolve("objects/pack"))) {
+            for (Path f : files.filter(f -> f.toString().endsWith(".pack")).toList()) {
+                var a = Files.readAttributes(f, BasicFileAttributes.class);
+                out.put(f, a.fileKey() + " " + a.lastModifiedTime());
+            }
+        }
+        return out;
+    }
+
+    private static List<Path> loose(ProjectRepoService repo) throws Exception {
+        try (var files = Files.walk(repo.gitDir(7L).resolve("objects"))) {
+            return files.filter(f -> f.getParent().getFileName().toString().matches("[0-9a-f]{2}")).toList();
+        }
+    }
+
+    private static int looseObjects(ProjectRepoService repo) throws Exception {
+        return loose(repo).size();
+    }
+
+    private static void age(Path file, Duration by) throws Exception {
+        Files.setLastModifiedTime(file, FileTime.from(Instant.now().minus(by)));
+    }
+
+    private static void deleteTree(Path dir) throws Exception {
+        if (!Files.exists(dir)) return;
+        try (var files = Files.walk(dir)) {
+            for (Path f : files.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(f);
+        }
     }
 
     private static WorkSession session(long id, String branch,

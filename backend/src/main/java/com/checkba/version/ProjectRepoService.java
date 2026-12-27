@@ -324,6 +324,8 @@ public class ProjectRepoService {
     private static final List<String> DEFAULT_EXCLUDE_RULES = List.of(
             EXCLUDE_RULE_OFFICE_LOCK,
             EXCLUDE_RULE_NESTED_METADATA,
+            // Half-written comparison and archive files of ProjectFileService, left behind by a crash (dev-board#2792).
+            "/.awd/*.tmp",
             ".mobile-moves/", // Recoverable mobile-move originals are not version content.
             // The desktop shell's link to the installed backend (D21, desktop/main/services/backend-link.js).
             // Java on Windows walks a junction as a plain directory, so a project rooted at or above the
@@ -3192,14 +3194,24 @@ public class ProjectRepoService {
         }
     }
 
+    private java.time.Clock gcClock = java.time.Clock.systemUTC();
+
+    void setGcClockForTest(java.time.Clock clock) { this.gcClock = clock; }
+
     /**
      * 重打包并清理不可达对象。
      * 只动不可达对象（失败的合并、已丢弃工作段的悬空提交）——
      * 可达历史一个不动，这是「历史永不重写」的一部分。
+     *
+     * <p>自上次重打包以来没有任何变化的仓库整个跳过（dev-board#2792）：重打包会把包文件从头写一遍，
+     * 含视频的老仓库每晚白写好几 GB。失败时不落印记，下一晚照常再试。
      */
     public void gc(long projectId) {
         try (Repository repo = open(projectId); Git git = new Git(repo)) {
+            if (RepoGcStamp.isCurrent(repo, gcClock.instant())) return;
+            var packsBefore = RepoGcStamp.packs(repo);
             git.gc().call();
+            RepoGcStamp.write(repo, packsBefore, gcClock.instant());
         } catch (Exception e) {
             log.warn("仓库维护失败: project={}", projectId, e);
         }
