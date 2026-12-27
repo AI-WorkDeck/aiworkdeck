@@ -178,6 +178,7 @@ class DirectProjectRoutesTest {
         users.save(lead);
         var tool = new com.checkba.service.ai.tools.TaskTools(tasks());
         var plugins = new com.checkba.service.plugin.HostServiceRegistry(tasks(), members, null, null, null, null, null);
+        plugins.setFileAccess(new ProjectFileAccessService(members, users, files));
         onlyStaff("task_list", id -> tool.task_list(null, null, null, project, id));
         onlyStaff("calendar.list", id -> plugins.invoke("calendar", "list", id, project, Map.of()));
         onlyStaff("calendar.listForUser", id -> plugins.invoke("calendar", "listForUser", id, project, Map.of()));
