@@ -417,6 +417,7 @@ class SystemPromptSizeReportTest {
                 new AiContextProperties(), skillRouter, capabilities, new InlineContentCache(),
                 memoryManager, compressor, lang, factory, mock(com.checkba.service.ProjectFileService.class));
         assembler.setToolDisclosurePolicy(new ToolDisclosurePolicy(true, true));
+        assembler.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
         return assembler;
     }
 }

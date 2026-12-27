@@ -340,9 +340,11 @@ class PdfExtractionParityTest {
         when(compressor.needsCompression(any(), any())).thenReturn(false);
         ChatModelFactory chatModelFactory = mock(ChatModelFactory.class);
         when(chatModelFactory.effectiveModelSupportsVision(any())).thenReturn(false);
-        return new ContextAssemblerService(
+        ContextAssemblerService built = new ContextAssemblerService(
                 w.legalTools, messageService, w.folderLoader, w.props, skillRouter,
                 new ClientCapabilityService(), new InlineContentCache(), memoryManager, compressor,
                 mock(com.checkba.service.AppLanguageService.class), chatModelFactory, w.fileService);
+        built.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
+        return built;
     }
 }

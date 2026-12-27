@@ -8,7 +8,6 @@ import com.checkba.config.AiFailoverProperties;
 import com.checkba.controller.ai.AiAgentController;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.service.ProjectAiMessageService;
-import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.context.ChatMessageText;
 import com.checkba.service.ai.context.ContextCompressor;
 import com.checkba.service.ai.context.RunLoopCompactor;
@@ -153,7 +152,7 @@ class AgentOrchestratorWithdrawnEditsTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                mock(ProjectFileService.class), bridge,
+                UnmarkedFile.in(1L, 42L, "合同.docx"), bridge,
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class),
                 new AgentRunStateService(
