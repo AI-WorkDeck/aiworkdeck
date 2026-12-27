@@ -310,7 +310,7 @@ class AiBlockedRoutesTest {
 
     @Test void whateverAToolPrintsTheNameIsTakenOut() {
         NamingTool tool = new NamingTool();
-        ToolRegistry registry = new ToolRegistry(List.of(tool), new com.checkba.service.plugin.PluginService(), new ClientCapabilityService());
+        ToolRegistry registry = new ToolRegistry(List.of(tool), new PluginService(), new ClientCapabilityService());
         registry.setProjectMembers(members);
         registry.setAccessPolicy(new ToolAccessPolicy(members, files, access, users, new AdminAccessService()));
         registry.init();
