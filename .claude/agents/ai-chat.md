@@ -1443,7 +1443,7 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
 
 **save_wait**：摘要兜底在等「包含 AI 最后一笔的保存」时的非终态通知，`{"waiting":true}` 开始、`{"waiting":false}` 结束（已有覆盖保存时不发）。前端据此在聊天区显示「正在确认文档已保存…」（`chat.saveWaiting`），bubble_end/error/cancelled 时也清掉（dev-board#2407）。
 
-**tool_started（前端内部动作，非 SSE 事件）**：`useAgentStream` 在每个工具开始时调一次 `clientActionHandler({action:'tool_started', tool})`，`ChatInterface` 据此在首次用到收费工具时告知单价，只告知、不拦（dev-board#2827）。
+**收费工具的价格卡**（dev-board#2827）：`AgentOrchestrator.priceGate` 与破坏性确认共用同一条暂停链（`rememberPendingCall` → `ask_user_question` → 下一轮 `replayPendingCall`）。主回合第一次用到 `PaidServicePrices.TOOL_SERVICES` 里的工具时，在分发之前停下出卡（`PriceCard`）；点「继续」记下并原样执行，点「先不用」不调用，「重试」重新取价，卡上是另一个站点的价时再出一张。子 Agent 出不了卡：`SubAgentService` 拒绝并让主 Agent 去调。交办运行没人在场，不出卡。**新增按次收费的工具必须加进 `TOOL_SERVICES`**，否则会先花钱。
 
 **account_action_required**：付费工具或异步 PPT 任务需要登录/充值的非终态通知，JSON 包含 `code`、`message` 与 `reason`，并带 `kind` 或 `gatewayKind`。前端打开相应弹框，不据此结束聊天流；模型自身的账户失败仍走终态 `error`。
 

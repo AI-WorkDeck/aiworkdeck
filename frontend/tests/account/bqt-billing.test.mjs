@@ -128,7 +128,7 @@ test('recharge dialog submit refuses bqt accounts and checks billing line on ope
   const checkStart = dialog.indexOf('    async checkBillingLine() {')
   const check = dialog.slice(checkStart, dialog.indexOf('\n    pickPreset(', checkStart))
   const run = new Function('getAccountBalance', 'isBqtBillingLine', `return ({${check}}).checkBillingLine`)(async () => ({ connected: true, billingLine: 'bqt' }), isBqtBillingLine)
-  const vm = { visible: true, bqtOnly: false }
+  const vm = { visible: true, bqtOnly: false, askedNow: () => () => true }
   await run.call(vm)
   assert.equal(vm.bqtOnly, true)
 })

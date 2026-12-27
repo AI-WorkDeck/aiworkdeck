@@ -104,6 +104,10 @@ public class SubAgentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.telemetry.InstallIdentityService installIdentity;
 
+    /** 收费服务的价格与「看过没有」（dev-board#2827）；手工装配的测试里为 null，不问。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.platform.PaidServicePrices paidServicePrices;
+
     /**
      * 一个在跑的子任务。conversationId 一并记下来是为了鉴权：
      * 取消端点只允许停「自己会话里的」子任务，光凭一个 subtaskId 不足以授权。
@@ -680,6 +684,15 @@ public class SubAgentService {
         if (!allowed.contains(resolved)) {
             log.info("[SubAgent] refused out-of-scope tool '{}' (scope {})", resolved, allowed);
             return "Error: tool '" + resolved + "' is outside this sub-agent's tool scope.";
+        }
+        // 用户还没看过价格的收费服务：子 Agent 出不了价格卡，交回主 Agent 先给价格（dev-board#2827）
+        String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(resolved);
+        if (service != null && paidServicePrices != null
+                && !paidServicePrices.toAsk(Set.of(service), subCtx.userId()).isEmpty()) {
+            return "Error: " + LangText.of(
+                    "工具 '" + resolved + "' 按次收费，用户还没有看过价格，没有调用，也没有扣费。请在结果里写明要查什么，由主 Agent 调用。",
+                    "tool '" + resolved + "' is charged per use and the user has not seen its price yet. Nothing was called or charged. "
+                            + "Say in your result what needs to be looked up; the main agent will call it.");
         }
         toolsUsed.add(resolved);
         ToolRegistry.ToolResult result = toolRegistry.execute(rawName, argsJson, subCtx);

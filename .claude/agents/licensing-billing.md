@@ -120,9 +120,15 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 - **首次价与标准价永远一起出现**（「前 3 次 ¥9.9，之后 ¥149」）；首次价用完的人只看到标准价。
 - **金额按站点写 ¥ / $**，前端 `currencySymbol(site)`，后端 `SiteProfile.currencySymbol()`；站点未知时不写金额。
   界面上不出现 Credits / 积分 / 额度（包晴天积分除外），护栏 `frontend/tests/account/money-words.test.mjs`。
-- **花钱前先告知单价**：`utils/priceNotice.js` + `priceNoticeGate.js`，法规检索 / 企业信息 / 扫描识别各在首次使用时说一次，
-  按站点记在本地 `awd:price-told:<site>:<law|company|ocr>`。界面入口可取消；对话里由 AI 发起的工具只告知、不拦
-  （`useAgentStream` 的 `tool_started` 动作）。读不到计费档位或价格时不说、也不记成已告知。
+- **花钱前先给价格、点「继续」才调用**（法规检索 / 企业信息 / 扫描识别，每项每站只问一次，记在系统设置 `price.agreed.<site>.<service>`）。
+  规则只在后端 `service/platform/PaidServicePrices.java` 一处：哪项从余额扣（用户接了自己的密钥、没连账户的不问）、现在什么价。
+  对话与 Word / WPS 窗格由 `AgentOrchestrator.priceGate` 出价格卡（见 ai-chat.md）；桌面窗口走 `GET/POST /api/platform-services/price-notice`
+  （前端 `utils/priceNotice.js` + `priceNoticeGate.js`）。没人在场的交办运行不出卡、照旧执行。
+- **取不到价就不调用**：先等官网 5 秒，再用同一站点 24 小时内取到过的价（`price.last.<site>`），还没有就写「暂时查不到价格，没有扣费」，
+  给「重试」「先不用」。查不到不是免费。官网当次回答里没开放或标价 0 的服务不出卡（官网会拒绝，不扣费）。
+- **晚到的回答不许盖掉新画面**：余额、会员、价格、下单的回应都绑定发起时的站点、`getCloudAccountGeneration()` 和这一次打开
+  （两个购买窗口的 `askedNow()`，设置页 `loadWallet` 与工作台余额的 `_walletRequest`），对不上就丢，失败也一样。
+  缺余额字段写「—」，不写 0.00。测试 `frontend/tests/account/late-answers.test.mjs`。
 - **送的额度不能买插件和 Skill（2027-01-05 起）**，但可以付 AI 和按次服务（法规检索、企业信息、扫描识别、语音、传文件）。
   所以网关的 `no_credits` 只说余额不足、去充值，不说送的额度的事。`freeCreditForAiOnly` 与 `topUpCents` 只出现在
   官网 `POST /api/account/purchase` 的回包里；应用不调这个接口，购买在官网页面上完成，由官网自己说明。

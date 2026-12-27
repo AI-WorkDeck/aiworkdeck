@@ -4,6 +4,7 @@
 package com.checkba.controller;
 
 import com.checkba.service.LangText;
+import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.mcp.UserMcpConnectionService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
@@ -11,6 +12,7 @@ import com.checkba.service.account.MachineAccountGuard;
 import com.checkba.service.meeting.MeetingRecordingNotice;
 import com.checkba.service.platform.ExternalProviderResolver;
 import com.checkba.service.platform.ExternalServiceProvider;
+import com.checkba.service.platform.PaidServicePrices;
 import com.checkba.service.platform.PlatformGatewayClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 「平台服务」面板的读写端点。
@@ -43,6 +46,9 @@ public class PlatformServiceController {
 
     @Autowired(required = false)
     private UserMcpConnectionService userConnections;
+
+    @Autowired(required = false)
+    private PaidServicePrices paidServicePrices;
 
     public PlatformServiceController(ExternalProviderResolver resolver,
                                      SystemSettingService systemSettingService,
@@ -152,14 +158,9 @@ public class PlatformServiceController {
         Map<String, Object> offers = new HashMap<>();
         if (resolver.platformAvailable() && accountService.currentKeyOrNull() != null) {
             try {
+                String site = paidServicePrices.currentSite();
                 JsonNode root = platformGatewayClient.getPricing(PRICING_TIMEOUT_SECONDS);
-                for (JsonNode row : root.path("pricing")) {
-                    JsonNode exact = row.path("exactCentsPerUnit");
-                    double cents = (exact.isNumber() ? exact : row.path("creditsPerUnit")).asDouble(0);
-                    if (!row.path("enabled").asBoolean(false) || !(cents > 0)) continue;
-                    services.add(Map.of("service", row.path("service").asText(""), "op", row.path("op").asText("*"),
-                            "unit", row.path("unit").asText(""), "cents", cents));
-                }
+                services = priced(paidServicePrices.read(site, root));
                 JsonNode given = root.path("offers");
                 putOffer(offers, given, "contractReviewCents");
                 for (String field : List.of("monthlyLimitCents", "weeklyLimitCents", "cloudStorageBytes")) {
@@ -171,6 +172,49 @@ public class PlatformServiceController {
         }
         return Map.of("code", 0, "data", Map.of("services", services, "offers", offers));
     }
+
+    private static List<Map<String, Object>> priced(PaidServicePrices.Quote quote) {
+        return quote.rows().stream().filter(r -> r.cents() > 0)
+                .map(r -> Map.<String, Object>of("service", r.service(), "op", r.op(), "unit", r.unit(), "cents", r.cents()))
+                .toList();
+    }
+
+    /**
+     * 点收费功能之前要不要先给价格、给什么价格（dev-board#2827）：{site, ask, services}。
+     * ask 是会从余额扣钱、用户还没看过价格的那几项（always = 看过也要，给本来就每次都问的窗口）；
+     * 空 = 直接用。ask 里的服务在 services 里没有价 = 暂时查不到，界面不许调用它。
+     */
+    @GetMapping("/api/platform-services/price-notice")
+    public Map<String, Object> priceNotice(@RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+                                           @RequestParam List<String> services,
+                                           @RequestParam(defaultValue = "false") boolean always) {
+        Map<String, Object> nothing = Map.of("site", "", "ask", List.of(), "services", List.of());
+        // 团队服务器与云端实例没有平台代采：谁来问都是「不用问」，不必是管理员
+        if (!resolver.platformAvailable()) return Map.of("code", 0, "data", nothing);
+        machineAccountGuard.requireMachineScope(sessionId);
+        List<String> ask = services.stream().filter(PAID_SERVICES::contains)
+                .filter(s -> paidServicePrices.spendsBalance(s, PlatformAiUserScope.current()))
+                .filter(s -> always || !paidServicePrices.agreed(paidServicePrices.currentSite(), s)).toList();
+        if (ask.isEmpty()) return Map.of("code", 0, "data", nothing);
+        PaidServicePrices.Quote quote = paidServicePrices.lookUp();
+        return Map.of("code", 0, "data", Map.of("site", quote.site(),
+                "ask", ask.stream().filter(quote::charges).toList(), "services", priced(quote)));
+    }
+
+    /** 用户看过 site 的价格并点了「继续」。agreed=false = 这期间换了站点，那不是现在的价格，界面要重新问。 */
+    @PostMapping("/api/platform-services/price-notice")
+    public Map<String, Object> agreeToPrice(@RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+                                            @RequestBody PriceAgreement body) {
+        machineAccountGuard.requireMachineScope(sessionId);
+        boolean agreed = paidServicePrices.currentSite().equals(body.site());
+        if (agreed) body.services().stream().filter(PAID_SERVICES::contains).forEach(s -> paidServicePrices.agree(body.site(), s));
+        return Map.of("code", 0, "data", Map.of("agreed", agreed));
+    }
+
+    public record PriceAgreement(String site, List<String> services) {}
+
+    private static final Set<String> PAID_SERVICES = Set.of(ExternalServiceProvider.PKULAW,
+            ExternalServiceProvider.QICHACHA, ExternalServiceProvider.OCR);
 
     private static void putOffer(Map<String, Object> offers, JsonNode from, String field) {
         JsonNode value = from.path(field);

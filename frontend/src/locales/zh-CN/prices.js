@@ -23,4 +23,8 @@ export default {
   proPrice: '{price} / 30 天',
   noRenewal: '不自动扣款。',
   proCta: '看看个人 Pro',
+  unavailable: '暂时查不到价格，没有扣费。',
+  go: '继续',
+  retry: '重试',
+  notNow: '先不用',
 }

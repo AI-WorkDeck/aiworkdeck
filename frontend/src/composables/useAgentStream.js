@@ -2749,9 +2749,6 @@ export function useAgentStream() {
                     openItem.code += decodeProtocolTags(openItem.codeCarry)
                     openItem.codeCarry = ''
                 }
-                // 收费工具开始时由页面告知单价（dev-board#2827）；历史回灌的早已付过，不报
-                const toolName = openItem?.type === 'tool' && openItem.live && /^\s*([\w.]+)/.exec(openItem.code)?.[1]
-                if (toolName && clientActionHandler.value) clientActionHandler.value({ action: 'tool_started', tool: toolName })
                 activeTag = 'process'
             } else {
                 const currentProc = bubble.processes.find(p => p.id === activeProcessId)

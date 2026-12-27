@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30日",
   "noRenewal": "自動更新なし。",
   "proCta": "Personal Pro を見る",
+  "unavailable": "現在、料金を確認できません。料金はかかっていません。",
+  "go": "続ける",
+  "retry": "もう一度試す",
+  "notNow": "今はしない",
 }

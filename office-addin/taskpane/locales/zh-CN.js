@@ -544,6 +544,7 @@ export const ZH = {
   // ---- lib/transfer.js（dev-board#251）----
   transferHttpFailed: '连接失败（HTTP {status}）',
   transferBadResponse: '服务器返回的数据无法识别',
+  transferPriceUnavailable: '暂时查不到价格，没有扣费。',
   transferBackendUnreachable: '连接不到后端服务器，请检查网络',
   transferPollTimeout: '等待超时，请稍后重试',
 

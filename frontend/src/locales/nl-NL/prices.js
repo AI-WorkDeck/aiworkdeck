@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 dagen",
   "noRenewal": "Geen automatische verlenging.",
   "proCta": "Personal Pro bekijken",
+  "unavailable": "De prijs is nu niet beschikbaar. Er is niets in rekening gebracht.",
+  "go": "Doorgaan",
+  "retry": "Opnieuw proberen",
+  "notNow": "Niet nu",
 }

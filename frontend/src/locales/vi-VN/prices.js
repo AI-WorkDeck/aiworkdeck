@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 ngày",
   "noRenewal": "Không tự động gia hạn.",
   "proCta": "Xem Personal Pro",
+  "unavailable": "Hiện chưa xem được giá. Bạn chưa bị trừ tiền.",
+  "go": "Tiếp tục",
+  "retry": "Thử lại",
+  "notNow": "Để sau",
 }

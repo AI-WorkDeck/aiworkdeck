@@ -481,6 +481,7 @@ export default {
   "gitLinkEmpty": "還沒有關聯倉庫",
   "transferHttpFailed": "連線失敗（HTTP {status}）",
   "transferBadResponse": "伺服器返回的資料無法識別",
+  "transferPriceUnavailable": "暫時查不到價格，沒有扣款。",
   "transferBackendUnreachable": "連線不到後端伺服器，請檢查網路",
   "transferPollTimeout": "等待超時，請稍後重試",
   "menuTransfer": "跨裝置檔案",

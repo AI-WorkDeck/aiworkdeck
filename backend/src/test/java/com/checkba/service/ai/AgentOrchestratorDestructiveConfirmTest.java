@@ -306,6 +306,140 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertNull(askUserEvent());
     }
 
+    // ---------------------------------------------------------------- 第一次用到按次收费的服务（dev-board#2827）
+
+    private static final String LAW_ARGS = "{\"query\":\"违约金过高\"}";
+    private final java.util.Map<String, String> settings = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile String pricing = "{\"pricing\":[{\"service\":\"pkulaw\",\"op\":\"*\",\"unit\":\"call\",\"enabled\":true,\"creditsPerUnit\":60}]}";
+    private com.checkba.service.ai.mcp.UserMcpConnectionService ownConnections;
+
+    private void paidServices() {
+        com.checkba.service.SystemSettingService store = mock(com.checkba.service.SystemSettingService.class);
+        when(store.get(anyString(), any())).thenAnswer(inv -> settings.getOrDefault(inv.<String>getArgument(0), inv.getArgument(1)));
+        doAnswer(inv -> settings.put(inv.getArgument(0), inv.getArgument(1))).when(store).set(anyString(), any());
+        var account = mock(com.checkba.service.account.AccountService.class);
+        when(account.currentKeyOrNull()).thenReturn("awdk_test");
+        var gateway = mock(com.checkba.service.platform.PlatformGatewayClient.class);
+        when(gateway.getPricing(org.mockito.ArgumentMatchers.anyInt())).thenAnswer(inv -> {
+            if (pricing == null) throw new IllegalStateException("website does not answer");
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(pricing);
+        });
+        var site = mock(com.checkba.service.site.SiteProfileService.class);
+        when(site.currentSite()).thenReturn("cn");
+        ownConnections = mock(com.checkba.service.ai.mcp.UserMcpConnectionService.class);
+        var prices = new com.checkba.service.platform.PaidServicePrices(
+                new com.checkba.service.platform.ExternalProviderResolver(store, true), store, account, gateway, site);
+        prices.setUserConnections(ownConnections);
+        orchestrator.setPaidServicePrices(prices);
+        when(toolRegistry.hasTool("law_search")).thenReturn(true);
+        when(toolRegistry.execute(eq("law_search"), any(), any())).thenReturn(new ToolRegistry.ToolResult("民法典第五百八十五条", null, true));
+    }
+
+    private static AiMessage lawCall() {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id("l1").name("law_search").arguments(LAW_ARGS).build()));
+    }
+
+    private static List<String> labels(String card) {
+        return cn.hutool.json.JSONUtil.parseObj(card).getJSONArray("options").stream()
+                .map(o -> ((cn.hutool.json.JSONObject) o).getStr("label")).toList();
+    }
+
+    private void assertAskedPrice(ScriptModel model, String conv) {
+        assertEquals(1, model.calls.get(), "问了价格就停下");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertEquals(AgentRunStateService.RunStatus.AWAITING_INPUT, runState.get(conv).status());
+        String question = cn.hutool.json.JSONUtil.parseObj(askUserEvent()).getStr("question");
+        assertTrue(question.contains("法规、案例检索") && question.contains("¥0.6 / 次"), question);
+        assertEquals(List.of("继续", "先不用"), labels(askUserEvent()));
+    }
+
+    @Test
+    @DisplayName("第一次用收费的法律检索：先给价格并停下，一次也不调用；点「继续」按原参数调一次，之后不再问")
+    void firstPaidLookupShowsThePriceBeforeAnyCall() {
+        paidServices();
+        assertAskedPrice(run("conv-p1", "查一下违约金", lawCall(), AiMessage.from("不该被用到")), "conv-p1");
+
+        ScriptModel second = run("conv-p1", answer(askUserEvent(), "继续"), AiMessage.from("查到了"));
+        verify(toolRegistry, times(1)).execute(eq("law_search"), eq(LAW_ARGS), any());
+        assertTrue(lastUserText(second).contains("民法典第五百八十五条"), lastUserText(second));
+
+        sseEvents.clear(); sseData.clear();
+        run("conv-p2", "再查一次", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent(), "看过价格的服务不再停");
+        verify(toolRegistry, times(2)).execute(eq("law_search"), eq(LAW_ARGS), any());
+    }
+
+    @Test
+    @DisplayName("收费前的价格卡：XML 路径同口径")
+    void xmlPathShowsThePriceToo() {
+        paidServices();
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("law_search"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(new XmlToolCallParser.ParsedCall(
+                "law_search", LAW_ARGS, "law_search(...)", null)));
+        assertAskedPrice(run("conv-p3", "查一下违约金", AiMessage.from("<tool_code>law_search(query='违约金过高')</tool_code>")), "conv-p3");
+    }
+
+    @Test
+    @DisplayName("点「先不用」或另写一句：不调用、不扣费，下次还问")
+    void notNowNeverCallsThePaidService() {
+        paidServices();
+        run("conv-p4", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        ScriptModel second = run("conv-p4", answer(card, "先不用"), AiMessage.from("好"));
+        assertTrue(lastUserText(second).contains("没有扣费"), lastUserText(second));
+        // 删除确认的「执行」不能当作同意价格
+        sseEvents.clear(); sseData.clear();
+        run("conv-p5", "查一下违约金", lawCall());
+        run("conv-p5", answer(askUserEvent(), "执行"), AiMessage.from("好"));
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        sseEvents.clear(); sseData.clear();
+        run("conv-p6", "查一下违约金", lawCall());
+        assertNotNull(askUserEvent());
+    }
+
+    @Test
+    @DisplayName("查不到价格：说没有扣费，给「重试」「先不用」，不调用；重试查到价格后仍先看价格再调用")
+    void unknownPriceNeverCallsThePaidService() {
+        paidServices();
+        String known = pricing;
+        pricing = null;
+        run("conv-p7", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        String question = cn.hutool.json.JSONUtil.parseObj(card).getStr("question");
+        assertTrue(question.contains("暂时查不到价格，没有扣费"), question);
+        assertFalse(question.contains("¥"), question);
+        assertEquals(List.of("重试", "先不用"), labels(card));
+
+        pricing = known;
+        sseEvents.clear(); sseData.clear();
+        ScriptModel retry = run("conv-p7", answer(card, "重试"), AiMessage.from("不该被用到"));
+        assertEquals(0, retry.calls.get(), "重试只是再问一次价格");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertEquals(List.of("继续", "先不用"), labels(askUserEvent()));
+        run("conv-p7", answer(askUserEvent(), "继续"), AiMessage.from("查到了"));
+        verify(toolRegistry, times(1)).execute(eq("law_search"), eq(LAW_ARGS), any());
+    }
+
+    @Test
+    @DisplayName("这个站点没有开放的服务：官网会拒绝、不扣费，不拿价格卡挡住")
+    void aServiceThatIsNotSoldIsNotAsked() {
+        paidServices();
+        pricing = "{\"pricing\":[{\"service\":\"pkulaw\",\"op\":\"*\",\"enabled\":false,\"creditsPerUnit\":60}]}";
+        run("conv-p9", "查一下违约金", lawCall(), AiMessage.from("没有开放"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, times(1)).execute(eq("law_search"), any(), any());
+    }
+
+    @Test
+    @DisplayName("用户自己接的账号不从余额扣，不问价格")
+    void ownConnectionIsNotAsked() {
+        paidServices();
+        when(ownConnections.hasOverride("pkulaw")).thenReturn(true);
+        run("conv-p8", "查一下违约金", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, times(1)).execute(eq("law_search"), any(), any());
+    }
+
     // ---------------------------------------------------------------- 留不下修订痕迹（dev-board#2839）
 
     private static AskUserQuestion untrackedQuestion() {

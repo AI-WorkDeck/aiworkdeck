@@ -475,7 +475,7 @@ export default {
       "DEEP_UPSTREAM": "Oorzaak: de modelservice werkt tijdelijk niet.",
       "DEEP_NETWORK": "Oorzaak: deze computer kan de modelservice niet bereiken. Controleer het netwerk of de proxy.",
       "DEEP_RATE_LIMITED": "Oorzaak: de modelservice beperkt de aanvraagfrequentie. Wacht een minuut en probeer het opnieuw.",
-      "DEEP_QUOTA": "Oorzaak: het saldo van het account is op. Waardeer het eerst op.",
+      "DEEP_QUOTA": "Oorzaak: het accountsaldo is onvoldoende. Waardeer het eerst op.",
       "DEEP_TOO_LONG": "Oorzaak: dit gedeelte overschrijdt de context van het model. Splits het en beoordeel opnieuw.",
       "DEEP_MODEL_UNAVAILABLE": "Oorzaak: het hulpmodel is niet beschikbaar. Kies een ander model in de instellingen.",
       "DEEP_REGION": "Oorzaak: de provider heeft deze netwerkregio geweigerd. Wijzig het model of het netwerk.",

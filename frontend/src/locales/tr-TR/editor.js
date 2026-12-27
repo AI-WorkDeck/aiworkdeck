@@ -475,7 +475,7 @@ export default {
       "DEEP_UPSTREAM": "Neden: model servisinde geçici bir arıza var.",
       "DEEP_NETWORK": "Neden: bu bilgisayar model servisine ulaşamıyor. Ağı veya proxy ayarlarını kontrol edin.",
       "DEEP_RATE_LIMITED": "Neden: model servisi hız sınırı uyguluyor. Bir dakika bekleyip tekrar deneyin.",
-      "DEEP_QUOTA": "Neden: hesap bakiyesi tükendi. Önce bakiye yükleyin.",
+      "DEEP_QUOTA": "Neden: hesap bakiyesi yetersiz. Önce bakiye yükleyin.",
       "DEEP_TOO_LONG": "Neden: bu bölüm model bağlamını aşıyor. Bölüp tekrar inceleyin.",
       "DEEP_MODEL_UNAVAILABLE": "Neden: yardımcı model kullanılamıyor. Ayarlardan başka bir model seçin.",
       "DEEP_REGION": "Neden: sağlayıcı bu ağ bölgesini reddetti. Modeli veya ağı değiştirin.",
@@ -986,7 +986,7 @@ export default {
     "aiBusy": "AI incelemesi çalışıyor",
     "aiOffState": "AI incelemesi kapalı (kural denetimleri çalışmaya devam eder)",
     "blocked": {
-      "DEEP_QUOTA": "AI incelemesi duraklatıldı: hesap bakiyesi tükendi",
+      "DEEP_QUOTA": "AI incelemesi duraklatıldı: hesap bakiyesi yetersiz",
       "DEEP_RATE_LIMITED": "AI incelemesi duraklatıldı: model hizmeti istekleri sınırlıyor",
       "DEEP_MODEL_UNAVAILABLE": "AI incelemesi duraklatıldı: yardımcı model kullanılamıyor",
       "DEEP_REGION": "AI incelemesi duraklatıldı: sağlayıcı bu ağ bölgesini reddetti",

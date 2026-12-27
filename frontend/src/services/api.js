@@ -2046,6 +2046,27 @@ export function getPlatformPrices() {
   }).then(unwrapEnvelope);
 }
 
+// 首次花余额之前要不要先说价：{ site, ask: [服务], services: [{ service, op, unit, cents }] }。
+// ask 空 = 直接用；在 ask 里却没有价格 = 查不到，不许调用。always = 点过「继续」的也给价格。
+export function getPriceNotice(services, always = false) {
+  return request({
+    url: `/api/platform-services/price-notice?services=${services.map(encodeURIComponent).join(',')}&always=${always}`,
+    method: 'GET',
+  }).then(unwrapEnvelope);
+}
+
+// 用户看过 site 的价格点了「继续」。{ agreed: false } = 已经换了站点，要再问一次。
+export function agreeToPrices(site, services) {
+  return request({
+    url: '/api/platform-services/price-notice',
+    method: 'POST',
+    data: { site, services },
+    header: {
+      'Content-Type': 'application/json',
+    },
+  }).then(unwrapEnvelope);
+}
+
 // 切档。provider ∈ platform | byok | local；取值非法或该形态不允许时后端回 code=1 +
 // 可读 message（**不会**回 4010，那会被判成掉线并清会话）。
 export function setPlatformServiceProvider(service, provider) {

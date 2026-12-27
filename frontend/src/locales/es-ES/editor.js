@@ -986,7 +986,7 @@ export default {
     "aiBusy": "Revisión IA en curso",
     "aiOffState": "La revisión IA está desactivada (las comprobaciones de reglas siguen activas)",
     "blocked": {
-      "DEEP_QUOTA": "Revisión IA en pausa: la cuenta se ha quedado sin saldo",
+      "DEEP_QUOTA": "Revisión de IA en pausa: el saldo de la cuenta es insuficiente",
       "DEEP_RATE_LIMITED": "Revisión IA en pausa: el servicio del modelo está limitando las solicitudes",
       "DEEP_MODEL_UNAVAILABLE": "Revisión IA en pausa: el modelo auxiliar no está disponible",
       "DEEP_REGION": "Revisión IA en pausa: el proveedor ha rechazado esta región de red",

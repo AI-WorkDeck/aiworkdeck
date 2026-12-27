@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 dias",
   "noRenewal": "Sem renovação automática.",
   "proCta": "Ver o Personal Pro",
+  "unavailable": "Não foi possível consultar o preço agora. Nada foi cobrado.",
+  "go": "Continuar",
+  "retry": "Tentar de novo",
+  "notNow": "Agora não",
 }

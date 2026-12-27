@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 天",
   "noRenewal": "不自動扣款。",
   "proCta": "看看個人 Pro",
+  "unavailable": "暫時查不到價格，沒有扣款。",
+  "go": "繼續",
+  "retry": "重試",
+  "notNow": "先不用",
 }

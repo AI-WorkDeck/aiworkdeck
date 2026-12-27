@@ -5620,8 +5620,12 @@ export default {
     // 绝不摆一个「¥0.00」冒充余额。
     async loadWalletBalance(fresh = false) {
       if (!isDesktopHost()) return
+      const request = this._walletRequest = (this._walletRequest || 0) + 1
+      const account = getCloudAccountGeneration()
+      const current = () => request === this._walletRequest && account === getCloudAccountGeneration()
       try {
         const data = await getAccountBalance({ fresh })
+        if (!current()) return
         if (data && data.connected) {
           this.wallet = {
             loaded: true,
@@ -5637,6 +5641,7 @@ export default {
           this.wallet = { loaded: false, connected: false, available: true, balanceCents: null, membership: null, subscriptionAvailableCents: 0 }
         }
       } catch (e) {
+        if (!current()) return
         // 旧后端没有该端点 / 请求失败：chip 不渲染
         this.wallet = { loaded: false, connected: false, available: true, balanceCents: null, membership: null, subscriptionAvailableCents: 0 }
       }

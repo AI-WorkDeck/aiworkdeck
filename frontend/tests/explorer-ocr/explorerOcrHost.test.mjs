@@ -13,7 +13,7 @@ const source = readFileSync(new URL('../../src/pages/project-overview/explorerOc
 function fixture({ server, dialog = async () => ({ confirm: true }), host = { services: null } } = {}) {
   const calls = []
   const mixin = new Function('recognizeProjectFileText', 'cancelProjectFileOcr', 'promptFeatureNotConfigured', 'showDialog',
-    'runOcrBatch', 'summarizeOcrBatch', 'joinCopiedTexts', 'sideBySidePlan', 'openOcrSideBySide', 'ocrOutputName', 'uni', 'host', 'priceLines', source)(
+    'runOcrBatch', 'summarizeOcrBatch', 'joinCopiedTexts', 'sideBySidePlan', 'openOcrSideBySide', 'ocrOutputName', 'uni', 'host', 'knownPriceLines', source)(
     async (projectId, fileId, data) => { calls.push(['api', projectId, fileId, { ...data }]); return { code: 0, data: await server(fileId, data, calls) } },
     async (projectId, jobId) => calls.push(['cancelApi', projectId, jobId]),
     e => calls.push(['notConfigured', e.message]),

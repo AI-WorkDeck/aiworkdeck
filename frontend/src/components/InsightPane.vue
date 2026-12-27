@@ -447,7 +447,7 @@ export default {
         if (!stillCurrent()) return
         if (!saved) { this.error = this.$t('insight.saveRequired'); return }
         if (!this.canWrite) return
-        if (!await tellPrice(['law', 'company'], { ask: true }) || !stillCurrent()) return
+        if (!await tellPrice(['law', 'company']) || !stillCurrent()) return
         await parseDocInsight(forProject, forDoc)
         if (stillCurrent()) await this.load()
       } catch (e) {
@@ -518,8 +518,10 @@ export default {
     },
     async refreshEntity(e) {
       if (!this.pid || !e || !e.id || !this.canWrite) return
+      const forProject = this.pid, forDoc = this.did
       if (['COMPANY', 'LAW', 'CASE'].includes(e.kind)
-        && !await tellPrice([e.kind === 'COMPANY' ? 'company' : 'law'], { ask: true })) return
+        && !await tellPrice([e.kind === 'COMPANY' ? 'company' : 'law'])) return
+      if (this._disposed || this.pid !== forProject || this.did !== forDoc) return
       this.detailLoading = { ...this.detailLoading, [e.id]: true }
       this.detailErr = { ...this.detailErr, [e.id]: '' }
       try {

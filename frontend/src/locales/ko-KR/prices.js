@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30일",
   "noRenewal": "자동 갱신되지 않습니다.",
   "proCta": "Personal Pro 보기",
+  "unavailable": "지금은 가격을 확인할 수 없습니다. 요금은 청구되지 않았습니다.",
+  "go": "계속",
+  "retry": "다시 시도",
+  "notNow": "나중에",
 }

@@ -1099,7 +1099,7 @@ import {
   getAdminConfig, saveAdminConfig,
   getCrossBorderConsent, acceptCrossBorderConsent, withdrawCrossBorderConsent,
   getAccountStatus, connectAccount, getAccountUsage,
-  getAccountBalance, getAccountMembership, getPlatformPrices, redeemAccountCode, getTeam,
+  getAccountBalance, getAccountMembership, getPlatformPrices, getCloudAccountGeneration, redeemAccountCode, getTeam,
   getStorageLocation, moveStorageLocation, resetStorageLocation,
   getLocalIdentityCandidates, selectLocalIdentity,
   getCurrentUser as fetchCurrentUser, uploadAvatar,
@@ -1597,8 +1597,8 @@ export default {
     // 余额大字：分→元两位小数；官网不可达 / 还没拉到时「—」，绝不拿 0 冒充
     walletBalanceText() {
       if (!this.siteInUse || !this.walletData.loaded || this.walletData.available === false) return '—'
-      const cents = Number(this.walletData.balanceCents)
-      return this.walletCurrencySymbol + ((Number.isFinite(cents) ? cents : 0) / 100).toFixed(2)
+      const cents = this.walletData.balanceCents
+      return Number.isFinite(cents) ? this.walletCurrencySymbol + (cents / 100).toFixed(2) : '—'
     },
     membershipTierName() {
       const tier = this.membershipData && this.membershipData.tier
@@ -2689,6 +2689,7 @@ export default {
         resetSiteLinks()
         // 旧站的余额和价格不许挂上新站的币种
         this.prices = null
+        this.membershipData = null
         this.walletData = { loaded: false, available: true, balanceCents: null, circleFirm: null, bqtQingtian: null }
         await this.loadSite()
         await this.loadAccount()
@@ -2807,9 +2808,15 @@ export default {
       }
     },
     async loadWallet(fresh = false) {
-      getPlatformPrices().then((p) => { this.prices = p }, () => { this.prices = null })
+      // 晚到的回答只属于发起时的站点、账户和这一次读取（dev-board#2827）
+      const request = this._walletRequest = (this._walletRequest || 0) + 1
+      const account = getCloudAccountGeneration(), site = this.siteInUse
+      const current = () => request === this._walletRequest && account === getCloudAccountGeneration() && (!site || site === this.siteInUse)
+      const setPrices = (prices) => { if (current()) this.prices = prices }
+      getPlatformPrices().then(setPrices, () => setPrices(null))
       try {
         const b = await getAccountBalance({ fresh })
+        if (!current()) return
         if (b && b.connected) {
           this.walletData = {
             loaded: true,
@@ -2825,11 +2832,14 @@ export default {
           this.walletData = { loaded: false, available: true, balanceCents: null, circleFirm: null, bqtQingtian: null }
         }
       } catch (e) {
+        if (!current()) return
         this.walletData = { loaded: false, available: true, balanceCents: null, circleFirm: null, bqtQingtian: null }
       }
       try {
-        this.membershipData = await getAccountMembership()
+        const membership = await getAccountMembership()
+        if (current()) this.membershipData = membership
       } catch (e) {
+        if (!current()) return
         // 旧后端/官网不可达：右半（等级/成长值）整块不渲染，余额与充值按钮不受影响
         this.membershipData = null
       }

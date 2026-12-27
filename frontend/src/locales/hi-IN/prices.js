@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 दिन",
   "noRenewal": "अपने-आप नवीनीकरण नहीं।",
   "proCta": "Personal Pro देखें",
+  "unavailable": "कीमत अभी उपलब्ध नहीं है। कोई पैसा नहीं काटा गया।",
+  "go": "जारी रखें",
+  "retry": "फिर से कोशिश करें",
+  "notNow": "अभी नहीं",
 }

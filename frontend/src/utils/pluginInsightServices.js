@@ -34,7 +34,7 @@ export function createPluginInsightServices({ projectId, permissions, isCurrent,
     if (operation === 'prepare') return actions.prepareInsight(docFileId)
     if (operation === 'get') return getDocInsight(projectId(), docFileId)
     const priceAccepted = async services => {
-      if (!await tellPrice(services, { ask: true })) fail('cancelled', 'Request cancelled')
+      if (!await tellPrice(services)) fail('cancelled', 'Request cancelled')
       checkDocument()
     }
     if (operation === 'parse') {

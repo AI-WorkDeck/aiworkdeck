@@ -223,6 +223,7 @@ components:
         credits: { type: integer, description: 最多会扣的整分 }
         exactCents: { type: number, description: 精确价（分，带小数）；按整分计价时不返回 }
         balanceCents: { type: integer, format: int64, nullable: true }
+        currency: { type: string, enum: [CNY, USD], description: 这个报价的币种；不知道时不返回，界面不应让用户确认 }
     TransferStatus:
       type: object
       required: [code, transfer]

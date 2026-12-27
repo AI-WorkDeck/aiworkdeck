@@ -99,7 +99,7 @@ export const EN = {
   quotaUsed: '{used} used',
   recharge: 'Top up',
   rechargeTitle: "Top up or subscribe to Personal Pro on the website (opens in browser, same account as this add-in)",
-  quotaExhaustedNotice: 'Your account balance has run out; this turn was stopped. Top up and resend this message to continue.',
+  quotaExhaustedNotice: 'Your account balance is insufficient; this turn was stopped. Once your top-up arrives, resend this message to continue.',
   dataPolicyUnavailableNotice: 'The model is temporarily unavailable. Try again in a moment, or pick another model.',
 
   // ---- App.vue：新建项目（dev-board#196）----
@@ -532,6 +532,7 @@ export const EN = {
   // ---- lib/transfer.js（dev-board#251）----
   transferHttpFailed: 'Connection failed (HTTP {status})',
   transferBadResponse: 'Could not parse the server response',
+  transferPriceUnavailable: 'The price isn\'t available right now. You have not been charged.',
   transferBackendUnreachable: 'Could not reach the backend server; check your network',
   transferPollTimeout: 'Timed out waiting; please try again later',
 

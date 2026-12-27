@@ -483,7 +483,7 @@ export default {
       DEEP_UPSTREAM: 'Cause: the model service is temporarily failing.',
       DEEP_NETWORK: 'Cause: this machine cannot reach the model service. Check the network or proxy.',
       DEEP_RATE_LIMITED: 'Cause: the model service is rate limiting. Wait a minute and try again.',
-      DEEP_QUOTA: 'Cause: the account balance has run out. Top up first.',
+      DEEP_QUOTA: 'Cause: the account balance is insufficient. Top up first.',
       DEEP_TOO_LONG: 'Cause: this passage exceeds the model context. Split it and review again.',
       DEEP_MODEL_UNAVAILABLE: 'Cause: the auxiliary model is unavailable. Pick another one in settings.',
       DEEP_REGION: 'Cause: the provider rejected this network region. Change the model or the network.',
@@ -960,7 +960,7 @@ export default {
     autocompleteOn: 'Autocomplete is on', autocompleteOff: 'Autocomplete is off', autocompleteDisable: 'Turn autocomplete off', autocompleteEnable: 'Turn autocomplete on',
     preferenceFailed: 'Could not save the setting. The previous state is unchanged; please retry.', autocompleteHint: 'AI uses context to suggest a continuation, charged by AI usage. Manual completion remains available when off.',
     aiBusy: 'AI review running', aiOffState: 'AI review is off (rule checks still run)',
-    blocked: { DEEP_QUOTA: 'AI review paused: the account balance has run out', DEEP_RATE_LIMITED: 'AI review paused: the model service is rate limiting', DEEP_MODEL_UNAVAILABLE: 'AI review paused: the auxiliary model is unavailable', DEEP_REGION: 'AI review paused: the provider rejected this network region', DEEP_SIGNED_OUT: 'AI review paused: not signed in' },
+    blocked: { DEEP_QUOTA: 'AI review paused: the account balance is insufficient', DEEP_RATE_LIMITED: 'AI review paused: the model service is rate limiting', DEEP_MODEL_UNAVAILABLE: 'AI review paused: the auxiliary model is unavailable', DEEP_REGION: 'AI review paused: the provider rejected this network region', DEEP_SIGNED_OUT: 'AI review paused: not signed in' },
   },
   reviewBalloons: {
     title: 'Comments & changes',

@@ -475,7 +475,7 @@ export default {
       "DEEP_UPSTREAM": "Punca: perkhidmatan model mengalami gangguan sementara.",
       "DEEP_NETWORK": "Punca: peranti ini tidak dapat menghubungi perkhidmatan model. Semak rangkaian atau proksi.",
       "DEEP_RATE_LIMITED": "Punca: perkhidmatan model mengehadkan kadar panggilan. Tunggu seminit dan cuba lagi.",
-      "DEEP_QUOTA": "Punca: baki akaun telah habis. Tambah nilai dahulu.",
+      "DEEP_QUOTA": "Punca: baki akaun tidak mencukupi. Tambah nilai dahulu.",
       "DEEP_TOO_LONG": "Punca: petikan ini melebihi konteks model. Pisahkannya dan semak semula.",
       "DEEP_MODEL_UNAVAILABLE": "Punca: model tambahan tidak tersedia. Pilih model lain dalam tetapan.",
       "DEEP_REGION": "Punca: pembekal menolak rantau rangkaian ini. Tukar model atau rangkaian.",
@@ -986,7 +986,7 @@ export default {
     "aiBusy": "Semakan AI sedang berjalan",
     "aiOffState": "Semakan AI dimatikan (semakan peraturan masih berjalan)",
     "blocked": {
-      "DEEP_QUOTA": "Semakan AI dijeda: baki akaun telah habis",
+      "DEEP_QUOTA": "Semakan AI dijeda: baki akaun tidak mencukupi",
       "DEEP_RATE_LIMITED": "Semakan AI dijeda: perkhidmatan model menghadkan kadar permintaan",
       "DEEP_MODEL_UNAVAILABLE": "Semakan AI dijeda: model sokongan tidak tersedia",
       "DEEP_REGION": "Semakan AI dijeda: penyedia menolak rantau rangkaian ini",

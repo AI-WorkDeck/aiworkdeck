@@ -475,7 +475,7 @@ export default {
       "DEEP_UPSTREAM": "Ursache: Der Modelldienst hat vorübergehend eine Störung.",
       "DEEP_NETWORK": "Ursache: Dieses Gerät erreicht den Modelldienst nicht. Bitte prüfen Sie Netzwerk oder Proxy.",
       "DEEP_RATE_LIMITED": "Ursache: Der Modelldienst begrenzt die Anfragen. Bitte warten Sie eine Minute und versuchen Sie es erneut.",
-      "DEEP_QUOTA": "Ursache: Das Guthaben des Kontos ist aufgebraucht. Bitte laden Sie es zuerst auf.",
+      "DEEP_QUOTA": "Ursache: Das Kontoguthaben reicht nicht aus. Bitte laden Sie es zuerst auf.",
       "DEEP_TOO_LONG": "Ursache: Dieser Abschnitt überschreitet den Modellkontext. Bitte teilen Sie ihn auf und prüfen Sie ihn erneut.",
       "DEEP_MODEL_UNAVAILABLE": "Ursache: Das Hilfsmodell ist nicht verfügbar. Bitte wählen Sie in den Einstellungen ein anderes aus.",
       "DEEP_REGION": "Ursache: Der Anbieter hat diese Netzwerkregion abgelehnt. Bitte ändern Sie das Modell oder das Netzwerk.",

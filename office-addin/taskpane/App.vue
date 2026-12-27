@@ -248,7 +248,6 @@
       :devices="remoteDevices"
       :settings="settings"
       :project-id="projectId"
-      :currency="currencySign(aiQuota)"
       @close="closeTransfer()"
     />
 
@@ -295,7 +294,7 @@ import {
 import { errorText } from './lib/errorText.js'
 import { displayProjectName } from './lib/projectName.js'
 import { rechargeUrl, openExternal } from './lib/site.js'
-import { currencySign, isQuotaLow, quotaParts } from './lib/quota.js'
+import { isQuotaLow, quotaParts } from './lib/quota.js'
 import { hostFamily, hidePanel, detectHost, readDocumentMeta, documentKey } from './lib/hostBridge.js'
 import { popIn } from './lib/motion.js'
 import { transferOpen, closeTransfer } from './lib/transfer.js'

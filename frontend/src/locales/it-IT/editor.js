@@ -475,7 +475,7 @@ export default {
       "DEEP_UPSTREAM": "Causa: il servizio del modello presenta un guasto temporaneo.",
       "DEEP_NETWORK": "Causa: questo dispositivo non riesce a raggiungere il servizio del modello. Controlla la rete o il proxy.",
       "DEEP_RATE_LIMITED": "Causa: il servizio del modello sta limitando le richieste. Attendi un minuto e riprova.",
-      "DEEP_QUOTA": "Causa: il saldo dell'account è esaurito. Effettua prima una ricarica.",
+      "DEEP_QUOTA": "Causa: il saldo dell’account è insufficiente. Effettua prima una ricarica.",
       "DEEP_TOO_LONG": "Causa: questo passaggio supera il contesto del modello. Suddividilo e ripeti la revisione.",
       "DEEP_MODEL_UNAVAILABLE": "Causa: il modello ausiliario non è disponibile. Scegline un altro nelle impostazioni.",
       "DEEP_REGION": "Causa: il fornitore ha rifiutato questa regione di rete. Cambia il modello o la rete.",
@@ -986,7 +986,7 @@ export default {
     "aiBusy": "Revisione IA in corso",
     "aiOffState": "La revisione IA è disattivata (i controlli delle regole restano attivi)",
     "blocked": {
-      "DEEP_QUOTA": "Revisione IA sospesa: il saldo dell’account è esaurito",
+      "DEEP_QUOTA": "Revisione IA sospesa: il saldo dell’account è insufficiente",
       "DEEP_RATE_LIMITED": "Revisione IA sospesa: il servizio del modello sta limitando le richieste",
       "DEEP_MODEL_UNAVAILABLE": "Revisione IA sospesa: il modello ausiliario non è disponibile",
       "DEEP_REGION": "Revisione IA sospesa: il provider ha rifiutato questa area di rete",

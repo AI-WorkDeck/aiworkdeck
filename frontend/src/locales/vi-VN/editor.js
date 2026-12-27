@@ -986,7 +986,7 @@ export default {
     "aiBusy": "Rà soát AI đang chạy",
     "aiOffState": "Rà soát AI đang tắt (kiểm tra quy tắc vẫn chạy)",
     "blocked": {
-      "DEEP_QUOTA": "Rà soát AI tạm dừng: tài khoản đã hết số dư",
+      "DEEP_QUOTA": "Rà soát AI tạm dừng: số dư tài khoản không đủ",
       "DEEP_RATE_LIMITED": "Rà soát AI tạm dừng: dịch vụ mô hình đang giới hạn tốc độ",
       "DEEP_MODEL_UNAVAILABLE": "Rà soát AI tạm dừng: mô hình phụ trợ không khả dụng",
       "DEEP_REGION": "Rà soát AI tạm dừng: nhà cung cấp từ chối khu vực mạng này",

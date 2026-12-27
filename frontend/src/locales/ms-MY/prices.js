@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 hari",
   "noRenewal": "Tiada pembaharuan automatik.",
   "proCta": "Lihat Personal Pro",
+  "unavailable": "Harga tidak dapat dipaparkan buat masa ini. Tiada caj dikenakan.",
+  "go": "Teruskan",
+  "retry": "Cuba lagi",
+  "notNow": "Bukan sekarang",
 }

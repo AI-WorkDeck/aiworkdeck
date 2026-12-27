@@ -986,7 +986,7 @@ export default {
     "aiBusy": "AI 검토 실행 중",
     "aiOffState": "AI 검토가 꺼져 있습니다(규칙 검사는 계속 실행됨)",
     "blocked": {
-      "DEEP_QUOTA": "AI 검토 일시 중지: 계정 잔액이 소진되었습니다",
+      "DEEP_QUOTA": "AI 검토 일시 중지: 계정 잔액이 부족합니다",
       "DEEP_RATE_LIMITED": "AI 검토 일시 중지: 모델 서비스가 요청 속도를 제한하고 있습니다",
       "DEEP_MODEL_UNAVAILABLE": "AI 검토 일시 중지: 보조 모델을 사용할 수 없습니다",
       "DEEP_REGION": "AI 검토 일시 중지: 제공업체가 이 네트워크 지역을 거부했습니다",

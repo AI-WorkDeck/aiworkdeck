@@ -30,7 +30,7 @@ export function app(t, component, api = {}) {
   const deps = {
     ...Vue, ...bqt, ...prices, ...offers, t: (key) => key, errorText: (e, text) => text, DEFAULT_SITE: { id: 'cn', origin: '', accountPage: '' },
     getSiteStatus: () => new Promise((resolve, reject) => asked.push({ site: (current) => resolve({ current, sites: SITES }), fail: () => reject(new Error('starting')) })),
-    getAccountBalance: async () => ({ billingLine: 'standard' }), getRechargeStatus: async () => ({}), getPlatformPrices: async () => ({ services: [], offers: {} }),
+    getAccountBalance: async () => ({ billingLine: 'standard' }), getCloudAccountGeneration: () => 0, getRechargeStatus: async () => ({}), getPlatformPrices: async () => ({ services: [], offers: {} }),
     createAccountRecharge: async (cents) => { orders.push(cents); return { amount: cents, present: 'redirect', redirectUrl: 'https://pay.example', outTradeNo: '' } },
     createAccountSubscriptionOrder: async () => { orders.push('plan'); return { skuId: 'pro_monthly_intro', amount: 990, introOffer: INTRO_OFFER, present: 'redirect', redirectUrl: 'https://pay.example', outTradeNo: '' } },
     openExternalUrl: () => {}, refreshEntitlements: async () => {}, uni: { showToast: (o) => toasts.push(o.title), $emit() {} }, ...api,

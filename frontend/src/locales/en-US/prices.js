@@ -22,4 +22,8 @@ export default {
   proPrice: '{price} / 30 days',
   noRenewal: 'No automatic renewal.',
   proCta: 'See Personal Pro',
+  unavailable: 'The price isn\'t available right now. You have not been charged.',
+  go: 'Continue',
+  retry: 'Try again',
+  notNow: 'Not now',
 }

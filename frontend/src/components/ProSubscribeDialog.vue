@@ -66,7 +66,7 @@
 // Standalone dialog mounted on document.body via requireSubscription: use native HTML tags and @click.
 // Buttons are <component :is="'button'">: uni-h5 rewrites a literal button tag into the styled uni-button
 // (block, 18px, line-height 2.56, auto side margins), which split the footer apart.
-import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance, getPlatformPrices } from '@/services/api.js'
+import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance, getPlatformPrices, getCloudAccountGeneration } from '@/services/api.js'
 import { isBqtBillingLine } from '@/utils/bqtBilling.js'
 import { activeSite, loadSiteLinks, accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
@@ -139,7 +139,13 @@ export default {
     this.stopPolling()
   },
   methods: {
+    /** Whether an answer still belongs here: the same opening, site and account it was asked for. */
+    askedNow() {
+      const { site, _opening: opening } = this, account = getCloudAccountGeneration()
+      return () => this.visible && opening === this._opening && site === this.site && account === getCloudAccountGeneration()
+    },
     resetState() {
+      this._opening = (this._opening || 0) + 1
       this.stopPolling()
       this.loading = false
       this.bqtOnly = false
@@ -155,31 +161,37 @@ export default {
     },
     async initAndStart() {
       this.resetState()
+      const { _opening: opening } = this
       await loadSiteLinks()
-      if (!this.visible) return
+      if (!this.visible || opening !== this._opening) return
       if (!this.site) {
         uni.showToast({ title: this.$t('admin.proSubscribeFailed'), icon: 'none' })
         this.close()
         return
       }
       this.lastSite = this.site
+      const current = this.askedNow()
       this.loadPrices()
       try {
         const balance = await getAccountBalance({ fresh: true })
-        if (!this.visible) return
-        this.balance = balance
-        this.bqtOnly = isBqtBillingLine(balance)
+        if (current()) {
+          this.balance = balance
+          this.bqtOnly = isBqtBillingLine(balance)
+        }
       } catch (e) {
         // Proceed cleanly; server validates eligibility if reached.
       }
-      if (!this.visible || this.bqtOnly || !this.isCnSite) return
+      if (!this.visible || opening !== this._opening) return
+      // Another site or account meanwhile: ask again for that one before any order.
+      if (!current()) return this.initAndStart()
+      if (this.bqtOnly || !this.isCnSite) return
       await this.startOrder()
     },
     async loadPrices() {
-      const { site } = this
+      const current = this.askedNow()
       try {
         const prices = await getPlatformPrices()
-        if (this.visible && site === this.site) this.prices = prices
+        if (current()) this.prices = prices
       } catch (e) {
         // 没有回答就不显示这些数字
       }
@@ -192,10 +204,10 @@ export default {
       this.qrDataUrl = ''
       this.outTradeNo = ''
       this.pollTimedOut = false
-      const { site } = this
+      const { _opening: opening } = this, current = this.askedNow()
       try {
         const res = await createAccountSubscriptionOrder()
-        if (!this.visible || site !== this.site) return
+        if (!current()) return
         // 下单时后端又问过一次官网（首次价可能刚好用完），以那一次的价格为准
         if (res && res.introOffer) this.balance = { subscription: { introOffer: res.introOffer } }
         if (res && res.skuId) this.skuId = String(res.skuId)
@@ -215,14 +227,14 @@ export default {
             const QRCode = (await import('qrcode')).default
             this.qrDataUrl = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
           }
-          if (!this.visible) return
+          if (!current()) return
           this.step = 'qrcode'
         }
         if (this.outTradeNo) this.startPolling()
       } catch (e) {
-        this.errorMsg = (e && e.message) || this.$t('admin.proSubscribeFailed')
+        if (current()) this.errorMsg = (e && e.message) || this.$t('admin.proSubscribeFailed')
       } finally {
-        this.loading = false
+        if (opening === this._opening) this.loading = false
       }
     },
     startPolling() {
@@ -232,6 +244,7 @@ export default {
       this._pollTimer = setInterval(() => this.pollOnce(), POLL_INTERVAL_MS)
     },
     async pollOnce() {
+      const current = this.askedNow()
       if (Date.now() - this._pollStartedAt > POLL_MAX_MS) {
         this.stopPolling()
         this.pollTimedOut = true
@@ -239,6 +252,7 @@ export default {
       }
       try {
         const res = await getRechargeStatus(this.outTradeNo)
+        if (!current()) return
         const order = res && res.order
         if (order && order.status === 'paid') {
           this.stopPolling()

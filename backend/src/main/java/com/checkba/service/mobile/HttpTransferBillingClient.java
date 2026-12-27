@@ -71,7 +71,7 @@ public class HttpTransferBillingClient implements TransferBillingClient {
         int credits = json.path("credits").asInt();
         Long balanceCents = json.hasNonNull("balanceCents") ? json.path("balanceCents").asLong() : null;
         Double exactCents = json.path("exactCents").isNumber() ? json.path("exactCents").asDouble() : null;
-        return new QuoteResult(credits, exactCents, balanceCents);
+        return new QuoteResult(credits, exactCents, balanceCents, json.path("currency").textValue());
     }
 
     @Override

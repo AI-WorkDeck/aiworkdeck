@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 gün",
   "noRenewal": "Otomatik yenileme yok.",
   "proCta": "Personal Pro'yu görün",
+  "unavailable": "Fiyat şu anda alınamıyor. Sizden ücret alınmadı.",
+  "go": "Devam et",
+  "retry": "Tekrar dene",
+  "notNow": "Şimdi değil",
 }

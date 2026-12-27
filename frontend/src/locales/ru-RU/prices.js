@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 дней",
   "noRenewal": "Без автопродления.",
   "proCta": "Посмотреть Personal Pro",
+  "unavailable": "Сейчас не удаётся узнать цену. Деньги не списаны.",
+  "go": "Продолжить",
+  "retry": "Повторить",
+  "notNow": "Не сейчас",
 }

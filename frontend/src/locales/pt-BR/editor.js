@@ -475,7 +475,7 @@ export default {
       "DEEP_UPSTREAM": "Causa: o serviço do modelo está temporariamente indisponível.",
       "DEEP_NETWORK": "Causa: esta máquina não consegue acessar o serviço do modelo. Verifique a rede ou o proxy.",
       "DEEP_RATE_LIMITED": "Causa: o serviço do modelo está limitando a taxa de requisições. Aguarde um minuto e tente novamente.",
-      "DEEP_QUOTA": "Causa: a conta está sem saldo. Recarregue primeiro.",
+      "DEEP_QUOTA": "Causa: o saldo da conta é insuficiente. Recarregue primeiro.",
       "DEEP_TOO_LONG": "Causa: este trecho excede o contexto do modelo. Divida-o e revise novamente.",
       "DEEP_MODEL_UNAVAILABLE": "Causa: o modelo auxiliar está indisponível. Escolha outro nas configurações.",
       "DEEP_REGION": "Causa: o provedor rejeitou esta região de rede. Altere o modelo ou a rede.",
@@ -986,7 +986,7 @@ export default {
     "aiBusy": "Revisão por IA em andamento",
     "aiOffState": "Revisão por IA desativada (as verificações de regras continuam)",
     "blocked": {
-      "DEEP_QUOTA": "Revisão por IA pausada: a conta está sem saldo",
+      "DEEP_QUOTA": "Revisão por IA pausada: o saldo da conta é insuficiente",
       "DEEP_RATE_LIMITED": "Revisão por IA pausada: o serviço do modelo está limitando as requisições",
       "DEEP_MODEL_UNAVAILABLE": "Revisão por IA pausada: o modelo auxiliar está indisponível",
       "DEEP_REGION": "Revisão por IA pausada: o provedor recusou esta região de rede",

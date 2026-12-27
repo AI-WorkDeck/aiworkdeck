@@ -22,4 +22,8 @@ export default {
   "proPrice": "{price} / 30 วัน",
   "noRenewal": "ไม่ต่ออายุอัตโนมัติ",
   "proCta": "ดู Personal Pro",
+  "unavailable": "ยังดูราคาไม่ได้ในขณะนี้ ไม่มีการหักเงิน",
+  "go": "ดำเนินการต่อ",
+  "retry": "ลองอีกครั้ง",
+  "notNow": "ยังไม่ใช้ตอนนี้",
 }

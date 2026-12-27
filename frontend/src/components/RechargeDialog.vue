@@ -111,7 +111,7 @@ import { errorText } from '@/utils/errorToast.js'
 //
 // 轮询清理红线（本仓踩过：Stripe 回跳轮询被 cleanup 掐死）：定时器句柄存在组件实例上，
 // beforeUnmount 与「关闭弹窗」都只清**自己的**定时器，不写任何全局 [open] 态互斥逻辑。
-import { createAccountRecharge, getRechargeStatus, getAccountBalance, getPlatformPrices } from '@/services/api.js'
+import { createAccountRecharge, getRechargeStatus, getAccountBalance, getPlatformPrices, getCloudAccountGeneration } from '@/services/api.js'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
 import { activeSite, loadSiteLinks } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
@@ -231,8 +231,15 @@ export default {
       uni.showToast({ title: this.$t('admin.rechargeCreateFailed'), icon: 'none' })
       this.close()
     },
+    /** Whether an answer still belongs here: the same opening, site and account it was asked for. */
+    askedNow() {
+      const { site, _opening: opening } = this, account = getCloudAccountGeneration()
+      return () => this.visible && opening === this._opening && site === this.site && account === getCloudAccountGeneration()
+    },
     resetState() {
+      this._opening = (this._opening || 0) + 1
       this.stopPolling()
+      this.bqtOnly = false
       this.bqtRenewPoints = ''
       this.step = 'pick'
       this.selectedCents = this.isCnSite ? DEFAULT_CN : this.presetCents[0]
@@ -249,9 +256,10 @@ export default {
     // 包晴天积分通道的账户不在本应用充值：打开时问一次余额端点（后端带缓存），
     // 失败或旧后端没有 billingLine 就保持原有充值流程
     async checkBillingLine() {
+      const current = this.askedNow()
       try {
         const balance = await getAccountBalance({ fresh: true })
-        if (!this.visible) return
+        if (!current()) return
         this.balance = balance
         this.bqtOnly = isBqtBillingLine(balance)
         const member = bqtMemberView(balance && balance.bqtMember)
@@ -261,10 +269,10 @@ export default {
       }
     },
     async loadPrices() {
-      const { site } = this
+      const current = this.askedNow()
       try {
         const prices = await getPlatformPrices()
-        if (this.visible && site === this.site) this.prices = prices
+        if (current()) this.prices = prices
       } catch (e) {
         // 没有回答就不显示价格，充值照常
       }
@@ -300,13 +308,13 @@ export default {
       }
       this.inputError = ''
       this.submitting = true
-      const { site } = this
+      const { _opening: opening } = this, current = this.askedNow()
       try {
         const res = await createAccountRecharge(cents)
-        if (site !== this.site) return // the site changed meanwhile: this order belongs to the one before
         // Closed (Esc / mask / Close) while the order was being created: don't open the pay page
         // or start polling behind a closed dialog (same guard as ProSubscribeDialog / PluginSubscribeDialog).
-        if (!this.visible) return
+        // Opened again, another site or account meanwhile: this order belongs to the one before.
+        if (!current()) return
         this.amountCents = (res && res.amount) || cents
         this.outTradeNo = (res && res.outTradeNo) || ''
         if (res && res.present === 'redirect' && res.redirectUrl) {
@@ -324,14 +332,14 @@ export default {
             const QRCode = (await import('qrcode')).default
             this.qrDataUrl = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
           }
-          if (!this.visible) return
+          if (!current()) return
           this.step = 'qrcode'
         }
         if (this.outTradeNo) this.startPolling()
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('admin.rechargeCreateFailed')), icon: 'none' })
+        if (current()) uni.showToast({ title: errorText(e, this.$t('admin.rechargeCreateFailed')), icon: 'none' })
       } finally {
-        this.submitting = false
+        if (opening === this._opening) this.submitting = false
       }
     },
     startPolling() {
@@ -341,6 +349,7 @@ export default {
       this._pollTimer = setInterval(() => this.pollOnce(), POLL_INTERVAL_MS)
     },
     async pollOnce() {
+      const current = this.askedNow()
       if (Date.now() - this._pollStartedAt > POLL_MAX_MS) {
         this.stopPolling()
         this.pollTimedOut = true
@@ -348,6 +357,7 @@ export default {
       }
       try {
         const res = await getRechargeStatus(this.outTradeNo)
+        if (!current()) return
         const order = res && res.order
         if (order && order.status === 'paid') {
           this.stopPolling()

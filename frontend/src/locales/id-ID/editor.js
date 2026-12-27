@@ -475,7 +475,7 @@ export default {
       "DEEP_UPSTREAM": "Penyebab: layanan model sedang mengalami gangguan sementara.",
       "DEEP_NETWORK": "Penyebab: perangkat ini tidak dapat menjangkau layanan model. Periksa jaringan atau proksi.",
       "DEEP_RATE_LIMITED": "Penyebab: layanan model sedang membatasi laju permintaan. Tunggu satu menit lalu coba lagi.",
-      "DEEP_QUOTA": "Penyebab: saldo akun habis. Isi ulang terlebih dahulu.",
+      "DEEP_QUOTA": "Penyebab: saldo akun tidak mencukupi. Isi ulang terlebih dahulu.",
       "DEEP_TOO_LONG": "Penyebab: bagian ini melebihi konteks model. Pisahkan lalu tinjau kembali.",
       "DEEP_MODEL_UNAVAILABLE": "Penyebab: model tambahan tidak tersedia. Pilih model lain di pengaturan.",
       "DEEP_REGION": "Penyebab: penyedia menolak wilayah jaringan ini. Ganti model atau jaringan.",
@@ -986,7 +986,7 @@ export default {
     "aiBusy": "Tinjauan AI berjalan",
     "aiOffState": "Tinjauan AI nonaktif (pemeriksaan aturan tetap berjalan)",
     "blocked": {
-      "DEEP_QUOTA": "Tinjauan AI dijeda: saldo akun habis",
+      "DEEP_QUOTA": "Tinjauan AI dijeda: saldo akun tidak mencukupi",
       "DEEP_RATE_LIMITED": "Tinjauan AI dijeda: layanan model membatasi laju permintaan",
       "DEEP_MODEL_UNAVAILABLE": "Tinjauan AI dijeda: model pendukung tidak tersedia",
       "DEEP_REGION": "Tinjauan AI dijeda: penyedia menolak wilayah jaringan ini",

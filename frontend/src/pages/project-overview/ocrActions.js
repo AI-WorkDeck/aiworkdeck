@@ -224,7 +224,7 @@ export const ocrActionMethods = {
       const imageData = this.ocrImageDataUrl // Cache data
       // Close overlay immediately
       this.closeOcrOverlay()
-      if (!await tellPrice(['ocr'], { ask: true })) return
+      if (!await tellPrice(['ocr'])) return
 
       this.ocrLoading = true // Should I use global loading? closeOcrOverlay resets ocrLoading.
       // Resetting ocrLoading via closeOcrOverlay is correct?
