@@ -57,6 +57,9 @@ AI 版本入口（dev-board#1498）复用本领域控制器与服务，工具/�
 
 工作台文件树以 `v-show` 保留挂载，切栏不再触发重新读清单。`onVersionReloadFiles` 必须主动调用 `fileTree.loadFiles()`，包括受影响编辑器 ID 为空的切稿/采纳/团队取回；不能等待文件树请求再重载打开中的文档，以免旧内容被自动保存回磁盘。相关可执行回归见 `frontend/tests/project-home/version-reload-files.test.mjs`；全应用 J10/J11 验证切稿隔离与两份都留后的清单。
 
+## 「不给 AI 看」跟着版本走（dev-board#2801）
+`.awd/tree.json` 只写 `aiBlocked: true`；应用清单时只补给从没设过（null）的行，律师明确改回（false）以记录为准。AI 读历史版本、比对和回收站都按这份文件现在的标记判。已知边界：历史提交标题里的旧文件名不遮；文件彻底删除后标记随行消失，再退回到设标记以前的版本，重建的行没有标记。
+
 ## 上传与 text_* 的内容发布协调（2026-10-25）
 
 `ProjectFileContentService` 只收拢 `FileController.uploadFile` 和 `TextFileEditTools`，继续以 JPA 为权威。云配额启用时先拒绝长度未知的请求，不读取正文或创建暂存文件；其余上传先接收完整的本次 HTTP 请求到临时文件，再经 `WorkSessionService.withFileContentWriteLock` 复用现有 `repoLock`；AI 查找替换的读、转换、写在同一把锁内。localRoot 仍共用稳定锁，不能另造 per-file 锁。等待最多 2 秒，删除后的项目拒绝发布。锁前拒绝已有事务，锁内开启自己的短事务，云配额顺序为 repo→事务→owner 行锁→发布/严格配额元数据；禁止在已有 owner 锁内反向等 repo。

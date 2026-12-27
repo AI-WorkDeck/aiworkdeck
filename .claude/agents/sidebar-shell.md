@@ -34,6 +34,9 @@ rail 短标签走 `workbench.railLabelAssistants`（按钮与 rail 同宽 56px�
 - **模板名与默认助理的名字跟着界面语言**（`utils/assistantNames.js`）：模板名按 `key` 取 `assistants.templates.*`，接口的 `name` 只作兜底（后端只有中英两版，设定全文也是）。默认助理没改过名时（库里仍是「我的助理」/「My assistant」，即 `AssistantTemplates.DEFAULT_NAME_*`）显示 `assistants.defaultName`，库里不改；清单统一在 `nameAssistants()` 换（`name` 是显示用的，`storedName` 是库里的），交办行看 `assistantIsDefault`。新加显示助理名的地方照此办。
 - 版式：助理页各处的左右边线都是 `--ast-gutter`（定义在 `.ast-page`），新分页用它做 `padding-inline`，顶部 20px。
 
+## 文件树的「不给 AI 看」（dev-board#2801）
+右键「不给 AI 看 / 改回给 AI 看」（显示条件同客户权限那项），文件名旁有标记；流程在 `utils/aiAccess.js`，脱敏后的那一问共用它。打开着的标签也带 `aiBlocked`（`tabSnapshot.js` 的 `FRESH_FILE_FIELDS`，随文件树刷新），编辑器命令据它拦。`awd:open-settings {nav:'memory', service:'project'}` 直接停在本项目的记忆。
+
 ## 资源管理器内的搜索（dev-board#1471）
 
 搜索入口在资源管理器标题栏、新建之前；`plugin-search` 仍是搜索态的面板 key，旧 `search` 别名和菜单调用继续走原路。`isExplorerPane` 将 files / plugin-search 统一为资源管理器标题与 rail 高亮，顶部按钮可返回文件目录。FileTree 继续用 v-show 保活，搜索期间不重建树；`syncFileTreeSelectionWithActiveTab` 在搜索态跳过隐藏树定位，打开结果不改变返回目录的位置。搜索本体仍为原 PluginPane + search 插件，启停、全文、标签、打开文件及取消请求契约不变；SearchPanel 挂载时聚焦输入框。

@@ -13,6 +13,9 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 - 手机 H5 界面：`frontend/src/pages/mobile-inbox/mobile-inbox.vue` + `frontend/src/components/mobile/MobileAssignmentInbox.vue` + `frontend/src/services/mobileAssignmentInbox.js` + 20 语种 `mobileInbox.js` 命名空间，Obsidian Pine 令牌、标准手机与 iPhone Duo（`>= 720px`）双栏自适应。本期不新建远程推送通道（`MobileCalendarPushService` 仅服务日程提醒）。
 - 回归：`MobileAssignmentInboxControllerTest`、`MobileAssignmentInboxOpenApiContractTest`、`MobileRelayClientAssignmentTest`、`frontend/tests/assignments/mobile-inbox.test.mjs`。
 
+## 「不给 AI 看」（dev-board#2801）
+手机侧读桌面文件时，桌面按 `ProjectFileAccessService.canAiRead` 拒绝；云端备份清单带同一个标记，要等桌面下一次同步才生效，旧桌面版不带。
+
 ## 助理中转（dev-board#2588，2026-12-22）
 
 - 沿用 #2509 的内存中转、门铃（`nudge` 类型仍是 `assignment`）与取件 / 回传接口，不另起一套。链路：`MobileAssistantsController` → `MobileAssistantsRelayService`（开关、核参数、限流）→ `MobileAssignmentInboxService.relayAssistant` → 桌面 `DesktopAssignmentRelayHandler` → `DesktopAssistantRelayService`。

@@ -368,6 +368,9 @@ skill 是有代价的（注入无关指引 + 裁工具）。
 - SDK 便利方法没加：`awd-plugin-sdk.js` 有 10 份必须逐字相同的副本（含 6 个官方插件），改它要连带插件发版；下次 SDK 同步时再补 `awd.ui.setEntry`。
 - 文案规则（owner）：只说「审阅」，不用 审定 / 定稿 / finalise。
 
+## 「不给 AI 看」与插件（dev-board#2801）
+契约见 `ai-chat.md` 同名一节。插件的前端和后端都算 AI 一侧：清单里这份文件只显示「一份不给 AI 看的文件（编号）」，正文、字节、OCR、建链和编辑器命令都拒绝；`ui.openFile` 照常（那是律师在点）。例外是脱敏面板走的宿主服务 `sensitive`：律师面板认得原件；AI 发起时一律各类全遮、例外词不生效、预览不回正文。`sensitive.redact` 成功后宿主调 `actions.redacted`，由工作台问律师一次「原件还给不给 AI 看」，插件不参与、也收不到回答。
+
 ## 已知地雷
 
 - 新增面板型插件三步缺一不可：leftSidebarPlugins.js 注册 + project-overview.vue 面板区加 v-else-if 分支 + 组件本身；漏第二步就是"加载中..."占位符（股东大会曾长期如此，现已实现）。

@@ -59,6 +59,18 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 - `run_python` 在服务器上不下发也不执行（`DesktopMode`），PPT 服务项目号只在生成它的项目里可用（文件 `meta_json` 的 `pptxServiceProjectId`）。
 - 改权限相关的代码先跑：`ToolAccessTableTest,ToolOwnChecksTest,ToolEntryPointsAccessTest,ProjectFileToolAccessTest,ProjectScopeConsistencyTest`。
 
+## 「不给 AI 看」：一个判断，处处照它（dev-board#2801，2026-12-27）
+律师给原件设标记后，AI 只能读脱敏后的那份。
+- **判断只有一处**：`ProjectFileAccessService.canAiRead(file)`；拒绝用同一句（`aiBlockedNotice` / `aiRefusal`，带脱敏副本的名字和编号，**绝不带原件名**）。`ProjectFile.aiBlocked` 三态：null = 从没设过，true = 不给，false = 律师明确改回（清单里的 true 盖不过它）。`aiRedactedFileId` 指向副本，`aiBlockedAt` 只在第一次设上时写。
+- **只有律师能改**：`PUT /api/projects/{pid}/files/{fileId}/ai-access`（要写权限，客户拒绝，记 `file_ai_block` / `file_ai_allow`）。不许给 AI 工具、插件或 MCP 开这个口。
+- **新写一处读文件内容的代码，先过这个判断**。`AiBlockedReadersTest` 按类登记所有读取点，漏了就红；它看不见「同一个类里又加一处」和「只发名字不读内容」，这两种靠人看。`AiBlockedFileAcceptanceTest` 拿虚构合同把每个注册工具、MCP 工具、插件宿主服务问一遍，新工具自动进来。
+- 工具结果的统一出口（`ToolRegistry.execute`）遮掉被标记文件的名字；`source="plugin-ui"` 是律师自己的面板，不遮。
+- 副本、比对稿、转换件、打包件用 `inheritAiBlock` 跟着原件走；向量索引、知识检索、标签、记忆条目按来源文件过滤。
+- **旧对话**：设标记以前读到的工具结果，发给模型时换成「原件内容已移除」，库里不改，改回后照旧；助手自己写过的正文和律师打的字不动。设标记后的第一轮发一次 `ai_blocked_earlier`。
+- `context_notice` 的 `ai_blocked`：`detail` 是「副本编号/副本名」，前端按第一个 `/` 切（`utils/aiAccess.js` 的 `redactedCopyOf`），没有副本时为空。
+- **项目记忆不自动清**：设上后有内容才提示律师，去设置 › 记忆自己看、自己清。`GET / DELETE /api/ai/memory/facts?spaceId=` 是 AI 自己记的项目要点卡（不是文件），清要写权限。
+- 收不回来的：已经发给模型的内容；律师自己粘贴、引用或打出来的原文；Word 任务窗格里认不出是哪份文件的原件；设标记时正在跑的那一轮。界面文案不许承诺得比这更多。
+
 ## 法律资料卡与案例检索（2026-10-29，dev-board#1611）
 
 - `LegalTools.case_search(query)` 通过既有 `PkulawChannel` 调用 `pkulaw-case-semantic/search_case`（参数 `text`），平台与自备渠道继续由原通道分流，未接入处罚专用接口。`case_search` 属 `legal` 类目，案例/判例/判决书及英文 case law/judgment 触发披露；法宝不可用时与法规工具共同隐藏。
