@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Beispiel",
+    sampleNotice: "Die Änderungsverfolgung, Belegverknüpfungen und der Alternativentwurf in diesem Demoprojekt sind vorbereitete Beispieldaten und nicht live von der KI erzeugt.",
+    editorDegradedTitle: "Der Editor konnte nicht installiert werden. Derzeit nur Vorschau möglich.",
+    editorDegradedBody: "Die Demo wurde im schreibgeschützten Vorschaumodus gestartet; ungeprüfte Editor-Dateien werden niemals geladen.",
+  },
 }

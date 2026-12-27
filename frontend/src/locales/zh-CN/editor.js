@@ -1147,4 +1147,5 @@ export default {
     macros: "这个文件带宏，在这里只能阅读，不能保存。要修改，请用 Word、Excel 或 PowerPoint 打开。",
     other: "这种格式在这里只能阅读，不能保存。要修改，请先用 Office 或 WPS 另存为 .docx、.xlsx 或 .pptx。",
   },
+  quickstartEditorFailedTitle: "编辑器没装上，现在只能预览",
 }

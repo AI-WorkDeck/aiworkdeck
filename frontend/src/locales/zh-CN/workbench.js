@@ -548,4 +548,10 @@ export default {
       cell: '{sheet}!{cell}',
     },
   },
+  quickstart: {
+    sampleBadge: "示例",
+    sampleNotice: "本演示项目中的修订建议、依据链接与分叉草稿均为预置示例，并非现场由 AI 生成。",
+    editorDegradedTitle: "编辑器没装上，现在只能预览",
+    editorDegradedBody: "演示照常启动；未通过校验的编辑器文件不会被加载。",
+  },
 }

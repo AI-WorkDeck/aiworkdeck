@@ -1173,4 +1173,5 @@ export default {
     macros: "Fail ini mengandungi makro dan hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, buka dalam Word, Excel atau PowerPoint.",
     other: "Format ini hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, gunakan Office atau WPS dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
   },
+  quickstartEditorFailedTitle: "Editor tidak dapat dipasang. Pratonton sahaja buat masa ini.",
 }

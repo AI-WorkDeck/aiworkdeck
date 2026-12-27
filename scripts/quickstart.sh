@@ -10,6 +10,7 @@
 #   AI_MOCK_ENABLED=false   改用真实模型（需自行在设置页配置供应商）
 #   AWD_NO_PREBUILT=1       关闭默认预构建后端（排错用，强制现场 Maven 构建）
 #   AWD_PREBUILT_FALLBACK=1 预构建获取/校验失败时退回现场构建（默认 1）；设 0 则直接失败
+#   AWD_NO_EDITOR=1         关闭默认浏览器文档编辑器安装（排错用，降级为只读预览）
 #   AWD_SKIP_BUILD=1        跳过后端构建（target/backend-*.jar 已是最新时省时间）
 #   AWD_NO_OPEN=1           不自动打开浏览器
 #   AWD_DB_PORT=55432       Postgres 宿主端口
@@ -335,13 +336,82 @@ sed '$d' "$DATA/seed.out"
 printf '[quickstart] seed_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 DEMO_ID="$(tail -1 "$DATA/seed.out")"
 
-# ---- 4. 前端 ----
+# ---- 4. 前端与浏览器文档编辑器 ----
 cd "$ROOT/frontend"
-say "启动前端（日志 .quickstart/frontend.log）"
-spawn node node_modules/@dcloudio/vite-plugin-uni/bin/uni.js --port "$WEB_PORT" > "$DATA/frontend.log" 2>&1
+EDITOR_ENABLED=1
+if [ "${AWD_NO_EDITOR:-0}" = "1" ] || [ "${AWD_QUICKSTART_EDITOR:-1}" = "0" ]; then
+  EDITOR_ENABLED=0
+fi
+EDITOR_STATUS="disabled"
+EDITOR_DEGRADED="0"
+EDITOR_START=$SECONDS
+
+if [ "$EDITOR_ENABLED" = "1" ]; then
+  say "准备浏览器文档编辑器（构建包装页并按仓库清单校验 LOWA 引擎与字体）"
+  ZETA_DIR="$ROOT/frontend/dist/zetaoffice"
+  ZETA_STASH="$DATA/zetaoffice-stash"
+  rm -rf "$ZETA_STASH"
+  # build:zetaoffice 会清空 dist/zetaoffice；若上次已有已下载资产先暂存，随后仍由 fetch-lowa.mjs 全量重算 SHA256
+  if [ -d "$ZETA_DIR/lowa" ]; then
+    mkdir -p "$ZETA_STASH"
+    mv "$ZETA_DIR/lowa" "$ZETA_STASH/lowa" 2>/dev/null || true
+    for font_file in "$ZETA_DIR"/cjk*; do
+      [ -e "$font_file" ] && mv "$font_file" "$ZETA_STASH/" 2>/dev/null || true
+    done
+  fi
+
+  EDITOR_BUILD_OK=1
+  if ! run npm run build:zetaoffice; then
+    EDITOR_BUILD_OK=0
+  fi
+
+  if [ "$EDITOR_BUILD_OK" = "1" ] && [ -d "$ZETA_STASH" ]; then
+    mkdir -p "$ZETA_DIR"
+    [ -d "$ZETA_STASH/lowa" ] && mv "$ZETA_STASH/lowa" "$ZETA_DIR/lowa" 2>/dev/null || true
+    for font_file in "$ZETA_STASH"/cjk*; do
+      [ -e "$font_file" ] && mv "$font_file" "$ZETA_DIR/" 2>/dev/null || true
+    done
+  fi
+  rm -rf "$ZETA_STASH"
+
+  EDITOR_FETCH_OK=0
+  if [ "$EDITOR_BUILD_OK" = "1" ]; then
+    if DEMO_STRICT_ENGINE=1 run node "$ROOT/demo/tools/fetch-lowa.mjs"; then
+      if [ -f "$ZETA_DIR/editor.html" ] && [ -f "$ZETA_DIR/lowa/soffice.js" ]; then
+        EDITOR_FETCH_OK=1
+      fi
+    fi
+  fi
+
+  if [ "$EDITOR_BUILD_OK" = "1" ] && [ "$EDITOR_FETCH_OK" = "1" ]; then
+    EDITOR_STATUS="ready"
+    EDITOR_DEGRADED="0"
+    printf '[quickstart] editor_status=ready\n'
+  else
+    # 绝不保留或加载未通过校验的引擎文件，降级为只读预览并照样启动演示
+    rm -rf "$ZETA_DIR/lowa" "$ZETA_DIR/editor.html"
+    EDITOR_STATUS="failed"
+    EDITOR_DEGRADED="1"
+    printf '\n! 编辑器没装上，现在只能预览（构建、下载或校验失败；演示照样启动，绝不加载未通过校验的引擎文件）/ Editor could not be installed; preview only for now (build, download, or checksum verification failed; demo will still start without loading unverified engine files)\n' >&2
+    printf '[quickstart] editor_status=degraded-preview\n'
+  fi
+else
+  printf '[quickstart] editor_status=disabled\n'
+fi
+printf '[quickstart] editor_seconds=%s\n' "$((SECONDS - EDITOR_START))"
+
+export AWD_QUICKSTART_PROXY=1
+export AWD_QUICKSTART_EDITOR_STATUS="$EDITOR_STATUS"
+export VITE_QUICKSTART_EDITOR_DEGRADED="$EDITOR_DEGRADED"
+export VITE_QUICKSTART_SAMPLE_DEMO=1
+export VITE_API_BASE_URL="same-origin"
+export AWD_BACKEND_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT"
+
+say "启动前端（仅监听本机 127.0.0.1:$WEB_PORT，日志 .quickstart/frontend.log）"
+spawn node node_modules/@dcloudio/vite-plugin-uni/bin/uni.js --host 127.0.0.1 --port "$WEB_PORT" > "$DATA/frontend.log" 2>&1
 FRONTEND_PID=$LAST_PID
 for i in $(seq 1 120); do
-  curl -sf --max-time 5 "http://localhost:$WEB_PORT/" >/dev/null 2>&1 && break
+  curl -sf --max-time 5 "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1 && break
   kill -0 "$FRONTEND_PID" 2>/dev/null || { tail -30 "$DATA/frontend.log"; die "前端启动失败，见 .quickstart/frontend.log"; }
   [ "$i" = 120 ] && die "前端 240 秒内未就绪，见 .quickstart/frontend.log"
   sleep 2
@@ -361,6 +431,13 @@ if [ "${AWD_NO_OPEN:-0}" != "1" ]; then
     exit 0
   fi
 fi
-printf '\n✓ AI WorkDeck 已就绪：%s\n  AI：%s\n  按 Ctrl-C 停止\n' "$URL" \
+EDITOR_SUMMARY="已装好"
+if [ "$EDITOR_STATUS" = "failed" ]; then
+  EDITOR_SUMMARY="编辑器没装上，现在只能预览"
+elif [ "$EDITOR_STATUS" = "disabled" ]; then
+  EDITOR_SUMMARY="已关闭（AWD_NO_EDITOR=1），仅预览"
+fi
+printf '\n✓ AI WorkDeck 已就绪：%s\n  编辑器：%s\n  AI：%s\n  演示数据：预置示例（修订建议、依据链接、分叉草稿非现场生成）\n  按 Ctrl-C 停止\n' "$URL" \
+  "$EDITOR_SUMMARY" \
   "$([ "${AI_MOCK_ENABLED:-true}" = "false" ] && echo '真实模型（需在设置页配置）' || echo '模拟 AI（无需 Key）')"
 if [ -n "${BROWSER_PID:-}" ]; then wait "$BROWSER_PID"; else wait; fi

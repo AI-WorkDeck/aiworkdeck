@@ -2,64 +2,142 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// 给本地开发后端灌一个演示项目（纯虚构的买卖合同纠纷材料，fixtures/evidence-demo-1076）。
-// 走公开 HTTP 接口，不碰数据库；同名项目已存在就跳过，可重复执行。
+// 给本地开发后端灌入认证版演示项目（demo/seed/<lang>/story.json，全部为虚构预置示例材料，
+// 含示例 AI 修订建议、依据链接与 Git 分叉草稿，非现场由 AI 生成）。
+// 全程经 auth.mjs 认证并携带 X-Session-Id 走公开 HTTP 接口，不碰数据库、不恢复匿名访问；
+// 同名项目已存在时跳过，可安全重复执行。
 // 用法：node scripts/quickstart/seed-demo.mjs [backendBaseUrl]
 
 import { authenticate } from './auth.mjs'
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const base = (process.argv[2] || 'http://127.0.0.1:9696').replace(/\/$/, '')
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const fixtureDir = path.join(repo, 'fixtures/evidence-demo-1076')
-const session = await authenticate(base)
-const PROJECT_NAME = '演示案件：买卖合同纠纷'
-const FILES = ['01-购销合同.docx', '02-补充协议.docx', '03-签收单.docx', '04-沟通记录.docx']
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const unwrapData = (r) => (r && r.data !== undefined ? r.data : r)
 
-async function api(method, url, body) {
-  const res = await fetch(base + url, {
-    method,
-    headers: { 'X-Session-Id': session.sessionId, ...(body instanceof FormData || !body ? {} : { 'Content-Type': 'application/json' }) },
-    redirect: 'error',
-    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
-  })
-  const json = await res.json().catch(() => null)
-  if (!res.ok && json?.reason !== 'VERSION_BUSY') {
-    throw new Error(`${method} ${url} -> HTTP ${res.status} ${JSON.stringify(json)}`)
+export async function seedDemo({
+  base = 'http://127.0.0.1:9696',
+  lang = process.env.DEMO_LANG || 'zh',
+  assetsDir = process.env.SEED_ASSETS || path.join(repoRoot, 'demo/seed', lang),
+  authenticateFn = authenticate,
+  fetchFn = fetch,
+  sleepFn = defaultSleep,
+  logFn = console.log,
+} = {}) {
+  const cleanBase = base.replace(/\/$/, '')
+  const story = JSON.parse(readFileSync(path.join(assetsDir, 'story.json'), 'utf8'))
+  const session = await authenticateFn(cleanBase)
+  if (!session?.sessionId) {
+    throw new Error('Quickstart seed requires an authenticated session')
   }
-  return json
-}
 
-// 最后一行输出项目 id，quickstart.sh 用它拼浏览器地址
-const projects = await api('GET', '/api/projects/my')
-const existing = Array.isArray(projects) && projects.find(p => p.name === PROJECT_NAME)
-if (existing) {
-  console.log(`演示项目「${PROJECT_NAME}」已存在，跳过`)
-  console.log(existing.id)
-  process.exit(0)
-}
-
-const project = await api('POST', '/api/projects', { projectType: 'BLANK', name: PROJECT_NAME })
-if (!project?.id) throw new Error('创建演示项目失败：' + JSON.stringify(project))
-
-for (const name of FILES) {
-  const bytes = await readFile(path.join(fixtureDir, name))
-  const file = await api('POST', `/api/projects/${project.id}/files/file`,
-    { name, fileType: 'docx', fileSize: bytes.length })
-  if (!file?.id) throw new Error(`创建文件 ${name} 失败：` + JSON.stringify(file))
-  // 新项目的版本库刚建好时上传会回 VERSION_BUSY，稍等重试
-  for (let attempt = 1; ; attempt++) {
-    const form = new FormData()
-    form.append('file', new Blob([bytes]), name)
-    const res = await api('POST', `/api/files/${file.id}/upload`, form)
-    if (res?.code === 0) break
-    if (res?.reason !== 'VERSION_BUSY' || attempt >= 30) {
-      throw new Error(`上传 ${name} 失败：` + JSON.stringify(res))
+  async function api(method, url, body) {
+    const res = await fetchFn(cleanBase + url, {
+      method,
+      headers: {
+        'X-Session-Id': session.sessionId,
+        ...(body instanceof FormData || !body ? {} : { 'Content-Type': 'application/json' }),
+      },
+      redirect: 'error',
+      body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+    })
+    const json = await res.json().catch(() => null)
+    if (!res.ok && json?.reason !== 'VERSION_BUSY') {
+      throw new Error(`${method} ${url} -> HTTP ${res.status} ${JSON.stringify(json)}`)
     }
-    await new Promise(r => setTimeout(r, 1000))
+    return json
   }
+
+  async function upload(fileId, name, bytes) {
+    for (let attempt = 1; ; attempt++) {
+      const form = new FormData()
+      form.append('file', new Blob([bytes]), name)
+      const res = await api('POST', `/api/files/${fileId}/upload`, form)
+      if (res?.code === 0) return
+      // 新项目的版本库刚建好时上传会回 VERSION_BUSY，稍等重试
+      if (res?.reason !== 'VERSION_BUSY' || attempt >= 40) {
+        throw new Error(`上传 ${name} 失败：` + JSON.stringify(res))
+      }
+      await sleepFn(1000)
+    }
+  }
+
+  async function addFile(projectId, name, bytes) {
+    const file = await api('POST', `/api/projects/${projectId}/files/file`, {
+      name,
+      fileType: 'docx',
+      fileSize: bytes.length,
+    })
+    if (!file?.id) throw new Error(`创建文件 ${name} 失败：` + JSON.stringify(file))
+    await upload(file.id, name, bytes)
+    return file.id
+  }
+
+  async function endSession(projectId, title) {
+    const r = unwrapData(await api('POST', `/api/projects/${projectId}/version/session/end`, { title }))
+    if (r?.conflict) throw new Error(`保存版本「${title}」时遇到意外冲突`)
+    return r
+  }
+
+  const projects = unwrapData(await api('GET', '/api/projects/my'))
+  const existing = Array.isArray(projects) && projects.find((p) => p.name === story.project)
+  if (existing) {
+    logFn(`演示项目「${story.project}」已存在，跳过（预置示例数据）`)
+    return { projectId: existing.id, skipped: true, fileCount: 0, linkCount: 0 }
+  }
+
+  const project = await api('POST', '/api/projects', { projectType: 'BLANK', name: story.project })
+  if (!project?.id) throw new Error('创建演示项目失败：' + JSON.stringify(project))
+  const pid = project.id
+  const F = story.files
+  const bytesOf = (name) => readFile(path.join(assetsDir, name))
+
+  // 1. 六份预置示例材料：四份案卷原件 + 预置示例 AI 修订建议 + 预置示例分析报告
+  const ids = {}
+  const fileKeys = ['contract', 'amendment', 'receipt', 'correspondence', 'redline', 'report']
+  for (const key of fileKeys) {
+    ids[key] = await addFile(pid, F[key], await bytesOf(F[key]))
+  }
+
+  // 2. 预置示例依据链接（非现场由 AI 生成）
+  for (const l of story.links) {
+    await api('POST', `/api/projects/${pid}/evidence-links`, {
+      linkKey: l.linkKey,
+      anchorText: l.anchorText,
+      sectionPath: l.sectionPath,
+      sectionTitle: l.sectionTitle,
+      docFileId: ids.report,
+      createdByKind: 'ai',
+      targets: l.targets.map((t) => ({
+        fileId: ids[t.file],
+        locatorJson: JSON.stringify({ type: 'docx', quote: t.quote }),
+        relation: 'supports',
+        method: 'written_review',
+        note: t.note,
+      })),
+    })
+  }
+
+  // 3. 预置示例版本记录与 Git 分叉草稿（主线版 vs 备选稿）
+  await api('POST', `/api/projects/${pid}/version/enable`)
+  await endSession(pid, story.titles.base)
+  const draft = unwrapData(await api('POST', `/api/projects/${pid}/version/draft`, { name: story.draftName }))
+  await upload(ids.contract, F.contract, await bytesOf(F.contractDraft))
+  await endSession(pid, story.titles.draft)
+  await api('POST', `/api/projects/${pid}/version/switch-mainline`)
+  await upload(ids.contract, F.contract, await bytesOf(F.contractMain))
+  await endSession(pid, story.titles.main)
+
+  logFn(`已创建演示项目「${story.project}」：含 ${fileKeys.length} 份预置示例材料、${story.links.length} 条示例依据链接与 1 份示例分叉草稿（${draft?.draftId || 'draft'}；非现场由 AI 生成）`)
+  return { projectId: pid, skipped: false, fileCount: fileKeys.length, linkCount: story.links.length, draftId: draft?.draftId || null }
 }
-console.log(`已创建演示项目「${PROJECT_NAME}」，含 ${FILES.length} 份材料`)
-console.log(project.id)
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const base = (process.env.DEMO_BASE || process.argv[2] || 'http://127.0.0.1:9696').replace(/\/$/, '')
+  const result = await seedDemo({ base })
+  // 最后一行输出项目 id，quickstart.sh 用它拼浏览器地址
+  console.log(result.projectId)
+}

@@ -1173,4 +1173,5 @@ export default {
     macros: "Tệp này có macro nên chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, hãy mở bằng Word, Excel hoặc PowerPoint.",
     other: "Định dạng này chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, trước tiên hãy dùng Office hoặc WPS để lưu thành .docx, .xlsx hoặc .pptx.",
   },
+  quickstartEditorFailedTitle: "Không cài được trình soạn thảo. Hiện chỉ có thể xem trước.",
 }

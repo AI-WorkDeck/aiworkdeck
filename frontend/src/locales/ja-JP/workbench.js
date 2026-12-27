@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "サンプル",
+    sampleNotice: "このデモプロジェクトの変更履歴、根拠リンク、分岐ドラフトは事前作成されたサンプルであり、AI がその場で生成したものではありません。",
+    editorDegradedTitle: "エディターをインストールできなかったため、現在はプレビューのみです",
+    editorDegradedBody: "デモは閲覧専用プレビューで起動しています。検証に失敗したエディターファイルは読み込まれません。",
+  },
 }

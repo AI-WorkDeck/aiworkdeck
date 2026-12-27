@@ -1173,4 +1173,5 @@ export default {
     macros: "Ce fichier contient des macros. Vous pouvez le lire ici, mais pas l’enregistrer. Pour le modifier, ouvrez-le dans Word, Excel ou PowerPoint.",
     other: "Ce format est accessible ici en lecture seule, sans enregistrement. Pour le modifier, utilisez d’abord Office ou WPS pour l’enregistrer au format .docx, .xlsx ou .pptx.",
   },
+  quickstartEditorFailedTitle: "L’éditeur n’a pas pu être installé. Aperçu uniquement pour l’instant.",
 }

@@ -1173,4 +1173,5 @@ export default {
     macros: "Bu dosya makro içeriyor ve burada yalnızca okunabilir, kaydedilemez. Düzenlemek için Word, Excel veya PowerPoint ile açın.",
     other: "Bu biçim burada yalnızca okunabilir, kaydedilemez. Düzenlemek için önce Office veya WPS ile .docx, .xlsx veya .pptx olarak kaydedin.",
   },
+  quickstartEditorFailedTitle: "Düzenleyici kurulamadı. Şimdilik yalnızca önizleme kullanılabilir.",
 }
