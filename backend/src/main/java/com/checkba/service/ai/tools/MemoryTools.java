@@ -79,8 +79,26 @@ public class MemoryTools implements AgentToolComponent {
     }
 
     private static String keptInMatter(String word) {
-        return "\n内容里有本案的「" + word + "」，所以没有存进个人记忆，改存在本案：只在本案有效，别的案件不会用到。"
-                + "告诉用户时照此说，不要说以后所有案件都这样。如果其中也有对所有案件都成立的写法，去掉本案的名称与编号后另存一条。";
+        return "\n" + com.checkba.service.LangText.of(
+                "内容里有本案的「" + word + "」，所以没有存进个人记忆，改存在本项目：只在本案有效，别的案件不会用到，项目里除客户外的其他成员都能看到。"
+                        + "回复用户时必须说明：这条已存在本项目，项目里除客户外的其他成员都能看到；不要说以后所有案件都这样。"
+                        + "如果其中也有对所有案件都成立的写法，去掉本案的名称与编号后另存一条。",
+                "It mentions \"" + word + "\" from this matter, so it was not saved to personal memory but in this project: "
+                        + "it applies only to this matter, other matters will not use it, and the other members of the project, except clients, can see it. "
+                        + "When you reply, tell the user it was saved in this project and that the other project members, except clients, can see it; "
+                        + "do not say it now applies to all matters. If part of it holds for every matter, save that part again without the matter's names and numbers.");
+    }
+
+    /** 带本案名称的个人记忆要改存本项目，而当前用户在本项目只能读（dev-board#2673）。 */
+    private static String matterRuleReadOnly(String word) {
+        return "Error: " + com.checkba.service.LangText.of(
+                "内容里有本案的「" + word + "」，所以这条不能存进个人记忆，要存进本项目；而你在本项目只能读，不能写入。"
+                        + "这一步没有执行，什么都没有保存。请把这个原因如实告诉用户；需要保存时请项目管理员调整权限，"
+                        + "或去掉本案的名称与编号后再存进个人记忆。",
+                "It mentions \"" + word + "\" from this matter, so it cannot go into personal memory and would have to be saved in this project, "
+                        + "but you have read-only access to this project. This step was not run and nothing was saved. "
+                        + "Tell the user this reason as it is; to save it, ask a project admin to change the access, "
+                        + "or remove the matter's names and numbers and save it to personal memory.");
     }
 
     /**
@@ -136,7 +154,7 @@ public class MemoryTools implements AgentToolComponent {
 
         // 项目、对话、文件作用域都写进项目记忆：与 memory_write 一样要项目写权限
         if (!projectFree && projectMembers != null && !projectMembers.hasWritePermission(projectId, userId)) {
-            return ToolAccessPolicy.readOnly();
+            return matterWord != null ? matterRuleReadOnly(matterWord) : ToolAccessPolicy.readOnly();
         }
 
         // 验证类型
@@ -238,6 +256,21 @@ public class MemoryTools implements AgentToolComponent {
         return retrieveWithDepth(query, type, scope, sourceFileId, depth, limit);
     }
 
+    /**
+     * 客户（账户或成员角色是客户）碰不到项目记忆。入口已经拦住客户，这里再拦一次；
+     * 拿不到当前用户时不拦，律师的路径不受影响。
+     */
+    private boolean isClient(Long projectId) {
+        Long userId = ProjectContextHolder.getUserId();
+        return projectMembers != null && userId != null && projectMembers.isClient(projectId, userId);
+    }
+
+    private static String clientRefusal() {
+        return "Error: " + com.checkba.service.LangText.of(
+                "客户账号不能查看或修改项目记忆。这一步没有执行。",
+                "Client accounts cannot view or change the project memory. This step was not run.");
+    }
+
     /** 三档检索的唯一实现。depth 认不出来一律回落 quick——检索档位填错绝不该让整次调用失败。 */
     private String retrieveWithDepth(String query, String type, String scope, Long sourceFileId,
                                      String depth, Integer limit) {
@@ -245,6 +278,9 @@ public class MemoryTools implements AgentToolComponent {
 
         if (projectId == null) {
             return "错误：无法获取当前项目ID。";
+        }
+        if (isClient(projectId)) {
+            return clientRefusal();
         }
 
         String mode = depth == null ? "quick" : depth.trim().toLowerCase();
@@ -366,6 +402,9 @@ public class MemoryTools implements AgentToolComponent {
         if (projectId == null) {
             return "错误：无法获取当前项目ID。";
         }
+        if (isClient(projectId)) {
+            return clientRefusal();
+        }
         
         try {
             memoryManager.updateProjectField(projectId, field, value);
@@ -444,7 +483,7 @@ public class MemoryTools implements AgentToolComponent {
             String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, currentText(space, path)).orElse(null) : null;
             if (word != null) {
                 space = resolveDocumentSpace("project");
-                requireWritable(space);
+                if (!space.writable()) return matterRuleReadOnly(word);
                 path = freePath(space, path);
                 expectedRevision = 0;
             }

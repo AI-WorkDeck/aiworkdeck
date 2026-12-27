@@ -388,10 +388,10 @@ public class ToolRegistry {
             Map.entry("office_apply_style_profile", "Apply document style profile"),
             Map.entry("office_get_selection", "Read selection"),
             Map.entry("office_search", "Find in document"),
-            Map.entry("office_replace_text", "Replace text (tracked)"),
-            Map.entry("office_replace_batch", "Batch replace (tracked)"),
+            Map.entry("office_replace_text", "Replace text"),
+            Map.entry("office_replace_batch", "Batch replace"),
             Map.entry("office_pass_step", "Section-by-section pass"),
-            Map.entry("office_insert_text", "Insert text (tracked)"),
+            Map.entry("office_insert_text", "Insert text"),
             Map.entry("office_add_comment", "Add comment"),
             Map.entry("office_format_text", "Format text"),
             Map.entry("office_set_paragraph_format", "Set paragraph format"),
@@ -947,7 +947,7 @@ public class ToolRegistry {
             if (inAssistantList(spec.name()) && builtinTools.containsKey(spec.name())) specs.put(spec.name(), assistantSpec(spec));
         }
         for (String name : new java.util.TreeSet<>(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS)) {
-            if (builtinTools.containsKey(name)) resolve(name, conversationId).ifPresent(t -> specs.put(name, t.spec()));
+            if (inAssistantList(name) && builtinTools.containsKey(name)) resolve(name, conversationId).ifPresent(t -> specs.put(name, t.spec()));
         }
         return new ArrayList<>(specs.values());
     }

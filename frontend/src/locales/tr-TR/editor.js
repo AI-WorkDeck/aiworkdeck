@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Kaydedilemedi. Önceki dosya değişmedi. Belgeyi açık tutun. Son birkaç düzenlemeyi tek tek geri alın ve başarılı olana kadar her adımda yeniden kaydetmeyi deneyin.",
   officeToolNames: {
     "deadline_compute": "Süre hesapla",
     "listAttachedFiles": "Bu turun eklerini listele",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "Sürüm geçmişi meşgul; değişiklikler henüz kaydedilmedi. Lütfen birazdan tekrar deneyin.",
     "localVersionSaveBusy": "Sürüm geçmişi meşgul; kaydetme sonucu doğrulanmadı. Lütfen birazdan tekrar deneyin.",
     "saveRetryScheduled": "Kaydedilemedi; {seconds} sn içinde otomatik olarak yeniden denenecek",
+    "latestUnsaved": "Son değişiklikleriniz henüz kaydedilmedi",
+    "saveUnconfirmed": "Son değişikliklerinizin kaydedildiği doğrulanamadı",
+    "calcCellEditing": "Bir hücre hâlâ düzenleniyor. Enter tuşuna basın, ardından yeniden kaydedin",
     "contentSaveReloadRequired": "Önceki kaydetme işlemi durduruldu. Düzenlemelerinizin bir kopyasını kaydedin, ardından dosyayı yeniden yükleyin.",
     "contentSaveConflict": "Dosya başka bir yerde değiştirildi. Düzenlemelerinizin bir kopyasını kaydedin, ardından dosyayı yeniden açın.",
     "desktopOnly": "Yalnızca masaüstü uygulaması"
@@ -1158,5 +1162,15 @@ export default {
     "PicturewithCaption": "Resim Yazılı Resim",
     "TitleandVerticalText": "Başlık ve Dikey Metin",
     "VerticalTitleandText": "Dikey Başlık ve Metin",
+  },
+  "noEditorTitle": "Web düzenleyici bulunamadı. Şimdilik yalnızca önizleme yapılabilir.",
+  "noEditorNoPreviewTitle": "Web düzenleyici bulunamadı. Bu dosya türü şimdilik tarayıcıda önizlenemez.",
+  "noEditorHow": "Tarayıcı düzenleyicisini hiç kurmadıysanız aşağıdaki kılavuzla kurun ya da belgeleri düzenlemek için masaüstü uygulamasını indirin. Kurduysanız bu sayfayı yenileyip tekrar deneyin.",
+  "noEditorDownload": "Masaüstü uygulamasını indir",
+  "noEditorGuide": "Kurulum kılavuzu",
+  formatReadOnly: {
+    embedded: "Bu dosya, burada kaydedildiğinde korunamayan bir gömülü dosya içeriyor. Dosyayı burada okuyabilir, Word veya Excel’de düzenleyebilirsiniz.",
+    macros: "Bu dosya makro içeriyor ve burada yalnızca okunabilir, kaydedilemez. Düzenlemek için Word, Excel veya PowerPoint ile açın.",
+    other: "Bu biçim burada yalnızca okunabilir, kaydedilemez. Düzenlemek için önce Office veya WPS ile .docx, .xlsx veya .pptx olarak kaydedin.",
   },
 }

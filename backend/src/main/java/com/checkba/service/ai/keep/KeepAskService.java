@@ -279,7 +279,7 @@ public class KeepAskService {
      */
     boolean onlyHereAsked(Long userId, Long projectId, String text, String before) {
         if (onlyHere(projectId, text, before)) return true;
-        JsonNode items = PlatformAiUserScope.call(userId, () -> items(models.getAuxChatModel(WAIT), models.auxModelIdInEffect(), CHECK + text, projectId, userId, null));
+        JsonNode items = PlatformAiUserScope.call(userId, () -> items(models.getAuxChatModel(WAIT), CHECK + text, projectId, userId, null));
         if (items.isEmpty()) throw new IllegalStateException("The line was not looked at");
         for (JsonNode item : items) if (aboutHere(item, text, before)) return true;
         return false;
@@ -292,12 +292,12 @@ public class KeepAskService {
     private JsonNode ask(String prompt, Long projectId, Long userId, String conversationId) {
         String model = models.suggestionModelId(null, runs.turnModel(conversationId));
         if (model == null) model = runs.turnModel(conversationId);
-        return items(models.getChatModel(model, WAIT, 1200), models.resolveEffectiveModelId(model), prompt, projectId, userId, conversationId);
+        return items(models.getChatModel(model, WAIT, 1200), prompt, projectId, userId, conversationId);
     }
 
-    private JsonNode items(ChatLanguageModel chat, String effective, String prompt, Long projectId, Long userId, String conversationId) {
+    private JsonNode items(ChatLanguageModel chat, String prompt, Long projectId, Long userId, String conversationId) {
         var response = chat.generate(UserMessage.from(prompt));
-        if (response.tokenUsage() != null) usage.recordUsage(projectId, userId, effective, response.tokenUsage(), conversationId);
+        if (response.tokenUsage() != null) usage.recordUsage(projectId, userId, models.modelIdOf(chat), response.tokenUsage(), conversationId);
         String raw = response.content() == null || response.content().text() == null ? "" : response.content().text();
         int start = raw.indexOf('{');
         int end = raw.lastIndexOf('}');

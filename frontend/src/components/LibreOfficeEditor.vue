@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="libre-editor-wrapper" :class="{ 'evidence-drop-armed': evidenceDropArmed, presenting }">
+  <view class="libre-editor-wrapper" :class="{ 'evidence-drop-armed': evidenceDropArmed, presenting, 'format-readonly': formatReadOnly }">
     <!-- 文件保存状态保持固定位置；加载与其它错误仍走原有浮层。 -->
     <!-- 加载进度面板：引擎启动 + 文档下载/打开是感知最慢的一段（尤其大文档），
          把过程阶段化展示出来（用户反馈：不能更快，也要看得见进展）。 -->
@@ -140,10 +140,10 @@
       <view class="libre-author-prompt-btn" role="button" @tap="dismissAuthorPrompt"><text>{{ $t('editor.authorPrompt.later') }}</text></view>
       <text v-if="authorPromptError" class="libre-author-prompt-error">{{ authorPromptError }}</text>
     </view>
-    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet }">
+    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet, 'invalid-docx': localSaveReason === 'DOCX_INVALID_XML' }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
-        <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave">{{ $t('editor.retrySave') }}</text>
+        <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave({ commitCell: true })">{{ $t('editor.retrySave') }}</text>
         <text v-if="statusKey === 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
         <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" :class="{ busy: binRestoreBusy }" @tap="restoreFromBin">{{ $t('editor.restoreFromBin') }}</text>
         <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" @tap="closeBinnedTab">{{ $t('editor.closeBinnedTab') }}</text>
@@ -256,7 +256,7 @@
       v-if="ready && file && !loadingOverlayVisible && docKind === 'calc'"
       :key="'sheets-' + file.id" :executor="executor" kind="calc"
       :refresh-key="uiRefreshKey" :content-key="navigationContentKey" :active="active"
-        :current-item="navigationCurrentItem" :structure-key="navigationStructureKey" :can-background-work="canRunNavigationWork" :writable="canWrite"
+        :current-item="navigationCurrentItem" :structure-key="navigationStructureKey" :can-background-work="canRunNavigationWork" :writable="canWrite && !formatReadOnly"
       @navigate="onOfficeNavigate" @add-sheet="$refs.toolbar && $refs.toolbar.addCalcSheet()"
       @rename-sheet="(name, newName) => $refs.toolbar && $refs.toolbar.renameCalcSheet(name, newName)"
       @delete-sheet="name => $refs.toolbar && $refs.toolbar.deleteCalcSheet(name)"
@@ -265,7 +265,9 @@
 </template>
 
 <script>
+import { isOfficeSaveSupported } from '@/utils/officeSaveFormat.js'
 import { errorText } from '@/utils/errorToast.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 // LibreOfficeEditor.vue — HOST-side embed of the LibreOffice editor as an
 // Electron <webview partition="persist:zetaoffice"> inside the MAIN renderer.
 // Epic #43.
@@ -306,6 +308,7 @@ let slidePreviewCacheInstance = null
 const slidePreviewCache = () => slidePreviewCacheInstance || (slidePreviewCacheInstance = createSlidePreviewCache())
 import { isEnglish, getAppLanguage } from '@/utils/appLanguage.js'
 import { stampApplication } from '@/utils/docxAppProps.js'
+import { exportHasLatestInput } from '@/utils/savedInputCheck.js'
 import { documentStampApplication } from '@/utils/documentGeneratorSetting.js'
 import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
@@ -400,6 +403,16 @@ function autoSaveGate(lastExportMs, cmdBusy) {
 // while a mouse button is down or within 300 ms of a press; a press with no release is ignored after 30 s.
 const POINTER_SAVE_HOLD_MS = 300
 const POINTER_STUCK_MS = 30000
+// #2657 finding 7: a composition with no IME event (start, update) for this long is taken as ended: its compositionend
+// was lost (the guest reloaded, the box lost focus mid-composition), and it must not block settle and save for good.
+// A phrase committed later still reports a change and saves.
+const IME_LOST_END_MS = 15000
+// dev-board#2825 r3: a composition that ended this recently before a save never lets that save commit an Excel cell.
+// Clicking the tab close (or anything outside the editor) blurs the box first: the composition ends with the pinyin not
+// picked, the overlay forwards it as plain text, and that end reaches the host before the click. The host cannot tell
+// such an end from a phrase the user picked, so any end this close to the save is taken as not picked: the save answers
+// "cell still being edited, press Enter" and keeps the tab. A save a moment later commits as usual.
+const IME_END_COMMIT_GUARD_MS = 1500
 function pointerHoldsSave(downAt, upAt, now) {
   if (!downAt) return false
   if ((upAt || 0) < downAt) return now - downAt < POINTER_STUCK_MS
@@ -444,6 +457,15 @@ export default {
       // 本次打开后真存过一笔（导出并确认落盘）。保存栏只在这之后才说「已保存」——打开、定位、只看
       // 不改的原件不能让人以为被写过（表格审阅 film round 2 #11）。响应式，与 _savedOnce 同时置位。
       savedThisSession: false,
+      // #2657: the last save could not be shown to hold the latest input (the engine did not confirm it applied the
+      // input, or a composition did not commit). Shown instead of "saved" until a save or a settled retry succeeds.
+      latestUnsaved: false,
+      // #2657 block 2: the last save could not be read back (the bytes could not be compared): never shown as saved.
+      saveUnconfirmed: false,
+      // #2657 second block, failure 2: the last settle found a Calc cell still being typed into (Calc reports no change
+      // while a cell is typed into, so a clean sheet would look saved): "press Enter, then save again". Not a save
+      // failure (nothing was exported); cleared by the engine's next change, a settled flush or a successful save.
+      calcCellEditing: false,
       // Round-9 #7b: 记录本次打开后是否已有用户/AI 编辑（autosave 会清 dirty，不能仅靠 !dirty 抑制内联审校浮球）
       editedThisSession: false,
       chromeInitialized: false,
@@ -548,6 +570,7 @@ export default {
       passwordState: '',
       passwordAttempts: 0,
       // 带密码的旧格式已打开（只读）：另存副本的目标扩展名 docx/xlsx/pptx，否则 ''
+      embeddedReadOnly: false,
       legacyProtected: '',
       binRestoreBusy: false,
       // Office 97 之前的格式（Word 2/6/95、Excel 5/95，台账 B10）：只读打开，修改另存为副本，原件不写
@@ -570,12 +593,22 @@ export default {
     }
   },
   computed: {
+    formatReadOnly() {
+      return this.embeddedReadOnly || (!!this.file && !isOfficeSaveSupported(this.file.name || this.file.fileName, this.file.fileType))
+    },
+    formatReadOnlyText() {
+      if (this.embeddedReadOnly) return this.$t('editor.formatReadOnly.embedded')
+      const name = this.file?.name || this.file?.fileName || ''
+      return this.$t(/\.(docm|dotm|xlsm|xltm|pptm|potm|ppsm)$/i.test(name)
+        ? 'editor.formatReadOnly.macros' : 'editor.formatReadOnly.other')
+    },
     /** 待审修订接受用：文档就绪且可写时才给执行器，经同一条 executeCommand（EDITOR_ACTIONS 闸）落修订。 */
     pendingRevisionExecutor() {
-      return this.ready && this.canWrite && this.executor ? (a, p) => this.executor.executeCommand(a, p) : null
+      return this.ready && this.canWrite && !this.formatReadOnly && this.executor ? (a, p) => this.executor.executeCommand(a, p) : null
     },
     localContentSaveText() {
       if (!this.statusKey.endsWith('Failed')) return ''
+      if (this.localSaveReason === 'DOCX_INVALID_XML') return this.$t('editor.invalidDocxSave')
       if (this.localSaveReason === 'OPERATION_CANCELLED') return this.$t('editor.status.contentSaveReloadRequired')
       if (this.localSaveReason === 'CONTENT_CONFLICT') return this.$t('editor.status.contentSaveConflict')
       if (this.localSaveReason === 'VERSION_BUSY') return this.$t('editor.status.localVersionSaveBusy')
@@ -610,13 +643,20 @@ export default {
     },
     // 不用浮动胶囊提示保存，固定细栏在防抖等待期间也明确显示未落盘状态。
     saveStateText() {
+      if (this.formatReadOnly && this.ready && this.file && !this.loadingOverlayVisible && !this.docLoadFailed) return this.formatReadOnlyText
       if (!this.ready || !this.file || this.loadingOverlayVisible || this.docLoadFailed) return ''
+      if (!this.saving && this.localSaveReason === 'DOCX_INVALID_XML') return this.localContentSaveText
       if (this.legacyProtected) return this.$t(this.dirty ? 'editor.legacyProtected.edited' : (this.legacyImport ? 'editor.legacyProtected.readOnlyOldFormat' : 'editor.legacyProtected.readOnly'), { ext: this.legacyProtected })
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
+      // 版本操作忙、服务已恢复这两句说的是「为什么没存、该做什么」，要排在
+      // 「刚改的内容还没有保存」之前，否则被它盖住（dev-board#2657 复核发现 5）
       if (this.statusKey === 'saveFailed' && this.versionSaveBusy) return this.$t('editor.status.versionSaveBusy')
       if (this.statusKey === 'saveFailed' && this.backendSaveRetryReady()) return this.$t('workbench.backendHealth.saveRetryReady')
+      if (this.calcCellEditing && (this.statusKey === 'ready' || this.statusKey === 'saveFailed')) return this.$t('editor.status.calcCellEditing')
+      if (this.statusKey === 'saveFailed' && this.latestUnsaved) return this.$t('editor.status.latestUnsaved')
+      if (this.statusKey === 'saveFailed' && this.saveUnconfirmed) return this.$t('editor.status.saveUnconfirmed')
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
       if (this.dirty) return this.$t('editor.status.pendingSave')
@@ -627,8 +667,9 @@ export default {
     // 未编辑过的新开文档保持安静，隐藏冗余的「无待保存更改」条；一旦发生编辑/保存/异常或受保护只读则立刻显示
     saveBarQuiet() {
       return this.ready && !!this.file && !this.loadingOverlayVisible && !this.docLoadFailed
-        && !this.legacyProtected && !this.saving && !this.localContentSaveText
+        && !this.formatReadOnly && !this.legacyProtected && !this.saving && !this.localContentSaveText
         && this.statusKey === 'ready' && !this.dirty && !this.inputError && !this.savedThisSession
+        && !this.calcCellEditing
     },
     displayStatus() {
       if (this.saveStateText) return ''
@@ -1744,6 +1785,11 @@ export default {
       // （boot 失败后的重试）本来这两位就是 false，写在这里对它是恒等操作；
       // 崩溃自愈与 relay 超时自愈则必须靠它把加载面板重新亮出来。
       this._endpointUp = false
+      this._imeComposing = false // the guest that was composing is gone; its compositionend never comes (finding 7)
+      // dev-board#2825: so is the cell it was editing; the new worker counts documents from 0 again
+      this.calcCellEditing = false
+      this._calcCellEditLive = false
+      this._calcDocSeq = null
       this.ready = false
       this.chromeInitialized = false
       this.chromeInitFailed = false
@@ -1956,13 +2002,26 @@ export default {
             fileId: this.file && this.file.id, meta: this.withHostPoint(msg.meta) })
         } else if (msg.type === 'save-request') {
           // Cmd/Ctrl+S（WASM 覆盖层与原生输入同一条）：与「重试保存」同一路径，退避等待或暂停中也立即保存。
-          this.retrySave()
+          // An explicit save commits an Excel cell still being typed into, the way Enter does (dev-board#2825).
+          this.retrySave({ commitCell: true })
+        } else if (msg.type === 'cell-edit') {
+          // dev-board#2825: a Calc cell holds typed input the model does not have yet (Calc reports no change then, so
+          // an autosave has nothing to save): never "saved" while it does
+          // A report from a document this editor has since replaced is dropped (seqs only grow within one worker; a
+          // report without a seq, or one from a newer load still in flight, is taken)
+          const staleDoc = typeof msg.documentSeq === 'number' && typeof this._calcDocSeq === 'number' && msg.documentSeq < this._calcDocSeq
+          if (this.docKind === 'calc' && this.ready && !staleDoc) {
+            this._calcCellEditLive = msg.editing === true
+            this.calcCellEditing = this._calcCellEditLive
+          }
         } else if (msg.type === 'review-changed' && this._nativeSurface) {
           const owner = this._nativeSurface
           clearTimeout(this._reviewRefreshTimer)
           this._reviewRefreshTimer = setTimeout(() => {
             if (this._nativeSurface === owner && this.reviewOpen) this.reviewRefreshKey++
           }, 1000)
+        } else if (msg.type === 'user-input') {
+          this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
         } else if (msg.type === 'interaction') {
           this._lastInteractionAt = Date.now()
           this.announceDocActivity()
@@ -1977,11 +2036,18 @@ export default {
           else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-error') {
           this.showEditNotApplied(msg, { sure: msg.refused === true })
-        } else if (msg.type === 'modified') {
+        } else if (msg.type === 'modified' || msg.type === 'input-committed') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
+          // input-committed：输入法上屏成功（不节流）。PPT 的上屏走原生按键，引擎不报 modified，
+          // 而 modified 的中继有 500ms 前沿节流，这里不能只等它（0.98.1）。
           if (this.inputError) this.inputError = ''
+          // the cell being typed into was committed (Enter, another cell): the hint no longer applies, unless the engine
+          // still reports a cell being typed into (dev-board#2825); an IME text commit alone does not commit the cell
+          if (msg.type === 'modified' && this.calcCellEditing && !this._calcCellEditLive) this.calcCellEditing = false
           this.announceDocActivity()
           this.onDocModified()
+        } else if (msg.type === 'changes-withdrawn') {
+          announceAiChangesWithdrawn()
         } else if (msg.type === 'structure-changed') {
           if (this.ready && this.docKind === 'impress' && msg.documentSeq != null
               && msg.documentSeq === this.$refs.toolbar?.state?.documentSeq) this.navigationStructureKey++
@@ -2017,8 +2083,15 @@ export default {
         } else if (msg.type === 'boot-log') {
           this.onBootLog(String(msg.msg || ''))
         } else if (msg.type === 'ime-composing') {
+          const wasComposing = this._imeComposing
           this._imeComposing = !!msg.composing
           this._lastInteractionAt = Date.now()
+          this._userInputSeq = (this._userInputSeq || 0) + 1
+          if (wasComposing && !this._imeComposing) this._imeEndedAt = this._lastInteractionAt // IME_END_COMMIT_GUARD_MS
+          if (this._imeComposing) {
+            this._imeComposingAt = this._lastInteractionAt
+            this._imeCompositionSeq = (this._imeCompositionSeq || 0) + 1 // a save started before it never commits the cell
+          }
         } else if (msg.type === 'engine-failed') {
           this.$emit('engine-failed')
           // 已装着文档的实例：引擎中止后画布还停在最后一帧，看着能编辑其实已经死了（R-086）。
@@ -2050,7 +2123,15 @@ export default {
         // 避开活跃期（export_document 会冻结 office 线程上的 Qt 事件循环）。
         this._cmdBusy = 0
         this._lastCmdAt = 0
-        const innerExec = this.executor.executeCommand.bind(this.executor)
+        const relayExec = this.executor.executeCommand.bind(this.executor)
+        const innerExec = async (...args) => {
+          if (args[0] === 'export_document' && this.file) args[1] = { ...args[1], fileType: args[1]?.fileType || this.file.fileType }
+          const result = await relayExec(...args)
+          if (['FORMAT_READ_ONLY', 'UNSUPPORTED_EXPORT_FORMAT'].includes(result?.code)) {
+            return { ...result, message: result.readOnlyReason === 'embedded' ? this.$t('editor.formatReadOnly.embedded') : this.formatReadOnlyText }
+          }
+          return result
+        }
         this.executor.executeCommand = async (action, params, callOpts) => {
           if ((action === 'slide_show_control' && params?.operation === 'state') || action === 'export_document' || ['get_ui_state', 'office_get_navigation', 'slide_get_thumbnail', 'list_fonts', 'list_styles'].includes(action) || (callOpts && callOpts.background)) return innerExec(action, params, callOpts) // 保存自身与后台只读溯源不算「活跃编辑」
           this._cmdBusy++
@@ -2123,6 +2204,7 @@ export default {
       if (!this.docLoadFailed) return
       if (this._loadGen !== this._loadGenAtFailure) return
       if (result && result.success) {
+        this.embeddedReadOnly = result.readOnlyReason === 'embedded'
         this.docLoadFailed = false
         this.openFailCode = ''
         this.statusKey = 'ready'
@@ -2566,10 +2648,10 @@ export default {
       this._writingHost = createWritingAssistanceHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
-        writable: this.canWrite, active: this.active !== false,
+        writable: this.canWrite && !this.formatReadOnly, active: this.active !== false,
         onState: (state) => this.onAutocompleteState(state),
         semantic: createSemanticWritingHost({
-          projectId: Number(this.projectId), fileId: this.file.id, title: this.file.name || this.file.fileName || '', writable: this.canWrite,
+          projectId: Number(this.projectId), fileId: this.file.id, title: this.file.name || this.file.fileName || '', writable: this.canWrite && !this.formatReadOnly,
           execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
           api: { settings: getSemanticWritingSettings, saveSettings: saveSemanticWritingSettings, suggest: createSemanticWritingSuggestion,
             get: getSemanticWritingSuggestion, cancel: cancelSemanticWritingSuggestion, accept: acceptSemanticWritingSuggestion },
@@ -2589,7 +2671,7 @@ export default {
       this._inlineReviewHost = createInlineReviewHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
-        writable: this.canWrite, review: (pid, data, meta) => reviewDocInsight(pid, data, meta && meta.auto ? { accountPrompt: false } : {}), active: this.active !== false,
+        writable: this.canWrite && !this.formatReadOnly, review: (pid, data, meta) => reviewDocInsight(pid, data, meta && meta.auto ? { accountPrompt: false } : {}), active: this.active !== false,
         ballSuppressed: this.shouldSuppressInlineReviewBall(),
         storage: { get: (key) => uni.getStorageSync(key), set: (key, value) => uni.setStorageSync(key, value) },
         // 正文浮球只是入口：清单在右栏审阅面板的「AI 审校」标签里。
@@ -2840,6 +2922,7 @@ export default {
         this._docCrypto = null
         this.legacyProtected = ''
         this.legacyImport = false
+        this.embeddedReadOnly = false
         this._localContentMetadata = this._contentSnapshots?.get(buf) || null
         this._checkpointGeneration = generation
         this._checkpointInvalidated = false
@@ -2903,7 +2986,7 @@ export default {
       const initialViewOptions = typeof getWriterViewOptions === 'function' ? getWriterViewOptions() : null
       let res
       try {
-        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
+        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
       } finally {
         if (this._loadInFlight === inflight) this._loadInFlight = null
       }
@@ -2914,7 +2997,11 @@ export default {
       this._localContentMetadata = this._contentSnapshots?.get(buf) || null
       this._checkpointGeneration = generation
       this._checkpointInvalidated = false
+      this.embeddedReadOnly = res.readOnlyReason === 'embedded'
       if (res.kind) this.docKind = res.kind
+      this.calcCellEditing = false // belonged to the document this one replaces
+      this._calcCellEditLive = false
+      this._calcDocSeq = typeof res.documentSeq === 'number' ? res.documentSeq : null
       // 之后每一笔保存都按它重新加密（sealForStorage）；明文文件清空。旧格式进只读（legacyProtected）
       this._docCrypto = crypt
       this._pendingCrypto = null
@@ -3265,6 +3352,8 @@ export default {
       this.$emit('open-evidence-target', payload)
     },
     showEditNotApplied(result, opts) {
+      // The persistent localized read-only line already explains this refusal.
+      if (result?.code === 'FORMAT_READ_ONLY') { this.inputError = ''; this.inputErrorTitle = ''; return }
       if (result?.undone === 0 || result?.redone === 0) return // 没有可撤销 / 重做的步骤，不是修改失败
       const notice = editNotAppliedNotice(result, opts, { t: this.$t, te: this.$te, locale: this.$i18n.locale })
       this.inputErrorTitle = notice.title
@@ -3335,10 +3424,14 @@ export default {
     },
     onDocModified() {
       // docLoadFailed：画布上是空白 boot 文档，标脏会引发空文档覆盖真文件
-      if (!this.ready || !this.file || this.docLoadFailed || this._checkpointInvalidated) return
+      if (!this.ready || !this.file || this.docLoadFailed || this._checkpointInvalidated || this.formatReadOnly) return
       // 重载窗口期（版本退回 / 检查点恢复正在换文档）里的 modified 一律丢弃：
       // 它描述的是即将被替换掉的旧文档，标脏只会让 autosave 把旧内容传回去。
       if (this._reloading || this._saveDiscarded) return
+      if (this.localSaveReason === 'DOCX_INVALID_XML' && this._savePaused) {
+        this._savePaused = false
+        this._dirtySince = Date.now()
+      }
       this._lastInteractionAt = Date.now()
       this.navigationContentKey++
       const wasEdited = this.editedThisSession
@@ -3364,7 +3457,7 @@ export default {
     },
     scheduleAutoSave() {
       clearTimeout(this._saveTimer)
-      if (this._docCrypto?.legacy || this.legacyImport) return
+      if (this._docCrypto?.legacy || this.legacyImport || this.formatReadOnly) return
       if (this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
       const elapsed = Date.now() - this._dirtySince
       const delay = Math.max(200, Math.min(2500, 15000 - elapsed))
@@ -3396,9 +3489,20 @@ export default {
         this._saveTimer = setTimeout(() => this.autoSave(), 2000)
         return
       }
+      const inputSeq = this._userInputSeq || 0
       this.dirty = false
       this._dirtySince = 0
       const ok = await this.saveDocument({ trackSnapshot: true })
+      // user-input 也包括滚动和选格；序号变化时先复核，只有 cell-edit 才显示单元格编辑提示。
+      if (ok && this.docKind === 'calc' && (this._userInputSeq || 0) !== inputSeq && !this._calcCellEditLive) {
+        this.dirty = true
+        this._dirtySince = Date.now()
+      }
+      if (!ok && !this._saveDiscarded && this._savePending) {
+        // #2657: input still being typed in: stays dirty, saved again when the edit ends (that reports a change)
+        this.dirty = true
+        return
+      }
       if (!ok && !this._saveDiscarded) {
         // 失败后停掉打字防抖的排程，改由 armSaveRetry 按退避重试（只对安全的失败类别）；
         // 引擎超时要先等在途导出结清，不能每 15 秒再堆一笔导出。
@@ -3408,12 +3512,17 @@ export default {
       }
       if (this.dirty) this.scheduleAutoSave()
     },
-    async retrySave() {
-      if (this.saving || this._saveDiscarded) return false
+    // commitCell: the user asked to save (Cmd+S, the retry link): an Excel cell still being typed into is committed
+    // first (dev-board#2825). Automatic retries leave it alone.
+    // An Excel commit asked for while an autosave export is running is not dropped: flushSave waits for that save and
+    // then commits and saves (dev-board#2825 r2). Word and PPT return at once while saving, as before.
+    async retrySave({ commitCell = false } = {}) {
+      const commit = !!commitCell && this.docKind === 'calc'
+      if ((this.saving && !commit) || this._saveDiscarded) return false
       clearTimeout(this._saveRetryTimer)
       this._saveRetryTimer = null
       this._savePaused = false
-      return this.flushSave()
+      return this.flushSave({ commitCell })
     },
     // B7：保存失败后的有界退避自动重试。只对两类失败开放——服务端明确未开始写入
     // （版本忙），或结果不明但有保存序号围栏兜底的上传（网络/超时/5xx：迟到的旧上传会被
@@ -3456,38 +3565,202 @@ export default {
       this.saveRetryDelaySec = 0
       if (this._saveXhr) this._saveXhr.abort()
     },
+    // #2657: the engine reports a change one hop after it happens (worker → editor page → here). Cmd+S, closing the tab
+    // or quitting right after a click that commits the typing (another Excel cell, outside a PPT text box) could find
+    // the editor still clean, save nothing and report it saved. One round trip to the engine first: the engine applies
+    // input it has not handled yet, and every 'modified' it sent before answering has been handled here (one channel,
+    // in order) by the time the answer arrives.
+    // Returns true only when the engine has answered that it settled (or there is nothing to ask: no engine yet, a
+    // failed load, the native engine, which has no such request). A timeout, an error or an unknown outcome is false:
+    // the caller keeps the editor (close and quit then stop or offer to discard) instead of taking clean as proven.
+    // final (the tab closes, the app quits): a PPT text still being edited is ended first so its text is committed.
+    // _settleCode keeps the engine's reason when it answered not settled (CELL_EDIT_NOT_ENDED, TEXT_EDIT_UNKNOWN, ...),
+    // else null.
+    // commitCell (an explicit save of an Excel sheet: Cmd+S, closing the tab, quitting, dev-board#2825): the engine
+    // commits the cell still being typed into, the way Enter does, and the editor turns dirty so it is saved.
+    // Never while an input method is composing: the phrase being composed is not in the cell yet, and committing the
+    // cell under it would make the phrase start a new entry that replaces the cell when it commits. Composing in a
+    // sheet is answered with the "cell still being edited, press Enter" hint and the save is not taken as holding it.
+    // ime: the composition state when the flush started ({composing, seq}). A composition open then, or one that began
+    // since, has put its phrase into the cell as a new entry (or will): the cell is never committed for that save, and
+    // the engine's own answer reports the cell still being edited (dev-board#2825 r2).
+    async settleEngineInput({ final = false, commitCell = false, ime = null } = {}) {
+      this._settleCode = null
+      if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
+      // a composition that has not been committed yet would arrive after the answer
+      if (!(await this.waitImeCommitted())) {
+        if (this.docKind === 'calc') this._settleCode = 'CELL_EDIT_NOT_ENDED'
+        return false
+      }
+      try {
+        // a composition that ended just before the save (or since) may have left unpicked pinyin in the cell
+        const endedJustBefore = !!this._imeEndedAt && (Date.now() - this._imeEndedAt < IME_END_COMMIT_GUARD_MS || (!!ime && ime.at - this._imeEndedAt < IME_END_COMMIT_GUARD_MS))
+        // the user typed (or composed) since the save request (it waited for an autosave export or an earlier flush):
+        // Enter now would land in the middle of that input, so this save does not commit (the next Cmd+S does). The
+        // editor page reports every input separately from the 100 ms-throttled idle activity message
+        const typedSince = !!ime && typeof ime.input === 'number' && (this._userInputSeq || 0) !== ime.input
+        const composedSince = !!ime && (ime.composing || (this._imeCompositionSeq || 0) !== ime.seq || endedJustBefore || typedSince)
+        const commit = !!commitCell && this.docKind === 'calc' && !composedSince
+        const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}) }, { background: true, timeoutMs: 5000 })
+        if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
+        const settled = !!(r && r.success === true && r.settled === true)
+        // changed: input reached the engine since its last export (PPT native keys report no modified). The host may
+        // never have heard of it; mark the document unsaved so the caller's flush saves it (0.98.1).
+        if (settled && r.changed === true) this.onDocModified()
+        // the commit's own 'modified' may still be on its way (or fall in the relay's 500 ms throttle): dirty now, so
+        // this flush saves it; runFlush saves at once, no autosave timer
+        if (r && r.success === true && r.committedCell === true) {
+          this.calcCellEditing = false
+          this._calcCellEditLive = false
+          this.onDocModified()
+          clearTimeout(this._saveTimer)
+        }
+        return settled
+      } catch (e) { return false }
+    },
+    // The browser still composing (IME): its phrase is not in the document yet. Waits up to 1.5 s for it to commit.
+    async waitImeCommitted() {
+      if (!this.imeComposingNow()) return true
+      const until = Date.now() + 1500
+      while (this.imeComposingNow() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+      return !this.imeComposingNow()
+    },
+    // Composing, unless its end was lost: no IME event for IME_LOST_END_MS (finding 7) ends it here. Every save and
+    // settle asks through waitImeCommitted, so the first one after the loss also unblocks the engine renew checks.
+    imeComposingNow() {
+      if (!this._imeComposing) return false
+      if (!this._imeComposingAt) this._imeComposingAt = Date.now()
+      if (Date.now() - this._imeComposingAt < IME_LOST_END_MS) return true
+      this._imeComposing = false
+      this.appendLog('IME: no composition event for ' + Math.round((Date.now() - this._imeComposingAt) / 1000) + ' s; its end was lost, taken as ended')
+      return false
+    },
+    // #2657 R3: the latest input could not be confirmed saved (the engine did not answer the settle, or a composition
+    // did not commit). Never left showing "saved": the bar says the latest
+    // changes are not saved yet, with the retry link. No automatic retry (no export loop); the next edit saves again.
+    markLatestUnsaved() {
+      this.latestUnsaved = true
+      if (this.statusKey === 'ready' || this.statusKey === 'saving') this.statusKey = 'saveFailed'
+    },
+    // #2657 block 2: the save could not be read back: "could not confirm it was saved", never "saved".
+    markSaveUnconfirmed() {
+      this.saveUnconfirmed = true
+      if (this.statusKey === 'ready' || this.statusKey === 'saving') this.statusKey = 'saveFailed'
+    },
+    // Reads the latest input back from exported bytes: 'ok' | 'missing' | 'unknown' | 'pending' | 'none' (nothing to
+    // check: no verify, e.g. nothing typed, or a Word document).
+    async savedInputCheck(bytes, verify) {
+      if (!verify) return 'none'
+      if (verify.pending) return 'pending'
+      const has = await exportHasLatestInput(bytes, verify)
+      return has === true ? 'ok' : has === false ? 'missing' : 'unknown'
+    },
     // Flush before unmount. 关闭方可给等待预算；超时返回 false，不自动丢文档。
-    async flushSave({ timeoutMs } = {}) {
+    // final (closing the tab, quitting, leaving): the engine's input is settled and a PPT text edit ended even when the
+    // editor is already dirty (#2657 R1), and a final caller never settles for an ordinary flush already running: its
+    // own final flush runs after that one.
+    // commitCell (Cmd+S, the retry link; final implies it): an Excel cell still being typed into is committed before the
+    // save (dev-board#2825). Other ordinary flushes (page hidden, AI prep, eviction) leave the user's cell alone.
+    async flushSave({ timeoutMs, final = false, commitCell = false } = {}) {
       if (this._pendingReload) return false
       clearTimeout(this._saveTimer)
-      if (!this._flushPromise) {
-        this._flushPromise = (async () => {
-          while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
-          if (this._saveDiscarded) return false
-          if (this._anchorChecker) { try { await this._anchorChecker.flush() } catch (e) { /* 结账失败不拦保存 */ } }
-          if (this._saveDiscarded) return false
-          if (this.dirty) {
-            this.dirty = false
-            this._dirtySince = 0
-            const ok = await this.saveDocument({ trackSnapshot: true })
-            if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
-            return ok && !this.dirty
-          }
-          return !this._saveDiscarded
+      // the commit and the flush chaining it needs are for Excel only: Word and PPT flushes chain exactly as before
+      const commit = this.docKind === 'calc' && !!(final || commitCell)
+      if (!this._flushPromise || (final && !this._flushFinal) || (commit && !this._flushCommit)) {
+        const prev = this._flushPromise
+        const ime = { composing: this.imeComposingNow(), seq: this._imeCompositionSeq || 0, at: Date.now(), input: this._userInputSeq || 0 }
+        const mine = (async () => {
+          if (prev) { try { await prev } catch (e) { /* its own caller reports it */ } }
+          return this.runFlush(final, commit, ime)
         })().finally(() => {
+          if (this._flushPromise !== mine) return
           this._flushPromise = null
-          // flush 等待期间的新输入曾被闸挡住排程；保留标签后必须补排。
-          if (this.dirty) this.scheduleAutoSave()
+          this._flushFinal = false
+          this._flushCommit = false
+          // flush 等待期间的新输入曾被闸挡住排程；保留标签后必须补排。final 仍有未提交单元格时不反复导出旧字节；
+          // 上传期间已按 Enter 提交的 dirty 单元格则恢复自动保存。
+          if (this.dirty && !(final && this.docKind === 'calc' && this.latestUnsaved && this.calcCellEditing)) this.scheduleAutoSave()
         })
+        this._flushPromise = mine
+        this._flushFinal = !!final
+        this._flushCommit = commit
       }
-      if (!(timeoutMs > 0)) return this._flushPromise
+      const pending = this._flushPromise
+      if (!(timeoutMs > 0)) return pending
       let timer
       try {
         return await Promise.race([
-          this._flushPromise,
+          pending,
           new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) }),
         ])
       } finally { clearTimeout(timer) }
+    },
+    async runFlush(final, commitCell = false, ime = null) {
+      while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
+      if (this._saveDiscarded) return false
+      if (this._anchorChecker) { try { await this._anchorChecker.flush() } catch (e) { /* 结账失败不拦保存 */ } }
+      if (this._saveDiscarded) return false
+      // a clean-looking editor asks the engine first (Cmd+S right after the click that committed the typing); a final
+      // flush always does, dirty or not; a dirty ordinary flush still waits for a composition to commit
+      const wasDirty = this.dirty
+      let settled = true, settleCode = null
+      // an explicit save of a dirty sheet settles too, so the cell still being typed into is committed into the save
+      // (dev-board#2825); a dirty Word / PPT ordinary flush keeps the old path
+      if (final || !this.dirty || (commitCell && this.docKind === 'calc')) {
+        settled = await this.settleEngineInput({ final, commitCell, ime }); settleCode = this._settleCode
+      } else settled = await this.waitImeCommitted()
+      if (this._saveDiscarded) return false
+      if (this.dirty) {
+        this.dirty = false
+        this._dirtySince = 0
+        const ok = await this.saveDocument({ trackSnapshot: true })
+        if (!ok && !this._saveDiscarded && this._savePending) {
+          this.dirty = true
+          // 已落盘的其它改动保留；final 没等到的单元格输入仍按未保存处理，让关闭方弹出放弃确认。
+          if (final && !settled && this.docKind === 'calc') {
+            if (settleCode === 'CELL_EDIT_NOT_ENDED') this.calcCellEditing = !!this._calcCellEditLive
+            this.markLatestUnsaved()
+          }
+          return false
+        }
+        if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
+        if (!ok || this.dirty) return false
+      }
+      // a clean editor's ordinary flush (Cmd+S, LRU eviction, insight prep) that could not confirm the engine's input
+      // only reports false: a harmless timeout there must not turn the bar failed and block checkpoint restore (input
+      // that does arrive later reports modified and saves as usual). Closing or a dirty editor stays protected.
+      if (!settled) {
+        // #2657 second block, failure 2: a Calc cell still being typed into (Calc sends no change while it is): its
+        // input is not in the model, so nothing it holds is saved, even on a clean sheet. Not committed for the user
+        // (Enter is theirs): the bar says so; closing or quitting keeps the editor (false) and is not silently lost.
+        if (settleCode === 'CELL_EDIT_NOT_ENDED') this.calcCellEditing = true
+        // the engine could not say whether a cell or text is being typed into: never left showing saved
+        if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN') this.markLatestUnsaved()
+        return false
+      }
+      // 上传期间新开的单元格编辑可能尚未报 modified；60 ms 的 cell-edit 定时器之前则只有 user-input 的序号。
+      // final 继续按序号保守留标签；普通 flush 只复核保存，滚动和选格不冒充单元格编辑。
+      const typedSince = this.docKind === 'calc' && !!ime && typeof ime.input === 'number' && (this._userInputSeq || 0) !== ime.input
+      if (this.docKind === 'calc' && (this._calcCellEditLive || (final && typedSince))) {
+        this.calcCellEditing = true
+        if (final) {
+          this.markLatestUnsaved()
+          return false
+        }
+      }
+      if (this.calcCellEditing && !this._calcCellEditLive && (!final || !typedSince)) this.calcCellEditing = false
+      if (!final && typedSince && !this._calcCellEditLive) {
+        this.dirty = true
+        this._dirtySince = Date.now()
+      }
+      if (this._saveDiscarded) return false
+      // #2657 F5: a settled flush with nothing left unsaved clears an earlier "latest not saved" (a Cmd+S whose settle
+      // timed out); otherwise the bar stays failed and checkpoint restore stays blocked though everything is saved
+      if (this.latestUnsaved && !this._latestMismatch && !this.dirty && !this.saving) {
+        this.latestUnsaved = false
+        if (this.statusKey === 'saveFailed') this.statusKey = 'ready'
+      }
+      return true
     },
     // ================= 逐段溯源（dev-board#632） =================
     // 数据流：后端按历史算好「每个单元最后是哪一版改的」→ 这里对到画布此刻的段序
@@ -3591,10 +3864,11 @@ export default {
       this._dirtySince = 0
     },
     async saveDocument({ trackSnapshot = false } = {}) {
+      this._savePending = false
       const f = this.file
       if (!f || !this.executor || this.saving || this._saveDiscarded || this._pendingReload) return false
       // 带密码的旧格式只读（O14b），Office 97 之前的格式同样只读（B10）：不写回原文件，修改走「另存为副本」
-      if (this._docCrypto?.legacy || this.legacyImport) return false
+      if (this._docCrypto?.legacy || this.legacyImport || this.formatReadOnly) return false
       // 一笔保存开始，之前排的退避重试与「N 秒后重试」文案都作废；只有 catch 里认定的安全失败类别才再排。
       this._saveRetryKind = null
       clearTimeout(this._saveRetryTimer)
@@ -3648,26 +3922,47 @@ export default {
         const name = f.name || (String(fileId) + '.' + String(f.fileType || 'docx'))
         this.appendLog('▶ export_document「' + name + '」…')
         const tExp = Date.now()
-        const params = { name }
-        if (trackSnapshot) {
-          params.saveSnapshotId = this._saveSnapshotSeq = (this._saveSnapshotSeq || 0) + 1
-          this._saveSnapshot = { id: params.saveSnapshotId, fileId, projectId: saveProjectId,
-            context: saveContext, generation, acknowledged: false }
+        const exportOnce = async () => {
+          const params = { name, fileType: f.fileType }
+          if (trackSnapshot) {
+            params.saveSnapshotId = this._saveSnapshotSeq = (this._saveSnapshotSeq || 0) + 1
+            this._saveSnapshot = { id: params.saveSnapshotId, fileId, projectId: saveProjectId,
+              context: saveContext, generation, acknowledged: false }
+          }
+          const res = await this.executor.executeCommand('export_document', params)
+          this._lastExportMs = Date.now() - tExp
+          this.appendLog('  ← export ' + this._lastExportMs + 'ms')
+          if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code })
+          // Structured clone across the relay hops may surface bytes as
+          // Uint8Array / ArrayBuffer / plain array — normalize (mirror of the
+          // worker's load_document normalization).
+          const raw = res.bytes
+          let bytes = null
+          if (raw instanceof Uint8Array) bytes = raw
+          else if (raw instanceof ArrayBuffer) bytes = new Uint8Array(raw)
+          else if (raw && raw.buffer instanceof ArrayBuffer) bytes = new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
+          else if (Array.isArray(raw)) bytes = new Uint8Array(raw)
+          if (!bytes || bytes.length === 0) throw new Error('export produced no bytes')
+          return { res, bytes }
         }
-        const res = await this.executor.executeCommand('export_document', params)
-        this._lastExportMs = Date.now() - tExp
-        this.appendLog('  ← export ' + this._lastExportMs + 'ms')
-        if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code })
-        // Structured clone across the relay hops may surface bytes as
-        // Uint8Array / ArrayBuffer / plain array — normalize (mirror of the
-        // worker's load_document normalization).
-        const raw = res.bytes
-        let u8 = null
-        if (raw instanceof Uint8Array) u8 = raw
-        else if (raw instanceof ArrayBuffer) u8 = new Uint8Array(raw)
-        else if (raw && raw.buffer instanceof ArrayBuffer) u8 = new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
-        else if (Array.isArray(raw)) u8 = new Uint8Array(raw)
-        if (!u8 || u8.length === 0) throw new Error('export produced no bytes')
+        let { res, bytes: u8 } = await exportOnce()
+        // #2657 block 2 (owner rule): "saved" only when the latest input is read back from the bytes. Missing: export
+        // once more. Once an export was found missing, only a later positive read clears it (_latestMismatch): a
+        // second export without anything to check, or one that cannot be read, does not.
+        // #2657 finding 3: the engine could not apply typed keys before the export: the latest input is not in these
+        // bytes whatever they read back — treated like a missing read (one more export, then "not saved").
+        const checkOf = r => r.inputNotApplied ? 'missing' : this.savedInputCheck(u8, r.verify)
+        let check = await checkOf(res)
+        if (check === 'missing') {
+          this._latestMismatch = true
+          this.appendLog('save check: the latest input is missing from the export; exporting again')
+          if (this._reloading || this._saveDiscarded) return false
+          ;({ res, bytes: u8 } = await exportOnce())
+          check = await checkOf(res)
+        }
+        if (check === 'ok') this._latestMismatch = false
+        else if (this._latestMismatch && check !== 'pending') check = 'missing'
+        if (check !== 'ok' && check !== 'none') this.appendLog('save check: ' + check)
         // dev-board#2262: the loaded document's session and edit generation at export — what these bytes contain.
         // Sent with the upload so the backend can tell whether this save covers the AI's last write.
         const edit = typeof res.editSession === 'string' && res.editSession && Number.isSafeInteger(res.editGen) && res.editGen >= 0
@@ -3751,6 +4046,18 @@ export default {
         this._saveRetryAttempt = 0
         this._exportUnsettled = false
         this.statusKey = prevStatusKey
+        this.latestUnsaved = false
+        this.saveUnconfirmed = false
+        // a Calc cell still being typed in: the same "press Enter" hint as a settle that found it (failure 2)
+        this.calcCellEditing = (check === 'pending' && !!(res.verify && res.verify.kind === 'calc')) || (this.docKind === 'calc' && !!this._calcCellEditLive)
+        if (check === 'pending') {
+          // input not handed to the model yet (a PPT text or a Calc cell still being typed in): the bytes went out, the
+          // document stays dirty; the end of the edit reports a change and the next save reads it back
+          this._savePending = true
+          return false
+        }
+        if (check === 'missing') { this.markLatestUnsaved(); return false }
+        if (check === 'unknown') { this.markSaveUnconfirmed(); return false }
         // 这一笔落到后端之后才会被防抖的 commitNow 收成一版——溯源等它一会儿再重拉。
         this.scheduleProvenanceReload()
         return true
@@ -3764,7 +4071,8 @@ export default {
         // Only the server's explicit pre-publication busy response proves this upload
         // cannot arrive later. Network failures and other statuses retain the write guard.
         const notPublished = uploadRecoverySeq !== null && e?.saveNotPublished === true
-        this.localSaveReason = this._localContentPending ? e?.reason || null : null
+        this.localSaveReason = e?.code === 'DOCX_INVALID_XML' ? e.code : this._localContentPending ? e?.reason || null : null
+        if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave()
         if (notPublished || (e?.operationFinished === true && e.operationId === this._localContentPending?.operationId)) safeToOverwrite = true
         this.versionSaveBusy = (notPublished || e?.reason === 'VERSION_BUSY') && saveContext === (this._backendSaveContext || 0) &&
           this.projectId === saveProjectId && this.file?.id === fileId
@@ -3823,6 +4131,14 @@ export default {
         this._localContentPending = null
       }
     },
+    noteInvalidDocxSave() {
+      this.localSaveReason = 'DOCX_INVALID_XML'
+      this.statusKey = 'saveFailed'
+      this.dirty = true
+      if (!this._dirtySince) this._dirtySince = Date.now()
+      this._savePaused = true
+      this._saveRetryKind = null
+    },
     // 「另存为…」（BUG-14）：目标文件已被外部移走 / 改名且对账认不出新位置时，重试保存
     // 永远 409。导出当前内容，走与 exportPdf 同一条下载链路（桌面主进程接管成系统
     // 「另存为」对话框，用户自选位置）；绝不上传——旧路径已不存在。项目里那份没有更新，
@@ -3834,7 +4150,7 @@ export default {
       const name = f.name || 'document.' + String(f.fileType || 'docx')
       let res = null, reason = ''
       try { res = await this.executor.executeCommand('export_document', { name }) }
-      catch (e) { reason = (e && e.message) || String(e) }
+      catch (e) { reason = (e && e.message) || String(e); if (e?.code === 'DOCX_INVALID_XML') res = { code: e.code } }
       const raw = res && res.success ? res.bytes : null
       let u8 = null
       if (raw instanceof Uint8Array) u8 = raw
@@ -3843,6 +4159,7 @@ export default {
       else if (Array.isArray(raw)) u8 = new Uint8Array(raw)
       if (!u8 || !u8.length) {
         this._copyExporting = false
+        if (res?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(); return false }
         reason = reason || (res && (res.message || res.error)) || 'empty'
         this.appendLog('save copy failed: ' + reason)
         uni.showToast({ title: this.$t('editor.saveCopyAsFailed', { reason }), icon: 'none' })
@@ -3892,7 +4209,7 @@ export default {
         let u8 = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw)
           : raw && raw.buffer instanceof ArrayBuffer ? new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
             : Array.isArray(raw) ? new Uint8Array(raw) : null
-        if (!u8 || !u8.length) throw new Error((res && (res.message || res.error)) || 'export failed')
+        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code })
         u8 = await this.stampGeneratorMetadata(u8)
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
@@ -3915,6 +4232,7 @@ export default {
         return true
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
+        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(); return false }
         uni.showToast({ title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {
@@ -4118,8 +4436,12 @@ export default {
   background: var(--awd-bg); border-bottom: 1px solid var(--awd-border-subtle);
 }
 .libre-save-bar.is-quiet { display: none; }
+.format-readonly .libre-save-bar { height: auto; min-height: 26px; }
+.format-readonly .libre-save-bar .libre-save-label { white-space: normal; line-height: 1.4; }
 .libre-save-state { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; font-size: 11px; line-height: 1.2; color: var(--awd-text-2); }
 .libre-save-label { min-width: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.libre-save-bar.invalid-docx { height: auto; min-height: 28px; }
+.libre-save-bar.invalid-docx .libre-save-label { white-space: normal; line-height: 1.5; }
 .libre-save-state .libre-save-retry { flex-shrink: 0; }
 .libre-save-state.error { color: var(--awd-danger); }
 

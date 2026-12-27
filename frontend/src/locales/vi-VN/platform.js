@@ -48,5 +48,6 @@ export default {
   "aiRowName": "Trò chuyện & Viết lách cùng AI",
   "aiRowDesc": "AI không sử dụng đường truyền này: yêu cầu mô hình đi thẳng từ thiết bị này đến nhà cung cấp bạn chọn và không bao giờ đi qua máy chủ AI WorkDeck. Nhà cung cấp, mô hình và số dư tài khoản được cấu hình trong Cài đặt AI.",
   "goAiSettings": "Mở Cài đặt AI",
-  "localAsrPending": "Mô hình chuyển ngữ trên thiết bị chưa được tải xuống, nên tùy chọn \"Trên thiết bị này\" chưa khả dụng. Hãy bật \"Giữ bản ghi âm trên thiết bị này\" trong bảng cuộc họp để tải xuống tại đó (khoảng 1.5GB), hoặc tải xuống trong mục Thành phần."
+  "localAsrPending": "Mô hình chuyển ngữ trên thiết bị chưa được tải xuống, nên tùy chọn \"Trên thiết bị này\" chưa khả dụng. Hãy bật \"Giữ bản ghi âm trên thiết bị này\" trong bảng cuộc họp để tải xuống tại đó (khoảng 1.5GB), hoặc tải xuống trong mục Thành phần.",
+  "consentWithdrawByAdmin": "Máy chủ này do quản trị viên quản lý. Để rút lại sự đồng ý, hãy liên hệ quản trị viên.",
 }

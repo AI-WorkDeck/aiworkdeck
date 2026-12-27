@@ -16,6 +16,7 @@ import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +66,7 @@ class KeptLinesServiceTest {
         when(members.hasReadPermission(any(), any())).thenReturn(true);
         when(members.hasWritePermission(any(), any())).thenReturn(true);
         when(models.getAuxChatModel(any(Duration.class))).thenReturn(model);
+        when(models.modelIdOf(model)).thenReturn("helper");
         user = USERS.incrementAndGet();
         matter = project("青砚文化诉前沟通（远帆印务）");
     }
@@ -184,6 +186,7 @@ class KeptLinesServiceTest {
         assertEquals("project", only().space());
         assertEquals(SAID, only().date());
         verify(model, times(1)).generate(any(ChatMessage.class));
+        verify(usage).recordUsage(eq(matter.getId()), eq(user), eq("helper"), any(TokenUsage.class), isNull());
     }
 
     @Test
@@ -278,7 +281,7 @@ class KeptLinesServiceTest {
     }
 
     private void looksLike(String item) {
-        when(model.generate(any(ChatMessage.class))).thenReturn(Response.from(AiMessage.from("{\"items\":[" + item + "]}")));
+        when(model.generate(any(ChatMessage.class))).thenReturn(Response.from(AiMessage.from("{\"items\":[" + item + "]}"), new TokenUsage(10, 5)));
     }
 
     private Project project(String name) {

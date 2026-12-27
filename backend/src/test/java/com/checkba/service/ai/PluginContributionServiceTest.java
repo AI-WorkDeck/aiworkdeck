@@ -6,15 +6,12 @@ package com.checkba.service.ai;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.SystemSettingService;
-import com.checkba.storage.StorageService;
-import com.checkba.storage.StorageServiceFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,7 +35,6 @@ class PluginContributionServiceTest {
     private final Map<String, String> store = new HashMap<>();
     private PluginService pluginService;
     private ProjectFileService projectFileService;
-    private StorageService storage;
     private PluginContributionService svc;
 
     private static final String MANIFEST = """
@@ -97,10 +93,7 @@ class PluginContributionServiceTest {
         pluginService.init();
 
         projectFileService = mock(ProjectFileService.class);
-        storage = mock(StorageService.class);
-        StorageServiceFactory factory = mock(StorageServiceFactory.class);
-        when(factory.getStorageService()).thenReturn(storage);
-        svc = new PluginContributionService(pluginService, settings, projectFileService, factory);
+        svc = new PluginContributionService(pluginService, settings, projectFileService);
     }
 
     @Test
@@ -120,14 +113,13 @@ class PluginContributionServiceTest {
         record.setId(9L);
         record.setName("劳动合同（标准版）.md");
         record.setFilePath("proj/1/劳动合同（标准版）.md");
-        when(projectFileService.createFile(eq(1L), isNull(), anyString(), eq("md"), anyLong(),
-                isNull(), isNull(), eq(7L), eq(ProjectFileService.ConflictPolicy.RENAME))).thenReturn(record);
+        var bytes = org.mockito.ArgumentCaptor.forClass(byte[].class);
+        when(projectFileService.createFileWithContent(eq(1L), isNull(), eq("劳动合同（标准版）.md"), eq("md"), eq(7L),
+                eq(ProjectFileService.ConflictPolicy.RENAME), bytes.capture(), isNull())).thenReturn(record);
 
         var file = svc.createFromTemplate(1L, 7L, "hr-pack", "labor-contract", null, null);
         assertEquals(9L, file.getId());
-        var bytes = org.mockito.ArgumentCaptor.forClass(InputStream.class);
-        verify(storage).save(eq("proj/1/劳动合同（标准版）.md"), bytes.capture());
-        assertEquals("# 劳动合同模板正文", new String(bytes.getValue().readAllBytes(), StandardCharsets.UTF_8));
+        assertEquals("# 劳动合同模板正文", new String(bytes.getValue(), StandardCharsets.UTF_8));
 
         pluginService.setEnabled("hr-pack", false);
         assertThrows(IllegalArgumentException.class,

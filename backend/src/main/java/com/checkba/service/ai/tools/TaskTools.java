@@ -267,6 +267,8 @@ public class TaskTools implements AgentToolComponent {
             }
         }
 
+        if (inAssignmentRun()) return matterSchedule(projectId, userId, fromDate, toDate);
+
         boolean crossProject = project == null || project.isBlank();
         com.checkba.model.entity.Project narrowed = null;
         if (!crossProject) {
@@ -314,6 +316,46 @@ public class TaskTools implements AgentToolComponent {
             for (Map<String, Object> t : others) sb.append(row(t, true, null));
         }
         return sb.append(recentFiles(narrowed, projectId, userId)).toString();
+    }
+
+    /** 判断是不是交办运行、以及设交办的人此刻还能不能看这个案件；手工构造（单测）时没有。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.ProjectAiMessageService messages;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.assignment.AssignmentService assignments;
+
+    private boolean inAssignmentRun() {
+        ToolContext ctx = ToolContextHolder.get();
+        return ctx != null && (com.checkba.service.ai.FileReadLedger.armed(ctx.conversationId())
+                || messages != null && com.checkba.service.ai.ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
+                        messages.conversationScopeOf(ctx.conversationId())));
+    }
+
+    /**
+     * 交办运行只查这次运行所属的案件：模型填的 project 不看。每次查都按设交办的人此刻的权限判断，与开跑前同一条判定
+     * （{@link com.checkba.service.assignment.AssignmentService#canUse}）；判断不了就不查。
+     */
+    private String matterSchedule(Long projectId, Long userId, LocalDate from, LocalDate to) {
+        List<Map<String, Object>> tasks;
+        try {
+            if (assignments == null || !assignments.canUse(projectId, userId)) {
+                return LangText.of("错误：现在不能查看本案的日程和待办。", "Error: this matter's calendar and to-dos cannot be viewed now.");
+            }
+            tasks = projectTaskService.listByProjectFor(userId, projectId, from, to, null);
+            com.checkba.service.ai.FileReadLedger.recordScheduleRange(ToolContextHolder.get().conversationId(), from, to);
+        } catch (RuntimeException e) {
+            log.warn("task_list in a standing-instruction run failed: {}", LogSafe.why(e));
+            return LangText.of("错误：本案的日程和待办读取出错，这次没有查到。", "Error: this matter's calendar and to-dos could not be read this time.");
+        }
+        if (tasks.isEmpty()) {
+            return from == null && to == null
+                    ? LangText.of("本案的日程和待办里没有登记任何事项。", "Nothing is on this matter's calendar or to-do list.")
+                    : LangText.of("本案的日程和待办里，该区间内没有登记事项。", "Nothing is on this matter's calendar or to-do list in that date range.");
+        }
+        StringBuilder sb = new StringBuilder(LangText.of("本案的日程和待办（共 " + tasks.size() + " 项）：\n",
+                "This matter's calendar and to-dos (" + tasks.size() + "):\n"));
+        for (Map<String, Object> t : tasks) sb.append(row(t, false, null));
+        return sb.toString();
     }
 
     /**

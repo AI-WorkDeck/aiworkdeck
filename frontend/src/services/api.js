@@ -9,6 +9,7 @@
 import { getAuthHeaders, getSessionId, clearSession } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { t } from '@/i18n'
+import { requireCloudConsent } from '@/services/cloudAiConsent.js'
 import { accountRequiredError, isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
 import { createCloudConnectivity } from '@/utils/cloudConnectivity.js'
 import { withTransferProgress } from '@/utils/transferProgress.js'
@@ -301,7 +302,7 @@ async function request(options) {
             && url.startsWith(`${baseUrl.replace(/\/$/, '')}/api/`);
           if (localRequest && sentSession && sameSession()
               && !options.header?.['X-Session-Id'] && !sessionRecoveryAttempt && !headers['X-Cloud-Epoch']) {
-            clearSession();
+            clearSession({ expired: true });
             // Authentication was rejected before the operation ran. Retry once without the stale header.
             request({ ...options, sessionRecoveryAttempt: true }).then(resolve, reject);
             return;
@@ -434,7 +435,7 @@ async function request(options) {
             // 且后端文案英文化后整条判定失效）
             if (res.data.code === 4010 && !isDesktopHost()
                 && accountGeneration === getCloudAccountGeneration()) {
-              clearSession();
+              clearSession({ expired: true });
               if (isOnLoginPage()) {
                 // 已经在登录页：会话清掉即可，再 reLaunch 一次只会重挂本页并重跑
                 // onLoad 的请求，构成自激循环（见 isOnLoginPage 上方注释）
@@ -462,6 +463,8 @@ async function request(options) {
             // 不再对 err.message 做中文子串匹配
             const bizErr = new Error(errorMessage);
             bizErr.code = res.data.code;
+            // 拒绝时附带的内容（如 PROFILE_CHANGED 带回这一项现在的值）
+            if (res.data.data != null) bizErr.data = res.data.data;
             // 账户 SKU 购买失败的机器可读原因（already_owned / insufficient_credits /
             // invalid_sku）：「余额不足」要多摆一个「去充值」按钮，双语 message 子串
             // 判不住，reason 才是判据（后端 AccountController.handleSkuPurchaseException）。
@@ -581,7 +584,8 @@ export function fetchCompanyBasicInfo(payload) {
   }).then(unwrapEnvelope);
 }
 
-// ===================== AI 助手相关 API =====================
+// ===================== AI 助手相关 API ==============}
+
 
 // 注：aiChat（POST /api/ai/chat）已随 v1 同步对话通道一并移除。
 // 对话走 SSE：见 /api/agent/connect + /api/agent/chat。
@@ -612,6 +616,12 @@ export function getKeptLines(projectId) {
 /** action：edit / move / delete / restore */
 export function changeKeptLine(action, data) {
   return request({ url: `/api/ai/kept/${action}`, method: 'POST', data, timeout: 40000, logBody: false });
+}
+
+/** The lawyer rejected, undid or rolled back AI changes: the local service voids the matter's earlier suggestions. No model call.
+ * scope: { conversationId } or, when no conversation is open, { projectId }. */
+export function withdrawChatSuggestions(scope) {
+  return request({ url: '/api/ai/suggestions/withdrawn', method: 'POST', data: scope, logBody: false, accountPrompt: false });
 }
 
 export function recordChatSuggestionFeedback(id, feedback) {
@@ -774,7 +784,8 @@ export function cancelBackgroundTask(conversationId, taskId) {
   });
 }
 
-// ===================== 插件后台任务（插件规范 v2.4 §11 Jobs） =====================
+// ===================== 插件后台任务（插件规范 v2.4 §11 Jobs） ==============}
+
 // 与上面的 Agent 后台任务是两套簿记：这套按项目归属、id 是 ULID、由 PluginJobService 驱动，
 // 进度经 SSE client_action `plugin_job_progress` 推送；这三个封装给列表/详情/取消用。
 export function listPluginJobs(projectId) {
@@ -1113,7 +1124,8 @@ export function pluginDevUninstall(id) {
   });
 }
 
-// ==================== 能力槽与能力包（设计稿 2026-09-07-capability-slots-self-upgrade-design） ====================
+// ==================== 能力槽与能力包（设计稿 2026-09-07-capability-slots-self-upgrade-design） =============}
+
 // 一个「能力槽」= 一项可替换的能力（首期只有诉讼可视化出图引擎）。以下六个接口一律 admin。
 
 // 槽列表 + 候选实现 + 当前选择 + 开发者模式开关状态
@@ -1475,7 +1487,8 @@ export function rollbackConversation(conversationId, locator = {}) {
   });
 }
 
-// ===================== 后台管理相关 API =====================
+// ===================== 后台管理相关 API ==============}
+
 
 // 获取后台配置（外部服务 + AI 配置）
 export function getAdminConfig() {
@@ -1575,7 +1588,8 @@ export function getFileLocalPath(fileId) {
   });
 }
 
-// ===================== 授权（解锁门）相关 API =====================
+// ===================== 授权（解锁门）相关 API ==============}
+
 
 // 查询本机授权状态：{ unlocked, mode: 'none'|'trial'|'account', plan,
 //                    accountConnected, edition: 'paid'|'trial'|'none' }
@@ -1606,7 +1620,7 @@ export function activateLicense(code) {
 // 当前站点与可选站点（双主站）。
 // 返回 { current, pinned, multiSite, sites: [{ id, displayName, baseUrl, accountPageUrl }] }
 // 平台 AI 跨境单独同意的就地征求（对话里的同意卡、启动时的征求框）。
-// GET → { required, consentAt, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
+// GET → { required, consentAt, shared（整台机器共用的那份，不是自己那份）, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
 export function getCrossBorderConsent() {
   return request({ url: '/api/ai/cross-border-consent', method: 'GET' })
 }
@@ -1614,7 +1628,7 @@ export function getCrossBorderConsent() {
 // 改完广播当前状态：设置页可能同时开着（在对话的同意卡里点了同意）
 async function changeCrossBorderConsent(method) {
   const res = await request({ url: '/api/ai/cross-border-consent', method })
-  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '')
+  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '', !!(res && (res.data || res).shared))
   return res
 }
 
@@ -1656,7 +1670,8 @@ export function deactivateLicense() {
   }).then(cloudAccountChanged);
 }
 
-// ===================== 插件访问令牌（awdt_ 设备令牌）相关 API =====================
+// ===================== 插件访问令牌（awdt_ 设备令牌）相关 API ==============}
+
 //
 // 供 Microsoft Office 插件等外部客户端连接本机后端。桌面端单机免登、本机用户没有口令，
 // 走不了 /api/auth/device-token 那条账号口令路，改用 issue-local 拿当前本机会话换令牌
@@ -1691,7 +1706,8 @@ export function revokeDeviceToken(id) {
   });
 }
 
-// ===================== 本机工作区（免登身份）相关 API =====================
+// ===================== 本机工作区（免登身份）相关 API ==============}
+
 //
 // 单机免登下所有请求都解析为「本机用户」。老安装的库里往往不止一个账号
 // （admin 是系统播的空壳，真实数据在用户自己注册的账号名下），后端不再靠猜，
@@ -1727,7 +1743,8 @@ export function selectLocalIdentity(userId) {
   });
 }
 
-// ===================== 账户与用量（商业化 PR-B）相关 API =====================
+// ===================== 账户与用量（商业化 PR-B）相关 API ==============}
+
 //
 // 桌面后端把官网账户接口收敛成本机端点，前端一律只跟本机后端说话
 // （awdk_ Key 与 Bearer 鉴权都留在后端，不进渲染进程）。
@@ -1938,8 +1955,10 @@ export function deleteAccountAvatar() {
 // 用量：两套口径分开返回（Spec §3），前端不做合并。
 // {
 //   local:    { records, promptTokens, completionTokens, totalTokens,
-//               platformCostUsd, estimatedCostUsd,
-//               recent: [{ model, createdAt, totalTokens, cost, costSource }] },
+//               platformTotals: [{ currency, chargedMicros, estimatedMicros }], platformWithoutAmount, chargesOnTheWay,
+//               estimatedCostUsd,
+//               recent: 一行一轮 [{ model, createdAt, totalTokens, costSource, cost（仅自带 Key）,
+//                         state: charged|estimate|settling|unavailable, micros, nonWalletMicros, currency, paidBy, partial }] },
 //   platform: { connected, available, message?,
 //               balanceCents, plan, allocations: [...],
 //               quotaAvailable, quotaMessage?, hasAiQuota, limitUsd, usageUsd, remainingUsd }
@@ -1953,7 +1972,8 @@ export function getAccountUsage() {
   }).then(unwrapEnvelope);
 }
 
-// ===================== 余额 / 会员 / 充值（dev-board#183/#184/#187）=====================
+// ===================== 余额 / 会员 / 充值（dev-board#183/#184/#187）==============}
+
 
 // 顶栏 Credits chip 的轻端点（后端带 TTL 缓存，可随 onShow 高频调）：
 // { connected, balanceCents, plan, membership: { level, key, nameZh, nameEn } | null }
@@ -2052,7 +2072,8 @@ export function getEntitlements(refresh = false) {
   }).then(unwrapEnvelope);
 }
 
-// ===================== 平台服务（外部服务的档位）=====================
+// ===================== 平台服务（外部服务的档位）==============}
+
 
 // 八项外部服务各自走哪一档：
 // { services: [{ service, provider, hasLocal, hasByokCredentials }],
@@ -2134,7 +2155,8 @@ export function acknowledgeMeetingAsrNotice(acknowledged) {
   }).then(unwrapEnvelope);
 }
 
-// ===================== 用户认证相关 API =====================
+// ===================== 用户认证相关 API ==============}
+
 
 // 用户注册
 export function register(username, password, displayName) {
@@ -2401,7 +2423,8 @@ export function renameProject(projectId, name) {
   });
 }
 
-// ===================== 项目文件管理相关 API =====================
+// ===================== 项目文件管理相关 API ==============}
+
 
 /**
  * 按项目内相对路径反查文件（计划审阅 dev-board#1022）：路径取自对话里「已保存到项目文件」那行。
@@ -2724,8 +2747,10 @@ export function mergeFilesToPdf(projectId, fileIds) {
 }
 
 
-// ===================== 脱敏处理 API =====================
-// ===================== 脱敏处理 API =====================
+// ===================== 脱敏处理 API ==============}
+
+// ===================== 脱敏处理 API ==============}
+
 export function getSensitiveOptions(opts = {}) {
   return request({ signal: opts.signal, logBody: false,
     url: '/api/sensitive/options',
@@ -2880,6 +2905,11 @@ export function recognizeProjectFileText(projectId, fileId, data) {
   })
 }
 
+// 欢迎页「先试一件事」的示例文件（kind: contract | scan），内容全部虚构。reuse：上次建的那份 { id, name }，服务端核对没改名、没动过才给回来
+export function createSampleFile(projectId, kind, reuse) {
+  return request({ url: `/api/projects/${projectId}/files/sample`, method: 'POST', data: { kind, ...(reuse ? { reuse: reuse.id, reuseName: reuse.name } : {}) } })
+}
+
 // 取消本批识别：服务端在下一页上传前停下，取消后不再落盘
 export function cancelProjectFileOcr(projectId, jobId) {
   return request({
@@ -2910,7 +2940,8 @@ export function getProjectFavorites(projectId, q = '', limit = 80) {
   })
 }
 
-// ===================== EasyVoice (TTS) =====================
+// ===================== EasyVoice (TTS) ==============}
+
 
 export function getTtsVoices() {
   return request({
@@ -3304,7 +3335,8 @@ export const deleteUserVariable = (id) => {
   })
 }
 
-// ===================== 项目成员管理 =====================
+// ===================== 项目成员管理 ==============}
+
 export function getProjectMembers(projectId) {
   return request({
     url: `/api/projects/${projectId}/members`,
@@ -3339,7 +3371,8 @@ export function removeProjectMember(projectId, userId) {
   })
 }
 
-// ===================== 文件变量管理 =====================
+// ===================== 文件变量管理 ==============}
+
 export function getFileVariables(fileId) {
   return request({
     url: `/api/file-variables?fileId=${fileId}`,
@@ -3363,7 +3396,8 @@ export function deleteFileVariable(id) {
   })
 }
 
-// ===================== 用户活动日志 =====================
+// ===================== 用户活动日志 ==============}
+
 export function logActivity(actionType, targetId, targetName, duration, metaInfo, projectId) {
   return request({
     url: '/api/activity/log',
@@ -3401,7 +3435,8 @@ export function getProjectWorklogSummary(projectId) {
   })
 }
 
-// ===================== 产品埋点（匿名使用统计，与活动日志无关） =====================
+// ===================== 产品埋点（匿名使用统计，与活动日志无关） ==============}
+
 export function logTelemetryEvent(eventName, attrs) {
   return request({
     url: '/api/telemetry/event',
@@ -3429,7 +3464,8 @@ export function saveAppLanguageRemote(language) {
   })
 }
 
-// ===================== 团队（dev-board#496） =====================
+// ===================== 团队（dev-board#496） ==============}
+
 //
 // 全部经本地后端 /api/account/team* 透传到官网（Bearer awdk_ 在后端加），
 // 前端从不直连官网。信封与全站一致：request() 解出 {code,data}，unwrapEnvelope 取 data。
@@ -3697,7 +3733,8 @@ export function getTelemetrySummary(days = 30) {
   })
 }
 
-// ===================== 尽调清单管理 (Due Diligence) =====================
+// ===================== 尽调清单管理 (Due Diligence) ==============}
+
 // 放进团队案件库的案卷，清单以案件库为准（dev-board#1050）：桌面端本机 /api/dd/* 整体转发到
 // 案件库（后端 DdCloudProxyFilter）。清单/清单项 id 是案件库那一侧的，本机后端只能靠 projectId
 // 认出该往哪转——所以 dd 系列统一在末位收一个可选的 projectId，带上就拼成 ?projectId=。
@@ -3787,7 +3824,8 @@ export function copyDdRequest(requestId, projectId) {
   })
 }
 
-// ===================== 股东大会核查 (Shareholder Meeting) =====================
+// ===================== 股东大会核查 (Shareholder Meeting) ==============}
+
 export function getShareholderMeetingChecks(projectId) {
   return request({
     url: `/api/shareholder-meeting/projects/${projectId}`,
@@ -3860,7 +3898,8 @@ export function bindShareholderMeetingConversation(checkId, conversationId, stat
   })
 }
 
-// ===================== 会议录音 (Meeting Recording) =====================
+// ===================== 会议录音 (Meeting Recording) ==============}
+
 export function createMeetingRecording(projectId) {
   return request({
     url: `/api/meetings/projects/${projectId}`,
@@ -3974,7 +4013,8 @@ export function deleteMeetingRecording(meetingId) {
   })
 }
 
-// ==================== 编辑器操作结果回调 ====================
+// ==================== 编辑器操作结果回调 =============}
+
 
 export function getProjectVersionActionState(operationId, conversationId, stepId) {
   const step = stepId ? `&stepId=${encodeURIComponent(stepId)}` : ''
@@ -4043,7 +4083,8 @@ export function sendEditorResult(conversationId, requestId, success, data, error
   })
 }
 
-// ==================== 标签管理 (Tag Management) ====================
+// ==================== 标签管理 (Tag Management) =============}
+
 export function getProjectTags(projectId, opts = {}) {
   return request({ signal: opts.signal, logBody: false,
     url: `/api/projects/${projectId}/tags`,
@@ -4253,7 +4294,8 @@ export default {
   getProjectTasks
 }
 
-// ==================== 项目概览页（pages/project-home） ====================
+// ==================== 项目概览页（pages/project-home） =============}
+
 // 五个端点一律返回信封：request() 见到 {code:0,...} 时 resolve 的是整个响应体，
 // 所以调用方一律写 `const res = await getProjectProfile(id); res.data.fields`。
 // 反例：getMyProjects 走的是裸数组（ProjectController 直接返 List），别照抄这里加 .data。
@@ -4268,18 +4310,34 @@ export function getProjectOverviewStats(projectId) {
 export function getProjectProfile(projectId) {
   return request({
     url: `/api/projects/${projectId}/profile`,
+    logBody: false,
     method: 'GET'
   });
 }
 
-/** value 传空串 = 清空该字段（服务端删行；openedAt 因此回落建档时间默认值）。 */
-export function saveProjectProfileField(projectId, fieldKey, value) {
+/**
+ * value 传空串 = 清空该字段（服务端删行；openedAt 因此回落建档时间默认值）。
+ * expected = 打开编辑时库里的值（没有就传 null）：与现在的不同时不写，回 reason=PROFILE_CHANGED，data.field 是现在的内容。
+ * 旧服务器忽略它。
+ */
+export function saveProjectProfileField(projectId, fieldKey, value, expected) {
   return request({
     url: `/api/projects/${projectId}/profile/${encodeURIComponent(fieldKey)}`,
     method: 'PUT',
-    data: { value },
-    header: { 'Content-Type': 'application/json' }
+    data: { value, expected: expected == null ? null : expected },
+    header: { 'Content-Type': 'application/json' },
+    logBody: false // 客户、对方与下一步的原文不进控制台
   });
+}
+
+/** 手填的下一步标为完成：记一条已完成的任务并清空这一句，一次做完。data = { expected, taskUid }；旧服务器没有这个接口（HTTP 404 或 405）。 */
+export function completeProjectNextStep(projectId, data) {
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/complete`, method: 'POST', data, logBody: false });
+}
+
+/** 撤销上面那一步。data = { taskUid, value }；回包 taskKept=true 表示那条任务已被改过，没有删。 */
+export function restoreProjectNextStep(projectId, data) {
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/restore`, method: 'POST', data, logBody: false });
 }
 
 /** options.before / options.beforeId 是上一页最后一条的 (updatedAt, conversationId) 复合游标，成对传。 */
@@ -4319,7 +4377,8 @@ export function getProjectTaskSummary(projectId) {
   });
 }
 
-// ==================== 日历/任务（B 期，spec: docs/superpowers/specs/2026-08-20-calendar-view-design.md） ====================
+// ==================== 日历/任务（B 期，spec: docs/superpowers/specs/2026-08-20-calendar-view-design.md） =============}
+
 
 /**
  * data: {projectId, title, dueDate(ISO 日期), dueTime?(HH:mm), type?, priority?, notes?, assigneeId?,
@@ -4372,7 +4431,8 @@ export function getCalendarSummary() {
   });
 }
 
-// ==================== 版本记录 ====================
+// ==================== 版本记录 =============}
+
 // 术语对齐 spec 第四节：对外只说「版本 / 本次工作」，不说 commit / branch。
 
 export function getVersionExitProjects() {
@@ -4716,7 +4776,8 @@ export function getDraftTimeline(projectId, draftId, limit = 50) {
   });
 }
 
-// ==================== 云端协作（v2）====================
+// ==================== 云端协作（v2）=============}
+
 // 术语：push=上传到云端 pull=从云端更新 clone=从云端接一个项目。界面零 Git 术语。
 
 // 账号口令连一个案件库。dev-board#440 起**界面上没有调用方**了：普通用户一律连官方
@@ -4919,7 +4980,8 @@ export function inviteCloudClient(projectId, clientName, shareHistory = false) {
     data: { clientName, shareHistory: shareHistory === true }, header: { 'Content-Type': 'application/json' } })
 }
 
-// ==================== 记忆同步 ====================
+// ==================== 记忆同步 =============}
+
 // repoKey：user-{userId}-memory / project-{projectId}-memory。
 // 凭据只写不读：status 只回打码后的 secretMasked；保存时 secret 留空表示沿用已存令牌。
 // dev-board#440 起 admin 里的「记忆同步」分区（自填 Git 地址/账号/令牌）已撤，这四个
@@ -4942,7 +5004,8 @@ export function syncMemoryNow(repoKey) {
   return request({ url: `/api/memory-sync/${repoKey}/sync`, method: 'POST' })
 }
 
-// ==================== Agent inbox / mid-run steering ====================
+// ==================== Agent inbox / mid-run steering =============}
+
 
 export function getAgentInbox(conversationId) {
   return request({
@@ -4967,7 +5030,8 @@ export function deleteAgentInboxItem(conversationId, messageId, expectedRevision
   }).then(unwrapEnvelope)
 }
 
-// ==================== Canonical Markdown memory ====================
+// ==================== Canonical Markdown memory =============}
+
 
 export function getMemorySpaces(projectId) {
   return request({
@@ -5021,7 +5085,8 @@ export function downloadMemoryFile(spaceId, path) {
 }
 
 
-// ==================== 诉讼可视化（litviz） ====================
+// ==================== 诉讼可视化（litviz） =============}
+
 
 /** 出图环境自检：{available, reason, python, graphviz}。graphviz 只影响流程图一种布局。 */
 export function getLitigationVisualStatus() {
@@ -5067,7 +5132,8 @@ export function saveDrawioDiagram(projectId, fileId, payload) {
   })
 }
 
-// ==================== 腾讯会议 (tmeet CLI) ====================
+// ==================== 腾讯会议 (tmeet CLI) =============}
+
 
 export function getTmeetAuthStatus() {
   return request({
@@ -5190,7 +5256,13 @@ export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
 }
 
-export function requestPluginIm(pluginId, projectId, action, params) {
+export async function requestPluginIm(pluginId, projectId, action, params) {
+  // 会话助理在云端用 AI：第一次叫它时先问（dev-board#2650）；人与人的消息不受影响
+  if (action === 'agentReply') {
+    const account = getCloudAccountGeneration()
+    await requireCloudConsent()
+    if (account !== getCloudAccountGeneration()) throw new Error(t('common.cloudAccessRefresh'))
+  }
   return request({
     url: `/api/plugins/${encodeURIComponent(pluginId)}/im`,
     method: 'POST', data: { projectId, action, params }, timeout: 120000
@@ -5272,7 +5344,8 @@ export const cancelOcrRouting = (data, scope) => request({
   method: 'POST', data, header: scope?.headers, logBody: false,
 })
 
-// ===================== Harness² 用户自进化控制面板 API (dev-board#1481) =====================
+// ===================== Harness² 用户自进化控制面板 API (dev-board#1481) ==============}
+
 export const getHarnessEvolutions = (params = {}) => request({
   url: '/api/agent/harness/evolutions',
   method: 'GET',
@@ -5316,7 +5389,8 @@ export const importMcpConnections = (json, selectedIndices, scopeToken) => reque
 export const authorizeMcpConnection = (id, scopeToken) => request({ header: { 'X-MCP-Scope': scopeToken }, logBody: false, url: `/api/mcp/connections/${encodeURIComponent(id)}/oauth/authorize`, method: 'POST', timeout: 75000 })
 export const disconnectMcpOAuth = (id, scopeToken) => request({ header: { 'X-MCP-Scope': scopeToken }, logBody: false, url: `/api/mcp/connections/${encodeURIComponent(id)}/oauth`, method: 'DELETE' })
 
-// ==================== 外部 Agent 待审修订（MCP propose_revision，docs/plans/agent-app-control.md C7） ====================
+// ==================== 外部 Agent 待审修订（MCP propose_revision，docs/plans/agent-app-control.md C7） =============}
+
 export const listPendingRevisions = (params) => request({ url: '/api/revisions/pending', method: 'GET', params })
 export const acceptPendingRevision = (id) => request({ url: `/api/revisions/pending/${encodeURIComponent(id)}/accept`, method: 'POST' })
 export const markPendingRevisionApplied = (id) => request({ url: `/api/revisions/pending/${encodeURIComponent(id)}/applied`, method: 'POST' })
@@ -5478,9 +5552,12 @@ export async function verifyMatterArchive(file, { projectId = null, publicKeyPem
   if (publicKeyPem && publicKeyPem.trim()) {
     form.append('publicKeyPem', publicKeyPem.trim());
   }
+  // multipart 边界由浏览器生成，带上 JSON 的 Content-Type 后端解析不了文件。
+  const headers = { ...getAuthHeaders() };
+  delete headers['Content-Type'];
   const resp = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders() || {},
+    headers,
     body: form,
   });
   let payload = null;

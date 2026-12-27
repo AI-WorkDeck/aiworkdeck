@@ -219,6 +219,77 @@ class MemoryStaysInItsMatterTest {
         assertTrue(card().toCoreContext().contains("办公地点: 五楼"));
     }
 
+    /** 同名的对话记忆把项目记忆的页面盖住了：用户什么都没删，更新后第一次启动不能把那条项目记忆删掉（审查 F1）。 */
+    @Test
+    void aProjectMemoryHiddenByAConversationMemoryOfTheSameNameSurvivesTheCleanup() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        ProjectContextHolder.setConversationId("conv-2816-f1");
+        tools.save_memory("fact", "对接人", "钱二", false, "conversation", null);
+        assertTrue(card().toCoreContext().contains("对接人: 赵一"), card().toCoreContext());
+
+        cleanup(mock(SystemSettingService.class), documents).run(null);
+
+        assertTrue(entries.findAll().stream().anyMatch(e -> matter.getId().equals(e.getProjectId())
+                && "对接人".equals(e.getMemoryKey()) && "赵一".equals(e.getMemoryValue())), "the project memory is still there");
+        assertTrue(card().toCoreContext().contains("对接人: 赵一"), card().toCoreContext());
+    }
+
+    /** 另一台电脑删了页面，同步回来：同名的早先版本也不能再进卡片和检索（第二轮审查 C）。 */
+    @Test
+    void aDeletionSyncedFromAnotherComputerAlsoRemovesTheEarlierVersions() {
+        tools.save_memory("reference", "解除", "《民法典》第五百六十三条", false, "project", null);
+        tools.save_memory("decision", "解除", "暂不解除", false, "project", null);
+        pages.tombstoneSourceAndDeleteLegacy(documents.findBySpaceIdAndPath(space("project").id(), page("解除").path()).orElseThrow().getSourceMemoryUid());
+        assertTrue(manager.retrieveMemories(matter.getId(), "解除", null, 5).isEmpty());
+        assertFalse(card().toCoreContext().contains("第五百六十三条"), card().toCoreContext());
+    }
+
+    /** 同样的情形，用户在记忆页删了唯一看得到的「对接人」：被它盖住、没有页面的那条项目记忆也不能再进卡片和检索（第二轮审查 A）。 */
+    @Test
+    void deletingTheOnlyVisiblePageAlsoStopsTheHiddenProjectMemoryOfTheSameName() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        ProjectContextHolder.setConversationId("conv-2816-f1b");
+        tools.save_memory("fact", "对接人", "钱二", false, "conversation", null);
+        assertEquals(1, documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space("project").id()).stream()
+                .filter(d -> "对接人".equals(d.getTitle())).count(), "only one 对接人 page is visible");
+        delete("对接人");
+        assertTrue(entries.findAll().stream().noneMatch(e -> matter.getId().equals(e.getProjectId())
+                && "对接人".equals(e.getMemoryKey())), "nothing named 对接人 is left behind");
+        assertFalse(card().toCoreContext().contains("赵一"), card().toCoreContext());
+        assertTrue(manager.retrieveMemories(matter.getId(), "赵一", null, 5).isEmpty());
+    }
+
+    /** 律师自己写的同名主题页不是那条记忆的页面：删记忆页时，同名的早先版本照样删（第二轮审查 B）。 */
+    @Test
+    void aTopicPageOfTheSameNameDoesNotKeepEarlierVersionsAlive() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        tools.save_memory("fact", "对接人", "钱二", false, "project", null);
+        pages.write(user, space("project").id(), "topics/contact.md", "# 对接人\n\n以合同首页为准", 0);
+        MemoryDocument legacy = documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space("project").id()).stream()
+                .filter(d -> "对接人".equals(d.getTitle()) && d.getPath().startsWith("legacy/")).findFirst().orElseThrow();
+        pages.delete(user, space("project").id(), legacy.getPath(), legacy.getRevision());
+        assertTrue(entries.findAll().stream().noneMatch(e -> matter.getId().equals(e.getProjectId())
+                && ("赵一".equals(e.getMemoryValue()) || "钱二".equals(e.getMemoryValue()))), "both versions of the memory are gone");
+        assertFalse(card().toCoreContext().contains("赵一") || card().toCoreContext().contains("钱二"), card().toCoreContext());
+        assertTrue(pages.read(user, space("project").id(), "topics/contact.md").content().contains("合同首页"), "the lawyer's own page stays");
+    }
+
+    /** 对话抽取改卡时读整张卡：读时滤掉的行（来源可能还在保存中）不能被它写回时抹掉（审查 F3）。 */
+    @Test
+    void theExtractorDoesNotSaveTheFilteredCardOverTheWholeOne() {
+        ProjectMemory stored = ProjectMemory.builder().projectId(matter.getId())
+                .keyVariables(new java.util.LinkedHashMap<>(Map.of("对接人", "赵一"))).build();
+        cards.save(stored);
+        assertFalse(card().toCoreContext().contains("赵一"), "no source yet: hidden on reading");
+
+        new ProjectMemoryExtractor(manager).extractAndUpdateProjectMemory(matter.getId(), List.of(
+                dev.langchain4j.data.message.UserMessage.from("交货日期定于2026年12月24日。")));
+
+        ProjectMemory now = cards.findByProjectId(matter.getId()).orElseThrow();
+        assertEquals("赵一", now.getKeyVariables().get("对接人"), "the hidden line is still in the database");
+        assertTrue(now.getKeyDates().containsValue("2026年12月24日"));
+    }
+
     /** 两处同时保存同一版：只能有一处成功，另一处要看到冲突，不能悄悄盖掉。 */
     @Test
     void twoSavesOfTheSameVersionCannotOverwriteEachOther() throws Exception {
@@ -298,6 +369,7 @@ class MemoryStaysInItsMatterTest {
         for (String rule : List.of("蓝橙文化的函都要有编号行", "编号写「蓝橙函〔 〕号」", "给远帆印务有限公司的信用贵公司")) {
             String answer = tools.save_memory("preference", "函件写法", rule, false, "user", null);
             assertTrue(answer.contains("作用域: project") && answer.contains("只在本案有效") && answer.contains("没有存进个人记忆"), answer);
+            assertTrue(answer.contains("存在本项目") && answer.contains("项目里除客户外的其他成员都能看到"), answer);
         }
         assertTrue(entries.findByUserIdAndScopeIn(user, List.of("user", "global")).stream().allMatch(MemoryManager::isIndexDocumentEntry));
         Project other = project("青禾食品运输争议", "BLANK");
@@ -356,8 +428,25 @@ class MemoryStaysInItsMatterTest {
         tools.memory_write("project", "topics/style.md", "# 本案原有的", 0);
         String answer = tools.memory_write("user", "topics/style.md", "# 写法\n\n蓝橙文化的函都要有编号行", 0);
         assertTrue(answer.contains("只在本案有效"), answer);
+        assertTrue(answer.contains("存在本项目") && answer.contains("项目里除客户外的其他成员都能看到"), answer);
         assertEquals("# 本案原有的", pages.read(user, space("project").id(), "topics/style.md").content());
         assertTrue(pages.read(user, space("project").id(), "topics/style-2.md").content().contains("编号行"));
+        assertTrue(pages.listFiles(user, space("user").id()).stream().noneMatch(f -> f.path().startsWith("topics/")));
+    }
+
+    /** 只读成员想存的个人偏好里有本案名称：要说清是因为它得存进本项目、而他在本项目只能读，不能说个人记忆写不了。 */
+    @Test
+    void aReadOnlyMemberIsToldWhyTheMatterRuleWasNotSaved() {
+        when(members.hasWritePermission(any(), any())).thenReturn(false);
+        tools.setProjectMembers(members);
+        String saved = tools.save_memory("preference", "函件写法", "蓝橙文化的函都要有编号行", false, "user", null);
+        String written = tools.memory_write("user", "topics/style.md", "# 写法\n\n蓝橙文化的函都要有编号行", 0);
+        for (String answer : List.of(saved, written)) {
+            assertTrue(answer.startsWith("Error") || answer.startsWith("错误"), answer);
+            assertTrue(answer.contains("蓝橙文化") && answer.contains("存进本项目") && answer.contains("只能读"), answer);
+            assertFalse(answer.contains("只有读取权限") || answer.contains("个人记忆写不了"), answer);
+        }
+        assertTrue(entries.findByUserIdAndScopeIn(user, List.of("user", "global")).stream().allMatch(MemoryManager::isIndexDocumentEntry));
         assertTrue(pages.listFiles(user, space("user").id()).stream().noneMatch(f -> f.path().startsWith("topics/")));
     }
 

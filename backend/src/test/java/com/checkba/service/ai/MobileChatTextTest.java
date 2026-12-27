@@ -109,6 +109,13 @@ class MobileChatTextTest {
         }
     }
 
+    /** 助理没存律师要记的话：手机上也是先读到这一句，再读回答（dev-board#2791）。 */
+    @Test
+    void theNotSavedSentenceIsReadFirst() {
+        String lead = com.checkba.service.assistant.RememberForm.notSaved();
+        assertEquals(lead + "\n\n好的，都用邮件。", shown(lead + "\n\n" + STEP + "<final>好的，都用邮件。</final>"));
+    }
+
     /** 走查：停止后的回答在手机上就是「[已中断]」四个字。标记另作字段给，正文里不留。 */
     @Test
     void theMarkerOfAStoppedOrBrokenAnswerIsNotShownAsText() {

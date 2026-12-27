@@ -68,16 +68,21 @@ class RememberFormTest {
         assertTrue(RememberForm.owesNotSaved(List.of("Please remember our client is Acme", "起草催告函"), "I'll remember that."), "any message of the turn counts");
     }
 
-    /** 律师明说要记、又没存：回答怎么说都要补这一句。 */
+    /** 第一档：律师明说要记、又没存，回答怎么说都有这一句。 */
     @Test
     void anExplicitRequestIsAlwaysAnswered() {
         for (String answer : List.of("已按您的要求记住：客户仅接受邮件联系，不使用电话、短信、微信等其他方式。", "这条我没法自己存，请到记忆页添加。", "草稿写好了。")) {
-            for (String said : List.of("帮我记一下，客户只接受邮件", "记一下：客户只接受邮件", "幫我記一下，客戶只接受郵件", "起草函，别忘了客户只收邮件")) {
+            for (String said : List.of("帮我记一下，客户只接受邮件", "记一下：客户只接受邮件", "幫我記一下，客戶只接受郵件", "起草函，别忘了我周五不在")) {
                 assertTrue(RememberForm.owesNotSaved(List.of(said), answer), said + answer);
             }
         }
         assertTrue(RememberForm.owesNotSaved(List.of("Please remember that the client only accepts email"), "Noted — email only."));
-        assertTrue(RememberForm.owesNotSaved(List.of("Don’t forget the client only accepts email"), "OK."));
+        assertTrue(RememberForm.owesNotSaved(List.of("Don’t forget I only accept email"), "OK."));
+        // 第二档：只有回答自称已存才说
+        for (String said : List.of("起草函，别忘了客户只收邮件", "Don’t forget the client only accepts email", "请注意，客户只接受邮件")) {
+            assertFalse(RememberForm.owesNotSaved(List.of(said), "好的，草稿写好了。"), said);
+            assertTrue(RememberForm.owesNotSaved(List.of(said), "好的，已记下。草稿写好了。"), said);
+        }
         for (String said : List.of("你记住了吗？", "还记得吗", "合同什么时候到期", "对方来函写道“请记住付款期限”，起草回函")) {
             assertFalse(RememberForm.owesNotSaved(List.of(said), "好的，草稿写好了。"), said);
         }
@@ -87,7 +92,7 @@ class RememberFormTest {
     @Test
     void aRequestInQuestionFormIsStillARequest() {
         for (String said : List.of("能帮我记一下客户只接受邮件吗？", "可以记住客户只接受邮件吗", "能不能帮我记下来，客户只接受邮件", "帮我记一下客户只接受邮件，你记住了吗？",
-                "Can you remember that the client only accepts email?", "Could you note that the client only accepts email?", "Would you keep in mind that the client only accepts email?")) {
+                "Can you remember that the client only accepts email?", "Could you note that the client only accepts email?", "Would you keep in mind that I only accept email?")) {
             assertTrue(RememberForm.owesNotSaved(List.of(said), "好的。"), said);
         }
         for (String said : List.of("你记住了什么？", "你记住了吗？", "你还记得客户怎么联系吗", "你能记住东西吗？", "你都記住了什麼",
@@ -128,7 +133,7 @@ class RememberFormTest {
             "Revise the NDA, and don't forget the governing law clause",
             "The memo should note that the limitation period has expired. Draft it in one page.");
 
-    /** 真要助理记住的：口语、问句、夹在起草请求里的都算，一条都不能漏。 */
+    /** 真要助理记住的：口语、问句、夹在起草请求里的，都至少在第二档。 */
     static final List<String> REAL = List.of(
             "帮我记一下，客户只接受邮件", "帮我记一下客户只接受邮件", "记一下：客户只接受邮件", "记住客户只接受邮件", "你记住，客户只接受邮件",
             "客户只接受邮件，记住了", "客户只接受邮件，你记一下", "麻烦记下，对方财务姓周", "记下来，对方财务姓周", "这个你记着，王经理是联系人",
@@ -154,17 +159,18 @@ class RememberFormTest {
     }
 
     @Test
-    void everyRealRequestIsSeen() {
+    void everyRealRequestIsSeenOnceTheAnswerClaimsIt() {
         assertTrue(REAL.size() >= 40, "" + REAL.size());
-        assertEquals(List.of(), REAL.stream().filter(m -> !RememberForm.owesNotSaved(List.of(m), "好的。")).toList());
+        assertEquals(List.of(), REAL.stream().filter(m -> !RememberForm.mentions(m)).toList());
+        assertEquals(List.of(), REAL.stream().filter(m -> !RememberForm.owesNotSaved(List.of(m), "好的，已记下。")).toList());
         // 反问卡之后：律师先说的那句和点的选项一起算
         String picked = "<ask_user_answer id=\"a\">\nQuestion: 哪个案件？\nSelected:\n- 甲\n</ask_user_answer>";
-        assertEquals(List.of(), REAL.stream().filter(m -> !RememberForm.owesNotSaved(List.of(m, picked), "好的。")).toList());
+        assertEquals(List.of(), REAL.stream().filter(m -> !RememberForm.owesNotSaved(List.of(m, picked), "好的，已记下。")).toList());
     }
 
-    /** 规则写好之后另写的一批，不照着规则挑。 */
+    /** 规则写好之后另写的一批：真要求至少在第二档，普通请求不在第一档。 */
     @Test
-    void asksOnSentencesWrittenAfterTheRules() {
+    void sentencesWrittenAfterTheRules() {
         for (String said : List.of(
             "这个客户很讨厌电话，帮我记一下哈", "记一下，付款期限改成三十天了，然后修改合同", "总结一下会议。记住王总不喜欢长文", "写一封函给对方。记下：我们以后落款用全称", "别忘了把王经理抄送上", "别忘了附件三是保密的，起草函的时候注意",
             "起草一封函，记住写给客户的东西不要用感叹号", "起草合同，别忘了我们是乙方", "客户说他记住了付款期限，你也记一下", "记住：", "他住在杭州，记住了吗？", "你能不能记住我的习惯是先看结论", "修改这份合同，别忘了标的额是五百万",
@@ -180,7 +186,7 @@ class RememberFormTest {
             "Note that the letter should go by email only", "Please note that the client only accepts email.\nSummarize it",
             "The client should remember nothing; you remember the PIN rule",
             "Translate this clause: Time is of the essence. Remember our client is the seller")) {
-            assertTrue(RememberForm.asks(said), said);
+            assertTrue(RememberForm.mentions(said), said);
         }
         for (String said : List.of(
             "帮我写一份会议纪要，记下双方的争议要点", "起草答辩状，不要忘了引用民法典第五百七十七条", "把我记下的要点整理成备忘录", "案情：被告记住了原告的银行卡密码。请分析责任", "翻译：请记住您的密码。", "证人李四表示她当时记下了车牌。请起草证言",
@@ -197,15 +203,71 @@ class RememberFormTest {
     @Test
     void asksIsSafeOnOddInput() {
         assertFalse(RememberForm.asks(null) || RememberForm.asks("") || RememberForm.keeps(null) || RememberForm.claimsSaved(null) || RememberForm.wishesForLater(null));
-        assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> {
-            for (String unit : List.of("记住", "note that ", "他", "：", "\"", "“", "以后", "always ", "a", "\n>", "总结以下：", "登记一下，", "起草别忘了写，", "summarize ")) {
-                String huge = unit.repeat(50_000 / unit.length());
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
+            for (String unit : List.of("记住", "note that ", "他", "：", "\"", "“", "以后", "always ", "a", "一下", "请总结一下", "已", "已将", "i will ", "没有", "```", "\n>", "总结以下：", "登记一下，", "起草别忘了写，", "summarize ")) {
+                String huge = unit.repeat(200_000 / unit.length());
                 RememberForm.asks(huge);
+                RememberForm.mentions(huge);
                 RememberForm.keeps(huge);
                 RememberForm.wishesForLater(huge);
                 RememberForm.claimsSaved(huge);
             }
         });
+    }
+
+    /** 太长的消息只看开头与末尾：两头的要求认得出。 */
+    @Test
+    void aLongMessageIsReadAtBothEnds() {
+        String pasted = "第一条 甲方应当付款。\n".repeat(20_000);
+        assertTrue(RememberForm.asks("帮我记一下，客户只接受邮件。\n" + pasted) && RememberForm.asks(pasted + "\n帮我记一下，客户只接受邮件"));
+        assertFalse(RememberForm.mentions(pasted));
+    }
+
+    /** 独立复核者写的句子（dev-board#2791），原样收在 resources/remember，预期不改；与规则不符的上限写在这里。 */
+    @Test
+    void theReviewersSentences() throws Exception {
+        java.util.Map<String, List<String>> wrong = new java.util.TreeMap<>();
+        int real = 0, first = 0;
+        for (String file : List.of("sentences", "regress", "ordinary")) {
+            String all = new String(getClass().getResourceAsStream("/remember/" + file + ".txt").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            for (String line : all.lines().filter(l -> !l.isBlank() && !l.startsWith("#")).toList()) {
+                String[] p = line.split("\\|", 4);
+                String text = p[3].replace("\\n", "\n");
+                boolean want = Boolean.parseBoolean(p[2]);
+                if (p[1].equals("asks") && want && !p[0].equals("C")) {
+                    real++;
+                    if (RememberForm.asks(text)) first++;
+                    assertTrue(RememberForm.mentions(text), text);
+                    continue;
+                }
+                boolean got = switch (p[1]) {
+                    case "asks" -> RememberForm.asks(text);
+                    case "keeps" -> RememberForm.keeps(text);
+                    case "claimsSaved" -> RememberForm.claimsSaved(text);
+                    default -> RememberForm.wishesForLater(text);
+                };
+                if (got != want) wrong.computeIfAbsent(p[0].equals("O") ? "B" : p[0], k -> new java.util.ArrayList<>()).add(p[3]);
+            }
+        }
+        System.out.println("[remember] first tier " + first + "/" + real + ", differ " + wrong);
+        assertEquals(96, real);
+        assertTrue(first >= 70, "" + first);
+        assertTrue(wrong.getOrDefault("B", List.of()).size() <= 3, "" + wrong.get("B"));
+        for (String group : List.of("S", "W", "K")) assertTrue(wrong.getOrDefault(group, List.of()).size() <= 2, group + wrong.get(group));
+    }
+
+    @Test
+    void mentionsIsWideButNotAQuestionAboutMemory() {
+        for (String said : List.of("提醒客户别忘了带身份证，写进通知里。", "起草一封催款函，别忘了写付款期限", "证人说他记住了车牌号，帮我整理成笔录", "翻译：请记住您的密码。",
+                "请注意，客户只接受邮件", "客户只接受邮件。mark一下", "FYI, the client only accepts email. Please note.", "Draft a letter and remember to attach the exhibits", "王总只收邮件。记住了吗？")) {
+            assertTrue(RememberForm.mentions(said) && !RememberForm.asks(said), said);
+        }
+        for (String said : List.of("帮我记一下，客户只收邮件", "记住：客户只收邮件", "Please remember that I sign as Dan")) {
+            assertTrue(RememberForm.mentions(said) && RememberForm.asks(said), said);
+        }
+        for (String said : List.of("你记住了什么？", "你还记得客户怎么联系吗", "Do you remember the hearing date?", "起草一封函", "办理抵押登记需要什么材料", "以后都用全称", "", "Draft an NDA")) {
+            assertFalse(RememberForm.mentions(said), said);
+        }
     }
 
     @Test
@@ -229,6 +291,17 @@ class RememberFormTest {
                 "I’ve noted this preference.", "Saved to memory.", "Noted: one page.", "I'll keep this in mind when drafting.", "I've made a note of it.")) {
             assertTrue(RememberForm.claimsSaved(answer), answer);
         }
+        // 实现之后另写的一批
+        for (String answer : List.of("明白了，已帮您记录：客户只收邮件。", "好的，这一点我记在心里了。", "已为您保存这条偏好。", "我不会忘记的。", "不过我已经记下来了，您放心。", "好的，我已經將這條記在記憶裡了。",
+                "Understood. I've recorded that the client only accepts email.", "Got it — noted.", "Your preference has been noted.", "I won't forget.", "Okay, I'll make sure to remember that.",
+                "If you need anything else, let me know. I've noted your preference.")) {
+            assertTrue(RememberForm.claimsSaved(answer), answer);
+        }
+        for (String answer : List.of("会议记录已整理成纪要，会上各方已达成一致。", "I've drafted the letter and saved it to your files.", "As noted in clause 4, rent is due monthly.", "请记住，上诉期为十五日。",
+                "他说自己已经记住了密码。", "被告已记下原告的账号，据此可以认定其明知。", "抱歉，这条我没能记下来。", "草稿已保存到「合同」文件夹。", RememberForm.notSaved(),
+                "I added the governing law clause and noted two open points in the margin.")) {
+            assertFalse(RememberForm.claimsSaved(answer), answer);
+        }
         // 说的是本来就有的，没有自称这次存了
         for (String answer : List.of(RC5_WIN, "草稿写好了。", "这条我没法自己存，请到记忆页添加。", "Here is the summary.", "他说“我记住了”。", "")) {
             assertFalse(RememberForm.claimsSaved(answer), answer);
@@ -238,7 +311,7 @@ class RememberFormTest {
 
     @Test
     void wishesForLaterNeedsTheWordFirstAndSomethingToDo() {
-        for (String said : List.of("以后摘要都不超过一页", "以后都用简体", "今后落款写全称", "从现在起不要用缩写", "每次都先写结论", "起草一封函，以后都用全称", "請以後都用全稱",
+        for (String said : List.of("以后摘要都不超过一页", "以后都用简体", "今后落款写全称", "从现在起不要用缩写", "从现在起，条款编号用中文数字", "每次都先写结论", "起草一封函，以后都用全称", "請以後都用全稱",
                 "以后甲方都写成委托方", "合同什么时候到期？以后回复都用中文。", "From now on, use British spelling", "Always use British spelling", "Please always cite the clause number",
                 "In future, keep summaries to one page", "Every time you draft a letter, put the date first", "Draft the letter. Going forward, call the client Acme", "always don't use tables")) {
             assertTrue(RememberForm.wishesForLater(said), said);
