@@ -539,7 +539,7 @@ public class FileController {
             try { generation = Long.parseLong(editGen); } catch (NumberFormatException ignored) { /* not sent */ }
         }
         return new com.checkba.service.ProjectFileContentService.SaveOrder(session, order,
-                generation == null ? null : editSession, generation, "1".equals(request.getHeader("X-AWD-Office-Input-Pending")));
+                generation == null ? null : editSession, generation);
     }
 
     /** Upload reception stays outside transactions and the version lock; publication uses the content service. */

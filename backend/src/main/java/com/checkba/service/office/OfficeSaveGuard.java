@@ -55,18 +55,7 @@ public final class OfficeSaveGuard {
     /** Null means this check permits publication; a draft means wait for the user's decision. */
     public PendingOfficeDraftStore.Draft check(Path source, Path candidate, String fileType,
             PendingOfficeDraftStore.Context context, long revision, Set<String> accepted) throws IOException {
-        return check(source, candidate, fileType, context, revision, accepted, false);
-    }
-
-    public PendingOfficeDraftStore.Draft check(Path source, Path candidate, String fileType,
-            PendingOfficeDraftStore.Context context, long revision, Set<String> accepted, boolean inputPending) throws IOException {
         if (!supports(fileType) || !Files.exists(source)) return null;
-        if (inputPending) {
-            // Keep already-committed model edits too, but do not normalize/replace the source
-            // while the user is still typing into an uncommitted cell/text box.
-            var draft = drafts.write(context, candidate, digest(source), List.of(), revision);
-            throw new DecisionRequired("OFFICE_INPUT_PENDING", draft, null);
-        }
         if (Files.size(source) == 0) return null;
         List<OfficePackageLoss.Finding> findings;
         try { findings = OfficePackageLoss.compare(source, candidate); }

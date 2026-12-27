@@ -13,8 +13,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
-import { contentSha256 } from '../../src/utils/localContentProtocol.js'
 import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
+import { createInputRecorder } from '../../src/utils/officeInputRecovery.js'
 import { storedZip } from '../_lib/stored-zip.mjs'
 
 const source = readFileSync(process.env.LIBRE_EDITOR_SOURCE || new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
@@ -355,10 +355,10 @@ test('F2: a missing part the bytes must have (no slide part): not saved', async 
   assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
 })
 
-test('F1: pending input sends a recovery-only export and keeps autosave waiting', async () => {
+test('F1: pending input publishes confirmed model edits and keeps autosave waiting', async () => {
   let uploads = 0
   const guest = exporting([{ bytes: pptx('Hel'), verify: { kind: 'impress', pending: true } }])
-  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(), uploadBytes: async (_url, _bytes, _name, options) => { assert.equal(options?.inputPending, true); uploads++ } })
+  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(), uploadBytes: async (_url, _bytes, _name, options) => { assert.equal(options?.inputPending, undefined); uploads++ } })
   await vm.autoSave()
   assert.equal(uploads, 1)
   assert.equal(guest.exports(), 1, 'pending is not "missing": no second export')
@@ -557,16 +557,16 @@ test('failure 2: a dirty sheet saved while a cell is still being typed in (verif
   assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
 })
 
-test('pending-cell recovery acknowledgement never claims the source was saved or asks about loss', async () => {
+test('publishing confirmed edits keeps pending literal input and opens no loss dialog', async () => {
   const guest = exporting([{ bytes: pptx('Hel'), verify: { kind: 'impress', pending: true } }])
-  let drafts = 0
-  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(),
-    uploadBytes: async (_url, bytes, _name, options) => {
-      assert.equal(options.inputPending, true); drafts++
-      throw Object.assign(Error('pending'), { reason: 'OFFICE_INPUT_PENDING', saveNotPublished: true,
-        officeDraft: { id: 'durable-export', revision: vm._saveSeq, size: bytes.length, sha256: await contentSha256(bytes), findings: [] } })
-    }, handleOfficeContentLoss: () => assert.fail('pending input is not a content-loss question') })
-  await vm.autoSave()
-  assert.equal(drafts, 1); assert.equal(vm.dirty, true); assert.equal(vm._savedOnce, undefined)
+  let uploads = 0, completed = 0
+  const recorder = createInputRecorder({ write: async operation => { if (operation.action === 'complete') completed++ }, fileName: 'Book.xlsx' })
+  recorder.event({ kind: 'text', text: '第四格未提交', location: { cell: 'A4' } })
+  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(), _inputRecorder: recorder,
+    uploadBytes: async (_url, _bytes, _name, options) => { assert.equal(options?.inputPending, undefined); uploads++ },
+    handleOfficeContentLoss: () => assert.fail('pending input is not a content-loss question') })
+  await vm.autoSave(); await recorder.settled()
+  assert.equal(uploads, 1); assert.equal(vm.dirty, true); assert.equal(vm._savedOnce, true)
+  assert.equal(completed, 0, 'publication without the pending input must not clear its record')
   assert.notEqual(vm.statusKey, 'saveFailed'); assert.ok(!vm._savePaused)
 })

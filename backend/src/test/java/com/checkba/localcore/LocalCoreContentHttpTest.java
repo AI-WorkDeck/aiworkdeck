@@ -387,6 +387,7 @@ class LocalCoreContentHttpTest {
         request.setContent(exported); request.removeHeader("Content-Length"); request.addHeader("Content-Length", exported.length);
         request.removeHeader(EXPECTED_SHA256); request.addHeader(EXPECTED_SHA256, digest);
         request.addHeader("X-AWD-Recovery-Session", "open-document"); request.addHeader("X-AWD-Recovery-Revision", "1");
+        request.addHeader("X-AWD-Office-Input-Pending", "1");
         var response = handle(request);
         assertEquals(409, response.getStatus(), response.getContentAsString());
         var body = json(response);
@@ -407,12 +408,19 @@ class LocalCoreContentHttpTest {
                                          LocalCoreContentHttp.SnapshotHook hook, long limit) throws IOException {
         return new LocalCoreContentHttp(database, store, content, mapper, snapshots, limit, guards, hook);
     }
-    @Test void pendingCellExportsAreDurableButDoNotReplaceTheSource() throws Exception {
+    @Test void pendingCellExportsPublishConfirmedEditsAndKeepOriginalAndInputRecord() throws Exception {
         Path fixtures = Path.of("src/test/resources/office-loss-2891");
         byte[] original = Files.readAllBytes(fixtures.resolve("source/contract.docx"));
         byte[] exported = Files.readAllBytes(fixtures.resolve("exported/contract.docx"));
         Files.write(document, original);
         execute("UPDATE project_file SET file_type='docx', file_size=? WHERE id=1001", original.length);
+        String session = UUID.randomUUID().toString(), entry = UUID.randomUUID().toString();
+        var inputRecord = new com.checkba.storage.OfficeInputRecoveryStore.Input(session, entry, 1,
+                "第四格未提交", "Synthetic.xlsx", "Sheet1", "A4", "2026-12-27T17:00:00Z");
+        var post = request("POST", ROUTE + "/input-recovery");
+        post.addHeader(UID, "file-1001"); post.addHeader(ACTOR, "11");
+        post.setContent(mapper.writeValueAsBytes(java.util.Map.of("action", "write", "input", inputRecord)));
+        assertEquals(200, handle(post).getStatus());
         var request = put(UUID.randomUUID(), "");
         request.setContent(exported); request.removeHeader("Content-Length"); request.addHeader("Content-Length", exported.length);
         request.removeHeader(EXPECTED_SHA256); request.addHeader(EXPECTED_SHA256,
@@ -420,19 +428,15 @@ class LocalCoreContentHttpTest {
         request.addHeader("X-AWD-Recovery-Session", "pending-cell"); request.addHeader("X-AWD-Recovery-Revision", "1");
         request.addHeader("X-AWD-Office-Input-Pending", "1");
         var response = handle(request);
-        assertEquals(409, response.getStatus(), response.getContentAsString());
-        assertEquals("OFFICE_INPUT_PENDING", json(response).path("reason").asText());
-        assertEquals("not_started", json(response).path("writeState").asText());
-        assertEquals(exported.length, json(response).path("draft").path("size").asLong());
-        assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(exported)), json(response).path("draft").path("sha256").asText());
-        assertArrayEquals(original, Files.readAllBytes(document));
-        assertEquals(0, receiptCount());
-        request.removeHeader("X-AWD-Office-Input-Pending");
-        request.removeHeader(OPERATION); request.addHeader(OPERATION, UUID.randomUUID().toString());
-        request.removeHeader("X-AWD-Recovery-Revision"); request.addHeader("X-AWD-Recovery-Revision", "2");
-        request.setContent(exported);
-        assertEquals(200, handle(request).getStatus());
+        assertEquals(200, response.getStatus(), response.getContentAsString());
         assertArrayEquals(exported, Files.readAllBytes(document));
+        assertEquals(1, receiptCount());
+        try (var input = com.checkba.storage.RetainedOriginalStore.forProject(storage, 101).open("file-1001")) {
+            assertArrayEquals(original, input.readAllBytes());
+        }
+        var get = request("GET", ROUTE + "/input-recovery");
+        get.addHeader(UID, "file-1001"); get.addHeader(ACTOR, "11");
+        assertEquals(inputRecord.text(), json(handle(get)).path("data").get(0).path("text").asText());
     }
 
     @Test void localInputRecoveryNeverWritesTheDocumentAndRechecksIdentity() throws Exception {

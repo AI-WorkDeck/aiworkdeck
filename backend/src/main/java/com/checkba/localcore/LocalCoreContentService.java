@@ -158,11 +158,6 @@ public final class LocalCoreContentService {
 
     public SaveReceipt save(SaveRequest request, InputStream content, PublicationGuard guard,
                             String recoverySession, long recoveryRevision, Set<String> acceptedOfficeLosses) throws IOException, SQLException {
-        return save(request, content, guard, recoverySession, recoveryRevision, acceptedOfficeLosses, false);
-    }
-
-    public SaveReceipt save(SaveRequest request, InputStream content, PublicationGuard guard,
-                            String recoverySession, long recoveryRevision, Set<String> acceptedOfficeLosses, boolean inputPending) throws IOException, SQLException {
         validate(request);
         String documentSession = recoverySession == null ? request.operationId().toString() : recoverySession;
         if (documentSession.isBlank() || documentSession.length() > 128 || recoveryRevision < 0) throw failure("INVALID_SAVE_REQUEST");
@@ -182,7 +177,7 @@ public final class LocalCoreContentService {
             try {
                 SaveReceipt saved = guard.run(() -> {
                     publication.lock();
-                    try { return publish(root, upload, incoming, request, documentSession, recoveryRevision, acceptedOfficeLosses, inputPending); }
+                    try { return publish(root, upload, incoming, request, documentSession, recoveryRevision, acceptedOfficeLosses); }
                     finally { publication.unlock(); }
                 });
                 try { store.completeOfficeSave(request.projectId(), request.actorId(), request.uid(), documentSession, recoveryRevision); }
@@ -285,7 +280,7 @@ public final class LocalCoreContentService {
 
     private SaveReceipt publish(Directory root, Path upload, Image incoming,
                                 SaveRequest request, String recoverySession, long recoveryRevision,
-                                Set<String> acceptedOfficeLosses, boolean inputPending) throws IOException, SQLException {
+                                Set<String> acceptedOfficeLosses) throws IOException, SQLException {
         boolean published = false;
         try (Connection c = connection()) {
             try {
@@ -319,7 +314,7 @@ public final class LocalCoreContentService {
                         commitDurably(c); faults.at(FaultPoint.AFTER_COMMIT); return result;
                     }
                     if (!current.sha().equals(request.expectedSha256())) throw failure("CONTENT_CONFLICT");
-                    store.checkOfficeSave(target, journalRoot.resolve(upload), recoverySession, recoveryRevision, acceptedOfficeLosses, inputPending);
+                    store.checkOfficeSave(target, journalRoot.resolve(upload), recoverySession, recoveryRevision, acceptedOfficeLosses);
                     if (manifest == null) {
                         Path before = name(request.operationId(), ".before");
                         // A crash before publishing the manifest may leave unreferenced image files.

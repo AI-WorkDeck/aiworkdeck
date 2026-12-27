@@ -110,12 +110,12 @@ public final class LocalCoreStore {
         }
     }
 
-    void checkOfficeSave(FileTarget target, Path candidate, String session, long revision, Set<String> accepted, boolean inputPending)
+    void checkOfficeSave(FileTarget target, Path candidate, String session, long revision, Set<String> accepted)
             throws IOException {
         var context = new com.checkba.storage.PendingOfficeDraftStore.Context(target.actor().id(), target.uid(), session);
         var pending = new com.checkba.service.office.OfficeSaveGuard(
                 com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, target.projectId()))
-                .check(target.path(), candidate, target.fileType(), context, revision, accepted, inputPending);
+                .check(target.path(), candidate, target.fileType(), context, revision, accepted);
         if (pending != null) throw new com.checkba.service.office.OfficeSaveGuard.DecisionRequired("OFFICE_CONTENT_LOSS", pending, null);
     }
 

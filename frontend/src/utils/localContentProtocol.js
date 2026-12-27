@@ -84,7 +84,7 @@ function responseError(response) {
   try { body = JSON.parse(new TextDecoder().decode(response.bytes)) } catch { /* Unknown remains unknown. */ }
   const failure = error(response.status, body?.reason)
   if (response.status === 409 && response.header(PROTOCOL) === '1' && body?.code === -1 &&
-      body.writeState === 'not_started' && ['OFFICE_CONTENT_LOSS', 'OFFICE_INSPECTION_FAILED', 'OFFICE_INPUT_PENDING'].includes(body.reason) && body.draft) {
+      body.writeState === 'not_started' && ['OFFICE_CONTENT_LOSS', 'OFFICE_INSPECTION_FAILED'].includes(body.reason) && body.draft) {
     failure.saveNotPublished = true
     failure.officeDraft = body.draft
   }

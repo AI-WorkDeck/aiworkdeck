@@ -116,3 +116,68 @@ test('confirmed Calc text survives a killed browser; submit/save and Escape clea
     await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
   }
 })
+
+for (const shutdown of ['close', 'kill']) {
+  test(`three committed cells are saved and the fourth input survives ${shutdown}`, { timeout: 120000 }, async () => {
+    preflight()
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-committed-input-'))
+    const profile = path.join(root, 'profile'), document = path.join(root, 'Synthetic.xlsx')
+    const original = fs.readFileSync(path.join(repo, 'scripts/eval/fixtures/case-ledger.xlsx'))
+    fs.writeFileSync(document, original)
+    const server = await startServer({ extraFiles: {
+      '/input-recovery.js': path.join(repo, 'frontend/src/utils/officeInputRecovery.js'),
+    }, patchServed: (url, bytes) => url.endsWith('/office_thread.js')
+      ? fs.readFileSync(path.join(repo, 'frontend/src/zetaoffice/public/office_thread.js')) : bytes })
+    let browser
+    const launch = async () => browser = await launchBrowser(await loadPuppeteer(), { args: ['--enable-unsafe-swiftshader', '--user-data-dir=' + profile] })
+    try {
+      await launch()
+      let page = await openEditor(browser, { clipboard: false })
+      await page.evaluate(async bytes => {
+        const { browserInputStore, createInputRecorder } = await import('/input-recovery.js')
+        window.recoveryStore = browserInputStore('four-cells')
+        window.recorder = createInputRecorder({ write: recoveryStore.write, fileName: 'Synthetic.xlsx' })
+        window.addEventListener('message', e => { if (e.origin === location.origin && e.data?.type === 'input-recovery') recorder.event(e.data.event) })
+        await __loExecutor.executeCommand('load_document', { bytes, name: 'Synthetic.xlsx', fileType: 'xlsx', inputRecoveryContext: 'four-cells' })
+      }, [...original])
+      const values = ['第一格已确认', '第二格已确认', '第三格已确认', '第四格未按回车']
+      for (let i = 0; i < values.length; i++) {
+        await page.evaluate(async ({ row, text }) => {
+          await __loExecutor.executeCommand('sheet_select_range', { range: 'A' + row })
+          document.querySelector('[data-lo-ime]').dispatchEvent(new InputEvent('input', { data: text, inputType: 'insertText', bubbles: true }))
+        }, { row: 20 + i, text: values[i] })
+        await page.waitForFunction(async text => (await recoveryStore.list()).some(r => r.text === text) && recorder.snapshot() > 0, {}, values[i])
+        if (i < 3) {
+          await page.evaluate(() => document.querySelector('[data-lo-ime]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+          await page.evaluate(() => __loExecutor.executeCommand('get_doc_kind', { settle: true }))
+        }
+      }
+      const exported = await page.evaluate(async () => {
+        const result = await __loExecutor.executeCommand('export_document', { name: 'Synthetic.xlsx', fileType: 'xlsx', saveSnapshotId: 1 })
+        if (!result.success) throw Error('export failed')
+        return { bytes: [...result.bytes], through: recorder.snapshot(), verify: result.verify }
+      })
+      assert.equal(exported.verify?.pending, true, 'fourth cell must still be unsubmitted at export')
+      // Test-host publication; backend/host tests cover the real upload and guards separately.
+      fs.writeFileSync(document, Buffer.from(exported.bytes))
+      await page.evaluate(async through => { recorder.saved(through, 'pending'); await recorder.settled() }, exported.through)
+      if (shutdown === 'kill') {
+        const child = browser.process(), exited = once(child, 'exit'); child.kill('SIGKILL'); await exited
+      } else await browser.close()
+      browser = null
+      await launch(); page = await openEditor(browser, { clipboard: false })
+      const reopened = await page.evaluate(async bytes => {
+        const records = await (await import('/input-recovery.js')).browserInputStore('four-cells').list()
+        await __loExecutor.executeCommand('load_document', { bytes, name: 'Synthetic.xlsx', fileType: 'xlsx' })
+        const cells = await __loExecutor.executeCommand('sheet_read_range', { range: 'A20:A23' })
+        return { records, cells }
+      }, [...fs.readFileSync(document)])
+      assert.equal(reopened.cells.success, true)
+      assert.deepEqual(reopened.cells.rows.slice(0, 3).map(row => row[0]), values.slice(0, 3))
+      assert.equal(reopened.cells.rows[3][0], '', 'fourth text is not yet in the source workbook')
+      assert.ok(reopened.records.some(record => record.text === values[3]), 'fourth text remains available to the recovery bar')
+    } finally {
+      await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
+    }
+  })
+}

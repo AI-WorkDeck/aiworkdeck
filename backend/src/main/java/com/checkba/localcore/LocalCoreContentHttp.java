@@ -172,8 +172,7 @@ public final class LocalCoreContentHttp {
                 Set<String> consent;
                 try { consent = OfficeSaveGuard.parseConsent(header(request, "X-AWD-Office-Loss-Consent", false)); }
                 catch (IllegalArgumentException invalid) { throw new HttpFailure(400, "INVALID_SAVE_REQUEST"); }
-                var saved = content.save(save, request.getInputStream(), guard, recoverySession, recoveryRevision, consent,
-                        "1".equals(header(request, "X-AWD-Office-Input-Pending", false)));
+                var saved = content.save(save, request.getInputStream(), guard, recoverySession, recoveryRevision, consent);
                 noteSavedEditGen(request, fileId);
                 receipt(response, saved);
             } else throw new HttpFailure(405, "METHOD_NOT_ALLOWED");

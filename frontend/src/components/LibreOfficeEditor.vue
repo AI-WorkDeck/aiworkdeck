@@ -4029,7 +4029,7 @@ export default {
         this._saveSeq = (this._saveSeq || 0) + 1
         if (this._localContentMetadata) {
           const pending = await createLocalContentSave(this._localContentMetadata, u8, edit)
-          Object.assign(pending, { fileId, projectId: saveProjectId, generation, saveContext, recoverySession: edit?.editSession || this._saveSessionId, recoveryRevision: this._saveSeq, inputPending: check === 'pending' })
+          Object.assign(pending, { fileId, projectId: saveProjectId, generation, saveContext, recoverySession: edit?.editSession || this._saveSessionId, recoveryRevision: this._saveSeq })
           if (this._reloading || this._saveDiscarded || checkpointSaveBarrier(this.projectId, fileId) ||
               documentCheckpointGeneration(this.projectId, fileId) !== generation ||
               saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId ||
@@ -4049,7 +4049,7 @@ export default {
           for (let attempt = 0; ; attempt++) {
             safeToOverwrite = false
             try {
-              await this.uploadBytes(url, u8, name, { inputPending: check === 'pending' })
+              await this.uploadBytes(url, u8, name)
               break
             } catch (e) {
               // 本会话更新的一笔已经落盘（只可能比这份字节新），这笔不算失败。
@@ -4191,8 +4191,7 @@ export default {
         saved = await saveLocalContent(pending, {
           headers: { ...(getAuthHeaders() || {}), 'X-AWD-Office-Loss-Consent': this.officeLossConsent().join(','),
             'X-AWD-Recovery-Session': pending.recoverySession || pending.operationId,
-            'X-AWD-Recovery-Revision': String(pending.recoveryRevision || 0),
-            ...(pending.inputPending ? { 'X-AWD-Office-Input-Pending': '1' } : {}) },
+            'X-AWD-Recovery-Revision': String(pending.recoveryRevision || 0) },
           onXhr: (xhr, finished) => {
             if (xhr) this._saveXhr = xhr
             else if (this._saveXhr === finished) this._saveXhr = null
@@ -4417,7 +4416,7 @@ export default {
     },
     // Authed multipart POST — the upload twin of fetchArrayBuffer (backend
     // contract: POST /api/files/{fileId}/upload, part name "file").
-    async uploadBytes(url, u8, filename, { inputPending = false } = {}) {
+    async uploadBytes(url, u8, filename) {
       const fileId = this.file?.id
       const projectId = this.projectId
       const headers = await getCloudWriteHeaders(url)
@@ -4430,7 +4429,6 @@ export default {
         xhr.open('POST', url, true)
         xhr.timeout = 60000
         Object.keys(headers).forEach((k) => { if (k.toLowerCase() !== 'content-type') xhr.setRequestHeader(k, headers[k]) })
-        if (inputPending) xhr.setRequestHeader('X-AWD-Office-Input-Pending', '1')
         const consent = this.officeLossConsent()
         if (consent.length) xhr.setRequestHeader('X-AWD-Office-Loss-Consent', consent.join(','))
         xhr.onload = () => {
@@ -4438,7 +4436,7 @@ export default {
           let response
           try { response = JSON.parse(xhr.response) } catch { /* An unreadable error cannot prove no write occurred. */ }
           const officeDraft = xhr.status === 409 && response?.code === -1 && response.writeState === 'not_started' &&
-            ['OFFICE_CONTENT_LOSS', 'OFFICE_INSPECTION_FAILED', 'OFFICE_INPUT_PENDING'].includes(response.reason) ? response.draft : null
+            ['OFFICE_CONTENT_LOSS', 'OFFICE_INSPECTION_FAILED'].includes(response.reason) ? response.draft : null
           const saveNotPublished = !!officeDraft || (xhr.status === 423 && response?.code === -1 &&
             response.reason === 'VERSION_BUSY' && response.writeState === 'not_started')
           reject(Object.assign(new Error('HTTP ' + xhr.status), {
