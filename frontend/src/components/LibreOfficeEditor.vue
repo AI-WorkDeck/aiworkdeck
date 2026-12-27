@@ -2018,7 +2018,7 @@ export default {
           // 而 modified 的中继有 500ms 前沿节流，这里不能只等它（0.98.1）。
           if (this.inputError) this.inputError = ''
           // the cell being typed into was committed (Enter, another cell): the hint no longer applies
-          if (this.calcCellEditing) this.calcCellEditing = false
+          if (msg.type === 'modified' && this.calcCellEditing) this.calcCellEditing = false
           this.announceDocActivity()
           this.onDocModified()
         } else if (msg.type === 'changes-withdrawn') {

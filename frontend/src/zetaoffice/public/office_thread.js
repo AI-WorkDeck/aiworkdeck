@@ -5274,7 +5274,7 @@ function postNativeKeys(keys) {
   nativeKeysPending = true;
   if (textInput || (navInput && editingText)) inputSinceExport = true;
   if (isImpressDoc()) {
-    if (keys.some(function (k) { return !(k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key)); })) impressEditTyped = true;
+    if (textInput || (navInput && editingText)) impressEditTyped = true;
     noteImpressTyping();
   }
   else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor

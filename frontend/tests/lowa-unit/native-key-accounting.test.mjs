@@ -21,6 +21,8 @@ const source = fs.readFileSync(file, 'utf8')
 const cut = (from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return source.slice(a, b) }
 const drainSrc = cut('function drainNativeKeys()', '// Impress text editing and saving')
 const editStateSrc = cut('function impressTextEditing()', '// A UNO shape reference the worker keeps')
+const saveStateSrc = cut('function impressSaveStateFor()', '// Slides were added')
+const endedSrc = cut('function impressEditEnded()', '// Input the engine has not applied yet')
 const settleSrc = cut('function settleInput(', 'let nativeKeyRefreshTimer = 0;')
 const postSrc = cut('function postNativeKeys(keys) {', '// 全屏标志在引擎处理完')
 const kindSrc = cut('  get_doc_kind(p) {', '  // housekeeping: drop the hidden anchor bookmarks.')
@@ -76,7 +78,7 @@ function worker(kind, opts = {}) {
     docKindOf: () => st.model.kind,
     unoCommandStatus: (name) => { assert.equal(name, '.uno:InsertSoftHyphen'); return { enabled: st.model.kind === 'impress' && st.textEditing } },
     calcCellEditState: () => false, // this suite isolates input accounting; calc-settle-cell-edit.test.mjs covers the guard
-    noteImpressTyping() {}, noteCalcTyping() {}, impressEditEnded() {}, scheduleNativeKeySelectionRefresh() {},
+    noteImpressTyping() {}, noteCalcTyping() {}, scheduleNativeKeySelectionRefresh() {},
     officeFileExtension: (name) => ((String(name || '').match(/\.([A-Za-z0-9]+)$/) || [])[1] || 'docx').toLowerCase(),
     embeddedOfficeReadOnlyReason: () => '',
     loadOfficeComponent: () => { const r = loads.shift(); return r ? st.newModel(r) : null },
@@ -89,10 +91,14 @@ function worker(kind, opts = {}) {
   const script = `(() => {
     let xModel = st.model, ctrl = null, keyRobot = null, nativeKeysPending = false, inputSinceExport = ${opts.input ? 'true' : 'false'};
     let impressEditSaved = false, impressEditTyped = false, impressQuietKeys = 0, humanAuthor = '', standInScriptFonts = {}, statedDocx = null, slideShowViewState = null, docSeq = 0;
+    const impressTypedPages = new Set();
+    let impressTypedModel = xModel, impressTypedAll = false, editGen = 0;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
     const NATIVE_TEXT_NEUTRAL_KEYS = new Set(['LEFT', 'RIGHT', 'UP', 'DOWN', 'HOME', 'END', 'PAGEUP', 'PAGEDOWN', 'ESCAPE']);
     ${drainSrc}
     ${editStateSrc}
+    ${saveStateSrc}
+    ${endedSrc}
     ${settleSrc}
     ${postSrc}
     const EXEC = {
@@ -198,7 +204,7 @@ const editorBody = editorSource.slice(editorSource.indexOf('<script>') + 8, edit
   .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
   .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
 function host(w) {
-  const calls = [], uploads = []
+  const calls = [], uploads = [], settleResults = []
   const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl',
     'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', editorBody)(...Object.values(barriers),
     null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout)
@@ -207,7 +213,7 @@ function host(w) {
   const guest = (msg) => {
     calls.push(msg.action)
     let r
-    if (msg.action === 'get_doc_kind') r = w.EXEC.get_doc_kind(msg.params || {})
+    if (msg.action === 'get_doc_kind') { r = w.EXEC.get_doc_kind(msg.params || {}); settleResults.push(r) }
     else if (msg.action === 'export_document') r = { success: true, bytes: [1, 2, 3] }
     else r = { success: true }
     emit({ type: 'result', reqId: msg.reqId, result: r })
@@ -220,7 +226,7 @@ function host(w) {
   Object.assign(v, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async (...a) => { uploads.push(a) }, noteViewPosition() {}, scheduleAutoSave() {} })
   v.executor = createRelayExecutor(transport)
   v.subscribeHostEvents(transport)
-  return { v, calls, uploads }
+  return { v, calls, uploads, settleResults }
 }
 const saveCalls = c => c !== 'get_engine_heap'
 
@@ -247,4 +253,20 @@ test('in-place reload (load_document retarget) of an untouched file after earlie
   assert.equal(await v.flushSave({ final: true }), true, 'the close is not blocked')
   assert.deepEqual(calls.filter(saveCalls), ['get_doc_kind'], 'settle only, no export')
   assert.equal(uploads.length, 0, 'the reloaded file is not rewritten')
+})
+
+test('Impress, no text edit: Return enters the shape text, then final close (endTextEdit:true): unchanged, no export', async () => {
+  const { st, w } = worker('impress')
+  w.postNativeKeys([{ key: 'RETURN', ch: '\r' }])
+  assert.equal(st.textEditing, true, 'Return entered the shape text')
+  const { v, calls, uploads, settleResults } = host(w)
+  assert.equal(await v.flushSave({ final: true }), true, 'the close is not blocked')
+  assert.equal(st.textEditing, false, 'the closing settle ended the text edit via Esc')
+  assert.equal(settleResults.length, 1)
+  assert.equal(settleResults[0].settled, true)
+  assert.equal(settleResults[0].changed, false, 'non-editing Return must not be promoted to an edit on closing Esc')
+  assert.equal(st.model.modified, false, 'impressEditEnded/reportImpressChange must not mark the model modified')
+  assert.deepEqual(calls.filter(saveCalls), ['get_doc_kind'], 'settle only, no export')
+  assert.equal(uploads.length, 0, 'the file is not rewritten')
+  assert.equal(v.dirty, false)
 })

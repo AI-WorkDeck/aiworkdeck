@@ -125,3 +125,19 @@ test('changed but the export returns 0 bytes: the close is stopped (false) and t
   assert.equal(await vm.flushSave({ final: true }), false)
   assert.equal(vm.dirty, true)
 })
+
+test('Calc cell edit: an IME commit marks the sheet dirty without clearing calcCellEditing', async () => {
+  const vm = makeVm(
+    (msg, emit) => emit(result(msg, { success: true, kind: 'calc', settled: true })),
+    { file: { id: 7, name: 'Book.xlsx' }, docKind: 'calc', calcCellEditing: true },
+  )
+  assert.equal(vm.dirty, false)
+  assert.equal(vm.calcCellEditing, true)
+  vm._hostTransportForTest.emitToHost({ type: 'input-committed' })
+  await new Promise(r => setTimeout(r, 5))
+  assert.equal(vm.dirty, true, 'IME commit marks the sheet unsaved at once')
+  assert.equal(vm.calcCellEditing, true, 'IME text commit does not commit the Calc cell')
+  vm._hostTransportForTest.emitToHost({ type: 'modified' })
+  await new Promise(r => setTimeout(r, 5))
+  assert.equal(vm.calcCellEditing, false, 'engine modified (cell committed) still clears calcCellEditing')
+})
