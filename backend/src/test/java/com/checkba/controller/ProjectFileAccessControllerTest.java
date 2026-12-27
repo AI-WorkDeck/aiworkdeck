@@ -116,6 +116,7 @@ class ProjectFileAccessControllerTest {
         String url = "/api/projects/10/files/1/ai-access";
         file.setName("a.docx");
         try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
             files10.perform(put(url).contentType("application/json").content("{\"aiBlocked\":true}")).andExpect(status().isUnauthorized());
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
             for (String body : new String[]{"{}", "{\"aiBlocked\":\"true\"}", "{\"aiBlocked\":true,\"redactedFileId\":\"2\"}"}) {

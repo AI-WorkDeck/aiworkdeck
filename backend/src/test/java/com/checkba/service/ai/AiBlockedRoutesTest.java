@@ -68,7 +68,8 @@ class AiBlockedRoutesTest {
         original.setAiRedactedFileId(COPY);
 
         StorageServiceFactory factory = mock(StorageServiceFactory.class);
-        when(factory.getStorageService()).thenReturn(new LocalFileStorageService(resolver));
+        LocalFileStorageService storage = new LocalFileStorageService(resolver);
+        when(factory.getStorageService()).thenReturn(storage);
         texts = new DocumentTextService(factory);
         tools = new FileTools(files, repo, mock(EditorBridgeService.class), 
                 new FileContentExtractorService(mock(OcrService.class), new com.checkba.config.AiContextProperties()), resolver, texts, null, null, null);
