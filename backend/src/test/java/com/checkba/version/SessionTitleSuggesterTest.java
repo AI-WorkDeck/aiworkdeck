@@ -152,8 +152,13 @@ class SessionTitleSuggesterTest {
         Files.createDirectories(project(pid));
         Files.writeString(project(pid).resolve("青禾示例有限公司合同.txt"), "甲方：青禾示例有限公司");
         Files.writeString(project(pid).resolve("备忘.txt"), "一");
+        ProjectFile original = new ProjectFile();
+        original.setProjectId(pid);
+        original.setName("青禾示例有限公司合同.txt");
+        original.setFilePath("projects/33/青禾示例有限公司合同.txt");
+        original.setIsFolder(false);
+        fileRepo.save(original);
         svc.enableVersionRecording(pid, "陆知微", "lawyer@example.test");
-        ProjectFile original = db.values().stream().filter(f -> f.getName().startsWith("青禾")).findFirst().orElseThrow();
 
         original.setAiBlocked(true);
         original.setName("原件.txt");

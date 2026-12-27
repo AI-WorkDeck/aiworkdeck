@@ -52,6 +52,9 @@ public class MemoryDocumentService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.UserRepository cloudUsers;
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.ProjectMemoryRepository projectMemories;
+
     private final long organizationTimeoutMillis;
     private final ExecutorService organizationExecutor = Executors.newFixedThreadPool(2, task -> {
         Thread thread = new Thread(task, "memory-organization-context");
@@ -179,6 +182,29 @@ public class MemoryDocumentService {
                 legacyEntries.findFirstByUid(document.getSourceMemoryUid()).ifPresent(legacyEntries::delete);
             }
             refreshIndex(access.space(), userId, true);
+        });
+    }
+
+    /**
+     * The project's fact card: parties, dates and amounts the AI keeps in a record of its own and is given on every
+     * turn. It is no file, so the memory page shows it and clears it here (dev-board#2801). Empty for other spaces.
+     */
+    public String projectFacts(Long userId, String spaceId) {
+        if (organizations.handles(spaceId)) return "";
+        return required(transactions.execute(status -> {
+            MemoryDocumentSpace space = requireLocalAccess(userId, spaceId, false).space();
+            if (projectMemories == null || !"project".equals(space.getScope())) return "";
+            return projectMemories.findByProjectId(parseLong(space.getOwnerKey()))
+                    .map(com.checkba.model.entity.ProjectMemory::toCoreContext).orElse("");
+        }));
+    }
+
+    public void clearProjectFacts(Long userId, String spaceId) {
+        if (organizations.handles(spaceId)) return;
+        transactions.executeWithoutResult(status -> {
+            MemoryDocumentSpace space = requireLocalAccess(userId, spaceId, true).space();
+            if (projectMemories == null || !"project".equals(space.getScope())) return;
+            projectMemories.deleteByProjectId(parseLong(space.getOwnerKey()));
         });
     }
 
