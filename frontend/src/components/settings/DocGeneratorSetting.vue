@@ -14,7 +14,7 @@
     <SettingsRow :label="$t('account.docGeneratorLabel')">
       <AwdSwitch
         :checked="docGeneratorEnabled"
-        :disabled="docGeneratorBusy"
+        :disabled="docGeneratorBusy || disabled"
         @change="onToggleDocGenerator"
       />
     </SettingsRow>
@@ -35,6 +35,10 @@ import SettingsRow from '@/components/settings/SettingsRow.vue'
 export default {
   name: 'DocGeneratorSetting',
   components: { AwdSwitch, SettingsSection, SettingsRow },
+  props: {
+    /** 开关对整台服务器生效，非管理员只能看 */
+    disabled: { type: Boolean, default: false },
+  },
   data() {
     return {
       // 默认按「开」渲染，拉到后端值再纠正——缺省就是开，先画成关会在加载瞬间闪一下。

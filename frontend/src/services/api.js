@@ -1644,7 +1644,7 @@ export function activateLicense(code) {
 // 当前站点与可选站点（双主站）。
 // 返回 { current, pinned, multiSite, sites: [{ id, displayName, baseUrl, accountPageUrl }] }
 // 平台 AI 跨境单独同意的就地征求（对话里的同意卡、启动时的征求框）。
-// GET → { required, consentAt, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
+// GET → { required, consentAt, shared（整台机器共用的那份，不是自己那份）, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
 export function getCrossBorderConsent() {
   return request({ url: '/api/ai/cross-border-consent', method: 'GET' })
 }
@@ -1652,7 +1652,7 @@ export function getCrossBorderConsent() {
 // 改完广播当前状态：设置页可能同时开着（在对话的同意卡里点了同意）
 async function changeCrossBorderConsent(method) {
   const res = await request({ url: '/api/ai/cross-border-consent', method })
-  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '')
+  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '', !!(res && (res.data || res).shared))
   return res
 }
 
