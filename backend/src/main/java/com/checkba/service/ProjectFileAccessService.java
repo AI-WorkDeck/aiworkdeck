@@ -153,11 +153,19 @@ public class ProjectFileAccessService {
                 .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
         String hidden = text;
         for (String name : names) {
-            hidden = java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(name)
-                            + (name.contains(".") ? "(?![A-Za-z0-9])" : "(?![\\p{L}\\p{N}])"))
-                    .matcher(hidden).replaceAll(java.util.regex.Matcher.quoteReplacement(aiBlockedName()));
+            hidden = wholeName(name).matcher(hidden).replaceAll(java.util.regex.Matcher.quoteReplacement(aiBlockedName()));
         }
         return hidden;
+    }
+
+    /** Whether the text names this file, not just a longer name that contains it. */
+    public static boolean mentions(String text, String name) {
+        return text != null && text.contains(name) && wholeName(name).matcher(text).find();
+    }
+
+    private static java.util.regex.Pattern wholeName(String name) {
+        return java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(name)
+                + (name.contains(".") ? "(?![A-Za-z0-9])" : "(?![\\p{L}\\p{N}])"));
     }
 
     /** What stands in for the name of a file the AI may not read. */
@@ -209,6 +217,7 @@ public class ProjectFileAccessService {
         for (ProjectFile source : sources) {
             if (source == null || canAiRead(source)) continue;
             derived.setAiBlocked(true);
+            derived.setAiBlockedAt(source.getAiBlockedAt()); // a moved conversation read the original before then
             if (derived.getAiRedactedFileId() == null && Objects.equals(derived.getProjectId(), source.getProjectId())) {
                 derived.setAiRedactedFileId(source.getAiRedactedFileId());
             }
@@ -236,6 +245,7 @@ public class ProjectFileAccessService {
             }
             file.setAiRedactedFileId(redactedFileId);
         }
+        if (blocked && !Boolean.TRUE.equals(file.getAiBlocked())) file.setAiBlockedAt(java.time.LocalDateTime.now());
         file.setAiBlocked(blocked);
         return files.save(file);
     }

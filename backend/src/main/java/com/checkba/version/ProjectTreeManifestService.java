@@ -538,7 +538,9 @@ public class ProjectTreeManifestService {
         }
         // dev-board#2801: the mark travels with the tree but only onto rows where nobody has decided yet,
         // so going back to an older version neither removes a mark nor undoes a lawyer's switch.
-        if (Boolean.TRUE.equals(n.aiBlocked()) && f.getAiBlocked() == null) { f.setAiBlocked(true); changed = true; }
+        if (Boolean.TRUE.equals(n.aiBlocked()) && f.getAiBlocked() == null) {
+            f.setAiBlocked(true); f.setAiBlockedAt(java.time.LocalDateTime.now()); changed = true;
+        }
         if (f.getIsFolder() == null || f.getIsFolder() != n.isFolder()) {
             f.setIsFolder(n.isFolder()); changed = true;
         }

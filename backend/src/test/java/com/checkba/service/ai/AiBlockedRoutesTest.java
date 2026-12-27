@@ -277,6 +277,65 @@ class AiBlockedRoutesTest {
         assertTrue(assembled(assembler, open, null, ContextTurnSink.NOOP).contains(PARTY));
     }
 
+    /** The conversation read the original before the mark: what it read is not sent again, and the lawyer is told once. */
+    @Test void anOldConversationDoesNotSendTheOriginalAgain() {
+        var before = java.time.LocalDateTime.now().minusHours(1);
+        original.setAiBlockedAt(java.time.LocalDateTime.now().minusMinutes(30));
+        java.util.function.BiFunction<String, String, String> ran = (call, result) ->
+                "<process name=\"读取\"><tool_code>" + call + "</tool_code><tool_output status=\"SUCCESS\">" + result + "</tool_output></process>\n";
+        String byId = ran.apply("read_document({\"fileId\":\"1\"})", "甲方：" + PARTY);
+        String byOpenDocument = ran.apply("doc_get_text({})", "甲方：" + PARTY);
+        String search = ran.apply("search_project({\"query\":\"甲方\"})", original.getName() + "：" + PARTY);
+        String other = ran.apply("read_document({\"fileId\":\"3\"})", "合同价款待确认");
+        ProjectAiMessageService history = mock(ProjectAiMessageService.class);
+        var lines = new java.util.ArrayList<com.checkba.repository.ProjectAiMessageRepository.HistoryLine>();
+        lines.add(line(1, "USER", "看看这份合同", before));
+        lines.add(line(2, "ASSISTANT", byId + byOpenDocument + search + other + "看完了。", before));
+        when(history.listHistoryForAssembly("conv-1")).thenReturn(lines);
+
+        var memory = mock(com.checkba.service.ai.memory.MemoryManager.class);
+        when(memory.getProjectMemory(anyLong())).thenReturn(Optional.empty());
+        var skills = mock(com.checkba.service.ai.skill.SkillRouter.class);
+        when(skills.match(anyString())).thenReturn(Optional.empty());
+        ContextCompressor compressor = mock(ContextCompressor.class);
+        var assembler = new ContextAssemblerService(mock(LegalTools.class), history, mock(FileContextLoader.class), new com.checkba.config.AiContextProperties(),
+                skills, new ClientCapabilityService(), new InlineContentCache(), memory, compressor,
+                mock(AppLanguageService.class), mock(ChatModelFactory.class), files);
+        assembler.setFileAccess(access);
+        ToolRegistry registry = mock(ToolRegistry.class);
+        when(registry.isReadOnlyTool(anyString())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "toolRegistry", registry);
+
+        ContextTurnSink sink = mock(ContextTurnSink.class);
+        String sent = assembled(assembler, null, null, sink);
+        silent(sent);
+        assertEquals(3, sent.split("原件内容已移除", -1).length - 1, sent);
+        assertTrue(sent.contains("合同价款待确认"), "a file the AI may still read is quoted as before");
+        verify(sink).notice(ContextTurnSink.AI_BLOCKED_EARLIER, null, null, null);
+
+        // the next turn: said already, and what was read after the mark is quoted even without a file id
+        lines.add(line(3, "ASSISTANT", ran.apply("doc_get_text({})", "脱敏后的正文"), java.time.LocalDateTime.now()));
+        ContextTurnSink next = mock(ContextTurnSink.class);
+        sent = assembled(assembler, null, null, next);
+        silent(sent);
+        assertTrue(sent.contains("脱敏后的正文"), sent);
+        verify(next, never()).notice(eq(ContextTurnSink.AI_BLOCKED_EARLIER), any(), any(), any());
+
+        // a summary written before the mark may hold its words
+        when(compressor.needsCompression(any(), any())).thenReturn(true);
+        when(compressor.compress(any(), any(), any(), anyInt())).thenAnswer(call -> call.getArgument(0));
+        assembled(assembler, null, null, ContextTurnSink.NOOP);
+        verify(memory, never()).getConversationSummary(any());
+
+        original.setAiBlocked(false);
+        assertTrue(assembled(assembler, null, null, ContextTurnSink.NOOP).contains(PARTY));
+        verify(memory).getConversationSummary("conv-1");
+    }
+
+    private static com.checkba.repository.ProjectAiMessageRepository.HistoryLine line(long id, String role, String content, java.time.LocalDateTime at) {
+        return new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(id, role, content, 0L, null, at);
+    }
+
     @Test void noEditorCommandRunsOnTheOpenOriginal() throws Exception {
         SseEmitterService sse = mock(SseEmitterService.class);
         EditorBridgeService bridge = new EditorBridgeService(sse, new com.fasterxml.jackson.databind.ObjectMapper(),

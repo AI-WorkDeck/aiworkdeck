@@ -351,6 +351,18 @@ public class ContextAssemblerService {
         return sb.append(']').toString();
     }
 
+    /** What this conversation had read of files now kept from the AI; tells the lawyer once. */
+    private EarlierReads earlierReads(Long projectId, String conversationId,
+                                      List<com.checkba.repository.ProjectAiMessageRepository.HistoryLine> history, ContextTurnSink ledger) {
+        List<com.checkba.model.entity.ProjectFile> blocked = fileAccess == null || projectId == null || history.isEmpty()
+                ? List.of() : fileAccess.aiBlockedFiles(projectId);
+        EarlierReads earlier = new EarlierReads(blocked);
+        if (earlier.firstTurnAfterReading(history, () -> messageService.attachedBeforeMark(conversationId, blocked))) {
+            ledger.notice(ContextTurnSink.AI_BLOCKED_EARLIER, null, null, null);
+        }
+        return earlier;
+    }
+
     /** Why the AI may not see this item; null when it may. */
     private String aiRefusal(com.checkba.controller.ai.AiAgentController.ContextItem item) {
         if (fileAccess == null || item == null || item.isDir() || item.getId() == null) return null;
@@ -1378,6 +1390,7 @@ public class ContextAssemblerService {
             if ("ASSISTANT".equalsIgnoreCase(entity.role()) && !entity.modelText().isBlank()) assistantLeft++;
         }
         ToolRegistry registry = this.toolRegistry;
+        EarlierReads earlier = earlierReads(projectIdLong, conversationId, historyEntities, ledger);
         for (com.checkba.repository.ProjectAiMessageRepository.HistoryLine entity : historyEntities) {
             String content = entity.content();
             if (content == null || content.isBlank()) {
@@ -1411,7 +1424,8 @@ public class ContextAssemblerService {
                 boolean quote = registry != null && assistantLeft-- <= QUOTED_REPLIES;
                 historyMessages.add(dev.langchain4j.data.message.AiMessage.from(quote
                         ? HistoryReplayShape.forModel(content, name -> registry.isReadOnlyTool(name)
-                                || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name))
+                                || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name),
+                                (call, result) -> earlier.withholds(entity, call, result))
                         : HistoryReplayShape.forModel(content)));
             }
         }
@@ -1422,8 +1436,9 @@ public class ContextAssemblerService {
                     historyMessages.size(), contextCompressor.estimateTokens(historyMessages));
 
             // 获取已有的对话摘要
-            ConversationSummary existingSummary = memoryManager.getConversationSummary(conversationId)
-                    .orElse(null);
+            // 设标记之前写的摘要可能带着原件里的话：不用，按已经去掉原件内容的历史重新摘（dev-board#2801）
+            ConversationSummary existingSummary = earlier.anyBefore(historyEntities) ? null
+                    : memoryManager.getConversationSummary(conversationId).orElse(null);
 
             // 获取项目记忆
             // 项目记忆：复用上面注入时已经读到的那一份，不再查第二遍（审查 C-13）

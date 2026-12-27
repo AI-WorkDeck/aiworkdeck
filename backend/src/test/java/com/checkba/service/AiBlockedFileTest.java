@@ -66,6 +66,10 @@ class AiBlockedFileTest {
 
     @Test void lawyerWithWriteAccessCanMarkAndUndo() {
         assertTrue(access.setAiBlocked(original, 7L, true, null).getAiBlocked());
+        var marked = original.getAiBlockedAt();
+        assertNotNull(marked);
+        access.setAiBlocked(original, 7L, true, null);
+        assertEquals(marked, original.getAiBlockedAt(), "pressing it twice does not move the time");
         assertFalse(access.setAiBlocked(original, 7L, false, null).getAiBlocked());
         assertTrue(ProjectFileAccessService.canAiRead(original));
     }

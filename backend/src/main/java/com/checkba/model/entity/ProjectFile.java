@@ -120,6 +120,14 @@ public class ProjectFile {
     public Boolean getAiBlocked() { return aiBlocked; }
     public void setAiBlocked(Boolean aiBlocked) { this.aiBlocked = aiBlocked; }
 
+    /** When the mark was last set; what a conversation read before then is not sent again. Null if it never was readable. */
+    @Column
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.time.LocalDateTime aiBlockedAt;
+
+    public java.time.LocalDateTime getAiBlockedAt() { return aiBlockedAt; }
+    public void setAiBlockedAt(java.time.LocalDateTime aiBlockedAt) { this.aiBlockedAt = aiBlockedAt; }
+
     /** The redacted copy to offer when the AI is refused this file. */
     @Column
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
