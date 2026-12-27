@@ -16,12 +16,15 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Every class that takes the content of a stored file either looks at the "keep from the AI" mark or is listed
- * here with the reason it need not (dev-board#2801). A new reader fails this test until somebody decides which.
+ * A reminder for the common case (dev-board#2801): a source file whose text calls one of the read methods in
+ * {@link #READS} must also mention the "keep from the AI" mark, or be listed here with the reason it need not.
+ *
+ * <p>It compares words, not behaviour. It does not notice a read through any other method or plain file access,
+ * a second read in a class that already mentions the mark, a check that is there but not on the path that reads,
+ * or code that gives away only a file name. Those need a reviewer, and {@code AiBlockedFileAcceptanceTest}.
  *
  * <p>If the content can reach a model: call {@link ProjectFileAccessService#canAiRead}, or read through
- * {@link DocumentTextService} / {@code ProjectFileTextExtractor}, which refuse by default. The test sees the
- * class, not the line: a second read inside a class that already checks still needs the reviewer's eye.
+ * {@link DocumentTextService} / {@code ProjectFileTextExtractor}, which refuse by default.
  */
 class AiBlockedReadersTest {
 

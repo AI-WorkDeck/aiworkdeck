@@ -291,7 +291,7 @@ class AiBlockedRoutesTest {
         ProjectAiMessageService history = mock(ProjectAiMessageService.class);
         var lines = new java.util.ArrayList<com.checkba.repository.ProjectAiMessageRepository.HistoryLine>();
         lines.add(line(1, "USER", "看看这份合同", before));
-        lines.add(line(2, "ASSISTANT", byId + byOpenDocument + search + other + "看完了。", before));
+        lines.add(line(2, "ASSISTANT", byId + byOpenDocument + search + other + "看完了，甲方是一家做种苗的公司。", before));
         when(history.listHistoryForAssembly("conv-1")).thenReturn(lines);
 
         var memory = mock(com.checkba.service.ai.memory.MemoryManager.class);
@@ -312,6 +312,7 @@ class AiBlockedRoutesTest {
         silent(sent);
         assertEquals(3, sent.split("原件内容已移除", -1).length - 1, sent);
         assertTrue(sent.contains("合同价款待确认"), "a file the AI may still read is quoted as before");
+        assertTrue(sent.contains("甲方是一家做种苗的公司"), "what the assistant itself wrote earlier is sent as it is");
         verify(sink).notice(ContextTurnSink.AI_BLOCKED_EARLIER, null, null, null);
 
         // the next turn: said already, and what was read after the mark is quoted even without a file id

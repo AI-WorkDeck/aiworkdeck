@@ -63,7 +63,7 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 律师给原件设标记后，AI 只能读脱敏后的那份。
 - **判断只有一处**：`ProjectFileAccessService.canAiRead(file)`；拒绝用同一句（`aiBlockedNotice` / `aiRefusal`，带脱敏副本的名字和编号，**绝不带原件名**）。`ProjectFile.aiBlocked` 三态：null = 从没设过，true = 不给，false = 律师明确改回（清单里的 true 盖不过它）。`aiRedactedFileId` 指向副本，`aiBlockedAt` 在每次从可看变成不给时重记，已经不给的再设一次不动它。
 - **只有律师能改**：`PUT /api/projects/{pid}/files/{fileId}/ai-access`（要写权限，客户拒绝，记 `file_ai_block` / `file_ai_allow`）。不许给 AI 工具、插件或 MCP 开这个口。
-- **新写一处读文件内容的代码，先过这个判断**。`AiBlockedReadersTest` 按类登记所有读取点，漏了就红；它看不见「同一个类里又加一处」和「只发名字不读内容」，这两种靠人看。`AiBlockedFileAcceptanceTest` 拿虚构合同把每个注册工具、MCP 工具、插件宿主服务问一遍，新工具自动进来。
+- **新写一处读文件内容的代码，先过这个判断**。`AiBlockedReadersTest` 只比对文字：源文件里出现那几个读取方法名，却没提到标记、也没登记理由，才会红。换别的方法读、同一个类里又加一处、判断写了但不在读取那条路上、只发名字不读内容，它都看不见，靠人看。`AiBlockedFileAcceptanceTest` 拿虚构合同把每个注册工具、MCP 工具、插件宿主服务问一遍，新工具自动进来。
 - 工具结果的统一出口（`ToolRegistry.execute`）遮掉被标记文件的名字；`source="plugin-ui"` 是律师自己的面板，不遮。
 - 副本、比对稿、转换件、打包件用 `inheritAiBlock` 跟着原件走；向量索引、知识检索、标签、记忆条目按来源文件过滤。
 - **旧对话**：设标记以前读到的工具结果，发给模型时换成「原件内容已移除」，库里不改，改回后照旧；助手自己写过的正文和律师打的字不动。设标记后的第一轮发一次 `ai_blocked_earlier`。
