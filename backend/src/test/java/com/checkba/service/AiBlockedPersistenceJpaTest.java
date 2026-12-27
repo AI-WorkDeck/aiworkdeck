@@ -71,7 +71,7 @@ class AiBlockedPersistenceJpaTest {
         StorageServiceFactory factory = mock(StorageServiceFactory.class);
         when(factory.getStorageService()).thenReturn(storage);
         service = new ProjectFileService(files, mock(com.checkba.service.ai.ProjectRagService.class), factory,
-                mock(com.checkba.version.WorkSessionService.class), mock(UserService.class), null,
+                mock(com.checkba.version.WorkSessionService.class), mock(UserService.class), mock(com.checkba.service.quota.StageQuotaService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class), null);
         ProjectMemberService members = mock(ProjectMemberService.class);
         when(members.hasReadPermission(project, 9L)).thenReturn(true);
