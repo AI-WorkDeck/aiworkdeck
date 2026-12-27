@@ -176,7 +176,7 @@ public class FileReviewTools implements AgentToolComponent {
         Long userId = ctx != null ? ctx.userId() : PlatformAiUserScope.current();
         // 模型与记账 ID 在调用线程上取：工作线程没有工具上下文，取到的会是默认模型（dev-board#2280 的零留存判断）
         ChatLanguageModel model = chatModelFactory.getAuxChatModel(CALL_TIMEOUT);
-        String modelId = chatModelFactory.auxModelIdInEffect();
+        String modelId = chatModelFactory.modelIdOf(model);
         String guidance = guidanceFor(question) + answerLanguageLine();
 
         ExecutorService pool = Executors.newFixedThreadPool(PARALLEL, r -> {

@@ -6,7 +6,6 @@ import com.checkba.model.entity.Project;
 import com.checkba.service.ai.ConversationIssuanceService;
 import com.checkba.service.ai.memory.MemoryPipelineService;
 import com.checkba.service.assistant.AssistantChatPolicy;
-import com.checkba.service.telemetry.MatterClassifierService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -16,7 +15,6 @@ import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.*;
 
 /** 助理对话的工具面与收尾（dev-board#2588 S2）：专用工具只在助理对话里有，会改到案件的不在，交办必须指明案件。 */
@@ -280,16 +278,14 @@ class AssistantToolOfferingTest {
     }
 
     @Test
-    void anAssistantChatWritesNoProjectMemoryAndIsNotClassified() {
+    void anAssistantChatWritesNoProjectMemory() {
         for (String type : new String[]{Project.ASSISTANT, null}) {
             EvalCase c = chat("AGENT", null, null, type);
             c.persistedMessageCount = 1;
             c.memoryPipeline = mock(MemoryPipelineService.class);
-            c.matterClassifier = mock(MatterClassifierService.class);
             EvalHarness.run(c);
             int ordinary = type == null ? 1 : 0;
             verify(c.memoryPipeline, times(ordinary)).onConversationTurnCompleted(any(), any(), any(), any(), any(), any());
-            verify(c.matterClassifier, times(ordinary)).classifyAsync(any(), any(), anyBoolean(), any());
         }
     }
 }

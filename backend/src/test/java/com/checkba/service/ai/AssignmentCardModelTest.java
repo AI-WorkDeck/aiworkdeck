@@ -171,7 +171,7 @@ class AssignmentCardModelTest {
                 new RunLoopCompactor(context, new ContextCompressor(null, null, context)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class), new OfficePassStateStore());
+                new OfficePassStateStore());
         orchestrator.setInboxService(inbox);
     }
 

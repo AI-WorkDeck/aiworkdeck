@@ -48,24 +48,62 @@ test('没记上就保持原样并说明；处理中重复点击只算一次', as
   assert.equal(n, 1)
 })
 
+test('非管理员：能给同意，已给的同意是灰的、点了不发请求；开关与文档属性只能看，使用统计不显示', async () => {
+  const locked = new Function(`return function () ${method('consentLocked()')}`)()
+  for (const [at, isAdminUser, shared, expected] of [['', false, true, []], ['2026-12-23T08:00:00Z', false, true, null], ['2026-12-23T08:00:00Z', false, false, []], ['2026-12-23T08:00:00Z', true, true, []]]) {
+    const calls = []
+    const p = pane(at, { accept: async () => { calls.push('POST'); return { consentAt: 'x' } }, withdraw: async () => { calls.push('DELETE'); return { consentAt: '' } } })
+    p.vm.isAdminUser = isAdminUser
+    p.vm.crossBorderConsentShared = shared
+    Object.defineProperty(p.vm, 'consentLocked', { get() { return locked.call(this) } })
+    await p.toggle()
+    assert.deepEqual(calls, expected === null ? [] : [at ? 'DELETE' : 'POST'])
+    assert.deepEqual(p.toasts, [])
+  }
+  assert.match(admin, /class="consent-check" :class="\{ 'is-locked': consentLocked \}" :aria-disabled="consentLocked \? 'true' : 'false'"/)
+  assert.equal(admin.split(':disabled="telemetryBusy || !isAdminUser"').length, 3)
+  assert.match(admin, /<DocGeneratorSetting :disabled="!isAdminUser" \/>/)
+  assert.match(read('components/settings/DocGeneratorSetting.vue'), /:disabled="docGeneratorBusy \|\| disabled"/)
+  assert.match(admin, /<SettingsSection v-if="isAdminUser" :title="\$t\('admin\.localStatsTitle'\)"/)
+  let asked = 0
+  const load = new Function('getTelemetrySummary', `return async function () ${method('async loadTelemetrySummary()')}`)(async () => { asked++; return { code: 0 } })
+  await load.call({ isAdminUser: false, telemetryDays: 30 })
+  assert.equal(asked, 0)
+  await load.call({ isAdminUser: true, telemetryDays: 30 })
+  assert.equal(asked, 1)
+})
+
+test('灰掉的同意框下写明撤回找管理员：只给服务器上的非管理员看，20 个语种都有', async () => {
+  const line = /<text v-if="([^"]+)" class="consent-meta">\{\{ \$t\('platform\.consentWithdrawByAdmin'\) \}\}<\/text>/.exec(admin)
+  assert.ok(line)
+  const locked = new Function(`return function () ${method('consentLocked()')}`)()
+  const shown = (vm) => new Function('consentLocked', 'isDesktop', `return ${line[1]}`)(locked.call(vm), vm.isDesktop)
+  assert.equal(shown({ crossBorderConsented: true, crossBorderConsentShared: true, isAdminUser: false, isDesktop: false }), true)
+  assert.equal(shown({ crossBorderConsented: true, crossBorderConsentShared: false, isAdminUser: false, isDesktop: false }), false, '自己那份自己撤')
+  assert.equal(shown({ crossBorderConsented: false, crossBorderConsentShared: true, isAdminUser: false, isDesktop: false }), false, '还没同意时没有可撤回的')
+  assert.equal(shown({ crossBorderConsented: true, crossBorderConsentShared: true, isAdminUser: true, isDesktop: false }), false)
+  for (const isAdminUser of [true, false]) assert.equal(shown({ crossBorderConsented: true, crossBorderConsentShared: true, isAdminUser, isDesktop: true }), false)
+  const texts = new Set()
+  for (const d of readdirSync(new URL('../../src/locales/', import.meta.url)).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))) texts.add((await import(`../../src/locales/${d}/platform.js`)).default.consentWithdrawByAdmin || '')
+  assert.equal(texts.size, 20)
+  assert.ok(!texts.has(''))
+  assert.ok(texts.has('这台服务器由管理员统一管理，撤回请联系管理员。'))
+  assert.ok(texts.has('This server is managed by an administrator. To withdraw consent, contact them.'))
+})
+
 test('国内站用已发布的国内文案；没有同意时写明平台 AI 已停用', () => {
   const box = admin.slice(admin.indexOf("admin.consentTitle'"), admin.indexOf('admin.consentPrivacyLink'))
   for (const key of ['crossBorderNoticeBodyDomestic', 'crossBorderLabelDomestic', 'admin.consentMissing']) assert.ok(box.includes(key), key)
   assert.ok(admin.includes("isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic'"))
 })
 
-test('切换官方通道缺同意时说出页面名并打开那一页；20 个语种都带页面名', async () => {
-  const seen = []
-  const vm = { crossBorderApplies: true, crossBorderConsented: false, $t: (k, p) => (p ? `${k}:${p.page}` : k), onNavTap: n => seen.push(n.key) }
-  await new Function('uni', `return async function () ${method('async switchToOfficialChannel()')}`)({ showToast: o => seen.push(o.title) }).call(vm)
-  assert.deepEqual(seen, ['admin.switchNeedsConsent:admin.navTelemetry', 'telemetry'])
+test('切换官方通道不再要求先同意，直接保存；没同意的后果写在设置页，20 个语种都有', async () => {
+  const vm = { form: { ai: { activeProvider: 'OLLAMA' } }, crossBorderConsentAt: '', async handleSave() { return true } }
+  await new Function(`return async function () ${method('async switchToOfficialChannel()')}`)().call(vm)
+  assert.equal(vm.form.ai.activeProvider, 'AWD_CLOUD')
   const dirs = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
   assert.equal(dirs.length, 20)
-  for (const d of dirs) {
-    const words = (await import(`../../src/locales/${d}/admin.js`)).default
-    assert.match(words.switchNeedsConsent, /\{page\}/, d)
-    assert.ok(words.consentMissing, d)
-  }
+  for (const d of dirs) assert.ok((await import(`../../src/locales/${d}/admin.js`)).default.consentMissing, d)
 })
 
 test('发送前就被同意闸拦下时出同意卡，不是笼统的报错；别的功能由工作台弹同意框', () => {
@@ -92,7 +130,7 @@ test('别处改了同意，设置页跟着变；读得慢的旧响应不盖掉�
   for (const name of ['loadConfig', 'loadConsent']) {
     let answer
     const slow = () => new Promise(r => { answer = r })
-    const vm = { form: { ai: {} }, crossBorderConsentAt: 'old', $t: k => k }
+    const vm = { form: { ai: {} }, crossBorderConsentAt: 'old', $t: k => k, loadCloudConsent() {} }
     const load = new Function('getAdminConfig', 'getCrossBorderConsent', 'uni', `return async function () ${method(`async ${name}()`)}`)(slow, slow, { showToast() {} })
     const reply = { ai: { crossBorderConsentAt: 'old' }, consentAt: 'old' }
     const late = load.call(vm)
@@ -102,6 +140,18 @@ test('别处改了同意，设置页跟着变；读得慢的旧响应不盖掉�
     const next = load.call(vm); answer(reply); await next
     assert.equal(vm.crossBorderConsentAt, 'old', name + '：没有新动作时照常更新')
   }
+  // 是不是整台服务器共用的那份，读的时候和改的时候都记下
+  const vm = { loadCloudConsent() {} }
+  const load = new Function('getCrossBorderConsent', `return async function () ${method('async loadConsent()')}`)(async () => ({ consentAt: 'x', shared: true }))
+  await load.call(vm)
+  assert.equal(vm.crossBorderConsentShared, true)
+  const from = admin.indexOf('this._onConsentChanged = (at, shared) => {')
+  new Function(`${admin.slice(from, admin.indexOf('\n    }', from) + 6)}; this._onConsentChanged('y', false)`).call(vm)
+  assert.equal(vm.crossBorderConsentShared, false)
+  const sent = []
+  await new Function('request', 'uni', `${api.slice(api.indexOf('async function changeCrossBorderConsent'), api.indexOf('export function acceptCrossBorderConsent'))}; return changeCrossBorderConsent('POST')`)(
+    async () => ({ consentAt: 'z', shared: true }), { $emit: (...a) => sent.push(a) })
+  assert.deepEqual(sent, [['awd:consent-changed', 'z', true]])
 })
 
 test('自备 Key 的人用听写被拦时也弹同意框', () => {

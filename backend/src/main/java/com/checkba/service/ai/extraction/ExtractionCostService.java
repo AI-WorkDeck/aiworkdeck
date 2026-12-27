@@ -12,6 +12,9 @@ import com.checkba.service.ai.IntlPlatformPrices;
 import com.checkba.service.ai.ModelPriceDisplayService;
 import com.checkba.service.ai.PlatformModelCatalog;
 import com.checkba.service.ai.TokenUsageService;
+import com.checkba.util.LogSafe;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -29,6 +32,8 @@ import java.util.List;
  */
 @Service
 public class ExtractionCostService {
+
+    private static final Logger log = LoggerFactory.getLogger(ExtractionCostService.class);
 
     /** 每次窗口调用的固定开销（系统提示 + 问题）与每列的输出估计（token）。 */
     static final int PROMPT_OVERHEAD_TOKENS = 1_400;
@@ -74,7 +79,7 @@ public class ExtractionCostService {
     }
 
     /**
-     * 单价（美元 / 百万 token）：平台通道用模型列表上显示的同一组数（没有批准主机的模型即公开标价，dev-board#2835），
+     * 单价（美元 / 百万 token；国内平台不走这里，见 {@link #domesticEstimateCents}）：平台通道用模型列表上显示的同一组数（没有批准主机的模型即公开标价，dev-board#2835），
      * 否则用内置白名单。拿不到返回 null。
      */
     double[] pricePerMillion(String modelId, int promptTokens) {
@@ -100,12 +105,39 @@ public class ExtractionCostService {
         return new double[]{t.inputPricePerM(), t.outputPricePerM()};
     }
 
-    /** 预估金额（钱包币种的分）；单价未知时为 null。 */
+    /**
+     * 预估金额（钱包币种的分）；单价未知时为 null（界面要说「无法估算」，不能当作 0 或很便宜）。
+     * 国内平台的目录价本来就是人民币，只乘加价、不再乘汇率（dev-board#2837）；{@link #settledCents} 汇总的
+     * token_usage.cost 是美元，那边照旧乘全系数。
+     */
     public BigDecimal estimateCents(String modelId, long tokensIn, long tokensOut, int typicalPromptTokens, Rate rate) {
+        if (domesticPlatform()) return domesticEstimateCents(modelId, tokensIn, tokensOut, rate);
         double[] p = pricePerMillion(modelId, typicalPromptTokens);
         if (p == null) return null;
         double usd = tokensIn / 1e6 * p[0] + tokensOut / 1e6 * p[1];
         return BigDecimal.valueOf(usd * 100 * rate.factor()).setScale(4, RoundingMode.HALF_UP);
+    }
+
+    /** 走国内平台通道：价格只认平台目录（人民币），见 {@link #estimateCents}。 */
+    public boolean domesticPlatform() {
+        return catalog != null && tokenUsageService != null && tokenUsageService.isPlatformChannel() && !catalog.international();
+    }
+
+    /** 国内平台：只认目录里这个模型的价。目录读不到、没有它、或币种对不上都返回 null，不退回内置美元价。 */
+    private BigDecimal domesticEstimateCents(String modelId, long tokensIn, long tokensOut, Rate rate) {
+        try {
+            PlatformModelCatalog.Catalog c = catalog.current();
+            for (PlatformModelCatalog.Model m : c.models()) {
+                if (!m.id().equals(modelId)) continue;
+                if (!(m.inputPricePerMillion() > 0 || m.outputPricePerMillion() > 0)
+                        || !c.currency().equals(rate.currency())) return null;
+                double cny = tokensIn / 1e6 * m.inputPricePerMillion() + tokensOut / 1e6 * m.outputPricePerMillion();
+                return BigDecimal.valueOf(cny * 100 * c.marginMultiplier()).setScale(4, RoundingMode.HALF_UP);
+            }
+        } catch (Exception e) {
+            log.warn("cost estimate: the platform catalogue is unavailable: {}", LogSafe.why(e));
+        }
+        return null;
     }
 
     /** 运行结束这么久之后，不再等还没对上账的行（平台对账按累计差分摊，并发调用的部分行永远不会有单独的 cost）。 */

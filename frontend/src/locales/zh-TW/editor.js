@@ -1164,4 +1164,9 @@ export default {
   "noEditorHow": "如果從未裝過瀏覽器編輯器，請依下方安裝說明安裝，或下載桌面版來編輯文件；如果已經裝過，請重新整理本頁再試。",
   "noEditorDownload": "下載桌面版",
   "noEditorGuide": "安裝說明",
+  formatReadOnly: {
+    embedded: "這個檔案裡嵌入的檔案在這裡儲存會遺失，所以只能閱讀。要修改，請用 Word 或 Excel 開啟。",
+    macros: "這個檔案帶有巨集，在這裡只能閱讀，不能儲存。要修改，請用 Word、Excel 或 PowerPoint 開啟。",
+    other: "這種格式在這裡只能閱讀，不能儲存。要修改，請先用 Office 或 WPS 另存為 .docx、.xlsx 或 .pptx。",
+  },
 }

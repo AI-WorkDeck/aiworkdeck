@@ -639,6 +639,20 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(conversation, data("CHAT_HISTORY").path("conversationId").asText(), "without an id: the latest one");
     }
 
+    /** dev-board#2810: the phone has no place of its own for the note yet, so nothing of it is sent there, least of all inside the answer text. */
+    @Test
+    void theAmountNoteIsNotSentToThePhone() {
+        String conversation = send("req-1", null, "违约金多少？");
+        messages.upsertAssistantMessage(String.valueOf(assistant.getHomeProjectId()), alice, conversation, null,
+                "<final>违约金2,265元。</final>", null, null, "请核对");
+        states.mark(conversation, AgentRunStateService.RunStatus.FINISHED);
+        active.remove(conversation);
+        JsonNode history = data("CHAT_HISTORY", "conversationId", conversation);
+        assertEquals("assistant:违约金2,265元。", texts(history).get(1));
+        assertFalse(history.toString().contains("请核对"), "nowhere in what the phone gets");
+        assertTrue(messageRows.findAll().stream().noneMatch(m -> m.getContent().contains("请核对")));
+    }
+
     @Test
     void aStoppedAnswerIsAFieldNotAWordInTheText() {
         String marker = AgentOrchestrator.CANCEL_MARKERS.get(0);
