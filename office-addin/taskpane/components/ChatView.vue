@@ -131,6 +131,7 @@
                更要说——空白气泡配「已完成」是最伤人的一种失败。不走 msg.error
                是因为它不是执行失败，红字会误导用户以为文档没改成。 -->
           <div v-if="msg.notice" class="msg-notice">{{ msg.notice }}</div>
+          <div v-if="msg.amountNote" class="msg-notice">{{ msg.amountNote }}</div>
           <div v-if="msg.error" class="msg-error">{{ msg.error }}</div>
           <!-- 额度耗尽的充值入口（dev-board#198）：付费在官网账户页完成，浏览器打开 -->
           <button

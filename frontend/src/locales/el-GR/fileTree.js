@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Ιστορικό αρχείου",
   "revealInFinder": "Εμφάνιση στο Finder",
   "revealInExplorer": "Εμφάνιση στην Εξερεύνηση",
+  "revealInFileManager": "Εμφάνιση στη διαχείριση αρχείων",
   "sendFile": "Αποστολή…",
   "addToAiChat": "Προσθήκη στη συνομιλία AI",
   "delete": "Διαγραφή",
