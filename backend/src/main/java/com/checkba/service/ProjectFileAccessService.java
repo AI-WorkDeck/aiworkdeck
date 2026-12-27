@@ -143,7 +143,12 @@ public class ProjectFileAccessService {
     public static String aiRefusalOfTranscript(ProjectFileAccessService access, Long audioFileId) {
         if (audioFileId == null) return null;
         if (access == null) return noRecordNotice();
-        return access.files.findById(audioFileId).map(access::aiRefusal).orElse(null);
+        return access.transcriptRefusal(audioFileId);
+    }
+
+    /** On the bean itself: seen from outside, a proxied bean's own fields are empty. */
+    public String transcriptRefusal(Long audioFileId) {
+        return files.findById(audioFileId).map(this::aiRefusal).orElse(null);
     }
 
     /** Projects with a file that was kept from the AI at this time or later. */

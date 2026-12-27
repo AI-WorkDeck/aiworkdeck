@@ -222,7 +222,7 @@ class MeetingAutoInterviewServiceTest {
     void aRecordingKeptFromTheAiIsNotDraftedFrom() {
         enable(7L);
         var access = mock(com.checkba.service.ProjectFileAccessService.class);
-        when(access.aiRefusal(55L)).thenReturn("这份文件已设为不给 AI 看");
+        when(access.transcriptRefusal(55L)).thenReturn("这份文件已设为不给 AI 看");
         org.springframework.test.util.ReflectionTestUtils.setField(service, "fileAccess", access);
         MeetingRecording m = meeting(21, MeetingRecording.STATUS_TRANSCRIBED, MeetingRecording.AUTO_PENDING);
         m.setAudioFileId(55L);

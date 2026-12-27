@@ -164,5 +164,9 @@ class AiBlockedFileTest {
         assertNotNull(ProjectFileAccessService.aiRefusalOfTranscript(null, 1L));
         original.setAiBlocked(true);
         assertNotNull(ProjectFileAccessService.aiRefusalOfTranscript(access, 1L));
+        // the bean is a proxy, whose own fields are empty
+        var proxies = new org.springframework.aop.framework.ProxyFactory(access);
+        proxies.setProxyTargetClass(true);
+        assertNotNull(ProjectFileAccessService.aiRefusalOfTranscript((ProjectFileAccessService) proxies.getProxy(), 1L));
     }
 }

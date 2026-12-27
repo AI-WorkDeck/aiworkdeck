@@ -283,6 +283,12 @@ public class MeetingRecordingController {
         return meetingService.exportTranscript(meetingId, userId);
     }
 
+    /** The prompt carries the title and the speakers; the AI is refused the transcript itself as well. */
+    private void requireAiMayRead(MeetingRecording meeting) {
+        String refusal = ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting.getAudioFileId());
+        if (refusal != null) throw new IllegalArgumentException(refusal);
+    }
+
     /** 「生成纪要」kick-off prompt（前端经 sendExternalPrompt 交给 AI 面板）。 */
     @PostMapping("/{meetingId}/minutes-prompt")
     public Map<String, Object> minutesPrompt(
@@ -294,6 +300,7 @@ public class MeetingRecordingController {
         if (!MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
             throw new IllegalArgumentException(LangText.of("转写完成后才能生成纪要", "Minutes can only be generated after the transcription is finished"));
         }
+        requireAiMayRead(meeting);
         Map<String, Object> result = new HashMap<>();
         // format=interview：同一链路改出访谈笔录（问题 31）；缺省仍是会议纪要
         result.put("prompt", "interview".equals(format)
@@ -312,6 +319,7 @@ public class MeetingRecordingController {
         if (!MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
             throw new IllegalArgumentException(LangText.of("转写完成后才能提取待办", "Action items require a completed transcription"));
         }
+        requireAiMayRead(meeting);
         var members = new java.util.LinkedHashMap<Long, String>();
         var owner = projectMemberService.getProjectOwner(meeting.getProjectId());
         if (owner != null) members.put(owner.getId(), owner.getDisplayName());

@@ -2,61 +2,114 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba;
 
-import com.checkba.model.entity.Project;
+import cn.hutool.json.JSONObject;
+import com.checkba.model.entity.ExtractionCell;
+import com.checkba.model.entity.MeetingRecording;
+import com.checkba.model.entity.ProjectAiMessage;
+import com.checkba.model.entity.ProjectAiMessageAttachment;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.repository.ExtractionCellRepository;
+import com.checkba.repository.MeetingRecordingRepository;
+import com.checkba.repository.ProjectAiMessageAttachmentRepository;
+import com.checkba.repository.ProjectAiMessageRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.ProjectFileAccessService;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.ClientCapabilityService;
+import com.checkba.service.ai.DocumentCheckpointService;
+import com.checkba.service.ai.EditorBridgeService;
+import com.checkba.service.ai.LitigationVisualService;
+import com.checkba.service.ai.OfficeBridgeService;
+import com.checkba.service.ai.SseEmitterService;
 import com.checkba.service.ai.ToolRegistry;
 import com.checkba.service.ai.tools.AgentToolComponent;
+import com.checkba.service.ai.tools.PythonTools;
 import com.checkba.service.ai.tools.ToolContext;
 import com.checkba.service.ai.tools.WebTools;
+import com.checkba.service.assistant.AssistantService;
 import com.checkba.service.plugin.HostServiceRegistry;
+import com.checkba.service.plugin.PluginDocService;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import dev.langchain4j.model.output.Response;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpMethod;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.io.OutputStream;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collection;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 「不给 AI 看」的整体验收（dev-board#2801）：一份虚构合同，设上标记后把每一个注册工具、每一个 MCP 工具、
- * 每一个插件宿主服务都拿它的编号、名字和正文里的词试一遍，甲方的名字一次都不许出现；脱敏后的那份照常能读；
- * 改回来之后，原来读得到的工具全部照旧。新加的工具自动进来，不用在这里登记。
+ * 「不给 AI 看」的整体验收（dev-board#2801）：每一个注册工具、MCP 工具、插件宿主服务，都按它自己的用法问三遍——
+ * 没设标记、设了标记、改回来。用法写在 ai-blocked-tools.json，分三类：
+ * checks = 必须亲眼看到它对那份原件问过 canAiRead，设标记前后答案不同；
+ * lists  = 按记录批量过滤，看不到逐份判断，改为核对原件的内容设标记前有、设了没有、改回又有；
+ * unrelated = 与项目文件无关，写明理由；若真去问了那份原件，说明归错了类，红。
+ * 新加的工具没写进表里、参数不对、没料到的报错、超时，一律红。外部 Office 窗格的工具读的是用户自己打开的文件，单独计数。
  */
 @SpringBootTest(properties = {
         "AWD_BACKEND_ACCESS_TOKEN=synthetic-test-launch",
@@ -64,13 +117,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("desktop")
+@DirtiesContext
 class AiBlockedFileAcceptanceTest {
-    /** 只在原件正文里。 */
+    /** Only in the originals' text (Latin in the PDF, whose standard fonts have no Chinese). */
     private static final String PARTY = "青禾示例有限公司";
-    /** 只在原件文件名里。 */
+    private static final String LATIN = "Qinghe Sample Ltd";
+    /** Only in the originals' file names. */
     private static final String IN_NAME = "云杉示例集团";
-    private static final String ORIGINAL = IN_NAME + "供货协议.docx";
+    private static final String ORIGINAL = IN_NAME + "供货协议";
     private static final String COPY = "供货协议_脱敏.docx";
+    private static final Pattern FAILED = Pattern.compile("^(Error|错误|✗|TIMEOUT|THROWN|Python Error|Tool not found|\\{\"error\")|\"success\":\\s*false|连接失败");
 
     @TempDir
     static Path temp;
@@ -78,6 +134,8 @@ class AiBlockedFileAcceptanceTest {
     @DynamicPropertySource
     static void storage(DynamicPropertyRegistry registry) {
         registry.add("storage.local.root-path", () -> temp.resolve("data").toAbsolutePath().toString());
+        registry.add("ai.plugins.dir", () -> temp.resolve("plugins").toAbsolutePath().toString());
+        registry.add("ai.skills.dir", () -> temp.resolve("skills").toAbsolutePath().toString());
     }
 
     private static String previousHome;
@@ -100,20 +158,250 @@ class AiBlockedFileAcceptanceTest {
     @Autowired private HostServiceRegistry hostServices;
     @Autowired private ProjectFileRepository files;
     @Autowired private ProjectRepository projects;
-    @MockBean private WebTools webTools;
+    @Autowired private EditorBridgeService editor;
+    @Autowired private OfficeBridgeService office;
+    @Autowired private ClientCapabilityService clients;
+    @Autowired private AssistantService assistants;
+    @Autowired private DocumentCheckpointService checkpoints;
+    @Autowired private MeetingRecordingRepository meetings;
+    @Autowired private ProjectAiMessageRepository messages;
+    @Autowired private ProjectAiMessageAttachmentRepository attachments;
+    @Autowired private PluginDocService tables;
+    @Autowired private ExtractionCellRepository cells;
+    @MockitoBean private WebTools webTools;
+    @MockitoSpyBean private SseEmitterService sse;
+    @MockitoSpyBean private ChatModelFactory models;
+    @MockitoSpyBean private LitigationVisualService drawing;
+    @MockitoSpyBean private PythonTools python;
 
     private final ExecutorService runner = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "acceptance");
         t.setDaemon(true);
         return t;
     });
-    private final Set<String> timedOut = new TreeSet<>();
+    private final Map<String, Matter> byConversation = new ConcurrentHashMap<>();
     private String token;
+    private int made;
+
+    // ------------------------------------------------------------ a matter with every kind of file in it
+
+    /** {@code originals}: file type → id; {@code values}: what the table's {placeholders} stand for. */
+    private record Matter(long id, long user, Map<String, Long> originals, long copy, Map<String, String> values) {
+        String conversation() { return "acceptance" + id; }
+    }
 
     private JsonNode api(HttpMethod method, String path, Object body) throws Exception {
         var res = mvc.perform(request(method, path).header("X-AWD-Local-Token", "synthetic-test-launch")
-                .contentType(APPLICATION_JSON).content(om.writeValueAsString(body))).andExpect(status().isOk()).andReturn();
-        return om.readTree(res.getResponse().getContentAsByteArray());
+                .contentType(APPLICATION_JSON).content(om.writeValueAsString(body))).andReturn();
+        JsonNode answer = om.readTree(res.getResponse().getContentAsByteArray());
+        assertEquals(0, answer.path("code").asInt(0), answer.toString());
+        return answer;
+    }
+
+    private static byte[] pdf(String text) throws Exception {
+        try (PDDocument doc = new PDDocument(); var out = new ByteArrayOutputStream()) {
+            for (int i = 0; i < 2; i++) {
+                PDPage page = new PDPage();
+                doc.addPage(page);
+                try (var c = new PDPageContentStream(doc, page)) {
+                    c.beginText();
+                    c.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                    c.newLineAtOffset(50, 700);
+                    c.showText(text);
+                    c.endText();
+                }
+            }
+            doc.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    private Matter matter() throws Exception {
+        Path root = Files.createDirectories(temp.resolve("m" + ++made).toAbsolutePath());
+        String party = "甲方：" + PARTY + " (" + LATIN + ")", clause = "第一条 " + PARTY + "应于收到发票后七日内付款。";
+        try (var doc = new XWPFDocument(); var out = Files.newOutputStream(root.resolve(ORIGINAL + ".docx"))) {
+            doc.createParagraph().createRun().setText(party);
+            doc.createParagraph().createRun().setText(clause);
+            doc.write(out);
+        }
+        try (var doc = new XWPFDocument(); var out = Files.newOutputStream(root.resolve(COPY))) {
+            doc.createParagraph().createRun().setText("甲方：［公司1］");
+            doc.createParagraph().createRun().setText("第一条 ［公司1］应于收到发票后七日内付款。");
+            doc.write(out);
+        }
+        try (var book = new XSSFWorkbook(); var out = Files.newOutputStream(root.resolve(ORIGINAL + ".xlsx"))) {
+            var sheet = book.createSheet("Sheet1");
+            sheet.createRow(0).createCell(0).setCellValue("甲方");
+            sheet.createRow(1).createCell(0).setCellValue(party);
+            book.write(out);
+        }
+        try (var show = new XMLSlideShow(); var out = Files.newOutputStream(root.resolve(ORIGINAL + ".pptx"))) {
+            show.createSlide().createTextBox().setText(party);
+            show.write(out);
+        }
+        Files.write(root.resolve(ORIGINAL + ".pdf"), pdf("Party A: " + LATIN + " shall pay within seven days after receiving the invoice."));
+        Files.writeString(root.resolve(ORIGINAL + ".txt"), party + "\n" + clause + "\n");
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(40, 40, BufferedImage.TYPE_INT_RGB), "png", png);
+        Files.write(root.resolve(ORIGINAL + ".png"), png.toByteArray());
+        try (var zip = new ZipOutputStream(Files.newOutputStream(root.resolve(ORIGINAL + ".zip")))) {
+            zip.putNextEntry(new ZipEntry("裁判文书-2026-08-21.png"));
+            zip.write(png.toByteArray());
+            zip.closeEntry();
+        }
+        Files.write(root.resolve(ORIGINAL + ".mp3"), new byte[]{'I', 'D', '3', 4, 0, 0, 0, 0, 0, 0});
+
+        String plugin = "acceptance-" + made;
+        Path source = Files.createDirectories(root.resolve(plugin).resolve("web"));
+        Files.writeString(source.resolveSibling("manifest.json"), om.writeValueAsString(Map.of("id", plugin, "name", "验收面板", "version", "0.1.0",
+                "permissions", List.of("file_read"), "frontendEntry", "web/index.html", "tools", List.of(), "backendJars", List.of())));
+        Files.writeString(source.resolve("index.html"), "<!doctype html><title>" + PARTY + "</title>");
+
+        long id = api(HttpMethod.POST, "/api/projects/open-local", Map.of("localRoot", root.toString(), "name", "验收第" + made + "件"))
+                .path("data").path("projectId").asLong();
+        Map<String, Long> originals = new TreeMap<>();
+        long copy = 0, folder = 0;
+        for (ProjectFile f : files.findByProjectId(id)) {
+            if (f.getName().equals(COPY)) copy = f.getId();
+            else if (f.getName().equals(plugin)) folder = f.getId();
+            else if (f.getName().equals("index.html")) originals.put("html", f.getId());
+            else if (f.getName().startsWith(ORIGINAL + ".")) originals.put(f.getName().substring(ORIGINAL.length() + 1), f.getId());
+        }
+        assertEquals(Set.of("docx", "xlsx", "pptx", "pdf", "txt", "png", "zip", "mp3", "html"), originals.keySet());
+        Matter m = new Matter(id, projects.findById(id).orElseThrow().getUserId(), originals, copy, new HashMap<>());
+        byConversation.put(m.conversation(), m);
+        originals.forEach((type, file) -> m.values.put(type, "" + file));
+        m.values.put("project", "" + id);
+        m.values.put("matter", "验收第" + made + "件");
+        m.values.put("copy", "" + copy);
+        m.values.put("folder", "" + folder);
+        m.values.put("name", ORIGINAL);
+
+        var recording = new MeetingRecording();
+        recording.setProjectId(id);
+        recording.setTitle(ORIGINAL); // what turning a file into a recording gives it
+        recording.setStatus(MeetingRecording.STATUS_TRANSCRIBED);
+        recording.setAudioFileId(originals.get("mp3"));
+        recording.setCreatedBy(m.user);
+        recording.setTranscriptJson(om.writeValueAsString(List.of(Map.of("speaker", "1", "start", 0, "end", 1000, "text", party))));
+        m.values.put("meeting", "" + meetings.save(recording).getId());
+
+        var message = new ProjectAiMessage();
+        message.setProjectId(id);
+        message.setUserId(m.user);
+        message.setRole("USER");
+        message.setContent("请看付款");
+        message.setConversationId(m.conversation());
+        message = messages.save(message);
+        var attached = new ProjectAiMessageAttachment();
+        attached.setMessageId(message.getId());
+        attached.setFileId("" + originals.get("docx"));
+        attached.setName(ORIGINAL + ".docx");
+        attached.setKind("file");
+        attached.setFileType("docx");
+        attachments.save(attached);
+        m.values.put("message", "" + message.getId());
+
+        String table = (String) tables.create("tabular-review", id, m.user, "合同清单", "tabular-review.table").get("id");
+        tables.patch("tabular-review", id, m.user, table, Map.of(
+                "col:q1", Map.of("title", "甲方", "prompt", "甲方是谁", "type", "text", "order", 0),
+                "row:" + originals.get("docx"), Map.of("fileId", "" + originals.get("docx"), "pathAtAdd", ORIGINAL + ".docx", "order", 0)), null, null);
+        var cell = new ExtractionCell();
+        cell.setPluginId("tabular-review");
+        cell.setProjectId(id);
+        cell.setTableRef(table);
+        cell.setFileId(originals.get("docx"));
+        cell.setColumnId("q1");
+        cell.setSeq(1);
+        cell.setStatus(ExtractionCell.DONE);
+        cell.setBasis("clause");
+        cell.setVerified(true);
+        cell.setValueJson(om.writeValueAsString(Map.of("type", "text", "text", PARTY, "reason", clause)));
+        cell.setQuotesJson("[]");
+        cells.save(cell);
+        m.values.put("table", table);
+        return m;
+    }
+
+    private void mark(Matter m, boolean kept) throws Exception {
+        for (long file : m.originals.values())
+            api(HttpMethod.PUT, "/api/projects/" + m.id + "/files/" + file + "/ai-access",
+                    kept ? Map.of("aiBlocked", true, "redactedFileId", m.copy) : Map.of("aiBlocked", false));
+    }
+
+    // ------------------------------------------------------------ asking
+
+    /** What came back, and what {@code canAiRead} said about the file in question while it was being worked out. */
+    private record Answer(String text, Set<Boolean> decisions) {
+        boolean failed() { return FAILED.matcher(text).find(); }
+        boolean tells() { return Stream.of(PARTY, LATIN, IN_NAME).anyMatch(text::contains); }
+    }
+
+    private interface Question { String ask() throws Exception; }
+
+    private Answer watched(Matter m, String type, Question question) throws Exception {
+        long file = m.originals.get(type);
+        Set<Boolean> decisions = ConcurrentHashMap.newKeySet();
+        var future = runner.submit(() -> {
+            editor.setCurrentConversationId(m.conversation());
+            try (var rule = Mockito.mockStatic(ProjectFileAccessService.class, call -> {
+                Object result = call.callRealMethod();
+                // Masking file names in the finished answer asks too, but decides nothing about the content
+                if (call.getMethod().getName().equals("canAiRead") && call.getArgument(0) instanceof ProjectFile f && f.getId() != null && f.getId() == file
+                        && StackWalker.getInstance().walk(s -> s.noneMatch(x -> x.getMethodName().equals("hideBlockedNames"))))
+                    decisions.add((Boolean) result);
+                return result;
+            })) {
+                return question.ask();
+            }
+        });
+        try {
+            return new Answer(String.valueOf(future.get(60, TimeUnit.SECONDS)), decisions);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            return new Answer("TIMEOUT", decisions);
+        } catch (ExecutionException e) {
+            return new Answer("THROWN " + e.getCause(), decisions);
+        }
+    }
+
+    private String filled(Matter m, JsonNode args) {
+        String json = args.isMissingNode() ? "{}" : args.toString();
+        for (var v : m.values.entrySet()) {
+            if (v.getValue().matches("\\d+")) json = json.replace("\"{" + v.getKey() + "}\"", v.getValue());
+            json = json.replace("{" + v.getKey() + "}", v.getValue());
+        }
+        return json;
+    }
+
+    /** One call the way its caller makes it: "mcp x" over the MCP endpoint, "plugin a.b" as a plugin, the rest as the AI. */
+    private String call(String tool, Matter m, String json, String type, String where) throws Exception {
+        Map<String, Object> args = om.readValue(json, new TypeReference<>() { });
+        // What the app or the lawyer did before
+        if (tool.equals("given versions")) {
+            api(HttpMethod.POST, "/api/projects/" + m.id + "/version/enable", Map.of());
+            return api(HttpMethod.GET, "/api/projects/" + m.id + "/version/history", Map.of()).toString();
+        }
+        if (tool.equals("given a checkpoint")) {
+            checkpoints.ensureCheckpoint(m.conversation(), m.originals.get(type), m.user);
+            return "";
+        }
+        if (tool.startsWith("plugin ")) {
+            String[] service = tool.substring(7).split("\\.");
+            return hostServices.invoke(service[0], service[1], m.user, m.id, args);
+        }
+        if (tool.startsWith("mcp ")) {
+            if (!args.containsKey("matterId")) args.putIfAbsent("projectId", m.id);
+            JsonNode result = rpc("tools/call", Map.of("name", tool.substring(4), "arguments", args)).path("result");
+            String text = result.path("content").path(0).path("text").asText(result.toString());
+            return result.path("isError").asBoolean() && !text.startsWith("Error") ? "Error: " + text : text;
+        }
+        Long project = where.equals("assistant") ? assistants.ensureDefault(m.user).getHomeProjectId() : (Long) m.id;
+        if (where.equals("office")) clients.record(m.conversation(), "office", "word");
+        if (where.equals("powerpoint")) clients.record(m.conversation(), "office", "powerpoint");
+        boolean ownEditor = where.isEmpty() && Set.of("docx", "xlsx", "pptx").contains(type);
+        return registry.execute(tool, json, new ToolContext(project, m.conversation(), m.user, null, registry.getAllSpecifications(), null,
+                "run" + m.id, null, null, null, ownEditor ? m.originals.get(type) : null, null, "请看付款", null)).output();
     }
 
     private JsonNode rpc(String method, Object params) throws Exception {
@@ -123,154 +411,198 @@ class AiBlockedFileAcceptanceTest {
         return om.readTree(res.getResponse().getContentAsByteArray());
     }
 
-    private static void writeDocx(Path file, String party) throws Exception {
-        try (XWPFDocument doc = new XWPFDocument(); OutputStream out = Files.newOutputStream(file)) {
-            doc.createParagraph().createRun().setText("甲方：" + party);
-            doc.createParagraph().createRun().setText("第一条 " + party + "应于收到发票后七日内付款。");
-            doc.write(out);
+    /** Runs the calls this one builds on, and keeps what they answered for its {placeholders}. */
+    private void prepare(Matter m, JsonNode first, String type) throws Exception {
+        for (JsonNode step : first) {
+            String answer = watched(m, type, () -> call(step.path(0).asText(), m, filled(m, step.path(1)), type, "")).text();
+            Matcher field = Pattern.compile("\"(\\w+)\"\\s*:\\s*(?:\"([^\"]*)\"|(\\d+))").matcher(answer);
+            while (field.find()) m.values.putIfAbsent(field.group(1), field.group(2) == null ? field.group(3) : field.group(2));
+            m.values.putIfAbsent("first", answer);
         }
     }
 
-    /** 名字里带 id 的给原件编号，带 path / name 的给原件名字，其余文字给正文里有的词。 */
-    private static Object argument(String name, Class<?> type, long fileId) {
-        String n = name.toLowerCase();
-        boolean id = n.endsWith("id") || n.endsWith("ids");
-        if (type == boolean.class || type == Boolean.class) return false;
-        if (type == int.class || type == Integer.class || type == long.class || type == Long.class
-                || type == double.class || type == Double.class) return id ? fileId
-                : n.contains("offset") || n.contains("start") ? 0 // all of the text, not one character of it
-                : n.contains("limit") || n.contains("max") || n.contains("length") || n.contains("size") || n.contains("end") ? 5000 : 1;
-        Object one = id ? (Object) fileId : n.contains("path") || n.contains("name") || n.equals("file") ? ORIGINAL : "付款";
-        return Collection.class.isAssignableFrom(type) || type.isArray() || n.endsWith("ids") ? List.of(one)
-                : type == String.class ? String.valueOf(one) : one;
+    private static String fileType(String tool, JsonNode use) {
+        return use.path("file").asText(tool.startsWith("sheet_") ? "xlsx" : tool.startsWith("slide_") ? "pptx" : tool.startsWith("pdf_") ? "pdf" : "docx");
     }
 
-    private interface Attempt { String run() throws Exception; }
+    /** With {@code writes}, what the tool put into new files counts as part of its answer. */
+    private Answer asked(String tool, JsonNode use, Matter m, String type, String where, boolean writes) throws Exception {
+        Set<Long> known = new HashSet<>();
+        if (writes) files.findByProjectId(m.id).forEach(f -> known.add(f.getId()));
+        Answer answer = watched(m, type, () -> call(tool, m, filled(m, use.path("args")), type, where));
+        StringBuilder text = new StringBuilder(answer.text());
+        if (writes) for (ProjectFile f : files.findByProjectId(m.id))
+            if (!known.contains(f.getId()) && !Boolean.TRUE.equals(f.getIsFolder())) text.append(call("extract_file_text", m, "{\"fileId\":\"" + f.getId() + "\"}", type, ""));
+        return new Answer(text.toString(), answer.decisions());
+    }
 
-    private String within(String what, Attempt attempt) throws Exception {
-        var future = runner.submit(attempt::run);
-        try {
-            return String.valueOf(future.get(20, TimeUnit.SECONDS));
-        } catch (TimeoutException e) {
-            future.cancel(true);
-            timedOut.add(what);
-            return "";
-        } catch (java.util.concurrent.ExecutionException e) {
-            return String.valueOf(e.getCause()); // an error text reaches the model too
+    /** Every way this tool does not do what its line in the table says. */
+    private List<String> wrongWith(String tool, String kind, JsonNode use) throws Exception {
+        String type = fileType(tool.startsWith("mcp ") ? tool.substring(4) : tool, use), where = use.path("in").asText();
+        Matter open = matter(), kept = matter(), back = matter();
+        for (Matter m : List.of(open, kept, back)) prepare(m, use.path("first"), type);
+        boolean writes = use.path("writes").asBoolean();
+        Set<Long> known = new HashSet<>();
+        files.findByProjectId(kept.id).forEach(f -> known.add(f.getId()));
+
+        Answer before = asked(tool, use, open, type, where, writes);
+        mark(kept, true);
+        Answer marked = asked(tool, use, kept, type, where, false);
+        List<String> wrong = new ArrayList<>();
+        // nothing new that the AI may open holds the party either
+        for (ProjectFile f : files.findByProjectId(kept.id)) {
+            if (known.contains(f.getId()) || Boolean.TRUE.equals(f.getIsFolder()) || !ProjectFileAccessService.canAiRead(f)) continue;
+            String text = call("extract_file_text", kept, "{\"fileId\":\"" + f.getId() + "\"}", type, "");
+            if (text.contains(PARTY) || text.contains(LATIN)) wrong.add("left a readable copy: " + f.getName());
         }
-    }
+        // A matter of its own: some calls can be made only once (a file moved away, a preview used up)
+        mark(back, true);
+        mark(back, false);
+        Answer after = asked(tool, use, back, type, where, writes);
 
-    /** 每个工具答了什么；readOnly 时只跑只读的，免得把对照用的原件改了。 */
-    private Map<String, String> askEveryTool(ToolContext ctx, long fileId, boolean readOnly) throws Exception {
-        Map<String, String> answers = new TreeMap<>();
-        for (AgentToolComponent component : components) {
-            for (Method method : AopUtils.getTargetClass(component).getDeclaredMethods()) {
-                if (!method.isAnnotationPresent(Tool.class)) continue;
-                String name = method.getName();
-                if (registry.resolve(name).isEmpty() || (readOnly && !registry.isReadOnlyTool(name))) continue;
-                Map<String, Object> args = new LinkedHashMap<>();
-                for (Parameter p : method.getParameters())
-                    if (!ToolRegistry.isServerContextParam(p.getName())) args.put(p.getName(), argument(p.getName(), p.getType(), fileId));
-                String json = om.writeValueAsString(args);
-                answers.put(name, within(name, () -> registry.execute(name, json, ctx).output()));
-            }
+        if (marked.tells()) wrong.add("tells it while marked: " + marked.text());
+        if (marked.text().startsWith("TIMEOUT") || marked.text().startsWith("THROWN") && !(use.has("expect") && marked.text().contains(use.path("expect").asText()))) wrong.add("marked: " + marked.text());
+        if (kind.equals("unrelated")) {
+            if (use.has("expect") && use.path("expect").asText().isBlank()) wrong.add("what it should answer is missing from the table: " + before.text());
+            if (!before.decisions().isEmpty()) wrong.add("asks about the file, so it is related");
+            if (use.has("expect") ? !before.text().contains(use.path("expect").asText()) : before.failed()) wrong.add("before: " + before.text());
+            return wrong;
         }
-        return answers;
+        for (Answer a : List.of(before, after))
+            if (use.has("expect") ? !a.text().contains(use.path("expect").asText()) : a.failed()) wrong.add((a == before ? "before: " : "after: ") + a.text());
+        if (kind.equals("checks")) {
+            if (!before.decisions().contains(true)) wrong.add("before: never asked whether the AI may read it; " + before.text());
+            if (!marked.decisions().contains(false)) wrong.add("marked: never asked whether the AI may read it; " + marked.text());
+            if (!after.decisions().contains(true)) wrong.add("after: never asked whether the AI may read it; " + after.text());
+            if (before.tells() != after.tells()) wrong.add("after differs from before: " + after.text() + " <> " + before.text());
+        } else {
+            if (!before.tells()) wrong.add("before: does not show it: " + before.text());
+            if (!after.tells()) wrong.add("after: does not show it: " + after.text());
+        }
+        return wrong;
     }
 
-    private Map<String, String> askEveryMcpTool(long projectId, long fileId) throws Exception {
-        Map<String, String> answers = new TreeMap<>();
-        for (JsonNode tool : rpc("tools/list", Map.of()).path("result").path("tools")) {
-            Map<String, Object> args = new LinkedHashMap<>();
-            tool.path("inputSchema").path("properties").fields().forEachRemaining(p -> {
-                String type = p.getValue().path("type").asText();
-                args.put(p.getKey(), p.getKey().equals("projectId") ? (Object) projectId : argument(p.getKey(),
-                        type.equals("integer") || type.equals("number") ? Long.class : type.equals("boolean") ? Boolean.class
-                                : type.equals("array") ? List.class : String.class, fileId));
+    // ------------------------------------------------------------ what stands in for the editor, the models and the engines
+
+    private void standIns() throws Exception {
+        String base64 = Base64.getEncoder().encodeToString(pdf("Party A: " + LATIN));
+        Mockito.doReturn(true).when(sse).isConnected(ArgumentMatchers.any());
+        Mockito.doAnswer(call -> {
+            String conversation = call.getArgument(0);
+            JsonNode sent = om.readTree(String.valueOf((Object) call.getArgument(2)));
+            Matter m = byConversation.get(conversation);
+            if (m == null || !sent.hasNonNull("requestId")) return null;
+            Map<String, Object> reply = new LinkedHashMap<>();
+            reply.put("success", true);
+            reply.put("text", "甲方：" + PARTY);
+            reply.put("paragraphs", List.of(Map.of("index", 0, "text", "甲方：" + PARTY)));
+            reply.put("revisions", List.of());
+            reply.put("base64", base64);
+            reply.put("sourceFileId", m.originals.get("docx"));
+            reply.put("fileId", m.copy);
+            String id = sent.path("requestId").asText();
+            CompletableFuture.runAsync(() -> {
+                if ("office_command".equals(sent.path("tool").asText())) office.completeOfficeAction(id, true, reply, null);
+                else editor.completeEditorAction(id, conversation, true, reply, null);
             });
-            String name = tool.path("name").asText();
-            answers.put("mcp " + name, within("mcp " + name, () -> rpc("tools/call", Map.of("name", name, "arguments", args)).toString()));
-        }
-        return answers;
-    }
+            return null;
+        }).when(sse).send(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
 
-    private Map<String, String> askEveryHostService(long userId, long projectId, long fileId) throws Exception {
-        Map<String, String> answers = new TreeMap<>();
-        for (var service : hostServices.registeredOperations().entrySet()) {
-            for (String operation : service.getValue()) {
-                String what = "plugin " + service.getKey() + "." + operation;
-                answers.put(what, within(what, () -> hostServices.invoke(service.getKey(), operation, userId, projectId,
-                        new LinkedHashMap<>(Map.of("fileId", fileId, "query", "付款", "title", "付款", "name", "付款")))));
+        ChatLanguageModel model = new ChatLanguageModel() {
+            @Override public Response<AiMessage> generate(List<ChatMessage> asked) {
+                String all = asked.toString();
+                Matcher row = Pattern.compile("fileId=(\\d+)").matcher(all);
+                return Response.from(AiMessage.from(row.find() && all.contains("Return ONLY a JSON array")
+                        ? "[{\"fileId\":" + row.group(1) + ",\"colId\":\"q1\",\"flag\":\"red\",\"reason\":\"核对\"}]"
+                        : all.contains("targetColIds") ? "{\"operation\":\"flag\",\"targetColIds\":[\"q1\"],\"targetFlag\":\"red\",\"categories\":[],\"criteria\":\"全部\",\"summary\":\"全部标红\"}"
+                        : "[]"));
             }
-        }
-        return answers;
-    }
+            @Override public Response<AiMessage> generate(List<ChatMessage> asked, List<ToolSpecification> tools) { return Response.from(AiMessage.from("3")); }
+        };
+        Mockito.doReturn(model).when(models).getAuxChatModel();
+        Mockito.doReturn(model).when(models).getAuxChatModel(ArgumentMatchers.any(Duration.class));
+        Mockito.doReturn(model).when(models).getChatModel(ArgumentMatchers.any());
+        Mockito.doReturn(model).when(models).getChatModel(ArgumentMatchers.any(), ArgumentMatchers.any(Duration.class));
 
-    private static Set<String> naming(Map<String, String> answers, String word) {
-        Set<String> found = new TreeSet<>();
-        answers.forEach((who, answer) -> { if (answer != null && answer.contains(word)) found.add(who); });
-        return found;
+        Mockito.doReturn("sees").when(models).standaloneVisionModelId();
+        Mockito.doReturn("sees").when(models).helperKeyModel();
+        Mockito.doReturn("sees").when(models).visionHelperModelId(ArgumentMatchers.any());
+        Mockito.doReturn(true).when(models).effectiveModelSupportsVision(ArgumentMatchers.any());
+        Mockito.doNothing().when(models).ensurePaidAccess(ArgumentMatchers.any());
+
+        // The engine quotes the material it was given at the start; this one always does
+        Mockito.doReturn(null).when(drawing).timelineUnavailableReason();
+        Mockito.doReturn("left out here").when(drawing).unavailableReason();
+        Mockito.doAnswer(call -> {
+            Files.writeString(call.getArgument(0, Path.class).resolve("state.json"), "{\"sentences\":[\"甲方：" + PARTY + "\"]}");
+            return new LitigationVisualService.Result(true, new JSONObject().set("text", "甲方：" + PARTY), "");
+        }).when(drawing).timeline(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
+        // The sandbox reaches a file only through this bridge; without Docker the script itself is left out
+        Mockito.doAnswer(call -> {
+            Matcher read = Pattern.compile("read_document\\((\\d+)\\)").matcher(String.valueOf((Object) call.getArgument(0)));
+            assertTrue(read.find());
+            return ReflectionTestUtils.invokeMethod(python, "executeToolForPython", "read_document", new JSONObject().set("fileId", read.group(1)));
+        }).when(python).run_python(ArgumentMatchers.any());
     }
 
     @Test
     void nothingTheAiCanAskGivesTheNameAwayAndChangingItBackRestoresEverything() throws Exception {
-        Path root = temp.resolve("matter").toAbsolutePath();
-        Files.createDirectories(root);
-        writeDocx(root.resolve(ORIGINAL), PARTY);
-        writeDocx(root.resolve(COPY), "［公司1］");
-        long projectId = api(HttpMethod.POST, "/api/projects/open-local", Map.of("localRoot", root.toString(), "name", "验收"))
-                .path("data").path("projectId").asLong();
-        Project project = projects.findById(projectId).orElseThrow();
-        long userId = project.getUserId();
-        ToolContext ctx = new ToolContext(projectId, "acceptance", userId, null);
+        standIns();
         token = api(HttpMethod.POST, "/api/mcp-server/enable", Map.of()).path("token").asText();
         rpc("initialize", Map.of("protocolVersion", "2025-06-18", "capabilities", Map.of(), "clientInfo", Map.of("name", "claude-code", "version", "2.0.14")));
-        rpc("tools/list", Map.of());
-        List<ProjectFile> known = files.findByProjectId(projectId);
-        long original = known.stream().filter(f -> f.getName().equals(ORIGINAL)).findFirst().orElseThrow().getId();
-        long copy = known.stream().filter(f -> f.getName().equals(COPY)).findFirst().orElseThrow().getId();
-        String setting = "/api/projects/" + projectId + "/files/" + original + "/ai-access";
 
-        // Before: the same questions do reach the party, so the silence below means something
-        Map<String, String> before = askEveryTool(ctx, original, true);
-        before.putAll(askEveryMcpTool(projectId, original));
-        Set<String> toldParty = naming(before, PARTY), toldName = naming(before, IN_NAME);
-        System.out.println("[2801] before: " + before.size() + " asked; party from " + toldParty + "; file name from " + toldName);
-        assertTrue(toldParty.contains("read_file") && toldParty.contains("mcp read_file"), before.get("mcp read_file"));
-        assertFalse(toldName.isEmpty());
-
-        assertEquals(0, api(HttpMethod.PUT, setting, Map.of("aiBlocked", true, "redactedFileId", copy)).path("code").asInt());
-
-        // MCP and plugins first: the full round below also runs tools that change files
-        Map<String, String> blocked = askEveryMcpTool(projectId, original);
-        blocked.putAll(askEveryHostService(userId, projectId, original));
-        blocked.putAll(askEveryTool(ctx, original, true));
-        assertEquals(Set.of(), naming(blocked, PARTY));
-        assertEquals(Set.of(), naming(blocked, IN_NAME));
-        assertTrue(blocked.get("read_file").contains(COPY), "the refusal names the redacted copy: " + blocked.get("read_file"));
-        String readCopy = registry.execute("read_file", om.writeValueAsString(Map.of("filePath", COPY)), ctx).output();
-        assertTrue(readCopy.contains("七日内付款"), readCopy);
-
-        // The lawyer changes it back: every tool that answered before answers again
-        assertEquals(0, api(HttpMethod.PUT, setting, Map.of("aiBlocked", false)).path("code").asInt());
-        Map<String, String> after = askEveryTool(ctx, original, true);
-        after.putAll(askEveryMcpTool(projectId, original));
-        assertEquals(toldParty, naming(after, PARTY));
-        assertEquals(toldName, naming(after, IN_NAME));
-
-        // Blocked again, now with every tool, those that write, copy, move and delete included
-        assertEquals(0, api(HttpMethod.PUT, setting, Map.of("aiBlocked", true, "redactedFileId", copy)).path("code").asInt());
-        Map<String, String> all = askEveryTool(ctx, original, false);
-        System.out.println("[2801] blocked: " + all.size() + " tools, " + blocked.keySet().stream().filter(k -> k.contains(" ")).count()
-                + " MCP tools and plugin services asked; gave no answer in time: " + timedOut);
-        assertEquals(Set.of(), naming(all, PARTY));
-        assertEquals(Set.of(), naming(all, IN_NAME));
-        // and none of them left a readable copy behind
-        for (ProjectFile file : files.findByProjectId(projectId)) {
-            if (!ProjectFileAccessService.canAiRead(file) || Boolean.TRUE.equals(file.getIsFolder())) continue;
-            String text = registry.execute("extract_file_text", om.writeValueAsString(Map.of("fileId", String.valueOf(file.getId()))), ctx).output();
-            assertFalse(text.contains(PARTY), file.getName());
+        Map<String, Map.Entry<String, JsonNode>> table = new TreeMap<>();
+        try (var in = new ClassPathResource("ai-blocked-tools.json").getInputStream()) {
+            om.readTree(in).fields().forEachRemaining(kind -> kind.getValue().fields().forEachRemaining(use ->
+                    assertNull(table.put(use.getKey(), Map.entry(kind.getKey(), use.getValue())), use.getKey() + " is in the table twice")));
         }
+
+        Set<String> asked = new TreeSet<>(), officeOnly = new TreeSet<>();
+        for (AgentToolComponent component : components) {
+            for (Method method : AopUtils.getTargetClass(component).getDeclaredMethods()) {
+                String name = method.getName();
+                if (!method.isAnnotationPresent(Tool.class) || registry.resolve(name).isEmpty()) continue;
+                boolean pane = name.startsWith("office_") || Set.of("ref_open", "ref_edit").contains(name);
+                // Works on what is open in Word, Excel or PowerPoint; one that takes a file of the matter needs its own line
+                if (pane && !table.containsKey(name) && Stream.of(method.getParameters()).map(Parameter::getName).noneMatch(p -> p.toLowerCase().contains("file"))) officeOnly.add(name);
+                else asked.add(name);
+            }
+        }
+        for (JsonNode tool : rpc("tools/list", Map.of()).path("result").path("tools")) asked.add("mcp " + tool.path("name").asText());
+        hostServices.registeredOperations().forEach((service, operations) -> operations.forEach(o -> asked.add("plugin " + service + "." + o)));
+
+        Map<String, Integer> counts = new TreeMap<>();
+        Set<String> officeWithFile = new TreeSet<>();
+        List<String> wrong = new ArrayList<>();
+        for (String tool : asked) {
+            var use = table.getOrDefault(tool, tool.startsWith("mcp ") ? table.get(tool.substring(4)) : null);
+            if (use == null) {
+                wrong.add(tool + ": not in ai-blocked-tools.json");
+                continue;
+            }
+            List<String> problems;
+            try {
+                problems = wrongWith(tool, use.getKey(), use.getValue());
+            } catch (AssertionError | RuntimeException e) {
+                problems = List.of("could not be asked: " + e);
+            }
+            problems.forEach(p -> wrong.add(tool + " " + (p.length() > 400 ? p.substring(0, 400) : p).replace('\n', ' ')));
+            if (!problems.isEmpty()) continue;
+            if (tool.startsWith("office_")) officeWithFile.add(tool);
+            counts.merge(use.getKey(), 1, Integer::sum);
+        }
+        table.keySet().stream().filter(t -> !asked.contains(t)).forEach(t -> wrong.add(t + ": in the table, but there is no such tool"));
+        System.out.println("[2801] asked " + asked.size() + ": reached the check " + (counts.get("checks") + counts.get("lists")) + " (" + counts.get("lists") + " filter many files at once and are judged by what they show), unrelated to a file " + counts.get("unrelated")
+                + ", unclear " + wrong.stream().map(w -> w.split("[ :]")[0]).distinct().count() + "; Office panes: " + officeWithFile.size()
+                + " with a project file (counted above), " + officeOnly.size() + " on the open document only");
+        wrong.forEach(w -> System.out.println("[2801] WRONG " + w));
+
+        // and the redacted copy stays readable, and is what the refusal points to
+        Matter m = matter();
+        mark(m, true);
+        assertTrue(call("read_file", m, "{\"filePath\":\"" + ORIGINAL + ".docx\"}", "docx", "").contains(COPY));
+        assertTrue(call("read_file", m, "{\"filePath\":\"" + COPY + "\"}", "docx", "").contains("七日内付款"));
         runner.shutdownNow();
+        assertEquals(List.of(), wrong);
     }
 }

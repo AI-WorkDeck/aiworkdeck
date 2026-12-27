@@ -116,7 +116,7 @@ public class MeetingTools implements AgentToolComponent {
         List<MeetingRecording> meetings = projectId == null ? List.of() : meetingService.list(projectId).stream()
                 .filter(m -> inRange(m.getCreatedAt() == null ? null : m.getCreatedAt().toLocalDate(), from, to))
                 .filter(m -> keyword == null || keyword.isBlank()
-                        || (m.getTitle() != null && m.getTitle().toLowerCase().contains(keyword.trim().toLowerCase())))
+                        || (m.getTitle() != null && titleForAi(m).toLowerCase().contains(keyword.trim().toLowerCase())))
                 .toList();
         if (meetings.isEmpty()) {
             return LangText.of(
@@ -128,7 +128,7 @@ public class MeetingTools implements AgentToolComponent {
                 "本项目的会议录音：\n", "Meeting recordings in this project:\n"));
         for (MeetingRecording m : meetings) {
             sb.append("- source=recording | meetingId=").append(m.getId())
-                    .append(" | ").append(m.getTitle());
+                    .append(" | ").append(titleForAi(m));
             if (m.getCreatedAt() != null) {
                 sb.append(LangText.of(" | 时间 ", " | time ")).append(m.getCreatedAt().format(TIME_FMT));
             }
@@ -140,6 +140,12 @@ public class MeetingTools implements AgentToolComponent {
                     .append('\n');
         }
         return sb.toString();
+    }
+
+    /** The title is often the recording's own file name, so it is hidden along with the file. */
+    private String titleForAi(MeetingRecording m) {
+        return com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m.getAudioFileId()) == null
+                ? m.getTitle() : com.checkba.service.ProjectFileAccessService.aiBlockedName();
     }
 
     private String recordingTranscript(Long projectId, Long meetingId) {

@@ -170,5 +170,13 @@ class MeetingToolsRoutingTest {
 
         org.junit.jupiter.api.Assertions.assertEquals(com.checkba.service.ProjectFileAccessService.aiBlockedNotice(),
                 tools.meeting_get_transcript(7L, "5", "recording"));
+
+        // its title is often the name of the file, so the list leaves it out and no keyword finds it
+        when(recordings.list(7L)).thenReturn(java.util.List.of(meeting));
+        String listed = tools.meeting_list(7L, "recording", null, null, null);
+        assertTrue(listed.contains("meetingId=5") && !listed.contains("签约会"), listed);
+        assertFalse(tools.meeting_list(7L, "recording", null, null, "签约").contains("meetingId=5"));
+        audio.setAiBlocked(false);
+        assertTrue(tools.meeting_list(7L, "recording", null, null, "签约").contains("签约会"));
     }
 }
