@@ -11,6 +11,7 @@ import okhttp3.*;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -93,10 +94,10 @@ public class DecisionAssistService {
     private Optional<Decision> request(DecisionAssistContext context, Map<String, ?> state,
                                        String instructions, Map<String, String> criteria) throws Exception {
         if (criteria == null || criteria.size() < 2 || criteria.size() > 32) return Optional.empty();
-        byte[] body = mapper.writeValueAsBytes(Map.of("model", MODEL, "state", state,
+        String body = mapper.writeValueAsString(Map.of("model", MODEL, "state", state,
                 "questions", Map.of("decision", Map.of("type", "choice", "instructions", instructions,
                         "criteria", criteria))));
-        if (body.length > MAX_REQUEST_BYTES || context.isCancelled()) return Optional.empty();
+        if (body.getBytes(StandardCharsets.UTF_8).length > MAX_REQUEST_BYTES || context.isCancelled()) return Optional.empty();
         ChatModelFactory.DecisionCredentials credentials =
                 factory.decisionCredentials(context.modelId(), context.expectedChannel());
         if (credentials == null || credentials.apiKey() == null || credentials.apiKey().isBlank()
@@ -108,16 +109,19 @@ public class DecisionAssistService {
         HttpUrl endpoint = base.newBuilder()
                 .encodedPath(path.substring(0, path.length() - "/api/v1".length()) + "/api/alpha/decisions")
                 .query(null).fragment(null).build();
+        byte[] payload = factory.withPlatformRouting(body, MODEL, credentials).getBytes(StandardCharsets.UTF_8);
         Call call = http.newCall(new Request.Builder().url(endpoint)
                 .header("Authorization", "Bearer " + credentials.apiKey())
-                .post(RequestBody.create(body, MediaType.get("application/json"))).build());
+                .post(RequestBody.create(payload, MediaType.get("application/json"))).build());
         Runnable cancel = call::cancel;
+        Object payer = TurnGenerations.payerNow(credentials.apiKey());
         context.track(cancel);
         try (Response response = call.execute()) {
             if (!response.isSuccessful() || response.body() == null) return Optional.empty();
             byte[] bytes = response.body().byteStream().readNBytes(MAX_RESPONSE_BYTES + 1);
             if (bytes.length > MAX_RESPONSE_BYTES) return Optional.empty();
             JsonNode root = mapper.readTree(bytes);
+            if (credentials.platform()) noteCall(root, payer);
             recordUsage(root, context, credentials.platform());
             if (context.isCancelled()) return Optional.empty();
             JsonNode answer = root.path("answers").path("decision");
@@ -129,6 +133,17 @@ public class DecisionAssistService {
             return Optional.of(new Decision(choice, confidence.asDouble()));
         } finally {
             context.clear(cancel);
+        }
+    }
+
+    /** Paid by the account like any other platform call, so it is reported like one (dev-board#2632). */
+    private static void noteCall(JsonNode response, Object payer) {
+        String tag = TurnGenerations.tagOrNew(PlatformTurnScope.current());
+        TurnGenerations.platformCall(tag, response.path("id").textValue(), payer);
+        JsonNode usage = response.path("usage");
+        if (usage.path("input_tokens").canConvertToInt() && usage.path("output_tokens").canConvertToInt()) {
+            TurnGenerations.finished(tag, new dev.langchain4j.model.output.TokenUsage(
+                    usage.path("input_tokens").asInt(), usage.path("output_tokens").asInt()));
         }
     }
 

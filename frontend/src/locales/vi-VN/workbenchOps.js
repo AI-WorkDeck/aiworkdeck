@@ -97,4 +97,6 @@ export default {
     "closeAll": "Đóng tất cả"
   },
   "rightPaneHint": "Kéo một thẻ vào đây, hoặc nhấp vào ô này rồi mở tệp từ Trình khám phá.",
+  "recordingActiveTipWeb": "Thời gian bạn dùng trong tệp và trang web được ghi theo dự án trên máy chủ và lưu trong 180 ngày, sẵn sàng nhập làm mục thời gian. Nhấp để xem nhật ký; để tạm dừng, dùng nút ghi trên thanh trên cùng.",
+  "recordingDefaultOnBodyWeb": "Thời gian làm việc với tệp và trang web được ghi theo dự án trên máy chủ và lưu trong 180 ngày. Bạn có thể nhập thời gian này vào bảng giờ công vào cuối tháng.",
 }

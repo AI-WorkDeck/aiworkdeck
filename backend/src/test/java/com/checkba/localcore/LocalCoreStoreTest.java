@@ -122,7 +122,45 @@ class LocalCoreStoreTest {
         assertEquals("project-101", store.projectDetail(101).get("uid"));
         store.selectIdentity(22);
         assertEquals("PARTICIPANT", store.projectCards().get(0).get("myRole"));
+        assertEquals("owner display", store.projectCards().get(0).get("managerName"));
         assertCode("PROJECT_FORBIDDEN", () -> store.projectDetail(202));
+    }
+
+    /** The rules of the ordinary routes (ProjectService, ProjectMemberController, ProjectFileAccessService), per identity. */
+    @Test void clientMembersGetCardsMembersAndFilesByTheOrdinaryRules() throws Exception {
+        execute("INSERT INTO project_profile_field VALUES(101,'client','Real client'),(101,'nextStep','Call the court')");
+        execute("UPDATE app_users SET avatar_url='owner.png' WHERE id=11");
+        file(1100, 101, 11, "AI Assistant Files", false); file(1101, 101, 11, "conversation", false);
+        execute("UPDATE project_file SET is_folder=TRUE WHERE id IN (1100,1101)");
+        execute("UPDATE project_file SET parent_id=1100 WHERE id=1101");
+        file(1102, 101, 11, "plan.docx", true); file(1103, 101, 11, "notes.docx", true);
+        execute("UPDATE project_file SET parent_id=1101, user_id=44 WHERE id=1102");
+        execute("UPDATE project_file SET parent_id=1101 WHERE id=1103");
+        for (long lawyer : List.of(11L, 22L, 33L)) {
+            store.selectIdentity(lawyer);
+            var card = store.projectCards().get(0);
+            assertEquals(Map.of("client", "Real client", "nextStep", "Call the court"), card.get("profile"));
+            assertEquals(11L, card.get("managerId")); assertEquals("owner display", card.get("managerName"));
+            assertEquals("owner.png", card.get("managerAvatarUrl"));
+            assertEquals(5, store.projectMembers(101).size());
+            try (Connection c = database.getConnection()) {
+                for (long file : List.of(1001L, 1002L, 1102L, 1103L)) assertEquals(file, store.fileTargetForRead(c, 101, file).id());
+            }
+        }
+        for (long client : List.of(44L, 55L)) {
+            store.selectIdentity(client);
+            var card = store.projectCards().get(0);
+            assertEquals("Project 101", card.get("name"));
+            assertEquals(Map.of("client", "Real client"), card.get("profile"));
+            for (String field : List.of("managerId", "managerName", "managerAvatarUrl")) assertNull(card.get(field), field);
+            assertCode("MEMBERS_FORBIDDEN", () -> store.projectMembers(101));
+            assertCode("EXPLORER_FORBIDDEN", () -> store.files(101, null, true, null));
+            assertFalse(store.projectDetail(101).containsKey("localRoot"));
+            try (Connection c = database.getConnection()) {
+                assertEquals(1002, store.fileTargetForRead(c, 101, 1002).id());
+                for (long file : List.of(1001L, 1102L, 1103L)) assertCode("FILE_FORBIDDEN", () -> store.fileTargetForRead(c, 101, file));
+            }
+        }
     }
 
     @Test void scratchCardsStayHiddenForOwnersAndMembersUntilPromoted() throws Exception {

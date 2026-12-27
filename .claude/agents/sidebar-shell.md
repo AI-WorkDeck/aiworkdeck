@@ -266,22 +266,10 @@ rail 底部（spacer 之后由模板单独渲染）现在是**暂存区 → 版�
 dev-board#1062 撤回、账户入口回到顶栏右上角），最初的三项是**暂存区 → 版本记录 → 成员堆叠**，
 版本记录夹在中间；`toggleLeftPane('version')` 语义、面板本身一行未动。
 
-- **home（项目概览）**：内容是 `components/project-home/ProjectHomePane.vue`，传 `compact`。
-  此前它是中栏标签（`tabType:'project-home'`），维护者认为「rail 点了开中栏标签」
-  与 rail 其余每一项的语义不一致——**`openProjectHomeTab` / `isProjectHomeTabActive`
-  已删，`isTabVisible` 里那条 project-home 分支也没了**。顶栏切换器的 `.switcher-home`
-  与 rail 第一个按钮是同一个动作（`goProjectHome` → `toggleLeftPane('home')`）。
-  **密度机制已改成容器查询三档断点**（前序改动，此前的静态 `.is-compact`
-  布尔值 + 子组件 `.profile-field`/`.stat-tile` 靠 `:deep()` 强制归零 min-width
-  的写法已作废，仓里搜不到那些 `:deep()` 覆盖了）：`project-home-pane.scss` 给
-  `.project-home-pane` 开 `container-type: inline-size; container-name: home-pane`，
-  `.is-compact` 现在只管「哪个宿主」的结构性差异（左栏铺满 vs 独立页居中卷轴），
-  真正的密度/字号/间距按 `@container home-pane` 的实际渲染宽度分三档——
-  微窄 `≤359px`（单列最紧凑）/ 窄中 `360~559px`（两列起步，拖左栏最常落的区间）/
-  常规 `>560px`（不写规则，落回默认宽松样式）。子组件（`ProfileHeader.vue`、
-  `OverviewStatsBar.vue` 等）各自在自己的 scoped 样式里跟着同一个 `home-pane`
-  容器写断点，不再需要外壳 `:deep()` 穿透。两个宿主（工作台左栏、`project-home`
-  独立页）共用同一套断点，独立页正常宽度下天然落在「常规」档。
+- **home（项目概览）**：左栏是 `components/project-home/ProjectHomePane.vue`（传 `compact`），只放案件信息与动态；
+  任务、文件、对话在中栏的 `ProjectNextPane.vue`，见下面「项目概览」一节。顶栏切换器的 `.switcher-home`
+  与 rail 第一个按钮是同一个动作（`goProjectHome` → `toggleLeftPane('home')`），只开左栏、不动中栏标签。
+  密度按 `.project-home-pane` 的容器宽（`container-name: home-pane`），`.is-compact` 只管「铺满并自己滚动」。
 - **voice（语音）**：语音合成 + 会议录音的合并入口。宿主是 `project-overview.vue`
   模板里一段内联的 `.voice-pane`（tab 条 + v-if），**两个面板组件本身一行没改**
   （不做包装组件是为了免掉五个事件的转发与 check:emits 的连带风险）。
@@ -350,9 +338,9 @@ type/priority/notes/assigneeId/remindBefore 与多文件关联表 `project_task_
   `loadSeq` 竞态护栏保留（`tests/project-home/calendar-load-race.test.mjs` 注入 `loadGlobal`）。宿主是工作台中栏「日程」标签，
   契约见下面「日程标签与标签快照」一节。`pages/calendar/calendar` 退成直链薄壳（进来即 reLaunch 工作台开日程标签），
   仍在 `utils/globalBack.js` 的 `SELF_NAV_ROUTES` 里（本页不渲染内容）。
-- **概览页 `TaskSchedule.vue` / 设置页 `PersonalTodosPanel.vue`**：都是 TaskRow + 全局/锁定项目的 TaskDialog；根类名 `task-schedule` / `panel-todos` 是 app-e2e 锚点。
+- **设置页 `PersonalTodosPanel.vue`**：TaskRow + 全局 TaskDialog；根类名 `panel-todos` 是 app-e2e 锚点。客户账号（角色 CLIENT）只读：没有新增、勾选、编辑、删除，类型图标不显示；勾选与类型用 `.is-read-only` 样式隐藏，因为 `TaskRow.vue` 在日程插件包的指纹里。概览的任务列表（`ProjectNextPane.vue`）不用 TaskRow，读写仍一律经 taskStore。
 
-测试：`npm run test:calendar`（tests/calendar/）、`test:project-home` 里的 project-calendar-pane / workbench-task-entries / task-schedule / calendar-load-race。
+测试：`npm run test:calendar`（tests/calendar/）、`test:project-home` 里的 project-calendar-pane / workbench-task-entries / project-next-pane / calendar-load-race。
 
 **地雷：uni-h5 的 `<input>` 把 type 收窄成白名单**（text/number/idcard/digit/password/tel），
 `type="date"/"time"` 会静默降级成文本框。日期/时间输入一律用 `components/AwdDatePicker.vue`
@@ -591,7 +579,7 @@ launch（**启动页**）/ unlock / identity / login / newproject / **project-li
 | **工作台** | 现有四列布局的干活界面 | `pages/project-overview/project-overview`（**刻意不改名**，改名要动 9 处硬编码 URL + 九个模块文件 + e2e + 埋点 path 维度） |
 | **项目列表页** | 2026-08 从个人中心 projects tab 搬出的独立页；2026-09-29 起退成**直链薄壳**，当前落点是欢迎页全部目录（#1582；原左栏面板已移除） | `pages/project-list/project-list` |
 | **助理** | 用户自己的助理（左栏 `assistants` + 工作区标签 `assistant`）；**AI 助手**指右栏里的案件对话 | 工作台内，无独立路由 |
-| **项目概览页** | 一页纸卷轴（档案头/统计条/动态/日程/AI 对话） | `pages/project-home/project-home` |
+| **项目概览页** | 打开案子现在该做什么（中间：下一步/任务/文件/对话）+ 案件信息与动态（左） | `pages/project-home/project-home` |
 
 代价是「project-overview」在代码里指工作台、在产品语言里指项目概览页。写代码时以路由为准，写文案时以术语表为准。
 
@@ -604,7 +592,7 @@ launch（**启动页**）/ unlock / identity / login / newproject / **project-li
 ② **所有「去我的项目」的落点统一到项目列表页**（`launch.vue` 启动、`login.vue` 四处、`newproject/index.vue` 返回、工作台 `goAllProjects`）；
 ③ **列表点卡片 `reLaunch` 直达工作台**，中间不再插概览页。
 
-导航流：launch reLaunch→login（非桌面）|identity（本机工作区待选定）|**project-overview 无项目态外壳**（其余一律；2026-09-29 前这里还有 unlock / wizard / project-list 三个落点）；**project-list 薄壳**：进来即 `redirectTo('/pages/project-overview/project-overview?pane=projects')`（栈里还压着别的页时改 `reLaunch`，防两个工作台实例并存），工作台 `onLoad` 读 `?pane=projects` 调 `openProjectsPane()` 打开 IDE 欢迎页全部目录（#1582）；**工作台「全部项目…」`.switcher-all` 不再离开工作台**，调 `openProjectsPane()`；切换器最底部（有命名项目时）是「关闭项目」`.switcher-close`，`closeProjectFromSwitcher` 先落盘再走菜单同一条命令 `file.closeProject`（`app:closeProject`，问题 14，dev-board#1713）；下面这段里「project-overview reLaunch→project-list」是 2026-09-29 之前的形态；unlock/identity 完成后一律 reLaunch 回 launch 重跑分流，不自己跳工作区；**project-list reLaunch→project-overview**（`goToProject`，`onCloudAccepted` 复用同一方法）；**概览在工作台内是左栏面板**（2026-08-19 从中栏标签改过来；rail 第一个按钮 → `toggleLeftPane('home')`，内容组件 `components/project-home/ProjectHomePane.vue` 传 `compact`；顶栏切换器的 `.switcher-home`「项目概览」调的是同一个 `goProjectHome`）；**project-home 薄壳页只留给直链/深链**（`goWorkbench` 仍 reLaunch 进工作台并透传 `openFileId`；点 AI 对话历史带 `conversationId`，工作台 `onLoad` 消费后调 `loadHistoryChat`——它要 `$refs.chatInterface`，只能在 AI 面板已渲染之后调；**在工作台标签里点历史对话不跳页**，走 `openConversationInPanel` 就地切会话）；**project-home →project-list 条件分流**——上一页 route 是 `pages/project-list/project-list` 就 `navigateBack({delta:1})`，否则 `redirectTo`（**不能无脑 navigateTo**：双向 navigateTo 堆实例）；**project-overview reLaunch→project-list**（顶栏切换器里的「全部项目…」`.switcher-all`，工作台参与的跳转一律 reLaunch）；**overview 既不跳 admin 也不跳 userprofile**：设置是中栏标签，个人中心 2026-08-20 并进了它（见下一节）；`pages/userprofile` 与 `pages/admin` 两个薄壳页都还在，只留给直链、浏览器端与仓里既有的 navigateTo（前者现在挂的也是 `AdminPane`，落在个人组的「工作记录」）；admin 内「插件广场」是页内切换（plugin-market 独立页仅直链保留）；newproject reLaunch→overview；**newproject →project-list 同一条件分流**（上一页是列表 `navigateBack`，否则 `redirectTo`；菜单「文件 > 新建项目…」是 reLaunch 进来的单页栈，navigateTo 会压成两层让全局返回键残留，v0.49.0 BUG-07，`check:nav` 守着）；退出 reLaunch login。
+导航流：launch reLaunch→login（非桌面）|identity（本机工作区待选定）|**project-overview 无项目态外壳**（其余一律；2026-09-29 前这里还有 unlock / wizard / project-list 三个落点）；**project-list 薄壳**：进来即 `redirectTo('/pages/project-overview/project-overview?pane=projects')`（栈里还压着别的页时改 `reLaunch`，防两个工作台实例并存），工作台 `onLoad` 读 `?pane=projects` 调 `openProjectsPane()` 打开 IDE 欢迎页全部目录（#1582）；**工作台「全部项目…」`.switcher-all` 不再离开工作台**，调 `openProjectsPane()`；切换器最底部（有命名项目时）是「关闭项目」`.switcher-close`，`closeProjectFromSwitcher` 先落盘再走菜单同一条命令 `file.closeProject`（`app:closeProject`，问题 14，dev-board#1713）；下面这段里「project-overview reLaunch→project-list」是 2026-09-29 之前的形态；unlock/identity 完成后一律 reLaunch 回 launch 重跑分流，不自己跳工作区；**project-list reLaunch→project-overview**（`goToProject`，`onCloudAccepted` 复用同一方法）；**概览在工作台内是左栏面板 + 没开标签时的中栏主列**（见「项目概览」一节；rail 第一个按钮 → `toggleLeftPane('home')`，内容组件 `components/project-home/ProjectHomePane.vue` 传 `compact`；顶栏切换器的 `.switcher-home`「项目概览」调的是同一个 `goProjectHome`）；**project-home 薄壳页只留给直链/深链**（`goWorkbench` 仍 reLaunch 进工作台并透传 `openFileId`；点 AI 对话历史带 `conversationId`，工作台 `onLoad` 消费后调 `loadHistoryChat`——它要 `$refs.chatInterface`，只能在 AI 面板已渲染之后调；**在工作台标签里点历史对话不跳页**，走 `openConversationInPanel` 就地切会话）；**project-home →project-list 条件分流**——上一页 route 是 `pages/project-list/project-list` 就 `navigateBack({delta:1})`，否则 `redirectTo`（**不能无脑 navigateTo**：双向 navigateTo 堆实例）；**project-overview reLaunch→project-list**（顶栏切换器里的「全部项目…」`.switcher-all`，工作台参与的跳转一律 reLaunch）；**overview 既不跳 admin 也不跳 userprofile**：设置是中栏标签，个人中心 2026-08-20 并进了它（见下一节）；`pages/userprofile` 与 `pages/admin` 两个薄壳页都还在，只留给直链、浏览器端与仓里既有的 navigateTo（前者现在挂的也是 `AdminPane`，落在个人组的「工作记录」）；admin 内「插件广场」是页内切换（plugin-market 独立页仅直链保留）；newproject reLaunch→overview；**newproject →project-list 同一条件分流**（上一页是列表 `navigateBack`，否则 `redirectTo`；菜单「文件 > 新建项目…」是 reLaunch 进来的单页栈，navigateTo 会压成两层让全局返回键残留，v0.49.0 BUG-07，`check:nav` 守着）；退出 reLaunch login。
 
 **客户门户构建（dev-board#1050）另有一条独立的导航流**：`pages/client-portal/client-portal` 只在 `npm run build:client-portal`（条件编译 `CLIENT_PORTAL`）里注册且是入口页，普通 H5/桌面构建里没有它；门户 reLaunch→project-list（CLIENT 视图）→ project-overview。门户包里只有这三页，`utils/clientPortal.js` 在 `main.js` 用 `uni.addInterceptor` 把其余目标（login/launch/calendar/admin……）改写回门户。pages.json 的条件编译块之间的逗号摆法保证两种构建展开后、以及 `check:nav` 剥注释整份读时都是合法 JSON，改 pages.json 时别打乱。契约全文见 version-control.md「客户门户与尽调清单上云」。
 **全局返回键**：`utils/globalBack.js`，body 级单例（同拖拽条/反馈浮窗），落在各页顶部那条 38px 拖拽条里；可见判据只有「页面栈深度 > 1」，工作台与 project-home 走豁免名单（自带左上角导航）。新页不需要各自补返回按钮。
@@ -1324,7 +1312,12 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 
 ## 相关文件
 
-> **客户能看到什么（用户 2026-12-23 决定，dev-board#2644，服务端过滤）**：事项只有标题、状态、日期（`ProjectTaskService.forViewer` 的 `CLIENT_FIELDS`）；备注、负责人、关联文件只给律师。`source=next_step` 的事项（`POST /api/tasks` 带 `origin:"next_step"`）与档案的「下一步」（`ProjectProfileService.STAFF_ONLY_KEYS`）只给律师。项目的 AI 对话标题客户不可见。
+> **客户能看到什么（用户 2026-12-23 决定，dev-board#2644，服务端过滤）**：事项只有标题、状态、日期（`ProjectTaskService.forViewer` 的 `CLIENT_FIELDS`）；备注、负责人、关联文件只给律师。`source=next_step` 的事项（`POST /api/tasks` 带 `origin:"next_step"`）与档案的「下一步」（`ProjectProfileService.STAFF_ONLY_KEYS`）只给律师：给客户的 `GET /profile` 里没有这一项（4 条，律师 5 条），项目卡片的 `profile` 里没有这个键。三个字段的写入对客户一律回 `reason:"FORBIDDEN"`。项目的 AI 对话标题客户不可见。参与人数（`overview/stats` 的 `memberCount`，对客户不带这个键）与项目卡片的负责人（`managerId` / `managerName` / `managerAvatarUrl`，对客户为 null）只给律师，前端没有值就不渲染（dev-board#2675 / #2652）。项目群（`ImConversation.projectId` 非空）的 `members`：持访问码的客户，以及在这个项目里角色为 CLIENT / CLIENT_NAMED / CLIENT_GENERIC 的自有账号，都只得到 `{members:[]}`、没有 `humanCount`；不属于项目的群不变。项目群助手（`ImAgentService` → `ImSharedProjectContext.prepare`）只要群里有任何一个客户就不带项目档案，包括暂时没有项目权限、仍留在群里的客户（恢复权限后读得到这期间的回复），这时文件也只带客户可见的；任务在任何群里都不交给助手，客户不能发起助手回复。`LocalCoreStore` 用自己的 SQL 回答同名的几条读接口（项目卡片、成员名单、文件），客户成员按同一套规则返回：改常规路径的规则时两处一起改。工作台对客户账号（`isClientView`）没有 AI 面板、对话模式与共用的事项弹窗；顶栏的负责人按 `overviewIsClient` 隐藏，用自己账号参与的客户成员也一样。
+> **概览页的写接口（dev-board#2641）**：「有没有被别人改过、有没有权限」由服务端在写入的那一刻判断。业务上的成败都是 HTTP 200；HTTP 404 只表示对面是没有这个接口的旧服务器。
+> - `PUT /api/projects/{id}/profile/{fieldKey}` 的 body 出现 `expected` 键（可为 null）才比对**库里的值**，不同就不写，回 `reason:"PROFILE_CHANGED"` + `data.field`（该字段现状）；不带这个键的是旧客户端，直接写。`source=default` 的立项时间是推算的、库里没有，`expected` 要传 null。比对前两边都过 `ProjectProfileService.normalizeValue`，与前端跑同一份用例 `fixtures/project-overview/profile-value-normalize.json`。
+> - `POST .../profile/nextStep/complete` `{expected, taskUid}` → `{field, task}`，`POST .../profile/nextStep/restore` `{taskUid, value}` → `{field, taskKept}`（`ProjectNextStepService`）：记任务与清空、删任务与写回各在一个事务里，同一个 `taskUid` 重发安全。撤销只删建出后没再改过的任务，判据是库里 `updatedAt` 等于 `createdAt`（建时用 `markUntouched` 对齐）。
+> - 无写权限的回包（本条三个接口与 `/api/tasks` 的增改删）带 `reason:"FORBIDDEN"`。
+> - 锁的次序：项目行（事务第一条语句）→ 任务行 → 字段行，行都按主键锁；按 `(project_id, field_key)` 或 `uid` 去锁在 MySQL 上会锁间隙、锁全表。PUT 回包的 `updatedAt` 在改已有的值时是上一次的，别拿它做比对。三库用例 `ProfileSaveDatabaseTest`（H2）/ `ProfileSavePostgresTest`（CI 会跑）/ `ProfileSaveMysqlTest`（`AWD_MYSQL_SCHEMA_CHECK=1`）。
 > 新增一个会答复客户的接口时，`ClientMemberRoutesTest` 通常会失败：先决定客户能不能看，再改 `backend/src/test/resources/security/client-member-routes.txt`。它看不到的（要特殊请求体或上传的接口、`message-center/action` 背后的动作、没有预置的数据）写在该测试的类注释里，照样要自己想清楚。
 
 - `frontend/src/services/host.js` — **访问桌面壳能力的唯一出口**（浏览器面板/截图/剪贴板/组件下载/自动更新/本地文件对话框/应用菜单等）。业务代码一律 `import { host } from '@/services/host.js'`，**不要再写 `window.checkbaDesktop`**；「是不是桌面壳」用 `isDesktopHost()`。桌面态逐字段透传、Web 态缺席，所以既有的 `if (host.browser && ...)` 子对象守卫必须保留（守卫就是能力探测）。详见 doc-editor.md 的「宿主能力层与编辑器容器」。
@@ -1365,7 +1358,49 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 打开文件夹 / 新建项目文件夹；浏览器端直接进 newproject），列表下方 `.create-section` 两张卡保留
 （零项目新用户的落点）。**`.create-card` 的张数是 app-e2e 断言的**（浏览器降级恰好 1 张），
 页头那个是 `<button>` 不是 `.create-card`，不影响计数。
-- **项目概览**：内容本体 `frontend/src/components/project-home/ProjectHomePane.vue` + 同目录 `project-home-pane.scss`（**两个宿主共用**：工作台中栏标签、`pages/project-home` 薄壳页）；五个子组件在同目录：`ProfileHeader` / `OverviewStatsBar` / `ActivityFeed` / `TaskSchedule` / `ConversationList`。薄壳页 `frontend/src/pages/project-home/project-home.vue` + `project-home.scss` 只剩顶栏与 query 处理。**十个 e2e 稳定锚点类名**：内容根 `.project-home-pane`、薄壳页根 `.page-project-home`、项目列表页根 `.page-project-list`、薄壳页两按钮 `.btn-workbench` / `.btn-project-list`、五个组件根 `.overview-stats-bar` / `.profile-header` / `.activity-feed` / `.task-schedule` / `.conversation-list`——**改这些名字要同步改 `frontend/tests/app-e2e/run.mjs` 的 J2/J3 段**。取数纪律（请求代、绝不调 `/version/status`）随内容一起搬进了 Pane。档案编辑刻意走行内 input、删除确认走 `uni.showModal`，因此两个新页与五个新组件**都不需要自带 awd-\* 样式副本**（awd-\* 没有集中定义，改成弹窗就必须自带一份 scoped 副本，否则渲染成无样式裸框）。
+- **项目概览（dev-board#2641 重做）**：一页只答「打开案子，我现在该做什么」。都在 `frontend/src/components/project-home/`：
+  - **宿主与分工**：中间 `ProjectNextPane.vue`（+ `project-next-pane.scss`）= 主角 → 其他任务 → 最近文件 → 最近对话；左栏 `ProjectHomePane.vue` = `ProfileHeader`（案件信息）+ `ActivityFeed`（版本 / 后台任务 / 已完成任务合成一条动态）。工作台里中间那块在 `overviewCenter`（命名项目、不分屏、没有任何标签；对话模式还要画布展开）时占原空态的位置，盖在常驻的 `.editors-grid` 上，预热备胎照常 boot；标签快照恢复完（`tabsRestored`）才画。中间是律师的概览主列时 `.tabs-bar` 用 **v-show** 收起（`overviewHidesTabs`；客户、身份未知、主列还没有内容（`ready-change`）时标签栏与「＋」都在）（v-if 会丢掉 `rebindTabsWheel` 挂的滚轮监听），「＋」的能力由页内「新建文档」打开同一个 `TabsPlusMenu`。无项目态与散文件工作区仍是原空态 `.empty-workspace`。`pages/project-home` 薄壳页挂同样两块（宽屏左 280 + 右，窄屏上下排），自己取一次身份、自带 TaskDialog 与 TabsPlusMenu。
+  - **规则全在纯函数**：`overviewNext.js`（主角、按钮映射、切 5 行、时间文案、最近文件筛选、动态合并）；全部写入在 `profileWrites.js`（见下「写入」）。换主按钮规则只改 `heroActions`。
+  - **取数**：`utils/projectOverviewStore.js` 按项目缓存 profile / conversations / files 摘要 / stats / versions / template，左栏与中间共用，在途复用、3 秒内不重取、`restart` 作废在途旧响应；任务一律走 taskStore。**一次打开只发一次整树请求**：资源管理器在场时，概览经 `setProjectTreeSource`（宿主 `registerOverviewTree`）等它的 `_fileLoadPromise`、直接用 `allFiles`，之后 `awd:files-changed` 由 `syncOverviewFiles` 跟着更新；左栏收起、直链页或它加载失败时才自己取。`allFiles` 已滤掉暂存区文件夹，所以**找不到父目录的文件按隐藏处理**。**绝不调 `/version/status`**，不起轮询。
+  - **首帧与两次到达**：`onLoad` 里的 `startOverviewEarly` 在第一次渲染前跑：没有标签可恢复就直接置 `tabsRestored`（不让整页白画一遍），任务与档案同项目信息一拍发出。主列 `ready` 之前整块 `v-show` 隐藏（底色同原空态）；主角与任务列表一起出现，只有轮到「最近的文件」或空项目时才等文件；文件、对话、页脚依次在下面加，不推动上面。缓存里有数据时挂载即完整。
+  - **「没有文件」只能来自确实完成的整树加载**：借资源管理器的 `allFiles` 之前必须过 `explorerHasTree`（`_treeLoadedBy === fileLoadRequest`）。它初始就是空数组，窄窗口自动收起左栏会在加载途中卸载它，只看「是不是数组」会把有文件的案子画成空项目。
+  - **不许无限空白**：任务 / 档案 / 文件等 `SLOW_MS`（15 秒）没回来先给可重试的错误行，迟到的响应照样接上；用户、项目、成员三样等同样久（`overviewIdentityLate`）或当前用户读失败（`permissionUserFailed`）按客户处理，回前台自动重读当前用户。每次重查用户或成员都重新起算（`armIdentityDeadline`），名单有结论时 `onMembersConcluded` 撤掉。
+  - **重新可见时先认人再取数**：不能当场确定是律师的（非桌面本机、非项目主人），`refreshProjectOverview` 只记一笔，等成员名单有结论才取新的——档案接口不拒绝客户，抢先取回来就会画给刚被改成客户的人。直链页 `recheck` 同理。变成客户时任务弹窗一起关。
+  - **换身份清缓存**：`utils/auth.js` 的 `onSessionChanged`（登录、换账号、清会话都通知，另一个页签改的经 `storage` 事件带 `otherTab: true` 通知；本来就没会话时清除不通知）清空 `overviewStore`、`taskStore` 与主列的本地状态；回调里不许发请求（401 会再清一次会话）。taskStore 在途的旧响应没法作废，`projectOverviewStore.js` 让它第一次落地不算数：当场抹掉再取一次，日程、文件树与 rail 徽标一起受益。
+  - **写入**（`profileWrites.js`，契约见上面后端那段）：直接发，不先查身份、不先重读；有没有被改过、有没有权限由后端在写入那一刻判断。
+    - `saveField` 带 `expected` = 打开编辑时**库里**的值（`storedValue`：`source='default'` 按 null）。同一案卷同一字段的写一个接一个（`inLine`，每个 15 秒按失败放行），后一次拿前一次存成的值作 `expected`；不同字段互不等。归一化 `normalizeField` 与后端同跑 `fixtures/project-overview/profile-value-normalize.json`。
+    - 结果只看 `state`：`changed`（`reason=PROFILE_CHANGED`，五个字段同一套提示；没带回 `data.field` 才再读一次）、`forbidden`（只认 `reason=FORBIDDEN`：收起编辑，发 `access-refused` 请宿主重新认人；那段字摆在左栏顶上能选中复制，见 `refusedDrafts`）、`expired`（登录过期，字已留好，只要说一声）、其余 `failed`（字放回输入框加提示，失焦不自动重存）。带 `code` 的错误不等于无权。
+    - 三种「中间没东西」分开画：读到且为空 → 引导；`GET /profile` 被拒（`reason=FORBIDDEN`，`projectRefused()`：非成员、被移出、项目不在了）→ 中栏左栏各一句「打不开这个项目」，不管左栏开着什么，没有按钮；其余失败 → 错误行加重试，不许说成前两种。后端内部错误也是 HTTP 200 + `code:1`，只能靠 `reason` 分。
+    - 请求回来之后说话一律走 `saySaveFailed` 或全局的 `t`，不用 `this.$t`：vue-i18n 在组件卸载时把 `$t` 从组件上删掉，左栏收起后再用会报错，「没存上」就没人说了（测试夹具 `_overview-mount.mjs` 的 `i18nLikeProduct` 照此模拟）。
+    - uni 的 `<input>` 不写 `maxlength` 只收 140 字，多的悄悄截掉；字段列宽是 2048。
+    - 没存成的字在内存里按「账号 + 案卷 + 字段」留着（`keepDraft` / `takeDraft`），再打开那一格还给他，没动过就离开不算保存。面板不在了就只提示一次。只在内存，刷新、退出应用就没有了。
+    - **会话过期不等于换人**：`services/api.js` 收到 4010 先 `clearSession({ expired: true })` 再报错，通知里带过期前的 `userId`。过期时暂存不清、写到一半的也留下并提示；同一个人重新登录后还给他；自己退出（不带 `expired`）、换了另一个人登录就清掉。另一个页签发现过期时在本地存储写 `checkba_session_expired`（只有用户编号），本页签据此同样按过期处理。
+    - 暂存带序号：比这一格最近存成的更早的不收，后面还排着保存时不因「内容一样」就清。重读现值这类等待之后要再核对一次会话，换了人就谁的名下都不留。落库回填输入框（`rebase`）只在他没真的改过时做，拼音组合途中不碰输入框。uni 的 `<input>` 在自己的输入框上拦下 `input` / `compositionstart` / `compositionend` 的冒泡（监听要挂捕获段），对外节流、对内防抖各 100 毫秒：回填要等停手 150 毫秒，刚回填时从框里读到的旧字不算。
+    - 事件与暂存都带「打开那一格时的项目」（`editingProject`），收到的一方不许再取当前 `projectId`。自己的写入落库后经 `onFieldSaved` 把正开着的那一格的原值换新，否则慢网下会把自己写的当成别人改的。
+    - **退出应用**：`profileWrites.js` 登记进退出守卫（`registerQuitSave`，App.vue 的 `flushQuitWorkbenches`）。退出前提交正开着的那一格并等在途写入，最多 1.5 秒；后端答了但没存就拦下这次退出，没有应答就不拦。主进程收到回话才停后端，`desktop/main` 不用改。给别的面板加「写到一半」的输入框，同样登记一处。存的是案件信息就带 `{ profile: true }`，没存上时弹窗据此说案件信息、文档还是两样都有（`projects.quitErrors`）。
+    - 案件信息的四个请求都带 `logBody: false`：客户名、下一步原文不进控制台。
+    - 完成 / 撤销手填的下一步各一个请求。结果回来才有「撤销」；从不自动重发，用户再点同一句用同一个 `taskUid`。HTTP 404 / 405 = 旧服务器：先读、没变才清空，撤销条写明不会记进动态；401、403、4010 不算。每次都先试新接口。
+  - **没读到之后怎么回来**：`loadProjectInfo` 只在 onLoad 发一次，失败后项目名、`canWriteProject`、成员名单都没着落。项目信息或当前用户没读到（`overviewIdentityFailed`）时，别的都读到了也显示错误行：中间主列说，中间是文档时左栏说；此时按客户处理的人不给「选择文件开始工作」，只给错误行。两块面板的「重试」都 emit `retry`，宿主 `onOverviewRetry` 把项目信息、当前用户、成员里没读到的一起补；回前台也补；桌面端再听 `host.backend` 的健康信号（`createLocalServiceRetry`，页面 watch `overviewUnread`），每次恢复只自动试一次，请求还挂着时不算。新加「打开时读一次」的数据，要一并接进这里。
+  - **下一步的换行**：主角（三行）与左栏编辑列表（`.profile-next-text`，六行）都是 `pre-line` 加多行省略；任务行仍是一行。
+  - **切换器下拉的键盘**：桌面端后面压着编辑器框体，`modalFocusGuard` 会把 Tab 圈进遮罩，而 `.switcher-menu` 是遮罩的兄弟节点；所以下拉开着时由 `trapSwitcherTab` 在 window 捕获段先接住 Tab（同 `AssignmentsPanel.onTab`）。新做「遮罩与内容是兄弟节点」的浮层都要这样，或把内容放进遮罩里。
+  - **行内编辑的键盘**：uni input 的 `confirm` 挂在 keyup 上，用回车打开输入框时会被同一次按键立刻提交，所以只认输入框自己的 keydown；与打开时相同（只差首尾空格也算）就不存（系统推算的立项时间不能因为打开看一眼变成用户填写）。
+  - **别强制整页布局**：`TransitionGroup` 每次重画都逐行 `getBoundingClientRect`，资源管理器几百行也跟着重排，所以插槽里只读内容不变就不换数组的 `taskRows` / `fileRowList`（`keepRows`）与 `mayEdit`；`FileNameText` 只在 ResizeObserver 回调里读尺寸。整棵文件树先 `toRaw` 再扫、一次响应只扫一遍，摘要 `markRaw`。
+  - **宿主接线** `pages/project-overview/projectOverviewPane.js`：身份 `overviewAudience` / `overviewCanEdit` / `overviewUserId`、各组「查看全部」、导入。导入走 `utils/projectImport.js`（同 FileTree 拖入那条 `importDroppedFile` → import-local 链路，左栏收起时也能用）；`App.vue` 的「拖文件夹 = 打开为项目」对 `[data-awd-file-drop]` 让路，能写的案卷里整个主列都带这个属性：已有文件时平时不显示投放区，拖着文件进来整列高亮（`is-dropping`），松手走同一个 `import-files`；文件夹也归它（导入，不是「打开为项目」）；导入进行中拖进来的忽略。只认文件，网页链接不算（`carriesFiles`）。一次几份、只进来一部分时，`projectImport.js` 的提示点名没进来的几份和原因（资源管理器的拖入是另一份提示，没有点名）。同名规则在后端 `importName`：活着的完全同名项**报错、不另加编号也不覆盖**，其余占用才加编号。
+  - **给谁看**（`overviewAudience.js`）：客户的首屏中栏只有一行 `.client-quiet`（没有任务、不取任务），他自己打开左栏「项目概览」（`leftPaneKey === 'home'` 且没收起）时中栏才是客户版概览。律师与左栏无关，且**首帧就画、不等身份请求**：桌面本机、本机记着的上次身份（`awd_overview_access`，按登录用户分）、项目主人就是当前用户，都能立刻判断；只有网页版首次进一份不是自己建的案卷时才等，期间什么都不画。读不到成员名单按客户处理（后端正是不给客户名单），直链页读不到自己的角色也一样。重查期间沿用上一次的结论（失败标志有了新结果才改，两块面板各自锁存）。名单被后端拒绝（`isRefusal`：业务 code 或 401/403）就删掉这份案卷的记录，断网、超时不删。**只凭上次的记录**判成律师时（`overviewProvisional`）只提前画任务、文件与按钮；手填的下一步、负责人、对话等这次确认后再补，其中下一步先在列表的最终位置留一个等高空行（`is-reserved`，不带文字、`aria-hidden`），确认后原位换成它、别的行不动；主角该是手填的下一步时整列等确认，左栏也等确认。
+  - **权限**：`canEdit` 为假时没有任何写操作，任务行点不开（弹窗里全是写按钮）。客户身份没有主角、没有手填下一步，任务只列标题与日期、点不开，左栏没有动态；不请求文件树、对话、版本与统计，任何地方不出现文件名、负责人与对话标题；任务对象缺 assignee / notes / files 字段不许报错。
+  - **任务列表与挑主角同一个次序**：逾期 / 今天 / 明天 → 手填的下一步 → 以后的，每段按截止先后，5 条封顶；「查看全部」就地展开、可收起，不跳日程。手填的下一步会被急事挤出前 5 条时，折叠状态下第 5 行留给它。
+  - **同屏不重复**：主角是最近文件时列表不再列它，「添加任务」也只在主角块里；动态里只有没了结的 AI 任务（交办除外）；右侧面板正列着「近期对话」（`overviewHideConversations`：面板开着、停在 AI、会话 id 为空、有对话可列）时主列不列「最近对话」，只由 prop `hideConversations` 控制，它是最后一组，显隐不推动前面。哪一组没画，它的入口（添加任务 / 新建文档）就落到页脚那一行，都不需要时没有页脚。打开着项目时欢迎页从顶栏切换器的 `.switcher-welcome` 进。
+  - **当日摘要**（`todayDigest`，每天一次）显示在底部状态栏的 `.status-digest`：全局 toast 的位置正好盖住主角。文案在 `projects.dailyDigest`，不要加回 `calendar` 命名空间（它打进了日历插件包）。
+  - **左栏动态的速度**：本机就能确定是律师时（桌面本机、项目主人）`accessReady` 挂载时已为真，`/version/timeline` 与 `/profile` 在同一拍最先发出，时间线一回来就画，不等统计、任务与文件树。身份未知时不发版本请求、不画动态，客户永远不发。
+  - **文件名中间省略**：`FileNameText.vue` 量宽度后拼成一整句，别改回两段 flex（省略号后面的空隙会忽宽忽窄）。行的焦点框画在 `.next-row::before` 上，不要用负的 `outline-offset`（圆角会被减成直角）。
+  - **RTL 标题分两层**：外层不写 `dir`（随界面靠行首），内层 `dir="auto"`；直接给外层写 `dir=auto` 会把中文标题甩到行尾。
+  - **手填下一步点「完成」**：一律记成任务，前端不判断有没有客户成员——后端对客户隐藏由下一步记下的任务。
+  - **刷新与写操作重叠**：列表请求在途时有写操作落地，`ProjectNextPane` 用 `written` 盖住旧响应，并在它回来后再强制取一次，取回即清空。`utils/taskStore.js` 不管这件事：它在日历插件包的指纹里（`business-plugin-stamps/calendar.json`），改它要重建插件包并提版本。
+  - **防误触**（规则只在 `actionGuard.js`）：① 程序移动焦点时不落在会写数据的按钮上，只放在行的主体、主角标题、编辑入口上；唯一例外是键盘完成后移到「撤销」，它对键盘多等 1.2 秒。② 按钮底下换了东西（列表展开、任务弹窗开合、撤销条出没、主角换人或换了一句、换项目后首帧、刚关掉标签露出来、刚点掉盖在上面的菜单或遮罩）就 `guard.cool()`，600ms 内整个主列的点击都不算。新的写动作一律走 `beginWrite()`；会弹出「回车就保存」的东西之前先 `shieldEnter()`。
+  - **误触矩阵** `tests/project-home/overview-slip-*.test.mjs`（夹具 `_slip-matrix.mjs`）：全部写入口 × 连按、按住、双击、键鼠交替 × 网络（快慢、失败、登录过期（4010：照真实次序先清会话再报错、去登录页，由同一个人重新登录后再看结果）、回包丢失、超时后才落地、旧服务器、被别人改过、无权）× 两个真宿主 × 面板卸载与离开页面的时刻。假后端的写接口在 `_profile-server.mjs`。给这一页加写入口时加一行 `table(...)`。字去了哪里（过期、换人、换项目、慢网、无权、马上离开）在 `overview-save-review.test.mjs`。
+  - **撤销条与焦点**：指针停在上面或焦点在里面时 6 秒不走；键盘完成后焦点到「撤销」，撤销条没了回到原来那一行的主体，行不在就到主角标题。列表行有离场动画，判断行没了看列表数据，不看 `isConnected`。
+  - **e2e 锚点**：`.project-home-pane` / `.profile-header`（`.profile-edit-btn` / `.profile-done-btn` / `.profile-field-input`）/ `.activity-feed` / `.project-next-pane`（`.next-hero` / `.next-open` / `.next-complete` / `.next-undo` / `.next-task-row` / `.next-file-row` / `.next-conversation-row` / `.next-drop` / `.next-footer`）；薄壳页 `.page-project-home` / `.btn-workbench` / `.btn-project-list`，项目列表页 `.page-project-list`。没有内容的组整组不渲染，别拿 `.activity-feed` 当「页面起来了」的判据。改名要同步 `frontend/tests/app-e2e/run.mjs` 与 `tests/marketing-screenshots/run.mjs`。
+  - 单测：`overview-next` / `project-next-pane`（jsdom 挂真组件真 store，只假网络，夹具 `_overview-mount.mjs`）/ `project-overview-host`。
 - **admin 的「系统配置」分区（nav key `config`）已整体撤掉**（2026-08-18）。它到最后只剩两样东西，
   各自都有更该待的地方：① OpenRouter 的 Key 与地址 → 「AI 功能设置」的供应商单选下面、
   **选中 OpenRouter 那一档才渲染**（形制同跨境同意块）；② 界面语言 → **设置页「个人 → 账户与安全」**（2026-08-20 前叫「个人中心 → 设置」）
@@ -1463,11 +1498,21 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   物理目录），子文件按各自 `filePath` 删。护栏 `ProjectFileServiceRecycleBinGhostTest`、
   `tests/project-home/file-tree-recycle.test.mjs`。
 - **彻底删除不碰被活着的同名行占用的物理路径（dev-board#1020）**：软删除不动磁盘，
-  `createFolder` / `createFile(FAIL)` 的同名查重只看活着的行，于是「删 A → 再建 A」后回收站里的旧 A
+  `createFolder` 的同名查重只看活着的行（`createFile(FAIL)` 遇到名字只被旧内容占着时加编号，见 `NewFileHeldPlaceTest`），于是「删 A → 再建 A」后回收站里的旧 A
   与新 A 是同一个目录，两边同名子文件的 `filePath` 逐字相同。`purgeRecursive` 删磁盘前过
-  `physicalPathInUseByLiveRow`：文件看有无另一条活行同 `filePath`，文件夹看有无另一个活文件夹算出同一路径，
-  占用就只删行不删磁盘（本地存储的目录删除本身不递归，新 A 里不同名的文件原本就撞不上；
-  撞上的是同名子文件被删字节、空的新 A 目录被删后对账把它判成已删除）。护栏 `ProjectFileServicePurgeSameNameTest`。
+  `physicalPathUsedByOtherRow`：文件看有无别的登记指着同一个磁盘文件，文件夹看有无别的文件夹算出同一目录、
+  或别的登记的文件放在这个目录里；路径不分大小写、不分 Unicode 写法比较（`foldPath`，与系统语言无关，不用 SQL 的 LOWER），再用 `StorageService.isSameFile` 向磁盘核对；一次彻底删除只取一遍登记（`otherRows`）。
+  回收站里的登记也算占用，这次一起删掉的不算。占用就只删行不删磁盘（本地存储的目录删除本身不递归，新 A 里不同名的文件原本就撞不上；
+  撞上的是同名子文件被删字节、空的新 A 目录被删后对账把它判成已删除）。护栏 `ProjectFileServicePurgeSameNameTest`、`ProjectFileNameCaseTest`。
+- **文件名只差大小写**（Mac / Windows 的磁盘不分大小写）：改名与移动走 `StorageService.move` 一步完成，
+  不拆成「写新、删旧」；磁盘改名失败整笔不改，事务回滚时搬回原名（`onRollback`，后登记的先撤销）。
+  本机导入（`importLocalPath`，含文件夹）只有活着的完全同名项报错，其余位置被占的情形（只差大小写或 Unicode 写法、
+  回收站里的、磁盘上没登记的）一律加序号另存，前端用 `editor.copySavedPlain` 说清实际名字。判断「目录名变没变」要比字符串：
+  Windows 的 `Path.equals` 不分大小写。`ConflictPolicy.RENAME` 的查重在登记层面同样不分大小写。
+  上传、新建文件、移动、改名、复制、解压先按精确名字查重（那条查询不动），再由 `diskNameUsedByLiveRow` 向磁盘问一句：
+  那个位置已有文件（夹）、而且另一条活着的登记指着同一个，就按各自的同名规矩办（报错或加序号），不替换。
+  只被回收站里的登记或没登记的文件占着的情形不在这里管。对账（`LocalProjectService`）自己成批建行，不走这些入口。
+  护栏 `ProjectFileNameCaseTest`（自己探测所在的盘；`desktop-build.yml` 在 Windows 与 macOS 上也跑它）。
   版本退回 / 切线也不再把活着的缓存区软删进回收站（#1021，见 version-control.md）。
 - **左栏面板要给 AI 面板发 prompt，一律走 `resolveChatInterface()`**（工作台 methods）。
   它做三件事：`showAiPanel` 为 false 时先走既有的 `toggleAiPanel()`（顺带刷 AI 上下文 +

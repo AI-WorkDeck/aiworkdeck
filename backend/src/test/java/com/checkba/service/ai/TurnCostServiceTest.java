@@ -193,7 +193,7 @@ class TurnCostServiceTest {
     void intlTurnWithAnIdlessCallIsNotReported(@TempDir Path dir) throws Exception {
         String tag = new InstallIdentityService(dir.toString()).turnTag("conv-d36d", RUN);
         TurnGenerations.record(tag, "gen-d1");
-        PlatformTurnScope.run(tag, () -> TurnGenerations.NON_STREAMED.onResponse(
+        PlatformTurnScope.run(tag, () -> TurnGenerations.nonStreamed("sk-or-synthetic").onResponse(
                 new dev.langchain4j.model.chat.listener.ChatModelResponseContext(
                         new dev.langchain4j.model.chat.listener.ChatModelResponse(null, "m", null, null, null),
                         new dev.langchain4j.model.chat.listener.ChatModelRequest("m", null, null, null, java.util.List.of(), null),
@@ -201,5 +201,240 @@ class TurnCostServiceTest {
         List<String> posts = new CopyOnWriteArrayList<>();
         assertEquals(false, intlService(site(() -> 202, "{}", posts), dir).turnCost(7L, "conv-d36d", RUN).get("available"));
         assertTrue(posts.isEmpty(), "an incomplete turn reports nothing (no partial report)");
+    }
+
+    // ==================== dev-board#2632: Recent Usage ====================
+
+    @Test
+    void aCompleteAnswerIsKeptForRecentUsageAndAnUnfinishedOneIsNot(@TempDir Path dir) throws Exception {
+        String tag = new InstallIdentityService(dir.toString()).turnTag("conv-1", RUN);
+        var kept = org.mockito.ArgumentCaptor.forClass(com.checkba.model.entity.PlatformTurnCharge.class);
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        TurnCostService svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":17,\"currency\":\"CNY\",\"calls\":3,\"pending\":0,"
+                + "\"subscriptionCents\":17,\"walletCents\":0,\"bqtCents\":0}}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.turnCost(7L, "conv-1", RUN);
+        verify(store).save(kept.capture());
+        assertEquals(tag, kept.getValue().getTurnTag());
+        assertEquals(170_000L, kept.getValue().getMicros());
+        assertEquals(170_000L, kept.getValue().getNonWalletMicros());
+        assertEquals("subscription", kept.getValue().getPaidBy());
+        assertEquals(3, kept.getValue().getCalls());
+        stop();
+
+        reset(store);
+        svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":0,\"currency\":\"CNY\",\"calls\":0,\"pending\":0}}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.readTurnCharge(7L, tag);
+        verify(store, never()).save(any());
+    }
+
+    private static com.checkba.model.entity.PlatformTurnCharge kept(String tag, java.time.LocalDateTime checkedAt, boolean partial) {
+        var c = new com.checkba.model.entity.PlatformTurnCharge();
+        c.setTurnTag(tag);
+        c.setMicros(100L);
+        c.setNonWalletMicros(0L);
+        c.setCurrency("CNY");
+        c.setCalls(2);
+        c.setPartial(partial);
+        c.setSettled(true);
+        c.setCheckedAt(checkedAt);
+        return c;
+    }
+
+    @Test
+    void aKeptChargeIsNoLongerFinalWhenTheTurnHasUnfinishedCallsButStaysWithoutAnAnswer(@TempDir Path dir) throws Exception {
+        String tag = "0123456789abcdef0123456789abcdef";
+        var before = kept(tag, java.time.LocalDateTime.now().minusMinutes(5), true);
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        when(store.findById(tag)).thenReturn(java.util.Optional.of(before));
+        TurnCostService svc = service(start(500, "{}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.readTurnCharge(7L, tag);
+        verify(store, never()).save(any());
+        stop();
+        svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":20,\"currency\":\"CNY\",\"calls\":2,\"pending\":1}}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.readTurnCharge(7L, tag);
+        verify(store).save(argThat(c -> !c.getSettled() && c.getPartial() && c.getCheckedAt().isAfter(before.getCheckedAt())));
+    }
+
+    @Test
+    void anOlderCompleteAnswerThatArrivesAfterAnUnfinishedOneIsIgnored(@TempDir Path dir) throws Exception {
+        String tag = "0123456789abcdef0123456789abcdef";
+        var kept = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        when(store.findById(tag)).thenAnswer(inv -> java.util.Optional.ofNullable(kept.get(tag)));
+        when(store.save(any())).thenAnswer(inv -> { kept.put(tag, inv.getArgument(0)); return inv.getArgument(0); });
+        var firstIsIn = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var n = new java.util.concurrent.atomic.AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.createContext("/api/account/ai/turn-cost", ex -> {
+            boolean first = n.getAndIncrement() == 0;
+            if (first) {
+                firstIsIn.countDown();
+                try { release.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+            byte[] bytes = ("{\"code\":0,\"data\":{\"cents\":20,\"currency\":\"CNY\",\"calls\":2,\"pending\":" + (first ? 0 : 1) + "}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        server.start();
+        TurnCostService svc = service("http://127.0.0.1:" + server.getAddress().getPort() + "/api/account/ai/v1", bailian(), dir);
+        svc.setCharges(store);
+        var older = java.util.concurrent.CompletableFuture.runAsync(() -> svc.readTurnCharge(7L, tag));
+        assertTrue(firstIsIn.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        svc.readTurnCharge(7L, tag);
+        release.countDown();
+        older.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertFalse(kept.get(tag).getSettled());
+    }
+
+    @Test
+    void anOlderAnswerDoesNotReplaceANewerOneAndTheNoPresentationNoteSurvivesARestart(@TempDir Path dir) throws Exception {
+        String tag = "0123456789abcdef0123456789abcdef";
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        TurnCostService svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":20,\"currency\":\"CNY\",\"calls\":2,\"pending\":0}}"), bailian(), dir);
+        svc.setCharges(store);
+        when(store.findById(tag)).thenReturn(java.util.Optional.of(kept(tag, java.time.LocalDateTime.now().plusMinutes(1), false)));
+        svc.readTurnCharge(7L, tag);
+        verify(store, never()).save(any());
+
+        when(store.findById(tag)).thenReturn(java.util.Optional.of(kept(tag, java.time.LocalDateTime.now().minusMinutes(1), true)));
+        svc.readTurnCharge(7L, tag);
+        verify(store).save(argThat(c -> c.getPartial() && c.getMicros() == 200_000L));
+    }
+
+    /** A store that keeps what is saved, like the table. */
+    private static com.checkba.repository.PlatformTurnChargeRepository table(Map<String, com.checkba.model.entity.PlatformTurnCharge> rows) {
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        when(store.findById(any())).thenAnswer(inv -> java.util.Optional.ofNullable(rows.get((String) inv.getArgument(0))));
+        when(store.save(any())).thenAnswer(inv -> {
+            com.checkba.model.entity.PlatformTurnCharge c = inv.getArgument(0);
+            rows.put(c.getTurnTag(), c);
+            return c;
+        });
+        return store;
+    }
+
+    private static void waitFor(java.util.function.BooleanSupplier done) throws Exception {
+        for (int i = 0; i < 300 && !done.getAsBoolean(); i++) Thread.sleep(10);
+        assertTrue(done.getAsBoolean());
+    }
+
+    private TurnCostService reportingService(String siteBase, Path dir, java.util.concurrent.atomic.AtomicBoolean sameAccount,
+                                             Map<String, com.checkba.model.entity.PlatformTurnCharge> rows) {
+        PlatformAiChannel channel = mock(PlatformAiChannel.class);
+        when(channel.resolveFor(7L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-synthetic", "fp", null));
+        AccountService account = mock(AccountService.class);
+        var conn = new AccountService.ConnectionSnapshot(siteBase, "awdk_synthetic", "fp", 1);
+        when(account.connectionSnapshot()).thenReturn(conn);
+        when(account.isCurrentConnection(conn)).thenAnswer(inv -> sameAccount.get());
+        when(account.billingAccountOrNull()).thenReturn("intl:a");
+        TurnCostService svc = new TurnCostService(channel, account, new InstallIdentityService(dir.toString()), new ObjectMapper());
+        svc.setCharges(table(rows));
+        svc.setReportDelaysForTest(20, 20, 20);
+        svc.setReadDelaysForTest(100, 100);
+        svc.startReporting();
+        TurnGenerations.keyObtained("sk-or-synthetic", "fp");
+        return svc;
+    }
+
+    @Test
+    void everyPlatformCallIsReportedWithoutAFooterAndIsStillPricedAfterARestart(@TempDir Path dir) throws Exception {
+        String tag = "26320000000000000000000000000001";
+        List<String> posts = new CopyOnWriteArrayList<>();
+        var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        var busyOnce = new java.util.concurrent.atomic.AtomicInteger();
+        String base = site(() -> busyOnce.getAndIncrement() == 0 ? 429 : 202,
+                "{\"code\":0,\"data\":{\"micros\":900,\"currency\":\"USD\",\"calls\":2,\"pending\":0,\"rejected\":0}}", posts);
+        var same = new java.util.concurrent.atomic.AtomicBoolean(true);
+        TurnCostService svc = reportingService(base, dir, same, rows);
+        try {
+            TurnGenerations.platformCall(tag, "gen-r1", TurnGenerations.payerNow("sk-or-synthetic"));
+            TurnGenerations.platformCall(tag, "gen-r2", TurnGenerations.payerNow("sk-or-synthetic"));
+            TurnGenerations.platformCall(tag, "gen-r2", TurnGenerations.payerNow("sk-or-synthetic"));   // the same call again is not a third one
+            waitFor(() -> posts.size() >= 2 && rows.containsKey(tag) && rows.get(tag).getKnownCalls() == 2);
+            assertTrue(posts.get(posts.size() - 1).contains(tag));
+            waitFor(() -> rows.get(tag).getSettled());     // read by itself, nobody opened Settings
+            assertEquals(900L, rows.get(tag).getMicros());
+            assertEquals(2, rows.get(tag).getKnownCalls());
+        } finally {
+            svc.stopReporting();
+        }
+        // restart: another tag stands for "no ids in memory", with the stored number of calls
+        String restarted = "26320000000000000000000000000002";
+        var kept = rows.get(tag);
+        kept.setTurnTag(restarted);
+        kept.setSettled(false);
+        rows.put(restarted, kept);
+        TurnCostService after = reportingService(base, dir, same, rows);
+        after.readTurnCharge(7L, restarted);
+        assertTrue(rows.get(restarted).getSettled());
+        assertEquals(900L, rows.get(restarted).getMicros());
+        rows.get(restarted).setKnownCalls(3);              // one call never reached the website
+        after.readTurnCharge(7L, restarted);
+        assertFalse(rows.get(restarted).getSettled());
+        assertEquals(3, rows.get(restarted).getKnownCalls());
+        after.stopReporting();
+    }
+
+    @Test
+    void callsOfOneAccountAreNeverReportedToAnother(@TempDir Path dir) throws Exception {
+        String tag = "26320000000000000000000000000003";
+        List<String> posts = new CopyOnWriteArrayList<>();
+        var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        var same = new java.util.concurrent.atomic.AtomicBoolean(true);
+        TurnCostService svc = reportingService(site(() -> 202, "{}", posts), dir, same, rows);
+        try {
+            svc.setReportDelaysForTest(150);
+            TurnGenerations.platformCall(tag, "gen-x1", TurnGenerations.payerNow("sk-or-synthetic"));
+            waitFor(() -> rows.containsKey(tag));
+            same.set(false);                               // signed in to another account before the report went out
+            Thread.sleep(300);
+            svc.readTurnCharge(7L, tag);
+            assertTrue(posts.isEmpty());
+            assertTrue(seen.isEmpty());
+        } finally {
+            svc.stopReporting();
+        }
+    }
+
+    @Test
+    void aCallSentWithTheOldAccountsKeyAfterASwitchIsNotReported(@TempDir Path dir) throws Exception {
+        String tag = "26320000000000000000000000000004";
+        List<String> posts = new CopyOnWriteArrayList<>();
+        var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        AccountService account = mock(AccountService.class);
+        String base = site(() -> 202, "{}", posts);
+        var a = new AccountService.ConnectionSnapshot(base, "awdk_a", "fa", 1);
+        var b = new AccountService.ConnectionSnapshot(base, "awdk_b", "fb", 2);
+        when(account.connectionSnapshot()).thenReturn(a);
+        when(account.billingAccountOrNull()).thenReturn("intl:a");
+        when(account.isCurrentConnection(b)).thenReturn(true);
+        TurnCostService svc = new TurnCostService(mock(PlatformAiChannel.class), account, new InstallIdentityService(dir.toString()), new ObjectMapper());
+        svc.setCharges(table(rows));
+        svc.setReportDelaysForTest(10);
+        svc.startReporting();
+        try {
+            assertNull(TurnGenerations.payerNow("sk-or-key-of-a"), "unknown owner");
+            TurnGenerations.keyObtained("sk-or-key-of-a", "fa");
+            when(account.connectionSnapshot()).thenReturn(b);
+            when(account.billingAccountOrNull()).thenReturn("intl:b");
+            assertNull(TurnGenerations.payerNow("sk-or-key-of-a"), "obtained for a, first used after the switch");
+            TurnGenerations.platformCall(tag, "gen-old", null);
+            waitFor(() -> rows.containsKey(tag));
+            assertNull(rows.get(tag).getBilledTo());
+            TurnGenerations.platformCall("26320000000000000000000000000005", "gen-old2", a);   // sent before the switch
+            Thread.sleep(200);
+            assertTrue(posts.isEmpty());
+            assertEquals(List.of(), TurnGenerations.idsFor(tag));
+        } finally {
+            svc.stopReporting();
+        }
     }
 }

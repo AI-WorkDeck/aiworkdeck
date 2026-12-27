@@ -140,11 +140,10 @@ class PlatformIntlPolicyTest {
     private ChatModelFactory factory;
     private final ObjectMapper json = new ObjectMapper();
 
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path state;
+
     @BeforeEach
     void setUpFactory() {
-        AiModelProperties properties = new AiModelProperties();
-        properties.getOpenRouter().setApiKey("sk-or-static-key");
-        properties.getOpenRouter().setBaseUrl("https://openrouter.ai/api/v1");
         settings = mock(SystemSettingService.class);
         when(settings.get(anyString(), any())).thenAnswer(inv -> inv.getArgument(1));
         when(settings.get(eq("ai.activeProvider"), any())).thenReturn("AWD_CLOUD");
@@ -153,19 +152,28 @@ class PlatformIntlPolicyTest {
         when(channel.connection()).thenAnswer(inv -> new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp-p", null,
                 channel.isBailian() ? "bailian" : "openrouter",
                 channel.isBailian() ? "https://cn.example/v1" : "https://openrouter.ai/api/v1", null));
-        factory = new ChatModelFactory(properties, settings, channel, mock(PlatformCreditsGate.class),
+        factory = newFactory();
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setZdrModels(List.of("deepseek/deepseek-v4-flash"));
+        routing.setZdrHelperModel("deepseek/deepseek-v4-flash");
+        routing.setPreferredProviders(java.util.Map.of("moonshotai/kimi-k3", List.of("wafer")));
+        factory.setProviderRoutingForTest(routing, 30);
+    }
+
+    /** With the current {@link #settings} and {@link #channel}. */
+    private ChatModelFactory newFactory() {
+        AiModelProperties properties = new AiModelProperties();
+        properties.getOpenRouter().setApiKey("sk-or-static-key");
+        properties.getOpenRouter().setBaseUrl("https://openrouter.ai/api/v1");
+        ChatModelFactory f = new ChatModelFactory(properties, settings, channel, mock(PlatformCreditsGate.class),
                 mock(PlatformUsageAccountant.class),
                 new AuxModelResolver(settings, AllowedModels.QWEN_3_7_FLASH.getModelId()),
                 new com.checkba.service.telemetry.TelemetryService(
                         mock(com.checkba.repository.TelemetryEventRepository.class),
                         new com.checkba.service.telemetry.InstallIdentityService(System.getProperty("java.io.tmpdir")),
                         "test"));
-        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
-        routing.setZdrModels(List.of("deepseek/deepseek-v4-flash"));
-        routing.setZdrHelperModel("deepseek/deepseek-v4-flash");
-        routing.setPreferredProviders(java.util.Map.of("moonshotai/kimi-k3", List.of("wafer")));
-        factory.setProviderRoutingForTest(routing, 30);
-        factory.setPlatformIntlPropertiesForTest(PlatformIntlProperties.defaults());
+        f.setPlatformIntlPropertiesForTest(PlatformIntlProperties.defaults());
+        return f;
     }
 
     private JsonNode provider(OpenRouterStreamingChatModel.ProviderRouting r) throws Exception {
@@ -185,6 +193,98 @@ class PlatformIntlPolicyTest {
         assertEquals(only, strings(p.path("only")), p.toString());
         assertEquals(CHINA_HOSTS, strings(p.path("ignore")), p.toString());
         assertFalse(p.has("order"), "priority order must not point outside the allow-list: " + p);
+    }
+
+    @Test
+    @DisplayName("没有任何可用主机的三个模型：国际站平台通道不提供，保存成默认时回到真正的默认模型；国内站、自备 Key 不受影响")
+    void modelsWithoutAnUsableHostAreNotOfferedOnIntlOnly() {
+        List<String> gone = List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.8-max", "qwen/qwen3.8-max-0902:batch", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite");
+        for (String id : gone) assertTrue(factory.notOffered(id), id);
+        for (String id : List.of("qwen/qwen3.8-max-prime", "deepseek/deepseek-v4-pro", "moonshotai/kimi-k3", "x-ai/grok-4.3")) assertFalse(factory.notOffered(id), id);
+
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogServing(FULL));
+        when(channel.availableFor(any())).thenReturn(true);
+        when(settings.get(eq("ai.defaultModel"), any())).thenReturn("qwen/qwen3.7-flash");
+        assertEquals("deepseek/deepseek-v4-pro", factory.resolveDefaultModel());
+        assertEquals("deepseek/deepseek-v4-pro", factory.resolveTarget(null, false).modelId());
+        assertEquals("deepseek/deepseek-v4-pro", factory.resolveTarget("auto", false).modelId());
+        when(settings.get(eq("ai.defaultModel"), any())).thenReturn("moonshotai/kimi-k3");
+        assertEquals("moonshotai/kimi-k3", factory.resolveDefaultModel(), "any other saved default is kept");
+
+        when(channel.isBailian()).thenReturn(true);   // China site
+        for (String id : gone) assertFalse(factory.notOffered(id), id);
+        when(channel.isBailian()).thenReturn(false);
+        when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");   // own key
+        for (String id : gone) assertFalse(factory.notOffered(id), id);
+    }
+
+    @Test
+    @DisplayName("已存的下架模型：对话回到站点默认，常设交办原样保留；设置里不能再选；国内站不变")
+    void aStoredModelNoLongerOfferedFallsBackInChatAndIsKeptInAnAssignment() {
+        List<String> gone = List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite");
+        String kept = "moonshotai/kimi-k3";
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogServing(listing(
+                row("deepseek/deepseek-v4-pro", false), row(kept, true), row(gone.get(0), true), row(gone.get(1), true), row(gone.get(2), true))));
+        for (String id : gone) {
+            assertFalse(factory.isAvailableModel(id), id);
+            assertEquals("deepseek/deepseek-v4-pro", factory.adaptPlatformRoute(picked(id), false).effectiveModelId(), id);
+            assertEquals(id, factory.adaptPlatformRoute(picked(id), false, true).effectiveModelId(), id);
+        }
+        String saved = "qwen/qwen3.8-max";   // as stored before the dated release
+        assertFalse(factory.isAvailableModel(saved));
+        var chat = factory.adaptPlatformRoute(picked(saved), false);
+        assertEquals("deepseek/deepseek-v4-pro", chat.effectiveModelId());
+        assertEquals(saved, chat.requestedModel());
+        assertEquals(gone.get(0), factory.adaptPlatformRoute(picked(saved), false, true).effectiveModelId());
+        assertTrue(factory.isAvailableModel(kept));
+        assertEquals(kept, factory.adaptPlatformRoute(picked(kept), false).effectiveModelId());
+        // internal calls name such a model on purpose (the autocomplete reviewer)
+        assertEquals(gone.get(0), factory.resolveTarget(gone.get(0), false).modelId());
+
+        when(channel.isBailian()).thenReturn(true);   // China site
+        for (String id : gone) {
+            assertTrue(factory.isAvailableModel(id), id);
+            assertEquals(id, factory.adaptPlatformRoute(picked(id), false).effectiveModelId(), id);
+        }
+    }
+
+    /** Real channel: a firm account on the international site gets a gateway key there, which the site alone does not tell. */
+    @org.junit.jupiter.params.ParameterizedTest(name = "China site {0}, gateway key {1}, {2}: not offered = {3}")
+    @org.junit.jupiter.params.provider.CsvSource({
+            "false, true,  AWD_CLOUD,  false",   // firm account
+            "false, false, OPENROUTER, false",   // own key
+            "false, false, OLLAMA,     false",
+            "true,  true,  AWD_CLOUD,  false",
+            "false, false, AWD_CLOUD,  true"})
+    void onlyTheInternationalPlatformChannelLeavesModelsOut(boolean chinaSite, boolean gatewayKey, String provider, boolean notOffered) {
+        String url = (chinaSite ? "https://www.aiworkdeck.com" : "https://www.workdeck.ai") + "/api/account/ai/v1";
+        var account = mock(com.checkba.service.account.AccountService.class);
+        when(account.domesticAiPlatform()).thenReturn(chinaSite);
+        when(account.platformAiBaseUrl()).thenReturn(url);
+        when(account.isConnected()).thenReturn(true);
+        when(account.accountFingerprintOrNull()).thenReturn("acct");
+        when(account.fetchAiKey()).thenReturn(gatewayKey
+                ? java.util.Map.of("provider", "bailian", "apiKey", "awdai_test", "baseUrl", url, "defaultModel", "qwen3.8-flash")
+                : java.util.Map.of("openrouterKey", "sk-or-test"));
+        channel = new PlatformAiChannel(account, mock(PlatformAiKeyService.class), true, state.toString());
+        when(settings.get(eq("ai.activeProvider"), any())).thenReturn(provider);
+        ChatModelFactory f = newFactory();
+        for (String id : List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.8-max", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite")) {
+            assertEquals(notOffered, f.notOffered(id), id);
+        }
+        if (chinaSite || !gatewayKey) return;
+        // Firm account: its own list decides. These models are not on it, so they cannot be saved and chat uses its default.
+        org.springframework.test.util.ReflectionTestUtils.setField(f, "platformModelCatalog", new PlatformModelCatalog(channel,
+                (method, u, key, body) -> new AccountTransport.Reply(200, "{\"currency\":\"USD\",\"marginMultiplier\":1.2,\"models\":["
+                        + "{\"id\":\"qwen3.8-flash\",\"supportsTools\":true,\"supportsVision\":true,\"inputPricePerMillion\":1,\"outputPricePerMillion\":2}]}"),
+                "https://openrouter.ai/api/v1"));
+        assertFalse(f.isAvailableModel("qwen/qwen3.7-flash"));
+        assertTrue(f.isAvailableModel("qwen3.8-flash"));
+        assertEquals("qwen3.8-flash", f.adaptPlatformRoute(picked("qwen/qwen3.7-flash"), false).effectiveModelId());
+    }
+
+    private static SmartModelRouter.RouteDecision picked(String id) {
+        return new SmartModelRouter.RouteDecision(id, id, id, SmartModelRouter.Tier.BALANCED, "medium", false);
     }
 
     @Test

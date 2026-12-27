@@ -19,6 +19,8 @@ let zetajs, css;
 let context, desktop, xModel, ctrl;
 let anchorSeq = 0; // names hidden bookmarks used as stable location anchors (§0.2)
 let docSeq = 0;    // names the MEMFS temp file for each loaded user document
+let formatReadOnlyModel = null;
+let formatReadOnlyReason = '';
 let saveSeq = 0;   // names the MEMFS temp file for each export (save) round-trip
 
 function post(cmd, data) {
@@ -78,6 +80,34 @@ function setRedlineAuthor(name) {
   currentRedlineAuthor = n;
 }
 
+// Keep embedded Office payloads as their original package streams. Converting them
+// to Calc/Writer subdocuments loses them on the outer document's OOXML export.
+let embeddedOfficeImportsReady = false;
+function prepareEmbeddedOfficeImports() {
+  if (!embeddedOfficeImportsReady) {
+    let provider, access;
+    try {
+      provider = context.getServiceManager().createInstanceWithContext(
+        'com.sun.star.configuration.ConfigurationProvider', context);
+      access = provider.createInstanceWithArguments('com.sun.star.configuration.ConfigurationUpdateAccess',
+        [mkProp('nodepath', '/org.openoffice.Office.Common/Filter/Microsoft/Import')]);
+      access.replaceByName('ExcelToCalc', false);
+      access.replaceByName('WinWordToWriter', false);
+      access.commitChanges();
+      if (access.getByName('ExcelToCalc') !== false || access.getByName('WinWordToWriter') !== false)
+        throw new Error('Embedded Office import settings were not applied');
+      embeddedOfficeImportsReady = true;
+    } catch (e) {
+      log('Embedded Office preservation unavailable; retrying on next load: ' + errStr(e));
+    } finally { releaseUno(access, provider); }
+  }
+  return embeddedOfficeImportsReady;
+}
+function loadOfficeComponent(url, target, flags, args) {
+  prepareEmbeddedOfficeImports();
+  return desktop.loadComponentFromURL(url, target, flags, args);
+}
+
 // LibreOffice import filter names by extension — used only for the stream-load
 // fallback (private:stream has no URL extension to auto-detect a filter from).
 const IMPORT_FILTERS = {
@@ -87,6 +117,103 @@ const IMPORT_FILTERS = {
   rtf: 'Rich Text Format', txt: 'Text',
   odt: 'writer8', ods: 'calc8', odp: 'impress8',
 };
+
+// Known renamed files keep their stored format; explicit Office extensions win.
+// Without either an extension or a stored format, keep the legacy DOCX default.
+function officeFileExtension(name, fileType) {
+  const ext = ((String(name || '').match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
+  const office = /^(wps|wpt|docx?|dotx?|docm|dotm|rtf|odt|et|ett|ets|xlsx?|xltx?|xlsm|xltm|xlsb|csv|pptx?|pptm|potx?|potm|ppsx?|ppsm|odp|ods|txt)$/;
+  const stored = String(fileType || '').toLowerCase();
+  return !office.test(ext) && /^(docx?|xlsx?|pptx?|rtf|txt|odt|ods|odp)$/.test(stored) ? stored : ext || stored || 'docx';
+}
+function inspectEmbeddedOfficeParts(names, readPart, allEmbedded) {
+  const attr = (tag, name) => ((tag.match(new RegExp('(?:^|\\s)(?:[^\\s:]+:)?' + name + '\\s*=\\s*(["\'])(.*?)\\1')) || [])[2] || '').replace(/&amp;/g, '&');
+  const tags = (xml, name) => xml.match(new RegExp('<(?:[^\\s<>:/]+:)?' + name + '\\b[^>]*>', 'g')) || [];
+  const resolve = (source, target) => {
+    const parts = [];
+    for (const part of (target.startsWith('/') ? target : source.slice(0, source.lastIndexOf('/') + 1) + target).split('/')) {
+      if (part === '..') parts.pop(); else if (part && part !== '.') parts.push(part);
+    }
+    return parts.join('/');
+  };
+  const partTypes = new Map(), defaults = new Map(), riskyParts = new Set();
+  const types = names.includes('[Content_Types].xml') ? readPart('[Content_Types].xml') : '';
+  for (const tag of tags(types, 'Default')) defaults.set(attr(tag, 'Extension').toLowerCase(), attr(tag, 'ContentType'));
+  for (const tag of tags(types, 'Override')) {
+    const part = resolve('', attr(tag, 'PartName')), type = attr(tag, 'ContentType');
+    partTypes.set(part, type);
+  }
+  const contentType = part => partTypes.get(part) || defaults.get((part.match(/\.([^/.]+)$/) || [])[1]?.toLowerCase()) || '';
+  for (const part of new Set([...names, ...partTypes.keys()])) {
+    const type = contentType(part);
+    if (/(?:wordprocessingml\.(?:footnotes|endnotes|comments)|spreadsheetml\.worksheet)\+xml$/.test(type)) riskyParts.add(part);
+  }
+  const relationships = [], objectParts = new Set();
+  // Read all small relationship parts before any object XML: ZIP order cannot
+  // make a large body hide a known lossy story or a nonstandard worksheet path.
+  for (const name of names.filter(name => name.endsWith('.rels'))) {
+    const source = name === '_rels/.rels' ? '' : name.replace(/(^|\/)_rels\/([^/]+)\.rels$/, '$1$2');
+    for (const tag of tags(readPart(name), 'Relationship')) {
+      if (/^External$/i.test(attr(tag, 'TargetMode'))) continue;
+      const type = attr(tag, 'Type'), target = resolve(source, attr(tag, 'Target'));
+      if (/\/(footnotes|endnotes|comments|worksheet)$/.test(type)) riskyParts.add(target);
+      if (/\/(package|oleObject)$/.test(type)) relationships.push({ source, target });
+    }
+  }
+  for (const { source, target } of relationships) {
+    if (riskyParts.has(source) || /^(word\/(footnotes|endnotes|comments)\.xml|xl\/worksheets\/[^/]+\.xml)$/.test(source)) return 'embedded';
+    const type = contentType(target);
+    const affected = /\.(docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm)$/i.test(target) || /(?:wordprocessingml|spreadsheetml)\.|vnd\.ms-(?:word|excel)\./i.test(type);
+    const chart = /\/charts\//.test(source) || /drawingml\.chart\+xml$/.test(contentType(source));
+    if (allEmbedded && affected && !chart) return 'embedded';
+    if (/^word\/[^/]+\.xml$/.test(source)) objectParts.add(source);
+  }
+  for (const name of objectParts) {
+    if (!names.includes(name)) continue;
+    const xml = readPart(name);
+    let groupDepth = 0;
+    for (const tag of xml.match(/<\/?(?:[^\s<>:/]+:)?(?:group|wgp|wpc|OLEObject)\b[^>]*>/g) || []) {
+      if (/<\/?(?:[^\s<>:/]+:)?OLEObject\b/.test(tag)) { if (groupDepth) return 'embedded'; }
+      else if (/<\/(?:[^\s<>:/]+:)?(?:group|wgp|wpc)\b/.test(tag)) groupDepth--;
+      else if (!/\/\s*>$/.test(tag)) groupDepth++;
+    }
+    const objects = xml.match(/<(?:[^\s<>:/]+:)?object\b[^>]*>[\s\S]*?<\/(?:[^\s<>:/]+:)?object>/g) || [];
+    if (objects.some(object => /<(?:[^\s<>:/]+:)?OLEObject\b/.test(object) && !/<(?:[^\s<>:/]+:)?imagedata\b/.test(object))) return 'embedded';
+  }
+  return '';
+}
+
+function embeddedOfficeReadOnlyReason(url) {
+  const allEmbedded = !prepareEmbeddedOfficeImports();
+  let zip;
+  try {
+    zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
+    const names = Array.from(zip.getElementNames());
+    if (names.length > 20000) throw new Error('package inspection entry limit');
+    const deadline = Date.now() + 1500;
+    let total = 0;
+    return inspectEmbeddedOfficeParts(names, function (name) {
+      if (Date.now() > deadline) throw new Error('package inspection time limit');
+      let stream, text = '';
+      try {
+        stream = zip.getByName(name);
+        for (;;) {
+          const bytes = {}, n = stream.readBytes(bytes, 65536);
+          if (!(n > 0)) break;
+          total += n;
+          if (total > 16 * 1024 * 1024 || Date.now() > deadline) throw new Error('package inspection limit');
+          for (const b of bytes.val) text += String.fromCharCode(b & 255);
+        }
+        return text;
+      } finally { if (stream) try { stream.closeInput(); } catch (e) {} releaseUno(stream); }
+    }, allEmbedded);
+  } catch (e) {
+    // Inspection is best-effort: a damaged/large package keeps the existing open
+    // behavior, with a diagnostic. It is never presented as verified preservation.
+    log('Embedded Office inspection skipped: ' + errStr(e));
+    return '';
+  } finally { releaseUno(zip); }
+}
 
 // §0.2 anchors: a bookmark spanning a text range is a STABLE location handle that
 // moves with edits — the model-native replacement for fragile integer offsets.
@@ -6496,8 +6623,21 @@ function installReviewCommentInterceptor(controller) {
       if (native && (url.Complete === '.uno:Undo' || url.Complete === '.uno:Redo')) {
         return zetajs.unoObject([css.frame.XDispatch], {
           dispatch(command, args) {
-            undoStep(xModel.getUndoManager(), url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+            const um = xModel.getUndoManager();
+            let undone = url.Complete === '.uno:Undo';
+            try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
+            undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+            if (undone) post('undone');
           },
+          addStatusListener(listener, command) { native.addStatusListener(listener, command); },
+          removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
+        });
+      }
+      // Writer's own context menu "Reject Change" (dev-board#2793). Our commands dispatch the same URLs and report
+      // through the executor: while one is running they get the native object, unchanged.
+      if (native && url.Complete.indexOf('.uno:Reject') === 0 && !Object.keys(INFLIGHT).length) {
+        return zetajs.unoObject([css.frame.XDispatch], {
+          dispatch(command, args) { native.dispatch(command, args); post('undone'); },
           addStatusListener(listener, command) { native.addStatusListener(listener, command); },
           removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
         });
@@ -6537,7 +6677,7 @@ function installReviewCommentInterceptor(controller) {
     };
     state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
       // Avoid a JS callback for every menu/toolbar command queried by Writer.
-      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
+      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
       queryDispatch: query,
       queryDispatches(requests) {
         return requests.map(function (r) { return query(r.FeatureURL, r.FrameName, r.SearchFlags); });
@@ -6732,7 +6872,7 @@ function bootDoc(initialDocument = false) {
   // The relay is usable without a model. A cold file loads directly through the
   // normal load_document path; ui_ready belongs to that successful first model.
   if (initialDocument) { log('等待首个真实文档 / waiting for first document'); return; }
-  xModel = desktop.loadComponentFromURL('private:factory/swriter', '_default', 0, []);
+  xModel = loadOfficeComponent('private:factory/swriter', '_default', 0, []);
   bootBlankModel = xModel;
   ctrl = xModel.getCurrentController();
   installReviewCommentInterceptor(ctrl);
@@ -7571,6 +7711,8 @@ function compareWithBytes(raw, url) {
     sfa.writeFile(url, stream);
     try { stream.closeInput(); } catch (e) {}
   } catch (e) { return { success: false, stage: 'memfs', message: errStr(e) }; }
+  if ((formatReadOnlyModel && formatReadOnlyModel === xModel) || embeddedOfficeReadOnlyReason(url))
+    return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: 'embedded' };
   // 顺序是硬的：先藏 chrome 再派发，否则弹原生「管理修订」对话框（见 hideNativeChrome）。
   hideNativeChrome();
   try {
@@ -8371,7 +8513,7 @@ const EXEC = {
       if (r && r.success) r.total = r.replaced || 0;
       return r;
     }
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const all = p.replaceAll !== false;
     const replaceText = String(p.replaceText || '');
     if (all) {
@@ -8521,7 +8663,7 @@ const EXEC = {
   },
   // [verified-extend] replace the Nth (0-based) match under RecordChanges.
   replace_nth_match(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.findText || ''));
     const idx = Number(p.matchIndex) || 0;
@@ -8539,7 +8681,7 @@ const EXEC = {
   },
   // [verified-extend] delete the Nth match (replace with empty) under RecordChanges.
   delete_match(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.findText || ''));
     const idx = Number(p.matchIndex) || 0;
@@ -8557,7 +8699,7 @@ const EXEC = {
   },
   // [verified-extend] delete all/first occurrences under RecordChanges.
   delete_text(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.text || ''));
     const all = p.deleteAll !== false;
@@ -8583,7 +8725,7 @@ const EXEC = {
   },
   // [verified-extend] modify the Nth paragraph's text under RecordChanges.
   modify_paragraph(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const idx = Number(p.index) || 0;
     const el = paraAt(idx);
     if (!el) return { success: false, message: 'paragraph index out of range: ' + idx };
@@ -8722,7 +8864,7 @@ const EXEC = {
   // [verified] §0.2 anchor-based replace, under RecordChanges (redline).
   replace_at_position(p) {
     if (!p.anchor) return { success: false, message: 'replace_at_position requires {anchor}; integer offsets unsupported (§0.2)' };
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const range = anchorRange(String(p.anchor));
     if (!range) return { success: false, message: 'anchor not found: ' + p.anchor };
     const anchorError = anchorEditError(p.anchor, range);
@@ -9901,7 +10043,7 @@ const EXEC = {
       r.saveMs = Math.round(performance.now() - tSave);
 
       const tLoad = performance.now();
-      const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
+      const loaded = loadOfficeComponent(url, '_default', 0, []);
       r.loadMs = Math.round(performance.now() - tLoad);
 
       // The loaded docx now owns the frame; retarget the worker's model/controller
@@ -9930,8 +10072,7 @@ const EXEC = {
     // 派发层 runTracked 逐条开修订。别人来的文档宿主不传，照旧开。
     const recordOnLoad = !(p && p.recordChanges === false);
     const name = String(p && p.name || 'document.docx');
-    const m = name.match(/\.([A-Za-z0-9]+)$/);
-    const ext = (m ? m[1] : 'docx').toLowerCase();
+    const ext = officeFileExtension(name, p && p.fileType);
 
     // Normalize the transported bytes. The host sends a Uint8Array; structured
     // clone across the relay/worker hops may surface it as Uint8Array /
@@ -9955,6 +10096,7 @@ const EXEC = {
     // 打开时记下的原文件（statedDocx、占位字体）属于当前模型，只在真换上新模型时换（dev-board#2375 复核 P1）：
     // 上面只换署名、空字节两条不换模型，记录照旧；下面换文档失败、原模型留着的，把记录还回去。
     // 丢了记录，下一次存盘就不再按原文件改写，屏幕上补的缺省（中文 11 磅等）会被写进文件。
+    let readOnlyReason = !IMPORT_FILTERS[ext] ? 'format' : '';
     const keptStated = [standInScriptFonts, statedDocx];
     const keepStated = () => { standInScriptFonts = keptStated[0]; statedDocx = keptStated[1]; };
     standInScriptFonts = {};
@@ -9967,6 +10109,8 @@ const EXEC = {
     const retarget = (loaded) => {
       const previous = xModel;
       xModel = loaded;
+      formatReadOnlyReason = blank ? '' : readOnlyReason;
+      formatReadOnlyModel = formatReadOnlyReason ? loaded : null;
       ctrl = loaded.getCurrentController();
       installReviewCommentInterceptor(ctrl);
       installContextMenuInterceptor(ctrl);
@@ -10026,7 +10170,7 @@ const EXEC = {
     // blank：换回一份全新的空白 Writer 文档（台账 B5）。QuickLook 借预热备胎渲染幻灯片后
     // 用它清场，备胎原样归还池子，紧接着打开文件仍是热引擎；上一份文档照常经 retarget 关闭。
     if (blank) {
-      const loaded = desktop.loadComponentFromURL('private:factory/swriter', '_default', 0, []);
+      const loaded = loadOfficeComponent('private:factory/swriter', '_default', 0, []);
       if (!loaded) { keepStated(); return { success: false, message: 'load_document: blank document could not be created' }; }
       retarget(loaded);
       return { success: true, blank: true, name: name, kind: docKindOf() };
@@ -10060,14 +10204,15 @@ const EXEC = {
       sfa.writeFile(url, stream);
       try { stream.closeInput(); } catch (e) {}
       writtenUrl = url;
+      if (!readOnlyReason && u8[0] === 0x50 && u8[1] === 0x4b) readOnlyReason = embeddedOfficeReadOnlyReason(url);
       try { if (ext === 'docx') wordDefaults = docxMissingWordDefaults(u8, url); } catch (e) { log('docxMissingWordDefaults: ' + errStr(e)); }
-      const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
+      const loaded = loadOfficeComponent(url, '_default', 0, [mkProp('ReadOnly', !!readOnlyReason), mkProp('AsTemplate', false)]);
       if (loaded) {
         try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
-        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf() };
+        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason };
       }
       errs.push('file: loadComponentFromURL returned null');
     } catch (e) { errs.push('file: ' + errStr(e)); }
@@ -10077,9 +10222,9 @@ const EXEC = {
     try {
       const filter = IMPORT_FILTERS[ext];
       const stream2 = css.io.SequenceInputStream.createStreamFromSequence(context, bytes);
-      const args = [mkProp('InputStream', stream2)];
+      const args = [mkProp('InputStream', stream2), mkProp('ReadOnly', !!readOnlyReason), mkProp('AsTemplate', false)];
       if (filter) args.push(mkProp('FilterName', filter));
-      const loaded = desktop.loadComponentFromURL('private:stream', '_default', 0, args);
+      const loaded = loadOfficeComponent('private:stream', '_default', 0, args);
       if (loaded) {
         standInScriptFonts = {};
         statedDocx = null;
@@ -10091,7 +10236,7 @@ const EXEC = {
         } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
-        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf() };
+        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason };
       }
       errs.push('stream: loadComponentFromURL returned null');
     } catch (e) { errs.push('stream: ' + errStr(e)); }
@@ -10128,10 +10273,11 @@ const EXEC = {
   },
   export_document(p) {
     const name = String(p && p.name || 'document.docx');
-    const m = name.match(/\.([A-Za-z0-9]+)$/);
-    const ext = (m ? m[1] : 'docx').toLowerCase();
+    const ext = officeFileExtension(name, p && p.fileType);
+    if (formatReadOnlyModel && formatReadOnlyModel === xModel) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: formatReadOnlyReason };
     // Word 2007 导出会将 compatibilityMode 15 降为 12；现代过滤器保留旧文档的较低模式。
     const filter = ext === 'docx' ? 'Office Open XML Text' : IMPORT_FILTERS[ext];
+    if (!filter) return { success: false, code: 'UNSUPPORTED_EXPORT_FORMAT' };
 
     // Stream the store STRAIGHT INTO JS via a UNO XOutputStream implemented
     // here. Do NOT storeToURL a MEMFS file and read it back with Module.FS:
@@ -10280,7 +10426,7 @@ const EXEC = {
     const out = {};
     for (const m of ['swriter', 'scalc', 'simpress', 'sdraw']) {
       try {
-        const c = desktop.loadComponentFromURL('private:factory/' + m, '_blank', 0, [mkProp('Hidden', true)]);
+        const c = loadOfficeComponent('private:factory/' + m, '_blank', 0, [mkProp('Hidden', true)]);
         out[m] = !!c;
         try { if (c) c.close(false); } catch (e) { try { c.dispose(); } catch (e2) {} }
       } catch (e) { out[m] = 'error: ' + errStr(e); }
@@ -12835,6 +12981,7 @@ const EXEC = {
       if (p.__reqId) post('progress', { reqId: p.__reqId, stage: 'loading' });
       const loaded = EXEC.load_document({ bytes: p.revisedBytes, name: 'revised.docx', authorName: previousAuthor });
       if (!loaded.success) throw new Error(loaded.message || stage);
+      if (loaded.readOnlyReason) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: loaded.readOnlyReason };
       if (docKindOf() !== 'writer') throw new Error('comparison requires Writer documents');
       stage = 'normalize-revised';
       if (p.__reqId) post('progress', { reqId: p.__reqId, stage: 'normalizing' });
@@ -12850,7 +12997,7 @@ const EXEC = {
       // final projection. Do not load/export the baseline in a visible model:
       // that adds two full-document layout passes for large documents.
       const compared = compareWithBytes(p.baseBytes, 'file:///tmp/awd_standalone_base.docx');
-      if (!compared.success) return { success: false, stage: stage, message: compared.message };
+      if (!compared.success) return { ...compared, stage: stage };
       // dev-board#1126 需求一：把同起点的整删整插对重写成字符级最小修订。
       // best-effort：失败只是保留原生形态，绝不让整次比较报错。
       let refined = 0;
@@ -12938,6 +13085,7 @@ const EXEC = {
     // 共同的上一版各扫一遍段落格式指纹，按 otherChunks 对齐段序后逐段比。
     let t = Date.now();
     let ld = EXEC.load_document({ bytes: p && p.otherBytes, name: name });
+    if (ld && ld.readOnlyReason) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: ld.readOnlyReason };
     if (!ld || ld.success !== true || ld.empty) return fail('load-other', (ld && ld.message) || '另一侧的稿是空的');
     const otherScan = paragraphScan();
     const otherRecs = docRevisionSegments();
@@ -12954,6 +13102,7 @@ const EXEC = {
     elapsedMs.loadOther = Date.now() - t;
     t = Date.now();
     ld = EXEC.load_document({ bytes: p && p.baseBytes, name: name });
+    if (ld && ld.readOnlyReason) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: ld.readOnlyReason };
     if (!ld || ld.success !== true || ld.empty) return fail('load-base', (ld && ld.message) || '共同的上一版是空的');
     const baseScan = paragraphScan();
     elapsedMs.loadBase = Date.now() - t;
@@ -13003,6 +13152,7 @@ const EXEC = {
     // 原有的待处理修订一条不动、原样保留。
     t = Date.now();
     ld = EXEC.load_document({ bytes: p && p.mainBytes, name: name });
+    if (ld && ld.readOnlyReason) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: ld.readOnlyReason };
     if (!ld || ld.success !== true || ld.empty) return fail('load-main', (ld && ld.message) || '主稿那一版是空的');
     elapsedMs.loadMain = Date.now() - t;
 
@@ -16335,6 +16485,17 @@ function runRevisionResolution(fn, p, action) {
   return record(result);
 }
 
+function formatReadOnlyAllows(action, params) {
+  if (action === 'ui_command') return [
+    'select_all', 'page_up', 'page_down', 'line_start', 'line_end', 'line_start_sel', 'line_end_sel',
+    'word_left', 'word_right', 'word_left_sel', 'word_right_sel', 'escape', 'formatting_marks',
+  ].includes(params && params.name);
+  if (action === 'tab_key') return nativeKeyDoc();
+  if (action === 'sheet_manage_sheets') return String(params && (params.op || params.action) || '').toLowerCase() === 'activate';
+  return agentOnlyReads(action) || SLIDE_READ_ACTION_RE.test(action) || /^sheet_(get_|read_|list_)/.test(action)
+    || ['sheet_select_range', 'sheet_search', 'set_host_context_menu', 'set_style_profile', 'cancel'].includes(action);
+}
+
 function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
@@ -16362,6 +16523,10 @@ function execCommand(reqId, action, params) {
     finish({ success: false, code: 'DOCUMENT_NOT_READY', message: 'Document is not loaded yet' });
     return;
   }
+  if (formatReadOnlyModel && formatReadOnlyModel === xModel && !formatReadOnlyAllows(action, params)) {
+    finish({ success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: formatReadOnlyReason });
+    return;
+  }
   INFLIGHT[reqId] = action;
   if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
   let result;
@@ -16382,7 +16547,9 @@ function execCommand(reqId, action, params) {
       // author at execution time, not while that other command is still editing.
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
-      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }) : fn(p); };
+      const refused = p.__agent ? refusedByLawyer(action, p.__untracked) : null;
+      if (refused) return refused;
+      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p); };
       return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
@@ -16435,24 +16602,61 @@ function withModifySuspended(fn, mayBeTextOnly, keepsSpanning) {
 // AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。
 const AGENT_UNTRACKED_ACTIONS = new Set(['set_track_changes', 'undo', 'redo', 'save_document', 'clear_anchors', 'set_chrome', 'set_view_options', 'set_revision_view']);
 
+// dev-board#2839: AI commands that only read or move the view. Anything not listed counts as an edit, so a new
+// command is refused rather than run without a mark when tracked changes cannot be switched on.
+const AGENT_VIEW_ACTIONS = new Set([
+  'table_read', 'var_list', 'check_link_anchors', 'debug_revisions', 'probe_modules', 'capture_writing_context',
+  'find_navigate', 'goto', 'goto_revision', 'goto_comment', 'goto_bookmark', 'goto_review_range', 'select_paragraph',
+  'set_selection', 'collapse_selection', 'move_cursor', 'clear_anchors', 'stash_selection_for_drag',
+  'office_get_navigation', 'office_activate_item', 'restore_view_position', 'set_zoom', 'set_app_theme', 'set_chrome',
+  'set_view_options', 'set_revision_view', 'set_review_balloons', 'save_document', 'warm_engine',
+]);
+function agentOnlyReads(action) {
+  return AGENT_VIEW_ACTIONS.has(action) || FINAL_TEXT_READ_ACTIONS.has(action) || /^(get_|list_|find_text|export_|load_)/.test(action);
+}
+function agentOnlyComments(action) { return /(^|_)comment(_|$)/.test(action); }
+// Deleting a table row or column never leaves a mark; its own confirmation card says so before the lawyer agrees.
+const NEVER_TRACKED_ACTIONS = new Set(['table_delete_row', 'table_delete_col']);
+
+// The lawyer's answer for this document, sent by the host with each command: 'comments' = the text stays as it is,
+// 'stop' = nothing is written at all.
+function refusedByLawyer(action, choice) {
+  if ((choice !== 'comments' && choice !== 'stop') || !isWriterDoc() || agentOnlyReads(action)) return null;
+  if (choice === 'comments' && agentOnlyComments(action)) return null;
+  return { success: false, code: 'TRACKING_DECLINED', message: '按你的选择，这一步没有写入' };
+}
+
 // 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
 // 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）；切走文档时不碰新文档。
-function runTracked(fn) {
+// 开不了修订（读写抛错，或写了没生效）就一字不写，回 TRACKING_UNAVAILABLE 让后端先问律师（dev-board#2839）；
+// 律师答了「直接改」（choice = 'direct'）才照写，回执带 untracked。
+// 编辑命令里自带的那次开关只给律师自己的操作用（!p.__agent）：AI 的再开一次会抛错，让「直接改」落空。
+function runTracked(fn, action, choice) {
   if (!isWriterDoc()) return fn();
   const model = xModel;
-  let was = true;
-  try { was = !!model.getPropertyValue('RecordChanges'); } catch (e) { return fn(); }
+  const recording = function () { return !!model.getPropertyValue('RecordChanges'); };
+  let was = false;
+  let on = false;
+  try {
+    was = recording();
+    if (!was) { model.setPropertyValue('RecordChanges', true); on = recording(); }
+  } catch (e) { log('修订打不开 / tracked changes unavailable: ' + errStr(e)); }
   if (was) return fn();
-  try { model.setPropertyValue('RecordChanges', true); } catch (e) { return fn(); }
+  if (!on && (agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action))) return fn();
+  if (!on && choice !== 'direct') return { success: false, code: 'TRACKING_UNAVAILABLE', message: '这份文档不能留修订痕迹，这一步没有写入' };
   const restore = function () {
     if (model !== xModel) return;
     try { model.setPropertyValue('RecordChanges', false); } catch (e) {}
   };
+  const done = function (v) {
+    restore();
+    if (!on && v && typeof v === 'object' && v.success !== false) v.untracked = true;
+    return v;
+  };
   let r;
   try { r = fn(); } catch (e) { restore(); throw e; }
-  if (r && typeof r.then === 'function') return r.then(function (v) { restore(); return v; }, function (e) { restore(); throw e; });
-  restore();
-  return r;
+  if (r && typeof r.then === 'function') return r.then(done, function (e) { restore(); throw e; });
+  return done(r);
 }
 
 // Impress 的不少 UNO 写入（备注、字符格式等）不置 modified、也不发修改事件：宿主收不到「有改动」，
@@ -16470,6 +16674,10 @@ Module.zetajs.then(function (pZetajs) {
   zetajs = pZetajs;
   css = zetajs.uno.com.sun.star;
   zetajs.mainPort.onmessage = function (e) {
+    if (formatReadOnlyModel && formatReadOnlyModel === xModel && ['redline', 'perf', 'inserttext'].includes(e.data.cmd)) {
+      log('Read-only document: diagnostic write skipped');
+      return;
+    }
     switch (e.data.cmd) {
       case 'exec': execCommand(e.data.reqId, e.data.action, e.data.params); break;
       case 'selection': testSelection(); break;

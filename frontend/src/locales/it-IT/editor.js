@@ -1159,4 +1159,14 @@ export default {
     "TitleandVerticalText": "Titolo e testo verticale",
     "VerticalTitleandText": "Titolo verticale e testo",
   },
+  "noEditorTitle": "Nessun editor web trovato. Per ora solo anteprima.",
+  "noEditorNoPreviewTitle": "Nessun editor web trovato. Per ora questo tipo di file non può essere visualizzato in anteprima nel browser.",
+  "noEditorHow": "Se non hai mai installato l’editor del browser, installalo con la guida qui sotto oppure scarica l’app desktop per modificare i documenti. Se l’hai già installato, ricarica questa pagina e riprova.",
+  "noEditorDownload": "Scarica l’app desktop",
+  "noEditorGuide": "Guida all’installazione",
+  formatReadOnly: {
+    embedded: "Questo file contiene un file incorporato che non può essere mantenuto salvando qui. Puoi leggerlo qui e modificarlo in Word o Excel.",
+    macros: "Questo file contiene macro e qui può essere solo letto, non salvato. Per modificarlo, aprilo in Word, Excel o PowerPoint.",
+    other: "Questo formato qui può essere solo letto, non salvato. Per modificarlo, usa prima Office o WPS per salvarlo come .docx, .xlsx o .pptx.",
+  },
 }

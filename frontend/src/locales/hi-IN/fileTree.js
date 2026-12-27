@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "रूट डायरेक्टरी में ले जाया गया",
   "importSuccessCount": "{count} आइटम इंपोर्ट किए गए",
   "importPartialResult": "{success} सफल, {fail} विफल",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "कुल {count} फ़ाइलें आयात नहीं हुईं",
   "importFileFailedRetry": "फ़ाइल इंपोर्ट करने में विफल, कृपया पुनः प्रयास करें",
   "importFailed": "इंपोर्ट विफल रहा",
   "importDropUnreadable": "स्रोत ने पढ़ने योग्य फ़ाइल प्रदान नहीं की। इसे अपने कंप्यूटर पर सहेजें, फिर इसे अपने फ़ोल्डर से खींचें।",
