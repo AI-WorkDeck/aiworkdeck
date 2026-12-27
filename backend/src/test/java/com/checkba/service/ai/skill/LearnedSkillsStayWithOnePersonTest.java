@@ -10,6 +10,8 @@ import com.checkba.service.AdminAccessService;
 import com.checkba.service.ai.PluginService;
 import com.checkba.service.ai.harness.HarnessEvolutionService;
 import com.checkba.service.ai.memory.document.MemoryDocumentService;
+import com.checkba.service.ai.memory.document.MemoryFileView;
+import com.checkba.service.ai.memory.document.MemorySpaceView;
 import com.checkba.service.telemetry.TelemetryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,8 +29,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -69,12 +72,20 @@ class LearnedSkillsStayWithOnePersonTest {
         if (ReflectionUtils.findField(bean.getClass(), "localMode") != null) ReflectionTestUtils.setField(bean, "localMode", true);
     }
 
+    /** Alice corrects the AI and, on the desktop, presses "make it a skill" on the card: nothing becomes a skill by itself. */
     private boolean aliceCorrectsTheAi(SkillRegistry registry, boolean desktop) {
         SkillProperties properties = new SkillProperties();
         properties.setDir(dir.toString());
         HarnessEvolutionService service = new HarnessEvolutionService(memory, registry, properties);
         if (desktop) asOnTheDesktop(service);
-        return service.evaluateTurnEvolution("conv-a", ALICE, 10L, "看一下合同", null, List.of(ALICE_SAYS), List.of()).isPresent();
+        if (desktop) {
+            when(memory.listSpaces(ALICE, 10L)).thenReturn(List.of(new MemorySpaceView("project:10", "project", "m", true, true, true, null)));
+            when(memory.write(anyLong(), anyString(), anyString(), anyString(), anyLong()))
+                    .thenAnswer(call -> new MemoryFileView(call.getArgument(2), "t", call.getArgument(3), 1L, null, true));
+        }
+        var learned = service.evaluateTurnEvolution("conv-a", ALICE, 10L, "看一下合同", null, List.of(ALICE_SAYS), List.of());
+        if (desktop) service.promoteToSkill(ALICE, learned.orElseThrow().id(), null, null, null, null);
+        return learned.isPresent();
     }
 
     private List<String> skillsForBob(SkillRegistry registry) {
