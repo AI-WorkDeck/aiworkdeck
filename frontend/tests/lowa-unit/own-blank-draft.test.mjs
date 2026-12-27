@@ -233,7 +233,7 @@ function realEdits(h) {
     lockModel() {}, unlockModel() {}, invalidateParaIndex() {}, paraAt: () => hit, anchorRange: () => hit, anchorEditError: () => null,
     ANCHOR_PREFIX: '__ai_anchor_', finalParagraphTextOf: () => doc.text, rangeCrossesHiddenDeletion: () => false, applyMinimalRedline: () => false,
   })
-  vm.runInContext(cut('function writeRangeTracked(', '\n}\n') + cut('function inUndoStep(', '\n}\n') + cut('function writeRangeTrackedStep(', '\n}\n'), h.ctx)
+  vm.runInContext(cut('function recordChangesOn(', '\n}\n') + cut('function writeRangeTracked(', '\n}\n') + cut('function inUndoStep(', '\n}\n') + cut('function writeRangeTrackedStep(', '\n}\n'), h.ctx)
   for (const name of EDITS) {
     const from = new RegExp(`\\n  (?:async )?${name}\\(p\\) \\{`).exec(WORKER)
     assert.ok(from, name)
@@ -275,3 +275,43 @@ for (const name of EDITS) {
     }
   })
 }
+
+// dev-board#2851: the receipt must not say "tracked" and "untracked" at once.
+for (const wholeAtOnce of [false, true]) {
+  const how = wholeAtOnce ? 'all at once' : 'hit by hit'
+  const run = async (harness, params) => {
+    const h = workerHarness(harness)
+    realEdits(h)
+    h.ctx.replaceAllIsSingleBlock = () => wholeAtOnce
+    h.ctx.nativeTrackedReplaceAll = () => ({ n: 1 })
+    h.dispatch('x', 'find_replace', { ...ARGS, ...params })
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    return h.results[0].result
+  }
+  test(`find_replace (${how}): the receipt says the edit was recorded only when it was`, async () => {
+    for (const broken of ['write', 'read', 'ignored']) {
+      const got = await run({ broken }, { __agent: true, __untracked: 'direct' })
+      assert.equal(got.untracked, true, broken)
+      assert.equal(got.recordChanges, false, broken)
+    }
+    for (const p of [{ __agent: true }, {}]) {
+      const got = await run({}, p)
+      assert.equal(got.recordChanges, true)
+      assert.equal(got.untracked, undefined)
+    }
+  })
+}
+
+// dev-board#2851: "off" is written back only when "off" was really read.
+test('runTracked: a switch that could not be read is left as it was, also after an async edit or an error', async () => {
+  const h = workerHarness({ recordChanges: true, broken: 'read' })
+  h.actions.insert_at_cursor = () => ({ success: true })
+  h.actions.find_replace = async () => ({ success: true })
+  h.actions.replace_selection = () => { throw new Error('boom') }
+  for (const action of ['insert_at_cursor', 'find_replace', 'replace_selection']) {
+    h.dispatch(action, action, { __agent: true, __untracked: 'direct' })
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+    assert.deepEqual(h.model.writes, [], action)
+  }
+  assert.equal(h.model.value, true)
+})

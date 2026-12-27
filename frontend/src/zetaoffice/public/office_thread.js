@@ -8856,7 +8856,7 @@ const EXEC = {
         : null;
       if (fast) {
         invalidateParaIndex();
-        return { success: true, replaced: fast.n, total: fast.n, recordChanges: true };
+        return { success: true, replaced: fast.n, total: fast.n, recordChanges: recordChangesOn() };
       }
     }
     const sd = xModel.createSearchDescriptor();
@@ -8893,7 +8893,7 @@ const EXEC = {
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
     if (hits[0]) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动
     invalidateParaIndex();
-    const r = { success: true, replaced: n, total: total, recordChanges: true };
+    const r = { success: true, replaced: n, total: total, recordChanges: recordChangesOn() };
     if (cancelled) { r.cancelled = true; r.done = n; }
     return r;
   },
@@ -17002,7 +17002,7 @@ function runTracked(fn, action, choice) {
   if (!isWriterDoc()) return fn();
   const model = xModel;
   const recording = function () { return !!model.getPropertyValue('RecordChanges'); };
-  let was = false;
+  let was = null; // null = could not be read
   let on = false;
   try {
     was = recording();
@@ -17012,7 +17012,7 @@ function runTracked(fn, action, choice) {
   if (!on && (agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action))) return fn();
   if (!on && choice !== 'direct') return { success: false, code: 'TRACKING_UNAVAILABLE', message: '这份文档不能留修订痕迹，这一步没有写入' };
   const restore = function () {
-    if (model !== xModel) return;
+    if (model !== xModel || was !== false) return; // "off" goes back only when "off" was really read (dev-board#2851)
     try { model.setPropertyValue('RecordChanges', false); } catch (e) {}
   };
   const done = function (v) {
