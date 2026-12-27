@@ -11,6 +11,7 @@ import com.checkba.service.ProjectFileService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
+import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -321,8 +322,14 @@ public class MobileRelayClientService {
         ProjectFile folder = projectFileService.getFilesByParent(targetProjectId, null).stream()
                 .filter(f -> Boolean.TRUE.equals(f.getIsFolder()) && "云端文件".equals(f.getName())).findFirst()
                 .orElseGet(() -> projectFileService.createFolder(targetProjectId, null, "云端文件", userId));
-        ProjectFile existing = projectFileService.getFilesByParent(targetProjectId, folder.getId()).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landed.equals(f.getName())).findFirst().orElse(null);
+        Map<String, String> ids = Map.of("cloudFetchId", documentOrigin() + ":" + marker);
+        List<ProjectFile> fetched = projectFileService.getFilesByParent(targetProjectId, folder.getId()).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+        // 早期取回的没有编号，只有名字
+        ProjectFile sameName = fetched.stream().filter(f -> landed.equals(f.getName()) && mayBeSame(f, ids)).findFirst().orElse(null);
+        ProjectFile existing = fetched.stream().filter(f -> sameIds(f, ids)).findFirst().orElse(null);
+        // 回执一发云端即删传输原件：只凭名字不补回执，下载后内容一致才算同一份
+        if (existing == null && (transferId == null || alreadyDelivered)) existing = sameName;
         if (existing != null) {
             requireCatalogAccountScope(scope);
             if (projectCatalog != null) projectCatalog.preserveImportedFileUid(existing, fileUid);
@@ -333,26 +340,33 @@ public class MobileRelayClientService {
         String storagePath = "projects/" + targetProjectId + "/云端文件/" + landed;
         String temp = "projects/" + targetProjectId + "/.catalog-" + UUID.randomUUID() + ".tmp";
         var store = storageServiceFactory.getStorageService();
-        boolean moved = false;
+        boolean handedOver = false;
         ProjectFile landedFile;
         try {
             requireCatalogAccountScope(scope);
+            MessageDigest digest = newSha256();
             HttpRequest request = request(session.token(), path, Duration.ofMinutes(10)).header("X-Session-Id", session.token()).GET().build();
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream content = response.body()) {
                 if (response.statusCode() != 200 || !response.headers().firstValue("Content-Type").orElse("").startsWith("application/octet-stream")) throw new IOException("Invalid file response");
-                store.save(temp, content);
+                store.save(temp, new java.security.DigestInputStream(content, digest));
                 if (store.load(temp).contentLength() != size) throw new IOException("File length mismatch");
             }
+            String received = HexFormat.of().formatHex(digest.digest());
+            // 核对账户放在移到位之前：不通过时项目里什么都没变
             requireCatalogAccountScope(scope);
-            store.move(temp, storagePath); moved = true;
-            requireCatalogAccountScope(scope);
-            landedFile = projectFileService.createFile(targetProjectId, folder.getId(), landed,
-                    fileTypeOf(landed, "bin"), size, storagePath, null, userId);
+            landedFile = sameName != null && holds(store, sameName.getFilePath(), received)
+                    ? claim(targetProjectId, sameName, ids) : null;
+            if (landedFile == null) {
+                handedOver = true;
+                landedFile = placeAndRegister(store, targetProjectId, folder.getId(), landed, storagePath,
+                        fileTypeOf(landed, "bin"), size, ids, temp, received, userId);
+            }
         } catch (IOException | InterruptedException | RuntimeException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            try { store.delete(moved ? storagePath : temp); } catch (Exception ignored) {}
             throw new IllegalStateException(LangText.of("取回失败，请重试", "Download failed; please retry"), e);
+        } finally {
+            if (!handedOver) deleteTemporary(store, temp);
         }
         requireCatalogAccountScope(scope);
         if (projectCatalog != null) projectCatalog.preserveImportedFileUid(landedFile, fileUid);
@@ -959,7 +973,10 @@ public class MobileRelayClientService {
         return out;
     }
 
-    private synchronized void receipt(JsonNode item, String phase, String message) {
+    private void receipt(JsonNode item, String phase, String message) { receipt(item, phase, message, null); }
+
+    /** landed：实际登记的那一行，名字可能带编号；null 时按预定的名字显示。 */
+    private synchronized void receipt(JsonNode item, String phase, String message, ProjectFile landed) {
         resetReceiptsForAccount();
         if (!Objects.equals(inboxAccount, receiptAccount)) return;
         long id = item.path("id").asLong();
@@ -970,7 +987,10 @@ public class MobileRelayClientService {
         row.put("phase", phase);
         row.put("message", message);
         String root = captureRootName(item.path("projectKey").asText(), item.path("mediaType").asText());
-        row.put("savedPath", "document".equals(item.path("mediaType").asText())
+        String prefix = "projects/" + item.path("projectKey").asText() + "/";
+        if (landed != null && landed.getFilePath() != null && landed.getFilePath().startsWith(prefix))
+            row.put("savedPath", landed.getFilePath().substring(prefix.length()));
+        else row.put("savedPath", "document".equals(item.path("mediaType").asText())
                 ? root + "/" + sanitizedDocName(item.path("fileName").asText())
                 : root + "/" + captureDate(item) + "/" + landedFileName(item.path("fileName").asText(), item.path("clientMediaId").asText()));
         row.put("updatedAt", System.currentTimeMillis());
@@ -1386,25 +1406,22 @@ public class MobileRelayClientService {
         }
 
         String dateStr = captureDate(item);
-        // 根目录按类型分流：音频进「现场录音」，图片/视频照旧进「现场影像」。rootFolder 必须
-        // 从 mediaType 稳定推导——它同时参与幂等判据（同名文件查找）与 storagePath 拼接，
-        // 跨轮重试两处要落在同一棵目录下。
+        // 根目录按类型分流：音频进「现场录音」，图片/视频照旧进「现场影像」。
         String mediaType = item.path("mediaType").asText("image");
-        // X44：根目录名随界面语言起名，但项目里已有任一语言的同类根目录就沿用它（不改名、不另建、
-        // 换语言后的重试仍落同一棵目录，幂等判据不破）。storagePath 用同一个名字，与目录树同构。
+        // X44：根目录名随界面语言起名，但项目里已有任一语言的同类根目录就沿用它（不改名、不另建）。
         String rootFolderName = captureRootName(String.valueOf(projectId), mediaType);
-        ProjectFile root = ensureFolder(projectId, null, rootFolderName, userId);
-        ProjectFile day = ensureFolder(projectId, root.getId(), dateStr, userId);
-
         String landedName = landedFileName(item.path("fileName").asText(),
                 item.path("clientMediaId").asText());
-        // 幂等判据：数据库里有没有同名的 project_file 行。这条判据成立的前提是
-        // 「行存在 ⇒ 字节已经真的落好」——下面把 storage.save 挪到 createFile 之前正是为了
-        // 保住这个前提，不然中途失败会把"行已落库、字节没写对"的空壳当成已完成，下一轮直接
-        // 补 ACK，云端随之删除中转区原件，现场影像永久丢失却显示"已送达"。
-        boolean already = projectFileService.getFilesByParent(projectId, day.getId()).stream()
-                .anyMatch(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName()));
-        if (!already) {
+        // 幂等判据：有没有登记着同一个影像编号、同一个云端来源的 project_file 行，含回收站、含改过名或挪过位置的，不看文件名。
+        // 影像编号由手机生成，云端只保证它在同一账号内唯一，所以来源也要对得上。
+        // 前提是「行存在 ⇒ 字节已经真的落好」（见 landReceived 的顺序）；回执一到，云端就删中转区原件，
+        // 所以认不准时必须另存一份，不能补回执。
+        String captureId = item.path("clientMediaId").asText();
+        Map<String, String> ids = new LinkedHashMap<>();
+        ids.put(CAPTURE_ID_KEY, captureId);
+        if (!captureId.isBlank()) ids.put(CAPTURE_SOURCE_KEY, documentOrigin());
+        ProjectFile landed = findReceived(projectFileService.filesIncludingRecycled(projectId), ids);
+        if (landed == null) {
             String token = currentToken();
             if (token == null) { receipt(item, "failed", "connection"); return; }
             HttpRequest req = request(token, "/api/mobile/inbox/" + itemId + "/content")
@@ -1422,21 +1439,6 @@ public class MobileRelayClientService {
                 return;
             }
 
-            // 字节先落盘、元数据后落库，顺序不能反：createFile 自带 @Transactional、本类没有
-            // 事务包裹它，一旦返回即已提交，此后任何失败都救不回来（旧实现先 createFile 再
-            // save，save 抛 IOException 时行已落库、ACK 没发，下一轮却只按"同名文件已在"的
-            // 幂等判据误判成功直接补 ACK）。storagePath 与 buildPhysicalPath 会算出的路径同构
-            // （两层目录名就是上面 ensureFolder 用的 rootFolderName 与 dateStr），显式传给
-            // createFile 而不是留空自动推导，为的是下面这行 save 能在建库之前先拿到确定的
-            // 存储 key；createFile 内部 createFromTemplate 见文件已存在会直接跳过，不会用
-            // 模板覆盖已经落好的真内容。真落盘失败（磁盘满/网络中断）时异常在 createFile 之前
-            // 抛出，本轮不落一条库记录，下一轮幂等判据自然判定"未落地"、重新下载，
-            // 不需要额外的补偿删除。
-            String storagePath = String.format("projects/%d/%s/%s/%s",
-                    projectId, rootFolderName, dateStr, landedName);
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
-                storageServiceFactory.getStorageService().save(storagePath, in);
-            }
             // fileType 落**扩展名**，不是 mediaType（dev-board#417）。project_file.file_type
             // 在全仓的语义只有一个：文件扩展名。前端整条「这份文件能怎么用」的判定都读它——
             // isFileTypeSupported（白名单里是 jpg/png/mp4…，没有 image/video/audio）、
@@ -1445,43 +1447,232 @@ public class MobileRelayClientService {
             // 文件类型：image」，而字节本身完好无损——用户看到的是"证据丢了"。
             // 同一文件的其余三条落地路径（landDocumentAndAck / 传输 PUSH / MobileTransferService
             // .saveToProject）本来就落扩展名，只有这里落错。
-            ProjectFile record = projectFileService.createFile(
-                    projectId, day.getId(), landedName,
-                    fileTypeOf(landedName, mediaType),
-                    item.path("fileSize").asLong(0),
-                    storagePath, null, userId);
-            // storagePath 是照着 ProjectFileService.buildPhysicalPath 的格式手拼的，
-            // 两边一旦被改得对不上，字节就存在一个谁也不去读的位置、而行指向一个空路径——
-            // 那是无声失败。这里对一次账，失配就吼出来（字节已经写完，救不回来，
-            // 但至少不让它悄悄发生）。
-            if (record != null && !storagePath.equals(record.getFilePath())) {
-                log.error("手机同步：存储路径与文件行不一致，影像可能读不出来。saved={} row={}",
-                        LogSafe.chars(storagePath), LogSafe.chars(record.getFilePath()));
+            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
+                landed = landReceived(projectId, rootFolderName, dateStr, landedName, fileTypeOf(landedName, mediaType),
+                        item.path("fileSize").asLong(0), ids, in, userId);
             }
             log.info("手机同步：影像 {} 已落盘 项目={} 文件名={}",
-                    itemId, projectId, LogSafe.chars(landedName));
+                    itemId, projectId, LogSafe.chars(landed.getName()));
         }
-        if(captureMoveFiles!=null) captureMoveFiles.rememberCapture(projectId,
-                String.format("projects/%d/%s/%s/%s",projectId,rootFolderName,dateStr,landedName),item.path("clientMediaId").asText());
-        if(captureOrganization!=null && item.path("organization").isObject()) {
-            var archived=projectFileService.getFilesByParent(projectId,day.getId()).stream()
-                    .filter(f->!Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName())).findFirst().orElseThrow();
-            captureOrganization.attach(userId,projectId,archived.getId(),mapper.convertValue(item.path("organization"),
+        // 用户已经删进回收站的，只补回执：不写盘、不另存，也不再加标签或转写
+        boolean recycled = Boolean.TRUE.equals(landed.getIsDeleted());
+        if (!recycled && captureMoveFiles != null)
+            captureMoveFiles.rememberCapture(projectId, landed.getFilePath(), captureId);
+        if (!recycled && captureOrganization != null && item.path("organization").isObject()) {
+            captureOrganization.attach(userId,projectId,landed.getId(),mapper.convertValue(item.path("organization"),
                     new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){}));
         }
         // 录音落盘后按项目开关自动提交转写（幂等：同一文件只注册一条记录、只自动提交一次；不抛异常）
         // 只认「现场录音」（mediaType=audio）：手机视频不在开关范围内，不能顺手转写计费
-        if (autoInterview != null && "audio".equals(mediaType)
+        if (!recycled && autoInterview != null && "audio".equals(mediaType)
                 && com.checkba.service.meeting.MeetingRecordingService.isAudioFileName(landedName)
                 && autoInterview.isEnabled(projectId)) {
-            projectFileService.getFilesByParent(projectId, day.getId()).stream()
-                    .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName())).findFirst()
-                    .ifPresent(f -> autoInterview.onAudioLanded(projectId, f.getId(), userId));
+            autoInterview.onAudioLanded(projectId, landed.getId(), userId);
         }
         HttpResponse<String> ack = authed("POST", "/api/mobile/inbox/" + itemId + "/ack", "{}");
-        receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "");
+        receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "", recycled ? null : landed);
         if (!okEnvelope(ack)) {
-            log.warn("手机同步：影像 {} ACK 失败（已落盘，下轮按同名幂等补发）", itemId);
+            log.warn("手机同步：影像 {} ACK 失败（已落盘，下轮按编号认出后补发）", itemId);
+        }
+    }
+
+    /**
+     * 登记行 metaJson 里「这一份是从哪来的」。影像写完整的 clientMediaId（移动影像也读它，值不能变）
+     * 与云端来源两项；投送写一项「云端来源:命令编号」。各项都相同才是同一份。
+     */
+    private static final String CAPTURE_ID_KEY = "mobileCaptureId";
+    private static final String CAPTURE_SOURCE_KEY = "mobileCaptureSource";
+    private static final String TRANSFER_ID_KEY = "mobileTransferId";
+
+    /** 已经收过的那一份（含回收站里的）；在用的优先。没有编号或没收过返回 null。 */
+    private ProjectFile findReceived(List<ProjectFile> files, Map<String, String> ids) {
+        if (!numbered(ids)) return null;
+        ProjectFile recycled = null;
+        for (ProjectFile file : files) {
+            if (!sameIds(file, ids)) continue;
+            if (!Boolean.TRUE.equals(file.getIsDeleted())) return file;
+            recycled = file;
+        }
+        return recycled;
+    }
+
+    private static boolean numbered(Map<String, String> ids) {
+        return ids.values().stream().noneMatch(String::isBlank);
+    }
+
+    private boolean sameIds(ProjectFile file, Map<String, String> ids) {
+        return ids.entrySet().stream().allMatch(e -> e.getValue().equals(metaValue(file, e.getKey())));
+    }
+
+    /** 这一行没有写着属于另一份：每一项要么没写，要么相同。 */
+    private boolean mayBeSame(ProjectFile file, Map<String, String> ids) {
+        return ids.entrySet().stream().allMatch(e -> {
+            String value = metaValue(file, e.getKey());
+            return value == null || value.equals(e.getValue());
+        });
+    }
+
+    private String metaValue(ProjectFile file, String key) {
+        String meta = file.getMetaJson();
+        if (meta == null || !meta.contains(key)) return null;
+        try {
+            return mapper.readTree(meta).path(key).asText(null);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** 给已有的登记行补上编号，返回读回来的那一行；没有补上（或行已不在）返回 null。 */
+    private ProjectFile claim(long projectId, ProjectFile file, Map<String, String> ids) {
+        if (numbered(ids)) ids.forEach((key, value) -> projectFileService.addMetaValue(file.getId(), key, value));
+        return projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> f.getId().equals(file.getId()) && (!numbered(ids) || sameIds(f, ids)))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * 把收到的一份落进「根目录/日期/」并登记，返回登记的那一行。调用前已按编号查过，没有收过。
+     *
+     * <p>顺序不能反：字节先完整写进临时文件，再无覆盖地移到位，最后带着编号登记。登记一旦提交就救不回来，
+     * 此后「行存在」就等于「字节已落好」，回执一发云端即删原件。位置上原有的文件（回收站里的、没登记的、
+     * 另一份影像或投送的）一个字节都不动：
+     * <ul>
+     * <li>早期登记没有编号（同一根目录下同名），或有编号没有来源：内容与收到的一致，才算同一份，补齐后返回；</li>
+     * <li>位置上有没登记的文件且内容一致（上次写完盘、没来得及登记）：直接登记它；</li>
+     * <li>其余一律换带编号的名字另存。</li>
+     * </ul>
+     */
+    private ProjectFile landReceived(long projectId, String rootName, String dateStr, String name, String fileType,
+                                     long fileSize, Map<String, String> ids, InputStream content, Long userId)
+            throws IOException {
+        StorageService store = storageServiceFactory.getStorageService();
+        String rootPath = "projects/" + projectId + "/" + rootName + "/";
+        String wanted = rootPath + dateStr + "/" + name;
+        List<ProjectFile> files = projectFileService.filesIncludingRecycled(projectId);
+        List<ProjectFile> unsure = files.stream()
+                .filter(f -> f.getFilePath() != null && mayBeSame(f, ids)
+                        && (ids.keySet().stream().anyMatch(key -> metaValue(f, key) != null)
+                        || f.getFilePath().startsWith(rootPath) && f.getFilePath().endsWith("/" + name)))
+                .sorted(java.util.Comparator.comparing(f -> Boolean.TRUE.equals(f.getIsDeleted()))).toList();
+        // 可能只需补回执时先不建文件夹：用户已把整个日期文件夹删进回收站，不替他再建一个
+        ProjectFile day = unsure.isEmpty() ? ensureDayFolder(projectId, rootName, dateStr, userId) : null;
+        String temp = rootPath + dateStr + "/~$awd-receive-" + UUID.randomUUID() + ".tmp";
+        boolean handedOver = false;
+        try {
+            MessageDigest digest = newSha256();
+            store.save(temp, new java.security.DigestInputStream(content, digest));
+            String received = HexFormat.of().formatHex(digest.digest());
+            for (ProjectFile earlier : unsure) {
+                if (!holds(store, earlier.getFilePath(), received)) continue;
+                ProjectFile claimed = claim(projectId, earlier, ids);
+                if (claimed != null) return claimed;   // 编号没补上就另存，不凭它补回执
+            }
+            if (day == null) day = ensureDayFolder(projectId, rootName, dateStr, userId);
+            handedOver = true;
+            return placeAndRegister(store, projectId, day.getId(), name, wanted, fileType, fileSize, ids, temp, received, userId);
+        } finally {
+            if (!handedOver) deleteTemporary(store, temp);
+        }
+    }
+
+    /**
+     * 临时文件已写完整：无覆盖地移到位，再带着编号登记，返回登记的那一行。位置上原有的文件不动（规则见
+     * {@link #landReceived}）。不论成败，临时文件都由这里收走。
+     */
+    private ProjectFile placeAndRegister(StorageService store, long projectId, Long folderId, String name, String wanted,
+                                         String fileType, long fileSize, Map<String, String> ids, String temp,
+                                         String received, Long userId) throws IOException {
+        boolean moved = false;
+        try {
+            String meta = numbered(ids) ? mapper.writeValueAsString(ids) : null;
+            ProjectFileService.NewFilePlace place = projectFileService.availablePlace(projectId, folderId, name);
+            if (!name.equals(place.name())
+                    && projectFileService.filesIncludingRecycled(projectId).stream().noneMatch(f -> samePath(wanted, f.getFilePath()))
+                    && holds(store, wanted, received)) {
+                return projectFileService.registerFile(projectId, folderId, name, fileType, fileSize, wanted, meta, userId);
+            }
+            store.moveNew(temp, place.filePath());
+            moved = true;
+            try {
+                return projectFileService.registerFile(projectId, folderId, place.name(), fileType, fileSize,
+                        place.filePath(), meta, userId);
+            } catch (RuntimeException e) {
+                ProjectFile claimed = null;
+                try {
+                    claimed = afterFailedRegistration(store, projectId, place.filePath(), received, ids);
+                } catch (RuntimeException again) {
+                    e.addSuppressed(again);
+                }
+                if (claimed == null) throw e;
+                return claimed;
+            }
+        } finally {
+            if (!moved) deleteTemporary(store, temp);
+        }
+    }
+
+    private static void deleteTemporary(StorageService store, String temp) {
+        try {
+            store.delete(temp);
+        } catch (RuntimeException e) {
+            log.warn("手机同步：接收用的临时文件没有删掉（名字以 ~$ 或点开头，不进文件列表与版本记录）", e);
+        }
+    }
+
+    /**
+     * 文件已移到位、登记却失败。那个位置现在的内容仍是刚收到的，才轮得到处理：文件夹监听抢先登记了它就认下
+     * 那一行（用户随后删进回收站的也算）；没有任何一行指着它就删掉，免得每轮重试多留一份。
+     * 其他情况什么都不动，返回 null，由调用方抛出原异常，不补回执。
+     */
+    private ProjectFile afterFailedRegistration(StorageService store, long projectId, String path, String received,
+                                                Map<String, String> ids) {
+        if (!holds(store, path, received)) return null;
+        List<ProjectFile> rows = projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> samePath(path, f.getFilePath()))
+                .sorted(java.util.Comparator.comparing(f -> Boolean.TRUE.equals(f.getIsDeleted()))).toList();
+        if (rows.isEmpty()) {
+            store.delete(path);
+            return null;
+        }
+        for (ProjectFile row : rows) {
+            // samePath 不分大小写，分大小写的磁盘上可能是另一个文件，所以按这一行自己的路径再核一次内容
+            if (!mayBeSame(row, ids) || !path.equals(row.getFilePath()) && !holds(store, row.getFilePath(), received)) continue;
+            ProjectFile claimed = claim(projectId, row, ids);
+            if (claimed != null) return claimed;
+        }
+        return null;
+    }
+
+    private ProjectFile ensureDayFolder(long projectId, String rootName, String dateStr, Long userId) {
+        ProjectFile root = ensureFolder(projectId, null, rootName, userId);
+        return ensureFolder(projectId, root.getId(), dateStr, userId);
+    }
+
+    /** 只差大小写或 Unicode 写法的路径，在 Mac 与 Windows 上通常是同一个文件。 */
+    static boolean samePath(String a, String b) {
+        return b != null && java.text.Normalizer.normalize(a, java.text.Normalizer.Form.NFC)
+                .equalsIgnoreCase(java.text.Normalizer.normalize(b, java.text.Normalizer.Form.NFC));
+    }
+
+    /** 这个位置现在的内容是不是刚收到的那一份；读不到就当不是（调用方会另存或重试，不丢内容）。 */
+    static boolean holds(StorageService store, String path, String sha256) {
+        try {
+            if (!store.exists(path)) return false;
+            MessageDigest digest = newSha256();
+            try (InputStream in = new java.security.DigestInputStream(store.load(path).getInputStream(), digest)) {
+                in.transferTo(OutputStream.nullOutputStream());
+            }
+            return HexFormat.of().formatHex(digest.digest()).equals(sha256);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    static MessageDigest newSha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -1609,7 +1800,7 @@ public class MobileRelayClientService {
         return fallback;
     }
 
-    /** 落盘文件名 = 原名 + clientMediaId 前 8 位：既可读，又是跨轮重试的幂等锚点。 */
+    /** 落盘文件名 = 原名 + clientMediaId 前 8 位，便于辨认；重收靠登记行里的完整编号认，不靠名字。 */
     static String landedFileName(String fileName, String clientMediaId) {
         String n = fileName == null ? "" : fileName.replace('\\', '/');
         n = n.substring(n.lastIndexOf('/') + 1).trim();
@@ -1992,6 +2183,12 @@ public class MobileRelayClientService {
             failTransfer(id, LangText.of("项目不存在或已删除", "The project does not exist or has been deleted"));
             return;
         }
+        // 幂等判据同 landAndAck：按命令编号认，跨天、改名、删进回收站都认得出。命令编号只在同一个云端账号内唯一
+        Map<String, String> ids = Map.of(TRANSFER_ID_KEY, documentOrigin() + ":" + id);
+        if (findReceived(projectFileService.filesIncludingRecycled(projectId), ids) != null) {
+            ackTransfer(id);
+            return;
+        }
         String token = currentToken();
         if (token == null) return;
         HttpResponse<InputStream> content;
@@ -2014,42 +2211,29 @@ public class MobileRelayClientService {
         }
 
         String fileName = landedPushFileName(cmd.path("fileName").asText("file"), id);
-        String dateStr = LocalDate.now().toString();
-        ProjectFile root = ensureFolder(projectId, null, TRANSFER_ROOT_FOLDER, userId);
-        ProjectFile day = ensureFolder(projectId, root.getId(), dateStr, userId);
-
-        // 幂等判据同 landAndAck：同 parent 下同名已在 = 上轮字节已经落好，只是 ACK 丢了
-        boolean already = projectFileService.getFilesByParent(projectId, day.getId()).stream()
-                .anyMatch(f -> !Boolean.TRUE.equals(f.getIsFolder()) && fileName.equals(f.getName()));
-        if (!already) {
-            // 字节先落盘、元数据后落库，顺序同 landAndAck：createFile 一旦提交救不回来，
-            // 落盘失败必须在建库之前发生，下一轮才能按幂等判据正确判定"未落地"重新下载。
-            String storagePath = String.format("projects/%d/%s/%s/%s",
-                    projectId, TRANSFER_ROOT_FOLDER, dateStr, fileName);
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
-                storageServiceFactory.getStorageService().save(storagePath, in);
-            } catch (Exception e) {
-                log.warn("手机同步：传输命令 {} 落盘失败，留待下轮重试", id, e);
-                return;
-            }
-            String ext = "";
-            int dot = fileName.lastIndexOf('.');
-            if (dot > 0 && dot < fileName.length() - 1) ext = fileName.substring(dot + 1).toLowerCase();
-            projectFileService.createFile(projectId, day.getId(), fileName, ext,
-                    cmd.path("fileSize").asLong(0), storagePath, null, userId);
+        String ext = "";
+        int dot = fileName.lastIndexOf('.');
+        if (dot > 0 && dot < fileName.length() - 1) ext = fileName.substring(dot + 1).toLowerCase();
+        try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
+            ProjectFile landed = landReceived(projectId, TRANSFER_ROOT_FOLDER, LocalDate.now().toString(), fileName, ext,
+                    cmd.path("fileSize").asLong(0), ids, in, userId);
             log.info("手机同步：投送命令 {} 已落盘 项目={} 文件名={}",
-                    id, projectId, LogSafe.chars(fileName));
-        } else {
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) { in.transferTo(OutputStream.nullOutputStream()); }
+                    id, projectId, LogSafe.chars(landed.getName()));
+        } catch (Exception e) {
+            log.warn("手机同步：传输命令 {} 落盘失败，留待下轮重试", id, e);
+            return;
         }
+        ackTransfer(id);
+    }
 
+    private void ackTransfer(long id) {
         HttpResponse<String> ack = authed("POST", "/api/mobile/transfer/" + id + "/ack", "{}");
         if (!okEnvelope(ack)) {
-            log.warn("手机同步：传输命令 {} ACK 失败（已落盘，下轮按同名幂等补 ACK）", id);
+            log.warn("手机同步：传输命令 {} ACK 失败（已落盘，下轮按编号认出后补 ACK）", id);
         }
     }
 
-    /** PUSH 落盘文件名 = 原名 + t<命令 id>：命令没有 requestId，命令 id 本身就是稳定的跨轮幂等锚点。 */
+    /** PUSH 落盘文件名 = 原名 + t<命令 id>，便于辨认；重收靠登记行里的编号认，不靠名字。 */
     static String landedPushFileName(String fileName, long commandId) {
         String n = fileName == null ? "" : fileName.replace('\\', '/');
         n = n.substring(n.lastIndexOf('/') + 1).trim();

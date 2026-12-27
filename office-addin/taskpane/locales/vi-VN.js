@@ -551,5 +551,15 @@ export default {
   "ownAiModelUnavailable": "{provider} tạm thời không thể dùng mô hình đã chọn. Hãy đổi mô hình khác và thử lại.",
   "ownAiRefused": "{provider} đã từ chối trả lời yêu cầu này. Bạn có thể điều chỉnh câu hỏi rồi thử lại, hoặc đổi tài khoản.",
   "ownAiOther": "{provider} tạm thời chưa hoàn thành được câu trả lời này. Hãy thử lại hoặc đổi tài khoản.",
-  "ownAiSwitchInDesktop": "Vui lòng đổi tài khoản trong phần Cài đặt của ứng dụng AI WorkDeck trên máy tính."
+  "ownAiSwitchInDesktop": "Vui lòng đổi tài khoản trong phần Cài đặt của ứng dụng AI WorkDeck trên máy tính.",
+  "consentCardTitle": "Trước khi dùng AI của nền tảng, vui lòng xác nhận một sự đồng ý xử lý dữ liệu",
+  "consentLabel": "Đồng ý riêng: nội dung gửi cho AI có thể được xử lý bên ngoài Trung Quốc đại lục",
+  "consentNoticeTitle": "Đồng ý với việc có thể xử lý bên ngoài Trung Quốc đại lục",
+  "consentNoticeBody": "Trang Trung Quốc kết nối với Alibaba Cloud Bailian qua máy chủ AI WorkDeck. Văn bản và đoạn trích tệp gửi cho AI được dùng để suy luận và tính phí; tùy mô hình đã chọn, chúng có thể được xử lý bên ngoài Trung Quốc đại lục. Bạn có thể rút lại sự đồng ý trong Cài đặt, khi đó kênh AI của nền tảng sẽ bị tắt.",
+  "consentView": "Xem thông báo",
+  "consentHide": "Ẩn thông báo",
+  "consentAccept": "Đồng ý và tiếp tục",
+  "consentFailed": "Không lưu được. Vui lòng thử lại.",
+  "consentAt": "Đã đồng ý lúc {time}",
+  "consentWithdraw": "Rút lại sự đồng ý"
 }

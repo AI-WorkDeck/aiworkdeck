@@ -551,5 +551,15 @@ export default {
   "ownAiModelUnavailable": "{provider} kan het geselecteerde model momenteel niet gebruiken. Kies een ander model en probeer het opnieuw.",
   "ownAiRefused": "{provider} heeft geweigerd deze vraag te beantwoorden. Pas je vraag aan en probeer het opnieuw, of wissel van account.",
   "ownAiOther": "{provider} kon dit antwoord nu niet voltooien. Probeer het opnieuw of wissel van account.",
-  "ownAiSwitchInDesktop": "Wissel van account in de Instellingen van de AI WorkDeck-desktopapp."
+  "ownAiSwitchInDesktop": "Wissel van account in de Instellingen van de AI WorkDeck-desktopapp.",
+  "consentCardTitle": "Bevestig vóór gebruik van de platform-AI één toestemming voor gegevensverwerking",
+  "consentLabel": "Afzonderlijke toestemming: inhoud die naar de AI wordt gestuurd, kan buiten het Chinese vasteland worden verwerkt",
+  "consentNoticeTitle": "Toestemming voor mogelijke verwerking buiten het Chinese vasteland",
+  "consentNoticeBody": "De China-site maakt via AI WorkDeck-servers verbinding met Alibaba Cloud Bailian. Tekst en bestandsfragmenten die naar de AI worden gestuurd, worden gebruikt voor inferentie en facturering; afhankelijk van het gekozen model kan verwerking buiten het Chinese vasteland plaatsvinden. Je kunt je toestemming intrekken in Instellingen, waardoor het AI-kanaal van het platform wordt uitgeschakeld.",
+  "consentView": "Kennisgeving bekijken",
+  "consentHide": "Melding verbergen",
+  "consentAccept": "Akkoord en doorgaan",
+  "consentFailed": "Opslaan mislukt. Probeer het opnieuw.",
+  "consentAt": "Toestemming gegeven op {time}",
+  "consentWithdraw": "Toestemming intrekken"
 }

@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { loadWorkerFunctions } from './_workerFns.mjs'
+const { officeFileExtension } = loadWorkerFunctions(['officeFileExtension'])
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -17,13 +19,14 @@ function harness(kind = 'writer', appTheme) {
   const state = {
     noteTheme: (mode) => calls.push('theme:' + mode),
     self: appTheme ? { __awdAppTheme: appTheme } : {},
-    xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
+    formatReadOnlyModel: null, formatReadOnlyReason: '', officeFileExtension, embeddedOfficeReadOnlyReason: () => '', xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
     zetajs: { getUnoComponentContext: () => ({}) },
     css: { frame: { Desktop: { create: () => desktop } },
       ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() {} }) } },
       io: { SequenceInputStream: { createStreamFromSequence: () => ({ closeInput() {} }) } } },
+    loadOfficeComponent: (...args) => desktop.loadComponentFromURL(...args),
     post: (cmd, data) => messages.push({ cmd, ...data }), log() {}, errStr: String,
-    HOUSE_DEFAULT_PROFILE: {}, readConfigLocale: () => ({}), IMPORT_FILTERS: {},
+    HOUSE_DEFAULT_PROFILE: {}, readConfigLocale: () => ({}), IMPORT_FILTERS: { docx: 'docx' },
     docKindOf: () => state.xModel ? kind : 'unknown', isWriterDoc: () => kind === 'writer',
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, resetRevisionView() {}, paintViewFrame() {},

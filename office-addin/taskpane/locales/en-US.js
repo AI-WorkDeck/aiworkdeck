@@ -608,5 +608,15 @@ export const EN = {
   ownAiRefused: "{provider} declined to answer this request. Adjust your prompt and retry, or switch accounts.",
   ownAiOther: "{provider} couldn’t finish this response. Retry or switch accounts.",
   ownAiSwitchInDesktop: "Switch accounts in AI WorkDeck desktop Settings.",
+  consentCardTitle: 'Please confirm one data-processing consent before using platform AI',
+  consentLabel: 'Separate consent: content submitted to AI may involve processing outside mainland China',
+  consentNoticeTitle: 'Consent to possible processing outside mainland China',
+  consentNoticeBody: 'The China site connects to Alibaba Cloud Bailian through AI WorkDeck servers. Text and file excerpts submitted to AI are used for inference and billing; depending on the selected model, this may involve processing outside mainland China. You can withdraw consent in Settings, which disables the platform AI channel.',
+  consentView: 'View notice',
+  consentHide: 'Hide notice',
+  consentAccept: 'Agree and continue',
+  consentFailed: 'Could not save that. Please try again.',
+  consentAt: 'Consented on {time}',
+  consentWithdraw: 'Withdraw consent',
 }
 export default EN

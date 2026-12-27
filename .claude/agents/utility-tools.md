@@ -434,6 +434,7 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 `LibreOfficePdfConverter` 的完整排版输出；原 POI/PDFBox 抽正文重画/过滤缺字的备用分支已删除。
 缺 LO、启动失败、超时、非零退出、无产物或无效 PDF 都阻断且不创建项目文件；图片转 PDF 与已有 PDF 合卷仍用内置 PDFBox。
 `FileTree` 单文件错误提供「使用内置引擎导出 PDF」，经 `file-export-pdf` → `fileTreePdfRecovery.js` 打开或激活普通可见标签，等待实际加载就绪后调用既有 `exportPdf({isCurrent})`，不替换或保存已打开的脏内容。保存失败不阻断当前内容导出；加载失败重试时必须等待异步加载完成，不能提前清编辑器的保存闸。
+本机没有可用 LibreOffice（NOT_INSTALLED/NOT_EXECUTABLE/START_FAILED）时，`GlobalExceptionHandler.handleLibreOfficeConversion` 给失败信封多带 `reason=libreoffice_unavailable`（dev-board#2608），`FileTree.handleContextConvertToPdf` 对单个 Office 文件据此（`builtInPdfFallbackTarget`）直接发 `file-export-pdf`，不先弹「转 PDF 失败」；LO 已装但转换失败、多文件合并仍走原来的失败弹窗。只有声明了 `built-in-pdf-export` 的宿主（工作台）才自动走；`FilePickerDialog` 里的 `FileTree` 没人接 `file-export-pdf`，照旧弹失败说明。新增 `FileTree` 宿主要接这个事件时一并加这个 prop。
 过程条可取消/就地重试，切项目、关标签、换 executor 都作废旧任务；系统另存为由用户选位置，只有 download-done 才表示保存成功。多文件仍先分别导出再合卷，不虚报自动合并。
 发现器接受 `external.libreoffice.executable`、`LIBREOFFICE_PATH`、`SOFFICE_PATH`，支持完整执行文件/安装目录/app bundle，
 其次 Mac 系统/用户 Applications、Homebrew/常见 bin，Windows ProgramFiles/ProgramW6432/x86/LOCALAPPDATA 和 PATH。
@@ -516,6 +517,7 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
   快捷键与滑轨拖拽都要真事件。取源走直链 `?token=`（后端 Range，流式），`error` code 2/4
   回退一次 XHR blob（`_mediaReqId` 竞态防护随之搬来），日志里的 URL 一律 `redactToken`。
   CC「生成字幕」与右键转写同走 `confirmPaidTranscription`（dev-board#968，会扣 Credits）。
+  平台档欠录音转写告知时，「生成字幕」先过 `utils/asrNoticeGate.ensureAsrNotice`（dev-board#2609）：就地拉起会议录音面板同一个宿主告知框（`confirmAsrNotice`），确认后接着付费确认与提交，取消则不提交；本机/byok 档不涉及告知，读不到档位时放行、由后端拦。回归 `tests/meeting-recorder/caption-notice.test.mjs`。
 
 测试：`frontend/tests/evidence/locatorGeometry.test.mjs`（坐标换算，含四个旋转角与 CSS
 transform 的自洽互校）、`previewLocate.test.mjs`（pdf 与图片定位各一个可复现实例，抠组件方法体真跑）、

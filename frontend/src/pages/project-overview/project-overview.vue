@@ -791,6 +791,7 @@
             v-show="leftPaneKey === 'files'"
             ref="fileTree"
             enable-tag-view
+            built-in-pdf-export
             :project-id="projectId"
             :watch-local-files="canWatchLocalProjectFiles"
             :selection-mode="fileBatchMode"
@@ -2709,6 +2710,8 @@ import { addPluginImFileToAi } from '@/utils/pluginImAi.js'
 import { saveSensitiveInput } from './sensitiveWorkflow.js'
 import LibreOfficeEditor from '@/components/LibreOfficeEditor.vue'
 import { host, isDesktopHost } from '@/services/host.js'
+import { AI_CHANGES_WITHDRAWN, createWithdrawalReporter } from '@/utils/aiChangesWithdrawn.js'
+import { withdrawChatSuggestions } from '@/services/api.js'
 import BrowserPane from '@/components/BrowserPane.vue'
 import FileTree from '@/components/FileTree.vue'
 import QuickOpenPanel from '@/components/QuickOpenPanel.vue'
@@ -4567,6 +4570,10 @@ export default {
       uni.$off('awd:selection-changed', this._onEditorSelectionChanged)
       this._onEditorSelectionChanged = null
     }
+    if (this._onAiChangesWithdrawn) {
+      uni.$off(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
+      this._onAiChangesWithdrawn = null
+    }
     if (this._onEntitlementsChanged) {
       uni.$off('awd:entitlements-changed', this._onEntitlementsChanged)
       this._onEntitlementsChanged = null
@@ -5111,6 +5118,12 @@ export default {
       this.refreshActiveSelection(payload)
     }
     uni.$on('awd:selection-changed', this._onEditorSelectionChanged)
+    // dev-board#2793: the mark is written per matter, so it does not need an open conversation (after a restart, after New chat)
+    if (isDesktopHost()) {
+      const report = createWithdrawalReporter(() => this.projectId, projectId => withdrawChatSuggestions({ projectId }))
+      this._onAiChangesWithdrawn = projectId => { if (this.isActiveOverviewInstance()) report(projectId) }
+      uni.$on(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
+    }
     this.setupResponsiveListener()
     this.setupPanelOverlayDismiss()
     // IDE 化：窗口重新聚焦时刷新文件树——外部改动（Finder 增删改）都发生在

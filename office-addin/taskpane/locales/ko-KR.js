@@ -551,5 +551,15 @@ export default {
   "ownAiModelUnavailable": "선택한 모델을 현재 {provider}에서 사용할 수 없습니다. 다른 모델로 전환해 보세요.",
   "ownAiRefused": "{provider}에서 답변을 거부했습니다. 질문을 수정해 다시 시도하거나 다른 계정으로 전환하세요.",
   "ownAiOther": "{provider}가 응답을 완료하지 못했습니다. 다시 시도하거나 다른 계정으로 전환하세요.",
-  "ownAiSwitchInDesktop": "AI WorkDeck 데스크톱 앱의 설정에서 계정을 전환해 주세요."
+  "ownAiSwitchInDesktop": "AI WorkDeck 데스크톱 앱의 설정에서 계정을 전환해 주세요.",
+  "consentCardTitle": "플랫폼 AI를 사용하기 전에 데이터 처리 동의 한 가지를 확인해 주세요",
+  "consentLabel": "별도 동의: AI에 제출한 내용은 중국 본토 외에서 처리될 수 있습니다",
+  "consentNoticeTitle": "중국 본토 외 처리 가능성에 대한 별도 동의",
+  "consentNoticeBody": "중국 사이트는 AI WorkDeck 서버를 통해 Alibaba Cloud Bailian에 연결됩니다. AI에 제출한 텍스트와 파일 발췌는 추론과 과금에 사용되며, 선택한 모델에 따라 중국 본토 외에서 처리될 수 있습니다. 설정에서 동의를 철회할 수 있으며, 철회하면 플랫폼 AI 채널이 비활성화됩니다.",
+  "consentView": "고지 사항 보기",
+  "consentHide": "안내 접기",
+  "consentAccept": "동의하고 계속",
+  "consentFailed": "저장하지 못했습니다. 다시 시도해 주세요",
+  "consentAt": "동의 일시: {time}",
+  "consentWithdraw": "동의 철회"
 }

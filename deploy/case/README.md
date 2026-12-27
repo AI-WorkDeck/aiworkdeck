@@ -9,6 +9,8 @@
 
 沿用下文 case profile、systemd、数据目录和独立 PostgreSQL `aiworkdeck_case` 布局；新加坡现有 cloud 实例及其用户数据保持原状。部署前核实 9797 端口、内存和磁盘余量，再创建缺少的资源，不重建已有库。国际环境另设 `AI_ACCOUNT_BASE_URL=https://workdeck.ai`，避免默认大陆账户验证地址；名录的 `COLLAB_DIRECTORY_BASE_URL` 指向同机国际官网，`COLLAB_DIRECTORY_SECRET` 与该官网 `AWD_COLLAB_DIRECTORY_SECRET` 原位配对，不使用大陆值。
 
+国际案件库还要配 `AI_ACCOUNT_RESOLVED_SITE=intl`：不配时站点按国内站算，尽调清单里「生成参考图」的入口不会隐藏（请求仍发不出去）。部署后核对 `/api/site` 的 `current=intl`。
+
 国际直接使用 `nginx-case-intl.conf.example`，systemd 使用 `aiworkdeck-case-intl.service.example` 安装为 `aiworkdeck-case.service`（已核对新加坡 PostgreSQL 单元名是 `postgresql.service`，不要复制北京的 `postgresql@14-main.service` 依赖），DNS 指向已登记的新加坡主机，证书在该域名签发；保留 `/git/` 授权头、流式传输、`/api/internal/` 公网拒绝与客户门户路径。服务仅监听回环，新增 vhost 不覆盖现有 addin/官网配置。`AWD_PLATFORM_KEY_SECRET` 在国际案件库原位独立生成，备份和权限遵守下文迁移单元约定。
 
 若启用 Office/WPS 的案件库参考来源，国际 addin 与国际 case 配同一把独立 `AWD_REF_INTERNAL_SECRET`，addin 的 `AWD_REF_CASE_BASE_URL=http://127.0.0.1:9797`；只有 case 启用 `ref.internal.serve`。两个实例必须验证同一个国际官网账户 ID，不能拿实例内数字 userId 对接。客户门户按现有构建流程独立同步到国际 case。国际 case 上线时，在国际官网的 `AWD_SIGN_IN_CHANGE_READERS` 加上 `case`（它读登录变更清单时报 `case`，dev-board#2372），否则注销行可能在它读到之前就被删掉。

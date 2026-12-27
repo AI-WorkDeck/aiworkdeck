@@ -366,6 +366,12 @@ public class ProjectAiMessageService {
         return page;
     }
 
+    /** 这个案件里所有对话最新一条消息的 id，没有为 0。 */
+    public long latestMessageId(Long projectId) {
+        Long id = projectId == null ? null : repository.findLatestIdByProjectId(projectId);
+        return id == null ? 0 : id;
+    }
+
     /** 这一页之前还有没有更早的消息。 */
     public boolean hasMoreBefore(String conversationId, Long earliestId) {
         if (earliestId == null) return false;
@@ -1142,7 +1148,10 @@ public class ProjectAiMessageService {
 
         // limit 只能在 Java 层做：那条 JPQL 有 4 个标量子查询 + GROUP BY + HAVING，
         // 套 Pageable 会逼出手写 countQuery 或两段式。多取一条用来判有没有下一页。
-        List<Object[]> rows = repository.findProjectConversationSummaries(projectId, before, beforeId).stream()
+        List<Object[]> summaries = before == null
+                ? repository.findProjectConversationSummaries(projectId)
+                : repository.findProjectConversationSummariesBefore(projectId, before, beforeId);
+        List<Object[]> rows = summaries.stream()
                 .filter(row -> row[0] != null)
                 .limit(pageSize + 1L)
                 .collect(java.util.stream.Collectors.toList());

@@ -889,18 +889,19 @@ test('clean build: only the stamped feed, never the commercial one; no stamp = u
   assert.ok(!manifestUrls('cn').includes(url))
 })
 
-async function profileCheck(t, { stamp, manifestProfile, signWith = privateKey, keyFile = true }) {
+async function profileCheck(t, { stamp, manifestProfile, signWith = privateKey, keyFile = true, routes, appVersion = '0.11.0' }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const manifest = { schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.0', components: [] } } }
   if (manifestProfile) manifest.profile = manifestProfile
-  const { server, origin } = await serve(signedManifestRoutes(manifest, {}, signWith))
+  const { server, origin } = await serve(routes || signedManifestRoutes(manifest, {}, signWith))
   t.after(() => server.close())
   testEnv(t, origin, pubPem)
   if (!keyFile) delete process.env.CHECKBA_UPDATE_PUBKEY_FILE
   withStamp(t, stamp)
-  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.11.0' }, { extractTar })
-  return svc.check({ interactive: true })
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion }, { extractTar })
+  const s = await svc.check({ interactive: true })
+  return { ...s, overlayDir: path.join(root, 'overlay') }
 }
 
 test('clean build rejects a signed standard manifest; standard rejects a clean one', async (t) => {
@@ -917,6 +918,86 @@ test('clean build rejects a signed standard manifest; standard rejects a clean o
 
   s = await profileCheck(t, { stamp: {} })
   assert.notEqual(s.phase, 'error', String(s.error))
+})
+
+// The lists as CI writes them, not hand-made ones: clean (build-clean-feed) against public (build-patch-assets).
+const testKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' })
+const listRoutes = (dir) => ({
+  '/manifest.json': fs.readFileSync(path.join(dir, 'manifest.json')),
+  '/manifest.json.sig': fs.readFileSync(path.join(dir, 'manifest.json.sig'))
+})
+function tmpDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feed-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+test('clean list from CI: says only that 0.98.0 is the latest; clean build takes it, public build rejects it', async (t) => {
+  const { buildCleanFeed } = require('../scripts/build-clean-feed')
+  const out = tmpDir(t)
+  buildCleanFeed({ version: '0.98.0', outDir: out, signingKey: testKeyPem, publicKeyPem: pubPem })
+  const list = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'))
+  delete list.generatedAt
+  assert.deepStrictEqual(list, {
+    schema: 1,
+    profile: 'clean',
+    latestMajor: '0.98',
+    majorDownloadPage: 'https://www.aiworkdeck.com/about',
+    channels: { '0.98': { latest: '0.98.0', components: [] } }
+  })
+
+  let s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' }, routes: listRoutes(out) })
+  assert.notEqual(s.phase, 'error', String(s.error))
+  s = await profileCheck(t, { stamp: {}, routes: listRoutes(out) })
+  assert.equal(s.phase, 'error')
+  assert.match(String(s.error), /profile clean != standard/)
+})
+
+// Review of 47417f7f (dev-board#1941): a clean list for 0.98.1 made a clean 0.98.0 client take the same-major patch
+// path, activate an empty component set and report 0.98.1 as installed. The list is an announcement only, so the
+// generator writes only X.Y.0 lists, and no list it can write makes a same-major client activate anything.
+test('clean list never makes a clean client of the same major activate a patch (0.98.0 -> 0.98.1)', async (t) => {
+  const { buildCleanFeed } = require('../scripts/build-clean-feed')
+  for (const version of ['0.98.0', '0.98.1']) {
+    const out = tmpDir(t)
+    try {
+      buildCleanFeed({ version, outDir: out, signingKey: testKeyPem, publicKeyPem: pubPem })
+    } catch (e) {
+      assert.equal(version, '0.98.1', `the generator refused ${version}: ${e.message}`)
+      assert.match(e.message, /X\.Y\.0/)
+      assert.ok(!fs.existsSync(path.join(out, 'manifest.json')), 'a refused list is not written')
+      continue
+    }
+    const s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' }, routes: listRoutes(out), appVersion: '0.98.0' })
+    assert.notEqual(s.phase, 'error', String(s.error))
+    assert.notEqual(s.phase, 'ready', `list ${version}: nothing to install, the client must not report an update ready`)
+    assert.equal(s.effectiveVersion, '0.98.0', `list ${version}: the client must stay on its own version`)
+    assert.ok(!fs.existsSync(path.join(s.overlayDir, '0.98', 'current.json')), `list ${version}: no overlay activated`)
+  }
+})
+
+test('public list from CI: clean build rejects it', async (t) => {
+  const dir = tmpDir(t)
+  for (const [rel, text] of [['app.jar', 'jar'], ['h5/index.html', '<html></html>'], ['zeta/editor.html', '<html></html>']]) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dir, rel), text)
+  }
+  const built = spawnSync(process.execPath, [path.join(__dirname, '../scripts/build-patch-assets.js'),
+    '--version', '0.98.0', '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'),
+    '--zeta', path.join(dir, 'zeta'), '--out', path.join(dir, 'out')],
+  { env: { ...process.env, UPDATE_SIGNING_KEY: testKeyPem }, encoding: 'utf8' })
+  assert.equal(built.status, 0, built.stderr)
+
+  const s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' }, routes: listRoutes(path.join(dir, 'out')) })
+  assert.equal(s.phase, 'error')
+  assert.match(String(s.error), /profile standard != clean/)
+})
+
+test('clean list is not written when the key does not match the key in the app', (t) => {
+  const { buildCleanFeed } = require('../scripts/build-clean-feed')
+  const out = path.join(tmpDir(t), 'feed')
+  assert.throws(() => buildCleanFeed({ version: '0.98.0', outDir: out, signingKey: testKeyPem }), /不匹配/)
+  assert.ok(!fs.existsSync(out))
 })
 
 test('clean build verifies with the stamped key, not the built-in one', async (t) => {

@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "Kredit AI anda habis di tengah giliran ini. Langkah yang mencapai had tidak dicaj; langkah sebelumnya termasuk dalam kos giliran ini di bawah. Tambah nilai di Tetapan → Akaun & baki.",
   "balanceTooLowForRequest": "Baki AI anda tidak mencukupi untuk permintaan ini; permintaan ini tidak dicaj. Tambah nilai di Tetapan → Akaun & baki.",
   "platformCreditsUnavailable": "Perkhidmatan AI tidak dapat menerima permintaan sekarang kerana masalah di pihak kami. Ini bukan disebabkan baki anda, dan tiada caj dikenakan. Sila cuba lagi kemudian.",
+  "modelNotConfigured": "Pelayan ini belum mempunyai model AI yang dikonfigurasikan, jadi mencuba semula tidak akan membantu. Minta pentadbir pelayan menetapkan pemboleh ubah persekitaran OPENROUTER_API_KEY (kunci API OpenRouter anda sendiri) dan memulakan semula backend, kemudian hantar mesej ini sekali lagi.",
   "rateLimited": "Terlalu banyak permintaan sekarang, jadi perkhidmatan model mengehadkan kadar. Tunggu seminit dan cuba lagi.",
   "modelUnavailable": "Model yang dipilih tidak tersedia sekarang. Cuba lagi kemudian, atau pilih model lain di bawah kotak mesej.",
   "modelKeyInvalid": "Penyedia model menolak kunci yang masih digunakan oleh peranti ini daripada tetapan lama. Daftar masuk untuk menggunakan AI AI WorkDeck sebagai gantinya.",

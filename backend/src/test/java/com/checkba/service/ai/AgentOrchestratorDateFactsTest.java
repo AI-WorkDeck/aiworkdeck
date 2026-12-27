@@ -195,7 +195,6 @@ class AgentOrchestratorDateFactsTest {
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
         orchestrator.userClock = new com.checkba.service.UserClock(false, "cn",
                 java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T01:00:00Z"), java.time.ZoneOffset.UTC));

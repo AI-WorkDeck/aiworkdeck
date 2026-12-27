@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "Votre crédit IA s’est épuisé au cours de ce tour. L’étape qui a atteint la limite n’a pas été facturée ; les étapes précédentes figurent dans le coût de ce tour ci-dessous. Rechargez-le dans Paramètres → Compte et solde.",
   "balanceTooLowForRequest": "Votre solde IA est insuffisant pour cette requête ; elle n’a pas été facturée. Rechargez-le dans Paramètres → Compte et solde.",
   "platformCreditsUnavailable": "Le service IA ne peut pas traiter de requêtes pour le moment en raison d’un problème de notre côté. Votre solde n’est pas en cause et rien n’a été facturé. Réessayez plus tard.",
+  "modelNotConfigured": "Aucun modèle d’IA n’est encore configuré sur ce serveur : réessayer ne servira à rien. Demandez à l’administrateur du serveur de définir la variable d’environnement OPENROUTER_API_KEY (votre propre clé API OpenRouter) et de redémarrer le backend, puis renvoyez ce message.",
   "rateLimited": "Trop de requêtes en ce moment : le service de modèles limite le débit. Attendez une minute, puis réessayez.",
   "modelUnavailable": "Le modèle sélectionné n’est pas disponible pour le moment. Réessayez plus tard ou choisissez un autre modèle sous la zone de message.",
   "modelKeyInvalid": "Le fournisseur du modèle a rejeté la clé que cet appareil utilise encore depuis une ancienne configuration. Connectez-vous pour utiliser à la place l’IA d’AI WorkDeck.",

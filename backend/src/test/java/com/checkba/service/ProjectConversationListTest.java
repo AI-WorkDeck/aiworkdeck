@@ -77,7 +77,7 @@ class ProjectConversationListTest {
 
     @Test
     void 有LLM标题时用它_预览走服务端清洗不带任何标签() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-a", BASE, "<thinking>先想一下</thinking><final>已核对通知与决议的届次</final>",
                         "股东会材料核查", "届次对不对", 7L)));
 
@@ -93,7 +93,7 @@ class ProjectConversationListTest {
 
     @Test
     void 无LLM标题时回退到cleanTitle_预览为空时回退到用户首条消息() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 // extractPreview 对以 const 开头的正文直接返回空串（ProjectAiMessageService:275 的
                 // 「明显是代码」过滤），预览必须回退
                 row("c-b", BASE, "const x = 1", null, "帮我起草一份股权转让协议", 9L)));
@@ -107,7 +107,7 @@ class ProjectConversationListTest {
 
     @Test
     void 合法短回复不被回退掉_回退条件只判空串() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-short", BASE, "已核对", "标题", "这是用户问的很长的一句话", 7L)));
 
         Map<String, Object> item = conversationsOf(service.listProjectConversations(1L, null, null, 20, 7L)).get(0);
@@ -118,7 +118,7 @@ class ProjectConversationListTest {
 
     @Test
     void 运行状态取自agent_run_record表_无记录为null() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.of(
                 row("c-run", BASE.plusHours(1), "跑着呢", "标题", "问题", 7L),
                 row("c-idle", BASE, "跑完了", "标题2", "问题2", 7L)));
         AgentRunRecord running = new AgentRunRecord();
@@ -135,7 +135,7 @@ class ProjectConversationListTest {
 
     @Test
     void 发起人显示名优先displayName_为空回退username_查不到为null() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.of(
                 row("c-1", BASE.plusHours(2), "内容1", "标题1", "问1", 7L),
                 row("c-2", BASE.plusHours(1), "内容2", "标题2", "问2", 8L),
                 row("c-3", BASE, "内容3", "标题3", "问3", 99L)));
@@ -154,7 +154,7 @@ class ProjectConversationListTest {
 
     @Test
     void 有下一页时游标两个字段成对给出() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.of(
                 row("c-1", BASE.plusHours(2), "a", "t1", "q1", 7L),
                 row("c-2", BASE.plusHours(1), "b", "t2", "q2", 7L),
                 row("c-3", BASE, "c", "t3", "q3", 7L)));
@@ -169,7 +169,7 @@ class ProjectConversationListTest {
 
     @Test
     void 没有下一页时两个游标字段都为null() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-1", BASE, "a", "t1", "q1", 7L)));
 
         Map<String, Object> result = service.listProjectConversations(1L, null, null, 20, 7L);
@@ -181,7 +181,7 @@ class ProjectConversationListTest {
 
     @Test
     void 零会话时返回空数组而不是null() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.of());
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.of());
 
         Map<String, Object> result = service.listProjectConversations(1L, null, null, 20, 7L);
 
@@ -199,7 +199,7 @@ class ProjectConversationListTest {
         for (int i = 0; i < 60; i++) {
             many.add(row("c-" + i, BASE.minusMinutes(i), "x", "t", "q", 7L));
         }
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(many);
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(many);
 
         assertEquals(50, conversationsOf(service.listProjectConversations(1L, null, null, 999, 7L)).size(),
                 "上钳到 50");
@@ -212,16 +212,16 @@ class ProjectConversationListTest {
     @Test
     void 两个游标参数原样透传给查询层() {
         LocalDateTime cursor = BASE.plusHours(3);
-        when(repository.findProjectConversationSummaries(eq(1L), eq(cursor), eq("c-x"))).thenReturn(List.of());
+        when(repository.findProjectConversationSummariesBefore(eq(1L), eq(cursor), eq("c-x"))).thenReturn(List.of());
 
         service.listProjectConversations(1L, cursor, "c-x", 20, 7L);
 
-        verify(repository).findProjectConversationSummaries(1L, cursor, "c-x");
+        verify(repository).findProjectConversationSummariesBefore(1L, cursor, "c-x");
     }
 
     @Test
     void 会话项不含正文字段_列表层一行正文都不下发() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-a", BASE, "这是完整正文不该原样下发", "标题", "问题", 7L)));
 
         Map<String, Object> item = conversationsOf(service.listProjectConversations(1L, null, null, 20, 7L)).get(0);
@@ -236,7 +236,7 @@ class ProjectConversationListTest {
 
     @Test
     void 非本人会话_lastMessage置空_有storedTitle仍显示标题() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-other", BASE, "这是同事的对话正文，含文档原文与工具输出", "股东会材料核查", "问题", 9L)));
 
         // 调用者是 7L，会话发起人是 9L —— 不是同一个人
@@ -250,7 +250,7 @@ class ProjectConversationListTest {
 
     @Test
     void 非本人会话_无storedTitle时给中性文案而不是从正文推标题() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-other", BASE, "这是同事的对话正文，不许被当成标题来源", null, "问题", 9L)));
 
         Map<String, Object> item = conversationsOf(service.listProjectConversations(1L, null, null, 20, 7L)).get(0);
@@ -262,7 +262,7 @@ class ProjectConversationListTest {
 
     @Test
     void 本人会话不受影响_lastMessage与title照旧从正文清洗() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-mine", BASE, "已核对通知与决议的届次", null, "问题", 7L)));
 
         Map<String, Object> item = conversationsOf(service.listProjectConversations(1L, null, null, 20, 7L)).get(0);
@@ -274,7 +274,7 @@ class ProjectConversationListTest {
 
     @Test
     void ownerUserId为null时按非本人处理_不下发正文() {
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-orphan", BASE, "归属不明的一行正文", "标题还在", "问题", null)));
 
         Map<String, Object> item = conversationsOf(service.listProjectConversations(1L, null, null, 20, 7L)).get(0);
@@ -290,7 +290,7 @@ class ProjectConversationListTest {
         String reply = "<final>本案剩余未完成事项如下：\n\n| 日期 | 类型 | 标题 |\n| :--- | :---: | ---: |\n"
                 + "| 12-05 | 期限 | **提交答辩状** |\n\n## 下一步\n- [ ] 核对[附件](https://example.com/a)与`第8条`\n"
                 + "```json\n{\"a\":1}\n```</final>";
-        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+        when(repository.findProjectConversationSummaries(1L)).thenReturn(List.<Object[]>of(
                 row("c-md", BASE, reply, "事项", "列出事项", 7L)));
 
         Map<String, Object> item = conversationsOf(service.listProjectConversations(1L, null, null, 20, 7L)).get(0);
