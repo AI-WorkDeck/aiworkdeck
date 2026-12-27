@@ -1,0 +1,91 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { localContentUrl } from '../../src/utils/localContentProtocol.js'
+import { createInputRecorder, updateInputRecovery } from '../../src/utils/officeInputRecovery.js'
+
+function fixture() {
+  let state = {}, errors = 0
+  const write = async operation => { state = updateInputRecovery(state, operation) }
+  const recorder = createInputRecorder({ write, fileName: 'Synthetic.xlsx', onFailure: () => errors++ })
+  return { recorder, records: () => Object.values(state.entries || {}), errors: () => errors }
+}
+test('confirmed Unicode and observed location survive storage without normalization', async () => {
+  const f = fixture()
+  f.recorder.event({ kind: 'text', text: '原文𠮷🙂', location: { sheet: '甲', cell: 'B7' } })
+  f.recorder.event({ kind: 'text', text: '\n第二行' })
+  await f.recorder.settled()
+  assert.equal(f.records()[0].text, '原文𠮷🙂\n第二行')
+  assert.equal(f.records()[0].cell, 'B7')
+  assert.equal(f.records()[0].sheet, '甲')
+})
+test('only publication covering submitted input clears it, not pending cell export', async () => {
+  const f = fixture()
+  f.recorder.event({ kind: 'text', text: '未提交' })
+  const pending = f.recorder.snapshot()
+  f.recorder.saved(pending, 'pending')
+  await f.recorder.settled()
+  assert.equal(f.records().length, 1)
+  f.recorder.event({ kind: 'submit' })
+  const snapshot = f.recorder.snapshot()
+  f.recorder.event({ kind: 'text', text: '下一格' })
+  f.recorder.saved(snapshot, 'ok')
+  await f.recorder.settled()
+  assert.deepEqual(f.records().map(x => x.text), ['下一格'])
+})
+test('Escape deletes only current entry and rejects a late old write', async () => {
+  const f = fixture()
+  f.recorder.event({ kind: 'text', text: '上格' }); f.recorder.event({ kind: 'submit' })
+  f.recorder.event({ kind: 'text', text: '放弃' }); f.recorder.event({ kind: 'discard' })
+  await f.recorder.settled()
+  assert.deepEqual(f.records().map(x => x.text), ['上格'])
+  const input = f.records()[0]
+  const dismissed = updateInputRecovery({}, { action: 'discard', ...input })
+  assert.deepEqual(Object.values(updateInputRecovery(dismissed, { action: 'write', input }).entries), [])
+})
+test('failed storage never throws into input or save and subsequent writes retry', async () => {
+  let calls = 0
+  const r = createInputRecorder({ fileName: 'file', write: async () => { calls++; throw Error('full') } })
+  assert.doesNotThrow(() => r.event({ kind: 'text', text: '原文' }))
+  await r.settled()
+  assert.doesNotThrow(() => r.saved(r.snapshot(), 'ok'))
+  await r.settled()
+  assert.equal(calls, 2)
+})
+test('equal revision cannot replace text; completion cannot clear newer input', () => {
+  const input = { sessionId: 's', entryId: 'e', revision: 2, text: '新' }
+  let state = updateInputRecovery({}, { action: 'write', input })
+  state = updateInputRecovery(state, { action: 'write', input: { ...input, text: '迟到' } })
+  state = updateInputRecovery(state, { action: 'complete', sessionId: 's', revision: 1 })
+  assert.equal(Object.values(state.entries)[0].text, '新')
+})
+
+test('input in flight or refused by the engine survives unrelated successful saves', async () => {
+  const f = fixture()
+  f.recorder.event({ kind: 'text', text: '原文𠮷🙂', id: 'input-one', pending: true })
+  assert.equal(f.recorder.snapshot(), 0)
+  f.recorder.event({ kind: 'failed', id: 'input-one' })
+  f.recorder.saved(f.recorder.snapshot(), 'ok')
+  await f.recorder.settled()
+  assert.equal(f.records()[0].text, '原文𠮷🙂')
+})
+
+test('web input stays in browser storage and loopback input rejects a changed account', async () => {
+  const body = readFileSync(new URL('../../src/services/officeInputRecovery.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace('export function officeInputStore', 'function officeInputStore') + '\nreturn officeInputStore'
+  let actor = 3, sent = 0, scope
+  const make = download => new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', body)(
+    () => download, () => ({ id: actor }), () => ({}), localContentUrl,
+    async () => { sent++; return { status: 200, bytes: new TextEncoder().encode('{"data":[]}') } },
+    value => { scope = value; return { list: async () => [], write: async () => {} } })
+  const remote = make('https://synthetic.example/api/files/7/download')(9, { id: 7, uid: 'stable' })
+  await remote.write({ action: 'write', input: { text: '原文' } })
+  assert.equal(sent, 0); assert.deepEqual(JSON.parse(scope), ['https://synthetic.example', '3', '9', 'stable'])
+  const local = make('http://127.0.0.1:5269/api/files/7/download')(9, { id: 7, uid: 'stable' })
+  await local.list(); assert.equal(sent, 1)
+  actor = 4
+  await assert.rejects(local.write({ action: 'write' }), /IDENTITY_CHANGED/)
+  assert.equal(sent, 1)
+})

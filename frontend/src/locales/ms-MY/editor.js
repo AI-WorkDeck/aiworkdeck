@@ -1174,6 +1174,12 @@ export default {
     other: "Format ini hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, gunakan Office atau WPS dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
   },
   officeRecovery: {
+    inputKept: "Teks belum disimpan · {file}",
+    inputLocation: "Ketika itu di {location}",
+    copyText: "Salin teks",
+    dismissText: "Padam rekod ini",
+    inputActionFailed: "Tidak berjaya. Sila cuba lagi.",
+
     copySuffix: "Salinan",
     originalKept: "Fail asal disimpan",
     restoreOriginal: "Pulihkan fail asal",

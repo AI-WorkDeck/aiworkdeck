@@ -1174,6 +1174,12 @@ export default {
     other: "Dit formaat kan hier alleen worden gelezen, niet opgeslagen. Gebruik eerst Office of WPS om het op te slaan als .docx, .xlsx of .pptx om het te bewerken.",
   },
   officeRecovery: {
+    inputKept: "Niet-opgeslagen invoer · {file}",
+    inputLocation: "Toen bij {location}",
+    copyText: "Tekst kopiëren",
+    dismissText: "Dit fragment verwijderen",
+    inputActionFailed: "Dat is niet gelukt. Probeer het opnieuw.",
+
     copySuffix: "Kopie",
     originalKept: "Origineel bewaard",
     restoreOriginal: "Origineel herstellen",

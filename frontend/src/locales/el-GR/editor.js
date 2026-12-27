@@ -1174,6 +1174,12 @@ export default {
     other: "Αυτή η μορφή επιτρέπει εδώ μόνο ανάγνωση, όχι αποθήκευση. Για επεξεργασία, χρησιμοποιήστε πρώτα Office ή WPS για αποθήκευση ως .docx, .xlsx ή .pptx.",
   },
   officeRecovery: {
+    inputKept: "Μη αποθηκευμένο κείμενο · {file}",
+    inputLocation: "Εκείνη τη στιγμή: {location}",
+    copyText: "Αντιγραφή κειμένου",
+    dismissText: "Διαγραφή αυτής της εγγραφής",
+    inputActionFailed: "Δεν ολοκληρώθηκε. Δοκιμάστε ξανά.",
+
     copySuffix: "Αντίγραφο",
     originalKept: "Το αρχικό αρχείο διατηρήθηκε",
     restoreOriginal: "Επαναφορά αρχικού",

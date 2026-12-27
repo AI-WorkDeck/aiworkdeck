@@ -1174,6 +1174,12 @@ export default {
     other: "Este formato aquí solo se puede leer, no guardar. Para editarlo, primero use Office o WPS para guardarlo como .docx, .xlsx o .pptx.",
   },
   officeRecovery: {
+    inputKept: "Texto sin guardar · {file}",
+    inputLocation: "En ese momento: {location}",
+    copyText: "Copiar texto",
+    dismissText: "Eliminar este registro",
+    inputActionFailed: "No se pudo completar. Inténtalo de nuevo.",
+
     copySuffix: "Copia",
     originalKept: "Original conservado",
     restoreOriginal: "Restaurar original",

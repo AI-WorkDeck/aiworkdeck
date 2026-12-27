@@ -1143,6 +1143,12 @@ export default {
     other: "This format can only be read here, not saved. To edit it, first use Office or WPS to save it as .docx, .xlsx or .pptx.",
   },
   officeRecovery: {
+    inputKept: "Unsaved input · {file}",
+    inputLocation: "Then at {location}",
+    copyText: "Copy text",
+    dismissText: "Dismiss this text",
+    inputActionFailed: "That did not work. Please try again.",
+
     copySuffix: "Copy",
     originalKept: "Original kept",
     restoreOriginal: "Restore original",

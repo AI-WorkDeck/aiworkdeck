@@ -407,6 +407,23 @@ class LocalCoreContentHttpTest {
                                          LocalCoreContentHttp.SnapshotHook hook, long limit) throws IOException {
         return new LocalCoreContentHttp(database, store, content, mapper, snapshots, limit, guards, hook);
     }
+    @Test void localInputRecoveryNeverWritesTheDocumentAndRechecksIdentity() throws Exception {
+        String session = UUID.randomUUID().toString(), entry = UUID.randomUUID().toString();
+        var input = new com.checkba.storage.OfficeInputRecoveryStore.Input(session, entry, 1, "原文𠮷🙂", "Synthetic.xlsx", "Sheet 甲", "B7", "2026-12-27T17:00:00Z");
+        var post = request("POST", ROUTE + "/input-recovery");
+        post.addHeader(UID, "file-1001"); post.addHeader(ACTOR, "11");
+        post.setContent(mapper.writeValueAsBytes(java.util.Map.of("action", "write", "input", input)));
+        assertEquals(200, handle(post).getStatus());
+        assertEquals(ORIGINAL, Files.readString(document));
+        var get = request("GET", ROUTE + "/input-recovery");
+        get.addHeader(UID, "file-1001"); get.addHeader(ACTOR, "11");
+        var response = handle(get);
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+        assertEquals(input.text(), json(response).path("data").get(0).path("text").asText());
+        store.selectIdentity(22);
+        assertError(handle(get), 409, "IDENTITY_CHANGED");
+    }
+
     private CountingRequest request(String method, String uri) {
         var request = new CountingRequest(); request.setMethod(method); request.setRequestURI(uri); request.addHeader(PROTOCOL, "1"); return request;
     }

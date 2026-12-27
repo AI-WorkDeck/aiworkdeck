@@ -1174,6 +1174,12 @@ export default {
     other: "この形式はここでは閲覧のみ可能で、保存できません。編集するには、まず Office または WPS で .docx、.xlsx または .pptx として保存してください。",
   },
   officeRecovery: {
+    inputKept: "未保存の入力 · {file}",
+    inputLocation: "入力時の場所：{location}",
+    copyText: "原文をコピー",
+    dismissText: "この記録を削除",
+    inputActionFailed: "操作できませんでした。もう一度お試しください。",
+
     copySuffix: "コピー",
     originalKept: "元のファイルを保存済み",
     restoreOriginal: "元に戻す",

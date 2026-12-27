@@ -1174,6 +1174,12 @@ export default {
     other: "Định dạng này chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, trước tiên hãy dùng Office hoặc WPS để lưu thành .docx, .xlsx hoặc .pptx.",
   },
   officeRecovery: {
+    inputKept: "Nội dung chưa lưu · {file}",
+    inputLocation: "Lúc đó ở {location}",
+    copyText: "Sao chép văn bản",
+    dismissText: "Xóa bản ghi này",
+    inputActionFailed: "Thao tác chưa thành công. Vui lòng thử lại.",
+
     copySuffix: "Bản sao",
     originalKept: "Đã giữ bản gốc",
     restoreOriginal: "Khôi phục bản gốc",

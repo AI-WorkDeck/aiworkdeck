@@ -1174,6 +1174,12 @@ export default {
     other: "Этот формат здесь доступен только для чтения, без сохранения. Для редактирования сначала сохраните файл в Office или WPS как .docx, .xlsx или .pptx.",
   },
   officeRecovery: {
+    inputKept: "Несохранённый ввод · {file}",
+    inputLocation: "В тот момент: {location}",
+    copyText: "Копировать текст",
+    dismissText: "Удалить эту запись",
+    inputActionFailed: "Не получилось. Повторите попытку.",
+
     copySuffix: "Копия",
     originalKept: "Оригинал сохранён",
     restoreOriginal: "Восстановить оригинал",

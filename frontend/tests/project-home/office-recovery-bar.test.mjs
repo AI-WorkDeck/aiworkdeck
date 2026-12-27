@@ -11,8 +11,9 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
 const draft = { id: 'draft-one', sourceSha256: 'source', savedAt: '2026-12-27T00:00:00Z',
   context: { documentSession: 'session', actorId: 3, fileUid: 'stable' } }
 function vm({ status = async () => ({ data: { original: { keptAt: '2026-12-27T00:00:00Z' }, currentSha256: 'source', fileUid: 'stable' } }),
+  inputStore = { list: async () => [], write: async () => {} },
   drafts = async () => ({ data: [draft] }), bytes = async () => Uint8Array.of(1, 2, 3) } = {}) {
-  const options = new Function('getRetainedOfficeOriginal', 'listOfficeRecoveryDrafts', 'readOfficeRecoveryDraft', body)(status, drafts, bytes)
+  const options = new Function('officeInputStore', 'getRetainedOfficeOriginal', 'listOfficeRecoveryDrafts', 'readOfficeRecoveryDraft', body)(() => inputStore, status, drafts, bytes)
   const events = [], instance = { ...options.data(), projectId: 9, file: { id: 7, uid: 'stable', name: 'contract.docx' },
     active: true, canWrite: true, $emit: (...args) => events.push(args), $t: key => key }
   for (const [key, method] of Object.entries(options.methods)) instance[key] = method.bind(instance)
@@ -53,4 +54,28 @@ test('resume checks the source digest and passes exact draft bytes without an up
   instance.currentSha256 = 'newer-source'
   assert.equal(await instance.resume(draft), false)
   assert.equal(events.length, 1)
+})
+
+test('recovered text shows only this file, copy keeps it, explicit dismissal removes it', async t => {
+  const record = { sessionId: 'old', entryId: 'entry', revision: 2, text: '原文𠮷🙂', fileName: 'contract.docx' }
+  const operations = [], copied = []
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => copied.push(text) } } })
+  t.after(() => { if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor); else delete globalThis.navigator })
+  const { instance } = vm({ inputStore: { list: async () => [record], write: async op => operations.push(op) } })
+  await instance.refresh()
+  assert.deepEqual(instance.inputRecords, [record])
+  await instance.copyInput(record)
+  assert.deepEqual(copied, [record.text]); assert.equal(instance.inputRecords.length, 1); assert.equal(operations.length, 0)
+  await instance.dismissInput(record)
+  assert.equal(instance.inputRecords.length, 0); assert.equal(operations[0].action, 'discard')
+})
+test('a late local input list cannot cross into another file', async () => {
+  const pending = deferred()
+  const { instance } = vm({ inputStore: { list: () => pending.promise } })
+  const refreshing = instance.refresh()
+  instance.file = { id: 8, uid: 'other' }
+  pending.resolve([{ text: 'private previous file' }])
+  await refreshing
+  assert.deepEqual(instance.inputRecords, [])
 })

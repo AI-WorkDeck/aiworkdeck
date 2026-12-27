@@ -1174,6 +1174,12 @@ export default {
     other: "Bu biçim burada yalnızca okunabilir, kaydedilemez. Düzenlemek için önce Office veya WPS ile .docx, .xlsx veya .pptx olarak kaydedin.",
   },
   officeRecovery: {
+    inputKept: "Kaydedilmemiş metin · {file}",
+    inputLocation: "O sırada: {location}",
+    copyText: "Metni kopyala",
+    dismissText: "Bu kaydı sil",
+    inputActionFailed: "İşlem başarısız oldu. Lütfen tekrar deneyin.",
+
     copySuffix: "Kopya",
     originalKept: "Özgün dosya saklandı",
     restoreOriginal: "Özgün dosyayı geri yükle",

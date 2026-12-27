@@ -1174,6 +1174,12 @@ export default {
     other: "이 형식은 여기서 읽기만 가능하며 저장할 수 없습니다. 편집하려면 먼저 Office 또는 WPS에서 .docx, .xlsx 또는 .pptx로 저장하세요.",
   },
   officeRecovery: {
+    inputKept: "저장되지 않은 입력 · {file}",
+    inputLocation: "입력 당시 위치: {location}",
+    copyText: "원문 복사",
+    dismissText: "이 기록 삭제",
+    inputActionFailed: "작업에 실패했습니다. 다시 시도해 주세요.",
+
     copySuffix: "사본",
     originalKept: "원본이 보관되었습니다",
     restoreOriginal: "원본 복원",

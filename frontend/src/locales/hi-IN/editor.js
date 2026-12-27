@@ -1174,6 +1174,12 @@ export default {
     other: "यह फ़ॉर्मैट यहाँ केवल पढ़ा जा सकता है, सहेजा नहीं जा सकता। संपादित करने के लिए पहले Office या WPS में इसे .docx, .xlsx या .pptx के रूप में सहेजें।",
   },
   officeRecovery: {
+    inputKept: "सहेजा नहीं गया पाठ · {file}",
+    inputLocation: "उस समय {location} में",
+    copyText: "पाठ कॉपी करें",
+    dismissText: "यह रिकॉर्ड हटाएँ",
+    inputActionFailed: "यह काम नहीं हुआ। फिर कोशिश करें।",
+
     copySuffix: "प्रति",
     originalKept: "मूल फ़ाइल रख ली गई है",
     restoreOriginal: "मूल फ़ाइल बहाल करें",

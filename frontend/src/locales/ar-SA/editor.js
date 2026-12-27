@@ -1174,6 +1174,12 @@ export default {
     other: "يمكن قراءة هذا التنسيق هنا فقط دون حفظه. لتعديله، استخدم Office أو WPS أولاً لحفظه بتنسيق .docx أو .xlsx أو .pptx.",
   },
   officeRecovery: {
+    inputKept: "نص لم يُحفظ · {file}",
+    inputLocation: "كان في {location}",
+    copyText: "نسخ النص",
+    dismissText: "حذف هذا السجل",
+    inputActionFailed: "لم تنجح العملية. حاول مرة أخرى.",
+
     copySuffix: "نسخة",
     originalKept: "تم الاحتفاظ بالأصل",
     restoreOriginal: "استعادة الأصل",

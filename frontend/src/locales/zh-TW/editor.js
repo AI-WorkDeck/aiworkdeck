@@ -1174,6 +1174,12 @@ export default {
     other: "這種格式在這裡只能閱讀，不能儲存。要修改，請先用 Office 或 WPS 另存為 .docx、.xlsx 或 .pptx。",
   },
   officeRecovery: {
+    inputKept: "尚未儲存的輸入 · {file}",
+    inputLocation: "當時在 {location}",
+    copyText: "複製原文",
+    dismissText: "刪除這段記錄",
+    inputActionFailed: "操作未成功，請重試。",
+
     copySuffix: "副本",
     originalKept: "原件已保留",
     restoreOriginal: "還原原件",

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="original || drafts.length || error" class="office-recovery" @tap.stop>
+  <view v-if="original || drafts.length || inputRecords.length || error" class="office-recovery" @tap.stop>
     <view v-if="original" class="office-recovery-row">
       <text>{{ $t('editor.officeRecovery.originalKept') }} · {{ new Date(original.keptAt).toLocaleString() }}</text>
       <button v-if="canWrite" :disabled="busy" @tap="restore">{{ $t('editor.officeRecovery.restoreOriginal') }}</button>
@@ -11,6 +11,15 @@
       <button v-if="canWrite && currentSha256 === draft.sourceSha256" :disabled="busy" @tap="resume(draft)">{{ $t('editor.officeRecovery.resume') }}</button>
       <button :disabled="busy" @tap="copy(draft)">{{ $t('editor.officeRecovery.saveCopy') }}</button>
     </view>
+    <view v-for="record in inputRecords" :key="record.sessionId + record.entryId" class="office-input-recovery">
+      <view class="office-recovery-row">
+        <text>{{ $t('editor.officeRecovery.inputKept', { file: record.fileName }) }} · {{ new Date(record.at).toLocaleString() }}</text>
+        <text v-if="record.sheet || record.cell">{{ $t('editor.officeRecovery.inputLocation', { location: [record.sheet, record.cell].filter(Boolean).join(' · ') }) }}</text>
+        <button :disabled="busy" @tap="copyInput(record)">{{ $t('editor.officeRecovery.copyText') }}</button>
+        <button :disabled="busy" @tap="dismissInput(record)">{{ $t('editor.officeRecovery.dismissText') }}</button>
+      </view>
+      <text class="office-input-text" selectable>{{ record.text }}</text>
+    </view>
     <view v-if="error" class="office-recovery-row" role="status">
       <text>{{ $t(error) }}</text>
       <button :disabled="busy" @tap="refresh">{{ $t('common.retry') }}</button>
@@ -18,6 +27,7 @@
   </view>
 </template>
 <script>
+import { officeInputStore } from '@/services/officeInputRecovery.js'
 import { getRetainedOfficeOriginal, listOfficeRecoveryDrafts, readOfficeRecoveryDraft } from '@/services/api.js'
 export default {
   name: 'OfficeRecoveryBar',
@@ -27,9 +37,10 @@ export default {
     file: { type: Object, default: null },
     active: { type: Boolean, default: true },
     canWrite: { type: Boolean, default: false },
+    inputSession: { type: String, default: '' },
     refreshSignal: { type: Number, default: 0 },
   },
-  data() { return { original: null, drafts: [], currentSha256: '', busy: false, error: '', refreshId: 0 } },
+  data() { return { original: null, drafts: [], inputRecords: [], currentSha256: '', busy: false, error: '', refreshId: 0 } },
   watch: {
     'file.id': { immediate: true, handler() { this.refresh() } },
     projectId() { this.refresh() },
@@ -46,8 +57,9 @@ export default {
   methods: {
     async refresh() {
       const id = ++this.refreshId, projectId = this.projectId, fileId = this.file?.id
-      this.original = null; this.drafts = []; this.currentSha256 = ''; this.error = ''
+      this.original = null; this.drafts = []; this.inputRecords = []; this.currentSha256 = ''; this.error = ''
       if (!projectId || !fileId || !this.active) return
+      const inputRead = this.refreshInputs(id, projectId, fileId)
       try {
         const [state, pending] = await Promise.all([
           getRetainedOfficeOriginal(projectId, fileId), listOfficeRecoveryDrafts(projectId, fileId),
@@ -57,10 +69,38 @@ export default {
         this.original = state.data.original
         this.currentSha256 = state.data.currentSha256
         this.drafts = pending.data || []
+        await inputRead
       } catch (_) {
         if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId)
           this.error = 'editor.officeRecovery.recoveryUnavailable'
       }
+    },
+    async refreshInputs(id, projectId, fileId) {
+      if (!this.file?.uid) return
+      try {
+        const store = officeInputStore(projectId, this.file)
+        const records = await store.list()
+        if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId) {
+          this._inputStore = store
+          this.inputRecords = records.filter(record => record.sessionId !== this.inputSession)
+        }
+      } catch (_) {
+        if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId) this.error = 'editor.officeRecovery.inputActionFailed'
+      }
+    },
+    async copyInput(record) {
+      try { await navigator.clipboard.writeText(record.text) }
+      catch (_) { this.error = 'editor.officeRecovery.inputActionFailed' }
+    },
+    async dismissInput(record) {
+      const id = this.refreshId, store = this._inputStore
+      if (!store || this.busy) return
+      this.busy = true
+      try {
+        await store.write({ action: 'discard', sessionId: record.sessionId, entryId: record.entryId, revision: record.revision })
+        if (id === this.refreshId) this.inputRecords = this.inputRecords.filter(item => item !== record)
+      } catch (_) { if (id === this.refreshId) this.error = 'editor.officeRecovery.inputActionFailed' }
+      finally { this.busy = false }
     },
     restore() {
       if (!this.original || !this.canWrite || this.busy) return
@@ -96,5 +136,7 @@ export default {
 <style scoped>
 .office-recovery { padding: 6px 16px; background: var(--bg-secondary, #f5f6f7); border-bottom: 1px solid var(--border-color, #e5e7eb); font-size: 13px; }
 .office-recovery-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.office-input-recovery { padding-block: 6px; }
+.office-input-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 140px; overflow-y: auto; user-select: text; }
 .office-recovery-row button { margin: 0; padding: 0 8px; font-size: 13px; line-height: 28px; }
 </style>

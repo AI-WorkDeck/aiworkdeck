@@ -1174,6 +1174,12 @@ export default {
     other: "Ce format est accessible ici en lecture seule, sans enregistrement. Pour le modifier, utilisez d’abord Office ou WPS pour l’enregistrer au format .docx, .xlsx ou .pptx.",
   },
   officeRecovery: {
+    inputKept: "Saisie non enregistrée · {file}",
+    inputLocation: "À ce moment-là : {location}",
+    copyText: "Copier le texte",
+    dismissText: "Supprimer cette entrée",
+    inputActionFailed: "Cela n’a pas fonctionné. Réessayez.",
+
     copySuffix: "Copie",
     originalKept: "Original conservé",
     restoreOriginal: "Restaurer l’original",

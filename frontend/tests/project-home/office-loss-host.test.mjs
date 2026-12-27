@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createInputRecorder } from '../../src/utils/officeInputRecovery.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -14,10 +15,10 @@ const findings = [{ kind: 'smartArt', count: 4, fingerprint: 'a'.repeat(64) }]
 const draft = { id: 'draft-one', revision: 1, sourceSha256: 'b'.repeat(64), findings,
   context: { actorId: 3, fileUid: 'stable-file', documentSession: 'open-one' } }
 
-function vm({ choose, persist = async () => true, copy = async () => true } = {}) {
-  const options = new Function('OfficeLossDecision', 'confirmOfficeDraft', 'showDialog', 'getFileBytesUrl',
+function vm({ inputWrite = async () => {}, choose, persist = async () => true, copy = async () => true } = {}) {
+  const options = new Function('createInputRecorder', 'officeInputStore', 'OfficeLossDecision', 'confirmOfficeDraft', 'showDialog', 'getFileBytesUrl',
     'getCurrentUser', 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'setGlobalOverlay', body)(
-    OfficeLossDecision, persist, choose, id => `https://synthetic.example/api/files/${id}/download`,
+    createInputRecorder, () => ({ write: inputWrite }), OfficeLossDecision, persist, choose, id => `https://synthetic.example/api/files/${id}/download`,
     () => ({ id: 3 }), null, null, null, () => {})
   const instance = { file: { id: 7, uid: 'stable-file', name: 'contract.docx' }, projectId: 9,
     _backendSaveContext: 1, $t: (key, values) => values?.items ? `${key}: ${values.items}` : key }
@@ -77,4 +78,18 @@ test('resuming retained changes requires current input to be saved or durably re
   assert.equal(await host.resumeOfficeRecovery(record), true)
   assert.equal(modified, true)
   assert.equal(host._pendingOfficeRecovery, null)
+})
+
+test('raw input events cannot cross a loaded-document context', async () => {
+  const written = [], host = vm({ inputWrite: async operation => written.push(operation) })
+  host.canWrite = true; host.formatReadOnly = false; host._inputRecoveryContext = 'current'
+  host.recordOfficeInput({ context: 'old', kind: 'text', text: 'other file' })
+  assert.equal(host._inputRecorder, undefined)
+  host.recordOfficeInput({ context: 'current', kind: 'text', text: '原文' })
+  await host._inputRecorder.settled()
+  assert.equal(written[0].input.text, '原文')
+  host.invalidateBackendSaveHint()
+  host.recordOfficeInput({ context: 'current', kind: 'text', text: 'late old file' })
+  assert.equal(host._inputRecorder, null)
+  assert.equal(written.length, 1)
 })

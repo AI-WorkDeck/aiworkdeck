@@ -53,7 +53,7 @@ public final class LocalCoreContentHttp {
     @FunctionalInterface public interface SavedEditGen { void saved(long fileId, String editSession, long editGen); }
     private volatile SavedEditGen savedEditGen = (fileId, session, gen) -> {};
     public void onSavedEditGen(SavedEditGen sink) { savedEditGen = Objects.requireNonNull(sink); }
-    private static final Pattern ROUTE = Pattern.compile("/api/local-core/projects/([^/]+)/files/([^/]+)/content(?:/receipts/([^/]+))?");
+    private static final Pattern ROUTE = Pattern.compile("/api/local-core/projects/([^/]+)/files/([^/]+)/content(?:/receipts/([^/]+)|/(input-recovery))?");
     private final DataSource database;
     private final LocalCoreStore store;
     private final LocalCoreContentService content;
@@ -131,7 +131,9 @@ public final class LocalCoreContentHttp {
             rejectDeviceIdentity(request);
             if (request.getQueryString() != null && !request.getQueryString().isBlank()) throw new HttpFailure(400, "CONTENT_QUERY_UNSUPPORTED");
             long projectId = positive(route.group(1)); long fileId = positive(route.group(2));
-            if (route.group(3) != null) {
+            if (route.group(4) != null) {
+                inputRecovery(request, response, projectId, fileId);
+            } else if (route.group(3) != null) {
                 if (!"GET".equals(request.getMethod()) && !"DELETE".equals(request.getMethod())) throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
                 rejectReadBody(request);
                 var save = saveRequest(request, projectId, fileId, length(header(request, ORIGINAL_LENGTH, true), false));
@@ -206,6 +208,39 @@ public final class LocalCoreContentHttp {
             error(response, head, 500, "CONTENT_REQUEST_FAILED");
         }
         return true;
+    }
+
+    private void inputRecovery(HttpServletRequest request, HttpServletResponse response, long projectId, long fileId)
+            throws IOException, SQLException, HttpFailure {
+        if (!"GET".equals(request.getMethod()) && !"POST".equals(request.getMethod())) throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
+        long actor = positive(header(request, ACTOR, true));
+        String uid = header(request, UID, true);
+        // Admission/authority lease is owned by LocalCoreApplication; this handler is never mounted on the web server.
+        try (Connection connection = readConnection()) {
+            var target = store.fileTargetForWrite(connection, projectId, fileId);
+            if (target.actor().id() != actor) throw new HttpFailure(409, "IDENTITY_CHANGED");
+            if (!uid.equals(target.uid())) throw new HttpFailure(409, "TARGET_CHANGED");
+            var recovery = store.inputRecovery(projectId);
+            if ("GET".equals(request.getMethod())) {
+                rejectReadBody(request);
+                response.setContentType("application/json;charset=UTF-8");
+                json.writeValue(response.getOutputStream(), Map.of("code", 0, "data", recovery.list(actor, uid)));
+                return;
+            }
+            if (request.getContentLengthLong() < 0 || request.getContentLengthLong() > 5 * 1024 * 1024)
+                throw new HttpFailure(413, "CONTENT_TOO_LARGE");
+            byte[] body = request.getInputStream().readNBytes(5 * 1024 * 1024 + 1);
+            if (body.length > 5 * 1024 * 1024) throw new HttpFailure(413, "CONTENT_TOO_LARGE");
+            var operation = json.readTree(body);
+            switch (operation.path("action").asText()) {
+                case "write" -> recovery.write(actor, uid, json.treeToValue(operation.path("input"), com.checkba.storage.OfficeInputRecoveryStore.Input.class));
+                case "discard" -> recovery.discard(actor, uid, operation.path("sessionId").asText(), operation.path("entryId").asText(), operation.path("revision").asLong());
+                case "complete" -> recovery.completeThrough(actor, uid, operation.path("sessionId").asText(), operation.path("revision").asLong());
+                default -> throw new HttpFailure(400, "INVALID_SAVE_REQUEST");
+            }
+            response.setContentType("application/json;charset=UTF-8");
+            json.writeValue(response.getOutputStream(), Map.of("code", 0, "data", true));
+        }
     }
 
     private LocalCoreContentService.SaveRequest saveRequest(HttpServletRequest request, long projectId, long fileId, long size) throws HttpFailure {

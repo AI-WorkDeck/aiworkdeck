@@ -1174,6 +1174,12 @@ export default {
     other: "รูปแบบนี้อ่านได้อย่างเดียวที่นี่และบันทึกไม่ได้ หากต้องการแก้ไข ให้ใช้ Office หรือ WPS บันทึกเป็น .docx, .xlsx หรือ .pptx ก่อน",
   },
   officeRecovery: {
+    inputKept: "ข้อความที่ยังไม่บันทึก · {file}",
+    inputLocation: "ตอนนั้นอยู่ที่ {location}",
+    copyText: "คัดลอกข้อความ",
+    dismissText: "ลบรายการนี้",
+    inputActionFailed: "ดำเนินการไม่สำเร็จ โปรดลองอีกครั้ง",
+
     copySuffix: "สำเนา",
     originalKept: "เก็บต้นฉบับไว้แล้ว",
     restoreOriginal: "กู้คืนต้นฉบับ",

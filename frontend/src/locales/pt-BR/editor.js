@@ -1174,6 +1174,12 @@ export default {
     other: "Este formato aqui só pode ser lido, não salvo. Para editá-lo, primeiro use o Office ou WPS para salvá-lo como .docx, .xlsx ou .pptx.",
   },
   officeRecovery: {
+    inputKept: "Texto não salvo · {file}",
+    inputLocation: "Naquele momento: {location}",
+    copyText: "Copiar texto",
+    dismissText: "Excluir este registro",
+    inputActionFailed: "Não foi possível concluir. Tente novamente.",
+
     copySuffix: "Cópia",
     originalKept: "Original preservado",
     restoreOriginal: "Restaurar original",

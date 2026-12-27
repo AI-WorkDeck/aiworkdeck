@@ -8707,7 +8707,24 @@ const EXEC = {
         if (ch === '\n') keys.push({ key: 'RETURN', ch: '\r' });
         else keys.push({ ch: ch });
       });
-      return Object.assign(postNativeKeys(keys), { inserted: text });
+      let inputLocation;
+      try {
+        if (isCalcDoc()) {
+          const selected = ctrl.getSelection();
+          let address = null;
+          if (selected && typeof selected.getCellAddress === 'function') address = selected.getCellAddress();
+          else if (selected && typeof selected.getRangeAddress === 'function') {
+            const range = selected.getRangeAddress();
+            if (range.StartColumn === range.EndColumn && range.StartRow === range.EndRow)
+              address = { Sheet: range.Sheet, Column: range.StartColumn, Row: range.StartRow };
+          }
+          if (address && Number.isInteger(address.Column) && address.Column >= 0 && Number.isInteger(address.Row) && address.Row >= 0) {
+            inputLocation = { cell: colLetterOf(address.Column) + (address.Row + 1) };
+            try { inputLocation.sheet = String(xModel.getSheets().getByIndex(address.Sheet).getName()); } catch (_) {}
+          }
+        }
+      } catch (_) { /* Unknown location is omitted, never inferred. */ }
+      return Object.assign(postNativeKeys(keys), { inserted: text, inputLocation: inputLocation });
     }
     const vc = ctrl.getViewCursor();
     const text = String(p.text || '');

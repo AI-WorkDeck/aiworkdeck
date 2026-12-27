@@ -1174,6 +1174,12 @@ export default {
     other: "Dieses Format kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten speichern Sie es zuerst mit Office oder WPS als .docx, .xlsx oder .pptx.",
   },
   officeRecovery: {
+    inputKept: "Nicht gespeicherte Eingabe · {file}",
+    inputLocation: "Damals bei {location}",
+    copyText: "Text kopieren",
+    dismissText: "Diesen Eintrag löschen",
+    inputActionFailed: "Das hat nicht geklappt. Bitte erneut versuchen.",
+
     copySuffix: "Kopie",
     originalKept: "Original aufbewahrt",
     restoreOriginal: "Original wiederherstellen",

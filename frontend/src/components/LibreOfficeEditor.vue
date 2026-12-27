@@ -157,7 +157,7 @@
     </view>
     <!-- 外部 Agent（MCP propose_revision）的待审修订：仅激活的已打开文件显示，接受后以修订痕迹落入文档 -->
     <!-- PendingRevisionBar 在 main.js 全局注册：不进本组件的 script，免得抽取源码构建组件的测试夹具逐个补桩 -->
-    <OfficeRecoveryBar v-if="file && file.id && active && canWrite" ref="officeRecoveryBar" :refresh-signal="backendHealthRecoverySeq || 0" :project-id="projectId" :file="file" :active="active" :can-write="canWrite && !formatReadOnly"
+    <OfficeRecoveryBar v-if="file && file.id && active && canWrite" ref="officeRecoveryBar" :input-session="inputRecoverySession" :refresh-signal="backendHealthRecoverySeq || 0" :project-id="projectId" :file="file" :active="active" :can-write="canWrite && !formatReadOnly"
       @restore="$emit('restore-original', $event)" @resume="resumeOfficeRecovery" @copy="saveOfficeRecoveryCopy" />
     <PendingRevisionBar v-if="file && file.id && active" :project-id="projectId" :file-id="file.id" :executor="pendingRevisionExecutor" />
     <!-- AssignmentDraftBar 在 main.js 全局注册：交办待处理草稿的紧凑单行接受/忽略条，普通文件零占位（Round-5 P1 #4c / Round-7 P1-1）。
@@ -299,6 +299,8 @@ import OfficeNavigation from '@/components/OfficeNavigation.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
 import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
 import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
+import { createInputRecorder } from '@/utils/officeInputRecovery.js'
+import { officeInputStore } from '@/services/officeInputRecovery.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
 import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt, personalName } from '@/utils/editorAuthor.js'
@@ -527,6 +529,7 @@ export default {
       // zh 渲染结果与判定行为都与迁移前逐字节一致。
       officeLossWaiting: false,
       officeRecoveryError: '',
+      inputRecoverySession: '',
       officeLossFindings: [],
       statusKey: 'booting',
       log: '',
@@ -996,6 +999,9 @@ export default {
       }
     },
     invalidateBackendSaveHint() {
+      this._inputRecorder = null
+      this.inputRecoverySession = ''
+      this._inputRecoveryContext = null
       this._officeLossDecision?.open(null)
       this._officeLossDocument = null
       this._officeDraftCurrent = false
@@ -2013,6 +2019,8 @@ export default {
         } else if (msg.type === 'open-url' && msg.url) {
           this.$emit('open-url', { url: String(msg.url), target: msg.target || null,
             fileId: this.file && this.file.id, meta: this.withHostPoint(msg.meta) })
+        } else if (msg.type === 'input-recovery') {
+          this.recordOfficeInput(msg.event)
         } else if (msg.type === 'save-request') {
           // Cmd/Ctrl+S（WASM 覆盖层与原生输入同一条）：与「重试保存」同一路径，退避等待或暂停中也立即保存。
           this.retrySave()
@@ -2911,7 +2919,7 @@ export default {
         // Explicit empty bytes also initialize a blank model if this cold instance
         // originally expected content. Author-only updates never create a model.
         try {
-          const blank = await this.executor.executeCommand('load_document', { bytes, name, authorName: currentAuthorName(), ...draftOptions })
+          const blank = await this.executor.executeCommand('load_document', { bytes, name, authorName: currentAuthorName(), ...draftOptions, inputRecoveryContext: this._inputRecoveryContext = globalThis.crypto.randomUUID() })
           if (!blank?.success && this._initialDocument) throw new Error(blank?.message || 'Blank document initialization failed')
         } catch (e) {
           if (this._initialDocument) throw e // This instance has no booted blank model to keep.
@@ -2985,7 +2993,7 @@ export default {
       const initialViewOptions = typeof getWriterViewOptions === 'function' ? getWriterViewOptions() : null
       let res
       try {
-        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
+        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, inputRecoveryContext: this._inputRecoveryContext = globalThis.crypto.randomUUID(), fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
       } finally {
         if (this._loadInFlight === inflight) this._loadInFlight = null
       }
@@ -3776,6 +3784,17 @@ export default {
     // bytes) and persist via the backend upload endpoint (same fileId contract
     // as the download the document was loaded from). Autosave calls this;
     // returns true on success so autoSave can schedule failure retries.
+    recordOfficeInput(event) {
+      if (!event?.context || event.context !== this._inputRecoveryContext || !this.canWrite || this.formatReadOnly || this._reloading || this._saveDiscarded) return
+      try {
+        if (!this._inputRecorder) {
+          const store = officeInputStore(this.projectId, this.file, this._localContentMetadata)
+          this._inputRecorder = createInputRecorder({ write: store.write, fileName: this.file.name })
+          this.inputRecoverySession = this._inputRecorder.sessionId
+        }
+        this._inputRecorder.event(event)
+      } catch (_) { /* Recovery storage must never affect typing or saving. No text logging. */ }
+    },
     onSaveSnapshot(msg) {
       const pending = this._saveSnapshot
       if (!pending || pending.acknowledged || msg.saveSnapshotId !== pending.id || !this.saving ||
@@ -3909,6 +3928,8 @@ export default {
       const saveProjectId = this.projectId
       let uploadRecoverySeq = null
       let officeExport = null, officeInputCheck = null
+      const inputRecorder = this._inputRecorder
+      let inputRevision = 0
       this.backendFailedUpload = null
       this.versionSaveBusy = false
       this.localSaveReason = null
@@ -3937,6 +3958,7 @@ export default {
         this.appendLog('▶ export_document「' + name + '」…')
         const tExp = Date.now()
         const exportOnce = async () => {
+          inputRevision = inputRecorder?.snapshot() || 0
           const params = { name, fileType: f.fileType }
           if (trackSnapshot) {
             params.saveSnapshotId = this._saveSnapshotSeq = (this._saveSnapshotSeq || 0) + 1
@@ -4044,6 +4066,7 @@ export default {
           }
         }
         safeToOverwrite = true
+        inputRecorder?.saved(inputRevision, check)
         this._savedOnce = true
         this.officeLossWaiting = false
         this.officeRecoveryError = ''

@@ -59,6 +59,11 @@ public final class LocalCoreStore {
     public record FileTarget(long id, long projectId, String uid, String storageKey, String externalPath,
                              Path path, Actor actor, boolean canWrite, String name, String fileType) {}
 
+    com.checkba.storage.OfficeInputRecoveryStore inputRecovery(long projectId) {
+        return new com.checkba.storage.OfficeInputRecoveryStore(
+                com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, projectId));
+    }
+
     void retainOriginalUnlessVersioned(Connection connection, FileTarget target, Path beforeImage) throws IOException, SQLException {
         if (target.externalPath() == null || target.externalPath().isBlank()) {
             Map<String, Object> project = project(connection, target.projectId());

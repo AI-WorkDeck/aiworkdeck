@@ -1148,6 +1148,12 @@ export default {
     other: "这种格式在这里只能阅读，不能保存。要修改，请先用 Office 或 WPS 另存为 .docx、.xlsx 或 .pptx。",
   },
   officeRecovery: {
+    inputKept: "未存下的输入 · {file}",
+    inputLocation: "当时在 {location}",
+    copyText: "复制原文",
+    dismissText: "删除这段记录",
+    inputActionFailed: "操作没成功，请重试。",
+
     copySuffix: "副本",
     originalKept: "原件已保留",
     restoreOriginal: "恢复原件",
