@@ -49,6 +49,10 @@ public class UserActivityLogService {
 
     private final UserActivityLogRepository repository;
     private final ProjectRepository projectRepository;
+    private final ProjectMemberService projectMemberService;
+
+    @Value("${security.local-mode:false}")
+    private boolean localMode;
 
     @jakarta.annotation.PostConstruct
     void announce() {
@@ -88,7 +92,7 @@ public class UserActivityLogService {
     }
 
     public List<UserActivityLog> getUserLogs(Long userId) {
-        return fillProjectNames(repository.findTop500ByUserIdOrderByTimestampDesc(userId));
+        return fillProjectNames(userId, repository.findTop500ByUserIdOrderByTimestampDesc(userId));
     }
 
     /**
@@ -106,16 +110,17 @@ public class UserActivityLogService {
                 userId, start, end, PageRequest.of(0, RANGE_MAX_ROWS + 1));
         boolean truncated = rows.size() > RANGE_MAX_ROWS;
         List<UserActivityLog> logs = truncated ? rows.subList(0, RANGE_MAX_ROWS) : rows;
-        return new LogPage(fillProjectNames(logs), truncated);
+        return new LogPage(fillProjectNames(userId, logs), truncated);
     }
 
-    // 按 projectId 批量补 projectName（一次 IN 查询，不逐条查）；查不到的（项目已删除）
+    // 按 projectId 批量补 projectName（一次 IN 查询，不逐条查）；查不到的（项目已删除）、本人现在读不到的
     // 与老数据没有 projectId 的，projectName 都留空，前端归到「未关联项目」。
-    private List<UserActivityLog> fillProjectNames(List<UserActivityLog> logs) {
+    private List<UserActivityLog> fillProjectNames(Long userId, List<UserActivityLog> logs) {
         List<Long> projectIds = logs.stream()
                 .map(UserActivityLog::getProjectId)
                 .filter(id -> id != null)
                 .distinct()
+                .filter(id -> localMode || projectMemberService.hasReadPermission(id, userId))
                 .collect(Collectors.toList());
 
         if (!projectIds.isEmpty()) {
