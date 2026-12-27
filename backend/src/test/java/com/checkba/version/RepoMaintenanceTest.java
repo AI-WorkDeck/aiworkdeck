@@ -282,9 +282,10 @@ class RepoMaintenanceTest {
         repo.gc(7L);
         assertTrue(Files.exists(unfinished), "另一个清理正在进行时不许动");
 
-        Files.delete(pid);
+        age(pid, Duration.ofDays(2));   // the killed cleanup left its gc.pid behind too
         repo.gc(7L);
         assertFalse(Files.exists(unfinished), "崩溃留下的半个包不能永远留着");
+        assertFalse(Files.exists(pid), "用完的锁文件不能挡住后面的整理");
         assertEquals(packed, packs(repo), "清理残留不需要重写");
         assertEquals("初稿", new String(repo.readBlobAtCommit(7L, "HEAD", "合同.txt")));
     }
@@ -308,6 +309,51 @@ class RepoMaintenanceTest {
         repo.gc(7L);
         assertNotEquals(settled, packs(repo), "保护取消后要重新整理");
         assertEquals(2, repo.log(7L, "HEAD", 100).size());
+    }
+
+    /** After a clock change a pack that is being written looks old. Only the lock says that somebody is at work. */
+    @Test
+    void aPackThatIsStillBeingWrittenIsNotDeletedHoweverOldItLooks(@TempDir Path root) throws Exception {
+        ProjectRepoService service = service(root);
+        Path packDir = service.gitDir(7L).resolve("objects/pack");
+        Path pid = service.gitDir(7L).resolve("gc.pid");
+        var writing = new java.util.concurrent.CountDownLatch(1);
+        var goOn = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (var repo = service.open(7L); var git = new org.eclipse.jgit.api.Git(repo)) {
+            var pause = new org.eclipse.jgit.lib.EmptyProgressMonitor() {
+                @Override public void beginTask(String title, int total) { pauseOnce(); }
+                @Override public void update(int done) { pauseOnce(); }
+                private void pauseOnce() {
+                    if (writing.getCount() == 0 || unfinishedPacks(packDir).isEmpty()) return;
+                    writing.countDown();
+                    try { assertTrue(goOn.await(30, java.util.concurrent.TimeUnit.SECONDS)); }
+                    catch (InterruptedException e) { throw new IllegalStateException(e); }
+                }
+            };
+            var running = executor.submit(() -> git.gc().setProgressMonitor(pause).call());
+            assertTrue(writing.await(30, java.util.concurrent.TimeUnit.SECONDS), "真实的整理要停在写到一半的地方");
+            List<Path> unfinished = unfinishedPacks(packDir);
+
+            RepoGcStamp.deleteUnfinishedPacks(repo, Instant.now().plus(Duration.ofDays(2)));
+
+            assertEquals(unfinished, unfinishedPacks(packDir), "别人还在写的包不许删");
+            assertTrue(Files.exists(pid), "别人的锁文件也不许删");
+            goOn.countDown();
+            running.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            goOn.countDown();
+            executor.shutdownNow();
+        }
+        assertEquals("初稿", new String(service.readBlobAtCommit(7L, "HEAD", "合同.txt")));
+    }
+
+    private static List<Path> unfinishedPacks(Path dir) {
+        List<Path> found = new ArrayList<>();
+        try (var files = Files.newDirectoryStream(dir, "gc_*_tmp")) { files.forEach(found::add); }
+        catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        found.sort(null);
+        return found;
     }
 
     /** The new pack is written before the old one goes, so a nearly full disk has to be left alone. */
