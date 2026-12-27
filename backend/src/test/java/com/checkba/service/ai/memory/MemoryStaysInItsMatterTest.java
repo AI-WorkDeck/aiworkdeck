@@ -341,6 +341,7 @@ class MemoryStaysInItsMatterTest {
         for (String rule : List.of("蓝橙文化的函都要有编号行", "编号写「蓝橙函〔 〕号」", "给远帆印务有限公司的信用贵公司")) {
             String answer = tools.save_memory("preference", "函件写法", rule, false, "user", null);
             assertTrue(answer.contains("作用域: project") && answer.contains("只在本案有效") && answer.contains("没有存进个人记忆"), answer);
+            assertTrue(answer.contains("存在本项目") && answer.contains("项目其他成员都能看到"), answer);
         }
         assertTrue(entries.findByUserIdAndScopeIn(user, List.of("user", "global")).stream().allMatch(MemoryManager::isIndexDocumentEntry));
         Project other = project("青禾食品运输争议", "BLANK");
@@ -399,8 +400,25 @@ class MemoryStaysInItsMatterTest {
         tools.memory_write("project", "topics/style.md", "# 本案原有的", 0);
         String answer = tools.memory_write("user", "topics/style.md", "# 写法\n\n蓝橙文化的函都要有编号行", 0);
         assertTrue(answer.contains("只在本案有效"), answer);
+        assertTrue(answer.contains("存在本项目") && answer.contains("项目其他成员都能看到"), answer);
         assertEquals("# 本案原有的", pages.read(user, space("project").id(), "topics/style.md").content());
         assertTrue(pages.read(user, space("project").id(), "topics/style-2.md").content().contains("编号行"));
+        assertTrue(pages.listFiles(user, space("user").id()).stream().noneMatch(f -> f.path().startsWith("topics/")));
+    }
+
+    /** 只读成员想存的个人偏好里有本案名称：要说清是因为它得存进本项目、而他在本项目只能读，不能说个人记忆写不了。 */
+    @Test
+    void aReadOnlyMemberIsToldWhyTheMatterRuleWasNotSaved() {
+        when(members.hasWritePermission(any(), any())).thenReturn(false);
+        tools.setProjectMembers(members);
+        String saved = tools.save_memory("preference", "函件写法", "蓝橙文化的函都要有编号行", false, "user", null);
+        String written = tools.memory_write("user", "topics/style.md", "# 写法\n\n蓝橙文化的函都要有编号行", 0);
+        for (String answer : List.of(saved, written)) {
+            assertTrue(answer.startsWith("Error") || answer.startsWith("错误"), answer);
+            assertTrue(answer.contains("蓝橙文化") && answer.contains("存进本项目") && answer.contains("只能读"), answer);
+            assertFalse(answer.contains("只有读取权限") || answer.contains("个人记忆写不了"), answer);
+        }
+        assertTrue(entries.findByUserIdAndScopeIn(user, List.of("user", "global")).stream().allMatch(MemoryManager::isIndexDocumentEntry));
         assertTrue(pages.listFiles(user, space("user").id()).stream().noneMatch(f -> f.path().startsWith("topics/")));
     }
 
