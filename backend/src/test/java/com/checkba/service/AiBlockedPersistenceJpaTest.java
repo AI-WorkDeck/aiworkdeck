@@ -50,6 +50,7 @@ import static org.mockito.Mockito.*;
 class AiBlockedPersistenceJpaTest {
     @Autowired ProjectFileRepository files;
     @Autowired ProjectRepository projects;
+    @Autowired com.checkba.repository.RememberedAiMarkRepository remembered;
     @Autowired EntityManager em;
     @TempDir Path directory;
 
@@ -72,7 +73,8 @@ class AiBlockedPersistenceJpaTest {
         when(factory.getStorageService()).thenReturn(storage);
         service = new ProjectFileService(files, mock(com.checkba.service.ai.ProjectRagService.class), factory,
                 mock(com.checkba.version.WorkSessionService.class), mock(UserService.class), mock(com.checkba.service.quota.StageQuotaService.class),
-                mock(com.checkba.service.telemetry.TelemetryService.class), null);
+                mock(com.checkba.service.telemetry.TelemetryService.class), mock(com.checkba.service.evidence.EvidenceLinkService.class));
+        service.setRememberedAiMarks(remembered);
         ProjectMemberService members = mock(ProjectMemberService.class);
         when(members.hasReadPermission(project, 9L)).thenReturn(true);
         when(members.hasWritePermission(project, 9L)).thenReturn(true);
@@ -201,6 +203,62 @@ class AiBlockedPersistenceJpaTest {
         em.flush(); em.clear();
         ProjectFile revived = files.findByProjectId(project).stream().filter(x -> "a.txt".equals(x.getName())).findFirst().orElseThrow();
         assertFalse(ProjectFileAccessService.canAiRead(revived), "a row rebuilt from the tree keeps the mark");
+    }
+
+    private final ProjectRepoService repo = mock(ProjectRepoService.class);
+
+    private ProjectTreeManifestService trees() {
+        when(repo.workTree(project)).thenReturn(directory);
+        ProjectTreeManifestService trees = new ProjectTreeManifestService(files, repo, new ObjectMapper(), mock(UserRepository.class), projects);
+        trees.setRememberedAiMarks(remembered);
+        return trees;
+    }
+
+    private ProjectFile live(String name) {
+        em.flush(); em.clear();
+        var found = files.findByProjectId(project).stream().filter(x -> name.equals(x.getName()) && !Boolean.TRUE.equals(x.getIsDeleted())).toList();
+        assertEquals(1, found.size());
+        return found.get(0);
+    }
+
+    @Test void goingBackPutsTheMarkOnAnotherFileThatComesBackToTheSamePath() {
+        ProjectTreeManifestService trees = trees();
+        Long first = stored(null, "a.txt", text("secret")).getId();
+        Long other = stored(null, "b.txt", text("plain")).getId();
+        TreeManifest before = trees.capture(project);
+        service.delete(first, 9L); service.delete(other, 9L);
+        ProjectFile second = blocked(null, "a.txt", text("secret, edited"));
+        trees.restoreToDatabase(project, before);
+        assertEquals(first, live("a.txt").getId());
+        assertFalse(ProjectFileAccessService.canAiRead(live("a.txt")));
+        assertTrue(ProjectFileAccessService.canAiRead(live("b.txt")), "nothing at this path was marked");
+
+        // A file that was in use at that path all along is not touched because of one in the recycle bin
+        Long third = stored(null, "c.txt", text("old")).getId();
+        ProjectFile binned = files.findById(third).orElseThrow(); binned.setAiBlocked(true); ProjectFileAccessService.storeAiBlock(binned, files);
+        service.delete(third, 9L);
+        stored(null, "c.txt", text("new"));
+        trees.restoreToDatabase(project, trees.capture(project));
+        assertTrue(ProjectFileAccessService.canAiRead(live("c.txt")));
+        assertNotNull(second.getId());
+    }
+
+    @Test void theMarkOfAPurgedFileIsKnownForItsOldVersionsAndSurvivesTakingOverADraft() throws Exception {
+        ProjectTreeManifestService trees = trees();
+        ProjectFile f = stored(null, "a.txt", text("secret"));
+        Long copy = stored(null, "a-redacted.txt", text("***")).getId();
+        TreeManifest before = trees.capture(project);
+        f = files.findById(f.getId()).orElseThrow();
+        f.setAiBlocked(true); f.setAiRedactedFileId(copy); ProjectFileAccessService.storeAiBlock(f, files);
+        em.flush(); em.clear();
+        service.delete(f.getId(), 9L);
+        service.permDelete(f.getId(), 9L);
+        em.flush(); em.clear();
+        when(repo.readBlobAtCommit(project, "old", ProjectTreeManifestService.MANIFEST_PATH)).thenReturn(new ObjectMapper().writeValueAsBytes(before));
+        assertEquals(java.util.Set.of("a.txt"), trees.aiBlockedPaths(project, "old"), "the old version still holds the text");
+        trees.unionApply(project, before);
+        assertFalse(ProjectFileAccessService.canAiRead(live("a.txt")));
+        assertEquals(copy, live("a.txt").getAiRedactedFileId());
     }
 
     @Test void onlyMarksSetAtOrAfterTheGivenTimeCount() {

@@ -9,4 +9,8 @@ import java.util.List;
 
 public interface RememberedAiMarkRepository extends JpaRepository<RememberedAiMark, Long> {
     List<RememberedAiMark> findByProjectId(Long projectId);
+
+    List<RememberedAiMark> findByProjectIdAndFileUidIsNull(Long projectId);
+
+    List<RememberedAiMark> findByProjectIdAndFileUidIsNotNull(Long projectId);
 }

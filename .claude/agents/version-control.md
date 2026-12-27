@@ -58,7 +58,9 @@ AI 版本入口（dev-board#1498）复用本领域控制器与服务，工具/�
 工作台文件树以 `v-show` 保留挂载，切栏不再触发重新读清单。`onVersionReloadFiles` 必须主动调用 `fileTree.loadFiles()`，包括受影响编辑器 ID 为空的切稿/采纳/团队取回；不能等待文件树请求再重载打开中的文档，以免旧内容被自动保存回磁盘。相关可执行回归见 `frontend/tests/project-home/version-reload-files.test.mjs`；全应用 J10/J11 验证切稿隔离与两份都留后的清单。
 
 ## 「不给 AI 看」跟着版本走（dev-board#2801）
-`.awd/tree.json` 只写 `aiBlocked: true`；应用清单时只补给从没设过（null）的行，律师明确改回（false）以记录为准。AI 读历史版本、比对和回收站都按这份文件现在的标记判。已知边界：历史提交标题里的旧文件名不遮；文件彻底删除后标记随行消失，再退回到设标记以前的版本，重建的行没有标记。
+`.awd/tree.json` 只写 `aiBlocked: true`；应用清单时只补给从没设过（null）的行，律师明确改回（false）以记录为准。AI 读历史版本、比对和回收站都按这份文件现在的标记判。已知边界：历史提交标题里的旧文件名不遮；访达里删掉后重新导入算新文件，没有标记。
+
+退回版本走 `restoreToDatabase`（同步与采纳仍是 `applyToDatabase` / `unionApply`）：彻底删除带标记的文件时，`purgeRows` 把标记连同文件的 `uid` 存进 `remembered_ai_mark`；重建的行 `uid` 相同就接回标记并存盘（切稿、采纳、同步都适用），用过即删。只有退回版本还按路径接：退回前该路径上的文件带标记，新建、复活或换了路径且从没设过的行也带上；该路径上在用的文件已被律师改回给 AI 看时不接。`remembered_ai_mark.file_uid` 为空的行是本机文件夹对账自己的记录，两边互不读。律师仍可在文件上改回。
 
 ## 上传与 text_* 的内容发布协调（2026-10-25）
 

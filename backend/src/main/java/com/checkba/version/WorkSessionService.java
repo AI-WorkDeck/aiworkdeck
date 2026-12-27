@@ -1789,7 +1789,8 @@ public class WorkSessionService {
             List<FileChange> changes = repoService.diffNameStatus(projectId, ref, "HEAD");
 
             restoreWorkTreeFrom(projectId, ref, changes);
-            syncManifestFromRef(projectId, ref);
+            TreeManifest earlier = manifestService.readAtRef(projectId, ref);
+            if (earlier != null) manifestService.restoreToDatabase(projectId, earlier);
             manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
 
             String sha = repoService.commitAll(projectId,

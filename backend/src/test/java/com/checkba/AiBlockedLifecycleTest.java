@@ -65,6 +65,8 @@ class AiBlockedLifecycleTest {
     @Autowired ProjectFileRepository files;
     @Autowired ProjectRepository projects;
     @Autowired ProjectFileAccessService access;
+    @Autowired com.checkba.version.WorkSessionService sessions;
+    @Autowired com.checkba.version.ProjectRepoService repos;
 
     private static int matters;
     private Path root;
@@ -125,6 +127,31 @@ class AiBlockedLifecycleTest {
         Files.writeString(back, CONTENT);
         long again = api(HttpMethod.POST, path("/import-local"), Map.of("sourcePath", back.toString())).path("data").path("id").asLong();
         assertTrue(read(again).contains(PARTY));
+    }
+
+    @Test void goingBackToAVersionFromBeforeTheMarkBringsTheFileBackMarked() throws Exception {
+        api(HttpMethod.PUT, path("/" + original + "/ai-access"), Map.of("aiBlocked", false));
+        files.updateAiBlock(original, null, null, null, null, false); // as before anybody set it
+        api(HttpMethod.POST, "/api/projects/" + project + "/version/enable", Map.of());
+        sessions.commitNow(project, projects.findById(project).orElseThrow().getUserId(), "律师", "原稿");
+        String before = repos.resolveRef(project, "HEAD");
+        api(HttpMethod.PUT, path("/" + original + "/rename"), Map.of("name", "后来的名字.txt"));
+        api(HttpMethod.PUT, path("/" + original + "/ai-access"), Map.of("aiBlocked", true));
+        api(HttpMethod.DELETE, path("/" + original), Map.of());
+        api(HttpMethod.DELETE, path("/" + original + "/permanent"), Map.of());
+        assertTrue(files.findById(original).isEmpty());
+
+        api(HttpMethod.POST, "/api/projects/" + project + "/version/revert", Map.of("ref", before));
+        long back = only(NAME).getId();
+        assertNotEquals(original, back);
+        assertEquals(CONTENT, Files.readString(root.resolve(NAME)));
+        assertFalse(read(back).contains(PARTY));
+        assertTrue(files.findById(back).orElseThrow().getAiBlocked(), "stored, so the file list shows it");
+
+        api(HttpMethod.PUT, path("/" + back + "/ai-access"), Map.of("aiBlocked", false));
+        assertTrue(read(back).contains(PARTY), "the lawyer can still take it off");
+        api(HttpMethod.POST, "/api/projects/" + project + "/version/revert", Map.of("ref", before));
+        assertTrue(read(only(NAME).getId()).contains(PARTY), "and going back once more does not undo that");
     }
 
     /** A version title is stored text: only the name the file has now can be recognised in it. */

@@ -63,6 +63,14 @@ public class ProjectFileService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
+    /** Null only where a test builds this service by hand. */
+    private com.checkba.repository.RememberedAiMarkRepository rememberedAiMarks;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRememberedAiMarks(com.checkba.repository.RememberedAiMarkRepository rememberedAiMarks) {
+        this.rememberedAiMarks = rememberedAiMarks;
+    }
+
     /** 手工 new 出来的实例（测试）补上解析器。 */
     void setStorageResolverForTest(com.checkba.storage.ProjectStorageResolver resolver) {
         this.storageResolver = resolver;
@@ -1409,6 +1417,18 @@ public class ProjectFileService {
 
         // 证据链接级联：删该文件的 target，target 清空的 link 标 orphan（软删不走这里，面板灰显即可）
         evidenceLinkService.onFilePurged(file.getProjectId(), fileId);
+
+        // dev-board#2801: earlier versions still hold the file, and going back to one must bring it back marked
+        if (rememberedAiMarks != null && filePath != null && !Boolean.TRUE.equals(file.getIsFolder())
+                && !ProjectFileAccessService.canAiRead(file)) {
+            com.checkba.model.entity.RememberedAiMark mark = new com.checkba.model.entity.RememberedAiMark();
+            mark.setProjectId(file.getProjectId());
+            mark.setFilePath(filePath);
+            mark.setFileUid(file.getUid() == null ? "" : file.getUid());
+            mark.setBlockedAt(file.getAiBlockedAt());
+            mark.setRedactedFileId(file.getAiRedactedFileId());
+            rememberedAiMarks.save(mark);
+        }
 
         // 删除数据库记录
         projectFileRepository.deleteById(fileId);

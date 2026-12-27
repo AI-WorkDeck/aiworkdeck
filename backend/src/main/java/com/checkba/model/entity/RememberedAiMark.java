@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 /**
  * A file kept from the AI that is gone from a local folder, or whose redacted copy is (dev-board#2801). Its row is
  * forgotten; when a file turns up at the same path again it gets the mark, the time and the copy back.
+ * With a {@link #fileUid} it is about a row removed for good, and only going back to an earlier version uses it.
  */
 @Entity
 @Data
@@ -26,5 +27,8 @@ public class RememberedAiMark {
     @Column(length = 512)
     private String redactedPath;
     private Long redactedFileId;
+    /** Which file it was in the versions' file lists; empty when no version ever listed it, null for a local folder's own notes. */
+    @Column(length = 64)
+    private String fileUid;
     private LocalDateTime blockedAt;
 }

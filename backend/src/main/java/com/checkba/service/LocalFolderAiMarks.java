@@ -51,7 +51,7 @@ class LocalFolderAiMarks {
             places.add(place(f.getFilePath()));
         }
         // What was last known about a place replaces what was known before, also when it was "the AI may read it"
-        List<RememberedAiMark> outdated = remembered.findByProjectId(projectId).stream()
+        List<RememberedAiMark> outdated = remembered.findByProjectIdAndFileUidIsNull(projectId).stream()
                 .filter(m -> places.contains(place(m.getFilePath()))).toList();
         remembered.deleteAllInBatch(outdated);
         for (ProjectFile f : byId.values()) {
@@ -83,7 +83,7 @@ class LocalFolderAiMarks {
             this.projectId = projectId;
             this.kept = kept;
             this.vanished = vanished;
-            for (RememberedAiMark mark : remembered.findByProjectId(projectId)) marks.put(place(mark.getFilePath()), mark);
+            for (RememberedAiMark mark : remembered.findByProjectIdAndFileUidIsNull(projectId)) marks.put(place(mark.getFilePath()), mark);
         }
 
         /** Called for files found on disk without a row, after renamed files have been recognised and before the rows are stored. */
