@@ -791,6 +791,7 @@
             v-show="leftPaneKey === 'files'"
             ref="fileTree"
             enable-tag-view
+            built-in-pdf-export
             :project-id="projectId"
             :watch-local-files="canWatchLocalProjectFiles"
             :selection-mode="fileBatchMode"
@@ -2653,6 +2654,7 @@
       <CloudTransferStatus v-if="collabLinked" :project-id="projectId" />
       <BackendHealthStatus />
       <MobileBackupConsent v-if="isDesktopApp" />
+      <CloudAiConsentDialog v-if="isDesktopApp" />
       <MobileReceiveStatus v-if="isDesktopApp" :project-id="hasNamedProject ? projectId : null" @received="$refs.fileTree && $refs.fileTree.loadFiles()" />
       <view v-if="dailyDigest" class="status-item status-digest" role="status" :title="dailyDigest">
         <view class="status-dot amber"></view>
@@ -2687,6 +2689,7 @@
 import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { revealFailedKey } from '@/utils/windowChrome.js'
 import { showActionToast } from '@/utils/toast.js'
 import { workerText } from '@/utils/editNotApplied.js'
 import { readEditorChatContext } from '@/utils/chatEditorContext.js'
@@ -2709,6 +2712,8 @@ import { addPluginImFileToAi } from '@/utils/pluginImAi.js'
 import { saveSensitiveInput } from './sensitiveWorkflow.js'
 import LibreOfficeEditor from '@/components/LibreOfficeEditor.vue'
 import { host, isDesktopHost } from '@/services/host.js'
+import { AI_CHANGES_WITHDRAWN, createWithdrawalReporter } from '@/utils/aiChangesWithdrawn.js'
+import { withdrawChatSuggestions } from '@/services/api.js'
 import BrowserPane from '@/components/BrowserPane.vue'
 import FileTree from '@/components/FileTree.vue'
 import QuickOpenPanel from '@/components/QuickOpenPanel.vue'
@@ -2971,6 +2976,7 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import CloudAiConsentDialog from '@/components/account/CloudAiConsentDialog.vue'
 import {
   shouldPromptOptionalComponents,
   mergePromptedPackIds,
@@ -3077,6 +3083,7 @@ export default {
     MobileReceiveStatus,
     CloudTransferStatus,
     MobileBackupConsent,
+    CloudAiConsentDialog,
     LibreOfficeEditor,
     BrowserPane,
     QuickOpenPanel,
@@ -4567,6 +4574,10 @@ export default {
       uni.$off('awd:selection-changed', this._onEditorSelectionChanged)
       this._onEditorSelectionChanged = null
     }
+    if (this._onAiChangesWithdrawn) {
+      uni.$off(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
+      this._onAiChangesWithdrawn = null
+    }
     if (this._onEntitlementsChanged) {
       uni.$off('awd:entitlements-changed', this._onEntitlementsChanged)
       this._onEntitlementsChanged = null
@@ -4967,7 +4978,7 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true })
       this.flushTabSnapshot()
       return result
     })
@@ -5111,6 +5122,12 @@ export default {
       this.refreshActiveSelection(payload)
     }
     uni.$on('awd:selection-changed', this._onEditorSelectionChanged)
+    // dev-board#2793: the mark is written per matter, so it does not need an open conversation (after a restart, after New chat)
+    if (isDesktopHost()) {
+      const report = createWithdrawalReporter(() => this.projectId, projectId => withdrawChatSuggestions({ projectId }))
+      this._onAiChangesWithdrawn = projectId => { if (this.isActiveOverviewInstance()) report(projectId) }
+      uni.$on(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
+    }
     this.setupResponsiveListener()
     this.setupPanelOverlayDismiss()
     // IDE 化：窗口重新聚焦时刷新文件树——外部改动（Finder 增删改）都发生在
@@ -5954,9 +5971,12 @@ export default {
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+              showCancel: false, confirmText: this.$t('editor.keepEditing') })
+          } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
       } catch (e) {
@@ -6082,7 +6102,7 @@ export default {
         }
         if (path) await host.fs.showItemInFolder(path)
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('workbench.revealFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t(revealFailedKey())), icon: 'none' })
       }
     },
     // 文件树右键「发送…」/ 菜单「文件 > 发送…」（dev-board#382）：后端解析物理路径，
@@ -7087,7 +7107,7 @@ export default {
       // 用户「退出登录」等于顺手丢掉最后几秒的修改。
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -7974,9 +7994,12 @@ export default {
     async flushBeforeLeaving() {
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+              showCancel: false, confirmText: this.$t('editor.keepEditing') })
+          } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
         return true

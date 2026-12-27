@@ -48,5 +48,6 @@ export default {
   "aiRowName": "Obrolan & Penulisan AI",
   "aiRowDesc": "AI tidak menggunakan jalur ini: permintaan model dikirim langsung dari perangkat ini ke penyedia yang Anda pilih dan tidak pernah melewati server AI WorkDeck. Penyedia, model, dan saldo akun dikonfigurasi di Pengaturan AI.",
   "goAiSettings": "Buka Pengaturan AI",
-  "localAsrPending": "Model transkripsi di perangkat belum diunduh, sehingga opsi \"Di perangkat ini\" belum tersedia. Aktifkan \"Simpan rekaman di perangkat ini\" pada panel rapat untuk mengunduhnya di sana (sekitar 1,5 GB), atau unduh melalui Komponen."
+  "localAsrPending": "Model transkripsi di perangkat belum diunduh, sehingga opsi \"Di perangkat ini\" belum tersedia. Aktifkan \"Simpan rekaman di perangkat ini\" pada panel rapat untuk mengunduhnya di sana (sekitar 1,5 GB), atau unduh melalui Komponen.",
+  "consentWithdrawByAdmin": "Server ini dikelola oleh administrator. Untuk mencabut persetujuan, hubungi administrator.",
 }

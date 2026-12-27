@@ -130,7 +130,7 @@ public class RecentUsageService {
             known.putAll(charges(List.copyOf(asked.keySet())));
             if (account != null) withoutUsage = fresh(() -> charges.findWithoutUsage(account));
         }
-        Pricing pricing = estimates ? pricing(await(rate, deadline), await(list, deadline)) : null;
+        Pricing pricing = estimates ? pricing(await(rate, deadline), await(list, deadline), catalog.international()) : null;
         List<Line> out = new ArrayList<>(groups.size());
         groups.forEach((key, group) -> out.add(line(group, key instanceof String tag ? known.get(tag) : null, pricing, now)));
         if (account != null) {
@@ -278,17 +278,17 @@ public class RecentUsageService {
     }
 
     /** Null when the rate is unknown: no amount is invented. Without a price list only the built-in one is used. */
-    private static Pricing pricing(ModelPriceDisplayService.ChargedRate rate, PlatformModelCatalog.Catalog list) {
+    private static Pricing pricing(ModelPriceDisplayService.ChargedRate rate, PlatformModelCatalog.Catalog list, boolean intl) {
         if (rate == null || !(rate.exchangeRate() > 0) || !(rate.marginMultiplier() > 0)) return null;
         BigDecimal margin = BigDecimal.valueOf(rate.marginMultiplier());
         BigDecimal perUsd = BigDecimal.valueOf(rate.exchangeRate()).multiply(margin);
         Map<String, PlatformModelCatalog.Model> models = new HashMap<>();
         if (list != null) list.models().forEach(m -> models.put(m.id(), m));
-        return new Pricing(rate.currency(), perUsd, list != null && "CNY".equals(list.currency()) ? margin : perUsd, models);
+        return new Pricing(rate.currency(), perUsd, list != null && "CNY".equals(list.currency()) ? margin : perUsd, models, intl);
     }
 
     private record Pricing(String currency, BigDecimal perUsd, BigDecimal perListUnit,
-                           Map<String, PlatformModelCatalog.Model> models) {
+                           Map<String, PlatformModelCatalog.Model> models, boolean intl) {
 
         /** One call, rounded up to a millionth like the website; null when its price is unknown. */
         BigDecimal micros(TokenUsage row) {
@@ -303,7 +303,13 @@ public class RecentUsageService {
             BigDecimal factor;
             PlatformModelCatalog.Model listed = models.get(row.getModel());
             AllowedModels known = AllowedModels.fromId(row.getModel());
-            if (listed != null) {
+            // the numbers the international list shows, with the price step for long inputs; also without the list
+            AllowedModels.PriceTier approved = intl ? IntlPlatformPrices.tier(row.getModel(), prompt) : null;
+            if (approved != null) {
+                input = approved.inputPricePerM();
+                output = approved.outputPricePerM();
+                factor = perUsd;
+            } else if (listed != null) {
                 input = listed.inputPricePerMillion();
                 output = listed.outputPricePerMillion();
                 factor = perListUnit;

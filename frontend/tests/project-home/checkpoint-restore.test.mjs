@@ -9,14 +9,14 @@ const source = readFileSync(new URL('../../src/pages/project-overview/agentClien
   .replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '').replace(/^export\s+/gm, '')
 function fixture(instances, send, writeState) {
   instances.forEach(inst => { inst.ready = true; inst.executor = {} })
-  const replies = []
-  const methods = new Function(...Object.keys(barriers), 'getCheckpointRestoreWriteState', 'sendEditorResult', source + '; return agentClientActionMethods')(
-    ...Object.values(barriers), writeState || (async () => ({ mayWrite: true })), async (...args) => { replies.push(args); await send?.(...args) })
+  const replies = [], withdrawn = []
+  const methods = new Function(...Object.keys(barriers), 'announceAiChangesWithdrawn', 'getCheckpointRestoreWriteState', 'sendEditorResult', source + '; return agentClientActionMethods')(
+    ...Object.values(barriers), id => withdrawn.push(id), writeState || (async () => ({ mayWrite: true })), async (...args) => { replies.push(args); await send?.(...args) })
   const page = Object.assign({ projectId: 'checkpoint-test-' + (++projectSequence), _libreRefs: Object.fromEntries(instances.map((inst, i) => [i, inst])),
     conversationId: 'conv-' + projectSequence, activeFileIdLeft: 50, activeFileIdRight: null, resolveLibreExecutorFileId: () => 50 }, methods)
-  const run = (phase, restoreId = 'restore-1') => page.handleEditorCommand({ action: 'doc_checkpoint_restore',
-    conversationId: page.conversationId, requestId: phase, params: { fileId: 50, restoreId, phase } })
-  return { page, replies, run }
+  const run = (phase, restoreId = 'restore-1', extra = {}) => page.handleEditorCommand({ action: 'doc_checkpoint_restore',
+    conversationId: page.conversationId, requestId: phase, params: { fileId: 50, restoreId, phase, ...extra } })
+  return { page, replies, run, withdrawn }
 }
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
 
@@ -313,4 +313,30 @@ test('dev-board#2087: an open .md tab is paused and reloaded by the same restore
   assert.deepEqual(replies.map(r => r[2]), [true, true], JSON.stringify(replies))
   assert.deepEqual(calls, ['prepare', 'reload:restore-1'])
   assert.equal(page._checkpointRestores.size, 0)
+})
+
+test('dev-board#2793: a restore the lawyer confirmed reports the withdrawal once, for the matter it ran in', async () => {
+  for (const loads of [true, false]) { // the bytes are back either way
+    const { page, run, withdrawn } = fixture([{ file: { id: 50 }, prepareCheckpointRestore: async () => true,
+      reloadFromBackend: async () => loads, failCheckpointRestore() {} }])
+    const matter = page.projectId
+    await run('prepare', 'r', { lawyerConfirmed: true })
+    assert.deepEqual(withdrawn, [], 'nothing is written back yet')
+    page.projectId = 'opened-meanwhile'
+    await run('reload', 'r', { lawyerConfirmed: true })
+    if (loads) await run('reload', 'r', { lawyerConfirmed: true }) // replayed
+    assert.deepEqual(withdrawn, [matter])
+  }
+})
+
+test('dev-board#2793: without the confirmation mark, or when the restore was given up, nothing is reported', async () => {
+  const inst = () => ({ file: { id: 50 }, prepareCheckpointRestore: async () => true, reloadFromBackend: async () => true, failCheckpointRestore() {} })
+  const unmarked = fixture([inst()])
+  await unmarked.run('prepare'); await unmarked.run('reload')
+  assert.equal(unmarked.replies.at(-1)[2], true)
+  const aborted = fixture([inst()])
+  await aborted.run('prepare'); await aborted.run('abort', 'restore-1', { lawyerConfirmed: true })
+  const unknown = fixture([inst()])
+  await unknown.run('reload', 'never-prepared', { lawyerConfirmed: true })
+  assert.deepEqual([unmarked.withdrawn, aborted.withdrawn, unknown.withdrawn], [[], [], []])
 })

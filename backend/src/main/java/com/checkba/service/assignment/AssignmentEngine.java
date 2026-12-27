@@ -15,6 +15,7 @@ import com.checkba.repository.AssistantAssignmentSeenFileRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.service.AiAssistantFiles;
+import com.checkba.service.ai.LateChargeAmounts;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.account.AccountException;
@@ -103,6 +104,12 @@ public class AssignmentEngine {
     private final Function<ProjectFile, String> hasher;
     private ProjectTaskRepository projectTasks;
     private PendingRevisionService pendingRevisions;
+    private MatterAmounts matterAmounts;
+
+    @Autowired(required = false)
+    void setMatterAmounts(MatterAmounts matterAmounts) {
+        this.matterAmounts = matterAmounts;
+    }
 
     @Autowired(required = false)
     void setProjectTasks(ProjectTaskRepository projectTasks) {
@@ -905,6 +912,9 @@ public class AssignmentEngine {
                 r.setConversationId(conversation);
                 r.setCostState(AssistantAssignmentRun.COST_PENDING);
                 r.setEntryTag(AssignmentPrompt.newEntryTag());
+                var replaced = runner.replacedModel(a);
+                r.setReplacedModelId(replaced == null ? null : replaced.id());
+                r.setReplacedModel(replaced == null ? null : replaced.name());
                 r.setPlatformDispatch(runner.platformChannel());
                 saved = runs.save(r);
                 started = runner.start(saved, a, prompt(saved, a), conversation);
@@ -1035,11 +1045,47 @@ public class AssignmentEngine {
         return names.size() > BASIS_NAMES ? names.subList(0, BASIS_NAMES) : names;
     }
 
+    /** 换了模型就在结果里说明：没有人在场时不悄悄换（dev-board#2650）。 */
+    static String withReplacedModel(String basis, String model) {
+        if (model == null) return basis;
+        String line = AssignmentTexts.replacedModel(model);
+        return basis == null || basis.isBlank() ? line : basis + "\n\n" + line;
+    }
+
     /** 存稿正文说到已发出、送达、提交或付款时，文末由程序加一句以回执或原件为准（{@link AssignmentTexts#receiptReminder}）。 */
     private static AssignmentPrompt.Entry withReceiptReminder(AssignmentPrompt.Entry e) {
         String reminder = AssignmentTexts.receiptReminder(e.body());
         return reminder.isEmpty() ? e : new AssignmentPrompt.Entry(e.title(), e.did(), e.needs(),
                 e.body().stripTrailing() + "\n\n" + reminder, e.remarks(), e.basis());
+    }
+
+    /**
+     * 结果里的违约金、利息金额，给过这次运行的材料和能读到的文件里都没有的，可能是 AI 自己算的（dev-board#2810）：
+     * 返回给律师的那一句，放在回报「做了什么」的最前面；没有就是空串。模型写的字一个不改，这句也不进草稿文件。
+     * 修订建议的改动也读：律师一接受就进了合同。
+     */
+    private String lateChargeNotice(AssistantAssignment a, AssistantAssignmentRun run, AssignmentPrompt.Entry e, String answer) {
+        boolean revision = a.isProposeRevision();   // 修订运行没有正文，body 是整段回答
+        List<LateChargeAmounts.Amount> amounts = new ArrayList<>();
+        for (String part : java.util.Arrays.asList(revision ? null : e.body(), e.title(), e.did(), e.needs(), e.remarks())) amounts.addAll(LateChargeAmounts.find(part));
+        if (revision) AssignmentPrompt.parseRevisions(answer, run.getEntryTag()).edits()
+                .forEach(x -> amounts.addAll(LateChargeAmounts.inEdit(x.find(), x.replace(), x.reason())));
+        var given = runner.givenAmounts(run);
+        amounts.removeIf(x -> LateChargeAmounts.known(x, given));
+        if (amounts.isEmpty()) return "";
+        if (matterAmounts != null) {
+            MatterAmounts.Found found = matterAmounts.of(List.of(a.getProjectId()), java.time.Duration.ofSeconds(20));
+            if (!found.clear()) return "";
+            amounts.removeIf(x -> LateChargeAmounts.known(x, found.numbers()));
+        }
+        return amounts.isEmpty() ? "" : AssignmentTexts.lateChargeNotice(revision || e.body() == null || e.body().isBlank() ? e.did() : e.body(),
+                LateChargeAmounts.named(amounts.stream()));
+    }
+
+    /** 提醒在前、「做了什么」在后；did 那一列最多 1000 字。 */
+    private static String noticeFirst(String notice, String did) {
+        String all = notice.isEmpty() ? did : did == null || did.isBlank() ? notice : notice + "\n" + did;
+        return all == null || all.length() <= 1000 ? all : all.substring(0, 1000);
     }
 
     private void harvest(AssistantAssignmentRun r, String answer, LocalDateTime now) {
@@ -1054,9 +1100,10 @@ public class AssignmentEngine {
             if (!AssistantAssignmentRun.RUNNING.equals(latest.getStatus())) return;
             // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
             AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
-                    .withBasis(basisLineFor(a, runner.fileReads(latest)));
+                    .withBasis(withReplacedModel(basisLineFor(a, runner.fileReads(latest)), latest.getReplacedModel()));
+            String lateCharges = lateChargeNotice(a, latest, entry, answer);
             if (a.isProposeRevision()) {
-                harvestRevisionProposal(a, latest, answer, entry, now);
+                harvestRevisionProposal(a, latest, answer, entry, lateCharges, now);
                 return;
             }
             ProjectFile file;
@@ -1084,7 +1131,7 @@ public class AssignmentEngine {
             if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
             current.setStatus(AssistantAssignmentRun.SUCCEEDED);
             current.setTitle(entry.title());
-            current.setDid(entry.did());
+            current.setDid(noticeFirst(lateCharges, entry.did()));
             current.setNeeds(entry.needs());
             current.setRemarks(entry.remarks());
             String stoppedReading = runner.stoppedReadingReason(latest);
@@ -1105,7 +1152,7 @@ public class AssignmentEngine {
 
     /** Slice 2：PROPOSE_REVISION 运行收尾，经 PendingRevisionService 落待审修订，绝不修改原文件。 */
     private void harvestRevisionProposal(AssistantAssignment a, AssistantAssignmentRun latest,
-                                         String answer, AssignmentPrompt.Entry entry, LocalDateTime now) {
+                                         String answer, AssignmentPrompt.Entry entry, String lateCharges, LocalDateTime now) {
         if (pendingRevisions == null) {
             fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, null, now, null);
             return;
@@ -1167,7 +1214,7 @@ public class AssignmentEngine {
         if (did == null || did.isBlank() || AssignmentTexts.didFallback().equals(did)) {
             did = AssignmentTexts.didRevisionFallback(editCount);
         }
-        current.setDid(did);
+        current.setDid(noticeFirst(lateCharges, did));
         current.setNeeds(entry.needs());
         current.setRemarks(entry.remarks());
         String stoppedReading = runner.stoppedReadingReason(latest);

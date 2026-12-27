@@ -661,7 +661,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 : new java.util.function.BiPredicate<>() {
             @Override public boolean test(Integer status, String errBody) {
                 Integer afford = status == 402 ? affordRetryCap(errBody) : null;
-                boolean forPrice = priceCap != null && OpenRouterStandardPrices.refusedForPrice(status, errBody);
+                boolean forPrice = OpenRouterStandardPrices.mayResend(modelName, priceCap, status, errBody);
                 if (afford == null && !forPrice) return false;
                 if (!(forPrice ? capRetryUsed : affordRetryUsed).compareAndSet(false, true)) return false;
                 OpenRouterStandardPrices.Price newCap = forPrice ? prices.afterRefusal(modelName, priceCap) : null;

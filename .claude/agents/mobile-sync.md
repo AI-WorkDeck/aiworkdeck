@@ -55,6 +55,8 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 
 ## 可选采集整理（dev-board#1630，2026-10-30）
 
+- 整理前先问一次云端 AI 的单独同意：`GET/POST/DELETE /api/mobile/ai-consent` → `{state: ask|ok|blocked, answer}`（dev-board#2650，判据与另一台服务器的关系见 `licensing-billing.md`）。`ask`、`blocked` 时手机传 `organize=false`，采集件照常上传保存。
+
 - `POST /api/mobile/media` 新增可选 multipart `organize=true`，缺省关闭；仅照片、视频、录音参与。`document` 插件镜像协议完全不变。手机必须在用户明确开启后发送，提示按账户额度计费、录音仅抽样预读。
 - `MobileCaptureOrganizationService` 在存储前按 `(userId,clientMediaId)` 固定一次结果，权限/大小/当前接收回执先于模型；不在数据库事务里等待模型。`processing` 并发请求要求使用同UUID稍后重试；超过120秒的中断记录冻结为 `failed` 原名，不自动再次花费。成功、失败与跳过都保留原字节；已存储/移动的回执优先于旧整理目标。
 - 新表 `mobile_capture_organization` 保存原名、基础名、类型、规则版本、内容SHA256、状态、客观字段与标签；账户注销删除派生记录。`ready/needs_review/skipped/failed` 随 upload/status/inbox 的 `organization` 返回，`fileName` 是规则基础名，`archiveName` 是附防重标记后的实际归档名，手机展示以后者为准。旧服务器无字段不能当作整理成功。`failed` 且原因用户能处理时另带可选 `notice`（一句按请求语言的说明，dev-board#2377：零留存默认模型下图片/视频不整理），客户端应原样显示以替代通用的「未应用自动整理」；可空列 `reason` 存原因码。
@@ -393,7 +395,7 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   save-to-project 落云项目「跨设备文件/日期/名+requestId前8位」DELIVERED，字节先落盘后
   登记的顺序红线同 landAndAck，位置被占就加编号另存；放好后登记失败也不删，那份可能已被并发的另一次保存登记，重试时按内容认领；中转原件等事务提交成功后才删（dev-board#2864），没删成的行留着 `storagePath`，`cleanupExpired` 每轮再删；再调靠 `metaJson.mobilePullId` = requestId 认（dev-board#2862）；LIST/PULL 建行要求 B 在线 180 秒窗口）；**投送**
   （PUSH 建行即扣费+从云项目文件复制入 blob STAGED→B 落盘「跨设备文件/日期/名-t<id>」
-  +ack DELIVERED，B 可离线；重收靠 `metaJson.mobileTransferId` 认，跨天、改名、删进回收站都不另存）。FAILED/EXPIRED/cancel 一律退款（幂等键 xferrf-requestId，
+  +ack DELIVERED，B 可离线；中转原件的位置由 requestId 决定，同一请求重复到达时两次写的是同一份，扣费和退款也共用一笔，所以 `push` 先锁账户那一行再查重，后到的等先到的办完直接拿到那一行（dev-board#2902），撞约束时不能删原件；重收靠 `metaJson.mobileTransferId` 认，跨天、改名、删进回收站都不另存）。FAILED/EXPIRED/cancel 一律退款（幂等键 xferrf-requestId，
   失败留 refundedAt 空由每小时 TTL 清扫重试）；TTL：LIST 10 分钟/PULL PENDING 24h/
   PULL STAGED 7 天/PUSH STAGED 30 天。单文件上限 200MB（nginx 同款）；**配额与手机中转
   共池 3GB**（storeMediaTx 与 transfer 两侧都算两表之和）。

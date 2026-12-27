@@ -129,10 +129,9 @@ class GitProviderSourceTest {
 
         assertThat(src.list(q)).extracting(RefEntry::ref).containsExactly("git:4:a.docx");
         // 坏掉的那个仓库把原因记在自己那一行上，面板里看得见
-        ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
-        assertThat(saved.getValue().getId()).isEqualTo(5L);
-        assertThat(saved.getValue().getLastError()).isNotBlank();
+        ArgumentCaptor<String> error = ArgumentCaptor.forClass(String.class);
+        verify(links).recordResult(org.mockito.ArgumentMatchers.eq(5L), any(), error.capture());
+        assertThat(error.getValue()).isNotBlank();
     }
 
     /** 全都坏了才整条报出来，让模型能如实转述而不是说「没有这个文件」。 */
@@ -158,10 +157,9 @@ class GitProviderSourceTest {
 
         assertThat(src.read(q, "4:a/x.docx", null)).isEqualTo("正文");
         // 读成功要落时间戳，并把上一次的失败原因抹掉
-        ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
-        assertThat(saved.getValue().getLastOkAt()).isNotNull();
-        assertThat(saved.getValue().getLastError()).isNull();
+        ArgumentCaptor<String> error = ArgumentCaptor.forClass(String.class);
+        verify(links).recordResult(any(), org.mockito.ArgumentMatchers.notNull(), error.capture());
+        assertThat(error.getValue()).isNull();
     }
 
     @Test
@@ -219,9 +217,9 @@ class GitProviderSourceTest {
         assertThatThrownBy(() -> src.read(q, "4:a/x.docx", null))
                 .isInstanceOf(RefSourceException.class)
                 .hasMessageContaining("重新填写令牌");
-        ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
-        assertThat(saved.getValue().getLastError()).isNotBlank();
+        ArgumentCaptor<String> error = ArgumentCaptor.forClass(String.class);
+        verify(links).recordResult(any(), any(), error.capture());
+        assertThat(error.getValue()).isNotBlank();
     }
 
     @Test
@@ -232,7 +230,7 @@ class GitProviderSourceTest {
         assertThatThrownBy(() -> src.read(q, "4:gone.docx", null))
                 .isInstanceOf(RefSourceException.class)
                 .hasMessageContaining("ref_list");
-        verify(links, never()).save(any());
+        verify(links, never()).recordResult(any(), any(), any());
     }
 
     @Test

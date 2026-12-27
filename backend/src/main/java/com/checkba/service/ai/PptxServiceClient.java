@@ -684,6 +684,7 @@ public class PptxServiceClient {
             String downloadUrl;
             
             if (exportEditable) {
+                result.setEditableRequested(true);
                 // 导出可编辑版本（使用 MinerU 解析）
                 // 传递模型配置用于生成干净背景图
                 log.info("Exporting editable PPTX for project: {}", projectId);
@@ -706,6 +707,7 @@ public class PptxServiceClient {
                             log.warn("Editable export task completed but no progress info, falling back to image-only export");
                             downloadUrl = exportPptx(projectId, filename);
                             result.setEditable(false);
+                            result.editableFellBack("no_progress", null);
                         }
                     } else {
                         // 可编辑导出失败，回退到纯图片版本（这是软失败，不设 result.setError——
@@ -716,12 +718,14 @@ public class PptxServiceClient {
                                 LogSafe.chars(detail != null ? ": " + detail : ""));
                         downloadUrl = exportPptx(projectId, filename);
                         result.setEditable(false);
+                        result.editableFellBack("task_failed", detail);
                     }
                 } catch (Exception e) {
                     // 可编辑导出异常，回退到纯图片版本
                     log.warn("Editable export exception: {}, falling back to image-only export", LogSafe.why(e));
                     downloadUrl = exportPptx(projectId, filename);
                     result.setEditable(false);
+                    result.editableFellBack("error", null);
                 }
             } else {
                 // 导出纯图片版本
@@ -864,6 +868,7 @@ public class PptxServiceClient {
             String downloadUrl;
             
             if (exportEditable) {
+                result.setEditableRequested(true);
                 reportProgress.accept(75, new String[]{"exporting_pptx",
                         LangText.of("正在生成可编辑版本...", "Generating the editable version...")});
                 try {
@@ -885,6 +890,7 @@ public class PptxServiceClient {
                             log.warn("Editable export completed but no progress info, falling back");
                             downloadUrl = exportPptx(projectId, filename);
                             result.setEditable(false);
+                            result.editableFellBack("no_progress", null);
                         }
                     } else {
                         String detail = taskFailureDetail(editableTaskResult);
@@ -892,11 +898,13 @@ public class PptxServiceClient {
                                 LogSafe.chars(detail != null ? ": " + detail : ""));
                         downloadUrl = exportPptx(projectId, filename);
                         result.setEditable(false);
+                        result.editableFellBack("task_failed", detail);
                     }
                 } catch (Exception e) {
                     log.warn("Editable export exception: {}, falling back", LogSafe.why(e));
                     downloadUrl = exportPptx(projectId, filename);
                     result.setEditable(false);
+                    result.editableFellBack("error", null);
                 }
             } else {
                 downloadUrl = exportPptx(projectId, filename);
@@ -1269,6 +1277,7 @@ public class PptxServiceClient {
             String filename = "presentation_" + projectId + ".pptx";
             String downloadUrl = null;
             if (exportEditable) {
+                result.setEditableRequested(true);
                 try {
                     String editableTaskId = startExportEditable(projectId, filename, modelConfig);
                     JSONObject editable = waitForTaskWithProgress(projectId, editableTaskId, 80, 95, "exporting_pptx",
@@ -1277,9 +1286,13 @@ public class PptxServiceClient {
                     if (progress != null && progress.getStr("download_url") != null) {
                         downloadUrl = progress.getStr("download_url");
                         result.setEditable(true);
+                    } else {
+                        result.editableFellBack(editable == null || isTaskFailed(editable) ? "task_failed" : "no_download",
+                                taskFailureDetail(editable));
                     }
                 } catch (Exception e) {
                     log.warn("Editable export after missing-page retry failed, using the picture deck: {}", LogSafe.why(e));
+                    result.editableFellBack("error", null);
                 }
             }
             if (downloadUrl == null) downloadUrl = exportPptx(projectId, filename);
@@ -1346,6 +1359,22 @@ public class PptxServiceClient {
         public boolean isPartial() { return !missingPages.isEmpty() || missingUnknown > 0; }
         public String getFailureKind() { return failureKind; }
         public void setFailureKind(String failureKind) { this.failureKind = failureKind; }
+        /** The user asked for the editable deck (false = the picture deck was chosen). */
+        private boolean editableRequested;
+        /** Why the requested editable export fell back to pictures: no_progress / task_failed / error / no_download. */
+        private String editableFailureKind;
+        /** Error text the export task reported (may be null); never an exception message (those can hold server paths). */
+        private String editableFailureDetail;
+        public boolean isEditableRequested() { return editableRequested; }
+        public void setEditableRequested(boolean editableRequested) { this.editableRequested = editableRequested; }
+        public String getEditableFailureKind() { return editableFailureKind; }
+        public String getEditableFailureDetail() { return editableFailureDetail; }
+        /** Records why the editable export fell back to the picture deck. */
+        public void editableFellBack(String kind, String detail) {
+            this.editableFailureKind = kind;
+            this.editableFailureDetail = detail == null || detail.isBlank() ? null
+                    : (detail.length() > 200 ? detail.substring(0, 200) + "…" : detail.strip());
+        }
     }
 
     /**

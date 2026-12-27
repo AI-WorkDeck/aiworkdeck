@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Não foi possível salvar. O arquivo anterior permanece inalterado. Mantenha o documento aberto. Desfaça as últimas edições uma a uma e tente salvar após cada etapa, até conseguir.",
   officeToolNames: {
     "deadline_compute": "Calcular prazo",
     "listAttachedFiles": "Listar anexos da rodada",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "O histórico de versões está ocupado; as alterações ainda não foram salvas. Tente novamente em instantes.",
     "localVersionSaveBusy": "O histórico de versões está ocupado; o resultado do salvamento não foi confirmado. Tente novamente em instantes.",
     "saveRetryScheduled": "Falha ao salvar; nova tentativa automática em {seconds} s",
+    "latestUnsaved": "Suas últimas alterações ainda não foram salvas",
+    "saveUnconfirmed": "Não foi possível confirmar que suas últimas alterações foram salvas",
+    "calcCellEditing": "Uma célula ainda está sendo editada. Pressione Enter e salve novamente",
     "contentSaveReloadRequired": "O salvamento anterior foi interrompido. Salve uma cópia das suas edições e recarregue o arquivo.",
     "contentSaveConflict": "O arquivo foi alterado em outro local. Salve uma cópia das suas edições e reabra o arquivo.",
     "desktopOnly": "Apenas no aplicativo para computador"
@@ -1158,5 +1162,15 @@ export default {
     "PicturewithCaption": "Imagem com legenda",
     "TitleandVerticalText": "Título e texto vertical",
     "VerticalTitleandText": "Título vertical e texto",
+  },
+  "noEditorTitle": "Nenhum editor web encontrado. Por enquanto, somente visualização.",
+  "noEditorNoPreviewTitle": "Nenhum editor web encontrado. Por enquanto, este tipo de arquivo não pode ser visualizado no navegador.",
+  "noEditorHow": "Se você nunca instalou o editor do navegador, instale-o pelo guia abaixo ou baixe o aplicativo para computador para editar documentos. Se já instalou, recarregue esta página e tente novamente.",
+  "noEditorDownload": "Baixar aplicativo para computador",
+  "noEditorGuide": "Guia de instalação",
+  formatReadOnly: {
+    embedded: "Este arquivo contém um arquivo incorporado que não pode ser mantido ao salvar aqui. Você pode lê-lo aqui e editá-lo no Word ou Excel.",
+    macros: "Este arquivo contém macros e aqui só pode ser lido, não salvo. Para editá-lo, abra-o no Word, Excel ou PowerPoint.",
+    other: "Este formato aqui só pode ser lido, não salvo. Para editá-lo, primeiro use o Office ou WPS para salvá-lo como .docx, .xlsx ou .pptx.",
   },
 }

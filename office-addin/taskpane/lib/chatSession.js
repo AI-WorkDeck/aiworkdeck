@@ -6,12 +6,12 @@ import {
   fetchConversations, fetchModels, fetchSkills, fetchProjectFiles,
   createProjectFile, uploadFileBytes, ensureAddinDefaultProject,
   deleteConversation as apiDeleteConversation, renameConversation as apiRenameConversation,
-  uploadRelayDocument
+  uploadRelayDocument, CONSENT_REASON, crossBorderConsent
 } from './api.js'
 import { createSseConnection, createTagStreamParser, restoreLostTagOpener } from './sse.js'
 import {
   readActiveDocument, readDocumentMeta, detectHost, hashContent,
-  executeCommand, hostFamily, documentIdentity
+  executeCommand, hostFamily, documentIdentity, countTrackedChanges
 } from './hostBridge.js'
 import {
   loadConversationId, saveConversationId, isConfigured, loadModelChoice, saveModelChoice,
@@ -26,7 +26,8 @@ import {
 } from './askUser.js'
 import { runCrossDocWrite, mergeCrossDocBanner } from './crossDocWrite.js'
 import { record as recordRevision, bindDocument } from './revisionLog.js'
-import { answerStatus, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
+import { legalUrl, openExternal } from './site.js'
+import { answerStatus, TEXT_UNREAD_NOTE, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
 
 /**
  * 本窗格的宿主标签，用作会话 ID 存储键的一层作用域（settings.loadConversationId）。
@@ -190,6 +191,35 @@ export const passProgress = ref(null)
 export const banner = ref('')
 /** 上一次发送失败（消息已放回输入框）：界面据此在横幅旁给「重试」按钮，下一次发送开始时清零 */
 export const sendFailed = ref(false)
+/** 平台 AI 要这个用户先给跨境单独同意：界面在输入框上方出同意卡 */
+export const consentRequired = ref(false)
+/** 同意之后接着做刚被拒绝的那件事（发那句话、转写那段录音）；没有就只收卡，用户没写完的草稿不替他发 */
+let afterConsent = null
+export function askConsent(then = null, modelId = '') {
+  const model = modelId && modelCatalog.value ? modelCatalog.value.models.find((m) => m.id === modelId) : null
+  consentModel.value = model || null
+  const settings = ctx.settings
+  consentMainland.value = null
+  if (settings) {
+    crossBorderConsent(settings).then((state) => {
+      if (ctx.settings === settings) consentMainland.value = (state && state.mainlandModel) || null
+    }).catch(() => { /* 没有名单就用原来那套文字 */ })
+  }
+  // 只是又被拦了一次（比如原来那一轮的下一步）时，别把已经等着的那件事冲掉
+  if (then || !consentRequired.value) afterConsent = then
+  consentRequired.value = true
+}
+/**
+ * 发送前读文档、建连都要等；等的时候换了账户或会话，就不能再把前一个人的话发出去。
+ * settings 是 App 原地改的同一个对象，所以发送用开头拍下的那份，并在每次 POST 前核对。
+ */
+function movedOn(gen, settings) {
+  return gen !== generation || !ctx.settings || ctx.settings.token !== settings.token || ctx.settings.serverUrl !== settings.serverUrl
+}
+/** 被拒绝的那句话在输入框里：同意后把它发出去 */
+function resendInput() {
+  return input.value.trim() ? send() : null
+}
 /** 中性提示（灰），如「上一次的任务仍在进行中」 */
 export const notice = ref('')
 export const includeDocument = ref(true)
@@ -424,6 +454,8 @@ export async function activateSession({ settings, projectId }) {
   ctx.projectId = pid
   const gen = ++generation
 
+  consentRequired.value = false
+  afterConsent = null
   // 换了项目或账户：旧会话的连接与消息一律丢弃
   closeConnection()
   messages.value = []
@@ -534,6 +566,51 @@ async function refreshCatalogs() {
     skillList.value = usable
     selectedSkillIds.value = selectedSkillIds.value.filter((id) => usable.some((s) => s.id === id))
   }).catch(() => {})
+}
+
+/**
+ * 模型在哪里处理（dev-board#2650）：`mainland` 由后端按官网名单给；名单为空时没有这个字段，菜单照旧不分组。
+ * 有名单而某个模型没有标记，按「可能离开」算。
+ */
+export const modelGroups = computed(() => {
+  const models = (modelCatalog.value && modelCatalog.value.models) || []
+  if (!models.some((m) => typeof m.mainland === 'boolean')) return [{ key: '', title: '', models }]
+  return [
+    { key: 'stay', title: t('modelsStayMainland'), models: models.filter((m) => m.mainland === true) },
+    { key: 'leave', title: t('modelsMayLeaveMainland'), models: models.filter((m) => m.mainland !== true) }
+  ].filter((g) => g.models.length)
+})
+function mayLeave(modelId) {
+  return modelGroups.value.some((g) => g.key === 'leave' && g.models.some((m) => m.id === modelId))
+}
+/** 同意卡上说的是哪个模型、能换成哪个；没有名单时都为空，卡片用原来那套文字 */
+export const consentModel = ref(null)
+export const consentMainland = ref(null)
+
+/** 菜单里点了一个模型：可能离开内地又还没同意，就先出卡，点了才换过去；输入框不动 */
+export async function pickModel(modelId) {
+  if (!mayLeave(modelId)) return chooseModel(modelId)
+  const settings = { ...ctx.settings }
+  const gen = generation
+  let state = null
+  // 查不到就照样出卡：后端那道闸也会拦
+  try { state = await crossBorderConsent(settings) } catch (e) { /* 出卡 */ }
+  if (movedOn(gen, settings)) return
+  if (state && state.consentAt) return chooseModel(modelId)
+  askConsent(() => chooseModel(modelId), modelId)
+}
+
+/** 「改用内地模型」：换过去，再做刚被拦下的那件事（发那句话） */
+export async function useMainlandModel() {
+  const model = consentMainland.value
+  if (!model) return
+  chooseModel(model.id)
+  consentRequired.value = false
+  const then = consentModel.value ? null : afterConsent
+  afterConsent = null
+  consentModel.value = null
+  notice.value = t('modelConsentSwitched', { name: model.name })
+  if (then) await then()
 }
 
 export function chooseModel(modelId) {
@@ -917,7 +994,8 @@ function toLocalMessage(row) {
   p.feed(restoreLostTagOpener(content))
   p.flush()
   text = text.replace(/\s+$/, '')
-  return reactive({ role: 'assistant', text, thinking, streaming: false, error: '', tools: [], question, artifact })
+  // amountNote（dev-board#2810）：只给人看的金额提醒，不进 text，插入文档时不会带上
+  return reactive({ role: 'assistant', text, thinking, streaming: false, error: '', tools: [], question, artifact, amountNote: (row && row.amountNote) || '' })
 }
 
 /**
@@ -1264,6 +1342,7 @@ function handleEvent(evt, dataStr) {
       const d = JSON.parse(dataStr)
       status = String(d.status || '')
       reason = String(d.reason || '')
+      if (currentAssistant) currentAssistant.amountNote = d.amountNote || ''
     } catch (e) { /* 无 status 按普通收尾 */ }
     const lower = status.toLowerCase()
     // 后端的 bubble_end 有五种 status：finished / paused(max_depth|max_tokens|no_progress|user_pause) /
@@ -1306,11 +1385,16 @@ function handleEvent(evt, dataStr) {
   } else if (evt === 'error') {
     let msg = t('executionError')
     let reason = ''
+    let refused = false
     try {
       const parsed = JSON.parse(dataStr)
       if (parsed && parsed.message) msg = parsed.message
       if (parsed && parsed.reason) reason = String(parsed.reason)
+      refused = parsed?.refused === true
     } catch (e) { /* ignore */ }
+    // 没被受理的那条消息以 POST 回包为准；这条事件是给不看回包的旧窗格的，当成本轮终态会误停别的回合
+    if (refused) return
+    if (reason === CONSENT_REASON) askConsent()
     if (currentAssistant) {
       // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER 或网关 no_credits）：
       // 载荷若是上游英文原文则换成引导文案，并打 quota 标记让界面展示充值 / Pro 升级入口。
@@ -1320,6 +1404,9 @@ function handleEvent(evt, dataStr) {
       } else if (msg.includes('AI_DATA_POLICY_UNAVAILABLE')) {
         // 零留存拒绝（后端 DATA_POLICY_UNAVAILABLE_MARKER，#2274）：模型暂时没有零留存端点，标记不外漏
         currentAssistant.error = t('dataPolicyUnavailableNotice')
+      } else if (reason === CONSENT_REASON) {
+        // 后端那句是写给没有同意卡的旧窗格的；这里卡片就在下面
+        currentAssistant.error = t('consentCardTitle')
       } else if (reason === 'no_credits' || reason === 'insufficient_credits') {
         currentAssistant.error = msg || t('quotaExhaustedNotice')
         currentAssistant.errorKind = 'quota'
@@ -1518,6 +1605,7 @@ async function handleLocalAction(action, scope) {
 }
 
 let trackingAskSeq = 0
+let countingFor = null
 
 /** 问题卡（与 ask_user 同一个组件）。一条消息只问一次；不回答 = 不改。 */
 function askBeforeUntracked(assistant, reason, docKey) {
@@ -1533,6 +1621,9 @@ function askBeforeUntracked(assistant, reason, docKey) {
   bumpScroll()
 }
 
+/** 在问题卡回答的收尾标签前插一行只给模型看的话 */
+const noteInAnswer = (prompt, note) => prompt.replace(/\n(?=<\/[^\n]*$)/, () => `\n${note}\n`)
+
 /** 律师答了「能不能不留痕直接改」：记下这份文档的选择，并作为下一条消息发出去接着做 */
 export async function answerTrackingAsk(answer) {
   const last = messages.value[messages.value.length - 1]
@@ -1546,9 +1637,25 @@ export async function answerTrackingAsk(answer) {
     return { needSettings: false }
   }
   const choice = index === 0 ? 'direct' : 'comments'
+  // 「不要动」要告诉模型还剩几处：发出前现读（dev-board#2851）。读的这一会儿连点、换文档、先发了别的话都不算数
+  let left = null
+  let silent = false
+  if (ask.reason === 'resolve' && choice === 'comments') {
+    if (countingFor === ask.id) return { needSettings: false }
+    countingFor = ask.id
+    try { ({ left, silent } = await countTrackedChanges()) } finally { countingFor = null }
+    const now = messages.value[messages.value.length - 1]
+    if (!now || !now.trackingAsk || now.trackingAsk.id !== ask.id || ask.answered || streaming.value) return { needSettings: false }
+    if (documentIdentity().key !== ask.docKey) {
+      banner.value = t('fileOperationStale')
+      return { needSettings: false }
+    }
+  }
   const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
-  return send(formatted.prompt.replace(/\n(?=<\/[^\n]*$)/, `\n${answerStatus(ask.reason, choice)}\n`), {
+  return send(noteInAnswer(formatted.prompt, answerStatus(ask.reason, choice, left)), {
     displayText: formatted.displayText,
+    // 律师的回答一定要发出去：刚才已经没有回音就不再读正文，否则最多等 10 秒
+    docReadLimit: silent ? 0 : 10000,
     onAccepted: () => {
       setTrackingChoice(ask.docKey, ask.reason, choice)
       ask.answered = true
@@ -1705,7 +1812,14 @@ function closeConnection() {
  * 读当前文档正文并算内容哈希。与「确保连接」并行跑——它是发送路径上唯一的长活儿
  * （整篇正文最多 20 万字符），不该排在建连后面等。
  */
-async function readDocumentForSend() {
+async function readDocumentForSend(limitMs) {
+  if (limitMs === undefined) return readDocumentNow()
+  if (!limitMs) return { doc: null, hash: '' }
+  let timer
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, limitMs, { doc: null, hash: '' }) })
+  try { return await Promise.race([readDocumentNow(), late]) } finally { clearTimeout(timer) }
+}
+async function readDocumentNow() {
   const startedAt = nowMs()
   const doc = await readActiveDocument()
   const hash = doc ? await hashContent(doc.inlineContent) : ''
@@ -1787,7 +1901,7 @@ async function steerRunningTurn(prompt, fromInput) {
     banner.value = t('fileOperationStale')
     return { needSettings: false }
   }
-  const settings = ctx.settings
+  const settings = { ...ctx.settings }
   const projectId = ctx.projectId
   const gen = generation
   if (fromInput) input.value = ''
@@ -1803,6 +1917,7 @@ async function steerRunningTurn(prompt, fromInput) {
       read = doc ? { doc, hash: await hashContent(doc.inlineContent) } : null
     }
     const context = read ? buildActiveContext(read.doc, read.hash) : readDocumentMeta()
+    if (movedOn(gen, settings)) return { needSettings: false }
     const fields = { clientRequestId, projectId, prompt, submissionMode: 'steer' }
     let receipt
     try {
@@ -1821,6 +1936,22 @@ async function steerRunningTurn(prompt, fromInput) {
     }
   } catch (e) {
     if (gen !== generation) return { needSettings: false }
+    if (e && e.reason === CONSENT_REASON) {
+      if (!input.value.trim()) {
+        messages.value.splice(messages.value.indexOf(bubble), 1)
+        input.value = prompt
+        askConsent(resendInput)
+      } else {
+        // 已经在写下一句：这句留在对话里，同意后从这里重发，不动草稿
+        bubble.receipt = 'failed'
+        askConsent(() => {
+          const at = messages.value.indexOf(bubble)
+          if (at >= 0) messages.value.splice(at, 1)
+          return send(prompt)
+        })
+      }
+      return { needSettings: false }
+    }
     bubble.receipt = 'failed'
     banner.value = sendErrorText(e)
   }
@@ -1932,6 +2063,7 @@ function finishStopLocally() {
  *     用户气泡与落库的 displayContent 是这一句；
  *   - onAccepted：消息确定要发出（过了所有前置守卫、用户气泡已入列）的那一刻回调，
  *     问题卡据此把选择记成只读态。前置守卫没过就不调，卡片仍可再点。
+ *   - docReadLimit：读正文最多等几毫秒（0 = 不读），到时只带文档身份发出，并告诉模型现状未知（问题卡作答）。
  */
 export async function send(overrideText, sendOpts) {
   const override = typeof overrideText === 'string' ? overrideText : null
@@ -1956,8 +2088,9 @@ export async function send(overrideText, sendOpts) {
     if (documentChangedDuringTurn) { banner.value = t('fileOperationStale'); return { needSettings: false } }
   }
 
-  const settings = ctx.settings
+  const settings = { ...ctx.settings }
   const projectId = ctx.projectId
+  const gen = generation
   if (override === null) input.value = ''
   // 用户已经作答（不管是点选项还是自己打字）：所有反问的按钮就此封掉
   sealStaleQuestions(true)
@@ -1983,9 +2116,11 @@ export async function send(overrideText, sendOpts) {
     // 会话 ID 与 SSE 连接正常情况下已由预连备好，这里的 preconnect 只是兜底重试；
     // 读文档与它并行——两件事互不依赖，串起来就是白等一个往返。
     const [read] = await Promise.all([
-      includeDocument.value ? readDocumentForSend() : Promise.resolve(null),
+      includeDocument.value ? readDocumentForSend(opts.docReadLimit) : Promise.resolve(null),
       preconnect()
     ])
+
+    if (movedOn(gen, settings)) return { needSettings: false }
 
     // 当前文档内容以内联形式随请求上送（activeContext.inlineContent / inlineContentHash）。
     // 不附带正文时也要上送壳（id/name/fileType，不带 inlineContent）：后端
@@ -1999,7 +2134,8 @@ export async function send(overrideText, sendOpts) {
     if (!activeContext) activeContext = readDocumentMeta()
 
     const clientRequestId = randomId()
-    const buildPayload = (context) => buildChatPayload({ clientRequestId, projectId, prompt, displayText }, context)
+    const told = read && !read.doc && opts.docReadLimit !== undefined ? noteInAnswer(prompt, TEXT_UNREAD_NOTE) : prompt
+    const buildPayload = (context) => buildChatPayload({ clientRequestId, projectId, prompt: told, displayText }, context)
 
     try {
       await postChat(settings, buildPayload(activeContext))
@@ -2019,6 +2155,7 @@ export async function send(overrideText, sendOpts) {
         console.warn('[Addin] 会话已失效（chat HTTP ' + e.status + '），丢弃并重新签发后重发一次', conversationId)
         if (!(await renewConversation())) return { needSettings: false }
         await ensureConnection()
+        if (movedOn(gen, settings)) return { needSettings: false }
         // 新会话在后端没有正文缓存：重建 activeContext，让省传退回全文，
         // 否则重发的这条消息在模型眼里是一份「只有哈希、没有正文」的空上下文
         let retryContext = activeContext
@@ -2031,7 +2168,8 @@ export async function send(overrideText, sendOpts) {
     conversationPersisted = true
     if (perfRound) perfRound.chatAcceptedMs = perfSince()
   } catch (e) {
-    failSend(e, assistant, userBubble, prompt, displayText)
+    if (gen !== generation) return { needSettings: false }
+    failSend(e, assistant, userBubble, prompt, displayText, opts.docReadLimit)
   }
   return { needSettings: false }
 }
@@ -2041,12 +2179,21 @@ export async function send(overrideText, sendOpts) {
  * 原文放回输入框（用户正打着别的内容时不覆盖）并给「重试」；错误说明走横幅。
  * 带 displayText 的（问题卡作答）发出的是结构化文本，放回输入框没有意义，保留气泡、只在错误行说明。
  */
-function failSend(e, assistant, userBubble, prompt, displayText) {
+function failSend(e, assistant, userBubble, prompt, displayText, docReadLimit) {
   const text = sendErrorText(e)
   disableDocDedup()
   finishStreaming()
+  const refused = e && e.reason === CONSENT_REASON
   if (displayText) {
-    assistant.error = text
+    assistant.error = refused ? t('consentCardTitle') : text
+    // 问题卡已经记成作答：同意后原样再发一次，不让用户重选
+    if (refused) askConsent(() => {
+      for (const m of [assistant, userBubble]) {
+        const i = messages.value.indexOf(m)
+        if (i >= 0) messages.value.splice(i, 1)
+      }
+      return send(prompt, { displayText, docReadLimit })
+    })
     return
   }
   const list = messages.value
@@ -2055,9 +2202,37 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
     if (at >= 0) list.splice(at, 1)
   }
   if (currentAssistant === assistant) currentAssistant = null
-  if (!input.value.trim()) input.value = prompt
+  const mine = !input.value.trim()
+  if (mine) input.value = prompt
+  if (refused) {
+    askConsent(mine ? resendInput : () => send(prompt))
+    return
+  }
   banner.value = text
   sendFailed.value = true
+}
+
+/** 同意告知里的「查看模型名单」：官网公开页，不登录也能看 */
+export function openModelList() {
+  openExternal(legalUrl(ctx.settings && ctx.settings.serverUrl, 'ai-models'))
+}
+
+/** 用户点了「同意并继续」：记下同意，再把留在输入框里的那句话发出去。没记上返回 false。 */
+export async function acceptConsent() {
+  const gen = generation
+  try {
+    await crossBorderConsent(ctx.settings, 'POST')
+  } catch (e) {
+    console.warn('[Addin] 同意没有记上', e)
+    return false
+  }
+  // 等回包时换了账户或会话：这份同意属于前一个人，不替后一个人发任何东西
+  if (gen !== generation) return true
+  consentRequired.value = false
+  const then = afterConsent
+  afterConsent = null
+  if (then) await then()
+  return true
 }
 
 /**

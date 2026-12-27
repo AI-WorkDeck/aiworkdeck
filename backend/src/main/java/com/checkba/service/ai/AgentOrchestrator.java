@@ -141,6 +141,73 @@ public class AgentOrchestrator {
     private volatile com.checkba.repository.ProjectTaskRepository assignmentProjectTasks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.assignment.MatterAmounts matterAmounts;
+
+    /** 这些只读工具的结果可能是算出来的、模型转述的或以前存下的记忆，里面的数不算出处（dev-board#2810）。 */
+    private static final Set<String> NOT_A_SOURCE = Set.of("calculate", "run_python", "review_files", "dispatch_subtask",
+            "memory_list", "memory_read", "memory_search", "query_memory");
+    /** 结果里可能混着记忆的只读工具：团队记忆就是知识库的 AI Memory/ 文件夹，证据检索的记忆条目编号是 memory:。只去掉这些条目。 */
+    private static final Set<String> MAY_HOLD_MEMORY = Set.of("vault_read", "vault_search", "retrieve_evidence");
+    private static final java.util.regex.Pattern STORED_MEMORY = java.util.regex.Pattern.compile(
+            "(?ms)\\Apath=AI Memory/.*|^- AI Memory/.*?(?=^- |\\z)|^\\d+\\. \\[memory:.*?(?=^\\d+\\. \\[|\\z)");
+
+    /** 读回来的材料里写着的数记进账本；助理自己以前写的草稿不算。 */
+    private void noteGivenAmounts(RunGuard guard, String conversationId, String toolName, String argsJson, ToolRegistry.ToolResult result) {
+        if (guard == null || !result.success() || NOT_A_SOURCE.contains(toolName) || !toolRegistry.isReadOnlyTool(toolName)) return;
+        Long fileId = assignmentReadFileId(argsJson);
+        try {
+            if (fileId != null && matterAmounts != null && projectFileService.findFile(fileId).filter(matterAmounts::draft).isPresent()) return;
+        } catch (RuntimeException e) {
+            return;
+        }
+        String given = result.output();
+        if (given != null && MAY_HOLD_MEMORY.contains(toolName)) given = STORED_MEMORY.matcher(given).replaceAll("");
+        FileReadLedger.noteGiven(conversationId, given);
+    }
+
+    /** 随系统提示给模型的文件正文：打开着的文档、随消息附上的文件。 */
+    private static final java.util.regex.Pattern INLINED_FILE = java.util.regex.Pattern.compile("(?s)<(active_document|file) ([^>]*)>(.*?)</\\1>");
+    private static final java.util.regex.Pattern INLINED_ID = java.util.regex.Pattern.compile("\\bid=\"(\\d{1,18})\"");
+
+    /** 内联在系统提示里的文件正文也是给过模型的材料（Word、WPS 窗格里打开的文档只在这里）；系统提示的其余部分、助理自己的草稿不算。 */
+    private void noteInlinedFiles(String conversationId, String system) {
+        var m = INLINED_FILE.matcher(system);
+        while (m.find()) {
+            var id = INLINED_ID.matcher(m.group(2));
+            try {
+                if (id.find() && matterAmounts != null
+                        && projectFileService.findFile(Long.valueOf(id.group(1))).filter(matterAmounts::draft).isPresent()) continue;
+            } catch (RuntimeException e) {
+                // 查不出是不是草稿：照算出处，宁可不提醒
+            }
+            FileReadLedger.noteGiven(conversationId, m.group(3));
+        }
+    }
+
+    /** 回答里有文件里找不到的违约金、利息金额：给律师看的那一句，不进正文（见 RunGuard.amountNote）；没有就是空串（dev-board#2810）。 */
+    private String lateChargeNotice(String conversationId, String projectId, List<String> said, String answer) {
+        List<LateChargeAmounts.Amount> amounts = new java.util.ArrayList<>(LateChargeAmounts.find(answer));
+        if (amounts.isEmpty()) return "";
+        said.forEach(s -> FileReadLedger.noteGiven(conversationId, s));
+        var given = FileReadLedger.given(conversationId);
+        amounts.removeIf(a -> LateChargeAmounts.known(a, given));
+        if (!amounts.isEmpty() && matterAmounts != null) try {
+            Set<Long> projects = new java.util.LinkedHashSet<>(List.of(Long.valueOf(projectId)));
+            FileReadLedger.chatReads(conversationId).read().stream().limit(50)
+                    .forEach(id -> projectFileService.findFile(id).ifPresent(f -> projects.add(f.getProjectId())));
+            var found = matterAmounts.of(projects, java.time.Duration.ofSeconds(5));
+            if (!found.clear()) return "";
+            amounts.removeIf(a -> LateChargeAmounts.known(a, found.numbers()));
+        } catch (RuntimeException e) {
+            log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 查不了就不说，不影响收尾
+            return "";
+        }
+        if (amounts.isEmpty()) return "";
+        String note = com.checkba.service.assignment.AssignmentTexts.lateChargeNotice(answer, LateChargeAmounts.named(amounts.stream()));
+        return answer.endsWith(note) ? "" : note;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentFileRows(com.checkba.repository.ProjectFileRepository rows) {
         this.assignmentFileRows = rows;
     }
@@ -348,8 +415,12 @@ public class AgentOrchestrator {
          * 防止跑了半天的旧一轮把期间用户重连建立的新连接误杀（见 SseEmitterService.close）。
          */
         final long connectionEpoch;
+        /** 回答里的违约金、利息金额在文件里没找到时给律师看的那一句（dev-board#2810）：随 bubble_end 下发、单独存一列，不进正文。 */
+        String amountNote;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
         private final StringBuilder streamContent = new StringBuilder();
+        /** 选择器里选的模型（可为 auto）：交办确认卡按它定模型（dev-board#2817）。 */
+        volatile String requestedModelId;
         /** X39：续写时被续上的那条回答的干净正文（去掉中断标记），作为本轮落库内容的前缀。 */
         String continuationPrefix;
         /** D34：最近一次工具调用是否失败（伪工具 final 无正文时据此决定重试还是收尾）。 */
@@ -457,6 +528,7 @@ public class AgentOrchestrator {
 
         synchronized void startAssistantSegment() {
             assistantMessageId = null;
+            notSavedLead = null;
             fileChangeTurn = new FileChangeTurn();
             // 新的一段是一条新消息、前端也是一个新气泡：回放与思考记录都从空开始
             trace.resetSegment();
@@ -555,6 +627,10 @@ public class AgentOrchestrator {
         dev.langchain4j.data.message.UserMessage dateFilesNote;
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
         volatile boolean memorySaved;
+        /** 「没有存进记忆」已放在这一段回答的最前面（dev-board#2791）；落库时补在正文前。null = 没有。 */
+        volatile String notSavedLead;
+        /** 这一轮已经说过「没有存进记忆」（开头说的）：插话另起一条回答也不再说。 */
+        volatile boolean notSavedTold;
         /** 「记住」硬保险每轮最多补救一次。 */
         boolean rememberNudged;
         /** 文字形式的工具调用未执行 / 只有 thinking 的轮次，每轮最多纠正一次（gap P2）。 */
@@ -701,6 +777,8 @@ public class AgentOrchestrator {
         dev.langchain4j.data.message.UserMessage standingSchedule;
         /** 本轮给过交办提示；正常收尾到最后仍没出确认卡时，回答末尾补一句「没有设成」。 */
         boolean standingHinted;
+        /** 本轮原话既像定时又有「不要」的字眼时，没出确认卡就接在回答末尾的那句（dev-board#2811）；其余为空串。 */
+        String standingUnclear = "";
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -824,7 +902,6 @@ public class AgentOrchestrator {
     // 埋点（隐私红线与字段白名单见 service/telemetry；构造器变更需同步 EvalHarness）
     private final com.checkba.service.telemetry.TelemetryService telemetryService;
     private final com.checkba.service.telemetry.TelemetryTurnTracker telemetryTurnTracker;
-    private final com.checkba.service.telemetry.MatterClassifierService matterClassifierService;
     // 整篇分段过卷的游标状态（dev-board#422）：编排器只读它算本轮步数预算，取消时顺手清掉
     private final OfficePassStateStore officePassStateStore;
     private volatile AgentInboxService inboxService;
@@ -1117,9 +1194,13 @@ public class AgentOrchestrator {
     /** @param notice content 末尾那段只给用户看的失败提示（dev-board#2320），模型看不到；null = 没有 */
     private void saveAssistantMessage(RunGuard guard, String projectId, Long userId, String content, String notice) {
         content = joinContinuation(guard.continuationPrefix, content);
+        if (guard.notSavedLead != null) content = guard.notSavedLead + content;
         synchronized (guard) {
             String reasoning = guard.trace.reasoningJson();
-            Long id = notice != null
+            Long id = guard.amountNote != null
+                    ? messageService.upsertAssistantMessage(
+                            projectId, userId, guard.conversationId, guard.assistantMessageId, content, reasoning, notice, guard.amountNote)
+                    : notice != null
                     ? messageService.upsertAssistantMessage(
                             projectId, userId, guard.conversationId, guard.assistantMessageId, content, reasoning, notice)
                     : reasoning == null
@@ -1677,6 +1758,9 @@ public class AgentOrchestrator {
         if (reason != null) {
             sb.append(",\"reason\":\"").append(reason).append('"');
         }
+        if (guard != null && guard.amountNote != null) {
+            sb.append(",\"amountNote\":\"").append(jsonEscape(guard.amountNote)).append('"');
+        }
         return sb.append(",\"documentEdited\":")
                 .append(guard != null && guard.documentEdited())
                 .append('}').toString();
@@ -1852,12 +1936,14 @@ public class AgentOrchestrator {
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
         dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
+        guard.standingUnclear = "";
         guard.standingHinted = false; // 也可能是说不用设了：不再补「没有设成」
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
         String segment = executionLog.toString() + streamed;
-        if (!segment.isBlank()) saveAssistantMessage(guard, projectId, userId, segment);
+        // 模型还没开口就插话：开头那句已经显示了、之后不再说，也要落库
+        if (!segment.isBlank() || guard.notSavedLead != null) saveAssistantMessage(guard, projectId, userId, segment);
         guard.startAssistantSegment();
         executionLog.setLength(0);
 
@@ -1922,6 +2008,7 @@ public class AgentOrchestrator {
             saveAskedMemory(guard, messages, input.getMessage(), input.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
             if (!guard.assignmentRun) guard.dateSources.settleBodies(guard.conversationId, guard.activeFileId);
         }
+        leadWithNotSaved(guard, messages);
         return true;
     }
 
@@ -2947,6 +3034,7 @@ public class AgentOrchestrator {
         if (guard != null && guard.assignmentRun && TASK_LIST_TOOL.equals(toolName)) {
             FileReadLedger.recordSchedule(conversationId, result.success());
         }
+        noteGivenAmounts(guard, conversationId, toolName, argsJson, result);
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
         if (guard != null && !result.success()) guard.restartUnsafe = true;
@@ -3846,6 +3934,7 @@ public class AgentOrchestrator {
                         try {
                             requireInboxExecutionAccess(conversationId, row.getId(), userId);
                             if (!restartAccountMatches(cp)) throw new SecurityException("Account changed during restart");
+                            guard.requestedModelId = request.getModel();
                             runLoop(resolveStreamingModel(cp.path("modelId").asText(), guard), messages,
                                     conversationId, String.valueOf(projectId), userId, cp.path("modelId").asText(),
                                     cp.path("depth").asInt(), executionLog,
@@ -3913,6 +4002,8 @@ public class AgentOrchestrator {
         json.put("clientRequestId", guard.clientRequestId);
         json.put("documentEdited", guard.documentEdited);
         json.put("memorySaved", guard.memorySaved);
+        json.put("notSavedLead", guard.notSavedLead);
+        json.put("notSavedTold", guard.notSavedTold);
         json.put("producedText", guard.producedText);
         json.put("consecutiveFailures", guard.consecutiveFailures);
         json.put("llmRetries", guard.llmRetries);
@@ -3958,6 +4049,8 @@ public class AgentOrchestrator {
         guard.clientRequestId = json.path("clientRequestId").asText(null);
         guard.documentEdited = json.path("documentEdited").asBoolean();
         guard.memorySaved = json.path("memorySaved").asBoolean();
+        guard.notSavedLead = json.path("notSavedLead").asText(null);
+        guard.notSavedTold = json.path("notSavedTold").asBoolean();
         guard.producedText = json.path("producedText").asBoolean();
         guard.consecutiveFailures = json.path("consecutiveFailures").asInt();
         guard.llmRetries = json.path("llmRetries").asInt();
@@ -4294,8 +4387,8 @@ public class AgentOrchestrator {
                 return;
             }
 
-            // 1.3 事项类型 AI 兜底分类：仅会话首轮且未命中 skill（skill 命中由 SkillRouter 产出类别）；
-            // 异步、开关关闭时 no-op，绝不阻塞对话主链路
+            // 1.3 事项类型只从带 category 的 skill 记（SkillRouter.recordActivation）；
+            // 未命中 skill 不打标签、不另调模型猜（dev-board#2787）
             timings.mark("skills");
 
             // 1.4 智能模式（auto）零延迟确定性路由（dev-board#1434）：
@@ -4304,6 +4397,7 @@ public class AgentOrchestrator {
             java.util.List<AiAgentController.ContextItem> resolvedContextItems = request.getContextItems() != null
                     ? request.getContextItems()
                     : convertFileIdsToContextItems(request.getFileIds());
+            if (guard.assignmentRun && chatModelFactory.requireAssignmentModel(request.getModel())) request.setModel(null);
             AllowedModels.Region networkRegion = AllowedModels.Region.INTERNATIONAL;
             SmartModelRouter.RouteDecision routeDecision =
                     (smartModelRouter != null ? smartModelRouter : new SmartModelRouter()).route(
@@ -4317,16 +4411,14 @@ public class AgentOrchestrator {
                             // 国际站平台 AI 的智能模式默认 Claude Sonnet 5.5（dev-board#1951）；境内站与自带 key 不变
                             chatModelFactory.usesProviderCatalog() && !chatModelFactory.isDomesticPlatform());
             if (chatModelFactory.usesProviderCatalog()) {
-                routeDecision = chatModelFactory.adaptPlatformRoute(routeDecision,
-                        SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext()));
+                boolean imageInput = SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext());
+                routeDecision = guard.assignmentRun ? chatModelFactory.adaptPlatformRoute(routeDecision, imageInput, true)
+                        : chatModelFactory.adaptPlatformRoute(routeDecision, imageInput);
             }
             String effectiveModelId = routeDecision.effectiveModelId();
+            guard.requestedModelId = request.getModel();
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
                 submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
-            }
-            if (firstTurn && !guard.assignmentRun && !guard.assistantChat) {
-                matterClassifierService.classifyAsync(conversationId, request.getMessage(),
-                        skillRouter.activeSkill(guard.runId).isPresent(), effectiveModelId);
             }
             if (chatModelFactory.usesProviderCatalog() && agentMode != AgentMode.ASK) {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);
@@ -4439,6 +4531,13 @@ public class AgentOrchestrator {
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
                     : request.getFileIds() != null && !request.getFileIds().isEmpty();
+            // 律师的话、随它带进来的附件与打开着的文档里写着的数，都算有出处（dev-board#2810）；「你记住的事」不算，到点运行也一样
+            for (dev.langchain4j.data.message.ChatMessage m : messages) {
+                if (m instanceof dev.langchain4j.data.message.UserMessage u) u.contents().forEach(c -> {
+                    if (c instanceof dev.langchain4j.data.message.TextContent t) FileReadLedger.noteGiven(conversationId, t.text());
+                });
+                else if (m instanceof dev.langchain4j.data.message.SystemMessage s) noteInlinedFiles(conversationId, s.text());
+            }
             if (!guard.assignmentRun) {
                 FileReadLedger.openChat(conversationId, firstTurn);
                 guard.dateSources.settleBodies(conversationId, guard.activeFileId);
@@ -4461,6 +4560,10 @@ public class AgentOrchestrator {
             guard.assignmentOffered = !guard.assignmentRun && assignmentTools != null
                     && !guard.unusableTools.contains(com.checkba.service.ai.tools.AssignmentTools.TOOL)
                     && toolRegistry.hasTool(com.checkba.service.ai.tools.AssignmentTools.TOOL);
+            // 上一张确认卡刚因这句话作废的，已有一句「已取消」的回执，不再补
+            if (guard.assignmentOffered && agentMode == AgentMode.AGENT && abandoned == null) {
+                guard.standingUnclear = com.checkba.service.assignment.StandingRequest.unclearNotice(request.getMessage());
+            }
             // 交办提示（走查 W1）：只在普通 AGENT 模式、交办工具在场、律师自己打的短句像交办时，第一轮贴一条只给模型看的提示
             if (guard.assignmentOffered && agentMode == AgentMode.AGENT
                     && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage())) {
@@ -4480,6 +4583,7 @@ public class AgentOrchestrator {
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
             saveAskedMemory(guard, messages, request.getMessage(), request.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
+            if (!request.isContinueTurn()) leadWithNotSaved(guard, messages);
             AskUserQuestion untracked = editorBridgeService.takeUntrackedQuestion(conversationId);
             if (untracked != null) {
                 stopForAskUser(guard, projectId, userId, executionLog.toString(), untracked);
@@ -5797,25 +5901,26 @@ public class AgentOrchestrator {
                 }
             }
             // 给过交办提示却走到了正常收尾：没有出确认卡（出卡、反问、取消、出错都在前面各自返回了），如实补一句
-            if (guard.standingHinted && !content.isEmpty()) {
-                String notSet = com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage);
+            // 两句只会补一句。能新设交办的工具只有 create_assignment（必出卡），没有改、停的工具；真建了或改了日程的也不说「没有新设」
+            if ((guard.standingHinted || !guard.standingUnclear.isEmpty()) && !content.isEmpty()) {
+                String notSet = guard.standingHinted ? com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage) : "";
+                if (notSet.isEmpty() && java.util.Collections.disjoint(guard.toolsSucceeded, java.util.Set.of("create_assignment", "task_create", "task_update"))) {
+                    notSet = guard.standingUnclear;
+                }
                 if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
                 content = content + notSet;
             }
-            // 助理对话：律师要求记住，这一轮却什么也没存，如实补一句（交办的结果里不加）；这一轮真建了日程或交办的，不说没存
-            // 含引出问题卡的那几条：「帮我记一下……」先问了一句，答完卡的这一轮才收尾。它们里头用「记住：」存过的不算
-            java.util.List<String> said = new java.util.ArrayList<>(guard.opinionInstructions);
-            said.subList(0, Math.max(0, said.size() - 1 - guard.steerInstructions.size()))
-                    .removeIf(m -> !com.checkba.service.assistant.RememberForm.words(m).isEmpty());
-            if (guard.assistantChat && !guard.assignmentRun && !guard.memorySaved
-                    && !guard.toolsSucceeded.contains("task_create") && !guard.toolsSucceeded.contains("create_assignment")
-                    && com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(content))) {
-                String notSaved = LangText.of("\n\n这条没有存进记忆。要我长期记住，请用“记住：”开头告诉我，或在「记忆」页添加。",
-                        "\n\nThis was not saved to memory. To have me remember it, start your message with \"Remember:\" or add it on the Memory page.");
+            // 助理对话：回答自称记下了、其实没存，开头又没说过（leadWithNotSaved）的，在这里补一句（交办的结果里不加）
+            if (owesNotSavedAtTheEnd(guard, content)) {
+                String notSaved = "\n\n" + com.checkba.service.assistant.RememberForm.notSaved();
                 if (!userVisibleText(content).endsWith(notSaved.strip())) {
                     sendTextDelta(guard, notSaved);
                     content = content + notSaved;
                 }
+            }
+            if (!guard.assignmentRun && !content.isEmpty()) {
+                String lateCharge = lateChargeNotice(conversationId, projectId, guard.opinionInstructions, userVisibleText(content));
+                guard.amountNote = lateCharge.isEmpty() ? null : lateCharge;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
@@ -8187,7 +8292,11 @@ public class AgentOrchestrator {
                         : projectFileService.findFile(fileId)
                                 .filter(f -> confirmProject.equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
                                 .map(com.checkba.model.entity.ProjectFile::getName).orElse(null));
-        AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson);
+        AskUserQuestion.CardModel cardModel = assignment
+                ? com.checkba.service.assignment.AssignmentModels.forCard(guard.requestedModelId, chatModelFactory) : null;
+        if (cardModel != null) question = question.withModel(cardModel);
+        AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson,
+                cardModel == null ? null : cardModel.id());
         if (inboxService != null) {
             if (isCurrentRun(guard)) inboxService.rememberPendingCall(guard.runId, question.id(), pending);
         } else {
@@ -8418,6 +8527,50 @@ public class AgentOrchestrator {
                 "[System reminder] Stored in memory, as the lawyer asked: \"" + stored + "\". It stays there. You may tell the lawyer this sentence was remembered (quote it as it is), then handle anything else in the message.")));
     }
 
+    /** 助理对话、还没说过「没有存进记忆」；这一轮真建了日程或交办的，不说没存。 */
+    private static boolean mayOweNotSaved(RunGuard guard) {
+        return guard.assistantChat && !guard.assignmentRun && !guard.notSavedTold
+                && !guard.toolsSucceeded.contains("task_create") && !guard.toolsSucceeded.contains("create_assignment");
+    }
+
+    /**
+     * 律师这一轮的话，含引出问题卡的那几条：「帮我记一下……」先问了一句，答完卡的这一轮才收尾。
+     * 已经用「记住：」存过的那几条不算，别的照算（先「记住：A」又「帮我记一下 B」，B 没存）。
+     */
+    private static java.util.List<String> askedThisTurn(RunGuard guard) {
+        java.util.List<String> said = new java.util.ArrayList<>(guard.opinionInstructions);
+        int own = guard.memorySaved ? said.size() : Math.max(0, said.size() - 1 - guard.steerInstructions.size());
+        said.subList(0, own).removeIf(m -> !com.checkba.service.assistant.RememberForm.words(m).isEmpty());
+        return said;
+    }
+
+    /**
+     * 第一档（RememberForm.asks）：律师明说要记、又不是「记住：」，模型还没开口就知道这条不会存。先把那一句放在回答最前面，
+     * 再告诉模型别说已经记下（dev-board#2791：放在末尾时，开头已经写了「已为您记下」）。可能是交办的不在这里说，收尾时再看。
+     */
+    private void leadWithNotSaved(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        if (guard.standingHinted || !mayOweNotSaved(guard)
+                || askedThisTurn(guard).stream().noneMatch(com.checkba.service.assistant.RememberForm::asks)) return;
+        guard.notSavedTold = true;
+        guard.notSavedLead = com.checkba.service.assistant.RememberForm.notSaved() + "\n\n";
+        sendTextDelta(guard, guard.notSavedLead);
+        messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                "[系统提醒] 律师要你记住的这件事没有存进你的助理记忆。程序已在回答最前面写明没有存、怎样才会存，不要重复。不要说已经记下、记住了、已存或以后会记得；直接回应这条消息的内容。"
+                        + "律师本人的个人记忆与你的助理记忆是两处：个人记忆里若已有同样内容，可以如实说「个人记忆里已有这条」，不要用「已存」来回应这条请求。",
+                "[System reminder] What the lawyer asked you to remember was not stored in your assistant memory. The app has already said so at the top of your reply, with how to have it stored; do not repeat that. "
+                        + "Do not say you noted it, saved it or will remember it, or that it is already stored; just respond to the message itself. The lawyer's personal memory and your assistant memory are two different places: "
+                        + "if the same content is in the personal memory, you may say truthfully that the personal memory already has it.")));
+    }
+
+    /** 第二档：拿不准是不是要它记，只看回答（含调用工具之前写的话）有没有自称已存。这一轮真存了别的，「已记住」说的就是那一条，不看。 */
+    private static boolean owesNotSavedAtTheEnd(RunGuard guard, String content) {
+        if (!mayOweNotSaved(guard)) return false;
+        java.util.List<String> said = askedThisTurn(guard);
+        if (guard.memorySaved) return said.stream().anyMatch(com.checkba.service.assistant.RememberForm::asks);
+        return com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(content))
+                || com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(guard.toolRoundText.toString()));
+    }
+
     private String displayNameOf(String toolName) {
         String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
         return name == null || name.equals("工具执行") || name.equals("Tool execution") ? toolName : name;
@@ -8456,8 +8609,9 @@ public class AgentOrchestrator {
         editorBridgeService.setCurrentConversationId(conversationId);
         ToolRegistry.ToolResult r;
         try {
+            // 交办按卡上写的模型建（dev-board#2817），不是回答确认的这一轮的
             r = dispatchTool(pending.tool(), pending.argsJson(),
-                    Long.parseLong(projectId), conversationId, userId, modelId, guard);
+                    Long.parseLong(projectId), conversationId, userId, pending.modelIdOr(modelId), guard);
         } finally {
             if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.withdraw(conversationId);
         }

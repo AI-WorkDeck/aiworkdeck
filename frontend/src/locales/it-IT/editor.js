@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Il salvataggio non è riuscito. Il file precedente è invariato. Tenga aperto il documento. Annulli le ultime modifiche una alla volta e riprovi a salvare dopo ogni passaggio, finché non riesce.",
   officeToolNames: {
     "deadline_compute": "Calcola scadenza",
     "listAttachedFiles": "Elenca allegati del turno",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "La cronologia delle versioni è occupata; le modifiche non sono ancora salvate. Riprova tra poco.",
     "localVersionSaveBusy": "La cronologia delle versioni è occupata; l'esito del salvataggio non è confermato. Riprova tra poco.",
     "saveRetryScheduled": "Salvataggio non riuscito; nuovo tentativo automatico tra {seconds} s",
+    "latestUnsaved": "Le ultime modifiche non sono ancora state salvate",
+    "saveUnconfirmed": "Impossibile confermare che le ultime modifiche siano state salvate",
+    "calcCellEditing": "Una cella è ancora in modifica. Premi Invio, poi salva di nuovo",
     "contentSaveReloadRequired": "Il salvataggio precedente è stato interrotto. Salva una copia delle modifiche, quindi ricarica il file.",
     "contentSaveConflict": "Il file è stato modificato altrove. Salva una copia delle modifiche, quindi riapri il file.",
     "desktopOnly": "Solo app desktop"
@@ -1158,5 +1162,15 @@ export default {
     "PicturewithCaption": "Immagine con didascalia",
     "TitleandVerticalText": "Titolo e testo verticale",
     "VerticalTitleandText": "Titolo verticale e testo",
+  },
+  "noEditorTitle": "Nessun editor web trovato. Per ora solo anteprima.",
+  "noEditorNoPreviewTitle": "Nessun editor web trovato. Per ora questo tipo di file non può essere visualizzato in anteprima nel browser.",
+  "noEditorHow": "Se non hai mai installato l’editor del browser, installalo con la guida qui sotto oppure scarica l’app desktop per modificare i documenti. Se l’hai già installato, ricarica questa pagina e riprova.",
+  "noEditorDownload": "Scarica l’app desktop",
+  "noEditorGuide": "Guida all’installazione",
+  formatReadOnly: {
+    embedded: "Questo file contiene un file incorporato che non può essere mantenuto salvando qui. Puoi leggerlo qui e modificarlo in Word o Excel.",
+    macros: "Questo file contiene macro e qui può essere solo letto, non salvato. Per modificarlo, aprilo in Word, Excel o PowerPoint.",
+    other: "Questo formato qui può essere solo letto, non salvato. Per modificarlo, usa prima Office o WPS per salvarlo come .docx, .xlsx o .pptx.",
   },
 }

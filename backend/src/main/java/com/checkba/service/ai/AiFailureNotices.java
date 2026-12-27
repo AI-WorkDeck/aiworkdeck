@@ -50,6 +50,10 @@ public final class AiFailureNotices {
      * @param kind 可为 null（拿不到分类的路径）
      */
     static String keyFor(LlmErrorClassifier.Kind kind, Throwable err) {
+        // 没配模型（dev-board#2611）先认：重试不会好，不能落到「操作没有完成，请重试」
+        for (Throwable t = err; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof ChatModelFactory.ModelNotConfiguredException) return MODEL_NOT_CONFIGURED;
+        }
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);
         String raw = err == null || err.getMessage() == null ? "" : err.getMessage();
         return switch (k) {
@@ -122,6 +126,9 @@ public final class AiFailureNotices {
         String c = content.strip();
         return c.length() < 400 && OLD.stream().anyMatch(c::startsWith);
     }
+
+    /** 这台服务器没有配置任何模型（dev-board#2611）。 */
+    public static final String MODEL_NOT_CONFIGURED = "modelNotConfigured";
 
     /** 额度类提示的键：用户的余额 / 配额用完，或余额不够这一次请求（dev-board#2509 的交办据此暂停）。 */
     public static final String QUOTA_EXHAUSTED = "quotaExhausted";

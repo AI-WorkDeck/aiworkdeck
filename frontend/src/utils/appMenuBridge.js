@@ -16,7 +16,8 @@
 // 设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
 
 import { host, isDesktopHost } from '@/services/host.js'
-import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, isEnabled, labelOf } from '@/config/commands/index.js'
+import { hostPlatform } from '@/utils/windowChrome.js'
+import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, commandLabel, isEnabled } from '@/config/commands/index.js'
 import { getAppLanguage, getAppLanguagePreference, setAppLanguage, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
 import { t, applyI18nLocale } from '@/i18n'
 import { runMenuUndoRedo } from '@/utils/undoRouting.js'
@@ -53,6 +54,7 @@ function schedulePush() {
     pushTimer = null
     try {
       state.langPref = getAppLanguagePreference()
+      state.platform = hostPlatform()
       const payload = buildMenuPayload(state, currentLang())
       const s = JSON.stringify(payload)
       if (s === lastSerialized) return
@@ -98,7 +100,7 @@ export function listAvailableCommands() {
   const lang = currentLang()
   return COMMANDS
     .filter((c) => isEnabled(c, state))
-    .map((c) => ({ id: c.id, label: labelOf(c, lang), accel: c.accel || '', menu: c.menu }))
+    .map((c) => ({ id: c.id, label: commandLabel(c, { platform: hostPlatform() }, lang), accel: c.accel || '', menu: c.menu }))
 }
 
 // ---------------------------------------------------------------- 派发
@@ -107,11 +109,17 @@ function toast(title) {
   try { uni.showToast({ title, icon: 'none' }) } catch (e) { /* ignore */ }
 }
 
+// The workbench owns its save barrier; outside it, preserve the original navigation.
+function navigateFromMenu(url) {
+  if (state.page === 'workbench') uni.$emit(COMMAND_EVENT, { verb: 'leaveWorkbench', arg: url })
+  else uni.reLaunch({ url })
+}
+
 /** app:* —— 与页面无关的命令，桥自己执行。 */
 async function runAppCommand(verb, arg) {
   switch (verb) {
     case 'newProject':
-      uni.reLaunch({ url: '/pages/newproject/index' })
+      navigateFromMenu('/pages/newproject/index')
       return
     case 'openFolder': {
       const { openFolderFlow } = await import('@/utils/ideOpen.js')
@@ -124,6 +132,10 @@ async function runAppCommand(verb, arg) {
       return
     }
     case 'closeProject':
+      if (state.page === 'workbench') {
+        uni.$emit(COMMAND_EVENT, { verb: 'closeProject' })
+        return
+      }
       uni.reLaunch({ url: '/pages/project-list/project-list' })
       return
     case 'openSettings':
@@ -233,12 +245,12 @@ async function handleAction(action) {
   // 动态条目：id 带冒号后缀
   if (action.startsWith('file.openRecent:')) {
     const id = action.slice('file.openRecent:'.length)
-    uni.reLaunch({ url: '/pages/project-overview/project-overview?id=' + encodeURIComponent(id) })
+    navigateFromMenu('/pages/project-overview/project-overview?id=' + encodeURIComponent(id))
     return
   }
   if (action.startsWith('go.switchProject:')) {
     const id = action.slice('go.switchProject:'.length)
-    uni.reLaunch({ url: '/pages/project-overview/project-overview?id=' + encodeURIComponent(id) })
+    navigateFromMenu('/pages/project-overview/project-overview?id=' + encodeURIComponent(id))
     return
   }
   if (action.startsWith('view.open:')) {
@@ -310,5 +322,5 @@ export function initAppMenuBridge() {
 
 /** 测试与调试用：读当前快照（只读副本）。 */
 export function getMenuState() {
-  return JSON.parse(JSON.stringify({ ...state, langPref: getAppLanguagePreference() }))
+  return JSON.parse(JSON.stringify({ ...state, langPref: getAppLanguagePreference(), platform: hostPlatform() }))
 }

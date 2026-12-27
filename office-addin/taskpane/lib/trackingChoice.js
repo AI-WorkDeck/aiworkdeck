@@ -70,12 +70,22 @@ const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as
  * 只说停下的那一步：同一个请求里前面的步骤可能已经写进文档、已经接受过修订，不能说成整份文档都没动。
  */
 const EARLIER = 'Earlier steps of the same request may already be in the document: look at the document before you repeat one.'
-export function answerStatus(reason, choice) {
+/** left：发出前从文档正文里读到的修订数；null = 读不出（dev-board#2851，不许不看就说「还在」） */
+export function answerStatus(reason, choice, left = null) {
   if (reason !== 'resolve') return `Status: the step that stopped has not been written, and the task pane does not write it itself. ${EARLIER} Only say that this step was done after a tool has reported success.`
   return choice === 'direct'
     ? `Status: the accept or reject step that stopped has not been done, and the task pane does not do it itself. Call the accept or reject tool again now, then go on with the rest of the request. ${EARLIER} Only say that it was done after the tool has reported success.`
-    : `Status: the accept or reject step that stopped was not done. The tracked changes that are in the document now must stay as they are. Go on with the rest of the request, and say that these tracked changes are still there. ${EARLIER}`
+    : `Status: the accept or reject step that stopped was not done. ${leftStatus(left)} ${EARLIER}`
 }
+const ELSEWHERE = 'This does not cover headers, footers, footnotes, endnotes, or text boxes. They were not checked: unless a tool receipt shows it, say nothing about tracked changes there.'
+function leftStatus(left) {
+  if (left === null) return `The task pane could not read how many tracked changes are in the main text. Leave any that are there as they are, and go on with the rest of the request. Do not say whether tracked changes remain in the main text unless a tool has shown it. ${ELSEWHERE}`
+  if (left === 0) return `Before continuing, the task pane found no tracked changes in the main text. This was so at that time, not after later edits. So do not say that the marks of earlier edits to the main text can still be accepted or rejected. Continue with the rest of the request, and describe any later edits using their tool receipts. After a tracked edit, do not say that the document has no tracked changes. Do not give a current total unless a later count confirms it. ${ELSEWHERE}`
+  const some = left === 1 ? '1 tracked change' : `${left} tracked changes`
+  return `Before continuing, the task pane counted ${some} in the main text. This is the count at that time, not a current total after later edits. Leave those changes untouched. Continue with the rest of the request, and describe any later edits using their tool receipts. Do not give a current total unless a later count confirms it. This count does not cover headers, footers, footnotes, endnotes, or text boxes.`
+}
+/** 随回答一起发、正文却没读出来时加的一句：以前几轮的正文不能当成现状 */
+export const TEXT_UNREAD_NOTE = 'The text of the document could not be read for this message, so its current state is unknown. Read it with a tool before you rely on it, and do not take text from earlier messages as current.'
 
 /**
  * 律师最后一句话是不是自己下了「接受 / 拒绝修订」这道命令（中英文；其余语言一律先问）。

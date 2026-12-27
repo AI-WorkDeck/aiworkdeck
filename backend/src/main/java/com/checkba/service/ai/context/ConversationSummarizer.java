@@ -102,7 +102,7 @@ public class ConversationSummarizer {
         try {
             ChatLanguageModel model = chatModelFactory.getAuxChatModel();
             var response = model.generate(UserMessage.from(prompt));
-            recordUsage(response, projectId, conversationId);
+            recordUsage(response, chatModelFactory.modelIdOf(model), projectId, conversationId);
             String summaryText = response.content().text();
 
             // 清理输出
@@ -145,7 +145,7 @@ public class ConversationSummarizer {
             ChatLanguageModel model = chatModelFactory.getAuxChatModel();
             var response = model.generate(UserMessage.from(String.format(QUICK_SUMMARY_PROMPT, content)));
             // 即时压缩的调用方（ContextCompressor）不带 project/conversation，只能按当前身份记账
-            recordUsage(response, null, null);
+            recordUsage(response, chatModelFactory.modelIdOf(model), null, null);
             String summary = cleanSummaryOutput(response.content().text());
             
             // 确保法律关键信息被保留
@@ -175,14 +175,14 @@ public class ConversationSummarizer {
      * 记账失败绝不影响摘要结果。
      */
     private void recordUsage(dev.langchain4j.model.output.Response<AiMessage> response,
-                            Long projectId, String conversationId) {
+                            String modelId, Long projectId, String conversationId) {
         if (response == null || response.tokenUsage() == null) {
             return;
         }
         try {
             tokenUsageService.recordUsage(projectId,
                     com.checkba.service.ai.PlatformAiUserScope.current(),
-                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
+                    modelId, response.tokenUsage(), conversationId);
         } catch (Exception e) {
             log.warn("摘要 token 记账失败（不影响摘要结果）: {}", LogSafe.why(e));
         }

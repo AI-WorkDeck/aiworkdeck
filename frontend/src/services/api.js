@@ -9,6 +9,7 @@
 import { getAuthHeaders, getSessionId, clearSession } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { t } from '@/i18n'
+import { requireCloudConsent } from '@/services/cloudAiConsent.js'
 import { accountRequiredError, isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
 import { createCloudConnectivity } from '@/utils/cloudConnectivity.js'
 import { withTransferProgress } from '@/utils/transferProgress.js'
@@ -591,6 +592,12 @@ export function fetchCompanyBasicInfo(payload) {
 export function requestChatSuggestion(conversationId, modelId, runId = null) {
   // Q24：带上刚结束那一轮的 runId，建议的费用算进这一轮
   return request({ url: '/api/ai/suggestions', method: 'POST', data: { conversationId, modelId, ...(runId ? { runId } : {}) }, timeout: 20000, logBody: false, accountPrompt: false });
+}
+
+/** The lawyer rejected, undid or rolled back AI changes: the local service voids the matter's earlier suggestions. No model call.
+ * scope: { conversationId } or, when no conversation is open, { projectId }. */
+export function withdrawChatSuggestions(scope) {
+  return request({ url: '/api/ai/suggestions/withdrawn', method: 'POST', data: scope, logBody: false, accountPrompt: false });
 }
 
 export function recordChatSuggestionFeedback(id, feedback) {
@@ -1585,7 +1592,7 @@ export function activateLicense(code) {
 // 当前站点与可选站点（双主站）。
 // 返回 { current, pinned, multiSite, sites: [{ id, displayName, baseUrl, accountPageUrl }] }
 // 平台 AI 跨境单独同意的就地征求（对话里的同意卡、启动时的征求框）。
-// GET → { required, consentAt, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
+// GET → { required, consentAt, shared（整台机器共用的那份，不是自己那份）, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
 export function getCrossBorderConsent() {
   return request({ url: '/api/ai/cross-border-consent', method: 'GET' })
 }
@@ -1593,7 +1600,7 @@ export function getCrossBorderConsent() {
 // 改完广播当前状态：设置页可能同时开着（在对话的同意卡里点了同意）
 async function changeCrossBorderConsent(method) {
   const res = await request({ url: '/api/ai/cross-border-consent', method })
-  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '')
+  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '', !!(res && (res.data || res).shared))
   return res
 }
 
@@ -5187,7 +5194,13 @@ export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
 }
 
-export function requestPluginIm(pluginId, projectId, action, params) {
+export async function requestPluginIm(pluginId, projectId, action, params) {
+  // 会话助理在云端用 AI：第一次叫它时先问（dev-board#2650）；人与人的消息不受影响
+  if (action === 'agentReply') {
+    const account = getCloudAccountGeneration()
+    await requireCloudConsent()
+    if (account !== getCloudAccountGeneration()) throw new Error(t('common.cloudAccessRefresh'))
+  }
   return request({
     url: `/api/plugins/${encodeURIComponent(pluginId)}/im`,
     method: 'POST', data: { projectId, action, params }, timeout: 120000

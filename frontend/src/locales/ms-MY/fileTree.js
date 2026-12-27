@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Sejarah Fail",
   "revealInFinder": "Tunjukkan dalam Finder",
   "revealInExplorer": "Tunjukkan dalam Explorer",
+  "revealInFileManager": "Tunjukkan dalam pengurus fail",
   "sendFile": "Hantar…",
   "addToAiChat": "Tambah ke sembang AI",
   "delete": "Padam",
