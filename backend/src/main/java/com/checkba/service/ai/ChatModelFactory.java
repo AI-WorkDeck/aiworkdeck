@@ -847,7 +847,9 @@ public class ChatModelFactory {
         }
         String model = switch (reviewer) {
             case 0 -> AllowedModels.KIMI_K3.getModelId();
-            case 1 -> AllowedModels.QWEN_3_8_MAX.getModelId();
+            // Qwen3.8 Max has no approved host on the international platform: every request was refused, and one
+            // failed review hides the suggestion (dev-board#2823)
+            case 1 -> intlPlatform() ? INTL_SECOND_REVIEWER : AllowedModels.QWEN_3_8_MAX.getModelId();
             default -> throw new IllegalArgumentException("Unknown automatic writing reviewer");
         };
         if (bailianWritingReview()) {
@@ -872,9 +874,12 @@ public class ChatModelFactory {
             return ownAiRouting.activeProvider().map(p -> ownAiRouting.automaticReviewModels().stream()
                     .map(p::modelDisplayName).toList()).orElse(java.util.List.of());
         }
-        return bailianWritingReview() ? java.util.List.of("Qwen3.8 Max", "Qwen3.8 Flash")
-                : java.util.List.of("Kimi K3", "Qwen3.8 Max");
+        if (bailianWritingReview()) return java.util.List.of("Qwen3.8 Max", "Qwen3.8 Flash");
+        return java.util.List.of("Kimi K3", intlPlatform() ? "Grok 4.3" : "Qwen3.8 Max");
     }
+
+    /** Second autocomplete reviewer on the international platform channel; {@code legal/PRIVACY.md} names it. */
+    private static final String INTL_SECOND_REVIEWER = "x-ai/grok-4.3";
 
     private boolean bailianWritingReview() {
         return usesProviderCatalog() && platformAiChannel.isBailian();
