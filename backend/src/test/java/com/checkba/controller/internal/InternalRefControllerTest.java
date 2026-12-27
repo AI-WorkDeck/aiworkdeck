@@ -293,6 +293,49 @@ class InternalRefControllerTest {
 
     // ==================== read ====================
 
+    /** dev-board#2801: what this door hands out goes to a model, so a marked file is neither listed nor read. */
+    @Test
+    void aFileKeptFromTheAiIsNeitherListedNorRead() throws Exception {
+        boundTo("acc-1", 7L);
+        Path awd = root.resolve("projects/3/.awd");
+        Files.createDirectories(awd);
+        Files.writeString(awd.resolve("tree.json"), "{\"version\":2,\"nodes\":[{\"uid\":\"u1\",\"isFolder\":false,"
+                + "\"isDeleted\":false,\"relPath\":\"青禾示例有限公司合同.txt\",\"aiBlocked\":true}]}", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("projects/3/青禾示例有限公司合同.txt"), "甲方：青禾示例有限公司", StandardCharsets.UTF_8);
+        seed(3L, "脱敏.txt", "甲方：【公司1】");
+        when(projects.getUserProjects(7L)).thenReturn(List.of(project(3L, "王某诉李某")));
+        when(members.hasReadPermission(3L, 7L)).thenReturn(true);
+        InternalRefController controller =
+                new InternalRefController(true, SECRET, bindings, projects, members, repo, extractor, fileAccess);
+        var rows = mock(com.checkba.repository.ProjectFileRepository.class);
+        controller.setManifests(new com.checkba.version.ProjectTreeManifestService(rows, repo,
+                new com.fasterxml.jackson.databind.ObjectMapper(), null, null));
+        MockMvc marked = MockMvcBuilders.standaloneSetup(controller).build();
+
+        // Only the pushed list carries the mark, then a row that was never set beside it: kept either way
+        var row = new com.checkba.model.entity.ProjectFile();
+        row.setId(1L);
+        row.setUid("u1");
+        for (var known : List.of(List.<com.checkba.model.entity.ProjectFile>of(), List.of(row))) {
+            when(rows.findByProjectId(3L)).thenReturn(known);
+            marked.perform(post("/api/internal/ref/list").header("X-Internal-Secret", SECRET)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"externalAccountId\":\"acc-1\"}"))
+                    .andExpect(jsonPath("$.entries.length()").value(1))
+                    .andExpect(jsonPath("$.entries[0].name").value("脱敏.txt"));
+            marked.perform(readOriginal()).andExpect(jsonPath("$.code").value(1))
+                    .andExpect(jsonPath("$.message").value(com.checkba.service.ProjectFileAccessService.aiBlockedNotice()))
+                    .andExpect(jsonPath("$.text").doesNotExist());
+        }
+        // A lawyer gave it back here: the row decides
+        row.setAiBlocked(false);
+        marked.perform(readOriginal()).andExpect(jsonPath("$.code").value(0));
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder readOriginal() {
+        return post("/api/internal/ref/read").header("X-Internal-Secret", SECRET).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"externalAccountId\":\"acc-1\",\"remoteProjectId\":3,\"path\":\"青禾示例有限公司合同.txt\"}");
+    }
+
     @Test
     void readsHeadBlobAsText() throws Exception {
         boundTo("acc-1", 7L);

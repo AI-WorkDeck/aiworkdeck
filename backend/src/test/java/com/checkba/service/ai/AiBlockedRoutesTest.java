@@ -387,6 +387,37 @@ class AiBlockedRoutesTest {
         assertEquals(tool.answer, registry.execute("tag_file", "{\"tagName\":\"x\"}", ctx).output());
     }
 
+    /** A subtask has its own model and rounds, but the same door for its tools. */
+    @Test void aSubtaskGetsTheSameAnswer() {
+        NamingTool tool = new NamingTool();
+        ToolRegistry registry = new ToolRegistry(List.of(tool), new PluginService(), new ClientCapabilityService());
+        registry.setProjectMembers(members);
+        registry.setAccessPolicy(new ToolAccessPolicy(members, files, access, users, new AdminAccessService()));
+        registry.init();
+        tool.answer = "已找到「" + original.getName() + "」";
+        var model = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        var seen = new java.util.ArrayList<String>();
+        when(model.generate(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.<dev.langchain4j.agent.tool.ToolSpecification>anyList()))
+                .thenAnswer(call -> {
+                    List<dev.langchain4j.data.message.ChatMessage> sent = call.getArgument(0);
+                    sent.stream().filter(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage)
+                            .forEach(m -> seen.add(((dev.langchain4j.data.message.ToolExecutionResultMessage) m).text()));
+                    return dev.langchain4j.model.output.Response.from(seen.isEmpty()
+                            ? dev.langchain4j.data.message.AiMessage.from(dev.langchain4j.agent.tool.ToolExecutionRequest.builder()
+                                    .id("1").name("tag_file").arguments("{\"tagName\":\"x\"}").build())
+                            : dev.langchain4j.data.message.AiMessage.from("完成"));
+                });
+        ChatModelFactory models = mock(ChatModelFactory.class);
+        when(models.getChatModel(any())).thenReturn(model);
+        AuxModelResolver aux = mock(AuxModelResolver.class);
+        when(aux.subAgentModelId(any())).thenReturn(AllowedModels.QWEN_3_7_FLASH.getModelId());
+        var result = new com.checkba.service.ai.subagent.SubAgentService(registry, models, new XmlToolCallParser(registry),
+                mock(SseEmitterService.class), new com.checkba.service.ai.subagent.SubAgentProperties(), aux, mock(TokenUsageService.class))
+                .dispatch("找合同", "名字", List.of("tag_file"), new ToolContext(MATTER, "conv-1", USER, "m"));
+        assertTrue(result.success(), result.error());
+        assertEquals(List.of("已找到「一份不给 AI 看的文件」"), seen);
+    }
+
     @Test void whatWasRememberedFromItIsNotHandedOut() {
         var entries = mock(MemoryEntryRepository.class);
         @SuppressWarnings("unchecked")

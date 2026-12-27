@@ -13,9 +13,11 @@ import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.quota.StageQuotaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -136,16 +138,28 @@ public class ProjectTreeManifestService {
         }
         for (String ref : refs) {
             TreeManifest manifest = readAtRef(projectId, ref);
-            if (manifest == null) continue;
+            if (manifest == null || manifest.nodes() == null) continue;
             for (TreeManifest.Node n : manifest.nodes()) {
                 ProjectFile f = n.uid() != null ? byUid.get(n.uid()) : byId.get(n.id());
-                // The row decides while there is one; a file deleted for good leaves only what the version noted
-                if (f == null ? Boolean.TRUE.equals(n.aiBlocked()) : !ProjectFileAccessService.canAiRead(f)) {
+                // The row decides once a lawyer has set it either way. A file deleted for good, or a row that was
+                // never set (a pushed version not applied here yet), leaves only what the version noted
+                if (f == null || f.getAiBlocked() == null ? Boolean.TRUE.equals(n.aiBlocked())
+                        : !ProjectFileAccessService.canAiRead(f)) {
                     paths.add(n.relPath() != null ? n.relPath() : repoRelative(projectId, n.filePath()));
                 }
             }
         }
         paths.remove(null);
+        return paths;
+    }
+
+    /** The paths a manifest from a linked remote repository keeps from the AI; there are no rows to ask there. */
+    public static Set<String> aiBlockedIn(byte[] manifest) throws IOException {
+        Set<String> paths = new HashSet<>();
+        if (manifest == null || manifest.length == 0) return paths;
+        for (JsonNode n : new ObjectMapper().readTree(manifest).path("nodes")) {
+            if (n.path("aiBlocked").asBoolean(false) && n.hasNonNull("relPath")) paths.add(n.get("relPath").asText());
+        }
         return paths;
     }
 
