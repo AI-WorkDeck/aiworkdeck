@@ -232,12 +232,16 @@ public class SensitiveService {
             else Files.writeString(dest, engine.apply(text), StandardCharsets.UTF_8);
             Map<String, Integer> counts = engine.counts();
             // 文件名与正文同一引擎、同一编号表，复敏时按同一份映射还原；统计只算正文。
-            String name = outputName(engine.apply(stem(sourceName, source)), LangText.of("（已脱敏）", " (Redacted)"), ext);
+            String stem = stem(sourceName, source);
+            var nameEdits = engine.edits(stem);
+            boolean neutral = engine.leavesPartOfAName(stem, nameEdits);
+            String name = outputName(neutral ? LangText.of("文件", "File") : SensitiveTextEngine.apply(stem, nameEdits), LangText.of("（已脱敏）", " (Redacted)"), ext);
             String kit = reversible && !engine.recovery().isEmpty() ? SensitiveRecoveryKit.encrypt(engine.recovery(), options.password()) : "";
             var messages = new ArrayList<>(warnings(ext));
             if (doc != null) messages.addAll(embeddedWarnings(doc));
             if (counts.isEmpty()) messages.add(LangText.of("未识别到敏感信息，本次没有替换任何内容。", "No sensitive items were detected; no content was replaced."));
             addNamesToCheck(engine, messages);
+            if (neutral) messages.add(LangText.of("原文件名里含有已隐去的名称或其简称，副本已改用中性的文件名。", "The original file name contained a hidden name or part of one, so the copy was given a neutral file name."));
             return new Result(dest.toString(), kit, counts, engine.suspects(), messages, name);
         } catch (Exception e) { Files.deleteIfExists(dest); throw e; }
     }
