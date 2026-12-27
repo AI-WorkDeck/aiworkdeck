@@ -128,6 +128,8 @@
 
 助理的设定与记忆只保存在你的电脑上；与该助理对话或它执行交办时，会作为上下文发给你选用的 AI 模型。
 
+AI 在案件里记住的习惯和事项，存在你的电脑上；项目在团队服务器上的，存在那台服务器上。对话时会发给你选用的 AI 模型。你让 AI 记住的个人习惯里如果写有该案件的名称或编号，会存进该案件的记忆，不进你的个人记忆，项目里除客户外的其他成员都能看到。其中多数可以在该案件的记忆页查看、修改和删除；少数没有对应的页面：旧版本从对话中自动整理的当事人、日期和法条引用，以及 AI 直接填写的项目名称、类型、相关公司、交易结构和金额。
+
 以上除案件库、明确开启的文件云端备份、手机日程和个人助理外，中转区里的文件都是「送达即删」：云端只做暂存，不做长期归档。
 
 **律所云端：客户管理（可选，默认关闭）。** 只有律所管理员在律所管理插件的「律所云端」设置中开启后才可用；未开启时，客户档案只保存在各自桌面端的本机台账。开启后，律师可主动把本人维护的客户档案上传到律所云端（插件云后端，按律所隔离；按账户名录核验同所成员身份），或直接在云端新建、修改。上传与保存的内容为：客户名称、统一社会信用代码、主体类型、所属行业、地址、备注、联系人（姓名、职务、电话、邮箱）、客户维护人与主办合伙人，以及客户与股东、实际控制人、供应商、配偶等主体之间的关系与持股比例。收案、收费、开票回款、往来记录和工作记录不会上传。同所可见范围：律所管理员、客户维护人和主办合伙人可看完整档案并修改；其他律师只看到客户名称、编号、维护人和主办合伙人。提交律所云端利冲协作时，会一并检索全所客户与关联主体；命中的关系链只写进被征询律师本人的摘要，其他律师承办案件的名称仍只给相关律师本人。管理员关闭开关后，云端客户读写与利冲检索随即停止。删除在应用内完成：管理员关闭开关时可勾选「同时删除云端客户数据」，也可随时单独删除本所在云端的全部客户数据；律师可从云端撤回自己维护的客户。删除即从云端数据库移除，不可恢复，不影响各律师本机的档案；未删除的档案在开关关闭期间保留在云端，但不再被读取或检索。
@@ -366,6 +368,8 @@ The personal assistant additionally requires file backup consent and explicit cl
 **Talking to assistants and viewing standing instructions from mobile (live relay, no cloud storage).** When you view your assistants and the status of standing instructions on your phone, or chat with an assistant, what you say, the assistant's answers, and the names, content, matter names, progress and spend of assistants and standing instructions, as well as the name of the file being worked on, are relayed live through our cloud between your phone and your computer that is currently online. The conversation is handled by your computer and saved on it; the cloud only relays it in memory and does not write it to a database, store it on disk, or record its content. When your computer is offline, your phone only shows that it is offline.
 
 An assistant's profile and memories are saved only on your computer. When you chat with that assistant, or it carries out a standing instruction, they are sent as context to the AI model you have chosen.
+
+The habits and matter details the AI remembers in a matter are stored on your computer; for projects on a team server, on that server. They are sent to the AI model you chose when you chat. If a personal habit you ask the AI to remember names the matter or its numbers, it is saved in that matter's memory instead of your personal memory, and the other members of the project, except clients, can see it. Most of them can be viewed, changed and deleted on the matter's memory page. A few items have no page: parties, dates and cited provisions that older versions collected from chats by themselves, and the project name, type, related companies, transaction structure and amount that the AI fills in directly.
 
 Apart from the case library, explicitly enabled cloud file backups, mobile calendar snapshots and personal assistant data, files in the relay area are deleted on delivery: the cloud only stages them and is not a long-term archive.
 
