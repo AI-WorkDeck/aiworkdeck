@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Datei nicht gefunden",
   "fileNotOnDisk": "Diese Datei ist nicht auf dem Datenträger",
   "revealFailed": "Kann nicht im Finder angezeigt werden",
+  "revealFailedExplorer": "Kann nicht im Explorer angezeigt werden",
+  "revealFailedFileManager": "Kann nicht im Dateimanager angezeigt werden",
   "shareFailed": "Diese Datei kann nicht gesendet werden",
   "shareUnsupported": "Senden wird auf diesem System nicht unterstützt",
   "shareClipboardHint": "Datei kopiert. Wechseln Sie zu WeChat, wählen Sie einen Chat aus und drücken Sie Strg+V zum Senden",
