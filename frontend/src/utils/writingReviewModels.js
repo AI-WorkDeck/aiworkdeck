@@ -4,7 +4,7 @@
 // 自动补全的两个审读模型由后端按实际通道给出（/api/ai/config 的 writingReviewModels）。
 // 面板的告知文案按它填 {reviewers}，不在前端写死：国内平台通道用的是 Qwen3.8 Max + Qwen3.8 Flash，
 // 写死的「Kimi K3」曾告诉国内用户上下文交给了一个根本不用的模型（patrol 20261202-2010）。
-// 配置到达前（或取不到时）列出两条通道可能用到的全部审读模型：宁可多告知，不能漏告知。
+// 配置到达前（或取不到时）列出各条通道可能用到的全部审读模型：宁可多告知，不能漏告知。
 
 let loaded = null
 
@@ -18,7 +18,7 @@ export async function loadWritingReviewModels(fetchConfig) {
 }
 
 export function writingReviewModels() {
-  return loaded || ['Kimi K3', 'Qwen3.8 Max', 'Qwen3.8 Flash']
+  return loaded || ['Kimi K3', 'Grok 4.3', 'Qwen3.8 Max', 'Qwen3.8 Flash']
 }
 
 export function writingReviewersText(locale) {

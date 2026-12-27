@@ -36,8 +36,7 @@ import java.util.concurrent.TimeUnit;
  * {@code platform.intl.price-list-refresh} on, the public list is read without a key, once a day, on the first request
  * that needs it. It is kept in memory only: a restart reads it again. While it cannot be read the last one read stays in
  * use, and before the first read the shipped copy. A model that is on neither goes out without a cap
- * (the default dictation model {@code xiaomi/mimo-v2.6-flash} and the autocomplete reviewer {@code qwen/qwen3.8-max}
- * are not on the shipped list).
+ * (the default dictation model {@code xiaomi/mimo-v2.6-flash} is not on the shipped list).
  *
  * <p>A cap can be out of date when a provider raises its price, so callers ask {@link #afterRefusal}
  * when a capped request is {@link #refusedForPrice}, except for models with a ceiling.

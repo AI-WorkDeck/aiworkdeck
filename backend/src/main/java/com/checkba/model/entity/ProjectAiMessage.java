@@ -79,6 +79,13 @@ public class ProjectAiMessage {
     private String reasoning;
 
     /**
+     * 这条回答里的违约金、利息金额在能读到的文件里没找到时，给律师看的那一句（dev-board#2810）。
+     * 只给人看：不属于正文，插入文档、导出、复制、存知识库都不带它，上下文组装也不许读本字段。可空。
+     */
+    @Column(columnDefinition = "TEXT")
+    private String amountNote;
+
+    /**
      * 关联的会话分组 ID（预留，便于以后做多会话）
      */
     @Column(length = 64)
@@ -186,6 +193,8 @@ public class ProjectAiMessage {
     public void setDisplayContent(String displayContent) { this.displayContent = displayContent; }
     public String getReasoning() { return reasoning; }
     public void setReasoning(String reasoning) { this.reasoning = reasoning; }
+    public String getAmountNote() { return amountNote; }
+    public void setAmountNote(String amountNote) { this.amountNote = amountNote; }
     public String getConversationScope() { return conversationScope; }
     public void setConversationScope(String conversationScope) { this.conversationScope = conversationScope; }
     public String getConversationId() { return conversationId; }

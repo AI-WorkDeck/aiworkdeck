@@ -213,7 +213,7 @@ import { locatePdfQuote } from '@/services/pdfLocate.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { isClientPortalBuild } from '@/utils/clientPortal.js'
-import { revealInFolderKey } from '@/utils/windowChrome.js'
+import { revealInFolderKey, revealFailedKey } from '@/utils/windowChrome.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { previewKindOf } from '@/utils/media/mediaTypes.js'
 import { shouldGrabMediaFocus } from '@/utils/media/mediaShortcuts.js'
@@ -1171,7 +1171,7 @@ export default {
           }
           await host.fs.showItemInFolder(r.data.path)
         } catch (e) {
-          uni.showToast({ title: errorText(e, this.$t('workbench.revealFailed')), icon: 'none' })
+          uni.showToast({ title: errorText(e, this.$t(revealFailedKey())), icon: 'none' })
         }
         return
       }
