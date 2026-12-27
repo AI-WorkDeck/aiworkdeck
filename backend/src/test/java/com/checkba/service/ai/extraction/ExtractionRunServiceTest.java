@@ -105,6 +105,7 @@ class ExtractionRunServiceTest {
     @Autowired UserRepository users;
     @Autowired TokenUsageRepository tokenUsages;
     @Autowired PlatformTransactionManager tx;
+    @Autowired javax.sql.DataSource dataSource;
 
     final Map<Long, ProjectFile> files = new HashMap<>();
     final Map<Long, String> texts = new ConcurrentHashMap<>();
@@ -1511,6 +1512,70 @@ class ExtractionRunServiceTest {
         Map<String, Object> penaltyAfterResume = cellsOf(table).get("98:penalty");
         assertEquals("人民币十万元", ((Map<?, ?>) penaltyAfterResume.get("value")).get("text"),
                 "Locked cell answer must not be overwritten on resume");
+    }
+
+    @Test
+    @DisplayName("升级来的库里列 id 字段是 VARCHAR(2048)：启动修复改成 TEXT 后，超长列 id 清单的运行与继续都能落库（dev-board#2908）")
+    void longColumnIdListsSaveOnAnUpgradedSchema() throws Exception {
+        // 0.96.0 建的库：两列都是 length = 2048；之后实体改成 TEXT，ddl-auto: update 不改已有列的类型
+        try (java.sql.Connection c = dataSource.getConnection(); java.sql.Statement st = c.createStatement()) {
+            st.execute("ALTER TABLE extraction_run ALTER COLUMN columns_json SET DATA TYPE VARCHAR(2048)");
+            st.execute("ALTER TABLE extraction_file ALTER COLUMN column_ids SET DATA TYPE VARCHAR(2048)");
+        }
+        ExtractionColumnTypeRepair repair = new ExtractionColumnTypeRepair(dataSource);
+        List<String> widened = repair.repair();
+
+        // 50 列 × 64 位 id：逗号连起来 3249 字，超过 2048
+        List<Map<String, Object>> cols = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < ExtractionColumn.MAX_COLUMNS; i++) {
+            String id = String.format("c%02d", i) + "x".repeat(61);
+            ids.add(id);
+            cols.add(col(id, "text", "问题 " + i + "？"));
+        }
+        String join = String.join(",", ids);
+        assertEquals(3249, join.length());
+
+        file(97, "long.docx", "第一条 本合同适用中国法律。\n");
+        String table = table();
+        java.util.Set<String> lockedKeys = new java.util.HashSet<>();
+        service.setTabularAuditHook(new com.checkba.service.tabular.TabularAuditHook() {
+            @Override
+            public java.util.Set<String> lockedCellKeys(String pluginId, Long projectId, String tableRef, java.util.Collection<Long> fileIds) {
+                return lockedKeys;
+            }
+
+            @Override
+            public void onCellsExtracted(ExtractionRun run, Long fileId, List<ExtractedCellEvent> events) {
+            }
+        });
+        CountDownLatch gateIn = new CountDownLatch(1);
+        CountDownLatch gateOut = new CountDownLatch(1);
+        readHook = id -> {
+            gateIn.countDown();
+            try { gateOut.await(10, TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        };
+        // ExtractionRunService.start 先存运行行（columns_json），再存文件行（column_ids）
+        String runId = start(table, List.of(97L), cols);
+        assertEquals(join, runs.findById(runId).orElseThrow().getColumnsJson());
+        assertEquals(join, runFiles.findByRunIdOrderByIdAsc(runId).get(0).getColumnIds());
+        assertTrue(gateIn.await(5, TimeUnit.SECONDS));
+        service.cancel(PLUGIN, PROJECT, runId);
+        readHook = null;
+        gateOut.countDown();
+        assertEquals("cancelled", awaitFinished(runId).get("status"));
+
+        // 继续时锁住一列：文件行的 column_ids 改写成剩下 49 列（3184 字）
+        lockedKeys.add("97:" + ids.get(0));
+        service.resume(PLUGIN, PROJECT, USER, runId);
+        // 假模型对 49 列都不作答，结局是 partial 还是 done 与本题无关；要的是继续时那次落库不报错
+        assertNotEquals("failed", awaitFinished(runId).get("status"));
+        String rest = String.join(",", ids.subList(1, ids.size()));
+        assertEquals(3184, rest.length());
+        assertEquals(rest, runFiles.findByRunIdOrderByIdAsc(runId).get(0).getColumnIds());
+
+        assertEquals(List.of("extraction_run.columns_json", "extraction_file.column_ids"), widened);
+        assertEquals(List.of(), repair.repair(), "already TEXT: the second pass changes nothing");
     }
 
     // ------------------------------------------------------------------ scripted model
