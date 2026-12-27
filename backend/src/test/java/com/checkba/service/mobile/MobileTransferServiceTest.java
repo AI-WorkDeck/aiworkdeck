@@ -608,6 +608,47 @@ class MobileTransferServiceTest {
     // ==================== 门铃：新命令行即刻叫 B 来取 ====================
 
     @Test
+    @DisplayName("同一投送请求重复到达：后到的那次不删先到那份的中转原件，接收端仍能取到")
+    void aDuplicatePushKeepsTheContentOfTheFirst() throws Exception {
+        when(billing.charge(any(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-dup"));
+        Project p = newProject(USER_A, "重复投送的项目");
+        byte[] content = "duplicate push".getBytes(StandardCharsets.UTF_8);
+        ProjectFile file = projectFileService.createFile(p.getId(), null, "dup.txt", "txt",
+                (long) content.length, null, null, USER_A);
+        storageFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(content));
+        String requestId = newRequestId();
+        var first = new java.util.concurrent.atomic.AtomicReference<MobileTransferRequest>();
+        var entered = new java.util.concurrent.atomic.AtomicBoolean();
+        // 后到的那次已经查过「没有这一行」、写好暂存；先到的那次在它建行之前提交
+        doAnswer(call -> {
+            Object stored = call.callRealMethod();
+            if (entered.compareAndSet(false, true)) {
+                Thread other = new Thread(() -> first.set(service.push(USER_A, "dev-b", "1", file.getId(), requestId)));
+                other.start();
+                other.join(30_000);
+            }
+            return stored;
+        }).when(blobStoreSpy).put(eq(USER_A), eq(requestId), any(), anyLong());
+
+        try {
+            MobileTransferRequest second = service.push(USER_A, "dev-b", "1", file.getId(), requestId);
+            assertEquals(first.get().getId(), second.getId());
+        } catch (RuntimeException conflict) {
+            // 撞约束后事务不能再读时报错也可以：客户端用同一编号重试即拿到先到的那一行
+            if (first.get() == null) throw conflict;
+        }
+
+        assertNotNull(first.get(), "先到的那次应已存好");
+        MobileTransferRequest row = transferRepository.findByUserIdAndRequestId(USER_A, requestId).orElseThrow();
+        assertEquals("STAGED", row.getStatus());
+        try (var in = service.content(USER_A, row.getId()).stream()) {
+            assertArrayEquals(content, in.readAllBytes());
+        }
+        assertEquals(row.getId(), service.push(USER_A, "dev-b", "1", file.getId(), requestId).getId());
+    }
+
+    @Test
     @DisplayName("LIST/PULL/PUSH 建行后各按一次门铃（kind=transfer）；按不响也不影响建行")
     void newCommandRowsNudgeTheTargetDesktop() {
         relayStore.touchDevice(USER_A, "dev-a");
