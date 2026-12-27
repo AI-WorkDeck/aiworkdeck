@@ -77,12 +77,13 @@ public class MeetingAutoInterviewService {
         this.settings = settings;
         this.messages = messages;
         this.drafter = (projectId, userId, system, user) -> {
-            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> models.getObject().getAuxChatModel()
-                    .generate(List.of(SystemMessage.from(system), UserMessage.from(user))));
+            var model = PlatformAiUserScope.call(userId, () -> models.getObject().getAuxChatModel());
+            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> model.generate(List.of(SystemMessage.from(system), UserMessage.from(user))));
             try {
                 TokenUsageService tokens = usage.getIfAvailable();
                 if (tokens != null && r.tokenUsage() != null)
-                    tokens.recordUsage(projectId, userId, models.getObject().auxModelIdInEffect(), r.tokenUsage(), null);
+                    tokens.recordUsage(projectId, userId,
+                            models.getObject().modelIdOf(model), r.tokenUsage(), null);
             } catch (Exception e) {
                 log.warn("auto interview usage record failed: {}", LogSafe.why(e));
             }

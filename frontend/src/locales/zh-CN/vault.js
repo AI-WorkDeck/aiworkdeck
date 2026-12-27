@@ -141,6 +141,7 @@ export default {
   obCostUnder: '预计消耗 AI 额度不超过 {amount}，按实际用量扣除。',
   obCostFree: '使用本地模型整理，不消耗 AI 额度。',
   obCostOwn: '用你自己的 AI 账户整理，费用由那一家收取，不扣 AI WorkDeck 余额。',
+  obCostUnknown: '暂时无法估算费用，按实际用量扣除。',
   obStart: '开始整理',
   obChooseAnother: '换一个文件夹',
   obNothingTitle: '未找到可整理的资料',

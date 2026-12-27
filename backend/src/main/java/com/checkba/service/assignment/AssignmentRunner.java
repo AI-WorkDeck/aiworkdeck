@@ -26,6 +26,9 @@ interface AssignmentRunner {
     /** 付费通道的同步预检；不过时抛 {@code AccountException}。 */
     void ensurePaidAccess(Long userId);
 
+    /** 没有跨境同意、交办指定的模型又可能离开内地：这次要改用的模型；不用换返回 null（dev-board#2650）。 */
+    default com.checkba.service.ai.PlatformModelCatalog.Model replacedModel(AssistantAssignment assignment) { return null; }
+
     /**
      * 新开一个 assignment 范围的隐藏对话，只签发、还不提交。引擎先把会话 id 落到运行行上再 {@link #start}：
      * 提交之后应用退出，重启时也知道这次可能已经计费（成本按「结算中」处理，不当成没花钱）。

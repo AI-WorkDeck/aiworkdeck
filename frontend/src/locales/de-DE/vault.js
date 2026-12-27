@@ -140,6 +140,7 @@ export default {
   obCostUnder: 'Geschätzte KI-Nutzung: unter {amount}, abgerechnet nach tatsächlichem Verbrauch.',
   obCostFree: 'Verwendet das KI-Modell auf diesem Computer; es werden keine KI-Guthaben verbraucht.',
   obCostOwn: 'Verwendet Ihr eigenes KI-Konto; dieser Anbieter rechnet mit Ihnen ab, Ihr AI WorkDeck-Guthaben wird nicht verwendet.',
+  obCostUnknown: 'Die Kosten lassen sich derzeit nicht schätzen; abgerechnet wird nach tatsächlichem Verbrauch.',
   obStart: 'Ordnen starten',
   obChooseAnother: 'Anderen Ordner wählen',
   obNothingTitle: 'In diesem Ordner gibt es nichts zu ordnen',

@@ -140,6 +140,7 @@ export default {
   obCostUnder: 'Uso estimado de IA: menos de {amount}, cobrado conforme o consumo real.',
   obCostFree: 'Usa o modelo de IA deste computador; nenhum crédito de IA é consumido.',
   obCostOwn: 'Usa a sua própria conta de IA; esse provedor faz a cobrança e seu saldo do AI WorkDeck não é usado.',
+  obCostUnknown: 'Não é possível estimar o custo no momento; a cobrança é feita conforme o consumo real.',
   obStart: 'Começar a organizar',
   obChooseAnother: 'Escolher outra pasta',
   obNothingTitle: 'Não há nada para organizar nesta pasta',

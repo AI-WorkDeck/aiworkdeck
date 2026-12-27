@@ -130,10 +130,10 @@ public class ContractReviewService {
                 String prompt = ContractReviewOutput.prompt(standard, text, mapper);
                 future = executor.submit(() -> PlatformAiUserScope.call(userId, () -> {
                     models.ensurePaidAccess(userId);
-                    Response<AiMessage> response = models.getAuxChatModel(Duration.ofSeconds(85))
-                            .generate(List.of(UserMessage.from(prompt)));
+                    var model = models.getAuxChatModel(Duration.ofSeconds(85));
+                    Response<AiMessage> response = model.generate(List.of(UserMessage.from(prompt)));
                     if (response != null && response.tokenUsage() != null)
-                        usage.recordUsage(projectId, userId, models.auxModelIdInEffect(), response.tokenUsage(), null);
+                        usage.recordUsage(projectId, userId, models.modelIdOf(model), response.tokenUsage(), null);
                     return response;
                 }));
                 Response<AiMessage> response = future.get(90, TimeUnit.SECONDS);
