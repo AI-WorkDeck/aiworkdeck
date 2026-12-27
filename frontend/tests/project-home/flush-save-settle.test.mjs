@@ -581,6 +581,18 @@ const cellCommit = (opts = {}) => {
 }
 const settleParams = guest => guest.params.filter(p => p.startsWith('get_doc_kind:')).map(p => JSON.parse(p.slice('get_doc_kind:'.length)))
 
+function attachEditorMainInput(vm) {
+  const main = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+  const start = main.indexOf('// Only real input resets the save idle window; toolbar reads and thumbnails do not.')
+  const end = main.indexOf('// Mouse button state for the host\'s autosave', start)
+  assert.ok(start >= 0 && end > start, 'extract the real editor-main interaction listener')
+  const listeners = {}
+  const document = { addEventListener: (type, fn) => { listeners[type] = fn } }
+  const hostTransport = { send: msg => vm.__emit(msg) }
+  new Function('document', 'hostTransport', 'Date', main.slice(start, end))(document, hostTransport, { now: () => 1000 })
+  return listeners
+}
+
 test('2825: Cmd+S on a clean sheet with a cell being typed in commits it and saves; the bar says saved', async () => {
   const guest = cellCommit()
   const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
@@ -950,9 +962,10 @@ test('2825 merge fix: user-input inside the sub-60ms report window is not saved 
     const saving = final ? vm.flushSave({ final: true }) : vm.retrySave({ commitCell: true })
     await started
     vm.__emit({ type: 'user-input' })
+    if (!final) guest.emit({ type: 'cell-edit', editing: true })
     await new Promise(r => setTimeout(r, 20))
     assert.equal(vm.dirty, false)
-    assert.equal(!!vm._calcCellEditLive, false, 'no cell-edit or input-committed report has arrived yet')
+    assert.equal(!!vm._calcCellEditLive, !final, final ? 'no cell-edit or input-committed report has arrived yet' : 'a real cell edit is now open')
     releaseUpload()
     assert.equal(await saving, !final, final ? 'close stays pending' : 'the completed upload keeps its ordinary return contract')
     assert.equal(vm.calcCellEditing, true)
@@ -978,9 +991,10 @@ test('2825 merge fix: autosave does not show saved inside the sub-60ms report wi
   const saving = vm.autoSave()
   await started
   vm.__emit({ type: 'user-input' })
+  guest.emit({ type: 'cell-edit', editing: true })
   await new Promise(r => setTimeout(r, 20))
   assert.equal(vm.dirty, false)
-  assert.equal(!!vm._calcCellEditLive, false)
+  assert.equal(!!vm._calcCellEditLive, true)
   releaseUpload()
   await saving
   assert.equal(vm.calcCellEditing, true)
@@ -1061,4 +1075,228 @@ test('2825 review: a first, still-open cell edit is not hidden by the quiet save
   })
   assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
   assert.equal(vm.saveBarQuiet, false)
+})
+
+for (const eventType of ['wheel', 'pointerdown', 'keydown']) {
+  test(`2825 r4: autosave upload ${eventType} without cell-edit does not stick the cell-editing hint`, async () => {
+    const guest = cellCommit()
+    guest.typing = false
+    let uploadStarted
+    let releaseUpload
+    const started = new Promise(r => { uploadStarted = r })
+    const released = new Promise(r => { releaseUpload = r })
+    const vm = makeVm(guest, {
+      docKind: 'calc',
+      dirty: true,
+      _dirtySince: Date.now() - 20000,
+      savedThisSession: true,
+      uploadBytes: async () => { uploadStarted(); await released },
+    })
+    const listeners = attachEditorMainInput(vm)
+    const saving = vm.autoSave()
+    await started
+    listeners[eventType]({ isTrusted: true })
+    await new Promise(r => setTimeout(r, 20))
+    releaseUpload()
+    await saving
+    assert.equal(!!vm._calcCellEditLive, false)
+    assert.equal(vm.calcCellEditing, false)
+    assert.notEqual(vm.saveStateText, 'editor.status.calcCellEditing')
+    vm.__emit({ type: 'selection' })
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(vm.calcCellEditing, false)
+    if (vm.dirty) {
+      vm._dirtySince = Date.now() - 20000
+      await vm.autoSave()
+    }
+    assert.equal(vm.calcCellEditing, false)
+    assert.equal(vm.saveStateText, 'editor.status.saved')
+  })
+}
+
+test('2825 r4: Cmd+S upload wheel without cell-edit does not stick the cell-editing hint', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  let uploadStarted
+  let releaseUpload
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    dirty: true,
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+  })
+  const listeners = attachEditorMainInput(vm)
+  const saving = vm.retrySave({ commitCell: true })
+  await started
+  listeners.wheel({ isTrusted: true })
+  await new Promise(r => setTimeout(r, 20))
+  releaseUpload()
+  assert.equal(await saving, true)
+  assert.equal(!!vm._calcCellEditLive, false)
+  assert.equal(vm.calcCellEditing, false)
+  assert.notEqual(vm.saveStateText, 'editor.status.calcCellEditing')
+  if (vm.dirty) {
+    vm._dirtySince = Date.now() - 20000
+    await vm.autoSave()
+  }
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('2825 r4: autosave upload with a real cell edit stays unsaved and saves after Enter', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  let uploadStarted
+  let releaseUpload
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    dirty: true,
+    _dirtySince: Date.now() - 20000,
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+  })
+  const saving = vm.autoSave()
+  await started
+  guest.typing = true
+  vm.__emit({ type: 'user-input' })
+  guest.emit({ type: 'cell-edit', editing: true })
+  await new Promise(r => setTimeout(r, 20))
+  releaseUpload()
+  await saving
+  assert.equal(vm.calcCellEditing, true)
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  guest.typing = false
+  guest.emit({ type: 'cell-edit', editing: false })
+  guest.emit({ type: 'modified' })
+  await new Promise(r => setTimeout(r, 20))
+  vm._dirtySince = Date.now() - 20000
+  await vm.autoSave()
+  assert.equal(guest.exports, 2)
+  assert.equal(vm.dirty, false)
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('2825 r4: autosave upload with delayed cell-edit stays unsaved and saves after Enter', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  let uploadStarted
+  let releaseUpload
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    dirty: true,
+    _dirtySince: Date.now() - 20000,
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+  })
+  const listeners = attachEditorMainInput(vm)
+  const saving = vm.autoSave()
+  await started
+  listeners.keydown({ isTrusted: true })
+  await new Promise(r => setTimeout(r, 20))
+  releaseUpload()
+  await saving
+  assert.equal(vm.dirty, true, 'keyboard input arrived during the upload, before its cell-edit report')
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  guest.typing = true
+  guest.emit({ type: 'cell-edit', editing: true })
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(vm.calcCellEditing, true)
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  guest.typing = false
+  guest.emit({ type: 'cell-edit', editing: false })
+  guest.emit({ type: 'modified' })
+  await new Promise(r => setTimeout(r, 20))
+  vm._dirtySince = Date.now() - 20000
+  await vm.autoSave()
+  assert.equal(guest.exports, 2)
+  assert.equal(vm.dirty, false)
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('2825 r4: Cmd+S upload with delayed cell-edit stays unsaved and saves after Enter', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  let uploadStarted
+  let releaseUpload
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    dirty: true,
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+  })
+  const saving = vm.retrySave({ commitCell: true })
+  await started
+  vm.__emit({ type: 'user-input' })
+  await new Promise(r => setTimeout(r, 20))
+  releaseUpload()
+  assert.equal(await saving, true)
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  guest.typing = true
+  guest.emit({ type: 'cell-edit', editing: true })
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(vm.calcCellEditing, true)
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  guest.typing = false
+  guest.emit({ type: 'cell-edit', editing: false })
+  guest.emit({ type: 'modified' })
+  await new Promise(r => setTimeout(r, 20))
+  vm._dirtySince = Date.now() - 20000
+  await vm.autoSave()
+  assert.equal(guest.exports, 2)
+  assert.equal(vm.dirty, false)
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('2825 r4: Enter during a dirty final pending upload restores autosave after Keep Editing', async () => {
+  const guest = cellCommit({ commitFails: true })
+  let uploadStarted
+  let releaseUpload
+  let scheduled = 0
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+    scheduleAutoSave: () => { if (!vm._flushPromise) scheduled++ },
+  })
+  Object.defineProperty(vm, 'isError', { get: () => vm.statusKey.endsWith('Failed') })
+  vm.__emit({ type: 'cell-edit', editing: true })
+  vm.__emit({ type: 'input-committed' })
+  await new Promise(r => setTimeout(r, 20))
+  scheduled = 0
+  const src = readFileSync(new URL('../../src/pages/project-overview/fileOpenTabs.js', import.meta.url), 'utf8')
+    .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace('export const fileOpenTabsMethods = {', 'return {')
+  const modals = []
+  const methods = new Function(...Object.keys(barriers), 'uni', 'activityTracker', src)(...Object.values(barriers),
+    { showModal: o => { modals.push(o); o.success({ confirm: false }) }, showToast() {} }, { stopActivity() {} })
+  const host = { leftFiles: [{ id: 7 }], rightFiles: [], activeFileIdLeft: 7, pdfKeepAliveKeys: [], _libreRefs: { 'left:7': vm },
+    useLibreEditor: () => true, isBrowserTab: () => false, $t: k => k, lastActiveIdsByMode: { left: {} }, saveActiveIdsByMode() {} }
+  host.evictPdfKeepAlive = methods.evictPdfKeepAlive.bind(host)
+  const closing = methods.closeFile.call(host, 7, 'left')
+  await started
+  guest.typing = false
+  guest.emit({ type: 'cell-edit', editing: false })
+  guest.emit({ type: 'modified' })
+  await new Promise(r => setTimeout(r, 20))
+  releaseUpload()
+  await closing
+  assert.equal(host.leftFiles.length, 1)
+  assert.equal(modals.length, 1, 'Keep Editing still asks before discard')
+  assert.equal(vm.dirty, true)
+  assert.equal(!!vm._calcCellEditLive, false)
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm.latestUnsaved, true)
+  assert.equal(scheduled, 1, 'the committed cell gets an autosave after the final flush settles')
 })
