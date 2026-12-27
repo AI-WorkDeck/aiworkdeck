@@ -1104,7 +1104,7 @@ import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
-import { stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
+import { dropChatDraft, stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
 import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
@@ -1171,6 +1171,7 @@ import {
   beginChatSubmission,
   failChatSubmission,
   receiptChatSubmission,
+  sameChatDraft,
   shouldClearChatDraft,
   submitChatAttempt,
 } from '@/composables/chatSubmissionState.mjs'
@@ -3376,9 +3377,63 @@ export default {
 
     // 同意卡点了「同意并继续」：用户的意图就是「接着问刚才那句」，走重新生成同一条链路
     // （截断 + 存档 + 原样重发），只是不再弹确认框——确认刚刚已经做过了
+    // 重发开始前同意卡一直在：连点两下只走一次
+    let consentRetrying = false
     const retryAfterConsent = async (assistantIndex) => {
-      openRegenerateDialog(assistantIndex)
-      if (rollbackResend.value) await confirmRollback()
+      if (consentRetrying) return
+      consentRetrying = true
+      try {
+        openRegenerateDialog(assistantIndex)
+        if (rollbackResend.value) await confirmRollback()
+      } finally {
+        consentRetrying = false
+      }
+    }
+
+    // 被同意卡拦下、还没发出去的那条提问：{ requestId, text, stashed, canned, editorHtml, fileIds, imageKeys, files, images, fileList }。
+    // 不回填输入框，但用户没点同意就离开这段对话时，字要还给他。
+    let blockedDraft = null
+    /** 这次发的是现成的一句（示例、开场句），不是用户自己写的 */
+    let sendingCanned = false
+    /** 输入框里有没有字（「@文件」标签不算） */
+    const composerHasWords = () => {
+      if (!richInput.value) return false
+      const words = richInput.value.cloneNode(true)
+      words.querySelectorAll('[data-file-id]').forEach((el) => el.remove())
+      return !!words.textContent.trim()
+    }
+    /** 只剩在同意卡那里的、用户自己写的字；输入框里有别的字、那条已经撤下、或是现成的示例句，都给空 */
+    const blockedWords = () => (blockedDraft && !blockedDraft.canned && !composerHasWords()
+      && bubbles.value.some((b) => b.clientRequestId === blockedDraft.requestId) ? blockedDraft.text : '')
+    const giveBackBlockedWords = async (words) => {
+      blockedDraft = null
+      if (!words) return
+      await nextTick() // 空状态与有对话时是两个输入框
+      if (!composerHasWords()) applyRecall(words)
+    }
+    /** 同意之后那条提问的下落：收下了就清掉还原样留着的草稿，用户后来写的字、加的附件不动；没收下就继续留着 */
+    const settleBlockedDraft = async (held, receipt, conversationId) => {
+      if (!receiptChatSubmission(submissionTracker, { clientRequestId: held.requestId }, receipt)) {
+        held.requestId = bubbles.value.filter((b) => b.role === 'USER').at(-1)?.clientRequestId || held.requestId
+        return
+      }
+      if (blockedDraft === held) blockedDraft = null
+      if (typeof sessionStorage !== 'undefined') dropChatDraft(draftStorage, held.stashed)
+      if (currentConversationId.value !== conversationId) return
+      const unchanged = sameChatDraft(held, {
+        editorHtml: richInput.value ? richInput.value.innerHTML : '',
+        fileIds: contextFiles.value.map((file) => file.id),
+        imageKeys: pastedImages.value.map((image, index) => image.path || `image-${index}`),
+      })
+      if (!unchanged && composerHasWords()) return
+      if (unchanged) {
+        inputPrompt.value = ''
+        closeMention()
+        disarmEsc()
+        historyRecall.value = { index: -1, text: '' }
+      }
+      pastedImages.value = pastedImages.value.filter((image) => !held.images.includes(image))
+      if (unchanged) await restoreCarriedTags(held.files, { clearText: true })
     }
 
     const cancelRollback = () => {
@@ -3401,6 +3456,7 @@ export default {
       // prompt 取 content（模型当初读到的那份），displayText 取 displayContent，
       // 契约 D 的两条通道各归各位。
       const source = bubbles.value[targetIndex] || null
+      const held = resend && source && blockedDraft?.requestId === source.clientRequestId ? blockedDraft : null
       const resendPrompt = resend && source ? (source.content || '') : ''
       const resendDisplay = resend && source ? (source.displayContent || '') : ''
       // 那一轮带过的材料（dev-board#793 K14 ④）。两条路都要它：
@@ -3452,7 +3508,9 @@ export default {
         //    （空状态的欢迎输入框、有对话时的底部输入框）。回退到第一条时 bubbles 变空、
         //    两者互换，紧接着同步写 innerHTML 只会写进马上被销毁的那一个——
         //    表现是「回退了，但输入框是空的，原文没了」。
-        await nextTick()
+        //    重新生成反过来**不能等**：等了，第一条提问的重发就会经过一次空状态，
+        //    底部输入框被换掉，用户刚打的字跟着没了。
+        if (!resend) await nextTick()
         if (!resend && richInput.value && content) {
           richInput.value.innerHTML = escapeHtml(content)
           inputPrompt.value = content
@@ -3475,7 +3533,8 @@ export default {
         //    （displayContent 优先，回填输入框用），而重发要给模型的是它当初读到的那份
         //    （契约 D）。点计划审批卡产生的那类消息两者差一整篇修订稿。
         if (resend && resendPrompt) {
-          await sendMessage({
+          const conversationId = currentConversationId.value
+          const receipt = await sendMessage({
             prompt: resendPrompt,
             decisionAssistEnabled: resendDecisionAssist,
             decisionAssistOwner: resendDecisionAssistOwner,
@@ -3487,8 +3546,18 @@ export default {
             modelId: currentModelId.value,
             mode: currentModeId.value,
             skillIds: currentSkillIds(),
-            activeContext: resendActiveContext
+            activeContext: resendActiveContext,
+            // 被同意卡拦下的那条原样重发（粘贴的图只在 held.fileList 里），可能再被拦一次：附件记录要跟着新气泡走。
+            // 服务端明说没收，请求号就沿用，与输入框重发失败草稿同一口径
+            ...(held ? {
+              fileList: held.fileList,
+              contentHtml: source.contentHtml,
+              clientRequestId: source.sendRejected ? held.requestId : '',
+              _userImages: source.images,
+              _userContextFiles: held.files,
+            } : {})
           })
+          if (held) await settleBlockedDraft(held, receipt, conversationId)
           scrollToBottom()
         }
       } catch (err) {
@@ -3526,12 +3595,14 @@ export default {
 
     const startNewChat = () => {
       dropComponentPending()
+      const unsent = blockedWords()
       // New conversation detaches this panel from the old SSE. The server run keeps working
       // and remains visible from history; Stop is the explicit cancellation action.
       setConversationId(null)  // This now triggers resetSSE internally
       clearBubbles()           // Use composable method
       selectedSkillIds.value = [] // 手动选的技能属于这一段对话，新会话从干净状态开始
       clearAttachmentDraft()   // 附件跨轮保留只在同一段对话里成立
+      giveBackBlockedWords(unsent)
       emit('new-chat')
     }
 
@@ -3539,6 +3610,8 @@ export default {
       const taskMessage = pendingTaskMessage.value
       pendingTaskMessage.value = null
       dropComponentPending()
+      const canned = sendingCanned
+      sendingCanned = false
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
       // 兜住空态输入框等旁路（后端对镜像会话追加也会拒，这是省一次报错）
       if (props.externalReadOnly) return
@@ -3817,6 +3890,22 @@ export default {
         // although the draft was "kept": put the question back where the lawyer can see it.
         // 任务卡的指令不回填输入框：卡片自己回来报错
         if (taskMessage) return false
+        // 被同意卡拦下不是发送失败：不提示、不回填，卡片就在那条回答里；点了同意原样重发
+        if (bubbles.value.some((b) => b.originClientRequestId === attempt.clientRequestId && b.consentRequired)) {
+          const boxText = richInput.value ? (richInput.value.innerText || '').trim() : ''
+          const untouched = !!boxText && richInput.value.innerHTML === editorHtml
+          blockedDraft = {
+            requestId: attempt.clientRequestId, canned,
+            text: untouched ? boxText : (displayText || prompt),
+            stashed: canned ? '' : (boxText || displayText || prompt),
+            editorHtml, fileIds: attempt.fileIds, imageKeys: attempt.imageKeys,
+            files: contextFilesToShow, images: pastedBatch, fileList: fileListToSend,
+          }
+          keepUnsentDraftAcrossReload(blockedDraft.stashed)
+          // 第一条提问发出时输入框整块换过：附件标签照正常发送那样挂回去
+          if (!boxText) await restoreCarriedTags(contextFilesToShow, { clearText: false })
+          return
+        }
         const visibleText = richInput.value ? (richInput.value.innerText || '').trim() : ''
         const refusedText = visibleText || displayText || prompt
         if (!visibleText && refusedText) { await nextTick(); applyRecall(refusedText) }
@@ -3825,6 +3914,7 @@ export default {
         return
       }
       keepUnsentDraftAcrossReload('')
+      if (blockedDraft?.requestId === attempt.clientRequestId) blockedDraft = null
 
       chatSuggestions.received(suggestionSnapshot, attempt.clientRequestId)
 
@@ -4211,11 +4301,13 @@ export default {
        dropComponentPending()
        const page = Array.isArray(loaded) ? { messages: loaded, hasMore: false, nextBefore: null } : (loaded || {})
        const loadedMsgs = page.messages || []
+       const unsent = blockedWords()
        console.log('[ChatInterface] Loading history...', loadedMsgs.length)
        setConversationId(conversationId)  // This triggers resetSSE internally
        clearBubbles()  // Clear existing using composable method
        selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
        clearAttachmentDraft()      // 同理：上一段对话挂着的材料不该跟进这一段
+       giveBackBlockedWords(unsent)
        historyHasMore.value = !!page.hasMore
        historyBefore.value = page.nextBefore ?? null
        historyLoadingOlder.value = false
@@ -4743,7 +4835,7 @@ export default {
     }
     onBeforeUnmount(() => {
       if (!props.carryDraftOnLeave || typeof sessionStorage === 'undefined') return
-      stashChatDraft(draftStorage, richInput.value ? richInput.value.innerText : '')
+      stashChatDraft(draftStorage, blockedWords() || (richInput.value ? richInput.value.innerText : ''))
     })
     onMounted(() => {
       if (typeof sessionStorage === 'undefined' || props.assistantMode) return
@@ -5537,7 +5629,7 @@ export default {
       if (!prompt) return
       inputPrompt.value = prompt
       if (richInput.value) richInput.value.textContent = prompt
-      nextTick(() => handleSubmit())
+      nextTick(() => { sendingCanned = true; handleSubmit() })
     }
 
     // 外部面板（如股东大会核查）注入预设 prompt：强制 AGENT 模式发送
@@ -5771,6 +5863,8 @@ export default {
       uploadLocalFilesAndAddContext,
       handleReviewSubmit, handleReviewState,
       focusComposer,
+      // 还没发出去的字：输入框里的，或停在同意卡那里的
+      unsentText: () => blockedWords() || (richInput.value ? String(richInput.value.innerText || '').trim() : ''),
       addContextNotice: (notice, conversationId) => {
         if (!conversationId || conversationId === currentConversationId.value) addContextNotice(notice)
       },
