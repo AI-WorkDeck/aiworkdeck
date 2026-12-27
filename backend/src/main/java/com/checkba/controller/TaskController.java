@@ -3,6 +3,7 @@
 
 package com.checkba.controller;
 
+import com.checkba.exception.ProjectWriteForbiddenException;
 import com.checkba.model.entity.ProjectTask;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
@@ -55,7 +56,7 @@ public class TaskController {
         if (projectId == null
                 || !projectMemberService.hasWritePermission(projectId, userId)
                 || projectMemberService.isClient(projectId, userId)) {
-            throw new IllegalArgumentException(LangText.of("无权修改该项目", "You don't have permission to modify this project"));
+            throw new ProjectWriteForbiddenException();
         }
         return userId;
     }

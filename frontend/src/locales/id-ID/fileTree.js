@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "Dipindahkan ke direktori root",
   "importSuccessCount": "{count} item diimpor",
   "importPartialResult": "{success} berhasil, {fail} gagal",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "Total {count} file tidak diimpor",
   "importFileFailedRetry": "Gagal mengimpor file, silakan coba lagi",
   "importFailed": "Impor gagal",
   "importDropUnreadable": "Sumber tidak menyediakan file yang dapat dibaca. Simpan ke komputer Anda, lalu seret dari foldernya.",

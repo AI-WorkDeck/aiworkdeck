@@ -32,7 +32,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -116,6 +120,21 @@ class ContextAssemblerServiceTest {
         assertTrue(userHistory.contains("list_attached_files(messageId=71, afterId=0)"), userHistory);
         assertFalse(userHistory.contains("list_attached_files(messageId=73"), userHistory);
         assertTrue(userHistory.contains("参考短讯，为活动写稿"));
+    }
+
+    /** 程序写在回答里的「没有存进记忆」，下一轮给模型看的是一行说明，不是它自己说过的话（dev-board#2791）。 */
+    @Test
+    void theNotSavedSentenceIsReplayedAsANoteFromTheApp() {
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "帮我记一下，客户只接受邮件", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT",
+                        com.checkba.service.assistant.RememberForm.notSaved() + "\n\n<final>好的，都用邮件。</final>", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(73L, "USER", "起草催告函", 0L)));
+        String replayed = assembler.assemble("conv-1", "run-1", "起草催告函", null, null, null, null, "88", AgentMode.AGENT, 1L, null).stream()
+                .filter(m -> m instanceof dev.langchain4j.data.message.AiMessage)
+                .map(m -> ((dev.langchain4j.data.message.AiMessage) m).text()).collect(java.util.stream.Collectors.joining("\n"));
+        assertFalse(replayed.contains("这条没有存进记忆"), replayed);
+        assertTrue(replayed.contains("[Added by the app, not your words") && replayed.contains("好的，都用邮件。"), replayed);
     }
 
     /**
@@ -429,6 +448,19 @@ class ContextAssemblerServiceTest {
 
         assertTrue(systemText.contains("合作框架协议.docx"), "正文读不到也应保留文档名");
         assertTrue(systemText.contains("已在编辑器中打开"), "正文读不到也应声明该文档已打开");
+    }
+
+    @Test
+    @DisplayName("本轮读到的当前文档记一份给建议语核对名字；没有当前文档就清掉（dev-board#2821）")
+    void theOpenDocumentIsRememberedForTheTurn() {
+        var runs = mock(AgentRunStateService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "agentRunStateService", runs);
+        when(legalTools.read_document("123")).thenReturn("第一条 合作范围……");
+        assembleSystemText(activeDoc());
+        verify(runs).noteTurnDocument(any(), eq("合作框架协议.docx"), eq("第一条 合作范围……"));
+        clearInvocations(runs);
+        assembleSystemText(null);
+        verify(runs).noteTurnDocument(any(), isNull(), isNull());
     }
 
     // 工具返回的错误/警告文案不是正文（dev-board#779 K8，审查发现 E-3）。
@@ -1739,6 +1771,48 @@ class ContextAssemblerServiceTest {
         when(messageService.conversationScopeOf("conv-1")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
         String run = ((SystemMessage) assembler.assemble("conv-1", "run-1", "1月8日前核查证据", null, null, null, null, "88", AgentMode.ASK, 1L, null).get(0)).text();
         assertFalse(run.contains("用户问到的日期："));
+    }
+
+    @Test
+    @DisplayName("#2844 接下来一周 = 今天起七天、下周 = 周一至周日：对话与交办运行拿到同一段，按用户时区算今天")
+    void theComingWeekIsTheSameInChatAndInStandingTasks() {
+        com.checkba.model.entity.AssistantAssignment task = new com.checkba.model.entity.AssistantAssignment();
+        task.setTitle("未来七天的期限");
+        task.setInstruction("列出未来七天要盯的日期");
+        task.setTriggerType(com.checkba.model.entity.AssistantAssignment.SCHEDULE);
+        task.setFrequency("DAILY");
+        task.setTimeOfDay("09:00");
+        String[][] cases = {
+                // 时刻（UTC）, 站点, 接下来一周（中 / 英）, 下周（中 / 英）, 今天是周五至周日
+                {"2026-12-23T04:00:00Z", "cn", "2026-12-23（周三）至2026-12-29（周二）", "2026-12-23 (Wed) to 2026-12-29 (Tue)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", ""},
+                {"2026-12-25T04:00:00Z", "cn", "2026-12-25（周五）至2026-12-31（周四）", "2026-12-25 (Fri) to 2026-12-31 (Thu)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                {"2026-12-26T04:00:00Z", "cn", "2026-12-26（周六）至2027-01-01（周五）", "2026-12-26 (Sat) to 2027-01-01 (Fri)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                {"2026-12-27T04:00:00Z", "cn", "2026-12-27（周日）至2027-01-02（周六）", "2026-12-27 (Sun) to 2027-01-02 (Sat)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                // 同一时刻：UTC 还是周日，上海已是周一 —— 两段日子都不同
+                {"2026-12-27T17:30:00Z", "cn", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "2027-01-04（周一）至2027-01-10（周日）", "2027-01-04 (Mon) to 2027-01-10 (Sun)", ""},
+                {"2026-12-27T17:30:00Z", "intl", "2026-12-27（周日）至2027-01-02（周六）", "2026-12-27 (Sun) to 2027-01-02 (Sat)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"}};
+        for (boolean standingTask : new boolean[] {false, true}) {
+            when(messageService.conversationScopeOf("conv-1")).thenReturn(standingTask ? ConversationIssuanceService.ASSIGNMENT_SCOPE : null);
+            for (boolean english : new boolean[] {false, true}) {
+                when(appLanguageService.isEnglish()).thenReturn(english);
+                for (String[] c : cases) {
+                    assembler.setUserClockForTest(new com.checkba.service.UserClock(false, c[1],
+                            java.time.Clock.fixed(java.time.Instant.parse(c[0]), java.time.ZoneOffset.UTC)));
+                    String asked = standingTask
+                            ? com.checkba.service.assignment.AssignmentPrompt.build(task, null, "2026-12-26 09:00", List.of())
+                            : english ? "What dates do I need to watch over the next week?" : "接下来一周，我有哪些要盯的日期？";
+                    String prompt = ((SystemMessage) assembler.assemble("conv-1", "run-1", asked, null, null, null, null, "88",
+                            standingTask ? AgentMode.ASK : AgentMode.AGENT, 1L, null).get(0)).text();
+                    String dates = prompt.substring(prompt.indexOf(ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR));
+                    String where = standingTask + " " + english + " " + c[0] + " " + c[1] + "\n" + dates;
+                    assertTrue(dates.contains(english ? "means seven days starting today: " + c[3] + "." : "指今天起的七天：" + c[2] + "；"), where);
+                    assertTrue(dates.contains(english ? "; next week " + c[5] + "." : "；下周 " + c[4] + "。"), where);
+                    assertTrue(dates.contains(english ? "State the dates of the range you used in the answer." : "回答里写明所用的起止日期。"), where);
+                    assertEquals(!c[6].isEmpty(), dates.contains(english ? "also name every item due from today, 2026-12-2"
+                            : "到期的，每一项都另用一句话点出，没有就不提。"), where);
+                }
+            }
+        }
     }
 
     @Test

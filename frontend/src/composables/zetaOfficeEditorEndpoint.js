@@ -31,6 +31,7 @@
 import { bootZetaOffice } from './zetaOfficeBoot.js'
 import { createLibreOfficeExecutor } from './libreofficeExecutorClient.js'
 import { serveExecutor } from './zetaOfficeRelay.js'
+import { withdrawsChanges } from '../utils/aiChangesWithdrawn.js'
 
 /**
  * Boot ZetaOffice in `canvas` and serve its executor to the host over `transport`.
@@ -55,6 +56,15 @@ export async function startEditorEndpoint(opts = {}) {
 
   const executor = createLibreOfficeExecutor({ onError: onLog })
   executor.connect(port)
+  // Every command passes here: the host's (toolbar, review panel, AI) and this page's own (Cmd/Ctrl+Z, balloons).
+  const execute = executor.executeCommand
+  executor.executeCommand = async (action, params, callOpts) => {
+    const result = await execute(action, params, callOpts)
+    if (withdrawsChanges(action, params, result)) {
+      try { transport.send({ __lo: 'lo-relay', type: 'changes-withdrawn' }) } catch (e) { /* ignore */ }
+    }
+    return result
+  }
 
   const served = serveExecutor({ executor, send: transport.send, subscribe: transport.subscribe })
 

@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "stream_flush mislukt",
   "docStreamReasonBlocked": "de inhoud kon niet naar het document worden geschreven",
   "docStreamReasonNoBody": "het model heeft geen documenttekst gegenereerd",
+  "docStreamReasonNoTracking": "in dit document kunnen geen wijzigingen worden bijgehouden, dus er is niets geschreven",
   "docStreamReasonNothingReceived": "het document heeft geen inhoud ontvangen",
   "missingFileIdError": "Bestands-ID ontbreekt",
   "fileNotFoundError": "Bestand niet gevonden",

@@ -128,6 +128,15 @@ public class SensitiveService {
                 "Rule-based detection may miss or over-match items; please review the preview and add abbreviations or names as custom terms."));
     }
 
+    /**
+     * Names that are ordinary words as well (方可, 明月) are not replaced everywhere; say so (dev-board#2803).
+     * Only the number; the panel lists the words itself.
+     */
+    private static void addNamesToCheck(SensitiveTextEngine engine, List<String> messages) {
+        int count = engine.namesToCheck().size();
+        if (count > 0) messages.add(RedactionText.get("namesToCheck").replace("{count}", String.valueOf(count)));
+    }
+
     private SensitiveTextEngine engine(Options options, String text) {
         return engine(options, text, null);
     }
@@ -170,8 +179,11 @@ public class SensitiveService {
             engine = engine(options, text, mapping);
             preview = engine.apply(text);
         }
-        var messages = new ArrayList<>(warnings(ext));
+        // The preview is where somebody decides to trust the result, so it says that detection can miss something.
+        var messages = new ArrayList<>(TEXT_EXTENSIONS.contains(ext) ? List.<String>of() : warnings(ext));
+        messages.add(RedactionText.get("readThrough"));
         if (engine.counts().isEmpty()) messages.add(LangText.of("未识别到敏感信息，不代表原文没有敏感信息。", "No sensitive items were detected; this does not guarantee the document contains none."));
+        addNamesToCheck(engine, messages);
         if (preview.length() > 12000) messages.add(LangText.of("预览仅显示前12000字符，统计和实际处理覆盖全文。", "Preview shows only the first 12,000 characters; statistics and actual processing cover the full document."));
         return new Preview(preview.substring(0, Math.min(12000, preview.length())),
                 engine.counts(), engine.suspects(), messages, engine.suspectItems().stream().limit(100).toList());
@@ -225,6 +237,7 @@ public class SensitiveService {
             var messages = new ArrayList<>(warnings(ext));
             if (doc != null) messages.addAll(embeddedWarnings(doc));
             if (counts.isEmpty()) messages.add(LangText.of("未识别到敏感信息，本次没有替换任何内容。", "No sensitive items were detected; no content was replaced."));
+            addNamesToCheck(engine, messages);
             return new Result(dest.toString(), kit, counts, engine.suspects(), messages, name);
         } catch (Exception e) { Files.deleteIfExists(dest); throw e; }
     }

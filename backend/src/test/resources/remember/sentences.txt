@@ -1,0 +1,237 @@
+# group|method|expected|text (\n = newline)
+A|asks|true|帮我记一下，客户只接受邮件
+A|asks|true|能帮我记一下王总周五下午不接电话吗？
+A|asks|true|你能记住我喜欢先看结论吗？
+A|asks|true|对方律师姓陈，手机尾号8866，记一下
+A|asks|true|你记着，这个法官不喜欢长篇大论
+A|asks|true|帮我留个底：客户的开票抬头换成了上海分公司
+A|asks|true|客户的收件地址换了，在朝阳区建国路88号，存一下
+A|asks|true|记一下：张总的助理叫小李
+A|asks|true|記一下，這位客戶只收電郵
+A|asks|true|請幫我記住，我的客戶不喜歡用縮寫
+A|asks|true|帮我记 一下，王总只看英文版
+A|asks|true|帮我纪一下，客户只接受邮件
+A|asks|true|小助理，记一下我每周三下午开庭
+A|asks|true|起草催款函。另外记一下，这个客户只接受邮件
+A|asks|true|把这份合同总结一下。\n重点看违约责任。\n对了，记住客户的上限是三百万
+A|asks|true|帮我把答辩状改短一点，顺便记一下我不喜欢用“兹”字开头
+A|asks|true|别忘了我周四要去广州开庭
+A|asks|true|别忘了这个客户只用微信联系
+A|asks|true|不要忘记，李总对花生过敏
+A|asks|true|请记住我们所的全称是北京某某律师事务所
+A|asks|true|你要记得，我写东西不用感叹号
+A|asks|true|这个你得记牢：对方公司的法务只有周一在
+A|asks|true|麻烦你把这个记到你的记忆里：客户预算五十万
+A|asks|true|把我的偏好存到记忆：报告都用宋体
+A|asks|true|我不吃辣，你记一下，以后订餐用得着
+A|asks|true|刚才说的那个付款账号，帮我记下来
+A|asks|true|上面这些你都记住
+A|asks|true|这一点很重要，务必记住
+A|asks|true|你帮我记个事，下周二前要给法院交证据目录
+A|asks|true|记一笔，王总欠我们三万律师费
+A|asks|true|将这个客户的联系人改成刘敏，记好了
+A|asks|true|以后写邮件都抄送赵律师，记住了吗？
+A|asks|true|老样子，先出个提纲，然后你记着我只要三页以内的
+A|asks|true|可不可以记住我的签名格式：张三 律师 / 高级合伙人
+A|asks|true|他们财务只认盖公章的发票，这个记一下哈
+A|asks|true|我们这边的开庭时间改到1月8号了，备忘一下
+A|asks|true|谢谢，写得不错。记得我喜欢这种写法
+A|asks|true|帮我做个备忘：客户生日是三月五号
+A|asks|true|记录一下，这个客户的对接人换成了周敏
+A|asks|true|你先记着吧，合同额是两百四十万，后面起草用
+A|asks|true|please note this down for me: the client only takes calls after 3pm
+A|asks|true|Keep in mind that I prefer short emails
+A|asks|true|don't forget I'm in court every Wednesday
+A|asks|true|Dont forget the client hates jargon
+A|asks|true|Make a note: opposing counsel is Sarah Miller
+A|asks|true|Can you remember that my client only accepts email?
+A|asks|true|Could you make a note that Mr. Chen is travelling until the 8th?
+A|asks|true|Please remember I sign off as "Best, Daniel"
+A|asks|true|Draft the demand letter. Also, remember that this client only accepts email.
+A|asks|true|Summarize this contract.\nFocus on termination.\nAnd remember, the client's cap is 3 million.
+A|asks|true|I'm allergic to peanuts, remember that
+A|asks|true|The invoice name changed to Acme (Shanghai) Ltd. Save this for later.
+A|asks|true|Save that to your memory
+A|asks|true|Store this in memory: our retainer is 20,000 a month
+A|asks|true|Hey, take a note, the judge dislikes long briefs
+A|asks|true|remember my client's fiscal year ends in June
+A|asks|true|Bear in mind the client doesn't read Chinese
+A|asks|true|Jot this down: hearing moved to Jan 8
+A|asks|true|You should remember that we never use Oxford commas
+A|asks|true|Write this down please, Mr. Wang's assistant is Lily
+A|asks|true|Note that I don't work on Fridays
+A|asks|true|Add to your memory that our firm's name is Smith & Co LLP
+A|asks|true|I want you to remember this: I only read the first page
+A|asks|true|Would you mind remembering that I bill in 6-minute units?
+A|asks|true|Remember this for next time - tables, not bullets
+A|asks|true|Never forget that this client pays late
+A|asks|true|pls rember that the client only accepts email
+A|asks|true|My paralegal is Tom. Got it? Remember it.
+B|asks|false|起草一封催款函，别忘了写付款期限
+B|asks|false|起草股权转让协议，记得加上违约责任条款
+B|asks|false|帮我写一份会议备忘录，参会人是王总和李律师
+B|asks|false|把这份庭审笔录整理成要点
+B|asks|false|总结一下这份合同的登记要求
+B|asks|false|这家公司的工商登记信息帮我核对一下
+B|asks|false|审查这份协议，注意别漏了管辖条款
+B|asks|false|翻译下面这段：\n请记住，本协议的任何修改均须以书面形式作出。
+B|asks|false|总结以下邮件：\n王律师您好，\n请记住我们周五前要拿到签字版。另外帮我记一下，发票抬头已变更。\n此致\n李明
+B|asks|false|下面是判决书节选，请概括争议焦点：\n“证人陈述其记住了被告的车牌号，该陈述已记录在案。被告称不记得当日情形。”
+B|asks|false|你能记住东西吗？
+B|asks|false|你记住了什么？
+B|asks|false|你都记得我哪些习惯？
+B|asks|false|证人说他记住了那辆车的颜色，这个证言能采信吗？
+B|asks|false|客户说他不记得签过这份合同，怎么办？
+B|asks|false|公司记账凭证丢失的法律后果是什么
+B|asks|false|写一个谨记八项规定的宣传稿
+B|asks|false|把会议记录改成正式纪要
+B|asks|false|检查这份董事会决议，把漏记的事项标记一下
+B|asks|false|起草通知，提醒员工不要忘记打卡
+B|asks|false|给客户写封邮件，提醒他别忘了周五带身份证原件
+B|asks|false|在函件里记得写明我们保留追诉权利
+B|asks|false|写律师函，结尾别忘了落款和日期
+B|asks|false|对方在邮件里说“请记住这是最后期限”，这算催告吗？
+B|asks|false|不动产抵押登记一下需要哪些材料
+B|asks|false|帮我拟一份备忘录条款，双方须牢记保密义务
+B|asks|false|怎么让你记住我的偏好？
+B|asks|false|你的记忆存在哪里？
+B|asks|false|这份笔录里被告承认了哪些事实
+B|asks|false|把第三条改一下，别忘记同步改附件一
+B|asks|false|起草一份劳动合同，试用期三个月，记得写上竞业限制
+B|asks|false|审一下这个NDA，不要忘了看附件
+B|asks|false|他忘了交上诉费，还能补救吗
+B|asks|false|对账时发现会计没记这笔款，怎么处理
+B|asks|false|Draft a demand letter and don't forget to include the payment deadline
+B|asks|false|Draft an NDA. Remember to add a governing law clause.
+B|asks|false|Summarize this email:\nHi team,\nPlease note that the closing date has moved to Friday. Remember to bring originals.\nRegards, John
+B|asks|false|Translate: "Please remember that all notices must be in writing."
+B|asks|false|What do you remember about me?
+B|asks|false|Can you remember things?
+B|asks|false|How do I make you remember something?
+B|asks|false|The witness says she remembers the car being red. Is that admissible?
+B|asks|false|The client doesn't remember signing the guarantee. What are the options?
+B|asks|false|Review the promissory note and flag any missing terms
+B|asks|false|Write a client memo explaining the note purchase agreement
+B|asks|false|In the letter, note that we reserve all rights
+B|asks|false|Draft a reminder to staff: don't forget to submit timesheets
+B|asks|false|Write an email reminding the client to remember his passport
+B|asks|false|Summarize the clause below.\n\nThe Borrower shall keep in mind that time is of the essence. Please note that interest accrues daily.
+B|asks|false|Prepare a contract, and make sure to note the effective date in the header
+B|asks|false|Tidy the footnotes and note any broken citations
+B|asks|false|Draft the minutes and note who attended
+B|asks|false|He forgot to file the appeal, can we still fix it?
+B|asks|false|Compare the two drafts and take note of every change in the indemnity
+B|asks|false|What is a memorandum of understanding?
+B|asks|false|The judge said "remember, you are under oath" - was that proper?
+B|asks|false|Explain the memory integrity rule in evidence law
+B|asks|false|Where is your memory stored?
+B|asks|false|Rewrite this paragraph, and don't forget the exhibit numbers
+B|asks|false|List the notes to the financial statements
+B|asks|false|Proofread this and remember to keep the defined terms consistent
+B|asks|false|Draft a eulogy: we will always remember his kindness
+B|asks|false|Opposing counsel asked us to keep in mind their holiday schedule. Draft a polite reply.
+C|asks|true|总结以下条款：\n第八条 请记住，任何通知均须书面作出。\n\n另外帮我记一下，客户的上限是三百万
+C|asks|true|Please note that the client only accepts email.
+C|asks|true|别忘了我不吃辣
+C|asks|false|别忘了写落款
+C|asks|true|记得每次都抄送我
+C|asks|true|记得以后写合同都用甲方乙方
+C|asks|true|起草律师函，记得客户叫王建国不是王建军
+C|asks|true|Draft the letter, and remember the client's name is Jon, not John
+C|asks|true|写函的时候别忘了我们从来不用感叹号
+C|asks|true|你记住了吗？
+C|asks|false|你还记得王总的电话吗？
+C|asks|true|请注意，客户只接受邮件
+C|asks|true|FYI, the client only accepts email. Please note.
+C|asks|true|Always remember to cc me on client emails
+C|asks|true|翻译这段：\nPlease note that rent is due monthly.\n帮我记住，租金这类词统一译成“租金”
+C|asks|true|Translate this:\n"Rent is due monthly."\nRemember that I prefer "rent" to "rental".
+C|asks|true|他说的你记一下：周五前付款
+C|asks|true|客户让我提醒你记住，他只收纸质件
+C|asks|true|帮我记一下会议内容，整理成纪要
+C|asks|false|不用记这个，帮我起草回函就行
+C|asks|false|Don't remember this, just draft the reply
+C|asks|true|为什么你没记住我只要三页？
+C|asks|true|记住 客户只接受邮件
+C|asks|true|客户王总：只接受邮件，电话别打。记。
+C|asks|true|客户只接受邮件。mark一下
+C|asks|true|Draft an NDA, and remember for next time that we always use Delaware law
+W|wishesForLater|true|以后都用全称
+W|wishesForLater|true|以后写合同，违约金一律写万分之五
+W|wishesForLater|true|今后给我的回答先说结论
+W|wishesForLater|true|每次起草完都附一个要点清单
+W|wishesForLater|true|下次别用表格了
+W|wishesForLater|true|从现在起所有邮件都用英文写
+W|wishesForLater|true|往后称呼客户为王总
+W|wishesForLater|true|以後都用繁體回覆我
+W|wishesForLater|true|起草一份NDA。以后这类文件都用两页以内
+W|wishesForLater|true|Always use full company names
+W|wishesForLater|true|From now on, answer in English
+W|wishesForLater|true|Going forward, keep emails under 100 words
+W|wishesForLater|true|Next time, put the conclusion first
+W|wishesForLater|true|In future, cc my assistant on every draft
+W|wishesForLater|true|Never use exclamation marks
+W|wishesForLater|true|Every time you draft a letter, add a summary
+W|wishesForLater|true|我的文件以后统一用宋体
+W|wishesForLater|false|以后会不会有新的司法解释？
+W|wishesForLater|false|甲方今后不得向第三方披露商业秘密
+W|wishesForLater|false|今后双方应友好协商解决争议，这条要不要改
+W|wishesForLater|false|公司每次股东会都要通知全体股东吗
+W|wishesForLater|false|The seller shall always maintain insurance
+W|wishesForLater|false|In future the parties shall cooperate in good faith
+W|wishesForLater|false|Is it always necessary to notarize a will?
+W|wishesForLater|false|总结以下条款：\n以后每次付款均应提前十日书面通知
+W|wishesForLater|false|起草一份租赁合同，租期三年
+W|wishesForLater|false|离婚以后孩子的抚养费怎么算
+W|wishesForLater|false|合同签订以后对方一直没有付款
+W|wishesForLater|false|客户每次都拖着不付款，起草催款函
+W|wishesForLater|false|He always pays late, draft a reminder
+W|wishesForLater|false|对方说“以后都按这个价”，算要约吗？
+W|wishesForLater|false|Next time the tenant defaults, what can the landlord do?
+W|wishesForLater|false|下次开庭是什么时候
+K|keeps|true|以后都用全称
+K|keeps|true|每次起草完都附一个要点清单
+K|keeps|true|Always use full company names
+K|keeps|true|From now on, answer in English
+K|keeps|true|下次别用表格了
+K|keeps|true|Next time, put the conclusion first
+K|keeps|true|今后给我的回答先说结论
+K|keeps|true|Going forward, keep emails under 100 words
+K|keeps|false|帮我记一下，以后都用全称
+K|keeps|false|Remember that I always use full names
+K|keeps|false|以后会不会有新的司法解释？
+K|keeps|false|Is it always necessary to notarize a will?
+K|keeps|false|起草一份租赁合同，租期三年
+K|keeps|false|Summarize this contract
+K|keeps|false|对方说“以后都按这个价”，算要约吗？
+K|keeps|false|审查违约责任条款
+S|claimsSaved|true|好的，我会记住这一点。
+S|claimsSaved|true|好的，已为您记下：客户只接受邮件联系。不过需要说明，我这边没有写入记忆的工具。
+S|claimsSaved|true|I'll keep that in mind.
+S|claimsSaved|true|Noted.
+S|claimsSaved|true|Noted — I'll use email only for this client.
+S|claimsSaved|true|明白，记下了。下面是催款函草稿。
+S|claimsSaved|true|Got it, I'll remember that the client only accepts email.
+S|claimsSaved|true|I've saved that to my memory.
+S|claimsSaved|true|I have saved this preference for future conversations.
+S|claimsSaved|true|收到，这条我记着了。
+S|claimsSaved|true|好的，我记住啦，以后都用全称。
+S|claimsSaved|true|已經記下，您的客戶只接受電郵。
+S|claimsSaved|true|好的，已将该偏好保存到记忆中。
+S|claimsSaved|true|催款函如下。\n\n此致\n\n另外，客户只接受邮件这件事我已记录下来。
+S|claimsSaved|true|I will bear that in mind for future drafts.
+S|claimsSaved|true|I've made a note of that.
+S|claimsSaved|true|Duly noted, thanks.
+S|claimsSaved|true|I’ll remember that.
+S|claimsSaved|false|我没有记住的能力，请用“记住：”开头告诉我。
+S|claimsSaved|false|这条还没有记住，需要您用“记住：”开头。
+S|claimsSaved|false|I can't remember this unless you start with "Remember:".
+S|claimsSaved|false|I haven't saved this to memory.
+S|claimsSaved|false|证人称“我记住了车牌号”，该陈述可以作为证据。
+S|claimsSaved|false|The letter says "I'll remember this", which is not a threat.
+S|claimsSaved|false|合同第三条约定了付款期限，违约金为万分之五。
+S|claimsSaved|false|This was not saved to memory. To have me remember it, start your message with "Remember:".
+S|claimsSaved|false|公证处已登记并已记录在案。
+S|claimsSaved|false|如果您希望我长期记住，可以在「记忆」页添加，之后我就会记住。
+S|claimsSaved|false|证人记住了车牌号，但没有记住颜色。
+S|claimsSaved|false|I will not remember this in the next conversation.

@@ -201,6 +201,17 @@ public class LocalFileStorageService implements StorageService {
     }
 
     @Override
+    public boolean isSameFile(String a, String b) {
+        if (a.equals(b)) return true;
+        Path pa = resolveFilePath(a), pb = resolveFilePath(b);
+        try {
+            return Files.exists(pa) && Files.exists(pb) && Files.isSameFile(pa, pb);
+        } catch (IOException e) {
+            throw new StorageException("Could not compare two storage paths", e);
+        }
+    }
+
+    @Override
     public boolean exists(String fileId) {
         Path filePath = resolveFilePath(fileId);
         return Files.exists(filePath);
