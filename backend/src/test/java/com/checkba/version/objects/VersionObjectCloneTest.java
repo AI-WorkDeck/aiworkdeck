@@ -101,6 +101,66 @@ class VersionObjectCloneTest {
         assertStored("HEAD", later);
     }
 
+    /**
+     * JGit reads a file several times while saving, and a program that keeps writing changes it before each of them.
+     * The size changes between six and seven digits, in both orders, because it is part of what git keeps.
+     */
+    @Test void aFileThatKeepsChangingIsStoredAsOneCompleteState() throws Exception {
+        String one = init();
+        int[] sizes = {200_000, 1_200_000};
+        for (int order = 0; order < 2; order++) {
+            int start = order;
+            var states = new java.util.ArrayList<byte[]>();
+            store.setClonerForTest((source, target) -> {
+                Files.copy(source, target);
+                states.add(Files.readAllBytes(target));
+                Files.write(source, bytes(100 * (start + 1) + states.size(), sizes[(start + states.size()) % 2]));
+                return true;
+            });
+            Files.write(video, bytes(19 + start, sizes[start]));
+            byte[] stored = repo.readBlobAtCommit(7, save(), name());
+            assertTrue(states.size() > 1, "the file must really change between two reads");
+            assertTrue(states.stream().anyMatch(s -> java.util.Arrays.equals(s, stored)),
+                    "the version must be one complete state of the file");
+            for (var object : store.list(7)) store.verify(7, object);
+
+            store.setClonerForTest(FileCloner.SYSTEM);
+            byte[] last = Files.readAllBytes(video);
+            assertStored(save(), last);
+        }
+        assertStored(one, first);
+    }
+
+    /** Without JGit, which would hide a wrong name by reading the file a second time. */
+    @Test void theNameOfACloneComesFromTheCloneNotFromTheOriginal() throws Exception {
+        store.setClonerForTest((source, target) -> {
+            Files.copy(source, target);
+            Files.write(source, bytes(8, 310_000));
+            return true;
+        });
+        var object = store.putFile(7, video, InputStream.nullInputStream());
+        assertEquals(LocalVersionObjectStore.fingerprint(new java.io.ByteArrayInputStream(first)), object);
+        store.verify(7, object);
+    }
+
+    /** The stored bytes do not follow the original, byte by byte on the disk and not only through git. */
+    @Test void changingTheOriginalInPlaceDoesNotChangeTheStoredObject() throws Exception {
+        for (FileCloner cloner : List.of(FileCloner.SYSTEM, (FileCloner) (source, target) -> false)) {
+            Files.write(video, first);
+            store.setClonerForTest(cloner);
+            LocalVersionObjectStore.ObjectRef object;
+            try (InputStream in = Files.newInputStream(video)) { object = store.putFile(7, video, in); }
+            assertEquals(cloner == FileCloner.SYSTEM && onApfs(), store.hasClones(7));
+            try (var channel = Files.newByteChannel(video, StandardOpenOption.WRITE)) {
+                channel.write(java.nio.ByteBuffer.wrap(bytes(9, 300_000)));
+            }
+            assertFalse(java.util.Arrays.equals(first, Files.readAllBytes(video)));
+            assertArrayEquals(first, Files.readAllBytes(store.path(7, object.sha256())));
+            store.verify(7, object);
+            store.deleteProject(7);
+        }
+    }
+
     @Test void withoutACloneTheFileIsCopiedAsBefore() throws Exception {
         FileCloner unavailable = (source, target) -> false;
         FileCloner failing = (source, target) -> {

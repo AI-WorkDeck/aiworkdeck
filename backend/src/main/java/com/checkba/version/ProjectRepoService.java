@@ -3233,19 +3233,43 @@ public class ProjectRepoService {
 
     void setGcClockForTest(java.time.Clock clock) { this.gcClock = clock; }
 
+    /** 重打包后磁盘上至少还要剩这么多，别的程序和下一次保存要用。 */
+    static final long GC_DISK_RESERVE_BYTES = 1024L * 1024 * 1024;
+
+    private java.util.function.ToLongFunction<java.io.File> gcFreeSpace = java.io.File::getUsableSpace;
+
+    void setGcFreeSpaceForTest(java.util.function.ToLongFunction<java.io.File> freeSpace) { this.gcFreeSpace = freeSpace; }
+
     /**
      * 重打包并清理不可达对象。
      * 只动不可达对象（失败的合并、已丢弃工作段的悬空提交）——
      * 可达历史一个不动，这是「历史永不重写」的一部分。
      *
      * <p>自上次重打包以来没有任何变化的仓库整个跳过（dev-board#2792）：重打包会把包文件从头写一遍，
-     * 含视频的老仓库每晚白写好几 GB。失败时不落印记，下一晚照常再试。
+     * 含视频的老仓库每晚白写好几 GB。失败、JGit 因别的清理占着 {@code gc.pid} 而没做、
+     * 或磁盘放不下新包时都不落印记，下一晚照常再试。
      */
     public void gc(long projectId) {
-        try (Repository repo = open(projectId); Git git = new Git(repo)) {
+        try (Repository repo = open(projectId)) {
+            RepoGcStamp.deleteUnfinishedPacks(repo, gcClock.instant());
             if (RepoGcStamp.isCurrent(repo, gcClock.instant())) return;
+            // Git.gc() 不说到底做没做；GC.gc() 在被 gc.pid 挡下时返回空列表。
+            var gc = new org.eclipse.jgit.internal.storage.file.GC(
+                    (org.eclipse.jgit.internal.storage.file.FileRepository) repo);
+            gc.setPackConfig(new org.eclipse.jgit.storage.pack.PackConfig(repo));
+            // 新包写完才删旧包，最多要多占一份仓库的大小。
+            var size = gc.getStatistics();
+            long needed = size.sizeOfPackedObjects + size.sizeOfLooseObjects + GC_DISK_RESERVE_BYTES;
+            long free = gcFreeSpace.applyAsLong(repo.getDirectory());
+            if (free < needed) {
+                log.warn("磁盘空间不够，跳过仓库维护: project={} 需要={} 可用={}", projectId, needed, free);
+                return;
+            }
             var packsBefore = RepoGcStamp.packs(repo);
-            git.gc().call();
+            if (gc.gc().get().isEmpty()) {
+                log.info("仓库维护这次没有执行，下一晚再试: project={}", projectId);
+                return;
+            }
             RepoGcStamp.write(repo, packsBefore, gcClock.instant());
         } catch (Exception e) {
             log.warn("仓库维护失败: project={}", projectId, e);

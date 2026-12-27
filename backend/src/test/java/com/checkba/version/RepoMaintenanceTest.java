@@ -234,6 +234,7 @@ class RepoMaintenanceTest {
         assertEquals("初稿", new String(repo.readBlobAtCommit(7L, "HEAD", "合同.txt")));
     }
 
+    /** Also true without the stamp of dev-board#2792; the case the stamp can get wrong is the refusal below. */
     @Test
     void failedMaintenanceIsTriedAgain(@TempDir Path root) throws Exception {
         ProjectRepoService repo = service(root);
@@ -249,6 +250,100 @@ class RepoMaintenanceTest {
         repo.gc(7L);
         assertFalse(packs(repo).isEmpty(), "失败的维护不能被记成已完成");
         assertEquals(1, repo.log(7L, "HEAD", 100).size());
+    }
+
+    /** JGit returns normally when another cleanup holds gc.pid. Nothing was done, so nothing may be recorded. */
+    @Test
+    void maintenanceRefusedByAnotherCleanupIsTriedTheNextNight(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        Path pid = Files.writeString(repo.gitDir(7L).resolve("gc.pid"), "another cleanup");
+        repo.gc(7L);
+        assertTrue(packs(repo).isEmpty(), "前提：JGit 让给了另一个清理");
+        assertTrue(Files.exists(pid), "别人的锁不许动");
+        Files.delete(pid);
+        repo.setGcClockForTest(Clock.offset(Clock.systemUTC(), Duration.ofDays(1)));
+        repo.gc(7L);
+        assertFalse(packs(repo).isEmpty(), "没做成的维护不能被记成已完成");
+    }
+
+    /** A repack that was killed leaves a half-written pack, as large as the repository in the worst case. */
+    @Test
+    void halfWrittenPackOfACrashIsRemovedOnALaterNightWithoutARepack(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        Path unfinished = repo.gitDir(7L).resolve("objects/pack/gc_crash.pack_tmp");
+        Files.createDirectories(unfinished.getParent());
+        Files.writeString(unfinished, "half a pack");
+        repo.gc(7L);
+        assertTrue(Files.exists(unfinished), "不到一天的可能还有人在写");
+        var packed = packs(repo);
+
+        age(unfinished, Duration.ofDays(3));
+        Path pid = Files.writeString(repo.gitDir(7L).resolve("gc.pid"), "another cleanup");
+        repo.gc(7L);
+        assertTrue(Files.exists(unfinished), "另一个清理正在进行时不许动");
+
+        Files.delete(pid);
+        repo.gc(7L);
+        assertFalse(Files.exists(unfinished), "崩溃留下的半个包不能永远留着");
+        assertEquals(packed, packs(repo), "清理残留不需要重写");
+        assertEquals("初稿", new String(repo.readBlobAtCommit(7L, "HEAD", "合同.txt")));
+    }
+
+    @Test
+    void aProtectedPackDoesNotCauseARepackEveryNight(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        repo.gc(7L);
+        Path pack = packs(repo).keySet().iterator().next();
+        Path keep = Files.writeString(pack.resolveSibling(pack.getFileName().toString().replace(".pack", ".keep")), "keep");
+        save(root, repo, "二稿");
+        repo.gc(7L);
+        var settled = packs(repo);
+        assertEquals(2, settled.size());
+        for (int day = 1; day <= 3; day++) {
+            repo.setGcClockForTest(Clock.offset(Clock.systemUTC(), Duration.ofDays(day)));
+            repo.gc(7L);
+            assertEquals(settled, packs(repo), "受保护的包不是等着删的旧包");
+        }
+        Files.delete(keep);
+        repo.gc(7L);
+        assertNotEquals(settled, packs(repo), "保护取消后要重新整理");
+        assertEquals(2, repo.log(7L, "HEAD", 100).size());
+    }
+
+    /** The new pack is written before the old one goes, so a nearly full disk has to be left alone. */
+    @Test
+    void repackIsSkippedWithoutRoomAndDoneWhenThereIsRoomAgain(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        repo.gc(7L);
+        String second = save(root, repo, "二稿");
+        Path unfinished = Files.writeString(repo.gitDir(7L).resolve("objects/pack/gc_crash.pack_tmp"), "half a pack");
+        age(unfinished, Duration.ofDays(3));
+        var before = packs(repo);
+        int loose = looseObjects(repo);
+        long used = 0;
+        for (Path pack : before.keySet()) used += Files.size(pack);
+        long repository = used;
+        repo.setGcFreeSpaceForTest(dir -> repository + ProjectRepoService.GC_DISK_RESERVE_BYTES);   // loose files not counted
+        repo.gc(7L);
+        assertEquals(before, packs(repo), "放不下就不许开始写");
+        assertEquals(loose, looseObjects(repo));
+        assertFalse(Files.exists(unfinished), "空间不够时更要先清掉残留");
+
+        repo.setGcFreeSpaceForTest(dir -> repository + ProjectRepoService.GC_DISK_RESERVE_BYTES + 1024 * 1024);
+        repo.gc(7L);
+        assertNotEquals(before, packs(repo), "有空间的那一晚要补上");
+        assertEquals("二稿", new String(repo.readBlobAtCommit(7L, second, "合同.txt")));
+    }
+
+    @Test
+    void aDamagedStampOnlyCausesOneMoreRepack(@TempDir Path root) throws Exception {
+        ProjectRepoService repo = service(root);
+        repo.gc(7L);
+        Path stamp = repo.gitDir(7L).resolve("awd-gc-stamp");
+        byte[] good = Files.readAllBytes(stamp);
+        Files.write(stamp, new byte[]{(byte) 0xff, (byte) 0xfe, 0, 10, (byte) 0x80});
+        repo.gc(7L);
+        assertEquals(good.length, Files.readAllBytes(stamp).length, "读不懂的印记要能自己修好");
     }
 
     private static ProjectRepoService service(Path root) throws Exception {
