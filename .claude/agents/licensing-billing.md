@@ -676,6 +676,8 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 对话以外的功能被拦时 `api.js` 发 `awd:consent-required`，工作台弹同意框；传了 `accountPrompt:false` 的后台请求不弹。
 同意一变就广播 `awd:consent-changed`，开着的设置页据此更新；读配置的旧响应不许盖掉刚做的勾选（`_consentSeq`）。
 启动征求框每次启动只问一次（模块级 `consentCheckedThisRun`），不随工作台页面重建重来。
+机器级那份同意整台服务器共用（回包 `shared: true`）：任何登录用户都能给予，server 模式下撤回只有管理员能做；用自己平台密钥的用户撤自己那行，不受此限（`MachineAccountGuard.requireServerSettingScope`，匿名统计
+开关与汇总、文档属性开关、服务器默认语言、`POST /api/license/agreement` 同一道闸）。非管理员在设置页看到已勾选的共用同意与这些开关是灰的；桌面端不受影响。回归 `ProjectScopedRecordsTest`。
 后端 `AdminConfigController` 只在「切换到官方通道」时要求同意；已经在官方通道上的人撤回后仍能保存其他设置。
 
 **云端用户各自的同意（dev-board#2650）**：官方云后端上用自己平台密钥的用户（`PlatformAiChannel.usesUserKey`）不看机器级记录，

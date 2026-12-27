@@ -84,9 +84,7 @@ class ProjectOwnershipScanTest {
             "GET /api/projects/{projectId}/favorites",
             "WebFavoriteService.searchProjectFavorites filters by projectId AND the caller's userId: a non-member sees only his own (empty) list",
             "POST /api/projects/{projectId}/files/ocr/cancel",
-            "FileOcrService.cancel keys on callerUserId:jobId, so a cancel only ever stops the caller's own batch",
-            "POST /api/projects/{projectId}/favorites",
-            "WebFavoriteService.createFavorite stores the row under the caller's userId; the project's members never see it (lists filter by userId)");
+            "FileOcrService.cancel keys on callerUserId:jobId, so a cancel only ever stops the caller's own batch");
 
     /** Valid inputs for handlers that validate the request before checking access, so the probe reaches the check. */
     private record Inputs(Map<String, String> params, String body, Map<String, String> headers, Map<String, String> vars) {}

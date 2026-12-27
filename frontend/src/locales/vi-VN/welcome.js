@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "Các kỹ năng và bảng điều khiển từ Chợ Plugin sẽ xuất hiện trong thanh bên sau khi cài đặt.",
   "showOnStartup": "Hiển thị trang chào mừng khi khởi động",
   "telemetryNotice": "Thống kê sử dụng ẩn danh đang được bật. Bạn có thể tắt trong Cài đặt",
+  "telemetryNoticeManaged": "Thống kê sử dụng ẩn danh đang được bật và do quản trị viên của máy chủ này quản lý.",
   "componentsNotice": "Có các thành phần tùy chọn để tải xuống (trang chiếu, OCR, giọng nói).",
   "componentsNoticeNoSlides": "Có các thành phần tùy chọn để tải xuống (OCR, nhận dạng giọng nói).",
   "componentsNoticeReview": "Xem",

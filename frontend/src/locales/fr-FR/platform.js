@@ -48,5 +48,6 @@ export default {
   "aiRowName": "Discussion et rédaction IA",
   "aiRowDesc": "L'IA n'utilise pas ce canal : les requêtes au modèle partent directement de cet appareil vers le fournisseur choisi et ne transitent jamais par les serveurs d'AI WorkDeck. Le fournisseur, le modèle et le solde du compte se configurent dans les Paramètres IA.",
   "goAiSettings": "Ouvrir les paramètres IA",
-  "localAsrPending": "Le modèle de transcription local n'a pas encore été téléchargé, l'option « Sur cet appareil » n'est donc pas encore proposée. Activez « Conserver les enregistrements sur cet appareil » dans le panneau de réunion pour le télécharger directement (environ 1,5 Go), ou téléchargez-le dans Composants."
+  "localAsrPending": "Le modèle de transcription local n'a pas encore été téléchargé, l'option « Sur cet appareil » n'est donc pas encore proposée. Activez « Conserver les enregistrements sur cet appareil » dans le panneau de réunion pour le télécharger directement (environ 1,5 Go), ou téléchargez-le dans Composants.",
+  "consentWithdrawByAdmin": "Ce serveur est géré par un administrateur. Pour retirer le consentement, contactez l’administrateur.",
 }

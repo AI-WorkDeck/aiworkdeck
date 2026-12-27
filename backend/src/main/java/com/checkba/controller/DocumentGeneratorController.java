@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.controller;
 
+import com.checkba.service.account.MachineAccountGuard;
 import com.checkba.service.document.DocumentGeneratorSettings;
 import com.checkba.util.ProductIdentity;
 import lombok.Data;
@@ -16,7 +17,7 @@ import java.util.Map;
  *
  * <p>GET 给设置页与编辑器保存路径共用：{@code application} 就是要写进 docProps/app.xml
  * 的那个串，前端不许自己拼版本号。鉴权口径照 {@link TelemetryController}——读不设门槛
- * （返回的只有一个布尔与产品名），写要求已登录。
+ * （返回的只有一个布尔与产品名），写要求已登录，server 模式下还要求是管理员。
  */
 @RestController
 @RequestMapping("/api/document/generator")
@@ -24,6 +25,7 @@ import java.util.Map;
 public class DocumentGeneratorController {
 
     private final DocumentGeneratorSettings settings;
+    private final MachineAccountGuard machineAccountGuard;
 
     @GetMapping("/settings")
     public Map<String, Object> getSettings() {
@@ -40,6 +42,7 @@ public class DocumentGeneratorController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("未登录");
+        machineAccountGuard.requireServerSettingScope(sessionId);
         if (request.getEnabled() != null) settings.setEnabled(request.getEnabled());
         return getSettings();
     }

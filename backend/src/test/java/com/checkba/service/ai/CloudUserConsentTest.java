@@ -282,17 +282,20 @@ class CloudUserConsentTest {
     @Test
     @DisplayName("端点只动自己那份，不碰服务器账户的记录")
     void endpointTouchesOnlyTheCallersRecord() {
-        var controller = new CrossBorderConsentController(factory, consent, channel);
+        var guard = mock(com.checkba.service.account.MachineAccountGuard.class);
+        doThrow(new IllegalArgumentException("administrator only")).when(guard).requireServerSettingScope(any());
+        var controller = new CrossBorderConsentController(factory, consent, channel, guard);
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
             Map<?, ?> before = (Map<?, ?>) controller.status("s").getBody();
             assertEquals(true, before.get("required"));
             assertEquals(true, before.get("applies"));
+            assertEquals(false, before.get("shared"));
             Map<?, ?> after = (Map<?, ?>) controller.accept("s").getBody();
             assertEquals(false, after.get("required"));
             assertNotEquals("", after.get("consentAt"));
             assertFalse(settingsRows.containsKey(CrossBorderConsentService.KEY_AT));
-            assertEquals(true, ((Map<?, ?>) controller.withdraw("s").getBody()).get("required"));
+            assertEquals(true, ((Map<?, ?>) controller.withdraw("s").getBody()).get("required"), "your own consent is yours to withdraw");
             auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
             assertEquals(401, controller.status(null).getStatusCode().value());
         }

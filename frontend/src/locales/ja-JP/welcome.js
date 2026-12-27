@@ -23,6 +23,7 @@ export default {
   "guidePluginDesc": "プラグインマーケットプレイスのスキルやパネルは、インストールするとサイドバーに表示されます。",
   "showOnStartup": "起動時にウェルカムページを表示",
   "telemetryNotice": "匿名の利用統計が有効になっています。設定でオフにできます",
+  "telemetryNoticeManaged": "匿名の利用統計が有効になっています。このサーバーの管理者が管理しています。",
   "componentsNotice": "オプションのコンポーネント（スライド、OCR、音声）をダウンロードできます。",
   "componentsNoticeNoSlides": "オプションのコンポーネント（OCR、音声認識）をダウンロードできます。",
   "componentsNoticeReview": "確認する",

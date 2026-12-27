@@ -68,6 +68,10 @@ public class SignInChangeService {
     private final PlatformAiKeyRepository aiKeys;
     private final MobileCalendarPushDeviceRepository pushDevices;
     private final MobileCalendarDeliveryRepository deliveries;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
@@ -160,13 +164,20 @@ public class SignInChangeService {
             Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
             int ended;
             if (change.deleted()) {
-                // 官网账户已注销：不论签发早晚，全部作废；账号行与账户绑定不动
+                // 与还在路上的请求排队：它们存东西前也锁这一行，再看 closedAt
+                if (entityManager != null)
+                    entityManager.find(com.checkba.model.entity.User.class, userId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+                binding.setClosedAt(change.at());
+                bindings.save(binding);
+                // 官网账户已注销：不论签发早晚，全部作废；账号行与账户绑定留着，绑定只记下注销时间
                 ended = deviceTokens.revokeWhere(userId, t -> true);
                 sessions.deleteByUserId(userId);
                 accounts.deleteKeysConnectionsAndActivity(userId);
                 List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
                 phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
                 pushDevices.deleteAll(phones);
+                // 插件关联的 Git 仓库，行里有这个人的访问令牌
+                if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
             } else if (change.all()) {
                 LocalDateTime at = local(change.at());
                 // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；
