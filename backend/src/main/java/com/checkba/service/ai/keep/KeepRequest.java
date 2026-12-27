@@ -40,6 +40,10 @@ public final class KeepRequest {
     private static final Pattern LASTING = Pattern.compile("以后|今后|往后|从现在起|从今以后|每次|总是|一律|永远|from now on|going forward|in (?:the )?future|always|every time|each time|never", CI);
     /** 只管这一次的，和只是提醒它做完手上这件事的：「别忘了更新目录」。 */
     private static final Pattern ONCE = Pattern.compile("这次|本次|这一次|这回|这一[稿版份封]|这[稿份封]|(?:别|不要)忘(?:了|记)?(?![了记，,：:])|\\b(?:this (?:time|once|draft|letter|version)|don't forget to|do not forget to|remember to)\\b", CI);
+    /** 「别忘了，……」「别忘了以后都……」「Don't forget that ……」：RememberForm 拿不准的，这里后面接着一整句话才算。 */
+    private static final Pattern NOT_FORGET = Pattern.compile("(?:别|不要)忘(?:了|记)?(?:[，,：:]|(?=以后|今后|往后|从现在起|从今以后|每次|一律))|\\b(?:don't|do not) forget(?: that\\b|[,:])", CI);
+    /** 「记录一下今天会议的要点」：要的是一份纪要。 */
+    private static final Pattern MINUTES = Pattern.compile("记[^，,。]{0,10}(?:会议|庭审|开庭|谈话|通话|访谈|讨论)[^，,。]{0,8}(?:内容|要点|过程|经过|情况|意见|决议|结论)");
     /** 「合同里加一条：以后都用书面通知」：冒号后面是要写进文件的字。 */
     private static final Pattern FOR_THE_FILE = Pattern.compile("(?:[加写补插][上入进充]?|增加|添加|补充)[^：:，,。]{0,8}[条款句段话][^：:，,。]{0,4}[：:]|改[成为][：:]|\\b(?:add|insert|include)\\b[^:.]{0,40}\\b(?:clause|sentence|paragraph|section|line|term)\\b[^:.]{0,20}:", CI);
 
@@ -58,7 +62,7 @@ public final class KeepRequest {
     public static boolean matches(String message) {
         if (message == null || message.isBlank() || TEAM.matcher(typed(message)).find()) return false; // 团队的规矩另有去处
         for (String s : sentences(message)) {
-            if (!StandingRequest.matches(s) && (RememberForm.asks(s) || RememberForm.wishesForLater(LEAD.matcher(s).replaceAll(m -> m.group(1) == null ? m.group(2) : m.group(1))))) return true;
+            if (!StandingRequest.matches(s) && (RememberForm.asks(s) || NOT_FORGET.matcher(s).find() || RememberForm.wishesForLater(LEAD.matcher(s).replaceAll(m -> m.group(1) == null ? m.group(2) : m.group(1))))) return true;
         }
         return false;
     }
@@ -76,7 +80,7 @@ public final class KeepRequest {
             String s = raw.strip().replaceFirst("[。！!；;.]+$", "");
             if (s.isEmpty()) continue;
             if (REPORTED.matcher(s).find() && !s.startsWith("记住") || FOR_THE_FILE.matcher(s).find()) break;
-            if (ONCE.matcher(s).find() && !LASTING.matcher(s).find()) continue;
+            if ((ONCE.matcher(s).find() || MINUTES.matcher(s).find()) && !LASTING.matcher(s).find()) continue;
             if (!QUESTION.matcher(s).find() && !NOT_KEPT.matcher(s).find() && !FOR_OTHERS.matcher(s).find()) out.add(s);
         }
         return out;

@@ -392,12 +392,12 @@ class ContextAssemblerServiceTest {
         when(keepAsk.asksIn(88L, "conv-1")).thenReturn(false);
         assertFalse(system.apply("以后写函都用贵公司").contains("软件会问律师要不要记"));
 
-        // 交办运行：不读记忆笔记，但律师点头记下的照样给；任务书不是律师的话，不问要不要记
+        // 交办运行不读任何记忆，律师点头记下的也不给；任务书不是律师的话，不问要不要记
         when(keepAsk.asksIn(88L, "conv-1")).thenReturn(true);
         when(messageService.conversationScopeOf("conv-1")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
         var run = assembler.assemble("conv-1", "run-1", "以后写函都用贵公司", null, null, null, null, "88", AgentMode.ASK, 1L, null);
         String task = ((dev.langchain4j.data.message.UserMessage) run.get(run.size() - 1)).singleText();
-        assertTrue(task.contains("\n- 写函一律用“贵公司”\n"), task);
+        assertFalse(task.contains("- 写函一律用“贵公司”"), task);
         assertFalse(((SystemMessage) run.get(0)).text().contains("软件会问律师要不要记"));
     }
 
