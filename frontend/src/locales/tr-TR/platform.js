@@ -48,5 +48,6 @@ export default {
   "aiRowName": "AI Sohbet ve Yazma",
   "aiRowDesc": "AI bu yolu kullanmaz: model istekleri bu cihazdan doğrudan seçtiğiniz sağlayıcıya gider ve hiçbir zaman AI WorkDeck sunucularından geçmez. Sağlayıcı, model ve hesap bakiyesi AI Ayarları altında yapılandırılır.",
   "goAiSettings": "AI Ayarlarını Aç",
-  "localAsrPending": "Cihaz üzerindeki transkripsiyon modeli indirilmediği için \"Bu cihazda\" seçeneği henüz sunulmuyor. İndirmek için toplantı panelinde \"Kayıtları bu cihazda tut\" seçeneğini açın (yaklaşık 1,5GB) veya Bileşenler altından indirin."
+  "localAsrPending": "Cihaz üzerindeki transkripsiyon modeli indirilmediği için \"Bu cihazda\" seçeneği henüz sunulmuyor. İndirmek için toplantı panelinde \"Kayıtları bu cihazda tut\" seçeneğini açın (yaklaşık 1,5GB) veya Bileşenler altından indirin.",
+  "consentWithdrawByAdmin": "Bu sunucu bir yönetici tarafından yönetiliyor. Onayı geri çekmek için yöneticiye başvurun.",
 }

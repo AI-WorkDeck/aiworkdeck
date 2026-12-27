@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
 import { errorText } from '@/utils/errorToast.js'
-import { getSessionId } from '@/utils/auth.js'
+import { getSessionId, writesDefaultLanguage } from '@/utils/auth.js'
 import { openLocalRootPath, openLocalFilePath } from '@/utils/ideOpen.js'
 import { track } from '@/utils/telemetryClient.js'
 import { host, isDesktopHost } from '@/services/host.js'
@@ -38,7 +38,8 @@ export default {
       // fire-and-forget：后端没起来也不能拦启动，下次切换/启动会再补。
       // 浏览器态未登录时不发——POST 会回「未登录」，request 包装器据此清会话
       // 并 reLaunch 登录页，启动链会被这条后台同步搅乱；桌面 local-mode 恒可发。
-      if (isDesktopHost() || getSessionId()) {
+      // 服务器上只有管理员发（见 writesDefaultLanguage）。
+      if (writesDefaultLanguage()) {
         try { saveAppLanguageRemote(canonical).catch(() => {}) } catch (e) { /* ignore */ }
       }
     }

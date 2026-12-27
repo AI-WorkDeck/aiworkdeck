@@ -48,5 +48,6 @@ export default {
   "aiRowName": "AI Chat & Penulisan",
   "aiRowDesc": "AI tidak menggunakan laluan ini: permintaan model dihantar terus daripada peranti ini ke pembekal yang anda pilih dan tidak pernah melalui pelayan AI WorkDeck. Pembekal, model dan baki akaun dikonfigurasikan di bawah Tetapan AI.",
   "goAiSettings": "Buka Tetapan AI",
-  "localAsrPending": "Model transkripsi pada peranti belum dimuat turun, jadi peringkat \"Pada peranti ini\" belum ditawarkan. Aktifkan \"Simpan rakaman pada peranti ini\" dalam panel mesyuarat untuk memuat turunnya di sana (kira-kira 1.5GB), atau muat turun di bawah Komponen."
+  "localAsrPending": "Model transkripsi pada peranti belum dimuat turun, jadi peringkat \"Pada peranti ini\" belum ditawarkan. Aktifkan \"Simpan rakaman pada peranti ini\" dalam panel mesyuarat untuk memuat turunnya di sana (kira-kira 1.5GB), atau muat turun di bawah Komponen.",
+  "consentWithdrawByAdmin": "Pelayan ini diuruskan oleh pentadbir. Untuk menarik balik persetujuan, hubungi pentadbir.",
 }
