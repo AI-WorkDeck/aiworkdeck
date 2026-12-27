@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "Số dư AI của bạn đã hết giữa lượt này. Bước chạm giới hạn không bị tính phí; các bước trước đó nằm trong chi phí của lượt này bên dưới. Hãy nạp thêm tại Cài đặt → Tài khoản và số dư.",
   "balanceTooLowForRequest": "Số dư AI của bạn không đủ cho yêu cầu này; yêu cầu này không bị tính phí. Hãy nạp thêm tại Cài đặt → Tài khoản và số dư.",
   "platformCreditsUnavailable": "Dịch vụ AI hiện chưa thể nhận yêu cầu do sự cố từ phía chúng tôi. Không phải do số dư của bạn và không có khoản phí nào bị tính. Vui lòng thử lại sau.",
+  "modelNotConfigured": "Máy chủ này chưa được cấu hình mô hình AI nào, nên thử lại cũng không có tác dụng. Hãy nhờ quản trị viên máy chủ đặt biến môi trường OPENROUTER_API_KEY (khóa API OpenRouter của riêng bạn) và khởi động lại backend, sau đó gửi lại tin nhắn này.",
   "rateLimited": "Hiện có quá nhiều yêu cầu nên dịch vụ mô hình đang giới hạn tốc độ. Hãy đợi một phút rồi thử lại.",
   "modelUnavailable": "Mô hình đã chọn hiện không khả dụng. Hãy thử lại sau, hoặc chọn mô hình khác bên dưới ô nhập tin nhắn.",
   "modelKeyInvalid": "Nhà cung cấp mô hình đã từ chối khóa mà thiết bị này vẫn đang dùng từ thiết lập cũ. Hãy đăng nhập để dùng AI của AI WorkDeck thay thế.",

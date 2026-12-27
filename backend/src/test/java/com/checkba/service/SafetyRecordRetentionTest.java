@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @DataJpaTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({SafetyRecordRetention.class, UserActivityLogService.class, FeedbackAiReportService.class,
+@Import({SafetyRecordRetention.class, UserActivityLogService.class, ProjectMemberService.class, FeedbackAiReportService.class,
         MobileAssistantContentSafetyService.class})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @TestPropertySource(properties = {

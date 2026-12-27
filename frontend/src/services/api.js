@@ -9,6 +9,7 @@
 import { getAuthHeaders, getSessionId, clearSession } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { t } from '@/i18n'
+import { requireCloudConsent } from '@/services/cloudAiConsent.js'
 import { accountRequiredError, isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
 import { createCloudConnectivity } from '@/utils/cloudConnectivity.js'
 import { withTransferProgress } from '@/utils/transferProgress.js'
@@ -301,7 +302,7 @@ async function request(options) {
             && url.startsWith(`${baseUrl.replace(/\/$/, '')}/api/`);
           if (localRequest && sentSession && sameSession()
               && !options.header?.['X-Session-Id'] && !sessionRecoveryAttempt && !headers['X-Cloud-Epoch']) {
-            clearSession();
+            clearSession({ expired: true });
             // Authentication was rejected before the operation ran. Retry once without the stale header.
             request({ ...options, sessionRecoveryAttempt: true }).then(resolve, reject);
             return;
@@ -434,7 +435,7 @@ async function request(options) {
             // 且后端文案英文化后整条判定失效）
             if (res.data.code === 4010 && !isDesktopHost()
                 && accountGeneration === getCloudAccountGeneration()) {
-              clearSession();
+              clearSession({ expired: true });
               if (isOnLoginPage()) {
                 // 已经在登录页：会话清掉即可，再 reLaunch 一次只会重挂本页并重跑
                 // onLoad 的请求，构成自激循环（见 isOnLoginPage 上方注释）
@@ -462,6 +463,8 @@ async function request(options) {
             // 不再对 err.message 做中文子串匹配
             const bizErr = new Error(errorMessage);
             bizErr.code = res.data.code;
+            // 拒绝时附带的内容（如 PROFILE_CHANGED 带回这一项现在的值）
+            if (res.data.data != null) bizErr.data = res.data.data;
             // 账户 SKU 购买失败的机器可读原因（already_owned / insufficient_credits /
             // invalid_sku）：「余额不足」要多摆一个「去充值」按钮，双语 message 子串
             // 判不住，reason 才是判据（后端 AccountController.handleSkuPurchaseException）。
@@ -589,6 +592,12 @@ export function fetchCompanyBasicInfo(payload) {
 export function requestChatSuggestion(conversationId, modelId, runId = null) {
   // Q24：带上刚结束那一轮的 runId，建议的费用算进这一轮
   return request({ url: '/api/ai/suggestions', method: 'POST', data: { conversationId, modelId, ...(runId ? { runId } : {}) }, timeout: 20000, logBody: false, accountPrompt: false });
+}
+
+/** The lawyer rejected, undid or rolled back AI changes: the local service voids the matter's earlier suggestions. No model call.
+ * scope: { conversationId } or, when no conversation is open, { projectId }. */
+export function withdrawChatSuggestions(scope) {
+  return request({ url: '/api/ai/suggestions/withdrawn', method: 'POST', data: scope, logBody: false, accountPrompt: false });
 }
 
 export function recordChatSuggestionFeedback(id, feedback) {
@@ -1583,7 +1592,7 @@ export function activateLicense(code) {
 // 当前站点与可选站点（双主站）。
 // 返回 { current, pinned, multiSite, sites: [{ id, displayName, baseUrl, accountPageUrl }] }
 // 平台 AI 跨境单独同意的就地征求（对话里的同意卡、启动时的征求框）。
-// GET → { required, consentAt, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
+// GET → { required, consentAt, shared（整台机器共用的那份，不是自己那份）, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
 export function getCrossBorderConsent() {
   return request({ url: '/api/ai/cross-border-consent', method: 'GET' })
 }
@@ -1591,7 +1600,7 @@ export function getCrossBorderConsent() {
 // 改完广播当前状态：设置页可能同时开着（在对话的同意卡里点了同意）
 async function changeCrossBorderConsent(method) {
   const res = await request({ url: '/api/ai/cross-border-consent', method })
-  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '')
+  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '', !!(res && (res.data || res).shared))
   return res
 }
 
@@ -1915,8 +1924,10 @@ export function deleteAccountAvatar() {
 // 用量：两套口径分开返回（Spec §3），前端不做合并。
 // {
 //   local:    { records, promptTokens, completionTokens, totalTokens,
-//               platformCostUsd, estimatedCostUsd,
-//               recent: [{ model, createdAt, totalTokens, cost, costSource }] },
+//               platformTotals: [{ currency, chargedMicros, estimatedMicros }], platformWithoutAmount, chargesOnTheWay,
+//               estimatedCostUsd,
+//               recent: 一行一轮 [{ model, createdAt, totalTokens, costSource, cost（仅自带 Key）,
+//                         state: charged|estimate|settling|unavailable, micros, nonWalletMicros, currency, paidBy, partial }] },
 //   platform: { connected, available, message?,
 //               balanceCents, plan, allocations: [...],
 //               quotaAvailable, quotaMessage?, hasAiQuota, limitUsd, usageUsd, remainingUsd }
@@ -2855,6 +2866,11 @@ export function recognizeProjectFileText(projectId, fileId, data) {
     data,
     header: { 'Content-Type': 'application/json' },
   })
+}
+
+// 欢迎页「先试一件事」的示例文件（kind: contract | scan），内容全部虚构。reuse：上次建的那份 { id, name }，服务端核对没改名、没动过才给回来
+export function createSampleFile(projectId, kind, reuse) {
+  return request({ url: `/api/projects/${projectId}/files/sample`, method: 'POST', data: { kind, ...(reuse ? { reuse: reuse.id, reuseName: reuse.name } : {}) } })
 }
 
 // 取消本批识别：服务端在下一页上传前停下，取消后不再落盘
@@ -4245,18 +4261,34 @@ export function getProjectOverviewStats(projectId) {
 export function getProjectProfile(projectId) {
   return request({
     url: `/api/projects/${projectId}/profile`,
+    logBody: false,
     method: 'GET'
   });
 }
 
-/** value 传空串 = 清空该字段（服务端删行；openedAt 因此回落建档时间默认值）。 */
-export function saveProjectProfileField(projectId, fieldKey, value) {
+/**
+ * value 传空串 = 清空该字段（服务端删行；openedAt 因此回落建档时间默认值）。
+ * expected = 打开编辑时库里的值（没有就传 null）：与现在的不同时不写，回 reason=PROFILE_CHANGED，data.field 是现在的内容。
+ * 旧服务器忽略它。
+ */
+export function saveProjectProfileField(projectId, fieldKey, value, expected) {
   return request({
     url: `/api/projects/${projectId}/profile/${encodeURIComponent(fieldKey)}`,
     method: 'PUT',
-    data: { value },
-    header: { 'Content-Type': 'application/json' }
+    data: { value, expected: expected == null ? null : expected },
+    header: { 'Content-Type': 'application/json' },
+    logBody: false // 客户、对方与下一步的原文不进控制台
   });
+}
+
+/** 手填的下一步标为完成：记一条已完成的任务并清空这一句，一次做完。data = { expected, taskUid }；旧服务器没有这个接口（HTTP 404 或 405）。 */
+export function completeProjectNextStep(projectId, data) {
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/complete`, method: 'POST', data, logBody: false });
+}
+
+/** 撤销上面那一步。data = { taskUid, value }；回包 taskKept=true 表示那条任务已被改过，没有删。 */
+export function restoreProjectNextStep(projectId, data) {
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/restore`, method: 'POST', data, logBody: false });
 }
 
 /** options.before / options.beforeId 是上一页最后一条的 (updatedAt, conversationId) 复合游标，成对传。 */
@@ -5167,7 +5199,13 @@ export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
 }
 
-export function requestPluginIm(pluginId, projectId, action, params) {
+export async function requestPluginIm(pluginId, projectId, action, params) {
+  // 会话助理在云端用 AI：第一次叫它时先问（dev-board#2650）；人与人的消息不受影响
+  if (action === 'agentReply') {
+    const account = getCloudAccountGeneration()
+    await requireCloudConsent()
+    if (account !== getCloudAccountGeneration()) throw new Error(t('common.cloudAccessRefresh'))
+  }
   return request({
     url: `/api/plugins/${encodeURIComponent(pluginId)}/im`,
     method: 'POST', data: { projectId, action, params }, timeout: 120000
@@ -5455,9 +5493,12 @@ export async function verifyMatterArchive(file, { projectId = null, publicKeyPem
   if (publicKeyPem && publicKeyPem.trim()) {
     form.append('publicKeyPem', publicKeyPem.trim());
   }
+  // multipart 边界由浏览器生成，带上 JSON 的 Content-Type 后端解析不了文件。
+  const headers = { ...getAuthHeaders() };
+  delete headers['Content-Type'];
   const resp = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders() || {},
+    headers,
     body: form,
   });
   let payload = null;

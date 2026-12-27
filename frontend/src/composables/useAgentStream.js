@@ -333,6 +333,9 @@ export function useAgentStream() {
         // 会触发 isReady/hasContent/「用到文档」操作 chip 的判定，系统提示写进去
         // 会让一个空产出的回合长出可插入文档的操作项（dev-board#212）。
         stopNotice: '',
+        // 回答里的违约金、利息金额在文件里没找到时的那一句（dev-board#2810）。与 stopNotice 同理不并进
+        // content：插入文档、导出、复制、存知识库都取 content，这句绝不能进律师要发出去的文件。
+        amountNote: '',
         // Harness 运行期自愈 / 收尾核验 / 自进化（dev-board#1481）：分别由 harness_adaptation、
         // verification_report、harness_evolution 三条 SSE 事件填充，供过程卡与根气泡卡片展示。
         harnessAdaptations: [],
@@ -369,6 +372,8 @@ export function useAgentStream() {
         // 「已送达」，否则每条普通消息下面都挂一行噪音）。
         inboxMessageId: null,
         clientRequestId: null,
+        // 原样重发时请求号可能换新，这里记第一次的那个（utils/askedTurn.js）
+        askedAs: null,
         receiptState: '',
         submissionMode: '',
         wasPendingInbox: false,
@@ -912,7 +917,7 @@ export function useAgentStream() {
     const sendMessage = async ({
         prompt, displayText = '', contentHtml = '', fileList = [], projectId,
         modelId = 'default', mode = 'AGENT', activeContext = null, assistantFileOpen = false, skillIds = [],
-        submissionMode = 'steer', clientRequestId = '', decisionAssistEnabled = false,
+        submissionMode = 'steer', clientRequestId = '', askedAs = null, decisionAssistEnabled = false,
         _userImages = [], _userContextFiles = [],
         // X39：接着写这个中途断开的气泡（不新建用户/助手气泡，续写追加进同一个气泡）
         continueBubble = null
@@ -975,6 +980,7 @@ export function useAgentStream() {
             if (!continueTurn && !userBubble) {
                 userBubble = createUserBubble(prompt, _userImages, _userContextFiles, contentHtml, displayText)
                 userBubble.clientRequestId = requestId
+                userBubble.askedAs = askedAs
                 userBubble.activeContext = activeContextSnapshot
                 bubbles.value.push(userBubble)
             }
@@ -2083,6 +2089,7 @@ export function useAgentStream() {
                     // 「用到文档」那组操作出不出（dev-board#728）
                     currentAssistantBubble.value.status = d.status || ''
                     currentAssistantBubble.value.documentEdited = !!d.documentEdited
+                    currentAssistantBubble.value.amountNote = d.amountNote || ''
                     agentPaused.value = d.status === 'paused' ? { reason: d.reason || '' } : null
                     agentAwaitingInput.value = isUserQuestionAwaiting(d)
                     agentRunStatus.value = d.status === 'paused' ? 'PAUSED'
@@ -2874,6 +2881,7 @@ export function useAgentStream() {
                         // 确认关卡落的标记带 other="false"：不给「其他」（同 SSE 载荷的 allowOther:false）
                         allowOther: attributes.other !== 'false',
                         confirmKind: attributes.confirm ? decodeAttr(attributes.confirm) : '',
+                        modelName: decodeAttr(attributes.modelName || ''),
                         descriptions: [],
                         answer: null
                     })

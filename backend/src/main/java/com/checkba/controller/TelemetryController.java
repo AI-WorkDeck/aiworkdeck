@@ -6,6 +6,7 @@ package com.checkba.controller;
 import com.checkba.model.entity.TelemetryEvent;
 import com.checkba.repository.TelemetryEventRepository;
 import com.checkba.repository.TokenUsageRepository;
+import com.checkba.service.account.MachineAccountGuard;
 import com.checkba.service.ai.ClientCapabilityService;
 import com.checkba.service.telemetry.TelemetryService;
 import com.checkba.service.telemetry.TelemetrySettings;
@@ -27,6 +28,7 @@ import java.util.stream.Collectors;
  * /event 只放行前端产生的事件名（editor.action / ui.nav / app.start），
  * 服务端事件不经 HTTP，防止伪造污染。鉴权同 ActivityLogController：
  * X-Session-Id required=false，身份判定交给 getUserIdFromSession。
+ * 开关对整台服务器生效：server 模式下只有管理员能改，桌面端本机用户照常（MachineAccountGuard）。
  */
 @RestController
 @RequestMapping("/api/telemetry")
@@ -39,6 +41,7 @@ public class TelemetryController {
     private final TelemetryService telemetry;
     private final TelemetryEventRepository eventRepository;
     private final TokenUsageRepository tokenUsageRepository;
+    private final MachineAccountGuard machineAccountGuard;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @GetMapping("/settings")
@@ -56,6 +59,7 @@ public class TelemetryController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("未登录");
+        machineAccountGuard.requireServerSettingScope(sessionId);
         if (request.getRollupEnabled() != null) settings.setRollupEnabled(request.getRollupEnabled());
         if (request.getEventsEnabled() != null) settings.setEventsEnabled(request.getEventsEnabled());
         return getSettings();
@@ -78,13 +82,14 @@ public class TelemetryController {
         return r;
     }
 
-    /** 本地使用统计页数据源：全部来自本机账本与 token_usage，与上报开关无关。 */
+    /** 本地使用统计页数据源：全部来自本机账本与 token_usage，与上报开关无关。服务器上是全体用户的合计，只给管理员。 */
     @GetMapping("/summary")
     public Map<String, Object> summary(
             @RequestParam(value = "days", defaultValue = "30") int days,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("未登录");
+        machineAccountGuard.requireServerSettingScope(sessionId);
         int window = Math.max(1, Math.min(days, 365));
         Instant from = Instant.now().minus(window, ChronoUnit.DAYS);
 

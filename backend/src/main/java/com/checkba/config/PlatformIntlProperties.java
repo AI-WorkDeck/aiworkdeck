@@ -43,6 +43,12 @@ public class PlatformIntlProperties {
     /** Per-model {@code provider.only} allow-list (keys are model ids; yml keys need "[...]"). */
     private Map<String, List<String>> onlyProviders = new LinkedHashMap<>();
     /**
+     * Models no host we may use serves (Alibaba and ByteDance only, no zero-retention endpoint; checked 2026-12-26): a request
+     * for them is always refused, so they are not offered for choosing on intl (dev-board#2835). Variants ({@code :batch}) included.
+     */
+    private List<String> unservedModels = new ArrayList<>(List.of(
+            "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"));
+    /**
      * Off by default: price caps come from the list shipped with the app and OpenRouter's list is never requested.
      * On: it is read once a day, see {@link com.checkba.service.ai.OpenRouterStandardPrices}.
      */
@@ -63,6 +69,15 @@ public class PlatformIntlProperties {
     public Map<String, List<String>> getOnlyProviders() { return onlyProviders; }
     public void setOnlyProviders(Map<String, List<String>> v) { this.onlyProviders = v; }
 
+    public List<String> getUnservedModels() { return unservedModels; }
+    public void setUnservedModels(List<String> v) { this.unservedModels = v; }
+
+    public boolean isUnserved(String modelId) {
+        if (modelId == null || unservedModels == null) return false;
+        String id = com.checkba.service.ai.AllowedModels.canonicalModelId(modelId.trim().split(":", 2)[0]);
+        return unservedModels.stream().anyMatch(m -> m != null && m.trim().equalsIgnoreCase(id));
+    }
+
     public boolean isPriceListRefresh() { return priceListRefresh; }
     public void setPriceListRefresh(boolean v) { this.priceListRefresh = v; }
 
@@ -74,8 +89,14 @@ public class PlatformIntlProperties {
         return com.checkba.service.ai.AiRegionPolicy.isClosedWeight(modelId);
     }
 
+    /** The approved hosts of the model; a variant ({@code moonshotai/kimi-k3:tee}) without its own entry has the model's. */
     public List<String> only(String modelId) {
         if (modelId == null || onlyProviders == null) return List.of();
+        List<String> own = onlyOf(modelId);
+        return own.isEmpty() ? onlyOf(modelId.split(":", 2)[0]) : own;
+    }
+
+    private List<String> onlyOf(String modelId) {
         return onlyProviders.entrySet().stream()
                 .filter(e -> e.getKey() != null && e.getKey().trim().equalsIgnoreCase(modelId.trim()))
                 .map(e -> e.getValue() == null ? List.<String>of() : List.copyOf(e.getValue()))
@@ -94,6 +115,8 @@ public class PlatformIntlProperties {
                 "DeepInfra", "Parasail", "BaseTen"));
         p.onlyProviders.put("x-ai/grok-4.3", List.of("xAI"));
         p.onlyProviders.put("deepseek/deepseek-v4-flash", List.of("DeepInfra", "Azure"));
+        p.onlyProviders.put("microsoft/mai-image-2.7-flash", List.of("Azure"));
+        p.onlyProviders.put("typesafe/jev-1.13", List.of("TypeSafe"));
         return p;
     }
 }

@@ -17,7 +17,7 @@ test('no locale hard-codes the reviewer models; every consent string takes {revi
     const editor = mod.default
     for (const text of [editor.writingAssist.policy, editor.inlineReview.autocompleteHint]) {
       assert.ok(text.includes('{reviewers}'), `${locale}: ${text}`)
-      assert.ok(!/Kimi K3|Qwen3\.8 (Max|Flash)/.test(text), `${locale}: ${text}`)
+      assert.ok(!/Kimi K3|Grok 4|Qwen3\.8 (Max|Flash)/.test(text), `${locale}: ${text}`)
     }
   }
 })
@@ -34,7 +34,7 @@ test('the China platform pair is named as the backend reports it', async () => {
 test('before the config arrives, or if it fails, every possible reviewer is named', async () => {
   setWritingReviewModels(null)
   await loadWritingReviewModels(async () => { throw new Error('offline') })
-  assert.equal(writingReviewersText('en-US'), 'Kimi K3, Qwen3.8 Max, and Qwen3.8 Flash')
+  assert.equal(writingReviewersText('en-US'), 'Kimi K3, Grok 4.3, Qwen3.8 Max, and Qwen3.8 Flash')
 })
 
 // RC 0.94.0 (Q, r2005-d): zh-CN showed "Qwen3.8 Max和Qwen3.8 Flash". docs/i18n zh style: no space between CJK

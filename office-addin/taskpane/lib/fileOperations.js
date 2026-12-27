@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from './i18n.js'
 import { createWpsTemporaryPath } from './wpsNativeServices.js'
-import { createProjectFile, uploadFileBytes } from './api.js'
+import { createProjectFile, uploadFileBytes, discardProjectFile } from './api.js'
 
 export const FILE_OPERATION_COMMANDS = Object.freeze(['file_create', 'file_open', 'file_save', 'file_export_pdf'])
 export const FILE_MAX_BYTES = 50 * 1024 * 1024
@@ -202,11 +202,14 @@ export async function executeFileOperation(command, args = {}, env = {}) {
   assertIdentity(env, sourceIdentity)
   const create = env.createProjectFile || createProjectFile
   const upload = env.uploadFileBytes || uploadFileBytes
-  const file = await create(env.settings, env.projectId, { name: fileName, fileType: 'pdf', size: bytes.length })
+  const file = await create(env.settings, env.projectId, { name: fileName, fileType: 'pdf', size: bytes.length, uniqueName: true })
   try {
     await upload(env.settings, file.id, new Blob([bytes], { type: 'application/pdf' }), bytes.length)
   } catch (error) {
-    // Existing upload API creates metadata first. Expose the incomplete record for recovery.
+    // The record is created before the bytes: take the empty one back, but only when the server vouches that no
+    // other file (recycle bin included) shares its storage path. Otherwise it is reported and left alone.
+    const discard = env.discardProjectFile || discardProjectFile
+    if (file.uniquePath === true && await discard(env.settings, env.projectId, file.id)) throw error
     error.partialResult = { fileId: file.id, fileName: file.name || fileName, uploaded: false, exported: false, destination: 'project' }; throw error
   }
   return { exported: true, fileId: file.id, fileName: file.name || fileName, byteLength: bytes.length,

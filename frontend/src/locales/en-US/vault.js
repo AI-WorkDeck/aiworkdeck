@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'Estimated AI usage: about {amount}, charged by actual use.',
   obCostUnder: 'Estimated AI usage: under {amount}, charged by actual use.',
   obCostFree: 'Uses the AI model on this computer; no AI credit is used.',
+  obCostUnknown: 'The cost can’t be estimated right now; AI usage is charged by actual use.',
   obStart: 'Start organising',
   obChooseAnother: 'Choose another folder',
   obNothingTitle: 'There is nothing to organise in this folder',

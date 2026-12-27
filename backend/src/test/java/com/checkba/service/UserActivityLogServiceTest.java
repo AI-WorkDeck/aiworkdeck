@@ -20,7 +20,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,6 +43,7 @@ class UserActivityLogServiceTest {
 
     @Mock private UserActivityLogRepository repository;
     @Mock private ProjectRepository projectRepository;
+    @Mock private ProjectMemberService projectMemberService;
 
     @InjectMocks private UserActivityLogService service;
 
@@ -96,6 +96,7 @@ class UserActivityLogServiceTest {
         UserActivityLog withProject = log(5L);
         when(repository.findTop500ByUserIdOrderByTimestampDesc(USER))
                 .thenReturn(Arrays.asList(withProject));
+        when(projectMemberService.hasReadPermission(5L, USER)).thenReturn(true);
         when(projectRepository.findAllById(anyList()))
                 .thenReturn(Arrays.asList(project(5L, "并购项目")));
 
@@ -111,9 +112,6 @@ class UserActivityLogServiceTest {
 
         when(repository.findTop500ByUserIdOrderByTimestampDesc(USER))
                 .thenReturn(Arrays.asList(legacy, deletedProject));
-        when(projectRepository.findAllById(anyList()))
-                .thenReturn(Collections.emptyList());
-
         List<UserActivityLog> logs = service.getUserLogs(USER);
 
         assertNull(logs.get(0).getProjectName());

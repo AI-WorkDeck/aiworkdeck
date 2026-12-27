@@ -39,7 +39,7 @@ export default {
   "signInRequiredNotice": "需要連線 AI WorkDeck 帳戶才能開通通行證並同步授權",
   "extractSpendTitle": "確認 AI 擷取費用",
   "extractSpendBody": "「{plugin}」將呼叫 AI 約 {calls} 次，預估費用約 {amount}，實際金額以結算為準。是否開始擷取？",
-  "extractSpendBodyNoAmount": "「{plugin}」將呼叫 AI 約 {calls} 次，費用以結算為準。是否開始擷取？",
+  "extractSpendBodyNoAmount": "「{plugin}」將呼叫 AI 約 {calls} 次，暫時無法估算費用，以結算為準。是否開始擷取？",
   "extractSpendOk": "開始擷取",
   "downloadSavedTo": "已儲存至：{path}",
   "downloadFailed": "檔案沒有儲存成功，請重試。",

@@ -349,8 +349,9 @@ public class CloudStorageQuotaService {
         if (used > quota || additionalBytes > quota - used) {
             // dev-board#2240: a full plain subscription quota carries its own reason and figures; the wording
             // stays storageLimit here (web, phone and memory writes) and only the backup endpoints swap in the
-            // backup advice (requireBackupCapacity). Quota 0 and the postpaid safety limit have no reason.
+            // backup advice (requireBackupCapacity). No plan at all has its own type; the postpaid safety limit has no reason.
             if (!live && quota > 0) throw new CloudQuotaFullException(CloudBillingText.get("storageLimit"), used, quota);
+            if (!live) throw new CloudNoSpaceException(CloudBillingText.get("storageLimit"));
             throw new IllegalArgumentException(CloudBillingText.get("storageLimit"));
         }
     }

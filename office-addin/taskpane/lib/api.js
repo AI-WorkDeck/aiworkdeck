@@ -159,18 +159,20 @@ export async function createProject({ serverUrl, token }, name) {
  * 我在本项目的历史会话列表（GET /api/ai/conversations?projectId=，user-scoped 裸数组）。
  * 每条：{conversationId, title, lastMessage, updatedAt, runStatus}（title 是 LLM 生成的，
  * 可能为空）。失败静默回空数组——历史列表拿不到不该打断当前对话（dev-board#148）。
+ * strict：失败抛错，给要分清「没有」和「没拿到」的调用方。
  */
-export async function fetchConversations({ serverUrl, token }, projectId) {
+export async function fetchConversations({ serverUrl, token }, projectId, { strict = false } = {}) {
   const base = normalizeBaseUrl(serverUrl)
   if (!base || !projectId) return []
   try {
     const resp = await cloudFetch(
       `${base}/api/ai/conversations?projectId=${encodeURIComponent(projectId)}`,
       { headers: headers(token) })
-    if (!resp.ok) return []
+    if (!resp.ok) throw new Error(`conversations ${resp.status}`)
     const data = await resp.json()
     return Array.isArray(data) ? data : []
   } catch (e) {
+    if (strict) throw e
     return []
   }
 }
@@ -355,8 +357,9 @@ export async function fetchProjectFiles({ serverUrl, token }, projectId) {
  * 参数对齐桌面端 createFile（frontend/src/services/api.js）：body 是
  * {parentId, name, fileType, fileSize}，存储键与 wpsFileId 都由服务端生成（dev-board#1035，不上送）。
  * 服务端直接返回 ProjectFile 对象本体（无 {code,data} 信封）；失败抛错由界面提示。
+ * uniqueName：同名自动加序号，回执带 uniquePath:true（旧服务端不认，不带）。
  */
-export async function createProjectFile({ serverUrl, token }, projectId, { name, fileType, size }) {
+export async function createProjectFile({ serverUrl, token }, projectId, { name, fileType, size, uniqueName }) {
   const base = normalizeBaseUrl(serverUrl)
   if (!base) throw new Error(t('apiServerUrlEmpty'))
   let resp
@@ -364,7 +367,7 @@ export async function createProjectFile({ serverUrl, token }, projectId, { name,
     resp = await cloudFetch(`${base}/api/projects/${encodeURIComponent(projectId)}/files/file`, {
       method: 'POST',
       headers: headers(token),
-      body: JSON.stringify({ parentId: null, name, fileType, fileSize: size })
+      body: JSON.stringify({ parentId: null, name, fileType, fileSize: size, ...(uniqueName ? { uniqueName: true } : {}) })
     })
   } catch (e) {
     if (e?.cloudAccessChanged) throw e
@@ -374,7 +377,26 @@ export async function createProjectFile({ serverUrl, token }, projectId, { name,
   let data = null
   try { data = await resp.json() } catch (e) { throw new Error(t('apiBadResponseFormat')) }
   if (data && data.id != null) return data
-  throw new Error(t('apiBadResponseFormat'))
+  throw projectFileRefusal(data, t('apiBadResponseFormat'))
+}
+
+/** 服务端拒绝写入项目时的说法：没有云端空间单独说清，其余用服务端自己的说明，都没有才用兜底。 */
+function projectFileRefusal(data, fallback) {
+  if (data?.reason === 'NO_CLOUD_SPACE') return new Error(t('projectSaveNoCloudSpace'))
+  return new Error(data?.message ? String(data.message) : fallback)
+}
+
+/**
+ * 彻底删除一条项目文件（DELETE /api/projects/{pid}/files/{fid}/permanent）。只用来撤掉本次刚建、
+ * 字节却没传上去、且回执带 uniquePath 的那一条：否则它可能与回收站里的同名文件共用存储，删它会删掉别人的内容。
+ * 返回是否真的删掉了，从不抛。
+ */
+export async function discardProjectFile({ serverUrl, token }, projectId, fileId) {
+  try {
+    const resp = await cloudFetch(`${normalizeBaseUrl(serverUrl)}/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/permanent`,
+      { method: 'DELETE', headers: headers(token) })
+    return resp.ok && (await resp.json())?.code === 0
+  } catch (e) { return false }
 }
 
 /**
@@ -432,6 +454,30 @@ export async function fetchMobileDevices({ serverUrl, token }) {
   }
 }
 
+/** 后端拒绝平台 AI 的原因：这个用户还没有给跨境单独同意，或已撤回（CrossBorderConsentService.REASON）。 */
+export const CONSENT_REASON = 'cross_border_consent_required'
+
+/** HTTP 200 + {code:1, message, reason?} 的业务失败 */
+function businessError(body, fallback) {
+  const err = new Error(body.message || fallback)
+  err.reason = body.reason || ''
+  return err
+}
+
+/**
+ * 本账号的跨境单独同意（dev-board#2650）：method 为 GET 查、POST 给、DELETE 撤回，当场生效。
+ * 返回 {required, applies, consentAt, ...}；旧后端（没有这个端点或没有 applies 字段）返回 null，界面不出入口。
+ */
+export async function crossBorderConsent({ serverUrl, token }, method = 'GET') {
+  const resp = await cloudFetch(`${normalizeBaseUrl(serverUrl)}/api/ai/cross-border-consent`, { method, headers: headers(token) })
+  if (!resp.ok) {
+    if (resp.status === 404) return null
+    throw new Error(`HTTP ${resp.status}`)
+  }
+  const data = await resp.json()
+  return data && typeof data.applies === 'boolean' ? data : null
+}
+
 /**
  * 语音听写（POST /api/voice/dictate，dev-board#153）。失败抛错（透传服务端文案）。
  */
@@ -452,7 +498,7 @@ export async function postDictate({ serverUrl, token }, { audioBase64, format, d
   // 失败自 dev-board#1046 起是 HTTP 200 + {code:1|4011, message}（原来是 400/502 纯文本）。
   // 不判 code 的话失败会被当成「听写成功、转出来是空串」，用户什么提示都看不到
   if (data && typeof data.code === 'number' && data.code !== 0) {
-    throw new Error(data.message || `HTTP ${resp.status}`)
+    throw businessError(data, `HTTP ${resp.status}`)
   }
   return data && typeof data.text === 'string' ? data.text : ''
 }
@@ -808,6 +854,8 @@ export async function postChat({ serverUrl, token }, payload) {
     err.authExpired = true
     throw err
   }
+  // 被拒绝的消息没有受理回执：不抛的话窗格会一直等一条不会来的回答
+  if (body && Number(body.code) === 1) throw businessError(body, t('sendFailed'))
   return body && body.data ? body.data : body
 }
 

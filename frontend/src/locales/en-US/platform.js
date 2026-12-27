@@ -80,4 +80,6 @@ export default {
   // sentence would read wrong in one of them. The readiness test itself is shared
   // (the probe in config/platformServices.js); only the wording differs.
   localAsrPending: 'The on-device transcription model has not been downloaded, so the "On this device" tier is not offered yet. Turn on "Keep recordings on this device" in the meeting panel to download it there (about 1.5GB), or download it under Components.',
+  // 设置「隐私与数据」的同意框下方，只给服务器上的非管理员看
+  consentWithdrawByAdmin: 'This server is managed by an administrator. To withdraw consent, contact them.',
 }

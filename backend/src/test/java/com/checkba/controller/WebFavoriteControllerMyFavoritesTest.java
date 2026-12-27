@@ -38,6 +38,8 @@ class WebFavoriteControllerMyFavoritesTest {
     private UserRepository userRepository;
     @Mock
     private ProjectRepository projectRepository;
+    @Mock
+    private com.checkba.service.ProjectMemberService projectMemberService;
 
     @InjectMocks
     private WebFavoriteController controller;
@@ -108,6 +110,7 @@ class WebFavoriteControllerMyFavoritesTest {
         Project p = new Project();
         p.setId(11L);
         p.setName("某并购项目");
+        when(projectMemberService.hasReadPermission(11L, 7L)).thenReturn(true);
         when(projectRepository.findAllById(org.mockito.ArgumentMatchers.anyIterable())).thenReturn(List.of(p));
 
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {

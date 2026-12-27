@@ -108,6 +108,16 @@ class WizardControllerTest {
     }
 
     @Test
+    void choosingThePlatformNeedsNoConsent() {
+        // dev-board#2650：同意只在选用可能离开内地的模型时才问
+        when(systemSettingService.get(WizardController.KEY_WIZARD_COMPLETED, null)).thenReturn(null);
+        when(systemSettingRepository.count()).thenReturn(0L);
+        var request = providerRequest();
+        request.getAi().setActiveProvider("AWD_CLOUD");
+        assertEquals(200, newController().initialize(null, request).getStatusCode().value());
+    }
+
+    @Test
     void initializeAfterResetRequiresAdminSession() {
         // reset 打开的窗口不能是匿名写入口：否则任何人都能改写 AI baseUrl / 系统提示词
         when(systemSettingService.get(WizardController.KEY_WIZARD_COMPLETED, null)).thenReturn("false");

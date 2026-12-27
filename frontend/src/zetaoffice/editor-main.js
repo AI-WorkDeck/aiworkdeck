@@ -28,6 +28,7 @@ import { startEditorEndpoint } from '../composables/zetaOfficeEditorEndpoint.js'
 import { attachDocumentLinkClicks } from '../composables/zetaOfficeLinkClick.js'
 import { placeCaretAtDrop } from '../composables/zetaOfficeEvidenceDrop.js'
 import { attachSelectionDrag } from '../composables/zetaOfficeSelectionDrag.js'
+import { installFocusGuard } from '../composables/zetaOfficeFocusGuard.js'
 import { attachImeOverlay } from '../composables/zetaOfficeImeOverlay.js'
 import { attachWritingAssistance } from '../composables/zetaOfficeCompletion.js'
 import { attachSemanticWritingPanel } from '../composables/semanticWritingPanel.js'
@@ -201,6 +202,9 @@ function wireVerifyPanel(executor) {
 // One transport instance, reused to both serve the host AND signal readiness.
 const hostTransport = pickTransport()
 
+// Embedded only: opened on its own (dev harness) the page has no host whose keyboard it could take.
+const focusGuard = window.zetaHostBridge || getIpcRenderer() || window.parent !== window ? installFocusGuard(window) : null
+
 // (#79) Hyperlink clicks: when LO opens a document hyperlink it lands on the
 // page's window.open. Inside the isolated <webview> a popup can't open anything
 // useful anyway — forward the URL to the HOST over the same lo-relay transport,
@@ -275,6 +279,11 @@ function relayModified(d) {
     // edit was within the ordinary 500 ms throttle window.
     lastModifiedRelay = 0
     try { hostTransport.send({ __lo: 'lo-relay', type: 'save-snapshot', saveSnapshotId: d.saveSnapshotId }) } catch (e) { /* ignore */ }
+    return
+  }
+  // Ctrl+Z or "Reject Change" handled by the engine itself never passes the executor (dev-board#2793)
+  if (d.cmd === 'undone') {
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'changes-withdrawn' }) } catch (e) { /* ignore */ }
     return
   }
   if (d.cmd === 'comment-request') { relayCommentRequest(d.documentSeq); return }
@@ -384,7 +393,8 @@ try {
     if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
     if (msg.type === 'focus-editor') {
       try { window.focus() } catch (_) {}
-      try { activeOverlay?.focus?.() } catch (_) {}
+      const take = () => activeOverlay?.focus?.()
+      try { focusGuard ? focusGuard.allow(take) : take() } catch (_) {}
       return
     }
     if (msg.type === 'paint-sync') {
@@ -604,6 +614,8 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     activeOverlay = overlay
     // 宿主只在输入法组字之外给引擎换新（R-086）：组字开合报给宿主，别把候选窗里的字连引擎一起丢了。
     overlay.element.addEventListener('compositionstart', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: true }))
+    // each update says the composition is still open (#2657 finding 7: the host takes one silent for 15 s as ended)
+    overlay.element.addEventListener('compositionupdate', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: true }))
     overlay.element.addEventListener('compositionend', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: false }))
     writingAssistance = attachWritingAssistance({
       canvas: document.getElementById('qtcanvas'), input: overlay.element,

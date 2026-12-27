@@ -44,7 +44,8 @@ class LicenseControllerEditionTest {
         LicenseController controller = new LicenseController(
                 licenseService, accountService, mock(AccountSwitchCleanup.class),
                 com.checkba.service.site.SiteProfileService.pinnedTo("https://www.aiworkdeck.com"),
-                mock(com.checkba.service.SystemSettingService.class));
+                mock(com.checkba.service.SystemSettingService.class),
+                mock(com.checkba.service.account.MachineAccountGuard.class));
 
         Map<String, Object> status = controller.status();
 
@@ -64,7 +65,8 @@ class LicenseControllerEditionTest {
         LicenseController controller = new LicenseController(
                 license(true, unlocked("trial", "trial")), accountService, mock(AccountSwitchCleanup.class),
                 com.checkba.service.site.SiteProfileService.pinnedTo("https://www.aiworkdeck.com"),
-                mock(com.checkba.service.SystemSettingService.class));
+                mock(com.checkba.service.SystemSettingService.class),
+                mock(com.checkba.service.account.MachineAccountGuard.class));
 
         Map<String, Object> status = controller.status();
 
@@ -80,7 +82,8 @@ class LicenseControllerEditionTest {
         LicenseController controller = new LicenseController(
                 license(true, unlocked("account", "paid")), accountService, mock(AccountSwitchCleanup.class),
                 com.checkba.service.site.SiteProfileService.pinnedTo("https://www.aiworkdeck.com"),
-                mock(com.checkba.service.SystemSettingService.class));
+                mock(com.checkba.service.SystemSettingService.class),
+                mock(com.checkba.service.account.MachineAccountGuard.class));
 
         Map<String, Object> status = controller.status();
 
@@ -97,7 +100,8 @@ class LicenseControllerEditionTest {
                 license(true, Map.of("unlocked", false, "mode", "none", "plan", "none")),
                 accountService, mock(AccountSwitchCleanup.class),
                 com.checkba.service.site.SiteProfileService.pinnedTo("https://www.aiworkdeck.com"),
-                mock(com.checkba.service.SystemSettingService.class));
+                mock(com.checkba.service.SystemSettingService.class),
+                mock(com.checkba.service.account.MachineAccountGuard.class));
 
         assertEquals("none", controller.status().get("edition"));
     }
@@ -109,7 +113,8 @@ class LicenseControllerEditionTest {
         LicenseController controller = new LicenseController(
                 license(false, unlocked("account", "paid")), accountService, mock(AccountSwitchCleanup.class),
                 com.checkba.service.site.SiteProfileService.pinnedTo("https://www.aiworkdeck.com"),
-                mock(com.checkba.service.SystemSettingService.class));
+                mock(com.checkba.service.SystemSettingService.class),
+                mock(com.checkba.service.account.MachineAccountGuard.class));
 
         Map<String, Object> status = controller.status();
 
@@ -131,7 +136,8 @@ class LicenseControllerEditionTest {
         LicenseController controller = new LicenseController(
                 licenseService, accountService, mock(AccountSwitchCleanup.class),
                 com.checkba.service.site.SiteProfileService.pinnedTo("https://www.aiworkdeck.com"),
-                mock(com.checkba.service.SystemSettingService.class));
+                mock(com.checkba.service.SystemSettingService.class),
+                mock(com.checkba.service.account.MachineAccountGuard.class));
 
         ResponseEntity<Map<String, Object>> response =
                 controller.activate(Map.of("code", "awdk_abcdef"));
@@ -158,7 +164,8 @@ class LicenseControllerEditionTest {
         LicenseController controller = new LicenseController(
                 licenseService, accountService, accountSwitchCleanup,
                 com.checkba.service.site.SiteProfileService.pinnedTo("https://www.aiworkdeck.com"),
-                mock(com.checkba.service.SystemSettingService.class));
+                mock(com.checkba.service.SystemSettingService.class),
+                mock(com.checkba.service.account.MachineAccountGuard.class));
 
         Map<String, Object> body = controller.activate(Map.of("code", "awdk_abcdef")).getBody();
 
@@ -179,7 +186,8 @@ class LicenseControllerEditionTest {
         LicenseController controller = new LicenseController(
                 licenseService, accountService, mock(AccountSwitchCleanup.class),
                 com.checkba.service.site.SiteProfileService.pinnedTo("https://www.aiworkdeck.com"),
-                mock(com.checkba.service.SystemSettingService.class));
+                mock(com.checkba.service.SystemSettingService.class),
+                mock(com.checkba.service.account.MachineAccountGuard.class));
 
         Map<String, Object> body = controller.activate(Map.of("code", "AWD-T-XXXX")).getBody();
 
