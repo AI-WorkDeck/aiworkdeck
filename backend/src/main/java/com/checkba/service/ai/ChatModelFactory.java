@@ -1900,9 +1900,13 @@ public class ChatModelFactory {
      */
     private static void requireByokKey(String apiKey) {
         if (apiKey == null || apiKey.isBlank()) {
-            throw new ModelNotConfiguredException(
+            // 设置页没有填 Key、换供应商的地方（dev-board#2785），与 modelNotConfigured 提示同一口径：指向环境变量
+            throw new ModelNotConfiguredException(com.checkba.service.LangText.of(
                     "当前 AI 供应商是「自备 Key」（OpenRouter），但没有配置 API Key。"
-                            + "到设置页填入 OpenRouter API Key，或把供应商切换为「AI WorkDeck 云端」");
+                            + "请服务器管理员设置环境变量 OPENROUTER_API_KEY 并重启后端服务",
+                    "The AI provider is your own key (OpenRouter), but no API Key is configured. "
+                            + "Ask the server administrator to set the OPENROUTER_API_KEY environment variable "
+                            + "and restart the backend"));
         }
     }
 
