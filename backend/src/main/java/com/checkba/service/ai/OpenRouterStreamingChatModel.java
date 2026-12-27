@@ -1349,9 +1349,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             }
         }
         if (message == null || !DsmlToolCalls.mayContain(message.text())) return response;
-        // 同一条消息已有原生调用：正文里的 DSML 只是回声，剥掉、不还原，免得同一调用执行两遍
+        // 同一条消息已有原生调用：正文里的 DSML 一个都不还原，免得同一调用执行两遍；不同的那些留成文字，编排器会说没做
         DsmlToolCalls.Rewritten r = message.hasToolExecutionRequests()
-                ? new DsmlToolCalls.Rewritten(DsmlToolCalls.strip(message.text()), List.of())
+                ? new DsmlToolCalls.Rewritten(DsmlToolCalls.besideNative(message.text(), message.toolExecutionRequests()), List.of())
                 : DsmlToolCalls.rewrite(message.text(), offeredTools);
         if (!r.changed(message.text())) return response;
         List<dev.langchain4j.agent.tool.ToolExecutionRequest> requests = new java.util.ArrayList<>();

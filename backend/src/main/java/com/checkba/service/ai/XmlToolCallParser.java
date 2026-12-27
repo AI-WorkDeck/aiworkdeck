@@ -100,6 +100,32 @@ public class XmlToolCallParser {
         return content != null && CALL_ATTEMPT.matcher(CODE_SPAN.matcher(content).replaceAll("")).find();
     }
 
+    /** 完整的 {@code <tool_code>}（组 1）与代码示例，谁在前算谁的：调用参数里的围栏不是示例，示例里的调用不是调用。 */
+    private static final Pattern CALL_OR_EXAMPLE = Pattern.compile(
+            "(?s)(<tool_code>.*?</tool_code>)|" + CODE_SPAN.pattern() + "|<code>.*?</code>");
+    private static final Pattern EMPTY_WRAPPER = Pattern.compile("<(tool_calls?|function_calls?)>\\s*(?:</\\1>|$)");
+    private static final Pattern ATTEMPT_NAME = Pattern.compile("<function=([A-Za-z_]\\w*)|<tool_code>\\s*([A-Za-z_]\\w*)"
+            + "|<([A-Za-z_]\\w*)>\\s*<parameter=|\"name\"\\s*:\\s*\"([A-Za-z_]\\w*)\"");
+
+    /** 去掉代码示例后的正文；完整的 {@code <tool_code>} 照留。 */
+    static String withoutCodeExamples(String content) {
+        return CALL_OR_EXAMPLE.matcher(content).replaceAll(m -> m.group(1) == null ? "" : Matcher.quoteReplacement(m.group(1)));
+    }
+
+    /**
+     * 除了已经解析出来的这些调用，正文里还有没有写坏或没写完的调用（代码示例不算）；有就返回它的工具名，看不出名字返回空串。
+     */
+    static Optional<String> brokenCall(String content, List<ParsedCall> parsed) {
+        String rest = CALL_OR_EXAMPLE.matcher(content).replaceAll("");
+        for (ParsedCall call : parsed) rest = rest.replace(call.rawCode(), "");
+        rest = EMPTY_WRAPPER.matcher(rest).replaceAll("");
+        if (!CALL_ATTEMPT.matcher(rest).find()) return Optional.empty();
+        Matcher name = ATTEMPT_NAME.matcher(rest);
+        if (!name.find()) return Optional.of("");
+        for (int g = 1; g <= name.groupCount(); g++) if (name.group(g) != null) return Optional.of(name.group(g));
+        return Optional.of("");
+    }
+
     /** 整轮只有 {@code <thinking>}（可带 {@code <title>}），没有任何给用户看的正文（gap R4）。 */
     public static boolean isThinkingOnly(String content) {
         return content != null && content.contains("<thinking>")

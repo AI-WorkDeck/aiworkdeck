@@ -198,4 +198,25 @@ class QwenToolCallsTest {
         assertFalse(only.hasToolExecutionRequests());
         assertTrue(only.text().startsWith("<tool_code>todo_write("), only.text());
     }
+
+    @Test
+    @DisplayName("回声只认同一份参数：两边都是字符串就逐字比，只有一边不是字符串才换算")
+    void echoComparesArgumentsByType() {
+        assertTrue(echo("{\"a\":\"甲\"}", "{\"a\":\"甲\"}"));
+        assertFalse(echo("{\"a\":\"\\\"甲\\\"\"}", "{\"a\":\"甲\"}"), "带引号的是另一份内容");
+        assertFalse(echo("{\"a\":\" true \"}", "{\"a\":\"true\"}"));
+        assertFalse(echo("{\"a\":\"[1, 2]\"}", "{\"a\":\"[1,2]\"}"));
+        assertTrue(echo("{\"a\":\"[1, 2]\"}", "{\"a\":[1,2]}"));
+        assertTrue(echo("{\"a\":60}", "{\"a\":\"60\"}"));
+        assertFalse(echo("{\"a\":\"六十\"}", "{\"a\":60}"));
+        assertFalse(echo("{\"a\":\"1\"}", "{\"a\":\"1\",\"b\":\"2\"}"));
+        assertFalse(echo("{\"a\":\"1\",\"c\":\"2\"}", "{\"a\":\"1\",\"b\":\"2\"}"));
+        assertTrue(echo("{}", ""));
+        assertFalse(echo("不是 JSON", "不是 JSON"), "读不出来就不算同一步");
+    }
+
+    private static boolean echo(String textArgs, String nativeArgs) {
+        return QwenToolCalls.echoes("t", textArgs, List.of(
+                ToolExecutionRequest.builder().id("1").name("t").arguments(nativeArgs).build()));
+    }
 }

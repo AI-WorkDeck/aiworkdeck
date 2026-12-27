@@ -1874,6 +1874,11 @@ public class AgentOrchestrator {
             + "contained a structured tool call, and only the structured one was run. If this step is still needed, "
             + "issue it again as a structured tool call.";
 
+    /** 同上，但那一步没写完或写坏了：不从半截参数猜。可能就是旁边那条原生调用的半截回声，所以先让模型自己对一下。 */
+    static final String TEXT_CALL_CUT_OFF = "Not executed: this call was written as text and was cut off or malformed, "
+            + "so nothing was run from it. If the structured call in the same reply already did this step, do not repeat it; "
+            + "otherwise issue it again in full as a structured tool call.";
+
     static final String WRITE_AFTER_READ_DEFERRED = "Not executed: this call was written in the same reply as "
             + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
             + "above, then issue it again with arguments taken from them.";
@@ -2055,15 +2060,45 @@ public class AgentOrchestrator {
         }
     }
 
-    /** 原生调用旁边写成文字的、真有这个工具、又不是原生调用回声的那些步骤。 */
+    /** 原生调用旁边写成文字的另一步：回声与代码示例不算，未知工具、写坏的、没写完的都算（dev-board#2867）。 */
     private java.util.List<XmlToolCallParser.ParsedCall> textCallsBesideNative(String text,
             java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> nativeCalls) {
-        String content = text == null ? "" : XmlToolCallParser.normalizeLeakedClosers(text);
-        if (!xmlToolCallParser.containsToolCall(content)) return java.util.List.of();
-        return xmlToolCallParser.parse(content).stream()
-                .filter(c -> toolRegistry.hasTool(c.toolName())
-                        && !QwenToolCalls.echoes(c.toolName(), c.argsJson(), nativeCalls))
-                .toList();
+        if (text == null || text.isBlank()) return java.util.List.of();
+        // 不经 OpenRouterStreamingChatModel 的通道没有归一过，这里再过一遍（幂等）
+        String content = QwenToolCalls.rewrite(XmlToolCallParser.normalizeLeakedClosers(
+                DsmlToolCalls.besideNative(text, nativeCalls)), nativeCalls);
+        java.util.List<XmlToolCallParser.ParsedCall> parsed = xmlToolCallParser.containsToolCall(content)
+                ? xmlToolCallParser.parse(content) : java.util.List.of();
+        String prose = XmlToolCallParser.withoutCodeExamples(content);
+        java.util.List<XmlToolCallParser.ParsedCall> out = new java.util.ArrayList<>();
+        for (XmlToolCallParser.ParsedCall c : parsed) {
+            boolean echo = !DsmlToolCalls.isCutOff(c.rawCode()) && QwenToolCalls.echoes(c.toolName(), c.argsJson(), nativeCalls);
+            if (!echo && (toolRegistry.hasTool(c.toolName()) || prose.contains(c.rawCode()))) out.add(c);
+        }
+        XmlToolCallParser.brokenCall(content, parsed).ifPresent(name ->
+                out.add(new XmlToolCallParser.ParsedCall(name, null, DsmlToolCalls.cutOffCode(name))));
+        return out;
+    }
+
+    /** 逐条告诉模型为什么没做；这一步在流里没显示过（没写完、下发过的 DSML）就先补上过程卡，免得只有结果没有卡。 */
+    private void reportTextCallsBesideNative(java.util.List<XmlToolCallParser.ParsedCall> calls,
+                                             java.util.List<dev.langchain4j.data.message.ChatMessage> notes,
+                                             StringBuilder executionLog, RunGuard guard) {
+        String shown = guard.streamSnapshot();
+        for (XmlToolCallParser.ParsedCall call : calls) {
+            if (!shown.contains(call.rawCode())) {
+                sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s</tool_code></process>",
+                        LangText.of("工具执行", "Tool execution"), AgentTagProtocol.escape(truncate(call.rawCode(), 200))));
+            }
+            cancelPendingXmlTools(java.util.List.of(call), 0, notes, executionLog, guard, textCallReason(call));
+        }
+    }
+
+    private String textCallReason(XmlToolCallParser.ParsedCall call) {
+        if (call.parseError() != null || DsmlToolCalls.isCutOff(call.rawCode())) return TEXT_CALL_CUT_OFF;
+        String name = ToolRegistry.TOOL_NAME_ALIASES.getOrDefault(call.toolName(), call.toolName());
+        if (toolRegistry.hasTool(name) || com.checkba.service.ai.tools.ToolShims.sameArgsTarget(name) != null) return TEXT_CALL_BESIDE_NATIVE;
+        return "Not executed: no tool named '" + call.toolName() + "' is available. " + ToolRegistry.unknownToolMessage(name);
     }
 
     private void cancelPendingXmlTools(java.util.List<XmlToolCallParser.ParsedCall> calls, int from,
@@ -5024,8 +5059,7 @@ public class AgentOrchestrator {
                 }
                 // 写成文字的另一步没有执行：过程卡先收掉（流里它排在原生调用前面），给模型的说明等原生结果配齐再入栈
                 java.util.List<dev.langchain4j.data.message.ChatMessage> textCallNotes = new java.util.ArrayList<>();
-                cancelPendingXmlTools(textCallsBesideNative(aiContent, nativeRequests), 0, textCallNotes, executionLog,
-                        guard, TEXT_CALL_BESIDE_NATIVE);
+                reportTextCallsBesideNative(textCallsBesideNative(aiContent, nativeRequests), textCallNotes, executionLog, guard);
                 boolean readInNativeBatch = false;
                 java.util.Set<String> writesInBatch = new java.util.HashSet<>();
                 // Execute Native Tools (统一分发，无需感知具体工具)

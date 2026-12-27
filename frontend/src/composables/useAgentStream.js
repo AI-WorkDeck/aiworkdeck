@@ -2803,7 +2803,7 @@ export function useAgentStream() {
                 activeToolItem = null
             } else {
                 // Open Tag: Parse Status Attribute
-                const statusAttr = attributes['status'] // Expect "SUCCESS" or "FAILURE"
+                const statusAttr = attributes['status'] // "SUCCESS", "FAILURE" or "CANCELLED"
 
                 // FIFO 归属：一轮多工具时后端按调用顺序补发多个 tool_output，
                 // 目标是「文档序最早、仍在 loading」的 tool 条目；没有 loading 的
@@ -2824,7 +2824,8 @@ export function useAgentStream() {
                 if (toolItem) {
                     if (statusAttr === 'SUCCESS') {
                         toolItem.status = 'success'
-                    } else if (statusAttr === 'FAILURE') {
+                    } else if (statusAttr === 'FAILURE' || statusAttr === 'CANCELLED') {
+                        // CANCELLED = 这一步没执行。留在 loading 会按 FIFO 抢走下一个工具的结果
                         toolItem.status = 'error'
                     }
                     // If no status attribute, keep current status (loading) for heuristics/fallback

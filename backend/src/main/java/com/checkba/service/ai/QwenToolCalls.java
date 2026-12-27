@@ -61,23 +61,35 @@ final class QwenToolCalls {
         return mayContain(text) ? new Scanner(true, nativeCalls).run(text, true) : text;
     }
 
-    /** 正文里的调用与某条原生调用是同一步：工具名相同、参数逐字段相同（文字写法的值都是字符串，按 JSON 读得出的先还原）。 */
+    /**
+     * 正文里的调用与某条原生调用是同一步：工具名相同、参数逐字段相同。两边都是字符串时逐字比（{@code 甲} 与 {@code "甲"}
+     * 是两份内容）；只有一边不是字符串时，才把字符串那边按 JSON 读出来比。拿不准就不算同一步。
+     */
     static boolean echoes(String name, String argsJson, List<ToolExecutionRequest> nativeCalls) {
         for (ToolExecutionRequest req : nativeCalls) {
-            if (req.name().equals(name) && argsJson != null && comparable(argsJson).equals(comparable(req.arguments()))) return true;
+            if (req.name().equals(name) && argsJson != null && sameArgs(readArgs(argsJson), readArgs(req.arguments()))) return true;
         }
         return false;
     }
 
-    private static JsonNode comparable(String argsJson) {
-        JsonNode args = readJson(argsJson == null || argsJson.isBlank() ? "{}" : argsJson);
-        if (!(args instanceof ObjectNode fields)) return JSON.getNodeFactory().textNode(argsJson);
-        ObjectNode out = JSON.createObjectNode();
-        fields.fields().forEachRemaining(f -> {
-            JsonNode typed = f.getValue().isTextual() ? readJson(f.getValue().textValue()) : null;
-            out.set(f.getKey(), typed == null || typed.isMissingNode() ? f.getValue() : typed);
-        });
-        return out;
+    private static JsonNode readArgs(String argsJson) {
+        return readJson(argsJson == null || argsJson.isBlank() ? "{}" : argsJson);
+    }
+
+    private static boolean sameArgs(JsonNode a, JsonNode b) {
+        if (!(a instanceof ObjectNode) || !(b instanceof ObjectNode) || a.size() != b.size()) return false;
+        for (var fields = a.fields(); fields.hasNext(); ) {
+            var field = fields.next();
+            JsonNode x = field.getValue();
+            JsonNode y = b.get(field.getKey());
+            if (y == null) return false;
+            if (x.isTextual() != y.isTextual()) {
+                if (x.isTextual()) x = readJson(x.textValue());
+                else y = readJson(y.textValue());
+            }
+            if (x == null || !x.equals(y)) return false;
+        }
+        return true;
     }
 
     private static JsonNode readJson(String text) {
