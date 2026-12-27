@@ -674,9 +674,9 @@ public class HarnessEvolutionService {
         if (memoryDocumentService != null && writeOutcome.spaceId().startsWith("local-")) {
             throw new IllegalArgumentException(LangText.of("现在存不到选的范围，规则留在原处", "It can't be saved there right now; the rule stays where it was"));
         }
-        // 新的存好了才删旧的
-        boolean samePlace = writeOutcome.spaceId().equals(existing.memorySpaceId());
-        if (!STATUS_REVERTED.equals(existing.status()) && !samePlace) {
+        // 新的存好了才删旧的。范围不同，空间必不同（记录的 scope 就是写入时的空间范围；
+        // 同范围只有已撤销的规则会走到这里，而已撤销的不删）
+        if (!STATUS_REVERTED.equals(existing.status())) {
             deleteFromMemorySpace(effectiveUser, existing.memorySpaceId(), existing.memoryPath(), existing.memoryRevision());
         }
 
