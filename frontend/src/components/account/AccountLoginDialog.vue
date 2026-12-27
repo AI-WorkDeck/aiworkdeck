@@ -330,6 +330,7 @@ import { getAppLanguage, setAppLanguage, isLanguageManuallyChosen, normalizeLoca
 import { siteLanguageToApply } from '@/utils/siteLanguage.js'
 import { applyI18nLocale } from '@/i18n/index.js'
 import { recordAccountConsents } from '@/utils/accountConsent.js'
+import { writesDefaultLanguage } from '@/utils/auth.js'
 import { showDialog } from '@/utils/dialog.js'
 import LanguagePicker from '@/components/LanguagePicker.vue'
 
@@ -982,7 +983,7 @@ export default {
       if (toast) uni.showToast({ title: toast.title, icon: 'success', duration: 1600 })
       try {
         if (isLanguageManuallyChosen()) {
-          saveAppLanguageRemote(getAppLanguage()).catch(() => {})
+          if (writesDefaultLanguage()) saveAppLanguageRemote(getAppLanguage()).catch(() => {})
         } else {
           getAppLanguageRemote()
             .then((r) => {
