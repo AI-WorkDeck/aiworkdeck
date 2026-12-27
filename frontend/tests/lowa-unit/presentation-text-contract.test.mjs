@@ -9,6 +9,7 @@ function savedFixture() {
   for (let n = 1; n <= 11; n++) parts[`ppt/slideMasters/slideMaster${n}.xml`] = [
     '合成律所 master firm', '自定义页脚 master footer',
   ]
+  for (let n = 1; n <= 11; n++) parts[`ppt/slideLayouts/slideLayout${n}.xml`] = ['Click to edit Master title style']
   parts['ppt/slideMasters/slideMaster1.xml'].push('合成律所 layout firm', '自定义页脚 layout footer')
   parts['ppt/slides/slide1.xml'] = ['重复短语', '目标三日']
   parts['ppt/notesSlides/notesSlide1.xml'] = ['保留备注']
@@ -45,4 +46,13 @@ test('slide body and notes are outside the fixture allowance, even for a built-i
   assert.notDeepEqual(presentationStories(after), presentationStories(before))
   after.parts['ppt/notesSlides/notesSlide1.xml'] = ['changed notes']
   assert.notDeepEqual(presentationStories(after), presentationStories(before))
+})
+
+test('moving text between parts or removing a part fails even with unchanged pooled counts', () => {
+  const moved = savedFixture()
+  moved.parts['ppt/slideMasters/slideMaster2.xml'].push(moved.parts['ppt/slideMasters/slideMaster1.xml'].pop())
+  assert.throws(() => assertFixtureMasterText(moved, 2), { code: 'ERR_ASSERTION' })
+  const missing = savedFixture()
+  delete missing.parts['ppt/slideLayouts/slideLayout11.xml']
+  assert.throws(() => assertFixtureMasterText(missing, 2), { code: 'ERR_ASSERTION' })
 })

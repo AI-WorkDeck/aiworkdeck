@@ -23,18 +23,22 @@ export function assertFixtureMasterText(snapshot, saveNumber) {
   const counts = {}
   for (const [name, paragraphs] of Object.entries(snapshot.parts)) {
     if (!/^ppt\/(slideMasters|slideLayouts)\//.test(name)) continue
+    counts[name] = {}
     for (const text of paragraphs) {
-      if (!prompts.has(text)) counts[text] = (counts[text] || 0) + 1
+      if (!prompts.has(text)) counts[name][text] = (counts[name][text] || 0) + 1
     }
   }
-  const expected = {
-    '合成律所 master firm': saveNumber === 0 ? 1 : 11,
-    '自定义页脚 master footer': saveNumber === 0 ? 1 : 11,
-    '合成律所 layout firm': 1,
-    '自定义页脚 layout footer': 1,
+  const expected = {}
+  for (let n = 1; n <= 11; n++) {
+    expected[`ppt/slideLayouts/slideLayout${n}.xml`] = {}
+    if (saveNumber > 0 || n === 1) expected[`ppt/slideMasters/slideMaster${n}.xml`] = {
+      '合成律所 master firm': 1, '自定义页脚 master footer': 1,
+    }
   }
-  if (saveNumber === 0) expected['自定义提示 master prompt'] = 1
-  if (saveNumber < 2) expected['自定义提示 layout prompt'] = 1
+  const layoutPart = saveNumber === 0 ? 'ppt/slideLayouts/slideLayout1.xml' : 'ppt/slideMasters/slideMaster1.xml'
+  Object.assign(expected[layoutPart], { '合成律所 layout firm': 1, '自定义页脚 layout footer': 1 })
+  if (saveNumber === 0) expected['ppt/slideMasters/slideMaster1.xml']['自定义提示 master prompt'] = 1
+  if (saveNumber < 2) expected[layoutPart]['自定义提示 layout prompt'] = 1
   assert.deepEqual(counts, expected, `fixture master/layout text after save ${saveNumber}; review card 2899 if fixed`)
 }
 

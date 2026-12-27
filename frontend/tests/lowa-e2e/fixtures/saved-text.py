@@ -28,7 +28,7 @@ def snapshot(filename):
         story_names = {}
         if "word/document.xml" in roots:
             rels = ET.fromstring(archive.read("word/_rels/document.xml.rels"))
-            targets = {r.get("Id"): posixpath.normpath("word/" + r.get("Target")) for r in rels}
+            targets = {r.get("Id"): posixpath.normpath(posixpath.join("word", r.get("Target"))).lstrip("/") for r in rels}
             for index, section in enumerate(roots["word/document.xml"].iter(W + "sectPr")):
                 for kind in ("header", "footer"):
                     for ref in section.findall(W + kind + "Reference"):
@@ -42,7 +42,7 @@ def snapshot(filename):
             paragraphs = []
             if name.startswith("word/"):
                 def final_text(node):
-                    if node.tag == W + "del":
+                    if node.tag in (W + "del", W + "moveFrom"):
                         return ""
                     if node.tag == W + "t":
                         return node.text or ""
@@ -53,7 +53,7 @@ def snapshot(filename):
                     return "".join(final_text(child) for child in node)
                 paragraphs = [final_text(p) for p in root.iter(W + "p")]
                 for node in root.iter():
-                    if node.tag in (W + "ins", W + "del"):
+                    if node.tag in (W + "ins", W + "del", W + "moveFrom", W + "moveTo"):
                         text = "".join(t.text or "" for t in node.iter()
                                        if t.tag in (W + "t", W + "delText"))
                         if text:
@@ -74,11 +74,16 @@ def snapshot(filename):
                             for paragraph in shape.iter(A + "p"):
                                 defaults[paragraph] = builtins[ph.get("type")]
                 for paragraph in root.iter(A + "p"):
-                    text = "".join(t.text or "" for t in paragraph.iter(A + "t"))
+                    text = "".join("\n" if t.tag == A + "br" else t.text or ""
+                                   for t in paragraph.iter() if t.tag in (A + "t", A + "br"))
                     if paragraph in defaults and text in defaults[paragraph][1]:
                         text = defaults[paragraph][0]
                     paragraphs.append(text)
+                paragraphs += [p.text or "" for p in root.iter(P + "text")]
             elif name.startswith("xl/") and name != "xl/sharedStrings.xml":
+                sheets = [sheet.get("name") for sheet in root.iter(S + "sheet")]
+                if sheets:
+                    result["parts"][name + "#sheets"] = sheets
                 cells = {}
                 for cell in root.iter(S + "c"):
                     value = cell.findtext(S + "v", "")
@@ -86,12 +91,13 @@ def snapshot(filename):
                         value = shared[int(value)]
                     elif cell.get("t") == "inlineStr":
                         value = "".join(t.text or "" for t in cell.iter(S + "t"))
-                    formula = cell.findtext(S + "f")
-                    if value or formula:
+                    formula_node = cell.find(S + "f")
+                    formula = None if formula_node is None else [formula_node.text or "", sorted(formula_node.attrib.items())]
+                    if value or formula is not None:
                         cells[cell.get("r")] = [value, formula]
                 if cells:
                     result["parts"][name] = cells
-                # Comments, header/footer stories and drawing text are independent of cells.
+                # Comments, header/footer stories and drawing text never replace cells.
                 paragraphs = ["".join(t.text or "" for t in p.iter(S + "t"))
                               for p in root.iter(S + "text")]
                 paragraphs += [p.text or "" for p in root.iter()
@@ -99,7 +105,8 @@ def snapshot(filename):
                                                             "oddFooter", "evenFooter", "firstFooter")}]
                 paragraphs += ["".join(t.text or "" for t in p.iter(A + "t"))
                                for p in root.iter(A + "p")]
-            text = [p for p in paragraphs if p]
+                name += "#text"
+            text = paragraphs if name.startswith("word/") else [p for p in paragraphs if p]
             if text:
                 for key in story_names.get(name, [name]):
                     result["parts"][key] = text

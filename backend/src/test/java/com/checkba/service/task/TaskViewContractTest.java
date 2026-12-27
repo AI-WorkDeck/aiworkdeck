@@ -3,6 +3,7 @@
 package com.checkba.service.task;
 
 import com.checkba.model.entity.Project;
+import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.ProjectTask;
 import com.checkba.model.entity.User;
 import com.checkba.repository.*;
@@ -29,16 +30,20 @@ class TaskViewContractTest {
     private final ProjectMemberService members = mock(ProjectMemberService.class);
     private final ProjectService projects = mock(ProjectService.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final ProjectFileRepository files = mock(ProjectFileRepository.class);
     private final ProjectTaskService service = new ProjectTaskService(tasks,
-            mock(ProjectFileRepository.class), mock(ProjectTaskFileRepository.class),
+            files, mock(ProjectTaskFileRepository.class),
             users, members, projects);
     private final LocalDate today = LocalDate.of(2026, 12, 25);
 
     @BeforeEach
     void prepare() {
         when(members.isClient(10L, 20L)).thenReturn(true);
-        User staff = new User(); staff.setId(30L); staff.setRole("USER");
+        User staff = new User(); staff.setId(30L); staff.setRole("USER"); staff.setDisplayName("Synthetic assignee");
         when(users.findById(30L)).thenReturn(Optional.of(staff));
+        when(users.findAllById(any())).thenReturn(List.of(staff));
+        ProjectFile file = new ProjectFile(); file.setId(40L); file.setName("Synthetic attachment.docx");
+        when(files.findAllById(any())).thenReturn(List.of(file));
         Project p = new Project();
         p.setId(10L); p.setName("Synthetic matter");
         when(projects.getUserProjects(20L)).thenReturn(List.of(p));
@@ -71,7 +76,8 @@ class TaskViewContractTest {
 
     @Test
     void projectCalendarAndSummaryUseTheSameView() {
-        List<ProjectTask> rows = List.of(task(1, "user"), task(2, "next_step"));
+        ProjectTask overdueStep = task(3, "next_step"); overdueStep.setDueDate(today.minusDays(1));
+        List<ProjectTask> rows = List.of(task(1, "user"), task(2, "next_step"), overdueStep);
         when(tasks.findByProjectIdAndDueDateRange(eq(10L), any(), any())).thenReturn(rows);
         when(tasks.findByProjectIdInAndDueDateRange(anyList(), any(), any())).thenReturn(rows);
         when(tasks.findByProjectIdInAndStatus(List.of(10L), "OPEN")).thenReturn(rows);
@@ -84,13 +90,17 @@ class TaskViewContractTest {
         Map<String, Object> summary = service.summarize(20L, List.of(10L), today);
         assertEquals(1, summary.get("today"));
         assertEquals(1, summary.get("week"));
+        assertEquals(0, summary.get("overdue"));
         assertView((Map<String, Object>) summary.get("nextDue"));
         assertTrue(service.listByProjectFor(20L, 10L, null, null, 40L).isEmpty());
         // The same application path must still provide the full staff response.
         List<Map<String, Object>> staff = service.listByProjectFor(30L, 10L, null, null, null);
-        assertEquals(2, staff.size());
+        assertEquals(3, staff.size());
         assertEquals("Preparation text", staff.get(0).get("notes"));
         assertEquals(30L, staff.get(0).get("assigneeId"));
+        assertEquals("Synthetic assignee", staff.get(0).get("assigneeName"));
+        assertEquals("Synthetic attachment.docx", staff.get(0).get("fileName"));
+        assertEquals(15, staff.get(0).get("remindBefore"));
     }
 
     @Test
