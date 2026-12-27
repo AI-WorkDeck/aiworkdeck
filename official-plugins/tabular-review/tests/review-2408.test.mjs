@@ -117,7 +117,8 @@ test('#3（面板）：最后一列露出后按下方向键，滚动位置和表
 test('#4：取消的运行按已发出的调用折算单价，不用整次估算除以已发调用数', async (t) => {
   const FILES = Array.from({ length: 20 }, (_, i) => ({ id: String(200 + i), path: 'f/' + i + '.docx' }))
   const COLS = [{ id: 'a', title: 'A', prompt: 'pa', type: 'text' }]
-  const host = await seededHost({ files: FILES, cols: COLS })
+  // 只有老宿主（没有 extract.estimate）才用记下的单价预估（dev-board#2837）
+  const host = await seededHost({ files: FILES, cols: COLS, unknown: ['extract.estimate'] })
   host.opts.autoStep = false
   const { runId } = await host.call('extract.start', { tableId: host.tableId, files: FILES.map((f) => f.id), columns: COLS.map(M.columnSpec), language: 'zh-CN' })
   host.step(); host.step() // 3 份读完 = 3 次调用，估算 20 次
@@ -128,6 +129,7 @@ test('#4：取消的运行按已发出的调用折算单价，不用整次估算
   p.q('[data-act="tables"]').click(); await tick()
   p.q('[data-m="newTable"]').click(); await tick()
   const all = p.q('input[data-sall]'); all.checked = true; all.dispatchEvent(new p.w.Event('change', { bubbles: true })); await tick()
+  await p.until(() => /US\$/.test(p.q('.setup-foot .est').textContent), 2000)
   const est = p.q('.setup-foot .est').textContent
   const m = /约 (\d+) 次 AI 调用，约 US\$([\d.]+)/.exec(est)
   assert.ok(m, est)

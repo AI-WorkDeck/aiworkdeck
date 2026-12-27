@@ -106,7 +106,7 @@ public class AutoTaggingService {
             // 用 Response 版而不是 generate(String)：后者拿不到 tokenUsage，这笔账就记不上
             dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> llmResponse =
                     model.generate(dev.langchain4j.data.message.UserMessage.from(prompt));
-            recordUsage(llmResponse, projectId, userId);
+            recordUsage(llmResponse, chatModelFactory.modelIdOf(model), projectId, userId);
             String response = llmResponse.content().text();
             log.info("LLM Auto-tag response: {}", LogSafe.chars(response));
 
@@ -164,13 +164,13 @@ public class AutoTaggingService {
 
     /** 打标签调用的 token 记账（会话无关，conversationId 传 null）。失败绝不影响打标签。 */
     private void recordUsage(dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> response,
-                            Long projectId, Long userId) {
+                            String modelId, Long projectId, Long userId) {
         if (response == null || response.tokenUsage() == null) {
             return;
         }
         try {
             tokenUsageService.recordUsage(projectId, userId,
-                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), null);
+                    modelId, response.tokenUsage(), null);
         } catch (Exception e) {
             log.warn("自动打标签 token 记账失败（不影响打标签）: {}", LogSafe.why(e));
         }

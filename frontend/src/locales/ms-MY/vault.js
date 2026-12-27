@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'Anggaran penggunaan AI: kira-kira {amount}, dicaj mengikut penggunaan sebenar.',
   obCostUnder: 'Anggaran penggunaan AI: kurang daripada {amount}, dicaj mengikut penggunaan sebenar.',
   obCostFree: 'Menggunakan model AI pada komputer ini; tiada kredit AI digunakan.',
+  obCostUnknown: 'Kos tidak dapat dianggarkan buat masa ini; caj dikenakan mengikut penggunaan sebenar.',
   obStart: 'Mula menyusun',
   obChooseAnother: 'Pilih folder lain',
   obNothingTitle: 'Tiada apa yang perlu disusun dalam folder ini',

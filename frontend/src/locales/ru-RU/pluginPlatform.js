@@ -39,7 +39,7 @@ export default {
   "signInRequiredNotice": "Подключите аккаунт AI WorkDeck для покупки и активации пропуска",
   "extractSpendTitle": "Подтвердите стоимость AI-извлечения",
   "extractSpendBody": "{plugin} обратится к AI примерно {calls} раз. Ориентировочная стоимость — около {amount}; итоговая сумма рассчитывается по завершении. Начать извлечение?",
-  "extractSpendBodyNoAmount": "{plugin} обратится к AI примерно {calls} раз. Стоимость рассчитывается по завершении. Начать извлечение?",
+  "extractSpendBodyNoAmount": "{plugin} обратится к AI примерно {calls} раз. Сейчас стоимость оценить нельзя; она рассчитывается по завершении. Начать извлечение?",
   "extractSpendOk": "Начать извлечение",
   "downloadSavedTo": "Сохранено: {path}",
   "downloadFailed": "Файл не сохранён. Попробуйте ещё раз.",

@@ -53,7 +53,7 @@ class MemCellExtractorTest {
         // 内容本身不含任何法律关键信息，合并阶段不会额外补 MemCell 进来
         when(legalInfoProtector.markProtectedInfo(any())).thenReturn(List.of());
 
-        when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash");
+        when(chatModelFactory.modelIdOf(any())).thenReturn("qwen/qwen3.7-flash");
         TokenUsageService tokenUsageService = mock(TokenUsageService.class);
 
         extractor = new MemCellExtractor(chatModelFactory, legalInfoProtector, memoryManager,
