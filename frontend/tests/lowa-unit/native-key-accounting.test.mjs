@@ -23,6 +23,9 @@ const drainSrc = cut('function drainNativeKeys()', '// Impress text editing and 
 const editStateSrc = cut('function impressTextEditing()', '// A UNO shape reference the worker keeps')
 const saveStateSrc = cut('function impressSaveStateFor()', '// Slides were added')
 const endedSrc = cut('function impressEditEnded()', '// Input the engine has not applied yet')
+const calcStateSrc = cut('function calcCellEditState()', '// dev-board#2825: an explicit save')
+const calcTrackSrc = cut('let calcEditInput = null;', '// LibreOffice takes input starting with =')
+const calcReportSrc = cut('let calcCellEditReported = false, calcCellEditModel = null;', '// What the saved bytes must hold')
 const settleSrc = cut('function settleInput(', 'let nativeKeyRefreshTimer = 0;')
 const postSrc = cut('function postNativeKeys(keys) {', '// 全屏标志在引擎处理完')
 const kindSrc = cut('  get_doc_kind(p) {', '  // housekeeping: drop the hidden anchor bookmarks.')
@@ -38,7 +41,7 @@ function engine(kind, opts = {}) {
   }
   const ctrl = { getFrame: () => ({ getComponentWindow: () => ({}) }) }
   st.model = model(kind)
-  st.newModel = model
+  st.newModel = (k) => { st.cellEditing = false; return model(k) }
   const apply = (k) => {
     st.applied.push(k.key || k.ch)
     if (st.kind === 'calc') {
@@ -76,8 +79,7 @@ function worker(kind, opts = {}) {
     isCalcDoc: () => st.model.kind === 'calc', isImpressDoc: () => st.model.kind === 'impress', isWriterDoc: () => false,
     nativeKeyDoc: () => st.model.kind === 'calc' || st.model.kind === 'impress',
     docKindOf: () => st.model.kind,
-    unoCommandStatus: (name) => { assert.equal(name, '.uno:InsertSoftHyphen'); return { enabled: st.model.kind === 'impress' && st.textEditing } },
-    calcCellEditState: () => false, // this suite isolates input accounting; calc-settle-cell-edit.test.mjs covers the guard
+    unoCommandStatus: (name) => { assert.equal(name, '.uno:InsertSoftHyphen'); return { enabled: st.model.kind === 'calc' ? st.cellEditing : st.textEditing } },
     noteImpressTyping() {}, noteCalcTyping() {}, scheduleNativeKeySelectionRefresh() {},
     officeFileExtension: (name) => ((String(name || '').match(/\.([A-Za-z0-9]+)$/) || [])[1] || 'docx').toLowerCase(),
     embeddedOfficeReadOnlyReason: () => '',
@@ -95,6 +97,9 @@ function worker(kind, opts = {}) {
     let impressTypedModel = xModel, impressTypedAll = false, editGen = 0;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
     const NATIVE_TEXT_NEUTRAL_KEYS = new Set(['LEFT', 'RIGHT', 'UP', 'DOWN', 'HOME', 'END', 'PAGEUP', 'PAGEDOWN', 'ESCAPE']);
+    ${calcStateSrc}
+    ${calcTrackSrc}
+    ${calcReportSrc}
     ${drainSrc}
     ${editStateSrc}
     ${saveStateSrc}

@@ -37,10 +37,12 @@ function makeVm(guest, extra = {}) {
   }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
   Object.defineProperty(vm, 'saveStateText', { get: () => options.computed.saveStateText.call(vm) })
+  Object.defineProperty(vm, 'saveBarQuiet', { get: () => options.computed.saveBarQuiet.call(vm) })
   Object.defineProperty(vm, 'loadingOverlayVisible', { get: () => false })
   Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {}, noteViewPosition() {}, scheduleAutoSave() {} }, extra)
   vm.executor = createRelayExecutor(transport)
   vm.subscribeHostEvents(transport)
+  vm.__emit = emit // a guest message not tied to a command (an IME event)
   return vm
 }
 const result = (msg, r) => ({ type: 'result', reqId: msg.reqId, result: r })
@@ -553,4 +555,394 @@ test('failure 2: a dirty sheet saved while a cell is still being typed in (verif
   assert.equal(guest.exports, 1)
   assert.equal(vm.dirty, true)
   assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+// ---- dev-board#2825: an explicit save commits the cell still being typed into ----
+// Cmd+S, the retry link, closing the tab and quitting ask the engine to commit the open cell (commitCell), the way Enter
+// does; an autosave or any other flush never does. Not while an input method is composing.
+const cellCommit = (opts = {}) => {
+  const guest = (msg, emit) => {
+    guest.emit = emit
+    guest.params.push(msg.action + (isSettle(msg) ? ':' + JSON.stringify(msg.params) : ''))
+    if (msg.action === 'export_document') { guest.exports++; return emit(result(msg, { success: true, bytes: [1], verify: guest.typing ? { kind: 'calc', pending: true } : null })) }
+    if (!isSettle(msg)) return emit(result(msg, { success: true }))
+    if (guest.typing && msg.params.commitCell && !opts.commitFails) {
+      guest.typing = false
+      if (!opts.noModified) emit({ type: 'modified' })
+      return emit(result(msg, { success: true, kind: 'calc', settled: true, committedCell: true }))
+    }
+    if (guest.typing) return emit(result(msg, { success: true, kind: 'calc', settled: false, code: 'CELL_EDIT_NOT_ENDED', committedCell: false }))
+    emit(result(msg, { success: true, kind: 'calc', settled: true, committedCell: false }))
+  }
+  guest.exports = 0
+  guest.typing = true
+  guest.params = []
+  return guest
+}
+const settleParams = guest => guest.params.filter(p => p.startsWith('get_doc_kind:')).map(p => JSON.parse(p.slice('get_doc_kind:'.length)))
+
+test('2825: Cmd+S on a clean sheet with a cell being typed in commits it and saves; the bar says saved', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+  assert.equal(vm.dirty, false)
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('2825: the commit is saved even when the engine\'s own change report does not reach the host in time', async () => {
+  const guest = cellCommit({ noModified: true })
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.equal(guest.exports, 1)
+})
+
+test('2825: Cmd+S on a dirty sheet also settles with commitCell, so the open cell is in the save', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', dirty: true, _dirtySince: Date.now(), savedThisSession: true })
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('2825: closing the tab and quitting commit the open cell (final flush) and save', async () => {
+  for (const final of [true]) {
+    const guest = cellCommit()
+    const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+    assert.equal(await vm.flushSave({ final }), true)
+    assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: true, commitCell: true }])
+    assert.equal(guest.exports, 1)
+  }
+  const { flushDirtyEditors } = await import('../../src/pages/project-overview/flushDirtyEditors.js')
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  assert.deepEqual(await flushDirtyEditors({ 'left:7': vm }, [], { timeoutMs: 0, final: true }), { flushed: 1, failed: 0 })
+  assert.equal(guest.exports, 1)
+})
+
+test('2825: an ordinary flush (page hidden, AI prep, eviction) does not commit the user\'s cell', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false }])
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+test('2825: the commit does not take (a dialog, a refused value): not saved, the "press Enter" hint', async () => {
+  const guest = cellCommit({ commitFails: true })
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  assert.equal(await vm.retrySave({ commitCell: true }), false)
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  assert.equal(await vm.flushSave({ final: true }), false, 'close and quit keep the editor')
+  assert.equal(vm.latestUnsaved, true)
+})
+
+test('2825: an IME composition still open: the cell is not committed (no half-typed pinyin), not saved, the hint', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, _imeComposing: true, _imeComposingAt: Date.now() })
+  assert.equal(await vm.flushSave({ final: true }), false)
+  assert.deepEqual(settleParams(guest), [], 'the engine is not asked to commit while composing')
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  assert.equal(vm.latestUnsaved, true)
+  // the phrase is chosen; the next close commits the cell and saves
+  vm._imeComposing = false
+  assert.equal(await vm.flushSave({ final: true }), true)
+  assert.equal(guest.exports, 1)
+})
+
+// r3 fix 1: the mouse click on the tab close blurs the box first; the composition ends with the pinyin not picked, the
+// overlay forwards it as plain text, and the end reaches the host before the close. A composition that ended just
+// before the save (IME_END_COMMIT_GUARD_MS) is never committed by that save: the hint, the tab stays.
+test('2825 r3: a composition that ended just before the close (blur with pinyin not picked): the cell is not committed', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  const tick = () => new Promise(r => setTimeout(r, 10))
+  vm.__emit({ type: 'ime-composing', composing: true }); await tick()
+  vm.__emit({ type: 'ime-composing', composing: false }); await tick()
+  assert.equal(await vm.flushSave({ final: true }), false)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: true }], 'no commitCell right after a composition ended')
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  assert.equal(vm.latestUnsaved, true)
+  assert.equal(await vm.retrySave({ commitCell: true }), false, 'Cmd+S within the window does not commit either')
+  // the window has passed (the user saw the cell and saves again): the cell is committed and saved
+  vm._imeEndedAt = Date.now() - 2000
+  assert.equal(await vm.flushSave({ final: true }), true)
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r3: a composition that ended long before the save does not stop the commit', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, _imeEndedAt: Date.now() - 5000 })
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+})
+test('2825: the engine reports a cell being typed into: the bar never says saved until it ends (autosave has nothing to save)', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  assert.equal(await vm.flushSave(), true)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+  const tick = () => new Promise(r => setTimeout(r, 10))
+  guest.emit({ type: 'cell-edit', editing: true }); await tick()
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  // a change reported while the cell is still open (an earlier edit, an AI write): the hint stays
+  guest.emit({ type: 'modified' }); await tick()
+  assert.equal(vm.calcCellEditing, true)
+  guest.emit({ type: 'cell-edit', editing: false }); await tick()
+  assert.equal(vm.calcCellEditing, false)
+})
+
+test('2825: Word and PPT explicit saves send the same settle as before (no commitCell, dirty ones not settled)', async () => {
+  for (const docKind of ['writer', 'impress']) {
+    const params = []
+    const vm = makeVm((msg, emit) => { if (isSettle(msg)) params.push(msg.params); emit(result(msg, isSettle(msg) ? { success: true, kind: docKind, settled: true } : { success: true, bytes: [1] })) }, { docKind })
+    await vm.retrySave({ commitCell: true })
+    await vm.flushSave({ final: true })
+    assert.deepEqual(params, [{ settle: true, endTextEdit: false }, { settle: true, endTextEdit: true }], docKind)
+    const dirtyParams = []
+    const vm2 = makeVm((msg, emit) => { if (isSettle(msg)) dirtyParams.push(msg.params); emit(result(msg, isSettle(msg) ? { success: true, kind: docKind, settled: true } : { success: true, bytes: [1] })) }, { docKind, dirty: true, _dirtySince: Date.now() })
+    await vm2.retrySave({ commitCell: true })
+    assert.deepEqual(dirtyParams, [], docKind + ': a dirty explicit save is not settled, as before')
+  }
+})
+
+test('2825 r2: a composition open when the save starts ends during the wait: the cell is still not committed', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, _imeComposing: true, _imeComposingAt: Date.now() })
+  // the phrase commits 200 ms into the wait: it starts a new entry in the cell; Enter under it would replace the cell
+  setTimeout(() => vm.__emit({ type: 'ime-composing', composing: false }), 200)
+  assert.equal(await vm.retrySave({ commitCell: true }), false)
+  assert.equal(settleParams(guest).some(p => p.commitCell), false, 'commitCell is never sent for a save that started while composing')
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.calcCellEditing, true)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  // the next Cmd+S (no composition, and not right after one ended: IME_END_COMMIT_GUARD_MS) commits and saves
+  vm._imeEndedAt = Date.now() - 2000
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r2: a new composition that starts and ends while the save waits: not committed either', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, _imeComposing: true, _imeComposingAt: Date.now() })
+  setTimeout(() => vm.__emit({ type: 'ime-composing', composing: false }), 100)
+  setTimeout(() => vm.__emit({ type: 'ime-composing', composing: true }), 130)
+  setTimeout(() => vm.__emit({ type: 'ime-composing', composing: false }), 180)
+  assert.equal(await vm.flushSave({ final: true }), false)
+  assert.equal(settleParams(guest).some(p => p.commitCell), false)
+  assert.equal(vm.latestUnsaved, true)
+})
+
+test('2825 r2: Word and PPT: an explicit save during an ordinary flush joins it, as before (no second flush)', async () => {
+  for (const docKind of ['writer', 'impress']) {
+    let settles = 0
+    let release
+    const vm = makeVm((msg, emit) => {
+      if (!isSettle(msg)) return emit(result(msg, { success: true, bytes: [1] }))
+      settles++
+      if (settles === 1) release = () => emit(result(msg, { success: true, kind: docKind, settled: true }))
+      else emit(result(msg, { success: true, kind: docKind, settled: true }))
+    }, { docKind })
+    const first = vm.flushSave()
+    await new Promise(r => setTimeout(r, 20))
+    const second = vm.retrySave({ commitCell: true })
+    await new Promise(r => setTimeout(r, 20))
+    release()
+    assert.equal(await first, true)
+    assert.equal(await second, true)
+    assert.equal(settles, 1, docKind + ': one settle; the explicit save rode on the running flush')
+  }
+})
+
+test('2825 r2: Word and PPT: Cmd+S while an autosave export runs still returns at once, as before', async () => {
+  for (const docKind of ['writer', 'impress']) {
+    const calls = []
+    const vm = makeVm((msg, emit) => { calls.push(msg.action); emit(result(msg, { success: true, kind: docKind, settled: true, bytes: [1] })) }, { docKind, saving: true })
+    assert.equal(await vm.retrySave({ commitCell: true }), false)
+    assert.deepEqual(calls, [], docKind)
+  }
+})
+
+test('2825 r2: Excel: Cmd+S while an autosave export runs is not lost: after that save the cell is committed and saved', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
+  const asked = vm.retrySave({ commitCell: true })
+  await new Promise(r => setTimeout(r, 150))
+  assert.deepEqual(settleParams(guest), [], 'waits for the running export')
+  vm.saving = false // the autosave export finishes
+  assert.equal(await asked, true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+// dev-board#2825 r2, finding 8: every path that has to send commitCell, end to end through the relay
+test('2825 r2: Cmd+S from the editor page (save-request) commits the open cell and saves', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  vm.__emit({ type: 'save-request' })
+  for (let i = 0; i < 50 && guest.exports === 0; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r2: the retry link commits the open cell (the template calls retrySave with commitCell)', () => {
+  const link = source.match(/<text[^>]*class="libre-save-retry"[^>]*>/)
+  assert.ok(link, 'the retry link is in the template')
+  assert.match(link[0], /@tap="retrySave\(\{ commitCell: true \}\)"/)
+})
+
+test('2825 r2: Excel: Cmd+S during an ordinary flush (no commit) runs its own committing flush after it', async () => {
+  let settles = 0, release
+  const guest = cellCommit()
+  const inner = guest
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg) && ++settles === 1) { release = () => inner(msg, emit); return }
+    inner(msg, emit)
+  }, { docKind: 'calc', savedThisSession: true })
+  const ordinary = vm.flushSave()
+  await new Promise(r => setTimeout(r, 20))
+  const explicit = vm.retrySave({ commitCell: true })
+  await new Promise(r => setTimeout(r, 20))
+  release()
+  assert.equal(await ordinary, false, 'the ordinary flush leaves the cell alone')
+  assert.equal(await explicit, true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false }, { settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+})
+
+test('2825: a cell-edit report from a document this editor has since replaced is ignored; the current one and an unnumbered one are taken', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  const vm = makeVm(guest, { docKind: 'calc', calcCellEditing: false })
+  const tick = () => new Promise(r => setTimeout(r, 10))
+  vm._calcDocSeq = 3 // load_document answered documentSeq 3
+  vm.__emit({ type: 'cell-edit', editing: true, documentSeq: 2 }); await tick()
+  assert.equal(vm.calcCellEditing, false, 'the previous document\'s open cell must not hold the new one')
+  vm.__emit({ type: 'cell-edit', editing: true, documentSeq: 3 }); await tick()
+  assert.equal(vm.calcCellEditing, true)
+  vm.__emit({ type: 'cell-edit', editing: false, documentSeq: 2 }); await tick()
+  assert.equal(vm.calcCellEditing, true, 'nor end it')
+  vm.__emit({ type: 'cell-edit', editing: false }); await tick()
+  assert.equal(vm.calcCellEditing, false)
+})
+
+test('2825: an engine remount clears the open-cell state (the edit ended with no key or click)', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  const vm = makeVm(guest, { docKind: 'calc', startBootTrickle() {}, mountEditor: async () => {} })
+  const tick = () => new Promise(r => setTimeout(r, 10))
+  vm._calcDocSeq = 5
+  vm.__emit({ type: 'cell-edit', editing: true, documentSeq: 5 }); await tick()
+  assert.equal(vm.calcCellEditing, true)
+  await vm.remountEditor()
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm._calcCellEditLive, false)
+  assert.equal(vm._calcDocSeq, null, 'the new worker counts documents from 0 again')
+})
+
+test('2825 r3: Cmd+S while an autosave exports: the user types during the wait, so Enter is not pressed for this save', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
+  const p = vm.retrySave({ commitCell: true })
+  // the user keeps typing into the cell while the save waits for the autosave export: Enter now would land mid-word
+  setTimeout(() => vm.__emit({ type: 'user-input' }), 50)
+  setTimeout(() => { vm.saving = false }, 150)
+  assert.equal(await p, false)
+  assert.equal(settleParams(guest).some(prm => prm.commitCell), false, 'commitCell is not sent after input during the wait')
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  // the next Cmd+S (no input since it) commits and saves
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r3: Cmd+S while an autosave exports, no input during the wait: the cell is committed after it', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
+  const p = vm.retrySave({ commitCell: true })
+  setTimeout(() => { vm.saving = false }, 150)
+  assert.equal(await p, true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r3: input reported before the save request (the Cmd+S keydown itself) does not stop the commit', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  vm.__emit({ type: 'interaction' })
+  vm.__emit({ type: 'save-request' })
+  for (let i = 0; i < 50 && guest.exports === 0; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 review: a new cell edit during upload stays marked after the flush', async () => {
+  const guest = cellCommit()
+  let uploadStarted
+  let releaseUpload
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+  })
+  const saving = vm.retrySave({ commitCell: true })
+  await started
+  guest.typing = true
+  guest.emit({ type: 'cell-edit', editing: true })
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(vm._calcCellEditLive, true)
+  releaseUpload()
+  assert.equal(await saving, true)
+  assert.equal(vm.calcCellEditing, true)
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+test('2825 review: real editor-main throttling still counts a second input within 100 ms before committing', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
+  const main = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+  const start = main.indexOf('// Only real input resets the save idle window; toolbar reads and thumbnails do not.')
+  const end = main.indexOf('// Mouse button state for the host\'s autosave', start)
+  assert.ok(start >= 0 && end > start, 'extract the real editor-main interaction listener')
+  const listeners = {}
+  const document = { addEventListener: (type, fn) => { listeners[type] = fn } }
+  let now = 1000
+  const sent = []
+  const hostTransport = { send: msg => { sent.push(msg); vm.__emit(msg) } }
+  new Function('document', 'hostTransport', 'Date', main.slice(start, end))(document, hostTransport, { now: () => now })
+  assert.equal(typeof listeners.keydown, 'function')
+  listeners.keydown({ isTrusted: true })
+  await new Promise(r => setTimeout(r, 10))
+  const saving = vm.retrySave({ commitCell: true })
+  now += 50
+  listeners.keydown({ isTrusted: true })
+  await new Promise(r => setTimeout(r, 20))
+  setTimeout(() => { vm.saving = false }, 150)
+  assert.equal(await saving, false)
+  assert.equal(sent.filter(msg => msg.type === 'interaction').length, 1, 'the second activity report is throttled')
+  assert.equal(settleParams(guest).some(params => params.commitCell), false)
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+test('2825 review: a first, still-open cell edit is not hidden by the quiet save bar', () => {
+  const vm = makeVm(() => {}, {
+    docKind: 'calc',
+    savedThisSession: false,
+    calcCellEditing: true,
+    dirty: false,
+  })
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  assert.equal(vm.saveBarQuiet, false)
 })
