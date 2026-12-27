@@ -123,7 +123,7 @@ class OfficeSavePublicationTest {
         try (var auth = mockStatic(com.checkba.controller.AuthController.class)) {
             auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("session")).thenReturn(3L);
             var response = controller.uploadFile("11", null, null, "session", null, request);
-            assertEquals(409, response.getStatusCode().value());
+            assertEquals(422, response.getStatusCode().value());
             assertEquals("OFFICE_CONTENT_LOSS", response.getBody().get("reason"));
             assertEquals("not_started", response.getBody().get("writeState"));
             assertNotNull(response.getBody().get("draft"));

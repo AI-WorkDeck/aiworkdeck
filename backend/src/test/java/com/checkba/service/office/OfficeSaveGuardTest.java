@@ -61,7 +61,13 @@ class OfficeSaveGuardTest {
     @Test void aFullRecoveryStoreNeverAuthorizesAnOverwrite() throws Exception {
         Path source = fixture("source", "smartart-minimal.docx"), candidate = fixture("exported", "smartart-minimal.docx");
         byte[] original = Files.readAllBytes(source);
-        assertThrows(java.io.IOException.class, () -> guard(1).check(source, candidate, "docx", context, 1, Set.of()));
+        var guard = guard(1);
+        var choice = guard.check(source, candidate, "docx", context, 1, Set.of());
+        assertFalse(choice.retained());
+        assertTrue(choice.findings().stream().anyMatch(f -> f.kind().equals("originalStoreFull")));
+        assertNotNull(guard.check(source, candidate, "docx", context, 2, Set.of(OfficeSaveGuard.consent(context, "originalStoreFull"))));
+        assertNull(guard.check(source, candidate, "docx", context, 3,
+                choice.findings().stream().map(OfficePackageLoss.Finding::fingerprint).collect(java.util.stream.Collectors.toSet())));
         assertArrayEquals(original, Files.readAllBytes(source));
     }
 
@@ -75,7 +81,49 @@ class OfficeSaveGuardTest {
 
     @Test void aFailedInspectionNeverCertifiesTheExportAsLossless() throws Exception {
         Path candidate = Files.writeString(root.resolve("broken.docx"), "broken export");
-        assertThrows(java.io.IOException.class, () -> guard(1_000_000).check(fixture("source", "contract.docx"), candidate,
-                "docx", context, 1, Set.of()));
+        var guard = guard(1_000_000);
+        var choice = guard.check(fixture("source", "contract.docx"), candidate, "docx", context, 1, Set.of());
+        assertTrue(choice.retained());
+        assertEquals("inspectionFailed", choice.findings().get(0).kind());
+        assertNull(guard.check(fixture("source", "contract.docx"), candidate, "docx", context, 2,
+                Set.of(choice.findings().get(0).fingerprint())));
     }
+    @Test void modelObservedEditsExcludeOnlyTheirCountAndDoNotHideAdditionalExportLoss() throws Exception {
+        Path source = Files.copy(fixture("source", "contract.docx"), root.resolve("tracked.docx"));
+        try (var zip = java.nio.file.FileSystems.newFileSystem(source)) {
+            Path main = zip.getPath("word/document.xml");
+            Files.writeString(main, Files.readString(main).replace("</w:body>",
+                    "<w:p><w:ins w:id=\"90\" w:author=\"Synthetic\"><w:r><w:t>First</w:t></w:r></w:ins></w:p>"
+                    + "<w:p><w:ins w:id=\"91\" w:author=\"Synthetic\"><w:r><w:t>Second</w:t></w:r></w:ins></w:p></w:body>"));
+        }
+        var guard = guard(1_000_000); Path candidate = fixture("exported", "contract.docx");
+        var unknown = guard.check(source, candidate, "docx", context, 1, Set.of(), false, java.util.Map.of());
+        assertEquals(2, unknown.findings().get(0).count());
+        var oneActualEdit = guard.check(source, candidate, "docx", context, 2, Set.of(), false, java.util.Map.of("revisions", 1));
+        assertEquals(1, oneActualEdit.findings().get(0).count());
+        assertEquals(unknown.findings().get(0).fingerprint(), oneActualEdit.findings().get(0).fingerprint());
+        assertNull(guard.check(source, candidate, "docx", context, 3, Set.of(), false, java.util.Map.of("revisions", 2)));
+        assertNull(guard.check(source, candidate, "docx", context, 4, Set.of(oneActualEdit.findings().get(0).fingerprint())));
+    }
+
+    @Test void oversizedBodyStillHasAnExplicitProtectedSaveChoice() throws Exception {
+        Path source = Files.copy(fixture("source", "contract.docx"), root.resolve("large.docx"));
+        try (var zip = java.nio.file.FileSystems.newFileSystem(source)) {
+            Files.writeString(zip.getPath("word/document.xml"), "<body>" + "a".repeat(64 * 1024 * 1024) + "</body>");
+        }
+        var guard = guard(1_000_000); var candidate = fixture("exported", "contract.docx");
+        var choice = guard.check(source, candidate, "docx", context, 1, Set.of(), true, java.util.Map.of());
+        assertTrue(choice.retained()); assertEquals("inspectionFailed", choice.findings().get(0).kind());
+        try (var kept = new RetainedOriginalStore(root.resolve("recovery"), 1_000_000).open(context.fileUid())) {
+            assertArrayEquals(Files.readAllBytes(source), kept.readAllBytes());
+        }
+        assertNull(guard.check(source, candidate, "docx", context, 2, Set.of(choice.findings().get(0).fingerprint()), true, java.util.Map.of()));
+    }
+
+    @Test void intentTransportAcceptsOnlyBoundedKnownModelCounts() {
+        assertEquals(java.util.Map.of("comments", 2), OfficeSaveGuard.parseIntent("{\"comments\":2}"));
+        for (String invalid : java.util.List.of("{\"comments\":-1}", "{\"revisions\":1.5}", "{\"images\":2}", "[]", "{"))
+            assertThrows(IllegalArgumentException.class, () -> OfficeSaveGuard.parseIntent(invalid));
+    }
+
 }

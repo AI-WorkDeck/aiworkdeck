@@ -56,4 +56,19 @@ class OfficeInputRecoveryStoreTest {
         assertThrows(java.io.IOException.class, () -> full.write(3, "file-one", input(2, "下一段")));
         assertEquals("原文", store().list(3, "file-one").get(0).text());
     }
+    @Test void anotherWindowCannotDiscardAnActiveInputButOwnerCan() throws Exception {
+        var store = store();
+        store.write(3, "file-one", input(1, "still typing"));
+        store.lease(3, "file-one", session, System.currentTimeMillis() + 30000);
+        assertTrue(store.list(3, "file-one").get(0).active());
+        assertThrows(java.io.IOException.class, () -> store.discard(3, "file-one", session, entry, 1));
+        assertEquals("still typing", store.list(3, "file-one").get(0).text());
+        store.discard(3, "file-one", session, entry, 1, session);
+        assertTrue(store.list(3, "file-one").isEmpty());
+        store.write(3, "file-one", input(2, "after reopen"));
+        store.lease(3, "file-one", session, 0);
+        store.discard(3, "file-one", session, entry, 2);
+        assertTrue(store.list(3, "file-one").isEmpty());
+    }
+
 }

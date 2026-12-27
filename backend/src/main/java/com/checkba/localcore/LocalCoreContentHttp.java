@@ -170,9 +170,13 @@ public final class LocalCoreContentHttp {
                         (recoverySession.isBlank() || recoverySession.length() > 128))) throw new HttpFailure(400, "INVALID_SAVE_REQUEST");
                 long recoveryRevision = revision == null ? 0 : length(revision, false);
                 Set<String> consent;
-                try { consent = OfficeSaveGuard.parseConsent(header(request, "X-AWD-Office-Loss-Consent", false)); }
+                java.util.Map<String, Integer> intent;
+                try {
+                    consent = OfficeSaveGuard.parseConsent(header(request, "X-AWD-Office-Loss-Consent", false));
+                    intent = OfficeSaveGuard.parseIntent(header(request, "X-AWD-Office-Edit-Intent", false));
+                }
                 catch (IllegalArgumentException invalid) { throw new HttpFailure(400, "INVALID_SAVE_REQUEST"); }
-                var saved = content.save(save, request.getInputStream(), guard, recoverySession, recoveryRevision, consent);
+                var saved = content.save(save, request.getInputStream(), guard, recoverySession, recoveryRevision, consent, intent);
                 noteSavedEditGen(request, fileId);
                 receipt(response, saved);
             } else throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
@@ -196,7 +200,7 @@ public final class LocalCoreContentHttp {
         } catch (SQLException failure) {
             error(response, head, 500, "CONTENT_STORAGE_FAILED");
         } catch (OfficeSaveGuard.DecisionRequired failure) {
-            response.setStatus(409);
+            response.setStatus(422);
             response.setContentType("application/json;charset=UTF-8");
             json.writeValue(response.getOutputStream(), Map.of("code", -1, "reason", failure.getMessage(),
                     "writeState", "not_started", "draft", failure.draft()));
@@ -234,7 +238,8 @@ public final class LocalCoreContentHttp {
             var operation = json.readTree(body);
             switch (operation.path("action").asText()) {
                 case "write" -> recovery.write(actor, uid, json.treeToValue(operation.path("input"), com.checkba.storage.OfficeInputRecoveryStore.Input.class));
-                case "discard" -> recovery.discard(actor, uid, operation.path("sessionId").asText(), operation.path("entryId").asText(), operation.path("revision").asLong());
+                case "discard" -> recovery.discard(actor, uid, operation.path("sessionId").asText(), operation.path("entryId").asText(), operation.path("revision").asLong(), operation.path("ownerSession").asText(null));
+                case "lease" -> recovery.lease(actor, uid, operation.path("sessionId").asText(), operation.path("until").asLong());
                 case "complete" -> recovery.completeThrough(actor, uid, operation.path("sessionId").asText(), operation.path("revision").asLong());
                 default -> throw new HttpFailure(400, "INVALID_SAVE_REQUEST");
             }

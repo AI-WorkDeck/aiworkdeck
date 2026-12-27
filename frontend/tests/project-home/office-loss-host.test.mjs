@@ -87,9 +87,30 @@ test('raw input events cannot cross a loaded-document context', async () => {
   assert.equal(host._inputRecorder, undefined)
   host.recordOfficeInput({ context: 'current', kind: 'text', text: '原文' })
   await host._inputRecorder.settled()
-  assert.equal(written[0].input.text, '原文')
+  assert.equal(written.find(operation => operation.action === 'write').input.text, '原文')
   host.invalidateBackendSaveHint()
   host.recordOfficeInput({ context: 'current', kind: 'text', text: 'late old file' })
   assert.equal(host._inputRecorder, null)
-  assert.equal(written.length, 1)
+  assert.equal(written.filter(operation => operation.action === 'write').length, 1)
+})
+
+
+test('the actual autosave path defers questions and an unretained export is never called kept', async () => {
+  const host = vm({ choose: () => assert.fail('autosave must not open a dialog') })
+  await host.handleOfficeContentLoss(Uint8Array.of(1), { ...draft, retained: false }, 1, { allowQuestion: false })
+  assert.equal(host.officeDraftRetained, false)
+  assert.equal(host.officeLossWaiting, true)
+  assert.deepEqual(host.officeLossConsent(), [])
+  assert.match(source.slice(source.indexOf('async autoSave('), source.indexOf('async autoSave(') + 4500), /allowQuestion: false/)
+})
+
+
+test('background flushes defer questions while an explicit manual or final flush may ask', async () => {
+  const host = vm(), choices = []
+  host.scheduleAutoSave = () => {}
+  host.runFlush = async (final, allowQuestion) => { choices.push({ final, allowQuestion }); return true }
+  await host.flushSave()
+  await host.flushSave({ final: true })
+  await host.flushSave({ allowQuestion: true })
+  assert.deepEqual(choices, [{ final: false, allowQuestion: false }, { final: true, allowQuestion: true }, { final: false, allowQuestion: true }])
 })

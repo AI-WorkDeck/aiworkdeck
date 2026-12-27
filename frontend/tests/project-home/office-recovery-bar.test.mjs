@@ -79,3 +79,18 @@ test('a late local input list cannot cross into another file', async () => {
   await refreshing
   assert.deepEqual(instance.inputRecords, [])
 })
+
+
+test('an older server without recovery endpoints shows no error banner', async () => {
+  const { instance } = vm({ status: async () => { throw { statusCode: 404 } } })
+  await instance.refresh()
+  assert.equal(instance.error, '')
+})
+
+test('another active window input is visible but cannot be dismissed', async () => {
+  let writes = 0
+  const record = { active: true, sessionId: 'other', entryId: 'typing', text: 'still typing' }
+  const { instance } = vm({ inputStore: { list: async () => [record], write: async () => { writes++ } } })
+  await instance.refresh(); await instance.dismissInput(record)
+  assert.equal(writes, 0); assert.deepEqual(instance.inputRecords, [record])
+})

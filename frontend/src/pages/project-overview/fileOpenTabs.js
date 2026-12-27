@@ -4,6 +4,7 @@
 // 标签激活与 FileTree 选中同步、关闭（Office 文档出池前先落盘）、可打开性判定与文档对比标签。
 // 经展开进组件 methods（纯搬移，Phase 2 外置），`this` 即 project-overview 页面实例。
 
+import { showDialog } from '@/utils/dialog.js'
 import { getProjectFiles, fetchProjectFileBytes, createComparisonFile, getFileDetail, getRetainedOfficeOriginal, restoreRetainedOfficeOriginal, getApiBaseUrl } from '@/services/api.js'
 import { protectProjectVersionEditors } from '@/utils/projectVersionEditors.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
@@ -83,7 +84,22 @@ export const fileOpenTabsMethods = {
             if (!current() || !state?.original || !state.currentSha256 ||
                 captured.some(inst => inst.file.uid && inst.file.uid !== state.fileUid)) throw new Error('restoreFailed')
             started = true
-            await restoreRetainedOfficeOriginal(projectId, fileId, state.currentSha256, state.fileUid)
+            try { await restoreRetainedOfficeOriginal(projectId, fileId, state.currentSha256, state.fileUid) }
+            catch (failure) {
+                const decision = failure?.data?.draft
+                if (failure?.data?.writeState !== 'not_started' || !decision?.findings?.length || !current()) throw failure
+                uni.hideLoading()
+                const choice = await showDialog({ content: this.$t('editor.officeRecovery.restoreKeepFailed'), showCancel: false,
+                    confirmText: this.$t('editor.officeRecovery.saveCopy'), secondaryText: this.$t('editor.officeRecovery.restoreAnyway') })
+                if (!current()) throw failure
+                if (choice.confirm) {
+                    await captured[0].saveCopyAs()
+                    protection.release()
+                    return false
+                }
+                if (!choice.secondary) throw failure
+                await restoreRetainedOfficeOriginal(projectId, fileId, state.currentSha256, state.fileUid, decision.findings.map(item => item.fingerprint))
+            }
             settled = true
             if (!current() || !await protection.reload()) throw new Error('restoreFailed')
             protection.release()

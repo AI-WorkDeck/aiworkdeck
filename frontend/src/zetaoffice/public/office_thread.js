@@ -10673,6 +10673,7 @@ const EXEC = {
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
     // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
+    const officeFeatures = officeModelFeatures();
     const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
     try {
       const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
@@ -10704,7 +10705,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen, officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -16875,6 +16876,48 @@ function formatReadOnlyAllows(action, params) {
     || ['sheet_select_range', 'sheet_search', 'set_host_context_menu', 'set_style_profile', 'cancel'].includes(action);
 }
 
+// Model evidence, read independently of the exported package. Unknown/large lists grant no allowance.
+function officeModelFeatures() {
+  if (isCalcDoc() || isImpressDoc()) {
+    let pages = null;
+    try {
+      const calc = isCalcDoc();
+      pages = calc ? xModel.getSheets() : xModel.getDrawPages();
+      const count = pages.getCount();
+      if (count > 500) return null;
+      let comments = 0;
+      for (let index = 0; index < count; index++) {
+        let page = null, annotations = null;
+        try {
+          page = pages.getByIndex(index);
+          annotations = calc ? page.getAnnotations() : page.getAnnotationEnumeration();
+          if (calc) comments += annotations.getCount();
+          else while (annotations.hasMoreElements()) {
+            releaseUno(annotations.nextElement());
+            if (++comments > 500) return null;
+          }
+        } finally { releaseUno(annotations, page); }
+        if (comments > 500) return null;
+      }
+      return { revisions: 0, comments: comments };
+    } catch (_) { return null; }
+    finally { releaseUno(pages); }
+  }
+  if (!isWriterDoc()) return null;
+  try {
+    if (countRedlines() > 500 || countComments() > 500) return null;
+    const result = EXEC.list_revisions({ limit: 500, locate: false });
+    if (!result || !result.success || !Array.isArray(result.revisions)) return null;
+    let revisions = 0, previous = null;
+    for (const item of result.revisions) {
+      if (item.type !== 'Insert' && item.type !== 'Delete') { previous = null; continue; }
+      if (!previous || !item.contiguous || item.type !== previous.type || item.author !== previous.author) revisions++;
+      previous = item;
+    }
+    return { revisions: revisions, comments: countComments() };
+  } catch (_) { return null; }
+}
+
 function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
@@ -16882,6 +16925,7 @@ function execCommand(reqId, action, params) {
   const finish = function (result) {
     delete CANCELLED[reqId];
     delete INFLIGHT[reqId];
+    if (action === 'load_document' && result && result.success && params && params.bytes) result.officeFeatures = officeModelFeatures();
     if (action === 'get_review_context' && result && result.success) result.cursorRectRaw = EXEC.get_cursor_rect();
     // dev-board#2262: an AI write advances the generation when it has finished (async ones included), and every AI
     // command result reports the document's session and generation; the host passes it to the backend unchanged.

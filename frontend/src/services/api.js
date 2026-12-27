@@ -2758,9 +2758,16 @@ export function getRetainedOfficeOriginal(projectId, fileId) {
   return request({ url: `/api/files/${fileId}/original?projectId=${encodeURIComponent(projectId)}`, method: 'GET' })
 }
 
-export function restoreRetainedOfficeOriginal(projectId, fileId, expectedSha256, fileUid) {
+export function restoreRetainedOfficeOriginal(projectId, fileId, expectedSha256, fileUid, consent = []) {
   return request({ url: `/api/files/${fileId}/original/restore?projectId=${encodeURIComponent(projectId)}`,
-    method: 'POST', data: { expectedSha256, fileUid }, logBody: false })
+    method: 'POST', data: { expectedSha256, fileUid, consent: consent.join(',') }, logBody: false })
+}
+
+export function listKeptOfficeFiles(projectId) {
+  return request({ url: `/api/files/kept-office-files?projectId=${encodeURIComponent(projectId)}`, method: 'GET', logBody: false })
+}
+export function deleteKeptOfficeFile(projectId, entry) {
+  return request({ url: `/api/files/kept-office-files/delete?projectId=${encodeURIComponent(projectId)}`, method: 'POST', data: entry, logBody: false })
 }
 
 export function listOfficeRecoveryDrafts(projectId, fileId) {

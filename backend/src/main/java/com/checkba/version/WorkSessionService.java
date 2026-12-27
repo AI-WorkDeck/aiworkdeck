@@ -1073,12 +1073,12 @@ public class WorkSessionService {
         java.nio.file.Path source = work.resolve(relative).normalize();
         if (!source.startsWith(work)) throw new IllegalArgumentException("Invalid project file key");
         if (originalMatchesHead(projectId, relative, source)) return true;
-        if (awaitingAdoptResolution(projectId)) throw new VersionException("ORIGINAL_VERSION_UNAVAILABLE");
+        if (awaitingAdoptResolution(projectId)) return false;
         TreeManifest tree = manifestService.capture(projectId);
         manifestService.writeToWorkTree(projectId, tree);
         repoService.commitAll(projectId, describePendingChanges(projectId, tree), "auto", null,
                 "AI WorkDeck", email(projectId, actor, "AI WorkDeck"));
-        if (!originalMatchesHead(projectId, relative, source)) throw new VersionException("ORIGINAL_VERSION_UNAVAILABLE");
+        if (!originalMatchesHead(projectId, relative, source)) return false;
         return true;
     }
 

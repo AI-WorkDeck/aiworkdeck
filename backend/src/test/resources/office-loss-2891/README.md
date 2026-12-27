@@ -7,3 +7,5 @@ The 12 general controls cover a plain contract, charts, controls, equations, sig
 `manifest.json` records expected findings and the SHA-256 of every input and output. Changes of preview encoding, part names and OLE/package MIME envelopes are lossless in these controls; bytes inside embedded payloads must remain intact. These controls do not establish coverage of every possible XML content change.
 
 The case-ledger.xlsx and case-report.pptx pairs are generated synthetic cases from scripts/eval/fixtures/make_office_fixtures.py, exported with the current office_thread.js and the existing LOWA runtime on 2026-12-27; a synthetic cell/text box was added before export. No engine was rebuilt.
+
+Review correction fixture `comments-thread.docx`: synthetic two-comment thread with complete body anchors, a resolved parent and a reply. Derived from the independent review synthetic Word 365 structure; source and real LOWA export preserve both comment texts, resolved state and reply relation. No client content. Test selectively removes only metadata to verify distinct finding names.

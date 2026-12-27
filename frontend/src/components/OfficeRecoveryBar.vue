@@ -1,10 +1,21 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="original || drafts.length || inputRecords.length || error" class="office-recovery" @tap.stop>
-    <view v-if="original" class="office-recovery-row">
+  <view v-if="original || drafts.length || inputRecords.length || error || managerOpen" class="office-recovery" @tap.stop>
+    <view v-if="original && !originalCollapsed" class="office-recovery-row">
       <text>{{ $t('editor.officeRecovery.originalKept') }} · {{ new Date(original.keptAt).toLocaleString() }}</text>
+      <button :aria-label="$t('common.close')" @tap="originalCollapsed = true">×</button>
+      <button v-if="canWrite" :disabled="busy" @tap="openManager">{{ $t('editor.officeRecovery.manageKept') }}</button>
       <button v-if="canWrite" :disabled="busy" @tap="restore">{{ $t('editor.officeRecovery.restoreOriginal') }}</button>
+    </view>
+    <button v-if="original && originalCollapsed" @tap="originalCollapsed = false">{{ $t('editor.officeRecovery.originalKept') }}</button>
+    <text v-if="restoration?.name && currentSha256 === restoration.originalSha256">{{ $t('editor.officeRecovery.restoredBy', { name: restoration.name }) }}</text>
+    <view v-if="managerOpen">
+      <view class="office-recovery-row"><text>{{ $t('editor.officeRecovery.manageKept') }}</text><button @tap="managerOpen = false">{{ $t('common.close') }}</button></view>
+      <view v-for="entry in keptFiles" :key="entry.fileUid + entry.id" class="office-recovery-row">
+        <text>{{ entry.fileName }} · {{ $t('editor.officeRecovery.keptKinds.' + entry.kind) }} · {{ Math.ceil(entry.size / 1024) }} KB · {{ new Date(entry.keptAt).toLocaleString() }}</text>
+        <button :disabled="busy" @tap="deleteKept(entry)">{{ $t('common.delete') }}</button>
+      </view>
     </view>
     <view v-for="draft in drafts" :key="draft.id" class="office-recovery-row">
       <text>{{ $t('editor.officeRecovery.draftKept') }} · {{ new Date(draft.savedAt).toLocaleString() }}</text>
@@ -16,8 +27,9 @@
         <text>{{ $t('editor.officeRecovery.inputKept', { file: record.fileName }) }} · {{ new Date(record.at).toLocaleString() }}</text>
         <text v-if="record.sheet || record.cell">{{ $t('editor.officeRecovery.inputLocation', { location: [record.sheet, record.cell].filter(Boolean).join(' · ') }) }}</text>
         <button :disabled="busy" @tap="copyInput(record)">{{ $t('editor.officeRecovery.copyText') }}</button>
-        <button :disabled="busy" @tap="dismissInput(record)">{{ $t('editor.officeRecovery.dismissText') }}</button>
+        <button :disabled="busy || record.active" @tap="dismissInput(record)">{{ $t('editor.officeRecovery.dismissText') }}</button>
       </view>
+      <text v-if="record.active">{{ $t('editor.officeRecovery.activeInput') }}</text>
       <text class="office-input-text" selectable>{{ record.text }}</text>
     </view>
     <view v-if="error" class="office-recovery-row" role="status">
@@ -27,8 +39,9 @@
   </view>
 </template>
 <script>
+import { showDialog } from '@/utils/dialog.js'
 import { officeInputStore } from '@/services/officeInputRecovery.js'
-import { getRetainedOfficeOriginal, listOfficeRecoveryDrafts, readOfficeRecoveryDraft } from '@/services/api.js'
+import { getRetainedOfficeOriginal, listOfficeRecoveryDrafts, readOfficeRecoveryDraft, listKeptOfficeFiles, deleteKeptOfficeFile } from '@/services/api.js'
 export default {
   name: 'OfficeRecoveryBar',
   emits: ['restore', 'resume', 'copy'],
@@ -40,10 +53,10 @@ export default {
     inputSession: { type: String, default: '' },
     refreshSignal: { type: Number, default: 0 },
   },
-  data() { return { original: null, drafts: [], inputRecords: [], currentSha256: '', busy: false, error: '', refreshId: 0 } },
+  data() { return { managerOpen: false, keptFiles: [], restoration: null, originalCollapsed: false, original: null, drafts: [], inputRecords: [], currentSha256: '', busy: false, error: '', refreshId: 0 } },
   watch: {
-    'file.id': { immediate: true, handler() { this.refresh() } },
-    projectId() { this.refresh() },
+    'file.id': { immediate: true, handler() { this.originalCollapsed = false; this.refresh() } },
+    projectId() { this.managerOpen = false; this.keptFiles = []; this.refresh() },
     refreshSignal() { this.refresh() },
     active(value) { if (value) this.refresh() },
   },
@@ -53,11 +66,30 @@ export default {
     }
     uni.$on('awd:file-saved', this._savedListener)
   },
-  beforeUnmount() { this.refreshId++; uni.$off('awd:file-saved', this._savedListener) },
+  beforeUnmount() { this.refreshId++; clearTimeout(this._inputRefreshTimer); uni.$off('awd:file-saved', this._savedListener) },
   methods: {
+    async openManager() {
+      const projectId = this.projectId
+      this.managerOpen = true
+      try {
+        const response = await listKeptOfficeFiles(projectId)
+        if (projectId === this.projectId) this.keptFiles = response.data || []
+      } catch (_) { this.error = 'editor.officeRecovery.recoveryUnavailable' }
+    },
+    async deleteKept(entry) {
+      if (this.busy || !this.canWrite) return
+      const projectId = this.projectId
+      const choice = await showDialog({ content: this.$t('editor.officeRecovery.deleteKeptConfirm', { file: entry.fileName }),
+        danger: true, confirmText: this.$t('common.delete') })
+      if (!choice.confirm || projectId !== this.projectId) return
+      this.busy = true
+      try { await deleteKeptOfficeFile(projectId, entry); await this.refresh(); await this.openManager() }
+      catch (_) { this.error = 'editor.officeRecovery.recoveryUnavailable' }
+      finally { this.busy = false }
+    },
     async refresh() {
       const id = ++this.refreshId, projectId = this.projectId, fileId = this.file?.id
-      this.original = null; this.drafts = []; this.inputRecords = []; this.currentSha256 = ''; this.error = ''
+      this.restoration = null; this.original = null; this.drafts = []; this.inputRecords = []; this.currentSha256 = ''; this.error = ''
       if (!projectId || !fileId || !this.active) return
       const inputRead = this.refreshInputs(id, projectId, fileId)
       try {
@@ -66,16 +98,19 @@ export default {
         ])
         if (id !== this.refreshId || fileId !== this.file?.id || projectId !== this.projectId) return
         if (this.file?.uid && state.data.fileUid !== this.file.uid) return
+        this.restoration = state.data.restoration || null
         this.original = state.data.original
         this.currentSha256 = state.data.currentSha256
         this.drafts = pending.data || []
         await inputRead
-      } catch (_) {
+      } catch (error) {
+        if (Number(error?.statusCode ?? error?.status) === 404) return
         if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId)
           this.error = 'editor.officeRecovery.recoveryUnavailable'
       }
     },
     async refreshInputs(id, projectId, fileId) {
+      clearTimeout(this._inputRefreshTimer)
       if (!this.file?.uid) return
       try {
         const store = officeInputStore(projectId, this.file)
@@ -83,6 +118,10 @@ export default {
         if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId) {
           this._inputStore = store
           this.inputRecords = records.filter(record => record.sessionId !== this.inputSession)
+          if (this.inputRecords.some(record => record.active)) {
+            this._inputRefreshTimer = setTimeout(() => this.refreshInputs(id, projectId, fileId), 31000)
+            this._inputRefreshTimer.unref?.()
+          }
         }
       } catch (_) {
         if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId) this.error = 'editor.officeRecovery.inputActionFailed'
@@ -94,7 +133,7 @@ export default {
     },
     async dismissInput(record) {
       const id = this.refreshId, store = this._inputStore
-      if (!store || this.busy) return
+      if (!store || this.busy || record.active) return
       this.busy = true
       try {
         await store.write({ action: 'discard', sessionId: record.sessionId, entryId: record.entryId, revision: record.revision })

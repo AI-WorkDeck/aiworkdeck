@@ -29,7 +29,12 @@ public final class PendingOfficeDraftStore {
         }
     }
     public record Draft(String id, Context context, long revision, long size, String sha256,
-                        String sourceSha256, String savedAt, List<OfficePackageLoss.Finding> findings) {}
+                        String sourceSha256, String savedAt, List<OfficePackageLoss.Finding> findings, boolean retained) {
+        public Draft(String id, Context context, long revision, long size, String sha256,
+                     String sourceSha256, String savedAt, List<OfficePackageLoss.Finding> findings) {
+            this(id, context, revision, size, sha256, sourceSha256, savedAt, findings, true);
+        }
+    }
 
     public PendingOfficeDraftStore(RetainedOriginalStore originals) { this.originals = originals; }
 
@@ -166,7 +171,7 @@ public final class PendingOfficeDraftStore {
         Path payload = entry.resolve("original.bin");
         if (!id.equals(draft.id()) || draft.revision() < 0 || draft.size() != Files.size(payload)
                 || !RetainedOriginalStore.digest(payload).equals(draft.sha256())) throw new IOException("OFFICE_DRAFT_DAMAGED");
-        return draft;
+        return new Draft(draft.id(), draft.context(), draft.revision(), draft.size(), draft.sha256(), draft.sourceSha256(), draft.savedAt(), draft.findings());
     }
 
     private Path session(Context context) {

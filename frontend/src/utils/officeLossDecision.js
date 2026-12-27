@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { contentSha256 } from './localContentProtocol.js'
 
-/** The server fsyncs its full draft before returning this receipt. Match it to this export. */
+/** Match the server export receipt; retained:false explicitly means no durable draft exists. */
 export async function confirmOfficeDraft({ bytes, revision, serverDraft }) {
   if (!serverDraft?.id || serverDraft.revision !== revision || serverDraft.size !== bytes.length ||
       await contentSha256(bytes) !== serverDraft.sha256) throw new Error('Recovery draft receipt does not match')
@@ -23,6 +23,7 @@ export class OfficeLossDecision {
     this.epoch++
     this.documentId = documentId
     this.decisions = new Map()
+    this.accepted = new Map()
     this.question = null
     this.waiting = false
     this.error = null
@@ -32,7 +33,9 @@ export class OfficeLossDecision {
 
   async check(bytes, findings, metadata = {}, { allowQuestion = true } = {}) {
     if (!findings.length) return true
-    const key = JSON.stringify(findings), epoch = this.epoch
+    findings = findings.filter(finding => !this.accepted.has(finding.kind))
+    if (!findings.length) return true
+    const key = JSON.stringify(findings.map(({ kind, fingerprint }) => ({ kind, fingerprint })).sort((a, b) => a.kind.localeCompare(b.kind))), epoch = this.epoch
     if (this.decisions.get(key) === 'overwrite') return true
     const draft = { ...metadata, documentId: this.documentId, bytes: bytes.slice(), findings }
     const persist = async () => {
@@ -58,6 +61,7 @@ export class OfficeLossDecision {
       const action = await this.choose({ findings, defaultAction: 'copy', actions: ['copy', 'overwrite'] })
       if (epoch !== this.epoch) return
       if (action === 'overwrite') {
+        this.accept(findings)
         this.decisions.set(key, action)
         this.waiting = false
         await this.retrySave?.()
@@ -75,6 +79,8 @@ export class OfficeLossDecision {
       if (epoch === this.epoch) this.question = null
     }
   }
+
+  accept(findings) { for (const finding of findings) this.accepted.set(finding.kind, finding.fingerprint) }
 
   whenChoiceSettled() { return this.question?.promise || Promise.resolve() }
 }

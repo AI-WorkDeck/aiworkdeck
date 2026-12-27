@@ -3,7 +3,7 @@
 import { getFileBytesUrl } from '@/services/api.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { localContentUrl, requestContent } from '@/utils/localContentProtocol.js'
-import { browserInputStore } from '@/utils/officeInputRecovery.js'
+import { browserInputStore, withInputPresence } from '@/utils/officeInputRecovery.js'
 
 export function officeInputStore(projectId, file, metadata = null) {
   const actor = metadata?.actorId || getCurrentUser()?.id, uid = metadata?.uid || file?.uid
@@ -14,12 +14,13 @@ export function officeInputStore(projectId, file, metadata = null) {
     if (String(getCurrentUser()?.id) !== String(actor) || new URL(getFileBytesUrl(file.id)).origin !== origin)
       throw Error('INPUT_RECOVERY_IDENTITY_CHANGED')
   }
+  const scope = JSON.stringify([origin, String(actor), String(projectId), uid])
   if (!local) {
-    const store = browserInputStore(JSON.stringify([origin, String(actor), String(projectId), uid]))
-    return {
+    const store = browserInputStore(scope)
+    return withInputPresence({
       list: async () => { requireIdentity(); const records = await store.list(); requireIdentity(); return records },
       write: async operation => { requireIdentity(); return store.write(operation) },
-    }
+    }, scope)
   }
   // This path exists only on the desktop loopback adapter. Never send raw text
   // through the remote API, cloud request wrappers, telemetry or AI tools.
@@ -32,5 +33,5 @@ export function officeInputStore(projectId, file, metadata = null) {
     requireIdentity()
     return JSON.parse(new TextDecoder().decode(response.bytes)).data
   }
-  return { list: () => call(), write: operation => call(operation) }
+  return withInputPresence({ list: () => call(), write: operation => call(operation) }, scope)
 }

@@ -389,7 +389,7 @@ class LocalCoreContentHttpTest {
         request.addHeader("X-AWD-Recovery-Session", "open-document"); request.addHeader("X-AWD-Recovery-Revision", "1");
         request.addHeader("X-AWD-Office-Input-Pending", "1");
         var response = handle(request);
-        assertEquals(409, response.getStatus(), response.getContentAsString());
+        assertEquals(422, response.getStatus(), response.getContentAsString());
         var body = json(response);
         assertEquals("OFFICE_CONTENT_LOSS", body.path("reason").asText());
         assertEquals("not_started", body.path("writeState").asText());

@@ -17,14 +17,23 @@ public final class OfficeInputRecoveryStore {
     private final RetainedOriginalStore originals;
     private final ObjectMapper json = new ObjectMapper();
     public record Input(String sessionId, String entryId, long revision, String text,
-                        String fileName, String sheet, String cell, String at) {}
-    public record State(Map<String, Input> entries, Map<String, Long> discarded, Map<String, Long> completed) {
-        public State() { this(new HashMap<>(), new HashMap<>(), new HashMap<>()); }
+                        String fileName, String sheet, String cell, String at, boolean active) {
+        public Input(String sessionId, String entryId, long revision, String text, String fileName, String sheet, String cell, String at) {
+            this(sessionId, entryId, revision, text, fileName, sheet, cell, at, false);
+        }
+    }
+    public record State(Map<String, Input> entries, Map<String, Long> discarded, Map<String, Long> completed, Map<String, Long> active) {
+        public State { if (active == null) active = new HashMap<>(); }
+        public State() { this(new HashMap<>(), new HashMap<>(), new HashMap<>(), new HashMap<>()); }
     }
     public OfficeInputRecoveryStore(RetainedOriginalStore originals) { this.originals = originals; }
 
     public List<Input> list(long actor, String uid) throws IOException {
-        return originals.locked(() -> List.copyOf(read(path(actor, uid)).entries().values()));
+        return originals.locked(() -> {
+            State state = read(path(actor, uid)); long now = System.currentTimeMillis();
+            return state.entries().values().stream().map(i -> new Input(i.sessionId(), i.entryId(), i.revision(), i.text(),
+                    i.fileName(), i.sheet(), i.cell(), i.at(), state.active().getOrDefault(i.sessionId(), 0L) > now)).toList();
+        });
     }
     public void write(long actor, String uid, Input input) throws IOException {
         validate(input.sessionId(), input.entryId(), input.revision());
@@ -42,13 +51,21 @@ public final class OfficeInputRecoveryStore {
         });
     }
     public void discard(long actor, String uid, String session, String entry, long revision) throws IOException {
+        discard(actor, uid, session, entry, revision, null);
+    }
+    public void discard(long actor, String uid, String session, String entry, long revision, String ownerSession) throws IOException {
         validate(session, entry, revision);
         change(actor, uid, state -> {
+            if (!session.equals(ownerSession) && state.active().getOrDefault(session, 0L) > System.currentTimeMillis()) throw new IOException("INPUT_RECOVERY_ACTIVE");
             String key = session + "/" + entry;
             state.discarded().merge(key, revision, Math::max);
             var previous = state.entries().get(key);
             if (previous != null && previous.revision() <= revision) state.entries().remove(key);
         });
+    }
+    public void lease(long actor, String uid, String session, long until) throws IOException {
+        validate(session, session, 1);
+        change(actor, uid, state -> state.active().put(session, Math.max(0, Math.min(until, System.currentTimeMillis() + 30000))));
     }
     public void completeThrough(long actor, String uid, String session, long revision) throws IOException {
         validate(session, session, revision);
@@ -79,7 +96,8 @@ public final class OfficeInputRecoveryStore {
             throw new IOException("INPUT_RECOVERY_UNAVAILABLE");
         return json.readValue(Files.readAllBytes(path), State.class);
     }
-    private void change(long actor, String uid, java.util.function.Consumer<State> update) throws IOException {
+    @FunctionalInterface private interface StateUpdate { void accept(State state) throws IOException; }
+    private void change(long actor, String uid, StateUpdate update) throws IOException {
         originals.locked(() -> {
             Path path = path(actor, uid);
             State state = read(path);

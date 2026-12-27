@@ -19,8 +19,9 @@ import java.util.Set;
 public final class OfficeSaveGuard {
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
     private final PendingOfficeDraftStore drafts;
+    private final RetainedOriginalStore originals;
 
-    public OfficeSaveGuard(RetainedOriginalStore originals) { drafts = new PendingOfficeDraftStore(originals); }
+    public OfficeSaveGuard(RetainedOriginalStore originals) { this.originals = originals; drafts = new PendingOfficeDraftStore(originals); }
 
     /** Bounded transport representation; missing consent always means no permission to lose content. */
     public static Set<String> parseConsent(String header) {
@@ -32,6 +33,24 @@ public final class OfficeSaveGuard {
             accepted.add(value);
         }
         return Set.copyOf(accepted);
+    }
+
+    public static java.util.Map<String, Integer> parseIntent(String header) {
+        if (header == null || header.isBlank()) return java.util.Map.of();
+        try {
+            if (header.length() > 256) throw new IllegalArgumentException();
+            var value = JSON.readTree(header); var result = new java.util.HashMap<String, Integer>();
+            if (!value.isObject()) throw new IllegalArgumentException();
+            var fields = value.fields();
+            while (fields.hasNext()) {
+                var field = fields.next();
+                if (!Set.of("comments", "revisions").contains(field.getKey()) || !field.getValue().isIntegralNumber()
+                        || !field.getValue().canConvertToInt() || field.getValue().asInt() < 0 || field.getValue().asInt() > 1000000)
+                    throw new IllegalArgumentException();
+                result.put(field.getKey(), field.getValue().asInt());
+            }
+            return java.util.Map.copyOf(result);
+        } catch (IOException | RuntimeException invalid) { throw new IllegalArgumentException("INVALID_OFFICE_EDIT_INTENT"); }
     }
 
     public static boolean supports(String fileType) {
@@ -46,36 +65,79 @@ public final class OfficeSaveGuard {
         public PendingOfficeDraftStore.Draft draft() { return draft; }
     }
 
-    public static final class InspectionFailure extends DecisionRequired {
-        InspectionFailure(PendingOfficeDraftStore.Draft draft, IOException cause) {
-            super("OFFICE_INSPECTION_FAILED", draft, cause);
+    /** Null permits publication; every other result needs an explicit choice before replacement. */
+    public PendingOfficeDraftStore.Draft check(Path source, Path candidate, String fileType,
+            PendingOfficeDraftStore.Context context, long revision, Set<String> accepted) throws IOException {
+        return check(source, candidate, fileType, context, revision, accepted, false, java.util.Map.of());
+    }
+
+    public PendingOfficeDraftStore.Draft check(Path source, Path candidate, String fileType,
+            PendingOfficeDraftStore.Context context, long revision, Set<String> accepted,
+            boolean retainOriginal, java.util.Map<String, Integer> intentionalRemovals) throws IOException {
+        if (!Files.exists(source)) return null;
+        var findings = new java.util.ArrayList<OfficePackageLoss.Finding>();
+        if (retainOriginal && !accepted.contains(consent(context, "originalStoreFull"))
+                && !accepted.contains(consent(context, "originalUnavailable"))
+                && !accepted.contains(consent(context, "originalDamaged"))) {
+            try { originals.retain(context.fileUid(), source); }
+            catch (IOException failure) { findings.add(finding(context, storageKind(failure), 1)); }
+        }
+        if (supports(fileType) && Files.size(source) > 0) {
+            try {
+                for (var loss : OfficePackageLoss.compare(source, candidate)) {
+                    // Only model-observed removals of comments/revisions may account for deliberate edits.
+                    int removed = Set.of("comments", "revisions").contains(loss.kind())
+                            ? Math.max(0, intentionalRemovals.getOrDefault(loss.kind(), 0)) : 0;
+                    if (loss.count() > removed) findings.add(finding(context, loss.kind(), loss.count() - removed));
+                }
+            } catch (IOException failed) {
+                findings.add(finding(context, encrypted(source) && !encrypted(candidate) ? "passwordRemoved" : "inspectionFailed", 1));
+            }
+        }
+        findings.removeIf(f -> accepted.contains(f.fingerprint()));
+        if (findings.isEmpty()) return null;
+        return keepDecision(source, candidate, context, revision, findings, accepted);
+    }
+
+    /** A full store cannot turn a protected rejection into a permanent prohibition on saving. */
+    public PendingOfficeDraftStore.Draft keepDecision(Path source, Path candidate,
+            PendingOfficeDraftStore.Context context, long revision, List<OfficePackageLoss.Finding> findings,
+            Set<String> accepted) throws IOException {
+        try { return drafts.write(context, candidate, digest(source), findings, revision); }
+        catch (IOException failure) {
+            if ("OFFICE_DRAFT_STALE".equals(failure.getMessage())) throw failure;
+            var choices = new java.util.ArrayList<>(findings);
+            var storage = finding(context, storageKind(failure), 1);
+            if (!accepted.contains(storage.fingerprint()) && choices.stream().noneMatch(f -> f.kind().equals(storage.kind()))) choices.add(storage);
+            // This is an export receipt, NOT a durable-draft receipt. The UI must say it is only in the editor.
+            return new PendingOfficeDraftStore.Draft("unretained", context, revision, Files.size(candidate), digest(candidate),
+                    digest(source), java.time.Instant.now().toString(), List.copyOf(choices), false);
         }
     }
 
-    /** Null means this check permits publication; a draft means wait for the user's decision. */
-    public PendingOfficeDraftStore.Draft check(Path source, Path candidate, String fileType,
-            PendingOfficeDraftStore.Context context, long revision, Set<String> accepted) throws IOException {
-        if (!supports(fileType) || !Files.exists(source)) return null;
-        if (Files.size(source) == 0) return null;
-        List<OfficePackageLoss.Finding> findings;
-        try { findings = OfficePackageLoss.compare(source, candidate); }
-        catch (IOException failed) {
-            // An unreadable/encrypted source is not evidence that nothing is lost. Keep the export,
-            // stop publication and let the host offer recovery/copy without an overwrite shortcut.
-            var draft = drafts.write(context, candidate, digest(source), List.of(), revision);
-            throw new InspectionFailure(draft, failed);
-        }
-        var scoped = new java.util.ArrayList<OfficePackageLoss.Finding>();
-        for (var finding : findings) {
-            byte[] identity = JSON.writeValueAsBytes(List.of(context.actorId(), context.fileUid(), context.documentSession(), finding.fingerprint()));
-            try {
-                String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(identity));
-                scoped.add(new OfficePackageLoss.Finding(finding.kind(), finding.count(), fingerprint));
-            } catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
-        }
-        findings = List.copyOf(scoped);
-        if (findings.isEmpty() || findings.stream().allMatch(finding -> accepted.contains(finding.fingerprint()))) return null;
-        return drafts.write(context, candidate, digest(source), findings, revision);
+    public static String storageKind(IOException failure) {
+        return switch (String.valueOf(failure.getMessage())) {
+            case "ORIGINAL_STORE_FULL" -> "originalStoreFull";
+            case "ORIGINAL_STORE_DAMAGED" -> "originalDamaged";
+            default -> "originalUnavailable";
+        };
+    }
+    public static OfficePackageLoss.Finding finding(PendingOfficeDraftStore.Context context, String kind, int count) {
+        return new OfficePackageLoss.Finding(kind, count, consent(context, kind));
+    }
+    public static String consent(PendingOfficeDraftStore.Context context, String kind) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
+                    JSON.writeValueAsBytes(List.of(context.actorId(), context.fileUid(), context.documentSession(), kind))));
+        } catch (IOException | NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+    private static boolean encrypted(Path path) {
+        try (var input = Files.newInputStream(path)) {
+            if (!java.util.Arrays.equals(input.readNBytes(8), new byte[]{(byte)0xd0,(byte)0xcf,0x11,(byte)0xe0,(byte)0xa1,(byte)0xb1,0x1a,(byte)0xe1})) return false;
+        } catch (IOException failure) { return false; }
+        try (var compound = new org.apache.poi.poifs.filesystem.POIFSFileSystem(path.toFile(), true)) {
+            return compound.getRoot().hasEntry("EncryptedPackage");
+        } catch (IOException failure) { return false; }
     }
 
     private static String digest(Path file) throws IOException {

@@ -64,12 +64,12 @@ public final class LocalCoreStore {
                 com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, projectId));
     }
 
-    void retainOriginalUnlessVersioned(Connection connection, FileTarget target, Path beforeImage) throws IOException, SQLException {
+    private boolean needsRetainedOriginal(Connection connection, FileTarget target) throws SQLException {
         if (target.externalPath() == null || target.externalPath().isBlank()) {
             Map<String, Object> project = project(connection, target.projectId());
-            if (!Boolean.TRUE.equals(project.get("versionOptOut")) && originalInHistory(target, beforeImage, string(project, "uid"))) return;
+            if (!Boolean.TRUE.equals(project.get("versionOptOut")) && originalInHistory(target, target.path(), string(project, "uid"))) return false;
         }
-        com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, target.projectId()).retain(target.uid(), beforeImage);
+        return true;
     }
 
     /** Only proven byte-for-byte history permits omission of a retained original. Never creates a repo. */
@@ -110,12 +110,13 @@ public final class LocalCoreStore {
         }
     }
 
-    void checkOfficeSave(FileTarget target, Path candidate, String session, long revision, Set<String> accepted)
-            throws IOException {
+    void checkOfficeSave(Connection connection, FileTarget target, Path candidate, String session, long revision, Set<String> accepted, Map<String, Integer> intentionalRemovals)
+            throws IOException, SQLException {
+        if (!com.checkba.service.office.OfficeSaveGuard.supports(target.fileType())) return;
         var context = new com.checkba.storage.PendingOfficeDraftStore.Context(target.actor().id(), target.uid(), session);
         var pending = new com.checkba.service.office.OfficeSaveGuard(
                 com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, target.projectId()))
-                .check(target.path(), candidate, target.fileType(), context, revision, accepted);
+                .check(target.path(), candidate, target.fileType(), context, revision, accepted, needsRetainedOriginal(connection, target), intentionalRemovals);
         if (pending != null) throw new com.checkba.service.office.OfficeSaveGuard.DecisionRequired("OFFICE_CONTENT_LOSS", pending, null);
     }
 

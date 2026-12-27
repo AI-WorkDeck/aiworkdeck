@@ -75,15 +75,15 @@ class OfficePackageLossTest {
         assertTrue(OfficePackageLoss.compare(document("word/document.xml", "Contract", first), document("word/document.xml", "Contract", second)).isEmpty());
     }
 
-    @Test void missingUnknownContentIsReported() throws Exception {
+    @Test void unnamedInternalContentDoesNotAskTheLawyer() throws Exception {
         var custom = new Part("vendor/data.bin", "application/vnd.example.contract-data", "https://example.test/contractData", new byte[]{1});
-        assertEquals("other", OfficePackageLoss.compare(document("word/document.xml", "Contract", custom), document("word/document.xml", "Contract")).get(0).kind());
+        assertTrue(OfficePackageLoss.compare(document("word/document.xml", "Contract", custom), document("word/document.xml", "Contract")).isEmpty());
     }
 
-    @Test void survivingCustomPartCannotLoseItsOpaqueContentSilently() throws Exception {
+    @Test void unnamedCustomPartChangesDoNotAskTheLawyer() throws Exception {
         var before = new Part("vendor/data.bin", "application/vnd.example.contract-data", "https://example.test/contractData", new byte[]{1, 2, 3});
         var after = new Part("renamed/data.bin", before.type(), before.relation(), new byte[]{1});
-        assertEquals("other", OfficePackageLoss.compare(document("word/document.xml", "Contract", before), document("word/document.xml", "Contract", after)).get(0).kind());
+        assertTrue(OfficePackageLoss.compare(document("word/document.xml", "Contract", before), document("word/document.xml", "Contract", after)).isEmpty());
     }
 
     @Test void anEquationLostInsideTheSurvivingMainPartIsNamed() throws Exception {
@@ -123,4 +123,16 @@ class OfficePackageLossTest {
             assertEquals(expected, result.stream().map(OfficePackageLoss.Finding::kind).toList(), name);
         }
     }
+    @Test void modernCommentStatusAndRepliesAreComparedSeparatelyFromCommentCount() throws Exception {
+        Path source = Path.of(getClass().getResource("/office-loss-2891/source/comments-thread.docx").toURI());
+        Path roundTrip = Path.of(getClass().getResource("/office-loss-2891/exported/comments-thread.docx").toURI());
+        assertTrue(OfficePackageLoss.compare(source, roundTrip).isEmpty(), "complete anchored thread survives actual LOWA export");
+        Path lost = Files.copy(roundTrip, root.resolve("missing-thread-metadata.docx"));
+        try (var zip = java.nio.file.FileSystems.newFileSystem(lost)) {
+            Path extended = zip.getPath("word/commentsExtended.xml");
+            Files.writeString(extended, Files.readString(extended).replaceAll(" w15:(?:done|paraIdParent)=\"[^\"]*\"", ""));
+        }
+        assertEquals(List.of("commentReplies", "commentResolved"), OfficePackageLoss.compare(source, lost).stream().map(OfficePackageLoss.Finding::kind).toList());
+    }
+
 }

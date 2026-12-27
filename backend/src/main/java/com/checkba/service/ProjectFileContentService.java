@@ -74,12 +74,14 @@ public class ProjectFileContentService {
      * editSession/editGen (dev-board#2262): the loaded document's session and its edit generation at export;
      * null when the editor did not send them.
      */
-    public record SaveOrder(String session, long seq, String editSession, Long editGen) {
-        public SaveOrder(String session, long seq) { this(session, seq, null, null); }
+    public record SaveOrder(String session, long seq, String editSession, Long editGen, Map<String, Integer> intentionalRemovals) {
+        public SaveOrder(String session, long seq) { this(session, seq, null, null, Map.of()); }
+        public SaveOrder(String session, long seq, String editSession, Long editGen) { this(session, seq, editSession, editGen, Map.of()); }
     }
     public record TextResult(ProjectFile file, String before, String after, boolean changed) {}
 
-    public record OriginalState(com.checkba.storage.RetainedOriginalStore.Snapshot original, String currentSha256, String fileUid) {}
+    public record OriginalState(com.checkba.storage.RetainedOriginalStore.Snapshot original, String currentSha256, String fileUid,
+                                com.checkba.storage.RetainedOriginalStore.Restoration restoration) {}
 
     public OriginalState originalState(long fileId, long projectId, Long actor) {
         return withContentLock(projectId, () -> {
@@ -87,7 +89,7 @@ public class ProjectFileContentService {
             try {
                 var original = originals(projectId).snapshot(file.getUid());
                 Path current = StringUtils.hasText(file.getFilePath()) ? storageResolver.resolve(file.getFilePath()) : null;
-                return new OriginalState(original, current == null || Files.notExists(current) ? null : contentSha256(current), file.getUid());
+                return new OriginalState(original, current == null || Files.notExists(current) ? null : contentSha256(current), file.getUid(), originals(projectId).restoration(file.getUid()));
             } catch (IOException error) { throw originalUnavailable(error); }
         });
     }
@@ -97,6 +99,48 @@ public class ProjectFileContentService {
             ProjectFile file = transaction().execute(status -> { freshContext(); return authorizedFile(fileId, projectId, actor); });
             try { return new com.checkba.storage.PendingOfficeDraftStore(originals(projectId)).list(actor, file.getUid()); }
             catch (IOException error) { throw originalUnavailable(error); }
+        });
+    }
+
+    public record KeptFile(long fileId, String fileUid, String fileName, String kind, String id,
+                           long size, String keptAt, String version, String documentSession) {}
+
+    private void requireRecoveryManager(long projectId, Long actor) {
+        if (actor == null || !members.hasWritePermission(projectId, actor) || access.isClient(projectId, actor))
+            throw new ContentWriteException(403, "RECOVERY_FORBIDDEN", "RECOVERY_FORBIDDEN");
+    }
+    public java.util.List<KeptFile> keptFiles(long projectId, Long actor) {
+        return withContentLock(projectId, () -> {
+            var rows = transaction().execute(status -> { freshContext(); requireRecoveryManager(projectId, actor); return files.findByProjectId(projectId); });
+            var result = new java.util.ArrayList<KeptFile>();
+            try {
+                for (var file : rows) {
+                    if (Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getUid())) continue;
+                    for (var entry : originals(projectId).entries(file.getUid()))
+                        result.add(new KeptFile(file.getId(), file.getUid(), file.getName(), entry.kind(), entry.id(), entry.size(), entry.keptAt(), entry.version(), null));
+                    for (var draft : new com.checkba.storage.PendingOfficeDraftStore(originals(projectId)).list(actor, file.getUid()))
+                        result.add(new KeptFile(file.getId(), file.getUid(), file.getName(), "draft", draft.id(), draft.size(), draft.savedAt(), draft.sha256(), draft.context().documentSession()));
+                }
+                return java.util.List.copyOf(result);
+            } catch (IOException error) { throw originalUnavailable(error); }
+        });
+    }
+    public boolean deleteKeptFile(long projectId, Long actor, KeptFile entry) {
+        return withContentLock(projectId, () -> {
+            var file = transaction().execute(status -> {
+                freshContext(); requireRecoveryManager(projectId, actor);
+                var found = files.findById(entry.fileId()).orElseThrow(() -> new ContentWriteException(404, "ORIGINAL_NOT_FOUND", "ORIGINAL_NOT_FOUND"));
+                if (!Objects.equals(found.getProjectId(), projectId) || !Objects.equals(found.getUid(), entry.fileUid()))
+                    throw new ContentWriteException(409, "IDENTITY_CHANGED", "IDENTITY_CHANGED");
+                return found;
+            });
+            try {
+                if ("draft".equals(entry.kind())) {
+                    var context = new com.checkba.storage.PendingOfficeDraftStore.Context(actor, file.getUid(), entry.documentSession());
+                    return new com.checkba.storage.PendingOfficeDraftStore(originals(projectId)).complete(context, entry.id(), entry.version());
+                }
+                return originals(projectId).delete(file.getUid(), entry.id(), entry.version());
+            } catch (IOException error) { throw originalUnavailable(error); }
         });
     }
 
@@ -124,6 +168,10 @@ public class ProjectFileContentService {
     }
 
     public UploadResult restoreOriginal(long fileId, long projectId, Long actor, String expectedSha256, String expectedUid) {
+        return restoreOriginal(fileId, projectId, actor, expectedSha256, expectedUid, java.util.Set.of());
+    }
+
+    public UploadResult restoreOriginal(long fileId, long projectId, Long actor, String expectedSha256, String expectedUid, java.util.Set<String> accepted) {
         return withContentLock(projectId, () -> {
             ProjectFile file = transaction().execute(status -> { freshContext(); return uploadTarget(fileId, projectId, actor, null, true); });
             if (expectedUid != null && !expectedUid.equals(file.getUid()))
@@ -139,13 +187,31 @@ public class ProjectFileContentService {
                 if (current.equals(original.sha256())) return new UploadResult(file, file.getFilePath(), true, false);
                 // Restoring must not destroy the only copy of the edited version either.
                 var context = new com.checkba.storage.PendingOfficeDraftStore.Context(actor, file.getUid(), "before-restore-" + current);
-                new com.checkba.storage.PendingOfficeDraftStore(originals).write(context, source, original.sha256(), java.util.List.of(), 0);
+                boolean keptCurrent = false;
+                if (!accepted.contains(com.checkba.service.office.OfficeSaveGuard.consent(context, "originalStoreFull"))
+                        && !accepted.contains(com.checkba.service.office.OfficeSaveGuard.consent(context, "originalUnavailable"))) {
+                    try { new com.checkba.storage.PendingOfficeDraftStore(originals).write(context, source, original.sha256(), java.util.List.of(), 0); keptCurrent = true; }
+                    catch (IOException failure) {
+                        var guard = new com.checkba.service.office.OfficeSaveGuard(originals);
+                        var issue = com.checkba.service.office.OfficeSaveGuard.finding(context, com.checkba.service.office.OfficeSaveGuard.storageKind(failure), 1);
+                        throw new OfficeLossException("OFFICE_CONTENT_LOSS", guard.keepDecision(source, source, context, 0, java.util.List.of(issue), accepted));
+                    }
+                }
                 ProjectFile fresh = transaction().execute(status -> { freshContext(); return uploadTarget(fileId, projectId, actor, null, true); });
                 if (!Objects.equals(file.getUid(), fresh.getUid()) || !Objects.equals(file.getFilePath(), fresh.getFilePath())
                         || !Objects.equals(file.getExternalPath(), fresh.getExternalPath()) || !current.equals(contentSha256(source)))
                     throw new ContentWriteException(409, "CONTENT_CONFLICT", "CONTENT_CONFLICT");
                 try (var input = originals.open(file.getUid())) { storage().save(file.getFilePath(), input); }
                 touch(file, file.getFilePath(), original.size());
+                try {
+                    String name = Long.toString(actor);
+                    var people = members.getMemberUsers(projectId);
+                    if (people != null) for (var person : people) if (Objects.equals(person.getId(), actor)) name = person.getDisplayName() == null ? person.getUsername() : person.getDisplayName();
+                    var owner = members.getProjectOwner(projectId);
+                    if (owner != null && Objects.equals(owner.getId(), actor)) name = owner.getDisplayName() == null ? owner.getUsername() : owner.getDisplayName();
+                    if (!StringUtils.hasText(name)) name = Long.toString(actor);
+                    originals.noteRestoration(file.getUid(), new com.checkba.storage.RetainedOriginalStore.Restoration(actor, keptCurrent ? name : "", java.time.Instant.now().toString(), original.sha256()));
+                } catch (IOException | RuntimeException markerFailure) { log.warn("Original restored; custodian notice could not be recorded"); }
                 return new UploadResult(file, file.getFilePath(), true, true);
             } catch (IOException error) { throw originalUnavailable(error); }
         });
@@ -184,15 +250,15 @@ public class ProjectFileContentService {
     public static final class OfficeLossException extends ContentWriteException {
         private final com.checkba.storage.PendingOfficeDraftStore.Draft draft;
         OfficeLossException(String reason, com.checkba.storage.PendingOfficeDraftStore.Draft draft) {
-            super(409, reason, reason); this.draft = draft;
+            super(422, reason, reason); this.draft = draft;
         }
         public com.checkba.storage.PendingOfficeDraftStore.Draft draft() { return draft; }
     }
 
     private void guardOfficeUpload(ProjectFile file, Long actor, Path staged, Long offset, String totalSize,
-                                  SaveOrder saveOrder, java.util.Set<String> accepted) {
-        if (!com.checkba.service.office.OfficeSaveGuard.supports(file.getFileType()) ||
-                !StringUtils.hasText(file.getFilePath()) || !storage().exists(file.getFilePath())) return;
+                                  SaveOrder saveOrder, java.util.Set<String> accepted, boolean retainOriginal) {
+        if (!com.checkba.service.office.OfficeSaveGuard.supports(file.getFileType())
+                || !StringUtils.hasText(file.getFilePath()) || !storage().exists(file.getFilePath())) return;
         try {
             long size = Files.size(staged);
             boolean partial = offset != null && offset > 0;
@@ -200,13 +266,13 @@ public class ProjectFileContentService {
                 try { partial |= Long.parseLong(totalSize) != size; }
                 catch (NumberFormatException invalid) { partial = true; }
             }
-            if (partial) throw new ContentWriteException(409, "OFFICE_COMPLETE_EXPORT_REQUIRED", "OFFICE_COMPLETE_EXPORT_REQUIRED");
+            if (partial && com.checkba.service.office.OfficeSaveGuard.supports(file.getFileType())) throw new ContentWriteException(409, "OFFICE_COMPLETE_EXPORT_REQUIRED", "OFFICE_COMPLETE_EXPORT_REQUIRED");
             String session = saveOrder == null ? java.util.UUID.randomUUID().toString()
                     : StringUtils.hasText(saveOrder.editSession()) ? saveOrder.editSession() : saveOrder.session();
             var context = new com.checkba.storage.PendingOfficeDraftStore.Context(actor, file.getUid(), session);
             var pending = new com.checkba.service.office.OfficeSaveGuard(originals(file.getProjectId())).check(
                     storageResolver.resolve(file.getFilePath()), staged, file.getFileType(), context,
-                    saveOrder == null ? 0 : saveOrder.seq(), accepted);
+                    saveOrder == null ? 0 : saveOrder.seq(), accepted, retainOriginal, saveOrder == null ? Map.of() : saveOrder.intentionalRemovals());
             if (pending != null) throw new OfficeLossException("OFFICE_CONTENT_LOSS", pending);
         } catch (com.checkba.service.office.OfficeSaveGuard.DecisionRequired failure) {
             throw new OfficeLossException(failure.getMessage(), failure.draft());
@@ -254,8 +320,9 @@ public class ProjectFileContentService {
                     freshContext(); return uploadTarget(fileId, projectId, actor, offset, mustExist);
                 });
                 UploadSource inspected = uploadSource(checked);
-                guardOfficeUpload(checked, actor, staged, offset, totalSize, saveOrder, acceptedOfficeLosses);
-                if (StringUtils.hasText(checked.getFilePath()) && storage().exists(checked.getFilePath()) && (saveOrder == null || !appliedSaves.getOrDefault(fileId, Map.of()).containsKey(saveOrder.session()))) {
+                boolean retainOriginal = false;
+                if (com.checkba.service.office.OfficeSaveGuard.supports(checked.getFileType())
+                        && StringUtils.hasText(checked.getFilePath()) && storage().exists(checked.getFilePath()) && (saveOrder == null || !appliedSaves.getOrDefault(fileId, Map.of()).containsKey(saveOrder.session()))) {
                     ProjectFile original = transaction().execute(status -> {
                         freshContext();
                         return uploadTarget(fileId, projectId, actor, offset, true);
@@ -264,11 +331,9 @@ public class ProjectFileContentService {
                     // Before quota/DB locks: Git uses this same content lock, and only the first
                     // save in an editor session needs the incoming version recorded.
                     boolean standalone = StringUtils.hasText(original.getExternalPath());
-                    if (standalone || !sessions.recordVersionedOriginalBeforeSave(projectId, original.getFilePath(), actor)) {
-                        try { originals(projectId).retain(original.getUid(), storageResolver.resolve(original.getFilePath())); }
-                        catch (IOException error) { throw originalUnavailable(error); }
-                    }
+                    retainOriginal = standalone || !sessions.recordVersionedOriginalBeforeSave(projectId, original.getFilePath(), actor);
                 }
+                guardOfficeUpload(checked, actor, staged, offset, totalSize, saveOrder, acceptedOfficeLosses, retainOriginal);
                 UploadResult result;
                 if (subscriptionQuotaEnabled) {
                     // Same order as project deletion: repo -> transaction -> quota owner. The owner

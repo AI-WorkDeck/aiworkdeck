@@ -123,3 +123,25 @@ test('an asynchronous retry failure is surfaced without an unhandled rejection',
   await Promise.resolve()
   assert.match(state.error.message, /save failed/)
 })
+
+test('review: autosaves across changing loss counts show no dialog or copies', async () => {
+  let dialogs = 0, copies = 0
+  const decision = new OfficeLossDecision({ confirmDraft: async () => {}, choose: async () => { dialogs++; return 'copy' }, saveCopy: async () => { copies++ } })
+  decision.open('review')
+  for (let n = 1; n <= 6; n++) await decision.check(Uint8Array.of(1), [{ kind: 'revisions', count: n, fingerprint: 'same-kind' }], {}, { allowQuestion: false })
+  await decision.whenChoiceSettled()
+  assert.equal(dialogs, 0); assert.equal(copies, 0); assert.equal(decision.waiting, true)
+})
+
+test('review: accepting a kind once covers later counts but not a new kind', async () => {
+  let dialogs = 0
+  const decision = new OfficeLossDecision({ confirmDraft: async () => {}, choose: async () => { dialogs++; return 'overwrite' }, retrySave: async () => {} })
+  decision.open('review')
+  for (let n = 1; n <= 6; n++) {
+    await decision.check(Uint8Array.of(1), [{ kind: 'revisions', count: n, fingerprint: 'same-kind' }])
+    await decision.whenChoiceSettled()
+  }
+  assert.equal(dialogs, 1)
+  await decision.check(Uint8Array.of(1), [{ kind: 'comments', count: 1, fingerprint: 'new-kind' }])
+  await decision.whenChoiceSettled(); assert.equal(dialogs, 2)
+})

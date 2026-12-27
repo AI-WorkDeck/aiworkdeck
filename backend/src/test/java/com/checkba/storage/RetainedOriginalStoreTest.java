@@ -71,4 +71,35 @@ class RetainedOriginalStoreTest {
         try (var input = store.open("projects/7/loose/one/contract.docx")) { assertEquals("first", new String(input.readAllBytes())); }
         try (var input = store.open("projects/8/loose/two/contract.docx")) { assertEquals("second", new String(input.readAllBytes())); }
     }
+    @Test void explicitDeletionChecksIdentityAndVersionAndNeverEvictsOtherEntries() throws Exception {
+        var store = new RetainedOriginalStore(root.resolve("recovery"), 100);
+        var file = Files.writeString(root.resolve("source"), "original");
+        store.retain("one", file); store.retain("two", file);
+        var entry = store.entries("one").get(0);
+        assertThrows(IOException.class, () -> store.delete("two", entry.id(), entry.version()));
+        assertFalse(store.delete("one", entry.id(), "old-version"));
+        assertTrue(store.delete("one", entry.id(), entry.version()));
+        assertNull(store.snapshot("one")); assertNotNull(store.snapshot("two"));
+    }
+
+    @Test void staleStagingIsDeletedOnlyAfterTheWriterReleasesTheSharedLock() throws Exception {
+        var store = new RetainedOriginalStore(root.resolve("recovery"), 100);
+        var created = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var writer = executor.submit(() -> store.locked(() -> {
+                Path pending = Files.createDirectory(store.root().resolve(".pending-active"));
+                Files.writeString(pending.resolve("original.bin"), "unfinished"); created.countDown();
+                try { release.await(); } catch (InterruptedException e) { throw new IOException(e); }
+                assertTrue(Files.exists(pending)); return null;
+            }));
+            assertTrue(created.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var reader = executor.submit(() -> store.entries("one"));
+            assertThrows(java.util.concurrent.TimeoutException.class, () -> reader.get(100, java.util.concurrent.TimeUnit.MILLISECONDS));
+            release.countDown(); writer.get(5, java.util.concurrent.TimeUnit.SECONDS); reader.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertFalse(Files.exists(store.root().resolve(".pending-active")));
+        } finally { release.countDown(); executor.shutdownNow(); }
+    }
+
 }

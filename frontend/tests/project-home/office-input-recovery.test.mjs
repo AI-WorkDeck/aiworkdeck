@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { localContentUrl } from '../../src/utils/localContentProtocol.js'
-import { createInputRecorder, updateInputRecovery } from '../../src/utils/officeInputRecovery.js'
+import { withInputPresence, createInputRecorder, updateInputRecovery } from '../../src/utils/officeInputRecovery.js'
 
 function fixture() {
   let state = {}, errors = 0
@@ -76,10 +76,10 @@ test('web input stays in browser storage and loopback input rejects a changed ac
   const body = readFileSync(new URL('../../src/services/officeInputRecovery.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace('export function officeInputStore', 'function officeInputStore') + '\nreturn officeInputStore'
   let actor = 3, sent = 0, scope
-  const make = download => new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', body)(
+  const make = download => new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', body)(
     () => download, () => ({ id: actor }), () => ({}), localContentUrl,
     async () => { sent++; return { status: 200, bytes: new TextEncoder().encode('{"data":[]}') } },
-    value => { scope = value; return { list: async () => [], write: async () => {} } })
+    value => { scope = value; return { list: async () => [], write: async () => {} } }, withInputPresence)
   const remote = make('https://synthetic.example/api/files/7/download')(9, { id: 7, uid: 'stable' })
   await remote.write({ action: 'write', input: { text: '原文' } })
   assert.equal(sent, 0); assert.deepEqual(JSON.parse(scope), ['https://synthetic.example', '3', '9', 'stable'])
@@ -88,4 +88,33 @@ test('web input stays in browser storage and loopback input rejects a changed ac
   actor = 4
   await assert.rejects(local.write({ action: 'write' }), /IDENTITY_CHANGED/)
   assert.equal(sent, 1)
+})
+
+test('one failed input does not keep 37 later successfully saved entries', async () => {
+  const f = fixture()
+  f.recorder.event({ kind: 'text', text: '失败原文', id: 1, pending: true })
+  f.recorder.event({ kind: 'failed', id: 1 }); f.recorder.event({ kind: 'submit' })
+  for (let i = 2; i < 39; i++) {
+    f.recorder.event({ kind: 'text', text: '已保存' + i, id: i, pending: true })
+    f.recorder.event({ kind: 'applied', id: i }); f.recorder.event({ kind: 'submit' })
+    f.recorder.saved(f.recorder.snapshot(), 'ok')
+  }
+  await f.recorder.settled()
+  assert.deepEqual(f.records().map(record => record.text), ['失败原文'])
+})
+
+
+test('a live background window keeps its input protected after its heartbeat expires', async () => {
+  const held = new Set(), writes = []
+  const locks = { query: async () => ({ held: [...held].map(name => ({ name })) }),
+    request: async (name, _, callback) => { held.add(name); try { return await callback({ name }) } finally { held.delete(name) } } }
+  const raw = { list: async () => [{ sessionId: 'one', active: false, text: 'still open' }], write: async op => writes.push(op) }
+  const owner = withInputPresence(raw, 'same-file', locks), other = withInputPresence(raw, 'same-file', locks)
+  await owner.write({ action: 'lease', sessionId: 'one', until: Date.now() + 30000 })
+  assert.equal((await other.list())[0].active, true, 'lock outlives the persisted heartbeat')
+  await assert.rejects(other.write({ action: 'discard', sessionId: 'one' }), /INPUT_RECOVERY_ACTIVE/)
+  assert.equal(writes.length, 1)
+  await owner.write({ action: 'lease', sessionId: 'one', until: 0 })
+  await other.write({ action: 'discard', sessionId: 'one' })
+  assert.equal(writes.at(-1).action, 'discard')
 })

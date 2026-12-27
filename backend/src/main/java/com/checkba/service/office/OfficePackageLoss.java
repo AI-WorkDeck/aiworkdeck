@@ -4,7 +4,6 @@ package com.checkba.service.office;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.poi.openxml4j.opc.OPCPackage;
-import org.apache.poi.openxml4j.opc.PackageAccess;
 import org.apache.poi.openxml4j.opc.PackagePart;
 import org.apache.poi.openxml4j.opc.TargetMode;
 
@@ -44,7 +43,7 @@ public final class OfficePackageLoss {
     }
 
     public static Map<String, Integer> inspect(Path file) throws IOException {
-        try (var pkg = OPCPackage.open(file.toFile(), PackageAccess.READ)) {
+        try (var source = new OfficeInspectionZip(file); var pkg = OPCPackage.open(source)) {
             if (pkg.getParts().size() > 10000) throw new IOException("OFFICE_INSPECTION_LIMIT");
             Map<String, Integer> inventory = new HashMap<>();
             Map<String, String> hashes = new HashMap<>();
@@ -52,6 +51,8 @@ public final class OfficePackageLoss {
             var queue = new ArrayDeque<Owner>();
             queue.add(new Owner(null, "root"));
             boolean documentFound = false;
+            int ignored = 0;
+            var counted = new HashSet<String>();
             long total = 0;
             while (!queue.isEmpty()) {
                 Owner owner = queue.remove();
@@ -73,10 +74,12 @@ public final class OfficePackageLoss {
                     String type = target.getContentType(), relation = relationship.getRelationshipType();
                     if (relation.endsWith("/officeDocument")) documentFound = true;
                     String kind = feature(type, relation);
+                    if (kind == null && !INFRASTRUCTURE.matcher(relation).find()) ignored++;
+                    if ("charts".equals(kind) && !counted.add(kind + ":" + target.getPartName().getName())) kind = null;
                     if (kind != null) {
                         String content = type, normalizedRelation = relation;
-                        if (kind.equals("images")) { content = "image"; normalizedRelation = "image"; }
-                        if (kind.equals("embeddedFiles") || (kind.equals("other") && !type.endsWith("+xml") && !type.endsWith("/xml"))) {
+                        if (Set.of("images", "charts", "media").contains(kind)) { content = kind; normalizedRelation = kind; }
+                        if (kind.equals("embeddedFiles")) {
                             String targetName = target.getPartName().getName();
                             content = hashes.get(targetName);
                             if (content == null) {
@@ -95,6 +98,8 @@ public final class OfficePackageLoss {
                 }
             }
             if (!documentFound) throw new IOException("OFFICE_DOCUMENT_MISSING");
+            if (ignored > 0) System.getLogger(OfficePackageLoss.class.getName()).log(System.Logger.Level.DEBUG,
+                    "Office inspection skipped {0} internal relationships", ignored);
             return Map.copyOf(inventory);
         } catch (IOException error) { throw error; }
         catch (Exception error) { throw new IOException("OFFICE_INSPECTION_FAILED", error); }
@@ -108,19 +113,37 @@ public final class OfficePackageLoss {
         factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
         var reader = factory.newSAXParser().getXMLReader();
         reader.setContentHandler(new org.xml.sax.helpers.DefaultHandler() {
+            final java.util.ArrayList<String> previous = new java.util.ArrayList<>(java.util.List.of(""));
             @Override public void startElement(String uri, String local, String qualified, org.xml.sax.Attributes attrs) throws org.xml.sax.SAXException {
-                String kind = null;
+                String kind = null, signature = "";
                 if ((uri.equals("http://schemas.openxmlformats.org/officeDocument/2006/math") || uri.equals("http://purl.oclc.org/ooxml/officeDocument/math")) && local.equals("oMath")) kind = "equations";
                 if (uri.equals("http://schemas.openxmlformats.org/wordprocessingml/2006/main") || uri.equals("http://purl.oclc.org/ooxml/wordprocessingml/main")) {
                     if (local.equals("sdt")) kind = "contentControls";
-                    else if (Set.of("ins", "del", "moveFrom", "moveTo").contains(local)) kind = "revisions";
+                    else if (local.equals("comment")) kind = "comments";
+                    else if (Set.of("ins", "del", "moveFrom", "moveTo").contains(local)) {
+                        signature = local + ":" + attrs.getValue(uri, "author");
+                        if (!signature.equals(previous.get(previous.size() - 1))) kind = "revisions";
+                    }
                 }
+                if (local.equals("comment") && uri.equals("http://schemas.openxmlformats.org/spreadsheetml/2006/main")) kind = "comments";
+                if (local.equals("cm") && uri.equals("http://schemas.openxmlformats.org/presentationml/2006/main")) kind = "comments";
                 if (uri.equals("urn:schemas-microsoft-com:office:office") && local.equals("signatureline")) kind = "signatures";
+                previous.set(previous.size() - 1, signature); previous.add("");
                 if (kind != null) {
                     try { inventory.merge(JSON.writeValueAsString(List.of(kind, "xml", local, role)), 1, Integer::sum); }
                     catch (IOException error) { throw new org.xml.sax.SAXException(error); }
                 }
+                // Modern Word metadata represents these distinct visible features, not extra comments.
+                if (local.equals("commentEx") && uri.equals("http://schemas.microsoft.com/office/word/2012/wordml")) {
+                    try {
+                        if (Set.of("1", "true").contains(String.valueOf(attrs.getValue(uri, "done"))))
+                            inventory.merge(JSON.writeValueAsString(List.of("commentResolved", "xml")), 1, Integer::sum);
+                        if (attrs.getValue(uri, "paraIdParent") != null)
+                            inventory.merge(JSON.writeValueAsString(List.of("commentReplies", "xml")), 1, Integer::sum);
+                    } catch (IOException error) { throw new org.xml.sax.SAXException(error); }
+                }
             }
+            @Override public void endElement(String uri, String local, String qualified) { previous.remove(previous.size() - 1); }
         });
         reader.parse(new org.xml.sax.InputSource(new java.io.ByteArrayInputStream(xml)));
     }
@@ -131,11 +154,11 @@ public final class OfficePackageLoss {
         if (description.matches(".*(?:diagramdata|diagramlayout|diagramcolors|diagramquickstyle|diagramdrawing).*")) return "smartArt";
         if (description.contains("activex") || relation.matches(".*/control(?:s|Binary)?$")) return "activeX";
         if (description.contains("oleobject") || relation.endsWith("/package") || description.contains("embeddedpackage")) return "embeddedFiles";
-        if (description.contains("chart")) return "charts";
+        if (relation.endsWith("/chart")) return "charts";
         if (type.startsWith("image/") || relation.endsWith("/image")) return "images";
         if (type.startsWith("audio/") || type.startsWith("video/") || relation.matches(".*/(?:audio|video|media)$")) return "media";
-        if (description.contains("comments")) return "comments";
-        return "other";
+        // Comments are counted as visible entries in XML, not their supporting relationships.
+        return null;
     }
 
     private static String hash(byte[] bytes) {
