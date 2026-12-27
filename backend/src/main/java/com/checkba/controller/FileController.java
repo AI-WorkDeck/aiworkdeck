@@ -687,7 +687,7 @@ public class FileController {
 
             String text = "read".equals(purpose)
                     ? documentTextService.extractReadingText(fileOpt.get())
-                    : extractDocumentText(fileOpt.get());
+                    : documentTextService.extractText(fileOpt.get()); // plugins and AI features; refuses files kept from the AI
 
             return ResponseEntity.ok(Map.of("code", 0, "data", text));
         } catch (Exception e) {
@@ -796,6 +796,7 @@ public class FileController {
      * 使用 Apache Tika 提取文档文本内容（委托 DocumentTextService）
      */
     private String extractDocumentText(ProjectFile file) throws IOException, TikaException {
-        return documentTextService.extractText(file);
+        return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? documentTextService.extractText(file)
+                : documentTextService.extractTextForUser(file); // the comparison is for the user's own eyes
     }
 }

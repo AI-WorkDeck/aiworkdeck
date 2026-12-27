@@ -264,6 +264,10 @@ public class FileOcrService {
         } else if (output == Output.DOCX) {
             created = docxExport.exportMarkdownToDocx(projectId, file.getParentId(), userId,
                     suffixedName != null ? suffixedName : outputName(file.getName(), request.name(), ".docx"), toMarkdown(text));
+            if (!ProjectFileAccessService.canAiRead(file)) {
+                ProjectFileAccessService.inheritAiBlock(created, file);
+                created = repository.save(created);
+            }
         }
         return new Outcome("done", output == Output.TEXT ? text : null, created, source, pages.size(), null, null);
     }
@@ -332,6 +336,7 @@ public class FileOcrService {
         }
         created.setFileSize((long) data.length);
         created.setUpdatedAt(LocalDateTime.now());
+        ProjectFileAccessService.inheritAiBlock(created, source);
         return repository.save(created);
     }
 

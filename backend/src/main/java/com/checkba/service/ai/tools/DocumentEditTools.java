@@ -103,7 +103,7 @@ public class DocumentEditTools implements AgentToolComponent {
                 hasEditable |= "可编辑文档".equals(bucket);
                 hasPdf |= "PDF".equals(bucket);
                 sb.append(String.format("- ID: %d, 名称: %s, 路径: %s, 类型: %s [%s]%n",
-                        f.getId(), f.getName(), FileTools.relativeProjectPath(f, byId), f.getFileType(), bucket));
+                        f.getId(), ToolFileGuard.listedName(f), FileTools.listedPath(f, byId), f.getFileType(), bucket));
             }
             sb.append("\n说明：");
             if (hasEditable) {

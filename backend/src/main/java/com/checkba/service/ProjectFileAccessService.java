@@ -7,10 +7,15 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
+import com.checkba.storage.ProjectStorageResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -125,8 +130,42 @@ public class ProjectFileAccessService {
 
     /** Storage paths of this project's blocked files, recycle bin included, for code that walks the disk. */
     public Set<String> aiBlockedPaths(Long projectId) {
-        return files.findAiBlockedCandidates(projectId).stream().filter(f -> !canAiRead(f))
-                .map(ProjectFile::getFilePath).filter(Objects::nonNull).collect(Collectors.toSet());
+        List<ProjectFile> blocked = files.findAiBlockedCandidates(projectId).stream()
+                .filter(f -> !canAiRead(f) && f.getFilePath() != null).toList();
+        Set<String> paths = blocked.stream().map(ProjectFile::getFilePath).collect(Collectors.toSet());
+        // A blocked file in the recycle bin whose place a new file has taken: what lies on disk is the new file
+        Set<String> live = blocked.stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))
+                .map(ProjectFile::getFilePath).collect(Collectors.toSet());
+        if (!live.containsAll(paths)) {
+            for (ProjectFile f : files.findByProjectId(projectId)) {
+                if (!Boolean.TRUE.equals(f.getIsDeleted()) && canAiRead(f)) {
+                    if (!live.contains(f.getFilePath())) paths.remove(f.getFilePath());
+                }
+            }
+        }
+        return paths;
+    }
+
+    /** {@link #aiBlockedPaths} as a test for files found on disk: real paths, so letter case and links do not matter. */
+    public Predicate<Path> aiBlockedOnDisk(Long projectId, ProjectStorageResolver storage) {
+        Set<Path> blocked = new HashSet<>();
+        for (String key : aiBlockedPaths(projectId)) {
+            try {
+                blocked.add(real(storage.resolve(key)));
+            } catch (RuntimeException unresolved) {
+                // the row points at nothing on this machine, so there is nothing to read either
+            }
+        }
+        return path -> SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString())
+                || !blocked.isEmpty() && blocked.contains(real(path));
+    }
+
+    private static Path real(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException missing) {
+            return path.toAbsolutePath().normalize();
+        }
     }
 
     /** Copies, comparisons, conversions and archives carry the same words as their sources. */

@@ -91,7 +91,10 @@ public class ToolAccessPolicy {
                 for (String piece : String.valueOf(raw).split("[\\[\\],，;\\s]+")) {
                     String id = piece.replace("\"", "");
                     if (id.isEmpty()) continue;
-                    if (!id.matches("[0-9]{1,18}") || ToolFileGuard.inProject(files, Long.parseLong(id)) == null) return ToolFileGuard.notInProject(id);
+                    ProjectFile file = id.matches("[0-9]{1,18}") ? ToolFileGuard.inProject(files, Long.parseLong(id)) : null;
+                    if (file == null) return ToolFileGuard.notInProject(id);
+                    String refused = ToolFileGuard.rejectIfAiBlocked(file, fileAccess);
+                    if (refused != null) return refused;
                 }
             } else if (ToolRegistry.convert(raw, Long.class) instanceof Long id) { // 与绑定给工具的是同一个值
                 String refused = check(param.getValue(), id);
@@ -105,7 +108,8 @@ public class ToolAccessPolicy {
         if (id == 0) return null; // 0 = 没给（模型常这样填可选编号）；目标文件夹的 0 是项目根
         switch (how) {
             case FILE -> {
-                return ToolFileGuard.inProject(files, id) == null ? ToolFileGuard.notInProject(id) : null;
+                ProjectFile file = ToolFileGuard.inProject(files, id);
+                return file == null ? ToolFileGuard.notInProject(id) : ToolFileGuard.rejectIfAiBlocked(file, fileAccess);
             }
             case READABLE_FILE -> {
                 ProjectFile file = files.findFile(id).orElse(null);

@@ -137,7 +137,7 @@ public class AssistantMatterTools implements AgentToolComponent {
                 .sorted(order)
                 .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !"folder".equalsIgnoreCase(f.getFileType()))
                 .filter(f -> !SensitiveRecoveryKit.isRecoveryFile(f.getName()) && !SensitiveRecoveryKit.isRecoveryFile(f.getFilePath()))
-                .map(f -> Map.entry(f, FileTools.relativeProjectPath(f, byId)))
+                .map(f -> Map.entry(f, FileTools.listedPath(f, byId)))
                 .filter(e -> !recentOnly || lastTouched(e.getKey()) != null && !lastTouched(e.getKey()).isBefore(since))
                 .filter(e -> under.isEmpty() || e.getValue().toLowerCase(Locale.ROOT).startsWith(under.toLowerCase(Locale.ROOT) + "/"))
                 .map(e -> "- fileId=" + e.getKey().getId() + LangText.of("，", ", ") + AssistantPrompt.oneLine(e.getValue(), 300)

@@ -153,6 +153,8 @@ public class ProjectFileTextExtractor {
         String name = pf.getName();
         if (SensitiveRecoveryKit.isRecoveryFile(name) || SensitiveRecoveryKit.isRecoveryFile(pf.getFilePath()))
             throw new IOException(SensitiveRecoveryKit.aiReadNotice());
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(pf))
+            throw new IOException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         // 音频必须排在缓存之前：转写稿是会后才出现的，而音频字节一个都没变，
         // mtime+size 指纹也就一个字节都没变。把「请先转写」写进缓存，用户转写完成之后
         // 这份文件在本机永远读不到转写稿——而且不报错。见 audioText 的注释。
