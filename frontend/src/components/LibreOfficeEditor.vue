@@ -3617,7 +3617,8 @@ export default {
     async flushSave({ timeoutMs, final = false, commitCell = false } = {}) {
       if (this._pendingReload) return false
       clearTimeout(this._saveTimer)
-      const commit = !!(final || commitCell)
+      // the commit and the flush chaining it needs are for Excel only: Word and PPT flushes chain exactly as before
+      const commit = this.docKind === 'calc' && !!(final || commitCell)
       if (!this._flushPromise || (final && !this._flushFinal) || (commit && !this._flushCommit)) {
         const prev = this._flushPromise
         const ime = { composing: this.imeComposingNow(), seq: this._imeCompositionSeq || 0 }

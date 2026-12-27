@@ -710,3 +710,33 @@ test('2825 r2: a new composition that starts and ends while the save waits: not 
   assert.equal(settleParams(guest).some(p => p.commitCell), false)
   assert.equal(vm.latestUnsaved, true)
 })
+
+test('2825 r2: Word and PPT: an explicit save during an ordinary flush joins it, as before (no second flush)', async () => {
+  for (const docKind of ['writer', 'impress']) {
+    let settles = 0
+    let release
+    const vm = makeVm((msg, emit) => {
+      if (!isSettle(msg)) return emit(result(msg, { success: true, bytes: [1] }))
+      settles++
+      if (settles === 1) release = () => emit(result(msg, { success: true, kind: docKind, settled: true }))
+      else emit(result(msg, { success: true, kind: docKind, settled: true }))
+    }, { docKind })
+    const first = vm.flushSave()
+    await new Promise(r => setTimeout(r, 20))
+    const second = vm.retrySave({ commitCell: true })
+    await new Promise(r => setTimeout(r, 20))
+    release()
+    assert.equal(await first, true)
+    assert.equal(await second, true)
+    assert.equal(settles, 1, docKind + ': one settle; the explicit save rode on the running flush')
+  }
+})
+
+test('2825 r2: Word and PPT: Cmd+S while an autosave export runs still returns at once, as before', async () => {
+  for (const docKind of ['writer', 'impress']) {
+    const calls = []
+    const vm = makeVm((msg, emit) => { calls.push(msg.action); emit(result(msg, { success: true, kind: docKind, settled: true, bytes: [1] })) }, { docKind, saving: true })
+    assert.equal(await vm.retrySave({ commitCell: true }), false)
+    assert.deepEqual(calls, [], docKind)
+  }
+})
