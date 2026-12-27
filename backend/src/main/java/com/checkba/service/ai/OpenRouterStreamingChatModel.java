@@ -1337,9 +1337,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             dev.langchain4j.model.output.Response<AiMessage> response, java.util.Set<String> offeredTools) {
         AiMessage message = response.content();
         if (message != null && QwenToolCalls.mayContain(message.text())) {
-            // Qwen 模板写进正文的调用（dev-board#2867）：同一条消息已有原生调用时同样只是回声
-            String clean = message.hasToolExecutionRequests()
-                    ? QwenToolCalls.strip(message.text()) : QwenToolCalls.rewrite(message.text());
+            // Qwen 模板写进正文的调用（dev-board#2867）：与原生调用完全相同的是回声，拿掉；不同的留给编排器告诉模型没做
+            String clean = QwenToolCalls.rewrite(message.text(),
+                    message.hasToolExecutionRequests() ? message.toolExecutionRequests() : List.of());
             if (!clean.equals(message.text())) {
                 log.info("Rewrote Qwen tool call text: {} chars of text left", clean.length());
                 message = !message.hasToolExecutionRequests() ? AiMessage.from(clean)

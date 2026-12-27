@@ -190,6 +190,30 @@ class AgentOrchestratorNativeBatchWriteAfterReadTest {
     }
 
     @Test
+    @DisplayName("原生调用旁边写成文字的另一步：不执行，但告诉模型没做；相同的一步不提（dev-board#2867）")
+    void differentTextCallBesideNativeIsReportedNotLost() {
+        XmlToolCallParser real = new XmlToolCallParser(toolRegistry);
+        when(toolRegistry.hasTool("task_create")).thenReturn(true);
+        when(parser.containsToolCall(any())).thenAnswer(inv -> real.containsToolCall(inv.getArgument(0)));
+        when(parser.parse(any())).thenAnswer(inv -> real.parse(inv.getArgument(0)));
+        ScriptModel model = run("conv-n4", AiMessage.from("<tool_code>task_create(" + CREATE_REAL.arguments() + ")</tool_code>"
+                        + "<tool_code>task_create(" + CREATE_GUESSED.arguments() + ")</tool_code>", List.of(CREATE_REAL)),
+                AiMessage.from("好"));
+        verify(toolRegistry, times(1)).execute(eq("task_create"), any(), any());
+        verify(toolRegistry, times(1)).execute(eq("task_create"), eq(CREATE_REAL.arguments()), any());
+        List<ChatMessage> second = model.seen.get(1);
+        int result = -1;
+        for (int i = 0; i < second.size(); i++) if (second.get(i) instanceof ToolExecutionResultMessage) result = i;
+        assertTrue(second.get(result - 1) instanceof AiMessage, "原生结果紧跟着那条回复");
+        List<String> notes = second.stream().filter(m -> m instanceof UserMessage).map(m -> ((UserMessage) m).singleText())
+                .filter(t -> t.contains(AgentOrchestrator.TEXT_CALL_BESIDE_NATIVE)).toList();
+        assertEquals(1, notes.size(), second.toString());
+        assertTrue(notes.get(0).contains("2026-12-15"), notes.get(0));
+        assertTrue(second.indexOf(second.stream().filter(m -> m instanceof UserMessage u
+                && u.singleText().contains(AgentOrchestrator.TEXT_CALL_BESIDE_NATIVE)).findFirst().orElseThrow()) > result);
+    }
+
+    @Test
     void nativeReadAfterWriteIsNotDeferred() {
         when(toolRegistry.isReadOnlyTool("task_list")).thenReturn(true);
         run("conv-n3", AiMessage.from(List.of(CREATE_REAL, READ_AFTER)), AiMessage.from("好"));

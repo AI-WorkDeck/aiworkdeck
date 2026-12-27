@@ -527,7 +527,13 @@ public class XmlToolCallParser {
     }
 
     ParsedCall parseSingle(String code) {
-        // 1. run_python 最优先：其 code 参数内经常包含其他工具名，必须整体提取
+        // 1. JSON 风格整体参数：tool({"key":"value"})。形状锚死在首尾，先于 run_python 的专用提取，参数一个字不改
+        String jsonArgs = tryExtractJsonObjectArgs(code);
+        if (jsonArgs != null) {
+            return new ParsedCall(resolveToolName(code), jsonArgs, code);
+        }
+
+        // 2. run_python 其次：其 code 参数内经常包含其他工具名，必须整体提取
         if (code.startsWith("run_python(") || code.contains("run_python(code=")) {
             String pythonCode = extractPythonCodeArg(code);
             cn.hutool.json.JSONObject args = new cn.hutool.json.JSONObject();
@@ -535,14 +541,8 @@ public class XmlToolCallParser {
             return new ParsedCall("run_python", args.toString(), code);
         }
 
-        // 2. 解析调用名：优先取括号前的函数名（含 xx.yy 前缀时取 yy）
+        // 3. 解析调用名：优先取括号前的函数名（含 xx.yy 前缀时取 yy）
         String toolName = resolveToolName(code);
-
-        // 3. JSON 风格整体参数：tool({"key":"value"})
-        String jsonArgs = tryExtractJsonObjectArgs(code);
-        if (jsonArgs != null) {
-            return new ParsedCall(toolName, jsonArgs, code);
-        }
 
         String quoteError = namedStringQuoteError(code, toolName);
         if (quoteError != null) {

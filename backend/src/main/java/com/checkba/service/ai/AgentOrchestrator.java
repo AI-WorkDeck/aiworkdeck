@@ -1869,6 +1869,11 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 同一条回复既有原生调用又有写成文字的另一步（dev-board#2867）：文字那步不执行，也不能悄悄丢。 */
+    static final String TEXT_CALL_BESIDE_NATIVE = "Not executed: this call was written as text in a reply that also "
+            + "contained a structured tool call, and only the structured one was run. If this step is still needed, "
+            + "issue it again as a structured tool call.";
+
     static final String WRITE_AFTER_READ_DEFERRED = "Not executed: this call was written in the same reply as "
             + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
             + "above, then issue it again with arguments taken from them.";
@@ -2048,6 +2053,17 @@ public class AgentOrchestrator {
                 return;
             }
         }
+    }
+
+    /** 原生调用旁边写成文字的、真有这个工具、又不是原生调用回声的那些步骤。 */
+    private java.util.List<XmlToolCallParser.ParsedCall> textCallsBesideNative(String text,
+            java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> nativeCalls) {
+        String content = text == null ? "" : XmlToolCallParser.normalizeLeakedClosers(text);
+        if (!xmlToolCallParser.containsToolCall(content)) return java.util.List.of();
+        return xmlToolCallParser.parse(content).stream()
+                .filter(c -> toolRegistry.hasTool(c.toolName())
+                        && !QwenToolCalls.echoes(c.toolName(), c.argsJson(), nativeCalls))
+                .toList();
     }
 
     private void cancelPendingXmlTools(java.util.List<XmlToolCallParser.ParsedCall> calls, int from,
@@ -5006,6 +5022,10 @@ public class AgentOrchestrator {
                             writeAfterRead(nativeRequests.stream().map(dev.langchain4j.agent.tool.ToolExecutionRequest::name).toList(),
                                     toolRegistry::isReadOnlyTool));
                 }
+                // 写成文字的另一步没有执行：过程卡先收掉（流里它排在原生调用前面），给模型的说明等原生结果配齐再入栈
+                java.util.List<dev.langchain4j.data.message.ChatMessage> textCallNotes = new java.util.ArrayList<>();
+                cancelPendingXmlTools(textCallsBesideNative(aiContent, nativeRequests), 0, textCallNotes, executionLog,
+                        guard, TEXT_CALL_BESIDE_NATIVE);
                 boolean readInNativeBatch = false;
                 java.util.Set<String> writesInBatch = new java.util.HashSet<>();
                 // Execute Native Tools (统一分发，无需感知具体工具)
@@ -5015,6 +5035,7 @@ public class AgentOrchestrator {
                     AgentInboxService inbox = this.inboxService;
                     if (inbox != null && !restartAttempts.containsKey(userId) && inbox.hasPendingSteering(conversationId)) {
                         cancelPendingNativeTools(nativeRequests, nativeIndex, messages, executionLog, guard);
+                        messages.addAll(textCallNotes);
                         applyPendingSteering(guard, messages, projectId, userId, modelId, agentMode, executionLog);
                         continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                                 depth + 1, executionLog, agentMode, guard);
@@ -5186,6 +5207,7 @@ public class AgentOrchestrator {
                     }
                 }
 
+                messages.addAll(textCallNotes);
                 attachViewedPages(messages, conversationId);
 
                 // 防走神注入（Claude Code system-reminder 模式）：每次工具执行后带上任务清单状态，
