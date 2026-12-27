@@ -209,6 +209,38 @@ class OpenAiFormatChatModelTest {
     }
 
     @Test
+    void ownAccountNeverShowsToolCallsWrittenAsTextNorRunsThemBesideAStructuredCall() throws Exception {
+        action.set((exchange, body) -> sendSse(exchange, """
+                data: {"id":"q-1","choices":[{"index":0,"delta":{"role":"assistant","content":"List first.\\n<todo_write>\\n<parameter=to"}}]}
+
+                data: {"id":"q-1","choices":[{"index":0,"delta":{"content":"dos>\\n[]\\n</parameter>\\n</function>"}}]}
+
+                data: {"id":"q-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read","arguments":"{}"}}]}}]}
+
+                data: {"id":"q-1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+                data: [DONE]
+
+                """));
+        OpenAiFormatChatModel model = new OpenAiFormatChatModel(OwnAiProvider.CUSTOM, "", baseUrl, "qwen3-coder", Duration.ofSeconds(5));
+        StringBuilder streamed = new StringBuilder();
+        CompletableFuture<Response<AiMessage>> done = new CompletableFuture<>();
+        model.generate(List.of(UserMessage.from("hi")),
+                List.of(ToolSpecification.builder().name("read").description("read").build(),
+                        ToolSpecification.builder().name("todo_write").description("todo").build()),
+                new StreamingResponseHandler<>() {
+            @Override public void onNext(String token) { streamed.append(token); }
+            @Override public void onComplete(Response<AiMessage> r) { done.complete(r); }
+            @Override public void onError(Throwable e) { done.completeExceptionally(e); }
+        });
+        AiMessage message = done.get(5, TimeUnit.SECONDS).content();
+        String clean = "List first.\n<tool_code>todo_write({\"todos\":\"[]\"})</tool_code>";
+        assertEquals(clean, streamed.toString());
+        assertEquals(clean, message.text());
+        assertEquals(List.of("read"), message.toolExecutionRequests().stream().map(ToolExecutionRequest::name).toList());
+    }
+
+    @Test
     void customWithBlankKeyOmitsAuthorizationHeader() throws Exception {
         action.set((exchange, body) -> sendSse(exchange, """
                 data: {"id":"loc-1","choices":[{"index":0,"delta":{"role":"assistant","content":"local ok"},"finish_reason":"stop"}]}
