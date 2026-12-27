@@ -31,6 +31,11 @@ on:
         type: choice
         options: [test, intl, cn]
         default: test
+      upgrade_kind:
+        description: full = new major via Squirrel bundle replacement; patch = same-major overlay patch through the live intl / cn feed
+        type: choice
+        options: [full, patch]
+        default: full
 permissions:
   contents: read
   actions: read
@@ -43,6 +48,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install patch smoke driver dependencies (versions pinned to frontend/package-lock.json)
+        if: inputs.upgrade_kind == 'patch'
+        run: npm install --prefix desktop/scripts --no-save --no-package-lock --ignore-scripts --no-audit --no-fund puppeteer-core@25.16.0 jszip@3.10.1
       - name: Exercise genuine signed bundles, Squirrel, ordinary quit and manual reopen
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,12 +61,12 @@ jobs:
           CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
           FEED: ${{ inputs.feed }}
-        run: node desktop/scripts/test-full-upgrade-mac.mjs
+        run: node desktop/scripts/test-${{ inputs.upgrade_kind == 'patch' && 'patch' || 'full' }}-upgrade-mac.mjs
       - name: Preserve provenance, signatures, screenshots and ShipIt diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: full-upgrade-mac-quit-${{ inputs.feed }}-${{ github.run_attempt }}
+          name: ${{ inputs.upgrade_kind == 'patch' && 'patch' || 'full' }}-upgrade-mac-quit-${{ inputs.feed }}-${{ github.run_attempt }}
           path: evidence/mac-upgrade/
           retention-days: 7
           if-no-files-found: error
