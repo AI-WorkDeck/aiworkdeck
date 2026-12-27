@@ -53,7 +53,7 @@ test('改回来也先问，不带副本编号，也不提项目记忆', async ()
   await change({ file: original({ aiBlocked: true }), blocked: false })
   await settle()
   assert.equal(calls.dialogs.length, 1)
-  assert.match(calls.dialogs[0].content, /可以读取「合同\.docx」的全部内容/)
+  assert.match(calls.dialogs[0].content, /可以读取“合同\.docx”的全部内容/)
   assert.deepEqual(calls.writes, [[1, 7, false, undefined]])
 })
 
