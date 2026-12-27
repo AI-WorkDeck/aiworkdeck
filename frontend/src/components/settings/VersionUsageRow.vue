@@ -21,16 +21,18 @@
     </view>
     <text v-if="usage.upTo" class="version-usage-note">{{ $t('admin.versionUsageUpToNote') }}</text>
     <text v-if="usage.incomplete" class="version-usage-note">{{ $t('admin.versionUsageIncomplete') }}</text>
+    <VersionSpaceRow :size-text="sizeText" @released="load(true)" />
   </view>
 </template>
 
 <script>
 import { getVersionUsage } from '@/services/api.js'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
+import VersionSpaceRow from '@/components/settings/VersionSpaceRow.vue'
 
 export default {
   name: 'VersionUsageRow',
-  components: { SettingsRow },
+  components: { SettingsRow, VersionSpaceRow },
   data() {
     return { usage: null, open: false, timer: null, gone: false }
   },
@@ -47,6 +49,7 @@ export default {
         const usage = await getVersionUsage(refresh)
         if (this.gone) return
         this.usage = usage
+        clearTimeout(this.timer)
         if (usage.counting) this.timer = setTimeout(() => this.load(false), 1500)
       } catch (e) {
         // No number is better than an old one that looks current

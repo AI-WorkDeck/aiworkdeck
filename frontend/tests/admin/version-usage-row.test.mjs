@@ -14,6 +14,7 @@ function row(answers) {
   const timers = []
   const deps = {
     SettingsRow: {},
+    VersionSpaceRow: {},
     getVersionUsage: async (refresh) => {
       calls.push(refresh)
       const answer = answers.shift()
