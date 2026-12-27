@@ -7,10 +7,11 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   COMMANDS, COMMAND_BY_ID, MENU_ORDER, EDITOR_RESERVED_EXCEPTIONS,
-  isEnabled, buildMenuPayload, labelOf,
+  isEnabled, buildMenuPayload, labelOf, commandLabel,
 } from '../../src/config/commands/index.js'
 
 const withAccel = COMMANDS.filter((c) => c.accel)
@@ -213,4 +214,34 @@ test('BUG-52：draw.io 标签（真实文件 id，tabType 为空）激活时「�
   // 走的是跟 docx/xlsx 完全一样的 hasTab 判据，不该被单独挡下。
   const drawioActive = isEnabled(cmd, { page: 'workbench', flags: { hasTab: true } })
   assert.equal(drawioActive, true, 'draw.io 标签激活（hasTab:true）时关闭标签应可用')
+})
+
+// ---------- dev-board#2610：访达是 mac 的叫法 ----------
+
+test('dev-board#2610：「文件 > 在访达中显示」按平台换叫法（Windows 资源管理器 / Linux 文件管理器）', () => {
+  const revealLabel = (platform, lang) => {
+    const file = buildMenuPayload({ page: 'workbench', platform, flags: { hasProject: true } }, lang)
+      .menus.find((m) => m.id === 'file')
+    return file.items.find((i) => i.id === 'file.revealInFinder').label
+  }
+  assert.equal(revealLabel('darwin', 'zh-CN'), '在访达中显示')
+  assert.equal(revealLabel(undefined, 'zh-CN'), '在访达中显示')
+  assert.equal(revealLabel('darwin', 'en-US'), 'Reveal in Finder')
+  assert.equal(revealLabel('win32', 'zh-CN'), '在资源管理器中显示')
+  assert.equal(revealLabel('win32', 'zh-TW'), '在檔案總管中顯示')
+  assert.equal(revealLabel('win32', 'en-US'), 'Show in Explorer')
+  assert.equal(revealLabel('linux', 'zh-CN'), '在文件管理器中显示')
+  assert.equal(revealLabel('linux', 'zh-TW'), '在檔案管理員中顯示')
+  assert.equal(revealLabel('linux', 'en-US'), 'Show in File Manager')
+})
+
+// dev-board#2610：命令面板与快捷键速查走的是另一条取名路径，也得按平台换说法
+test('命令面板与菜单用同一个取名函数', () => {
+  const cmd = COMMAND_BY_ID.get('file.revealInFinder')
+  assert.equal(commandLabel(cmd, { platform: 'win32' }, 'zh-CN'), '在资源管理器中显示')
+  assert.equal(commandLabel(cmd, { platform: 'linux' }, 'en-US'), 'Show in File Manager')
+  assert.equal(commandLabel(cmd, { platform: 'darwin' }, 'en-US'), 'Reveal in Finder')
+  const bridge = readFileSync(new URL('../../src/utils/appMenuBridge.js', import.meta.url), 'utf8')
+  const list = bridge.match(/export function listAvailableCommands\(\) \{\n([\s\S]*?)\n\}/)[1]
+  assert.match(list, /commandLabel\(c, \{[^}]*platform: hostPlatform\(\)/)
 })
