@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30 天",
   "noRenewal": "不自動扣款。",
   "proCta": "看看個人 Pro",
-  "freeOnly": "送你的額度只能試 AI。買這一項，請充值 {amount}。",
 }

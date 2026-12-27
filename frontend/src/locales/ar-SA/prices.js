@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30 يومًا",
   "noRenewal": "لا تجديد تلقائي.",
   "proCta": "اطّلع على Personal Pro",
-  "freeOnly": "رصيدك المجاني مخصص لتجربة AI فقط. لشراء هذا العنصر، اشحن {amount}.",
 }

@@ -9,6 +9,7 @@
 
 import { activeSite, siteBaseUrl } from '@/utils/siteLinks.js'
 import { currencySymbol } from '@/utils/prices.js'
+import { getLocaleMeta } from '@/utils/appLanguage.js'
 import { t } from '@/i18n'
 
 // 售价上限（最小币种单位）= 100,000 元 / 美元，与后端 MarketPurchaseGate.MAX_PRICE_CENTS 同口径。
@@ -60,16 +61,16 @@ export function canInstall(state) {
 /**
  * 官网商品页。
  *
- * Skill 有 /zh/skills/{id} 独立详情页（页内带购买按钮）；
- * 插件官网只有列表页 /zh/plugins（购买按钮在卡片上），**没有 /zh/plugins/{id} 路由**——
- * registry 里那个 homepage 默认值指向的路径并不存在，拿它当购买入口会打到 404。
+ * Skill 有 /{语言}/skills/{id} 独立详情页（页内带购买按钮）；插件去列表页（购买按钮在卡片上）。
+ * 国内站固定 /zh/；国际站用用户的语言，官网没有的语言用英文。
+ * 国际站的插件页写 /marketplace/plugins：官网的 /plugins 只给 zh、en 转过去，其他语言是 404。
  *
  * 站点前缀在调用时才取（三处调用点都在点击回调里），不做成模块常量——
  * siteLinks 首帧可能还是兜底值，固化下来就再也纠正不回来了。
  */
 export function purchaseUrl(kind, id) {
   const base = siteBaseUrl()
-  return kind === 'plugin'
-    ? `${base}/zh/plugins`
-    : `${base}/zh/skills/${encodeURIComponent(id)}`
+  const skill = `skills/${encodeURIComponent(id)}`
+  if (activeSite() !== 'intl') return `${base}/zh/${kind === 'plugin' ? 'plugins' : skill}`
+  return `${base}/${getLocaleMeta().slug || 'en'}/${kind === 'plugin' ? 'marketplace/plugins' : skill}`
 }

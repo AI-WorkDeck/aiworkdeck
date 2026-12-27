@@ -17,11 +17,11 @@ const CREDIT = {
   'tr-TR': /\bkredi/i, 'vi-VN': /tín dụng/i, 'zh-CN': /积分|额度|点数/, 'zh-TW': /積分|點數|額度/,
 }
 // 不是我们收的钱：插件署名、诉讼配图署名、合伙包晴天积分、成长值、真正的授信、模板正文、
-// 法律内容，以及已批准的「送你的额度」。
+// 法律内容。
 const OTHER_MEANING = [
   /^market\.kvCredits$/, /^panels\.litCredit/, /^admin\.(bqt|walletQingtian|usagePaidBqt|usagePlusOther|walletRedeemSuccessCircle)/,
   /^account\.(circleInviteHint|bqtScanHint)$/, /^agentStream\.bqt/, /^chat\.turnCostBqt$/, /^workbench\.mobileBackup\.billingSummary$/,
-  /^vault\.tpl/, /^insight\.empty\.noFindingHint$/, /^prices\.freeOnly$/,
+  /^vault\.tpl/, /^insight\.empty\.noFindingHint$/,
 ]
 
 function flatten(value, path, out) {
@@ -87,13 +87,13 @@ test('backend messages: money is ¥ or $, never credits', () => {
   assert.deepEqual(bad, [])
 })
 
-test('the refusal for free credit reads the same in the backend as in the app', async () => {
-  const src = readFileSync(join(REPO, 'backend/src/main/java/com/checkba/service/platform/PlatformGatewayClient.java'), 'utf8')
-  const rows = [...src.matchAll(/Map\.entry\("([a-z]{2}-[A-Z]{2})", "([^"]+)"\)/g)]
-  assert.equal(rows.length, 19)
-  for (const [, locale, text] of rows) {
-    const messages = (await import(`../../src/locales/${locale}/prices.js`)).default
-    assert.equal(text, messages.freeOnly, locale)
+// 送的额度也付法规检索、企业信息、扫描识别、语音、传文件，只是不能买插件和 Skill。
+// 买在官网页面上完成，应用里收不到那种拒绝，所以应用里没有这句话。
+test('the app never says that free credit is only for the AI', async () => {
+  const gateway = readFileSync(join(REPO, 'backend/src/main/java/com/checkba/service/platform/PlatformGatewayClient.java'), 'utf8')
+  assert.doesNotMatch(gateway, /freeCreditForAiOnly|topUpCents|只能试/)
+  for (const locale of readdirSync(join(REPO, 'frontend/src/locales')).filter((name) => /^[a-z]{2}-[A-Z]{2}$/.test(name))) {
+    assert.equal('freeOnly' in (await import(`../../src/locales/${locale}/prices.js`)).default, false, locale)
   }
 })
 

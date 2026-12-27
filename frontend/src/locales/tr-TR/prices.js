@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30 gün",
   "noRenewal": "Otomatik yenileme yok.",
   "proCta": "Personal Pro'yu görün",
-  "freeOnly": "Ücretsiz krediniz yalnızca AI denemek içindir. Bu öğeyi satın almak için {amount} yükleyin.",
 }

@@ -4,7 +4,6 @@
 package com.checkba.service.platform;
 
 import com.checkba.service.account.AccountService;
-import com.checkba.service.site.SiteProfile;
 import com.checkba.service.site.SiteProfileService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -198,27 +197,14 @@ class PlatformGatewayClientTest {
         assertEquals("账户余额不足，到官网充值后即可继续", noCredits.getMessage());
     }
 
-    private static SiteProfile site(String id) {
-        return new SiteProfile(id, "", "", "", "", "", "");
-    }
-
     @Test
-    @DisplayName("只剩送的额度被拒：说清它只能试 AI，再写要充值多少；币种跟站点，没给金额就照旧")
-    void freeCreditRefusalNamesTheTopUp() {
-        when(siteProfileService.profile()).thenReturn(site("cn"), site("intl"));
-        String body = "{\"error\":\"no_credits\",\"freeCreditForAiOnly\":true,\"topUpCents\":%s}";
-        for (String expected : List.of("送你的额度只能试 AI。买这一项，请充值 ¥5。", "送你的额度只能试 AI。买这一项，请充值 $5。")) {
-            transport.reply(409, body.formatted("500"));
-            GatewayException e = assertThrows(GatewayException.class,
-                    () -> client.call("pkulaw", "search", Map.of(), 30));
-            assertEquals(GatewayException.Kind.NO_CREDITS, e.getKind());
-            assertEquals(expected, e.getMessage());
-        }
-        for (String missing : List.of("null", "0", "-100", "\"x\"")) {
-            transport.reply(409, body.formatted(missing));
-            assertEquals("账户余额不足，到官网充值后即可继续", assertThrows(GatewayException.class,
-                    () -> client.call("pkulaw", "search", Map.of(), 30)).getMessage());
-        }
+    @DisplayName("送的额度也付按次服务：余额不足只说充值，不说送的额度只能试 AI")
+    void noCreditsNeverSaysFreeCreditIsForAiOnly() {
+        transport.reply(409, "{\"error\":\"no_credits\",\"freeCreditForAiOnly\":true,\"topUpCents\":500}");
+        GatewayException e = assertThrows(GatewayException.class,
+                () -> client.call("pkulaw", "search", Map.of(), 30));
+        assertEquals(GatewayException.Kind.NO_CREDITS, e.getKind());
+        assertEquals("账户余额不足，到官网充值后即可继续", e.getMessage());
     }
 
     @Test

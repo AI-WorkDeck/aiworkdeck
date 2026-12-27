@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30 ngày",
   "noRenewal": "Không tự động gia hạn.",
   "proCta": "Xem Personal Pro",
-  "freeOnly": "Số dư miễn phí chỉ để dùng thử AI. Để mua mục này, hãy nạp {amount}.",
 }

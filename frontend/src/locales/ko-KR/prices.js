@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30일",
   "noRenewal": "자동 갱신되지 않습니다.",
   "proCta": "Personal Pro 보기",
-  "freeOnly": "무료 크레딧은 AI 체험에만 쓸 수 있습니다. 이 항목을 구매하려면 {amount}을(를) 충전하세요.",
 }

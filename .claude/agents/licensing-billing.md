@@ -123,9 +123,9 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 - **花钱前先告知单价**：`utils/priceNotice.js` + `priceNoticeGate.js`，法规检索 / 企业信息 / 扫描识别各在首次使用时说一次，
   按站点记在本地 `awd:price-told:<site>:<law|company|ocr>`。界面入口可取消；对话里由 AI 发起的工具只告知、不拦
   （`useAgentStream` 的 `tool_started` 动作）。读不到计费档位或价格时不说、也不记成已告知。
-- **送的额度只能试 AI（2027-01-05 起）**：网关回 `no_credits` 且带 `freeCreditForAiOnly: true` 与 `topUpCents` 时，
-  `PlatformGatewayClient` 改说「送你的额度只能试 AI。买这一项，请充值 X。」；没带就是普通的余额不足。
-  截至本条，官网只在 `POST /api/account/purchase` 的回包里给这两个字段，网关回包还没有。
+- **送的额度不能买插件和 Skill（2027-01-05 起）**，但可以付 AI 和按次服务（法规检索、企业信息、扫描识别、语音、传文件）。
+  所以网关的 `no_credits` 只说余额不足、去充值，不说送的额度的事。`freeCreditForAiOnly` 与 `topUpCents` 只出现在
+  官网 `POST /api/account/purchase` 的回包里；应用不调这个接口，购买在官网页面上完成，由官网自己说明。
 
 ## 试用缓存与回合归属（dev-board#1166，2026-10-10）
 

@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30 Tage",
   "noRenewal": "Keine automatische Verlängerung.",
   "proCta": "Personal Pro ansehen",
-  "freeOnly": "Ihr Gratisguthaben ist nur zum Testen der AI. Um diesen Artikel zu kaufen, laden Sie {amount} auf.",
 }

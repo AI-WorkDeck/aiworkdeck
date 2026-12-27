@@ -22,5 +22,4 @@ export default {
   proPrice: '{price} / 30 days',
   noRenewal: 'No automatic renewal.',
   proCta: 'See Personal Pro',
-  freeOnly: 'Your free credit is only for trying the AI. To buy this item, top up {amount}.',
 }

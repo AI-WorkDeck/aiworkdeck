@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30 दिन",
   "noRenewal": "अपने-आप नवीनीकरण नहीं।",
   "proCta": "Personal Pro देखें",
-  "freeOnly": "आपका मुफ़्त क्रेडिट केवल AI आज़माने के लिए है। यह आइटम खरीदने के लिए {amount} टॉप-अप करें।",
 }

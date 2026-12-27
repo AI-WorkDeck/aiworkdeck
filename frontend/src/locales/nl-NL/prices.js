@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30 dagen",
   "noRenewal": "Geen automatische verlenging.",
   "proCta": "Personal Pro bekijken",
-  "freeOnly": "Uw gratis tegoed is alleen om de AI te proberen. Waardeer {amount} op om dit item te kopen.",
 }

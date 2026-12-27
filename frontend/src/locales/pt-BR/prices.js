@@ -22,5 +22,4 @@ export default {
   "proPrice": "{price} / 30 dias",
   "noRenewal": "Sem renovação automática.",
   "proCta": "Ver o Personal Pro",
-  "freeOnly": "Seu crédito gratuito serve apenas para testar a AI. Para comprar este item, recarregue {amount}.",
 }
