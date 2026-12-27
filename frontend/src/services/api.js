@@ -596,7 +596,7 @@ export function requestChatSuggestion(conversationId, modelId, runId = null) {
 
 /** 「以后都这样」：刚答完的一轮要问律师哪几条（dev-board#2816）；没有要问的回 {}。 */
 export function requestKeepAsk(conversationId) {
-  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}`, method: 'POST', timeout: 40000, logBody: false, accountPrompt: false });
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}`, method: 'POST', timeout: 60000, logBody: false, accountPrompt: false });
 }
 
 export function saveKeepAsk(conversationId, data) {

@@ -21,7 +21,7 @@ function dismissedLines() {
  * 只活在这一刻：发下一条、换对话、关掉就没了，什么都不存。点了「不用」的，同一个案件里不再问同一条（只记在本机）。
  */
 export function useKeepAsk({ conversationId, projectId, streaming, hold, input }) {
-  /** null | { state: 'ask' | 'saving' | 'failed' | 'saved' | 'none', lines: [{ text, asked, here, on }], all, saved, count } */
+  /** null | { state: 'ask' | 'saving' | 'failed' | 'saved' | 'none', lines: [{ text, asked, here, marked, fixed, on }], all, saved, count } */
   const ask = ref(null)
   let ticket = 0
   const reset = () => { ticket++; ask.value = null }
@@ -49,7 +49,7 @@ export function useKeepAsk({ conversationId, projectId, streaming, hold, input }
     const skip = new Set(dismissedLines())
     const lines = (question?.lines || []).filter((l) => l?.text && !skip.has(`${projectId()}:${bareLine(l.text)}`))
     if (!lines.length) return
-    const value = { state: 'ask', lines: lines.map((l) => ({ text: l.text, asked: l.text, here: !!l.here, on: true })), all: !!question.allMatters, saved: [], count: 0 }
+    const value = { state: 'ask', lines: lines.map((l) => ({ text: l.text, asked: l.text, here: !!l.here, marked: !!l.here, fixed: !!l.fixed, on: true })), all: !!question.allMatters, saved: [], count: 0 }
     if (!question.direct) return show(value)
     // 律师已经说清了「所有案件」：直接存，只出存好的那一行；没存成才把几条摆出来
     let after

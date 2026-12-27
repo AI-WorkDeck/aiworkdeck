@@ -94,8 +94,12 @@ public class KeepAskService {
     private final ProjectRepository projects;
     private final ClientCapabilityService clients;
 
-    /** 一条要问的。here：带着本案的名称、日期、金额，只能用在本案。 */
-    public record Line(String text, boolean here) {}
+    /** 一条要问的。here：说的像是本案的事，先写明只用在本案，律师可以改。fixed：带着程序认得出的本案名称、日期、金额，只能用在本案。 */
+    public record Line(String text, boolean here, boolean fixed) {
+        Line(String text, boolean here) {
+            this(text, here, false);
+        }
+    }
 
     /** 律师点「记住」时的一条。edited：他改过字。 */
     public record Choice(String text, boolean here, boolean edited) {}
@@ -287,7 +291,13 @@ public class KeepAskService {
         }
     }
 
+    /** 律师明说了以后照办，却一条也没拆出来：小模型偶尔会漏，再问一次，只再问这一次。 */
     private List<Line> split(Turn turn, String conversationId) {
+        List<Line> lines = splitOnce(turn, conversationId);
+        return lines.isEmpty() ? splitOnce(turn, conversationId) : lines;
+    }
+
+    private List<Line> splitOnce(Turn turn, String conversationId) {
         String said = String.join("\n\n", turn.said().stream().map(KeepRequest::spoken).toList());
         JsonNode items = ask(PROMPT + "<lawyer>\n" + clip(said) + "\n</lawyer>", turn.projectId(), turn.userId(), conversationId);
         List<Line> out = new ArrayList<>();
@@ -296,11 +306,13 @@ public class KeepAskService {
             Line last = out.isEmpty() ? null : out.get(out.size() - 1);
             if (last != null && SECOND_HALF.matcher(text).find() && last.text().length() + text.length() < MAX_LINE && bare(said).contains(bare(last.text() + text))) {
                 String whole = last.text() + "，" + text;
-                out.set(out.size() - 1, new Line(whole, aboutHere(item, whole) || onlyHere(turn.projectId(), whole) || last.here() && !onlyHere(turn.projectId(), last.text())));
+                boolean fixed = onlyHere(turn.projectId(), whole);
+                out.set(out.size() - 1, new Line(whole, fixed || aboutHere(item, whole) || last.here() && !last.fixed(), fixed));
                 continue;
             }
             if (text.isEmpty() || text.length() > MAX_LINE || out.stream().anyMatch(l -> same(l.text(), text))) continue;
-            out.add(new Line(text, aboutHere(item, text) || onlyHere(turn.projectId(), text)));
+            boolean fixed = onlyHere(turn.projectId(), text);
+            out.add(new Line(text, fixed || aboutHere(item, text), fixed));
         }
         return out;
     }
