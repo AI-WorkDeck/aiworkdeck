@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "従来のプロバイダー設定をまだ使用しています",
   "legacyProviderBody": "このデバイスは以前、ローカルモデルまたは独自のキーに切り替えられていました。現在 AI は AI WorkDeck の公式チャネルを経由し、アカウントのクレジットから請求されます。切り替える前に、下記の越境同意をご確認ください。",
   "switchToOfficialChannel": "公式チャネルに切り替える",
-  "switchNeedsConsent": "先に「{page}」でデータ処理への同意にチェックを入れてから、公式チャネルに切り替えてください",
   "consentTitle": "個人情報の国外提供に関する個別の同意",
   "consentCheckLabel": "上記の通知を読み、関連コンテンツを国外の受領者に転送して処理させることに同意します",
   "consentAt": "{time} に同意済み",

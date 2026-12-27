@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "Vẫn đang sử dụng cài đặt nhà cung cấp cũ",
   "legacyProviderBody": "Thiết bị này trước đây đã được chuyển sang mô hình cục bộ hoặc khóa của riêng bạn. Giờ đây AI đi qua kênh chính thức của AI WorkDeck, tính phí từ Tín dụng tài khoản của bạn; hãy kiểm tra sự đồng ý chuyển dữ liệu xuyên biên giới bên dưới trước khi chuyển đổi.",
   "switchToOfficialChannel": "Chuyển sang kênh chính thức",
-  "switchNeedsConsent": "Trước tiên hãy đồng ý xử lý dữ liệu trong “{page}”, sau đó chuyển sang kênh chính thức",
   "consentTitle": "Sự đồng ý riêng biệt về việc cung cấp thông tin cá nhân ra nước ngoài",
   "consentCheckLabel": "Tôi đã đọc thông báo trên và đồng ý chuyển nội dung liên quan cho bên nhận ở nước ngoài để xử lý",
   "consentAt": "Đã đồng ý lúc {time}",

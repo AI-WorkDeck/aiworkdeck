@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "Todavía se está usando una configuración de proveedor heredada",
   "legacyProviderBody": "Este dispositivo se configuró anteriormente con un modelo local o con una clave propia. Ahora la IA funciona a través del canal oficial de AI WorkDeck, con cargo a los Credits de su cuenta; marque abajo el consentimiento de transferencia transfronteriza antes de cambiar.",
   "switchToOfficialChannel": "Cambiar al canal oficial",
-  "switchNeedsConsent": "Primero dé el consentimiento de tratamiento de datos en «{page}» y luego cambie al canal oficial",
   "consentTitle": "Consentimiento específico para transferir información personal al extranjero",
   "consentCheckLabel": "He leído el aviso anterior y doy mi consentimiento para transferir el contenido correspondiente al destinatario en el extranjero para su tratamiento",
   "consentAt": "Consentimiento otorgado el {time}",
