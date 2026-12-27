@@ -71,6 +71,7 @@ class ClientCannotReachProjectMemoryTest {
     @BeforeEach
     void aMatterWithMemoryAndTwoClients() {
         when(organizations.listSpaces(anyLong())).thenReturn(List.of());
+        when(clock.now()).thenReturn(java.time.ZonedDateTime.now());
         lawyer = user("USER");
         clientAccount = user("CLIENT");
         clientMember = user("USER");
@@ -149,6 +150,36 @@ class ClientCannotReachProjectMemoryTest {
             assertFalse(index != null && index.contains("赵一"), index);
             String matterOnly = pages.contextIndexes(c, matter.getId(), 20_000, true);
             assertFalse(matterOnly != null && matterOnly.contains("赵一"), matterOnly);
+        }
+    }
+
+    @Test
+    void theLawyerStillFindsProjectMemoryWithQueryMemory() {
+        as(lawyer);
+        String found = tools.query_memory("对接人", null, null, null, null, null);
+        assertTrue(found.contains("赵一"), found);
+    }
+
+    @Test
+    void queryMemoryGivesAClientNothingFromTheProject() {
+        for (Long c : List.of(clientAccount, clientMember)) {
+            for (String depth : new String[]{null, "hybrid", "deep"}) {
+                as(c);
+                String found = tools.query_memory("对接人", null, null, null, depth, null);
+                assertTrue(found.startsWith("Error"), depth + ": " + found);
+                assertFalse(found.contains("赵一"), depth + ": " + found);
+            }
+        }
+    }
+
+    @Test
+    void aClientCannotChangeTheProjectInfo() {
+        for (Long c : List.of(clientAccount, clientMember)) {
+            as(c);
+            String result = tools.update_project_info("projectName", "客户改的名字");
+            assertTrue(result.startsWith("Error"), result);
+            assertFalse(manager.getProjectMemory(matter.getId())
+                    .map(m -> "客户改的名字".equals(m.getProjectName())).orElse(false), "客户改动了项目信息");
         }
     }
 

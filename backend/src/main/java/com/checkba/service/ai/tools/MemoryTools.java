@@ -238,6 +238,21 @@ public class MemoryTools implements AgentToolComponent {
         return retrieveWithDepth(query, type, scope, sourceFileId, depth, limit);
     }
 
+    /**
+     * 客户（账户或成员角色是客户）碰不到项目记忆。入口已经拦住客户，这里再拦一次；
+     * 拿不到当前用户时不拦，律师的路径不受影响。
+     */
+    private boolean isClient(Long projectId) {
+        Long userId = ProjectContextHolder.getUserId();
+        return projectMembers != null && userId != null && projectMembers.isClient(projectId, userId);
+    }
+
+    private static String clientRefusal() {
+        return "Error: " + com.checkba.service.LangText.of(
+                "客户账号不能查看或修改项目记忆。这一步没有执行。",
+                "Client accounts cannot view or change the project memory. This step was not run.");
+    }
+
     /** 三档检索的唯一实现。depth 认不出来一律回落 quick——检索档位填错绝不该让整次调用失败。 */
     private String retrieveWithDepth(String query, String type, String scope, Long sourceFileId,
                                      String depth, Integer limit) {
@@ -245,6 +260,9 @@ public class MemoryTools implements AgentToolComponent {
 
         if (projectId == null) {
             return "错误：无法获取当前项目ID。";
+        }
+        if (isClient(projectId)) {
+            return clientRefusal();
         }
 
         String mode = depth == null ? "quick" : depth.trim().toLowerCase();
@@ -365,6 +383,9 @@ public class MemoryTools implements AgentToolComponent {
         
         if (projectId == null) {
             return "错误：无法获取当前项目ID。";
+        }
+        if (isClient(projectId)) {
+            return clientRefusal();
         }
         
         try {
