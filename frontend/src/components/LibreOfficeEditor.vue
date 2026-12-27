@@ -2019,6 +2019,7 @@ export default {
           }, 1000)
         } else if (msg.type === 'interaction') {
           this._lastInteractionAt = Date.now()
+          this._userInputSeq = (this._userInputSeq || 0) + 1 // runFlush: input after the save request blocks its commit
           this.announceDocActivity()
           // C5：律师第一次点进这份文档（通常紧接着就要改字）——让工作台趁这一刻联网核对一次
           // 团队案件库，别让他在过时的稿子上动手。每次打开一份文件只发一次。
@@ -2079,6 +2080,7 @@ export default {
           const wasComposing = this._imeComposing
           this._imeComposing = !!msg.composing
           this._lastInteractionAt = Date.now()
+          this._userInputSeq = (this._userInputSeq || 0) + 1
           if (wasComposing && !this._imeComposing) this._imeEndedAt = this._lastInteractionAt // IME_END_COMMIT_GUARD_MS
           if (this._imeComposing) {
             this._imeComposingAt = this._lastInteractionAt
@@ -3577,7 +3579,11 @@ export default {
       try {
         // a composition that ended just before the save (or since) may have left unpicked pinyin in the cell
         const endedJustBefore = !!this._imeEndedAt && (Date.now() - this._imeEndedAt < IME_END_COMMIT_GUARD_MS || (!!ime && ime.at - this._imeEndedAt < IME_END_COMMIT_GUARD_MS))
-        const composedSince = !!ime && (ime.composing || (this._imeCompositionSeq || 0) !== ime.seq || endedJustBefore)
+        // the user typed (or composed) since the save request (it waited for an autosave export or an earlier flush):
+        // Enter now would land in the middle of that input, so this save does not commit (the next Cmd+S does). The
+        // editor page throttles 'interaction' to one per 100 ms: a key within 100 ms of an earlier one can go unreported
+        const typedSince = !!ime && typeof ime.input === 'number' && (this._userInputSeq || 0) !== ime.input
+        const composedSince = !!ime && (ime.composing || (this._imeCompositionSeq || 0) !== ime.seq || endedJustBefore || typedSince)
         const commit = !!commitCell && this.docKind === 'calc' && !composedSince
         const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}) }, { background: true, timeoutMs: 5000 })
         if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
@@ -3642,7 +3648,7 @@ export default {
       const commit = this.docKind === 'calc' && !!(final || commitCell)
       if (!this._flushPromise || (final && !this._flushFinal) || (commit && !this._flushCommit)) {
         const prev = this._flushPromise
-        const ime = { composing: this.imeComposingNow(), seq: this._imeCompositionSeq || 0, at: Date.now() }
+        const ime = { composing: this.imeComposingNow(), seq: this._imeCompositionSeq || 0, at: Date.now(), input: this._userInputSeq || 0 }
         const mine = (async () => {
           if (prev) { try { await prev } catch (e) { /* its own caller reports it */ } }
           return this.runFlush(final, commit, ime)

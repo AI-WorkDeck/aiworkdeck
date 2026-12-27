@@ -846,3 +846,39 @@ test('2825: an engine remount clears the open-cell state (the edit ended with no
   assert.equal(vm._calcCellEditLive, false)
   assert.equal(vm._calcDocSeq, null, 'the new worker counts documents from 0 again')
 })
+
+test('2825 r3: Cmd+S while an autosave exports: the user types during the wait, so Enter is not pressed for this save', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
+  const p = vm.retrySave({ commitCell: true })
+  // the user keeps typing into the cell while the save waits for the autosave export: Enter now would land mid-word
+  setTimeout(() => vm.__emit({ type: 'interaction' }), 50)
+  setTimeout(() => { vm.saving = false }, 150)
+  assert.equal(await p, false)
+  assert.equal(settleParams(guest).some(prm => prm.commitCell), false, 'commitCell is not sent after input during the wait')
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  // the next Cmd+S (no input since it) commits and saves
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r3: Cmd+S while an autosave exports, no input during the wait: the cell is committed after it', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, saving: true })
+  const p = vm.retrySave({ commitCell: true })
+  setTimeout(() => { vm.saving = false }, 150)
+  assert.equal(await p, true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r3: input reported before the save request (the Cmd+S keydown itself) does not stop the commit', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  vm.__emit({ type: 'interaction' })
+  vm.__emit({ type: 'save-request' })
+  for (let i = 0; i < 50 && guest.exports === 0; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+})
