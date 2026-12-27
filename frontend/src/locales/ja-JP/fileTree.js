@@ -66,6 +66,7 @@ export default {
   "fileHistory": "ファイル履歴",
   "revealInFinder": "Finderで表示",
   "revealInExplorer": "エクスプローラーで表示",
+  "revealInFileManager": "ファイルマネージャーで表示",
   "sendFile": "送信…",
   "addToAiChat": "AIチャットに追加",
   "delete": "削除",
