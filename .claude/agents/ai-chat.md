@@ -2395,3 +2395,11 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 用 `service/FirstCreate.run(transactions, work)` 把整段放进新事务重跑，第二遍就能查到。已在外层事务里时它加入外层、不重跑（只有外层能重来）；
 不要改成 `REQUIRES_NEW` 绕开：外层占着一条连接再要一条，连接池会被占满，外层回滚时记录也留了下来。已用：个人与项目记忆空间及索引、标签、系统设置。
 回归：`FirstCreateConcurrencyTest`（6 个线程同时起步）。
+
+## 被跨境同意卡拦下的提问（dev-board#2750）
+
+- 发送前被拦不是发送失败：不弹提示、不回填输入框。那条提问记在 `ChatInterface.vue` 的 `blockedDraft`，点「同意」或「改用内地模型」后原样重发；服务端收下才清输入框与暂存草稿，且只清还是这一条的那份。
+- 用户没点就换对话或离开，字要还给他（`giveBackBlockedWords`、`unsentText`）；`sendQuickPrompt` 发的现成句子不还。
+- 卡片由重发换掉整条气泡来收，`RootBubble` 不许自己先把 `consentRequired` 置假：重发可能没开始。
+- 重发截断后到 `sendMessage` 之间**不能 await**：第一条提问会经过空状态，输入框被换掉，用户刚打的字就没了。
+- 回归：`tests/chat-presentation-ui/cross-border-consent.mjs`（真组件，不在 CI）、`tests/chat/consent-blocked-draft.test.mjs`。
