@@ -120,6 +120,8 @@ class ChatModelFactoryTest {
         when(platformAiChannel.isBailian()).thenReturn(true);
         assertEquals(java.util.List.of("Qwen3.8 Max", "Qwen3.8 Flash"), factory.automaticWritingReviewModelNames());
         when(platformAiChannel.isBailian()).thenReturn(false);
+        assertEquals(java.util.List.of("Kimi K3", "Grok 4.3"), factory.automaticWritingReviewModelNames());
+        setDbProvider("OPENROUTER");
         assertEquals(java.util.List.of("Kimi K3", "Qwen3.8 Max"), factory.automaticWritingReviewModelNames());
     }
 
@@ -245,6 +247,7 @@ class ChatModelFactoryTest {
             properties.getOpenRouter().setBaseUrl(domestic ? "http://127.0.0.1:1/forbidden" : endpoint);
             doReturn(new PlatformAiKeyService.Resolved("synthetic-account-72", "snapshot", null,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null)).when(platformAiChannel).connection();
+            when(platformAiChannel.isBailian()).thenReturn(domestic);   // same source as the key in real life: the site
             // intl is open-weight only: vision organising uses the intl vision model (Kimi K3)
             String modelId = domestic ? "qwen3.8-flash" : AllowedModels.KIMI_K3.getModelId();
             var catalogue = mock(PlatformModelCatalog.class);
@@ -418,6 +421,12 @@ class ChatModelFactoryTest {
                 () -> factory.getWritingModel(java.time.Duration.ofSeconds(1)));
         assertThrows(com.checkba.service.account.AccountException.class,
                 () -> factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(1)));
+        // Grok 4.3, the second reviewer here, is only on the platform's model list
+        PlatformModelCatalog catalogue = mock(PlatformModelCatalog.class);
+        when(catalogue.resolve(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(catalogue.contains(any())).thenReturn(true);
+        when(platformAiChannel.availableFor(any())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
         for (int reviewer : new int[]{0, 1}) assertThrows(com.checkba.service.account.AccountException.class,
                 () -> factory.getAutomaticWritingReviewModel(java.time.Duration.ofSeconds(1), reviewer));
         assertThrows(com.checkba.service.account.AccountException.class, () -> factory.ensurePaidAccess(1L));
@@ -1380,6 +1389,10 @@ class ChatModelFactoryTest {
                     "BYOK 未配置的文案不得含「" + forbidden + "」，否则会被当成掉线：" + message);
         }
         assertTrue(message.contains("API Key"), "文案要点名缺的是什么：" + message);
+        // dev-board#2611：这不是「重试一下」能好的失败。用户当场看到、历史里落下的是「还没配置模型、去哪里配」，
+        // 不是通用的「操作没有完成，请重试」
+        assertEquals("modelNotConfigured", AiFailureNotices.keyFor(null, e));
+        assertEquals("modelNotConfigured", AiFailureNotices.keyFor(LlmErrorClassifier.classify(e), e));
     }
 
     @Test
@@ -1847,6 +1860,24 @@ class ChatModelFactoryTest {
         var cents = cost.estimateCents(factory.auxModelIdInEffect(), 14_716, 5_182, 2_102, cost.rate());
         assertNotNull(cents, "the model really sent has a catalogue price");
         assertEquals(43.58, cents.doubleValue(), 0.005);
+    }
+
+    @Test
+    @DisplayName("没有同意时换成留在内地的模型：预估用的 id 跟着换，等于真正发出去的那个")
+    void withoutConsentTheEstimateFollowsTheModelThatReplacesIt() throws Exception {
+        chinaPlatform();
+        when(platformAiChannel.usesUserKey(any())).thenReturn(true);
+        var consent = mock(CrossBorderConsentService.class);
+        when(consent.blocksUser(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "crossBorderConsent", consent);
+        realCatalogue(200, """
+                {"currency":"CNY","marginMultiplier":1.2,"defaultModel":"qwen3.8-max","mainlandModels":["qwen3.8-plus"],"models":[
+                {"id":"qwen3.8-max","name":"Max","supportsTools":true,"supportsVision":true,"contextLength":1000000,"inputPricePerMillion":12,"outputPricePerMillion":36},
+                {"id":"qwen3.8-plus","name":"Plus","supportsTools":true,"supportsVision":true,"contextLength":1000000,"inputPricePerMillion":3,"outputPricePerMillion":9}]}""");
+        String sent = sentAuxModel(base -> when(platformAiChannel.baseUrl(anyString())).thenReturn(base));
+        assertEquals("qwen3.8-plus", sent);
+        assertEquals(sent, factory.auxModelIdInEffect());
+        assertEquals(sent, factory.modelIdOf(factory.getAuxChatModel(java.time.Duration.ofSeconds(5))));
     }
 
     @Test

@@ -28,7 +28,8 @@ import static org.mockito.Mockito.*;
 /** Recent Usage, one line per turn (dev-board#2632): the website's charge, else a marked estimate, never pending for good. */
 class RecentUsageServiceTest {
 
-    private static final String TAG = "0123456789abcdef0123456789abcdef";
+    /** Turn state is kept per tag for the whole process, so a tag must not be shared with another test class. */
+    private static final String TAG = newTag();
     private static final Duration WAIT = Duration.ofSeconds(5);
 
     private final Map<String, PlatformTurnCharge> stored = new HashMap<>();
@@ -39,6 +40,8 @@ class RecentUsageServiceTest {
     private final LocalDateTime now = LocalDateTime.now();
     private RecentUsageService service;
     private PlatformTurnChargeRepository charges;
+
+    private static String newTag() { return java.util.UUID.randomUUID().toString().replace("-", ""); }
 
     @BeforeEach
     void setUp() {
@@ -302,8 +305,7 @@ class RecentUsageServiceTest {
     @Test
     @DisplayName("Known unfinished work makes the stored amount an estimate at once, even if the website does not answer")
     void unfinishedWorkIsNotFinal() {
-        String open = "11111111111111111111111111111111", noId = "22222222222222222222222222222222",
-                moreIds = "33333333333333333333333333333333", dropped = "44444444444444444444444444444444";
+        String open = newTag(), noId = newTag(), moreIds = newTag(), dropped = newTag();
         PlatformTurnScope.beginWork(open);
         TurnGenerations.markIncomplete(noId);
         TurnGenerations.record(moreIds, "gen-1");
@@ -329,7 +331,7 @@ class RecentUsageServiceTest {
         List<PlatformTurnCharge> open = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             PlatformTurnCharge c = charge(0, 0, now.minusMinutes(30 - i));
-            c.setTurnTag(String.valueOf((char) ('a' + i)).repeat(32));
+            c.setTurnTag(newTag());
             c.setSettled(false);
             open.add(c);
         }

@@ -296,7 +296,21 @@ public class AiAgentController {
         } catch (com.checkba.service.ai.InlineContentCache.CacheMiss e) {
             return inlineContentCacheMiss();
         }
-        chatModelFactory.ensurePaidAccess(userId);
+        try {
+            chatModelFactory.requireConsentForModel(userId, request.getModel());
+            chatModelFactory.ensurePaidAccess(userId);
+        } catch (com.checkba.service.account.AccountException e) {
+            // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）。
+            // 会话里还有别的回合在跑时不发：旧窗格会把它当成那一回合的终态。refused 让新窗格忽略它（以回包为准）
+            if (com.checkba.service.ai.CrossBorderConsentService.REASON.equals(e.getReason())
+                    && "office".equalsIgnoreCase(request.getClientCapability())
+                    && agentOrchestrator.activeRunId(request.getConversationId()) == null) {
+                java.util.Map<String, Object> refusal = new java.util.LinkedHashMap<>(com.checkba.service.account.AccountRequired.envelope(e));
+                refusal.put("refused", true);
+                sseEmitterService.send(request.getConversationId(), "error", cn.hutool.json.JSONUtil.toJsonStr(refusal));
+            }
+            throw e;
+        }
 
         log.info("Received Agent Chat Request: project={}, conversation={}, mode={}, messageChars={}",
                 request.getProjectId(), request.getConversationId(), request.getAgentMode(), request.getMessage().length());
@@ -661,9 +675,12 @@ public class AiAgentController {
         // Create final variable for lambda capture
         final Long effectiveUserId = userId;
         
+        // 界面语言只在本请求线程上：带到后台线程，生成结果与回复文案才跟随界面语言（dev-board#2886）
+        final String uiLanguage = com.checkba.service.AppLanguageScope.current();
+
         // Asynchronous execution via PptxTools (which handles background task creation internally)
         // 平台通道按用户计费：后台线程上显式建立身份作用域，否则多租户下取不到 key
-        java.util.concurrent.CompletableFuture.runAsync(() ->
+        java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
                 try {
                     String outcome = pptxTools.performPptGenerationWithProgress(
@@ -695,7 +712,7 @@ public class AiAgentController {
                     notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
                             null, false, "UNKNOWN");
                 }
-            }), pptExecutor());
+            })), pptExecutor());
 
         return ResponseEntity.ok().body("{\"status\":\"ok\", \"message\":\"PPT generation started\"}");
     }
@@ -729,7 +746,8 @@ public class AiAgentController {
         }
         chatModelFactory.ensurePaidAccess(userId);
         final Long effectiveUserId = userId;
-        java.util.concurrent.CompletableFuture.runAsync(() ->
+        final String uiLanguage = com.checkba.service.AppLanguageScope.current();
+        java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
                 try {
                     String outcome = pptxMissingPagesService.retry(request.getProjectId(), request.getFileId(),
@@ -749,7 +767,7 @@ public class AiAgentController {
                     notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
                             null, true, "UNKNOWN");
                 }
-            }), pptExecutor());
+            })), pptExecutor());
         return ResponseEntity.ok().body("{\"status\":\"ok\"}");
     }
 

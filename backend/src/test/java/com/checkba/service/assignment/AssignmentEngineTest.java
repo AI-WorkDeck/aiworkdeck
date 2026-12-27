@@ -1881,6 +1881,134 @@ class AssignmentEngineTest {
         assertEquals(en, AssignmentTexts.receiptReminder("최고서 送達 완료. 임대료 지급 기한은 다음 날부터 起算."));
     }
 
+    // ---------------------------------------------------------------- dev-board#2810: late charges the AI worked out
+
+    static final String NOTICE = "文中有的违约金或利息金额，在能读到的文件里没有找到，可能是 AI 算的，请核对后再用。";
+    private static final String CONTRACT = "月租金人民币3万元。每逾期一日，按欠付金额的万分之五支付违约金。应付 30,000，合计应付 120,000，欠付 90,000。单方解除的，另付违约金伍万元整。";
+    private static final String LIST = "把欠了几个月租金、合同怎么约定的，列给我";
+
+    /** 案件里有这些文件（文件名 → 正文；null = 读不了）。 */
+    private void matterFiles(Map<String, String> contents) throws Exception {
+        files.deleteAll();
+        var extractor = mock(com.checkba.service.file.ProjectFileTextExtractor.class);
+        when(extractor.extract(any())).thenAnswer(inv -> {
+            String text = contents.get(inv.getArgument(0, ProjectFile.class).getName());
+            if (text.isEmpty()) throw new java.io.IOException("cannot be read");
+            return text;
+        });
+        for (String name : contents.keySet()) file(name, UUID.randomUUID().toString(), "s", clock.now());
+        engine.setMatterAmounts(new MatterAmounts(files, extractor));
+        runner.given = new java.util.TreeSet<>();
+    }
+
+    /** 收尾后的运行行；存下的草稿交给 outputs 的那一份在 saved 里。 */
+    private AssignmentPrompt.Entry saved;
+
+    private AssistantAssignmentRun finishedRun(String instruction, String language, String key, String body, String did, String needs, String remarks) {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        a.setInstruction(instruction);
+        a.setAppLanguage(language);
+        a = assignments.save(a);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        String tag = r.getEntryTag(), bodyTag = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + bodyTag + ">\n" + body + "\n</" + bodyTag + ">\n<" + tag + "><title>欠租梳理</title><did>"
+                + did + "</did><needs>" + needs + "</needs><remarks>" + remarks + "</remarks></" + tag + ">"));
+        clearInvocations(outputs);
+        engine.dispatch();
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> kept = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        verify(outputs).save(any(), any(), kept.capture(), any());
+        saved = kept.getValue();
+        return reload(r);
+    }
+
+    private String did(String instruction, String language, String key, String body) {
+        String out = finishedRun(instruction, language, key, body, "列出欠租。", "n", "r").getDid();
+        assertEquals(body, saved.body(), "not one word of the draft is changed, and the sentence is never in it");
+        return out;
+    }
+
+    /** 提醒在回报「做了什么」的最前面；草稿文件正文、需要你决定什么、助理说明里都没有，模型写的字一个不改。 */
+    @Test
+    void theNoticeComesFirstInTheReportAndNeverInTheDraft() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        String body = "| 月份 | 欠付金额 | 逾期天数 | 违约金（万分之五/日） |\n|---|---|---|---|\n| 10月 | 30,000 | 81天 | 12,150元 |\n| 11月 | 30,000 | 50天 | 7,500元 |\n"
+                + "| 12月 | 30,000 | 20天 | 3,000元 |\n| 合计 | | | 22,650元 |\n\n欠付租金合计90,000元。";
+        AssistantAssignmentRun done = finishedRun(LIST, "zh-CN", "k-lc-10x", body, "列出欠租9万元，估算违约金22,650元。", "请核对违约金22,650元。", "违约金约22,650元，仅供参考。");
+        assertEquals(NOTICE + "（指：12,150元、7,500元、3,000元等）\n列出欠租9万元，估算违约金22,650元。", done.getDid());
+        assertEquals("请核对违约金22,650元。", done.getNeeds());
+        assertEquals("违约金约22,650元，仅供参考。", done.getRemarks());
+        assertEquals(body, saved.body());
+        String file = AssignmentOutputs.buildDraftMarkdown("t", saved);
+        assertTrue(file.contains("22,650元"));
+        for (String part : List.of("可能是 AI 算的", "能读到的文件", "（指：")) assertFalse(file.contains(part), file);
+        assertTrue(service.entryBody(done).startsWith(NOTICE), "the message list and the phone show the same text");
+    }
+
+    /** 要没要求算、读没读全、超时、查不了、重启过，都是同一句。 */
+    @Test
+    void oneSentenceForEveryCase() throws Exception {
+        String asked = "每周五把欠租的违约金算到当天，列出算式", body = "违约金合计2,265元。", expected = NOTICE + "（指：2,265元）\n列出欠租。";
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        assertEquals(expected, did(LIST, "zh-CN", "k-1", body));
+        assertEquals(expected, did(asked, "zh-CN", "k-2", body));
+        runner.given = null;
+        assertEquals(expected, did(LIST, "zh-CN", "k-3", body), "restarted");
+        matterFiles(Map.of("合同.txt", CONTRACT, "扫描件.pdf", ""));
+        assertEquals(expected, did(LIST, "zh-CN", "k-4", body));
+        MatterAmounts late = mock(MatterAmounts.class);
+        when(late.of(any(), any())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), true));
+        engine.setMatterAmounts(late);
+        assertEquals(expected, did(LIST, "zh-CN", "k-5", body));
+        when(late.of(any(), any())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-6", body), "a file holds an amount nobody can read for sure: say nothing");
+        engine.setMatterAmounts(null);
+        assertEquals(expected, did(LIST, "zh-CN", "k-7", body));
+    }
+
+    @Test
+    void amountsWithASourceAndRatesAndDaysAreNotNamed() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT, "函.txt", "已收违约金 6,001 元", "上周草稿.txt", "违约金合计2,265元"));
+        for (String body : List.of("单方解除的，违约金 5 万元（合同第六条）。已收违约金 6,001 元。", "合同约定每日万分之五的违约金，折合年化约18.25%；10月租金已逾期81天，欠付租金90,000元。",
+                "违约金每日千分之三，年化约109.5%，已逾期81天。")) assertEquals("列出欠租。", did(LIST, "zh-CN", "k-src" + body.length(), body));
+        runner.given.add(new java.math.BigDecimal("777"));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-cal", "日程写着交违约金777元。"), "the calendar or the lawyer's own words");
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-file", "违约金合计2,265元。"));
+        for (ProjectFile f : files.findAll()) if ("上周草稿.txt".equals(f.getName())) {
+            f.setMetaJson(AssignmentOutputs.mergedMeta(null, 1L, 2L));   // 是助理自己以前写的草稿
+            files.save(f);
+        }
+        assertEquals(NOTICE + "（指：2,265元）\n列出欠租。", did(LIST, "zh-CN", "k-draft", "违约金合计2,265元。"));
+    }
+
+    @Test
+    void theNoticeNamesUpToThreeAmountsInTheResultsLanguage() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        Map<String, String> zh = new java.util.LinkedHashMap<>();
+        zh.put("违约金约2,265元。", "（指：2,265元）");
+        zh.put("违约金10月1,215元、11月750元、12月 300 元。", "（指：1,215元、750元、300 元）");
+        zh.put("违约金1,215元、750元、300元，合计2,265元。", "（指：1,215元、750元、300元等）");
+        zh.put("违约金合计2,265元。以上违约金 2,265 元仅供参考；违约金2,265.00元。", "（指：2,265元）");
+        zh.put("解除合同的违约金50,000元，逾期违约金2,265元。", "（指：2,265元）");
+        int n = 0;
+        for (var e : zh.entrySet()) assertEquals(NOTICE + e.getValue() + "\n列出欠租。", did(LIST, "zh-CN", "k-n" + n++, e.getKey()));
+        assertTrue(did(LIST, "zh-TW", "k-tw", "違約金1,215元、750元、300元，合計2,265元，請核對。")
+                .startsWith("文中有的違約金或利息金額，在能讀到的文件裡沒有找到，可能是 AI 算的，請核對後再用。（指：1,215元、750元、300元等）\n"));
+        String en = "Some penalty or interest amounts were not found in the files that could be read and may have been calculated by AI. Please check them before use.";
+        assertTrue(did("List the rent", "en-US", "k-en1", "Late charges come to RMB 2,265 in total.").startsWith(en + " (Amounts: RMB 2,265.)\n"));
+        assertTrue(did("List the rent", "en-US", "k-en4", "| Month | Late charge |\n|---|---|\n| October | 22,650 |\n| November | 7,500 |\n| December | 3,000 |\n| Total | 33,150 |")
+                .startsWith(en + " (Amounts: 22,650; 7,500; 3,000; and others.)\n"));
+    }
+
+    @Test
+    void aLongReportStillFitsItsColumn() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        AssistantAssignmentRun done = finishedRun(LIST, "zh-CN", "k-long", "违约金2,265元。", "长".repeat(1_000), "n", "r");
+        assertEquals(1_000, done.getDid().length());
+        assertTrue(done.getDid().startsWith(NOTICE + "（指：2,265元）\n长"));
+    }
+
     @Test
     void restartHarvestsARunWhoseConversationFinished() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
@@ -2146,6 +2274,12 @@ class AssignmentEngineTest {
         }
 
         com.checkba.service.ai.FileReadLedger.Reads reads;
+        java.util.NavigableSet<java.math.BigDecimal> given;
+
+        @Override public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
+            return given;
+        }
+
         boolean stoppedReading;
 
         @Override public boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {

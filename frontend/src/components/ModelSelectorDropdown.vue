@@ -23,11 +23,11 @@
         <text class="model-auto-name">{{ $t('chat.autoModelName') }}</text>
         <text class="model-auto-badge">{{ $t('chat.autoModelBadge') }}</text>
       </view>
-      <text class="model-auto-desc">{{ $t('chat.autoModelDesc') }}</text>
+      <text class="model-auto-desc">{{ $t(autoStaysInMainland ? 'chat.autoModelDescMainland' : 'chat.autoModelDesc') }}</text>
     </view>
     <view v-for="g in groups" :key="g.key" class="model-group">
       <view class="model-group-head">
-        <text class="model-group-vendor">{{ g.vendor }}</text>
+        <text class="model-group-vendor" :class="{ processing: g.processing }">{{ g.vendor }}</text>
       </view>
       <view v-for="m in g.models" :key="m.id"
             class="model-option"
@@ -48,7 +48,8 @@
             <text class="model-price-num">{{ priceOf(m).output }}</text>
           </view>
         </view>
-        <view v-if="isReferencePrice(m) || m.tiered || m.vision === false" class="model-option-tags">
+        <view v-if="noteKey(m) || isReferencePrice(m) || m.tiered || m.vision === false" class="model-option-tags">
+          <text v-if="noteKey(m)" class="model-note-tag">{{ $t(noteKey(m)) }}</text>
           <text v-if="isReferencePrice(m)" class="model-reference-tag" :title="$t('chat.modelPriceReferenceHint')">{{ $t('chat.modelPriceReference') }}</text>
           <text v-if="m.tiered" class="model-tier-tag">{{ $t('chat.tieredPricing') }}</text>
           <!-- 严格判 false：vision 缺字段是「未知」，标出来等于造谣 -->
@@ -92,6 +93,9 @@ import {
 } from '@/utils/modelPricing.js'
 import { requireAccount } from '@/utils/requireAccount.js'
 
+// 清单里 note 是网关下发的提示键，文案在本地；不认识的键不显示
+const NOTE_KEYS = { long_files: 'chat.modelNoteLongFiles' }
+
 export default {
   name: 'ModelSelectorDropdown',
   props: {
@@ -118,6 +122,10 @@ export default {
         name: this.$t('chat.autoModelName'),
         vision: true,
       }
+    },
+    // 有确认留在内地的模型时，自动选择只在它们里面选（后端 adaptPlatformRoute）
+    autoStaysInMainland() {
+      return this.groups.some(g => g.key === 'stay')
     },
     hasReferencePrice() {
       return this.groups.some(g => g.models.some(isReferencePrice))
@@ -156,6 +164,9 @@ export default {
     hasModelPrice,
     isReferencePrice,
     priceLevelOf,
+    noteKey(m) {
+      return Object.hasOwn(NOTE_KEYS, m.note) ? NOTE_KEYS[m.note] : ''
+    },
     priceOf(m) {
       return modelPriceTexts(m, this.display)
     },
@@ -252,6 +263,9 @@ export default {
 }
 
 /* ===== 按厂商分组，国际档在后并标注需国际网络 ===== */
+.model-group {
+  padding-bottom: 4px;
+}
 .model-group + .model-group {
   border-top: 1px solid var(--awd-border-subtle);
 }
@@ -265,6 +279,11 @@ export default {
   font-size: 11px;
   color: var(--awd-text-3);
   letter-spacing: 0.5px;
+}
+.model-group-vendor.processing {
+  font-weight: 600;
+  color: var(--awd-text-2);
+  letter-spacing: 0;
 }
 
 
@@ -305,6 +324,7 @@ export default {
   flex-wrap: wrap;
   gap: 4px;
 }
+.model-note-tag,
 .model-tier-tag,
 .model-reference-tag,
 .model-novision-tag {

@@ -68,7 +68,7 @@
 
             <LegalReferenceCard v-for="reference in toolReferences" :key="reference.id" :reference="reference" @open="openReference" />
             <!-- 平台 AI 被跨境同意闸拦下：原地征求，同意后由 ChatInterface 把这一问原样重发 -->
-            <CrossBorderConsentCard v-if="bubble.consentRequired" class="bubble-consent-card" @accepted="onConsentAccepted" />
+            <CrossBorderConsentCard v-if="bubble.consentRequired" class="bubble-consent-card" can-switch @accepted="onConsentAccepted" @use-mainland="onUseMainland" />
             <details v-if="inlineReference" open class="legal-inline-reader">
               <summary>{{ inlineReference.title }}</summary>
               <LegalReferencePane :reference="inlineReference" />
@@ -213,6 +213,8 @@
              isReady/hasContent 判定——它不是模型正文，不该让空产出的回合长出
              「用到文档」操作 chip（dev-board#212）。 -->
         <div v-if="bubble.stopNotice" class="stop-notice">{{ bubble.stopNotice }}</div>
+        <!-- 金额提醒（dev-board#2810）：只给律师看，不在 content 里，所以不会进文档、导出、复制与知识库 -->
+        <div v-if="bubble.amountNote" class="amount-note">{{ bubble.amountNote }}</div>
         <!-- X7：这一轮失败了——目录文案 + 重试/登录 + 详情；原始错误只在详情里 -->
         <!-- X39：长回答中途断开（非停止、非工具半途、文档没变、续写没连败两次）时多一个「继续」 -->
         <AwdInlineError v-if="bubble.errorNotice" class="bubble-error-notice" :error="errorShown"
@@ -268,7 +270,7 @@ const props = defineProps({
   reviewStates: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action'])
+const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'consent-use-mainland', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action'])
 const fileAction = (action, file, event) => emit('file-action', { action, file: { fileId: file.fileId, name: file.fileName }, anchor: event.currentTarget })
 
 // X39：「继续」是否出现，以及断开提示用哪一句（可续写 / 又断开了 / 普通）
@@ -295,6 +297,10 @@ const errorShown = computed(() => {
 function onConsentAccepted() {
   props.bubble.consentRequired = false
   emit('consent-accepted')
+}
+function onUseMainland(model) {
+  props.bubble.consentRequired = false
+  emit('consent-use-mainland', model)
 }
 
 // 计划文件的相对路径：历史回放没有 saved 事件，计划卡靠它反查 fileId。流式中不算（正文还在长）。
@@ -593,7 +599,7 @@ function isApprovalPending(art) {
 }
 
 .bubble-error-notice { margin-top: 8px; margin-bottom: 0; }
-.stop-notice {
+.stop-notice, .amount-note {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   padding: 2px 4px 0;

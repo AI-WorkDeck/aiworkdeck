@@ -435,6 +435,9 @@ public class MobileTransferService {
                                        Long fileId, String requestId) {
         requireCloudPublication(userId);
         requireRequestId(requestId);
+        // 同一账户的投送排队：扣费、退款、中转原件的位置都只认 requestId。两次同时往下走，
+        // 后到的会覆盖先到的原件，它自己失败时还会退掉先到那笔仍有效的扣费
+        cloudUsers.lockStorageOwner(userId);
         Optional<MobileTransferRequest> existing = repository.findByUserIdAndRequestId(userId, requestId);
         if (existing.isPresent()) return existing.get();
 
@@ -507,9 +510,10 @@ public class MobileTransferService {
             saved = repository.save(row);
             created = true;
         } catch (DataIntegrityViolationException e) {
-            // 并发撞约束：对方那笔已经提交，我们这份多余的 blob 不需要了（不占配额也不留垃圾）
-            blobStore.deleteQuietly(stored.locator());
+            // 并发撞约束：对方那笔已经提交。locator 由 requestId 决定，对方还没被接收时用的就是同一份，不能删；
+            // 查不出对方那一行时也留着
             saved = repository.findByUserIdAndRequestId(userId, requestId).orElseThrow(() -> e);
+            if (!stored.locator().equals(saved.getStoragePath())) blobStore.deleteQuietly(stored.locator());
             created = false;
         }
         // 与 list/pull 同口径：只有真建了新行才按门铃
