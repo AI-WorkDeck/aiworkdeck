@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "साइन इन नहीं किया गया",
     "pasteKeyAdvanced": "उन्नत: खाता कुंजी पेस्ट करें",
     "pasteKeyCollapse": "छिपाएँ",
-    "pasteKeyConsentRequired": "कनेक्ट करने से पहले ऊपर दोनों अनुबंधों को सत्यापित करें",
     "mobileSyncTitle": "मोबाइल सिंक",
     "mobileSyncDesc": "मोबाइल ऐप में ली गई तस्वीरें और रिकॉर्डिंग इस कंप्यूटर पर संबंधित प्रोजेक्ट में जाती हैं।",
     "mobileSyncNeedsLogin": "साइन इन नहीं: मोबाइल सिंक बंद है। उसी AI WorkDeck खाते से साइन इन करते ही यह चालू हो जाता है।",

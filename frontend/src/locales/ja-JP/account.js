@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "未サインイン",
     "pasteKeyAdvanced": "詳細: アカウントキーを貼り付け",
     "pasteKeyCollapse": "非表示",
-    "pasteKeyConsentRequired": "接続する前に上記の両方の規約に同意してください",
     "mobileSyncTitle": "モバイル同期",
     "mobileSyncDesc": "モバイルアプリで撮影した写真や録音は、このコンピューターの対応するプロジェクトに保存されます。",
     "mobileSyncNeedsLogin": "未サインイン：モバイル同期はオフです。同じ AI WorkDeck アカウントでサインインすると有効になります。",

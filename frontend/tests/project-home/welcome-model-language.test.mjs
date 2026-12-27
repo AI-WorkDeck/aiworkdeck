@@ -9,6 +9,7 @@ import { JSDOM } from 'jsdom'
 import { parse } from '@vue/compiler-sfc'
 import { compile } from '@vue/compiler-dom'
 import * as pricing from '../../src/utils/modelPricing.js'
+import * as processing from '../../src/utils/modelProcessing.js'
 
 const dom = new JSDOM('<body></body>')
 for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node']) globalThis[key] = dom.window[key]
@@ -26,7 +27,7 @@ const dropdown = component('../../src/components/ModelSelectorDropdown.vue', pri
 const catalog = { models: [{ id: 'model-a', name: 'Model A', vendor: 'Vendor', vision: true }], defaultModel: 'model-a' }
 globalThis.uni = { getStorageSync: () => 'auto' }
 const Welcome = component('../../src/components/welcome/WelcomePane.vue', {
-  ModelSelectorDropdown: dropdown, CloudAcceptDialog: stub, FolderCatalog: stub, AccountProjectCatalog: stub,
+  ...processing, ModelSelectorDropdown: dropdown, CloudAcceptDialog: stub, FolderCatalog: stub, AccountProjectCatalog: stub,
   fetchAiModels: async () => catalog,
   getMyProjects: async () => [], getTelemetrySettings: async () => ({ enabled: false }), getRecentProjectIds: () => [],
   getCurrentUser: () => null, isDesktopHost: () => false, host: {}, siteBaseUrl: () => '', setGlobalOverlay: noop,

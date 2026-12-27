@@ -23,6 +23,7 @@ class ExtractionCostPriceTest {
     @DisplayName("预估与模型列表同一组数：没有批准主机的模型按公开标价；完全没有价时是 null，不是 0")
     void theEstimateUsesTheShownPrice() {
         PlatformModelCatalog catalog = mock(PlatformModelCatalog.class);
+        when(catalog.international()).thenReturn(true);
         when(catalog.model("a/known")).thenReturn(model("a/known", true));
         when(catalog.model("a/unverified")).thenReturn(model("a/unverified", false));
         com.checkba.service.ai.TokenUsageService usage = mock(com.checkba.service.ai.TokenUsageService.class);
@@ -34,12 +35,9 @@ class ExtractionCostPriceTest {
         assertEquals(360, service.estimateCents("a/unverified", 1_000_000, 0, 1000, rate).doubleValue(), 1e-9);
         assertNull(service.estimateCents("a/nowhere", 1_000_000, 0, 1000, rate));
 
-        // the list cannot be read: the approved hosts' price on the international site, the built-in table elsewhere
+        // the list cannot be read: the approved hosts' price on the international site
         String k3 = com.checkba.service.ai.AllowedModels.KIMI_K3.getModelId();
-        double builtIn = com.checkba.service.ai.AllowedModels.KIMI_K3.getPriceTiers().get(0).inputPricePerM();
         when(catalog.model(k3)).thenThrow(new IllegalStateException("unavailable"));
-        assertEquals(builtIn, service.pricePerMillion(k3, 1000)[0]);
-        when(catalog.international()).thenReturn(true);
         assertArrayEquals(new double[]{3.3, 16.5}, service.pricePerMillion(k3, 1000));
 
         // own key: the built-in table, not the platform's price
@@ -48,5 +46,52 @@ class ExtractionCostPriceTest {
         org.mockito.Mockito.doReturn(model(kimi, true)).when(catalog).model(kimi);
         assertEquals(com.checkba.service.ai.AllowedModels.KIMI_K3.getPriceTiers().get(0).inputPricePerM(),
                 service.pricePerMillion(kimi, 1000)[0]);
+    }
+
+    /** The real rate (exchange rate 7.1 x margin 1.2) and a China catalogue: 12 / 36 CNY per million, x 1.2. */
+    private static ExtractionCostService china(PlatformModelCatalog catalog) {
+        com.checkba.service.ai.TokenUsageService usage = mock(com.checkba.service.ai.TokenUsageService.class);
+        when(usage.isPlatformChannel()).thenReturn(true);
+        com.checkba.service.ai.ModelPriceDisplayService display = mock(com.checkba.service.ai.ModelPriceDisplayService.class);
+        when(display.currentRate()).thenReturn(new com.checkba.service.ai.ModelPriceDisplayService.ChargedRate("CNY", 7.1, 1.2, "reported", "live", null));
+        ExtractionCostService service = new ExtractionCostService(usage, null, null);
+        service.setCatalog(catalog);
+        service.setPriceDisplay(display);
+        return service;
+    }
+
+    private static PlatformModelCatalog chinaCatalog(PlatformModelCatalog.Model... models) {
+        PlatformModelCatalog catalog = mock(PlatformModelCatalog.class);
+        java.util.List<PlatformModelCatalog.Model> list = java.util.List.of(models);
+        when(catalog.current()).thenReturn(new PlatformModelCatalog.Catalog("bailian", "CNY", "qwen3.8-max", 1.2, list));
+        when(catalog.model(org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv ->
+                list.stream().filter(m -> m.id().equals(inv.getArgument(0))).findFirst().orElse(null));
+        return catalog;
+    }
+
+    @Test
+    @DisplayName("国内平台：目录价已是人民币，只乘加价不再乘汇率（14,716 / 5,182 token → 43.58 分）")
+    void theChinaEstimateDoesNotApplyTheExchangeRateTwice() {
+        ExtractionCostService service = china(chinaCatalog(
+                new PlatformModelCatalog.Model("qwen3.8-max", "Max", "Qwen", 1_000_000, 100, true, true, 12, 36, false, true)));
+        ExtractionCostService.Rate rate = service.rate();
+        assertEquals(8.52, rate.factor(), 1e-9);
+        assertEquals(43.58, service.estimateCents("qwen3.8-max", 14_716, 5_182, 2_102, rate).doubleValue(), 0.005);
+        // an amount in CNY is never labelled as another currency
+        assertNull(service.estimateCents("qwen3.8-max", 14_716, 5_182, 2_102, new ExtractionCostService.Rate("platform", "USD", 1.0)));
+    }
+
+    @Test
+    @DisplayName("国内平台：模型不在目录里、没有价、或目录读不到都是未知（null），不退回内置美元价")
+    void theChinaEstimateIsUnknownWithoutACataloguePrice() {
+        String flash = com.checkba.service.ai.AllowedModels.QWEN_3_7_FLASH.getModelId();
+        PlatformModelCatalog catalog = chinaCatalog(
+                new PlatformModelCatalog.Model("qwen3.8-max", "Max", "Qwen", 1_000_000, 100, true, true, 0, 0, false, true));
+        ExtractionCostService service = china(catalog);
+        assertNull(service.estimateCents(flash, 14_716, 5_182, 2_102, service.rate()));
+        assertNull(service.estimateCents("qwen3.8-max", 14_716, 5_182, 2_102, service.rate()));
+        when(catalog.current()).thenThrow(new IllegalStateException("unavailable"));
+        when(catalog.model(flash)).thenThrow(new IllegalStateException("unavailable"));
+        assertNull(service.estimateCents(flash, 14_716, 5_182, 2_102, service.rate()));
     }
 }

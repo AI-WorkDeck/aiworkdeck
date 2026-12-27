@@ -142,6 +142,9 @@ export default {
     "versionSaveBusy": "バージョン履歴を整理中のため、変更はまだ保存されていません。少し待ってから再試行してください。",
     "localVersionSaveBusy": "バージョン履歴を整理中のため、保存結果を確認できません。少し待ってから再試行してください。",
     "saveRetryScheduled": "保存に失敗しました。{seconds} 秒後に自動で再試行します",
+    "latestUnsaved": "直前の変更はまだ保存されていません",
+    "saveUnconfirmed": "最新の変更が保存されたことを確認できませんでした",
+    "calcCellEditing": "セルはまだ入力中です。Enter キーを押してから、もう一度保存してください",
     "contentSaveReloadRequired": "以前の保存が中断されました。現在の編集内容を別名で保存してから、ファイルを再読み込みしてください。",
     "contentSaveConflict": "他の場所でファイルが更新されました。現在の編集内容を別名で保存してから、開き直してください。",
     "desktopOnly": "デスクトップアプリ専用"

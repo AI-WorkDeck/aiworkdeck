@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "لم يتم تسجيل الدخول",
     "pasteKeyAdvanced": "متقدم: الصق مفتاح الحساب",
     "pasteKeyCollapse": "إخفاء",
-    "pasteKeyConsentRequired": "تحقق من كلا الاتفاقين أعلاه قبل الاتصال",
     "mobileSyncTitle": "مزامنة الجوال",
     "mobileSyncDesc": "تنتقل الصور والتسجيلات التي تم التقاطها في تطبيق الجوال إلى المشروع المطابق على هذا الكمبيوتر.",
     "mobileSyncNeedsLogin": "لم يتم تسجيل الدخول: مزامنة الجوال متوقفة. تعمل تلقائياً عند تسجيل الدخول بنفس حساب AI WorkDeck.",

@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "Oturum açılmadı",
     "pasteKeyAdvanced": "Gelişmiş: hesap anahtarı yapıştır",
     "pasteKeyCollapse": "Gizle",
-    "pasteKeyConsentRequired": "Bağlanmadan önce yukarıdaki her iki sözleşmeyi de onaylayın",
     "mobileSyncTitle": "Mobil senkronizasyon",
     "mobileSyncDesc": "Mobil uygulamada çekilen fotoğraflar ve kayıtlar bu bilgisayardaki ilgili projeye aktarılır.",
     "mobileSyncNeedsLogin": "Oturum açılmadı: mobil senkronizasyon kapalı. Aynı AI WorkDeck hesabıyla giriş yaptığınızda otomatik olarak açılır.",

@@ -351,17 +351,6 @@ public class AdminConfigController {
                     .body(error(LangText.of("仅管理员可访问此接口", "Admin access only")));
         }
 
-        // 跨境同意闸门要在写库之前把关：平台通道会把内容直接发往境外的模型服务商，
-        // 属「向境外提供个人信息」，需单独同意（个保法第三十九条）。
-        // 判定与文案在 crossBorderBlockReason，与首启向导共用同一处定义。
-        // 只拦「切换到」平台通道：通道没变时照常保存别的设置，撤回同意之后也一样——平台 AI 由运行时闸停着。
-        boolean alreadyPlatform = AiModelProperties.Provider.AWD_CLOUD.name()
-                .equalsIgnoreCase(systemSettingService.get("ai.activeProvider", ""));
-        String crossBorderBlock = alreadyPlatform ? null : crossBorderBlockReason(request.getAi(), crossBorderConsent);
-        if (crossBorderBlock != null) {
-            return ResponseEntity.badRequest().body(error(crossBorderBlock));
-        }
-
         Map<String, String> updates;
         try {
             updates = com.checkba.service.ai.PlatformAiUserScope.call(admin.getId(),
@@ -768,45 +757,6 @@ public class AdminConfigController {
         public void setApiKey(String apiKey) { this.apiKey = apiKey; }
         public String getBaseUrl() { return baseUrl; }
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
-    }
-
-    /**
-     * 是否已就跨境传输取得有效的单独同意：本次请求勾选了，或库里有当前账户、当前站点、同版本的同意记录。
-     * 版本不一致按未同意处理——告知文本改过，旧同意覆盖不到新的处理方式。
-     */
-    private boolean hasCrossBorderConsent(AiConfig ai) {
-        return hasCrossBorderConsent(ai, crossBorderConsent);
-    }
-
-    static boolean hasCrossBorderConsent(AiConfig ai, com.checkba.service.ai.CrossBorderConsentService consent) {
-        if (Boolean.TRUE.equals(ai.getCrossBorderConsent())) return true;
-        if (Boolean.FALSE.equals(ai.getCrossBorderConsent())) return false;
-        return consent.hasConsent();
-    }
-
-    /**
-     * 切换到平台通道时的跨境同意闸门：可以放行返回 null，否则返回给用户看的中文原因。
-     *
-     * <p><b>为什么做成静态、供两个入口共用</b>：这道闸原先只在
-     * {@link #updateAdminConfig} 里，而首启向导走的是 {@link WizardController#initialize}
-     * → 直接调静态的 {@link #toSettingsUpdates}，**完全绕过闸门**。而向导恰恰是用户
-     * 选平台通道的主入口（地雷 15：AWD_CLOUD 在向导里恒可选），于是同意对多数用户
-     * 形同装饰。合规判断只许有一处定义——两处各写一份，迟早只改了其中一处。
-     *
-     * <p>文案红线：不得含「登录」「未授权」「请先」——前端 api.js 用这三个子串判掉线并清会话。
-     */
-    static String crossBorderBlockReason(AiConfig ai, com.checkba.service.ai.CrossBorderConsentService consent) {
-        if (ai == null || ai.getActiveProvider() == null) return null;
-        if (!AiModelProperties.Provider.AWD_CLOUD.name()
-                .equalsIgnoreCase(ai.getActiveProvider().trim())) {
-            return null;
-        }
-        if (hasCrossBorderConsent(ai, consent)) return null;
-        return LangText.of(
-                "「AI WorkDeck 云端」会把你送入 AI 的内容发往境外的模型服务商处理。"
-                        + "勾选跨境传输同意后才能启用；不想让内容出境的话，可以改用本机模型或境内供应商。",
-                "\"AI WorkDeck Cloud\" sends the content you give the AI to a model provider outside mainland China for processing. "
-                        + "Enable it by checking cross-border transfer consent; if you don't want content to leave mainland China, use a local model or a domestic provider instead.");
     }
 
     public static class AiConfig {
