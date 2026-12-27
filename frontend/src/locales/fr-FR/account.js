@@ -281,7 +281,7 @@ export default {
   "registerSuccessToast": "Inscription réussie",
   "registerFailedToast": "Échec de l'inscription",
   "newOrOpenProjectTitle": "Créer ou ouvrir un projet",
-  "newProjectSubtitle": "Un projet est simplement un dossier sur votre ordinateur : les fichiers restent en place et sont toujours visibles dans le Finder.",
+  "newProjectSubtitle": "Un projet est simplement un dossier sur votre ordinateur : les fichiers restent en place et vous pouvez toujours les y voir.",
   "openFolderTitle": "Ouvrir un dossier…",
   "openFolderDesc": "Ouvrez un dossier existant de votre ordinateur en tant que projet — ses fichiers sont automatiquement ajoutés à l'arborescence",
   "createFolderTitle": "Nouveau dossier de projet…",

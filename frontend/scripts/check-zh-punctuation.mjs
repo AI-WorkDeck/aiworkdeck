@@ -6,7 +6,7 @@
 // 存量问题记在 scripts/zh-punctuation-baseline.json（只许减少），新增文案照常拦。
 // 用法：node scripts/check-zh-punctuation.mjs [--write-baseline]
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 
 const CJK = '\\u3400-\\u9fff\\uf900-\\ufaff'
@@ -94,7 +94,7 @@ export function compare(hits, baseline) {
   return { extra, fixed: [...left].filter(([, n]) => n > 0).map(([h]) => h) }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   const baselinePath = path.resolve(process.cwd(), 'scripts/zh-punctuation-baseline.json')
   const hits = await collect()
   if (process.argv.includes('--write-baseline')) {

@@ -105,7 +105,7 @@ export default {
       await this._ready
       return this._alive ? this.$refs.chat : null
     },
-    keepDraft() { if (!this.restoring && this.$refs.chat) this.tab.assistantDraft = this.$refs.chat.composerText() },
+    keepDraft() { if (!this.restoring && this.$refs.chat) this.tab.assistantDraft = this.$refs.chat.unsentText() },
     // 填一句现成的话。输入框里已经有字就不动它，只把光标放回去
     fill(text) {
       if (this.restoring || !this.$refs.chat) { this.tab.assistantDraft ||= text; return }

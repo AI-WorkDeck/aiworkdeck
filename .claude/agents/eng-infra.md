@@ -5,6 +5,14 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 # 工程基建 领域地图
 
+## 持续契约检查
+
+`TaskViewContractTest` 与 `ClientDerivedTextHttpTest.taskViewSchema` 在每次 PR 的既有后端测试中核对事项投影和序列化字段。
+`frontend/tests/lowa-e2e/saved-text-preservation.mjs` 在既有 LOWA job 中每次 PR 运行，较长的旧引擎套件仍按改动区域选择。
+合成 Word（全部文字 story、长文与重复目标）、Excel、PPT 由真实引擎编辑保存，再用 Python 标准库独立读取 OOXML；无模型调用。
+PPT 母版/版式仅对固定合成夹具保留精确已知结果（`fixtures/presentation-text-contract.mjs`），额外文字变化或故障修复都会失败，修复时必须移除对应预期。
+该检查不代表 Office/WPS 原生宿主、桌面自动保存上传、输入法组合态、链接格式或嵌入对象字节已经验证。
+
 职责边界：构建/发版/CI/测试/本地开发。各领域自己的业务测试内容见对应领域文档。
 
 **启动零外部请求（D7，2026-11-24）**：构建出的前端自己不得向任何外部主机发请求。uni-h5 框架 CSS 的 shadow-preload 会在启动 3 秒后拉 `cdn.dcloud.net.cn` 的阴影图——`frontend/scripts/no-framework-egress.mjs` 在 `generateBundle` 里把这类 url 改成 `none`（user 插件的 `transform` 拿不到，CSS 那时已被 vite:css 收走）。CI 在 Build H5 之后跑 `scripts/check-dist-egress.mjs`（CSS 远程 url() / index.html 远程 script·link 即红）；app-e2e J1 有「首启 5 秒内不向外部主机发请求」一步。
