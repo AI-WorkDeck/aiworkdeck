@@ -11,7 +11,7 @@ import { renderToString } from 'vue/server-renderer'
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const sfc = read('../../src/components/settings/VersionSpaceRow.vue')
 const template = sfc.match(/<template>([\s\S]*)<\/template>/)[1]
-const script = sfc.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
+const script = sfc.slice(sfc.indexOf('<script>') + '<script>'.length, sfc.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return')
 const zh = (await import('../../src/locales/zh-CN/admin.js')).default
 const text = (key, args = {}) => zh[key.replace('admin.', '')].replace(/\{(\w+)\}/g, (_, name) => args[name])
 

@@ -10,15 +10,15 @@
     <SettingsRow v-if="space.available" :label="$t('admin.versionSpaceLabel')" :hint="$t('admin.versionSpaceHint')">
       <view class="version-space-control">
         <text v-if="message" class="version-space-text">{{ message }}</text>
-        <button v-if="running" class="version-space-btn" :disabled="busy || space.stopping" @tap="act(stopVersionSpace)">
+        <component :is="'button'" v-if="running" class="version-space-btn" :disabled="busy || space.stopping" type="button" @click="act(stopVersionSpace)">
           {{ $t('admin.versionSpaceStop') }}
-        </button>
-        <button v-else-if="offered" class="version-space-btn" :disabled="busy" @tap="act(releaseVersionSpace)">
+        </component>
+        <component :is="'button'" v-else-if="offered" class="version-space-btn" :disabled="busy" type="button" @click="act(releaseVersionSpace)">
           {{ $t('admin.versionSpaceRelease') }}
-        </button>
-        <button v-else class="version-space-btn" :disabled="busy" @tap="act(checkVersionSpace)">
+        </component>
+        <component :is="'button'" v-else class="version-space-btn" :disabled="busy" type="button" @click="act(checkVersionSpace)">
           {{ $t('admin.versionSpaceCheck') }}
-        </button>
+        </component>
         <text v-if="offered" class="version-space-toggle" @tap="open = !open">
           {{ open ? $t('admin.versionUsageHideProjects') : $t('admin.versionUsageShowProjects') }}
         </text>
@@ -122,8 +122,8 @@ export default {
 <style scoped>
 .version-space-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .version-space-text { font-size: var(--awd-panel-fs); line-height: 1.5; color: var(--awd-text); }
-.version-space-btn { margin: 0; height: 28px; line-height: 26px; padding: 0 12px; font-size: var(--awd-panel-fs); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-surface); color: var(--awd-text); }
-.version-space-btn[disabled] { opacity: 0.5; }
+.version-space-btn { margin: 0; height: 28px; line-height: 26px; padding: 0 12px; font-size: var(--awd-panel-fs); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-surface); color: var(--awd-text); font-family: inherit; cursor: pointer; }
+.version-space-btn[disabled] { opacity: 0.5; cursor: default; }
 .version-space-toggle { font-size: var(--awd-panel-fs); color: var(--awd-accent); cursor: pointer; }
 .version-space-projects { max-height: 240px; overflow-y: auto; padding-block: 4px; }
 .version-space-project { display: flex; justify-content: space-between; gap: 16px; padding-block: 4px; }
