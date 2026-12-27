@@ -419,6 +419,7 @@ public class TabularColumnAuthoringService {
         for (ProjectFile pf : projectFiles.findAllById(ids)) {
             if (pf == null || !projectId.equals(pf.getProjectId())) continue;
             if (Boolean.TRUE.equals(pf.getIsDeleted()) || pf.getDeletedAt() != null) continue;
+            if (!com.checkba.service.ProjectFileAccessService.canAiRead(pf)) continue; // the names go into the prompt (dev-board#2801)
             if (pf.getName() != null && !pf.getName().isBlank()) {
                 names.add(pf.getName().trim());
             }
