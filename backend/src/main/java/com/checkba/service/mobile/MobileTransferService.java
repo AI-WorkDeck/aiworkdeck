@@ -435,6 +435,9 @@ public class MobileTransferService {
                                        Long fileId, String requestId) {
         requireCloudPublication(userId);
         requireRequestId(requestId);
+        // 同一账户的投送排队：扣费、退款、中转原件的位置都只认 requestId。两次同时往下走，
+        // 后到的会覆盖先到的原件，它自己失败时还会退掉先到那笔仍有效的扣费
+        cloudUsers.lockStorageOwner(userId);
         Optional<MobileTransferRequest> existing = repository.findByUserIdAndRequestId(userId, requestId);
         if (existing.isPresent()) return existing.get();
 
