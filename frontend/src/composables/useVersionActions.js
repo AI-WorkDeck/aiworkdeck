@@ -18,6 +18,7 @@
  *   }
  */
 import { revertToVersion, markVersionMilestone, createDraft } from '@/services/api.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 
 export function createVersionActions(host) {
   const t = (k, p) => host.t(k, p)
@@ -36,6 +37,7 @@ export function createVersionActions(host) {
           try {
             const res = await revertToVersion(host.projectId(), sha)
             const affectedFileIds = (res && res.data && res.data.affectedFileIds) || []
+            if (affectedFileIds.length) announceAiChangesWithdrawn(host.projectId())
             host.emit('reload-files', affectedFileIds)
           } catch (e) {
             toast((e && e.message) || t('version.revertFailed'))

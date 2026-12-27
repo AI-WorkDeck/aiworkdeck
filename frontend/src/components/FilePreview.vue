@@ -24,6 +24,16 @@
         </view>
       </view>
 
+      <!-- Web 版没探到浏览器编辑器（dev-board#1940）：探测分不清「没装」与登录页、维护页、临时 404，所以只说「没找到」、现在只能预览，没装过就去装、装过就刷新再试；不让人对着进度条等 -->
+      <view v-if="editorMissing && isOffice" class="preview-no-editor" role="status">
+        <text class="preview-no-editor-title">{{ $t(officeHasPreview ? 'editor.noEditorTitle' : 'editor.noEditorNoPreviewTitle') }}</text>
+        <text class="preview-no-editor-how">{{ $t('editor.noEditorHow') }}</text>
+        <view class="preview-no-editor-links">
+          <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openDesktopDownload" @keydown.enter.prevent="openDesktopDownload" @keydown.space.prevent="openDesktopDownload">{{ $t('editor.noEditorDownload') }}</text>
+          <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openEditorGuide" @keydown.enter.prevent="openEditorGuide" @keydown.space.prevent="openEditorGuide">{{ $t('editor.noEditorGuide') }}</text>
+        </view>
+      </view>
+
       <!-- 预览内容区域 -->
       <view class="preview-body">
         <!-- Word 文档零配置只读渲染：docx-preview 本地解析，无需任何密钥，数据不出本机（承接 #18 T6） -->
@@ -200,7 +210,9 @@ import { getAuthHeaders, getSessionId } from '@/utils/auth.js'
 import { buildStreamUrl } from '@/utils/media/mediaSource.js'
 import { getFileLocalPath } from '@/services/api.js'
 import { locatePdfQuote } from '@/services/pdfLocate.js'
-import { host } from '@/services/host.js'
+import { host, isDesktopHost } from '@/services/host.js'
+import { openExternalUrl } from '@/utils/externalLink.js'
+import { isClientPortalBuild } from '@/utils/clientPortal.js'
 import { revealInFolderKey } from '@/utils/windowChrome.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { previewKindOf } from '@/utils/media/mediaTypes.js'
@@ -225,6 +237,8 @@ const IS_H5 = false
 const IMAGE_MIN_SCALE = 0.1
 const IMAGE_MAX_SCALE = 8
 const PDF_VIEWER_ACK_TIMEOUT_MS = 15000
+const DESKTOP_DOWNLOAD_URL = 'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest'
+const EDITOR_GUIDE_URL = 'https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/self-hosting.md'
 
 export default {
   name: 'FilePreview',
@@ -264,6 +278,7 @@ export default {
   },
   data() {
     return {
+      editorMissing: false,
       textContent: '',
       loading: false,
       blobUrl: '',
@@ -340,6 +355,10 @@ export default {
       // PDF 走本地原生渲染（fetch 成 blob → Chromium/Electron 内置 PDF 引擎），无需 WPS（#36）
       if (!this.file || !this.file.fileType) return false
       return this.file.fileType.toLowerCase() === 'pdf'
+    },
+    officeHasPreview() {
+      return (this.isWord && this.useDocxPreview && !this.docxRenderFailed) ||
+        (this.isPptx && this.usePptxPreview && !this.pptxRenderFailed)
     },
     isOffice() {
       if (!this.file || !this.file.fileType) return false
@@ -483,6 +502,9 @@ export default {
     }
   },
   beforeUnmount() {
+    // 卸载后 vue-i18n 会删掉 this.$t，进行中的异步渲染醒来后不许再往下走
+    this._gone = true
+    this._blobXhrs?.forEach((xhr) => xhr.abort())
     if (this._pdfViewerAck) this._pdfViewerAck.finish(false)
     this._mediaReqId = (this._mediaReqId || 0) + 1
     this._mediaXhr?.abort()
@@ -501,6 +523,7 @@ export default {
   mounted() {
     console.log('FilePreview mounted, file:', this.file, 'fileUrl:', this.fileUrl)
     this.syncImageViewportListeners()
+    this.checkEditorMissing()
   },
   // .preview-image 是 v-else-if 分支：切文件（图片 → docx → 图片）、加载态切换都会重建它。
   // 每次重渲染后比对一次元素身份，换了就把原生监听挪过去（同一元素不重复挂）。
@@ -508,6 +531,19 @@ export default {
     this.syncImageViewportListeners()
   },
   methods: {
+    async checkEditorMissing() {
+      // 桌面版引擎随包分发；没渲染 H5 的平台没有浏览器编辑器可言
+      if (!IS_H5 || isDesktopHost() || isClientPortalBuild() || !host.zetaoffice?.isAvailable) return
+      // reject = 探测说不准（网关 5xx、断网、超时）：不下「没装」的结论
+      const ok = await host.zetaoffice.isAvailable().catch(() => true)
+      if (!this._gone) this.editorMissing = !ok
+    },
+    openDesktopDownload() {
+      openExternalUrl(DESKTOP_DOWNLOAD_URL)
+    },
+    openEditorGuide() {
+      openExternalUrl(EDITOR_GUIDE_URL)
+    },
     async reloadFromBackend(force = true) {
       if (!this.file || !this.isPdf) return false
       return this.reloadPreview(this.file, force)
@@ -695,13 +731,20 @@ export default {
     fetchAuthedBlob() {
       return new Promise((resolve, reject) => {
         if (!this.fileUrl) return reject(new Error(this.$t('files.fileUrlEmptyError')))
+        // 文案先取好：卸载后 vue-i18n 删掉 this.$t，回调里再调会抛错、Promise 永远不落定（dev-board#1940）
+        const networkError = this.$t('common.networkError')
         const headers = getAuthHeaders() || {}
         const xhr = new XMLHttpRequest()
+        // 记下进行中的请求，卸载时 abort；任何结局都从集合里移除并落定 Promise
+        const pending = this._blobXhrs || (this._blobXhrs = new Set())
+        pending.add(xhr)
+        const settle = (fn, value) => { pending.delete(xhr); fn(value) }
         xhr.open('GET', this.fileUrl, true)
         xhr.responseType = 'blob'
         Object.keys(headers).forEach(key => xhr.setRequestHeader(key, headers[key]))
-        xhr.onload = () => xhr.status === 200 ? resolve(xhr.response) : reject(new Error('HTTP ' + xhr.status))
-        xhr.onerror = () => reject(new Error(this.$t('common.networkError')))
+        xhr.onload = () => xhr.status === 200 ? settle(resolve, xhr.response) : settle(reject, new Error('HTTP ' + xhr.status))
+        xhr.onerror = () => settle(reject, new Error(networkError))
+        xhr.onabort = () => settle(reject, new Error('aborted'))
         xhr.send()
       })
     },
@@ -712,6 +755,7 @@ export default {
       try {
         const blob = await this.fetchAuthedBlob()
         await this.$nextTick()
+        if (this._gone) return
         const ref = this.$refs.docxContainer
         const container = ref && (ref.$el || ref)
         if (!container) throw new Error(this.$t('files.renderContainerNotReadyError'))
@@ -726,6 +770,7 @@ export default {
           experimental: true
         })
       } catch (error) {
+        if (this._gone) return
         console.error('docx 本地渲染失败，落 Office 占位分支:', error)
         this.docxRenderFailed = true
       } finally {
@@ -736,7 +781,7 @@ export default {
     async renderPptx() {
       const job = this._slideJob = (this._slideJob || 0) + 1
       const fileId = this.file && this.file.id
-      const current = () => job === this._slideJob && this.file && this.file.id === fileId
+      const current = () => !this._gone && job === this._slideJob && this.file && this.file.id === fileId
       this.pptxLoading = true
       this.pptxRenderFailed = false
       try {
@@ -1530,6 +1575,22 @@ export default {
   white-space: pre-wrap;
   word-break: normal; overflow-wrap: anywhere;
 }
+
+.preview-no-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 16rpx 24rpx;
+  border-bottom: 1rpx solid var(--awd-border);
+  background: var(--awd-surface-2);
+  font-size: 26rpx;
+  text-align: start;
+}
+
+.preview-no-editor-title { color: var(--awd-text); font-weight: 600; }
+.preview-no-editor-how { color: var(--awd-text-2); }
+.preview-no-editor-links { display: flex; flex-wrap: wrap; gap: 24rpx; }
+.preview-no-editor-link { color: var(--awd-accent-text); cursor: pointer; text-decoration: underline; }
 
 .preview-unsupported {
   flex: 1;

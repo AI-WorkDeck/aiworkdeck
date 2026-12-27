@@ -3,6 +3,8 @@
 // dev-board#2262: the AI summary fallback may say "saved" only when a complete save covers the turn's last write.
 // The editor reports its edit generation (editGen) and loaded-document session (editSession) with every save
 // upload (read at export) and with every AI write receipt (command results; the doc_stream_end flush receipt).
+import { loadWorkerFunctions } from '../lowa-unit/_workerFns.mjs'
+const { officeFileExtension } = loadWorkerFunctions(['officeFileExtension'])
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -29,7 +31,7 @@ function workerHarness() {
   const model = { name: 'doc-1' }
   const deps = {
     self: { crypto: { randomUUID: (() => { let n = 0; return () => 'session-' + (++n) })() } },
-    CANCELLED: {}, INFLIGHT: {}, post: (cmd, payload) => posted.push({ cmd, ...payload }),
+    formatReadOnlyModel: null, CANCELLED: {}, INFLIGHT: {}, post: (cmd, payload) => posted.push({ cmd, ...payload }),
     releaseRetiredParaRanges() {}, noteRedlinesMayHaveBeenRemoved() {}, setRedlineAuthor() {}, agentAuthor: () => 'AI',
     humanAuthor: 'me', AGENT_UNTRACKED_ACTIONS: new Set(), RESOLVE_REVISION_ACTIONS: new Set(),
     FINAL_TEXT_READ_ACTIONS: new Set(['get_document_text']), FINAL_TEXT_ACTIONS: new Set(), SINGLE_EDIT_ACTIONS: new Set(),
@@ -84,7 +86,7 @@ test('export_document reads the generation before storing and returns it with th
   const exportMethod = WORKER.slice(WORKER.indexOf('  export_document(p) {'), WORKER.indexOf('  // 导出当前文档为 PDF 字节'))
   let gen = 4
   const deps = {
-    IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+    officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
     mkProp: (name, value) => ({ name, value }),
     xModel: { isModified: () => true, storeToURL(_url, props) {
       gen++ // an edit that is not in these bytes must not raise the reported generation

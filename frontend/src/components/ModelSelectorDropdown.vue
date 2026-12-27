@@ -38,7 +38,7 @@
             @tap.stop="$emit('select', m)">
         <view class="model-option-row">
           <text class="model-option-name">{{ m.name }}</text>
-          <view class="model-option-price" :class="'lv-' + priceLevelOf(m)"
+          <view v-if="hasModelPrice(m, display)" class="model-option-price" :class="'lv-' + priceLevelOf(m)"
                 :title="levelTitle(m)" :aria-label="priceAria(m)">
             <view v-if="priceLevelOf(m)" class="model-level-bar" aria-hidden="true">
               <text v-for="i in levelCount" :key="i" class="model-level-cell" :class="{ on: i <= priceLevelOf(m) }"></text>
@@ -48,8 +48,9 @@
             <text class="model-price-num">{{ priceOf(m).output }}</text>
           </view>
         </view>
-        <view v-if="noteKey(m) || m.tiered || m.vision === false" class="model-option-tags">
+        <view v-if="noteKey(m) || isReferencePrice(m) || m.tiered || m.vision === false" class="model-option-tags">
           <text v-if="noteKey(m)" class="model-note-tag">{{ $t(noteKey(m)) }}</text>
+          <text v-if="isReferencePrice(m)" class="model-reference-tag" :title="$t('chat.modelPriceReferenceHint')">{{ $t('chat.modelPriceReference') }}</text>
           <text v-if="m.tiered" class="model-tier-tag">{{ $t('chat.tieredPricing') }}</text>
           <!-- 严格判 false：vision 缺字段是「未知」，标出来等于造谣 -->
           <text v-if="m.vision === false" class="model-novision-tag">{{ $t('chat.noVisionTag') }}</text>
@@ -68,6 +69,10 @@
         <text class="model-footnote-line">{{ unitLine }}</text>
         <text class="model-footnote-line">{{ basisLine }}</text>
         <text class="model-footnote-line">{{ $t('chat.modelPriceLevelLegend') }}</text>
+        <view v-if="hasReferencePrice" class="model-footnote-line">
+          <text class="model-reference-tag">{{ $t('chat.modelPriceReference') }}</text>
+          <text>{{ $t('chat.modelPriceReferenceHint') }}</text>
+        </view>
       </template>
       <text v-if="networkRegionBasis" class="model-footnote-line">{{ $t('chat.networkBasis', { basis: networkRegionBasis }) }}</text>
       <text v-if="regionLimited" class="model-footnote-line model-region-note">{{ $t('chat.modelsRegionLimited') }}</text>
@@ -80,6 +85,8 @@ import {
   PRICE_LEVEL_COUNT,
   chargedFormula,
   formatRateDate,
+  hasModelPrice,
+  isReferencePrice,
   modelPriceTexts,
   normalizePriceDisplay,
   priceLevelOf,
@@ -120,6 +127,9 @@ export default {
     autoStaysInMainland() {
       return this.groups.some(g => g.key === 'stay')
     },
+    hasReferencePrice() {
+      return this.groups.some(g => g.models.some(isReferencePrice))
+    },
     display() {
       return normalizePriceDisplay(this.priceDisplay)
     },
@@ -129,11 +139,13 @@ export default {
     basisLine() {
       const d = this.display
       if (d.basis === 'charged') {
+        const formula = chargedFormula(d, this.groups.some(g => g.models.some(m => m.priceBasis)))
+        // 这一句不提汇率，后面也就不跟「即时汇率，更新于…」
+        if (formula.key === 'chat.modelPriceFeeIncluded') return this.$t(formula.key, formula.params)
         const sourceKey = { live: 'chat.modelPriceSourceLive', manual: 'chat.modelPriceSourceManual', default: 'chat.modelPriceSourceDefault' }[d.rateSource]
         const date = formatRateDate(d.rateUpdatedAt)
         const meta = [sourceKey ? this.$t(sourceKey) : '', date ? this.$t('chat.modelPriceUpdatedOn', { date }) : '']
           .filter(Boolean).join(this.$t('chat.modelPriceMetaSep'))
-        const formula = chargedFormula(d)
         const main = this.$t(formula.key, formula.params)
         return meta ? this.$t('chat.modelPriceWithMeta', { main, meta }) : main
       }
@@ -149,6 +161,8 @@ export default {
     signIn() {
       return requireAccount({ reason: 'ai' })
     },
+    hasModelPrice,
+    isReferencePrice,
     priceLevelOf,
     noteKey(m) {
       return Object.hasOwn(NOTE_KEYS, m.note) ? NOTE_KEYS[m.note] : ''
@@ -162,7 +176,8 @@ export default {
     },
     priceAria(m) {
       const p = this.priceOf(m)
-      return this.$t('chat.modelPriceAria', { input: p.input, output: p.output })
+      const text = this.$t('chat.modelPriceAria', { input: p.input, output: p.output })
+      return isReferencePrice(m) ? `${text} · ${this.$t('chat.modelPriceReference')}` : text
     },
     onOptionKey(e, m) {
       e.preventDefault()
@@ -311,6 +326,7 @@ export default {
 }
 .model-note-tag,
 .model-tier-tag,
+.model-reference-tag,
 .model-novision-tag {
   /* 同一档中性灰，刻意不用告警色：读不了图会自动降级 OCR、长上下文涨价是计价差异，都不是错误 */
   font-size: 10px;
@@ -319,6 +335,10 @@ export default {
   background: var(--awd-surface-3);
   border-radius: 3px;
   padding: 1px 4px;
+}
+
+.model-footnote .model-reference-tag {
+  margin-inline-end: 4px;
 }
 
 /* ===== 价格列：两个数，等宽数字，右对齐成一列 ===== */

@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "ย้ายไปยังไดเรกทอรีรากแล้ว",
   "importSuccessCount": "นำเข้าแล้ว {count} รายการ",
   "importPartialResult": "สำเร็จ {success} รายการ ล้มเหลว {fail} รายการ",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "ไม่ได้นำเข้ารวม {count} ไฟล์",
   "importFileFailedRetry": "นำเข้าไฟล์ไม่สำเร็จ โปรดลองอีกครั้ง",
   "importFailed": "นำเข้าไม่สำเร็จ",
   "importDropUnreadable": "แหล่งที่มาไม่ได้ให้ไฟล์ที่อ่านได้ โปรดบันทึกลงเครื่องของคุณ แล้วลากจากโฟลเดอร์นั้น",

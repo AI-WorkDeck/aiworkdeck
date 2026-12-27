@@ -9,8 +9,8 @@
  * 或者多跳一次。规则写死在这里，CI 每次跑。
  *
  * 2026-08 改动（三级 → 两级）：概览不再是列表与工作台之间的一站独立页，而是
- * 工作台中栏的一个标签（rail 第一个按钮，内容本体 components/project-home/
- * ProjectHomePane.vue 两个宿主共用）。列表点卡片直接 reLaunch 进工作台。
+ * 工作台里的两块（左栏 ProjectHomePane、没开标签时的中栏 ProjectNextPane，都在
+ * components/project-home/）。列表点卡片直接 reLaunch 进工作台。
  * pages/project-home 薄壳保留给直链与深链。
  *
  * 2026-09-29 改动（dev-board#1047，登录后置 + 欢迎标签）：启动一律落工作台外壳
@@ -21,7 +21,7 @@
  *
  * 术语（同名不同物，别看串）：
  *   工作台       = pages/project-overview/project-overview（四列干活界面，不改名）
- *   项目概览     = 一页纸卷轴 ProjectHomePane，宿主是工作台左栏 / project-home 薄壳页
+ *   项目概览     = ProjectHomePane（左栏）+ ProjectNextPane（中间），宿主是工作台 / project-home 薄壳页
  *   项目列表页   = pages/project-list/project-list（直链薄壳；内容是工作台左栏「项目」面板）
  *
  * 用法：cd frontend && npm run check:nav
@@ -681,6 +681,15 @@ check('工作台里「项目概览」是开左栏面板，不是跳页也不是�
   return null
 })
 
+check('打开着项目时，欢迎页从顶栏切换器进（项目概览主列不再放这个链接）', () => {
+  const src = readVue('src/pages/project-overview/project-overview.vue')
+  const at = src.indexOf('switcher-welcome')
+  if (at < 0) return '切换器里缺 .switcher-welcome 一项'
+  if (at < src.indexOf('switcher-home') || at > src.indexOf('switcher-all')) return '「打开欢迎页」应当排在「项目概览」之后、「全部项目…」之前'
+  if (!src.slice(at, at + 160).includes('projectSwitcherOpen = false; openWelcomeTab()')) return '点了应当收起切换器并打开欢迎标签'
+  return null
+})
+
 check('rail 第一项是项目概览，左栏渲染 ProjectHomePane', () => {
   const rail = readFrontend('src/config/leftSidebarPlugins.js')
   const i = rail.indexOf('LEFT_SIDEBAR_PLUGINS = [')
@@ -775,15 +784,18 @@ checkFull('概览页容器带全三个 e2e 锚点类名', () => {
   return miss.length ? '缺 e2e 锚点: ' + miss.join(', ') : null
 })
 
-checkFull('概览的五个内容区块在 ProjectHomePane 里（两个宿主共用同一份）', () => {
+checkFull('概览分两块：左栏 ProjectHomePane、中间 ProjectNextPane，两个宿主都挂了', () => {
   const src = readVueOrNull('src/components/project-home/ProjectHomePane.vue')
   if (src === null) return NOT_YET
-  const miss = ['<ProfileHeader', '<OverviewStatsBar', '<ActivityFeed', '<TaskSchedule', '<ConversationList']
-    .filter((t) => !src.includes(t))
-  if (miss.length) return '缺子组件: ' + miss.join(', ')
+  const miss = ['<ProfileHeader', '<ActivityFeed'].filter((t) => !src.includes(t))
+  if (miss.length) return '左栏缺子组件: ' + miss.join(', ')
   const shell = readVueOrNull(HOME_VUE)
   if (shell === null) return NOT_YET
-  if (!shell.includes('<ProjectHomePane')) return '概览薄壳页没有挂 ProjectHomePane'
+  const workbench = readVue('src/pages/project-overview/project-overview.vue')
+  for (const tag of ['<ProjectHomePane', '<ProjectNextPane']) {
+    if (!shell.includes(tag)) return '概览薄壳页没有挂 ' + tag
+    if (!workbench.includes(tag)) return '工作台没有挂 ' + tag
+  }
   return null
 })
 
@@ -832,24 +844,23 @@ checkFull('概览页 → 项目列表页按页面栈分流', () => {
 })
 
 checkFull('概览轮询纪律', () => {
-  const src = readVueOrNull('src/components/project-home/ProjectHomePane.vue')
-  if (src === null) return NOT_YET
-  // 禁字断言只看实际代码：概览页的注释里要写明「绝不调 /version/status」的理由，
-  // 那段说明性文字不该把断言判红。
-  if (src.includes('getVersionStatus') || src.includes('/version/status')) {
-    return '不许调 /version/status：它在 enabled 时会跑两次 git add，并与工作台争 per-project 锁'
+  for (const file of ['src/components/project-home/ProjectHomePane.vue', 'src/components/project-home/ProjectNextPane.vue', 'src/utils/projectOverviewStore.js']) {
+    const src = readVueOrNull(file)
+    if (src === null) return NOT_YET
+    // 禁字断言只看实际代码：注释里要写明「绝不调 /version/status」的理由，不该把断言判红。
+    if (src.includes('getVersionStatus') || src.includes('/version/status')) {
+      return file + ' 不许调 /version/status：它在 enabled 时会跑两次 git add，并与工作台争 per-project 锁'
+    }
+    if (src.includes('setInterval')) return file + ' 不许起轮询'
   }
-  if (src.includes('setInterval')) return 'A 期只在 onLoad 与 onShow 各刷一次，不起轮询'
   return null
 })
 
-checkFull('五个子组件的根节点类名是 e2e 锚点', () => {
+checkFull('概览各块的根节点类名是 e2e 锚点', () => {
   const map = {
     'src/components/project-home/ProfileHeader.vue': 'profile-header',
-    'src/components/project-home/OverviewStatsBar.vue': 'overview-stats-bar',
     'src/components/project-home/ActivityFeed.vue': 'activity-feed',
-    'src/components/project-home/TaskSchedule.vue': 'task-schedule',
-    'src/components/project-home/ConversationList.vue': 'conversation-list',
+    'src/components/project-home/ProjectNextPane.vue': 'project-next-pane',
   }
   const bad = []
   for (const [file, cls] of Object.entries(map)) {
