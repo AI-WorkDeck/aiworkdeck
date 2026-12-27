@@ -913,10 +913,14 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
   缩到 300 → AI 面板收起。被**自动**收起的记 `panelAutoCollapsed`，窗口变宽（回差 24px）只
   自动打开这些；用户自己关的永不自动打开；自动收起不写 `saveSidebarCollapsed`。窄窗只限
   **显示宽**（`narrowWidthCap` → `sidebarShownWidth` / `aiPanelShownWidth`），`sidebarWidth` /
-  `aiPanelWidth` 仍是用户宽，变宽后原样还原；拖拽起点用显示宽（tabDragSplit）。放不下时用户
-  从任何入口打开面板（`sidebarCollapsed` / `showAiPanel` 的 watcher → `onPanelOpened`）一律作
-  **浮层抽屉**（`.as-overlay`，不挤文档；Esc、焦点进编辑器 iframe、点工作区或再点开关关闭；
-  同时只开一个；AI 浮层开着时自动收起的左栏不会挤回来）。截图临时 1px 几何：两栏被自动
+  `aiPanelWidth` 仍是用户宽，变宽后原样还原；拖拽起点用显示宽（tabDragSplit）。用户从任何入口
+  打开面板都走 `sidebarCollapsed` / `showAiPanel` 的 watcher → `onPanelOpened`：
+  打开**左栏**时 AI 面板先让位（`panelTreeFirst` → `planPanels` 的 `treeFirst`：AI 缩到 300 →
+  左栏缩到 200 → AI 自动收起），左栏独自还放不下（主布局 < 736）才作**浮层抽屉**；这个标志
+  一直留到用户关左栏或打开 AI 面板，期间拖宽拖窄都不会为了 AI 面板收掉左栏（dev-board#2884，
+  此前 736–835 宽点左栏图标毫无反应）。打开 **AI 面板**时放不下就作浮层抽屉。浮层
+  （`.as-overlay`）不挤文档；Esc、焦点进编辑器 iframe、点工作区或再点开关关闭；
+  同时只开一个；AI 浮层开着时自动收起的左栏不会挤回来。截图临时 1px 几何：两栏被自动
   收起、恢复后自动回来、宽度不变（用例钉着）。审阅面板本来就是编辑器里的浮层，不在规划里。
   主窗口 `minWidth 760 / minHeight 520`。测试 `panel-width-limits.test.mjs`。
   单测 `frontend/tests/project-home/panel-width-limits.test.mjs`（`npm run test:project-home`）。
