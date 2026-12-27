@@ -105,14 +105,18 @@ test('recovery material reads only a current project file and never prepares an 
   assert.equal(calls.length, 1)
 })
 test('a finished redaction hands the original and its copy to the host; a failed or cancelled one does not', async () => {
-  for (const answer of [{ data: { file: { id: 9 } } }, { file: { id: 9 } }]) {
+  for (const [answer, expectedExposed] of [
+    [{ data: { file: { id: 9 } } }, []],
+    [{ file: { id: 9 } }, []],
+    [{ data: { file: { id: 9 }, exposedNames: ['青禾诉云杉案'] } }, ['青禾诉云杉案']],
+  ]) {
     const asked = []
     const { services } = fixture({ permissions: () => ['file_read', 'file_write'], api: { desensitizeFile: async () => answer, previewSensitiveFile: async () => answer },
       actions: { prepareFile: async () => false, redacted: (...args) => { asked.push(args) } } })
     await services.request('sensitive', 'preview', { fileId: 1 })
     assert.deepEqual(asked, [])
     assert.equal(await services.request('sensitive', 'redact', { fileId: 1 }), answer)
-    assert.deepEqual(asked, [[1, { id: 9 }]])
+    assert.deepEqual(asked, [[1, { id: 9 }, expectedExposed]])
   }
   const asked = []
   let release
