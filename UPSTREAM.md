@@ -5,6 +5,13 @@
 
 This root `UPSTREAM.md` tracks the upstream projects, branches, commits, licenses, and local adaptation paths integrated into AI WorkDeck, complementing subsystem-specific provenance docs ([`frontend/src/zetaoffice/public/UPSTREAM.md`](frontend/src/zetaoffice/public/UPSTREAM.md) and [`litviz/UPSTREAM.md`](litviz/UPSTREAM.md)) as well as [`REUSE.toml`](REUSE.toml) and [`legal/THIRD-PARTY-COMPONENTS.md`](legal/THIRD-PARTY-COMPONENTS.md).
 
+Build tooling note (dev-board#2924): `frontend/scripts/check-vue-shared.cjs` uses
+Acorn 8.15.0 (`https://github.com/acornjs/acorn`, MIT), now an explicit frontend
+devDependency (previously transitive), to inspect packaged JavaScript without
+executing it. Vue shared is pinned to 3.5.44 (`https://github.com/vuejs/core`, MIT);
+the existing uni-h5 slot compatibility patch remains in place. Upstream version
+and license comments are retained in the rebuilt business-plugin bundles.
+
 ## 1. LibreOffice WASM (LOWA) & ZetaJS
 
 | Field | Value |

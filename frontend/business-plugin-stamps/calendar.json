@@ -13,6 +13,8 @@
     "2983b83a711d9c1bfa1a26642efdc04421fa6c6bf98a7cd2421fefce43dae2cd  frontend/plugin-app/main.js",
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
+    "8458039039b4b4e6b71ecc50fc7c60ebfa37a897114c9fa7caedea9d4a1be63e  frontend/scripts/check-vue-shared.cjs",
+    "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "3d4fec1658b4215f0da8574e21cd2eabb2ad990215500dbd46004efa59468e26  frontend/src/components/AgentMessage/MentionPicker.vue",
     "ac36f36c8d1439d7aa5fdd39493f869f9097b210de8f3fb563e68dfb64c41d42  frontend/src/components/AwdDatePicker.vue",
     "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
@@ -161,11 +163,10 @@
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "aab76978ffd3a00a0fe3a65e6d768c4515c3b5360532faf476b832ff9f2ccdee  frontend/src/utils/personalCollections.js",
     "d6fe5b7a3674125626191996494e15a458e713e1ad0ac8e998defb1a877307fa  frontend/src/utils/taskStore.js",
-    "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
+    "ea6a64514904149274ba495da1a4ae90c5d1e07520565818a947efe8611435e9  frontend/vite.business-plugins.config.js",
     "55ee63c020009de54a5a5da6c24dcf557c33e3b3c1b29ef5f4c0edaa9dc6c561  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
   "deps": {
-    "node_modules/@dcloudio/uni-cli-shared/node_modules/@vue/shared": "3.4.21",
     "node_modules/@dcloudio/uni-h5": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-h5-vue": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-i18n": "3.0.0-4080420251103001",
@@ -180,18 +181,19 @@
     "node_modules/@intlify/core-base/node_modules/@intlify/message-compiler": "11.4.25",
     "node_modules/@intlify/shared": "11.4.25",
     "node_modules/@vue/devtools-api": "6.6.4",
+    "node_modules/@vue/shared": "3.5.44",
     "node_modules/chinese-days": "1.5.9",
     "node_modules/preact": "10.12.1",
     "node_modules/vue-i18n": "11.4.25",
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "cf3cb874112600dc049e98aee5a35bd1db5168896a6b45d123a412e9d013cc3d  official-plugins/calendar/web/assets/index-BiEQ2Cbz.js",
-    "d3da4132d454885ee8814079c3f60adfbe3887a232d488a8ae92fb7a1313e32e  official-plugins/calendar/web/assets/index-RsZuGaMe.css",
-    "5a4564f219aa75656aa28bddf1bd2aa1db8e012e448286a257ee4f82ca0641f6  official-plugins/calendar/web/assets/pages-panel.WoQD9n64.js",
-    "73bf1346c68e7f0ac9851065dd13361114383060678339f68cbfaa5261802ee8  official-plugins/calendar/web/assets/panel-DcrlCsl_.css",
+    "6963cc86531a0e7414756b9c419034048c5bf02a7eee2b7e9dfba6e31c546fff  official-plugins/calendar/web/assets/index-D8L1UST4.css",
+    "337403b25f1bb2b6a24aa04c9d42c8fbe83215a29f727eb22ef3267cc9e8ed1b  official-plugins/calendar/web/assets/index-Dm9TKJzn.js",
+    "a46efe516bd2b603416044aac0078032530bd05c2fb521a8f20988201a69cf21  official-plugins/calendar/web/assets/pages-panel.CJ9XNgEG.js",
+    "c072df443caad5a6eeaa1a9bbad7788e716196ba889a09ee08268de7040c602b  official-plugins/calendar/web/assets/panel-D3ejkSEd.css",
     "e7b6a7c5d9d6898d81f6c75f1fa40bf39fd2849ad0945e95d924b2f3816fbca1  official-plugins/calendar/web/assets/uni.47840af3.css",
-    "b4523c1782be3f8f38e0c7e20e7401a2025cb7143140817323f02753319401af  official-plugins/calendar/web/index.html",
+    "88211d6912912f46db5e65fbe75df6750550bb18795a0f73e73f700d7673e167  official-plugins/calendar/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/calendar/web/static/iconmark_v2.png"
   ]
 }

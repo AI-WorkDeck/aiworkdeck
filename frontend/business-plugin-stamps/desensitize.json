@@ -9,6 +9,8 @@
     "2983b83a711d9c1bfa1a26642efdc04421fa6c6bf98a7cd2421fefce43dae2cd  frontend/plugin-app/main.js",
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
+    "8458039039b4b4e6b71ecc50fc7c60ebfa37a897114c9fa7caedea9d4a1be63e  frontend/scripts/check-vue-shared.cjs",
+    "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "3de0f8acfb7bdbc011270a33bbb91ca32005651c43a0cf8459aa91fac1cbee13  frontend/src/components/DesensitizePane.vue",
@@ -78,11 +80,10 @@
     "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
-    "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
+    "ea6a64514904149274ba495da1a4ae90c5d1e07520565818a947efe8611435e9  frontend/vite.business-plugins.config.js",
     "55ee63c020009de54a5a5da6c24dcf557c33e3b3c1b29ef5f4c0edaa9dc6c561  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
   "deps": {
-    "node_modules/@dcloudio/uni-cli-shared/node_modules/@vue/shared": "3.4.21",
     "node_modules/@dcloudio/uni-h5": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-h5-vue": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-i18n": "3.0.0-4080420251103001",
@@ -91,16 +92,17 @@
     "node_modules/@intlify/core-base/node_modules/@intlify/message-compiler": "11.4.25",
     "node_modules/@intlify/shared": "11.4.25",
     "node_modules/@vue/devtools-api": "6.6.4",
+    "node_modules/@vue/shared": "3.5.44",
     "node_modules/vue-i18n": "11.4.25",
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "6e9f05130fea34e604e78e4b40ef10086db516e088d84a9dfa23c4fcde5f538b  official-plugins/desensitize/web/assets/index-BfqF6CC2.js",
-    "d3da4132d454885ee8814079c3f60adfbe3887a232d488a8ae92fb7a1313e32e  official-plugins/desensitize/web/assets/index-RsZuGaMe.css",
-    "0eb7276f8ba9af4f69c469c126c86625999db08c65bae5bb8274a541103cf936  official-plugins/desensitize/web/assets/pages-panel.B2HBnBtZ.js",
-    "ad1d658f7eac7dad9b49cea254ae6de373c856cbed8ff51cadfc129194a6db0b  official-plugins/desensitize/web/assets/panel-m7_OGMJP.css",
+    "91e0bd9a7ab78a3982ad9d96e7ac04c0aab9d988a45c6959487f477e5ff85c18  official-plugins/desensitize/web/assets/index-CCW8KL2w.js",
+    "6963cc86531a0e7414756b9c419034048c5bf02a7eee2b7e9dfba6e31c546fff  official-plugins/desensitize/web/assets/index-D8L1UST4.css",
+    "1b5a7e4ba12e60b822a540b751a6763d43a13e729bd076a27484484440e881da  official-plugins/desensitize/web/assets/pages-panel.BLpbPWbz.js",
+    "65df7aae7e240a12519d0306fbca96718117f237019d8ec45ccba0f4258a54bc  official-plugins/desensitize/web/assets/panel-DmLPX6vR.css",
     "ccb52b5b07f98804f32f665090f1e341c9032687e16f3521466ce6d8277c5b77  official-plugins/desensitize/web/assets/uni.e5a378a4.css",
-    "d9cee6c203788578a7cf36d0e68625bf2a3c6ab146c83a7a75edf51d02507fa7  official-plugins/desensitize/web/index.html",
+    "1ae0862e611ce2f6fba45f104573859237b82aa9f3504d77b5f3445cb3509323  official-plugins/desensitize/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/desensitize/web/static/iconmark_v2.png"
   ]
 }

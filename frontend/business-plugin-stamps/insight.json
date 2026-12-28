@@ -10,6 +10,8 @@
     "2983b83a711d9c1bfa1a26642efdc04421fa6c6bf98a7cd2421fefce43dae2cd  frontend/plugin-app/main.js",
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
+    "8458039039b4b4e6b71ecc50fc7c60ebfa37a897114c9fa7caedea9d4a1be63e  frontend/scripts/check-vue-shared.cjs",
+    "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "7468eab67f64246b6cf46abf139feeb0394c016342ef374fb87e2b309d211b4c  frontend/src/components/ContractReviewPane.vue",
@@ -103,11 +105,10 @@
     "a35680a834eb254630e4df1f938df47947b72d45fc27a502cce191bc1f07228b  frontend/src/utils/insightMatch.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
-    "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
+    "ea6a64514904149274ba495da1a4ae90c5d1e07520565818a947efe8611435e9  frontend/vite.business-plugins.config.js",
     "55ee63c020009de54a5a5da6c24dcf557c33e3b3c1b29ef5f4c0edaa9dc6c561  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
   "deps": {
-    "node_modules/@dcloudio/uni-cli-shared/node_modules/@vue/shared": "3.4.21",
     "node_modules/@dcloudio/uni-h5": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-h5-vue": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-i18n": "3.0.0-4080420251103001",
@@ -116,16 +117,17 @@
     "node_modules/@intlify/core-base/node_modules/@intlify/message-compiler": "11.4.25",
     "node_modules/@intlify/shared": "11.4.25",
     "node_modules/@vue/devtools-api": "6.6.4",
+    "node_modules/@vue/shared": "3.5.44",
     "node_modules/vue-i18n": "11.4.25",
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "dc06ccf2f6f0035e038eac4a307828c5880251559736a6639a44252100437d4d  official-plugins/insight/web/assets/index-CxRmosjF.js",
-    "d3da4132d454885ee8814079c3f60adfbe3887a232d488a8ae92fb7a1313e32e  official-plugins/insight/web/assets/index-RsZuGaMe.css",
-    "35ca356388540cf23d219fe883fbc04663253fd2eafee71b51e7964d50fedadc  official-plugins/insight/web/assets/pages-panel.DRZoUk0n.js",
-    "6ab5cfc92b5cb9603f61ecec29d20e3b3a9ac7cdd4c8ae3b4ff3080b0e667eec  official-plugins/insight/web/assets/panel-8W9IzmOf.css",
+    "ab5e5b1d3c1edd81c81ba23390482cd46a97807755e452151e024f04b99c8242  official-plugins/insight/web/assets/index-BA6WyAqu.js",
+    "6963cc86531a0e7414756b9c419034048c5bf02a7eee2b7e9dfba6e31c546fff  official-plugins/insight/web/assets/index-D8L1UST4.css",
+    "2499b8ea61cb07bc89fa2af246cc57b3ddb785bcfc7176db5f3c9a2e9f7e2c01  official-plugins/insight/web/assets/pages-panel.CJ7SZLu5.js",
+    "4a4584741c2a9b25e28818fcf02b883afa8f20248fc7eb0686b574744c22d916  official-plugins/insight/web/assets/panel-WTPld3SC.css",
     "1a129d565345c43510ac1d2286eb238219f178b3bcddbb1137b75f67d4fef731  official-plugins/insight/web/assets/uni.0889007c.css",
-    "a5e3f1fe74c8fccca97acc2a247b2a89b26415372b01b8dbcccfe9fb1649a103  official-plugins/insight/web/index.html",
+    "6d06107dcfc10af1b075e49a71884849268c5afb60d16ffeca54b09ecced7700  official-plugins/insight/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/insight/web/static/iconmark_v2.png"
   ]
 }
