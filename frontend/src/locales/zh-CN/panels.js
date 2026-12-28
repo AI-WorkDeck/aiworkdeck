@@ -491,7 +491,6 @@ export default {
   evGenerateFailed: '生成失败',
 
   // ClipboardPanel.vue
-  cpUnlockHint: '另有 {count} 条历史记录，解锁无限版后可查看',
   cpLoading: '加载中...',
   cpEmpty: '暂无记录',
   cpEmptyHint: '复制文字、图片或文件后会出现在这里',

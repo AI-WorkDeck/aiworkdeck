@@ -152,12 +152,14 @@ test('shipping supervisor callback records the verified launch rather than the c
   const start = source.indexOf('function configureBackendSupervision(')
   const end = source.indexOf('// 增量更新（docs/INCREMENTAL_UPDATE_DESIGN.md）', start)
   let supervisor
+  let ownAiHandOvers = 0
   class FakeSupervisor {
     constructor(_services, onChange) { this.onChange = onChange; supervisor = this }
     bindPowerMonitor() {} start() {}
   }
   const context = vm.createContext({ services: h.manager, updateService: null, console, BackendSupervisor: FakeSupervisor,
     powerMonitor: {}, BrowserWindow: { getAllWindows: () => [] }, logDesktopEvent() {},
+    ownAiAccounts: () => ({ backendReady: async () => { ownAiHandOvers++ } }),
     require: name => { assert.equal(name, './services/overlay'); return overlay } })
   vm.runInContext(`let backendSupervisor = null; let backendStartupFailed = false; ${source.slice(start, end)}
     configureBackendSupervision()`, context)
@@ -166,6 +168,10 @@ test('shipping supervisor callback records the verified launch rather than the c
   assert.equal(currentLaunch.bootRecorded, undefined)
   supervisor.onChange({ ok: true }, currentLaunch)
   assert.equal(overlay.readCurrent(h.correctCtx).bootFailures, 0)
+  // dev-board#2863: every backend child that becomes healthy starts without keys and gets them again.
+  assert.equal(ownAiHandOvers, 2)
+  supervisor.onChange({ ok: false }, undefined)
+  assert.equal(ownAiHandOvers, 2)
 })
 
 test('shipping service IPC does not expose the internal child process or overlay launch', async () => {

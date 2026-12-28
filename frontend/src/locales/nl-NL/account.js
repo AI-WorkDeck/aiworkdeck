@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Proefversie niet gestart · {days} dagen / {calls} AI-beurten",
-  "trialActive": "Proefversie · {days} dagen resterend · {calls} AI-beurten resterend",
-  "trialExhaustedCalls": "AI-beurten van de proefversie opgebruikt",
-  "trialExpiredDays": "Proefversie beëindigd",
-  "trialStale": "(offline, saldo wacht op synchronisatie)",
-  "trialTerms": "Afhankelijk van de overeenkomst",
   "standardUserRole": "Standaardgebruiker",
   "backToProjectList": "Terug naar projecten",
   "confirmBtn": "Bevestigen",

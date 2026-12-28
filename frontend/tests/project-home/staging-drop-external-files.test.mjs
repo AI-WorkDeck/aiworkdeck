@@ -16,7 +16,7 @@
 // 内部格式两条路径都判定为空时才会走到这里）就 emit('drop-files', ...) 交给宿主
 // 走真实上传；两条内部格式解析路径都加 fileType !== 'folder' 守卫。
 //
-// FileStagingArea.vue 是 Options API 且依赖不多（ICONS 常量 + UnlockHint 组件，
+// FileStagingArea.vue 是 Options API 且依赖不多（ICONS 常量，
 // 组件 import 只在 template/components 里用到，跟 methods 逻辑无关），照
 // libre-editor-retry-reentrancy.test.mjs 的套路把 <script> 抠出来 new Function
 // 求值，真跑 onDrop。
@@ -34,7 +34,7 @@ function loadOptions(host = {}) {
     .replace(/^import .*$/gm, '')
     .replace(/export default \{/, 'return {')
   const dependencies = {
-    ICONS: {}, UnlockHint: {}, FileTypeIcon: {}, host,
+    ICONS: {}, FileTypeIcon: {}, host,
     captureDroppedFiles, isExternalFileDrag, nativeEvent, nativeDataTransfer,
     prefetchLocalFilePath, startExternalFileDrag, applyDragImage,
     getApiBaseUrl: () => 'http://fixture.invalid', getAuthHeaders: () => ({}),

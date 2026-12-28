@@ -55,7 +55,7 @@ const recorder = {
 window.externalStop = ()=>{recorder.recorderState.status='idle';recorder.recorderState.projectId=null;row.status='RECORDED';frame.contentWindow.postMessage({awd:1,type:'event',event:'speech.stopped',data:{}},'*')};
 const getDocInsight=async()=>({code:0,data:{run:{id:1,status:'DONE'},entities:[entity],findings:[]}});
 const getDocInsightEntity=async()=>({code:0,data:{detail:{source:'project-file',fileId:20,fileName:'合成依据.docx'}}});
-const refreshDocInsightEntity=async()=>({}),parseDocInsight=async()=>({});
+const refreshDocInsightEntity=async()=>({}),parseDocInsight=async()=>({}),tellPrice=async()=>true;
 const reviews={listReviewStandards:async()=>[{...standard}],saveReviewStandard:async(_pid,data)=>{window.standard={...data,id:4,version:2,confirmedVersion:null};calls.push(['save',data]);return {...standard}},confirmReviewStandard:async(_pid,id,version)=>{standard.confirmedVersion=version;calls.push(['confirmStandard',id,version]);return {...standard}},getContractReview:async()=>({run:null})};
 const {insightEntityTabMethods}=(()=>{${tabs};return {insightEntityTabMethods}})();
 window.workbench={leftFiles:[{id:10}],rightFiles:[],activeFileIdLeft:10,splitMode:false,focusedPane:'left',$refs:{fileTree:{allFiles:[{id:20,name:'合成依据.docx'}]}},closeInsightHoverCard(){},triggerWorkbenchResize(){},$nextTick:fn=>fn(),openFile(file){calls.push(['open',file.id,this.focusedPane])},...insightEntityTabMethods};

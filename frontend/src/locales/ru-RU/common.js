@@ -33,7 +33,6 @@ export default {
   "requestFailedWithStatus": "Ошибка запроса ({status})",
   "tooManyRequests": "Слишком много запросов. Подождите немного и повторите попытку",
   "smsVerificationRequired": "Для этого действия требуется подтверждение по SMS",
-  "freeQuotaExceeded": "Вы использовали все бесплатные кредиты",
   "serviceErrorRetryLater": "Ошибка сервиса. Повторите попытку позже",
   "loginExpired": "Сессия истекла. Войдите снова",
   "uploadFailed": "Ошибка загрузки",

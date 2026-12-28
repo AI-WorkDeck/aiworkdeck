@@ -6,6 +6,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 const store = new Map()
 globalThis.localStorage = {
@@ -18,7 +19,7 @@ globalThis.Word = {
   run: async (cb) => cb({ document: { body: { load() {}, text: '' } }, sync: async () => {} })
 }
 
-const { activateSession, send, messages, banner, input, sendFailed, streaming, consentRequired, acceptConsent, askConsent, pickModel, modelGroups, modelCatalog, selectedModel, useMainlandModel, consentModel, consentMainland } = await import('./chatSession.js')
+const { activateSession, send, messages, banner, input, sendFailed, streaming, consentRequired, acceptConsent, askConsent, pickModel, modelGroups, modelCatalog, selectedModel, chooseModel, notice, useMainlandModel, consentModel, consentMainland } = await import('./chatSession.js')
 const { crossBorderConsent, postDictate } = await import('./api.js')
 const { t } = await import('./i18n.js')
 
@@ -32,7 +33,7 @@ function reply(body, status = 200) {
   }
 }
 
-function backend({ agreed = false, saveFails = false } = {}) {
+function backend({ agreed = false, saveFails = false, models = { models: [], defaultModel: '' } } = {}) {
   const calls = { chat: [], consent: [] }
   const state = { agreed, sse: null }
   globalThis.fetch = async (url, options = {}) => {
@@ -52,6 +53,7 @@ function backend({ agreed = false, saveFails = false } = {}) {
       calls.chat.push(JSON.parse(options.body).message)
       return reply(state.agreed ? { status: 'ok' } : REFUSAL)
     }
+    if (url.endsWith('/api/ai/models')) return reply(models)
     if (url.endsWith('/api/voice/dictate')) return reply(REFUSAL)
     throw new Error(`未预期的请求: ${url}`)
   }
@@ -155,6 +157,7 @@ test('等回包时换了账户：不替后一个人发草稿，也不把前一�
   let release
   globalThis.fetch = (url, o) => String(url).endsWith('/api/ai/cross-border-consent') ? new Promise((r) => { release = r }) : before(url, o)
   const pending = acceptConsent()
+  while (!release) await new Promise((r) => setTimeout(r, 1))
   const next = backend({ agreed: true })
   await activateSession({ settings: { ...SETTINGS, token: 'awdt_b' }, projectId: 'p7' })
   input.value = 'B 没写完'
@@ -238,11 +241,14 @@ test('听写要同意：接着转写，不把输入框里没写完的话发出�
 
 test('模型标记：没有名单不分组；选可能离开的先问，同意后才换；也可以改用内地模型', async () => {
   store.clear()
-  const { calls, state } = backend()
+  const served = { models: [], defaultModel: 'a' }
+  const { calls, state } = backend({ models: served })
   await activateSession({ settings: SETTINGS, projectId: 'p11' })
+  await new Promise((r) => setTimeout(r, 5))
   modelCatalog.value = { models: [{ id: 'a', name: 'A' }], defaultModel: 'a' }
   assert.deepEqual(modelGroups.value.map((g) => [g.title, g.models.length]), [['', 1]])
   modelCatalog.value = { models: [{ id: 'a', name: 'A', mainland: true }, { id: 'b', name: 'B', mainland: false }, { id: 'c', name: 'C' }], defaultModel: 'a' }
+  served.models = modelCatalog.value.models
   assert.deepEqual(modelGroups.value.map((g) => [g.key, g.models.map((m) => m.id)]), [['stay', ['a']], ['leave', ['b', 'c']]])
   await pickModel('a')
   assert.equal(selectedModel.value, 'a')
@@ -265,6 +271,193 @@ test('模型标记：没有名单不分组；选可能离开的先问，同意�
   await pickModel('c')
   assert.equal(selectedModel.value, 'c')
   await pickModel('')
+})
+
+test('dev-board#2863：卡片出来后改用了自己的 AI 账户，再点「改用内地模型」：不把官方名单里的模型写进去，也不替他发话', async () => {
+  store.clear()
+  const own = { models: [{ id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro' }], defaultModel: 'deepseek-v4-pro', priceDisplay: { channel: 'byok' } }
+  const official = { models: [{ id: 'a', name: 'A', mainland: true }], defaultModel: 'a', priceDisplay: { channel: 'platform' } }
+  for (const [project, models] of [['p12', own], ['p13', official]]) {
+    const { calls, state } = backend({ models })
+    await activateSession({ settings: SETTINGS, projectId: project })
+    await new Promise((r) => setTimeout(r, 5))
+    await pickModel('')
+    modelCatalog.value = official   // 名单是切换之前拉的
+    input.value = '看一下第三条'
+    await send()
+    assert.equal(consentRequired.value, true)
+    consentMainland.value = { id: 'a', name: 'A' }
+    state.agreed = true   // 换成留在内地的模型之后，后端不再拦
+    await useMainlandModel()
+    assert.equal(consentRequired.value, false)
+    if (models === own) {
+      assert.equal(selectedModel.value, '')
+      assert.deepEqual(modelCatalog.value, own)
+      assert.deepEqual(calls.chat, ['看一下第三条'])
+      assert.equal(input.value, '看一下第三条')
+    } else {
+      assert.equal(selectedModel.value, 'a', '还在用官方 AI：照旧换过去并重发')
+      assert.equal(calls.chat.length, 2)
+    }
+  }
+  await pickModel('')
+})
+
+// 以下几条由 #2723 的独立复核带来：出卡之后换成自己的 AI 账户，两个按钮都不能再写回官方模型
+const OFFICIAL = { models: [{ id: 'official-away', name: 'Away', mainland: false }, { id: 'official-local', name: 'Local', mainland: true }], defaultModel: 'official-local', priceDisplay: { channel: 'platform' } }
+const OWN = { models: [{ id: 'own/model', name: 'Own' }], defaultModel: 'own/model', priceDisplay: { channel: 'byok' } }
+
+async function officialModelCard(project, settings = SETTINGS) {
+  store.clear()
+  const served = { models: OFFICIAL.models, defaultModel: OFFICIAL.defaultModel, priceDisplay: OFFICIAL.priceDisplay }
+  const back = backend({ models: served })
+  await activateSession({ settings, projectId: project })
+  await new Promise((r) => setTimeout(r, 5))
+  chooseModel('')
+  await pickModel('official-away')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(consentRequired.value, true)
+  consentMainland.value = { id: 'official-local', name: 'Local' }
+  return { ...back, served }
+}
+
+for (const [name, press] of [['改用内地模型', useMainlandModel], ['同意并继续', acceptConsent]]) {
+  test(`「${name}」：窗格已经拿到自己账户的清单，旧卡当场收掉，再点也不改模型`, async () => {
+    const { calls } = await officialModelCard('v1' + name)
+    modelCatalog.value = OWN
+    assert.equal(consentRequired.value, false)
+    chooseModel('own/model')
+    await press()
+    assert.equal(selectedModel.value, 'own/model')
+    assert.deepEqual(calls.consent.filter((m) => m === 'POST'), [])
+    chooseModel('')
+  })
+
+  test(`「${name}」：桌面端换了账户而窗格还不知道，点的时候才发现：收卡、说明，不改模型`, async () => {
+    const { calls, served } = await officialModelCard('v2' + name)
+    Object.assign(served, OWN)
+    await press()
+    assert.equal(consentRequired.value, false)
+    assert.equal(selectedModel.value, '')
+    assert.equal(notice.value, t('consentCardOutdated'))
+    assert.deepEqual(calls.consent.filter((m) => m === 'POST'), [])
+  })
+
+  test(`「${name}」：还是官方 AI，但要换的模型已经不在清单里：不写进去`, async () => {
+    const { served } = await officialModelCard('v3' + name)
+    served.models = [{ id: 'official-new', name: 'New', mainland: true }]
+    await press()
+    assert.equal(consentRequired.value, false)
+    assert.equal(selectedModel.value, '')
+  })
+}
+
+// 第二轮复核的两条复现：点旧卡时没拿到「这一次」的清单，就不能拿手上的旧清单放行
+for (const [name, press] of [['改用内地模型', useMainlandModel], ['同意并继续', acceptConsent]]) {
+  test(`「${name}」：桌面端已换成自己的账户，核对清单时 503：不改模型、不记同意、不接着做，卡片留着并说可以再点`, async (tc) => {
+    const { calls, served } = await officialModelCard('r1' + name)
+    chooseModel('official-away')
+    Object.assign(served, OWN)
+    const through = globalThis.fetch
+    tc.after(() => { globalThis.fetch = through; chooseModel('') })
+    globalThis.fetch = (url, o) => String(url).endsWith('/api/ai/models') ? Promise.resolve(reply({}, 503)) : through(url, o)
+    const before = JSON.stringify([...store])
+    await press()
+    assert.equal(JSON.stringify([...store]), before, '没核对上就不能把官方模型写进 awd_addin_model')
+    assert.equal(selectedModel.value, 'official-away')
+    assert.deepEqual(calls.consent.filter((m) => m === 'POST'), [])
+    assert.equal(consentRequired.value, true)
+    assert.equal(notice.value, t('consentCheckFailed'))
+    // 网络好了再点一次：这回拿到新清单，知道卡已经过时
+    globalThis.fetch = through
+    await press()
+    assert.equal(consentRequired.value, false)
+    assert.equal(selectedModel.value, 'official-away')
+    assert.equal(notice.value, t('consentCardOutdated'))
+  })
+
+  test(`「${name}」：双击，第一份清单被第二份取代：不拿旧清单放行，等第二份回来收卡`, async (tc) => {
+    const { calls } = await officialModelCard('r2' + name)
+    chooseModel('official-away')
+    const through = globalThis.fetch
+    tc.after(() => { globalThis.fetch = through; chooseModel('') })
+    const releases = []
+    globalThis.fetch = (url, o) => String(url).endsWith('/api/ai/models') ? new Promise((r) => releases.push(r)) : through(url, o)
+    const first = press()
+    const second = press()
+    await new Promise((r) => setTimeout(r, 5))
+    assert.equal(releases.length, 2)
+    releases[0](reply(OWN))
+    await first
+    assert.equal(selectedModel.value, 'official-away', '被取代的那次不能放行')
+    assert.equal(store.get('awd_addin_model'), 'official-away')
+    releases[1](reply(OWN))
+    await second
+    assert.equal(selectedModel.value, 'official-away')
+    assert.equal(store.get('awd_addin_model'), 'official-away')
+    assert.deepEqual(calls.consent.filter((m) => m === 'POST'), [])
+    assert.equal(consentRequired.value, false)
+    assert.equal(notice.value, t('consentCardOutdated'))
+  })
+
+  test(`「${name}」：核对途中连接变了：这次不算，卡片留着可以再点`, async (tc) => {
+    const settings = { ...SETTINGS }
+    const { calls } = await officialModelCard('r3' + name, settings)
+    const through = globalThis.fetch
+    tc.after(() => { globalThis.fetch = through; chooseModel('') })
+    let release
+    globalThis.fetch = (url, o) => String(url).endsWith('/api/ai/models') ? new Promise((r) => { release = r }) : through(url, o)
+    const pressing = press()
+    await new Promise((r) => setTimeout(r, 5))
+    settings.token = 'awdt_other'
+    release(reply(OFFICIAL))
+    await pressing
+    assert.equal(selectedModel.value, '')
+    assert.deepEqual(calls.consent.filter((m) => m === 'POST'), [])
+    assert.equal(consentRequired.value, true)
+    assert.equal(notice.value, t('consentCheckFailed'))
+  })
+}
+
+test('同意卡：一次点击没走完之前，两个按钮都点不了；走完（哪怕出错）才恢复', async () => {
+  const sfc = readFileSync(new URL('../components/ConsentCard.vue', import.meta.url), 'utf8')
+  const buttons = [...sfc.matchAll(/<button[^>]*class="consent-accept[^>]*>/g)].map((m) => m[0])
+  assert.equal(buttons.length, 2)
+  const handlers = buttons.map((b) => {
+    assert.match(b, /:disabled="busy"/)
+    return b.match(/@click="(\w+)"/)[1]
+  })
+  const body = sfc.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '')
+  for (const name of handlers) {
+    let settle
+    const runs = []
+    const wait = (which) => () => { runs.push(which); return new Promise((resolve, reject) => { settle = { resolve, reject } }) }
+    const card = new Function('ref', 'acceptConsent', 'useMainlandModel', `${body}; return { ${[...new Set(handlers)].join(', ')}, busy }`)(
+      (value) => ({ value }), wait('accept'), wait('mainland'))
+    const pressed = card[name]()
+    assert.equal(card.busy.value, true, name)
+    for (const other of handlers) card[other]()
+    assert.equal(runs.length, 1, `${name}：没走完之前再点哪个都不算`)
+    settle.resolve(true)
+    await pressed
+    assert.equal(card.busy.value, false)
+    const failing = card[name]()
+    settle.reject(new Error('x'))
+    await failing.catch(() => {})
+    assert.equal(card.busy.value, false)
+  }
+})
+
+test('用自己的账户、官方做图这一次要同意：清单没变，同意后同一个回答原样再发一次', async () => {
+  store.clear()
+  const { calls } = backend({ models: OWN })
+  await activateSession({ settings: SETTINGS, projectId: 'v4' })
+  await new Promise((r) => setTimeout(r, 5))
+  const answer = '<ask_user_answer id="q1">用官方 AI 这一次</ask_user_answer>'
+  await send(answer, { displayText: '用官方 AI 这一次' })
+  assert.equal(consentRequired.value, true)
+  await acceptConsent()
+  assert.deepEqual(calls.chat, [answer, answer])
 })
 
 test('听写被拒带着原因；旧后端没有这个端点时不出入口', async () => {

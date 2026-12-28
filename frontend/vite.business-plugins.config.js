@@ -56,7 +56,7 @@ export default defineConfig({
       if (!file.startsWith(root + '/') || !/\.(js|vue)(?:\?|$)/.test(file)) return
       return code.replace(/(['"])@\/([^'"\n]+)\1/g, (_match, quote, path) => {
         const voiceOverrides = { 'services/host.js': 'host.js', 'services/componentDownloads.js': 'componentDownloads.js', 'utils/meetingRecorder.js': 'meetingRecorder.js', 'utils/paidTranscribeGate.js': 'account.js', 'utils/requireAccount.js': 'account.js', 'utils/auth.js': 'account.js' }
-        const target = id === 'insight' && path === 'services/contractReview.js' ? resolve(root, 'plugin-app/insight/api.js') : id === 'voice' && voiceOverrides[path] ? resolve(root, 'plugin-app/voice', voiceOverrides[path]) : /^services\/api(?:\.js)?$/.test(path) ? resolve(root, ['insight', 'voice', 'calendar', 'favorites', 'clipboard'].includes(id) ? 'plugin-app/' + id + '/api.js' : 'plugin-app/adapters/api.js')
+        const target = id === 'insight' && ['services/contractReview.js', 'utils/priceNoticeGate.js'].includes(path) ? resolve(root, 'plugin-app/insight/api.js') : id === 'voice' && voiceOverrides[path] ? resolve(root, 'plugin-app/voice', voiceOverrides[path]) : /^services\/api(?:\.js)?$/.test(path) ? resolve(root, ['insight', 'voice', 'calendar', 'favorites', 'clipboard'].includes(id) ? 'plugin-app/' + id + '/api.js' : 'plugin-app/adapters/api.js')
           : /^i18n(?:\/index\.js)?$/.test(path) ? resolve(root, 'plugin-app/adapters/i18n.js') : resolve(root, 'src', path)
         return quote + normalizePath(target) + quote
       })

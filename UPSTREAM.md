@@ -149,3 +149,31 @@ checked against msoffcrypto-tool as an independent implementation.
 | License | ISC; dependency source and license remain unmodified |
 | Local use | `frontend/src/utils/docxSaveGuard.js`: streaming XML well-formedness checks, no external entity resolution |
 | Adaptation | No vendored source or upstream modifications; promoted from an existing test dependency to a direct runtime dependency |
+
+## 8. Orca (encrypted API-key file store & AI accounts UI structure)
+
+| Field | Value |
+|---|---|
+| Upstream Project | Orca by Lovecast Inc. |
+| Upstream Repository | `https://github.com/stablyai/orca` (commit `a976dd5a0f49b003dd15ee8c0f565bb45d609e12`) |
+| Upstream License | `MIT` |
+| Local Paths | `desktop/main/own-ai/credential-file-io.js`, `desktop/main/own-ai/encrypted-api-key-file-store.js`, `frontend/src/utils/ownAiAccounts.js`, `frontend/src/components/admin/OwnAiAccountsSection.vue`, `frontend/src/components/admin/OwnAiAccountRow.vue` |
+
+JavaScript ports of `src/main/credentials/credential-file-io.ts`,
+`encrypted-api-key-file-store.ts` and the small helpers named in each file header, where
+the full MIT notice is kept (`SPDX-License-Identifier: AGPL-3.0-or-later AND MIT`).
+Local changes: the plaintext fallback is removed, so nothing is written when system
+encryption is unavailable; the stat-signature cache is left out because keys are read
+only at backend start and after a change; the Windows ACL step, which needs Orca's native
+add-on, is left out (DPAPI and the user profile's own permissions protect the file).
+
+The Vue settings components (`OwnAiAccountsSection.vue`, `OwnAiAccountRow.vue`) and
+pure helper (`ownAiAccounts.js`) rewrite the account directory, provider row, inline key
+field, and failure-copy mapping structure from Orca's React files
+(`src/renderer/src/components/settings/accounts/{AccountsPane,account-directory,account-provider,account-card}.tsx`,
+`usage/DeepSeek{AccountsSection,ApiKeyField,StatusRow}.tsx`, and
+`src/shared/agent-session/failures/agent-session-failure-copy.ts`), keeping the MIT
+copyright notice (`SPDX-License-Identifier: AGPL-3.0-or-later AND MIT`). Local changes:
+reimplemented in Vue 3 with AI WorkDeck's `--awd-*` design tokens and 20-locale i18n;
+automatic account switching, credential-file readers, and subscription sign-in flows are
+omitted.

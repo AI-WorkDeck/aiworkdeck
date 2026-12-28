@@ -32,11 +32,11 @@ class AgentTextLanguageTest {
     @Test
     void userFacingReason_followsAppLanguage() {
         assertEquals("触发了限流", LlmErrorClassifier.Kind.RATE_LIMITED.userFacingReason());
-        assertEquals("账户额度不足", LlmErrorClassifier.Kind.QUOTA_EXHAUSTED.userFacingReason());
+        assertEquals("账户余额不足", LlmErrorClassifier.Kind.QUOTA_EXHAUSTED.userFacingReason());
 
         switchToEnglish();
         assertEquals("hit a rate limit", LlmErrorClassifier.Kind.RATE_LIMITED.userFacingReason());
-        assertEquals("ran out of account credit", LlmErrorClassifier.Kind.QUOTA_EXHAUSTED.userFacingReason());
+        assertEquals("ran out of account balance", LlmErrorClassifier.Kind.QUOTA_EXHAUSTED.userFacingReason());
     }
 
     @Test

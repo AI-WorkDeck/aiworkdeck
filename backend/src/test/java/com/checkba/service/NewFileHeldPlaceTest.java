@@ -154,7 +154,7 @@ class NewFileHeldPlaceTest {
         when(sessions.withFileContentWriteLock(anyLong(), any()))
                 .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(1)).get());
         service = new ProjectFileService(files, mock(com.checkba.service.ai.ProjectRagService.class),
-                factory, sessions, mock(UserService.class), mock(com.checkba.service.quota.StageQuotaService.class),
+                factory, sessions, mock(UserService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
         service.setStorageResolverForTest(resolver);

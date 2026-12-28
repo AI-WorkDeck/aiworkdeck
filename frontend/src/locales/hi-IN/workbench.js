@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "सिस्टम के अनुसार",
   "skinSectionTitle": "थीम स्किन",
   "skinDefaultName": "पूर्वी शांति (डिफ़ॉल्ट)",
-  "walletChipTitle": "Credits बैलेंस और सदस्यता स्तर; खाता सेटिंग्स खोलने के लिए क्लिक करें",
+  "walletChipTitle": "खाते का बैलेंस और सदस्यता स्तर; खाता सेटिंग्स खोलने के लिए क्लिक करें",
   "walletMenuLabel": "खाता और शेष राशि",
   "trialInfo": "ट्रायल के बारे में",
   "trialCountdown": "ट्रायल - {n} दिन शेष",

@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Impor kertas kerja",
   "draftReport": "Draf laporan uji tuntas",
   "draftHint": "Draf hanya terlihat oleh pengacara. Persyaratan yang telah diterbitkan terkunci; salin daftar periksa untuk merevisinya.",
-  "aiReviewEnabled": "Aktifkan pemeriksaan AI (menggunakan kredit AI pengacara penerbit, dengan persetujuan klien)",
+  "aiReviewEnabled": "Aktifkan pemeriksaan AI (ditagihkan ke akun pengacara penerbit, dengan persetujuan klien)",
   "searchItems": "Cari item atau persyaratan",
   "untitledItem": "Item tanpa judul",
   "noMatchingItems": "Tidak ada item yang cocok dengan filter ini.",

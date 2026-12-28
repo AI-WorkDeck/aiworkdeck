@@ -138,7 +138,6 @@ class MobileRelayLandingTest {
         when(factory.getStorageService()).thenReturn(new LocalFileStorageService(resolver));
         ProjectFileService target = new ProjectFileService(files, mock(com.checkba.service.ai.ProjectRagService.class),
                 factory, mock(WorkSessionService.class), mock(UserService.class),
-                mock(com.checkba.service.quota.StageQuotaService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
         ReflectionTestUtils.invokeMethod(target, "setStorageResolverForTest", resolver);
