@@ -491,7 +491,8 @@
     state.leads.loading = true;
     render();
     try {
-      const res = await awd.services.request('bidLeads', 'search', q);
+      const outboundQuery = leadsCore.normalizeQueryForMainlandSearch ? leadsCore.normalizeQueryForMainlandSearch(q) : q;
+      const res = await awd.services.request('bidLeads', 'search', outboundQuery);
       // B3 + MF4: 丢弃过时代次/旧请求序号/旧连接/旧账号的迟到响应，防止旧筛选覆盖新筛选
       if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqConnKey !== lastConnectionKey) return;
       const list = (res && Array.isArray(res.leads)) ? res.leads : [];
@@ -573,18 +574,31 @@
         : entry.matchLevel === 'medium'
           ? el('span', { className: 'pm-match pm-match-medium', text: t('panel.leads.matchMedium') })
           : null;
-      const metaParts = [lead.buyer, lead.region, lead.budget, lead.deadline ? t('panel.leads.deadline', { date: lead.deadline }) : ''].filter(Boolean);
+      const metaNodes = [];
+      if (lead.buyer) metaNodes.push(el('span', { text: lead.buyer }));
+      if (lead.region) metaNodes.push(el('span', { text: lead.region }));
+      if (lead.budget) metaNodes.push(el('span', { text: lead.budget }));
+      if (lead.deadline) {
+        const tmpl = t('panel.leads.deadline', { date: '\u0000' });
+        const parts = tmpl.split('\u0000');
+        metaNodes.push(el('span', {}, [
+          parts[0] || null,
+          el('bdi', { dir: 'ltr', className: 'pm-ltr', text: lead.deadline }),
+          parts[1] || null
+        ]));
+      }
       list.appendChild(el('div', { className: 'pm-lead-row' }, [
         el('div', { className: 'pm-lead-main' }, [
           el('div', { className: 'pm-lead-head' }, [
             el('span', { className: 'pm-lead-title', text: lead.title || lead.leadId }),
             matchBadge
           ]),
-          metaParts.length ? el('div', { className: 'pm-lead-meta' }, metaParts.map((m) => el('span', { text: m }))) : null
+          metaNodes.length ? el('div', { className: 'pm-lead-meta' }, metaNodes) : null
         ]),
         el('div', { className: 'pm-lead-act' }, [
           btn(existing ? t('panel.leads.continueBid') : t('panel.leads.prepareBid'),
-            () => (existing ? continueBidFromLead(lead, existing) : prepareBidFromLead(lead, false)), 'awd-btn-primary')
+            () => (existing ? continueBidFromLead(lead, existing) : prepareBidFromLead(lead, false)),
+            existing ? '' : 'awd-btn-primary')
         ])
       ]));
     });
@@ -738,7 +752,13 @@
           await loadFiles(true);
         }
         state.cancellable = false;
-        notice(t('panel.rfp.updated', { added: res.addedCount, kept: res.preservedEditedCount }), 'info');
+        notice(
+          t(res.needsManualUpdateOffer ? 'panel.rfp.updatedManualKeep' : 'panel.rfp.updated', {
+            added: res.addedCount,
+            kept: res.preservedEditedCount
+          }),
+          res.needsManualUpdateOffer ? 'warn' : 'info'
+        );
       } catch (e) {
         state.cancellable = false;
         state.leads.failedDroppedRfp = {
@@ -754,7 +774,8 @@
 
   // ---------- 审阅与缺口紧凑顶条 ----------
 
-  function renderReviewBar() {
+  function renderReviewBar(opts) {
+    const forTender = !!(opts && opts.forTender);
     const latest = state.results[0];
     const items = (state.matrix && state.matrix.items) || [];
     if (!latest && !items.length && !state.leads.activeLeadSourceUrl) return null;
@@ -762,10 +783,11 @@
     const gaps = items.filter((it) => it.status === 'missing' || it.status === 'partial');
     const bar = el('div', { className: 'pm-review-bar' });
 
-    const counts = el('div', { className: 'pm-review-counts' }, [
+    const counts = el('div', Object.assign({ className: 'pm-review-counts' }, forTender ? { id: 'matrix-summary' } : {}), [
       el('span', { className: 'awd-badge awd-badge-accent', text: t('panel.sum.met', { n: sum.met }) }),
       el('span', { className: 'awd-badge awd-badge-gold', text: t('panel.sum.partial', { n: sum.partial }) }),
       el('span', { className: 'awd-badge awd-badge-warning', text: t('panel.sum.missing', { n: sum.missing }) }),
+      sum.pending ? el('span', { className: 'awd-badge pm-badge-pending', text: t('panel.sum.pending', { n: sum.pending }) }) : null,
       sum.points ? el('span', { className: 'awd-badge awd-badge-info', text: t('panel.sum.points', { risk: sum.pointsAtRisk, total: sum.points }) }) : null
     ]);
     const topRight = el('div', { className: 'pm-actions' }, [
@@ -794,8 +816,9 @@
     }
 
     if (state.leads.activeLeadSourceUrl) {
+      const hasFormalRfp = leadsCore.isCandidateRfpFile(state.tenderPath);
       bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
-        el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.draftFromNotice') }),
+        hasFormalRfp ? null : el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.draftFromNotice') }),
         el('button', {
           type: 'button', className: 'pm-link',
           text: t('panel.rfp.openSourceBtn'),
@@ -1221,7 +1244,7 @@
   const readable = () => state.files.filter((f) => rc.isReadable(f.path) && !/\.(xlsx?|csv|pptx?)$/i.test(f.path));
 
   function renderTender(view) {
-    const rev = renderReviewBar();
+    const rev = renderReviewBar({ forTender: true });
     if (rev) view.appendChild(rev);
     if (state.leads.droppedRfpPath) {
       view.appendChild(el('div', { className: 'pm-rfp-banner' }, [
@@ -1240,12 +1263,12 @@
       el('div', { className: 'pm-toolbar' }, [select,
         btn(t('panel.tender.extract'), extractRequirements, 'awd-btn-primary', { disabled: state.busy || !state.tenderPath }),
         btn(t('panel.tender.match'), matchAll, '', { disabled: state.busy || !m.items.length }),
-        btn(t('panel.tender.export'), exportMatrix, '', { disabled: state.busy || !m.items.length })]),
-      m.items.length ? el('div', { className: 'pm-summary', id: 'matrix-summary' }, [
+        rev ? null : btn(t('panel.tender.export'), exportMatrix, '', { disabled: state.busy || !m.items.length })]),
+      !rev && m.items.length ? el('div', { className: 'pm-summary', id: 'matrix-summary' }, [
         el('span', { className: 'awd-badge awd-badge-accent', text: t('panel.sum.met', { n: sum.met }) }),
         el('span', { className: 'awd-badge awd-badge-gold', text: t('panel.sum.partial', { n: sum.partial }) }),
         el('span', { className: 'awd-badge awd-badge-warning', text: t('panel.sum.missing', { n: sum.missing }) }),
-        sum.pending ? el('span', { className: 'awd-badge', text: t('panel.sum.pending', { n: sum.pending }) }) : null,
+        sum.pending ? el('span', { className: 'awd-badge pm-badge-pending', text: t('panel.sum.pending', { n: sum.pending }) }) : null,
         sum.points ? el('span', { className: 'awd-badge awd-badge-info', text: t('panel.sum.points', { risk: sum.pointsAtRisk, total: sum.points }) }) : null
       ]) : null
     ]));
@@ -1288,9 +1311,14 @@
     if (!box) return;
     const sum = core.summary(state.matrix.items);
     const badges = box.querySelectorAll('.awd-badge');
-    badges[0].textContent = t('panel.sum.met', { n: sum.met });
-    badges[1].textContent = t('panel.sum.partial', { n: sum.partial });
-    badges[2].textContent = t('panel.sum.missing', { n: sum.missing });
+    if (badges[0]) badges[0].textContent = t('panel.sum.met', { n: sum.met });
+    if (badges[1]) badges[1].textContent = t('panel.sum.partial', { n: sum.partial });
+    if (badges[2]) badges[2].textContent = t('panel.sum.missing', { n: sum.missing });
+    const pending = box.querySelector('.pm-badge-pending');
+    if (pending) {
+      if (sum.pending) { pending.textContent = t('panel.sum.pending', { n: sum.pending }); pending.hidden = false; }
+      else pending.hidden = true;
+    }
     const points = box.querySelector('.awd-badge-info');
     if (points) points.textContent = t('panel.sum.points', { risk: sum.pointsAtRisk, total: sum.points });
   }

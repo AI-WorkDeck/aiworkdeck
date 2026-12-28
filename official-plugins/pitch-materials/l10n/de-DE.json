@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Aufgabenstatus konnte vor dem Projektwechsel nicht gespeichert werden. Bitte erneut versuchen.",
   "panel.leads.openMcpSettings": "QCC MCP einrichten",
   "panel.rfp.draftFromNotice": "Entwurf aus Bekanntmachung erstellt. Offizielle Vergabeunterlagen ablegen, um Bewertungskriterien zu ergänzen.",
-  "panel.rfp.openSourceBtn": "Originalbekanntmachung öffnen"
+  "panel.rfp.openSourceBtn": "Originalbekanntmachung öffnen",
+  "panel.rfp.updatedManualKeep": "Aus den offiziellen Vergabeunterlagen ergänzt: {added} Anforderungen hinzugefügt, {kept} bearbeitete Zeilen behalten. Ihr bearbeiteter Entwurf wurde nicht überschrieben; klicken Sie bei Bedarf auf Aktualisieren."
 }

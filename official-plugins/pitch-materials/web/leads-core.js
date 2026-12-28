@@ -30,37 +30,74 @@
   const MAX_PERSISTED_CACHE_ENTRIES = 4;
   const MAX_CACHED_LEADS = 30;
   const DEFAULT_LEGAL_KEYWORDS_ZH = ['法律顾问', '法律服务'];
+  const DEFAULT_LEGAL_KEYWORDS_ZH_HANT = ['法律顧問', '法律服務'];
   const DEFAULT_LEGAL_KEYWORDS_EN = ['legal counsel', 'legal services'];
   const DEFAULT_INFO_TYPES_ZH = ['招标公告'];
+  const DEFAULT_INFO_TYPES_ZH_HANT = ['招標公告'];
 
   // Controlled practice-area taxonomy: automatic outbound QCC keyword inference ONLY emits entries from
   // this fixed legal vocabulary (never arbitrary free-text copied from credentials/tags/areas).
+  // Supports zh (Simplified), zhHant (Traditional for zh-TW/zh-HK), and en; mainland QCC queries map zhHant -> zh transparently.
   const CONTROLLED_LEGAL_TAXONOMY = [
-    { zh: '常年法律顾问', en: 'legal counsel', aliases: ['常年法律顾问', '常年顾问', '法律顾问', 'general counsel', 'legal counsel', 'retainer'] },
-    { zh: '法律服务', en: 'legal services', aliases: ['法律服务', '综合法律', 'legal service', 'legal services'] },
-    { zh: '国企合规', en: 'state-owned compliance', aliases: ['国企合规', '国有企业', '国企', '国资', '城投', 'soe', 'state-owned'] },
-    { zh: '合规管理', en: 'compliance', aliases: ['合规管理', '合规体系', '企业合规', '合规', 'compliance', 'regulatory'] },
-    { zh: '建设工程', en: 'construction', aliases: ['建设工程', '建筑工程', '工程总承包', 'epc', 'construction', 'infrastructure'] },
-    { zh: '房地产', en: 'real estate', aliases: ['房地产', '不动产', '土地', '城市更新', 'real estate', 'property'] },
-    { zh: '公司治理', en: 'corporate governance', aliases: ['公司治理', '公司法', '公司业务', '股权架构', 'corporate', 'governance'] },
-    { zh: '并购重组', en: 'M&A', aliases: ['并购重组', '兼并收购', '资产重组', '收并购', '并购', 'm&a', 'merger', 'acquisition'] },
-    { zh: '投融资', en: 'investment and financing', aliases: ['投融资', '私募股权', '风险投资', '基金', 'pe', 'vc', 'investment', 'financing'] },
-    { zh: '资本市场', en: 'capital markets', aliases: ['资本市场', '证券发行', '上市', 'ipo', '债券发行', '发债', 'capital market', 'securities'] },
-    { zh: '金融资管', en: 'banking and finance', aliases: ['金融资管', '银行金融', '资产管理', '信托', '保险', '金融', 'banking', 'finance', 'asset management'] },
-    { zh: '争议解决', en: 'dispute resolution', aliases: ['争议解决', '民商事诉讼', '商事仲裁', '诉讼', '仲裁', 'litigation', 'arbitration', 'dispute'] },
-    { zh: '知识产权', en: 'intellectual property', aliases: ['知识产权', '专利', '商标', '著作权', '商业秘密', 'intellectual property', 'patent', 'trademark'] },
-    { zh: '劳动用工', en: 'employment', aliases: ['劳动用工', '劳动人事', '劳动争议', '劳动合规', 'employment', 'labor'] },
-    { zh: '涉外法律', en: 'cross-border legal', aliases: ['涉外法律', '跨境投资', '国际贸易', '海商海事', 'cross-border', 'international trade', 'maritime'] },
-    { zh: '破产重整', en: 'restructuring and insolvency', aliases: ['破产重整', '破产清算', '债务重组', '重整', 'insolvency', 'bankruptcy', 'restructuring'] },
-    { zh: '税务法律', en: 'tax', aliases: ['税务法律', '税法', '税务筹划', '税务', 'tax'] },
-    { zh: '政府法律顾问', en: 'government legal counsel', aliases: ['政府法律顾问', '行政法', '行政复议', '行政诉讼', '政府采购', 'government', 'administrative'] },
-    { zh: '数据合规', en: 'data compliance', aliases: ['数据合规', '网络安全', '个人信息保护', '隐私保护', 'data privacy', 'cybersecurity'] },
-    { zh: '反垄断', en: 'antitrust', aliases: ['反垄断', '反不正当竞争', '经营者集中', '竞争法', 'antitrust', 'competition'] },
-    { zh: '能源环保', en: 'energy and environment', aliases: ['能源环保', '新能源', '双碳', '环保', '矿产', 'energy', 'environment', 'esg'] },
-    { zh: '医药健康', en: 'healthcare and life sciences', aliases: ['医药健康', '生命科学', '医疗合规', '医药', 'healthcare', 'life sciences', 'pharma'] },
-    { zh: '基础设施', en: 'infrastructure and PPP', aliases: ['基础设施', '特许经营', 'ppp', '公用事业', 'public utilities'] },
-    { zh: '尽职调查', en: 'due diligence', aliases: ['尽职调查', '专项核查', 'legal due diligence', 'due diligence'] }
+    { zh: '常年法律顾问', zhHant: '常年法律顧問', en: 'legal counsel', aliases: ['常年法律顾问', '常年法律顧問', '常年顾问', '常年顧問', '法律顾问', '法律顧問', 'general counsel', 'legal counsel', 'retainer'] },
+    { zh: '法律服务', zhHant: '法律服務', en: 'legal services', aliases: ['法律服务', '法律服務', '综合法律', '綜合法律', 'legal service', 'legal services'] },
+    { zh: '国企合规', zhHant: '國企合規', en: 'state-owned compliance', aliases: ['国企合规', '國企合規', '国有企业', '國有企業', '国企', '國企', '国资', '國資', '城投', 'soe', 'state-owned'] },
+    { zh: '合规管理', zhHant: '合規管理', en: 'compliance', aliases: ['合规管理', '合規管理', '合规体系', '合規體系', '企业合规', '企業合規', '合规', '合規', 'compliance', 'regulatory'] },
+    { zh: '建设工程', zhHant: '建設工程', en: 'construction', aliases: ['建设工程', '建設工程', '建筑工程', '建築工程', '工程总承包', '工程總承包', 'epc', 'construction', 'infrastructure'] },
+    { zh: '房地产', zhHant: '房地產', en: 'real estate', aliases: ['房地产', '房地產', '不动产', '不動產', '土地', '城市更新', 'real estate', 'property'] },
+    { zh: '公司治理', zhHant: '公司治理', en: 'corporate governance', aliases: ['公司治理', '公司法', '公司业务', '公司業務', '股权架构', '股權架構', 'corporate', 'governance'] },
+    { zh: '并购重组', zhHant: '併購重組', en: 'M&A', aliases: ['并购重组', '併購重組', '兼并收购', '兼併收購', '资产重组', '資產重組', '收并购', '收併購', '并购', '併購', 'm&a', 'merger', 'acquisition'] },
+    { zh: '投融资', zhHant: '投融資', en: 'investment and financing', aliases: ['投融资', '投融資', '私募股权', '私募股權', '风险投资', '風險投資', '基金', 'pe', 'vc', 'investment', 'financing'] },
+    { zh: '资本市场', zhHant: '資本市場', en: 'capital markets', aliases: ['资本市场', '資本市場', '证券发行', '證券發行', '上市', 'ipo', '债券发行', '債券發行', '发债', '發債', 'capital market', 'securities'] },
+    { zh: '金融资管', zhHant: '金融資管', en: 'banking and finance', aliases: ['金融资管', '金融資管', '银行金融', '銀行金融', '资产管理', '資產管理', '信托', '信託', '保险', '保險', '金融', 'banking', 'finance', 'asset management'] },
+    { zh: '争议解决', zhHant: '爭議解決', en: 'dispute resolution', aliases: ['争议解决', '爭議解決', '民商事诉讼', '民商事訴訟', '商事仲裁', '诉讼', '訴訟', '仲裁', 'litigation', 'arbitration', 'dispute'] },
+    { zh: '知识产权', zhHant: '智慧財產權', en: 'intellectual property', aliases: ['知识产权', '智慧財產權', '知識產權', '专利', '專利', '商标', '商標', '著作权', '著作權', '商业秘密', '商業秘密', 'intellectual property', 'patent', 'trademark'] },
+    { zh: '劳动用工', zhHant: '勞動用工', en: 'employment', aliases: ['劳动用工', '勞動用工', '劳动人事', '勞動人事', '劳动争议', '勞動爭議', '劳动合规', '勞動合規', 'employment', 'labor'] },
+    { zh: '涉外法律', zhHant: '涉外法律', en: 'cross-border legal', aliases: ['涉外法律', '跨境投资', '跨境投資', '国际贸易', '國際貿易', '海商海事', 'cross-border', 'international trade', 'maritime'] },
+    { zh: '破产重整', zhHant: '破產重整', en: 'restructuring and insolvency', aliases: ['破产重整', '破產重整', '破产清算', '破產清算', '债务重组', '債務重組', '重整', 'insolvency', 'bankruptcy', 'restructuring'] },
+    { zh: '税务法律', zhHant: '稅務法律', en: 'tax', aliases: ['税务法律', '稅務法律', '税法', '稅法', '税务筹划', '稅務籌劃', '税务', '稅務', 'tax'] },
+    { zh: '政府法律顾问', zhHant: '政府法律顧問', en: 'government legal counsel', aliases: ['政府法律顾问', '政府法律顧問', '行政法', '行政复议', '行政覆議', '行政诉讼', '行政訴訟', '政府采购', '政府採購', 'government', 'administrative'] },
+    { zh: '数据合规', zhHant: '資料合規', en: 'data compliance', aliases: ['数据合规', '資料合規', '數據合規', '网络安全', '網路安全', '个人信息保护', '個人資訊保護', '隐私保护', '隱私保護', 'data privacy', 'cybersecurity'] },
+    { zh: '反垄断', zhHant: '反壟斷', en: 'antitrust', aliases: ['反垄断', '反壟斷', '反不正当竞争', '反不正當競爭', '经营者集中', '經營者集中', '竞争法', '競爭法', 'antitrust', 'competition'] },
+    { zh: '能源环保', zhHant: '能源環保', en: 'energy and environment', aliases: ['能源环保', '能源環保', '新能源', '双碳', '雙碳', '环保', '環保', '矿产', '礦產', 'energy', 'environment', 'esg'] },
+    { zh: '医药健康', zhHant: '醫藥健康', en: 'healthcare and life sciences', aliases: ['医药健康', '醫藥健康', '生命科学', '生命科學', '医疗合规', '醫療合規', '医药', '醫藥', 'healthcare', 'life sciences', 'pharma'] },
+    { zh: '基础设施', zhHant: '基礎設施', en: 'infrastructure and PPP', aliases: ['基础设施', '基礎設施', '特许经营', '特許經營', 'ppp', '公用事业', '公用事業', 'public utilities'] },
+    { zh: '尽职调查', zhHant: '盡職調查', en: 'due diligence', aliases: ['尽职调查', '盡職調查', '专项核查', '專項核查', 'legal due diligence', 'due diligence'] }
   ];
+
+  function localeScriptMode(locale) {
+    const loc = str(locale);
+    if (!loc) return 'zh-Hans';
+    if (/^zh[-_](tw|hk|mo|hant)\b/i.test(loc)) return 'zh-Hant';
+    if (/^zh\b/i.test(loc)) return 'zh-Hans';
+    return 'en';
+  }
+
+  const HANT_TO_HANS_EXACT = (() => {
+    const m = new Map([
+      ['法律顧問', '法律顾问'],
+      ['法律服務', '法律服务'],
+      ['招標公告', '招标公告'],
+      ['變更公告', '变更公告'],
+      ['中標公告', '中标公告'],
+      ['廣東省', '广东省'], ['廣東', '广东'], ['廣州市', '广州市'], ['廣州', '广州'],
+      ['江蘇省', '江苏省'], ['江蘇', '江苏'], ['蘇州市', '苏州市'], ['蘇州', '苏州'],
+      ['浙江省', '浙江省'], ['遼寧省', '辽宁省'], ['陝西省', '陕西省'], ['貴州省', '贵州省'],
+      ['廣西', '广西'], ['重慶', '重庆'], ['重慶市', '重庆市'], ['廈門', '厦门']
+    ]);
+    CONTROLLED_LEGAL_TAXONOMY.forEach((e) => { m.set(e.zhHant, e.zh); });
+    return m;
+  })();
+
+  /** Transparently normalize zh-Hant controlled taxonomy / infoTypes to mainland zh-Hans for QCC search queries. */
+  function normalizeQueryForMainlandSearch(query) {
+    const q = query && typeof query === 'object' ? Object.assign({}, query) : {};
+    const mapList = (arr) => (Array.isArray(arr) ? arr.map((item) => HANT_TO_HANS_EXACT.get(str(item)) || str(item)) : arr);
+    if (Array.isArray(q.keywords)) q.keywords = mapList(q.keywords);
+    if (Array.isArray(q.infoTypes)) q.infoTypes = mapList(q.infoTypes);
+    if (Array.isArray(q.regions)) q.regions = mapList(q.regions);
+    return q;
+  }
 
   const COMPANY_SUFFIXES = /(?:有限责任公司|股份有限公司|集团有限公司|投资集团|发展集团|控股集团|有限公司|集团公司|集团|公司|银行|证券|基金|研究所|学院|中心|委员会|管理局|办公室|事务所|（示例）|\(示例\)|\(sample\))$/iu;
 
@@ -190,11 +227,11 @@
     return masked;
   }
 
-  function matchControlledTaxonomy(rawText, forbidden, isZh, counts, weight) {
+  function matchControlledTaxonomy(rawText, forbidden, scriptMode, counts, weight) {
     const cleaned = stripForbiddenFromText(rawText, forbidden);
     if (!cleaned) return;
     for (const entry of CONTROLLED_LEGAL_TAXONOMY) {
-      const label = isZh ? entry.zh : entry.en;
+      const label = scriptMode === 'zh-Hant' ? entry.zhHant : (scriptMode === 'zh-Hans' ? entry.zh : entry.en);
       const hit = entry.aliases.some((alias) => cleaned.includes(alias.toLowerCase()));
       if (!hit) continue;
       // Defense-in-depth: never emit even a taxonomy label if a known client name equals/contains it as exact match.
@@ -208,34 +245,34 @@
    * Stores ONLY matched controlled taxonomy practice areas — ZERO client names, aliases, lawyer names, or titles.
    */
   function buildSanitizedLibraryProfile(library, lawfirmOverview, locale) {
-    const isZh = !str(locale) || /^zh/i.test(str(locale));
+    const scriptMode = localeScriptMode(locale);
     const forbidden = extractForbiddenTerms(library, lawfirmOverview);
     const counts = new Map();
     const lib = library && typeof library === 'object' ? library : {};
 
     // Support already-sanitized cached profile shape ({ inferredAreas: [...] })
     if (Array.isArray(lib.inferredAreas)) {
-      lib.inferredAreas.forEach((a) => matchControlledTaxonomy(a, forbidden, isZh, counts, 3));
+      lib.inferredAreas.forEach((a) => matchControlledTaxonomy(a, forbidden, scriptMode, counts, 3));
     }
     (Array.isArray(lib.credentials) ? lib.credentials : []).forEach((c) => {
       if (!c || typeof c !== 'object') return;
-      matchControlledTaxonomy(c.area, forbidden, isZh, counts, 3);
-      splitTerms(c.tags, 8).forEach((tag) => matchControlledTaxonomy(tag, forbidden, isZh, counts, 2));
+      matchControlledTaxonomy(c.area, forbidden, scriptMode, counts, 3);
+      splitTerms(c.tags, 8).forEach((tag) => matchControlledTaxonomy(tag, forbidden, scriptMode, counts, 2));
     });
     (Array.isArray(lib.lawyers) ? lib.lawyers : []).forEach((l) => {
       if (!l || typeof l !== 'object') return;
-      splitTerms(l.areas, 8).forEach((area) => matchControlledTaxonomy(area, forbidden, isZh, counts, 2));
+      splitTerms(l.areas, 8).forEach((area) => matchControlledTaxonomy(area, forbidden, scriptMode, counts, 2));
     });
     (Array.isArray(lib.services) ? lib.services : []).forEach((s) => {
       if (!s || typeof s !== 'object') return;
-      matchControlledTaxonomy(s.area, forbidden, isZh, counts, 2);
+      matchControlledTaxonomy(s.area, forbidden, scriptMode, counts, 2);
     });
     if (counts.size === 0 && lawfirmOverview && typeof lawfirmOverview === 'object') {
       const intakes = lawfirmOverview.allIntakes || lawfirmOverview.intakes || [];
       if (Array.isArray(intakes)) {
         intakes.forEach((m) => {
           if (!m || typeof m !== 'object') return;
-          matchControlledTaxonomy(m.practiceAreaLabel || m.practiceArea, forbidden, isZh, counts, 2);
+          matchControlledTaxonomy(m.practiceAreaLabel || m.practiceArea, forbidden, scriptMode, counts, 2);
         });
       }
     }
@@ -254,12 +291,14 @@
    * containing client or matter names are NEVER copied verbatim to cache or outbound QCC queries.
    */
   function inferSearchProfile(library, lawfirmOverview, savedPrefs, locale) {
-    const isZh = !str(locale) || /^zh/i.test(str(locale));
+    const scriptMode = localeScriptMode(locale);
     const prefs = savedPrefs && typeof savedPrefs === 'object' ? savedPrefs : {};
     const sanitized = buildSanitizedLibraryProfile(library, lawfirmOverview, locale);
     const inferredAreas = sanitized.inferredAreas.slice(0, 3);
 
-    const baseLegal = isZh ? DEFAULT_LEGAL_KEYWORDS_ZH : DEFAULT_LEGAL_KEYWORDS_EN;
+    const baseLegal = scriptMode === 'zh-Hant'
+      ? DEFAULT_LEGAL_KEYWORDS_ZH_HANT
+      : (scriptMode === 'zh-Hans' ? DEFAULT_LEGAL_KEYWORDS_ZH : DEFAULT_LEGAL_KEYWORDS_EN);
     const autoKeywords = inferredAreas.length
       ? Array.from(new Set([baseLegal[0]].concat(inferredAreas))).slice(0, 4)
       : baseLegal.slice();
@@ -274,6 +313,9 @@
     const budgetMax = prefs.budgetMax != null && prefs.budgetMax !== '' && Number.isFinite(Number(prefs.budgetMax)) && Number(prefs.budgetMax) >= 0
       ? Number(prefs.budgetMax) : null;
     const infoTypes = splitTerms(prefs.infoTypes, 5);
+    const defaultInfoTypes = scriptMode === 'zh-Hant'
+      ? DEFAULT_INFO_TYPES_ZH_HANT.slice()
+      : (scriptMode === 'zh-Hans' ? DEFAULT_INFO_TYPES_ZH.slice() : []);
 
     return {
       keywords: savedKeywords.length ? savedKeywords : autoKeywords,
@@ -283,7 +325,7 @@
       regions: savedRegions,
       budgetMin,
       budgetMax,
-      infoTypes: infoTypes.length ? infoTypes : (isZh ? DEFAULT_INFO_TYPES_ZH.slice() : []),
+      infoTypes: infoTypes.length ? infoTypes : defaultInfoTypes,
       inferredFromLibrary: inferredAreas.length > 0
     };
   }
@@ -730,6 +772,7 @@
     extractForbiddenTerms,
     buildSanitizedLibraryProfile,
     inferSearchProfile,
+    normalizeQueryForMainlandSearch,
     parseYuan,
     scoreLead,
     rankLeads,

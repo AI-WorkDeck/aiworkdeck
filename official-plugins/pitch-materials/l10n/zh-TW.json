@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "儲存待辦狀態失敗，未切換專案，請重試。",
   "panel.leads.openMcpSettings": "前往設定企查查 MCP",
   "panel.rfp.draftFromNotice": "已依公告產生初稿，拖入正式招標檔案自動補齊評分細則。",
-  "panel.rfp.openSourceBtn": "開啟原公告"
+  "panel.rfp.openSourceBtn": "開啟原公告",
+  "panel.rfp.updatedManualKeep": "已依正式招標檔案補齊：新增 {added} 條要求，保留已修改的 {kept} 條。原稿已有修改未覆蓋，可依需求點擊更新標書。"
 }

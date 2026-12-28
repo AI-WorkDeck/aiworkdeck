@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "대기 상태를 저장하지 못해 프로젝트를 전환하지 않았습니다. 다시 시도하세요.",
   "panel.leads.openMcpSettings": "QCC MCP 설정",
   "panel.rfp.draftFromNotice": "공고 기준으로 초안을 생성했습니다. 정식 제안요청서를 넣으면 평가 기준을 자동 보완합니다.",
-  "panel.rfp.openSourceBtn": "원문 공고 열기"
+  "panel.rfp.openSourceBtn": "원문 공고 열기",
+  "panel.rfp.updatedManualKeep": "정식 제안요청서를 반영했습니다: 요구사항 {added}건 추가, 수정된 {kept}건 유지. 수정한 초안은 덮어쓰지 않았으니 필요할 때 업데이트 버튼을 눌러주세요."
 }

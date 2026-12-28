@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Không thể lưu trạng thái trước khi chuyển dự án. Vui lòng thử lại.",
   "panel.leads.openMcpSettings": "Cấu hình QCC MCP",
   "panel.rfp.draftFromNotice": "Đã tạo bản nháp từ thông báo. Thả hồ sơ mời thầu chính thức để bổ sung tiêu chí chấm điểm.",
-  "panel.rfp.openSourceBtn": "Mở thông báo gốc"
+  "panel.rfp.openSourceBtn": "Mở thông báo gốc",
+  "panel.rfp.updatedManualKeep": "Đã bổ sung từ hồ sơ mời thầu chính thức: thêm {added} yêu cầu, giữ nguyên {kept} dòng đã chỉnh sửa. Bản nháp đã sửa không bị ghi đè; bấm cập nhật khi cần."
 }

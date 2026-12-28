@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Could not save preparation state before switching workspaces. Please retry.",
   "panel.leads.openMcpSettings": "Configure QCC MCP",
   "panel.rfp.draftFromNotice": "Draft built from notice. Drop the formal RFP to complete scoring criteria.",
-  "panel.rfp.openSourceBtn": "Open source notice"
+  "panel.rfp.openSourceBtn": "Open source notice",
+  "panel.rfp.updatedManualKeep": "Updated from formal RFP: added {added} requirements, kept {kept} edited rows. Your edited draft was not overwritten; click to generate an updated draft when ready."
 }

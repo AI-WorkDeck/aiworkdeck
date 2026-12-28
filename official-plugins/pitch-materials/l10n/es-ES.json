@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "No se pudo guardar el estado pendiente antes de cambiar de proyecto. Inténtalo de nuevo.",
   "panel.leads.openMcpSettings": "Configurar QCC MCP",
   "panel.rfp.draftFromNotice": "Borrador creado desde el anuncio. Arrastra el pliego oficial para completar los criterios.",
-  "panel.rfp.openSourceBtn": "Abrir anuncio original"
+  "panel.rfp.openSourceBtn": "Abrir anuncio original",
+  "panel.rfp.updatedManualKeep": "Actualizado con el pliego oficial: {added} requisitos añadidos y {kept} filas editadas conservadas. Tu borrador editado no se sobrescribió; haz clic para actualizarlo cuando lo necesites."
 }

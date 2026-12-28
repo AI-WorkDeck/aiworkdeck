@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "تعذر حفظ حالة المهمة قبل الانتقال للمشروع. يرجى إعادة المحاولة.",
   "panel.leads.openMcpSettings": "إعداد QCC MCP",
   "panel.rfp.draftFromNotice": "تم إنشاء المسودة من الإعلان. أسقط كراسة الشروط الرسمية لاستكمال معايير التقييم.",
-  "panel.rfp.openSourceBtn": "فتح الإعلان الأصلي"
+  "panel.rfp.openSourceBtn": "فتح الإعلان الأصلي",
+  "panel.rfp.updatedManualKeep": "تم التحديث من كراسة الشروط الرسمية: أُضيفت {added} متطلبات وحُفظت {kept} صفوف معدّلة. لم يُستبدل المسودة المعدّلة؛ اضغط للتحديث عند الحاجة."
 }

@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Gagal menyimpan status sebelum menukar projek. Sila cuba lagi.",
   "panel.leads.openMcpSettings": "Tetapkan QCC MCP",
   "panel.rfp.draftFromNotice": "Draf dijana daripada notis. Lepaskan dokumen RFP rasmi untuk melengkapkan kriteria pemarkahan.",
-  "panel.rfp.openSourceBtn": "Buka notis asal"
+  "panel.rfp.openSourceBtn": "Buka notis asal",
+  "panel.rfp.updatedManualKeep": "Dikemas kini daripada RFP rasmi: {added} keperluan ditambah, {kept} baris yang disunting dikekalkan. Draf yang disunting tidak ditimpa; klik kemas kini jika perlu."
 }

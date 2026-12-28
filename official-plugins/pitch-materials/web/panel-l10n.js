@@ -315,7 +315,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "تعذر حفظ حالة المهمة قبل الانتقال للمشروع. يرجى إعادة المحاولة.",
     "panel.leads.openMcpSettings": "إعداد QCC MCP",
     "panel.rfp.draftFromNotice": "تم إنشاء المسودة من الإعلان. أسقط كراسة الشروط الرسمية لاستكمال معايير التقييم.",
-    "panel.rfp.openSourceBtn": "فتح الإعلان الأصلي"
+    "panel.rfp.openSourceBtn": "فتح الإعلان الأصلي",
+    "panel.rfp.updatedManualKeep": "تم التحديث من كراسة الشروط الرسمية: أُضيفت {added} متطلبات وحُفظت {kept} صفوف معدّلة. لم يُستبدل المسودة المعدّلة؛ اضغط للتحديث عند الحاجة."
   },
   "de-DE": {
     "panel.title": "Ausschreibungen & Angebote",
@@ -630,7 +631,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Aufgabenstatus konnte vor dem Projektwechsel nicht gespeichert werden. Bitte erneut versuchen.",
     "panel.leads.openMcpSettings": "QCC MCP einrichten",
     "panel.rfp.draftFromNotice": "Entwurf aus Bekanntmachung erstellt. Offizielle Vergabeunterlagen ablegen, um Bewertungskriterien zu ergänzen.",
-    "panel.rfp.openSourceBtn": "Originalbekanntmachung öffnen"
+    "panel.rfp.openSourceBtn": "Originalbekanntmachung öffnen",
+    "panel.rfp.updatedManualKeep": "Aus den offiziellen Vergabeunterlagen ergänzt: {added} Anforderungen hinzugefügt, {kept} bearbeitete Zeilen behalten. Ihr bearbeiteter Entwurf wurde nicht überschrieben; klicken Sie bei Bedarf auf Aktualisieren."
   },
   "el-GR": {
     "panel.title": "Διαγωνισμοί & Προσφορές",
@@ -945,7 +947,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Αδυναμία αποθήκευσης κατάστασης πριν την εναλλαγή έργου. Δοκιμάστε ξανά.",
     "panel.leads.openMcpSettings": "Ρύθμιση QCC MCP",
     "panel.rfp.draftFromNotice": "Το προσχέδιο δημιουργήθηκε από την προκήρυξη. Σύρετε τα επίσημα τεύχη για συμπλήρωση κριτηρίων.",
-    "panel.rfp.openSourceBtn": "Άνοιγμα προκήρυξης"
+    "panel.rfp.openSourceBtn": "Άνοιγμα προκήρυξης",
+    "panel.rfp.updatedManualKeep": "Ενημερώθηκε από τα επίσημα τεύχη: προστέθηκαν {added} απαιτήσεις και διατηρήθηκαν {kept} επεξεργασμένες γραμμές. Το επεξεργασμένο προσχέδιο δεν αντικαταστάθηκε· πατήστε ενημέρωση όταν χρειαστεί."
   },
   "en-US": {
     "panel.title": "Bid Leads & Proposals",
@@ -1260,7 +1263,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Could not save preparation state before switching workspaces. Please retry.",
     "panel.leads.openMcpSettings": "Configure QCC MCP",
     "panel.rfp.draftFromNotice": "Draft built from notice. Drop the formal RFP to complete scoring criteria.",
-    "panel.rfp.openSourceBtn": "Open source notice"
+    "panel.rfp.openSourceBtn": "Open source notice",
+    "panel.rfp.updatedManualKeep": "Updated from formal RFP: added {added} requirements, kept {kept} edited rows. Your edited draft was not overwritten; click to generate an updated draft when ready."
   },
   "es-ES": {
     "panel.title": "Licitaciones y Propuestas",
@@ -1575,7 +1579,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "No se pudo guardar el estado pendiente antes de cambiar de proyecto. Inténtalo de nuevo.",
     "panel.leads.openMcpSettings": "Configurar QCC MCP",
     "panel.rfp.draftFromNotice": "Borrador creado desde el anuncio. Arrastra el pliego oficial para completar los criterios.",
-    "panel.rfp.openSourceBtn": "Abrir anuncio original"
+    "panel.rfp.openSourceBtn": "Abrir anuncio original",
+    "panel.rfp.updatedManualKeep": "Actualizado con el pliego oficial: {added} requisitos añadidos y {kept} filas editadas conservadas. Tu borrador editado no se sobrescribió; haz clic para actualizarlo cuando lo necesites."
   },
   "fr-FR": {
     "panel.title": "Appels d'offres & Propositions",
@@ -1890,7 +1895,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Impossible d’enregistrer la tâche avant le changement de projet. Veuillez réessayer.",
     "panel.leads.openMcpSettings": "Configurer QCC MCP",
     "panel.rfp.draftFromNotice": "Brouillon généré à partir de l’avis. Déposez le dossier d’appel d’offres officiel pour compléter les critères.",
-    "panel.rfp.openSourceBtn": "Ouvrir l’avis source"
+    "panel.rfp.openSourceBtn": "Ouvrir l’avis source",
+    "panel.rfp.updatedManualKeep": "Complété depuis le dossier officiel : {added} exigences ajoutées, {kept} lignes modifiées conservées. Votre brouillon modifié n’a pas été écrasé ; cliquez pour le mettre à jour si besoin."
   },
   "hi-IN": {
     "panel.title": "निविदा अवसर और प्रस्ताव",
@@ -2205,7 +2211,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "प्रोजेक्ट बदलने से पहले स्थिति सहेजी नहीं जा सकी। कृपया पुनः प्रयास करें।",
     "panel.leads.openMcpSettings": "QCC MCP सेट करें",
     "panel.rfp.draftFromNotice": "सूचना से मसौदा तैयार है। मूल्यांकन मानदंड जोड़ने के लिए आधिकारिक निविदा दस्तावेज़ डालें।",
-    "panel.rfp.openSourceBtn": "मूल सूचना खोलें"
+    "panel.rfp.openSourceBtn": "मूल सूचना खोलें",
+    "panel.rfp.updatedManualKeep": "आधिकारिक निविदा दस्तावेज़ से अपडेट किया गया: {added} आवश्यकताएं जोड़ी गईं, {kept} संपादित पंक्तियां सुरक्षित रहीं। आपका संपादित मसौदा बदला नहीं गया है; आवश्यकता होने पर अपडेट पर क्लिक करें।"
   },
   "id-ID": {
     "panel.title": "Tender & Proposal",
@@ -2520,7 +2527,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Gagal menyimpan status sebelum berpindah proyek. Silakan coba lagi.",
     "panel.leads.openMcpSettings": "Atur QCC MCP",
     "panel.rfp.draftFromNotice": "Draf dibuat dari pengumuman. Jatuhkan dokumen RFP resmi untuk melengkapi kriteria penilaian.",
-    "panel.rfp.openSourceBtn": "Buka pengumuman asli"
+    "panel.rfp.openSourceBtn": "Buka pengumuman asli",
+    "panel.rfp.updatedManualKeep": "Diperbarui dari RFP resmi: {added} persyaratan ditambahkan, {kept} baris yang diubah dipertahankan. Draf yang telah diedit tidak ditimpa; klik perbarui bila diperlukan."
   },
   "it-IT": {
     "panel.title": "Gare e Proposte",
@@ -2835,7 +2843,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Impossibile salvare lo stato prima di cambiare progetto. Riprova.",
     "panel.leads.openMcpSettings": "Configura QCC MCP",
     "panel.rfp.draftFromNotice": "Bozza generata dal bando. Trascina il disciplinare ufficiale per completare i criteri.",
-    "panel.rfp.openSourceBtn": "Apri bando originale"
+    "panel.rfp.openSourceBtn": "Apri bando originale",
+    "panel.rfp.updatedManualKeep": "Aggiornato dal disciplinare ufficiale: {added} requisiti aggiunti e {kept} righe modificate conservate. La bozza modificata non è stata sovrascritta; clicca per aggiornarla quando vuoi."
   },
   "ja-JP": {
     "panel.title": "案件発掘と入札",
@@ -3150,7 +3159,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "待機状態の保存に失敗したためプロジェクトを切り替えませんでした。再試行してください。",
     "panel.leads.openMcpSettings": "企查查 MCP を設定",
     "panel.rfp.draftFromNotice": "公告から初稿を作成済み。正式な入札説明書をドロップすると配点基準を自動補完します。",
-    "panel.rfp.openSourceBtn": "原文公告を開く"
+    "panel.rfp.openSourceBtn": "原文公告を開く",
+    "panel.rfp.updatedManualKeep": "正式な入札説明書を反映しました：要件を {added} 件追加し、編集済みの {kept} 件を保持しました。編集済み原稿は上書きしていません。必要に応じて更新ボタンを押してください。"
   },
   "ko-KR": {
     "panel.title": "입찰 기회 및 제안서",
@@ -3465,7 +3475,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "대기 상태를 저장하지 못해 프로젝트를 전환하지 않았습니다. 다시 시도하세요.",
     "panel.leads.openMcpSettings": "QCC MCP 설정",
     "panel.rfp.draftFromNotice": "공고 기준으로 초안을 생성했습니다. 정식 제안요청서를 넣으면 평가 기준을 자동 보완합니다.",
-    "panel.rfp.openSourceBtn": "원문 공고 열기"
+    "panel.rfp.openSourceBtn": "원문 공고 열기",
+    "panel.rfp.updatedManualKeep": "정식 제안요청서를 반영했습니다: 요구사항 {added}건 추가, 수정된 {kept}건 유지. 수정한 초안은 덮어쓰지 않았으니 필요할 때 업데이트 버튼을 눌러주세요."
   },
   "ms-MY": {
     "panel.title": "Tender & Cadangan",
@@ -3780,7 +3791,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Gagal menyimpan status sebelum menukar projek. Sila cuba lagi.",
     "panel.leads.openMcpSettings": "Tetapkan QCC MCP",
     "panel.rfp.draftFromNotice": "Draf dijana daripada notis. Lepaskan dokumen RFP rasmi untuk melengkapkan kriteria pemarkahan.",
-    "panel.rfp.openSourceBtn": "Buka notis asal"
+    "panel.rfp.openSourceBtn": "Buka notis asal",
+    "panel.rfp.updatedManualKeep": "Dikemas kini daripada RFP rasmi: {added} keperluan ditambah, {kept} baris yang disunting dikekalkan. Draf yang disunting tidak ditimpa; klik kemas kini jika perlu."
   },
   "nl-NL": {
     "panel.title": "Aanbestedingen & Offertes",
@@ -4095,7 +4107,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Status kon niet worden opgeslagen vóór het wisselen van project. Probeer opnieuw.",
     "panel.leads.openMcpSettings": "QCC MCP instellen",
     "panel.rfp.draftFromNotice": "Concept opgesteld op basis van de aankondiging. Sleep het officiële bestek om criteria aan te vullen.",
-    "panel.rfp.openSourceBtn": "Brondocument openen"
+    "panel.rfp.openSourceBtn": "Brondocument openen",
+    "panel.rfp.updatedManualKeep": "Aangevuld vanuit het officiële bestek: {added} vereisten toegevoegd, {kept} bewerkte rijen behouden. Uw bewerkte concept is niet overschreven; klik indien nodig op bijwerken."
   },
   "pt-BR": {
     "panel.title": "Licitações e Propostas",
@@ -4410,7 +4423,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Não foi possível salvar o estado pendente antes de trocar de projeto. Tente novamente.",
     "panel.leads.openMcpSettings": "Configurar QCC MCP",
     "panel.rfp.draftFromNotice": "Minuta gerada a partir do aviso. Solte o edital oficial para completar os critérios.",
-    "panel.rfp.openSourceBtn": "Abrir aviso original"
+    "panel.rfp.openSourceBtn": "Abrir aviso original",
+    "panel.rfp.updatedManualKeep": "Atualizado com o edital oficial: {added} requisitos adicionados e {kept} linhas editadas mantidas. Sua minuta editada não foi sobrescrita; clique para atualizar quando desejar."
   },
   "ru-RU": {
     "panel.title": "Тендеры и предложения",
@@ -4725,7 +4739,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Не удалось сохранить состояние задачи перед переключением проекта. Повторите попытку.",
     "panel.leads.openMcpSettings": "Настроить QCC MCP",
     "panel.rfp.draftFromNotice": "Черновик создан по извещению. Перетащите официальную документацию для дополнения критериев.",
-    "panel.rfp.openSourceBtn": "Открыть извещение"
+    "panel.rfp.openSourceBtn": "Открыть извещение",
+    "panel.rfp.updatedManualKeep": "Обновлено по официальной документации: добавлено {added} требований, сохранено {kept} изменённых строк. Отредактированный черновик не перезаписан; нажмите кнопку обновления при необходимости."
   },
   "th-TH": {
     "panel.title": "โอกาสประมูลและข้อเสนอ",
@@ -5040,7 +5055,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "ไม่สามารถบันทึกสถานะก่อนเปลี่ยนโปรเจกต์ได้ กรุณาลองใหม่",
     "panel.leads.openMcpSettings": "ตั้งค่า QCC MCP",
     "panel.rfp.draftFromNotice": "สร้างฉบับร่างจากประกาศแล้ว วางเอกสารประกวดราคาฉบับทางการเพื่อเติมเกณฑ์คะแนน",
-    "panel.rfp.openSourceBtn": "เปิดประกาศต้นฉบับ"
+    "panel.rfp.openSourceBtn": "เปิดประกาศต้นฉบับ",
+    "panel.rfp.updatedManualKeep": "อัปเดตจากเอกสารประกวดราคาฉบับทางการแล้ว: เพิ่มข้อกำหนด {added} ข้อ และคงรายการที่แก้ไขแล้ว {kept} ข้อ ไม่ได้เขียนทับฉบับร่างที่แก้ไขไว้ กดอัปเดตได้เมื่อต้องการ"
   },
   "tr-TR": {
     "panel.title": "İhale Fırsatları ve Teklifler",
@@ -5355,7 +5371,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Proje değiştirmeden önce durum kaydedilemedi. Lütfen yeniden deneyin.",
     "panel.leads.openMcpSettings": "QCC MCP Ayarla",
     "panel.rfp.draftFromNotice": "Taslak ilandan oluşturuldu. Değerlendirme ölçütlerini tamamlamak için resmi şartnameyi bırakın.",
-    "panel.rfp.openSourceBtn": "Kaynak ilanı aç"
+    "panel.rfp.openSourceBtn": "Kaynak ilanı aç",
+    "panel.rfp.updatedManualKeep": "Resmi şartnameden güncellendi: {added} gereksinim eklendi, düzenlenen {kept} satır korundu. Düzenlenen taslak üzerine yazılmadı; gerekirse güncellemeye tıklayın."
   },
   "vi-VN": {
     "panel.title": "Cơ hội đấu thầu & Đề xuất",
@@ -5670,7 +5687,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "Không thể lưu trạng thái trước khi chuyển dự án. Vui lòng thử lại.",
     "panel.leads.openMcpSettings": "Cấu hình QCC MCP",
     "panel.rfp.draftFromNotice": "Đã tạo bản nháp từ thông báo. Thả hồ sơ mời thầu chính thức để bổ sung tiêu chí chấm điểm.",
-    "panel.rfp.openSourceBtn": "Mở thông báo gốc"
+    "panel.rfp.openSourceBtn": "Mở thông báo gốc",
+    "panel.rfp.updatedManualKeep": "Đã bổ sung từ hồ sơ mời thầu chính thức: thêm {added} yêu cầu, giữ nguyên {kept} dòng đã chỉnh sửa. Bản nháp đã sửa không bị ghi đè; bấm cập nhật khi cần."
   },
   "zh-CN": {
     "panel.title": "案源与投标",
@@ -5985,7 +6003,8 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "保存待办状态失败，未切换项目，请重试。",
     "panel.leads.openMcpSettings": "去配置企查查 MCP",
     "panel.rfp.draftFromNotice": "已按公告生成初稿，拖入正式招标文件自动补全评分细则。",
-    "panel.rfp.openSourceBtn": "打开原公告"
+    "panel.rfp.openSourceBtn": "打开原公告",
+    "panel.rfp.updatedManualKeep": "已按正式招标文件补全：新增 {added} 条要求，保留已修改的 {kept} 条。原稿已有修改未覆盖，可按需点击更新标书。"
   },
   "zh-TW": {
     "panel.title": "案源與投標",
@@ -6300,6 +6319,7 @@ window.AWD_PITCH_L10N = {
     "panel.auto.persistFailed": "儲存待辦狀態失敗，未切換專案，請重試。",
     "panel.leads.openMcpSettings": "前往設定企查查 MCP",
     "panel.rfp.draftFromNotice": "已依公告產生初稿，拖入正式招標檔案自動補齊評分細則。",
-    "panel.rfp.openSourceBtn": "開啟原公告"
+    "panel.rfp.openSourceBtn": "開啟原公告",
+    "panel.rfp.updatedManualKeep": "已依正式招標檔案補齊：新增 {added} 條要求，保留已修改的 {kept} 條。原稿已有修改未覆蓋，可依需求點擊更新標書。"
   }
 };

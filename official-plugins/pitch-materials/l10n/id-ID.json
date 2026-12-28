@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Gagal menyimpan status sebelum berpindah proyek. Silakan coba lagi.",
   "panel.leads.openMcpSettings": "Atur QCC MCP",
   "panel.rfp.draftFromNotice": "Draf dibuat dari pengumuman. Jatuhkan dokumen RFP resmi untuk melengkapi kriteria penilaian.",
-  "panel.rfp.openSourceBtn": "Buka pengumuman asli"
+  "panel.rfp.openSourceBtn": "Buka pengumuman asli",
+  "panel.rfp.updatedManualKeep": "Diperbarui dari RFP resmi: {added} persyaratan ditambahkan, {kept} baris yang diubah dipertahankan. Draf yang telah diedit tidak ditimpa; klik perbarui bila diperlukan."
 }

@@ -628,3 +628,37 @@ test('manifest keeps pitch-materials id, global scope, project_create permission
   const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
   assert.ok(!html.includes('panel.sub'), 'header subtitle must be removed per product-quality-bar')
 })
+
+test('UI-QA P1 (zh-TW): default and inferred keywords use Traditional Chinese with zero Simplified chars, and normalizeQueryForMainlandSearch maps to Simplified for QCC', () => {
+  const simplifiedChars = /[顾规设国业产资诉劳税联标]/
+  const defaultTw = leadsCore.inferSearchProfile(core.emptyLibrary(), null, null, 'zh-TW')
+  assert.deepEqual(defaultTw.keywords, ['法律顧問', '法律服務'])
+  assert.deepEqual(defaultTw.infoTypes, ['招標公告'])
+  assert.ok(!simplifiedChars.test(defaultTw.keywords.join('') + defaultTw.infoTypes.join('')))
+
+  const inferredTw = leadsCore.inferSearchProfile(lib, null, null, 'zh-TW')
+  assert.ok(inferredTw.inferredFromLibrary)
+  assert.ok(!simplifiedChars.test(inferredTw.keywords.join('')), 'zh-TW inferred keywords must not contain Simplified Chinese: ' + inferredTw.keywords.join(','))
+  assert.ok(!simplifiedChars.test(inferredTw.infoTypes.join('')))
+
+  const mainland = leadsCore.normalizeQueryForMainlandSearch({
+    keywords: ['法律顧問', '合規管理', '建設工程', '國企合規'],
+    infoTypes: ['招標公告'],
+    regions: ['廣東省']
+  })
+  assert.deepEqual(mainland.keywords, ['法律顾问', '合规管理', '建设工程', '国企合规'])
+  assert.deepEqual(mainland.infoTypes, ['招标公告'])
+  assert.deepEqual(mainland.regions, ['广东省'])
+})
+
+test('UI-QA P0/P1/P2/Polish CSS contracts: dark-safe retry bar tokens, single-line narrow tabs, ltr date isolation, budget flex, no double top divider', () => {
+  const css = readFileSync(new URL('../web/panel.css', import.meta.url), 'utf8')
+  assert.ok(!css.includes('--awd-warning-bg'), 'must not use nonexistent --awd-warning-bg token')
+  assert.ok(!css.includes('--awd-warning-border'), 'must not use nonexistent --awd-warning-border token')
+  assert.match(css, /\.pm-retry-bar\s*\{[^}]*--awd-warning-soft[^}]*--awd-border[^}]*--awd-warning[^}]*--awd-warning-text/)
+  assert.match(css, /\.pm-tabs\s*\{[^}]*overflow-x:\s*auto/)
+  assert.match(css, /\.pm-tabs button[^{]*\{[^}]*white-space:\s*nowrap/)
+  assert.match(css, /\.pm-leads-bar \.pm-budget\s*\{[^}]*flex:\s*1 1 120px/)
+  assert.match(css, /\.pm-header\s*\{[^}]*border-bottom:\s*0/)
+  assert.match(css, /\.pm-ltr\s*\{[^}]*direction:\s*ltr;[^}]*unicode-bidi:\s*isolate/)
+})

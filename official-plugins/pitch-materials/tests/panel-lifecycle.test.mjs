@@ -482,9 +482,13 @@ test('MF3: real panel.js auto-regenerates on dropped RFP when auto-draft is unto
   const updateBtn = panelReloadEdited.dom.findAll(panelReloadEdited.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '按新招标文件更新标书')[0]
   assert.ok(updateBtn, 'edited draft must show explicit one-click update button')
 
-  // Minor 4: concise source button + status text (not bloated single button)
+  // Minor 4 + UI-QA P1: concise source button remains, stale draftFromNotice disappears once formal RFP is loaded,
+  // and manual-edit notice explicitly explains draft was not overwritten!
   const openSourceBtn = panelReloadEdited.dom.findAll(panelReloadEdited.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '打开原公告')[0]
   assert.ok(openSourceBtn, 'review bar should render concise 打开原公告 button')
+  const staleNote = panelReloadEdited.dom.findAll(panelReloadEdited.dom.byId.get('view'), (n) => n.className && n.className.includes('pm-rfp-source-note'))
+  assert.equal(staleNote.length, 0, 'stale draftFromNotice copy must disappear once formal RFP is loaded')
+  assert.ok(panelReloadEdited.dom.byId.get('notice').textContent.includes('原稿已有修改未覆盖'), 'manual-edit drop must state draft was preserved')
 })
 
 test('MF4 + Minor 3: account switch and connection disable/revision change invalidate cache, discard late responses, and unconfigured state opens MCP settings directly', async () => {
@@ -733,4 +737,53 @@ test('B3: out-of-order concurrent searchLeads responses never let older filter A
   deferred[2].resolve({ leads: [{ leadId: 'LEAD-C', title: '知识产权专项招标C', buyer: '科技集团' }], total: 1 })
   await panel.flush(30)
   assert.ok(panel.dom.byId.get('view').textContent.includes('知识产权专项招标C'))
+})
+
+test('UI-QA P1/P2/Polish (real panel.js): tender tab deduplicates summary/export with pending badge, RTL deadline isolates LTR bdi, and Continue uses secondary button style', async () => {
+  const env = createSharedBackendEnv()
+  const pid = '801'
+  const proj = env.ensureProject(pid)
+  proj.matrix = {
+    version: 1,
+    tenderPath: '正式招标文件.pdf',
+    tenderer: '青川城投集团',
+    project: '常年法律顾问',
+    items: [
+      { id: 'r1', kind: 'qualification', text: '执业满10年', status: 'met', evidence: ['q1'], edited: false },
+      { id: 'r2', kind: 'scoring', text: '待核验项', score: '5', status: 'pending', evidence: [], edited: false }
+    ]
+  }
+  env.getStore('u1')['acct:u1:bidLeadProjects'] = {
+    'L-CONT': { projectId: pid, title: '已开工标讯', sourceUrl: 'https://www.ccgp.gov.cn/l-cont', createdAt: new Date().toISOString() }
+  }
+  env.searchLeads = [
+    { leadId: 'L-CONT', title: '已开工标讯', buyer: '甲集团', deadline: '2027-01-08' },
+    { leadId: 'L-NEW', title: '新案源标讯', buyer: '乙集团', deadline: '2027-01-12' }
+  ]
+
+  // Tender tab deduplication & pending badge
+  const pTender = env.mountPanel({ projectId: pid, accountKey: 'u1', locale: 'zh-CN' })
+  await pTender.flush(60)
+  const viewT = pTender.dom.byId.get('view')
+  const exportBtns = pTender.dom.findAll(viewT, (n) => n.tagName === 'BUTTON' && n.textContent === '导出 Excel')
+  assert.equal(exportBtns.length, 1, 'tender tab must not duplicate 导出 Excel button when review bar is present')
+  const summaryBoxes = pTender.dom.findAll(viewT, (n) => n.id === 'matrix-summary')
+  assert.equal(summaryBoxes.length, 1, 'tender tab must render only one #matrix-summary')
+  assert.ok(viewT.textContent.includes('待对照 1'), 'review bar must include 待对照 badge when pending > 0')
+
+  // Leads tab: Continue uses secondary button, Prepare uses primary button; RTL ar-SA wraps deadline in <bdi dir="ltr">
+  const pAr = env.mountPanel({ projectId: '', accountKey: 'u1', locale: 'ar-SA' })
+  await pAr.flush(60)
+  const viewAr = pAr.dom.byId.get('view')
+  const bdis = pAr.dom.findAll(viewAr, (n) => n.tagName === 'BDI' && n.getAttribute('dir') === 'ltr')
+  assert.ok(bdis.some((b) => b.textContent === '2027-01-08'), 'ar-SA deadline date must be isolated in <bdi dir="ltr">')
+
+  const pZh = env.mountPanel({ projectId: '', accountKey: 'u1', locale: 'zh-CN' })
+  await pZh.flush(60)
+  const viewZh = pZh.dom.byId.get('view')
+  const contBtn = pZh.dom.findAll(viewZh, (n) => n.tagName === 'BUTTON' && n.textContent === '继续准备')[0]
+  const prepBtn = pZh.dom.findAll(viewZh, (n) => n.tagName === 'BUTTON' && n.textContent === '准备投标')[0]
+  assert.ok(contBtn && prepBtn)
+  assert.ok(!contBtn.className.includes('awd-btn-primary'), '继续准备 should use secondary button styling')
+  assert.ok(prepBtn.className.includes('awd-btn-primary'), '准备投标 should use primary button styling')
 })

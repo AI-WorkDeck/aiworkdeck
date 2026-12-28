@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "待機状態の保存に失敗したためプロジェクトを切り替えませんでした。再試行してください。",
   "panel.leads.openMcpSettings": "企查查 MCP を設定",
   "panel.rfp.draftFromNotice": "公告から初稿を作成済み。正式な入札説明書をドロップすると配点基準を自動補完します。",
-  "panel.rfp.openSourceBtn": "原文公告を開く"
+  "panel.rfp.openSourceBtn": "原文公告を開く",
+  "panel.rfp.updatedManualKeep": "正式な入札説明書を反映しました：要件を {added} 件追加し、編集済みの {kept} 件を保持しました。編集済み原稿は上書きしていません。必要に応じて更新ボタンを押してください。"
 }

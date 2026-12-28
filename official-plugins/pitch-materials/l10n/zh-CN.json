@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "保存待办状态失败，未切换项目，请重试。",
   "panel.leads.openMcpSettings": "去配置企查查 MCP",
   "panel.rfp.draftFromNotice": "已按公告生成初稿，拖入正式招标文件自动补全评分细则。",
-  "panel.rfp.openSourceBtn": "打开原公告"
+  "panel.rfp.openSourceBtn": "打开原公告",
+  "panel.rfp.updatedManualKeep": "已按正式招标文件补全：新增 {added} 条要求，保留已修改的 {kept} 条。原稿已有修改未覆盖，可按需点击更新标书。"
 }

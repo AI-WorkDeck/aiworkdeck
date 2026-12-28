@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Não foi possível salvar o estado pendente antes de trocar de projeto. Tente novamente.",
   "panel.leads.openMcpSettings": "Configurar QCC MCP",
   "panel.rfp.draftFromNotice": "Minuta gerada a partir do aviso. Solte o edital oficial para completar os critérios.",
-  "panel.rfp.openSourceBtn": "Abrir aviso original"
+  "panel.rfp.openSourceBtn": "Abrir aviso original",
+  "panel.rfp.updatedManualKeep": "Atualizado com o edital oficial: {added} requisitos adicionados e {kept} linhas editadas mantidas. Sua minuta editada não foi sobrescrita; clique para atualizar quando desejar."
 }

@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Impossibile salvare lo stato prima di cambiare progetto. Riprova.",
   "panel.leads.openMcpSettings": "Configura QCC MCP",
   "panel.rfp.draftFromNotice": "Bozza generata dal bando. Trascina il disciplinare ufficiale per completare i criteri.",
-  "panel.rfp.openSourceBtn": "Apri bando originale"
+  "panel.rfp.openSourceBtn": "Apri bando originale",
+  "panel.rfp.updatedManualKeep": "Aggiornato dal disciplinare ufficiale: {added} requisiti aggiunti e {kept} righe modificate conservate. La bozza modificata non è stata sovrascritta; clicca per aggiornarla quando vuoi."
 }

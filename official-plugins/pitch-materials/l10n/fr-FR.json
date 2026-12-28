@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Impossible d’enregistrer la tâche avant le changement de projet. Veuillez réessayer.",
   "panel.leads.openMcpSettings": "Configurer QCC MCP",
   "panel.rfp.draftFromNotice": "Brouillon généré à partir de l’avis. Déposez le dossier d’appel d’offres officiel pour compléter les critères.",
-  "panel.rfp.openSourceBtn": "Ouvrir l’avis source"
+  "panel.rfp.openSourceBtn": "Ouvrir l’avis source",
+  "panel.rfp.updatedManualKeep": "Complété depuis le dossier officiel : {added} exigences ajoutées, {kept} lignes modifiées conservées. Votre brouillon modifié n’a pas été écrasé ; cliquez pour le mettre à jour si besoin."
 }

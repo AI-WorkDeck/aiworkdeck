@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Status kon niet worden opgeslagen vóór het wisselen van project. Probeer opnieuw.",
   "panel.leads.openMcpSettings": "QCC MCP instellen",
   "panel.rfp.draftFromNotice": "Concept opgesteld op basis van de aankondiging. Sleep het officiële bestek om criteria aan te vullen.",
-  "panel.rfp.openSourceBtn": "Brondocument openen"
+  "panel.rfp.openSourceBtn": "Brondocument openen",
+  "panel.rfp.updatedManualKeep": "Aangevuld vanuit het officiële bestek: {added} vereisten toegevoegd, {kept} bewerkte rijen behouden. Uw bewerkte concept is niet overschreven; klik indien nodig op bijwerken."
 }

@@ -315,5 +315,6 @@
   "panel.auto.persistFailed": "Proje değiştirmeden önce durum kaydedilemedi. Lütfen yeniden deneyin.",
   "panel.leads.openMcpSettings": "QCC MCP Ayarla",
   "panel.rfp.draftFromNotice": "Taslak ilandan oluşturuldu. Değerlendirme ölçütlerini tamamlamak için resmi şartnameyi bırakın.",
-  "panel.rfp.openSourceBtn": "Kaynak ilanı aç"
+  "panel.rfp.openSourceBtn": "Kaynak ilanı aç",
+  "panel.rfp.updatedManualKeep": "Resmi şartnameden güncellendi: {added} gereksinim eklendi, düzenlenen {kept} satır korundu. Düzenlenen taslak üzerine yazılmadı; gerekirse güncellemeye tıklayın."
 }
