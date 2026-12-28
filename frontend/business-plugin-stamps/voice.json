@@ -14,6 +14,9 @@
     "e4b8bbabd261f57d7262703cd916d0a35c44eb6094d1d472e81c999b40c976a1  frontend/plugin-app/voice/host.js",
     "6cf0ce2eea46082f0222feb498825f008ef4a80b51e8fb0b780e5bb3a35a8d15  frontend/plugin-app/voice/meetingRecorder.js",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
+    "43229832ba3b3f66f6f70b4250b7a5946c6bdc058b0483b1fa0be3fa50ec24eb  frontend/scripts/check-vue-shared.cjs",
+    "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
+    "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "f9cd5aae3354350ea842b6aee678e2ed971009137e514eefb312982bbbb68d43  frontend/src/components/AwdSelect.vue",
@@ -216,11 +219,10 @@
     "57d698aa7ca81bdaea05c7cb166835b3c3c11b7857a4402b2730ab37096b8422  frontend/src/utils/ttsText.js",
     "6d7ac18b247a0665148683afb15a12a1409f0df5c803067c829de9973b5a2f45  frontend/src/utils/ttsWav.js",
     "e07fae26eb56b8f1c1c7ebc73a388e5c461f68b71af34bdbc2468ee652459a56  frontend/src/utils/userMessage.js",
-    "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
+    "ea6a64514904149274ba495da1a4ae90c5d1e07520565818a947efe8611435e9  frontend/vite.business-plugins.config.js",
     "55ee63c020009de54a5a5da6c24dcf557c33e3b3c1b29ef5f4c0edaa9dc6c561  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
   "deps": {
-    "node_modules/@dcloudio/uni-cli-shared/node_modules/@vue/shared": "3.4.21",
     "node_modules/@dcloudio/uni-h5": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-h5-vue": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-i18n": "3.0.0-4080420251103001",
@@ -229,16 +231,17 @@
     "node_modules/@intlify/core-base/node_modules/@intlify/message-compiler": "11.4.25",
     "node_modules/@intlify/shared": "11.4.25",
     "node_modules/@vue/devtools-api": "6.6.4",
+    "node_modules/@vue/shared": "3.5.44",
     "node_modules/vue-i18n": "11.4.25",
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "864a4d752b32032161123dc386a564608c9585d050b4634922614952593eafb2  official-plugins/voice/web/assets/index-1LElSxrN.js",
-    "d3da4132d454885ee8814079c3f60adfbe3887a232d488a8ae92fb7a1313e32e  official-plugins/voice/web/assets/index-RsZuGaMe.css",
-    "2e66dde5bd3966694be9cbf9e1c1a58aa34234c6ace55aef91dc61757b0cc86b  official-plugins/voice/web/assets/pages-panel.B80M7s_5.js",
-    "e555c0b7508693a28899b0501bff1a18799360c67fba3233e88add97a1896f7c  official-plugins/voice/web/assets/panel-CpPOdyv2.css",
+    "1695cf5350e2f7b9a1a4bee1321b89d1131491f80fb9e1c31cc653b14b279d76  official-plugins/voice/web/assets/index-D7192AP4.js",
+    "6963cc86531a0e7414756b9c419034048c5bf02a7eee2b7e9dfba6e31c546fff  official-plugins/voice/web/assets/index-D8L1UST4.css",
+    "916b9cc9b9430f5e0acd2186abb6cc63e87618362481afd63cae9c1a6b07be1b  official-plugins/voice/web/assets/pages-panel.ChgGXwYu.js",
+    "38f42aeb54af60ec5bc8a6bdedcbda101c82deac8a84d2482cfb30e271c5ea12  official-plugins/voice/web/assets/panel-BfWqWX3a.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "b45ee4552b9e08072c13de44547faefb97b68690242ff2a62079fd9dc97105a9  official-plugins/voice/web/index.html",
+    "8e1a26bab28051e9bee90b482ad7e822e5f5067feeffa67a8c2cc894f6f4e712  official-plugins/voice/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/voice/web/static/iconmark_v2.png"
   ]
 }

@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { baseCompile } from '@intlify/message-compiler'
 import { SUPPORTED_LOCALE_CODES } from './src/locales/registry.js'
 import { collectInputs, tmpInputsPath } from './scripts/business-plugin-stamp.mjs'
+import { vueSharedGate } from './scripts/vue-shared-gate.mjs'
 // Vite module IDs use forward slashes even when node:path resolves Windows paths.
 const normalizePath = path => path.replace(/\\/g, '/')
 const root = normalizePath(resolve(__dirname))
@@ -73,7 +74,7 @@ export default defineConfig({
         }
       }
     },
-  }, uni()],
+  }, uni(), vueSharedGate()],
   resolve: { alias: [
     { find: 'vue-i18n', replacement: resolve(root, 'node_modules/vue-i18n/dist/vue-i18n.runtime.esm-bundler.js') },
     { find: '@/services/api.js', replacement: resolve(root, 'plugin-app/adapters/api.js') },

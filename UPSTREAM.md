@@ -5,6 +5,18 @@
 
 This root `UPSTREAM.md` tracks the upstream projects, branches, commits, licenses, and local adaptation paths integrated into AI WorkDeck, complementing subsystem-specific provenance docs ([`frontend/src/zetaoffice/public/UPSTREAM.md`](frontend/src/zetaoffice/public/UPSTREAM.md) and [`litviz/UPSTREAM.md`](litviz/UPSTREAM.md)) as well as [`REUSE.toml`](REUSE.toml) and [`legal/THIRD-PARTY-COMPONENTS.md`](legal/THIRD-PARTY-COMPONENTS.md).
 
+Build tooling note (dev-board#2924): `frontend/scripts/check-vue-shared.cjs` uses
+Acorn 8.15.0 (`https://github.com/acornjs/acorn`, MIT), now an explicit frontend
+devDependency (previously transitive), to inspect packaged JavaScript without
+executing it. Runtime Vue shared is pinned to 3.5.44 (`https://github.com/vuejs/core`,
+MIT); Vue 3.4.21 compilers retain private shared 3.4.21 for `makeMap(str, true)`
+compatibility. `frontend/scripts/patch-uni-compiler-shared.mjs` adapts the CJS
+shared alias in `@dcloudio/uni-cli-shared` 3.0.0-4080420251103001
+(`https://github.com/dcloudio/uni-app`, Apache-2.0) by compiler caller/version,
+including its vendored Vue compilers. ESM runtime resolution remains 3.5.44.
+The existing uni-h5 slot compatibility patch remains in place. Upstream version
+and license comments are retained in the rebuilt business-plugin bundles.
+
 ## 1. LibreOffice WASM (LOWA) & ZetaJS
 
 | Field | Value |
