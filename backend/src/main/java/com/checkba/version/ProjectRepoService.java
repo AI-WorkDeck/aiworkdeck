@@ -268,9 +268,10 @@ public class ProjectRepoService {
      * and reports an error instead of a number that is too small.
      */
     public long diskUsageBytes(long projectId) throws IOException {
+        // Only sha256/: the old copies that "free up space" keeps for a moment are not versions.
         // Without this an unplugged disk would look like "no history".
         Files.readAttributes(storageResolver.globalRoot(), java.nio.file.attribute.BasicFileAttributes.class);
-        return Math.addExact(diskUsage.bytes(gitDir(projectId)), diskUsage.bytes(objectStore.projectRoot(projectId)));
+        return Math.addExact(diskUsage.bytes(gitDir(projectId)), diskUsage.bytes(objectStore.objectsRoot(projectId)));
     }
 
     /** True where the system cannot tell the space given to files, so {@link #diskUsageBytes} is an estimate. */
@@ -2171,6 +2172,54 @@ public class ProjectRepoService {
         } catch (IOException e) { throw new VersionException("读取版本对象索引失败", e); }
     }
 
+    /** The project's own files, as version history sees them (dev-board#2792). */
+    List<Path> projectFiles(long projectId) throws IOException {
+        try (Repository repo = open(projectId)) {
+            Path root = repo.getWorkTree().toPath();
+            return filesOnDisk(repo).stream().map(root::resolve).toList();
+        }
+    }
+
+    /** False for a file that is only in iCloud and would have to be downloaded first. */
+    boolean isLocalFile(Path file) { return iCloudFileMaterializer.isLocal(file); }
+
+    /** Where every version can be reached from: all branches, drafts and other refs, and HEAD. */
+    List<String> historyTips(long projectId) throws IOException {
+        Set<String> tips = new java.util.TreeSet<>();
+        try (Repository repo = open(projectId); RevWalk walk = new RevWalk(repo)) {
+            List<ObjectId> ids = new ArrayList<>();
+            for (var ref : repo.getRefDatabase().getRefs()) if (ref.getObjectId() != null) ids.add(ref.getObjectId());
+            ObjectId head = repo.resolve("HEAD");
+            if (head != null) ids.add(head);
+            for (ObjectId id : ids) {
+                if (walk.peel(walk.parseAny(id)) instanceof RevCommit commit) tips.add(commit.name());
+            }
+        }
+        return List.copyOf(tips);
+    }
+
+    /** Every stored object that a version reachable from {@code tips} needs. Fails when a version cannot be read. */
+    List<LocalVersionObjectStore.ObjectRef> objectPointersFrom(long projectId, List<String> tips) throws IOException {
+        Set<LocalVersionObjectStore.ObjectRef> objects = new LinkedHashSet<>();
+        try (Repository repo = open(projectId); RevWalk walk = new RevWalk(repo)) {
+            for (String tip : tips) walk.markStart(walk.parseCommit(ObjectId.fromString(tip)));
+            Set<ObjectId> seen = new java.util.HashSet<>();   // most files are the same in most versions
+            for (RevCommit commit : walk) {
+                if (!hasObjectFormat(commit) || !seen.add(commit.getTree().getId())) continue;
+                try (TreeWalk tree = new TreeWalk(repo)) {
+                    tree.addTree(commit.getTree());
+                    tree.setRecursive(true);
+                    while (tree.next()) {
+                        if (tree.getFileMode(0).getObjectType() != Constants.OBJ_BLOB || !seen.add(tree.getObjectId(0))) continue;
+                        var pointer = pointerAt(repo, commit, repo.open(tree.getObjectId(0)));
+                        if (pointer != null) objects.add(pointer);
+                    }
+                }
+            }
+        }
+        return List.copyOf(objects);
+    }
+
     private Map<String, Set<LocalVersionObjectStore.ObjectRef>> pointerPathsAt(Repository repo, String ref) throws IOException {
         Map<String, Set<LocalVersionObjectStore.ObjectRef>> paths = new LinkedHashMap<>();
         try (RevWalk walk = new RevWalk(repo)) {
@@ -2338,7 +2387,7 @@ public class ProjectRepoService {
     }
 
     /** C12：这个对象不在本机/案件库，而是共享人声明了「仅在本机」（大小一致）。 */
-    private boolean declaredLocalOnly(long projectId, LocalVersionObjectStore.ObjectRef object) {
+    boolean declaredLocalOnly(long projectId, LocalVersionObjectStore.ObjectRef object) {
         var plans = objectPlans == null ? null : objectPlans.getIfAvailable();
         if (plans == null || !plans.hasLocalOnly(projectId) || !plans.isDeclaredLocalOnly(projectId, object)) return false;
         // W note: never hash large objects on every status call — presence with the right size is enough here
