@@ -24,6 +24,10 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
       attemptId = globalThis.crypto.randomUUID()
       abortPending = null
       const attempt = { attemptId }
+      // 暂停请求是否被服务接过：从没接过的，就不可能有任务停在半路等恢复（dev-board#2946）
+      let reached = false
+      // 撤销接口不通时，是否可能有任务停着等恢复：服务明说正在跑、已暂停都是 0 才算没有
+      let busy = false
       pending = (async () => {
         let started = now()
         const checkCancelled = () => {
@@ -41,7 +45,16 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
           await report('pausing')
           while (true) {
             check()
-            const state = await prepare(attempt)
+            let state
+            try {
+              state = await prepare(attempt)
+            } catch (error) {
+              // 本机服务停了：没有任务能停在半路，照常检查哪些没存上，按实际情况说
+              if (!reached && serviceUnreachable(error)) break
+              throw error
+            }
+            reached = true
+            busy = !(state && state.running === 0 && state.suspended === 0)
             check()
             if (state?.ready === true) break
             await wait(300)
@@ -66,7 +79,7 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
           return { ok: true }
         } catch (error) {
           let recoveryPending = false
-          try { recoveryPending = (await abortOnce())?.paused > 0 } catch (_) { recoveryPending = true }
+          try { recoveryPending = (await abortOnce())?.paused > 0 } catch (_) { recoveryPending = busy }
           return { ok: false, ...(error.cancelled && !recoveryPending ? { cancelled: true } : {}), error: (error.message || errorText('saveFailed'))
             + (recoveryPending ? '\n' + errorText('recoveryPending') : '') }
         } finally {
@@ -76,6 +89,12 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
       return pending
     },
   }
+}
+
+/** 请求根本没到本机服务（连接被拒、断开）；超时不算，服务可能还在干活 */
+const serviceUnreachable = (error) => {
+  const text = String(error?.errMsg || '')
+  return /request:fail/i.test(text) && !/timeout/i.test(text)
 }
 
 /** 没存上的是文档、是案件信息，还是都有 */
