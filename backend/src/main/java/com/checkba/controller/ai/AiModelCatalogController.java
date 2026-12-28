@@ -77,6 +77,7 @@ public class AiModelCatalogController {
         if (userId == null) {
             return ResponseEntity.status(401).body(com.checkba.service.LangText.of("请先登录", "Please sign in first"));
         }
+        AuthController.personAsks(userId); // so the list names the model that will answer
 
         if (chatModelFactory.usesOwnAccount()) {
             return ownAccountModels();

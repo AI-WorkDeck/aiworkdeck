@@ -77,7 +77,9 @@ class ServerAiRegionTest {
         return r;
     }
 
-    private void visit(long user, String country) { during(from(country), () -> region.saw(user)); }
+    private void visit(long user, String country) { during(from(country), () -> region.asked(user)); }
+    /** Any other signed-in request: polling, or another server using the person's token. */
+    private void traffic(long user, String country) { during(from(country), () -> region.saw(user)); }
 
     private static void during(MockHttpServletRequest request, Runnable work) {
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -145,7 +147,63 @@ class ServerAiRegionTest {
         assertEquals(ALLOWED, asks(ANN));
         properties.getServer().setLifetimeHours(-1);
         assertEquals(SWITCH_OFF, asks(ANN), "a senseless setting allows nobody");
+        properties.getServer().setLifetimeHours(48);
+        now = now.plus(Duration.ofHours(6));
+        assertEquals(SWITCH_OFF, asks(ANN), "never longer than the privacy text says");
     }
+
+    @Test
+    @DisplayName("deleted within six hours, also when nobody visits any more")
+    void deleted() {
+        visit(ANN, "US");
+        traffic(BEN, "CN");
+        now = now.plus(Duration.ofHours(5));
+        region.sweep();
+        assertEquals(2, region.kept());
+        assertEquals(ALLOWED, asks(ANN));
+        now = now.plus(Duration.ofMinutes(59));
+        region.sweep();
+        assertEquals(0, region.kept());
+    }
+
+    @Test
+    @DisplayName("polling, or a server passing on the person's token, never makes them eligible and never prolongs it, but it can block")
+    void trafficThatIsNotAQuestion() {
+        traffic(ANN, "US");
+        assertEquals(SWITCH_OFF, asks(ANN));
+        visit(ANN, "US");
+        for (int hour = 0; hour < 6; hour++) {
+            assertEquals(ALLOWED, asks(ANN));
+            now = now.plus(Duration.ofHours(1));
+            traffic(ANN, "US");
+        }
+        assertEquals(SWITCH_OFF, asks(ANN));
+        visit(ANN, "US");
+        traffic(ANN, "CN");
+        assertEquals(REGION, asks(ANN));
+    }
+
+    @Test
+    @DisplayName("a client asks on the lawyer's account: both must be allowed, also later on another thread")
+    void aClientOnTheLawyersAccount() throws Exception {
+        visit(ANN, "US");
+        assertEquals(SWITCH_OFF, askedByBen(), "nothing known about the client");
+        visit(BEN, "JP");
+        assertEquals(ALLOWED, askedByBen());
+        visit(BEN, "CN");
+        assertEquals(REGION, askedByBen());
+        assertEquals(ALLOWED, asks(ANN), "the lawyer's own questions are not touched");
+        Runnable[] later = new Runnable[1];
+        AiRegionPolicy.Verdict[] verdict = new AiRegionPolicy.Verdict[1];
+        PlatformAiUserScope.callAskedBy(BEN, () -> PlatformAiUserScope.call(ANN, () -> later[0] = PlatformAiUserScope.wrap(() -> { verdict[0] = policy.platform(OPUS); })));
+        Thread worker = new Thread(later[0]);
+        worker.start();
+        worker.join();
+        assertEquals(REGION, verdict[0]);
+        assertNull(PlatformAiUserScope.asker());
+    }
+
+    private AiRegionPolicy.Verdict askedByBen() { return PlatformAiUserScope.callAskedBy(BEN, () -> asks(ANN)); }
 
     @Test
     @DisplayName("moving to the mainland blocks at once, also when another device is still abroad; back abroad it takes six hours")
@@ -203,7 +261,7 @@ class ServerAiRegionTest {
         for (String h : new String[]{"X-Forwarded-For", "Forwarded", "True-Client-IP", "CF-Connecting-IP"}) forged.addHeader(h, CountryMmdb.ip("US"));
         forged.addParameter("country", "US");
         forged.addHeader("Accept-Language", "en-US");
-        during(forged, () -> region.saw(ANN));
+        during(forged, () -> region.asked(ANN));
         assertEquals(REGION, asks(ANN));
     }
 
@@ -219,7 +277,7 @@ class ServerAiRegionTest {
         var running = tomcat.getWebServer(context -> context.addServlet("saw", new jakarta.servlet.http.HttpServlet() {
             @Override protected void doGet(jakarta.servlet.http.HttpServletRequest request, jakarta.servlet.http.HttpServletResponse response) {
                 RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-                try { region.saw(ANN); } finally { RequestContextHolder.resetRequestAttributes(); }
+                try { region.asked(ANN); } finally { RequestContextHolder.resetRequestAttributes(); }
             }
         }).addMapping("/"));
         running.start();
@@ -234,10 +292,8 @@ class ServerAiRegionTest {
     }
 
     private static void send(int port, String realIp, String chain) throws Exception {
-        try (HttpClient http = HttpClient.newHttpClient()) {
-            var reply = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/")).header("X-Real-IP", realIp)
-                    .header("X-Forwarded-For", chain).header("CF-IPCountry", "US").build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(200, reply.statusCode());
-        }
+        var reply = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/")).header("X-Real-IP", realIp)
+                .header("X-Forwarded-For", chain).header("CF-IPCountry", "US").build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, reply.statusCode());
     }
 }

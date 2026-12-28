@@ -48,6 +48,7 @@ class PlatformAnswerModelTest {
     private final Map<String, Object> host = new ConcurrentHashMap<>();
     private final SystemSettingService settings = mock(SystemSettingService.class);
     private final PlatformAiChannel channel = mock(PlatformAiChannel.class);
+    private final Map<String, Integer> unanswered = new ConcurrentHashMap<>();
     private HttpServer server;
     private PlatformModelCatalog catalog;
     private ChatModelFactory models;
@@ -105,7 +106,7 @@ class PlatformAnswerModelTest {
     }
 
     private ChatModelFactory.PlatformChatModel answerModel() {
-        return PlatformAiUserScope.call(USER, () -> models.getPlatformAnswerModel(LIMIT, 1800));
+        return PlatformAiUserScope.call(USER, () -> models.getPlatformAnswerModel(LIMIT, 1800, (model, spent) -> unanswered.put(model, spent.outputTokenCount())));
     }
 
     private List<String> asked() { return received.stream().map(r -> r.path("model").asText()).toList(); }
@@ -148,7 +149,38 @@ class PlatformAnswerModelTest {
             assertEquals(V4, asked().get(asked().size() - 1));
             assertEquals(1, asked().stream().filter(V4::equals).count());
             assertEquals(1800, received.get(received.size() - 1).path("max_tokens").asInt());
+            assertEquals("".equals(broken) ? Map.of(OPUS, 2) : Map.of(), unanswered, "tokens of the empty answer, under its own model [" + broken + "]");
         }
+    }
+
+    @Test
+    @DisplayName("an empty answer is counted even when the second model fails too")
+    void bothFail() {
+        host.put(OPUS, "");
+        host.put(V4, 404);
+        var model = answerModel();
+        assertThrows(RuntimeException.class, () -> model.model().generate("x"));
+        assertEquals(Map.of(OPUS, 2), unanswered);
+    }
+
+    @Test
+    @DisplayName("an administrator chose Opus as the default: the second answer still comes from another model")
+    void chosenDefault() {
+        when(settings.get(eq("ai.defaultModel"), any())).thenReturn(OPUS);
+        when(settings.get(eq(ChatModelFactory.KEY_DEFAULT_MODEL_CHOSEN), any())).thenReturn(OPUS);
+        host.put(OPUS, 404);
+        var model = answerModel();
+        assertEquals("answer of " + V4, model.model().generate("x"));
+        assertEquals(V4, model.modelId());
+    }
+
+    @Test
+    @DisplayName("time spent on choosing the model is taken off the first request")
+    void slowChoice() {
+        when(settings.get(anyString(), any())).thenAnswer(i -> { Thread.sleep(300); return i.getArgument(1); });
+        assertThrows(IllegalStateException.class, () -> PlatformAiUserScope.call(USER,
+                () -> models.getPlatformAnswerModel(Duration.ofMillis(200), 1800, (m, u) -> { })));
+        assertTrue(received.isEmpty());
     }
 
     @Test
@@ -181,12 +213,12 @@ class PlatformAnswerModelTest {
         ChatLanguageModel empty = messages -> Response.from(AiMessage.from(" "));
         ChatLanguageModel fine = messages -> Response.from(AiMessage.from("fine"));
         var usual = new ChatModelFactory.PlatformChatModel(fine, V4);
-        var late = new AnswerWithFallback(new ChatModelFactory.PlatformChatModel(fails, OPUS), () -> usual, () -> Duration.ofSeconds(9));
+        var late = new AnswerWithFallback(new ChatModelFactory.PlatformChatModel(fails, OPUS), () -> usual, () -> Duration.ofSeconds(9), (m, u) -> { });
         assertThrows(RuntimeException.class, () -> late.generate("x"));
-        var lateEmpty = new AnswerWithFallback(new ChatModelFactory.PlatformChatModel(empty, OPUS), () -> usual, () -> Duration.ofSeconds(9));
+        var lateEmpty = new AnswerWithFallback(new ChatModelFactory.PlatformChatModel(empty, OPUS), () -> usual, () -> Duration.ofSeconds(9), (m, u) -> { });
         assertEquals(" ", lateEmpty.generate("x"));
         assertEquals(OPUS, lateEmpty.answeredBy());
-        var inTime = new AnswerWithFallback(new ChatModelFactory.PlatformChatModel(fails, OPUS), () -> usual, () -> Duration.ofSeconds(11));
+        var inTime = new AnswerWithFallback(new ChatModelFactory.PlatformChatModel(fails, OPUS), () -> usual, () -> Duration.ofSeconds(11), (m, u) -> { });
         assertEquals("fine", inTime.generate("x"));
         assertEquals(V4, inTime.answeredBy());
     }

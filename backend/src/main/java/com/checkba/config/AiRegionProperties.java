@@ -39,7 +39,7 @@ public class AiRegionProperties {
         private List<String> families = List.of();
         /** Country database (DB-IP "IP to Country Lite", mmdb) on this server's disk. Empty = no country is ever known. */
         private String countryDb = "";
-        /** How long a country seen on a person's own request counts. */
+        /** How long a country seen on a person's request counts; 6 at most. */
         private int lifetimeHours = 6;
 
         public List<String> getFamilies() { return families; }

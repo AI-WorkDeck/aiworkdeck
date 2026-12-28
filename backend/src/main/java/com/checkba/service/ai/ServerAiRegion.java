@@ -9,6 +9,7 @@ import com.checkba.util.ClientIp;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -35,17 +36,23 @@ import java.util.stream.Collectors;
  * <p>All of these must hold, anything else means no:
  * <ol>
  *   <li>the website allowed the family when it issued this user's key (stored with the key);</li>
- *   <li>the user made a request of their own within {@code lifetime-hours}, and <b>every</b> country seen in that time is on the
- *       family's list. An address without a known country counts as not on it. One look at the mainland is enough to say no;</li>
- *   <li>when the check runs inside a web request, that request's own country is on the list too (a guest of the user, say).</li>
+ *   <li>the user asked the AI something, or opened the model list, within {@code lifetime-hours} ({@link #asked}). Other requests
+ *       (polling, a server passing on the user's token) never make anyone eligible;</li>
+ *   <li><b>every</b> country any request of the user came from in that time is on the family's list ({@link #saw}). An address without
+ *       a known country counts as not on it. One look at the mainland is enough to say no;</li>
+ *   <li>the same two hold for the person asking, when that is not the user who pays (a client of the lawyer);</li>
+ *   <li>when the check runs inside a web request, that request's own country is on the list too.</li>
  * </ol>
- * Only "user, country, time" is kept, in memory, for those hours. No address is kept, logged or sent anywhere. After a restart nothing
- * is known until the user's next request.
+ * Only "user, country, time" is kept, in memory, for at most {@link #MAX_HOURS} hours. No address is kept, logged or sent anywhere.
+ * After a restart nothing is known until the user's next question.
  */
 @Service
 @Slf4j
 public class ServerAiRegion {
 
+    /** What {@code legal/PRIVACY.md} promises; the setting can only be shorter. */
+    static final int MAX_HOURS = 6;
+    private static final Duration SWEEP = Duration.ofMinutes(1);
     private static final String UNKNOWN = "";
     private static final String REQUEST_COUNTRY = ServerAiRegion.class.getName() + ".country";
 
@@ -53,7 +60,7 @@ public class ServerAiRegion {
     private final PlatformAiKeyRepository keys;
     private final CountryDatabase database;
     private final Map<Long, Map<String, Instant>> seen = new ConcurrentHashMap<>();
-    private volatile Instant swept = Instant.EPOCH;
+    private final Map<Long, Instant> askedAt = new ConcurrentHashMap<>();
     Supplier<Instant> clock = Instant::now;
 
     @Autowired
@@ -78,32 +85,63 @@ public class ServerAiRegion {
         if (userId == null || !on()) return;
         HttpServletRequest request = request();
         if (request == null) return;
+        String country = countryOf(request);
         Instant now = clock.get();
-        seen.computeIfAbsent(userId, id -> new ConcurrentHashMap<>()).put(countryOf(request), now);
-        if (swept.plus(Duration.ofHours(1)).isBefore(now)) {
-            swept = now;
-            seen.values().forEach(countries -> countries.values().removeIf(at -> !fresh(at, now)));
-            seen.values().removeIf(Map::isEmpty);
+        seen.compute(userId, (id, known) -> {
+            Map<String, Instant> countries = known == null ? new ConcurrentHashMap<>() : known;
+            countries.put(country, now);
+            return countries;
+        });
+    }
+
+    /** The web request being handled is this person asking the AI, or opening the model list. Never throws. */
+    public void asked(Long userId) {
+        if (userId == null || !on() || request() == null) return;
+        saw(userId);
+        askedAt.put(userId, clock.get());
+    }
+
+    /** Deletes what is about to be too old, also when nobody visits. */
+    @Scheduled(fixedDelay = 60_000)
+    void sweep() {
+        Instant next = clock.get().plus(SWEEP);
+        askedAt.values().removeIf(at -> !fresh(at, next));
+        for (Long user : seen.keySet()) {
+            seen.computeIfPresent(user, (id, countries) -> {
+                countries.values().removeIf(at -> !fresh(at, next));
+                return countries.isEmpty() ? null : countries;
+            });
         }
     }
+
+    /** People something is kept about. */
+    int kept() { return Math.max(seen.size(), askedAt.size()); }
 
     /** @param listed is this country on the family's list; false for mainland China, Hong Kong, Macau and unknown */
     AiRegionPolicy.Verdict verdict(AiRegionPolicy.Family family, Predicate<String> listed) {
         if (!on(family)) return AiRegionPolicy.Verdict.SWITCH_OFF;
         Long user = PlatformAiUserScope.current();
         if (user == null) return AiRegionPolicy.Verdict.SWITCH_OFF;
-        Instant now = clock.get();
-        List<String> countries = seen.getOrDefault(user, Map.of()).entrySet().stream()
-                .filter(e -> fresh(e.getValue(), now)).map(Map.Entry::getKey).toList();
-        if (countries.isEmpty()) return AiRegionPolicy.Verdict.SWITCH_OFF;
-        if (!countries.stream().allMatch(listed)) return AiRegionPolicy.Verdict.REGION;
+        AiRegionPolicy.Verdict person = whereabouts(user, listed);
+        Long asker = PlatformAiUserScope.asker();
+        if (person == AiRegionPolicy.Verdict.ALLOWED && asker != null) person = whereabouts(asker, listed);
+        if (person != AiRegionPolicy.Verdict.ALLOWED) return person;
         HttpServletRequest request = request();
         if (request != null && !listed.test(countryOf(request))) return AiRegionPolicy.Verdict.REGION;
         return allowedByWebsite(user, family) ? AiRegionPolicy.Verdict.ALLOWED : AiRegionPolicy.Verdict.SWITCH_OFF;
     }
 
+    private AiRegionPolicy.Verdict whereabouts(Long person, Predicate<String> listed) {
+        Instant now = clock.get();
+        List<String> countries = seen.getOrDefault(person, Map.of()).entrySet().stream()
+                .filter(e -> fresh(e.getValue(), now)).map(Map.Entry::getKey).toList();
+        if (!countries.stream().allMatch(listed)) return AiRegionPolicy.Verdict.REGION;
+        Instant asked = askedAt.get(person);
+        return !countries.isEmpty() && asked != null && fresh(asked, now) ? AiRegionPolicy.Verdict.ALLOWED : AiRegionPolicy.Verdict.SWITCH_OFF;
+    }
+
     private boolean fresh(Instant at, Instant now) {
-        return at.plus(Duration.ofHours(Math.max(0, settings.getLifetimeHours()))).isAfter(now);
+        return at.plus(Duration.ofHours(Math.max(0, Math.min(MAX_HOURS, settings.getLifetimeHours())))).isAfter(now);
     }
 
     private boolean allowedByWebsite(Long user, AiRegionPolicy.Family family) {

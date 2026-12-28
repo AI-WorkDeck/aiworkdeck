@@ -412,8 +412,10 @@ public class ClientAgentService {
         } else {
             try {
                 Loaded loaded = load(agent);
-                result = runner.answer(agent.getOwnerUserId(), loaded.def(), loaded.knowledge(), loaded.outline(),
-                        history(a), q.getText(), "client-agent:" + agent.getId());
+                // The lawyer pays, the client asks: the region check needs both (dev-board#2990).
+                result = com.checkba.service.ai.PlatformAiUserScope.callAskedBy(a.getClientUserId(), () ->
+                        runner.answer(agent.getOwnerUserId(), loaded.def(), loaded.knowledge(), loaded.outline(),
+                                history(a), q.getText(), "client-agent:" + agent.getId()));
             } catch (RuntimeException failure) {
                 log.warn("client agent {} answer {} failed: {}", agent.getId(), answerId, LogSafe.why(failure));
                 result = ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.UNAVAILABLE, clip(failure instanceof com.checkba.service.account.AccountException ? failure.getMessage() : failure.getClass().getSimpleName(), 300));

@@ -7,10 +7,12 @@ import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -27,12 +29,15 @@ final class AnswerWithFallback implements ChatLanguageModel {
     private final ChatModelFactory.PlatformChatModel first;
     private final Supplier<ChatModelFactory.PlatformChatModel> fallback;
     private final Supplier<Duration> left;
+    private final BiConsumer<String, TokenUsage> unanswered;
     private volatile String answeredBy;
 
-    AnswerWithFallback(ChatModelFactory.PlatformChatModel first, Supplier<ChatModelFactory.PlatformChatModel> fallback, Supplier<Duration> left) {
+    AnswerWithFallback(ChatModelFactory.PlatformChatModel first, Supplier<ChatModelFactory.PlatformChatModel> fallback, Supplier<Duration> left,
+                       BiConsumer<String, TokenUsage> unanswered) {
         this.first = first;
         this.fallback = fallback;
         this.left = left;
+        this.unanswered = unanswered;
         this.answeredBy = first.modelId();
     }
 
@@ -59,6 +64,7 @@ final class AnswerWithFallback implements ChatLanguageModel {
             if (failure != null) throw failure;
             return answer;
         }
+        if (answer != null && answer.tokenUsage() != null) unanswered.accept(first.modelId(), answer.tokenUsage());
         ChatModelFactory.PlatformChatModel usual = fallback.get();
         log.warn("{} {}; {} answers instead", first.modelId(), kind, usual.modelId());
         answeredBy = usual.modelId();

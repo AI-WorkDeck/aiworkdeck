@@ -1272,6 +1272,15 @@ public class AuthController {
         return userId;
     }
 
+    /**
+     * Call this only where the request itself is this person asking the AI, or opening the model list. Only that can make Claude
+     * available on our international server; every other request can only take it away (dev-board#2990).
+     */
+    public static void personAsks(Long userId) {
+        var region = staticServerAiRegion;
+        if (region != null) region.asked(userId);
+    }
+
     private static Long resolveUserId(String sessionId) {
         // 设备令牌分支保持原样（团队服务器连接凭据，与本机登录解耦）
         if (sessionId != null

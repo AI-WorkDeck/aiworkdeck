@@ -14,7 +14,7 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 | 共享 | `backend/.../service/clientagent/ClientAgentDefinition.java` | 访谈答案（名称、问候、客户是谁、可答范围、必须转律师、语气、称呼、文件夹）；草稿、测试、发布同一形状，带长度上限 |
 | 共享 | `ClientAgentKnowledge.java` | 笔记切块（标题/段落，≤1200 字）+ 关键词检索（拉丁词、数字、汉字二元组，按稀有度加权），摘录 ≤9000 字；发布上限 300 篇 / 200 万字 |
 | 共享 | `ClientAgentPolicy.java` | 不问模型直接转律师的判定（紧急词、客户要求找律师、律师列的事项）、系统提示、模型 JSON 回复解析（不是干净的 answer 一律转律师）、纯文本清理 |
-| 共享 | `ClientAgentRunner.java` | 一次作答：`PlatformAiUserScope.call(付费人, getPlatformAnswerModel(60s,1500))`，记 `recordPlatformUsage` |
+| 共享 | `ClientAgentRunner.java` | 一次作答：`PlatformAiUserScope.call(付费人, getPlatformAnswerModel(60s,1500,空回用量))`，记 `recordPlatformUsage`；`ClientAgentService.generate` 外面套 `PlatformAiUserScope.callAskedBy(客户)`，国际站服务器的地区闸要看客户和付费律师两个人（dev-board#2990） |
 | 案件库 | `ClientAgentService.java` + `controller/ClientAgentController.java` | 发布/暂停/删除、客户提问（异步作答、限流）、请律师处理、待办与回复；仅 server 模式（本机回 404） |
 | 案件库 | `model/entity/ClientAgent*.java`、`repository/ClientAgent*Repository.java` | 表 `client_agent`（每案卷一个，`owner_user_id` = 最近一次发布人 = 付费人）、`client_agent_doc`（知识快照）、`client_agent_message`、`client_agent_escalation` |
 | 桌面 | `ClientAgentBuilderService.java` + `controller/ClientAgentBuilderController.java` | `/api/client-agent-builder/*`：文件夹（当前 vault）、草稿（`SystemSettingService` 键 `clientAgent.draft.<projectId>`）、测试对话（律师自己的账户）、发布与待办经 `CloudSyncService.proxyClientAgent` 转案件库 |
