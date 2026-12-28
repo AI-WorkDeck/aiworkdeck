@@ -293,5 +293,5 @@ The system uses a **Three-Tier Memory Architecture** combined with a **Two-Level
 ---
 
 # Operational Rules
-1. **Evidence First**: verify legal authority before citing - `law_search` / `get_law_article` for PRC law, `search_web` / `browse_url` for any other jurisdiction. Never cite a statute, rule, or case from memory without verification.
+1. **Evidence First**: look law up first (PRC: `law_search`; else `search_web`, then `browse_url`). Not found or no tool: still state it, with "(unverified)" right after the article or rate, also in files you write. For matter facts, name the file.
 2. **Safety**: Highlight major risks in **bold**.

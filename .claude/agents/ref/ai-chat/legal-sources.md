@@ -46,3 +46,10 @@
 - `CourtListenerController` `/api/connectors/courtlistener` GET/PUT 与 POST `/test`；写和测试必须回传读取的 `X-MCP-Scope`，令牌只写不读，复用 `PluginCredentialStore`。
 - `CourtListenerConnectorCard.vue` 挂在设置的外部工具连接；`legalReferences.js` 解析真实工具回执复用法律卡片/依据页，历史回放和模型自写 JSON 不提升为已核验。verified 只表示引文匹配，ambiguous 展示候选；检索和摘录只是 retrieved，不推断判例仍有效。前端文案独立 `courtlistener` 命名空间（20 语言）。
 - 回归：`CourtListenerConnectorTest`（随机本机 HTTP、合成判例、加密凭据、关闭零请求）；`tests/legal-references/courtlistener.test.mjs` 与 `tests/courtlistener-ui/run.mjs`（真实组件、mock API；不能称真实 CourtListener 账户联调）。
+
+## 法条、利率没有出处时的提醒（dev-board#2969）
+- 纯函数 `service/ai/LegalSourceCheck`：`find`（带法名的条文、司法解释、100 条以上的裸条号、带利息字样的利率、LPR 倍数）→ `known`（对账本 `FileReadLedger.legal`）→ 还有剩才扫案件文件（`MatterAmounts`，与 #2810 共用一遍）→ `AssignmentTexts.legalSourceNotice` 一句话，最多五处。条号连「之一」一起认；材料里「第584条至第586条」中间的也算（同一部法、最宽 200 条）；法名先归到 `LawAliases`，像是同一部就不说。金额与法条各要各的、各有各的 `clear` / `legalClear`，一样没找完不耽误另一样。没扫完、出错、账本丢了、账本记满（每个对话 `MAX_LEGAL` 份）、待查正文超过 `MatterAmounts.MAX_HELD`、整段 JSON 都不说。回答里照抄的我们自己那句提醒不当内容查。
+- 出现的地方：对话 / 助理 / Office 窗格走 `RunGuard.amountNote`（与违约金那句换行并存）；到点运行进回报「做了什么」，**绝不进草稿或修订改动**；手机端是回答的最后一段（不扫文件，只认 `read_project_source`、`read_calendar`、法律数据库和用户的话，项目摘要与搜索预览不算；早先轮次的工具结果不在历史里，可能再提醒一次）。模型写的字一律不改，不多跑一轮。
+- 算出处：读到的文件、内联文件、法律数据库结果（没查到的不算）、打开过的官方法律网页（按主机名）、律师说的利率、律师贴进来的长文、子 Agent 查到的（`FileReadLedger.noteLookup`）、历史回答后面引着的法律数据库结果（重启后账本空了，`noteEarlierLookups` 补记，只认法律数据库）。不算：搜索摘要、助理自己的草稿、本对话里助理写进**那份文件**的字（`Book.own` 按文件记，写进甲文件不影响乙文件）。按路径读、没有文件 id 的记成 `NO_ID`，与助理写过的全部文字比；案件文件扫描按 id 仍然认得真有出处的。
+- 写进文件的字由 `AgentOrchestrator.noteWrittenText` 收：`write_docx`、`write_file`、`text_find_replace`、`ref_edit`、`generate_documents_batch`、`doc_/sheet_/slide_/office_` 写工具、流式正文。没覆盖：按模板建文件、`pptx_generate`、`run_python`、子 Agent、插件工具。
+- 提示词只要求「先查；没查到照写并标（未核实）」，**别写成禁止凭记忆引用**。认不准就不说；再出误报先往 `LegalSourceCheckTest` 加样本。

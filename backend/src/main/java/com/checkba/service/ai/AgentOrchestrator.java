@@ -154,7 +154,12 @@ public class AgentOrchestrator {
 
     /** 读回来的材料里写着的数记进账本；助理自己以前写的草稿不算。 */
     private void noteGivenAmounts(RunGuard guard, String conversationId, String toolName, String argsJson, ToolRegistry.ToolResult result) {
-        if (guard == null || !result.success() || NOT_A_SOURCE.contains(toolName) || !toolRegistry.isReadOnlyTool(toolName)) return;
+        if (guard == null || !result.success() || NOT_A_SOURCE.contains(toolName)) return;
+        if (!toolRegistry.isReadOnlyTool(toolName)) {
+            // 外接的法律数据库不一定登记成只读：法条照样算出处（dev-board#2969）
+            if (LegalSourceCheck.isLegalDatabase(toolName)) noteLegalSource(guard, conversationId, toolName, argsJson, null, result.output());
+            return;
+        }
         Long fileId = assignmentReadFileId(argsJson);
         try {
             if (fileId != null && matterAmounts != null && projectFileService.findFile(fileId).filter(matterAmounts::draft).isPresent()) return;
@@ -164,6 +169,47 @@ public class AgentOrchestrator {
         String given = result.output();
         if (given != null && MAY_HOLD_MEMORY.contains(toolName)) given = STORED_MEMORY.matcher(given).replaceAll("");
         FileReadLedger.noteGiven(conversationId, given);
+        noteLegalSource(guard, conversationId, toolName, argsJson, fileId, given);
+    }
+
+    /** 读回来的材料里写着的法条与利率（dev-board#2969）：网页只认打开过的官方法律网页，搜索摘要不算；法律数据库没查到时不算。 */
+    private static void noteLegalSource(RunGuard guard, String conversationId, String toolName, String argsJson, Long fileId, String given) {
+        if (FileReadLedger.noteLookup(conversationId, toolName, argsJson, given)) return;
+        FileReadLedger.noteLegal(conversationId, fileId != null ? fileId : openDocument(guard, toolName), LegalSourceCheck.collect(given, false));
+    }
+
+    /** 文件 ID 不在参数里：直接读写编辑器里那份文档的工具用打开着的那份，其余（按路径、按参考编号、Office 窗格）说不出是哪份。 */
+    private static Long openDocument(RunGuard guard, String toolName) {
+        return guard.activeFileId != null && toolName.matches("(?:doc|sheet|slide)_.*") ? guard.activeFileId : FileReadLedger.NO_ID;
+    }
+
+    /** 往文件里写字的工具（dev-board#2969）；编辑器与 Office 窗格的写工具按前缀和 {@link ClientCapabilityService} 认。 */
+    private static final Set<String> WRITES_TEXT = Set.of("write_docx", "write_file", "text_find_replace", "ref_edit", "generate_documents_batch");
+
+    /** 这一轮写进文件的字：收尾时一起核对法条与利率；写过的文件回头再读不算出处。文件本身一个字不动。 */
+    private void noteWrittenText(RunGuard guard, String conversationId, String toolName, String argsJson, Long textTarget, ToolRegistry.ToolResult result) {
+        if (guard == null || !result.success() || result.output() == null || result.output().startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX)
+                || !(WRITES_TEXT.contains(toolName) || toolName.startsWith("office_") && !toolRegistry.isReadOnlyTool(toolName)
+                || ClientCapabilityService.isDocumentWritingTool(toolName))) return;
+        try {
+            var created = com.checkba.service.ai.tools.GeneratedFileLocation.createdIds(toolName, result.output());
+            created.forEach(id -> FileReadLedger.noteWritten(conversationId, id));
+            Long file = !created.isEmpty() ? created.iterator().next() : textTarget != null ? textTarget : openDocument(guard, toolName);
+            var args = LegalSourceCheck.writeArgs(argsJson);
+            FileReadLedger.noteOwnWriting(conversationId, file, args.fresh(), args.old());
+            if (!args.fresh().isBlank()) guard.writtenTexts.add(args.fresh());
+        } catch (RuntimeException e) {
+            log.debug("[LegalSource] written text not noted for {}: {}", toolName, LogSafe.why(e));   // 记不下来不影响写文件
+        }
+    }
+
+    /** 律师的话：利率都算出处，法条只有贴进来的一大段才算——拼在同一条消息里的短短一句先去掉。 */
+    private static void noteUserLegal(String conversationId, String text, String typed) {
+        if (text != null && typed != null && !typed.isBlank() && typed.length() <= LegalSourceCheck.PASTED && !text.equals(typed)) {
+            FileReadLedger.noteLegal(conversationId, null, LegalSourceCheck.fromUser(typed));
+            text = text.replace(typed, "");
+        }
+        FileReadLedger.noteLegal(conversationId, null, LegalSourceCheck.fromUser(text));
     }
 
     /** 随系统提示给模型的文件正文：打开着的文档、随消息附上的文件。 */
@@ -175,6 +221,7 @@ public class AgentOrchestrator {
         var m = INLINED_FILE.matcher(system);
         while (m.find()) {
             var id = INLINED_ID.matcher(m.group(2));
+            Long file = FileReadLedger.NO_ID;
             try {
                 if (id.find() && matterAmounts != null
                         && projectFileService.findFile(Long.valueOf(id.group(1))).filter(matterAmounts::draft).isPresent()) continue;
@@ -182,30 +229,66 @@ public class AgentOrchestrator {
                 // 查不出是不是草稿：照算出处，宁可不提醒
             }
             FileReadLedger.noteGiven(conversationId, m.group(3));
+            id.reset();
+            if (id.find()) file = Long.valueOf(id.group(1));
+            FileReadLedger.noteLegal(conversationId, file, LegalSourceCheck.collect(m.group(3), false));
         }
     }
 
-    /** 回答里有文件里找不到的违约金、利息金额：给律师看的那一句，不进正文（见 RunGuard.amountNote）；没有就是空串（dev-board#2810）。 */
-    private String lateChargeNotice(String conversationId, String projectId, List<String> said, String answer) {
+    /**
+     * 给律师看的提醒，不进正文（见 RunGuard.amountNote）；没有就是空串：回答里有文件里找不到的违约金、利息金额（dev-board#2810），
+     * 回答里、这一轮写进文件的字里有找不到出处的法条或利率（dev-board#2969）。两样共用一遍文件扫描，各说各的，换行隔开。
+     */
+    private String sourceNotice(String conversationId, String projectId, RunGuard guard, String answer) {
         List<LateChargeAmounts.Amount> amounts = new java.util.ArrayList<>(LateChargeAmounts.find(answer));
-        if (amounts.isEmpty()) return "";
-        said.forEach(s -> FileReadLedger.noteGiven(conversationId, s));
+        List<LegalSourceCheck.Item> cited = new java.util.ArrayList<>(), written = new java.util.ArrayList<>();
+        if (matterAmounts != null && !LegalSourceCheck.machineRead(answer)) {
+            cited.addAll(LegalSourceCheck.find(answer));
+            guard.writtenTexts.forEach(t -> written.addAll(LegalSourceCheck.find(t)));
+        }
+        if (amounts.isEmpty() && cited.isEmpty() && written.isEmpty()) return "";
+        guard.opinionInstructions.forEach(s -> {
+            FileReadLedger.noteGiven(conversationId, s);
+            FileReadLedger.noteLegal(conversationId, null, LegalSourceCheck.fromUser(s));
+        });
         var given = FileReadLedger.given(conversationId);
+        var sources = FileReadLedger.legal(conversationId);
         amounts.removeIf(a -> LateChargeAmounts.known(a, given));
-        if (!amounts.isEmpty() && matterAmounts != null) try {
-            Set<Long> projects = new java.util.LinkedHashSet<>(List.of(Long.valueOf(projectId)));
+        cited.removeIf(c -> LegalSourceCheck.known(c, sources, Map.of()));
+        written.removeIf(c -> LegalSourceCheck.known(c, sources, Map.of()));
+        if (sources == null) {   // 账记满了：出处不全，不说
+            cited.clear();
+            written.clear();
+        }
+        if (matterAmounts != null && !(amounts.isEmpty() && cited.isEmpty() && written.isEmpty())) try {
+            Set<Long> projects = new java.util.LinkedHashSet<>();
+            if (projectId != null && projectId.matches("\\d{1,18}")) projects.add(Long.valueOf(projectId));
+            else amounts.clear();   // 不在案件里的对话：金额照旧不说，法条只看读过的文件
             FileReadLedger.chatReads(conversationId).read().stream().limit(50)
                     .forEach(id -> projectFileService.findFile(id).ifPresent(f -> projects.add(f.getProjectId())));
-            var found = matterAmounts.of(projects, java.time.Duration.ofSeconds(5));
-            if (!found.clear()) return "";
+            var found = matterAmounts.of(projects, java.time.Duration.ofSeconds(5), !amounts.isEmpty(), !(cited.isEmpty() && written.isEmpty()));
+            if (!found.clear()) amounts.clear();   // 哪一样没找完，哪一样不说
+            if (!found.legalClear()) {
+                cited.clear();
+                written.clear();
+            }
             amounts.removeIf(a -> LateChargeAmounts.known(a, found.numbers()));
+            cited.removeIf(c -> LegalSourceCheck.known(c, sources, found.legal()));
+            written.removeIf(c -> LegalSourceCheck.known(c, sources, found.legal()));
         } catch (RuntimeException e) {
             log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 查不了就不说，不影响收尾
             return "";
         }
-        if (amounts.isEmpty()) return "";
-        String note = com.checkba.service.assignment.AssignmentTexts.lateChargeNotice(answer, LateChargeAmounts.named(amounts.stream()));
-        return answer.endsWith(note) ? "" : note;
+        List<String> notes = new java.util.ArrayList<>();
+        if (!amounts.isEmpty()) {
+            String note = com.checkba.service.assignment.AssignmentTexts.lateChargeNotice(answer, LateChargeAmounts.named(amounts.stream()));
+            if (!answer.endsWith(note)) notes.add(note);
+        }
+        // 回答里已经点过的，写入的文件里不再点一次
+        written.removeIf(w -> cited.stream().anyMatch(c -> c.key().equals(w.key())));
+        if (!cited.isEmpty() || !written.isEmpty()) notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(
+                answer, LegalSourceCheck.named(cited), LegalSourceCheck.named(written)));
+        return String.join("\n", notes);
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -430,7 +513,9 @@ public class AgentOrchestrator {
          * 防止跑了半天的旧一轮把期间用户重连建立的新连接误杀（见 SseEmitterService.close）。
          */
         final long connectionEpoch;
-        /** 回答里的违约金、利息金额在文件里没找到时给律师看的那一句（dev-board#2810）：随 bubble_end 下发、单独存一列，不进正文。 */
+        /** 这一轮成功写进文件的字（dev-board#2969）：收尾时核对里面的法条与利率。 */
+        final List<String> writtenTexts = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** 回答里的违约金、利息金额在文件里没找到、法条或利率没有出处时给律师看的话（dev-board#2810、#2969）：随 bubble_end 下发、单独存一列，不进正文。 */
         String amountNote;
         /** 换到备用模型后，真正写出回答的那个模型的显示名：随 bubble_end 下发、单独存一列；没换过为 null。 */
         volatile String answeredModel;
@@ -3188,6 +3273,7 @@ public class AgentOrchestrator {
             FileReadLedger.recordSchedule(conversationId, result.success());
         }
         noteGivenAmounts(guard, conversationId, toolName, argsJson, result);
+        noteWrittenText(guard, conversationId, toolName, argsJson, textTarget, result);
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
         if (guard != null && !result.success()) guard.restartUnsafe = true;
@@ -4830,9 +4916,13 @@ public class AgentOrchestrator {
             // 律师的话、随它带进来的附件与打开着的文档里写着的数，都算有出处（dev-board#2810）；「你记住的事」不算，到点运行也一样
             for (dev.langchain4j.data.message.ChatMessage m : messages) {
                 if (m instanceof dev.langchain4j.data.message.UserMessage u) u.contents().forEach(c -> {
-                    if (c instanceof dev.langchain4j.data.message.TextContent t) FileReadLedger.noteGiven(conversationId, t.text());
+                    if (c instanceof dev.langchain4j.data.message.TextContent t) {
+                        FileReadLedger.noteGiven(conversationId, t.text());
+                        noteUserLegal(conversationId, t.text(), request.getMessage());
+                    }
                 });
                 else if (m instanceof dev.langchain4j.data.message.SystemMessage s) noteInlinedFiles(conversationId, s.text());
+                else if (m instanceof dev.langchain4j.data.message.AiMessage a) FileReadLedger.noteEarlierLookups(conversationId, a.text());
             }
             if (!guard.assignmentRun) {
                 FileReadLedger.openChat(conversationId, firstTurn);
@@ -6216,6 +6306,10 @@ public class AgentOrchestrator {
             boolean editedWithoutReport = !wasStreaming && guard.documentEdited() && userVisibleText(content).isBlank()
                     && guard.toolsSucceeded.stream().anyMatch(t -> t.startsWith("doc_") && ClientCapabilityService.isDocumentWritingTool(t));
             if (!summaryOnly && isCurrentRun(guard) && (streamedWithoutReport || editedWithoutReport)) {
+                if (streamedWithoutReport) {   // 流式写进文档的正文：也是写进文件的字（dev-board#2969）
+                    guard.writtenTexts.add(content);
+                    FileReadLedger.noteOwnWriting(conversationId, guard.activeFileId != null ? guard.activeFileId : FileReadLedger.NO_ID, content, null);
+                }
                 guard.documentSummaryOnly = true;
                 appendBoundedExecutionLog(executionLog, content + "\n");
                 // The body is now in the durable execution log; do not append it again on error/steering.
@@ -6269,8 +6363,8 @@ public class AgentOrchestrator {
                 }
             }
             if (!guard.assignmentRun && !content.isEmpty()) {
-                String lateCharge = lateChargeNotice(conversationId, projectId, guard.opinionInstructions, userVisibleText(content));
-                guard.amountNote = lateCharge.isEmpty() ? null : lateCharge;
+                String notice = sourceNotice(conversationId, projectId, guard, userVisibleText(content));
+                guard.amountNote = notice.isEmpty() ? null : notice;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence

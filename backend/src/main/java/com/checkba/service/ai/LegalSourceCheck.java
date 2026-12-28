@@ -1,0 +1,748 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.ai;
+
+import com.checkba.service.ai.tools.LegalTools;
+import com.checkba.service.legal.cn.ChineseNumerals;
+import com.checkba.service.legal.cn.LawAliases;
+import com.checkba.service.legal.cn.LawCitation;
+import com.checkba.util.ZhHantConverter;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 回答里的法条、利率、LPR 倍数有没有出处（dev-board#2969），纯函数：找出来（{@link #find}）、把材料里写着的记下来
+ * （{@link #collect}）、对一对（{@link #known}）、点出来（{@link #named}）。只提醒，不改模型写的字；认不准的一律不说。
+ * 合同条款、答辩状段落、预付款与损失的比例都不算。正则没有无界的空隙；找的时候一次最多看 {@link #MAX_TEXT} 字。
+ */
+public final class LegalSourceCheck {
+    private LegalSourceCheck() {}
+
+    /**
+     * 要核对的一处。法条：article 是条号（「585」「133.1」= 第133条之一，不是法条时为 null），law 是归一后的法名（裸条号为 null）；利率：value 是小数（24% → 0.24）；
+     * LPR 倍数：lpr 为真，value 是倍数。slack：写法本身的舍入余地。written：回答里的写法。
+     */
+    public record Item(String law, String article, boolean lpr, BigDecimal value, BigDecimal slack, String written) {
+        String key() {
+            return article != null ? "a" + article : (lpr ? "l" : "r") + value.stripTrailingZeros().toPlainString();
+        }
+    }
+
+    /**
+     * 一份材料里写着的。cites：「法名#条号」；laws / articles：提到过的法名与条号；authority：法律数据库的结果、官方法律网页、
+     * 法律全文——这些里法名与条号分开写也算。
+     */
+    public record Doc(Set<String> cites, Set<String> laws, Set<String> articles, Set<BigDecimal> rates, Set<BigDecimal> lpr, boolean authority) {
+        /** 去掉助理自己写进这份文件的那几处；别处还带着法名写着的条号留下。 */
+        Doc without(Collection<Doc> own) {
+            if (own == null || own.isEmpty()) return this;
+            Doc left = new Doc(new HashSet<>(cites), laws, new HashSet<>(articles), new HashSet<>(rates), new HashSet<>(lpr), authority);
+            for (Doc o : own) {
+                left.cites.removeAll(o.cites);
+                left.articles.removeAll(o.articles);
+                left.rates.removeAll(o.rates);
+                left.lpr.removeAll(o.lpr);
+            }
+            left.cites.forEach(c -> left.articles.add(c.substring(c.lastIndexOf('#') + 1)));
+            return left;
+        }
+
+        public boolean empty() {
+            return articles.isEmpty() && rates.isEmpty() && lpr.isEmpty();
+        }
+    }
+
+    /** 一个对话的账：given 给过模型的材料；own 助理本对话里写进各份文件的；written 整份是助理写的文件。 */
+    public record Basis(Collection<Doc> given, Map<Long, Set<Doc>> own, Set<Long> written) {
+        public Basis(Collection<Doc> given) {
+            this(given, Map.of(), Set.of());
+        }
+    }
+
+    static final int MAX_TEXT = 200_000;
+    private static final int CHUNK = 20_000, OVERLAP = 200;
+    /** 律师的话超过这么长才当成贴进来的材料：短短一句里点到的法条不是出处。 */
+    static final int PASTED = 500;
+    /** 裸条号从这个数起才当法条：合同很少有一百条。 */
+    private static final int STATUTE_SIZED = 100;
+
+    private static final String NUM = "[0-9零〇一二三四五六七八九十百千两壹贰叁肆伍陆柒捌玖拾佰仟]{1,12}";
+
+    // ---- 法条 ----
+
+    /** 「第585条」「第133条之一」；「第585条之一般规则」不是之一。 */
+    private static final String ART = "第\\s?(?<art>" + NUM + ")\\s?条(?:\\s?之\\s?(?<sub>[0-9一二三四五六七八九十]{1,3})(?![般些切定种个]))?";
+
+    private static final Pattern IN_PART = Pattern.compile(
+            "《?(?:中华人民共和国)?民法典》?\\s?(?:总则|物权|合同|人格权|婚姻家庭|继承|侵权责任)编(?:通则|分则)?\\s?" + ART);
+    /** 「解释第65条」「民法典合同编通则解释第六十五条」「《……解释（一）》第3条」；「定义与解释第1条」是合同标题。 */
+    private static final Pattern INTERPRETATION = Pattern.compile(
+            "(?<name>(?:《[^《》\\n]{0,58}?|《?(?:民法典》?)?(?:合同编(?:通则)?|担保制度|总则编|物权编|婚姻家庭编|继承编|侵权责任编|时间效力|民间借贷|买卖合同|"
+                    + "建设工程(?:施工合同)?|劳动争议|公司法|民事诉讼法|民诉法?|民法典》?)?)(?:司法解释|(?<!定义[与和及])解释)(?:\\s?[(（][一二三四五六][)）])?》?|民间借贷(?:司法)?规定)"
+                    + "\\s?的?\\s?" + ART);
+    private static final Pattern ANY_ARTICLE = Pattern.compile(ART);
+    /** 「第584条至第586条」「第584-586条」：只在材料里认，中间的条文也算写着。 */
+    private static final Pattern RANGE = Pattern.compile("第\\s?(?<art>" + NUM + ")\\s?条?\\s?(?:至|到|[-~—–～]{1,2})\\s?第?\\s?(?<to>" + NUM + ")\\s?条");
+    /** 裸条号前面紧挨着合同、诉状或别的文件名（可隔着并列的条号）：是那份文件的条款。 */
+    private static final Pattern NOT_A_LAW_BEFORE = Pattern.compile(
+            "(?:[》〉]|合同|协议|协议书|章程|条款|租约|约定|附件|清单|诉状|答辩状|申请书|判决书|[Aa]greement)(?:\\s?[(（][^()（）\\n]{0,30}[)）])?[”\"\\s]{0,3}[中的之]?\\s?"
+                    + "(?:第\\s?" + NUM + "\\s?[条款项]\\s?[、，,和及与至到—~-]{0,2}\\s?){0,8}$");
+
+    private static final String EN_NO = "(?<art>\\d{1,4})[A-Za-z]?(?:-(?<sub>\\d{1,4}))?(?:\\([^()\\n]{1,8}\\)){0,4}";
+    private static final String EN_REF = "(?:[Aa]rticles?|ARTICLES?|[Aa]rts?\\.|[Ss]ections?|SECTIONS?|[Ss]ecs?\\.|§{1,2})\\s?";
+    private static final String EN_LAW = "(?:(?=[A-Z])(?!(?:Under|The|In|Per|See|Pursuant|According|By|If|As|And|For|To)\\b)(?:(?:[A-Z][\\w.'’&-]{0,30}|of|on|and|for|the|to|in)\\s){1,12}?"
+            + "(?:Act|Code|Law|Ordinance|Statute|Regulations?|Directive|Convention|Interpretation|Constitution)\\b(?!\\sof\\s(?:Conduct|Ethics|Practice))|GDPR\\b|PIPL\\b|CISG\\b|UCC\\b)";
+    private static final Pattern EN_ARTICLE_OF = Pattern.compile("(?<![\\w§])" + EN_REF + EN_NO + ",?\\s(?:(?:of|under|in)\\s)?(?:the\\s)?(?<law>" + EN_LAW + ")");
+    private static final Pattern EN_LAW_ARTICLE = Pattern.compile("\\b(?<law>" + EN_LAW + ")(?:\\sof\\s(?:the\\s)?(?:PRC|People['’]s\\sRepublic\\sof\\sChina))?(?:\\s\\([^()\\n]{1,40}\\))?,?\\s" + EN_REF + EN_NO
+            + "(?!\\s(?:of|in)\\sthe\\s(?:[A-Z]?[\\w-]{1,20}\\s){0,3}(?i:contract|agreement|lease|deed))");
+    private static final Pattern EN_ANY_ARTICLE = Pattern.compile("(?<![\\w§])" + EN_REF + EN_NO);
+    private static final Pattern EN_RANGE = Pattern.compile("(?<![\\w§])" + EN_REF + "(?<art>\\d{1,4})\\s?(?:to|through|[-–—])\\s?(?:" + EN_REF + ")?(?<to>\\d{1,4})\\b(?:,?\\s(?:(?:of|under|in)\\s)?(?:the\\s)?(?<law>" + EN_LAW + "))?");
+    private static final Pattern EN_ANY_LAW = Pattern.compile("\\b" + EN_LAW);
+    private static final Pattern EN_NOT_A_LAW = Pattern.compile(
+            "\\b(?:Agreement|Lease|Deed|Contract(?!\\sLaw)|Statement|Defen[cs]e|(?:Governing|Applicable|Case|Common)\\sLaw)\\b");
+    /** 英文法名 → 中文规范简称；长的在前。 */
+    private static final Map<String, String> EN_NAMES = new LinkedHashMap<>();
+    static {
+        String[] pairs = {"civil procedure law", "民事诉讼法", "criminal procedure law", "刑事诉讼法", "administrative procedure law", "行政诉讼法",
+                "administrative litigation law", "行政诉讼法", "labor contract law", "劳动合同法", "labour contract law", "劳动合同法", "civil code", "民法典",
+                "contract law", "合同法", "company law", "公司法", "labor law", "劳动法", "labour law", "劳动法", "arbitration law", "仲裁法", "criminal law", "刑法",
+                "securities law", "证券法", "patent law", "专利法", "trademark law", "商标法", "copyright law", "著作权法", "bankruptcy law", "企业破产法",
+                "partnership enterprise law", "合伙企业法", "foreign investment law", "外商投资法", "personal information protection law", "个人信息保护法",
+                "pipl", "个人信息保护法", "data security law", "数据安全法", "cybersecurity law", "网络安全法", "anti-monopoly law", "反垄断法"};
+        for (int i = 0; i < pairs.length; i += 2) EN_NAMES.put(pairs[i], pairs[i + 1]);
+    }
+
+    // ---- 利率 ----
+
+    private static final Pattern PERCENT = Pattern.compile("(?<![\\d.,])(\\d{1,6}(?:\\.\\d{1,8})?)\\s?(%|‰|‱|per\\s?cent\\b)");
+    private static final Pattern FRACTION = Pattern.compile(
+            "([百千万])分之\\s?(\\d{1,4}(?:\\.\\d{1,6})?|[零〇一二两三四五六七八九十百壹贰叁肆伍陆柒捌玖拾]{1,8}(?:点[零〇一二三四五六七八九]{1,8})?)");
+    private static final Pattern INTEREST = Pattern.compile(
+            "利率|年化|年息|月息|日息|利息|罚息|年利|月利|日利|资金占用|贷款市场报价|(?i:LPR|per\\s+annum|\\bAPR\\b|annuali[sz]ed|\\bp\\.\\s?a\\b"
+                    + "|(?<!\\b(?:equity|ownership|membership|shareholding|controlling|partnership|security|beneficial|minority|majority)\\s)\\binterest\\b(?!s?\\sin\\b))");
+    private static final Pattern NOT_INTEREST = Pattern.compile("增长|收益|回报|通胀|税率|(?i:growth|yield|return\\son|inflation|tax\\srate|\\b(?:hold|own|acquir|retain)\\w*\\b)");
+    private static final Pattern SHARE_BEFORE = Pattern.compile("(?:损失|总价|价款|货款|预付款|定金|股权|股份|份额|比例)的?\\s?(?:约为|约|不超过|超过|高于|达到|达|为|上限)?\\s?$");
+    /** 「0.3% of the unpaid amount」是利率；后面点明是损失、价款、股权的才是比例。 */
+    private static final Pattern SHARE_AFTER = Pattern.compile(
+            "^\\s?(?:的?(?:预付款|定金|首付|货款|价款|款项|股权|股份|份额|损失|折扣)|(?i:equity|stake|discount|deposit|prepayment"
+                    + "|of\\s(?:(?:the|its|total|actual)\\s){0,3}(?:loss|losses|damages|price|purchase|contract|shares|equity))\\b)");
+    private static final Pattern RATE_NAME = Pattern.compile("(?:年利率|月利率|日利率|利率|年化|年息|月息|日息)(?:约为|约|为|达|是)?\\s?$");
+    private static final Pattern PER_PERIOD = Pattern.compile("(?:[日天月年]|逾期|(?i:per\\s|daily|day|month|annual))[^，,。；;\\n]{0,8}$");
+    private static final Pattern PER_PERIOD_AFTER = Pattern.compile(
+            "^\\s?(?:(?:/|每)\\s?[日天月年]|(?i:(?:/|per\\s|a\\s|each\\s)\\s?(?:day|month|year|annum)|daily|monthly))");
+    private static final Pattern ONLY_A_LEAD = Pattern.compile("(?i)\\s*(?:约为|约|即|合|折合|每年|每日|每月|about|approx\\.?|approximately|i\\.e\\.)?\\s*");
+    private static final Pattern ABOUT = Pattern.compile("(?:约|大约|左右|将近|接近|(?i:about|around|approx\\.?|approximately|roughly))[^\\d，,。；;]{0,4}$");
+    /** 表格里「年利率（%） 24」「利率 | 0.24」这类没带百分号的数，只在材料里认。 */
+    private static final Pattern UNMARKED_RATE = Pattern.compile("(?:利率|年化|年息|月息|日息|(?i:\\brate))[^\\d\\n]{0,12}(\\d{1,3}(?:\\.\\d{1,6})?)(?![\\d.]|\\s?[%‰])");
+    private static final Pattern DECIMAL = Pattern.compile("(?<![\\d.,])0\\.\\d{1,8}(?![\\d.])");
+    private static final int[] PERIODS = {365, 360, 366, 12, 30};
+
+    // ---- LPR 倍数 ----
+
+    private static final String LPR = "(?:一年期|1年期|同期)?(?:LPR|贷款市场报价利率|贷款基础利率|(?i:loan\\sprime\\srate))";
+    private static final String TIMES = "(?:\\d{1,2}(?:\\.\\d{1,2})?\\s?倍?\\s?[-~—–至到]\\s?)?(\\d{1,2}(?:\\.\\d{1,2})?|[一二两三四五六七八九十](?:点[一二三四五六七八九])?)\\s?倍";
+    private static final List<Pattern> LPR_TIMES = List.of(
+            Pattern.compile(LPR + "[^，,。；;\\n\\dL一二两三四五六七八九十]{0,10}" + TIMES),
+            Pattern.compile(TIMES + "\\s?的?\\s?" + LPR),
+            Pattern.compile(LPR + "\\s?[×xX]\\s?(\\d(?:\\.\\d{1,2})?)"),
+            Pattern.compile("(?i)\\b(\\d(?:\\.\\d{1,2})?|two|three|four|five)[\\s-]?(?:times|x|×)\\s(?:the\\s)?(?:[\\w-]{1,15}\\s){0,4}?(?:LPR|loan\\sprime\\srate)"));
+    private static final Pattern LPR_PLUS = Pattern.compile(LPR + "[^，,。；;\\n\\d]{0,8}(?:加计|上浮|加收|上加)\\s?(\\d{1,3}(?:\\.\\d{1,2})?)\\s?%");
+    private static final Pattern LPR_PERCENT = Pattern.compile(LPR + "\\s?的\\s?(\\d{2,3}(?:\\.\\d{1,2})?)\\s?%");
+    private static final Map<String, Integer> EN_TIMES = Map.of("two", 2, "three", 3, "four", 4, "five", 5);
+
+    // ---- 模型自己标了未核实 ----
+
+    private static final Pattern MARKED = Pattern.compile(LawSourceDownPolicy.UNVERIFIED_MARK.pattern() + "|(?:未经|未|待)核对|(?i)unconfirmed|not\\s+checked");
+    private static final Pattern ALL_OF_THEM = Pattern.compile(
+            "(?:以上|上述|本文|文中|前述|所引|所列|引用的|涉及的)[^。\\n]{0,16}(?:法条|条文|法律|法规|利率)|"
+                    + "(?i)\\b(?:all|the|these|above)\\s(?:[\\w-]{1,15}\\s){0,4}?(?:provisions|articles|statutes|citations|authorities|rates)\\b");
+    private static final Pattern SENTENCE_END = Pattern.compile("[。！？!?\\n]|(?<!\\b(?:[Aa]rt|[Ss]ec|p\\.a|No))\\.(?=\\s)");
+
+    /** 我们自己的那句提醒（{@code AssignmentTexts.legalSourceNotice}；繁体已换成简体），模型会照抄进回答：里面点着的不是要核对的内容。 */
+    private static final Pattern OWN_NOTICE = Pattern.compile("(?:未核实：下列法条或利率在能读到的文件|Not verified: no source was found in the files that could be read)[^\\n]*");
+
+    /** 文字里要核对的法条、利率和 LPR 倍数，按出现顺序；模型自己标了未核实的、合同条款、款项比例都不在内。 */
+    public static List<Item> find(String text) {
+        if (text == null || text.isBlank()) return List.of();
+        String original = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text;
+        original = original.replace("*", "").replace("`", "");
+        String s = plain(original);
+        List<Hit> hits = articles(s, true);
+        List<Hit> multiples = multiples(s);
+        hits.addAll(multiples);
+        List<Hit> others = new ArrayList<>();
+        List<Hit> rates = new ArrayList<>();
+        for (Hit r : rates(s)) {
+            if (multiples.stream().anyMatch(m -> r.start < m.end && r.end > m.start)) continue;
+            if (isInterest(s, r)) rates.add(r);
+            else if (isPeriodic(s, r)) others.add(r);
+        }
+        // 「每日千分之三（年化约109.5%）」：年化是同一段话里那个日率折出来的，不是凭空来的
+        for (Hit r : rates) if (others.stream().noneMatch(o -> sameRate(r.value, slack(s, r), o.value))) hits.add(r);
+
+        Set<String> marked = new HashSet<>();
+        List<Item> found = new ArrayList<>();
+        hits.sort(java.util.Comparator.comparingInt(h -> h.start));
+        List<int[]> sentences = sentences(s);
+        List<int[]> notices = new ArrayList<>();
+        StringBuilder noticed = new StringBuilder();
+        for (Matcher n = OWN_NOTICE.matcher(s); n.find(); ) {
+            if (n.group().matches(".*(?:等）|and others\\))\\s*")) return List.of();   // 没有全点出来，说不准剩下的是不是新的
+            notices.add(new int[]{n.start(), n.end()});
+            noticed.append(original, n.start(), n.end()).append('\n');
+        }
+        for (int[] part : sentences) {
+            if (within(notices, part[0])) continue;
+            String sentence = s.substring(part[0], part[1]);
+            if (MARKED.matcher(sentence).find() && ALL_OF_THEM.matcher(sentence).find()) return List.of();
+        }
+        for (Hit h : hits) {
+            int start = h.start;
+            if (h.value != null && !h.lpr) {
+                Matcher name = RATE_NAME.matcher(s.substring(Math.max(0, start - 8), start));
+                if (name.find()) start = Math.max(0, start - 8) + name.start();
+            }
+            String written = original.substring(start, h.end).strip().replaceAll("\\s+", " ");
+            if (h.lead != null) written = h.lead + written;
+            Item item = new Item(h.law, h.article, h.lpr, h.value, h.value == null || h.lpr ? null : slack(s, h), written);
+            int[] in = sentences.stream().filter(p -> h.start >= p[0] && h.start < p[1]).findFirst().orElse(new int[]{h.start, h.end});
+            // 「……第585条。（未核实）」：紧跟在句号后面的括号也算这一句
+            Matcher after = Pattern.compile("^.?\\s?[(（][^()（）\\n]{1,40}[)）]").matcher(s.substring(in[1], Math.min(s.length(), in[1] + 45)));
+            if (within(notices, h.start) || noticed.indexOf(written) >= 0 || MARKED.matcher(s.substring(in[0], in[1])).find() || after.find() && MARKED.matcher(after.group()).find()) marked.add(item.key());
+            else found.add(item);
+        }
+        found.removeIf(i -> marked.contains(i.key()));
+        return found;
+    }
+
+    private static boolean within(List<int[]> parts, int at) {
+        return parts.stream().anyMatch(p -> at >= p[0] && at < p[1]);
+    }
+
+    /** 材料里写着的法条、利率和 LPR 倍数；authority：法律数据库的结果或官方法律网页。 */
+    public static Doc collect(String text, boolean authority) {
+        return collect(text, authority, () -> false);
+    }
+
+    /** 一段段地看，每段之前问一次 stop：要停就返回 null，看了一半的不算数。 */
+    public static Doc collect(String text, boolean authority, BooleanSupplier stop) {
+        Set<String> cites = new HashSet<>(), laws = new HashSet<>();
+        Set<String> articles = new HashSet<>();
+        Set<BigDecimal> rates = new HashSet<>(), lpr = new HashSet<>();
+        boolean full = authority;
+        if (text != null && !text.isBlank()) {
+            String s = plain(text.replace("*", "").replace("`", ""));
+            String accepted = com.checkba.service.DocxPendingRevisionText.stripMarkers(s);
+            for (String whole : accepted.equals(s) ? List.of(s) : List.of(s, accepted)) for (int from = 0; from < whole.length(); from += CHUNK) {
+                if (stop.getAsBoolean()) return null;
+                String t = whole.substring(from, Math.min(whole.length(), from + CHUNK + OVERLAP));
+                for (Hit h : articles(t, false)) {
+                    articles.add(h.article);
+                    if (h.law != null) cites.add(h.law + "#" + h.article);
+                }
+                lawsNamed(t, laws);
+                rates(t).forEach(h -> rates.add(h.value));
+                Matcher m = UNMARKED_RATE.matcher(t);
+                while (m.find()) rates.add(key(new BigDecimal(m.group(1)).movePointLeft(2)));
+                m = DECIMAL.matcher(t);
+                while (m.find()) rates.add(key(new BigDecimal(m.group())));
+                multiples(t).forEach(h -> lpr.add(h.value));
+            }
+            full |= !articles.isEmpty() && isStatute(s);
+        }
+        return new Doc(cites, laws, articles, rates, lpr, full);
+    }
+
+    /** 材料里有没有：given 与 files（案件文件，按文件 ID）里任何一份写着就算；助理自己本对话里写的不算。 */
+    public static boolean known(Item item, Basis basis, Map<Long, Doc> files) {
+        if (basis == null) return files.values().stream().anyMatch(d -> in(item, d));
+        return basis.given().stream().anyMatch(d -> in(item, d)) || files.entrySet().stream().anyMatch(f ->
+                !basis.written().contains(f.getKey()) && in(item, f.getValue().without(basis.own().get(f.getKey()))));
+    }
+
+    /** 点名用的写法：同一条法条、同一个利率只点一次，照回答里第一次的写法。 */
+    public static List<String> named(Collection<Item> items) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Item i : items) {
+            String key = i.key() + (i.article() != null ? "#" + i.law() : "");
+            // 前面已经带法名点过的条号，后文只写「第585条」的不再点
+            if (i.article() != null && i.law() == null && items.stream().anyMatch(o -> i.article().equals(o.article()) && o.law() != null)) continue;
+            out.putIfAbsent(key, i.written());
+        }
+        return List.copyOf(new java.util.LinkedHashSet<>(out.values()));
+    }
+
+    /** 律师说的话：利率算出处；只有一大段贴进来的材料里的法条才算。 */
+    public static Doc fromUser(String text) {
+        Doc d = collect(text, false);
+        return text != null && text.length() > PASTED ? d : new Doc(Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
+    }
+
+    /** 法律数据库工具的结果；没查到、不可用时返回 null——那时回执里的条号只是把查询词又念了一遍。 */
+    public static Doc fromDatabase(String tool, String argsJson, String output) {
+        if (output == null || LegalTools.isVendorUnavailable(output)) return null;
+        String head = output.strip();
+        Object json = null;
+        if (machineRead(head) || head.matches("\\[\\s*]")) try {
+            json = cn.hutool.json.JSONUtil.parse(head);
+        } catch (RuntimeException e) {
+            // 截断了的 JSON：按正文看
+        }
+        if (!holdsText(json == null ? head : json)) return null;
+        if ("get_law_article".equals(tool)) try {
+            var args = cn.hutool.json.JSONUtil.parseObj(argsJson);
+            String number = args.getStr("number", "").strip().replaceAll("^第|条$", "");
+            output += "\n《" + args.getStr("title", "").replaceAll("[《》]", "") + "》第" + number + "条";
+        } catch (RuntimeException e) {
+            // 参数读不出来：只看结果正文
+        }
+        return collect(output, true);
+    }
+
+    private static final Pattern NOTHING_FOUND = Pattern.compile(
+            "未找到|没有找到|未检索到|未查到|没有查到|无相关|暂无|不可用(?!于)|(?i:not\\sfound|no\\s(?:results?|match|records?)|unavailable)|^null$");
+    /** 查询回执里装正文的字段；一个都没装着东西就是没查到。 */
+    private static final Set<String> RESULT_KEYS = Set.of("data", "result", "results", "items", "list", "records", "content", "text");
+    /** 不是正文的字段：提示、诊断、把查询词又念了一遍的。 */
+    private static final Pattern NOT_THE_TEXT = Pattern.compile("(?i)message|msg|error.*|detail.*|reason|hint|status|code|query|keywords?|request.*|tool");
+
+    /** 查询结果里有没有正文。JSON 按字段看，不看总长；正文很长时，中间出现「未找到」这几个字不算没查到。 */
+    private static boolean holdsText(Object v) {
+        if (v instanceof cn.hutool.json.JSONArray a) return a.stream().anyMatch(LegalSourceCheck::holdsText);
+        if (v instanceof cn.hutool.json.JSONObject o) {
+            String error = o.getStr("error", ""), status = o.getStr("status", "").toLowerCase(Locale.ROOT);
+            if (!Set.of("", "null", "false", "{}", "[]").contains(error) || "false".equals(o.getStr("success")) || "true".equals(o.getStr("isError"))
+                    || Set.of("error", "failed", "failure", "not_found").contains(status)) return false;
+            boolean named = RESULT_KEYS.stream().anyMatch(o::containsKey);
+            return o.entrySet().stream().anyMatch(e -> (named ? RESULT_KEYS.contains(e.getKey()) : !NOT_THE_TEXT.matcher(e.getKey()).matches()) && holdsText(e.getValue()));
+        }
+        if (!(v instanceof CharSequence)) return false;
+        String t = v.toString().strip();
+        return !t.isEmpty() && !t.startsWith("Error") && !t.startsWith("错误") && !t.startsWith("法规检索本次不可用")
+                && !NOTHING_FOUND.matcher(t.length() < 400 ? t : t.substring(0, 30)).find();
+    }
+
+    /** 北大法宝、CourtListener、名字里写着 law / legal 的外接法律工具。 */
+    public static boolean isLegalDatabase(String tool) {
+        if (tool == null) return false;
+        String t = tool.toLowerCase(Locale.ROOT);
+        return LegalTools.pkulawToolNames().contains(tool) || t.startsWith("courtlistener_") || t.contains("pkulaw")
+                || t.matches(".*(?:^|[_-])(?:law|laws|legal|statutes?)(?:[_-].*|$)");
+    }
+
+    private static final Pattern OFFICIAL_HOST = Pattern.compile(
+            "(?:.*\\.)?(?:gov|(?:gov|gob|gouv|govt)\\.[a-z]{2}|go\\.(?:jp|kr|th|id)|gc\\.ca|europa\\.eu|legifrance\\.gouv\\.fr|gesetze-im-internet\\.de"
+                    + "|judiciary\\.hk|hkcfa\\.hk|judiciary\\.uk|supremecourt\\.uk|uncitral\\.org|un\\.org|wipo\\.int|icj-cij\\.org|court\\.org\\.cn)");
+
+    /** 网址是不是政府、法院或官方法律库：按解析出来的主机名认，不看字符串里有没有那几个字。 */
+    public static boolean officialPage(String url) {
+        if (url == null) return false;
+        try {
+            String u = url.strip();
+            var uri = java.net.URI.create(u.contains("://") ? u : "https://" + u);
+            String host = uri.getHost();
+            return host != null && uri.getScheme().matches("(?i)https?")
+                    && OFFICIAL_HOST.matcher(host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "")).matches();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** 写文件的工具参数里，哪些是写进去的字（fresh），哪些是拿来定位的原文（old）；读不出来都是空。 */
+    public record WriteArgs(String fresh, String old) {}
+
+    private static final Pattern OLD_KEY = Pattern.compile("(?i)(?:find|search|old|expected|anchor|original|match|target).*");
+    private static final Pattern PLAIN_KEY = Pattern.compile("(?i).*(?:ids?|name|path|url|ref|command|mode|style|color|font|profileJson|format)");
+
+    public static WriteArgs writeArgs(String argsJson) {
+        StringBuilder fresh = new StringBuilder(), old = new StringBuilder();
+        try {
+            walk(cn.hutool.json.JSONUtil.parse(argsJson), "", fresh, old, 0);
+        } catch (RuntimeException e) {
+            return new WriteArgs("", "");
+        }
+        return new WriteArgs(fresh.toString(), old.toString());
+    }
+
+    private static void walk(Object v, String key, StringBuilder fresh, StringBuilder old, int depth) {
+        if (v == null || depth > 8) return;
+        if (v instanceof cn.hutool.json.JSONObject o) o.forEach((k, x) -> walk(x, k, fresh, old, depth + 1));
+        else if (v instanceof cn.hutool.json.JSONArray a) a.forEach(x -> walk(x, key, fresh, old, depth + 1));
+        else if (v instanceof CharSequence c) {
+            String t = c.toString(), head = t.strip();
+            if (PLAIN_KEY.matcher(key).matches()) return;
+            if (head.startsWith("{") || head.startsWith("[")) try {   // recordsJson 这类把 JSON 又包成字符串的参数
+                walk(cn.hutool.json.JSONUtil.parse(head), key, fresh, old, depth + 1);
+                return;
+            } catch (RuntimeException e) {
+                // 不是 JSON：按正文看
+            }
+            (OLD_KEY.matcher(key).matches() ? old : fresh).append(t).append('\n');
+        }
+    }
+
+    /** 整段是给程序读的 JSON，不是给人看的回答。 */
+    public static boolean machineRead(String text) {
+        String t = text == null ? "" : text.strip().replaceFirst("^```(?:json)?\\s*", "").replaceFirst("```$", "").strip();
+        return t.matches("(?s)\\{\\s*[\"}].*\\}|\\[\\s*[\\[{\"].*\\]");
+    }
+
+    // ---- 内部 ----
+
+    private static final class Hit {
+        final int start, end;
+        String law, lead, article;
+        boolean lpr;
+        BigDecimal value, ulp;
+
+        Hit(int start, int end) {
+            this.start = start;
+            this.end = end;
+        }
+    }
+
+    /** strict：只要要核对的（回答）；否则连「第三条」「Article 1」也收（材料）。 */
+    private static List<Hit> articles(String s, boolean strict) {
+        List<Hit> out = new ArrayList<>();
+        if (s.indexOf('条') >= 0) {
+            for (LawCitation c : LawCitation.findAll(s)) {
+                if (!strict || isLawTitle(c.lawTitle())) {
+                    Hit h = article(c.start(), c.end(), norm(c.lawTitle()), c.articleNumber());
+                    // 「《民法典》第584条、第585条」里的后一条自己不带法名
+                    if (c.raw().startsWith("第")) h.lead = "《" + c.lawTitle() + "》";
+                    out.add(h);
+                }
+            }
+            for (Pattern p : List.of(IN_PART, INTERPRETATION)) {
+                Matcher m = p.matcher(s);
+                while (m.find()) {
+                    if (p == INTERPRETATION && strict && asVerb(s, m)) continue;
+                    add(out, m, p == IN_PART ? "民法典" : interpretation(m.group("name")));
+                }
+            }
+            Matcher m = ANY_ARTICLE.matcher(s);
+            while (m.find()) {
+                if (strict && (number(m) < STATUTE_SIZED || NOT_A_LAW_BEFORE.matcher(s.substring(Math.max(0, m.start() - 90), m.start())).find())) continue;
+                if (strict) add(out, m, null);
+                else if (number(m) > 0) out.add(article(m.start(), m.end(), null, articleNumber(m)));
+            }
+        }
+        for (Pattern p : List.of(EN_ARTICLE_OF, EN_LAW_ARTICLE)) {
+            Matcher m = p.matcher(s);
+            while (m.find()) if (!EN_NOT_A_LAW.matcher(m.group("law")).find()) add(out, m, norm(m.group("law")));
+        }
+        if (!strict) {
+            Matcher m = EN_ANY_ARTICLE.matcher(s);
+            while (m.find()) if (number(m) > 0) out.add(article(m.start(), m.end(), null, articleNumber(m)));
+            for (Pattern p : List.of(RANGE, EN_RANGE)) {
+                m = p.matcher(s);
+                while (m.find()) {
+                    int from = number(m), to = number(m.group("to"));
+                    if (from == 0 || to <= from || to - from > 200) continue;
+                    String named = p == EN_RANGE ? m.group("law") : null;
+                    if (named == null) named = lawBefore(s, m.start());
+                    String law = named == null || EN_NOT_A_LAW.matcher(named).find() ? null : norm(named);
+                    for (int n = from; n <= to; n++) out.add(article(m.start(), m.end(), law, String.valueOf(n)));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static final Pattern TITLE_BEFORE = Pattern.compile("《([^《》\\n]{2,60})》[^。；;\\n《》]{0,40}$");
+    private static final Pattern EN_LAW_BEFORE = Pattern.compile("\\b(" + EN_LAW + "),?\\s$");
+
+    /** 连续条文前面写着的法名：同一句里的书名号，或紧挨着的法名；没有返回 null。 */
+    private static String lawBefore(String s, int at) {
+        String before = s.substring(Math.max(0, at - 110), at);
+        for (Pattern p : List.of(TITLE_BEFORE, EN_LAW_BEFORE)) {
+            Matcher m = p.matcher(before);
+            if (m.find()) return m.group(1);
+        }
+        String near = before.strip();
+        return LawAliases.namesLongestFirst().stream().filter(near::endsWith).findFirst().orElse(null);
+    }
+
+    /** 「请解释第三条」里的解释是动词；光写「解释」两个字、条号又小的，认不准，不说。 */
+    private static boolean asVerb(String s, Matcher m) {
+        return "解释".equals(m.group("name")) && number(m) <= 30 && !(m.start() > 0 && "该》".indexOf(s.charAt(m.start() - 1)) >= 0);
+    }
+
+    /** 已经认出来的那一段里不再认第二次。 */
+    private static void add(List<Hit> out, Matcher m, String law) {
+        int n = number(m);
+        if (n > 0 && out.stream().noneMatch(h -> h.law != null && m.start() < h.end && m.end() > h.start)) out.add(article(m.start(), m.end(), law, articleNumber(m)));
+    }
+
+    private static Hit article(int start, int end, String law, String n) {
+        Hit h = new Hit(start, end);
+        h.law = law;
+        h.article = n;
+        return h;
+    }
+
+    private static int number(Matcher m) {
+        return number(m.group("art"));
+    }
+
+    private static int number(String s) {
+        Long n = ChineseNumerals.parse(s);
+        return n == null || n < 1 || n > 9999 ? 0 : n.intValue();
+    }
+
+    /** 「585」；「第133条之一」「Article 133-1」→「133.1」。「584-586」是连续条文，不是之几。 */
+    private static String articleNumber(Matcher m) {
+        int n = number(m), sub = m.group("sub") == null ? 0 : number(m.group("sub"));
+        return sub > 0 && sub < n ? n + "." + sub : String.valueOf(n);
+    }
+
+    /** 别名表里的法律、名字一看就是法律法规的；「《保密管理规定》」「《解除通知》」可能就是案件里的文件，不算。 */
+    private static boolean isLawTitle(String title) {
+        return LawAliases.isKnown(title) || title.matches(".*(?:(?<![办方])法|法典|条例|(?<!合同)解释)")
+                || title.matches(".*(?:最高人民|最高院|最高法|中华人民共和国|国务院|全国|民间借贷|民事诉讼|九民).*");
+    }
+
+    private static String interpretation(String name) {
+        return norm(name.replaceAll("[《》]", "").replaceFirst("民间借贷(?:司法)?规定$", "民间借贷司法解释"));
+    }
+
+    /** 归一后的法名：表内法律用规范简称；司法解释去掉套话、以 * 结尾；英文有对应中文的换成中文，其余小写。 */
+    private static String norm(String title) {
+        String t = title.replaceAll("[\\s〈〉《》“”\"]", "").replaceAll("[(（][^()（）]*[)）]", "");
+        if (t.chars().noneMatch(c -> c >= 0x4E00 && c <= 0x9FFF)) {
+            String en = title.toLowerCase(Locale.ROOT).strip().replaceFirst("^the\\s+", "").replaceAll("\\s+", " ");
+            for (var e : EN_NAMES.entrySet()) if (en.contains(e.getKey())) return e.getValue();
+            return en;
+        }
+        String known = LawAliases.canonicalShort(t);
+        if (known != null) return known;
+        t = t.replace("中华人民共和国", "");
+        if (!t.startsWith("最高") && !t.endsWith("解释") && !t.contains("民间借贷")) return t;
+        t = t.replaceFirst("(?:司法解释|解释|规定|决定|批复|意见|纪要)$", "")
+                .replaceAll("最高人民法院|最高人民检察院|最高院|最高法|关于|适用法律|适用|若干|问题|审理|案件|纠纷|具体|应用|的", "");
+        for (String name : List.of(t, t + "法")) if (LawAliases.isKnown(name)) t = LawAliases.canonicalShort(name);   // 「民诉法解释」「民诉解释」
+        return t + "*";
+    }
+
+    /** 说不准是不是同一部时当作是：条号已经一样了，宁可不提醒。 */
+    private static boolean sameLaw(String a, String b) {
+        if (a.equals(b)) return true;
+        boolean ia = a.endsWith("*"), ib = b.endsWith("*");
+        if (ia != ib) return !ia && ascii(a) || !ib && ascii(b);
+        if (ia) return mayBeSame(a.substring(0, a.length() - 1), b.substring(0, b.length() - 1));
+        // 英文名没有对应中文、另一份是中文：对不上名字，认不准就当有
+        if (ascii(a) != ascii(b)) return true;
+        // 《劳动合同法实施条例》不是《劳动合同法》
+        return a.matches(LOWER_RANK) == b.matches(LOWER_RANK) && mayBeSame(a, b);
+    }
+
+    private static final String LOWER_RANK = ".*(?:条例|细则|办法|规定|决定)";
+
+    /** 一个名字的字按顺序都在另一个里：简称与全称（「建工」与「建设工程」）；表里两部不同的法律不会是同一部。 */
+    private static boolean mayBeSame(String a, String b) {
+        return !(LawAliases.isKnown(a) && LawAliases.isKnown(b) && !a.equals(b)) && (abbreviates(a, b) || abbreviates(b, a));
+    }
+
+    private static boolean abbreviates(String brief, String full) {
+        int at = 0;
+        for (int i = 0; i < full.length() && at < brief.length(); i++) if (full.charAt(i) == brief.charAt(at)) at++;
+        return at == brief.length();
+    }
+
+    private static boolean ascii(String s) {
+        return s.chars().noneMatch(c -> c >= 0x4E00 && c <= 0x9FFF);
+    }
+
+    private static void lawsNamed(String s, Set<String> laws) {
+        Matcher m = Pattern.compile("《([^《》\\n]{2,60})》").matcher(s);
+        while (m.find()) laws.add(norm(m.group(1)));
+        for (String name : LawAliases.namesLongestFirst()) if (s.contains(name)) laws.add(LawAliases.canonicalShort(name));
+        if (s.contains("司法解释")) laws.add("*");
+        m = EN_ANY_LAW.matcher(s);
+        while (m.find()) if (!EN_NOT_A_LAW.matcher(m.group()).find()) laws.add(norm(m.group()));
+    }
+
+    /** 开头几行里单独一行就是法名的，是法律全文：小条号也不必每条都带法名。 */
+    private static boolean isStatute(String s) {
+        return s.substring(0, Math.min(s.length(), 600)).lines().map(l -> l.replaceAll("[\\s#《》]|[(（][^()（）]*[)）]", "")).filter(l -> !l.isEmpty()).limit(6)
+                .anyMatch(l -> l.length() <= 60 && (LawAliases.isKnown(l) || l.matches("(?:最高人民法院关于|中华人民共和国).*(?:解释|规定|条例|法)")));
+    }
+
+    private static boolean in(Item i, Doc d) {
+        if (i.article() == null) return i.lpr() ? d.lpr().contains(i.value()) : d.rates().stream().anyMatch(r -> sameRate(i.value(), i.slack(), r));
+        if (!d.articles().contains(i.article())) return false;
+        if (i.law() == null) return true;
+        String no = "#" + i.article();
+        if (d.cites().stream().anyMatch(c -> c.endsWith(no) && sameLaw(i.law(), c.substring(0, c.length() - no.length())))) return true;
+        return (d.authority() || new BigDecimal(i.article()).intValue() >= STATUTE_SIZED) && d.laws().stream().anyMatch(l -> sameLaw(i.law(), l));
+    }
+
+    private static List<Hit> rates(String s) {
+        List<Hit> out = new ArrayList<>();
+        Matcher m = PERCENT.matcher(s);
+        while (m.find()) {
+            int places = m.group(2).equals("‰") ? 3 : m.group(2).equals("‱") ? 4 : 2;
+            rate(out, m, new BigDecimal(m.group(1)), places);
+        }
+        m = FRACTION.matcher(s);
+        while (m.find()) {
+            BigDecimal n = han(m.group(2));
+            if (n != null) rate(out, m, n, m.group(1).equals("百") ? 2 : m.group(1).equals("千") ? 3 : 4);
+        }
+        return out;
+    }
+
+    private static void rate(List<Hit> out, Matcher m, BigDecimal n, int places) {
+        BigDecimal v = n.movePointLeft(places);
+        if (v.signum() == 0 || v.compareTo(BigDecimal.TEN) > 0) return;
+        Hit h = new Hit(m.start(), m.end());
+        h.ulp = BigDecimal.ONE.movePointLeft(places + n.scale());
+        h.value = key(v);
+        out.add(h);
+    }
+
+    private static BigDecimal key(BigDecimal v) {
+        return v.signum() == 0 ? BigDecimal.ZERO : new BigDecimal(v.stripTrailingZeros().toPlainString());
+    }
+
+    /** 「点五」「五点五」「四十」「24」「1.5」。 */
+    private static BigDecimal han(String t) {
+        if (Character.isDigit(t.charAt(0)) && t.charAt(0) < 128) return new BigDecimal(t);
+        String[] p = t.split("点");
+        Long whole = "零".equals(p[0]) || "〇".equals(p[0]) ? Long.valueOf(0) : ChineseNumerals.parse(p[0]);
+        if (whole == null) return null;
+        StringBuilder b = new StringBuilder(whole.toString());
+        if (p.length > 1) {
+            b.append('.');
+            for (char c : p[1].toCharArray()) b.append(c == '〇' ? 0 : "零一二三四五六七八九".indexOf(c));
+        }
+        return new BigDecimal(b.toString());
+    }
+
+    private static List<Hit> multiples(String s) {
+        List<Hit> out = new ArrayList<>();
+        for (Pattern p : LPR_TIMES) {
+            Matcher m = p.matcher(s);
+            while (m.find()) {
+                Integer word = EN_TIMES.get(m.group(1).toLowerCase(Locale.ROOT));
+                multiple(out, m, word != null ? BigDecimal.valueOf(word) : han(m.group(1)));
+            }
+        }
+        Matcher m = LPR_PLUS.matcher(s);
+        while (m.find()) multiple(out, m, BigDecimal.ONE.add(new BigDecimal(m.group(1)).movePointLeft(2)));
+        m = LPR_PERCENT.matcher(s);
+        while (m.find()) multiple(out, m, new BigDecimal(m.group(1)).movePointLeft(2));
+        return out;
+    }
+
+    private static void multiple(List<Hit> out, Matcher m, BigDecimal n) {
+        if (n == null || n.compareTo(BigDecimal.ONE) <= 0 || out.stream().anyMatch(h -> m.start() < h.end && m.end() > h.start)) return;
+        Hit h = new Hit(m.start(), m.end());
+        h.lpr = true;
+        h.value = key(n);
+        out.add(h);
+    }
+
+    /** 同一分句里有利息字样，而且不是款项、股权的比例。 */
+    private static boolean isInterest(String s, Hit r) {
+        int from = clauseStart(s, r.start), to = clauseEnd(s, r.end);
+        String clause = s.substring(from, to);
+        // 「年利率（24%）」：括号里只有这个数，看括号前面那一分句
+        if (from > 0 && "(（".indexOf(s.charAt(from - 1)) >= 0 && ONLY_A_LEAD.matcher(s.substring(from, r.start)).matches()
+                && s.substring(r.end, to).isBlank()) {
+            clause = s.substring(clauseStart(s, from - 1), from - 1);
+        }
+        return INTEREST.matcher(clause).find() && !NOT_INTEREST.matcher(clause).find()
+                && !SHARE_BEFORE.matcher(s.substring(from, r.start)).find() && !SHARE_AFTER.matcher(s.substring(r.end, to)).find();
+    }
+
+    private static boolean isPeriodic(String s, Hit r) {
+        return r.value.compareTo(new BigDecimal("0.01")) < 0   // 千分之几、万分之几：合同里的日率
+                || PER_PERIOD.matcher(s.substring(clauseStart(s, r.start), r.start)).find()
+                || PER_PERIOD_AFTER.matcher(s.substring(r.end, Math.min(s.length(), r.end + 12))).find();
+    }
+
+    private static int clauseStart(String s, int at) {
+        int i = at;
+        while (i > 0 && at - i < 200 && !breaks(s, i - 1)) i--;
+        return i;
+    }
+
+    private static int clauseEnd(String s, int at) {
+        int i = at;
+        while (i < s.length() && i - at < 200 && !breaks(s, i)) i++;
+        return i;
+    }
+
+    private static boolean breaks(String s, int i) {
+        char c = s.charAt(i);
+        if ("，。；;！？!?\n|（）()".indexOf(c) >= 0) return true;
+        boolean digitNext = i + 1 < s.length() && Character.isDigit(s.charAt(i + 1));
+        return c == ',' && !digitNext || c == '.' && i + 1 < s.length() && s.charAt(i + 1) == ' ' && !(i > 0 && s.charAt(i - 1) == 'a');
+    }
+
+    private static BigDecimal slack(String s, Hit r) {
+        boolean about = ABOUT.matcher(s.substring(Math.max(0, r.start - 16), r.start)).find()
+                || s.startsWith("左右", Math.min(s.length(), r.end));
+        return about ? r.ulp : r.ulp.divide(BigDecimal.valueOf(2));
+    }
+
+    /** 同一个利率，或日、月、年之间折算出来的。 */
+    private static boolean sameRate(BigDecimal v, BigDecimal slack, BigDecimal source) {
+        if (v.subtract(source).abs().compareTo(slack) <= 0) return true;
+        for (int days : PERIODS) {
+            BigDecimal d = BigDecimal.valueOf(days);
+            if (v.subtract(source.multiply(d)).abs().compareTo(slack) <= 0) return true;
+            if (v.subtract(source.divide(d, MathContext.DECIMAL64)).abs().compareTo(slack) <= 0) return true;
+        }
+        return false;
+    }
+
+    private static List<int[]> sentences(String s) {
+        List<int[]> out = new ArrayList<>();
+        Matcher m = SENTENCE_END.matcher(s);
+        int from = 0;
+        while (m.find()) {
+            out.add(new int[]{from, m.end()});
+            from = m.end();
+        }
+        if (from < s.length()) out.add(new int[]{from, s.length()});
+        return out;
+    }
+
+    private static final Map<Character, Character> PLAIN = new HashMap<>();
+    static {
+        String from = "％．條釋規約貸報價編總則審實萬點倍兩貳參陸買賣與壟償託複採", to = "%.条释规约贷报价编总则审实万点倍两贰叁陆买卖与垄偿托复采";
+        for (int i = 0; i < from.length(); i++) PLAIN.put(from.charAt(i), to.charAt(i));
+        for (char c = '０'; c <= '９'; c++) PLAIN.put(c, (char) (c - '０' + '0'));
+        // 其余繁体字借用界面文案那张简繁表反着查；「著」留着，它在《著作权法》里就是简体
+        String simplified = java.util.stream.IntStream.rangeClosed(0x4E00, 0x9FFF).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+        String traditional = ZhHantConverter.toTraditional(simplified);
+        for (int i = 0; i < simplified.length(); i++) if (traditional.charAt(i) != simplified.charAt(i) && traditional.charAt(i) != '著') PLAIN.putIfAbsent(traditional.charAt(i), simplified.charAt(i));
+        PLAIN.put('\u00A0', ' ');
+        PLAIN.put('\u3000', ' ');
+    }
+
+    /** 全角数字、繁体字和台湾用词（「網路安全法」）换成常用写法；字数一样，位置不变。 */
+    private static String plain(String text) {
+        StringBuilder b = new StringBuilder(text);
+        for (int i = 0; i < b.length(); i++) {
+            Character c = PLAIN.get(b.charAt(i));
+            if (c != null) b.setCharAt(i, c);
+        }
+        return b.toString().replace("资讯", "信息").replace("网路", "网络").replace("资料安全法", "数据安全法");
+    }
+}

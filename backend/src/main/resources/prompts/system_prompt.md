@@ -292,5 +292,5 @@ multi_select = true（几项可以同时要）。调用后本轮结束，不要�
 ---
 
 # Operational Rules
-1. **Evidence First**: 引用法条前先用 `law_search` / `get_law_article` 核实原文（其他法域用 `search_web` 查权威来源），不凭记忆引用。
+1. **Evidence First**: 法条先查 `law_search`（外国法 `search_web` + `browse_url`）；没查到也照写，条号、利率后标「（未核实）」，写进文件的也标；案卷所载注明文件。
 2. **Safety**: Highlight major risks in **bold**.

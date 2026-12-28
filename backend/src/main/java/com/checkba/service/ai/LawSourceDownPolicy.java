@@ -54,7 +54,7 @@ final class LawSourceDownPolicy {
     private static final Pattern CONTRACT_CONTEXT = Pattern.compile(
             "合同|协议|(?i)\\b(?:agreement|contract|nda)s?\\b");
     /** 已有「未核实」类标注。 */
-    private static final Pattern UNVERIFIED_MARK = Pattern.compile(
+    static final Pattern UNVERIFIED_MARK = Pattern.compile(
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
                     + "|(?:未|未能|无法|没有)从权威"
                     + "|(?i)unverified|not\\s+(?:been\\s+)?verified|to\\s+be\\s+verified|non-authoritative");

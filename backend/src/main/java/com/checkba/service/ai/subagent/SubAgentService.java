@@ -711,6 +711,8 @@ public class SubAgentService {
                 () -> toolRegistry.execute(rawName, argsJson, subCtx));
         com.checkba.service.ai.DateSources.noteText(subCtx.conversationId(), resolved, argsJson, result.output(), subCtx.activeFileId(),
                 toolRegistry.runsPluginCode(resolved));
+        // 子 Agent 查到的法条，主对话照着写时有出处（dev-board#2969）
+        if (result.success()) com.checkba.service.ai.FileReadLedger.noteLookup(subCtx.conversationId(), resolved, argsJson, result.output());
         if (result.success() && READ_FILE_TOOLS.contains(resolved)) {
             try {
                 var id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(argsJson).path("fileId");

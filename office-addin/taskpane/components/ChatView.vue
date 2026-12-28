@@ -1240,6 +1240,7 @@ async function confirmDelete(c) {
   color: var(--awd-text-secondary);
   font-size: 12px;
   line-height: 1.5;
+  white-space: pre-line;
 }
 
 .recharge-btn {

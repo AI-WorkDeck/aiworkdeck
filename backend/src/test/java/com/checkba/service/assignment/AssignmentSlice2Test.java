@@ -47,6 +47,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
@@ -403,13 +404,16 @@ class AssignmentSlice2Test {
 
     /** 一次修订建议运行。返回收尾后的运行行，存下的改动取自待审修订。 */
     private AssistantAssignmentRun revisionRun(String key, String find, String replace, String reason, String did, String remarks) {
-        String text = "第四条 乙方逾期付款的，每逾期一日，按未付金额186万元的千分之三支付违约金。单方解除的，另付违约金50,000元。";
+        return revisionRun("第四条 乙方逾期付款的，每逾期一日，按未付金额186万元的千分之三支付违约金。单方解除的，另付违约金50,000元。", key, find, replace, reason, did, remarks);
+    }
+
+    private AssistantAssignmentRun revisionRun(String text, String key, String find, String replace, String reason, String did, String remarks) {
         assignments.deleteAll();   // 前一轮的交办不再被这份新文件触发
         ProjectFile contract = saveWordFile(key + ".docx", 512, text, "sha-" + key);
         MatterAmounts matter = mock(MatterAmounts.class);
         java.util.NavigableSet<java.math.BigDecimal> written = new java.util.TreeSet<>();
         com.checkba.service.ai.LateChargeAmounts.collect(text, written);
-        when(matter.of(any(), any())).thenReturn(new MatterAmounts.Found(written, true));
+        when(matter.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(written, true));
         engine.setMatterAmounts(matter);
         AssistantAssignment a = service.create(AssignmentDraft.fromArgsJson("{\"title\":\"合同修订建议\",\"instruction\":\"标出违约金条款的修改建议\","
                 + "\"triggerType\":\"NEW_FILE\",\"outputMode\":\"PROPOSE_REVISION\"}"), PROJECT, USER, "conv-" + key, "deepseek/v4", "zh-CN");
@@ -444,6 +448,17 @@ class AssignmentSlice2Test {
         assertEquals(notice + "现约定每日违约金5,580元，建议下调。", revisionRun("r4", find, "按未付金额的万分之五支付违约金", "日息过高", "现约定每日违约金5,580元，建议下调。", null).getDid());
         assertEquals(did, revisionRun("r5", "另付违约金50,000元", "另付违约金5万元", "统一写法", did, null).getDid());
         assertEquals(did, revisionRun("r6", find, "按未付金额186万元的万分之五支付违约金", "日息过高", did, null).getDid());
+    }
+
+    @Test
+    @DisplayName("修订建议里新写的法条、利率没有出处：提醒只在回报里，改动不动；原文里本来就有的不算（dev-board#2969）")
+    void anUnsourcedArticleInsideATrackedChangeIsPointedOut() {
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
+        String law = "未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。", did = "提出 1 处修订建议。";
+        AssistantAssignmentRun one = revisionRun("l1", "按未付金额186万元的千分之三支付违约金", "按年利率24%支付利息", "依照《民法典》第585条", did, null);
+        assertEquals(law + "（年利率24%、《民法典》第585条）\n" + did, one.getDid());
+        assertFalse(pendingRevisionRepo.findById(one.getPendingRevisionId()).orElseThrow().getEditsJson().contains("没有找到出处"));
+        assertEquals(did, revisionRun("第四条 乙方逾期付款的，按年利率24%支付利息。", "l2", "按年利率24%支付利息", "逾期的，按年利率24%支付利息", "写明条件", did, null).getDid());
     }
 
     @Test
@@ -775,6 +790,10 @@ class AssignmentSlice2Test {
             startedPrompts.add(prompt);
             states.put(conversation, Poll.running());
             return new Started(conversation, "agent-" + seq);
+        }
+        com.checkba.service.ai.LegalSourceCheck.Basis legal;
+        @Override public com.checkba.service.ai.LegalSourceCheck.Basis legalSources(AssistantAssignmentRun run) {
+            return legal;
         }
         @Override public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
             return new java.util.TreeSet<>();
