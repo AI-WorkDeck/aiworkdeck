@@ -102,6 +102,12 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
+    public String answeredModel(AssistantAssignmentRun run) {
+        ProjectAiMessage last = lastAssistant(run.getConversationId());   // 落在消息行上，应用重启后也读得到
+        return last == null ? null : last.getAnsweredModel();
+    }
+
+    @Override
     public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
         return com.checkba.service.ai.FileReadLedger.given(run.getConversationId());
     }

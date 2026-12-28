@@ -156,6 +156,7 @@ export default {
   "done": "Готово",
   "doneWithDuration": "Готово за {seconds} с",
   "answered": "Отвечено",
+  "answeredByModel": "Ответила модель {name}",
   "askUserOther": "Другое",
   "askUserOtherPlaceholder": "Опишите, что вам нужно, и нажмите Enter для отправки",
   "askUserSubmit": "Отправить ответ",

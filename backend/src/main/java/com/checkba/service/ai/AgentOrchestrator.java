@@ -418,6 +418,8 @@ public class AgentOrchestrator {
         final long connectionEpoch;
         /** 回答里的违约金、利息金额在文件里没找到时给律师看的那一句（dev-board#2810）：随 bubble_end 下发、单独存一列，不进正文。 */
         String amountNote;
+        /** 换到备用模型后，真正写出回答的那个模型的显示名：随 bubble_end 下发、单独存一列；没换过为 null。 */
+        volatile String answeredModel;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
         private final StringBuilder streamContent = new StringBuilder();
         /** 刚过价格闸的付费工具只能花哪个账户的余额；null = 不限（见 PaidCallScope，dev-board#2827）。 */
@@ -670,7 +672,7 @@ public class AgentOrchestrator {
         final Set<String> triedModels = new java.util.LinkedHashSet<>();
         // 本轮遇到过零留存拒绝（#2274 复审 B1'）：之后每一跳都只许换到零留存模型，随重启检查点保存
         boolean zeroRetentionRefused;
-        /** The intl ToS-403 safety net switches to the intl default at most once per run. */
+        /** The intl ToS-403 safety net switches to the backup model at most once per run. */
         boolean providerTermsFallbackUsed;
         int consecutiveFailures;
         // 本轮 LLM 调用的失败重试次数（每个成功完成的轮次、每次切模型后清零）
@@ -1205,7 +1207,10 @@ public class AgentOrchestrator {
         if (guard.notSavedLead != null) content = guard.notSavedLead + content;
         synchronized (guard) {
             String reasoning = guard.trace.reasoningJson();
-            Long id = guard.amountNote != null
+            Long id = guard.answeredModel != null
+                    ? messageService.upsertAssistantMessage(projectId, userId, guard.conversationId, guard.assistantMessageId,
+                            content, reasoning, notice, guard.amountNote, guard.answeredModel)
+                    : guard.amountNote != null
                     ? messageService.upsertAssistantMessage(
                             projectId, userId, guard.conversationId, guard.assistantMessageId, content, reasoning, notice, guard.amountNote)
                     : notice != null
@@ -1768,6 +1773,9 @@ public class AgentOrchestrator {
         }
         if (guard != null && guard.amountNote != null) {
             sb.append(",\"amountNote\":\"").append(jsonEscape(guard.amountNote)).append('"');
+        }
+        if (guard != null && guard.answeredModel != null) {
+            sb.append(",\"answeredModel\":\"").append(jsonEscape(guard.answeredModel)).append('"');
         }
         return sb.append(",\"documentEdited\":")
                 .append(guard != null && guard.documentEdited())
@@ -4835,7 +4843,10 @@ public class AgentOrchestrator {
 
         // 实时更新当前生成的内容 (用于断线重连恢复)
         // C34：正文在流式途中按节流写回答行，后端被杀时已显示的正文不丢
+        // 换过模型之后，写出回答的是现在这个（triedModels 随重启检查点保存，重启后照样认得）
+        final String backupName = guard.triedModels.isEmpty() ? null : modelName(modelId);
         if (!summaryOnly) handler.setOnToken(token -> {
+            if (backupName != null) guard.answeredModel = backupName;
             guard.appendStream(token);
             persistPartialIfDue(guard, projectId, userId, executionLog);
         });
@@ -4876,6 +4887,8 @@ public class AgentOrchestrator {
         handler.setOnComplete(response -> dispatchContinuation(() -> PlatformAiUserScope.run(userId,
                 () -> runInTurn(guard, () -> {
           try {
+            if (backupName != null && response != null && response.content() != null
+                    && response.content().text() != null && !response.content().text().isBlank()) guard.answeredModel = backupName;
             // 埋点 ai.turn 的 promptTokensFirstRound（dev-board#729 ⑥）：首轮 prompt 有多大，
             // 是判断「工具 schema / 固定前缀是否过肥」的唯一在线证据（本机实测约 5 万，其中 2/3 是工具）。
             // 只记第一轮：后续轮次还叠着工具结果，混在一起就看不出前缀本身的体量了。
@@ -6278,17 +6291,17 @@ public class AgentOrchestrator {
 
             // Safety net: OpenRouter refusing a model with 403 "violation of provider Terms Of Service" is FATAL by
             // status, but on the international platform it means a closed-weight model slipped through (our account
-            // is restricted to open-weight models). Retry once with the intl default (DeepSeek V4 Pro) instead of erroring.
+            // is restricted to open-weight models). Retry once with the backup model instead of erroring.
             if (replayable && !ownAccount && !guard.providerTermsFallbackUsed && chatModelFactory.intlPlatform()
                     && LlmErrorClassifier.isProviderTermsRefusal(err)) {
                 guard.providerTermsFallbackUsed = true;
-                String fallback = chatModelFactory.intlDefaultModel();
-                if (fallback != null && !fallback.equalsIgnoreCase(modelId)) {
-                    guard.triedModels.add(modelId == null ? "" : modelId.toLowerCase(java.util.Locale.ROOT));
-                    if (switchToFailoverModel(fallback, kind, err, messages, conversationId,
-                            projectId, userId, modelId, depth, executionLog, agentMode, guard)) {
-                        return;
-                    }
+                guard.triedModels.add(modelId == null ? "" : modelId.toLowerCase(java.util.Locale.ROOT));
+                // The candidate only counts for a firm account's gateway; the public list has its own backups
+                String fallback = chatModelFactory.platformFailover(java.util.Arrays.asList(chatModelFactory.intlDefaultModel()),
+                        modelId, guard.triedModels, com.checkba.service.ai.context.ChatMessageText.containsImage(messages));
+                if (fallback != null && switchToFailoverModel(fallback, kind, err, messages, conversationId,
+                        projectId, userId, modelId, depth, executionLog, agentMode, guard)) {
+                    return;
                 }
             }
 
@@ -7419,6 +7432,12 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 给用户看的模型名（与模型选择器同一来源）；说不准时用编号。 */
+    private String modelName(String modelId) {
+        String name = chatModelFactory.knownModelName(modelId);
+        return name == null || name.isBlank() ? modelId : name;
+    }
+
     /**
      * 切到备选模型重放本轮。返回 true 表示本次错误已被接管（调用方不要再走终态处置）。
      *
@@ -7464,7 +7483,12 @@ public class AgentOrchestrator {
         sendTextDelta(guard, String.format(
                 LangText.of("\n\n> 模型「%s」%s，已自动切换到备用模型「%s」继续本轮任务。\n\n",
                         "\n\n> Model \"%s\" %s; automatically switched to fallback model \"%s\" to continue this round.\n\n"),
-                failedModelId, kind.userFacingReason(), nextModelId));
+                modelName(failedModelId), kind.userFacingReason(), modelName(nextModelId)));
+        // 智能模式的按钮写着「智能 · 模型名」：跟着换成现在这个
+        if (SmartModelRouter.isAutoModel(guard.requestedModelId)) {
+            sendModelRouted(guard, new SmartModelRouter.RouteDecision(
+                    guard.requestedModelId, nextModelId, modelName(nextModelId), null, null, true));
+        }
         try {
             runLoop(nextModel, messages, conversationId, projectId, userId, nextModelId,
                     depth, executionLog, agentMode, guard);
@@ -7733,6 +7757,8 @@ public class AgentOrchestrator {
         String clean = stripInterruptedMarker(withoutNotice != null ? withoutNotice : row.content());
         messageService.upsertAssistantMessage(projectId, userId, conversationId, row.id(), clean);
         guard.assistantMessageId = row.id();
+        // 前半段若是备用模型写的，结束事件要与库里、重开后显示的一致
+        guard.answeredModel = messageService.answeredModelOf(row.id());
         // 落库口径是「executionLog + 本轮内容」：把已有正文放进 executionLog 打底，
         // 本轮新写的字（以及新的工具过程）就追加在它后面，整条仍是一个回答
         guard.continuationPrefix = clean;
