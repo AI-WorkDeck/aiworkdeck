@@ -178,6 +178,7 @@ export const EN = {
   done: 'Done',
   doneWithDuration: 'Done in {seconds}s',
   answered: 'Answered',
+  answeredByModel: 'Answered by {name}',
   askUserOther: 'Other',
   askUserOtherPlaceholder: 'Describe what you want, press Enter to send',
   askUserSubmit: 'Send answer',

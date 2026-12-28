@@ -179,12 +179,15 @@ jobs:
         # PowerShell can hide a failed npm build when the next npm command succeeds.
         shell: bash
         run: |
-          npm ci || npm install
+          npm ci
           npm run build:h5
           test -s dist/build/h5/index.html
           # Epic #43: build the embedded LibreOffice editor bundle (dist/zetaoffice),
           # shipped via extraResources for the experimental "LibreOffice 验证" window.
           npm run build:zetaoffice
+      - name: Test Vue shared parity and writable slots
+        working-directory: frontend
+        run: node --test tests/build/vue-shared-parity.test.mjs tests/build/uni-h5-slots.test.mjs
       - name: Cache baked OFL fonts (avoid jsDelivr in steady state)
         # Fonts are sha256-pinned in fetch-lowa-assets.js (FONT_PINS), so the key
         # tracks that file; the script re-validates cached bytes and re-downloads
@@ -200,7 +203,7 @@ jobs:
           # tooltips + FS/callMain exports. Hosted on the project site (versioned,
           # immutable; wasm/data served brotli so the installer stays small).
           # Unset -> upstream CDN (English UI). Build recipe: desktop/lowa-build/.
-          LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16/
+          LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
         run: |
           # Track A (Epic #43): download the LibreOffice WASM runtime (soffice.*)
           # into dist/zetaoffice/lowa and an OFL-licensed CJK font (Noto Sans SC)

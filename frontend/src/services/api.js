@@ -165,7 +165,12 @@ export function getApiBaseUrl() {
     // eslint-disable-next-line no-undef
     if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) {
       // eslint-disable-next-line no-undef
-      cachedApiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+      const configuredBase = import.meta.env.VITE_API_BASE_URL;
+      if (configuredBase === 'same-origin' && typeof window !== 'undefined' && window.location && window.location.origin) {
+        cachedApiBaseUrl = window.location.origin;
+      } else {
+        cachedApiBaseUrl = configuredBase;
+      }
       console.log('[API] 使用环境变量配置的 API 地址:', cachedApiBaseUrl);
       return cachedApiBaseUrl;
     }
@@ -3137,6 +3142,24 @@ export function getVersionUsage(refresh) {
     url: `/api/storage/version-usage?refresh=${refresh ? 'true' : 'false'}`,
     method: 'GET',
   }).then(unwrapEnvelope)
+}
+
+// "Free Up Space": { available, phase, stopping, position, total, bytes, projects, problems }.
+// check, release and stop answer at once; the work runs in the background and is followed with getVersionSpace.
+export function getVersionSpace() {
+  return request({ url: '/api/storage/version-space', method: 'GET' }).then(unwrapEnvelope)
+}
+
+export function checkVersionSpace() {
+  return request({ url: '/api/storage/version-space/check', method: 'POST' }).then(unwrapEnvelope)
+}
+
+export function releaseVersionSpace() {
+  return request({ url: '/api/storage/version-space/release', method: 'POST' }).then(unwrapEnvelope)
+}
+
+export function stopVersionSpace() {
+  return request({ url: '/api/storage/version-space/stop', method: 'POST' }).then(unwrapEnvelope)
 }
 
 // 迁移存储位置。后端先复制再校验再切指针，原目录保留为备份；失败会回滚且保持原位置。

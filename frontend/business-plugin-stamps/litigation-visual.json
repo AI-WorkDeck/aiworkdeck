@@ -9,6 +9,9 @@
     "2983b83a711d9c1bfa1a26642efdc04421fa6c6bf98a7cd2421fefce43dae2cd  frontend/plugin-app/main.js",
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
+    "43229832ba3b3f66f6f70b4250b7a5946c6bdc058b0483b1fa0be3fa50ec24eb  frontend/scripts/check-vue-shared.cjs",
+    "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
+    "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "689ff8d0da080239e3732b5b81450b3799f3fe028eb108c4ca44b5fe31c5e9e1  frontend/src/components/LitigationVisualPanel.vue",
@@ -106,11 +109,10 @@
     "7c41ce0cf32d9ee6411cfc59dc4dfe6de8212102e65ab471a9ee1f00cef00eaf  frontend/src/utils/requireAccountCore.js",
     "89a6cb65b64f6d20c2099edf437dc6db187278580f9a2e9420211d6840190e8e  frontend/src/utils/toolDisplayNames.js",
     "19c7073c94dcde026e283256e6b90edebc12e520b552b57962e1488afde15733  frontend/src/utils/userMessage.js",
-    "e304aef72604cf4d7be9270c050712a6a75bece1a301355e4be1aad56db2652d  frontend/vite.business-plugins.config.js",
+    "a303d275a0dce5757fc2c35b092490f0edb0030a88cffbb12b66cc0334371376  frontend/vite.business-plugins.config.js",
     "55ee63c020009de54a5a5da6c24dcf557c33e3b3c1b29ef5f4c0edaa9dc6c561  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
   "deps": {
-    "node_modules/@dcloudio/uni-cli-shared/node_modules/@vue/shared": "3.4.21",
     "node_modules/@dcloudio/uni-h5": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-h5-vue": "3.0.0-4080420251103001",
     "node_modules/@dcloudio/uni-i18n": "3.0.0-4080420251103001",
@@ -119,16 +121,17 @@
     "node_modules/@intlify/core-base/node_modules/@intlify/message-compiler": "11.4.25",
     "node_modules/@intlify/shared": "11.4.25",
     "node_modules/@vue/devtools-api": "6.6.4",
+    "node_modules/@vue/shared": "3.5.44",
     "node_modules/vue-i18n": "11.4.25",
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
     "1f3ec890c6e4df909f2039fe9409eafc32092ea5390d4229978c2f45405a8bdf  official-plugins/litigation-visual/web/assets/index-2m8z_D9_.css",
-    "4a0190d29415b04e36a60f623ed17e220e058a33ed1fc2e2c2179faf9a5b9115  official-plugins/litigation-visual/web/assets/index-C89X2QTG.js",
-    "5583bcbec25dcec0f03914e2034009862784f58a81967f2c43cd36fb02209cd9  official-plugins/litigation-visual/web/assets/pages-panel.DthVnbY3.js",
+    "a831c28280004e65be8041090eb28cfa0e4beb5add7e3df42e2b86084000a618  official-plugins/litigation-visual/web/assets/index-BRRGtHiT.js",
+    "bb5e7fbc23e8a9bfde2fb39ce78b04607b08729e6d2cddb8e3047391ad65a396  official-plugins/litigation-visual/web/assets/pages-panel.CasKu3Lu.js",
     "aad8d5115ccb543f3d9064d59a1168a1f0b718f4e742ddaab64368ce7bbac2fa  official-plugins/litigation-visual/web/assets/panel-hYKtO8oD.css",
     "e2209341f39bc535dbc514cc44aa31d8cff5507df6ee8c127e048cf98db4d170  official-plugins/litigation-visual/web/assets/uni.9c374c3b.css",
-    "3bffe2970804df0d517863b17031e49ca591631cadf91189677e75baa15b7087  official-plugins/litigation-visual/web/index.html",
+    "8472d4435cf1a95a4be831337d6ab6d0e23361acd84ba037eb12707eed1c3751  official-plugins/litigation-visual/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/litigation-visual/web/static/iconmark_v2.png"
   ]
 }

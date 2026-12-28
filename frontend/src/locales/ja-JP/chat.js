@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "確認は一度だけです。「設定 → プライバシーとデータ」で撤回できます。",
   "modelConsentSwitched": "{name} に切り替えました。内容は中国本土にとどまります。",
   "autoModelRoutedLabel": "自動 · {name}",
+  "answeredByModel": "{name} が回答",
   "crossProjectAttached": "プロジェクト横断ファイルを添付:{name}",
   "harnessAdaptationBadgeInvariant": "Harness 自己修復 · 不変条件",
   "harnessAdaptationBadgeDomain": "Harness 自己修復 · ドメイン",

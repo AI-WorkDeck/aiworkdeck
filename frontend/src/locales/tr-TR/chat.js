@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Yalnızca bir kez sorulur. “Ayarlar → Gizlilik ve veriler” bölümünden geri çekebilirsiniz.",
   "modelConsentSwitched": "{name} modeline geçildi. İçerik Çin anakarasında kalır.",
   "autoModelRoutedLabel": "Otomatik · {name}",
+  "answeredByModel": "{name} yanıtladı",
   "crossProjectAttached": "Projeler arası dosya eklendi: {name}",
   "harnessAdaptationBadgeInvariant": "Harness Kendi Kendini Onarma · Değişmez",
   "harnessAdaptationBadgeDomain": "Harness Kendi Kendini Onarma · Alan",

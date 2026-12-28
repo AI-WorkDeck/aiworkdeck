@@ -156,6 +156,7 @@ export default {
   "done": "Ολοκληρώθηκε",
   "doneWithDuration": "Ολοκληρώθηκε σε {seconds}s",
   "answered": "Απαντήθηκε",
+  "answeredByModel": "Απάντησε το {name}",
   "askUserOther": "Άλλο",
   "askUserOtherPlaceholder": "Περιγράψτε τι θέλετε και πατήστε Enter για αποστολή",
   "askUserSubmit": "Αποστολή απάντησης",

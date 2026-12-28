@@ -1173,4 +1173,5 @@ export default {
     macros: "這個檔案帶有巨集，在這裡只能閱讀，不能儲存。要修改，請用 Word、Excel 或 PowerPoint 開啟。",
     other: "這種格式在這裡只能閱讀，不能儲存。要修改，請先用 Office 或 WPS 另存為 .docx、.xlsx 或 .pptx。",
   },
+  quickstartEditorFailedTitle: "編輯器沒裝上，現在只能預覽",
 }
