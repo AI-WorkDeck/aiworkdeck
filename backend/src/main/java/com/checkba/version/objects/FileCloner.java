@@ -22,11 +22,22 @@ interface FileCloner {
     /** @return false when no clone was made; the caller then copies. {@code target} must not exist yet. */
     boolean clone(Path source, Path target) throws IOException;
 
-    FileCloner SYSTEM = (source, target) -> {
+    /** @return true when files of {@code source} can be cloned into {@code targetDirectory}; both must exist. */
+    default boolean canClone(Path source, Path targetDirectory) throws IOException { return true; }
+
+    FileCloner SYSTEM = new FileCloner() {
+        @Override public boolean canClone(Path source, Path targetDirectory) throws IOException {
+            var volume = Files.getFileStore(source);
+            return "apfs".equals(volume.type()) && volume.equals(Files.getFileStore(targetDirectory));
+        }
+
+        @Override public boolean clone(Path source, Path target) throws IOException { return cloneFile(source, target); }
+    };
+
+    private static boolean cloneFile(Path source, Path target) throws IOException {
         // cp makes a normal full copy when it cannot clone, so only ask where cloning works.
         if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) return false;
-        var volume = Files.getFileStore(source);
-        if (!"apfs".equals(volume.type()) || !volume.equals(Files.getFileStore(target.getParent()))) return false;
+        if (!SYSTEM.canClone(source, target.getParent())) return false;
         if (!run("/bin/cp", "-c", source.toAbsolutePath().toString(), target.toAbsolutePath().toString())) return false;
         // A clone keeps the read-only mode and the Finder lock of the original; the store must own its file.
         var mode = PosixFilePermissions.fromString("rw-------");
@@ -37,7 +48,7 @@ interface FileCloner {
             Files.setPosixFilePermissions(target, mode);
         }
         return true;
-    };
+    }
 
     private static boolean run(String... command) {
         return new ProcessRunner.Default().run(List.of(command), null, 60).exitCode() == 0;
