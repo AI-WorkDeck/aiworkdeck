@@ -1,10 +1,10 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible && site" class="awd-mask" v-awd-modal="close" @click.self="close">
+  <div v-if="visible && plan" class="awd-mask awd-scrim" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog pro-dialog">
       <div class="awd-header">
-        <span class="awd-title">{{ $t('admin.proSubscribeTitle') }}</span>
+        <span class="awd-title">{{ plan.name }}</span>
       </div>
       <div class="awd-body">
         <span v-if="bqtOnly" class="pro-hint">{{ $t('admin.bqtPayInApp') }}</span>
@@ -67,6 +67,7 @@
 // Buttons are <component :is="'button'">: uni-h5 rewrites a literal button tag into the styled uni-button
 // (block, 18px, line-height 2.56, auto side margins), which split the footer apart.
 import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance, getPlatformPrices, getCloudAccountGeneration } from '@/services/api.js'
+import { planOf } from '@/utils/offers.js'
 import { isBqtBillingLine } from '@/utils/bqtBilling.js'
 import { activeSite, loadSiteLinks, accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
@@ -101,6 +102,9 @@ export default {
     /** The site in use, '' until it is known: then there is no window, price or order. */
     site() {
       return activeSite()
+    },
+    plan() {
+      return planOf(this.site, this.$t, this.$i18n.locale)
     },
     isCnSite() {
       return this.site === 'cn'
@@ -169,6 +173,7 @@ export default {
         this.close()
         return
       }
+      if (!this.plan) return this.close() // this site sells no plan
       this.lastSite = this.site
       const current = this.askedNow()
       this.loadPrices()
@@ -266,7 +271,7 @@ export default {
           uni.$emit('awd:wallet-refresh')
           uni.$emit('awd:entitlements-changed', { source: 'subscription' })
           if (!current()) return
-          uni.showToast({ title: this.$t('admin.proSubscribeSuccess'), icon: 'success' })
+          uni.showToast({ title: this.plan.success, icon: 'success' })
           this.$emit('subscribed', { skuId: this.skuId, outTradeNo: this.outTradeNo })
           this.close()
         }
@@ -297,7 +302,7 @@ export default {
   display: flex; align-items: center; justify-content: center;
   padding: 16px; box-sizing: border-box;
   background: var(--awd-overlay);
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(var(--awd-blur-dialog)); backdrop-filter: blur(var(--awd-blur-dialog));
 }
 .awd-dialog {
   width: 440px; max-width: calc(100vw - 32px); max-height: calc(100vh - 64px);

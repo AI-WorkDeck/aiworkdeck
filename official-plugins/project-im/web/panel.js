@@ -18,7 +18,7 @@
   const scope = () => ({ epoch: state.epoch, selection: state.selection, id: state.active?.id });
   const current = (s) => s.epoch === state.epoch && s.selection === state.selection && s.id === state.active?.id;
   // 新增文案走 l10n/<locale>.json（panel.*，由 scripts/sync-panel-l10n.mjs 生成 panel-l10n.js）。
-  const t = (key, vars = {}) => ((window.AWD_IM_L10N[state.context?.language] || window.AWD_IM_L10N['zh-CN'])['panel.' + key] || '').replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '');
+  const t = (key, vars = {}) => (window.awd?.brandText || String)((window.AWD_IM_L10N[state.context?.language] || window.AWD_IM_L10N['zh-CN'])['panel.' + key] || '').replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '');
   const node = (tag, text, className) => { const el = document.createElement(tag); if (text != null) el.textContent = text; if (className) el.className = className; return el; };
   function avatar(name, url, assistant = false) {
     const el = node('span', assistant ? null : (name || '').slice(0, 1), 'avatar' + (assistant ? ' assistant-avatar' : ''));
@@ -631,7 +631,7 @@
         box.append(node('p', client && typeof invite.shareHistory === 'boolean'
           ? t(invite.shareHistory ? 'inviteHintWithHistory' : 'inviteHintAfterJoin', { time: time(invite.expiresAt) })
           : '持码人可加入会话并查看历史消息。文件按访问权限开放，请仅交给预期成员。有效期至 ' + time(invite.expiresAt), 'hint'));
-        // 告诉律师对方在哪儿用这串码：要 AI WorkDeck 账号、在应用里输入，客户门户不收（QA D4）。
+        // 告诉律师对方在哪儿用这串码：要产品账号、在应用里输入，客户门户不收（QA D4）。
         box.append(node('p', t('inviteJoinHow'), 'hint'));
         box.append(button('复制邀请码', async () => {
           input.focus(); input.select();
@@ -659,7 +659,6 @@
   }
   const controlIds = ['new-chat', 'join-chat', 'refresh', 'add-friend', 'directory-home'];
   const EN_EXACT = {
-    '项目沟通 · AI WorkDeck': 'Project Chat · AI WorkDeck',
     '正在连接项目沟通…': 'Connecting to Project Chat…',
     '会话与通讯录': 'Conversations & Directory',
     '新建会话': 'New Chat',
@@ -783,6 +782,7 @@
     '创建后，将邀请码交给对方；同事和客户均可加入，无需属于同一律所。': 'After creation, share the invite code; both colleagues and clients can join.',
     '加入会话': 'Join Conversation',
     '邀请码': 'Invite Code',
+    '项目沟通 · [[brand]]': 'Project Chat · [[brand]]',
     '保存到通讯录': 'Save to Directory',
     '姓名 / 称呼': 'Name / Title',
     '角色（选填）': 'Role (Optional)',
@@ -800,6 +800,7 @@
     '项目内还没有可发送的文件。': 'No sendable files in this project yet.',
     '发送的是受控版本快照；源文件后续更改不会自动替换。文件默认供内部成员读取，客户需单独授权；客户本人上传的文件可自行读取。': 'Sends a versioned snapshot; later edits to the source file are not synced automatically. Internal by default unless shared with clients.'
   };
+  const PAGE_TITLE = document.title + ' · [[brand]]';
   const EN_PATTERNS = [
     [/^(私聊|群聊) · (负责人|成员|客户)$/, (_, t, r) => `${t === '私聊' ? 'Direct' : 'Group'} · ${{ '负责人': 'Owner', '成员': 'Member', '客户': 'Client' }[r] || r}`],
     [/^律所：(.+?)(（总部团队）)?$/, (_, n, h) => `Firm: ${n}${h ? ' (HQ Team)' : ''}`],
@@ -845,9 +846,10 @@
     if (!lang) {
       try { lang = localStorage.getItem('checkba_locale') || localStorage.getItem('awd_locale') || ''; } catch {}
     }
-    if (!String(lang).toLowerCase().startsWith('en')) return;
+    const english = String(lang).toLowerCase().startsWith('en');
+    document.title = (window.awd?.brandText || String)(english ? trEn(PAGE_TITLE) : PAGE_TITLE);
+    if (!english) return;
     document.documentElement.lang = 'en-US';
-    document.title = trEn(document.title);
     translateSubtree(document.body);
     if (!enObserverReady && typeof MutationObserver !== 'undefined') {
       enObserverReady = true;

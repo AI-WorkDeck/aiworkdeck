@@ -303,7 +303,7 @@
   </view>
 
   <!-- 删除确认 -->
-  <view v-awd-modal="() => (showDeleteDialog = false)" class="mr-dialog-mask" v-if="showDeleteDialog" @tap="showDeleteDialog = false">
+  <view v-awd-modal="() => (showDeleteDialog = false)" class="mr-dialog-mask awd-scrim" v-if="showDeleteDialog" @tap="showDeleteDialog = false">
     <view class="mr-dialog-content" @tap.stop>
       <view class="mr-dialog-header"><text class="mr-dialog-title">{{ $t('meeting.deleteDialogTitle') }}</text></view>
       <view class="mr-dialog-body">

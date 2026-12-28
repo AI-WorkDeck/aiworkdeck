@@ -44,7 +44,7 @@ function mountPane({
     'restoreSensitiveFile', 'getSensitiveRecovery', 'getSensitiveMapping', 'saveSensitiveMapping',
     'getLitigationVisualStatus', 'getLitigationDiagrams', 'getLitigationKickoffPrompt', 'restyleLitigationDiagram',
     'packStatus', 'packInstall', 'getProjectWorklogSummary',
-    'getProjectFiles', 'uni', 'window', 'getAppLanguage', 'getResolvedTheme', 'collectThemeTokens', 'navigator', 'document',
+    'getProjectFiles', 'uni', 'window', 'getAppLanguage', 'getResolvedTheme', 'collectThemeTokens', 'panelBrand', 'siteLinks', 'navigator', 'document',
     paneBody
   )(
     async (pid, payload) => { calls.create.push([pid, payload]); return createResp(pid, payload) },
@@ -64,6 +64,8 @@ function mountPane({
     () => 'zh-CN',
     () => 'light',
     () => ({}),
+    () => ({ name: 'AI WorkDeck', texts: {} }),
+    () => ({ current: 'cn' }),
     { userActivation: { isActive: active } },
     doc
   )

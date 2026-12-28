@@ -41,7 +41,8 @@ public class LocalModeAccessFilter implements Filter, Ordered {
     private static Map<String, Map<String, String>> loadTexts() {
         try (var input = LocalModeAccessFilter.class.getResourceAsStream("/i18n/local-access.json")) {
             if (input == null) throw new IllegalStateException("Local access messages missing");
-            return JSON.readValue(input, new TypeReference<>() { });
+            return com.checkba.brand.BrandConfig.get().resolveAll(
+                    JSON.readValue(input, new TypeReference<Map<String, Map<String, String>>>() { }));
         } catch (IOException failure) { throw new ExceptionInInitializerError(failure); }
     }
 
@@ -214,7 +215,7 @@ public class LocalModeAccessFilter implements Filter, Ordered {
     private boolean originAllowed(HttpServletRequest request, String method, String origin) {
         // Explicit origins support installed Office/WPS add-ins. Credentials remain mandatory.
         if (allowedOrigins.contains(origin)) return true;
-        if (CorsConfig.LOCAL_ADDIN_ORIGINS.contains(origin)) return true;
+        if (CorsConfig.localAddinOrigins().contains(origin)) return true;
         // Packaged file:// and sandbox plugin requests have an opaque origin. This grants
         // no authority: every non-preflight request still needs a valid credential.
         if ("null".equals(origin)) return true;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
   "title": "Konten dapat diproses di luar Tiongkok daratan. Setuju?",
-  "text": "Penataan hasil tangkapan ponsel, asisten percakapan, dan asisten klien berjalan di cloud AI WorkDeck. Saat digunakan, konten terkait dapat diproses di luar Tiongkok daratan.",
+  "text": "Penataan hasil tangkapan ponsel, asisten percakapan, dan asisten klien berjalan di cloud [[brand]]. Saat digunakan, konten terkait dapat diproses di luar Tiongkok daratan.",
   "agree": "Setuju",
   "decline": "Jangan sekarang",
   "once": "Hanya ditanyakan sekali. Dapat diubah di “Pengaturan → Privasi & data”.",

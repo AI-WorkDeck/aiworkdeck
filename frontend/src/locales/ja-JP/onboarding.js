@@ -4,7 +4,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "コミュニティ版",
       "tagline": "弁護士のための IDE。",
       "taglineAccent": "IDE。",
@@ -92,11 +92,13 @@ export default {
     "consentHideNotice": "通知を閉じる",
     "consentFailed": "保存できませんでした。もう一度お試しください",
     "consentLater": "後で",
-    "crossBorderNoticeBody": "中国サイトは AI WorkDeck のサーバー経由で Alibaba Cloud Bailian に接続し、国際サイトは OpenRouter を使用します。AI に送信するテキストやファイルの抜粋は推論と課金に使用され、選択したモデルによっては中国本土外で処理されます。設定で同意を撤回すると、プラットフォームの AI が無効になります。",
+    "crossBorderNoticeBody": "中国サイトは [[brand]] のサーバー経由で Alibaba Cloud Bailian に接続し、国際サイトは OpenRouter を使用します。AI に送信するテキストやファイルの抜粋は推論と課金に使用され、選択したモデルによっては中国本土外で処理されます。設定で同意を撤回すると、プラットフォームの AI が無効になります。",
     "agreementRequired": "続行するには利用規約とプライバシーポリシーへの同意にチェックを入れてください",
     "crossBorderLabelDomestic": "個別同意：AI に送信する内容は中国本土外で処理される場合があります",
     "crossBorderNoticeTitleDomestic": "中国本土外での処理の可能性に関する個別同意",
-    "crossBorderNoticeBodyDomestic": "中国サイトは AI WorkDeck のサーバー経由で Alibaba Cloud Bailian に接続します。中国本土外に送られる可能性のあるモデルを使うと、質問と必要なファイルの内容が、回答の生成と課金のために中国本土外で処理されることがあります。どの会社がどこで処理するかは、モデル一覧で確認できます。同意は設定で撤回できます。撤回するとこれらのモデルは使えなくなり、ほかのモデルは引き続き使えます。",
+    "crossBorderNoticeBodyDomestic": "中国サイトは [[brand]] のサーバー経由で Alibaba Cloud Bailian に接続します。中国本土外に送られる可能性のあるモデルを使うと、質問と必要なファイルの内容が、回答の生成と課金のために中国本土外で処理されることがあります。どの会社がどこで処理するかは、モデル一覧で確認できます。同意は設定で撤回できます。撤回するとこれらのモデルは使えなくなり、ほかのモデルは引き続き使えます。",
+    "crossBorderNoticeBodyNeutral": "AI 機能は、[[brand]] の運営者が設定したモデルサービスを使用します。AI に送信するテキストやファイルの抜粋は推論と課金に使用されます。処理される場所はそのサービスによって異なり、お住まいの国や地域の外になる場合があります。設定で同意を撤回すると、プラットフォームの AI が無効になります。",
+    "crossBorderNoticeBodyDomesticNeutral": "AI 機能は、[[brand]] の運営者が設定したモデルサービスを使用します。中国本土外に送られる可能性のあるモデルを使うと、質問と必要なファイルの内容が、回答の生成と課金のために中国本土外で処理されることがあります。どの会社がどこで処理するかは、モデル一覧で確認できます。同意は設定で撤回できます。撤回するとこれらのモデルは使えなくなり、ほかのモデルは引き続き使えます。",
     "modelListLink": "モデル一覧を見る",
     "switchSiteTitle": "サイトを切り替え",
     "switchSiteContent": "「{name}」に切り替えると、現在のサイトに紐づくローカルデータ（アカウント接続、購入済み権限のキャッシュ、プラットフォーム AI キー、およびアカウントキーで解除したライセンス）が消去されます（トライアルコードによる解除は影響を受けません）。",

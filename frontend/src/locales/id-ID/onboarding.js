@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Edisi Komunitas",
       "tagline": "IDE untuk pengacara.",
       "taglineAccent": "untuk pengacara.",
@@ -91,11 +91,13 @@ export default {
     "consentHideNotice": "Sembunyikan pemberitahuan",
     "consentFailed": "Gagal menyimpan. Silakan coba lagi.",
     "consentLater": "Nanti",
-    "crossBorderNoticeBody": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server AI WorkDeck; situs internasional menggunakan OpenRouter. Teks dan kutipan berkas yang dikirim ke AI digunakan untuk inferensi dan penagihan. Bergantung pada model, pemrosesan dapat berlangsung di luar Tiongkok daratan. Pencabutan persetujuan di Pengaturan menonaktifkan kanal AI platform.",
+    "crossBorderNoticeBody": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server [[brand]]; situs internasional menggunakan OpenRouter. Teks dan kutipan berkas yang dikirim ke AI digunakan untuk inferensi dan penagihan. Bergantung pada model, pemrosesan dapat berlangsung di luar Tiongkok daratan. Pencabutan persetujuan di Pengaturan menonaktifkan kanal AI platform.",
     "agreementRequired": "Centang kotak untuk menyetujui Ketentuan Layanan dan Kebijakan Privasi guna melanjutkan",
     "crossBorderLabelDomestic": "Persetujuan terpisah: konten yang dikirim ke AI dapat diproses di luar Tiongkok daratan",
     "crossBorderNoticeTitleDomestic": "Persetujuan atas kemungkinan pemrosesan di luar Tiongkok daratan",
-    "crossBorderNoticeBodyDomestic": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server AI WorkDeck. Jika Anda memakai model yang kontennya dapat keluar dari Tiongkok daratan, pertanyaan Anda dan isi file yang diperlukan dapat diproses di luar Tiongkok daratan untuk membuat jawaban dan penagihan. Daftar model menunjukkan perusahaan mana yang memprosesnya dan di mana. Anda dapat menarik persetujuan di Pengaturan; model-model ini berhenti, sedangkan yang lain tetap berfungsi.",
+    "crossBorderNoticeBodyDomestic": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server [[brand]]. Jika Anda memakai model yang kontennya dapat keluar dari Tiongkok daratan, pertanyaan Anda dan isi file yang diperlukan dapat diproses di luar Tiongkok daratan untuk membuat jawaban dan penagihan. Daftar model menunjukkan perusahaan mana yang memprosesnya dan di mana. Anda dapat menarik persetujuan di Pengaturan; model-model ini berhenti, sedangkan yang lain tetap berfungsi.",
+    "crossBorderNoticeBodyNeutral": "Fitur AI menggunakan layanan model yang dikonfigurasi oleh operator [[brand]]. Teks dan cuplikan file yang dikirim ke AI digunakan untuk inferensi dan penagihan; lokasi pemrosesan bergantung pada layanan tersebut dan mungkin berada di luar negara atau wilayah Anda. Anda dapat menarik persetujuan di Pengaturan, yang akan menonaktifkan saluran AI platform.",
+    "crossBorderNoticeBodyDomesticNeutral": "Fitur AI menggunakan layanan model yang dikonfigurasi oleh operator [[brand]]. Jika Anda memakai model yang kontennya dapat keluar dari Tiongkok daratan, pertanyaan Anda dan isi file yang diperlukan dapat diproses di luar Tiongkok daratan untuk membuat jawaban dan penagihan. Daftar model menunjukkan perusahaan mana yang memprosesnya dan di mana. Anda dapat menarik persetujuan di Pengaturan; model-model ini berhenti, sedangkan yang lain tetap berfungsi.",
     "modelListLink": "Lihat daftar model",
     "switchSiteTitle": "Ganti Situs",
     "switchSiteContent": "Beralih ke \"{name}\" akan menghapus data lokal yang terkait dengan situs saat ini: koneksi akun, cache hak akses yang dibeli, kunci AI platform, dan lisensi apa pun yang dibuka dengan kunci akun (pembukaan kunci dengan kode uji coba tidak terpengaruh).",

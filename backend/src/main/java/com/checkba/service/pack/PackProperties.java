@@ -20,7 +20,7 @@ public class PackProperties {
 
     /**
      * 资源包落盘目录（相对服务端工作目录，惯例同 ai.plugins.dir）。
-     * 打包桌面版的后端 cwd 是用户数据目录，所以它落在 ~/.aiworkdeck/packs/。
+     * 打包桌面版的后端 cwd 是用户数据目录，所以它落在 ${awd.data-dir}/packs/。
      */
     private String dir = "packs";
 
@@ -29,9 +29,7 @@ public class PackProperties {
      * 几十 MB 的包不能指望它当主源）。每个 base 拼 {@code /<id>/manifest.json} 与
      * {@code /<id>/<version>/<archive>}。
      */
-    private List<String> baseUrls = new ArrayList<>(List.of(
-            "https://www.aiworkdeck.com/plugin-packs",
-            "https://workdeck.ai/plugin-packs"));
+    private List<String> baseUrls = new ArrayList<>();
 
     /** 总开关。置 false 时安装、自动补下载、封禁同步全部旁路（离线部署形态用）。 */
     private boolean enabled = true;
@@ -50,7 +48,7 @@ public class PackProperties {
      * 平台封禁表地址（形制同插件封禁表，见规范 §8.4）。
      * 端点 404 / 不可达时静默跳过——官网未部署时不该刷错误日志。
      */
-    private String revokedUrl = "https://www.aiworkdeck.com/api/registry/packs/revoked";
+    private String revokedUrl = "";
 
     /**
      * 单个压缩包的条目数上限。5000 是 litviz/drawio 时代的值——一个带 torch 的 Python venv

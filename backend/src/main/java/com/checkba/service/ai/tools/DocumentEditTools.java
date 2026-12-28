@@ -103,7 +103,7 @@ public class DocumentEditTools implements AgentToolComponent {
                 hasEditable |= "可编辑文档".equals(bucket);
                 hasPdf |= "PDF".equals(bucket);
                 sb.append(String.format("- ID: %d, 名称: %s, 路径: %s, 类型: %s [%s]%n",
-                        f.getId(), f.getName(), FileTools.relativeProjectPath(f, byId), f.getFileType(), bucket));
+                        f.getId(), ToolFileGuard.listedName(f), FileTools.listedPath(f, byId), f.getFileType(), bucket));
             }
             sb.append("\n说明：");
             if (hasEditable) {
@@ -1635,7 +1635,7 @@ public class DocumentEditTools implements AgentToolComponent {
     }
 
     @ToolMeta(displayName = "添加批注", category = "document", fileEffect = "MODIFIED")
-    @Tool("【批注】在锚点文本上添加 Word 批注，署名 AI WorkDeck，保存为 .docx 后可在 Word 中查看。\n"
+    @Tool("【批注】在锚点文本上添加 Word 批注，署名 [[brand]]，保存为 .docx 后可在 Word 中查看。\n"
             + "何时用：修订文档时，解释、说明、修改理由等不属于正文的内容必须用批注呈现，禁止写入正文。先 doc_find_text 取目标文本的 anchorId 再加批注。")
     public String doc_add_comment(
             @P("doc_find_text 返回的 anchorId（批注附着的目标文本）") String anchorId,
@@ -1668,7 +1668,7 @@ public class DocumentEditTools implements AgentToolComponent {
 
     @ToolMeta(displayName = "更新批注", category = "document", fileEffect = "MODIFIED", access = ToolMeta.Access.WRITE)
     @Tool("回复一条批注，或把它标记为已解决/重新打开。action: reply 回复（需 text），resolve 标记已解决，reopen 取消已解决。\n"
-          + "commentId 来自 doc_get_comments 返回的 id；回复以新批注呈现并附着在同一处文本，署名 AI WorkDeck。"
+          + "commentId 来自 doc_get_comments 返回的 id；回复以新批注呈现并附着在同一处文本，署名 [[brand]]。"
           + "删除批注不在此列，用 doc_delete_comment。")
     public String doc_update_comment(
             @P("批注 id（来自 doc_get_comments）") String commentId,
@@ -2013,11 +2013,13 @@ public class DocumentEditTools implements AgentToolComponent {
                             sectionPath == null || sectionPath.isBlank() ? null : sectionPath.trim());
             int cap = limit == null || limit <= 0 ? LIST_EVIDENCE_DEFAULT_LIMIT : Math.min(limit, LIST_EVIDENCE_MAX_LIMIT);
             boolean truncated = views.size() > cap;
+            java.util.Set<Long> blocked = com.checkba.service.ProjectFileAccessService.aiBlockedFiles(projectId, projectFileRepository)
+                    .stream().map(ProjectFile::getId).collect(java.util.stream.Collectors.toSet());
             List<java.util.Map<String, Object>> links = new java.util.ArrayList<>();
             for (com.checkba.service.evidence.EvidenceLinkViews.LinkView v : views.subList(0, Math.min(cap, views.size()))) {
                 java.util.Map<String, Object> l = new java.util.LinkedHashMap<>();
                 l.put("linkKey", v.linkKey());
-                String at = v.anchorText() == null ? "" : v.anchorText();
+                String at = v.anchorText() == null || blocked.contains(v.docFileId()) ? "" : v.anchorText();
                 l.put("anchorText", at.length() > LIST_EVIDENCE_ANCHOR_MAX ? at.substring(0, LIST_EVIDENCE_ANCHOR_MAX) + "…" : at);
                 l.put("sectionPath", v.sectionPath() == null ? "" : v.sectionPath());
                 l.put("status", v.status());
@@ -2026,8 +2028,10 @@ public class DocumentEditTools implements AgentToolComponent {
                     java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
                     m.put("targetId", t.id());
                     m.put("fileId", t.fileId());
-                    m.put("fileName", t.file() == null ? null : t.file().name());
-                    m.put("locator", t.locator());
+                    // The locator quotes the file it points at
+                    boolean kept = t.fileId() != null && blocked.contains(t.fileId());
+                    m.put("fileName", kept ? ToolFileGuard.keptName() : t.file() == null ? null : t.file().name());
+                    m.put("locator", kept ? null : t.locator());
                     m.put("relation", t.relation());
                     m.put("method", t.method());
                     ts.add(m);

@@ -396,6 +396,9 @@ Python 下限 **3.11**（与打包运行时一致）。引擎曾要 3.12+（PEP 
 - **勾选卡的选项由代码列（dev-board#2130）**：模型自己写选项时第一轮只剩「1」到「17」、看不到材料名。`LitigationTimelineTools.optionLines` 在 pick/span（`  [N] 名称` 行，含「[全部]」）与 offer（`  N. 名称　（` 行，另加「全部」「你替我定」；offer 里的「[句号] 原句」边界句列表不是选项）的输出后附「──给你（AI）──」选项行 `<option>N · 名称</option>`；答复里的「N ·」由 `normalizeAnswer` 取回编号（pick/span/budget/mark/style 都认）。部分清单空的「首：」「末：」与第五轮同句多项文字一样、半句截断由 litviz [AWD-PATCH 10] 修（`_fill_first_last` / `_event_text`），**这一半随 native pack 发布，不随应用**。要看「这次没有生成新图」说明：在出图前的卡片（图名/重点）停住，把 `<数据目录>/packs/litigation-visual/current` 临时改名再回答，出图即真实失败；看完改回。护栏 `LitigationTimelineFlowTest.checklistOptionsCarryNamesAndAnswersMapBack`、`litviz/tests/test_timeline_checklist_text.py`。
 - **格式问的「不回 =」要等于真实默认（dev-board#2122）**：上游 checkpoint.py 第④问写死「不回 = 1,3（SVG + PPTX）」（上游 render.py 的默认），而流程图/关系图不传 formats 时按 `LitigationVisualTools.DEFAULT_FORMATS`（svg,png,drawio）出，用户答「都按默认」就拿不到卡上说的 PPTX。不给上游打补丁：`withDeliveredDefaultFormats` 按 DEFAULT_FORMATS 与 `FORMAT_MENU_KEYS`（上游菜单顺序）改写那一句；改默认只改常量。时间轴默认仍是 SVG + PPTX（卡与产物一致），两种图默认不同，留待统一评审。护栏 `LitigationVisualFlowTest.statedDefaultFormatsAreWhatIsDelivered`（对着真脚本核菜单顺序与默认）。
 
+## 时间轴与「不给 AI 看」（dev-board#2801）
+契约见 `ref/ai-chat/ai-blocked-files.md`。工作目录里的 `sources.txt` 记着本次用了哪些文件的编号；`step` / `render` 先逐个重新判断，有一份后来被设为不给 AI 看（或记录查不到、清单缺失）就结束这次并删掉工作目录里的正文，让律师重新开始。升级前就开着的时间轴没有这份清单，同样要重新开始。
+
 ## 验证
 
 ```bash

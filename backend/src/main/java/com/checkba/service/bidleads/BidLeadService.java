@@ -55,8 +55,8 @@ public class BidLeadService {
                     false,
                     enabled,
                     priceHint,
-                    LangText.of("连接 AI WorkDeck 账号后，即可检索全国最新法律服务标讯。",
-                            "Connect your AI WorkDeck account to search the latest legal service tenders."),
+                    LangText.branded("连接 [[brand]] 账号后，即可检索全国最新法律服务标讯。",
+                            "Connect your [[brand]] account to search the latest legal service tenders."),
                     rev);
         }
         String rev = platformAdapter.connectionRevision(userId, "unavailable", false);

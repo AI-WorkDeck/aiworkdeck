@@ -5,6 +5,7 @@ package com.checkba.service.clientagent;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.SystemSettingService;
+import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultService;
 import com.checkba.version.CloudSyncService;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -25,15 +26,16 @@ public class ClientAgentBuilderService {
     static final String DRAFT_KEY = "clientAgent.draft.";
 
     private final VaultService vault;
+    private final VaultAiMarks aiMarks;
     private final SystemSettingService settings;
     private final ProjectMemberService permissions;
     private final CloudSyncService cloud;
     private final ClientAgentRunner runner;
     private final ObjectMapper json = new ObjectMapper();
 
-    public ClientAgentBuilderService(VaultService vault, SystemSettingService settings, ProjectMemberService permissions,
+    public ClientAgentBuilderService(VaultService vault, VaultAiMarks aiMarks, SystemSettingService settings, ProjectMemberService permissions,
                                      CloudSyncService cloud, ClientAgentRunner runner) {
-        this.vault = vault; this.settings = settings; this.permissions = permissions; this.cloud = cloud; this.runner = runner;
+        this.vault = vault; this.aiMarks = aiMarks; this.settings = settings; this.permissions = permissions; this.cloud = cloud; this.runner = runner;
     }
 
     public record Snapshot(List<ClientAgentKnowledge.Doc> docs, int skipped, long chars) {}
@@ -70,10 +72,12 @@ public class ClientAgentBuilderService {
         int skipped = 0;
         long chars = 0;
         if (folders.isEmpty()) return new Snapshot(out, 0, 0);
+        VaultAiMarks.Marks marks = aiMarks.current();
         for (VaultService.Entry e : vault.tree()) {
             if (e.dir() || !isNote(e.path()) || folders.stream().noneMatch(f -> e.path().startsWith(f + "/"))) continue;
             VaultService.NoteView note;
             try { note = vault.read(e.path()); } catch (IOException | RuntimeException unreadable) { skipped++; continue; }
+            if (marks.blocks(note)) { skipped++; continue; }
             String content = note.content() == null ? "" : note.content();
             if (out.size() >= ClientAgentKnowledge.MAX_DOCS || chars + content.length() > ClientAgentKnowledge.MAX_TOTAL_CHARS) { skipped++; continue; }
             out.add(new ClientAgentKnowledge.Doc(e.path(), content));

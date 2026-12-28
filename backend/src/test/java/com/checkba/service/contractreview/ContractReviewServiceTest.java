@@ -174,4 +174,16 @@ class ContractReviewServiceTest {
             release.countDown(); assertEquals("DONE", first.get(5, TimeUnit.SECONDS).status());
         } finally { release.countDown(); caller.shutdownNow(); }
     }
+
+    @Test void aFileKeptFromTheAiIsRefusedAndItsEarlierReviewIsNotCalledOutOfDate() throws Exception {
+        service.run(2L, 1L, new StartRun(3L, 4L, 1));
+        clearInvocations(model);
+        file.setAiBlocked(true);
+        when(texts.extractText(file)).thenThrow(new java.io.IOException("refused")); when(texts.extractTextForUser(file)).thenReturn(TEXT);
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> service.run(2L, 1L, new StartRun(3L, 4L, 1)))
+                .getMessage().contains("不给 AI 看"));
+        verifyNoInteractions(model);
+        when(runs.findFirstByProjectIdAndDocFileIdOrderByIdDesc(1L, 3L)).thenReturn(Optional.of(savedRun));
+        assertFalse(service.latest(2L, 1L, 3L).stale());
+    }
 }

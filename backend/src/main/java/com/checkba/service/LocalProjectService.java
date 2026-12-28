@@ -92,6 +92,14 @@ public class LocalProjectService {
             versionLifecycleProvider;
     private com.checkba.version.VersionLifecycleService versionLifecycleOverride;
 
+    /** 不给 AI 看的标记跟着磁盘上的文件走（dev-board#2801）。 */
+    private LocalFolderAiMarks aiMarks;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setAiMarks(LocalFolderAiMarks aiMarks) {
+        this.aiMarks = aiMarks;
+    }
+
     void setVersionLifecycleForTest(com.checkba.version.VersionLifecycleService service) {
         this.versionLifecycleOverride = service;
     }
@@ -259,7 +267,7 @@ public class LocalProjectService {
         java.util.concurrent.locks.ReentrantLock projectLock = lockForProject(project.getId());
         projectLock.lock();
         try {
-            stats = importFolder(project.getId(), root, userId);
+            stats = importFolder(project.getId(), root, userId, vanishedFileRows(project.getId()));
             if (StringUtils.hasText(openFileName)) {
                 openFileId = projectFileRepository
                         .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(project.getId(), null, openFileName)
@@ -399,6 +407,7 @@ public class LocalProjectService {
         java.util.List<ProjectFile> rows = projectFileRepository.findByProjectId(projectId);
         Map<Long, ProjectFile> byId = new HashMap<>(rows.size() * 2);
         for (ProjectFile f : rows) byId.put(f.getId(), f);
+        java.util.List<ProjectFile> gone = new java.util.ArrayList<>();
         for (ProjectFile f : rows) {
             if (Boolean.TRUE.equals(f.getIsDeleted())) continue;
             // 文件缓存区是应用内部文件夹，空着的时候磁盘上本就没有目录——不能判成「律师删了它」，
@@ -436,15 +445,18 @@ public class LocalProjectService {
                     // 拿不到真实路径（权限/竞态）时保持原判断，不误伤
                 }
             }
-            if (missing) {
-                // 父级已先出索引的行会随递归一起带走，这里再调一次回 false（幂等）
-                try {
-                    if (projectFileService.forgetVanished(f.getId(), ownerId)) {
-                        changed++;
-                    }
-                } catch (Exception e) {
-                    log.warn("对账移除失败: file={} ({})", f.getId(), e.getMessage());
+            if (missing) gone.add(f);
+        }
+        // 先把「不给 AI 看」记下来再出索引：文件离开又回到原处时要接回来（dev-board#2801）
+        if (aiMarks != null && !gone.isEmpty()) aiMarks.remember(projectId, gone, byId);
+        for (ProjectFile f : gone) {
+            // 父级已先出索引的行会随递归一起带走，这里再调一次回 false（幂等）
+            try {
+                if (projectFileService.forgetVanished(f.getId(), ownerId)) {
+                    changed++;
                 }
+            } catch (Exception e) {
+                log.warn("对账移除失败: file={} ({})", f.getId(), e.getMessage());
             }
         }
         if (changed > 0) {
@@ -746,10 +758,6 @@ public class LocalProjectService {
      * - 内存维护 {@code maxSortByParent} + 按层分批 {@code saveAll} + 末尾单次 {@code signalChange}：
      *   消除逐文件事务提交、逐文件 {@code maxSortOrder} 全表扫描与逐文件模板检查。
      */
-    private ImportStats importFolder(Long projectId, Path root, Long userId) {
-        return importFolder(projectId, root, userId, java.util.Collections.emptyMap());
-    }
-
     private ImportStats importFolder(Long projectId, Path root, Long userId, Map<Long, ProjectFile> vanished) {
         ImportStats stats = new ImportStats();
 
@@ -757,6 +765,7 @@ public class LocalProjectService {
         List<ProjectFile> existingRows = healExistingRows(projectId, projectFileRepository.findByProjectId(projectId));
         Map<String, ProjectFile> rowIndex = new HashMap<>(Math.max(16, existingRows.size() * 2));
         Map<Long, Integer> maxSortByParent = new HashMap<>();
+        LocalFolderAiMarks.Check aiCheck = aiMarks == null ? null : aiMarks.check(projectId, existingRows, vanished);
         for (ProjectFile f : existingRows) {
             Long normParent = normalizeParentId(f.getParentId());
             String key = rowKey(normParent, f.getName());
@@ -882,6 +891,7 @@ public class LocalProjectService {
             }
 
             if (!filesToSave.isEmpty()) {
+                if (aiCheck != null) filesToSave.stream().filter(f -> f.getId() == null).forEach(aiCheck::mark);
                 saveFilesBatchSafely(filesToSave);
             }
 
@@ -931,6 +941,7 @@ public class LocalProjectService {
             }
             currentLevel = nextLevel;
         }
+        if (aiCheck != null) aiCheck.finish();
 
         if (stats.changed > 0) {
             projectFileService.signalChange(projectId, userId, true);
@@ -981,6 +992,7 @@ public class LocalProjectService {
         }
 
         List<ProjectFile> reparented = new java.util.ArrayList<>();
+        List<ProjectFile> newlyKeptFromAi = new java.util.ArrayList<>();
         java.util.Deque<Long> bfsParents = new java.util.ArrayDeque<>();
         java.util.Set<Long> visitedParents = new java.util.HashSet<>();
         bfsParents.add(HEAL_ROOT_KEY);
@@ -1007,6 +1019,10 @@ public class LocalProjectService {
                     for (int i = 1; i < group.size(); i++) {
                         ProjectFile dup = group.get(i);
                         idsToPurge.add(dup.getId());
+                        if (ProjectFileAccessService.canAiRead(canonical) && !ProjectFileAccessService.canAiRead(dup)) {
+                            ProjectFileAccessService.inheritAiBlock(canonical, dup);
+                            newlyKeptFromAi.add(canonical);
+                        }
                         if (Boolean.TRUE.equals(canonical.getIsFolder())) {
                             List<ProjectFile> dupChildren = byParent.getOrDefault(dup.getId(), List.of());
                             for (ProjectFile dc : dupChildren) {
@@ -1034,6 +1050,7 @@ public class LocalProjectService {
         List<Long> purgeList = new java.util.ArrayList<>(idsToPurge);
         try {
             transactionTemplate.executeWithoutResult(status -> {
+                newlyKeptFromAi.forEach(f -> ProjectFileAccessService.storeAiBlock(f, projectFileRepository));
                 if (!validReparented.isEmpty()) {
                     projectFileRepository.saveAll(validReparented);
                 }
@@ -1198,7 +1215,7 @@ public class LocalProjectService {
         return hit;
     }
 
-    private static String extensionOf(String name) {
+    static String extensionOf(String name) {
         if (name == null) return "";
         int dot = name.lastIndexOf('.');
         return dot > 0 ? name.substring(dot + 1).toLowerCase() : "";

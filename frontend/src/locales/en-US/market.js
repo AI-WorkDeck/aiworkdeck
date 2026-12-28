@@ -57,7 +57,7 @@ export default {
   // ---- Plugin Marketplace ----
   pluginMarketUnavailableTitle: 'Online plugin marketplace is temporarily unavailable',
   noPluginsYet: 'No plugins published yet',
-  localInstallHint: 'You can also install locally: drop a plugin directory into the local plugins folder ~/.aiworkdeck/plugins/, then click "Rescan"',
+  localInstallHint: 'You can also install locally: drop a plugin directory into the local plugins folder ~/[[data.dir]]/plugins/, then click "Rescan"',
   pluginLabel: 'Plugin',
   panelPluginLabel: 'Panel plugin',
   panelPluginHint: 'Adds a sidebar icon that opens a full panel',
@@ -71,7 +71,7 @@ export default {
   sectionPluginSub: 'Standalone capabilities: bring their own tools and UI, shown in the sidebar once enabled',
   loadingLocalPlugins: 'Reading local plugins',
   noLocalPlugins: 'No plugins installed locally yet',
-  noLocalPluginsHint: 'Drop a plugin directory (with manifest.json) into the local plugins folder ~/.aiworkdeck/plugins/, then click "Rescan"',
+  noLocalPluginsHint: 'Drop a plugin directory (with manifest.json) into the local plugins folder ~/[[data.dir]]/plugins/, then click "Rescan"',
   pluginSettingsTitle: 'Plugin settings',
   saveSettings: 'Save settings',
   savingEllipsis: 'Saving...',
@@ -91,7 +91,7 @@ export default {
   sectionSkillSub: 'Prompt-based capabilities: take effect in conversation, with configurable activation',
   builtinWorkflowsMarketNotice: "Built-in workflows are auto-enabled: Contract Review, Evidence Organization, File Organization and Legal Opinion Verification start automatically in chat when a task needs them. Nothing to install or toggle here.",
   noLocalSkills: 'No extra extension Skills installed locally yet',
-  noLocalSkillsHint: 'Install one from the "Skill Marketplace", or drop a Skill directory (with skill.yml) into the local Skill folder ~/.aiworkdeck/skills/ and click "Rescan"',
+  noLocalSkillsHint: 'Install one from the "Skill Marketplace", or drop a Skill directory (with skill.yml) into the local Skill folder ~/[[data.dir]]/skills/ and click "Rescan"',
   fromPlugin: 'From plugin {pluginId}',
 
   // ---- Permissions ----
@@ -119,8 +119,8 @@ export default {
   updateAvailableCount: '{count} plugin updates available',
   updateAvailable: 'Update available',
   updateToVersion: 'Update to v{version}',
-  installNeedsNewerApp: 'Requires AI WorkDeck {app} or later. Update the app to install',
-  updateNeedsNewerApp: 'v{version} requires AI WorkDeck {app} or later. Update the app to get it',
+  installNeedsNewerApp: 'Requires [[brand]] {app} or later. Update the app to install',
+  updateNeedsNewerApp: 'v{version} requires [[brand]] {app} or later. Update the app to get it',
   needsNewerAppShort: 'Needs app update',
   installedVersion: 'Installed version',
   latestVersion: 'Latest version',
@@ -173,7 +173,7 @@ export default {
   reinstallOrUpdate: 'Reinstall / Update',
   activationModeLabel: 'Activation: {mode} ▾',
   processingEllipsis: 'Processing…',
-  needAccountHint: 'This is a paid item. Connect your AI WorkDeck account under "Account & Balance" in Settings first — purchase records can only be verified after that.',
+  needAccountHint: 'This is a paid item. Connect your [[brand]] account under "Account & Balance" in Settings first — purchase records can only be verified after that.',
   buyHint: 'This is a paid item. Purchase completes on the official website; after paying, return to this page and click "I\'ve Purchased, Refresh" to install.',
 
   whenToUse: 'When to Use',

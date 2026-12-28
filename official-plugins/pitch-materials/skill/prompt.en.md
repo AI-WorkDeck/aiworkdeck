@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Bid leads and proposals
 
-`pitch_materials_action(action, json)` is the core tool of the Bid Leads & Proposals plugin, paired with the host `bidLeads` service through the AI WorkDeck official account (no separate external setup required). Libraries and matrices are stored per user; generated drafts are written into the current project's "Pitch materials" folder. The lawyer can also open the global "Bid Leads & Proposals" view and click "Prepare bid" once to run the full pipeline automatically.
+`pitch_materials_action(action, json)` is the core tool of the Bid Leads & Proposals plugin, paired with the host `bidLeads` service through the [[brand]] official account (no separate external setup required). Libraries and matrices are stored per user; generated drafts are written into the current project's "Pitch materials" folder. The lawyer can also open the global "Bid Leads & Proposals" view and click "Prepare bid" once to run the full pipeline automatically.
 
 1. **Bid leads discovery**: Call `library.get` first to infer the firm's practice areas (NEVER send real client names or internal matter files to external bid-lead queries — send public practice-area/region/budget/status filters only, without hyphens in region strings). Rank matching tender opportunities by library fit, budget, and deadline; once selected, fetch full notice detail and archive via `notice.archive` as `01-tender-notice.md`.
 2. **Library & fact boundary**: In chat, `library.get` returns a desensitized view (no real client names; `library.save` / `library.export` are panel-only). Use only existing entry ids; never invent credentials, lawyers, qualifications, or certificates.

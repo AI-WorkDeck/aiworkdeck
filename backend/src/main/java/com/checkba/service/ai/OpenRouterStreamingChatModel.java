@@ -136,7 +136,7 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
      *
      * <p>不配就是 OkHttp 的默认值 <b>5</b>——而我们所有流量都打同一个 host，
      * 也就是说全进程同时最多 5 轮对话在途。桌面单用户感觉不到，云后端
-     * （addin.aiworkdeck.com 服务多个插件用户）会在第 6 个并发会话上开始排队：
+     * （插件云后端 服务多个插件用户）会在第 6 个并发会话上开始排队：
      * 请求停在 {@code readyAsyncCalls} 里根本没发出去，用户看到的是「一直转圈、没有报错」，
      * 而看门狗的首字节 60s 还会先把它判成死流去重试/切模型，把排队进一步放大。
      *
@@ -416,7 +416,7 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         return this;
     }
 
-    /** International platform channel, paid by the AI WorkDeck account: its calls are reported to the website. */
+    /** International platform channel, paid by the platform account: its calls are reported to the website. */
     private volatile boolean platformChannel;
 
     OpenRouterStreamingChatModel withPlatformChannel() {
@@ -1813,18 +1813,19 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             String held = qwen.feed(dsml.finish()) + qwen.finish();
             if (!held.isEmpty()) handler.onNext(held);
             if (response != null) response = withDsmlCalls(response, offeredTools);
-            if (response == null || response.content() == null
-                    || ((response.content().text() == null || response.content().text().isBlank())
-                        && !response.content().hasToolExecutionRequests())) {
-                handler.onError(new EmptyResponseException(reportedUsage));
-                return;
-            }
+            // 先于下面的空回答判定：空回答照样计费，交办的估算也要这个数（dev-board#2894）
             if (providerCost && lastProviderCost != null && reasoningHandler != null) {
                 try {
                     reasoningHandler.onProviderCost(lastProviderCost);
                 } catch (RuntimeException ignored) {
                     // 只影响交办的估算；这一轮照常收尾
                 }
+            }
+            if (response == null || response.content() == null
+                    || ((response.content().text() == null || response.content().text().isBlank())
+                        && !response.content().hasToolExecutionRequests())) {
+                handler.onError(new EmptyResponseException(reportedUsage));
+                return;
             }
             handler.onComplete(response);
         }

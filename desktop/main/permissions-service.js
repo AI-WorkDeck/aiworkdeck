@@ -3,6 +3,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { brand, appIconPath, rgba } = require('./brand');
+const { light, dark } = brand.palette;
 const { execFile } = require('node:child_process');
 
 function getAppLangMod() {
@@ -142,8 +144,8 @@ function checkSinglePermissionStatus(id, deps = {}) {
 
 /**
  * 解析当前应用对应的 `.app` 包路径，供拖入 macOS「系统设置」隐私列表使用。
- * - 打包态：从 `process.execPath`（`.../AI WorkDeck.app/Contents/MacOS/AI WorkDeck`）向上定位 `.app`；
- * - 开发态（`Electron.app`）：若 `/Applications/AI WorkDeck.app` 已安装则优先使用它，否则回退 `Electron.app`。
+ * - 打包态：从 `process.execPath`（`.../<应用名>.app/Contents/MacOS/<应用名>`）向上定位 `.app`；
+ * - 开发态（`Electron.app`）：若 `/Applications/<应用名>.app` 已安装则优先使用它，否则回退 `Electron.app`。
  */
 function resolveAppBundlePath(deps = {}) {
   const platform = deps.platform || process.platform;
@@ -161,7 +163,7 @@ function resolveAppBundlePath(deps = {}) {
       cur = path.dirname(cur);
     }
   }
-  const installedCandidate = deps.installedAppPath || '/Applications/AI WorkDeck.app';
+  const installedCandidate = deps.installedAppPath || `/Applications/${brand.name.full}.app`;
   const isDevElectronApp = !foundApp || /^Electron\.app$/i.test(path.basename(foundApp));
   if (isDevElectronApp) {
     try {
@@ -193,9 +195,9 @@ function resolveAppDragIcon(deps = {}) {
   const nativeImageMod = deps.nativeImage || electronMod.nativeImage;
   if (cachedAppDragIcon && nativeImageMod === electronMod.nativeImage) return cachedAppDragIcon;
   if (nativeImageMod && typeof nativeImageMod.createFromPath === 'function') {
-    const iconCandidate = path.join(__dirname, '../build/icon.png');
+    const iconCandidate = appIconPath();
     try {
-      if (fs.existsSync(iconCandidate)) {
+      if (iconCandidate) {
         const img = nativeImageMod.createFromPath(iconCandidate);
         if (img && typeof img.isEmpty === 'function' && !img.isEmpty()) {
           const resized = typeof img.resize === 'function' ? img.resize({ width: 64, height: 64 }) : img;
@@ -261,9 +263,9 @@ function getPermissionsState(deps = {}) {
   return {
     platform,
     supported,
-    appDisplayName: 'AI WorkDeck',
+    appDisplayName: brand.name.full,
     appBundlePath,
-    appBundleName: appBundlePath ? path.basename(appBundlePath) : 'AI WorkDeck.app',
+    appBundleName: appBundlePath ? path.basename(appBundlePath) : `${brand.name.full}.app`,
     appIconDataUrl: getAppIconDataUrl(deps),
     allGranted: items.every((item) => item.status === 'granted'),
     recommendedGranted: recommendedItems.every((item) => item.status === 'granted'),
@@ -362,32 +364,32 @@ function permissionDisplayMeta(permissionId) {
       title: t({ zh: '完全磁盘访问权限', en: 'Full Disk Access' }),
       paneName: t({ zh: '隐私与安全性 → 完全磁盘访问权限', en: 'Privacy & Security → Full Disk Access' }),
       hint: t({
-        zh: '按住下方 AI WorkDeck 图标，直接拖入右侧「系统设置」列表中即可开启（支持微信文件直接拖入）',
-        en: 'Drag the AI WorkDeck icon below directly into the System Settings list to allow WeChat file drops',
+        zh: '按住下方 [[brand]] 图标，直接拖入右侧「系统设置」列表中即可开启（支持微信文件直接拖入）',
+        en: 'Drag the [[brand]] icon below directly into the System Settings list to allow WeChat file drops',
       }),
     },
     screenRecording: {
       title: t({ zh: '屏幕录制与系统录音', en: 'Screen & System Audio Recording' }),
       paneName: t({ zh: '隐私与安全性 → 录屏与系统录音', en: 'Privacy & Security → Screen Recording' }),
       hint: t({
-        zh: '按住下方 AI WorkDeck 图标，直接拖入右侧「系统设置」列表中即可开启跨窗口截图 OCR',
-        en: 'Drag the AI WorkDeck icon below directly into the System Settings list to enable cross-window OCR',
+        zh: '按住下方 [[brand]] 图标，直接拖入右侧「系统设置」列表中即可开启跨窗口截图 OCR',
+        en: 'Drag the [[brand]] icon below directly into the System Settings list to enable cross-window OCR',
       }),
     },
     accessibility: {
       title: t({ zh: '辅助功能', en: 'Accessibility' }),
       paneName: t({ zh: '隐私与安全性 → 辅助功能', en: 'Privacy & Security → Accessibility' }),
       hint: t({
-        zh: '按住下方 AI WorkDeck 图标，直接拖入右侧「系统设置」列表中即可开启系统快捷辅助',
-        en: 'Drag the AI WorkDeck icon below directly into the System Settings list to enable Accessibility',
+        zh: '按住下方 [[brand]] 图标，直接拖入右侧「系统设置」列表中即可开启系统快捷辅助',
+        en: 'Drag the [[brand]] icon below directly into the System Settings list to enable Accessibility',
       }),
     },
     microphone: {
       title: t({ zh: '麦克风', en: 'Microphone' }),
       paneName: t({ zh: '隐私与安全性 → 麦克风', en: 'Privacy & Security → Microphone' }),
       hint: t({
-        zh: '请在「系统设置 → 隐私与安全性 → 麦克风」中打开 AI WorkDeck 开关',
-        en: 'Enable the AI WorkDeck switch in System Settings → Privacy & Security → Microphone',
+        zh: '请在「系统设置 → 隐私与安全性 → 麦克风」中打开 [[brand]] 开关',
+        en: 'Enable the [[brand]] switch in System Settings → Privacy & Security → Microphone',
       }),
     },
   };
@@ -419,27 +421,27 @@ function buildHelperWindowHtml(initialPayload = {}) {
 <title>${escapeHtml(labels.stepBadge)}</title>
 <style>
 :root {
-  --bg: rgba(249, 251, 250, 0.97);
+  --bg: ${rgba('light', 'surface', 0.97)};
   --surface: #EEF3F0;
-  --surface-hover: #E3EAE6;
-  --text: #0B1F1C;
-  --text-2: #465250;
-  --border: #D2DDD7;
-  --accent: #1E4D45;
-  --accent-soft: rgba(30, 77, 69, 0.12);
+  --surface-hover: ${light['border-subtle']};
+  --text: ${light.text};
+  --text-2: ${light['text-2']};
+  --border: ${light.border};
+  --accent: ${light.accent};
+  --accent-soft: ${rgba('light', 'accent', 0.12)};
   --success: #256F46;
   --success-soft: rgba(37, 111, 70, 0.14);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: rgba(28, 34, 33, 0.97);
-    --surface: #252C2A;
-    --surface-hover: #303836;
-    --text: #E6EBE9;
-    --text-2: #B5BFBB;
-    --border: #36403D;
-    --accent: #93B9AA;
-    --accent-soft: rgba(147, 185, 170, 0.16);
+    --bg: ${rgba('dark', 'surface', 0.97)};
+    --surface: ${dark['surface-2']};
+    --surface-hover: ${dark['surface-3']};
+    --text: ${dark.text};
+    --text-2: ${dark['text-2']};
+    --border: ${dark.border};
+    --accent: ${dark['accent-text']};
+    --accent-soft: ${rgba('dark', 'accent-text', 0.16)};
     --success: #58B881;
     --success-soft: rgba(88, 184, 129, 0.18);
   }
@@ -634,10 +636,10 @@ html, body {
       </div>
       <div class="drag-zone" id="dragCard" draggable="true">
         <div class="app-info">
-          <img class="app-icon" id="appIcon" alt="AI WorkDeck" style="display:none" />
+          <img class="app-icon" id="appIcon" alt="${escapeHtml(brand.name.full)}" style="display:none" />
           <div class="app-icon-fallback" id="appIconFallback">AW</div>
           <div>
-            <div class="app-name" id="appName">AI WorkDeck</div>
+            <div class="app-name" id="appName">${escapeHtml(brand.name.full)}</div>
             <div class="app-sub" id="paneName"></div>
           </div>
         </div>
@@ -675,7 +677,7 @@ html, body {
     permTitleEl.textContent = state.title || '';
     permHintEl.textContent = state.hint || '';
     paneNameEl.textContent = state.paneName || '';
-    appNameEl.textContent = state.appBundleName || 'AI WorkDeck.app';
+    appNameEl.textContent = state.appBundleName || '';
     if (state.appIconDataUrl) {
       appIconEl.src = state.appIconDataUrl;
       appIconEl.style.display = 'block';

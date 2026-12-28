@@ -37,8 +37,10 @@ export function createVersionActions(host) {
           try {
             const res = await revertToVersion(host.projectId(), sha)
             const affectedFileIds = (res && res.data && res.data.affectedFileIds) || []
+            const aiBlockedCount = Number((res && res.data && res.data.aiBlockedCount) || 0)
             if (affectedFileIds.length) announceAiChangesWithdrawn(host.projectId())
             host.emit('reload-files', affectedFileIds)
+            if (aiBlockedCount > 0) toast(t('version.revertKeptFromAi', { count: aiBlockedCount }))
           } catch (e) {
             toast((e && e.message) || t('version.revertFailed'))
           } finally {

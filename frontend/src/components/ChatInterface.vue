@@ -29,7 +29,7 @@
       <button v-if="!importBatch.running && !importScanning" type="button" @click="importBatch = null">{{ $t('common.close') }}</button>
     </view>
     <!-- Upload File Modal (reused from FileTree pattern) -->
-    <view v-awd-modal="cancelUpload" v-if="showUploadDialog" class="awd-dialog-mask" @tap="cancelUpload">
+    <view v-awd-modal="cancelUpload" v-if="showUploadDialog" class="awd-dialog-mask awd-scrim" @tap="cancelUpload">
       <view class="awd-dialog awd-dialog-large" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
@@ -132,7 +132,7 @@
     </view>
 
     <!-- Folder Selector Popup (Nested) - Matching FileTree design -->
-    <view v-awd-modal="() => (showFolderSelector = false)" v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
+    <view v-awd-modal="() => (showFolderSelector = false)" v-if="showFolderSelector" class="awd-dialog-mask awd-scrim" style="z-index: 3000;" @tap="showFolderSelector = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row folder-selector-header">
@@ -199,7 +199,7 @@
     </view>
 
     <!-- Rollback Confirmation Dialog -->
-    <view v-awd-modal="cancelRollback" v-if="showRollbackDialog" class="awd-dialog-mask" style="z-index: 3100;" @tap="cancelRollback">
+    <view v-awd-modal="cancelRollback" v-if="showRollbackDialog" class="awd-dialog-mask awd-scrim" style="z-index: 3100;" @tap="cancelRollback">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header warning-header">
           <text class="awd-dialog-title warning-title">{{ rollbackResend ? $t('chat.regenerateConfirmTitle') : $t('chat.rollbackConfirmTitle') }}</text>
@@ -233,7 +233,7 @@
     </view>
 
     <!-- PPT Config Dialog -->
-    <view v-awd-modal="cancelPptConfig" v-if="showPptConfigDialog" class="awd-dialog-mask" style="z-index: 3200;" @tap="cancelPptConfig">
+    <view v-awd-modal="cancelPptConfig" v-if="showPptConfigDialog" class="awd-dialog-mask awd-scrim" style="z-index: 3200;" @tap="cancelPptConfig">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
            <text class="awd-dialog-title">{{ $t('chat.pptConfigTitle') }}</text>
@@ -486,7 +486,13 @@
                  一行小字，不弹 toast——它说的是既成事实，不需要用户点确认；
                  历史回灌不重放（刷新后再弹一次只是噪音）。 -->
             <view v-if="msg.contextNotices && msg.contextNotices.length" class="context-notices">
-              <text v-for="(n, ni) in msg.contextNotices" :key="ni" class="context-notice">{{ contextNoticeText(n) }}</text>
+              <text v-for="(n, ni) in msg.contextNotices" :key="ni" class="context-notice">{{ contextNoticeText(n) }}
+                <text v-if="redactedCopyOf(n)" class="context-notice-action" role="link" tabindex="0"
+                      @click="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })"
+                      @keydown.enter="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })">{{ $t('fileTree.aiAccessOpenCopy', { name: redactedCopyOf(n).name }) }}</text>
+                <text v-else-if="n.kind === 'ai_blocked_earlier'" class="context-notice-action" role="button" tabindex="0"
+                      @click="startNewChat" @keydown.enter="startNewChat">{{ $t('chat.newConversation') }}</text>
+              </text>
             </view>
           </div>
             <div class="bubble-footer">
@@ -736,7 +742,7 @@
                           <path v-for="(d, gi) in ICONS.skill" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                        </svg>
                        <text v-if="selectedSkillIds.length && !skillDisabledByMode" class="skill-count">{{ selectedSkillIds.length }}</text>
-                       <view v-if="showSkillDropdown" class="skill-dropdown down" role="listbox">
+                       <view v-if="showSkillDropdown" class="skill-dropdown down awd-float" role="listbox">
                           <view class="skill-builtin-section">
                              <view class="skill-builtin-head">
                                 <text class="skill-builtin-title">{{ $t('chat.builtinWorkflowsHeader') }}</text>
@@ -858,7 +864,7 @@
                         <svg class="status-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                         <text class="status-btn-label">{{ $t('chat.modifiedCount', { count: modifiedFiles.length }) }}</text>
                     </view>
-                   <view v-if="showModifiedPopup" class="status-popup up">
+                   <view v-if="showModifiedPopup" class="status-popup up awd-float">
                        <view v-for="(f, i) in modifiedFiles" :key="i" class="status-popup-item" @tap.stop="handleOpenFile(f)">
                            <image src="/static/document.png" class="file-icon-mini"/>
                            <text class="file-name-text">{{ fileChangeLabel(f) }}</text>
@@ -873,7 +879,7 @@
                        <svg class="status-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                        <text class="status-btn-label">{{ $t('chat.createdCount', { count: createdFiles.length }) }}</text>
                    </view>
-                   <view v-if="showNewPopup" class="status-popup up">
+                   <view v-if="showNewPopup" class="status-popup up awd-float">
                        <view v-for="(f, i) in createdFiles" :key="i" class="status-popup-item"
                              :draggable="canDragCreatedFile(f, projectId)"
                              @dragstart="handleCreatedFileDragStart($event, f)" @dragend="handleCreatedFileDragEnd"
@@ -887,7 +893,7 @@
                </view>
                <view v-if="legacyFileChanges.length" class="status-btn-wrapper">
                  <button type="button" class="status-btn" @click="showLegacyFilesPopup = !showLegacyFilesPopup">{{ $t('chat.earlierFiles') }}</button>
-                 <view v-if="showLegacyFilesPopup" class="status-popup up">
+                 <view v-if="showLegacyFilesPopup" class="status-popup up awd-float">
                    <button v-for="(file, i) in legacyFileChanges" :key="i" type="button" class="status-popup-item" @click="handleOpenFile(file); showLegacyFilesPopup = false">{{ fileChangeLabel(file) }}</button>
                  </view>
                </view>
@@ -1003,7 +1009,7 @@
                       <path v-for="(d, gi) in ICONS.skill" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                    </svg>
                    <text v-if="selectedSkillIds.length && !skillDisabledByMode" class="skill-count">{{ selectedSkillIds.length }}</text>
-                   <view v-if="showSkillDropdown" class="skill-dropdown up" role="listbox">
+                   <view v-if="showSkillDropdown" class="skill-dropdown up awd-float" role="listbox">
                       <view class="skill-builtin-section">
                          <view class="skill-builtin-head">
                             <text class="skill-builtin-title">{{ $t('chat.builtinWorkflowsHeader') }}</text>
@@ -1110,7 +1116,7 @@
           class="bw-context-mask"
           @tap="closeBuiltinWorkflowContextMenu"
           @contextmenu.prevent="closeBuiltinWorkflowContextMenu">
-      <view class="bw-context-menu"
+      <view class="bw-context-menu awd-float"
             :style="builtinWorkflowMenu.bottom
               ? { left: `${builtinWorkflowMenu.x}px`, bottom: `${builtinWorkflowMenu.bottom}px`, maxHeight: `calc(100vh - ${builtinWorkflowMenu.bottom + 12}px)` }
               : { left: `${builtinWorkflowMenu.x}px`, top: `${builtinWorkflowMenu.y}px`, maxHeight: `calc(100vh - ${builtinWorkflowMenu.y + 12}px)` }"
@@ -1153,6 +1159,7 @@
 import { newConversationId } from '@/utils/conversationId.js'
 import { showRegionNotice, announceSavedModelFallback } from '@/utils/modelRegion.js'
 import { errorText } from '@/utils/errorToast.js'
+import { redactedCopyOf } from '@/utils/aiAccess.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
@@ -2015,6 +2022,10 @@ export default {
         case 'overflow': return t('chat.contextNoticeOverflow')
         // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
         case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
+        // 设为「不给 AI 看」的文件（dev-board#2801）：没有交给 AI
+        case 'ai_blocked': return t('fileTree.aiAccessChatNotice', { name })
+        // 设标记以前这段对话可能已经读过原件：提示一次，由律师决定要不要新开
+        case 'ai_blocked_earlier': return t('fileTree.aiAccessEarlier')
         // 案件对话的编辑器命令被拦下：开着的是助理写的文件。与给模型的回执是同一句
         case 'assistant_file': return t('assistants.file.notInMatter')
         default: return t('chat.contextNoticeGeneric', { name })
@@ -6211,6 +6222,11 @@ export default {
         const connected = await reattachSSE(conversationId)
         if (!connected || !stillCurrent()) return false
         const result = await resumeAgentRestart({ conversationId, projectId, activeFileId })
+        if (result.reason === 'ai_blocked') {
+          // 接不下去了：检查点已作废，说清楚后按处理完算，不留「可重试」的任务
+          uni.showModal({ title: t('fileTree.aiAccessBlock'), content: t('chat.restartAiBlocked'), showCancel: false, confirmText: t('chat.gotIt') })
+          return true
+        }
         return result.resumed === true
       } finally { restartResuming = false }
     }
@@ -6328,6 +6344,7 @@ export default {
        dismissActiveSelection,
        visionNotice,
        contextNoticeText,
+       redactedCopyOf,
        isUploadingPasted,
        handleSubmit,
        handleAbort,
@@ -6995,7 +7012,7 @@ export default {
 }
 
 .user-bubble {
-  background: var(--awd-accent-soft); /* AI WorkDeck品牌色 Lightest */
+  background: var(--awd-accent-soft); /* 品牌色 Lightest */
   padding: 8px 12px;
   border-radius: var(--awd-radius-md) var(--awd-radius-md) 0 var(--awd-radius-md);
   max-width: 80%;
@@ -7622,7 +7639,7 @@ export default {
 }
 
 /* =============================================
-   AI WorkDeck Style - Input Image Preview
+   Input Image Preview
    ============================================= */
 .input-images-preview {
   display: flex;
@@ -7745,6 +7762,11 @@ export default {
   color: var(--awd-text-3);
   text-align: left;
 }
+.context-notice-action {
+  margin-inline-start: 4px;
+  color: var(--awd-accent-text);
+  cursor: pointer;
+}
 
 .preview-image-item {
   position: relative;
@@ -7784,7 +7806,7 @@ export default {
 }
 
  /* =============================================
-    AI WorkDeck Style - Inline Context Tags (Input Box)
+    Inline Context Tags (Input Box)
     Transparent background + border style
     ============================================= */
  :deep(.context-tag-inline) {
@@ -7883,7 +7905,7 @@ export default {
  }
 
  /* =============================================
-    AI WorkDeck Style - Inline Context Tags (User Bubble)
+    Inline Context Tags (User Bubble)
     Lighter/transparent background for visibility
     ============================================= */
 .user-bubble .context-tag-inline {
@@ -8410,7 +8432,7 @@ export default {
 
 
 /* =============================================
-   AI WorkDeck Style - Upload Dialog Styles
+   Upload Dialog Styles
    ============================================= */
 .awd-dialog-mask {
   position: fixed;
@@ -8419,7 +8441,7 @@ export default {
   right: 0;
   bottom: 0;
   background-color: var(--awd-overlay);
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(var(--awd-blur-scrim));
   display: flex;
   align-items: center;
   justify-content: center;

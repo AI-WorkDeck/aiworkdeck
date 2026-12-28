@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "비용 알 수 없음",
-    notBilled: "AI WorkDeck에서 청구되지 않음",
+    notBilled: "[[brand]]에서 청구되지 않음",
     pending: "정산 중",
     estimate: "약 {amount}",
   },

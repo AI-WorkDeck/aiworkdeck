@@ -612,6 +612,7 @@ public class PluginDevService {
     }
 
     private byte[] readBytes(ProjectFile pf) {
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(pf)) throw new IllegalArgumentException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         // 只认 filePath（dev-board#1035）：wpsFileId 不是存储键，拿它当路径永远找不到
         String key = pf.getFilePath();
         if (key == null || key.isBlank()) {

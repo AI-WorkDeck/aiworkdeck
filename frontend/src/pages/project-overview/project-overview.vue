@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
+  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'flyout-open': projectSwitcherOpen || themeMenuOpen, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
     <!-- 顶部固定项目信息 -->
     <view class="project-header">
       <view class="header-left">
@@ -43,7 +43,7 @@
               <svg class="switcher-arrow" :class="{ 'is-open': projectSwitcherOpen }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
             <view v-if="projectSwitcherOpen" class="switcher-mask" @tap.stop="projectSwitcherOpen = false"></view>
-            <view v-if="projectSwitcherOpen" class="switcher-menu" @tap.stop @keydown="onSwitcherMenuKeydown">
+            <view v-if="projectSwitcherOpen" class="switcher-menu awd-float" v-glass-through @tap.stop @keydown="onSwitcherMenuKeydown">
               <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" />
               <view class="switcher-title"><text>{{ $t('projects.allProjects') }}</text></view>
               <view v-if="!switcherLoading" class="switcher-list awd-hairline-scroll">
@@ -149,7 +149,7 @@
             <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in (resolvedTheme === 'dark' ? GLYPHS.moon : GLYPHS.sun)" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            <view v-if="themeMenuOpen" class="theme-menu" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
+            <view v-if="themeMenuOpen" class="theme-menu awd-float" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
               <view
                 v-for="(opt, i) in themeOptions"
                 :key="opt.value"
@@ -163,6 +163,24 @@
               >
                 <text class="theme-menu-text">{{ opt.label }}</text>
               </view>
+              <template v-if="glassOptions.length">
+                <view class="theme-menu-divider"></view>
+                <text class="theme-menu-sec-title">{{ $t('workbench.glass') }}</text>
+                <view
+                  v-for="(opt, i) in glassOptions"
+                  :key="'glass-' + opt.value"
+                  class="theme-menu-item"
+                  :class="{ on: glassMode === opt.value }"
+                  role="menuitemradio"
+                  tabindex="-1"
+                  :aria-checked="glassMode === opt.value ? 'true' : 'false'"
+                  @tap="pickGlass(opt.value)"
+                  @keydown.stop="onThemeItemKey($event, themeOptions.length + i)"
+                >
+                  <text class="theme-menu-text">{{ opt.label }}</text>
+                </view>
+                <text v-if="glassBlocked && glassMode !== 'off'" class="theme-menu-note">{{ $t('workbench.glassBlocked') }}</text>
+              </template>
               <template v-if="skinOptions && skinOptions.length > 1">
                 <view class="theme-menu-divider"></view>
                 <text class="theme-menu-sec-title">{{ $t('workbench.skinSectionTitle') }}</text>
@@ -543,7 +561,7 @@
               </view>
 
               <!-- Expanded Panel (Hover) -->
-              <view class="members-expand-panel-left">
+              <view class="members-expand-panel-left awd-float">
                   <scroll-view scroll-y class="expand-list">
                       <view v-for="group in groupedMembers" :key="group.label" class="member-group">
                           <view class="group-label">{{ group.label }}</view>
@@ -610,7 +628,7 @@
         @cancel="handleFilePickerCancel"
       />
 
-      <!-- Invite Modal (Refactored to AI WorkDeck) -->
+      <!-- Invite Modal -->
       <!-- Invite Member Dialog -->
       <InviteMemberDialog
         v-model:visible="showInviteModal"
@@ -2160,7 +2178,7 @@
             <!-- So I need to keep the History Drawer (dropdown) here, assuming they are positioned ok. -->
 
             <!-- 3. History Dropdown (Unified style) -->
-            <view v-if="showHistoryDrawer" class="ai-dropdown-panel" @tap.stop>
+            <view v-if="showHistoryDrawer" class="ai-dropdown-panel awd-float" @tap.stop>
                 <view class="menu-item header">{{ $t('workbench.historyConversations') }}</view>
                 <!-- 过滤框（dev-board#796）：纯前端，列表本来就全量在 chatHistoryList 里。
                      案子跑上几十轮之后只靠自动起的标题和时间根本认不出来是哪一次。 -->
@@ -2236,7 +2254,7 @@
         @saved="onVaultSaved"
         @view="onVaultSavedView"
       />
-      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
+      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask awd-scrim" @tap="closeExportDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.exportWordTitle') }}</text>
@@ -2318,7 +2336,7 @@
       </view>
 
       <!-- Screenshot Save Dialog -->
-      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask" @tap="closeScreenshotSaveDialog">
+      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask awd-scrim" @tap="closeScreenshotSaveDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.saveScreenshotTitle') }}</text>
@@ -2445,7 +2463,7 @@
            时，点击超链接弹出选择：文件名 + 核查方法 + 定位摘要。
            独立一套 filelink-* 类，不复用下面导出/截图对话框共用的 form-dialog-mask/
            folder-modal（那组被三处对话框复用，风险面太大，见样式区注释）。 -->
-      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask" @tap="closeFileLinkPicker">
+      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask awd-scrim" @tap="closeFileLinkPicker">
         <view class="filelink-dialog" @tap.stop>
           <view class="filelink-header">
             <text class="filelink-title">{{ $t('workbench.chooseFileToOpen') }}</text>
@@ -2552,7 +2570,7 @@
       />
 
       <!-- 平台 AI 同意已失效（告知改版 / 换账户 / 切站点）：启动时原地征求一次，别等用户提问撞上报错 -->
-      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
+      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask awd-scrim" @tap="showConsentPrompt = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-body">
             <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false; _consentAskedAfterBlock = false" />
@@ -2564,7 +2582,7 @@
       </view>
 
       <!-- 试用版 / 宽限预警说明弹窗（同一个壳，文案与主按钮随 graceKind 切换） -->
-      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask" @tap="showTrialInfo = false">
+      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask awd-scrim" @tap="showTrialInfo = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-header">
             <text class="awd-dialog-title">{{ graceTitle }}</text>
@@ -2585,7 +2603,7 @@
     <view v-if="dockMenu.visible" class="dock-menu-mask" @tap="closeDockMenu" @contextmenu.prevent="closeDockMenu"></view>
     <view
       v-if="dockMenu.visible"
-      class="dock-menu"
+      class="dock-menu awd-float"
       :style="{ left: dockMenu.x + 'px', top: dockMenu.y + 'px' }"
       @tap.stop
     >
@@ -2607,7 +2625,7 @@
 
     <!-- 历史对话行的「⋯」菜单：重命名 / 置顶 / 删除（复用右键菜单的样式） -->
     <view v-if="convMenu.visible" class="dock-menu-mask" @tap="closeConvMenu" @contextmenu.prevent="closeConvMenu"></view>
-    <view v-if="convMenu.visible" class="dock-menu" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
+    <view v-if="convMenu.visible" class="dock-menu awd-float" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
       <view class="dock-menu-item" @tap="runConvMenu('rename')"><text>{{ $t('workbench.conversationRename') }}</text></view>
       <view class="dock-menu-item" @tap="runConvMenu('pin')"><text>{{ convMenu.chat && convMenu.chat.pinned ? $t('workbench.conversationUnpin') : $t('workbench.conversationPin') }}</text></view>
       <view class="dock-menu-item conv-menu-danger" @tap="runConvMenu('delete')"><text>{{ $t('workbench.conversationDelete') }}</text></view>
@@ -2694,7 +2712,7 @@
       <view class="status-sep"></view>
       <view class="status-item status-brand">
         <view class="status-dot mint"></view>
-        <text>AI WorkDeck</text>
+        <text>{{ $t('common.productName') }}</text>
       </view>
     </view>
     <ScratchTransferDialog v-if="showScratchTransfer && isScratchWorkspace" :key="projectId" :source-project-id="projectId" :before-copy="prepareScratchCopy" :files="chatWorkspaceFiles.filter(f => !f.isDirectory)" :conversations="chatHistoryList" @close="showScratchTransfer = false" @copied="handleScratchCopied" />
@@ -2854,6 +2872,7 @@ import {
   getCurrentUser as getCurrentUserApi, // 顶栏头像：补一次真实接口，本地缓存只是首屏兜底
   registerMeetingFromFile, // 右键转写：音频文件注册进会议录音面板（dev-board#227）
   getDocInsight, // 「依据」实体索引预取：窗格关着也要能 Cmd 点正文（dev-board#541）
+  packInfo,
   optionalComponents, // 首次启动的「可选组件」面板（随启动落点从项目列表页搬来，dev-board#1047）
   // 三方合并：逐份落盘 + 三语境收尾（useDocumentMerge 的依赖，spec §5.2）
   postMergeResolveFile,
@@ -2877,6 +2896,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
+import { changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -3002,9 +3022,11 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import { HAS_PACKS, IS_DEFAULT_BRAND } from '@/config/brand.js'
 import CloudAiConsentDialog from '@/components/account/CloudAiConsentDialog.vue'
 import {
   shouldPromptOptionalComponents,
+  offeredComponents,
   mergePromptedPackIds,
   PROMPTED_PREF_KEY,
   PROMPTED_PACKS_PREF_KEY,
@@ -4165,6 +4187,7 @@ export default {
           if (fileId && String(this.getPluginActiveEditor()?.fileId) === String(fileId)) return this.handleTtsClearHighlight()
         },
         prepareFile: fileId => this.prepareSensitiveFile(fileId),
+        redacted: (fileId, copy, exposedNames) => this.askAiAccessAfterRedaction(fileId, copy, exposedNames),
         chooseScope: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = scope => {
@@ -4548,6 +4571,7 @@ export default {
     }
     this.closeDocumentLinkPreview()
     this.disposeThemeSwitch()
+    clearTimeout(this._switcherWarmTimer)
     // 多实例守卫：只清掉指向自己的活跃指针；返回上一个本页实例时由其 onShow 重新接管
     if (typeof window !== 'undefined' && window.__checkbaActiveOverviewVm === this) {
       window.__checkbaActiveOverviewVm = null
@@ -4585,6 +4609,10 @@ export default {
     if (this._onOpenSettings) {
       uni.$off('awd:open-settings', this._onOpenSettings)
       this._onOpenSettings = null
+    }
+    if (this._onOpenVault) {
+      uni.$off('awd:open-vault', this._onOpenVault)
+      this._onOpenVault = null
     }
     if (this._onOpenLawFirmPlugin) {
       uni.$off('awd:open-lawfirm-plugin', this._onOpenLawFirmPlugin)
@@ -4993,6 +5021,8 @@ export default {
     }
   },
   mounted() {
+    // 先把项目清单取回来，第一次打开切换器也不用等
+    this._switcherWarmTimer = setTimeout(() => { if (!this.switcherProjects.length) this.loadSwitcherProjects() }, 1500)
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
     uni.$on(MERGE_NEIGHBORS_EVENT, this._onMergeNeighbors)
     this.refreshMergeNeighborUnseen()
@@ -5088,6 +5118,11 @@ export default {
       this.openSettingsTab(opts || {})
     }
     uni.$on('awd:open-settings', this._onOpenSettings)
+    this._onOpenVault = (opts) => {
+      if (!this.isActiveOverviewInstance()) return
+      this.openVaultTab(opts || {})
+    }
+    uni.$on('awd:open-vault', this._onOpenVault)
     this._onOpenLawFirmPlugin = (opts) => {
       if (!this.isActiveOverviewInstance()) return
       this.handleOpenLawFirmPlugin(opts || {})
@@ -5462,7 +5497,7 @@ export default {
       this.mergeElapsedTick = Date.now()
       this._mergeElapsedTimer = setInterval(() => { this.mergeElapsedTick = Date.now() }, 1000)
     },
-    // IDE 化窗口标题：「文件名 — 项目名 — AI WorkDeck」（Electron 窗口标题跟随 document.title）
+    // IDE 化窗口标题：「文件名 — 项目名 — 产品名」（Electron 窗口标题跟随 document.title）
     'project.name'() { this.updateWindowTitle() },
     activeFileIdLeft() { this.updateWindowTitle(); this.pushMenuState(); this.ensureActiveTabVisible('left'); this.syncFileTreeSelectionWithActiveTab(); this.recheckCollabIfStale() },
     // 菜单栏的勾选/置灰跟着这些走。编辑器与 AI 面板内部的状态走 @menu-state
@@ -5856,7 +5891,7 @@ export default {
           : ''
         if (activeTitle) parts.push(activeTitle)
         if (this.hasNamedProject && this.project && this.project.name) parts.push(this.project.name)
-        parts.push('AI WorkDeck')
+        parts.push(this.$t('common.productName'))
         document.title = parts.join(' — ')
       } catch (e) { /* 标题失败不影响功能 */ }
     },
@@ -5870,9 +5905,11 @@ export default {
     // 拉取失败时不能显示"没有其他最近项目"——那是把请求失败静默吞成了真实的
     // 空态。改成独立的失败态 + 可点重试；这里单独抽出方法是因为菜单里的重试
     // 项要能重新拉取而不去动 projectSwitcherOpen（它已经是 true）。
+    // 已经有清单时先照旧显示、后台更新：菜单一打开就是完整的，下面几行不会跳。
     async loadSwitcherProjects() {
+      const known = this.switcherProjects.length > 0
       this.switcherLoadFailed = false
-      this.switcherLoading = true
+      this.switcherLoading = !known
       try {
         const projects = await getMyProjects()
         const list = Array.isArray(projects) ? projects : (projects && projects.data) || []
@@ -5881,17 +5918,17 @@ export default {
         this.switcherProjects = [...list].sort((a, b) => rank(a.id) - rank(b.id))
       } catch (e) {
         console.warn('[project-overview] failed to load recent projects for switcher', e)
-        this.switcherProjects = []
-        this.switcherLoadFailed = true
+        if (!known) this.switcherLoadFailed = true
       } finally {
         this.switcherLoading = false
       }
     },
-    showCurrentProjectFiles() {
+    showCurrentProjectFiles(options) {
       if (!this.hasNamedProject) return
       this.leftPaneKey = this.isClientView ? 'dd-files' : 'files'
       this.sidebarCollapsed = false
       uni.setStorageSync(workbenchStorageKey(this.projectId, 'leftPaneKey'), this.leftPaneKey)
+      if (options?.refreshFiles) this.$refs?.fileTree?.loadFiles?.()
     },
     switchToProject(p) {
       this.projectSwitcherOpen = false
@@ -6571,6 +6608,24 @@ export default {
     // ==================== Desensitize Handlers ====================
     prepareSensitiveFile(fileId) {
         return saveSensitiveInput(fileId, this._libreRefs, this._plainTextRefs)
+    },
+    /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
+    async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
+        const projectId = this.projectId
+        const isCurrent = () => String(this.projectId) === String(projectId)
+        try {
+            const resp = await getProjectFiles(projectId, null, true)
+            const file = (Array.isArray(resp) ? resp : resp?.data || []).find(item => String(item.id) === String(fileId))
+            if (!file || !isCurrent()) return
+            const changed = await changeAiAccess({
+                projectId, file, blocked: true, copy, exposedNames, isCurrent,
+                openSettings: o => this.openSettingsTab(o),
+                openVault: path => this.openVaultTab(path ? { path } : {})
+            })
+            if (changed) await this.$refs.fileTree?.loadFiles?.()
+        } catch (error) {
+            uni.showToast({ title: this.$t('fileTree.aiAccessFailed'), icon: 'none' })
+        }
     },
     // 第二个参数是给面板的同步回执：没回执，面板就把「选择器打不开」显示出来，
     // 而不是让用户对着一个毫无反应的「浏览」按钮猜（dev-board B6）。
@@ -8107,7 +8162,8 @@ export default {
           host.update ? host.update.status() : Promise.resolve(null),
         ])
         const unwrap = (v) => (v && v.value !== undefined ? v.value : v)
-        const items = (res && res.components) || []
+        let items = (res && res.components) || []
+        if (!IS_DEFAULT_BRAND) items = await offeredComponents(items, { hasPacks: HAS_PACKS, packInfo })
         const promptedPackIds = unwrap(promptedPacks)
         this.optionalComponentsAppVersion = (status && status.appVersion) || ''
         const shouldShow = shouldPromptOptionalComponents({
@@ -8343,6 +8399,7 @@ export default {
             f.name = src.name
             changed = true
           }
+          if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8732,6 +8789,7 @@ export default {
       if (!fileId || [...this.leftFiles, ...this.rightFiles].some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))) return null
       return {
         fileId: Number(fileId),
+        aiBlocked: this.editorHoldsAiBlockedFile(),
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },
@@ -9324,7 +9382,7 @@ export default {
            ? file.name.substring(0, maxLen) + '...'
            : file.name
 
-       // Use AI WorkDeck brand colors for the tag
+       // Use the brand colors for the tag
        const tagHtml = `<span class="ai-tag" contenteditable="false" data-file-id="${file.id || file.fileId}" data-full-name="${file.name}" title="${file.name}" style="background: linear-gradient(135deg, var(--awd-accent) 0%, #2D7A52 100%); color: #FFFFFF; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 4px; box-shadow: 0 1px 3px rgba(46, 90, 80,0.2);">@${displayName}</span>&nbsp;`
 
 

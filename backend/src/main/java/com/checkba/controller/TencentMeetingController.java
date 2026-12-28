@@ -139,7 +139,8 @@ public class TencentMeetingController {
             @PathVariable Long id) {
         Long userId = resolveUserId(sessionId);
         TencentMeetingRecord record = tencentMeetingService.getMeeting(id, userId);
-        String prompt = tencentMeetingService.buildTodosKickoffPrompt(record);
+        // 用户点了「提取待办」就是要求建事项：随后发来的这段提示词不再出确认卡（dev-board#2895）
+        String prompt = com.checkba.service.ai.ScheduleButtonPrompts.issue(userId, tencentMeetingService.buildTodosKickoffPrompt(record));
         return Map.of("code", 0, "data", Map.of("prompt", prompt));
     }
 

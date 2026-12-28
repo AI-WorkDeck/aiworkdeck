@@ -9,7 +9,7 @@ function methods(start,end,dependencies={}) {
 }
 test('all projects remain searchable beyond recent eight, and current folder only activates files',async()=>{
   const rows=Array.from({length:20},(_,i)=>({id:i+1,name:`Folder ${i+1}`}))
-  const state={projectId:1,showCurrentProjectFiles(){this.activated=true},leaveWorkbench(url){this.url=url},...methods('    async toggleProjectSwitcher()', '    // 工作台里的「项目概览」', {getMyProjects:async()=>rows,getRecentProjectIds:()=>[15,3]})}
+  const state={projectId:1,switcherProjects:[],showCurrentProjectFiles(){this.activated=true},leaveWorkbench(url){this.url=url},...methods('    async toggleProjectSwitcher()', '    // 工作台里的「项目概览」', {getMyProjects:async()=>rows,getRecentProjectIds:()=>[15,3]})}
   state.showCurrentProjectFiles=()=>{state.activated=true}
   await state.loadSwitcherProjects()
   assert.equal(state.switcherProjects.length,20)
@@ -19,6 +19,18 @@ test('all projects remain searchable beyond recent eight, and current folder onl
   assert.deepEqual(computed.filteredSwitcherProjects.call(state).map(p=>p.id),[20])
   state.switchToProject({id:1}); assert.equal(state.activated,true); assert.equal(state.url,undefined)
   state.switchToProject({id:20}); assert.equal(state.url,'/pages/project-overview/project-overview?id=20&pane=files')
+})
+test('the switcher shows the list it knows while it refreshes, and keeps it when that fails',async()=>{
+  let answer
+  const state={switcherProjects:[],...methods('    async toggleProjectSwitcher()', '    // 工作台里的「项目概览」', {getMyProjects:()=>new Promise((ok,no)=>{answer={ok,no}}),getRecentProjectIds:()=>[]})}
+  const first=state.loadSwitcherProjects(); assert.equal(state.switcherLoading,true); answer.ok([{id:1,name:'A'}]); await first
+  assert.equal(state.switcherLoading,false)
+  const second=state.loadSwitcherProjects(); assert.equal(state.switcherLoading,false); assert.equal(state.switcherProjects.length,1); answer.ok([{id:1,name:'A'},{id:2,name:'B'}]); await second
+  assert.equal(state.switcherProjects.length,2)
+  const third=state.loadSwitcherProjects(); answer.no(new Error('offline')); await third
+  assert.equal(state.switcherProjects.length,2); assert.equal(state.switcherLoadFailed,false)
+  state.switcherProjects=[]; const fourth=state.loadSwitcherProjects(); answer.no(new Error('offline')); await fourth
+  assert.equal(state.switcherLoadFailed,true)
 })
 test('legacy all-project entry activates welcome catalog visibly from chat mode',()=>{
   const calls=[]

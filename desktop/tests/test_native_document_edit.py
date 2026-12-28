@@ -20,6 +20,8 @@ sys.path.insert(0, str(SOURCE))
 import native_document_uno as document
 import native_document_edit_uno as edit
 
+os.environ.setdefault('AWD_AI_AUTHOR', 'AI WorkDeck')  # editor-session.js passes the brand's
+
 
 class EditContracts(unittest.TestCase):
     def test_only_supported_text_edit_actions(self):

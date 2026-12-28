@@ -139,7 +139,7 @@ export default {
   obCostAbout: '예상 AI 사용량: 약 {amount}, 실제 사용분만 청구됩니다.',
   obCostUnder: '예상 AI 사용량: {amount} 미만, 실제 사용분만 청구됩니다.',
   obCostFree: '이 컴퓨터의 AI 모델을 사용하므로 요금이 들지 않습니다.',
-  obCostOwn: '내 AI 계정을 사용합니다. 요금은 해당 제공업체가 청구하며 AI WorkDeck 잔액은 사용되지 않습니다.',
+  obCostOwn: '내 AI 계정을 사용합니다. 요금은 해당 제공업체가 청구하며 [[brand]] 잔액은 사용되지 않습니다.',
   obCostUnknown: '지금은 비용을 예상할 수 없습니다. 실제 사용분만 청구됩니다.',
   obStart: '정리 시작',
   obChooseAnother: '다른 폴더 선택',

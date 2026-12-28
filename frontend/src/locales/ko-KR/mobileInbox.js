@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "수락한 항목은 상태를 변경할 수 없습니다.",
   "offline": {
     "offlineTitle": "데스크톱 앱이 오프라인입니다",
-    "offlineBody": "상시 지시는 컴퓨터의 AI WorkDeck에서 실행됩니다. 데스크톱 앱을 연 뒤 여기서 다시 확인하세요.",
+    "offlineBody": "상시 지시는 컴퓨터의 [[brand]]에서 실행됩니다. 데스크톱 앱을 연 뒤 여기서 다시 확인하세요.",
     "noDesktopTitle": "연결된 데스크톱이 없습니다",
-    "noDesktopBody": "같은 계정으로 데스크톱 AI WorkDeck에 로그인하고 상시 지시를 설정해 주세요.",
+    "noDesktopBody": "같은 계정으로 데스크톱 [[brand]]에 로그인하고 상시 지시를 설정해 주세요.",
     "timeoutTitle": "데스크톱에 연결할 수 없습니다",
     "timeoutBody": "데스크톱 앱이 제시간에 응답하지 않았습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.",
     "lastSeen": "마지막 온라인: {time}"

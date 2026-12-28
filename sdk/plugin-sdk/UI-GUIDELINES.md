@@ -3,7 +3,7 @@
 # 插件界面版式规范（必读）
 
 插件面板嵌在宿主工作台里，和宿主自己的面板并排出现。用户不区分「这是插件」还是「这是宿主」——
-插件版式难看，用户的感受就是「AI WorkDeck 难看」。本文的每一条都来自实际踩过的坑
+插件版式难看，用户的感受就是「宿主应用难看」。本文的每一条都来自实际踩过的坑
 （2026-11 的版式排查：律所管理、项目沟通、客户协作、消息中心、设置页），不是审美偏好。
 
 ## 1. 先用 SDK 自带的样式，别自造
@@ -23,7 +23,7 @@ SDK 会自动注入 `awd-plugin-ui.css` 的核心规则，可直接用：
 | 空状态（SDK 1.9） | `.awd-empty` > `.awd-empty-title` + `.awd-empty-desc` |
 
 ```html
-<div class="awd-notice awd-notice-danger" role="alert">请先连接 AI WorkDeck 账户 <button class="awd-btn awd-btn-xs">去连接</button></div>
+<div class="awd-notice awd-notice-danger" role="alert">请先连接账户 <button class="awd-btn awd-btn-xs">去连接</button></div>
 <div class="awd-table-wrap"><table class="awd-table">…<td class="awd-cell-text">霁岚精密装备诉澜曜微电子…</td>…</table></div>
 <div class="awd-empty"><p class="awd-empty-title">还没有发票</p><p class="awd-empty-desc">在「提交发票申请」里开第一张</p></div>
 ```

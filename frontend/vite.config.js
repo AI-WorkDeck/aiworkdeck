@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { defineConfig } from "vite";
 import uni from "@dcloudio/vite-plugin-uni";
+import brand from "../brand/tools/vite-plugin-brand.mjs";
 import { browserSafeChunks } from "./scripts/browser-safe-chunks.mjs";
 import { uniInputSync } from "./scripts/uni-input-sync.mjs";
 import { noFrameworkEgress } from "./scripts/no-framework-egress.mjs";
@@ -13,7 +14,8 @@ const quickstartActive = isQuickstartActive(process.env);
 const editorPlugin = quickstartEditorPlugin(process.env);
 export default defineConfig({
     // uniInputSync：输入框 v-model 同步回写，修「点按钮时只剩第一个字」（UI-INPUT1）
-    plugins: [uniInputSync(), uni(), noFrameworkEgress(), localMonaco(), browserSafeChunks(), vueSharedGate(), ...(editorPlugin ? [editorPlugin] : [])],
+    plugins: [brand({ assets: { "static/iconmark_v2.png": "logo.mark", "static/logo_full_v2.png": "logo.lockup" } }),
+        uniInputSync(), uni(), noFrameworkEgress(), localMonaco(), browserSafeChunks(), vueSharedGate(), ...(editorPlugin ? [editorPlugin] : [])],
     resolve: {
         alias: {
             "punycode.js": "punycode",

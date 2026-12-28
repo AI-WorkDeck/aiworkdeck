@@ -42,7 +42,7 @@ class VaultKnowledgeServiceTest {
         when(settings.get(anyString(), anyString())).thenAnswer(i -> store.getOrDefault(i.getArgument(0), i.getArgument(1)));
         doAnswer(i -> store.put(i.getArgument(0), i.getArgument(1))).when(settings).set(anyString(), anyString());
         vault = new VaultService(settings, mock(ObjectProvider.class), mock(VaultEventService.class));
-        knowledge = new VaultKnowledgeService(vault);
+        knowledge = new VaultKnowledgeService(vault, VaultAiMarksTest.nothing());
         knowledge.setLocalModeForTest(true);
     }
 

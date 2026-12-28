@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Nog geen projecten. Maak een projectmap aan of open een dossiermap die al op deze computer staat.",
   "recentCurrent": "Huidig project",
   "recentUpdated": "Gewijzigd {date}",
-  "guideStart": "Aan de slag met AI WorkDeck",
+  "guideStart": "Aan de slag met [[brand]]",
   "guideStartDesc": "De onboarding op onze website: maak een project, voeg materialen toe en laat AI een concept maken.",
   "guideAiEdit": "Laat AI een document herzien",
   "guideAiEditDesc": "Bekijk hoe advocaten het gebruiken om contracten te herzien, procedures op te stellen en materialen te controleren.",

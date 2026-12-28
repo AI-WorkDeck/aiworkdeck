@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-awd-modal="handleCancel" v-if="visible" class="file-picker-mask" @tap="handleCancel">
+  <view v-awd-modal="handleCancel" v-if="visible" class="file-picker-mask awd-scrim" @tap="handleCancel">
     <view class="file-picker-dialog" @tap.stop>
       <view class="dialog-header">
         <text class="dialog-title">{{ title }}</text>
@@ -258,7 +258,7 @@ export default {
   align-items: center;
   justify-content: center;
   padding: 0 20px;
-  background: linear-gradient(135deg, var(--awd-accent) 0%, var(--awd-accent-hover) 100%); /* AI WorkDeck Green */
+  background: linear-gradient(135deg, var(--awd-accent) 0%, var(--awd-accent-hover) 100%); /* accent */
   border: none;
   border-radius: var(--awd-radius-md);
   font-size: var(--awd-font-size-body);

@@ -369,7 +369,7 @@ async function request(options) {
             reject(err);
           } else if (res.data.code === 4011 || (!accountAuthAttempt && isAccountRequired(res.data))) {
             // 需要账户（登录后置，dev-board#1046；后端 AccountRequired）：这台电脑还没登录
-            // AI WorkDeck 账户，而这项功能要账户（平台 AI、平台服务、广场付费项、官方案件库、
+            // 产品账户，而这项功能要账户（平台 AI、平台服务、广场付费项、官方案件库、
             // 会议云端转写、听写）。**这不是会话失效**——不清会话、不跳页；真正失效由前面的分支同步账户状态。
             // 就地弹登录层，关掉之后一律 reject（err.accountRequired=true；登录成功时
             // err.loggedIn=true，isAccountLoginRetry(err) 为真，调用方自行决定要不要重试）。
@@ -5149,6 +5149,15 @@ export function deleteMemoryFile(spaceId, path, expectedRevision) {
   }).then(unwrapEnvelope)
 }
 
+/** AI 自己记下的项目要点（当事人、日期、金额），不是文件；其他空间为空。 */
+export function getMemoryFacts(spaceId) {
+  return request({ url: '/api/ai/memory/facts', method: 'GET', params: { spaceId }, logBody: false }).then(unwrapEnvelope)
+}
+
+export function clearMemoryFacts(spaceId) {
+  return request({ url: `/api/ai/memory/facts?spaceId=${encodeURIComponent(spaceId)}`, method: 'DELETE' }).then(unwrapEnvelope)
+}
+
 export function downloadMemoryFile(spaceId, path) {
   return request({
     url: '/api/ai/memory/download',
@@ -5411,6 +5420,14 @@ export function updateProjectFileAccess(projectId, fileId, clientVisible) {
   }).then(unwrapEnvelope)
 }
 
+/** 「不给 AI 看」（dev-board#2801）：redactedFileId 是脱敏后的那份，被拦时给律师和 AI 指路用。 */
+export function updateProjectFileAiAccess(projectId, fileId, aiBlocked, redactedFileId) {
+  return request({
+    url: `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/ai-access`,
+    method: 'PUT', data: redactedFileId == null ? { aiBlocked } : { aiBlocked, redactedFileId }
+  }).then(unwrapEnvelope)
+}
+
 // Only trusted host settings expose development service approval.
 export function getPluginDevTrust(pluginId) {
   return request({ url: `/api/plugins/${encodeURIComponent(pluginId)}/dev-trust`, method: 'GET', logBody: false })
@@ -5535,6 +5552,7 @@ export const saveMarkdownToVault = (folder, name, markdown, category) =>
 export const importFileToVault = (fileId, folder, name, { category, replaceNames } = {}) =>
   vaultCall('/import-file', 'POST', { fileId, folder, name, category, replaceNames: !!replaceNames }, 150000);
 export const previewVaultImport = (fileId) => vaultCall('/import-file/preview', 'POST', { fileId }, 60000);
+export const getVaultFileCopies = (fileId) => vaultCall(`/copies?fileId=${encodeURIComponent(fileId)}`);
 // 知识库首页、问知识库、已核 / 待核（dev-board#2472，知识库方案 A）
 export const getVaultHome = () => vaultCall('/home');
 export const getVaultNoteReview = (path) => vaultCall(`/review?${vq(path)}`);

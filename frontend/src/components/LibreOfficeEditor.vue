@@ -311,6 +311,7 @@ import { stampApplication } from '@/utils/docxAppProps.js'
 import { exportHasLatestInput } from '@/utils/savedInputCheck.js'
 import { documentStampApplication } from '@/utils/documentGeneratorSetting.js'
 import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
 import { createWritingAssistanceHost } from '@/composables/writingAssistanceHost.js'
 import { loadWritingReviewModels, writingReviewersText } from '@/utils/writingReviewModels.js'
@@ -2492,7 +2493,7 @@ export default {
       await this.remountEditor()
     },
     // 诊断落盘（dev-board#539 要求 7）：桌面壳目前**没有**渲染层→主进程的日志
-    // 通道（~/.aiworkdeck/logs 只有主进程自己在写，checkba:reveal-logs 只负责
+    // 通道（数据目录/logs 只有主进程自己在写，checkba:reveal-logs 只负责
     // 揭示目录），所以这里只往 devtools 打一行结构化记录，不新增任何出站请求。
     // 有了日志 IPC 之后把这一行改成经它落盘即可，字段已经齐了。
     // 装载卡住 / 用户点「重新加载」各打一行（同 logLoadFailure，只进 devtools，不新增出站请求）
@@ -2666,6 +2667,7 @@ export default {
         language: getAppLanguage(),
         openAccount: () => requireAccount({ reason: 'gateway', force: true }),
         openRecharge: () => requireRecharge(),
+        canTopUp: () => !topUpClosed(),
         tellPrice,
         onRevise: (payload) => this.onWritingRevise(payload),
       })
@@ -2978,7 +2980,7 @@ export default {
       this._stageChangedAt = Date.now()
       this.stuck = false
       // 当前登录用户名随文档传给 worker：用户本人编辑的修订以用户名署名，
-      // AI 命令产生的修订署名 AI WorkDeck（worker execCommand 按 __agent 切换）。
+      // AI 命令产生的修订署产品名（AI_AUTHOR）（worker execCommand 按 __agent 切换）。
       const authorName = currentAuthorName()
       const t0 = Date.now()
       // 按字节数分级的预算（≤1MB 30s / ≤10MB 90s / 更大 180s，见 editorLoadFailure.js）；
@@ -4287,7 +4289,7 @@ export default {
       }
     },
     // 文档 Generator 元数据（可溯源性设计规范附录 B4）：把导出件 docProps/app.xml 的
-    // <Application> 换成「AI WorkDeck <版本>」。引擎 API 改不到这个字段（oox 导出器硬写
+    // <Application> 换成「<产品名> <版本>」。引擎 API 改不到这个字段（oox 导出器硬写
     // GetGeneratorString()，真机探针实证），只能在拿到字节之后打补丁——细节见 docxAppProps.js。
     //
     // 这条链路上任何异常都不许影响保存：开关读不到、字节不是 zip、补丁自检不过，
@@ -4403,7 +4405,7 @@ export default {
    layout height is reserved — the document canvas gets the full pane. */
 .libre-float { position: absolute; top: 6px; right: 16px; z-index: 20; display: flex; align-items: center; gap: 8px; }
 .libre-pill { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-  background: var(--awd-info); color: var(--awd-info-text); font-size: 12px; backdrop-filter: blur(4px); }
+  background: var(--awd-info); color: var(--awd-info-text); font-size: 12px; }
 .libre-save-retry { cursor: pointer; text-decoration: underline; }
 .libre-pill.error { background: var(--awd-danger); color: var(--awd-danger-text); }
 .libre-spin { width: 10px; height: 10px; border: 2px solid rgba(229, 231, 235, 0.35); border-top-color: var(--awd-border);
@@ -4465,7 +4467,7 @@ export default {
 .libre-evidence-hint { padding: 6px 14px; border-radius: 999px; background: var(--awd-surface); border: 1px solid var(--awd-accent); color: var(--awd-accent-text);
   font-size: 12px; pointer-events: none; }
 .libre-review-btn { padding: 3px 10px; border-radius: 999px; background: var(--awd-info);
-  color: var(--awd-text-on-accent); font-size: 12px; backdrop-filter: blur(4px); }
+  color: var(--awd-text-on-accent); font-size: 12px; }
 .libre-review-btn.on { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
 /* ---- 加载进度面板 ---- */
 .libre-loading { position: absolute; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center;
@@ -4502,7 +4504,7 @@ export default {
 /* ---- 只读预览接力 ---- */
 .libre-preview-strip { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-direction: column;
   gap: 4px; padding: 6px 14px 8px; background: var(--awd-info-soft); border-bottom: 1px solid var(--awd-border);
-  backdrop-filter: blur(4px); }
+  backdrop-filter: blur(var(--awd-blur-strip)); }
 .libre-strip-track { width: 100%; height: 3px; background: var(--awd-surface-3); border-radius: 999px; overflow: hidden; }
 .libre-strip-fill { height: 100%; background: var(--awd-mint); border-radius: 999px; transition: width 0.5s ease; }
 .libre-strip-text { font-size: 11px; color: var(--awd-text-2); }

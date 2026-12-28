@@ -53,6 +53,19 @@ public class MemoryDocumentController {
         return ok(Map.of("deleted", true));
     }
 
+    @GetMapping("/facts")
+    public Map<String, Object> facts(@RequestParam String spaceId,
+                                     @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        return ok(Map.of("content", service.projectFacts(user(sessionId), spaceId)));
+    }
+
+    @DeleteMapping("/facts")
+    public Map<String, Object> clearFacts(@RequestParam String spaceId,
+                                          @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        service.clearProjectFacts(user(sessionId), spaceId);
+        return ok(Map.of("deleted", true));
+    }
+
     @GetMapping("/download")
     @com.checkba.service.mobile.CloudMeteredDownload
     public ResponseEntity<String> download(@RequestParam String spaceId, @RequestParam String path,

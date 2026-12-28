@@ -179,7 +179,7 @@ public class HttpTransferBillingClient implements TransferBillingClient {
                             : (json.hasNonNull("requiredCents") ? json.path("requiredCents").asInt() : null);
                     Long available = json.hasNonNull("availableCents") ? json.path("availableCents").asLong() : null;
                     throw new TransferBillingException(TransferBillingException.Kind.NO_CREDITS,
-                            LangText.of("账户余额不足，请前往官网充值后重试",
+                            com.checkba.service.account.TopUp.text("creditsUsedUp", "账户余额不足，请前往官网充值后重试",
                                     "Your balance is insufficient. Top up on the website and try again"),
                             required, available);
                 }

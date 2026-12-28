@@ -18,7 +18,7 @@
             @tap.stop="moreMenuOpen = !moreMenuOpen"
             @keydown.enter.stop="moreMenuOpen = !moreMenuOpen"
           >⋯</view>
-          <view v-if="moreMenuOpen" class="vault-more-menu" role="menu" @tap.stop>
+          <view v-if="moreMenuOpen" class="vault-more-menu awd-float" role="menu" @tap.stop>
             <component :is="'button'" type="button" role="menuitem" class="vault-more-item" @click="openStarterTemplates">{{ $t('vault.addStarterTemplates') }}</component>
             <component :is="'button'" type="button" role="menuitem" class="vault-more-item" @click="openImportFolderFromMenu">{{ $t('vault.importFolder') }}</component>
           </view>

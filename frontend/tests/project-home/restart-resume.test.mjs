@@ -11,18 +11,20 @@ const reconnect = stream.slice(stream.indexOf('reattachSSE: async')).split('// L
   .replace('reattachSSE: ', '').trim().replace(/,$/, '')
 const reattach = (connectSSE, isConnected) => new Function('connectSSE', 'isConnected', 'console', `return (${reconnect})`)(connectSSE, isConnected, { warn() {} })
 
-function fixture(connect = async () => true) {
+function fixture(connect = async () => true, answer = { resumed: true }) {
   const currentConversationId = { value: 'original' }
   const activeDocChip = { value: { id: 99 } }
   const props = { projectId: 42 }
   let generation = 1
   const calls = []
+  const dialogs = []
   const pending = [{ conversationId: 'original', projectId: 42, activeFileId: 99 }]
   const fn = new Function('currentConversationId', 'props', 'activeDocChip', 'getCloudAccountGeneration',
-    'getPendingAgentRestarts', 'reattachSSE', 'resumeAgentRestart', `${body}; return resumeAfterRestart`)(
+    'getPendingAgentRestarts', 'reattachSSE', 'resumeAgentRestart', 'uni', 't', `${body}; return resumeAfterRestart`)(
     currentConversationId, props, activeDocChip, () => generation,
-    async () => pending, connect, async payload => { calls.push(payload); return { resumed: true } })
-  return { fn, calls, pending, currentConversationId, activeDocChip, switchAccount() { generation++ } }
+    async () => pending, connect, async payload => { calls.push(payload); return answer },
+    { showModal: options => dialogs.push(options) }, key => key)
+  return { fn, calls, dialogs, pending, currentConversationId, activeDocChip, switchAccount() { generation++ } }
 }
 
 test('failed SSE connection does not consume a restart checkpoint', async () => {
@@ -59,4 +61,13 @@ test('targetless checkpoint remains targetless even when another tab is open', a
   f.pending[0].activeFileId = null
   assert.equal(await f.fn(null), true)
   assert.equal(f.calls[0].activeFileId, null)
+})
+
+test('a file kept from the AI since then: says so once and leaves no task to retry (dev-board#2801)', async () => {
+  const kept = fixture(undefined, { resumed: false, reason: 'ai_blocked' })
+  assert.equal(await kept.fn(99), true)
+  assert.deepEqual(kept.dialogs.map(d => d.content), ['chat.restartAiBlocked'])
+  const other = fixture(undefined, { resumed: false })
+  assert.equal(await other.fn(99), false)
+  assert.deepEqual(other.dialogs, [])
 })

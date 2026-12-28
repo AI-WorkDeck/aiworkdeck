@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "Bu davet AI WorkDeck hesapları içindir. Burada proje sohbetinde avukatlarınızla konuşabilirsiniz.",
+      "chatInviteCode": "Bu davet [[brand]] hesapları içindir. Burada proje sohbetinde avukatlarınızla konuşabilirsiniz.",
       "openChat": "Proje sohbetini aç",
       "joinFirst": "Önce avukatınızın gönderdiği erişim koduyla projeye girin, ardından proje sohbetini kullanın.",
       "title": "Proje sohbeti",
@@ -181,7 +181,7 @@ export default {
     "joining": "Katılıyor…",
     "caseLibrary": "Dava kitaplığı",
     "officialCaseLibrary": "Resmi dava kitaplığı",
-    "personalWorkspaceHint": "Katıldığınız projeler bu sekmede kalır. AI WorkDeck'in geri kalanını kullanmaya devam edebilirsiniz.",
+    "personalWorkspaceHint": "Katıldığınız projeler bu sekmede kalır. [[brand:gen]] geri kalanını kullanmaya devam edebilirsiniz.",
     "stepConnectTitle": "1. Erişim koduyla bağlanın",
     "stepConnectDesc": "Ana hesabınızı veya yerel dosyalarınızı değiştirmeden davet edilen projeye bağlanmak için avukatınızın kodunu kullanın.",
     "stepConnectDescPortal": "Hazırlamanız gereken belgelerin listesini görmek için avukatınızdan gelen erişim kodunu girin.",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "Kaynak kodu",
     "fallbackProject": "Davet edilen proje {id}",
     "fallbackFile": "Dosya",
-    "notificationTitle": "AI WorkDeck · Hukuki inceleme",
+    "notificationTitle": "[[brand]] · Hukuki inceleme",
     "reasonSeparator": ": ",
     "status": {
       "category": "Belge kategorisi",

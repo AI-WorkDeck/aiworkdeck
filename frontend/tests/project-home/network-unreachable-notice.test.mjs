@@ -11,6 +11,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { isAccountRequired, isCreditsRequired } from '../../src/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '../../src/utils/bqtBilling.js'
 import { toUserMessage } from '../../src/utils/userMessage.js'
@@ -110,6 +111,13 @@ test('断网标记 → 「网络连接异常」引导，而不是把英文主机
     'AI_NETWORK_UNREACHABLE 必须映射到专门的网络异常文案')
   assert.doesNotMatch(content, /executionInterrupted/,
     '不能退回到「执行中断: <英文原文>」——那正是本卡要消灭的观感')
+})
+
+test('没有给出回答（dev-board#2894）：换成专门的文案；本轮已改过东西时是另一句', () => {
+  const plain = renderError('Stream Error: AI_EMPTY_ANSWER: Stream ended without usable assistant content [AI_NOTICE:emptyAnswer]')
+  assert.equal(plain.trim(), 'agentStream.emptyAnswerNotice')
+  const changed = renderError('Stream Error: AI_EMPTY_ANSWER: Stream ended without usable assistant content [AI_NOTICE:emptyAnswerAfterChange]')
+  assert.equal(changed.trim(), 'agentStream.emptyAnswerAfterChangeNotice')
 })
 
 test('防空断言：没有标记的错误仍走通用「执行中断」，既有四条标记不被改坏', () => {

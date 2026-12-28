@@ -106,9 +106,9 @@ public class PluginBidLeadsController {
         GatewayException.Kind kind = e.getKind() == null ? GatewayException.Kind.UPSTREAM_FAILED : e.getKind();
         return switch (kind) {
             case NOT_CONNECTED, UNAUTHORIZED -> ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(error("NOT_CONNECTED", LangText.of(
-                            "连接 AI WorkDeck 账号后即可使用标讯服务。",
-                            "Connect your AI WorkDeck account to use bid-lead search.")));
+                    .body(error("NOT_CONNECTED", LangText.branded(
+                            "连接 [[brand]] 账号后即可使用标讯服务。",
+                            "Connect your [[brand]] account to use bid-lead search.")));
             case NO_CREDITS -> ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(error("NO_CREDITS", LangText.of(
                             "当前账号余额不足，充值后即可继续检索。",

@@ -188,4 +188,23 @@ class OpenRouterStaleConnectionRetryTest {
     void idleEvictionIsBelowUpstreamKeepAlive() {
         assertTrue(OpenRouterStreamingChatModel.IDLE_CONNECTION_EVICT_SECONDS < 75);
     }
+
+    @Test
+    @DisplayName("dev-board#2894: the retry with the same request id is free, so it happens even while the turn forbids paid re-sends")
+    void aDroppedConnectionIsStillResentWhenPaidResendsAreForbidden() throws Exception {
+        String base = startServer(1);
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        new OpenRouterStreamingChatModel("awdai_test_key", base, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20))
+                .generate(List.of(UserMessage.from("你好")), (List<dev.langchain4j.agent.tool.ToolSpecification>) null, new ReasoningStreamingHandler() {
+                    @Override public boolean mayResend() { return false; }
+                    @Override public void onNext(String token) { }
+                    @Override public void onComplete(Response<AiMessage> response) { done.countDown(); }
+                    @Override public void onError(Throwable t) { error.set(t); done.countDown(); }
+                });
+        assertTrue(done.await(20, TimeUnit.SECONDS), "no terminal callback");
+        assertNull(error.get(), () -> "the retry succeeded: " + error.get());
+        assertEquals(2, requestIds.size());
+        assertEquals(requestIds.get(0), requestIds.get(1), "same request id: never charged twice");
+    }
 }

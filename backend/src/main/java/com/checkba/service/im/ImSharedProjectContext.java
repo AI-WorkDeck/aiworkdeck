@@ -109,7 +109,8 @@ public class ImSharedProjectContext {
         }
         text.append(LangText.of("本轮按提问与文件名的相关性优先读取，最多3份、每份6000字。只有标注正文的材料已读取，不得从目录推断正文；本群并非每位成员都能读取的材料不在此列。\n",
                 "This turn prioritizes filenames relevant to the question, reading at most 3 files with 6000 characters each. Only materials with included text have been read; do not infer contents from the directory. Materials not readable by every member of this group are not included.\n"));
-        String material = text.length() <= MAX_CHARS ? text.toString() : text.substring(0, MAX_CHARS);
+        String named = ProjectFileAccessService.hideBlockedNames(projectId, text.toString(), files);
+        String material = named.length() <= MAX_CHARS ? named : named.substring(0, MAX_CHARS);
         Prepared prepared = new Prepared(projectId, List.copyOf(audience), List.copyOf(selected), material,
                 List.copyOf(readNames), Math.max(0, readable.size() - readNames.size()), sharedFilesOnly);
         recheck(prepared);
@@ -157,9 +158,9 @@ public class ImSharedProjectContext {
                 throw new IllegalArgumentException(LangText.of("项目材料权限已变化", "Project material access changed"));
         }
     }
-    /** Every reader may read the file and, with {@code sharedFilesOnly}, it is shared with clients and not one of the assistant's own. */
+    /** The AI and every reader may read the file and, with {@code sharedFilesOnly}, it is shared with clients and not one of the assistant's own. */
     private boolean usable(ProjectFile file, List<Long> audience, boolean sharedFilesOnly) {
-        return audience.stream().allMatch(user -> access.canRead(file, user))
+        return ProjectFileAccessService.canAiRead(file) && audience.stream().allMatch(user -> access.canRead(file, user))
                 && (!sharedFilesOnly || Boolean.TRUE.equals(file.getClientVisible()) && !AiAssistantFiles.contains(file, files));
     }
     private static String clip(String value, int limit) { return value == null ? "" : value.substring(0, Math.min(value.length(), limit)); }

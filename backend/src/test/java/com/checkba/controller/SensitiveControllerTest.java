@@ -35,7 +35,13 @@ class SensitiveControllerTest {
         when(storage.getStorageService()).thenReturn(local);
         when(local.load(anyString())).thenAnswer(call -> new FileSystemResource(dir.resolve(Path.of((String) call.getArgument(0)).getFileName())));
         when(local.exists(anyString())).thenAnswer(call -> Files.exists(dir.resolve(Path.of((String) call.getArgument(0)).getFileName())));
-
+        // dev-board#2801: restored output is created already marked as not for the AI
+        when(files.createAiBlockedFile(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+            ProjectFile made = files.createFile(call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3),
+                    call.getArgument(4), call.getArgument(5), call.getArgument(6), call.getArgument(7));
+            made.setAiBlocked(true);
+            return made;
+        });
     }
 
     @Test void previousCustomWordsPayloadRemainsSupported() throws Exception {

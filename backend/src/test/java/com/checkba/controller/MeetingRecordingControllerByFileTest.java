@@ -36,6 +36,7 @@ class MeetingRecordingControllerByFileTest {
     private MeetingRecordingService meetingService;
     private MeetingTranscriptionService transcriptionService;
     private ProjectMemberService projectMemberService;
+    private final com.checkba.service.ProjectFileAccessService fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
     private MeetingRecordingController controller;
 
     @BeforeEach
@@ -54,7 +55,7 @@ class MeetingRecordingControllerByFileTest {
             return Optional.of(file);
         });
         controller = new MeetingRecordingController(meetingService, transcriptionService, projectMemberService,
-                        files, mock(com.checkba.service.ProjectFileAccessService.class));
+                        files, fileAccess);
     }
 
     @Test
@@ -71,6 +72,26 @@ class MeetingRecordingControllerByFileTest {
         when(projectMemberService.getMemberUsers(1L)).thenReturn(java.util.List.of(member));
         when(meetingService.buildTodosKickoffPrompt(m, Map.of(7L, "Owner", 8L, "Member"))).thenReturn("prompt");
         org.junit.jupiter.api.Assertions.assertEquals("prompt", controller.todosPrompt(9L, "sess").get("prompt"));
+    }
+
+    /** dev-board#2801: these prompts carry the title and the speakers, and the AI could not read the transcript anyway. */
+    @Test
+    void noPromptForARecordingKeptFromTheAi() {
+        var m = new MeetingRecording();
+        m.setId(9L); m.setProjectId(1L); m.setAudioFileId(42L); m.setStatus(MeetingRecording.STATUS_TRANSCRIBED);
+        when(meetingService.get(9L)).thenReturn(m);
+        when(meetingService.getProjectId(9L)).thenReturn(1L);
+        when(projectMemberService.hasReadPermission(eq(1L), anyLong())).thenReturn(true);
+        when(projectMemberService.hasWritePermission(eq(1L), anyLong())).thenReturn(true);
+        when(fileAccess.canRead(org.mockito.ArgumentMatchers.any(), anyLong())).thenReturn(true);
+        when(fileAccess.transcriptRefusal(42L)).thenReturn("kept");
+        for (String format : new String[]{null, "interview"})
+            org.junit.jupiter.api.Assertions.assertEquals("kept",
+                    assertThrows(IllegalArgumentException.class, () -> controller.minutesPrompt(9L, format, "sess")).getMessage());
+        assertThrows(IllegalArgumentException.class, () -> controller.todosPrompt(9L, "sess"));
+        when(fileAccess.transcriptRefusal(42L)).thenReturn(null);
+        controller.minutesPrompt(9L, null, "sess");
+        verify(meetingService).buildMinutesKickoffPrompt(m);
     }
 
     @Test

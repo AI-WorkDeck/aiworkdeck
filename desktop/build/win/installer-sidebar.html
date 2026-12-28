@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Windows 安装器 Welcome/Finish 页左侧栏（MUI2 sidebar，164x314，24 位 BMP）。
-  改完这里跑 `node scripts/render-win-installer-art.mjs` 重新生成 installerSidebar.bmp
+  改完这里跑 `node scripts/render-installer-art.mjs` 重新生成
  （依赖维护者 Mac 上的 Google Chrome 与 ImageMagick，产物入库，CI 不需要这两样）。
   视觉与 macOS DMG 背景（build/dmg-background.html）同一套语言：品牌深绿带 + 电路走线 + 薄荷分隔线。
   注意：MUI 在高 DPI 下会整体拉伸位图，避免 1px 细节与小字号。
@@ -11,6 +11,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script src="brand-art.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 164px; height: 314px; overflow: hidden; }
@@ -18,9 +19,9 @@
   body {
     position: relative;
     background:
-      radial-gradient(210px 200px at -18% 112%, rgba(143, 168, 155, 0.30) 0%, rgba(143, 168, 155, 0) 66%),
-      radial-gradient(190px 150px at 118% -12%, rgba(143, 168, 155, 0.22) 0%, rgba(143, 168, 155, 0) 62%),
-      linear-gradient(168deg, #0B1F1C 0%, #163B35 52%, #1E4D45 100%);
+      radial-gradient(210px 200px at -18% 112%, rgba(var(--mint), 0.30) 0%, rgba(var(--mint), 0) 66%),
+      radial-gradient(190px 150px at 118% -12%, rgba(var(--mint), 0.22) 0%, rgba(var(--mint), 0) 62%),
+      linear-gradient(168deg, rgb(var(--text)) 0%, rgb(var(--accent-hover)) 52%, rgb(var(--accent)) 100%);
     font-family: -apple-system, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
@@ -40,7 +41,7 @@
     position: absolute; top: 150px; left: 42px;
     width: 80px; height: 2px;
     background: linear-gradient(90deg,
-      rgba(143,168,155,0) 0%, #8FA89B 30%, #E8EFEA 50%, #8FA89B 70%, rgba(143,168,155,0) 100%);
+      rgba(var(--mint), 0) 0%, rgb(var(--mint)) 30%, rgb(var(--surface-2)) 50%, rgb(var(--mint)) 70%, rgba(var(--mint), 0) 100%);
   }
   .tagline {
     position: absolute; top: 162px; left: 0; width: 100%;
@@ -48,7 +49,7 @@
     font-size: 11px; font-weight: 400; letter-spacing: 0.30em;
     /* 让居中视觉补偿字间距尾巴 */
     text-indent: 0.30em;
-    color: rgba(232, 239, 234, 0.80);
+    color: rgba(var(--surface-2), 0.80);
   }
 </style>
 </head>
@@ -59,14 +60,14 @@
     <path d="M-6 38 H26 L36 28 H78"/>
     <path d="M170 22 H128 L118 32 H86"/>
     <path d="M170 50 H140 L130 40 H104"/>
-    <g fill="rgba(232,239,234,0.45)" stroke="none">
+    <g fill="rgba(var(--surface-2), 0.45)" stroke="none">
       <circle cx="96" cy="24" r="2"/>
       <circle cx="78" cy="28" r="2"/>
       <circle cx="86" cy="32" r="2"/>
     </g>
   </svg>
 
-  <div class="wordmark">AI WorkDeck</div>
+  <div class="wordmark"></div>
   <div class="rule"></div>
   <div class="tagline">AI 原生工作台</div>
 
@@ -74,7 +75,7 @@
        stroke="rgba(255,255,255,0.13)" stroke-width="1" stroke-linecap="round">
     <path d="M-6 16 H52 L62 26 H108"/>
     <path d="M170 34 H120 L110 44 H62"/>
-    <g fill="rgba(232,239,234,0.38)" stroke="none">
+    <g fill="rgba(var(--surface-2), 0.38)" stroke="none">
       <circle cx="108" cy="26" r="2"/>
       <circle cx="62" cy="44" r="2"/>
     </g>

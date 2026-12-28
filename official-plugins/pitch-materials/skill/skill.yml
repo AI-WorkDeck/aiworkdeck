@@ -4,7 +4,7 @@ id: pitch-materials-workflow
 name: 案源与投标材料
 name_en: Bid leads and proposals
 version: 0.3.0
-author: AI WorkDeck
+author: "[[brand]]"
 license: AGPL-3.0-or-later
 description: 检索匹配本所执业领域的招投标标讯，归档招标公告、对照资格与评分要求，并按所里模板自动生成对外脱敏投标书或提案初稿，报价由插件计算。
 description_en: Find relevant tender bid leads, archive notices, check eligibility and scoring criteria against the firm library, and generate desensitized Word bids or PPT proposals with plugin-computed fee quotes.

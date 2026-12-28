@@ -252,9 +252,9 @@ public class FileController {
             cleanupAudioPreview(workDir);
             // JavaCV tryLoad 把 Loader 的 LinkageError 包在 IOException 内；不能按外层类型误报磁盘。
             if (hasNativeLinkageFailure(e)) {
-                return previewError(503, com.checkba.service.LangText.of(
-                        "内置音频组件未能加载。请重新安装 AI WorkDeck 后重试；也可先将录音导出为 M4A。",
-                        "The built-in audio component could not load. Reinstall AI WorkDeck and try again, or export the recording as M4A."));
+                return previewError(503, com.checkba.service.LangText.branded(
+                        "内置音频组件未能加载。请重新安装 [[brand]] 后重试；也可先将录音导出为 M4A。",
+                        "The built-in audio component could not load. Reinstall [[brand]] and try again, or export the recording as M4A."));
             }
             boolean codecFailure = e instanceof org.bytedeco.javacv.FrameGrabber.Exception
                     || e instanceof org.bytedeco.javacv.FrameRecorder.Exception;
@@ -673,7 +673,7 @@ public class FileController {
     public ResponseEntity<Map<String, Object>> getFileText(
             @PathVariable("fileId") Long fileId,
             @RequestParam(value = "token", required = false) String token,
-            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入用
+            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入、合同审阅找当事人用
             @RequestParam(value = "purpose", required = false) String purpose,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader) {
         try {
@@ -685,9 +685,10 @@ public class FileController {
                 return ResponseEntity.status(403).body(Map.of("code", -1, "message", com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE));
             }
 
+            // both go to plugin panels and AI features, so both refuse files kept from the AI (dev-board#2801)
             String text = "read".equals(purpose)
                     ? documentTextService.extractReadingText(fileOpt.get())
-                    : extractDocumentText(fileOpt.get());
+                    : documentTextService.extractText(fileOpt.get());
 
             return ResponseEntity.ok(Map.of("code", 0, "data", text));
         } catch (Exception e) {
@@ -796,6 +797,7 @@ public class FileController {
      * 使用 Apache Tika 提取文档文本内容（委托 DocumentTextService）
      */
     private String extractDocumentText(ProjectFile file) throws IOException, TikaException {
-        return documentTextService.extractText(file);
+        return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? documentTextService.extractText(file)
+                : documentTextService.extractTextForUser(file); // the comparison is for the user's own eyes
     }
 }

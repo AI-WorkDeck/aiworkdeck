@@ -25,6 +25,8 @@ public final class VaultReview {
     public static final String SOURCE = "awd-source";
     public static final String SOURCE_FILE = "awd-source-file";
     public static final String SOURCE_PROJECT = "awd-source-project";
+    /** Same for a file on every computer, unlike the two ids above (dev-board#2801). A note drawn from several files lists them, comma-separated. */
+    public static final String SOURCE_UID = "awd-source-uid";
     public static final String NAMES_REPLACED = "awd-names-replaced";
 
     public static final String CHECKED = "checked";

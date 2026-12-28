@@ -1,0 +1,182 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service;
+
+import com.checkba.model.entity.ProjectFile;
+import com.checkba.model.entity.RememberedAiMark;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.repository.RememberedAiMarkRepository;
+import com.checkba.storage.ProjectStorageResolver;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Files in a local folder are moved, renamed and edited by other programs, and a check of the folder then replaces
+ * rows. This keeps the mark "not for the AI" (dev-board#2801) on the file through that.
+ */
+@Component
+@RequiredArgsConstructor
+class LocalFolderAiMarks {
+    private final RememberedAiMarkRepository remembered;
+    private final ProjectFileRepository files;
+    private final ProjectStorageResolver storage;
+
+    /** The same place for a file system that ignores letter case; on others two such names share a mark, which is the safe side. */
+    private static String place(String path) {
+        return path == null ? "" : ProjectFileService.foldPath(ProjectFileAccessService.pathKey(path));
+    }
+
+    private static boolean live(ProjectFile file) {
+        return !Boolean.TRUE.equals(file.getIsDeleted()) && !Boolean.TRUE.equals(file.getIsFolder());
+    }
+
+    /** Before the rows of these files are forgotten. {@code byId}: every row of the project as it was. */
+    @Transactional
+    public void remember(Long projectId, Collection<ProjectFile> gone, Map<Long, ProjectFile> byId) {
+        Set<Long> goneIds = new HashSet<>();
+        Set<String> places = new HashSet<>();
+        for (ProjectFile f : gone) {
+            goneIds.add(f.getId());
+            places.add(place(f.getFilePath()));
+        }
+        // What was last known about a place replaces what was known before, also when it was "the AI may read it"
+        List<RememberedAiMark> outdated = remembered.findByProjectIdAndFileUidIsNull(projectId).stream()
+                .filter(m -> places.contains(place(m.getFilePath()))).toList();
+        remembered.deleteAllInBatch(outdated);
+        for (ProjectFile f : byId.values()) {
+            if (!live(f) || f.getFilePath() == null || ProjectFileAccessService.canAiRead(f)) continue;
+            if (!goneIds.contains(f.getId()) && !goneIds.contains(f.getAiRedactedFileId())) continue;
+            ProjectFile copy = byId.get(f.getAiRedactedFileId());
+            RememberedAiMark mark = new RememberedAiMark();
+            mark.setProjectId(projectId);
+            mark.setFilePath(f.getFilePath());
+            mark.setFileSize(f.getFileSize());
+            mark.setBlockedAt(f.getAiBlockedAt());
+            mark.setRedactedFileId(f.getAiRedactedFileId());
+            mark.setRedactedPath(copy == null ? null : copy.getFilePath());
+            remembered.save(mark);
+        }
+    }
+
+    public Check check(Long projectId, List<ProjectFile> rows, Map<Long, ProjectFile> vanished) {
+        return new Check(projectId, rows.stream().filter(f -> live(f) && !ProjectFileAccessService.canAiRead(f)).toList(), vanished);
+    }
+
+    /** One check of a folder. */
+    final class Check {
+        private final Long projectId;
+        private final List<ProjectFile> kept;
+        private final Map<Long, ProjectFile> vanished;
+        private final Map<String, RememberedAiMark> marks = new HashMap<>();
+
+        private Check(Long projectId, List<ProjectFile> kept, Map<Long, ProjectFile> vanished) {
+            this.projectId = projectId;
+            this.kept = kept;
+            this.vanished = vanished;
+            for (RememberedAiMark mark : remembered.findByProjectIdAndFileUidIsNull(projectId)) marks.put(place(mark.getFilePath()), mark);
+        }
+
+        /** Called for files found on disk without a row, after renamed files have been recognised and before the rows are stored. */
+        void mark(ProjectFile found) {
+            RememberedAiMark mark = marks.get(place(found.getFilePath()));
+            if (mark != null) {
+                found.setAiBlocked(true);
+                found.setAiBlockedAt(mark.getBlockedAt());
+                found.setAiRedactedFileId(mark.getRedactedFileId());
+                return;
+            }
+            for (ProjectFile f : kept) {
+                // Only the letter case or the Unicode form of the name changed: the old row still finds the file
+                if (place(f.getFilePath()).equals(place(found.getFilePath())) && sameOnDisk(f, found)) {
+                    ProjectFileAccessService.inheritAiBlock(found, f);
+                    return;
+                }
+            }
+            String foundExt = LocalProjectService.extensionOf(found.getName());
+            Long foundSize = found.getFileSize();
+            boolean nonEmpty = foundSize != null && foundSize > 0;
+            for (ProjectFile f : vanished.values()) {
+                // Renamed (or moved) and edited at once, or moved and renamed unchanged: mark until a lawyer says otherwise
+                if (!ProjectFileAccessService.canAiRead(f)
+                        && Objects.equals(LocalProjectService.extensionOf(f.getName()), foundExt)
+                        && (Objects.equals(f.getParentId(), found.getParentId()) || found.getName().equals(f.getName())
+                                || nonEmpty && Objects.equals(f.getFileSize(), foundSize))) {
+                    ProjectFileAccessService.inheritAiBlock(found, f);
+                    found.setAiBlockGuessed(true);
+                    return;
+                }
+            }
+            if (nonEmpty) {
+                for (ProjectFile f : kept) {
+                    // Duplicated outside the app: same extension and non-zero size as a marked file still in place
+                    if (Objects.equals(LocalProjectService.extensionOf(f.getName()), foundExt)
+                            && Objects.equals(f.getFileSize(), foundSize)) {
+                        ProjectFileAccessService.inheritAiBlock(found, f);
+                        found.setAiBlockGuessed(true);
+                        return;
+                    }
+                }
+                for (RememberedAiMark rememberedMark : marks.values()) {
+                    // Moved away and brought back under another name: same extension and non-zero size
+                    if (Objects.equals(extensionOfPath(rememberedMark.getFilePath()), foundExt)
+                            && Objects.equals(rememberedMark.getFileSize(), foundSize)) {
+                        found.setAiBlocked(true);
+                        found.setAiBlockedAt(rememberedMark.getBlockedAt());
+                        found.setAiRedactedFileId(rememberedMark.getRedactedFileId());
+                        found.setAiBlockGuessed(true);
+                        return;
+                    }
+                }
+            }
+        }
+
+        private static String extensionOfPath(String filePath) {
+            if (filePath == null) return "";
+            int slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+            return LocalProjectService.extensionOf(slash >= 0 ? filePath.substring(slash + 1) : filePath);
+        }
+
+        private boolean sameOnDisk(ProjectFile a, ProjectFile b) {
+            try {
+                return Files.isSameFile(storage.resolve(a.getFilePath()), storage.resolve(b.getFilePath()));
+            } catch (IOException | RuntimeException gone) {
+                return false;
+            }
+        }
+
+        /** At the end: files that came back find each other again, and what has been given back is no longer remembered. */
+        void finish() {
+            if (marks.isEmpty()) return;
+            Map<String, ProjectFile> byPlace = new HashMap<>();
+            Set<Long> ids = new HashSet<>();
+            for (ProjectFile f : files.findByProjectId(projectId)) {
+                ids.add(f.getId());
+                if (live(f) && !vanished.containsKey(f.getId())) byPlace.put(place(f.getFilePath()), f);
+            }
+            for (RememberedAiMark mark : marks.values()) {
+                ProjectFile back = byPlace.get(place(mark.getFilePath()));
+                if (back == null) continue;
+                boolean copyMissing = mark.getRedactedPath() != null && !ids.contains(mark.getRedactedFileId())
+                        && Objects.equals(back.getAiRedactedFileId(), mark.getRedactedFileId());
+                if (copyMissing && !ProjectFileAccessService.canAiRead(back)) {
+                    ProjectFile copy = byPlace.get(place(mark.getRedactedPath()));
+                    if (copy == null) continue; // still away
+                    back.setAiRedactedFileId(copy.getId());
+                    ProjectFileAccessService.storeAiBlock(back, files);
+                }
+                remembered.delete(mark);
+            }
+        }
+    }
+}

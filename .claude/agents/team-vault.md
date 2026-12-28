@@ -121,6 +121,9 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 | 前端 | `components/vault/VaultStarterTemplatesModal.vue`、`vaultStarterTemplates.js`；入口在 `VaultWorkspace.vue` 侧栏 `⋯` 菜单及 `VaultHome.vue` 按钮；点击 `.docx` 经 `getVaultDiskPath` + `openLocalFilePath` 直接在内置 Word 编辑器（LOWA）打开 |
 | 校验脚本与测试 | `scripts/verify-vault-starter-templates.mjs`、`VaultStarterTemplatesServiceTest.java`、`frontend/tests/vault/vault-starter-templates-2563.test.mjs` |
 
+## 「不给 AI 看」的文件（dev-board#2801）
+设了标记的项目文件不能存入知识库，也不进首次引导（`VaultOnboardingService` 按 `VaultAiMarks.onDisk()` 跨全机项目跳过，写出的笔记与总目录补记 `awd-source-uid`）；存入的副本及可按 `awd-source-uid`/本机来源编号/内容哈希认出的旧副本，在 `vault_search`、`vault_read`、`contextBlock`、`VaultAskService`、`ClientAgentBuilderService`、`ImAgentService` 与 `VaultMemoryGateway` 全部过滤。设标记时经 `GET /api/vault/copies` 区分已一并拦住与认不出来源的笔记并弹窗给入口。
+
 ## 已知地雷
 
 - 本机在含空格的 worktree 路径里跑 `mvn test` 会挂（surefire fork）；拷到无空格目录跑，见 KB `awd-ci-and-pr-hygiene`。

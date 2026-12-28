@@ -462,11 +462,13 @@ test('包内容检查：拦截 .env、私钥、.agent/、.claude/、内部 docs/
     'aiworkdeck-quickstart-aaaaaaaaaaaa/frontend/.env.local.example',
     'aiworkdeck-quickstart-aaaaaaaaaaaa/frontend/.env.production.example',
     'aiworkdeck-quickstart-aaaaaaaaaaaa/backend/src/main/resources/license/trial-public-key.pem',
+    'aiworkdeck-quickstart-aaaaaaaaaaaa/brand/aiworkdeck/keys/registry-2026-12-23.pub.pem',
+    'aiworkdeck-quickstart-aaaaaaaaaaaa/brand/fixtures/acme/keys/trial.pub.pem',
     'aiworkdeck-quickstart-aaaaaaaaaaaa/scripts/quickstart/prebuilt-backend.manifest.json',
     'aiworkdeck-quickstart-aaaaaaaaaaaa/scripts/quickstart/source-commit.txt',
   ], {
     kind: 'source-tarball',
-    readContent: (entry) => (entry.endsWith('trial-public-key.pem')
+    readContent: (entry) => (entry.endsWith('.pem')
       ? Buffer.from('-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAtest\n-----END PUBLIC KEY-----\n')
       : null),
   })
@@ -486,14 +488,17 @@ test('包内容检查：拦截 .env、私钥、.agent/、.claude/、内部 docs/
     'pkg/docs/qa/report.md',
     'pkg/backend/src/main/resources/license/trial-public-key.pem',
     'pkg/unknown.pem',
+    'pkg/brand/aiworkdeck/keys/update.pub.pem',
+    'pkg/brand/aiworkdeck/keys/update.pem',
+    'pkg/brand/aiworkdeck/secret/x.pub.pem',
   ], {
     kind: 'source-tarball',
     readContent: (entry) => (entry.endsWith('.pem')
       ? Buffer.from('-----BEGIN PRIVATE KEY-----\nFAKE\n-----END PRIVATE KEY-----\n')
       : null),
   })
-  // 全部 13 个问题条目都应被拦截
-  assert.equal(new Set(poisoned.violations.map((v) => v.entry)).size, 13, JSON.stringify(poisoned.violations, null, 2))
+  // 全部 16 个问题条目都应被拦截（品牌目录下的 .pub.pem 若含私钥同样拦截；非 keys/ 目录或非 .pub.pem 不放行）
+  assert.equal(new Set(poisoned.violations.map((v) => v.entry)).size, 16, JSON.stringify(poisoned.violations, null, 2))
 })
 
 test('包内容检查：对真实 ZIP(JAR) 与 tar.gz 产物执行检查，拦截带私钥/敏感文件的伪造包', async (t) => {
@@ -509,18 +514,20 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
     z.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\\n')
     z.writestr('BOOT-INF/classes/application.yml', 'server:\\n  port: 9696\\n')
     z.writestr('BOOT-INF/classes/license/trial-public-key.pem', '-----BEGIN PUBLIC KEY-----\\nABC\\n-----END PUBLIC KEY-----\\n')
+    z.writestr('BOOT-INF/classes/brand/keys/update.pub.pem', '-----BEGIN PUBLIC KEY-----\\nABC\\n-----END PUBLIC KEY-----\\n')
 with zipfile.ZipFile(sys.argv[2], 'w') as z:
     z.writestr('BOOT-INF/classes/.env', 'SECRET=1\\n')
     z.writestr('BOOT-INF/classes/private.key', '-----BEGIN PRIVATE KEY-----\\n')
+    z.writestr('BOOT-INF/classes/brand/keys/registry.pub.pem', '-----BEGIN PRIVATE KEY-----\\nX\\n')
 `, cleanJar, dirtyJar])
 
   const cleanRes = auditJarFile(cleanJar)
   assert.equal(cleanRes.ok, true, JSON.stringify(cleanRes.violations))
-  assert.equal(cleanRes.entryCount, 3)
+  assert.equal(cleanRes.entryCount, 4)
 
   const dirtyRes = auditJarFile(dirtyJar)
   assert.equal(dirtyRes.ok, false)
-  assert.equal(dirtyRes.violations.length, 2)
+  assert.equal(dirtyRes.violations.length, 3)
 
   // 用 packSourceTarball 在临时 git 仓上实打一份源码包并过审
   const fakeRepo = path.join(work, 'repo')

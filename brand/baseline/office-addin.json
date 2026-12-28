@@ -1,0 +1,9 @@
+{
+ "_note": "Values of the default brand still written into source, per file. Only check-source.mjs --lower changes this file; delete it when it is empty.",
+ "files": {
+  "office-addin/assets/icon-16.png": 1,
+  "office-addin/assets/icon-32.png": 1,
+  "office-addin/assets/icon-64.png": 1,
+  "office-addin/assets/icon-80.png": 1
+ }
+}

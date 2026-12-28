@@ -13,6 +13,7 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 - 别处写「见 office-addin.md 某一节」而这里没有时，用小节名或卡号搜：`grep -rn "关键词" .claude/agents/ref/office-addin/`。标「（节选）」的是同一节拆开的一部分。
 - **新功能的说明写进对应的参考文件**，不写进本文件；新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制。
+- `brand.md`：产品名、加载项 id、地址、图标来自品牌目录 `brand/`。红线：文案写 `[[brand]]` 等令牌；`manifest.xml` 与 `wps/*.xml` 是模板，只用构建产物；`vite.config.js` 里品牌工具必须运行时载入；改动后用 `acme`、`onesite` 各构建一次并跑 `check-output.mjs`。
 - 改一个 `office_*` 原语要同时看：宿主那一份（`word-editing.md` / `excel.md` / `powerpoint.md`）、WPS 那一份（`wps-word.md` / `wps-et-wpp.md`）和 `tool-bridge.md`。
 
 **账户、隐私与界面**

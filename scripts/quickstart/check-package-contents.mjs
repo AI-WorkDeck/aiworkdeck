@@ -9,7 +9,8 @@
 //   1. .env*（仅放行 *.env.example）：真实 .env 含 API Key / 数据库口令 / 签名凭据。
 //   2. 私钥与密钥库（*.key/*.p8/*.p12/*.pfx/*.jks/*.keystore/*.pkcs12/*.kdbx/*.ovpn、SSH 私钥、
 //      .secrets/、secrets.json、credentials.json、aliyun-config.json、quickstart 运行时凭据文件）：绝不得进公开包。
-//   3. *.pem：仅放行白名单公钥 trial-public-key.pem，且校验其正文包含 BEGIN PUBLIC KEY 且不含 PRIVATE KEY。
+//   3. *.pem：仅放行白名单公钥 trial-public-key.pem 与品牌公钥目录下的 *.pub.pem（brand/<品牌>/keys/、
+//      brand/fixtures/<品牌>/keys/、jar 内 BOOT-INF/classes/brand/keys/），且校验其正文包含 BEGIN PUBLIC KEY 且不含 PRIVATE KEY。
 //   4. Agent / IDE / 会话与版本库元数据（.agent/、.claude/、.remember/、.cursor/、.codex/、.quickstart/、.git/）：
 //      含内部 Agent 规则与本地状态，不属于用户运行源码。
 //   5. 源码包内 docs/ 仅放行公开快速体验文档（docs/getting-started.md、docs/demo.md），
@@ -26,6 +27,13 @@ export const ALLOWED_PUBLIC_PEMS = new Set([
   'backend/src/main/resources/license/trial-public-key.pem',
   'BOOT-INF/classes/license/trial-public-key.pem',
 ])
+
+// 品牌公钥（brand/<品牌>/keys/*.pub.pem，换品牌构建复制进 jar 的 BOOT-INF/classes/brand/keys/）。
+export const BRAND_PUBLIC_PEM = /^(?:BOOT-INF\/classes\/brand|brand\/(?:fixtures\/)?[a-z0-9-]+)\/keys\/[A-Za-z0-9._-]+\.pub\.pem$/
+
+export function isAllowedPublicPem(rel) {
+  return ALLOWED_PUBLIC_PEMS.has(rel) || BRAND_PUBLIC_PEM.test(rel)
+}
 
 export const ALLOWED_TARBALL_DOCS = new Set([
   'docs/getting-started.md',
@@ -104,12 +112,12 @@ export function auditArchiveEntries(entries, { kind = 'jar', readContent = null 
       }
     }
     if (/\.pem$/i.test(rel)) {
-      if (!ALLOWED_PUBLIC_PEMS.has(rel)) {
+      if (!isAllowedPublicPem(rel)) {
         violations.push({
           entry: rawEntry,
           relative: rel,
           rule: 'unapproved-pem',
-          reason: 'only explicitly allowlisted public keys (trial-public-key.pem) may appear in packages',
+          reason: 'only allowlisted public keys (trial-public-key.pem, brand keys/*.pub.pem) may appear in packages',
         })
       } else if (typeof readContent === 'function') {
         const buf = readContent(rawEntry)

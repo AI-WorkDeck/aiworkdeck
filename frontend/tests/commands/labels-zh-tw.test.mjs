@@ -5,7 +5,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { labelOf } from '../../src/config/commands/index.js'
+import { COMMANDS, labelOf } from '../../src/config/commands/index.js'
+import { SUPPORTED_LOCALE_CODES } from '../../src/locales/registry.js'
 
 const dir = new URL('../../src/config/commands/', import.meta.url)
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'))
@@ -26,6 +27,18 @@ test('labelOf: zh-TW / zh-HK get Traditional, zh-CN gets Simplified, others Engl
   assert.equal(labelOf(item, 'zh-CN'), '全部项目')
   assert.equal(labelOf(item, 'ja-JP'), 'All Projects')
   assert.equal(labelOf({ label: { zh: '文件', en: 'File' } }, 'zh-TW'), '文件', 'falls back to zh when a zh-TW text is missing')
+})
+
+test('About has a text in every language (Windows draws the Help menu from this table)', () => {
+  const about = COMMANDS.find((c) => c.id === 'help.about')
+  const own = SUPPORTED_LOCALE_CODES.filter((l) => !l.startsWith('zh') && l !== 'en-US')
+  assert.equal(own.length, 17)
+  for (const l of own) {
+    assert.ok(about.label[l], l)
+    assert.equal(labelOf(about, l), about.label[l])
+  }
+  assert.equal(labelOf(about, 'zh-CN'), '关于')
+  assert.equal(labelOf(about, 'en-US'), 'About')
 })
 
 test('the zh-TW texts contain no common Simplified-only characters', () => {

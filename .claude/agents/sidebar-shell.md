@@ -12,6 +12,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 - 别处写「见 sidebar-shell.md 某一节」而这里没有时，用小节名、组件名或卡号搜：`grep -rn "关键词" .claude/agents/ref/sidebar-shell/`。标「（节选）」的是同一节拆开的一部分；正文里的「见下面某节」同样按名字搜。
 - **新功能的说明写进对应的参考文件**，不写进本文件；新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制；「页面路由」一节由 `check-navigation-contract.mjs` 读取，不要搬走或改标题。
+- `brand.md`：前端的产品名、logo、配色、卖什么都来自品牌目录 `brand/`。改文案、图标、配色、购买入口前先读。红线：前端源码不写产品名、我们的域名或品牌色（写 `[[brand]]` 等令牌）；面板不带产品名，改了面板用到的文案要 `npm run build:plugins`；改完看默认、`acme`、`onesite` 三个品牌。
 
 **外壳骨架**
 
@@ -32,6 +33,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 **左栏内容**
 
 - `explorer.md`：资源管理器内搜索、新建菜单、录音入口、发送、加入 AI 对话、隐藏系统文件夹、PDF 路由、右键转 PDF / 打印 / 移动 / 压缩、标签视图、图片快览。红线：扁平清单要连隐藏文件夹的子树一起剔除；浮层用独立 holder 接 `overlayState`，关闭与卸载都释放；PDF 必须在 `wpsFileId` 兜底之前排除；回收站不给这些右键动作；菜单项模板保持逐行写法。
+- `ai-blocked-files.md`：右键设标记与改回、文件名旁的标记、打开着的标签、脱敏后的那一问。红线：流程只在 `utils/aiAccess.js`；标签的 `aiBlocked` 随文件树刷新，编辑器命令据它拦。
 - `explorer-files.md`：`parent_id` 归一、回收站、彻底删除、大小写改名、`openLocalFile`、嵌套文件夹、原子存盘与分块上传。红线：`0`/`null` 归一只走 `ProjectFileService.resolveParentId`；回收站只收应用内亲手删的；彻底删除不碰被活着的同名行占用的物理路径；只差大小写的改名经 `StorageService.move`；上传 offset 不符回 409，不盲目追加。
 - `file-drag-drop.md`：`<view>` 上的 drag 事件、本机文件拖入（`import-local`）、无路径 File、拖进 AI 对话、文件拖出到其他应用、多选移动、磁盘变更刷新。红线：`dataTransfer` 必须经 `nativeDataTransfer(e)`；全局 `document.__checkbaDraggedFile` 消费后立刻置 null；file URL 文本不是读取授权；原生拖出先同步 `preventDefault()`，左键已抬起就不开原生会话，一定要有清理；不能移进选中文件夹自身或后代；新旧物理路径相同直接返回（否则会删掉文件自己）；本机拖入走 `import-local`，不回 HTTP 上传（同名会静默丢内容）；该接口只在 `security.local-mode=true` 开放。
 - `project-list.md`：目录入口统一、`ProjectListPane`、列表卡片字段、账户项目目录、打开位置、顶部名称原位编辑。红线：推断值绝不回写档案；列表不逐项目调 `getProfile`；「最近修改」读 `lastActivityAt`；本机项目只按 `localProjectId` 认、不按名称合并；`InviteMemberDialog` 与 `CloudAcceptDialog` 一起搬。
@@ -52,6 +54,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 **样式与平台**
 
 - `visual-style.md`：左栏标题与密度、`--awd-*` 令牌、`awd-*` 类名、跟手守卫、`rpx`、`<picker>` / `<switch>`、视觉层次。红线：左栏标题只由外壳出，面板只画分组头；样式用 `var(--awd-*)`，不写硬编码颜色；桌面端固定尺寸用 px、不用 `rpx`；`padding` 简写会吃掉让位；`.is-resizing` 那三件不能删。
+- `glass.md`：毛玻璃设置、窗口材质、浮层与遮罩、项目切换菜单的开口。红线：新增菜单、下拉、气泡加 `awd-float`，弹窗遮罩加 `awd-scrim`，组件里不自己写 `backdrop-filter: blur(数值)`；带模糊的浮层打开时不许淡入；窗口必须带着材质建，开关时窗口与页面的先后顺序不能反；数值只在品牌的 `theme.json`；文档、表格、表单、弹窗本体一律实底。
 - `uni-h5-traps.md`：内置元素的默认版式、`<form>` 不提交、`<view>` 事件被重建、`button` / `wheel` 丢字段。红线：`<view>` 回调里的 `button`、`altKey`、`currentTarget` 都不可信，键位用 `mouseButtonOf`，横滚用 `bindHorizontalWheel`；按钮写 `margin: 0`、`type="button"` 加 `@click`；`uni-form > span` 的 `display: contents` 不要删。
 - `dialogs.md`：`showDialog` / `showSheet`、接管方式、键位语义、字体令牌、toast。红线：接管 `uni.showModal` 只能用 `uni.addInterceptor`，不直接改写；宿主挂 body，不写进 `App.vue` 模板。
 

@@ -128,7 +128,7 @@
       }
       state.meta = json.data;
       if (state.meta && state.meta.title) {
-        document.title = state.meta.title + ' · AI WorkDeck';
+        document.title = state.meta.title + ' · [[brand]]';
       }
       if (state.meta && state.meta.requiresPasscode) {
         state.phase = 'passcode';

@@ -15,7 +15,7 @@
       <view class="user-sidebar">
         <!-- Logo Area -->
         <view class="sidebar-logo-area">
-            <image src="/static/logo_full_v2.png" class="sidebar-logo awd-brand-logo" mode="heightFix" />
+            <image :src="logo.src" class="sidebar-logo" :class="{ 'awd-brand-logo': logo.recolour }" mode="heightFix" />
         </view>
 
         <view class="user-card">
@@ -106,7 +106,7 @@
     </view>
 
     <!-- 新建项目文件夹：命名弹窗 -->
-    <view v-awd-modal="() => (namingVisible = false)" v-if="namingVisible" class="naming-mask" @tap.self="namingVisible = false">
+    <view v-awd-modal="() => (namingVisible = false)" v-if="namingVisible" class="naming-mask awd-scrim" @tap.self="namingVisible = false">
       <view class="naming-dialog">
         <text class="naming-title">{{ $t('account.createFolderDialogTitle') }}</text>
         <text class="naming-location">{{ $t('account.locationLabel', { path: namingParentDir }) }}</text>
@@ -129,6 +129,7 @@
 </template>
 
 <script>
+import { brandLogo } from '@/utils/brandLogo.js'
 import { errorText } from '@/utils/errorToast.js'
 import { createProject, getCurrentUser as fetchCurrentUser } from '@/services/api.js'
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
@@ -170,6 +171,9 @@ export default {
     uni.$off('awd:identity-updated', this._onUserChanged)
   },
   computed: {
+    logo() {
+      return brandLogo(this.$i18n.locale)
+    },
     isDesktop() {
       return !!(host.fs
         && host.fs.showOpenDialog)

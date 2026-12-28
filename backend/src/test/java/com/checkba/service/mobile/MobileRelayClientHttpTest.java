@@ -1432,6 +1432,7 @@ class MobileRelayClientHttpTest {
         var folder = addNode(null, "空目录", true);
         var file = addNode(null, "资料.pdf", false);
         file.setUid("79db0af1-8912-4b62-b659-58b7baabca17"); file.setFilePath("synthetic/doc.pdf");
+        file.setAiBlocked(true);
         addNode(null, "script.exe", false).setFilePath("synthetic/script.exe");
         when(storageService.load("synthetic/doc.pdf")).thenReturn(new ByteArrayResource(bytes));
         List<String> manifests = new CopyOnWriteArrayList<>();
@@ -1450,6 +1451,8 @@ class MobileRelayClientHttpTest {
         assertEquals(3, data.path("files").size());
         assertTrue(data.path("files").get(0).path("isFolder").asBoolean());
         assertEquals(folder.getId().toString(), data.path("files").get(0).path("id").asText());
+        assertFalse(data.path("files").get(0).has("aiBlocked"));
+        assertTrue(data.path("files").get(1).path("aiBlocked").asBoolean(), "kept from the AI, still backed up");
         verify(storageService, never()).load("synthetic/script.exe");
     }
 

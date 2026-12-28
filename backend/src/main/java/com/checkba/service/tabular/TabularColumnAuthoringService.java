@@ -366,7 +366,7 @@ public class TabularColumnAuthoringService {
         Map<String, Object> ai = extractionRunService.aiStatus(userId);
         if (!Boolean.TRUE.equals(ai.get("ready"))) {
             throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
-                    ? LangText.of("请先登录 AI WorkDeck 账户", "Sign in to your AI WorkDeck account first")
+                    ? LangText.branded("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
                     : "no_balance".equals(ai.get("reason"))
                     ? LangText.of("账户余额不足", "Your account balance is used up")
                     : LangText.of("AI 暂不可用", "AI is not available right now"));
@@ -419,6 +419,7 @@ public class TabularColumnAuthoringService {
         for (ProjectFile pf : projectFiles.findAllById(ids)) {
             if (pf == null || !projectId.equals(pf.getProjectId())) continue;
             if (Boolean.TRUE.equals(pf.getIsDeleted()) || pf.getDeletedAt() != null) continue;
+            if (!com.checkba.service.ProjectFileAccessService.canAiRead(pf)) continue; // the names go into the prompt (dev-board#2801)
             if (pf.getName() != null && !pf.getName().isBlank()) {
                 names.add(pf.getName().trim());
             }

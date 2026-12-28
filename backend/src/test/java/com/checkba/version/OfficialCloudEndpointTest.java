@@ -29,16 +29,9 @@ class OfficialCloudEndpointTest {
     /** 国际案件库尚未部署（dev-board#1659）：按站点判定没有，不派生一个不存在的主机。 */
     @Test
     void internationalSiteHasNoCaseLibraryWhileTheSwitchIsOff() {
-        assertFalse(OfficialCloudEndpoint.INTL_CASE_SERVER_LIVE);
+        assertFalse(com.checkba.brand.BrandConfig.get().isCaseLibraryOpen("intl"));
         assertNull(OfficialCloudEndpoint.resolve("", "https://www.workdeck.ai"));
         assertNull(OfficialCloudEndpoint.resolve(null, "https://workdeck.ai"));
-    }
-
-    @Test
-    void internationalAccountGetsItsOwnCaseLibraryOnceTheSwitchIsOn() {
-        assertEquals("https://case.workdeck.ai", OfficialCloudEndpoint.resolve("", "https://www.workdeck.ai", true));
-        assertEquals("https://case.workdeck.ai", OfficialCloudEndpoint.resolve(null, "https://workdeck.ai", true));
-        assertEquals("https://case.aiworkdeck.com", OfficialCloudEndpoint.resolve("", "https://www.aiworkdeck.com", true));
     }
 
     /** 域名是否「workdeck.ai 系」按主机判定，不能用 contains——那会把 workdeck.ai.evil.com 也算进去。 */
