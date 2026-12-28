@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -138,7 +137,7 @@ class VersionObjectCloneTest {
             Files.write(source, bytes(8, 310_000));
             return true;
         });
-        var object = store.putFile(7, video, InputStream.nullInputStream());
+        var object = store.putFile(7, video);
         assertEquals(LocalVersionObjectStore.fingerprint(new java.io.ByteArrayInputStream(first)), object);
         store.verify(7, object);
     }
@@ -148,8 +147,7 @@ class VersionObjectCloneTest {
         for (FileCloner cloner : List.of(FileCloner.SYSTEM, (FileCloner) (source, target) -> false)) {
             Files.write(video, first);
             store.setClonerForTest(cloner);
-            LocalVersionObjectStore.ObjectRef object;
-            try (InputStream in = Files.newInputStream(video)) { object = store.putFile(7, video, in); }
+            var object = store.putFile(7, video);
             assertEquals(cloner == FileCloner.SYSTEM && onApfs(), store.hasClones(7));
             try (var channel = Files.newByteChannel(video, StandardOpenOption.WRITE)) {
                 channel.write(java.nio.ByteBuffer.wrap(bytes(9, 300_000)));

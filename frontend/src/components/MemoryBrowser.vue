@@ -119,6 +119,8 @@ export default {
     // BrowserView 遮挡——它不是全屏浮层，本来就不挡任何东西。
     // 弹窗态保留给独立宿主；工作台聊天入口统一打开设置标签。
     inline: { type: Boolean, default: false },
+    // 「AI 记住的」已经一条条列在前一页，这里只放较长的笔记（dev-board#2816）
+    hideKept: { type: Boolean, default: false },
   },
   data() {
     return {
@@ -213,7 +215,11 @@ export default {
     },
     formatUpdated(value) {
       if (!value) return this.$t('chat.memoryUnknownTime')
-      try { return new Date(value).toLocaleString() } catch (e) { return String(value) }
+      try { return new Intl.DateTimeFormat(this.$i18n?.locale || 'zh-CN', { calendar: 'gregory', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) } catch (e) { return String(value) }
+    },
+    listed(data) {
+      const files = Array.isArray(data) ? data : []
+      return this.hideKept ? files.filter((file) => !file.path.startsWith('kept/')) : files
     },
     async loadSpaces() {
       const generation = ++this.viewGeneration
@@ -265,7 +271,7 @@ export default {
       try {
         const data = await getMemoryFiles(space.id)
         if (!this.isActiveRequest(space.id, generation)) return
-        this.files = Array.isArray(data) ? data : []
+        this.files = this.listed(data)
         const first = this.files.find((file) => file.path === 'remember.md') || this.files[0]
         if (first) await this.openFile(first.path, generation)
       } catch (e) {
@@ -336,7 +342,7 @@ export default {
       if (!spaceId) return
       const data = await getMemoryFiles(spaceId)
       if (!this.isActiveRequest(spaceId, generation)) return
-      this.files = Array.isArray(data) ? data : []
+      this.files = this.listed(data)
     },
     async saveCurrent() {
       if (!this.canWrite || this.saving) return

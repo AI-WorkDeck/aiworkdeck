@@ -120,4 +120,32 @@ class AgentStreamHandlerWeekdayTest {
         h.onComplete(Response.from(AiMessage.from(raw)));
         check(raw, raw);
     }
+
+    @Test
+    @DisplayName("记下的写法与星期同时要改：屏幕、快照与落库同一份；编辑器流只改写法；出错时两边压着的字都不丢")
+    void keptFormsAndWeekdaysTogether() {
+        com.checkba.service.ai.keep.KeptForms forms = com.checkba.service.ai.keep.KeptForms.of(
+                java.util.List.of("用“贵公司”，不用“贵司”"), java.util.List.of("写函"));
+        String raw = "请贵司在 2026年12月28日（周日）前答复贵司";
+        for (String end : new String[] {"complete", "error"}) {
+            screen.setLength(0);
+            snapshot.setLength(0);
+            editor.setLength(0);
+            java.util.concurrent.atomic.AtomicReference<AiMessage> done = new java.util.concurrent.atomic.AtomicReference<>();
+            AgentStreamHandler h = handler(sources());
+            h.setKeptForms(forms);
+            h.setOnComplete(r -> done.set(r.content()));
+            String sent = end.equals("complete") ? raw : raw.substring(0, raw.length() - 1);
+            for (char c : sent.toCharArray()) h.onNext(String.valueOf(c));
+            if (end.equals("complete")) {
+                h.onComplete(Response.from(AiMessage.from(raw)));
+                check("请贵公司在 2026年12月28日（周一）前答复贵公司", "请贵公司在 2026年12月28日（周日）前答复贵公司");
+                assertEquals(screen.toString(), WeekdayFix.fix(done.get(), sources()).text());
+            } else {
+                h.onError(new java.io.IOException("closed"));
+                assertEquals("请贵公司在 2026年12月28日（周日）前答复贵", screen.toString());
+                assertEquals(screen.toString(), snapshot.toString());
+            }
+        }
+    }
 }
