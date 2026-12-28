@@ -59,6 +59,7 @@ public final class FileReadLedger {
         final Set<LegalSourceCheck.Doc> legal = java.util.concurrent.ConcurrentHashMap.newKeySet();
         final Map<Long, Set<LegalSourceCheck.Doc>> own = new java.util.concurrent.ConcurrentHashMap<>();
         final Set<Long> written = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        final java.util.concurrent.atomic.AtomicInteger legalUsed = new java.util.concurrent.atomic.AtomicInteger();
         /** 记满了：出处不全，这个对话以后不再提醒法条与利率。 */
         volatile boolean legalFull;
         final Set<Long> read = new LinkedHashSet<>();
@@ -189,35 +190,36 @@ public final class FileReadLedger {
         return book == null ? null : book.given;
     }
 
-    /** 不知道文件 ID：Office 窗格里打开着的、按路径或参考编号读写的。可能是助理写过的任何一份。 */
+    /** Office 窗格里打开着的那份：没有文件 ID。 */
     static final Long NO_ID = -1L;
-    /** 一个对话最多记这么多份材料的法条与利率。 */
-    static final int MAX_LEGAL = 2_000;
+    /** 一个对话的法条与利率账最多用这么多：一份材料算 {@link #DOC_COST} 加它记下的条数，助理写过的一个文件算 1。 */
+    static final int MAX_LEGAL = 50_000, DOC_COST = 25;
 
     private static Book bookOf(String conversationId) {
         Book book = BOOKS.get(conversationId);
         return book != null ? book : CHATS.computeIfAbsent(conversationId, k -> new Book());
     }
 
-    /** 给过模型的材料里的法条与利率（dev-board#2969）；file：出自哪份文件，不是文件为 null。助理自己写进这份文件的不算出处；ID 不明的，它写进任何一份的都不算。 */
+    /** 给过模型的材料里的法条与利率（dev-board#2969）；file：出自哪份文件，不是文件、说不出是哪份为 null。助理自己写进这份文件的不算出处，写进别的文件的不相干。 */
     static void noteLegal(String conversationId, Long file, LegalSourceCheck.Doc doc) {
         if (conversationId == null || doc == null || doc.empty()) return;
         Book book = bookOf(conversationId);
         if (file != null) {
             if (book.written.contains(file)) return;
-            doc = doc.without(NO_ID.equals(file) ? book.own.values().stream().flatMap(Set::stream).toList() : book.own.get(file));
+            doc = doc.without(book.own.get(file));
         }
-        keep(book, book.legal, doc);
+        if (!doc.empty() && !book.legal.contains(doc) && spend(book, DOC_COST + doc.size())) book.legal.add(doc);
     }
 
-    /** 记满了就整本不要：不能丢掉几份出处还接着说「没有出处」。 */
-    private static void keep(Book book, Set<LegalSourceCheck.Doc> into, LegalSourceCheck.Doc doc) {
-        if (book.legalFull || doc.empty()) return;
-        into.add(doc);
-        if (book.legal.size() + book.own.values().stream().mapToInt(Set::size).sum() < MAX_LEGAL) return;
+    /** 记满了就整本不要、以后也不再记：不能丢掉几份出处还接着说「没有出处」。 */
+    private static boolean spend(Book book, int cost) {
+        if (book.legalFull) return false;
+        if (book.legalUsed.addAndGet(cost) <= MAX_LEGAL) return true;
         book.legalFull = true;
         book.legal.clear();
         book.own.clear();
+        book.written.clear();
+        return false;
     }
 
     /** 查来的法条（dev-board#2969）：法律数据库查到的与打开过的官方网页记作出处，搜索摘要与别的网页不算。返回 false：这个工具不是查法律或看网页的。 */
@@ -253,15 +255,28 @@ public final class FileReadLedger {
 
     /** 这份文件整份是助理在本对话里写的。 */
     static void noteWritten(String conversationId, Long file) {
-        if (conversationId != null && file != null) bookOf(conversationId).written.add(file);
+        if (conversationId == null || file == null) return;
+        Book book = bookOf(conversationId);
+        if (!book.written.contains(file) && spend(book, 1)) book.written.add(file);
     }
 
-    /** 助理在本对话里写进 file 的字：fresh 写进去的；old 拿来定位的原文，除去它自己写过的，是文件里本来就有的。 */
+    /** 助理在本对话里动过字的文件。 */
+    static Set<Long> ownFiles(String conversationId) {
+        Book book = conversationId == null ? null : bookOf(conversationId);
+        if (book == null) return Set.of();
+        Set<Long> ids = new java.util.HashSet<>(book.written);
+        ids.addAll(book.own.keySet());
+        return ids;
+    }
+
+    /** 助理在本对话里写进 file（说不出是哪份为 null）的字：fresh 写进去的；old 拿来定位的原文，除去它自己写过的，是文件里本来就有的。 */
     static void noteOwnWriting(String conversationId, Long file, String fresh, String old) {
         if (conversationId == null) return;
         noteLegal(conversationId, file, LegalSourceCheck.collect(old, false));
         Book book = bookOf(conversationId);
-        keep(book, book.own.computeIfAbsent(file, k -> java.util.concurrent.ConcurrentHashMap.newKeySet()), LegalSourceCheck.collect(fresh, false));
+        LegalSourceCheck.Doc doc = LegalSourceCheck.collect(fresh, false);
+        if (file != null && !doc.empty() && spend(book, DOC_COST + doc.size()))
+            book.own.computeIfAbsent(file, k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(doc);
     }
 
     /** 这条会话的法条与利率账；没有账（应用重启过）或记满了返回 null。 */

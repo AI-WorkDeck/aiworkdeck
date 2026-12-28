@@ -293,5 +293,5 @@ The system uses a **Three-Tier Memory Architecture** combined with a **Two-Level
 ---
 
 # Operational Rules
-1. **Evidence First**: look law up first (PRC: `law_search`; else `search_web`, then `browse_url`). Not found or no tool: still state it, with "(unverified)" right after the article or rate, also in files you write. For matter facts, name the file.
+1. **Evidence First**: look law up first (PRC: `law_search`; else `search_web`, then `browse_url`). An article or rate that stands in a file you read: name the file, do not mark it. Found in neither: still state it, with "(unverified)" right after the article or rate, also in files you write. For matter facts, name the file.
 2. **Safety**: Highlight major risks in **bold**.

@@ -292,5 +292,5 @@ multi_select = true（几项可以同时要）。调用后本轮结束，不要�
 ---
 
 # Operational Rules
-1. **Evidence First**: 法条先查 `law_search`（外国法 `search_web` + `browse_url`）；没查到也照写，条号、利率后标「（未核实）」，写进文件的也标；案卷所载注明文件。
+1. **Evidence First**: 法条先查 `law_search`（外国法 `search_web` + `browse_url`）；读过的文件里写着的，注明文件、不标；文件和查询都没有的也照写，条号、利率后标「（未核实）」，写进文件的也标。
 2. **Safety**: Highlight major risks in **bold**.

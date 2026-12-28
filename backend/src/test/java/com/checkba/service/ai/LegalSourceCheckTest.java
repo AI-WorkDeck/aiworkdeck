@@ -188,9 +188,13 @@ class LegalSourceCheckTest {
         assertTrue(LegalSourceCheck.known(item, FileReadLedger.legal(conv), Map.of(9L, original)));
         assertFalse(LegalSourceCheck.known(item, FileReadLedger.legal(conv), Map.of(10L, original)));
         FileReadLedger.noteLegal(conv, FileReadLedger.NO_ID, original);
-        assertFalse(LegalSourceCheck.known(item, FileReadLedger.legal(conv), Map.of()), "read back without an id: may be its own file");
-        FileReadLedger.noteLegal(conv, 9L, original);
-        assertTrue(LegalSourceCheck.known(item, FileReadLedger.legal(conv), Map.of()));
+        assertTrue(LegalSourceCheck.known(item, FileReadLedger.legal(conv), Map.of()), "the document in the Office window is another file");
+        String window = conv + "-window";
+        FileReadLedger.noteOwnWriting(window, FileReadLedger.NO_ID, citation, null);
+        FileReadLedger.noteLegal(window, FileReadLedger.NO_ID, original);
+        assertFalse(LegalSourceCheck.known(item, FileReadLedger.legal(window), Map.of()), "its own words in the Office window");
+        FileReadLedger.noteLegal(window, null, original);
+        assertTrue(LegalSourceCheck.known(item, FileReadLedger.legal(window), Map.of()), "a file it did not write");
 
         String twice = conv + "-twice";
         FileReadLedger.noteOwnWriting(twice, 9L, "年利率24%", "原文");
@@ -203,12 +207,34 @@ class LegalSourceCheckTest {
     @DisplayName("一个对话记满了：整本不要，不再提醒，而不是丢掉几份出处")
     void aFullLedgerSaysNothing() {
         String conv = "review-2969-" + java.util.UUID.randomUUID();
-        for (int i = 1; i < FileReadLedger.MAX_LEGAL; i++) FileReadLedger.noteLegal(conv, null, LegalSourceCheck.collect("《民法典》第" + i + "条", false));
-        assertNotNull(FileReadLedger.legal(conv));
-        FileReadLedger.noteLegal(conv, null, LegalSourceCheck.collect("《民法典》第" + FileReadLedger.MAX_LEGAL + "条", false));
+        int cost = FileReadLedger.DOC_COST + LegalSourceCheck.collect("《民法典》第1条", false).size(), fit = FileReadLedger.MAX_LEGAL / cost;
+        for (int i = 1; i <= fit; i++) FileReadLedger.noteLegal(conv, null, LegalSourceCheck.collect("《民法典》第" + i + "条", false));
+        FileReadLedger.noteLegal(conv, null, LegalSourceCheck.collect("《民法典》第1条", false));
+        assertNotNull(FileReadLedger.legal(conv), "read twice, counted once");
+        FileReadLedger.noteLegal(conv, null, LegalSourceCheck.collect("《民法典》第" + (fit + 1) + "条", false));
         assertNull(FileReadLedger.legal(conv));
         FileReadLedger.noteLegal(conv, null, LegalSourceCheck.collect("《民法典》第1条", false));
         assertNull(FileReadLedger.legal(conv), "it stays silent");
+    }
+
+    @Test
+    @DisplayName("没有法条的写入不占地方；写过的文件、一份材料里的条数都算进同一个上限，满了不再记")
+    void emptyWritingFileIdsAndOneLargeFileShareTheLimit() {
+        String conv = "review-2969-" + java.util.UUID.randomUUID();
+        for (long id = 1; id <= 2_001; id++) FileReadLedger.noteOwnWriting(conv, id, "甲方", "");
+        assertEquals(Set.of(), FileReadLedger.ownFiles(conv));
+        for (long id = 1; id <= FileReadLedger.MAX_LEGAL; id++) FileReadLedger.noteWritten(conv, id);
+        FileReadLedger.noteWritten(conv, 1L);
+        assertNotNull(FileReadLedger.legal(conv), "the same file is counted once");
+        FileReadLedger.noteWritten(conv, FileReadLedger.MAX_LEGAL + 1L);
+        FileReadLedger.noteWritten(conv, 7L);
+        assertNull(FileReadLedger.legal(conv));
+        assertEquals(Set.of(), FileReadLedger.ownFiles(conv), "nothing is kept once it is full");
+
+        StringBuilder large = new StringBuilder();
+        for (int i = 1; i <= FileReadLedger.MAX_LEGAL; i++) large.append("利率0.").append(String.format("%06d", i)).append('\n');
+        FileReadLedger.noteLegal(conv + "-large", null, LegalSourceCheck.collect(large.toString(), false));
+        assertNull(FileReadLedger.legal(conv + "-large"));
     }
 
     @Test
@@ -228,14 +254,20 @@ class LegalSourceCheckTest {
     }
 
     @Test
-    @DisplayName("材料里写的是一段连续条文：中间的条文也算；太宽的、别的法律的不算")
+    @DisplayName("材料里写的是一段连续条文：中间的条文也算，再宽也算；别的法律的不算")
     void aSourceRangeIncludesItsMiddleArticle() {
         for (String range : List.of("《民法典》第584条至第586条", "《民法典》第584-586条", "《民法典》第五百八十四条到第五百八十六条", "Articles 584 to 586 of the Civil Code", "Civil Code, Articles 584-586")) {
             assertTrue(backed("《民法典》第585条", range), range);
             assertFalse(backed("《民法典》第587条", range), range);
         }
         assertFalse(backed("《民法典》第65条", "《公司法》第64条至第66条"));
-        assertFalse(backed("《民法典》第585条", "《民法典》第1条至第1260条"));
+        for (String wide : List.of("《民法典》第584条至第785条", "《民法典》第1条至第1260条", "Articles 584 to 785 of the Civil Code")) assertTrue(backed("《民法典》第585条", wide), wide);
+        assertFalse(backed("《民法典》第585条", "《民法典》第586条至第1260条"));
+        assertFalse(backed("《民法典》第65条", "《公司法》第1条至第266条"));
+        assertFalse(backed("《民法典》第65条", "《租赁合同》第1条至第300条。依照《民法典》处理。"));
+        var item = LegalSourceCheck.find("《民法典》第585条").get(0);
+        var file = LegalSourceCheck.collect("《民法典》第584条至第785条", false);
+        assertFalse(LegalSourceCheck.known(item, new LegalSourceCheck.Basis(List.of(), Map.of(9L, Set.of(file)), Set.of()), Map.of(9L, file)), "its own range");
     }
 
     @Test

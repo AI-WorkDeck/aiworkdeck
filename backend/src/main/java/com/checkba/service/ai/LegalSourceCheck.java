@@ -42,17 +42,18 @@ public final class LegalSourceCheck {
     }
 
     /**
-     * 一份材料里写着的。cites：「法名#条号」；laws / articles：提到过的法名与条号；authority：法律数据库的结果、官方法律网页、
+     * 一份材料里写着的。cites：「法名#条号」；laws / articles：提到过的法名与条号；ranges：连续条文，留着首尾、不展开；authority：法律数据库的结果、官方法律网页、
      * 法律全文——这些里法名与条号分开写也算。
      */
-    public record Doc(Set<String> cites, Set<String> laws, Set<String> articles, Set<BigDecimal> rates, Set<BigDecimal> lpr, boolean authority) {
+    public record Doc(Set<String> cites, Set<String> laws, Set<String> articles, Set<Range> ranges, Set<BigDecimal> rates, Set<BigDecimal> lpr, boolean authority) {
         /** 去掉助理自己写进这份文件的那几处；别处还带着法名写着的条号留下。 */
         Doc without(Collection<Doc> own) {
             if (own == null || own.isEmpty()) return this;
-            Doc left = new Doc(new HashSet<>(cites), laws, new HashSet<>(articles), new HashSet<>(rates), new HashSet<>(lpr), authority);
+            Doc left = new Doc(new HashSet<>(cites), laws, new HashSet<>(articles), new HashSet<>(ranges), new HashSet<>(rates), new HashSet<>(lpr), authority);
             for (Doc o : own) {
                 left.cites.removeAll(o.cites);
                 left.articles.removeAll(o.articles);
+                left.ranges.removeAll(o.ranges);
                 left.rates.removeAll(o.rates);
                 left.lpr.removeAll(o.lpr);
             }
@@ -61,7 +62,19 @@ public final class LegalSourceCheck {
         }
 
         public boolean empty() {
-            return articles.isEmpty() && rates.isEmpty() && lpr.isEmpty();
+            return articles.isEmpty() && ranges.isEmpty() && rates.isEmpty() && lpr.isEmpty();
+        }
+
+        int size() {
+            return cites.size() + laws.size() + articles.size() + ranges.size() + rates.size() + lpr.size();
+        }
+    }
+
+    /** 「第584条至第586条」；law 是归一后的法名，没写为 null。 */
+    record Range(String law, int from, int to) {
+        boolean covers(String article) {
+            int n = new BigDecimal(article).intValue();
+            return n >= from && n <= to;
         }
     }
 
@@ -241,6 +254,7 @@ public final class LegalSourceCheck {
     public static Doc collect(String text, boolean authority, BooleanSupplier stop) {
         Set<String> cites = new HashSet<>(), laws = new HashSet<>();
         Set<String> articles = new HashSet<>();
+        Set<Range> ranges = new HashSet<>();
         Set<BigDecimal> rates = new HashSet<>(), lpr = new HashSet<>();
         boolean full = authority;
         if (text != null && !text.isBlank()) {
@@ -253,6 +267,7 @@ public final class LegalSourceCheck {
                     articles.add(h.article);
                     if (h.law != null) cites.add(h.law + "#" + h.article);
                 }
+                ranges(t, ranges);
                 lawsNamed(t, laws);
                 rates(t).forEach(h -> rates.add(h.value));
                 Matcher m = UNMARKED_RATE.matcher(t);
@@ -263,7 +278,7 @@ public final class LegalSourceCheck {
             }
             full |= !articles.isEmpty() && isStatute(s);
         }
-        return new Doc(cites, laws, articles, rates, lpr, full);
+        return new Doc(cites, laws, articles, ranges, rates, lpr, full);
     }
 
     /** 材料里有没有：given 与 files（案件文件，按文件 ID）里任何一份写着就算；助理自己本对话里写的不算。 */
@@ -288,7 +303,7 @@ public final class LegalSourceCheck {
     /** 律师说的话：利率算出处；只有一大段贴进来的材料里的法条才算。 */
     public static Doc fromUser(String text) {
         Doc d = collect(text, false);
-        return text != null && text.length() > PASTED ? d : new Doc(Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
+        return text != null && text.length() > PASTED ? d : new Doc(Set.of(), Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
     }
 
     /** 法律数据库工具的结果；没查到、不可用时返回 null——那时回执里的条号只是把查询词又念了一遍。 */
@@ -447,19 +462,21 @@ public final class LegalSourceCheck {
         if (!strict) {
             Matcher m = EN_ANY_ARTICLE.matcher(s);
             while (m.find()) if (number(m) > 0) out.add(article(m.start(), m.end(), null, articleNumber(m)));
-            for (Pattern p : List.of(RANGE, EN_RANGE)) {
-                m = p.matcher(s);
-                while (m.find()) {
-                    int from = number(m), to = number(m.group("to"));
-                    if (from == 0 || to <= from || to - from > 200) continue;
-                    String named = p == EN_RANGE ? m.group("law") : null;
-                    if (named == null) named = lawBefore(s, m.start());
-                    String law = named == null || EN_NOT_A_LAW.matcher(named).find() ? null : norm(named);
-                    for (int n = from; n <= to; n++) out.add(article(m.start(), m.end(), law, String.valueOf(n)));
-                }
-            }
         }
         return out;
+    }
+
+    private static void ranges(String s, Set<Range> out) {
+        for (Pattern p : List.of(RANGE, EN_RANGE)) {
+            Matcher m = p.matcher(s);
+            while (m.find()) {
+                int from = number(m), to = number(m.group("to"));
+                if (from == 0 || to <= from) continue;
+                String named = p == EN_RANGE ? m.group("law") : null;
+                if (named == null) named = lawBefore(s, m.start());
+                out.add(new Range(named == null || EN_NOT_A_LAW.matcher(named).find() ? null : norm(named), from, to));
+            }
+        }
     }
 
     private static final Pattern TITLE_BEFORE = Pattern.compile("《([^《》\\n]{2,60})》[^。；;\\n《》]{0,40}$");
@@ -583,8 +600,9 @@ public final class LegalSourceCheck {
 
     private static boolean in(Item i, Doc d) {
         if (i.article() == null) return i.lpr() ? d.lpr().contains(i.value()) : d.rates().stream().anyMatch(r -> sameRate(i.value(), i.slack(), r));
-        if (!d.articles().contains(i.article())) return false;
-        if (i.law() == null) return true;
+        List<Range> around = d.ranges().stream().filter(r -> r.covers(i.article())).toList();
+        if (around.isEmpty() && !d.articles().contains(i.article())) return false;
+        if (i.law() == null || around.stream().anyMatch(r -> r.law() != null && sameLaw(i.law(), r.law()))) return true;
         String no = "#" + i.article();
         if (d.cites().stream().anyMatch(c -> c.endsWith(no) && sameLaw(i.law(), c.substring(0, c.length() - no.length())))) return true;
         return (d.authority() || new BigDecimal(i.article()).intValue() >= STATUTE_SIZED) && d.laws().stream().anyMatch(l -> sameLaw(i.law(), l));

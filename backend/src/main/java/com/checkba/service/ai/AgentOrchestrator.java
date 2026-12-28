@@ -143,6 +143,8 @@ public class AgentOrchestrator {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.checkba.service.assignment.MatterAmounts matterAmounts;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.storage.ProjectStorageResolver storagePaths;
 
     /** 这些只读工具的结果可能是算出来的、模型转述的或以前存下的记忆，里面的数不算出处（dev-board#2810）。 */
     private static final Set<String> NOT_A_SOURCE = Set.of("calculate", "run_python", "review_files", "dispatch_subtask",
@@ -173,14 +175,42 @@ public class AgentOrchestrator {
     }
 
     /** 读回来的材料里写着的法条与利率（dev-board#2969）：网页只认打开过的官方法律网页，搜索摘要不算；法律数据库没查到时不算。 */
-    private static void noteLegalSource(RunGuard guard, String conversationId, String toolName, String argsJson, Long fileId, String given) {
+    private void noteLegalSource(RunGuard guard, String conversationId, String toolName, String argsJson, Long fileId, String given) {
         if (FileReadLedger.noteLookup(conversationId, toolName, argsJson, given)) return;
-        FileReadLedger.noteLegal(conversationId, fileId != null ? fileId : openDocument(guard, toolName), LegalSourceCheck.collect(given, false));
+        FileReadLedger.noteLegal(conversationId, fileId != null ? fileId : fileWithoutId(guard, conversationId, toolName, argsJson), LegalSourceCheck.collect(given, false));
     }
 
-    /** 文件 ID 不在参数里：直接读写编辑器里那份文档的工具用打开着的那份，其余（按路径、按参考编号、Office 窗格）说不出是哪份。 */
-    private static Long openDocument(RunGuard guard, String toolName) {
-        return guard.activeFileId != null && toolName.matches("(?:doc|sheet|slide)_.*") ? guard.activeFileId : FileReadLedger.NO_ID;
+    /**
+     * 文件 ID 不在参数里时是哪一份：编辑器工具用打开着的那份，Office 窗格是 NO_ID，参考文档按编号，按路径读的看是不是助理动过的某一份。
+     * 说不出来返回 null：当作别的文件，它里面写着的算出处——宁可少提醒。
+     */
+    private Long fileWithoutId(RunGuard guard, String conversationId, String toolName, String argsJson) {
+        if (toolName.startsWith("office_")) return FileReadLedger.NO_ID;
+        if (toolName.matches("(?:doc|sheet|slide)_.*")) return guard.activeFileId != null ? guard.activeFileId : FileReadLedger.NO_ID;
+        if (toolName.startsWith("ref_")) {
+            String ref = argument(argsJson, "ref");
+            return ref == null ? null : -2L - (ref.strip().hashCode() & 0x7fffffffL);
+        }
+        String path = "read_file".equals(toolName) ? argument(argsJson, "filePath") : null;
+        if (path == null || storagePaths == null) return null;
+        for (Long id : FileReadLedger.ownFiles(conversationId)) try {
+            var file = id < 0 ? null : projectFileService.findFile(id).orElse(null);
+            if (file == null || file.getFilePath() == null || file.getProjectId() == null) continue;
+            var read = storagePaths.projectRoot(file.getProjectId()).resolve(path);
+            if (com.checkba.service.ProjectFileAccessService.real(read)
+                    .equals(com.checkba.service.ProjectFileAccessService.real(storagePaths.resolve(file.getFilePath())))) return id;
+        } catch (RuntimeException e) {
+            log.debug("[LegalSource] path of file {} not compared: {}", id, LogSafe.why(e));
+        }
+        return null;
+    }
+
+    private static String argument(String argsJson, String name) {
+        try {
+            return cn.hutool.json.JSONUtil.parseObj(argsJson).getStr(name);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** 往文件里写字的工具（dev-board#2969）；编辑器与 Office 窗格的写工具按前缀和 {@link ClientCapabilityService} 认。 */
@@ -194,7 +224,7 @@ public class AgentOrchestrator {
         try {
             var created = com.checkba.service.ai.tools.GeneratedFileLocation.createdIds(toolName, result.output());
             created.forEach(id -> FileReadLedger.noteWritten(conversationId, id));
-            Long file = !created.isEmpty() ? created.iterator().next() : textTarget != null ? textTarget : openDocument(guard, toolName);
+            Long file = !created.isEmpty() ? created.iterator().next() : textTarget != null ? textTarget : fileWithoutId(guard, conversationId, toolName, argsJson);
             var args = LegalSourceCheck.writeArgs(argsJson);
             FileReadLedger.noteOwnWriting(conversationId, file, args.fresh(), args.old());
             if (!args.fresh().isBlank()) guard.writtenTexts.add(args.fresh());

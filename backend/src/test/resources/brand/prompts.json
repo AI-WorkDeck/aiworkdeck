@@ -29,8 +29,8 @@
   "skill shareholder-meeting-verification" : "6dbb91a6c230208593be29e907df545dc08525d4fc93343c799a0c3e86be7926",
   "skill tencent-meeting" : "f76439030c332d387b5261d90d635bee1ddc72adb65ef6388cec395f624a6955",
   "skill text-to-speech" : "6c6be41b2617889f50532578e426eb73e69f5cfa56be327f51e38a3271819f08",
-  "system prompt en" : "9295a425c4237d0b29fd832e60e27923b89f896c2485acb175ab23fd1236f3a4",
-  "system prompt zh" : "71b345e7d07aedfb2cef5840792656748924b4c1d4ff8c3fb8260b4a6ada690d",
+  "system prompt en" : "47afeac7b2d2939f5ea5ee1146e50cd224f53d5de298a702971983ccd95d05fb",
+  "system prompt zh" : "d4aea57e5ad5713455372e089d895f2876491c917d49371ef8f6fdce36262eeb",
   "tools DocumentEditTools" : "c761a7acf91437dbe7a55921964c318ff52722725cbc8b162c3ea36f22c5e323",
   "tools PdfTools" : "c8a819d3f2d13e4c4c1fa65458344be55ca4fdf27b6c68208db356a61e8e25fd",
   "tools ReferenceTools" : "f936aebd3d8c771fbba4d60305bac99322a5ca11018d69f64b5155abacece5fa"

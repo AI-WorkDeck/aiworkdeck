@@ -972,17 +972,51 @@ class AgentOrchestratorInboxTest {
         assertTrue(lawTurn("law-draft", "可以吗", matter, AiMessage.from("按《民法典》第585条可以。")).startsWith(LAW_ZH));
     }
 
-    /** 按路径读回来的文件不知道是哪一份：助理自己写过的字不因此变成出处。 */
+    /** 按路径读：读的是助理自己写的那份，不算出处；读的是别的文件，同一条法条照样有出处。 */
     @Test
-    void readingOwnDraftByPathDoesNotMakeItASource() {
+    void readingByPathKnowsWhichFileItIs() {
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        var own = new com.checkba.model.entity.ProjectFile();
+        own.setId(88L);
+        own.setProjectId(3L);
+        own.setFilePath("projects/3/函.docx");
+        when(files.findFile(88L)).thenReturn(Optional.of(own));
+        var root = java.nio.file.Path.of("/awd-none/projects/3");
+        orchestrator.storagePaths = mock(com.checkba.storage.ProjectStorageResolver.class);
+        when(orchestrator.storagePaths.projectRoot(3L)).thenReturn(root);
+        when(orchestrator.storagePaths.resolve("projects/3/函.docx")).thenReturn(root.resolve("函.docx"));
         when(tools.isReadOnlyTool(any())).thenAnswer(i -> !"write_docx".equals(i.getArgument(0)));
         when(tools.execute(any(), any(), any())).thenAnswer(i -> new ToolRegistry.ToolResult("write_docx".equals(i.getArgument(0))
                 ? "{\"status\":\"success\",\"db_id\":88}" : "依照《民法典》第五百八十五条", null, true));
         AiMessage write = AiMessage.from(List.of(ToolExecutionRequest.builder().id("w").name("write_docx")
                 .arguments("{\"fileName\":\"函.docx\",\"markdownContent\":\"依照《民法典》第五百八十五条\"}").build()));
-        AiMessage read = AiMessage.from(List.of(ToolExecutionRequest.builder().id("r").name("read_file").arguments("{\"filePath\":\"函.docx\"}").build()));
-        assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("law-own-by-path", "写一封函", matterSaying(88L, "依照《民法典》第五百八十五条"), write, read,
-                AiMessage.from("已写好，依据《民法典》第585条。")));
+        AiMessage done = AiMessage.from("已写好，依据《民法典》第585条。");
+        int round = 0;
+        for (String path : List.of("函.docx", "./函.docx", "来往/../函.docx", root + "/函.docx"))
+            assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("law-own-by-path-" + round++, "写一封函", matterSaying(88L, "依照《民法典》第五百八十五条"), write,
+                    readByPath(path), done), path);
+        for (String path : List.of("原始资料.txt", "来往/函.docx", root + "/来往/函.docx"))
+            assertEquals("", lawTurn("law-other-by-path-" + round++, "写一封函", matterWith(true), write, readByPath(path), done), path);
+    }
+
+    private static AiMessage readByPath(String path) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id("r").name("read_file").arguments("{\"filePath\":\"" + path + "\"}").build()));
+    }
+
+    /** 改过一份参考文档，不影响另一份参考文档里本来就有的引用。 */
+    @Test
+    void writingInOneReferenceDocumentLeavesTheOtherAsASource() {
+        when(tools.isReadOnlyTool(any())).thenAnswer(i -> !"ref_edit".equals(i.getArgument(0)));
+        when(tools.execute(any(), any(), any())).thenAnswer(i -> new ToolRegistry.ToolResult("依照《民法典》第五百八十五条", null, true));
+        AiMessage edit = AiMessage.from(List.of(ToolExecutionRequest.builder().id("e").name("ref_edit")
+                .arguments("{\"ref\":\"open:a\",\"command\":\"replace_text\",\"argsJson\":\"{\\\"findText\\\":\\\"甲\\\",\\\"replaceText\\\":\\\"《民法典》第585条\\\"}\"}").build()));
+        AiMessage done = AiMessage.from("已改好，依据《民法典》第585条。");
+        assertEquals("", lawTurn("law-ref-other", "改一下", matterWith(true), edit, readRef("open:b"), done));
+        assertTrue(lawTurn("law-ref-same", "改一下", matterWith(true), edit, readRef("open:a"), done).startsWith(LAW_ZH));
+    }
+
+    private static AiMessage readRef(String ref) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id("r").name("ref_read").arguments("{\"ref\":\"" + ref + "\"}").build()));
     }
 
     /** 金额与法条各查各的：一样没查完，另一样照说；只查还没有出处的那一样。 */

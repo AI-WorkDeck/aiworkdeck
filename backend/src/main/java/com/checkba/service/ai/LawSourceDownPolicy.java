@@ -165,12 +165,12 @@ final class LawSourceDownPolicy {
                 "[系统提示] 北大法宝法源本轮不可用，替代查询（search_web / browse_url）已用满 "
                         + MAX_WEB_LOOKUPS_AFTER_DOWN + " 次，本次 " + toolName + " 未执行。"
                         + "不要再查找法条原文：现在就根据已有资料和你的法律知识回答用户；凡没有从权威来源取得原文的条文内容，"
-                        + "逐条标注「未核实」，不得写成已核实或已核对。",
+                        + "逐条标注「未核实」（用户文件里写着的，注明文件即可，不标），不得写成已核实或已核对。",
                 "[System notice] The PKULaw legal source is unavailable for this run and the alternative lookup budget "
                         + "(search_web / browse_url, " + MAX_WEB_LOOKUPS_AFTER_DOWN + " calls) is used up; this "
                         + toolName + " call was not executed. Stop looking for statute text: answer the user now with "
                         + "what you have and your legal knowledge, mark every statute text not retrieved from an authoritative source as "
-                        + "\"unverified\", and never describe it as verified.");
+                        + "\"unverified\" (what stands in the user's files is not marked; name the file), and never describe it as verified.");
     }
 
     /** 替代查询额度已用完（编排器据此把网页工具本轮余下下线）。 */
@@ -215,13 +215,13 @@ final class LawSourceDownPolicy {
         return LangText.of(
                 "[系统提醒] 本轮北大法宝法源不可用，你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
                         + (claimsVerified ? "，还写了「已核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
-                        + "只用 <final> 补一段简短说明——列出没有从权威来源取得原文的条文并标注「未核实」，"
+                        + "只用 <final> 补一段简短说明——列出没有从权威来源取得原文的条文并标注「未核实」（用户文件里写着的，注明文件即可，不标），"
                         + "前文若有「已核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
                 "[System reminder] The PKULaw legal source was unavailable in this run and your answer cites specific "
                         + "statute articles without saying which texts were not verified against an authoritative source"
                         + (claimsVerified ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
                         + "and do not call tools: reply only with a short <final> note that lists the articles whose text "
-                        + "was not retrieved from an authoritative source and marks them \"unverified\", and explicitly "
+                        + "was not retrieved from an authoritative source and marks them \"unverified\" (what stands in the user's files is not marked; name the file), and explicitly "
                         + "correct any earlier claim of verification; for text actually taken from an authoritative "
                         + "source such as the national laws database, just name the source.");
     }
