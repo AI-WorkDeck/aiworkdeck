@@ -218,6 +218,30 @@ class ImClientPortalTest {
         assertReason(ImService.DENIED_GENERIC_CODE, () -> call(person.getId(), "self", Map.of()));
     }
 
+    /**
+     * dev-board#2967: removing one holder of a shared code closes the code to new sign-ins, but only that person hears
+     * their access was taken back. Everyone still in the project, the code's own identity included, keeps the
+     * shared-code answer, so their portal keeps the checklist and files.
+     */
+    @Test
+    void removingOneSharedCodeHolderTellsOnlyThemTheirAccessWasTakenBack() {
+        var issued = codes.issueClientCode(projectId, lawyer, null, false);
+        Long template = issued.clientUserId();
+        ProjectInvitation code = invitationRows.findByAccessCode(issued.code()).orElseThrow();
+        Long removed = codes.createClientUser(code, "合成甲").getId();
+        Long kept = codes.createClientUser(code, "合成乙").getId();
+
+        memberService.removeMember(projectId, removed, lawyer);
+
+        assertTrue(memberService.hasReadPermission(projectId, template));
+        assertTrue(memberService.hasReadPermission(projectId, kept));
+        for (Long retained : List.of(template, kept)) {
+            assertReason(ImService.DENIED_GENERIC_CODE, () -> call(retained, "projectGroup", Map.of("projectId", projectId)));
+            assertReason(ImService.DENIED_GENERIC_CODE, () -> call(retained, "self", Map.of()));
+        }
+        assertReason(ImService.DENIED_ACCESS_REVOKED, () -> call(removed, "projectGroup", Map.of("projectId", projectId)));
+    }
+
     @Test
     void earlierMessagesFollowTheLawyersChoiceOnTheCode() {
         String group = id(call(lawyer, "projectGroup", Map.of("projectId", projectId)));

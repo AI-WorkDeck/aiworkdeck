@@ -178,14 +178,17 @@ public class ClientInvitationService {
         }
 
         // 3. Standard Shared Code Logic (Generic)
-        // Check for new "CLIENT_GENERIC" type
-        Optional<ProjectInvitation> existingGeneric = earliest(projectId, "CLIENT_GENERIC");
+        // Reuse only a live shared code. A revoked one stays revoked (dev-board#2967): issuing again creates a new code
+        // with a new shared identity, so the people and sessions that held the old code get nothing back.
+        // Both kinds of shared code are locked in one pass, in id order, the order removal takes them in.
+        List<ProjectInvitation> sharedCodes = lockedSharedCodes(projectId);
+        Optional<ProjectInvitation> existingGeneric = earliest(sharedCodes, "CLIENT_GENERIC");
         if (existingGeneric.isPresent()) {
             return reissue(existingGeneric.get(), shareHistory);
         }
         
         // Check for legacy "CLIENT" type
-        Optional<ProjectInvitation> existingLegacy = earliest(projectId, "CLIENT");
+        Optional<ProjectInvitation> existingLegacy = earliest(sharedCodes, "CLIENT");
         if (existingLegacy.isPresent()) {
              return reissue(existingLegacy.get(), shareHistory);
         }
@@ -260,20 +263,21 @@ public class ClientInvitationService {
      * 同项目同类型的最早一行。并发签发能插出两行通用码，取「最早」保证之后每次都命中同一行，
      * 不会今天用 A 明天用 B。
      */
-    private Optional<ProjectInvitation> earliest(Long projectId, String type) {
-        return invitationRepository.findByProjectIdAndType(projectId, type).stream()
-                .min(java.util.Comparator.comparing(ProjectInvitation::getId,
-                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+    private static Optional<ProjectInvitation> earliest(List<ProjectInvitation> lockedRows, String type) {
+        // Locked (dev-board#2967): a code revoked while this waited is seen as revoked and skipped, never reissued.
+        return lockedRows.stream().filter(r -> type.equals(r.getType()) && r.getRevokedAt() == null).findFirst();
+    }
+
+    private List<ProjectInvitation> lockedSharedCodes(Long projectId) {
+        List<ProjectInvitation> rows = new java.util.ArrayList<>();
+        for (ProjectInvitation row : invitationRepository.lockByProjectIdAndTypeIn(projectId, List.of("CLIENT_GENERIC", "CLIENT"))) {
+            projectMemberService.lockInvitation(row.getId()).ifPresent(rows::add);
+        }
+        return rows;
     }
 
     private String ensureLongCode(ProjectInvitation invitation) {
-        // 复用的是同一行邀请：律师重新发起邀请就是明示要它再次生效，
-        // 否则曾被作废过的项目再邀请客户只会拿到一个不能用的码。
-        if (invitation.getRevokedAt() != null) {
-            invitation.setRevokedAt(null);
-            invitationRepository.save(invitation);
-        }
-        // 作废客户时成员行会被删掉，重新发码就得把它补回来，否则码能用但没有权限。
+        // Only live codes get here (earliest() skips revoked rows). Keep the shared identity a member of the project.
         ensureClientMember(invitation.getProjectId(), invitation.getRelatedUserId());
         String existingCode = invitation.getAccessCode();
         if (existingCode.length() < 10) {
@@ -296,11 +300,19 @@ public class ClientInvitationService {
      * （与「移出客户同时作废访问码」同一条纪律，这里作用在单个人身上）。
      */
     @Transactional
-    public User createClientUser(ProjectInvitation invitation, String displayName) {
-        Long projectId = invitation.getProjectId();
+    public User createClientUser(ProjectInvitation validated, String displayName) {
+        Long projectId = validated.getProjectId();
         projectMemberService.lockCloudMembership(projectId);
+        ProjectInvitation invitation = lockAndRecheck(validated);
+        // A named code belongs to one client (dev-board#2967): any name typed with it signs in as that client.
+        if ("CLIENT_NAMED".equals(invitation.getType())) {
+            User named = userRepository.findById(invitation.getRelatedUserId())
+                    .filter(u -> projectMemberRepository.findByProjectIdAndUserId(projectId, u.getId()).isPresent())
+                    .orElseThrow(() -> new IllegalArgumentException(LangText.of("访问码已失效", "This access code is no longer valid")));
+            return named;
+        }
         String name = displayName.trim();
-        String prefix = "client_inv" + invitation.getId() + "_";
+        String prefix = usernamePrefixOf(invitation.getId());
         String username = prefix + nameDigest(name);
 
         Optional<User> existing = userRepository.findByUsername(username);
@@ -335,6 +347,62 @@ public class ClientInvitationService {
         projectMemberRepository.save(member);
         
         return user;
+    }
+
+    /** A portal sign-in: who signed in and their new session. */
+    public record SignedIn(User user, String sessionId) {}
+
+    /**
+     * Signs a client in with a code {@link #validateCode} accepted (dev-board#2967). Under the code's row lock the
+     * code and the person's membership are checked again and the session is stored before the lock is released, so
+     * client access revocation takes effect immediately: a sign-in either finishes before a removal or revocation
+     * (whose session end then covers it) or sees it and is refused.
+     */
+    @Transactional
+    public SignedIn signIn(ProjectInvitation validated, String displayName) {
+        User user;
+        if (displayName != null && !displayName.trim().isEmpty()) {
+            user = createClientUser(validated, displayName);
+        } else {
+            Long projectId = validated.getProjectId();
+            projectMemberService.lockCloudMembership(projectId);
+            ProjectInvitation invitation = lockAndRecheck(validated);
+            user = userRepository.findById(invitation.getRelatedUserId())
+                    .filter(u -> projectMemberRepository.findByProjectIdAndUserId(projectId, u.getId()).isPresent())
+                    .orElseThrow(() -> new IllegalArgumentException(LangText.of("访问码已失效", "This access code is no longer valid")));
+        }
+        return new SignedIn(user, userSessionService.issue(user.getId()));
+    }
+
+    private ProjectInvitation lockAndRecheck(ProjectInvitation validated) {
+        ProjectInvitation current = projectMemberService.lockInvitation(validated.getId())
+                .orElseThrow(() -> new IllegalArgumentException(LangText.of("访问码无效", "Invalid access code")));
+        checkUsable(current);
+        return current;
+    }
+
+    /** The sign-in session is stored inside {@link #signIn}'s transaction. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private UserSessionService userSessionService;
+
+    /** Why a client's code no longer lets them in, for the refusal a portal shows. */
+    public enum InactiveCodeReason {
+        /** The lawyer took back this person's access. */
+        ACCESS_REVOKED,
+        /** The shared code is closed to new sign-ins, but this person keeps their place in the project. */
+        SHARED_CODE,
+        /** Expired, or no longer valid for another reason. */
+        CODE_INACTIVE
+    }
+
+    /** For a client with no {@link #activeInvitationFor active code}. */
+    @Transactional(readOnly = true)
+    public InactiveCodeReason inactiveCodeReason(User user) {
+        ProjectInvitation code = invitationsOf(user).stream().min(java.util.Comparator.comparing(ProjectInvitation::getId)).orElse(null);
+        if (code == null || code.getRevokedAt() == null) return InactiveCodeReason.CODE_INACTIVE;
+        boolean stillMember = projectMemberRepository.findByProjectIdAndUserId(code.getProjectId(), user.getId()).isPresent();
+        if (!stillMember) return InactiveCodeReason.ACCESS_REVOKED;
+        return "CLIENT_NAMED".equals(code.getType()) ? InactiveCodeReason.ACCESS_REVOKED : InactiveCodeReason.SHARED_CODE;
     }
 
     /** 称呼的短摘要：username 列有长度限制，且称呼里可能有任意字符。 */
@@ -394,18 +462,28 @@ public class ClientInvitationService {
     private List<ProjectInvitation> invitationsOf(User user) {
         if (user == null || user.getId() == null) return List.of();
         List<ProjectInvitation> candidates = new java.util.ArrayList<>(invitationRepository.findByRelatedUserId(user.getId()));
-        String username = user.getUsername();
-        if (candidates.isEmpty() && username != null && username.startsWith("client_inv")) {
-            int end = username.indexOf('_', "client_inv".length());
-            if (end > "client_inv".length()) {
-                try {
-                    invitationRepository.findById(Long.parseLong(username.substring("client_inv".length(), end))).ifPresent(candidates::add);
-                } catch (NumberFormatException ignored) {
-                    // 不是本服务签出的用户名：没有对应的码
-                }
-            }
+        if (candidates.isEmpty()) {
+            Long invitationId = invitationIdOfUsername(user.getUsername());
+            if (invitationId != null) invitationRepository.findById(invitationId).ifPresent(candidates::add);
         }
         return candidates;
+    }
+
+    /** Username prefix of the clients a shared code created from typed names: {@code client_inv{invitationId}_}. */
+    static String usernamePrefixOf(Long invitationId) {
+        return "client_inv" + invitationId + "_";
+    }
+
+    /** The code a {@code client_inv{invitationId}_…} user signed in with; null for any other username. */
+    static Long invitationIdOfUsername(String username) {
+        if (username == null || !username.startsWith("client_inv")) return null;
+        int end = username.indexOf('_', "client_inv".length());
+        if (end <= "client_inv".length()) return null;
+        try {
+            return Long.parseLong(username.substring("client_inv".length(), end));
+        } catch (NumberFormatException e) {
+            return null; // 不是本服务签出的用户名：没有对应的码
+        }
     }
 
     /** A project-chat invitation code typed where an access code belongs; the portal explains instead of "invalid" (B4). */
@@ -421,6 +499,12 @@ public class ClientInvitationService {
                                 "这是项目沟通的群聊邀请码，不能在客户门户使用。请登录 AI WorkDeck 应用，在「消息中心 → 对话 → 邀请码加入」中输入。",
                                 "This is a project chat invitation code, not a client portal access code. Sign in to the AI WorkDeck app and enter it under Message Center → Conversations → Join with invite code."))
                         : new IllegalArgumentException(LangText.of("访问码无效", "Invalid access code")));
+        checkUsable(invitation);
+        return invitation;
+    }
+
+    /** Revoked or expired codes let no one in; checked at validation and again under the lock at sign-in. */
+    private static void checkUsable(ProjectInvitation invitation) {
         // 已作废的码必须在这里挡住：过了这一关 createClientUser 会无条件把持码人
         // 重新加成 CLIENT 成员，被移出的客户就自己回到项目里了。
         if (invitation.getRevokedAt() != null) {
@@ -431,6 +515,5 @@ public class ClientInvitationService {
             throw new IllegalArgumentException(LangText.of(
                     "访问码已过期，请联系律师重新发送", "This access code has expired; please ask your lawyer for a new one"));
         }
-        return invitation;
     }
 }
