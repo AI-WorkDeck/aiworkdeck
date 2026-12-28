@@ -39,6 +39,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,6 +73,11 @@ import static org.mockito.Mockito.when;
  * {@code createFile} calls the real {@link CloudStorageQuotaService#requireProjectCapacity} (subscription quota on),
  * which is where the real {@code ProjectFileService} takes the quota owner's row. The assistant reply is a stand-in
  * that takes its requester's row where the real reply does. Runs on H2 (PostgreSQL mode) row locks only.
+ *
+ * <p>The file action also takes the project's owner rows before the project, the same order as project identity
+ * setup and as the storage quota's own write transaction (owner, then project). Two more races check that: identity
+ * setup when the billing owner and the owner are the same user, and a file action that writes nothing while a quota
+ * write transaction runs for a project whose billing owner is someone else.
  */
 @DataJpaTest(showSql = false)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -103,6 +110,7 @@ class ImProjectFilesLockOrderTest {
     @Autowired ProjectMemberRepository memberRows;
     @Autowired ImMemberRepository imMembers;
     @Autowired DataSource dataSource;
+    @Autowired PlatformTransactionManager transactions;
     @MockBean ProjectFileService files;
     @MockBean ProjectFileAccessService fileAccess;
     @MockBean ProjectCatalogService catalog;
@@ -162,8 +170,95 @@ class ImProjectFilesLockOrderTest {
     @AfterEach
     void releaseEverything() throws InterruptedException {
         release.countDown();
+        otherRelease.countDown();
         for (Thread t : started) t.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
         started.clear();
+        ReflectionTestUtils.setField(quota, "postpaidEnabled", false);
+    }
+
+    final CountDownLatch otherReached = new CountDownLatch(1), otherRelease = new CountDownLatch(1);
+
+    @Test
+    @DisplayName("计费人即所有者：一人正在建立项目标识，同事同时经插件关联项目群，两边都完成")
+    void aFileActionAndIdentitySetupBothFinishWhenTheBillingOwnerIsTheOwner() throws Exception {
+        projectId = project(owner);
+        member(colleague, "PARTICIPANT");
+        String group = openGroup(owner, colleague);
+        // Identity setup holds still after it has looked for the identity file, before writing it.
+        AtomicBoolean identityPaused = new AtomicBoolean();
+        when(files.findByRelativePath(any(), anyString())).thenAnswer(call -> {
+            if ("identity-setup".equals(Thread.currentThread().getName()) && identityPaused.compareAndSet(false, true)) {
+                otherReached.countDown();
+                if (!otherRelease.await(WAIT_SECONDS, TimeUnit.SECONDS)) throw new IllegalStateException("not released");
+            }
+            return java.util.Optional.empty();
+        });
+        AtomicReference<Object> identity = new AtomicReference<>(), linked = new AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Thread setup = thread("identity-setup", failure,
+                () -> identity.set(projectFiles.ensureIdentity(colleague, projectId, gateway.captureAccountScope())));
+        Thread fileAction;
+        try {
+            assertTrue(otherReached.await(WAIT_SECONDS, TimeUnit.SECONDS), "identity setup is under way");
+            fileAction = thread("file-binding", failure,
+                    () -> linked.set(projectFiles.execute(colleague, projectId, "binding", Map.of("conversationId", group))));
+            awaitUntil(() -> !blockedStatements().isEmpty(), "the file action waits on a lock held by identity setup");
+        } finally {
+            otherRelease.countDown();
+        }
+        joinAll(setup, fileAction);
+
+        assertNull(failure.get(), () -> String.valueOf(failure.get()));
+        assertNotNull(identity.get());
+        assertEquals(group, ((Map<?, ?>) linked.get()).get("conversationId"));
+    }
+
+    @Test
+    @DisplayName("计费人不是所有者、全局后付费开着：已关联的项目群再次关联（不写文件），同时所有者的配额写入事务进行，两边都完成")
+    void aFileActionThatWritesNothingAndAQuotaWriteBothFinishWhenTheBillingOwnerIsSomeoneElse() throws Exception {
+        Long payer = user("合成计费人", "synthetic-payer-" + UUID.randomUUID());
+        projectId = project(payer);
+        member(colleague, "PARTICIPANT");
+        member(payer, "PARTICIPANT");
+        String group = openGroup(owner, colleague);
+        // The owner has not accepted postpaid; with the global switch on the quota still locks owner, then project.
+        ReflectionTestUtils.setField(quota, "postpaidEnabled", true);
+        when(billing.cloudState(any())).thenReturn(Map.of());
+        // The binding already exists, so the file action reads it and writes nothing.
+        String projectUid = UUID.randomUUID().toString();
+        ProjectFile manifest = new ProjectFile(); manifest.setId(nextFileId.incrementAndGet()); manifest.setProjectId(projectId);
+        manifest.setName("会话关联.json"); manifest.setIsFolder(false); manifest.setFilePath("synthetic/manifest.json");
+        when(files.findByRelativePath(projectId, "项目沟通/" + group + "/会话关联.json")).thenReturn(java.util.Optional.of(manifest));
+        StorageService storage = storageFactory.getStorageService();
+        when(storage.load("synthetic/manifest.json")).thenAnswer(call -> new org.springframework.core.io.ByteArrayResource(
+                new ObjectMapper().writeValueAsBytes(Map.of("schemaVersion", 1, "projectUid", projectUid, "conversationId", group))));
+        AtomicReference<Object> linked = new AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        // A quota write transaction: the owner row, then (inside the real quota check) the project row.
+        Thread quotaWrite = thread("quota-write", failure, () -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            users.lockStorageOwner(owner).orElseThrow();
+            otherReached.countDown();
+            try {
+                if (!otherRelease.await(WAIT_SECONDS, TimeUnit.SECONDS)) throw new IllegalStateException("not released");
+            } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            quota.requireProjectCapacity(projectId, 0);
+        }));
+        Thread fileAction;
+        try {
+            assertTrue(otherReached.await(WAIT_SECONDS, TimeUnit.SECONDS), "the quota write holds the owner row");
+            fileAction = thread("file-binding", failure,
+                    () -> linked.set(projectFiles.execute(colleague, projectId, "binding", Map.of("conversationId", group))));
+            awaitUntil(() -> !blockedStatements().isEmpty(), "the file action waits on a lock held by the quota write");
+        } finally {
+            otherRelease.countDown();
+        }
+        joinAll(quotaWrite, fileAction);
+
+        assertNull(failure.get(), () -> String.valueOf(failure.get()));
+        assertEquals(projectUid, ((Map<?, ?>) linked.get()).get("projectUid"));
+        assertTrue(filesCreated.isEmpty(), "nothing was written");
     }
 
     @Test
