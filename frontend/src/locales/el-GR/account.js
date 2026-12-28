@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Δοκιμή δεν ξεκίνησε · {days} ημέρες / {calls} AI ενέργειες",
-  "trialActive": "Δοκιμή · απομένουν {days} ημέρες · απομένουν {calls} AI ενέργειες",
-  "trialExhaustedCalls": "Οι AI ενέργειες της δοκιμής εξαντλήθηκαν",
-  "trialExpiredDays": "Η δοκιμή έληξε",
-  "trialStale": "(εκτός σύνδεσης, υπόλοιπο σε αναμονή συγχρονισμού)",
-  "trialTerms": "Σύμφωνα με τη συμφωνία",
   "standardUserRole": "Τυπικός χρήστης",
   "backToProjectList": "Επιστροφή στα Έργα",
   "confirmBtn": "Επιβεβαίωση",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "Η εγγραφή ολοκληρώθηκε με επιτυχία",
   "registerFailedToast": "Η εγγραφή απέτυχε",
   "newOrOpenProjectTitle": "Δημιουργία ή άνοιγμα έργου",
-  "newProjectSubtitle": "Ένα έργο είναι απλώς ένας φάκελος στον υπολογιστή σας: τα αρχεία παραμένουν στη θέση τους και είναι πάντα ορατά στο Finder.",
+  "newProjectSubtitle": "Ένα έργο είναι απλώς ένας φάκελος στον υπολογιστή σας: τα αρχεία παραμένουν στη θέση τους και τα βλέπετε πάντα εκεί.",
   "openFolderTitle": "Άνοιγμα φακέλου…",
   "openFolderDesc": "Ανοίξτε έναν υπάρχοντα φάκελο στον υπολογιστή σας ως έργο — τα αρχεία του προστίθενται αυτόματα στο δέντρο αρχείων",
   "createFolderTitle": "Νέος φάκελος έργου…",

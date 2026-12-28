@@ -6,6 +6,7 @@
 // 跑法：LOWA_ENGINE_DIR=<引擎目录> node tests/lowa-e2e/edit-after-save.mjs
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 preflight()
 const DEBUG = `debug_open_dirty() { let m = null; try { m = !!xModel.isModified(); } catch (e) {} return { success: true, posts: MOD_POSTS, modified: m }; },`
@@ -20,7 +21,7 @@ const browser = await launchBrowser(await loadPuppeteer())
 try {
   const page = await openEditor(browser)
   const ex = (a, p = {}) => page.evaluate((a, p) => window.__loExecutor.executeCommand(a, { ...p, __agent: true }).then(x => ({ success: x.success, posts: x.posts, modified: x.modified, message: x.message })), a, p)
-  const E = new URL('../../../scripts/eval/fixtures/', import.meta.url).pathname
+  const E = fileURLToPath(new URL('../../../scripts/eval/fixtures/', import.meta.url))
   const docs = [
     ['case-report.pptx', ['slide_set_shape_text', { slideNumber: 4, shapeName: 'Title 1', text: '标题A' }], ['slide_format_text', { slideNumber: 4, shapeName: 'Title 1', color: '#FF0000' }]],
     ['case-ledger.xlsx', ['sheet_write_cells', { startCell: 'H1', rows: [['x']] }], ['sheet_format_cells', { range: 'A1', bold: true }]],

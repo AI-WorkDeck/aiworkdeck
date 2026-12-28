@@ -10,7 +10,6 @@ import com.checkba.service.account.AccountIdentitySync;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.account.AccountSwitchCleanup;
 import com.checkba.service.account.MachineAccountGuard;
-import com.checkba.service.account.SkuPurchaseException;
 import com.checkba.service.ai.PlatformAiChannel;
 import com.checkba.service.entitlement.EntitlementService;
 import com.checkba.service.LangText;
@@ -412,43 +411,6 @@ public class AccountController {
             entitlementService.refreshQuietly();
         }
         return ok(status);
-    }
-
-    /**
-     * 应用内可购的本地 SKU 白名单（dev-board#187）。只收这两个：
-     * 市场付费项（skill:/plugin:）仍走既有 MarketPurchaseGate 的购买链路，不从这里绕。
-     * 官网 SKU id 形如 {@code feature:<FeatureCatalog 常量>}。
-     */
-    private static final java.util.Set<String> PURCHASABLE_SKUS = java.util.Set.of(
-            "feature:clipboard.unlimited",
-            "feature:stage.unlimited");
-
-    /**
-     * 应用内购买本地 SKU：body {@code {skuId}}，转发官网 POST /api/account/purchase。
-     * 成功后<b>同步</b>刷新权益（与 GET /api/entitlements?refresh=true 同一条
-     * {@link EntitlementService#refreshQuietly()} 路），并作废余额缓存——
-     * 前端点完「解锁」立刻重查权益/余额，两者都必须是新值。
-     * 白名单外的 skuId 与官网 4xx 一律 code=1 业务信封，绝不 4xx/4010。
-     */
-    @PostMapping("/purchase-sku")
-    public Map<String, Object> purchaseSku(
-            @RequestBody(required = false) Map<String, String> body,
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireUser(sessionId);
-        String skuId = body == null ? null : body.get("skuId");
-        if (skuId == null || !PURCHASABLE_SKUS.contains(skuId)) {
-            // 文案不含「登录/未授权/请先」，不会被 api.js 误判成掉线
-            throw new IllegalArgumentException(LangText.of("无效商品：该功能不支持应用内购买", "Invalid item: this feature does not support in-app purchase"));
-        }
-        Map<String, Object> purchased = accountService.purchaseSku(skuId);
-        // 同步刷新：refreshQuietly 失败静默（权益下次陈旧刷新会兜住），不吞掉已成功的购买
-        entitlementService.refreshQuietly();
-        accountService.clearBalanceCache();
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("ok", true);
-        data.put("feature", purchased.get("feature"));
-        data.put("balanceCents", purchased.get("balanceCents"));
-        return ok(data);
     }
 
     // ==================== 个人档案与头像（spec 2026-09-10 §5） ====================
@@ -1051,7 +1013,7 @@ public class AccountController {
                 platform.put("usageUsd", quota.get("usageUsd"));
                 platform.put("remainingUsd", quota.get("remainingUsd"));
             } else {
-                platform.put("quotaMessage", LangText.of("用量暂时查不到，Credits 余额不受影响", "Usage details are temporarily unavailable; Credits balance is unaffected"));
+                platform.put("quotaMessage", LangText.of("用量暂时查不到，余额不受影响", "Usage details are temporarily unavailable; your balance is unaffected"));
                 platform.put("limitUsd", platformAiChannel.limitUsd());
             }
         } catch (AccountException e) {
@@ -1067,23 +1029,6 @@ public class AccountController {
         result.put("code", 0);
         result.put("data", data);
         return result;
-    }
-
-    /**
-     * SKU 购买失败：在通用信封之上多带机器可读的 {@code reason}
-     * （already_owned / insufficient_credits / invalid_sku）。「余额不足」时前端要
-     * 多摆一个「去充值」按钮，靠双语 message 子串判断必然漂，reason 才是判据。
-     * Spring 按异常类型就近匹配，本方法优先于下面的父类 handler。
-     */
-    @ExceptionHandler(SkuPurchaseException.class)
-    public ResponseEntity<Map<String, Object>> handleSkuPurchaseException(SkuPurchaseException e) {
-        log.warn("SKU 购买失败 [{}]: {}", e.getReason(), e.getMessage());
-        Map<String, Object> result = new HashMap<>();
-        result.put("code", 1);
-        result.put("kind", e.getKind().name());
-        result.put("reason", e.getReason());
-        result.put("message", e.getMessage());
-        return ResponseEntity.ok(result);
     }
 
     /**

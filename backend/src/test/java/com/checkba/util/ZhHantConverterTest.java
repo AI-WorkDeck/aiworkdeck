@@ -73,7 +73,7 @@ class ZhHantConverterTest {
     void commonUiSentencesLeaveNoSimplifiedCharacters() {
         List<String> samples = List.of(
                 // Q5: the OCR consent text in Settings, as seen half-converted on 2026-11-24
-                "云端识别会将这份文档的页面图片发送至阿里云 OCR；平台通道按识别页数消耗 Credits，自备服务按供应商规则计费。结果为识别内容，不保证保留原版布局。",
+                "云端识别会将这份文档的页面图片发送至阿里云 OCR；平台通道按识别页数从账户余额扣费，自备服务按供应商规则计费。结果为识别内容，不保证保留原版布局。",
                 "请稍后再试",
                 "这个项目还没有文件，请从左侧导入",
                 "点击这里查看详细说明",

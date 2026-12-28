@@ -24,7 +24,6 @@ function setup(overrides = {}, config = {}) {
     deleteClipboardItem: record('deleteClipboardItem'),
     clearClipboard: record('clearClipboard'),
     getApiBaseUrl: () => 'https://host.test', getSessionId: () => 'SECRET',
-    purchaseFeatureSku: record('purchaseFeatureSku'), refreshEntitlements: record('refreshEntitlements'),
     createTask: record('createTask'), updateTask: record('updateTask'), deleteTask: record('deleteTask'),
     t: key => key,
     uni: { $emit: (...args) => emitted.push(args), showToast: record('toast'), showModal: ({ success }) => success({ confirm: true }) },
@@ -138,33 +137,10 @@ test('abort, unmount, project change and permission removal during validation pr
     assert.equal(s.calls.length, 0)
   }
 })
-test('clipboard purchase requires host confirmation, fixed SKU, refreshes entitlements and supports cancel', async () => {
+test('clipboard has nothing to buy: the old purchase operation is refused and charges nothing', async () => {
   const s = setup()
-  assert.deepEqual(await s.request('clipboard', 'purchase', { skuId: 'forged' }), { purchased: true })
-  assert.deepEqual(s.calls[0], ['purchaseFeatureSku', 'feature:clipboard.unlimited'])
-  assert.equal(s.calls[1][0], 'refreshEntitlements')
-  assert.deepEqual(s.emitted.map(event => event[0]), ['awd:wallet-refresh', 'awd:entitlements-changed'])
-  const cancelled = setup({ uni: { showModal: ({ success }) => success({ confirm: false }) } })
-  assert.deepEqual(await cancelled.request('clipboard', 'purchase'), { cancelled: true })
-  assert.equal(cancelled.calls.length, 0)
-})
-test('aborted confirmation never purchases; duplicate purchase waits on one host prompt', async () => {
-  let confirm
-  const s = setup({ uni: { showModal: ({ success }) => { confirm = success } } })
-  const controller = new AbortController()
-  const pending = s.request('clipboard', 'purchase', {}, controller.signal)
-  await rejects(s.request('clipboard', 'purchase'), 'busy')
-  controller.abort(); confirm({ confirm: true })
-  await rejects(pending, 'cancelled')
+  await assert.rejects(s.request('clipboard', 'purchase'))
   assert.equal(s.calls.length, 0)
-})
-test('insufficient credits offers trusted account navigation; already owned refreshes', async () => {
-  const s = setup({ purchaseFeatureSku: async () => { throw Object.assign(new Error('balance'), { reason: 'insufficient_credits' }) } })
-  assert.deepEqual(await s.request('clipboard', 'purchase'), { purchased: false })
-  assert.deepEqual(s.calls, [['openAccount', undefined]])
-  const owned = setup({ purchaseFeatureSku: async () => { throw Object.assign(new Error('owned'), { reason: 'already_owned' }) } })
-  assert.deepEqual(await owned.request('clipboard', 'purchase'), { purchased: true })
-  assert.equal(owned.calls[0][0], 'refreshEntitlements')
 })
 
 test('older backend octet-stream raster images work; declared MIME cannot disguise non-image bytes', async () => {
@@ -267,7 +243,7 @@ test('clipboard capture state is read and set via clipboardCapture action', asyn
 function setupWithCapture(seen) {
   let paused = false
   const deps = { getApiBaseUrl: () => '', getSessionId: () => '', t: k => k, uni: { $emit() {} } }
-  const names = ['getTaskProjectOptions', 'getProjectTasks', 'getCalendarTasks', 'getCalendarSummary', 'getProjectFiles', 'getProjectMembers', 'getProjectFavorites', 'deleteFavorite', 'listClipboard', 'deleteClipboardItem', 'clearClipboard', 'purchaseFeatureSku', 'refreshEntitlements', 'createTask', 'updateTask', 'deleteTask', 'fetch']
+  const names = ['getTaskProjectOptions', 'getProjectTasks', 'getCalendarTasks', 'getCalendarSummary', 'getProjectFiles', 'getProjectMembers', 'getProjectFavorites', 'deleteFavorite', 'listClipboard', 'deleteClipboardItem', 'clearClipboard', 'createTask', 'updateTask', 'deleteTask', 'fetch']
   for (const n of names) deps[n] = async () => []
   const make = new Function(...Object.keys(deps), body)(...Object.values(deps))
   return make({ projectId: () => 7, permissions: () => ['clipboard'], isCurrent: () => true, listFiles: async () => [], openFile: async () => {},

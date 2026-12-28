@@ -47,3 +47,18 @@
   - **三条「已经指定了要开哪一条」的入口必须先把闸关掉**（`onLoad` 的 `query.conversationId`、`openConversationInPanel`、`resolveChatInterface`），否则两条路会同时调 `loadHistoryChat`。
   - 点「新对话」把 `currentConversationId` 置空，watcher 随即清除记录——刷新后再把旧会话拽回来是违背用户刚表达的意图。
 - **菜单「停止当前任务」（dev-board#779 K5）**：`ChatInterface.menuStop` 先 `await handleAbort()`（`isStreaming` 时）再逐个取消 `runningTasks`，返回「AI 轮次算 1 + 后台任务数」。**判据必须与菜单项的置灰判据 `menuState().aiRunning`（`isStreaming || runningTasks.length`）对齐**——此前只遍历 runningTasks，于是最常见的「只有 AI 在生成」点了循环零次、什么都不发生，而模型照样在跑、在改文档、在烧 token。停 AI 复用 `handleAbort`（输入区停止键的同一条路，附带提示；它现在 `return abort()` 以便被 await）。
+
+## 被跨境同意卡拦下的提问（dev-board#2750）
+
+- 发送前被拦不是发送失败：不弹提示、不回填输入框。那条提问记在 `ChatInterface.vue` 的 `blockedDraft`，点「同意」或「改用内地模型」后原样重发；服务端收下才清输入框与暂存草稿，且只清还是这一条的那份。
+- 用户没点就换对话或离开，字要还给他（`giveBackBlockedWords`、`unsentText`）；`sendQuickPrompt` 发的现成句子不还。
+- 卡片由重发换掉整条气泡来收，`RootBubble` 不许自己先把 `consentRequired` 置假：重发可能没开始。
+- 重发截断后到 `sendMessage` 之间**不能 await**：第一条提问会经过空状态，输入框被换掉，用户刚打的字就没了。
+- 回归：`tests/chat-presentation-ui/cross-border-consent.mjs`（真组件，不在 CI）、`tests/chat/consent-blocked-draft.test.mjs`。
+
+## 某一问的下落（dev-board#2750）
+
+- `utils/askedTurn.js` 从气泡里读「这一问」走到哪了：`gone / running / waiting / finished / failed`；`ChatInterface` 暴露 `lastAsked()`、`turnState(id)`。欢迎页示例（`pages/project-overview/firstTaskRunner.js`）按它判断示例有没有结果，同一段对话里问别的问题不算；示例那一问被回退或换了对话就结束等待。
+- 原样重发可能换新的 `clientRequestId`，要把 `askedAs` 传给 `sendMessage`，否则重发后就认不出是同一问。
+- `menu-state` 在最后一问变了时也会发。
+- 回归：`tests/chat/asked-turn.test.mjs`、`tests/project-home/first-task-runner.test.mjs`。

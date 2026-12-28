@@ -298,6 +298,9 @@ public class AiAgentController {
         }
         try {
             chatModelFactory.requireConsentForModel(userId, request.getModel());
+            // 用着自己的账户、点了「用官方 AI 这一次」：同意要在收下这条消息之前问，同意后原样重发就能接上
+            agentOrchestrator.requireOfficialImageConsent(request.getConversationId(), request.getProjectId(), userId,
+                    request.getMessage(), request.getAgentMode());
             chatModelFactory.ensurePaidAccess(userId);
         } catch (com.checkba.service.account.AccountException e) {
             // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）。
@@ -406,6 +409,8 @@ public class AiAgentController {
             // 但也不能像以前那样恒回 ok 让前端写「已发送停止指令」——那会把
             // 「停止根本没生效」这类真实失效一起掩盖掉（审计 D-10）。
             boolean cancelled = agentOrchestrator.setCancelled(conversationId);
+            // Also with no run active: a permit already handed to the PPT window must not outlive the stop
+            if (officialImagePermits != null) officialImagePermits.stopConversation(conversationId);
             return ResponseEntity.ok().body("{\"status\":\"ok\", \"cancelled\":" + cancelled
                     + ", \"message\":\"Cancellation requested\"}");
         } catch (Exception e) {
@@ -668,7 +673,46 @@ public class AiAgentController {
                     LangText.of("无权写入该项目", "You do not have write access to this project") + "\"}");
         }
 
-        chatModelFactory.ensurePaidAccess(userId);
+        final boolean authorizedOfficial;
+        boolean hasPermit = request.getOfficialPermit() != null && !request.getOfficialPermit().isBlank();
+        boolean ownWithoutImage = com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting);
+        if (hasPermit || ownWithoutImage) {
+            String currentProviderId = ownAiRouting == null ? "" : ownAiRouting.activeProviderId();
+            com.checkba.service.ai.own.OfficialImagePermits.Scope expected =
+                    com.checkba.service.ai.own.OfficialImagePermits.Scope.forDeck(
+                            userId,
+                            request.getProjectId(),
+                            request.getConversationId(),
+                            currentProviderId,
+                            request.getTopic(),
+                            request.getParentId(),
+                            request.getFileName(),
+                            request.getStyle(),
+                            request.getLanguage());
+            // Ask before the permit is taken: after "agree" the same request goes on with the same permit.
+            // Inside the official scope, because outside it the check looks at the user's own account and passes.
+            if (ownWithoutImage && officialImagePermits != null
+                    && officialImagePermits.holds(request.getOfficialPermit(), expected)) {
+                com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                        () -> chatModelFactory.requireImageConsent(userId));
+            }
+            boolean consumed = officialImagePermits != null
+                    && officialImagePermits.consume(request.getOfficialPermit(), expected);
+            if (!ownWithoutImage || !consumed) {
+                return ResponseEntity.status(409).body(java.util.Map.of(
+                        "status", "error",
+                        "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
+                        "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
+            }
+            // Inside the official scope: outside it the check looks at the user's own account and passes without checking
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
+            authorizedOfficial = true;
+        } else {
+            authorizedOfficial = false;
+        }
+
+        if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
 
         log.info("Received PPT Generation Request: topic={}, editable={}", LogSafe.chars(request.getTopic()), request.isExportEditable());
         
@@ -683,7 +727,7 @@ public class AiAgentController {
         java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
                 try {
-                    String outcome = pptxTools.performPptGenerationWithProgress(
+                    java.util.function.Supplier<String> task = () -> pptxTools.performPptGenerationWithProgress(
                         request.getTopic(),
                         request.getProjectId(),
                         request.getParentId(),
@@ -695,6 +739,9 @@ public class AiAgentController {
                         effectiveUserId,
                         request.isExportEditable()
                     );
+                    String outcome = authorizedOfficial
+                            ? com.checkba.service.ai.own.OfficialImagePermits.callAuthorizedOfficial(task)
+                            : task.get();
                     persistPptOutcome(request, effectiveUserId, outcome);
                     notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
                             outcome, false, null);
@@ -720,6 +767,12 @@ public class AiAgentController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.tools.PptxMissingPagesService pptxMissingPagesService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OfficialImagePermits officialImagePermits;
+
     /**
      * 只重新生成缺图的页（部分生成的演示文稿），再整份存回同一个文件。结果同样经 {@code ppt_generation_result} 推送。
      */
@@ -744,14 +797,72 @@ public class AiAgentController {
                     "找不到这份演示文稿的生成记录，没法只补缺的页；可以重新生成整份",
                     "This presentation's generation record was not found, so the missing slides cannot be redone alone; generate the whole deck again")));
         }
-        chatModelFactory.ensurePaidAccess(userId);
+
+        final boolean authorizedOfficial;
+        boolean hasPermit = request.getOfficialPermit() != null && !request.getOfficialPermit().isBlank();
+        boolean ownWithoutImage = com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting);
+        if (hasPermit || ownWithoutImage) {
+            String providerId = ownAiRouting == null ? "" : ownAiRouting.activeProviderId();
+            com.checkba.service.ai.own.OfficialImagePermits.Scope retryScope =
+                    com.checkba.service.ai.own.OfficialImagePermits.Scope.forRetry(
+                            userId,
+                            request.getProjectId(),
+                            request.getConversationId(),
+                            providerId,
+                            request.getFileId(),
+                            request.isExportEditable(),
+                            request.getLanguage());
+            if (!hasPermit) {
+                if (officialImagePermits == null) {
+                    return ResponseEntity.status(409).body(java.util.Map.of(
+                            "status", "error",
+                            "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
+                            "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
+                }
+                String issuedPermit = officialImagePermits.issue(retryScope);
+                java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+                body.put("status", "error");
+                body.put("reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_IMAGE_REQUIRED);
+                body.put("officialPermit", issuedPermit);
+                body.put("provider", providerId);
+                body.put("message", com.checkba.service.ai.own.OfficialImageConfirmation.retryImageRequiredMessage(providerId));
+                return ResponseEntity.status(409).body(body);
+            }
+            // Ask before the permit is taken: after "agree" the same request goes on with the same permit.
+            // Inside the official scope, because outside it the check looks at the user's own account and passes.
+            if (ownWithoutImage && officialImagePermits != null
+                    && officialImagePermits.holds(request.getOfficialPermit(), retryScope)) {
+                com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                        () -> chatModelFactory.requireImageConsent(userId));
+            }
+            boolean consumed = officialImagePermits != null
+                    && officialImagePermits.consume(request.getOfficialPermit(), retryScope);
+            if (!ownWithoutImage || !consumed) {
+                return ResponseEntity.status(409).body(java.util.Map.of(
+                        "status", "error",
+                        "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
+                        "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
+            }
+            // Inside the official scope: outside it the check looks at the user's own account and passes without checking
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
+            authorizedOfficial = true;
+        } else {
+            authorizedOfficial = false;
+        }
+
+        if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
         final Long effectiveUserId = userId;
         final String uiLanguage = com.checkba.service.AppLanguageScope.current();
         java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
                 try {
-                    String outcome = pptxMissingPagesService.retry(request.getProjectId(), request.getFileId(),
+                    java.util.function.Supplier<String> retryTask = () -> pptxMissingPagesService.retry(
+                            request.getProjectId(), request.getFileId(),
                             request.getConversationId(), effectiveUserId, request.isExportEditable(), request.getLanguage());
+                    String outcome = authorizedOfficial
+                            ? com.checkba.service.ai.own.OfficialImagePermits.callAuthorizedOfficial(retryTask)
+                            : retryTask.get();
                     persistPptRetryOutcome(request, effectiveUserId, outcome);
                     notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
                             outcome, true, null);
@@ -890,6 +1001,7 @@ public class AiAgentController {
         private Long fileId;
         private boolean exportEditable;
         private String language;
+        private String officialPermit;
     }
 
     @Data
@@ -903,6 +1015,7 @@ public class AiAgentController {
         private String modelId;
         private String conversationId;
         private boolean exportEditable;
+        private String officialPermit;
     }
 
     /**

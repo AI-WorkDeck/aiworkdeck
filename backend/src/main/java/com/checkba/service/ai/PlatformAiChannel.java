@@ -232,15 +232,15 @@ public class PlatformAiChannel {
         if (perUserApplies(userId)) {
             return perUser.resolve(userId).orElseThrow(() -> new AccountException(
                     AccountException.Kind.CONFLICT,
-                    LangText.of("本账号的「AI WorkDeck 云端」额度尚未就绪，断开账户后重新连接即可刷新额度",
-                            "This account's \"AI WorkDeck Cloud\" Credits are not ready yet; disconnect your account and connect it again to refresh them")));
+                    LangText.of("本账号的「AI WorkDeck 云端」尚未就绪，断开账户后重新连接即可",
+                            "This account's \"AI WorkDeck Cloud\" is not ready yet; disconnect your account and connect it again")));
         }
         if (strictMultiTenant()) {
             // 多租户实例上回落机器级 key = 拿别人的额度花钱，宁可报错
             if (userId == null) {
                 throw new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.of("本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定额度归属",
-                                "This AI call did not carry a user identity; \"AI WorkDeck Cloud\" cannot determine whose Credits to use"));
+                        LangText.of("本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定由谁的余额支付",
+                                "This AI call did not carry a user identity; \"AI WorkDeck Cloud\" cannot determine whose balance to use"));
             }
             throw new AccountException(AccountException.Kind.CONFLICT,
                     LangText.of("本账号尚未连接 AI WorkDeck 账户，暂不能使用「AI WorkDeck 云端」通道；连接 AI WorkDeck 账户后即可使用",

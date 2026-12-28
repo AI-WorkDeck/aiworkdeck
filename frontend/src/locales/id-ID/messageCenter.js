@@ -3,7 +3,7 @@
 
 export default {
   "historicalDiscussion": "Diskusi sebelumnya",
-  "cloudClient": "Anda dapat membaca balasan asisten yang dibagikan. Anggota internal proyek meminta balasan menggunakan kredit AI platform.",
+  "cloudClient": "Anda dapat membaca balasan asisten yang dibagikan. Anggota internal proyek meminta balasan menggunakan AI platform (ditagih sesuai pemakaian).",
   "assistantShared": "Grup asisten cloud · Terlihat oleh anggota grup",
   "assistantPrivate": "Obrolan asisten cloud · Hanya Anda yang dapat melihat ini",
   "chatType": "Jenis percakapan",
@@ -68,9 +68,9 @@ export default {
   "replyFailed": "Asisten belum menyelesaikan balasan ini.",
   "retryReply": "Coba ulang balasan asisten",
   "message": "Pesan ini",
-  "cloudGroup": "Menggunakan kredit AI platform dan materi yang dibagikan di obrolan ini untuk membalas di cloud.",
-  "cloudPrivate": "Menggunakan kredit AI platform dan materi proyek yang dapat Anda baca untuk membalas di cloud.",
-  "cloudScope": "Menggunakan kredit AI platform dan informasi yang dibagikan pada cakupan ini untuk membalas di cloud.",
+  "cloudGroup": "Menggunakan AI platform (ditagih sesuai pemakaian) dan materi yang dibagikan di obrolan ini untuk membalas di cloud.",
+  "cloudPrivate": "Menggunakan AI platform (ditagih sesuai pemakaian) dan materi proyek yang dapat Anda baca untuk membalas di cloud.",
+  "cloudScope": "Menggunakan AI platform (ditagih sesuai pemakaian) dan informasi yang dibagikan pada cakupan ini untuk membalas di cloud.",
   "contextDetails": "Konteks dan model",
   "contextPrivate": "Detail proyek, katalog file, dan sebagian materi yang dapat dibaca disertakan bersama pertanyaan Anda. Model lokal tidak digunakan.",
   "contextShared": "Pesan obrolan dan lampiran yang dibagikan secara publik dapat digunakan. Model lokal tidak digunakan.",

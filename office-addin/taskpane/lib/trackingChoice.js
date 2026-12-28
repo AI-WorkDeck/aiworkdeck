@@ -13,6 +13,7 @@
  *   version  这个版本的 Word 没有修订接口（批注也同属 WordApi 1.4，一样没有）
  *   document 这份文档开不了修订（WPS 受限文档等）
  *   resolve  接受 / 拒绝修订：做完痕迹就没有了；律师这句话里自己说了要接受或拒绝的，不问
+ *   commentsOnly 文档受保护、只许批注（protectedDoc.js，dev-board#2918）；答案是 'comments' 或 'none'
  *   step     文档能留修订，但这一步宿主从不记（表格删行删列、页面设置）
  */
 const choices = new Map()
@@ -27,17 +28,17 @@ export function setActiveDocument(docKey, said = '') {
   lawyerText = said || ''
 }
 
-/** @param {'direct'|'comments'} choice 认不出文档身份（空键）时不记，下次照样问 */
+/** @param {'direct'|'comments'|'none'} choice 认不出文档身份（空键）时不记，下次照样问 */
 export function setTrackingChoice(docKey, reason, choice) {
   if (docKey) choices.set(keyOf(docKey, reason), choice)
 }
 
 /** 新对话 = 收回这份文档的回答，下次要改时重新问（改主意的出口） */
 export function clearTrackingChoices(docKey) {
-  for (const reason of ['version', 'document', 'step', 'resolve']) choices.delete(keyOf(docKey, reason))
+  for (const reason of ['version', 'document', 'step', 'resolve', 'commentsOnly']) choices.delete(keyOf(docKey, reason))
 }
 
-/** 'direct' | 'comments' | ''（没问过） */
+/** 'direct' | 'comments' | 'none' | ''（没问过） */
 export function trackingChoice(reason, docKey = activeKey) {
   if (!docKey) return ''
   const own = choices.get(keyOf(docKey, reason))
@@ -70,12 +71,28 @@ const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as
  * 只说停下的那一步：同一个请求里前面的步骤可能已经写进文档、已经接受过修订，不能说成整份文档都没动。
  */
 const EARLIER = 'Earlier steps of the same request may already be in the document: look at the document before you repeat one.'
-export function answerStatus(reason, choice) {
+/** left：发出前从文档正文里读到的修订数；null = 读不出（dev-board#2851，不许不看就说「还在」） */
+export function answerStatus(reason, choice, left = null) {
+  if (reason === 'commentsOnly') {
+    const stopped = 'Status: this document is protected and only allows comments at that place. The step that stopped has not been written, and the task pane does not write it itself.'
+    return choice === 'comments'
+      ? `${stopped} Call the same edit tool again: the task pane then puts the proposed wording into a comment at the place. ${EARLIER} Only say that a comment was written after a tool has reported success.`
+      : `${stopped} The lawyer chose to leave it as it is: do not edit it and do not write comments, put the proposed wording in your answer. ${EARLIER}`
+  }
   if (reason !== 'resolve') return `Status: the step that stopped has not been written, and the task pane does not write it itself. ${EARLIER} Only say that this step was done after a tool has reported success.`
   return choice === 'direct'
     ? `Status: the accept or reject step that stopped has not been done, and the task pane does not do it itself. Call the accept or reject tool again now, then go on with the rest of the request. ${EARLIER} Only say that it was done after the tool has reported success.`
-    : `Status: the accept or reject step that stopped was not done. The tracked changes that are in the document now must stay as they are. Go on with the rest of the request, and say that these tracked changes are still there. ${EARLIER}`
+    : `Status: the accept or reject step that stopped was not done. ${leftStatus(left)} ${EARLIER}`
 }
+const ELSEWHERE = 'This does not cover headers, footers, footnotes, endnotes, or text boxes. They were not checked: unless a tool receipt shows it, say nothing about tracked changes there.'
+function leftStatus(left) {
+  if (left === null) return `The task pane could not read how many tracked changes are in the main text. Leave any that are there as they are, and go on with the rest of the request. Do not say whether tracked changes remain in the main text unless a tool has shown it. ${ELSEWHERE}`
+  if (left === 0) return `Before continuing, the task pane found no tracked changes in the main text. This was so at that time, not after later edits. So do not say that the marks of earlier edits to the main text can still be accepted or rejected. Continue with the rest of the request, and describe any later edits using their tool receipts. After a tracked edit, do not say that the document has no tracked changes. Do not give a current total unless a later count confirms it. ${ELSEWHERE}`
+  const some = left === 1 ? '1 tracked change' : `${left} tracked changes`
+  return `Before continuing, the task pane counted ${some} in the main text. This is the count at that time, not a current total after later edits. Leave those changes untouched. Continue with the rest of the request, and describe any later edits using their tool receipts. Do not give a current total unless a later count confirms it. This count does not cover headers, footers, footnotes, endnotes, or text boxes.`
+}
+/** 随回答一起发、正文却没读出来时加的一句：以前几轮的正文不能当成现状 */
+export const TEXT_UNREAD_NOTE = 'The text of the document could not be read for this message, so its current state is unknown. Read it with a tool before you rely on it, and do not take text from earlier messages as current.'
 
 /**
  * 律师最后一句话是不是自己下了「接受 / 拒绝修订」这道命令（中英文；其余语言一律先问）。
@@ -155,8 +172,8 @@ export function untrackedResult(data) {
   return { ...data, tracked: false, trackingNote: UNTRACKED_NOTE }
 }
 
-/** 律师选了不直接改：文字类改动变成原处的批注，其余命令如实回绝。run 是当前家族的执行器。 */
-export async function commentInstead(run, places) {
+/** 正文不改：文字类改动变成原处的批注，其余命令如实回绝。run 是当前家族的执行器，notes 是给模型的说明。 */
+export async function commentInstead(run, places, notes = { failed: NOT_CHANGED_COMMENTS, done: COMMENTED_NOTE }) {
   const failed = []
   let commented = 0
   for (const p of places) {
@@ -165,7 +182,7 @@ export async function commentInstead(run, places) {
     else failed.push({ index: p.index, searchText: p.anchorText, error: r.error })
   }
   if (!commented) {
-    return { ok: false, untracked: 'comments', error: NOT_CHANGED_COMMENTS + (failed.length ? ` (${failed[0].error})` : '') }
+    return { ok: false, untracked: 'comments', error: notes.failed + (failed.length ? ` (${failed[0].error})` : '') }
   }
-  return { ok: true, data: { textChanged: false, commented, failed, note: COMMENTED_NOTE } }
+  return { ok: true, data: { textChanged: false, commented, failed, note: notes.done } }
 }

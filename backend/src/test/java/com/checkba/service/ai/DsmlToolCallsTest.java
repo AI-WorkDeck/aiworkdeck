@@ -121,4 +121,20 @@ class DsmlToolCallsTest {
         assertEquals("结尾 <", g.feed("结尾 <") + g.finish());
         assertFalse(g.swallowedAny());
     }
+
+    @Test
+    @DisplayName("旁边已有原生调用（dev-board#2867）：相同的拿掉，不同的留成文本调用，没写完的只留名字，围栏里的不动")
+    void besideNativeKeepsEveryStepThatIsNotTheSameCall() {
+        List<dev.langchain4j.agent.tool.ToolExecutionRequest> same = List.of(dev.langchain4j.agent.tool.ToolExecutionRequest
+                .builder().id("1").name("doc_get_document_text").arguments("{\"startParagraph\":0,\"maxParagraphs\":60}").build());
+        assertEquals("前后", DsmlToolCalls.besideNative("前" + RECORDED + "后", same));
+        assertEquals("前<tool_code>doc_get_document_text({\"maxParagraphs\":61,\"startParagraph\":0})</tool_code>",
+                DsmlToolCalls.besideNative("前" + RECORDED.replace("60", "61"), same));
+        String cut = "<tool_code>doc_get_document_text(\u2026)</tool_code>";
+        assertEquals("前" + cut, DsmlToolCalls.besideNative("前" + RECORDED.substring(0, RECORDED.indexOf("</｜DSML｜invoke>")), same));
+        assertEquals("前<tool_code>(\u2026)</tool_code>", DsmlToolCalls.besideNative("前<｜DSML｜tool_calls>\n<｜DSML｜inv", same));
+        assertEquals("前后", DsmlToolCalls.besideNative("前<｜DSML｜tool_calls>\n</｜DSML｜tool_calls>后", same));
+        String fenced = "```\n" + RECORDED + "\n```";
+        assertEquals(fenced, DsmlToolCalls.besideNative(fenced, same));
+    }
 }

@@ -13,7 +13,7 @@ test('failed Office conversion shows persistent recovery and continues built-in 
   const uni = { showLoading() {}, hideLoading() {}, showModal: o => { modal = o }, showToast: o => toasts.push(o) }
   const run = new Function('uni', 'convertFileToPdf', 'pdfConversionRecoveryOptions', 'builtInPdfFallbackTarget', `return async function () { ${body} }`)(
     uni, async () => { throw new Error('LibreOffice unavailable') }, pdfConversionRecoveryOptions, builtInPdfFallbackTarget)
-  await run.call({ contextMenu: { targetItem: item }, projectId: 1, closeContextMenu() {}, $t: k => k, $emit: (...args) => emitted.push(args) })
+  await run.call({ contextMenu: { targetItem: item }, projectId: 1, builtInPdfExport: true, closeContextMenu() {}, $t: k => k, $emit: (...args) => emitted.push(args) })
   assert.equal(toasts.length, 0)
   assert.equal(modal.showCancel, true)
   assert.match(modal.content, /LibreOffice unavailable/)
@@ -86,4 +86,28 @@ test('builtInPdfFallbackTarget only applies to one Office file', () => {
   assert.equal(builtInPdfFallbackTarget(err, [{ name: 'x.png' }]), null)
   assert.equal(builtInPdfFallbackTarget({ reason: 'other' }, [doc]), null)
   assert.equal(builtInPdfFallbackTarget(new Error('x'), [doc]), null)
+})
+
+// dev-board#2784：文件选择器里的 FileTree 没有宿主接 file-export-pdf / file-open，弹窗不能给点了没反应的按钮。
+test('a host without the built-in engine gets the failure text and no dead button (single file)', async () => {
+  const item = { id: 7, name: '合同.docx', fileType: 'docx' }
+  const calls = await runConvert(new Error('LibreOffice conversion failed (exit code 7)'), item, false)
+  assert.equal(calls.modal.showCancel, false)
+  assert.equal(calls.modal.confirmText, 'common.confirm')
+  assert.equal(calls.modal.content, 'LibreOffice conversion failed (exit code 7)')
+  calls.modal.success({ confirm: true }); assert.deepEqual(calls.emitted, [])
+})
+
+test('a host without the built-in engine gets no dead button after a failed merge', async () => {
+  const body = source.match(/    async handleContextMergeToPdf\(\) \{\n([\s\S]*?)\n    \},/)[1]
+  let modal
+  const emitted = []
+  const uni = { showLoading() {}, hideLoading() {}, showModal: o => { modal = o } }
+  const run = new Function('uni', 'mergeFilesToPdf', 'pdfConversionRecoveryOptions', `return async function () { ${body} }`)(
+    uni, async () => { throw new Error('failed') }, pdfConversionRecoveryOptions)
+  const items = [{ id: 1, name: 'a.docx' }, { id: 2, name: 'b.docx' }]
+  await run.call({ contextTargetItems: () => items, projectId: 1, builtInPdfExport: false, closeContextMenu() {}, $t: k => k, $emit: (...args) => emitted.push(args) })
+  assert.equal(modal.showCancel, false)
+  assert.equal(modal.content, 'failed')
+  modal.success({ confirm: true }); assert.deepEqual(emitted, [])
 })

@@ -4,26 +4,11 @@
 //
 // 单一数据源是后端 GET /api/entitlements（本地票据 ∪ 账户同步结果，合并逻辑在后端
 // EntitlementService）。前端这层只做两件事：模块级缓存（整个应用只拉一次，多个组件
-// 共享同一份 ref 与同一个在途请求），以及一个稳定的 isEnabled(feature) 出口。
+// 共享同一份 ref 与同一个在途请求），以及强制重取。
 //
-// 用法：
-//   import { useEntitlement, FEATURES } from '@/composables/useEntitlement.js'
-//   const { isEnabled, refresh } = useEntitlement()
-//   if (!isEnabled(FEATURES.CLIPBOARD_UNLIMITED)) { ...走免费额度... }
-// 也可以传功能名拿到该功能的响应式布尔：
-//   const { enabled } = useEntitlement(FEATURES.STAGE_UNLIMITED)
-//
-// 账户连接状态变化后（设置页连接/断开）必须调 refresh(true) 让缓存失效。
-import { computed, ref } from 'vue'
+// 账户连接状态变化后（设置页连接/断开）必须调 refreshEntitlements(true) 让缓存失效。
+import { ref } from 'vue'
 import { getEntitlements } from '@/services/api.js'
-
-// 功能目录：与后端 FeatureCatalog、官网 entitlements.feature 命名一一对应。
-// 新增 SKU 时三处同步改（桌面后端 / 官网 / 这里），否则会出现只有一边认得的权益名。
-export const FEATURES = {
-  APP_UNLOCKED: 'app.unlocked',
-  CLIPBOARD_UNLIMITED: 'clipboard.unlimited',
-  STAGE_UNLIMITED: 'stage.unlimited',
-}
 
 // 模块级单例状态（跨组件共享，页面栈多实例也只有一份）
 const features = ref([])
@@ -60,8 +45,7 @@ export function refreshEntitlements(force = false) {
       loaded.value = true
     } catch (e) {
       // 未连接账户、旧后端没有该端点、离线：一律视为无附加权益。
-      // 这里不弹提示——权益缺失的引导由 UnlockHint 在具体功能处给，
-      // 在这里报错会变成打开任意页面都弹窗。
+      // 这里不弹提示，在这里报错会变成打开任意页面都弹窗。
       features.value = []
     } finally {
       if (inflight === p) inflight = null
@@ -70,28 +54,4 @@ export function refreshEntitlements(force = false) {
   })()
   inflight = p
   return p
-}
-
-/**
- * 某项功能是否已解锁。读的是响应式 features，可直接用在 computed / 模板里。
- * @param {string} feature FEATURES 中的功能名
- * @returns {boolean}
- */
-export function isEnabled(feature) {
-  return !!feature && features.value.includes(feature)
-}
-
-/**
- * @param {string} [feature] 可选：传入后额外返回该功能的响应式布尔 enabled
- */
-export function useEntitlement(feature) {
-  // 惰性首拉：第一个用到权益的组件触发，后续组件命中缓存
-  if (!loaded.value && !inflight) refreshEntitlements()
-  return {
-    features,
-    loaded,
-    isEnabled,
-    refresh: refreshEntitlements,
-    enabled: computed(() => isEnabled(feature)),
-  }
 }

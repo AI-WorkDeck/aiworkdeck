@@ -232,6 +232,16 @@ export function wpsTrackingSupported() {
   }
 }
 
+/** 此刻的修订数，读不出回 null（dev-board#2851，与 officeExecutor.countTrackedChanges 同契约） */
+export function countWpsTrackedChanges() {
+  try {
+    const count = activeDoc().Revisions.Count
+    return Number.isInteger(count) ? count : null
+  } catch (e) {
+    return null
+  }
+}
+
 /**
  * 在开启 WPS 原生修订（Document.TrackRevisions）的前提下执行 fn，结束后恢复原值。
  * TrackRevisions 读写抛异常、或写了不生效（旧版/受限文档）时，律师同意过才直接修改并标

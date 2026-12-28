@@ -177,7 +177,7 @@ class ProjectMemoryExtractorTest {
     @DisplayName("关键日期必须能被后续轮次更新，不是写一次就冻住")
     void keyDatesMustNotFreezeAfterFirstTurn() {
         ProjectMemory stored = ProjectMemory.builder().projectId(1L).build();
-        org.mockito.Mockito.when(memoryManager.getProjectMemory(1L))
+        org.mockito.Mockito.when(memoryManager.getStoredProjectMemory(1L))
                 .thenAnswer(inv -> java.util.Optional.of(stored));
         org.mockito.Mockito.when(memoryManager.saveProjectMemory(org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(inv -> inv.getArgument(0));
@@ -209,7 +209,7 @@ class ProjectMemoryExtractorTest {
         java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
-        org.mockito.Mockito.when(memoryManager.getProjectMemory(9L)).thenAnswer(inv -> {
+        org.mockito.Mockito.when(memoryManager.getStoredProjectMemory(9L)).thenAnswer(inv -> {
             if (reads.incrementAndGet() == 1) {
                 entered.countDown();
                 release.await(5, java.util.concurrent.TimeUnit.SECONDS);

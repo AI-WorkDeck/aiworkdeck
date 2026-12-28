@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "Kan de zoekopdracht niet opnieuw uitvoeren",
   "retry": "Opnieuw proberen",
   "goConnectAccount": "Account koppelen",
-  "goRecharge": "Tegoed toevoegen",
+  "goRecharge": "Opwaarderen",
   "hint": {
     "NO_CREDENTIAL": "Voor dit opzoekkanaal moeten inloggegevens op de server worden ingesteld door uw beheerder."
   },

@@ -52,7 +52,7 @@ test('plan: no price and no order before the site is known, none on the internat
   assert.doesNotMatch(a.text(), /¥/)
   assert.deepEqual(a.orders, [])
   a.site.resetSiteLinks(); a.asked.at(-1).site('cn'); await settle()
-  assert.match(a.text(), /¥9\.90/)
+  assert.match(a.text(), /prices\.proTerms¥9\.9¥1493/)
   assert.deepEqual(a.orders, ['plan'])
 })
 
@@ -73,8 +73,8 @@ test('a site the backend does not list is not guessed', async (t) => {
 })
 
 test('no screen takes a price or currency from the stand-in site', () => {
-  for (const file of ['components/RechargeDialog.vue', 'components/ProSubscribeDialog.vue', 'components/UnlockHint.vue', 'components/admin/AdminPane.vue', 'pages/project-overview/stagingArea.js']) {
+  for (const file of ['components/RechargeDialog.vue', 'components/ProSubscribeDialog.vue', 'components/admin/AdminPane.vue', 'pages/project-overview/stagingArea.js']) {
     assert.doesNotMatch(read(file), /siteLinks\(\)\.current/, file)
   }
-  assert.match(read('components/account/AccountLoginDialog.vue'), /siteStatus\.current === 'cn' && (mode === 'login'|planOf)/)
+  assert.doesNotMatch(read('components/account/AccountLoginDialog.vue'), /[¥$]\d/)
 })
