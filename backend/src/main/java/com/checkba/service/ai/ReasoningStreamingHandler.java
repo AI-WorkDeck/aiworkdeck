@@ -99,6 +99,11 @@ public interface ReasoningStreamingHandler extends StreamingResponseHandler<AiMe
         return null;
     }
 
+    /** How many messages from the start the next request will send again unchanged; prompt cache markers go only there. */
+    default int lastingMessages() {
+        return Integer.MAX_VALUE;
+    }
+
     /**
      * 通道交给 handler 的「换家重发」动作（dev-board#1061）：首字节前只收到保活超过
      * {@code afterSeconds} 秒时，handler 的看门狗调用 {@code requeue}。它掐掉本次请求、

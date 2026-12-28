@@ -1610,11 +1610,15 @@ public class ChatModelFactory {
     /**
      * International platform: the region stopped allowing {@code modelId} while a turn runs. Returns the model to go on with
      * (the old default, or one that reads pictures), null when nothing changed.
+     *
+     * @throws RegionNotAllowedException the conversation has pictures and no other model reads them
      */
     public String regionReplacement(String modelId, boolean vision) {
         if (!AiRegionPolicy.isClosedWeight(modelId) || !intlPlatform() || regionPolicy().allowsPlatform(modelId)) return null;
-        String reads = vision && platformModelCatalog != null ? platformModelCatalog.failover(java.util.List.of(), modelId, java.util.Set.of(), true) : null;
-        return reads != null ? reads : intlDefaultModel();
+        if (!vision) return intlDefaultModel();
+        String reads = platformModelCatalog == null ? null : platformModelCatalog.failover(java.util.List.of(), modelId, java.util.Set.of(), true);
+        if (reads == null) throw new RegionNotAllowedException(modelId);
+        return reads;
     }
 
     private Runnable consentGate() {

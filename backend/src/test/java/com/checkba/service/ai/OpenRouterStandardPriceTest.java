@@ -625,10 +625,9 @@ class OpenRouterStandardPriceTest {
     void withdrawnConsentStopsTheResend() throws Exception {
         listStatus = 503;
         refuse = r -> true;
-        AtomicInteger checks = new AtomicInteger();
         var model = new OpenRouterStreamingChatModel("sk-or-x", base, PRO, Duration.ofSeconds(10))
                 .withStandardPrices(prices())
-                .withBeforeSend(() -> { if (checks.incrementAndGet() > 1) throw new IllegalStateException("withdrawn"); });
+                .withBeforeSend(() -> { if (!requests.isEmpty()) throw new IllegalStateException("withdrawn"); });
         assertEquals("withdrawn", stream(model).getMessage());
         assertEquals(1, requests.size());
     }
@@ -950,6 +949,42 @@ class OpenRouterStandardPriceTest {
         assertEquals(1, requests.size(), "nothing goes out once the region is lost");
         assertTrue(LlmErrorClassifier.classify(error).failoverable(), "answered by the backup model: " + error);
         assertTrue(asked.stream().allMatch(u -> u != null && u == 8L), asked.toString());
+    }
+
+    @Test
+    @DisplayName("dev-board#2989: the region is lost while the request waits for a free slot: it never goes out")
+    void aRegionLostInTheQueueStopsClaude() throws Exception {
+        String opus = "anthropic/claude-opus-5.5";
+        AiRegionPolicy moving = mock(AiRegionPolicy.class);
+        java.util.concurrent.atomic.AtomicBoolean allowed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(moving.allowsPlatform(opus)).thenAnswer(i -> allowed.get() && Long.valueOf(8L).equals(PlatformAiUserScope.current()));
+        factory.setAiRegionPolicyForTest(moving);
+        refuse = r -> false;
+        neverEnds = r -> PRO.equals(r.path("model").asText());
+        runAs(true);
+        StreamingChatLanguageModel busy = PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO));
+        StreamingChatLanguageModel claude = PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(opus));
+        var dispatcher = ((okhttp3.OkHttpClient) ReflectionTestUtils.getField(OpenRouterStreamingChatModel.class, "SHARED_CLIENT")).dispatcher();
+        int slots = dispatcher.getMaxRequestsPerHost();
+        dispatcher.setMaxRequestsPerHost(1);
+        Runnable stopBusy = null;
+        try {
+            stopBusy = ((CancellableStreamingChatModel) busy).generateWithCanceller(List.of(UserMessage.from("你好")), List.of(),
+                    handler(new AtomicReference<>(), new CountDownLatch(1)));
+            assertTrue(upstreamStarted.await(10, TimeUnit.SECONDS));
+            AtomicReference<Throwable> error = new AtomicReference<>();
+            CountDownLatch settled = new CountDownLatch(1);
+            claude.generate(List.of(UserMessage.from("你好")), handler(error, settled));
+            assertEquals(1, dispatcher.queuedCallsCount(), "Claude waits: the check before the queue let it through");
+            allowed.set(false);
+            stopBusy.run();
+            assertTrue(settled.await(15, TimeUnit.SECONDS));
+            assertEquals(LlmErrorClassifier.Kind.REGION_BLOCKED, LlmErrorClassifier.classify(error.get()), String.valueOf(error.get()));
+            assertEquals(List.of(PRO), requests.stream().map(r -> r.path("model").asText()).toList(), "nothing reached the host");
+        } finally {
+            if (stopBusy != null) stopBusy.run();
+            dispatcher.setMaxRequestsPerHost(slots);
+        }
     }
 
     @Test

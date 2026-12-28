@@ -448,6 +448,11 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         return this;
     }
 
+    /** The check refused a call that had waited its turn; nothing was sent. */
+    private static final class SendRefused extends IOException {
+        SendRefused(RuntimeException why) { super(why); }
+    }
+
     /** A resend is a new transfer: the check runs again. Returns the refusal, or null when it may go out. */
     private RuntimeException refusedNow() {
         try {
@@ -606,7 +611,7 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         }
         final boolean claude = !ownAccount && !oneShot && isAnthropic(modelName);
         if (claude) {
-            body = markHistoryForCaching(body);
+            body = markHistoryForCaching(body, handler instanceof ReasoningStreamingHandler rh ? rh.lastingMessages() : Integer.MAX_VALUE);
             // only OpenRouter knows this field; providerRouting is only set for its address
             if (providerRouting != null && handler instanceof ReasoningStreamingHandler rh) body = withPromptSession(body, rh.promptSession());
         }
@@ -829,10 +834,17 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         Request request = rb.build();
         session.sentAtNanos = System.nanoTime();
         session.requestChars = body.length();
-        Call call = transport.newCall(request);
+        // The call can wait for a free slot after the check in send(): asked again when it really starts (dev-board#2989)
+        OkHttpClient checked = beforeSend == null ? transport : transport.newBuilder().addInterceptor(chain -> {
+            RuntimeException refused = refusedNow();
+            if (refused != null) throw new SendRefused(refused);
+            return chain.proceed(chain.request());
+        }).build();
+        Call call = checked.newCall(request);
         call.enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
+                if (e instanceof SendRefused refused) { session.fail(refused.getCause()); return; }
                 if (onConnFailure != null && !call.isCanceled() && onConnFailure.test(e)) return;
                 session.fail(e);
             }
@@ -1162,16 +1174,16 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
      * Rolling cache markers on the last three messages (dev-board#2989). One question makes many requests, each resending
      * everything read so far; without these only the system text is read from the cache.
      *
-     * <p>Three, not one: the last messages can be notes that are only there for this request (dates of the files, standing
-     * instructions), so what the next request shares with this one ends at the message before them. With the system marker
+     * <p>Only the first {@code lasting} messages count: what follows starts with a note that is there for this request alone
+     * (dates of the files, standing instructions), so the next request shares nothing from there on. With the system marker
      * that makes the four Anthropic allows. A message without text (tool calls only) is skipped.
      */
-    static String markHistoryForCaching(String body) {
+    static String markHistoryForCaching(String body, int lasting) {
         try {
             JsonNode root = LENIENT.readTree(body);
             if (!(root.path("messages") instanceof com.fasterxml.jackson.databind.node.ArrayNode messages)) return body;
             int marked = 0;
-            for (int i = messages.size() - 1; i >= 0 && marked < 3; i--) {
+            for (int i = Math.min(messages.size(), lasting) - 1; i >= 0 && marked < 3; i--) {
                 if (!(messages.get(i) instanceof ObjectNode msg) || "system".equals(msg.path("role").asText())) continue;
                 if (markLastText(msg)) marked++;
             }

@@ -207,6 +207,15 @@ class IntlMainModelTest {
     }
 
     @Test
+    @DisplayName("地区变成不允许、对话带图、又没有别的能看图的模型：明说不行，不把图发给看不了图的旧默认")
+    void aRegionLostWithPicturesAndNoOtherReaderIsAnError() {
+        listed = List.of(OPUS, V4, FLASH);
+        region(AiRegionFixtures.observed("CN", "anthropic"));
+        assertThrows(ChatModelFactory.RegionNotAllowedException.class, () -> models.regionReplacement(OPUS, true));
+        assertEquals(V4, models.regionReplacement(OPUS, false));
+    }
+
+    @Test
     @DisplayName("标题、摘要、分类和子任务的省钱模型不变")
     void backgroundWorkStaysOnTheCheapModel() {
         assertEquals(FLASH, models.helperModelId(OPUS));

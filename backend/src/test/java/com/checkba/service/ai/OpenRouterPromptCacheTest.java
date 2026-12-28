@@ -814,7 +814,7 @@ class OpenRouterPromptCacheTest {
                 + "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[]},{\"role\":\"tool\",\"tool_call_id\":\"t1\",\"content\":\"two\"},"
                 + "{\"role\":\"assistant\",\"content\":\"  \"},"
                 + "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"three\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:x\"}}]}]}";
-        String out = OpenRouterStreamingChatModel.markHistoryForCaching(body);
+        String out = OpenRouterStreamingChatModel.markHistoryForCaching(body, Integer.MAX_VALUE);
         JsonNode m = MAPPER.readTree(out).path("messages");
         assertEquals(3, markers(out), out);
         assertEquals("s", m.path(0).path("content").asText(), "system is marked elsewhere");
@@ -851,6 +851,35 @@ class OpenRouterPromptCacheTest {
                 assertEquals("q2", m.path(3).path("content").asText(), id);
             }
         }
+    }
+
+    @Test
+    @DisplayName("只陪这一次请求的提示不占断点：三条都在时，断点仍落在下一次还会原样再发的消息上，总数不超过四个")
+    void markersStayBeforeNotesThatAreGoneInTheNextRequest() throws Exception {
+        var guard = new AgentOrchestrator.RunGuard("c", "r", 1);
+        guard.standingNote = UserMessage.from("standing note");
+        guard.standingSchedule = UserMessage.from("schedule");
+        guard.dateFilesNote = UserMessage.from("date files");
+        List<ChatMessage> first = List.of(SystemMessage.from(STABLE), UserMessage.from("q1"),
+                dev.langchain4j.data.message.AiMessage.from("a1"), UserMessage.from("q2"),
+                guard.standingNote, guard.standingSchedule, guard.dateFilesNote);
+        assertEquals(4, AgentOrchestrator.lastingMessages(guard, first));
+        serveStream(TRIVIAL_STREAM);
+        Collector c = new Collector() { @Override public int lastingMessages() { return AgentOrchestrator.lastingMessages(guard, first); } };
+        new OpenRouterStreamingChatModel("sk-test", baseUrl(), "anthropic/claude-opus-5.5", Duration.ofSeconds(5)).generate(first, c);
+        c.await();
+        assertEquals(4, markers(rawRequestBody), rawRequestBody);
+        JsonNode m = MAPPER.readTree(rawRequestBody).path("messages");
+        for (int i = 1; i <= 3; i++) assertTrue(m.path(i).path("content").isArray(), "marked: " + i);
+        for (int i = 4; i <= 6; i++) assertTrue(m.path(i).path("content").isTextual(), "no marker on a note: " + i);
+
+        // later rounds: the standing note is gone, the schedule stays for the turn, the date note is new each time
+        guard.standingNote = null;
+        List<ChatMessage> later = List.of(SystemMessage.from(STABLE), UserMessage.from("q2"), guard.standingSchedule,
+                dev.langchain4j.data.message.AiMessage.from("a2"), guard.dateFilesNote);
+        assertEquals(4, AgentOrchestrator.lastingMessages(guard, later));
+        guard.dateFilesNote = null;
+        assertEquals(5, AgentOrchestrator.lastingMessages(guard, later), "no notes: everything counts");
     }
 
     @Test
