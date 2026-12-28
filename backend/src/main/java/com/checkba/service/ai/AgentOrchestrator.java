@@ -4038,6 +4038,7 @@ public class AgentOrchestrator {
             }
             if (clientCapabilities != null) clientCapabilities.record(conversationId, request.getClientCapability(),
                     request.getOfficeHost(), request.getOfficeFamily());
+            guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(messageService.conversationScopeOf(conversationId));
             enterAssistantChat(guard, projectId, request);
             guard.asksToKeep = asksToKeep(guard, projectId);
             rememberKeptLines(guard, projectId, userId);
@@ -8796,7 +8797,10 @@ public class AgentOrchestrator {
     }
 
     private void rememberKeptLines(RunGuard guard, Long projectId, Long userId) {
-        if (keepAsk == null || guard.assistantChat) return;
+        guard.keptLines = java.util.List.of();
+        guard.saidBefore = java.util.List.of();
+        // 助理对话与交办运行都不套用：交办运行没有律师在场，写出来的字不能被悄悄改掉
+        if (keepAsk == null || guard.assistantChat || guard.assignmentRun) return;
         try {
             java.util.List<String> lines = keepAsk.kept(userId, projectId);
             if (lines.isEmpty()) return;

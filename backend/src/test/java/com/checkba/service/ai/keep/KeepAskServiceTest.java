@@ -139,6 +139,23 @@ class KeepAskServiceTest {
         assertNull(service.question(user, "c"));
     }
 
+    /** 「1.5 倍」记过，「15 倍」照样要问。 */
+    @Test
+    void aDifferentNumberIsADifferentRule() {
+        service.save(user, "c", lines("违约金按 1.5 倍算"), false);
+        splits("{\"text\":\"违约金按 15 倍算\",\"names\":[],\"fact\":false}");
+        said("以后违约金都按 15 倍算");
+        assertEquals("违约金按 15 倍算", service.question(user, "c").lines().get(0).text());
+    }
+
+    /** 与前端 bareLine 同一份样本（keep-ask.test.mjs 也读它）：两边认的「同一条」必须一样。 */
+    @Test
+    void theSameLineIsTheSameHereAndOnTheScreen() throws Exception {
+        var all = new com.fasterxml.jackson.databind.ObjectMapper().readTree(getClass().getResourceAsStream("/keep-ask-bare-lines.json"));
+        for (var pair : all.path("same")) assertEquals(KeepAskService.bare(pair.get(0).asText()), KeepAskService.bare(pair.get(1).asText()), pair.toString());
+        for (var pair : all.path("different")) org.junit.jupiter.api.Assertions.assertNotEquals(KeepAskService.bare(pair.get(0).asText()), KeepAskService.bare(pair.get(1).asText()), pair.toString());
+    }
+
     /** 没有一条拆得出来、或没拆成：什么都没存，也要说一声，回答里可能说了「记下了」。 */
     @Test
     void whenThereIsNothingToKeepTheLawyerIsTold() {

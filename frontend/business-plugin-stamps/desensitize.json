@@ -98,12 +98,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "c2bbafadb31062c5da684d62dd547bdaa31bef47d2afb4843e0a27f6a9c312f7  official-plugins/desensitize/web/assets/index-BSUmGVuF.js",
-    "09aad2c24730e82d7eda5e5bcc4a6a169535b83862b0ffa263204482ed8c8641  official-plugins/desensitize/web/assets/index-DlDuNrHd.css",
-    "8c0cd2cb584f5f20ee694fc9bf66cd6ce88149f4d65a2591a76ef9535ed33a4f  official-plugins/desensitize/web/assets/pages-panel.EgyCbJRK.js",
-    "dd047a93df58d89a8fd9b3e5d46decb8cec601e41f18f35f7a101e87bd00f388  official-plugins/desensitize/web/assets/panel-DBDseWtS.css",
+    "2a52dcc9b5c5482047084a1eee104281531db64734d7e29b0c4d8a68c2691e98  official-plugins/desensitize/web/assets/index-C8htD7e3.js",
+    "3ede090309e49b88edce8c28471b13b39ea90737a907ee393df5f9c38234be0b  official-plugins/desensitize/web/assets/index-CBpf9Iwk.css",
+    "57ba3d0787ff0dc82be94b13ff4b26839597475232102498eedc8246a0c19b5c  official-plugins/desensitize/web/assets/pages-panel.CVq5mUBy.js",
+    "e2003464610f0305ff24ac78a6306808f5cb5f26b667cb740d306f077f03a817  official-plugins/desensitize/web/assets/panel-D-59XZEa.css",
     "ccb52b5b07f98804f32f665090f1e341c9032687e16f3521466ce6d8277c5b77  official-plugins/desensitize/web/assets/uni.e5a378a4.css",
-    "7e79564990e24fce09f9a05c328a6ddb1bceece25ccfccd91adb88eb009fd9a2  official-plugins/desensitize/web/index.html",
+    "afe6c16c656e131bd3cfed3ee20913769ac1d42050686629a79e4c60a37e7dc4  official-plugins/desensitize/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/desensitize/web/static/iconmark_v2.png"
   ]
 }

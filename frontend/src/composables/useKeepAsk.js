@@ -9,8 +9,12 @@ const PENDING_KEY = 'awd_keep_pending'
 const MAX_PENDING = 20
 const NONE = () => ({ state: 'none', lines: [], all: false, saved: [], count: 0 })
 
-/** 比较用：不看标点、空白与大小写。 */
-export const bareLine = (text) => String(text || '').replace(/[\s\p{P}\p{S}]+/gu, '').toLowerCase()
+/**
+ * 比较用：不看标点、空白、全半角与大小写；数字中间的符号和百分号留着（「1.5 倍」不是「15 倍」）。
+ * 后端 KeepAskService.bare 是同一条规则，两边都对着 keep-ask-bare-lines.json 测。
+ */
+export const bareLine = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/[\s\p{Z}\p{P}\p{S}]+/gu, (marks, at, all) =>
+  /\d/.test(all[at - 1] || '') && /\d/.test(all[at + marks.length] || '') ? marks.replace(/[\s\p{Z}]+/gu, '') || ' ' : marks.replace(/[^%‰]+/g, ''))
 
 function dismissedLines() {
   try {
