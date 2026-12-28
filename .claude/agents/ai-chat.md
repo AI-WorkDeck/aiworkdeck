@@ -2292,6 +2292,8 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 - 「记住」硬保险（AgentOrchestrator.rememberNudgeIfNeeded）：用户消息含明确记住请求（记住/记一下/帮我记/请记下/note that/keep in mind/祈使句 remember），模型要无工具收尾而本轮未成功调 save_memory/memory_write/update_project_info 时，注入一次 `[系统提醒]` 让它先保存；每轮仅一次，ASK 模式不触发。原生与 XML 共用「4. Default」前的收尾点。回放用例在 cases-memory.json 的 remember-*；新增含「记住」措辞的用例要多留一轮脚本。
 - **「继续」续写的接缝去重（X39；QA N11，2026-12-08）**：模型有时把断开的那一行另起编号整行重写（「4. **加入买方单方」→「4. **加入买方单方解除权…」），加提示词实测无改善（列表断点 2/4 → 2/4）。改为确定性去重：续写首行去掉编号/列表符/markdown 标记/空白后若以断开行全文开头（键长 ≥4），去掉重复那一截，其余一律原样（以标签开头的续写不动）。两处同一规则：前端 `utils/continueSeam.js`（useAgentStream 的 `appendAnswerText` 在续写开头攒字直到能判定，`flushSeam` 在别的标签/收尾时定案）与后端 `ContinuationSeam`（`joinContinuation` 落库）；共用用例 `backend/src/test/resources/continue-seam-cases.json`（`ContinuationSeamTest` 与 `tests/continue-seam/*.test.mjs` 都读）。改规则两边一起改。模型侧 `scripts/eval/continue-eval.mjs` 按去重后判分，夜跑 cn 一路跑。
 
+  - **续写前言（dev-board#2929）**：首行是短的「好的，我接着上一段被截断的内容继续撰写：」或「以下是接续上一条回答被截断处的内容：」等明确接续前言时，再尝试下一行的同一精确接缝匹配；只有匹配成功才一起删除前言与重复内容。流式前言最多等待 80 字符，正文不匹配、前言未完、工具标签及四行窗口外的重启一律保留。前后端共享真实夜跑 52179457493 的六类样本，阈值与评分器不变。
+
 ## 交办（standing instructions，dev-board#2509，2026-12-18）
 
 > 助理页（dev-board#2588）复用这里的两处前端，改它们时两边都要看：`AssignmentsPanel.vue` 给了 `assistantId` 就列该助理在各案件的交办（分组；每行标题加一行，动作经 `open-menu` 交给助理页的「⋯」菜单、选中后回调 `runMenu`；不抢焦点、不接管 Esc/Tab），案件里的样子走另一支、不受影响；`ChatInterface.vue` 的 `assistantMode` 一处关掉所有要案件或正文的入口（附件、@、Skill、常用任务、交办/记忆按钮、分叉、插入文档、工作方式），并跳过草稿接力——`awd_chat_draft_carry` 是全局键，不跳过会把案件里没发的问题取走。两个 ChatInterface 实例可以并存：`useAgentStream()` 的状态全在实例里，`sharedAgentConnection` 只在同一条会话上共用传输；新增模块级状态、`document.querySelector('.chat-interface …')` 或全局键时要按「不止一个实例」写。

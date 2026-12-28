@@ -46,7 +46,7 @@ class TaskViewContractTest {
         when(files.findAllById(any())).thenReturn(List.of(file));
         Project p = new Project();
         p.setId(10L); p.setName("Synthetic matter");
-        when(projects.getUserProjects(20L)).thenReturn(List.of(p));
+        when(projects.getTaskVisibleProjects(20L)).thenReturn(List.of(p));
     }
 
     private ProjectTask task(long id, String source) {
