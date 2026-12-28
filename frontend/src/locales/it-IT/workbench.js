@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Esempio",
+    sampleNotice: "Le revisioni, i collegamenti alle prove e la bozza alternativa in questo progetto dimostrativo sono esempi predefiniti, non generati dal vivo dall’IA.",
+    editorDegradedTitle: "Impossibile installare l’editor. Per ora solo anteprima.",
+    editorDegradedBody: "La demo è stata avviata in modalità anteprima di sola lettura; i file dell’editor non verificati non vengono mai caricati.",
+  },
 }

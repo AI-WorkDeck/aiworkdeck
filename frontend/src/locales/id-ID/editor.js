@@ -1173,4 +1173,5 @@ export default {
     macros: "File ini berisi makro dan hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, buka di Word, Excel atau PowerPoint.",
     other: "Format ini hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, gunakan Office atau WPS terlebih dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
   },
+  quickstartEditorFailedTitle: "Editor tidak berhasil dipasang. Untuk saat ini hanya bisa pratinjau.",
 }

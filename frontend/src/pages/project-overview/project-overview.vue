@@ -369,6 +369,16 @@
       <button class="restart-recovery-action" :aria-expanded="shellSlowDetails ? 'true' : 'false'" @click="shellSlowDetails = !shellSlowDetails">{{ $t(shellSlowDetails ? 'workbench.shellStart.hideDetails' : 'workbench.shellStart.details') }}</button>
       <text v-if="shellSlowDetails" class="shell-slow-start-detail">{{ $t('workbench.shellStart.detailsBody') }}</text>
     </view>
+    <!-- dev-board#1940: quickstart 编辑器获取/校验/构建失败时降级为只读预览，绝不加载未校验引擎 -->
+    <view v-if="quickstartEditorDegraded" class="restart-recovery quickstart-editor-degraded" role="status" aria-live="polite" data-testid="quickstart-editor-degraded">
+      <text class="quickstart-degraded-title">{{ $t('workbench.quickstart.editorDegradedTitle') }}</text>
+      <text>{{ $t('workbench.quickstart.editorDegradedBody') }}</text>
+    </view>
+    <!-- dev-board#1940: 演示项目内预置的修订建议、依据链接与分叉草稿均为示例，明确标注以免误认现场由 AI 生成 -->
+    <view v-if="quickstartSampleProject" class="restart-recovery quickstart-sample-notice" role="note" data-testid="quickstart-sample-notice">
+      <text class="quickstart-sample-badge">{{ $t('workbench.quickstart.sampleBadge') }}</text>
+      <text>{{ $t('workbench.quickstart.sampleNotice') }}</text>
+    </view>
     <!-- 主体布局 -->
     <view class="main-layout" :class="{ 'is-compact': isCompactLayout }">
       <!-- Cursor 风格：最左常驻栏（Activity Bar） -->
@@ -2726,6 +2736,7 @@ import { addPluginImFileToAi } from '@/utils/pluginImAi.js'
 import { saveSensitiveInput } from './sensitiveWorkflow.js'
 import LibreOfficeEditor from '@/components/LibreOfficeEditor.vue'
 import { host, isDesktopHost } from '@/services/host.js'
+import { isQuickstartEditorDegraded, isQuickstartSampleProject } from '@/utils/quickstartNotice.js'
 import { AI_CHANGES_WITHDRAWN, createWithdrawalReporter } from '@/utils/aiChangesWithdrawn.js'
 import { withdrawChatSuggestions } from '@/services/api.js'
 import BrowserPane from '@/components/BrowserPane.vue'
@@ -3600,6 +3611,12 @@ export default {
   computed: {
     clientAgentAvailable() {
       return clientAgentBuilderAvailable(this.licenseSite)
+    },
+    quickstartEditorDegraded() {
+      return isQuickstartEditorDegraded()
+    },
+    quickstartSampleProject() {
+      return this.hasNamedProject && isQuickstartSampleProject(this.project)
     },
     companyLine() {
       return this.$t(companyLabelKey(this.project.projectType), { name: this.project.listedCompanyName })

@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Exemple",
+    sampleNotice: "Les suivis de modifications, liens de preuve et brouillons alternatifs de ce projet de démonstration sont des exemples préconstruits et non générés en direct par l’IA.",
+    editorDegradedTitle: "L’éditeur n’a pas pu être installé. Aperçu uniquement pour l’instant.",
+    editorDegradedBody: "La démonstration a démarré en mode aperçu en lecture seule ; les fichiers d’éditeur non vérifiés ne sont jamais chargés.",
+  },
 }

@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Voorbeeld",
+    sampleNotice: "De wijzigingen, bewijsverwijzingen en het alternatieve concept in dit demoproject zijn vooraf gemaakte voorbeelden en niet live door AI gegenereerd.",
+    editorDegradedTitle: "De editor kon niet worden geïnstalleerd. Voorlopig alleen voorbeeldweergave.",
+    editorDegradedBody: "De demo is gestart in alleen-lezen voorbeeldmodus; niet-geverifieerde editorbestanden worden nooit geladen.",
+  },
 }

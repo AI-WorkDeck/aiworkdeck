@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "範例",
+    sampleNotice: "本示範專案中的修訂建議、依據連結與分岔草稿均為預置範例，並非現場由 AI 產生。",
+    editorDegradedTitle: "編輯器沒裝上，現在只能預覽",
+    editorDegradedBody: "示範照常啟動；未通過驗證的編輯器檔案不會被載入。",
+  },
 }

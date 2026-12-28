@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Ejemplo",
+    sampleNotice: "Los cambios registrados, los enlaces de evidencia y el borrador alternativo de este proyecto de demostración son ejemplos predefinidos, no generados en vivo por la IA.",
+    editorDegradedTitle: "No se pudo instalar el editor. Por ahora solo vista previa.",
+    editorDegradedBody: "La demostración se inició en modo de vista previa de solo lectura; los archivos del editor no verificados nunca se cargan.",
+  },
 }
