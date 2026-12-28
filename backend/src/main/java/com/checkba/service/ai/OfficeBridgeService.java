@@ -197,7 +197,7 @@ public class OfficeBridgeService {
         if (target == null || target.conversationId() == null || target.conversationId().isBlank()) {
             String name = target == null || target.docName() == null || target.docName().isBlank()
                     ? "目标文档" : "《" + target.docName() + "》";
-            return errorJson(name + "的 AI WorkDeck 窗格还没有登记会话，请在该文档里打开 AI WorkDeck 窗格后重试。");
+            return errorJson(name + com.checkba.service.LangText.zh("的 [[brand]] 窗格还没有登记会话，请在该文档里打开 [[brand]] 窗格后重试。"));
         }
         if (origin == null) {
             return errorJson("缺少发起方信息，无法跨文档下发命令。");

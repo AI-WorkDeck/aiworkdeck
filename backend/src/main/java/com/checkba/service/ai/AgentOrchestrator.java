@@ -2813,9 +2813,12 @@ public class AgentOrchestrator {
             if (list == null || !list.isArray() || node.hasNonNull("error")) return null;
             // the editor returns at most the first 500 revisions of any author: a full list may hide AI revisions
             if (list.size() >= EDIT_LEDGER_REVISION_LIMIT) return null;
+            java.util.Set<String> aiAuthors = new java.util.HashSet<>(Set.of(EditStateLedger.ORIGINAL_AI_AUTHOR));
+            node.path("aiAuthors").forEach(name -> aiAuthors.add(name.asText()));
+            aiAuthors.remove("");
             List<EditStateLedger.Revision> out = new java.util.ArrayList<>();
             for (com.fasterxml.jackson.databind.JsonNode r : list) {
-                if (!EditStateLedger.AI_AUTHOR.equals(r.path("author").asText(""))) continue;
+                if (!aiAuthors.contains(r.path("author").asText(""))) continue;
                 String id = r.path("identifier").asText("");
                 out.add(new EditStateLedger.Revision(id.isEmpty() ? null : id, r.path("type").asText(""),
                         r.path("text").asText("")));
@@ -4730,7 +4733,7 @@ public class AgentOrchestrator {
             }
             prepareToolCategoryPutBack(guard, request.getMessage(), agentMode, messages);
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
-            // 一句「尚未连接 AI WorkDeck 账户」，而模型会为此白花一整轮（3~5 秒）
+            // 一句「尚未连接 本产品 账户」，而模型会为此白花一整轮（3~5 秒）
             guard.unusableTools = toolRegistry.unusableToolNames();
             if (guard.assignmentRun) {
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
@@ -6284,7 +6287,7 @@ public class AgentOrchestrator {
                 accountError = new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT,
                         // N9 (rc-0.94.0): steps before the cut-off ran and were charged (the turn footer shows them)
-                        LangText.of("账户余额已用完，已在此停止。余额不够的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试",
+                        com.checkba.service.account.TopUp.text("turnStopped", "账户余额已用完，已在此停止。余额不够的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试",
                                 "Your account balance has run out, so the AI stopped here. The step the balance could not cover wasn't charged; steps completed before it count toward this turn's cost. Top up and retry"),
                         "no_credits");
             }

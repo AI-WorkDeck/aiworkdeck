@@ -30,7 +30,7 @@
         <text class="preview-no-editor-how">{{ $t('editor.noEditorHow') }}</text>
         <view class="preview-no-editor-links">
           <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openDesktopDownload" @keydown.enter.prevent="openDesktopDownload" @keydown.space.prevent="openDesktopDownload">{{ $t('editor.noEditorDownload') }}</text>
-          <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openEditorGuide" @keydown.enter.prevent="openEditorGuide" @keydown.space.prevent="openEditorGuide">{{ $t('editor.noEditorGuide') }}</text>
+          <text class="preview-no-editor-link" v-if="hasEditorGuide" role="link" tabindex="0" @tap="openEditorGuide" @keydown.enter.prevent="openEditorGuide" @keydown.space.prevent="openEditorGuide">{{ $t('editor.noEditorGuide') }}</text>
         </view>
       </view>
 
@@ -202,6 +202,7 @@
 </template>
 
 <script>
+import { DOWNLOAD_PAGE, IS_DEFAULT_BRAND, SOURCE_URL } from '@/config/brand.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getFileBytesUrl, getArchiveEntries, extractArchive } from '@/services/api.js'
 import { createSlidePreviewCache, fingerprint, renderSlideCards } from '@/composables/slidePreviewCache.js'
@@ -238,8 +239,9 @@ const IS_H5 = false
 const IMAGE_MIN_SCALE = 0.1
 const IMAGE_MAX_SCALE = 8
 const PDF_VIEWER_ACK_TIMEOUT_MS = 15000
-const DESKTOP_DOWNLOAD_URL = 'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest'
-const EDITOR_GUIDE_URL = 'https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/self-hosting.md'
+const DESKTOP_DOWNLOAD_URL = IS_DEFAULT_BRAND ? `${SOURCE_URL}/releases/latest` : DOWNLOAD_PAGE
+// A brand that names no source repository has no guide to link to.
+const EDITOR_GUIDE_URL = SOURCE_URL ? `${SOURCE_URL}/blob/master/docs/self-hosting.md` : ''
 
 export default {
   name: 'FilePreview',
@@ -280,6 +282,7 @@ export default {
   data() {
     return {
       editorMissing: false,
+      hasEditorGuide: !!EDITOR_GUIDE_URL,
       textContent: '',
       loading: false,
       blobUrl: '',

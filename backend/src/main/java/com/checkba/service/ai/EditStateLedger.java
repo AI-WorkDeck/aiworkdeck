@@ -57,8 +57,11 @@ final class EditStateLedger {
         });
     }
 
-    /** Author the editor worker signs AI edits with (office_thread.js AI_AUTHOR). */
-    static final String AI_AUTHOR = "AI WorkDeck";
+    /**
+     * AI author of the original product, which is an AI in every brand. This product's own AI name comes with each
+     * list_revisions result (aiAuthors), together with the names other products have noted in the document.
+     */
+    static final String ORIGINAL_AI_AUTHOR = "AI WorkDeck"; // brand-ok: documents of the original product carry this name
     static final int MAX_ENTRIES = 200;
     static final int MAX_SNAPSHOT_CHARS = 400_000;
     static final int MAX_HUNKS = 8;

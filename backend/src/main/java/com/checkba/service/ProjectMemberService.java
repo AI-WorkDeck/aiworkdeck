@@ -55,8 +55,16 @@ public class ProjectMemberService {
     @Autowired(required = false)
     private AccountBindingRepository accountBindingRepository;
 
-    @Value("${ai.account.base-url:https://www.aiworkdeck.com}")
+    @Value("${ai.account.base-url}")
     private String accountBaseUrl;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.site.SiteProfileService sites;
+
+    /** 账户所在站点的官网；桌面端切站后跟着换。 */
+    private String accountBaseUrl() {
+        return sites == null ? accountBaseUrl : sites.baseUrl();
+    }
 
     // 本地查不到时回官网名录找账户 + 资格门（spec 2026-09-10）。同样**字段注入**，理由同上。
     // required=false：自建服务器与桌面单机上这条根本不接线，接了也因为名录未配置而短路。
@@ -267,9 +275,9 @@ public class ProjectMemberService {
             return LangText.of("请填写同事的手机号或邮箱", "Enter your colleague's phone number or email");
         }
         if (denial == Denial.NOT_IN_ORG) {
-            return LangText.of(
-                    "对方已有 AI WorkDeck 账户。案件协作需要双方在同一团队或同一律所。对方尚未加入团队时，可在设置「团队」邀请加入；已有团队时，请双方团队负责人确认律所归属",
-                    "This person has an AI WorkDeck account. Case collaboration requires both people to be in the same team or law firm. If they have no team, you can invite them under Settings > Team. If they already have a team, ask both team owners to check their teams' law firm affiliations");
+            return LangText.branded(
+                    "对方已有 [[brand]] 账户。案件协作需要双方在同一团队或同一律所。对方尚未加入团队时，可在设置「团队」邀请加入；已有团队时，请双方团队负责人确认律所归属",
+                    "This person has an [[brand]] account. Case collaboration requires both people to be in the same team or law firm. If they have no team, you can invite them under Settings > Team. If they already have a team, ask both team owners to check their teams' law firm affiliations");
         }
         if (denial == Denial.REQUESTER_NO_TEAM) {
             return LangText.of(
@@ -278,26 +286,26 @@ public class ProjectMemberService {
         }
         if (denial == Denial.NOT_REGISTERED) {
             if (raw.contains("@")) {
-                return LangText.of(
-                        "还没有人用这个邮箱注册 AI WorkDeck 账户，请让对方先注册并登录一次桌面端",
-                        "Nobody has registered an AI WorkDeck account with that email yet. Ask them to register and sign in to the desktop app once");
+                return LangText.branded(
+                        "还没有人用这个邮箱注册 [[brand]] 账户，请让对方先注册并登录一次桌面端",
+                        "Nobody has registered an [[brand]] account with that email yet. Ask them to register and sign in to the desktop app once");
             }
             if (phoneForLookup(raw) != null) {
-                return LangText.of(
-                        "还没有人用这个手机号注册 AI WorkDeck 账户，请让对方先注册并登录一次桌面端",
-                        "Nobody has registered an AI WorkDeck account with that phone number yet. Ask them to register and sign in to the desktop app once");
+                return LangText.branded(
+                        "还没有人用这个手机号注册 [[brand]] 账户，请让对方先注册并登录一次桌面端",
+                        "Nobody has registered an [[brand]] account with that phone number yet. Ask them to register and sign in to the desktop app once");
             }
             return LangText.of("用户不存在: ", "User not found: ") + raw;
         }
         if (raw.contains("@")) {
-            return LangText.of(
-                    "对方还没用这个邮箱登录过 AI WorkDeck，请让对方先登录一次再加",
-                    "Nobody has signed in to AI WorkDeck with that email yet - ask them to sign in once, then add them");
+            return LangText.branded(
+                    "对方还没用这个邮箱登录过 [[brand]]，请让对方先登录一次再加",
+                    "Nobody has signed in to [[brand]] with that email yet - ask them to sign in once, then add them");
         }
         if (phoneForLookup(raw) != null) {
-            return LangText.of(
-                    "对方还没用这个手机号登录过 AI WorkDeck，请让对方先登录一次再加",
-                    "Nobody has signed in to AI WorkDeck with that phone number yet - ask them to sign in once, then add them");
+            return LangText.branded(
+                    "对方还没用这个手机号登录过 [[brand]]，请让对方先登录一次再加",
+                    "Nobody has signed in to [[brand]] with that phone number yet - ask them to sign in once, then add them");
         }
         return LangText.of("用户不存在: ", "User not found: ") + raw;
     }
@@ -379,11 +387,11 @@ public class ProjectMemberService {
         if (user.getAvatarUrl() != null && !user.getAvatarUrl().isBlank()) {
             return user.getAvatarUrl();
         }
-        if (accountBindingRepository == null || accountBaseUrl == null || accountBaseUrl.isBlank()) {
+        if (accountBindingRepository == null || accountBaseUrl() == null || accountBaseUrl().isBlank()) {
             return null;
         }
         return accountBindingRepository.findByUserId(user.getId())
-                .map(b -> trimTrailingSlash(accountBaseUrl) + "/api/avatar/" + b.getExternalAccountId())
+                .map(b -> trimTrailingSlash(accountBaseUrl()) + "/api/avatar/" + b.getExternalAccountId())
                 .orElse(null);
     }
 
@@ -398,11 +406,11 @@ public class ProjectMemberService {
             if (user.getAvatarUrl() != null && !user.getAvatarUrl().isBlank()) result.put(user.getId(), user.getAvatarUrl());
             else unbound.add(user.getId());
         }
-        if (unbound.isEmpty() || accountBindingRepository == null || accountBaseUrl == null || accountBaseUrl.isBlank()) {
+        if (unbound.isEmpty() || accountBindingRepository == null || accountBaseUrl() == null || accountBaseUrl().isBlank()) {
             return result;
         }
         for (AccountBinding binding : accountBindingRepository.findByUserIdIn(unbound)) {
-            result.putIfAbsent(binding.getUserId(), trimTrailingSlash(accountBaseUrl) + "/api/avatar/" + binding.getExternalAccountId());
+            result.putIfAbsent(binding.getUserId(), trimTrailingSlash(accountBaseUrl()) + "/api/avatar/" + binding.getExternalAccountId());
         }
         return result;
     }

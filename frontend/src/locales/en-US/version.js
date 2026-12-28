@@ -305,7 +305,7 @@ export default {
   onlyYouInCaseFile: 'You’re currently the only person on this case file.',
   addColleagueLabel: 'Add a Colleague',
   colleagueContactPlaceholder: 'Colleague’s phone number or email',
-  addColleagueByContactNote: 'Use the phone number or email your colleague signs in to AI WorkDeck with. If they have never signed in, ask them to do that once before you add them.',
+  addColleagueByContactNote: 'Use the phone number or email your colleague signs in to [[brand]] with. If they have never signed in, ask them to do that once before you add them.',
   addAction: 'Add',
   // Look up first, then add: one wrong digit puts a stranger on the case file.
   lookupAction: 'Find',
@@ -320,7 +320,7 @@ export default {
   copyThisText: 'Copy This Text',
   inviteFooterNote: 'Your colleague also needs an account for this case library; once added, they can follow these steps on their own computer to pull the case file.',
   addToOfficialLibraryTitle: 'Add to Team Case Library',
-  addToOfficialLibraryNote: 'Your AI WorkDeck account is all you need - no server address to type. Once it is in, add your colleagues and everyone pulls their own copy to work on.',
+  addToOfficialLibraryNote: 'Your [[brand]] account is all you need - no server address to type. Once it is in, add your colleagues and everyone pulls their own copy to work on.',
   // No official library on this site and no connection on this machine: the hand-typed
   // address entry is gone, so the UI says so plainly instead of offering a dead link.
   noLibraryAvailableNote: 'No team case library is available yet, so this case file stays on this computer only.',
@@ -358,9 +358,9 @@ export default {
   // Invite text: the full message sent to a colleague, extracted as one key.
   // Two keys (with/without an inviter name) so English can put a space after {inviter}.
   // Since dev-board#440 this is the only variant: the colleague never types a server address
-  // (that step is gone from the UI) - their own AI WorkDeck account is enough.
-  inviteTextOfficial: '{inviter} invites you to work on {project} together on AI WorkDeck.\n\nHere’s how to join:\n1. Sign in to the desktop app with your own AI WorkDeck account;\n2. Open the project list and click “Pull a Case File from the Team Case Library”;\n3. Select {project} and click “Pull to This Device”.\n\nAfter that, we each work on our own copy and click “Submit Draft” to merge changes together.',
-  inviteTextOfficialNoInviter: 'You’re invited to work on {project} together on AI WorkDeck.\n\nHere’s how to join:\n1. Sign in to the desktop app with your own AI WorkDeck account;\n2. Open the project list and click “Pull a Case File from the Team Case Library”;\n3. Select {project} and click “Pull to This Device”.\n\nAfter that, we each work on our own copy and click “Submit Draft” to merge changes together.',
+  // (that step is gone from the UI) - their own account is enough.
+  inviteTextOfficial: '{inviter} invites you to work on {project} together on [[brand]].\n\nHere’s how to join:\n1. Sign in to the desktop app with your own [[brand]] account;\n2. Open the project list and click “Pull a Case File from the Team Case Library”;\n3. Select {project} and click “Pull to This Device”.\n\nAfter that, we each work on our own copy and click “Submit Draft” to merge changes together.',
+  inviteTextOfficialNoInviter: 'You’re invited to work on {project} together on [[brand]].\n\nHere’s how to join:\n1. Sign in to the desktop app with your own [[brand]] account;\n2. Open the project list and click “Pull a Case File from the Team Case Library”;\n3. Select {project} and click “Pull to This Device”.\n\nAfter that, we each work on our own copy and click “Submit Draft” to merge changes together.',
 
   // ---- InviteMemberDialog.vue ----
   addPeopleTitle: 'Add People to This Case File',
@@ -380,7 +380,7 @@ export default {
   inviteLinkLabel: 'Invite Link',
   copyLink: 'Copy Link',
   copiedInline: 'Copied',
-  inviteLinkNote: 'Send this link to your colleague so they can install AI WorkDeck and sign in with their phone number. Once they have, look them up here again and you can add them.',
+  inviteLinkNote: 'Send this link to your colleague so they can install [[brand]] and sign in with their phone number. Once they have, look them up here again and you can add them.',
   addedPerson: '{name} has been added',
   memberPermissionLabel: 'What they can do on this case file',
   localMemberDualTrackHint: 'This adds a participant for this case file on this device only. If the case file has already been added to the Team Case Library, you also need to add them again under Case Members in the Collaborate panel, or they won’t be able to pull the case file.',
@@ -659,7 +659,7 @@ export default {
   archiveStatusTampered: 'Tampering detected',
   archiveStatusTamperedDesc: 'One or more checks failed. Review the issues below before relying on this archive.',
   archiveStatusUnverifiable: 'Cannot verify archive',
-  archiveStatusUnverifiableDesc: 'This file does not contain a supported AI WorkDeck tamper-evident manifest.',
+  archiveStatusUnverifiableDesc: 'This file does not contain a supported [[brand]] tamper-evident manifest.',
   archiveMatterLabel: 'Matter',
   archiveExportedAtLabel: 'Exported at',
   archiveFilesCheckedLabel: 'Files',

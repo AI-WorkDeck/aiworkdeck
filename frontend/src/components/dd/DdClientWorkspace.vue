@@ -288,7 +288,7 @@ export default {
       this.joining = true; this.error = ''; this.chatInviteNotice = false
       try { const row = await connectDdClient(this.code.trim(), this.cloudConnectionId || null); this.code = ''; this.selectedId = row.id; this.adding = false; await this.load() }
       catch (e) {
-        // A project-chat invitation code is for AI WorkDeck accounts; point the client at their own project chat instead.
+        // A project-chat invitation code is for product accounts; point the client at their own project chat instead.
         if (e.reason === 'CHAT_INVITE_CODE') { this.chatInviteNotice = true; this.error = '' }
         else this.error = e.message
       } finally { this.joining = false }

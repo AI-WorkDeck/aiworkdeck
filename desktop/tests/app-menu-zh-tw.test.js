@@ -53,3 +53,10 @@ test('zh-CN keeps the renderer labels untouched', () => {
   for (const fn of handlers) fn({}, { flags: {}, menus: [{ id: 'app', items: [{ id: 'app.checkUpdate', label: '检查更新…' }] }, { id: 'edit', items: [] }] })
   assert.ok(labels(built).includes('检查更新…'))
 })
+
+test('the Help entry About of the Windows menu bar does not appear a second time in the native menu', () => {
+  for (const fn of handlers) fn({}, { flags: {}, menus: [{ id: 'help', label: '帮助', items: [{ id: 'help.website', label: '官网' }, { id: 'help.about', label: '关于' }] }] })
+  const help = built.find((m) => m.label === '帮助')
+  assert.deepStrictEqual(labels(help.submenu), ['官网'])
+  assert.ok(labels(built).includes('关于 AI WorkDeck'))
+})

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible && site" class="awd-mask" v-awd-modal="close" @click.self="close">
+  <div v-if="visible && presetCents.length" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog recharge-dialog">
       <div class="awd-header recharge-header">
         <span class="awd-title">{{ $t('admin.rechargeTitle') }}</span>
@@ -24,7 +24,7 @@
               @click="pickPreset(cents)"
             >
               <span class="recharge-preset-cur">{{ currencySymbol }}</span>
-              <span class="recharge-preset-text">{{ (cents / 100).toFixed(0) }}</span>
+              <span class="recharge-preset-text">{{ amount(cents, site).slice(1) }}</span>
             </div>
           </div>
           <span class="recharge-label recharge-custom-label">{{ $t('admin.rechargeCustomLabel') }}</span>
@@ -53,14 +53,14 @@
             <span v-if="!isCnSite" class="recharge-line">{{ $t('prices.rounded') }}</span>
           </div>
           <!-- component :is 'button'：uni-h5 会把模板里的 button 标签换成自带样式的 uni-button -->
-          <div v-if="isCnSite" class="recharge-pro-upsell">
+          <div v-if="isCnSite && plan" class="recharge-pro-upsell">
             <div class="recharge-pro-upsell-text">
-              <span class="recharge-pro-title">{{ $t('prices.proTitle') }}</span>
+              <span class="recharge-pro-title">{{ plan.offer }}</span>
               <span v-if="aiUse">{{ $t('prices.aiUse', aiUse) }}</span>
               <span v-if="pro && pro.intro">{{ $t('prices.proTerms', pro) }}</span>
               <span v-else-if="pro">{{ $t('prices.proPrice', { price: pro.standard }) }}</span>
             </div>
-            <component :is="'button'" type="button" class="recharge-pro-upsell-btn" @click="openProSubscribe">{{ $t('prices.proCta') }}</component>
+            <component :is="'button'" type="button" class="recharge-pro-upsell-btn" @click="openProSubscribe">{{ plan.cta }}</component>
           </div>
         </template>
 
@@ -105,21 +105,19 @@
 <script>
 import { errorText } from '@/utils/errorToast.js'
 // Also mounted as a standalone app by requireRecharge: use native elements and click/input events.
-// 充值弹窗（dev-board#184）：档位按站点（cn ¥10/¥50/¥100/¥300，intl $10/$20/$50，与官网
-// RechargeDialog 一致）+ 自定义金额；价格与「大约够做什么」来自官网，取不到就不显示（dev-board#2827）；微信站站内渲染二维码，Stripe 站外跳浏览器。
+// 充值弹窗（dev-board#184）：档位按站点取品牌的 pricing.json（与官网同一份）+ 自定义金额；
+// 价格与「大约够做什么」来自官网，取不到就不显示（dev-board#2827）；微信站站内渲染二维码，Stripe 站外跳浏览器。
 // 两种形态都轮询 getRechargeStatus，paid 即成功。
 //
 // 轮询清理红线（本仓踩过：Stripe 回跳轮询被 cleanup 掐死）：定时器句柄存在组件实例上，
 // beforeUnmount 与「关闭弹窗」都只清**自己的**定时器，不写任何全局 [open] 态互斥逻辑。
 import { createAccountRecharge, getRechargeStatus, getAccountBalance, getPlatformPrices, getCloudAccountGeneration } from '@/services/api.js'
+import { planOf, topUpAmounts } from '@/utils/offers.js'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
 import { activeSite, loadSiteLinks } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { amount, priceRows, topUpCounts, proPrices, proIncludes } from '@/utils/prices.js'
 
-// 与官网 RechargeDialog 一致的档位（单位：分）
-const PRESETS_CN = [1000, 5000, 10000, 30000]
-const PRESETS_INTL = [1000, 2000, 5000]
 const DEFAULT_CN = 5000
 // 自定义金额上限：1 万元（与后端 RECHARGE_MAX_CENTS 同）
 const MAX_YUAN = 10000
@@ -162,7 +160,11 @@ export default {
       return this.isCnSite ? '¥' : '$'
     },
     presetCents() {
-      return this.isCnSite ? PRESETS_CN : PRESETS_INTL
+      return topUpAmounts(this.site)
+    },
+    /** 套餐只在国内站能在应用内开通 */
+    plan() {
+      return this.isCnSite ? planOf('cn', this.$t, this.$i18n.locale) : null
     },
     /** 当前选中或填写的金额；填得不对时为 0 */
     chosenCents() {
@@ -198,7 +200,8 @@ export default {
   watch: {
     site(now) {
       // 换了站，上一站选的金额与已下的单都不算数
-      if (now && this.visible) {
+      if (now && this.visible && !this.presetCents.length) this.close() // nothing is sold there
+      else if (now && this.visible) {
         this.resetState()
         this.checkBillingLine()
         this.loadPrices()
@@ -223,11 +226,12 @@ export default {
     this.stopPolling()
   },
   methods: {
+    amount,
     /** 站点查不到就说明原因并关掉，不猜一个站点来定价。 */
     async requireSite() {
-      if (this.site) return
       await loadSiteLinks()
-      if (this.site || !this.visible) return
+      if (!this.visible || this.presetCents.length) return
+      if (this.site) return this.close()
       uni.showToast({ title: this.$t('admin.rechargeCreateFailed'), icon: 'none' })
       this.close()
     },
@@ -242,7 +246,7 @@ export default {
       this.bqtOnly = false
       this.bqtRenewPoints = ''
       this.step = 'pick'
-      this.selectedCents = this.isCnSite ? DEFAULT_CN : this.presetCents[0]
+      this.selectedCents = this.isCnSite && this.presetCents.includes(DEFAULT_CN) ? DEFAULT_CN : this.presetCents[0]
       this.prices = null
       this.balance = null
       this.customInput = ''
@@ -287,9 +291,9 @@ export default {
       const s = String(raw || '').trim()
       if (!s) return null
       if (!/^\d+(\.\d{1,2})?$/.test(s)) return null
-      const yuan = Number(s)
-      if (!(yuan > 0) || yuan > MAX_YUAN) return null
-      return Math.round(yuan * 100)
+      const [whole, part = ''] = s.split('.')
+      const cents = Number(whole) * 100 + Number(part.padEnd(2, '0'))
+      return cents > 0 && cents <= MAX_YUAN * 100 ? cents : null
     },
     async submit() {
       if (this.submitting || this.bqtOnly) return

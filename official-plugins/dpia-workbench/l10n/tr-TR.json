@@ -1,7 +1,7 @@
 {
   "plugin.name": "DPIA Çalışma Alanı",
   "plugin.description": "Veri Koruma Etki Değerlendirmesi: kaynak izleme, olgu doğrulama, soru-cevap takibi, risk & iyileştirme, sürekli yeniden değerlendirme ve sürümlü raporlar. Zhu Lingfeng'in DSH DPIA Workbench'inden uyarlanmıştır; Node.js, Python ve LibreOffice gerektirir.",
-  "plugin.author": "AI WorkDeck (Kaynak: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Kaynak: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Node.js Çalıştırılabilir Dosyası",
   "setting.nodePath.description": "Sistem PATH'inden node kullanmak için boş bırakın; Node.js 20 veya daha yenisi gerekir.",
   "setting.pythonPath.label": "Python Çalıştırılabilir Dosyası",

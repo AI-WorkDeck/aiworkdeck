@@ -67,7 +67,9 @@ public final class NewDocumentTemplates {
     }
 
     public static InputStream open(String resource) throws IOException {
-        InputStream in = NewDocumentTemplates.class.getResourceAsStream(resource);
+        // A brand may bring its own files under templates/document/ (brand/templates.md).
+        InputStream in = com.checkba.brand.BrandConfig.get().open("templates/document/" + resource.substring(RESOURCE_DIR.length()));
+        if (in == null) in = NewDocumentTemplates.class.getResourceAsStream(resource);
         if (in == null) throw new IOException("bundled template missing: " + resource);
         return in;
     }

@@ -63,7 +63,7 @@ public class MobileAssignmentInboxService {
     public static final String STATUS_OFFLINE = "OFFLINE";
     public static final String STATUS_NO_DESKTOP = "NO_DESKTOP";
     public static final String STATUS_TIMEOUT = "TIMEOUT";
-    /** 桌面端不认识这个动作：手机提示更新电脑上的 AI WorkDeck（dev-board#2588）。 */
+    /** 桌面端不认识这个动作：手机提示更新电脑上的 本产品（dev-board#2588）。 */
     public static final String STATUS_UPDATE_REQUIRED = "UPDATE_REQUIRED";
 
     public static final String NUDGE_KIND = "assignment";

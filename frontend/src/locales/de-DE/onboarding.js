@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Community-Edition",
       "tagline": "Die IDE für Anwälte.",
       "taglineAccent": "für Anwälte.",
@@ -91,11 +91,13 @@ export default {
     "consentHideNotice": "Hinweis ausblenden",
     "consentFailed": "Konnte nicht gespeichert werden. Bitte erneut versuchen.",
     "consentLater": "Später",
-    "crossBorderNoticeBody": "Die chinesische Website verbindet sich über AI WorkDeck-Server mit Alibaba Cloud Bailian; die internationale Website nutzt OpenRouter. An die KI übermittelte Texte und Dateiauszüge dienen der Inferenz und Abrechnung. Je nach Modell kann die Verarbeitung außerhalb Festlandchinas erfolgen. Sie können Ihre Einwilligung in den Einstellungen widerrufen; dadurch wird der Plattform-KI-Zugang deaktiviert.",
+    "crossBorderNoticeBody": "Die chinesische Website verbindet sich über [[brand]]-Server mit Alibaba Cloud Bailian; die internationale Website nutzt OpenRouter. An die KI übermittelte Texte und Dateiauszüge dienen der Inferenz und Abrechnung. Je nach Modell kann die Verarbeitung außerhalb Festlandchinas erfolgen. Sie können Ihre Einwilligung in den Einstellungen widerrufen; dadurch wird der Plattform-KI-Zugang deaktiviert.",
     "agreementRequired": "Aktivieren Sie das Kontrollkästchen, um den Nutzungsbedingungen und der Datenschutzerklärung zuzustimmen und fortzufahren",
     "crossBorderLabelDomestic": "Gesonderte Einwilligung: An die KI übermittelte Inhalte können außerhalb Festlandchinas verarbeitet werden",
     "crossBorderNoticeTitleDomestic": "Einwilligung in eine mögliche Verarbeitung außerhalb Festlandchinas",
-    "crossBorderNoticeBodyDomestic": "Die China-Website ist über AI WorkDeck-Server mit Alibaba Cloud Bailian verbunden. Wenn Sie ein Modell verwenden, bei dem Inhalte Festlandchina verlassen können, werden Ihre Frage und die benötigten Dateiinhalte möglicherweise außerhalb Festlandchinas verarbeitet, um die Antwort zu erstellen und abzurechnen. Welches Unternehmen sie wo verarbeitet, steht in der Modellliste. Sie können die Einwilligung in den Einstellungen widerrufen; diese Modelle sind dann nicht mehr verfügbar, die anderen funktionieren weiter.",
+    "crossBorderNoticeBodyDomestic": "Die China-Website ist über [[brand]]-Server mit Alibaba Cloud Bailian verbunden. Wenn Sie ein Modell verwenden, bei dem Inhalte Festlandchina verlassen können, werden Ihre Frage und die benötigten Dateiinhalte möglicherweise außerhalb Festlandchinas verarbeitet, um die Antwort zu erstellen und abzurechnen. Welches Unternehmen sie wo verarbeitet, steht in der Modellliste. Sie können die Einwilligung in den Einstellungen widerrufen; diese Modelle sind dann nicht mehr verfügbar, die anderen funktionieren weiter.",
+    "crossBorderNoticeBodyNeutral": "Die KI-Funktionen nutzen den Modelldienst, den der Betreiber von [[brand]] eingerichtet hat. An die KI übermittelte Texte und Dateiauszüge werden für Inferenz und Abrechnung verwendet; der Ort der Verarbeitung hängt von diesem Dienst ab und kann außerhalb Ihres Landes oder Ihrer Region liegen. Sie können die Einwilligung in den Einstellungen widerrufen; dadurch wird der KI-Kanal der Plattform deaktiviert.",
+    "crossBorderNoticeBodyDomesticNeutral": "Die KI-Funktionen nutzen den Modelldienst, den der Betreiber von [[brand]] eingerichtet hat. Wenn Sie ein Modell verwenden, bei dem Inhalte Festlandchina verlassen können, werden Ihre Frage und die benötigten Dateiinhalte möglicherweise außerhalb Festlandchinas verarbeitet, um die Antwort zu erstellen und abzurechnen. Welches Unternehmen sie wo verarbeitet, steht in der Modellliste. Sie können die Einwilligung in den Einstellungen widerrufen; diese Modelle sind dann nicht mehr verfügbar, die anderen funktionieren weiter.",
     "modelListLink": "Modellliste ansehen",
     "switchSiteTitle": "Standort wechseln",
     "switchSiteContent": "Beim Wechsel zu „{name}“ werden lokale Daten gelöscht, die mit dem aktuellen Standort verknüpft sind: die Kontoverbindung, zwischengespeicherte Kaufberechtigungen, den Plattform-KI-Schlüssel sowie alle mit einem Kontoschlüssel freigeschalteten Lizenzen (Freischaltungen per Testcode sind nicht betroffen).",

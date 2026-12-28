@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
   "title": "Content may be processed outside mainland China. Agree?",
-  "text": "Phone capture sorting, the conversation assistant and the client Q&A assistant run in the AI WorkDeck cloud. When you use them, related content may be processed outside mainland China.",
+  "text": "Phone capture sorting, the conversation assistant and the client Q&A assistant run in the [[brand]] cloud. When you use them, related content may be processed outside mainland China.",
   "agree": "Agree",
   "decline": "Not now",
   "once": "Asked only once. You can change this in Settings → Privacy & Data.",

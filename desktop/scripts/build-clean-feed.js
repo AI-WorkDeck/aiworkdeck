@@ -14,10 +14,13 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { brand } = require('../main/brand')
 const { UPDATE_PUBKEY_PEM } = require('../main/services/update-service')
 
 // 官网现有的联系页（带联系邮箱）。缺了它客户端会退到官网首页，那里发的是公开版。
-const CONTACT_PAGE = 'https://www.aiworkdeck.com/about'
+// 其他品牌用自己填的大版本下载页。
+const { majorDownloadPage } = brand.update
+const CONTACT_PAGE = brand.isDefault ? new URL('/about', majorDownloadPage).href : majorDownloadPage
 
 function buildCleanFeed({ version, outDir, signingKey, publicKeyPem = UPDATE_PUBKEY_PEM }) {
   // 只收 X.Y.0。客户端对同大版本的更高小版本走补丁路径：清单里没有组件也会激活一个空
@@ -26,9 +29,11 @@ function buildCleanFeed({ version, outDir, signingKey, publicKeyPem = UPDATE_PUB
   // 更低大版本的客户端照旧看到新大版本、被引到联系页。
   const m = /^(\d+\.\d+)\.0$/.exec(String(version))
   if (!m) throw new Error(`版本号不合法: ${version}（洁净版清单只发 X.Y.0）`)
+  if (!brand.update.enabled) throw new Error(`brand "${brand.id}" has update.enabled false: its apps never ask for updates`)
   if (!signingKey) throw new Error('env UPDATE_SIGNING_KEY 缺失')
   const manifest = {
     schema: 1,
+    ...(brand.isDefault ? {} : { brand: brand.id }),
     profile: 'clean',
     generatedAt: new Date().toISOString(),
     latestMajor: m[1],

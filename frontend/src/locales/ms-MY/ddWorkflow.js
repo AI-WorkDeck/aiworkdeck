@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "Jemputan ini untuk akaun AI WorkDeck. Anda boleh berbincang dengan peguam anda dalam sembang projek di sini.",
+      "chatInviteCode": "Jemputan ini untuk akaun [[brand]]. Anda boleh berbincang dengan peguam anda dalam sembang projek di sini.",
       "openChat": "Buka sembang projek",
       "joinFirst": "Masuk ke projek dahulu dengan kod akses yang dihantar oleh peguam anda, kemudian gunakan sembang projek.",
       "title": "Sembang Projek",
@@ -181,7 +181,7 @@ export default {
     "joining": "Sedang menyertai…",
     "caseLibrary": "Pustaka kes",
     "officialCaseLibrary": "Pustaka kes rasmi",
-    "personalWorkspaceHint": "Projek yang disertai kekal dalam tab ini. Anda boleh terus menggunakan fungsi AI WorkDeck yang lain.",
+    "personalWorkspaceHint": "Projek yang disertai kekal dalam tab ini. Anda boleh terus menggunakan fungsi [[brand]] yang lain.",
     "stepConnectTitle": "1. Sambung dengan kod akses",
     "stepConnectDesc": "Gunakan kod peguam anda untuk menyambungkan projek jemputan tanpa mengubah akaun utama atau fail tempatan anda.",
     "stepConnectDescPortal": "Masukkan kod akses daripada peguam anda untuk melihat senarai dokumen yang perlu disediakan.",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "Kod sumber",
     "fallbackProject": "Projek jemputan {id}",
     "fallbackFile": "Fail",
-    "notificationTitle": "AI WorkDeck · Usaha wajar",
+    "notificationTitle": "[[brand]] · Usaha wajar",
     "reasonSeparator": ": ",
     "status": {
       "category": "Kategori dokumen",

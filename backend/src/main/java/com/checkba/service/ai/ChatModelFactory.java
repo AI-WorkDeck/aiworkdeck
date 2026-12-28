@@ -785,9 +785,9 @@ public class ChatModelFactory {
         if (userId == null || (!localMode && platformAiChannel.usesMachineKey(userId))) {
             throw new com.checkba.service.account.AccountException(
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
-                    com.checkba.service.LangText.of(
-                            "本次沟通助手未连接可用的平台账户，请连接 AI  WorkDeck账户后重试",
-                            "No usable platform account is linked to this assistant session. Connect your AI WorkDeck account and try again."));
+                    com.checkba.service.LangText.branded(
+                            "本次沟通助手未连接可用的平台账户，请连接 [[brand]] 账户后重试",
+                            "No usable platform account is linked to this assistant session. Connect your [[brand]] account and try again."));
         }
         long started = System.nanoTime();
         String modelId = resolvePlatformModel("default", true);
@@ -1106,17 +1106,17 @@ public class ChatModelFactory {
     }
 
     /**
-     * provider 对象只发给 OpenRouter（含官方中转 addin.workdeck.ai/openrouter-relay，与 pptx-service 的 is_openrouter
+     * provider 对象只发给 OpenRouter（含国际站云后端的中转 /openrouter-relay，与 pptx-service 的 is_openrouter
      * 同一口径）。自备 Key 的用户可以填别的 OpenAI 兼容地址，那边不认这个字段，严格的会整条 400。
      */
-    static boolean isOpenRouterEndpoint(String baseUrl) {
+    public static boolean isOpenRouterEndpoint(String baseUrl) {
         if (baseUrl == null || baseUrl.isBlank()) return false;
         try {
             java.net.URI uri = java.net.URI.create(baseUrl.trim());
             String host = uri.getHost();
             String path = uri.getPath() == null ? "" : uri.getPath().replaceAll("/+$", "");
             return "openrouter.ai".equalsIgnoreCase(host)
-                    || "addin.workdeck.ai".equalsIgnoreCase(host) && "/openrouter-relay/api/v1".equals(path);
+                    || com.checkba.brand.BrandConfig.get().isHost(host, "intl", "cloudBackend") && "/openrouter-relay/api/v1".equals(path);
         } catch (IllegalArgumentException e) {
             return false;
         }
@@ -1492,13 +1492,13 @@ public class ChatModelFactory {
                     // Custom Headers for OpenRouter
                     // .defaultRequestProperties(Map.of(
                     //         "HTTP-Referer", "https://checkba.com", // Replace with actual URL
-                    //         "X-Title", "Checkba AI WorkDeck"
+                    //         "X-Title", "Checkba"
                     // ))
                     .build(), modelId);
         });
     }
 
-    // ==================== 平台通道「AI WorkDeck 云端」 ====================
+    // ==================== 平台通道「本产品 云端」 ====================
 
     /** Explicit platform consumers also use the site catalogue when the desktop default is BYOK/local. */
     private String resolvePlatformModel(String targetModel, boolean logFallback) {
@@ -1705,7 +1705,7 @@ public class ChatModelFactory {
      * 断开账户后把 activeProvider 从平台通道摘下来，返回切换到的供应商（本来就不是平台通道时返回 null）。
      *
      * 不做这一步的话：platformAiChannel 不可用 → 每条消息都在 {@link #platformConnection} 抛
-     * NOT_CONNECTED，而设置页仍把「AI WorkDeck 云端」渲染成正常选中（不可选标记刻意豁免当前选项），
+     * NOT_CONNECTED，而设置页仍把「本产品 云端」渲染成正常选中（不可选标记刻意豁免当前选项），
      * 用户看不出问题出在哪。落点按「哪个还能用」挑，避免一律摔回本地 Ollama（多数人没装）。
      */
     public String demotePlatformProvider() {

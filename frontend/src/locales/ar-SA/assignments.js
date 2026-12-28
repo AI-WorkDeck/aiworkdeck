@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "التكلفة غير معروفة",
-    notBilled: "لا تُحتسب عبر AI WorkDeck",
+    notBilled: "لا تُحتسب عبر [[brand]]",
     pending: "قيد التسوية",
     estimate: "نحو {amount}",
   },

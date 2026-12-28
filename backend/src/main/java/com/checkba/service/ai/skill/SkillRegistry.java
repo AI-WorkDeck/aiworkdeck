@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.skill;
 
+import com.checkba.service.LangText;
 import com.checkba.util.LogSafe;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.ai.PluginService;
@@ -422,7 +423,7 @@ public class SkillRegistry {
         // 1. 可写目录（广场安装落点）。**先扫它**：id 去重是"先扫到优先"，
         //    这样广场装的同 id skill 能覆盖随发行版分发的那份——内置 skill 出了问题
         //    可以走广场热修，不必等下一个客户端版本。被盖住的会打日志。
-        scanSkillDir(new File(properties.getDir()), "writable");
+        scanSkillDir(new File(properties.getDir()), false);
         // 2. 随发行版分发的只读内置目录（打包态由 AI_SKILLS_BUILTIN_DIR 注入）。
         //    dev 态留空——那时内置 skill 就在上面那个相对目录里。
         String builtin = properties.getBuiltinDir();
@@ -431,12 +432,12 @@ public class SkillRegistry {
             // 两处配到同一个目录时别扫两遍（否则每个内置 skill 都要报一次重复告警）。
             // 必须比 canonical 路径：一边可能是相对路径、一边绝对路径，File.equals 只做字面比较。
             if (!sameDir(builtinDir, new File(properties.getDir()))) {
-                scanSkillDir(builtinDir, "builtin");
+                scanSkillDir(builtinDir, true);
             }
         }
         // 3. 插件携带的 skill 目录（manifest.skills，规范 v2.1）
         for (PluginService.PluginSkillDir psd : pluginService.getPluginSkillDirs()) {
-            register(psd.dir(), psd.pluginId());
+            register(psd.dir(), psd.pluginId(), false);
         }
     }
 
@@ -448,9 +449,9 @@ public class SkillRegistry {
         }
     }
 
-    private void scanSkillDir(File dir, String label) {
+    private void scanSkillDir(File dir, boolean preinstalled) {
         if (!dir.isDirectory()) {
-            log.info("Skills dir '{}' ({}) not found, skip", LogSafe.chars(dir.getPath()), label);
+            log.info("Skills dir '{}' ({}) not found, skip", LogSafe.chars(dir.getPath()), preinstalled ? "builtin" : "writable");
             return;
         }
         // Dot-folders are never skills: a staging folder left by an interrupted install (dev-board#2034) sorts first
@@ -459,7 +460,7 @@ public class SkillRegistry {
         if (skillDirs == null) return;
         java.util.Arrays.sort(skillDirs);
         for (File skillDir : skillDirs) {
-            register(skillDir, null);
+            register(skillDir, null, preinstalled);
         }
     }
 
@@ -489,7 +490,7 @@ public class SkillRegistry {
         return hiddenIds.contains(id) || names != null && java.util.Arrays.stream(names).anyMatch(name -> name.equalsIgnoreCase(id));
     }
 
-    private void register(File skillDir, String sourcePluginId) {
+    private void register(File skillDir, String sourcePluginId, boolean preinstalled) {
         try {
             SkillDefinition skill = parseSkillDir(skillDir);
             if (skill == null) {
@@ -509,6 +510,9 @@ public class SkillRegistry {
                 return;
             }
             skill.setSourcePluginId(sourcePluginId);
+            // A SKILL.md delivered with the app (a brand may bring some) was not imported by the user: no Uninstall and
+            // no overwriting, only the activation mode, as for our own skills.
+            if (preinstalled) skill.setImportedFormat(null);
             SkillDefinition previous = skills.putIfAbsent(skill.getId(), skill);
             if (previous != null) {
                 log.warn("Duplicate skill id '{}', skip dir: {}", skill.getId(), skillDir);
@@ -582,6 +586,9 @@ public class SkillRegistry {
             Map<String, Object> cast = (Map<String, Object>) parsed;
             raw = cast;
         }
+        // Only a skill that asks for it gets the names of the brand: the ones we ship do. What a user wrote stays as written.
+        boolean branded = Boolean.TRUE.equals(raw.get("brand_tokens")) && !Boolean.TRUE.equals(asBoolean(raw.get("authored_locally")));
+        if (branded) raw = withBrandNames(raw);
 
         SkillDefinition skill = new SkillDefinition();
         skill.setId(asString(raw.get("id")));
@@ -647,13 +654,15 @@ public class SkillRegistry {
                     skill.getId(), skill.getPromptFile(), skillDir);
             return null;
         }
-        skill.setPromptTemplate(Files.readString(prompt.toPath(), StandardCharsets.UTF_8));
+        String zh = Files.readString(prompt.toPath(), StandardCharsets.UTF_8);
+        skill.setPromptTemplate(branded ? LangText.zh(zh) : zh);
 
         // 英文 prompt 模板（约定文件名 prompt.en.md，可选）：存在即加载，英文模式注入时优先用它。
         // 扫描期两版都读进内存——语言是运行期设置，切换语言不需要 rescan。
         File promptEn = new File(skillDir, "prompt.en.md");
         if (promptEn.isFile()) {
-            skill.setPromptTemplateEn(Files.readString(promptEn.toPath(), StandardCharsets.UTF_8));
+            String en = Files.readString(promptEn.toPath(), StandardCharsets.UTF_8);
+            skill.setPromptTemplateEn(branded ? LangText.en(en) : en);
         }
         // 法域清单（约定目录 checklists/*.md，可选，dev-board#1957）：按文件名排序追加到中英两版 prompt 末尾。
         // 清单按「文档的语言/法域」取用而不是按应用语言，所以两版都带全；每份清单自己写明适用条件。
@@ -670,6 +679,17 @@ public class SkillRegistry {
             }
         }
         return skill;
+    }
+
+    /** [[brand]] 等品牌令牌换成实际名称；键名以 _en 结尾的是英文文案。 */
+    private static Map<String, Object> withBrandNames(Map<String, Object> yml) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        yml.forEach((key, value) -> {
+            java.util.function.UnaryOperator<Object> named = v -> !(v instanceof String text) ? v
+                    : key.endsWith("_en") ? LangText.en(text) : LangText.zh(text);
+            out.put(key, value instanceof List<?> list ? list.stream().map(named).collect(java.util.stream.Collectors.toList()) : named.apply(value));
+        });
+        return out;
     }
 
     /**

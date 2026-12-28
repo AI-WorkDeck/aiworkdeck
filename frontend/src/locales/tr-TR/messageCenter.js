@@ -102,7 +102,7 @@ export default {
   "inviteValidity": "Kod 24 saat geçerlidir ve yalnızca bir kez kullanılabilir; yeni kod oluşturmak öncekini iptal eder.",
   "inviteGenerate": "Kod oluştur",
   "inviteHintMember": "Bu koda sahip olan herkes sohbete katılıp önceki mesajları okuyabilir. Kodu yalnızca hedeflenen kişiyle paylaşın. {time} tarihine kadar geçerlidir.",
-  "inviteJoinHow": "Karşı taraf kendi AI WorkDeck hesabıyla uygulamada oturum açar ve kodu “{center} → {chats} → {join}” bölümüne ya da “{plugin}” içine girer. Müvekkil portalı bu kodu kabul etmez.",
+  "inviteJoinHow": "Karşı taraf kendi [[brand]] hesabıyla uygulamada oturum açar ve kodu “{center} → {chats} → {join}” bölümüne ya da “{plugin}” içine girer. Müvekkil portalı bu kodu kabul etmez.",
   "inviteCopy": "Kodu kopyala",
   "inviteCopied": "Kopyalandı",
   "inviteDone": "Tamam",
