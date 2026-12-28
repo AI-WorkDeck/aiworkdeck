@@ -66,6 +66,10 @@ final class AnswerWithFallback implements ChatLanguageModel {
         }
         if (answer != null && answer.tokenUsage() != null) unanswered.accept(first.modelId(), answer.tokenUsage());
         ChatModelFactory.PlatformChatModel usual = fallback.get();
+        if (usual == null) { // no open-weight model on offer
+            if (failure != null) throw failure;
+            return Response.from(AiMessage.from("")); // its tokens are recorded already
+        }
         log.warn("{} {}; {} answers instead", first.modelId(), kind, usual.modelId());
         answeredBy = usual.modelId();
         return call.apply(usual.model());

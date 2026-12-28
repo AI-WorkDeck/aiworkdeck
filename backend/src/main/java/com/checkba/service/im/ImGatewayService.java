@@ -77,7 +77,10 @@ public class ImGatewayService {
     public Object executeWithinScope(Long userId, String expectedScope, String action, Map<String,Object> params) {
         if (!ImService.ACTIONS.contains(action)) throw new IllegalArgumentException(com.checkba.service.LangText.of("不支持的沟通操作", "Unsupported IM action"));
         assertAccountScope(expectedScope);
-        if (!localMode) return service.executeRequest(userId, action, params);
+        if (!localMode) {
+            if ("agentReply".equals(action)) com.checkba.controller.AuthController.personAsks(userId); // the message center, dev-board#2990
+            return service.executeRequest(userId, action, params);
+        }
         CloudConnection connection;
         try {
             connection = cloud.connectOfficial(userId);

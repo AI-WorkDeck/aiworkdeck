@@ -161,9 +161,24 @@ class ServerAiRegionTest {
         region.sweep();
         assertEquals(2, region.kept());
         assertEquals(ALLOWED, asks(ANN));
-        now = now.plus(Duration.ofMinutes(59));
+        now = now.plus(Duration.ofMinutes(57));
         region.sweep();
         assertEquals(0, region.kept());
+    }
+
+    @Test
+    @DisplayName("cleaning up never forgets a mainland request that still counts")
+    void sweepKeepsWhatCounts() {
+        visit(ANN, "CN");
+        for (int minute = 1; minute < 6 * 60; minute++) {
+            now = now.plus(Duration.ofMinutes(1));
+            visit(ANN, "US");
+            var before = asks(ANN);
+            region.sweep();
+            assertEquals(before, asks(ANN), "minute " + minute);
+            if (minute < 5 * 60 + 55) assertEquals(REGION, before, "minute " + minute);
+        }
+        assertEquals(ALLOWED, asks(ANN));
     }
 
     @Test

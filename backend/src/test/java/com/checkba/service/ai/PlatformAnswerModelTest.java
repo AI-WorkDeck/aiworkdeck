@@ -106,7 +106,7 @@ class PlatformAnswerModelTest {
     }
 
     private ChatModelFactory.PlatformChatModel answerModel() {
-        return PlatformAiUserScope.call(USER, () -> models.getPlatformAnswerModel(LIMIT, 1800, (model, spent) -> unanswered.put(model, spent.outputTokenCount())));
+        return PlatformAiUserScope.call(USER, () -> models.getPlatformAnswerModel(LIMIT, 1800, (model, spent) -> unanswered.merge(model, spent.outputTokenCount(), Integer::sum)));
     }
 
     private List<String> asked() { return received.stream().map(r -> r.path("model").asText()).toList(); }
@@ -221,5 +221,8 @@ class PlatformAnswerModelTest {
         var inTime = new AnswerWithFallback(new ChatModelFactory.PlatformChatModel(fails, OPUS), () -> usual, () -> Duration.ofSeconds(11), (m, u) -> { });
         assertEquals("fine", inTime.generate("x"));
         assertEquals(V4, inTime.answeredBy());
+        var noOther = new AnswerWithFallback(new ChatModelFactory.PlatformChatModel(fails, OPUS), () -> null, () -> Duration.ofSeconds(11), (m, u) -> { });
+        assertThrows(RuntimeException.class, () -> noOther.generate("x"));
+        assertEquals(OPUS, noOther.answeredBy());
     }
 }

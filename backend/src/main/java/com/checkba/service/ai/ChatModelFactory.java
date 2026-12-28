@@ -835,8 +835,11 @@ public class ChatModelFactory {
             Long userId = PlatformAiUserScope.current();
             boolean exempt = ConsentExemption.active();
             var model = new AnswerWithFallback(first, () -> {
-                java.util.function.Supplier<PlatformChatModel> usual = () ->
-                        official(() -> platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, openWeightDefault()));
+                java.util.function.Supplier<PlatformChatModel> usual = () -> official(() -> {
+                    String other = openWeightDefault(); // first: looking it up takes time too
+                    if (AiRegionPolicy.isClosedWeight(other)) return null;
+                    return platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, other);
+                });
                 return PlatformAiUserScope.call(userId, () -> exempt ? ConsentExemption.call(usual) : usual.get());
             }, () -> timeout.minusNanos(System.nanoTime() - started), unanswered);
             return new PlatformChatModel(model, model::answeredBy);

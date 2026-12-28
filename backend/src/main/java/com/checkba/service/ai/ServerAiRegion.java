@@ -52,7 +52,8 @@ public class ServerAiRegion {
 
     /** What {@code legal/PRIVACY.md} promises; the setting can only be shorter. */
     static final int MAX_HOURS = 6;
-    private static final Duration SWEEP = Duration.ofMinutes(1);
+    /** Everything counts, and is kept, five minutes less than that, so that the sweep has deleted it in time. */
+    private static final Duration LONGEST = Duration.ofHours(MAX_HOURS).minusMinutes(5);
     private static final String UNKNOWN = "";
     private static final String REQUEST_COUNTRY = ServerAiRegion.class.getName() + ".country";
 
@@ -101,14 +102,14 @@ public class ServerAiRegion {
         askedAt.put(userId, clock.get());
     }
 
-    /** Deletes what is about to be too old, also when nobody visits. */
+    /** Deletes what no longer counts, also when nobody visits. */
     @Scheduled(fixedDelay = 60_000)
     void sweep() {
-        Instant next = clock.get().plus(SWEEP);
-        askedAt.values().removeIf(at -> !fresh(at, next));
+        Instant now = clock.get();
+        askedAt.values().removeIf(at -> !fresh(at, now));
         for (Long user : seen.keySet()) {
             seen.computeIfPresent(user, (id, countries) -> {
-                countries.values().removeIf(at -> !fresh(at, next));
+                countries.values().removeIf(at -> !fresh(at, now));
                 return countries.isEmpty() ? null : countries;
             });
         }
@@ -141,7 +142,8 @@ public class ServerAiRegion {
     }
 
     private boolean fresh(Instant at, Instant now) {
-        return at.plus(Duration.ofHours(Math.max(0, Math.min(MAX_HOURS, settings.getLifetimeHours())))).isAfter(now);
+        Duration set = Duration.ofHours(Math.max(0, settings.getLifetimeHours()));
+        return at.plus(set.compareTo(LONGEST) < 0 ? set : LONGEST).isAfter(now);
     }
 
     private boolean allowedByWebsite(Long user, AiRegionPolicy.Family family) {
