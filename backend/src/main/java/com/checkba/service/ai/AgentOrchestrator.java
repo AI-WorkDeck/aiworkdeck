@@ -213,6 +213,20 @@ public class AgentOrchestrator {
         this.assignmentFileRows = rows;
     }
 
+    private com.checkba.repository.AssistantAssignmentRunRepository scheduleRuns;
+    private com.checkba.repository.AssistantAssignmentRepository scheduleAssignments;
+    private com.checkba.repository.PluginAgentSessionRepository pluginAgentSessions;
+
+    /** 判断「有没有要求记日程」要查的两件事（dev-board#2895）：交办的原话、这个对话是不是插件开的。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setScheduleSources(com.checkba.repository.AssistantAssignmentRunRepository runs,
+                                   com.checkba.repository.AssistantAssignmentRepository assignments,
+                                   com.checkba.repository.PluginAgentSessionRepository pluginSessions) {
+        this.scheduleRuns = runs;
+        this.scheduleAssignments = assignments;
+        this.pluginAgentSessions = pluginSessions;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentProjectTasks(com.checkba.repository.ProjectTaskRepository tasks) {
         this.assignmentProjectTasks = tasks;
@@ -751,6 +765,12 @@ public class AgentOrchestrator {
         java.util.Set<String> unusableTools = java.util.Set.of();
         /** 交办的后台运行（会话范围 assignment，dev-board#2509）：不起标题、不归类、不写记忆、不自进化。 */
         boolean assignmentRun;
+        /** 交办内容本身要求把日期记进日程（dev-board#2895）：只有这时这次运行才能用 task_create。 */
+        boolean assignmentMaySchedule;
+        /** 用户没说过的话（续写指令），判断「有没有要求记日程」时不看。 */
+        String syntheticMessage;
+        /** 助理上一条回复：用户只答「加吧」时，要看它提议过什么。 */
+        String previousAnswer;
         /** 助理自己的对话（dev-board#2588，按项目类型判，{@link #enterAssistantChat}）：只有名单里的工具，不归类、不写项目记忆、不自进化。 */
         boolean assistantChat;
         /** 本轮下发了交办工具（{@code AssignmentTools.offeredIn}，复审 M1 的同一个判定）。 */
@@ -2931,11 +2951,17 @@ public class AgentOrchestrator {
         return true;
     }
 
+    /** 交办运行能不能用这个工具：白名单；交办内容要求记日程时多一个 task_create（写哪个案件由工具固定为本案）。 */
+    private static boolean assignmentRunAllows(RunGuard guard, String toolName) {
+        return guard != null && guard.assignmentRun && (ASSIGNMENT_RUN_TOOLS.contains(toolName)
+                || guard.assignmentMaySchedule && ScheduleConfirmation.TOOL.equals(toolName));
+    }
+
     /** ASK 只放内置只读集，外加插件声明的 read 工具（manifest tools[].access=read，规范 v2.13 §20）。 */
     private boolean askAllows(RunGuard guard, String toolName) {
         if (guard != null && guard.assistantChat
                 && com.checkba.service.assistant.AssistantChatPolicy.READ_TOOLS.contains(toolName)) return true;
-        if (guard != null && guard.assignmentRun && ASSIGNMENT_RUN_TOOLS.contains(toolName)) return true;
+        if (assignmentRunAllows(guard, toolName)) return true;
         return ASK_READ_TOOLS.contains(toolName) || toolRegistry.declaredReadToolNames().contains(toolName);
     }
 
@@ -2985,11 +3011,12 @@ public class AgentOrchestrator {
             guard.noteToolResult(toolName, outside.success());
             return outside;
         }
-        boolean allowedTool = guard == null || !guard.assignmentRun || ASSIGNMENT_RUN_TOOLS.contains(toolName);
+        boolean allowedTool = guard == null || !guard.assignmentRun || assignmentRunAllows(guard, toolName);
         if (guard != null && guard.assignmentRun && (!allowedTool
                 || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
             log.info("[Assignment] conv={} refused tool {} outside the standing-instruction allowlist", conversationId, toolName);
-            ToolRegistry.ToolResult refused = new ToolRegistry.ToolResult(assignmentRunRefusal(allowedTool),
+            ToolRegistry.ToolResult refused = new ToolRegistry.ToolResult(
+                    !allowedTool && ScheduleConfirmation.TOOL.equals(toolName) ? ScheduleConfirmation.unattendedRefusal() : assignmentRunRefusal(allowedTool),
                     toolRegistry.resolve(toolName).orElse(null), false);
             guard.noteToolResult(toolName, refused.success());
             return refused;
@@ -4377,6 +4404,7 @@ public class AgentOrchestrator {
             enterAssistantChat(guard, request.getProjectId(), request);
             // 交办运行的正文直接存成 Word：不要求第一行写覆盖句（重写一轮只会让正文出现两遍，走查 B1）；「共 N 份」的核对照旧
             if (guard.assignmentRun) {
+                guard.assignmentMaySchedule = assignmentAsksForSchedule(conversationId);
                 guard.fileCoverage.exemptFirstLine();
                 FileReadLedger.arm(conversationId);   // 记下这次运行读了哪些文件（引擎写「依据文件」那一行）
             }
@@ -4416,6 +4444,7 @@ public class AgentOrchestrator {
             // 回答追加到同一行；本轮的提示词换成固定的续写指令（含已执行的写操作清单）。
             if (request.isContinueTurn()) {
                 request.setMessage(prepareContinuation(guard, projectId, userId, conversationId));
+                guard.syntheticMessage = request.getMessage();
             }
             // 上一张确认卡没点、另说了别的：等同取消（dev-board#2588）。回执排在这条用户消息前面，与点「取消」落的是同一句
             String abandoned = abandonPendingCall(conversationId, projectId, userId, request.getMessage(), guard.runId);
@@ -4642,6 +4671,7 @@ public class AgentOrchestrator {
             // 活跃文档类目裁剪与渐进披露（dev-board#1064）：起跑时一次算定要不要按类目裁，并把本轮
             // 用户输入的关键词与生效 skill 的白名单涉及的类目预先放回（写进同一份展开集，只增不减）。
             guard.userMessage = request.getMessage();
+            guard.previousAnswer = lastAssistantText(messages);
             guard.lawSourceFirstAllowed = LawSourceDownPolicy.allowsSourceFirst(messages, conversationMessageCount);
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
@@ -5133,6 +5163,9 @@ public class AgentOrchestrator {
                 reportTextCallsBesideNative(textCallsBesideNative(aiContent, nativeRequests), textCallNotes, executionLog, guard);
                 boolean readInNativeBatch = false;
                 java.util.Set<String> writesInBatch = new java.util.HashSet<>();
+                ScheduleBatch scheduleBatch = new ScheduleBatch();
+                java.util.List<BatchCall> scheduleCalls = nativeRequests.stream()
+                        .map(q -> new BatchCall(q.name(), q.arguments(), null)).toList();
                 // Execute Native Tools (统一分发，无需感知具体工具)
                 for (int nativeIndex = 0; nativeIndex < nativeRequests.size(); nativeIndex++) {
                     dev.langchain4j.agent.tool.ToolExecutionRequest req = nativeRequests.get(nativeIndex);
@@ -5193,7 +5226,11 @@ public class AgentOrchestrator {
                             && agentMode != AgentMode.PLAN
                             && editRefusal(guard, req.name(), req.arguments()) == null
                             && confirmRefusal == null;
-                    boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
+                    boolean scheduleHeld = agentMode != AgentMode.ASK && agentMode != AgentMode.PLAN
+                            && editRefusal(guard, req.name(), req.arguments()) == null && confirmRefusal == null
+                            && holdForScheduleCard(guard, scheduleBatch, scheduleCalls, nativeIndex,
+                                    Long.valueOf(projectId), userId, modelId);
+                    boolean hiddenStep = replyTagCall || assignmentProposalGate || scheduleHeld && scheduleBatch.card != null || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
                         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                                 displayName.replace("\"", "'"), req.name(),
@@ -5207,7 +5244,8 @@ public class AgentOrchestrator {
                         result = replyTagCallCorrection(req.name());
                         success = false;
                     } else if (agentMode == AgentMode.ASK && !askAllows(guard, req.name())) {
-                        result = askModeRefusal(guard != null && guard.assignmentRun);
+                        result = guard.assignmentRun && ScheduleConfirmation.TOOL.equals(req.name())
+                                ? ScheduleConfirmation.unattendedRefusal() : askModeRefusal(guard.assignmentRun);
                         success = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
@@ -5218,6 +5256,11 @@ public class AgentOrchestrator {
                     } else if (confirmRefusal != null) {
                         result = confirmRefusal;
                         success = false;
+                    } else if (scheduleHeld) {
+                        // 用户没要求记日程（dev-board#2895）：先出确认卡，没过检查的把原因还给模型
+                        confirmGate = scheduleBatch.card;
+                        result = confirmGate != null ? askUserProcessNote() : scheduleBatch.refused.get(nativeIndex);
+                        success = confirmGate != null;
                     } else if ((confirmGate = confirmationGate(guard, req.name(), req.arguments(), projectId, userId)) != null) {
                         // 破坏性工具：不分发，先问用户（P2-1），答「执行」后下一轮按原参数重放
                         result = askUserProcessNote();
@@ -5397,6 +5440,9 @@ public class AgentOrchestrator {
                     xmlCalls = xmlToolCallParser.parse(content);
                 }
                 boolean readInXmlBatch = false;
+                ScheduleBatch scheduleBatch = new ScheduleBatch();
+                java.util.List<BatchCall> scheduleCalls = xmlCalls.stream()
+                        .map(c -> new BatchCall(c.toolName(), c.argsJson(), c.parseError())).toList();
                 for (int xmlIndex = 0; xmlIndex < xmlCalls.size(); xmlIndex++) {
                     XmlToolCallParser.ParsedCall call = xmlCalls.get(xmlIndex);
                     AgentInboxService inbox = this.inboxService;
@@ -5437,7 +5483,8 @@ public class AgentOrchestrator {
                         result = call.parseError();
                         xmlToolSuccess = false;
                     } else if (agentMode == AgentMode.ASK && !askAllows(guard, call.toolName())) {
-                        result = askModeRefusal(guard != null && guard.assignmentRun);
+                        result = guard.assignmentRun && ScheduleConfirmation.TOOL.equals(call.toolName())
+                                ? ScheduleConfirmation.unattendedRefusal() : askModeRefusal(guard.assignmentRun);
                         xmlToolSuccess = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
@@ -5448,6 +5495,11 @@ public class AgentOrchestrator {
                     } else if (confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId) != null) {
                         result = confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId);
                         xmlToolSuccess = false;
+                    } else if (holdForScheduleCard(guard, scheduleBatch, scheduleCalls, xmlIndex,
+                            Long.valueOf(projectId), userId, modelId)) {
+                        xmlConfirmGate = scheduleBatch.card;
+                        result = xmlConfirmGate != null ? askUserProcessNote() : scheduleBatch.refused.get(xmlIndex);
+                        xmlToolSuccess = xmlConfirmGate != null;
                     } else if ((xmlConfirmGate = confirmationGate(guard, call.toolName(), call.argsJson(), projectId, userId)) != null) {
                         result = askUserProcessNote();
                         xmlToolSuccess = true;
@@ -5552,7 +5604,8 @@ public class AgentOrchestrator {
                                 : LangText.of("工具执行", "Tool execution"));
                     int persistedToolLimit = toolOutputDisplayLimit(call.toolName());
                     boolean hideXmlAssignmentGate = xmlConfirmGate != null
-                            && com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(call.toolName());
+                            && (com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(call.toolName())
+                                    || ScheduleConfirmation.TOOL.equals(call.toolName()));
                     if (!hideXmlAssignmentGate) {
                         appendBoundedExecutionLog(executionLog, String.format(
                             "<process name=\"%s\"><tool_code>%s</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
@@ -6398,7 +6451,7 @@ public class AgentOrchestrator {
             visible.removeIf(s -> editRefusal(guard, s.name(), null) != null);
         }
         if (guard != null && guard.assignmentRun) {
-            visible = visible.stream().filter(spec -> ASSIGNMENT_RUN_TOOLS.contains(spec.name())).toList();
+            visible = visible.stream().filter(spec -> assignmentRunAllows(guard, spec.name())).toList();
         }
         if (guard != null) {
             java.util.Set<String> offeredNames = new java.util.HashSet<>();
@@ -8441,6 +8494,147 @@ public class AgentOrchestrator {
         return question;
     }
 
+    // ==================== 日程确认卡（dev-board#2895） ====================
+
+    /** 一条回复里的一次工具调用（原生或文字写的）。 */
+    private record BatchCall(String name, String argsJson, String parseError) {}
+
+    /** 一条回复里的 task_create 判完的样子：按下标记着没过的那些，或一张收齐全部条目的卡。 */
+    private static final class ScheduleBatch {
+        boolean decided;
+        AskUserQuestion card;
+        final java.util.Map<Integer, String> refused = new java.util.HashMap<>();
+    }
+
+    /**
+     * 用户没要求记日程时，这一条 task_create 不分发。遇到这条回复里的第一条就把后面的一起核对：都过了出一张卡，
+     * 有一条不过就不出卡，各条各回各的原因。返回 true = 由这里处理（看 batch.card / batch.refused），false = 照常分发。
+     */
+    private boolean holdForScheduleCard(RunGuard guard, ScheduleBatch batch, java.util.List<BatchCall> calls, int index,
+                                        Long projectId, Long userId, String modelId) {
+        if (!ScheduleConfirmation.TOOL.equals(calls.get(index).name()) || guard.assignmentRun
+                || assistantChatRefusal(guard, ScheduleConfirmation.TOOL, projectId) != null
+                || scheduleAskedByUser(guard, userId)) return false;
+        if (!batch.decided) decideScheduleBatch(guard, batch, calls, index, projectId, userId, modelId);
+        if (batch.card == null) {
+            batch.refused.putIfAbsent(index, ScheduleConfirmation.heldBack());
+            guard.noteToolResult(ScheduleConfirmation.TOOL, false);
+        }
+        return true;
+    }
+
+    private void decideScheduleBatch(RunGuard guard, ScheduleBatch batch, java.util.List<BatchCall> calls, int index,
+                                     Long projectId, Long userId, String modelId) {
+        batch.decided = true;
+        java.util.List<ScheduleConfirmation.Entry> entries = new java.util.ArrayList<>();
+        java.util.List<ScheduleConfirmation.Item> items = new java.util.ArrayList<>();
+        java.util.List<Integer> accepted = new java.util.ArrayList<>();
+        java.util.List<String> notRun = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        boolean read = false;
+        for (int i = index; i < calls.size(); i++) {
+            BatchCall call = calls.get(i);
+            boolean schedule = ScheduleConfirmation.TOOL.equals(call.name());
+            if (schedule && call.parseError() == null && !seen.add(batchCallKey(call.name(), call.argsJson()))) continue;
+            // 读取之后的写入参数是猜的（dev-board#1982）：不收进卡里，让模型看过结果再提
+            if (!schedule || read) {
+                if (informsLaterCalls(call.name(), toolRegistry::isReadOnlyTool)) read = true;
+                notRun.add(displayNameOf(call.name()));
+                continue;
+            }
+            if (call.parseError() != null) {
+                batch.refused.put(i, call.parseError());
+                continue;
+            }
+            java.util.List<ScheduleConfirmation.Entry> collected = new java.util.ArrayList<>();
+            var ctx = new com.checkba.service.ai.tools.ToolContext(projectId, guard.conversationId, userId, modelId,
+                    List.of(), guard.roundOffered, guard.runId, new java.util.HashSet<>(), guard::isCancelled,
+                    guard.defaultOutputFolderId, guard.activeFileId, null, guard.userMessage);
+            ToolRegistry.ToolResult checked = ScheduleConfirmation.propose(collected,
+                    () -> toolRegistry.execute(call.name(), call.argsJson(), ctx));
+            if (checked == null || !checked.found() || !checked.success()) {
+                batch.refused.put(i, checked == null || !org.springframework.util.StringUtils.hasText(checked.output())
+                        ? BLANK_TOOL_OUTPUT : checked.output());
+                continue;
+            }
+            ScheduleConfirmation.Entry entry = collected.isEmpty() ? ScheduleConfirmation.fromArgs(call.argsJson()) : collected.get(0);
+            entries.add(entry);
+            items.add(new ScheduleConfirmation.Item(call.argsJson(), entry.projectId()));
+            accepted.add(i);
+        }
+        String heldBack = ScheduleConfirmation.heldBack();
+        if (batch.refused.isEmpty()) {
+            try {
+                AskUserQuestion card = ScheduleConfirmation.question(entries, AskUserQuestion.newId());
+                keepPendingCall(guard, card, new AgentInboxService.PendingCall(ScheduleConfirmation.TOOL,
+                        ScheduleConfirmation.pendingArgs(items, notRun), null, null, null));
+                batch.card = card;
+                return;
+            } catch (IllegalArgumentException tooLong) {
+                heldBack = ScheduleConfirmation.tooMany();
+            }
+        }
+        for (int i : accepted) batch.refused.put(i, heldBack);
+    }
+
+    /** 用户自己这一轮的话要求了记日程，或他点了会议页的「提取待办」。插件开的对话里没有用户自己的话。 */
+    private boolean scheduleAskedByUser(RunGuard guard, Long userId) {
+        java.util.List<String> own = guard.opinionInstructions.stream()
+                .filter(m -> m != null && !m.equals(guard.syntheticMessage)).toList();
+        if (own.isEmpty()) return false;
+        if (!ScheduleButtonPrompts.issued(userId, own.get(own.size() - 1))
+                && !ScheduleRequest.asked(own, guard.previousAnswer)) return false;
+        return pluginAgentSessions == null || guard.conversationId == null
+                || !pluginAgentSessions.existsByConversationId(guard.conversationId);
+    }
+
+    /** 交办原话里有没有要求记日程；查不到就当没有。 */
+    private boolean assignmentAsksForSchedule(String conversationId) {
+        if (scheduleRuns == null || scheduleAssignments == null) return false;
+        return scheduleRuns.findFirstByConversationIdOrderByIdDesc(conversationId)
+                .flatMap(run -> scheduleAssignments.findById(run.getAssignmentId()))
+                .map(a -> ScheduleRequest.askedByInstruction(a.getInstruction())).orElse(false);
+    }
+
+    private static String lastAssistantText(java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            if (messages.get(i) instanceof dev.langchain4j.data.message.AiMessage a
+                    && a.text() != null && !a.text().isBlank()) return a.text();
+        }
+        return null;
+    }
+
+    /** 日程确认卡的回答：确认 → 卡上几条按顺序各建一次，每条照常过全部检查；其他 → 一条也不建。 */
+    private String replaySchedule(RunGuard guard, AgentInboxService.PendingCall pending, String name, boolean approved,
+                                  String projectId, String conversationId, Long userId, String modelId, StringBuilder executionLog) {
+        String notRun = ScheduleConfirmation.notRunNote(pending.argsJson());
+        if (!approved) return "[系统提醒] " + DestructiveConfirmation.cancelledNote(name) + notRun;
+        editorBridgeService.setCurrentConversationId(conversationId);
+        java.util.List<ScheduleConfirmation.Item> items = ScheduleConfirmation.items(pending.argsJson());
+        StringBuilder results = new StringBuilder();
+        int created = 0;
+        for (int i = 0; i < items.size(); i++) {
+            ScheduleConfirmation.Item item = items.get(i);
+            sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
+                    name.replace("\"", "'"), pending.tool(), AgentTagProtocol.escape(truncate(item.argsJson(), 200))));
+            ToolRegistry.ToolResult r = ScheduleConfirmation.confirmed(item.projectId(), () -> dispatchTool(pending.tool(),
+                    item.argsJson(), Long.parseLong(projectId), conversationId, userId, modelId, guard));
+            String out = org.springframework.util.StringUtils.hasText(r.output()) ? r.output() : BLANK_TOOL_OUTPUT;
+            String status = r.success() ? "SUCCESS" : "FAILURE";
+            int limit = toolOutputDisplayLimit(pending.tool());
+            sendTextDelta(guard, String.format("<tool_output status=\"%s\">%s</tool_output>", status,
+                    AgentTagProtocol.escape(truncate(out, limit))));
+            appendBoundedExecutionLog(executionLog, String.format(
+                    "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
+                    name.replace("\"", "'"), pending.tool(), AgentTagProtocol.escape(truncate(item.argsJson(), limit)),
+                    status, AgentTagProtocol.escape(truncate(out, limit))));
+            if (r.success()) created++;
+            results.append("\n").append(i + 1).append(". ").append(r.success() ? "成功" : "失败").append("：").append(truncate(out, 1000));
+        }
+        return "[系统提醒] 用户已确认，卡上 " + items.size() + " 条已逐条执行，成功 " + created + " 条。结果：" + results
+                + "\n据此向用户汇报（没建成的写明哪一条、为什么），不要再次创建这些事项。" + notRun;
+    }
+
     private void keepPendingCall(RunGuard guard, AskUserQuestion question, AgentInboxService.PendingCall pending) {
         if (inboxService != null) {
             if (isCurrentRun(guard)) inboxService.rememberPendingCall(guard.runId, question.id(), pending);
@@ -8857,6 +9051,10 @@ public class AgentOrchestrator {
         if (paid && PriceCard.answer(message) == PriceCard.Answer.NOT_NOW) {
             return "[系统提醒] 用户看过「" + name + "」的价格，选择先不用：没有调用，也没有扣费。"
                     + "这一轮不要再调用这项收费服务；用已有的材料继续，没法继续就如实说明。";
+        }
+        if (ScheduleConfirmation.TOOL.equals(pending.tool())) {
+            return replaySchedule(guard, pending, name, DestructiveConfirmation.isApproval(message) && agentMode != AgentMode.ASK,
+                    projectId, conversationId, userId, modelId, executionLog);
         }
         if (!officialImage && !paid && (!DestructiveConfirmation.isApproval(message) || agentMode == AgentMode.ASK)) {
             return "[系统提醒] " + DestructiveConfirmation.cancelledNote(name);

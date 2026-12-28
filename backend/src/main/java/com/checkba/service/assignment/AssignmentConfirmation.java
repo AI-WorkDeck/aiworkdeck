@@ -23,8 +23,8 @@ public final class AssignmentConfirmation {
     public static final String CONFIRM_ZH = "确认";
     public static final String CONFIRM_ZH_HANT = "確認";
     public static final String CONFIRM_EN = "Confirm";
-    static final String CANCEL_ZH = "取消";
-    static final String CANCEL_EN = "Cancel";
+    public static final String CANCEL_ZH = "取消";
+    public static final String CANCEL_EN = "Cancel";
     static final int MAX_INSTRUCTION_SHOWN = 120;
 
     /**
