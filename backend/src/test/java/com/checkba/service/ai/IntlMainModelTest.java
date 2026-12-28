@@ -130,6 +130,29 @@ class IntlMainModelTest {
         assertOldDefault();
     }
 
+    @Test
+    @DisplayName("我们自己的国际服务器（dev-board#2990）：这个人的地区允许就是 Opus（团队账户也一样），到了大陆马上回到旧默认，闭源模型点名也不给")
+    void ourServerFollowsTheCountryOfThePerson() {
+        boolean[] abroad = {true};
+        ServerAiRegion person = mock(ServerAiRegion.class);
+        when(person.verdict(any(), any())).thenAnswer(i -> abroad[0] ? AiRegionPolicy.Verdict.ALLOWED : AiRegionPolicy.Verdict.REGION);
+        AiRegionPolicy server = AiRegionPolicy.withDefaults();
+        server.setLocalModeForTest(false);
+        server.setServerRegionForTest(person);
+        region(server);
+        ReflectionTestUtils.setField(models, "localMode", false);
+        assertEquals(OPUS, models.resolveMainModel());
+        assertEquals(OPUS, auto(SmartModelRouter.Tier.BALANCED, false));
+        firm(OPUS);
+        assertEquals(OPUS, models.resolveMainModel(), "firm account");
+        abroad[0] = false;
+        assertEquals(V4, models.resolveMainModel(), "firm account");
+        assertEquals(V4, models.regionReplacement(OPUS, false), "firm account that names Opus itself");
+        gateway = false;
+        assertOldDefault();
+        assertEquals(V4, models.regionReplacement(OPUS, false));
+    }
+
     private void assertOldDefault() {
         assertEquals(V4, auto(SmartModelRouter.Tier.BALANCED, false));
         assertEquals(KIMI, auto(SmartModelRouter.Tier.DEEP, false));

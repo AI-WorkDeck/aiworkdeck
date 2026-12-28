@@ -129,7 +129,7 @@ class ClientDerivedTextHttpTest {
             given.add(Arrays.deepToString(call.getRawArguments()));
             return Response.from(AiMessage.from("ok"));
         });
-        when(models.getPlatformChatModel(any(), anyInt())).thenReturn(new ChatModelFactory.PlatformChatModel(model, "synthetic"));
+        when(models.getPlatformAnswerModel(any(), anyInt())).thenReturn(new ChatModelFactory.PlatformChatModel(model, "synthetic"));
         doReturn(1_000_000_000L).when(quota).subscriptionQuota(any());
         lawyer = register("lawyer");
         colleague = register(ASSIGNEE);

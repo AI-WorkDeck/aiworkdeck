@@ -90,7 +90,7 @@ class ImAssistantClientGroupTest {
             return Response.from(AiMessage.from("ok"));
         });
         ChatModelFactory models = mock(ChatModelFactory.class);
-        when(models.getPlatformChatModel(any(), anyInt())).thenReturn(new ChatModelFactory.PlatformChatModel(model, "synthetic"));
+        when(models.getPlatformAnswerModel(any(), anyInt())).thenReturn(new ChatModelFactory.PlatformChatModel(model, "synthetic"));
         ImAgentService agent = new ImAgentService(conversations, members, messages, attachments, turns, users, mock(MemoryOrganizationGateway.class),
                 models, mock(TokenUsageService.class), transactions, extractor, jobs::add);
         ReflectionTestUtils.setField(agent, "projectPermissions", memberService);

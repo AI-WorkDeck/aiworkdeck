@@ -69,7 +69,7 @@ class ImAgentServiceTest {
         memory=mock(MemoryOrganizationGateway.class);models=mock(ChatModelFactory.class);usage=mock(TokenUsageService.class);model=mock(ChatLanguageModel.class);
         jobs=new java.util.concurrent.ConcurrentLinkedDeque<>();allowed=new HashMap<>();prompt=new AtomicReference<>();
         when(memory.listSpaces(anyLong())).thenAnswer(call -> allowed.getOrDefault(call.getArgument(0),List.of()));
-        when(models.getPlatformChatModel(any(Duration.class),eq(1800))).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
+        when(models.getPlatformAnswerModel(any(Duration.class),eq(1800))).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
         when(model.generate(any(ChatMessage[].class))).thenAnswer(call -> {
             assertEquals(owner,PlatformAiUserScope.current());
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive(), "model call must not hold a DB transaction");
@@ -150,14 +150,14 @@ class ImAgentServiceTest {
     @Test void revokedBoundProjectBeforeGenerationNeverCallsModel() {
         Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
         long source=send(owner,id,"权限可撤销"); reply(owner,id,source); projectAccess.remove(projectId+":"+owner); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt());
     }
 
     @Test void oldPrivateChatCanBindOnceAndRevocationBeforeGenerationBlocksModelAndEveryAction() {
         Long projectId=boundProject(); String id=bindPrivate(projectId); long source=send(owner,id,"私有资料问题");
         call(owner,"agentReply",Map.of("conversationId",id,"messageId",source,"projectContext","仅本人的授权资料"));
         projectAccess.remove(projectId+":"+owner); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt());
         assertThrows(IllegalArgumentException.class,()->history(owner,id));
         assertThrows(IllegalArgumentException.class,()->ensure(owner,"project",project,true));
     }
@@ -176,7 +176,7 @@ class ImAgentServiceTest {
         Long projectId=boundProject(); String id=bindPrivate(projectId); long source=send(owner,id,"私有资料问题");
         call(owner,"agentReply",Map.of("conversationId",id,"messageId",source,"projectContext","排队前的内部材料"));
         when(projectPermissions.isClient(projectId,owner)).thenReturn(true); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt());
         assertEquals(false,call(owner,"agentInfo",Map.of("conversationId",id)).get("canRequestAgent"));
         assertThrows(IllegalArgumentException.class,()->reply(owner,id,source));
     }
@@ -351,14 +351,14 @@ class ImAgentServiceTest {
             assertNotEquals(one.get(15,java.util.concurrent.TimeUnit.SECONDS),two.get(15,java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(1,jobs.size());
             assertEquals(1,java.util.stream.Stream.of(first,second).filter(turns::existsById).count());
-            jobs.remove().run();verify(models,times(1)).getPlatformChatModel(any(Duration.class),eq(1800));
+            jobs.remove().run();verify(models,times(1)).getPlatformAnswerModel(any(Duration.class),eq(1800));
             verify(models,never()).getChatModel(any(),any(Duration.class),any());
         } finally {workers.shutdownNow();}
     }
 
     @Test void unavailablePlatformAccountFailsWithoutFallingBackToGeneralModel() {
         String id=group();long source=send(owner,id,"问题");
-        when(models.getPlatformChatModel(any(Duration.class),eq(1800))).thenThrow(new com.checkba.service.account.AccountException(
+        when(models.getPlatformAnswerModel(any(Duration.class),eq(1800))).thenThrow(new com.checkba.service.account.AccountException(
                 com.checkba.service.account.AccountException.Kind.CONFLICT,"synthetic unavailable account"));
         reply(owner,id,source);jobs.remove().run();
         var turn=turns.findById(source).orElseThrow();assertEquals("failed",turn.getStatus());assertTrue(turn.getError().contains("余额"));

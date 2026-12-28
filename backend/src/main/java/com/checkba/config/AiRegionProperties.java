@@ -28,6 +28,28 @@ public class AiRegionProperties {
     /** Family (anthropic / openai / google) → ISO 3166-1 alpha-2 codes. */
     private Map<String, List<String>> countries = defaultCountries();
 
+    /** Closed-weight models on our own international server (dev-board#2990). Off by default: a self-hosted server stays as it is. */
+    private Server server = new Server();
+
+    public Server getServer() { return server; }
+    public void setServer(Server v) { this.server = v; }
+
+    public static class Server {
+        /** Families this server may offer (anthropic / openai / google). Empty = open-weight models only. */
+        private List<String> families = List.of();
+        /** Country database (DB-IP "IP to Country Lite", mmdb) on this server's disk. Empty = no country is ever known. */
+        private String countryDb = "";
+        /** How long a country seen on a person's own request counts. */
+        private int lifetimeHours = 6;
+
+        public List<String> getFamilies() { return families; }
+        public void setFamilies(List<String> v) { this.families = v; }
+        public String getCountryDb() { return countryDb; }
+        public void setCountryDb(String v) { this.countryDb = v; }
+        public int getLifetimeHours() { return lifetimeHours; }
+        public void setLifetimeHours(int v) { this.lifetimeHours = v; }
+    }
+
     public int getCacheTtlHours() { return cacheTtlHours; }
     public void setCacheTtlHours(int v) { this.cacheTtlHours = v; }
     public Map<String, List<String>> getCountries() { return countries; }

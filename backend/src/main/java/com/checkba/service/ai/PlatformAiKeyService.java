@@ -194,6 +194,7 @@ public class PlatformAiKeyService {
         entity.setProvider(connection.provider());
         entity.setBaseUrl(connection.baseUrl());
         entity.setDefaultModel(connection.defaultModel());
+        entity.setClosedWeight(ServerAiRegion.allowedFamilies(body.get("aiRegion")));
         LocalDateTime now = LocalDateTime.now();
         entity.setFetchedAt(now);
         entity.setLastVerifiedAt(now);

@@ -118,6 +118,24 @@ class PlatformAiKeyServiceTest {
     }
 
     @Test
+    @DisplayName("官网对闭源模型的结论跟 key 一起存；下次没给或不允许就清掉（dev-board#2990）")
+    void theWebsitesClosedWeightAnswerIsStoredWithTheKey() {
+        Map<String, Object> body = new HashMap<>(Map.of("openrouterKey", RUNTIME_KEY));
+        when(accountService.fetchAiKeyWith(anyString())).thenReturn(body);
+        body.put("aiRegion", AiRegionFixtures.aiRegion("SG", "anthropic"));
+        service.provision(1L, AWDK);
+        assertEquals("anthropic", rows.get(1L).getClosedWeight());
+        body.put("aiRegion", AiRegionFixtures.aiRegion("CN", "anthropic"));
+        service.provision(1L, AWDK);
+        assertNull(rows.get(1L).getClosedWeight());
+        body.put("aiRegion", AiRegionFixtures.aiRegion("SG", "anthropic"));
+        service.provision(1L, AWDK);
+        body.remove("aiRegion");
+        service.provision(1L, AWDK);
+        assertNull(rows.get(1L).getClosedWeight());
+    }
+
+    @Test
     @DisplayName("重复取：覆盖同一行（每用户至多一把）")
     void provisionIsIdempotentPerUser() {
         websiteReturnsKey(RUNTIME_KEY, 10.0);

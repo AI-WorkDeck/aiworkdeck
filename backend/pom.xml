@@ -329,6 +329,12 @@
             <artifactId>batik-codec</artifactId>
             <version>1.17</version>
         </dependency>
+        <!-- 按 IP 查国家，只读本机的库文件（dev-board#2990，service/ai/CountryDatabase） -->
+        <dependency>
+            <groupId>com.maxmind.db</groupId>
+            <artifactId>maxmind-db</artifactId>
+            <version>4.2.0</version>
+        </dependency>
     </dependencies>
 
     <repositories>

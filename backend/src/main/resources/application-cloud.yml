@@ -76,6 +76,13 @@ ai:
     check: ${AI_USER_CONSENT_CHECK:asking}
   subagent:
     max-parallel: ${AI_SUBAGENT_MAX_PARALLEL:8}
+  # 闭源权重模型在服务器上的地区规则（dev-board#2990，service/ai/ServerAiRegion）：默认关，自部署的服务器不受影响。
+  # families 填 anthropic 才开；country-db 是本机的国家库文件，没有它谁都不放行。
+  region:
+    server:
+      families: ${AI_REGION_SERVER_FAMILIES:}
+      country-db: ${AI_REGION_SERVER_COUNTRY_DB:}
+      lifetime-hours: ${AI_REGION_SERVER_LIFETIME_HOURS:6}
 
 storage:
   postpaid:
