@@ -264,9 +264,10 @@ test('sanitizeHttpsUrl rejects non-HTTPS, script, file, and credentialed URLs, a
     ],
     fullText: '正文内容'
   }, 'zh-CN')
-  assert.ok(!md.includes('javascript:'))
-  assert.ok(!md.includes('http://insecure.example.cn'))
-  assert.ok(md.includes('https://gov.example.cn/rfp.pdf'))
+  const mdLinks = Array.from(md.matchAll(/\]\(([^)]+)\)/g), (m) => m[1])
+  assert.deepEqual(mdLinks, ['https://gov.example.cn/rfp.pdf'])
+  assert.equal(md.includes('恶意附件'), false)
+  assert.equal(md.includes('javascript:'), false)
 })
 
 function createMockHost({
@@ -705,4 +706,5 @@ test('UI-QA P0/P1/P2/Polish CSS contracts: dark-safe retry bar tokens, single-li
   assert.match(css, /\.pm-leads-bar \.pm-budget\s*\{[^}]*flex:\s*1 1 120px/)
   assert.match(css, /\.pm-header\s*\{[^}]*border-bottom:\s*0/)
   assert.match(css, /\.pm-ltr\s*\{[^}]*direction:\s*ltr;[^}]*unicode-bidi:\s*isolate/)
+  assert.match(css, /\.pm-check input\[type="checkbox"\]\s*\{[^}]*accent-color:\s*var\(--awd-accent/)
 })

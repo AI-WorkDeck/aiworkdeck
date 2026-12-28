@@ -71,6 +71,7 @@
 
   let leadsGen = 0;
   let searchSeq = 0;
+  let accountEpoch = 0;
   let lastConnectionKey = '';
   let lastStatusProbeAt = 0;
 
@@ -445,13 +446,14 @@
 
   async function probeBidLeadsStatus() {
     const reqAccount = state.accountKey;
+    const reqEpoch = accountEpoch;
     let nextStatus;
     try {
       nextStatus = await awd.services.request('bidLeads', 'status', {});
     } catch (e) {
       nextStatus = { available: false, mode: 'unavailable', provider: '', connectionRevision: '', message: errText(e) };
     }
-    if (reqAccount !== state.accountKey) return;
+    if (reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
     lastStatusProbeAt = Date.now();
     const nextKey = connectionKeyOf(nextStatus);
     const changed = lastConnectionKey !== '' && nextKey !== lastConnectionKey;
@@ -482,9 +484,10 @@
     // B3: Monotonic request sequence guarantees an older filter's late response can NEVER replace a newer filter's results.
     const mySeq = ++searchSeq;
     const reqAccount = state.accountKey;
+    const reqEpoch = accountEpoch;
     // 低成本刷新连接状态（纯本地元数据，零外发/零扣费），避免断连或切换连接后命中旧缓存
     await probeBidLeadsStatus();
-    if (mySeq !== searchSeq || reqAccount !== state.accountKey) return;
+    if (mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
     if (!state.leads.status || !state.leads.status.available) { render(); return; }
     const q = currentLeadQuery();
     if (!q.keywords.length) {
@@ -492,7 +495,7 @@
       return;
     }
     await persistLeadPrefs();
-    if (mySeq !== searchSeq || reqAccount !== state.accountKey) return;
+    if (mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
     const conn = connectionContext();
     const scoreSource = state.libraryLoaded ? state.library : (state.leads.profileCache || state.library);
     const hit = !forceRefresh ? leadCache.get(q, Date.now(), conn) : null;
@@ -513,7 +516,7 @@
       const outboundQuery = leadsCore.normalizeQueryForMainlandSearch ? leadsCore.normalizeQueryForMainlandSearch(q) : q;
       const res = await awd.services.request('bidLeads', 'search', outboundQuery);
       // B3 + MF4: 丢弃过时代次/旧请求序号/旧连接/旧账号的迟到响应，防止旧筛选覆盖新筛选
-      if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqConnKey !== lastConnectionKey) return;
+      if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch || reqConnKey !== lastConnectionKey) return;
       const list = (res && Array.isArray(res.leads)) ? res.leads : [];
       const total = res && res.total != null && Number.isFinite(Number(res.total)) ? Number(res.total) : list.length;
       leadCache.set(q, { leads: list, total }, Date.now(), conn);
@@ -523,10 +526,10 @@
       state.leads.ranked = leadsCore.rankLeads(list, scoreSource);
       state.leads.searchedOnce = true;
     } catch (e) {
-      if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey) return;
+      if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
       notice(errText(e), 'error');
     } finally {
-      if (myGen === leadsGen && mySeq === searchSeq && reqAccount === state.accountKey) {
+      if (myGen === leadsGen && mySeq === searchSeq && reqAccount === state.accountKey && reqEpoch === accountEpoch) {
         state.leads.loading = false;
         render();
       }
@@ -592,9 +595,16 @@
       }),
       el('span', { text: t('panel.leads.includeForecast') })
     ]);
-    const priceNode = st && st.priceHint
-      ? el('span', { className: 'pm-leads-price', text: t('panel.leads.priceHint', { price: st.priceHint }) })
-      : null;
+    let priceNode = null;
+    if (st && st.priceHint) {
+      const tmpl = t('panel.leads.priceHint', { price: '\u0000' });
+      const parts = tmpl.split('\u0000');
+      priceNode = el('span', { className: 'pm-leads-price' }, [
+        parts[0] || null,
+        el('bdi', { dir: 'ltr', className: 'pm-ltr', text: st.priceHint }),
+        parts[1] || null
+      ]);
+    }
     view.appendChild(el('div', { className: 'pm-leads-subbar' }, [forecastToggle, priceNode]));
 
     if (state.leads.loading) {
@@ -1782,9 +1792,10 @@
         projectGen++;
         leadsGen++;
         searchSeq++;
+        accountEpoch++;
         lastConnectionKey = '';
         state.cancelled = true;
-        state.accountKey = (data && data.accountKey) ? String(data.accountKey) : 'local';
+        if (data && data.accountKey) state.accountKey = String(data.accountKey);
         state.leads.status = null;
         state.leads.items = [];
         state.leads.ranked = [];

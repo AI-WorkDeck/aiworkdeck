@@ -778,12 +778,14 @@ test('UI-QA P1/P2/Polish (real panel.js): tender tab deduplicates summary/export
   assert.equal(summaryBoxes.length, 1, 'tender tab must render only one #matrix-summary')
   assert.ok(viewT.textContent.includes('待对照 1'), 'review bar must include 待对照 badge when pending > 0')
 
-  // Leads tab: Continue uses secondary button, Prepare uses primary button; RTL ar-SA wraps deadline in <bdi dir="ltr">
+  // Leads tab: Continue uses secondary button, Prepare uses primary button; RTL ar-SA wraps deadline & price in <bdi dir="ltr">
+  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-rtl', signedIn: true, platformGatewayEnabled: true, priceHint: '$0.0537 / search' }
   const pAr = env.mountPanel({ projectId: '', accountKey: 'u1', locale: 'ar-SA' })
   await pAr.flush(60)
   const viewAr = pAr.dom.byId.get('view')
   const bdis = pAr.dom.findAll(viewAr, (n) => n.tagName === 'BDI' && n.getAttribute('dir') === 'ltr')
   assert.ok(bdis.some((b) => b.textContent === '2027-01-08'), 'ar-SA deadline date must be isolated in <bdi dir="ltr">')
+  assert.ok(bdis.some((b) => b.textContent === '$0.0537 / search'), 'ar-SA priceHint must be isolated in <bdi dir="ltr">')
 
   const pZh = env.mountPanel({ projectId: '', accountKey: 'u1', locale: 'zh-CN' })
   await pZh.flush(60)

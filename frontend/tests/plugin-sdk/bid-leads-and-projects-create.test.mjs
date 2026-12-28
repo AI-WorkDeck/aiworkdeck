@@ -189,13 +189,13 @@ test('bidLeads rejects calls without network permission or with unknown operatio
   assert.equal(badOp.calls.bidLeads.length, 0)
 })
 
-test('plugin storage is partitioned by account scope and propagates localStorage write failures', async () => {
+test('plugin storage is partitioned by account scope without leaking account identifiers via postMessage and propagates write failures', async () => {
   const sharedLocalStorage = new Map()
   const userA = mountPane({ accountScope: 'u101', localStorageMap: sharedLocalStorage })
   const userB = mountPane({ accountScope: 'u202', localStorageMap: sharedLocalStorage })
 
-  assert.equal(userA.vm.buildContext().accountKey, 'u101')
-  assert.equal(userB.vm.buildContext().accountKey, 'u202')
+  assert.equal(userA.vm.buildContext().accountKey, undefined, 'host must not send account identifiers over postMessage')
+  assert.equal(userB.vm.buildContext().accountKey, undefined, 'host must not send account identifiers over postMessage')
   assert.equal((await userA.vm.handleCall('storage.set', { key: 'pendingAutoBid', value: { leadId: 'L1' } })).ok, true)
   assert.deepEqual((await userA.vm.handleCall('storage.get', { key: 'pendingAutoBid' })).result.value, { leadId: 'L1' })
   assert.equal((await userB.vm.handleCall('storage.get', { key: 'pendingAutoBid' })).result.value, null)

@@ -399,7 +399,9 @@ export default {
       this.disposeBusinessServices()
       this.sessionGeneration++
       this.clearPreparedDrag()
-      this.forwardEvent('account.changed', { accountKey: this.currentAccountScope() })
+      // 遵循事件通道空载荷约定：绝不经 postMessage('*', ...) 向沙盒 iframe 外泄账号/用户标识；
+      // 宿主侧 storageKey() 已按 currentAccountScope() 分桶隔离，且 sessionGeneration++ 会重挂 iframe。
+      this.forwardEvent('account.changed', {})
       this.initializeAuthorization()
     }
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
@@ -715,7 +717,6 @@ export default {
         // a global view);
         // ui.openWorkspace accepts { projectId } (older hosts ignore the argument).
         openProjectId: this.fileProjectId() ? String(this.fileProjectId()) : '',
-        accountKey: this.currentAccountScope(),
         capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry', 'projects.create', 'bidLeads'],
         language: getAppLanguage(),
         // 外壳自 dev-board#223 起有深浅两态，握手把当前生效的那个告诉插件
