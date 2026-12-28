@@ -157,6 +157,7 @@ export default {
   "done": "Voltooid",
   "doneWithDuration": "Klaar in {seconds}s",
   "answered": "Beantwoord",
+  "answeredByModel": "Beantwoord door {name}",
   "askUserOther": "Overig",
   "askUserOtherPlaceholder": "Beschrijf wat u wilt en druk op Enter om te verzenden",
   "askUserSubmit": "Antwoord verzenden",

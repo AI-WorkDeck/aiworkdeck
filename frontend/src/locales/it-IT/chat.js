@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Viene chiesto una sola volta. Puoi revocarlo in «Impostazioni → Privacy e dati».",
   "modelConsentSwitched": "Passaggio a {name}. I contenuti restano nella Cina continentale.",
   "autoModelRoutedLabel": "Automatico · {name}",
+  "answeredByModel": "Risposta di {name}",
   "crossProjectAttached": "File tra progetti allegato: {name}",
   "harnessAdaptationBadgeInvariant": "Autoriparazione del Harness · Invariante",
   "harnessAdaptationBadgeDomain": "Autoriparazione del Harness · Dominio",

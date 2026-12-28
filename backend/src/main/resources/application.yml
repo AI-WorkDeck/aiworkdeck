@@ -949,7 +949,8 @@ platform:
   intl:
     default-model: deepseek/deepseek-v4-pro
     deep-model: moonshotai/kimi-k3
-    fallback-model: x-ai/grok-4.3
+    # 备用模型：默认或高档模型不在目录里、或一轮中途失败时换到它；它自己失败或不在目录里时换 default-model
+    fallback-model: moonshotai/kimi-k3
     helper-model: deepseek/deepseek-v4-flash
     # AI PPT 与图片素材的出图模型（只管国际站；国内站百炼、自备 Key 不读这一行）。要求 OpenRouter 上有零留存端点；
     # gemini-3-pro-image-preview 2026-12-25 起没有零留存端点，闭源图像模型又被国际站 Workspace 拒。换模型改这一行和下面 only-providers，

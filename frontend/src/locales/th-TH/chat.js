@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "ถามเพียงครั้งเดียว ถอนได้ที่ “การตั้งค่า → ความเป็นส่วนตัวและข้อมูล”",
   "modelConsentSwitched": "เปลี่ยนเป็น {name} แล้ว เนื้อหาอยู่ในจีนแผ่นดินใหญ่",
   "autoModelRoutedLabel": "อัตโนมัติ · {name}",
+  "answeredByModel": "ตอบโดย {name}",
   "crossProjectAttached": "ไฟล์ข้ามโปรเจกต์ที่แนบมา: {name}",
   "harnessAdaptationBadgeInvariant": "Harness ซ่อมแซมตัวเอง · ค่าคงที่",
   "harnessAdaptationBadgeDomain": "Harness ซ่อมแซมตัวเอง · โดเมน",

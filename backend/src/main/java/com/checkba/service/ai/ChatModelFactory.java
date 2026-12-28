@@ -514,6 +514,44 @@ public class ChatModelFactory {
         return getChatModel(validatedAuxModelId());
     }
 
+    /** Titles, conversation summaries, memory notes and the document analysis only; other helpers retain their existing route. */
+    public ChatLanguageModel getSmallHelperModel() {
+        String modelId = smallHelperModelId();
+        // Use the normal platform transport: credentials, credits and the live before-send consent gate stay in force.
+        return modelId == null ? getAuxChatModel() : handOut(getOrCreatePlatformModel(modelId), modelId);
+    }
+
+    /** The model {@link #getSmallHelperModel()} would send now; display only and never throws, like {@link #auxModelIdInEffect()}. */
+    public String smallHelperModelIdInEffect() {
+        try {
+            String modelId = smallHelperModelId();
+            if (modelId != null) return modelId;
+        } catch (RuntimeException e) {
+            log.warn("Small helper model in effect is unknown: {}", com.checkba.util.LogSafe.why(e));
+        }
+        return auxModelIdInEffect();
+    }
+
+    /** null = this account has no small helper of its own: the existing helper route applies. */
+    private String smallHelperModelId() {
+        String chosen = systemSettingService.get(AuxModelResolver.SETTING_AUX_MODEL, null);
+        if (usesOwnAccount() || !usesProviderCatalog() || !platformAiChannel.isBailian()
+                || !platformAiChannel.availableFor(PlatformAiUserScope.current())
+                || chosen != null && !chosen.isBlank()) return null;
+        // Bailian does not use the OpenRouter zero-retention helper (see underZeroRetention).
+        // Freeze the selection once, including helper-only entries that resolve() would replace by the default.
+        PlatformModelCatalog.Catalog catalog = platformModelCatalog.current();
+        String small = "qwen3.8-flash";
+        boolean offered = java.util.stream.Stream.concat(catalog.models().stream(), catalog.helperModels().stream())
+                .anyMatch(m -> small.equals(m.id()));
+        String modelId = offered ? small : platformModelCatalog.resolveModel(catalog, auxModelResolver.auxModelId(), false).id();
+        if (withoutConsent(PlatformAiUserScope.current()) && !catalog.mainlandModels().contains(modelId)) {
+            String mainland = platformModelCatalog.mainlandInsteadOf(catalog, modelId, false);
+            if (mainland != null) modelId = mainland;
+        }
+        return modelId;
+    }
+
     /**
      * dev-board#2280：辅助调用替哪个模型干活。先看 {@link HelperModelScope}（编排器、记忆管线、上下文压缩显式绑定的
      * 会话模型），再看工具调用的 {@link com.checkba.service.ai.tools.ToolContextHolder}，都没有（上传打标签、解析、

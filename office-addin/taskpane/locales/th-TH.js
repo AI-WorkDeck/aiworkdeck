@@ -157,6 +157,7 @@ export default {
   "done": "เสร็จแล้ว",
   "doneWithDuration": "Done in {seconds}s",
   "answered": "Answered",
+  "answeredByModel": "ตอบโดย {name}",
   "askUserOther": "Other",
   "askUserOtherPlaceholder": "Describe what you want, press Enter to send",
   "askUserSubmit": "Send answer",

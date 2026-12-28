@@ -109,6 +109,15 @@ class OrchestratorAssignmentRunnerTest {
     }
 
     @Test
+    void theAnsweringModelIsReadFromTheStoredAnswer() {
+        ProjectAiMessage answer = assistant("好的", null);
+        when(messages.listByConversationId("conv-a")).thenReturn(java.util.List.of(answer));
+        assertNull(runner.answeredModel(run));
+        answer.setAnsweredModel("Kimi K3");
+        assertEquals("Kimi K3", runner.answeredModel(run));
+    }
+
+    @Test
     void issueUsesTheAssignmentScope() {
         when(issuance.issue(3L, 7L, ConversationIssuanceService.ASSIGNMENT_SCOPE)).thenReturn("conv-new");
         assertEquals("conv-new", runner.issue(run, assignment));

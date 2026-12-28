@@ -157,6 +157,7 @@ export default {
   "done": "완료",
   "doneWithDuration": "Done in {seconds}s",
   "answered": "답변 완료",
+  "answeredByModel": "답변 모델: {name}",
   "askUserOther": "기타",
   "askUserOtherPlaceholder": "원하는 내용을 입력하고 Enter 키를 눌러 전송하세요",
   "askUserSubmit": "답변 전송",

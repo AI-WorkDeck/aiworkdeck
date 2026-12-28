@@ -157,6 +157,7 @@ export default {
   "done": "完了",
   "doneWithDuration": "Done in {seconds}s",
   "answered": "Answered",
+  "answeredByModel": "{name} が回答",
   "askUserOther": "その他",
   "askUserOtherPlaceholder": "Describe what you want, press Enter to send",
   "askUserSubmit": "Send answer",
