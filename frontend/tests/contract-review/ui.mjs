@@ -42,6 +42,7 @@ export const parseDocInsight=async()=>{throw new Error('Unexpected insight run')
 export const getDocInsightEntity=async()=>({});
 export const refreshDocInsightEntity=async()=>({});
 `,
+  'qa-price': 'export const tellPrice=async()=>true;',
   'qa-i18n': `import messages from '/src/locales/zh-CN/contractReview.js';
 import insight from '/src/locales/zh-CN/insight.js';
 export function t(key,params={}){let value=key.split('.').reduce((v,k)=>v?.[k],{contractReview:messages,insight});if(typeof value!=='string') return key;return value.replace(/\\{(\\w+)\\}/g,(_,k)=>params[k]??'');}
@@ -59,7 +60,7 @@ const html = `<!doctype html><html lang="zh"><head><meta charset="UTF-8"><style>
 </style></head><body><h1>AI WorkDeck · 合同审查</h1><div id="app"></div><script type="module" src="/qa-entry"></script></body></html>`
 const server = await createServer({ root, configFile: false, logLevel: 'error',
   server:{host:'127.0.0.1',port:0},
-  resolve:{alias:[{find:'@/services/api.js',replacement:'qa-api'},{find:'@/i18n',replacement:'qa-i18n'},{find:'@',replacement:path.join(root,'src')}]},
+  resolve:{alias:[{find:'@/services/api.js',replacement:'qa-api'},{find:'@/i18n',replacement:'qa-i18n'},{find:'@/utils/priceNoticeGate.js',replacement:'qa-price'},{find:'@',replacement:path.join(root,'src')}]},
   plugins:[{
     name:'contract-review-fixture',enforce:'pre',
     resolveId(id){const key=id.replace(/^\//,'');return key in modules ? '\0'+key : null},

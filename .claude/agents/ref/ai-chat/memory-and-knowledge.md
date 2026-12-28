@@ -2,6 +2,13 @@
 
 从 `.claude/agents/ai-chat.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
+## 一个案件里的事留在那个案件（dev-board#2816，2026-12-26）
+- **个人记忆的入口**：`save_memory(scope=user|global)` 与 `memory_write` 写个人空间前问 `memory/MatterNames`：有本案名称、当事人（全称或字号）或法院案号，就改存本案并在回执里告诉模型「只在本案有效」；`memory_edit` 新加进来的名称直接拒绝，正文里本来就有的不算（以前学到的不动）；随手对话、独立文件不是案件，不查。名称取自项目名、档案的客户与对方、核心信息卡、解析过的企业、读过的文件里的公司全称；没写在项目名或档案里的人名、没有出处的简称认不出；常用词当字号的（诚信、联合…）不单凭两个字认。给 `MATTER_WORDS` / 英文表加词前看 `namesAreTakenApartSensibly`：漏了会漏名称，多了会把普通习惯留在本案。用户自己在记忆页写的不查。
+- **核心信息卡（`project_memory`）与来源对账（`memory/CoreCard`）**：卡上的行是存项目记忆时抄的。`getProjectMemory` 只给还有来源的行（按名称加内容逐条对，只滤返回的那份，**读的时候不改库**：正在保存的另一条可能已上卡、自己还没提交）；在记忆页或同步里删、改一条，`takeOutOfCoreCard` 从库里拿掉；`CoreCardCleanup` 升级后启动时跑一次，用删除留下的记录清旧的。**同一名称存过几次**：页面上只有最后一份，早先几条 `MemoryEntry` 还在库里、还进上下文；页面删了，`deleteEarlierVersions` 把它们一起删。空间里还有同名、未删的页面（不论背后是项目、对话还是文件记忆）时不删任何一条：同一空间的同名页面之间会互相标删，对话或文件记忆的页面被标删不等于用户删了项目记忆（审查 F1，`aProjectMemoryHiddenByAConversationMemoryOfTheSameNameSurvivesTheCleanup`）。`ProjectMemoryExtractor` 读卡用 `getStoredProjectMemory`（整行），不能用滤过的 `getProjectMemory` 再存回去（F3）。已知限制：只核对当前案件的名称，在 B 案件里保存的个人习惯若写了 A 案件的客户名，仍存为个人记忆并在所有案件中使用。
+- **地雷**：`MemoryDocumentService.write` 在加锁读之前不许把那份 `MemoryDocument` 装进会话（没有 `@Version`，加锁后读到的仍是旧版本号，两处同时保存会互相盖掉），所以旧值用 `findCardSource` 只取列。
+- **没有来源的老行**：0.38.2 及以前由对话抽取写的当事人、金额、「日期N」、只有《…》第…条的法规，以及 `update_project_info` 写的几栏，没有来源可对，保留。往卡上新增写入者时，要么同时有来源记忆，要么在 `CoreCard.current` 里说明，否则读的时候会被滤掉。
+- 回归 `MemoryStaysInItsMatterTest`（真 H2）、`HarnessEvolutionServiceTest`。
+
 ## 团队知识库自动检索与团队记忆（A3，2026-12-06，dev-board#1998 / #1996 / #1992）
 - 每轮 `ContextAssemblerService` 扇出 `VaultKnowledgeService.contextBlock(userPrompt)`，写进 volatile 段：本机有知识库时提醒可查 + 引用规则（`[[笔记名]]`、末尾「参考团队知识库：…」）+ 最多 3 段相关摘录。`vault_search`/`vault_read` 由组件 `isAvailable()` 控制下发、编排器每轮补（`ALWAYS_VAULT_TOOLS`），Ask/Plan 可用。细节见 team-vault.md「AI 检索」。交办运行不带这一段（vault 的「AI Memory」就是团队记忆），`ASSIGNMENT_RUN_TOOLS` 里也没有 vault 工具。
 - 团队记忆总表在本机同步时由 `VaultMemoryGateway` 现算（之前 `AI Memory/remember.md` 不存在，读 404，团队记忆从没进过上下文）。`save_memory(scope=team|firm)` 写共享记忆；两份基底 prompt 的写入判据里有「团队规矩 → scope=team」一条。

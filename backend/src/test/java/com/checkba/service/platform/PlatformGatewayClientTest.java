@@ -193,6 +193,18 @@ class PlatformGatewayClientTest {
         GatewayException noCredits = assertThrows(GatewayException.class,
                 () -> client.call("search", "web", Map.of(), 30));
         assertEquals(GatewayException.Kind.NO_CREDITS, noCredits.getKind());
+        // 官网这句写着 Credits；应用里只说余额，用自己的话（dev-board#2827）
+        assertEquals("账户余额不足，到官网充值后即可继续", noCredits.getMessage());
+    }
+
+    @Test
+    @DisplayName("送的额度也付按次服务：余额不足只说充值，不说送的额度只能试 AI")
+    void noCreditsNeverSaysFreeCreditIsForAiOnly() {
+        transport.reply(409, "{\"error\":\"no_credits\",\"freeCreditForAiOnly\":true,\"topUpCents\":500}");
+        GatewayException e = assertThrows(GatewayException.class,
+                () -> client.call("pkulaw", "search", Map.of(), 30));
+        assertEquals(GatewayException.Kind.NO_CREDITS, e.getKind());
+        assertEquals("账户余额不足，到官网充值后即可继续", e.getMessage());
     }
 
     @Test
@@ -299,5 +311,59 @@ class PlatformGatewayClientTest {
         client.getPricing(10);
         assertEquals("GET", transport.calls.get(0).method());
         assertNull(transport.calls.get(0).idempotencyKey(), "不扣费的端点不该占幂等键");
+    }
+
+    // ---------------------------------------------------------------- 只花看过价格的那个账户（dev-board#2827）
+
+    private void payerIs(String payer) {
+        when(accountService.payer()).thenReturn(payer);
+    }
+
+    private GatewayException refused(String checked) {
+        return assertThrows(GatewayException.class,
+                () -> PaidCallScope.call(checked, () -> client.call("pkulaw", "search", Map.of(), 30)));
+    }
+
+    @Test
+    @DisplayName("核对之后、发出之前换了账户：一次也不发")
+    void accountChangedAfterTheCheckSendsNothing() {
+        payerIs("cn:b#2");
+        assertTrue(refused("cn:a#1").getMessage().contains("账户已变化"));
+        // 重新登录同一个账户也是另一次连接
+        payerIs("cn:a#2");
+        refused("cn:a#1");
+        assertEquals(0, transport.calls.size());
+    }
+
+    @Test
+    @DisplayName("取到连接以后才换的账户：认出来的不是这个连接的，也不发")
+    void accountChangedWhileTheRequestIsBuiltSendsNothing() {
+        payerIs("cn:a#1");
+        when(accountService.isCurrentConnection(any())).thenReturn(false);
+        refused("cn:a#1");
+        assertEquals(0, transport.calls.size());
+    }
+
+    @Test
+    @DisplayName("没核对过、认不出账户：不发")
+    void unknownPayerSendsNothing() {
+        payerIs("cn:?#1");
+        refused("cn:?#1");
+        payerIs("");
+        refused("");
+        assertEquals(0, transport.calls.size());
+    }
+
+    @Test
+    @DisplayName("核对过的就是现在这个账户：照常发；没有人在场的运行不限账户")
+    void theCheckedAccountIsCharged() {
+        payerIs("cn:a#1");
+        transport.reply(200, "{\"data\":{}}");
+        PaidCallScope.call("cn:a#1", () -> client.call("pkulaw", "search", Map.of(), 30));
+        assertEquals(1, transport.calls.size());
+        payerIs("cn:?#1");
+        transport.reply(200, "{\"data\":{}}");
+        client.call("pkulaw", "search", Map.of(), 30);
+        assertEquals(2, transport.calls.size());
     }
 }

@@ -2,6 +2,10 @@
 
 从 `.claude/agents/sidebar-shell.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
+## 原生菜单离开前保存（dev-board#2889）
+
+`appMenuBridge` 的新建项目（含快捷键）、最近项目、切换项目和关闭项目，位于工作台时须交 `menuCommands` 的 `leaveWorkbench`，不能直接 `uni.reLaunch`。打开文件/文件夹沿用 `localOpenCoordinator` 的同一出口；工作台之外保持原导航。回归：`menu-departure-save.test.mjs`。
+
 ## 工作台视觉层次（dev-board#1365）
 
 `project-overview.scss` 的 `--awd-workbench-header-height` 统一资源管理器标题、中间标签栏和右侧 dock 页签的实际盒高（37px，含边线）；不要单独缩矮右侧 tab。`--awd-workbench-divider` 使用现有弱分隔令牌，rail 与左栏共用底色，内容区用 surface 区分。FileTree 的奇偶行底色必须保留以便逐行定位；悬停、选中与拖入提示仍独立。用户明确要求斑马纹不能因视觉简化而直接取消。

@@ -29,6 +29,11 @@ public record SiteProfile(
         /** 反馈收件箱；空串 = 本站不上传反馈。 */
         String feedbackIngestUrl) {
 
+    /** 本站金额前面的货币符号；官网的价格与扣费都以本站货币的分计。 */
+    public String currencySymbol() {
+        return "intl".equals(id) ? "$" : "¥";
+    }
+
     public String pluginRegistryUrl() {
         return registryBaseUrl + "/plugins";
     }

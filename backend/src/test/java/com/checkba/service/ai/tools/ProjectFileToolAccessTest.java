@@ -72,7 +72,7 @@ class ProjectFileToolAccessTest {
         when(factory.getStorageService()).thenReturn(storage);
         fileService = new ProjectFileService(files, mock(ProjectRagService.class), factory,
                 mock(com.checkba.version.WorkSessionService.class), mock(UserService.class),
-                mock(com.checkba.service.quota.StageQuotaService.class), mock(com.checkba.service.telemetry.TelemetryService.class),
+                mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
         FileTools tools = new FileTools(fileService, files, mock(EditorBridgeService.class), null, resolver, null, null, null, null);
         fileService.setProjectMembers(members);

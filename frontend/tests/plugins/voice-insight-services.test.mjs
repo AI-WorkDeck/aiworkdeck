@@ -126,7 +126,7 @@ function insightFixture() {
   let docFileId = 4, current = true, entities = [{ id: 5, text: 'verified' }]
   const calls = []
   const actions = { insightContext: () => ({ docFileId, canWrite: true }), insightEntities: data => calls.push(data), insightHover: data => calls.push(data), prepareInsight: async () => true, insightExecutor: () => async (name, params) => { calls.push([name, params]); return { success: true, found: true, total: 1 } } }
-  const create = factory('pluginInsightServices.js', 'createPluginInsightServices', { getDocInsight: async () => ({ entities }), getDocInsightEntity: async (_, id) => ({ id }), reviews: {}, parseDocInsight: async () => ({}), refreshDocInsightEntity: async (_, id) => ({ id }) })
+  const create = factory('pluginInsightServices.js', 'createPluginInsightServices', { getDocInsight: async () => ({ entities }), getDocInsightEntity: async (_, id) => ({ id }), reviews: {}, tellPrice: async () => true, parseDocInsight: async () => ({}), refreshDocInsightEntity: async (_, id) => ({ id }) })
   const service = create({ projectId: () => 12, permissions: () => ['file_read', 'file_write', 'network', 'editor'], isCurrent: () => current, actions, listFiles: async () => [{ id: 4 }], openFile: file => calls.push(file) })
   return { calls, actions, service, change: () => { docFileId = 9 }, stale: () => { current = false } }
 }

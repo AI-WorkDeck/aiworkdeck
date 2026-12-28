@@ -31,7 +31,7 @@ export default {
   reconnecting: "Reconnecting…",
   reconnectedReady: "Reconnected. The AI assistant now answers client questions first",
   reconnectedNotReady: "Reconnected, but the case library still has no AI access. Try again later or contact us",
-  billingNote: "AI costs of client questions are charged to the publisher's account credits.",
+  billingNote: "AI costs of client questions are charged to the publisher's account balance.",
   steps: {
     identity: 'Name and greeting',
     knowledge: 'Knowledge',

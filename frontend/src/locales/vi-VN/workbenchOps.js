@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "OCR chụp màn hình chỉ được hỗ trợ trên web",
   "loadStagingFailed": "Không thể tải tệp vùng tạm lưu",
   "addedToStaging": "Đã thêm vào vùng tạm lưu",
-  "stagingFullTitle": "Vùng tạm lưu đã đầy",
-  "learnMore": "Tìm hiểu thêm",
-  "okKnown": "Đã biết",
   "addToStagingFailed": "Thêm vào vùng tạm lưu thất bại",
   "movedToRootFallback": "Thư mục gốc ban đầu không còn tồn tại; đã chuyển về thư mục gốc",
   "removeFromStagingFailed": "Xóa khỏi vùng tạm lưu thất bại",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Dùng nhận dạng trên đám mây",
   "ocrAlreadySearchable": "\"{name}\" đã có lớp văn bản và có thể tìm kiếm; không tạo tệp mới",
   "ocrStopped": "Đã dừng; {count} tệp chưa xử lý",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Thao tác thẻ",
     "close": "Đóng",

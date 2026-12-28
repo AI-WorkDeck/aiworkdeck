@@ -11,6 +11,8 @@
         @tap.stop="$emit('lead')" @keydown.enter.prevent="$emit('lead')">{{ $t('errors.actions.' + leadAction.key) }}</view>
       <view v-if="showAction" class="awd-inline-error-btn" :class="{ primary: !leadAction }" role="button" tabindex="0"
         @tap.stop="onAction" @keydown.enter.prevent="onAction">{{ $t('errors.actions.' + message.action) }}</view>
+      <view v-if="showSecondaryAction" class="awd-inline-error-btn" role="button" tabindex="0"
+        @tap.stop="onSecondaryAction" @keydown.enter.prevent="onSecondaryAction">{{ $t('errors.actions.' + message.secondaryAction) }}</view>
       <view v-if="message.detail" class="awd-inline-error-btn" role="button" tabindex="0" :aria-expanded="detailsOpen"
         @tap.stop="detailsOpen = !detailsOpen" @keydown.enter.prevent="detailsOpen = !detailsOpen">{{ $t(detailsOpen ? 'errors.actions.hideDetails' : 'errors.actions.details') }}</view>
     </view>
@@ -35,7 +37,7 @@ export default {
     // X39: optional leading action { key: 'continue', title } shown before the catalogue action
     leadAction: { type: Object, default: null },
   },
-  emits: ['retry', 'sign-in', 'refresh', 'reconnect', 'top-up', 'action', 'lead'],
+  emits: ['retry', 'sign-in', 'refresh', 'reconnect', 'top-up', 'open-ai-settings', 'switch-account', 'switch-model', 'action', 'lead'],
   data() {
     return { detailsOpen: false }
   },
@@ -52,19 +54,30 @@ export default {
     showAction() {
       return this.actionable && !!this.message.action
     },
+    showSecondaryAction() {
+      return this.actionable && !!this.message.secondaryAction && this.message.secondaryAction !== this.message.action
+    },
   },
   methods: {
-    onAction() {
-      const a = this.message.action
+    dispatchAction(a) {
       this.$emit('action', a)
       if (a === 'signIn') this.$emit('sign-in')
       else if (a === 'refresh') this.$emit('refresh')
       else if (a === 'reconnect') this.$emit('reconnect')
+      else if (a === 'openAiSettings') this.$emit('open-ai-settings', this.message.provider || '')
+      else if (a === 'switchAccount') this.$emit('switch-account', this.message.provider || '')
+      else if (a === 'switchModel') this.$emit('switch-model')
       else if (a === 'topUp') {
         // Q29: open top-up here so every caller gets a working button; explicit click, never suppressed.
         this.$emit('top-up')
         import('@/utils/requireAccount.js').then((m) => m.requireRecharge()).catch(() => {})
       } else this.$emit('retry')
+    },
+    onAction() {
+      this.dispatchAction(this.message.action)
+    },
+    onSecondaryAction() {
+      this.dispatchAction(this.message.secondaryAction)
     },
   },
 }

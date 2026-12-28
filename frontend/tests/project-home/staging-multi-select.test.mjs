@@ -15,7 +15,7 @@ function makeVm() {
   const body = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
     .replace(/^import .*$/gm, '')
     .replace(/export default \{/, 'return {')
-  const deps = { ICONS: {}, UnlockHint: {}, FileTypeIcon: {}, host: {} }
+  const deps = { ICONS: {}, FileTypeIcon: {}, host: {} }
   const options = new Function(...Object.keys(deps), body)(...Object.values(deps))
   const vm = Object.assign({}, options.data())
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)

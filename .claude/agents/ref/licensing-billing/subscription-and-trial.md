@@ -6,7 +6,7 @@
 
 官网仍是余额与权益权威源，149 元购买一次 30 天，不自动续费。订阅服务额度和充值 Credits 分账；2026-10-11 用户追加要求按 ¥149 对应 745 Credits 同步更新周/月限额，当前采用 745 Credits / 30 天、200 Credits / 7 天（周 200 沿用此前对应方案；尚未部署）。周/月窗口从订阅周期开始时刻计算。官网 `subscription` 快照由账户余额和平台用量接口透传，桌面 AdminPane 展示两层额度、重置时间及充值余额续用开关状态；开关在官网账户页修改。
 
-`EntitlementService` 缓存逐项到期时间与账户指纹，离线宽限不能延长订阅权益，单独购买的永久权益仍保留。Pro 派生 `plan.pro`、`clipboard.unlimited`、`stage.unlimited`、`cloud.storage.3gb`；旧缓存的 Pro 无到期时间时须刷新。
+`EntitlementService` 缓存逐项到期时间与账户指纹，离线宽限不能延长订阅权益，单独购买的永久权益仍保留（`clipboard.unlimited` / `stage.unlimited` 仍会从官网同步下来，但 dev-board#2827 起桌面端不再用它们限制任何功能）。Pro 派生 `plan.pro`、`clipboard.unlimited`、`stage.unlimited`、`cloud.storage.3gb`；旧缓存的 Pro 无到期时间时须刷新。
 
 `CloudStorageQuotaService` 通过当前云用户的 MobileBilling 绑定查询权益，不能借机器管理员账户。官方 cloud profile 开启普通项目写入配额校验；desktop/self-host 默认关闭。Pro 为 3GiB 持久空间，免费账户无持久空间；到期已有文件仍能读、删。云写入以所属用户行锁串行计量，复制、编辑、AI 产物和模板都计入；优先核算实际磁盘字节，回收站中仍在磁盘上的文件继续占用。所有账户临时中转池为 200MiB，同时包含手机上传及桌面取件暂存，ACK 后释放，不是每月流量。
 

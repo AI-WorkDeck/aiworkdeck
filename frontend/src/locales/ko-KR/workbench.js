@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "시스템 설정 따르기",
   "skinSectionTitle": "테마 스킨",
   "skinDefaultName": "Oriental Serenity(기본값)",
-  "walletChipTitle": "크레딧 잔액 및 멤버십 등급; 클릭하여 계정 설정 열기",
+  "walletChipTitle": "계정 잔액 및 멤버십 등급; 클릭하여 계정 설정 열기",
   "walletMenuLabel": "계정 및 잔액",
   "trialInfo": "체험판 정보",
   "trialCountdown": "체험판 — {n}일 남음",

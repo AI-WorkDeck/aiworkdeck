@@ -64,7 +64,7 @@ function engine({ editing = true, text = '', modified = false } = {}) {
   }
   // KeyEvent maps KeyCode through css.awt.Key[name] = name, so a key name comes back as itself
   const api = new Function(...Object.keys(env),
-    'let keyRobot = null, nativeKeysPending = false, impressEditSaved = false, impressEditTyped = false;\n' +
+    'let keyRobot = null, nativeKeysPending = false, impressEditSaved = false, impressEditTyped = false, inputSinceExport = false;\n' +
     'let exportInFlight = false, viewChangeInFlight = false, editGen = 0, modifyListener = null;\n' +
     'function impressEditEnded() { st.ended++; impressEditSaved = false; }\n' +
     navSrc + '\n' + drainSrc + '\n' + editingSrc + '\n' + postSrc + '\n' + settleSrc + '\n' + listenerSrc +

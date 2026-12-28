@@ -357,7 +357,7 @@ class ImAgentServiceTest {
         when(models.getPlatformChatModel(any(Duration.class),eq(1800))).thenThrow(new com.checkba.service.account.AccountException(
                 com.checkba.service.account.AccountException.Kind.CONFLICT,"synthetic unavailable account"));
         reply(owner,id,source);jobs.remove().run();
-        var turn=turns.findById(source).orElseThrow();assertEquals("failed",turn.getStatus());assertTrue(turn.getError().contains("额度"));
+        var turn=turns.findById(source).orElseThrow();assertEquals("failed",turn.getStatus());assertTrue(turn.getError().contains("余额"));
         assertEquals(1,history(owner,id).size());verifyNoInteractions(model,usage);
         verify(models,never()).getChatModel(any(),any(Duration.class),any());
     }

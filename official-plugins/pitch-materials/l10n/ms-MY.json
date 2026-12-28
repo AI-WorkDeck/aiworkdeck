@@ -102,7 +102,7 @@
   "panel.tender.extract": "Ekstrak keperluan",
   "panel.tender.match": "Padankan dengan perpustakaan",
   "panel.tender.export": "Eksport ke Excel",
-  "panel.tender.hint": "Langkah 1: AI membaca dokumen tender bahagian demi bahagian dan menyenaraikan syarat kelayakan serta kriteria pemarkahan, setiap satu dengan teks sumbernya. Langkah 2: setiap item dipadankan dengan perpustakaan kelayakan dan pasukan. Anda boleh menukar sebarang kesimpulan; item yang disunting tidak akan ditimpa oleh pemadanan baharu. Dikenakan pada Kredit anda.",
+  "panel.tender.hint": "Langkah 1: AI membaca dokumen tender bahagian demi bahagian dan menyenaraikan syarat kelayakan serta kriteria pemarkahan, setiap satu dengan teks sumbernya. Langkah 2: setiap item dipadankan dengan perpustakaan kelayakan dan pasukan. Anda boleh menukar sebarang kesimpulan; item yang disunting tidak akan ditimpa oleh pemadanan baharu. Ditolak daripada baki akaun anda.",
   "panel.tender.extracted": "{n} keperluan diekstrak. Semak, kemudian klik \"Padankan dengan perpustakaan\".",
   "panel.tender.truncated": "Dokumen tender panjang dan hanya bahagian awalnya dibaca; tambah keperluan selebihnya secara manual.",
   "panel.tender.confirmReplace": "Ekstrak semula akan menggantikan matriks semasa, termasuk kesimpulan yang telah anda sunting. Teruskan?",

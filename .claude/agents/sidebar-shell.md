@@ -18,8 +18,8 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 - `shell-start.md`：外壳模型、插件侧视图保活池与骨架屏、外壳优先冷启动、启动慢时自愈。红线：侧视图用 `v-show` 保活、不按 key 重建 iframe；启动探针必须自带超时，死线与桌面端后端启动超时一致（120 秒）；boot 进行中不重跑，每段 healthy 只重试一次。
 - `rail.md`：`LEFT_SIDEBAR_PLUGINS`、rail 顺序与溢出、各入口的来历、`migrateLeftPaneKey`、收展。红线：rail 顺序只有这个数组一个出处；删或改 key 必须同时进 `migrateLeftPaneKey`，否则左栏停在「加载中…」；`PANEL_SKILL_IDS` 要手工补 `meeting-recorder`；两区内按钮禁止 flex 压缩，`.left-rail` 整体不加 overflow 裁剪。
 - `panel-dock.md`：`panelRegistry.js`、三个 dock、状态与持久化、rail 排序与整理模式、加一个可停靠面板的步骤。红线：注册表不许 import Vue / uni / i18n；`loadPanelDocks()` 必须排在恢复 `leftPaneKey` 之前；停靠面板分支链的链头是 `v-if`；每个 allowedDocks 都要有显式分支。
-- `panel-resize.md`：拖宽的公式、浮层抽屉。红线：上限按容器实测宽算，不按整窗、不用硬编码常量；左右两支一起用新公式。
-- `window-chrome.md`：标题栏与让位、拖拽区、应用菜单与加速键、Windows 顶栏、全屏浮层与文档画布。红线：让位选择器写 `html.is-xxx`；顶栏新增可交互元素、全屏浮层都要加进 `App.vue` 的 no-drag 名单（拖拽区不受 z-index 管）；`.main-layout` 用 `overflow:clip`，不改回 `hidden`；菜单 `when: ['notClient']` 是安全边界，加速键同样要拦；外壳命令用 `Alt+CmdOrCtrl+*`，不抢编辑器的键；藏文档画布只能用 `visibility`；顶栏容器不加 `overflow: hidden`，中段不按平台隐藏。
+- `panel-resize.md`：拖宽的公式、浮层抽屉。红线：上限按容器实测宽算，不按整窗、不用硬编码常量；左右两支一起用新公式；打开左栏时 AI 面板先让位，左栏独自放不下才作浮层。
+- `window-chrome.md`：标题栏与让位、拖拽区、应用菜单与加速键、Windows 顶栏、全屏浮层与文档画布。红线：让位选择器写 `html.is-xxx`；顶栏新增可交互元素、全屏浮层都要加进 `App.vue` 的 no-drag 名单（拖拽区不受 z-index 管）；`.main-layout` 用 `overflow:clip`，不改回 `hidden`；菜单 `when: ['notClient']` 是安全边界，加速键同样要拦；外壳命令用 `Alt+CmdOrCtrl+*`，不抢编辑器的键；藏文档画布只能用 `visibility`；顶栏容器不加 `overflow: hidden`，中段不按平台隐藏；应用菜单里会离开工作台的命令必须经 `leaveWorkbench`，不直接 `uni.reLaunch`。
 - `code-map.md`：`project-overview.vue` 模板与脚本的分块地图（行号多已漂移，按名字搜）。红线：右栏 AI 面板第一次打开才挂、之后只切 `v-show`，不许改回 `v-if showAiPanel`。
 - `restart-recovery.md`：重开自动接续、退出回调。红线：只在冷启动且没有外部打开意图时接续；预览或加载失败不算就绪；退出时保存失败就不退。
 - `os-permissions.md`：微信拖入的双通道、首启权限浮窗、弹窗排队。红线：调起 `.app` 拖拽的 `dragstart` 先同步 `e.preventDefault()` 再调 `startAppDrag`。
@@ -36,7 +36,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 - `file-drag-drop.md`：`<view>` 上的 drag 事件、本机文件拖入（`import-local`）、无路径 File、拖进 AI 对话、文件拖出到其他应用、多选移动、磁盘变更刷新。红线：`dataTransfer` 必须经 `nativeDataTransfer(e)`；全局 `document.__checkbaDraggedFile` 消费后立刻置 null；file URL 文本不是读取授权；原生拖出先同步 `preventDefault()`，左键已抬起就不开原生会话，一定要有清理；不能移进选中文件夹自身或后代；新旧物理路径相同直接返回（否则会删掉文件自己）；本机拖入走 `import-local`，不回 HTTP 上传（同名会静默丢内容）；该接口只在 `security.local-mode=true` 开放。
 - `project-list.md`：目录入口统一、`ProjectListPane`、列表卡片字段、账户项目目录、打开位置、顶部名称原位编辑。红线：推断值绝不回写档案；列表不逐项目调 `getProfile`；「最近修改」读 `lastActivityAt`；本机项目只按 `localProjectId` 认、不按名称合并；`InviteMemberDialog` 与 `CloudAcceptDialog` 一起搬。
 - `project-overview.md`：客户能看到什么、`ProjectNextPane`、`ProjectHomePane`、下一步、档案编辑、暂存与写入。红线：给客户的字段只由服务端过滤，客户写入一律 `FORBIDDEN`；绝不调 `/version/status`、不起轮询；「没有文件」只能来自完成的整树加载；等待 15 秒必须给可重试的错误行，不许无限空白；写动作走 `beginWrite()`，事件与暂存带打开时的项目；失败按 `reason` 区分，不看 HTTP 状态；重新可见时先确认身份再取档案，档案接口不拒绝客户；新加「打开时读一次」的数据要接进 `onOverviewRetry`；导入遇到活着的同名项报错，不加编号也不覆盖。
-- `tasks-and-calendar.md`：事项组件、`taskStore`、提醒、日程主体、日程插件左右联动。红线：事项只有一套组件，读写都经 `taskStore`；日期输入用 `AwdDatePicker`；左栏还是工作区由握手 `surface` 决定，不按窗口宽度猜；发给插件的状态要复制成普通值。
+- `tasks-and-calendar.md`：事项组件、`taskStore`、提醒、日程主体、日程插件左右联动。红线：事项只有一套组件，读写都经 `taskStore`；日期输入用 `AwdDatePicker`；左栏还是工作区由握手 `surface` 决定，不按窗口宽度猜；发给插件的状态要复制成普通值；跨项目事项的项目范围用 `getTaskVisibleProjects`，不用 `getUserProjects`。
 - `assistants.md`：助理标签、隐藏工作区、助理写的文件、交办列表与通知。红线：**隐藏工作区绝不能当案件打开**；案件对话的编辑器命令读写都不许落到助理的文件上；新增编辑器用 `tabProjectId` / `canWriteTab`；宿主动作经 `assistantHost`。
 - `plugin-panels.md`：已迁成插件的业务侧栏、插件与客户协作导航的层级、按声明选择入口。红线：`views: []` 不给 rail、面板或工作区；不回退全局消息页的布局。
 
@@ -47,7 +47,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 - `chat-panel.md`：AI 历史下拉、对话导航列。红线：行内操作写 `@tap.stop`；静息刻度占真实的 12px 列、不盖在滚动条上。
 - `collab-entry.md`：协作 chip、「加人」两条轨、邀请话术、`dd-client` 标签、客户门户导航流。红线：话术里的每一步都要指向收件人真看得见的入口；客户端构建的页面是独立一套；改 `pages.json` 的规则见本文件「页面路由」。
 - `feedback-entry.md`：反馈入口。红线：全局不再有浮球；不按 `isClientView` 收起。
-- `welcome-and-chat-mode.md`：无项目态与 `hasProject`、欢迎标签、侧栏缺省、对话 / 工作台双模式、随手工作区与转存、欢迎页模型选择。红线：有没有项目只看 `hasProject`；打开前先 `flushBeforeLeaving()`；转存是复制、保留原件，空选区与保存中禁止提交；弹窗里的复选框用 `<component :is="'input'">`。
+- `welcome-and-chat-mode.md`：无项目态与 `hasProject`、欢迎标签、侧栏缺省、对话 / 工作台双模式、随手工作区与转存、欢迎页模型选择。红线：有没有项目只看 `hasProject`；打开前先 `flushBeforeLeaving()`；转存是复制、保留原件，空选区与保存中禁止提交；弹窗里的复选框用 `<component :is="'input'">`；示例合同要等执行器里有这份文件再发送；示例文件从不自动删，不按名称或内容去认；改示例文案要用真模型重跑。
 
 **样式与平台**
 

@@ -29,7 +29,7 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 - `host-spi.md`：plugin-api、上下文、`Docs.*`、`Evidence.linkAtQuote`、后台任务。红线：先 install plugin-api 再构建 backend；不绕开 `PluginHostImpl` 直接调 bridge；插件不自己拼证据链接原语；插件 `Files.write` 新建文件走 `createFileWithContent`，不许先建再存。
 - `evidence-provider.md`：证据来源插件。红线：`sourceId()` 与 manifest 声明逐字一致才注册；插件不实现内部接口 `EvidenceRetriever`。
 - `contributions.md`：模板、画像、设置、皮肤、主题画廊、HR 模板包下架。红线：皮肤预览 iframe 仅 `allow-scripts`；正式包必须带上皮肤与 l10n 资源。
-- `docs-and-extract.md`：`docs.*` 与 `extract.*`。红线：单值不超过 16000 字符；费用确认框由宿主渲染，不加「免确认」参数；停用 / 封禁在下一次调用前停下；预估从不做扫描件识别；运行线程在发起人的付费作用域里读文件；实体里把 `length` 改成 TEXT 必须配升级修复。
+- `docs-and-extract.md`：`docs.*` 与 `extract.*`。红线：单值不超过 16000 字符；费用确认框由宿主渲染，不加「免确认」参数；停用 / 封禁在下一次调用前停下；预估从不做扫描件识别；运行线程在发起人的付费作用域里读文件；实体里把 `length` 改成 TEXT 必须配升级修复；走用户自己的 AI 账户时不显示金额，等确认期间付费方变了要重新预估再问。
 - `capabilities.md`：能力槽与能力包。红线：`capability_install` 只出计划、绝不落盘，等用户确认；免签路径不许绕过签名闸；槽注入用 `@Autowired(required=false)`。
 - `plugin-dev.md`：本机免签直装、骨架、内置 skill。红线：dev 安装只收纯 Web 插件；改桥协议或 manifest 规则时同步 `plugin-dev/prompt.md`；文本扩展名两张表一致。
 - `connections-and-services.md`：声明式连接、作用域、计费状态、完整验收、代理解析、`chat.send` 回执。红线：plugin-user / plugin-project 作用域不与旧键混用；测试夹具不进生产、不放宽 SSRF；离线缓存不当成新的支付确认。

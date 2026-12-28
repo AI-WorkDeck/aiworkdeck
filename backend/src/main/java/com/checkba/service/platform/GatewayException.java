@@ -82,7 +82,7 @@ public class GatewayException extends RuntimeException {
      */
     public String userHint() {
         return switch (kind) {
-            case NO_CREDITS -> "账户 Credits 余额不足，充值后重试。";
+            case NO_CREDITS -> "账户余额不足，充值后重试。";
             case NOT_CONNECTED -> "请登录 AI WorkDeck 账户后重试。";
             case SERVICE_DISABLED, UPSTREAM_FAILED, GATEWAY_UNREACHABLE -> "请稍后重试；若持续失败请联系 hi@aiworkdeck.com。";
             default -> "";

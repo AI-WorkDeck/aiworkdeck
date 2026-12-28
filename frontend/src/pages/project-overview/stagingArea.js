@@ -4,23 +4,9 @@
 // （移出按 stagingOriginalParents 回原目录，原目录已删则退回根目录）、清空与折叠。
 // 经展开进组件 methods（纯搬移，Phase 2 外置），`this` 即 project-overview 页面实例。
 
-import { getProjectFiles, createFolder, batchMoveFiles, getStageUsage } from '@/services/api.js'
-import { openExternalUrl } from '@/utils/externalLink.js'
-import { requireSubscription } from '@/utils/requireAccount.js'
-import { accountPageUrl, activeSite } from '@/utils/siteLinks.js'
+import { getProjectFiles, createFolder, batchMoveFiles } from '@/services/api.js'
 
 export const stagingAreaMethods = {
-    // 免费额度用量（顶部用量条的数据源）。取不到就当作「不限制」处理——
-    // 旧后端没有该端点，不能因此让用量条显示成一堆 0/0。
-    async loadStagingUsage() {
-      if (!this.stagingFolderId) return
-      try {
-        const usage = await getStageUsage(this.projectId, this.stagingFolderId)
-        this.stagingUsage = usage && typeof usage === 'object' ? usage : null
-      } catch (e) {
-        this.stagingUsage = null
-      }
-    },
     async ensureStagingFolder() {
       if (this.stagingFolderId) return
       try {
@@ -80,7 +66,6 @@ export const stagingAreaMethods = {
         if (files.length > 0) {
           console.log('LoadStaging: Files:', files.map(f => f.name).join(', '))
         }
-        this.loadStagingUsage()
       } catch (e) {
         console.error('Failed to load staging files:', e)
         uni.showToast({ title: this.$t('workbenchOps.loadStagingFailed'), icon: 'none' })
@@ -144,25 +129,6 @@ export const stagingAreaMethods = {
         this.stagingPinned = true
         uni.showToast({ title: this.$t('workbenchOps.addedToStaging'), icon: 'success' })
       } catch (e) {
-        if (e && e.quotaExceeded) {
-          // 免费额度拦截：后端一个文件都没移动，缓存区里的存量原样保留。
-          // 用 modal 而不是 toast——这条提示要说清「已有文件不会被删除」，toast 放不下。
-          this.stagingPinned = true
-          this.loadStagingUsage()
-          const isCn = activeSite() === 'cn'
-          uni.showModal({
-            title: this.$t('workbenchOps.stagingFullTitle'),
-            content: e.message,
-            confirmText: isCn ? this.$t('workbenchOps.subscribeProBtn') : this.$t('workbenchOps.learnMore'),
-            cancelText: this.$t('workbenchOps.okKnown'),
-            success: (r) => {
-              if (!r.confirm) return
-              if (isCn) void requireSubscription()
-              else openExternalUrl(accountPageUrl())
-            }
-          })
-          return
-        }
         console.error('Failed to move files to staging:', e)
         uni.showToast({ title: this.$t('workbenchOps.addToStagingFailed'), icon: 'none' })
       }

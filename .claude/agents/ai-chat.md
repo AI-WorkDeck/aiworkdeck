@@ -28,17 +28,17 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 - `prompt-context.md`：`ContextAssemblerService`、system_prompt 与能力片段、enforcement、提示缓存、首 token 准备链、耗时口径 `TurnTimings`。红线：每轮会变的内容一律放到 `SYSTEM_VOLATILE_SEPARATOR` 之后（放错不报错，只是缓存全废）；中英两版协议面逐条一致；基底提示与 enforcement 不点名挑客户端的工具；新的停机/输出形态必须同时改 enforcement；线程池里重放并清掉 ThreadLocal；读路径不同步写；只要求标出问题的合同审查不许动既有文件正文，判据 `MarkOnlyRequest` 用白名单剩余法，不许改成列举「改」的说法。
 - `attachments-and-images.md`：附件、当前文档 chip、跨轮携带、配额与截断、图片视觉直送与 OCR 降级、逐份读一批文件、采集预读。红线：同一张图不许既进视觉又进 OCR；降级必须明示；读字节过 `ToolFileGuard.rejectIfOutsideProject`；能不能看图只看后端目录下发的值；图片 token 不按 base64 长度算；不自动重放在途 OCR；`ProjectContextHolder` 必须在 `assemble` 最开头设置（否则可能拿到上一个项目的 id，不报错）。
-- `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考；Office 会话保存前移除工具原始载荷，且不自动摘要成长期记忆。
+- `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考；Office 会话保存前移除工具原始载荷，且不自动摘要成长期记忆；写个人记忆前先问 `MatterNames`，带本案名称的只存本案；核心信息卡的新写入者要有来源记忆或在 `CoreCard.current` 里说明；`ProjectMemoryExtractor` 读卡用 `getStoredProjectMemory`；`MemoryDocumentService.write` 加锁前不装载 `MemoryDocument`。
 
 **模型与供应商**
 
-- `models-and-providers.md`：`ChatModelFactory`、平台通道、模型目录、区域判定、价格显示、Ollama、百炼、支出准入、模拟模型。红线：判定顺序不变；平台通道取不到 key 绝不回退 BYOK；两套费用分开标注；账户类失败不带 `code=4010`；前端不硬编码模型清单、不自取 `models[0]`；价格测试红了不放宽容差；不编造汇率，自备 Key 不乘平台汇率；账户指纹在入执行队列前写入 `RunGuard`；connect / disconnect 必须 `resetBaseline()`；读 `inputPricePerMillion` 前先看 `priceKnown`；三张价目不混用。
+- `models-and-providers.md`：`ChatModelFactory`、平台通道、模型目录、区域判定、价格显示、Ollama、百炼、支出准入、模拟模型。红线：判定顺序不变；平台通道取不到 key 绝不回退 BYOK；两套费用分开标注；账户类失败不带 `code=4010`；前端不硬编码模型清单、不自取 `models[0]`；价格测试红了不放宽容差；不编造汇率，自备 Key 不乘平台汇率；账户指纹在入执行队列前写入 `RunGuard`；connect / disconnect 必须 `resetBaseline()`；读 `inputPricePerMillion` 前先看 `priceKnown`；三张价目不混用；是不是用户自己的账户只问 `usesOwnAccount()`，不看 `resolveProvider()`；自己的账户出错绝不自动重试、换模型或改走官方；后台请求只走 `getAuxChatModel` / `helperModelId` / `namedHelperModelId`；`PendingCall.ownAccount` 与 `payer` 不合并；用官方生图先问同意再取许可，同一许可不用两次，余额检查写在 `runAuthorizedOfficial` 里面。
 - `smart-routing.md`：智能模式（Auto）、价格上限、Jev / 决策辅助、辅助模型与子 Agent 的模型和身份作用域。红线：预选不等于授权，不放回无权工具；不把整份 messages、工具参数或文档内容传给判断模型；`PlatformAiUserScope` 跨线程必须带过去；记账带模型 ID；国际平台通道的请求都带 `service_tier:"default"`，价目表里有的模型并带 `max_price`；平台累计差额与 Jev 的 cost 不叠加；自己拼请求体的平台调用必须过 `withPlatformRouting`，新增取平台密钥或建模型请求的地方先登记进 `IntlPlatformCallSitesTest`。
 - `provider-streaming-and-errors.md`：`OpenRouterStreamingChatModel`、思考强度、供应商路由与换家、零留存、看门狗、失败分类、故障转移、预算基数、代理端口。红线：不整体放宽 403；故障转移只换 modelId、通道不变、候选必须在白名单；零留存模型只转移到零留存模型，对用户不提零留存；有 token 流出就不重放；历史可用预算不低于 79000；辅助调用记账一律用 `modelIdOf(模型对象)`。
 
 **工具**
 
-- `tool-registry.md`：`ToolRegistry` 执行与绑定、`tools/` 全表、权限与编号核对、破坏性确认、PLAN 只读、工具合并与旧名、XML 兜底、审计。红线：新工具必须在权限表登记一行；`LEGACY_DEFAULTS` 只给可选参数；可不传的参数显式 `@P(required = false)`；按路径读磁盘的工具必须过统一核对；模型自写的工具结果不放行；下发顺序不引入 HashMap 迭代；事项的项目由服务端核对用户原话；审计绝不记参数值与输出；编辑器开不了修订的那张卡，答复后不重放原调用。
+- `tool-registry.md`：`ToolRegistry` 执行与绑定、`tools/` 全表、权限与编号核对、破坏性确认、PLAN 只读、工具合并与旧名、XML 兜底、审计。红线：新工具必须在权限表登记一行；`LEGACY_DEFAULTS` 只给可选参数；可不传的参数显式 `@P(required = false)`；按路径读磁盘的工具必须过统一核对；模型自写的工具结果不放行；下发顺序不引入 HashMap 迭代；事项的项目由服务端核对用户原话；审计绝不记参数值与输出；编辑器开不了修订的那张卡，答复后不重放原调用；新增按次收费的工具必须加进 `TOOL_SERVICES`，否则会先花钱；付款账户变了价格卡作废，子 Agent 遇收费工具一律拒绝；同一条消息已有原生调用时，正文里的调用一律不执行，也不能不告诉模型。
 - `tool-visibility.md`：会话能力（LOWA / Office / WEB / none）、`requiresHost`、活跃文档类型、skill 白名单、账户可用性、一轮内工具集。红线：新增内置工具必须在 `WebClientToolSurface` 归类；网页会话不许回落 LOWA；声明层只收窄不放宽；文档类型判不准倒向全集；任一 passthrough skill 生效就整轮不裁；一轮内工具只增不减；skill 白名单放不回 `offerToModel = false` 的工具。
 - `tool-disclosure.md`：渐进披露、核心集、类目裁剪、`list_tools` / `use_skill`、关键词放回、规格体量、提示点名即首轮下发。红线：常驻提示点名的工具必须首轮下发；中途生效只加不减；放回集不写进提示的稳定段；类目规则顺序是契约；声明式插件工具所需权限必须都在 manifest 里，`HostServiceRegistry` 每次重核成员权限。
 - `file-and-pdf-tools.md`：找文件、正文搜索、复制、写文件、PDF 合并/拆分/提页/页码/续读。红线：PDF 页级操作只产出新文件，原件一个字节不动、同名不覆盖；页码范围越界直接报错、不就近夹取；回执不承诺「已打开」「会自动刷新」。
@@ -52,11 +52,11 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - `ppt.md`：AI PPT 生成流程、出图模型、失败与缺页提示。红线：只做结构回读不得声称已视觉验收。
 - `standing-instructions.md`：交办（文件夹触发、定时、草稿、额度与上限）。红线：读不到的文件要报告、不跳过；读正文先过闸；过程话绝不当草稿；测试构造器并存时给生产构造器标 `@Autowired`；违约金 / 利息的金额提醒绝不写进草稿正文或修订建议的改动；交办运行不读记忆文档。
 - `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：云备份同意不等于 AI 处理同意；服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`；助理不能自己存或删记忆；交办按确认卡上写的模型运行，本站没有就按 `MODEL_GONE` 暂停、不换模型。
-- `self-healing.md`：Harness² 自愈、证据挑战、自进化。红线：运行期噪音不写进用户记忆；`payloadJson` 不加 `@Lob`；隐藏的技能目录不被导入覆盖。
+- `self-healing.md`：Harness² 自愈、证据挑战、自进化。红线：运行期噪音不写进用户记忆；`payloadJson` 不加 `@Lob`；隐藏的技能目录不被导入覆盖；学到的只留在当前案件，不自动写个人记忆、不自动升格技能，写不进本案就不学；没有 `projectId` 的旧规则不能改存本案。
 
 **聊天界面**
 
-- `chat-ui-input.md`：第一屏与「⋯」菜单、输入框键位、`@` 引用、拖拽入上下文、待处理区、回到上次对话、下一句建议。红线：`.mode-chip` 不许删；引用选择走 `@mousedown.prevent`；整表覆写 inbox 一律走 `syncInboxSnapshot`；气泡字段在 `createUserBubble` 预声明；恢复旧会话不覆盖正在进行的会话；建议的通用词表不许加人名、公司、地名；新增「收回 AI 改动」的入口必须发 `awd:ai-changes-withdrawn`。
+- `chat-ui-input.md`：第一屏与「⋯」菜单、输入框键位、`@` 引用、拖拽入上下文、待处理区、回到上次对话、下一句建议。红线：`.mode-chip` 不许删；引用选择走 `@mousedown.prevent`；整表覆写 inbox 一律走 `syncInboxSnapshot`；气泡字段在 `createUserBubble` 预声明；恢复旧会话不覆盖正在进行的会话；建议的通用词表不许加人名、公司、地名；新增「收回 AI 改动」的入口必须发 `awd:ai-changes-withdrawn`；`RootBubble` 不许自己把 `consentRequired` 置假；重发截断后到 `sendMessage` 之间不能 `await`；原样重发要传 `askedAs`。
 - `chat-ui-rendering.md`：`useAgentStream`、`markdownRenderer`、时间线、`v-memo`、过程卡、复制、重新生成、计划审批卡、token 用量。红线：markdown-it 是模块级单例、不进 `data()`；SSE 热路径不加 `console.log`；`bubble.content` 只 append；不加 bubbles 全树 deep watcher；`markdownRenderer.js` 不 import `@/i18n`；协议标签中和三处同步。
 
 ## 后端日志只记长度（2026-12-23）

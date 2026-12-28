@@ -2,6 +2,14 @@
 
 从 `.claude/agents/eng-infra.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
+## 持续契约检查
+
+`TaskViewContractTest` 与 `ClientDerivedTextHttpTest.taskViewSchema` 在每次 PR 的既有后端测试中核对事项投影和序列化字段。
+`frontend/tests/lowa-e2e/saved-text-preservation.mjs` 在既有 LOWA job 中每次 PR 运行，较长的旧引擎套件仍按改动区域选择。
+合成 Word（全部文字 story、长文与重复目标）、Excel、PPT 由真实引擎编辑保存，再用 Python 标准库独立读取 OOXML；无模型调用。
+PPT 母版/版式仅对固定合成夹具保留精确已知结果（`fixtures/presentation-text-contract.mjs`），额外文字变化或故障修复都会失败，修复时必须移除对应预期。
+该检查不代表 Office/WPS 原生宿主、桌面自动保存上传、输入法组合态、链接格式或嵌入对象字节已经验证。
+
 ## CI（.github/workflows/）（节选）
 
 `runtime-compat.electron.cjs` 在 BrowserView 历史导航后先等订阅交付首张非空帧，随即结束订阅；只插入一次合成标记，两个 rAF 仅作调度准备，最后调用一次生产截图 API `capturePage`，严格核新标记和页面背景像素。首帧等待、标记调度和截图共用 10 秒总期限，不重置、不重试；到期后禁止继续发起截图或写入成功证据。失败保留回调、窗口状态及首末图，正式构建上传全部合成 JSON/PNG。`did-finish-load` / DOM / rAF 不等于画面已绘制，不得用固定等待、重试截图、强制前台或关闭 GPU/sandbox 代替像素断言。#1643 的0.75.3正式Mac、0.75.4正式Windows均出现只交付旧首帧而无后续标记帧；产品本身不使用持续视频订阅，截图正确性以单次实际捕获的新像素为准，不能据此宣称底层视频帧中断或原生遮挡根因已修复。

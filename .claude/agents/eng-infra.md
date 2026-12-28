@@ -5,11 +5,6 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 # 工程基建 领域地图
 
-职责边界：构建/发版/CI/测试/本地开发。各领域自己的业务测试内容见对应领域文档。
-
-**启动零外部请求（D7，2026-11-24）**：构建出的前端自己不得向任何外部主机发请求。uni-h5 框架 CSS 的 shadow-preload 会在启动 3 秒后拉 `cdn.dcloud.net.cn` 的阴影图——`frontend/scripts/no-framework-egress.mjs` 在 `generateBundle` 里把这类 url 改成 `none`（user 插件的 `transform` 拿不到，CSS 那时已被 vite:css 收走）。CI 在 Build H5 之后跑 `scripts/check-dist-egress.mjs`（CSS 远程 url() / index.html 远程 script·link 即红）；app-e2e J1 有「首启 5 秒内不向外部主机发请求」一步。
-
-
 ## 先读哪份参考文件（索引与各文件的红线）
 
 本文件只留每个任务都用得上的内容：启动零外部请求、CI 工作流、发版硬步骤、测试命令总表、端口、本地启动、部署、隔离实例、通用地雷与验证命令。单个机制的说明在 `.claude/agents/ref/eng-infra/` 下，**动手前先打开对应的那一份**（跨主题就开两三份，不必全读）。
@@ -37,11 +32,11 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 - `installer-slimming.md`：安装包瘦身的各处裁剪。红线：不引回 `javacv-platform` 聚合体；`lzma` 不加 `/SOLID`；`testing/` 与 `dist-info/RECORD` 不能删。
 - `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包；拆 app.jar 要连 jar 根的 `META-INF/` 一起拷，否则国际站用户重启变回国内站。
 - `packs-and-models.md`：Python 运行时 pack、native pack 上架、可选组件面板、模型下载与校验。红线：发版先上 pack 再发壳；pptx 与 mineru 是主辅链，`return_middle_json=true` 必须显式传；真服务用例不许改成 mock；读空闲超时按标志判「中断」；安装失败后按任务对象区分占用，不退回按 packId 去重；总进度不许回退。
-- `frontend-build.md`：`uni-h5` 补丁、动态插槽兼容、语言包按需加载、业务插件包。红线：补丁锚点必须唯一匹配，对不上就让安装失败；业务代码不静态 import 非中英语言文件；不软链别的 checkout 的依赖；反代不得剥掉插件的 CORP 头；QA 先把 jar 复制到隔离目录再跑。
+- `frontend-build.md`：`uni-h5` 补丁、动态插槽兼容、语言包按需加载、业务插件包。红线：补丁锚点必须唯一匹配，对不上就让安装失败；业务代码不静态 import 非中英语言文件；不软链别的 checkout 的依赖；反代不得剥掉插件的 CORP 头；QA 先把 jar 复制到隔离目录再跑；运行时 `@vue/shared` 3.5.44 与编译器私有的 3.4.21 不许合并，升级时两类契约一起审。
 
 **测试与 CI**
 
-- `ci-details.md`：Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`。
+- `ci-details.md`：Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`；文字契约检查里的已知结果，故障修好时必须移除对应预期。
 - `app-e2e.md`：冷启动全配方、J13 资源包、流式等待、陈旧断言。跑全应用测试前必读。红线：自起 dev server 必须同时指向同一个隔离后端；上传端点只用数字 `id`；发版前看 skip 清单有没有新面孔。
 - `electron-e2e.md`：桌面 e2e、CDP 输入、meeting-e2e、真机走查的环境地雷。红线：进程树整棵收，CDP 端口不写死；不退回页面内伪造点击；隔离一律用 `AWD_HOME`；断言中文的套件先写语言。
 - `backend-tests.md`：`@SpringBootTest`、H2 文件锁、常量内联、`@Table` 列名、`@ConditionalOnMissingBean`。红线：desktop profile 的测试必须覆盖 `spring.datasource.url`，不得指向真实库；H2 绝不退回 `AUTO_SERVER=TRUE`；`indexes` / `uniqueConstraints` 写 snake_case 物理列名；改跨类常量后 `mvn clean test`；删「零引用」的 bean 前先查条件装配。
@@ -50,6 +45,11 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 **服务器**
 
 - `server-ops.md`：健康与指标端点、按用户限频与上传上限、`publish-lowa-engine.sh`。红线：桌面版零暴露、不采指标；换 LOWA 引擎必须走脚本，两台机都同步；限频文案不得含「登录/未授权/请先」；pom 加依赖只能随大版本。
+
+职责边界：构建/发版/CI/测试/本地开发。各领域自己的业务测试内容见对应领域文档。
+
+**启动零外部请求（D7，2026-11-24）**：构建出的前端自己不得向任何外部主机发请求。uni-h5 框架 CSS 的 shadow-preload 会在启动 3 秒后拉 `cdn.dcloud.net.cn` 的阴影图——`frontend/scripts/no-framework-egress.mjs` 在 `generateBundle` 里把这类 url 改成 `none`（user 插件的 `transform` 拿不到，CSS 那时已被 vite:css 收走）。CI 在 Build H5 之后跑 `scripts/check-dist-egress.mjs`（CSS 远程 url() / index.html 远程 script·link 即红）；app-e2e J1 有「首启 5 秒内不向外部主机发请求」一步。
+
 
 ## CI（.github/workflows/）
 
@@ -147,7 +147,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
    断更实锤：0.16.0（08-15）到 0.46.3（09-23）三十个大版本官网一条没写，维护者原话
    「发版每次要写啊」（dev-board#861 一次性补齐）。
 5. **EN 走查（打 tag 前必过）**：① 以英文语言设置跑 app-e2e 全量（含 J12 英文旅程：切 en-US 断言工作台四列英文锚点 + AI 过程卡工具名无中文，语言键 `awd_app_language`，切语言必须整页 reload）；② 编辑器 boot 用 `?uilang=en-US` 并以 office_thread.js 的 ooLocale 诊断确认 en-US 生效（issue #66 的诊断口径）；③ 人工过一遍英文主界面截图（工作台/设置/AI 面板）。
-   **两份变体必须分别上架到两台机**（地址见私有运维手册 `EXTERNAL_SERVICES.md`，不入库）：北京与新加坡各有一份
+   **两份变体必须分别上架到两台机**：北京 `8.152.169.44` 与新加坡 `8.219.94.204` 各有一份
    `/opt/aiworkdeck/cloud/web/office-addin/dl/`，托管地址焙进包内 manifest，不是通用包；
    0.30.0 那次两台挂的是同一份（字节数一模一样），国际用户装到的包指向 addin.aiworkdeck.com，
    已在 0.31.0 纠正。**核对法：两站 `curl -L .../AI-WorkDeck-Office-Addin.exe` 的字节数应当不同**
@@ -209,7 +209,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
   `prerelease: true` 双保险。latest.json 落地后会回调官网 `/api/revalidate-release`
   （配置在服务器 `/etc/aiworkdeck/mirror-sync.env`，token 与官网 env 同值），
   让 /start 下载链立即刷新；没配置/回调失败靠页面 `revalidate: 300` 兜底。
-- 官网部署在独立仓库（website/，gitignore 掉）。服务器地址与登录方式见私有运维手册 `EXTERNAL_SERVICES.md`，不入库。
+- 官网部署在独立仓库（website/，gitignore 掉），服务器 ssh -i ~/.ssh/aiworkdeck_ops root@47.92.111.102；ECS 8.137.95.63(~/.ssh/checkba_ecs)。
 
 ## 隔离实例：AWD_HOME（dev-board#1713，问题 20）
 

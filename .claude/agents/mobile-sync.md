@@ -22,7 +22,7 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 - `capture-and-moves.md`：现场采集整理、归档移动。红线：`organize` 必须由用户明确开启；生成名在首次落库前冻结，之后不 rename；移动不重写旧 `clientMediaId` 的目标，也不走收费的 PULL/PUSH；目标真实落盘且大小与 SHA256 一致后才移除源；任意非零 code 不等于可重新选目标；云端 AI 单独同意为 `ask` / `blocked` 时传 `organize=false`，采集件照常保存。
 - `addin-mirror.md`：Office/WPS 插件归档的对话镜像与文档镜像。红线：字节先落、库后动；绝不落一份不比已落盘更新的快照。
 - `receive-status.md`：桌面底栏收件进度、录音自动转写入口。红线：重启后的空列表不能说成云端没有待收件；`landAndAck` 早退不当成功；核对项目用完整 deviceId 加项目 key，不按名称。
-- `file-transfer.md`：跨设备文件传输（LIST / PULL / PUSH）与计费、iOS 项目文件读取。红线：计费未配置就拒绝，绝不免费放行；先报价、用户确认、持久化 `requestId`，再创建；失败、过期、取消一律退款；清单不完整必须提示；STAGED 不能取消；重收靠 `metaJson` 里的编号认，不靠文件名；放好后登记失败也不删；中转原件等事务提交成功后才删；`push` 先锁账户那一行再查重。
+- `file-transfer.md`：跨设备文件传输（LIST / PULL / PUSH）与计费、iOS 项目文件读取。红线：计费未配置就拒绝，绝不免费放行；先报价、用户确认、持久化 `requestId`，再创建；失败、过期、取消一律退款；清单不完整必须提示；STAGED 不能取消；重收靠 `metaJson` 里的编号认，不靠文件名；放好后登记失败也不删；中转原件等事务提交成功后才删；`push` 先锁账户那一行再查重；`quote` 的 `currency` 问不到就不返回，不猜。
 
 **桌面直连与助理**
 

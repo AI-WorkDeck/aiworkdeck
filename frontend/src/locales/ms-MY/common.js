@@ -33,7 +33,6 @@ export default {
   "requestFailedWithStatus": "Permintaan gagal ({status})",
   "tooManyRequests": "Terlalu banyak permintaan. Sila tunggu sebentar dan cuba lagi",
   "smsVerificationRequired": "Tindakan ini memerlukan pengesahan SMS",
-  "freeQuotaExceeded": "Anda telah menggunakan semua Credits percuma anda",
   "serviceErrorRetryLater": "Ralat perkhidmatan. Sila cuba lagi nanti",
   "loginExpired": "Sesi telah tamat. Sila log masuk semula",
   "uploadFailed": "Muat naik gagal",

@@ -101,4 +101,6 @@ heic/tif 不在现有识别链路内）单选或多选右键，就地展开三�
 
 取消选择调用 `/api/ocr/routing/cancel` 撤回本任务 decision，保留到期前的取消记录，迟到 choice 不得重新授权；取消不修改用户此前记住的偏好。原 run 和已续跑 run 被取消后不能借保存的 cloud 偏好继续，新任务须重新选择。前端成功交接只清 UI，不误撤权；取消失败显示重试，并保留原账户/服务端请求范围。逐页渲染前、上传前和结果导出前重检取消及权限，最后一页请求期间取消也不生成迟到 Word；已发出的 HTTP 无法撤回，已识别页面可能已计费。纯白页不上传、不计费，但仍执行取消检查。
 
+两张扫描识别卡（`OcrConsentCard`、`OcrRoutingCard`）先显示价格再放开收费按钮：价格在路上或查不到时收费按钮不能点（查不到给「重试」），「本机识别」「跳过」照常；已存的「总是允许」不出卡（dev-board#2827，状态机 `utils/priceNotice.js` `createCardPrice`）。
+
 验证：`PdfOcrDependenciesTest`、`OcrRoutingServiceTest`、`PdfCloudOcrServiceTest`、`AgentOrchestratorEditorBootingAndComponentStopTest`；前端 `tests/optional-components/ocr-routing.test.mjs` 与真实ChatInterface/SSE浏览器 `tests/chat-presentation-ui/ocr-routing.mjs`。合成输入/传输替身不等于真实付费调用、模型推理或安装包更新。专用local端点自 pptx-runtime 1.0.2 起已发布（2026-11-05 核对镜像为 1.0.5）；`layout:true`（逐行 bbox 与图片，供可搜索 PDF 与印章图）需 1.0.6 起，旧包忽略该参数、只回 markdown。

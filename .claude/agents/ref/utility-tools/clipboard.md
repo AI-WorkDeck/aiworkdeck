@@ -37,7 +37,7 @@
   抢到这次复制的可能是页面栈里另一个实例。**同文本去重在后端 `ClipboardService.saveText`**：
   最近 `DEDUP_WINDOW` 条里有同文本的 TEXT 记录就只把它的 `createdAt` 顶到现在，不新增、不删除。
   回归用例 `frontend/tests/clipboard/`（`npm run test:clipboard`）、`ClipboardDedupTest`。
-  **免费额度（PR-C）**：未拥有 `clipboard.unlimited` 时 GET / 只返回「最近 20 条 且 3 天内」，两条同时生效取更严者。**实现是查询侧过滤，绝不删除记录**——超出的行留在库里，解锁后原样可见。GET / 返回体从裸数组改为 `{items, limited, hiddenCount, maxItems, retentionDays}`（`ClipboardListResult`），hiddenCount 只算「因额度看不见」的（= 总数 − min(3天内条数, 20)），不含被分页 limit 挡住的。常量在 `ClipboardService.FREE_MAX_ITEMS/FREE_RETENTION_DAYS`。**额度只在 local-mode（桌面单机版）执行**：`EntitlementService` 是按本机的（无 userId 维度），团队案件库服务器上权益恒为空集，照执行会把每个接入成员截到 20 条且永远无法解锁。
+  **没有数量或天数上限**（dev-board#2827，登录与否都一样），也不许再加「超额隐藏 / 清理」。
 
   **全部清空 / 暂停记录（dev-board#1713）**：剪贴板插件面板（`frontend/plugin-app/clipboard/Panel.vue`，改完 `node scripts/build-business-plugins.mjs clipboard` 并升 `official-plugins/clipboard/manifest.json` 版本）经宿主服务 `clipboard.clear` → `DELETE /api/clipboard`（`ClipboardService.deleteAll`，用户主动清空，连额度下看不见的一起删、文件对象一并删）、`clipboard.capture {paused?}` → 宿主动作 `clipboardCapture`（`clipboardBridge.js`）→ preload `clipboard.getPaused/setPaused` → IPC `checkba:clipboard-get-paused/set-paused`。暂停状态落 `~/.aiworkdeck/prefs.json` 的 `clipboardCapturePaused`，`startClipboardWatcher` 首次启动时读；**没存过选择 = 暂停**（dev-board#1979：系统级采集须用户点「开始记录」，按钮暂停时显示 `cpStartCapture`，`legal/PRIVACY.md` 有披露）；暂停时不起轮询、`emitClipboard`（应用内 copy/cut）也不推送。网页端没有系统级采集，`capture` 返回 `supported:false`，面板不显示开关与「会记录你在所有软件里复制的内容」说明。回归 `desktop/tests/clipboard-watch.test.js`、`frontend/tests/plugins/collections-services.test.mjs`、`ClipboardBlobCleanupTest`。
 

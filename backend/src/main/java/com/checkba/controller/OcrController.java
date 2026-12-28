@@ -27,6 +27,7 @@ public class OcrController {
 
     private final OcrService ocrService;
     private final UserRepository userRepository;
+    private final com.checkba.service.platform.PaidServicePrices prices;
 
     /** 按用户限频（server 模式）。可缺省：手工装配的测试不用改。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -47,7 +48,7 @@ public class OcrController {
         }
 
         if (rateLimiter != null) rateLimiter.check(com.checkba.service.UserRateLimiter.Kind.OCR, userId);
-        OcrResult result = ocrService.recognizeGeneral(request.getImageBase64());
+        OcrResult result = prices.spend(request.getPayer(), () -> ocrService.recognizeGeneral(request.getImageBase64()));
         Map<String, Object> ok = new HashMap<>();
         ok.put("code", 0);
         ok.put("message", "OK");
@@ -68,6 +69,11 @@ public class OcrController {
 
     public static class OcrRequest {
         private String imageBase64;
+        /** 用户看价格时的付款账户（price-notice 回的 payer）；没有就不花余额。 */
+        private String payer;
+
+        public String getPayer() { return payer; }
+        public void setPayer(String payer) { this.payer = payer; }
 
         public String getImageBase64() { return imageBase64; }
         public void setImageBase64(String imageBase64) { this.imageBase64 = imageBase64; }

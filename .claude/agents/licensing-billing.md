@@ -32,9 +32,11 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 
 **权益与计费**
 
-- `entitlements.md`：entitlement 框架与命名空间、本地 SKU 额度、解锁后的前端刷新契约、广场付费项。红线：启动刷新不许改回 `@PostConstruct`；被额度挡内容的面板必须订解锁事件重拉；`skill:` / `plugin:` 只用 `MarketPurchaseGate` 的工厂方法构造；`features` 与 `catalog` 不混用；付费项价格由服务端自查。
+- `entitlements.md`：entitlement 框架与命名空间、广场付费项。红线：启动刷新不许改回 `@PostConstruct`；不再用 `clipboard.unlimited` / `stage.unlimited` 限制任何功能；`skill:` / `plugin:` 只用 `MarketPurchaseGate` 的工厂方法构造；`features` 与 `catalog` 不混用；付费项价格由服务端自查。
 - `subscription-and-trial.md`：Pro 订阅、充值分账、试用缓存、Apple 订阅审核能力。红线：离线宽限不能延长订阅权益；云端配额不借机器管理员账户；旧账户的回合不用新账户凭据上报。
 - `platform-ai.md`：平台 AI 通道、百炼与 OpenRouter 凭据、模型三档、per-user 密钥、付费准入、逐份提取记账。改取 key、模型工厂或异步 AI 入口前必读。红线：密钥、地址与供应商取自同一快照；多租户缺身份必须报错，不回落机器级 key；跨线程提交必须 `wrap`，新增异步 AI 入口一并接上；付费请求前必须确认正余额，判据顺序不换；模型非空必须在白名单内；账户或余额失败不能吞成「未配置 Key」；费用记发起人。
+- `own-ai-accounts.md`：用户自己的 AI 账户：密钥加密存放、交给后端、旧明文密钥迁移、设置页。红线：密钥只由桌面主进程加密保存，系统加密不可用就拒绝，没有明文分支；不进数据库、日志、设置接口、反馈包，返回值不含密钥；只推给本壳自己的后端子进程；旧明文读回一致后才清；前端最先识别 `AI_OWN_ACCOUNT`，绝不弹官方充值或自动换账户；测试一律用假 secretStore。
+- `prices.md`：应用里的价格、币种与文案、付费前的价格确认、付款账户核对、晚到的回答。**改任何价格、余额或购买界面前先读。** 红线：应用里不写死价格，取不到就少一行，绝不显示旧数或 0；首次价与标准价一起出现；界面不写 Credits / 积分 / 额度（包晴天积分除外）；站点未知时不写金额；花钱前先给价格，取不到价就不调用；账户或站点变了旧卡作废，发出前再核对 `payer`，换线程用 `PaidCallScope.wrap`；晚到的回答不许盖掉新画面。
 - `cloud-postpaid.md`：云按量账务、后付费、欠费清理。红线：新增云写入必须带当前 `X-Cloud-Epoch`；repo 锁必须先于 owner 锁；归属不明时不执行破坏清理；清理仅限云 profile，不发普通 `ProjectDeletedEvent`；付费身份与项目权限分开。
 - `bqt-and-circle.md`：Circle 与包晴天扫码、包晴天积分通道。红线：`pollToken` 不进 URL 或二维码；包晴天的错误在状态码分类前识别，否则账户会被误标失效。
 
@@ -56,7 +58,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 这四个领域各自的文档里都有本领域的落点，跨领域任务两份都读。
 
 商业化改造（2026-08-05/06）由六个已合并 PR 落地：PR-A #247（去登录 + 解锁门）、PR-B #248
-（entitlement + 账户连接 + 平台 AI 通道）、PR-C #249（剪贴板/缓存区免费额度 + 自选存储位置）、
+（entitlement + 账户连接 + 平台 AI 通道）、PR-C #249（自选存储位置；当时的剪贴板/缓存区免费额度已由 dev-board#2827 删除）、
 #250（身份解析修正）、PR-D #251（广场付费项）、PR-E #252（协作 UX，本领域只涉术语）。
 总 Spec 见 `docs/superpowers/specs/2026-08-05-commercialization-redesign.md`，
 **Spec 与实现有偏差时以代码为准**，偏差逐条记在该文件末尾「实现与 Spec 的偏差记录」一节。
@@ -111,6 +113,10 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
    启动 license 复验，以及**匿名使用统计上报**（TelemetryUploadService，启动 + 24h，
    POST {telemetry.ingest-url}/rollup 与 /events；开关在 system_setting 的
    telemetry.rollup.enabled 默认开 / telemetry.events.enabled 默认关，设置页「数据统计」可关）。
+   每条事件、用量与日聚合都记着收集时的站点（`telemetry_event.site`、`token_usage.site`、`telemetry_site_rollup`），只发往那个站点；
+   没有站点的旧数据不出本机。新增写入处要带上站点（`SiteProfileService.statisticsSite`）（dev-board#2645，`TelemetryStaysOnItsSiteTest`）。
+   发往哪里只问 `SiteProfileService.statisticsAddress`：桌面端的官方地址（换种写法也算）跟着用户选的站点走，服务器上运维直接写的地址
+   优先；没写 `AI_ACCOUNT_RESOLVED_SITE` 的服务器按账户地址认站点（`StatisticsSiteTest`，含新加坡服务器的实际设置）。
    README 隐私口径已随 PR 改为「匿名聚合统计默认开启可关闭」，动上报行为要同步 legal/PRIVACY.md。
 1. **响应带 code=4010 会被前端当成掉线**。PR4-0 起 `frontend/src/services/api.js` 只认
    code=4010 判定未登录（已不做「登录/未授权/请先」中文子串匹配），命中就清本地会话
@@ -130,9 +136,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 2. **local-mode 与团队服务器模式行为差异是一整套，不是一个开关**。`EntitlementService` 是**按本机**的
    （数据源是 `~/.aiworkdeck` 的 license/account 状态，没有 userId 维度），团队服务器上权益恒为空集。
    因此这些地方必须「非 local-mode 一律不限制 / 恒为正式版」：`LicenseService.status/activate/deactivate`、
-   `ClipboardService`、`StageQuotaService.limited()`、`LocalIdentityController` 三个端点、
-   `StorageLocationController`（整块仅 local-mode 可用）。**照着执行的话，团队案件库的每个成员都会被截到
-   20 条剪贴板 / 20 个文件且永远无法解锁**。反过来，`AccountController` / `EntitlementController` /
+   `LocalIdentityController` 三个端点、`StorageLocationController`（整块仅 local-mode 可用）。反过来，`AccountController` / `EntitlementController` /
    两个 `market/list` 必须**要求登录**——`LocalModeAccessFilter` 在 server 模式整体短路，
    而 `deploy/web/nginx.conf.example` 把 `/api/` 整段反代出去，漏检等于把账户隐私与「断开连接」暴露给匿名请求。
 3. **免登消掉了事实上的 CSRF 防线，靠 `LocalModeAccessFilter` 补**。免登前「必须带自定义头 `X-Session-Id`」
@@ -150,10 +154,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
    `security.cors.allow-all=true` 会把上面第一条闸整体打开。该项目前任何 yml 里都没配（默认 false），
    属潜伏逃生门——排查「闸门为什么没触发」时先看它。
    `POST /api/license/deactivate`、`POST /api/local-identity/select` 这类匿名 POST 全靠它兜着。
-5. **免费额度只隐藏、不删数据**。这是本领域最硬的一条红线：剪贴板是**查询侧过滤**（超出的行留在库里，
-   解锁后原样可见），缓存区是**移入时拒绝**（区内已有文件一个都不动，移出方向永不拦截）。
-   全 diff 里没有任何 delete/purge 路径被额度逻辑触发，任何「顺手清理超额记录」的改动都是回归。
-   同理，自选存储位置的迁移是**复制 → 校验 → 换指针，原目录完整保留为备份**，绝不先删后搬。
+5. **搬家不删原件**。自选存储位置的迁移是**复制 → 校验 → 换指针，原目录完整保留为备份**，绝不先删后搬。
 7. **付费闸门在官网侧，本地缓存只用于标注**。`entitlements.json` 未签名是**有意接受**的：
    两个本地 SKU 的判定本就完全在本地执行，签名只是抬高门槛；真要钱的两条路各有服务端闸门
    （付费 bundle 下载由官网 402 把关、平台 AI 额度由 OpenRouter 侧的 key limit 强制执行）。
@@ -188,8 +189,8 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
   `service/account/AccountServiceTest`、`service/account/AccountEndpointTest`、
   `service/account/AccountIdentitySyncTest`、`controller/AccountControllerProfileTest`（身份展示那一组），
   `service/entitlement/EntitlementServiceTest`、`service/entitlement/FeatureCatalogTest`、
-  `service/quota/StageQuotaServiceTest`、`service/storage/StorageLocationServiceTest`、
-  `service/ClipboardQuotaTest`、`service/ai/PlatformUsageAccountantTest`、`service/ai/ChatModelFactoryTest`、
+  `service/StagingAreaNoLimitTest`、`controller/StorageLocationControllerTest`、`service/storage/StorageLocationServiceTest`、
+  `service/ClipboardHistoryTest`、`service/ai/PlatformUsageAccountantTest`、`service/ai/ChatModelFactoryTest`、
   `service/ai/{PluginMarketServiceTest, skill/SkillMarketServiceTest}`、
   `config/LocalModeAccessFilterTest`、`config/LocalModeLoopbackGuardTest`；
   server 模式加固：`service/AuthAbuseGuardTest`、`service/account/AwdkLoginServiceTest`、

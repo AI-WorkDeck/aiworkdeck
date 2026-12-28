@@ -36,6 +36,7 @@
   上报；不读文件字节。服务端用原有 `payloadJson` 保存 metadata，无新表/列；读取兼容旧数组。
   旧桌面恰报 2000 条或旧数组有 2000 条时，总数无法确定，回 `totalCount:null,truncated:true`。
   客户端必须显示不完整提示；这些字段缺失的旧服务器也不能在 2000 边界视为完整。
+- `quote` 可带 `currency`（CNY / USD）：官网报价里有就用，没有就取同一账户余额回答里的，问不到或不认识就不返回，不猜（dev-board#2827）。
 - PULL 创建即扣费：先 quote，再用户确认，再持久化 UUID `requestId` 后创建。幂等键是
   用户范围，不得在 LIST/PULL 或不同项目文件之间复用。传输错误只有 code/message，无专用 kind。
 - STAGED `fileSize` 是实际上传长度，下载只接受 2xx + `application/octet-stream` + 裸字节，

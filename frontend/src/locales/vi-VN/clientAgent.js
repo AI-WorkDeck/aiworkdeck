@@ -31,7 +31,7 @@ export default {
   reconnecting: "Đang kết nối lại…",
   reconnectedReady: "Đã kết nối lại. Trợ lý AI giờ sẽ trả lời câu hỏi của khách hàng trước",
   reconnectedNotReady: "Đã kết nối lại nhưng thư viện vụ việc vẫn chưa có quyền dùng AI. Hãy thử lại sau hoặc liên hệ với chúng tôi",
-  billingNote: "Chi phí AI của các câu hỏi từ khách hàng được trừ vào số dư tín dụng của tài khoản người xuất bản.",
+  billingNote: "Chi phí AI của các câu hỏi từ khách hàng được trừ vào số dư tài khoản của người xuất bản.",
   steps: {
     identity: "Tên và lời chào",
     knowledge: "Nguồn tri thức",

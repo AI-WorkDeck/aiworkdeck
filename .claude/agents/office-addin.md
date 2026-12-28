@@ -20,7 +20,7 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 - `login.md`：密码登录、首次设密、验证码、会话签发、人机验证、受限网络。红线：登录后绝不吊销那枚 Key；受限 setup 状态不能写进 localStorage；初始配置到达不能把 password 或 setup 踢回；人机验证 token 一路透传到官网，加载失败不等于免验证；Turnstile 必须显式 `theme: 'light'` 与 `size: 'compact'`；不复用桌面端的 `/api/account/login`。
 - `privacy-and-context.md`：会话隐私、正文缓存与任务恢复、文档上下文、`get_text` 分页、附件与视觉降级。红线：缺正文的任务明确中断，不按裸提问继续；`forStorage` 的复制游标与搜索游标分开，且必须幂等；没有来源元数据的历史不猜归属；视觉降级提示自成一个 ref，且必须消费 `defaultModel`。
 - `taskpane-ui.md`：任务窗格组件、配色与层级、设置页、许可告示、主体告示词典。红线：许可告示留在 `#app` 之外、用原生 `<details>`、两份页脚逐字相同；人机验证的两个节点留在 v-if 之外；口令登录链接留在所有分支之外；composer 不设 z-index；付费不进任务窗格；`/api/account/*` 是机器级，不换回去；云后端部署注意也写在这一份：国际站服务钉 JRE 21，大 jar 换入前先核 sha256。
-- `language-and-cards.md`：界面语言链、文档通称、懒建项目名、ask_user 提问卡。红线：提问卡三处格式一起改；不在模块顶层把 `t()` 的结果存进常量；文档通称绝不进 `documentKey`；懒建项目名只做展示映射、不改库，两端字面量同步；云后端的全局语言值谁也不能改，插件走请求级覆盖。
+- `language-and-cards.md`：界面语言链、文档通称、懒建项目名、ask_user 提问卡。红线：提问卡三处格式一起改；不在模块顶层把 `t()` 的结果存进常量；文档通称绝不进 `documentKey`；懒建项目名只做展示映射、不改库，两端字面量同步；云后端的全局语言值谁也不能改，插件走请求级覆盖；同意卡的两个按钮和新加的卡片按钮都先过 `consentStillValid`，拿到这一次的新清单才放行。
 - `appsource.md`：AppSource 提交包与认证政策。红线：提交包用不带 `--china` 的国际站变体，office.js 走微软全球 CDN；登录表单必须有 Sign up 入口与同意句；每条 `bt:String` 都要有 en-US Override。
 
 **会话与通道**
@@ -28,13 +28,13 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 - `session-and-sse.md`：SSE 连接、预连、断线恢复、插话、标签流解析、零正文兜底。红线：状态分 `generating` 与 `awaitingUser` 两档，等用户时必须解锁输入；解析器改动同时跑单发与逐字节两组用例；一个窗格同时只有一条会话，SSE 绑在它身上；403 且有落库消息时不许悄悄换会话 ID；三条失败文案不含「登录/未授权/请先」；`state_recovery` 必须消费，先清空再整块喂；退避复位不放在建连成功那一刻；零正文终态必须兜底；`sendTextDelta` 用 Jackson 序列化。
 - `session-binding.md`：会话键按项目、宿主、文档分。红线：取不到宿主用 `'unknown'`，绝不回落 `'word'`；旧会话键不认领；取不到文档身份当成没变，不拿空值顶掉活会话。
 - `cross-doc.md`：跨文件读写、窗格心跳、修订记录与撤销。红线：`conversationId` 的每一处赋值都走 `setConversationId`；跨文档写入留不下痕迹时不许落笔；宿主不支持的定位明确报错，绝不退回全文；`READ_ONLY_COMMANDS` 不能漏；`documentKey()` 在 `Office.onReady` 之后取；不调短过期时间；横幅不说「修订已标记」；登出先告别再注销。
-- `project-and-transfer.md`：项目目录、归档绑定、跨设备传输入口、对话与文档镜像。红线：影子容器与完整桌面原件不能混同。
+- `project-and-transfer.md`：项目目录、归档绑定、跨设备传输入口、对话与文档镜像。红线：影子容器与完整桌面原件不能混同；传输报价没有币种就没有确认按钮，不从账户菜单借。
 
 **工具与落笔**
 
 - `tool-bridge.md`：执行器、宿主版本门槛、超时分级、锚点定位。红线：一次调用做 N 件事的原语必须进超时表，否则内容会写两遍；写入超时不许直接重试，先读取核对；绝不自造坐标；`revisionIndex` 每次重新读，不缓存。
 - `batch-and-pass.md`：`office_replace_batch`、整篇分段过卷（OfficePass）。红线：Office 与 WPS 共用一份入参校验；切的必须是模型看到的那一份字节；120 步是硬上限；清状态只挂在取消路径；Office 靠活 Range，WPS 用裸偏移、整批从右到左，偏移与 Find 不混跑。
-- `word-editing.md`：Word 面查找替换、最小编辑、标准格式、编号、表格、页眉页脚。红线：改颗粒度不许动最终文本；标准格式三处数值逐字一致；修改后恢复用户原有的修订开关；没给 text 就不动页眉页脚文字；中文编号只能手写；留不下修订痕迹的写入，落笔前必须过 `requireUntracked`，律师没同意就一字不写；整条消息只有命令才算要求接受 / 拒绝修订；`answerStatus` 那一行不许删。
+- `word-editing.md`：Word 面查找替换、最小编辑、标准格式、编号、表格、页眉页脚。红线：改颗粒度不许动最终文本；标准格式三处数值逐字一致；修改后恢复用户原有的修订开关；没给 text 就不动页眉页脚文字；中文编号只能手写；留不下修订痕迹的写入，落笔前必须过 `requireUntracked`，律师没同意就一字不写；整条消息只有命令才算要求接受 / 拒绝修订；`answerStatus` 那一行不许删；新增只读命令要登记进 `isReadOnlyCommand`；受保护文档里没报错不等于做成；整份只读与最终版不给「只写批注」；窗格不显示英文错误码；选「不要动」时发出前现读剩余修订，且只能说正文；示例合同只插进空白文档。
 - `excel.md`：Excel 读取、批量替换、排序、条件格式、保护，含 WPS 表格共用的部分。红线：读取截断发生在过桥之前；删除工作表前先查总数；安全动作不静默降级；条件格式的语义是替换；批量替换必须能回退；插行时非空行的格式不动；不用 Copy + PasteSpecial；散点替换不用 `excel_set_values` 整块回写。
 - `powerpoint.md`：PPT 文字、插页、分组与版本门槛。红线：不绕过 `requirePptTextApi`；`ppt_replace_text` 只改命中的那一段；不用 preview-only 的 `AddSlideOptions.index`；1.8 不可用时只收顶层、不报错。
 - `native-files.md`：`file_*` 新建、打开、另存与身份边界，Excel 原生验证。红线：文件命令不进 Word 前缀分流；跨窗格一律拒绝 `file_*`；create/open 成功后锁住本轮后续命令；真正的新副本不套首次保存分支；`FileSystem.Exists` 严格为 false 才写；超时不等于没执行，不盲目重放；不把 Office 的通过记录算到 WPS 头上；上传失败时，回执有 `uniquePath:true` 才彻底删掉刚建的空记录。
@@ -67,6 +67,8 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 - **对话**：`POST /api/agent/chat` + `GET /api/agent/connect/{cid}` SSE（fetch + ReadableStream）。conversationId 优先服务端签发（`POST /api/agent/conversations`，body `{projectId}`，契约与后端并行分支约定），404/失败静默回退客户端 `conv-<毫秒>`。
 
 ## 已知地雷
+
+- **第一次用的示例合同（dev-board#2750）**：`lib/sampleContract.js` + ChatView 空态。仅微软 Word：空白文档给「用一份示例合同试试」，有内容的文档给「看看我打开的这份文件」；发过一次消息后不再出现（本机键 `awd.firstUseDone`）。插入前再判一次空白（正文、图片、表格都没有才算），有内容一律不写；插入时临时关修订，示例正文不算修订，插完恢复原设置。示例文件在 `office-addin/assets/sample-contract-*.docx`，与后端 `resources/samples/` 同源。
 
 - 错误响应不得带 code=4010（PR4-0 起主前端只认 code=4010 判定未登录清会话，已不做「登录/未授权/请先」子串匹配；licensing 领域红线）。插件**自造**的文案统一说「连接未就绪/令牌无效/账户直连失败」，awdk 失败不透传服务端原文。**唯一的例外是账户登录那两条**（`api.js` 的 `postAnonymous`）：「验证码错误或已过期」「账号或密码不正确」是用户唯一能据此改正的信息，换成自造的通用文案等于把界面做成哑巴，所以原样透传。信封侧的 4010 红线不受影响（后端护栏 `AuthControllerHardeningTest.accountLoginNeverEmits4010`）。
 - 全局禁 emoji；包管理 npm 不是 pnpm。

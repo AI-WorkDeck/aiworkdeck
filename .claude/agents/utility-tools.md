@@ -5,7 +5,7 @@ description: 辅助小工具领域。任务涉及浏览器面板、截图/OCR、
 
 # 辅助小工具 领域地图
 
-职责边界：工作台各辅助面板与桌面能力（浏览器/截图/剪贴板/收藏/搜索/语音/预览插入/OCR）。不含编辑器（doc-editor）、不含左栏布局本身（sidebar-shell）。剪贴板与文件缓存区的**免费额度**在本文档里讲执行方式，权益判定、entitlement 命名与账户连接见 `.claude/agents/licensing-billing.md`。
+职责边界：工作台各辅助面板与桌面能力（浏览器/截图/剪贴板/收藏/搜索/语音/预览插入/OCR）。不含编辑器（doc-editor）、不含左栏布局本身（sidebar-shell）。剪贴板与文件缓存区对所有人不限量（dev-board#2827）；权益判定、entitlement 命名与账户连接见 `.claude/agents/licensing-billing.md`。
 
 **Electron 45 剪贴板（dev-board#1624）**：`clipboard.read()` / `readText()` 为异步 API，读取内容为 ClipboardItem/Blob；轮询器必须串行等待并在停用时取消旧代结果，首轮读取完成后才能解除 priming，防止迟到读操作在重启监听后发出旧内容。PNG Blob 经 nativeImage 解码，macOS 文件列表读取 `text/uri-list` 并仅接受本地 file URL；保留原有图片优先、去重与 Windows 不捕获文件的边界。单测在 `desktop/tests/clipboard-watch.test.js`；真实系统剪贴板验证 `test:clipboard-compat` 只允许 GitHub 托管临时 runner，不能在用户桌面绕过环境保护。
 
@@ -20,13 +20,13 @@ description: 辅助小工具领域。任务涉及浏览器面板、截图/OCR、
 **浏览器、截图与剪贴板**
 
 - `browser.md`：BrowserPane、工具栏、BrowserView 生命周期、Web 版 iframe 与后端代理、注入脚本、SSRF 名单、收藏夹、原生网页上的菜单遮挡。红线：不做自动网核抓取；快捷方式抽屉不能改成 absolute 浮层；面板卸载只 detach、标签关闭才 destroy；iframe 沙箱绝不加 `allow-same-origin`；`currentUrl` 与 `iframeUrl` 分开记；代理必须带票据，会话 id 绝不进 URL；注入脚本是一整行，里面不能有 `//` 注释，值要过 `escapeJsString`；`proxify` 拼绝对地址；代理回的 HTML 必须带 charset；SSRF 例外名单不填通配；收藏成功要打开收藏面板并高亮新卡片，不能只弹 toast；保活池分宿主，不两边都开。
-- `ocr.md`：截图框选、OCR 接口与计费、按行识别、版面重建、资源管理器「识别文字」、扫描 PDF 转 Word。红线：框选层用半透明字面量，不引用主题令牌；AI 路径上传前过 `OcrCloudConsent`；用户选 local 一律不上传；取消后迟到的 choice 不得重新授权；单页失败不产残缺文件；识别结果不写 `project_file_text_cache`；不新增出站请求或服务商；客户角色一律拒绝。
-- `clipboard.md`：剪贴板采集、去重、额度、登录态闸门。红线：`checkba_user` 在桌面免登下恒空，不能当登录态判据，浏览器态仍要挡；轮询必须串行，不许每 tick 整图解码；额度在查询侧过滤，绝不删记录；入库失败不直接弹 toast；`createMainWindow` 必须幂等。
+- `ocr.md`：截图框选、OCR 接口与计费、按行识别、版面重建、资源管理器「识别文字」、扫描 PDF 转 Word。红线：框选层用半透明字面量，不引用主题令牌；AI 路径上传前过 `OcrCloudConsent`；用户选 local 一律不上传；取消后迟到的 choice 不得重新授权；单页失败不产残缺文件；识别结果不写 `project_file_text_cache`；不新增出站请求或服务商；客户角色一律拒绝；扫描识别卡的价格未到或查不到时，收费按钮不能点。
+- `clipboard.md`：剪贴板采集、去重、登录态闸门。红线：`checkba_user` 在桌面免登下恒空，不能当登录态判据，浏览器态仍要挡；轮询必须串行，不许每 tick 整图解码；没有数量或天数上限，不许再加「超额隐藏 / 清理」；入库失败不直接弹 toast；`createMainWindow` 必须幂等。
 
 **搜索、文件与预览**
 
 - `search-and-tags.md`：全文搜索、索引缓存、标签检索、标签类型。红线：写缓存判据与 `ProjectFileTextExtractor` 一致；逐文件核对权限，不跨请求缓存；全文未完成时明确写出结果不完整；手工标签一律不碰；类型判断只走 `normalizeTagType()`。
-- `staging-and-storage.md`：文件暂存区与额度、文件存储位置、回收站送系统废纸篓。红线：暂存额度在移入时拦截，已有文件一律不动；`folderId` 必须过 `checkFileInProject`；迁移后原目录保留，绝不删；嵌套判断在 `toRealPath()` 之后做；拖放必须回落到 `window.event`；权益失效后自选存储位置照常可读写；迁移完要复查源侧再换指针，否则迁移期间自动保存的文件留在旧目录。
+- `staging-and-storage.md`：文件暂存区、文件存储位置、回收站送系统废纸篓。红线：暂存区没有数量或大小上限，用量只展示；`folderId` 必须过 `checkFileInProject`；迁移后原目录保留，绝不删；嵌套判断在 `toRealPath()` 之后做；拖放必须回落到 `window.event`；自选存储位置的读取、改位置、恢复默认都不看权益；迁移完要复查源侧再换指针，否则迁移期间自动保存的文件留在旧目录。
 - `file-preview.md`：文件预览与插入、Office 转 PDF、底稿定位（EvidenceLink `locator`）、PDF 保活与页级操作、图片缩放、音视频播放器。红线：locator 口径不许在前端改，缺字段只打开文件，绝不补默认值凑高亮；带定位绝不自动播放；模板里不出现 `<video>`/`<audio>`；图片滚轮与双击不写回模板；`commons-lang3` 不降到 3.14 以下（现覆盖为 3.18.0）；转换重试不能提前清保存闸；PDF 更新失败不得报成功；新增 `FileTree` 宿主接 `file-export-pdf` 时一并加 `built-in-pdf-export`；生成字幕先过 `ensureAsrNotice`。
 - `archive-preview.md`：压缩包内文件预览与原生拖出。红线：zip/rar/7z 必须在 wpsFileId 兜底之前排除；临时文件不在 dragend 删除；启动失败必须结束本次拖出身份。
 
@@ -76,8 +76,6 @@ FilePickerDialog :298 / EasyVoicePane :537 / DesensitizePane :543 / SearchPanel 
   `retrieverCache.remove(projectId)`，几乎零成本，而且内容变了让缓存失效正是对的，
   砍掉会让 AI 读到旧内容。往这条分支上加新副作用前，先问「一份文档存 60 次盘，
   这件事跑 60 次可以吗」。
-- **免费额度的红线**：剪贴板是「隐藏超出部分」、缓存区是「拒绝新增」，两者都**绝不删除或清理用户已有数据**。任何"顺手清理超额记录"的改动都是回归——用户付费后必须能看到之前被隐藏的全部内容。
-- **解锁后的即时刷新（dev-board#201）**：`limited/hiddenCount` 都是后端算的，购买成功后组件不重拉就会停在旧值。`UnlockHint` 购买成功广播 `awd:entitlements-changed`，`ClipboardPanel` 与 project-overview（暂存区用量）都订着它重拉——新加带额度横幅的面板必须同样订阅，别只依赖组件重建。
 
 ## 验证
 

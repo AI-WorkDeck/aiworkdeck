@@ -156,7 +156,7 @@ export default {
   appearanceSystem: '跟随系统',
   skinSectionTitle: '主题皮肤',
   skinDefaultName: '东方清雅（默认）',
-  walletChipTitle: 'Credits 余额与会员等级，点击打开账户设置',
+  walletChipTitle: '账户余额与会员等级，点击打开账户设置',
   walletMenuLabel: '账户与余额',
   trialInfo: '试用版说明',
   // 宽限预警 chip 与说明弹窗（2026-08 官方版必须账户登录）

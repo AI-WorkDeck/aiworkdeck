@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Essai non démarré · {days} jours / {calls} tours d'IA",
-  "trialActive": "Essai · {days} jours restants · {calls} tours d'IA restants",
-  "trialExhaustedCalls": "Tours d'IA de l'essai épuisés",
-  "trialExpiredDays": "Essai terminé",
-  "trialStale": "(hors ligne, solde en attente de synchronisation)",
-  "trialTerms": "Soumis à l'accord",
   "standardUserRole": "Utilisateur standard",
   "backToProjectList": "Retour aux projets",
   "confirmBtn": "Confirmer",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "Inscription réussie",
   "registerFailedToast": "Échec de l'inscription",
   "newOrOpenProjectTitle": "Créer ou ouvrir un projet",
-  "newProjectSubtitle": "Un projet est simplement un dossier sur votre ordinateur : les fichiers restent en place et sont toujours visibles dans le Finder.",
+  "newProjectSubtitle": "Un projet est simplement un dossier sur votre ordinateur : les fichiers restent en place et vous pouvez toujours les y voir.",
   "openFolderTitle": "Ouvrir un dossier…",
   "openFolderDesc": "Ouvrez un dossier existant de votre ordinateur en tant que projet — ses fichiers sont automatiquement ajoutés à l'arborescence",
   "createFolderTitle": "Nouveau dossier de projet…",

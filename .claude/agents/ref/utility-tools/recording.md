@@ -67,7 +67,7 @@ mtime+size 指纹没变，缓存里那句「请先转写」会永久生效且不
 经过真实业务桥进入打包语音 iframe，验证名称和所选输入；不使用用户麦克风或真实项目。
 **空录音与读不出的结果（BUG-57）**：静音结果的 AudioInfo 也可能嵌在 `Transcription.AudioInfo`
 （同层只允许空 `AudioSegments`），同样落 `EMPTY`。平台档网关已 `completed` 但本机读不出结果时，
-FAILED 文案按网关回的 `billing.chargedCents`：>0 写「已结算 N Credits、不会自动退还、重试可能再计费」；
+FAILED 文案按网关回的 `billing.chargedCents`：>0 写「已结算 ¥N / $N（按站点）、不会自动退还、重试可能再计费」；
 **0 或缺字段不许说「没扣费」**——网关对已 settled 的 hold 重复拉取（上次响应没送达本机）照样回
 `completed` + `chargedCents=0`，completed 响应里没有区分标记，只能写「以系统管理 - 账户与用量为准」。
 唯一的「预扣已退还」信号是 `status:"failed"` 且 `chargedCents=0`（网关回之前已 `releaseHold`）。
@@ -83,7 +83,7 @@ finish 是否带 `transcribe:false`，跳过时面板/胶囊 toast 说明，会�
 （`meetingRecorder.stopRecording`，与收尾上传并行问，取消则 finish 带 `transcribe:false`，
 `autoTranscribeSkipped='declined'`）——都经 `utils/paidTranscribeGate.js`（接线）→
 `utils/paidTranscribeConfirm.js`（零依赖纯逻辑）弹 AwdDialog。**每次都问，不做「不再提示」**
-（Credits 扣费必须显式）。只有确定不花 Credits 的档位才放行不问：`local` / `byok` /
+（扣费必须显式）。只有确定不花账户余额的档位才放行不问：`local` / `byok` /
 `platformAvailable=false`、会议列表 `configured=false`、这份音频已有记录且状态不在 RECORDED/FAILED/EMPTY（与 register-file 的提交条件逐字对齐）；
 档位读不到按可能扣费处理照样问。**档位优先读 `GET /api/meetings/projects/{id}` 的 `tier`**（项目成员可读；
 团队服务器的非管理员读不到机器级 `/api/platform-services`），没有才退回后者。框里是计费方式 + 时长（已知时）

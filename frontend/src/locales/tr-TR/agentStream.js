@@ -15,7 +15,7 @@ export default {
   "stopAlreadyFinished": "Bu çalıştırma zaten tamamlanmıştı; durdurulacak bir şey yoktu",
   "alreadyStreamingToast": "YZ hâlâ çalışıyor. Bitmesini bekleyin veya Durdur’a tıklayın.",
   "regionBlockedNotice": "> **Bu model mevcut ağ bölgenizde kullanılamıyor**: Yurt dışında barındırılan modeller, Çin Ana Karası ağından erişildiğinde sağlayıcıları tarafından engellenir. Ayarlar’dan AI WorkDeck Bulut kanalına geçin veya her iki bölgede de kullanılabilir olarak işaretlenmiş bir model seçip tekrar gönderin.",
-  "quotaExhaustedNotice": "> **YZ hizmeti kredileri tükendi**: Mevcut kanalın bakiyesi veya kotası bitti. Kendi anahtarınızı kullanıyorsanız sağlayıcınızdan (OpenRouter gibi) bakiye yükleyin; AI WorkDeck Bulut kanalını kullanıyorsanız hesap sayfasından kredi tahsisinizi kontrol edin.",
+  "quotaExhaustedNotice": "> **YZ hizmeti bakiyesi tükendi**: Mevcut kanalın bakiyesi veya kotası bitti. Kendi anahtarınızı kullanıyorsanız sağlayıcınızdan (OpenRouter gibi) bakiye yükleyin; AI WorkDeck Bulut kanalını kullanıyorsanız hesap sayfasından bakiyenizi kontrol edin.",
   "contextOverflowNotice": "> **Sohbet, modelin bağlam penceresini aşıyor**: Otomatik sıkıştırma denendi ancak yine de sığmıyor. Yeni bir sohbet başlatın ya da daha az veya daha kısa dosyalar ekleyin.",
   "networkUnreachableNotice": "> **Ağ bağlantısı başarısız**: Bu makine YZ hizmetine ulaşamadı (ağ bağlantısı kesilmiş veya ağ ayarlarında bir sorun olabilir). Bağlantınızı kontrol edin ve mesajı tekrar gönderin.",
   "dataPolicyUnavailableNotice": "> **Model geçici olarak kullanılamıyor.** Birazdan tekrar deneyin veya başka bir model seçin.",

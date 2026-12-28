@@ -1,4 +1,4 @@
-# licensing-billing / Entitlement、本地额度与广场付费项
+# licensing-billing / Entitlement 与广场付费项
 
 从 `.claude/agents/licensing-billing.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
@@ -13,26 +13,15 @@
   目前只用 HTTP/文件/已建好的 bean，改它们时若要碰设置或仓库，先挪到 ready。回归 `EntitlementStartupDeadlockTest`。
 - `service/entitlement/FeatureCatalog.java` — 中央功能目录，桌面端唯一的 feature 名字来源。
 - `backend/src/main/java/com/checkba/controller/EntitlementController.java` — `GET /api/entitlements`（`?refresh=true` 显式同步刷新），**要求登录**。
-- 前端：`frontend/src/composables/useEntitlement.js`（模块级单例 + 在途去重）、`components/UnlockHint.vue`（统一解锁引导）。
+- 前端：`frontend/src/composables/useEntitlement.js`（模块级单例 + 在途去重）。
 
-**本地 SKU 的额度执行（PR-C，实现细节见 ref/utility-tools/clipboard.md、staging-and-storage.md）**
-- `backend/src/main/java/com/checkba/service/ClipboardService.java` — 剪贴板查询侧过滤（`FREE_MAX_ITEMS=20` / `FREE_RETENTION_DAYS=3`）。
-- `backend/src/main/java/com/checkba/service/quota/StageQuotaService.java` — 缓存区移入时拦截（`FREE_MAX_FILES=20` / `FREE_MAX_BYTES=500MB`）。
-- `backend/src/main/java/com/checkba/exception/StageQuotaExceededException.java` + `GlobalExceptionHandler`（code=4003 + feature + usage）。
-- `backend/src/main/java/com/checkba/service/storage/StorageLocationService.java` + `controller/StorageLocationController.java` — 自选存储位置（需 `stage.unlimited`；GET 与 reset 不设权益闸）。
+**自选存储位置（PR-C，实现细节见 ref/utility-tools/clipboard.md、staging-and-storage.md）**
+- `backend/src/main/java/com/checkba/service/storage/StorageLocationService.java` + `controller/StorageLocationController.java` — 仅 local-mode 可用，不看权益（dev-board#2827）。
 
 **广场付费项（PR-D，链路见 plugin-marketplace.md）**
 - `backend/src/main/java/com/checkba/service/market/MarketPurchaseGate.java` — Skill 与插件两条安装链路共用的付费判定单一出口。
 - `service/market/RegistryReply.java` — `httpGet(url, bearer)` 缝的返回值（状态码交调用方判，402 不在缝里抛）。
 - 前端 `frontend/src/utils/marketPricing.js` — 价格展示与状态判定的唯一出口。
-
-## 核心契约（节选）
-
-**SKU 解锁的前端刷新契约（dev-board#201，2026-08-27）**：`UnlockHint` 购买成功
-（含 already_owned）后除 `awd:wallet-refresh` 外还广播 **`awd:entitlements-changed`**
-（payload `{skuId}`）。被额度挡内容的面板必须订它重拉列表——`hiddenCount`/`limited`
-都是后端算的，只刷权益单例不重拉列表，横幅会停在购买前的旧值（剪贴板与暂存区
-都踩过）。现有订阅方：`ClipboardPanel`（refresh）、project-overview（loadStagingUsage）。
 
 ### Entitlement 命名空间
 
@@ -59,9 +48,8 @@
 ## 已知地雷（节选）
 
 6. **权益失效不等于把人锁在外面**。`StorageLocationService.applyOnStartup` 是无条件的：Key 被吊销 /
-   断开账户 / 离线超宽限之后，数据仍在自选路径上照常读写。所以 `GET /api/storage/location` 与
-   `POST /api/storage/location/reset`（恢复默认，只换指针不搬不删）**不设权益闸**，付费闸只留在
-   「改到新的自选位置」这一个动作上。设置页整块也不按权益隐藏，未解锁时显示 `UnlockHint` 与只读路径。
+   断开账户 / 离线超宽限之后，数据仍在自选路径上照常读写。`/api/storage/location`
+   的读取、改位置、恢复默认都不看权益（dev-board#2827）。
 11. **广场付费项的价格必须服务端自查**，不信前端传来的 `priceCents`（等于让客户端决定闸门何时生效）。
     价格没查到时本机有 Key 就照带 Bearer（分不清「真免费」与「付费但价格没查到」，不带的话后者官网必 402，
     真已购用户会被反过来指控没付费）。`normalizePrice` 有 ¥100,000 上限——官网写超 int 范围的值会被截断成
