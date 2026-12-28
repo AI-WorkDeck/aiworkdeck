@@ -114,6 +114,25 @@ class MobileAssistantServiceTest {
     <T> T desktopTx(java.util.function.Supplier<T> body) {
         return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(status->body.get());
     }
+    @Test void theWeekdayNextToADateFollowsTheCalendarAndIsSavedThatWay() {
+        enable();
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("下次付租 2027年1月5日（下周一）。")));
+        var input=chat("什么时候付租");
+        assertEquals("下次付租 2027年1月5日（周二）。",service.chat(user,input).get("answer"));
+        assertEquals("下次付租 2027年1月5日（周二）。",service.chat(user,input).get("answer"));
+    }
+    @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
+        enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
+        String id=String.valueOf(service.search(user,"").get(0).get("id")),raw="开庭时间是2027年1月5日（周一）。";
+        var read=ToolExecutionRequest.builder().id("read").name("read_project_source")
+                .arguments(new ObjectMapper().writeValueAsString(Map.of("summaryId",id,"sourceId",file.getUid(),"offset","0"))).build();
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(read))),Response.from(AiMessage.from(raw)),Response.from(AiMessage.from(raw)));
+        var first=service.chat(user,chat("读取来源并列出开庭时间"));assertEquals(raw,first.get("answer"));
+        var next=new MobileAssistantService.ChatInput(first.get("conversationId").toString(),UUID.randomUUID().toString(),"再列一遍");
+        assertEquals(raw,service.chat(user,next).get("answer"));
+        assertEquals(raw,service.chat(user,next).get("answer"));
+        verify(model,times(3)).generate(anyList(),anyList());
+    }
     @Test void desktopEnvelopeContainsCompleteHistoryAndIdentityBoundHashAndAckIsIdempotent() throws Exception {
         enable();String conversation=UUID.randomUUID().toString();
         for(int i=0;i<205;i++) persistCopyTurn(conversation,"completed",i);

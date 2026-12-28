@@ -26,7 +26,7 @@
 
       <!-- Web 版没探到浏览器编辑器（dev-board#1940）：探测分不清「没装」与登录页、维护页、临时 404，所以只说「没找到」、现在只能预览，没装过就去装、装过就刷新再试；不让人对着进度条等 -->
       <view v-if="editorMissing && isOffice" class="preview-no-editor" role="status">
-        <text class="preview-no-editor-title">{{ $t(officeHasPreview ? 'editor.noEditorTitle' : 'editor.noEditorNoPreviewTitle') }}</text>
+        <text class="preview-no-editor-title">{{ $t(officeHasPreview ? (quickstartEditorDegraded ? 'editor.quickstartEditorFailedTitle' : 'editor.noEditorTitle') : 'editor.noEditorNoPreviewTitle') }}</text>
         <text class="preview-no-editor-how">{{ $t('editor.noEditorHow') }}</text>
         <view class="preview-no-editor-links">
           <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openDesktopDownload" @keydown.enter.prevent="openDesktopDownload" @keydown.space.prevent="openDesktopDownload">{{ $t('editor.noEditorDownload') }}</text>
@@ -224,6 +224,7 @@ import {
   imageTransform, imageRectBox, rotatedDisplaySize, normalizeRotation,
 } from '@/utils/evidenceLocator.js'
 import { imageWheelZoomFactor, imageEventAnchor } from '@/utils/imageWheelZoom.js'
+import { isQuickstartEditorDegraded } from '@/utils/quickstartNotice.js'
 
 // docx-preview 依赖 Chromium DOM，仅 H5/桌面构建启用；其它平台落 Office 占位分支
 // #ifdef H5
@@ -359,6 +360,9 @@ export default {
     officeHasPreview() {
       return (this.isWord && this.useDocxPreview && !this.docxRenderFailed) ||
         (this.isPptx && this.usePptxPreview && !this.pptxRenderFailed)
+    },
+    quickstartEditorDegraded() {
+      return isQuickstartEditorDegraded()
     },
     isOffice() {
       if (!this.file || !this.file.fileType) return false
