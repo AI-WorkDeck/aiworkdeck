@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Hanya ditanyakan sekali. Dapat ditarik di “Pengaturan → Privasi & data”.",
   "modelConsentSwitched": "Beralih ke {name}. Konten tetap di Tiongkok daratan.",
   "autoModelRoutedLabel": "Otomatis · {name}",
+  "answeredByModel": "Dijawab oleh {name}",
   "crossProjectAttached": "File lintas proyek terlampir: {name}",
   "harnessAdaptationBadgeInvariant": "Pemulihan Mandiri Harness · Alat & Invarian",
   "harnessAdaptationBadgeDomain": "Pemulihan Mandiri Harness · Alur Kerja Domain",

@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "केवल एक बार पूछा जाता है। इसे “सेटिंग्स → गोपनीयता और डेटा” में वापस ले सकते हैं।",
   "modelConsentSwitched": "{name} पर बदल दिया गया। सामग्री मुख्यभूमि चीन में रहती है।",
   "autoModelRoutedLabel": "स्वतः · {name}",
+  "answeredByModel": "{name} ने उत्तर दिया",
   "crossProjectAttached": "प्रोजेक्ट के बीच की फ़ाइल संलग्न: {name}",
   "harnessAdaptationBadgeInvariant": "Harness स्व-उपचार · अपरिवर्तनीय",
   "harnessAdaptationBadgeDomain": "Harness स्व-उपचार · डोमेन",

@@ -156,6 +156,7 @@ export default {
   "done": "Tamamlandı",
   "doneWithDuration": "{seconds} saniyede tamamlandı",
   "answered": "Yanıtlandı",
+  "answeredByModel": "{name} yanıtladı",
   "askUserOther": "Diğer",
   "askUserOtherPlaceholder": "İstediğinizi açıklayın, göndermek için Enter'a basın",
   "askUserSubmit": "Yanıtı gönder",

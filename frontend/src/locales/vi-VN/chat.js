@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Chỉ hỏi một lần. Có thể rút lại trong “Cài đặt → Quyền riêng tư và dữ liệu”.",
   "modelConsentSwitched": "Đã chuyển sang {name}. Nội dung ở lại Trung Quốc đại lục.",
   "autoModelRoutedLabel": "Tự động · {name}",
+  "answeredByModel": "{name} trả lời",
   "crossProjectAttached": "Tệp liên dự án đã đính kèm: {name}",
   "harnessAdaptationBadgeInvariant": "Harness tự phục hồi · Bất biến",
   "harnessAdaptationBadgeDomain": "Harness tự phục hồi · Miền",

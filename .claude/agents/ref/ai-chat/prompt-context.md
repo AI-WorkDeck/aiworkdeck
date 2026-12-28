@@ -3,7 +3,7 @@
 从 `.claude/agents/ai-chat.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
 ## 回答语言（patrol 20261206-0910，2026-12-07）
-enforcement 段的 Language 行对所有界面语言同一口径：默认用界面语言（en-US `Reply in ENGLISH by default`，zh-CN `Reply in SIMPLIFIED CHINESE by default`，zh-TW 在组装时换成 `TRADITIONAL CHINESE (繁體中文, zh-TW)`，其余 17 种换成该语种），**用户明确用另一种语言写时跟随用户的消息语言**。此前 en/zh-CN/zh-TW 是硬性的「X ONLY」，英文界面问中文时模型时而中文时而英文。写进文档的文字仍按文档自身语言/字形。回归 `AddinRequestLanguageTest.everyUiLanguageFollowsTheLanguageTheUserWritesIn`。
+- 回答默认跟随用户当前消息语言，zh/ja/ko 界面也不例外，只有消息无法判断语言或由应用生成时才用界面语言；文档正文仍按文档自身语言/字形，收尾纠正排除明确要求的 CJK 文本、过短或粘贴文本、含假名/韩文的消息及 CJK 界面里用户写的汉语句子，交办运行不重写；只看用户自己的话（引文、代码块、冒号后换行贴的内容不算），运行中插话以最后一条看得出语言的为准（`languageSource`），重写最多一次额外请求，回归 `ReplyLanguageCheckTest`、`AgentOrchestratorDocumentSummaryTest` 与 `AddinRequestLanguageTest.everyUiLanguageFollowsTheLanguageTheUserWritesIn`。
 
 ## 系统提示瘦身（dev-board#1073，2026-09-29）
 

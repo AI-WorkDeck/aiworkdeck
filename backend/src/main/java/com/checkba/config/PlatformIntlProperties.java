@@ -27,8 +27,11 @@ public class PlatformIntlProperties {
     private String defaultModel = "deepseek/deepseek-v4-pro";
     /** Auto's higher tier (deep reasoning, images). */
     private String deepModel = "moonshotai/kimi-k3";
-    /** Used when the default/deep model is not in the catalogue, and as the last failover. */
-    private String fallbackModel = "x-ai/grok-4.3";
+    /**
+     * The backup: used when the default model is not in the catalogue and when a model fails during a turn. Where it is the
+     * one that failed or is missing, {@link #defaultModel} steps in.
+     */
+    private String fallbackModel = "moonshotai/kimi-k3";
     /** Helper calls (titles, memory, summaries, suggestions) on intl. */
     private String helperModel = "deepseek/deepseek-v4-flash";
     /**

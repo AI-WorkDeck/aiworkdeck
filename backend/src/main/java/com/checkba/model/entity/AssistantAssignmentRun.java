@@ -57,6 +57,8 @@ public class AssistantAssignmentRun {
     /** 开跑时因为没有同意而改用的内地模型名；没有换为空。记下来而不是收尾时再算：中途改了同意，说明也要与实际一致（dev-board#2650）。 */
     @Column(length = 128) private String replacedModel;
     @Column(length = 128) private String replacedModelId;
+    /** 运行中途换到备用模型时，真正写出结果的模型的显示名；没换过为空。 */
+    private String answeredModel;
     /**
      * 这次的费用不再挡住交办（协调方规则，dev-board#2509）：网站 1 小时都没答，或律师在暂停时亲手恢复（接受这次费用未知）。
      * 只管上限闸；结算照常在后台试到 48 小时，算出来就记实数。

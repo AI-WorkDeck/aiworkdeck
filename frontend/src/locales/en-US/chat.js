@@ -632,6 +632,7 @@ export default {
   modelConsentOnce: 'Asked only once. You can withdraw this in Settings → Privacy & Data.',
   modelConsentSwitched: 'Switched to {name}. Content stays in mainland China.',
   autoModelRoutedLabel: 'Auto · {name}',
+  answeredByModel: 'Answered by {name}',
   crossProjectAttached: 'Attached cross-project file: {name}',
   // Harness² Self-Healing, Verification & Evolution (dev-board#1481)
   harnessAdaptationBadgeInvariant: 'Harness Self-Healing · Invariant',
