@@ -5,11 +5,17 @@ package com.checkba.service.account;
 import com.checkba.controller.ClosedAccountReportController;
 import com.checkba.model.entity.AccountBinding;
 import com.checkba.model.entity.CloudConnection;
+import com.checkba.model.entity.MobileDeviceState;
+import com.checkba.model.entity.MobileProjectDir;
+import com.checkba.model.entity.UserCrossBorderConsentRecord;
 import com.checkba.model.entity.PlatformAiKey;
 import com.checkba.model.entity.ProjectRemote;
 import com.checkba.model.entity.User;
 import com.checkba.repository.AccountBindingRepository;
 import com.checkba.repository.CloudConnectionRepository;
+import com.checkba.repository.MobileDeviceStateRepository;
+import com.checkba.repository.MobileProjectDirRepository;
+import com.checkba.repository.UserCrossBorderConsentRecordRepository;
 import com.checkba.repository.PlatformAiKeyRepository;
 import com.checkba.repository.ProjectRemoteRepository;
 import com.checkba.repository.UserRepository;
@@ -51,7 +57,10 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
-/** 两条注销路都删平台 AI 密钥、云端连接（及项目绑定）、活动记录；只读报告列出官网已注销、本机还留着的账号。 */
+/**
+ * 两条注销路都删平台 AI 密钥、云端连接（及项目绑定）、活动记录，以及账号行、账户绑定、手机端设备心跳与目录镜像
+ * （dev-board#2701）；只删本人的，内容安全检查记录与跨境同意留痕照留。只读报告列出官网已注销、本机还留着的账号。
+ */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:account-closure;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
         "security.local-mode=false", "security.admin.allow-all-users=false", "security.awdk-login-enabled=true",
@@ -74,6 +83,9 @@ public class AccountClosureTest {
     @Autowired PlatformAiKeyRepository aiKeys;
     @Autowired CloudConnectionRepository connections;
     @Autowired ProjectRemoteRepository remotes;
+    @Autowired MobileDeviceStateRepository deviceStates;
+    @Autowired MobileProjectDirRepository projectDirs;
+    @Autowired UserCrossBorderConsentRecordRepository consentRecords;
     @Autowired JdbcTemplate jdbc;
     @MockBean MobileBillingClient website;
 
@@ -116,24 +128,81 @@ public class AccountClosureTest {
         assertEquals(1, remotes.findByConnectionId(stays.connection).size());
         assertEquals(List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content"), activityOf(stays));
 
-        assertFalse(users.existsById(inApp.id));
-        assertTrue(users.existsById(onWebsite.id), "closing on the website leaves the account row as it was");
-        assertEquals(onWebsite.id, bindings.findByExternalAccountId(onWebsite.account).orElseThrow().getUserId());
         assertNull(tokens.resolve(token));
     }
 
-    /** 账号行还在，本人可能又登录用过；清单从头重读时，同一条通知会把其间新产生的活动记录也删掉。 */
+    // ---------- dev-board#2701：两条注销路都删这四张表里本人的行 ----------
+
+    private record Closed(Person inApp, Person onWebsite, Person stays) {}
+
+    private Closed closeOneEachWay() {
+        Person inApp = personWithEverything(), onWebsite = personWithEverything(), stays = personWithEverything();
+        deletion.deleteAccount(inApp.id);
+        close(onWebsite);
+        changes.poll();
+        return new Closed(inApp, onWebsite, stays);
+    }
+
     @Test
-    void theSameNoticeReadAgainAlsoDeletesActivityWrittenInBetween() {
+    void bothWaysOfClosingDeleteTheAccountRow() {
+        Closed c = closeOneEachWay();
+        assertFalse(users.existsById(c.inApp().id));
+        assertFalse(users.existsById(c.onWebsite().id), "app_users row of an account closed on the website");
+    }
+
+    @Test
+    void bothWaysOfClosingDeleteTheAccountBinding() {
+        Closed c = closeOneEachWay();
+        for (Person p : List.of(c.inApp(), c.onWebsite())) {
+            assertTrue(bindings.findByUserId(p.id).isEmpty(), "account_binding by user");
+            assertTrue(bindings.findByExternalAccountId(p.account).isEmpty(), "account_binding by website account");
+        }
+    }
+
+    @Test
+    void bothWaysOfClosingDeleteTheMobileDeviceState() {
+        Closed c = closeOneEachWay();
+        for (Person p : List.of(c.inApp(), c.onWebsite())) assertEquals(0, rows("mobile_device_state", p), "mobile_device_state");
+    }
+
+    @Test
+    void bothWaysOfClosingDeleteTheMobileProjectDirectory() {
+        Closed c = closeOneEachWay();
+        for (Person p : List.of(c.inApp(), c.onWebsite())) assertEquals(0, rows("mobile_project_dir", p), "mobile_project_dir");
+    }
+
+    @Test
+    void closingLeavesEveryoneElsesRowsInTheseTables() {
+        Closed c = closeOneEachWay();
+        Person p = c.stays();
+        assertTrue(users.existsById(p.id));
+        assertEquals(p.id, bindings.findByExternalAccountId(p.account).orElseThrow().getUserId());
+        assertEquals(2, rows("mobile_device_state", p));
+        assertEquals(1, rows("mobile_project_dir", p));
+        assertEquals(List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content"), activityOf(p));
+    }
+
+    /** 内容安全检查记录与跨境同意留痕按期限留着，不随注销删除。 */
+    @Test
+    void closingKeepsSafetyCheckRecordsAndConsentRecords() {
+        Closed c = closeOneEachWay();
+        for (Person p : List.of(c.inApp(), c.onWebsite())) {
+            assertEquals(List.of("mobile_assistant_content"), activityOf(p));
+            assertEquals(1, consentRecords.findAll().stream().filter(r -> p.id.equals(r.getUserId())).count());
+        }
+    }
+
+    /** 绑定已随账号删掉，清单从头重读到同一条注销通知时什么都不再动。 */
+    @Test
+    void theSameNoticeReadAgainChangesNothing() {
         Person p = personWithEverything();
         close(p);
         changes.poll();
-        activity.logActivity(p.id, "OPEN_FILE", null, "b", 1L, "{}", null);
-        assertEquals(List.of("OPEN_FILE", "mobile_assistant_content"), activityOf(p));
+        Map<String, Long> after = allCounts();
         settings.set(SignInChangeService.CURSOR, "0");
         changes.poll();
-        assertEquals(List.of("mobile_assistant_content"), activityOf(p));
-        assertTrue(users.existsById(p.id));
+        assertEquals(after, allCounts());
+        assertFalse(users.existsById(p.id));
     }
 
     /** 同一个人已关联到新的官网账户，旧账户的注销通知才到：现在这个账户名下的东西都不动。 */
@@ -235,6 +304,21 @@ public class AccountClosureTest {
         remote.setCreatedAt(LocalDateTime.now());
         remotes.saveAndFlush(remote);
         for (String type : List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content")) activity.logActivity(p.id, type, null, "a", 1L, "{}", null);
+        for (String device : List.of("phone", "pad")) {
+            MobileDeviceState state = new MobileDeviceState();
+            state.setUserId(p.id);
+            state.setDeviceId(device);
+            state.setLastSeenAt(LocalDateTime.now());
+            deviceStates.saveAndFlush(state);
+        }
+        MobileProjectDir dir = new MobileProjectDir();
+        dir.setUserId(p.id);
+        dir.setDeviceId("desktop");
+        dir.setProjectKey("k" + p.id);
+        dir.setName("matter");
+        dir.setUpdatedAt(LocalDateTime.now());
+        projectDirs.saveAndFlush(dir);
+        consentRecords.saveAndFlush(new UserCrossBorderConsentRecord(p.id, p.account, "yes", Instant.now(), Instant.now(), "2026-10-29", "live"));
         return new Person(p.id, p.account, p.phone, connectionId);
     }
 
@@ -245,6 +329,10 @@ public class AccountClosureTest {
 
     private List<String> activityOf(Person p) {
         return jdbc.queryForList("select action_type from user_activity_log where user_id = ?", String.class, p.id).stream().sorted().toList();
+    }
+
+    private long rows(String table, Person p) {
+        return jdbc.queryForObject("select count(*) from " + table + " where user_id = ?", Long.class, p.id);
     }
 
     private Map<String, Long> allCounts() {

@@ -321,7 +321,13 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   邮箱用户、`MobileBillingService.saveBinding`），按 SystemSetting `account.sign-in-changes.linked-id`（已补过的关联行 id）为新关联的账户从头补一遍清单，每条关联只补一次。
   处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
   官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废，
-  并删云端连接（及其项目绑定）与活动记录：这三类与 App 内注销共用 `AccountDeletionService.deleteKeysConnectionsAndActivity`。账号行与账户绑定不动。
+  然后经 `AccountDeletionService.deleteClosedOnWebsite` 按 App 内注销同一套删本机数据（dev-board#2701）：账号行、账户绑定、
+  手机端设备心跳（`mobile_device_state`）与目录镜像（`mobile_project_dir`）、平台 AI 密钥、云端连接及项目绑定、活动记录等；
+  内容安全检查记录（`mobile_assistant_content` 行）与跨境同意留痕照旧留满期限。绑定随账号删掉，清单回退重读到同一条通知时什么都不再动。
+  App 内注销（`deleteAccount`）在官网传导成功后、删本地前，逐条去对方服务器作废云端连接的设备令牌
+  （`CloudSyncService.revokeRemoteTokenReporting`）；没作废成的不中止注销，写一行 `cloud_token_revoke_failure`（只有服务器地址、
+  对方令牌行 id、时间）、记 WARN，并在回包 `message` 与 `data.remoteTokensNotRevoked` 里告诉用户是哪台（文案 `i18n/account-closure.json`，20 种语言）。
+  官网通知这条路没有用户可提示，目前不去对方服务器撤令牌。
   `GET /api/admin/closed-accounts`（`ClosedAccountReport`，管理员只读，用法见 `deploy/cloud/README.md`）列出官网已注销、本机还留着的账号与各表行数，不提供删除。
   每次读清单带 `reader`（`account.sign-in-changes.reader`，cloud 默认 `cloud`，case profile 为 `case`），官网据此确认注销行已处理后删除。
   依赖 `MOBILE_BILLING_BASE_URL/SECRET`；**先发官网再发 server**。

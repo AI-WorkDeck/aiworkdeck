@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
 
 /**
  * 让本服务器的登录状态跟上官网账户（dev-board#2322）：官网改密码 → 该账户此前的全部手机 / Word 登录作废；
- * 官网账户页移除一台设备 → 那一次登录作废。
+ * 官网账户页移除一台设备 → 那一次登录作废；官网注销账户 → 按应用内注销同一套删除本机账号（dev-board#2701）。
  *
  * <p>拉模式：按 id 顺序读官网的变更清单，成功处理一条才推进 {@link #CURSOR}。官网连不上、
  * 本机停机或处理失败都只是晚一点，下一轮从原处接着来；同一条重复处理无副作用。
@@ -201,15 +201,16 @@ public class SignInChangeService {
             int ended;
             if (change.deleted()) {
                 close(binding, change);
-                // 官网账户已注销：不论签发早晚，全部作废；账号行与账户绑定留着，绑定只记下注销时间
+                // 官网账户已注销：不论签发早晚，全部作废
                 ended = deviceTokens.revokeWhere(userId, t -> true);
                 sessions.deleteByUserId(userId);
-                accounts.deleteKeysConnectionsAndActivity(userId);
                 List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
                 phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
                 pushDevices.deleteAll(phones);
                 // 插件关联的 Git 仓库，行里有这个人的访问令牌
                 if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
+                // 然后按应用内注销同一套删除：账号行、账户绑定、手机端目录镜像与设备心跳等（dev-board#2701）
+                accounts.deleteClosedOnWebsite(userId);
             } else if (change.all()) {
                 LocalDateTime at = local(change.at());
                 // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；

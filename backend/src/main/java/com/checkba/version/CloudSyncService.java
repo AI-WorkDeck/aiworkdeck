@@ -287,17 +287,26 @@ public class CloudSyncService {
      * 撤不掉最多是远端多一枚不再有人用的令牌，不值得为它让断开或改名失败。
      */
     void revokeRemoteToken(String serverUrl, Long tokenId, String sessionToken) {
-        if (tokenId == null) return;
+        revokeRemoteTokenReporting(serverUrl, tokenId, sessionToken);
+    }
+
+    /**
+     * 同上，但把结果交给调用方：true = 远端已作废（或远端已不认这枚令牌，4010），false = 没作废成
+     * （没有远端令牌行 id、远端拒绝、连不上）。注销账号用它，失败要告诉用户并留记录（dev-board#2701）。
+     */
+    public boolean revokeRemoteTokenReporting(String serverUrl, Long tokenId, String sessionToken) {
+        if (tokenId == null) return false;
         try {
             JSONObject resp = JSONUtil.parseObj(httpPost(
                     serverUrl + "/api/auth/device-token/" + tokenId + "/revoke", "{}", sessionToken));
-            if (resp.getInt("code", 1) != 0) {
-                log.warn("远端撤销设备令牌未成功: server={}, tokenId={}, message={}",
-                        serverUrl, tokenId, resp.getStr("message"));
-            }
+            int code = resp.getInt("code", 1);
+            if (code == 0 || code == com.checkba.config.GlobalExceptionHandler.CODE_UNAUTHENTICATED) return true;
+            log.warn("远端撤销设备令牌未成功: server={}, tokenId={}, message={}",
+                    serverUrl, tokenId, resp.getStr("message"));
         } catch (Exception e) {
             log.warn("远端撤销设备令牌失败: server={}, tokenId={}", serverUrl, tokenId, e);
         }
+        return false;
     }
 
     /**
