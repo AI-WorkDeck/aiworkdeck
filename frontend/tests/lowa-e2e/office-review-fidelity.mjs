@@ -11,11 +11,31 @@ import JSZip from 'jszip'
 
 const worker = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url))
 test('real editor export keeps the original password through the production sealing path; comment metadata is measured separately', async t => {
-  const server = await startServer({ patchServed: (url, bytes) => url.endsWith('/office_thread.js') ? worker : bytes })
+  const server = await startServer({ patchServed: (url, bytes) => {
+    if (url.endsWith('/office_thread.js')) return Buffer.from(worker.toString().replace('const EXEC = {', `const EXEC = {
+      debug_office_feature_stack() {
+        const before = stackSave(), features = officeModelFeatures();
+        return { success: true, features, stackUsed: before - stackSave() };
+      },`));
+    if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, '$&,"debug_office_feature_stack"'));
+    return bytes;
+  } })
   const browser = await launchBrowser(await loadPuppeteer())
   try {
     const page = await openEditor(browser, { clipboard: false })
     const execute = (action, params = {}) => page.evaluate((action, params) => window.__loExecutor.executeCommand(action, params), action, params)
+    await t.test('repeated save evidence across body, footnotes and endnotes consumes no native stack', async () => {
+      const bytes = fs.readFileSync(new URL('../../../fixtures/contracts/revision-stress-notes.docx', import.meta.url))
+      const loaded = await execute('load_document', { name: 'notes.docx', bytes: [...bytes], recordChanges: false })
+      assert.equal(loaded.success, true)
+      assert.ok(loaded.officeFeatures.revisions > 0, 'the actual model contains revisions')
+      for (let i = 0; i < 20; i++) {
+        const result = await execute('debug_office_feature_stack')
+        assert.equal(result.success, true)
+        assert.deepEqual(result.features, loaded.officeFeatures, 'save evidence keeps the same counts')
+        assert.equal(result.stackUsed, 0, 'caught foreign-story comparisons must not consume WASM stack')
+      }
+    })
     for (const name of ['flexmark-table.docx', 'case-ledger.xlsx', 'case-report.pptx']) {
       await t.test(name + ' keeps its known password after editing', async () => {
         const fileType = path.extname(name).slice(1)

@@ -1680,15 +1680,18 @@ function countRedlines() {
 function hasAnyRedline() {
   try { return !!xModel.getRedlines().createEnumeration().hasMoreElements(); } catch (e) { return true; }
 }
-// 两个文本区间的起点是否重合——list_revisions 用它判断相邻修订是否首尾相接。
-// 跨 XText（正文 vs 表格单元格）比较时引擎抛 IllegalArgumentException：那本来
-// 也不算相接，吞掉当 false。
-function rangeStartsEqual(a, b, body) {
+// Revision adjacency only exists within one story (body, cell, footnote, etc.).
+// Do not probe a foreign range with compareRegionStarts: this WASM build leaks 368 bytes of
+// native stack on that exception, even when caught. Save-time listings made it accumulate (PR #2758).
+function rangeStartsEqual(a, b) {
   if (!a || !b) return false;
-  if (body) {
-    try { return body.compareRegionStarts(a, b) === 0; } catch (e) { /* Compare foreign ranges in their own story. */ }
-  }
-  try { return a.getText().compareRegionStarts(a, b) === 0; } catch (e) { return false; }
+  let aText = null, bText = null;
+  try {
+    aText = a.getText(); bText = b.getText();
+    if (!zetajs.sameUnoObject(aText, bText)) return false;
+    return aText.compareRegionStarts(a, b) === 0;
+  } catch (e) { return false; }
+  finally { releaseUno(aText, bText); }
 }
 // ---- 批注↔修订的可比坐标（dev-board#377）-----------------------------------
 // 审阅面板要判「这条批注是不是在解释这条修订」。判定本身放在宿主的纯函数里做
