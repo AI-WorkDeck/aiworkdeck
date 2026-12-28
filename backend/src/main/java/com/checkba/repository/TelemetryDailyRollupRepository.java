@@ -14,7 +14,11 @@ import java.util.Optional;
 @Repository
 public interface TelemetryDailyRollupRepository extends JpaRepository<TelemetryDailyRollup, Long> {
 
-    Optional<TelemetryDailyRollup> findByDate(LocalDate date);
+    Optional<TelemetryDailyRollup> findBySiteAndDate(String site, LocalDate date);
 
-    List<TelemetryDailyRollup> findByUploadedFalseAndDateAfter(LocalDate after);
+    List<TelemetryDailyRollup> findBySiteAndUploadedFalseAndDateAfter(String site, LocalDate after);
+
+    /** 过了补传窗口、再也不会发出的。 */
+    @org.springframework.transaction.annotation.Transactional
+    void deleteByUploadedFalseAndDateBefore(LocalDate before);
 }
