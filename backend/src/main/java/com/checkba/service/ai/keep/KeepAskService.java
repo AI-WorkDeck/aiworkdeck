@@ -20,6 +20,7 @@ import com.checkba.util.LogSafe;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.chat.ChatLanguageModel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -50,6 +51,7 @@ public class KeepAskService {
     static final int MAX_LINE = 300;
     private static final int MAX_TURNS = 200;
     private static final int MAX_MATERIAL = 6000;
+    private static final Duration WAIT = Duration.ofSeconds(25);
     private static final ObjectMapper JSON = new ObjectMapper();
     /** 只对这家客户、这件事成立的样子：金额、日期、编号。例子里的不算。 */
     private static final Pattern SPECIFIC = Pattern.compile("\\d[\\d,，.]*\\s*(?:元|万|亿|美元|%|％)|[$¥€£]\\s*\\d|\\d{1,4}\\s*年|\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日|\\d{4}-\\d{1,2}-\\d{1,2}|〔[^〕]*〕\\s*\\d*\\s*号|〔\\s*\\d{4}|第?\\s*\\d+\\s*号"
@@ -228,7 +230,7 @@ public class KeepAskService {
         if (!edited.isEmpty()) {
             try {
                 JsonNode items = PlatformAiUserScope.call(userId, () -> ask(CHECK + String.join("\n", edited), projectId, userId, conversationId));
-                for (JsonNode item : items) if (!aboutHere(item, item.path("text").asText(""))) free.add(bare(item.path("text").asText("")));
+                for (JsonNode item : items) if (!aboutHere(item, item.path("text").asText(""), "")) free.add(bare(item.path("text").asText("")));
             } catch (Exception e) {
                 log.warn("Changed lines could not be checked, they stay in the matter: {}", LogSafe.why(e));
             }
@@ -276,18 +278,36 @@ public class KeepAskService {
     }
 
     /** 模型说出的名称、日期、金额真的在这一条里，而且不只在例子里。 */
-    private static boolean named(JsonNode names, String text) {
+    private static boolean named(JsonNode names, String text, String before) {
         String own = EXAMPLE.matcher(text).replaceAll("");
-        for (JsonNode name : names) if (!name.asText("").isBlank() && own.contains(name.asText().strip())) return true;
+        for (JsonNode name : names) if (!name.asText("").isBlank() && own.contains(name.asText().strip()) && !before.contains(name.asText().strip())) return true;
         return false;
     }
 
     boolean onlyHere(Long projectId, String text) {
-        return names.foundIn(projectId, text, null).isPresent() || SPECIFIC.matcher(EXAMPLE.matcher(text).replaceAll("")).find();
+        return onlyHere(projectId, text, "");
     }
 
-    private static boolean aboutHere(JsonNode item, String text) {
-        return item.path("fact").asBoolean(true) || named(item.path("names"), text) || pointsToThisMatter(text);
+    private boolean onlyHere(Long projectId, String text, String before) {
+        return names.foundIn(projectId, text, before).isPresent()
+                || SPECIFIC.matcher(EXAMPLE.matcher(text).replaceAll("")).results().anyMatch(m -> !before.contains(m.group()));
+    }
+
+    /**
+     * 记忆页上的一条要用在所有案件：说的是不是本案的人和事。没有对话可跟，用辅助模型看；看不成就抛出，由调用方留在原处。
+     * before 里本来就有的名称、金额、日期不算（律师以前写进去的不动）。
+     */
+    boolean onlyHereAsked(Long userId, Long projectId, String text, String before) {
+        if (onlyHere(projectId, text, before)) return true;
+        JsonNode items = PlatformAiUserScope.call(userId, () -> items(models.getAuxChatModel(WAIT), CHECK + text, projectId, userId, null));
+        if (items.isEmpty()) throw new IllegalStateException("The line was not looked at");
+        for (JsonNode item : items) if (aboutHere(item, text, before)) return true;
+        return false;
+    }
+
+    private static boolean aboutHere(JsonNode item, String text, String before) {
+        return item.path("fact").asBoolean(true) || named(item.path("names"), text, before)
+                || pointsToThisMatter(text) && !pointsToThisMatter(before);
     }
 
     static boolean pointsToThisMatter(String text) {
@@ -304,9 +324,12 @@ public class KeepAskService {
     private JsonNode ask(String prompt, Long projectId, Long userId, String conversationId) {
         String model = models.suggestionModelId(null, runs.turnModel(conversationId));
         if (model == null) model = runs.turnModel(conversationId);
-        String effective = models.resolveEffectiveModelId(model);
-        var response = models.getChatModel(model, Duration.ofSeconds(25), 1200).generate(UserMessage.from(prompt));
-        if (response.tokenUsage() != null) usage.recordUsage(projectId, userId, effective, response.tokenUsage(), conversationId);
+        return items(models.getChatModel(model, WAIT, 1200), prompt, projectId, userId, conversationId);
+    }
+
+    private JsonNode items(ChatLanguageModel chat, String prompt, Long projectId, Long userId, String conversationId) {
+        var response = chat.generate(UserMessage.from(prompt));
+        if (response.tokenUsage() != null) usage.recordUsage(projectId, userId, models.modelIdOf(chat), response.tokenUsage(), conversationId);
         String raw = response.content() == null || response.content().text() == null ? "" : response.content().text();
         int start = raw.indexOf('{');
         int end = raw.lastIndexOf('}');
@@ -343,12 +366,12 @@ public class KeepAskService {
             if (last != null && SECOND_HALF.matcher(text).find() && last.text().length() + text.length() < MAX_LINE && bare(said).contains(bare(last.text() + "，" + text))) {
                 String whole = last.text() + "，" + text;
                 boolean fixed = onlyHere(turn.projectId(), whole);
-                out.set(out.size() - 1, new Line(whole, fixed || aboutHere(item, whole) || last.here() && !last.fixed(), fixed));
+                out.set(out.size() - 1, new Line(whole, fixed || aboutHere(item, whole, "") || last.here() && !last.fixed(), fixed));
                 continue;
             }
             if (text.isEmpty() || text.length() > MAX_LINE || out.stream().anyMatch(l -> same(l.text(), text))) continue;
             boolean fixed = onlyHere(turn.projectId(), text);
-            out.add(new Line(text, fixed || aboutHere(item, text), fixed));
+            out.add(new Line(text, fixed || aboutHere(item, text, ""), fixed));
         }
         return out;
     }

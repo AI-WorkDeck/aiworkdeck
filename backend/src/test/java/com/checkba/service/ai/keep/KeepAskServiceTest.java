@@ -74,7 +74,7 @@ class KeepAskServiceTest {
         history(message("ASSISTANT", "好的。"));
         when(runs.turnModel("c")).thenReturn("ran");
         when(models.suggestionModelId(null, "ran")).thenReturn("ran");
-        when(models.resolveEffectiveModelId("ran")).thenReturn("ran");
+        when(models.modelIdOf(model)).thenReturn("ran");
         when(models.getChatModel(eq("ran"), any(Duration.class), anyInt())).thenReturn(model);
     }
 
