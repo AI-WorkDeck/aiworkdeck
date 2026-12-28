@@ -48,7 +48,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 **专题能力**
 
 - `document-output.md`：新建文件落点、`write_docx`、批量文书、`doc_start_stream`、等待组件、`EDITOR_BOOTING`、修订边界、法律意见书与收尾补检、AI 版本操作。红线：要用户下载组件的工具必须走 `sendComponentRequiredAction`；没写成绝不回成功；`file_change` 不按名字反查文件；失败提示不写「停止当前思路 / 换条路」；缺证时正文本身要限定；新建文件先查空间再写；撤销与清理只动本次写出的字节；新增「定名后写盘」的路径先 `claimPath`。
-- `legal-sources.md`：法规与案例检索、法宝失败处置、法源不可用收口、企业数据、CourtListener、期限计算。红线：日历只放确定日期（`dateBasis` + `dateSource`，COMPUTED 必须真算过）；覆盖不全写下限或「无法确定」、不写 0%；法源失败不许说成已核实；算式复核宁可漏报，不许把对的金额「更正」掉。
+- `legal-sources.md`：法规与案例检索、法宝失败处置、法源不可用收口、企业数据、CourtListener、期限计算。红线：日历只放确定日期（`dateBasis` + `dateSource`，COMPUTED 必须真算过）；覆盖不全写下限或「无法确定」、不写 0%；法源失败不许说成已核实；算式复核宁可漏报，不许把对的金额「更正」掉；法条 / 利率没有出处只提醒「未核实」，不改正文、文件里有的绝不标。
 - `reference-sources.md`：`ref_*` 参考来源、跨窗格下发、随手工作区跨项目只读调取。红线：参考材料正文一个字不进日志；OCR 失败不当正文；跨窗格写入必须带 origin；窗格心跳里的 `conversationId` 必须过 `canUseConversation`；只改用户要求的那一份。
 - `ppt.md`：AI PPT 生成流程、出图模型、失败与缺页提示。红线：只做结构回读不得声称已视觉验收。
 - `standing-instructions.md`：交办（文件夹触发、定时、草稿、额度与上限）。红线：读不到的文件要报告、不跳过；读正文先过闸；过程话绝不当草稿；测试构造器并存时给生产构造器标 `@Autowired`；违约金 / 利息的金额提醒绝不写进草稿正文或修订建议的改动；交办运行不读记忆文档。

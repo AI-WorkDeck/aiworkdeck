@@ -334,6 +334,25 @@ public final class AssignmentTexts {
                         + " (Amounts: " + String.join("; ", shown) + (more ? "; and others.)" : ".)"));
     }
 
+    /**
+     * 结果里有找不到出处的法条、利率时给律师的那一句（dev-board#2969），点出最多五处、总长有限（回报那一列只有 1000 字）。
+     * inFiles：只出现在这一轮写入的文件里的。用哪种语言看 text；只进回报与对话，**绝不写进草稿文件或修订建议的改动**。
+     */
+    public static String legalSourceNotice(String text, java.util.List<String> named, java.util.List<String> inFiles) {
+        String language = text == null || text.isBlank() ? String.join("", named) + String.join("", inFiles) : text;
+        java.util.List<String> all = new java.util.ArrayList<>(named);
+        inFiles.stream().filter(x -> !named.contains(x)).forEach(x -> all.add(x + inTextLanguage(language, "（写入的文件里）", "（寫入的文件裡）", " (in the written file)")));
+        int shown = 0, length = 0;
+        while (shown < all.size() && shown < 5 && (shown == 0 || length + all.get(shown).length() <= 240)) length += all.get(shown++).length();
+        boolean more = shown < all.size();
+        java.util.List<String> some = all.subList(0, shown);
+        String zh = "（" + String.join("、", some) + (more ? "等）" : "）");
+        return inTextLanguage(language, "未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。" + zh,
+                "未核實：下列法條或利率在能讀到的文件和法律資料庫結果裡沒有找到出處，引用前請核對。" + zh,
+                "Not verified: no source was found in the files that could be read or in legal database results for these provisions or rates. Please check them before use. ("
+                        + String.join("; ", some) + (more ? "; and others)" : ")"));
+    }
+
     /** 「未能读取：丁，本稿未包含其内容。」 */
     public static String couldNotRead(java.util.List<String> names, int total) {
         return LangText.of("未能读取：" + String.join("、", names) + moreZh(names.size(), total) + "，本稿未包含其内容。",

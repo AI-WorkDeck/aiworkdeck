@@ -64,6 +64,11 @@ interface AssignmentRunner {
         return null;
     }
 
+    /** 给过这次运行的材料里写着的法条与利率（dev-board#2969）；没有账（应用重启过）返回 null，那时不提醒。 */
+    default com.checkba.service.ai.LegalSourceCheck.Basis legalSources(AssistantAssignmentRun run) {
+        return null;
+    }
+
     /** 这次运行到了单次花费上限、没读完全部文件（第一级花费闸）。 */
     default boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
         return false;

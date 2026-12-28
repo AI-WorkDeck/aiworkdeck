@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "Tại đây",
   "catalogAvailabilityCloud": "Đám mây",
   "catalogAvailabilityRemote": "Khả dụng",
-  "catalogAvailabilityWaiting": "Đang chờ máy tính"
+  "catalogAvailabilityWaiting": "Đang chờ máy tính",
+  "unsaved": {
+    "mark": "Chưa lưu",
+    "conflictMark": "Chưa lưu: đã bị thay đổi ở nơi khác",
+    "saveAgain": "Lưu lại",
+    "leaveTitle": "Có thông tin vụ việc chưa được lưu",
+    "leaveBody": "Chưa lưu: {fields}. Nếu rời đi mà không lưu, các thay đổi này sẽ bị mất.",
+    "stay": "Ở lại đây",
+    "discardLeave": "Không lưu, rời đi",
+    "listSep": ", "
+  }
 }

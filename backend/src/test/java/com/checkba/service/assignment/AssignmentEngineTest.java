@@ -41,6 +41,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
@@ -1962,10 +1963,10 @@ class AssignmentEngineTest {
         matterFiles(Map.of("合同.txt", CONTRACT, "扫描件.pdf", ""));
         assertEquals(expected, did(LIST, "zh-CN", "k-4", body));
         MatterAmounts late = mock(MatterAmounts.class);
-        when(late.of(any(), any())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), true));
+        when(late.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), true));
         engine.setMatterAmounts(late);
         assertEquals(expected, did(LIST, "zh-CN", "k-5", body));
-        when(late.of(any(), any())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
+        when(late.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
         assertEquals("列出欠租。", did(LIST, "zh-CN", "k-6", body), "a file holds an amount nobody can read for sure: say nothing");
         engine.setMatterAmounts(null);
         assertEquals(expected, did(LIST, "zh-CN", "k-7", body));
@@ -1984,6 +1985,29 @@ class AssignmentEngineTest {
             files.save(f);
         }
         assertEquals(NOTICE + "（指：2,265元）\n列出欠租。", did(LIST, "zh-CN", "k-draft", "违约金合计2,265元。"));
+    }
+
+    /** dev-board#2969：法条、利率没有出处的，提醒在回报最前面，草稿里没有；文件里有、账本丢了、文件没查完都不说。 */
+    @Test
+    void anArticleWithoutASourceIsPointedOutInTheReportAndNeverInTheDraft() throws Exception {
+        String law = "未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。", body = "按《民法典》第585条可以调低，上限约年利率24%。";
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
+        assertEquals(law + "（《民法典》第585条、年利率24%）\n列出欠租。", did(LIST, "zh-CN", "k-law", body));
+        assertFalse(AssignmentOutputs.buildDraftMarkdown("t", saved).contains("没有找到出处"));
+        assertEquals(NOTICE + "（指：2,265元）\n" + law + "（《民法典》第585条）\n列出欠租。", did(LIST, "zh-CN", "k-law-both", "违约金合计2,265元。《民法典》第585条允许酌减。"));
+        String longDid = "列出欠租。".repeat(300), cut = finishedRun(LIST, "zh-CN", "k-law-long", "违约金合计2,265元。" + body, longDid, "n", "r").getDid();
+        assertTrue(cut.length() == 1000 && cut.contains(NOTICE) && cut.contains(law) && cut.contains("列出欠租。".repeat(100)), cut);
+        matterFiles(Map.of("合同.txt", CONTRACT, "函.txt", "《民法典》第五百八十五条，年利率24%"));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-file", body));
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        runner.legal = null;
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-lost", body), "nobody knows what the run was given");
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
+        MatterAmounts unfinished = mock(MatterAmounts.class);
+        when(unfinished.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
+        engine.setMatterAmounts(unfinished);
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-unfinished", body));
     }
 
     @Test
@@ -2279,6 +2303,11 @@ class AssignmentEngineTest {
 
         com.checkba.service.ai.FileReadLedger.Reads reads;
         java.util.NavigableSet<java.math.BigDecimal> given;
+        com.checkba.service.ai.LegalSourceCheck.Basis legal;
+
+        @Override public com.checkba.service.ai.LegalSourceCheck.Basis legalSources(AssistantAssignmentRun run) {
+            return legal;
+        }
 
         @Override public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
             return given;

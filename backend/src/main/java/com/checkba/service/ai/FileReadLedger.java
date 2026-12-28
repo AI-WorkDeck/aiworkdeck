@@ -55,6 +55,13 @@ public final class FileReadLedger {
         final Set<DateRange> scheduleRanges = new LinkedHashSet<>();
         /** 模型看到的材料里写着的数（dev-board#2810）：律师的话、日程、读到的文件正文。 */
         final java.util.NavigableSet<java.math.BigDecimal> given = new java.util.concurrent.ConcurrentSkipListSet<>();
+        /** 材料里写着的法条与利率、助理本对话里写进各份文件的、整份是助理写的文件（dev-board#2969）。 */
+        final Set<LegalSourceCheck.Doc> legal = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        final Map<Long, Set<LegalSourceCheck.Doc>> own = new java.util.concurrent.ConcurrentHashMap<>();
+        final Set<Long> written = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        final java.util.concurrent.atomic.AtomicInteger legalUsed = new java.util.concurrent.atomic.AtomicInteger();
+        /** 记满了：出处不全，这个对话以后不再提醒法条与利率。 */
+        volatile boolean legalFull;
         final Set<Long> read = new LinkedHashSet<>();
         final Set<Long> failed = new LinkedHashSet<>();
         final Set<Long> partial = new LinkedHashSet<>();
@@ -181,6 +188,103 @@ public final class FileReadLedger {
         Book book = BOOKS.get(conversationId);
         if (book == null) book = CHATS.get(conversationId);
         return book == null ? null : book.given;
+    }
+
+    /** Office 窗格里打开着的那份：没有文件 ID。 */
+    static final Long NO_ID = -1L;
+    /** 一个对话的法条与利率账最多用这么多：一份材料算 {@link #DOC_COST} 加它记下的条数，助理写过的一个文件算 1。 */
+    static final int MAX_LEGAL = 50_000, DOC_COST = 25;
+
+    private static Book bookOf(String conversationId) {
+        Book book = BOOKS.get(conversationId);
+        return book != null ? book : CHATS.computeIfAbsent(conversationId, k -> new Book());
+    }
+
+    /** 给过模型的材料里的法条与利率（dev-board#2969）；file：出自哪份文件，不是文件、说不出是哪份为 null。助理自己写进这份文件的不算出处，写进别的文件的不相干。 */
+    static void noteLegal(String conversationId, Long file, LegalSourceCheck.Doc doc) {
+        if (conversationId == null || doc == null || doc.empty()) return;
+        Book book = bookOf(conversationId);
+        if (file != null) {
+            if (book.written.contains(file)) return;
+            doc = doc.without(book.own.get(file));
+        }
+        if (!doc.empty() && !book.legal.contains(doc) && spend(book, DOC_COST + doc.size())) book.legal.add(doc);
+    }
+
+    /** 记满了就整本不要、以后也不再记：不能丢掉几份出处还接着说「没有出处」。 */
+    private static boolean spend(Book book, int cost) {
+        if (book.legalFull) return false;
+        if (book.legalUsed.addAndGet(cost) <= MAX_LEGAL) return true;
+        book.legalFull = true;
+        book.legal.clear();
+        book.own.clear();
+        book.written.clear();
+        return false;
+    }
+
+    /** 查来的法条（dev-board#2969）：法律数据库查到的与打开过的官方网页记作出处，搜索摘要与别的网页不算。返回 false：这个工具不是查法律或看网页的。 */
+    public static boolean noteLookup(String conversationId, String tool, String argsJson, String output) {
+        if ("search_web".equals(tool)) return true;
+        if ("browse_url".equals(tool)) {
+            if (LegalSourceCheck.officialPage(urlIn(argsJson))) noteLegal(conversationId, null, LegalSourceCheck.collect(output, true));
+            return true;
+        }
+        if (!LegalSourceCheck.isLegalDatabase(tool)) return false;
+        noteLegal(conversationId, null, LegalSourceCheck.fromDatabase(tool, argsJson, output));
+        return true;
+    }
+
+    private static String urlIn(String argsJson) {
+        try {
+            return cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("url");
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static final java.util.regex.Pattern EARLIER_RESULT = java.util.regex.Pattern.compile(
+            "(?s)\\[Earlier result of ([A-Za-z0-9_.:-]+), (?:as read|excerpt)[^\\]\\n]*]\\n(.*?)(?:\\n\\[End of earlier result]|\\z)");
+
+    /** 应用重启后账本是空的：前几轮查法律数据库的结果还引在历史回答后面（{@link HistoryReplayShape}），从那里补记；别的工具不补，那里认不出哪份是助理自己写的。 */
+    static void noteEarlierLookups(String conversationId, String answer) {
+        if (answer == null || !answer.contains("[Earlier result of ")) return;
+        for (var m = EARLIER_RESULT.matcher(answer); m.find(); ) {
+            if (LegalSourceCheck.isLegalDatabase(m.group(1))) noteLookup(conversationId, m.group(1), "{}", m.group(2));
+        }
+    }
+
+    /** 这份文件整份是助理在本对话里写的。 */
+    static void noteWritten(String conversationId, Long file) {
+        if (conversationId == null || file == null) return;
+        Book book = bookOf(conversationId);
+        if (!book.written.contains(file) && spend(book, 1)) book.written.add(file);
+    }
+
+    /** 助理在本对话里动过字的文件。 */
+    static Set<Long> ownFiles(String conversationId) {
+        Book book = conversationId == null ? null : bookOf(conversationId);
+        if (book == null) return Set.of();
+        Set<Long> ids = new java.util.HashSet<>(book.written);
+        ids.addAll(book.own.keySet());
+        return ids;
+    }
+
+    /** 助理在本对话里写进 file（说不出是哪份为 null）的字：fresh 写进去的；old 拿来定位的原文，除去它自己写过的，是文件里本来就有的。 */
+    static void noteOwnWriting(String conversationId, Long file, String fresh, String old) {
+        if (conversationId == null) return;
+        noteLegal(conversationId, file, LegalSourceCheck.collect(old, false));
+        Book book = bookOf(conversationId);
+        LegalSourceCheck.Doc doc = LegalSourceCheck.collect(fresh, false);
+        if (file != null && !doc.empty() && spend(book, DOC_COST + doc.size()))
+            book.own.computeIfAbsent(file, k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(doc);
+    }
+
+    /** 这条会话的法条与利率账；没有账（应用重启过）或记满了返回 null。 */
+    public static LegalSourceCheck.Basis legal(String conversationId) {
+        if (conversationId == null) return null;
+        Book book = BOOKS.get(conversationId);
+        if (book == null) book = CHATS.get(conversationId);
+        return book == null || book.legalFull ? null : new LegalSourceCheck.Basis(book.legal, book.own, book.written);
     }
 
     private static Reads readsOf(Book book) {

@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "هنا",
   "catalogAvailabilityCloud": "السحابة",
   "catalogAvailabilityRemote": "متوفر",
-  "catalogAvailabilityWaiting": "بانتظار الكمبيوتر"
+  "catalogAvailabilityWaiting": "بانتظار الكمبيوتر",
+  "unsaved": {
+    "mark": "غير محفوظ",
+    "conflictMark": "غير محفوظ: تم تغييره في مكان آخر",
+    "saveAgain": "حفظ مرة أخرى",
+    "leaveTitle": "بعض معلومات القضية غير محفوظة",
+    "leaveBody": "لم يتم حفظ: {fields}. إذا غادرت دون حفظ، فستفقد هذه التغييرات.",
+    "stay": "البقاء هنا",
+    "discardLeave": "عدم الحفظ والمغادرة",
+    "listSep": "، "
+  }
 }
