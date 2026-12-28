@@ -282,6 +282,12 @@ public class ProjectAiMessageService {
     /** 同上，另带金额提醒那一句（dev-board#2810，见 {@link ProjectAiMessage#getAmountNote()}）。null = 这一条没有（并清掉旧的）。 */
     public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
                                        String content, String reasoning, String notice, String amountNote) {
+        return upsertAssistantMessage(projectIdStr, userId, conversationId, existingMessageId, content, reasoning, notice, amountNote, null);
+    }
+
+    /** 同上，另带换到备用模型后写出回答的模型名（{@link ProjectAiMessage#getAnsweredModel()}）。null = 不动已有值。 */
+    public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
+                                       String content, String reasoning, String notice, String amountNote, String answeredModel) {
         content = assistantStorage(conversationId, content);
         notice = com.checkba.service.ai.AiFailureNotices.mark(
                 notice == null || notice.isBlank() ? null : assistantStorage(conversationId, notice));
@@ -303,6 +309,7 @@ public class ProjectAiMessageService {
                 existing.setContent(content);
                 existing.setDisplayContent(notice);
                 existing.setAmountNote(amountNote);
+                if (answeredModel != null) existing.setAnsweredModel(answeredModel);
                 if (reasoning != null) existing.setReasoning(reasoning);
                 repository.save(existing);
                 mirror(existing);
@@ -317,6 +324,7 @@ public class ProjectAiMessageService {
         msg.setContent(content);
         msg.setDisplayContent(notice);
         msg.setAmountNote(amountNote);
+        msg.setAnsweredModel(answeredModel);
         msg.setReasoning(reasoning);
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
@@ -756,6 +764,7 @@ public class ProjectAiMessageService {
             copy.setDisplayContent(m.getDisplayContent());
             copy.setReasoning(m.getReasoning());
             copy.setAmountNote(m.getAmountNote());
+            copy.setAnsweredModel(m.getAnsweredModel());
             copy.setClientRequestId(m.getClientRequestId());
             copy.setConversationId(newConversationId);
             copy.setConversationScope(source.get(0).getConversationScope());

@@ -62,6 +62,8 @@ class AgentOrchestratorFailoverFlowTest {
     private List<String> sseEvents;
     private List<String> sseData;
     private AgentOrchestrator orchestrator;
+    private ProjectAiMessageService messages;
+    private com.checkba.repository.TokenUsageRepository usageRows;
 
     /** 只会报错的模型（模拟 OpenRouter 把下线模型返成 404） */
     private record FailingModel(RuntimeException error) implements StreamingChatLanguageModel {
@@ -105,6 +107,7 @@ class AgentOrchestratorFailoverFlowTest {
         }).when(sse).send(any(), any(), any());
 
         ProjectAiMessageService messageService = mock(ProjectAiMessageService.class);
+        messages = messageService;
         // dev-board#729 ⑤：编排器改用 countByConversationId 判首轮；mock 默认回 0 会误判首轮、起异步标题线程
         // 与下一次 when(...) 打架（CI 上 Mockito WrongTypeOfReturnValue）。计数跟随 list 桩，保持各用例原语义。
         when(messageService.countByConversationId(any())).thenAnswer(inv -> (long) messageService.listByConversationId(inv.getArgument(0)).size());
@@ -134,8 +137,9 @@ class AgentOrchestratorFailoverFlowTest {
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties));
 
         runState = new AgentRunStateService(mock(com.checkba.repository.AgentRunRecordRepository.class), mock(com.checkba.service.telemetry.TelemetryTurnTracker.class));
+        usageRows = mock(com.checkba.repository.TokenUsageRepository.class);
         orchestrator = new AgentOrchestrator(
-                chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
+                chatModelFactory, messageService, sse, new TokenUsageService(usageRows, chatModelFactory, mock(PlatformUsageAccountant.class)), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
                 mock(ProjectFileService.class), mock(EditorBridgeService.class),
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
@@ -568,35 +572,33 @@ class AgentOrchestratorFailoverFlowTest {
     private static final String TOS_BODY = "{\"error\":{\"message\":\"This request violates the provider Terms Of Service.\",\"code\":403,\"metadata\":{\"reason\":\"violation of provider Terms Of Service\"}}}";
 
     @Test
-    @DisplayName("国际站开放权重模型：国际站平台遇到 ToS 403 不报错，改用国际站默认模型重试一次")
-    void intlTermsOfServiceRefusalRetriesOnceWithIntlDefault() {
-        String intlDefault = "deepseek/deepseek-v4-pro";
-        when(chatModelFactory.intlPlatform()).thenReturn(true);
-        when(chatModelFactory.intlDefaultModel()).thenReturn(intlDefault);
+    @DisplayName("国际站开放权重模型：国际站平台遇到 ToS 403 不报错，改用备用模型 Kimi K3 重试一次")
+    void intlTermsOfServiceRefusalRetriesOnceWithTheBackup() {
+        String backup = KIMI;
+        intlPlatform(DEEPSEEK, KIMI);
         when(chatModelFactory.getStreamingChatModel(PRIMARY))
                 .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(403, TOS_BODY)));
-        when(chatModelFactory.getStreamingChatModel(intlDefault)).thenReturn(new HealthyModel("已改用默认模型"));
+        when(chatModelFactory.getStreamingChatModel(backup)).thenReturn(new HealthyModel("已改用备用模型"));
 
         run("conv-intl-tos");
 
-        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(eq(intlDefault));
-        assertTrue(allText().contains(intlDefault), allText());
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(eq(backup));
+        assertTrue(allText().contains("Kimi K3"), allText());
         assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-intl-tos").status());
     }
 
     @Test
-    @DisplayName("国际站开放权重模型：安全网只重试一次——默认模型也被 ToS 拒绝时终态报错，不打转")
+    @DisplayName("国际站开放权重模型：安全网只重试一次——备用模型也被 ToS 拒绝时终态报错，不打转")
     void intlTermsOfServiceSafetyNetFiresOnlyOnce() {
-        String intlDefault = "deepseek/deepseek-v4-pro";
-        when(chatModelFactory.intlPlatform()).thenReturn(true);
-        when(chatModelFactory.intlDefaultModel()).thenReturn(intlDefault);
+        String backup = KIMI;
+        intlPlatform(DEEPSEEK, KIMI);
         when(chatModelFactory.getStreamingChatModel(PRIMARY))
                 .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(403, TOS_BODY)));
-        java.util.concurrent.atomic.AtomicInteger defaultCalls = new java.util.concurrent.atomic.AtomicInteger();
-        StreamingChatLanguageModel refusedDefault = new StreamingChatLanguageModel() {
+        java.util.concurrent.atomic.AtomicInteger backupCalls = new java.util.concurrent.atomic.AtomicInteger();
+        StreamingChatLanguageModel refusedBackup = new StreamingChatLanguageModel() {
             @Override
             public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
-                defaultCalls.incrementAndGet();
+                backupCalls.incrementAndGet();
                 handler.onError(new dev.ai4j.openai4j.OpenAiHttpException(403, TOS_BODY));
             }
 
@@ -606,11 +608,11 @@ class AgentOrchestratorFailoverFlowTest {
                 generate(messages, handler);
             }
         };
-        when(chatModelFactory.getStreamingChatModel(intlDefault)).thenReturn(refusedDefault);
+        when(chatModelFactory.getStreamingChatModel(backup)).thenReturn(refusedBackup);
 
         run("conv-intl-tos-twice");
 
-        assertEquals(1, defaultCalls.get(), "the safety net retries once, then gives up");
+        assertEquals(1, backupCalls.get(), "the safety net retries once, then gives up");
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-intl-tos-twice").status());
     }
 
@@ -811,5 +813,198 @@ class AgentOrchestratorFailoverFlowTest {
         verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(ZDR_BACKUP);
         verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-zdr-6").status());
+    }
+
+    // ---- 国际站：备用模型是 Kimi K3，Kimi K3 自己失败时换 DeepSeek V4 Pro ----
+    private static final String DEEPSEEK = "deepseek/deepseek-v4-pro";
+    private static final String KIMI = "moonshotai/kimi-k3";
+    private static final String GROK = "x-ai/grok-4.3";
+    private static final java.util.Map<String, String> NAMES =
+            java.util.Map.of(DEEPSEEK, "DeepSeek V4 Pro", KIMI, "Kimi K3", GROK, "Grok 4.3");
+
+    /** 国际站平台通道，换哪个模型由真的目录决定。 */
+    private void intlPlatform(String... offered) {
+        String body = "{\"data\":[" + java.util.Arrays.stream(offered).map(id -> "{\"id\":\"" + id + "\",\"name\":\"" + NAMES.get(id)
+                + "\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},\"supported_parameters\":[\"tools\"],"
+                + "\"pricing\":{\"prompt\":\"0.000002\",\"completion\":\"0.00001\"}}")
+                .collect(java.util.stream.Collectors.joining(",")) + "]}";
+        PlatformAiChannel channel = mock(PlatformAiChannel.class);
+        when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("sk-or-a", "fp-a", null));
+        PlatformModelCatalog catalog = new PlatformModelCatalog(channel,
+                (method, url, key, b) -> new com.checkba.service.account.AccountTransport.Reply(200, body), "https://openrouter.ai/api/v1");
+        when(chatModelFactory.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.intlPlatform()).thenReturn(true);
+        when(chatModelFactory.usesProviderCatalog()).thenReturn(true);
+        when(chatModelFactory.isZdrForced(any())).thenReturn(true);
+        when(chatModelFactory.effectiveModelSupportsTools(any())).thenReturn(true);
+        when(chatModelFactory.intlDefaultModel()).thenReturn(DEEPSEEK);
+        when(chatModelFactory.knownModelName(any())).thenAnswer(inv -> NAMES.get(inv.<String>getArgument(0)));
+        when(chatModelFactory.adaptPlatformRoute(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(inv -> {
+            SmartModelRouter.RouteDecision route = inv.getArgument(0);
+            return route.routed() ? catalog.adapt(route, inv.getArgument(1)) : route;
+        });
+        when(chatModelFactory.platformFailover(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean())).thenAnswer(inv ->
+                catalog.failover(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2), inv.getArgument(3)));
+    }
+
+    /** 下线（不重试，直接换模型），并数发出过几次请求。 */
+    private java.util.concurrent.atomic.AtomicInteger offline(String id) {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        when(chatModelFactory.getStreamingChatModel(id)).thenReturn(new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                requests.incrementAndGet();
+                handler.onError(new RuntimeException("status code: 404 - No endpoints found for " + id));
+            }
+
+            @Override
+            public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
+                                 StreamingResponseHandler<AiMessage> handler) {
+                generate(messages, handler);
+            }
+        });
+        return requests;
+    }
+
+    private void runModel(String model, String conversationId) {
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId(conversationId);
+        request.setMessage("整理一下这份合同");
+        request.setModel(model);
+        orchestrator.handleUserMessage(request, 7L);
+    }
+
+    private String lastBubbleEnd() {
+        return sseData.get(sseEvents.lastIndexOf("bubble_end"));
+    }
+
+    @Test
+    @DisplayName("国际站选了 DeepSeek V4 Pro 而它失败：Kimi K3 接手；提示、结束事件与落库的回答都写真正回答的模型名")
+    void intlChosenDeepSeekFailsKimiAnswersAndIsNamed() {
+        intlPlatform(DEEPSEEK, KIMI, GROK);
+        offline(DEEPSEEK);
+        when(chatModelFactory.getStreamingChatModel(KIMI)).thenReturn(new HealthyModel("好的。"));
+
+        runModel(DEEPSEEK, "conv-intl-ds");
+
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-intl-ds").status());
+        verify(chatModelFactory, never()).getStreamingChatModel(GROK);
+        assertTrue(allText().contains("模型「DeepSeek V4 Pro」") && allText().contains("备用模型「Kimi K3」"), allText());
+        assertEquals("Kimi K3", cn.hutool.json.JSONUtil.parseObj(lastBubbleEnd()).getStr("answeredModel"));
+        verify(messages, org.mockito.Mockito.atLeastOnce()).upsertAssistantMessage(any(), any(), eq("conv-intl-ds"), any(),
+                org.mockito.ArgumentMatchers.contains("好的。"), any(), any(), any(), eq("Kimi K3"));
+    }
+
+    @Test
+    @DisplayName("国际站选了 Kimi K3 而它失败：换 DeepSeek V4 Pro")
+    void intlChosenKimiFailsDeepSeekAnswers() {
+        intlPlatform(GROK, DEEPSEEK, KIMI);
+        var kimi = offline(KIMI);
+        when(chatModelFactory.getStreamingChatModel(DEEPSEEK)).thenReturn(new HealthyModel("好的。"));
+
+        runModel(KIMI, "conv-intl-kimi");
+
+        assertEquals(1, kimi.get());
+        verify(chatModelFactory, never()).getStreamingChatModel(GROK);
+        assertEquals("DeepSeek V4 Pro", cn.hutool.json.JSONUtil.parseObj(lastBubbleEnd()).getStr("answeredModel"));
+    }
+
+    @Test
+    @DisplayName("国际站选了别的模型：先 Kimi K3、再 DeepSeek V4 Pro，都失败就照常报错；每个模型只请求一次")
+    void intlBothBackupsTriedEndsWithTheNormalError() {
+        intlPlatform(DEEPSEEK, KIMI, GROK);
+        var grok = offline(GROK);
+        var kimi = offline(KIMI);
+        var deepSeek = offline(DEEPSEEK);
+
+        runModel(GROK, "conv-intl-none-left");
+
+        assertEquals(List.of(1, 1, 1), List.of(grok.get(), kimi.get(), deepSeek.get()));
+        assertTrue(allText().indexOf("备用模型「Kimi K3」") < allText().indexOf("备用模型「DeepSeek V4 Pro」"), allText());
+        assertTrue(allText().contains("备用模型「Kimi K3」"), allText());
+        assertTrue(sseEvents.contains("error"));
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-intl-none-left").status());
+    }
+
+    @Test
+    @DisplayName("国际站智能模式换了模型：按钮上的模型名跟着换（再发一次 model_routed）")
+    void intlAutoSaysWhichModelTookOver() {
+        intlPlatform(DEEPSEEK, KIMI);
+        offline(DEEPSEEK);
+        when(chatModelFactory.getStreamingChatModel(KIMI)).thenReturn(new HealthyModel("好的。"));
+
+        runModel("auto", "conv-intl-auto");
+
+        var routed = cn.hutool.json.JSONUtil.parseObj(sseData.get(sseEvents.lastIndexOf("model_routed")));
+        assertEquals(KIMI, routed.getStr("effectiveModel"));
+        assertEquals("Kimi K3", routed.getStr("effectiveModelName"));
+    }
+
+    @Test
+    @DisplayName("没有换过模型：结束事件不带 answeredModel")
+    void anAnswerWithoutASwitchNamesNoModel() {
+        intlPlatform(DEEPSEEK, KIMI);
+        when(chatModelFactory.getStreamingChatModel(DEEPSEEK)).thenReturn(new HealthyModel("好的。"));
+        runModel(DEEPSEEK, "conv-intl-plain");
+        assertFalse(lastBubbleEnd().contains("answeredModel"), lastBubbleEnd());
+    }
+
+    @Test
+    @DisplayName("一轮里先后用了两个模型：用量各记各的模型，费用各按各的单价")
+    void aTurnWithBothModelsIsRecordedAndPricedPerModel() {
+        intlPlatform(DEEPSEEK, KIMI);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(chatModelFactory.getStreamingChatModel(DEEPSEEK)).thenReturn(new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                // 第一步完成（未闭合的标签让编排器再走一步），第二步失败
+                if (calls.incrementAndGet() == 1) handler.onComplete(Response.from(AiMessage.from("<final>"),
+                        new dev.langchain4j.model.output.TokenUsage(1013, 107)));
+                else handler.onError(new RuntimeException("status code: 404 - No endpoints found for " + DEEPSEEK));
+            }
+
+            @Override
+            public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
+                                 StreamingResponseHandler<AiMessage> handler) {
+                generate(messages, handler);
+            }
+        });
+        when(chatModelFactory.getStreamingChatModel(KIMI)).thenReturn(new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                handler.onNext("好的。");
+                handler.onComplete(Response.from(AiMessage.from("好的。"), new dev.langchain4j.model.output.TokenUsage(2017, 53)));
+            }
+
+            @Override
+            public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
+                                 StreamingResponseHandler<AiMessage> handler) {
+                generate(messages, handler);
+            }
+        });
+
+        runModel(DEEPSEEK, "conv-intl-both");
+
+        var saved = org.mockito.ArgumentCaptor.forClass(com.checkba.model.entity.TokenUsage.class);
+        verify(usageRows, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertEquals(List.of(DEEPSEEK, KIMI), saved.getAllValues().stream().map(u -> u.getModel()).toList());
+        assertEquals(List.of(1120, 2070), saved.getAllValues().stream().map(u -> u.getTotalTokens()).toList());
+
+        ModelPriceDisplayService prices = mock(ModelPriceDisplayService.class);
+        when(prices.currentRate()).thenReturn(new ModelPriceDisplayService.ChargedRate("USD", 1, 1.2, "reported", "default", null));
+        PlatformModelCatalog list = mock(PlatformModelCatalog.class);
+        when(list.international()).thenReturn(true);
+        RecentUsageService recent = new RecentUsageService(mock(com.checkba.repository.PlatformTurnChargeRepository.class),
+                mock(TurnCostService.class), prices, list, mock(com.checkba.service.account.AccountService.class));
+        try {
+            java.util.Map<String, Long> charged = new java.util.HashMap<>();
+            // 没有轮次标记（测试里没有安装标识）：每次调用一行
+            for (var line : recent.lines(7L, saved.getAllValues(), 50, java.time.Duration.ofSeconds(5))) charged.put(line.model(), line.micros());
+            // (1013 × 1.91 + 107 × 3.83) × 1.2 与 (2017 × 3.3 + 53 × 16.5) × 1.2，向上取整
+            assertEquals(java.util.Map.of(DEEPSEEK, 2814L, KIMI, 9037L), charged);
+        } finally {
+            recent.shutdown();
+        }
     }
 }

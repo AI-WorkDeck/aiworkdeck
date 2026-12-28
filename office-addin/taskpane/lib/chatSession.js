@@ -1065,7 +1065,7 @@ function toLocalMessage(row) {
   p.flush()
   text = text.replace(/\s+$/, '')
   // amountNote（dev-board#2810）：只给人看的金额提醒，不进 text，插入文档时不会带上
-  return reactive({ role: 'assistant', text, thinking, streaming: false, error: '', tools: [], question, artifact, amountNote: (row && row.amountNote) || '' })
+  return reactive({ role: 'assistant', text, thinking, streaming: false, error: '', tools: [], question, artifact, amountNote: (row && row.amountNote) || '', answeredModel: (row && row.answeredModel) || '' })
 }
 
 /**
@@ -1412,7 +1412,10 @@ function handleEvent(evt, dataStr) {
       const d = JSON.parse(dataStr)
       status = String(d.status || '')
       reason = String(d.reason || '')
-      if (currentAssistant) currentAssistant.amountNote = d.amountNote || ''
+      if (currentAssistant) {
+        currentAssistant.amountNote = d.amountNote || ''
+        currentAssistant.answeredModel = d.answeredModel || ''
+      }
     } catch (e) { /* 无 status 按普通收尾 */ }
     const lower = status.toLowerCase()
     // 后端的 bubble_end 有五种 status：finished / paused(max_depth|max_tokens|no_progress|user_pause) /

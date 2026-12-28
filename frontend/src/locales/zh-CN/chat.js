@@ -639,6 +639,7 @@ export default {
   modelConsentOnce: '只问这一次，可在“设置 → 隐私与数据”中撤回。',
   modelConsentSwitched: '已改用 {name}，内容留在中国内地。',
   autoModelRoutedLabel: '智能 · {name}',
+  answeredByModel: '由 {name} 回答',
   crossProjectAttached: '已引用跨项目文件：{name}',
   // Harness² 自愈、核验与自进化（dev-board#1481）
   harnessAdaptationBadgeInvariant: 'Harness 自愈 · 工具与不变式',

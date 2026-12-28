@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "只問這一次，可在「設定 → 隱私與資料」中撤回。",
   "modelConsentSwitched": "已改用 {name}，內容留在中國內地。",
   "autoModelRoutedLabel": "智慧 · {name}",
+  "answeredByModel": "由 {name} 回答",
   "crossProjectAttached": "已引用跨專案檔案：{name}",
   "harnessAdaptationBadgeInvariant": "Harness 自愈 · 工具與不變式",
   "harnessAdaptationBadgeDomain": "Harness 自愈 · 領域工作流",

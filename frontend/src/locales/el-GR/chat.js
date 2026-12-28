@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Ερωτάται μόνο μία φορά. Ανάκληση στις «Ρυθμίσεις → Απόρρητο και δεδομένα».",
   "modelConsentSwitched": "Έγινε αλλαγή σε {name}. Το περιεχόμενο μένει στην ηπειρωτική Κίνα.",
   "autoModelRoutedLabel": "Αυτόματο · {name}",
+  "answeredByModel": "Απάντησε το {name}",
   "crossProjectAttached": "Επισυνάφθηκε αρχείο άλλου έργου: {name}",
   "harnessAdaptationBadgeInvariant": "Αυτοίαση Harness · Αμετάβλητο",
   "harnessAdaptationBadgeDomain": "Αυτοίαση Harness · Τομέας",

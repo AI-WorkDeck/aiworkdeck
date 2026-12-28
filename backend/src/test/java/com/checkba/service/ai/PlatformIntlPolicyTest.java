@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
 /**
  * International platform channel: our OpenRouter account is restricted to open-weight models (closed-weight models are refused with 403 "violation of
  * provider Terms Of Service"). Policy: hide those families, default DeepSeek V4 Pro, higher
- * tier Kimi K3, Grok 4.3 when neither is offered; every request carries zdr, data_collection=deny, a per-model
+ * tier and backup Kimi K3, DeepSeek V4 Pro where Kimi K3 fails or is missing; every request carries zdr, data_collection=deny, a per-model
  * allow-list and the mainland-China never-use list. cn (Bailian) unchanged.
  */
 class PlatformIntlPolicyTest {
@@ -86,14 +86,14 @@ class PlatformIntlPolicyTest {
     }
 
     @Test
-    @DisplayName("官网下发的默认是被屏蔽的模型时也不用它；V4 Pro 不在目录里就用 Grok 4.3")
-    void blockedServerDefaultIsIgnoredAndGrokCoversAMissingV4Pro() throws Exception {
+    @DisplayName("官网下发的默认是被屏蔽的模型时也不用它；V4 Pro 不在目录里就用备用模型 Kimi K3")
+    void blockedServerDefaultIsIgnoredAndTheBackupCoversAMissingV4Pro() throws Exception {
         PlatformModelCatalog catalog = catalogServing(FULL);
         assertEquals("deepseek/deepseek-v4-pro",
                 catalog.parse(FULL, false, "anthropic/claude-sonnet-5.5").defaultModel());
         String noV4Pro = listing(row("anthropic/claude-sonnet-5.5", true), row("x-ai/grok-4.3", true),
-                row("deepseek/deepseek-v4-flash", false));
-        assertEquals("x-ai/grok-4.3", catalog.parse(noV4Pro, false, null).defaultModel());
+                row("deepseek/deepseek-v4-flash", false), row("moonshotai/kimi-k3", true));
+        assertEquals("moonshotai/kimi-k3", catalog.parse(noV4Pro, false, null).defaultModel());
     }
 
     @Test
@@ -119,18 +119,43 @@ class PlatformIntlPolicyTest {
         assertEquals("moonshotai/kimi-k3", catalog.adapt(deep, false).effectiveModelId());
         assertEquals("moonshotai/kimi-k3", catalog.adapt(balanced, true).effectiveModelId(), "V4 Pro 不能看图");
 
-        PlatformModelCatalog noKimi = catalogServing(listing(row("deepseek/deepseek-v4-pro", false), row("x-ai/grok-4.3", true)));
-        assertEquals("x-ai/grok-4.3", noKimi.adapt(deep, false).effectiveModelId(), "没有合规主机的高档模型改用 Grok 4.3");
+        PlatformModelCatalog noKimi = catalogServing(listing(row("x-ai/grok-4.3", true), row("deepseek/deepseek-v4-pro", false)));
+        assertEquals("deepseek/deepseek-v4-pro", noKimi.adapt(deep, false).effectiveModelId(), "Kimi K3 不在目录里：改用 V4 Pro，不是 Grok 4.3");
     }
 
     @Test
-    @DisplayName("intl 故障转移不落到 qwen（只有阿里主机）：换到 V4 Pro，再不行 Grok 4.3")
+    @DisplayName("Auto 带图而 Kimi K3 不在目录里：不用看不了图的 V4 Pro，也不用没有可用主机的模型")
+    void adaptWithPicturesAndNoKimiTakesAModelThatCanReadThem() {
+        var balanced = new SmartModelRouter.RouteDecision("auto", "moonshotai/kimi-k3", "Kimi",
+                SmartModelRouter.Tier.BALANCED, "medium", true);
+        PlatformModelCatalog noKimi = catalogServing(listing(row("deepseek/deepseek-v4-pro", false),
+                row("qwen/qwen3.7-flash", true), row("x-ai/grok-4.3", true)));
+        assertEquals("x-ai/grok-4.3", noKimi.adapt(balanced, true).effectiveModelId());
+    }
+
+    @Test
+    @DisplayName("intl 故障转移不落到 qwen（只有阿里主机）：换到 Kimi K3；Kimi K3 失败、试过或不在目录里才是 V4 Pro")
     void intlFailoverUsesIntlChain() {
         PlatformModelCatalog catalog = catalogServing(FULL);
         List<String> configured = List.of("deepseek/deepseek-v4-flash", "qwen/qwen3.7-flash");
         assertEquals("deepseek/deepseek-v4-pro", catalog.failover(configured, "moonshotai/kimi-k3", Set.of(), false));
-        assertEquals("x-ai/grok-4.3", catalog.failover(configured, "deepseek/deepseek-v4-pro",
+        assertEquals("moonshotai/kimi-k3", catalog.failover(configured, "deepseek/deepseek-v4-pro",
                 Set.of("deepseek/deepseek-v4-pro"), false));
+        assertEquals("moonshotai/kimi-k3", catalog.failover(configured, "x-ai/grok-4.3", Set.of("x-ai/grok-4.3"), false));
+        assertEquals("deepseek/deepseek-v4-pro", catalog.failover(configured, "x-ai/grok-4.3",
+                Set.of("x-ai/grok-4.3", "moonshotai/kimi-k3"), false), "Kimi K3 was tried");
+        PlatformModelCatalog noKimi = catalogServing(listing(row("x-ai/grok-4.3", true), row("deepseek/deepseek-v4-pro", false)));
+        assertEquals("deepseek/deepseek-v4-pro", noKimi.failover(configured, "z-ai/glm-5.2", Set.of("z-ai/glm-5.2"), false));
+    }
+
+    @Test
+    @DisplayName("intl 故障转移：两个备用都试过就没有第三个；带图时不落到看不了图的 V4 Pro")
+    void intlFailoverHasNoThirdModelAndKeepsPicturesReadable() {
+        PlatformModelCatalog catalog = catalogServing(FULL);
+        assertNull(catalog.failover(List.of(), "moonshotai/kimi-k3",
+                Set.of("deepseek/deepseek-v4-pro", "moonshotai/kimi-k3"), false));
+        assertEquals("moonshotai/kimi-k3", catalog.failover(List.of(), "x-ai/grok-4.3", Set.of("x-ai/grok-4.3"), true));
+        assertNull(catalog.failover(List.of(), "moonshotai/kimi-k3", Set.of("moonshotai/kimi-k3"), true));
     }
 
     // ---------------- factory: provider preferences and helpers ----------------
