@@ -1,0 +1,582 @@
+SPDX-License-Identifier: MPL-2.0
+Derived from LibreOffice; upstream source license headers remain unchanged.
+
+From: Mike Kaganski <mike.kaganski@collabora.com>
+Subject: [BACKPORT] PPTX master/layout ownership follow-ups
+
+After 0001-0003; native candidate-ppt4 verified; browser validation pending.
+Upstream: b931a886ee4d8d7de87b51b462e9a4ec454bd985,
+2391b3dec013bb48454a7c043cd86d7f97241fd6,
+9b3b1373b283f5ef55719bcca0cfc9070e07cd79,
+95cbf113ed6ea02b8ef6d1f378e210428b3eca7d,
+b51d976d0ae4a37be3808a1c9e595572076d4322,
+f56b27b9a00786241e65662701dcb6b2dae43a31.
+Pinned exporter has no Picture placeholder enum/branch or canvas master index;
+those newer-only paths are omitted. Subtitle dispatch resides in WriteUnknownShape
+at this pin. Original upstream shape-equivalence comparisons are retained.
+
+diff --git a/sd/source/filter/eppt/pptx-epptooxml.cxx b/sd/source/filter/eppt/pptx-epptooxml.cxx
+--- a/sd/source/filter/eppt/pptx-epptooxml.cxx
++++ b/sd/source/filter/eppt/pptx-epptooxml.cxx
+@@ -24,6 +24,10 @@
+ #include <oox/token/relationship.hxx>
+ #include <oox/ole/vbaproject.hxx>
+ #include "epptooxml.hxx"
++#include <cstdlib>
++#include <algorithm>
++#include <editeng/outlobj.hxx>
++#include <editeng/editobj.hxx>
+ #include <oox/export/shapes.hxx>
+ #include <svx/svdlayer.hxx>
+ #include <unokywds.hxx>
+@@ -68,12 +72,18 @@
+ 
+ #include <i18nlangtag/languagetag.hxx>
+ #include <svx/sdrmasterpagedescriptor.hxx>
++#include <svx/sdtfsitm.hxx>
++#include <svx/svdograf.hxx>
++#include <svx/svdopath.hxx>
++#include <svx/svdotext.hxx>
+ #include <svx/svdpage.hxx>
++#include <svx/sdr/properties/properties.hxx>
+ #include <svx/unoapi.hxx>
+ #include <svx/svdogrp.hxx>
+ #include <svx/ColorSets.hxx>
+ #include <sdmod.hxx>
+ #include <sdpage.hxx>
++#include <drawdoc.hxx>
+ 
+ #include <vcl/svapp.hxx>
+ #include <vcl/settings.hxx>
+@@ -128,10 +138,13 @@
+     PowerPointExport&   mrExport;
+     PageType            mePageType;
+     bool                mbMaster;
++    /// True while writing a slideMaster part; a slideLayout part also uses PageType::MASTER.
++    bool                mbSlideMasterPart = false;
+ public:
+     PowerPointShapeExport(FSHelperPtr pFS, ShapeHashMap* pShapeMap, PowerPointExport* pFB);
+     void                SetMaster(bool bMaster);
+     void                SetPageType(PageType ePageType);
++    void                SetSlideMasterPart(bool bSlideMasterPart) { mbSlideMasterPart = bSlideMasterPart; }
+     ShapeExport&        WriteNonVisualProperties(const Reference< XShape >& xShape) override;
+     ShapeExport&        WriteTextShape(const Reference< XShape >& xShape) override;
+     ShapeExport&        WriteUnknownShape(const Reference< XShape >& xShape) override;
+@@ -158,6 +171,192 @@
+                              sax_fastparser::UseIf(sSoundName, !sSoundName.isEmpty()));
+         pFS->endElement(FSNS(XML_p, XML_stSnd));
+         pFS->endElement(FSNS(XML_p, XML_sndAc));
++}
++
++namespace
++{
++// The nth shape of a page, if it and all below it are non-placeholders. A placeholder stops the
++// count, because master shapes paint below layout shapes and it stays on the layout.
++// IsPresObj is wider than the write side's mbPresObj, so the run can only stop earlier.
++const SdrObject* getLeadingShape(SdPage& rPage, size_t nIndex)
++{
++    if (nIndex >= rPage.GetObjCount())
++        return nullptr;
++    for (size_t nObj = 0; nObj <= nIndex; ++nObj)
++    {
++        SdrObject* pObj = rPage.GetObj(nObj);
++        if (!pObj || rPage.IsPresObj(pObj))
++            return nullptr;
++    }
++    return rPage.GetObj(nIndex);
++}
++
++// The same place, within the slack that a page's own text layout can move a frame by
++bool isSameRect(const tools::Rectangle& rRect, const tools::Rectangle& rOther)
++{
++    constexpr tools::Long nSlack = 10; // 10/100 mm
++    return std::abs(rRect.Left() - rOther.Left()) <= nSlack
++           && std::abs(rRect.Top() - rOther.Top()) <= nSlack
++           && std::abs(rRect.Right() - rOther.Right()) <= nSlack
++           && std::abs(rRect.Bottom() - rOther.Bottom()) <= nSlack;
++}
++
++// Whether these are the same shape as far as a slide shows. Two copies have in common what the
++// document set for them; each page also carries values it recalculated for itself, which is why
++// SdrObject::Equals is no use here - it reads the cached m_nOrdNum and mnNavigationPosition - and
++// why the geometry gets a slack. What the export writes from outside the item set is compared
++// below, one kind at a time; a kind that cannot be compared in full is never the same.
++bool isSameShape(const SdrObject& rShape, const SdrObject& rOther)
++{
++    if (rShape.GetObjInventor() != rOther.GetObjInventor()
++        || rShape.GetObjIdentifier() != rOther.GetObjIdentifier()
++        || rShape.GetRotateAngle() != rOther.GetRotateAngle()
++        || rShape.GetShearAngle() != rOther.GetShearAngle()
++        || rShape.GetLayer() != rOther.GetLayer() || rShape.IsVisible() != rOther.IsVisible()
++        || rShape.IsPrintable() != rOther.IsPrintable() || rShape.GetName() != rOther.GetName()
++        || rShape.GetTitle() != rOther.GetTitle()
++        || rShape.GetDescription() != rOther.GetDescription())
++        return false;
++
++    // Both rectangles: getPosition and getSize use the logic rect for most kinds and the snap
++    // rect for a group or a path, and rotation makes the two differ.
++    if (!isSameRect(rShape.GetSnapRect(), rOther.GetSnapRect())
++        || !isSameRect(rShape.GetLogicRect(), rOther.GetLogicRect()))
++        return false;
++
++    // Not items: the style sheet, which the item comparison below does not resolve through, and
++    // the decorative flag, written as an extLst
++    if (rShape.GetStyleSheet() != rOther.GetStyleSheet()
++        || rShape.IsDecorative() != rOther.IsDecorative())
++        return false;
++
++    // Also not an item: the grab bag holds the effect list, p:style, 3D and theme colours
++    uno::Any aGrabBag;
++    uno::Any aOtherGrabBag;
++    rShape.GetGrabBagItem(aGrabBag);
++    rOther.GetGrabBagItem(aOtherGrabBag);
++    if (aGrabBag != aOtherGrabBag)
++        return false;
++
++    // A click action or bookmark lives in the shape's user data, so refuse a shape that has one
++    if (SdDrawDocument::GetShapeUserData(const_cast<SdrObject&>(rShape))
++        || SdDrawDocument::GetShapeUserData(const_cast<SdrObject&>(rOther)))
++        return false;
++
++    const OutlinerParaObject* pText = rShape.GetOutlinerParaObject();
++    const OutlinerParaObject* pOtherText = rOther.GetOutlinerParaObject();
++    if (bool(pText) != bool(pOtherText))
++        return false;
++    // operator==, not EditTextObject::Equals: it also compares the outline depth, exported as
++    // a:pPr/@lvl.
++    if (pText && *pText != *pOtherText)
++        return false;
++
++    switch (rShape.GetObjIdentifier())
++    {
++        case SdrObjKind::Group:
++        {
++            // GetObjectItemSet() can't be used with groups, so compare the members instead
++            // A diagram group exports as a graphicFrame with parts of its own, none compared here
++            if (rShape.getDiagramHelper() || rOther.getDiagramHelper())
++                return false;
++            const SdrObjList* pMembers = rShape.GetSubList();
++            const SdrObjList* pOtherMembers = rOther.GetSubList();
++            if (!pMembers || !pOtherMembers
++                || pMembers->GetObjCount() != pOtherMembers->GetObjCount())
++                return false;
++            for (size_t nObj = 0; nObj < pMembers->GetObjCount(); ++nObj)
++            {
++                const SdrObject* pMember = pMembers->GetObj(nObj);
++                const SdrObject* pOtherMember = pOtherMembers->GetObj(nObj);
++                if (!pMember || !pOtherMember || !isSameShape(*pMember, *pOtherMember))
++                    return false;
++            }
++            return true;
++        }
++        case SdrObjKind::Graphic:
++        {
++            // The graphic and the mirror flag are not items. Compare by checksum, not by
++            // Graphic::operator==, which uses whatever is decoded at the time; the checksum reads
++            // the imported bytes, and 0 means there was nothing to read.
++            const auto* pGraphic = dynamic_cast<const SdrGrafObj*>(&rShape);
++            const auto* pOtherGraphic = dynamic_cast<const SdrGrafObj*>(&rOther);
++            if (!pGraphic || !pOtherGraphic
++                || pGraphic->IsMirrored() != pOtherGraphic->IsMirrored())
++                return false;
++            const auto nChecksum = pGraphic->GetGraphicObject().GetGraphic().GetChecksum();
++            if (nChecksum == 0
++                || nChecksum != pOtherGraphic->GetGraphicObject().GetGraphic().GetChecksum())
++                return false;
++            break;
++        }
++        case SdrObjKind::Line:
++        case SdrObjKind::Polygon:
++        case SdrObjKind::PolyLine:
++        case SdrObjKind::PathLine:
++        case SdrObjKind::PathFill:
++        case SdrObjKind::FreehandLine:
++        case SdrObjKind::FreehandFill:
++        case SdrObjKind::PathPoly:
++        case SdrObjKind::PathPolyLine:
++        {
++            // The polygon is not an item
++            const auto* pPath = dynamic_cast<const SdrPathObj*>(&rShape);
++            const auto* pOtherPath = dynamic_cast<const SdrPathObj*>(&rOther);
++            if (!pPath || !pOtherPath || pPath->GetPathPoly() != pOtherPath->GetPathPoly())
++                return false;
++            break;
++        }
++        case SdrObjKind::Rectangle:
++        case SdrObjKind::CircleOrEllipse:
++        case SdrObjKind::CircleSection:
++        case SdrObjKind::CircleArc:
++        case SdrObjKind::CircleCut:
++        case SdrObjKind::Text:
++        case SdrObjKind::TitleText:
++        case SdrObjKind::OutlineText:
++        case SdrObjKind::CustomShape:
++            break; // the attributes and the text are all of it
++        default:
++            // A table, OLE frame, media object, connector, callout or 3D scene: not compared
++            // here, so it stays on its layout
++            return false;
++    }
++
++    if (!rShape.GetProperties().GetObjectItemSet().Equals(rOther.GetProperties().GetObjectItemSet(),
++                                                          false))
++        return false;
++
++    // Autofit sets the font and spacing scale at layout time and the export writes them. Last,
++    // because reading a scale lays the text out, and the item sets already agree by here.
++    if (rShape.GetMergedItem(SDRATTR_TEXT_FITTOSIZE).GetValue()
++        != drawing::TextFitToSizeType_AUTOFIT)
++        return true;
++    const SdrTextObj* pTextShape = DynCastSdrTextObj(&rShape);
++    const SdrTextObj* pOtherTextShape = DynCastSdrTextObj(&rOther);
++    return !pTextShape || !pOtherTextShape
++           || (pTextShape->GetFontScale() == pOtherTextShape->GetFontScale()
++               && pTextShape->GetSpacingScale() == pOtherTextShape->GetSpacingScale());
++}
++
++}
++
++// A slide master takes only these; PowerPoint refuses to open a file whose master carries any
++// other placeholder type, content ones like pic included.
++bool isPlaceholderAllowedOnSlideMaster(PlaceholderType ePlaceholder)
++{
++    switch (ePlaceholder)
++    {
++        case Title:
++        case Outliner:
++        case Notes:
++        case DateAndTime:
++        case Footer:
++        case SlideNumber:
++            return true;
++        default:
++            return false;
++    }
+ }
+ 
+ const char* getPlaceholderTypeName(PlaceholderType ePlaceholder)
+@@ -338,11 +537,8 @@
+     }
+     else if (sShapeType == "com.sun.star.presentation.SubtitleShape")
+     {
+-        if(mePageType != MASTER)
+-        {
+-            if (!WritePlaceholder(xShape, Subtitle, mbMaster))
+-                ShapeExport::WriteTextShape(xShape);
+-        }
++        if (!WritePlaceholder(xShape, Subtitle, mbMaster))
++            ShapeExport::WriteTextShape(xShape);
+     }
+     else
+         SAL_WARN("sd.eppt", "unknown shape not handled: " << sShapeType.toUtf8());
+@@ -1568,6 +1764,52 @@
+     return maEquivalentMasters[nMasterPage];
+ }
+ 
++size_t PowerPointExport::GetMasterOwnShapeCount(sal_uInt32 nMasterPage)
++{
++    const sal_uInt32 nGroup = GetEquivalentMasterPage(nMasterPage);
++    if (const auto aIter = maMasterOwnShapeCounts.find(nGroup);
++        aIter != maMasterOwnShapeCounts.end())
++        return aIter->second;
++
++    std::vector<SdPage*> aPages;
++    if (nGroup != SAL_MAX_UINT32)
++    {
++        // The representative is the lowest index of its group, and the page the master part
++        // writes, so every other page is compared against it
++        for (sal_uInt32 i = 0; i < mnMasterPages; ++i)
++        {
++            if (maEquivalentMasters[i] == nGroup && maMastersLayouts[i].first)
++                aPages.push_back(static_cast<SdPage*>(maMastersLayouts[i].first));
++        }
++        assert(!aPages.empty() && aPages.front() == maMastersLayouts[nGroup].first);
++    }
++    if (aPages.empty())
++    {
++        maMasterOwnShapeCounts.emplace(nGroup, 0);
++        return 0;
++    }
++
++    // Each page draws the master's shapes first and its own after, so the leading run they all
++    // share is the master's. Stopping at the first difference keeps the z-order, since a shape can
++    // only move to the master along with everything below it.
++    size_t nOwn = 0;
++    for (;;)
++    {
++        const SdrObject* pShape = getLeadingShape(*aPages.front(), nOwn);
++        if (!pShape)
++            break;
++        if (!std::all_of(aPages.begin() + 1, aPages.end(), [pShape, nOwn](SdPage* pPage) {
++                const SdrObject* pOther = getLeadingShape(*pPage, nOwn);
++                return pOther && isSameShape(*pShape, *pOther);
++            }))
++            break;
++        ++nOwn;
++    }
++
++    maMasterOwnShapeCounts.emplace(nGroup, nOwn);
++    return nOwn;
++}
++
+ void PowerPointExport::ImplWriteSlideMaster(sal_uInt32 nPageNum, Reference< XPropertySet > const& aXBackgroundPropSet)
+ {
+     SAL_INFO("sd.eppt", "write master slide: " << nPageNum << "\n--------------");
+@@ -1634,19 +1876,12 @@
+ 
+     pFS->startElementNS(XML_p, XML_cSld);
+ 
+-    if (GetEquivalentMasterPage(nPageNum) != nPageNum)
+-    {
+-        if (aXBackgroundPropSet)
+-            ImplWriteBackground(pFS, aXBackgroundPropSet);
+-        WriteShapeTree(pFS, MASTER, true);
+-    }
+-    else
+-    {
+-        // Minimal shape tree, the actual one will be written in the layout file.
+-        pFS->startElementNS(XML_p, XML_spTree);
+-        pFS->write(MAIN_GROUP);
+-        pFS->endElementNS(XML_p, XML_spTree);
+-    }
++    // The master carries its own placeholders even where the layouts repeat them, as PowerPoint
++    // authors it: an empty master has nothing to inherit from, and no date, footer or slide number
++    // placeholder to set that state on.
++    if (aXBackgroundPropSet)
++        ImplWriteBackground(pFS, aXBackgroundPropSet);
++    WriteShapeTree(pFS, MASTER, true, /*bSlideMasterPart=*/true, nPageNum);
+ 
+     pFS->endElementNS(XML_p, XML_cSld);
+ 
+@@ -1707,10 +1942,17 @@
+ 
+     for (auto nLayout : aLayouts)
+     {
++        // GetEquivalentMasterPage says SAL_MAX_UINT32 for a master with no equivalent, its own
++        // index for the one representing a group, and a lower index for a duplicate - and a
++        // duplicate has returned above. So a master of its own gets the layout its autolayout
++        // describes, while one standing for a group hands each layout the pages' own content.
+         if (GetEquivalentMasterPage(nPageNum) == nPageNum)
+             ImplWritePPTXLayoutWithContent(nLayout, nPageNum, aSlideName, aXBackgroundPropSet);
+         else
++        {
++            assert(GetEquivalentMasterPage(nPageNum) == SAL_MAX_UINT32);
+             ImplWritePPTXLayout(nLayout, nPageNum, aSlideName);
++        }
+         AddLayoutIdAndRelation(pFS, GetLayoutFileId(nLayout, nPageNum));
+     }
+ 
+@@ -1846,10 +2088,13 @@
+         "ppt/slideLayouts/slideLayout" + OUString::number(nLayoutFileId) + ".xml",
+         "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml");
+ 
+-    // add implicit relation of slide layout to slide master
++    // A master with no equivalent is its own; SAL_MAX_UINT32 is not a file index.
++    const sal_uInt32 nEquivalentMaster = GetEquivalentMasterPage(nMasterNum);
++    const sal_uInt32 nMasterFileNum
++        = nEquivalentMaster == SAL_MAX_UINT32 ? nMasterNum : nEquivalentMaster;
+     addRelation(pFS->getOutputStream(), oox::getRelationship(Relationship::SLIDEMASTER),
+                 Concat2View("../slideMasters/slideMaster"
+-                            + OUString::number(GetEquivalentMasterPage(nMasterNum) + 1) + ".xml"));
++                            + OUString::number(nMasterFileNum + 1) + ".xml"));
+ 
+     pFS->startElementNS(XML_p, XML_sldLayout, PNMSS, XML_type, aLayoutInfo[nOffset].sType,
+                         XML_preserve, "1");
+@@ -1866,7 +2111,7 @@
+     if (aXBackgroundPropSet)
+         ImplWriteBackground(pFS, aXBackgroundPropSet);
+ 
+-    WriteShapeTree(pFS, MASTER, true);
++    WriteShapeTree(pFS, MASTER, true, /*bSlideMasterPart=*/false, nMasterNum);
+ 
+     pFS->endElementNS(XML_p, XML_cSld);
+ 
+@@ -1875,12 +2120,26 @@
+     pFS->endDocument();
+ }
+ 
+-void PowerPointExport::WriteShapeTree(const FSHelperPtr& pFS, PageType ePageType, bool bMaster)
++void PowerPointExport::WriteShapeTree(const FSHelperPtr& pFS, PageType ePageType, bool bMaster,
++                                     bool bSlideMasterPart, sal_uInt32 nMasterNum)
+ {
+     PowerPointShapeExport aDML(pFS, &maShapeMap, this);
+     aDML.SetMaster(bMaster);
+     aDML.SetPageType(ePageType);
++    aDML.SetSlideMasterPart(bSlideMasterPart);
+     aDML.SetBackgroundDark(mbIsBackgroundDark);
++
++    // A master standing for a group writes its placeholders and the shapes the group shares. A
++    // placeholder reaches a slide only through a layout that references it, while a drawn shape
++    // paints below every slide of this master - so a shape one layout drew does not belong there.
++    // A master of its own has no layout to leave anything to.
++    const bool bMasterOfGroup
++        = bSlideMasterPart && GetEquivalentMasterPage(nMasterNum) == nMasterNum;
++    // The layouts of such a group leave those shapes to the master
++    const bool bLayoutOfGroup = !bSlideMasterPart && ePageType == MASTER;
++    assert(!bLayoutOfGroup || GetEquivalentMasterPage(nMasterNum) != SAL_MAX_UINT32);
++    const size_t nMasterOwn
++        = bMasterOfGroup || bLayoutOfGroup ? GetMasterOwnShapeCount(nMasterNum) : 0;
+ 
+     pFS->startElementNS(XML_p, XML_spTree);
+     pFS->write(MAIN_GROUP);
+@@ -1899,6 +2158,16 @@
+         if (GetShapeByIndex(GetCurrentGroupIndex(), true))
+         {
+             SAL_INFO("sd.eppt", "mType: " << mType);
++            // The run leads the page, so the page index tells the master's shapes from a
++            // layout's own. The index is the page's because this loop never enters a group.
++            assert(GetCurrentGroupLevel() == 0);
++            const bool bOwn = GetCurrentGroupIndex() < nMasterOwn;
++            assert(!bOwn || !mbPresObj);
++            if (bMasterOfGroup && !bOwn && !mbPresObj)
++                continue; // one layout's own shape, which that layout writes
++            if (bLayoutOfGroup && bOwn)
++                continue; // the master draws it for every layout of the group
++
+             const SdrObjGroup* pDiagramCandidate(dynamic_cast<const SdrObjGroup*>(SdrObject::getSdrObjectFromXShape(mXShape)));
+             const bool bIsDiagram(nullptr != pDiagramCandidate && pDiagramCandidate->isDiagram());
+ 
+@@ -1911,6 +2180,8 @@
+ 
+     if ( ePageType == NORMAL || ePageType == LAYOUT )
+         WritePlaceholderReferenceShapes(aDML, ePageType);
++    if (bSlideMasterPart)
++        WriteMasterOwnPlaceholders(aDML, nMasterNum);
+     pFS->endElementNS(XML_p, XML_spTree);
+ }
+ 
+@@ -1932,6 +2203,9 @@
+         Reference<XPropertySet> xShapeProps(xShape, UNO_QUERY);
+         if (xShapeProps->getPropertyValue("IsPresentationObject").get<bool>())
+         {
++            // The layouts write these shapes; a type the master cannot carry belongs there.
++            if (mbSlideMasterPart && !isPlaceholderAllowedOnSlideMaster(ePlaceholder))
++                return true;
+             WritePlaceholderShape(xShape, ePlaceholder);
+ 
+             return true;
+@@ -1981,12 +2255,14 @@
+             bUseCustomPrompt = true;
+     }
+ 
++    // Leave the shape without a placeholder reference where the master would not take one, rather
++    // than writing a type that makes the whole file unopenable.
+     if (bUsePlaceholderIndex)
+     {
+         mpFS->singleElementNS(
+             XML_p, XML_ph, XML_type, pType, XML_idx,
+             OString::number(
+-                static_cast<PowerPointExport*>(GetFB())->CreateNewPlaceholderIndex(xShape)),
++                static_cast<PowerPointExport*>(GetFB())->GetOrCreatePlaceholderIndex(xShape)),
+                     XML_hasCustomPrompt, sax_fastparser::UseIf("1", bUseCustomPrompt));
+     }
+     else
+@@ -2482,10 +2758,49 @@
+     }
+ }
+ 
+-sal_Int32 PowerPointExport::CreateNewPlaceholderIndex(const css::uno::Reference<XShape> &rXShape)
+-{
+-    maPlaceholderShapeToIndexMap.insert({rXShape, mnPlaceholderIndexMax});
+-    return mnPlaceholderIndexMax++;
++void PowerPointExport::WriteMasterOwnPlaceholders(PowerPointShapeExport& rDML,
++                                                  sal_uInt32 nMasterNum)
++{
++    SdPage* pPage = SdPage::getImplementation(mXDrawPage);
++    if (!pPage)
++        return;
++
++    for (const auto& [ePlaceholder, ePresObjKind] :
++         { std::pair(Title, PresObjKind::Title), std::pair(Outliner, PresObjKind::Outline) })
++    {
++        assert(isPlaceholderAllowedOnSlideMaster(ePlaceholder));
++        if (pPage->GetPresObj(ePresObjKind))
++            continue; // the shape tree has written the page's own
++
++        // The pages standing for one slide master are its layouts, and a layout placeholder was
++        // imported with the geometry and the formatting it inherits from the master, so the first
++        // of them to carry this type carries the master's prototype of it. A layout that states
++        // its own geometry gives that instead - the closest thing left to ask.
++        for (sal_uInt32 i = 0; i < mnMasterPages; ++i)
++        {
++            if (i != nMasterNum && maEquivalentMasters[i] != nMasterNum)
++                continue;
++
++            SdPage* pOther = dynamic_cast<SdPage*>(maMastersLayouts[i].first);
++            SdrObject* pObj = pOther ? pOther->GetPresObj(ePresObjKind) : nullptr;
++            if (!pObj)
++                continue;
++
++            rDML.WritePlaceholderShape(GetXShapeForSdrObject(pObj), ePlaceholder);
++            break;
++        }
++    }
++}
++
++sal_Int32 PowerPointExport::GetOrCreatePlaceholderIndex(const css::uno::Reference<XShape> &rXShape)
++{
++    // One index per shape, however many parts write it: a slide's placeholder pairs with the
++    // layout's by type and index, so handing the second writer a fresh number breaks that pair.
++    const auto [aIter, bInserted]
++        = maPlaceholderShapeToIndexMap.try_emplace(rXShape, mnPlaceholderIndexMax);
++    if (bInserted)
++        ++mnPlaceholderIndexMax;
++    return aIter->second;
+ }
+ 
+ Reference<XShape> PowerPointExport::GetReferencedPlaceholderXShape(const PlaceholderType eType,
+diff --git a/sd/source/filter/eppt/epptooxml.hxx b/sd/source/filter/eppt/epptooxml.hxx
+--- a/sd/source/filter/eppt/epptooxml.hxx
++++ b/sd/source/filter/eppt/epptooxml.hxx
+@@ -108,7 +108,8 @@
+     sal_Int32 GetLayoutFileId( sal_Int32 nOffset, sal_uInt32 nMasterNum );
+ 
+     // shapes
+-    void WriteShapeTree( const ::sax_fastparser::FSHelperPtr& pFS, PageType ePageType, bool bMaster );
++    void WriteShapeTree( const ::sax_fastparser::FSHelperPtr& pFS, PageType ePageType, bool bMaster,
++                         bool bSlideMasterPart = false, sal_uInt32 nMasterNum = 0 );
+ 
+     sal_uInt32 GetNewSlideId() { return mnSlideIdMax ++; }
+     sal_uInt32 GetNewSlideMasterId() { return mnSlideMasterIdMax ++; }
+@@ -125,17 +126,30 @@
+ 
+     static void WriteDiagram(const FSHelperPtr& pFS, PowerPointShapeExport& rDML, const css::uno::Reference<css::drawing::XShape>& rXShape, int nDiagramId);
+ 
+-    /** Create a new placeholder index for a master placeholder shape
++    /** The placeholder index of a master placeholder shape, allocating one on first use
+ 
+         @param rXShape Master placeholder shape
+         @returns Placeholder index
+     */
+-    sal_Int32 CreateNewPlaceholderIndex(const css::uno::Reference<css::drawing::XShape>& rXShape);
++    sal_Int32 GetOrCreatePlaceholderIndex(const css::uno::Reference<css::drawing::XShape>& rXShape);
+     css::uno::Reference<css::drawing::XShape> GetReferencedPlaceholderXShape(const PlaceholderType eType, PageType ePageType) const;
+     void WritePlaceholderReferenceShapes(PowerPointShapeExport& rDML, PageType ePageType);
++    /** Writes the placeholders a slide master holds that the page standing for it has none of */
++    void WriteMasterOwnPlaceholders(PowerPointShapeExport& rDML, sal_uInt32 nMasterNum);
+ 
+     void FindEquivalentMasterPages();
+     sal_uInt32 GetEquivalentMasterPage(sal_uInt32 nMasterPage);
++    /** How many of a page's leading shapes belong to the slide master of its group
++
++        A PPTX master and one of its layouts collapse onto one Impress master page, so for an
++        imported deck the leading shapes every page of a group shares are the ones from the master
++        they share. An ODF deck has no such master, and moving them is then a choice: it paints
++        the same, and the slide master holds the shape once for all its layouts.
++
++        @param nMasterPage Any master page, in a group or not
++        @returns How many leading shapes the group's slide master owns, 0 for a page in no group
++    */
++    size_t GetMasterOwnShapeCount(sal_uInt32 nMasterPage);
+ 
+     /// Should we export as .pptm, ie. do we contain macros?
+     bool mbPptm;
+@@ -150,6 +164,8 @@
+     std::vector<std::pair<SdrPage*, sal_Int32>> maMastersLayouts;
+     // For each Impress master, which master will represent it on the exported file (SAL_MAX_UINT32 if not in an equivalency group)
+     std::vector<sal_uInt32> maEquivalentMasters;
++    // How many shapes a slide master owns, per equivalency group; ungrouped pages share SAL_MAX_UINT32.
++    std::unordered_map<sal_uInt32, size_t> maMasterOwnShapeCounts;
+     std::vector< ::sax_fastparser::FSHelperPtr > mpSlidesFSArray;
+     sal_Int32 mnLayoutFileIdMax;
+ 

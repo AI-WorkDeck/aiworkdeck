@@ -945,3 +945,7 @@ A fixed list allows selection/navigation `ui_command` names, Calc range selectio
 
 Tests: `embedded-office-review.test.mjs`, `embedded-office-preservation.test.mjs`, `load-document-lifecycle.test.mjs`, and `npm run test:lowa-embedded-office` with `LOWA_ENGINE_DIR` and optional `EMBEDDED_OFFICE_OUT` / `EMBEDDED_OFFICE_CASES`. The real-host test types through IME, waits for normal multipart autosave, reloads five times, and compares embedded bytes. Fixtures are synthetic. Native Writer routing and binaries are unchanged.
 
+
+## r17 PPT build acceptance
+
+`desktop/lowa-build/R17.md` records the reviewed patch order and remaining prompt/import limitations. `tests/lowa-e2e/ppt-r17.mjs` checks two actual saved packages per synthetic deck against reviewed structural expectations. `PRESERVATION_ENGINE=r17` selects the repaired template-text contract in `saved-text-preservation.mjs`; default r16 remains for the currently shipped runtime. Do not change runtime URLs or remove that default until r17 browser checks pass and publication is authorized.

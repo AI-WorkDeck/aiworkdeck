@@ -1,0 +1,129 @@
+SPDX-License-Identifier: MPL-2.0
+Derived from LibreOffice; upstream source license headers remain unchanged.
+
+Upstream authorship:
+f2736a8407ed006741a0d1f55b525e39783b29f1 Jaume Pujantell <jaume.pujantell@collabora.com>
+e577a275856b22e1768831c2935973bc281ffc2d Aron Budea <aron.budea@collabora.com>
+210c89a34bda429fe7e0b8f0e63ce5bb5add9d8b Justin Luth <jluth@mail.com>
+
+Subject: Native fallback: upstream footer/theme/shape ID fixes and generated placeholder routing
+
+Upstream f2736a8407ed, e577a275856b, 210c89a34bda; local generated-placeholder marker.
+Applies after 0001-0004, without 0005 or either rejected Word candidate.
+
+diff --git a/sd/source/filter/eppt/pptx-epptooxml.cxx b/sd/source/filter/eppt/pptx-epptooxml.cxx
+--- a/sd/source/filter/eppt/pptx-epptooxml.cxx
++++ b/sd/source/filter/eppt/pptx-epptooxml.cxx
+@@ -30,6 +30,8 @@
+ #include <editeng/editobj.hxx>
+ #include <oox/export/shapes.hxx>
+ #include <svx/svdlayer.hxx>
++#include <svx/svddef.hxx>
++#include <editeng/xmlcnitm.hxx>
+ #include <unokywds.hxx>
+ 
+ #include <comphelper/sequenceashashmap.hxx>
+@@ -2144,6 +2146,10 @@
+     pFS->startElementNS(XML_p, XML_spTree);
+     pFS->write(MAIN_GROUP);
+ 
++    // MAIN_GROUP already owns shape ID 1.
++    if (GetMaxDocId() < 2)
++        SetMaxDocId(2);
++
+     ResetGroupTable(mXShapes->getCount());
+ 
+     while (GetNextGroupEntry())
+@@ -2161,6 +2167,22 @@
+             // The run leads the page, so the page index tells the master's shapes from a
+             // layout's own. The index is the page's because this loop never enters a group.
+             assert(GetCurrentGroupLevel() == 0);
++            // CreateTitleAndLayout creates internal title/outline caches even for
++            // layouts without those placeholders. Do not turn a cache into authored content.
++            const auto* pObject = SdrObject::getSdrObjectFromXShape(mXShape);
++            if (bLayoutOfGroup && pObject && pObject->IsEmptyPresObj()
++                && pObject->GetCustomPromptText().isEmpty())
++            {
++                const auto& rAttrs = pObject->GetMergedItem(SDRATTR_XMLATTRIBUTES);
++                bool bGenerated = false;
++                for (sal_uInt16 i = 0; i < rAttrs.GetAttrCount(); ++i)
++                    bGenerated |= rAttrs.GetAttrNamespace(i)
++                                      == u"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
++                                  && rAttrs.GetAttrLName(i) == u"generated-default-placeholder"
++                                  && rAttrs.GetAttrValue(i) == u"true";
++                if (bGenerated)
++                    continue;
++            }
+             const bool bOwn = GetCurrentGroupIndex() < nMasterOwn;
+             assert(!bOwn || !mbPresObj);
+             if (bMasterOfGroup && !bOwn && !mbPresObj)
+@@ -2579,12 +2601,12 @@
+         auto pTheme = std::make_shared<model::Theme>("Office Theme");
+         pTheme->setColorSet(std::make_shared<model::ColorSet>(*pDefaultColorSet));
+ 
+-        WriteTheme(mnMasterPages, pTheme.get());
++        WriteTheme(mnThemeIdMax, pTheme.get());
+ 
+         // add implicit relation to the presentation theme
+         addRelation(pFS->getOutputStream(),
+                     oox::getRelationship(Relationship::THEME),
+-                    Concat2View("../theme/theme" + OUString::number(mnMasterPages + 1) + ".xml"));
++                    Concat2View("../theme/theme" + OUString::number(++mnThemeIdMax) + ".xml"));
+     }
+ 
+     pFS->startElementNS(XML_p, XML_notesMaster, PNMSS);
+@@ -2847,15 +2869,6 @@
+         {
+             pPage = &SdPage::getImplementation(mXDrawPage)->TRG_GetMasterPage();
+         }
+-        for (sal_uInt32 i = 0; i < mnMasterPages; i++)
+-        {
+-            if (maMastersLayouts[i].first == pPage)
+-            {
+-                if (maEquivalentMasters[i] < mnMasterPages)
+-                    pPage = maMastersLayouts[maEquivalentMasters[i]].first;
+-                break;
+-            }
+-        }
+         SdPage* pMasterPage = dynamic_cast<SdPage*>(pPage);
+         if (SdrObject* pMasterFooter
+             = (pMasterPage ? pMasterPage->GetPresObj(ePresObjKind) : nullptr))
+diff --git a/sd/source/core/sdpage.cxx b/sd/source/core/sdpage.cxx
+--- a/sd/source/core/sdpage.cxx
++++ b/sd/source/core/sdpage.cxx
+@@ -27,6 +27,7 @@
+ #include <vcl/svapp.hxx>
+ #include <editeng/outliner.hxx>
+ #include <editeng/eeitem.hxx>
++#include <editeng/xmlcnitm.hxx>
+ #include <svx/svdoutl.hxx>
+ #include <editeng/editdata.hxx>
+ #include <editeng/lrspitem.hxx>
+@@ -864,13 +865,25 @@
+ 
+     if( mePageKind != PageKind::Handout )
+     {
++        // These are internal default frames, not additional imported layout placeholders.
++        // The foreign attribute also survives an intervening ODF save/reopen.
++        auto markGenerated = [](SdrObject* pObject) {
++            if (!pObject)
++                return;
++            SvXMLAttrContainerItem aAttrs(pObject->GetMergedItem(SDRATTR_XMLATTRIBUTES));
++            aAttrs.AddAttr(u"loext"_ustr,
++                          u"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"_ustr,
++                          u"generated-default-placeholder"_ustr, u"true"_ustr);
++            pObject->SetMergedItem(aAttrs);
++        };
+         SdrObject* pMasterTitle = pMasterPage->GetPresObj( PresObjKind::Title );
+         if( pMasterTitle == nullptr )
+-            pMasterPage->CreateDefaultPresObj(PresObjKind::Title);
++            markGenerated(pMasterPage->CreateDefaultPresObj(PresObjKind::Title).get());
+ 
+         SdrObject* pMasterOutline = pMasterPage->GetPresObj( mePageKind==PageKind::Notes ? PresObjKind::Notes : PresObjKind::Outline );
+         if( pMasterOutline == nullptr )
+-            pMasterPage->CreateDefaultPresObj( mePageKind == PageKind::Standard ? PresObjKind::Outline : PresObjKind::Notes );
++            markGenerated(pMasterPage->CreateDefaultPresObj(
++                mePageKind == PageKind::Standard ? PresObjKind::Outline : PresObjKind::Notes).get());
+     }
+ 
+     // create header&footer objects
