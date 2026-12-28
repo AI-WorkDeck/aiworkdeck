@@ -3727,7 +3727,7 @@ export default {
         const mine = (async () => {
           let saved = false
           if (prev) { try { saved = await prev } catch (e) { /* its own caller reports it */ } }
-          if (onlyToAsk && saved) return saved
+          if (onlyToAsk && saved && !this.dirty) return saved
           return this.runFlush(final, commit, ime, allowQuestion)
         })().finally(() => {
           if (this._flushPromise !== mine) return

@@ -94,3 +94,10 @@ test('another active window input is visible but cannot be dismissed', async () 
   await instance.refresh(); await instance.dismissInput(record)
   assert.equal(writes, 0); assert.deepEqual(instance.inputRecords, [record])
 })
+
+// dev-board#2891: --bg-secondary / --border-color are defined nowhere, so dark mode drew light text on the light fallback.
+test('the recovery bar styles use the app theme tokens', () => {
+  const style = source.slice(source.indexOf('<style'))
+  assert.doesNotMatch(style, /--bg-secondary|--border-color/)
+  for (const token of ['--awd-surface', '--awd-text', '--awd-border']) assert.ok(style.includes(`var(${token},`), token)
+})

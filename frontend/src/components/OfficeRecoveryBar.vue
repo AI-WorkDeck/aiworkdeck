@@ -173,10 +173,11 @@ export default {
 }
 </script>
 <style scoped>
-.office-recovery { padding: 6px 16px; background: var(--bg-secondary, #f5f6f7); border-bottom: 1px solid var(--border-color, #e5e7eb); font-size: 13px; }
+.office-recovery { padding: 6px 16px; background: var(--awd-surface-2, #E8EFEA); color: var(--awd-text, #0B1F1C); border-bottom: 1px solid var(--awd-border, #D2DDD7); font-size: 13px; }
 .office-recovery-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .office-input-recovery { padding-block: 6px; }
 .office-input-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 140px; overflow-y: auto; user-select: text; }
-.office-recovery-btn { margin: 0; padding: 0 8px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 28px; cursor: pointer; }
+.office-recovery-btn { margin: 0; padding: 0 8px; border: 1px solid var(--awd-border-strong, #B3C3BB); border-radius: var(--awd-radius-sm, 4px); background: var(--awd-surface, #F9FBFA); color: var(--awd-text, #0B1F1C); font: inherit; font-size: 13px; line-height: 28px; cursor: pointer; }
+.office-recovery-btn:hover:not(:disabled) { background: var(--awd-surface-3, #DAE4DE); }
 .office-recovery-btn:disabled { opacity: 0.5; cursor: default; }
 </style>
