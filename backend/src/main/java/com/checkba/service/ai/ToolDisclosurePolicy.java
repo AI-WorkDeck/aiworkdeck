@@ -367,11 +367,13 @@ public class ToolDisclosurePolicy {
                 "会议的录音", "的录音", "meeting", "meetings", "transcript", "transcripts", "transcribe", "transcription",
                 "meeting minutes", "the minutes", "take minutes", "write minutes", "draft minutes", "generate minutes",
                 "minutes of", "recording", "recordings", "audio recording", "voice memo"));
-        // 插件工具统一落 plugin-tools；腾讯会议插件的 tencent_meeting_action 靠这些词在首轮就可见
+        // 插件工具统一落 plugin-tools；腾讯会议插件的 tencent_meeting_action 与标讯/投标插件靠这些词在首轮就可见
         CATEGORY_KEYWORDS.put("plugin-tools", List.of("会议", "纪要", "腾讯会议", "逐字稿", "转写",
+                "标讯", "案源", "招标公告", "投标", "中标", "招标", "标书", "拟建项目",
                 "meeting minutes", "tencent meeting", "transcript",
                 "the minutes", "take minutes", "write minutes", "draft minutes", "generate minutes", "minutes of",
-                "meeting recording", "meeting recordings", "transcripts", "meeting transcript"));
+                "meeting recording", "meeting recordings", "transcripts", "meeting transcript",
+                "bid lead", "bid leads", "tender", "tenders", "rfp"));
         CATEGORY_KEYWORDS.put("python", List.of("python", "脚本", "计算一下", "跑一段代码",
                 "run code", "run a script", "run some code", "write a script", "python script"));
         // 「表格」两边都放：docx 里说的「表格」是文档内的表（table 类目的 doc_table_*），

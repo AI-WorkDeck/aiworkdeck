@@ -814,6 +814,29 @@ class ToolDisclosurePolicyTest {
     }
 
     @Test
+    @DisplayName("中英文标讯/投标/RFP 关键词首轮即放回 plugin-tools 类目")
+    void bidLeadPromptsSurfacePluginToolsOnTurnOne() {
+        ToolDisclosurePolicy policy = new ToolDisclosurePolicy(true);
+        policy.setPluginToolNames(() -> Set.of("pitch_materials_action"));
+        List<ToolSpecification> candidates = List.of(
+                ToolSpecification.builder().name("pitch_materials_action").description("pitch").build());
+
+        for (String prompt : List.of(
+                "帮我查一下最近广东国企的法律服务标讯",
+                "打开案源找适合本所的招标公告",
+                "准备这个项目的投标材料",
+                "查一下最近中标情况",
+                "Find new bid lead opportunities for our firm",
+                "Draft proposal for this government tender",
+                "Review this RFP and prepare a bid")) {
+            Set<String> hinted = policy.categoriesHintedBy(prompt);
+            assertTrue(hinted.contains(ToolDisclosurePolicy.PLUGIN_TOOLS_CATEGORY), prompt + " -> " + hinted);
+            assertEquals(1, policy.narrow(candidates, hinted).size(), prompt);
+        }
+        assertEquals(0, policy.narrow(candidates, policy.categoriesHintedBy("请审阅这份保密协议")).size());
+    }
+
+    @Test
     @DisplayName("会议合流（V5）：无论插件装没装，下发的都是 meeting_list/meeting_get_transcript，旧 tmeet_*/meeting_list_recordings 从不下发")
     void meetingFamilyIsOfferedWhateverThePluginState() {
         PluginService plugins = org.mockito.Mockito.mock(PluginService.class);

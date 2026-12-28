@@ -396,6 +396,25 @@ class HostServiceRegistryTest {
         verify(worklog).summarize(7L, 5L);
     }
 
+    @Test
+    void bidLeadsOperationsWorkInGlobalProjectLessContextAndUseServerIdentity() {
+        var bidLeads = mock(com.checkba.service.bidleads.BidLeadService.class);
+        registry.setBidLeads(bidLeads);
+        when(bidLeads.status(7L)).thenReturn(new com.checkba.service.bidleads.BidLeadStatus(
+                true, "byo-mcp", "byo-mcp:qichacha-tender", "qichacha-tender", true, true, true, false, List.of("search_tenders"), "ok"));
+        when(bidLeads.search(eq(7L), any())).thenReturn(new com.checkba.service.bidleads.BidLeadSearchResult(
+                List.of(), 0, null, "", "byo-mcp:qichacha-tender", false));
+        when(bidLeads.detail(7L, "lead-5")).thenReturn(new com.checkba.service.bidleads.LeadRecord(
+                "lead-5", "法律顾问招标", "甲公司", "", "", "", "", "", "", "", "", "正文", "", List.of(), "byo-mcp:qichacha-tender"));
+
+        assertTrue(registry.invoke("bidLeads", "status", 7L, null, Map.of("userId", 99)).contains("byo-mcp"));
+        assertTrue(registry.invoke("bidLeads", "search", 7L, null, Map.of("keywords", List.of("法律顾问"))).contains("qichacha-tender"));
+        assertTrue(registry.invoke("bidLeads", "detail", 7L, null, Map.of("leadId", "lead-5")).contains("法律顾问招标"));
+        assertThrows(IllegalArgumentException.class, () -> registry.invoke("bidLeads", "detail", 7L, null, Map.of()));
+        verify(bidLeads).status(7L);
+        verify(bidLeads).detail(7L, "lead-5");
+    }
+
     private static Long eq5() { return org.mockito.ArgumentMatchers.eq(5L); }
     private static Long eq7() { return org.mockito.ArgumentMatchers.eq(7L); }
 }

@@ -49,6 +49,7 @@ public class UserMcpConnectionService {
     public List<Preset> presets() {
         return List.of(
             new Preset("qichacha", LangText.of("企查查", "Qichacha"), "https://agent.qcc.com/mcp/company/stream", "https://agent.qcc.com/guide", true),
+            new Preset("qichacha-tender", LangText.of("企查查标讯", "Qichacha Tender"), "https://agent.qcc.com/mcp/tender/stream", "https://agent.qcc.com/guide", false),
             new Preset("pkulaw", LangText.of("北大法宝", "PKULaw"), "https://apim-gateway.pkulaw.com/mcp-law-agg/mcp", "https://mcp.pkulaw.com/docs", true),
             new Preset("yuandian", LangText.of("元典", "Yuandian"), "https://open.chineselaw.com/mcp/law/stream", "https://open.chineselaw.com/llms-full.txt", false),
             new Preset("tavily", "Tavily", "https://mcp.tavily.com/mcp/", "https://github.com/tavily-ai/tavily-mcp", false),
@@ -367,21 +368,43 @@ public class UserMcpConnectionService {
         return resultText(result);
     }
     public synchronized boolean hasOverride(String presetId) {
-        Long user = currentUser();
-        if (user == null) return false;
-        Connection c = load(scope(user)).get(presetId);
+        return hasOverride(currentUser(), presetId);
+    }
+    public synchronized boolean hasOverride(Long userId, String presetId) {
+        if (userId == null || presetId == null || presetId.isBlank()) return false;
+        Connection c = load(scope(userId)).get(presetId);
         return c != null && c.enabled();
+    }
+    /** Non-secret metadata for a user's enabled connection (works in global project-less views). */
+    public synchronized Optional<Connection> findEnabledConnection(Long userId, String presetId) {
+        if (userId == null || presetId == null || presetId.isBlank()) return Optional.empty();
+        Connection c = load(scope(userId)).get(presetId);
+        return c != null && c.enabled() ? Optional.of(c) : Optional.empty();
+    }
+    /** Non-secret metadata for a configured (possibly disabled) connection. */
+    public synchronized Optional<Connection> findConnectionMetadata(Long userId, String presetId) {
+        if (userId == null || presetId == null || presetId.isBlank()) return Optional.empty();
+        return Optional.ofNullable(load(scope(userId)).get(presetId));
     }
     /** Legacy legal/enterprise tools use the same enabled user connection; no paid fallback on errors. */
     public String callPreset(String presetId, String toolName, Map<String, Object> args) {
-        Long user = currentUser(); String scope = scope(user);
+        return callPresetForUser(currentUser(), presetId, toolName, args);
+    }
+    /**
+     * Global-capable server-side invocation for an explicit user's enabled MCP preset.
+     * Credentials remain encrypted inside {@link PluginCredentialStore} and are never returned.
+     */
+    public String callPresetForUser(Long userId, String presetId, String toolName, Map<String, Object> args) {
+        String scope = scope(userId);
         Connection c;
         synchronized (this) { c = require(load(scope), presetId); }
         if (!c.enabled()) throw missing();
-        List<RemoteTool> matches = c.tools().stream().filter(t -> t.name().equals(toolName) || t.name().endsWith("." + toolName)).toList();
+        List<RemoteTool> matches = c.tools().stream()
+                .filter(t -> t.name().equals(toolName) || t.name().endsWith("." + toolName) || t.name().endsWith("__" + toolName))
+                .toList();
         if (matches.size() != 1) throw fail("tool_unavailable", "自配 MCP 没有此工具，请检查服务地址与工具清单。未改用官方收费通道。", "This tool is unavailable on the configured MCP. Check its endpoint and tool list. The paid official channel was not used.");
         RemoteTool tool = matches.get(0);
-        return resultText(call(user, c, tool, args, () -> true));
+        return resultText(call(userId, c, tool, args, () -> true));
     }
     public String callCompany(String searchKey) {
         Long user = currentUser(); Connection c;
