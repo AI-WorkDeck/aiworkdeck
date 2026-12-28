@@ -106,7 +106,7 @@ function requireBase(serverUrl) {
 }
 
 /**
- * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字；没有价、不是数或超出 0、1e-10 到 1e11 分给 null。
+ * 价钱（分，可带小数）→ 金额数字（不带货币符号），按界面语言写数字；没有价、不是数或超出 0、1e-10 到 1e11 分给 null。
  * 与桌面端 frontend/src/utils/paidTranscribeConfirm.js 的 exactCentsToCreditsText 同一算法，两处一起改。
  */
 export function creditsText(cents, locale = getLangTag()) {
@@ -116,13 +116,17 @@ export function creditsText(cents, locale = getLangTag()) {
   return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
 }
 
-/** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents, creditsText}；credits 是分，显示用 creditsText */
+/** 币种只认这次报价带的；没有或不认识就当查不到价格，不猜（dev-board#2827） */
+const CURRENCY_SIGN = new Map([['CNY', '¥'], ['USD', '$']])
+
+/** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents, priceText}；credits 是分，显示用 priceText（带币种）。查不到价格就抛错 */
 export async function fetchQuote({ serverUrl, token }, bytes) {
   const base = requireBase(serverUrl)
   const data = await getJson(base, `/api/mobile/transfer/quote?bytes=${encodeURIComponent(bytes)}`, token)
   const text = creditsText(data.exactCents != null ? data.exactCents : data.credits)
-  if (text === null) throw new Error(t('transferBadResponse'))
-  return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null, creditsText: text }
+  const sign = CURRENCY_SIGN.get(data.currency)
+  if (text === null || !sign) throw new Error(t('transferPriceUnavailable'))
+  return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null, priceText: sign + text }
 }
 
 /** POST /api/mobile/transfer/list {deviceId, projectKey, requestId} → id */

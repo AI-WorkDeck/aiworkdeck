@@ -395,6 +395,13 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   captchaEmbed: {
     getConfig: () => ipcRenderer.invoke('checkba:captcha-embed')
   },
+  // The user's own AI accounts (dev-board#2863). A saved key can be replaced or removed, never read back.
+  // status() -> { ok, accounts: { deepseek: { saved, problem? }, ... }, legacy: 'none'|'moved'|'kept' } or { ok: false, code }
+  ownAi: {
+    status: () => ipcRenderer.invoke('checkba:own-ai-status'),
+    save: (provider, { apiKey, baseUrl } = {}) => ipcRenderer.invoke('checkba:own-ai-save', { provider, apiKey, baseUrl }),
+    clear: (provider) => ipcRenderer.invoke('checkba:own-ai-clear', { provider })
+  },
   // macOS 系统权限引导与拖拽授权浮窗（dev-board#1433）：
   // 排查完全磁盘访问（微信沙盒容器拖入必需）、屏幕录制、麦克风、辅助功能，
   // 打开对应系统设置页并弹出可原生拖出 AI WorkDeck.app 的悬浮小窗。

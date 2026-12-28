@@ -5,6 +5,18 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 
 # 授权与计费 领域地图
 
+## 用户自己的 AI 账户：密钥存放与交接（dev-board#2863，2026-12-26）
+
+- 只在桌面版。密钥由主进程 `desktop/main/own-ai/accounts.js` 管：`<dataDir>/credentials/own-ai-<provider>.enc`，Electron `safeStorage` 加密（解密钥匙在 macOS 钥匙串 / Windows DPAPI）。系统加密不可用（含 Linux `basic_text`）就拒绝保存，**没有明文分支**。存储代码移植自 Orca，见根 `UPSTREAM.md` 第 7 节。
+- provider 固定五个：`deepseek` / `claude` / `openai` / `openrouter` / `custom`。前四个地址由后端写死；`custom` 的地址与密钥封在同一份密文里，换地址必须重填密钥。地址只收 https 或回环 http。
+- 渲染层只有 `checkbaDesktop.ownAi.{status,save,clear}`，**任何返回值都不含密钥**，三个都带 `delivered`（后端是否已收到当前这套密钥；没收到时每次 `status()` 会再送一次，界面据此收起提示，不能拿后端 `ready` 代替），失败只回代码，文案归前端。
+- 后端只在内存里拿（`service/ai/own/OwnAiAccounts`），每次后端变健康、每次保存或移除后，由 `requestOwnedBackend` 用本次子进程的控制令牌整表推送 `POST /api/desktop/own-ai/accounts`。端口上不是自己的子进程时一个字节都不发。不得写进数据库、日志、设置接口或反馈包。
+- 旧版明文存在 `system_setting` 的 `external.openrouter.apiKey`：后端就绪时迁入加密文件，**读回一致后**才经 `legacy-key/clear` 清掉；迁不了（系统加密不可用、地址不合格、已另存了不同的密钥）就原样保留，`status().legacy = 'kept'`。没登记过账户的用户全程不触碰系统钥匙串。
+- 登记了还不等于在用：用哪个账户由 `ai.own.active` 决定（`OwnAiSelection`）。
+- 自己账户下 `ensurePaidAccess` 不查官方余额，文字模型不计官方用量；知识库整理的估价渠道为 `own`，不显示金额。对话侧规则见 `ai-chat.md`「走用户自己的 AI 账户」。
+- 前端设置与错误接线（PR 3）：`frontend/src/components/admin/OwnAiAccountsSection.vue` + `OwnAiAccountRow.vue`（挂在 `AdminPane.vue` 的 `ai` 分区；非桌面或 `/api/ai/own-account` 返回 404 时整块隐藏）、`frontend/src/utils/ownAiAccounts.js`（纯逻辑 + `AI_OWN_ACCOUNT:<provider>:<reason>` 解析 + 密钥脱敏）、`requireAccountCore.js` 放行 `OWN_ACCOUNT`、`useAgentStream.js` 与 `userMessage.js` **最先**识别 `AI_OWN_ACCOUNT`（排在官方余额不足之前，绝不弹官方充值或自动换账户）。密钥只在输入框存在，保存/取消/卸载立即清空，界面只显示「已保存」。
+- 测试一律用假 secretStore：`cd desktop && node --test tests/own-ai-accounts.test.js`；后端 `mvn test -Dtest=DesktopOwnAiControllerTest`；前端 `cd frontend && node --test tests/account/own-ai-accounts.test.mjs`。
+
 ## 切站后的官方案件库与消息中心（dev-board#1657）
 
 `OfficialCloudService` 在调用时从 `SiteProfileService` 解析当前账户站点，不得缓存启动站点；显式自建地址仍优先。国际站派生 `https://case.workdeck.ai`，与大陆案件库独立，不得回落大陆；服务上线与客户端代码交付须分别验收（dev-board#1659）。消息中心连接阶段的案件库业务异常与网络异常须进入既有云端不可用状态，保留本地来源；账户变化守卫仍拒绝旧账户结果。回归见 `OfficialCloudServiceTest` 与 `MessageCenterGatewayTest`。
@@ -95,7 +107,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 这四个领域各自的文档里都有本领域的落点，跨领域任务两份都读。
 
 商业化改造（2026-08-05/06）由六个已合并 PR 落地：PR-A #247（去登录 + 解锁门）、PR-B #248
-（entitlement + 账户连接 + 平台 AI 通道）、PR-C #249（剪贴板/缓存区免费额度 + 自选存储位置）、
+（entitlement + 账户连接 + 平台 AI 通道）、PR-C #249（自选存储位置；当时的剪贴板/缓存区免费额度已由 dev-board#2827 删除）、
 #250（身份解析修正）、PR-D #251（广场付费项）、PR-E #252（协作 UX，本领域只涉术语）。
 总 Spec 见 `docs/superpowers/specs/2026-08-05-commercialization-redesign.md`，
 **Spec 与实现有偏差时以代码为准**，偏差逐条记在该文件末尾「实现与 Spec 的偏差记录」一节。
@@ -104,11 +116,39 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 
 官网仍是余额与权益权威源，149 元购买一次 30 天，不自动续费。订阅服务额度和充值 Credits 分账；2026-10-11 用户追加要求按 ¥149 对应 745 Credits 同步更新周/月限额，当前采用 745 Credits / 30 天、200 Credits / 7 天（周 200 沿用此前对应方案；尚未部署）。周/月窗口从订阅周期开始时刻计算。官网 `subscription` 快照由账户余额和平台用量接口透传，桌面 AdminPane 展示两层额度、重置时间及充值余额续用开关状态；开关在官网账户页修改。
 
-`EntitlementService` 缓存逐项到期时间与账户指纹，离线宽限不能延长订阅权益，单独购买的永久权益仍保留。Pro 派生 `plan.pro`、`clipboard.unlimited`、`stage.unlimited`、`cloud.storage.3gb`；旧缓存的 Pro 无到期时间时须刷新。
+`EntitlementService` 缓存逐项到期时间与账户指纹，离线宽限不能延长订阅权益，单独购买的永久权益仍保留（`clipboard.unlimited` / `stage.unlimited` 仍会从官网同步下来，但 dev-board#2827 起桌面端不再用它们限制任何功能）。Pro 派生 `plan.pro`、`clipboard.unlimited`、`stage.unlimited`、`cloud.storage.3gb`；旧缓存的 Pro 无到期时间时须刷新。
 
 `CloudStorageQuotaService` 通过当前云用户的 MobileBilling 绑定查询权益，不能借机器管理员账户。官方 cloud profile 开启普通项目写入配额校验；desktop/self-host 默认关闭。Pro 为 3GiB 持久空间，免费账户无持久空间；到期已有文件仍能读、删。云写入以所属用户行锁串行计量，复制、编辑、AI 产物和模板都计入；优先核算实际磁盘字节，回收站中仍在磁盘上的文件继续占用。所有账户临时中转池为 200MiB，同时包含手机上传及桌面取件暂存，ACK 后释放，不是每月流量。
 
 验证入口：`EntitlementServiceTest`、`HttpMobileBillingClientTest`、`CloudStorageQuotaServiceTest`、`ProjectFileServiceCloudQuotaTest`、`MobileRelayStoreServiceTest`、`MobileTransferServiceTest`；官网独立空目录脚本 `verify-subscription-allowance.mts`。跨仓细节及经营测算见 `docs/handoffs/2026-10-11-subscription-project-unification.md`。合并不等于部署。
+
+## 应用里的价格与文案（dev-board#2827，2026-12-26）
+
+业主口径：只卖「充值」和「Pro」；剪贴板、暂存区、自选存储位置对所有人免费不限量（含未登录）；不再发新试用，已有的用完为止。
+
+- **应用里不写死任何价格**。唯一算法在 `frontend/src/utils/prices.js`（与官网价格页同一套取整），数字来自 `GET /api/gateway/pricing`
+  的 `services[]` 与可选的 `offers`（`contractReviewCents`、`pro.monthlyLimitCents`、`pro.weeklyLimitCents`、`pro.cloudStorageBytes`），
+  Pro 价格来自 `subscription.introOffer`。官网没回答、字段缺失或 ≤0，就少一行，绝不显示旧数或 0。
+- **首次价与标准价永远一起出现**（「前 3 次 ¥9.9，之后 ¥149」）；首次价用完的人只看到标准价。
+- **金额按站点写 ¥ / $**，前端 `currencySymbol(site)`，后端 `SiteProfile.currencySymbol()`；站点未知时不写金额。
+  界面上不出现 Credits / 积分 / 额度（包晴天积分除外），护栏 `frontend/tests/account/money-words.test.mjs`。
+- **花钱前先给价格、点「继续」才调用**（法规检索 / 企业信息 / 扫描识别）。每个付款账户在每个站点对每项只问一次，记在系统设置 `price.agreed.<site>:<accountId>.<service>`；换回原账户不用再问，只按站点记的旧记录不沿用。
+  规则只在后端 `service/platform/PaidServicePrices.java` 一处：哪项从余额扣（用户接了自己的密钥、没连账户的不问）、现在什么价。
+  对话与 Word / WPS 窗格由 `AgentOrchestrator.priceGate` 出价格卡（见 ai-chat.md）；桌面窗口走 `GET/POST /api/platform-services/price-notice`
+  （前端 `utils/priceNotice.js` + `priceNoticeGate.js`）。没人在场的交办运行不出卡、照旧执行。
+- **核对过的账户就是付钱的账户**：出价时一并给出 `payer`（`AccountService.payer()`：站点、账户 id、这次连接的 Key 指纹），点「继续」时带回来核对。
+  账户或站点变了，旧卡作废：不记同意、不调用，按现在的账户另出一张；拿不到账户 id 就当没同意。
+  调用包在 `PaidCallScope.call(payer, …)` 里，`PlatformGatewayClient.requirePayer` 在真正发出前再核对一次，对不上报「账户已变化，请重试」。
+  scope 是线程变量，换线程要用 `PaidCallScope.wrap` 或 `PlatformAiUserScope.wrap`；没绑定＝不核对（交办运行、录音转写、聊天里的扫描识别卡），空串＝不许花余额。
+- **取不到价就不调用**：先等官网 5 秒，再用同一站点 24 小时内取到过的价（`price.last.<site>`），还没有就写「暂时查不到价格，没有扣费」，
+  给「重试」「先不用」。查不到不是免费。官网当次回答里没开放或标价 0 的服务不出卡：没开放的官网会拒绝；开放但标价 0 的照常能用，不扣费。
+- **晚到的回答不许盖掉新画面**：余额、会员、价格、下单的回应都绑定发起时的站点、`getCloudAccountGeneration()` 和这一次打开
+  （两个购买窗口的 `askedNow()`，设置页 `loadWallet` 与工作台余额的 `_walletRequest`），对不上就丢，失败也一样。
+  付款二维码也一样：图先放局部变量，每次等待之后都核对还是这次打开、这个账户、这张订单，对了才放上去（`tests/account/qr-late.test.mjs`）。
+  缺余额字段写「—」，不写 0.00。测试 `frontend/tests/account/late-answers.test.mjs`。
+- **送的额度不能买插件和 Skill（2027-01-05 起）**，但可以付 AI 和按次服务（法规检索、企业信息、扫描识别、语音、传文件）。
+  所以网关的 `no_credits` 只说余额不足、去充值，不说送的额度的事。`freeCreditForAiOnly` 与 `topUpCents` 只出现在
+  官网 `POST /api/account/purchase` 的回包里；应用不调这个接口，购买在官网页面上完成，由官网自己说明。
 
 ## 试用缓存与回合归属（dev-board#1166，2026-10-10）
 
@@ -206,13 +246,10 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   目前只用 HTTP/文件/已建好的 bean，改它们时若要碰设置或仓库，先挪到 ready。回归 `EntitlementStartupDeadlockTest`。
 - `service/entitlement/FeatureCatalog.java` — 中央功能目录，桌面端唯一的 feature 名字来源。
 - `backend/src/main/java/com/checkba/controller/EntitlementController.java` — `GET /api/entitlements`（`?refresh=true` 显式同步刷新），**要求登录**。
-- 前端：`frontend/src/composables/useEntitlement.js`（模块级单例 + 在途去重）、`components/UnlockHint.vue`（统一解锁引导）。
+- 前端：`frontend/src/composables/useEntitlement.js`（模块级单例 + 在途去重）。
 
-**本地 SKU 的额度执行（PR-C，实现细节见 utility-tools.md）**
-- `backend/src/main/java/com/checkba/service/ClipboardService.java` — 剪贴板查询侧过滤（`FREE_MAX_ITEMS=20` / `FREE_RETENTION_DAYS=3`）。
-- `backend/src/main/java/com/checkba/service/quota/StageQuotaService.java` — 缓存区移入时拦截（`FREE_MAX_FILES=20` / `FREE_MAX_BYTES=500MB`）。
-- `backend/src/main/java/com/checkba/exception/StageQuotaExceededException.java` + `GlobalExceptionHandler`（code=4003 + feature + usage）。
-- `backend/src/main/java/com/checkba/service/storage/StorageLocationService.java` + `controller/StorageLocationController.java` — 自选存储位置（需 `stage.unlimited`；GET 与 reset 不设权益闸）。
+**自选存储位置（PR-C，实现细节见 utility-tools.md）**
+- `backend/src/main/java/com/checkba/service/storage/StorageLocationService.java` + `controller/StorageLocationController.java` — 仅 local-mode 可用，不看权益（dev-board#2827）。
 
 **平台 AI 通道与计费（PR-B，编排侧见 ai-chat.md）**
 - `backend/src/main/java/com/checkba/service/ai/PlatformAiChannel.java` — **取 key 的唯一路由出口**。
@@ -311,7 +348,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   **onComplete / onError 两个回调 run**、LLM 重试 scheduler wrap）、
   **`ToolRegistry.execute`（按 `ctx.userId()` call，2026-08 新增）**、`MemoryPipelineService`、
   `SubAgentService.dispatch`（优先按 `parentCtx.userId()` 显式重建，缺 userId 才回落 `current()`）、
-  `MatterClassifierService`、`AutoTaggingService`。**跨线程提交必须 `wrap`**。
+  `AutoTaggingService`。**跨线程提交必须 `wrap`**。
   （AiChatService 那一处随 v1 同步对话通道删除消失。）
   ToolRegistry 这一处是 2026-08 补的 P0：工具方法内部发起的 LLM 调用（sub-agent 派发、
   deep_search 的查询扩展）此前跑在没有作用域的线程上，平台通道取不到 per-user 密钥。
@@ -571,12 +608,6 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 用户可见文案里只有「退出登录」一个词；「解除授权」保留为账户与安全里的高级动作
 （只清本机解锁票据），配了说明文案。别再新增自拼 disconnect/deactivate 的入口。
 
-**SKU 解锁的前端刷新契约（dev-board#201，2026-08-27）**：`UnlockHint` 购买成功
-（含 already_owned）后除 `awd:wallet-refresh` 外还广播 **`awd:entitlements-changed`**
-（payload `{skuId}`）。被额度挡内容的面板必须订它重拉列表——`hiddenCount`/`limited`
-都是后端算的，只刷权益单例不重拉列表，横幅会停在购买前的旧值（剪贴板与暂存区
-都踩过）。现有订阅方：`ClipboardPanel`（refresh）、project-overview（loadStagingUsage）。
-
 **登录后置（2026-09-29，dev-board#1046，设计 `docs/superpowers/specs/2026-09-29-defer-login-welcome-tab-design.md` §5.4）
 起「退出登录」只剩一个动作**，上面那张「两层分开判」的表作废：
 
@@ -655,11 +686,10 @@ mobile | meeting | dictation`（缺省不带这个键，前端用通用说明）
 **只填空不覆盖**（用户选过 OLLAMA 一个字都不动）；非 local-mode 不动（团队服务器仍走向导）。
 不在 `ExternalProviderBackfill`：那个管的是七家外部服务的档位，与 AI 供应商无关。
 
-**跨境同意不在后端默认值里记**：默认成官方通道本身不让内容出境，出境要先有账户，而连账户的入口
-（登录弹层、设置页粘 Key）都在提交前取得两项同意并记录（`frontend/src/utils/accountConsent.js` 的
-`recordAccountConsents()`：协议版本 `POST /api/license/agreement` + `POST /api/admin/config {ai:{crossBorderConsent:true}}`，
-失败不拦路）。**新增连接账户的入口必须接这一步**，并在连上后调 `AccountSwitchCleanup.afterConnect()`
-（它把这份 pending 同意绑到新账户）。前端 `getWizardStatus`/`submitWizard` 两个 api 封装随之删除。
+**跨境同意不在登录时问（0.99.0 起，dev-board#2650）**：登录弹层与设置页粘 Key 只要求勾选协议
+（`frontend/src/utils/accountConsent.js` 的 `recordAccountConsents()`：协议版本 `POST /api/license/agreement`，失败不拦路）。
+**新增连接账户的入口必须接这一步**，并在连上后调 `AccountSwitchCleanup.afterConnect()`。
+跨境同意只在选用可能离开中国内地的模型时问一次，发送前由运行时闸把关。
 
 **同意失效时就地征求，不让用户跳设置页（2026-11-11）**：告知改版、换账户、切站后，已登录的人不会再经过登录弹层，
 以前只在对话里撞上一段「到设置 → AI 服务配置勾选」的长报错。现在两处原地征求，都用
@@ -677,7 +707,29 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 对话以外的功能被拦时 `api.js` 发 `awd:consent-required`，工作台弹同意框；传了 `accountPrompt:false` 的后台请求不弹。
 同意一变就广播 `awd:consent-changed`，开着的设置页据此更新；读配置的旧响应不许盖掉刚做的勾选（`_consentSeq`）。
 启动征求框每次启动只问一次（模块级 `consentCheckedThisRun`），不随工作台页面重建重来。
+机器级那份同意整台服务器共用（回包 `shared: true`）：任何登录用户都能给予，server 模式下撤回只有管理员能做；用自己平台密钥的用户撤自己那行，不受此限（`MachineAccountGuard.requireServerSettingScope`，匿名统计
+开关与汇总、文档属性开关、服务器默认语言、`POST /api/license/agreement` 同一道闸）。非管理员在设置页看到已勾选的共用同意与这些开关是灰的；桌面端不受影响。回归 `ProjectScopedRecordsTest`。
 后端 `AdminConfigController` 只在「切换到官方通道」时要求同意；已经在官方通道上的人撤回后仍能保存其他设置。
+
+**桌面同意送官网留痕（dev-board#2650）**：国内站单机版每次同意、撤回都在同一次 `setMany` 里多写一条 `ai.crossBorder.outbox.<随机编号>`（入口只有 `stampIdentity`），
+`CrossBorderConsentRecordSender` 每 30 秒看一次，送 `POST /api/account/ai-consent`；没送到停 10 分钟再送，时间不变、`kind` 改 `retry`。升级前的同意由 `queueEarlier` 补一次（`backfill`，`earlierDone` 记着补过没有）。
+只送给给出回答的账户与站点；登录弹层里勾的先扣住，等 `bindPendingToCurrentAccount` 定下是谁。**只许这五项**：编号、回答、时间、告知版本、kind；加字段官网会 400，且要先改 `legal/PRIVACY.md`。留痕不影响能不能用 AI。
+
+**云端用户各自的同意（dev-board#2650）**：官方云后端上用自己平台密钥的用户（`PlatformAiChannel.usesUserKey`）不看机器级记录，
+看表 `user_cross_border_consent`（一人一行，只有现在的回答）。每次同意、撤回另在 `user_cross_border_consent_record` 留一行（`CrossBorderConsentRecordService`，同一事务，只增不改；字段与官网 `web_ai_consent` 一致，不许加电脑名、IP、邮箱）。注销只写 `closed_at`，满三年由每日任务删；有投诉、争议的写进设置 `ai.crossBorder.recordHold`：官网账户编号或 `user:<app_users.id>`，写一个就留这个人的全部记录（`*` 全部先不删）。同一道闸 `ChatModelFactory.consentGate()` 按用户分流，听写同理；
+同一组端点 `/api/ai/cross-border-consent` 在云端只动调用者自己那行。桌面给过的同意**不**带到云端，国际站不征求。
+发对话被拦时回包是 HTTP 200 + `code:1`，旧版插件不看这个 code 会一直等，所以 `clientCapability=office` 的请求另从 SSE 发一条 `error`。
+征求入口目前只有插件（对话框上方的卡、账户菜单里撤回），所以 `ai.user-consent.check` 默认 `asking`：都要同意，只有在入口用 `ConsentExemption` 明写的不拦：手机采集整理、手机助理、会话助理、客户问答助手，要等桌面端与手机端都能征求后改成 `all`。案件库（profile `case`，自己的库）先 `off`。说过「不」的人（撤回，或 `DELETE` 时还没有同意过）不看开关，所有功能当场停。
+
+**同意按模型、不按通道（dev-board#2650）**：官网模型清单可带 `mainlandModels`（阿里云书面确认留在内地的模型 id；没有这个键 = 一个都没确认，界面不出任何内地字样）。`PlatformModelCatalog.staysInMainland(id)` 是唯一判据，未知一律当可能离开。
+留在内地的不需要同意；当面选了可能离开的，出同意卡并给「改用内地模型」（`mainlandModel`，由 `mainlandInsteadOf` 选能力相当的）；没有人在场的任务（交办、后台）自动换成内地模型并在结果里说明，一个都没有才停。
+自动选择在有名单时只用内地模型。名单每次发送时现查（目录缓存一分钟）：官网改名单即可纠正，不用发版。做图、听写用固定模型，换不了，走 `requireConsentForFixedModel`。
+
+**云端功能的单独同意（dev-board#2650）**：手机采集整理、手机助理在插件云，会话助理、客户问答助手在案件库，两台服务器各有自己的库。
+`ChatModelFactory.cloudConsentState(userId)` → `ask` / `blocked` / `ok`，与 `ai.user-consent.check` 无关；用到的模型都留在内地就是 `ok`，不出问题。
+桌面端 `GET/POST/DELETE /api/ai/cloud-consent`（`CloudAiConsentService`，只在本机注册）把一次回答记到两台：同意要两台都记上才算；「不」没送到先记在 `ai.cloudConsent.pendingNo.<账户指纹>`（一个账户一条），此后本机一律按「不」，下次查询补发；中途换了账户就整次作废。
+一边最新的回答是「不」而另一边不知道时由桌面端转过去（手机只连插件云）；**「同意」从不代转**。
+前端唯一入口 `services/cloudAiConsent.js` 的 `requireCloudConsent()`：插件 `requestPluginIm('agentReply')`、消息中心 `messageCenterRequest('im', agentReply)`、客户助手搭建页、手机收件面板；第一次用到才问，不在启动时问。新增云端 AI 功能要在它的入口调这个函数。
 
 **跨境同意按「账户 + 站点」记录，且有运行时闸（dev-board#1713，问题 130）**：判定与记录只在
 `service/ai/CrossBorderConsentService`。键：`ai.crossBorder.consentAt/consentVersion`（原有）+
@@ -691,14 +743,12 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 直接取平台密钥、不经工厂，目前不在闸内。
 **站点可免征（2026-11-23）**：站点表 `ai.account.sites.<id>.cross-border-consent: false`（国际站这样配）→
 `SiteProfileService.crossBorderConsentWaived(id)` 为真，`CrossBorderConsentService.hasConsent()` 直接视同已同意
-（闸、`isRequired`、保存门禁一并放行）；站点状态 `GET /api/site` 每个站点带 `crossBorderConsent`，
-设置页配置带只读 `ai.crossBorderConsentApplies`，登录弹层、粘 Key、设置页同意区据此隐藏，
-`recordAccountConsents({ crossBorder:false })` 不替用户记同意。方法取「免征」方向是为了让 Mockito 默认 false = 照旧征求。
+（闸、`isRequired` 一并放行）；站点状态 `GET /api/site` 每个站点带 `crossBorderConsent`，
+设置页配置带只读 `ai.crossBorderConsentApplies`，设置页同意区据此隐藏。方法取「免征」方向是为了让 Mockito 默认 false = 照旧征求。
 
-**登录弹层跨境同意的措辞按站点分（dev-board#1713，问题 2+38）**：`AccountLoginDialog.crossBorderKey(name)`
-在国内站（`isPhoneSite`）取 `onboarding.unlock.*Domestic`（勾选框 / 告知标题 / 告知正文 / 未勾提示统一
-「可能涉及境外处理」口径，国内站接百炼），国际站沿用原 `crossBorderLabel` 等。只分措辞，两站都仍要勾、
-后端闸门逻辑不变。设置页（AdminPane 的同意框与粘 Key 路径）不感知站点，仍用通用措辞。
+**告知文字（0.99.0 起）**：国内站 `onboarding.unlock.crossBorderNoticeBodyDomestic` 与插件 `consentNoticeBody` 同文，
+带官网公开名单 `/legal/ai-models` 的链接。改告知就要换 `CrossBorderConsentService.NOTICE_VERSION`：版本编在各自程序里，
+旧版本客户端不受影响；新版本里，默认模型或所选模型可能离开内地的人才会再被问一次。
 
 ### 换账户提示与断开回退（2026-09-29，dev-board#1046，设计 §5.5）
 
@@ -839,7 +889,25 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 `TokenUsage.costSource` 区分：`platform`（平台通道，cost 先留空、由 `PlatformUsageAccountant` 异步补真实扣费）
 与 `estimate`（BYOK，单价表本地估算，**不是账单**）。`GET /api/account/usage` 把 `local`（本机统计）
 与 `platform`（官网结算）分成两段返回，界面上分别标注，不做加总。
-cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝不顶成 0。
+
+**「最近用量」一行 = 一轮对话（dev-board#2632）**，由 `service/ai/RecentUsageService` 算，**不读平台行的 `cost`**：
+那是整把 key 的累计差分，用户别的设备的花费也在里面。每行一个 `state`：`charged`（官网 `turn-cost` 已结清的实扣额，
+存在 `platform_turn_charge`，重启后还在）→ `estimate`（本机调用 × 汇率 × 加价，界面写「平台估算」）→ `settling`
+（刚结束且估不出，只在 20 分钟内）→ `unavailable`。状态按时间算，不靠后台任务，所以没有永远待结算的行。
+- `TokenUsage.turnTag` 把行归到轮次；流式主循环记账跑在 HTTP 线程上，要靠 `AgentStreamHandler` 自己带标记。
+- 国际站：每次平台调用（流式、非流式、听写、决策辅助）都经 `TurnGenerations.platformCall`，由 `TurnCostService` 3 秒后上报
+  生成 id，不再依赖页脚在屏幕上。官网 PR #267 起两条扣费路都是「成本 × 加价」精确计、共用一个余数，所以报不报不影响扣多少钱。
+  轮次之外的调用各有自己的标记，用量行按 token 数认领（`TurnGenerations.claim`）。自带 Key 的调用绝不上报；换了账户也不上报给新账户。
+  新增直连平台通道的调用时必须接 `platformCall` + `finished`，否则那一行永远是估算。
+- 上报成功后后台自己去读金额（20 秒、1 分钟、3 分钟、10 分钟），打开设置页时通常已经是实扣额。
+- 扣了钱却没有用量行的（中途停止、出错的消息）也单列一行，模型写「未知模型」。
+- `knownCalls` 是本机知道的调用数，落库；官网账上不够这个数就不算结清，重启后也一样。
+- 能不能当实扣显示，唯一判据是 `RecentUsageService.covers`：已结清、查询晚于最后一次调用、调用数够、没有在跑或没有 id 的调用、
+  付款账户一致。官网说还没结清时把 `platform_turn_charge` 那条改成 `settled=false`，不要删：留着时间戳才能挡住迟到的旧回包。
+- `TokenUsage.billedTo`（站点 + 账户）在请求发出时取，不是记账时；不是当前账户的平台行不显示、不进合计；没有这一项的行只会是估算。
+- 一部分由订阅额度或点数付时，金额列只写钱包付的部分，其余写在来源旁边。
+- 合计 `local.platformTotals` 按币种分开，实扣与估算分两个数；界面目前不显示合计。
+- `PlatformUsageAccountant` 的基线只升不降。别把 `providerCost` 混进基线：累计值里可能已含还没轮到对账的调用，会重复计。
 
 ## 已知地雷
 
@@ -866,9 +934,7 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
 2. **local-mode 与团队服务器模式行为差异是一整套，不是一个开关**。`EntitlementService` 是**按本机**的
    （数据源是 `~/.aiworkdeck` 的 license/account 状态，没有 userId 维度），团队服务器上权益恒为空集。
    因此这些地方必须「非 local-mode 一律不限制 / 恒为正式版」：`LicenseService.status/activate/deactivate`、
-   `ClipboardService`、`StageQuotaService.limited()`、`LocalIdentityController` 三个端点、
-   `StorageLocationController`（整块仅 local-mode 可用）。**照着执行的话，团队案件库的每个成员都会被截到
-   20 条剪贴板 / 20 个文件且永远无法解锁**。反过来，`AccountController` / `EntitlementController` /
+   `LocalIdentityController` 三个端点、`StorageLocationController`（整块仅 local-mode 可用）。反过来，`AccountController` / `EntitlementController` /
    两个 `market/list` 必须**要求登录**——`LocalModeAccessFilter` 在 server 模式整体短路，
    而 `deploy/web/nginx.conf.example` 把 `/api/` 整段反代出去，漏检等于把账户隐私与「断开连接」暴露给匿名请求。
 3. **免登消掉了事实上的 CSRF 防线，靠 `LocalModeAccessFilter` 补**。免登前「必须带自定义头 `X-Session-Id`」
@@ -897,14 +963,10 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
    真实账号一个都不许被误排。`displayName` 改名收窄到 `username=admin`——本机替用户改名会让他在选择页里认不出自己。
    注意口径（2026-09-10 改写）：真实账号的展示名**不被 `LocalIdentityService` 改名，但会随官网刷新**
    （`AccountIdentitySync`，官网是唯一权威源）。这条不是「一个字都不动」。
-5. **免费额度只隐藏、不删数据**。这是本领域最硬的一条红线：剪贴板是**查询侧过滤**（超出的行留在库里，
-   解锁后原样可见），缓存区是**移入时拒绝**（区内已有文件一个都不动，移出方向永不拦截）。
-   全 diff 里没有任何 delete/purge 路径被额度逻辑触发，任何「顺手清理超额记录」的改动都是回归。
-   同理，自选存储位置的迁移是**复制 → 校验 → 换指针，原目录完整保留为备份**，绝不先删后搬。
+5. **搬家不删原件**。自选存储位置的迁移是**复制 → 校验 → 换指针，原目录完整保留为备份**，绝不先删后搬。
 6. **权益失效不等于把人锁在外面**。`StorageLocationService.applyOnStartup` 是无条件的：Key 被吊销 /
-   断开账户 / 离线超宽限之后，数据仍在自选路径上照常读写。所以 `GET /api/storage/location` 与
-   `POST /api/storage/location/reset`（恢复默认，只换指针不搬不删）**不设权益闸**，付费闸只留在
-   「改到新的自选位置」这一个动作上。设置页整块也不按权益隐藏，未解锁时显示 `UnlockHint` 与只读路径。
+   断开账户 / 离线超宽限之后，数据仍在自选路径上照常读写。`/api/storage/location`
+   的读取、改位置、恢复默认都不看权益（dev-board#2827）。
 7. **付费闸门在官网侧，本地缓存只用于标注**。`entitlements.json` 未签名是**有意接受**的：
    两个本地 SKU 的判定本就完全在本地执行，签名只是抬高门槛；真要钱的两条路各有服务端闸门
    （付费 bundle 下载由官网 402 把关、平台 AI 额度由 OpenRouter 侧的 key limit 强制执行）。
@@ -991,17 +1053,9 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
     另外 `security.platform-key-secret` 在 `awdk-login-enabled=true` 时**缺失即拒绝启动**
     （`PlatformAiKeyCipher` 构造器）——明文降级是典型的潜伏逃生门，这里刻意不留。
 
-18. **切到平台通道有两个入口，跨境同意闸必须两个都设**。同意（个保法第三十九条）的判定与
-    拒绝文案在 `AdminConfigController.crossBorderBlockReason(ai, crossBorderConsentService)`（静态，与
-    `toSettingsUpdates` 同款），**管理后台 `updateAdminConfig` 与首启向导 `WizardController.initialize`
-    都要调它**。这条是踩出来的：闸门最初只在管理后台，而向导走的是 `toSettingsUpdates` 静态映射、
-    完全绕过闸门——偏偏向导才是用户选平台通道的主入口（AWD_CLOUD 恒可选，见地雷 15），
-    于是勾选框摆在了没人必须经过的页面上，同意形同装饰。
-    对应地，向导也必须自带同意勾选框（只加后端闸会让 AWD_CLOUD 在向导里不可提交，违反地雷 15）；
-    **两处初值都必须是未勾选**——预先勾选的同意在个保法下无效。
-    `crossBorderConsent` 只在选平台通道时才进 payload：其余档位带 `false` 会把已有同意误撤回。
-    护栏：`CrossBorderConsentTest`（判定本身：版本作废、文案红线）
-    + `CrossBorderConsentGateSharedTest`（这道闸没有第二份实现、没有入口漏掉它；含换账户/切站/旧数据迁移）
+18. **切到平台通道不要求跨境同意（0.99.0 起，dev-board#2650）**。原来管理后台与首启向导各有一道保存门禁，已删；
+    同意由每次发送前的运行时闸把关（`ChatModelFactory.consentGate`），只管可能离开中国内地的模型。
+    护栏：`CrossBorderConsentTest`（记录何时算数、切通道不要求也不代记）
     + `CrossBorderConsentServiceTest`（登录路径绑定新账户）+ `CrossBorderConsentRuntimeGateTest`（撤回即停用）。
     两个保存入口在 `toSettingsUpdates` 之后都要调 `crossBorderConsent.stampIdentity(updates)` 补账户与站点。
 
@@ -1636,8 +1690,8 @@ return 404 兜底，云后端从 127.0.0.1 直连 Next。云侧唯一出口
   `service/account/AccountServiceTest`、`service/account/AccountEndpointTest`、
   `service/account/AccountIdentitySyncTest`、`controller/AccountControllerProfileTest`（身份展示那一组），
   `service/entitlement/EntitlementServiceTest`、`service/entitlement/FeatureCatalogTest`、
-  `service/quota/StageQuotaServiceTest`、`service/storage/StorageLocationServiceTest`、
-  `service/ClipboardQuotaTest`、`service/ai/PlatformUsageAccountantTest`、`service/ai/ChatModelFactoryTest`、
+  `service/StagingAreaNoLimitTest`、`controller/StorageLocationControllerTest`、`service/storage/StorageLocationServiceTest`、
+  `service/ClipboardHistoryTest`、`service/ai/PlatformUsageAccountantTest`、`service/ai/ChatModelFactoryTest`、
   `service/ai/{PluginMarketServiceTest, skill/SkillMarketServiceTest}`、
   `config/LocalModeAccessFilterTest`、`config/LocalModeLoopbackGuardTest`；
   server 模式加固：`service/AuthAbuseGuardTest`、`service/account/AwdkLoginServiceTest`、

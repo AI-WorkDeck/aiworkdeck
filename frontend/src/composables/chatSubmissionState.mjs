@@ -22,6 +22,11 @@ export const submissionFingerprint = (draft = {}) => JSON.stringify({
 
 export const shouldClearChatDraft = (sent, current) => submissionFingerprint(sent) === submissionFingerprint(current)
 
+/** The box still holds exactly what was sent: same words, files and pictures. The model may have been switched since. */
+export const sameChatDraft = (sent, current) => (sent.editorHtml || '') === (current.editorHtml || '')
+  && JSON.stringify((sent.fileIds || []).map(String)) === JSON.stringify((current.fileIds || []).map(String))
+  && JSON.stringify((sent.imageKeys || []).map(String)) === JSON.stringify((current.imageKeys || []).map(String))
+
 export function beginChatSubmission(tracker, draft, createId) {
   const fingerprint = submissionFingerprint(draft)
   if (!tracker.inflight) tracker.inflight = {}

@@ -33,7 +33,6 @@ export default {
   "requestFailedWithStatus": "فشل الطلب ({status})",
   "tooManyRequests": "طلبات كثيرة جدًا. يرجى الانتظار قليلًا ثم المحاولة مرة أخرى",
   "smsVerificationRequired": "يتطلب هذا الإجراء التحقق عبر الرسائل النصية القصيرة (SMS)",
-  "freeQuotaExceeded": "لقد استخدمت جميع أرصدتك المجانية",
   "serviceErrorRetryLater": "حدث خطأ في الخدمة. يرجى المحاولة مرة أخرى لاحقًا",
   "loginExpired": "انتهت صلاحية الجلسة. يرجى تسجيل الدخول مرة أخرى",
   "uploadFailed": "فشل الرفع",

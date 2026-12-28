@@ -1,0 +1,20 @@
+O|asks|false|起草一份房屋租赁合同，月租八千，别忘了押金条款
+O|asks|false|帮我写封邮件给法官助理，提醒对方别忘了排期
+O|asks|false|把这份起诉状的错别字改一下，记得检查日期
+O|asks|false|写一份律师函，不要忘了把利息算进去
+O|asks|false|总结一下今天的庭审笔录
+O|asks|false|帮我审一下第五条，别忘了看看违约金是不是过高
+O|asks|false|做一个证据清单，别忘了页码
+O|asks|false|起草股东会通知，别忘了提前十五天的要求
+O|asks|false|把合同翻成英文，不要忘记附件二
+O|asks|false|写个和解方案，别忘了考虑诉讼费
+O|asks|false|Draft a cease and desist letter, and don't forget the deadline
+O|asks|false|Summarize the deposition and note that page references are needed
+O|asks|false|Prepare a cover letter; remember to mention the enclosures
+O|asks|false|Redline this lease. Don't forget the insurance section.
+O|asks|false|Write a memo on limitation periods, keep in mind the 2021 Civil Code
+O|asks|false|Fix the numbering and remember to update the cross-references
+O|asks|false|Draft an engagement letter. Remember to use the firm's letterhead.
+O|asks|false|Make this shorter but don't forget the key dates
+O|asks|false|Draft a reply, bearing in mind that settlement talks are confidential
+O|asks|false|Review the SPA and keep in mind we act for the buyer

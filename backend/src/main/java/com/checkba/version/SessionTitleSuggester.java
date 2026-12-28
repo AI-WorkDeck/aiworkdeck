@@ -62,10 +62,10 @@ public class SessionTitleSuggester {
                         + "10 words saying what changed, e.g. \"Add payment terms\". Write it in the language of locale "
                         + LangText.localeCode() + ". Output only the title: no quotes, period or explanation.");
         try {
-            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> chatModelFactory
-                    .getAuxChatModel(Duration.ofSeconds(30))
+            var model = PlatformAiUserScope.call(userId, () -> chatModelFactory.getAuxChatModel(Duration.ofSeconds(30)));
+            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> model
                     .generate(List.of(SystemMessage.from(system), UserMessage.from(digest))));
-            recordUsage(projectId, userId, r);
+            recordUsage(projectId, userId, chatModelFactory.modelIdOf(model), r);
             String title = cleanTitle(r.content() == null ? null : r.content().text());
             if (!title.isEmpty()) return title;
         } catch (RuntimeException e) {
@@ -163,10 +163,10 @@ public class SessionTitleSuggester {
         }
     }
 
-    private void recordUsage(long projectId, Long userId, Response<AiMessage> r) {
+    private void recordUsage(long projectId, Long userId, String modelId, Response<AiMessage> r) {
         try {
             if (r.tokenUsage() != null) {
-                tokenUsageService.recordUsage(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
+                tokenUsageService.recordUsage(projectId, userId, modelId, r.tokenUsage(), null);
             }
         } catch (Exception e) {
             log.warn("提交说明 token 记账失败: {}", LogSafe.why(e));

@@ -5,8 +5,8 @@
 // **本文件刻意零依赖**：档位、余额、单价、弹窗、翻译都由调用方注入，好让 node:test 直接导入；
 // 接线在同目录 paidTranscribeGate.js。
 //
-// 红线：平台档转写一提交就预扣 Credits，所以**每次都问**，不做「不再提示」记忆。
-// 只有能确定不花 Credits 的情形才放行不问：本机 local、自备 Key byok、这台机器根本没有平台档，
+// 红线：平台档转写一提交就从余额预扣，所以**每次都问**，不做「不再提示」记忆。
+// 只有能确定不花余额的情形才放行不问：本机 local、自备 Key byok、这台机器根本没有平台档，
 // 或这份音频已经转写过 / 正在转写（register-file 幂等，不会再提交）。
 // 档位读不到时照样问——读不到就当成可能扣费，宁可多一次点击，不替用户花钱。
 
@@ -27,7 +27,7 @@ function fmtDuration(ms) {
 }
 
 /**
- * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字。
+ * 价钱（分，可带小数）→ 按界面语言写的数字，不带币种（币种由调用方加在前面）。
  * 两位小数；0.1 以下写到两位有效数字（0.012、0.0018），收费的不会显示成 0。只管显示，扣费照精确价；外层文案都带「约」或「预计」。
  * 只收 0 和 1e-10 到 1e11 分之间的数；没有价、不是数、超出这个范围：给 null，由调用方显示「没有报价」，绝不显示成 0。
  */
@@ -82,6 +82,7 @@ async function quiet(fn, timeoutMs) {
  *   showDialog: (opts: object) => Promise<{confirm: boolean}>,
  *   t: (key: string, params?: object) => string,
  *   getLocale?: () => string,
+ *   getCurrency: () => Promise<string>,   币种符号；还不知道是哪个站时给 ''，那时不写金额
  *   timeoutMs?: number,
  * }} deps
  * @returns {Promise<boolean>} true = 可以提交
@@ -97,9 +98,10 @@ export async function confirmPaidTranscription(opts, deps) {
     if (ctx.provider === 'local' || ctx.provider === 'byok') return true
     if (ctx.platformAvailable === false) return true
   }
-  const [balanceCents, price] = await Promise.all([
+  const [balanceCents, price, currency] = await Promise.all([
     quiet(deps.getBalanceCents, timeoutMs),
     quiet(deps.getAsrPrice, timeoutMs),
+    quiet(deps.getCurrency, timeoutMs),
   ])
   const t = deps.t
   const lines = [t('meeting.paidConfirmBody')]
@@ -107,9 +109,9 @@ export async function confirmPaidTranscription(opts, deps) {
     lines.push(t('meeting.paidConfirmDuration', { duration: fmtDuration(o.durationMs) }))
   }
   const est = estimateAsrCost(price, o.durationMs, deps.getLocale ? deps.getLocale() : undefined)
-  if (est) {
+  if (est && currency) {
     lines.push(t(est.kind === 'total' ? 'meeting.paidConfirmEstimate' : 'meeting.paidConfirmPerMinute',
-      { credits: est.credits }))
+      { amount: currency + est.credits }))
   }
   // 余额本身不上屏（录屏 / 投屏会外泄，dev-board#1713 #119），只在不够这次（时长未知时按一分钟）时提示。
   const balance = balanceCents == null ? NaN : Number(balanceCents)

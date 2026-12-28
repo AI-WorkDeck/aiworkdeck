@@ -107,8 +107,11 @@ export const tabDragSplitMethods = {
       if (!file) return true
       if (this.useLibreEditor(file)) {
         const inst = (this._libreRefs || {})[fromPane + ':' + fileId]
-        if (inst && inst.ready && !inst.docLoadFailed && inst.file && (inst.dirty || inst.saving)) {
-          try { return (await inst.flushSave({ timeoutMs: 10000 })) !== false } catch (e) {
+        // also when it looks clean, and as the last save: the instance is unmounted next, so a PPT text edit
+        // still open or keys the engine has not taken yet must be collected first, as closeFile does (#2657).
+        // a clean editor waiting to reload from disk has nothing of its own to save (flushSave answers false for it)
+        if (inst && inst.ready && !inst.docLoadFailed && inst.file && !(inst._pendingReload && !inst.dirty && !inst.saving)) {
+          try { return (await inst.flushSave({ timeoutMs: 10000, final: true })) !== false } catch (e) {
             console.warn('[ProjectOverview] move flush-save failed:', e)
             return false
           }

@@ -535,6 +535,10 @@ class WritingSuggestionServiceTest {
         var valid=approvedNode(candidate);
         assertFalse(valid.has("confidence")); assertFalse(valid.has("certainty"));
         assertTrue(reviewApproved(valid,advice,snapshot.facts()));
+        for(int length:new int[]{311,600}) {   // 311: a real approval that was dropped (dev-board#2871)
+            var wordy=valid.deepCopy(); wordy.put("reason","长".repeat(length));
+            assertTrue(reviewApproved(wordy,advice,snapshot.facts()),"reason of "+length+" characters");
+        }
         for(int variant=0;variant<24;variant++) {
             var node=valid.deepCopy();
             switch(variant) {
@@ -551,7 +555,7 @@ class WritingSuggestionServiceTest {
                 case 10 -> node.put("reviewedCandidate","模型修订后的其他候选");
                 case 11 -> node.remove("reviewedCandidate");
                 case 12 -> node.put("reason"," ");
-                case 13 -> node.put("reason","长".repeat(241));
+                case 13 -> node.put("reason","长".repeat(601));
                 case 14 -> node.put("reason",true);
                 case 15 -> node.remove("reason");
                 case 16 -> node.remove("evidence");
@@ -868,4 +872,87 @@ class WritingSuggestionServiceTest {
         }));
     }
 
+
+    /** Official reviewers were chosen when the request started; the user has since moved to their own account. */
+    @Test void switchingToAnOwnAccountStopsTheOfficialReviewers() throws Exception {
+        var account=new com.checkba.service.ai.own.OwnAiRoutingFixture("http://127.0.0.1:9");
+        service.close(); service=new WritingSuggestionService(contexts,models,usage,json,account.routing);
+        snapshot=reportSnapshot(); View job=start("autocomplete"); assertEquals("RUNNING",job.status());
+        account.selection.setActive("deepseek");
+        complete(automaticResult(snapshot,"便于委员按事项查阅和办理。"));
+        verify(reviewer0,never()).generateCancellable(anyList(),anyInt(),any());
+        verify(reviewer1,never()).generateCancellable(anyList(),anyInt(),any());
+        View after=service.get(1L,10L,job.id()); assertEquals("EMPTY",after.status());
+        assertTrue(after.advice().isEmpty()); assertTrue(after.error()==null || after.error().isBlank(),after.error());
+    }
+    /** Switched while the three models were being chosen: not even the first request goes out. */
+    @Test void switchingWhileTheModelsAreChosenSendsNothing() throws Exception {
+        var account=new com.checkba.service.ai.own.OwnAiRoutingFixture("http://127.0.0.1:9");
+        service.close(); service=new WritingSuggestionService(contexts,models,usage,json,account.routing);
+        when(models.getAutomaticWritingReviewModel(any(),eq(1))).thenAnswer(i -> { account.selection.setActive("deepseek"); return reviewer1; });
+        snapshot=reportSnapshot(); View job=start("autocomplete");
+        verify(model,never()).generateCancellable(anyList(),anyInt(),any());
+        assertEquals("EMPTY",service.get(1L,10L,job.id()).status());
+    }
+    /** Reviews already on their way are not chased, but their answer no longer counts. */
+    @Test void reviewsReturningAfterAnAccountSwitchAreDropped() throws Exception {
+        String candidate="便于委员按事项查阅和办理。";
+        for(boolean switched:List.of(false,true)) {
+            var account=new com.checkba.service.ai.own.OwnAiRoutingFixture("http://127.0.0.1:9");
+            service.close(); service=new WritingSuggestionService(contexts,models,usage,json,account.routing);
+            snapshot=reportSnapshot(); View job=start("autocomplete");
+            complete(automaticResult(snapshot,candidate));
+            review(0,approvedReview(snapshot,candidate,"事实有据，完整句自然接续"));
+            if(switched) account.selection.setActive("deepseek");
+            review(1,approvedReview(snapshot,candidate,"事实有据，完整句自然接续"));
+            assertEquals(switched?"EMPTY":"READY",service.get(1L,10L,job.id()).status());
+        }
+    }
+    /** The other way round, on the user's own account: each change happens while the first request is being answered. */
+    @Test void anyChangeToTheOwnAccountStopsItsReviewers() throws Exception {
+        for(String change:List.of("none","official","other","key","removed")) {
+            var requests=new java.util.concurrent.atomic.AtomicInteger();
+            var changed=new AtomicReference<Runnable>();
+            var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+            snapshot=reportSnapshot();
+            String advice=automaticResult(snapshot,"便于委员按事项查阅和办理。");
+            server.createContext("/",x -> {
+                x.getRequestBody().readAllBytes();
+                if(requests.incrementAndGet()==1) changed.get().run();
+                byte[] out=("data: "+json.writeValueAsString(Map.of("choices",List.of(Map.of("index",0,"delta",Map.of("content",advice),"finish_reason","stop"))))
+                        +"\n\ndata: [DONE]\n\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                x.getResponseHeaders().set("Content-Type","text/event-stream"); x.sendResponseHeaders(200,out.length);
+                x.getResponseBody().write(out); x.close();
+            });
+            server.start();
+            try {
+                String url="http://127.0.0.1:"+server.getAddress().getPort();
+                var account=new com.checkba.service.ai.own.OwnAiRoutingFixture(url);
+                account.selection.setActive("deepseek");
+                account.selection.setModels("custom","local-main","local-aux");
+                var same=new com.checkba.service.ai.own.OwnAiAccounts.Account("fake-deepseek",null);
+                var custom=new com.checkba.service.ai.own.OwnAiAccounts.Account("",url);
+                changed.set(() -> { switch(change) {
+                    case "official" -> account.selection.setActive(null);
+                    case "other" -> account.selection.setActive("custom");
+                    case "key" -> account.accounts.replaceAll(Map.of("custom",custom,"deepseek",
+                            new com.checkba.service.ai.own.OwnAiAccounts.Account("new-synthetic-key",null)));
+                    case "removed" -> account.accounts.replaceAll(Map.of("custom",custom));
+                    default -> account.accounts.replaceAll(Map.of("custom",custom,"deepseek",same));
+                } });
+                service.close(); service=new WritingSuggestionService(contexts,models,usage,json,account.routing);
+                View job=start("autocomplete");
+                long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+                while(service.get(1L,10L,job.id()).status().equals("RUNNING") && System.nanoTime()<until) Thread.sleep(10);
+                Thread.sleep(200);
+                View after=service.get(1L,10L,job.id());
+                assertEquals("EMPTY",after.status(),change);
+                if(change.equals("none")) assertTrue(requests.get()>1,"reviewers are asked when nothing changed");
+                else {
+                    assertEquals(1,requests.get(),change);
+                    assertTrue(after.error()==null || after.error().isBlank(),change+": "+after.error());
+                }
+            } finally { server.stop(0); }
+        }
+    }
 }

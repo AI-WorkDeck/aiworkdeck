@@ -3,7 +3,7 @@
 
 export default {
   "historicalDiscussion": "Eerdere besprekingen",
-  "cloudClient": "U kunt gedeelde antwoorden van de assistent lezen. Interne projectleden vragen antwoorden aan met AI-tegoed van het platform.",
+  "cloudClient": "U kunt gedeelde antwoorden van de assistent lezen. Interne projectleden vragen antwoorden aan met de AI van het platform (naar gebruik afgerekend).",
   "assistantShared": "Cloudassistent-groep · Zichtbaar voor groepsleden",
   "assistantPrivate": "Cloudassistent-chat · Alleen zichtbaar voor u",
   "chatType": "Gesprekstype",
@@ -68,9 +68,9 @@ export default {
   "replyFailed": "De assistent heeft dit antwoord nog niet voltooid.",
   "retryReply": "Antwoord van assistent opnieuw proberen",
   "message": "Dit bericht",
-  "cloudGroup": "Gebruikt AI-tegoed van het platform en materiaal dat in dit gesprek is gedeeld om in de cloud te antwoorden.",
-  "cloudPrivate": "Gebruikt AI-tegoed van het platform en projectmateriaal dat u kunt lezen om in de cloud te antwoorden.",
-  "cloudScope": "Gebruikt AI-tegoed van het platform en op dit niveau gedeelde informatie om in de cloud te antwoorden.",
+  "cloudGroup": "Gebruikt de AI van het platform (naar gebruik afgerekend) en materiaal dat in dit gesprek is gedeeld om in de cloud te antwoorden.",
+  "cloudPrivate": "Gebruikt de AI van het platform (naar gebruik afgerekend) en projectmateriaal dat u kunt lezen om in de cloud te antwoorden.",
+  "cloudScope": "Gebruikt de AI van het platform (naar gebruik afgerekend) en op dit niveau gedeelde informatie om in de cloud te antwoorden.",
   "contextDetails": "Context en model",
   "contextPrivate": "Projectgegevens, de bestandscatalogus en delen van leesbaar materiaal worden met uw vraag meegezonden. Uw lokaal gekozen model wordt niet gebruikt.",
   "contextShared": "Chatberichten en openbaar gedeelde bijlagen kunnen worden gebruikt. Uw lokaal gekozen model wordt niet gebruikt.",

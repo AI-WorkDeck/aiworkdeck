@@ -156,7 +156,7 @@ export default {
   appearanceSystem: '跟随系统',
   skinSectionTitle: '主题皮肤',
   skinDefaultName: '东方清雅（默认）',
-  walletChipTitle: 'Credits 余额与会员等级，点击打开账户设置',
+  walletChipTitle: '账户余额与会员等级，点击打开账户设置',
   walletMenuLabel: '账户与余额',
   trialInfo: '试用版说明',
   // 宽限预警 chip 与说明弹窗（2026-08 官方版必须账户登录）
@@ -387,6 +387,8 @@ export default {
   fileMissing: '文件不存在',
   fileNotOnDisk: '磁盘上没有这份文件',
   revealFailed: '无法在访达中显示',
+  revealFailedExplorer: '无法在资源管理器中显示',
+  revealFailedFileManager: '无法在文件管理器中显示',
   shareFailed: '无法发送这份文件',
   shareUnsupported: '当前系统不支持发送',
   shareClipboardHint: '文件已复制，切到微信选好对话后按 Ctrl+V 即可发送',

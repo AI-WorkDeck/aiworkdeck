@@ -61,9 +61,6 @@ export default {
   // stagingArea.js
   loadStagingFailed: 'Failed to load staging area files',
   addedToStaging: 'Added to staging area',
-  stagingFullTitle: 'Staging Area Full',
-  learnMore: 'Learn More',
-  okKnown: 'Got It',
   addToStagingFailed: 'Failed to add to staging area',
   movedToRootFallback: 'Original folder no longer exists; moved to the root directory',
   removeFromStagingFailed: 'Failed to remove from staging area',
@@ -103,7 +100,6 @@ export default {
   ocrLocalFailedConfirm: 'Use cloud recognition',
   ocrAlreadySearchable: '"{name}" already has a text layer and is searchable; no new file was created',
   ocrStopped: 'Stopped; {count} file(s) not processed',
-  "subscribeProBtn": "Pro ¥9.9",
   // tab strip right-click menu (patrol 1205-0150)
   tabMenu: {
     aria: 'Tab actions',

@@ -27,6 +27,10 @@ public class FileOcrController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.UserRateLimiter rateLimiter;
 
+    /** 识别窗口上写的价格是给哪个账户看的（dev-board#2827）。可缺省，理由同上。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.platform.PaidServicePrices prices;
+
     private static Long user(String session) {
         Long user = AuthController.getUserIdFromSession(session);
         if (user == null) throw new UnauthorizedException("请先登录");
@@ -53,8 +57,12 @@ public class FileOcrController {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(LangText.of("不支持的输出格式", "Unsupported output format"));
         }
-        FileOcrService.Outcome outcome = service.run(projectId, fileId, user, new FileOcrService.Request(
-                str(body, "jobId"), output, str(body, "name"), str(body, "consentVersion")));
+        FileOcrService.Request request = new FileOcrService.Request(
+                str(body, "jobId"), output, str(body, "name"), str(body, "consentVersion"));
+        // 带了看价格时的账户就只花它的余额；没弹过窗口（以前同意过云端识别）的照旧
+        String payer = str(body, "payer");
+        FileOcrService.Outcome outcome = prices == null || payer == null ? service.run(projectId, fileId, user, request)
+                : prices.spend(payer, () -> service.run(projectId, fileId, user, request));
         Map<String, Object> data = new HashMap<>();
         data.put("status", outcome.status());
         data.put("text", outcome.text());

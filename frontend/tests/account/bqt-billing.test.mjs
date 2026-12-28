@@ -74,7 +74,7 @@ const accountSection = admin.slice(admin.indexOf('<!-- 未连接：'), admin.ind
 const renderAdmin = ssrRenderer(accountSection, 'admin-bqt')
 async function adminHtml(bqt) {
   const subscription = { active: true, monthlyUsedCents: 0, monthlyLimitCents: 74500, weeklyUsedCents: 0, weeklyLimitCents: 20000 }
-  const app = Vue.createSSRApp({ ssrRender: renderAdmin, data: () => ({ siteInUse: 'cn', isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, isBqtBilling: bqt, walletBqtMember: bqt ? bqtMemberView(member) : null, account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, subscription, walletBalanceText: '¥123.45', membershipData: null, tierRulesOpen: false, membershipTiers: [], accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: v => String(v || ''), subscriptionCredits: () => '0', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, openSubscriptionAccount() {}, onRefreshEntitlements() {}, onSignOut() {} } })
+  const app = Vue.createSSRApp({ ssrRender: renderAdmin, data: () => ({ siteInUse: 'cn', isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, isBqtBilling: bqt, walletBqtMember: bqt ? bqtMemberView(member) : null, account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, subscription, walletBalanceText: '¥123.45', membershipData: null, tierRulesOpen: false, membershipTiers: [], accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: v => String(v || ''), subscriptionAmount: () => '0', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, openSubscriptionAccount() {}, onRefreshEntitlements() {}, onSignOut() {} } })
   app.component('SettingsRow', { render() { return Vue.h('div', this.$slots.default?.()) } })
   app.component('SettingsSection', { props: ['title'], render() { return Vue.h('section', [this.title, this.$slots.default?.()]) } })
   app.config.globalProperties.$t = key => key
@@ -105,7 +105,7 @@ test('standard accounts keep recharge, redeem and subscription entries', async (
 const dialog = read('../../src/components/RechargeDialog.vue')
 const renderDialog = ssrRenderer(dialog.slice(dialog.indexOf('<template>') + 10, dialog.lastIndexOf('</template>')), 'recharge-bqt')
 async function dialogHtml(bqtOnly) {
-  const app = Vue.createSSRApp({ ssrRender: renderDialog, data: () => ({ visible: true, site: 'cn', bqtOnly, step: 'pick', presetCents: [5000], selectedCents: 5000, customInput: '', currencySymbol: '¥', submitting: false, submitLabel: 'admin.rechargeSubmit', inputError: '' }), methods: { close() {}, submit() {}, pickPreset() {} } })
+  const app = Vue.createSSRApp({ ssrRender: renderDialog, data: () => ({ visible: true, site: 'cn', bqtOnly, step: 'pick', presetCents: [5000], selectedCents: 5000, customInput: '', currencySymbol: '¥', submitting: false, submitLabel: 'admin.rechargeSubmit', inputError: '', counts: [], rows: [], pro: null, aiUse: null, isCnSite: true }), methods: { close() {}, submit() {}, pickPreset() {} } })
   app.config.globalProperties.$t = key => key
   app.config.warnHandler = () => {}
   return SSR.renderToString(app)
@@ -128,7 +128,7 @@ test('recharge dialog submit refuses bqt accounts and checks billing line on ope
   const checkStart = dialog.indexOf('    async checkBillingLine() {')
   const check = dialog.slice(checkStart, dialog.indexOf('\n    pickPreset(', checkStart))
   const run = new Function('getAccountBalance', 'isBqtBillingLine', `return ({${check}}).checkBillingLine`)(async () => ({ connected: true, billingLine: 'bqt' }), isBqtBillingLine)
-  const vm = { visible: true, bqtOnly: false }
+  const vm = { visible: true, bqtOnly: false, askedNow: () => () => true }
   await run.call(vm)
   assert.equal(vm.bqtOnly, true)
 })

@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "OCR Tangkap Layar hanya didukung di web",
   "loadStagingFailed": "Gagal memuat berkas area transit",
   "addedToStaging": "Ditambahkan ke area transit",
-  "stagingFullTitle": "Area Transit Penuh",
-  "learnMore": "Pelajari Lebih Lanjut",
-  "okKnown": "Mengerti",
   "addToStagingFailed": "Gagal menambahkan ke area transit",
   "movedToRootFallback": "Folder asli sudah tidak ada; telah dipindahkan ke direktori induk",
   "removeFromStagingFailed": "Gagal menghapus dari area transit",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Gunakan pengenalan cloud",
   "ocrAlreadySearchable": "\"{name}\" sudah memiliki lapisan teks dan dapat dicari; tidak ada file baru yang dibuat",
   "ocrStopped": "Dihentikan; {count} file tidak diproses",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Tindakan tab",
     "close": "Tutup",

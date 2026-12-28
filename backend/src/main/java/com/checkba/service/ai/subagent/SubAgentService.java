@@ -104,6 +104,10 @@ public class SubAgentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.telemetry.InstallIdentityService installIdentity;
 
+    /** 收费服务的价格与「看过没有」（dev-board#2827）；手工装配的测试里为 null，不问。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.platform.PaidServicePrices paidServicePrices;
+
     /**
      * 一个在跑的子任务。conversationId 一并记下来是为了鉴权：
      * 取消端点只允许停「自己会话里的」子任务，光凭一个 subtaskId 不足以授权。
@@ -247,13 +251,18 @@ public class SubAgentService {
         // 本身在名单上就照用，否则与未指定时一样改走零留存辅助模型
         String parentModel = parentCtx == null ? null : parentCtx.modelId();
         boolean overridden = modelOverride != null && !modelOverride.isBlank();
-        String zdrHelper = chatModelFactory.zdrHelperFor(parentModel);
-        String configuredModel = zdrHelper != null
+        // dev-board#2863: on the user's own account a subtask stays on that account (its small model, or the
+        // named model when the account has it). The configured sub-agent model is an official model id.
+        boolean ownAccount = chatModelFactory.usesOwnAccount();
+        String zdrHelper = ownAccount ? null : chatModelFactory.zdrHelperFor(parentModel);
+        String configuredModel = ownAccount
+                ? (overridden ? modelOverride : chatModelFactory.auxModelIdInEffect())
+                : zdrHelper != null
                 ? (overridden ? chatModelFactory.namedHelperModelId(modelOverride, parentModel) : zdrHelper)
                 : overridden ? modelOverride : auxModelResolver.subAgentModelId(props.getModel());
-        String modelId = chatModelFactory.usesProviderCatalog()
+        String modelId = ownAccount || chatModelFactory.usesProviderCatalog()
                 ? chatModelFactory.resolveEffectiveModelId(configuredModel) : configuredModel;
-        if (!(chatModelFactory.usesProviderCatalog() ? chatModelFactory.isAvailableModel(modelId) : AllowedModels.isAllowed(modelId))) {
+        if (!ownAccount && !(chatModelFactory.usesProviderCatalog() ? chatModelFactory.isAvailableModel(modelId) : AllowedModels.isAllowed(modelId))) {
             log.warn("子 Agent 模型 '{}' 不在可用模型清单内，子任务 {} 未派发", modelId, subtaskId);
             SubAgentResult rejected = SubAgentResult.failure(subtaskId,
                     com.checkba.service.LangText.of(
@@ -454,13 +463,13 @@ public class SubAgentService {
                 // 优先走与主循环同一个流式通道（W6）：它给 system 打提示缓存断点、并回报 cached_tokens；
                 // 非流式 OpenAiChatModel 两样都没有——核验员 10 轮调用全部按全价算、cached 一栏全是空。
                 dev.langchain4j.model.chat.StreamingChatLanguageModel streaming = chatModelFactory.getStreamingChatModel(modelId);
-                // 只有平台/OpenRouter 的流式实现支持带工具的三参 generate 并回报缓存；Ollama 等走原路
+                // 只有平台/OpenRouter 和用户自己账户的流式实现支持带工具的三参 generate 并回报缓存；Ollama 等走原路
                 // mustConsult 第一轮：强制先调一次检索/读取工具（tool_choice 具名函数），之后回到 auto
                 String choice = mustConsult && !specs.isEmpty() ? consultToolChoice(round, toolsUsed.isEmpty(), specs) : null;
                 if (choice != null && !"auto".equals(choice)) log.info("[SubAgent] {} round {} tool_choice {}", subtaskId, round, choice);
-                if (streaming instanceof com.checkba.service.ai.OpenRouterStreamingChatModel orm && choice != null) {
+                if (streaming instanceof com.checkba.service.ai.CancellableStreamingChatModel orm && choice != null) {
                     response = generateBlocking(orm, messages, specs, choice, cacheUsage, turnTag(parentCtx));
-                } else if (streaming instanceof com.checkba.service.ai.OpenRouterStreamingChatModel) {
+                } else if (streaming instanceof com.checkba.service.ai.CancellableStreamingChatModel) {
                     response = generateBlocking(streaming, messages, specs, cacheUsage, turnTag(parentCtx));
                 } else {
                     ChatLanguageModel model = chatModelFactory.getChatModel(modelId);
@@ -581,7 +590,7 @@ public class SubAgentService {
         return null;
     }
 
-    static Response<AiMessage> generateBlocking(com.checkba.service.ai.OpenRouterStreamingChatModel model,
+    static Response<AiMessage> generateBlocking(com.checkba.service.ai.CancellableStreamingChatModel model,
                                                 List<ChatMessage> messages, List<ToolSpecification> specs,
                                                 String toolChoice, Integer[] cacheUsage, String turnTag) throws Exception {
         java.util.concurrent.CompletableFuture<Response<AiMessage>> done = new java.util.concurrent.CompletableFuture<>();
@@ -595,7 +604,7 @@ public class SubAgentService {
             }
             @Override public String turnTag() { return turnTag; }
         };
-        model.generateConsultRound(messages, specs, toolChoice, handler);
+        model.consultRound(messages, specs, toolChoice, handler);
         try {
             return done.get();
         } catch (java.util.concurrent.ExecutionException e) {
@@ -681,8 +690,20 @@ public class SubAgentService {
             log.info("[SubAgent] refused out-of-scope tool '{}' (scope {})", resolved, allowed);
             return "Error: tool '" + resolved + "' is outside this sub-agent's tool scope.";
         }
+        // 用户还没看过价格的收费服务：子 Agent 出不了价格卡，交回主 Agent 先给价格（dev-board#2827）
+        String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(resolved);
+        String payer = service == null || paidServicePrices == null ? null : paidServicePrices.payer();
+        if (service != null && paidServicePrices != null
+                && !paidServicePrices.toAsk(Set.of(service), subCtx.userId()).isEmpty()) {
+            return "Error: " + LangText.of(
+                    "工具 '" + resolved + "' 按次收费，用户还没有看过价格，没有调用，也没有扣费。请在结果里写明要查什么，由主 Agent 调用。",
+                    "tool '" + resolved + "' is charged per use and the user has not seen its price yet. Nothing was called or charged. "
+                            + "Say in your result what needs to be looked up; the main agent will call it.");
+        }
         toolsUsed.add(resolved);
-        ToolRegistry.ToolResult result = toolRegistry.execute(rawName, argsJson, subCtx);
+        // 只能花刚核对过的那个账户的余额；期间换了账户，请求发不出去
+        ToolRegistry.ToolResult result = com.checkba.service.platform.PaidCallScope.call(payer,
+                () -> toolRegistry.execute(rawName, argsJson, subCtx));
         com.checkba.service.ai.DateSources.noteText(subCtx.conversationId(), resolved, argsJson, result.output(), subCtx.activeFileId(),
                 toolRegistry.runsPluginCode(resolved));
         if (result.success() && READ_FILE_TOOLS.contains(resolved)) {

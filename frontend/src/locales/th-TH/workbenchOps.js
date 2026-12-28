@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "OCR จับภาพหน้าจอรองรับเฉพาะบนเว็บเท่านั้น",
   "loadStagingFailed": "โหลดไฟล์ในพื้นที่พักไฟล์ไม่สำเร็จ",
   "addedToStaging": "เพิ่มลงในพื้นที่พักไฟล์แล้ว",
-  "stagingFullTitle": "พื้นที่พักไฟล์เต็มแล้ว",
-  "learnMore": "ดูรายละเอียด",
-  "okKnown": "เข้าใจแล้ว",
   "addToStagingFailed": "เพิ่มลงในพื้นที่พักไฟล์ไม่สำเร็จ",
   "movedToRootFallback": "ไม่พบโฟลเดอร์เดิม จึงย้ายไปยังไดเรกทอรีรากแล้ว",
   "removeFromStagingFailed": "นำออกจากพื้นที่พักไฟล์ไม่สำเร็จ",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "ใช้การรู้จำบนคลาวด์",
   "ocrAlreadySearchable": "\"{name}\" มีชั้นข้อความอยู่แล้วและค้นหาได้ จึงไม่ได้สร้างไฟล์ใหม่",
   "ocrStopped": "หยุดแล้ว ไม่ได้ประมวลผล {count} ไฟล์",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "การทำงานของแท็บ",
     "close": "ปิด",

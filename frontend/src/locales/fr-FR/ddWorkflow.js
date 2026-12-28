@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Importer les documents de travail",
   "draftReport": "Rédiger le rapport de due diligence",
   "draftHint": "Les brouillons ne sont visibles que par les avocats. Les exigences publiées sont verrouillées ; copiez la liste de contrôle pour les réviser.",
-  "aiReviewEnabled": "Activer les vérifications par l'IA (utilise les crédits IA de l'avocat qui publie, avec le consentement du client)",
+  "aiReviewEnabled": "Activer les vérifications par l'IA (facturé sur le compte de l'avocat qui publie, avec le consentement du client)",
   "searchItems": "Rechercher des éléments ou des exigences",
   "untitledItem": "Élément sans titre",
   "noMatchingItems": "Aucun élément ne correspond à ces filtres.",

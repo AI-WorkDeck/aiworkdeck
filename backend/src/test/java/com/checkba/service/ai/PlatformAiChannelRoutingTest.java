@@ -125,7 +125,7 @@ class PlatformAiChannelRoutingTest {
         PlatformAiChannel channel = channel(false);
         AccountException e = assertThrows(AccountException.class,
                 () -> PlatformAiUserScope.call(1L, channel::apiKey));
-        assertTrue(e.getMessage().contains("刷新额度"), e.getMessage());
+        assertTrue(e.getMessage().contains("断开账户后重新连接"), e.getMessage());
         assertNotMistakenForLogout(e.getMessage());
         verify(accountService, never()).fetchAiKey();
     }

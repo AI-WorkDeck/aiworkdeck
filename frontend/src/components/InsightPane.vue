@@ -269,6 +269,7 @@ import {
   parseDocInsight, getDocInsight, getDocInsightEntity, refreshDocInsightEntity,
 } from '@/services/api.js'
 import { matchEntityAt, fixSuggestions, fixBlockReason, findingLocateQuote } from '@/utils/insightMatch.js'
+import { tellPrice } from '@/utils/priceNoticeGate.js'
 import {
   companyRows, companyShareholders, lawArticle, caseRecord, rawFallback,
   authoritative, caseRecognition, citationDetail, projectFile,
@@ -446,10 +447,12 @@ export default {
         if (!stillCurrent()) return
         if (!saved) { this.error = this.$t('insight.saveRequired'); return }
         if (!this.canWrite) return
-        await parseDocInsight(forProject, forDoc)
+        const price = await tellPrice(['law', 'company'])
+        if (!price || !stillCurrent()) return
+        await parseDocInsight(forProject, forDoc, price.payer)
         if (stillCurrent()) await this.load()
       } catch (e) {
-        if (stillCurrent()) this.error = (e && e.message) || this.$t('insight.parseFailed')
+        if (stillCurrent() && e?.code !== 'cancelled') this.error = (e && e.message) || this.$t('insight.parseFailed')
       } finally {
         this.parsing = false
       }
@@ -516,10 +519,14 @@ export default {
     },
     async refreshEntity(e) {
       if (!this.pid || !e || !e.id || !this.canWrite) return
+      const forProject = this.pid, forDoc = this.did
+      const price = !['COMPANY', 'LAW', 'CASE'].includes(e.kind) || await tellPrice([e.kind === 'COMPANY' ? 'company' : 'law'])
+      if (!price) return
+      if (this._disposed || this.pid !== forProject || this.did !== forDoc) return
       this.detailLoading = { ...this.detailLoading, [e.id]: true }
       this.detailErr = { ...this.detailErr, [e.id]: '' }
       try {
-        const v = unwrap(await refreshDocInsightEntity(this.pid, e.id)) || {}
+        const v = unwrap(await refreshDocInsightEntity(this.pid, e.id, price.payer)) || {}
         const next = this.entities.map((x) => (x.id === e.id
           ? { ...x, retrievalStatus: v.retrievalStatus, retrievalSource: v.retrievalSource, retrievalNote: v.retrievalNote, retrievalHint: v.retrievalHint || null, hasDetail: v.hasDetail, fetchedAt: v.fetchedAt }
           : x))
@@ -527,7 +534,7 @@ export default {
         this.details = { ...this.details, [e.id]: v.detail || null }
         this.expandedId = e.id
       } catch (err) {
-        this.detailErr = { ...this.detailErr, [e.id]: (err && err.message) || this.$t('insight.refreshFailed') }
+        if (err?.code !== 'cancelled') this.detailErr = { ...this.detailErr, [e.id]: (err && err.message) || this.$t('insight.refreshFailed') }
       } finally {
         this.detailLoading = { ...this.detailLoading, [e.id]: false }
       }

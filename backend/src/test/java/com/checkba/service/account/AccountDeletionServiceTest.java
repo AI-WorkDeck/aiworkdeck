@@ -22,6 +22,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -39,6 +40,31 @@ class AccountDeletionServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(f.svc(), "editLedgerFiles", ledger);
         f.svc().deleteAccount(7L);
         verify(ledger).deleteUser(7L);
+    }
+
+    @Test
+    void keepsTheRecordOfConsentAsProofWhenDeletingAccount() {
+        // dev-board#2650: closed before the row it is taken from, and before the binding that names the account
+        Fixture f = fixture(List.of());
+        var records = mock(com.checkba.service.ai.CrossBorderConsentRecordService.class);
+        var current = mock(com.checkba.repository.UserCrossBorderConsentRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.svc(), "crossBorderRecords", records);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.svc(), "crossBorderConsents", current);
+        var bindings = org.springframework.test.util.ReflectionTestUtils.getField(f.svc(), "bindingRepository");
+        f.svc().deleteAccount(7L);
+        var order = inOrder(records, current, bindings);
+        order.verify(records).close(eq(7L), any());
+        order.verify(current).deleteById(7L);
+        order.verify((com.checkba.repository.AccountBindingRepository) bindings).deleteByUserId(7L);
+    }
+
+    @Test
+    void removesTheLinkedGitRepositoriesAndTheirTokensWhenDeletingAccount() {
+        Fixture f = fixture(List.of());
+        var links = mock(com.checkba.repository.AddinGitRepoLinkRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.svc(), "gitRepoLinks", links);
+        f.svc().deleteAccount(7L);
+        verify(links).deleteByUserId(7L);
     }
 
     @Test
