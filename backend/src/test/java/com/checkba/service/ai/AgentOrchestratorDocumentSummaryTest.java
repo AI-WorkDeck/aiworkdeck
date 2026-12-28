@@ -358,6 +358,16 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     @Test
+    void theRewriteIsTheOnlyExtraRequestEvenWhenItAnswersWithATool() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "zh-CN";
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                startStream(), AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(2, model.calls.get());
+        assertTrue(persisted().contains(ReplyLanguageCheckTest.NOTE_ZH_REPLAY), "the first answer stays: " + persisted());
+    }
+
+    @Test
     void anEnglishNoteQuotingChineseNamesNeedsNoRewrite() {
         requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
         appLanguage = "en-US";

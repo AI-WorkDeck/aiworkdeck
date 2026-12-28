@@ -4967,7 +4967,7 @@ public class AgentOrchestrator {
                 }
                 // 汇报轮只回了一个工具调用（原生，或 DeepSeek DSML 改写成的 <tool_code>）：工具不会执行，
                 // 再给一次不带工具、只要汇报的机会；第二次仍是调用才落「未能生成完整的修改说明」（dev-board#2229）。
-                if (!guard.documentSummaryRetried && isToolCallOnlySummary(aiMessage)) {
+                if (!guard.languageRewrite && !guard.documentSummaryRetried && isToolCallOnlySummary(aiMessage)) {
                     guard.documentSummaryRetried = true;
                     log.info("[SummaryRetry] conv={} summary-only round answered with a tool call; retrying once without tools",
                             conversationId);
@@ -6010,14 +6010,15 @@ public class AgentOrchestrator {
             }
             if (!summaryOnly && !guard.assignmentRun && !guard.languageChecked && isCurrentRun(guard)) {
                 guard.languageChecked = true;
-                if (ReplyLanguageCheck.needsRewrite(guard.userMessage, LangText.localeCode(), closingNoteText(content, wasStreaming))) {
+                String said = ReplyLanguageCheck.languageSource(guard.userMessage, guard.steerInstructions);
+                if (ReplyLanguageCheck.needsRewrite(said, LangText.localeCode(), closingNoteText(content, wasStreaming))) {
                     log.info("[ReplyLanguage] conv={} closing note is Chinese for a request without Han characters: one rewrite round",
                             conversationId);
                     guard.documentSummaryOnly = true;
                     guard.languageRewrite = true;
                     appendBoundedExecutionLog(executionLog, content + "\n");
                     guard.takeStreamSnapshot();
-                    String requestedLanguage = ReplyLanguageCheck.requestLanguageName(guard.userMessage);
+                    String requestedLanguage = ReplyLanguageCheck.requestLanguageName(said);
                     String languageInstruction = requestedLanguage == null
                             ? "Write the same note again in the language of the user's request, not the app language. "
                             : "Write the same note again in " + requestedLanguage + ", the language of the user's request, not the app language. ";
