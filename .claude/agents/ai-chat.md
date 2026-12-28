@@ -37,7 +37,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - 验证：`FileReviewToolsTest`、`FileCoverageGateTest`、`tests/chat/file-basis.test.mjs`；真实模型召回用 200 份夹具（走查 `work/fixtures/`），结果写在 PR 里。
 
 ## 回答语言（patrol 20261206-0910，2026-12-07）
-enforcement 段的 Language 行对所有界面语言同一口径：默认用界面语言（en-US `Reply in ENGLISH by default`，zh-CN `Reply in SIMPLIFIED CHINESE by default`，zh-TW 在组装时换成 `TRADITIONAL CHINESE (繁體中文, zh-TW)`，其余 17 种换成该语种），**用户明确用另一种语言写时跟随用户的消息语言**。此前 en/zh-CN/zh-TW 是硬性的「X ONLY」，英文界面问中文时模型时而中文时而英文。写进文档的文字仍按文档自身语言/字形。回归 `AddinRequestLanguageTest.everyUiLanguageFollowsTheLanguageTheUserWritesIn`。
+- 回答默认跟随用户当前消息语言，zh/ja/ko 界面也不例外，只有消息无法判断语言或由应用生成时才用界面语言；文档正文仍按文档自身语言/字形，收尾纠正排除明确要求的 CJK 文本、过短或粘贴文本、含假名/韩文的消息及 CJK 界面里用户写的汉语句子，交办运行不重写，回归 `ReplyLanguageCheckTest`、`AgentOrchestratorDocumentSummaryTest` 与 `AddinRequestLanguageTest.everyUiLanguageFollowsTheLanguageTheUserWritesIn`。
 
 ## 模拟模型（本地开发，Stella 对齐 dev-onboarding）
 
