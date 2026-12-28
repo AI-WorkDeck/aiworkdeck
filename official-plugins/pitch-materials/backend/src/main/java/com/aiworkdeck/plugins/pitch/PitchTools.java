@@ -25,6 +25,7 @@ public class PitchTools implements HostAware {
     static final ObjectMapper JSON = new ObjectMapper();
     static final int MAX_ITEMS = 1000;
     static final long MAX_TEMPLATE = 30L * 1024 * 1024;
+    static final int MAX_NOTICE_BYTES = 512 * 1024;
     static final List<String> SECTIONS = List.of("credentials", "lawyers", "qualifications", "services", "quotes");
 
     /** 业务失败：code 给面板翻译，detail 是出错的字段或名称。 */
@@ -39,9 +40,9 @@ public class PitchTools implements HostAware {
 
     @Override public void setHost(PluginHost host) { this.host = host; }
 
-    @Tool("生成投标书或提案（按所里的 Word/PPT 模板），读写业绩与团队库和招标对照表，计算报价。"
-            + "用户要做投标书、服务方案、提案 PPT 或对照招标文件时用。action 为 library.get / matrix.get / matrix.save / quote.compute / "
-            + "templates.sample / generate（library.save、library.export 只能在面板里做）；json 是 JSON 对象参数。generate 参数：kind(docx|pptx)、"
+    @Tool("案源与投标插件核心工具：生成投标书或提案（按所里的 Word/PPT 模板），归档招标公告（notice.archive），读写业绩与团队库和招标对照表，计算报价。"
+            + "用户要找标讯、准备投标书、服务方案、提案 PPT 或对照招标文件时用。action 为 library.get / matrix.get / matrix.save / quote.compute / "
+            + "templates.sample / notice.archive / generate（library.save、library.export 只能在面板里做）；json 是 JSON 对象参数。generate 参数：kind(docx|pptx)、"
             + "template(项目内模板路径，或 sample 用内置示例)、client、project、credentialIds、lawyerIds、qualificationIds、serviceIds、quoteId、"
             + "outward(对外材料，默认 true，客户名换成对外称谓)、includeMatrix。业绩库是所内保密资料，对外材料必须保持 outward=true。")
     public String pitch_materials_action(@P("操作名") String action, @P("JSON 参数对象，默认 {}") String json) {
@@ -66,6 +67,7 @@ public class PitchTools implements HostAware {
                     yield tree;
                 }
                 case "templates.sample" -> writeSamples(call, zh);
+                case "notice.archive" -> archiveNotice(call, args, zh);
                 case "generate" -> generate(call, args, zh);
                 default -> throw new Failure("bad_action", action);
             };
@@ -266,6 +268,29 @@ public class PitchTools implements HostAware {
         FileInfo d = write(call, folder, zh ? "投标书模板（示例）.docx" : "Bid template (sample).docx", sample("docx"));
         FileInfo p = write(call, folder, zh ? "提案模板（示例）.pptx" : "Proposal template (sample).pptx", sample("pptx"));
         return Map.of("paths", List.of(d.path(), p.path()));
+    }
+
+    /** 归档标讯公告正文到项目根目录（默认 01-招标公告.md，幂等复用已有同名文件）。 */
+    private Map<String, Object> archiveNotice(ToolCall call, JsonNode args, boolean zh) {
+        requireProject(call);
+        String content = text(args, "content");
+        if (content.isEmpty()) throw new Failure("bad_params", "content");
+        byte[] bytes = utf8(content);
+        if (bytes.length > MAX_NOTICE_BYTES) throw new Failure("bad_params", "content");
+        String rawName = text(args, "filename");
+        if (rawName.isEmpty()) rawName = zh ? "01-招标公告.md" : "01-tender-notice.md";
+        String base = sanitize(rawName.replaceFirst("(?i)\\.md$", ""));
+        String fileName = base + ".md";
+        boolean reuseExisting = !args.has("reuseExisting") || args.path("reuseExisting").asBoolean(true);
+        if (reuseExisting) {
+            for (FileInfo f : host.files().list(call.projectId(), null, false)) {
+                if (!f.folder() && fileName.equals(f.name())) {
+                    return Map.of("path", f.path(), "fileId", f.id(), "reused", true);
+                }
+            }
+        }
+        FileInfo info = host.files().write(call.projectId(), null, fileName, new ByteArrayInputStream(bytes), ConflictPolicy.RENAME);
+        return Map.of("path", info.path(), "fileId", info.id(), "reused", false);
     }
 
     static byte[] sample(String kind) throws Exception {

@@ -23,7 +23,10 @@ test('all 20 locales exist with the same keys and placeholders as zh-CN', () => 
 })
 
 test('every key the panel uses is defined, including dynamic families', () => {
-  const src = readFileSync(new URL('../web/panel.js', import.meta.url), 'utf8') + readFileSync(new URL('../web/pitch-core.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../web/panel.js', import.meta.url), 'utf8')
+    + readFileSync(new URL('../web/pitch-core.js', import.meta.url), 'utf8')
+    + readFileSync(new URL('../web/leads-core.js', import.meta.url), 'utf8')
+    + readFileSync(new URL('../web/auto-bid.js', import.meta.url), 'utf8')
   const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
   const used = new Set([...src.matchAll(/t\('(panel\.[\w.]+[\w])'/g)].map((m) => m[1]).concat([...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1])))
   const dynamic = {

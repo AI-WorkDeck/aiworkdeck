@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 投标与提案面板：业绩与团队库 → 招标对照 → 生成 Word 投标书 / PPT 提案。
-// 库、对照表、报价计算、模板填充都在插件 JAR（pitch_materials_action）；AI 抽取与对照走 ai.request。
+// 案源与投标面板：标讯案源 → 1-Click 自动准备投标 → 招标对照 / 审阅与缺口 → 生成 Word/PPT 与脱敏副本。
+// 库、对照表、公告归档、报价计算、模板填充在插件 JAR（pitch_materials_action）；标讯走宿主 bidLeads。
 (function () {
   'use strict';
 
   const rc = window.AWD_TR_CORE;
   const core = window.AWD_PITCH_CORE;
+  const leadsCore = window.AWD_LEADS_CORE;
+  const autoBid = window.AWD_AUTO_BID;
   const xlsx = window.AWD_TR_XLSX;
   const L10N = window.AWD_PITCH_L10N || {};
   const $ = (id) => document.getElementById(id);
@@ -39,22 +41,31 @@
   const sep2 = () => (/^(zh|ja)/.test(locale) ? '；' : '; ');
   const mask = (text) => core.maskClients(state.library, text, t('panel.lib.someClient'));
 
+  const leadCache = leadsCore.createLeadCache(leadsCore.DEFAULT_TTL_MS);
+
   const state = {
-    projectId: '', tab: 'library', section: 'credentials', filter: '',
-    library: core.emptyLibrary(), editing: null, draft: null,
-    files: [], matrix: emptyMatrix(), tenderPath: '', busy: false, progress: '', cancelled: false,
+    projectId: '', tab: 'leads', section: 'credentials', filter: '',
+    library: core.emptyLibrary(), libraryLoaded: false, editing: null, draft: null,
+    files: [], knownFilePaths: new Set(),
+    matrix: emptyMatrix(), tenderPath: '', busy: false, progress: '', cancelled: false, cancellable: false,
     selection: null, quoteId: '', quotePreview: null,
     gen: { client: '', project: '', word: 'sample', ppt: 'sample', outward: true, hideAmounts: false, includeMatrix: true },
     results: [], sensitive: {},
-    // 律所云端共享：available=null 未探测，false 不可用（未开启/未连接/宿主太旧）
+    prefs: { wordTemplate: 'sample', pptTemplate: 'sample', quoteId: '' },
+    // 案源状态（全局可用，短缓存防重复扣费）
+    leads: {
+      status: null, loading: false, items: [], ranked: [], searchedOnce: false,
+      keywordsInput: '', regionsInput: '', budgetMinInput: '', infoTypes: [],
+      projectsByLead: {}, activeLeadSourceUrl: '', droppedRfpPath: '', pendingManualUpdate: false,
+      autoOpenAdjust: false
+    },
+    // 律所云端共享
     cloud: { available: null, teams: [], me: '', error: '', mine: {} },
     shared: { loaded: false, entries: [], query: '' },
-    draftSource: null
+    draftSource: null, lawfirmOverview: null
   };
 
-  // 本人库 + 同事共享来的条目（匹配、推荐、选材都用它；保存只存本人库）
   const combined = () => core.withShared(state.library, state.shared.entries);
-
   function emptyMatrix() { return { version: 1, tenderPath: '', tenderer: '', project: '', items: [], updatedAt: '' }; }
 
   // ---------- 小工具 ----------
@@ -119,8 +130,6 @@
   async function probeCloud() {
     try {
       const ctx = await cloud('pitch.context');
-      // 团队可能是 id 字符串，也可能是 {id, name}（名录给出显示名时）；统一成 {id, name}，没有名称就显示 id
-      // 永远不显示团队的原始 id：名录没给名称时，一个团队说「你所在的团队」，多个团队编成「团队 1 / 团队 2」（id 只放在悬停提示里）
       const teams = ((ctx && ctx.teams) || []).map((tm, i) => {
         const id = String(tm && typeof tm === 'object' ? tm.id : tm);
         const name = tm && typeof tm === 'object' && tm.name ? String(tm.name) : '';
@@ -134,7 +143,6 @@
     }
   }
 
-  // 本地保存之后同步分享状态：选了团队/全所就上传（更新），改回仅自己就撤回。失败时把分享设置还原。
   async function syncShare(section, item, before) {
     const now = core.shareOf(item);
     const prev = core.shareOf(before);
@@ -164,15 +172,75 @@
     }
   }
 
+  // ---------- 偏好与本地缓存 ----------
+
+  async function loadPreferences() {
+    const prefs = await autoBid.readStorageJson(awd, 'pitchPrefs', {});
+    if (prefs && typeof prefs === 'object') {
+      state.prefs = Object.assign({ wordTemplate: 'sample', pptTemplate: 'sample', quoteId: '' }, prefs);
+      state.gen.word = state.prefs.wordTemplate || 'sample';
+      state.gen.ppt = state.prefs.pptTemplate || 'sample';
+      if (state.prefs.quoteId) state.quoteId = state.prefs.quoteId;
+    }
+    const leadMap = await autoBid.readStorageJson(awd, 'bidLeadProjects', {});
+    state.leads.projectsByLead = leadMap && typeof leadMap === 'object' ? leadMap : {};
+    syncActiveLeadSourceUrl();
+    const cached = await autoBid.readStorageJson(awd, 'bidLeadSearchCache', null);
+    if (cached && typeof cached === 'object') {
+      Object.entries(cached).forEach(([k, v]) => {
+        if (v && v.value && typeof v.at === 'number') {
+          try { leadCache.set(JSON.parse(k), v.value, v.at); } catch (e) { /* ignore stale key */ }
+        }
+      });
+    }
+  }
+
+  function syncActiveLeadSourceUrl() {
+    state.leads.activeLeadSourceUrl = '';
+    if (!state.projectId) return;
+    const hit = Object.values(state.leads.projectsByLead || {}).find((m) => m && String(m.projectId) === String(state.projectId));
+    if (hit && hit.sourceUrl) state.leads.activeLeadSourceUrl = leadsCore.sanitizeHttpsUrl(hit.sourceUrl);
+  }
+
+  function persistTemplatePrefs() {
+    state.prefs = { wordTemplate: state.gen.word || 'sample', pptTemplate: state.gen.ppt || 'sample', quoteId: state.quoteId || '' };
+    autoBid.saveStorageJson(awd, 'pitchPrefs', state.prefs);
+  }
+
+  async function persistLeadPrefs() {
+    const budgetMin = state.leads.budgetMinInput.trim() ? Number(state.leads.budgetMinInput.trim()) : null;
+    await autoBid.saveStorageJson(awd, 'bidLeadPrefs', {
+      keywords: leadsCore.splitTerms(state.leads.keywordsInput, 10),
+      regions: leadsCore.splitTerms(state.leads.regionsInput, 10),
+      budgetMin: Number.isFinite(budgetMin) && budgetMin >= 0 ? budgetMin : null,
+      infoTypes: state.leads.infoTypes
+    });
+  }
+
   // ---------- 加载与保存 ----------
 
   async function loadLibrary() {
+    if (!state.projectId) {
+      // 全局无项目态无法调用需项目上下文的 JAR 工具：从本地缓存的领域摘要兜底（不含客户名）
+      state.libraryLoaded = false;
+      const cachedProfile = await autoBid.readStorageJson(awd, 'pitchLibraryProfile', null);
+      if (cachedProfile && typeof cachedProfile === 'object') {
+        state.library = core.normalizeLibrary(cachedProfile);
+      }
+      return;
+    }
     try {
       const data = await tool('library.get');
       state.library = core.normalizeLibrary(data.library);
       state.libraryLoaded = true;
+      // 缓存纯执业领域/标签摘要供全局无项目态推断标讯词（绝不缓存真实客户名）
+      const profileCache = {
+        credentials: state.library.credentials.map((c) => ({ id: c.id, title: mask(c.title), area: c.area, tags: c.tags, role: c.role })),
+        lawyers: state.library.lawyers.map((l) => ({ id: l.id, name: l.name, title: l.title, areas: l.areas })),
+        services: state.library.services.map((s) => ({ id: s.id, title: s.title, area: s.area }))
+      };
+      autoBid.saveStorageJson(awd, 'pitchLibraryProfile', profileCache);
     } catch (e) {
-      // 读库失败时界面上是空库：此时任何保存都会覆盖已有的库，所以在读成功之前一律不许保存
       state.libraryLoaded = false;
       notice(errText(e), 'error');
     }
@@ -188,19 +256,28 @@
       state.tenderPath = state.matrix.tenderPath || '';
       if (state.matrix.tenderer) state.gen.client = state.matrix.tenderer;
       if (state.matrix.project) state.gen.project = state.matrix.project;
-      await loadFiles();
+      await loadFiles(true);
+      state.gen.word = autoBid.resolveRememberedTemplate(state.prefs, 'docx', state.files);
+      state.gen.ppt = autoBid.resolveRememberedTemplate(state.prefs, 'pptx', state.files);
+      state.quoteId = autoBid.resolveQuoteId(state.prefs, state.library);
+    } else {
+      state.files = [];
+      state.knownFilePaths = new Set();
+      state.matrix = emptyMatrix();
     }
+    syncActiveLeadSourceUrl();
     state.selection = null;
   }
 
-  async function loadFiles() {
+  async function loadFiles(resetKnown) {
+    if (!state.projectId) { state.files = []; return; }
     try {
       const list = await awd.files.list();
       state.files = list.slice().sort((a, b) => a.path.localeCompare(b.path));
+      if (resetKnown) state.knownFilePaths = new Set(state.files.map((f) => f.path));
     } catch (e) { state.files = []; }
   }
 
-  // 报价按模板 id 缓存，避免每次重绘都调一次插件工具（占每分钟配额）；库一改就清空
   const quoteCache = new Map();
   function computeQuote(quoteId) {
     if (!quoteCache.has(quoteId)) quoteCache.set(quoteId, tool('quote.compute', { quoteId }).catch((e) => { quoteCache.delete(quoteId); throw e; }));
@@ -209,7 +286,7 @@
 
   async function saveLibrary(lib) {
     if (!state.libraryLoaded) {
-      await loadLibrary(); // 只重读库，不动对照表和生成表单
+      await loadLibrary();
       if (!state.libraryLoaded) throw new Error(t('panel.err.libraryNotLoaded'));
       throw new Error(t('panel.err.libraryReloaded'));
     }
@@ -218,7 +295,6 @@
     state.library = core.normalizeLibrary(lib);
   }
 
-  // 项目切换代次：长任务（抽取/对照）和延迟保存只在启动时的那个项目里写对照表
   let projectGen = 0;
   let matrixTimer = null;
   function saveMatrixSoon(gen = projectGen) {
@@ -242,16 +318,324 @@
     const view = $('view');
     const scroll = view.scrollTop;
     view.textContent = '';
+    if (state.busy && state.progress) view.appendChild(el('div', { className: 'pm-progress', role: 'status' }, [
+      el('span', { text: state.progress }),
+      state.cancellable ? btn(t('panel.action.stop'), () => { state.cancelled = true; }, '', { disabled: false }) : null
+    ]));
+
+    if (state.tab === 'leads') {
+      renderLeads(view);
+      view.scrollTop = scroll;
+      return;
+    }
     if (!state.projectId && state.tab !== 'library') {
       view.appendChild(el('p', { className: 'hint', text: t('panel.err.no_project') }));
       return;
     }
-    if (state.busy && state.progress) view.appendChild(el('div', { className: 'pm-progress', role: 'status' }, [
-      el('span', { text: state.progress }), state.cancellable ? btn(t('panel.action.stop'), () => { state.cancelled = true; }, '', { disabled: false }) : null]));
     if (state.tab === 'library') renderLibrary(view);
     else if (state.tab === 'tender') renderTender(view);
     else renderGenerate(view);
     view.scrollTop = scroll;
+  }
+
+  // ---------- 0. 案源（Bid Leads）----------
+
+  async function initLeadsProfile() {
+    const saved = await autoBid.readStorageJson(awd, 'bidLeadPrefs', {});
+    if (!state.library.credentials.length && !state.lawfirmOverview) {
+      try { state.lawfirmOverview = await awd.lawfirm.request('overview', {}); } catch (e) { /* desktop-only */ }
+    }
+    const profile = leadsCore.inferSearchProfile(state.library, state.lawfirmOverview, saved, locale);
+    state.leads.keywordsInput = profile.keywords.join(sep());
+    state.leads.regionsInput = profile.regions.join(sep());
+    state.leads.budgetMinInput = profile.budgetMin != null ? String(profile.budgetMin) : '';
+    state.leads.infoTypes = profile.infoTypes;
+  }
+
+  async function probeBidLeadsStatus() {
+    try {
+      state.leads.status = await awd.services.request('bidLeads', 'status', {});
+    } catch (e) {
+      state.leads.status = { available: false, mode: 'unconfigured', message: errText(e) };
+    }
+  }
+
+  function currentLeadQuery() {
+    const keywords = leadsCore.splitTerms(state.leads.keywordsInput, 10);
+    const regions = leadsCore.splitTerms(state.leads.regionsInput, 20);
+    const budgetRaw = state.leads.budgetMinInput.trim();
+    const budgetMin = budgetRaw && Number.isFinite(Number(budgetRaw)) && Number(budgetRaw) >= 0 ? Number(budgetRaw) : null;
+    const q = { keywords };
+    if (regions.length) q.regions = regions;
+    if (state.leads.infoTypes && state.leads.infoTypes.length) q.infoTypes = state.leads.infoTypes;
+    if (budgetMin != null) q.budgetMin = budgetMin;
+    return q;
+  }
+
+  async function searchLeads(forceRefresh) {
+    if (!state.leads.status || !state.leads.status.available) {
+      await probeBidLeadsStatus();
+      if (!state.leads.status || !state.leads.status.available) { render(); return; }
+    }
+    const q = currentLeadQuery();
+    if (!q.keywords.length) {
+      notice(t('panel.leads.keywordsRequired'), 'warn');
+      return;
+    }
+    await persistLeadPrefs();
+    const hit = !forceRefresh ? leadCache.get(q) : null;
+    if (hit) {
+      state.leads.items = hit.leads || [];
+      state.leads.ranked = leadsCore.rankLeads(state.leads.items, state.library);
+      state.leads.searchedOnce = true;
+      render();
+      return;
+    }
+    state.leads.loading = true;
+    render();
+    try {
+      const res = await awd.services.request('bidLeads', 'search', q);
+      const list = (res && Array.isArray(res.leads)) ? res.leads : [];
+      leadCache.set(q, { leads: list });
+      autoBid.saveStorageJson(awd, 'bidLeadSearchCache', leadCache.snapshot());
+      state.leads.items = list;
+      state.leads.ranked = leadsCore.rankLeads(list, state.library);
+      state.leads.searchedOnce = true;
+    } catch (e) {
+      notice(errText(e), 'error');
+    } finally {
+      state.leads.loading = false;
+      render();
+    }
+  }
+
+  function renderLeads(view) {
+    const st = state.leads.status;
+    if (st && !st.available) {
+      view.appendChild(el('div', { className: 'pm-empty-connect' }, [
+        el('p', { text: t('panel.leads.unconfigured') }),
+        btn(t('panel.leads.recheck'), () => run(async () => {
+          await probeBidLeadsStatus();
+          if (state.leads.status && state.leads.status.available) await searchLeads(false);
+        }), 'awd-btn-primary')
+      ]));
+      return;
+    }
+
+    const kw = el('input', {
+      className: 'awd-input pm-kw', type: 'search',
+      placeholder: t('panel.leads.keywordsPh'), value: state.leads.keywordsInput,
+      oninput: (e) => { state.leads.keywordsInput = e.target.value; }
+    });
+    const rg = el('input', {
+      className: 'awd-input pm-region',
+      placeholder: t('panel.leads.regionPh'), value: state.leads.regionsInput,
+      oninput: (e) => { state.leads.regionsInput = e.target.value; }
+    });
+    const bg = el('input', {
+      className: 'awd-input pm-budget', inputmode: 'numeric',
+      placeholder: t('panel.leads.budgetPh'), value: state.leads.budgetMinInput,
+      oninput: (e) => { state.leads.budgetMinInput = e.target.value; }
+    });
+    const bar = el('form', {
+      className: 'pm-leads-bar',
+      onsubmit: (e) => { e.preventDefault(); searchLeads(true); }
+    }, [
+      kw, rg, bg,
+      el('button', { type: 'submit', className: 'awd-btn awd-btn-sm awd-btn-primary', text: t('panel.leads.search'), disabled: state.busy || state.leads.loading })
+    ]);
+    view.appendChild(bar);
+
+    if (state.leads.loading) {
+      view.appendChild(el('div', { className: 'pm-progress', role: 'status', text: t('panel.leads.loading') }));
+      return;
+    }
+
+    const ranked = state.leads.ranked || [];
+    if (!ranked.length) {
+      view.appendChild(el('p', { className: 'hint', text: state.leads.searchedOnce ? t('panel.leads.empty') : t('panel.leads.ready') }));
+      return;
+    }
+
+    const list = el('div', { className: 'pm-lead-list' });
+    ranked.forEach((entry) => {
+      const lead = entry.lead;
+      const existing = state.leads.projectsByLead[String(lead.leadId)];
+      const matchBadge = entry.matchLevel === 'high'
+        ? el('span', { className: 'pm-match pm-match-high', text: t('panel.leads.matchHigh') })
+        : entry.matchLevel === 'medium'
+          ? el('span', { className: 'pm-match pm-match-medium', text: t('panel.leads.matchMedium') })
+          : null;
+      const metaParts = [lead.buyer, lead.region, lead.budget, lead.deadline ? t('panel.leads.deadline', { date: lead.deadline }) : ''].filter(Boolean);
+      list.appendChild(el('div', { className: 'pm-lead-row' }, [
+        el('div', { className: 'pm-lead-main' }, [
+          el('div', { className: 'pm-lead-head' }, [
+            el('span', { className: 'pm-lead-title', text: lead.title || lead.leadId }),
+            matchBadge
+          ]),
+          metaParts.length ? el('div', { className: 'pm-lead-meta' }, metaParts.map((m) => el('span', { text: m }))) : null
+        ]),
+        el('div', { className: 'pm-lead-act' }, [
+          btn(existing ? t('panel.leads.continueBid') : t('panel.leads.prepareBid'),
+            () => prepareBidFromLead(lead, false), 'awd-btn-primary')
+        ])
+      ]));
+    });
+    view.appendChild(list);
+  }
+
+  function progressLabel(step, info) {
+    if (step === 'createProject') return t('panel.auto.creatingProject');
+    if (step === 'archiveNotice') return t('panel.auto.archivingNotice');
+    if (step === 'loadLibrary') return t('panel.auto.checkingLibrary');
+    if (step === 'extract') return t('panel.progress.extract', info || { i: 1, n: 1 });
+    if (step === 'match') return t('panel.progress.match', info || { i: 1, n: 1 });
+    if (step === 'readingRfp') return t('panel.auto.readingRfp');
+    return t('panel.progress.generate');
+  }
+
+  function prepareBidFromLead(lead, skipProjectCreate) {
+    run(async () => {
+      state.cancellable = true;
+      const res = await autoBid.autoPrepareBid({
+        lead,
+        host: awd,
+        core,
+        rc,
+        leadsCore,
+        prefs: state.prefs,
+        locale,
+        currentProjectId: state.projectId,
+        skipProjectCreate: !!skipProjectCreate,
+        isCancelled: () => state.cancelled,
+        onProgress: (step, info) => { state.progress = progressLabel(step, info); render(); }
+      });
+      state.projectId = res.projectId || state.projectId;
+      state.library = res.library;
+      state.libraryLoaded = true;
+      state.shared.entries = res.sharedEntries || [];
+      state.shared.loaded = state.shared.entries.length > 0;
+      state.matrix = res.matrix;
+      state.tenderPath = res.noticePath;
+      state.gen.client = res.matrix.tenderer || lead.buyer || '';
+      state.gen.project = res.matrix.project || lead.title || '';
+      state.gen.word = res.templateUsed || 'sample';
+      state.quoteId = res.quoteId || '';
+      state.recommended = res.recommendation;
+      state.selection = {
+        credentials: new Set(res.recommendation.credentials),
+        lawyers: new Set(res.recommendation.lawyers),
+        qualifications: new Set(res.recommendation.qualifications),
+        services: new Set(res.recommendation.services)
+      };
+      state.results.unshift(res.generated);
+      state.results = state.results.slice(0, 4);
+      state.leads.activeLeadSourceUrl = res.sourceUrl || '';
+      state.leads.projectsByLead = await autoBid.readStorageJson(awd, 'bidLeadProjects', state.leads.projectsByLead);
+      await loadFiles(true);
+      state.tab = 'generate';
+      state.cancellable = false;
+      notice(t('panel.gen.done', { path: res.generated.path }),
+        (res.generated.leaks && res.generated.leaks.length) || (res.generated.missingAliases && res.generated.missingAliases.length) ? 'warn' : 'info');
+    });
+  }
+
+  function triggerDroppedRfpAutoComplete(newFilePath) {
+    run(async () => {
+      state.cancellable = true;
+      state.leads.droppedRfpPath = '';
+      const hasExistingDraft = state.results.some((r) => r && r.kind === 'docx');
+      const res = await autoBid.handleDroppedRfp({
+        newFilePath,
+        host: awd,
+        core,
+        rc,
+        leadsCore,
+        library: state.library,
+        sharedEntries: state.shared.entries,
+        existingMatrix: state.matrix,
+        prefs: state.prefs,
+        locale,
+        draftManuallyEdited: hasExistingDraft,
+        client: state.gen.client,
+        project: state.gen.project,
+        isCancelled: () => state.cancelled,
+        onProgress: (step, info) => { state.progress = progressLabel(step, info); render(); }
+      });
+      state.matrix = res.matrix;
+      state.tenderPath = newFilePath;
+      state.selection = null;
+      state.leads.pendingManualUpdate = !!res.needsManualUpdateOffer;
+      if (res.regenerated) {
+        state.results.unshift(res.regenerated);
+        state.results = state.results.slice(0, 4);
+        await loadFiles(true);
+        try { await awd.ui.openFile(res.regenerated.path); } catch (e) { /* non-blocking */ }
+      } else {
+        await loadFiles(true);
+      }
+      state.cancellable = false;
+      notice(t('panel.rfp.updated', { added: res.addedCount, kept: res.preservedEditedCount }), 'info');
+    });
+  }
+
+  // ---------- 审阅与缺口紧凑顶条 ----------
+
+  function renderReviewBar() {
+    const latest = state.results[0];
+    const items = (state.matrix && state.matrix.items) || [];
+    if (!latest && !items.length && !state.leads.activeLeadSourceUrl) return null;
+    const sum = core.summary(items);
+    const gaps = items.filter((it) => it.status === 'missing' || it.status === 'partial');
+    const bar = el('div', { className: 'pm-review-bar' });
+
+    const counts = el('div', { className: 'pm-review-counts' }, [
+      el('span', { className: 'awd-badge awd-badge-accent', text: t('panel.sum.met', { n: sum.met }) }),
+      el('span', { className: 'awd-badge awd-badge-gold', text: t('panel.sum.partial', { n: sum.partial }) }),
+      el('span', { className: 'awd-badge awd-badge-warning', text: t('panel.sum.missing', { n: sum.missing }) }),
+      sum.points ? el('span', { className: 'awd-badge awd-badge-info', text: t('panel.sum.points', { risk: sum.pointsAtRisk, total: sum.points }) }) : null
+    ]);
+    const topRight = el('div', { className: 'pm-actions' }, [
+      latest ? btn(t('panel.gen.open'), () => awd.ui.openFile(latest.path).catch((e) => notice(errText(e), 'error')), 'awd-btn-primary') : null
+    ]);
+    bar.appendChild(el('div', { className: 'pm-review-top' }, [counts, topRight]));
+
+    if (latest && latest.outward) {
+      const leaks = latest.leaks || [];
+      const missingAliases = latest.missingAliases || [];
+      if (leaks.length) {
+        bar.appendChild(el('p', { className: 'pm-review-status pm-error', text: t('panel.gen.leaks', { list: leaks.join(sep2()) }) }));
+      } else if (missingAliases.length) {
+        bar.appendChild(el('p', { className: 'pm-review-status pm-warn', text: t('panel.review.aliasFallback', { n: missingAliases.length, list: missingAliases.slice(0, 3).join(sep()) }) }));
+      } else {
+        bar.appendChild(el('p', { className: 'pm-review-status pm-ok', text: t('panel.review.clean') }));
+      }
+    }
+
+    if (gaps.length) {
+      const details = el('details', { className: 'pm-review-gaps' }, [
+        el('summary', { text: t('panel.review.gapsSummary', { n: gaps.length }) }),
+        el('ul', {}, gaps.slice(0, 12).map((g) => el('li', { text: g.text + (g.gap ? ' — ' + g.gap : '') })))
+      ]);
+      bar.appendChild(details);
+    }
+
+    if (state.leads.activeLeadSourceUrl) {
+      bar.appendChild(el('button', {
+        type: 'button', className: 'pm-link',
+        text: t('panel.rfp.openSourceHint'),
+        onclick: () => awd.call('ui.openUrl', { url: state.leads.activeLeadSourceUrl }).catch((e) => notice(errText(e), 'error'))
+      }));
+    }
+
+    const actions = el('div', { className: 'pm-review-actions' }, [
+      state.leads.pendingManualUpdate ? btn(t('panel.rfp.regenerateBtn'), () => { state.leads.pendingManualUpdate = false; generate('docx', true); }, 'awd-btn-primary') : null,
+      btn(t('panel.review.generatePpt'), () => generate('pptx', true)),
+      items.length ? btn(t('panel.tender.export'), exportMatrix) : null,
+      btn(t('panel.review.adjustMaterials'), () => { state.tab = 'generate'; state.leads.autoOpenAdjust = true; render(); })
+    ]);
+    bar.appendChild(actions);
+    return bar;
   }
 
   // ---------- 1. 业绩与团队库 ----------
@@ -263,7 +647,7 @@
         el('h2', { className: 'awd-card-title', text: t('panel.lib.firm') }),
         el('div', { className: 'pm-actions' }, [
           btn(t('panel.lib.importLawfirm'), importLawfirm),
-          btn(t('panel.lib.importFile'), importFilePicker),
+          btn(t('panel.lib.importFile'), importFilePicker, '', { disabled: state.busy || !state.projectId }),
           btn(t('panel.lib.export'), exportLibrary, '', { disabled: state.busy || !state.projectId })
         ])
       ]),
@@ -275,7 +659,7 @@
         const next = Object.assign({}, state.library, { firm: { name: $('firm-name').value.trim(), intro: $('firm-intro').value.trim() } });
         await saveLibrary(next);
         notice(t('panel.lib.saved'), 'info');
-      }), 'awd-btn-primary')]),
+      }), 'awd-btn-primary', { disabled: state.busy || !state.projectId })]),
       el('p', { className: 'hint', text: t('panel.lib.privacy') })
     ]);
     view.appendChild(firm);
@@ -292,7 +676,7 @@
       card.appendChild(el('div', { className: 'pm-toolbar' }, [
         el('input', { className: 'awd-input', type: 'search', placeholder: t('panel.lib.search'), value: state.filter,
           oninput: (e) => { state.filter = e.target.value; renderList(); } }),
-        btn(t('panel.lib.add'), () => startEdit(null), 'awd-btn-primary')
+        btn(t('panel.lib.add'), () => startEdit(null), 'awd-btn-primary', { disabled: state.busy || !state.projectId })
       ]));
       card.appendChild(el('div', { id: 'lib-list' }));
     }
@@ -300,9 +684,6 @@
     if (!state.editing) renderList();
   }
 
-  // ---------- 从当前项目整理业绩（个人经验积累）----------
-
-  // 律所管理里本项目的收案（桌面端才有）；读不到就当没有
   async function projectIntake() {
     try {
       const ov = await awd.lawfirm.request('overview', {});
@@ -365,7 +746,6 @@
       const [intake, worklog] = await Promise.all([projectIntake(), projectWorklog()]);
       await loadFiles();
       const docs = state.files.filter((f) => /\.(docx?|pdf|md|txt)$/i.test(f.path) && !/^(投标材料|投标模板|Pitch )/.test(f.path));
-      // 用时最多的文件排在前面并预先勾上（最多 3 份）
       const top = ((worklog && worklog.topFiles) || []).map((x) => x.name);
       docs.sort((a, b) => (top.indexOf(a.name) < 0 ? 99 : top.indexOf(a.name)) - (top.indexOf(b.name) < 0 ? 99 : top.indexOf(b.name)));
       const picked = new Set(docs.filter((d) => top.includes(d.name)).slice(0, 3).map((d) => d.path));
@@ -380,14 +760,13 @@
       render();
       const docs = [];
       for (const path of ds.picked) {
-        try { const r = await awd.files.read(path); docs.push({ name: path.split('/').pop(), text: r.content || '' }); } catch (e) { /* 读不到的跳过 */ }
+        try { const r = await awd.files.read(path); docs.push({ name: path.split('/').pop(), text: r.content || '' }); } catch (e) { /* skip unreadable */ }
       }
       const facts = Object.assign({}, ds.facts, { docs, project: (ds.facts.intake && ds.facts.intake.title) || '' });
       const req = core.draftRequest(facts, locale);
       const text = await makeAsk()(req);
       const draft = core.parseDraft(text, facts);
       if (!draft) throw new Error(t('panel.exp.draftFailed'));
-      // 起草结果只进编辑框：律师核对、修改并保存后才进库；默认仅自己可见
       state.draftSource = null;
       state.section = 'credentials';
       state.editing = { section: 'credentials', id: null };
@@ -426,7 +805,6 @@
         btn(t('panel.action.edit'), () => startEdit(it.id), 'awd-btn-xs'),
         btn(t('panel.action.delete'), () => confirmBar(t('panel.lib.confirmDelete', { name: cellValue(it, COLUMNS[s][0]) }), [
           [t('panel.action.delete'), () => run(async () => {
-            // 已分享的先撤回，再从本人库删除
             if (cloudId) await cloud('pitch.withdraw', { id: cloudId });
             const next = Object.assign({}, state.library, { [s]: state.library[s].filter((x) => x.id !== it.id) });
             await saveLibrary(next);
@@ -518,7 +896,7 @@
       });
     };
     scope.addEventListener('change', () => { d.share.scope = scope.value; drawTeams(); client.disabled = off || scope.value === 'private'; });
-    const client = el('input', { type: 'checkbox', checked: sh.includeClient, disabled: off || sh.scope === 'private' });
+    const client = el('input', { type: 'checkbox', checked: sh.includeClient, disabled: off || scope.value === 'private' });
     client.addEventListener('change', () => { d.share.includeClient = client.checked; });
     wrap.appendChild(el('label', { className: 'pm-field pm-field-sm' }, [el('span', { text: t('panel.share.scope') }), scope]));
     wrap.appendChild(teamsBox);
@@ -591,7 +969,7 @@
     if (!String(d[first] || '').trim()) { notice(t('panel.err.required', { field: t('panel.field.' + section + '.' + first) }), 'warn'); return; }
     Object.keys(d).forEach((k) => { if (typeof d[k] === 'string') d[k] = d[k].trim(); });
     run(async () => {
-      if (section === 'quotes') await tool('quote.compute', { quote: d }); // 存之前先算一遍，金额写错当场提示
+      if (section === 'quotes') await tool('quote.compute', { quote: d });
       const list = state.library[section].slice();
       const before = id ? list.find((x) => x.id === id) : null;
       if (!before) d.share = Object.assign({}, d.share || {}, { cloudId: '', version: null });
@@ -609,7 +987,6 @@
           await saveLibrary(Object.assign({}, state.library, { [section]: again }));
           await probeCloud();
         } catch (e) {
-          // 云端没成功：本地内容已存，分享设置还原成原来的
           const again = state.library[section].slice();
           again[again.findIndex((x) => x.id === item.id)] = Object.assign({}, item, { share: before ? before.share : { scope: 'private' } });
           await saveLibrary(Object.assign({}, state.library, { [section]: again }));
@@ -627,6 +1004,7 @@
       try { overview = await awd.lawfirm.request('overview', {}); } catch (e) {
         throw new Error(t('panel.err.lawfirm'));
       }
+      state.lawfirmOverview = overview;
       const res = core.fromLawfirm(overview, state.library);
       await saveLibrary(res.library);
       state.section = 'credentials';
@@ -655,7 +1033,6 @@
       }), 'pm-file'))), btn(t('panel.action.cancel'), () => { state.importChoices = null; render(); })]);
   }
 
-  // 导出的是整库（含真实客户名），写进当前项目后项目成员都能看到：先确认
   function exportLibrary() {
     confirmBar(t('panel.lib.confirmExport'), [[t('panel.lib.export'), () => run(async () => {
       const res = await tool('library.export');
@@ -668,6 +1045,14 @@
   const readable = () => state.files.filter((f) => rc.isReadable(f.path) && !/\.(xlsx?|csv|pptx?)$/i.test(f.path));
 
   function renderTender(view) {
+    const rev = renderReviewBar();
+    if (rev) view.appendChild(rev);
+    if (state.leads.droppedRfpPath) {
+      view.appendChild(el('div', { className: 'pm-rfp-banner' }, [
+        el('span', { text: t('panel.rfp.detected', { path: state.leads.droppedRfpPath }) }),
+        btn(t('panel.rfp.mergeNow'), () => triggerDroppedRfpAutoComplete(state.leads.droppedRfpPath), 'awd-btn-primary')
+      ]));
+    }
     const m = state.matrix;
     const files = readable();
     const select = el('select', { className: 'awd-select', id: 'tender-file' }, [el('option', { value: '', text: t('panel.tender.pick') })]
@@ -680,7 +1065,6 @@
         btn(t('panel.tender.extract'), extractRequirements, 'awd-btn-primary', { disabled: state.busy || !state.tenderPath }),
         btn(t('panel.tender.match'), matchAll, '', { disabled: state.busy || !m.items.length }),
         btn(t('panel.tender.export'), exportMatrix, '', { disabled: state.busy || !m.items.length })]),
-      el('p', { className: 'hint', text: t('panel.tender.hint') }),
       m.items.length ? el('div', { className: 'pm-summary', id: 'matrix-summary' }, [
         el('span', { className: 'awd-badge awd-badge-accent', text: t('panel.sum.met', { n: sum.met }) }),
         el('span', { className: 'awd-badge awd-badge-gold', text: t('panel.sum.partial', { n: sum.partial }) }),
@@ -696,12 +1080,17 @@
     m.items.forEach((it, i) => {
       const status = el('select', { className: 'awd-select pm-status status-' + it.status, 'aria-label': t('panel.col.status') },
         ['pending'].concat(core.STATUSES).map((s) => el('option', { value: s, text: t('panel.status.' + s), selected: it.status === s })));
-      status.addEventListener('change', () => { it.status = status.value; it.edited = true; status.className = 'awd-select pm-status status-' + it.status; saveMatrixSoon(); refreshSummary(); });
+      status.addEventListener('change', () => { it.status = status.value; it.edited = true; it.isNew = false; status.className = 'awd-select pm-status status-' + it.status; saveMatrixSoon(); refreshSummary(); });
       const gap = el('textarea', { className: 'awd-textarea pm-gap', rows: '2', value: it.gap || '', placeholder: t('panel.matrix.gapPh') });
       gap.addEventListener('input', () => { it.gap = gap.value; it.edited = true; saveMatrixSoon(); });
-      const req = el('td', {}, [el('div', { text: it.text }),
+      const req = el('td', {}, [
+        el('div', {}, [
+          el('span', { text: it.text }),
+          it.isNew ? el('span', { className: 'awd-badge awd-badge-info pm-new-tag', text: t('panel.rfp.newBadge') }) : null
+        ]),
         it.source ? el('button', { type: 'button', className: 'pm-link', text: t('panel.matrix.jump'), onclick: () => jump(it) })
-          : el('span', { className: 'awd-badge awd-badge-warning', text: t('panel.matrix.unverified') })]);
+          : el('span', { className: 'awd-badge awd-badge-warning', text: t('panel.matrix.unverified') })
+      ]);
       body.appendChild(el('tr', { className: 'row-' + it.status }, [
         el('td', { className: 'pm-num', text: String(i + 1) }), el('td', { text: t('panel.kind.' + it.kind) }), req,
         el('td', { className: 'pm-num', text: it.score || '' }), el('td', {}, [status]),
@@ -718,7 +1107,6 @@
       }, 'awd-btn-xs')])]));
   }
 
-  // 改结论后只重画统计徽章，不打断表格的滚动位置
   function refreshSummary() {
     const box = $('matrix-summary');
     if (!box) return;
@@ -809,7 +1197,6 @@
           if (!core.applyMatch(items, await ask(reqs[i]), combined(), reqs[i].ids)) failed++;
         }
       } finally {
-        // 中途停止或出错时，已对照完的批次也要保存
         if (gen === projectGen) {
           state.selection = null;
           saveMatrixSoon(gen);
@@ -840,11 +1227,14 @@
       credentials: new Set(rec.credentials), lawyers: new Set(rec.lawyers),
       qualifications: new Set(rec.qualifications), services: new Set(rec.services)
     };
-    if (!state.quoteId && state.library.quotes.length) state.quoteId = state.library.quotes[0].id;
+    if (!state.quoteId && state.library.quotes.length) state.quoteId = autoBid.resolveQuoteId(state.prefs, state.library);
   }
 
   function renderGenerate(view) {
     ensureSelection();
+    const rev = renderReviewBar();
+    if (rev) view.appendChild(rev);
+
     const g = state.gen;
     const input = (key, label) => {
       const n = el('input', { className: 'awd-input', value: g[key] });
@@ -854,7 +1244,7 @@
     const tplSelect = (key, ext) => {
       const s = el('select', { className: 'awd-select' }, [el('option', { value: 'sample', text: t('panel.gen.sample'), selected: g[key] === 'sample' })]
         .concat(state.files.filter((f) => f.path.toLowerCase().endsWith('.' + ext)).map((f) => el('option', { value: f.path, text: f.path, selected: g[key] === f.path }))));
-      s.addEventListener('change', () => { g[key] = s.value; });
+      s.addEventListener('change', () => { g[key] = s.value; persistTemplatePrefs(); });
       return s;
     };
     const toggle = (key, label) => {
@@ -862,7 +1252,8 @@
       n.addEventListener('change', () => { g[key] = n.checked; });
       return el('label', { className: 'pm-check' }, [n, el('span', { text: label })]);
     };
-    view.appendChild(el('div', { className: 'awd-card' }, [
+
+    const formCard = el('div', { className: 'awd-card' }, [
       el('div', { className: 'awd-card-header' }, [el('h2', { className: 'awd-card-title', text: t('panel.gen.heading') }),
         el('div', { className: 'pm-actions' }, [btn(t('panel.gen.recommend'), () => { state.selection = null; render(); }),
           btn(t('panel.gen.samples'), writeSamples)])]),
@@ -870,42 +1261,45 @@
       el('div', { className: 'pm-grid2' }, [
         el('label', { className: 'pm-field' }, [el('span', { text: t('panel.gen.wordTemplate') }), tplSelect('word', 'docx')]),
         el('label', { className: 'pm-field' }, [el('span', { text: t('panel.gen.pptTemplate') }), tplSelect('ppt', 'pptx')])]),
-      el('p', { className: 'hint', text: t('panel.gen.templateHint') }),
       el('div', { className: 'pm-inline' }, [toggle('outward', t('panel.gen.outward')), toggle('hideAmounts', t('panel.gen.hideAmounts')),
         toggle('includeMatrix', t('panel.gen.includeMatrix'))]),
-      el('p', { className: 'hint', text: t('panel.gen.outwardHint') })
-    ]));
-    view.appendChild(renderSharedSearch());
+      el('div', { className: 'pm-generate-bar' }, [
+        btn(t('panel.gen.word'), () => generate('docx', true), 'awd-btn-primary'),
+        btn(t('panel.gen.ppt'), () => generate('pptx', true), 'awd-btn-primary')
+      ])
+    ]);
+    view.appendChild(formCard);
+
+    // 二级选材与同事共享按需折叠，避免界面塞满复选框（产品质量线）
+    const adjustOpen = state.leads.autoOpenAdjust || !state.results.length;
+    state.leads.autoOpenAdjust = false;
+    const drawer = el('details', { className: 'pm-drawer', open: adjustOpen }, [
+      el('summary', { text: t('panel.review.adjustMaterials') })
+    ]);
+    drawer.appendChild(renderSharedSearch());
     const picks = el('div', { className: 'pm-picks' });
     ['credentials', 'lawyers', 'qualifications', 'services'].forEach((s) => picks.appendChild(renderPick(s)));
     picks.appendChild(renderQuotePick());
-    view.appendChild(picks);
-    view.appendChild(el('div', { className: 'awd-card pm-generate-bar' }, [
-      btn(t('panel.gen.word'), () => generate('docx'), 'awd-btn-primary'),
-      btn(t('panel.gen.ppt'), () => generate('pptx'), 'awd-btn-primary')
-    ]));
+    drawer.appendChild(picks);
+    view.appendChild(drawer);
+
     state.results.forEach((r) => view.appendChild(renderResult(r)));
   }
 
-  // 同事分享给我（团队或全所）的业绩和简历：检索后并入可选材料，标明是谁的
   function renderSharedSearch() {
-    const card = el('div', { className: 'awd-card' }, [el('div', { className: 'awd-card-header' }, [
-      el('h2', { className: 'awd-card-title', text: t('panel.shared.heading') })])]);
-    if (state.cloud.available !== true) {
-      card.appendChild(el('p', { className: 'hint', text: t('panel.share.unavailable') + (state.cloud.error ? ' ' + state.cloud.error : '') }));
-      return card;
-    }
+    const box = el('div', { className: 'pm-toolbar' });
+    if (state.cloud.available !== true) return el('div');
     const q = el('input', { className: 'awd-input', type: 'search', placeholder: t('panel.shared.query'), value: state.shared.query });
     q.addEventListener('input', () => { state.shared.query = q.value; });
-    card.appendChild(el('div', { className: 'pm-toolbar' }, [q, btn(t('panel.shared.search'), () => run(async () => {
+    box.appendChild(q);
+    box.appendChild(btn(t('panel.shared.search'), () => run(async () => {
       const res = await cloud('pitch.search', { query: state.shared.query.trim() });
       state.shared.entries = (res && res.entries) || [];
       state.shared.loaded = true;
       state.selection = null;
       notice(t('panel.shared.found', { n: state.shared.entries.length }), 'info');
-    }), 'awd-btn-primary')]));
-    card.appendChild(el('p', { className: 'hint', text: state.shared.loaded ? t('panel.shared.loadedHint', { n: state.shared.entries.length }) : t('panel.shared.hint') }));
-    return card;
+    })));
+    return box;
   }
 
   function renderPick(section) {
@@ -922,7 +1316,7 @@
         rec.has(it.id) ? el('span', { className: 'awd-badge awd-badge-accent', text: t('panel.gen.recommended') }) : null]);
     });
     const count = el('span', { className: 'awd-badge', text: String(sel.size) });
-    return el('details', { className: 'awd-card pm-pick', open: true }, [
+    return el('details', { className: 'awd-card pm-pick', open: false }, [
       el('summary', {}, [t('panel.section.' + section) + ' ', count]),
       items.length ? el('div', { className: 'pm-pick-list' }, items) : el('p', { className: 'hint', text: t('panel.lib.empty.' + section) })]);
   }
@@ -936,7 +1330,7 @@
       if (!state.quoteId) return;
       try { preview.appendChild(quoteTable(await computeQuote(state.quoteId))); } catch (e) { preview.appendChild(el('p', { className: 'pm-error', text: errText(e) })); }
     };
-    s.addEventListener('change', () => { state.quoteId = s.value; draw(); });
+    s.addEventListener('change', () => { state.quoteId = s.value; persistTemplatePrefs(); draw(); });
     draw();
     return el('div', { className: 'awd-card pm-pick' }, [el('h2', { text: t('panel.section.quotes') }), s, preview]);
   }
@@ -944,14 +1338,16 @@
   function writeSamples() {
     run(async () => {
       const res = await tool('templates.sample');
-      await loadFiles();
+      await loadFiles(true);
       state.gen.word = res.paths[0];
       state.gen.ppt = res.paths[1];
+      persistTemplatePrefs();
       notice(t('panel.gen.samplesWritten', { paths: res.paths.join(sep()) }), 'info');
     });
   }
 
-  function generate(kind) {
+  function generate(kind, skipAliasPrompt) {
+    ensureSelection();
     const g = state.gen;
     const sel = state.selection;
     if (!g.client.trim()) { notice(t('panel.err.required', { field: t('panel.gen.client') }), 'warn'); return; }
@@ -961,32 +1357,32 @@
       qualificationIds: Array.from(sel.qualifications), serviceIds: Array.from(sel.services),
       quoteId: state.quoteId, outward: g.outward, hideAmounts: g.hideAmounts, includeMatrix: g.includeMatrix
     };
-    // 选中的同事共享条目随请求带上（JAR 只收 x: 开头的），生成成功后在云端记一笔使用
     const lib = combined();
     params.externalCredentials = lib.credentials.filter((c) => c.shared && sel.credentials.has(c.id));
     params.externalLawyers = lib.lawyers.filter((l) => l.shared && sel.lawyers.has(l.id));
     const usedCloudIds = params.externalCredentials.concat(params.externalLawyers).map((x) => x.cloudId);
     const go = () => run(async () => {
+      persistTemplatePrefs();
       state.progress = t('panel.progress.generate');
       render();
       const res = await tool('generate', params);
       if (usedCloudIds.length) {
-        try { await cloud('pitch.recordUse', { ids: usedCloudIds, label: (g.project || g.client).slice(0, 200) }); } catch (e) { /* 记录失败不影响已生成的文件 */ }
+        try { await cloud('pitch.recordUse', { ids: usedCloudIds, label: (g.project || g.client).slice(0, 200) }); } catch (e) { /* non-blocking */ }
       }
       state.results.unshift(Object.assign({ kind, outward: g.outward }, res));
       state.results = state.results.slice(0, 4);
-      await loadFiles();
-      try { await awd.ui.openFile(res.path); } catch (e) { /* 打开失败不影响生成结果，卡片上可再点打开 */ }
-      notice(t('panel.gen.done', { path: res.path }), res.leaks.length || res.unknownPlaceholders.length ? 'warn' : 'info');
+      await loadFiles(true);
+      try { await awd.ui.openFile(res.path); } catch (e) { /* non-blocking */ }
+      notice(t('panel.gen.done', { path: res.path }),
+        (res.leaks && res.leaks.length) || (res.unknownPlaceholders && res.unknownPlaceholders.length) || (res.missingAliases && res.missingAliases.length) ? 'warn' : 'info');
     });
-    const missing = g.outward ? core.missingAliases(lib, params.credentialIds) : [];
+    const missing = !skipAliasPrompt && g.outward ? core.missingAliases(lib, params.credentialIds) : [];
     if (missing.length) {
       confirmBar(t('panel.gen.missingAlias', { list: missing.map((c) => c.title).join(sep2()) }), [
         [t('panel.gen.continue'), go, 'awd-btn-primary'], [t('panel.gen.fixAlias'), () => { state.tab = 'library'; state.section = 'credentials'; render(); }]]);
     } else go();
   }
 
-  // 律师按库里的顺序（推荐时已按职级排过），负责人在前
   function orderLawyers(ids) {
     const rec = (state.recommended && state.recommended.lawyers) || [];
     return ids.slice().sort((a, b) => (rec.indexOf(a) < 0 ? 99 : rec.indexOf(a)) - (rec.indexOf(b) < 0 ? 99 : rec.indexOf(b)));
@@ -1003,28 +1399,27 @@
     if (r.outward) card.appendChild(el('p', { className: r.leaks.length ? 'pm-error' : 'pm-ok', text: r.leaks.length ? t('panel.gen.leaks', { list: r.leaks.join(sep2()) }) : t('panel.gen.noLeaks') }));
     else card.appendChild(el('p', { className: 'pm-warn', text: t('panel.gen.internal') }));
     if (r.overflowSlides && r.overflowSlides.length) card.appendChild(el('p', { className: 'pm-warn', text: t('panel.gen.overflow', { list: r.overflowSlides.join(sep()) }) }));
-    if (r.unknownPlaceholders.length) card.appendChild(el('p', { className: 'pm-warn', text: t('panel.gen.unknown', { list: r.unknownPlaceholders.join(' ') }) }));
+    if (r.unknownPlaceholders && r.unknownPlaceholders.length) card.appendChild(el('p', { className: 'pm-warn', text: t('panel.gen.unknown', { list: r.unknownPlaceholders.join(' ') }) }));
     if (r.kind === 'docx') card.appendChild(renderSensitive(r));
     return card;
   }
 
-  // 复用「文件脱敏」引擎：预览统计 → 输入恢复密码后生成脱敏副本（真实客户名作为自定义敏感词）
   function renderSensitive(r) {
     const st = state.sensitive[r.path] || (state.sensitive[r.path] = {});
-    const box = el('div', { className: 'pm-sensitive' }, [el('h3', { text: t('panel.sens.heading') }), el('p', { className: 'hint', text: t('panel.sens.hint') })]);
+    const details = el('details', { className: 'pm-sensitive' }, [el('summary', { text: t('panel.sens.heading') })]);
     const labels = {};
     const strategies = async () => (await awd.services.request('sensitive', 'options', {}) || [])
       .map((o) => { labels[o.value] = o.label || o.value; return o.value; }).filter((v) => !['CHINESE_NAME', 'COMPANY'].includes(v));
-    box.appendChild(el('div', { className: 'pm-actions' }, [btn(t('panel.sens.preview'), () => run(async () => {
+    details.appendChild(el('div', { className: 'pm-actions' }, [btn(t('panel.sens.preview'), () => run(async () => {
       const result = await awd.services.request('sensitive', 'preview', { fileId: r.fileId, strategies: await strategies(), mode: 'TOKEN',
         customTerms: core.secretNames(state.library), excludedTerms: [] }, { timeoutMs: 300000 });
       st.counts = Object.fromEntries(Object.entries((result && result.counts) || {}).map(([k, v]) => [labels[k] || k, v]));
     }))]));
     if (st.counts) {
       const entries = Object.entries(st.counts);
-      box.appendChild(el('p', { text: entries.length ? t('panel.sens.counts', { list: entries.map(([k, v]) => k + ' ' + v).join(sep()) }) : t('panel.sens.none') }));
+      details.appendChild(el('p', { text: entries.length ? t('panel.sens.counts', { list: entries.map(([k, v]) => k + ' ' + v).join(sep()) }) : t('panel.sens.none') }));
       const pwd = el('input', { className: 'awd-input', type: 'password', autocomplete: 'new-password', placeholder: t('panel.sens.password') });
-      box.appendChild(el('div', { className: 'pm-toolbar' }, [pwd, btn(t('panel.sens.redact'), () => {
+      details.appendChild(el('div', { className: 'pm-toolbar' }, [pwd, btn(t('panel.sens.redact'), () => {
         if (!pwd.value) { notice(t('panel.sens.passwordRequired'), 'warn'); return; }
         const password = pwd.value;
         run(async () => {
@@ -1032,14 +1427,14 @@
             customTerms: core.secretNames(state.library), excludedTerms: [], password }, { timeoutMs: 300000 });
           const file = out && out.file;
           st.copy = file ? (file.name || '') : '';
-          await loadFiles();
+          await loadFiles(true);
           const hit = state.files.find((f) => file && f.name === file.name);
           if (hit) awd.ui.openFile(hit.path).catch(() => {});
           notice(t('panel.sens.done', { name: st.copy }), 'info');
         });
       })]));
     }
-    return box;
+    return details;
   }
 
   // ---------- 启动 ----------
@@ -1051,10 +1446,24 @@
     document.title = t('panel.title');
   }
 
+  async function handleFilesChanged() {
+    if (state.busy || !state.projectId) return;
+    const prevKnown = new Set(state.knownFilePaths);
+    await loadFiles(false);
+    const dropped = leadsCore.detectNewTenderFiles(state.files, prevKnown, state.tenderPath);
+    state.knownFilePaths = new Set(state.files.map((f) => f.path));
+    if (dropped.length && (state.leads.activeLeadSourceUrl || state.matrix.items.length)) {
+      state.leads.droppedRfpPath = dropped[0].path;
+      triggerDroppedRfpAutoComplete(dropped[0].path);
+    } else {
+      render();
+    }
+  }
+
   async function boot() {
     const ctx = await awd.ready();
     locale = (ctx && ctx.language) || 'zh-CN';
-    state.projectId = (ctx && ctx.projectId) || '';
+    state.projectId = (ctx && (ctx.projectId || ctx.openProjectId)) || '';
     applyStatic();
     let userPickedTab = false;
     document.querySelectorAll('.pm-tabs [role=tab]').forEach((b) => b.addEventListener('click', () => {
@@ -1062,32 +1471,55 @@
       state.tab = b.dataset.tab;
       state.editing = null;
       confirmBar('');
-      if (state.tab !== 'library') loadFiles().then(render);
+      if (state.tab === 'leads' && !state.leads.searchedOnce && state.leads.status && state.leads.status.available) {
+        searchLeads(false);
+      } else if (state.tab !== 'library' && state.tab !== 'leads') {
+        loadFiles(false).then(render);
+      }
       render();
     }));
+
+    await loadPreferences();
     await loadAll();
+    await initLeadsProfile();
     await probeCloud();
-    // 已有对照表时默认打开招标对照；加载期间律师已经点了别的标签就不改
-    if (state.matrix.items.length && !userPickedTab) state.tab = 'tender';
-    render();
-    try { awd.events.on('files.changed', () => { if (!state.busy) loadFiles().then(render); }); } catch (e) { /* 旧宿主无事件通道 */ }
+    await probeBidLeadsStatus();
+
+    // 若刚由全局「案源」视图点击「准备投标」并切进新项目，自动接续 Steps 2-4（0 额外点击）
+    const pending = await autoBid.readStorageJson(awd, 'pendingAutoBid', null);
+    if (pending && pending.lead && state.projectId && String(pending.projectId) === String(state.projectId) && (Date.now() - (pending.createdAt || 0) < 5 * 60 * 1000)) {
+      await autoBid.saveStorageJson(awd, 'pendingAutoBid', null);
+      prepareBidFromLead(pending.lead, true);
+    } else if (state.matrix.items.length && !userPickedTab) {
+      state.tab = 'tender';
+      render();
+    } else {
+      state.tab = 'leads';
+      render();
+      if (state.leads.status && state.leads.status.available) {
+        searchLeads(false);
+      }
+    }
+
+    try { awd.events.on('files.changed', () => { handleFilesChanged(); }); } catch (e) { /* older host */ }
     try {
       awd.events.on('project.switched', async (data) => {
-        // 待保存的对照表属于上一个项目：宿主此时已切到新项目，不能再存，直接丢弃；生成表单也清空
         clearTimeout(matrixTimer);
         projectGen++;
         state.cancelled = true;
-        state.projectId = (data && data.projectId) || '';
+        state.projectId = (data && (data.projectId || data.openProjectId)) || '';
         state.results = [];
         state.sensitive = {};
         state.draftSource = null;
         state.nudge = '';
         state.nudgeFor = '';
-        state.gen = { client: '', project: '', word: 'sample', ppt: 'sample', outward: true, hideAmounts: false, includeMatrix: true };
+        state.leads.droppedRfpPath = '';
+        state.leads.pendingManualUpdate = false;
+        state.gen = { client: '', project: '', word: state.prefs.wordTemplate || 'sample', ppt: state.prefs.pptTemplate || 'sample', outward: true, hideAmounts: false, includeMatrix: true };
         await loadAll();
         render();
       });
-    } catch (e) { /* 同上 */ }
+    } catch (e) { /* older host */ }
   }
 
   boot().catch((e) => notice(errText(e), 'error'));

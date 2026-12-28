@@ -1,17 +1,22 @@
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 id: pitch-materials-workflow
-name: 投标与提案材料
-name_en: Bids and proposals
-version: 0.2.1
+name: 案源与投标材料
+name_en: Bid leads and proposals
+version: 0.3.0
 author: AI WorkDeck
 license: AGPL-3.0-or-later
-description: 从所里的业绩与团队库挑材料，对照招标文件的资格要求和评分项，按所里模板生成投标书或提案，报价由插件计算。
-description_en: Pick material from the firm's credentials and team library, check tender eligibility and scoring items, and generate a bid or proposal from the firm's templates with the fee quote calculated by the plugin.
+description: 检索匹配本所执业领域的招投标标讯，归档招标公告、对照资格与评分要求，并按所里模板自动生成对外脱敏投标书或提案初稿，报价由插件计算。
+description_en: Find relevant tender bid leads, archive notices, check eligibility and scoring criteria against the firm library, and generate desensitized Word bids or PPT proposals with plugin-computed fee quotes.
 enabled_by_default: true
 languages: [zh-CN, en-US]
 category: 其他法律事务
 triggers:
+  - 标讯
+  - 案源
+  - 招标公告
+  - 投标机会
+  - 招投标
   - 投标书
   - 标书
   - 招标文件
@@ -22,6 +27,9 @@ triggers:
   - 业绩库
   - 律师业绩
 triggers_en:
+  - bid lead
+  - bid leads
+  - tender
   - bid proposal
   - tender document
   - pitch deck
@@ -31,5 +39,5 @@ triggers_en:
 prompt: prompt.md
 tool_policy: passthrough
 allowed_tools: []
-output: 汇报生成的文件路径、选用的业绩与律师、报价合计、对照表中缺材料的条目和脱敏复查结果；未完成或未核实的部分明确说明。
-output_en: Report the generated file paths, the credentials and lawyers used, the fee total, the matrix items still missing material and the desensitization check; state clearly what is unfinished or unverified.
+output: 汇报筛选出的高匹配标讯或生成的文件路径、选用的业绩与律师、报价合计、对照表中缺材料的条目和脱敏复查结果；未完成或未核实的部分明确说明。
+output_en: Report matched bid leads or generated file paths, selected credentials and lawyers, fee total, missing-material items in the matrix, and desensitization check results; state clearly what is unfinished or unverified.
