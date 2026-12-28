@@ -60,12 +60,14 @@ public class PlatformModelCatalog {
      * @param helperModels   China site: not in the menu, but served when called by name (sorting of captures, review of
      *                       automatic writing, dictation); empty on an older website
      * @param unreadable   gateway rows we had to drop: their ids, "" for a row without one (dev-board#2817)
+     * @param mainModel    international firm gateway: the model the website offers for what a person asks, null if none.
+     *                     Only {@link #mainModel(Catalog)} may use it, after our own region check (dev-board#2989)
      */
     public record Catalog(String provider, String currency, String defaultModel,
                           double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels, List<Model> helperModels,
-                          Set<String> unreadable) {
+                          Set<String> unreadable, String mainModel) {
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels) {
-            this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, mainlandModels, List.of(), Set.of());
+            this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, mainlandModels, List.of(), Set.of(), null);
         }
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden) {
             this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, Set.of());
@@ -232,7 +234,8 @@ public class PlatformModelCatalog {
                     if (model != null) helpers.add(model);
                 }
         return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden,
-                Collections.unmodifiableSet(mainland), List.copyOf(helpers), Set.copyOf(unreadable));
+                Collections.unmodifiableSet(mainland), List.copyOf(helpers), Set.copyOf(unreadable),
+                bailian && body.get("mainModel") instanceof String m && !m.isBlank() ? m : null);
     }
 
     private static Model bailianModel(Map<?, ?> row, String id, String name) {
@@ -333,12 +336,13 @@ public class PlatformModelCatalog {
 
     /**
      * The model that answers what a person asks on the international platform ({@code platform.intl.main-model}), or null where
-     * it may not: another channel, a region that does not allow it or is unknown, or not in the list. The region is checked
+     * it may not: the China site, a region that does not allow it or is unknown, or not in the list. A firm account's gateway
+     * names the model itself ({@code mainModel} in its list); without that field nothing changes. The region is checked
      * here again because the list may be older than the last region report.
      */
     Model mainModel(Catalog catalog) {
-        String id = intl().getMainModel();
-        if (id == null || id.isBlank() || !"openrouter".equals(catalog.provider()) || !region().allowsPlatform(id.trim())) return null;
+        String id = "openrouter".equals(catalog.provider()) ? intl().getMainModel() : catalog.mainModel();
+        if (id == null || id.isBlank() || !region().allowsPlatform(id.trim())) return null;
         Model main = find(catalog, id.trim());
         return main != null && main.supportsTools() ? main : null;
     }
@@ -394,7 +398,8 @@ public class PlatformModelCatalog {
                 .filter(m -> !needsVision || m.supportsVision()).filter(Model::supportsTools).findFirst().orElse(null);
         if ("bailian".equals(catalog.provider()) && route.routed()) {
             String preferred = route.tier() == SmartModelRouter.Tier.DEEP ? "qwen3.8-max" : "qwen3.8-flash";
-            exact = catalog.models().stream().filter(Model::supportsTools)
+            Model main = mainModel(catalog);
+            exact = main != null && (!needsVision || main.supportsVision()) ? main : catalog.models().stream().filter(Model::supportsTools)
                     .filter(m -> !needsVision || m.supportsVision())
                     .filter(m -> m.id().equals(preferred)).findFirst().orElse(exact);
         }
@@ -433,7 +438,7 @@ public class PlatformModelCatalog {
         if (candidates == null) return null;
         Catalog catalog = current();
         // intl: the configured failover chain has qwen (Alibaba-only hosts); use the backup, then V4 Pro where the backup was tried or is missing
-        if ("openrouter".equals(catalog.provider())) {
+        if ("openrouter".equals(catalog.provider()) || catalog.mainModel() != null) {
             candidates = Arrays.asList(intl().getFallbackModel(), intl().getDefaultModel()); // an unset one is skipped below
         }
         for (String candidate : candidates) {

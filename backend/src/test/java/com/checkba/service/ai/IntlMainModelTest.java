@@ -40,6 +40,8 @@ class IntlMainModelTest {
     private final SystemSettingService settings = mock(SystemSettingService.class);
     private final PlatformAiChannel channel = mock(PlatformAiChannel.class);
     private boolean gateway;
+    /** The website gateway of an international firm account; null = the China site's. */
+    private String firmList;
     private List<String> listed = List.of(OPUS, V4, KIMI, FLASH);
     private PlatformModelCatalog catalog;
     private ChatModelFactory models;
@@ -61,7 +63,7 @@ class IntlMainModelTest {
         when(channel.availableFor(any())).thenReturn(true);
         when(settings.get(anyString(), any())).thenAnswer(i -> stored.getOrDefault((String) i.getArgument(0), i.getArgument(1)));
         stored.put("ai.activeProvider", "AWD_CLOUD");
-        catalog = new PlatformModelCatalog(channel, (method, url, key, body) -> new AccountTransport.Reply(200, gateway
+        catalog = new PlatformModelCatalog(channel, (method, url, key, body) -> new AccountTransport.Reply(200, gateway && firmList != null ? firmList : gateway
                 ? "{\"models\":[{\"id\":\"qwen3.8-flash\",\"supportsTools\":true,\"inputPricePerMillion\":1,\"outputPricePerMillion\":2}]}"
                 : reply()), "https://openrouter.ai/api/v1");
         catalog.retryDelayMs = 0;
@@ -242,6 +244,53 @@ class IntlMainModelTest {
         off.setMainModel("");
         catalog.setIntlPropertiesForTest(off);
         assertEquals(V4, models.resolveMainModel());
+    }
+
+    /** What the website sends a firm account: the old default, and the main model only where it saw a region that allows it. */
+    private void firm(String mainModel) {
+        gateway = true;
+        firmList = "{\"currency\":\"USD\",\"defaultModel\":\"" + V4 + "\"," + (mainModel == null ? "" : "\"mainModel\":\"" + mainModel + "\",")
+                + "\"models\":[" + listed.stream().map(id -> "{\"id\":\"" + id + "\",\"supportsTools\":true,\"supportsVision\":" + !id.startsWith("deepseek/")
+                + ",\"inputPricePerMillion\":1,\"outputPricePerMillion\":2}").collect(Collectors.joining(",")) + "]}";
+    }
+
+    @Test
+    @DisplayName("国际站团队账户（官网网关）：官网给出 mainModel、本机地区也允许才用 Opus；后台工作与备用链照旧")
+    void aFirmAccountUsesTheModelTheWebsiteNames() {
+        firm(OPUS);
+        assertEquals(OPUS, models.resolveMainModel());
+        for (var tier : SmartModelRouter.Tier.values()) assertEquals(OPUS, auto(tier, false), tier.name());
+        assertEquals(OPUS, pick("default").effectiveModelId());
+        assertEquals(KIMI, pick(KIMI).effectiveModelId(), "a choice stays");
+        assertEquals(V4, models.resolveDefaultModel());
+        assertEquals(KIMI, catalog.failover(List.of("qwen/none"), OPUS, Set.of(OPUS), false));
+    }
+
+    @Test
+    @DisplayName("团队账户：本机地区不允许、未知、服务器端，或官网没给 mainModel：都是旧默认")
+    void aFirmAccountWithoutAnAllowedRegionKeepsTheOldDefault() {
+        firm(OPUS);
+        for (String country : Arrays.asList("CN", "HK", "MO", null)) {
+            region(AiRegionFixtures.observed(country, "anthropic"));
+            assertEquals(V4, models.resolveMainModel(), String.valueOf(country));
+            assertEquals(V4, auto(SmartModelRouter.Tier.BALANCED, false), String.valueOf(country));
+        }
+        // our own server: the website saw the server's country, not the person's
+        AiRegionPolicy server = AiRegionPolicy.withDefaults();
+        server.setLocalModeForTest(false);
+        server.record(8L, AiRegionFixtures.aiRegion("SG", "anthropic"));
+        region(server);
+        ReflectionTestUtils.setField(models, "localMode", false);
+        assertEquals(V4, models.resolveMainModel());
+        assertEquals(V4, auto(SmartModelRouter.Tier.DEEP, false));
+    }
+
+    @Test
+    @DisplayName("团队账户、官网没给 mainModel：旧默认")
+    void aFirmAccountOnAnOlderWebsite() {
+        firm(null);
+        assertEquals(V4, models.resolveMainModel());
+        assertEquals(V4, auto(SmartModelRouter.Tier.BALANCED, false));
     }
 
     @Test

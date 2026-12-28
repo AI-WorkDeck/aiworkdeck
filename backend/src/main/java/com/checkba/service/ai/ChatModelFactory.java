@@ -510,7 +510,7 @@ public class ChatModelFactory {
     private String mainAnswerModel() {
         if (!canResolvePlatformCatalog()) return null;
         var catalog = platformModelCatalog.current();
-        if (!"openrouter".equals(catalog.provider())) return null;
+        if (!"openrouter".equals(catalog.provider()) && catalog.mainModel() == null) return null;
         String stored = getSetting("ai.defaultModel", null);
         if (stored != null && (localMode || stored.equals(getSetting(KEY_DEFAULT_MODEL_CHOSEN, null)))) {
             String id = AllowedModels.canonicalModelId(stored);
