@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Sampel",
+    sampleNotice: "Perubahan dijejak, pautan bukti, dan draf alternatif dalam projek demo ini ialah sampel prabina, bukan dijana secara langsung oleh AI.",
+    editorDegradedTitle: "Editor tidak dapat dipasang. Pratonton sahaja buat masa ini.",
+    editorDegradedBody: "Demo dimulakan dalam mod pratonton baca sahaja; fail editor yang tidak disahkan tidak akan dimuatkan.",
+  },
 }

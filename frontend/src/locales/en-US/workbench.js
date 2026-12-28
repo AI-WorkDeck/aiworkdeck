@@ -549,4 +549,10 @@ export default {
       cell: '{sheet}!{cell}',
     },
   },
+  quickstart: {
+    sampleBadge: "Sample",
+    sampleNotice: "The tracked changes, evidence links, and alternative draft in this demo project are pre-built samples, not generated live by AI.",
+    editorDegradedTitle: "Editor could not be installed. Preview only for now.",
+    editorDegradedBody: "The demo started in read-only preview mode; unverified editor files are never loaded.",
+  },
 }
