@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Reproducible text assets on macOS, Windows and Linux (#2924).
+* text=auto eol=lf
+*.pdf -text
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# Preserve captured evidence and the upstream vendor template byte for byte.
+backend/src/test/resources/pkulaw/2026-11/law_recognition.raw -text
+office-addin/wps/vendor/publish-template.html -text

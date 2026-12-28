@@ -8,6 +8,7 @@ const path = require('path')
 const http = require('http')
 const crypto = require('crypto')
 const { spawnSync } = require('child_process')
+const { writeFrontend } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
 const overlay = require('../main/services/overlay')
 const { createUpdateService, fetchUrl } = require('../main/services/update-service')
 
@@ -978,10 +979,11 @@ test('clean list never makes a clean client of the same major activate a patch (
 
 test('public list from CI: clean build rejects it', async (t) => {
   const dir = tmpDir(t)
-  for (const [rel, text] of [['app.jar', 'jar'], ['h5/index.html', '<html></html>'], ['zeta/editor.html', '<html></html>']]) {
+  for (const [rel, text] of [['app.jar', 'jar'], ['zeta/editor.html', '<html></html>']]) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)
   }
+  writeFrontend(path.join(dir, 'h5'))
   const built = spawnSync(process.execPath, [path.join(__dirname, '../scripts/build-patch-assets.js'),
     '--version', '0.98.0', '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'),
     '--zeta', path.join(dir, 'zeta'), '--out', path.join(dir, 'out')],

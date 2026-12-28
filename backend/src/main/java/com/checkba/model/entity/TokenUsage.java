@@ -86,6 +86,17 @@ public class TokenUsage {
     @Column(length = 64)
     private String conversationId;
 
+    /** 用量发生时所在的站点：匿名日聚合按它只发往该站点。null = 旧数据，不计入聚合。 */
+    @Column(length = 32)
+    private String site;
+
+    public String getSite() {
+        return site;
+    }
+
+    public void setSite(String site) {
+        this.site = site;
+    }
     /** Billing tag of the turn this call belongs to (dev-board#2632); null outside a turn and on older rows. */
     @Column(length = 32)
     private String turnTag;
