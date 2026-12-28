@@ -55,9 +55,10 @@ public class BidLeadService {
                     : LangText.of("已启用自配企查查标讯 MCP，但未发现 search_tenders 工具，请检查服务地址并重新测试连接",
                     "Qichacha Tender MCP is enabled but search_tenders was not found. Check the endpoint and re-test.");
             String provider = "byo-mcp:" + (conn == null ? ByoMcpBidLeadAdapter.PRESET_ID : conn.id());
+            long connRevision = conn == null ? 0L : conn.revision();
             String rev = computeConnectionRevision(byoAdapter.mode(), provider,
                     conn == null ? ByoMcpBidLeadAdapter.PRESET_ID : conn.id(),
-                    true, conn != null && conn.tested(), conn == null ? "" : conn.url(), tools, platformFlag);
+                    true, conn != null && conn.tested(), connRevision, conn == null ? "" : conn.url(), tools, platformFlag);
             return new BidLeadStatus(
                     ready,
                     byoAdapter.mode(),
@@ -73,8 +74,9 @@ public class BidLeadService {
         }
         if (platformAdapter.isAvailable(userId)) {
             List<String> pTools = List.of(ByoMcpBidLeadAdapter.SEARCH_TOOL, ByoMcpBidLeadAdapter.DETAIL_TOOL);
+            long connRevision = meta.map(UserMcpConnectionService.Connection::revision).orElse(0L);
             String rev = computeConnectionRevision(platformAdapter.mode(), platformAdapter.providerId(),
-                    ByoMcpBidLeadAdapter.PRESET_ID, true, true, "", pTools, platformFlag);
+                    ByoMcpBidLeadAdapter.PRESET_ID, true, true, connRevision, "", pTools, platformFlag);
             return new BidLeadStatus(
                     true,
                     platformAdapter.mode(),
@@ -97,8 +99,9 @@ public class BidLeadService {
                 "Qichacha Tender MCP is saved; test and enable it in Settings -> MCP Connections.")
                 : LangText.of("尚未连接标讯数据源，请在设置 → MCP 连接中配置「企查查标讯」。",
                 "No bid-lead data source is connected. Configure 'Qichacha Tender' in Settings -> MCP Connections.");
+        long connRevision = meta.map(UserMcpConnectionService.Connection::revision).orElse(0L);
         String rev = computeConnectionRevision("unconfigured", "", ByoMcpBidLeadAdapter.PRESET_ID,
-                false, tested, meta.map(UserMcpConnectionService.Connection::url).orElse(""), tools, platformFlag);
+                false, tested, connRevision, meta.map(UserMcpConnectionService.Connection::url).orElse(""), tools, platformFlag);
         return new BidLeadStatus(
                 false,
                 "unconfigured",
@@ -113,10 +116,10 @@ public class BidLeadService {
                 rev);
     }
 
-    /** Deterministic non-secret fingerprint of active connection metadata for client-side cache invalidation. */
+    /** Deterministic non-secret fingerprint of active connection metadata + monotonic revision for cache invalidation. */
     private static String computeConnectionRevision(
             String mode, String provider, String presetId, boolean enabled, boolean tested,
-            String endpointUrl, List<String> tools, boolean platformFlag) {
+            long connectionRevision, String endpointUrl, List<String> tools, boolean platformFlag) {
         String sortedTools = tools == null ? "" : tools.stream().sorted().reduce((a, b) -> a + "," + b).orElse("");
         String material = String.join("|",
                 mode == null ? "" : mode,
@@ -124,6 +127,7 @@ public class BidLeadService {
                 presetId == null ? "" : presetId,
                 String.valueOf(enabled),
                 String.valueOf(tested),
+                String.valueOf(connectionRevision),
                 endpointUrl == null ? "" : endpointUrl,
                 sortedTools,
                 String.valueOf(platformFlag));

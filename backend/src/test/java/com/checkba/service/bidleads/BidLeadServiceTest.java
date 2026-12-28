@@ -170,4 +170,37 @@ class BidLeadServiceTest {
         assertTrue(result.rawFallback());
         assertEquals("byo-mcp:qichacha", result.provider());
     }
+
+    @Test
+    void connectionRevisionChangesWhenUnderlyingRevisionBumpsEvenWithIdenticalUrlAndTools() {
+        // Dedicated qichacha-tender preset: same URL, same tool list, re-tested -> revision bumps -> connectionRevision MUST change
+        enableQccTenderFor(8L);
+        BidLeadStatus before = service.status(8L);
+        assertTrue(before.available());
+        assertFalse(before.connectionRevision().isBlank());
+
+        userMcp.test(8L, ByoMcpBidLeadAdapter.PRESET_ID);
+        BidLeadStatus afterRetest = service.status(8L);
+        assertTrue(afterRetest.available());
+        assertEquals(before.provider(), afterRetest.provider());
+        assertEquals(before.tools(), afterRetest.tools());
+        assertNotEquals(before.connectionRevision(), afterRetest.connectionRevision(),
+                "Re-testing same URL/tools must produce a new connectionRevision via Connection.revision()");
+
+        // Unified qichacha fallback preset: same URL/tools, re-tested -> connectionRevision MUST change
+        userMcp.save(9L, "qichacha", new UserMcpConnectionService.Update(null, "https://agent.qcc.com/mcp/unified/stream", null, SECRET_TOKEN));
+        userMcp.test(9L, "qichacha");
+        userMcp.enable(9L, "qichacha", true);
+        BidLeadStatus unifiedBefore = service.status(9L);
+        assertTrue(unifiedBefore.available());
+        assertEquals("byo-mcp:qichacha", unifiedBefore.provider());
+
+        userMcp.test(9L, "qichacha");
+        BidLeadStatus unifiedAfter = service.status(9L);
+        assertTrue(unifiedAfter.available());
+        assertEquals(unifiedBefore.provider(), unifiedAfter.provider());
+        assertEquals(unifiedBefore.tools(), unifiedAfter.tools());
+        assertNotEquals(unifiedBefore.connectionRevision(), unifiedAfter.connectionRevision(),
+                "Unified qichacha fallback must also incorporate Connection.revision() into connectionRevision");
+    }
 }

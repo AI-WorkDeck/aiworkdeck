@@ -59,6 +59,7 @@
       profileCache: null,
       projectsByLead: {}, activeLeadSourceUrl: '', droppedRfpPath: '', pendingManualUpdate: false,
       failedPendingJob: null,
+      failedDroppedRfp: null,
       autoOpenAdjust: false
     },
     // 律所云端共享
@@ -68,6 +69,7 @@
   };
 
   let leadsGen = 0;
+  let searchSeq = 0;
   let lastConnectionKey = '';
   let lastStatusProbeAt = 0;
 
@@ -85,10 +87,12 @@
 
   function invalidateLeadsCache(clearPersisted) {
     leadsGen++;
+    searchSeq++;
     leadCache.clear();
     state.leads.items = [];
     state.leads.ranked = [];
     state.leads.searchedOnce = false;
+    state.leads.loading = false;
     if (clearPersisted) autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), null);
   }
 
@@ -376,6 +380,24 @@
       ]));
     }
 
+    if (state.leads.failedDroppedRfp && !state.busy) {
+      const rfpJob = state.leads.failedDroppedRfp;
+      view.appendChild(el('div', { className: 'pm-retry-bar', role: 'alert' }, [
+        el('span', { text: t('panel.auto.resumeFailed', { reason: rfpJob.lastError || t('panel.err.generic') }) }),
+        el('div', { className: 'pm-actions' }, [
+          btn(t('panel.auto.retryBtn'), () => {
+            const target = state.leads.failedDroppedRfp;
+            state.leads.failedDroppedRfp = null;
+            if (target && target.newFilePath) triggerDroppedRfpAutoComplete(target.newFilePath, target);
+          }, 'awd-btn-primary'),
+          btn(t('panel.auto.dismissRetry'), () => {
+            state.leads.failedDroppedRfp = null;
+            render();
+          })
+        ])
+      ]));
+    }
+
     if (state.tab === 'leads') {
       renderLeads(view);
       view.scrollTop = scroll;
@@ -439,8 +461,12 @@
   }
 
   async function searchLeads(forceRefresh) {
+    // B3: Monotonic request sequence guarantees an older filter's late response can NEVER replace a newer filter's results.
+    const mySeq = ++searchSeq;
+    const reqAccount = state.accountKey;
     // 低成本刷新连接状态（纯本地元数据，零外发/零扣费），避免断连或切换连接后命中旧缓存
     await probeBidLeadsStatus();
+    if (mySeq !== searchSeq || reqAccount !== state.accountKey) return;
     if (!state.leads.status || !state.leads.status.available) { render(); return; }
     const q = currentLeadQuery();
     if (!q.keywords.length) {
@@ -448,6 +474,7 @@
       return;
     }
     await persistLeadPrefs();
+    if (mySeq !== searchSeq || reqAccount !== state.accountKey) return;
     const conn = connectionContext();
     const scoreSource = state.libraryLoaded ? state.library : (state.leads.profileCache || state.library);
     const hit = !forceRefresh ? leadCache.get(q, Date.now(), conn) : null;
@@ -455,18 +482,18 @@
       state.leads.items = hit.leads || [];
       state.leads.ranked = leadsCore.rankLeads(state.leads.items, scoreSource);
       state.leads.searchedOnce = true;
+      state.leads.loading = false;
       render();
       return;
     }
-    const reqGen = leadsGen;
+    const myGen = leadsGen;
     const reqConnKey = lastConnectionKey;
-    const reqAccount = state.accountKey;
     state.leads.loading = true;
     render();
     try {
       const res = await awd.services.request('bidLeads', 'search', q);
-      // 丢弃过时代次/旧连接/旧账号的迟到响应，防止竞态回写缓存与视图
-      if (reqGen !== leadsGen || reqAccount !== state.accountKey || reqConnKey !== lastConnectionKey) return;
+      // B3 + MF4: 丢弃过时代次/旧请求序号/旧连接/旧账号的迟到响应，防止旧筛选覆盖新筛选
+      if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqConnKey !== lastConnectionKey) return;
       const list = (res && Array.isArray(res.leads)) ? res.leads : [];
       leadCache.set(q, { leads: list }, Date.now(), conn);
       autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), leadCache.snapshot());
@@ -474,10 +501,10 @@
       state.leads.ranked = leadsCore.rankLeads(list, scoreSource);
       state.leads.searchedOnce = true;
     } catch (e) {
-      if (reqGen !== leadsGen || reqAccount !== state.accountKey) return;
+      if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey) return;
       notice(errText(e), 'error');
     } finally {
-      if (reqGen === leadsGen && reqAccount === state.accountKey) {
+      if (myGen === leadsGen && mySeq === searchSeq && reqAccount === state.accountKey) {
         state.leads.loading = false;
         render();
       }
@@ -662,50 +689,66 @@
     });
   }
 
-  function triggerDroppedRfpAutoComplete(newFilePath) {
+  function triggerDroppedRfpAutoComplete(newFilePath, retryState) {
     run(async () => {
       state.cancellable = true;
       state.leads.droppedRfpPath = '';
+      state.leads.failedDroppedRfp = null;
       // MF3：基于持久化到矩阵里的 autoDraft 文件签名（id/size/updatedAt/contentHash）精准识别是否被律师改过
       const savedDraft = (state.matrix && state.matrix.autoDraft) || null;
-      const draftManuallyEdited = await autoBid.detectDraftManuallyEdited({
-        host: awd,
-        savedDraft,
-        files: state.files,
-        leadsCore
-      });
-      const res = await autoBid.handleDroppedRfp({
-        newFilePath,
-        host: awd,
-        core,
-        rc,
-        leadsCore,
-        library: state.library,
-        sharedEntries: state.shared.entries,
-        existingMatrix: state.matrix,
-        prefs: state.prefs,
-        locale,
-        t,
-        draftManuallyEdited,
-        client: state.gen.client,
-        project: state.gen.project,
-        isCancelled: () => state.cancelled,
-        onProgress: (step, info) => { state.progress = progressLabel(step, info); render(); }
-      });
-      state.matrix = res.matrix;
-      state.tenderPath = newFilePath;
-      state.selection = null;
-      state.leads.pendingManualUpdate = !!res.needsManualUpdateOffer;
-      if (res.regenerated) {
-        state.results.unshift(res.regenerated);
-        state.results = state.results.slice(0, 4);
-        await loadFiles(true);
-        try { await awd.ui.openFile(res.regenerated.path); } catch (e) { /* non-blocking */ }
-      } else {
-        await loadFiles(true);
+      const draftManuallyEdited = (retryState && retryState.generatedDraft)
+        ? false
+        : await autoBid.detectDraftManuallyEdited({
+          host: awd,
+          savedDraft,
+          files: state.files,
+          leadsCore
+        });
+      try {
+        const res = await autoBid.handleDroppedRfp({
+          newFilePath,
+          host: awd,
+          core,
+          rc,
+          leadsCore,
+          library: state.library,
+          sharedEntries: state.shared.entries,
+          existingMatrix: state.matrix,
+          prefs: state.prefs,
+          locale,
+          t,
+          draftManuallyEdited,
+          existingGeneratedDraft: (retryState && retryState.generatedDraft) || null,
+          existingAutoDraft: (retryState && retryState.autoDraft) || null,
+          client: state.gen.client,
+          project: state.gen.project,
+          isCancelled: () => state.cancelled,
+          onProgress: (step, info) => { state.progress = progressLabel(step, info); render(); }
+        });
+        state.matrix = res.matrix;
+        state.tenderPath = newFilePath;
+        state.selection = null;
+        state.leads.pendingManualUpdate = !!res.needsManualUpdateOffer;
+        if (res.regenerated) {
+          state.results.unshift(res.regenerated);
+          state.results = state.results.slice(0, 4);
+          await loadFiles(true);
+          try { await awd.ui.openFile(res.regenerated.path); } catch (e) { /* non-blocking */ }
+        } else {
+          await loadFiles(true);
+        }
+        state.cancellable = false;
+        notice(t('panel.rfp.updated', { added: res.addedCount, kept: res.preservedEditedCount }), 'info');
+      } catch (e) {
+        state.cancellable = false;
+        state.leads.failedDroppedRfp = {
+          newFilePath,
+          generatedDraft: (e && e.generatedDraft) || (retryState && retryState.generatedDraft) || null,
+          autoDraft: (e && e.autoDraft) || (retryState && retryState.autoDraft) || null,
+          lastError: errText(e)
+        };
+        throw e;
       }
-      state.cancellable = false;
-      notice(t('panel.rfp.updated', { added: res.addedCount, kept: res.preservedEditedCount }), 'info');
     });
   }
 
@@ -1655,6 +1698,7 @@
         clearTimeout(matrixTimer);
         projectGen++;
         leadsGen++;
+        searchSeq++;
         lastConnectionKey = '';
         state.cancelled = true;
         state.accountKey = (data && data.accountKey) ? String(data.accountKey) : 'local';
@@ -1662,9 +1706,11 @@
         state.leads.items = [];
         state.leads.ranked = [];
         state.leads.searchedOnce = false;
+        state.leads.loading = false;
         state.leads.projectsByLead = {};
         state.leads.profileCache = null;
         state.leads.failedPendingJob = null;
+        state.leads.failedDroppedRfp = null;
         state.lawfirmOverview = null;
         leadCache.clear();
         await loadPreferences();
@@ -1695,6 +1741,7 @@
         state.leads.droppedRfpPath = '';
         state.leads.pendingManualUpdate = false;
         state.leads.failedPendingJob = null;
+        state.leads.failedDroppedRfp = null;
         state.gen = { client: '', project: '', word: state.prefs.wordTemplate || 'sample', ppt: state.prefs.pptTemplate || 'sample', outward: true, hideAmounts: false, includeMatrix: true };
         await loadAll();
         render();

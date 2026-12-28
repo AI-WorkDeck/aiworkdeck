@@ -73,6 +73,9 @@ function createMiniDom() {
       if (this.disabled) return
       for (const fn of this.listeners.get('click') || []) fn({ preventDefault() {}, target: this })
     }
+    trigger(type, ev = {}) {
+      for (const fn of this.listeners.get(type) || []) fn(Object.assign({ preventDefault() {}, target: this }, ev))
+    }
   }
 
   const byId = new Map()
@@ -124,6 +127,8 @@ function createSharedBackendEnv() {
   const env = {
     storageQuotaForceFail: false,
     failArchiveOnce: false,
+    failMatrixSaveAtCalls: new Set(),
+    matrixSaveCallCount: 0,
     status: { available: true, mode: 'byo-mcp', provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-1', configured: true, enabled: true, tested: true },
     searchLeads: [],
     detailByLead: new Map(),
@@ -258,6 +263,10 @@ function createSharedBackendEnv() {
             if (args.action === 'library.get') return JSON.stringify({ success: true, data: { library: p.library } })
             if (args.action === 'matrix.get') return JSON.stringify({ success: true, data: { matrix: p.matrix } })
             if (args.action === 'matrix.save') {
+              env.matrixSaveCallCount++
+              if (env.failMatrixSaveAtCalls.has(env.matrixSaveCallCount)) {
+                return JSON.stringify({ success: false, code: 'failed', detail: 'matrix_save_io_error' })
+              }
               env.calls.matrixSave.push({ projectId, matrix: JSON.parse(JSON.stringify(params.matrix)) })
               p.matrix = JSON.parse(JSON.stringify(params.matrix))
               return JSON.stringify({ success: true, data: { saved: true } })
@@ -562,4 +571,166 @@ test('MF2 (real panel.js): clicking 继续准备 opens existing preparation with
   await globalP.flush(50)
   assert.equal(env.calls.openWorkspace.at(-1).projectId, pid)
   assert.equal(env.getStore('u1')['acct:u1:pendingAutoBid'], undefined)
+})
+
+test('B1: requirement matrix.save failure and final autoDraft signature save failure retain pendingAutoBid and retry without duplicating DOCX', async () => {
+  // Part A: first matrix.save (requirements) fails -> pendingAutoBid retained -> reload & retry succeeds
+  const envA = createSharedBackendEnv()
+  const leadA = {
+    leadId: 'QCC-B1A',
+    title: '城投常年法律顾问A',
+    buyer: '青川城投集团',
+    sourceUrl: 'https://www.ccgp.gov.cn/b1a',
+    fullText: '依法设立的律师事务所，执业满10年。近三年国有企业常年法律顾问类似业绩每项2分，最高10分。'
+  }
+  envA.detailByLead.set(leadA.leadId, leadA)
+  envA.ensureProject('701')
+  envA.getStore('u1')['acct:u1:pendingAutoBid'] = {
+    version: 1, accountKey: 'u1', projectId: '701',
+    lead: { leadId: leadA.leadId, title: leadA.title, buyer: leadA.buyer, sourceUrl: leadA.sourceUrl },
+    status: 'pending', createdAt: Date.now()
+  }
+  envA.failMatrixSaveAtCalls.add(1) // fail requirements matrix.save
+
+  const pA1 = envA.mountPanel({ projectId: '701', accountKey: 'u1' })
+  await pA1.flush(100)
+  assert.equal(envA.calls.generate.length, 0, 'failed requirements matrix.save must not proceed to generate')
+  assert.equal(envA.getStore('u1')['acct:u1:pendingAutoBid'].status, 'failed')
+
+  const pA2 = envA.mountPanel({ projectId: '701', accountKey: 'u1' })
+  await pA2.flush(60)
+  const retryA = pA2.dom.findAll(pA2.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '重试准备')[0]
+  assert.ok(retryA, 'reloaded panel must show retry button after requirements matrix.save failure')
+  retryA.click()
+  await pA2.waitFor(() => envA.calls.generate.length === 1 && envA.getStore('u1')['acct:u1:pendingAutoBid'] === null, 3000)
+  assert.equal(envA.calls.generate.length, 1)
+  assert.equal(envA.getStore('u1')['acct:u1:pendingAutoBid'], null)
+  assert.ok(envA.ensureProject('701').matrix.autoDraft && envA.ensureProject('701').matrix.autoDraft.contentHash)
+
+  // Part B: requirements matrix.save succeeds (#1), generate creates 1 DOCX, final autoDraft matrix.save (#2) fails!
+  // Pending job retains generatedDraft -> reload & retry persists autoDraft WITHOUT generating a 2nd DOCX!
+  const envB = createSharedBackendEnv()
+  const leadB = {
+    leadId: 'QCC-B1B',
+    title: '城投常年法律顾问B',
+    buyer: '青川城投集团',
+    sourceUrl: 'https://www.ccgp.gov.cn/b1b',
+    fullText: '依法设立的律师事务所，执业满10年。近三年国有企业常年法律顾问类似业绩每项2分，最高10分。'
+  }
+  envB.detailByLead.set(leadB.leadId, leadB)
+  envB.ensureProject('702')
+  envB.getStore('u1')['acct:u1:pendingAutoBid'] = {
+    version: 1, accountKey: 'u1', projectId: '702',
+    lead: { leadId: leadB.leadId, title: leadB.title, buyer: leadB.buyer, sourceUrl: leadB.sourceUrl },
+    status: 'pending', createdAt: Date.now()
+  }
+  envB.failMatrixSaveAtCalls.add(2) // fail ONLY final autoDraft signature save
+
+  const pB1 = envB.mountPanel({ projectId: '702', accountKey: 'u1' })
+  await pB1.flush(120)
+  assert.equal(envB.calls.generate.length, 1, 'initial DOCX was generated')
+  const failedB = envB.getStore('u1')['acct:u1:pendingAutoBid']
+  assert.ok(failedB && failedB.status === 'failed', 'pendingAutoBid must stay persisted when autoDraft save fails')
+  assert.ok(failedB.generatedDraft && failedB.generatedDraft.path, 'pendingAutoBid must remember already-generated DOCX')
+  assert.equal(envB.ensureProject('702').matrix.autoDraft, undefined, 'autoDraft was not persisted yet')
+
+  // Reload & click retry -> MUST persist autoDraft and MUST NOT call generate a second time!
+  const pB2 = envB.mountPanel({ projectId: '702', accountKey: 'u1' })
+  await pB2.flush(60)
+  const retryB = pB2.dom.findAll(pB2.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '重试准备')[0]
+  assert.ok(retryB, 'reloaded panel must offer retry for failed autoDraft signature save')
+  retryB.click()
+  await pB2.waitFor(() => envB.getStore('u1')['acct:u1:pendingAutoBid'] === null, 3000)
+  assert.equal(envB.calls.generate.length, 1, 'retry must reuse already-generated DOCX and NEVER generate a duplicate')
+  assert.equal(envB.getStore('u1')['acct:u1:pendingAutoBid'], null)
+  assert.ok(envB.ensureProject('702').matrix.autoDraft && envB.ensureProject('702').matrix.autoDraft.path === failedB.generatedDraft.path)
+
+  // Part C: dropped-RFP signature save fails -> surfaces retry bar and retry persists signature without duplicating DOCX
+  const projB = envB.ensureProject('702')
+  const rfpBody = '第三章 资格与评分\n1. 依法设立的律师事务所，执业满10年。\n2. 新增废标项：拟派主办律师须具15年以上执业经验。'
+  projB.files.push({ id: '950', path: '正式招标文件.pdf', name: '正式招标文件.pdf', size: rfpBody.length, updatedAt: '2026-12-27T19:30:00' })
+  projB.fileContents['正式招标文件.pdf'] = rfpBody
+  // Next two matrix.save calls: (#5) merged matrix succeeds, (#6) autoDraft signature fails!
+  envB.failMatrixSaveAtCalls.add(envB.matrixSaveCallCount + 2)
+  await pB2.emitEvent('files.changed', {})
+  await pB2.flush(120)
+  assert.equal(envB.calls.generate.length, 2, 'dropped RFP generated 1 new draft before signature save failed')
+  const retryRfp = pB2.dom.findAll(pB2.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '重试准备')[0]
+  assert.ok(retryRfp, 'failed dropped-RFP signature save must render recoverable retry bar')
+  retryRfp.click()
+  await pB2.flush(120)
+  assert.equal(envB.calls.generate.length, 2, 'dropped-RFP retry must reuse generated draft without creating duplicate DOCX')
+  assert.ok(projB.matrix.autoDraft && projB.matrix.autoDraft.path.includes('(1).docx'))
+})
+
+test('B2: reopening panel after backend connectionRevision bump ignores persisted search cache from previous revision', async () => {
+  const env = createSharedBackendEnv()
+  env.status = { available: true, mode: 'byo-mcp', provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-101', configured: true, enabled: true, tested: true }
+  env.searchLeads = [{ leadId: 'OLD-REV-1', title: '旧连接版本标讯', buyer: '旧单位' }]
+
+  const p1 = env.mountPanel({ projectId: '', accountKey: 'u1' })
+  await p1.flush(60)
+  assert.equal(env.calls.search.length, 1)
+  assert.ok(p1.dom.byId.get('view').textContent.includes('旧连接版本标讯'))
+  assert.ok(env.getStore('u1')['acct:u1:bidLeadSearchCache'], 'search cache persisted under rev-101')
+
+  // Simulate panel closed, user re-tested same URL/tools -> backend connectionRevision bumps to rev-102 -> panel reopens
+  env.status = { available: true, mode: 'byo-mcp', provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-102', configured: true, enabled: true, tested: true }
+  env.searchLeads = [{ leadId: 'NEW-REV-2', title: '新连接版本标讯', buyer: '新单位' }]
+
+  const p2 = env.mountPanel({ projectId: '', accountKey: 'u1' })
+  await p2.flush(60)
+  assert.equal(env.calls.search.length, 2, 'reopened panel with new connectionRevision must NOT reuse stale persisted cache')
+  const viewText = p2.dom.byId.get('view').textContent
+  assert.ok(viewText.includes('新连接版本标讯'))
+  assert.ok(!viewText.includes('旧连接版本标讯'))
+})
+
+test('B3: out-of-order concurrent searchLeads responses never let older filter A overwrite newer filter B (and normal order works)', async () => {
+  const env = createSharedBackendEnv()
+  const deferred = []
+  env.searchHandler = (params) => new Promise((resolve) => {
+    deferred.push({ keywords: (params.keywords || []).join(','), resolve })
+  })
+
+  const panel = env.mountPanel({ projectId: '', accountKey: 'u1' })
+  await panel.flush(40)
+  // Initial boot search A is in-flight
+  assert.equal(deferred.length, 1)
+
+  // While A is still pending, user edits filter to B ("建设工程") and submits!
+  const view = panel.dom.byId.get('view')
+  const kwInput = panel.dom.findAll(view, (n) => n.tagName === 'INPUT' && n.className.includes('pm-kw'))[0]
+  const form = panel.dom.findAll(view, (n) => n.tagName === 'FORM' && n.className.includes('pm-leads-bar'))[0]
+  assert.ok(kwInput && form)
+  kwInput.value = '建设工程'
+  kwInput.trigger('input', { target: kwInput })
+  form.trigger('submit')
+  await panel.flush(40)
+  assert.equal(deferred.length, 2, 'second search B should be in-flight')
+
+  // Resolve B FIRST -> visible list shows B
+  deferred[1].resolve({ leads: [{ leadId: 'LEAD-B', title: '建设工程专项招标B', buyer: '建工集团' }], total: 1 })
+  await panel.flush(30)
+  assert.ok(panel.dom.byId.get('view').textContent.includes('建设工程专项招标B'))
+
+  // Now resolve older A LAST -> MUST be discarded and MUST NOT overwrite B!
+  deferred[0].resolve({ leads: [{ leadId: 'LEAD-A', title: '旧查询法律顾问A', buyer: '旧集团' }], total: 1 })
+  await panel.flush(30)
+  const afterStale = panel.dom.byId.get('view').textContent
+  assert.ok(afterStale.includes('建设工程专项招标B'), 'newer filter B must remain displayed')
+  assert.ok(!afterStale.includes('旧查询法律顾问A'), 'older filter A late response must NOT overwrite B')
+
+  // Normal order: submit C, resolve C -> visible list updates cleanly to C
+  const view2 = panel.dom.byId.get('view')
+  const kwInput2 = panel.dom.findAll(view2, (n) => n.tagName === 'INPUT' && n.className.includes('pm-kw'))[0]
+  const form2 = panel.dom.findAll(view2, (n) => n.tagName === 'FORM' && n.className.includes('pm-leads-bar'))[0]
+  kwInput2.value = '知识产权'
+  kwInput2.trigger('input', { target: kwInput2 })
+  form2.trigger('submit')
+  await panel.flush(40)
+  assert.equal(deferred.length, 3)
+  deferred[2].resolve({ leads: [{ leadId: 'LEAD-C', title: '知识产权专项招标C', buyer: '科技集团' }], total: 1 })
+  await panel.flush(30)
+  assert.ok(panel.dom.byId.get('view').textContent.includes('知识产权专项招标C'))
 })

@@ -205,6 +205,8 @@
     let projectCreated = false;
     const projectName = leadsCore.buildProjectName(lead, locale, t);
     const compactLead = leadsCore.buildPendingHandoffLead(lead);
+    let generatedDraftForRetry = null;
+    let autoDraftForRetry = null;
 
     // Step 1: Idempotent project creation + verified bounded handoff + workspace open
     if (!skipProjectCreate) {
@@ -304,9 +306,12 @@
           matrix = ran.matrix;
           if (!matrix.tenderer && detailedLead.buyer) matrix.tenderer = detailedLead.buyer;
           if (!matrix.project && detailedLead.title) matrix.project = detailedLead.title;
-          await callTool('matrix.save', { matrix });
         } catch (e) {
           extractError = e;
+        }
+        // B1: Separate AI extraction fallback from matrix persistence — matrix.save failure MUST propagate!
+        if (!extractError || matrix.items.length > 0) {
+          await callTool('matrix.save', { matrix });
         }
       }
 
@@ -323,36 +328,54 @@
       const externalCredentials = combinedLib.credentials.filter((c) => c.shared && rec.credentials.includes(c.id));
       const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
 
-      const genRes = await callTool('generate', {
-        kind: 'docx',
-        template: wordTemplate,
-        client,
-        project,
-        credentialIds: rec.credentials,
-        lawyerIds: rec.lawyers,
-        qualificationIds: rec.qualifications,
-        serviceIds: rec.services,
-        quoteId,
-        outward: true,
-        hideAmounts: false,
-        includeMatrix: matrix.items.length > 0,
-        externalCredentials,
-        externalLawyers
-      });
+      // B1: If a prior attempt already generated a DOCX before matrix.autoDraft save failed, reuse it without duplicating!
+      const prevPending = await readStorageJson(host, pendingKey, null);
+      const reusableDraft = prevPending && prevPending.generatedDraft && prevPending.generatedDraft.path
+        && String(prevPending.projectId || '') === String(projectId)
+        && prevPending.lead && String(prevPending.lead.leadId || '') === String(lead.leadId)
+        && files.some((f) => f && ((prevPending.generatedDraft.fileId && String(f.id) === String(prevPending.generatedDraft.fileId)) || f.path === prevPending.generatedDraft.path))
+        ? prevPending.generatedDraft
+        : null;
 
-      // Persist untouched autoDraft signature inside matrix for MF3 before/after reload detection
-      const autoDraft = await captureDraftSignature(host, genRes, leadsCore);
+      let genRes;
+      if (reusableDraft) {
+        genRes = reusableDraft;
+      } else {
+        genRes = await callTool('generate', {
+          kind: 'docx',
+          template: wordTemplate,
+          client,
+          project,
+          credentialIds: rec.credentials,
+          lawyerIds: rec.lawyers,
+          qualificationIds: rec.qualifications,
+          serviceIds: rec.services,
+          quoteId,
+          outward: true,
+          hideAmounts: false,
+          includeMatrix: matrix.items.length > 0,
+          externalCredentials,
+          externalLawyers
+        });
+      }
+      generatedDraftForRetry = compactDraftRef(genRes);
+
+      // B1: Persist untouched autoDraft signature inside matrix — failure MUST NOT be swallowed or clear pendingAutoBid!
+      const autoDraft = (reusableDraft && prevPending.autoDraft)
+        ? prevPending.autoDraft
+        : await captureDraftSignature(host, genRes, leadsCore);
+      autoDraftForRetry = autoDraft;
       if (autoDraft) {
         matrix.autoDraft = autoDraft;
-        try { await callTool('matrix.save', { matrix }); } catch (e) { /* non-blocking */ }
+        await callTool('matrix.save', { matrix });
       }
 
       const usedCloudIds = externalCredentials.concat(externalLawyers).map((x) => x.cloudId).filter(Boolean);
-      if (usedCloudIds.length && host.lawfirm && typeof host.lawfirm.request === 'function') {
+      if (!reusableDraft && usedCloudIds.length && host.lawfirm && typeof host.lawfirm.request === 'function') {
         try { await host.lawfirm.request('pitch.recordUse', { ids: usedCloudIds, label: project.slice(0, 200) }); } catch (e) { /* non-blocking */ }
       }
 
-      // MF1: ONLY clear pendingAutoBid after archive, matrix save, and draft generation all succeeded!
+      // MF1 + B1: ONLY clear pendingAutoBid after archive, matrix save, draft generation AND autoDraft signature save all succeeded!
       await saveStorageJson(host, pendingKey, null);
 
       let opened = false;
@@ -385,11 +408,11 @@
         extractError: extractError ? String(extractError.message || extractError) : null
       };
     } catch (err) {
-      // MF1: Preserve recoverable pending state on mid-flight failure so retry works even across reloads!
+      // MF1 + B1: Preserve recoverable pending state (including already-generated draft ref if signature save failed)
       if (projectId) {
         const prev = await readStorageJson(host, pendingKey, null);
         const attempts = (prev && typeof prev.attempts === 'number' ? prev.attempts : 0) + 1;
-        await saveStorageJson(host, pendingKey, {
+        const failedRecord = {
           version: 1,
           accountKey: String(accountKey || ''),
           projectId,
@@ -399,7 +422,12 @@
           lastError: String((err && err.message) || err || 'failed').slice(0, 200),
           createdAt: (prev && prev.createdAt) || Date.now(),
           updatedAt: Date.now()
-        });
+        };
+        if (generatedDraftForRetry) failedRecord.generatedDraft = generatedDraftForRetry;
+        else if (prev && prev.generatedDraft) failedRecord.generatedDraft = prev.generatedDraft;
+        if (autoDraftForRetry) failedRecord.autoDraft = autoDraftForRetry;
+        else if (prev && prev.autoDraft) failedRecord.autoDraft = prev.autoDraft;
+        await saveStorageJson(host, pendingKey, failedRecord);
       }
       throw err;
     }
@@ -424,6 +452,8 @@
     locale = 'zh-CN',
     t,
     draftManuallyEdited = false,
+    existingGeneratedDraft = null,
+    existingAutoDraft = null,
     client = '',
     project = '',
     onProgress,
@@ -461,33 +491,48 @@
     if (!draftManuallyEdited) {
       if (onProgress) onProgress('generate', {});
       const files = await safeListFiles(host);
-      const rec = core.recommend(combinedLib, merged.matrix, project || merged.matrix.project || '');
-      const wordTemplate = resolveRememberedTemplate(prefs, 'docx', files);
-      const quoteId = resolveQuoteId(prefs, normLib);
-      const externalCredentials = combinedLib.credentials.filter((c) => c.shared && rec.credentials.includes(c.id));
-      const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
-      const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
-      // ConflictPolicy.RENAME inside PitchTools guarantees existing drafts are NEVER overwritten!
-      regenerated = Object.assign({ kind: 'docx', outward: true }, await callTool('generate', {
-        kind: 'docx',
-        template: wordTemplate,
-        client: (client || merged.matrix.tenderer || fallbackBuyer).trim(),
-        project: (project || merged.matrix.project || '').trim(),
-        credentialIds: rec.credentials,
-        lawyerIds: rec.lawyers,
-        qualificationIds: rec.qualifications,
-        serviceIds: rec.services,
-        quoteId,
-        outward: true,
-        hideAmounts: false,
-        includeMatrix: true,
-        externalCredentials,
-        externalLawyers
-      }));
-      autoDraft = await captureDraftSignature(host, regenerated, leadsCore);
+      const canReuse = existingGeneratedDraft && existingGeneratedDraft.path
+        && files.some((f) => f && ((existingGeneratedDraft.fileId && String(f.id) === String(existingGeneratedDraft.fileId)) || f.path === existingGeneratedDraft.path));
+      if (canReuse) {
+        regenerated = Object.assign({ kind: 'docx', outward: true }, existingGeneratedDraft);
+      } else {
+        const rec = core.recommend(combinedLib, merged.matrix, project || merged.matrix.project || '');
+        const wordTemplate = resolveRememberedTemplate(prefs, 'docx', files);
+        const quoteId = resolveQuoteId(prefs, normLib);
+        const externalCredentials = combinedLib.credentials.filter((c) => c.shared && rec.credentials.includes(c.id));
+        const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
+        const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
+        // ConflictPolicy.RENAME inside PitchTools guarantees existing drafts are NEVER overwritten!
+        regenerated = Object.assign({ kind: 'docx', outward: true }, await callTool('generate', {
+          kind: 'docx',
+          template: wordTemplate,
+          client: (client || merged.matrix.tenderer || fallbackBuyer).trim(),
+          project: (project || merged.matrix.project || '').trim(),
+          credentialIds: rec.credentials,
+          lawyerIds: rec.lawyers,
+          qualificationIds: rec.qualifications,
+          serviceIds: rec.services,
+          quoteId,
+          outward: true,
+          hideAmounts: false,
+          includeMatrix: true,
+          externalCredentials,
+          externalLawyers
+        }));
+      }
+      autoDraft = (canReuse && existingAutoDraft)
+        ? existingAutoDraft
+        : await captureDraftSignature(host, regenerated, leadsCore);
       if (autoDraft) {
         merged.matrix.autoDraft = autoDraft;
-        try { await callTool('matrix.save', { matrix: merged.matrix }); } catch (e) { /* non-blocking */ }
+        // B1: Persistence failure on dropped-RFP signature MUST propagate with recoverable draft ref!
+        try {
+          await callTool('matrix.save', { matrix: merged.matrix });
+        } catch (saveErr) {
+          saveErr.generatedDraft = compactDraftRef(regenerated);
+          saveErr.autoDraft = autoDraft;
+          throw saveErr;
+        }
       }
     }
 
@@ -500,6 +545,18 @@
       summary: core.summary(merged.matrix.items),
       regenerated,
       needsManualUpdateOffer: draftManuallyEdited
+    };
+  }
+
+  function compactDraftRef(genRes) {
+    if (!genRes || typeof genRes !== 'object') return null;
+    return {
+      path: String(genRes.path || '').slice(0, 260),
+      fileId: genRes.fileId != null ? String(genRes.fileId).slice(0, 64) : '',
+      size: Number(genRes.size || 0) || 0,
+      leaks: Array.isArray(genRes.leaks) ? genRes.leaks.slice(0, 20) : [],
+      missingAliases: Array.isArray(genRes.missingAliases) ? genRes.missingAliases.slice(0, 20) : [],
+      quote: genRes.quote || null
     };
   }
 
