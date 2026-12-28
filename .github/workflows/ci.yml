@@ -110,6 +110,8 @@ jobs:
         # backend/pom.xml configures the real TCP ForkNodeFactory. A JVM -D...factory
         # property does not configure that Maven parameter; native output corrupted reports (#1709).
         run: mvn -B verify
+      - name: Backend build holds the files of one brand only
+        run: node --test scripts/tests/brand-backend-build.test.mjs
       - name: Verify and summarize Surefire report integrity
         if: always()
         working-directory: backend

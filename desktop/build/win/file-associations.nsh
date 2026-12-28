@@ -3,8 +3,7 @@
 ; Register candidates only. electron-builder 24's APP_ASSOCIATE macro overwrites the
 ; extension default; Windows UserChoice and existing extension defaults belong to the user.
 ; https://learn.microsoft.com/windows/win32/shell/how-to-include-an-application-on-the-open-with-dialog-box
-!define AWD_FILE_PROGID "com.aiworkdeck.desktop.Document"
-!define AWD_FILE_CAPABILITIES "Software\AI WorkDeck\Capabilities"
+!define AWD_FILE_CAPABILITIES "Software\${AWD_BRAND_NAME}\Capabilities"
 
 !macro AwdFileType EXT MODE
   !if "${MODE}" == "install"
@@ -39,14 +38,14 @@
 !macroend
 
 !macro AwdRegisterFileAssociations
-  WriteRegStr HKCU "Software\Classes\${AWD_FILE_PROGID}" "" "AI WorkDeck Document"
+  WriteRegStr HKCU "Software\Classes\${AWD_FILE_PROGID}" "" "${AWD_BRAND_NAME} Document"
   WriteRegStr HKCU "Software\Classes\${AWD_FILE_PROGID}\DefaultIcon" "" '$\"$INSTDIR\${PRODUCT_FILENAME}.exe$\",0'
   WriteRegStr HKCU "Software\Classes\${AWD_FILE_PROGID}\shell\open\command" "" '$\"$INSTDIR\${PRODUCT_FILENAME}.exe$\" $\"%1$\"'
-  WriteRegStr HKCU "Software\Classes\Applications\${PRODUCT_FILENAME}.exe" "FriendlyAppName" "AI WorkDeck"
+  WriteRegStr HKCU "Software\Classes\Applications\${PRODUCT_FILENAME}.exe" "FriendlyAppName" "${AWD_BRAND_NAME}"
   WriteRegStr HKCU "Software\Classes\Applications\${PRODUCT_FILENAME}.exe\shell\open\command" "" '$\"$INSTDIR\${PRODUCT_FILENAME}.exe$\" $\"%1$\"'
-  WriteRegStr HKCU "${AWD_FILE_CAPABILITIES}" "ApplicationName" "AI WorkDeck"
-  WriteRegStr HKCU "${AWD_FILE_CAPABILITIES}" "ApplicationDescription" "Open documents with AI WorkDeck"
-  WriteRegStr HKCU "Software\RegisteredApplications" "AI WorkDeck" "${AWD_FILE_CAPABILITIES}"
+  WriteRegStr HKCU "${AWD_FILE_CAPABILITIES}" "ApplicationName" "${AWD_BRAND_NAME}"
+  WriteRegStr HKCU "${AWD_FILE_CAPABILITIES}" "ApplicationDescription" "Open documents with ${AWD_BRAND_NAME}"
+  WriteRegStr HKCU "Software\RegisteredApplications" "${AWD_BRAND_NAME}" "${AWD_FILE_CAPABILITIES}"
   !insertmacro AwdFileTypes "install"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
@@ -56,8 +55,8 @@
   DeleteRegKey HKCU "Software\Classes\${AWD_FILE_PROGID}"
   DeleteRegKey HKCU "Software\Classes\Applications\${PRODUCT_FILENAME}.exe"
   DeleteRegKey HKCU "${AWD_FILE_CAPABILITIES}"
-  ; dev-board#2388: Capabilities is our only subkey; leave no empty "Software\AI WorkDeck" behind (kept if anything else is in it)
-  DeleteRegKey /ifempty HKCU "Software\AI WorkDeck"
-  DeleteRegValue HKCU "Software\RegisteredApplications" "AI WorkDeck"
+  ; dev-board#2388: Capabilities is our only subkey; leave no empty "Software\${AWD_BRAND_NAME}" behind (kept if anything else is in it)
+  DeleteRegKey /ifempty HKCU "Software\${AWD_BRAND_NAME}"
+  DeleteRegValue HKCU "Software\RegisteredApplications" "${AWD_BRAND_NAME}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend

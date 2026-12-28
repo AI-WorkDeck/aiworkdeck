@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "プロジェクトはまだありません。プロジェクトフォルダーを作成するか、このコンピューター上にある案件フォルダーを開いてください。",
   "recentCurrent": "現在のプロジェクト",
   "recentUpdated": "{date} に更新",
-  "guideStart": "AI WorkDeck を始める",
+  "guideStart": "[[brand]] を始める",
   "guideStartDesc": "当社ウェブサイトのオンボーディングフロー:プロジェクトを作成し、資料を追加し、AIに下書きさせましょう。",
   "guideAiEdit": "AIに文書を校正させる",
   "guideAiEditDesc": "弁護士が契約書の修正、申立書の起草、資料の確認にどのように活用しているかをご覧ください。",

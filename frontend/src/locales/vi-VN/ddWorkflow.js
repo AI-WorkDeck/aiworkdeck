@@ -150,7 +150,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "Lời mời này dành cho tài khoản AI WorkDeck. Bạn có thể trao đổi với luật sư trong cuộc trò chuyện dự án tại đây.",
+      "chatInviteCode": "Lời mời này dành cho tài khoản [[brand]]. Bạn có thể trao đổi với luật sư trong cuộc trò chuyện dự án tại đây.",
       "openChat": "Mở trò chuyện dự án",
       "joinFirst": "Trước tiên hãy vào dự án bằng mã truy cập luật sư đã gửi cho bạn, sau đó dùng trò chuyện dự án.",
       "title": "Trò chuyện dự án",
@@ -182,7 +182,7 @@ export default {
     "joining": "Đang tham gia…",
     "caseLibrary": "Thư viện hồ sơ vụ việc",
     "officialCaseLibrary": "Thư viện hồ sơ chính thức",
-    "personalWorkspaceHint": "Các dự án đã tham gia sẽ được giữ trong thẻ này. Bạn vẫn có thể tiếp tục sử dụng các tính năng khác của AI WorkDeck.",
+    "personalWorkspaceHint": "Các dự án đã tham gia sẽ được giữ trong thẻ này. Bạn vẫn có thể tiếp tục sử dụng các tính năng khác của [[brand]].",
     "stepConnectTitle": "1. Kết nối bằng mã truy cập",
     "stepConnectDesc": "Sử dụng mã từ luật sư để kết nối dự án được mời mà không làm thay đổi tài khoản chính hay các tệp cục bộ của bạn.",
     "stepConnectDescPortal": "Nhập mã truy cập từ luật sư của bạn để xem danh sách tài liệu cần chuẩn bị.",
@@ -242,7 +242,7 @@ export default {
     "sourceCode": "Mã nguồn",
     "fallbackProject": "Dự án được mời {id}",
     "fallbackFile": "Tệp",
-    "notificationTitle": "AI WorkDeck · Thẩm định pháp lý",
+    "notificationTitle": "[[brand]] · Thẩm định pháp lý",
     "reasonSeparator": ": ",
     "status": {
       "category": "Phân loại tài liệu",

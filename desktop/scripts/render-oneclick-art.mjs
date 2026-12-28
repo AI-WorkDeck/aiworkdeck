@@ -4,7 +4,7 @@
 /**
  * 渲染一键安装器（awd-oneclick-ui.nsh）的位图资产：
  *   desktop/build/win/oneclick-*.html → <out>/oneclick-*-{zh|en}-{100|125|150|200}.bmp
- * 与老的 render-win-installer-art.mjs（MUI 侧栏/页眉，产物入库）不同，本脚本产物
+ * 与render-installer-art.mjs（MUI 侧栏/页眉，产物入库）不同，本脚本产物
  * **不入库**（24 张 BMP 共几十 MB），在构建现场生成：
  *   - 桌面端：desktop-build.yml 的 Windows 打包步骤先跑本脚本再跑 electron-builder；
  *   - 插件端：office-addin/installer/build-installers.mjs 在 makensis 前调用。
@@ -14,13 +14,12 @@
  * 用法：node render-oneclick-art.mjs --product desktop|addin --out <目录> [--version x.y.z]
  *（--version 烧进进度小卡右侧的版本号，空则不显示）
  */
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { artStamp, desktopDir, iconFile, nativeColours, screenshot, toBmp, writePage } from './installer-art.mjs'
 
-const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const srcDir = path.join(desktopDir, 'build', 'win')
 
 const args = process.argv.slice(2)
@@ -35,23 +34,6 @@ if (!['desktop', 'addin'].includes(product) || !outDir) {
   console.error('用法：node render-oneclick-art.mjs --product desktop|addin --out <目录>')
   process.exit(1)
 }
-
-function findChrome() {
-  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH
-  const candidates = process.platform === 'darwin'
-    ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
-    : process.platform === 'win32'
-      ? ['C:/Program Files/Google/Chrome/Application/chrome.exe',
-         'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe']
-      : ['/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium']
-  const hit = candidates.find(p => fs.existsSync(p))
-  if (!hit) {
-    console.error('[oneclick-art] 找不到 Chrome，可用 CHROME_PATH 环境变量指定')
-    process.exit(1)
-  }
-  return hit
-}
-const chrome = findChrome()
 
 // 尺寸契约与 awd-oneclick-ui.nsh 的 AWDUI_* 常量一致：
 // 桌面端 hero 含「自定义安装」展开行（568），插件端没有（500）
@@ -68,13 +50,15 @@ fs.mkdirSync(outDir, { recursive: true })
 
 // 新鲜检查：全部产物都比源（html + 本脚本 + 图标）新、且版本戳一致就跳过，别拖慢每次构建
 const stampFile = path.join(outDir, '.stamp')
-const stamp = `${product}|${version}`
+const stamp = `${product}|${version}|${artStamp}`
 const stampFresh = fs.existsSync(stampFile) && fs.readFileSync(stampFile, 'utf8') === stamp
 const srcMtime = Math.max(
   ...assets.map(a => fs.statSync(path.join(srcDir, a.html)).mtimeMs),
   fs.statSync(fileURLToPath(import.meta.url)).mtimeMs,
-  fs.statSync(path.join(desktopDir, 'build', 'icon.png')).mtimeMs,
+  fs.statSync(iconFile).mtimeMs,
+  ...['build/win/brand-art.js', 'scripts/installer-art.mjs'].map(f => fs.statSync(path.join(desktopDir, f)).mtimeMs),
 )
+fs.writeFileSync(path.join(outDir, 'native-colours.nsh'), nativeColours())
 const wanted = []
 for (const a of assets) for (const lang of langs) for (const [, tag] of scales)
   wanted.push(`${a.base}-${lang}-${tag}.bmp`)
@@ -92,29 +76,9 @@ for (const a of assets) {
   for (const lang of langs) {
     for (const [factor, tag] of scales) {
       const png = path.join(tmpDir, `${a.base}-${lang}-${tag}.png`)
-      const url = `file://${path.join(srcDir, a.html)}?lang=${lang}&product=${product}&ver=${encodeURIComponent(version)}`
-      execFileSync(chrome, [
-        '--headless=new', '--disable-gpu', '--hide-scrollbars',
-        // 直接起 Chrome 不带 Puppeteer/Playwright 的默认参数：不加这两项，macOS 上每次启动都会弹
-        // 「Chrome Safe Storage」钥匙串授权框，无人应答时会把系统钥匙串服务堵死（2026-12-17 事故）
-        '--use-mock-keychain', '--password-store=basic',
-        `--force-device-scale-factor=${factor}`, `--window-size=${a.w},${a.h}`,
-        `--screenshot=${png}`, url,
-      ], { stdio: 'ignore' })
-      const bmp = path.join(outDir, `${a.base}-${lang}-${tag}.bmp`)
-      execFileSync('magick', [png, '-alpha', 'off', '-type', 'TrueColor', `BMP3:${bmp}`], { stdio: 'inherit' })
-      const buf = fs.readFileSync(bmp)
-      if (buf.toString('ascii', 0, 2) !== 'BM' || buf.readUInt16LE(28) !== 24) {
-        console.error(`[oneclick-art] ${path.basename(bmp)} 不是 24 位 BMP`)
-        process.exit(1)
-      }
-      // 尺寸校验：宽高必须是基准 × 倍率，错位面会让热区全部对不上
-      const w = buf.readInt32LE(18), h = buf.readInt32LE(22)
-      const ew = Math.round(a.w * factor), eh = Math.round(a.h * factor)
-      if (w !== ew || Math.abs(h) !== eh) {
-        console.error(`[oneclick-art] ${path.basename(bmp)} 尺寸 ${w}x${Math.abs(h)}，期望 ${ew}x${eh}`)
-        process.exit(1)
-      }
+      screenshot(writePage(`win/${a.html}`, lang, { product, ver: version }), { w: a.w, h: a.h, scale: factor }, png)
+      // 宽高必须是基准 × 倍率，错位面会让热区全部对不上
+      toBmp(png, path.join(outDir, `${a.base}-${lang}-${tag}.bmp`), Math.round(a.w * factor), Math.round(a.h * factor))
       n++
     }
   }

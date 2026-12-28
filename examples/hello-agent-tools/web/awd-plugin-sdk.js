@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * AI WorkDeck 插件 SDK v1 —— postMessage 桥。
+ * 插件 SDK v1 —— postMessage 桥。
  *
  * 源头在桌面仓 sdk/plugin-sdk/，此为随模板分发的副本。
  * 契约（桌面端宿主按同一份实现，勿单方面改动）：
@@ -45,7 +45,7 @@
  *   doc.exec      { action, params? }  -> { result }        需 editor；对当前聚焦文档执行编辑原语，
  *                                        action/params 与 AI 工具面的下发名同一套（doc_/sheet_/slide_ 全集
  *                                        的安全子集，白名单外返回 action_not_allowed）。写入走修订（Writer），
- *                                        署名 AI WorkDeck，用户可逐条接受/拒绝
+ *                                        署宿主的 AI 名称，用户可逐条接受/拒绝
  *   doc.active    {}                   -> { fileId, kind }  需 editor；当前聚焦文档（kind: writer|calc|impress），
  *                                        没有打开的文档时 fileId 为 null
  *   events.subscribe   { events: [..] } -> { subscribed }   订阅宿主事件（见下）；权限不足的事件名被静默剔除，
@@ -79,6 +79,15 @@
  *   Drag tickets expire, are consumed once, and are cleared on project/account change or frame removal.
  *   account.changed is a data-free event: discard cached identity, messages and pending work.
  *   Older hosts return unknown_method; do not emulate IM with localStorage.
+ *
+ * Project access for global views (host after 0.88.1; context.capabilities lists what the host supports):
+ *   context.openProjectId  the workbench's open project ('' when none). A global view keeps projectId '' (so
+ *                          lawfirm/im/services/ai behave as before), but files.*, ui.openFile and tools.invoke
+ *                          work on openProjectId; project membership is checked per call.
+ *   ui.openWorkspace       { projectId? } -> {}: with projectId, opens that project (only one the user belongs to,
+ *                          else permission_denied) and this plugin's workspace view there; the page reloads.
+ *   Feature check: (awd.context.capabilities || []).includes('ui.openWorkspace.projectId'); older hosts have no
+ *   capabilities, ignore the argument and open the workspace in place.
  *
  * SDK 1.6.0: services, MCP, host-managed connections, billing and editable settings.
  * All calls accept transport options { signal, timeoutMs }; timeout defaults to 60000 ms.
@@ -158,48 +167,61 @@
   // 提供 .awd-plugin-stage / .awd-plugin-header / .awd-plugin-grid / .awd-card / .awd-btn / .awd-safe-progress 等标准组件类。
   var PLUGIN_UI_V3_CSS = [
     ':root{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}',
-    '.awd-plugin-stage{container-type:inline-size;box-sizing:border-box;width:100%;max-width:1120px;margin:0 auto;padding:var(--awd-space-5,20px) var(--awd-space-6,24px);font-family:var(--awd-font-sans,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif);font-size:var(--awd-font-size-body,13px);line-height:var(--awd-line-height-ui,1.5);color:var(--awd-text,#2B2A26)}',
-    '.awd-plugin-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--awd-space-3,12px);padding-bottom:var(--awd-space-4,16px);margin-bottom:var(--awd-space-4,16px);border-bottom:1px solid var(--awd-border-subtle,#EAE7DD)}',
-    '.awd-eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--awd-accent-text,#2E5A50);margin-bottom:4px}',
-    '.awd-title{margin:0;font-family:var(--awd-font-serif,"Source Han Serif SC","Noto Serif CJK SC","Songti SC",serif);font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-.01em;color:var(--awd-text,#2B2A26)}',
-    '.awd-subtitle{margin:4px 0 0;font-size:12.5px;line-height:1.55;color:var(--awd-text-2,#6B675C)}',
+    '.awd-plugin-stage{container-type:inline-size;box-sizing:border-box;width:100%;max-width:1120px;margin:0 auto;padding:var(--awd-space-5,20px) var(--awd-space-6,24px);font-family:var(--awd-font-sans,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif);font-size:var(--awd-font-size-body,13px);line-height:var(--awd-line-height-ui,1.5);color:var(--awd-text,#0B1F1C)}',
+    '.awd-plugin-header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--awd-space-3,12px);padding-bottom:var(--awd-space-4,16px);margin-bottom:var(--awd-space-4,16px);border-bottom:1px solid var(--awd-border-subtle,#E3EAE6)}',
+    '.awd-eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--awd-accent-text,#1E4D45);margin-bottom:4px}',
+    '.awd-title{margin:0;font-family:var(--awd-font-serif,"Source Han Serif SC","Noto Serif CJK SC","Songti SC",serif);font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-.01em;color:var(--awd-text,#0B1F1C)}',
+    '.awd-subtitle{margin:4px 0 0;font-size:12.5px;line-height:1.55;color:var(--awd-text-2,#465250)}',
     '.awd-header-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--awd-space-2,8px)}',
-    '.awd-subnav{display:inline-flex;align-items:center;gap:2px;padding:3px;background:var(--awd-surface-2,#E9E6DC);border:1px solid var(--awd-border-subtle,#EAE7DD);border-radius:var(--awd-radius-md,6px);margin-bottom:var(--awd-space-4,16px)}',
-    '.awd-subnav-item{appearance:none;border:1px solid transparent;background:transparent;color:var(--awd-text-2,#6B675C);font:inherit;font-size:12px;font-weight:500;height:var(--awd-control-xs,24px);padding:0 12px;border-radius:var(--awd-radius-sm,4px);cursor:pointer;transition:all var(--awd-motion-fast,140ms) ease}',
-    '.awd-subnav-item.is-active,.awd-subnav-item[aria-selected="true"]{background:var(--awd-surface,#FCFBF7);color:var(--awd-accent-text,#2E5A50);font-weight:600;border-color:var(--awd-border-subtle,#EAE7DD);box-shadow:var(--awd-shadow-btn,0 1px 2px rgba(42,38,30,.06))}',
+    '.awd-subnav{display:inline-flex;align-items:center;box-sizing:border-box;max-width:100%;overflow-x:auto;gap:2px;padding:3px;background:var(--awd-surface-2,#E8EFEA);border:1px solid var(--awd-border-subtle,#E3EAE6);border-radius:var(--awd-radius-md,6px);margin-bottom:var(--awd-space-4,16px)}',
+    '.awd-subnav-item{flex:none;white-space:nowrap;appearance:none;border:1px solid transparent;background:transparent;color:var(--awd-text-2,#465250);font:inherit;font-size:12px;font-weight:500;height:var(--awd-control-xs,24px);padding:0 12px;border-radius:var(--awd-radius-sm,4px);cursor:pointer;transition:all var(--awd-motion-fast,140ms) ease}',
+    '.awd-subnav-item.is-active,.awd-subnav-item[aria-selected="true"]{background:var(--awd-surface,#F9FBFA);color:var(--awd-accent-text,#1E4D45);font-weight:600;border-color:var(--awd-border-subtle,#E3EAE6);box-shadow:var(--awd-shadow-btn,0 1px 2px rgba(11,31,28,.06))}',
     '.awd-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--awd-space-3,12px);margin-bottom:var(--awd-space-4,16px)}',
-    '.awd-kpi-card{background:var(--awd-surface,#FCFBF7);border:1px solid var(--awd-border,#DDD8CA);border-radius:var(--awd-radius-dialog,8px);padding:var(--awd-space-3,12px) var(--awd-space-4,16px);box-shadow:var(--awd-shadow-card,0 1px 3px rgba(42,38,30,.05))}',
-    '.awd-kpi-label{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--awd-text-2,#6B675C);margin-bottom:4px}',
-    '.awd-kpi-value{font-family:var(--awd-font-serif,"Source Han Serif SC","Noto Serif CJK SC","Songti SC",serif);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--awd-text,#2B2A26);line-height:1.25}',
+    '.awd-kpi-card{background:var(--awd-surface,#F9FBFA);border:1px solid var(--awd-border,#D2DDD7);border-radius:var(--awd-radius-dialog,8px);padding:var(--awd-space-3,12px) var(--awd-space-4,16px);box-shadow:var(--awd-shadow-card,0 1px 3px rgba(11,31,28,.05))}',
+    '.awd-kpi-label{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--awd-text-2,#465250);margin-bottom:4px}',
+    '.awd-kpi-value{font-family:var(--awd-font-serif,"Source Han Serif SC","Noto Serif CJK SC","Songti SC",serif);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--awd-text,#0B1F1C);line-height:1.25}',
     '.awd-plugin-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--awd-space-4,16px);align-items:start}',
     '@container (min-width:640px){.awd-plugin-grid{grid-template-columns:minmax(260px,320px) minmax(0,1fr)}}',
-    '.awd-card{background:var(--awd-surface,#FCFBF7);border:1px solid var(--awd-border,#DDD8CA);border-radius:var(--awd-radius-dialog,8px);padding:var(--awd-space-4,16px);box-shadow:var(--awd-shadow-card,0 1px 3px rgba(42,38,30,.05));box-sizing:border-box}',
+    '.awd-card{background:var(--awd-surface,#F9FBFA);border:1px solid var(--awd-border,#D2DDD7);border-radius:var(--awd-radius-dialog,8px);padding:var(--awd-space-4,16px);box-shadow:var(--awd-shadow-card,0 1px 3px rgba(11,31,28,.05));box-sizing:border-box}',
     '.awd-card+.awd-card{margin-top:var(--awd-space-3,12px)}',
-    '.awd-card-header{display:flex;align-items:center;justify-content:space-between;gap:var(--awd-space-2,8px);margin-bottom:var(--awd-space-3,12px);padding-bottom:var(--awd-space-2,8px);border-bottom:1px solid var(--awd-border-subtle,#EAE7DD)}',
-    '.awd-card-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--awd-text-2,#6B675C)}',
-    '.awd-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--awd-control-md,32px);padding:0 12px;border-radius:var(--awd-radius-md,6px);border:1px solid var(--awd-border,#DDD8CA);background:var(--awd-surface,#FCFBF7);color:var(--awd-text,#2B2A26);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;box-shadow:var(--awd-shadow-btn,0 1px 2px rgba(42,38,30,.06));transition:all var(--awd-motion-fast,140ms) ease;box-sizing:border-box}',
-    '.awd-btn:hover:not(:disabled){background:var(--awd-surface-2,#E9E6DC);border-color:var(--awd-accent,#2E5A50);color:var(--awd-accent-text,#2E5A50)}',
+    '.awd-card-header{display:flex;align-items:center;justify-content:space-between;gap:var(--awd-space-2,8px);margin-bottom:var(--awd-space-3,12px);padding-bottom:var(--awd-space-2,8px);border-bottom:1px solid var(--awd-border-subtle,#E3EAE6)}',
+    '.awd-card-title{margin:0;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--awd-text-2,#465250)}',
+    '.awd-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--awd-control-md,32px);padding:0 12px;border-radius:var(--awd-radius-md,6px);border:1px solid var(--awd-border,#D2DDD7);background:var(--awd-surface,#F9FBFA);color:var(--awd-text,#0B1F1C);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;box-shadow:var(--awd-shadow-btn,0 1px 2px rgba(11,31,28,.06));transition:all var(--awd-motion-fast,140ms) ease;box-sizing:border-box}',
+    '.awd-btn:hover:not(:disabled){background:var(--awd-surface-2,#E8EFEA);border-color:var(--awd-accent,#1E4D45);color:var(--awd-accent-text,#1E4D45)}',
     '.awd-btn:disabled{opacity:.55;cursor:not-allowed}',
     '.awd-btn-sm{min-height:var(--awd-control-sm,28px);padding:0 10px;font-size:12px}',
     '.awd-btn-xs{min-height:var(--awd-control-xs,24px);padding:0 8px;font-size:11px}',
-    '.awd-btn-primary{background:var(--awd-accent,#2E5A50);border-color:var(--awd-accent,#2E5A50);color:var(--awd-text-on-accent,#FFF)}',
-    '.awd-btn-primary:hover:not(:disabled){background:var(--awd-accent-hover,#254B42);border-color:var(--awd-accent-hover,#254B42);color:var(--awd-text-on-accent,#FFF)}',
-    '.awd-btn-danger{background:var(--awd-danger-soft,#F9EBEA);border-color:var(--awd-danger,#B5483C);color:var(--awd-danger-text,#B5483C)}',
-    '.awd-input,.awd-select,.awd-textarea{box-sizing:border-box;width:100%;min-height:var(--awd-control-md,32px);padding:5px 10px;border-radius:var(--awd-radius-md,6px);border:1px solid var(--awd-border,#DDD8CA);background:var(--awd-surface,#FCFBF7);color:var(--awd-text,#2B2A26);font:inherit;font-size:13px}',
-    '.awd-input:focus,.awd-select:focus,.awd-textarea:focus{outline:none;border-color:var(--awd-accent,#2E5A50);box-shadow:0 0 0 2px var(--awd-accent-soft,rgba(46,90,80,.12))}',
-    '.awd-badge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;background:var(--awd-surface-2,#E9E6DC);color:var(--awd-text-2,#6B675C);border:1px solid var(--awd-border-subtle,#EAE7DD)}',
-    '.awd-badge-accent{background:var(--awd-accent-soft,#E6EFEA);color:var(--awd-accent-text,#2E5A50)}',
-    '.awd-badge-gold{background:var(--awd-gold-soft,#F4EFE4);color:var(--awd-gold-text,#7D6438)}',
-    '.awd-badge-info{background:var(--awd-info-soft,#E9EFF4);color:var(--awd-info-text,#3C5A73)}',
-    '.awd-badge-warning{background:var(--awd-warning-soft,#F8F0DF);color:var(--awd-warning-text,#8A5D14)}',
-    '.awd-badge-danger{background:var(--awd-danger-soft,#F9EBEA);color:var(--awd-danger-text,#B5483C)}',
-    '.awd-safe-progress{background:var(--awd-surface,#FCFBF7);border:1px solid var(--awd-border,#DDD8CA);border-left:3px solid var(--awd-accent,#2E5A50);border-radius:var(--awd-radius-dialog,8px);padding:12px 14px;margin-bottom:var(--awd-space-3,12px);box-shadow:var(--awd-shadow-card,0 1px 3px rgba(42,38,30,.05))}',
+    '.awd-btn-primary{background:var(--awd-accent,#1E4D45);border-color:var(--awd-accent,#1E4D45);color:var(--awd-text-on-accent,#FFF)}',
+    '.awd-btn-primary:hover:not(:disabled){background:var(--awd-accent-hover,#163B35);border-color:var(--awd-accent-hover,#163B35);color:var(--awd-text-on-accent,#FFF)}',
+    '.awd-btn-danger{background:var(--awd-danger-soft,#FAF0EE);border-color:var(--awd-danger,#B5483C);color:var(--awd-danger-text,#9A3A30)}',
+    '.awd-input,.awd-select,.awd-textarea{box-sizing:border-box;width:100%;min-height:var(--awd-control-md,32px);padding:5px 10px;border-radius:var(--awd-radius-md,6px);border:1px solid var(--awd-border,#D2DDD7);background:var(--awd-surface,#F9FBFA);color:var(--awd-text,#0B1F1C);font:inherit;font-size:13px}',
+    '.awd-input:focus,.awd-select:focus,.awd-textarea:focus{outline:none;border-color:var(--awd-accent,#1E4D45);box-shadow:0 0 0 2px var(--awd-accent-soft,rgba(30,77,69,.14))}',
+    '.awd-badge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;background:var(--awd-surface-2,#E8EFEA);color:var(--awd-text-2,#465250);border:1px solid var(--awd-border-subtle,#E3EAE6)}',
+    '.awd-badge-accent{background:var(--awd-accent-soft,#E3EDE9);color:var(--awd-accent-text,#1E4D45)}',
+    '.awd-badge-gold{background:var(--awd-gold-soft,#F5EFE2);color:var(--awd-gold-text,#7E6439)}',
+    '.awd-badge-info{background:var(--awd-info-soft,#EDF1F4);color:var(--awd-info-text,#2F4A60)}',
+    '.awd-badge-warning{background:var(--awd-warning-soft,#F8F1E2);color:var(--awd-warning-text,#8A6320)}',
+    '.awd-badge-danger{background:var(--awd-danger-soft,#FAF0EE);color:var(--awd-danger-text,#9A3A30)}',
+    '.awd-safe-progress{background:var(--awd-surface,#F9FBFA);border:1px solid var(--awd-border,#D2DDD7);border-left:3px solid var(--awd-accent,#1E4D45);border-radius:var(--awd-radius-dialog,8px);padding:12px 14px;margin-bottom:var(--awd-space-3,12px);box-shadow:var(--awd-shadow-card,0 1px 3px rgba(11,31,28,.05))}',
     '.awd-safe-progress-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}',
-    '.awd-safe-progress-title{font-size:12.5px;font-weight:600;color:var(--awd-text,#2B2A26)}',
-    '.awd-safe-progress-pct{font-family:var(--awd-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--awd-accent-text,#2E5A50)}',
-    '.awd-safe-progress-track{height:5px;border-radius:999px;background:var(--awd-surface-2,#E9E6DC);overflow:hidden;margin-bottom:8px}',
-    '.awd-safe-progress-fill{height:100%;border-radius:999px;background:var(--awd-accent,#2E5A50);transition:width 220ms ease}',
-    '.awd-safe-progress-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--awd-text-2,#6B675C)}'
+    '.awd-safe-progress-title{font-size:12.5px;font-weight:600;color:var(--awd-text,#0B1F1C)}',
+    '.awd-safe-progress-pct{font-family:var(--awd-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--awd-accent-text,#1E4D45)}',
+    '.awd-safe-progress-track{height:5px;border-radius:999px;background:var(--awd-surface-2,#E8EFEA);overflow:hidden;margin-bottom:8px}',
+    '.awd-safe-progress-fill{height:100%;border-radius:999px;background:var(--awd-accent,#1E4D45);transition:width 220ms ease}',
+    '.awd-safe-progress-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--awd-text-2,#465250)}',
+    '.awd-table-wrap{max-width:100%;overflow-x:auto;border:1px solid var(--awd-border,#D2DDD7);border-radius:var(--awd-radius-md,6px)}',
+    '.awd-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}',
+    '.awd-table th,.awd-table td{padding:8px 10px;text-align:start;white-space:nowrap;vertical-align:middle;border-bottom:1px solid var(--awd-border-subtle,#E3EAE6)}',
+    '.awd-table th{font-weight:600;color:var(--awd-text-2,#465250);background:var(--awd-surface-2,#E8EFEA)}',
+    '.awd-table tr:last-child td{border-bottom:0}',
+    '.awd-table td.awd-cell-text{white-space:normal;min-width:12em;max-width:22em}',
+    '.awd-notice{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;border-inline-start:3px solid var(--awd-info-text,#2F4A60);border-radius:var(--awd-radius-sm,4px);background:var(--awd-info-soft,#EDF1F4);color:var(--awd-text,#0B1F1C);font-size:12px;line-height:1.6;overflow-wrap:anywhere}',
+    '.awd-notice-danger{border-inline-start-color:var(--awd-danger-text,#9A3A30);background:var(--awd-danger-soft,#FAF0EE);color:var(--awd-danger-text,#9A3A30)}',
+    '.awd-notice-warning{border-inline-start-color:var(--awd-warning-text,#8A6320);background:var(--awd-warning-soft,#F8F1E2);color:var(--awd-warning-text,#8A6320)}',
+    '.awd-notice-success{border-inline-start-color:var(--awd-accent-text,#1E4D45);background:var(--awd-accent-soft,#E3EDE9);color:var(--awd-accent-text,#1E4D45)}',
+    '.awd-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:var(--awd-space-6,24px) var(--awd-space-4,16px);text-align:center;color:var(--awd-text-2,#465250);font-size:12px;line-height:1.6}',
+    '.awd-empty-title{margin:0;font-size:13px;font-weight:600;color:var(--awd-text,#0B1F1C)}',
+    '.awd-empty-desc{margin:0;max-width:36em}'
   ].join('\n');
 
   function ensurePluginUiStyle() {
@@ -299,13 +321,36 @@
     call(method, { events: [name] }).then(null, function () { /* 老宿主 unknown_method，静默 */ });
   }
 
+  // For a host that names no brand, with a plugin that was packaged without one.
+  var THE_APP = { 'zh-CN': '本应用', 'zh-TW': '本應用程式', 'en-US': 'the app', 'ar-SA': 'التطبيق', 'de-DE': 'die App',
+    'el-GR': 'η εφαρμογή', 'es-ES': 'la aplicación', 'fr-FR': 'l’application', 'hi-IN': 'ऐप', 'id-ID': 'aplikasi',
+    'it-IT': 'l’app', 'ja-JP': 'アプリ', 'ko-KR': '앱', 'ms-MY': 'aplikasi', 'nl-NL': 'de app', 'pt-BR': 'o aplicativo',
+    'ru-RU': 'приложение', 'th-TH': 'แอป', 'tr-TR': 'uygulama', 'vi-VN': 'ứng dụng' };
+  var BRAND_TOKEN = /\[\[((?:brand|company|support|web|source|data|desktop)(?:\.[a-z]+)?(?::[a-z]{2,8})?)\]\]/g;
+  function brandText(text) {
+    if (typeof text !== 'string' || text.indexOf('[[') < 0) return text;
+    var context = awd.context || {};
+    var packaged = global.AWD_PACKAGED_BRAND || {};
+    var values = (context.brand && context.brand.texts) || packaged[context.language] || packaged['en-US'] || {};
+    return text.replace(BRAND_TOKEN, function (_, key) {
+      if (typeof values[key] === 'string') return values[key];
+      return key.indexOf('brand') === 0 ? values.brand || THE_APP[context.language] || THE_APP['en-US'] : '';
+    });
+  }
+
   var awd = {
     /** SDK 版本，与桥协议版本无关 */
-    version: '1.8.0',
+    version: '1.10.0',
     /** 握手拿到的上下文；ready() 之前为 null */
     context: null,
     /** 等待宿主握手，resolve 值即 awd.context */
     ready: function () { return readyPromise; },
+    /**
+     * Replaces the brand tokens (double square brackets, brand/README.md) in one of the plugin's own texts:
+     * with the values of the host (awd.context.brand.texts), else with those written into web/awd-brand.js when the
+     * plugin was packaged, else with a neutral word. Never shows a raw token. Not for text a user typed.
+     */
+    brandText: brandText,
     /** 原样调用任意 v1 方法，返回宿主的 result */
     call: call,
     files: {
@@ -320,7 +365,7 @@
     },
     ui: {
       /** 打开本插件已声明的工作区；无工作区返回 unavailable，旧宿主返回 unknown_method。 */
-      openWorkspace: function () { return call('ui.openWorkspace', {}); },
+      openWorkspace: function (options) { return call('ui.openWorkspace', options && options.projectId != null ? { projectId: options.projectId } : {}); },
       toast: function (message, options) { return call('ui.toast', { message: message }, options); },
       /** 把项目文件打开到工作台中栏（需 file_read） */
       openFile: function (path, options) { return call('ui.openFile', { path: path }, options); },
@@ -514,7 +559,7 @@
       getSelection: function (options) { return awd.doc.exec('get_selection', {}, options); },
       /** 糖衣：查找文本出现位置 */
       find: function (text, options) { return awd.doc.exec('find_text_locations', { text: text }, options); },
-      /** 糖衣：光标处插入文本（Writer 走修订，署名 AI WorkDeck） */
+      /** 糖衣：光标处插入文本（Writer 走修订，署宿主的 AI 名称） */
       insertText: function (text, options) { return awd.doc.exec('insert_at_cursor', { text: text }, options); },
       /** 糖衣：在恰好命中一次的锚点文字上加批注 */
       addComment: function (anchorText, text, options) {

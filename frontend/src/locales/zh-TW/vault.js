@@ -139,7 +139,7 @@ export default {
   obCostAbout: '預計 AI 用量約 {amount}，依實際用量扣除。',
   obCostUnder: '預計 AI 用量不超過 {amount}，依實際用量扣除。',
   obCostFree: '使用本機模型整理，不扣費。',
-  obCostOwn: '用你自己的 AI 帳戶整理，費用由那一家收取，不扣 AI WorkDeck 餘額。',
+  obCostOwn: '用你自己的 AI 帳戶整理，費用由那一家收取，不扣 [[brand]] 餘額。',
   obCostUnknown: '暫時無法估算費用，依實際用量扣除。',
   obStart: '開始整理',
   obChooseAnother: '換一個資料夾',

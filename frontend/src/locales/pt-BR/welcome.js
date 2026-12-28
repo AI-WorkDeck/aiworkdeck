@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Nenhum projeto ainda. Crie uma pasta de projeto ou abra uma pasta de caso já existente neste computador.",
   "recentCurrent": "Projeto atual",
   "recentUpdated": "Modificado em {date}",
-  "guideStart": "Comece a usar o AI WorkDeck",
+  "guideStart": "Comece a usar o [[brand]]",
   "guideStartDesc": "O fluxo de integração em nosso site: crie um projeto, adicione materiais e deixe a IA redigir.",
   "guideAiEdit": "Deixe a IA revisar um documento",
   "guideAiEditDesc": "Veja como advogados usam a ferramenta para revisar contratos, redigir petições e verificar materiais.",

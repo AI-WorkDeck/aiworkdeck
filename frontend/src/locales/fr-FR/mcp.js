@@ -79,7 +79,7 @@ export default {
   "commandHint": "Les commandes, arguments et répertoires de travail restent visibles. Placez les secrets dans les champs d’identifiants ou de variables d’environnement.",
   "oauthSaveFirst": "Configurez et enregistrez cette connexion avant de l’autoriser.",
   "localTitle": "Service MCP local",
-  "localDesc": "Permet à Claude Code, Codex et aux autres outils de cet ordinateur de lire vos projets AI WorkDeck et de proposer des modifications. Elles ne sont appliquées au document qu’après votre relecture.",
+  "localDesc": "Permet à Claude Code, Codex et aux autres outils de cet ordinateur de lire vos projets [[brand]] et de proposer des modifications. Elles ne sont appliquées au document qu’après votre relecture.",
   "localOn": "Activé",
   "localOff": "Désactivé",
   "localEnable": "Activer",

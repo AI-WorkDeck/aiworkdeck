@@ -139,7 +139,7 @@ export default {
   obCostAbout: 'Estimated AI usage: about {amount}, charged by actual use.',
   obCostUnder: 'Estimated AI usage: under {amount}, charged by actual use.',
   obCostFree: 'Uses the AI model on this computer; nothing is charged.',
-  obCostOwn: 'Uses your own AI account; that provider bills you, and your AI WorkDeck balance is not used.',
+  obCostOwn: 'Uses your own AI account; that provider bills you, and your [[brand]] balance is not used.',
   obCostUnknown: 'The cost can’t be estimated right now; AI usage is charged by actual use.',
   obStart: 'Start organising',
   obChooseAnother: 'Choose another folder',

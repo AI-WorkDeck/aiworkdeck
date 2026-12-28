@@ -4,18 +4,15 @@
 package com.checkba.util;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
-import org.springframework.core.io.ClassPathResource;
 
 import java.security.MessageDigest;
 import java.security.PublicKey;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** 打包进客户端的 application.yml 在密钥轮换期间同时带新旧两把公钥（dev-board#2310）。 */
+/** 打包进客户端的默认品牌在密钥轮换期间同时带新旧两把公钥（dev-board#2310）。 */
 class RegistryPublicKeysConfigTest {
 
     // SHA-256 of each public key's DER encoding, first 12 hex chars: 2026-07-27 key, the 2026-12-22 key #3, then the
@@ -28,10 +25,8 @@ class RegistryPublicKeysConfigTest {
 
     @Test
     void shippedConfigTrustsOldAndNewKey() throws Exception {
-        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
-        yaml.setResources(new ClassPathResource("application.yml"));
-        Properties props = yaml.getObject();
-        List<PublicKey> keys = RegistryPublicKeys.parse(props.getProperty("ai.plugins.registry-public-key"));
+        List<PublicKey> keys = RegistryPublicKeys.parse(
+                com.checkba.brand.BrandTestSupport.defaultBrandProperty("brand.keys.registry"));
         assertEquals(3, keys.size(), "old key, key #3 and key #4 must all load");
         assertEquals(OLD_DER_SHA256, sha256Prefix(keys.get(0)));
         assertEquals(NEW_DER_SHA256, sha256Prefix(keys.get(1)));

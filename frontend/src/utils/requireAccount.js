@@ -26,6 +26,8 @@ import { i18n } from '@/i18n/index.js'
 import { vAwdModal } from '@/utils/modalEscape.js'
 import { getAccountStatus, getCloudAccountGeneration } from '@/services/api.js'
 import { isDesktopHost } from '@/services/host.js'
+import { sellsPlan } from '@/utils/offers.js'
+import { activeSite, loadSiteLinks, topUpClosed } from '@/utils/siteLinks.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 import { showDialog } from '@/utils/dialog.js'
@@ -237,6 +239,8 @@ let subscribePending = null
 export async function requireSubscription({ auto = false } = {}) {
   const ok = await requireAccount({ reason: 'account', auto })
   if (!ok) return false
+  await loadSiteLinks() // signing in may have changed the site
+  if (activeSite() && !sellsPlan(activeSite())) return false
   if (subscribePending) return subscribePending
   if (typeof document === 'undefined' || !document.body) return false
   const el = document.createElement('div')
@@ -276,6 +280,7 @@ export async function requireSubscription({ auto = false } = {}) {
 let rechargePending = null
 let rechargeSuppressedUntil = 0
 export function requireRecharge({ auto = false } = {}) {
+  if (topUpClosed()) return Promise.resolve()
   if (rechargePending) return rechargePending
   if (auto && Date.now() < rechargeSuppressedUntil) return Promise.resolve()
   if (typeof document === 'undefined' || !document.body) return Promise.resolve()

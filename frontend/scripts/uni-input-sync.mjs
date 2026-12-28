@@ -15,7 +15,7 @@ const ANCHOR = `  const triggerInputFn = throttle((event, detail) => {
     emit2("update:value", detail.value);
     trigger("input", event, detail);
   }, 100);`
-const REPLACEMENT = `  // AI WorkDeck (scripts/uni-input-sync.mjs): write v-model back synchronously, no 100 ms throttle
+const REPLACEMENT = `  // scripts/uni-input-sync.mjs: write v-model back synchronously, no 100 ms throttle
   const triggerInputFn = Object.assign((event, detail) => {
     valueChangeFn.cancel();
     emit2("update:modelValue", detail.value);

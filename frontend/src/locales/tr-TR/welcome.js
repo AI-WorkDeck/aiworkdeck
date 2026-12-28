@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Henüz proje yok. Bir proje klasörü oluşturun veya bu bilgisayarda zaten mevcut olan bir dosya klasörü açın.",
   "recentCurrent": "Geçerli proje",
   "recentUpdated": "{date} tarihinde değiştirildi",
-  "guideStart": "AI WorkDeck ile başlayın",
+  "guideStart": "[[brand]] ile başlayın",
   "guideStartDesc": "Web sitemizdeki başlangıç akışı: bir proje oluşturun, materyaller ekleyin, taslağı AI'a bırakın.",
   "guideAiEdit": "Bir belgeyi AI'a revize ettirin",
   "guideAiEditDesc": "Avukatların onu sözleşmeleri revize etmek, dilekçe taslakları hazırlamak ve materyalleri kontrol etmek için nasıl kullandığını görün.",

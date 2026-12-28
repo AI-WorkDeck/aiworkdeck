@@ -72,7 +72,7 @@ final class NoteUploads {
         Pending p=new Pending(user,account,op,fingerprint,type,status,title,description,files);
         operations.put(key,p);
         List<String> placeholders=new ArrayList<>();
-        for(int i=0;i<files.size();i++) placeholders.add("local://aiworkdeck/"+p.uploadId+"/"+i+"."+files.get(i).ext);
+        for(int i=0;i<files.size();i++) placeholders.add("local://aiworkdeck/"+p.uploadId+"/"+i+"."+files.get(i).ext); // brand-ok: placeholder format shared with the panel
         String content=type.equals("IMAGE")?String.join(";",placeholders):placeholders.get(0);
         String cover=placeholders.get(type.equals("IMAGE")?0:1);
         try {

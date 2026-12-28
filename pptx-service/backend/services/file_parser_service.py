@@ -77,7 +77,7 @@ def _mineru_storage_root():
 
     必须与读取侧同源：可编辑导出的提取器用的是 Flask config 的 UPLOAD_FOLDER
     （见 image_editability/factories.py 的 ServiceConfig.from_defaults），而桌面打包态
-    注入 PPTX_DATA_DIR 后 UPLOAD_FOLDER 是 ~/.aiworkdeck/pptx/uploads，并不等于仓库里的
+    注入 PPTX_DATA_DIR 后 UPLOAD_FOLDER 是 <数据目录>/pptx/uploads，并不等于仓库里的
     project_root/uploads——写在 project_root 下等于写进读不到的地方。
     无 Flask 上下文时（脚本/单测）回退老路径。
     """

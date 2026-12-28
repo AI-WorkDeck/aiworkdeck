@@ -14,6 +14,7 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 - 别处写「见 plugin-system.md 某一节」而这里没有时，用小节名、插件名或卡号搜：`grep -rn "关键词" .claude/agents/ref/plugin-system/`。标「（节选）」的是同一节拆开的一部分；正文里的「见下面某节」同样按名字搜。
 - **新功能的说明写进对应的参考文件**，不写进本文件；新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制。
+- `brand.md`：随包插件与 skill 里的品牌令牌、上架 zip、插件 JAR 取产品名。红线：令牌只在我们自己随包发的文字里替换，只替换一次；上架 zip 不能带令牌；JAR 不写死 `.aiworkdeck`；改了随包面板要升 `manifest.json` 版本号。
 
 **Skill**
 

@@ -12,6 +12,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 - 别处写「见 eng-infra.md 某一节」或发版链路的某一步而这里没有时，用小节名、步骤编号或卡号搜：`grep -rnE "^6\.5\. |关键词" .claude/agents/ref/eng-infra/`。发版链路的编号沿用原号，留在本文件的是 0、0.2、1-4、4.5-4.8、5；0.1、0.3 → `app-update.md`；4.1-4.3 → `signing.md`；4.3.1、4.3.2 → `build-scripts.md`；4.4、6、6.6 → `mac-dmg.md`；6.5-6.5.2、6.5.4-6.5.7 → `windows-installer.md`；6.5.3 → `frontend-build.md`；6.7 → `installer-slimming.md`；6.8 → `packs-and-models.md`。标「（节选）」的是同一节拆开的一部分。
 - **新功能的说明写进对应的参考文件**，不写进本文件；新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制。
+- `brand.md`：桌面壳、安装包美术、更新清单从品牌目录 `brand/` 取值。红线：`package.json` 的 `build` 里数组会整个替换被继承文件的数组；不加顶层 `productName`；用户内容不进 `t()`；别的品牌的更新清单一律拒绝；换标版本号只认 `X.Y.Z-<品牌>.<n>`。
 
 **桌面壳与本地后端**
 
@@ -54,6 +55,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 ## CI（.github/workflows/）
 
 - **ci.yml**（push master + 所有 PR）：三并行 job——backend（temurin **21**，`mvn -B test`）、frontend（node 20，`check:emits` + `check:locales` + `check:nav:full` + `test:project-home` + `test:commands` + `build:h5`）、desktop（仅 `npm ci`）。不打安装包。
+- **brand.yml**（push master + 所有 PR，dev-board#2615）：品牌目录 `brand/` 的检查，零依赖，约 20 秒，改名、改文案前先读 `brand/README.md`。① `validate.mjs` 校验默认品牌与两个测试品牌；② `snapshot.mjs --compare` 对拍默认品牌的文案、配色、标识与安装包配置（只看含品牌值的文案；确属有意的改动跑 `--record` 并在 PR 写明原因）；③ `check-source.mjs` 按文件计数源码里写死的品牌值（产品名、公司、域名、ID、端口、公钥、logo），只许减不许增，单行豁免写 `brand-ok: <原因>`。
 - **desktop-build.yml**（发版主 workflow）：触发 = workflow_dispatch / tag `v*` / PR 改动 desktop|backend|frontend|pptx-service 路径（pptx-service 于 2026-09-09 补入，PR#766：它的源码与 requirements.lock 原样进包，re-vendor 类 PR 必须跑打包冒烟）。矩阵：tag 或手动 = mac+win；**普通 PR 只跑 windows**（mac runner 1h+）。每平台步骤顺序（**不可乱**，PR#176）：build:h5 → build:zetaoffice → fetch-lowa-assets（LOWA_BASE_URL=自建 zh-CN 引擎 24.2.8-zhcn-r2）→ desktop npm test → mvn package(-Djavacpp.platform) + prepare-backend(jar+jlink JRE) → CPython 运行时 `prepare-python-service.js --runtime-only 1`（**0.38.0 起四个 Python 服务不再随包**，见下「Python 运行时 pack」） → **(mac)sign-mac-natives.sh → 冒烟（backend /api/admin/wizard 120s；四个 Python 服务的冒烟移到 pack-release.yml 的 runtime 腿）** → electron-builder（mac 签名+公证，先抬 maxfiles/ulimit 524288 防 EMFILE；win 走 Azure Artifact Signing，tag/手动才签，见 4.3）→ 失败时 notarytool history/log 打印 Apple 拒因 → upload-artifact（dmg/exe + windows 腿单独产的 patch/*）。**发布收口在独立的 `release` job**（`needs: [build]`；`always()` 避免 tag 上 PR 专属祖先 job 的跳过传播，再显式检查 `!cancelled()`、`needs.build.result == 'success'` 和 tag，build 任一矩阵腿失败则不发布；`sync-mirror` 同样显式要求 release 成功，dev-board#74/#1399）：下载两平台 artifact 合并后统一跑 softprops/action-gh-release 附 dmg/exe/patch + 双语 body。
   - **洁净版不发布（dev-board#1941）**：`release` job 带 `inputs.build_profile != 'clean'`，洁净版手动构建即使跑在 `v*` tag 上也不会发布（否则同名安装包顶掉公开版）。守卫在 `desktop/tests/workflow-release-gating.test.js`。比本条更早的分支/tag 上的 workflow 仍没有这道闸，别在那些 tag 上起洁净构建。
   - **洁净版打包与更新清单（dev-board#1941）**：安装包按客户单独交付，不上公开镜像和下载页。after-pack 按 `licence-policy.json` 的 `excludePlugins` 删掉 `official-plugins/<id>` 和同名 `skills/<id>`。更新清单走手动工作流 `clean-update-feed.yml`（`desktop/scripts/build-clean-feed.js`，现有发版私钥只在 CI 里用），只说「X.Y.Z 是最新版」、不带组件和安装包，带 `profile:"clean"`；工作流只留 artifact，上服务器是另一步。
@@ -194,6 +196,9 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 ## 部署与其它
 
 - `deploy/web/` — Web 服务器版（瘦客户端 Phase A2/鸿蒙路线）：nginx.conf.example、能力探针 probe/、后端 prod 只听 127.0.0.1。
+- `deploy/self-host/` — 外部团队自建整套系统的脚本 `awd-host.sh`（init / build / install / seed / check / backup / restore / upgrade / rollback）与 nginx 模板，
+  手册 `docs/self-hosting.zh-CN.md`；目标 Ubuntu 24.04 x86_64 单机。新增一个默认指向我们域名的后端配置项时，要同时在 `write_shared_config` 里改到自建域名；
+  新增两端共用的密钥时，加进 `cmd_init` 的密钥表与两侧的 env。演练模式用 `rehearsal-services.py` 代替短信和模型。
 - `deploy/cloud/` — 官方托管的插件云后端（addin.aiworkdeck.com）：nginx server 块、systemd unit、env 模板、部署实录。
 - `deploy/update-mirror-sync.sh` — 官网 ECS 上每小时一跑的镜像同步（补丁产物 + 安装包 + installers/latest.json）。
   **安装包留最新两版，别改回「只留最新一版」**：官网 /start 的下载按钮是服务端渲染的，

@@ -65,9 +65,9 @@ test('系统文件接收等待 mounted 和快照恢复，并且只注册当前�
 test('独立文件窗口标题不泄露内部项目名称', () => {
   const document = {}
   const title = new Function('document', body('updateWindowTitle'))
-  title.call({ leftFiles: [{ id: 9, name: '合同.docx' }], activeFileIdLeft: 9,
+  title.call({ $t: (key) => ({ 'common.productName': '产品名' })[key], leftFiles: [{ id: 9, name: '合同.docx' }], activeFileIdLeft: 9,
     hasNamedProject: false, project: { name: 'internal workspace' } }, document)
-  assert.equal(document.title, '合同.docx — AI WorkDeck')
+  assert.equal(document.title, '合同.docx — 产品名')
 })
 
 test('菜单项目标志关闭，文件编辑标志保留', () => {

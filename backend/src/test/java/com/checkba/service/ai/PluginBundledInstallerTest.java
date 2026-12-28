@@ -140,9 +140,12 @@ class PluginBundledInstallerTest {
         copyShipped("tabular-review", null);
         installer.installDefaults();
         assertEquals(version, settings.get("plugin.bundled.tabular-review"));
-        for (String file : List.of("web/index.html", "web/awd-plugin-sdk.js", "l10n/en-US.json")) {
+        for (String file : List.of("web/index.html", "web/awd-plugin-sdk.js")) {
             assertArrayEquals(Files.readAllBytes(shipped.resolve(file)), Files.readAllBytes(installed.resolve(file)), file);
         }
+        // The installed texts have the name of the brand filled in and are otherwise the shipped ones
+        assertEquals(Files.readString(shipped.resolve("l10n/en-US.json")).replace("[[brand]]", "AI WorkDeck"),
+                Files.readString(installed.resolve("l10n/en-US.json")));
         assertFalse(Files.exists(installed.resolve("tests")), "source-only tests must not be installed");
         assertFalse(Files.exists(installed.resolve("build.sh")));
     }

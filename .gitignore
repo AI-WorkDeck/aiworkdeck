@@ -63,6 +63,7 @@ docs/
 # Website source code (separate repo)
 website/
 websitebackend/
+!brand/fixtures/golden/website/
 
 # Desktop build output
 desktop/release/

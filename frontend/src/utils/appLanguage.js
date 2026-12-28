@@ -11,6 +11,7 @@ import {
   normalizeLanguageSetting,
   matchSystemLocale,
   matchCountryToLocale,
+  DEFAULT_LOCALE_CODE,
   getLocaleEntry,
   getLocaleFallbackChain,
 } from '../locales/registry.js'
@@ -67,7 +68,7 @@ function detectSystemLocale() {
   } catch (e) {
     // ignore
   }
-  return 'en-US'
+  return DEFAULT_LOCALE_CODE
 }
 
 function readStorage(key = APP_LANGUAGE_KEY) {

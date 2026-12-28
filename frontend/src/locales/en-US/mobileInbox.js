@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Accepted entries cannot be changed.",
   "offline": {
     "offlineTitle": "Desktop app is offline",
-    "offlineBody": "Standing instructions run on AI WorkDeck desktop. Open it on your computer, then check again here.",
+    "offlineBody": "Standing instructions run on [[brand]] desktop. Open it on your computer, then check again here.",
     "noDesktopTitle": "No desktop connected yet",
-    "noDesktopBody": "Sign in with this account on AI WorkDeck desktop and add a standing instruction to see reports here.",
+    "noDesktopBody": "Sign in with this account on [[brand]] desktop and add a standing instruction to see reports here.",
     "timeoutTitle": "Could not reach desktop",
     "timeoutBody": "Your desktop app did not respond in time. Check its connection and try again.",
     "lastSeen": "Last online: {time}"

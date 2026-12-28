@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
   "title": "Inhalte können außerhalb von Festlandchina verarbeitet werden. Zustimmen?",
-  "text": "Das Ordnen von Handyaufnahmen, der Chat-Assistent und der Mandanten-Assistent laufen in der AI WorkDeck Cloud. Bei der Nutzung können Inhalte außerhalb von Festlandchina verarbeitet werden.",
+  "text": "Das Ordnen von Handyaufnahmen, der Chat-Assistent und der Mandanten-Assistent laufen in der [[brand]] Cloud. Bei der Nutzung können Inhalte außerhalb von Festlandchina verarbeitet werden.",
   "agree": "Zustimmen",
   "decline": "Jetzt nicht",
   "once": "Wird nur einmal gefragt. Änderung unter „Einstellungen → Datenschutz & Daten“.",

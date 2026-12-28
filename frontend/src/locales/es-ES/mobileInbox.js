@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Las entradas aceptadas no se pueden modificar.",
   "offline": {
     "offlineTitle": "La app de escritorio no está conectada",
-    "offlineBody": "Las instrucciones permanentes se ejecutan en AI WorkDeck de escritorio. Ábrelo en tu ordenador y vuelve a comprobar aquí.",
+    "offlineBody": "Las instrucciones permanentes se ejecutan en [[brand]] de escritorio. Ábrelo en tu ordenador y vuelve a comprobar aquí.",
     "noDesktopTitle": "Sin escritorio conectado",
-    "noDesktopBody": "Inicia sesión con esta cuenta en AI WorkDeck de escritorio y crea una instrucción permanente.",
+    "noDesktopBody": "Inicia sesión con esta cuenta en [[brand]] de escritorio y crea una instrucción permanente.",
     "timeoutTitle": "No se pudo contactar con el escritorio",
     "timeoutBody": "La app de escritorio no respondió a tiempo. Comprueba su conexión e inténtalo de nuevo.",
     "lastSeen": "Última conexión: {time}"

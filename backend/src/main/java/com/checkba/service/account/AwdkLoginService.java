@@ -75,7 +75,7 @@ public class AwdkLoginService {
 
     public AwdkLoginService(
             @Value("${security.awdk-login-enabled:false}") boolean enabled,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String baseUrl,
+            @Value("${ai.account.base-url}") String baseUrl,
             AccountTransport transport,
             AccountBindingRepository bindingRepository,
             UserService userService,
@@ -238,7 +238,7 @@ public class AwdkLoginService {
      * <p>为什么由本服务器给而不是官网：官网的 {@code /api/auth/captcha-config} 至今只带
      * 控件参数，没有站点信息；而本服务器本来就知道自己桥到哪个站（{@code ai.account.base-url}）。
      * 判定复用 {@link com.checkba.version.OfficialCloudEndpoint#isInternationalSite}
-     * 那份**按主机**的实现，不是 {@code contains("workdeck.ai")}。
+     * 那份**按主机**的实现，不是 {@code contains(域名)}。
      *
      * <p>官网不可达或回了没法解析的内容时照样给出 accountIdentity：它只取决于本机配置，
      * 与这次出站的成败无关——把「站点是哪个」和「控件开没开」绑在一起，等于官网一抖
@@ -326,7 +326,7 @@ public class AwdkLoginService {
         requireEnabled();
         // 这条服务本身就是「Office 插件」的桥接口，设备名固定为插件口径（不像桌面端那样按主机名取）；
         // 按 baseUrl 分站，因为国际站账户页文案是英文。
-        credentials.put("deviceName", baseUrl.contains("workdeck.ai") ? "Office Add-in" : "Office 插件");
+        credentials.put("deviceName", com.checkba.version.OfficialCloudEndpoint.isInternationalSite(baseUrl) ? "Office Add-in" : "Office 插件");
         // 官网名额满时先挤桥接 Key，没有可挤的才轮到最旧的桌面端（dev-board#430）。
         // 用完不要吊销：国内站的 AI 通道令牌绑定在这枚 Key 上，吊销后手机和插件里的 AI 立即不可用。
         credentials.put("bridge", true);
@@ -377,7 +377,7 @@ public class AwdkLoginService {
         AccountTransport.Reply reply = transport.send("GET", baseUrl + "/api/account/me", key, null);
         if (reply.networkFailure()) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("无法连接 AI WorkDeck 服务器，请检查网络后重试", "Could not connect to the AI WorkDeck server, please check your network and retry"));
+                    LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
         }
         int status = reply.status();
         if (status == 401 || status == 403) {
@@ -386,7 +386,7 @@ public class AwdkLoginService {
         }
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("AI WorkDeck 服务器暂时不可用，请稍后重试", "The AI WorkDeck server is temporarily unavailable, please retry shortly"));
+                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,

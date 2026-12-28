@@ -1,7 +1,7 @@
 {
   "plugin.name": "DPIA 工作台",
   "plugin.description": "数据保护影响评估：材料溯源、事实确认、问题补答、风险与整改、持续复评及分版本报告。基于朱玲凤的 DSH DPIA Workbench 适配；需 Node.js、Python 和 LibreOffice。",
-  "plugin.author": "AI WorkDeck（上游：朱玲凤 / The-Data-Galaxy）",
+  "plugin.author": "[[brand]]（上游：朱玲凤 / The-Data-Galaxy）",
   "setting.nodePath.label": "Node.js 可执行文件",
   "setting.nodePath.description": "留空使用系统 PATH 中的 node；需要 Node.js 20 或更新版本。",
   "setting.pythonPath.label": "Python 可执行文件",

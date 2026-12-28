@@ -4,7 +4,7 @@
   <!-- 本机工作区选择：仅当本机有多个都带数据的历史账号时出现一次，选完即持久化 -->
   <view class="identity-page">
     <view class="identity-card">
-      <image class="identity-logo awd-brand-logo" src="/static/logo_full_v2.png" mode="heightFix" />
+      <image class="identity-logo" :class="{ 'awd-brand-logo': logo.recolour }" :src="logo.src" mode="heightFix" />
       <text class="identity-title">{{ $t('onboarding.identity.title') }}</text>
       <text class="identity-subtitle">{{ $t('onboarding.identity.subtitle') }}</text>
 
@@ -47,10 +47,16 @@
 </template>
 
 <script>
+import { brandLogo } from '@/utils/brandLogo.js'
 import { getLocalIdentityCandidates, selectLocalIdentity } from '@/services/api.js'
 
 export default {
   name: 'IdentityPage',
+  computed: {
+    logo() {
+      return brandLogo(this.$i18n.locale)
+    },
+  },
   data() {
     return {
       loading: true,

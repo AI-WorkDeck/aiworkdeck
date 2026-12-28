@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "Questo invito è destinato agli account AI WorkDeck. Qui puoi parlare con i tuoi avvocati nella chat del progetto.",
+      "chatInviteCode": "Questo invito è destinato agli account [[brand]]. Qui puoi parlare con i tuoi avvocati nella chat del progetto.",
       "openChat": "Apri la chat del progetto",
       "joinFirst": "Entra prima nel progetto con il codice di accesso inviato dal tuo avvocato, poi usa la chat del progetto.",
       "title": "Chat di progetto",
@@ -181,7 +181,7 @@ export default {
     "joining": "Accesso in corso…",
     "caseLibrary": "Archivio pratiche",
     "officialCaseLibrary": "Archivio pratiche ufficiale",
-    "personalWorkspaceHint": "I progetti a cui ti sei unito restano in questa scheda. Puoi continuare a usare il resto di AI WorkDeck.",
+    "personalWorkspaceHint": "I progetti a cui ti sei unito restano in questa scheda. Puoi continuare a usare il resto di [[brand]].",
     "stepConnectTitle": "1. Collegati con un codice di accesso",
     "stepConnectDesc": "Usa il codice del tuo avvocato per collegare il progetto invitato senza modificare il tuo account principale o i file locali.",
     "stepConnectDescPortal": "Inserisci il codice di accesso del tuo avvocato per vedere l'elenco dei documenti da preparare.",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "Codice sorgente",
     "fallbackProject": "Progetto invitato {id}",
     "fallbackFile": "Documento",
-    "notificationTitle": "AI WorkDeck · Verifica di due diligence",
+    "notificationTitle": "[[brand]] · Verifica di due diligence",
     "reasonSeparator": ": ",
     "status": {
       "category": "Categoria documento",

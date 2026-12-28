@@ -9,6 +9,7 @@ import { compileTemplate } from 'vue/compiler-sfc'
 import * as Vue from 'vue'
 import * as SSR from 'vue/server-renderer'
 import * as prices from '../../src/utils/prices.js'
+import * as offers from '../../src/utils/offers.js'
 
 const texts = async (locale) => Object.fromEntries(await Promise.all(['admin', 'platform', 'prices'].map(async (ns) => [ns, (await import(`../../src/locales/${locale}/${ns}.js`)).default])))
 const zh = await texts('zh-CN'), en = await texts('en-US')
@@ -24,7 +25,8 @@ function member(name) {
   const start = source.search(new RegExp(`^    ${name}\\(`, 'm'))
   if (start < 0) return {}
   const body = source.slice(start, source.indexOf('\n    },', start) + 6)
-  return new Function(...Object.keys(prices), `return { ${body} }`)(...Object.values(prices))
+  const deps = { ...prices, ...offers }
+  return new Function(...Object.keys(deps), `return { ${body} }`)(...Object.values(deps))
 }
 const words = (all) => (key, params = {}) => {
   const text = key.split('.').reduce((at, part) => at && at[part], all)
@@ -32,17 +34,18 @@ const words = (all) => (key, params = {}) => {
   return text.replace(/\{(\w+)\}/g, (_, name) => { assert.ok(name in params, `${key} needs ${name}`); return params[name] })
 }
 const page = (site, data) => ({
-  siteInUse: site, account: { connected: true }, walletCircleFirm: null, walletBqtQingtian: null, walletBqtMember: null, isBqtBilling: false, redeemBusy: false,
+  siteInUse: site, account: { connected: true }, walletCircleFirm: null, walletBqtQingtian: null, walletBqtMember: null, isBqtBilling: false, redeemBusy: false, showTiers: true, codesOffered: true,
   redeemCodeInput: '', tierRulesOpen: true, membershipTiers: [], membershipData: null, tierBonusPermille: 0, membershipTierName: 'Gold', nextTierName: '', tierProgressPercent: 0,
   walletData: { loaded: true, available: true, balanceCents: 2000, subscription: data.subscription || null }, prices: { services: [], offers: {} }, ...data,
 })
-const computed = { ...member('isCnSite'), ...member('walletCurrencySymbol'), ...member('walletBalanceText'), ...member('subscription'), ...member('pro'), ...member('proContents') }
+const computed = { ...member('isCnSite'), ...member('walletCurrencySymbol'), ...member('walletBalanceText'), ...member('subscription'), ...member('pro'), ...member('proContents'), ...member('plan'), ...member('topUpOffered') }
 /** Vue's own output only: a tag becomes a space, a comment nothing */
 const textOf = (html) => html.split('<').map((part, i) => (i === 0 ? part : (part.startsWith('!--') ? '' : ' ') + part.slice(part.indexOf('>') + 1))).join('')
 async function show(site, all, data = {}) {
   const app = Vue.createSSRApp({ ssrRender, data: () => page(site, data), computed, methods: { ...member('subscriptionAmount'), formatUsageTime: (v) => v, tierDisplayName: (t) => t.key } })
   app.component('SettingsSection', { props: ['title', 'description'], render() { return Vue.h('section', [this.title, '|', this.description, '|', this.$slots.default?.()]) } })
   app.config.globalProperties.$t = words(all)
+  app.config.globalProperties.$i18n = { locale: all === zh ? 'zh-CN' : 'en-US' }
   app.config.warnHandler = () => {}
   return textOf(await SSR.renderToString(app)).replace(/[\u2066\u2069]/g, '').replace(/\s+/g, ' ')
 }

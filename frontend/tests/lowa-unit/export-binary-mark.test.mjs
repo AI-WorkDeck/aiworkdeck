@@ -26,7 +26,7 @@ function run({ ext, drained = true, expectation }) {
     lastEditedExpectation: () => (typeof expectation === 'function' ? expectation() : expectation),
     total: 3, chunks: [new Uint8Array([1, 2, 3])], log() {}, name: 'x.' + ext, filter: '',
   }
-  const fn = new Function(...Object.keys(env), extsDecl + '\nlet exportInFlight = false, saveSeq = 0;\n' + block + '\nreturn done(u8);')
+  const fn = new Function(...Object.keys(env), extsDecl + '\nlet exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {};\n' + block + '\nreturn done(u8);')
   return fn(...Object.values(env))
 }
 

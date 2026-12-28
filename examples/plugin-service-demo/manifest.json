@@ -4,7 +4,7 @@
   "name": "宿主服务与连接示例",
   "version": "0.2.0",
   "description": "演示宿主设置与 AI、独立 Bearer/OAuth 服务连接、MCP、平台插件权益和自有订阅。接入前请配置自己的服务地址。",
-  "author": "AI WorkDeck",
+  "author": "Example contributors",
   "permissions": [
     "ai",
     "network",

@@ -300,7 +300,7 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-/* Unified AI WorkDeck Palette */
+/* Shared palette */
 
 .clip-panel {
   height: 100%;

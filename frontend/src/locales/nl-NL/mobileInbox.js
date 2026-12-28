@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Geaccepteerde items kunnen niet worden gewijzigd.",
   "offline": {
     "offlineTitle": "Desktop-app is offline",
-    "offlineBody": "Doorlopende opdrachten draaien op AI WorkDeck desktop. Open de app op uw computer en controleer hier opnieuw.",
+    "offlineBody": "Doorlopende opdrachten draaien op [[brand]] desktop. Open de app op uw computer en controleer hier opnieuw.",
     "noDesktopTitle": "Nog geen desktop verbonden",
-    "noDesktopBody": "Meld u met dit account aan op AI WorkDeck desktop en stel een doorlopende opdracht in.",
+    "noDesktopBody": "Meld u met dit account aan op [[brand]] desktop en stel een doorlopende opdracht in.",
     "timeoutTitle": "Desktop niet bereikbaar",
     "timeoutBody": "Uw desktop-app reageerde niet op tijd. Controleer de verbinding en probeer het opnieuw.",
     "lastSeen": "Laatst online: {time}"
