@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "स्क्रीन कैप्चर OCR केवल वेब पर समर्थित है",
   "loadStagingFailed": "स्टेजिंग एरिया फ़ाइलें लोड करना विफल रहा",
   "addedToStaging": "स्टेजिंग एरिया में जोड़ा गया",
-  "stagingFullTitle": "स्टेजिंग एरिया भरा हुआ है",
-  "learnMore": "और जानें",
-  "okKnown": "समझ गया",
   "addToStagingFailed": "स्टेजिंग एरिया में जोड़ना विफल रहा",
   "movedToRootFallback": "मूल फ़ोल्डर अब मौजूद नहीं है; रूट डायरेक्टरी में ले जाया गया",
   "removeFromStagingFailed": "स्टेजिंग एरिया से हटाना विफल रहा",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "क्लाउड पहचान का उपयोग करें",
   "ocrAlreadySearchable": "\"{name}\" में पहले से टेक्स्ट लेयर है और वह खोजने योग्य है; कोई नई फ़ाइल नहीं बनाई गई",
   "ocrStopped": "रोका गया; {count} फ़ाइल(लें) संसाधित नहीं हुईं",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "टैब क्रियाएँ",
     "close": "बंद करें",

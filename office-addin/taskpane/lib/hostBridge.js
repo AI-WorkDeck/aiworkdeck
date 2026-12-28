@@ -54,6 +54,8 @@ import { countWpsTrackedChanges } from './wpsWordHandlers.js'
 import { docKeyOf } from './revisionLog.js'
 import { t } from './i18n.js'
 import { setActiveDocument, trackingChoice, commentInstead } from './trackingChoice.js'
+import { guardProtected } from './protectedDoc.js'
+import { isReadOnlyCommand } from './docSnapshot.js'
 import { normalizeBatchItems } from './batchEdits.js'
 import { executeFileOperation, FILE_OPERATION_COMMANDS } from './fileOperations.js'
 import { wpsNativeServices } from './wpsNativeServices.js'
@@ -107,7 +109,7 @@ export function readDocumentMeta() {
 
 /**
  * 执行一条 office_command。与两个家族的执行器同契约：永不 throw，
- * 一律返回 {ok:true, data} 或 {ok:false, error}。
+ * 一律返回 {ok:true, data} 或 {ok:false, error}；error 给模型，另带 shown 时窗格显示 shown。
  */
 export async function executeCommand(command, args, executionContext = {}) {
   const family = hostFamily()
@@ -129,10 +131,14 @@ export async function executeCommand(command, args, executionContext = {}) {
   const run = family === 'office' ? executeOfficeCommand : family === 'wps' ? executeWpsCommand : null
   if (!run) return { ok: false, error: t('hostEnvUnavailable') }
   setActiveDocument(documentKey(), executionContext.lawyerText)
-  const result = await run(command, args)
+  const places = () => proposalPlaces(command, args || {})
+  // 受保护的文档：改之前就认出来，说清楚能做什么（dev-board#2918）
+  const result = detectHost() === 'word' && !isReadOnlyCommand(command)
+    ? await guardProtected({ family, command, args: args || {}, run, places })
+    : await run(command, args)
   // 留不下修订、律师又选了不直接改（dev-board#2839）：建议写成原处的批注，正文不动
   if (result.untracked && trackingChoice(result.untracked) === 'comments') {
-    return commentInstead(run, proposalPlaces(command, args || {}))
+    return commentInstead(run, places())
   }
   return result
 }

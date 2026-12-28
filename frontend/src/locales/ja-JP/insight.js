@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "再照会に失敗しました",
   "retry": "再試行",
   "goConnectAccount": "アカウントを接続",
-  "goRecharge": "クレジットを追加",
+  "goRecharge": "チャージ",
   "hint": {
     "NO_CREDENTIAL": "この照会チャネルの認証情報は、管理者がサーバー側で設定する必要があります。"
   },

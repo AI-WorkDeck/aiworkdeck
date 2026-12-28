@@ -109,7 +109,7 @@ test('切换官方通道不再要求先同意，直接保存；没同意的后�
 test('发送前就被同意闸拦下时出同意卡，不是笼统的报错；别的功能由工作台弹同意框', () => {
   const stream = read('composables/useAgentStream.js')
   assert.match(stream, /if \(err\.reason === 'cross_border_consent_required'\) bubble\.consentRequired = true\s+else bubble\.errorNotice = toUserMessage/)
-  assert.match(read('services/api.js'), /cross_border_consent_required' && options\.accountPrompt !== false\) \{\s+uni\.\$emit\?\.\('awd:consent-required'\)/)
+  assert.match(read('services/api.js'), /cross_border_consent_required' && options\.accountPrompt !== false && options\.consentPrompt !== false\) \{\s+uni\.\$emit\?\.\('awd:consent-required'\)/)
   const overview = read('pages/project-overview/project-overview.vue')
   assert.match(overview, /uni\.\$on\('awd:consent-required', this\._onConsentRequired\)/)
   assert.match(overview, /uni\.\$off\('awd:consent-required', this\._onConsentRequired\)/)

@@ -683,6 +683,9 @@ class HttpMobileBillingClientTest {
         assertEquals("free", stubbed(200,
                 "{\"balanceCents\":0,\"currency\":\"CNY\",\"plan\":\"free\"}").balance("a").plan());
         assertNull(stubbed(200, "{\"balanceCents\":0,\"currency\":\"CNY\"}").balance("a").plan());
+        // 币种（dev-board#2827）：官网没说就是 null，不补成人民币
+        assertEquals("USD", stubbed(200, "{\"balanceCents\":0,\"currency\":\"USD\"}").currency("a"));
+        assertNull(stubbed(200, "{\"balanceCents\":0}").currency("a"));
     }
 
     // ==================== Pro via WeChat APP pay ====================

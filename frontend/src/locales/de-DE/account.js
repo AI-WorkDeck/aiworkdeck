@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Testversion nicht gestartet · {days} Tage / {calls} KI-Durchläufe",
-  "trialActive": "Testversion · {days} Tage übrig · {calls} KI-Durchläufe übrig",
-  "trialExhaustedCalls": "KI-Durchläufe der Testversion aufgebraucht",
-  "trialExpiredDays": "Testversion beendet",
-  "trialStale": "(offline, Guthaben wartet auf Synchronisierung)",
-  "trialTerms": "Gemäß Vereinbarung",
   "standardUserRole": "Standardbenutzer",
   "backToProjectList": "Zurück zu den Projekten",
   "confirmBtn": "Bestätigen",

@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { baseCompile } from '@intlify/message-compiler'
 import { SUPPORTED_LOCALE_CODES } from './src/locales/registry.js'
 import { collectInputs, tmpInputsPath } from './scripts/business-plugin-stamp.mjs'
+import { vueSharedGate } from './scripts/vue-shared-gate.mjs'
 // Vite module IDs use forward slashes even when node:path resolves Windows paths.
 const normalizePath = path => path.replace(/\\/g, '/')
 const root = normalizePath(resolve(__dirname))
@@ -56,7 +57,7 @@ export default defineConfig({
       if (!file.startsWith(root + '/') || !/\.(js|vue)(?:\?|$)/.test(file)) return
       return code.replace(/(['"])@\/([^'"\n]+)\1/g, (_match, quote, path) => {
         const voiceOverrides = { 'services/host.js': 'host.js', 'services/componentDownloads.js': 'componentDownloads.js', 'utils/meetingRecorder.js': 'meetingRecorder.js', 'utils/paidTranscribeGate.js': 'account.js', 'utils/requireAccount.js': 'account.js', 'utils/auth.js': 'account.js' }
-        const target = id === 'insight' && path === 'services/contractReview.js' ? resolve(root, 'plugin-app/insight/api.js') : id === 'voice' && voiceOverrides[path] ? resolve(root, 'plugin-app/voice', voiceOverrides[path]) : /^services\/api(?:\.js)?$/.test(path) ? resolve(root, ['insight', 'voice', 'calendar', 'favorites', 'clipboard'].includes(id) ? 'plugin-app/' + id + '/api.js' : 'plugin-app/adapters/api.js')
+        const target = id === 'insight' && ['services/contractReview.js', 'utils/priceNoticeGate.js'].includes(path) ? resolve(root, 'plugin-app/insight/api.js') : id === 'voice' && voiceOverrides[path] ? resolve(root, 'plugin-app/voice', voiceOverrides[path]) : /^services\/api(?:\.js)?$/.test(path) ? resolve(root, ['insight', 'voice', 'calendar', 'favorites', 'clipboard'].includes(id) ? 'plugin-app/' + id + '/api.js' : 'plugin-app/adapters/api.js')
           : /^i18n(?:\/index\.js)?$/.test(path) ? resolve(root, 'plugin-app/adapters/i18n.js') : resolve(root, 'src', path)
         return quote + normalizePath(target) + quote
       })
@@ -73,7 +74,7 @@ export default defineConfig({
         }
       }
     },
-  }, uni()],
+  }, uni(), vueSharedGate()],
   resolve: { alias: [
     { find: 'vue-i18n', replacement: resolve(root, 'node_modules/vue-i18n/dist/vue-i18n.runtime.esm-bundler.js') },
     { find: '@/services/api.js', replacement: resolve(root, 'plugin-app/adapters/api.js') },

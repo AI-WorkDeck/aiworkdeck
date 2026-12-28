@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "Ekran Görüntüsünden OCR yalnızca web üzerinde desteklenir",
   "loadStagingFailed": "Hazırlama alanı dosyaları yüklenemedi",
   "addedToStaging": "Hazırlama alanına eklendi",
-  "stagingFullTitle": "Staging Alanı Dolu",
-  "learnMore": "Daha Fazla Bilgi",
-  "okKnown": "Anladım",
   "addToStagingFailed": "Staging alanına eklenemedi",
   "movedToRootFallback": "Orijinal klasör artık mevcut değil; kök dizine taşındı",
   "removeFromStagingFailed": "Staging alanından çıkarılamadı",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Bulut tanımayı kullan",
   "ocrAlreadySearchable": "\"{name}\" zaten metin katmanına sahip ve aranabilir; yeni dosya oluşturulmadı",
   "ocrStopped": "Durduruldu; {count} dosya işlenmedi",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Sekme işlemleri",
     "close": "Kapat",

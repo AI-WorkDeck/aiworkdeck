@@ -97,7 +97,6 @@ class ProjectFileNameCaseTest {
         when(storages.getStorageService()).thenReturn(new LocalFileStorageService(resolver));
         ProjectFileService s = new ProjectFileService(repo, mock(com.checkba.service.ai.ProjectRagService.class), storages,
                 mock(com.checkba.version.WorkSessionService.class), mock(UserService.class),
-                mock(com.checkba.service.quota.StageQuotaService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
         s.setStorageResolverForTest(resolver);

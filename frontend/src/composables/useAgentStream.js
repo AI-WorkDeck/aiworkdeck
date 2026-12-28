@@ -4,6 +4,7 @@ import { cutTail, trimRestart } from '@/utils/continueSeam.js'
 import { newConversationId } from '@/utils/conversationId.js'
 import { PPT_RESULT_EVENT, isPptResultForConversation } from '@/utils/pptGenerationResult.js'
 import { toUserMessage } from '@/utils/userMessage.js'
+import { parseOwnAiError } from '@/utils/ownAiAccounts.js'
 import { fetchAgentConnection } from './sharedAgentConnection.mjs'
 import { isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '@/utils/bqtBilling.js'
@@ -372,6 +373,8 @@ export function useAgentStream() {
         // 「已送达」，否则每条普通消息下面都挂一行噪音）。
         inboxMessageId: null,
         clientRequestId: null,
+        // 原样重发时请求号可能换新，这里记第一次的那个（utils/askedTurn.js）
+        askedAs: null,
         receiptState: '',
         submissionMode: '',
         wasPendingInbox: false,
@@ -915,7 +918,7 @@ export function useAgentStream() {
     const sendMessage = async ({
         prompt, displayText = '', contentHtml = '', fileList = [], projectId,
         modelId = 'default', mode = 'AGENT', activeContext = null, assistantFileOpen = false, skillIds = [],
-        submissionMode = 'steer', clientRequestId = '', decisionAssistEnabled = false,
+        submissionMode = 'steer', clientRequestId = '', askedAs = null, decisionAssistEnabled = false,
         _userImages = [], _userContextFiles = [],
         // X39：接着写这个中途断开的气泡（不新建用户/助手气泡，续写追加进同一个气泡）
         continueBubble = null
@@ -978,6 +981,7 @@ export function useAgentStream() {
             if (!continueTurn && !userBubble) {
                 userBubble = createUserBubble(prompt, _userImages, _userContextFiles, contentHtml, displayText)
                 userBubble.clientRequestId = requestId
+                userBubble.askedAs = askedAs
                 userBubble.activeContext = activeContextSnapshot
                 bubbles.value.push(userBubble)
             }
@@ -1159,7 +1163,7 @@ export function useAgentStream() {
                     const bubble = currentAssistantBubble.value
                     // 发送前就被同意闸拦下（还没有轮次、不会有 SSE）：与流内一样出同意卡，同意后原样重发这一问
                     if (err.reason === 'cross_border_consent_required') bubble.consentRequired = true
-                    else bubble.errorNotice = toUserMessage(err, { partial: !!String(bubble.content || '').trim(), desktop: typeof window !== 'undefined' && !!window.checkbaDesktop })
+                    else bubble.errorNotice = toUserMessage(err, { partial: !!String(bubble.content || '').trim(), desktop: typeof window !== 'undefined' && !!window.checkbaDesktop, translate: t })
                     currentAssistantBubble.value.isStreaming = false
                     isStreaming.value = false
                     agentRunStatus.value = 'ERROR'
@@ -1365,6 +1369,9 @@ export function useAgentStream() {
             if (isCreditsRequired(payload) && currentAssistantBubble.value && !currentAssistantBubble.value.errorNotice) {
                 currentAssistantBubble.value.errorNotice = toUserMessage(payload, { fallbackKey: 'balanceLow' })
             }
+            // 工具跑到一半要用官方模型而还没有跨境同意：弹同意框。只在这里弹——
+            // 发送当场被拒的那条路气泡里已经有同意卡（dev-board#2863）
+            if (payload?.reason === 'cross_border_consent_required') uni.$emit?.('awd:consent-required')
             promptAccountAction(payload)
             return
         }
@@ -2111,7 +2118,16 @@ export function useAgentStream() {
                 try { const payload = JSON.parse(dataStr); attachmentErrorKey = ({ CONTEXT_PREPARATION_TIMEOUT: 'chat.contextPreparationTimeout', ATTACHMENT_READER_BUSY: 'chat.attachmentReaderBusy', ATTACHMENTS_REQUIRE_TOOLS: 'chat.attachmentsRequireTools' })[payload?.code] || '' } catch (_) { /* plain-text error */ }
                 const errMsg = attachmentErrorKey ? t(attachmentErrorKey) : dataStr && accountPayload ? (accountPayload.message || dataStr) : (dataStr || "Unknown Error")
                 const bqtCode = bqtErrorCode(accountPayload) || bqtErrorCode(errMsg)
-                if (bqtCode) {
+                // dev-board#2863 (INTERFACE.md §4): match AI_OWN_ACCOUNT FIRST, before official
+                // account/credits/quota handlers, so own-account errors never open official Top Up.
+                if (parseOwnAiError(errMsg)) {
+                    const bubble = currentAssistantBubble.value
+                    bubble.errorNotice = toUserMessage(errMsg, {
+                        partial: !!String(bubble.content || '').trim(),
+                        desktop: typeof window !== 'undefined' && !!window.checkbaDesktop,
+                        translate: t,
+                    })
+                } else if (bqtCode) {
                     // 包晴天积分通道的网关拒绝：只能在包晴天 App 处理，不弹本应用的充值层
                     currentAssistantBubble.value.content += '\n\n' + bqtErrorMessage(bqtCode, t) + '\n'
                 } else if (isAccountRequired(accountPayload)) {
@@ -2803,7 +2819,7 @@ export function useAgentStream() {
                 activeToolItem = null
             } else {
                 // Open Tag: Parse Status Attribute
-                const statusAttr = attributes['status'] // Expect "SUCCESS" or "FAILURE"
+                const statusAttr = attributes['status'] // "SUCCESS", "FAILURE" or "CANCELLED"
 
                 // FIFO 归属：一轮多工具时后端按调用顺序补发多个 tool_output，
                 // 目标是「文档序最早、仍在 loading」的 tool 条目；没有 loading 的
@@ -2824,7 +2840,8 @@ export function useAgentStream() {
                 if (toolItem) {
                     if (statusAttr === 'SUCCESS') {
                         toolItem.status = 'success'
-                    } else if (statusAttr === 'FAILURE') {
+                    } else if (statusAttr === 'FAILURE' || statusAttr === 'CANCELLED') {
+                        // CANCELLED = 这一步没执行。留在 loading 会按 FIFO 抢走下一个工具的结果
                         toolItem.status = 'error'
                     }
                     // If no status attribute, keep current status (loading) for heuristics/fallback

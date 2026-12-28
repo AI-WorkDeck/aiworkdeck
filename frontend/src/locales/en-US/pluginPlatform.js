@@ -28,6 +28,7 @@ export default {
   "extractSpendTitle": "Confirm AI Extraction Cost",
   "extractSpendBody": "{plugin} will call AI about {calls} times, at an estimated cost of about {amount}. The final amount is settled after the run. Start extraction?",
   "extractSpendBodyNoAmount": "{plugin} will call AI about {calls} times. The cost can't be estimated right now; it is settled after the run. Start extraction?",
+  "extractSpendBodyOwn": "{plugin} will call AI about {calls} times. Model fees are billed to your own AI account. Start extraction?",
   "extractSpendOk": "Start Extraction",
   "downloadSavedTo": "Saved to: {path}",
   "downloadFailed": "The file was not saved. Please try again.",

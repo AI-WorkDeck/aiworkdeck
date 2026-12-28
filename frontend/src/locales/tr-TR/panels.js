@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "Belge içeriği içe aktarıldı",
   "evCannotGetDocContent": "Belge içeriği alınamıyor",
   "evGenerateFailed": "Oluşturma başarısız oldu",
-  "cpUnlockHint": "{count} geçmiş kaydı daha mevcut — görüntülemek için Unlimited sürümünün kilidini açın",
   "cpLoading": "Yükleniyor…",
   "cpEmpty": "Henüz kayıt yok",
   "cpEmptyHint": "Metin, resim veya dosya kopyalayın, burada görünecektir",

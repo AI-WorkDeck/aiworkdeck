@@ -61,9 +61,6 @@ export default {
   // stagingArea.js
   loadStagingFailed: '加载暂存区文件失败',
   addedToStaging: '已加入暂存区',
-  stagingFullTitle: '文件缓存区已满',
-  learnMore: '了解详情',
-  okKnown: '知道了',
   addToStagingFailed: '加入暂存区失败',
   movedToRootFallback: '原目录已不存在，已移至根目录',
   removeFromStagingFailed: '移出暂存区失败',
@@ -102,7 +99,6 @@ export default {
   ocrLocalFailedConfirm: '改用云端识别',
   ocrAlreadySearchable: '“{name}”本身带文字层，已经可以搜索，未生成新文件',
   ocrStopped: '已停止，{count} 份未处理',
-  "subscribeProBtn": "个人 Pro ¥9.9",
   // tab strip right-click menu (patrol 1205-0150)
   tabMenu: {
     aria: '标签操作',

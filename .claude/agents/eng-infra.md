@@ -5,6 +5,14 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 # 工程基建 领域地图
 
+## 持续契约检查
+
+`TaskViewContractTest` 与 `ClientDerivedTextHttpTest.taskViewSchema` 在每次 PR 的既有后端测试中核对事项投影和序列化字段。
+`frontend/tests/lowa-e2e/saved-text-preservation.mjs` 在既有 LOWA job 中每次 PR 运行，较长的旧引擎套件仍按改动区域选择。
+合成 Word（全部文字 story、长文与重复目标）、Excel、PPT 由真实引擎编辑保存，再用 Python 标准库独立读取 OOXML；无模型调用。
+PPT 母版/版式仅对固定合成夹具保留精确已知结果（`fixtures/presentation-text-contract.mjs`），额外文字变化或故障修复都会失败，修复时必须移除对应预期。
+该检查不代表 Office/WPS 原生宿主、桌面自动保存上传、输入法组合态、链接格式或嵌入对象字节已经验证。
+
 职责边界：构建/发版/CI/测试/本地开发。各领域自己的业务测试内容见对应领域文档。
 
 **启动零外部请求（D7，2026-11-24）**：构建出的前端自己不得向任何外部主机发请求。uni-h5 框架 CSS 的 shadow-preload 会在启动 3 秒后拉 `cdn.dcloud.net.cn` 的阴影图——`frontend/scripts/no-framework-egress.mjs` 在 `generateBundle` 里把这类 url 改成 `none`（user 插件的 `transform` 拿不到，CSS 那时已被 vite:css 收走）。CI 在 Build H5 之后跑 `scripts/check-dist-egress.mjs`（CSS 远程 url() / index.html 远程 script·link 即红）；app-e2e J1 有「首启 5 秒内不向外部主机发请求」一步。
@@ -816,5 +824,9 @@ Windows 下从 pwsh→Node 再启动 powershell.exe 会继承不兼容 PSModuleP
 锁定的 `@dcloudio/uni-h5-vue` 3.4.21 内置运行时使用三参数 `def(children, "_", type)`，根 `@vue/shared` 3.5 的 helper 则显式将第四参数默认设为 `false`。这会把原本可写的插槽标记变成只读，正式 Windows 验收捕获 `Object.assign` 插槽更新错误，随后工作台导航无法完成；尚未将具体触发组件归因到自绘菜单。保留现有依赖安全升级；`frontend/scripts/patch-uni-h5-slots.mjs` 在 postinstall 对普通 H5 的 ESM/CJS 精确补第四参数 `true`，恢复旧契约。补丁必须唯一匹配、幂等，依赖结构改变时拒绝继续，不能笼统替换所有 `def` 或回退整个 Vue 依赖树。
 
 回归：`cd frontend && node --test tests/build/uni-h5-slots.test.mjs`，以及干净安装后的 H5 构建、Windows 正式安装客户端文件打开/自动保存/重开。未补运行时配新 shared 的失败对照必须保留；源代码单测不替代正式包回归。
+
+跨平台 shared 一致性（dev-board#2924）：uni CLI 的 `dist/hbx/alias.js` 会把带正斜杠的 `@vue/shared/dist/shared.esm-bundler.js` 别名指向 uni-cli-shared 自身依赖；原锁文件在那里是 3.4.21。`resolveBuiltIn(path.join(...))` 在 Mac/Linux 命中该别名，在 Windows 因反斜杠绕过它，落到根目录 3.5.44。只查看根 package.json 或不先初始化 CLI alias 的 require.resolve 会漏诊。frontend 顶层显式锁定 shared 3.5.44，按 @dcloudio 包作用域 override 运行时；Vue 3.4.21 的 core/dom/sfc/ssr 编译器保留私有 shared 3.4.21，避免 3.5 移除 makeMap(str, true) 小写语义导致键盘修饰符丢失。postinstall 的 patch-uni-compiler-shared.mjs 将 uni CJS alias 按调用方编译器版本隔离，含 lib/@vue 内置编译器，ESM 运行时入口仍为 3.5.44。回归覆盖 initModuleAlias 前后实际解析、resolveBuiltIn、模板 withKeys 与 Escape 不触发；继续应用 #1679 插槽补丁，升级须同步审查编译和运行时两类契约。
+
+`scripts/vue-shared-gate.mjs` 在主 H5 和业务插件 `writeBundle` 后调用 `check-vue-shared.cjs`，从产物版权版本标记与 Acorn AST 核对四参数 def 的 writable 描述符和真实插槽调用第四参数 true，缺失/旧版/未知分块布局直接失败。桌面 `after-pack.js` 再检查实际复制进 Mac/Windows resources 的 H5；`build-patch-assets.js` 在写包和签名前检查输入 H5。独立入口：`node frontend/scripts/check-vue-shared.cjs <h5-dir>`；回归：`frontend/tests/build/vue-shared-parity.test.mjs`、原插槽运行时测试、桌面 after-pack/build-patch-assets 测试。Acorn 是 frontend 显式构建依赖，打包与上述测试须先 `npm ci` frontend。`.gitattributes` 统一文本 LF；已有原始证据和 vendor 模板保留原字节，跨平台 scope/hash 仍受绝对构建路径影响，不承诺所有前端文件逐字节相同。
 
 正式安装验收的 renderer 诊断保留有界 warn/error 与 Error description。普通“业务错误”对象仅取第二参数的自有 `code`/`message` 标量数据属性，拒绝 getter、继承属性和对象强制转换；限制长度、移除 URL 查询串并记录捕获时间，不收集 `data`、`fullResponse` 或请求头。4011 走 API 的独立分支，不能把不明业务错误一律归为匿名账户提示；无法取值时明确记 unavailable，继续保留原业务断言与超时。

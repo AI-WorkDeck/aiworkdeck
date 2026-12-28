@@ -149,10 +149,13 @@ export function isCreditsRequired(error) {
     || error.reason === 'no_credits' || error.reason === 'insufficient_credits')
 }
 
-/** Legacy cloud provider settings still incur external charges. Only explicit local Ollama and the dev-only mock model are exempt. */
+/**
+ * Only explicit local Ollama, the dev-only mock model, and a user's own AI account (dev-board#2863,
+ * INTERFACE.md §2) bypass the official AI WorkDeck account gate.
+ */
 export function requiresAiAccount(provider) {
   const p = String(provider || '').toUpperCase()
-  return p !== 'OLLAMA' && p !== 'MOCK'
+  return p !== 'OLLAMA' && p !== 'MOCK' && p !== 'OWN_ACCOUNT'
 }
 
 /** An expired platform account needs the same in-place sign-in as a disconnected one. */

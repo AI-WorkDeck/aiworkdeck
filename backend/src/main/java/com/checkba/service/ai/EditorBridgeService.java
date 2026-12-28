@@ -51,9 +51,17 @@ public class EditorBridgeService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private StyleProfileResolver styleProfileResolver;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AgentInboxService agentInboxService;
+
     /** 仅测试用：手工 new 的实例挂上解析器。 */
     void setStyleProfileResolver(StyleProfileResolver resolver) {
         this.styleProfileResolver = resolver;
+    }
+
+    /** 仅测试用：手工 new 的实例挂上收件箱服务以取当前轮次的 clientRequestId。 */
+    void setAgentInboxService(AgentInboxService agentInboxService) {
+        this.agentInboxService = agentInboxService;
     }
 
     /**
@@ -745,6 +753,13 @@ public class EditorBridgeService {
      * 发送 PPT 生成配置请求到前端 (UI Interceptor)
      */
     public void sendPptConfigAction(Map<String, Object> configParams) {
+        sendPptConfigAction(configParams, null);
+    }
+
+    /**
+     * 发送 PPT 生成配置请求到前端 (UI Interceptor)，按需附带一次性官方图片许可（绝不进日志）。
+     */
+    public void sendPptConfigAction(Map<String, Object> configParams, String officialPermit) {
         String conversationId = currentConversationId.get();
         if (conversationId == null) {
             log.warn("No conversation ID set, cannot send ppt config action");
@@ -753,8 +768,15 @@ public class EditorBridgeService {
 
         try {
             // Append action type
-            java.util.Map<String, Object> payloadMap = new java.util.HashMap<>(configParams);
+            java.util.Map<String, Object> payloadMap = new java.util.HashMap<>(configParams != null ? configParams : Map.of());
             payloadMap.put("action", "ppt_config_required");
+            if (officialPermit != null && !officialPermit.isBlank()) {
+                payloadMap.put("officialPermit", officialPermit);
+            }
+            String clientRequestId = resolveClientRequestId(conversationId);
+            if (clientRequestId != null && !clientRequestId.isBlank()) {
+                payloadMap.put("clientRequestId", clientRequestId);
+            }
             
             String payload = objectMapper.writeValueAsString(payloadMap);
             
@@ -764,6 +786,16 @@ public class EditorBridgeService {
         } catch (Exception e) {
             log.error("Failed to send ppt config action", e);
         }
+    }
+
+    private String resolveClientRequestId(String conversationId) {
+        if (conversationId == null || agentInboxService == null) return null;
+        var context = com.checkba.service.ai.tools.ToolContextHolder.get();
+        if (context == null || !conversationId.equals(context.conversationId())) return null;
+        String runId = context.runId();
+        if (runId == null || runId.isBlank()) return null;
+        String clientRequestId = agentInboxService.activeClientRequestId(runId);
+        return (clientRequestId == null || clientRequestId.isBlank()) ? null : clientRequestId;
     }
 
     /**

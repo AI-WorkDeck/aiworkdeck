@@ -22,7 +22,7 @@ export function bridgeError(code, message) {
  *   failureDetails: { fileId: 句子 }        宿主的固定说法（默认 'fixed host sentence'；扫描件识别失败时是“扫描件识别失败”）
  *   partial: { fileId: 0..1 }              只读到一部分（too_large）
  *   hash(col) → promptHash                 与宿主同一算法
- *   ai: { ready, reason?, channel }
+ *   ai: { ready, reason?, channel }        channel: 'own' = 用户自己的 AI 账户：预估、结算都没有金额，运行记住开始时的 channel（dev-board#2863）
  *   confirmAbove: 估算调用超过此数进 awaiting_confirmation
  *   onConfirm: async (run) → boolean       宿主费用确认框
  *   onSignIn: async () → boolean
@@ -93,7 +93,7 @@ export function createFakeHost(opts = {}) {
     for (const r of runs.values()) if (r.tableId === tableId) last = r
     return activeRun(tableId) || last
   }
-  const priced = (r) => !o.unknownPrice.includes(r.id)
+  const priced = (r) => !o.unknownPrice.includes(r.id) && r.channel !== 'own'
   function statusView(r) {
     if (!r) return { run: null, files: [] }
     const files = r.files.map((f) => Object.assign({}, f, { windows: f.windowsDone + '/' + f.windowsTotal, retryable: !!f.failureClass && !UNREADABLE.includes(f.failureClass) }))
@@ -106,7 +106,7 @@ export function createFakeHost(opts = {}) {
         language: r.language,
         counts: { filesTotal: r.files.length, filesRead: done, filesPartial: r.files.filter((f) => f.charsRead < f.charsTotal && f.status === 'done').length, filesFailed: r.files.filter((f) => f.status === 'failed').length, filesDone: done, cellsTotal: r.cellsTotal, cellsDone, calls: r.calls },
         estimate: { calls: r.estCalls, windows: r.files.length, cents: priced(r) ? r.estCalls * o.centsPerCall : null, currency: o.currency },
-        cost: { estimateCents: priced(r) ? r.estCalls * o.centsPerCall : null, settledCents: r.settled ? r.calls * o.centsPerCall : null, settled: !!r.settled, channel: o.ai.channel || 'platform', currency: o.currency, ...(o.ocr ? { ocr: 'billed_separately' } : {}) },
+        cost: { estimateCents: priced(r) ? r.estCalls * o.centsPerCall : null, settledCents: !r.settled ? null : r.channel !== 'own' ? r.calls * o.centsPerCall : r.calls ? null : 0, settled: !!r.settled, channel: r.channel, currency: o.currency, ...(o.ocr ? { ocr: 'billed_separately' } : {}) },
         needsConfirmation: r.status === 'awaiting_confirmation',
         remainingFiles: r.files.filter((f) => f.status !== 'done' && f.status !== 'failed').length,
         createdAt: r.createdAt, confirmedAt: null, finishedAt: finished ? now() : null, error: r.error || null,
@@ -117,15 +117,16 @@ export function createFakeHost(opts = {}) {
   }
   /** 这张表所有运行的花费：结束的按实际发出的调用（没调用 AI 的重读是 0），进行中的按预估（同宿主 ExtractionRunService.tableCost） */
   function tableCostOf(cur) {
-    let cents = 0; let n = 0; let settled = true; let unknown = 0
+    let cents = 0; let n = 0; let settled = true; let unknown = 0; let own = 0
     for (const r of runs.values()) {
       if (r.tableId !== cur.tableId) continue
+      if (r.channel === 'own') { if (r.calls > 0) own++; continue }
       const active = ACTIVE.includes(r.status)
       if (o.unknownPrice.includes(r.id)) { if (r.calls > 0) unknown++ } else cents += (active ? r.estCalls : r.calls) * o.centsPerCall
       if (!r.settled) settled = false
       n++
     }
-    return { cents: unknown ? null : Math.round(cents * 100) / 100, unknownRuns: unknown, settled, currency: o.currency, runs: n, ...(o.ocr ? { excludedRuns: o.excludedRuns, ocr: 'billed_separately' } : {}) }
+    return { cents: unknown ? null : Math.round(cents * 100) / 100, unknownRuns: unknown, ownRuns: own, settled, currency: o.currency, runs: n, ...(o.ocr ? { excludedRuns: o.excludedRuns, ocr: 'billed_separately' } : {}) }
   }
   function finishFile(r, f) {
     const cls = o.failures[f.fileId]
@@ -222,7 +223,8 @@ export function createFakeHost(opts = {}) {
         const cols = params.columns || []
         if (!files.length || !cols.length) throw bridgeError('invalid_params', 'Nothing to estimate')
         const calls = files.length * Math.max(1, Math.ceil(cols.length / 10))
-        return { calls, cents: Math.round(calls * o.centsPerCall * 100) / 100, currency: o.currency, approximate: true }
+        const channel = o.ai.channel || 'platform'
+        return { calls, cents: channel === 'own' ? null : Math.round(calls * o.centsPerCall * 100) / 100, currency: o.currency, channel, approximate: true }
       }
       case 'files.download':
         // 桌面版等另存为对话框有了结果才回复：存好 saved:true（宿主自己提示存在哪里），关掉对话框报 cancelled
@@ -329,7 +331,7 @@ export function createFakeHost(opts = {}) {
         const cellsTotal = files.reduce((n, f) => n + f.cols.length, 0)
         if (cellsTotal > 100000) throw bridgeError('invalid_params', 'Too many cells')
         const estCalls = files.reduce((n, f) => n + Math.max(1, Math.ceil(f.cols.length / 10)), 0)
-        const r = { id, tableId, language: params.language, tableInstructions: params.tableInstructions || '', dependencyValues: params.dependencyValues || {}, files, cellsTotal, estCalls, calls: 0, status: estCalls > o.confirmAbove ? 'awaiting_confirmation' : 'reading', createdAt: now(), columns: aiCols, skip: params.skip || [] }
+        const r = { id, channel: o.ai.channel || 'platform', tableId, language: params.language, tableInstructions: params.tableInstructions || '', dependencyValues: params.dependencyValues || {}, files, cellsTotal, estCalls, calls: 0, status: estCalls > o.confirmAbove ? 'awaiting_confirmation' : 'reading', createdAt: now(), columns: aiCols, skip: params.skip || [] }
         runs.set(id, r)
         files.forEach((f) => f.cols.forEach((col) => {
           const prev = table(tableId).cells.get(f.fileId + ':' + col.id)

@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "ยังไม่เริ่มทดลองใช้ · {days} วัน / {calls} เทิร์น AI",
-  "trialActive": "ช่วงทดลองใช้ · เหลืออีก {days} วัน · เหลือ {calls} เทิร์น AI",
-  "trialExhaustedCalls": "เทิร์น AI ในช่วงทดลองใช้ถูกใช้หมดแล้ว",
-  "trialExpiredDays": "สิ้นสุดช่วงทดลองใช้แล้ว",
-  "trialStale": "(ออฟไลน์, ยอดคงเหลือรอการซิงก์)",
-  "trialTerms": "เป็นไปตามข้อตกลง",
   "standardUserRole": "ผู้ใช้ทั่วไป",
   "backToProjectList": "กลับไปยังโปรเจกต์",
   "confirmBtn": "ยืนยัน",

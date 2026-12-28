@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "تعذر إعادة تشغيل البحث",
   "retry": "إعادة المحاولة",
   "goConnectAccount": "ربط الحساب",
-  "goRecharge": "إضافة رصيد",
+  "goRecharge": "شحن الرصيد",
   "hint": {
     "NO_CREDENTIAL": "تحتاج قناة البحث هذه إلى بيانات اعتماد يضبطها المسؤول على الخادم."
   },
