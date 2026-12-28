@@ -115,10 +115,13 @@ for (const [jobId, dependency] of [['release', 'build']]) {
     for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
       for (const isCancelled of [false, true]) {
         for (const ref of ['refs/tags/v0.68.0', 'refs/heads/master', 'refs/pull/1176/merge']) {
-          const actual = evaluate(() => true, () => isCancelled,
-            { [dependency]: { result } }, { ref }, (value, prefix) => value.startsWith(prefix), {})
-          assert.equal(actual, result === 'success' && !isCancelled && ref.startsWith('refs/tags/v'),
-            `${jobId}: ${dependency}=${result}, cancelled=${isCancelled}, ref=${ref}`)
+          // A fork never publishes to our release page or servers
+          for (const owner of ['AI-WorkDeck', 'some-licensee']) {
+            const actual = evaluate(() => true, () => isCancelled,
+              { [dependency]: { result } }, { ref, repository_owner: owner }, (value, prefix) => value.startsWith(prefix), {})
+            assert.equal(actual, result === 'success' && !isCancelled && ref.startsWith('refs/tags/v') && owner === 'AI-WorkDeck',
+              `${jobId}: ${dependency}=${result}, cancelled=${isCancelled}, ref=${ref}, owner=${owner}`)
+          }
         }
       }
     }
@@ -129,7 +132,7 @@ test('desktop-build.yml：洁净版手动构建（哪怕跑在 v* tag 上）不�
   const condition = String(loadWorkflow('desktop-build.yml').jobs.release.if || '')
   const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', 'inputs', `return (${condition})`)
   const run = (inputs) => evaluate(() => true, () => false, { build: { result: 'success' } },
-    { ref: 'refs/tags/v0.98.0' }, (value, prefix) => value.startsWith(prefix), inputs)
+    { ref: 'refs/tags/v0.98.0', repository_owner: 'AI-WorkDeck' }, (value, prefix) => value.startsWith(prefix), inputs)
   assert.equal(run({ build_profile: 'clean' }), false, '洁净版在 tag 上发布会顶掉公开安装包')
   assert.equal(run({ build_profile: 'standard' }), true)
   assert.equal(run({}), true, 'tag push 没有 inputs，照常发布')
@@ -155,8 +158,10 @@ test('desktop-build.yml: sync-mirror runs only on a manual dispatch with mirror_
     for (const tag of ['', 'v0.98.0']) {
       // dev-board#1941: a clean build never reaches the public mirror, same as the release job
       for (const profile of [undefined, 'standard', 'clean']) {
-        assert.equal(Boolean(evaluate({ event_name: event, ref: 'refs/tags/v0.98.0' }, { mirror_sync_tag: tag, build_profile: profile })),
-          event === 'workflow_dispatch' && tag !== '' && profile !== 'clean', `${event} / '${tag}' / ${profile}`)
+        for (const owner of ['AI-WorkDeck', 'some-licensee']) {
+          assert.equal(Boolean(evaluate({ event_name: event, ref: 'refs/tags/v0.98.0', repository_owner: owner }, { mirror_sync_tag: tag, build_profile: profile })),
+            event === 'workflow_dispatch' && tag !== '' && profile !== 'clean' && owner === 'AI-WorkDeck', `${event} / '${tag}' / ${profile} / ${owner}`)
+        }
       }
     }
   }

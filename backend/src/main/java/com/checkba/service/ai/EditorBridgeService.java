@@ -51,9 +51,41 @@ public class EditorBridgeService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private StyleProfileResolver styleProfileResolver;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    /**
+     * The one gate for every editor command a tool sends (dev-board#2801): the open document may be a file the lawyer
+     * keeps from the AI. Commands the app sends for the lawyer run without a tool context and are not stopped.
+     */
+    private String aiBlockedRefusal(Map<String, Object> params) {
+        var context = com.checkba.service.ai.tools.ToolContextHolder.get();
+        if (context == null) return null;
+        String refusal = com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, context.activeFileId());
+        String target = params == null || params.get("fileId") == null ? "" : String.valueOf(params.get("fileId")).trim();
+        if (refusal != null || target.isEmpty()) return refusal;
+        try {
+            return com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, Long.valueOf(target));
+        } catch (NumberFormatException notAnId) {
+            return com.checkba.service.ProjectFileAccessService.noRecordNotice();
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AgentInboxService agentInboxService;
+
     /** 仅测试用：手工 new 的实例挂上解析器。 */
     void setStyleProfileResolver(StyleProfileResolver resolver) {
         this.styleProfileResolver = resolver;
+    }
+
+    /** 仅测试用：手工 new 的实例挂上收件箱服务以取当前轮次的 clientRequestId。 */
+    void setAgentInboxService(AgentInboxService agentInboxService) {
+        this.agentInboxService = agentInboxService;
     }
 
     /**
@@ -628,7 +660,7 @@ public class EditorBridgeService {
             fields.put("fileType", file.getFileType());
             fields.put("wpsFileId", file.getWpsFileId() != null ? file.getWpsFileId() : "");
             fields.put("trackRevisions", true);
-            fields.put("userName", "AI WorkDeck");
+            fields.put("userName", com.checkba.brand.BrandConfig.get().text("ids.documentAiAuthor"));
             // 项目有模板画像时随打开指令带下去（只在非 house-default 时），前端在该文件的编辑器
             // 就绪后追发 set_style_profile——worker 是按文档实例起的，画像必须打在打开后的那个
             // worker 上，不能在这里直接发 editor_command（会落到上一份文档或"编辑器未就绪"）。
@@ -745,6 +777,13 @@ public class EditorBridgeService {
      * 发送 PPT 生成配置请求到前端 (UI Interceptor)
      */
     public void sendPptConfigAction(Map<String, Object> configParams) {
+        sendPptConfigAction(configParams, null);
+    }
+
+    /**
+     * 发送 PPT 生成配置请求到前端 (UI Interceptor)，按需附带一次性官方图片许可（绝不进日志）。
+     */
+    public void sendPptConfigAction(Map<String, Object> configParams, String officialPermit) {
         String conversationId = currentConversationId.get();
         if (conversationId == null) {
             log.warn("No conversation ID set, cannot send ppt config action");
@@ -753,8 +792,15 @@ public class EditorBridgeService {
 
         try {
             // Append action type
-            java.util.Map<String, Object> payloadMap = new java.util.HashMap<>(configParams);
+            java.util.Map<String, Object> payloadMap = new java.util.HashMap<>(configParams != null ? configParams : Map.of());
             payloadMap.put("action", "ppt_config_required");
+            if (officialPermit != null && !officialPermit.isBlank()) {
+                payloadMap.put("officialPermit", officialPermit);
+            }
+            String clientRequestId = resolveClientRequestId(conversationId);
+            if (clientRequestId != null && !clientRequestId.isBlank()) {
+                payloadMap.put("clientRequestId", clientRequestId);
+            }
             
             String payload = objectMapper.writeValueAsString(payloadMap);
             
@@ -764,6 +810,16 @@ public class EditorBridgeService {
         } catch (Exception e) {
             log.error("Failed to send ppt config action", e);
         }
+    }
+
+    private String resolveClientRequestId(String conversationId) {
+        if (conversationId == null || agentInboxService == null) return null;
+        var context = com.checkba.service.ai.tools.ToolContextHolder.get();
+        if (context == null || !conversationId.equals(context.conversationId())) return null;
+        String runId = context.runId();
+        if (runId == null || runId.isBlank()) return null;
+        String clientRequestId = agentInboxService.activeClientRequestId(runId);
+        return (clientRequestId == null || clientRequestId.isBlank()) ? null : clientRequestId;
     }
 
     /**
@@ -869,6 +925,12 @@ public class EditorBridgeService {
         String conversationId = currentConversationId.get();
         if (conversationId == null) {
             return "{\"error\": \"No active conversation. Please ensure a document is open.\"}";
+        }
+
+        String blocked = aiBlockedRefusal(params);
+        if (blocked != null) {
+            recordBridge(action, "ai_blocked", conversationId, System.currentTimeMillis());
+            return errorJson(blocked);
         }
 
         // 本轮重复整段插入直接拦下，一个 worker 命令都不发（dev-board#464）

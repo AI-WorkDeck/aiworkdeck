@@ -5,7 +5,7 @@
   <div class="app-shell" :key="langKey">
     <!-- Office 宿主已按 manifest 的 DisplayName 自绘一条标题，这里不重复品牌名，只放 Logo 图形 -->
     <header class="app-header glass">
-      <img class="brand-logo" :src="logoSrc" alt="AI WorkDeck" />
+      <img class="brand-logo" :src="logoSrc" :alt="brandName()" />
       <!-- 项目归属必须一直可见且可切换（dev-board#148/#173）：只要有项目就渲染下拉，
            单项目也渲染——旧版单项目只给只读名牌，用户以为不能选择项目 -->
       <select
@@ -141,7 +141,7 @@
           <span v-if="consentFailed" class="account-consent-failed" role="alert">{{ t('consentFailed') }}</span>
         </div>
         <!-- 充值走官网账户页（dev-board#198）：云后端不落用户 awdk key，收银台进不了任务窗格 -->
-        <button v-if="siteRecharge" class="menu-item" :title="t('rechargeTitle')" @click="openRecharge">{{ t('recharge') }}</button>
+        <button v-if="siteRecharge" class="menu-item" :title="t(rechargeTitleKey(settings.serverUrl))" @click="openRecharge">{{ t('recharge') }}</button>
         <!-- 关联 git 仓库（dev-board#720）：给不装桌面端的用户一个权威参考源 -->
         <button class="menu-item" @click="showGitLink">{{ t('menuGitLink') }}</button>
         <button class="menu-item danger" @click="logout">{{ t('logout') }}</button>
@@ -225,6 +225,7 @@
         v-else
         :settings="settings"
         :project-id="projectId"
+        :default-project="defaultProject"
         :configured="configured"
         @need-settings="view = 'settings'"
       />
@@ -288,12 +289,13 @@ import {
   getLangPreference,
   getLocaleMeta,
   setLang,
-  LOCALE_REGISTRY,
+  OFFERED_LOCALES,
+  brandName,
   SYSTEM_LANGUAGE_MODE,
 } from './lib/i18n.js'
 import { errorText } from './lib/errorText.js'
 import { displayProjectName } from './lib/projectName.js'
-import { rechargeUrl, openExternal } from './lib/site.js'
+import { rechargeTitleKey, rechargeUrl, openExternal } from './lib/site.js'
 import { isQuotaLow, quotaParts } from './lib/quota.js'
 import { hostFamily, hidePanel, detectHost, readDocumentMeta, documentKey } from './lib/hostBridge.js'
 import { popIn } from './lib/motion.js'
@@ -317,6 +319,8 @@ const projectsError = ref(false)
 /** 该账号其它设备的项目目录（dev-board#250），供下拉渲染远程设备分组 */
 const remoteDevices = ref([])
 const projectId = ref(settings.projectId || '')
+// The workspace the add-in makes for itself (ensure-addin-default), not a matter of the user
+const defaultProject = computed(() => projects.value.find(p => String(p.id) === projectId.value)?.projectType === 'SCRATCH')
 /** 归档绑定映射（dev-board#297）：影子项目 id → {deviceId, projectKey, name, deviceName} */
 const archiveLinks = ref(loadArchiveLinks())
 const archiveHint = ref('')
@@ -467,7 +471,7 @@ const allLangOptions = computed(() => {
     isSystem: true,
     searchTerms: `${followLabel} system auto ${sysEntry.nativeName} ${sysEntry.englishName}`.toLowerCase(),
   }
-  const localeOpts = LOCALE_REGISTRY.map((entry) => ({
+  const localeOpts = OFFERED_LOCALES.map((entry) => ({
     value: entry.code,
     label: entry.nativeName,
     sublabel: entry.englishName !== entry.nativeName ? entry.englishName : '',

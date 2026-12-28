@@ -1106,6 +1106,56 @@ class ExtractionRunServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#2863：走自己 AI 账户的运行不进合计、不算未知，个数在 ownRuns；合计只有官方的")
+    void ownAccountRunsAreLeftOutOfTheTableCost() {
+        String table = table();
+        ExtractionRun mine = paidRun("01OWNACCOUNTRUN0000000000A", table, null);
+        mine.setChannel("own");
+        runs.save(mine);
+        ExtractionRun official = finishedRun("01OWNACCOUNTPLATFORM00000B", table, "USD", null, new BigDecimal("2"));
+        Map<String, Object> total = tableCostOf(official);
+        assertEquals(2.0, ((Number) total.get("cents")).doubleValue(), 1e-6);
+        assertEquals(List.of(1, 0, 1), List.of(total.get("runs"), total.get("unknownRuns"), total.get("ownRuns")));
+
+        String onlyMine = table();
+        ExtractionRun current = paidRun("01OWNACCOUNTONLY000000000C", onlyMine, null);
+        current.setChannel("own");
+        total = tableCostOf(runs.save(current));
+        assertEquals(List.of(0, 0, 1), List.of(total.get("runs"), total.get("unknownRuns"), total.get("ownRuns")));
+    }
+
+    @Test
+    @DisplayName("dev-board#2863：等确认时重启、又从自己的账户换成官方 AI：第一次确认只重新报价，不调模型；再确认才跑")
+    @SuppressWarnings("unchecked")
+    void aChangedPayerIsConfirmedAgain() throws Exception {
+        file(51, "a.docx", filler(300, "代工"));
+        service.confirmThreshold = 2;
+        model.rule = req -> req.answer("x", false, "{}", null, null);
+        com.checkba.service.ai.own.OwnAiRouting own = Mockito.mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        when(own.active()).thenReturn(true);
+        cost.setOwnAi(own);
+        String table = table();
+        String runId = start(table, List.of(51L), List.of(col("x", "yesno", "有没有排他条款？")));
+        Map<String, Object> asked = awaitFinished(runId);
+        assertEquals("awaiting_confirmation", asked.get("status"));
+        assertEquals("own", ((Map<String, Object>) asked.get("cost")).get("channel"));
+        assertNull(((Map<String, Object>) asked.get("estimate")).get("cents"));
+
+        service.shutdown();
+        service = newService(runs, cells, cost);
+        service.confirmThreshold = 2;
+        when(own.active()).thenReturn(false);
+        service.confirm(PLUGIN, PROJECT, USER, runId);
+        Map<String, Object> again = awaitFinished(runId);
+        assertEquals("awaiting_confirmation", again.get("status"), "the first yes was for another payer");
+        assertEquals("byok", ((Map<String, Object>) again.get("cost")).get("channel"));
+        assertEquals(0, model.calls.get());
+        service.confirm(PLUGIN, PROJECT, USER, runId);
+        assertEquals("done", awaitFinished(runId).get("status"));
+        assertTrue(model.calls.get() > 0);
+    }
+
+    @Test
     @DisplayName("查看状态时写结算额不能把刚「继续」的运行写回终态（否则同表能再开第二个运行）")
     void statusDoesNotOverwriteResumedRun() throws Exception {
         file(96, "a.docx", "本合同适用英国法律。\n");
@@ -1775,5 +1825,31 @@ class ExtractionRunServiceTest {
         String answer(String id, boolean found, String value, String quote, String reason) {
             return "{\"answers\":[" + Script.one(id, found, value, found ? quote : null, reason) + "]}";
         }
+    }
+
+    @Test
+    @DisplayName("读完、等确认时设为不给 AI 看：正文不再送模型，引文上下文也不给；文件组里不出现它的名字（dev-board#2801）")
+    void aFileMarkedAfterItWasReadIsNotSent() throws Exception {
+        String text = "第九条 本合同适用新加坡法律。";
+        ProjectFile original = file(90, "青禾示例有限公司合同.docx", text);
+        file(91, "另一份.docx", text);
+        file(92, "第三份.docx", text);
+        model.rule = req -> req.answer("law", true, "{\"text\":\"新加坡法律\"}", "本合同适用新加坡法律。", "第九条");
+        String table = table();
+        service.confirmThreshold = 2;
+        String runId = start(table, List.of(90L, 91L, 92L), List.of(col("law", "text", "适用法律？")));
+        assertEquals("awaiting_confirmation", awaitFinished(runId).get("status"));
+
+        ProjectFile marked = new ProjectFile();
+        org.springframework.beans.BeanUtils.copyProperties(original, marked);
+        marked.setAiBlocked(true);
+        files.put(90L, marked);
+        service.confirm(PLUGIN, PROJECT, USER, runId);
+        awaitFinished(runId);
+
+        assertTrue(model.windowsSeen.stream().anyMatch(w -> w.startsWith("另一份.docx#")), model.windowsSeen.toString());
+        assertTrue(model.windowsSeen.stream().noneMatch(w -> w.contains("青禾")), model.windowsSeen.toString());
+        assertThrows(PluginBridgeException.class, () -> service.passage(PLUGIN, PROJECT,
+                Map.of("tableId", table, "fileId", "90", "quote", "本合同适用新加坡法律。")));
     }
 }

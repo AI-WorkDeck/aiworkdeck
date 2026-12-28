@@ -26,11 +26,11 @@
 
       <!-- Web 版没探到浏览器编辑器（dev-board#1940）：探测分不清「没装」与登录页、维护页、临时 404，所以只说「没找到」、现在只能预览，没装过就去装、装过就刷新再试；不让人对着进度条等 -->
       <view v-if="editorMissing && isOffice" class="preview-no-editor" role="status">
-        <text class="preview-no-editor-title">{{ $t(officeHasPreview ? 'editor.noEditorTitle' : 'editor.noEditorNoPreviewTitle') }}</text>
+        <text class="preview-no-editor-title">{{ $t(officeHasPreview ? (quickstartEditorDegraded ? 'editor.quickstartEditorFailedTitle' : 'editor.noEditorTitle') : 'editor.noEditorNoPreviewTitle') }}</text>
         <text class="preview-no-editor-how">{{ $t('editor.noEditorHow') }}</text>
         <view class="preview-no-editor-links">
           <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openDesktopDownload" @keydown.enter.prevent="openDesktopDownload" @keydown.space.prevent="openDesktopDownload">{{ $t('editor.noEditorDownload') }}</text>
-          <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openEditorGuide" @keydown.enter.prevent="openEditorGuide" @keydown.space.prevent="openEditorGuide">{{ $t('editor.noEditorGuide') }}</text>
+          <text class="preview-no-editor-link" v-if="hasEditorGuide" role="link" tabindex="0" @tap="openEditorGuide" @keydown.enter.prevent="openEditorGuide" @keydown.space.prevent="openEditorGuide">{{ $t('editor.noEditorGuide') }}</text>
         </view>
       </view>
 
@@ -202,6 +202,7 @@
 </template>
 
 <script>
+import { DOWNLOAD_PAGE, IS_DEFAULT_BRAND, SOURCE_URL } from '@/config/brand.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getFileBytesUrl, getArchiveEntries, extractArchive } from '@/services/api.js'
 import { createSlidePreviewCache, fingerprint, renderSlideCards } from '@/composables/slidePreviewCache.js'
@@ -224,6 +225,7 @@ import {
   imageTransform, imageRectBox, rotatedDisplaySize, normalizeRotation,
 } from '@/utils/evidenceLocator.js'
 import { imageWheelZoomFactor, imageEventAnchor } from '@/utils/imageWheelZoom.js'
+import { isQuickstartEditorDegraded } from '@/utils/quickstartNotice.js'
 
 // docx-preview 依赖 Chromium DOM，仅 H5/桌面构建启用；其它平台落 Office 占位分支
 // #ifdef H5
@@ -237,8 +239,9 @@ const IS_H5 = false
 const IMAGE_MIN_SCALE = 0.1
 const IMAGE_MAX_SCALE = 8
 const PDF_VIEWER_ACK_TIMEOUT_MS = 15000
-const DESKTOP_DOWNLOAD_URL = 'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest'
-const EDITOR_GUIDE_URL = 'https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/self-hosting.md'
+const DESKTOP_DOWNLOAD_URL = IS_DEFAULT_BRAND ? `${SOURCE_URL}/releases/latest` : DOWNLOAD_PAGE
+// A brand that names no source repository has no guide to link to.
+const EDITOR_GUIDE_URL = SOURCE_URL ? `${SOURCE_URL}/blob/master/docs/self-hosting.md` : ''
 
 export default {
   name: 'FilePreview',
@@ -279,6 +282,7 @@ export default {
   data() {
     return {
       editorMissing: false,
+      hasEditorGuide: !!EDITOR_GUIDE_URL,
       textContent: '',
       loading: false,
       blobUrl: '',
@@ -359,6 +363,9 @@ export default {
     officeHasPreview() {
       return (this.isWord && this.useDocxPreview && !this.docxRenderFailed) ||
         (this.isPptx && this.usePptxPreview && !this.pptxRenderFailed)
+    },
+    quickstartEditorDegraded() {
+      return isQuickstartEditorDegraded()
     },
     isOffice() {
       if (!this.file || !this.file.fileType) return false

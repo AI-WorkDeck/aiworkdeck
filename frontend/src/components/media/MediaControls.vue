@@ -498,7 +498,7 @@ export default {
   --mp-buffered: rgba(255, 255, 255, 0.45);
   --mp-fill: var(--awd-mint);
   --mp-knob: #FFFFFF;
-  --mp-mark: #D7C5A1;
+  --mp-mark: var(--awd-gold);
   --mp-pop-bg: rgba(28, 26, 22, 0.96);
   --mp-pop-fg: rgba(255, 255, 255, 0.92);
   /* 竹月青实底上压深墨字：白字只有 2.6:1，看不清「字幕已开」 */

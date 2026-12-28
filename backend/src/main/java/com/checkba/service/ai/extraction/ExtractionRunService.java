@@ -18,6 +18,7 @@ import com.checkba.repository.ExtractionRunRepository;
 import com.checkba.repository.ExtractionRunUsageRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiChannel;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -490,7 +491,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             String stamp = reader.stamp(pf);
             String unreadKey = stamp == null ? null : fid + "@" + stamp;
             if (unreadKey != null && estimateUnread.containsKey(unreadKey)) return null;
-            DocumentReadService.RunText t = textCache.get(fid, stamp);
+            DocumentReadService.RunText t = cached(pf, stamp);
             if (t == null) {
                 t = reader.readForEstimate(pf, maxFileChars);
                 if (!t.failed()) textCache.put(fid, stamp, t);
@@ -587,7 +588,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             Map<String, Object> ai = aiStatus(userId);
             if (!Boolean.TRUE.equals(ai.get("ready"))) {
                 throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
-                        ? LangText.of("请先登录 AI WorkDeck 账户", "Sign in to your AI WorkDeck account first")
+                        ? LangText.branded("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
                         : "no_balance".equals(ai.get("reason"))
                         ? LangText.of("账户余额不足", "Your account balance is used up")
                         : LangText.of("AI 暂不可用", "AI is not available right now"));
@@ -1108,7 +1109,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             String st = reader.stamp(member);
             if (stamps.length() > 0) stamps.append(',');
             stamps.append(member.getId()).append('@').append(st == null ? "" : st);
-            DocumentReadService.RunText mt = st == null ? null : textCache.get(member.getId(), st);
+            DocumentReadService.RunText mt = st == null ? null : cached(member, st);
             if (mt == null) {
                 mt = readAsPayer(ctx, member);
                 if (!mt.failed() && st != null) textCache.put(member.getId(), st, mt);
@@ -1303,6 +1304,22 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         return Windowing.split(text, rawChars, Math.min(OVERLAP_CHARS, rawChars / 4));
     }
 
+    /** The cache key is time and size, which the mark does not change. */
+    private DocumentReadService.RunText cached(ProjectFile file, String stamp) {
+        return ProjectFileAccessService.canAiRead(file) ? textCache.get(file.getId(), stamp) : null;
+    }
+
+    /** A run can wait for confirmation or be paused after it read the text; a file marked meanwhile is read again, and refused. */
+    private boolean markedSinceRead(FileWork fw) {
+        boolean marked = false;
+        for (ProjectFile f : fw.isGroup() ? fw.groupFiles : List.of(fw.file)) {
+            if (projectFiles.findById(f.getId()).filter(now -> !ProjectFileAccessService.canAiRead(now)).isEmpty()) continue;
+            f.setAiBlocked(true);
+            marked = true;
+        }
+        return marked;
+    }
+
     private void processFile(RunCtx ctx, FileWork fw) throws Exception {
         if (ctx.cancelled || ctx.fatal != null) return;
         if (fw.cols.isEmpty()) {
@@ -1315,8 +1332,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         DocumentReadService.RunText t = fw.text;
         List<QuoteVerifier.FileSpan> localSpans = fw.groupSpans;
+        if (markedSinceRead(fw)) {
+            t = null;
+            localSpans = null;
+        }
         if (t == null || (fw.isGroup() && localSpans == null)) {
-            if (!fw.isGroup()) t = textCache.get(fw.row.getFileId(), fw.row.getFileStamp());
+            if (!fw.isGroup()) t = cached(fw.file, fw.row.getFileStamp());
             if (t == null || (fw.isGroup() && localSpans == null)) {
                 ReadRowOutcome outcome = readRowText(ctx, fw);
                 t = outcome.text();
@@ -1347,7 +1368,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         List<ExtractionPrompts.Window> wins = windows(ctx, text);
         String name = fw.file.getName();
         long total = t.charsTotal();
-        List<String> groupNames = fw.isGroup() ? fw.groupFiles.stream().map(ProjectFile::getName).toList() : List.of();
+        List<String> groupNames = fw.isGroup() ? fw.groupFiles.stream()
+                .map(f -> ProjectFileAccessService.canAiRead(f) ? f.getName() : ProjectFileAccessService.aiBlockedName()).toList() : List.of();
         String locType = DocumentReadService.isPdf(fw.file) ? "pdf" : "docx";
 
         // 条件依赖列：若存在依赖列，先加载该行已有单元格（及律师修改覆盖），再按拓扑波次逐波运行
@@ -1768,7 +1790,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     static boolean fatal(String msg) {
         String m = msg == null ? "" : msg.toLowerCase();
         return m.contains("insufficient") || FATAL_CODE.matcher(m).find()
-                || m.contains("余额不足") || m.contains("not connected") || m.contains("未连接");
+                || m.contains("余额不足") || com.checkba.service.account.TopUp.isUsedUp(m) || m.contains("not connected") || m.contains("未连接");
     }
 
     private boolean pluginActive(String pluginId) {
@@ -2038,7 +2060,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (ctx == null) {
                 r = runs.findById(runId).orElse(r);
                 if (!ExtractionRun.AWAITING_CONFIRMATION.equals(r.getStatus())) throw invalidState();
+                boolean payerChanged = ownChanged(r, costService.rate());
                 ctx = rebuild(r, userId);
+                if (payerChanged) {
+                    // 确认的是另一家收费时的说法：按现在的账户重新预估，再请他确认一次
+                    live.put(runId, ctx);
+                    beginReading(ctx);
+                    return;
+                }
             }
             synchronized (ctx) {
                 if (!ExtractionRun.AWAITING_CONFIRMATION.equals(ctx.run.getStatus())) throw invalidState();
@@ -2164,6 +2193,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
     }
 
+    private static boolean ownChanged(ExtractionRun r, ExtractionCostService.Rate now) {
+        return ExtractionCostService.OWN.equals(r.getChannel()) != ExtractionCostService.isOwn(now);
+    }
+
     private RunCtx rebuild(ExtractionRun r, Long userId) {
         List<ExtractionColumn> cols = new ArrayList<>();
         Map<String, String> savedPlaybookHashes = new HashMap<>();
@@ -2181,6 +2214,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         RunCtx ctx = new RunCtx(r, cols);
         ctx.rate = costService.rate();
+        // 自己的 AI 账户与官方 AI 之间换过：换到官方就不能再说「费用由你的账户收」，还没发出调用的也按现在的说（dev-board#2863）
+        if (ownChanged(r, ctx.rate) && (r.getCalls() == 0 || ExtractionCostService.OWN.equals(r.getChannel()))) {
+            r.setChannel(ctx.rate.channel());
+            r.setCurrency(ctx.rate.currency());
+            r.setEstimateCents(null);
+            r.setSettledCents(null);
+        }
         ctx.model = modelFor(userId);
         r.setModelId(chatModelFactory.modelIdOf(ctx.model));
         ctx.playbooksByCol.putAll(loadPlaybooks(r.getProjectId(), userId, cols, r.getLanguage()));
@@ -2457,6 +2497,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
      * 这张表所有运行合计花了多少（同一币种；每次运行按已结算金额，没结算的按预估）。只重读了一份扫描件这类
      * 没有调用 AI 的运行花费是 0，界面用这个合计就不会把表的花费显示成 0（film #5 / #11）。
      * 有过调用、结算与预估却都未知的运行不当 0：计入 unknownRuns，cents 为 null（dev-board#2837）。
+     * 走用户自己 AI 账户的运行不计入 runs 与合计，个数在 ownRuns。
      */
     private Map<String, Object> tableCost(ExtractionRun current, BigDecimal currentSettled, String currency) {
         BigDecimal sum = BigDecimal.ZERO;
@@ -2464,10 +2505,16 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         int counted = 0;
         int excluded = 0;
         int unknown = 0;
+        int own = 0;
         ExtractionCostService.Rate now = null;
         for (ExtractionRun r : runs.findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(current.getPluginId(),
                 current.getProjectId(), current.getTableRef())) {
             boolean isCurrent = r.getId().equals(current.getId());
+            if (ExtractionCostService.OWN.equals((isCurrent ? current : r).getChannel())) {
+                // 走用户自己的 AI 账户：费用不由我们收，不进合计，也不算「不知道」（dev-board#2863）
+                own++;
+                continue;
+            }
             String cur = r.getCurrency() == null ? "USD" : r.getCurrency();
             if (!cur.equals(currency)) {
                 // 别的币种不能相加：不计入合计，但报出来，界面不能把合计说成整张表的花费
@@ -2503,6 +2550,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("cents", unknown > 0 ? null : cents(sum));
         m.put("unknownRuns", unknown);
+        m.put("ownRuns", own);
         m.put("settled", allSettled);
         m.put("currency", currency);
         m.put("runs", counted);
@@ -2659,6 +2707,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             throw PluginBridgeException.notFound(LangText.of("文件不存在", "File not found"));
         }
         String stamp = reader.stamp(pf);
+        if (!ProjectFileAccessService.canAiRead(pf)) throw PluginBridgeException.notFound(ProjectFileAccessService.aiBlockedNotice());
         DocumentReadService.RunText t = textCache.get(fileId, stamp);
         if (t == null) {
             t = reader.readForRun(pf, maxFileChars);
@@ -2740,7 +2789,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, Object> ai = aiStatus(userId);
         if (!Boolean.TRUE.equals(ai.get("ready"))) {
             throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
-                    ? LangText.of("请先登录 AI WorkDeck 账户", "Sign in to your AI WorkDeck account first")
+                    ? LangText.branded("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
                     : "no_balance".equals(ai.get("reason"))
                     ? LangText.of("账户余额不足", "Your account balance is used up")
                     : LangText.of("AI 暂不可用", "AI is not available right now"));
@@ -2809,7 +2858,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
 
     // ================================================================== ai.status
 
-    /** ai.status：{ready, reason?: sign_in | no_balance | unavailable, channel: platform | byok}。不花钱，不弹窗。 */
+    /** ai.status：{ready, reason?: sign_in | no_balance | unavailable, channel: platform | byok | own}。不花钱，不弹窗。 */
     public Map<String, Object> aiStatus(Long userId) {
         Map<String, Object> out = new LinkedHashMap<>();
         AiModelProperties.Provider provider;
@@ -2831,12 +2880,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (balanceUsedUp()) {
                 out.put("ready", false);
                 out.put("reason", "no_balance");
+                // The panel then names the operator instead of asking for a top-up
+                if (!com.checkba.service.account.TopUp.offered()) out.put("topUp", false);
                 return out;
             }
             out.put("ready", true);
             return out;
         }
-        out.put("channel", "byok");
+        out.put("channel", provider == AiModelProperties.Provider.OWN_ACCOUNT ? ExtractionCostService.OWN : "byok");
         out.put("ready", true);
         return out;
     }

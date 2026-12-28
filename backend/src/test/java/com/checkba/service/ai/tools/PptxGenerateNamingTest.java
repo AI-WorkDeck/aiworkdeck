@@ -68,7 +68,6 @@ class PptxGenerateNamingTest {
     @MockBean com.checkba.service.ai.ProjectRagService rag;
     @MockBean com.checkba.version.WorkSessionService sessions;
     @MockBean com.checkba.service.UserService userService;
-    @MockBean com.checkba.service.quota.StageQuotaService stage;
     @MockBean com.checkba.service.telemetry.TelemetryService telemetry;
     @MockBean com.checkba.service.evidence.EvidenceLinkService evidence;
     @MockBean com.checkba.service.mobile.CloudStorageQuotaService quota;
@@ -407,7 +406,8 @@ class PptxGenerateNamingTest {
         }
         var scanner = mock(com.checkba.service.ai.ProjectRagService.class, CALLS_REAL_METHODS);
         List<dev.langchain4j.data.document.Document> scanned = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
-                scanner, "scanDirectory", root, new dev.langchain4j.data.document.parser.TextDocumentParser(), "");
+                scanner, "scanDirectory", root, new dev.langchain4j.data.document.parser.TextDocumentParser(), "",
+                (java.util.function.Predicate<java.nio.file.Path>) path -> false);
         assertTrue(scanned.stream().anyMatch(d -> d.text().equals("text")));
         assertTrue(scanned.stream().noneMatch(d -> d.text().equals("half written")));
     }

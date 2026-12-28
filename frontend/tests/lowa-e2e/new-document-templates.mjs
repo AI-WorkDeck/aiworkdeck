@@ -87,13 +87,14 @@ try {
       }
       await ok('slide_delete_page', { slideNumber: added.slideNumber })
       // dev-board#2302: 「+新建幻灯片」 after the title slide (the toolbar sends position + layout 1) gets the
-      // "Title and Content" master: title above the body, no overlap, title at the template's 44 pt.
+      // Title and Content layout on the original master (r17 preserves layout ownership):
+      // title above the body, no overlap, title at the template's 44 pt.
       const fresh = await ok('slide_add_page', { position: 1, layout: 1 })
       const fp = await ok('slide_get_page', { slideNumber: fresh.slideNumber })
       const ft = (fp.shapes || []).find((s) => s.kind === 'title'), fb = (fp.shapes || []).find((s) => s.kind === 'placeholder')
-      check(c.file + ': 新建幻灯片用「标题和内容」母版，标题在正文上方、不重叠',
-        fp.masterName === 'Title and Content' && !!ft && !!fb && ft.top + ft.height <= fb.top + 1,
-        JSON.stringify({ master: fp.masterName, title: ft && [ft.top, ft.height], body: fb && [fb.top, fb.height] }))
+      check(c.file + ': 新建幻灯片用「标题和内容」版式并保留母版，标题在正文上方、不重叠',
+        fp.layout === 1 && fp.masterName === slide.masterName && !!ft && !!fb && ft.top + ft.height <= fb.top + 1,
+        JSON.stringify({ layout: fp.layout, master: fp.masterName, title: ft && [ft.top, ft.height], body: fb && [fb.top, fb.height] }))
       check(c.file + ': 新建幻灯片的标题是模板字号（44 pt）', !!ft && ft.format && Math.round(ft.format.fontSize || ft.format.size || 0) === 44,
         JSON.stringify(ft && ft.format))
       await ok('undo', {})

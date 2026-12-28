@@ -24,7 +24,7 @@
 // 概览左栏的「动态」：版本时间线、后台 AI 任务、已完成的任务，按时间倒序合成一条，最多 5 行。
 // 一条都没有（含客户身份、没开版本记录）整组不渲染，不放引导。
 //
-// 不标注 AI/人：版本作者名里的 "AI WorkDeck" 有两个语义相反的来源，拿它区分只会误导。
+// 不标注 AI/人：版本作者名里的产品名有两个语义相反的来源，拿它区分只会误导。
 //
 // 标题原样渲染，能容纳时间线的 6 种文案形状（含带空格的「8 月 8 日下午的工作」）。
 import { versionTitle, formatActivityTime, runStatusLabel, runStatusDotClass } from '@/utils/projectHomeFormat.js'

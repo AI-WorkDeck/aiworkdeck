@@ -69,7 +69,7 @@ export default {
     "pagesTitle": "版面检查：选择页码",
     "pagesHint": "连续页码，例如 1-6，每次最多6页",
     "badPages": "请输入连续的1–6页，例如 2-4。",
-    "consent": "将把当前文档第 {startPage}–{endPage} 页渲染为图片，交给默认模型或辅助模型检查。可能需要约一分钟并使用模型额度，不改原文。实际页数不足时只检查已有页面。是否继续？",
+    "consent": "将把当前文档第 {startPage}–{endPage} 页渲染为图片，交给默认模型或辅助模型检查。可能需要约一分钟，按 AI 用量扣费，不改原文。实际页数不足时只检查已有页面。是否继续？",
     "start": "开始版面检查",
     "cancel": "暂不检查",
     "busy": "正在检查版面…",
@@ -461,7 +461,7 @@ export default {
     autocompleteOff: '自动补全已关闭',
     autocompleteDisable: '关闭自动补全',
     autocompleteEnable: '开启自动补全',
-    autocompleteHint: '当前默认模型生成建议，相关上下文由 {reviewers} 核对，各次调用均使用 AI 额度；关闭后仍可手动补全，收起浮球不会关闭自动补全。',
+    autocompleteHint: '当前默认模型生成建议，相关上下文由 {reviewers} 核对，各次调用均按 AI 用量扣费；关闭后仍可手动补全，收起浮球不会关闭自动补全。',
     preferenceFailed: '设置未能保存，仍保持原状态，请重试。',
     aiEnable: '开启 AI 审校',
     aiDisable: '关闭 AI 审校',
@@ -491,7 +491,7 @@ export default {
       DEEP_UPSTREAM: '原因：模型服务暂时故障。',
       DEEP_NETWORK: '原因：本机连不上模型服务，请检查网络或代理。',
       DEEP_RATE_LIMITED: '原因：模型服务限流，请等一分钟再试。',
-      DEEP_QUOTA: '原因：账户额度不足，请先充值或分配额度。',
+      DEEP_QUOTA: '原因：账户余额不足，请先充值。',
       DEEP_TOO_LONG: '原因：这一段正文超出模型上下文，请分段后再审校。',
       DEEP_MODEL_UNAVAILABLE: '原因：当前辅助模型不可用，请到设置页更换。',
       DEEP_REGION: '原因：当前网络环境被服务商按地域拒绝，请更换模型或网络。',
@@ -559,7 +559,7 @@ export default {
     scrollToolsRight: '向右查看更多工具',
     semanticWriting: '有据续写（结合项目材料生成建议，点“采用”才写入正文）',
     semanticWritingShort: '有据续写',
-    autocomplete: '自动补全设置（语义建议使用 AI 额度；Alt+/ 手动词库仅本地）',
+    autocomplete: '自动补全设置（语义建议按 AI 用量扣费；Alt+/ 手动词库仅本地）',
     autocompleteShort: '自动补全',
     zoom: '显示比例',
     insert: '插入',
@@ -967,9 +967,9 @@ export default {
     open: '打开 AI 审校清单', count: '{n} 条提示',
     menu: 'AI 审校设置', aiOn: '关闭 AI 审校', aiOff: '开启 AI 审校', runNow: '立即 AI 审校', collapse: '收起到边缘', expand: '展开 AI 审校浮球',
     autocompleteOn: '自动补全已开启', autocompleteOff: '自动补全已关闭', autocompleteDisable: '关闭自动补全', autocompleteEnable: '开启自动补全',
-    preferenceFailed: '设置未能保存，仍保持原状态，请重试。', autocompleteHint: 'AI 根据上下文建议，会使用 AI 额度；关闭后仍可手动补全。',
+    preferenceFailed: '设置未能保存，仍保持原状态，请重试。', autocompleteHint: 'AI 根据上下文建议，按 AI 用量扣费；关闭后仍可手动补全。',
     aiBusy: 'AI 审校中', aiOffState: 'AI 审校已关闭（规则检查照常）',
-    blocked: { DEEP_QUOTA: 'AI 审校已暂停：账户额度不足', DEEP_RATE_LIMITED: 'AI 审校已暂停：模型服务限流', DEEP_MODEL_UNAVAILABLE: 'AI 审校已暂停：当前辅助模型不可用', DEEP_REGION: 'AI 审校已暂停：服务商按地域拒绝', DEEP_SIGNED_OUT: 'AI 审校已暂停：尚未登录' },
+    blocked: { DEEP_QUOTA: 'AI 审校已暂停：账户余额不足', DEEP_RATE_LIMITED: 'AI 审校已暂停：模型服务限流', DEEP_MODEL_UNAVAILABLE: 'AI 审校已暂停：当前辅助模型不可用', DEEP_REGION: 'AI 审校已暂停：服务商按地域拒绝', DEEP_SIGNED_OUT: 'AI 审校已暂停：尚未登录' },
   },
   reviewBalloons: {
     title: '批注与修订',
@@ -1079,7 +1079,7 @@ export default {
     disable: '关闭自动补全',
     preferenceFailed: '设置未能保存，仍保持原状态，请重试。',
     semantic: '建议续写',
-    policy: '停笔后结合前后文判断，有把握且有帮助才提示。自动补全由当前默认模型生成，并将相关上下文交给 {reviewers} 核对，会消耗 AI 额度，可随时从审校设置重新开启；Alt+/ 仅手动查看词库。',
+    policy: '停笔后结合前后文判断，有把握且有帮助才提示。自动补全由当前默认模型生成，并将相关上下文交给 {reviewers} 核对，按 AI 用量扣费，可随时从审校设置重新开启；Alt+/ 仅手动查看词库。',
     learning: '学习我输入的常用内容',
     hints: '相关资料提示',
     manage: '已学词库',
@@ -1205,5 +1205,5 @@ export default {
       "other": "其他内容"
     }
   },
-
+  quickstartEditorFailedTitle: "编辑器没装上，现在只能预览",
 }

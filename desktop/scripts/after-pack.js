@@ -134,16 +134,15 @@ async function buildCdsForPackage(context, resourcesDir, build = require('./back
 }
 
 /**
- * Clean Enterprise Build (dev-board#1941): what the clean profile leaves out
- * (legal/licence-policy.json profiles.clean.excludePlugins) is removed before signing, both
- * the bundled plugin (official-plugins/<id>) and the skill of the same id (skills/<id>).
- * The profile comes from -c.extraMetadata.awdBuildProfile, the same flag the app reads at
- * runtime. Standard builds are untouched.
+ * The plugins this edition leaves out are removed before signing, both the bundled plugin (official-plugins/<id>)
+ * and the skill of the same id (skills/<id>): the brand's features.excludePlugins, and for the clean profile
+ * (dev-board#1941) legal/licence-policy.json profiles.clean.excludePlugins. Both are read from the packaged
+ * brand.json, the file the app itself reads.
  */
-function pruneExcludedPlugins(context, resourcesDir,
-        excluded = require('../../legal/licence-policy.json').profiles.clean.excludePlugins) {
-    const profile = String(context.packager?.config?.extraMetadata?.awdBuildProfile || 'standard').trim().toLowerCase();
-    if (profile !== 'clean') return [];
+function pruneExcludedPlugins(resourcesDir, cleanPlugins = require('../../legal/licence-policy.json').profiles.clean.excludePlugins) {
+    const { features } = JSON.parse(fs.readFileSync(path.join(resourcesDir, 'brand.json'), 'utf8'));
+    const excluded = [...new Set([...(features.buildProfile === 'clean' ? cleanPlugins : []), ...(features.excludePlugins || [])])];
+    if (!excluded.length) return [];
     const removed = [];
     for (const folder of ['official-plugins', 'skills']) {
         const root = path.join(resourcesDir, folder);
@@ -153,23 +152,28 @@ function pruneExcludedPlugins(context, resourcesDir,
             if (!fs.existsSync(dir)) continue;
             fs.rmSync(dir, { recursive: true, force: true });
             removed.push(`${folder}/${id}`);
-            if (fs.existsSync(dir)) throw new Error(`clean build still bundles ${folder}/${id}`);
+            if (fs.existsSync(dir)) throw new Error(`build still bundles ${folder}/${id}`);
         }
     }
-    console.log(`  • clean profile: removed ${removed.join(', ') || '(nothing present)'}`);
+    console.log(`  • removed ${removed.join(', ') || '(nothing present)'}`);
     return removed;
 }
 
 /** electron-builder afterPack 钩子。 */
 module.exports = async (context) => {
+    const frontendResources = context.electronPlatformName === 'darwin'
+        ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
+        : path.join(context.appOutDir, 'resources');
+    require('../../frontend/scripts/check-vue-shared.cjs').checkVueSharedDist(
+        path.join(frontendResources, 'frontend', 'dist', 'build', 'h5'));
     if (context.electronPlatformName !== 'darwin') {
-        pruneExcludedPlugins(context, path.join(context.appOutDir, 'resources'));
+        pruneExcludedPlugins(path.join(context.appOutDir, 'resources'));
         await buildCdsForPackage(context, path.join(context.appOutDir, 'resources'));
         return;
     }
 
     const appDir = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
-    pruneExcludedPlugins(context, path.join(appDir, 'Contents', 'Resources'));
+    pruneExcludedPlugins(path.join(appDir, 'Contents', 'Resources'));
     const writable = makeJreLegalFilesOwnerWritable(path.join(appDir, 'Contents/Resources/jre/legal'));
     console.log(`  • prepare JRE legal permissions  ownerWritable=${writable}`);
     const resourcesDir = path.join(

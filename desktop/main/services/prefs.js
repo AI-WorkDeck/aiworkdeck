@@ -4,11 +4,11 @@ const fs = require('fs')
 const path = require('path')
 
 /**
- * 本机偏好的极简 KV（~/.aiworkdeck/prefs.json）。
+ * 本机偏好的极简 KV（<数据目录>/prefs.json）。
  *
  * 为什么不是 localStorage：这里存的是「这台机器上这次安装是否已经提示过可选组件」，
  * 语义上属于安装，不属于浏览器会话——localStorage 被清一次用户就会被重新打扰一遍，
- * 而 ~/.aiworkdeck 在 DMG 覆盖安装与大版本升级时不被触碰（规范 §4.1），重装才重置。
+ * 而 <数据目录> 在 DMG 覆盖安装与大版本升级时不被触碰（规范 §4.1），重装才重置。
  *
  * 为什么不引 electron-store：只有一个键，不值得多一个依赖与一套 schema 迁移。
  */

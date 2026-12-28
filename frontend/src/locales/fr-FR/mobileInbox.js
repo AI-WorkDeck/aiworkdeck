@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Les éléments acceptés ne peuvent plus être modifiés.",
   "offline": {
     "offlineTitle": "L’application de bureau est hors ligne",
-    "offlineBody": "Les consignes permanentes s’exécutent sur AI WorkDeck bureau. Ouvrez-le sur votre ordinateur puis revérifiez ici.",
+    "offlineBody": "Les consignes permanentes s’exécutent sur [[brand]] bureau. Ouvrez-le sur votre ordinateur puis revérifiez ici.",
     "noDesktopTitle": "Aucun ordinateur connecté",
-    "noDesktopBody": "Connectez-vous avec ce compte sur AI WorkDeck bureau et créez une consigne permanente.",
+    "noDesktopBody": "Connectez-vous avec ce compte sur [[brand]] bureau et créez une consigne permanente.",
     "timeoutTitle": "Ordinateur injoignable",
     "timeoutBody": "Votre application de bureau n’a pas répondu à temps. Vérifiez sa connexion puis réessayez.",
     "lastSeen": "Dernière connexion : {time}"

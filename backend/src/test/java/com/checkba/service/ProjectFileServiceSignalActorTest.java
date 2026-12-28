@@ -50,7 +50,6 @@ class ProjectFileServiceSignalActorTest {
     @Mock private com.checkba.storage.StorageServiceFactory storageServiceFactory;
     @Mock private WorkSessionService workSessionService;
     @Mock private UserService userService;
-    @Mock private com.checkba.service.quota.StageQuotaService stageQuotaService;
     @Mock private com.checkba.service.telemetry.TelemetryService telemetryService;
     @Mock private com.checkba.service.evidence.EvidenceLinkService evidenceLinkService;
     @Mock private ProjectRepository projectRepository;
@@ -60,7 +59,7 @@ class ProjectFileServiceSignalActorTest {
     @BeforeEach
     void setUp() {
         service = new ProjectFileService(projectFileRepository, projectRagService, storageServiceFactory,
-                workSessionService, userService, stageQuotaService, telemetryService, evidenceLinkService);
+                workSessionService, userService, telemetryService, evidenceLinkService);
         ReflectionTestUtils.setField(service, "projectRepository", projectRepository);
 
         ProjectFile f = new ProjectFile();

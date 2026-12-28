@@ -488,7 +488,7 @@ public class DdExportService {
     /** 用既有的 DocumentTextService（docx→Tika）取正文，抽取失败不让整个导出失败，只是缺口清单少了占位符那一半。 */
     private String extractReportText(ProjectFile f) {
         try {
-            return documentTextService.extractText(f);
+            return ProjectFileAccessService.canAiRead(f) ? documentTextService.extractText(f) : documentTextService.extractTextForUser(f);
         } catch (Exception e) {
             log.warn("dd-export: 抽取报告正文失败 fileId={}", f.getId(), e);
             return "";

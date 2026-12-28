@@ -13,7 +13,7 @@
   let uiLocale = 'en-US' // dates follow the host UI language, not Electron's default locale
 
   function t(key, vars) {
-    let s = dict[key] || (window.ELP_L10N['en-US'] || {})[key] || key
+    let s = (window.awd?.brandText || String)(dict[key] || (window.ELP_L10N['en-US'] || {})[key] || key)
     for (const k in vars || {}) s = s.split('{' + k + '}').join(vars[k])
     return s
   }

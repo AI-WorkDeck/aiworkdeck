@@ -16,7 +16,7 @@ import time
 import requests
 from io import BytesIO
 from typing import Optional, List
-from openai import OpenAI
+from openai import DefaultHttpxClient, OpenAI
 from PIL import Image
 from .base import ImageProvider
 from . import image_policy
@@ -40,7 +40,8 @@ class OpenAIImageProvider(ImageProvider):
     supports_reference_fallback = True  # [checkba] generate_image takes reference_required
 
     def __init__(self, api_key: str, api_base: str = None, model: str = "gemini-3-pro-image-preview",
-                 provider_routing: dict = None, modalities: list = None):
+                 provider_routing: dict = None, openrouter: bool = False, modalities: list = None,
+                 no_redirects: bool = False):
         """
         Initialize OpenAI image provider
         
@@ -48,15 +49,19 @@ class OpenAIImageProvider(ImageProvider):
             api_key: API key
             api_base: API base URL (e.g., https://aihubmix.com/v1)
             model: Model name to use
+            no_redirects: [checkba] refuse redirects (the user's own account); default = SDK behaviour
         """
         self.client = OpenAI(
             api_key=api_key,
             base_url=api_base,
             timeout=get_config().OPENAI_TIMEOUT,  # set timeout from config
-            max_retries=0  # Never automatically repeat a potentially billed image request.
+            max_retries=0,  # Never automatically repeat a potentially billed image request.
+            **({'http_client': DefaultHttpxClient(follow_redirects=False)} if no_redirects else {})
         )
         self.api_base = api_base or ""
         self.is_platform = api_key.startswith("awdai_")
+        # [checkba] The main backend says so for a relay in front of OpenRouter; its address depends on the brand.
+        self.openrouter = openrouter
         # [checkba] OpenRouter provider routing from the main backend; None = request unchanged.
         self.provider_routing = provider_routing
         # [checkba] zero-retention substitution and output modalities: see image_policy
@@ -102,10 +107,7 @@ class OpenAIImageProvider(ImageProvider):
         # OpenRouter uses image_config, not the legacy proxy generationConfig.
         from urllib.parse import urlparse
         endpoint = urlparse(self.api_base)
-        if self.is_platform or endpoint.hostname == "openrouter.ai" or (
-            endpoint.hostname == "addin.workdeck.ai"
-            and endpoint.path.rstrip('/') == "/openrouter-relay/api/v1"
-        ):
+        if self.is_platform or self.openrouter or endpoint.hostname == "openrouter.ai":
             return {"image_config": {"aspect_ratio": aspect_ratio, "image_size": resolution_upper}}
 
         
@@ -228,10 +230,7 @@ class OpenAIImageProvider(ImageProvider):
             message = field(field(response, 'choices')[0], 'message')
             from urllib.parse import urlparse
             endpoint = urlparse(self.api_base)
-            is_openrouter = self.is_platform or endpoint.hostname == "openrouter.ai" or (
-                endpoint.hostname == "addin.workdeck.ai"
-                and endpoint.path.rstrip('/') == "/openrouter-relay/api/v1"
-            )
+            is_openrouter = self.is_platform or self.openrouter or endpoint.hostname == "openrouter.ai"
             # OpenRouter returns generated images separately from textual content.
             # Only inline data is accepted; model-provided URLs must not trigger requests.
             for part in field(message, 'images', []) or []:

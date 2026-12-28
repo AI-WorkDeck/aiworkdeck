@@ -19,13 +19,13 @@ function run({ drained, saveSnapshotId = 7, modified = true }) {
     storeToURL: () => { st.modified = true },
   }
   const env = {
-    drainNativeKeys: () => drained, impressSaveStart: () => null, impressSaveDone() {},
+    officeModelFeatures: () => null, drainNativeKeys: () => drained, impressSaveStart: () => null, impressSaveDone() {},
     xModel, editReceipt: () => ({ editSession: 's', editGen: 1 }), p: { saveSnapshotId },
     post: (m, d) => st.posts.push(m), ext: 'pptx', isWriterDoc: () => false, layoutHidesChanges: () => false,
     withoutAiAnchors: f => f(), repairMoveRangeBookmarks() {}, props: [], withInlineMarkupForExport: f => f(),
     lastEditedExpectation: () => null, total: 3, chunks: [new Uint8Array([1, 2, 3])], log() {}, name: 'x.pptx', filter: '',
   }
-  const fn = new Function(...Object.keys(env), 'let exportInFlight = false, saveSeq = 0;\n' + block + '\nreturn done(u8);')
+  const fn = new Function(...Object.keys(env), 'let exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {};\n' + block + '\nreturn done(u8);')
   return { res: fn(...Object.values(env)), st }
 }
 

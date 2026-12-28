@@ -19,14 +19,14 @@ const CALC = () => ({ kind: 'calc', sheet: 0, cell: 'A1', text: 'typed' })
 function run({ ext, drained = true, expectation }) {
   const xModel = { isModified: () => true, setModified() {}, storeToURL() {} }
   const env = {
-    drainNativeKeys: () => drained, impressSaveStart: () => null, impressSaveDone() {},
+    officeModelFeatures: () => null, drainNativeKeys: () => drained, impressSaveStart: () => null, impressSaveDone() {},
     xModel, editReceipt: () => ({ editSession: 's', editGen: 1 }), p: { saveSnapshotId: 7 },
     post() {}, ext, isWriterDoc: () => ext === 'doc' || ext === 'docx', layoutHidesChanges: () => false,
     withoutAiAnchors: f => f(), repairMoveRangeBookmarks() {}, props: [], withInlineMarkupForExport: f => f(),
     lastEditedExpectation: () => (typeof expectation === 'function' ? expectation() : expectation),
     total: 3, chunks: [new Uint8Array([1, 2, 3])], log() {}, name: 'x.' + ext, filter: '',
   }
-  const fn = new Function(...Object.keys(env), extsDecl + '\nlet exportInFlight = false, saveSeq = 0;\n' + block + '\nreturn done(u8);')
+  const fn = new Function(...Object.keys(env), extsDecl + '\nlet exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {};\n' + block + '\nreturn done(u8);')
   return fn(...Object.values(env))
 }
 

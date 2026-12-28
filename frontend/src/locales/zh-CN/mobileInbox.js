@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "已接受的条目不能再修改状态。",
   "offline": {
     "offlineTitle": "桌面端当前未在线",
-    "offlineBody": "交办在电脑上的 AI WorkDeck 运行。打开桌面端后，在这里点重新检查即可查看并处理。",
+    "offlineBody": "交办在电脑上的 [[brand]] 运行。打开桌面端后，在这里点重新检查即可查看并处理。",
     "noDesktopTitle": "尚未连接桌面端",
-    "noDesktopBody": "在电脑上登录同一 AI WorkDeck 账号并设置交办后，运行结果会在这里出现。",
+    "noDesktopBody": "在电脑上登录同一 [[brand]] 账号并设置交办后，运行结果会在这里出现。",
     "timeoutTitle": "暂时连不上桌面端",
     "timeoutBody": "桌面端这次没有及时回应。请确认电脑网络正常后重试。",
     "lastSeen": "上次在线：{time}"

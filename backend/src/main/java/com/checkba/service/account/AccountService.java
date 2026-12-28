@@ -3,6 +3,7 @@
 
 package com.checkba.service.account;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -27,7 +28,7 @@ import java.util.UUID;
  * 桌面端永远不需要登录（Spec §1）：与账户的唯一连接方式是在设置页粘贴一枚
  * 官网账户页生成的 {@code awdk_} Key。连接后可以用平台 AI 通道、同步已购权益、看余额与流水。
  *
- * 落盘：{@code ~/.aiworkdeck/account.json}（权限 0600，与 PR-A 的 license.json 同目录同规格）。
+ * 落盘：{@code ${awd.data-dir}/account.json}（权限 0600，与 PR-A 的 license.json 同目录同规格）。
  * 出站请求一律 {@code Authorization: Bearer <key>}，5 秒超时，失败按
  * {@link AccountException.Kind} 分类——网络不可达绝不清除本地连接。
  *
@@ -38,10 +39,10 @@ import java.util.UUID;
 @Slf4j
 public class AccountService {
     /** 未连接账户的提示。zh-TW 显式给出（ZhHantConverter 缺「点/钮」时会半繁半简）。 */
-    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = java.util.Map.of(
-            "zh-CN", "尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接",
-            "zh-TW", "尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接",
-            "en-US", "No AI WorkDeck account connected yet. Use Sign in at the top right.");
+    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = com.checkba.service.LangText.table(java.util.Map.of(
+            "zh-CN", "尚未连接 [[brand]] 账户，可点右上角的账户按钮连接",
+            "zh-TW", "尚未連接 [[brand]] 帳戶，可點右上角的帳戶按鈕連接",
+            "en-US", "No [[brand]] account connected yet. Use Sign in at the top right."));
 
 
     private static final String KEY_PREFIX = "awdk_";
@@ -60,7 +61,7 @@ public class AccountService {
 
     public AccountService(
             com.checkba.service.site.SiteProfileService siteProfileService,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String accountDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String accountDir,
             AccountTransport transport,
             @org.springframework.context.annotation.Lazy
             com.checkba.service.LicenseService licenseService) {
@@ -81,7 +82,7 @@ public class AccountService {
         return siteProfileService.baseUrl();
     }
 
-    /** 持久化结构：~/.aiworkdeck/account.json */
+    /** 持久化结构：${awd.data-dir}/account.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class State {
         public String key;
@@ -140,7 +141,7 @@ public class AccountService {
         if (licenseService != null) {
             licenseService.markAccountUnlocked(key);
         }
-        log.info("已连接 AI WorkDeck 账户: {}", state.accountId);
+        log.info("已连接账户: {}", state.accountId);
         return status();
     }
 
@@ -243,6 +244,17 @@ public class AccountService {
     public synchronized String billingAccountOrNull() {
         String accountId = currentAccountIdOrNull();
         return accountId == null ? null : (domesticAiPlatform() ? "cn:" : "intl:") + accountId;
+    }
+
+    /**
+     * 现在付款的是谁、哪一次连接（dev-board#2827）：{@code <站点>:<账户 id>#<Key 指纹>}。
+     * 没有连接是空串；账户 id 还不知道时 id 写成 {@code ?}。不含 Key。
+     */
+    public synchronized String payer() {
+        String key = currentKeyOrNull();
+        if (key == null) return "";
+        String accountId = currentAccountIdOrNull();
+        return siteProfileService.currentSite() + ":" + (accountId == null ? "?" : accountId) + "#" + fingerprintOf(key);
     }
 
     /**
@@ -439,8 +451,8 @@ public class AccountService {
             }
             if ("no_credits".equals(code)) {
                 throw new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.of("账户 Credits 余额为空，到官网充值后即可使用平台 AI",
-                                "Your account has no Credits balance. Top up to use the platform AI channel"), "no_credits");
+                        TopUp.text("creditsUsedUp", "账户余额为空，到官网充值后即可使用平台 AI",
+                                "Your account balance is insufficient. Top up to use the platform AI channel"), "no_credits");
             }
             if ("no_allocation".equals(code)) {
                 // 旧版官网才会返回；新版已无此分支
@@ -449,13 +461,13 @@ public class AccountService {
                                 "The website has not issued an AI channel key for this account yet; check the website account page"));
             }
             throw new AccountException(AccountException.Kind.CONFLICT,
-                    LangText.of("官网 AI 额度状态异常（", "The website reported an unexpected AI Credits status (")
+                    LangText.of("官网返回的 AI 账户状态异常（", "The website reported an unexpected AI account status (")
                             + (code == null ? LangText.of("未知", "unknown") : code)
                             + LangText.of("），请到官网账户页查看", "), please check the website account page"));
         }
         if (reply.status() == 503) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("官网 AI 额度服务暂不可用，请稍后重试", "The website's AI Credits service is temporarily unavailable, please retry shortly"));
+                    LangText.of("官网 AI 账户服务暂不可用，请稍后重试", "The website's AI account service is temporarily unavailable, please retry shortly"));
         }
         Map<String, Object> body = currentAccount ? handleCurrent(reply, "", key, requestVersion) : handle(reply);
         if (str(body.get("openrouterKey")) == null && str(body.get("apiKey")) == null) {
@@ -632,6 +644,21 @@ public class AccountService {
         if (changed) saveState(state);
     }
 
+    /** 当前站点（cn / intl）。品牌在每个站点卖什么各写各的（pricing.json）。 */
+    public String currentSite() {
+        return siteProfileService.currentSite();
+    }
+
+    /** 品牌在当前站点不卖的东西不建单，也不联系官网。 */
+    private void requireSold(String block) {
+        if (!BrandConfig.get().sells(currentSite(), block)) throw notSold();
+    }
+
+    private static AccountException notSold() {
+        return new AccountException(AccountException.Kind.REJECTED,
+                LangText.of("此项目目前不出售", "This is not for sale at the moment"), "not_sold");
+    }
+
     // ==================== 会员与充值（dev-board#183/#184） ====================
 
     /**
@@ -651,12 +678,8 @@ public class AccountService {
      * <p>微信站响应 {@code present:'qrcode'}（+codeUrl/qrCode），Stripe 站
      * {@code present:'redirect'}（+redirectUrl）；两种形状原样透传，不在桌面端分叉。
      */
-    private static final String SUBSCRIPTION_SKU_INTRO = "pro_monthly_intro";
-    private static final long SUBSCRIPTION_AMOUNT_INTRO_FEN = 990L;
-    private static final String SUBSCRIPTION_SKU_STANDARD = "pro_monthly";
-    private static final long SUBSCRIPTION_AMOUNT_STANDARD_FEN = 14900L;
-
     public Map<String, Object> createRecharge(long amountCents, String idempotencyKey) {
+        requireSold("topUp");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
@@ -666,27 +689,44 @@ public class AccountService {
 
     /**
      * POST /api/payment/create —— 发起个人 Pro 月付订阅订单。
-     * 优先请求首 3 月体验价（pro_monthly_intro / 990 分）；若官网返回 409 intro_quota_exhausted，
-     * 自动改用正价（pro_monthly / 14900 分）重试一次，并返回实际生效的 skuId 与 amount。
+     * 买哪一档、多少钱只听官网的（{@code subscription.introOffer} 的推荐项），代码里不留价格（dev-board#2827）；
+     * 官网没给就不下单。409 intro_quota_exhausted 表示首次价刚好用完：重新问一次，按新的推荐项再下一单。
+     * 返回实际生效的 skuId、amount 和那份 introOffer，窗口据此写价格。
      */
     public Map<String, Object> createSubscriptionOrder(String idempotencyKey) {
+        requireSold("pro");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
         String safeKey = idempotencyKey == null || idempotencyKey.isBlank() ? UUID.randomUUID().toString() : idempotencyKey;
 
-        String skuId = SUBSCRIPTION_SKU_INTRO;
-        long amountCents = SUBSCRIPTION_AMOUNT_INTRO_FEN;
-        AccountTransport.Reply reply = sendPaymentCreate(connection, key, amountCents, "subscription", skuId, safeKey);
+        ProOffer offer = fetchProOffer();
+        AccountTransport.Reply reply = sendPaymentCreate(connection, key, offer.amountCents(), "subscription", offer.skuId(), safeKey);
         if (reply.status() == 409 && isPaymentErrorCode(reply.body(), "intro_quota_exhausted")) {
-            skuId = SUBSCRIPTION_SKU_STANDARD;
-            amountCents = SUBSCRIPTION_AMOUNT_STANDARD_FEN;
-            reply = sendPaymentCreate(connection, key, amountCents, "subscription", skuId, safeKey + ":std");
+            ProOffer next = fetchProOffer();
+            if (!next.skuId().equals(offer.skuId())) {
+                offer = next;
+                reply = sendPaymentCreate(connection, key, offer.amountCents(), "subscription", offer.skuId(), safeKey + ":std");
+            }
         }
         Map<String, Object> result = new LinkedHashMap<>(handlePaymentCreateReply(reply, key, requestVersion));
-        result.putIfAbsent("skuId", skuId);
-        result.putIfAbsent("amount", amountCents);
+        result.putIfAbsent("skuId", offer.skuId());
+        result.putIfAbsent("amount", offer.amountCents());
+        result.put("introOffer", offer.raw());
         return result;
+    }
+
+    private record ProOffer(String skuId, long amountCents, Map<?, ?> raw) {}
+
+    private ProOffer fetchProOffer() {
+        if (fetchProfile().get("subscription") instanceof Map<?, ?> subscription
+                && subscription.get("introOffer") instanceof Map<?, ?> offer
+                && offer.get("recommendedSkuId") instanceof String sku && !sku.isBlank()
+                && offer.get("recommendedAmountCents") instanceof Number cents && cents.longValue() > 0) {
+            return new ProOffer(sku, cents.longValue(), offer);
+        }
+        throw new AccountException(AccountException.Kind.REJECTED, LangText.of(
+                "没有拿到 Pro 的价格，请稍后再试", "The Pro price is not available right now. Please try again later."));
     }
 
     private AccountTransport.Reply sendPaymentCreate(
@@ -802,7 +842,12 @@ public class AccountService {
         if (reply.networkFailure()) {
             throw networkError();
         }
-        return handle(reply, path);
+        Map<String, Object> plans = handle(reply, path);
+        if (!BrandConfig.get().sells(currentSite(), "marketplace")) {
+            plans = new LinkedHashMap<>(plans);
+            plans.put("plans", List.of());
+        }
+        return plans;
     }
 
     /** POST /api/payment/create —— 创建插件周期通行证订单（CNY 微信扫码 / USD Stripe 跳转）。 */
@@ -811,6 +856,7 @@ public class AccountService {
             String skuId,
             long amountCents,
             String idempotencyKey) {
+        requireSold("marketplace");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
@@ -885,57 +931,6 @@ public class AccountService {
             pluginAssertionCache.put(cacheKey, new CachedAssertion(token, expSec, owner));
         }
         return token;
-    }
-
-    /**
-     * POST /api/account/purchase —— 用 Credits 余额购买一个应用内 SKU（dev-board#187）。
-     * 官网成功返回 {@code {ok, feature, priceCents, balanceCents, orderId}}；
-     * 失败 400（invalid_sku / not_purchasable）与 409（already_owned / insufficient_credits）
-     * 在这里映射成带 reason 的 {@link SkuPurchaseException}，绝不冒出 4xx/4010。
-     * skuId 白名单在调用方（AccountController）把关，这里只管转发与失败分类。
-     */
-    public Map<String, Object> purchaseSku(String skuId) {
-        ConnectionSnapshot connection = requireConnectionSnapshot();
-        long requestVersion = connection.generation();
-        String key = connection.key();
-        String json;
-        try {
-            json = objectMapper.writeValueAsString(Map.of("skuId", skuId == null ? "" : skuId));
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            throw new IllegalStateException(e); // 入参是 String，序列化不会失败
-        }
-        AccountTransport.Reply reply = transport.send("POST", connection.baseUrl() + "/api/account/purchase", key, json);
-        if (reply.networkFailure()) {
-            throw networkError();
-        }
-        String bqtCode = reply.status() >= 400 ? businessErrorCode(reply.body()) : null;
-        if (bqtCode != null && BqtBilling.ERROR_CODES.contains(bqtCode)) {
-            throw new SkuPurchaseException(AccountException.Kind.CONFLICT, bqtCode, BqtBilling.message(bqtCode));
-        }
-        if (reply.status() == 400 || reply.status() == 409) {
-            String code = str(parse(reply.body()).get("error"));
-            // 文案红线：不得含「登录」「未授权」「请先」——api.js 曾用这三个子串判掉线
-            if ("already_owned".equals(code)) {
-                throw new SkuPurchaseException(AccountException.Kind.CONFLICT, code,
-                        LangText.of("该功能已拥有，无需重复购买；刷新权益即可使用",
-                                "You already own this feature; refresh entitlements to use it"));
-            }
-            if ("insufficient_credits".equals(code)) {
-                throw new SkuPurchaseException(AccountException.Kind.CONFLICT, code,
-                        LangText.of("账户 Credits 余额不足，充值后再试",
-                                "Insufficient Credits balance; top up and try again"));
-            }
-            if ("invalid_sku".equals(code) || "not_purchasable".equals(code)) {
-                throw new SkuPurchaseException(AccountException.Kind.CONFLICT, "invalid_sku",
-                        LangText.of("无效商品：该功能不支持应用内购买",
-                                "Invalid item: this feature cannot be purchased in-app"));
-            }
-            throw new SkuPurchaseException(AccountException.Kind.CONFLICT, code,
-                    LangText.of("购买未完成（", "Purchase was not completed (")
-                            + (code == null ? LangText.of("未知原因", "unknown reason") : code)
-                            + LangText.of("），请稍后重试", "), please retry shortly"));
-        }
-        return handleCurrent(reply, "", key, requestVersion);
     }
 
     /** profile 缓存保鲜期：顶栏高频轮询用，够短到充值后很快看见新余额。 */
@@ -1093,10 +1088,10 @@ public class AccountService {
     }
 
     /**
-     * 作废余额/等级缓存——机器级缓存装的是账户级内容。三类调用方：
+     * 作废余额/等级缓存——机器级缓存装的是账户级内容。两类调用方：
      * 换账户（{@link AccountSwitchCleanup} 的 afterConnect/afterDisconnect）、
-     * 充值确认到账（{@link #queryRecharge}）、SKU 购买成功（AccountController.purchaseSku）——
-     * 后两者刚花完钱，下一次读余额必须是新值。
+     * 充值确认到账（{@link #queryRecharge}）——
+     * 后者刚花完钱，下一次读余额必须是新值。
      */
     public void clearBalanceCache() {
         profileCache = null;
@@ -1652,7 +1647,7 @@ public class AccountService {
         }
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("AI WorkDeck 服务器暂时不可用，请稍后重试", "The AI WorkDeck server is temporarily unavailable, please retry shortly"));
+                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,
@@ -1693,7 +1688,7 @@ public class AccountService {
 
     private static AccountException networkError() {
         return new AccountException(AccountException.Kind.NETWORK,
-                LangText.of("无法连接 AI WorkDeck 服务器，请检查网络后重试", "Could not connect to the AI WorkDeck server, please check your network and retry"));
+                LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
     }
 
     private Map<String, Object> parse(String body) {

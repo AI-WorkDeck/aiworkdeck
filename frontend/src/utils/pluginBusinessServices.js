@@ -146,6 +146,10 @@ export function createPluginBusinessServices({ api, projectId, permissions, isCu
             }
           }
           if (controller.signal.aborted || !isCurrent()) fail('cancelled', 'Request cancelled')
+          // 问律师原件还给不给 AI 看（dev-board#2801）；不等回答，插件照常拿到结果
+          const data = result?.data || result
+          const copy = operation === 'redact' && data?.file
+          if (copy) actions.redacted?.(params.fileId, copy, Array.isArray(data?.exposedNames) ? data.exposedNames : [])
           return result ?? null
         }
         const result = operation === 'tags' ? await api.getProjectTags(projectId(), { signal: controller.signal }) : await api.searchProjectContent(projectId(), {

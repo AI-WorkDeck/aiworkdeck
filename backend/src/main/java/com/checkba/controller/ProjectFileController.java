@@ -36,7 +36,6 @@ public class ProjectFileController {
     private final ProjectMemberService projectMemberService;
     private final com.checkba.service.ProjectFileAccessService fileAccess;
     private final FileTagService fileTagService;
-    private final com.checkba.service.quota.StageQuotaService stageQuotaService;
     /** 导入本机文件后的后置钩子，与 FileController.uploadFile 上传完成时同源。 */
     private final com.checkba.service.ai.ProjectRagService projectRagService;
     private final com.checkba.service.ai.AutoTaggingService autoTaggingService;
@@ -61,35 +60,6 @@ public class ProjectFileController {
      */
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
-
-    /**
-     * 文件缓存区用量（前端顶部用量条的数据源）。
-     * GET /api/projects/{projectId}/files/stage/usage?folderId=xxx
-     *
-     * 上限常量只在后端定义一处，前端不复制——改额度时不会出现两边不一致。
-     *
-     * folderId 是全局 id，必须校验归属：只验路径上的 projectId 的话，
-     * 项目 A 的成员能拿自己的 projectId 去问项目 B 任意目录的文件数与总字节
-     * （数字主键可枚举）。与本文件其他按 fileId 操作的接口同一道闸。
-     */
-    @GetMapping("/stage/usage")
-    public Map<String, Object> stageUsage(
-            @PathVariable Long projectId,
-            @RequestParam(value = "folderId", required = false) Long folderId,
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        Long userId = getUserIdFromSession(sessionId);
-        if (userId == null) {
-            throw new UnauthorizedException("请先登录");
-        }
-        checkFileTreeAccess(projectId, userId);
-        if (folderId != null) {
-            checkFileInProject(folderId, projectId);
-        }
-        Map<String, Object> result = new HashMap<>();
-        result.put("code", 0);
-        result.put("data", stageQuotaService.usage(folderId));
-        return result;
-    }
 
     /**
      * 按相对路径解析 fileId（计划审阅 dev-board#1022）：历史回放没有 artifact saved 事件，
@@ -206,6 +176,32 @@ public class ProjectFileController {
         ProjectFile file = fileAccess.setClientVisible(projectFileService.getFile(fileId), userId, visible);
         return ResponseEntity.ok(Map.of("code", 0, "data", Map.of("fileId", fileId,
                 "clientVisible", file.getClientVisible(), "canManageAccess", fileAccess.canManageAccess(file, userId))));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.UserActivityLogService activityLog;
+
+    void setActivityLogForTest(com.checkba.service.UserActivityLogService activityLog) { this.activityLog = activityLog; }
+
+    /** Set or undo 「不给 AI 看」 (dev-board#2801): body {aiBlocked: boolean, redactedFileId?: number}. */
+    @PutMapping("/{fileId}/ai-access")
+    public ResponseEntity<Map<String, Object>> updateAiAccess(@PathVariable Long projectId,
+            @PathVariable Long fileId, @RequestBody Map<String, Object> request,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        if (!projectMemberService.hasReadPermission(projectId, userId)) throw new com.checkba.service.ProjectFileAccessService.FileAccessDeniedException();
+        checkFileInProject(fileId, projectId);
+        Object copy = request.get("redactedFileId");
+        if (!(request.get("aiBlocked") instanceof Boolean blocked) || (copy != null && !(copy instanceof Integer) && !(copy instanceof Long))) {
+            return ResponseEntity.badRequest().body(Map.of("code", 400, "message", com.checkba.service.LangText.of("aiBlocked 必须为布尔值", "aiBlocked must be a boolean")));
+        }
+        ProjectFile file = fileAccess.setAiBlocked(projectFileService.getFile(fileId), userId, blocked, copy == null ? null : ((Number) copy).longValue());
+        if (activityLog != null) {
+            activityLog.logActivity(userId, blocked ? "file_ai_block" : "file_ai_allow", fileId, file.getName(), null, null, projectId);
+        }
+        if (projectRagService != null) projectRagService.refreshProjectKnowledge(String.valueOf(projectId));
+        return ResponseEntity.ok(Map.of("code", 0, "data", Map.of("fileId", fileId, "aiBlocked", Boolean.TRUE.equals(file.getAiBlocked()))));
     }
 
     private void checkFileTreeAccess(Long projectId, Long userId) {
@@ -424,6 +420,21 @@ public class ProjectFileController {
             projectFileService.markBlankDraft(created);
         }
         return created;
+    }
+
+    /** 欢迎页「先试一件事」的示例文件（全部虚构）。POST /api/projects/{projectId}/files/sample {kind: contract|scan, reuse?: 上次建的文件编号} */
+    @PostMapping("/sample")
+    public ProjectFile createSample(
+            @PathVariable Long projectId,
+            @RequestBody Map<String, String> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        checkFileWriteAccess(projectId, userId);
+        String reuse = body.get("reuse");
+        return projectFileService.createSample(projectId, com.checkba.storage.SampleDocuments.of(body.get("kind")),
+                reuse != null && reuse.matches("\\d{1,18}") ? Long.valueOf(reuse) : null,
+                body.get("reuseName"), userId);
     }
 
     /** 已完成的 DOCX 比对稿一次性入库；绝不创建空白占位文件。 */

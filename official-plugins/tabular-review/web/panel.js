@@ -22,7 +22,7 @@
   let locale = 'zh-CN';
   function t(key, params) {
     const hit = (L10N[locale] || {})[key] ?? (L10N['en-US'] || {})[key] ?? (L10N['zh-CN'] || {})[key] ?? key;
-    return String(hit).replace(/\{(\w+)\}/g, (m, k) => (params && params[k] != null ? String(params[k]) : m));
+    return (window.awd?.brandText || String)(String(hit)).replace(/\{(\w+)\}/g, (m, k) => (params && params[k] != null ? String(params[k]) : m));
   }
   const isZh = () => locale.startsWith('zh');
 
@@ -2017,6 +2017,9 @@
   }
 
   // ---------------------------------------------------------------- 标题行
+  /** 走用户自己 AI 账户的运行：费用由那一家收，不报金额（dev-board#2863） */
+  const ownAccount = (R) => !!(R && R.cost && R.cost.channel === 'own');
+  const noCost = (R) => t(ownAccount(R) ? 'panel.cost.own' : 'panel.cost.unknown');
   function statusLine() {
     const R = S.run;
     if (!R) return null;
@@ -2033,12 +2036,12 @@
       const spent = c.calls ? M.runCents(R) : null;
       if (spent != null && currency) costFrag = estText ? t('panel.cost.soFarOf', { c: money(spent, currency), e: estText }) : t('panel.cost.soFar', { c: money(spent, currency) });
       else if (estText) costFrag = t('panel.cost.estimate', { e: estText });
-      else if (c.calls > 0 || est.calls > 0) costFrag = t('panel.cost.unknown'); // 有调用而价格未知：明说，不留空（dev-board#2837）
+      else if (c.calls > 0 || est.calls > 0) costFrag = noCost(R); // 有调用而价格未知：明说，不留空（dev-board#2837）
     } else costFrag = finishedCost(R);
     let text; let cls = '';
     if (R.status === 'awaiting_confirmation') {
       text = S.startedRunId === R.id ? t('panel.st.confirming', { calls: est.calls || '' }) : t('panel.st.confirmingOther'); cls = 'warn';
-      costFrag = S.startedRunId !== R.id ? '' : estText ? t('panel.cost.estimate', { e: estText }) : t('panel.cost.unknown');
+      costFrag = S.startedRunId !== R.id ? '' : estText ? t('panel.cost.estimate', { e: estText }) : noCost(R);
     } else if (active) {
       cls = 'busy';
       if (S.runLabel) text = t('panel.st.runningCol', { col: S.runLabel, d: c.cellsDone || 0, n: c.cellsTotal || 0 });
@@ -2062,6 +2065,7 @@
    * 一次什么也没做的重跑（0）不显示成“花费 $0.00”顶掉之前的花费（film r1 #11）
    */
   function finishedCost(R) {
+    if (ownAccount(R)) return R.counts && R.counts.calls > 0 ? noCost(R) : '';
     const mine = M.runCents(R);
     const cur = (R.cost && R.cost.currency) || (R.estimate && R.estimate.currency);
     const tot = M.tableCost(S.T && S.T.runs, R);
@@ -2072,7 +2076,7 @@
       // 宿主给的 tableCost 数的就是全表；老宿主用插件自己的账：只有表里每次运行都记进了账（格子上的 runId 都在账上、
       // 没有别的币种）才叫“全表合计”，否则说清是几次的合计
       const known = new Set(S.T.runs.keys()); known.add(M.safeId(R.id, 'run'));
-      let whole = !tot.skipped;
+      let whole = !tot.skipped && !tot.own;
       if (whole && !tot.whole) S.cells.forEach((c) => { if (c.runId != null && !known.has(M.safeId(c.runId, 'run'))) whole = false; });
       const all = whole ? t('panel.cost.total', { c: money(tot.cents, tot.currency) }) : t('panel.cost.recorded', { n: tot.runs, c: money(tot.cents, tot.currency) });
       return mine > 0 && cur ? t('panel.cost.thisRun', { c: money(mine, cur) }) + ' · ' + all : all;
@@ -2187,7 +2191,7 @@
     b.textContent = '';
     if (!S.ai.ready) {
       const reason = S.ai.reason || 'sign_in';
-      const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? 'noBalance' : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
+      const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? (S.ai.topUp === false ? 'noBalanceNoTopUp' : 'noBalance') : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
       if (reason === 'sign_in') box.append(h('button', { class: 'btn xs', data: { act: 'signin' }, text: t('panel.btn.signIn') }));
       b.appendChild(box);
     }
@@ -3603,7 +3607,7 @@
       const he = hostEstimate();
       const e = M.estimate(n, aiCols.length, EST.off ? lastRate() : null);
       // 宿主答了、但不知道实际所用模型的价：明说无法估算，不拿上次的单价凑一个数（dev-board#2837）
-      if (he.state === 'done' && he.res && he.res.unknown) msg = t('panel.setup.estUnknown', { n, c: aiCols.length, calls: he.res.calls, min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
+      if (he.state === 'done' && he.res && he.res.unknown) msg = t(he.res.own ? 'panel.setup.estOwn' : 'panel.setup.estUnknown', { n, c: aiCols.length, calls: he.res.calls, min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
       else if (he.state === 'done' && he.res) msg = t('panel.setup.est', { n, c: aiCols.length, calls: he.res.calls, cost: money(he.res.cents, he.res.currency), min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
       else if (e.cents != null) msg = t('panel.setup.est', { n, c: aiCols.length, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes });
       else if (he.state === 'pending') msg = t('panel.setup.estLoading', { n, c: aiCols.length, calls: e.calls, min: e.minutes });
@@ -3660,7 +3664,7 @@
     try {
       const r = await window.awd.call('extract.estimate', params);
       if (r && r.calls > 0 && r.cents != null && isFinite(r.cents) && r.currency) res = { calls: +r.calls, cents: +r.cents, currency: r.currency };
-      else if (r && r.calls > 0 && r.cents == null) res = { calls: +r.calls, unknown: true };
+      else if (r && r.calls > 0 && r.cents == null) res = { calls: +r.calls, unknown: true, own: r.channel === 'own' };
     } catch (e) {
       if (e && e.code === 'unknown_method') {
         EST.off = true;

@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "아직 프로젝트가 없습니다. 프로젝트 폴더를 만들거나, 이 컴퓨터에 이미 있는 사건 폴더를 여세요.",
   "recentCurrent": "현재 프로젝트",
   "recentUpdated": "{date}에 수정됨",
-  "guideStart": "AI WorkDeck 시작하기",
+  "guideStart": "[[brand]] 시작하기",
   "guideStartDesc": "웹사이트의 온보딩 과정: 프로젝트 생성, 자료 추가, AI 초안 작성까지.",
   "guideAiEdit": "AI로 문서 수정하기",
   "guideAiEditDesc": "변호사들이 AI를 활용해 계약서를 수정하고 소장을 작성하고 자료를 검토하는 방법을 확인해 보세요.",
@@ -40,5 +40,18 @@ export default {
   "noProjectHint": "왼쪽 위의 “모든 프로젝트”을(를) 눌러 프로젝트를 선택하거나 시작 페이지에서 새로 만드세요.",
   "startupDisabledHint": "시작할 때 환영 페이지가 더 이상 열리지 않습니다.",
   "openWelcome": "환영 페이지 열기",
-  "aiNeedsProject": "AI 채팅을 사용하려면 먼저 프로젝트를 여세요"
+  "aiNeedsProject": "AI 채팅을 사용하려면 먼저 프로젝트를 여세요",
+  "firstTitle": "지금 하나 해보기",
+  "firstContract": "계약서 검토하기",
+  "firstLaw": "질문에 맞는 법령과 판례 찾기",
+  "firstScan": "스캔 문서를 편집 가능한 Word로 바꾸기",
+  "firstNote": "파일은 준비되어 있으며 내용은 가상입니다. AI 사용과 법령·판례 검색 요금은 평소대로 청구됩니다.",
+  "firstClose": "다시 표시 안 함",
+  "firstNextFile": "내 파일로 해보기",
+  "firstNextQuestion": "내 질문 하기",
+  "firstFailed": "예시를 열지 못했습니다. 다시 시도해 주세요.",
+  "firstNotReady": "문서가 아직 열리지 않아 전송되거나 청구된 것이 없습니다. 문서가 열린 뒤 다시 시도해 주세요.",
+  "firstContractPrompt": "저는 매수인(Buyer)을 대리합니다. 이 계약서에서 매수인에게 가장 불리한 세 곳을 찾아 문서에 변경 내용 추적으로 직접 수정해 주세요. 각 수정의 이유는 한 문장으로 쓰고, 가장 직접적인 법적 근거 하나만 출처와 함께 제시해 주세요. UCC의 해당 조문 링크(law.cornell.edu/ucc/2)를 붙여 주세요. 다른 조사는 필요 없습니다.",
+  "firstLawPrompt": "캘리포니아주 법에 따르면 고용주가 전 직원에게 경업금지 조항을 강제할 수 있나요? 가장 중요한 조문 두 개와 판례 하나만 각각 출처 링크와 함께 알려 주세요.",
+  "firstOwnPrompt": "저는 (당사자 입력)을 대리합니다. 이 문서에서 의뢰인에게 가장 불리한 세 곳을 찾아 문서에 변경 내용 추적으로 직접 수정해 주세요. 그런 다음 각 수정의 이유와 법적 근거를 출처와 함께 설명해 주세요. 이 문서의 준거법에 따라 주세요. 준거법이 정해져 있지 않으면 그렇다고 알리고 저에게 물어봐 주세요. 각 출처에 링크를 붙여 주세요."
 }

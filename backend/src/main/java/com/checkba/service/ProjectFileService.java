@@ -41,7 +41,6 @@ public class ProjectFileService {
     private final StorageServiceFactory storageServiceFactory;
     private final WorkSessionService workSessionService;
     private final UserService userService;
-    private final com.checkba.service.quota.StageQuotaService stageQuotaService;
     private final com.checkba.service.telemetry.TelemetryService telemetryService;
     /** 彻底删除时级联清 evidence_link_target（单向依赖：EvidenceLinkService 不注入本类）。 */
     private final com.checkba.service.evidence.EvidenceLinkService evidenceLinkService;
@@ -63,6 +62,14 @@ public class ProjectFileService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
+    /** Null only where a test builds this service by hand. */
+    private com.checkba.repository.RememberedAiMarkRepository rememberedAiMarks;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRememberedAiMarks(com.checkba.repository.RememberedAiMarkRepository rememberedAiMarks) {
+        this.rememberedAiMarks = rememberedAiMarks;
+    }
+
     /** 手工 new 出来的实例（测试）补上解析器。 */
     void setStorageResolverForTest(com.checkba.storage.ProjectStorageResolver resolver) {
         this.storageResolver = resolver;
@@ -74,7 +81,6 @@ public class ProjectFileService {
                               StorageServiceFactory storageServiceFactory,
                               WorkSessionService workSessionService,
                               UserService userService,
-                              com.checkba.service.quota.StageQuotaService stageQuotaService,
                               com.checkba.service.telemetry.TelemetryService telemetryService,
                               com.checkba.service.evidence.EvidenceLinkService evidenceLinkService) {
         this.evidenceLinkService = evidenceLinkService;
@@ -83,7 +89,6 @@ public class ProjectFileService {
         this.storageServiceFactory = storageServiceFactory;
         this.workSessionService = workSessionService;
         this.userService = userService;
-        this.stageQuotaService = stageQuotaService;
         this.telemetryService = telemetryService;
     }
 
@@ -360,6 +365,32 @@ public class ProjectFileService {
                 content, metaJson);
     }
 
+    /**
+     * 欢迎页的示例文件，落在根目录。reuseId、reuseName 是上次点示例时建的那份：还在本项目、没改名且内容一字未动就给回去，
+     * 其余情况一律另建。不按名称或内容去找，也从不删除示例文件（dev-board#2750）。
+     */
+    @Transactional
+    public ProjectFile createSample(Long projectId, com.checkba.storage.SampleDocuments sample, Long reuseId,
+                                    String reuseName, Long userId) {
+        ProjectFile last = reuseId == null ? null : projectFileRepository.findById(reuseId).orElse(null);
+        if (last != null && Objects.equals(reuseName, last.getName())
+                && isUntouchedSample(last, projectId, sample)) return last;
+        return createFileWithContent(projectId, null, sample.fileName(), sample.fileType(), userId,
+                ConflictPolicy.RENAME, sample.content(), null);
+    }
+
+    private boolean isUntouchedSample(ProjectFile file, Long projectId, com.checkba.storage.SampleDocuments sample) {
+        if (!Objects.equals(projectId, file.getProjectId()) || Boolean.TRUE.equals(file.getIsDeleted())
+                || Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getFilePath())
+                || StringUtils.hasText(file.getExternalPath())) return false;
+        try {
+            return contentEquals(file.getFilePath(), sample.content());
+        } catch (java.io.IOException | RuntimeException e) {
+            log.warn("Sample file could not be compared, treating it as changed: fileId={}", file.getId(), LogSafe.trace(e));
+            return false;
+        }
+    }
+
     /** 登记一份已经写在 filePath 上的文件；metaJson 与文件行同一次保存（手机影像、跨设备投送落盘用）。 */
     @Transactional
     public ProjectFile registerFile(Long projectId, Long parentId, String name, String fileType, Long fileSize,
@@ -593,6 +624,7 @@ public class ProjectFileService {
             Integer order = projectFileRepository.maxSortOrder(projectId, parentId);
             result.setSortOrder((order == null ? -1 : order) + 1);
             result.setUserId(userId);
+            ProjectFileAccessService.inheritAiBlock(result, base, revised);
             result.setCreatedAt(LocalDateTime.now());
             result.setUpdatedAt(LocalDateTime.now());
             ProjectFile saved = projectFileRepository.saveAndFlush(result);
@@ -849,16 +881,16 @@ public class ProjectFileService {
                     java.nio.file.attribute.BasicFileAttributes.class,
                     java.nio.file.LinkOption.NOFOLLOW_LINKS);
         } catch (java.nio.file.AccessDeniedException e) {
-            throw new IllegalArgumentException(LangText.of(
-                    "无权读取源文件（请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中开启 AI WorkDeck）: ",
-                    "Permission denied reading source file (grant Full Disk Access to AI WorkDeck in macOS System Settings): ")
+            throw new IllegalArgumentException(LangText.branded(
+                    "无权读取源文件（请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中开启 [[brand]]）: ",
+                    "Permission denied reading source file (grant Full Disk Access to [[brand]] in macOS System Settings): ")
                     + sourcePath);
         } catch (java.nio.file.FileSystemException e) {
             String reason = e.getReason() != null ? e.getReason() : e.getMessage();
             if (reason != null && (reason.contains("Operation not permitted") || reason.contains("Permission denied"))) {
-                throw new IllegalArgumentException(LangText.of(
-                        "无权读取源文件（请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中开启 AI WorkDeck）: ",
-                        "Permission denied reading source file (grant Full Disk Access to AI WorkDeck in macOS System Settings): ")
+                throw new IllegalArgumentException(LangText.branded(
+                        "无权读取源文件（请在 macOS「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中开启 [[brand]]）: ",
+                        "Permission denied reading source file (grant Full Disk Access to [[brand]] in macOS System Settings): ")
                         + sourcePath);
             }
         } catch (Exception ignored) {
@@ -1409,6 +1441,18 @@ public class ProjectFileService {
         // 证据链接级联：删该文件的 target，target 清空的 link 标 orphan（软删不走这里，面板灰显即可）
         evidenceLinkService.onFilePurged(file.getProjectId(), fileId);
 
+        // dev-board#2801: earlier versions still hold the file, and going back to one must bring it back marked
+        if (rememberedAiMarks != null && filePath != null && !Boolean.TRUE.equals(file.getIsFolder())
+                && !ProjectFileAccessService.canAiRead(file)) {
+            com.checkba.model.entity.RememberedAiMark mark = new com.checkba.model.entity.RememberedAiMark();
+            mark.setProjectId(file.getProjectId());
+            mark.setFilePath(filePath);
+            mark.setFileUid(file.getUid() == null ? "" : file.getUid());
+            mark.setBlockedAt(file.getAiBlockedAt());
+            mark.setRedactedFileId(file.getAiRedactedFileId());
+            rememberedAiMarks.save(mark);
+        }
+
         // 删除数据库记录
         projectFileRepository.deleteById(fileId);
 
@@ -1629,13 +1673,8 @@ public class ProjectFileService {
         // 权限检查已移至 Controller 层，这里不再检查创建者身份
 
         // 目标父节点归一并校验（0/null 都是根）。要取到 file 才知道项目 ID，所以不在方法首行，
-        // 但必须早于下面每一处用到 newParentId 的地方——额度闸、同名查重、落库都读它。
+        // 但必须早于下面每一处用到 newParentId 的地方——同名查重、落库都读它。
         newParentId = resolveParentId(file.getProjectId(), newParentId);
-
-        // 文件缓存区免费额度：单文件移入同样要过闸。此前额度只挂在 batchMove 上，
-        // 而这条路径也能把文件移进 __staging_area__——一次拖一个就能无限塞，
-        // 付费闸等于没有。目标不是缓存区时 checkAdmission 直接放行，其它移动不受影响。
-        stageQuotaService.checkAdmission(newParentId, java.util.List.of(fileId));
 
         // 检查不能移动到自己的子文件夹中
         if (file.getIsFolder() && newParentId != null) {
@@ -1731,9 +1770,6 @@ public class ProjectFileService {
         if (request == null || request.getFileIds() == null || request.getFileIds().isEmpty()) {
             throw new IllegalArgumentException(LangText.of("fileIds 不能为空", "fileIds must not be empty"));
         }
-        // 文件缓存区免费额度：目标是缓存区且超额时在这里整体拒绝，一个文件都不移动。
-        // 放在循环之前而非循环内，避免「移了一半才发现超额」的半成品状态。
-        stageQuotaService.checkAdmission(request.getTargetParentId(), request.getFileIds());
         List<ProjectFile> result = new ArrayList<>();
         for (Long id : request.getFileIds()) {
             if (id == null) continue;
@@ -1879,6 +1915,7 @@ public class ProjectFileService {
         newFile.setWpsFileId(generateWpsFileId(projectId));
         newFile.setSortOrder(0);
         newFile.setUserId(userId);
+        ProjectFileAccessService.inheritAiBlock(newFile, source);
         newFile.setCreatedAt(LocalDateTime.now());
         newFile.setUpdatedAt(LocalDateTime.now());
         ProjectFile saved = projectFileRepository.save(newFile);
@@ -2135,10 +2172,13 @@ public class ProjectFileService {
         }
     }
 
+    /** 缓存区文件夹名（与前端 stagingArea.js 的 folderName 必须一致）。 */
+    public static final String STAGING_FOLDER_NAME = "__staging_area__";
+
     /** 根下的文件缓存区文件夹（应用内部，磁盘上可以没有目录）。 */
     public static boolean isRootStagingFolder(ProjectFile f) {
         return f != null && Boolean.TRUE.equals(f.getIsFolder()) && f.getParentId() == null
-                && com.checkba.service.quota.StageQuotaService.STAGING_FOLDER_NAME.equals(f.getName());
+                && STAGING_FOLDER_NAME.equals(f.getName());
     }
 
     /** 目录整体搬走后，子孙文件（含回收站里的，它们的字节也跟着搬了）的 filePath 跟上新前缀。 */
@@ -2199,6 +2239,8 @@ public class ProjectFileService {
                 || !"awd-recovery".equals(recovery.getFileType())) {
             throw new IllegalArgumentException(LangText.of("恢复材料无法与该文件关联", "Recovery material cannot be associated with this file"));
         }
+        recovery.setAiBlocked(true); // holds after a rename as well (dev-board#2801)
+        ProjectFileAccessService.storeAiBlock(recovery, projectFileRepository);
         document.setSensitiveRecoveryFileId(recovery.getId());
         projectFileRepository.saveAndFlush(document);
     }
@@ -2211,7 +2253,19 @@ public class ProjectFileService {
             throw new IllegalArgumentException(LangText.of("该文件不能作为脱敏映射表", "This file cannot be used as the mapping list"));
         }
         file.setSensitiveMapping(mapping ? Boolean.TRUE : null);
+        file.setAiBlocked(true); // a retired mapping still holds the originals
+        ProjectFileAccessService.storeAiBlock(file, projectFileRepository);
         projectFileRepository.saveAndFlush(file);
+    }
+
+    /** A restored document holds the originals again: marked in the transaction that creates it (dev-board#2801). */
+    @Transactional
+    public ProjectFile createAiBlockedFile(Long projectId, Long parentId, String name, String fileType,
+                                           Long fileSize, String filePath, String wpsFileId, Long userId) {
+        ProjectFile created = createFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId);
+        created.setAiBlocked(true);
+        ProjectFileAccessService.storeAiBlock(created, projectFileRepository);
+        return created;
     }
 
     /** 按 id 查行（含回收站里的）；不存在时回空，不抛错。 */
@@ -2370,6 +2424,7 @@ public class ProjectFileService {
 
     /**
      * 列出项目内全部未删除的文件（不含文件夹）及其相对路径（dev-board#718，参考材料清单）。
+     * 清单都是给模型看的，设为不给 AI 看的文件不在里面（dev-board#2801）。
      *
      * @param keyword 文件名包含的关键字，忽略大小写；null 或空白表示不过滤
      * @param limit   按路径排序后截取的条数
@@ -2393,8 +2448,8 @@ public class ProjectFileService {
                     if (visited.add(c.getId())) {
                         pending.push(java.util.Map.entry(path, c.getId()));
                     }
-                } else if (kw.isEmpty() || (c.getName() != null
-                        && c.getName().toLowerCase(java.util.Locale.ROOT).contains(kw))) {
+                } else if (ProjectFileAccessService.canAiRead(c) && (kw.isEmpty() || (c.getName() != null
+                        && c.getName().toLowerCase(java.util.Locale.ROOT).contains(kw)))) {
                     out.add(java.util.Map.entry(path, c));
                 }
             }
@@ -2760,6 +2815,7 @@ public class ProjectFileService {
             Integer order = projectFileRepository.maxSortOrder(projectId, parentId);
             created.setSortOrder((order == null ? -1 : order) + 1);
             created.setUserId(userId);
+            ProjectFileAccessService.inheritAiBlock(created, archive);
             created.setCreatedAt(LocalDateTime.now());
             created.setUpdatedAt(LocalDateTime.now());
             ProjectFile saved = projectFileRepository.saveAndFlush(created);
@@ -2877,6 +2933,7 @@ public class ProjectFileService {
                 if (ext.length() > 32) ext = ext.substring(0, 32);
                 ProjectFile rec = createFile(projectId, parentId, fileName, ext, (long) data.length,
                         null, generateWpsFileId(projectId), userId);
+                ProjectFileAccessService.inheritAiBlock(projectFileRepository, rec, pf);
                 storageServiceFactory.getStorageService().save(rec.getFilePath(), new java.io.ByteArrayInputStream(data));
                 totals[0]++;
             });
@@ -2946,16 +3003,18 @@ public class ProjectFileService {
         try {
             tmp = java.nio.file.Files.createTempFile("awd-zip-", ".zip");
             long[] totals = { 0L, 0L }; // entries, bytes
+            List<ProjectFile> blocked = new ArrayList<>(); // one blocked file makes the whole archive blocked (dev-board#2801)
             java.util.Set<String> used = new java.util.HashSet<>();
             try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
                     java.nio.file.Files.newOutputStream(tmp), java.nio.charset.StandardCharsets.UTF_8)) {
                 for (ProjectFile root : roots) {
-                    zipRecursive(zos, root, "", used, totals, aiAssistant);
+                    zipRecursive(zos, root, "", used, totals, aiAssistant, blocked);
                 }
             }
             long size = java.nio.file.Files.size(tmp);
             ProjectFile created = createFile(projectId, first.getParentId(), zipName, "zip", size,
                     null, generateWpsFileId(projectId), userId, ConflictPolicy.RENAME);
+            ProjectFileAccessService.inheritAiBlock(projectFileRepository, created, blocked.toArray(ProjectFile[]::new));
             try (java.io.InputStream in = java.nio.file.Files.newInputStream(tmp)) {
                 storageServiceFactory.getStorageService().save(created.getFilePath(), in);
             }
@@ -2974,7 +3033,7 @@ public class ProjectFileService {
     }
 
     private void zipRecursive(java.util.zip.ZipOutputStream zos, ProjectFile node, String prefix,
-                              java.util.Set<String> used, long[] totals, java.util.Set<Long> skip) throws Exception {
+                              java.util.Set<String> used, long[] totals, java.util.Set<Long> skip, List<ProjectFile> blocked) throws Exception {
         if (++totals[0] > MAX_ARCHIVE_ENTRIES) {
             throw new IllegalArgumentException(LangText.of("文件过多，无法压缩（上限 ", "Too many files to compress (limit ") + MAX_ARCHIVE_ENTRIES + LangText.of("）", ")"));
         }
@@ -2985,10 +3044,11 @@ public class ProjectFileService {
             zos.closeEntry();
             for (ProjectFile child : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(node.getProjectId(), node.getId())) {
                 if (skip.contains(child.getId())) continue;
-                zipRecursive(zos, child, entryName, used, totals, skip);
+                zipRecursive(zos, child, entryName, used, totals, skip, blocked);
             }
             return;
         }
+        if (!ProjectFileAccessService.canAiRead(node)) blocked.add(node);
         zos.putNextEntry(new java.util.zip.ZipEntry(entryName));
         if (StringUtils.hasText(node.getFilePath())) {
             try (java.io.InputStream in = storageServiceFactory.getStorageService().load(node.getFilePath()).getInputStream()) {

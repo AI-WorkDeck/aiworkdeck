@@ -19,7 +19,7 @@ export default {
   catalogImport: '取回文件',
   catalogFailed: '取件失败',
   catalogPending: "这台电脑尚未响应，请检查后点击刷新重试",
-  catalogQuote: '本次取件约需 {credits} Credits，是否继续？',
+  catalogQuote: '本次取件约需 {amount}，是否继续？',
   catalogSaved: '文件已保存',
 
   // project-list.vue：页头与空态
@@ -199,7 +199,7 @@ export default {
   catalogDeviceUnavailable: "需打开电脑 · {device}",
   catalogLoadingFiles: "正在读取文件清单，可关闭或选择其他项目",
   catalogCancelled: "已停止等待",
-  catalogDeviceUnavailableHelp: "请打开“{device}”上的 AI WorkDeck，再刷新获取文件。",
+  catalogDeviceUnavailableHelp: "请打开“{device}”上的 [[brand]]，再刷新获取文件。",
   catalogOtherLocations: '其他位置',
   catalogAvailabilityLocal: '本机',
   catalogAvailabilityCloud: '云端',

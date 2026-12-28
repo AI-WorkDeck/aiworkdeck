@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { assertDocumentBinding, assertEvidenceEntryScope, looseWorkspaceURL, nativeClose, windowsCloseScript, isInstalledH5URL } from './installed-release-checks.mjs'
+import { assertDocumentBinding, assertEvidenceEntryScope, looseWorkspaceURL, matchesActivityLogNoticeTitle, nativeClose, windowsCloseScript, isInstalledH5URL } from './installed-release-checks.mjs'
 
 test('release assertion rejects stale Writer binding and missing evidence entry', () => {
   const writer = { fileId: 42, insightDocFileId: 42, insightInstalled: true, insightAvailable: true }
@@ -51,4 +51,12 @@ test('Windows close command rejects foreign or malformed native targets before O
 test('native close locates packaged file and loopback H5 URLs without selecting auxiliary windows', () => {
   for (const url of ['file:///D:/a/_temp/app/resources/frontend/dist/build/h5/index.html#/pages/welcome', 'http://127.0.0.1:19566/h5/index.html']) assert.equal(isInstalledH5URL(url), true)
   for (const url of ['about:blank', 'file:///D:/app/editor.html', 'http://127.0.0.1/about.html', 'invalid']) assert.equal(isInstalledH5URL(url), false)
+})
+
+test('first-project Activity Log notice matcher accepts only exact localized title', () => {
+  assert.equal(matchesActivityLogNoticeTitle('Activity Log is on by default', 'Activity Log is on by default'), true)
+  assert.equal(matchesActivityLogNoticeTitle('  工作记录默认开启  ', '工作记录默认开启'), true)
+  assert.equal(matchesActivityLogNoticeTitle('Unexpected error', 'Activity Log is on by default'), false)
+  assert.equal(matchesActivityLogNoticeTitle('', ''), false)
+  assert.equal(matchesActivityLogNoticeTitle('Activity Log is on by default', ''), false)
 })

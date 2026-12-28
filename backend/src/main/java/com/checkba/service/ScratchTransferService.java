@@ -182,7 +182,7 @@ public class ScratchTransferService {
                 copied.setProjectId(target.getId()); copied.setUserId(user); copied.setConversationId(newId);
                 copied.setRole(message.getRole()); copied.setContent(remapReferences(message.getContent(), fileMap));
                 copied.setDisplayContent(remapReferences(message.getDisplayContent(), fileMap)); copied.setReasoning(message.getReasoning());
-                copied.setAmountNote(message.getAmountNote());
+                copied.setAmountNote(message.getAmountNote()); copied.setAnsweredModel(message.getAnsweredModel());
                 copied.setConversationTitle(message.getConversationTitle()); copied.setConversationScope(message.getConversationScope());
                 copied.setCreatedAt(message.getCreatedAt());
                 ProjectAiMessage saved = messages.save(copied);
@@ -276,6 +276,7 @@ public class ScratchTransferService {
             newFile.setFilePath(path); newFile.setUid(UUID.randomUUID().toString());
             newFile.setIsFolder(false); newFile.setSortOrder(file.getSortOrder());
             newFile.setCreatedAt(java.time.LocalDateTime.now()); newFile.setUpdatedAt(newFile.getCreatedAt());
+            ProjectFileAccessService.inheritAiBlock(newFile, file);
             return files.save(newFile);
         } catch (IllegalArgumentException e) {
             throw e; // 空间不足、写入暂停等业务提示原样带给用户

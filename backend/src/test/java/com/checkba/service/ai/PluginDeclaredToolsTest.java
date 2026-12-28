@@ -56,7 +56,11 @@ class PluginDeclaredToolsTest {
         doAnswer(i -> store.put(i.getArgument(0), i.getArgument(1))).when(settings).set(anyString(), anyString());
         plugins = new PluginService(settings, pluginsDir.toString());
         registry = new ToolRegistry(List.of(), plugins, new ClientCapabilityService());
-        registry.setHostServiceRegistry(new HostServiceRegistry(tasks, members, null, null, null, null, null));
+        var hostServices = new HostServiceRegistry(tasks, members, null, null, null, null, null);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.hideBlockedNames(any(), any())).thenAnswer(i -> i.getArgument(1));
+        hostServices.setFileAccess(access);
+        registry.setHostServiceRegistry(hostServices);
         registry.init();
     }
 

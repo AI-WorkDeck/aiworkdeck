@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "Impossibile ripetere la ricerca",
   "retry": "Riprova",
   "goConnectAccount": "Collega account",
-  "goRecharge": "Aggiungi crediti",
+  "goRecharge": "Ricarica",
   "hint": {
     "NO_CREDENTIAL": "Questo canale di ricerca richiede credenziali configurate sul server dall’amministratore."
   },

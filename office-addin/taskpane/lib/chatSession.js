@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import {
   postChat, postCancel, postOfficeResult, createConversation, fetchConversationHistory,
   fetchConversations, fetchModels, fetchSkills, fetchProjectFiles,
@@ -11,7 +11,7 @@ import {
 import { createSseConnection, createTagStreamParser, restoreLostTagOpener } from './sse.js'
 import {
   readActiveDocument, readDocumentMeta, detectHost, hashContent,
-  executeCommand, hostFamily, documentIdentity
+  executeCommand, hostFamily, documentIdentity, countTrackedChanges
 } from './hostBridge.js'
 import {
   loadConversationId, saveConversationId, isConfigured, loadModelChoice, saveModelChoice,
@@ -20,6 +20,8 @@ import {
 import { isReadOnlyCommand, captureDocumentBytes, sha256Hex } from './docSnapshot.js'
 import { t, getLang, getLangTag } from './i18n.js'
 import { errorText } from './errorText.js'
+import { sellsTopUp } from './site.js'
+import { formatOwnAiError } from './ownAiError.js'
 import {
   ASK_USER_KIND, questionFromParsed, normalizeAskUserEvent, formatAskUserAnswer, parseAskUserAnswer,
   answerDisplayText, linkAskUserAnswers, isAskUserQuestion
@@ -27,7 +29,7 @@ import {
 import { runCrossDocWrite, mergeCrossDocBanner } from './crossDocWrite.js'
 import { record as recordRevision, bindDocument } from './revisionLog.js'
 import { legalUrl, openExternal } from './site.js'
-import { answerStatus, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
+import { answerStatus, TEXT_UNREAD_NOTE, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
 
 /**
  * 本窗格的宿主标签，用作会话 ID 存储键的一层作用域（settings.loadConversationId）。
@@ -195,14 +197,39 @@ export const sendFailed = ref(false)
 export const consentRequired = ref(false)
 /** 同意之后接着做刚被拒绝的那件事（发那句话、转写那段录音）；没有就只收卡，用户没写完的草稿不替他发 */
 let afterConsent = null
+/**
+ * 屏上这张卡是对着哪一份清单出的（dev-board#2863）：{ mark: { channel, list }, modelId }。
+ * 之后换了 AI 账户，这张卡连同它要接着做的事一起作废；要换模型的卡，清单变了也作废。
+ */
+let consentCard = null
+function catalogMark(cat = modelCatalog.value) {
+  if (!cat) return null
+  return {
+    channel: cat.priceDisplay?.channel || '',
+    list: JSON.stringify(cat.models.map((m) => [m.id, m.mainland]))
+  }
+}
+function sameCatalog(a, b, listToo = true) {
+  return !a || !b || (a.channel === b.channel && (!listToo || a.list === b.list))
+}
+function closeConsent() {
+  consentRequired.value = false
+  consentModel.value = null
+  consentMainland.value = null
+  afterConsent = null
+  consentCard = null
+}
 export function askConsent(then = null, modelId = '') {
+  const card = !then && consentRequired.value && consentCard
+    ? { ...consentCard } : { mark: catalogMark(), modelId }
+  consentCard = card
   const model = modelId && modelCatalog.value ? modelCatalog.value.models.find((m) => m.id === modelId) : null
   consentModel.value = model || null
   const settings = ctx.settings
   consentMainland.value = null
   if (settings) {
     crossBorderConsent(settings).then((state) => {
-      if (ctx.settings === settings) consentMainland.value = (state && state.mainlandModel) || null
+      if (ctx.settings === settings && consentCard === card) consentMainland.value = (state && state.mainlandModel) || null
     }).catch(() => { /* 没有名单就用原来那套文字 */ })
   }
   // 只是又被拦了一次（比如原来那一轮的下一步）时，别把已经等着的那件事冲掉
@@ -454,8 +481,7 @@ export async function activateSession({ settings, projectId }) {
   ctx.projectId = pid
   const gen = ++generation
 
-  consentRequired.value = false
-  afterConsent = null
+  closeConsent()
   // 换了项目或账户：旧会话的连接与消息一律丢弃
   closeConnection()
   messages.value = []
@@ -548,11 +574,22 @@ export async function syncActiveDocument() {
   return true
 }
 
+/** 拉一次模型清单；等的时候又拉了新的、或换了连接，这份就过时了，返回 undefined */
+let modelLoad = 0
+async function loadModels(settings) {
+  const load = ++modelLoad
+  const { token, serverUrl } = settings
+  const cat = await fetchModels(settings)
+  const now = ctx.settings
+  return load === modelLoad && now && now.token === token && now.serverUrl === serverUrl ? cat : undefined
+}
+
 /** 模型与 skill 清单：与会话无关，按连接配置拉一次；全部静默降级 */
 async function refreshCatalogs() {
   if (!ctx.settings || !isConfigured(ctx.settings)) return
   const settings = ctx.settings
-  fetchModels(settings).then((cat) => {
+  loadModels(settings).then((cat) => {
+    if (cat === undefined) return
     modelCatalog.value = cat
     // 记住的模型已不在清单里（下线/换区）：回落后端默认，别让请求 400
     if (cat && selectedModel.value && !cat.models.some((m) => m.id === selectedModel.value)) {
@@ -592,23 +629,57 @@ export async function pickModel(modelId) {
   if (!mayLeave(modelId)) return chooseModel(modelId)
   const settings = { ...ctx.settings }
   const gen = generation
+  const mark = catalogMark()
   let state = null
   // 查不到就照样出卡：后端那道闸也会拦
   try { state = await crossBorderConsent(settings) } catch (e) { /* 出卡 */ }
-  if (movedOn(gen, settings)) return
+  if (movedOn(gen, settings) || !sameCatalog(mark, catalogMark())) return
   if (state && state.consentAt) return chooseModel(modelId)
   askConsent(() => chooseModel(modelId), modelId)
+}
+
+/** 清单换了（含换成自己的 AI 账户）：对着旧清单出的卡当场收掉 */
+watch(modelCatalog, () => {
+  if (consentCard && !sameCatalog(consentCard.mark, catalogMark(), !!consentCard.modelId)) closeConsent()
+}, { flush: 'sync' })
+
+/**
+ * 点卡片上的按钮时再核对一次：手上的清单可能是换账户之前拉的，必须拿到这一次拉回来的才放行。
+ * 没拉到、被后一次取代、等的时候连接变了，都不拿旧清单顶：卡片留着，请他再点一次。
+ * modelId 是点了之后要换过去的模型，必须还在新清单里。对不上就只收卡并说明，不换模型、不发话。
+ */
+let consentCheck = 0
+async function consentStillValid(modelId) {
+  const card = consentCard
+  if (!card) return false
+  const settings = { ...ctx.settings }
+  const gen = generation
+  const check = ++consentCheck
+  const fresh = await loadModels(settings)
+  // 换了会话，或又点了一次：结果由后一次来说
+  if (gen !== generation || check !== consentCheck) return false
+  if (!fresh || movedOn(gen, settings)) {
+    if (consentCard === card) notice.value = t('consentCheckFailed')
+    return false
+  }
+  if (notice.value === t('consentCheckFailed')) notice.value = ''
+  modelCatalog.value = fresh
+  if (consentCard === card) {
+    if (!modelId || fresh.models.some((m) => m.id === modelId)) return true
+    closeConsent()
+  }
+  // 等的时候换成了另一张卡：那张卡还等着他看，不说这句
+  if (!consentCard) notice.value = t('consentCardOutdated')
+  return false
 }
 
 /** 「改用内地模型」：换过去，再做刚被拦下的那件事（发那句话） */
 export async function useMainlandModel() {
   const model = consentMainland.value
-  if (!model) return
+  if (!model || !(await consentStillValid(model.id))) return
   chooseModel(model.id)
-  consentRequired.value = false
   const then = consentModel.value ? null : afterConsent
-  afterConsent = null
-  consentModel.value = null
+  closeConsent()
   notice.value = t('modelConsentSwitched', { name: model.name })
   if (then) await then()
 }
@@ -628,9 +699,9 @@ export function toggleSkill(skillId) {
 }
 
 /** 我在本项目的历史会话列表（给历史面板用；失败回空数组） */
-export async function loadConversationList() {
+export async function loadConversationList(options) {
   if (!ctx.settings || !ctx.projectId) return []
-  return fetchConversations(ctx.settings, parseInt(ctx.projectId, 10))
+  return fetchConversations(ctx.settings, parseInt(ctx.projectId, 10), options)
 }
 
 /** 项目文件清单（附件选择器用；失败回空数组） */
@@ -995,7 +1066,7 @@ function toLocalMessage(row) {
   p.flush()
   text = text.replace(/\s+$/, '')
   // amountNote（dev-board#2810）：只给人看的金额提醒，不进 text，插入文档时不会带上
-  return reactive({ role: 'assistant', text, thinking, streaming: false, error: '', tools: [], question, artifact, amountNote: (row && row.amountNote) || '' })
+  return reactive({ role: 'assistant', text, thinking, streaming: false, error: '', tools: [], question, artifact, amountNote: (row && row.amountNote) || '', answeredModel: (row && row.answeredModel) || '' })
 }
 
 /**
@@ -1342,7 +1413,10 @@ function handleEvent(evt, dataStr) {
       const d = JSON.parse(dataStr)
       status = String(d.status || '')
       reason = String(d.reason || '')
-      if (currentAssistant) currentAssistant.amountNote = d.amountNote || ''
+      if (currentAssistant) {
+        currentAssistant.amountNote = d.amountNote || ''
+        currentAssistant.answeredModel = d.answeredModel || ''
+      }
     } catch (e) { /* 无 status 按普通收尾 */ }
     const lower = status.toLowerCase()
     // 后端的 bubble_end 有五种 status：finished / paused(max_depth|max_tokens|no_progress|user_pause) /
@@ -1396,19 +1470,28 @@ function handleEvent(evt, dataStr) {
     if (refused) return
     if (reason === CONSENT_REASON) askConsent()
     if (currentAssistant) {
-      // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER 或网关 no_credits）：
-      // 载荷若是上游英文原文则换成引导文案，并打 quota 标记让界面展示充值 / Pro 升级入口。
-      if (msg.includes('AI_QUOTA_EXHAUSTED')) {
-        currentAssistant.error = t('quotaExhaustedNotice')
+      // dev-board#2863 (INTERFACE.md §4): 自有 AI 账户报错最先识别，排在官方配额/余额不足之前，
+      // 绝不挂官方充值按钮（不设 errorKind='quota'），也不把 AI_OWN_ACCOUNT 原样显示给用户。
+      const ownAiError = formatOwnAiError(msg, t)
+      if (ownAiError) {
+        currentAssistant.error = ownAiError
+      } else if (msg.includes('AI_QUOTA_EXHAUSTED')) {
+        // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER 或网关 no_credits）：
+        // 载荷若是上游英文原文则换成引导文案，并打 quota 标记让界面展示充值 / Pro 升级入口。
+        currentAssistant.error = t(sellsTopUp(ctx.settings?.serverUrl) ? 'quotaExhaustedNotice' : 'quotaExhaustedNoticeNoTopUp')
         currentAssistant.errorKind = 'quota'
       } else if (msg.includes('AI_DATA_POLICY_UNAVAILABLE')) {
         // 零留存拒绝（后端 DATA_POLICY_UNAVAILABLE_MARKER，#2274）：模型暂时没有零留存端点，标记不外漏
         currentAssistant.error = t('dataPolicyUnavailableNotice')
+      } else if (msg.includes('AI_EMPTY_ANSWER')) {
+        // 模型没有给出回答（后端 EMPTY_ANSWER_MARKER，#2894）；本轮已改过东西时换一句，请用户先看改动
+        currentAssistant.error = t(msg.includes('[AI_NOTICE:emptyAnswerAfterChange]')
+          ? 'emptyAnswerAfterChangeNotice' : 'emptyAnswerNotice')
       } else if (reason === CONSENT_REASON) {
         // 后端那句是写给没有同意卡的旧窗格的；这里卡片就在下面
         currentAssistant.error = t('consentCardTitle')
       } else if (reason === 'no_credits' || reason === 'insufficient_credits') {
-        currentAssistant.error = msg || t('quotaExhaustedNotice')
+        currentAssistant.error = msg || t(sellsTopUp(ctx.settings?.serverUrl) ? 'quotaExhaustedNotice' : 'quotaExhaustedNoticeNoTopUp')
         currentAssistant.errorKind = 'quota'
       } else {
         currentAssistant.error = msg
@@ -1583,7 +1666,7 @@ async function handleLocalAction(action, scope) {
     }
   }
   chip.status = result.ok ? 'done' : 'failed'
-  if (!result.ok) chip.error = result.error || ''
+  if (!result.ok) chip.error = result.shown || result.error || ''
   else if (result.data?.textChanged === false) chip.command = 'add_comment'
   chip.tracked = result.data?.tracked === true && !wroteNothing(result.data)
   if (result.wroteUntracked || (result.ok && result.data?.tracked === false && !wroteNothing(result.data))) assistant.untracked = true
@@ -1605,22 +1688,27 @@ async function handleLocalAction(action, scope) {
 }
 
 let trackingAskSeq = 0
+let countingFor = null
 
 /** 问题卡（与 ask_user 同一个组件）。一条消息只问一次；不回答 = 不改。 */
 function askBeforeUntracked(assistant, reason, docKey) {
   if (assistant.trackingAsk) return
-  const text = { version: 'trackAskVersion', document: 'trackAskDocument', step: 'trackAskStep', resolve: 'trackAskResolve' }[reason]
+  const text = { version: 'trackAskVersion', document: 'trackAskDocument', step: 'trackAskStep', resolve: 'trackAskResolve', commentsOnly: 'trackAskProtected' }[reason]
   assistant.trackingAsk = {
     kind: ASK_USER_KIND, id: `track-${paneId}-${++trackingAskSeq}`, text: t(text), header: '',
     // 旧 Word 的批注接口与修订同一档（WordApi 1.4），写不了批注：选项如实说建议留在对话里
     options: reason === 'resolve' ? [t('trackContinue'), t('trackLeave')]
+      : reason === 'commentsOnly' ? [t('trackComments'), t('trackNoEdit')]
       : [t('trackDirect'), t(reason === 'version' ? 'trackChatOnly' : 'trackComments')],
     descriptions: [], multiSelect: false, allowOther: false, answered: false, answer: null, reason, docKey
   }
   bumpScroll()
 }
 
-/** 律师答了「能不能不留痕直接改」：记下这份文档的选择，并作为下一条消息发出去接着做 */
+/** 在问题卡回答的收尾标签前插一行只给模型看的话 */
+const noteInAnswer = (prompt, note) => prompt.replace(/\n(?=<\/[^\n]*$)/, () => `\n${note}\n`)
+
+/** 律师答了问题卡：记下这份文档的选择，并作为下一条消息发出去接着做 */
 export async function answerTrackingAsk(answer) {
   const last = messages.value[messages.value.length - 1]
   const ask = last && last.trackingAsk
@@ -1632,10 +1720,26 @@ export async function answerTrackingAsk(answer) {
     banner.value = t('fileOperationStale')
     return { needSettings: false }
   }
-  const choice = index === 0 ? 'direct' : 'comments'
+  const choice = (ask.reason === 'commentsOnly' ? ['comments', 'none'] : ['direct', 'comments'])[index]
+  // 「不要动」要告诉模型还剩几处：发出前现读（dev-board#2851）。读的这一会儿连点、换文档、先发了别的话都不算数
+  let left = null
+  let silent = false
+  if (ask.reason === 'resolve' && choice === 'comments') {
+    if (countingFor === ask.id) return { needSettings: false }
+    countingFor = ask.id
+    try { ({ left, silent } = await countTrackedChanges()) } finally { countingFor = null }
+    const now = messages.value[messages.value.length - 1]
+    if (!now || !now.trackingAsk || now.trackingAsk.id !== ask.id || ask.answered || streaming.value) return { needSettings: false }
+    if (documentIdentity().key !== ask.docKey) {
+      banner.value = t('fileOperationStale')
+      return { needSettings: false }
+    }
+  }
   const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
-  return send(formatted.prompt.replace(/\n(?=<\/[^\n]*$)/, `\n${answerStatus(ask.reason, choice)}\n`), {
+  return send(noteInAnswer(formatted.prompt, answerStatus(ask.reason, choice, left)), {
     displayText: formatted.displayText,
+    // 律师的回答一定要发出去：刚才已经没有回音就不再读正文，否则最多等 10 秒
+    docReadLimit: silent ? 0 : 10000,
     onAccepted: () => {
       setTrackingChoice(ask.docKey, ask.reason, choice)
       ask.answered = true
@@ -1792,7 +1896,14 @@ function closeConnection() {
  * 读当前文档正文并算内容哈希。与「确保连接」并行跑——它是发送路径上唯一的长活儿
  * （整篇正文最多 20 万字符），不该排在建连后面等。
  */
-async function readDocumentForSend() {
+async function readDocumentForSend(limitMs) {
+  if (limitMs === undefined) return readDocumentNow()
+  if (!limitMs) return { doc: null, hash: '' }
+  let timer
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, limitMs, { doc: null, hash: '' }) })
+  try { return await Promise.race([readDocumentNow(), late]) } finally { clearTimeout(timer) }
+}
+async function readDocumentNow() {
   const startedAt = nowMs()
   const doc = await readActiveDocument()
   const hash = doc ? await hashContent(doc.inlineContent) : ''
@@ -2036,6 +2147,7 @@ function finishStopLocally() {
  *     用户气泡与落库的 displayContent 是这一句；
  *   - onAccepted：消息确定要发出（过了所有前置守卫、用户气泡已入列）的那一刻回调，
  *     问题卡据此把选择记成只读态。前置守卫没过就不调，卡片仍可再点。
+ *   - docReadLimit：读正文最多等几毫秒（0 = 不读），到时只带文档身份发出，并告诉模型现状未知（问题卡作答）。
  */
 export async function send(overrideText, sendOpts) {
   const override = typeof overrideText === 'string' ? overrideText : null
@@ -2088,7 +2200,7 @@ export async function send(overrideText, sendOpts) {
     // 会话 ID 与 SSE 连接正常情况下已由预连备好，这里的 preconnect 只是兜底重试；
     // 读文档与它并行——两件事互不依赖，串起来就是白等一个往返。
     const [read] = await Promise.all([
-      includeDocument.value ? readDocumentForSend() : Promise.resolve(null),
+      includeDocument.value ? readDocumentForSend(opts.docReadLimit) : Promise.resolve(null),
       preconnect()
     ])
 
@@ -2106,7 +2218,8 @@ export async function send(overrideText, sendOpts) {
     if (!activeContext) activeContext = readDocumentMeta()
 
     const clientRequestId = randomId()
-    const buildPayload = (context) => buildChatPayload({ clientRequestId, projectId, prompt, displayText }, context)
+    const told = read && !read.doc && opts.docReadLimit !== undefined ? noteInAnswer(prompt, TEXT_UNREAD_NOTE) : prompt
+    const buildPayload = (context) => buildChatPayload({ clientRequestId, projectId, prompt: told, displayText }, context)
 
     try {
       await postChat(settings, buildPayload(activeContext))
@@ -2140,7 +2253,7 @@ export async function send(overrideText, sendOpts) {
     if (perfRound) perfRound.chatAcceptedMs = perfSince()
   } catch (e) {
     if (gen !== generation) return { needSettings: false }
-    failSend(e, assistant, userBubble, prompt, displayText)
+    failSend(e, assistant, userBubble, prompt, displayText, opts.docReadLimit)
   }
   return { needSettings: false }
 }
@@ -2150,7 +2263,7 @@ export async function send(overrideText, sendOpts) {
  * 原文放回输入框（用户正打着别的内容时不覆盖）并给「重试」；错误说明走横幅。
  * 带 displayText 的（问题卡作答）发出的是结构化文本，放回输入框没有意义，保留气泡、只在错误行说明。
  */
-function failSend(e, assistant, userBubble, prompt, displayText) {
+function failSend(e, assistant, userBubble, prompt, displayText, docReadLimit) {
   const text = sendErrorText(e)
   disableDocDedup()
   finishStreaming()
@@ -2163,7 +2276,7 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
         const i = messages.value.indexOf(m)
         if (i >= 0) messages.value.splice(i, 1)
       }
-      return send(prompt, { displayText })
+      return send(prompt, { displayText, docReadLimit })
     })
     return
   }
@@ -2191,6 +2304,9 @@ export function openModelList() {
 /** 用户点了「同意并继续」：记下同意，再把留在输入框里的那句话发出去。没记上返回 false。 */
 export async function acceptConsent() {
   const gen = generation
+  const card = consentCard
+  // 换了 AI 账户或清单：同意的不再是卡上说的那件事，不记同意也不接着做
+  if (!(await consentStillValid(card && card.modelId))) return true
   try {
     await crossBorderConsent(ctx.settings, 'POST')
   } catch (e) {
@@ -2198,10 +2314,9 @@ export async function acceptConsent() {
     return false
   }
   // 等回包时换了账户或会话：这份同意属于前一个人，不替后一个人发任何东西
-  if (gen !== generation) return true
-  consentRequired.value = false
+  if (gen !== generation || consentCard !== card) return true
   const then = afterConsent
-  afterConsent = null
+  closeConsent()
   if (then) await then()
   return true
 }
@@ -2213,6 +2328,8 @@ export async function acceptConsent() {
 function sendErrorText(e) {
   const status = e && e.status
   if (e && e.authExpired) return t('sessionExpired')
+  const ownAiError = formatOwnAiError((e && (e.ownAiRaw || e.message)) || e, t)
+  if (ownAiError) return ownAiError
   if (status === 403 || status === 404) {
     return conversationPersisted ? t('conversationDenied') : t('conversationExpiredRetryFailed')
   }
@@ -2248,16 +2365,36 @@ export async function answerAskUser(answer) {
   const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
   if (!formatted) return { needSettings: false }
   let target = null
+  let targetMsg = null
   for (let i = messages.value.length - 1; i >= 0; i--) {
     const q = messages.value[i].question
-    if (isAskUserQuestion(q) && q.id === (answer.id || '')) { target = q; break }
+    if (isAskUserQuestion(q) && q.id === (answer.id || '')) {
+      target = q
+      targetMsg = messages.value[i]
+      break
+    }
   }
+  const isOfficialImage = (answer.confirmKind === 'official_image')
+    || (target && target.confirmKind === 'official_image')
+  const picked = Array.isArray(answer.selected) && answer.selected.length === 1
+    ? String(answer.selected[0] || '').trim()
+    : ''
+  const isSwitchAccount = isOfficialImage && Boolean(picked) && (
+    (target && Array.isArray(target.options) && target.options.length >= 2 && picked === String(target.options[1] || '').trim())
+    || picked === '换账户'
+    || picked === 'Switch account'
+  )
   return send(formatted.prompt, {
     displayText: formatted.displayText,
     onAccepted: () => {
       if (target) {
         target.answered = true
         target.answer = { selected: [...(answer.selected || [])], other: answer.other || '' }
+      }
+      // INTERFACE.md §7.5: Word/WPS add-in cannot open desktop Settings directly;
+      // show a clear persistent notice on the card message pointing to desktop Settings.
+      if (isSwitchAccount && targetMsg) {
+        targetMsg.notice = t('ownAiSwitchInDesktop')
       }
     }
   })

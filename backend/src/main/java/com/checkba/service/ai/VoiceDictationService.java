@@ -189,14 +189,14 @@ public class VoiceDictationService {
             if (!platformAiChannel.availableFor(userId)) {
                 // 没有账户（桌面未连接 / 云端未桥接）：4011，调用方就地弹登录（登录后置，dev-board#1046）
                 throw com.checkba.service.account.AccountRequired.exception(
-                        com.checkba.service.account.AccountRequired.REASON_DICTATION, LangText.of(
-                                "语音听写走平台通道，需要连接 AI WorkDeck 账户",
-                                "Dictation uses the platform channel and needs a connected AI WorkDeck account"));
+                        com.checkba.service.account.AccountRequired.REASON_DICTATION, LangText.branded(
+                                "语音听写走平台通道，需要连接 [[brand]] 账户",
+                                "Dictation uses the platform channel and needs a connected [[brand]] account"));
             }
             // 账户在、只是这一刻取不到密钥（未分配额度 / 官网抖动）：不是「要登录」
             throw new IllegalStateException(LangText.of(
-                    "语音听写暂时取不到平台通道（可能尚未分配 AI 额度，或官网暂时不可达），请稍后重试",
-                    "Dictation can't reach the platform channel right now (AI Credits may not be allocated yet, or the website is unreachable); please retry shortly"));
+                    "语音听写暂时取不到平台通道（可能账户尚未就绪，或官网暂时不可达），请稍后重试",
+                    "Dictation can't reach the platform channel right now (your account may not be ready yet, or the website is unreachable); please retry shortly"));
         }
 
         if (capture) usageAccountant.ensureBaselineAsync(userId);
@@ -291,8 +291,8 @@ public class VoiceDictationService {
         if (response.statusCode() == 402) {
             throw new com.checkba.service.account.AccountException(
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
-                    LangText.of("账户 Credits 余额不足，充值后即可继续听写",
-                            "Your Credits balance is insufficient. Top up to continue dictation"), "no_credits");
+                    com.checkba.service.account.TopUp.text("creditsUsedUp", "账户余额不足，充值后即可继续听写",
+                            "Your balance is insufficient. Top up to continue dictation"), "no_credits");
         }
         if (response.statusCode() == 429) {
             throw new IllegalStateException(LangText.of("听写请求过于频繁，请稍候几秒再试", "Too many dictation requests; wait a few seconds and retry"));

@@ -63,6 +63,9 @@ public class MeetingAutoInterviewService {
     private final SystemSettingService settings;
     private final ObjectProvider<MessageCenterService> messages;
     Drafter drafter;
+    /** The transcript is the text of the recording file, so the mark on that file covers it (dev-board#2801). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     public MeetingAutoInterviewService(MeetingRecordingRepository meetings,
                                        MeetingRecordingService meetingService,
@@ -190,6 +193,8 @@ public class MeetingAutoInterviewService {
             if (chunks.isEmpty()) throw new IllegalStateException(LangText.of("暂无转写内容", "No transcript content"));
             StringBuilder body = new StringBuilder();
             for (int i = 0; i < chunks.size(); i++) {
+                String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m.getAudioFileId());
+                if (refusal != null) throw new IllegalStateException(refusal);
                 String text = drafter.draft(m.getProjectId(), m.getCreatedBy(), systemPrompt(),
                         LangText.of("转写稿第 " + (i + 1) + "/" + chunks.size() + " 段：\n", "Transcript part " + (i + 1) + "/" + chunks.size() + ":\n")
                                 + chunks.get(i));

@@ -789,6 +789,8 @@ public class AssignmentService {
         m.put("did", r.getDid());
         m.put("needs", r.getNeeds());
         m.put("remarks", r.getRemarks());
+        // 中途换到备用模型时写出结果的那个模型；没换过为 null
+        m.put("answeredModel", r.getAnsweredModel());
         // 这次运行到了单次花费上限，没读完（第一级花费闸）：详情里一行
         m.put("stoppedReadingAtLimit", Boolean.TRUE.equals(r.getStoppedReadingAtLimit()));
         // 为什么没读完（SPEND / ROUNDS / REVIEW），详情按它说一句真话；旧行没有原因按 SPEND
@@ -1097,6 +1099,8 @@ public class AssignmentService {
                     || Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID)
                     || AssignmentEngine.generatedOrBlank(f.getMetaJson()) || AssignmentEngine.sensitive(f)) {
                 settled = true;   // 永远不算新文件
+            } else if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) {
+                settled = false;  // kept from the AI: not read now, and still new if a lawyer switches it back
             } else if (f.getFileSize() == null || f.getFileSize() <= 0) {
                 settled = false;  // 还没有内容：之后写进内容就算新文件
             } else {

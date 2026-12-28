@@ -22,7 +22,7 @@
  *   jsplugins.xml       企业版私有部署模板
  *
  * 用法：
- *   node scripts/build-wps.mjs [--url https://addin.aiworkdeck.com/wps-addin] [--out dist-wps]
+ *   node scripts/build-wps.mjs [--url https://addin.yourfirm.com/wps-addin] [--out dist-wps]
  *   部署地址也可用环境变量 WPS_ADDIN_BASE_URL 提供；先跑 npm run build 出 dist/。
  *
  * 与 wpsjs CLI 的关系：机制一比一对拍其 publish.js（PUBLISH_REPLACE_STRING /
@@ -32,26 +32,33 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { enabledSites, resolveTokens, tokenValues } from '../../brand/tools/lib/brand.mjs'
+import { escapeJs, escapeXml, escaped, loaded, officeIcon } from '../brand.mjs'
+import { element, rewriteXml } from '../xml.mjs'
 
-const DEFAULT_BASE_URL = 'https://addin.aiworkdeck.com/wps-addin'
+const { sites, ids } = loaded.brand
+const DEFAULT_BASE_URL = `${sites[enabledSites(loaded)[0]].hosts.cloudBackend}/wps-addin`
 /** 加载项注册名（写进用户本机 publish.xml；三宿主同名不同 type） */
-const ADDON_NAME = 'aiworkdeck'
+const ADDON_NAME = ids.office.wpsAddinName || ids.desktop.packageName
+/** WPS 加载项只面向中文用户，页面与功能区用中文名 */
+const NAMES = tokenValues(loaded, 'zh-CN')
+const HTML_NAMES = escaped(NAMES, escapeXml)
 
 /**
  * 安装页品牌覆盖样式（对齐官网 DESIGN.md：纸面底 + 衬线标题/眉标 + 白卡 + 品牌绿）。
  * 只追加 <style>，vendor 模板与机制 JS 一行不改；选择器全部钉在模板既有类名上。
  * 衬线字体走系统栈（Songti/SimSun 兜底），不引外部字体——安装页要在离线/内网可用。
- * 色值取自 design/tokens/awd-palette.json 的 roles.light（Obsidian Pine v3，本页没有 --awd-* 令牌运行时，只能写字面量）：
- *   bg #EDF2F0 / surface #F9FBFA / surface-2 #E8EFEA / surface-3 #DAE4DE / border-strong #B3C3BB /
- *   text #0B1F1C / text-2 #465250 / text-3 #5C6763 / accent #1E4D45 / accent-hover #163B35 / danger #B5483C。
- *   改配色时按角色同步这里。
+ * 色值取自品牌 palette.json 的 roles.light（本页没有 --awd-* 令牌运行时，构建时填入）。
  */
+const C = loaded.palette.roles.light
+/** #RRGGBB 加透明度 */
+const alpha = (hex, a) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')}, ${a})`
 const BRAND_STYLE = `    <style id="awd-brand">
         body {
             margin: 0;
             padding: 48px 24px 64px;
-            background: #EDF2F0;
-            color: #0B1F1C;
+            background: ${C.bg};
+            color: ${C.text};
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Inter", sans-serif;
             -webkit-font-smoothing: antialiased;
         }
@@ -64,66 +71,66 @@ const BRAND_STYLE = `    <style id="awd-brand">
             font-size: 11px;
             font-weight: 600;
             letter-spacing: 0.22em;
-            color: #1E4D45;
+            color: ${C.accent};
         }
-        .awd-eyebrow-line { width: 32px; height: 1px; background: #1E4D45; }
+        .awd-eyebrow-line { width: 32px; height: 1px; background: ${C.accent}; }
         .awd-note {
             max-width: 760px;
             margin: -18px auto 24px;
             padding: 12px 16px;
-            background: #F9FBFA;
-            border: 1px solid rgba(218, 228, 222, 0.9);
-            border-left: 3px solid #1E4D45;
+            background: ${C.surface};
+            border: 1px solid ${alpha(C['surface-3'], 0.9)};
+            border-left: 3px solid ${C.accent};
             border-radius: 8px;
             font-size: 13px;
             line-height: 1.8;
-            color: #465250;
+            color: ${C['text-2']};
         }
-        .awd-note b { color: #163B35; }
+        .awd-note b { color: ${C['accent-hover']}; }
         .divTitle {
             max-width: 760px;
             margin: 0 auto 28px;
             font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
             font-size: 32px;
             font-weight: 700;
-            color: #163B35;
+            color: ${C['accent-hover']};
         }
         .addonList {
             max-width: 760px !important; /* 机制 JS 会写 inline 800*dpr，压回 */
             margin: 0 auto;
             padding: 8px 24px 16px;
-            background: #F9FBFA;
-            border: 1px solid rgba(218, 228, 222, 0.9);
+            background: ${C.surface};
+            border: 1px solid ${alpha(C['surface-3'], 0.9)};
             border-radius: 12px;
-            box-shadow: 0 18px 40px -18px rgba(30, 77, 69, 0.12);
+            box-shadow: 0 18px 40px -18px ${alpha(C.accent, 0.12)};
         }
         .addonItem { font-size: 13px; line-height: 40px; margin-bottom: 0; border-radius: 6px; }
-        .addonItem .addonItemName4 { font-size: 12px; line-height: 1.6; color: #5C6763; word-break: break-all; }
-        .addonItem:hover { border: 0; border-radius: 6px; background: #E8EFEA; }
+        .addonItem .addonItemName4 { font-size: 12px; line-height: 1.6; color: ${C['text-3']}; word-break: break-all; }
+        .addonItem:hover { border: 0; border-radius: 6px; background: ${C['surface-2']}; }
         .addonItemTitle,
         .addonItemTitle:hover {
             background: transparent;
             border: 0;
-            border-bottom: 1px solid #DAE4DE;
+            border-bottom: 1px solid ${C['surface-3']};
             border-radius: 0;
             font-size: 11px;
             letter-spacing: 0.08em;
-            color: #5C6763;
+            color: ${C['text-3']};
         }
-        .addonItemButton { padding: 5px 14px; background-color: #1E4D45; border-radius: 6px; font-size: 12px; }
-        .addonItemButton:hover { background-color: #163B35; }
+        .addonItemButton { padding: 5px 14px; background-color: ${C.accent}; border-radius: 6px; font-size: 12px; }
+        .addonItemButton:hover { background-color: ${C['accent-hover']}; }
         .ClearAll {
             max-width: 760px !important;
             margin: 24px auto 0;
             box-sizing: border-box;
             font-size: 13px;
             line-height: 40px;
-            color: #5C6763;
-            background: #F9FBFA;
-            border: 1px solid #DAE4DE;
+            color: ${C['text-3']};
+            background: ${C.surface};
+            border: 1px solid ${C['surface-3']};
             border-radius: 8px;
         }
-        .ClearAll:hover { border-radius: 8px; border-color: #B3C3BB; background: #E8EFEA; color: #B5483C; }
+        .ClearAll:hover { border-radius: 8px; border-color: ${C['border-strong']}; background: ${C['surface-2']}; color: ${C.danger}; }
         /* 空态：WPS 本地服务没连上时表格只剩表头，给一句解释（纯 CSS，不动机制） */
         .addonList:has(.addonItemTitle:only-child)::after {
             content: "未检测到已发布的加载项。请确认本机已安装并启动过 WPS Office，并允许浏览器打开 WPS 以连接本地服务。";
@@ -131,7 +138,7 @@ const BRAND_STYLE = `    <style id="awd-brand">
             padding: 28px 0 20px;
             text-align: center;
             font-size: 13px;
-            color: #5C6763;
+            color: ${C['text-3']};
         }
     </style>`
 
@@ -183,11 +190,15 @@ fs.mkdirSync(path.join(outDir, 'wps', 'images'), { recursive: true })
 
 // 1) ribbon 薄壳
 const shellDir = path.join(rootDir, 'wps')
-for (const f of ['manifest.xml', 'ribbon.xml', 'index.html', 'main.js']) {
-  fs.copyFileSync(path.join(shellDir, f), path.join(outDir, 'wps', f))
+fs.mkdirSync(path.join(outDir, 'wps', 'js'))
+const scripts = fs.readdirSync(path.join(shellDir, 'js')).map((f) => `js/${f}`)
+for (const f of ['manifest.xml', 'ribbon.xml', 'index.html', 'main.js', ...scripts]) {
+  const text = fs.readFileSync(path.join(shellDir, f), 'utf8')
+  const fill = (value, names) => resolveTokens(value.replaceAll('{{addonName}}', () => ADDON_NAME), names)
+  fs.writeFileSync(path.join(outDir, 'wps', f), f.endsWith('.xml') ? rewriteXml(text, (value) => fill(value, NAMES))
+    : resolveTokens(text, f.endsWith('.js') ? escaped(NAMES, escapeJs) : HTML_NAMES))
 }
-fs.cpSync(path.join(shellDir, 'js'), path.join(outDir, 'wps', 'js'), { recursive: true })
-fs.copyFileSync(path.join(rootDir, 'assets', 'icon-32.png'), path.join(outDir, 'wps', 'images', 'icon-32.png'))
+fs.writeFileSync(path.join(outDir, 'wps', 'images', 'icon-32.png'), officeIcon(32))
 
 // 2) 任务窗格：Vite 产物整份进 ui/。
 // 但 dist/ 是双入口（taskpane.html = Office 面，taskpane-wps.html = WPS 面），
@@ -226,7 +237,7 @@ installHtml = installHtml.replace(/SERVERID_REPLEASE_STRING/, 'getServerId()')
 const AWD_INSTALL_NOTE = `    <div class="awd-note">
       装好之后还有两步，缺一不可：<br>
       1. 分别打开 WPS <b>文字 / 表格 / 演示</b>，各会弹一次「是否允许加载项运行」，点<b>允许</b>——授信是按宿主分别发生的。<br>
-      2. <b>重启该宿主</b>。点完允许的那一次不会加载，重启后「AI WorkDeck」选项卡才出现。<br>
+      2. <b>重启该宿主</b>。点完允许的那一次不会加载，重启后「${HTML_NAMES.brand}」选项卡才出现。<br>
       如果哪个宿主的选项卡不见了、或者图标空白点了没反应：在上表把那一行<b>先「卸载」再「安装」，然后重启该宿主</b>即可恢复。
     </div>`
 
@@ -236,10 +247,10 @@ const AWD_INSTALL_NOTE = `    <div class="awd-note">
 // 机制 JS 会往 .addonList/.ClearAll 写 inline maxWidth（800*dpr），只能用
 // !important 压回；「验证中/正常/无效」状态色也是 inline 写入，刻意不动。
 installHtml = installHtml
-  .replace('<title>WPS加载项配置</title>', '<title>AI WorkDeck - WPS 加载项安装</title>')
+  .replace('<title>WPS加载项配置</title>', () => `<title>${HTML_NAMES.brand} - WPS 加载项安装</title>`)
   .replace('>WPS加载项配置</div>', '>WPS 加载项安装</div>')
-  .replace('<div class="divTitle">', '<div class="awd-eyebrow"><span class="awd-eyebrow-line"></span>AI WORKDECK</div>\n    <div class="divTitle">')
-  .replace('<div class="addonList"', `${AWD_INSTALL_NOTE}\n    <div class="addonList"`)
+  .replace('<div class="divTitle">', () => '<div class="awd-eyebrow"><span class="awd-eyebrow-line"></span>' + escapeXml(NAMES.brand.toUpperCase()) + '</div>\n    <div class="divTitle">')
+  .replace('<div class="addonList"', () => `${AWD_INSTALL_NOTE}\n    <div class="addonList"`)
   .replace('</head>', `${BRAND_STYLE}\n</head>`)
 // 提示段是靠锚点插进去的，锚点漂了就会静默丢掉——而丢掉的正是「装完要重启宿主」
 // 这句话，用户装完只会以为插件坏了。宁可构建失败也不出一份没有提示的安装页。
@@ -251,7 +262,7 @@ fs.writeFileSync(path.join(outDir, 'install.html'), installHtml)
 // 4) 企业版私有部署模板（oem.ini 的 JSPluginsServer 指向这份文件的部署地址）
 const jsplugins = ['<jsplugins>']
 for (const a of addons) {
-  jsplugins.push(`    <jspluginonline name="${a.name}" type="${a.addonType}" url="${a.url}"/>`)
+  jsplugins.push(`    ${element('jspluginonline', { name: a.name, type: a.addonType, url: a.url })}`)
 }
 jsplugins.push('</jsplugins>', '')
 fs.writeFileSync(path.join(outDir, 'jsplugins.xml'), jsplugins.join('\n'))

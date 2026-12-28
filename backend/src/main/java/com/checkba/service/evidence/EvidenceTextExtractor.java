@@ -84,7 +84,7 @@ public class EvidenceTextExtractor {
             return null;
         }
         // 只认 filePath（dev-board#1035）：wpsFileId 不是存储键，DocumentTextService 也已不再拿它兜底
-        if (!StringUtils.hasText(file.getFilePath())) {
+        if (!StringUtils.hasText(file.getFilePath()) || !com.checkba.service.ProjectFileAccessService.canAiRead(file)) {
             return null;
         }
         String type = typeOf(file);

@@ -100,7 +100,7 @@ public class ConversationSummarizer {
         String prompt = String.format(SUMMARY_PROMPT, content);
 
         try {
-            ChatLanguageModel model = chatModelFactory.getAuxChatModel();
+            ChatLanguageModel model = chatModelFactory.getSmallHelperModel();
             var response = model.generate(UserMessage.from(prompt));
             recordUsage(response, chatModelFactory.modelIdOf(model), projectId, conversationId);
             String summaryText = response.content().text();
@@ -142,11 +142,11 @@ public class ConversationSummarizer {
         String content = formatMessagesCompact(messages);
         
         try {
-            ChatLanguageModel model = chatModelFactory.getAuxChatModel();
+            ChatLanguageModel model = chatModelFactory.getSmallHelperModel();
             var response = model.generate(UserMessage.from(String.format(QUICK_SUMMARY_PROMPT, content)));
             // 即时压缩的调用方（ContextCompressor）不带 project/conversation，只能按当前身份记账
             recordUsage(response, chatModelFactory.modelIdOf(model), null, null);
-            String summary = cleanSummaryOutput(response.content().text());
+            String summary = limitQuickSummary(cleanSummaryOutput(response.content().text()));
             
             // 确保法律关键信息被保留
             StringBuilder result = new StringBuilder(summary);
@@ -165,6 +165,40 @@ public class ConversationSummarizer {
             log.warn("Quick summary failed, using fallback: {}", LogSafe.why(e));
             return generateFallbackQuickSummary(messages, legalRefs, amounts, dates);
         }
+    }
+
+    // Keep whole numeric/date/amount expressions and Chinese statute references at the cut.
+    private static final String NUMBER = "[\\p{N}零〇一二三四五六七八九十百千万亿两壹贰叁肆伍陆柒捌玖拾佰仟]+";
+    private static final String MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)";
+    private static final String ARTICLE = "第\\s*" + NUMBER + "\\s*条(?:之" + NUMBER + ")?(?:\\s*第\\s*" + NUMBER + "\\s*款)?"
+            + "(?:\\s*第\\s*[（(]?" + NUMBER + "[）)]?\\s*项)?";
+    private static final Pattern QUICK_FACT = Pattern.compile(
+            "《[^《》\\r\\n]+》(?:\\s*" + ARTICLE + ")?|" + ARTICLE
+            + "|(?:" + MONTH + "\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+" + MONTH + "\\s+\\d{4})"
+            + "|(?:人民币\\s*|RMB\\s*|CNY\\s*|(?:USD|EUR|GBP|HKD|JPY)\\s*|[￥¥$€£]\\s*)?[+-]?" + NUMBER
+            + "(?:(?:[.,，:/：\\-–]" + NUMBER + ")|(?:\\s*[年月日号时分秒]\\s*" + NUMBER + "))*"
+            + "(?:\\s*(?:万元|亿元|万|亿|元|圆|美元|欧元|英镑|港元|日元|人民币|USD|EUR|GBP|HKD|JPY|CNY|RMB|%|％|年|月|日|号|时|分|秒))?",
+            Pattern.CASE_INSENSITIVE);
+
+    static String limitQuickSummary(String text) {
+        if (text.codePointCount(0, text.length()) <= 100) return text;
+        int end = text.offsetByCodePoints(0, 100);
+        List<int[]> facts = new ArrayList<>();
+        Matcher matcher = QUICK_FACT.matcher(text);
+        while (matcher.find()) facts.add(new int[] {matcher.start(), matcher.end()});
+        // Overlapping facts are covered by the longest alternative above. Move back, never extend the limit.
+        for (int[] fact : facts) {
+            if (fact[0] < end && end < fact[1]) end = fact[0];
+        }
+        for (int i = end - 1; i >= 0; i--) {
+            char c = text.charAt(i);
+            if ("。！？!?；;\n.".indexOf(c) < 0) continue;
+            int boundary = i + 1;
+            if (c == '.' && boundary < text.length() && !Character.isWhitespace(text.charAt(boundary))) continue;
+            if (facts.stream().noneMatch(f -> f[0] < boundary && boundary < f[1]))
+                return text.substring(0, boundary).stripTrailing();
+        }
+        return text.substring(0, end).stripTrailing();
     }
 
     /**

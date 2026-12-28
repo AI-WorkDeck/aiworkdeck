@@ -461,7 +461,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 .thenReturn(failingWith(new dev.ai4j.openai4j.OpenAiHttpException(402, "insufficient credits")));
         String notice = com.checkba.service.AppLanguageScope.call("zh-CN", () -> {
             runContinuation("conv-continue-credit");
-            return "AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试";
+            return "账户余额已用完，已在此停止。余额不够的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试";
         });
         assertHalfAnswerKept("conv-continue-credit", notice);
     }
@@ -534,7 +534,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
     void everyNoticeHasEveryLanguage() throws Exception {
         try (var in = getClass().getResourceAsStream("/i18n/ai-failure-notices.json")) {
             var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in);
-            assertEquals(15, root.size());   // +balanceTooLowForRequest, platformCreditsUnavailable (0.95.2), modelNotConfigured (dev-board#2611)
+            assertEquals(17, root.size());   // +balanceTooLowForRequest, platformCreditsUnavailable (0.95.2), modelNotConfigured (dev-board#2611); +emptyAnswer, emptyAnswerAfterChange (dev-board#2894)
             root.fields().forEachRemaining(e -> {
                 for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
                     assertFalse(e.getValue().path(locale.code()).asText().isBlank(), e.getKey() + " " + locale.code());

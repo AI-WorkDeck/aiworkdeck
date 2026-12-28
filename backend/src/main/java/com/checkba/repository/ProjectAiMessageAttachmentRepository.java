@@ -21,6 +21,13 @@ public interface ProjectAiMessageAttachmentRepository
             @org.springframework.data.repository.query.Param("afterId") Long afterId,
             org.springframework.data.domain.Pageable pageable);
 
+    /** Whether any of these files was attached in the conversation up to that time (dev-board#2801). */
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(a) > 0 FROM ProjectAiMessageAttachment a WHERE a.fileId IN :fileIds "
+            + "AND a.messageId IN (SELECT m.id FROM ProjectAiMessage m WHERE m.conversationId = :conversationId AND m.createdAt <= :until)")
+    boolean attachedUntil(@org.springframework.data.repository.query.Param("conversationId") String conversationId,
+                          @org.springframework.data.repository.query.Param("fileIds") List<String> fileIds,
+                          @org.springframework.data.repository.query.Param("until") java.time.LocalDateTime until);
+
     /** 会话被删除时一并清掉。 */
     void deleteByMessageIdIn(List<Long> messageIds);
 }

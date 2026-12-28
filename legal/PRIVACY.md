@@ -128,6 +128,8 @@
 
 助理的设定与记忆只保存在你的电脑上；与该助理对话或它执行交办时，会作为上下文发给你选用的 AI 模型。
 
+AI 在案件里记住的习惯和事项，存在你的电脑上；项目在团队服务器上的，存在那台服务器上。对话时会发给你选用的 AI 模型。你让 AI 记住的个人习惯里如果写有该案件的名称或编号，会存进该案件的记忆，不进你的个人记忆，项目里除客户外的其他成员都能看到。其中多数可以在该案件的记忆页查看、修改和删除；少数没有对应的页面：旧版本从对话中自动整理的当事人、日期和法条引用，以及 AI 直接填写的项目名称、类型、相关公司、交易结构和金额。
+
 以上除案件库、明确开启的文件云端备份、手机日程和个人助理外，中转区里的文件都是「送达即删」：云端只做暂存，不做长期归档。
 
 **律所云端：客户管理（可选，默认关闭）。** 只有律所管理员在律所管理插件的「律所云端」设置中开启后才可用；未开启时，客户档案只保存在各自桌面端的本机台账。开启后，律师可主动把本人维护的客户档案上传到律所云端（插件云后端，按律所隔离；按账户名录核验同所成员身份），或直接在云端新建、修改。上传与保存的内容为：客户名称、统一社会信用代码、主体类型、所属行业、地址、备注、联系人（姓名、职务、电话、邮箱）、客户维护人与主办合伙人，以及客户与股东、实际控制人、供应商、配偶等主体之间的关系与持股比例。收案、收费、开票回款、往来记录和工作记录不会上传。同所可见范围：律所管理员、客户维护人和主办合伙人可看完整档案并修改；其他律师只看到客户名称、编号、维护人和主办合伙人。提交律所云端利冲协作时，会一并检索全所客户与关联主体；命中的关系链只写进被征询律师本人的摘要，其他律师承办案件的名称仍只给相关律师本人。管理员关闭开关后，云端客户读写与利冲检索随即停止。删除在应用内完成：管理员关闭开关时可勾选「同时删除云端客户数据」，也可随时单独删除本所在云端的全部客户数据；律师可从云端撤回自己维护的客户。删除即从云端数据库移除，不可恢复，不影响各律师本机的档案；未删除的档案在开关关闭期间保留在云端，但不再被读取或检索。
@@ -190,6 +192,19 @@ CourtListener 连接器用于核验美国判例引文、检索判例及查看判
 你主动开启并填写自己在 Free Law Project / CourtListener 申请的 API Token 后，本机（或当前运行后端）会使用该 Token 直接连接 `https://www.courtlistener.com`，仅发送当次操作所需的引文文本、检索关键词或判例/簇编号（不经 AI WorkDeck 计费网关，不扣平台 Credits）。无关案卷文件、本机知识库笔记及 AI WorkDeck 账户凭据不会被发送。你的 API Token 按账户与工作区加密保存在本地凭据库中，不回显、不提供给模型。
 
 CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址、请求时间、客户端标识（`User-Agent`）、你的 API Token 及本次查询参数，适用 Free Law Project 的服务条款与隐私政策。在设置中关闭连接器或清除 Token 后立即停止后续请求，已发出的查询无法撤回。
+
+## 四之四、源码本地一键演示预构建包与浏览器编辑器下载（quickstart）
+
+仅当你从源码包或源码仓手动运行本地开发演示脚本 `./scripts/quickstart.sh` 时，脚本会默认执行以下两类只读公开构件下载；桌面安装包、Office/WPS 插件与常规生产服务端均不发起这些请求：
+
+1. **预构建后端 JAR**：当源码包附带与当前源码提交号一致的 `scripts/quickstart/prebuilt-backend.manifest.json` 时，默认通过 HTTPS 从阿里云北京公开只读对象存储桶 `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com`（`/demo/quickstart/sha-<提交号>/` 路径）下载对应平台的预构建后端 JAR 包，以跳过本地 Maven 编译。脚本不信任同桶 `.sha256` 文件，所有下载字节在运行前均按源码包内清单核对提交号、字节数与 SHA256，校验失败或下载失败时立即删除临时文件并退回本地 Maven 构建，绝不启动未通过校验的 JAR。设置 `AWD_NO_PREBUILT=1` 可完全关闭此下载并始终在本地构建。
+2. **浏览器文档编辑器引擎与字体（LOWA）**：默认构建前端编辑器包装页并由 `demo/tools/fetch-lowa.mjs` 通过 HTTPS 下载固定版本的 LibreOffice WASM 引擎与开源字体，依次尝试：
+   - 北京公开只读对象存储桶 `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com`（引擎 `/demo/lowa/<引擎版本>/`，字体 `/demo/fonts/`）；
+   - 官网引擎源 `www.aiworkdeck.com`（`/lowa-engine/<引擎版本>/`）与国际镜像 `www.workdeck.ai`（`/lowa-engine/<引擎版本>/`）；
+   - 当上述字体副本不可达或校验不通过时，回退至上游开源字体源 `cdn.jsdelivr.net`、`github.com` 与 `raw.githubusercontent.com`。
+   所有引擎与字体文件仅按仓库内固定清单（`demo/lowa-engine.sha256.json` 与 `desktop/scripts/fetch-lowa-assets.js` 的 `FONT_PINS`/`METRIC_FONT_PINS`）逐字节校验 SHA256，绝不信任桶内 `.sha256` 文件；下载失败、构建失败或校验不通过时立即删除未校验文件，演示仍以只读预览模式启动且绝不加载未通过校验的引擎。设置 `AWD_NO_EDITOR=1` 可关闭此下载并跳过编辑器安装。
+
+上述请求仅读取公开构建与开源字体文件，不上传你的文档、项目、账户凭据或任何用户数据；对应存储或托管服务会依各自隐私政策获知你的来源 IP 地址、请求时间与客户端标识（`User-Agent`）。
 
 ---
 
@@ -367,6 +382,8 @@ The personal assistant additionally requires file backup consent and explicit cl
 
 An assistant's profile and memories are saved only on your computer. When you chat with that assistant, or it carries out a standing instruction, they are sent as context to the AI model you have chosen.
 
+The habits and matter details the AI remembers in a matter are stored on your computer; for projects on a team server, on that server. They are sent to the AI model you chose when you chat. If a personal habit you ask the AI to remember names the matter or its numbers, it is saved in that matter's memory instead of your personal memory, and the other members of the project, except clients, can see it. Most of them can be viewed, changed and deleted on the matter's memory page. A few items have no page: parties, dates and cited provisions that older versions collected from chats by themselves, and the project name, type, related companies, transaction structure and amount that the AI fills in directly.
+
 Apart from the case library, explicitly enabled cloud file backups, mobile calendar snapshots and personal assistant data, files in the relay area are deleted on delivery: the cloud only stages them and is not a long-term archive.
 
 **What is kept: billing entries.** Each platform-sourced call leaves one ledger entry under your account recording the service name, operation, quantity (minutes / pages / calls / thousand characters), amount charged, timestamp, and idempotency key. It contains no request content, no result content, and no file names. These are financial records, kept for the life of the account, and visible to you under Settings → Account and Usage.
@@ -380,6 +397,13 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **App update checks.** Once a site is chosen, the desktop app periodically downloads a signed update manifest and, when a newer version exists, the matching update package or installer. Everything downloaded is verified against the public key built into the app and the hashes in the manifest before use. These requests only fetch files; no document, project or account data is uploaded, and the server sees your IP address and the time of the request. Hosts used: our update source `www.aiworkdeck.com` (the `/update/desktop/` path) and GitHub Release downloads on `github.com` (GitHub redirects to its own file-storage host to serve the file). The China site tries our update source first and GitHub second; the international site tries GitHub first and, **if GitHub cannot be reached (for example on a mainland-China network), falls back to our update source**, which serves the same signed files. Clean builds use only the update source stamped into the installer, and isolated instances (for example with `AWD_HOME` set) do not check for updates.
 
 **CourtListener connector (optional, off by default).** The CourtListener connector verifies U.S. case citations, searches case law, and fetches opinion text. It is **off by default**: while disabled or unconfigured, the app exposes no CourtListener tools and makes zero requests to CourtListener. When you enable it with your own Free Law Project / CourtListener API token, your local or running backend connects directly to `https://www.courtlistener.com` using that token and sends only the citation text, search queries, or opinion/cluster lookup IDs needed for the call (bypassing AI WorkDeck's billing gateway and using no platform Credits). Unrelated matter files, local vault notes, and AI WorkDeck account credentials are not sent. Your API token is stored encrypted per account and workspace, never echoed back, and never exposed to AI models. CourtListener (Free Law Project) receives the request IP address, timestamp, `User-Agent`, your API token, and query parameters under Free Law Project's terms and privacy policy. Turning off the connector or clearing the token immediately stops further requests; queries already sent cannot be recalled.
+
+**Local quickstart prebuilt backend and browser editor download (from-source demo).** Only when you manually run the local from-source demo script `./scripts/quickstart.sh`, the script performs up to two read-only public artifact downloads by default; the desktop app, Office/WPS add-in, and normal production servers never make these requests:
+
+- **Prebuilt backend JAR:** When run from a release source tarball containing a commit-matched `scripts/quickstart/prebuilt-backend.manifest.json`, the script downloads the platform's prebuilt backend JAR over HTTPS from the public read-only Alibaba Cloud Beijing OSS bucket `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com` (under `/demo/quickstart/sha-<commit>/`) to avoid a local Maven compile. It never trusts same-bucket `.sha256` files; downloaded bytes are verified against the commit-bound SHA256 and byte length in the source tarball's manifest before execution, and any mismatch or failure deletes the temporary file and falls back to a local Maven build without launching the JAR. Set `AWD_NO_PREBUILT=1` to disable this download completely and always build locally.
+- **Browser document editor engine and fonts (LOWA):** By default, the script builds the editor wrapper page and runs `demo/tools/fetch-lowa.mjs` over HTTPS to fetch the pinned LibreOffice WASM engine and open-source fonts from: (1) the public read-only Beijing OSS bucket `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com` (engine under `/demo/lowa/<engine-version>/`, fonts under `/demo/fonts/`); (2) engine fallbacks `www.aiworkdeck.com` (`/lowa-engine/<engine-version>/`) and `www.workdeck.ai` (`/lowa-engine/<engine-version>/`); and (3) upstream open-source font fallbacks `cdn.jsdelivr.net`, `github.com`, and `raw.githubusercontent.com` only if the OSS font copy is unreachable or fails verification. Every engine and font file is verified byte-for-byte against the repository's pinned checksums (`demo/lowa-engine.sha256.json` and `FONT_PINS` / `METRIC_FONT_PINS` in `desktop/scripts/fetch-lowa-assets.js`), never trusting `.sha256` files in the bucket. On download, build, or checksum failure, unverified engine files are deleted and never loaded, and the demo starts in read-only preview mode instead. Set `AWD_NO_EDITOR=1` to disable editor download and installation.
+
+These requests fetch only public build artifacts and open-source fonts and upload no documents, projects, credentials, or user data. The receiving storage or hosting services observe your source IP address, timestamp, and `User-Agent` under their respective privacy policies.
 
 ## Part 2 — Usage statistics
 

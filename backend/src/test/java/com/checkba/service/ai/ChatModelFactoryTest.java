@@ -29,6 +29,11 @@ import static org.mockito.Mockito.*;
  * OpenRouter key 后仍然连不上 AI（Connection refused :11434）。
  */
 class ChatModelFactoryTest {
+    /** Official channels always hand back the OpenRouter transport; the declared type is the shared interface (dev-board#2863). */
+    private static OpenRouterStreamingChatModel openRouter(CancellableStreamingChatModel model) {
+        return (OpenRouterStreamingChatModel) model;
+    }
+
 
     private AiModelProperties properties;
     private SystemSettingService systemSettingService;
@@ -304,8 +309,8 @@ class ChatModelFactoryTest {
         var reasoning = new com.checkba.config.AiReasoningProperties();
         reasoning.setModels(java.util.List.of("deepseek/deepseek-v4-flash")); reasoning.setEffortDefault("medium");
         factory.setReasoningPropertiesForTest(reasoning);
-        assertEquals("medium", factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(2)).reasoningEffort());
-        assertNull(factory.getWritingModel(java.time.Duration.ofSeconds(2)).reasoningEffort());
+        assertEquals("medium", openRouter(factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(2))).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(java.time.Duration.ofSeconds(2))).reasoningEffort());
     }
 
     @Test
@@ -322,24 +327,24 @@ class ChatModelFactoryTest {
         factory.setProviderRoutingForTest(routing, 9);
         var timeout = java.time.Duration.ofSeconds(2);
         var expected = new OpenRouterStreamingChatModel.ProviderRouting("throughput", java.util.List.of("fp8"), false, 9);
-        assertEquals(expected, factory.getAutomaticWritingModel(timeout).providerRouting());
-        assertEquals("medium", factory.getAutomaticWritingModel(timeout).reasoningEffort());
-        assertEquals(expected, factory.getAutomaticWritingReviewModel(timeout, 0).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
+        assertEquals(expected, openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
+        assertEquals("medium", openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
+        assertEquals(expected, openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3", AllowedModels.QWEN_3_8_MAX.getModelId()));
-        assertEquals(expected, factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
-        assertEquals("low", factory.getAutomaticWritingReviewModel(timeout, 1).reasoningEffort());
-        assertNull(factory.getWritingModel(timeout).providerRouting(), "Manual writing retains its existing route policy");
+        assertEquals(expected, openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
+        assertEquals("low", openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(timeout)).providerRouting(), "Manual writing retains its existing route policy");
         routing.setEnabled(false);
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 0).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
         routing.setEnabled(true);
         when(systemSettingService.get(eq("ai.defaultModel"), any())).thenReturn("deepseek/deepseek-v4-flash");
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting(), "Do not extend the configured model list");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting(), "Do not extend the configured model list");
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
     }
 
     @Test
@@ -350,22 +355,22 @@ class ChatModelFactoryTest {
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
         factory.setReasoningPropertiesForTest(reasoning);
         var timeout = java.time.Duration.ofSeconds(2);
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
-        assertNull(factory.getWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of("deepseek/deepseek-v4-flash"));
         for (String effort : java.util.List.of("high", "xhigh", "none")) {
             reasoning.setEffortDefault(effort);
-            assertEquals(effort, factory.getAutomaticWritingModel(timeout).reasoningEffort());
+            assertEquals(effort, openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         }
         reasoning.setEffortDefault("invalid");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(null);
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
         when(systemSettingService.get(eq("ai.defaultModel"), any())).thenReturn("qwen/qwen3.7-flash");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
     }
 
     @Test
@@ -377,15 +382,15 @@ class ChatModelFactoryTest {
         reasoning.setEffortDefault("high"); factory.setReasoningPropertiesForTest(reasoning);
         var timeout = java.time.Duration.ofSeconds(2);
         for (int reviewer = 0; reviewer < 2; reviewer++) {
-            var model = factory.getAutomaticWritingReviewModel(timeout, reviewer);
+            var model = openRouter(factory.getAutomaticWritingReviewModel(timeout, reviewer));
             assertEquals(reviewer == 0 ? AllowedModels.KIMI_K3.getModelId() : AllowedModels.QWEN_3_8_MAX.getModelId(), model.modelName());
             assertEquals(reviewer == 0 ? "high" : "low", model.reasoningEffort());
             assertNotSame(model, factory.getAutomaticWritingReviewModel(timeout, reviewer));
         }
-        assertEquals("high", factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertEquals("high", openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertEquals("high", factory.getAutomaticWritingReviewModel(timeout, 0).reasoningEffort());
-        assertEquals("low", factory.getAutomaticWritingReviewModel(timeout, 1).reasoningEffort());
+        assertEquals("high", openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).reasoningEffort());
+        assertEquals("low", openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).reasoningEffort());
         for (int invalid : new int[]{-1, 2, Integer.MAX_VALUE})
             assertThrows(IllegalArgumentException.class, () -> factory.getAutomaticWritingReviewModel(timeout, invalid));
         setDbProvider("OLLAMA");
@@ -823,7 +828,7 @@ class ChatModelFactoryTest {
 
         setDbProvider("OPENROUTER");
         when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(flash);
-        assertEquals(flashRoute, factory.getWritingModel(java.time.Duration.ofSeconds(2)).providerRouting(),
+        assertEquals(flashRoute, openRouter(factory.getWritingModel(java.time.Duration.ofSeconds(2))).providerRouting(),
                 "非自动写作不带排序偏好，但零留存照带");
     }
 
@@ -2006,4 +2011,196 @@ class ChatModelFactoryTest {
         assertEquals(factory.resolveEffectiveModelId(flash), factory.modelIdOf(factory.getAuxChatModel()));
         assertEquals(flash, factory.modelIdOf(mock(ChatLanguageModel.class)));
     }
+
+    /** dev-board#2863: the assignment card names the user's own model without asking anyone. */
+    @Test
+    void knownModelNameOnAnOwnAccount() {
+        var own = mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        when(own.active()).thenReturn(true);
+        when(own.activeProvider()).thenReturn(java.util.Optional.of(com.checkba.service.ai.own.OwnAiProvider.DEEPSEEK));
+        when(own.selectableModels()).thenReturn(java.util.List.of(
+                new com.checkba.service.ai.own.OwnAiProvider.ModelOption("listed", "Listed Pro", false),
+                new com.checkba.service.ai.own.OwnAiProvider.ModelOption("typed-in", "typed-in", false)));
+        when(own.modelFor(any())).thenAnswer(inv -> inv.getArgument(0));
+        factory.setOwnAiRoutingForTest(own);
+        assertEquals("Listed Pro", factory.knownModelName("listed"));
+        assertEquals("DeepSeek · typed-in", factory.knownModelName("typed-in"));
+        assertEquals("DeepSeek · not-listed", factory.knownModelName("not-listed"));
+        when(own.modelFor(any())).thenThrow(new com.checkba.service.ai.own.OwnAiException(
+                com.checkba.service.ai.own.OwnAiProvider.CUSTOM, com.checkba.service.ai.own.OwnAiException.Reason.MODEL_UNAVAILABLE));
+        assertNull(factory.knownModelName("listed"));
+        verifyNoInteractions(platformAiChannel, creditsGate);
+    }
+    // dev-board#2910: helper-only entries must reach the wire, and accounting must keep that same id.
+    private static final String SMALL = "qwen3.8-flash";
+    private static final String FLASH_ROW = """
+            {"id":"qwen3.8-flash","name":"Flash","supportsTools":true,"supportsVision":true,
+             "contextLength":1000000,"inputPricePerMillion":0.1,"outputPricePerMillion":0.4}""";
+
+    private PlatformModelCatalog smallCatalogue(boolean menu) {
+        String body = menu ? CHINA_MAX_ONLY.replace("\"models\":[", "\"models\":[" + FLASH_ROW + ",")
+                : CHINA_MAX_ONLY.stripTrailing().replaceFirst("}\\z", ",\"helperModels\":[" + FLASH_ROW + "]}");
+        var real = realCatalogue(200, body);
+        var snapshot = real.current();
+        var catalog = spy(real);
+        doReturn(snapshot).when(catalog).current();
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalog);
+        return catalog;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void smallHelperSendsFlashFromOneSnapshotAndKeepsTheSentId(boolean inMenu) throws Exception {
+        chinaPlatform();
+        var catalog = smallCatalogue(inMenu);
+        var selected = new java.util.concurrent.atomic.AtomicReference<ChatLanguageModel>();
+        String sent = modelSentWhile(() -> freshCatalogue(503, "{}"), () -> {
+            selected.set(factory.getSmallHelperModel());
+            return selected.get().generate("synthetic");
+        });
+        assertEquals(SMALL, sent);
+        assertEquals(sent, factory.modelIdOf(selected.get()));
+        verify(catalog, times(1)).current();
+    }
+
+    @Test
+    void smallHelperHonorsExplicitChoiceAndMissingFlash() {
+        chinaPlatform();
+        smallCatalogue(false);
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn("  ");
+        assertEquals(SMALL, factory.modelIdOf(factory.getSmallHelperModel()));
+        assertEquals(SMALL, factory.smallHelperModelIdInEffect());
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn("qwen3.8-max");
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+        assertEquals("qwen3.8-max", factory.smallHelperModelIdInEffect());
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(null);
+        var real = realCatalogue(200, CHINA_MAX_ONLY);
+        var snapshot = real.current();
+        var catalog = spy(real);
+        doReturn(snapshot).when(catalog).current();
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalog);
+        assertEquals("qwen3.8-max", factory.modelIdOf(factory.getSmallHelperModel()));
+        verify(catalog, times(1)).current();
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+    }
+
+    @Test
+    void smallHelperLeavesOtherChannelsAndZeroRetentionAlone() {
+        chinaPlatform();
+        smallCatalogue(false);
+        assertEquals(SMALL, factory.modelIdOf(factory.getSmallHelperModel()));
+        setDbProvider("OLLAMA");
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+        setDbProvider("OPENROUTER");
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+        helperRouting();
+        HelperModelScope.run("anthropic/claude-sonnet-5.5", () -> {
+            var small = factory.getSmallHelperModel();
+            assertSame(factory.getAuxChatModel(), small);
+            assertEquals("deepseek/deepseek-v4-flash", factory.modelIdOf(small));
+        });
+        setDbProvider("AWD_CLOUD");
+        when(platformAiChannel.isBailian()).thenReturn(false);
+        when(platformAiChannel.apiKey()).thenReturn("synthetic-intl-key");
+        realCatalogue(200, """
+                {"data":[{"id":"deepseek/deepseek-v4-flash","context_length":1000000,"architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+                "supported_parameters":["tools"],"pricing":{"prompt":"0.0000001","completion":"0.0000004"}}]}""");
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+        assertEquals("deepseek/deepseek-v4-flash", factory.modelIdOf(factory.getSmallHelperModel()));
+        var own = mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        when(own.active()).thenReturn(true);
+        when(own.auxModel()).thenReturn("own-small");
+        when(own.modelFor(any())).thenAnswer(inv -> inv.getArgument(0));
+        ChatLanguageModel ownModel = mock(ChatLanguageModel.class);
+        when(own.blocking("own-small")).thenReturn(ownModel);
+        factory.setOwnAiRoutingForTest(own);
+        var selected = factory.getSmallHelperModel();
+        assertSame(ownModel, DsmlSafeChatModel.unwrap(selected));
+        assertEquals(factory.modelIdOf(factory.getAuxChatModel()), factory.modelIdOf(selected));
+        assertEquals("own-small", factory.modelIdOf(selected));
+    }
+
+    @Test
+    void smallHelperRetainsMainlandFallbackAndTheLiveConsentGate() {
+        chinaPlatform();
+        var catalog = smallCatalogue(false);
+        var original = catalog.current();
+        var consent = mock(CrossBorderConsentService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "crossBorderConsent", consent);
+        when(platformAiChannel.usesUserKey(72L)).thenReturn(true);
+        when(consent.hasUserConsent(72L)).thenReturn(false);
+        var mainland = new PlatformModelCatalog.Catalog(original.provider(), original.currency(), original.defaultModel(),
+                original.marginMultiplier(), original.models(), 0, java.util.Set.of(SMALL), original.helperModels(), java.util.Set.of());
+        doReturn(mainland).when(catalog).current();
+        var selected = PlatformAiUserScope.call(72L, factory::getSmallHelperModel);
+        assertEquals(SMALL, factory.modelIdOf(selected));
+        verify(consent, never()).requireForUserCall(any(), anyBoolean());
+        var maxOnlyMainland = new PlatformModelCatalog.Catalog(original.provider(), original.currency(), original.defaultModel(),
+                original.marginMultiplier(), original.models(), 0, java.util.Set.of("qwen3.8-max"), original.helperModels(), java.util.Set.of());
+        doReturn(maxOnlyMainland).when(catalog).current();
+        assertEquals("qwen3.8-max", PlatformAiUserScope.call(72L, () -> factory.modelIdOf(factory.getSmallHelperModel())));
+        doThrow(new IllegalStateException("consent revoked")).when(consent).requireForUserCall(72L, false);
+        // Built while flash was mainland, then the list changed: the same model must check again before sending.
+        assertThrows(IllegalStateException.class, () -> selected.generate("synthetic"));
+        assertEquals(SMALL, factory.modelIdOf(selected));
+        verify(consent).requireForUserCall(72L, false);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"title", "full", "quick", "episode", "memory"})
+    void smallFeaturesSendAndRecordFlash(String feature) throws Exception {
+        chinaPlatform();
+        var catalog = smallCatalogue(false);
+        TokenUsageService usage = mock(TokenUsageService.class);
+        var protector = new com.checkba.service.ai.context.LegalInfoProtector();
+        var summarizer = new com.checkba.service.ai.context.ConversationSummarizer(factory, protector, usage);
+        java.util.List<dev.langchain4j.data.message.ChatMessage> messages = java.util.Collections.nCopies(16,
+                dev.langchain4j.data.message.UserMessage.from("审查合同"));
+        String sent = modelSentWhile(() -> freshCatalogue(503, "{}"), () -> PlatformAiUserScope.call(72L, () -> {
+            switch (feature) {
+                case "title" -> {
+                    var service = mock(com.checkba.service.ProjectAiMessageService.class, CALLS_REAL_METHODS);
+                    doNothing().when(service).updateConversationTitle(anyString(), anyString());
+                    var orchestrator = mock(AgentOrchestrator.class, CALLS_REAL_METHODS);
+                    org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "chatModelFactory", factory);
+                    org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "messageService", service);
+                    org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "tokenUsageService", usage);
+                    org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "sseEmitterService", mock(SseEmitterService.class));
+                    org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "submitConversationTitle",
+                            "conv-small", "审查合同", "qwen3.8-max", 1L);
+                    verify(service, timeout(5000)).updateConversationTitle(eq("conv-small"), anyString());
+                }
+                case "full" -> summarizer.generateSummary(messages, 1L, "conv-small");
+                case "quick" -> summarizer.generateQuickSummary(messages);
+                case "episode" -> summarizer.generateEpisode(messages, "conv-small", 1L);
+                case "memory" -> {
+                    var manager = mock(com.checkba.service.ai.memory.MemoryManager.class);
+                    var pipeline = new com.checkba.service.ai.memory.MemoryPipelineService(manager, summarizer,
+                            mock(com.checkba.service.ai.context.ContextCompressor.class),
+                            mock(com.checkba.version.memory.MemorySyncService.class));
+                    pipeline.onConversationTurnCompleted("conv-small", "1", 72L, messages, null, "qwen3.8-max");
+                    verify(manager).updateConversationSummary(eq("conv-small"), any(), any(), any(), any(), any(), anyInt(), eq(16), isNull());
+                }
+                default -> throw new AssertionError(feature);
+            }
+            return null;
+        }));
+        assertEquals(SMALL, sent);
+        verify(catalog, times(1)).current();
+        verify(usage).recordUsage(eq(feature.equals("quick") ? null : 1L), eq(72L), eq(SMALL),
+                argThat(u -> u.inputTokenCount() == 10 && u.outputTokenCount() == 2), eq(feature.equals("quick") ? null : "conv-small"));
+    }
+
+    @Test
+    void analysisStillSendsAndRecordsTheOldHelperWhenFlashIsOffered() throws Exception {
+        chinaPlatform();
+        smallCatalogue(false);
+        assertEquals(SMALL, factory.modelIdOf(factory.getSmallHelperModel()));
+        TokenUsageService usage = mock(TokenUsageService.class);
+        var gateway = new com.checkba.service.dd.DdAiGateway(factory, usage, new com.fasterxml.jackson.databind.ObjectMapper());
+        String sent = modelSentWhile(() -> {}, () -> gateway.structured(1L, 72L, "synthetic", "synthetic"));
+        assertEquals("qwen3.8-max", sent);
+        verify(usage).recordUsage(eq(1L), eq(72L), eq(sent), any(), eq("dd-workflow"));
+    }
+
 }

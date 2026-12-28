@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "लागत अज्ञात",
-    notBilled: "AI WorkDeck से बिल नहीं हुआ",
+    notBilled: "[[brand]] से बिल नहीं हुआ",
     pending: "हिसाब हो रहा है",
     estimate: "लगभग {amount}",
   },
@@ -87,7 +87,7 @@ export default {
     pausedCap: "रोका गया: इस महीने की सीमा पूरी हो गई",
     pausedCapLow: "रोका गया: इस महीने की सीमा में एक और रन के लिए पर्याप्त राशि नहीं बची",
     pausedCapUnconfirmed: "रोका गया: अनुमान से इस महीने की सीमा पूरी; सीमा बढ़ाएँ या आँकड़ों का इंतज़ार करें",
-    pausedNoBalance: "रोका गया: AI क्रेडिट समाप्त हो गया",
+    pausedNoBalance: "रोका गया: बैलेंस समाप्त हो गया",
     pausedNotSignedIn: "रोका गया: साइन इन ज़रूरी है",
     pausedModelGone: "रोका गया: इसका मॉडल अब उपलब्ध नहीं है; फिर शुरू करने पर मौजूदा डिफ़ॉल्ट मॉडल इस्तेमाल होगा",
     pausedNoAccess: "रोका गया: इस मामले की अनुमति नहीं है",

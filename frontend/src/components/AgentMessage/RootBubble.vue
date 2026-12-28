@@ -216,12 +216,15 @@
         <div v-if="bubble.stopNotice" class="stop-notice">{{ bubble.stopNotice }}</div>
         <!-- 金额提醒（dev-board#2810）：只给律师看，不在 content 里，所以不会进文档、导出、复制与知识库 -->
         <div v-if="bubble.amountNote" class="amount-note">{{ bubble.amountNote }}</div>
+        <!-- 中途换到备用模型时，说明这条回答是哪个模型写的；同样不在 content 里 -->
+        <div v-if="bubble.answeredModel" class="answered-model">{{ $t('chat.answeredByModel', { name: bubble.answeredModel }) }}</div>
         <!-- X7：这一轮失败了——目录文案 + 重试/登录 + 详情；原始错误只在详情里 -->
         <!-- X39：长回答中途断开（非停止、非工具半途、文档没变、续写没连败两次）时多一个「继续」 -->
         <AwdInlineError v-if="bubble.errorNotice" class="bubble-error-notice" :error="errorShown"
-          :actionable="isLatest || bubble.errorNotice.action === 'signIn' || bubble.errorNotice.action === 'reconnect' || bubble.errorNotice.action === 'topUp'"
+          :actionable="isLatest || bubble.errorNotice.action === 'signIn' || bubble.errorNotice.action === 'reconnect' || bubble.errorNotice.action === 'topUp' || bubble.errorNotice.action === 'openAiSettings' || bubble.errorNotice.action === 'switchAccount' || bubble.errorNotice.action === 'switchModel' || !!bubble.errorNotice.secondaryAction"
           :lead-action="continueOffered ? { key: 'continue', title: $t('errors.actions.continueTooltip') } : null"
-          @lead="$emit('continue-answer')" @retry="$emit('retry-failed')" @sign-in="signInForAi" @reconnect="reconnectForAi" />
+          @lead="$emit('continue-answer')" @retry="$emit('retry-failed')" @sign-in="signInForAi" @reconnect="reconnectForAi"
+          @open-ai-settings="p => $emit('open-ai-settings', p)" @switch-account="p => $emit('switch-account', p)" @switch-model="$emit('switch-model')" />
     </div>
   </div>
 </template>
@@ -271,7 +274,7 @@ const props = defineProps({
   reviewStates: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'consent-use-mainland', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action'])
+const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'consent-use-mainland', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action', 'open-ai-settings', 'switch-account', 'switch-model'])
 const fileAction = (action, file, event) => emit('file-action', { action, file: { fileId: file.fileId, name: file.fileName }, anchor: event.currentTarget })
 
 // X39：「继续」是否出现，以及断开提示用哪一句（可续写 / 又断开了 / 普通）
@@ -295,12 +298,11 @@ const errorShown = computed(() => {
     : continueOffered.value ? 'streamInterruptedResumable' : 'streamInterrupted'
   return key === n.key ? n : { ...n, key }
 })
+// 卡片不在这里收：重发可能没开始（换了文档标签、回退出错），那时用户还要能再点。真重发时整条气泡会被换掉
 function onConsentAccepted() {
-  props.bubble.consentRequired = false
   emit('consent-accepted')
 }
 function onUseMainland(model) {
-  props.bubble.consentRequired = false
   emit('consent-use-mainland', model)
 }
 
@@ -600,7 +602,7 @@ function isApprovalPending(art) {
 }
 
 .bubble-error-notice { margin-top: 8px; margin-bottom: 0; }
-.stop-notice, .amount-note {
+.stop-notice, .amount-note, .answered-model {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   padding: 2px 4px 0;

@@ -52,7 +52,7 @@ export default {
     pending: "Settling",
     estimate: "About {amount}",
     unknown: "Cost unknown",
-    notBilled: "Not billed by AI WorkDeck",
+    notBilled: "Not billed by [[brand]]",
   },
   month: {
     ofCap: "Spent {spent} / {cap} cap this month",
@@ -88,7 +88,7 @@ export default {
     pausedCap: "Paused: monthly limit reached",
     pausedCapLow: "Paused: too little of this month's limit is left for another run",
     pausedCapUnconfirmed: "Paused: monthly limit reached on estimates; raise the limit or wait for the figures to resume",
-    pausedNoBalance: "Paused: AI credit has run out",
+    pausedNoBalance: "Paused: the balance has run out",
     pausedNotSignedIn: "Paused: sign-in needed",
     pausedModelGone: "Paused: its model is no longer available; resuming uses the current default model",
     pausedNoAccess: "Paused: no access to this matter",

@@ -4,11 +4,11 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "社群版",
-      "tagline": "律師的 IDE",
+      "tagline": "律師的 IDE",  // brand-ok: default brand copy; other brands use copy.json
       "taglineAccent": "IDE",
-      "lead": "為法律人與文件工作者打造的 AI 工作台。文件、溝通、研究，在同一個空間裡有序展開。",
+      "lead": "為法律人與文件工作者打造的 AI 工作台。文件、溝通、研究，在同一個空間裡有序展開。",  // brand-ok: default brand copy; other brands use copy.json
       "sources": {
         "document": "Word 文件",
         "mail": "電子郵件",
@@ -22,8 +22,8 @@ export default {
         "law": "法規與案例庫",
         "folder": "案件資料夾"
       },
-      "sourcesCaption": "十類工作來源，匯聚到同一張案頭",
-      "valueStatement": "幫法律人聚焦專業判斷"
+      "sourcesCaption": "十類工作來源，匯聚到同一張案頭",  // brand-ok: default brand copy; other brands use copy.json
+      "valueStatement": "幫法律人聚焦專業判斷"  // brand-ok: default brand copy; other brands use copy.json
     },
     "hongKong": "香港",
     "siteCn": "中國大陸",
@@ -56,7 +56,6 @@ export default {
     "loggingIn": "正在登入",
     "loginFailed": "登入失敗，請稍後重試",
     "registered": "已建立帳戶並登入",
-    "promoLine": "共創開發者計畫：2026 年 9 月 30 日前註冊，帳戶可獲 {amount} Credits 贈金。",
     "phoneFirst": "請輸入手機號碼",
     "smsCodeFirst": "請輸入簡訊驗證碼",
     "emailCodeFirst": "請輸入電子郵件信箱驗證碼",
@@ -93,11 +92,13 @@ export default {
     "consentHideNotice": "收起告知",
     "consentFailed": "沒有記上，請再點一次",
     "consentLater": "以後再說",
-    "crossBorderNoticeBody": "國內站透過 AI WorkDeck 伺服器接入阿里雲百鍊，國際站使用 OpenRouter。提交給 AI 的文字與相關檔案片段用於模型推論和計費；所選模型可能在境外處理這些內容。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
+    "crossBorderNoticeBody": "國內站透過 [[brand]] 伺服器接入阿里雲百鍊，國際站使用 OpenRouter。提交給 AI 的文字與相關檔案片段用於模型推論和計費；所選模型可能在境外處理這些內容。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
     "agreementRequired": "需勾選同意《服務條款》與《隱私政策》後繼續",
     "crossBorderLabelDomestic": "單獨同意：送入 AI 的內容可能涉及境外處理",
     "crossBorderNoticeTitleDomestic": "可能涉及境外處理的單獨同意",
-    "crossBorderNoticeBodyDomestic": "國內站透過 AI WorkDeck 伺服器接入阿里雲百鍊。使用可能離開中國內地的模型時，你的提問和用到的檔案內容可能在中國內地以外處理，用於產生回答和計費。由哪家公司、在哪裡處理，見模型名單。你可以在設定中撤回同意，撤回後這些模型停用，其他模型照常使用。",
+    "crossBorderNoticeBodyDomestic": "國內站透過 [[brand]] 伺服器接入阿里雲百鍊。使用可能離開中國內地的模型時，你的提問和用到的檔案內容可能在中國內地以外處理，用於產生回答和計費。由哪家公司、在哪裡處理，見模型名單。你可以在設定中撤回同意，撤回後這些模型停用，其他模型照常使用。",
+    "crossBorderNoticeBodyNeutral": "AI 功能使用 [[brand]] 營運方設定的模型服務。提交給 AI 的文字與相關檔案片段用於模型推論和計費；處理地點取決於該服務，可能在你所在的國家或地區以外。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
+    "crossBorderNoticeBodyDomesticNeutral": "AI 功能使用 [[brand]] 營運方設定的模型服務。使用可能離開中國內地的模型時，你的提問和用到的檔案內容可能在中國內地以外處理，用於產生回答和計費。由哪家公司、在哪裡處理，見模型名單。你可以在設定中撤回同意，撤回後這些模型停用，其他模型照常使用。",
     "modelListLink": "檢視模型名單",
     "switchSiteTitle": "切換站點",
     "switchSiteContent": "切換到「{name}」會清掉本機與目前站點相關的資料：帳戶連線、已購權益快取、平台 AI 金鑰，以及用帳戶 Key 解鎖的授權（試用碼解鎖不受影響）。",
@@ -105,20 +106,6 @@ export default {
     "cancel": "取消",
     "switchFailed": "切換站點失敗，稍後重試",
     "rescueFailed": "切換站點後仍未解鎖，檢查後重試",
-    "proIntroBanner": "註冊即享免費體驗額度 · 個人 Pro 前 3 個月特惠 ¥9.9/月",
-  },
-  "hint": {
-    "learnMore": "瞭解詳情",
-    "unlockNow": "立即解鎖",
-    "purchasing": "購買中...",
-    "purchaseConfirmTitle": "解鎖付費功能",
-    "purchaseConfirmContent": "將從帳戶 Credits 餘額中扣費購買該功能，購買後立即生效。確認繼續？",
-    "purchaseConfirmOk": "確認購買",
-    "purchaseSuccess": "已解鎖",
-    "purchaseFailed": "購買失敗",
-    "goRecharge": "去儲值",
-    "subscribeProBtn": "個人 Pro ¥9.9",
-    "clipboardProBtn": "開通個人 Pro",
   },
   "identity": {
     "title": "選擇本機工作區",

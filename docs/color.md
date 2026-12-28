@@ -1,11 +1,11 @@
 > **2026-12-15 换代说明**：3.0「Obsidian Pine」起浅色换为 Pine #1E4D45 / Obsidian #0B1F1C / Mist #E8EFEA / Sage #8FA89B，
-> 下文色值仍是 2.0，未逐项更新；**一律以 `design/tokens/awd-palette.json` 为准**（dev-board#2292）。
+> 下文色值仍是 2.0，未逐项更新；**一律以 `brand/aiworkdeck/palette.json` 为准**（dev-board#2292）。
 >
 > **2026-09-20 换代说明**：本文档最初是 1.x「King IDE」深松绿 + 薄荷体系的品牌规范草稿。
 > 2.0「东方清雅」配色换代（dev-board#731 #732 #733）后，色值已按下表更新到新体系，
-> 但本文档的色阶推导（Darker/Lighter 等中间色调）不是从 `design/tokens/awd-palette.json`
+> 但本文档的色阶推导（Darker/Lighter 等中间色调）不是从 `brand/aiworkdeck/palette.json`
 > 逐字节对拍的权威值，只是按旧文档结构做的近似替换，未重新做对比度复算。
-> **全产品配色的唯一真源是 `design/tokens/awd-palette.json`**，与其冲突时以该文件为准；
+> **全产品配色的唯一真源是 `brand/aiworkdeck/palette.json`**，与其冲突时以该文件为准；
 > 完整的换代方案与决策记录见 `docs/superpowers/specs/2026-09-20-oriental-color-system-design.md`。
 > 深色模式外壳（IDE 深色 chrome）在 `docs/UI_UPGRADE_PLAN.md` 记录的方案已被维护者否决，
 > 产品外壳当前只有浅色，本文档不再建议深色 chrome 用法。

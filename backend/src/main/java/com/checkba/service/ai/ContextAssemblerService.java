@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.service.LangText;
 import com.checkba.util.LogSafe;
 import com.checkba.service.ai.context.OfficeOutlineText;
 
@@ -131,6 +132,14 @@ public class ContextAssemblerService {
 
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
+
+    /** 只有桌面端有「答完再问要不要记」。 */
+    private com.checkba.service.ai.keep.KeepAskService keepAsk;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setKeepAsk(com.checkba.service.ai.keep.KeepAskService service) {
+        keepAsk = service;
+    }
 
     /** 记下本轮读到的当前文档，建议语核对名字时不必再读一遍（dev-board#2821）。口径同上。 */
     @Autowired(required = false)
@@ -344,10 +353,43 @@ public class ContextAssemblerService {
                 ? "\n[Attached to this message. Read the ones you need with extract_file_text; a folder ID lists its children:"
                 : "\n[随这条消息附上的文件。需要哪份就用 extract_file_text 读；文件夹 ID 会列出子项：");
         for (com.checkba.controller.ai.AiAgentController.ContextItem item : items) {
-            sb.append("\n- fileId=").append(item.getId()).append(' ').append(attrSafe(item.getName()));
+            String refusal = aiRefusal(item);
+            sb.append("\n- fileId=").append(item.getId()).append(' ').append(attrSafe(refusal == null ? item.getName() : refusal));
             if (outsideAssistantScope(item, workspaceId)) sb.append(english ? " - " : "：").append(outsideAssistantScopeNote(english));
         }
         return sb.append(']').toString();
+    }
+
+    /** What this conversation had read of files now kept from the AI; tells the lawyer once. */
+    private EarlierReads earlierReads(Long projectId, String conversationId,
+                                      List<com.checkba.repository.ProjectAiMessageRepository.HistoryLine> history, ContextTurnSink ledger) {
+        List<com.checkba.model.entity.ProjectFile> blocked = fileAccess == null || projectId == null || history.isEmpty()
+                ? List.of() : fileAccess.aiBlockedFiles(projectId);
+        EarlierReads earlier = new EarlierReads(blocked);
+        if (earlier.firstTurnAfterReading(history, () -> messageService.attachedBeforeMark(conversationId, blocked))) {
+            ledger.notice(ContextTurnSink.AI_BLOCKED_EARLIER, null, null, null);
+        }
+        return earlier;
+    }
+
+    /** Why the AI may not see this item; null when it may. */
+    private String aiRefusal(com.checkba.controller.ai.AiAgentController.ContextItem item) {
+        if (item == null || item.isDir() || item.getId() == null) return null;
+        return com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, parseLongOrNull(item.getId().trim()));
+    }
+
+    private static String openFileKeptNote(String refusal, boolean english) {
+        if (refusal == null) return "";
+        return english
+                ? "\n\n[System reminder] A file is open in the editor, but it is set as not for the AI. You were not given its text, selection or name, "
+                    + "and document tools do not work on it. If the user asks about it, tell them: \"" + refusal + "\" Do not say that no document is open."
+                : "\n\n[系统提醒] 编辑器里开着一份文件，它已设为不给 AI 看：正文、选中的文字和文件名都没有给你，文档工具对它也不起作用。"
+                    + "用户问到这份文件时，照实告诉用户：「" + refusal + "」不要说「没有打开的文档」。";
+    }
+
+    /** 提示词里的 [[brand]] 换成产品名。 */
+    private static String brandNames(String prompt, boolean english) {
+        return english ? LangText.en(prompt) : LangText.zh(prompt);
     }
 
     /** 读不到返回 null（调用方据此决定不缓存）。 */
@@ -360,8 +402,8 @@ public class ContextAssemblerService {
                 resource = new org.springframework.core.io.ClassPathResource("prompts/system_prompt.md");
             }
             if (!resource.exists()) return null;
-            return org.springframework.util.StreamUtils.copyToString(
-                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8);
+            return brandNames(org.springframework.util.StreamUtils.copyToString(
+                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8), english);
         } catch (Exception e) {
             log.error("Failed to load system prompt for assembly", e);
             return null;
@@ -512,6 +554,9 @@ public class ContextAssemblerService {
         final Long scopeProject = parseLongOrNull(projectId);
         final boolean assistantWorkspace = assistantPolicy != null && assistantPolicy.isAssistantWorkspace(scopeProject);
         if (assistantWorkspace) activeContext = null;
+        // The open document is one the lawyer keeps from the AI: no body, selection, cursor paragraph, picture or name (dev-board#2801).
+        final String openFileRefusal = aiRefusal(activeContext);
+        if (openFileRefusal != null) activeContext = null;
         final java.util.function.LongPredicate readable = assistantPolicy == null ? null
                 : assistantPolicy.readableProjects(scopeProject, userId);
 
@@ -594,6 +639,10 @@ public class ContextAssemblerService {
                 fanOut(relevantMemoryTask, projectId, conversationId, userId);
         java.util.function.Supplier<List<MemoryEntry>> userMemoryFuture =
                 fanOut(userMemoryTask, projectId, conversationId, userId);
+        // 交办运行不读任何案件与个人记忆，律师点头记下的也不给
+        java.util.function.Supplier<List<MemoryDocumentService.Kept>> keptFuture = fanOut(
+                memoryDocumentService != null && userId != null && !assistantWorkspace && !assignmentRun
+                        ? () -> memoryDocumentService.kept(userId, projectIdForTasks) : null, projectId, conversationId, userId);
         java.util.function.Supplier<List<com.checkba.repository.ProjectAiMessageRepository.HistoryLine>> historyFuture =
                 fanOut(() -> messageService.listHistoryForAssembly(conversationId), projectId, conversationId, userId);
 
@@ -628,7 +677,7 @@ public class ContextAssemblerService {
 - VIOLATION OF THIS RULE WILL BREAK THE SYSTEM.
 
 ## Language
-- Reply in SIMPLIFIED CHINESE by default for all user-facing output. If the user explicitly writes in another language, follow the user's message language.
+- Follow the language of the user's current message by default for all user-facing output, even when it differs from the app language. What counts is the user's own words, not pasted text, quotations, file names or party names. Use SIMPLIFIED CHINESE only when the user's own words show no language (for example a pasted clause alone) or the message was generated by the app.
 - Text written INTO a document follows that document's own script and terminology: Traditional stays Traditional, local usage stays local. This rule governs chat output only.
 
 ## Chitchat / Simple Q&A
@@ -821,6 +870,16 @@ public class ContextAssemblerService {
 
                 if (ledger.cancelled() || Thread.currentThread().isInterrupted()) {
                     throw new java.util.concurrent.CancellationException("Attachment preparation cancelled");
+                }
+                String refusal = aiRefusal(item);
+                if (refusal != null) {
+                    systemText.append("<file id=\"").append(item.getId()).append("\">")
+                              .append(attrSafe(refusal)).append("</file>\n");
+                    ledger.attachment(item.getId(), item.getName(), item.getFileType(),
+                            isVisionCandidate(item) ? "image" : "file", false);
+                    ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(),
+                            fileAccess == null ? null : fileAccess.redactedCopyRef(parseLongOrNull(item.getId().trim())));
+                    continue;
                 }
                 if (assistantWorkspace && outsideAssistantScope(item, projectIdLong)) {
                     // 不在负责范围内：不读正文也不列目录，只说明原因
@@ -1068,7 +1127,7 @@ public class ContextAssemblerService {
                     systemText.append("需要修改另一个**打开着**的文档，用 ref_edit，并且只改用户要求改的那个文档，");
                     systemText.append("绝不能把本该写进那个文件的内容改写进当前这份文档。");
                     systemText.append("**未打开的文件一律不能修改**：说明它没有打开，桌面端项目里的文件可用 ref_open 代为打开，");
-                    systemText.append("然后请用户在那个文档里打开 AI WorkDeck 窗格，停下来等用户。\n\n");
+                    systemText.append(com.checkba.service.LangText.zh("然后请用户在那个文档里打开 [[brand]] 窗格，停下来等用户。\n\n"));
                 }
                 case NONE -> {
                     systemText.append("当前客户端没有文档编辑执行器：正文仅供阅读分析，");
@@ -1242,6 +1301,14 @@ public class ContextAssemblerService {
             }
         }
 
+        // 这一轮说了「以后都这样」：答完由程序来问要不要记，不由模型存
+        if (keepAsk != null && !assignmentRun && !assistantWorkspace
+                && com.checkba.service.ai.keep.KeepRequest.matches(userPrompt) && keepAsk.asksIn(projectIdLong, conversationId)) {
+            volatileText.append(english
+                    ? "\n\nThe lawyer said something should be done this way from now on. Do it in this piece of work. Do not save it and do not say that you noted, saved or will remember it: after your answer the app asks the lawyer whether to keep it.\n"
+                    : "\n\n律师这一轮说了以后也要这样。先照着做好手上这一份。不要自己存记忆，也不要说「已记住」「已记录」「以后会照做」：你答完以后，软件会问律师要不要记。\n");
+        }
+
         // 4. 助理记住的事（新的在前）与负责的案件（dev-board#2588）；交办运行只给记忆，不列别的案件
         if (chatAssistant != null || runAssistant != null) {
             volatileText.append(com.checkba.service.assistant.AssistantPrompt.memories(
@@ -1311,17 +1378,17 @@ public class ContextAssemblerService {
         systemText.append(SYSTEM_VOLATILE_SEPARATOR).append(volatileText);
 
         if ("zh-TW".equals(rawLang)) {
-            String simplified = "- Reply in SIMPLIFIED CHINESE by default";
+            String simplified = "Use SIMPLIFIED CHINESE only when";
             int at = systemText.indexOf(simplified);
             if (at >= 0) {
                 systemText.replace(at, at + simplified.length(),
-                        "- Reply in TRADITIONAL CHINESE (繁體中文, zh-TW) by default");
+                        "Use TRADITIONAL CHINESE (繁體中文, zh-TW) only when");
             }
         } else if (rawLang != null && !"zh-CN".equals(rawLang) && !"en-US".equals(rawLang)) {
             com.checkba.util.AppLocale locale = com.checkba.util.AppLocale.fromCode(rawLang);
-            String englishRule = "- Reply in ENGLISH by default for all user-facing output.";
-            String localizedRule = "- Reply in " + locale.englishName() + " (" + locale.nativeName()
-                    + ", " + locale.code() + ") by default for all user-facing output.";
+            String englishRule = "Use ENGLISH only when";
+            String localizedRule = "Use " + locale.englishName() + " (" + locale.nativeName()
+                    + ", " + locale.code() + ") only when";
             int at = systemText.indexOf(englishRule);
             if (at >= 0) {
                 systemText.replace(at, at + englishRule.length(), localizedRule);
@@ -1350,6 +1417,7 @@ public class ContextAssemblerService {
             if ("ASSISTANT".equalsIgnoreCase(entity.role()) && !entity.modelText().isBlank()) assistantLeft++;
         }
         ToolRegistry registry = this.toolRegistry;
+        EarlierReads earlier = earlierReads(projectIdLong, conversationId, historyEntities, ledger);
         for (com.checkba.repository.ProjectAiMessageRepository.HistoryLine entity : historyEntities) {
             String content = entity.content();
             if (content == null || content.isBlank()) {
@@ -1383,7 +1451,8 @@ public class ContextAssemblerService {
                 boolean quote = registry != null && assistantLeft-- <= QUOTED_REPLIES;
                 historyMessages.add(dev.langchain4j.data.message.AiMessage.from(quote
                         ? HistoryReplayShape.forModel(content, name -> registry.isReadOnlyTool(name)
-                                || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name))
+                                || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name),
+                                (call, result) -> earlier.withholds(entity, call, result))
                         : HistoryReplayShape.forModel(content)));
             }
         }
@@ -1394,8 +1463,9 @@ public class ContextAssemblerService {
                     historyMessages.size(), contextCompressor.estimateTokens(historyMessages));
 
             // 获取已有的对话摘要
-            ConversationSummary existingSummary = memoryManager.getConversationSummary(conversationId)
-                    .orElse(null);
+            // 设标记之前写的摘要可能带着原件里的话：不用，按已经去掉原件内容的历史重新摘（dev-board#2801）
+            ConversationSummary existingSummary = earlier.anyBefore(historyEntities) ? null
+                    : memoryManager.getConversationSummary(conversationId).orElse(null);
 
             // 获取项目记忆
             // 项目记忆：复用上面注入时已经读到的那一份，不再查第二遍（审查 C-13）
@@ -1441,6 +1511,7 @@ public class ContextAssemblerService {
                 : activeDocumentReminder(activeContext,
                         clientCapabilityService.capabilityOf(conversationId),
                         clientCapabilityService.officeHostOf(conversationId)))
+                + openFileKeptNote(openFileRefusal, english)
                 + templateProfileFact(activeContext, clientCapabilityService.capabilityOf(conversationId), projectId)
                 + clarificationReminder(agentMode, userPrompt, english)
                 + questionPresentationReminder(agentMode, english);
@@ -1457,6 +1528,16 @@ public class ContextAssemblerService {
                     + ledger.attachmentMessageId() + ", afterId=0) and follow nextAfterId to discover all references. "
                     + "Read required files/folders with extract_file_text. Do not infer contents from filenames "
                     + "or claim all files processed without checking every page.]";
+        }
+
+        // 律师点头记下的（dev-board#2816）：全文、放在最末位，逐条照做；放在前面的说明里，小模型会漏
+        List<MemoryDocumentService.Kept> kept = keptFuture == null ? null : keptFuture.get();
+        if (kept != null && !kept.isEmpty()) {
+            StringBuilder decided = new StringBuilder(english
+                    ? "\n\n[System reminder] What the lawyer decided earlier. Follow every line in what you write now, and check the draft against each line before you answer. Where a file in the project says otherwise, these lines win; where two lines differ, the upper one wins. Do not mention these lines in the answer.\n"
+                    : "\n\n[系统提醒] 律师以前定下的。这次写的东西逐条照做；给出之前，拿稿子逐条对一遍。和项目里的文件不一致时，以这里为准；两条不一致时，以上面的为准。回答里不用提这些。\n");
+            kept.forEach(k -> decided.append("- ").append(k.text()).append("\n"));
+            userText += decided;
         }
 
         // Limit the actual active-document injection after history compression. The reserve
@@ -2561,8 +2642,8 @@ public class ContextAssemblerService {
             if (!resource.exists()) {
                 return null;
             }
-            return PromptProfile.apply(org.springframework.util.StreamUtils.copyToString(
-                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            return PromptProfile.apply(brandNames(org.springframework.util.StreamUtils.copyToString(
+                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8), path.endsWith(".en.md")));
         } catch (Exception e) {
             log.error("Failed to read prompt resource {}", path, e);
             return null;
@@ -2761,7 +2842,7 @@ the answer, in the shape the task message asks for
 - VIOLATION OF THIS RULE WILL BREAK THE SYSTEM.
 
 ## Language
-- Reply in ENGLISH by default for all user-facing output. If the user explicitly writes in another language, follow the user's message language.
+- Follow the language of the user's current message by default for all user-facing output, even when it differs from the app language. What counts is the user's own words, not pasted text, quotations, file names or party names. Use ENGLISH only when the user's own words show no language (for example a pasted clause alone) or the message was generated by the app.
 - Text written INTO a document follows that document's own language, script and terminology. This rule governs chat output only.
 
 ## Chitchat / Simple Q&A
@@ -3012,7 +3093,7 @@ All doc_* editing and reading tools act directly on this document. You need NOT 
                   .append("never answer for it from an earlier impression. To change another document that is **open**, use ref_edit, ")
                   .append("change only the document the user asked for, and never write content meant for that file into the current one. ")
                   .append("**Files that are not open must never be edited**: say it is not open; a desktop-project file can be opened ")
-                  .append("with ref_open; then ask the user to open the AI WorkDeck task pane in that document, and stop and wait.\n\n");
+                  .append(com.checkba.service.LangText.en("with ref_open; then ask the user to open the [[brand]] task pane in that document, and stop and wait.\n\n"));
             }
             case NONE -> sb.append(EN_GUIDE_NONE);
             default -> {

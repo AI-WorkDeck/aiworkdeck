@@ -201,4 +201,30 @@ class SensitiveRecoveryTest {
         assertEquals("＊＊_合同（已脱敏）.txt", masked.name());
         assertEquals("disk-123（已脱敏）.txt", service.processFile(source.toString(), options()).name());
     }
+
+    @Test
+    void aFileNameWithPartOfAHiddenNameGivesANeutralCopyName() throws Exception {
+        // dev-board#2801: the text says the full name, the file name only the short one
+        Path source = dir.resolve("disk-9.txt");
+        Files.writeString(source, "甲方：青禾示例有限公司。乙方：Bluewater Trading Co., Ltd.");
+        for (String mode : List.of("TOKEN", "MASK")) {
+            var options = new SensitiveService.Options(List.of("COMPANY"), mode, List.of(), List.of(), mode.equals("TOKEN") ? password : null);
+            for (String leaking : List.of("青禾合同.txt", "bluewater NDA.txt", "青禾示例有限公司-青禾 往来函.txt")) {
+                var result = service.processFile(source.toString(), options, leaking);
+                assertEquals("文件（已脱敏）.txt", result.name(), leaking);
+                assertTrue(result.warnings().stream().anyMatch(w -> w.contains("中性的文件名")), leaking);
+            }
+            // the whole name is replaced as before, and a name that tells nothing stays
+            for (String fine : List.of("青禾示例有限公司 采购合同.txt", "采购合同.txt")) {
+                var result = service.processFile(source.toString(), options, fine);
+                assertTrue(result.name().contains("采购合同"), result.name());
+                assertFalse(result.name().contains("青禾示例"), result.name());
+                assertTrue(result.warnings().stream().noneMatch(w -> w.contains("中性的文件名")), fine);
+            }
+        }
+        // a word the lawyer chose to keep does not count
+        var kept = service.processFile(source.toString(), new SensitiveService.Options(
+                List.of("COMPANY"), "TOKEN", List.of(), List.of("青禾"), password), "青禾合同.txt");
+        assertEquals("青禾合同（已脱敏）.txt", kept.name());
+    }
 }

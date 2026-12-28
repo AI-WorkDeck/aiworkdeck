@@ -49,11 +49,15 @@ class VaultOnboardingServiceTest {
     private String oldHome;
     private Path source;
     private FakeAi ai;
+    private final java.util.Set<String> keptFromAi = new java.util.HashSet<>();
+    private final VaultAiMarks marks = VaultAiMarksTest.nothing();
 
     /** 按文件名给出分析结果；organise 请求按 folders/related 回包。可设置失败。 */
     static class FakeAi implements VaultOnboardingService.Ai {
         final AtomicInteger calls = new AtomicInteger();
         final List<String> analysed = new ArrayList<>();
+        final List<String> sent = new ArrayList<>();
+        Runnable before = () -> { };
         String organiseReply;
         java.util.Set<String> failFor = new java.util.HashSet<>();
         int failAllAfter = Integer.MAX_VALUE;
@@ -61,6 +65,8 @@ class VaultOnboardingServiceTest {
         @Override
         public String complete(Long userId, String system, String user) {
             int n = calls.incrementAndGet();
+            synchronized (sent) { sent.add(user); }
+            before.run();
             if (n > failAllAfter) throw new IllegalStateException("额度不足");
             if (user.startsWith("ORGANISE") || system.contains("\"folders\"")) {
                 return organiseReply;
@@ -105,6 +111,7 @@ class VaultOnboardingServiceTest {
         Files.writeString(source.resolve("报价单.xlsx"), "xx");
         Files.writeString(source.resolve(".DS_Store"), "x");
         Files.writeString(source.resolve("~$股权转让协议.docx"), "lock");
+        when(marks.onDisk()).thenAnswer(i -> (java.util.function.Predicate<Path>) p -> keptFromAi.contains(p.getFileName().toString()));
         ai = new FakeAi();
         ai.organiseReply = "{\"folders\":[{\"name\":\"合同范本\",\"ids\":[1,5]},{\"name\":\"劳动争议\",\"ids\":[2,3]}],"
                 + "\"related\":[[2,3],[1,5]]}";
@@ -117,7 +124,7 @@ class VaultOnboardingServiceTest {
     }
 
     private VaultOnboardingService service() {
-        return new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, ai,
+        return new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, ai, marks,
                 (files, chars) -> new VaultOnboardingService.Estimate("CNY", 0.12, "platform"), Runnable::run, 1);
     }
 
@@ -153,6 +160,16 @@ class VaultOnboardingServiceTest {
         assertEquals(0.12, scan.estimate().amount());
         // 浏览不改任何东西
         assertFalse(Files.exists(tmp.resolve("home/.aiworkdeck/vault-onboarding/job.json")));
+    }
+
+    /** dev-board#2863: the user's own provider bills this, so no amount of ours is shown, whatever the desktop's stored channel is. */
+    @Test
+    void theEstimateOnTheUsersOwnAccountHasNoAmount() {
+        var models = mock(com.checkba.service.ai.ChatModelFactory.class);
+        when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(models.usesOwnAccount()).thenReturn(true);
+        assertEquals(new VaultOnboardingService.Estimate("USD", null, "own"),
+                VaultOnboardingService.estimate(models, null, null, 12, 90_000));
     }
 
     // ---- dev-board#2837: the estimate prices the model really sent, or says the cost is unknown
@@ -233,7 +250,7 @@ class VaultOnboardingServiceTest {
     @Test
     void scanReadsThePriceAsTheUserWhoWillSend() throws Exception {
         List<Long> payer = new ArrayList<>();
-        VaultOnboardingService s = new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, ai, (files, chars) -> {
+        VaultOnboardingService s = new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, ai, marks, (files, chars) -> {
             payer.add(PlatformAiUserScope.current());
             return new VaultOnboardingService.Estimate("CNY", null, "platform");
         }, Runnable::run, 1);
@@ -400,5 +417,95 @@ class VaultOnboardingServiceTest {
         s.dismiss();
         assertNull(s.status());
         assertNull(service().status());
+    }
+
+    // ---- dev-board#2801: files the AI may not read
+
+    private static final String PARTY = "青禾示例有限公司";
+
+    @Test
+    void r2probeTheAiGetsTheTextOfAnyFileInTheFolder() throws Exception {
+        Files.writeString(source.resolve("r2.txt"), "R2-CLIENT-NAME 付款三百万");
+        keptFromAi.add("r2.txt");
+        service().start(1L, source.toString());
+        assertTrue(ai.sent.stream().noneMatch(m -> m.contains("R2-CLIENT-NAME")), "marked original's text must not go to the model");
+
+        // Unmarked: the same file is sent as usual
+        service().dismiss();
+        ai.sent.clear();
+        keptFromAi.remove("r2.txt");
+        service().start(1L, source.toString());
+        assertTrue(ai.sent.stream().anyMatch(m -> m.contains("R2-CLIENT-NAME")), "unmarked file is read as usual");
+    }
+
+    @Test
+    void aFileKeptFromTheAiIsNotSentWhileTheOthersInTheFolderAre() throws Exception {
+        Files.writeString(source.resolve("原件.txt"), PARTY + " 付款三百万");
+        keptFromAi.add("原件.txt");
+        VaultOnboardingService s = service();
+        assertEquals("ai_blocked", s.scan(1L, source.toString()).skipped().stream()
+                .filter(i -> i.path().equals("原件.txt")).findFirst().orElseThrow().reason());
+        s.start(1L, source.toString());
+        assertEquals("done", s.status().status());
+        assertEquals(4, s.status().written());
+        assertTrue(ai.sent.stream().noneMatch(m -> m.contains(PARTY) || m.contains("原件")), ai.sent.toString());
+        assertTrue(ai.sent.stream().anyMatch(m -> m.contains("甲方……乙方……")));
+    }
+
+    @Test
+    void aFileMarkedAfterTheFolderWasListedIsNotReadAnyMore() throws Exception {
+        Files.writeString(source.resolve("原件.txt"), PARTY + " 付款三百万");
+        ai.before = () -> keptFromAi.add("原件.txt");
+        VaultOnboardingService s = service();
+        s.start(1L, source.toString());
+        assertEquals("ai_blocked", reason(s, "原件.txt"));
+        assertTrue(ai.sent.stream().noneMatch(m -> m.contains(PARTY)), ai.sent.toString());
+    }
+
+    @Test
+    void aFileMarkedAfterItWasReadIsLeftOutOfThePlanAndOfTheVault() throws Exception {
+        VaultOnboardingService s = service();
+        ai.before = () -> { if (ai.calls.get() == 4) s.pause(); }; // all four are read, then paused before the plan
+        s.start(1L, source.toString());
+        assertEquals("paused", s.status().status(), String.valueOf(s.status()));
+        ai.before = () -> { };
+        ai.sent.clear();
+        keptFromAi.add("股权转让协议（范本）.txt");
+        VaultOnboardingService again = service();
+        again.resume(1L);
+        assertEquals("done", again.status().status(), String.valueOf(again.status()));
+        assertTrue(ai.sent.stream().noneMatch(m -> m.contains("股权转让")), ai.sent.toString());
+        assertEquals("ai_blocked", reason(again, "股权转让协议（范本）.txt"));
+        assertFalse(Files.readString(root().resolve("总目录.md")).contains("股权转让"));
+    }
+
+    @Test
+    void aFileMarkedWhileThePlanIsMadeIsNotWritten() throws Exception {
+        ai.before = () -> { if (ai.calls.get() == 5) keptFromAi.add("股权转让协议（范本）.txt"); };
+        VaultOnboardingService s = service();
+        s.start(1L, source.toString());
+        assertEquals("ai_blocked", reason(s, "股权转让协议（范本）.txt"));
+        assertEquals(3, s.status().written());
+    }
+
+    @Test
+    void notesAndTheIndexSayWhichProjectFilesTheyComeFrom() throws Exception {
+        com.checkba.model.entity.ProjectFile file = new com.checkba.model.entity.ProjectFile();
+        file.setId(7L); file.setProjectId(3L); file.setUid("u7"); file.setName("股权转让协议（范本）.txt");
+        when(marks.fileAt(any())).thenAnswer(i -> i.<Path>getArgument(0).getFileName().toString().equals(file.getName()) ? file : null);
+        service().start(1L, source.toString());
+        Map<String, String> props = VaultReview.props(Files.readString(root().resolve("合同范本/股权转让协议范本.md")));
+        assertEquals("7", props.get(VaultReview.SOURCE_FILE));
+        assertEquals("3", props.get(VaultReview.SOURCE_PROJECT));
+        assertEquals("u7", props.get(VaultReview.SOURCE_UID));
+        assertNull(VaultReview.props(Files.readString(root().resolve("合同范本/借款合同 审查.md"))).get(VaultReview.SOURCE_UID));
+        VaultAiMarks.Marks now = VaultAiMarksTest.keeping("u7").current();
+        assertTrue(now.blocks(vault.read("合同范本/股权转让协议范本.md")));
+        assertTrue(now.blocks(vault.read("总目录.md")), "it repeats the summary of every file");
+        assertFalse(now.blocks(vault.read("合同范本/借款合同 审查.md")));
+    }
+
+    private static String reason(VaultOnboardingService s, String name) {
+        return s.status().items().stream().filter(i -> name.equals(i.name())).findFirst().orElseThrow().reason();
     }
 }

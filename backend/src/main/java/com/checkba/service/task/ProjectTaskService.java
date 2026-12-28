@@ -196,9 +196,29 @@ public class ProjectTaskService {
         return doCreate(projectId, draft, userId, source, UUID.randomUUID().toString(), STATUS_OPEN);
     }
 
-    private ProjectTask doCreate(Long projectId, TaskDraft draft, Long userId, String source, String uid, String status) {
-        String title = draft.title();
-        if (title == null || title.isBlank()) {
+    /**
+     * 只查不写：这份草稿能不能建（dev-board#2895）。确认卡出卡前先过一遍，卡上不会有一条确认了却建不成的事项；
+     * 真正写入时 {@link #doCreate} 照样再查一次。
+     */
+    @Transactional(readOnly = true)
+    public void checkDraft(Long projectId, TaskDraft draft) {
+        checked(projectId, draft);
+        if (draft.title().length() > TITLE_MAX) {
+            throw new IllegalArgumentException(LangText.of("标题最长 " + TITLE_MAX + " 字", "The title can have at most " + TITLE_MAX + " characters"));
+        }
+    }
+
+    /** 用户能写日程的这个项目；不是成员、只读、客户或随手工作区返回 null。 */
+    public Project writableProject(Long userId, Long projectId) {
+        return projectService.getUserProjects(userId).stream()
+                .filter(p -> p.getId().equals(projectId) && !p.isScratchWorkspace() && canWrite(userId, p))
+                .findFirst().orElse(null);
+    }
+
+    private record Checked(String type, String priority, String notes, List<Long> fileIds) {}
+
+    private Checked checked(Long projectId, TaskDraft draft) {
+        if (draft.title() == null || draft.title().isBlank()) {
             throw new IllegalArgumentException(LangText.of("标题不能为空", "Title must not be empty"));
         }
         if (draft.dueDate() == null) {
@@ -209,21 +229,26 @@ public class ProjectTaskService {
         String notes = normalizeNotes(draft.notes());
         validateAssignee(draft.assigneeId(), projectId);
         validateRemindBefore(draft.remindBefore());
-        List<Long> fileIds = normalizeFileIds(draft.fileIds(), projectId);
+        return new Checked(type, priority, notes, normalizeFileIds(draft.fileIds(), projectId));
+    }
+
+    private ProjectTask doCreate(Long projectId, TaskDraft draft, Long userId, String source, String uid, String status) {
+        Checked ok = checked(projectId, draft);
+        List<Long> fileIds = ok.fileIds();
 
         ProjectTask task = new ProjectTask();
         task.setUid(uid);
         task.setProjectId(projectId);
         task.setFileId(fileIds.isEmpty() ? null : fileIds.get(0));
-        task.setTitle(title);
+        task.setTitle(draft.title());
         task.setDueDate(draft.dueDate());
         task.setDueTime(draft.dueTime());
         task.setStatus(status);
         task.setSource(source);
         task.setUserId(userId);
-        task.setType(type);
-        task.setPriority(priority);
-        task.setNotes(notes);
+        task.setType(ok.type());
+        task.setPriority(ok.priority());
+        task.setNotes(ok.notes());
         task.setAssigneeId(draft.assigneeId());
         task.setRemindBefore(draft.remindBefore());
         ProjectTask saved = taskRepository.save(task);
@@ -396,12 +421,13 @@ public class ProjectTaskService {
     }
 
     /**
-     * 用户可见全部项目（创建的 ∪ 成员项目，同 ProjectService.getUserProjects）在日期区间内的事项，
-     * 每条带 projectName。日历页 GET /api/calendar 与 AI 工具 task_list（跨项目）共用。
+     * 用户可见全部项目（ProjectService.getTaskVisibleProjects：创建的 ∪ 成员项目，再加本人的临时项目
+     * 与独立文件工作区）在日期区间内的事项，每条带 projectName。日历页 GET /api/calendar、
+     * 「我的待办」、本机提醒与 AI 工具 task_list（跨项目）共用。
      */
     public List<Map<String, Object>> listForUser(Long userId, LocalDate from, LocalDate to) {
         Map<Long, String> projectNames = new HashMap<>();
-        for (Project p : projectService.getUserProjects(userId)) {
+        for (Project p : projectService.getTaskVisibleProjects(userId)) {
             projectNames.put(p.getId(), p.getName());
         }
         List<Map<String, Object>> tasks = forViewer(userId, listAcrossProjects(List.copyOf(projectNames.keySet()), from, to));

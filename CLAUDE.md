@@ -4,7 +4,7 @@ AI WorkDeck（checkba_cloud）：面向法律行业的 AI 工作台。Java Sprin
 
 ## 领域文档路由表（先读文档，再动代码）
 
-接到任务后，**不要全量扫描代码库**。先按下表判断任务落在哪个领域，读对应的 `.claude/agents/<领域>.md`——里面有该领域的关键文件地图、核心契约、已知地雷和验证命令。跨领域任务读多份。
+接到任务后，**不要全量扫描代码库**。先按下表判断任务落在哪个领域，读对应的 `.claude/agents/<领域>.md`——里面有该领域的关键文件地图、核心契约、已知地雷和验证命令。跨领域任务读多份。主文件里有参考文件索引的（`.claude/agents/ref/<领域>/`），再按索引打开与任务对应的那几份。
 
 | 任务涉及 | 领域文档 |
 |---|---|
@@ -28,9 +28,17 @@ AI WorkDeck（checkba_cloud）：面向法律行业的 AI 工作台。Java Sprin
 
 这些文件同时是可派遣的 sub-agent 定义：需要并行探查或委托领域内工作时，可直接用对应 agent 类型派子任务。
 
+## 换品牌、自己部署
+
+要把产品换成自己的名称和公司，或在自己的服务器上安装：**不要改仓库里的文件**，一切放进仓库外的品牌文件夹，构建时用 `AWD_BRAND_DIR`（绝对路径）指出来。
+建文件夹 `node brand/tools/new-brand.mjs`，检查 `node brand/tools/validate.mjs --draft|--release <文件夹>`，桌面端构建 `desktop/scripts/build-app.sh <版本>`，
+服务器 `deploy/self-host/awd-host.sh`，查残留 `node brand/tools/check-output.mjs --brand <文件夹> <产物>`。键的含义在 `brand/schema/brand-schema.json` 和 `brand/README.md`。
+动手前先读 `docs/rebranding.zh-CN.md`、`docs/self-hosting.zh-CN.md`、`docs/own-skills.zh-CN.md`：只写看代码猜不到的事（要申请的账号、密钥、先后顺序、哪些值发布后不能再改）。
+
 ## 维护规则
 
 - 合并的 PR 如果改变了某领域的文件布局、契约或新增了地雷，**同一个 PR 里顺手更新对应领域文档**，防止文档腐烂。
+- 有 `.claude/agents/ref/<领域>/` 目录的领域，主文件每次启动都会整份载入，只放每个任务都要知道的规则、契约与索引；**新功能的说明、文件地图与清单写进 `ref/<领域>/` 里对应的参考文件**，新增红线在主文件索引的那一条里点名一句。新建参考文件要在主文件索引里加一条，且不带 frontmatter。主文件大小与索引由 `node scripts/check-readme-links.mjs` 守。
 - 新增领域时在本表加一行。
 
 ## 编辑器跨格式联查（用户明确，2026-10-26）
@@ -71,6 +79,7 @@ AI WorkDeck（checkba_cloud）：面向法律行业的 AI 工作台。Java Sprin
   硬红线：不新增任何未在 `legal/PRIVACY.md` 声明的出站请求，不做隐蔽回传、混淆、魔数水印、故意 bug 陷阱。
 - **多语种令牌化硬规则与合并前必检（dev-board#1477，20 语种体系，术语表与风格指南见 `docs/i18n/`）**：
   1. **Day-One 全量令牌化，严禁写死文案**：任何新增或修改的用户可见文案（前端 `.vue`/`.js`、桌面端 Electron 主进程与菜单、Office/WPS 加载项、官方插件 `manifest.json` 与 Web 面板、后端 Controller/Service 报错提示、AI 工具 `displayName`、Skill 名称与描述），必须从写下第一行代码起走语言令牌：
+     - 产品名、公司名、客服邮箱、数据目录一律写品牌令牌（`[[brand]]`、`[[company]]`、`[[support.main]]`、`[[data.dir]]`），不写死「AI WorkDeck」，规则见 `brand/README.md`；
      - 工作台前端：`frontend/src/locales/<locale>/<ns>.js`（通过 `$t('ns.key')` / `t('ns.key')` 调用，`.vue` `<template>` 严禁出现未走 i18n 的裸中文）；
      - 桌面主进程：`desktop/main/app-language.js` 的 `t(...)`；
      - Office/WPS 加载项：`office-addin/taskpane/lib/i18n.js`（`office-addin/taskpane/locales/<locale>.js`）；

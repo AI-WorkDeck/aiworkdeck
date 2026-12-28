@@ -38,7 +38,7 @@ class ProjectFileComparisonTest {
         when(factory.getStorageService()).thenReturn(storage);
         repo = mock(ProjectFileRepository.class);
         sessions = mock(WorkSessionService.class);
-        service = new ProjectFileService(repo, null, factory, sessions, mock(UserService.class), null,
+        service = new ProjectFileService(repo, null, factory, sessions, mock(UserService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class), null);
         try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
             doc.createParagraph().createRun().setText("基础文本");

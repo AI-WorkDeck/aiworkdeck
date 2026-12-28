@@ -11,10 +11,10 @@ const { LINK_NAME, ensureBackendLink, alignLibMtimes } = require('./backend-link
 const buildProfile = require('./build-profile')
 const accessToken = require('./backend-access-token')
 
-// 打包态后端端口链：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
+// 打包态后端端口链（品牌的 ids.ports）：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
 // 服务器互联口，桌面软件几乎不用；5369/5169 未注册）。dev 态保持 9696，
 // 与 restart-backend.sh / e2e / CI 的既有工作流一致。
-const DESKTOP_PORT_CHAIN = [5269, 5369, 5169]
+const DESKTOP_PORT_CHAIN = require('../brand').brand.ids.ports
 
 // 端口上监听的是不是我们自己的后端：探 GET /api/admin/wizard，
 // 该端点免鉴权、回环放行，返回体带 "initialized" 特征字段。
@@ -32,8 +32,10 @@ function requestBackendJson(port, route, timeoutMs, options = {}) {
       req.destroy()
       resolve(value)
     }
-    const { authenticate = true, ...requestOptions } = options
+    const { authenticate = true, json, ...requestOptions } = options
     const headers = { ...(options.headers || {}) }
+    const payload = json === undefined ? null : Buffer.from(JSON.stringify(json))
+    if (payload) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': payload.length })
     if (authenticate) headers[accessToken.TOKEN_HEADER] = accessToken.LAUNCH_TOKEN
     const req = http.request({ host: '127.0.0.1', port, path: route, method: 'GET', ...requestOptions, headers }, (res) => {
       let body = ''
@@ -51,7 +53,19 @@ function requestBackendJson(port, route, timeoutMs, options = {}) {
     req.on('error', () => finish(null))
     // 总墙钟超时覆盖“连上后缓慢发数据”，不能只依赖 socket idle timeout。
     timer = setTimeout(() => finish(null), timeoutMs)
-    req.end()
+    req.end(payload || undefined)
+  })
+}
+
+/**
+ * Request only the backend child this shell started may answer: it alone knows the control token, and nothing is
+ * sent while another process could be listening on the port. Null when there is no such child right now.
+ */
+async function requestOwnedBackend(services, method, route, json) {
+  const token = services?.getLaunch('backend')?.controlToken
+  if (!token || !services.isOwned('backend') || !services.isBound('backend')) return null
+  return requestBackendJson(services.ports.backend, route, 5000, {
+    method, json, headers: { 'X-AWD-Backend-Control-Token': token }
   })
 }
 
@@ -178,7 +192,7 @@ function cdsArchive(ctx) {
 }
 
 function javaLaunchArgs(ctx, javaCmd) {
-  // 隔离实例（AWD_HOME，问题 20）：后端所有 ${user.home}/.aiworkdeck 跟着落到 AWD_HOME 下。
+  // 隔离实例（AWD_HOME，问题 20）：后端所有 数据目录 跟着落到 AWD_HOME 下。
   // macOS 上 JVM 的 user.home 取自账户记录、不认 $HOME，只能显式传。
   const home = ctx.awdHome ? ['-Duser.home=' + ctx.awdHome] : []
   const layout = backendLayout(ctx)
@@ -385,7 +399,7 @@ function createBackendDescriptor() {
 }
 
 module.exports = {
-  isReleaseBuild, spawnEnv,
+  isReleaseBuild, spawnEnv, requestOwnedBackend,
   createBackendDescriptor, backendLayout, javaLaunchArgs,
   // Authenticated health-probe surface (backend-reuse-gate.test.js).
   probeBackend, probeBackendHealth, probeBackendStartupHealth, probeExternalBackendHealth, backendBuildId,

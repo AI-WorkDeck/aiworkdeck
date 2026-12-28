@@ -19,7 +19,7 @@ export default {
   catalogImport: 'Retrieve file',
   catalogFailed: 'Transfer failed',
   catalogPending: "The computer has not responded. Check it, then refresh to retry.",
-  catalogQuote: 'This transfer costs about {credits} Credits. Continue?',
+  catalogQuote: 'This transfer costs about {amount}. Continue?',
   catalogSaved: 'File saved',
 
   // project-list.vue: header and empty states
@@ -198,7 +198,7 @@ export default {
   catalogDeviceUnavailable: "Waiting for computer · {device}",
   catalogLoadingFiles: "Loading files. You can close this list or select another project.",
   catalogCancelled: "Stopped waiting",
-  catalogDeviceUnavailableHelp: "Open AI WorkDeck on {device}, then refresh to retrieve files.",
+  catalogDeviceUnavailableHelp: "Open [[brand]] on {device}, then refresh to retrieve files.",
   catalogOtherLocations: 'Other locations',
   catalogAvailabilityLocal: 'Here',
   catalogAvailabilityCloud: 'Cloud',

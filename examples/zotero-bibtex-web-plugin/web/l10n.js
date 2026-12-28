@@ -29,7 +29,7 @@ window.PANEL_L10N = {
     "ui.inserted": "Citation inserted as a tracked change.",
     "ui.noDocument": "Open a Word document first, then place the cursor where the citation goes.",
     "ui.permissionDenied": "The host refused this action (permission denied).",
-    "ui.unknownMethod": "This host version does not support the action. Please update AI WorkDeck.",
+    "ui.unknownMethod": "This host version does not support the action. Please update the host app.",
     "ui.genericError": "Failed: {code} {message}"
   },
   "zh-CN": {
@@ -59,7 +59,7 @@ window.PANEL_L10N = {
     "ui.inserted": "引注已作为修订插入。",
     "ui.noDocument": "请先打开一份 Word 文档，并把光标放在要插入引注的位置。",
     "ui.permissionDenied": "宿主拒绝了此操作（权限不足）。",
-    "ui.unknownMethod": "当前宿主版本不支持此操作，请升级 AI WorkDeck。",
+    "ui.unknownMethod": "当前宿主版本不支持此操作，请升级宿主应用。",
     "ui.genericError": "失败：{code} {message}"
   }
 };

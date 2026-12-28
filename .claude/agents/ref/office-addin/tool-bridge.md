@@ -1,0 +1,27 @@
+# office-addin / 工具桥：执行器、超时与锚点定位
+
+从 `.claude/agents/office-addin.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## 关键文件（节选）
+
+- `office-addin/taskpane/lib/officeExecutor.js` — **office_command 执行器**：HANDLERS 表（Word 面 get_text/get_selection/search/replace_text/**replace_batch**/insert_text/add_comment/format_text/set_paragraph_format/get_formatting/set_numbering/format_table/apply_standard_format/insert_table/table_read/table_set_cell/table_add_row/table_delete_row/table_add_col/table_delete_col/insert_break/set_hyperlink/edit_header_footer/get_comments/reply_comment/resolve_comment + 修订/脚注尾注/图片/样式/内容控件/文档属性（批次 9）get_revisions/accept_revision/reject_revision/insert_footnote/insert_endnote/insert_image/apply_style/manage_content_control/set_document_properties + Excel 读写面 excel_get_range/excel_set_values/excel_search/excel_replace（dev-board#804，区域内查找替换） + Excel 格式/结构面（批次 6，15 个 command 与桌面端 sheet_* 数量对齐）excel_format_cells/excel_set_borders/excel_edit_rows_cols/excel_merge_cells/excel_sort_range/excel_manage_sheets/excel_freeze_panes/excel_set_formulas/excel_get_overview/excel_select_range/excel_set_autofilter/excel_conditional_format + Excel 批注/校验/图表/命名区域/保护/分组/透视表（批次 9）excel_add_comment/excel_get_comments/excel_reply_comment/excel_resolve_comment/excel_delete_comment/excel_set_data_validation/excel_add_chart/excel_define_name/excel_protect_sheet/excel_group_rows_cols/excel_add_pivot_table + PPT 面 ppt_get_slides/ppt_replace_text/ppt_format_text/ppt_add_slide/ppt_delete_slide/ppt_add_text_box/ppt_move_slide/ppt_add_shape/ppt_get_slide_details/ppt_delete_shape，批次7 + ppt_add_table/ppt_table_read/ppt_table_set_cell/ppt_set_hyperlink，批次9）+ COMMAND_DISPLAY_NAMES 固定中文名 + COMMAND_HOSTS 宿主守卫（宿主不符回 `{ok:false, error:'unsupported host: ...'}`）。未知 command 回 `{ok:false, error:'unsupported command'}`。律所标准格式常量 `HOUSE` 与小标题启发式 `HEADING_RE` 也在本文件（apply_standard_format 用）。PPT 面版本门槛靠通用 `pptApiSupported(version)`：绝大多数命令卡 PowerPointApi 1.4（`requirePptTextApi()`），`ppt_move_slide` 与 `ppt_add_slide` 的挪位置分支单独卡 1.8（`Slide.moveTo`），表格三件套（批次 9）卡 1.8（`requirePptTableApi()`，实测比矩阵调研猜测的 1.9 更宽松），`ppt_set_hyperlink` 单独卡 1.10（`requirePptHyperlinkApi()`）。Excel 批注定位统一传 `Range` 对象给 `getItemByCell`（不用 `"Sheet!A1"` 限定字符串），`get_revisions`/`accept_revision`/`reject_revision` 卡 WordApi 1.6（`trackedChangesSupported()`），脚注/尾注卡 1.5（`footnoteApiSupported()`）。
+
+## 核心契约（节选）
+
+- **工具桥（Phase C+宿主细分）**：chat 请求带 `clientCapability: "office"` + `officeHost: "word|excel|powerpoint"`（缺省 word）→ ClientCapabilityService 记录 → ToolRegistry 过滤：word 会话只见 Word 面 office_*（读写六个 + 格式六个）、excel 只见 office_excel_*、ppt 只见 office_ppt_*（前缀判定，`hostOfTool` 最长前缀优先）；doc_*/sheet_* 对 office 会话一律隐藏。ContextAssemblerService 的 office 分支文案按宿主点名对应工具集。（第四档 `clientCapability:"web"` 是网页版工作台，与 Office 插件同一套云后端 jar、同一条会话签发/SSE/回执形状，但工具面是 `WebClientToolSurface` 白名单、office_*/ref_* 一律不可见；CORS 白名单 `security.cors.allowed-origins` 在 cloud profile 里拼上了 `security.cors.web-origins`，改 Office 插件来源时别把网页来源删掉，见 ref/ai-chat/tool-visibility.md 工具可见性 ①。）命令链：SSE client_action `{tool:'office_command', requestId, command, args}` → officeExecutor 执行 → `POST /api/agent/office/result`。Word 修改类命令前置 `changeTrackingMode=TrackAll`、执行后恢复原值（WordApi 1.4 不支持时降级直改标 `tracked:false`）；**Excel/PPT 没有修订机制，写入直接生效**。
+
+## 已知地雷（节选）
+
+- **`OfficeBridgeService` 的超时按 command 分级**（`ACTION_TIMEOUT_SECONDS`，13 条 120s：Word 面 `replace_batch`/`apply_standard_format`/`insert_table`/`set_numbering`/`format_table`/`insert_image`，Excel 面 `excel_set_values`/`excel_set_formulas`/`excel_add_pivot_table`，PPT 面 `ppt_add_slide`/`ppt_add_table`/`ppt_replace_text`/`ppt_format_text`；其余 30s）。这与 `EditorBridgeService` 是同一条纪律，理由也一样：**平超时是「后端先放弃、模型重发一次造成双改」的成因**。凡是「一次调用做 N 件事」的原语都必须进这张表——忘了加的症状不是报错，而是内容被写两遍，最难查。**现在有护栏**（dev-board#806）：`OfficeBridgeTimeoutCoverageTest` 扫 OfficeEditTools 源码，凡带 `...Json` 批量参数的工具不在表里即转红（自动发现，新增即受管）；参数看不出批量、实现却要遍历整篇的（apply_standard_format / set_numbering / format_table / insert_image / ppt_add_slide / ppt_replace_text / ppt_format_text）在那条用例的「判断档」里逐条写了理由。**读取类刻意不进这张表**：LOWA 桥把读取类抬到 120s 是 dev-board#729 ③ 拿真机 telemetry 换来的，插件桥没有同等证据，而读取超时只白等一轮、不会双写——别跟着抄。
+- **批次 9（插件侧能力矩阵补齐清单全 15 项，issue 见 `docs/superpowers/specs/2026-08-07-document-capability-matrix.md` 4.1 节）**：`office_insert_image` 给 `OfficeEditTools` 新增了 `ProjectFileRepository`/`StorageServiceFactory` 两个构造器依赖（读项目文件转 base64），改这个工具或再加依赖要同步测试的 `new OfficeEditTools(...)` 调用点。`manage_content_control` 的 insert 分支包裹粒度是**锚点所在整段**（`Paragraph.insertContentControl()`），不是仅锚点文本——`Range.insertContentControl()` 在 Microsoft Learn 检索中未查到确证，改用官方示例明确支持的段落级 API，工具描述已向模型说明这条限制。`get_revisions`/`accept_revision`/`reject_revision` 的 `revisionIndex` 每次都要重新读（Word 修订顺序随接受/拒绝变化，不能缓存旧序号跨轮复用）。Excel 批注定位统一走 `Range` 对象传给 `getItemByCell`（不拼 `"Sheet!A1"` 字符串），三个改批注状态的 command（reply/resolve/delete）保持这一致路径。PPT 表格三件套实测门槛是 PowerPointApi **1.8**（`rowCount`/`columnCount`/`values`/`getCellOrNullObject` 本身在 1.8 已够用），矩阵调研时按 `TableRowCollection` 猜测的 1.9 偏保守——只有真要枚举行列集合对象才需要 1.9，本批次未用到；别把这几个工具的版本门槛错设过高。
+
+- **锚点定位统一走 `taskpane/lib/textMatch.js`**：逐字符归一（NFKC 全角半角、弯直引号、NBSP/表意空格/
+  零宽字符/软连字符、各式连字符、连续空白折叠、WPS 的 `\x07`、大小写）+ **显式偏移映射**，
+  命中一律换算回**原文坐标**。三条纪律：① 归一只用于「找」，落笔用原文区间；
+  ② Office 面取 Range 仍交给宿主 `body.search`（拿命中处的**原文**再搜一次），**绝不自造坐标**；
+  ③ WPS 面命中后用 `hit.text`（文档原文）当 needle，保住 `verifiedRange` 的逐笔校验不变式。
+  失败报错走 `describeAnchorFailure`：给出文档里最接近的原文片段 + 相似度 + 下一步。
+
+- **office_command 超时不等于没做**：命令已下发、宿主端很可能已经落笔。
+  `OfficeBridgeService` 的超时文案现在明确禁止直接重试写入、要求先读取核对——
+  旧文案只说「超时」，模型原样重试就把同一段内容写进文档两遍。

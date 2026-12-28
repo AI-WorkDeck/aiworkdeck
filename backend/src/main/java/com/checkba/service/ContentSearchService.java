@@ -103,7 +103,7 @@ public class ContentSearchService {
 
     /**
      * @param includeAiAssistantFiles 只有律师自己的搜索面板传 true（与资源管理器一致，能搜到自己的计划）；
-     *        AI 检索上下文一律不含 AI 助手文件，免得把自己的计划当成案卷材料引用。
+     *        AI 检索上下文一律不含 AI 助手文件，免得把自己的计划当成案卷材料引用；也不含不给 AI 看的文件（dev-board#2801）。
      */
     public SearchResult searchContent(Long projectId, SearchRequest request, Long userId, boolean includeAiAssistantFiles) {
         if (userId == null) throw new IllegalArgumentException("请先登录");
@@ -166,6 +166,7 @@ public class ContentSearchService {
             .stream()
             .filter(fileAccess.readFilterForProject(projectId, userId))
             .filter(f -> !aiAssistant.contains(f.getId()))
+            .filter(f -> includeAiAssistantFiles || ProjectFileAccessService.canAiRead(f))
             .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !"folder".equals(f.getFileType()))
             .filter(f -> hasTagFilter || isSearchableType(f.getFileType()))
             .filter(f -> matchesTypeFilter(f, request.getFileTypes()))
@@ -322,9 +323,11 @@ public class ContentSearchService {
             }
             // 纯文本按字节解码（UTF-8 严格、失败回退 GBK），与 AI 读文件同一份判据与口径（dev-board#1065）：
             // 交给 Tika 的话 GBK 中文 txt 抽回空串，search_project_content 就永远搜不到它
+            // A file kept from the AI gets this far only in the user's own search
+            boolean forUser = !ProjectFileAccessService.canAiRead(file);
             String extracted = com.checkba.service.ai.context.FileContentExtractorService.isPlainTextName(file.getName())
-                    ? documentTextService.extractPlainText(file)
-                    : documentTextService.extractText(file);
+                    ? (forUser ? documentTextService.extractPlainTextForUser(file) : documentTextService.extractPlainText(file))
+                    : (forUser ? documentTextService.extractTextForUser(file) : documentTextService.extractText(file));
             log.debug("[Search] extracted {} chars from fileId={}",
                 extracted != null ? extracted.length() : 0, file.getId());
             // 写缓存的判据与 ProjectFileTextExtractor 一致：PDF 文字层不可用（扫描件残渣）

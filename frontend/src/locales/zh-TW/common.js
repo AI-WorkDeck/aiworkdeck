@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "雲端權限已變更，請重新整理頁面或重新開啟應用程式後再操作。本機檔案不會刪除。",
   workspaceSessionUnavailable: "無法恢復工作區工作階段",
   "confirm": "確定",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "請求失敗 ({status})",
   "tooManyRequests": "操作太頻繁，請稍候再試",
   "smsVerificationRequired": "本次操作需要簡訊驗證",
-  "freeQuotaExceeded": "免費額度已滿",
   "serviceErrorRetryLater": "服務異常，請稍後重試",
   "loginExpired": "登入已過期，請重新登入",
   "uploadFailed": "上傳失敗",

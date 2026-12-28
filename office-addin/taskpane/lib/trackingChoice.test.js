@@ -9,6 +9,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { deflateRawSync } from 'node:zlib'
 
 const store = new Map()
 globalThis.localStorage = {
@@ -19,35 +20,78 @@ globalThis.localStorage = {
 
 const S = await import('./chatSession.js')
 const { t } = await import('./i18n.js')
-const { answerStatus, setTrackingChoice, asksToResolve, wroteNothing } = await import('./trackingChoice.js')
+const { answerStatus, setTrackingChoice, clearTrackingChoices, asksToResolve, wroteNothing } = await import('./trackingChoice.js')
 const { parseAskUserAnswer } = await import('./askUser.js')
 const { executeCommand, commandDisplayName, documentKey } = await import('./hostBridge.js')
 
 /* ==================== 宿主 ==================== */
 
-/** tracking: 'yes' | 'no'（没有 WordApi 1.4）| 'throws'（问都问不出）| 'stuck'（接口在，开不了） */
+/** 只装几个部件的最小 docx（只有保护状态与可编辑区要读它） */
+function docx(parts) {
+  const local = [], central = []; let at = 0
+  for (const [name, xml] of Object.entries(parts)) {
+    const n = Buffer.from(name), data = deflateRawSync(Buffer.from(xml))
+    const head = Buffer.alloc(30); head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(8, 8); head.writeUInt32LE(data.length, 18); head.writeUInt16LE(n.length, 26)
+    const entry = Buffer.alloc(46); entry.writeUInt32LE(0x02014b50, 0); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(data.length, 20); entry.writeUInt16LE(n.length, 28); entry.writeUInt32LE(at, 42)
+    local.push(head, n, data); central.push(entry, n); at += 30 + n.length + data.length
+  }
+  const dir = Buffer.concat(central), end = Buffer.alloc(22), count = Object.keys(parts).length
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(count, 8); end.writeUInt16LE(count, 10); end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(at, 16)
+  return new Uint8Array(Buffer.concat([...local, dir, end]))
+}
+
+/**
+ * tracking: 'yes' | 'no'（没有 WordApi 1.4）| 'throws'（问都问不出）| 'stuck'（接口在，开不了）
+ * 受保护的文档按真机 Word 16.0.20625 的表现来（dev-board#2918）：
+ *   doc.protect = 'comments' | 'readOnly'，doc.region = 可编辑的那段文字；doc.final = 标为最终版
+ *   改字报 GeneralException，加粗不报错也不生效，整份只读时批注报 AccessDenied
+ *   doc.old = 没有 WordApiDesktop 1.4；doc.noFile = 拿不到文件字节（这两样没有真机结论）
+ */
 function word(name, text, tracking) {
-  const doc = { url: `file:///C:/cases/${name}.docx`, text, mode: 'Off', comments: [], modes: [], rows: 5 }
+  const doc = { url: `file:///C:/cases/${name}.docx`, text, mode: 'Off', comments: [], modes: [], rows: 5, formats: [], bold: [], tried: 0 }
+  const refuse = (code) => { throw Object.assign(new Error('An internal error has occurred.'), { code, debugInfo: { errorLocation: 'Range.insertText' } }) }
+  const locked = (at, len) => {
+    if (!doc.protect) return false
+    const from = doc.region ? doc.text.indexOf(doc.region) : -1
+    return from < 0 || at < from || at + len > from + doc.region.length
+  }
+  const protection = () => (doc.protect ? `<w:documentProtection w:edit="${doc.protect}" w:enforcement="1"/>` : '')
   const range = (at, len) => ({
+    font: { set bold(v) { doc.formats.push(doc.text.slice(at, at + len)); if (!locked(at, len)) doc.bold.push(at) } },
     get text() { return doc.text.slice(at, at + len) },
     load() {},
     search: () => ({ load() {}, items: [] }), // 最小修订找不到落点 → 整段替换
     insertText(value, where) {
+      if (doc.final) refuse('AccessDenied')
+      doc.tried++
+      if (locked(at, len)) refuse('GeneralException')
       doc.modes.push(doc.mode)
       const [from, to] = where === 'After' ? [at + len, at + len] : where === 'Before' ? [at, at] : [at, at + len]
       doc.text = doc.text.slice(0, from) + value + doc.text.slice(to)
     },
-    insertComment(c) { doc.comments.push([doc.text.slice(at, at + len), c]) }
+    insertComment(c) { if (doc.final || doc.protect === 'readOnly') refuse('AccessDenied'); doc.comments.push([doc.text.slice(at, at + len), c]) }
   })
   doc.install = () => {
     delete globalThis.wps
     globalThis.Office = {
-      HostType: { Word: 'Word' },
+      HostType: { Word: 'Word' }, FileType: { Compressed: 'compressed' }, AsyncResultStatus: { Succeeded: 'succeeded' },
       context: {
         host: 'Word',
-        document: { url: doc.url },
+        document: {
+          url: doc.url,
+          getFileAsync(type, options, done) {
+            doc.fileReads = (doc.fileReads || 0) + 1
+            if (doc.noFile) return done({ status: 'failed' })
+            const data = docx({
+              'word/document.xml': `<w:body>${doc.region ? '<w:permStart w:id="1" w:edGrp="everyone"/>' : ''}</w:body>`,
+              'word/settings.xml': `<w:settings>${protection()}</w:settings>`
+            })
+            done({ status: 'succeeded', value: { size: data.length, sliceCount: 1, getSliceAsync: (i, cb) => cb({ status: 'succeeded', value: { data } }), closeAsync() {} } })
+          }
+        },
         requirements: {
           isSetSupported(set, v) {
+            if (set === 'WordApiDesktop') return v === '1.4' && !!(doc.protect || doc.final) && !doc.old
             if (set !== 'WordApi') return false
             if (v === '1.3') return true
             if (tracking === 'throws') throw new Error('unknown host')
@@ -59,23 +103,26 @@ function word(name, text, tracking) {
     const table = {
       load() {}, columns: { load() {}, items: [1, 2, 3] }, deleteColumns() { doc.modes.push('delete') }, get rowCount() { return doc.rows }, deleteRows(p, n) { doc.modes.push('delete'); doc.rows -= n }
     }
-    // delays：第 n 次 Word.run 里每次 sync 的耗时；gate：按住不返回
+    // delays：第 n 次开修订的 Word.run 里每次 sync 的耗时；gate：按住不返回
     let runs = 0
-    const sync = () => { const ms = doc.delays?.[runs++] ?? 0; return () => (doc.failAfterWrite && doc.modes.length ? (doc.failAfterWrite = false, Promise.reject(new Error('host failed'))) : null) || doc.gate || new Promise((r) => setTimeout(r, ms)) }
+    const syncOf = (run) => () => (doc.failAfterWrite && doc.modes.length ? (doc.failAfterWrite = false, Promise.reject(new Error('host failed'))) : null) || doc.gate || new Promise((r) => setTimeout(r, run.ms ?? 0))
     globalThis.Word = {
       InsertLocation: { replace: 'Replace', before: 'Before', after: 'After' },
       ChangeTrackingMode: { trackAll: 'TrackAll' },
-      run: async (cb) => cb({
-        sync: sync(),
+      run: async (cb, run = {}) => cb({
+        sync: syncOf(run),
         document: {
-          load() {},
+          load(what) { if (what === 'changeTrackingMode') run.ms ??= doc.delays?.[runs++] },
+          get protectionType() { return { comments: 'AllowOnlyComments', readOnly: 'AllowOnlyReading' }[doc.protect] || 'NoProtection' },
+          properties: { load() {}, get security() { return doc.protect && !doc.staleSecurity ? 8 : 0 } },
           get changeTrackingMode() { return doc.mode },
-          set changeTrackingMode(v) { if (tracking !== 'stuck') doc.mode = v },
+          set changeTrackingMode(v) { if (doc.final) refuse('AccessDenied'); if (tracking !== 'stuck') doc.mode = v },
           body: {
             load() {},
             get text() { return doc.text },
+            getOoxml: () => ({ value: `<w:body>${doc.text}|${doc.bold}</w:body>` }),
             tables: { load() {}, items: [table] },
-            getTrackedChanges: () => ({ load() {}, items: [{ accept() {}, reject() {} }], acceptAll() { doc.modes.push('accept') }, rejectAll() { doc.modes.push('reject') } }),
+            getTrackedChanges: () => ({ load() {}, get items() { if (doc.left === 'fails') throw new Error('GeneralException'); return Array.from({ length: doc.left ?? 1 }, () => ({ accept() {}, reject() {} })) }, acceptAll() { doc.modes.push('accept') }, rejectAll() { doc.modes.push('reject') } }),
             search(needle) {
               const at = doc.text.indexOf(needle)
               return { load() {}, items: at < 0 ? [] : [range(at, needle.length)] }
@@ -89,8 +136,8 @@ function word(name, text, tracking) {
   return doc
 }
 
-/** track: 'yes' | 'throws' | 'ignored'（写了不生效） */
-function wpsDoc(name, text, track) {
+/** track: 'yes' | 'throws' | 'ignored'（写了不生效）；protection: Document.ProtectionType */
+function wpsDoc(name, text, track, protection = -1) {
   const doc = { text, on: false, writes: [], comments: [] }
   const range = (s, e) => ({
     Start: s, End: e,
@@ -102,7 +149,8 @@ function wpsDoc(name, text, track) {
   const native = {
     Name: name, FullName: `C:\\cases\\${name}`,
     Range: (s, e) => (s == null ? range(0, doc.text.length) : range(s, e)),
-    PageSetup: {}, Tables: { Count: 0 },
+    ProtectionType: protection, PageSetup: {}, Tables: { Count: 0 },
+    Revisions: { get Count() { if (doc.left === 'fails') throw new Error('restricted'); return doc.left ?? 1 } },
     Comments: { Add: (r, c) => doc.comments.push([r.Text, c]) },
     get TrackRevisions() { if (track === 'throws') throw new Error('restricted'); return doc.on },
     set TrackRevisions(v) { if (track === 'throws') throw new Error('restricted'); if (track !== 'ignored') doc.on = v }
@@ -348,6 +396,7 @@ test('半途停止：没问完的收回，不改；停止后才到的命令也�
   got.push(await srv.api.command(...EDIT)); await idle()
   assert.equal(last().trackingAsk, null)
   assert.equal(doc.text, '应在三十日内付款。')
+  await new Promise((r) => setTimeout(r, 0)) // 回执刚发出的那一瞬间，命令还算在途，不收新消息
   await S.send('继续'); await until(() => got.length === 3, '三'); await idle()
   assert.ok(last().trackingAsk, '停止不等于同意')
   assert.equal(doc.text, '应在三十日内付款。')
@@ -544,11 +593,138 @@ test('律师的回答带着现状一起发出：模型看得到什么都还没�
     return message
   }
   assert.ok((await sent(1, 'yes', ACCEPT_ALL, 0)).includes(answerStatus('resolve', 'direct')))
-  assert.ok((await sent(2, 'yes', ACCEPT_ALL, 1)).includes(answerStatus('resolve', 'comments')))
+  assert.ok((await sent(2, 'yes', ACCEPT_ALL, 1)).includes(answerStatus('resolve', 'comments', 1)))
   assert.ok((await sent(3, 'no', EDIT, 0)).includes(answerStatus('version', 'direct')))
   assert.match(answerStatus('resolve', 'direct'), /step that stopped has not been done.*Call the accept or reject tool again/)
-  assert.match(answerStatus('resolve', 'comments'), /must stay as they are/)
+  assert.match(answerStatus('resolve', 'comments', 1), /Leave those changes untouched/)
   assert.match(answerStatus('version', 'direct'), /step that stopped has not been written/)
+})
+
+// dev-board#2851：选「不要动」时，告诉模型的修订数必须是发出前从文档里读到的
+async function askedToResolve(n, make) {
+  const doc = make('剩余' + n).install()
+  let done = 0
+  const turn = async (s) => { await s.command(...ACCEPT_ALL); done++; s.end() }
+  const srv = server([turn, async (s) => { s.end() }, async (s) => { s.end() }])
+  await open('5' + n); await S.send('定稿'); await until(() => done === 1, '一'); await idle()
+  return { doc, srv }
+}
+for (const [host, make] of [['Word', (n) => word(n, '付款。', 'yes')], ['WPS', (n) => wpsDoc(n + '.docx', '付款。', 'yes')]]) {
+  test(`选「不要动」（${host}）：现状说的是此刻文档里真正剩下的修订数，读不出就说不知道`, async () => {
+    const told = async (left) => {
+      const { doc, srv } = await askedToResolve(host + left, make)
+      doc.left = left // 出问题卡之后律师自己又动过，也以此刻为准
+      await pick(1); await until(() => srv.chats.length === 2, '第二条'); await idle()
+      return srv.chats[1].message
+    }
+    // 数的是继续之前的数，不是答话那一刻的总数；只数正文，别处没看过就不许说
+    const elsewhere = /headers, footers, footnotes, endnotes, or text boxes/
+    for (const [n, words] of [[3, /counted 3 tracked changes in the main text\./], [1, /counted 1 tracked change in the main text\./]]) {
+      const some = await told(n)
+      assert.match(some, words)
+      assert.match(some, /Before continuing.*count at that time, not a current total after later edits/)
+      assert.match(some, /later edits using their tool receipts.*Do not give a current total unless a later count confirms it/)
+      assert.match(some, elsewhere)
+      assert.doesNotMatch(some, /still there|document now/)
+    }
+    const none = await told(0)
+    assert.match(none, /Before continuing.*no tracked changes in the main text.*at that time/)
+    assert.doesNotMatch(none, /still there|Leave those changes untouched/)
+    assert.match(none, /marks of earlier edits to the main text can still be accepted or rejected/, '前面自己在正文改的那处，痕迹也没了')
+    assert.doesNotMatch(none, /edits made earlier in this conversation/, '页眉、脚注里的没数过')
+    assert.match(none, /later edits using their tool receipts/, '之后自己新留的痕迹照回执说')
+    assert.match(none, /do not say that the document has no tracked changes/)
+    const unknown = await told('fails')
+    assert.match(unknown, /could not read how many tracked changes are in the main text/)
+    assert.doesNotMatch(unknown, /still there|no tracked changes in the main text/)
+    for (const s of [none, unknown]) {
+      assert.match(s, elsewhere)
+      assert.match(s, /not checked.*say nothing about tracked changes there/)
+    }
+    for (const s of [none, unknown]) assert.match(s, /step that stopped was not done/)
+  })
+}
+
+for (const attached of [true, false]) {
+  test(`读修订数时 Word 一直不回（附带文档${attached ? '开' : '关'}）：照「不知道」发出，带文档身份、不带正文`, async () => {
+    const { doc, srv } = await askedToResolve('挂起' + attached, (n) => word(n, '付款。', 'yes'))
+    S.includeDocument.value = attached
+    doc.gate = new Promise(() => {})
+    const start = Date.now()
+    await Promise.race([pick(1), new Promise((r) => setTimeout(r, 6000))])
+    assert.equal(srv.chats.length, 2)
+    assert.ok(Date.now() - start < 3900, '数不出来之后不再等一次正文')
+    const { message, activeContext } = srv.chats[1]
+    assert.match(message, /could not read how many tracked changes/)
+    assert.equal(/text of the document could not be read.*current state is unknown/.test(message), attached)
+    assert.match(message, /<\/ask_user_answer>$/)
+    assert.equal(activeContext.id, 'office-current-document')
+    assert.ok(activeContext.name.includes('挂起'))
+    assert.equal(activeContext.inlineContent, undefined)
+    assert.equal(activeContext.inlineContentHash, undefined)
+    await idle()
+    assert.equal(last().trackingAsk, undefined)
+  })
+}
+
+test('修订数读到了、正文却一直不回：回答照样发出，不拿上一轮的正文充数；后来才回来的正文不再使用', async () => {
+  const again = await askedToResolve('正文挂起二', (n) => word(n, '付款。', 'yes'))
+  S.includeDocument.value = true
+  // 第一次 sync（数修订）照常回，之后（读正文）按住
+  let free
+  const held = new Promise((r) => { free = r })
+  let syncs = 0
+  Object.defineProperty(again.doc, 'gate', { configurable: true, get: () => (++syncs > 1 ? held : null) })
+  const realTimeout = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...a) => realTimeout(fn, ms === 10000 ? 50 : ms, ...a)
+  try {
+    await Promise.race([pick(1), new Promise((r) => realTimeout(r, 2000))])
+  } finally { globalThis.setTimeout = realTimeout }
+  assert.equal(again.srv.chats.length, 2)
+  const { message, activeContext } = again.srv.chats[1]
+  assert.match(message, /counted 1 tracked change in the main text/)
+  assert.match(message, /text of the document could not be read.*current state is unknown/)
+  assert.equal(activeContext.inlineContent, undefined)
+  assert.equal(activeContext.inlineContentHash, undefined)
+  free(); await idle()
+  assert.equal(again.srv.chats.length, 2)
+})
+
+test('附带文档开着、Word 正常：回答照旧带正文，不说读不出', async () => {
+  const { srv } = await askedToResolve('附带', (n) => word(n, '付款。', 'yes'))
+  S.includeDocument.value = true
+  await pick(1); await idle()
+  assert.equal(srv.chats[1].activeContext.inlineContent, '付款。')
+  assert.doesNotMatch(srv.chats[1].message, /could not be read/)
+})
+
+test('读修订数的这一会儿：连点只发一次；换了文档不发，切回来还能再答；律师先发了别的话就不插进去', async () => {
+  const hold = (doc) => { let free; doc.gate = new Promise((r) => { free = r }); return () => { doc.gate = null; free() } }
+  let { doc, srv } = await askedToResolve('连点', (n) => word(n, '付款。', 'yes'))
+  let free = hold(doc)
+  const twice = [pick(1), pick(1)]
+  free(); await Promise.all(twice); await idle()
+  assert.equal(srv.chats.length, 2)
+
+  ;({ doc, srv } = await askedToResolve('换文档', (n) => word(n, '付款。', 'yes')))
+  free = hold(doc)
+  const url = Office.context.document.url
+  const moved = pick(1)
+  Office.context.document.url = 'file:///C:/cases/other.docx'
+  free(); await moved
+  assert.equal(srv.chats.length, 1)
+  assert.equal(last().trackingAsk.answered, false)
+  Office.context.document.url = url
+  await pick(1); await idle()
+  assert.equal(srv.chats.length, 2)
+
+  ;({ doc, srv } = await askedToResolve('先发', (n) => word(n, '付款。', 'yes')))
+  free = hold(doc)
+  const late = pick(1)
+  await S.send('先看第二条'); await until(() => srv.chats.length === 2, '律师的话')
+  free(); await late; await idle()
+  assert.equal(srv.chats.length, 2)
+  assert.equal(srv.chats[1].message.includes('ask_user_answer'), false)
 })
 
 test('前面的步骤已经做成时，回执与现状只说停下的那一步', async () => {
@@ -632,6 +808,181 @@ test('Word 不留痕直改到一半失败：已经写进去的，窗格要说明
   const r = await executeCommand('insert_text', { anchorText: '付款', text: '并开票' })
   assert.equal(r.ok, false)
   assert.equal(r.wroteUntracked, true)
+})
+
+/* ---- 受保护的文档（dev-board#2918） ---- */
+
+const CODE = /GeneralException|AccessDenied|internal error/
+const protectedWord = (name, set, tracking = 'yes') => Object.assign(word(name, '第一条 应在三十日内付款。第二条 乙方负责。', tracking), set).install()
+
+test('只许批注的 Word：改字之前就认出来，问「只写批注」还是「不改」；选批注就写在原处，正文不动', async () => {
+  const doc = protectedWord('只许批注', { protect: 'comments' })
+  const got = []
+  const srv = server([
+    async (s) => { got.push(await s.command(...EDIT)); s.end() },
+    async (s) => { got.push(await s.command(...EDIT)); s.say('写成批注了'); s.end() }
+  ])
+  await open('30'); await S.send('改付款期限'); await until(() => got.length === 1, '一'); await idle()
+  assert.equal(doc.tried, 0, '一次都没有试着改')
+  assert.equal(got[0].ok, false)
+  assert.doesNotMatch(got[0].error, CODE)
+  assert.match(got[0].error, /protected/)
+  assert.equal(last().trackingAsk.text, t('trackAskProtected'))
+  assert.deepEqual(last().trackingAsk.options, [t('trackComments'), t('trackNoEdit')])
+  assert.equal(last().tools.length, 0)
+  await pick(0); await until(() => got.length === 2, '二'); await idle()
+  assert.match(JSON.stringify(srv.chats[1]), /only allows comments/)
+  assert.equal(got[1].data.commented, 1)
+  assert.doesNotMatch(got[1].data.note, /new chat/)
+  assert.deepEqual(doc.comments, [['三十日', t('proposeReplace', { text: '十五日' })]])
+  assert.equal(doc.tried, 0)
+  assert.equal(last().tools[0].command, 'add_comment')
+  assert.equal(last().trackingAsk, undefined)
+})
+
+test('只许批注：选「不改」就不改也不写批注，不再问；去掉保护后照常留痕修改', async () => {
+  const doc = protectedWord('不改', { protect: 'comments' })
+  const got = []
+  const turn = async (s) => { got.push(await s.command(...EDIT)); s.end() }
+  server([turn, turn, turn])
+  await open('31'); await S.send('改付款期限'); await until(() => got.length === 1, '一'); await idle()
+  await pick(1); await until(() => got.length === 2, '二'); await idle()
+  assert.equal(got[1].ok, false)
+  assert.match(got[1].error, /leave .*as it is/)
+  assert.deepEqual(doc.comments, [])
+  assert.equal(last().trackingAsk, undefined)
+  doc.protect = ''
+  await S.send('已去掉保护，再改'); await until(() => got.length === 3, '三'); await idle()
+  assert.equal(got[2].data.tracked, true)
+  assert.match(doc.text, /十五日/)
+})
+
+test('只许批注：开了新对话就收回回答，重新问', async () => {
+  protectedWord('新对话', { protect: 'comments' })
+  setTrackingChoice(documentKey(), 'commentsOnly', 'none')
+  assert.equal((await executeCommand(...EDIT)).untracked, 'comments')
+  clearTrackingChoices(documentKey())
+  assert.equal((await executeCommand(...EDIT)).untracked, 'commentsOnly')
+})
+
+test('只许批注：加粗在真 Word 里不报错也不生效，所以落笔前就拦；批注照常能写', async () => {
+  const doc = protectedWord('加粗', { protect: 'comments' })
+  const r = await executeCommand('format_text', { anchorText: '乙方负责', bold: true })
+  assert.equal(r.untracked, 'commentsOnly')
+  assert.deepEqual(doc.formats, [])
+  assert.equal((await executeCommand('add_comment', { anchorText: '乙方负责', comment: '请核对' })).ok, true)
+  assert.equal(doc.comments.length, 1)
+})
+
+test('只许批注：接受修订做不了，写批注也替代不了，如实说没改成，不出卡', async () => {
+  const doc = protectedWord('接受受保护', { protect: 'comments' })
+  const r = await executeCommand('accept_revision', { all: true }, { lawyerText: '接受全部修订' })
+  assert.equal(r.ok, false)
+  assert.equal(r.untracked, undefined)
+  assert.equal(r.shown, t('protectedNotChanged'))
+  assert.deepEqual(doc.modes, [])
+})
+
+test('整份只读：改字和批注都不行，步骤下面写看得懂的话，不给「只写批注」', async () => {
+  const doc = protectedWord('只读', { protect: 'readOnly' })
+  const got = []
+  server([async (s) => { got.push(await s.command(...EDIT)); got.push(await s.command('add_comment', { anchorText: '三十日', comment: '改' })); s.end() }])
+  await open('32'); await S.send('改付款期限'); await until(() => got.length === 2, '回执'); await idle()
+  assert.equal(last().trackingAsk, undefined)
+  assert.deepEqual(last().tools.map((x) => x.error), [t('protectedNoEdit'), t('protectedNoEdit')])
+  for (const g of got) { assert.equal(g.ok, false); assert.doesNotMatch(g.error, CODE) }
+  assert.equal(doc.tried, 0)
+})
+
+test('标为最终版：Word 不说受保护，被拒之后给看得懂的话，不出现错误码', async () => {
+  protectedWord('最终版', { final: true })
+  const got = []
+  server([async (s) => { got.push(await s.command(...EDIT)); s.end() }])
+  await open('33'); await S.send('改付款期限'); await until(() => got.length === 1, '回执'); await idle()
+  assert.equal(last().tools[0].error, t('wordRefused'))
+  assert.equal(last().trackingAsk, undefined)
+  assert.equal(got[0].ok, false)
+})
+
+test('没有保护时的宿主错误照旧带着错误码给模型', async () => {
+  const doc = word('普通错误', '应在三十日内付款。', 'yes').install()
+  doc.failAfterWrite = true
+  const r = await executeCommand(...EDIT)
+  assert.match(r.error, /host failed/)
+  assert.equal(r.shown, undefined)
+  assert.equal(doc.fileReads, undefined, '没有保护就不取整份文件')
+})
+
+test('留了可编辑区的：区内照常留痕修改；区外被拒之后再问；选了批注就写批注', async () => {
+  const doc = protectedWord('可编辑区', { protect: 'comments', region: '乙方负责' })
+  const inside = ['replace_text', { searchText: '负责', replaceText: '承担' }]
+  assert.equal((await executeCommand(...inside)).data.tracked, true)
+  doc.region = '乙方承担'
+  assert.equal((await executeCommand(...EDIT)).untracked, 'commentsOnly')
+  setTrackingChoice(documentKey(), 'commentsOnly', 'comments')
+  assert.equal((await executeCommand(...EDIT)).data.commented, 1)
+  assert.match(doc.text, /三十日.*乙方承担/)
+})
+
+test('留了可编辑区的：一批里只写进去几处，如实说只改成一部分，不把写过的再写成批注', async () => {
+  const doc = protectedWord('一半', { protect: 'comments', region: '乙方负责' })
+  setTrackingChoice(documentKey(), 'commentsOnly', 'comments')
+  const r = await executeCommand('replace_batch', { items: [{ searchText: '负责', replaceText: '承担' }, { searchText: '三十日', replaceText: '十五日' }] })
+  assert.match(doc.text, /三十日.*承担/)
+  assert.equal(r.ok, false)
+  assert.equal(r.shown, t('protectedPartly'))
+  assert.deepEqual(doc.comments, [])
+})
+
+test('留了可编辑区的：区外加粗悄悄没生效，不许说做了', async () => {
+  const doc = protectedWord('区外加粗', { protect: 'comments', region: '乙方负责' })
+  assert.equal((await executeCommand('format_text', { anchorText: '乙方负责', bold: true })).ok, true)
+  const r = await executeCommand('format_text', { anchorText: '三十日', bold: true })
+  assert.equal(r.ok, false)
+  assert.equal(r.shown, t('protectedNotChanged'))
+  assert.equal(doc.bold.length, 1)
+})
+
+test('较旧的 Word 读不到保护类型：从文件里认；连标记都没有的，被拒之后再认（模拟）', async () => {
+  const doc = protectedWord('旧接口', { protect: 'comments', old: true })
+  assert.equal((await executeCommand(...EDIT)).untracked, 'commentsOnly')
+  assert.equal(doc.tried, 0)
+  const late = protectedWord('旧接口二', { protect: 'comments', old: true, staleSecurity: true })
+  assert.equal((await executeCommand(...EDIT)).untracked, 'commentsOnly')
+  assert.ok(late.tried > 0)
+})
+
+test('知道只许批注、却看不出有没有可编辑区：先让 Word 判断，被拒之后再问', async () => {
+  const doc = protectedWord('无文件', { protect: 'comments', noFile: true })
+  assert.equal((await executeCommand(...EDIT)).untracked, 'commentsOnly')
+  assert.ok(doc.tried > 0)
+})
+
+test('没有批注接口的旧 Word 遇到只许批注的文档：不给写不了的选项', async () => {
+  protectedWord('旧版受保护', { protect: 'comments', old: true }, 'no')
+  const r = await executeCommand(...EDIT)
+  assert.equal(r.untracked, undefined)
+  assert.equal(r.shown, t('protectedNoEdit'))
+})
+
+test('别的窗格要改这份受保护的文档：只回看得懂的原因，不在这边出卡，也不写批注', async () => {
+  const doc = protectedWord('跨文档受保护', { protect: 'comments' })
+  setTrackingChoice(documentKey(), 'commentsOnly', 'comments')
+  const r = await executeCommand(EDIT[0], { ...EDIT[1], __forceTracking: true })
+  assert.equal(r.ok, false)
+  assert.equal(r.untracked, undefined)
+  assert.doesNotMatch(r.error, CODE)
+  assert.deepEqual(doc.comments, [])
+})
+
+test('WPS 只许批注的文档：开不了修订时问要不要写批注，不问「直接改」（模拟）', async () => {
+  const doc = wpsDoc('受保护.docx', '应在三十日内付款。', 'ignored', 1).install()
+  assert.equal((await executeCommand(...EDIT)).untracked, 'commentsOnly')
+  setTrackingChoice(documentKey(), 'commentsOnly', 'comments')
+  assert.equal((await executeCommand(...EDIT)).data.commented, 1)
+  assert.deepEqual(doc.writes, [])
+  wpsDoc('只读.docx', '应在三十日内付款。', 'ignored', 3).install()
+  assert.equal((await executeCommand(...EDIT)).shown, t('protectedNoEdit'))
 })
 
 // 关掉最后一条连接，否则测试进程不退出（stop 会因为换过文档而重新建连，不能用）

@@ -4,37 +4,37 @@
   <view v-if="original || drafts.length || inputRecords.length || error || managerOpen" class="office-recovery" @tap.stop>
     <view v-if="original && !originalCollapsed" class="office-recovery-row">
       <text>{{ $t('editor.officeRecovery.originalKept') }} · {{ new Date(original.keptAt).toLocaleString() }}</text>
-      <button :aria-label="$t('common.close')" @tap="originalCollapsed = true">×</button>
-      <button v-if="canWrite" :disabled="busy" @tap="openManager">{{ $t('editor.officeRecovery.manageKept') }}</button>
-      <button v-if="canWrite" :disabled="busy" @tap="restore">{{ $t('editor.officeRecovery.restoreOriginal') }}</button>
+      <component :is="'button'" type="button" class="office-recovery-btn" :aria-label="$t('common.close')" @click="originalCollapsed = true">×</component>
+      <component :is="'button'" type="button" class="office-recovery-btn" v-if="canWrite" :disabled="busy" @click="openManager">{{ $t('editor.officeRecovery.manageKept') }}</component>
+      <component :is="'button'" type="button" class="office-recovery-btn" v-if="canWrite" :disabled="busy" @click="restore">{{ $t('editor.officeRecovery.restoreOriginal') }}</component>
     </view>
-    <button v-if="original && originalCollapsed" @tap="originalCollapsed = false">{{ $t('editor.officeRecovery.originalKept') }}</button>
+    <component :is="'button'" type="button" class="office-recovery-btn" v-if="original && originalCollapsed" @click="originalCollapsed = false">{{ $t('editor.officeRecovery.originalKept') }}</component>
     <text v-if="restoration?.name && currentSha256 === restoration.originalSha256">{{ $t('editor.officeRecovery.restoredBy', { name: restoration.name }) }}</text>
     <view v-if="managerOpen">
-      <view class="office-recovery-row"><text>{{ $t('editor.officeRecovery.manageKept') }}</text><button @tap="managerOpen = false">{{ $t('common.close') }}</button></view>
+      <view class="office-recovery-row"><text>{{ $t('editor.officeRecovery.manageKept') }}</text><component :is="'button'" type="button" class="office-recovery-btn" @click="managerOpen = false">{{ $t('common.close') }}</component></view>
       <view v-for="entry in keptFiles" :key="entry.fileUid + entry.id" class="office-recovery-row">
         <text>{{ entry.fileName }} · {{ $t('editor.officeRecovery.keptKinds.' + entry.kind) }} · {{ Math.ceil(entry.size / 1024) }} KB · {{ new Date(entry.keptAt).toLocaleString() }}</text>
-        <button :disabled="busy" @tap="deleteKept(entry)">{{ $t('common.delete') }}</button>
+        <component :is="'button'" type="button" class="office-recovery-btn" :disabled="busy" @click="deleteKept(entry)">{{ $t('common.delete') }}</component>
       </view>
     </view>
     <view v-for="draft in drafts" :key="draft.id" class="office-recovery-row">
       <text>{{ $t('editor.officeRecovery.draftKept') }} · {{ new Date(draft.savedAt).toLocaleString() }}</text>
-      <button v-if="canWrite && currentSha256 === draft.sourceSha256" :disabled="busy" @tap="resume(draft)">{{ $t('editor.officeRecovery.resume') }}</button>
-      <button :disabled="busy" @tap="copy(draft)">{{ $t('editor.officeRecovery.saveCopy') }}</button>
+      <component :is="'button'" type="button" class="office-recovery-btn" v-if="canWrite && currentSha256 === draft.sourceSha256" :disabled="busy" @click="resume(draft)">{{ $t('editor.officeRecovery.resume') }}</component>
+      <component :is="'button'" type="button" class="office-recovery-btn" :disabled="busy" @click="copy(draft)">{{ $t('editor.officeRecovery.saveCopy') }}</component>
     </view>
     <view v-for="record in inputRecords" :key="record.sessionId + record.entryId" class="office-input-recovery">
       <view class="office-recovery-row">
         <text>{{ $t('editor.officeRecovery.inputKept', { file: record.fileName }) }} · {{ new Date(record.at).toLocaleString() }}</text>
         <text v-if="record.sheet || record.cell">{{ $t('editor.officeRecovery.inputLocation', { location: [record.sheet, record.cell].filter(Boolean).join(' · ') }) }}</text>
-        <button :disabled="busy" @tap="copyInput(record)">{{ $t('editor.officeRecovery.copyText') }}</button>
-        <button :disabled="busy || record.active" @tap="dismissInput(record)">{{ $t('editor.officeRecovery.dismissText') }}</button>
+        <component :is="'button'" type="button" class="office-recovery-btn" :disabled="busy" @click="copyInput(record)">{{ $t('editor.officeRecovery.copyText') }}</component>
+        <component :is="'button'" type="button" class="office-recovery-btn" :disabled="busy || record.active" @click="dismissInput(record)">{{ $t('editor.officeRecovery.dismissText') }}</component>
       </view>
       <text v-if="record.active">{{ $t('editor.officeRecovery.activeInput') }}</text>
       <text class="office-input-text" selectable>{{ record.text }}</text>
     </view>
     <view v-if="error" class="office-recovery-row" role="status">
       <text>{{ $t(error) }}</text>
-      <button :disabled="busy" @tap="refresh">{{ $t('common.retry') }}</button>
+      <component :is="'button'" type="button" class="office-recovery-btn" :disabled="busy" @click="refresh">{{ $t('common.retry') }}</component>
     </view>
   </view>
 </template>
@@ -177,5 +177,6 @@ export default {
 .office-recovery-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .office-input-recovery { padding-block: 6px; }
 .office-input-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 140px; overflow-y: auto; user-select: text; }
-.office-recovery-row button { margin: 0; padding: 0 8px; font-size: 13px; line-height: 28px; }
+.office-recovery-btn { margin: 0; padding: 0 8px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 28px; cursor: pointer; }
+.office-recovery-btn:disabled { opacity: 0.5; cursor: default; }
 </style>

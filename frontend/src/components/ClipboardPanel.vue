@@ -2,13 +2,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <view class="clip-panel">
-    <!-- 免费额度提示：只在确实有记录被挡住时出现。没超额时一个字都不显示，不打扰。 -->
-    <UnlockHint
-      v-if="hiddenCount > 0"
-      class="clip-unlock-hint"
-      :text="$t('panels.cpUnlockHint', { count: hiddenCount })"
-      sku-id="feature:clipboard.unlimited"
-    />
     <scroll-view class="clip-body" :scroll-y="false" :scroll-x="true" :show-scrollbar="false">
       <view v-if="loading" class="loading">{{ $t('panels.cpLoading') }}</view>
       <!-- BUG-68：改成与文档主区域一致的图标+双行文案空态（见 project-overview.scss 的
@@ -92,13 +85,11 @@ import { listClipboard, deleteClipboardItem, getApiBaseUrl } from '@/services/ap
 import { getClipboardTypeMeta } from '@/config/clipboard.js'
 import { getSessionId } from '@/utils/auth.js'
 import { ICONS } from '@/config/icons.js'
-import UnlockHint from '@/components/UnlockHint.vue'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { host } from '@/services/host.js'
 
 export default {
 
-  components: { UnlockHint },
   computed: {
 
     ICONS() { return ICONS }
@@ -116,8 +107,6 @@ export default {
     return {
       loading: false,
       items: [],
-      // 免费额度下被隐藏（注意：不是被删除）的历史记录条数。解锁后这些记录会原样回来。
-      hiddenCount: 0,
       confirmDeleteId: null,
       // 已点「确定」、DELETE 与重拉还没回来的那一条：期间卡片不再响应复制（BUG-63）
       deletingId: null,
@@ -126,19 +115,11 @@ export default {
   },
   mounted() {
     this.refresh()
-    // 解锁购买成功（UnlockHint 广播）后重拉列表：hiddenCount 是后端算的，
-    // 不重拉的话横幅会停在购买前的旧值上（dev-board#201）
-    this._onEntitlementsChanged = () => this.refresh()
-    uni.$on('awd:entitlements-changed', this._onEntitlementsChanged)
     // 采集桥入库成功（主进程 1 秒轮询系统剪贴板推过来的）即重拉，面板开着时新内容实时出现（BUG-62）
     this._onClipboardSaved = () => this.refreshSilently()
     uni.$on('awd:clipboard-saved', this._onClipboardSaved)
   },
   beforeUnmount() {
-    if (this._onEntitlementsChanged) {
-      uni.$off('awd:entitlements-changed', this._onEntitlementsChanged)
-      this._onEntitlementsChanged = null
-    }
     if (this._onClipboardSaved) {
       uni.$off('awd:clipboard-saved', this._onClipboardSaved)
       this._onClipboardSaved = null
@@ -158,8 +139,7 @@ export default {
     },
     // query 同样绑的是父级搜索框、没有去抖（连 ProjectFavoritesPanel 那种同关键字
     // 节流都没有），每敲一下键就发一次 listClipboard。响应到达顺序不保证跟敲键顺序
-    // 一致，先敲的（陈旧）关键字若后回，会把已经渲染好的最新结果和「N 条被免费额度
-    // 隐藏」提示一起盖成陈旧值。只认"此刻最新一次"发出的那份。
+    // 一致，先敲的（陈旧）关键字若后回，会把已经渲染好的最新结果盖成陈旧值。只认"此刻最新一次"发出的那份。
     // 采集后的实时重拉：不切「加载中」、失败不弹 toast——复制是机器级高频事件，
     // 每次都闪一下加载态或弹一次失败提示都是打扰（BUG-62）
     refreshSilently() {
@@ -174,15 +154,8 @@ export default {
       try {
         const res = await listClipboard(this.query, 80)
         if (!shouldAcceptResponse(seq, this._refreshSeq)) return
-        // PR-C 起后端返回 { items, limited, hiddenCount, ... }；
-        // 数组分支保留给旧后端（桌面壳可能连着未升级的 backend），此时按无额度处理。
-        if (Array.isArray(res)) {
-          this.items = res
-          this.hiddenCount = 0
-        } else {
-          this.items = res?.items || res?.data || []
-          this.hiddenCount = res?.limited ? (res.hiddenCount || 0) : 0
-        }
+        // 后端返回 { items, ... }；数组分支保留给旧后端（桌面壳可能连着未升级的 backend）。
+        this.items = Array.isArray(res) ? res : (res?.items || res?.data || [])
       } catch (e) {
         if (!shouldAcceptResponse(seq, this._refreshSeq)) return
         console.error('加载剪贴板失败:', e)
@@ -327,7 +300,7 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-/* Unified AI WorkDeck Palette */
+/* Shared palette */
 
 .clip-panel {
   height: 100%;
@@ -335,12 +308,6 @@ export default {
   flex-direction: column;
   min-height: 0;
   background: var(--awd-surface);
-}
-
-/* 额度提示贴在列表上方，不占据滚动区，避免翻到底才看到 */
-.clip-unlock-hint {
-  margin: 12px 16px 0;
-  flex-shrink: 0;
 }
 
 .clip-body {

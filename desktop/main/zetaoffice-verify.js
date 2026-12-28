@@ -33,7 +33,7 @@ async function openZetaOfficeVerifyWindow() {
   verifyWin = new BrowserWindow({
     width: 1280,
     height: 860,
-    title: 'AI WorkDeck · LibreOffice 验证 (experimental)',
+    title: `${require('./brand').brand.name.full} · LibreOffice 验证 (experimental)`,
     webPreferences: {
       partition: ZETAOFFICE_PARTITION,
       contextIsolation: true,

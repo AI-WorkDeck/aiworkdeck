@@ -104,6 +104,24 @@ public class MemoryManager {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    /** Memories taken from a file the AI may not read stay stored but are not handed out (dev-board#2801). */
+    private List<MemoryEntry> withoutBlockedSources(Long projectId, List<MemoryEntry> entries) {
+        if (entries == null || entries.stream().noneMatch(e -> e.getSourceFileId() != null)) return entries;
+        if (fileAccess == null) {
+            return entries.stream().filter(e -> e.getSourceFileId() == null).toList();
+        }
+        Set<Long> blocked = fileAccess.aiBlockedFiles(projectId).stream()
+                .map(com.checkba.model.entity.ProjectFile::getId).collect(Collectors.toSet());
+        return entries.stream().filter(e -> !blocked.contains(e.getSourceFileId())).toList();
+    }
+
     /** 手工 new 的既有单测没有事务管理器；生产由 Spring 注入。 */
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
@@ -317,7 +335,7 @@ public class MemoryManager {
             if (MemoryEntry.MemoryType.REFERENCE.equals(type)) {
                 List<String> refs = pm.getLegalRefs() != null
                         ? new ArrayList<>(pm.getLegalRefs()) : new ArrayList<>();
-                String refItem = value.contains(key) ? value : (key + ": " + value);
+                String refItem = CoreCard.ref(key, value);
                 refs.remove(refItem);
                 refs.add(0, refItem);
                 if (refs.size() > 20) {
@@ -567,9 +585,9 @@ public class MemoryManager {
         if (raw == null || raw.isEmpty()) {
             return Collections.emptyList();
         }
-        return raw.stream()
+        return withoutBlockedSources(projectId, raw.stream()
                 .filter(e -> !isIndexDocumentEntry(e))
-                .collect(Collectors.toList());
+                .collect(Collectors.toList()));
     }
 
     /**
@@ -615,8 +633,8 @@ public class MemoryManager {
                 return Collections.emptyList();
             }
             
-            return memoryEntryRepository.findAllById(memoryIds).stream()
-                    .filter(entry -> isProjectScope(entry.getScope())).toList();
+            return withoutBlockedSources(projectId, memoryEntryRepository.findAllById(memoryIds).stream()
+                    .filter(entry -> isProjectScope(entry.getScope())).toList());
         } catch (Exception e) {
             log.error("Semantic search failed: {}", LogSafe.why(e), LogSafe.trace(e));
             // 降级到关键词搜索
@@ -696,7 +714,8 @@ public class MemoryManager {
         if (projectId == null || sourceFileId == null) {
             return Collections.emptyList();
         }
-        return memoryEntryRepository.findByProjectIdAndSourceFileIdOrderByImportanceScoreDesc(projectId, sourceFileId);
+        return withoutBlockedSources(projectId,
+                memoryEntryRepository.findByProjectIdAndSourceFileIdOrderByImportanceScoreDesc(projectId, sourceFileId));
     }
 
     /**
@@ -710,7 +729,8 @@ public class MemoryManager {
         if (projectId == null || conversationId == null || conversationId.isBlank()) {
             return Collections.emptyList();
         }
-        return memoryEntryRepository.findByProjectIdAndConversationIdOrderByCreatedAtDesc(projectId, conversationId);
+        return withoutBlockedSources(projectId,
+                memoryEntryRepository.findByProjectIdAndConversationIdOrderByCreatedAtDesc(projectId, conversationId));
     }
 
     // ==================== RRF 混合检索 ====================
@@ -728,7 +748,8 @@ public class MemoryManager {
         log.info("Hybrid search (RRF): projectId={}, query={}, limit={}", projectId, LogSafe.chars(query), limit);
         
         if (query == null || query.isBlank()) {
-            return memoryEntryRepository.findTopImportantMemories(projectId, PageRequest.of(0, limit));
+            return withoutBlockedSources(projectId,
+                    memoryEntryRepository.findTopImportantMemories(projectId, PageRequest.of(0, limit)));
         }
         
         // 1. 并行执行关键词检索和语义检索
@@ -755,10 +776,12 @@ public class MemoryManager {
         
         if (query == null || query.isBlank()) {
             if (memoryType != null && !memoryType.isEmpty()) {
-                return memoryEntryRepository.findByProjectIdAndMemoryTypeOrderByImportanceScoreDesc(projectId, memoryType)
+                return withoutBlockedSources(projectId,
+                        memoryEntryRepository.findByProjectIdAndMemoryTypeOrderByImportanceScoreDesc(projectId, memoryType))
                         .stream().limit(limit).collect(Collectors.toList());
             }
-            return memoryEntryRepository.findTopImportantMemories(projectId, PageRequest.of(0, limit));
+            return withoutBlockedSources(projectId,
+                    memoryEntryRepository.findTopImportantMemories(projectId, PageRequest.of(0, limit)));
         }
         
         // 执行混合检索
@@ -1024,10 +1047,42 @@ public class MemoryManager {
     // ==================== 项目记忆操作 ====================
 
     /**
-     * 获取项目记忆
+     * 获取项目记忆。来源记忆已经删掉或改掉的行不给（dev-board#2816）；只滤返回的这份，不在读的时候改库——
+     * 正在保存的另一条记忆可能已经上了卡、自己还没提交。
      */
     public Optional<ProjectMemory> getProjectMemory(Long projectId) {
+        return projectMemoryRepository.findByProjectId(projectId).map(pm -> CoreCard.current(pm, sourcesOf(pm)));
+    }
+
+    /** 库里整张卡，不滤。只给要改卡再存回去的地方用：滤过的卡存回去会抹掉只是暂时看不到的行。 */
+    Optional<ProjectMemory> getStoredProjectMemory(Long projectId) {
         return projectMemoryRepository.findByProjectId(projectId);
+    }
+
+    private List<MemoryEntry> sourcesOf(ProjectMemory pm) {
+        List<MemoryEntry> found = new ArrayList<>();
+        Set<String> keys = CoreCard.sourceKeys(pm);
+        if (!keys.isEmpty()) found.addAll(memoryEntryRepository.findProjectLevelByKeys(pm.getProjectId(), keys));
+        if (CoreCard.hasRefs(pm)) found.addAll(memoryEntryRepository.findProjectLevelReferences(pm.getProjectId()));
+        return found;
+    }
+
+    /** 一条项目记忆删了或改了内容：核心信息卡上抄的那份一起拿掉。key、value 是改动前的。 */
+    public void takeOutOfCoreCard(Long projectId, String key, String value) {
+        if (projectId == null || key == null || key.isBlank() || value == null) return;
+        String name = key.trim();
+        String text = cleanMemoryValue(value);
+        updateCard(projectId, pm -> CoreCard.takeOut(pm, name, text,
+                memoryEntryRepository.findProjectLevelByKeys(projectId, Set.of(name))));
+    }
+
+    private void updateCard(Long projectId, java.util.function.Predicate<ProjectMemory> change) {
+        synchronized (projectMemorySaveLock) {
+            inNewTx(() -> {
+                projectMemoryRepository.findByProjectId(projectId).filter(change).ifPresent(projectMemoryRepository::save);
+                return null;
+            });
+        }
     }
 
     /** find-then-insert 竞态的进程内互斥锁，见 {@link #saveProjectMemory}。 */

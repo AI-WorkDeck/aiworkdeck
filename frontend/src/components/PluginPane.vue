@@ -50,7 +50,7 @@
 //
 // 桥协议（与 sdk/plugin-sdk/awd-plugin-sdk.js 及官网模板/宿主模拟器同一份契约，
 // 三处任何一处单独改动都会让插件跑不起来）：
-//   握手  宿主 -> 插件   { awd: 1, type: 'init', context: { pluginId, projectId, language, theme, themeTokens } }
+//   握手  宿主 -> 插件   { awd: 1, type: 'init', context: { pluginId, projectId, language, brand, theme, themeTokens } }
 //   请求  插件 -> 宿主   { awd: 1, type: 'call', seq, method, params }
 //   响应  宿主 -> 插件   { awd: 1, type: 'result', seq, ok, result | error: { code, message } }
 //   主题  宿主 -> 插件   { awd: 1, type: 'theme', theme, tokens }（v2.6，切换时推送；
@@ -70,6 +70,8 @@ import {
   getProjectLocalPath
 } from '@/services/api.js'
 import { host } from '@/services/host.js'
+import { panelBrand } from '@/config/brand.js'
+import { loadSiteLinks, siteLinks } from '@/utils/siteLinks.js'
 import { createPluginCollectionServices } from '@/utils/pluginCollectionServices.js'
 import { subscribe as subscribeTaskChanges } from '@/utils/taskStore.js'
 import { createPluginInsightServices } from '@/utils/pluginInsightServices.js'
@@ -325,6 +327,7 @@ export default {
         : 'allow-scripts allow-forms allow-same-origin allow-popups allow-modals allow-downloads'
     }
   },
+  beforeCreate() { loadSiteLinks() }, // the panel context names the site in use
   created() {
     // 事件通道状态（v2.7）：刻意不进 data——不驱动渲染，Set/定时器也不适合响应式代理
     this._subscribedEvents = new Set()
@@ -343,7 +346,7 @@ export default {
     // 事件源（v2.7）：FileTree.loadFiles 成功后与编辑器选区变化时各发一个应用级事件，
     // 这里按插件的订阅集合转发进 iframe（未订阅不推，见 forwardEvent）
     if (this.hasPermission('speech') && host.model?.onProgress) this._unsubscribeSpeech = host.model.onProgress(event => { if (['kokoro-models', 'asr-models'].includes(event?.id)) this.forwardEvent('speech.progress', event) })
-    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:entitlements-changed', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
+    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
       const callback = () => this.forwardEvent(event, {})
       uni.$on(source, callback)
       return () => uni.$off(source, callback)
@@ -657,7 +660,10 @@ export default {
         if (row && typeof row.name === 'string' && row.name.trim()) plugin = row.name.trim()
       } catch (_) { /* 名称取不到就显示 id */ }
       const calls = Number.isFinite(estimate.calls) ? estimate.calls : 0
-      const content = amount
+      const content = cost.channel === 'own'
+        // 走用户自己的 AI 账户：费用由那一家收，不报金额（dev-board#2863）
+        ? this.$t('pluginPlatform.extractSpendBodyOwn', { plugin, calls })
+        : amount
         ? this.$t('pluginPlatform.extractSpendBody', { plugin, calls, amount })
         : this.$t('pluginPlatform.extractSpendBodyNoAmount', { plugin, calls })
       return new Promise(resolve => uni.showModal({
@@ -669,10 +675,12 @@ export default {
     clearPreparedDrag() {
       endPluginImDrag(this)
     },
-    onFrameLoad() {
+    async onFrameLoad() {
       if (!this.isWebPlugin || !this.authorizationReady) return
       const frame = this.$refs.pluginFrame
       if (!frame || !frame.contentWindow) return
+      await loadSiteLinks() // the context carries the contact and website of the site in use, and is sent once
+      if (this.$refs.pluginFrame !== frame || !frame.contentWindow) return
       // 时序：load 之后才握手。插件侧 SDK 是同步 <script>，此刻监听已就位。
       frame.contentWindow.postMessage(
         { awd: PROTOCOL, type: 'init', context: this.buildContext() },
@@ -691,6 +699,9 @@ export default {
         openProjectId: this.fileProjectId() ? String(this.fileProjectId()) : '',
         capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry'],
         language: getAppLanguage(),
+        // The product this app is: name and shortName in the panel's language, the mark as a data: URL, and texts,
+        // the values of the [[...]] tokens (brand/README.md) a panel may use in its own texts.
+        brand: panelBrand(getAppLanguage(), siteLinks().current),
         // 外壳自 dev-board#223 起有深浅两态，握手把当前生效的那个告诉插件
         theme: getResolvedTheme(),
         // v2.6：语义色令牌整表随握手注入（SDK 收到即写成 iframe 里的 CSS 变量，
@@ -951,7 +962,7 @@ export default {
           const projectId = this.fileProjectId()
           const isCurrent = () => generation === this.sessionGeneration && String(projectId) === String(this.fileProjectId())
           try {
-            const hit = (await this.listProjectFiles()).find(f => f.path === path)
+            const hit = (await this.pluginFiles()).find(f => f.path === path)
             if (!isCurrent()) return this.staleContext()
             if (!hit) return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
             if (method === 'files.prepareDrag') {
@@ -975,7 +986,7 @@ export default {
 
         case 'files.list':
           if (!this.hasPermission('file_read')) return this.denied('file_read')
-          return { ok: true, result: { files: (await this.listProjectFiles()).map(f => ({
+          return { ok: true, result: { files: (await this.pluginFiles()).map(f => ({
             id: String(f.id), path: f.path, name: f.name, size: f.size
           })) } }
 
@@ -1107,7 +1118,7 @@ export default {
           const fileId = byId ? String(params.fileId) : ''
           const path = String(params.path == null ? '' : params.path)
           const generation = this.sessionGeneration
-          const hit = (await this.listProjectFiles()).find(f => byId ? String(f.id) === fileId : f.path === path)
+          const hit = (await this.pluginFiles()).find(f => byId ? String(f.id) === fileId : f.path === path)
           if (generation !== this.sessionGeneration) return this.staleContext()
           if (!hit) return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + (byId ? fileId : path) } }
           // 与 evidence.locate 打开底稿同一条路：工作台监听后走 openFileLinkTarget；
@@ -1143,7 +1154,8 @@ export default {
           }
           const ed = this.activeEditor()
           if (!ed) return this.noActiveDocument(L('没有打开的文档，doc.exec 只作用于当前聚焦的编辑器', 'No active document. doc.exec only operates on the currently focused editor.'))
-          // __agent: 修订署名 "AI WorkDeck"、Writer 修订模式行为与 AI 管线一致——
+          if (ed.aiBlocked) return this.keptFromAi()
+          // __agent: 修订署名 AI_AUTHOR、Writer 修订模式行为与 AI 管线一致——
           // 插件写入可被用户逐条接受/拒绝（executor 之后还有 EDITOR_ACTIONS 第二道既有闸）
           const docParams = params.params || {}
           const projectId = this.fileProjectId() || undefined
@@ -1305,22 +1317,22 @@ export default {
       if (typeof this.getActiveEditor !== 'function') return null
       const ed = this.getActiveEditor()
       if (!ed || typeof ed.executor !== 'function' || !ed.fileId) return null
-      return { executor: ed.executor, fileId: Number(ed.fileId) }
+      return { executor: ed.executor, fileId: Number(ed.fileId), aiBlocked: ed.aiBlocked === true }
     },
 
     /** 一次拉全树，同时给出 path->id 与 id->path 两张表（evidence.* 都要双向查） */
     async pathTables() {
-      const files = await this.listProjectFiles()
+      const files = await this.pluginFiles()
       const idByPath = new Map()
       const pathById = new Map()
       files.forEach(f => { idByPath.set(f.path, f.id); pathById.set(f.id, f.path) })
-      return { idByPath, pathById }
+      return { idByPath, pathById, kept: new Set(files.filter(f => f.aiBlocked).map(f => String(f.id))) }
     },
 
     async evidenceList(params) {
       const en = typeof getAppLanguage === 'function' && !String(getAppLanguage() || 'zh-CN').startsWith('zh')
       const L = (zh, enText) => (en ? enText : zh)
-      const { idByPath, pathById } = await this.pathTables()
+      const { idByPath, pathById, kept } = await this.pathTables()
       let query
       if (params.path) {
         const fileId = idByPath.get(String(params.path))
@@ -1340,7 +1352,7 @@ export default {
       }
       const res = await listEvidenceLinks(this.projectId, query)
       const links = Array.isArray(res) ? res : (res && res.data) || []
-      return { ok: true, result: { links: links.map(l => toPluginLink(l, pathById)) } }
+      return { ok: true, result: { links: links.map(l => toPluginLink(l, pathById, kept)) } }
     },
 
     async evidenceLink(params) {
@@ -1348,6 +1360,7 @@ export default {
       const L = (zh, enText) => (en ? enText : zh)
       const ed = this.activeEditor()
       if (!ed) return this.noActiveDocument()
+      if (ed.aiBlocked) return this.keptFromAi()
       const { idByPath } = await this.pathTables()
       if (params.docPath) {
         // 书签只能打在当前聚焦的编辑器里，docPath 指向别的文档无法代劳
@@ -1465,7 +1478,20 @@ export default {
       return rows
         .filter(r => r && !r.isFolder)
         .map(r => ({ id: r.id, path: pathOf(r), name: r.name || '', size: r.fileSize || 0,
-          fileType: r.fileType || extOf(r.name) }))
+          fileType: r.fileType || extOf(r.name), ...(r.aiBlocked === true ? { aiBlocked: true } : {}) }))
+    },
+
+    // 插件拿到的清单（dev-board#2801）：「不给 AI 看」的文件只留编号，名字和路径都不给；宿主自己的面板服务用上面那份全的
+    async pluginFiles() {
+      return (await this.listProjectFiles()).map(f => {
+        if (!f.aiBlocked) return f
+        const name = this.$t('fileTree.aiAccessHiddenName', { id: f.id })
+        return { ...f, path: name, name }
+      })
+    },
+
+    keptFromAi() {
+      return { ok: false, error: { code: 'permission_denied', message: this.$t('fileTree.aiAccessRefusal') } }
     },
 
     async readProjectFile(path) {
@@ -1474,10 +1500,11 @@ export default {
       if (!path) {
         return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
       }
-      const hit = (await this.listProjectFiles()).find(f => f.path === path)
+      const hit = (await this.pluginFiles()).find(f => f.path === path)
       if (!hit) {
         return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
       }
+      if (hit.aiBlocked) return this.keptFromAi()
       if (!READABLE_EXTS.has(extOf(hit.name))) {
         return {
           ok: false,

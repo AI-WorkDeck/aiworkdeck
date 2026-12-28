@@ -98,36 +98,39 @@ class LocalCoreContentServiceTest {
     }
 
     @Test void projectSaveKeepsOriginalWhenNoHistoryExists() throws Exception {
-        save(content, request(ORIGINAL, SAVED), SAVED);
+        officeDocument();
+        saveOffice(ORIGINAL, SAVED);
         try (var original = com.checkba.storage.RetainedOriginalStore.forProject(root, 101).open(UID)) {
-            assertArrayEquals(bytes(ORIGINAL), original.readAllBytes());
+            assertArrayEquals(docx(ORIGINAL), original.readAllBytes());
         }
     }
 
     @Test void anExistingVersionContainsExactOriginalAndNeedsNoSecondCopy() throws Exception {
+        officeDocument();
         Path gitDir = root.resolve("repos/project-101.git");
         try (var git = org.eclipse.jgit.api.Git.init().setDirectory(document.getParent().toFile()).setGitDir(gitDir.toFile()).call()) {
             var config = git.getRepository().getConfig(); config.setString("awd", null, "projectUid", "project-101"); config.save();
             git.add().addFilepattern("contract.docx").call();
             var before = git.commit().setMessage("Original").setAuthor("Test", "test@example.invalid").call();
-            save(content, request(ORIGINAL, SAVED), SAVED);
+            saveOffice(ORIGINAL, SAVED);
             try (var tree = org.eclipse.jgit.treewalk.TreeWalk.forPath(git.getRepository(), "contract.docx", before.getTree())) {
-                assertArrayEquals(bytes(ORIGINAL), git.getRepository().open(tree.getObjectId(0)).getBytes());
+                assertArrayEquals(docx(ORIGINAL), git.getRepository().open(tree.getObjectId(0)).getBytes());
             }
             assertNull(com.checkba.storage.RetainedOriginalStore.forProject(root, 101).snapshot(UID));
         }
     }
 
     @Test void aNewlyImportedFileMissingFromExistingHistoryKeepsItsOriginal() throws Exception {
+        officeDocument();
         Path gitDir = root.resolve("repos/project-101.git");
         try (var git = org.eclipse.jgit.api.Git.init().setDirectory(document.getParent().toFile()).setGitDir(gitDir.toFile()).call()) {
             var config = git.getRepository().getConfig(); config.setString("awd", null, "projectUid", "project-101"); config.save();
             Files.writeString(document.resolveSibling("other.txt"), "existing file");
             git.add().addFilepattern("other.txt").call();
             git.commit().setMessage("Before import").setAuthor("Test", "test@example.invalid").call();
-            save(content, request(ORIGINAL, SAVED), SAVED);
+            saveOffice(ORIGINAL, SAVED);
             try (var original = com.checkba.storage.RetainedOriginalStore.forProject(root, 101).open(UID)) {
-                assertArrayEquals(bytes(ORIGINAL), original.readAllBytes());
+                assertArrayEquals(docx(ORIGINAL), original.readAllBytes());
             }
         }
     }
@@ -136,9 +139,10 @@ class LocalCoreContentServiceTest {
     @Test void aMissingVersionObjectRequiresASeparateOriginal() throws Exception { versionObjectOriginal(false); }
 
     private void versionObjectOriginal(boolean objectAvailable) throws Exception {
-        var ref = new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef(hash(ORIGINAL), bytes(ORIGINAL).length);
+        officeDocument();
+        var ref = new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef(hash(docx(ORIGINAL)), docx(ORIGINAL).length);
         Path object = com.checkba.version.objects.LocalVersionObjectStore.path(root, 101, ref.sha256());
-        if (objectAvailable) { Files.createDirectories(object.getParent()); Files.write(object, bytes(ORIGINAL)); }
+        if (objectAvailable) { Files.createDirectories(object.getParent()); Files.write(object, docx(ORIGINAL)); }
         Path gitDir = root.resolve("repos/project-101.git");
         try (var git = org.eclipse.jgit.api.Git.init().setDirectory(document.getParent().toFile()).setGitDir(gitDir.toFile()).call()) {
             var config = git.getRepository().getConfig(); config.setString("awd", null, "projectUid", "project-101"); config.save();
@@ -146,34 +150,36 @@ class LocalCoreContentServiceTest {
             git.add().addFilepattern("contract.docx").call();
             git.commit().setMessage("Original\n\n" + com.checkba.version.ProjectRepoService.OBJECT_FORMAT_TRAILER)
                     .setAuthor("Test", "test@example.invalid").call();
-            Files.write(document, bytes(ORIGINAL));
-            save(content, request(ORIGINAL, SAVED), SAVED);
+            Files.write(document, docx(ORIGINAL));
+            saveOffice(ORIGINAL, SAVED);
             var originals = com.checkba.storage.RetainedOriginalStore.forProject(root, 101);
             if (objectAvailable) {
-                assertArrayEquals(bytes(ORIGINAL), Files.readAllBytes(object));
+                assertArrayEquals(docx(ORIGINAL), Files.readAllBytes(object));
                 assertNull(originals.snapshot(UID));
-            } else try (var input = originals.open(UID)) { assertArrayEquals(bytes(ORIGINAL), input.readAllBytes()); }
+            } else try (var input = originals.open(UID)) { assertArrayEquals(docx(ORIGINAL), input.readAllBytes()); }
         }
     }
 
     @Test void standaloneSavesKeepFirstOriginalOutsideTheOperationJournal() throws Exception {
+        officeDocument();
         execute("UPDATE project SET project_type='LOOSE_FILES', version_opt_out=TRUE WHERE id=101");
         execute("UPDATE project_file SET file_path='projects/101/loose/contract.docx', external_path=? WHERE id=1001", document.toString());
-        save(content, request(ORIGINAL, SAVED), SAVED);
+        saveOffice(ORIGINAL, SAVED);
         restart();
-        save(content, request(SAVED, "second edit"), "second edit");
+        saveOffice(SAVED, "second edit");
         var originals = com.checkba.storage.RetainedOriginalStore.forProject(root, 101);
-        try (var input = originals.open(UID)) { assertArrayEquals(bytes(ORIGINAL), input.readAllBytes()); }
-        assertEquals("second edit", Files.readString(document));
+        try (var input = originals.open(UID)) { assertArrayEquals(docx(ORIGINAL), input.readAllBytes()); }
+        assertArrayEquals(docx("second edit"), Files.readAllBytes(document));
         assertEquals(2, receiptCount());
     }
 
     @Test void standaloneOriginalRetentionFailurePreventsCorePublication() throws Exception {
+        officeDocument();
         execute("UPDATE project SET project_type='LOOSE_FILES', version_opt_out=TRUE WHERE id=101");
         execute("UPDATE project_file SET file_path='projects/101/loose/contract.docx', external_path=? WHERE id=1001", document.toString());
         Files.writeString(root.resolve("retained-originals"), "blocked");
-        assertThrows(IOException.class, () -> save(content, request(ORIGINAL, SAVED), SAVED));
-        assertEquals(ORIGINAL, Files.readString(document));
+        assertThrows(IOException.class, () -> saveOffice(ORIGINAL, SAVED));
+        assertArrayEquals(docx(ORIGINAL), Files.readAllBytes(document));
         assertEquals(0, receiptCount());
     }
 
@@ -1129,6 +1135,30 @@ class LocalCoreContentServiceTest {
     private static LocalCoreContentService.SaveRequest request(String before, String after) throws Exception {
         return new LocalCoreContentService.SaveRequest(UUID.randomUUID(), 101, 1001, UID, 11, hash(before), bytes(after).length);
     }
+    /** Originals are kept for Office files only, so those cases need a real package rather than plain text. */
+    private void officeDocument() throws Exception {
+        execute("UPDATE project_file SET file_type='docx' WHERE id=1001");
+        Files.write(document, docx(ORIGINAL));
+    }
+    private void saveOffice(String before, String after) throws Exception {
+        byte[] edited = docx(after);
+        content.save(new LocalCoreContentService.SaveRequest(UUID.randomUUID(), 101, 1001, UID, 11, hash(docx(before)), edited.length),
+                new ByteArrayInputStream(edited));
+    }
+    private static byte[] docx(String text) throws IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(out)) {
+            for (var part : java.util.List.of(
+                    java.util.Map.entry("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"),
+                    java.util.Map.entry("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"),
+                    java.util.Map.entry("word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>" + text + "</w:t></w:r></w:p></w:body></w:document>"))) {
+                var entry = new java.util.zip.ZipEntry(part.getKey()); entry.setTime(0);
+                zip.putNextEntry(entry); zip.write(bytes(part.getValue())); zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+    private static String hash(byte[] content) throws Exception { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content)); }
     private static byte[] bytes(String content) { return content.getBytes(StandardCharsets.UTF_8); }
     private static String hash(String content) throws Exception { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes(content))); }
     private long receiptCount() throws SQLException { return ((Number) scalar("SELECT COUNT(*) FROM system_setting WHERE config_key LIKE 'local.core.save.%'")).longValue(); }

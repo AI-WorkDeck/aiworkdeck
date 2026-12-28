@@ -28,7 +28,7 @@ export default {
     slow: "仍在启动（更新后的首次启动可能需要更久）",
     details: "详情",
     hideDetails: "收起详情",
-    detailsBody: "AI WorkDeck 会在本机运行一个本地服务，通常几秒内即可就绪；更新后首次启动可能需要一分钟左右。如果 90 秒后仍未就绪，会提供重试选项。",
+    detailsBody: "[[brand]] 会在本机运行一个本地服务，通常几秒内即可就绪；更新后首次启动可能需要一分钟左右。如果 90 秒后仍未就绪，会提供重试选项。",
   },
   backendHealth: {
     externalUnavailable: '已有本地服务不可用，请检查启动它的应用',
@@ -156,16 +156,16 @@ export default {
   appearanceSystem: '跟随系统',
   skinSectionTitle: '主题皮肤',
   skinDefaultName: '东方清雅（默认）',
-  walletChipTitle: 'Credits 余额与会员等级，点击打开账户设置',
+  walletChipTitle: '账户余额与会员等级，点击打开账户设置',
   walletMenuLabel: '账户与余额',
   trialInfo: '试用版说明',
   // 宽限预警 chip 与说明弹窗（2026-08 官方版必须账户登录）
   trialCountdown: '试用版 · 剩 {n} 天',
   reverifyCountdown: '需联网验证 · 剩 {n} 天',
   graceLegacyTitle: '试用期即将结束',
-  graceLegacyBody: '试用码解锁将在 {n} 天后停止生效。注册并登录账户即可继续使用——你的项目和文件都在这台电脑上，不会受到影响。遇到问题联系 hi@aiworkdeck.com。',
+  graceLegacyBody: '试用码解锁将在 {n} 天后停止生效。注册并登录账户即可继续使用——你的项目和文件都在这台电脑上，不会受到影响。遇到问题联系 [[support.main]]。',
   graceReverifyTitle: '需要联网验证',
-  graceReverifyBody: '账户授权已有一段时间没有联网复验，还剩 {n} 天。联网状态下启动一次应用即可自动完成，不需要你做任何操作。如果这台电脑长期无法访问外网，联系 hi@aiworkdeck.com 申请离线授权。',
+  graceReverifyBody: '账户授权已有一段时间没有联网复验，还剩 {n} 天。联网状态下启动一次应用即可自动完成，不需要你做任何操作。如果这台电脑长期无法访问外网，联系 [[support.main]] 申请离线授权。',
   openAccountPanel: '打开账户设置',
   trialBadge: '试用版',
   expandSidebar: '展开左侧栏',
@@ -328,7 +328,7 @@ export default {
   adoptPendingCount: '有 {count} 份文件等你裁决',
   goHandle: '去处理',
   // 试用版说明弹窗
-  trialInfoBody: '当前为试用版，全部功能均可正常使用。升级正式版可连接 AI WorkDeck 账户，同步已购内容并使用平台 AI 通道。',
+  trialInfoBody: '当前为试用版，全部功能均可正常使用。升级正式版可连接 [[brand]] 账户，同步已购内容并使用平台 AI 通道。',
   gotIt: '知道了',
   learnFullVersion: '了解正式版',
   // 底部状态条
@@ -547,5 +547,11 @@ export default {
       web: '{host}',
       cell: '{sheet}!{cell}',
     },
+  },
+  quickstart: {
+    sampleBadge: "示例",
+    sampleNotice: "本演示项目中的修订建议、依据链接与分叉草稿均为预置示例，并非现场由 AI 生成。",
+    editorDegradedTitle: "编辑器没装上，现在只能预览",
+    editorDegradedBody: "演示照常启动；未通过校验的编辑器文件不会被加载。",
   },
 }

@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Color Config - AI WorkDeck Palette */
+/* Color config */
 $color-accent: var(--awd-mint); // Mint Green
 
 /* Mixins */
@@ -684,7 +684,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .left-rail {
   width: 56px;
   min-height: 0;
-  background-color: var(--awd-bg); // AI WorkDeck Gray-Pale (Light Mode)
+  background-color: var(--awd-bg); // Gray-Pale (Light Mode)
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3061,7 +3061,7 @@ $color-accent: var(--awd-mint); // Mint Green
   display: block;
 }
 
-/* Inline Tag Style - AI WorkDeck Brand Colors */
+/* Inline Tag Style - Brand Colors */
 .ai-tag {
   display: inline-flex;
   align-items: center;
@@ -3978,7 +3978,7 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 .form-dialog-label {
   font-size: 26rpx;
-  color: var(--awd-text); /* AI WorkDeck Dark Blue/Gray */
+  color: var(--awd-text); /* Dark Blue/Gray */
   font-weight: 600;
   margin-bottom: 12rpx;
   display: block;
@@ -4236,7 +4236,7 @@ $color-accent: var(--awd-mint); // Mint Green
   justify-content: center;
 }
 
-/* AI WorkDeck Dialog System (Copied for project-overview.vue usage) */
+/* Dialog System (Copied for project-overview.vue usage) */
 .awd-dialog-mask {
   position: fixed;
   top: 0;
@@ -4487,7 +4487,7 @@ $color-accent: var(--awd-mint); // Mint Green
   flex: 1; /* Allow taking space left of search */
 }
 
-/* AI WorkDeck Style Tabs */
+/* Tabs */
 .panel-tabs.awd-style {
   background: transparent;
   padding: 0;
@@ -5180,11 +5180,38 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-text);
   background: var(--awd-bg);
   border: 1px solid var(--awd-border);
-  border-radius: var(--awd-radius-sm, 4px);
+  border-radius: var(--awd-radius-sm);
 }
 .restart-recovery-action:focus-visible { outline: 2px solid var(--awd-mint); }
 .restart-recovery-action:disabled { opacity: 0.5; }
 .shell-slow-start-detail { flex-basis: 100%; color: var(--awd-text-3); line-height: 1.5; }
+
+.quickstart-editor-degraded {
+  background: var(--awd-surface-2);
+  color: var(--awd-text);
+  text-align: start;
+}
+.quickstart-degraded-title {
+  font-weight: 600;
+  color: var(--awd-text);
+}
+.quickstart-sample-notice {
+  background: var(--awd-surface);
+  color: var(--awd-text-2);
+  text-align: start;
+}
+.quickstart-sample-badge {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 6px;
+  padding-block: 1px;
+  border-radius: var(--awd-radius-sm);
+  border: 1px solid var(--awd-border);
+  background: var(--awd-surface-2);
+  color: var(--awd-text);
+  font-weight: 600;
+  font-size: var(--awd-font-size-body);
+}
 
 
 .dd-client-entry {
@@ -5504,3 +5531,71 @@ $color-accent: var(--awd-mint); // Mint Green
 /* C8/C10：只读成员 / 已被移出的说明条，压在采纳条下面一格 */
 .member-blocked-bar { top: 64px; background: var(--awd-warning, var(--awd-info)); }
 .large-files-bar { top: 108px; }
+
+/* 示例跑完后的下一步（firstTaskRunner.js） */
+.first-task-next {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--awd-border-subtle);
+}
+
+.first-task-next-title {
+  flex: 1;
+  font-size: var(--awd-font-size-body);
+  font-weight: 600;
+  color: var(--awd-text);
+}
+
+.first-task-next-more {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.first-task-next-go,
+.first-task-next-other,
+.first-task-next-close {
+  margin: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--awd-radius-sm);
+
+  &:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
+}
+
+.first-task-next-go {
+  flex: 1;
+  min-height: 34px;
+  padding: 6px 14px;
+  background: var(--awd-accent);
+  color: var(--awd-text-on-accent);
+  font-size: var(--awd-font-size-body);
+  font-weight: 500;
+
+  &:hover { background: var(--awd-accent-hover); }
+}
+
+.first-task-next-other {
+  padding: 4px 0;
+  background: none;
+  color: var(--awd-accent-text);
+  font-size: var(--awd-panel-fs);
+  text-align: start;
+
+  &:hover:not(:disabled) { text-decoration: underline; }
+  &:disabled { opacity: 0.55; cursor: default; }
+}
+
+.first-task-next-close {
+  padding: 6px 9px;
+  background: none;
+  color: var(--awd-text-3);
+
+  &:hover { background: var(--awd-surface-2); color: var(--awd-text); }
+}

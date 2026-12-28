@@ -16,6 +16,7 @@ async function setup({ local = true, enabled = false, bridge } = {}) {
     enableLocalMcpServer: async () => ({ code: 0, enabled: true, endpoint: ENDPOINT, token: 'awdm_secret', claudeCodeCommand: `claude mcp add --transport http aiworkdeck ${ENDPOINT} --header "Authorization: Bearer awdm_secret"` }),
     disableLocalMcpServer: async () => ({ code: 0, enabled: false }),
     copyToClipboard: text => copied.push(text),
+    BRAND_ID: 'aiworkdeck',
     ...(bridge ? { window: { checkbaDesktop: { mcp: { bridgeCommand: bridge } } } } : {})
   }
   vm.runInNewContext(script, sandbox)

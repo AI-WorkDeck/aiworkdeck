@@ -38,7 +38,8 @@ class OrchestratorAssignmentRunnerTest {
 
     private static Map<String, Map<String, String>> notices() throws Exception {
         try (InputStream in = OrchestratorAssignmentRunnerTest.class.getResourceAsStream("/i18n/ai-failure-notices.json")) {
-            return new ObjectMapper().readValue(in, new TypeReference<>() { });
+            return com.checkba.brand.BrandConfig.get().resolveAll(
+                    new ObjectMapper().readValue(in, new TypeReference<Map<String, Map<String, String>>>() { }));
         }
     }
 
@@ -105,6 +106,15 @@ class OrchestratorAssignmentRunnerTest {
         m.setContent(content);
         m.setDisplayContent(display);
         return m;
+    }
+
+    @Test
+    void theAnsweringModelIsReadFromTheStoredAnswer() {
+        ProjectAiMessage answer = assistant("好的", null);
+        when(messages.listByConversationId("conv-a")).thenReturn(java.util.List.of(answer));
+        assertNull(runner.answeredModel(run));
+        answer.setAnsweredModel("Kimi K3");
+        assertEquals("Kimi K3", runner.answeredModel(run));
     }
 
     @Test

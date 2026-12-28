@@ -34,9 +34,9 @@ export default {
   tierNeedsAccount: 'Account needed',
   tierDisabled: 'Not available yet',
   tierDisabledNote: 'We have not opened this service yet; it is not an error. It will be usable here once it opens.',
-  holdNotice: '{credits} Credits are reserved by a transcription in progress; the final amount is settled when it finishes.',
-  tierPlatformNote: 'Sourced by AI WorkDeck and billed as Credits from your account balance by usage, so you never open a vendor account yourself.',
-  tierLocalNote: 'Runs on this device. Nothing leaves the machine and no Credits are used.',
+  holdNotice: '{amount} is reserved by a transcription in progress; the final amount is settled when it finishes.',
+  tierPlatformNote: 'Sourced by [[brand]] and charged to your account balance by usage, so you never open a vendor account yourself.',
+  tierLocalNote: 'Runs on this device. Nothing leaves the machine and nothing is charged.',
 
   // ---- The three global states ----
   notConnectedTitle: 'No account connected yet',
@@ -53,8 +53,7 @@ export default {
   // it as "the charge never landed".
   usageMonthLabel: 'This month',
   usageUnknown: '—',
-  usageCredits: '{credits} Credits',
-  usageTotal: '{credits} Credits this month ({month})',
+  usageTotal: '{amount} this month ({month})',
   usageUnavailable: "This month's spend is temporarily unreadable; that does not mean it is zero.",
 
   // ---- Spending thresholds ----
@@ -62,16 +61,15 @@ export default {
   budgetSubtitle: 'Set it to 0 to turn it off. It decides when we warn you, not a hard cap.',
   budgetLowBalanceLabel: 'Warn when balance drops below',
   budgetLowBalanceNote: 'Shows a warning on this panel once the balance falls below this amount, so a transcription does not run out halfway.',
-  budgetUnit: 'Credits',
   budgetSave: 'Save thresholds',
   budgetSaved: 'Saved',
   budgetSaveFailed: 'Could not save. Try again later.',
   budgetInvalid: 'Invalid amount. Use 0 to turn the threshold off.',
-  lowBalanceNotice: 'Account balance is {credits} Credits, below the {threshold} Credits you set.',
+  lowBalanceNotice: 'Account balance is {amount}, below the {threshold} you set.',
 
   // ---- The AI row ----
   aiRowName: 'AI Chat & Writing',
-  aiRowDesc: 'AI does not use this path: model requests go straight from this device to the provider you choose and never pass through AI WorkDeck servers. Provider, model, and account balance are configured under AI Settings.',
+  aiRowDesc: 'AI does not use this path: model requests go straight from this device to the provider you choose and never pass through [[brand]] servers. Provider, model, and account balance are configured under AI Settings.',
   goAiSettings: 'Open AI Settings',
 
   // ---- Local tier not ready on this machine yet ----

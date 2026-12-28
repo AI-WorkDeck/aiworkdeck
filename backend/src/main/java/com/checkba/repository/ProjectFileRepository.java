@@ -5,7 +5,6 @@ package com.checkba.repository;
 
 import com.checkba.model.entity.ProjectFile;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
@@ -20,6 +19,12 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     Optional<ProjectFile> findFirstByProjectIdAndExternalPathAndIsDeletedFalse(Long projectId, String externalPath);
 
+    Optional<ProjectFile> findFirstByExternalPathAndIsDeletedFalse(String externalPath);
+
+    /** Whether the file with this uid is kept from the AI in any project; for copies that only know the uid. */
+    @Query("SELECT COUNT(f) > 0 FROM ProjectFile f WHERE f.uid = :uid AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
+    boolean isAiBlockedUid(@org.springframework.data.repository.query.Param("uid") String uid);
+
     @org.springframework.data.jpa.repository.Modifying
     @org.springframework.data.jpa.repository.Query("UPDATE ProjectFile p SET p.uid = :uid WHERE p.id = :id AND ((:previous IS NULL AND p.uid IS NULL) OR p.uid = :previous)")
     int assignCatalogUidIfUnchanged(Long id, String previous, String uid);
@@ -32,15 +37,26 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
      */
     List<ProjectFile> findByProjectId(Long projectId);
 
+    /** Rows that carry an AI mark, recycle bin included; ProjectFileAccessService.canAiRead decides (dev-board#2801). */
+    @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
+    List<ProjectFile> findAiBlockedCandidates(@org.springframework.data.repository.query.Param("projectId") Long projectId);
+
+    /** The same in every project: the team vault belongs to none of them. */
+    @Query("SELECT f FROM ProjectFile f WHERE f.aiBlocked = true OR f.sensitiveMapping = true")
+    List<ProjectFile> findAllAiBlockedCandidates();
+
+    @Query("SELECT DISTINCT f.projectId FROM ProjectFile f WHERE f.aiBlocked = true AND f.aiBlockedAt >= :since")
+    List<Long> findProjectsMarkedSince(@org.springframework.data.repository.query.Param("since") java.time.LocalDateTime since);
+
     /**
-     * 悲观行锁读取（SELECT ... FOR UPDATE）。用于把「查当前用量 + 判断放行」钉进调用方
-     * 已经开着的那个事务里：行锁与事务同生命周期，提交/回滚前不释放——不像进程内锁那样
-     * 在方法返回时就提前释放，能正确堵住 check-then-act 竞态（见 StageQuotaService.checkAdmission
-     * 的用法与注释）。三个受支持的数据库（H2/PostgreSQL/MySQL）都支持 FOR UPDATE。
+     * The only way the AI mark of a stored row changes (dev-board#2801); saving the row leaves it alone.
+     * With {@code undecidedOnly} a row somebody has already set either way stays as it is.
      */
-    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT pf FROM ProjectFile pf WHERE pf.id = :id")
-    Optional<ProjectFile> lockById(Long id);
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.aiBlocked = :blocked, f.aiBlockedAt = :at, f.aiRedactedFileId = :copyId, f.aiBlockGuessed = :guessed "
+            + "WHERE f.id = :id AND (:undecidedOnly = false OR f.aiBlocked IS NULL)")
+    int updateAiBlock(Long id, Boolean blocked, java.time.LocalDateTime at, Long copyId, Boolean guessed, boolean undecidedOnly);
 
     /**
      * 根据项目 ID 和父文件夹 ID 查询文件列表（按排序序号排序，排除已删除）

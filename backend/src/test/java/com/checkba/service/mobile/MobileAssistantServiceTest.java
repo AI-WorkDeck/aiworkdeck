@@ -114,6 +114,25 @@ class MobileAssistantServiceTest {
     <T> T desktopTx(java.util.function.Supplier<T> body) {
         return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(status->body.get());
     }
+    @Test void theWeekdayNextToADateFollowsTheCalendarAndIsSavedThatWay() {
+        enable();
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("下次付租 2027年1月5日（下周一）。")));
+        var input=chat("什么时候付租");
+        assertEquals("下次付租 2027年1月5日（周二）。",service.chat(user,input).get("answer"));
+        assertEquals("下次付租 2027年1月5日（周二）。",service.chat(user,input).get("answer"));
+    }
+    @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
+        enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
+        String id=String.valueOf(service.search(user,"").get(0).get("id")),raw="开庭时间是2027年1月5日（周一）。";
+        var read=ToolExecutionRequest.builder().id("read").name("read_project_source")
+                .arguments(new ObjectMapper().writeValueAsString(Map.of("summaryId",id,"sourceId",file.getUid(),"offset","0"))).build();
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(read))),Response.from(AiMessage.from(raw)),Response.from(AiMessage.from(raw)));
+        var first=service.chat(user,chat("读取来源并列出开庭时间"));assertEquals(raw,first.get("answer"));
+        var next=new MobileAssistantService.ChatInput(first.get("conversationId").toString(),UUID.randomUUID().toString(),"再列一遍");
+        assertEquals(raw,service.chat(user,next).get("answer"));
+        assertEquals(raw,service.chat(user,next).get("answer"));
+        verify(model,times(3)).generate(anyList(),anyList());
+    }
     @Test void desktopEnvelopeContainsCompleteHistoryAndIdentityBoundHashAndAckIsIdempotent() throws Exception {
         enable();String conversation=UUID.randomUUID().toString();
         for(int i=0;i<205;i++) persistCopyTurn(conversation,"completed",i);
@@ -700,5 +719,22 @@ class MobileAssistantServiceTest {
         });
         assertEquals("completed",service.chat(user,chat("今天")).get("status"));
         assertFalse(service.search(user,"").isEmpty());
+    }
+
+    /** dev-board#2801: the backup stays for the lawyer; the assistant neither reads nor names it, and an earlier summary goes stale. */
+    @Test void aCopyOfAFileKeptFromTheAiIsNotRead() throws Exception {
+        enable();var original=source("SYNTHETIC_ORIGINAL_TEXT");
+        service.snapshot(user,snapshot("项目资料"));
+        verify(backup).content(user,device,key,original.getUid());
+        clearInvocations(backup,model);
+        when(backup.aiBlockedUids(user,device,key)).thenReturn(Set.of(original.getUid()));
+        var old=service.search(user,"").get(0);
+        assertEquals("stale",old.get("status"));
+        assertFalse(old.toString().contains("甲方为原告"),"the summary was written from the original");
+        assertFalse(old.toString().contains("证据.txt"),old.toString());
+        service.snapshot(user,snapshot("项目资料"));
+        verify(backup,never()).content(any(),any(),any(),any());
+        var sent=org.mockito.ArgumentCaptor.forClass(ChatMessage[].class);verify(model).generate(sent.capture());
+        assertFalse(Arrays.toString(sent.getValue()).contains("证据.txt"));
     }
 }

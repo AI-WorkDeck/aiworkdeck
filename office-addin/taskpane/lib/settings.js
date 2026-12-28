@@ -5,6 +5,7 @@
  * 常规形态：用户只填官网账户 Key（awdk_），换回的 awdt_ 设备令牌存本机；
  * 后端地址有构建期默认值，仅自建服务器场景需要在高级设置里改。
  */
+import { BRAND_SITES } from './brand.js'
 import { LANG_STORAGE_KEY } from './i18n.js'
 
 const KEY_SERVER = 'awd_addin_server_url'
@@ -43,15 +44,15 @@ export function normalizeBaseUrl(url) {
 }
 
 /**
- * 两个官方插件主站：任务窗格与后端 API 同源托管（/office-addin/ 与 /api/ 在同一 origin）。
+ * 品牌各站点的插件主站（brand.json 的 hosts.cloudBackend）：任务窗格与后端 API 同源托管（/office-addin/ 与 /api/ 在同一 origin）。
  */
-const OFFICIAL_ADDIN_ORIGINS = ['https://addin.aiworkdeck.com', 'https://addin.workdeck.ai']
+const OFFICIAL_ADDIN_ORIGINS = BRAND_SITES.map((site) => site.hosts.cloudBackend)
 
 /**
  * 默认后端地址：任务窗格由官方主站托管时**以页面自身 origin 为准**，否则退回构建期焊入值。
  *
- * 2026-10-04 AppSource 第二次驳回的根因：国际站 addin.workdeck.ai 上线的那份 bundle
- * 构建时漏了 VITE_ADDIN_SERVER_URL，默认后端焊成了国内站 addin.aiworkdeck.com——
+ * 2026-10-04 AppSource 第二次驳回的根因：国际站上线的那份 bundle
+ * 构建时漏了 VITE_ADDIN_SERVER_URL，默认后端焊成了国内站——
  * 跨站请求被国内站 CORS 白名单拒掉（且国内站本就不支持邮箱登录），审核员看到
  * 「Backend unreachable」。官方主站上后端必然与页面同源，没理由信构建期的值；
  * 私有部署、WPS 本地加载（origin 为 null/file）等其余情形仍按构建期值。

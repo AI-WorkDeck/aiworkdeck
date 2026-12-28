@@ -16,7 +16,7 @@ import java.util.Base64;
 import java.util.List;
 
 /**
- * The lawyer desk's Word round trip in AI WorkDeck's own editor. The panel (tools.invoke, agent:false in the manifest)
+ * The lawyer desk's Word round trip in the app's own editor. The panel (tools.invoke, agent:false in the manifest)
  * puts the latest version of a matter as a .docx into the current project, opens it with ui.openFile, and later reads
  * the edited bytes back to save them as the matter's next version. Everything goes through the host SPI,
  * which checks the user's project membership; projectId is injected by the host from the call context.

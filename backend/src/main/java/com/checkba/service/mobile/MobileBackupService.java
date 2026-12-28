@@ -100,11 +100,23 @@ public class MobileBackupService {
             e.put("isFolder",Boolean.TRUE.equals(f.get("isFolder")));
             e.put("size",f.get("size") instanceof Number n ? Math.max(0,n.longValue()) : 0L);clean.add(e);
         }
+        // From every entry, not only the listed ones: the phone assistant must not read these copies (dev-board#2801)
+        List<String> aiBlocked=new ArrayList<>();
+        if (entries!=null) for (Map<String,Object> f:entries) if (f!=null && Boolean.TRUE.equals(f.get("aiBlocked"))) {
+            String uid=ProjectCatalogService.validUid(String.valueOf(f.get("uid")));if(uid!=null)aiBlocked.add(uid);
+        }
         int total=Math.max(totalCount==null?clean.size():totalCount,entries==null?0:entries.size());
         var row=manifests.findByUserIdAndDeviceIdAndProjectKey(id,device,key).orElseGet(MobileProjectManifest::new);
         row.setUserId(id);row.setDeviceId(device);row.setProjectKey(key);row.setUpdatedAt(LocalDateTime.now());
-        try { row.setPayloadJson(mapper.writeValueAsString(Map.of("files",clean,"totalCount",total,"truncated",total>clean.size()))); }
+        try { row.setPayloadJson(mapper.writeValueAsString(Map.of("files",clean,"totalCount",total,"truncated",total>clean.size(),"aiBlocked",aiBlocked))); }
         catch (IOException e) { throw new IllegalStateException(e); }manifests.save(row);
+    }
+    /** Files the lawyer keeps from the AI, as the desktop last reported them. */
+    public Set<String> aiBlockedUids(Long id,String device,String key) {
+        Set<String> uids=new HashSet<>();
+        try { for (String payload:manifests.payloads(id,device,key)) for (var uid:mapper.readTree(payload).path("aiBlocked")) uids.add(uid.asText()); }
+        catch (IOException e) { throw new IllegalStateException(com.checkba.service.LangText.of("文件清单格式无效", "Invalid file manifest"),e); }
+        return uids;
     }
     public Map<String,Object> entry(MobileFileBackup row) {
         Map<String,Object> out=new LinkedHashMap<>();

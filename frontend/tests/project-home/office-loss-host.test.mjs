@@ -108,9 +108,28 @@ test('the actual autosave path defers questions and an unretained export is neve
 test('background flushes defer questions while an explicit manual or final flush may ask', async () => {
   const host = vm(), choices = []
   host.scheduleAutoSave = () => {}
-  host.runFlush = async (final, allowQuestion) => { choices.push({ final, allowQuestion }); return true }
+  host.runFlush = async (final, _commitCell, _ime, allowQuestion) => { choices.push({ final, allowQuestion }); return true }
   await host.flushSave()
   await host.flushSave({ final: true })
   await host.flushSave({ allowQuestion: true })
   assert.deepEqual(choices, [{ final: false, allowQuestion: false }, { final: true, allowQuestion: true }, { final: false, allowQuestion: true }])
+})
+
+test('an explicit save during a background flush asks only when that flush did not save everything', async () => {
+  for (const saved of [true, false]) {
+    const host = vm(), questions = []
+    let release
+    host.scheduleAutoSave = () => {}
+    host.runFlush = (final, _commitCell, _ime, allowQuestion) => {
+      questions.push(allowQuestion)
+      return allowQuestion ? Promise.resolve(true) : new Promise(r => { release = () => r(saved) })
+    }
+    const background = host.flushSave()
+    const manual = host.flushSave({ commitCell: true, allowQuestion: true })
+    await new Promise(r => setTimeout(r, 5))
+    release()
+    assert.equal(await background, saved)
+    assert.equal(await manual, true)
+    assert.deepEqual(questions, saved ? [false] : [false, true])
+  }
 })

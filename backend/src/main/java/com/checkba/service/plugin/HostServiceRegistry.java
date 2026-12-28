@@ -121,6 +121,20 @@ public class HostServiceRegistry {
         this.worklog = worklog;
     }
 
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    private com.checkba.service.FileTagService fileTags;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setFileTags(com.checkba.service.FileTagService fileTags) {
+        this.fileTags = fileTags;
+    }
+
     private com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -163,6 +177,9 @@ public class HostServiceRegistry {
         if (assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(contextProjectId)) {
             throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
         }
+        if (fileAccess == null) {
+            throw new IllegalArgumentException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
+        }
         Map<String, Object> safe = args == null ? Map.of() : args;
         Long projectId = longArg(safe, "projectId");
         if (projectId == null) projectId = contextProjectId;
@@ -175,6 +192,8 @@ public class HostServiceRegistry {
             throw new IllegalArgumentException(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
         }
         String text = result instanceof String s ? s : cn.hutool.json.JSONUtil.toJsonStr(result);
+        // The project may be another than the open one, which is all the common exit of the tools knows (dev-board#2801)
+        text = fileAccess.hideBlockedNames(projectId, text);
         return text.length() <= MAX_RESULT_CHARS ? text
                 : text.substring(0, MAX_RESULT_CHARS) + "\n...[truncated, narrow the request]";
     }
@@ -268,7 +287,10 @@ public class HostServiceRegistry {
     private Object searchTags(Call call) {
         Long projectId = requireProject(call, false);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (var tag : tags.getProjectTags(projectId)) {
+        var visible = tags.getProjectTags(projectId);
+        var kept = fileAccess == null ? List.<com.checkba.model.entity.ProjectFile>of() : fileAccess.aiBlockedFiles(projectId);
+        if (!kept.isEmpty()) visible = fileTags == null ? List.of() : fileTags.withoutTagsOnlyOn(kept, visible);
+        for (var tag : visible) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", tag.getId());
             row.put("name", tag.getName());
@@ -298,8 +320,18 @@ public class HostServiceRegistry {
         if ((strategies == null || strategies.isEmpty()) && (customTerms == null || customTerms.isEmpty())) {
             strategies = SENSITIVE_DEFAULT_STRATEGIES; // 与脱敏面板默认勾选一致
         }
+        List<String> excludedTerms = strings(a.get("excludedTerms"));
+        // An original kept from the AI can still be redacted, but the caller cannot narrow what is hidden or read
+        // the text around it: "phone numbers only" would hand over the parties' names (dev-board#2801).
+        boolean kept = com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, fileId) != null;
+        if (kept) {
+            var all = new java.util.LinkedHashSet<>(SENSITIVE_DEFAULT_STRATEGIES);
+            if (strategies != null) all.addAll(strategies);
+            strategies = List.copyOf(all);
+            excludedTerms = null;
+        }
         var request = new SensitiveController.Request(fileId, strategies, "MASK",
-                customTerms, strings(a.get("excludedTerms")), null, null);
+                customTerms, excludedTerms, null, null);
         ResponseEntity<?> response = controller.executeAs(request, call.userId(), action);
         Object body = response.getBody();
         if (!response.getStatusCode().is2xxSuccessful()) {
@@ -313,6 +345,7 @@ public class HostServiceRegistry {
             Map<String, Object> preview = new LinkedHashMap<>();
             map.forEach((k, v) -> preview.put(String.valueOf(k), v));
             preview.remove("suspectItems"); // for the panel only
+            if (kept) preview.remove("text");
             if (termsSkipped) noteMappingTermsSkipped(preview);
             return preview;
         }

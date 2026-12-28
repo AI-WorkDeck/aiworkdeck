@@ -1,0 +1,160 @@
+{
+ "_note": "Finished pictures of the default brand outside brand/aiworkdeck. part: 48 bytes that are found again when the picture is embedded in another file. Written by brand/tools/default-art.mjs.",
+ "pictures": [
+  {
+   "name": ".github/assets/icon.png",
+   "sha256": "sha256:5d5bce0cf4db7b52d61b2bfe2e81e8edb14f107a8ba34366074971ffd5440edc",
+   "part": "WPvGgvY+pyj2tLYMGKvrbOl6CVK1yYkmAYx+bNx+p+rV6y36G8qq/zvi/TcR8RJD"
+  },
+  {
+   "name": "frontend/src/static/icon.png",
+   "sha256": "sha256:437c136980e1a8c8006304e431727e30b36d040b723e3e958fcba6809ed75274",
+   "part": "5uVStLWzdJ6wcdJE3RRHH6cUuxSUte2dTj5nzPnqxGX0ddDRiJjnQs6srfxzF2rH"
+  },
+  {
+   "name": "legal/AI Workdeck Trademark.png",
+   "sha256": "sha256:6d243329ce04508368f2004c70e8b6c54886b212685adcf381fcc8af50c27962",
+   "part": "JNItf/5F9xgHyfTr1HDuWHnq6d2R/hCM62nlTuN0/sqois1GZoJzZp+9lpeRVech"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png",
+   "sha256": "sha256:c4fa714f9f1f95a9077a8d2555eaadbad60fa9eb704abd0f55c67e8b82403d62",
+   "part": "Wzpy+WauspZKUhCbOrNS9Fzsu9u0XbzA/yozp2utQ+VV+Eu6V8BQCvtMmUb3Pv7k"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-hdpi/ic_launcher_monochrome.png",
+   "sha256": "sha256:57041c8b487a4dc55998087bc6a7535423da5249bfb403a22c0fbd03dc5792b4",
+   "part": "VsX8gN06Z3fneFzHdu3bbIgOfupsV5kBUUfi3IBc4Nm83yru1aYZhtjKDjfJVlPc"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png",
+   "sha256": "sha256:502f6c98a9507dfd398309ab1d28259b3aa31407b6fd927089bf74aba75bd6fa",
+   "part": "THjewwKWH6FYFL3h8CxXqflDnMoA8N+24ygPBGFI2RiKRh53XXVdrjqIqMOU8v6b"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-mdpi/ic_launcher_monochrome.png",
+   "sha256": "sha256:eb543fba130a85b5db678cb766f5bbb50cb5df0e48780b9bc8c00ede1410abc3",
+   "part": "G5EGj2w9pVg013Jf5JPbJsUeJmOLHstdTzGuGFtzPF3wIwoXYa0V7TzoGPTr25Lb"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png",
+   "sha256": "sha256:febeab55d25353860e2c64ed874c5e6e92900d42bcd7680acf4d65d47c557eac",
+   "part": "FX3WrbOvg+s4SDkOXNvZ2NXWPr813fRm2nVxzimRXp5rSBywwQ37wXkpx0VfLoc9"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-xhdpi/ic_launcher_monochrome.png",
+   "sha256": "sha256:063f1d45bf5bd024bc69287959bace79f8e89ccd9ae25be28bc2387ca0531d50",
+   "part": "FoZiYQjjPY935NzLbuIB4xn511nEP+L+gmYka4mA1+Own/SZemrPOnMQufawmCex"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png",
+   "sha256": "sha256:b9b4bb3cacc3f1c25370c6de2e2fb839a7a542ad8cc10aae3bb6acdbacceddf9",
+   "part": "z5aIZIHnXR14/pkXrrr8VmuthQhOPPhwvPnVh8xbO97w8gMR+D6gUGPMJoHkZd75"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-xxhdpi/ic_launcher_monochrome.png",
+   "sha256": "sha256:8e1f7491d3252ddb0d7a761aac4ddedcfeace128b584900291de83aeb5a3525d",
+   "part": "fz+doJdlrVp2bbCL4UJm8OeuHUOXgmgi5nNwLjJ89O6e09mVnMcNVoNyigVdfVBu"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png",
+   "sha256": "sha256:7524a217beda7e407f0ee5e93a69867735416a6628b3654d555a40af7c6334fa",
+   "part": "IoLcuUqEFy0O7IFV30CPi6RZBiOyxHn/W877ZSU0QQXw1hjsSYBdfOsNeM6+z8JD"
+  },
+  {
+   "name": "mobile android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png",
+   "sha256": "sha256:2498c03c5ed26b1a4051c95d03503d07179e8f9f8a352622d3ec729d25626ff3",
+   "part": "sSHQs2Kt6AfMDSfzwZwvslNUQx0xUozgYo7wYdGBOdzC7xWvoEQ/YEHPaK52WYNV"
+  },
+  {
+   "name": "mobile android/store/icon-512.png",
+   "sha256": "sha256:3edc561dbef26bbed50c2f17782ef713696009edc3d783cb6fbba809e4ae19d7",
+   "part": "zSRvDwAAPKVuhBHSNxXLv4Qcx2l22ouN2u0lPN8fbTZ5ewCEEKFWAAghhMAqi9Zu"
+  },
+  {
+   "name": "mobile android/store/wechat-open/icon-108.png",
+   "sha256": "sha256:c5209274fe9b3c0b328711a0f0c31a1a7fcc55c9d1220d21b9072cd1f9c34494",
+   "part": "gz39i0YwWjZxoWAcEMI4aCAB8XFLKkvX5GVmGSTY6/Gcam+TFdW0e10EiBCsxBAA"
+  },
+  {
+   "name": "mobile android/store/wechat-open/icon-28.png",
+   "sha256": "sha256:90aae5bffe4fa59c3a837ce5bf6a1338dcbb40d521f73a83749d22cf0412cec7",
+   "part": "nj5E2rP5eSeKUCB49KERZu37OqDsmaghcrHkLCXXcoWCkrJULl+7eb0h9D2UIgCw"
+  },
+  {
+   "name": "mobile docs/design/app-icon-1024-dark-green.png",
+   "sha256": "sha256:631432b1d21d81e5ffab6878e541397d240d698881f2fe4d4137b02ec06278b9",
+   "part": "9qazaT0eFWXZTvwk+wdAAYDNYjjWXv4NAKkvVQDkIrT+L3b9FnlJ5w8ACgAA7+Jo"
+  },
+  {
+   "name": "mobile docs/design/app-icon-1024-white.png",
+   "sha256": "sha256:61c7e1a4cfc6368e92440606f93f3c8e483956ac7529154aefdb879f5cf54524",
+   "part": "D4R9slJwQIrECI0R96fyC+iDNpcoLsRnC8XjpZ/VsgBq+Wd6rdL73eFiFVlev7rs"
+  },
+  {
+   "name": "mobile harmony/AppScope/resources/base/media/app_icon.png",
+   "sha256": "sha256:d0258267d244f3a80953bf258d8cc44f82b5d4bb78ba62e85bc6673c3519cbbb",
+   "part": "dd4ZHHl19PbNa/2ZyzhxfVOkAnDSGlxPDLs8eg1gYpYDh4n4JYidKEWcE+ecY5bz"
+  },
+  {
+   "name": "mobile harmony/AppScope/resources/base/media/foreground.png",
+   "sha256": "sha256:cb66aca25510ce2d0559c9e3b5879761594e6ab766fbce0ed5c565fd8c115c7a",
+   "part": "J02BmZFo0xBwbABtp58ua34zrRO/3EMP7GoWDm+KAcCcNe5M9yTZJgLb9XX71TIB"
+  },
+  {
+   "name": "mobile harmony/entry/src/main/resources/base/media/startIcon.png",
+   "sha256": "sha256:c7dde6013239807596f0c9b5e4dd164488fb4e86326b8d077432d9bb3305278e",
+   "part": "PptRWCCxNrUMAF1HD/3zzpfOdF9gBgEwXj0ABivcK3+KUUchou8mIcqi1vn3bHjD"
+  },
+  {
+   "name": "office-addin/appsource/assets/store-logo-300.png",
+   "sha256": "sha256:5b50510831d754dd614aa996cbc2764cfc037cc075a9ee1b621569c57765a770",
+   "part": "nxTdPd+Hr3Wopidy8r5PQApc9FhOPkH72sfJpqZQRZ+/zCEgnxziKXIzc0RaKpog"
+  },
+  {
+   "name": "office-addin/assets/icon-16.png",
+   "sha256": "sha256:f564ab592448e01dbdbd64582443a1c353f8bda5664b52b48fc639f3a7ae5d15",
+   "part": "IGbA3XqkN/Ws50tEmJCC9impLty+f+9uSyWCGUr4GmBPSXlodm5ueOzZk6mW1kjk"
+  },
+  {
+   "name": "office-addin/assets/icon-32.png",
+   "sha256": "sha256:f07b38b6592f85c39fa1c4a5aca72b357796bb2c16b0109dc68e02e3a46b7472",
+   "part": "rFmgcUWUkhRjxKRassUnX3x271Sz9RzYmcje6Jw0c+ExJiBsrEO3+Mt+wQPA2ynn"
+  },
+  {
+   "name": "office-addin/assets/icon-64.png",
+   "sha256": "sha256:666c6b731cb8c80998d42188ab92efd9095953980231638614de6b9431e8addb",
+   "part": "Ozsxvf1MgHUlZFWuvv5pl41HLcbHizyHdx6ZzxO3r6r3Hph76LHRuM5i7w6L8a9R"
+  },
+  {
+   "name": "office-addin/assets/icon-80.png",
+   "sha256": "sha256:d6c43cc9d3992a9e4f517b8c141d0f0f2629e19d7d81e62d288874dbbbeda99a",
+   "part": "7sozOdu55BdEFnKBAjzVbnceWO47jzz++L+e8e6f+WcQ+0k+AnC75dmN2/fseHql"
+  },
+  {
+   "name": "website app/favicon.ico",
+   "sha256": "sha256:fefb9985200d93568002011568d8d9779f4f55ab0893fe02bd0cec4d66629980",
+   "part": "dHiwXwCqNLXwVKBzb8sA+B9k/AnxMfXqwdudrRCptoZgRx01iNOnv4WlM8uaeNmM"
+  },
+  {
+   "name": "website app/icon.png",
+   "sha256": "sha256:280e9f7c0682234f5c04752b4ea21f694b6f5d022a5ae6d80f4f775c48f34f5c",
+   "part": "doZB9y2C/k1FoZ/zTt+jKnuM1o0x8QjNDGZWZ29bNtoevbxsSw2rU6Htshyw5jUI"
+  },
+  {
+   "name": "website design/og/mark.png",
+   "sha256": "sha256:be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44",
+   "part": "4FwT2wlJWPZKhZRSfx5JKtonP3oB4WY7DLgLHdPDjJ+DAKn0BGIQCAUkYKa+M5ur"
+  },
+  {
+   "name": "website public/logo.png",
+   "sha256": "sha256:96b3281c11cecaa3939925e8b556977ecc20b1d568bfa2b1859a16be54e9b94f",
+   "part": "8GyGQlIHUC96vGRpIBAkv6UXGQoGTQwUGNJndSUCz2QLgMQyCY2Fh2GoF3eq690H"
+  },
+  {
+   "name": "website public/og.png",
+   "sha256": "sha256:be1f4f03f5132cf02f6562908f6910f4e8f83168974125547380ce68432d68ab",
+   "part": "6GiJg0HiUyKiFGR0wqFBnbrHH9mnTKnSHp/wv2JFiuYeXK1D69a3Xn7l8M+/qlK5"
+  }
+ ]
+}

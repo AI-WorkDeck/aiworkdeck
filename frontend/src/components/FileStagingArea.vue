@@ -26,21 +26,6 @@
       </view>
     </view>
 
-    <!-- 免费额度用量条：平时是一条极淡的细线 + 灰字，只有接近上限才转为暖色。
-         没解锁但用量很低时不该有存在感——这是常驻面板，不是提醒栏。 -->
-    <view v-if="quotaVisible" class="staging-quota" :class="{ 'is-tight': quotaTight }">
-      <view class="quota-bar">
-        <view class="quota-fill" :style="{ width: quotaPercent + '%' }"></view>
-      </view>
-      <text class="quota-text">{{ quotaText }}</text>
-    </view>
-    <UnlockHint
-      v-if="quotaTight"
-      class="staging-unlock-hint"
-      :text="$t('files.quotaTightHint')"
-      sku-id="feature:stage.unlimited"
-    />
-
     <!-- Contrast Button (Visible when exactly 2 DOC/DOCX files are selected) -->
     <view v-if="canCompare" class="compare-btn-wrapper">
        <button class="btn-compare" @tap.stop="handleCompare">
@@ -114,7 +99,6 @@
 <script>
 import { ICONS } from '@/config/icons.js'
 import { warmDragImage, applyDragImage } from '@/utils/dragImage.js'
-import UnlockHint from '@/components/UnlockHint.vue'
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { host } from '@/services/host.js'
 import { getFileLocalPath, getApiBaseUrl } from '@/services/api.js'
@@ -123,7 +107,7 @@ import { nativeEvent, nativeDataTransfer, captureDroppedFiles, isExternalFileDra
 import { prefetchLocalFilePath, startExternalFileDrag } from '@/utils/fileLocalDrag.js'
 export default {
   name: 'FileStagingArea',
-  components: { UnlockHint, FileTypeIcon },
+  components: { FileTypeIcon },
   props: {
     visible: {
       type: Boolean,
@@ -132,13 +116,6 @@ export default {
     files: {
       type: Array,
       default: () => []
-    },
-    // 免费额度用量：{ fileCount, totalBytes, limited, maxFiles, maxBytes }
-    // 由 project-overview 从后端拉取；上限只有后端一处定义。
-    // limited 为 false（已解锁）或对象为空时整条用量条都不出现。
-    usage: {
-      type: Object,
-      default: null
     }
   },
   data() {
@@ -152,33 +129,6 @@ export default {
   },
   computed: {
     ICONS() { return ICONS },
-    // 只有「受免费额度约束且上限已知」时才显示用量条
-    quotaVisible() {
-      const u = this.usage
-      return !!(u && u.limited && u.maxFiles && u.maxBytes)
-    },
-    // 两条额度取更满的那条来画进度——用户关心的是「还能放多少」，而不是两个数字
-    quotaPercent() {
-      if (!this.quotaVisible) return 0
-      const u = this.usage
-      const byCount = (u.fileCount || 0) / u.maxFiles
-      const byBytes = (u.totalBytes || 0) / u.maxBytes
-      return Math.min(100, Math.round(Math.max(byCount, byBytes) * 100))
-    },
-    // 80% 以上才转为醒目色并给出解锁提示，平时保持安静
-    quotaTight() {
-      return this.quotaVisible && this.quotaPercent >= 80
-    },
-    quotaText() {
-      if (!this.quotaVisible) return ''
-      const u = this.usage
-      return this.$t('files.quotaText', {
-        count: u.fileCount || 0,
-        max: u.maxFiles,
-        used: this.formatSize(u.totalBytes || 0),
-        total: this.formatSize(u.maxBytes)
-      })
-    },
     canCompare() {
       if (this.selectedIds.length !== 2) return false
       const selectedFiles = this.files.filter(f => this.selectedIds.includes(f.id))
@@ -194,13 +144,6 @@ export default {
       // Marquee listeners removed
   },
   methods: {
-    formatSize(bytes) {
-      const n = Number(bytes) || 0
-      if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(1) + 'GB'
-      if (n >= 1024 * 1024) return Math.round(n / 1024 / 1024) + 'MB'
-      if (n >= 1024) return Math.round(n / 1024) + 'KB'
-      return n + 'B'
-    },
     isWordFile(file) {
       if (!file || !file.name) return false
       const n = file.name.toLowerCase()
@@ -492,49 +435,6 @@ export default {
 }
 .clear-btn:hover {
     color: var(--awd-danger-text);
-}
-
-/* 用量条：常态是灰细线，克制到几乎看不见；接近上限才转暖色 */
-.staging-quota {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
-    background: var(--awd-surface);
-    border-bottom: 1px solid var(--awd-border);
-}
-
-.quota-bar {
-    flex: 1;
-    height: 3px;
-    border-radius: var(--awd-radius-sm);
-    background: var(--awd-surface-3);
-    overflow: hidden;
-}
-
-.quota-fill {
-    height: 100%;
-    background: var(--awd-surface-3);
-    border-radius: var(--awd-radius-sm);
-    transition: width 0.2s ease, background 0.2s ease;
-}
-
-.quota-text {
-    font-size: var(--awd-panel-fs-meta);
-    color: var(--awd-text-3);
-    flex-shrink: 0;
-}
-
-.staging-quota.is-tight .quota-fill {
-    background: var(--awd-warning);
-}
-
-.staging-quota.is-tight .quota-text {
-    color: var(--awd-warning-text);
-}
-
-.staging-unlock-hint {
-    margin: 8px 12px 0;
 }
 
 .staging-empty {

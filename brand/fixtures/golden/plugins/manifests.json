@@ -1,0 +1,1364 @@
+{
+ "aifirm-partner": {
+  "author": "AI WorkDeck",
+  "backendJars": [
+   "aifirm-partner-1.0.16.jar"
+  ],
+  "contributes": {
+   "connections": [
+    {
+     "auth": {
+      "type": "awd-account"
+     },
+     "baseUrl": "https://ai-firm.aiworkdeck.com",
+     "id": "intake",
+     "label": "Summit Legal",
+     "operations": {
+      "brief": {
+       "method": "POST",
+       "path": "/api/portal/lead/brief"
+      },
+      "export": {
+       "method": "GET",
+       "path": "/api/portal/export"
+      },
+      "lawyerProfile": {
+       "method": "GET",
+       "path": "/api/portal/lawyer/profile"
+      },
+      "lawyerProfileSave": {
+       "method": "POST",
+       "path": "/api/portal/lawyer/profile"
+      },
+      "lead": {
+       "method": "GET",
+       "path": "/api/portal/lead"
+      },
+      "leads": {
+       "method": "GET",
+       "path": "/api/portal/leads"
+      },
+      "marketplaceBid": {
+       "method": "POST",
+       "path": "/api/portal/marketplace/bid"
+      },
+      "marketplaceLead": {
+       "method": "GET",
+       "path": "/api/portal/marketplace/lead"
+      },
+      "marketplaceLeads": {
+       "method": "GET",
+       "path": "/api/portal/marketplace/leads"
+      },
+      "marketplacePreview": {
+       "anonymousFallback": true,
+       "method": "GET",
+       "path": "/api/portal/marketplace/preview"
+      },
+      "marketplaceWithdraw": {
+       "method": "POST",
+       "path": "/api/portal/marketplace/withdraw"
+      },
+      "matter": {
+       "method": "GET",
+       "path": "/api/portal/matter"
+      },
+      "matterConsult": {
+       "method": "POST",
+       "path": "/api/portal/matter/consult"
+      },
+      "matterDocx": {
+       "method": "GET",
+       "path": "/api/portal/matter/docx"
+      },
+      "matterMessage": {
+       "method": "POST",
+       "path": "/api/portal/matter/message"
+      },
+      "matterReviewApply": {
+       "method": "POST",
+       "path": "/api/portal/matter/review-apply"
+      },
+      "matterReviewDecide": {
+       "method": "POST",
+       "path": "/api/portal/matter/review-decide"
+      },
+      "matterReviewPrepare": {
+       "method": "POST",
+       "path": "/api/portal/matter/review-prepare"
+      },
+      "matterReviewShare": {
+       "method": "POST",
+       "path": "/api/portal/matter/review-share"
+      },
+      "matterSignoff": {
+       "method": "POST",
+       "path": "/api/portal/matter/signoff"
+      },
+      "matterUpdate": {
+       "method": "POST",
+       "path": "/api/portal/matter/update"
+      },
+      "matterVersion": {
+       "method": "POST",
+       "path": "/api/portal/matter/version"
+      },
+      "matterVersionDocx": {
+       "method": "POST",
+       "path": "/api/portal/matter/version-docx"
+      },
+      "matters": {
+       "method": "GET",
+       "path": "/api/portal/matters"
+      },
+      "portalMe": {
+       "method": "GET",
+       "path": "/api/portal/me"
+      },
+      "qr": {
+       "method": "GET",
+       "path": "/api/portal/qr"
+      },
+      "summary": {
+       "method": "GET",
+       "path": "/api/portal/summary"
+      },
+      "svConfig": {
+       "method": "GET",
+       "path": "/sv/api/matter/config"
+      },
+      "update": {
+       "method": "POST",
+       "path": "/api/portal/lead/update"
+      }
+     }
+    }
+   ],
+   "views": [
+    {
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "Summit Legal",
+     "placement": "workspace",
+     "scope": "global"
+    },
+    {
+     "allowedDocks": [
+      "left"
+     ],
+     "defaultDock": "left",
+     "entry": "web/card.html",
+     "id": "card",
+     "name": "Summit Legal",
+     "placement": "sidebar",
+     "scope": "global"
+    }
+   ]
+  },
+  "description": "合作执业律师接入 Summit Legal 案源广场与专属工作台：订阅月卡或季卡后即可查看去标识化客户需求与风险提示，最多 3 位订阅律师报价响应，客户选定 1 位后解锁完整联系方式与草稿文件并在 AI WorkDeck 中修改、与客户沟通，最终由客户决定（平台 0% 抽成）。优先覆盖硅谷。",
+  "frontendEntry": "web/index.html",
+  "homepage": "https://www.aiworkdeck.com/zh/marketplace/plugins",
+  "icon": "assets/icon-512.png",
+  "id": "aifirm-partner",
+  "name": "Summit Legal",
+  "permissions": [
+   "network",
+   "ai",
+   "file_read",
+   "file_write",
+   "tasks",
+   "notifications",
+   "lawfirm"
+  ],
+  "tools": [
+   {
+    "agent": false,
+    "description": "把案件文件的 Word 版本放进当前项目，供在 AI WorkDeck 编辑器中修改（同名文件已存在时不覆盖）",
+    "name": "aifirmPartnerPutDocx",
+    "permissions": [
+     "file_write"
+    ]
+   },
+   {
+    "agent": false,
+    "description": "读取当前项目中律师修改过的 Word 文件，供保存为案件的新版本",
+    "name": "aifirmPartnerReadDocx",
+    "permissions": [
+     "file_read"
+    ]
+   }
+  ]
+ },
+ "baoqingtian": {
+  "author": "AI WorkDeck",
+  "backendJars": [
+   "baoqingtian-1.0.8.jar"
+  ],
+  "description": "连接包晴天律师账号，在独立工作区浏览案源广场、管理平台图文笔记和草稿。先打开一个项目再使用。",
+  "frontendEntry": "web/index.html",
+  "homepage": "https://www.aiworkdeck.com/zh/marketplace/plugins",
+  "id": "baoqingtian",
+  "name": "包晴天 · 案源与笔记",
+  "permissions": [
+   "file_read",
+   "network"
+  ],
+  "tools": [
+   {
+    "agent": false,
+    "description": "包晴天案源和平台笔记工作区。",
+    "name": "baoqingtian_action",
+    "permissions": [
+     "file_read",
+     "network"
+    ]
+   }
+  ]
+ },
+ "calendar": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left"
+     ],
+     "defaultDock": "left",
+     "entry": "web/index.html",
+     "id": "sidebar",
+     "name": "日程",
+     "placement": "sidebar",
+     "scope": "global"
+    },
+    {
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "日程",
+     "placement": "workspace",
+     "scope": "global"
+    }
+   ]
+  },
+  "description": "跨项目日历、任务、提醒和文件关联。",
+  "frontendEntry": "web/index.html",
+  "id": "calendar",
+  "name": "日程",
+  "permissions": [
+   "tasks",
+   "file_read"
+  ]
+ },
+ "clipboard": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left",
+      "right",
+      "bottom"
+     ],
+     "defaultDock": "bottom",
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "剪贴板",
+     "placement": "sidebar",
+     "scope": "global"
+    }
+   ]
+  },
+  "description": "查找剪贴记录、复制和插入内容。",
+  "frontendEntry": "web/index.html",
+  "id": "clipboard",
+  "name": "剪贴板",
+  "permissions": [
+   "clipboard",
+   "editor"
+  ]
+ },
+ "desensitize": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left"
+     ],
+     "defaultDock": "left",
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "文件脱敏",
+     "placement": "sidebar",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "核查敏感信息并生成脱敏副本，可用恢复包复敏。",
+  "frontendEntry": "web/index.html",
+  "id": "desensitize",
+  "name": "文件脱敏",
+  "permissions": [
+   "file_read",
+   "file_write",
+   "editor"
+  ],
+  "tools": [
+   {
+    "access": "read",
+    "description": "%tool.desensitize_preview.desc%",
+    "handler": {
+     "operation": "preview",
+     "service": "sensitive",
+     "type": "service"
+    },
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "customTerms": {
+       "description": "Extra terms to treat as sensitive",
+       "items": {
+        "description": "Term",
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "excludedTerms": {
+       "description": "Terms to leave untouched",
+       "items": {
+        "description": "Term",
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "fileId": {
+       "description": "Project file id",
+       "type": "integer"
+      },
+      "strategies": {
+       "description": "Optional detection strategy codes (COMPANY, CHINESE_NAME, PHONE, ID_CARD, UNIFIED_SOCIAL_CREDIT, LAWYER_LICENSE, EMAIL, BANK_CARD, ADDRESS, ...). Omit to use the panel defaults",
+       "items": {
+        "description": "Detection strategy id",
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "fileId"
+     ],
+     "type": "object"
+    },
+    "keywords": [
+     "脱敏",
+     "匿名化",
+     "隐去",
+     "打码",
+     "遮盖",
+     "敏感信息",
+     "desensitize",
+     "redact",
+     "anonymize",
+     "sensitive info",
+     "redaction",
+     "redacted",
+     "redacting",
+     "anonymise",
+     "anonymization",
+     "anonymisation",
+     "anonymized",
+     "mask",
+     "masks",
+     "masked",
+     "masking",
+     "black out",
+     "blackout",
+     "obscure",
+     "scrub",
+     "de-identify",
+     "deidentify",
+     "pseudonymize",
+     "pii",
+     "personal data",
+     "personal information",
+     "sensitive data",
+     "sensitive information"
+    ],
+    "name": "desensitize_preview",
+    "permissions": [
+     "file_read",
+     "file_write"
+    ]
+   },
+   {
+    "access": "write",
+    "description": "%tool.desensitize_redact.desc%",
+    "handler": {
+     "operation": "redact",
+     "service": "sensitive",
+     "type": "service"
+    },
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "customTerms": {
+       "description": "Extra terms to treat as sensitive",
+       "items": {
+        "description": "Term",
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "excludedTerms": {
+       "description": "Terms to leave untouched",
+       "items": {
+        "description": "Term",
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "fileId": {
+       "description": "Project file id",
+       "type": "integer"
+      },
+      "strategies": {
+       "description": "Optional detection strategy codes (COMPANY, CHINESE_NAME, PHONE, ID_CARD, UNIFIED_SOCIAL_CREDIT, LAWYER_LICENSE, EMAIL, BANK_CARD, ADDRESS, ...). Omit to use the panel defaults",
+       "items": {
+        "description": "Detection strategy id",
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "fileId"
+     ],
+     "type": "object"
+    },
+    "keywords": [
+     "脱敏",
+     "匿名化",
+     "隐去",
+     "打码",
+     "遮盖",
+     "敏感信息",
+     "desensitize",
+     "redact",
+     "anonymize",
+     "sensitive info",
+     "redaction",
+     "redacted",
+     "redacting",
+     "anonymise",
+     "anonymization",
+     "anonymisation",
+     "anonymized",
+     "mask",
+     "masks",
+     "masked",
+     "masking",
+     "black out",
+     "blackout",
+     "obscure",
+     "scrub",
+     "de-identify",
+     "deidentify",
+     "pseudonymize",
+     "pii",
+     "personal data",
+     "personal information",
+     "sensitive data",
+     "sensitive information"
+    ],
+    "name": "desensitize_redact",
+    "permissions": [
+     "file_read",
+     "file_write"
+    ]
+   }
+  ]
+ },
+ "dpia-workbench": {
+  "author": "AI WorkDeck（上游：朱玲凤 / The-Data-Galaxy）",
+  "backendJars": [
+   "dpia-workbench-1.0.7.jar"
+  ],
+  "description": "数据保护影响评估：材料溯源、事实确认、问题补答、风险与整改、持续复评及分版本报告。基于朱玲凤的 DSH DPIA Workbench 适配；需 Node.js、Python 和 LibreOffice。",
+  "frontendEntry": "web/index.html",
+  "homepage": "https://github.com/The-Data-Galaxy/dsh-dpia-workbench",
+  "id": "dpia-workbench",
+  "name": "DPIA 工作台",
+  "permissions": [
+   "file_read",
+   "file_write",
+   "ai",
+   "network"
+  ],
+  "settings": [
+   {
+    "description": "留空使用系统 PATH 中的 node；需要 Node.js 20 或更新版本。",
+    "key": "nodePath",
+    "label": "Node.js 可执行文件",
+    "type": "string"
+   },
+   {
+    "description": "需安装 runtime/requirements.txt 中的文档依赖；可填写独立虚拟环境中的 Python 路径。",
+    "key": "pythonPath",
+    "label": "Python 可执行文件",
+    "type": "string"
+   },
+   {
+    "description": "原生 PDF 模板填写中文需可嵌入的 TrueType 字体（TTF/TTC）；Linux 可安装文泉驿正黑。留空使用上游系统字体查找。",
+    "key": "pdfFontPath",
+    "label": "PDF 中文字体文件",
+    "type": "string"
+   },
+   {
+    "description": "仅报告 PDF 与页面预览需要；留空尝试系统安装位置。",
+    "key": "sofficePath",
+    "label": "LibreOffice 可执行文件",
+    "type": "string"
+   }
+  ],
+  "skills": [
+   "skill"
+  ],
+  "tools": [
+   {
+    "agent": false,
+    "description": "DPIA 案件、材料、事实确认、补答、运行状态及报告操作。仅供工作台界面调用，AI 不可调用人工确认/审批入口。",
+    "name": "dpia_workbench_action",
+    "permissions": [
+     "file_read",
+     "file_write",
+     "ai",
+     "network"
+    ]
+   },
+   {
+    "description": "执行当前冻结的 DPIA 任务：context/read/write/script/commit/report；严格限定当前用户项目及案件输出目录，不执行任意代码。",
+    "name": "dpia_workbench_task",
+    "permissions": [
+     "file_read",
+     "file_write",
+     "ai",
+     "network"
+    ]
+   }
+  ]
+ },
+ "favorites": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left",
+      "right",
+      "bottom"
+     ],
+     "defaultDock": "bottom",
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "收藏夹",
+     "placement": "sidebar",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "查找项目收藏，复制、插入或打开来源。",
+  "frontendEntry": "web/index.html",
+  "id": "favorites",
+  "name": "收藏夹",
+  "permissions": [
+   "file_read",
+   "file_write",
+   "editor",
+   "clipboard"
+  ]
+ },
+ "insight": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left",
+      "right"
+     ],
+     "defaultDock": "right",
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "依据",
+     "placement": "sidebar",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "文档依据检索、一致性核验和合同审查。",
+  "frontendEntry": "web/index.html",
+  "id": "insight",
+  "name": "依据",
+  "permissions": [
+   "file_read",
+   "file_write",
+   "editor",
+   "network"
+  ]
+ },
+ "lawfirm-management": {
+  "author": "AI WorkDeck",
+  "backendJars": [],
+  "description": "律所收案立项、法规级利益冲突检索与站内信协同放行、发票与财务收费台账（支持手动核销与金蝶/用友对接）、律师工作负荷与管理决策看板。",
+  "frontendEntry": "web/index.html",
+  "id": "lawfirm-management",
+  "name": "律所管理",
+  "permissions": [
+   "lawfirm",
+   "im",
+   "file_read",
+   "file_write"
+  ],
+  "skills": [],
+  "tools": [
+   {
+    "access": "read",
+    "description": "%tool.lawfirm_management_matter_overview.desc%",
+    "handler": {
+     "operation": "overview",
+     "service": "lawfirm",
+     "type": "service"
+    },
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "limit": {
+       "description": "Max rows, 1-100 (default 30)",
+       "type": "integer"
+      },
+      "projectId": {
+       "description": "Optional: only matters linked to this project (requires project read access)",
+       "type": "integer"
+      },
+      "query": {
+       "description": "Optional keyword matched against matter fields",
+       "type": "string"
+      },
+      "scope": {
+       "description": "all = whole firm (default); mine = only the current user's matters",
+       "enum": [
+        "all",
+        "mine"
+       ],
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "keywords": [
+     "收费",
+     "费用",
+     "回款",
+     "账单",
+     "发票",
+     "台账",
+     "利冲",
+     "冲突",
+     "收案",
+     "案源",
+     "全所",
+     "律所",
+     "收费台账",
+     "利益冲突",
+     "应收",
+     "应收账款",
+     "应收款",
+     "没收回",
+     "未收回",
+     "开票",
+     "开了票",
+     "律师费",
+     "所里",
+     "律所管理",
+     "案件台账",
+     "law firm",
+     "fee ledger",
+     "conflict check",
+     "collections",
+     "receivable",
+     "fee",
+     "fees",
+     "billing",
+     "invoice",
+     "invoices",
+     "receivables",
+     "ledger",
+     "intake",
+     "new matter",
+     "new matters",
+     "origination",
+     "firm-wide",
+     "firmwide",
+     "conflicts check",
+     "conflicts of interest",
+     "conflict of interest",
+     "outstanding fees",
+     "unpaid invoices",
+     "accounts receivable",
+     "unpaid",
+     "unbilled",
+     "billed"
+    ],
+    "name": "lawfirm_management_matter_overview",
+    "permissions": [
+     "lawfirm"
+    ]
+   },
+   {
+    "access": "read",
+    "description": "%tool.lawfirm_management_conflict_check.desc%",
+    "handler": {
+     "operation": "conflictCheck",
+     "service": "lawfirm",
+     "type": "service"
+    },
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "clientCreditCode": {
+       "description": "Client unified social credit code",
+       "type": "string"
+      },
+      "clientName": {
+       "description": "Client (engaging party) name",
+       "type": "string"
+      },
+      "counterpartyCreditCode": {
+       "description": "Opposing party unified social credit code",
+       "type": "string"
+      },
+      "counterpartyName": {
+       "description": "Opposing party name",
+       "type": "string"
+      },
+      "practiceArea": {
+       "description": "Practice area code, e.g. CORPORATE_MA, LITIGATION",
+       "type": "string"
+      },
+      "relatedParties": {
+       "description": "Other related parties",
+       "items": {
+        "properties": {
+         "creditCode": {
+          "description": "Credit code",
+          "type": "string"
+         },
+         "name": {
+          "description": "Party name",
+          "type": "string"
+         },
+         "role": {
+          "description": "e.g. AFFILIATE, SHAREHOLDER",
+          "type": "string"
+         }
+        },
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "title": {
+       "description": "Matter title",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "keywords": [
+     "收费",
+     "费用",
+     "回款",
+     "账单",
+     "发票",
+     "台账",
+     "利冲",
+     "冲突",
+     "收案",
+     "案源",
+     "全所",
+     "律所",
+     "收费台账",
+     "利益冲突",
+     "应收",
+     "应收账款",
+     "应收款",
+     "没收回",
+     "未收回",
+     "开票",
+     "开了票",
+     "律师费",
+     "所里",
+     "律所管理",
+     "案件台账",
+     "law firm",
+     "fee ledger",
+     "conflict check",
+     "collections",
+     "receivable",
+     "fee",
+     "fees",
+     "billing",
+     "invoice",
+     "invoices",
+     "receivables",
+     "ledger",
+     "intake",
+     "new matter",
+     "new matters",
+     "origination",
+     "firm-wide",
+     "firmwide",
+     "conflicts check",
+     "conflicts of interest",
+     "conflict of interest",
+     "outstanding fees",
+     "unpaid invoices",
+     "accounts receivable",
+     "unpaid",
+     "unbilled",
+     "billed"
+    ],
+    "name": "lawfirm_management_conflict_check",
+    "permissions": [
+     "lawfirm"
+    ]
+   },
+   {
+    "access": "read",
+    "description": "%tool.lawfirm_management_fee_ledger.desc%",
+    "handler": {
+     "operation": "feeLedger",
+     "service": "lawfirm",
+     "type": "service"
+    },
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "kind": {
+       "description": "Which ledger to return (default both)",
+       "enum": [
+        "invoices",
+        "collections",
+        "both"
+       ],
+       "type": "string"
+      },
+      "limit": {
+       "description": "Max rows per list, 1-100 (default 50)",
+       "type": "integer"
+      },
+      "projectId": {
+       "description": "Optional: only rows linked to this project (requires project read access)",
+       "type": "integer"
+      },
+      "query": {
+       "description": "Optional keyword matched against ledger rows (matter, payer, number)",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "keywords": [
+     "收费",
+     "费用",
+     "回款",
+     "账单",
+     "发票",
+     "台账",
+     "利冲",
+     "冲突",
+     "收案",
+     "案源",
+     "全所",
+     "律所",
+     "收费台账",
+     "利益冲突",
+     "应收",
+     "应收账款",
+     "应收款",
+     "没收回",
+     "未收回",
+     "开票",
+     "开了票",
+     "律师费",
+     "所里",
+     "律所管理",
+     "案件台账",
+     "law firm",
+     "fee ledger",
+     "conflict check",
+     "collections",
+     "receivable",
+     "fee",
+     "fees",
+     "billing",
+     "invoice",
+     "invoices",
+     "receivables",
+     "ledger",
+     "intake",
+     "new matter",
+     "new matters",
+     "origination",
+     "firm-wide",
+     "firmwide",
+     "conflicts check",
+     "conflicts of interest",
+     "conflict of interest",
+     "outstanding fees",
+     "unpaid invoices",
+     "accounts receivable",
+     "unpaid",
+     "unbilled",
+     "billed"
+    ],
+    "name": "lawfirm_management_fee_ledger",
+    "permissions": [
+     "lawfirm"
+    ]
+   }
+  ]
+ },
+ "litigation-visual": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left"
+     ],
+     "defaultDock": "left",
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "诉讼可视化",
+     "placement": "sidebar",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "选择案卷材料，生成并管理可编辑的诉讼图表。",
+  "frontendEntry": "web/index.html",
+  "id": "litigation-visual",
+  "name": "诉讼可视化",
+  "packs": [
+   "litigation-visual"
+  ],
+  "permissions": [
+   "file_read",
+   "file_write",
+   "ai"
+  ]
+ },
+ "pitch-materials": {
+  "author": "AI WorkDeck",
+  "backendJars": [
+   "pitch-materials-0.2.3.jar"
+  ],
+  "contributes": {
+   "views": [
+    {
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "投标与提案",
+     "placement": "workspace",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "从所里的业绩、律师简历、资质荣誉、服务说明和报价模板中挑出相关材料，对照招标文件的资格要求和评分项标出满足与缺口，按所里的 Word / PPT 模板生成投标书或提案初稿，报价自动计算，对外材料默认脱敏。",
+  "frontendEntry": "web/index.html",
+  "homepage": "https://www.aiworkdeck.com/zh/marketplace/plugins",
+  "id": "pitch-materials",
+  "name": "投标与提案",
+  "permissions": [
+   "file_read",
+   "file_write",
+   "ai",
+   "lawfirm",
+   "worklog_read"
+  ],
+  "skills": [
+   "skill"
+  ],
+  "tools": [
+   {
+    "access": "write",
+    "description": "生成投标书或提案（按所里的 Word/PPT 模板），读写业绩与团队库和招标对照表，计算报价。",
+    "keywords": [
+     "投标",
+     "投标书",
+     "标书",
+     "招标",
+     "招标文件",
+     "提案",
+     "服务方案",
+     "业绩库",
+     "业绩",
+     "律师简历",
+     "报价",
+     "pitch",
+     "bid",
+     "tender",
+     "proposal",
+     "credentials",
+     "RFP"
+    ],
+    "name": "pitch_materials_action",
+    "permissions": [
+     "file_read",
+     "file_write"
+    ]
+   }
+  ]
+ },
+ "project-im": {
+  "author": "AI WorkDeck",
+  "backendJars": [],
+  "description": "律所、团队与项目的沟通：共享助手、私聊、文件归档与 AI 引用。目前仅支持中国大陆站账号，国际站暂未开通。",
+  "frontendEntry": "web/index.html",
+  "id": "project-im",
+  "name": "项目沟通",
+  "permissions": [
+   "im",
+   "ai",
+   "file_read",
+   "file_write"
+  ],
+  "skills": [],
+  "tools": [
+   {
+    "access": "read",
+    "description": "%tool.project_im_list_conversations.desc%",
+    "handler": {
+     "operation": "listConversations",
+     "service": "im",
+     "type": "service"
+    },
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {},
+     "type": "object"
+    },
+    "keywords": [
+     "群聊",
+     "聊天",
+     "群里",
+     "讨论",
+     "消息",
+     "沟通",
+     "私聊",
+     "会话",
+     "聊天记录",
+     "站内信",
+     "group chat",
+     "chat",
+     "messages",
+     "conversation",
+     "discussion",
+     "group chats",
+     "chats",
+     "message",
+     "direct message",
+     "direct messages",
+     "dm",
+     "dms",
+     "chat history",
+     "conversations",
+     "discussions",
+     "who said",
+     "what did the team say",
+     "internal messages",
+     "inbox"
+    ],
+    "name": "project_im_list_conversations",
+    "permissions": [
+     "im"
+    ]
+   },
+   {
+    "access": "read",
+    "description": "%tool.project_im_read_messages.desc%",
+    "handler": {
+     "operation": "readMessages",
+     "service": "im",
+     "type": "service"
+    },
+    "inputSchema": {
+     "additionalProperties": false,
+     "properties": {
+      "afterId": {
+       "description": "Page forwards: messages with id higher than this",
+       "type": "integer"
+      },
+      "beforeId": {
+       "description": "Page backwards: messages with id lower than this",
+       "type": "integer"
+      },
+      "imConversationId": {
+       "description": "Conversation id from project_im_list_conversations",
+       "type": "string"
+      },
+      "limit": {
+       "description": "Max messages, 1-100 (default 30)",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "imConversationId"
+     ],
+     "type": "object"
+    },
+    "keywords": [
+     "群聊",
+     "聊天",
+     "群里",
+     "讨论",
+     "消息",
+     "沟通",
+     "私聊",
+     "会话",
+     "聊天记录",
+     "站内信",
+     "group chat",
+     "chat",
+     "messages",
+     "conversation",
+     "discussion",
+     "group chats",
+     "chats",
+     "message",
+     "direct message",
+     "direct messages",
+     "dm",
+     "dms",
+     "chat history",
+     "conversations",
+     "discussions",
+     "who said",
+     "what did the team say",
+     "internal messages",
+     "inbox"
+    ],
+    "name": "project_im_read_messages",
+    "permissions": [
+     "im"
+    ]
+   }
+  ]
+ },
+ "search": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left"
+     ],
+     "defaultDock": "left",
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "项目搜索",
+     "placement": "sidebar",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "按正文、标签搜索项目文件，并定位到文档。",
+  "frontendEntry": "web/index.html",
+  "id": "search",
+  "name": "项目搜索",
+  "permissions": [
+   "file_read"
+  ]
+ },
+ "tabular-review": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "表格审阅",
+     "placement": "workspace",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "一组文件 × 一组问题 → 一张审阅表：AI 逐份读完全文作答，每个格子带原文出处，律师逐格确认或修改后导出 Excel 或 Word。",
+  "frontendEntry": "web/index.html",
+  "id": "tabular-review",
+  "name": "表格审阅",
+  "permissions": [
+   "file_read",
+   "file_write",
+   "ai"
+  ]
+ },
+ "tencent-meeting": {
+  "author": "AI WorkDeck",
+  "backendJars": [
+   "tencent-meeting-1.1.6.jar"
+  ],
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left"
+     ],
+     "defaultDock": "left",
+     "entry": "web/index.html",
+     "id": "account",
+     "name": "腾讯会议",
+     "placement": "sidebar",
+     "scope": "project"
+    },
+    {
+     "entry": "web/index.html",
+     "id": "meetings",
+     "name": "腾讯会议",
+     "placement": "workspace",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "连接腾讯会议，按需同步会议与录制、查看逐字稿和智能纪要，归档到项目并生成会议纪要及待办。需安装腾讯会议官方 tmeet CLI 并完成账号授权。",
+  "frontendEntry": "web/index.html",
+  "homepage": "https://www.aiworkdeck.com/zh/marketplace/plugins",
+  "id": "tencent-meeting",
+  "name": "腾讯会议",
+  "permissions": [
+   "file_read",
+   "file_write",
+   "network",
+   "tasks"
+  ],
+  "skills": [
+   "skill"
+  ],
+  "tools": [
+   {
+    "access": "write",
+    "description": "腾讯会议插件：检查连接、用户授权登录、按需同步、查看会议及逐字稿、归档项目文件。",
+    "keywords": [
+     "腾讯会议",
+     "会议纪要",
+     "纪要",
+     "逐字稿",
+     "会议录制",
+     "tencent meeting",
+     "meeting minutes",
+     "transcript",
+     "meeting recording",
+     "meeting recordings",
+     "recording",
+     "recordings",
+     "minutes",
+     "the minutes",
+     "meeting transcript",
+     "meeting notes",
+     "action items",
+     "tmeet"
+    ],
+    "name": "tencent_meeting_action",
+    "permissions": [
+     "file_read",
+     "file_write",
+     "network"
+    ]
+   }
+  ]
+ },
+ "theme-anime-twilight": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "themes": [
+    {
+     "description": "%theme.desc%",
+     "file": "themes/anime-twilight.json",
+     "id": "anime-twilight",
+     "name": "%theme.name%"
+    }
+   ],
+   "views": []
+  },
+  "description": "%plugin.desc%",
+  "frontendEntry": "web/index.html",
+  "id": "theme-anime-twilight",
+  "name": "%plugin.name%"
+ },
+ "theme-aurora-glass": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "themes": [
+    {
+     "description": "%theme.desc%",
+     "file": "themes/aurora-glass.json",
+     "id": "aurora-glass",
+     "name": "%theme.name%"
+    }
+   ],
+   "views": []
+  },
+  "description": "%plugin.desc%",
+  "frontendEntry": "web/index.html",
+  "id": "theme-aurora-glass",
+  "name": "%plugin.name%"
+ },
+ "theme-inkwash-zen": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "themes": [
+    {
+     "description": "%theme.desc%",
+     "file": "themes/inkwash-zen.json",
+     "id": "inkwash-zen",
+     "name": "%theme.name%"
+    }
+   ],
+   "views": []
+  },
+  "description": "%plugin.desc%",
+  "frontendEntry": "web/index.html",
+  "id": "theme-inkwash-zen",
+  "name": "%plugin.name%"
+ },
+ "voice": {
+  "author": "AI WorkDeck",
+  "contributes": {
+   "views": [
+    {
+     "allowedDocks": [
+      "left",
+      "right"
+     ],
+     "defaultDock": "left",
+     "entry": "web/index.html",
+     "id": "main",
+     "name": "语音",
+     "placement": "sidebar",
+     "scope": "project"
+    }
+   ]
+  },
+  "description": "即时朗读、实时调速、字幕高亮与会议录音。",
+  "frontendEntry": "web/index.html",
+  "id": "voice",
+  "name": "语音",
+  "permissions": [
+   "speech",
+   "file_read",
+   "file_write",
+   "editor",
+   "network",
+   "ai"
+  ]
+ }
+}

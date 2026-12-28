@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { createRequire } from 'node:module'
 import * as format from '../../src/utils/assignmentFormat.js'
 import { ICONS } from '../../src/config/icons.js'
@@ -332,7 +333,7 @@ test('entry detail: UNKNOWN cost reads 费用未知, the REST triggerLabel leads
 })
 
 test('list: every paused reason the backend sends has its own words', async t => {
-  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', CAP_LOW: '已暂停：本月剩余额度不够再跑一次', NO_BALANCE: '已暂停：AI 额度已用完', ERROR: '已暂停：出了问题，可以恢复再试', USER: '已暂停' }
+  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', CAP_LOW: '已暂停：离本月上限太近，不够再跑一次', NO_BALANCE: '已暂停：余额已用完', ERROR: '已暂停：出了问题，可以恢复再试', USER: '已暂停' }
   const rows = Object.keys(reasons).map((pausedReason, i) => row({ id: i + 1, state: 'PAUSED', pausedReason }))
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
@@ -474,6 +475,12 @@ test('entry detail: a run that stopped reading at its spending limit says so in 
     await tick()
     assert.equal(h.host.querySelector('.aed-stopped-reading').textContent.trim(), line, reason)
   }
+})
+
+test('entry detail: a run finished by the backup model names that model', async t => {
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ answeredModel: 'Kimi K3' }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.equal(f.host.querySelector('.aed-answered-model').textContent.trim(), '由 Kimi K3 回答')
 })
 
 // 拍摄走查 s1 #22/#23: what 接受 and 忽略 do, in one quiet line under the two buttons; not on a failed entry.

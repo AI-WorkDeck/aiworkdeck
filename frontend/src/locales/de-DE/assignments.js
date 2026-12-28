@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "Kosten unbekannt",
-    notBilled: "Nicht über AI WorkDeck abgerechnet",
+    notBilled: "Nicht über [[brand]] abgerechnet",
     pending: "Abrechnung läuft",
     estimate: "Etwa {amount}",
   },
@@ -87,7 +87,7 @@ export default {
     pausedCap: "Pausiert: Monatslimit erreicht",
     pausedCapLow: "Pausiert: Vom Monatslimit ist zu wenig für einen weiteren Lauf übrig",
     pausedCapUnconfirmed: "Pausiert: Monatslimit laut Schätzung erreicht; Limit erhöhen oder auf die Zahlen warten",
-    pausedNoBalance: "Pausiert: KI-Guthaben aufgebraucht",
+    pausedNoBalance: "Pausiert: Guthaben aufgebraucht",
     pausedNotSignedIn: "Pausiert: Anmeldung nötig",
     pausedModelGone: "Pausiert: Das Modell ist nicht mehr verfügbar; beim Fortsetzen wird das aktuelle Standardmodell verwendet",
     pausedNoAccess: "Pausiert: kein Zugriff auf diese Akte",

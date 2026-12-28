@@ -20,7 +20,7 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 // Turnstile 的挑战帧（challenges.cloudflare.com 子框架）会建 RTCPeerConnection 并做 ICE 收集，
-// 网络服务进程随即在 0.0.0.0/:: 上绑 UDP，macOS 防火墙弹「AI WorkDeck Helper 想接受传入连接」
+// 网络服务进程随即在 0.0.0.0/:: 上绑 UDP，macOS 防火墙弹「<应用名> Helper 想接受传入连接」
 // （dev-board#2506 复核，真 Turnstile 实测；拿掉之后照样出 token）。这个 webview 开了
 // nodeIntegrationInSubFrames（navigation-guard.js），本文件在每个框架的页面脚本之前跑：
 // 每个框架都拿掉构造器，下面的消息桥只给顶层托管页。

@@ -23,6 +23,10 @@ import static org.mockito.Mockito.*;
 class ProjectFirstSaveOriginalTest {
     @TempDir Path root;
 
+    private byte[] office(String folder) throws Exception {
+        return Files.readAllBytes(Path.of(getClass().getResource("/office-loss-2891/" + folder + "/contract.docx").toURI()));
+    }
+
     private void firstSave(boolean importedAfterInitialVersion) throws Exception {
         firstSave(importedAfterInitialVersion, true);
     }
@@ -37,12 +41,12 @@ class ProjectFirstSaveOriginalTest {
         var repos = new ProjectRepoService(resolver);
         Path source = root.resolve("projects/7/contract.docx");
         Files.createDirectories(source.getParent());
-        byte[] original = {0, 1, 2, -1, 42}, edited = {5, 6, 7};
+        byte[] original = office("source"), edited = office("exported");
         if (versionEnabled && importedAfterInitialVersion) repos.init(7, "Tester", "tester@example.test");
         Files.write(source, original);
         if (versionEnabled && !importedAfterInitialVersion) repos.init(7, "Tester", "tester@example.test");
         var file = new ProjectFile(); file.setId(11L); file.setProjectId(7L); file.setUserId(3L);
-        file.setUid("original-test-file"); file.setName("contract.docx"); file.setFileType("txt"); file.setFilePath("projects/7/contract.docx");
+        file.setUid("original-test-file"); file.setName("contract.docx"); file.setFileType("docx"); file.setFilePath("projects/7/contract.docx");
         var files = mock(ProjectFileRepository.class);
         when(files.findById(11L)).thenReturn(Optional.of(file));
         var members = mock(ProjectMemberService.class); when(members.hasWritePermission(7L, 3L)).thenReturn(true);

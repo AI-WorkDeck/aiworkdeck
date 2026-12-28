@@ -287,6 +287,68 @@
       </view>
     </view>
 
+    <!-- "Official AI this once" was approved but the cross-border consent is missing: ask here, then send the same request again -->
+    <view v-awd-modal="declineImageConsent" v-if="imageConsentDialog" class="awd-dialog-mask" style="z-index: 3250;" @tap="declineImageConsent">
+      <view class="awd-dialog" role="dialog" aria-modal="true" @tap.stop>
+        <view class="awd-dialog-body">
+          <CrossBorderConsentCard bare @accepted="acceptImageConsent" />
+        </view>
+        <view class="awd-dialog-footer">
+          <button class="awd-btn awd-btn-secondary" @tap="declineImageConsent">{{ $t('onboarding.unlock.consentLater') }}</button>
+        </view>
+      </view>
+    </view>
+
+    <!-- Official AI one-time image confirmation modal for retrying missing PPT slides (INTERFACE.md §7.4) -->
+    <view
+      v-awd-modal="cancelOfficialImageRetry"
+      v-if="officialImageRetryDialog"
+      class="awd-dialog-mask"
+      style="z-index: 3250;"
+      @tap="cancelOfficialImageRetry"
+      @keydown.esc.stop.prevent="cancelOfficialImageRetry"
+    >
+      <view class="awd-dialog official-image-retry-dialog" role="dialog" aria-modal="true" @tap.stop>
+        <view class="awd-dialog-header">
+          <text class="awd-dialog-title">{{ $t('chat.officialImageRetryTitle') }}</text>
+        </view>
+        <view class="awd-dialog-body">
+          <text class="official-image-retry-body">
+            {{ $t('chat.officialImageRetryBody', { provider: officialImageRetryDialog.providerName }) }}
+          </text>
+          <view class="official-image-retry-options" role="group">
+            <button
+              type="button"
+              class="official-image-opt"
+              data-official-image-action="use-once"
+              @click="confirmOfficialImageRetry"
+            >
+              <text class="official-image-opt-label">{{ $t('chat.officialImageUseOnceLabel') }}</text>
+              <text class="official-image-opt-desc">{{ $t('chat.officialImageUseOnceDesc') }}</text>
+            </button>
+            <button
+              type="button"
+              class="official-image-opt"
+              data-official-image-action="switch-account"
+              @click="switchAccountFromOfficialImageRetry"
+            >
+              <text class="official-image-opt-label">{{ $t('chat.officialImageSwitchLabel') }}</text>
+              <text class="official-image-opt-desc">{{ $t('chat.officialImageSwitchDesc') }}</text>
+            </button>
+          </view>
+        </view>
+        <view class="awd-dialog-footer">
+          <button
+            ref="officialImageRetryCancelBtn"
+            type="button"
+            class="awd-btn awd-btn-secondary official-image-cancel-btn"
+            data-official-image-action="cancel"
+            @click="cancelOfficialImageRetry"
+          >{{ $t('common.cancel') }}</button>
+        </view>
+      </view>
+    </view>
+
     <!-- 1. Header Actions (Round-2 P1: clean two-row header so matter title is never crushed to 5 chars) -->
     <view class="chat-header">
        <view class="chat-header-title-row">
@@ -321,6 +383,7 @@
                    :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
                    :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
                    :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
+                   :initial-model-open="moreMenuModelOpen"
                    @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
                    @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
                    @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
@@ -423,7 +486,13 @@
                  一行小字，不弹 toast——它说的是既成事实，不需要用户点确认；
                  历史回灌不重放（刷新后再弹一次只是噪音）。 -->
             <view v-if="msg.contextNotices && msg.contextNotices.length" class="context-notices">
-              <text v-for="(n, ni) in msg.contextNotices" :key="ni" class="context-notice">{{ contextNoticeText(n) }}</text>
+              <text v-for="(n, ni) in msg.contextNotices" :key="ni" class="context-notice">{{ contextNoticeText(n) }}
+                <text v-if="redactedCopyOf(n)" class="context-notice-action" role="link" tabindex="0"
+                      @click="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })"
+                      @keydown.enter="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })">{{ $t('fileTree.aiAccessOpenCopy', { name: redactedCopyOf(n).name }) }}</text>
+                <text v-else-if="n.kind === 'ai_blocked_earlier'" class="context-notice-action" role="button" tabindex="0"
+                      @click="startNewChat" @keydown.enter="startNewChat">{{ $t('chat.newConversation') }}</text>
+              </text>
             </view>
           </div>
             <div class="bubble-footer">
@@ -491,6 +560,9 @@
                @retry-failed="retryFailedTurn(index)"
                @continue-answer="continueAnswer(msg)"
                @consent-accepted="retryAfterConsent(index)" @consent-use-mainland="m => { switchToMainland(m); retryAfterConsent(index) }"
+               @open-ai-settings="p => openAiAccountSettings(p)"
+               @switch-account="() => openAiAccountSettings('')"
+               @switch-model="openModelPicker"
                @stop-generation="handleAbort"
                @reading-interaction="followLatest = false"
              />
@@ -521,6 +593,9 @@
                       @click="retryMissingPages(msg)" @keydown.enter="retryMissingPages(msg)">{{ msg.pptRetry.state === 'running' ? $t('chat.pptRetryRunning') : $t('chat.pptRetryMissing') }}</text>
                 <text v-if="msg.pptRetry.error" class="ppt-retry-error">{{ $t('chat.pptRetryStartFailed', { message: msg.pptRetry.error }) }}</text>
              </view>
+             <!-- 说了「以后都这样」：答完问一句要不要记（dev-board#2816）。只跟着最后一条，不进历史 -->
+             <KeepAsk v-if="keepAsk && index === bubbles.length - 1 && !isStreaming" :ask="keepAsk"
+                      @save="saveKeep" @skip="skipKeep" @undo="undoKeep" @view="viewKept" />
              <!-- 撤销本次 AI 修改（用户控制 3/4）：只挂在最后一条、改过文档且快照仍在的气泡下 -->
              <view v-if="showRunUndo(msg, index)" class="run-undo-row">
                 <text v-if="runUndo.state === 'done'" class="run-undo-done">{{ $t('chat.undoRunDoneLabel') }}</text>
@@ -545,7 +620,7 @@
     <view v-if="bubbles.length" class="return-to-latest">
       <view v-if="attentionNotice || !followLatest" class="locator-row">
         <button v-if="attentionNotice" class="attention-locator" @click="jumpToAttention">{{ $t(attentionNotice.key, { n: attentionNotice.n }) }}</button>
-        <button v-if="!followLatest" class="back-to-latest" @click="scrollToBottom">{{ $t('chat.activityBackToLatest') }} ↓</button>
+        <button v-if="!followLatest" class="back-to-latest" @click="scrollToBottom">{{ $t(keepAsk && keepAsk.lines.length && keepAsk.state !== 'saved' ? 'chat.keepTitle' : 'chat.activityBackToLatest') }} ↓</button>
       </view>
     </view>
 
@@ -826,7 +901,7 @@
 
            <!-- Right: Token Usage
                 本轮用量（dev-board#792 / 审查 F3①）。采集一直都在，此前整块被注释掉，
-                于是「这一轮花了多少」用户完全看不见——而 Credits 是站内唯一计价单位。
+                于是「这一轮花了多少」用户完全看不见——而账户余额就是这样花掉的。
                 低调一行、只在有数时出现：为 0 说明后端还没回 token_usage（Ollama 档不回），
                 挂一个 0 会像是「这一轮不要钱」。 -->
            <view v-if="showTurnUsage" class="status-bar-right">
@@ -1012,8 +1087,8 @@
     <!-- 可选组件缺失（设计 §4.2）：确认前把体积、解锁什么、不装则什么不可用都说全，
          确认后卡片就地跳进度，装完自动重发原消息。下载中可「后台下载」收起卡片继续用对话
          （dev-board#581），装完是否重发见 useComponentRequired.shouldAutoResend。 -->
-    <OcrRoutingCard v-if="ocrRouteState" :key="ocrRouteState.decisionId" :state="ocrRouteState" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
-    <OcrConsentCard v-if="ocrConsentState" :key="ocrConsentState.decisionId" :state="ocrConsentState" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
+    <OcrRoutingCard v-if="ocrRouteState" :key="ocrRouteState.decisionId" :state="ocrRouteState" :price="ocrPrice" @retry-price="cardPrice.load" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
+    <OcrConsentCard v-if="ocrConsentState" :key="ocrConsentState.decisionId" :state="ocrConsentState" :price="ocrPrice" @retry-price="cardPrice.load" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
     <view v-if="componentReadyContinue" class="chat-component-ready">
       <text class="ccr-text">{{ $t('components.chatReadyContinue') }}</text>
       <view class="cg-btn primary" :class="{ disabled: isStreaming }" @tap="continueComponentPending">{{ $t('components.chatReadyContinueBtn') }}</view>
@@ -1084,6 +1159,7 @@
 import { newConversationId } from '@/utils/conversationId.js'
 import { showRegionNotice, announceSavedModelFallback } from '@/utils/modelRegion.js'
 import { errorText } from '@/utils/errorToast.js'
+import { redactedCopyOf } from '@/utils/aiAccess.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
@@ -1104,8 +1180,11 @@ import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
-import { stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
+import { dropChatDraft, stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
+import { askedId, lastAsked, turnState } from '@/utils/askedTurn.js'
 import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
+import { extractOfficialImageRetryRequired, isOfficialPermitInvalid, isSwitchAccountChoice } from '@/utils/officialImageConfirm.js'
+import { ownAiProviderDisplayName } from '@/utils/ownAiAccounts.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
@@ -1113,6 +1192,9 @@ import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
+import { useKeepAsk } from '@/composables/useKeepAsk.js'
+import { memoryToOpen } from '@/composables/memoryToOpen.js'
+import KeepAsk from './AgentMessage/KeepAsk.vue'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
 import { mayLeaveMainland, processingGroups } from '@/utils/modelProcessing.js'
@@ -1131,6 +1213,8 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 import { applyPptResult } from '@/utils/pptGenerationResult.js'
 import { t } from '@/i18n'
 import { ICONS } from '@/config/icons.js'
+import { priceLines } from '@/utils/priceNoticeGate.js'
+import { createCardPrice } from '@/utils/priceNotice.js'
 import OcrRoutingCard from '@/components/OcrRoutingCard.vue'
 import OcrConsentCard from '@/components/OcrConsentCard.vue'
 import { createOcrRoutingHandler } from '@/composables/useOcrRouting.js'
@@ -1171,13 +1255,14 @@ import {
   beginChatSubmission,
   failChatSubmission,
   receiptChatSubmission,
+  sameChatDraft,
   shouldClearChatDraft,
   submitChatAttempt,
 } from '@/composables/chatSubmissionState.mjs'
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1189,6 +1274,13 @@ export default {
     openUsageSettings() {
       if (this.openSettingsTab) this.openSettingsTab({ nav: 'account' })
       else uni.navigateTo({ url: '/pages/admin/admin?nav=account' })
+    },
+    // dev-board#2863 (INTERFACE.md §§4, 7.3, 7.4): open Settings › AI (optionally focusing one provider).
+    // Never calls PUT /api/ai/own-account/active — user explicitly chooses inside Settings.
+    openAiAccountSettings(provider = '') {
+      const service = provider ? `own-ai:${provider}` : ''
+      if (this.openSettingsTab) this.openSettingsTab(service ? { nav: 'ai', service } : { nav: 'ai' })
+      else uni.navigateTo({ url: service ? `/pages/admin/admin?nav=ai&service=${encodeURIComponent(service)}` : '/pages/admin/admin?nav=ai' })
     },
   },
   props: {
@@ -1463,12 +1555,12 @@ export default {
         scrollToBottom()
       },
     })
-    const chooseOcrConsentChoice = (choice) => ocrConsentHandler.choose(choice)
+    const chooseOcrConsentChoice = (choice) => { if (choice === 'skip' || cardPrice.current()) return ocrConsentHandler.choose(choice) }
     const dismissOcrConsent = () => ocrConsentHandler.cancel()
     watch(isStreaming, (streaming) => { if (!streaming) ocrConsentHandler.continueReady() })
     watch(currentConversationId, () => ocrConsentHandler.cancel())
     onBeforeUnmount(() => ocrConsentHandler.cancel())
-    const chooseOcrRoute = (choice, remember) => ocrRouteHandler.choose(choice, remember)
+    const chooseOcrRoute = (choice, remember) => { if (choice === 'local' || cardPrice.current()) return ocrRouteHandler.choose(choice, remember) }
     const cancelOcrRoute = () => ocrRouteHandler.cancel()
     watch(isStreaming, (streaming) => { if (!streaming) ocrRouteHandler.continueReady() })
     // 0.91.0：平台通道的一轮结束后刷新钱包余额（设置页钱包卡与顶栏 chip），跳过后端缓存；
@@ -1480,13 +1572,19 @@ export default {
     watch(currentConversationId, () => ocrRouteHandler.cancel())
     onBeforeUnmount(() => ocrRouteHandler.cancel())
 
+    // 问「要不要送云端识别」的两张卡上写明单价（dev-board#2827）；价格出来之前收费的按钮不能点
+    const ocrPrice = ref({ state: 'loading', text: '' })
+    const cardPrice = createCardPrice(() => priceLines(['ocr']), (value) => { ocrPrice.value = value }, getCloudAccountGeneration)
+    watch(() => [ocrRouteState.value?.decisionId, ocrConsentState.value?.decisionId].join(), (ids) => {
+      if (ids === ',') cardPrice.stop()
+      else cardPrice.load()
+    })
+
     // Bridge Stream Events to Component Events
     onClientAction((action) => {
         if (action.action === 'ppt_config_required') {
-           // Show PPT config dialog
-           pptConfigData.value = action
-           pptExportEditable.value = false // Default to safe option
-           showPptConfigDialog.value = true
+           // Show PPT config dialog (guarded against late events after Stop / switch / unmount)
+           handlePptConfigAction(action)
         } else if (action.action === 'skill_created') {
            // 一句话写 Skill 落盘后：刷新本输入框的可选 Skill（好让 @ 立刻点得到），
            // 并通知插件广场左栏 / 详情页与工作台入口刷新（与广场自己安装后发的两个事件一致）。
@@ -1557,10 +1655,17 @@ export default {
     // 计划卡「执行」以 AGENT 起跑，输入框仍停在 PLAN，而 PLAN 不下发写入工具（dev-board#1978）
     let lastRunMode = null
     const continuationMode = () => lastRunMode || currentModeId.value
-    const sendMessage = (options) => { lastRunMode = options.mode || lastRunMode; return sendAgentMessage({
+    const sendMessage = (options) => {
+      // Only a truly new turn (when no turn is currently streaming) invalidates the previous turn's
+      // permit/clientRequestId. Steer or queue while a turn is running keeps that turn alive.
+      const continuingRun = typeof isStreaming !== 'undefined' && isStreaming && isStreaming.value === true
+      const clientRequestId = beginPptTurn(options && options.clientRequestId, { continuingRun })
+      lastRunMode = options.mode || lastRunMode
+      return sendAgentMessage({
       // 眼前开着助理写的文件：每条发送路径都要带（有当前文档时 useAgentStream 会丢掉它，dev-board#2588）
       assistantFileOpen: props.assistantFileOpen,
       ...options,
+      clientRequestId,
       decisionAssistEnabled: Object.prototype.hasOwnProperty.call(options, 'decisionAssistEnabled')
         ? options.decisionAssistEnabled === true && decisionAssistState.ownerStillCurrent(options.decisionAssistOwner)
         : syncDecisionAssistPreference(),
@@ -1750,7 +1855,7 @@ export default {
       // 自动贴底还没执行，不挡住的话浮条会闪一下再自己消失。
       attentionOffscreen.value = !followLatest.value && !!target && isMessageOffscreen({ index: target.index, target: 'attention' })
     }
-    const { followLatest, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen } =
+    const { followLatest, addWithoutMoving, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen } =
       useChatReadingPosition(messageList, messageContent, () => syncAttentionLocator())
     watch(attentionTarget, syncAttentionLocator, { flush: 'post' })
     const attentionNotice = computed(() => {
@@ -1917,6 +2022,10 @@ export default {
         case 'overflow': return t('chat.contextNoticeOverflow')
         // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
         case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
+        // 设为「不给 AI 看」的文件（dev-board#2801）：没有交给 AI
+        case 'ai_blocked': return t('fileTree.aiAccessChatNotice', { name })
+        // 设标记以前这段对话可能已经读过原件：提示一次，由律师决定要不要新开
+        case 'ai_blocked_earlier': return t('fileTree.aiAccessEarlier')
         // 案件对话的编辑器命令被拦下：开着的是助理写的文件。与给模型的回执是同一句
         case 'assistant_file': return t('assistants.file.notInMatter')
         default: return t('chat.contextNoticeGeneric', { name })
@@ -1955,10 +2064,13 @@ export default {
     // 模型选择持久化以供组件重建恢复；工作台也会通过 v-show 保留聊天实例，
     // 此时刷新目录须保留当前选择，不能因重新读取清单而悄悄改计价对象。
     const MODEL_STORAGE_KEY = 'ai_selected_model'
+    // Own-account manual picks are stored separately from official `ai_selected_model` so switching
+    // to a user's own account and back never overwrites official 'auto' or pins a shared model ID.
+    const OWN_MODEL_STORAGE_KEY = 'ai_selected_model_own'
 
-    const readPersistedModelId = () => {
+    const readPersistedModelId = (isOwnAccount = false) => {
       try {
-        const v = uni.getStorageSync(MODEL_STORAGE_KEY)
+        const v = uni.getStorageSync(isOwnAccount ? OWN_MODEL_STORAGE_KEY : MODEL_STORAGE_KEY)
         // uni 的 storage 会按写入类型还原，非字符串一律视为脏数据丢弃
         return typeof v === 'string' ? v.trim() : ''
       } catch (e) {
@@ -1967,14 +2079,25 @@ export default {
       }
     }
 
-    const persistModelId = (id) => {
+    const persistModelId = (id, isOwnAccount = false) => {
       try {
+        if (isOwnAccount) {
+          uni.setStorageSync(OWN_MODEL_STORAGE_KEY, id || '')
+          return
+        }
         uni.setStorageSync(MODEL_STORAGE_KEY, id || '')
         // 设置页的「默认模型」提示要如实反映对话框的当前选择（巡检 1203-1530）
         uni.$emit?.('awd:composer-model-changed', id || '')
       } catch (e) {
         console.warn('[ChatInterface] 保存模型选择失败:', e)
       }
+    }
+
+    const clearPersistedOwnModelId = () => {
+      try {
+        if (typeof uni.removeStorageSync === 'function') uni.removeStorageSync(OWN_MODEL_STORAGE_KEY)
+        else uni.setStorageSync(OWN_MODEL_STORAGE_KEY, '')
+      } catch (e) { /* ignore */ }
     }
 
     // 按厂商分组；region=INTERNATIONAL 的组排在后面并标注「需国际网络」
@@ -2057,7 +2180,8 @@ export default {
     }
     const switchToMainland = (m) => {
       pendingModel.value = null
-      if (!m) return
+      // The card may still be open after the user moved to an own AI account: an official model is not one of its models (dev-board#2863)
+      if (!m || modelPriceDisplay.value?.channel === 'byok') return
       applyModelSelection(m.id)
       persistModelId(m.id)
       uni.showToast({ title: t('chat.modelConsentSwitched', { name: m.name }), icon: 'none', duration: 3000 })
@@ -2080,8 +2204,9 @@ export default {
 
     const useModel = (m) => {
       console.log('Switching model to:', m.name)
+      const isOwn = modelPriceDisplay.value?.channel === 'byok'
       applyModelSelection(m.id)
-      persistModelId(m.id)
+      persistModelId(m.id, isOwn)
       // 只提示不换模型：静默改用户的计价对象是这个面板治理过一轮的老毛病
       noticeIfNoVision(m)
     }
@@ -2098,6 +2223,8 @@ export default {
         const res = await fetchAiModels({ accountPrompt: false })
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         const list = Array.isArray(res?.models) ? res.models : []
+        const prevIsOwnAccount = modelPriceDisplay.value?.channel === 'byok'
+        const isOwnAccountCatalog = res?.priceDisplay?.channel === 'byok'
         modelsState.value = list.length ? 'signin' : 'failed'
         availableModels.value = list
         defaultModelId.value = res?.defaultModel || ''
@@ -2117,24 +2244,35 @@ export default {
           ? defaultModelId.value
           : list[0].id
 
-        const saved = currentModelId.value || readPersistedModelId()
+        // When using an own account (byok), only honor an explicit manual own-account pick
+        // so Settings default-model changes take effect immediately in open chats; when switching
+        // back from byok to official, read official storage instead of carrying over byok's model ID.
+        const saved = isOwnAccountCatalog
+          ? readPersistedModelId(true)
+          : (prevIsOwnAccount ? readPersistedModelId(false) : (currentModelId.value || readPersistedModelId(false)))
         const savedModel = saved && list.find(m => m.id === saved || (Array.isArray(m.aliases) && m.aliases.includes(saved)))
-        if (saved === 'auto' || savedModel) {
+        if (savedModel || (saved === 'auto' && !isOwnAccountCatalog)) {
           const restoredId = saved === 'auto' ? saved : savedModel.id
           applyModelSelection(restoredId)
-          if (restoredId !== saved) persistModelId(restoredId)
+          if (restoredId !== saved) persistModelId(restoredId, isOwnAccountCatalog)
           return
         }
 
-        if (!saved) {
+        if (!saved && !isOwnAccountCatalog) {
           // 首次使用（未持久化过具体模型）时默认开启智能模式（auto），免除选模负担
           applyModelSelection('auto')
-          persistModelId('auto')
+          persistModelId('auto', false)
           return
         }
 
         applyModelSelection(fallbackId)
-        persistModelId(fallbackId)
+        // INTERFACE.md §3 & REVIEW-FRONTEND-1 #6: when using own account, auto-selected defaults
+        // stay in memory only and NEVER overwrite official `ai_selected_model` or own storage.
+        if (isOwnAccountCatalog) {
+          noticeIfNoVision(list.find(m => m.id === fallbackId))
+          return
+        }
+        persistModelId(fallbackId, false)
         // item 302: a saved closed-weight pick the region rule removed falls back silently
         if (!announceSavedModelFallback(saved)) return
         if (saved) {
@@ -2157,7 +2295,7 @@ export default {
         console.warn('[ChatInterface] 加载模型目录失败:', e)
         // D38：没登录才说「请登录」，已登录却拿不到就给「重试」
         modelsState.value = modelsSignedOut(e) ? 'signin' : 'failed'
-        const saved = readPersistedModelId()
+        const saved = readPersistedModelId(modelPriceDisplay.value?.channel === 'byok')
         if (saved && !currentModelId.value) applyModelSelection(saved)
       }
     }
@@ -2171,9 +2309,11 @@ export default {
     // 当前供应商（GET /api/ai/config 的 activeProvider）：模型目录端点不回 provider，
     // 而模式可选范围是按供应商定的，只能另取这个信号
     const activeProvider = ref('')
-    // 本地 Ollama 只支持 ASK：langchain4j 0.36 的 OllamaStreamingChatModel 没有三参
-    // generate，选 AGENT/PLAN 会在流式过程中抛英文异常，不如在选择器里就不给
-    const isLocalOnlyProvider = computed(() => String(activeProvider.value).toUpperCase() === 'OLLAMA')
+    const ownAccountProvider = ref('')
+    const ownAccountAskOnly = ref(false)
+    // 本地 Ollama（或 INTERFACE.md §2 的 ownAccountAskOnly，如本机地址 custom）只支持 ASK：
+    // 选 AGENT/PLAN 会报错或不能改文件，所以在选择器里收回到只问答
+    const isLocalOnlyProvider = computed(() => String(activeProvider.value).toUpperCase() === 'OLLAMA' || ownAccountAskOnly.value === true)
     // 巡检 1203-0430：决策辅助只走 OpenRouter，国内平台（百炼）通道不跑——后端按同一判据下发；取不到按可用处理
     const decisionAssistAvailable = ref(true)
     const availableModes = computed(() => {
@@ -2221,16 +2361,16 @@ export default {
         const res = await getAiConfig()
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         activeProvider.value = res?.activeProvider || ''
+        ownAccountProvider.value = res?.ownAccountProvider || ''
+        ownAccountAskOnly.value = res?.ownAccountAskOnly === true
         decisionAssistAvailable.value = res?.decisionAssistAvailable !== false
         // 上下文上限随同一条配置下发（dev-board#801 K21 ⑧）：前端拦截用的数字
         // 与后端真正执行的必须是同一份，各写一份的表现是「界面说还能加、后端已经在丢」
         contextLimits.value = normalizeContextLimits(res?.contextLimits)
       } catch (e) {
-        // 取不到供应商时按云端处理（不缩减模式），避免误把云端用户锁成只能 Ask
+        // 读取失败时保留上一次的供应商与「只能问答」状态，避免未登录官方的自带账户用户被误判为官方而弹登录
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         console.warn('[ChatInterface] 加载 AI 供应商配置失败:', e)
-        activeProvider.value = ''
-        contextLimits.value = { ...DEFAULT_CONTEXT_LIMITS }
       }
       // 供应商是本地档时把当前模式收回 ASK：默认值是 AGENT，不收就会一发即报错
       if (isLocalOnlyProvider.value && currentModeId.value !== 'ASK') {
@@ -2264,6 +2404,10 @@ export default {
       pendingModel.value = null
       return refreshAiState(true)
     }
+    const onAiConfigChanged = () => {
+      clearPersistedOwnModelId()
+      refreshChangedAiState()
+    }
 
     // All external AI requires an account, including legacy OPENROUTER settings.
     // Only explicit local Ollama can run without an account.
@@ -2286,12 +2430,19 @@ export default {
     const DROPDOWN_ZONE = '.mode-selector, .model-selector, .skill-selector, .mode-dropdown, .model-dropdown, .skill-dropdown, .chat-more-anchor'
     // 右上角「⋯」菜单（dev-board#2460 方案 B）：模式、模型、编辑规则、高级设置收在这里
     const showMoreMenu = ref(false)
-    const closeChatDropdowns = () => { showSkillDropdown.value = false; showMoreMenu.value = false }
+    const moreMenuModelOpen = ref(false)
+    const closeChatDropdowns = () => { showSkillDropdown.value = false; showMoreMenu.value = false; moreMenuModelOpen.value = false }
     const toggleMoreMenu = () => {
       const open = !showMoreMenu.value
       closeChatDropdowns()
       showMoreMenu.value = open
       if (open) refreshAiState()
+    }
+    const openModelPicker = () => {
+      closeChatDropdowns()
+      moreMenuModelOpen.value = true
+      showMoreMenu.value = true
+      refreshAiState()
     }
     const onDropdownOutsidePointer = (e) => {
       const target = e && e.target
@@ -3149,7 +3300,7 @@ export default {
     // v-show 保留的聊天不会重新挂载，因此还需账户/配置事件与打开选择器时刷新。
     onMounted(() => {
       uni.$on(ACCOUNT_CHANGED_EVENT, refreshChangedAiState)
-      uni.$on('awd:ai-config-changed', refreshChangedAiState)
+      uni.$on('awd:ai-config-changed', onAiConfigChanged)
       refreshAiState()
       restoreRunningPluginJobs()
     })
@@ -3157,7 +3308,7 @@ export default {
       aiRefreshDisposed = true
       aiRefreshGeneration++
       uni.$off(ACCOUNT_CHANGED_EVENT, refreshChangedAiState)
-      uni.$off('awd:ai-config-changed', refreshChangedAiState)
+      uni.$off('awd:ai-config-changed', onAiConfigChanged)
     })
 
     // 插件后台任务跨页面/跨重连仍在跑：SSE 只在进度变化时推一次，刷新页面或切回工作台的用户
@@ -3178,16 +3329,142 @@ export default {
       if (followLatest.value) scrollToBottom()
     })
 
+    const currentInst = getCurrentInstance()
+    const openAiAccountSettings = (provider = '') => {
+      if (currentInst && currentInst.proxy && typeof currentInst.proxy.openAiAccountSettings === 'function') {
+        currentInst.proxy.openAiAccountSettings(provider)
+      }
+    }
+
     // --- PPT Config Logic ---
+    // Rule 1: PPT config events/dialogs WITHOUT `officialPermit` (Official AI users) follow exact master behavior.
+    // Rule 2: Permit-bearing events/dialogs invalidate by `clientRequestId` on Stop, truly new turns (not steer/queue),
+    // unmount, and (for already-open dialogs only) conversation switch; untagged permit events are dropped only
+    // between Stop and the next new-turn send (or after unmount).
+    let officialImagePromptEpoch = 0
+    let dropUntaggedPermitAfterStop = false
+    let pptComponentUnmounted = false
+    const activePptRequestIdsByConv = new Map()
+    const invalidatedPptRequestIds = new Set()
     const showPptConfigDialog = ref(false)
     const pptConfigData = ref(null)
     const pptExportEditable = ref(false)
 
+    // The backend checks the consent before it takes the permit, so the same permit is still good for one use.
+    const imageConsentDialog = ref(null)
+    const acceptImageConsent = () => {
+       const pending = imageConsentDialog.value
+       imageConsentDialog.value = null
+       return pending ? pending.resend() : undefined
+    }
+    const declineImageConsent = () => {
+       const pending = imageConsentDialog.value
+       imageConsentDialog.value = null
+       if (pending) pending.declined()
+    }
+
+    const nextPptClientRequestId = () => {
+       try {
+          if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
+       } catch (e) { /* fallback below */ }
+       return `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    }
+
+    const activePptSetForConv = (cid) => {
+       const key = String(cid || '')
+       let set = activePptRequestIdsByConv.get(key)
+       if (!set) {
+          set = new Set()
+          activePptRequestIdsByConv.set(key, set)
+       }
+       return set
+    }
+
+    const invalidateOfficialImagePrompts = ({
+       invalidateRunning = true,
+       invalidateAllConversations = false,
+       blockUntaggedAfterStop = false,
+       unmounting = false,
+    } = {}) => {
+       officialImagePromptEpoch += 1
+       if (invalidateAllConversations) {
+          for (const set of activePptRequestIdsByConv.values()) {
+             for (const id of set) invalidatedPptRequestIds.add(id)
+          }
+          activePptRequestIdsByConv.clear()
+       } else if (invalidateRunning) {
+          const key = String((typeof currentConversationId !== 'undefined' && currentConversationId && currentConversationId.value) || '')
+          const set = activePptRequestIdsByConv.get(key)
+          if (set) {
+             for (const id of set) invalidatedPptRequestIds.add(id)
+             set.clear()
+          }
+       }
+       // Only touch PPT config dialog if it carries an officialPermit (Rule 1: non-permit matches master).
+       if (pptConfigData.value && pptConfigData.value.officialPermit) {
+          if (pptConfigData.value.clientRequestId) {
+             invalidatedPptRequestIds.add(String(pptConfigData.value.clientRequestId))
+          }
+          showPptConfigDialog.value = false
+          pptConfigData.value = null
+       }
+       if (blockUntaggedAfterStop) dropUntaggedPermitAfterStop = true
+       if (unmounting) pptComponentUnmounted = true
+       if (typeof officialImageRetryDialog !== 'undefined') officialImageRetryDialog.value = null
+       imageConsentDialog.value = null
+    }
+
+    const beginPptTurn = (clientRequestId, { continuingRun = false } = {}) => {
+       const id = clientRequestId ? String(clientRequestId) : nextPptClientRequestId()
+       const cid = (typeof currentConversationId !== 'undefined' && currentConversationId && currentConversationId.value) || ''
+       if (continuingRun) {
+          // Steer or queue while current turn is still running: NOT a new turn.
+          // Do not invalidate the running turn's request IDs or close any already-open dialog.
+          invalidatedPptRequestIds.delete(id)
+          activePptSetForConv(cid).add(id)
+          return id
+       }
+       invalidateOfficialImagePrompts({ invalidateRunning: true })
+       invalidatedPptRequestIds.delete(id)
+       activePptSetForConv(cid).add(id)
+       dropUntaggedPermitAfterStop = false
+       return id
+    }
+
+    const handlePptConfigAction = (action) => {
+       // Rule 1: Events without officialPermit (Official AI) always open cleanly as in master.
+       if (!(action && action.officialPermit)) {
+          pptConfigData.value = action
+          pptExportEditable.value = false // Default to safe option
+          showPptConfigDialog.value = true
+          return true
+       }
+       // Rule 2: Permit-bearing events
+       if (pptComponentUnmounted || !currentConversationId.value) return false
+       if (action.conversationId && String(action.conversationId) !== String(currentConversationId.value)) return false
+       if (action.clientRequestId) {
+          if (invalidatedPptRequestIds.has(String(action.clientRequestId))) return false
+       } else if (dropUntaggedPermitAfterStop) {
+          return false
+       }
+       pptConfigData.value = action
+       pptExportEditable.value = false // Default to safe option
+       showPptConfigDialog.value = true
+       return true
+    }
+
     const cancelPptConfig = () => {
+       if (pptConfigData.value && pptConfigData.value.officialPermit && pptConfigData.value.clientRequestId) {
+          invalidatedPptRequestIds.add(String(pptConfigData.value.clientRequestId))
+       }
        showPptConfigDialog.value = false
        pptConfigData.value = null
        // Optionally notify backend of cancellation? Not strictly needed as AI task handles timeout or just hangs.
        // Ideally we should tell user "Cancelled".
+       pushPptNote(t('chat.pptCancelled'))
+    }
+
+    const pushPptNote = (content) => {
        // 形状必须与 useAgentStream.createAssistantBubble 一致：RootBubble 对
        // thinking.status / processes.length / artifacts.length 都是裸解引用，
        // 少字段就在渲染时抛 TypeError，Vue 3 把这条气泡换成空注释节点——
@@ -3202,7 +3479,7 @@ export default {
           walkthrough: '',
           question: null,
           isStreaming: false,
-          content: t('chat.pptCancelled'),
+          content,
           timestamp: new Date().toLocaleTimeString()
        })
     }
@@ -3210,21 +3487,29 @@ export default {
     const confirmPptGeneration = async () => {
        if (!pptConfigData.value) return
 
+       // Snapshot and clear immediately so any one-time `officialPermit` is sent at most once (INTERFACE.md §7.4).
+       const epoch = officialImagePromptEpoch
+       const snapshot = pptConfigData.value
+       const hasPermit = Boolean(snapshot && snapshot.officialPermit)
+       pptConfigData.value = null
+       showPptConfigDialog.value = false
+
        const params = {
-          ...pptConfigData.value, // contains topic, projectId etc.
+          ...snapshot, // contains topic, projectId, and optional officialPermit
           exportEditable: pptExportEditable.value,
           conversationId: currentConversationId.value
        }
 
-       // Close dialog immediately
-       showPptConfigDialog.value = false
+       await sendPptGeneration(params, hasPermit, epoch)
+    }
 
+    const sendPptGeneration = async (params, hasPermit, epoch) => {
        // 结果可能比这次请求的回执先到（任务还没登记就失败）：那时不能再补一条「开始生成」
        const resultSeqAtStart = pptResultSeq
        try {
           // Call backend API
           await performPptGeneration(params)
-          if (pptResultSeq !== resultSeqAtStart) return
+          if ((hasPermit && officialImagePromptEpoch !== epoch) || pptResultSeq !== resultSeqAtStart) return
 
           // Add a system bubble saying "Starting generation..."
           // 同上：字段少了这条提示会被 Vue 的渲染错误兜底吞成空节点。
@@ -3245,8 +3530,23 @@ export default {
           })
 
        } catch (err) {
-          console.error("Failed to start PPT generation:", err)
-          uni.showToast({ title: t('chat.pptStartFailed'), icon: 'none' })
+          console.error("Failed to start PPT generation:", {
+             status: err && err.status,
+             reason: err && err.reason,
+             message: err && err.message,
+          })
+          if (hasPermit && officialImagePromptEpoch !== epoch) return
+          if (hasPermit && err && err.reason === 'cross_border_consent_required') {
+             imageConsentDialog.value = {
+                resend: () => sendPptGeneration(params, hasPermit, epoch),
+                declined: () => pushPptNote(t('chat.officialImageConsentDeclined')),
+             }
+             return
+          }
+          const title = isOfficialPermitInvalid(err)
+             ? t('chat.officialImagePermitInvalid')
+             : t('chat.pptStartFailed')
+          uni.showToast({ title, icon: 'none' })
        }
     }
 
@@ -3261,11 +3561,87 @@ export default {
     const pptRetryMemo = (turn) => turn.assistants.map(a => (a.bubble.pptRetry ? a.bubble.pptRetry.state + ':' + a.bubble.pptRetry.error : '')
        + (a.bubble.pptFile ? ':f' + a.bubble.pptFile.fileId : '')).join('|')
 
+    const officialImageRetryDialog = ref(null)
+    const officialImageRetryCancelBtn = ref(null)
+    const currentOfficialImageEpoch = () => (typeof officialImagePromptEpoch === 'number' ? officialImagePromptEpoch : 0)
+
+    // Always place initial focus on Cancel when opening so Enter/Esc can never trigger a paid action.
+    watch(officialImageRetryDialog, (val) => {
+       if (!val) return
+       nextTick(() => {
+          const r = officialImageRetryCancelBtn.value
+          const el = r && (r.$el || r)
+          if (el && typeof el.focus === 'function') el.focus()
+       })
+    })
+
+    if (typeof currentConversationId !== 'undefined' && typeof invalidateOfficialImagePrompts === 'function') {
+       watch(currentConversationId, () => {
+          // Switching conversation closes any already-open permit dialog (and invalidates its ID),
+          // without invalidating still-running turns that haven't opened a dialog yet.
+          invalidateOfficialImagePrompts({ invalidateRunning: false })
+       }, { flush: 'sync' })
+    }
+    if (typeof onBeforeUnmount === 'function' && typeof invalidateOfficialImagePrompts === 'function') {
+       onBeforeUnmount(() => {
+          invalidateOfficialImagePrompts({ invalidateAllConversations: true, blockUntaggedAfterStop: true, unmounting: true })
+       })
+    }
+
+    const cancelOfficialImageRetry = () => {
+       officialImageRetryDialog.value = null
+    }
+
+    const switchAccountFromOfficialImageRetry = () => {
+       officialImageRetryDialog.value = null
+       openAiAccountSettings('')
+    }
+
+    const confirmOfficialImageRetry = async () => {
+       const pending = officialImageRetryDialog.value
+       if (!pending) return
+       // Clear immediately so the one-time officialPermit is sent at most once (INTERFACE.md §7.4).
+       const epoch = currentOfficialImageEpoch()
+       officialImageRetryDialog.value = null
+       await sendOfficialImageRetry(pending, epoch)
+    }
+
+    const sendOfficialImageRetry = async (pending, epoch) => {
+       const { msg, retry, officialPermit } = pending
+       msg.pptRetry = { ...retry, state: 'running', error: '' }
+       try {
+          await retryMissingPptPages({ ...retry.body, officialPermit })
+          if (currentOfficialImageEpoch() !== epoch) {
+             if (msg.pptRetry.state === 'running') msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
+          if (msg.pptRetry.state === 'running') msg.pptRetry = { ...msg.pptRetry, state: 'started' }
+       } catch (err) {
+          if (currentOfficialImageEpoch() !== epoch) {
+             msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
+          if (err && err.reason === 'cross_border_consent_required') {
+             msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             imageConsentDialog.value = {
+                resend: () => sendOfficialImageRetry(pending, epoch),
+                declined: () => { msg.pptRetry = { ...msg.pptRetry, error: t('chat.officialImageConsentDeclined') } },
+             }
+             return
+          }
+          const message = isOfficialPermitInvalid(err)
+             ? t('chat.officialImagePermitInvalid')
+             : ((err && err.message) || t('chat.pptStartFailed'))
+          msg.pptRetry = { ...msg.pptRetry, state: 'idle', error: message }
+       }
+    }
+
     const retryMissingPages = async (bubble) => {
        // 模板里拿到的可能是原始对象（chatTurns 不经代理）：改它界面不会更新，取同一气泡的响应式代理
        const msg = reactive(bubble)
        const retry = msg.pptRetry
        if (!retry || retry.state === 'running') return
+       const epoch = currentOfficialImageEpoch()
        // 先说清会发生什么：另存一份新文件、原文件不动，缺的页会再出一次图
        const confirmed = await new Promise(resolve => uni.showModal({
           title: t('chat.pptRetryConfirmTitle'),
@@ -3274,12 +3650,32 @@ export default {
           success: (res) => resolve(!!(res && res.confirm)),
           fail: () => resolve(false),
        }))
-       if (!confirmed) return
+       if (!confirmed || currentOfficialImageEpoch() !== epoch) return
        msg.pptRetry = { ...retry, state: 'running', error: '' }
        try {
           await retryMissingPptPages(retry.body)
+          if (currentOfficialImageEpoch() !== epoch) {
+             if (msg.pptRetry.state === 'running') msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
           if (msg.pptRetry.state === 'running') msg.pptRetry = { ...msg.pptRetry, state: 'started' }
        } catch (err) {
+          if (currentOfficialImageEpoch() !== epoch) {
+             msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
+          const retryRequired = extractOfficialImageRetryRequired(err)
+          if (retryRequired) {
+             msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             officialImageRetryDialog.value = {
+                msg,
+                retry,
+                officialPermit: retryRequired.officialPermit,
+                provider: retryRequired.provider,
+                providerName: ownAiProviderDisplayName(retryRequired.provider, t),
+             }
+             return
+          }
           msg.pptRetry = { ...msg.pptRetry, state: 'idle', error: (err && err.message) || t('chat.pptStartFailed') }
        }
     }
@@ -3376,9 +3772,63 @@ export default {
 
     // 同意卡点了「同意并继续」：用户的意图就是「接着问刚才那句」，走重新生成同一条链路
     // （截断 + 存档 + 原样重发），只是不再弹确认框——确认刚刚已经做过了
+    // 重发开始前同意卡一直在：连点两下只走一次
+    let consentRetrying = false
     const retryAfterConsent = async (assistantIndex) => {
-      openRegenerateDialog(assistantIndex)
-      if (rollbackResend.value) await confirmRollback()
+      if (consentRetrying) return
+      consentRetrying = true
+      try {
+        openRegenerateDialog(assistantIndex)
+        if (rollbackResend.value) await confirmRollback()
+      } finally {
+        consentRetrying = false
+      }
+    }
+
+    // 被同意卡拦下、还没发出去的那条提问：{ requestId, text, stashed, canned, editorHtml, fileIds, imageKeys, files, images, fileList }。
+    // 不回填输入框，但用户没点同意就离开这段对话时，字要还给他。
+    let blockedDraft = null
+    /** 这次发的是现成的一句（示例、开场句），不是用户自己写的 */
+    let sendingCanned = false
+    /** 输入框里有没有字（「@文件」标签不算） */
+    const composerHasWords = () => {
+      if (!richInput.value) return false
+      const words = richInput.value.cloneNode(true)
+      words.querySelectorAll('[data-file-id]').forEach((el) => el.remove())
+      return !!words.textContent.trim()
+    }
+    /** 只剩在同意卡那里的、用户自己写的字；输入框里有别的字、那条已经撤下、或是现成的示例句，都给空 */
+    const blockedWords = () => (blockedDraft && !blockedDraft.canned && !composerHasWords()
+      && bubbles.value.some((b) => b.clientRequestId === blockedDraft.requestId) ? blockedDraft.text : '')
+    const giveBackBlockedWords = async (words) => {
+      blockedDraft = null
+      if (!words) return
+      await nextTick() // 空状态与有对话时是两个输入框
+      if (!composerHasWords()) applyRecall(words)
+    }
+    /** 同意之后那条提问的下落：收下了就清掉还原样留着的草稿，用户后来写的字、加的附件不动；没收下就继续留着 */
+    const settleBlockedDraft = async (held, receipt, conversationId) => {
+      if (!receiptChatSubmission(submissionTracker, { clientRequestId: held.requestId }, receipt)) {
+        held.requestId = bubbles.value.filter((b) => b.role === 'USER').at(-1)?.clientRequestId || held.requestId
+        return
+      }
+      if (blockedDraft === held) blockedDraft = null
+      if (typeof sessionStorage !== 'undefined') dropChatDraft(draftStorage, held.stashed)
+      if (currentConversationId.value !== conversationId) return
+      const unchanged = sameChatDraft(held, {
+        editorHtml: richInput.value ? richInput.value.innerHTML : '',
+        fileIds: contextFiles.value.map((file) => file.id),
+        imageKeys: pastedImages.value.map((image, index) => image.path || `image-${index}`),
+      })
+      if (!unchanged && composerHasWords()) return
+      if (unchanged) {
+        inputPrompt.value = ''
+        closeMention()
+        disarmEsc()
+        historyRecall.value = { index: -1, text: '' }
+      }
+      pastedImages.value = pastedImages.value.filter((image) => !held.images.includes(image))
+      if (unchanged) await restoreCarriedTags(held.files, { clearText: true })
     }
 
     const cancelRollback = () => {
@@ -3401,6 +3851,7 @@ export default {
       // prompt 取 content（模型当初读到的那份），displayText 取 displayContent，
       // 契约 D 的两条通道各归各位。
       const source = bubbles.value[targetIndex] || null
+      const held = resend && source && blockedDraft?.requestId === source.clientRequestId ? blockedDraft : null
       const resendPrompt = resend && source ? (source.content || '') : ''
       const resendDisplay = resend && source ? (source.displayContent || '') : ''
       // 那一轮带过的材料（dev-board#793 K14 ④）。两条路都要它：
@@ -3452,7 +3903,9 @@ export default {
         //    （空状态的欢迎输入框、有对话时的底部输入框）。回退到第一条时 bubbles 变空、
         //    两者互换，紧接着同步写 innerHTML 只会写进马上被销毁的那一个——
         //    表现是「回退了，但输入框是空的，原文没了」。
-        await nextTick()
+        //    重新生成反过来**不能等**：等了，第一条提问的重发就会经过一次空状态，
+        //    底部输入框被换掉，用户刚打的字跟着没了。
+        if (!resend) await nextTick()
         if (!resend && richInput.value && content) {
           richInput.value.innerHTML = escapeHtml(content)
           inputPrompt.value = content
@@ -3475,7 +3928,8 @@ export default {
         //    （displayContent 优先，回填输入框用），而重发要给模型的是它当初读到的那份
         //    （契约 D）。点计划审批卡产生的那类消息两者差一整篇修订稿。
         if (resend && resendPrompt) {
-          await sendMessage({
+          const conversationId = currentConversationId.value
+          const receipt = await sendMessage({
             prompt: resendPrompt,
             decisionAssistEnabled: resendDecisionAssist,
             decisionAssistOwner: resendDecisionAssistOwner,
@@ -3487,8 +3941,19 @@ export default {
             modelId: currentModelId.value,
             mode: currentModeId.value,
             skillIds: currentSkillIds(),
-            activeContext: resendActiveContext
+            activeContext: resendActiveContext,
+            askedAs: askedId(source),
+            // 被同意卡拦下的那条原样重发（粘贴的图只在 held.fileList 里），可能再被拦一次：附件记录要跟着新气泡走。
+            // 服务端明说没收，请求号就沿用，与输入框重发失败草稿同一口径
+            ...(held ? {
+              fileList: held.fileList,
+              contentHtml: source.contentHtml,
+              clientRequestId: source.sendRejected ? held.requestId : '',
+              _userImages: source.images,
+              _userContextFiles: held.files,
+            } : {})
           })
+          if (held) await settleBlockedDraft(held, receipt, conversationId)
           scrollToBottom()
         }
       } catch (err) {
@@ -3526,12 +3991,14 @@ export default {
 
     const startNewChat = () => {
       dropComponentPending()
+      const unsent = blockedWords()
       // New conversation detaches this panel from the old SSE. The server run keeps working
       // and remains visible from history; Stop is the explicit cancellation action.
       setConversationId(null)  // This now triggers resetSSE internally
       clearBubbles()           // Use composable method
       selectedSkillIds.value = [] // 手动选的技能属于这一段对话，新会话从干净状态开始
       clearAttachmentDraft()   // 附件跨轮保留只在同一段对话里成立
+      giveBackBlockedWords(unsent)
       emit('new-chat')
     }
 
@@ -3539,6 +4006,8 @@ export default {
       const taskMessage = pendingTaskMessage.value
       pendingTaskMessage.value = null
       dropComponentPending()
+      const canned = sendingCanned
+      sendingCanned = false
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
       // 兜住空态输入框等旁路（后端对镜像会话追加也会拒，这是省一次报错）
       if (props.externalReadOnly) return
@@ -3817,6 +4286,22 @@ export default {
         // although the draft was "kept": put the question back where the lawyer can see it.
         // 任务卡的指令不回填输入框：卡片自己回来报错
         if (taskMessage) return false
+        // 被同意卡拦下不是发送失败：不提示、不回填，卡片就在那条回答里；点了同意原样重发
+        if (bubbles.value.some((b) => b.originClientRequestId === attempt.clientRequestId && b.consentRequired)) {
+          const boxText = richInput.value ? (richInput.value.innerText || '').trim() : ''
+          const untouched = !!boxText && richInput.value.innerHTML === editorHtml
+          blockedDraft = {
+            requestId: attempt.clientRequestId, canned,
+            text: untouched ? boxText : (displayText || prompt),
+            stashed: canned ? '' : (boxText || displayText || prompt),
+            editorHtml, fileIds: attempt.fileIds, imageKeys: attempt.imageKeys,
+            files: contextFilesToShow, images: pastedBatch, fileList: fileListToSend,
+          }
+          keepUnsentDraftAcrossReload(blockedDraft.stashed)
+          // 第一条提问发出时输入框整块换过：附件标签照正常发送那样挂回去
+          if (!boxText) await restoreCarriedTags(contextFilesToShow, { clearText: false })
+          return
+        }
         const visibleText = richInput.value ? (richInput.value.innerText || '').trim() : ''
         const refusedText = visibleText || displayText || prompt
         if (!visibleText && refusedText) { await nextTick(); applyRecall(refusedText) }
@@ -3825,6 +4310,7 @@ export default {
         return
       }
       keepUnsentDraftAcrossReload('')
+      if (blockedDraft?.requestId === attempt.clientRequestId) blockedDraft = null
 
       chatSuggestions.received(suggestionSnapshot, attempt.clientRequestId)
 
@@ -3890,6 +4376,7 @@ export default {
     // 返回 abort 的 promise：菜单栏那条「停止当前任务」要等它真发完取消请求再去收
     // 后台任务，两个入口必须是同一条路（menuStop 复用本函数）。
     const handleAbort = () => {
+      invalidateOfficialImagePrompts({ invalidateRunning: true, blockUntaggedAfterStop: true })
       uni.showToast({ title: t('chat.abortToast'), icon: 'none' })
       return abort()
     }
@@ -4126,6 +4613,7 @@ export default {
               bubble.originClientRequestId = [...built].reverse().find(b => b.role === 'USER')?.clientRequestId || null
               bubble.timestamp = formatTime(msg.createdAt)
               bubble.amountNote = msg.amountNote || ''
+              bubble.answeredModel = msg.answeredModel || ''
               const recoveredTodos = recoverPlanTodos(bubble.processes)
               if (recoveredTodos !== null) {
                   bubble.planTodos = recoveredTodos
@@ -4211,11 +4699,13 @@ export default {
        dropComponentPending()
        const page = Array.isArray(loaded) ? { messages: loaded, hasMore: false, nextBefore: null } : (loaded || {})
        const loadedMsgs = page.messages || []
+       const unsent = blockedWords()
        console.log('[ChatInterface] Loading history...', loadedMsgs.length)
        setConversationId(conversationId)  // This triggers resetSSE internally
        clearBubbles()  // Clear existing using composable method
        selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
        clearAttachmentDraft()      // 同理：上一段对话挂着的材料不该跟进这一段
+       giveBackBlockedWords(unsent)
        historyHasMore.value = !!page.hasMore
        historyBefore.value = page.nextBefore ?? null
        historyLoadingOlder.value = false
@@ -4474,11 +4964,18 @@ export default {
       }
     }
 
+    const { ask: keepAsk, finished: keepFinished, save: saveKeep, skip: skipKeep, undo: undoKeep } = useKeepAsk({
+      conversationId: currentConversationId, projectId: () => props.projectId, streaming: isStreaming, hold: addWithoutMoving, input: richInput,
+    })
+    const viewKept = (saved) => { memoryToOpen.value = saved; emit('open-settings', { nav: 'memory' }) }
+    let suggestAfterTurn = null
+    // 一轮最多问一件事：要问「以后都这样」时，不再给下一句建议
+    onTurnFinished((end) => (end?.keepAsk ? keepFinished() : suggestAfterTurn?.()))
     const chatSuggestions = useChatSuggestions({
       conversationId: currentConversationId, modelId: currentModelId,
       projectId: () => props.projectId, activeFileId: () => props.activeTab?.id,
       input: richInput, inputPrompt, streaming: isStreaming, readOnly: () => props.externalReadOnly,
-      identity: decisionAssistIdentity, onFinished: onTurnFinished,
+      identity: decisionAssistIdentity, onFinished: (run) => { suggestAfterTurn = run },
       runId: () => tokenUsage.value && tokenUsage.value.runId,
     })
     const suggestionEnabled = chatSuggestions.enabled
@@ -4743,7 +5240,7 @@ export default {
     }
     onBeforeUnmount(() => {
       if (!props.carryDraftOnLeave || typeof sessionStorage === 'undefined') return
-      stashChatDraft(draftStorage, richInput.value ? richInput.value.innerText : '')
+      stashChatDraft(draftStorage, blockedWords() || (richInput.value ? richInput.value.innerText : ''))
     })
     onMounted(() => {
       if (typeof sessionStorage === 'undefined' || props.assistantMode) return
@@ -5537,7 +6034,7 @@ export default {
       if (!prompt) return
       inputPrompt.value = prompt
       if (richInput.value) richInput.value.textContent = prompt
-      nextTick(() => handleSubmit())
+      nextTick(() => { sendingCanned = true; handleSubmit() })
     }
 
     // 外部面板（如股东大会核查）注入预设 prompt：强制 AGENT 模式发送
@@ -5624,10 +6121,9 @@ export default {
       aiRunning: !!isStreaming.value || runningTasks.value.length > 0,
       aiMode: currentModeId.value,
     })
-
-    // 菜单栏的「停止当前任务」置灰与「模式」勾选跟着这两个信号走。
+    // 菜单栏的「停止当前任务」置灰与「模式」勾选跟着这些信号走；最后一问换了也报，欢迎页示例靠它知道那一问被回退了。
     // 不轮询：变了才广播一次，宿主收到后重推菜单状态。
-    watch([isStreaming, currentModeId, runningTasks], () => emit('menu-state'))
+    watch([isStreaming, currentModeId, runningTasks, () => lastAsked(bubbles.value)?.id], () => emit('menu-state'))
 
     // ---- 计划审阅（dev-board#1022）----
     // 编辑器回传的审阅态，按 fileId 索引，传给 RootBubble → ArtifactCard 显示「修订中 · …」。
@@ -5726,6 +6222,11 @@ export default {
         const connected = await reattachSSE(conversationId)
         if (!connected || !stillCurrent()) return false
         const result = await resumeAgentRestart({ conversationId, projectId, activeFileId })
+        if (result.reason === 'ai_blocked') {
+          // 接不下去了：检查点已作废，说清楚后按处理完算，不留「可重试」的任务
+          uni.showModal({ title: t('fileTree.aiAccessBlock'), content: t('chat.restartAiBlocked'), showCancel: false, confirmText: t('chat.gotIt') })
+          return true
+        }
         return result.resumed === true
       } finally { restartResuming = false }
     }
@@ -5758,19 +6259,34 @@ export default {
     if (props.assistantMode) currentModeId.value = ALL_MODES[0].id
     // 助理页：把一句话填进输入框（交办示例、切走再回来的草稿），以及取回还没发的字
     const fillComposer = (text) => applyRecall(String(text || ''))
+    // 只清空，不抢光标：用户可能正在文档里打字
+    const clearComposer = () => {
+      if (!richInput.value) return
+      richInput.value.textContent = ''
+      inputPrompt.value = ''
+      syncContextFilesWithInlineTags()
+    }
     const composerText = () => (richInput.value ? String(richInput.value.innerText || '').trim() : '')
+    // 用户自己写的字：不含「@文件」标签
+    const typedText = () => [...(richInput.value?.querySelectorAll('.context-tag-inline') || [])]
+      .reduce((text, tag) => text.replace(String(tag.innerText || ''), ''), composerText()).trim()
     // 点开场句：输入框空着才发，已经写了字就不动它，只把光标放回去
     const sendOpener = (text) => (composerText() ? focusComposer() : sendQuickPrompt(text))
 
     // Expose methods for parent ref access
     expose({
-      fillComposer, composerText,
+      fillComposer, clearComposer, composerText, typedText,
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
       startNewChat, menuSetMode, menuStop, menuState,
+      // 某一问的下落（欢迎页示例据此给出下一步）
+      lastAsked: () => lastAsked(bubbles.value),
+      turnState: (id) => turnState(bubbles.value, id),
       uploadLocalFilesAndAddContext,
       handleReviewSubmit, handleReviewState,
       focusComposer,
+      // 还没发出去的字：输入框里的，或停在同意卡那里的
+      unsentText: () => blockedWords() || (richInput.value ? String(richInput.value.innerText || '').trim() : ''),
       addContextNotice: (notice, conversationId) => {
         if (!conversationId || conversationId === currentConversationId.value) addContextNotice(notice)
       },
@@ -5782,7 +6298,7 @@ export default {
        continueAnswer,
       turnCost,
       showTurnUsage,
-       ocrRouteState, chooseOcrRoute, cancelOcrRoute,
+       ocrPrice, cardPrice, ocrRouteState, chooseOcrRoute, cancelOcrRoute,
        ocrConsentState, chooseOcrConsentChoice, dismissOcrConsent,
        bubbles,
        currentConversationId,
@@ -5798,7 +6314,7 @@ export default {
        inputPrompt,
        richInput,
        decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable,
-       chatSuggestions, suggestionEnabled, visibleSuggestion,
+       chatSuggestions, suggestionEnabled, visibleSuggestion, keepAsk, saveKeep, skipKeep, undoKeep, viewKept,
        followUpMode,
        toggleFollowUpMode,
        pendingInbox,
@@ -5828,6 +6344,7 @@ export default {
        dismissActiveSelection,
        visionNotice,
        contextNoticeText,
+       redactedCopyOf,
        isUploadingPasted,
        handleSubmit,
        handleAbort,
@@ -5891,10 +6408,12 @@ export default {
        currentModelVision,
        // 「⋯」菜单与第一屏常用任务（dev-board#2460）
        showMoreMenu,
+       moreMenuModelOpen,
        moreBtn,
        closeMoreMenuByKey,
        contractReviewWorkflow,
        toggleMoreMenu,
+       openModelPicker,
        setModeById,
        modelsUnavailable,
        signInForModels,
@@ -6040,6 +6559,7 @@ export default {
              if (targetQuestion) {
                 targetQuestion.answer = { selected: option.selected || [], other: option.other || '' }
              }
+             const shouldOpenAiSettings = isSwitchAccountChoice(option, targetQuestion, t)
              await sendMessage({
                 prompt: formatted.prompt,
                 displayText: formatted.displayText,
@@ -6057,6 +6577,10 @@ export default {
                 skillIds: currentSkillIds()
              })
              scrollToBottom()
+             // INTERFACE.md §7.3: option #2 ("Switch account") opens Settings › AI without calling PUT active.
+             if (shouldOpenAiSettings) {
+                openAiAccountSettings('')
+             }
              return
           }
           const text = typeof option === 'string' ? option.trim() : ''
@@ -6112,6 +6636,14 @@ export default {
        cancelPptConfig,
        confirmPptGeneration,
        retryMissingPages,
+       officialImageRetryDialog,
+       officialImageRetryCancelBtn,
+       confirmOfficialImageRetry,
+       switchAccountFromOfficialImageRetry,
+       cancelOfficialImageRetry,
+       imageConsentDialog,
+       acceptImageConsent,
+       declineImageConsent,
        pptRetryMemo,
        // File Changes Status
        fileChanges,
@@ -6480,7 +7012,7 @@ export default {
 }
 
 .user-bubble {
-  background: var(--awd-accent-soft); /* AI WorkDeck品牌色 Lightest */
+  background: var(--awd-accent-soft); /* 品牌色 Lightest */
   padding: 8px 12px;
   border-radius: var(--awd-radius-md) var(--awd-radius-md) 0 var(--awd-radius-md);
   max-width: 80%;
@@ -7107,7 +7639,7 @@ export default {
 }
 
 /* =============================================
-   AI WorkDeck Style - Input Image Preview
+   Input Image Preview
    ============================================= */
 .input-images-preview {
   display: flex;
@@ -7230,6 +7762,11 @@ export default {
   color: var(--awd-text-3);
   text-align: left;
 }
+.context-notice-action {
+  margin-inline-start: 4px;
+  color: var(--awd-accent-text);
+  cursor: pointer;
+}
 
 .preview-image-item {
   position: relative;
@@ -7269,7 +7806,7 @@ export default {
 }
 
  /* =============================================
-    AI WorkDeck Style - Inline Context Tags (Input Box)
+    Inline Context Tags (Input Box)
     Transparent background + border style
     ============================================= */
  :deep(.context-tag-inline) {
@@ -7368,7 +7905,7 @@ export default {
  }
 
  /* =============================================
-    AI WorkDeck Style - Inline Context Tags (User Bubble)
+    Inline Context Tags (User Bubble)
     Lighter/transparent background for visibility
     ============================================= */
 .user-bubble .context-tag-inline {
@@ -7895,7 +8432,7 @@ export default {
 
 
 /* =============================================
-   AI WorkDeck Style - Upload Dialog Styles
+   Upload Dialog Styles
    ============================================= */
 .awd-dialog-mask {
   position: fixed;
@@ -8980,6 +9517,84 @@ export default {
 
 .cg-btn.primary:hover {
     background: var(--awd-accent-hover);
+}
+
+.official-image-retry-dialog {
+    width: min(440px, calc(100vw - 32px));
+}
+
+.official-image-retry-body {
+    display: block;
+    font-size: var(--awd-font-size-body);
+    line-height: 1.55;
+    color: var(--awd-text);
+    margin-bottom: 14px;
+}
+
+.official-image-retry-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.official-image-opt {
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    margin: 0;
+    padding: 10px 12px;
+    text-align: left;
+    border: 1px solid var(--awd-border);
+    border-radius: var(--awd-radius-md);
+    background: var(--awd-surface);
+    color: var(--awd-text);
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.official-image-opt::after {
+    border: 0;
+}
+
+.official-image-opt:hover {
+    border-color: var(--awd-accent);
+    background: var(--awd-accent-wash);
+}
+
+.official-image-opt:focus-visible,
+.official-image-cancel-btn:focus,
+.official-image-cancel-btn:focus-visible {
+    outline: var(--awd-focus-width, 2px) solid var(--awd-accent);
+    outline-offset: var(--awd-focus-offset, 2px);
+}
+
+.official-image-opt-label {
+    font-size: var(--awd-font-size-body);
+    font-weight: 500;
+    color: var(--awd-text);
+    line-height: 1.4;
+}
+
+.official-image-opt-desc {
+    font-size: var(--awd-panel-fs-meta);
+    color: var(--awd-text-2);
+    line-height: 1.45;
+}
+
+.official-image-cancel-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    font: inherit;
+    margin: 0;
+}
+
+.official-image-cancel-btn::after {
+    border: 0;
 }
 
 </style>

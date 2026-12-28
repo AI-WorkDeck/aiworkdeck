@@ -137,7 +137,7 @@ class AgentOrchestratorFileChangeTargetTest {
         when(parser.containsToolCall(any())).thenReturn(false);
 
         todoListService = mock(TodoListService.class);
-        projectFileService = mock(ProjectFileService.class);
+        projectFileService = UnmarkedFile.in(1L, 42L, "重大合同清单.xlsx");
         AiContextProperties contextProperties = new AiContextProperties();
         runState = new AgentRunStateService(
                 mock(com.checkba.repository.AgentRunRecordRepository.class),

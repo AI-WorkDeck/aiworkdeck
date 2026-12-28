@@ -37,6 +37,7 @@ class MemoryDocumentServiceTest {
     @Autowired private ProjectRepository projects;
     @Autowired private MemoryEntryRepository legacyEntries;
     @Autowired private MemoryDocumentRepository documents;
+    @Autowired private com.checkba.repository.ProjectMemoryRepository projectMemories;
     @MockBean private ProjectMemberService projectMembers;
     @MockBean private MemoryOrganizationGateway organizations;
     @MockBean private com.checkba.service.mobile.CloudStorageQuotaService cloudQuota;
@@ -53,6 +54,28 @@ class MemoryDocumentServiceTest {
         when(cloudQuota.isEnabled()).thenReturn(true);
         when(cloudQuota.postpaidEnabled()).thenReturn(true);when(cloudQuota.postpaidFor(anyLong())).thenReturn(true);
         when(cloudQuota.canRead(anyLong())).thenReturn(true);
+    }
+
+    /** dev-board#2801: the record behind every turn is visible to the lawyer and can be cleared by a writer only. */
+    @Test
+    void theProjectFactCardIsShownAndCleared() {
+        Project project = project(81L, "青禾项目");
+        projectMemories.saveAndFlush(com.checkba.model.entity.ProjectMemory.builder().projectId(project.getId())
+                .targetCompany("青禾示例有限公司").build());
+        when(projectMembers.hasReadPermission(project.getId(), 82L)).thenReturn(true);
+        String id = space(service.listSpaces(82L, project.getId()), "project").id();
+
+        assertTrue(service.projectFacts(82L, id).contains("青禾示例有限公司"));
+        assertThrows(MemoryDocumentException.class, () -> service.clearProjectFacts(82L, id), "readers cannot clear");
+        assertThrows(MemoryDocumentException.class, () -> service.projectFacts(83L, id));
+
+        when(projectMembers.hasWritePermission(project.getId(), 82L)).thenReturn(true);
+        service.clearProjectFacts(82L, id);
+        assertEquals("", service.projectFacts(82L, id));
+        assertTrue(projectMemories.findByProjectId(project.getId()).isEmpty());
+
+        when(projectMembers.isClient(project.getId(), 82L)).thenReturn(true);
+        assertThrows(MemoryDocumentException.class, () -> service.projectFacts(82L, id));
     }
 
     @Test

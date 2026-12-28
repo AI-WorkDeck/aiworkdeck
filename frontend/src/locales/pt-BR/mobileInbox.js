@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Itens aceitos não podem ser alterados.",
   "offline": {
     "offlineTitle": "O aplicativo desktop está offline",
-    "offlineBody": "As instruções contínuas rodam no AI WorkDeck desktop. Abra no computador e verifique novamente aqui.",
+    "offlineBody": "As instruções contínuas rodam no [[brand]] desktop. Abra no computador e verifique novamente aqui.",
     "noDesktopTitle": "Nenhum desktop conectado",
-    "noDesktopBody": "Entre com esta conta no AI WorkDeck desktop e configure uma instrução contínua.",
+    "noDesktopBody": "Entre com esta conta no [[brand]] desktop e configure uma instrução contínua.",
     "timeoutTitle": "Não foi possível contatar o desktop",
     "timeoutBody": "O aplicativo desktop não respondeu a tempo. Verifique a conexão e tente novamente.",
     "lastSeen": "Última vez online: {time}"

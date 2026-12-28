@@ -27,7 +27,7 @@ export default {
     "slow": "Vẫn đang khởi động (lần mở đầu tiên sau khi cập nhật có thể lâu hơn)",
     "details": "Chi tiết",
     "hideDetails": "Ẩn chi tiết",
-    "detailsBody": "AI WorkDeck chạy một dịch vụ cục bộ trên máy tính này. Dịch vụ thường khởi động trong vài giây; sau khi cập nhật có thể mất đến một phút. Nếu sau 90 giây vẫn chưa khởi động, bạn sẽ được đề nghị thử lại.",
+    "detailsBody": "[[brand]] chạy một dịch vụ cục bộ trên máy tính này. Dịch vụ thường khởi động trong vài giây; sau khi cập nhật có thể mất đến một phút. Nếu sau 90 giây vẫn chưa khởi động, bạn sẽ được đề nghị thử lại.",
   },
   "backendHealth": {
     "externalUnavailable": "Dịch vụ cục bộ hiện có không khả dụng; hãy kiểm tra ứng dụng đã khởi chạy nó",
@@ -152,15 +152,15 @@ export default {
   "appearanceSystem": "Theo hệ thống",
   "skinSectionTitle": "Giao diện chủ đề",
   "skinDefaultName": "Oriental Serenity (Mặc định)",
-  "walletChipTitle": "Số dư tín dụng và cấp thành viên; nhấp để mở cài đặt tài khoản",
+  "walletChipTitle": "Số dư tài khoản và cấp thành viên; nhấp để mở cài đặt tài khoản",
   "walletMenuLabel": "Tài khoản và số dư",
   "trialInfo": "Giới thiệu về bản dùng thử",
   "trialCountdown": "Dùng thử — còn {n} ngày",
   "reverifyCountdown": "Cần xác minh — còn {n} ngày",
   "graceLegacyTitle": "Bản dùng thử của bạn sắp kết thúc",
-  "graceLegacyBody": "Mã dùng thử sẽ ngừng hoạt động sau {n} ngày nữa. Hãy tạo tài khoản và đăng nhập để tiếp tục - mọi dự án và tệp vẫn nằm trên máy tính này và không bị ảnh hưởng. Liên hệ hi@aiworkdeck.com nếu bạn cần hỗ trợ.",
+  "graceLegacyBody": "Mã dùng thử sẽ ngừng hoạt động sau {n} ngày nữa. Hãy tạo tài khoản và đăng nhập để tiếp tục - mọi dự án và tệp vẫn nằm trên máy tính này và không bị ảnh hưởng. Liên hệ [[support.main]] nếu bạn cần hỗ trợ.",
   "graceReverifyTitle": "Cần xác minh trực tuyến",
-  "graceReverifyBody": "Tài khoản này đã lâu không được xác minh trực tuyến; còn {n} ngày nữa. Chỉ cần mở ứng dụng khi có kết nối mạng là hoàn tất tự động - bạn không cần làm gì cả. Nếu máy tính này không có kết nối internet, hãy liên hệ hi@aiworkdeck.com để nhận giấy phép ngoại tuyến.",
+  "graceReverifyBody": "Tài khoản này đã lâu không được xác minh trực tuyến; còn {n} ngày nữa. Chỉ cần mở ứng dụng khi có kết nối mạng là hoàn tất tự động - bạn không cần làm gì cả. Nếu máy tính này không có kết nối internet, hãy liên hệ [[support.main]] để nhận giấy phép ngoại tuyến.",
   "openAccountPanel": "Mở cài đặt tài khoản",
   "trialBadge": "Dùng thử",
   "expandSidebar": "Mở rộng thanh bên",
@@ -304,7 +304,7 @@ export default {
   "adoptPendingText": "Tệp đang chờ bạn quyết định",
   "adoptPendingCount": "{count} tệp đang chờ bạn quyết định",
   "goHandle": "Xử lý",
-  "trialInfoBody": "Bạn đang dùng bản dùng thử và tất cả tính năng đều khả dụng đầy đủ. Nâng cấp lên bản đầy đủ để kết nối tài khoản AI WorkDeck, đồng bộ nội dung đã mua và sử dụng kênh AI WorkDeck Cloud.",
+  "trialInfoBody": "Bạn đang dùng bản dùng thử và tất cả tính năng đều khả dụng đầy đủ. Nâng cấp lên bản đầy đủ để kết nối tài khoản [[brand]], đồng bộ nội dung đã mua và sử dụng kênh [[brand]] Cloud.",
   "gotIt": "Đã hiểu",
   "learnFullVersion": "Tìm hiểu về Bản đầy đủ",
   "recordingActive": "Đang ghi nhật ký hoạt động",
@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Mẫu",
+    sampleNotice: "Các đề xuất sửa đổi, liên kết căn cứ và bản thảo nhánh trong dự án minh họa này là dữ liệu mẫu dựng sẵn, không phải do AI tạo trực tiếp.",
+    editorDegradedTitle: "Không cài được trình soạn thảo. Hiện chỉ có thể xem trước.",
+    editorDegradedBody: "Bản minh họa vẫn khởi chạy ở chế độ xem trước chỉ đọc; tệp trình soạn thảo chưa qua xác minh sẽ không bao giờ được tải.",
+  },
 }

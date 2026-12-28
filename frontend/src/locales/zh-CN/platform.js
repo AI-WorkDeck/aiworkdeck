@@ -35,9 +35,9 @@ export default {
   // 反复重试一件永远不会成功的事，而他真正能做的是改用自己的 Key。
   tierDisabled: '未开放',
   tierDisabledNote: '这项服务我们还没有开放，不是出错了。开放后会在这里直接可用。',
-  holdNotice: '有 {credits} Credits 正被一项进行中的转写任务占用，完成后按实际用量结算。',
-  tierPlatformNote: '由 AI WorkDeck 统一采购，按用量折算 Credits 从账户余额扣，你不用自己去开账号。',
-  tierLocalNote: '在本机运行，数据不出本机，不消耗 Credits。',
+  holdNotice: '有 {amount} 正被一项进行中的转写任务占用，完成后按实际用量结算。',
+  tierPlatformNote: '由 [[brand]] 统一采购，按用量从账户余额扣，你不用自己去开账号。',
+  tierLocalNote: '在本机运行，数据不出本机，不扣费。',
 
   // ---- 三种全局状态 ----
   notConnectedTitle: '尚未连接账户',
@@ -54,8 +54,7 @@ export default {
   // 面板告诉他本月花了 0，他的下一步是来问账是不是没记上。
   usageMonthLabel: '本月消耗',
   usageUnknown: '—',
-  usageCredits: '{credits} Credits',
-  usageTotal: '本月合计 {credits} Credits（{month}）',
+  usageTotal: '本月合计 {amount}（{month}）',
   usageUnavailable: '本月消耗暂时读不到，不代表没有消耗。',
 
   // ---- 花费闸门 ----
@@ -64,16 +63,15 @@ export default {
   // 刻意不做「每次调用前弹确认」——与「零配置、少打扰」的产品目标冲突。
   budgetLowBalanceLabel: '余额低于此值时提醒',
   budgetLowBalanceNote: '余额掉到这个数以下时在这块面板上提醒，免得转写跑到一半才发现不够。',
-  budgetUnit: 'Credits',
   budgetSave: '保存阈值',
   budgetSaved: '已保存',
   budgetSaveFailed: '保存失败，稍后重试',
   budgetInvalid: '金额取值不合法，填 0 表示不启用',
-  lowBalanceNotice: '账户余额 {credits} Credits，已低于你设定的 {threshold} Credits。',
+  lowBalanceNotice: '账户余额 {amount}，已低于你设定的 {threshold}。',
 
   // ---- AI 那条单列说明 ----
   aiRowName: 'AI 对话与写作',
-  aiRowDesc: 'AI 不走平台服务这条通路：模型请求由本机直接发往所选供应商，不经过 AI WorkDeck 的服务器。供应商、模型与账户余额在“AI 功能设置”里配。',
+  aiRowDesc: 'AI 不走平台服务这条通路：模型请求由本机直接发往所选供应商，不经过 [[brand]] 的服务器。供应商、模型与账户余额在“AI 功能设置”里配。',
   goAiSettings: '前往 AI 功能设置',
 
   // ---- 本地档在这台机器上还没就绪 ----

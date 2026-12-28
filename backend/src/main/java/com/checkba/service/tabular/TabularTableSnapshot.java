@@ -224,6 +224,31 @@ public record TabularTableSnapshot(
         }
     }
 
+    /** Ids of the rows that rest on one of these files, alone or as part of a group. */
+    public Set<Long> rowsFrom(Set<Long> fileIds) {
+        return rows.stream().filter(r -> fileIds.contains(r.fileId())
+                        || r.groupFileIds() != null && r.groupFileIds().stream().anyMatch(fileIds::contains))
+                .map(RowEntry::fileId).collect(java.util.stream.Collectors.toSet());
+    }
+
+    /** The table without these rows, for a model: their cells hold extracts of files it may not read (dev-board#2801). */
+    public TabularTableSnapshot withoutRows(Set<Long> rowIds) {
+        if (rowIds.isEmpty()) return this;
+        java.util.function.Predicate<String> kept = key -> rowIds.stream().noneMatch(id -> key.startsWith(id + ":"));
+        Map<String, EffectiveCell> cells = new LinkedHashMap<>(cellsByKey);
+        cells.keySet().removeIf(kept.negate());
+        Map<String, Map<String, Object>> rv = new LinkedHashMap<>(rawRvByKey);
+        rv.keySet().removeIf(kept.negate());
+        CoverageAudit c = coverage;
+        CoverageAudit named = c == null ? null : new CoverageAudit(c.totalActiveFiles(), c.readableFiles(), c.partialFiles(),
+                c.unreadableFilesCount(), c.failedFiles(), c.queuedFiles(), c.missingFiles(), c.totalCells(),
+                c.confirmedCells(), c.editedCells(), c.needsCheckCells(), c.redFlagCells(), c.amberFlagCells(),
+                c.greenFlagCells(), c.redFlagFiles(), c.amberFlagFiles(),
+                c.unreadableAndPendingFiles().stream().filter(f -> !rowIds.contains(f.fileId())).toList());
+        return new TabularTableSnapshot(pluginId, projectId, tableId, tableName, docVersion, updatedAt, columns,
+                rows.stream().filter(r -> !rowIds.contains(r.fileId())).toList(), cells, rv, entryVersions, named);
+    }
+
     public List<RowEntry> activeRows() {
         return rows.stream().filter(r -> !r.off()).toList();
     }

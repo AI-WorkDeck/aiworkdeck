@@ -108,7 +108,7 @@ export default {
       this.projects = []
       try {
         let conns = await this.fetchConnections()
-        // 一条连接都没有、但本站有官方案件库：用本机的 AI WorkDeck 账户当场连上再列。
+        // 一条连接都没有、但本站有官方案件库：用本机的 产品账户当场连上再列。
         // 这个弹窗的全部用途就是「取一份案卷」，先弹一个「去连一个」再让人回来点第二次
         // 是白走一趟——连的还是他自己的账号，不是什么新授权。
         if (!conns.length && await this.officialAvailable()) {

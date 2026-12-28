@@ -55,7 +55,7 @@ export default {
   "importMaterials": "작업 조서를 탐색기로 가져오기",
   "draftReport": "실사 보고서 초안 작성",
   "draftHint": "초안은 변호사에게만 표시됩니다. 게시된 요구사항은 고정되므로 수정하려면 체크리스트를 복사하세요.",
-  "aiReviewEnabled": "AI 검증 활성화(게시 변호사의 AI 크레딧을 사용하며 고객 동의 후 처리)",
+  "aiReviewEnabled": "AI 검증 활성화(비용은 게시 변호사의 계정에서 지불하며 고객 동의 후 처리)",
   "searchItems": "항목 또는 요구사항 검색",
   "untitledItem": "제목 없는 항목",
   "noMatchingItems": "필터 조건에 맞는 항목이 없습니다.",
@@ -150,7 +150,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "이 초대 코드는 AI WorkDeck 계정용입니다. 여기에서는 프로젝트 채팅으로 변호사와 대화할 수 있습니다.",
+      "chatInviteCode": "이 초대 코드는 [[brand]] 계정용입니다. 여기에서는 프로젝트 채팅으로 변호사와 대화할 수 있습니다.",
       "openChat": "프로젝트 채팅 열기",
       "joinFirst": "먼저 변호사가 보낸 액세스 코드로 프로젝트에 들어간 다음 프로젝트 채팅을 이용하세요.",
       "title": "프로젝트 채팅",
@@ -182,7 +182,7 @@ export default {
     "joining": "참여 중…",
     "caseLibrary": "사건 라이브러리",
     "officialCaseLibrary": "공식 사건 라이브러리",
-    "personalWorkspaceHint": "참여한 프로젝트는 이 탭에 유지되며 AI WorkDeck의 다른 기능도 계속 사용할 수 있습니다.",
+    "personalWorkspaceHint": "참여한 프로젝트는 이 탭에 유지되며 [[brand]]의 다른 기능도 계속 사용할 수 있습니다.",
     "stepConnectTitle": "1. 접근 코드로 연결",
     "stepConnectDesc": "변호사의 접근 코드를 사용하여 기본 계정이나 로컬 파일을 변경하지 않고 초대받은 프로젝트에 연결합니다.",
     "stepConnectDescPortal": "변호사가 보낸 접근 코드를 입력하면 준비할 자료 목록을 볼 수 있습니다.",
@@ -242,7 +242,7 @@ export default {
     "sourceCode": "오픈소스 코드",
     "fallbackProject": "초대받은 프로젝트 {id}",
     "fallbackFile": "파일",
-    "notificationTitle": "AI WorkDeck · 실사 협업",
+    "notificationTitle": "[[brand]] · 실사 협업",
     "reasonSeparator": ": ",
     "status": {
       "category": "자료 분류",

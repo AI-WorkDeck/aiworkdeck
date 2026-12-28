@@ -369,6 +369,16 @@
       <button class="restart-recovery-action" :aria-expanded="shellSlowDetails ? 'true' : 'false'" @click="shellSlowDetails = !shellSlowDetails">{{ $t(shellSlowDetails ? 'workbench.shellStart.hideDetails' : 'workbench.shellStart.details') }}</button>
       <text v-if="shellSlowDetails" class="shell-slow-start-detail">{{ $t('workbench.shellStart.detailsBody') }}</text>
     </view>
+    <!-- dev-board#1940: quickstart 编辑器获取/校验/构建失败时降级为只读预览，绝不加载未校验引擎 -->
+    <view v-if="quickstartEditorDegraded" class="restart-recovery quickstart-editor-degraded" role="status" aria-live="polite" data-testid="quickstart-editor-degraded">
+      <text class="quickstart-degraded-title">{{ $t('workbench.quickstart.editorDegradedTitle') }}</text>
+      <text>{{ $t('workbench.quickstart.editorDegradedBody') }}</text>
+    </view>
+    <!-- dev-board#1940: 演示项目内预置的修订建议、依据链接与分叉草稿均为示例，明确标注以免误认现场由 AI 生成 -->
+    <view v-if="quickstartSampleProject" class="restart-recovery quickstart-sample-notice" role="note" data-testid="quickstart-sample-notice">
+      <text class="quickstart-sample-badge">{{ $t('workbench.quickstart.sampleBadge') }}</text>
+      <text>{{ $t('workbench.quickstart.sampleNotice') }}</text>
+    </view>
     <!-- 主体布局 -->
     <view class="main-layout" :class="{ 'is-compact': isCompactLayout }">
       <!-- Cursor 风格：最左常驻栏（Activity Bar） -->
@@ -600,7 +610,7 @@
         @cancel="handleFilePickerCancel"
       />
 
-      <!-- Invite Modal (Refactored to AI WorkDeck) -->
+      <!-- Invite Modal -->
       <!-- Invite Member Dialog -->
       <InviteMemberDialog
         v-model:visible="showInviteModal"
@@ -1002,7 +1012,6 @@
             v-if="hasNamedProject"
             :visible="showStagingArea"
             :files="stagingFiles"
-            :usage="stagingUsage"
             @drop="onStagingDrop"
             @drop-files="onStagingDropFiles"
             @clear="handleStagingClear"
@@ -1532,6 +1541,9 @@
                       @open-client-workspace="openDdClientTab"
                       @update:show-on-startup="setShowWelcomeOnStartup"
                       @start-chat="handleWelcomeStartChat"
+                      :first-task-busy="firstTaskBusy"
+                      :first-tasks-here="firstTasksHere"
+                      @start-first-task="startFirstTask"
                       @quick-create-doc="handleWelcomeQuickCreateDoc"
                       :can-start-recording="permissionUserLoaded && !isClientView && (!hasProject || canWriteProject)"
                       @start-recording="onWelcomeStartRecording"
@@ -1841,6 +1853,9 @@
                       @open-client-workspace="openDdClientTab"
                       @update:show-on-startup="setShowWelcomeOnStartup"
                       @start-chat="handleWelcomeStartChat"
+                      :first-task-busy="firstTaskBusy"
+                      :first-tasks-here="firstTasksHere"
+                      @start-first-task="startFirstTask"
                       @quick-create-doc="handleWelcomeQuickCreateDoc"
                       :can-start-recording="permissionUserLoaded && !isClientView && (!hasProject || canWriteProject)"
                       @start-recording="onWelcomeStartRecording"
@@ -2031,6 +2046,15 @@
               </view>
             </view>
 
+            <view v-if="firstTask && (firstTask.done || firstTask.failed) && rightPaneKey === 'ai' && !showAssignmentsDrawer" class="first-task-next" role="status">
+              <component v-if="firstTask.done" :is="'button'" type="button" class="first-task-next-go" @click="startOwnTask">{{ $t(firstTask.kind === 'law' ? 'welcome.firstNextQuestion' : 'welcome.firstNextFile') }}</component>
+              <text v-else class="first-task-next-title">{{ $t('welcome.firstTitle') }}</text>
+              <component :is="'button'" type="button" class="first-task-next-close" :title="$t('welcome.firstClose')" :aria-label="$t('welcome.firstClose')" @click="endFirstTask">×</component>
+              <view v-if="firstTask.left.length" class="first-task-next-more">
+                <component :is="'button'" v-for="kind in firstTask.left" :key="kind" type="button" class="first-task-next-other" :data-first-task="kind" :disabled="firstTaskBusy" @click="startFirstTask(kind)">{{ $t(firstTaskLabels[kind]) }}</component>
+              </view>
+            </view>
+
             <!-- ChatInterface Integration -->
             <!-- Note: We leverage ChatInterface for the entire panel content. -->
             <!-- Resize handle is still here in the outer container scope -->
@@ -2075,7 +2099,7 @@
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
                 @refresh-history="fetchChatHistory"
-                @menu-state="pushMenuState"
+                @menu-state="pushMenuState(); noteFirstTaskProgress()"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
                 @files-imported="onChatFilesImported"
@@ -2673,7 +2697,7 @@
       <view class="status-sep"></view>
       <view class="status-item status-brand">
         <view class="status-dot mint"></view>
-        <text>AI WorkDeck</text>
+        <text>{{ $t('common.productName') }}</text>
       </view>
     </view>
     <ScratchTransferDialog v-if="showScratchTransfer && isScratchWorkspace" :key="projectId" :source-project-id="projectId" :before-copy="prepareScratchCopy" :files="chatWorkspaceFiles.filter(f => !f.isDirectory)" :conversations="chatHistoryList" @close="showScratchTransfer = false" @copied="handleScratchCopied" />
@@ -2715,6 +2739,7 @@ import { addPluginImFileToAi } from '@/utils/pluginImAi.js'
 import { saveSensitiveInput } from './sensitiveWorkflow.js'
 import LibreOfficeEditor from '@/components/LibreOfficeEditor.vue'
 import { host, isDesktopHost } from '@/services/host.js'
+import { isQuickstartEditorDegraded, isQuickstartSampleProject } from '@/utils/quickstartNotice.js'
 import { AI_CHANGES_WITHDRAWN, createWithdrawalReporter } from '@/utils/aiChangesWithdrawn.js'
 import { withdrawChatSuggestions } from '@/services/api.js'
 import BrowserPane from '@/components/BrowserPane.vue'
@@ -2823,7 +2848,7 @@ import {
   getAccountStatus,
   getCrossBorderConsent,
   getLicenseStatus, // 试用版/正式版标识（含 accountConnected 组合口径）
-  getAccountBalance, // Credits 余额 chip（dev-board#187，后端带 TTL 缓存的轻端点）
+  getAccountBalance, // 账户余额 chip（dev-board#187，后端带 TTL 缓存的轻端点）
   getCloudAccountGeneration,
   getCloudStatus, // 协作 chip：这份案卷有没有放进团队案件库、状态如何
   checkCloud, // 协作 chip 的联网刷新（cloudStatus 是不联网的本地快照）
@@ -2832,6 +2857,7 @@ import {
   getCurrentUser as getCurrentUserApi, // 顶栏头像：补一次真实接口，本地缓存只是首屏兜底
   registerMeetingFromFile, // 右键转写：音频文件注册进会议录音面板（dev-board#227）
   getDocInsight, // 「依据」实体索引预取：窗格关着也要能 Cmd 点正文（dev-board#541）
+  packInfo,
   optionalComponents, // 首次启动的「可选组件」面板（随启动落点从项目列表页搬来，dev-board#1047）
   // 三方合并：逐份落盘 + 三语境收尾（useDocumentMerge 的依赖，spec §5.2）
   postMergeResolveFile,
@@ -2846,7 +2872,7 @@ import {
 } from '@/services/api.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { signOut } from '@/utils/signOut.js'
-import { requireAccount, requireSubscription, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
+import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { loadSiteLinks, siteBaseUrl } from '@/utils/siteLinks.js'
 import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
@@ -2855,6 +2881,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
+import { changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -2931,6 +2958,7 @@ import {
 import { panelSwitchingMethods } from './panelSwitching.js'
 import explorerRecordingMixin from './explorerRecording.js'
 import explorerOcrMixin from './explorerOcr.js'
+import firstTaskRunnerMixin from './firstTaskRunner.js'
 import { menuCommandsMethods } from './menuCommands.js'
 import { agentClientActionMethods } from './agentClientActions.js'
 import { librePoolMethods } from './librePool.js'
@@ -2979,9 +3007,11 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import { HAS_PACKS, IS_DEFAULT_BRAND } from '@/config/brand.js'
 import CloudAiConsentDialog from '@/components/account/CloudAiConsentDialog.vue'
 import {
   shouldPromptOptionalComponents,
+  offeredComponents,
   mergePromptedPackIds,
   PROMPTED_PREF_KEY,
   PROMPTED_PACKS_PREF_KEY,
@@ -3001,7 +3031,7 @@ const WEB_KEEPALIVE_MAX = 5
 let consentCheckedThisRun = false
 
 export default {
-  mixins: [explorerRecordingMixin, explorerOcrMixin],
+  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin],
   setup() {
     return { requestLitigationGeneration: useLitigationGeneration() }
   },
@@ -3247,6 +3277,8 @@ export default {
       sidebarOverlay: false,
       aiPanelOverlay: false,
       panelAutoCollapsed: { tree: false, ai: false },
+      // 左栏是用户在放不下两栏时亲手点开的：AI 面板给它让位（dev-board#2884）
+      panelTreeFirst: false,
       // 窄窗时显示宽的上限（0 = 不限）；sidebarWidth / aiPanelWidth 仍是用户宽，窗口变宽后还原
       narrowWidthCap: { tree: 0, ai: 0 },
       narrowLayoutApplying: false,
@@ -3456,9 +3488,6 @@ export default {
       litigationScopeCallback: null,
 
       stagingFiles: [], // 文件暂存区列表
-      // 免费额度用量 { fileCount, totalBytes, limited, maxFiles, maxBytes }；
-      // null = 不限制或取不到（旧后端），此时不显示用量条
-      stagingUsage: null,
       stagingOriginalParents: {}, // 记录文件进入暂存区前的原始 parentId: { fileId: originalParentId }
       splitMode: false,
       quickLookFile: null,
@@ -3586,6 +3615,12 @@ export default {
   computed: {
     clientAgentAvailable() {
       return clientAgentBuilderAvailable(this.licenseSite)
+    },
+    quickstartEditorDegraded() {
+      return isQuickstartEditorDegraded()
+    },
+    quickstartSampleProject() {
+      return this.hasNamedProject && isQuickstartSampleProject(this.project)
     },
     companyLine() {
       return this.$t(companyLabelKey(this.project.projectType), { name: this.project.listedCompanyName })
@@ -4118,7 +4153,6 @@ export default {
           return this.loadHistoryChat(conversation)
         },
         openAccount: () => this.openSettingsTab({ nav: 'account' }),
-        subscribePro: () => requireSubscription(),
         importVoiceText: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = (text, fileId) => {
@@ -4138,6 +4172,7 @@ export default {
           if (fileId && String(this.getPluginActiveEditor()?.fileId) === String(fileId)) return this.handleTtsClearHighlight()
         },
         prepareFile: fileId => this.prepareSensitiveFile(fileId),
+        redacted: (fileId, copy, exposedNames) => this.askAiAccessAfterRedaction(fileId, copy, exposedNames),
         chooseScope: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = scope => {
@@ -4559,6 +4594,10 @@ export default {
       uni.$off('awd:open-settings', this._onOpenSettings)
       this._onOpenSettings = null
     }
+    if (this._onOpenVault) {
+      uni.$off('awd:open-vault', this._onOpenVault)
+      this._onOpenVault = null
+    }
     if (this._onOpenLawFirmPlugin) {
       uni.$off('awd:open-lawfirm-plugin', this._onOpenLawFirmPlugin)
       this._onOpenLawFirmPlugin = null
@@ -4580,10 +4619,6 @@ export default {
     if (this._onAiChangesWithdrawn) {
       uni.$off(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
       this._onAiChangesWithdrawn = null
-    }
-    if (this._onEntitlementsChanged) {
-      uni.$off('awd:entitlements-changed', this._onEntitlementsChanged)
-      this._onEntitlementsChanged = null
     }
     if (this._onAppLanguageChanged) {
       uni.$off(APP_LANGUAGE_EVENT, this._onAppLanguageChanged)
@@ -5042,13 +5077,6 @@ export default {
       this.onCollabAccountChanged(), this.refreshAccountState(),
     ])
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
-    // SKU 解锁成功（UnlockHint 广播）：暂存区用量条的 limited 是后端算的，重拉一次
-    // 才会摘掉「立即解锁」横幅（与剪贴板同病，dev-board#201）
-    this._onEntitlementsChanged = () => {
-      if (!this.isActiveOverviewInstance()) return
-      if (this.stagingFolderId) this.loadStagingUsage()
-    }
-    uni.$on('awd:entitlements-changed', this._onEntitlementsChanged)
     this._onAppLanguageChanged = () => {
       this.refreshLocalizedLabels?.()
     }
@@ -5062,8 +5090,7 @@ export default {
       this.loadRealUserInfo()
     }
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
-    // UnlockHint 应用内化（dev-board#187）：解锁引导不再外跳官网，改为打开设置
-    // 「账户与用量」标签。只让活跃实例响应——openSettingsTab 会动本实例的标签列表。
+    // 「去设置」类引导在应用内打开设置标签，不外跳官网。只让活跃实例响应——openSettingsTab 会动本实例的标签列表。
     this._onConsentRequired = () => {
       if (this.isActiveOverviewInstance()) this.checkCrossBorderConsentOnce(true)
     }
@@ -5073,6 +5100,11 @@ export default {
       this.openSettingsTab(opts || {})
     }
     uni.$on('awd:open-settings', this._onOpenSettings)
+    this._onOpenVault = (opts) => {
+      if (!this.isActiveOverviewInstance()) return
+      this.openVaultTab(opts || {})
+    }
+    uni.$on('awd:open-vault', this._onOpenVault)
     this._onOpenLawFirmPlugin = (opts) => {
       if (!this.isActiveOverviewInstance()) return
       this.handleOpenLawFirmPlugin(opts || {})
@@ -5447,7 +5479,7 @@ export default {
       this.mergeElapsedTick = Date.now()
       this._mergeElapsedTimer = setInterval(() => { this.mergeElapsedTick = Date.now() }, 1000)
     },
-    // IDE 化窗口标题：「文件名 — 项目名 — AI WorkDeck」（Electron 窗口标题跟随 document.title）
+    // IDE 化窗口标题：「文件名 — 项目名 — 产品名」（Electron 窗口标题跟随 document.title）
     'project.name'() { this.updateWindowTitle() },
     activeFileIdLeft() { this.updateWindowTitle(); this.pushMenuState(); this.ensureActiveTabVisible('left'); this.syncFileTreeSelectionWithActiveTab(); this.recheckCollabIfStale() },
     // 菜单栏的勾选/置灰跟着这些走。编辑器与 AI 面板内部的状态走 @menu-state
@@ -5640,8 +5672,12 @@ export default {
     // 绝不摆一个「¥0.00」冒充余额。
     async loadWalletBalance(fresh = false) {
       if (!isDesktopHost()) return
+      const request = this._walletRequest = (this._walletRequest || 0) + 1
+      const account = getCloudAccountGeneration()
+      const current = () => request === this._walletRequest && account === getCloudAccountGeneration()
       try {
         const data = await getAccountBalance({ fresh })
+        if (!current()) return
         if (data && data.connected) {
           this.wallet = {
             loaded: true,
@@ -5657,6 +5693,7 @@ export default {
           this.wallet = { loaded: false, connected: false, available: true, balanceCents: null, membership: null, subscriptionAvailableCents: 0 }
         }
       } catch (e) {
+        if (!current()) return
         // 旧后端没有该端点 / 请求失败：chip 不渲染
         this.wallet = { loaded: false, connected: false, available: true, balanceCents: null, membership: null, subscriptionAvailableCents: 0 }
       }
@@ -5836,7 +5873,7 @@ export default {
           : ''
         if (activeTitle) parts.push(activeTitle)
         if (this.hasNamedProject && this.project && this.project.name) parts.push(this.project.name)
-        parts.push('AI WorkDeck')
+        parts.push(this.$t('common.productName'))
         document.title = parts.join(' — ')
       } catch (e) { /* 标题失败不影响功能 */ }
     },
@@ -6551,6 +6588,24 @@ export default {
     // ==================== Desensitize Handlers ====================
     prepareSensitiveFile(fileId) {
         return saveSensitiveInput(fileId, this._libreRefs, this._plainTextRefs)
+    },
+    /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
+    async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
+        const projectId = this.projectId
+        const isCurrent = () => String(this.projectId) === String(projectId)
+        try {
+            const resp = await getProjectFiles(projectId, null, true)
+            const file = (Array.isArray(resp) ? resp : resp?.data || []).find(item => String(item.id) === String(fileId))
+            if (!file || !isCurrent()) return
+            const changed = await changeAiAccess({
+                projectId, file, blocked: true, copy, exposedNames, isCurrent,
+                openSettings: o => this.openSettingsTab(o),
+                openVault: path => this.openVaultTab(path ? { path } : {})
+            })
+            if (changed) await this.$refs.fileTree?.loadFiles?.()
+        } catch (error) {
+            uni.showToast({ title: this.$t('fileTree.aiAccessFailed'), icon: 'none' })
+        }
     },
     // 第二个参数是给面板的同步回执：没回执，面板就把「选择器打不开」显示出来，
     // 而不是让用户对着一个毫无反应的「浏览」按钮猜（dev-board B6）。
@@ -8087,7 +8142,8 @@ export default {
           host.update ? host.update.status() : Promise.resolve(null),
         ])
         const unwrap = (v) => (v && v.value !== undefined ? v.value : v)
-        const items = (res && res.components) || []
+        let items = (res && res.components) || []
+        if (!IS_DEFAULT_BRAND) items = await offeredComponents(items, { hasPacks: HAS_PACKS, packInfo })
         const promptedPackIds = unwrap(promptedPacks)
         this.optionalComponentsAppVersion = (status && status.appVersion) || ''
         const shouldShow = shouldPromptOptionalComponents({
@@ -8323,6 +8379,7 @@ export default {
             f.name = src.name
             changed = true
           }
+          if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8712,6 +8769,7 @@ export default {
       if (!fileId || [...this.leftFiles, ...this.rightFiles].some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))) return null
       return {
         fileId: Number(fileId),
+        aiBlocked: this.editorHoldsAiBlockedFile(),
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },
@@ -9304,7 +9362,7 @@ export default {
            ? file.name.substring(0, maxLen) + '...'
            : file.name
 
-       // Use AI WorkDeck brand colors for the tag
+       // Use the brand colors for the tag
        const tagHtml = `<span class="ai-tag" contenteditable="false" data-file-id="${file.id || file.fileId}" data-full-name="${file.name}" title="${file.name}" style="background: linear-gradient(135deg, var(--awd-accent) 0%, #2D7A52 100%); color: #FFFFFF; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 4px; box-shadow: 0 1px 3px rgba(46, 90, 80,0.2);">@${displayName}</span>&nbsp;`
 
 

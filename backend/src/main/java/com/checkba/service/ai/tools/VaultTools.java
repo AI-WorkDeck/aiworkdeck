@@ -4,6 +4,8 @@
 package com.checkba.service.ai.tools;
 
 import com.checkba.util.LogSafe;
+import com.checkba.service.ProjectFileAccessService;
+import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultKnowledgeService;
 import com.checkba.service.vault.VaultService;
 import dev.langchain4j.agent.tool.P;
@@ -27,6 +29,7 @@ public class VaultTools implements AgentToolComponent {
 
     private final VaultKnowledgeService knowledge;
     private final VaultService vault;
+    private final VaultAiMarks aiMarks;
 
     @Override
     public boolean isAvailable() {
@@ -76,6 +79,7 @@ public class VaultTools implements AgentToolComponent {
             String resolved = vault.resolve(rel, null);
             if (resolved == null) return "错误：团队知识库里没有「" + path.trim() + "」这篇笔记。先用 vault_search 找到准确路径。";
             VaultService.NoteView note = vault.read(resolved);
+            if (aiMarks.current().blocks(note)) return ProjectFileAccessService.aiBlockedNotice();
             String content = note.content();
             boolean cut = content.length() > VaultKnowledgeService.READ_CHARS;
             if (cut) content = content.substring(0, VaultKnowledgeService.READ_CHARS);
