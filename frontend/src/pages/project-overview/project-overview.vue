@@ -1002,7 +1002,6 @@
             v-if="hasNamedProject"
             :visible="showStagingArea"
             :files="stagingFiles"
-            :usage="stagingUsage"
             @drop="onStagingDrop"
             @drop-files="onStagingDropFiles"
             @clear="handleStagingClear"
@@ -2835,7 +2834,7 @@ import {
   getAccountStatus,
   getCrossBorderConsent,
   getLicenseStatus, // 试用版/正式版标识（含 accountConnected 组合口径）
-  getAccountBalance, // Credits 余额 chip（dev-board#187，后端带 TTL 缓存的轻端点）
+  getAccountBalance, // 账户余额 chip（dev-board#187，后端带 TTL 缓存的轻端点）
   getCloudAccountGeneration,
   getCloudStatus, // 协作 chip：这份案卷有没有放进团队案件库、状态如何
   checkCloud, // 协作 chip 的联网刷新（cloudStatus 是不联网的本地快照）
@@ -2858,7 +2857,7 @@ import {
 } from '@/services/api.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { signOut } from '@/utils/signOut.js'
-import { requireAccount, requireSubscription, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
+import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { loadSiteLinks, siteBaseUrl } from '@/utils/siteLinks.js'
 import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
@@ -3260,6 +3259,8 @@ export default {
       sidebarOverlay: false,
       aiPanelOverlay: false,
       panelAutoCollapsed: { tree: false, ai: false },
+      // 左栏是用户在放不下两栏时亲手点开的：AI 面板给它让位（dev-board#2884）
+      panelTreeFirst: false,
       // 窄窗时显示宽的上限（0 = 不限）；sidebarWidth / aiPanelWidth 仍是用户宽，窗口变宽后还原
       narrowWidthCap: { tree: 0, ai: 0 },
       narrowLayoutApplying: false,
@@ -3469,9 +3470,6 @@ export default {
       litigationScopeCallback: null,
 
       stagingFiles: [], // 文件暂存区列表
-      // 免费额度用量 { fileCount, totalBytes, limited, maxFiles, maxBytes }；
-      // null = 不限制或取不到（旧后端），此时不显示用量条
-      stagingUsage: null,
       stagingOriginalParents: {}, // 记录文件进入暂存区前的原始 parentId: { fileId: originalParentId }
       splitMode: false,
       quickLookFile: null,
@@ -4131,7 +4129,6 @@ export default {
           return this.loadHistoryChat(conversation)
         },
         openAccount: () => this.openSettingsTab({ nav: 'account' }),
-        subscribePro: () => requireSubscription(),
         importVoiceText: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = (text, fileId) => {
@@ -4594,10 +4591,6 @@ export default {
       uni.$off(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
       this._onAiChangesWithdrawn = null
     }
-    if (this._onEntitlementsChanged) {
-      uni.$off('awd:entitlements-changed', this._onEntitlementsChanged)
-      this._onEntitlementsChanged = null
-    }
     if (this._onAppLanguageChanged) {
       uni.$off(APP_LANGUAGE_EVENT, this._onAppLanguageChanged)
       this._onAppLanguageChanged = null
@@ -5055,13 +5048,6 @@ export default {
       this.onCollabAccountChanged(), this.refreshAccountState(),
     ])
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
-    // SKU 解锁成功（UnlockHint 广播）：暂存区用量条的 limited 是后端算的，重拉一次
-    // 才会摘掉「立即解锁」横幅（与剪贴板同病，dev-board#201）
-    this._onEntitlementsChanged = () => {
-      if (!this.isActiveOverviewInstance()) return
-      if (this.stagingFolderId) this.loadStagingUsage()
-    }
-    uni.$on('awd:entitlements-changed', this._onEntitlementsChanged)
     this._onAppLanguageChanged = () => {
       this.refreshLocalizedLabels?.()
     }
@@ -5075,8 +5061,7 @@ export default {
       this.loadRealUserInfo()
     }
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
-    // UnlockHint 应用内化（dev-board#187）：解锁引导不再外跳官网，改为打开设置
-    // 「账户与用量」标签。只让活跃实例响应——openSettingsTab 会动本实例的标签列表。
+    // 「去设置」类引导在应用内打开设置标签，不外跳官网。只让活跃实例响应——openSettingsTab 会动本实例的标签列表。
     this._onConsentRequired = () => {
       if (this.isActiveOverviewInstance()) this.checkCrossBorderConsentOnce(true)
     }
@@ -5653,8 +5638,12 @@ export default {
     // 绝不摆一个「¥0.00」冒充余额。
     async loadWalletBalance(fresh = false) {
       if (!isDesktopHost()) return
+      const request = this._walletRequest = (this._walletRequest || 0) + 1
+      const account = getCloudAccountGeneration()
+      const current = () => request === this._walletRequest && account === getCloudAccountGeneration()
       try {
         const data = await getAccountBalance({ fresh })
+        if (!current()) return
         if (data && data.connected) {
           this.wallet = {
             loaded: true,
@@ -5670,6 +5659,7 @@ export default {
           this.wallet = { loaded: false, connected: false, available: true, balanceCents: null, membership: null, subscriptionAvailableCents: 0 }
         }
       } catch (e) {
+        if (!current()) return
         // 旧后端没有该端点 / 请求失败：chip 不渲染
         this.wallet = { loaded: false, connected: false, available: true, balanceCents: null, membership: null, subscriptionAvailableCents: 0 }
       }

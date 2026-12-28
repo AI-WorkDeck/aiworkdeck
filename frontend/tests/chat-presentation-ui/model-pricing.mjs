@@ -230,7 +230,7 @@ try {
   assert.equal(new Set(r.map(x => x.level)).size, 4, '境内清单四档都要有')
   fn = await footnote()
   assert.ok(fn[0].includes('美元 / 百万 tokens'), fn[0])
-  assert.match(fn[1], /厂商美元标价，实际按 Credits 扣费/)
+  assert.match(fn[1], /厂商美元标价，实际从账户余额扣费/)
   await shot('list-usd-down-420')
 
   // ---- 3. 英文 ----

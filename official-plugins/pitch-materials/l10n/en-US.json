@@ -102,7 +102,7 @@
   "panel.tender.extract": "Extract requirements",
   "panel.tender.match": "Check against library",
   "panel.tender.export": "Export to Excel",
-  "panel.tender.hint": "Step one: AI reads the tender section by section and lists eligibility requirements and scoring criteria, each with its source text. Step two: each item is checked against the credentials and team library. You can change any conclusion; edited items are never overwritten by a new check. Charged to your Credits.",
+  "panel.tender.hint": "Step one: AI reads the tender section by section and lists eligibility requirements and scoring criteria, each with its source text. Step two: each item is checked against the credentials and team library. You can change any conclusion; edited items are never overwritten by a new check. Charged to your account balance.",
   "panel.tender.extracted": "Extracted {n} requirements. Review them, then click \"Check against library\".",
   "panel.tender.truncated": "The tender is long and only its first part was read; add the remaining requirements manually.",
   "panel.tender.confirmReplace": "Extracting again replaces the current matrix, including conclusions you edited. Continue?",

@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "トライアル未開始 · {days}日 / {calls}回のAIターン",
-  "trialActive": "トライアル中 · 残り{days}日 · 残りAIターン{calls}回",
-  "trialExhaustedCalls": "トライアルのAIターンを使い切りました",
-  "trialExpiredDays": "トライアル終了",
-  "trialStale": "(オフライン、残高は同期待ち)",
-  "trialTerms": "契約に準ずる",
   "standardUserRole": "標準ユーザー",
   "backToProjectList": "プロジェクトに戻る",
   "confirmBtn": "確認",

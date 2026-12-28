@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Δοκιμή δεν ξεκίνησε · {days} ημέρες / {calls} AI ενέργειες",
-  "trialActive": "Δοκιμή · απομένουν {days} ημέρες · απομένουν {calls} AI ενέργειες",
-  "trialExhaustedCalls": "Οι AI ενέργειες της δοκιμής εξαντλήθηκαν",
-  "trialExpiredDays": "Η δοκιμή έληξε",
-  "trialStale": "(εκτός σύνδεσης, υπόλοιπο σε αναμονή συγχρονισμού)",
-  "trialTerms": "Σύμφωνα με τη συμφωνία",
   "standardUserRole": "Τυπικός χρήστης",
   "backToProjectList": "Επιστροφή στα Έργα",
   "confirmBtn": "Επιβεβαίωση",

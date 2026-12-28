@@ -6,6 +6,7 @@
 import { recognizeProjectFileText, cancelProjectFileOcr, promptFeatureNotConfigured } from '@/services/api.js'
 import { showDialog } from '@/utils/dialog.js'
 import { host } from '@/services/host.js'
+import { knownPriceLines } from '@/utils/priceNoticeGate.js'
 import {
   runOcrBatch, summarizeOcrBatch, endedByUser, joinCopiedTexts, sideBySidePlan, openOcrSideBySide, ocrOutputName,
 } from '@/utils/explorerOcr.js'
@@ -43,7 +44,7 @@ export default {
           try { await host.services.ensure(name) } catch (e) { /* not installed or failed to start */ }
         }
       }
-      let batch
+      let batch, payer // 用户看价格时的付款账户，随每个文件带给后端
       try {
         batch = await runOcrBatch({
           items,
@@ -51,6 +52,7 @@ export default {
           recognize: async (item, { consentVersion, name, route }) => {
             const body = { jobId, output: spec.output, name, consentVersion }
             if (route) body.route = route
+            if (payer) body.payer = payer
             // Server deployments rate-limit OCR per user (HTTP 429 + retryAfterSeconds). A long batch of
             // quick images can outrun it; wait out the hint and continue instead of failing those files.
             for (let attempt = 0; ; attempt++) {
@@ -67,21 +69,27 @@ export default {
           // Local engine failed: say why, and let the user opt into the cloud for this batch with the
           // same tick-to-confirm notice as any upload. Never retried in the cloud without this.
           requestCloudFallback: async ({ reason, notice }) => {
+            const price = await knownPriceLines(['ocr'])
+            if (price === null) return false
             const result = await showDialog({
               title: this.$t('workbenchOps.ocrLocalFailedTitle'),
-              content: `${this.$t('workbenchOps.ocrLocalFailedReason', { reason: reason || '' })}\n\n${notice || ''}\n\n${this.$t('workbenchOps.ocrLocalFailedHint')}`,
+              content: `${this.$t('workbenchOps.ocrLocalFailedReason', { reason: reason || '' })}\n\n${notice || ''}${price.text && '\n\n' + price.text}\n\n${this.$t('workbenchOps.ocrLocalFailedHint')}`,
               checkLabel: this.$t('workbenchOps.ocrConsentCheck'),
               confirmText: this.$t('workbenchOps.ocrLocalFailedConfirm'),
             })
+            if (result.confirm) payer = price.payer
             return !!result.confirm
           },
           requestConsent: async ({ notice }) => {
+            const price = await knownPriceLines(['ocr'])
+            if (price === null) return false
             const result = await showDialog({
               title: this.$t('workbenchOps.ocrConsentTitle'),
-              content: `${notice || ''}\n\n${this.$t('workbenchOps.ocrConsentHint')}`,
+              content: `${notice || ''}${price.text && '\n\n' + price.text}\n\n${this.$t('workbenchOps.ocrConsentHint')}`,
               checkLabel: this.$t('workbenchOps.ocrConsentCheck'),
               confirmText: this.$t('workbenchOps.ocrConsentConfirm'),
             })
+            if (result.confirm) payer = price.payer
             return !!result.confirm
           },
           onProgress: ({ index, item }) => { this.explorerOcr.index = index; this.explorerOcr.name = item.name },

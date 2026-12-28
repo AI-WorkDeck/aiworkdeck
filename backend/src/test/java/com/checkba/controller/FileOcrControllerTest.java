@@ -81,4 +81,12 @@ class FileOcrControllerTest {
         controller.cancel(1L, Map.of("jobId", "job"), "sess");
         verify(service).cancel(5L, "job");
     }
+
+    @Test void spendsOnlyTheAccountThatSawThePrice() throws Exception {
+        var prices = mock(com.checkba.service.platform.PaidServicePrices.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "prices", prices);
+        when(prices.spend(eq("cn:a#k"), any())).thenThrow(new IllegalStateException("account changed"));
+        assertThrows(IllegalStateException.class, () -> controller.recognize(1L, 2L, Map.of("payer", "cn:a#k"), "sess"));
+        verifyNoInteractions(service);
+    }
 }

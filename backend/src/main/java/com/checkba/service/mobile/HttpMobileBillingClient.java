@@ -132,6 +132,11 @@ public class HttpMobileBillingClient implements MobileBillingClient {
     }
 
     @Override
+    public String currency(String accountId) {
+        return call(Map.of("action", "balance", "accountId", accountId)).path("currency").textValue();
+    }
+
+    @Override
     public BalanceResult balance(String accountId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("action", "balance");

@@ -63,7 +63,6 @@ class ProjectFileServicePathTest {
                 mock(StorageServiceFactory.class),
                 mock(com.checkba.version.WorkSessionService.class),
                 mock(UserService.class),
-                mock(com.checkba.service.quota.StageQuotaService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
 

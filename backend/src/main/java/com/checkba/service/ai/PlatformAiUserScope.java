@@ -3,6 +3,8 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.service.platform.PaidCallScope;
+
 import java.util.concurrent.Callable;
 
 /**
@@ -57,22 +59,24 @@ public final class PlatformAiUserScope {
     public static Runnable wrap(Runnable task) {
         Long captured = CURRENT.get();
         String turn = PlatformTurnScope.current();   // Q24：本轮计费标记随身份一起跨线程
-        return () -> run(captured, () -> PlatformTurnScope.run(turn, task));
+        Runnable paid = PaidCallScope.wrap(task);
+        return () -> run(captured, () -> PlatformTurnScope.run(turn, paid));
     }
 
     /** 捕获当前身份，供跨线程提交时重放（有返回值版本）。 */
     public static <T> Callable<T> wrap(Callable<T> task) {
         Long captured = CURRENT.get();
         String turn = PlatformTurnScope.current();   // Q24：本轮计费标记随身份一起跨线程
+        String payer = PaidCallScope.payer();
         return () -> {
             Long previous = CURRENT.get();
             set(captured);
             try {
-                return PlatformTurnScope.call(turn, () -> {
+                return PlatformTurnScope.call(turn, () -> PaidCallScope.call(payer, () -> {
                     try { return task.call(); }
                     catch (RuntimeException e) { throw e; }
                     catch (Exception e) { throw new WrappedCheckedException(e); }
-                });
+                }));
             } catch (WrappedCheckedException e) {
                 throw e.checked;
             } finally {

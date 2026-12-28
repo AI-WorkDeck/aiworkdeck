@@ -40,7 +40,7 @@ class ProjectFileServiceArchiveDiskTest {
         when(factory.getStorageService()).thenReturn(storage);
         repo = mock(ProjectFileRepository.class);
         sessions = mock(WorkSessionService.class);
-        service = new ProjectFileService(repo, null, factory, sessions, mock(UserService.class), null,
+        service = new ProjectFileService(repo, null, factory, sessions, mock(UserService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class), null);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {

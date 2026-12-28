@@ -22,7 +22,7 @@ import java.util.Map;
  */
 public final class AccountRequired {
 
-    /** 业务码。与 4001（功能未配置）/ 4003（额度已满）/ 4005（缺二次验证码）/ 4010（会话失效）同族。 */
+    /** 业务码。与 4001（功能未配置）/ 4005（缺二次验证码）/ 4010（会话失效）同族。 */
     public static final int CODE = 4011;
 
     public static final String REASON_PLATFORM_AI = "platform_ai";

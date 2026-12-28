@@ -118,7 +118,7 @@ test('assistant group, retry and private chat work through native browser input 
   }
   await frame.click('#agent-private');
   await frame.waitForFunction(() => document.getElementById('chat-subtitle').textContent.includes('仅你可见'));
-  assert.match(await frame.$eval('#agent-info-summary', el => el.textContent), /使用平台 AI 额度.*当前项目资料在云端回复/);
+  assert.match(await frame.$eval('#agent-info-summary', el => el.textContent), /费用从你的账户余额扣除.*当前项目资料在云端回复/);
   assert.match(await frame.$eval('#agent-info-detail', el => el.textContent), /材料正文会随提问发送.*不使用本机选择的模型/);
   assert.equal(await frame.$eval('#agent-info details', el => el.open), false);
   assert.equal(await frame.$eval('#members-button', el => el.hidden), true);

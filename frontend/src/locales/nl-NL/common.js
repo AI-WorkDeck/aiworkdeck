@@ -33,7 +33,6 @@ export default {
   "requestFailedWithStatus": "Aanvraag mislukt ({status})",
   "tooManyRequests": "Te veel verzoeken. Wacht even en probeer het opnieuw",
   "smsVerificationRequired": "Deze actie vereist SMS-verificatie",
-  "freeQuotaExceeded": "U hebt al uw gratis credits verbruikt",
   "serviceErrorRetryLater": "Servicefout. Probeer het later opnieuw",
   "loginExpired": "Sessie verlopen. Meld u opnieuw aan",
   "uploadFailed": "Uploaden mislukt",

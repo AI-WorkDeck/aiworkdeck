@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "화면 캡처 OCR은 웹에서만 지원됩니다",
   "loadStagingFailed": "스테이징 영역 파일 로드 실패",
   "addedToStaging": "스테이징 영역에 추가됨",
-  "stagingFullTitle": "스테이징 영역이 가득 참",
-  "learnMore": "자세히 알아보기",
-  "okKnown": "확인",
   "addToStagingFailed": "스테이징 영역 추가 실패",
   "movedToRootFallback": "원본 폴더가 더 이상 존재하지 않아 루트 디렉터리로 이동되었습니다",
   "removeFromStagingFailed": "스테이징 영역에서 제거 실패",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "클라우드 인식 사용",
   "ocrAlreadySearchable": "\"{name}\"에는 이미 텍스트 레이어가 있어 검색할 수 있으므로 새 파일을 만들지 않았습니다",
   "ocrStopped": "중지됨, 미처리 {count}개",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "탭 작업",
     "close": "닫기",

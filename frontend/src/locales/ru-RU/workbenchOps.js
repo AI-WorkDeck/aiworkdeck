@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "OCR снимка экрана поддерживается только в веб-версии",
   "loadStagingFailed": "Не удалось загрузить файлы буферной зоны",
   "addedToStaging": "Добавлено в буферную зону",
-  "stagingFullTitle": "Буферная зона заполнена",
-  "learnMore": "Подробнее",
-  "okKnown": "Понятно",
   "addToStagingFailed": "Не удалось добавить в буферную зону",
   "movedToRootFallback": "Исходная папка больше не существует; перемещено в корневой каталог",
   "removeFromStagingFailed": "Не удалось убрать из буферной зоны",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Использовать облачное распознавание",
   "ocrAlreadySearchable": "«{name}» уже содержит текстовый слой и доступен для поиска; новый файл не создан",
   "ocrStopped": "Остановлено; не обработано файлов: {count}",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Действия с вкладкой",
     "close": "Закрыть",

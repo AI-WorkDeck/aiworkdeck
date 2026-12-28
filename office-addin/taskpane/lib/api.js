@@ -262,7 +262,7 @@ export async function fetchModels({ serverUrl, token }) {
     if (!resp.ok) return null
     const data = await resp.json()
     if (data && Array.isArray(data.models)) {
-      return { models: data.models, defaultModel: data.defaultModel || '' }
+      return { models: data.models, defaultModel: data.defaultModel || '', priceDisplay: data.priceDisplay || null }
     }
   } catch (e) {
     // 静默降级
@@ -841,6 +841,9 @@ export async function postChat({ serverUrl, token }, payload) {
     if (detail && detail.code === 'INLINE_CONTENT_CACHE_MISS') {
       err.code = detail.code
       err.retryWithInlineContent = detail.retryWithInlineContent === true
+    }
+    if (detail && typeof detail.message === 'string' && detail.message.includes('AI_OWN_ACCOUNT:')) {
+      err.ownAiRaw = detail.message
     }
     throw err
   }

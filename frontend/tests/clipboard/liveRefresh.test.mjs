@@ -52,7 +52,6 @@ function makePanel(bus, server) {
     getClipboardTypeMeta: () => ({ label: 'TEXT', tone: 'neutral' }),
     getSessionId: () => 's',
     ICONS: {},
-    UnlockHint: {},
     shouldAcceptResponse,
     host: { app: {} },
     uni: bus,

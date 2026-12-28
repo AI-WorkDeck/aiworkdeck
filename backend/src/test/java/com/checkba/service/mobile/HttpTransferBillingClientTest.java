@@ -35,6 +35,10 @@ class HttpTransferBillingClientTest {
             assertEquals(new TransferBillingClient.QuoteResult(1, 0.0437, 500L), client.quote("a", 4));
             reply.set("{\"credits\":0,\"exactCents\":0}");
             assertEquals(new TransferBillingClient.QuoteResult(0, 0.0, null), client.quote("a", 4));
+            reply.set("{\"credits\":1,\"currency\":\"USD\"}");
+            assertEquals("USD", client.quote("a", 4).currency());
+            reply.set("{\"credits\":1,\"currency\":\"EUR\"}");
+            assertEquals(null, client.quote("a", 4).currency());
             reply.set("{\"credits\":1}");
             assertEquals(new TransferBillingClient.QuoteResult(1, null, null), client.quote("a", 4));
             for (String none : new String[]{"{}", "{\"credits\":null}"}) {
