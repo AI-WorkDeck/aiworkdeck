@@ -39,6 +39,8 @@ import static org.mockito.Mockito.when;
  */
 class PlatformAnswerModelTest {
     private static final String OPUS = "anthropic/claude-opus-5.5", V4 = "deepseek/deepseek-v4-pro", KIMI = "moonshotai/kimi-k3";
+    /** The shipped default of these answers when no administrator chose one (application.yml). */
+    private static final String USUAL = "deepseek/deepseek-v4-flash";
     private static final long USER = 7;
     private static final Duration LIMIT = Duration.ofSeconds(45);
 
@@ -77,10 +79,11 @@ class PlatformAnswerModelTest {
         when(channel.keyFingerprint()).thenReturn("fp");
         when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-person", "fp", null));
         catalog = new PlatformModelCatalog(channel, (method, url, key, body) -> new AccountTransport.Reply(200, "{\"data\":["
-                + List.of(OPUS, V4, KIMI).stream().map(id -> "{\"id\":\"" + id + "\",\"architecture\":{\"input_modalities\":[\"text\"],"
+                + List.of(OPUS, V4, KIMI, USUAL).stream().map(id -> "{\"id\":\"" + id + "\",\"architecture\":{\"input_modalities\":[\"text\"],"
                 + "\"output_modalities\":[\"text\"]},\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000001\",\"completion\":\"0.000002\"}}")
                 .collect(Collectors.joining(",")) + "]}"), base);
         AiModelProperties properties = new AiModelProperties();
+        properties.setProvider(AiModelProperties.Provider.AWD_CLOUD); // as on our server (application-cloud.yml)
         properties.getOpenRouter().setApiKey("sk-or-machine");
         properties.getOpenRouter().setBaseUrl(base);
         models = new ChatModelFactory(properties, settings, channel, mock(PlatformCreditsGate.class), mock(PlatformUsageAccountant.class),
@@ -132,8 +135,8 @@ class PlatformAnswerModelTest {
         var model = answerModel();
         model.model().generate("x");
         PlatformAiUserScope.call(USER, () -> models.getPlatformChatModel(LIMIT, 1800)).model().generate("x");
-        assertEquals(V4, model.modelId());
-        assertEquals(List.of(V4, V4), asked());
+        assertEquals(USUAL, model.modelId());
+        assertEquals(List.of(USUAL, USUAL), asked());
         assertEquals(received.get(1), received.get(0));
     }
 
@@ -144,10 +147,10 @@ class PlatformAnswerModelTest {
             received.clear();
             host.put(OPUS, broken);
             var model = answerModel();
-            assertEquals("answer of " + V4, model.model().generate("x"), "[" + broken + "]");
-            assertEquals(V4, model.modelId(), "[" + broken + "]");
-            assertEquals(V4, asked().get(asked().size() - 1));
-            assertEquals(1, asked().stream().filter(V4::equals).count());
+            assertEquals("answer of " + USUAL, model.model().generate("x"), "[" + broken + "]");
+            assertEquals(USUAL, model.modelId(), "[" + broken + "]");
+            assertEquals(USUAL, asked().get(asked().size() - 1));
+            assertEquals(1, asked().stream().filter(USUAL::equals).count());
             assertEquals(1800, received.get(received.size() - 1).path("max_tokens").asInt());
             assertEquals("".equals(broken) ? Map.of(OPUS, 2) : Map.of(), unanswered, "tokens of the empty answer, under its own model [" + broken + "]");
         }
@@ -157,7 +160,7 @@ class PlatformAnswerModelTest {
     @DisplayName("an empty answer is counted even when the second model fails too")
     void bothFail() {
         host.put(OPUS, "");
-        host.put(V4, 404);
+        host.put(USUAL, 404);
         var model = answerModel();
         assertThrows(RuntimeException.class, () -> model.model().generate("x"));
         assertEquals(Map.of(OPUS, 2), unanswered);
@@ -191,7 +194,7 @@ class PlatformAnswerModelTest {
             host.put(OPUS, status);
             var model = answerModel();
             assertThrows(RuntimeException.class, () -> model.model().generate("x"), "" + status);
-            assertFalse(asked().contains(V4), "" + status);
+            assertFalse(asked().contains(USUAL), "" + status);
         }
     }
 
@@ -201,9 +204,9 @@ class PlatformAnswerModelTest {
         var model = answerModel();
         assertEquals(OPUS, model.modelId());
         region("CN");
-        assertEquals("answer of " + V4, model.model().generate("x"));
-        assertEquals(V4, model.modelId());
-        assertEquals(List.of(V4), asked());
+        assertEquals("answer of " + USUAL, model.model().generate("x"));
+        assertEquals(USUAL, model.modelId());
+        assertEquals(List.of(USUAL), asked());
     }
 
     @Test
