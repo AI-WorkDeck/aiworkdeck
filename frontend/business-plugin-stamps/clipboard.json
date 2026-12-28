@@ -13,7 +13,7 @@
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
     "43229832ba3b3f66f6f70b4250b7a5946c6bdc058b0483b1fa0be3fa50ec24eb  frontend/scripts/check-vue-shared.cjs",
-    "6ef8f75f676e60eb084d8d8059304ef719b2a76a6e0747c9170e814665c8a916  frontend/scripts/patch-uni-compiler-shared.mjs",
+    "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",

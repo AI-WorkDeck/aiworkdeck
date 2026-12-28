@@ -14,7 +14,7 @@
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
     "43229832ba3b3f66f6f70b4250b7a5946c6bdc058b0483b1fa0be3fa50ec24eb  frontend/scripts/check-vue-shared.cjs",
-    "6ef8f75f676e60eb084d8d8059304ef719b2a76a6e0747c9170e814665c8a916  frontend/scripts/patch-uni-compiler-shared.mjs",
+    "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "3d4fec1658b4215f0da8574e21cd2eabb2ad990215500dbd46004efa59468e26  frontend/src/components/AgentMessage/MentionPicker.vue",
     "ac36f36c8d1439d7aa5fdd39493f869f9097b210de8f3fb563e68dfb64c41d42  frontend/src/components/AwdDatePicker.vue",

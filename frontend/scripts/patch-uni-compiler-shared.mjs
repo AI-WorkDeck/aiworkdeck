@@ -26,7 +26,7 @@ const awdCompilerShared = require.resolve('@vue/shared', {
 });
 `
   const replacement = String.raw`'@vue/shared': (fromPath) => {
-                const compiler = fromPath.match(/^(.+[\\/]@vue[\\/]compiler-(?:core|dom|sfc|ssr))[\\/]/);
+                const compiler = typeof fromPath === 'string' && fromPath.match(/^(.+[\\/]@vue[\\/]compiler-(?:core|dom|sfc|ssr))[\\/]/);
                 return compiler && JSON.parse(fs_1.default.readFileSync(path_1.default.join(compiler[1], 'package.json'), 'utf8')).version === '3.4.21'
                     ? awdCompilerShared : awdRuntimeShared;
             },`
