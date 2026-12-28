@@ -406,6 +406,7 @@ const PERMISSION_LABELS = {
   get clipboard() { return t('market.permClipboard') },
   get lawfirm() { return t('market.permLawfirm') },
   get worklog_read() { return t('market.permWorklogRead') },
+  get project_create() { return t('market.permProjectCreate') },
 }
 
 /**

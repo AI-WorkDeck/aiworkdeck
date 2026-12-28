@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Appunti",
   "permLawfirm": "Informazioni sul team",
   "permWorklogRead": "Riepilogo dei tuoi registri di lavoro",
+  "permProjectCreate": "Crea progetti (richiede il tuo clic)",
   "newlyCreatedTag": "Nuovo",
   "publishBtn": "Pubblica nel catalogo estensioni",
   "publishUpdateBtn": "Aggiorna nel catalogo estensioni",

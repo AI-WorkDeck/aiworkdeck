@@ -225,6 +225,7 @@ export default {
   "permClipboard": "क्लिपबोर्ड",
   "permLawfirm": "टीम जानकारी",
   "permWorklogRead": "आपके अपने कार्य रिकॉर्ड का सारांश",
+  "permProjectCreate": "प्रोजेक्ट बनाना (आपके क्लिक की आवश्यकता)",
   "newlyCreatedTag": "नया",
   "publishBtn": "मार्केटप्लेस पर प्रकाशित करें",
   "publishUpdateBtn": "मार्केटप्लेस पर अपडेट करें",

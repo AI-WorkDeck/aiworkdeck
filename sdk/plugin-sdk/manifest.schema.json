@@ -64,7 +64,8 @@
           "speech",
           "tasks",
           "clipboard",
-          "worklog_read"
+          "worklog_read",
+          "project_create"
         ]
       },
       "uniqueItems": true
@@ -744,7 +745,8 @@
               "speech",
               "tasks",
               "clipboard",
-              "worklog_read"
+              "worklog_read",
+              "project_create"
             ]
           },
           "uniqueItems": true
@@ -834,7 +836,8 @@
               "speech",
               "tasks",
               "clipboard",
-              "worklog_read"
+              "worklog_read",
+              "project_create"
             ]
           },
           "uniqueItems": true

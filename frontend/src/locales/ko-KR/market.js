@@ -225,6 +225,7 @@ export default {
   "permClipboard": "클립보드",
   "permLawfirm": "팀 정보",
   "permWorklogRead": "본인 작업 기록 요약",
+  "permProjectCreate": "프로젝트 생성(사용자 클릭 필요)",
   "newlyCreatedTag": "신규",
   "publishBtn": "마켓플레이스에 게시",
   "publishUpdateBtn": "마켓플레이스 업데이트",

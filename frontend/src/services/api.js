@@ -5275,6 +5275,20 @@ export const requestPluginLawFirm = (pluginId, projectId, action, params = {}) =
   data: { projectId, action, params }
 })
 
+export const createPluginProject = (pluginId, payload = {}) => request({
+  url: `/api/plugins/${encodeURIComponent(pluginId)}/projects`,
+  method: 'POST',
+  data: payload
+})
+
+export const requestPluginBidLeads = (pluginId, operation, params = {}, { signal } = {}) => request({
+  url: `/api/plugins/${encodeURIComponent(pluginId)}/bid-leads/${encodeURIComponent(operation)}`,
+  method: 'POST',
+  data: params,
+  signal,
+  logBody: false
+})
+
 export const getLawFirmOverview = (params = {}) => request({
   url: '/api/lawfirm/overview',
   method: 'GET',

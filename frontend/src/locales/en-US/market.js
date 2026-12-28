@@ -259,6 +259,7 @@ export default {
   permClipboard: "Clipboard",
   permLawfirm: "Team information",
   permWorklogRead: "Summary of your own work records",
+  permProjectCreate: "Create projects (requires your click)",
   newlyCreatedTag: 'New',
   publishBtn: 'Publish to Marketplace',
   publishUpdateBtn: 'Update on Marketplace',

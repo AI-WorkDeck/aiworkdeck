@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Klembord",
   "permLawfirm": "Teaminformatie",
   "permWorklogRead": "Overzicht van je eigen werkregistraties",
+  "permProjectCreate": "Projecten aanmaken (vereist uw klik)",
   "newlyCreatedTag": "Nieuw",
   "publishBtn": "Publiceren op Marktplaats",
   "publishUpdateBtn": "Bijwerken op Marktplaats",

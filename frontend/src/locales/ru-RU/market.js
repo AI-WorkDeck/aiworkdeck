@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Буфер обмена",
   "permLawfirm": "Информация о команде",
   "permWorklogRead": "Сводка ваших собственных записей о работе",
+  "permProjectCreate": "Создание проектов (требуется ваш клик)",
   "newlyCreatedTag": "Новый",
   "publishBtn": "Опубликовать в каталоге расширений",
   "publishUpdateBtn": "Обновить в каталоге расширений",

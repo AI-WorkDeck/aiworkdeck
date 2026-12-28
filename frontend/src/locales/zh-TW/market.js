@@ -225,6 +225,7 @@ export default {
   "permClipboard": "剪貼簿",
   "permLawfirm": "團隊資訊",
   "permWorklogRead": "本人工作紀錄彙總",
+  "permProjectCreate": "新建專案（需點擊確認）",
   "newlyCreatedTag": "新建",
   "publishBtn": "發布到外掛市集",
   "publishUpdateBtn": "更新到外掛市集",

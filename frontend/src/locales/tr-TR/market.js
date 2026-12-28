@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Pano",
   "permLawfirm": "Ekip bilgileri",
   "permWorklogRead": "Kendi çalışma kayıtlarınızın özeti",
+  "permProjectCreate": "Proje oluşturma (tıklamanızı gerektirir)",
   "newlyCreatedTag": "Yeni",
   "publishBtn": "Eklenti Mağazası'nda yayınla",
   "publishUpdateBtn": "Eklenti Mağazası'nda güncelle",

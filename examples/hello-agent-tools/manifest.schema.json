@@ -36,6 +36,15 @@
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },
+    "hosts": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "web"
+        ]
+      },
+      "uniqueItems": true
+    },
     "frontendEntry": {
       "type": "string",
       "pattern": "^(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*[\\\\%?#:])web/.+\\.html?$"
@@ -55,7 +64,8 @@
           "speech",
           "tasks",
           "clipboard",
-          "worklog_read"
+          "worklog_read",
+          "project_create"
         ]
       },
       "uniqueItems": true
@@ -261,6 +271,12 @@
           },
           "minItems": 1,
           "uniqueItems": true
+        },
+        "entryPoint": {
+          "description": "Host entry point this view serves (host 0.92+). Only on a global workspace view; older hosts ignore it.",
+          "enum": [
+            "reviews"
+          ]
         }
       },
       "required": [
@@ -729,7 +745,8 @@
               "speech",
               "tasks",
               "clipboard",
-              "worklog_read"
+              "worklog_read",
+              "project_create"
             ]
           },
           "uniqueItems": true
@@ -819,7 +836,8 @@
               "speech",
               "tasks",
               "clipboard",
-              "worklog_read"
+              "worklog_read",
+              "project_create"
             ]
           },
           "uniqueItems": true

@@ -261,6 +261,7 @@ export default {
   permClipboard: "剪贴板",
   permLawfirm: "团队信息",
   permWorklogRead: "本人工作记录汇总",
+  permProjectCreate: "新建项目（需点击确认）",
   newlyCreatedTag: '新建',
   publishBtn: '发布到插件市场',
   publishUpdateBtn: '更新到插件市场',

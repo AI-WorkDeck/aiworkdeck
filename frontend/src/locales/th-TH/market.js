@@ -225,6 +225,7 @@ export default {
   "permClipboard": "คลิปบอร์ด",
   "permLawfirm": "ข้อมูลทีม",
   "permWorklogRead": "สรุปบันทึกการทำงานของคุณเอง",
+  "permProjectCreate": "สร้างโปรเจกต์ (ต้องคลิกยืนยัน)",
   "newlyCreatedTag": "ใหม่",
   "publishBtn": "เผยแพร่ไปยังตลาดส่วนขยาย",
   "publishUpdateBtn": "อัปเดตบนตลาดส่วนขยาย",

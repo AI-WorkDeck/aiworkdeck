@@ -62,7 +62,7 @@
 // 广场装的插件调用一律 experimental_not_allowed——运行时闸是真保证，受理扫描只是辅助。
 import {
   getPlugins, getProjectFiles, getFileText, getAiConversations, invokePluginTool, pluginAiComplete, getPluginSettings, requestPluginIm, requestPluginNotifications,
-  requestPluginLawFirm,
+  requestPluginLawFirm, createPluginProject, requestPluginBidLeads,
   createEvidenceLink, addEvidenceTargets, getEvidenceLink, listEvidenceLinks,
   getTeam, getProjectMembers, getCurrentUser, searchProjectContent, getProjectTags, getProjectWorklogSummary,
   getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
@@ -547,6 +547,18 @@ export default {
               if (!this.projectId) throw Object.assign(new Error('A project is required'), { code: 'no_project' })
               const res = await getProjectWorklogSummary(this.projectId)
               return res && res.data !== undefined ? res.data : res
+            },
+            // 标讯检索与详情：支持全局无项目态，凭据完全留在宿主 PluginCredentialStore
+            bidLeads: async (operation, params, signal) => {
+              if (!['status', 'search', 'detail'].includes(operation)) throw Object.assign(new Error('Unknown service operation'), { code: 'unknown_operation' })
+              if (!this.hasPermission('network')) throw Object.assign(new Error('network is required'), { code: 'permission_denied' })
+              const body = params && typeof params === 'object' && !Array.isArray(params) ? { ...params } : {}
+              delete body.requestId
+              const res = await requestPluginBidLeads(this.pluginId, operation, body, { signal })
+              if (res && res.code !== undefined && res.code !== 0) {
+                throw Object.assign(new Error(res.message || 'Bid leads request failed'), { code: res.errorCode || 'invoke_failed' })
+              }
+              return res && res.data !== undefined ? res.data : res
             } },
           api: { searchProjectContent, getProjectTags, getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
             getLitigationVisualStatus, getLitigationDiagrams, getLitigationKickoffPrompt, restyleLitigationDiagram, packStatus, packInstall },
@@ -692,7 +704,7 @@ export default {
         // a global view);
         // ui.openWorkspace accepts { projectId } (older hosts ignore the argument).
         openProjectId: this.fileProjectId() ? String(this.fileProjectId()) : '',
-        capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry'],
+        capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry', 'projects.create', 'bidLeads'],
         language: getAppLanguage(),
         // 外壳自 dev-board#223 起有深浅两态，握手把当前生效的那个告诉插件
         theme: getResolvedTheme(),
@@ -838,6 +850,49 @@ export default {
             return { ok: true, result: clonePluginData(await this.businessServices().request(params.service, params.operation, data)) }
           } catch (e) {
             return { ok: false, error: { code: e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
+          }
+        }
+        case 'bidLeads.status':
+        case 'bidLeads.search':
+        case 'bidLeads.detail': {
+          try {
+            const op = method.slice('bidLeads.'.length)
+            return { ok: true, result: clonePluginData(await this.businessServices().request('bidLeads', op, params || {})) }
+          } catch (e) {
+            return { ok: false, error: { code: e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
+          }
+        }
+        case 'projects.create': {
+          if (!this.hasPermission('project_create')) return this.denied('project_create')
+          if (!this.userJustActedHere()) {
+            return { ok: false, error: { code: 'permission_denied', message: L('只能在用户刚点击插件里的按钮时新建项目，请再点一次', 'Projects can only be created right after the user clicks in the plugin; click again') } }
+          }
+          const name = typeof params.name === 'string' ? params.name.trim() : ''
+          if (!name || name.length > 120) {
+            return { ok: false, error: { code: 'invalid_params', message: L('项目名称不能为空且不超过 120 字', 'Project name is required and must be at most 120 characters') } }
+          }
+          const clientRequestId = params.clientRequestId == null ? '' : String(params.clientRequestId).trim()
+          if (clientRequestId.length > 128) {
+            return { ok: false, error: { code: 'invalid_params', message: L('clientRequestId 超过 128 字符上限', 'clientRequestId exceeds 128 characters') } }
+          }
+          const projectType = typeof params.projectType === 'string' && params.projectType.trim() ? params.projectType.trim() : 'BLANK'
+          const payload = { name, projectType }
+          if (clientRequestId) payload.clientRequestId = clientRequestId
+          if (typeof params.listedCompanyName === 'string' && params.listedCompanyName.trim()) payload.listedCompanyName = params.listedCompanyName.trim()
+          if (typeof params.targetCompanyName === 'string' && params.targetCompanyName.trim()) payload.targetCompanyName = params.targetCompanyName.trim()
+          const generation = this.sessionGeneration
+          try {
+            const res = await createPluginProject(this.pluginId, payload)
+            if (generation !== this.sessionGeneration) return this.staleContext()
+            if (!res || res.code !== 0 || !res.data?.projectId) {
+              return { ok: false, error: { code: res?.errorCode || 'invoke_failed', message: res?.message || L('创建项目失败', 'Failed to create project') } }
+            }
+            if (res.data.created) {
+              try { uni.$emit('awd:projects-changed') } catch (_) {}
+            }
+            return { ok: true, result: { projectId: String(res.data.projectId), name: String(res.data.name || name), created: !!res.data.created } }
+          } catch (e) {
+            return { ok: false, error: { code: e?.data?.errorCode || 'invoke_failed', message: e?.message || L('创建项目失败', 'Failed to create project') } }
           }
         }
         case 'im.downloadAttachment': {

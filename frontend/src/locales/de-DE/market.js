@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Zwischenablage",
   "permLawfirm": "Team-Informationen",
   "permWorklogRead": "Zusammenfassung Ihrer eigenen Arbeitsprotokolle",
+  "permProjectCreate": "Projekte erstellen (erfordert Ihren Klick)",
   "newlyCreatedTag": "Neu",
   "publishBtn": "Im Erweiterungsmarkt veröffentlichen",
   "publishUpdateBtn": "Im Erweiterungsmarkt aktualisieren",

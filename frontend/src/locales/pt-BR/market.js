@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Área de transferência",
   "permLawfirm": "Informações da equipe",
   "permWorklogRead": "Resumo dos seus próprios registros de trabalho",
+  "permProjectCreate": "Criar projetos (requer seu clique)",
   "newlyCreatedTag": "Novo",
   "publishBtn": "Publicar na loja de extensões",
   "publishUpdateBtn": "Atualizar na loja de extensões",
