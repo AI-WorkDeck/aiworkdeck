@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class DocInsightController {
 
     private final DocInsightService svc;
+    private final com.checkba.service.platform.PaidServicePrices prices;
 
     private Long uid(String sessionId) {
         Long u = AuthController.getUserIdFromSession(sessionId);
@@ -46,7 +47,9 @@ public class DocInsightController {
     public StartResult parse(@PathVariable Long projectId,
                              @RequestBody ParseReq req,
                              @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        return svc.startParse(uid(sessionId), projectId, req == null ? null : req.getDocFileId());
+        Long user = uid(sessionId);
+        return prices.spend(req == null ? null : req.getPayer(),
+                () -> svc.startParse(user, projectId, req == null ? null : req.getDocFileId()));
     }
 
     /** 最近一次解析的结果：run + 实体（不含检索详情）+ 全部发现（含 detail）。 */
@@ -69,8 +72,10 @@ public class DocInsightController {
     @PostMapping("/entities/{entityId}/refresh")
     public EntityView refresh(@PathVariable Long projectId,
                               @PathVariable Long entityId,
+                              @RequestParam(required = false) String payer,
                               @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        return svc.refreshEntity(uid(sessionId), projectId, entityId);
+        Long user = uid(sessionId);
+        return prices.spend(payer, () -> svc.refreshEntity(user, projectId, entityId));
     }
 
     /** Review the current unsaved Writer body. Local mode never calls a model or an external source. */
@@ -85,6 +90,8 @@ public class DocInsightController {
 
     @Data
     public static class ParseReq {
+        /** 用户看价格时的付款账户（price-notice 回的 payer）；没有就不花余额。 */
+        private String payer;
         private Long docFileId;
     }
 

@@ -9,12 +9,20 @@
 //
 // Pure module (no uni / vue imports) so node --test can run it.
 import { isCreditsRequired } from './requireAccountCore.js'
+import {
+  OWN_AI_ERROR_KEYS,
+  OWN_AI_ERROR_SPEC,
+  ownAiProviderDisplayName,
+  parseOwnAiError,
+  redactOwnAiSecrets,
+} from './ownAiAccounts.js'
 
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
   'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
   'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'unknown',
+  ...OWN_AI_ERROR_KEYS,
 ])
 
 // What the primary button does for each message. The component renders it; callers wire it.
@@ -31,6 +39,8 @@ const ACTION = {
   balanceTooLowForRequest: 'topUp',
   // 0.95.2: the platform's own provider account is short; nothing for the user to top up.
   platformCreditsUnavailable: 'retry',
+  // dev-board#2863 (INTERFACE.md §4): own AI account failures never open official Top Up.
+  ...Object.fromEntries(Object.values(OWN_AI_ERROR_SPEC).map((s) => [s.key, s.action])),
   // dev-board#2611: the server has no model configured; retrying fails the same way, so no button.
   modelNotConfigured: '',
 }
@@ -87,13 +97,30 @@ const MARKETPLACE = /registry|marketplace|插件市场|unable to tunnel/i
 export function toUserMessage(err, ctx = {}) {
   // dev-board#2320: the backend already chose the notice it saves in history; show that one
   const raw = textOf(err)
+
+  // dev-board#2863 (INTERFACE.md §4): match AI_OWN_ACCOUNT FIRST — before official balanceLow,
+  // 402/429, or AI_NOTICE — so own-account failures never send the user to official Top Up.
+  const ownAi = parseOwnAiError(raw)
+  if (ownAi) {
+    const providerName = ownAiProviderDisplayName(ownAi.provider, ctx.translate)
+    return {
+      key: ownAi.key,
+      params: { ...(ctx.params || {}), provider: providerName },
+      action: ownAi.action,
+      secondaryAction: ownAi.secondaryAction || '',
+      provider: ownAi.provider,
+      reason: ownAi.reason,
+      detail: redactOwnAiSecrets(ownAi.readable).slice(0, DETAIL_MAX),
+    }
+  }
+
   const chosen = (/ \[AI_NOTICE:(\w+)\]/.exec(raw) || [])[1]
   const text = raw.replace(/ \[AI_NOTICE:\w+\]/, '')
   const status = statusOf(err, text)
   const code = codeOf(err)
   const name = String((err && err.name) || '')
   const statusLabel = status && !text.includes('HTTP ' + status) ? 'HTTP ' + status : ''
-  const detail = [statusLabel, text].filter(Boolean).join(' · ').slice(0, DETAIL_MAX)
+  const detail = redactOwnAiSecrets([statusLabel, text].filter(Boolean).join(' · ')).slice(0, DETAIL_MAX)
   const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: key in ACTION ? ACTION[key] : 'retry', detail })
   const fallback = ERROR_KEYS.includes(ctx.fallbackKey) ? ctx.fallbackKey : 'unknown'
 
@@ -104,7 +131,7 @@ export function toUserMessage(err, ctx = {}) {
   if (code === 4010) return done('sessionExpired')
   // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text
   if (isCreditsRequired(err)) return done('balanceLow')
-  if (status === 402 || code === 4020 || /AI_QUOTA_EXHAUSTED|insufficient (balance|credit)|credit has run out|credits balance is insufficient|no credits balance|余额不足|余额为空|额度不足|额度已用完/i.test(text)) return done('balanceLow')
+  if (status === 402 || code === 4020 || /AI_QUOTA_EXHAUSTED|insufficient (balance|credit)|credit has run out|balance is insufficient|no credits balance|balance has run out|余额不足|余额为空|余额已用完|额度不足|额度已用完/i.test(text)) return done('balanceLow')
   if (status === 429 || code === 4290 || /rate.?limit|too many requests|限流/i.test(text)) return done('rateLimited')
   if (KEY_INVALID.test(text)) return done('modelKeyInvalid')
   if (MODEL_UNAVAILABLE.test(text)) return done('modelUnavailable')

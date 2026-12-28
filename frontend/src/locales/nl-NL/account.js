@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Proefversie niet gestart · {days} dagen / {calls} AI-beurten",
-  "trialActive": "Proefversie · {days} dagen resterend · {calls} AI-beurten resterend",
-  "trialExhaustedCalls": "AI-beurten van de proefversie opgebruikt",
-  "trialExpiredDays": "Proefversie beëindigd",
-  "trialStale": "(offline, saldo wacht op synchronisatie)",
-  "trialTerms": "Afhankelijk van de overeenkomst",
   "standardUserRole": "Standaardgebruiker",
   "backToProjectList": "Terug naar projecten",
   "confirmBtn": "Bevestigen",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "Succesvol geregistreerd",
   "registerFailedToast": "Registratie mislukt",
   "newOrOpenProjectTitle": "Project maken of openen",
-  "newProjectSubtitle": "Een project is gewoon een map op uw computer: bestanden blijven op hun plek en zijn altijd zichtbaar in Finder.",
+  "newProjectSubtitle": "Een project is gewoon een map op uw computer: bestanden blijven op hun plek en u kunt ze daar altijd bekijken.",
   "openFolderTitle": "Map openen…",
   "openFolderDesc": "Open een bestaande map op uw computer als project — de bestanden worden automatisch toegevoegd aan de bestandsboom",
   "createFolderTitle": "Nieuwe projectmap…",

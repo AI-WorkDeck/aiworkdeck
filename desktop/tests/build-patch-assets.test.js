@@ -15,10 +15,24 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const http = require('http')
+const { spawnSync } = require('node:child_process')
+const { writeFrontend, code: frontendCode } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
 
 const { loadPrevManifest } = require('../scripts/build-patch-assets')
 
 const FAST = { attempts: 3, retryDelayMs: 5 }
+
+test('patch CLI rejects an old frontend before writing or signing assets', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'patch-frontend-gate-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  writeFrontend(dir, frontendCode.replace('@vue/shared v3.5.44', '@vue/shared v3.4.21'))
+  const out = path.join(dir, 'output')
+  const result = spawnSync(process.execPath, [path.resolve(__dirname, '../scripts/build-patch-assets.js'),
+    '--version', '0.99.0', '--backend', 'unused.jar', '--h5', dir, '--zeta', dir, '--out', out], { encoding: 'utf8' })
+  assert.strictEqual(result.status, 1)
+  assert.match(result.stderr, /expected @vue\/shared 3.5.44/)
+  assert.ok(!fs.existsSync(out))
+})
 
 // 起一个可编程的本地 http server，模拟镜像站的各种响应
 function startServer(handler) {

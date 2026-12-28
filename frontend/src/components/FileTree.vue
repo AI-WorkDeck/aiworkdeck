@@ -3252,7 +3252,7 @@ export default {
           return
         }
         uni.showModal(pdfConversionRecoveryOptions({
-          error: e, items: [item], t: (key) => this.$t(key),
+          error: e, items: [item], t: (key) => this.$t(key), canRecover: this.builtInPdfExport,
           openFile: (file) => this.$emit('file-open', file),
           exportFile: (file) => { if (this.projectId === projectId) this.$emit('file-export-pdf', file) },
         }))
@@ -3289,7 +3289,7 @@ export default {
         console.error('合并为 PDF 失败:', e)
         uni.hideLoading()
         uni.showModal(pdfConversionRecoveryOptions({
-          error: e, items, t: (key) => this.$t(key),
+          error: e, items, t: (key) => this.$t(key), canRecover: this.builtInPdfExport,
           openFile: (file) => this.$emit('file-open', file),
           exportFile: (file) => { if (this.projectId === projectId) this.$emit('file-export-pdf', file) },
         }))

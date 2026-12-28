@@ -115,7 +115,7 @@ class AccountSessionExpiryTest {
     @Test void allCurrentAccountRequestShapesRecordRejection() {
         List<Consumer<AccountService>> requests = List.of(AccountService::fetchProfile, AccountService::fetchAiKey,
                 s -> s.updateDisplayName("New"), s -> s.uploadAvatar(new byte[]{1}, "test.png", "image/png"),
-                s -> s.uploadTeamUsage("{}"), s -> s.purchaseSku("clipboard.unlimited"),
+                s -> s.uploadTeamUsage("{}"),
                 s -> s.createRecharge(100, "synthetic-recharge"));
         for (Consumer<AccountService> request : requests) {
             Transport transport = new Transport();
@@ -228,7 +228,7 @@ class AccountSessionExpiryTest {
     @Test void accountRequestCannotPairOldCredentialSnapshotWithNewConnectionVersion() {
         List<Consumer<AccountService>> requests = List.of(AccountService::fetchLedger, AccountService::fetchAiKey,
                 s -> s.updateDisplayName("New"), s -> s.uploadAvatar(new byte[]{1}, "test.png", "image/png"),
-                s -> s.uploadTeamUsage("{}"), s -> s.purchaseSku("clipboard.unlimited"),
+                s -> s.uploadTeamUsage("{}"),
                 s -> s.createRecharge(100, "synthetic-recharge"));
         for (Consumer<AccountService> request : requests) {
             ReconnectingService service = new ReconnectingService();
@@ -278,5 +278,24 @@ class AccountSessionExpiryTest {
         PlatformGatewayClient client = new PlatformGatewayClient(gateway, service, site);
         assertThrows(RuntimeException.class, () -> client.postJson("/api/gateway/asr/ticket", Map.of(), false, 10));
         assertExpired(service);
+    }
+
+    /** 付款的是谁（dev-board#2827）：站点、账户、哪一次连接；不含 Key。 */
+    @Test void payerNamesTheAccountAndTheConnection() {
+        Transport transport = new Transport();
+        AccountService service = new AccountService(site, directory.toString(), transport, null);
+        assertEquals("", service.payer());
+        service.connect(KEY);
+        String first = service.payer();
+        assertTrue(first.startsWith("cn:synthetic-account#"), first);
+        assertFalse(first.contains(KEY));
+        service.connect(NEW_KEY);
+        assertNotEquals(first, service.payer());
+        assertTrue(service.payer().startsWith("cn:synthetic-account#"));
+        transport.reply = new AccountTransport.Reply(200, "{\"displayName\":\"Test\"}");
+        service.connect(KEY);
+        assertTrue(service.payer().startsWith("cn:?#"), service.payer());
+        service.disconnect();
+        assertEquals("", service.payer());
     }
 }

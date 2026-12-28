@@ -356,3 +356,82 @@ test('发送契约：不附带正文也上送 activeContext 壳；model/skillIds
     attachedFiles.value = []
   }
 })
+
+test('自有 AI 账户错误（AI_OWN_ACCOUNT）：优先于官方配额判断，不挂充值按钮、不外漏协议码与密钥（dev-board#2863）', async () => {
+  const { setLang, getLangTag, t } = await import('./i18n.js')
+  const prevLang = getLangTag()
+  setLang('zh-CN')
+  store.clear()
+  const cases = [
+    {
+      id: '25',
+      payload: {
+        message: 'Stream Error: AI_OWN_ACCOUNT:deepseek:no_balance: DeepSeek 余额不足 [AI_NOTICE:balanceLow]',
+        reason: 'no_credits',
+      },
+      expectIncludes: 'DeepSeek',
+      forbid: ['AI_OWN_ACCOUNT', 'Stream Error', 'AI_NOTICE'],
+    },
+    {
+      id: '26',
+      payload: {
+        message: 'Stream Error: AI_OWN_ACCOUNT:claude:invalid_key: Claude rejected sk-ant-secret-99999999',
+      },
+      expectIncludes: 'Claude',
+      forbid: ['AI_OWN_ACCOUNT', 'Stream Error', 'sk-ant-secret-99999999'],
+    },
+    {
+      id: '27',
+      payload: {
+        message: 'Stream Error: AI_OWN_ACCOUNT:custom:unreachable: Connection refused',
+      },
+      expectIncludes: t('ownAiProviderCustom'),
+      forbid: ['AI_OWN_ACCOUNT', 'Stream Error', 'Connection refused'],
+    },
+  ]
+
+  try {
+    for (const c of cases) {
+      const chunks = [sseEvent('error', c.payload)]
+      const f = stubFetch((url) => {
+        if (url.includes('/api/ai/history')) return jsonReply([])
+        if (url.endsWith('/api/agent/conversations')) return jsonReply({ conversationId: `conv-own-${c.id}` })
+        if (url.includes('/api/agent/connect/')) return sseScriptedResponse([])
+        if (url.endsWith('/api/agent/chat')) return jsonReply({ code: 0 })
+        if (url.includes('/api/ai/models') || url.includes('/api/skills/list')) return jsonReply([], false, 404)
+        if (url.includes('/api/agent/cancel/')) return jsonReply({})
+        throw new Error('未预期请求: ' + url)
+      })
+      try {
+        await activateSession({
+          settings: { serverUrl: 'https://x.example', token: 'awdt_own' }, projectId: c.id
+        })
+        await stop()
+        globalThis.fetch = async (url) => {
+          if (String(url).includes('/api/agent/connect/')) return sseScriptedResponse(chunks)
+          if (String(url).endsWith('/api/agent/chat')) return jsonReply({ code: 0 })
+          if (String(url).includes('/api/ai/history')) return jsonReply([])
+          return jsonReply({}, false, 404)
+        }
+        input.value = '触发自有账户错误'
+        await send()
+        assert.ok(await until(() => {
+          const last = messages.value[messages.value.length - 1]
+          return last && last.role === 'assistant' && last.error
+        }), `等待 error 事件超时 (${c.id})`)
+        const last = messages.value[messages.value.length - 1]
+        assert.notEqual(last.errorKind, 'quota', '自有账户报错绝不能挂官方充值按钮')
+        assert.ok(last.error.includes(c.expectIncludes), `应说明服务商 ${c.expectIncludes}，实际: ${last.error}`)
+        for (const bad of c.forbid) {
+          assert.ok(!last.error.includes(bad), `不许外漏 "${bad}"，实际: ${last.error}`)
+        }
+        assert.equal(streaming.value, false)
+      } finally {
+        await stop()
+        f.restore()
+      }
+    }
+  } finally {
+    setLang(prevLang)
+  }
+})

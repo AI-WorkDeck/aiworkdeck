@@ -36,7 +36,7 @@ function insightFixture(docFileId = 10) {
   }
   const create = load('../../src/utils/pluginInsightServices.js', 'createPluginInsightServices', {
     getDocInsight: async () => ({ code: 0, data: { entities: [{ id: 31, kind: 'DOC', name: '依据' }] } }),
-    getDocInsightEntity: async () => ({}), refreshDocInsightEntity: async () => ({}), parseDocInsight: async () => ({}), reviews,
+    getDocInsightEntity: async () => ({}), refreshDocInsightEntity: async () => ({}), parseDocInsight: async () => ({}), tellPrice: async () => true, reviews,
   })
   const service = create({ projectId: () => 12, permissions: () => permissions, isCurrent: () => true,
     actions: {

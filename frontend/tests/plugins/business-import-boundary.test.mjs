@@ -4,14 +4,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
+import { vueSharedGate } from '../../scripts/vue-shared-gate.mjs'
 
 // Execute the real config hook with each platform's path implementation. Uni
 // compilation is covered by build:h5; these tests do not reproduce the rewrite.
 const source = readFileSync(new URL('../../vite.business-plugins.config.js', import.meta.url), 'utf8')
   .replace(/^import .*\n/gm, '').replace('export default defineConfig(', 'return defineConfig(')
 function transform(platform, root, plugin) {
-  const config = new Function('__dirname', 'resolve', 'process', 'defineConfig', 'uni', source)(
-    root, platform.resolve, { env: { AWD_BUSINESS_PLUGIN: plugin } }, value => value, () => ({}))
+  const config = new Function('__dirname', 'resolve', 'process', 'defineConfig', 'uni', 'vueSharedGate', source)(
+    root, platform.resolve, { env: { AWD_BUSINESS_PLUGIN: plugin } }, value => value, () => ({}), vueSharedGate)
   return config.plugins.find(item => item.name === 'business-plugin-import-boundary').transform
 }
 const plugins = ['search', 'voice', 'desensitize', 'litigation-visual', 'calendar', 'favorites', 'clipboard', 'insight']
@@ -39,6 +40,8 @@ for (const [label, platform, root] of [['Windows', win32, 'D:\\a\\AI WorkDeck\\f
       assert.equal(rewrite(input, platform.join(root, 'src/components/Panel.vue')), expected)
     }
     assert.equal(transform(platform, root, 'insight')('import review from "@/services/contractReview.js"', file), `import review from "${normalized}/plugin-app/insight/api.js"`)
+    // 单价由宿主在 pluginInsightServices.js 里问，面板里不再问第二次
+    assert.equal(transform(platform, root, 'insight')("import { tellPrice } from '@/utils/priceNoticeGate.js'", file), `import { tellPrice } from '${normalized}/plugin-app/insight/api.js'`)
   })
   test(label + ': ordinary source imports work without rewriting sibling directories or non-code files', () => {
     const rewrite = transform(platform, root, 'search')
@@ -54,9 +57,9 @@ test('litigation plugin includes the install translation namespace and declares 
   // Use the real loader; substitute only compilation to retain readable messages.
   const compiledSource = source.replace('baseCompile(value, { mode: \'normal\' }).code', 'JSON.stringify(value)')
   const readable = new Function('__dirname', 'resolve', 'process', 'defineConfig', 'uni',
-    'SUPPORTED_LOCALE_CODES', 'pathToFileURL', compiledSource)(
+    'SUPPORTED_LOCALE_CODES', 'pathToFileURL', 'vueSharedGate', compiledSource)(
     root, posix.resolve, { env: { AWD_BUSINESS_PLUGIN: 'litigation-visual' } }, value => value, () => ({}),
-    ['zh-CN', 'en-US'], (await import('node:url')).pathToFileURL)
+    ['zh-CN', 'en-US'], (await import('node:url')).pathToFileURL, vueSharedGate)
   const output = await readable.plugins[0].load('\0business-messages')
   const messages = new Function(output.replace('export default', 'return'))()
   assert.equal(messages['zh-CN'].market.install, '安装')

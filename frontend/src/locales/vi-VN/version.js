@@ -558,7 +558,7 @@ export default {
   "remoteAheadPlusMaterials": "; thêm {count} tài liệu của khách hàng",
   "submitGuidePullMaterials": "Lấy {count} tài liệu mới của khách hàng",
   "localOnlyNoticeTitle": "Các tệp này vẫn ở trên máy này",
-  "localOnlyNoticeBody": "Đã nộp. {files} vượt hạn mức chia sẻ miễn phí và vẫn ở trên máy của bạn; đồng nghiệp thấy chỗ giữ chỗ. Bật sao lưu đám mây rồi nộp lại để chia sẻ.",
+  "localOnlyNoticeBody": "Đã nộp. {files} vượt giới hạn chia sẻ miễn phí và vẫn ở trên máy của bạn; đồng nghiệp thấy chỗ giữ chỗ. Bật sao lưu đám mây rồi nộp lại để chia sẻ.",
   "localOnlyNoticeMore": " và tổng cộng {count}",
   "localOnlyNoticeAction": "Bật sao lưu tệp lên đám mây",
   "localOnlyNoticeOk": "Đã hiểu",

@@ -558,7 +558,7 @@ export default {
   "remoteAheadPlusMaterials": "；另有客戶材料 {count} 份",
   "submitGuidePullMaterials": "取回客戶交來的 {count} 份材料",
   "localOnlyNoticeTitle": "這些檔案留在了本機",
-  "localOnlyNoticeBody": "已交稿。{files} 超出了免費共享額度，只在你這台電腦上，同事會看到佔位。開啟檔案雲端備份後再交稿即可共享。",
+  "localOnlyNoticeBody": "已交稿。{files} 超出了免費共享上限，只在你這台電腦上，同事會看到佔位。開啟檔案雲端備份後再交稿即可共享。",
   "localOnlyNoticeMore": "等 {count} 份",
   "localOnlyNoticeAction": "開啟檔案雲端備份",
   "localOnlyNoticeOk": "知道了",

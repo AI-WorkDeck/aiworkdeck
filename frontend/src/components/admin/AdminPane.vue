@@ -102,64 +102,62 @@
           scroll-y
           class="config-scroll"
         >
-          <SettingsSection :title="$t('admin.aiSectionTitle')" >
-              <!-- 2026-08-21 起产品只有官方版：AI 一律走平台 Credits 通道（AWD_CLOUD），
-                   供应商单选、OpenRouter 自备 Key、本地 Ollama 三块都不再在界面上出现
-                   （后端三档枚举与设置键原样保留）。老用户以前切过别的档位时，
-                   这里给一条提示 + 一键切回；否则整块不渲染。 -->
-              <view v-if="legacyProvider" class="awd-set-note warn">
-                <text class="awd-set-note-title">{{ $t('admin.legacyProviderTitle') }}</text>
-                <text>{{ $t('admin.legacyProviderBody') }}</text>
-                <text class="platform-link" @tap="switchToOfficialChannel">{{ $t('admin.switchToOfficialChannel') }}</text>
-              </view>
+          <OwnAiAccountsSection
+            :focus-provider="ownAiFocusProvider"
+            @active-changed="onOwnAiActiveChanged"
+            @availability-changed="ownAiAvailable = $event"
+          >
+            <template #official-models>
+              <SettingsSection :title="ownAiAvailable ? '' : $t('admin.aiSectionTitle')">
+                  <!-- 老用户以前切过旧版供应商时，这里给一条提示 + 一键切回；否则整块不渲染。 -->
+                  <view v-if="legacyProvider" class="awd-set-note warn">
+                    <text class="awd-set-note-title">{{ $t('admin.legacyProviderTitle') }}</text>
+                    <text>{{ $t('admin.legacyProviderBody') }}</text>
+                    <text class="platform-link" @tap="switchToOfficialChannel">{{ $t('admin.switchToOfficialChannel') }}</text>
+                  </view>
 
-              <!-- 模型选择。清单唯一来源是后端模型目录（GET /api/ai/models）——
-                   历史上前端硬编码过两份互不同步的清单，结果是「后端加模型用户看不到、
-                   前端加模型被工厂静默回落默认模型」。
-                   系统提示词的 OLLAMA / GEMINI 两个 tab 已随 v1 对话通道移除：
-                   唯一读者是已删的 AiChatService，对四条通道本来就全部失效。
-                   模型下拉是官方版里用户唯一还能选的 AI 参数。 -->
-              <view v-if="legacyProvider" class="section-divider"></view>
-              <view class="section-header-inline">
-                  <text class="section-title-sm">{{ $t('admin.modelSelectionTitle') }}</text>
-              </view>
-              <!-- Q3：没登录时就地给「登录」，不再让人去找不存在的「右上角」 -->
-              <view v-if="modelCatalogNeedsSignIn" class="field-note field-note-warn catalog-signin">
-                <text>{{ $t('admin.catalogNeedsSignIn') }}</text>
-                <text class="platform-link" @tap="onLoginAccount">{{ $t('account.accountEntry.loginAccountButton') }}</text>
-              </view>
-              <text v-else-if="modelCatalogError" class="field-note field-note-warn">{{ modelCatalogError }}</text>
-              <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="defaultModelHint">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('defaultModel')"
-                  :value="modelIndex('defaultModel')"
-                  @change="onModelPick('defaultModel', $event)"
-                />
-              </SettingsRow>
-              <SettingsRow :label="$t('admin.auxModelLabel')" :hint="$t('admin.auxModelNote')">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('auxModel')"
-                  :value="modelIndex('auxModel')"
-                  @change="onModelPick('auxModel', $event)"
-                />
-              </SettingsRow>
-              <SettingsRow :label="$t('admin.subagentModelLabel')" :hint="$t('admin.subagentModelNote')">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('subagentModel')"
-                  :value="modelIndex('subagentModel')"
-                  @change="onModelPick('subagentModel', $event)"
-                />
-              </SettingsRow>
+                  <view v-if="legacyProvider" class="section-divider"></view>
+                  <view v-if="!ownAiAvailable" class="section-header-inline">
+                      <text class="section-title-sm">{{ $t('admin.modelSelectionTitle') }}</text>
+                  </view>
+                  <!-- Q3：没登录时就地给「登录」，不再让人去找不存在的「右上角」 -->
+                  <view v-if="modelCatalogNeedsSignIn" class="field-note field-note-warn catalog-signin">
+                    <text>{{ $t('admin.catalogNeedsSignIn') }}</text>
+                    <text class="platform-link" @tap="onLoginAccount">{{ $t('account.accountEntry.loginAccountButton') }}</text>
+                  </view>
+                  <text v-else-if="modelCatalogError" class="field-note field-note-warn">{{ modelCatalogError }}</text>
+                  <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="defaultModelHint">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('defaultModel')"
+                      :value="modelIndex('defaultModel')"
+                      @change="onModelPick('defaultModel', $event)"
+                    />
+                  </SettingsRow>
+                  <!-- 看不到「用哪家的 AI」登记区的人没有「当前账户」可言，说明只留前半句 -->
+                  <SettingsRow :label="$t('admin.ownAi.auxTaskLabel')" :hint="ownAiAvailable ? $t('admin.ownAi.auxTaskHint') : $t('admin.ownAi.auxTaskHintShort')">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('auxModel')"
+                      :value="modelIndex('auxModel')"
+                      @change="onModelPick('auxModel', $event)"
+                    />
+                  </SettingsRow>
+                  <!-- 只给单独选过的人看：这个选择仍在生效、决定花费，不能看不到。看已保存的值，改回「继承」保存后才收起 -->
+                  <SettingsRow v-if="storedModels.subagentModel" :label="$t('admin.subagentModelLabel')" :hint="$t('admin.subagentModelNote')">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('subagentModel')"
+                      :value="modelIndex('subagentModel')"
+                      @change="onModelPick('subagentModel', $event)"
+                    />
+                  </SettingsRow>
+                  <text v-if="catalogModels.some(isReferencePrice)" class="field-note">{{ $t('chat.modelPriceReference') }} · {{ $t('chat.modelPriceReferenceHint') }}</text>
+              </SettingsSection>
+            </template>
+          </OwnAiAccountsSection>
 
-              <text v-if="catalogModels.some(isReferencePrice)" class="field-note">{{ $t('chat.modelPriceReference') }} · {{ $t('chat.modelPriceReferenceHint') }}</text>
-
-              <view class="section-divider"></view>
-              <view class="section-header-inline">
-                  <text class="section-title-sm">{{ $t('chat.builtinWorkflowsFoldEntry') }}</text>
-              </view>
+          <SettingsSection :title="$t('chat.builtinWorkflowsFoldEntry')">
               <text class="field-note">
                 {{ $t('chat.builtinWorkflowsSub') }}
               </text>
@@ -171,8 +169,8 @@
           <!-- 扫描件识别（OCR）：属于 AI 功能，原先误放在「账户与余额」里 -->
           <OcrRoutingSettings ref="ocrRouting" :key="'ocr-routing-' + identityCurrentId" />
 
-          <!-- 保存按钮 -->
-          <view class="fixed-footer">
+          <!-- 保存按钮（仅在官方 AI 模式下需要保存官方模型下拉；自备账户模型即时保存） -->
+          <view v-if="!ownAiActiveProvider" class="fixed-footer">
             <button
               class="btn-save"
               type="primary"
@@ -298,7 +296,7 @@
           <template v-if="accountLoadState === 'ready' && account.connected">
             <!-- 会员钱包卡（dev-board#183）：余额 + 充值 + 等级/成长值/升档进度。
                  原「余额」小指标行（account-metrics）已收进本卡，别再加回去。 -->
-            <SettingsSection :title="$t('admin.walletCardTitle')" :description="siteInUse ? $t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd') : ''">
+            <SettingsSection :title="$t('admin.walletCardTitle')" :description="siteInUse && membershipData ? $t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd') : ''">
                 <view class="provider-card">
                   <view class="wallet-main">
                     <view class="wallet-left">
@@ -325,7 +323,7 @@
                       </template>
                       <text v-else class="wallet-progress-text">{{ $t('admin.topTierReached') }}</text>
                       <text v-if="tierBonusPermille > 0" class="wallet-bonus">
-                        {{ $t('admin.tierBonusNote', { permille: tierBonusPermille }) }}
+                        {{ $t('admin.tierBonusNote', { percent: tierBonusPermille / 10 }) }}
                       </text>
                     </view>
                   </view>
@@ -374,7 +372,7 @@
                     </view>
                   </view>
                   <!-- 等级规则：七档表全部来自 getAccountMembership 的 tiers，不在前端硬编码第二份 -->
-                  <view class="wallet-rules">
+                  <view v-if="membershipData" class="wallet-rules">
                     <view class="wallet-rules-head">
                       <text class="wallet-rules-toggle" @tap="tierRulesOpen = !tierRulesOpen">
                         {{ tierRulesOpen ? $t('admin.tierRulesCollapse') : $t('admin.tierRulesToggle') }}
@@ -395,7 +393,7 @@
                       >
                         <text class="wallet-tier-td">{{ tierDisplayName(tier) }}</text>
                         <text class="wallet-tier-td">{{ tier.threshold || 0 }}</text>
-                        <text class="wallet-tier-td">{{ tier.bonusPermille > 0 ? $t('admin.tierBonusCell', { permille: tier.bonusPermille }) : '—' }}</text>
+                        <text class="wallet-tier-td">{{ tier.bonusPermille > 0 ? $t('admin.tierBonusCell', { percent: tier.bonusPermille / 10 }) : '—' }}</text>
                       </view>
                     </view>
                   </view>
@@ -404,8 +402,8 @@
 
             <SettingsSection v-if="subscription && siteInUse" :title="$t('admin.subscriptionTitle')" :description="$t('admin.subscriptionSeparate')">
               <view v-if="subscription.active" class="provider-card">
-                <text class="provider-name">{{ $t('admin.subscriptionMonth', { used: subscriptionCredits(subscription.monthlyUsedCents), limit: subscriptionCredits(subscription.monthlyLimitCents) }) }}</text>
-                <text class="account-note">{{ $t('admin.subscriptionWeek', { used: subscriptionCredits(subscription.weeklyUsedCents), limit: subscriptionCredits(subscription.weeklyLimitCents) }) }}</text>
+                <text class="provider-name">{{ $t('admin.subscriptionMonth', { used: subscriptionAmount(subscription.monthlyUsedCents), limit: subscriptionAmount(subscription.monthlyLimitCents) }) }}</text>
+                <text class="account-note">{{ $t('admin.subscriptionWeek', { used: subscriptionAmount(subscription.weeklyUsedCents), limit: subscriptionAmount(subscription.weeklyLimitCents) }) }}</text>
                 <text class="account-note">{{ $t('admin.subscriptionReset', { date: formatUsageTime(subscription.weeklyEnd) }) }}</text>
                 <text class="account-note">{{ $t('admin.subscriptionEnds', { date: formatUsageTime(subscription.periodEnd) }) }}</text>
                 <text class="account-note">{{ $t(subscription.walletFallbackEnabled ? 'admin.subscriptionFallbackOn' : 'admin.subscriptionFallbackOff') }}</text>
@@ -416,9 +414,14 @@
                 </view>
               </view>
               <view v-else class="provider-card">
-                <text class="account-note">{{ $t(isCnSite ? 'admin.subscriptionInactiveNoteCn' : 'admin.subscriptionInactiveNote') }}</text>
+                <text class="account-note">{{ $t('admin.subscriptionInactiveNote') }}</text>
+                <!-- 首次价和之后的价总是一起写；官网没答的那一行不显示（dev-board#2827） -->
+                <text v-if="pro" class="account-note">{{ pro.intro ? $t('prices.proTerms', pro) : $t('prices.proPrice', { price: pro.standard }) }}</text>
+                <text v-if="proContents.aiUse" class="account-note">{{ $t('prices.aiUse', proContents.aiUse) }}</text>
+                <text v-if="proContents.storage" class="account-note">{{ $t('prices.storage', { size: proContents.storage }) }}</text>
+                <text class="account-note">{{ $t('prices.noRenewal') }}</text>
                 <text v-if="isBqtBilling" class="account-note">{{ $t('admin.bqtPayInApp') }}</text>
-                <button v-else class="comp-btn" @tap="isCnSite ? onSubscribePro() : openSubscriptionAccount()">{{ $t(isCnSite ? 'admin.subscriptionSubscribeBtnCn' : 'admin.subscriptionSubscribeBtn') }}</button>
+                <button v-else class="comp-btn" @tap="isCnSite ? onSubscribePro() : openSubscriptionAccount()">{{ $t(isCnSite ? 'prices.proCta' : 'admin.subscriptionSubscribeBtn') }}</button>
               </view>
             </SettingsSection>
 
@@ -492,12 +495,8 @@
             </SettingsSection>
           </template>
 
-          <!-- 文件缓存区存储位置。
-               「当前位置」永远显示，不按权益隐藏：权益可能在自选位置生效之后失效
-               （Key 被吊销、断开账户、离线超宽限），数据仍在自选路径上照常读写。
-               此时若把整块藏起来，用户就看不到自己的文件在哪，也看不到下面那句
-               「该目录当前不可访问」——而那是文件突然打不开时唯一的指路牌。
-               未解锁时藏的是「更改位置」这个付费动作，不是信息本身。 -->
+          <!-- 文件缓存区存储位置。「当前位置」永远显示：自选目录不可访问时，
+               下面那句「该目录当前不可访问」是文件突然打不开时唯一的指路牌。 -->
           <SettingsSection v-if="storageLocation.path" :title="$t('admin.storageSectionTitle')" :description="$t('admin.storageSectionSubtitle')">
               <SettingsRow :label="$t('admin.storageCurrentLabel')">
                 <text class="storage-path">{{ storageLocation.path }}</text>
@@ -508,22 +507,15 @@
               <text v-else-if="!storageLocation.custom" class="account-note">
                 {{ $t('admin.storageDefaultNote') }}
               </text>
-              <UnlockHint
-                v-if="!storageCanMove"
-                :text="$t('admin.unlockHintStorage')"
-                sku-id="feature:stage.unlimited"
-              />
+              <VersionUsageRow v-if="storageLocation.available" />
               <view class="account-connect-actions">
                 <button
-                  v-if="storageCanMove"
                   class="comp-btn"
                   :disabled="storageBusy"
                   @tap="onChangeStorageLocation"
                 >
                   {{ storageBusy ? $t('admin.migrating') : $t('admin.changeLocationButton') }}
                 </button>
-                <!-- 恢复默认不设权益闸：这是退回免费版的默认状态，不发放任何付费能力。
-                     锁在付费墙后面会让「权益失效 + 外置盘拔掉」的用户彻底出不来。 -->
                 <button
                   v-if="storageLocation.custom"
                   class="comp-btn"
@@ -533,7 +525,7 @@
                   {{ $t('admin.resetLocationButton') }}
                 </button>
               </view>
-              <text v-if="storageCanMove" class="account-note">
+              <text class="account-note">
                 {{ $t('admin.storageMoveNotePrefix') }}<text class="storage-emph">{{ $t('admin.storageMoveNoteEm') }}</text>{{ $t('admin.storageMoveNoteSuffix') }}
               </text>
           </SettingsSection>
@@ -586,7 +578,7 @@
                   v-model="budgetForm.lowBalance"
                   class="form-input"
                   type="digit"
-                  :placeholder="$t('platform.budgetUnit')"
+                  :placeholder="walletCurrencySymbol"
                 />
               </SettingsRow>
 
@@ -1106,7 +1098,7 @@ import {
   getAdminConfig, saveAdminConfig,
   getCrossBorderConsent, acceptCrossBorderConsent, withdrawCrossBorderConsent,
   getAccountStatus, connectAccount, getAccountUsage,
-  getAccountBalance, getAccountMembership, redeemAccountCode, getTeam,
+  getAccountBalance, getAccountMembership, getPlatformPrices, getCloudAccountGeneration, redeemAccountCode, getTeam,
   getStorageLocation, moveStorageLocation, resetStorageLocation,
   getLocalIdentityCandidates, selectLocalIdentity,
   getCurrentUser as fetchCurrentUser, uploadAvatar,
@@ -1132,13 +1124,13 @@ import { requireAccount, requireSubscription, broadcastAccountChanged, ACCOUNT_C
 import { recordAccountConsents } from '@/utils/accountConsent.js'
 import { cloudConsent, CLOUD_CONSENT_CHANGED_EVENT } from '@/services/cloudAiConsent.js'
 import CloudAiConsentCard from '@/components/account/CloudAiConsentCard.vue'
-import { refreshEntitlements, isEnabled, FEATURES } from '@/composables/useEntitlement.js'
+import { refreshEntitlements } from '@/composables/useEntitlement.js'
 import { loadIdentityProfile, readNudgeRecords, markNudgeShown, PROFILE_SOURCE } from '@/services/accountProfile.js'
 import { shouldPromptNameNudge } from '@/utils/identityProfile.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
-import UnlockHint from '@/components/UnlockHint.vue'
 import RechargeDialog from '@/components/RechargeDialog.vue'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
+import { amount, currencySymbol, proPrices, proIncludes } from '@/utils/prices.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
 import PersonalWorkLogPanel from '@/components/userprofile/PersonalWorkLogPanel.vue'
@@ -1149,6 +1141,7 @@ import PersonalSettingsPanel from '@/components/userprofile/PersonalSettingsPane
 import TeamPanel from '@/components/admin/TeamPanel.vue'
 import FirmAuditLogPanel from '@/components/admin/FirmAuditLogPanel.vue'
 import OcrRoutingSettings from '@/components/admin/OcrRoutingSettings.vue'
+import OwnAiAccountsSection from '@/components/admin/OwnAiAccountsSection.vue'
 import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import McpConnectionsPanel from '@/components/admin/McpConnectionsPanel.vue'
 import ExternalDependenciesPanel from '@/components/admin/ExternalDependenciesPanel.vue'
@@ -1160,6 +1153,7 @@ import SettingsSection from '@/components/settings/SettingsSection.vue'
 import DocGeneratorSetting from '@/components/settings/DocGeneratorSetting.vue'
 import VaultLocationSetting from '@/components/settings/VaultLocationSetting.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
+import VersionUsageRow from '@/components/settings/VersionUsageRow.vue'
 import { matterTypeLabel } from '@/config/matterTypes.js'
 import { localizeSites } from '@/utils/siteNames.js'
 import { toolDisplayName } from '@/utils/toolDisplayNames.js'
@@ -1212,8 +1206,10 @@ export default {
     AvatarInitial,
     DocGeneratorSetting,
     VaultLocationSetting,
+    VersionUsageRow,
     OcrRoutingSettings,
-    UnlockHint, RechargeDialog, AwdSelect, AwdSwitch, CloudAiConsentCard,
+    OwnAiAccountsSection,
+    RechargeDialog, AwdSelect, AwdSwitch, CloudAiConsentCard,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
     McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
     LanguagePicker, SettingsSection, SettingsRow,
@@ -1366,6 +1362,8 @@ export default {
       // 前端不许再自己硬编码任何模型清单。
       modelCatalog: null,
       modelCatalogError: '',
+      ownAiAvailable: false,
+      ownAiActiveProvider: null,
       // 对话框在本机选的模型（ai_selected_model）。聊天每轮按它发，优先于默认模型（巡检 1203-1530）
       composerModelId: '',
       modelCatalogNeedsSignIn: false,
@@ -1406,6 +1404,7 @@ export default {
       // 会员钱包卡（dev-board#183）。walletData 来自轻端点 getAccountBalance（余额），
       // membershipData 来自 getAccountMembership（等级/成长值/七档表），分开取分开失败
       walletData: { loaded: false, available: true, balanceCents: null, circleFirm: null, bqtQingtian: null },
+      prices: null, // 官网当次的价格，没答就是 null
       membershipData: null,
       redeemCodeInput: '',
       redeemBusy: false,
@@ -1422,9 +1421,9 @@ export default {
       keyAgreementChecked: false,
       entitlementBusy: false,
       // 文件缓存区存储位置（PR-C）
-      // { path, defaultPath, custom, available, movedAt, entitled }
+      // { path, defaultPath, custom, available, movedAt }
       // path 为空 = 后端没给（非单机模式/旧后端），整块不显示
-      storageLocation: { path: '', defaultPath: '', custom: false, available: true, entitled: false },
+      storageLocation: { path: '', defaultPath: '', custom: false, available: true },
       storageBusy: false,
       // 数据统计（匿名使用统计开关 + 本地统计）
       telemetrySettings: { rollupEnabled: true, eventsEnabled: false },
@@ -1486,20 +1485,10 @@ export default {
         ...(metaById[item.id] || { title: item.id, description: '' }),
       }))
     },
-    stageUnlimited() {
-      return isEnabled(FEATURES.STAGE_UNLIMITED)
-    },
     // 可切换的目标站点（不含当前站点）。钉定或单站时为空数组，界面上就没有切换入口
     siteSwitchTargets() {
       if (this.site.pinned || !this.site.multiSite) return []
       return (this.site.sites || []).filter((s) => s.id !== this.site.current)
-    },
-    // 能不能改到自选位置。以后端返回的 entitled 为准（它才是执行者）；
-    // 老后端不返回这个字段时退回本地权益缓存判断。
-    // 注意这只管「更改位置」这个付费动作——查看当前位置与恢复默认位置都不受它约束。
-    storageCanMove() {
-      const entitled = this.storageLocation.entitled
-      return entitled === undefined || entitled === null ? this.stageUnlimited : !!entitled
     },
     // 可见性只有这一处：desktopOnly（浏览器端没有的能力）+ 系统组要管理员。
     // 个人组对所有人可见，客户视图也一样——他也有自己的工作记录与账号安全。
@@ -1528,15 +1517,15 @@ export default {
         .filter((g) => g.items.length > 0)
     },
     /**
-     * 「有 N Credits 正被转写占用」的提示。
+     * 「有 ¥N 正被转写占用」的提示。
      *
      * 只在**确知**有未结算预扣时出现：`pendingHoldCents` 为 null 表示单价表没取到
      * （网关不可达/未连账户），那是「不知道」不是「零」，不能拿它编一个数出来。
      */
     pendingHoldNotice() {
       const cents = this.platformRemote.pendingHoldCents
-      if (typeof cents !== 'number' || cents <= 0) return ''
-      return this.$t('platform.holdNotice', { credits: (cents / 100).toFixed(2) })
+      if (!this.siteInUse || typeof cents !== 'number' || cents <= 0) return ''
+      return this.$t('platform.holdNotice', { amount: amount(cents, this.siteInUse) })
     },
     /**
      * 「余额已经低于你设的线」。
@@ -1548,27 +1537,31 @@ export default {
     lowBalanceNotice() {
       const threshold = this.platformState.budget.lowBalanceCents
       const balance = this.platformRemote.balanceCents
-      if (!threshold || threshold <= 0) return ''
+      if (!this.siteInUse || !threshold || threshold <= 0) return ''
       if (typeof balance !== 'number' || balance >= threshold) return ''
       return this.$t('platform.lowBalanceNotice', {
-        credits: (balance / 100).toFixed(2),
-        threshold: (threshold / 100).toFixed(2),
+        amount: amount(balance, this.siteInUse),
+        threshold: amount(threshold, this.siteInUse),
       })
     },
     // 本月合计。读不到时整句不显示——摆一个「合计 —」只是在占位置。
     usageTotalText() {
       const usage = this.platformRemote.usage
-      if (!usage) return ''
+      if (!usage || !this.siteInUse) return ''
       return this.$t('platform.usageTotal', {
-        credits: ((usage.totalCents || 0) / 100).toFixed(2),
+        amount: amount(usage.totalCents || 0, this.siteInUse),
         month: usage.month || '',
       })
     },
-    // 后端回来的 activeProvider 不是官方通道（老用户以前切过 OLLAMA / OPENROUTER）。
+    // 后端回来的 activeProvider 不是官方通道也不是用户自己的 AI 账户（dev-board#2863）。
     // '' 是还没拉到，不算旧设置。
     legacyProvider() {
       const p = this.form.ai.activeProvider
-      return !!p && p !== 'AWD_CLOUD'
+      return !!p && p !== 'AWD_CLOUD' && p !== 'OWN_ACCOUNT'
+    },
+    ownAiFocusProvider() {
+      const svc = String(this.initialService || '')
+      return svc.startsWith('own-ai:') ? svc.slice('own-ai:'.length) : ''
     },
     // 已同意 = 本次刚勾选，或服务端有记录且本次没撤回
     /** 整台服务器共用的那份同意由管理员撤回，非管理员看到的勾选框是灰的；自己那份自己撤。桌面端本机用户就是管理员。 */
@@ -1587,6 +1580,12 @@ export default {
     subscription() {
       return this.walletData.available !== false ? this.walletData.subscription : null
     },
+    pro() {
+      return proPrices(this.walletData, this.siteInUse)
+    },
+    proContents() {
+      return proIncludes(this.prices, this.siteInUse)
+    },
     accountPlatform() {
       return (this.accountUsage && this.accountUsage.platform) || null
     },
@@ -1602,13 +1601,13 @@ export default {
       return this.siteInUse === 'cn'
     },
     walletCurrencySymbol() {
-      return this.isCnSite ? '¥' : '$'
+      return currencySymbol(this.siteInUse)
     },
     // 余额大字：分→元两位小数；官网不可达 / 还没拉到时「—」，绝不拿 0 冒充
     walletBalanceText() {
       if (!this.siteInUse || !this.walletData.loaded || this.walletData.available === false) return '—'
-      const cents = Number(this.walletData.balanceCents)
-      return this.walletCurrencySymbol + ((Number.isFinite(cents) ? cents : 0) / 100).toFixed(2)
+      const cents = this.walletData.balanceCents
+      return Number.isFinite(cents) ? this.walletCurrencySymbol + (cents / 100).toFixed(2) : '—'
     },
     membershipTierName() {
       const tier = this.membershipData && this.membershipData.tier
@@ -1679,7 +1678,10 @@ export default {
     // 两者不一致时把对话框的实际选择一并写出来，看设置页核对费用的人才拿得到真话。
     defaultModelHint() {
       const lines = []
-      if (this.catalogDefaultModel) lines.push(this.$t('admin.effectiveDefaultModel', { model: this.catalogDefaultModel }))
+      if (this.catalogDefaultModel) {
+        const defHit = this.catalogModels.find((m) => m.id === this.catalogDefaultModel)
+        lines.push(this.$t('admin.effectiveDefaultModel', { model: (defHit && defHit.name) || this.catalogDefaultModel }))
+      }
       const picked = this.composerModelId
       if (picked === 'auto') {
         lines.push(this.$t('admin.composerAutoOverride'))
@@ -1760,8 +1762,8 @@ export default {
     // 而 siteLinks 的模块缓存不会被面板自己的 getSiteStatus 顺带填上。
     // 不预热时第一次点击只能拿到兜底站点，国际站用户会被送到没有他账户的站
     loadSiteLinks()
-    // 充值成功 / SKU 购买成功（awd:wallet-refresh）后刷新「账户与用量」分区：
-    // 余额、会员进度、权益、存储位置的 entitled 都可能变了。mounted 挂、
+    // 充值成功（awd:wallet-refresh）后刷新「账户与用量」分区：
+    // 余额、会员进度、权益都可能变了。mounted 挂、
     // beforeUnmount 必须按引用 $off（工作台标签可以反复开关，不摘会累积订阅）
     this._onWalletRefresh = (payload) => {
       if (this.activeNav !== 'account') return
@@ -1865,6 +1867,14 @@ export default {
         const el = c && (c.$el || c)
         if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start', behavior: 'smooth' })
       }, 120))
+    },
+    onOwnAiActiveChanged({ active } = {}) {
+      const prev = this.ownAiActiveProvider
+      this.ownAiActiveProvider = active || null
+      if (prev !== this.ownAiActiveProvider) {
+        this.loadConfig()
+        this.loadModelCatalog()
+      }
     },
     // 自己的名字：邮箱、手机号、免登占位名都不当名字显示，与顶栏同一条规则、同一个兜底（dev-board#2054）
     shownName(name) {
@@ -2212,8 +2222,8 @@ export default {
       if (nav.key === 'account') {
         this.loadSite()
         this.loadAccount()
-        this.loadWallet() // 会员钱包卡：余额 + 等级/成长值
-        // 权益决定「更改位置」按钮出不出现；当前位置本身无论有没有权益都要显示
+        this.loadWallet(true) // 会员钱包卡：余额 + 等级/成长值
+        // 当前位置和「更改位置」对谁都显示，不看权益
         this.loadStorageLocation()
         this.loadIdentityCandidates()
         refreshEntitlements()
@@ -2588,7 +2598,7 @@ export default {
     effectiveModel(field) {
       return effectiveModelSetting(field, this.form.ai[field], this.modelCatalog)
     },
-    // 某个模型字段的可选项。第一项是「跟随内置默认 / 继承辅助模型」（空串）；
+    // 某个模型字段的可选项。第一项是「自动 / 继承后台小任务」（空串）；
     // 已保存但清单里没有的模型如实列出并标注；国际站平台通道例外：后端已改用站点默认，
     // 这里显示实际生效的那个（effectiveModel），再列旧模型反而与发出去的不一致。
     modelOptionsFor(field) {
@@ -2697,6 +2707,10 @@ export default {
         const res = await selectSite(target.id)
         // 链接缓存里还是旧站地址，不清掉「前往官网」会把人送到一个没有他账户的站
         resetSiteLinks()
+        // 旧站的余额和价格不许挂上新站的币种
+        this.prices = null
+        this.membershipData = null
+        this.walletData = { loaded: false, available: true, balanceCents: null, circleFirm: null, bqtQingtian: null }
         await this.loadSite()
         await this.loadAccount()
         await refreshEntitlements(true)
@@ -2800,8 +2814,8 @@ export default {
     },
     // 会员钱包卡（dev-board#183）：余额与会员数据分开取、分开失败——
     // membership 拿不到时余额那半照常显示，反之亦然
-    subscriptionCredits(cents) {
-      return typeof cents === 'number' && Number.isFinite(cents) ? (cents / 100).toFixed(2) : '—'
+    subscriptionAmount(cents) {
+      return typeof cents === 'number' && Number.isFinite(cents) ? amount(cents, this.siteInUse) : '—'
     },
     openSubscriptionAccount() {
       openExternalUrl(accountPageUrl())
@@ -2814,8 +2828,15 @@ export default {
       }
     },
     async loadWallet(fresh = false) {
+      // 晚到的回答只属于发起时的站点、账户和这一次读取（dev-board#2827）
+      const request = this._walletRequest = (this._walletRequest || 0) + 1
+      const account = getCloudAccountGeneration(), site = this.siteInUse
+      const current = () => request === this._walletRequest && account === getCloudAccountGeneration() && (!site || site === this.siteInUse)
+      const setPrices = (prices) => { if (current()) this.prices = prices }
+      getPlatformPrices().then(setPrices, () => setPrices(null))
       try {
         const b = await getAccountBalance({ fresh })
+        if (!current()) return
         if (b && b.connected) {
           this.walletData = {
             loaded: true,
@@ -2831,11 +2852,14 @@ export default {
           this.walletData = { loaded: false, available: true, balanceCents: null, circleFirm: null, bqtQingtian: null }
         }
       } catch (e) {
+        if (!current()) return
         this.walletData = { loaded: false, available: true, balanceCents: null, circleFirm: null, bqtQingtian: null }
       }
       try {
-        this.membershipData = await getAccountMembership()
+        const membership = await getAccountMembership()
+        if (current()) this.membershipData = membership
       } catch (e) {
+        if (!current()) return
         // 旧后端/官网不可达：右半（等级/成长值）整块不渲染，余额与充值按钮不受影响
         this.membershipData = null
       }
@@ -2852,12 +2876,11 @@ export default {
         await this.loadUserInfo()
         uni.$emit('awd:identity-updated')
         if (res && res.kind === 'circle_firm') {
-          const amount = ((res.amountCents || 0) / 100).toFixed(2) + ' Credits'
           uni.showToast({
             title: this.$t('admin.walletRedeemSuccessCircle', {
               firm: res.firmName || res.code,
               suffix: res.suffix || '',
-              amount,
+              amount: amount(res.amountCents || 0, this.siteInUse),
             }),
             icon: 'none',
             duration: 2600,
@@ -2865,8 +2888,7 @@ export default {
         } else if (res && res.kind === 'feature') {
           uni.showToast({ title: this.$t('admin.walletRedeemSuccessFeature'), icon: 'none' })
         } else {
-          const amount = ((res && res.amountCents ? res.amountCents : 0) / 100).toFixed(2) + ' Credits'
-          uni.showToast({ title: this.$t('admin.walletRedeemSuccessGift', { amount }), icon: 'none' })
+          uni.showToast({ title: this.$t('admin.walletRedeemSuccessGift', { amount: amount((res && res.amountCents) || 0, this.siteInUse) }), icon: 'none' })
         }
       } catch (e) {
         uni.showToast({
@@ -2905,10 +2927,10 @@ export default {
     async onRefreshEntitlements() {
       this.entitlementBusy = true
       try {
-        await refreshEntitlements(true)
-        await this.loadStorageLocation()
+        const before = await refreshEntitlements()
+        const now = await refreshEntitlements(true)
         uni.showToast({
-          title: this.stageUnlimited ? this.$t('admin.entitlementsUpdated') : this.$t('admin.entitlementsNoNew'),
+          title: now.some((feature) => !before.includes(feature)) ? this.$t('admin.entitlementsUpdated') : this.$t('admin.entitlementsNoNew'),
           icon: 'none',
         })
       } catch (e) {
@@ -3123,9 +3145,9 @@ export default {
       return String(ts).replace('T', ' ').slice(0, 16)
     },
     // ---------- 花费闸门（原「平台服务」分区） ----------
-    // 阈值以 Credits（元）编辑、以分存库。空串按 0（不启用）处理；
+    // 阈值以元 / 美元编辑、以分存库。空串按 0（不启用）处理；
     // 负数与非数字交给后端拒绝，不在这里静默改成 0——那等于替用户做决定。
-    creditsToCents(input) {
+    amountToCents(input) {
       const raw = String(input === undefined || input === null ? '' : input).trim()
       if (!raw) return 0
       const value = Number(raw)
@@ -3134,7 +3156,7 @@ export default {
     },
     async onSaveBudget() {
       if (this.budgetBusy) return
-      const lowBalanceCents = this.creditsToCents(this.budgetForm.lowBalance)
+      const lowBalanceCents = this.amountToCents(this.budgetForm.lowBalance)
       if (lowBalanceCents < 0) {
         uni.showToast({ title: this.$t('platform.budgetInvalid'), icon: 'none' })
         return

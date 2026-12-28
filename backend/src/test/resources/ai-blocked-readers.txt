@@ -72,6 +72,7 @@ MemoryFileCodec 1
 ModelPresence 9
 NativePackService 11
 OcrService 1
+PaidServicePrices 1
 PdfEditService 2
 Pdfbox3TikaPdfParser 1
 PkulawChannel 1
@@ -115,6 +116,7 @@ CloudSyncService 2
 DdCloudMigrationService 1
 DdOriginalGuard 1
 DdService 1
+DiskUsage 2
 DocumentCheckpointService 4
 FileOcrService 1
 GitHttpController 2
@@ -122,7 +124,7 @@ LibreOfficePdfConverter 2
 LocalCoreContentHttp 3
 LocalCoreContentService 9
 LocalFileStorageService 1
-LocalVersionObjectStore 7
+LocalVersionObjectStore 8
 MatterArchiveController 1
 MatterArchiveExportService 4
 MemoryRepoService 1
@@ -136,9 +138,10 @@ ProjectFileContentService 2
 ProjectFilePdfLocateController 1
 ProjectFilePdfService 2
 ProjectObjectTransferService 5
-ProjectRepoService 13
+ProjectRepoService 14
 ProjectService 2
 ProvenanceService 1
+RepoGcStamp 6
 ScratchTransferService 2
 SensitiveOoxml 1
 SensitiveService 4

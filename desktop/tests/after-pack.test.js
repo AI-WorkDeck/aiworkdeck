@@ -8,6 +8,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const afterPack = require('../scripts/after-pack')
 const { pruneFrameworkLocales } = afterPack
+const { writeFrontend, code: frontendCode } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
 
 // 安装包瘦身 dev-board#528：electronLanguages 在 mac 上只裁 Contents/Resources/*.lproj，
 // 真正的语言包（Electron Framework 里的 55 个 lproj / 约 37MB）要靠 afterPack 自己删。
@@ -33,11 +34,26 @@ function makeApp(root, productFilename = 'AI WorkDeck') {
   fs.mkdirSync(path.join(resourcesDir, 'MainMenu.nib'))
   fs.writeFileSync(path.join(resourcesDir, 'MainMenu.nib', 'keyedobjects.nib'), 'nib')
   fs.mkdirSync(path.join(root, `${productFilename}.app`, 'Contents/Resources/jre/legal'), { recursive: true })
+  writeFrontend(path.join(root, `${productFilename}.app`, 'Contents/Resources/frontend/dist/build/h5'))
   return { resourcesDir, sizes }
 }
 
 function mkTmp() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'awd-after-pack-'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-after-pack-'))
+  writeFrontend(path.join(root, 'resources/frontend/dist/build/h5'))
+  return root
+}
+
+for (const platform of ['darwin', 'win32']) {
+  test(`afterPack rejects a stale frontend on ${platform}`, async t => {
+    const root = mkTmp()
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    makeApp(root)
+    const resources = platform === 'darwin' ? 'AI WorkDeck.app/Contents/Resources' : 'resources'
+    writeFrontend(path.join(root, resources, 'frontend/dist/build/h5'), frontendCode.replace('type,true)', 'type)'))
+    await assert.rejects(() => afterPack({ appOutDir: root, electronPlatformName: platform,
+      packager: { appInfo: { productFilename: 'AI WorkDeck' } } }), /fourth argument true/)
+  })
 }
 
 test('pruneFrameworkLocales 留白名单、删其余，返回删除清单与字节数', () => {

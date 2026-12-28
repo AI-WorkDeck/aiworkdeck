@@ -41,7 +41,7 @@ class ProjectFileAccessControllerTest {
         ReflectionTestUtils.setField(downloads, "documentTextService", text);
         ReflectionTestUtils.setField(downloads, "localMode", true);
         mvc = MockMvcBuilders.standaloneSetup(downloads, new DdController(dd, mock(com.checkba.service.DdWorkflowService.class), members, access),
-                new ProjectFileController(service, members, access, null, null, null, null)).build();
+                new ProjectFileController(service, members, access, null, null, null)).build();
     }
     @Test void clientCannotBypassTreeByDirectDownloadTextLocalPathCompareOrDd() throws Exception {
         try (var auth = mockStatic(AuthController.class)) {
@@ -98,7 +98,7 @@ class ProjectFileAccessControllerTest {
         }
     }
     @Test void cannotSetAccessThroughAnotherProjectsUrl() {
-        var controller = new ProjectFileController(service, members, access, null, null, null, null);
+        var controller = new ProjectFileController(service, members, access, null, null, null);
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
             assertThrows(IllegalArgumentException.class, () -> controller.updateFileAccess(
@@ -109,7 +109,7 @@ class ProjectFileAccessControllerTest {
     @Test void onlyALawyerWithWriteAccessKeepsAFileFromTheAiAndItIsLogged() throws Exception {
         var rag = mock(com.checkba.service.ai.ProjectRagService.class);
         var log = mock(UserActivityLogService.class);
-        var controller = new ProjectFileController(service, members, access, null, null, null, null);
+        var controller = new ProjectFileController(service, members, access, null, null, null);
         ReflectionTestUtils.setField(controller, "projectRagService", rag);
         controller.setActivityLogForTest(log);
         MockMvc files10 = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new com.checkba.config.GlobalExceptionHandler()).build();

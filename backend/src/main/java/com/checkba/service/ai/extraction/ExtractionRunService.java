@@ -2060,7 +2060,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (ctx == null) {
                 r = runs.findById(runId).orElse(r);
                 if (!ExtractionRun.AWAITING_CONFIRMATION.equals(r.getStatus())) throw invalidState();
+                boolean payerChanged = ownChanged(r, costService.rate());
                 ctx = rebuild(r, userId);
+                if (payerChanged) {
+                    // 确认的是另一家收费时的说法：按现在的账户重新预估，再请他确认一次
+                    live.put(runId, ctx);
+                    beginReading(ctx);
+                    return;
+                }
             }
             synchronized (ctx) {
                 if (!ExtractionRun.AWAITING_CONFIRMATION.equals(ctx.run.getStatus())) throw invalidState();
@@ -2186,6 +2193,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
     }
 
+    private static boolean ownChanged(ExtractionRun r, ExtractionCostService.Rate now) {
+        return ExtractionCostService.OWN.equals(r.getChannel()) != ExtractionCostService.isOwn(now);
+    }
+
     private RunCtx rebuild(ExtractionRun r, Long userId) {
         List<ExtractionColumn> cols = new ArrayList<>();
         Map<String, String> savedPlaybookHashes = new HashMap<>();
@@ -2203,6 +2214,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         RunCtx ctx = new RunCtx(r, cols);
         ctx.rate = costService.rate();
+        // 自己的 AI 账户与官方 AI 之间换过：换到官方就不能再说「费用由你的账户收」，还没发出调用的也按现在的说（dev-board#2863）
+        if (ownChanged(r, ctx.rate) && (r.getCalls() == 0 || ExtractionCostService.OWN.equals(r.getChannel()))) {
+            r.setChannel(ctx.rate.channel());
+            r.setCurrency(ctx.rate.currency());
+            r.setEstimateCents(null);
+            r.setSettledCents(null);
+        }
         ctx.model = modelFor(userId);
         r.setModelId(chatModelFactory.modelIdOf(ctx.model));
         ctx.playbooksByCol.putAll(loadPlaybooks(r.getProjectId(), userId, cols, r.getLanguage()));
@@ -2479,6 +2497,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
      * 这张表所有运行合计花了多少（同一币种；每次运行按已结算金额，没结算的按预估）。只重读了一份扫描件这类
      * 没有调用 AI 的运行花费是 0，界面用这个合计就不会把表的花费显示成 0（film #5 / #11）。
      * 有过调用、结算与预估却都未知的运行不当 0：计入 unknownRuns，cents 为 null（dev-board#2837）。
+     * 走用户自己 AI 账户的运行不计入 runs 与合计，个数在 ownRuns。
      */
     private Map<String, Object> tableCost(ExtractionRun current, BigDecimal currentSettled, String currency) {
         BigDecimal sum = BigDecimal.ZERO;
@@ -2486,10 +2505,16 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         int counted = 0;
         int excluded = 0;
         int unknown = 0;
+        int own = 0;
         ExtractionCostService.Rate now = null;
         for (ExtractionRun r : runs.findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(current.getPluginId(),
                 current.getProjectId(), current.getTableRef())) {
             boolean isCurrent = r.getId().equals(current.getId());
+            if (ExtractionCostService.OWN.equals((isCurrent ? current : r).getChannel())) {
+                // 走用户自己的 AI 账户：费用不由我们收，不进合计，也不算「不知道」（dev-board#2863）
+                own++;
+                continue;
+            }
             String cur = r.getCurrency() == null ? "USD" : r.getCurrency();
             if (!cur.equals(currency)) {
                 // 别的币种不能相加：不计入合计，但报出来，界面不能把合计说成整张表的花费
@@ -2525,6 +2550,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("cents", unknown > 0 ? null : cents(sum));
         m.put("unknownRuns", unknown);
+        m.put("ownRuns", own);
         m.put("settled", allSettled);
         m.put("currency", currency);
         m.put("runs", counted);
@@ -2832,7 +2858,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
 
     // ================================================================== ai.status
 
-    /** ai.status：{ready, reason?: sign_in | no_balance | unavailable, channel: platform | byok}。不花钱，不弹窗。 */
+    /** ai.status：{ready, reason?: sign_in | no_balance | unavailable, channel: platform | byok | own}。不花钱，不弹窗。 */
     public Map<String, Object> aiStatus(Long userId) {
         Map<String, Object> out = new LinkedHashMap<>();
         AiModelProperties.Provider provider;
@@ -2859,7 +2885,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             out.put("ready", true);
             return out;
         }
-        out.put("channel", "byok");
+        out.put("channel", provider == AiModelProperties.Provider.OWN_ACCOUNT ? ExtractionCostService.OWN : "byok");
         out.put("ready", true);
         return out;
     }

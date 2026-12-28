@@ -15,7 +15,7 @@
   "view.account.name": "Tencent Meeting",
   "view.meetings.name": "Tencent Meeting",
   "panel.autoSync": "Sinkronkan otomatis ke proyek ini setelah rapat selesai",
-  "panel.autoSyncHint": "Dengan mengaktifkannya, Anda mengizinkan plugin, selama AI WorkDeck berjalan (bahkan saat panel ini ditutup), menjalankan CLI tmeet lokal setiap 5 menit dan memeriksa rapat yang selesai dalam 24 jam terakhir. Rapat baru yang memiliki rekaman atau notula diarsipkan ke folder \"Tencent Meeting\" proyek ini, dan AI menyusun notula serta tugas (memakai kredit AI); tugas dari notula cerdas juga ditambahkan sebagai tugas proyek. Tidak ada yang diinstal; jika tmeet tidak ada atau belum diotorisasi, pemeriksaan dilewati.",
+  "panel.autoSyncHint": "Dengan mengaktifkannya, Anda mengizinkan plugin, selama AI WorkDeck berjalan (bahkan saat panel ini ditutup), menjalankan CLI tmeet lokal setiap 5 menit dan memeriksa rapat yang selesai dalam 24 jam terakhir. Rapat baru yang memiliki rekaman atau notula diarsipkan ke folder \"Tencent Meeting\" proyek ini, dan AI menyusun notula serta tugas (dipotong dari saldo akun Anda); tugas dari notula cerdas juga ditambahkan sebagai tugas proyek. Tidak ada yang diinstal; jika tmeet tidak ada atau belum diotorisasi, pemeriksaan dilewati.",
   "panel.autoWaiting": "Sinkronisasi otomatis aktif. Segera diperiksa.",
   "panel.autoRunning": "Sinkronisasi otomatis berjalan…",
   "panel.autoOk": "Sinkronisasi otomatis: diperiksa pukul {time}, {count} rapat baru diarsipkan.",

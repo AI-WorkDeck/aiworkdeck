@@ -343,7 +343,7 @@ export default {
     // 事件源（v2.7）：FileTree.loadFiles 成功后与编辑器选区变化时各发一个应用级事件，
     // 这里按插件的订阅集合转发进 iframe（未订阅不推，见 forwardEvent）
     if (this.hasPermission('speech') && host.model?.onProgress) this._unsubscribeSpeech = host.model.onProgress(event => { if (['kokoro-models', 'asr-models'].includes(event?.id)) this.forwardEvent('speech.progress', event) })
-    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:entitlements-changed', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
+    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
       const callback = () => this.forwardEvent(event, {})
       uni.$on(source, callback)
       return () => uni.$off(source, callback)
@@ -657,7 +657,10 @@ export default {
         if (row && typeof row.name === 'string' && row.name.trim()) plugin = row.name.trim()
       } catch (_) { /* 名称取不到就显示 id */ }
       const calls = Number.isFinite(estimate.calls) ? estimate.calls : 0
-      const content = amount
+      const content = cost.channel === 'own'
+        // 走用户自己的 AI 账户：费用由那一家收，不报金额（dev-board#2863）
+        ? this.$t('pluginPlatform.extractSpendBodyOwn', { plugin, calls })
+        : amount
         ? this.$t('pluginPlatform.extractSpendBody', { plugin, calls, amount })
         : this.$t('pluginPlatform.extractSpendBodyNoAmount', { plugin, calls })
       return new Promise(resolve => uni.showModal({

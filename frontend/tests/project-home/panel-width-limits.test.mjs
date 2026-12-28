@@ -197,3 +197,78 @@ test('接线：用户手动关掉的面板，窗口再宽也不自动打开', ()
   vm.applyNarrowLayout({ layoutWidth: 1920, railWidth: RAIL })
   assert.equal(vm.sidebarCollapsed, true)
 })
+
+// dev-board#2884：窗口最小 760，AI 面板自动收起后点左栏图标，左栏刚开就被规划收掉（736–835 全打不开）。
+const userTree = (vm, geometry, open) => {
+  vm.sidebarCollapsed = !open
+  vm.onPanelOpened('tree', open)
+  // toggleSidebar 之后 triggerWorkbenchResize 会派发两次 resize
+  vm.applyNarrowLayout(geometry); vm.applyNarrowLayout(geometry)
+}
+const atWidth = (w, overrides) => {
+  const geometry = { layoutWidth: w, railWidth: RAIL }
+  const vm = fakeVm({ sidebarCollapsed: true, ...overrides })
+  vm.narrowLayoutGeometry = () => geometry
+  vm.resizeTo = (n) => { geometry.layoutWidth = n; vm.applyNarrowLayout(geometry) }
+  vm.applyNarrowLayout(geometry)
+  return { vm, geometry }
+}
+const docWidth = (vm, w) => w - RAIL
+  - (vm.sidebarCollapsed || vm.sidebarOverlay ? 0 : vm.narrowWidthCap.tree || vm.sidebarWidth)
+  - (!vm.showAiPanel || vm.aiPanelOverlay ? 0 : vm.narrowWidthCap.ai || vm.aiPanelWidth)
+
+test('用户点开左栏：600–1500 每个宽度都打开并留住，文档仍 ≥ 480；再点能关', () => {
+  const stuck = []
+  const covering = []
+  for (let w = 600; w <= 1500; w++) {
+    for (const ai of ['docked', 'overlay', 'closed']) {
+      const { vm, geometry } = atWidth(w, ai === 'closed' ? { showAiPanel: false } : {})
+      if (ai === 'overlay') {
+        if (vm.showAiPanel) continue
+        vm.showAiPanel = true; vm.onPanelOpened('ai', true)
+      }
+      userTree(vm, geometry, true)
+      if (vm.sidebarCollapsed) { stuck.push(w + ai); continue }
+      if (vm.sidebarOverlay !== (w < RAIL + TREE_MIN_WIDTH + EDITOR_MIN_WIDTH)) covering.push(w + ai)
+      if (w >= RAIL + EDITOR_MIN_WIDTH) assert.ok(docWidth(vm, w) >= EDITOR_MIN_WIDTH, w + ai + ' 文档只剩 ' + docWidth(vm, w))
+      if (ai === 'closed') assert.equal(vm.showAiPanel, false, w + ' 用户关掉的 AI 面板不许自己打开')
+      userTree(vm, geometry, false)
+      assert.equal(vm.sidebarCollapsed, true, w + ai + ' 再点要能关')
+    }
+  }
+  assert.deepEqual(stuck, [], '左栏打不开的宽度')
+  assert.deepEqual(covering, [], '只有左栏独自也放不下才盖在编辑区上')
+})
+
+test('用户点开左栏后拖宽拖窄来回：左栏一直在，AI 面板放得下才回来，回到原宽时状态不变', () => {
+  for (const w of [760, 800, 835, 836, 900]) {
+    const { vm, geometry } = atWidth(w)
+    userTree(vm, geometry, true)
+    const state = () => [vm.sidebarCollapsed, vm.sidebarOverlay, vm.showAiPanel, docWidth(vm, geometry.layoutWidth)]
+    const before = state()
+    const flips = []
+    let ai = vm.showAiPanel
+    for (const step of [1, -1]) {
+      for (let n = step > 0 ? w : 1440; step > 0 ? n <= 1440 : n >= w; n += step) {
+        vm.resizeTo(n)
+        assert.equal(vm.sidebarCollapsed, false, w + ' → ' + n + ' 左栏被收掉')
+        if (vm.showAiPanel !== ai) { ai = vm.showAiPanel; flips.push(n) }
+      }
+    }
+    assert.equal(flips.length, 2, w + ' AI 面板只该回来一次、收起一次：' + flips)
+    assert.deepEqual(state(), before, w + ' 来回一次状态变了')
+    assert.deepEqual([vm.sidebarWidth, vm.aiPanelWidth], [260, 360], '用户宽不丢')
+  }
+})
+
+test('左栏优先只跟着用户最近一次的选择：打开 AI 面板或关掉左栏后回到平常的让位顺序', () => {
+  const { vm, geometry } = atWidth(900)
+  userTree(vm, geometry, true)
+  assert.deepEqual([vm.showAiPanel, vm.panelAutoCollapsed.ai], [false, true], 'AI 面板给左栏让位，记作自动收起')
+  userTree(vm, geometry, false)
+  assert.equal(vm.showAiPanel, true, '左栏关掉，AI 面板回来')
+  userTree(vm, geometry, true)
+  vm.showAiPanel = true; vm.onPanelOpened('ai', true); vm.applyNarrowLayout(geometry)
+  assert.deepEqual([vm.showAiPanel, vm.panelTreeFirst], [true, false])
+  assert.deepEqual([vm.sidebarCollapsed, vm.panelAutoCollapsed.tree], [true, true], '最近点开的是 AI 面板，左栏让位，记作自动收起')
+})

@@ -13,7 +13,6 @@ import com.checkba.repository.RememberedAiMarkRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectFileService;
-import com.checkba.service.quota.StageQuotaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -584,7 +583,7 @@ public class ProjectTreeManifestService {
 
     private static boolean isRootStagingNode(TreeManifest.Node node) {
         return node.isFolder() && node.parentId() == null
-                && StageQuotaService.STAGING_FOLDER_NAME.equals(node.name());
+                && ProjectFileService.STAGING_FOLDER_NAME.equals(node.name());
     }
 
     private Map<String, TreeManifest.Node> baseByUid(TreeManifest base) {

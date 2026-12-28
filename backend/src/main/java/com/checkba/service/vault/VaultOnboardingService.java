@@ -238,6 +238,8 @@ public class VaultOnboardingService {
                              ExtractionCostService costs, int files, long chars) {
         AiModelProperties.Provider provider = models.resolveProvider();
         if (provider == AiModelProperties.Provider.OLLAMA) return new Estimate("USD", 0d, "local");
+        // dev-board#2863: the user's own provider bills this work; we do not know its price, so no amount is shown
+        if (models.usesOwnAccount()) return new Estimate("USD", null, "own");
         String modelId = models.auxModelIdInEffect();
         double inTokens = chars + files * 1050.0;
         double outTokens = files * 650.0;

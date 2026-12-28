@@ -78,6 +78,21 @@ export function trackingSupported() {
   }
 }
 
+/** 正文里此刻的修订数，读不出回 null（dev-board#2851）。只数，不逐条取内容 */
+export async function countTrackedChanges() {
+  if (!trackedChangesSupported()) return null
+  try {
+    return await Word.run(async (context) => {
+      const changes = context.document.body.getTrackedChanges()
+      changes.load('items/type')
+      await context.sync()
+      return changes.items.length
+    })
+  } catch (e) {
+    return null
+  }
+}
+
 /** paragraph.styleBuiltIn（标题级别）属 WordApi 1.3，比其余格式属性门槛高一档 */
 function builtInStyleSupported() {
   try {
@@ -4719,6 +4734,7 @@ export async function executeOfficeCommand(command, args) {
     return { ok: false, error: await describeExecutionError(e, command, cleanArgs),
       ...(e?.partialResult ? { partialResult: e.partialResult } : {}),
       ...(e?.untracked ? { untracked: e.untracked } : {}),
+      ...(e?.code === 'GeneralException' || e?.code === 'AccessDenied' ? { refused: e.code } : {}),
       ...(e?.wroteUntracked ? { wroteUntracked: true } : {}) }
   } finally {
     if (forceTracking) forcedTrackingDepth--

@@ -539,7 +539,7 @@ class AccountServiceTest {
         transport.enqueue(409, "{\"error\":\"no_credits\"}");
         AccountException e = assertThrows(AccountException.class, service::fetchAiKey);
         assertEquals(AccountException.Kind.CONFLICT, e.getKind());
-        assertEquals("账户 Credits 余额为空，到官网充值后即可使用平台 AI", e.getMessage());
+        assertEquals("账户余额为空，到官网充值后即可使用平台 AI", e.getMessage());
         for (String marker : new String[] {"登录", "未授权", "请先"}) {
             assertFalse(e.getMessage().contains(marker), "Credits 文案不得含「" + marker + "」");
         }
@@ -765,63 +765,6 @@ class AccountServiceTest {
         transport.enqueue(200, "{\"tier\":null}");
         Map<String, Object> snapshot = service.balanceSnapshot();
         assertEquals(10100, snapshot.get("balanceCents"));
-    }
-
-    // ==================== SKU 购买（dev-board#187） ====================
-
-    @Test
-    @DisplayName("purchase-sku：POST /api/account/purchase 带 skuId，成功响应原样透传")
-    void purchaseSkuForwards() {
-        AccountService service = connected();
-        transport.enqueue(200, "{\"ok\":true,\"feature\":\"clipboard.unlimited\","
-                + "\"priceCents\":1990,\"balanceCents\":8010,\"orderId\":\"o-1\"}");
-        Map<String, Object> body = service.purchaseSku("feature:clipboard.unlimited");
-        assertEquals("POST https://www.aiworkdeck.com/api/account/purchase",
-                transport.calls.get(transport.calls.size() - 1));
-        assertTrue(transport.bodies.get(transport.bodies.size() - 1)
-                .contains("\"skuId\":\"feature:clipboard.unlimited\""));
-        assertEquals(KEY, transport.lastBearer);
-        assertEquals("clipboard.unlimited", body.get("feature"));
-        assertEquals(8010, body.get("balanceCents"));
-    }
-
-    @Test
-    @DisplayName("purchase-sku：409 insufficient_credits 映射成带 reason 的业务异常，文案不像掉线")
-    void purchaseSkuInsufficientCredits() {
-        AccountService service = connected();
-        transport.enqueue(409, "{\"error\":\"insufficient_credits\"}");
-        SkuPurchaseException e = assertThrows(SkuPurchaseException.class,
-                () -> service.purchaseSku("feature:stage.unlimited"));
-        assertEquals(AccountException.Kind.CONFLICT, e.getKind());
-        assertEquals("insufficient_credits", e.getReason());
-        assertFalse(e.getMessage().contains("登录"), e.getMessage());
-        assertFalse(e.getMessage().contains("未授权"), e.getMessage());
-        assertFalse(e.getMessage().contains("请先"), e.getMessage());
-    }
-
-    @Test
-    @DisplayName("purchase-sku：409 already_owned 与 400 invalid_sku/not_purchasable 各有可区分的 reason")
-    void purchaseSkuOtherFailures() {
-        AccountService service = connected();
-        transport.enqueue(409, "{\"error\":\"already_owned\"}");
-        assertEquals("already_owned", assertThrows(SkuPurchaseException.class,
-                () -> service.purchaseSku("feature:stage.unlimited")).getReason());
-        transport.enqueue(400, "{\"error\":\"invalid_sku\"}");
-        assertEquals("invalid_sku", assertThrows(SkuPurchaseException.class,
-                () -> service.purchaseSku("feature:stage.unlimited")).getReason());
-        transport.enqueue(400, "{\"error\":\"not_purchasable\"}");
-        assertEquals("invalid_sku", assertThrows(SkuPurchaseException.class,
-                () -> service.purchaseSku("feature:stage.unlimited")).getReason());
-    }
-
-    @Test
-    @DisplayName("purchase-sku：未连接账户直接 NOT_CONNECTED，一个请求都不发")
-    void purchaseSkuNotConnectedShortCircuits() {
-        transport = new StubTransport();
-        AccountException e = assertThrows(AccountException.class,
-                () -> service().purchaseSku("feature:stage.unlimited"));
-        assertEquals(AccountException.Kind.NOT_CONNECTED, e.getKind());
-        assertTrue(transport.calls.isEmpty());
     }
 
     // ==================== 试用计量 v0.1.1（权威在账户站） ====================
@@ -1417,30 +1360,71 @@ class AccountServiceTest {
         assertNotNull(confirmed.get("qingtian"));
     }
 
+    private static String profileWithOffer(String sku, long cents) {
+        return "{\"accountId\":\"a1\",\"subscription\":{\"introOffer\":{\"recommendedSkuId\":\"" + sku
+                + "\",\"recommendedAmountCents\":" + cents + "}}}";
+    }
+
     @Test
-    @DisplayName("个人 Pro 订阅建单：首 3 月 ¥9.9 满次回 409 intro_quota_exhausted 时自动回落 ¥149；403 pro_purchase_disabled 不掉线")
-    void createSubscriptionOrderIntroFallbackAndDisabledPreservesConnection() {
+    @DisplayName("个人 Pro 建单用官网此刻给的 sku 与价格；403 pro_purchase_disabled 不掉线")
+    void subscriptionOrderUsesThePriceTheWebsiteGives() {
         transport = new StubTransport()
                 .enqueue(200, "{\"username\":\"u\"}")
+                .enqueue(200, profileWithOffer("pro_monthly_intro", 199))
+                .enqueue(200, "{\"success\":true,\"present\":\"redirect\",\"outTradeNo\":\"PRO-1\",\"redirectUrl\":\"https://pay.example/1\"}");
+        AccountService service = service();
+        service.connect(KEY);
+
+        Map<String, Object> created = service.createSubscriptionOrder("idem-1");
+        assertEquals("pro_monthly_intro", created.get("skuId"));
+        assertEquals(199L, ((Number) created.get("amount")).longValue());
+        String order = transport.bodies.get(transport.bodies.size() - 1);
+        assertTrue(order.contains("\"skuId\":\"pro_monthly_intro\""), order);
+        assertTrue(order.contains("\"amount\":199"), order);
+
+        transport.enqueue(200, profileWithOffer("pro_monthly_intro", 199));
+        transport.enqueue(403, "{\"code\":\"pro_purchase_disabled\",\"error\":\"Pro 购买暂未开放\"}");
+        AccountException ex = assertThrows(AccountException.class, () -> service.createSubscriptionOrder("idem-2"));
+        assertEquals(AccountException.Kind.REJECTED, ex.getKind());
+        assertEquals("pro_purchase_disabled", ex.getReason());
+        assertTrue(service.isConnected(), "pro_purchase_disabled 属于业务开关，绝不能清掉本地连接");
+    }
+
+    @Test
+    @DisplayName("首次价刚好用完（409）：重新问一次官网，按它新给的价格下单，不用代码里的数")
+    void subscriptionOrderAsksAgainWhenTheIntroPriceRanOut() {
+        transport = new StubTransport()
+                .enqueue(200, "{\"username\":\"u\"}")
+                .enqueue(200, profileWithOffer("pro_monthly_intro", 880))
                 .enqueue(409, "{\"code\":\"intro_quota_exhausted\",\"error\":\"体验价已用完\"}")
+                .enqueue(200, profileWithOffer("pro_monthly", 13900))
                 .enqueue(200, "{\"success\":true,\"present\":\"qrcode\",\"outTradeNo\":\"PRO-STD-1\",\"qrCode\":\"weixin://wxpay/std\"}");
         AccountService service = service();
         service.connect(KEY);
 
         Map<String, Object> created = service.createSubscriptionOrder("idem-1");
         assertEquals("pro_monthly", created.get("skuId"));
-        assertEquals(14900L, ((Number) created.get("amount")).longValue());
+        assertEquals(13900L, ((Number) created.get("amount")).longValue());
+        assertEquals("pro_monthly", ((Map<?, ?>) created.get("introOffer")).get("recommendedSkuId"),
+                "窗口按这份说明价格，必须是重新问到的那份");
         assertEquals("PRO-STD-1", created.get("outTradeNo"));
-        assertTrue(transport.bodies.get(1).contains("\"skuId\":\"pro_monthly_intro\""));
-        assertTrue(transport.bodies.get(1).contains("\"amount\":990"));
-        assertTrue(transport.bodies.get(2).contains("\"skuId\":\"pro_monthly\""));
-        assertTrue(transport.bodies.get(2).contains("\"amount\":14900"));
-        assertTrue(service.isConnected());
+        String order = transport.bodies.get(transport.bodies.size() - 1);
+        assertTrue(order.contains("\"amount\":13900"), order);
+        assertTrue(order.contains("idem-1:std"), order);
+    }
 
-        transport.enqueue(403, "{\"code\":\"pro_purchase_disabled\",\"error\":\"Pro 购买暂未开放\"}");
-        AccountException ex = assertThrows(AccountException.class, () -> service.createSubscriptionOrder("idem-2"));
-        assertEquals(AccountException.Kind.REJECTED, ex.getKind());
-        assertEquals("pro_purchase_disabled", ex.getReason());
-        assertTrue(service.isConnected(), "pro_purchase_disabled 属于业务开关，绝不能清掉本地连接");
+    @Test
+    @DisplayName("官网没给 Pro 价格：不下单，不拿旧价格顶上")
+    void subscriptionOrderWithoutAPriceIsNotSent() {
+        transport = new StubTransport()
+                .enqueue(200, "{\"username\":\"u\"}")
+                .enqueue(200, "{\"accountId\":\"a1\",\"subscription\":{\"active\":false}}");
+        AccountService service = service();
+        service.connect(KEY);
+
+        assertThrows(AccountException.class, () -> service.createSubscriptionOrder("idem-1"));
+        assertTrue(transport.calls.stream().noneMatch(c -> String.valueOf(c).contains("/api/payment/create")),
+                String.valueOf(transport.calls));
+        assertTrue(service.isConnected());
     }
 }

@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "Suivre le système",
   "skinSectionTitle": "Thème",
   "skinDefaultName": "Sérénité orientale (par défaut)",
-  "walletChipTitle": "Solde de crédits et niveau d'abonnement ; cliquez pour ouvrir les paramètres du compte",
+  "walletChipTitle": "Solde du compte et niveau d'abonnement ; cliquez pour ouvrir les paramètres du compte",
   "walletMenuLabel": "Compte et solde",
   "trialInfo": "À propos de la version d'essai",
   "trialCountdown": "Essai - {n} jours restants",

@@ -67,10 +67,16 @@ export default {
     suggestionEnabled: { type: Boolean, default: false },
     decisionAssistEnabled: { type: Boolean, default: false },
     decisionAssistAvailable: { type: Boolean, default: true },
+    initialModelOpen: { type: Boolean, default: false },
   },
   emits: ['close', 'set-mode', 'select-model', 'retry-models', 'edit-rules', 'toggle-suggestion', 'toggle-decision-assist'],
   data() {
-    return { modelOpen: false }
+    return { modelOpen: this.initialModelOpen }
+  },
+  watch: {
+    initialModelOpen(v) {
+      if (v) this.modelOpen = true
+    },
   },
 }
 </script>

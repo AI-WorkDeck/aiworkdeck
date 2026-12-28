@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Import working papers",
   "draftReport": "Draft due diligence report",
   "draftHint": "Drafts are visible only to lawyers. Published requirements are locked; copy the checklist to revise them.",
-  "aiReviewEnabled": "Enable AI checks (uses the publishing lawyer’s AI credits, with client consent)",
+  "aiReviewEnabled": "Enable AI checks (charged to the publishing lawyer’s account, with client consent)",
   "searchItems": "Search items or requirements",
   "untitledItem": "Untitled item",
   "noMatchingItems": "No items match these filters.",

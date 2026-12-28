@@ -485,12 +485,12 @@ class ProjectTaskServiceTest {
     }
 
     @Test
-    @DisplayName("listForUser：只聚合 getUserProjects 返回的项目，结果带 projectName，区间外与无权项目被排除")
+    @DisplayName("listForUser：只聚合 getTaskVisibleProjects 返回的项目，结果带 projectName，区间外与无权项目被排除")
     void listForUserAggregatesOnlyAccessibleProjectsWithNames() {
         com.checkba.model.entity.Project mine = new com.checkba.model.entity.Project();
         mine.setId(101L);
         mine.setName("我的案");
-        when(projectService.getUserProjects(viewer)).thenReturn(List.of(mine));
+        when(projectService.getTaskVisibleProjects(viewer)).thenReturn(List.of(mine));
         taskRepository.save(rawTask(101L, "我的截止", LocalDate.of(2026, 9, 3)));
         taskRepository.save(rawTask(101L, "区间外", LocalDate.of(2026, 12, 3)));
         taskRepository.save(rawTask(202L, "别人的案", LocalDate.of(2026, 9, 3)));

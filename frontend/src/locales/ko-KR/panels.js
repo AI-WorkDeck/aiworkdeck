@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "문서 내용을 가져왔습니다",
   "evCannotGetDocContent": "문서 내용을 가져올 수 없습니다",
   "evGenerateFailed": "생성 실패",
-  "cpUnlockHint": "기록 항목이 {count}개 더 있습니다 — Unlimited 에디션을 잠금 해제하면 볼 수 있습니다",
   "cpLoading": "불러오는 중…",
   "cpEmpty": "아직 기록이 없습니다",
   "cpEmptyHint": "텍스트, 이미지 또는 파일을 복사하면 여기에 표시됩니다",

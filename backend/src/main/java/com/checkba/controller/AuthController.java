@@ -48,7 +48,7 @@ public class AuthController {
 
     /**
      * 密码校验通过但还缺二次验证码时的响应 code（前端 api.js 据此弹验证码输入步骤，
-     * 与 4001 featureNotConfigured / 4003 quotaExceeded 同一族约定）。
+     * 与 4001 featureNotConfigured 同一族约定）。
      * data 里的 {@code method} 区分 totp / sms。
      */
     static final int CODE_SMS_REQUIRED = 4005;

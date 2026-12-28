@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "لم يبدأ النسخة التجريبية · {days} أيام / {calls} جولات ذكاء اصطناعي",
-  "trialActive": "النسخة التجريبية · بقي {days} أيام · بقي {calls} جولات ذكاء اصطناعي",
-  "trialExhaustedCalls": "تم استنفاد جولات الذكاء الاصطناعي التجريبية",
-  "trialExpiredDays": "انتهت الفترة التجريبية",
-  "trialStale": "(غير متصل، الرصيد في انتظار المزامنة)",
-  "trialTerms": "وفقاً للاتفاقية",
   "standardUserRole": "مستخدم قياسي",
   "backToProjectList": "العودة إلى المشاريع",
   "confirmBtn": "تأكيد",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "تم التسجيل بنجاح",
   "registerFailedToast": "فشل التسجيل",
   "newOrOpenProjectTitle": "إنشاء مشروع أو فتحه",
-  "newProjectSubtitle": "المProject هو مجرد مجلد على جهاز الكمبيوتر لديك: تبقى الملفات في مكانها وتكون مرئية دائمًا في Finder.",
+  "newProjectSubtitle": "المشروع هو مجرد مجلد على جهاز الكمبيوتر لديك: تبقى الملفات في مكانها ويمكنك رؤيتها هناك دائمًا.",
   "openFolderTitle": "فتح مجلد…",
   "openFolderDesc": "افتح مجلدًا موجودًا على جهاز الكمبيوتر لديك كمشروع — تُضاف ملفاته تلقائيًا إلى شجرة الملفات",
   "createFolderTitle": "مجلد مشروع جديد…",
