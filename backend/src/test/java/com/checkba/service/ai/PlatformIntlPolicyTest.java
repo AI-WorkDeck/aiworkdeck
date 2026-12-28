@@ -158,6 +158,22 @@ class PlatformIntlPolicyTest {
         assertNull(catalog.failover(List.of(), "moonshotai/kimi-k3", Set.of("moonshotai/kimi-k3"), true));
     }
 
+    @Test
+    @DisplayName("intl 有一个模型没配置：跳过它，另一个照样可用")
+    void anUnsetIntlModelIsSkipped() {
+        PlatformIntlProperties p = PlatformIntlProperties.defaults();
+        p.setDefaultModel(null);
+        PlatformModelCatalog catalog = catalogServing(FULL);
+        catalog.setIntlPropertiesForTest(p);
+        assertEquals("moonshotai/kimi-k3", catalog.failover(List.of(), "x-ai/grok-4.3", Set.of("x-ai/grok-4.3"), false));
+        var deep = new SmartModelRouter.RouteDecision("auto", "moonshotai/kimi-k3", "Kimi",
+                SmartModelRouter.Tier.DEEP, "high", true);
+        assertEquals("moonshotai/kimi-k3", catalog.adapt(deep, false).effectiveModelId());
+        p.setDefaultModel("deepseek/deepseek-v4-pro");
+        p.setFallbackModel(null);
+        assertEquals("deepseek/deepseek-v4-pro", catalog.failover(List.of(), "x-ai/grok-4.3", Set.of("x-ai/grok-4.3"), false));
+    }
+
     // ---------------- factory: provider preferences and helpers ----------------
 
     private SystemSettingService settings;

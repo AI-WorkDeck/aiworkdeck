@@ -7738,6 +7738,8 @@ public class AgentOrchestrator {
         String clean = stripInterruptedMarker(withoutNotice != null ? withoutNotice : row.content());
         messageService.upsertAssistantMessage(projectId, userId, conversationId, row.id(), clean);
         guard.assistantMessageId = row.id();
+        // 前半段若是备用模型写的，结束事件要与库里、重开后显示的一致
+        guard.answeredModel = messageService.answeredModelOf(row.id());
         // 落库口径是「executionLog + 本轮内容」：把已有正文放进 executionLog 打底，
         // 本轮新写的字（以及新的工具过程）就追加在它后面，整条仍是一个回答
         guard.continuationPrefix = clean;

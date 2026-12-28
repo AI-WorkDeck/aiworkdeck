@@ -942,6 +942,29 @@ class AgentOrchestratorFailoverFlowTest {
     }
 
     @Test
+    @DisplayName("备用模型写了前半段、断开后接着写：结束事件仍写原来的模型名，与重开后看到的一致")
+    void aContinuedAnswerKeepsTheNameOfTheBackupThatWroteIt() {
+        intlPlatform(DEEPSEEK, KIMI);
+        when(chatModelFactory.getStreamingChatModel(DEEPSEEK)).thenReturn(new HealthyModel("后半段。"));
+        when(messages.listHistoryForAssembly("conv-intl-continue")).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(9L, "ASSISTANT",
+                        "前半段。" + AgentOrchestrator.errorInterruptedTail(), 0L)));
+        when(messages.answeredModelOf(9L)).thenReturn("Kimi K3");
+
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId("conv-intl-continue");
+        request.setMessage("continue");
+        request.setModel(DEEPSEEK);
+        request.setContinueTurn(true);
+        orchestrator.handleUserMessage(request, 7L);
+
+        assertEquals("Kimi K3", cn.hutool.json.JSONUtil.parseObj(lastBubbleEnd()).getStr("answeredModel"));
+        verify(messages, org.mockito.Mockito.atLeastOnce()).upsertAssistantMessage(any(), any(), eq("conv-intl-continue"), eq(9L),
+                org.mockito.ArgumentMatchers.contains("后半段。"), any(), any(), any(), eq("Kimi K3"));
+    }
+
+    @Test
     @DisplayName("没有换过模型：结束事件不带 answeredModel")
     void anAnswerWithoutASwitchNamesNoModel() {
         intlPlatform(DEEPSEEK, KIMI);

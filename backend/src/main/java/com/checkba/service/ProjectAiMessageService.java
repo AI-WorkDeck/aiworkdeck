@@ -334,6 +334,11 @@ public class ProjectAiMessageService {
         return msg.getId();
     }
 
+    /** 换到备用模型后写出这条回答的模型名；没有换过为 null。 */
+    public String answeredModelOf(Long messageId) {
+        return messageId == null ? null : repository.findById(messageId).map(ProjectAiMessage::getAnsweredModel).orElse(null);
+    }
+
     public List<ProjectAiMessage> listByProject(Long projectId) {
         return repository.findByProjectIdOrderByCreatedAtAsc(projectId);
     }

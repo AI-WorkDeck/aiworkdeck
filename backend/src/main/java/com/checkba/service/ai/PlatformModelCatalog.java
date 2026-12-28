@@ -384,8 +384,8 @@ public class PlatformModelCatalog {
             // Auto on intl = DeepSeek V4 Pro, higher tier / images = Kimi K3; each covers for the other (V4 Pro reads no images)
             boolean deep = route.tier() == SmartModelRouter.Tier.DEEP || needsVision;
             Set<String> order = new LinkedHashSet<>(deep
-                    ? List.of(intl().getDeepModel(), intl().getFallbackModel(), intl().getDefaultModel())
-                    : List.of(intl().getDefaultModel(), intl().getFallbackModel()));
+                    ? Arrays.asList(intl().getDeepModel(), intl().getFallbackModel(), intl().getDefaultModel())
+                    : Arrays.asList(intl().getDefaultModel(), intl().getFallbackModel()));
             Model preferred = null;
             for (String id : order) {
                 preferred = catalog.models().stream().filter(Model::supportsTools)
@@ -414,7 +414,7 @@ public class PlatformModelCatalog {
         Catalog catalog = current();
         // intl: the configured failover chain has qwen (Alibaba-only hosts); use the backup, then V4 Pro where the backup was tried or is missing
         if ("openrouter".equals(catalog.provider())) {
-            candidates = List.of(intl().getFallbackModel(), intl().getDefaultModel());
+            candidates = Arrays.asList(intl().getFallbackModel(), intl().getDefaultModel()); // an unset one is skipped below
         }
         for (String candidate : candidates) {
             if (candidate == null || candidate.isBlank() || candidate.equalsIgnoreCase(currentModel)
