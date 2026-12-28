@@ -129,7 +129,8 @@ function createSharedBackendEnv() {
     failArchiveOnce: false,
     failMatrixSaveAtCalls: new Set(),
     matrixSaveCallCount: 0,
-    status: { available: true, mode: 'byo-mcp', provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-1', configured: true, enabled: true, tested: true },
+    status: { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-1', signedIn: true, platformGatewayEnabled: true, priceHint: '' },
+    signInResult: { connected: true },
     searchLeads: [],
     detailByLead: new Map(),
     searchDelayMs: 0,
@@ -142,7 +143,7 @@ function createSharedBackendEnv() {
       { id: 'r1', status: 'met', evidence: ['q1'], note: '具备执业满10年资质' },
       { id: 'r2', status: 'met', evidence: ['c1'], note: '具备国企法律顾问业绩' }
     ],
-    calls: { openWorkspace: [], openSettings: [], openFile: [], search: [], archive: [], generate: [], matrixSave: [] },
+    calls: { openWorkspace: [], openSettings: [], signIn: [], openFile: [], search: [], archive: [], generate: [], matrixSave: [] },
 
     ensureProject(pid) {
       const id = String(pid)
@@ -205,6 +206,10 @@ function createSharedBackendEnv() {
           if (method === 'ui.openSettings') {
             env.calls.openSettings.push(params)
             return { ok: true }
+          }
+          if (method === 'ai.signIn') {
+            env.calls.signIn.push(params || {})
+            return env.signInResult
           }
           if (method === 'ui.openUrl') {
             return { ok: true }
@@ -491,7 +496,7 @@ test('MF3: real panel.js auto-regenerates on dropped RFP when auto-draft is unto
   assert.ok(panelReloadEdited.dom.byId.get('notice').textContent.includes('原稿已有修改未覆盖'), 'manual-edit drop must state draft was preserved')
 })
 
-test('MF4 + Minor 3: account switch and connection disable/revision change invalidate cache, discard late responses, and unconfigured state opens MCP settings directly', async () => {
+test('MF4 + Gateway Pivot: account switch & sign-out invalidate cache, discard late responses, and not_signed_in triggers ai.signIn without MCP settings', async () => {
   const env = createSharedBackendEnv()
   let resolveSlowSearch
   let searchCount = 0
@@ -500,13 +505,13 @@ test('MF4 + Minor 3: account switch and connection disable/revision change inval
     if (searchCount === 1) {
       return new Promise((resolve) => { resolveSlowSearch = resolve })
     }
-    return Promise.resolve({ leads: [{ leadId: 'FRESH-2', title: '新连接标讯', buyer: '新采购人' }], total: 1 })
+    return Promise.resolve({ leads: [{ leadId: 'FRESH-2', title: '新账号标讯', buyer: '新采购人' }], total: 1 })
   }
 
   const panel = env.mountPanel({ projectId: '', accountKey: 'acctA' })
   await panel.flush(30)
-  // First search is in-flight for acctA / rev-1; now disconnect MCP before it resolves!
-  env.status = { available: false, mode: 'unconfigured', provider: '', connectionRevision: 'rev-off', configured: false, enabled: false, tested: false }
+  // First search is in-flight for acctA / rev-1; now sign out before it resolves!
+  env.status = { available: false, mode: 'not_signed_in', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-off', signedIn: false, platformGatewayEnabled: true, priceHint: '' }
   await panel.emitEvent('settings.changed', {})
   await panel.flush(30)
 
@@ -515,17 +520,19 @@ test('MF4 + Minor 3: account switch and connection disable/revision change inval
   await panel.flush(30)
   const viewText = panel.dom.byId.get('view').textContent
   assert.ok(!viewText.includes('过时旧标讯'), 'late response from obsolete connection generation must be discarded')
+  assert.ok(!viewText.includes('MCP'), 'not_signed_in state must NEVER mention MCP')
 
-  // Minor 3: unconfigured empty state provides direct 「去配置企查查 MCP」 CTA
-  const cfgBtn = panel.dom.findAll(panel.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '去配置企查查 MCP')[0]
-  assert.ok(cfgBtn, 'unconfigured state must render direct MCP settings button')
-  cfgBtn.click()
-  await panel.flush(20)
-  assert.equal(env.calls.openSettings.length, 1)
-  assert.equal(env.calls.openSettings[0].section, 'mcp')
+  // Gateway Pivot: not_signed_in state provides direct 「连接账号」 CTA calling ai.signIn
+  const signInBtn = panel.dom.findAll(panel.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '连接账号')[0]
+  assert.ok(signInBtn, 'not_signed_in state must render 连接账号 CTA')
+  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-2', signedIn: true, platformGatewayEnabled: true, priceHint: '¥0.36/次' }
+  signInBtn.click()
+  await panel.flush(40)
+  assert.equal(env.calls.signIn.length, 1, 'clicking 连接账号 must invoke ai.signIn')
+  assert.equal(env.calls.openSettings.length, 0, 'must NOT open removed MCP settings')
+  assert.ok(panel.dom.byId.get('view').textContent.includes('新账号标讯'), 'successful sign-in should refresh leads automatically')
 
-  // Re-enable connection & switch account -> acctB must not see acctA's cache/state
-  env.status = { available: true, mode: 'byo-mcp', provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-2', configured: true, enabled: true, tested: true }
+  // Switch account -> acctB must not see acctA's cache/state
   await panel.emitEvent('account.changed', { accountKey: 'acctB' })
   await panel.flush(40)
   assert.equal(env.getStore('acctB')['acct:acctA:bidLeadSearchCache'], undefined)
@@ -669,7 +676,7 @@ test('B1: requirement matrix.save failure and final autoDraft signature save fai
 
 test('B2: reopening panel after backend connectionRevision bump ignores persisted search cache from previous revision', async () => {
   const env = createSharedBackendEnv()
-  env.status = { available: true, mode: 'byo-mcp', provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-101', configured: true, enabled: true, tested: true }
+  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-101', signedIn: true, platformGatewayEnabled: true, priceHint: '' }
   env.searchLeads = [{ leadId: 'OLD-REV-1', title: '旧连接版本标讯', buyer: '旧单位' }]
 
   const p1 = env.mountPanel({ projectId: '', accountKey: 'u1' })
@@ -678,8 +685,8 @@ test('B2: reopening panel after backend connectionRevision bump ignores persiste
   assert.ok(p1.dom.byId.get('view').textContent.includes('旧连接版本标讯'))
   assert.ok(env.getStore('u1')['acct:u1:bidLeadSearchCache'], 'search cache persisted under rev-101')
 
-  // Simulate panel closed, user re-tested same URL/tools -> backend connectionRevision bumps to rev-102 -> panel reopens
-  env.status = { available: true, mode: 'byo-mcp', provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-102', configured: true, enabled: true, tested: true }
+  // Simulate panel closed, backend connectionRevision bumps to rev-102 -> panel reopens
+  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-102', signedIn: true, platformGatewayEnabled: true, priceHint: '' }
   env.searchLeads = [{ leadId: 'NEW-REV-2', title: '新连接版本标讯', buyer: '新单位' }]
 
   const p2 = env.mountPanel({ projectId: '', accountKey: 'u1' })
@@ -786,4 +793,79 @@ test('UI-QA P1/P2/Polish (real panel.js): tender tab deduplicates summary/export
   assert.ok(contBtn && prepBtn)
   assert.ok(!contBtn.className.includes('awd-btn-primary'), '继续准备 should use secondary button styling')
   assert.ok(prepBtn.className.includes('awd-btn-primary'), '准备投标 should use primary button styling')
+})
+
+test('Gateway Pivot (real panel.js): active bidStatuses default, forecast toggle, hyphen-stripped regions, top-20 cap, dynamic priceHint, Gateway errors, and empty sourceUrl review bar', async () => {
+  const env = createSharedBackendEnv()
+  env.status = {
+    available: true,
+    mode: 'platform-gateway',
+    provider: 'platform-gateway:qichacha',
+    connectionRevision: 'rev-gw-1',
+    signedIn: true,
+    platformGatewayEnabled: true,
+    priceHint: '¥0.36/次'
+  }
+  env.searchHandler = () => Promise.resolve({
+    leads: [
+      { leadId: 'LIVE-1', title: '广东省法律服务采购项目', buyer: '某机关', region: '广东省-广州市-番禺区', deadline: '2027-02-01' }
+    ],
+    total: 15314
+  })
+
+  const panel = env.mountPanel({ projectId: '', accountKey: 'u1', locale: 'zh-CN' })
+  await panel.flush(60)
+  assert.equal(env.calls.search.length, 1)
+  assert.deepEqual(Array.from(env.calls.search[0].params.bidStatuses), ['招标', '招标变更', '澄清答疑'])
+  assert.equal(env.calls.search[0].params.smartSort, true)
+  assert.equal(env.calls.search[0].params.cursor, undefined)
+  assert.equal(env.calls.search[0].params.limit, undefined)
+
+  const viewText = panel.dom.byId.get('view').textContent
+  assert.ok(viewText.includes('参考单价：¥0.36/次'), 'dynamic priceHint from status must render')
+  assert.ok(viewText.includes('已展示最相关的前 1 条（共 15314 条）'), 'top-N cap notice must render when total > shown')
+
+  // Region with hyphens + toggling includeForecast
+  const view = panel.dom.byId.get('view')
+  const rgInput = panel.dom.findAll(view, (n) => n.tagName === 'INPUT' && n.className.includes('pm-region'))[0]
+  const forecastBox = panel.dom.findAll(view, (n) => n.tagName === 'INPUT' && n.getAttribute('type') === 'checkbox')[0]
+  assert.ok(rgInput && forecastBox)
+  rgInput.value = '广东省-广州市-番禺区'
+  rgInput.trigger('input', { target: rgInput })
+  forecastBox.checked = true
+  forecastBox.trigger('change', { target: forecastBox })
+  await panel.flush(60)
+  assert.equal(env.calls.search.length, 2)
+  assert.deepEqual(Array.from(env.calls.search[1].params.regions), ['广东省广州市番禺区'])
+  assert.deepEqual(Array.from(env.calls.search[1].params.infoTypes), ['招标公告'])
+  assert.equal(env.calls.search[1].params.bidStatuses, undefined)
+
+  // Gateway structured NO_CREDITS error renders friendly human message with zero jargon
+  env.searchHandler = () => Promise.reject(Object.assign(new Error('raw 409'), { code: 'NO_CREDITS' }))
+  const form = panel.dom.findAll(panel.dom.byId.get('view'), (n) => n.tagName === 'FORM' && n.className.includes('pm-leads-bar'))[0]
+  form.trigger('submit')
+  await panel.flush(50)
+  const noticeText = panel.dom.byId.get('notice').textContent
+  assert.ok(noticeText.includes('余额不足'), 'NO_CREDITS must show human recharge copy')
+  assert.ok(!/\b(409|Gateway|MCP|Token)\b/i.test(noticeText))
+
+  // Empty sourceUrl (live QCC detail has no sourceUrl): review bar renders non-link dropRfpHint without broken button
+  const pid = '810'
+  const proj = env.ensureProject(pid)
+  proj.matrix = {
+    version: 1,
+    tenderPath: '01-招标公告.md',
+    tenderer: '某采购人',
+    project: '法律服务项目',
+    items: [{ id: 'r1', kind: 'qualification', text: '执业满5年', status: 'met', evidence: ['q1'], edited: false }]
+  }
+  env.getStore('u1')['acct:u1:bidLeadProjects'] = {
+    'LIVE-1': { projectId: pid, title: '法律服务项目', sourceUrl: '', createdAt: new Date().toISOString() }
+  }
+  const pNoUrl = env.mountPanel({ projectId: pid, accountKey: 'u1', locale: 'zh-CN' })
+  await pNoUrl.flush(60)
+  const noUrlView = pNoUrl.dom.byId.get('view')
+  const openSrcBtns = pNoUrl.dom.findAll(noUrlView, (n) => n.tagName === 'BUTTON' && n.textContent === '打开原公告')
+  assert.equal(openSrcBtns.length, 0, 'empty sourceUrl must NOT render broken 打开原公告 button')
+  assert.ok(noUrlView.textContent.includes('已按公告正文生成初稿'), 'empty sourceUrl notice project must render dropRfpHint')
 })

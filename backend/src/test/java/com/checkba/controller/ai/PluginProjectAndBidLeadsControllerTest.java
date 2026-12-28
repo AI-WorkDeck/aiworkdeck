@@ -17,6 +17,7 @@ import com.checkba.service.bidleads.BidLeadSearchResult;
 import com.checkba.service.bidleads.BidLeadService;
 import com.checkba.service.bidleads.BidLeadStatus;
 import com.checkba.service.bidleads.LeadRecord;
+import com.checkba.service.platform.GatewayException;
 import jakarta.persistence.Column;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -232,14 +233,42 @@ class PluginProjectAndBidLeadsControllerTest {
         verifyNoInteractions(bidLeadService);
 
         mockPlugin("pitch-materials", true, null, List.of("network"));
-        when(bidLeadService.status(USER_ID)).thenReturn(new BidLeadStatus(true, "byo-mcp", "byo-mcp:qichacha-tender", "qichacha-tender", true, true, true, false, List.of("search_tenders"), "ok", "rev-1"));
-        when(bidLeadService.search(eq(USER_ID), any())).thenReturn(new BidLeadSearchResult(List.of(), 0, null, "", "byo-mcp:qichacha-tender", false));
-        when(bidLeadService.detail(USER_ID, "lead-1")).thenReturn(new LeadRecord("lead-1", "T", "B", "", "", "", "", "", "", "", "", "body", "", List.of(), "byo-mcp:qichacha-tender"));
+        when(bidLeadService.status(USER_ID)).thenReturn(new BidLeadStatus(true, "platform-gateway", "platform-gateway:qichacha", true, true, "¥0.36 / 次", "标讯服务已就绪", "rev-1"));
+        when(bidLeadService.search(eq(USER_ID), any())).thenReturn(new BidLeadSearchResult(List.of(), 0, null, "", "platform-gateway:qichacha", false));
+        when(bidLeadService.detail(USER_ID, "lead-1")).thenReturn(new LeadRecord("lead-1", "T", "B", "", "", "", "", "", "", "", "", "body", "", List.of(), "platform-gateway:qichacha"));
 
         assertEquals(HttpStatus.OK, bidLeadsController.invoke("pitch-materials", "status", null, SESSION).getStatusCode());
         assertEquals(HttpStatus.OK, bidLeadsController.invoke("pitch-materials", "search", Map.of("keywords", List.of("法律顾问")), SESSION).getStatusCode());
         assertEquals(HttpStatus.OK, bidLeadsController.invoke("pitch-materials", "detail", Map.of("leadId", "lead-1"), SESSION).getStatusCode());
         assertEquals(HttpStatus.BAD_REQUEST, bidLeadsController.invoke("pitch-materials", "detail", Map.of(), SESSION).getStatusCode());
         assertEquals(HttpStatus.BAD_REQUEST, bidLeadsController.invoke("pitch-materials", "delete", Map.of(), SESSION).getStatusCode());
+    }
+
+    @Test
+    void bidLeadsControllerMapsGatewayExceptionsCleanlyWithout500OrSessionWipeCopy() {
+        mockPlugin("pitch-materials", true, null, List.of("network"));
+
+        Map<GatewayException.Kind, String> expectedCodes = Map.of(
+                GatewayException.Kind.NOT_CONNECTED, "NOT_CONNECTED",
+                GatewayException.Kind.NO_CREDITS, "NO_CREDITS",
+                GatewayException.Kind.SERVICE_DISABLED, "SERVICE_DISABLED",
+                GatewayException.Kind.BUDGET_EXCEEDED, "BUDGET_EXCEEDED",
+                GatewayException.Kind.BAD_REQUEST, "BAD_REQUEST",
+                GatewayException.Kind.UPSTREAM_FAILED, "UPSTREAM_FAILED",
+                GatewayException.Kind.UNAUTHORIZED, "NOT_CONNECTED"
+        );
+        for (var entry : expectedCodes.entrySet()) {
+            when(bidLeadService.search(eq(USER_ID), any()))
+                    .thenThrow(new GatewayException(entry.getKey(), "raw MCP Token Gateway 未授权 登录失效"));
+            ResponseEntity<Map<String, Object>> resp = bidLeadsController.invoke(
+                    "pitch-materials", "search", Map.of("keywords", List.of("法律顾问")), SESSION);
+            assertNotEquals(HttpStatus.INTERNAL_SERVER_ERROR, resp.getStatusCode());
+            assertNotEquals(HttpStatus.UNAUTHORIZED, resp.getStatusCode(), "GatewayException must never emit 401 session wipe");
+            assertEquals(1, resp.getBody().get("code"));
+            assertEquals(entry.getValue(), resp.getBody().get("errorCode"));
+            String msg = String.valueOf(resp.getBody().get("message"));
+            assertFalse(msg.contains("未授权") || msg.contains("登录失效") || msg.contains("请重新登录"), "must not leak session-wipe wording: " + msg);
+            assertFalse(msg.toLowerCase().contains("mcp") || msg.toLowerCase().contains("token") || msg.toLowerCase().contains("gateway"), "must not leak jargon: " + msg);
+        }
     }
 }

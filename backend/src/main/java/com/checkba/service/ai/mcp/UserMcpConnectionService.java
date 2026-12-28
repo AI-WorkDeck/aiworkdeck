@@ -49,7 +49,6 @@ public class UserMcpConnectionService {
     public List<Preset> presets() {
         return List.of(
             new Preset("qichacha", LangText.of("企查查", "Qichacha"), "https://agent.qcc.com/mcp/company/stream", "https://agent.qcc.com/guide", true),
-            new Preset("qichacha-tender", LangText.of("企查查标讯", "Qichacha Tender"), "https://agent.qcc.com/mcp/tender/stream", "https://agent.qcc.com/guide", false),
             new Preset("pkulaw", LangText.of("北大法宝", "PKULaw"), "https://apim-gateway.pkulaw.com/mcp-law-agg/mcp", "https://mcp.pkulaw.com/docs", true),
             new Preset("yuandian", LangText.of("元典", "Yuandian"), "https://open.chineselaw.com/mcp/law/stream", "https://open.chineselaw.com/llms-full.txt", false),
             new Preset("tavily", "Tavily", "https://mcp.tavily.com/mcp/", "https://github.com/tavily-ai/tavily-mcp", false),

@@ -3,41 +3,24 @@
 
 package com.checkba.service.bidleads;
 
-import java.util.List;
-
 /**
- * Non-secret connection and capability status for bid-lead adapters.
+ * Non-secret platform-gateway availability and dynamic pricing status for bid leads.
  */
 public record BidLeadStatus(
         boolean available,
         String mode,
         String provider,
-        String presetId,
-        boolean configured,
-        boolean enabled,
-        boolean tested,
+        boolean signedIn,
         boolean platformGatewayEnabled,
-        List<String> tools,
+        String priceHint,
         String message,
         String connectionRevision
 ) {
     public BidLeadStatus {
-        tools = tools == null ? List.of() : List.copyOf(tools);
+        mode = mode == null ? "unavailable" : mode;
+        provider = provider == null ? "" : provider;
+        priceHint = priceHint == null ? "" : priceHint;
+        message = message == null ? "" : message;
         connectionRevision = connectionRevision == null ? "" : connectionRevision;
-    }
-
-    /** Backwards-compatible constructor omitting connectionRevision. */
-    public BidLeadStatus(
-            boolean available,
-            String mode,
-            String provider,
-            String presetId,
-            boolean configured,
-            boolean enabled,
-            boolean tested,
-            boolean platformGatewayEnabled,
-            List<String> tools,
-            String message) {
-        this(available, mode, provider, presetId, configured, enabled, tested, platformGatewayEnabled, tools, message, "");
     }
 }

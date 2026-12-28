@@ -54,8 +54,9 @@
     prefs: { wordTemplate: 'sample', pptTemplate: 'sample', quoteId: '' },
     // 案源状态（全局可用，短缓存按账号与连接代次隔离防串读/防重复扣费）
     leads: {
-      status: null, loading: false, items: [], ranked: [], searchedOnce: false,
+      status: null, loading: false, items: [], ranked: [], total: 0, searchedOnce: false,
       keywordsInput: '', keywordsSource: 'auto', regionsInput: '', budgetMinInput: '', infoTypes: [],
+      includeForecast: false,
       profileCache: null,
       projectsByLead: {}, activeLeadSourceUrl: '', droppedRfpPath: '', pendingManualUpdate: false,
       failedPendingJob: null,
@@ -91,6 +92,7 @@
     leadCache.clear();
     state.leads.items = [];
     state.leads.ranked = [];
+    state.leads.total = 0;
     state.leads.searchedOnce = false;
     state.leads.loading = false;
     if (clearPersisted) autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), null);
@@ -136,6 +138,11 @@
 
   function errText(e) {
     if (e && e.code === 'pending_persist_failed') return t('panel.auto.persistFailed');
+    if (e && e.code === 'NO_CREDITS') return t('panel.leads.errNoCredits');
+    if (e && e.code === 'SERVICE_DISABLED') return t('panel.leads.errServiceDisabled');
+    if (e && (e.code === 'NOT_CONNECTED' || e.code === 'UNAUTHORIZED')) return t('panel.leads.errNotConnected');
+    if (e && e.code === 'BUDGET_EXCEEDED') return t('panel.leads.errBudgetExceeded');
+    if (e && e.code === 'UPSTREAM_FAILED') return t('panel.leads.errUpstream');
     if (e && e.code === 'unknown_method') return t('panel.err.upgrade');
     if (e && e.code === 'permission_denied') return t('panel.err.permission');
     if (e && e.code === 'cancelled') return t('panel.err.cancelled');
@@ -228,6 +235,11 @@
     }
   }
 
+  function hasActiveLeadProject() {
+    if (!state.projectId) return false;
+    return Object.values(state.leads.projectsByLead || {}).some((m) => m && String(m.projectId) === String(state.projectId));
+  }
+
   function syncActiveLeadSourceUrl() {
     state.leads.activeLeadSourceUrl = '';
     if (!state.projectId) return;
@@ -246,7 +258,8 @@
       keywordsSource: state.leads.keywordsSource === 'manual' ? 'manual' : 'auto',
       regions: leadsCore.splitTerms(state.leads.regionsInput, 10),
       budgetMin: Number.isFinite(budgetMin) && budgetMin >= 0 ? budgetMin : null,
-      infoTypes: state.leads.infoTypes
+      infoTypes: state.leads.infoTypes,
+      includeForecast: !!state.leads.includeForecast
     };
     if (payload.keywordsSource === 'manual') {
       payload.keywords = leadsCore.splitTerms(state.leads.keywordsInput, 10);
@@ -427,6 +440,7 @@
     state.leads.regionsInput = profile.regions.join(sep());
     state.leads.budgetMinInput = profile.budgetMin != null ? String(profile.budgetMin) : '';
     state.leads.infoTypes = profile.infoTypes;
+    state.leads.includeForecast = !!profile.includeForecast;
   }
 
   async function probeBidLeadsStatus() {
@@ -435,7 +449,7 @@
     try {
       nextStatus = await awd.services.request('bidLeads', 'status', {});
     } catch (e) {
-      nextStatus = { available: false, mode: 'unconfigured', provider: '', connectionRevision: '', message: errText(e) };
+      nextStatus = { available: false, mode: 'unavailable', provider: '', connectionRevision: '', message: errText(e) };
     }
     if (reqAccount !== state.accountKey) return;
     lastStatusProbeAt = Date.now();
@@ -453,9 +467,13 @@
     const regions = leadsCore.splitTerms(state.leads.regionsInput, 20);
     const budgetRaw = state.leads.budgetMinInput.trim();
     const budgetMin = budgetRaw && Number.isFinite(Number(budgetRaw)) && Number(budgetRaw) >= 0 ? Number(budgetRaw) : null;
-    const q = { keywords };
+    const q = { keywords, smartSort: true };
     if (regions.length) q.regions = regions;
-    if (state.leads.infoTypes && state.leads.infoTypes.length) q.infoTypes = state.leads.infoTypes;
+    if (state.leads.includeForecast) {
+      q.infoTypes = state.leads.infoTypes && state.leads.infoTypes.length ? state.leads.infoTypes : ['招标公告'];
+    } else {
+      q.bidStatuses = leadsCore.DEFAULT_ACTIVE_BID_STATUSES.slice();
+    }
     if (budgetMin != null) q.budgetMin = budgetMin;
     return q;
   }
@@ -480,6 +498,7 @@
     const hit = !forceRefresh ? leadCache.get(q, Date.now(), conn) : null;
     if (hit) {
       state.leads.items = hit.leads || [];
+      state.leads.total = hit.total != null ? Number(hit.total) : state.leads.items.length;
       state.leads.ranked = leadsCore.rankLeads(state.leads.items, scoreSource);
       state.leads.searchedOnce = true;
       state.leads.loading = false;
@@ -496,9 +515,11 @@
       // B3 + MF4: 丢弃过时代次/旧请求序号/旧连接/旧账号的迟到响应，防止旧筛选覆盖新筛选
       if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqConnKey !== lastConnectionKey) return;
       const list = (res && Array.isArray(res.leads)) ? res.leads : [];
-      leadCache.set(q, { leads: list }, Date.now(), conn);
+      const total = res && res.total != null && Number.isFinite(Number(res.total)) ? Number(res.total) : list.length;
+      leadCache.set(q, { leads: list, total }, Date.now(), conn);
       autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), leadCache.snapshot());
       state.leads.items = list;
+      state.leads.total = total;
       state.leads.ranked = leadsCore.rankLeads(list, scoreSource);
       state.leads.searchedOnce = true;
     } catch (e) {
@@ -515,12 +536,17 @@
   function renderLeads(view) {
     const st = state.leads.status;
     if (st && !st.available) {
+      const needsSignIn = st.mode === 'not_signed_in';
       view.appendChild(el('div', { className: 'pm-empty-connect' }, [
-        el('p', { text: t('panel.leads.unconfigured') }),
+        el('p', { text: needsSignIn ? t('panel.leads.signInHint') : t('panel.leads.serviceUnavailable') }),
         el('div', { className: 'pm-actions' }, [
-          btn(t('panel.leads.openMcpSettings'), () => {
-            awd.call('ui.openSettings', { section: 'mcp' }).catch((e) => notice(errText(e), 'error'));
-          }, 'awd-btn-primary'),
+          needsSignIn ? btn(t('panel.leads.signInBtn'), () => run(async () => {
+            const signed = await awd.call('ai.signIn', {});
+            if (signed && signed.connected) {
+              await probeBidLeadsStatus();
+              if (state.leads.status && state.leads.status.available) await searchLeads(false);
+            }
+          }), 'awd-btn-primary') : null,
           btn(t('panel.leads.recheck'), () => run(async () => {
             await probeBidLeadsStatus();
             if (state.leads.status && state.leads.status.available) await searchLeads(false);
@@ -554,6 +580,23 @@
     ]);
     view.appendChild(bar);
 
+    const forecastToggle = el('label', { className: 'pm-check pm-forecast-toggle' }, [
+      el('input', {
+        type: 'checkbox',
+        checked: !!state.leads.includeForecast,
+        onchange: (e) => {
+          state.leads.includeForecast = !!e.target.checked;
+          if (state.leads.searchedOnce) searchLeads(false);
+          else persistLeadPrefs();
+        }
+      }),
+      el('span', { text: t('panel.leads.includeForecast') })
+    ]);
+    const priceNode = st && st.priceHint
+      ? el('span', { className: 'pm-leads-price', text: t('panel.leads.priceHint', { price: st.priceHint }) })
+      : null;
+    view.appendChild(el('div', { className: 'pm-leads-subbar' }, [forecastToggle, priceNode]));
+
     if (state.leads.loading) {
       view.appendChild(el('div', { className: 'pm-progress', role: 'status', text: t('panel.leads.loading') }));
       return;
@@ -563,6 +606,13 @@
     if (!ranked.length) {
       view.appendChild(el('p', { className: 'hint', text: state.leads.searchedOnce ? t('panel.leads.empty') : t('panel.leads.ready') }));
       return;
+    }
+
+    if (state.leads.total > ranked.length) {
+      view.appendChild(el('p', {
+        className: 'pm-leads-cap',
+        text: t('panel.leads.topShown', { shown: ranked.length, total: state.leads.total })
+      }));
     }
 
     const list = el('div', { className: 'pm-lead-list' });
@@ -778,7 +828,8 @@
     const forTender = !!(opts && opts.forTender);
     const latest = state.results[0];
     const items = (state.matrix && state.matrix.items) || [];
-    if (!latest && !items.length && !state.leads.activeLeadSourceUrl) return null;
+    const isLeadProject = hasActiveLeadProject();
+    if (!latest && !items.length && !state.leads.activeLeadSourceUrl && !isLeadProject) return null;
     const sum = core.summary(items);
     const gaps = items.filter((it) => it.status === 'missing' || it.status === 'partial');
     const bar = el('div', { className: 'pm-review-bar' });
@@ -815,8 +866,8 @@
       bar.appendChild(details);
     }
 
+    const hasFormalRfp = leadsCore.isCandidateRfpFile(state.tenderPath);
     if (state.leads.activeLeadSourceUrl) {
-      const hasFormalRfp = leadsCore.isCandidateRfpFile(state.tenderPath);
       bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
         hasFormalRfp ? null : el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.draftFromNotice') }),
         el('button', {
@@ -824,6 +875,10 @@
           text: t('panel.rfp.openSourceBtn'),
           onclick: () => awd.call('ui.openUrl', { url: state.leads.activeLeadSourceUrl }).catch((e) => notice(errText(e), 'error'))
         })
+      ]));
+    } else if (!hasFormalRfp && (isLeadProject || /^01-[^/\\]+\.md$/i.test((state.tenderPath || '').split('/').pop() || ''))) {
+      bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
+        el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.dropRfpHint') })
       ]));
     }
 
@@ -1656,7 +1711,7 @@
     await loadFiles(false);
     const dropped = leadsCore.detectNewTenderFiles(state.files, prevKnown, state.tenderPath);
     state.knownFilePaths = new Set(state.files.map((f) => f.path));
-    if (dropped.length && (state.leads.activeLeadSourceUrl || state.matrix.items.length || state.matrix.autoDraft)) {
+    if (dropped.length && (state.leads.activeLeadSourceUrl || hasActiveLeadProject() || state.matrix.items.length || state.matrix.autoDraft)) {
       state.leads.droppedRfpPath = dropped[0].path;
       triggerDroppedRfpAutoComplete(dropped[0].path);
     } else {

@@ -13,12 +13,19 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
- * Pure deterministic normalizer converting Qichacha Tender MCP (structured JSON or raw prose/Markdown)
- * and future gateway payloads into the canonical 15-field {@link LeadRecord} contract.
+ * Pure deterministic normalizer converting Qichacha Tender payloads (both live 17-key {@code search_tenders} items
+ * and live 6-section nested {@code get_tender_detail} objects, plus legacy flat JSON and raw Markdown/text fallbacks)
+ * into the canonical 15-field {@link LeadRecord} contract.
+ *
+ * <p>Privacy &amp; contract guarantees:
+ * <ul>
+ *   <li>Only {@code https://} links without credentials are accepted for {@code sourceUrl} and {@code attachments}.</li>
+ *   <li>Live QCC dynamic {@code 企业ID} tokens are never cached or emitted as durable IDs.</li>
+ *   <li>Live {@code 联系人} raw phone numbers are never logged or leaked.</li>
+ * </ul>
  */
 public final class BidLeadNormalizer {
 
@@ -51,12 +58,9 @@ public final class BidLeadNormalizer {
                     }
                 }
                 Integer total = extractTotal(envelope, leads.size());
-                String nextCursor = firstNonBlank(envelope, "nextCursor", "next_cursor", "cursor", "下一页游标");
-                if (nextCursor.isEmpty() && envelope.has("查询摘要")) {
-                    nextCursor = firstNonBlank(envelope.get("查询摘要"), "nextCursor", "next_cursor", "cursor", "下一页游标");
-                }
+                // Live QCC search_tenders returns fixed top 20 with no cursor.
                 String summary = extractQuerySummary(envelope);
-                return new BidLeadSearchResult(leads, total, nextCursor.isEmpty() ? null : nextCursor, summary, provider, false);
+                return new BidLeadSearchResult(leads, total, null, summary, provider, false);
             }
             if (envelope != null && envelope.isObject() && looksLikeLeadObject(envelope)) {
                 LeadRecord one = normalizeItem(envelope, null, provider);
@@ -94,10 +98,12 @@ public final class BidLeadNormalizer {
             JsonNode envelope = unwrapEnvelope(root);
             JsonNode detailNode = findDetailNode(envelope);
             if (detailNode != null && detailNode.isObject()) {
-                LeadRecord normalized = normalizeItem(detailNode, fallbackId, provider);
-                // If structured detail didn't contain an explicit body field, keep formatted JSON/text in fullText
-                // only when fullText is empty so downstream extraction still has full announcement context.
-                if (normalized.fullText().isEmpty()) {
+                LeadRecord normalized = isSixSectionDetail(detailNode)
+                        ? normalizeSixSectionDetail(detailNode, fallbackId, provider)
+                        : normalizeItem(detailNode, fallbackId, provider);
+                // If structured detail didn't contain an explicit body field, keep raw payload only when fullText is empty
+                // AND it is NOT a valid 6-section detail whose body was intentionally empty.
+                if (normalized.fullText().isEmpty() && !isSixSectionDetail(detailNode)) {
                     String synthesized = truncate(raw, MAX_FULL_TEXT_CHARS);
                     String summary = normalized.summary().isEmpty()
                             ? truncate(collapseWhitespace(synthesized), MAX_SUMMARY_CHARS)
@@ -128,6 +134,92 @@ public final class BidLeadNormalizer {
         );
     }
 
+    /** Detects live Qichacha 6-section {@code get_tender_detail} envelope (Phase 0B verified). */
+    private static boolean isSixSectionDetail(JsonNode node) {
+        if (node == null || !node.isObject()) return false;
+        return node.path("基本信息").isObject()
+                || node.path("金额信息").isObject()
+                || node.path("时间节点").isObject()
+                || node.path("参与单位").isObject()
+                || node.path("正文").isObject();
+    }
+
+    private static LeadRecord normalizeSixSectionDetail(JsonNode node, String fallbackLeadId, String provider) {
+        JsonNode basic = node.path("基本信息").isObject() ? node.path("基本信息") : node;
+        JsonNode amount = node.path("金额信息").isObject() ? node.path("金额信息") : node;
+        JsonNode times = node.path("时间节点").isObject() ? node.path("时间节点") : node;
+        JsonNode parties = node.path("参与单位").isObject() ? node.path("参与单位") : node;
+        JsonNode bodyNode = node.path("正文");
+
+        String leadId = firstNonBlank(basic, "标讯ID", "拟建项目ID", "leadId", "tenderId", "id");
+        if (leadId.isEmpty()) leadId = firstNonBlank(node, "标讯ID", "leadId", "id");
+        if (leadId.isEmpty() && fallbackLeadId != null) leadId = fallbackLeadId.trim();
+
+        String title = firstNonBlank(basic, "标题", "公告标题", "项目名称", "title", "name");
+        if (title.isEmpty()) title = firstNonBlank(node, "标题", "title");
+
+        String buyer = extractEntityNames(parties,
+                "招采单位", "采购人", "采购单位", "招标人", "招标单位", "建设单位", "业主单位", "buyer");
+        if (buyer.isEmpty()) buyer = extractEntityNames(basic, "招采单位", "采购人", "招标人", "buyer");
+
+        String agency = extractEntityNames(parties,
+                "代理单位", "代理机构", "招标代理", "招标代理机构", "采购代理机构", "agency");
+        if (agency.isEmpty()) agency = extractEntityNames(basic, "代理单位", "代理机构", "agency");
+
+        String region = firstNonBlank(basic, "省市区", "地区", "所在地区", "行政区划", "项目地点", "region");
+        String industry = extractStringListOrText(basic, "行业分类", "标讯行业分类", "行业", "所属行业", "industry", "industries");
+        String budget = firstNonBlank(amount,
+                "预算金额（元）", "预算金额", "中标金额（元）", "中标金额", "项目总投资（元）", "总投资", "budget", "amount");
+        if (budget.isEmpty()) budget = firstNonBlank(basic, "预算金额（元）", "预算金额", "budget");
+
+        String publishDate = firstNonBlank(basic, "发布时间", "发布日期", "公告时间", "publishDate", "publishTime");
+
+        // Live Phase 0B priority: 投标截止时间 > 开标时间 > 报名截止时间 > 标书获取截止时间
+        String deadline = firstNonBlank(times,
+                "投标截止时间", "开标时间", "报名截止时间", "标书获取截止时间", "递交截止时间", "响应截止时间",
+                "deadline", "bidDeadline", "openTime");
+        if (deadline.isEmpty()) {
+            deadline = firstNonBlank(basic, "投标截止时间", "开标时间", "截止时间", "deadline");
+        }
+
+        String announcementType = buildAnnouncementType(basic);
+
+        String fullText = "";
+        if (bodyNode.isObject()) {
+            fullText = firstNonBlank(bodyNode, "正文内容", "内容", "正文", "content", "text", "body");
+        } else if (bodyNode.isTextual()) {
+            fullText = bodyNode.asText("").trim();
+        }
+        if (fullText.isEmpty()) {
+            fullText = firstNonBlank(node, "公告正文", "公告内容", "正文内容", "fullText", "content", "body");
+        }
+        fullText = truncate(fullText, MAX_FULL_TEXT_CHARS);
+
+        String summary = firstNonBlank(basic, "摘要", "公告摘要", "项目概况", "summary");
+        if (summary.isEmpty()) {
+            String products = extractStringListOrText(basic, "相关产品", "products");
+            if (!products.isEmpty()) summary = products;
+            else if (!fullText.isEmpty()) summary = truncate(collapseWhitespace(fullText), MAX_SUMMARY_CHARS);
+        } else {
+            summary = truncate(summary, MAX_SUMMARY_CHARS);
+        }
+
+        // Live QCC get_tender_detail intentionally omits sourceUrl and attachments; still validate strictly if ever added.
+        String sourceUrl = sanitizeHttpsUrl(firstNonBlank(basic, "来源链接", "原文链接", "公告链接", "sourceUrl", "url"));
+        if (sourceUrl.isEmpty()) {
+            sourceUrl = sanitizeHttpsUrl(firstNonBlank(node, "来源链接", "原文链接", "公告链接", "sourceUrl", "url"));
+        }
+        List<LeadRecord.Attachment> attachments = extractAttachments(node);
+
+        if (leadId.isEmpty()) {
+            leadId = "lead-" + shortHash(title + "|" + buyer + "|" + publishDate + "|" + sourceUrl);
+        }
+
+        return new LeadRecord(
+                leadId, title, buyer, agency, region, industry, budget, publishDate, deadline,
+                announcementType, summary, fullText, sourceUrl, attachments, provider);
+    }
+
     public static LeadRecord normalizeItem(JsonNode node, String fallbackLeadId, String sourceProvider) {
         String provider = safeProvider(sourceProvider);
         String leadId = firstNonBlank(node,
@@ -152,12 +244,22 @@ public final class BidLeadNormalizer {
         String publishDate = firstNonBlank(node,
                 "发布时间", "发布日期", "公告时间", "publishDate", "publishTime", "publishedAt");
         String deadline = firstNonBlank(node,
-                "投标截止时间", "开标时间", "截止时间", "递交截止时间", "报名截止时间", "响应截止时间",
+                "投标截止时间", "开标时间", "报名截止时间", "标书获取截止时间", "截止时间", "递交截止时间", "响应截止时间",
                 "deadline", "bidDeadline", "openTime", "submissionDeadline");
         String announcementType = buildAnnouncementType(node);
-        String fullText = truncate(firstNonBlank(node,
-                "正文", "公告正文", "公告内容", "内容", "正文内容", "原文正文", "详情", "详细内容",
-                "fullText", "content", "body", "noticeContent", "text"), MAX_FULL_TEXT_CHARS);
+
+        String fullText = "";
+        JsonNode bodyNode = node.get("正文");
+        if (bodyNode != null && bodyNode.isObject()) {
+            fullText = firstNonBlank(bodyNode, "正文内容", "内容", "content", "text", "body");
+        }
+        if (fullText.isEmpty()) {
+            fullText = firstNonBlank(node,
+                    "正文", "公告正文", "公告内容", "内容", "正文内容", "原文正文", "详情", "详细内容",
+                    "fullText", "content", "body", "noticeContent", "text");
+        }
+        fullText = truncate(fullText, MAX_FULL_TEXT_CHARS);
+
         String summary = firstNonBlank(node,
                 "摘要", "公告摘要", "项目概况", "结果说明", "summary", "description");
         if (summary.isEmpty()) {
@@ -217,6 +319,7 @@ public final class BidLeadNormalizer {
         JsonNode current = root;
         for (int depth = 0; depth < 4 && current != null && current.isObject(); depth++) {
             if (current.has("标讯列表") || current.has("拟建项目列表") || current.has("查询摘要")
+                    || current.has("基本信息") || current.has("参与单位")
                     || current.has("leads") || current.has("items") || current.has("records")) {
                 return current;
             }
@@ -251,6 +354,7 @@ public final class BidLeadNormalizer {
     private static JsonNode findDetailNode(JsonNode node) {
         if (node == null) return null;
         if (node.isObject()) {
+            if (isSixSectionDetail(node)) return node;
             for (String key : List.of("标讯详情", "公告详情", "项目详情", "detail", "tender", "lead", "item")) {
                 JsonNode child = node.get(key);
                 if (child != null && child.isObject()) return child;
@@ -269,7 +373,7 @@ public final class BidLeadNormalizer {
     }
 
     private static boolean looksLikeLeadObject(JsonNode node) {
-        for (String key : List.of("标讯ID", "拟建项目ID", "标题", "项目名称", "正文", "公告正文",
+        for (String key : List.of("基本信息", "参与单位", "标讯ID", "拟建项目ID", "标题", "项目名称", "正文", "公告正文",
                 "leadId", "tenderId", "title", "fullText", "content", "buyer", "招采单位")) {
             if (node.has(key)) return true;
         }

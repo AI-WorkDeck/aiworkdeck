@@ -9,7 +9,7 @@ package com.checkba.service.bidleads;
  */
 public interface BidLeadAdapter {
 
-    /** Mode label: "byo-mcp" or "platform-gateway". */
+    /** Mode label (v1: "platform-gateway"). */
     String mode();
 
     /** Stable provider identifier embedded in {@link LeadRecord#sourceProvider()}. */

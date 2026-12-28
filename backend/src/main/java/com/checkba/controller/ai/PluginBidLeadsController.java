@@ -8,6 +8,7 @@ import com.checkba.service.LangText;
 import com.checkba.service.ai.PluginService;
 import com.checkba.service.ai.mcp.PluginMcpException;
 import com.checkba.service.bidleads.BidLeadService;
+import com.checkba.service.platform.GatewayException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,7 +26,8 @@ import java.util.Map;
  * Global-capable plugin bridge endpoint for bid/tender leads ({@code POST /api/plugins/{id}/bid-leads/{operation}}).
  *
  * <p>Requires authenticated session, enabled non-revoked plugin, and manifest {@code network} permission.
- * Works in global (project-less) plugin views. Credentials stay 100% inside host {@code PluginCredentialStore}.
+ * Works in global (project-less) plugin views. Translates {@link GatewayException} cleanly into structured
+ * {@code { code: 1, errorCode, message }} responses without returning 500 or session-clearing 401/auth-failure copy.
  */
 @RestController
 @RequestMapping("/api/plugins")
@@ -70,7 +72,7 @@ public class PluginBidLeadsController {
                     String leadId = params.get("leadId") instanceof String s ? s.trim()
                             : (params.get("id") instanceof String s ? s.trim() : "");
                     if (leadId.isEmpty()) {
-                        throw new IllegalArgumentException(LangText.of("缺少标讯 ID（leadId）", "leadId is required"));
+                        throw new IllegalArgumentException(LangText.of("缺少标讯编号", "leadId is required"));
                     }
                     yield bidLeadService.detail(userId, leadId);
                 }
@@ -83,15 +85,61 @@ public class PluginBidLeadsController {
         } catch (UnsupportedOperationException e) {
             return ResponseEntity.badRequest()
                     .body(error("unknown_operation", LangText.of("不支持的标讯操作: ", "Unsupported bid-leads operation: ") + operation));
+        } catch (GatewayException e) {
+            return mapGatewayException(e);
         } catch (PluginMcpException e) {
             HttpStatus status = HttpStatus.resolve(e.status());
-            return ResponseEntity.status(status != null ? status : HttpStatus.BAD_REQUEST)
-                    .body(error(e.code(), e.getMessage()));
+            return ResponseEntity.status(status != null && status != HttpStatus.UNAUTHORIZED ? status : HttpStatus.BAD_REQUEST)
+                    .body(error(e.code(), safeBusinessMessage(e.getMessage())));
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(error("invalid_params", e.getMessage()));
+            return ResponseEntity.badRequest().body(error("invalid_params", safeBusinessMessage(e.getMessage())));
         } catch (IllegalStateException e) {
-            return ResponseEntity.status(HttpStatus.PRECONDITION_FAILED).body(error("bid_leads_unavailable", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(error("SERVICE_DISABLED", safeBusinessMessage(e.getMessage())));
         }
+    }
+
+    /**
+     * Maps {@link GatewayException} into structured error responses that NEVER trigger 500s or frontend
+     * session-expiry logouts (never emits HTTP 401 or phrases like "登录失效"/"未授权"/"请重新登录").
+     */
+    private static ResponseEntity<Map<String, Object>> mapGatewayException(GatewayException e) {
+        GatewayException.Kind kind = e.getKind() == null ? GatewayException.Kind.UPSTREAM_FAILED : e.getKind();
+        return switch (kind) {
+            case NOT_CONNECTED, UNAUTHORIZED -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(error("NOT_CONNECTED", LangText.of(
+                            "连接 AI WorkDeck 账号后即可使用标讯服务。",
+                            "Connect your AI WorkDeck account to use bid-lead search.")));
+            case NO_CREDITS -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(error("NO_CREDITS", LangText.of(
+                            "当前账号余额不足，充值后即可继续检索。",
+                            "Your balance is insufficient. Top up your account to continue.")));
+            case SERVICE_DISABLED -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(error("SERVICE_DISABLED", LangText.of(
+                            "标讯服务当前暂未开放，请稍后再试。",
+                            "Bid-lead search is not available yet. Please try again later.")));
+            case BUDGET_EXCEEDED -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(error("BUDGET_EXCEEDED", LangText.of(
+                            "本次检索已达到您设定的消费上限，调整后可继续。",
+                            "This search has reached your spending cap. Adjust the limit to continue.")));
+            case BAD_REQUEST -> ResponseEntity.badRequest()
+                    .body(error("BAD_REQUEST", safeBusinessMessage(e.getMessage())));
+            case UPSTREAM_FAILED, GATEWAY_UNREACHABLE, MALFORMED -> ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                    .body(error("UPSTREAM_FAILED", LangText.of(
+                            "标讯服务暂时不可用，请稍后重试。",
+                            "Bid-lead service is temporarily unavailable. Please try again later.")));
+        };
+    }
+
+    private static String safeBusinessMessage(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return LangText.of("标讯服务暂时不可用，请稍后重试。", "Bid-lead service is temporarily unavailable. Please try again later.");
+        }
+        String lower = raw.toLowerCase();
+        if (raw.contains("未授权") || raw.contains("登录失效") || raw.contains("请重新登录")
+                || lower.contains("unauthorized") || lower.contains("mcp") || lower.contains("token") || lower.contains("gateway")) {
+            return LangText.of("标讯服务暂时不可用，请稍后重试。", "Bid-lead service is temporarily unavailable. Please try again later.");
+        }
+        return raw;
     }
 
     private static Map<String, Object> error(String errorCode, String message) {

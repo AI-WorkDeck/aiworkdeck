@@ -35,10 +35,13 @@ h3 { font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
   border-radius: var(--awd-radius-md, 6px); background: var(--awd-accent-soft, #E3EDE9); color: var(--awd-accent-text, #1E4D45); font-size: 12.5px; }
 
 /* ---- 案源（Bid Leads）：单层扁平列表，绝不卡片套卡片 ---- */
-.pm-leads-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.pm-leads-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
 .pm-leads-bar .pm-kw { flex: 2 1 220px; min-width: 0; }
 .pm-leads-bar .pm-region { flex: 1 1 120px; min-width: 0; }
 .pm-leads-bar .pm-budget { flex: 1 1 120px; min-width: 0; }
+.pm-leads-subbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--awd-text-2, #465250); }
+.pm-leads-price { font-variant-numeric: tabular-nums; }
+.pm-leads-cap { margin: 0 0 8px; font-size: 12px; color: var(--awd-text-2, #465250); font-variant-numeric: tabular-nums; }
 .pm-lead-list { border: 1px solid var(--awd-border-subtle, #E3EAE6); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface, #FFFFFF); overflow: hidden; }
 .pm-lead-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px;
   border-bottom: 1px solid var(--awd-border-subtle, #E3EAE6); transition: background-color 120ms ease; }

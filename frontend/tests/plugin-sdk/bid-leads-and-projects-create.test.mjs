@@ -206,17 +206,38 @@ test('plugin storage is partitioned by account scope and propagates localStorage
   assert.equal(failed.error.code, 'quota_exceeded')
 })
 
-test('ui.openSettings({section:"mcp"}) opens MCP settings focusing qichacha-tender and files.list preserves updatedAt', async () => {
+test('ui.openSettings rejects removed mcp section, accepts ocr, and files.list preserves updatedAt', async () => {
   const h = mountPane({
     permissions: ['ai', 'file_read'],
     projectId: 7,
     projectFiles: [{ id: 12, name: 'draft.docx', parentId: null, isFolder: false, fileSize: 2048, updatedAt: '2026-12-27T19:00:00' }]
   })
-  const opened = await h.vm.handleCall('ui.openSettings', { section: 'mcp' })
-  assert.equal(opened.ok, true)
-  assert.deepEqual(h.events.filter(e => e[0] === 'awd:open-settings').map(e => e[1]), [{ nav: 'mcp', service: 'qichacha-tender' }])
+  const rejected = await h.vm.handleCall('ui.openSettings', { section: 'mcp' })
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.error.code, 'invalid_params')
+
+  const openedOcr = await h.vm.handleCall('ui.openSettings', { section: 'ocr' })
+  assert.equal(openedOcr.ok, true)
+  assert.deepEqual(h.events.filter(e => e[0] === 'awd:open-settings').map(e => e[1]), [{ nav: 'ai', service: 'ocr' }])
 
   const list = await h.vm.handleCall('files.list', {})
   assert.equal(list.ok, true)
   assert.deepEqual(list.result.files, [{ id: '12', path: 'draft.docx', name: 'draft.docx', size: 2048, updatedAt: '2026-12-27T19:00:00' }])
+})
+
+test('bidLeads propagates structured Gateway errorCode from HTTP non-200 rejection', async () => {
+  const h = mountPane({
+    projectId: null,
+    permissions: ['network'],
+    bidLeadsResp: async () => {
+      const err = new Error('账户余额不足，请先前往官网充值后重试')
+      err.status = 409
+      err.data = { code: 1, errorCode: 'NO_CREDITS', message: '账户余额不足，请先前往官网充值后重试' }
+      throw err
+    }
+  })
+  const res = await h.vm.handleCall('services.request', { service: 'bidLeads', operation: 'search', params: { keywords: ['法律顾问'] } })
+  assert.equal(res.ok, false)
+  assert.equal(res.error.code, 'NO_CREDITS')
+  assert.match(res.error.message, /余额不足/)
 })

@@ -12,64 +12,125 @@ import static org.junit.jupiter.api.Assertions.*;
 class BidLeadNormalizerTest {
 
     @Test
-    void normalizesQccStructuredSearchEnvelopeInto15FieldLeadRecords() {
+    void normalizesQccStructuredSearchEnvelopeInto15FieldLeadRecordsWithNoCursor() {
         String payload = """
                 {
                   "查询摘要": {
-                    "命中总数": "42",
-                    "结果说明": "找到 42 条法律服务相关公开招标",
-                    "nextCursor": "cur-page-2"
+                    "命中总数": 15314,
+                    "结果说明": "共检索到 15314 条标讯，已返回前 20 条，如需更多请收窄筛选条件后重试。"
                   },
                   "标讯列表": [
                     {
-                      "标讯ID": "5e7ee03eec1e144b8a535bc63d63bed6",
-                      "标题": "某省国有资本运营公司2027年度常年法律顾问服务采购项目",
+                      "标讯ID": "f79ace25be82ae30f5ddc354ffb16a67",
+                      "标题": "广州市番禺区信访局采购2027年法律咨询服务招标预告",
                       "信息类型": "招标公告",
-                      "公告子状态": "招标",
-                      "招采方式": "公开招标",
-                      "省市区": "广东省广州市",
-                      "招采单位": [{"企业ID": "c1", "企业名称": "广东某国有资本运营有限公司"}],
-                      "代理单位": [{"企业ID": "a1", "企业名称": "广东某招标代理有限公司"}],
-                      "标讯行业分类": ["法律服务", "商务服务"],
-                      "预算金额（元）": "800000",
-                      "发布时间": "2026-12-25",
-                      "投标截止时间": "2027-01-15 09:30:00",
-                      "相关产品": ["常年法律顾问", "合规审查"],
-                      "来源链接": "https://ggzy.gd.gov.cn/notice/12345"
+                      "公告子状态": "预告",
+                      "招采方式": "",
+                      "招采类型": "服务",
+                      "省市区": "广东省-广州市-番禺区",
+                      "招采单位": [{"企业ID": "eid1.dynamic88charhandle", "企业名称": "广州市番禺区信访局"}],
+                      "代理单位": [],
+                      "标讯行业分类": ["服务采购"],
+                      "预算金额（元）": "120000",
+                      "发布时间": "2026-12-28 19:41:55",
+                      "投标截止时间": "",
+                      "相关产品": ["其他法律服务"]
                     }
                   ]
                 }
                 """;
 
-        BidLeadSearchResult result = BidLeadNormalizer.normalizeSearch(payload, "byo-mcp:qichacha-tender");
+        BidLeadSearchResult result = BidLeadNormalizer.normalizeSearch(payload, "platform-gateway:qichacha");
 
         assertFalse(result.rawFallback());
-        assertEquals(42, result.total());
-        assertEquals("cur-page-2", result.nextCursor());
-        assertEquals("找到 42 条法律服务相关公开招标", result.summary());
-        assertEquals("byo-mcp:qichacha-tender", result.provider());
+        assertEquals(15314, result.total());
+        assertNull(result.nextCursor(), "live QCC search_tenders has no cursor");
+        assertTrue(result.summary().contains("15314"));
+        assertEquals("platform-gateway:qichacha", result.provider());
         assertEquals(1, result.leads().size());
 
         LeadRecord lead = result.leads().get(0);
-        assertEquals("5e7ee03eec1e144b8a535bc63d63bed6", lead.leadId());
-        assertEquals("某省国有资本运营公司2027年度常年法律顾问服务采购项目", lead.title());
-        assertEquals("广东某国有资本运营有限公司", lead.buyer());
-        assertEquals("广东某招标代理有限公司", lead.agency());
-        assertEquals("广东省广州市", lead.region());
-        assertEquals("法律服务、商务服务", lead.industry());
-        assertEquals("800000", lead.budget());
-        assertEquals("2026-12-25", lead.publishDate());
-        assertEquals("2027-01-15 09:30:00", lead.deadline());
-        assertEquals("招标公告 · 招标 · 公开招标", lead.announcementType());
-        assertEquals("常年法律顾问、合规审查", lead.summary());
+        assertEquals("f79ace25be82ae30f5ddc354ffb16a67", lead.leadId());
+        assertEquals("广州市番禺区信访局采购2027年法律咨询服务招标预告", lead.title());
+        assertEquals("广州市番禺区信访局", lead.buyer());
+        assertEquals("", lead.agency());
+        assertEquals("广东省-广州市-番禺区", lead.region());
+        assertEquals("服务采购", lead.industry());
+        assertEquals("120000", lead.budget());
+        assertEquals("2026-12-28 19:41:55", lead.publishDate());
+        assertEquals("", lead.deadline());
+        assertEquals("招标公告 · 预告", lead.announcementType());
+        assertEquals("其他法律服务", lead.summary());
         assertEquals("", lead.fullText());
-        assertEquals("https://ggzy.gd.gov.cn/notice/12345", lead.sourceUrl());
+        assertEquals("", lead.sourceUrl());
         assertEquals(List.of(), lead.attachments());
-        assertEquals("byo-mcp:qichacha-tender", lead.sourceProvider());
+        assertEquals("platform-gateway:qichacha", lead.sourceProvider());
     }
 
     @Test
-    void normalizesStructuredDetailAndSanitizesUnsafeUrls() {
+    void normalizesLiveSixSectionNestedDetailPayloadAndTimelinePriority() {
+        // Exact sanitized 6-section shape verified live in Phase 0B (TENDER-GATEWAY-SPEC.md §4.3)
+        String liveSixSection = """
+                {
+                  "基本信息": {
+                    "标讯ID": "f79ace25be82ae30f5ddc354ffb16a67",
+                    "标题": "广州市番禺区信访局采购2027年法律咨询服务招标预告",
+                    "信息类型": "招标公告",
+                    "公告子状态": "预告",
+                    "招采方式": "公开招标",
+                    "招采类型": "服务",
+                    "行业分类": ["服务采购"],
+                    "省市区": "广东省-广州市-番禺区",
+                    "项目编号": "440113-2026-07380",
+                    "发布时间": "2026-12-28 19:41:55"
+                  },
+                  "金额信息": {
+                    "预算金额（元）": "120000",
+                    "中标金额（元）": ""
+                  },
+                  "时间节点": {
+                    "标书获取截止时间": "2027-01-05 17:00:00",
+                    "报名截止时间": "2027-01-06 17:00:00",
+                    "投标截止时间": "",
+                    "开标时间": "2027-01-12 09:30:00",
+                    "合同开始时间": "",
+                    "合同截止时间": ""
+                  },
+                  "参与单位": {
+                    "招采单位": [{"企业ID": "eid1.ephemeral-handle-must-not-be-cached", "企业名称": "广州市番禺区信访局"}],
+                    "代理单位": [{"企业ID": "eid1.agency-handle", "企业名称": "广东某招标代理有限公司"}],
+                    "中标单位": []
+                  },
+                  "联系人": [{"姓名": "张*", "电话": "13800138000"}],
+                  "正文": {
+                    "正文内容": "一、采购人：广州市番禺区信访局 二、采购计划编号：440113-2026-07380 三、采购预算金额（元）：120000.00",
+                    "正文类型": "text"
+                  }
+                }
+                """;
+
+        LeadRecord detail = BidLeadNormalizer.normalizeDetail(liveSixSection, "f79ace25be82ae30f5ddc354ffb16a67", "platform-gateway:qichacha");
+        assertEquals("f79ace25be82ae30f5ddc354ffb16a67", detail.leadId());
+        assertEquals("广州市番禺区信访局采购2027年法律咨询服务招标预告", detail.title());
+        assertEquals("广州市番禺区信访局", detail.buyer());
+        assertEquals("广东某招标代理有限公司", detail.agency());
+        assertEquals("广东省-广州市-番禺区", detail.region());
+        assertEquals("服务采购", detail.industry());
+        assertEquals("120000", detail.budget());
+        assertEquals("2026-12-28 19:41:55", detail.publishDate());
+        assertEquals("2027-01-12 09:30:00", detail.deadline(), "must fall back to 开标时间 when 投标截止时间 is blank");
+        assertEquals("招标公告 · 预告 · 公开招标", detail.announcementType());
+        assertTrue(detail.fullText().contains("440113-2026-07380"));
+        assertFalse(detail.fullText().startsWith("{"), "must extract 正文.正文内容, not dump raw JSON");
+        assertFalse(detail.fullText().contains("13800138000"), "contact phone must not be mixed into fullText");
+        assertFalse(detail.buyer().contains("eid1."), "dynamic 企业ID must never leak into buyer");
+        assertEquals("", detail.sourceUrl());
+        assertEquals(List.of(), detail.attachments());
+        assertEquals("platform-gateway:qichacha", detail.sourceProvider());
+    }
+
+    @Test
+    void normalizesLegacyFlatDetailAndSanitizesUnsafeUrls() {
         String payload = """
                 {
                   "data": {
@@ -78,7 +139,7 @@ class BidLeadNormalizerTest {
                     "采购人": "某市城投集团",
                     "代理机构": "某咨询公司",
                     "地区": "江苏省苏州市",
-                    "行业": "法律服务",
+                    "行业": "服务采购",
                     "预算金额": "120万元",
                     "发布日期": "2026-12-26",
                     "投标截止时间": "2027-01-20",
@@ -96,7 +157,7 @@ class BidLeadNormalizerTest {
                 }
                 """;
 
-        LeadRecord detail = BidLeadNormalizer.normalizeDetail(payload, "lead-99", "byo-mcp:qichacha-tender");
+        LeadRecord detail = BidLeadNormalizer.normalizeDetail(payload, "lead-99", "platform-gateway:qichacha");
         assertEquals("lead-99", detail.leadId());
         assertEquals("某市城投集团", detail.buyer());
         assertEquals("某咨询公司", detail.agency());
@@ -114,7 +175,7 @@ class BidLeadNormalizerTest {
                 # 某市法务采购公告
                 原公告链接：http://insecure.ccgp.gov.cn/notice/111
                 """;
-        LeadRecord httpDetail = BidLeadNormalizer.normalizeDetail(httpOnly, "id-http-only", "byo-mcp:qichacha-tender");
+        LeadRecord httpDetail = BidLeadNormalizer.normalizeDetail(httpOnly, "id-http-only", "platform-gateway:qichacha");
         assertEquals("", httpDetail.sourceUrl(), "http:// in fallback prose must be rejected");
 
         String mixed = """
@@ -122,7 +183,7 @@ class BidLeadNormalizerTest {
                 旧地址：http://insecure.ccgp.gov.cn/notice/111
                 安全地址：https://www.ccgp.gov.cn/notice/222
                 """;
-        LeadRecord mixedDetail = BidLeadNormalizer.normalizeDetail(mixed, "id-mixed", "byo-mcp:qichacha-tender");
+        LeadRecord mixedDetail = BidLeadNormalizer.normalizeDetail(mixed, "id-mixed", "platform-gateway:qichacha");
         assertEquals("https://www.ccgp.gov.cn/notice/222", mixedDetail.sourceUrl());
     }
 
@@ -136,14 +197,14 @@ class BidLeadNormalizerTest {
                 资格要求：具备有效律所执业许可证及近三年国企服务业绩。
                 """;
 
-        BidLeadSearchResult search = BidLeadNormalizer.normalizeSearch(markdown, "byo-mcp:qichacha-tender");
+        BidLeadSearchResult search = BidLeadNormalizer.normalizeSearch(markdown, "platform-gateway:qichacha");
         assertTrue(search.rawFallback());
         assertEquals(1, search.leads().size());
         assertEquals("武汉市智慧城市常年法律顾问公开招标", search.leads().get(0).title());
         assertTrue(search.leads().get(0).fullText().contains("国企服务业绩"));
-        assertEquals("byo-mcp:qichacha-tender", search.leads().get(0).sourceProvider());
+        assertEquals("platform-gateway:qichacha", search.leads().get(0).sourceProvider());
 
-        LeadRecord detail = BidLeadNormalizer.normalizeDetail(markdown, "id-raw-1", "byo-mcp:qichacha-tender");
+        LeadRecord detail = BidLeadNormalizer.normalizeDetail(markdown, "id-raw-1", "platform-gateway:qichacha");
         assertEquals("id-raw-1", detail.leadId());
         assertEquals("武汉市智慧城市常年法律顾问公开招标", detail.title());
         assertEquals("https://www.ccgp.gov.cn/notice/888", detail.sourceUrl());

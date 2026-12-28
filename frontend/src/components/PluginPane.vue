@@ -147,8 +147,7 @@ function extOf(name) {
 
 /** ui.openSettings 可开的设置分区 → 工作台设置标签的深链（nav / service） */
 const PLUGIN_SETTINGS_SECTIONS = Object.freeze({
-  ocr: Object.freeze({ nav: 'ai', service: 'ocr' }),
-  mcp: Object.freeze({ nav: 'mcp', service: 'qichacha-tender' })
+  ocr: Object.freeze({ nav: 'ai', service: 'ocr' })
 })
 
 /** ui.openFile 的可选定位符：只放行编辑器/预览已会消费的 docx/pdf 引文、pdf 页码与第几处匹配（occurrence），其余字段丢弃 */
@@ -552,13 +551,21 @@ export default {
               const res = await getProjectWorklogSummary(this.projectId)
               return res && res.data !== undefined ? res.data : res
             },
-            // 标讯检索与详情：支持全局无项目态，凭据完全留在宿主 PluginCredentialStore
+            // 标讯检索与详情：支持全局无项目态，经官网平台网关代采，凭据完全留在宿主侧
             bidLeads: async (operation, params, signal) => {
               if (!['status', 'search', 'detail'].includes(operation)) throw Object.assign(new Error('Unknown service operation'), { code: 'unknown_operation' })
               if (!this.hasPermission('network')) throw Object.assign(new Error('network is required'), { code: 'permission_denied' })
               const body = params && typeof params === 'object' && !Array.isArray(params) ? { ...params } : {}
               delete body.requestId
-              const res = await requestPluginBidLeads(this.pluginId, operation, body, { signal })
+              let res
+              try {
+                res = await requestPluginBidLeads(this.pluginId, operation, body, { signal })
+              } catch (err) {
+                if (err && err.name === 'AbortError') throw err
+                const errorCode = err?.data?.errorCode || err?.errorCode || (typeof err?.code === 'string' ? err.code : 'invoke_failed')
+                const message = err?.data?.message || err?.message || 'Bid leads request failed'
+                throw Object.assign(new Error(message), { code: errorCode })
+              }
               if (res && res.code !== undefined && res.code !== 0) {
                 throw Object.assign(new Error(res.message || 'Bid leads request failed'), { code: res.errorCode || 'invoke_failed' })
               }

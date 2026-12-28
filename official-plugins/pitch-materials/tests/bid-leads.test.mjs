@@ -161,38 +161,82 @@ test('rankLeads favours matching legal leads with clear budget and upcoming dead
   assert.equal(ranked[2].matchLevel, 'low')
 })
 
-test('MF4: createLeadCache keys on industries, procurementMethods/Types, cursor, limit, provider and connectionRevision', () => {
+test('MF4: createLeadCache keys on bidStatuses, smartSort, industries, procurementMethods/Types, provider and connectionRevision', () => {
   const cache = leadsCore.createLeadCache(15 * 60 * 1000)
   const t0 = 1_700_000_000_000
-  const conn1 = { provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-1' }
-  const conn2 = { provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-2' }
+  const conn1 = { provider: 'platform-gateway:qichacha', connectionRevision: 'rev-1' }
+  const conn2 = { provider: 'platform-gateway:qichacha', connectionRevision: 'rev-2' }
 
   const baseQ = {
     keywords: ['法律顾问'],
     regions: ['北京'],
     infoTypes: ['招标公告'],
-    industries: ['法律服务'],
+    bidStatuses: ['招标', '招标变更', '澄清答疑'],
+    industries: ['服务采购'],
     procurementMethods: ['公开招标'],
     procurementTypes: ['服务'],
-    cursor: 'p1',
-    limit: 20
+    smartSort: true
   }
-  cache.set(baseQ, { leads: [{ leadId: 'BASE' }] }, t0, conn1)
+  cache.set(baseQ, { leads: [{ leadId: 'BASE' }], total: 1 }, t0, conn1)
 
   // Identical query + connection hits
   assert.equal(cache.get(baseQ, t0 + 60_000, conn1).leads[0].leadId, 'BASE')
 
   // Every effective filter & connection identity variation MUST miss
-  assert.equal(cache.get({ ...baseQ, industries: ['建筑工程'] }, t0 + 60_000, conn1), null)
+  assert.equal(cache.get({ ...baseQ, industries: ['工程建设'] }, t0 + 60_000, conn1), null)
   assert.equal(cache.get({ ...baseQ, procurementMethods: ['竞争性磋商'] }, t0 + 60_000, conn1), null)
   assert.equal(cache.get({ ...baseQ, procurementTypes: ['工程'] }, t0 + 60_000, conn1), null)
-  assert.equal(cache.get({ ...baseQ, cursor: 'p2' }, t0 + 60_000, conn1), null)
-  assert.equal(cache.get({ ...baseQ, limit: 50 }, t0 + 60_000, conn1), null)
+  assert.equal(cache.get({ ...baseQ, bidStatuses: ['中标'] }, t0 + 60_000, conn1), null)
+  assert.equal(cache.get({ ...baseQ, smartSort: false }, t0 + 60_000, conn1), null)
   assert.equal(cache.get(baseQ, t0 + 60_000, conn2), null)
-  assert.equal(cache.get(baseQ, t0 + 60_000, { provider: 'platform-gateway', connectionRevision: 'rev-1' }), null)
+  assert.equal(cache.get(baseQ, t0 + 60_000, { provider: 'platform-gateway:other', connectionRevision: 'rev-1' }), null)
 
   // Expired after TTL misses
   assert.equal(cache.get(baseQ, t0 + 16 * 60 * 1000, conn1), null)
+})
+
+test('Phase 0B live schema alignment: normalizeQueryForMainlandSearch strips hyphens from regions, drops cursor/limit, and inferSearchProfile defaults to active bidStatuses', () => {
+  const normalized = leadsCore.normalizeQueryForMainlandSearch({
+    keywords: ['法律顧問', '合規管理'],
+    regions: ['广东省-广州市-番禺区', '廣東省'],
+    infoTypes: ['招標公告'],
+    cursor: 'p2',
+    limit: 50
+  })
+  assert.deepEqual(normalized.keywords, ['法律顾问', '合规管理'])
+  assert.deepEqual(normalized.regions, ['广东省广州市番禺区', '广东省'])
+  assert.deepEqual(normalized.infoTypes, ['招标公告'])
+  assert.equal(normalized.cursor, undefined)
+  assert.equal(normalized.limit, undefined)
+
+  const activeDefault = leadsCore.inferSearchProfile(lib, null, null, 'zh-CN')
+  assert.equal(activeDefault.includeForecast, false)
+  assert.deepEqual(activeDefault.bidStatuses, ['招标', '招标变更', '澄清答疑'])
+  assert.equal(activeDefault.smartSort, true)
+
+  const withForecast = leadsCore.inferSearchProfile(lib, null, { includeForecast: true }, 'zh-CN')
+  assert.equal(withForecast.includeForecast, true)
+  assert.deepEqual(withForecast.bidStatuses, [])
+})
+
+test('Gateway Pivot l10n hygiene: all 20 locales have matching keys and zero MCP/Token/Gateway/409 jargon in panel.leads.*', () => {
+  const l10nDir = new URL('../l10n/', import.meta.url)
+  const locales = [
+    'ar-SA', 'de-DE', 'el-GR', 'en-US', 'es-ES', 'fr-FR', 'hi-IN', 'id-ID', 'it-IT', 'ja-JP',
+    'ko-KR', 'ms-MY', 'nl-NL', 'pt-BR', 'ru-RU', 'th-TH', 'tr-TR', 'vi-VN', 'zh-CN', 'zh-TW'
+  ]
+  const baseKeys = Object.keys(JSON.parse(readFileSync(new URL('zh-CN.json', l10nDir), 'utf8'))).sort()
+  for (const loc of locales) {
+    const dict = JSON.parse(readFileSync(new URL(loc + '.json', l10nDir), 'utf8'))
+    assert.deepEqual(Object.keys(dict).sort(), baseKeys, 'locale key mismatch: ' + loc)
+    assert.equal(dict['panel.leads.unconfigured'], undefined, 'removed BYO-MCP key must not exist: ' + loc)
+    assert.equal(dict['panel.leads.openMcpSettings'], undefined, 'removed BYO-MCP key must not exist: ' + loc)
+    for (const [k, v] of Object.entries(dict)) {
+      if (k.startsWith('panel.leads.')) {
+        assert.ok(!/\b(MCP|Token|Gateway|409)\b/i.test(String(v)), `forbidden jargon in ${loc} ${k}: ${v}`)
+      }
+    }
+  }
 })
 
 test('sanitizeHttpsUrl rejects non-HTTPS, script, file, and credentialed URLs, and announcement markdown strips unsafe URLs', () => {

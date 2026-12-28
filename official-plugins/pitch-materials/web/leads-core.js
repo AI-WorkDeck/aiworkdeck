@@ -34,6 +34,8 @@
   const DEFAULT_LEGAL_KEYWORDS_EN = ['legal counsel', 'legal services'];
   const DEFAULT_INFO_TYPES_ZH = ['招标公告'];
   const DEFAULT_INFO_TYPES_ZH_HANT = ['招標公告'];
+  // Phase 0B live QCC: default active opportunities filter avoids mixing in deadline-less 预告 notices.
+  const DEFAULT_ACTIVE_BID_STATUSES = ['招标', '招标变更', '澄清答疑'];
 
   // Controlled practice-area taxonomy: automatic outbound QCC keyword inference ONLY emits entries from
   // this fixed legal vocabulary (never arbitrary free-text copied from credentials/tags/areas).
@@ -89,13 +91,23 @@
     return m;
   })();
 
-  /** Transparently normalize zh-Hant controlled taxonomy / infoTypes to mainland zh-Hans for QCC search queries. */
+  /**
+   * Transparently normalize zh-Hant controlled taxonomy / infoTypes to mainland zh-Hans for QCC search queries,
+   * strip hyphens from regions (live QCC returns "广东省-广州市-番禺区" while search expects "广东省广州市番禺区"),
+   * and omit unsupported cursor/limit pagination parameters.
+   */
   function normalizeQueryForMainlandSearch(query) {
     const q = query && typeof query === 'object' ? Object.assign({}, query) : {};
     const mapList = (arr) => (Array.isArray(arr) ? arr.map((item) => HANT_TO_HANS_EXACT.get(str(item)) || str(item)) : arr);
     if (Array.isArray(q.keywords)) q.keywords = mapList(q.keywords);
     if (Array.isArray(q.infoTypes)) q.infoTypes = mapList(q.infoTypes);
-    if (Array.isArray(q.regions)) q.regions = mapList(q.regions);
+    if (Array.isArray(q.regions)) {
+      q.regions = mapList(q.regions)
+        .map((r) => str(r).replace(/[-–—－]+/g, '').trim())
+        .filter(Boolean);
+    }
+    delete q.cursor;
+    delete q.limit;
     return q;
   }
 
@@ -316,6 +328,7 @@
     const defaultInfoTypes = scriptMode === 'zh-Hant'
       ? DEFAULT_INFO_TYPES_ZH_HANT.slice()
       : (scriptMode === 'zh-Hans' ? DEFAULT_INFO_TYPES_ZH.slice() : []);
+    const includeForecast = prefs.includeForecast === true;
 
     return {
       keywords: savedKeywords.length ? savedKeywords : autoKeywords,
@@ -326,6 +339,9 @@
       budgetMin,
       budgetMax,
       infoTypes: infoTypes.length ? infoTypes : defaultInfoTypes,
+      includeForecast,
+      bidStatuses: includeForecast ? [] : DEFAULT_ACTIVE_BID_STATUSES.slice(),
+      smartSort: true,
       inferredFromLibrary: inferredAreas.length > 0
     };
   }
@@ -563,15 +579,17 @@
         keywords: splitTerms(q.keywords, 10),
         regions: splitTerms(q.regions, 20),
         infoTypes: splitTerms(q.infoTypes, 10),
+        bidStatuses: splitTerms(q.bidStatuses, 10),
         industries: splitTerms(q.industries, 20),
         procurementMethods: splitTerms(q.procurementMethods, 10),
         procurementTypes: splitTerms(q.procurementTypes, 10),
         budgetMin: q.budgetMin == null ? null : Number(q.budgetMin),
         budgetMax: q.budgetMax == null ? null : Number(q.budgetMax),
+        winningAmountMin: q.winningAmountMin == null ? null : Number(q.winningAmountMin),
+        winningAmountMax: q.winningAmountMax == null ? null : Number(q.winningAmountMax),
         beginDate: str(q.beginDate),
         endDate: str(q.endDate),
-        cursor: str(q.cursor),
-        limit: q.limit == null ? null : Number(q.limit),
+        smartSort: q.smartSort === true,
         provider: str(c.provider || q._provider),
         connectionRevision: str(c.connectionRevision || q._connectionRevision)
       });
@@ -766,6 +784,7 @@
 
   return {
     DEFAULT_TTL_MS,
+    DEFAULT_ACTIVE_BID_STATUSES,
     CONTROLLED_LEGAL_TAXONOMY,
     splitTerms,
     sanitizeHttpsUrl,

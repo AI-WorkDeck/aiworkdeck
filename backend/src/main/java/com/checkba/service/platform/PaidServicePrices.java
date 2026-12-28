@@ -237,6 +237,35 @@ public class PaidServicePrices {
         return "intl".equals(quote.site()) ? line + "\n\n" + text("rounded") : line;
     }
 
+    /**
+     * 精确 op 单价展示（例如 {@code ("qichacha", "search_tenders")} → {@code "¥0.36 / 次"}）。
+     * 仅匹配精确 {@code op}（绝不回退到 {@code "*"}，避免把 1 积分知产价误当 3 积分标讯价），
+     * 价格未知或未开放时返回 {@code null}，绝不硬编码数字。
+     */
+    public String exactOpPriceText(Quote quote, String service, String op) {
+        if (quote == null || service == null || op == null) return null;
+        double exact = exactOpCents(quote, service, op);
+        if (!(exact > 0)) return null;
+        return text("perCall").replace("{price}", money(exact, quote.site()));
+    }
+
+    /** 从本机 24 小时内缓存的官网单价表读取精确 op 价格（无网络阻塞）；未知时返回 null。 */
+    public String cachedExactOpPriceText(String service, String op) {
+        String site = sites.currentSite();
+        List<Row> rows = lastRows(site);
+        if (rows.isEmpty()) return null;
+        return exactOpPriceText(new Quote(site, rows, false, payer()), service, op);
+    }
+
+    private static double exactOpCents(Quote quote, String service, String op) {
+        for (Row row : quote.rows()) {
+            if (service.equals(row.service()) && op.equals(row.op()) && row.cents() > 0) {
+                return row.cents();
+            }
+        }
+        return 0;
+    }
+
     /** 与官网 findPricing 一致：先找精确 op，再找通配。 */
     private static double cents(Quote quote, String service, String op) {
         double any = 0;
