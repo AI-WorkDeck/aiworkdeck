@@ -307,7 +307,7 @@ public class MeetingRecordingController {
             @PathVariable Long meetingId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireMemberByMeeting(sessionId, meetingId);
-        requireWriterByMeeting(sessionId, meetingId);
+        Long userId = requireWriterByMeeting(sessionId, meetingId);
         MeetingRecording meeting = meetingService.get(meetingId);
         if (!MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
             throw new IllegalArgumentException(LangText.of("转写完成后才能提取待办", "Action items require a completed transcription"));
@@ -318,7 +318,9 @@ public class MeetingRecordingController {
         for (var user : projectMemberService.getMemberUsers(meeting.getProjectId())) {
             members.put(user.getId(), user.getDisplayName());
         }
-        return Map.of("prompt", meetingService.buildTodosKickoffPrompt(meeting, members));
+        // 用户点了「提取待办」就是要求建事项：随后发来的这段提示词不再出确认卡（dev-board#2895）
+        return Map.of("prompt", com.checkba.service.ai.ScheduleButtonPrompts.issue(userId,
+                meetingService.buildTodosKickoffPrompt(meeting, members)));
     }
 
     @DeleteMapping("/{meetingId}")

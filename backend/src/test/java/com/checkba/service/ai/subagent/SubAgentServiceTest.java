@@ -454,6 +454,20 @@ class SubAgentServiceTest {
     }
 
     @Test
+    @DisplayName("子 Agent 不能建日程事项：用户有没有要求、要不要出确认卡只有主 Agent 判得了（dev-board#2895）")
+    void scheduleItemsAreNotCreatedInsideASubAgent() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("task_create").description("test").build()));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                toolCallTurn("task_create", "{\"title\":\"开庭\",\"dueDate\":\"2027-01-05\"}"),
+                textTurn("最终结果"));
+
+        SubAgentResult result = newService().dispatch("把开庭加到日程", "结果", List.of("task_create"), PARENT_CTX);
+
+        assertTrue(result.success());
+        verify(registry, never()).execute(eq("task_create"), any(), any());
+    }
+
+    @Test
     @DisplayName("助理对话专用的工具不进子 Agent，点名要也不给（dev-board#2588）")
     void assistantChatToolsAreNotForSubAgents() {
         when(model.generate(anyList(), anyList())).thenReturn(
