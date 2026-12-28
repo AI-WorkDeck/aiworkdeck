@@ -40,6 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.checkba.localcore.LocalCoreContentService.FaultPoint.*;
 import static com.checkba.localcore.LocalCoreContentService.RecoveryState.*;
+import static com.checkba.testsupport.OfficeFixtures.docx;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalCoreContentServiceTest {
@@ -1144,19 +1145,6 @@ class LocalCoreContentServiceTest {
         byte[] edited = docx(after);
         content.save(new LocalCoreContentService.SaveRequest(UUID.randomUUID(), 101, 1001, UID, 11, hash(docx(before)), edited.length),
                 new ByteArrayInputStream(edited));
-    }
-    private static byte[] docx(String text) throws IOException {
-        var out = new java.io.ByteArrayOutputStream();
-        try (var zip = new java.util.zip.ZipOutputStream(out)) {
-            for (var part : java.util.List.of(
-                    java.util.Map.entry("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"),
-                    java.util.Map.entry("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"),
-                    java.util.Map.entry("word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>" + text + "</w:t></w:r></w:p></w:body></w:document>"))) {
-                var entry = new java.util.zip.ZipEntry(part.getKey()); entry.setTime(0);
-                zip.putNextEntry(entry); zip.write(bytes(part.getValue())); zip.closeEntry();
-            }
-        }
-        return out.toByteArray();
     }
     private static String hash(byte[] content) throws Exception { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content)); }
     private static byte[] bytes(String content) { return content.getBytes(StandardCharsets.UTF_8); }
