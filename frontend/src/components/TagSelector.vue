@@ -18,7 +18,7 @@
       </text>
     </view>
     
-    <view v-if="showDropdown" class="dropdown-menu" :class="{ 'is-inline': inline }">
+    <view v-if="showDropdown" class="dropdown-menu" :class="{ 'is-inline': inline, 'awd-float': !inline }">
       <!-- Color Picker Mode -->
       <view v-if="isCreatingTag" class="color-picker-mode">
         <view class="picker-header">

@@ -17,11 +17,11 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "3d4fec1658b4215f0da8574e21cd2eabb2ad990215500dbd46004efa59468e26  frontend/src/components/AgentMessage/MentionPicker.vue",
+    "ad85ba40ba5ca94f502d6af4ff8f92408044b58f3ce757510f662f39ce512fec  frontend/src/components/AgentMessage/MentionPicker.vue",
     "ac36f36c8d1439d7aa5fdd39493f869f9097b210de8f3fb563e68dfb64c41d42  frontend/src/components/AwdDatePicker.vue",
-    "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
+    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
-    "f9cd5aae3354350ea842b6aee678e2ed971009137e514eefb312982bbbb68d43  frontend/src/components/AwdSelect.vue",
+    "5881b71c294ab38f349ae42060f3e5f0ce0d4f80d285c5e0fb3f42c8d07dff51  frontend/src/components/AwdSelect.vue",
     "af8c0ef05a853f4e31844ea0ef6a311b997b524ec8703ba4dd165ecbcd19be72  frontend/src/components/AwdSwitch.vue",
     "64ab4ac532efc7918133104e1952a630a2749987f94aafca368011012bcaec83  frontend/src/components/calendar/MentionInput.vue",
     "128a1c6025db96fb54beb17f1ade9f85e56e212baa5b13dff31e17ed6846ba94  frontend/src/components/calendar/TaskRow.vue",
@@ -189,11 +189,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "7f347dea36e7043a15af57aab6f309bc7a227713805ebcd404f8f79e978309d1  official-plugins/calendar/web/assets/index-BGFokS9g.js",
-    "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/calendar/web/assets/index-cue8l4Oh.css",
-    "aba40a87202deeb34b3f63474d71980da38dca730b77eea7e5ab0db5028ff276  official-plugins/calendar/web/assets/pages-panel.DapEfh8b.js",
-    "4857f60c17303f1cc64fd9dc874ff77a8360c487d2789552619b5ccf4d410998  official-plugins/calendar/web/assets/panel-DTxRa9Wt.css",
+    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/calendar/web/assets/index-B0ekNl3o.css",
+    "c035d2e4fb7f75e6543e966163f1ea9c61bb5b5c460efc90add72ce0ab6b0bb7  official-plugins/calendar/web/assets/index-Ct5fOgI_.js",
+    "5c264e68e40599dd87d7f42474b63384bbed4c2fd487108dcd198c78350a9d17  official-plugins/calendar/web/assets/pages-panel.BZvte6kf.js",
+    "5d1942b64341278e3e97d82a5ca2aa6edeb6d5d7e5459a5015a2d5caca3894ad  official-plugins/calendar/web/assets/panel-DMMPXaBw.css",
     "e7b6a7c5d9d6898d81f6c75f1fa40bf39fd2849ad0945e95d924b2f3816fbca1  official-plugins/calendar/web/assets/uni.47840af3.css",
-    "eac0925ef6d97527f60a1b30be4dd63f8ae00285cbbf0fff9eec779de250177d  official-plugins/calendar/web/index.html"
+    "4c6ebe8dd250d2cdaaf5aba9ef2b0f4f171e1bf79f5ff03f1cc4bd7ec3717ec6  official-plugins/calendar/web/index.html"
   ]
 }

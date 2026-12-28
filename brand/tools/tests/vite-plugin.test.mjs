@@ -38,6 +38,7 @@ test('another brand gets its colours, fonts, radius and shadows in all four file
   assert.ok(app.includes(`--awd-radius-lg: ${theme.radius.lg}px;`))
   assert.ok(app.includes(`--awd-font-sans: ${theme.fonts.sans};`))
   assert.ok(app.includes(`--awd-shadow-island: ${theme.shadows.island.dark};`))
+  assert.ok(app.includes(`--awd-glass-float-clear: ${theme.glass.tint.float.light.clear}%;`) && app.includes(`--awd-glass-edge: ${theme.glass.edge.light};`))
   const sass = scss.config({ css: { preprocessorOptions: { scss: { additionalData: read('frontend/src/uni.scss') } } } }).css.preprocessorOptions.scss.additionalData
   assert.ok(sass.includes(`$awd-forest: ${palette.roles.light.accent};`))
   const office = main.transform(read('office-addin/taskpane/styles.css'), 'styles.css').code
@@ -61,9 +62,11 @@ test('a brand with light colours only and no shadows builds', () => {
   const { palette, theme } = loadBrand({ dir: path.join(KIT_DIR, 'fixtures/onesite') })
   const { bg } = palette.roles.light
   assert.equal(theme.shadows, undefined)
+  assert.equal(theme.glass, undefined)
   const app = main.transform(read('frontend/src/App.vue'), 'App.vue').code
   assert.equal(app.split(`--awd-bg: ${bg};`).length, 3)
   assert.ok(app.includes(`--awd-shadow-island: ${palette.roles.light['shadow-md']};`), 'its own colours, not those of the default brand')
+  assert.ok(app.includes('--awd-glass-float-clear: 100%;') && app.includes('--awd-blur-dialog: 0px;'), 'no glass and no blur')
   assert.equal(main.transformIndexHtml.handler(read('frontend/index.html')).split(bg).length, 5)
 })
 

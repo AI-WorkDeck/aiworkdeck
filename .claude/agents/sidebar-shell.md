@@ -54,6 +54,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 **样式与平台**
 
 - `visual-style.md`：左栏标题与密度、`--awd-*` 令牌、`awd-*` 类名、跟手守卫、`rpx`、`<picker>` / `<switch>`、视觉层次。红线：左栏标题只由外壳出，面板只画分组头；样式用 `var(--awd-*)`，不写硬编码颜色；桌面端固定尺寸用 px、不用 `rpx`；`padding` 简写会吃掉让位；`.is-resizing` 那三件不能删。
+- `glass.md`：毛玻璃设置、窗口材质、浮层与遮罩、项目切换菜单的开口。红线：新增菜单、下拉、气泡加 `awd-float`，弹窗遮罩加 `awd-scrim`，组件里不自己写 `backdrop-filter: blur(数值)`；带模糊的浮层打开时不许淡入；窗口必须带着材质建，开关时窗口与页面的先后顺序不能反；数值只在品牌的 `theme.json`；文档、表格、表单、弹窗本体一律实底。
 - `uni-h5-traps.md`：内置元素的默认版式、`<form>` 不提交、`<view>` 事件被重建、`button` / `wheel` 丢字段。红线：`<view>` 回调里的 `button`、`altKey`、`currentTarget` 都不可信，键位用 `mouseButtonOf`，横滚用 `bindHorizontalWheel`；按钮写 `margin: 0`、`type="button"` 加 `@click`；`uni-form > span` 的 `display: contents` 不要删。
 - `dialogs.md`：`showDialog` / `showSheet`、接管方式、键位语义、字体令牌、toast。红线：接管 `uni.showModal` 只能用 `uni.addInterceptor`，不直接改写；宿主挂 body，不写进 `App.vue` 模板。
 

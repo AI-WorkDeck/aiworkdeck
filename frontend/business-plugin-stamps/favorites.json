@@ -15,7 +15,7 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
+    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "ac08eef9ecb80baa3491165addf3a8bde52da04a3f3f980fcc27ff636e367d48  frontend/src/components/calendar/taskUtils.js",
     "0b51231b8208fa6682713f0bc277eafdb5bf17049b57d56c434b92c2cc248958  frontend/src/config/icons.js",
@@ -83,11 +83,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "4e09dae5140d3631e92d7cf3afa882693bcf3ca607b191cd1459e5be57593513  official-plugins/favorites/web/assets/index-BOf32A3L.js",
-    "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/favorites/web/assets/index-cue8l4Oh.css",
-    "222a78e657db48d6ef81365f1971b41a1ab5d504b92ef9462a11f5dbf982ecef  official-plugins/favorites/web/assets/pages-panel.JDnkamjU.js",
+    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/favorites/web/assets/index-B0ekNl3o.css",
+    "ce109d35ace197300f53d605969608525743fbe6a1e0bc654820ef9720c89668  official-plugins/favorites/web/assets/index-DhhpLlvN.js",
+    "548ca38d33ec5ee00b783c28a2edee25a2db3778739afb21299f63cebdc3d4d8  official-plugins/favorites/web/assets/pages-panel.Cbt-r0Ri.js",
     "5d7897fb1b4472fa57c796656c03bd710ce3a3f2fd2088cb182aae041b3e9dc4  official-plugins/favorites/web/assets/panel-CsdrxVBn.css",
     "895a6f44e043e76786f2a8e32535351059915fa839a0148fa534956b72b1cf6f  official-plugins/favorites/web/assets/uni.01746ec0.css",
-    "d7be7318ab2c92ecca80b8f33aad002cf2ef7de25a19ee640575e05c0c4e6a94  official-plugins/favorites/web/index.html"
+    "ee7a8c14006a93c484fe87bf7cd3569eca719a3b320f94be4c65f3fbf0e95c8f  official-plugins/favorites/web/index.html"
   ]
 }

@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <view v-awd-modal class="cp-mask" @tap.self="$emit('close')">
-    <view class="cp-panel">
+    <view class="cp-panel awd-float">
       <input
         class="cp-input"
         type="text"

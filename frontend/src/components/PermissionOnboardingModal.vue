@@ -7,7 +7,7 @@
 -->
 <template>
   <div class="awd-perm-root">
-    <div v-awd-modal="dismissModal" v-if="visible" class="awd-perm-mask" @click.self="dismissModal">
+    <div v-awd-modal="dismissModal" v-if="visible" class="awd-perm-mask awd-scrim" @click.self="dismissModal">
       <div class="awd-perm-dialog" role="dialog" aria-modal="true">
         <div class="awd-perm-header">
           <div class="awd-perm-header-top">
@@ -342,7 +342,7 @@ export default {
   inset: 0;
   z-index: 9998;
   background: var(--awd-overlay);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(var(--awd-blur-dialog));
   display: flex;
   align-items: center;
   justify-content: center;

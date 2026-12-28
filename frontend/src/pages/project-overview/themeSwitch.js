@@ -9,9 +9,11 @@
 //
 // 经展开进组件 data/methods（同 railSort.js 的形制），`this` 即 project-overview 页面实例。
 
-import { DARK_MODE, IS_DEFAULT_BRAND, LIGHT_COLOURS } from '@/config/brand.js'
+import { DARK_MODE, GLASS, IS_DEFAULT_BRAND, LIGHT_COLOURS } from '@/config/brand.js'
 import { track } from '@/utils/telemetryClient.js'
 import { getThemeMode, getResolvedTheme, setThemeMode, getActiveSkinRef, setActiveSkin, APP_THEME_EVENT } from '@/utils/appTheme.js'
+import { getGlassMode, setGlassMode, glassBlocked, takeGlassHint, APP_GLASS_EVENT } from '@/utils/glass.js'
+import { showActionToast, dismissActionToasts } from '@/utils/toast.js'
 import { getContributedThemes, selectContributedTheme } from '@/services/api.js'
 import { themeMenuKeyAction } from './themeMenuKeys.js'
 
@@ -19,6 +21,8 @@ export const themeSwitchData = () => ({
   themeMode: getThemeMode(),
   resolvedTheme: getResolvedTheme(),
   themeMenuOpen: false,
+  glassMode: getGlassMode(),
+  glassBlocked: glassBlocked(),
   activeSkinRef: typeof getActiveSkinRef === 'function' ? getActiveSkinRef() : '',
   contributedSkins: [],
 })
@@ -37,7 +41,13 @@ export const themeSwitchMethods = {
         this.loadContributedSkins()
       }
     }
+    this._onGlassChanged = () => {
+      this.glassMode = getGlassMode()
+      this.glassBlocked = glassBlocked()
+    }
     try { uni.$on(APP_THEME_EVENT, this._onThemeChanged) } catch (e) { /* ignore */ }
+    this._glassHintTimer = setTimeout(() => this.hintGlass(), 8000)
+    try { uni.$on(APP_GLASS_EVENT, this._onGlassChanged) } catch (e) { /* ignore */ }
     try { uni.$on('awd:market-changed', this._onMarketOrSkinChanged) } catch (e) { /* ignore */ }
     try { uni.$on('awd:skin-changed', this._onMarketOrSkinChanged) } catch (e) { /* ignore */ }
     if (typeof this.loadContributedSkins === 'function') {
@@ -45,11 +55,29 @@ export const themeSwitchMethods = {
     }
   },
 
+  // 升级上来的用户默认还是实底：进工作台、安静下来之后提一次，点「试试」就换上。
+  hintGlass() {
+    if (!takeGlassHint()) return
+    showActionToast({
+      title: this.$t('workbench.glassHint'),
+      subtitle: this.$t('workbench.glassHintWhere'),
+      duration: 15000,
+      group: 'glass',
+      actionText: this.$t('workbench.glassHintTry'),
+      dismissText: this.$t('common.close'),
+      onTap: () => this.pickGlass('frosted'),
+    })
+  },
+
   disposeThemeSwitch() {
+    clearTimeout(this._glassHintTimer)
+    dismissActionToasts('glass')
     try { if (this._onThemeChanged) uni.$off(APP_THEME_EVENT, this._onThemeChanged) } catch (e) { /* ignore */ }
     try { if (this._onMarketOrSkinChanged) uni.$off('awd:market-changed', this._onMarketOrSkinChanged) } catch (e) { /* ignore */ }
     try { if (this._onMarketOrSkinChanged) uni.$off('awd:skin-changed', this._onMarketOrSkinChanged) } catch (e) { /* ignore */ }
+    try { if (this._onGlassChanged) uni.$off(APP_GLASS_EVENT, this._onGlassChanged) } catch (e) { /* ignore */ }
     this._onThemeChanged = null
+    this._onGlassChanged = null
     this._onMarketOrSkinChanged = null
   },
 
@@ -103,6 +131,13 @@ export const themeSwitchMethods = {
     try { track('ui.themeMode', { mode }) } catch (e) { /* ignore */ }
   },
 
+  // 菜单不收起：换一档立刻在菜单自己身上看得到，方便比较。
+  pickGlass(mode) {
+    if (mode === this.glassMode) return
+    setGlassMode(mode)
+    try { track('ui.glassMode', { mode }) } catch (e) { /* ignore */ }
+  },
+
   // ---- 键盘与辅助技术（v0.49.0 BUG-53）----
   // 菜单项原来是没有角色的 <view>：AXPress 落到可点的祖先（触发按钮的开合开关）上，
   // 菜单收起而主题不变；键盘完全够不着。角色/tabindex 在模板上，这里管按键与焦点。
@@ -130,7 +165,7 @@ export const themeSwitchMethods = {
         this.closeThemeMenu()
         return
       }
-      const n = (this.themeOptions || []).length
+      const n = (this.themeOptions || []).length + (this.glassOptions || []).length
       this.openThemeMenu(k === 'ArrowUp' ? n - 1 : this.themeCurrentIndex())
     } else if ((k === 'Escape' || k === 'Esc') && this.themeMenuOpen) {
       if (e.preventDefault) e.preventDefault()
@@ -140,11 +175,14 @@ export const themeSwitchMethods = {
 
   onThemeItemKey(e, index) {
     const opts = this.themeOptions || []
-    const act = themeMenuKeyAction(e && e.key, index, opts.length)
+    const glass = this.glassOptions || []
+    const act = themeMenuKeyAction(e && e.key, index, opts.length + glass.length)
     if (!act) return
     if (!act.keepDefault && e.preventDefault) e.preventDefault()
     if (act.type === 'move') {
       this.focusThemeItem(act.index)
+    } else if (act.type === 'pick' && act.index >= opts.length) {
+      this.pickGlass(glass[act.index - opts.length].value)
     } else if (act.type === 'pick') {
       const opt = opts[act.index]
       if (opt) this.pickTheme(opt.value)
@@ -180,6 +218,14 @@ export const themeSwitchComputed = {
       { value: 'light', label: this.$t('workbench.appearanceLight') },
       { value: 'dark', label: this.$t('workbench.appearanceDark') },
       { value: 'system', label: this.$t('workbench.appearanceSystem') },
+    ]
+  },
+  glassOptions() {
+    if (!GLASS) return []
+    return [
+      { value: 'off', label: this.$t('workbench.glassOff') },
+      { value: 'frosted', label: this.$t('workbench.glassFrosted') },
+      { value: 'clear', label: this.$t('workbench.glassClear') },
     ]
   },
   skinOptions() {

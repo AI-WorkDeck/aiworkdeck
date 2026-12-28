@@ -10,6 +10,8 @@ export const IS_DEFAULT_BRAND = isDefault
 /** false: the brand has light colours only, so there is no dark choice and a dark system changes nothing. */
 export const DARK_MODE = features.darkMode !== false
 export const LIGHT_COLOURS = colours.light
+/** false: the brand has no frosted glass, so there is no setting for it. */
+export const GLASS = !!theme.glass
 
 const number = (hex) => parseInt(hex.slice(1), 16)
 const dark = colours.dark || colours.light

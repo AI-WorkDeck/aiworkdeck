@@ -23,3 +23,4 @@ Added later, all optional:
   the company in `company`, as before. When it is there, all of its values replace those of `company` on this site.
 - `company.postalAddress`: the registered address in parts, for search engines. Without it they get it as one line.
 - `assets.logo.locales`: another lockup for single languages. When absent, every language uses `assets.logo.lockup`.
+- `glass` in `theme.json`: the frosted-glass look of the desktop app. Without it the setting is not offered and every surface is solid.

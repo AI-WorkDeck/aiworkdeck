@@ -366,6 +366,15 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   theme: {
     set: (mode) => ipcRenderer.invoke('checkba:set-theme', mode)
   },
+  // 毛玻璃（off/frosted/clear）：回执与推送都是 { window, blocked }，见 main/window-glass.js
+  glass: {
+    set: (mode) => ipcRenderer.invoke('checkba:set-glass', mode),
+    onState: (handler) => {
+      const listener = (_evt, state) => handler && handler(state)
+      ipcRenderer.on('checkba:glass-state', listener)
+      return () => ipcRenderer.removeListener('checkba:glass-state', listener)
+    }
+  },
   // Epic #43: embedded LibreOffice editor <webview> wiring. getEditor() returns
   // { url, preload, partition } for the host to mount the webview.
   // （onOpenEmbed / ⌘⇧O 覆盖层已移除：内联编辑器就是产品默认。）

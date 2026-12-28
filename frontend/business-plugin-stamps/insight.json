@@ -14,7 +14,7 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
+    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "7468eab67f64246b6cf46abf139feeb0394c016342ef374fb87e2b309d211b4c  frontend/src/components/ContractReviewPane.vue",
     "128f8a920f15c1d83c9928c6e49c63ec3f17a2d9d193eb389e5960dfc3ce7910  frontend/src/components/InsightPane.vue",
@@ -123,11 +123,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "13456fdba88c7f3cb19ac9068e23b96c0b57622e174b44ff5486893c7964bb30  official-plugins/insight/web/assets/index-NuECfS47.js",
-    "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/insight/web/assets/index-cue8l4Oh.css",
-    "ef844ab4e575989a2f3c6709d04d5aaa4ef0439bca20c435e60c501f284fcb26  official-plugins/insight/web/assets/pages-panel.c3veOGNK.js",
+    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/insight/web/assets/index-B0ekNl3o.css",
+    "0b4e2937eac6ea1bd95a317e07a61cdca5ce6fa2f579a14ebeb1855a4fbd0329  official-plugins/insight/web/assets/index-B7ddL0w6.js",
+    "e6819f7ac690007e801170a68e24620cc6af271b2a73f99fa7573843d3f0f54b  official-plugins/insight/web/assets/pages-panel.KoOWwhGX.js",
     "71d63f2d71ae83581e53a955821025c4851f13b71d4567bf11ca3f5aa0b2d0ef  official-plugins/insight/web/assets/panel-BxltIJdV.css",
     "1a129d565345c43510ac1d2286eb238219f178b3bcddbb1137b75f67d4fef731  official-plugins/insight/web/assets/uni.0889007c.css",
-    "ff4d494d5498a36106a854a9a8ffcfb264585ea4f2aaa9290faeefe6b47940f4  official-plugins/insight/web/index.html"
+    "b07d772b840196c1cd1a3846f5f97ca1909e817c25ed5480b23d70d7ab6ef512  official-plugins/insight/web/index.html"
   ]
 }
