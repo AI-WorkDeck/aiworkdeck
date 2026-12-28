@@ -71,7 +71,8 @@ const lines = ref([])
 const shown = ref([])
 const list = ref(null)
 let turn = 0
-let opened // 页面上的句子是哪个案件的
+let opened // 页面上的句子是哪个案件的：切案后、新案件载回来之前，还是前一个
+let closed = false
 let fading
 
 const day = (date) => formatDay(date)
@@ -81,20 +82,21 @@ const rows = computed(() => [HERE, ALL].flatMap((group) => {
 }))
 
 const keyOf = (line) => `${line.space}/${line.path}` // 挪了组也不换，才看得见它走过去
-const fresh = (line) => ({ ...line, key: keyOf(line), draft: line.text, busy: '', gone: false, note: '', again: null, held: false, lost: false })
+const fresh = (project) => (line) => ({ ...line, matter: line.space === HERE ? project : null, writtenIn: project, key: keyOf(line), draft: line.text, busy: '', gone: false, note: '', again: null, held: false, lost: false })
 const named = (words, line) => `${t(words)} ${line.text}` // 读屏时听得出是哪一句
 
 async function load() {
   const mine = ++turn
+  const project = props.projectId
   failed.value = false
   try {
-    const page = await getKeptLines(props.projectId)
+    const page = await getKeptLines(project)
     if (mine !== turn) return
     matter.value = page.matter
-    const pending = lines.value.filter((l) => unfinished(l) && (opened === props.projectId || l.space === ALL)
+    const pending = lines.value.filter((l) => unfinished(l) && (l.space === ALL || l.matter === project)
       && !(l.gone && page.lines.some((n) => n.path === l.path && n.revision >= l.revision)))
-    lines.value = pending.reduce(insert, page.lines.filter((n) => !pending.some((l) => l.path === n.path)).map(fresh))
-    opened = props.projectId
+    lines.value = pending.reduce(insert, page.lines.filter((n) => !pending.some((l) => l.path === n.path)).map(fresh(project)))
+    opened = project
     loaded.value = true
     await show()
   } catch (e) {
@@ -120,65 +122,83 @@ async function show() {
 }
 
 const element = (line) => line && [...(list.value?.$el.querySelectorAll('[data-kept]') || [])].find((el) => el.dataset.kept === line.key)
-const target = (line, more) => ({ projectId: props.projectId || null, space: line.space, path: line.path, revision: line.revision, ...more })
+const target = (line, project, more) => ({ projectId: project || null, space: line.space, path: line.path, revision: line.revision, ...more })
+
+/** 这一下是替哪个案件做的，点的时候就定下来：本案的句子跟它自己的案件，改字跟写字时的案件，其余跟页面上这一个。 */
+const projectOf = (line, action) => (line.space === HERE ? line.matter : action === 'edit' ? line.writtenIn : opened)
 
 /** 改完字马上点「删除」也算数：等前一个做完再做；前一个没成，就停在那里。 */
-async function change(line, action, more, done) {
+async function change(line, action, more, done, project = projectOf(line, action)) {
   if (line.waiting || line.busy === action) return
   if (line.busy) {
     line.waiting = true
     await line.work
     line.waiting = false
-    if (line.again) return
+    if (line.again || line.space === HERE && line.matter !== project) return // 等的时候留在了另一个案件：不替那边做
   }
   line.busy = action
   line.note = ''
   line.again = null
-  line.work = send(line, action, more, done)
+  line.work = send(line, project, action, more, done)
   await line.work
 }
 
-async function send(line, action, more, done) {
+async function send(line, project, action, more, done) {
+  let elsewhere = false
   try {
-    await done(await changeKeptLine(action, target(line, more)))
+    const answer = await changeKeptLine(action, target(line, project, more))
+    elsewhere = project !== props.projectId || !lines.value.includes(line)
+    await done(answer, project)
   } catch (e) {
-    if (e?.status === 409) await reread(line, action)
+    if (e?.status === 409) await reread(line, project, action)
     line.note = 'chat.keptFailed'
-    if (!line.gone) line.again = () => change(line, action, more, done)
+    if (!line.gone) line.again = () => change(line, action, more, done, project)
   } finally {
     line.busy = ''
   }
+  if (elsewhere && !closed) load() // 做的时候切了案：这一页可能是做完之前读的
 }
 
 /** 别处改过：换成那边的版本，律师这边写的字留着，再点一次或再写几个字才盖过去；别处删了的，写了的字也留着。 */
-async function reread(line, action) {
+async function reread(line, project, action) {
   try {
-    const now = (await getKeptLines(props.projectId)).lines.find((l) => l.path === line.path)
+    const now = (await getKeptLines(project)).lines.find((l) => l.path === line.path)
     const written = line.draft !== line.text
-    if (now) Object.assign(line, now, written ? { held: true } : { draft: now.text })
+    if (now) take(line, now, project, written ? { held: true } : { draft: now.text })
     else if (written && action === 'edit') Object.assign(line, { held: true, lost: true })
-    else if (!line.gone) lines.value = lines.value.filter((l) => l !== line)
+    else if (!line.gone) drop(line)
   } catch { /* 说了没有改成，可以再试 */ }
+}
+
+/** 换成新的版本；成了另一个案件的，就不在这一页上。 */
+function take(line, now, project, more) {
+  Object.assign(line, now, { matter: now.space === HERE ? project : null }, more)
+  if (now.space === HERE && project !== opened) drop(line)
+}
+
+function drop(line) {
+  lines.value = lines.value.filter((l) => l !== line)
 }
 
 const plain = (text) => text.replace(/\s+/g, ' ').trim()
 
 function write(line, text) {
   line.draft = text.replace(/\n/g, ' ')
+  line.writtenIn = opened
   line.held = false
 }
 
 function edit(line) {
   const text = plain(line.draft)
   if (!text || text === plain(line.text)) {
-    if (line.lost) { lines.value = lines.value.filter((l) => l !== line); return }
+    if (line.lost) { drop(line); return }
     line.draft = line.text
     if (line.again) Object.assign(line, { note: '', again: null })
     return
   }
   if (line.held) return
-  return change(line, 'edit', { text }, (answer) => {
-    place(line, answer.line)
+  return change(line, 'edit', { text }, (answer, project) => {
+    place(line, answer.line, project)
     if (answer.here) line.note = 'chat.keptStays'
   })
 }
@@ -191,19 +211,19 @@ function cancel(line, event) {
 }
 
 function move(line) {
-  return change(line, 'move', { to: line.space === HERE ? ALL : HERE }, async (answer) => {
+  return change(line, 'move', { to: line.space === HERE ? ALL : HERE }, async (answer, project) => {
     if (answer.here) { line.note = 'chat.keptStays'; return }
-    if (answer.line.path !== line.path) { lines.value = lines.value.filter((l) => l !== line); return } // 那边已经有这一句
-    place(line, answer.line)
+    if (answer.line.path !== line.path) { drop(line); return } // 那边已经有这一句
+    place(line, answer.line, project)
     await refocus(line, '[data-move]')
   })
 }
 
 /** 换了组的，按日期插进那一组。 */
-function place(line, now) {
+function place(line, now, project) {
   const moved = line.space !== now.space
-  Object.assign(line, now, { draft: now.text })
-  if (moved) lines.value = insert(lines.value.filter((l) => l !== line), line)
+  take(line, now, project, { draft: now.text })
+  if (moved && lines.value.includes(line)) lines.value = insert(lines.value.filter((l) => l !== line), line)
 }
 
 function insert(rest, line) {
@@ -214,6 +234,7 @@ function insert(rest, line) {
 /** 光标跟着这一条走；律师已经到别处去写字了就不抢。 */
 async function refocus(line, selector) {
   await nextTick()
+  if (!lines.value.includes(line)) return
   const at = document.activeElement
   if (!at || at === document.body || element(line)?.contains(at)) element(line)?.querySelector(selector)?.focus({ preventScroll: true })
 }
@@ -228,9 +249,9 @@ function remove(line) {
 }
 
 function restore(line) {
-  return change(line, 'restore', { date: line.date }, async (now) => {
+  return change(line, 'restore', { date: line.date }, async (now, project) => {
     line.gone = false
-    place(line, now)
+    place(line, now, project)
     await refocus(line, 'textarea')
   })
 }
@@ -238,7 +259,7 @@ function restore(line) {
 watch(() => props.projectId, load)
 watch(memoryToOpen, (wanted) => { if (wanted) { notes.value = false; load() } })
 onMounted(load)
-onBeforeUnmount(() => { turn += 1; clearTimeout(fading) })
+onBeforeUnmount(() => { closed = true; turn += 1; clearTimeout(fading) })
 </script>
 
 <style scoped>

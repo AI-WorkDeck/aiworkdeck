@@ -37,21 +37,22 @@ async function open({ lines = [A, B, OLD], matter = true, answers = {}, wanted =
   const words = (key) => { const [ns, k] = key.split('.'); return ({ chat: zhChat, shell: zhShell })[ns][k] }
   const scope = {
     Vue, memoryToOpen, formatDay, t: words,
-    getKeptLines: async (projectId) => { calls.push(['list', projectId]); return server.page() },
+    getKeptLines: async (projectId) => { calls.push(['list', projectId]); return server.page(projectId) },
     changeKeptLine: async (action, data) => { calls.push([action, data]); const a = answers[action]; const v = typeof a === 'function' ? await a(data) : a; if (v instanceof Error) throw v; return v },
     MemoryBrowser: { props: ['hideKept', 'projectId'], template: '<div data-browser>{{ hideKept ? "notes" : "everything" }}</div>' },
     SettingsSection: { props: ['title'], template: '<section><h2>{{ title }}</h2><slot name="actions" /><slot /></section>' },
   }
   const component = new Function(...Object.keys(scope), source)(...Object.values(scope))
   const host = document.body.appendChild(document.createElement('div'))
-  const app = Vue.createApp(component, { projectId: 7 })
+  const project = Vue.ref(7)
+  const app = Vue.createApp({ render: () => Vue.h(component, { projectId: project.value }) })
   app.config.globalProperties.$t = words
   app.mount(host)
   await tick()
   const line = (path) => host.querySelector(`[data-kept$="${path}"]`)
   const button = (path, words) => [...(path ? line(path) : host).querySelectorAll('button')].find((b) => b.textContent.trim() === words)
   const write = (path, text) => { const t = line(path).querySelector('textarea'); t.focus(); t.value = text; t.dispatchEvent(new window.Event('input')); return t }
-  return { host, calls, server, memoryToOpen, line, button, write, order: () => [...host.querySelectorAll('.kept-group, textarea')].map((e) => e.value ?? e.textContent), close: () => { app.unmount(); host.remove() } }
+  return { host, calls, server, switchTo: async (id) => { project.value = id; await tick() }, memoryToOpen, line, button, write, order: () => [...host.querySelectorAll('.kept-group, textarea')].map((e) => e.value ?? e.textContent), close: () => { app.unmount(); host.remove() } }
 }
 const conflict = () => Object.assign(new Error('changed'), { status: 409 })
 
@@ -277,4 +278,120 @@ test('settings show this page under Memory; the longer notes stay reachable from
   assert.match(read('components/ChatInterface.vue'), /const viewKept = \(saved\) => \{ memoryToOpen\.value = saved;/)
   assert.match(read('components/AgentMessage/KeepAsk.vue'), /\$emit\('view', ask\.saved\)/)
   assert.match(read('components/MemoryBrowser.vue'), /this\.hideKept \? files\.filter\(\(file\) => !file\.path\.startsWith\('kept\/'\)\)/)
+})
+
+// 切案：句子是哪个案件的，动作就发给哪个案件；做完的结果不画到新案件里
+const C = { space: 'project', path: 'kept/z8.md', revision: 1, text: '八号案件的句子', date: '2025-11-05T10:20:00', writable: true }
+const pages = (all = [B, OLD]) => (id) => ({ matter: true, lines: structuredClone([id === 7 ? A : C, ...all]) })
+const later = () => { const waiting = []; return { answer: (value) => (data) => new Promise((r) => waiting.push(() => r(typeof value === 'function' ? value(data) : value))), next: () => waiting.shift()() } }
+const sent = (p) => p.calls.filter((c) => c[0] !== 'list').map(([action, d]) => [action, d.projectId, d.space, d.path, d.revision])
+
+test('switched while a delete waits for an edit: both go to the first matter, the other matter looks as it was', async () => {
+  const q = later()
+  const p = await open({ page: pages(), answers: { edit: q.answer(({ text }) => ({ line: { ...A, revision: 2, text }, here: false })), delete: { revision: 3 } } })
+  p.write('a1.md', '七号案件改的').blur(); p.button('a1.md', '删除').click(); await tick()
+  await p.switchTo(8)
+  q.next(); await tick()
+  assert.deepEqual(sent(p), [['edit', 7, 'project', A.path, 1], ['delete', 7, 'project', A.path, 2]])
+  assert.deepEqual(p.order(), ['本案', C.text, '所有案件', B.text, OLD.text])
+  assert.equal(p.line('a1.md'), null)
+  p.close()
+})
+
+test('switched while a move waits: it leaves the first matter and shows once among all matters', async () => {
+  const q = later()
+  let all = [B, OLD]
+  const p = await open({ page: (id) => pages(all)(id), answers: {
+    edit: q.answer(({ text }) => ({ line: { ...A, revision: 2, text }, here: false })),
+    move: () => { const line = { ...A, space: 'user', revision: 1, text: '改过的' }; all = [B, line, OLD]; return { line, here: false } },
+  } })
+  p.write('a1.md', '改过的').blur(); p.button('a1.md', '用在所有案件').click(); await tick()
+  await p.switchTo(8)
+  q.next(); await tick()
+  assert.deepEqual(sent(p).at(-1), ['move', 7, 'project', A.path, 2])
+  assert.deepEqual(p.order(), ['本案', C.text, '所有案件', B.text, '改过的', OLD.text])
+  p.close()
+})
+
+test('a line for all matters put into the first matter after switching is not drawn into the other one', async () => {
+  const q = later()
+  let all = [B, OLD]
+  const p = await open({ page: (id) => pages(all)(id), answers: { move: q.answer(() => { all = [OLD]; return { line: { ...B, space: 'project', revision: 1 }, here: false } }) } })
+  p.button('b1.md', '只用在本案').click(); await tick()
+  await p.switchTo(8)
+  q.next(); await tick()
+  assert.deepEqual(sent(p), [['move', 7, 'user', B.path, 4]])
+  assert.deepEqual(p.order(), ['本案', C.text, '所有案件', OLD.text])
+  p.close()
+})
+
+test('an edit that turns out to be about the first matter does not land in the other one, and a delete pressed there does not reach either', async () => {
+  const q = later()
+  let all = [B, OLD]
+  const p = await open({ page: (id) => pages(all)(id), answers: { edit: q.answer(({ text }) => { all = [OLD]; return { line: { ...B, space: 'project', revision: 1, text }, here: true } }), delete: { revision: 9 } } })
+  p.write('b1.md', '给青砚的函用“贵公司”').blur(); await tick()
+  await p.switchTo(8)
+  p.button('b1.md', '删除').click(); await tick()
+  q.next(); await tick()
+  assert.deepEqual(sent(p), [['edit', 7, 'user', B.path, 4]])
+  assert.deepEqual(p.order(), ['本案', C.text, '所有案件', OLD.text])
+  p.close()
+})
+
+test('Undo waiting when the matter is switched goes to the first matter; coming back shows the line once', async () => {
+  const q = later()
+  let there = [A]
+  const p = await open({ page: (id) => ({ matter: true, lines: structuredClone(id === 7 ? [...there, OLD] : [C, OLD]) }), answers: {
+    delete: () => { there = []; return { revision: 2 } }, restore: q.answer(() => { there = [{ ...A, revision: 3 }]; return there[0] }),
+  } })
+  p.button('a1.md', '删除').click(); await tick()
+  p.button('a1.md', '撤销').click(); await tick()
+  await p.switchTo(8); await p.switchTo(7)
+  q.next(); await tick()
+  assert.deepEqual(sent(p).at(-1), ['restore', 7, 'project', A.path, 2])
+  assert.deepEqual(p.order(), ['本案', A.text, '所有案件', OLD.text])
+  assert.equal(p.host.querySelectorAll('[data-kept$="a1.md"]').length, 1)
+  p.close()
+})
+
+test('changed elsewhere and switched meanwhile: read again and tried again in the first matter', async () => {
+  const q = later()
+  let fail = true
+  const p = await open({ page: (id) => pages([fail ? { ...B, revision: 6 } : { ...B, revision: 7, text: '七号案件写的' }, OLD])(id), answers: { edit: q.answer(({ text }) => (fail ? conflict() : { line: { ...B, revision: 7, text }, here: false })) } })
+  p.write('b1.md', '七号案件写的').blur(); await tick()
+  await p.switchTo(8)
+  const before = p.calls.length
+  q.next(); await tick()
+  assert.deepEqual(p.calls.slice(before), [['list', 7]])
+  assert.equal(p.line('b1.md').querySelector('textarea').value, '七号案件写的')
+  fail = false
+  p.button('b1.md', '重试').click(); await tick()
+  assert.deepEqual(sent(p).at(-1), ['edit', 7, 'user', B.path, 6])
+  q.next(); await tick()
+  assert.deepEqual(p.order(), ['本案', C.text, '所有案件', '七号案件写的', OLD.text])
+  p.close()
+})
+
+test('the other matter is still loading: a button on a line still on the page goes to the matter that line is from', async () => {
+  let arrive
+  const p = await open({ page: (id) => (id === 7 ? pages()(7) : new Promise((r) => { arrive = () => r(pages()(8)) })), answers: { delete: { revision: 2 }, edit: ({ text, space }) => ({ line: { ...(space === 'user' ? B : A), revision: 5, text }, here: false }) } })
+  await p.switchTo(8)
+  p.write('b1.md', '切过来之前的字').blur(); await tick()
+  p.button('a1.md', '删除').click(); await tick()
+  assert.deepEqual(sent(p).map((c) => [c[0], c[1]]), [['edit', 7], ['delete', 7]])
+  arrive(); await tick()
+  assert.equal(p.line('a1.md'), null)
+  assert.equal(p.order()[1], C.text)
+  p.close()
+})
+
+test('words written in the first matter and left in the other are checked against the first; new ones against the other', async () => {
+  const p = await open({ page: pages(), answers: { edit: ({ text }) => ({ line: { ...B, revision: 5, text }, here: false }) } })
+  const t = p.write('b1.md', '在七号案件写的')
+  await p.switchTo(8)
+  t.blur(); await tick()
+  assert.equal(sent(p).at(-1)[1], 7)
+  p.write('b1.md', '在八号案件写的').blur(); await tick()
+  assert.equal(sent(p).at(-1)[1], 8)
+  p.close()
 })
