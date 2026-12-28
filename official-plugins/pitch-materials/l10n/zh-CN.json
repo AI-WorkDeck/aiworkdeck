@@ -324,7 +324,7 @@
   "panel.leads.errNoCredits": "账户余额不足，请前往官网充值后重试。",
   "panel.leads.errServiceDisabled": "标讯检索服务暂未开放，请稍后再试。",
   "panel.leads.errNotConnected": "账号未连接或登录已过期，请重新连接 AI WorkDeck 账号。",
-  "panel.leads.errBudgetExceeded": "当前已超出使用额度，请稍后再试或调整额度设置。",
+  "panel.leads.errBudgetExceeded": "当前已超出消费上限，请稍后再试或调整上限设置。",
   "panel.leads.errUpstream": "标讯服务暂时繁忙，请稍后重试。",
   "panel.rfp.dropRfpHint": "已按公告正文生成初稿，拖入正式招标文件自动补全评分细则。"
 }

@@ -324,7 +324,7 @@
   "panel.leads.errNoCredits": "帳戶餘額不足，請前往官網儲值後重試。",
   "panel.leads.errServiceDisabled": "標訊檢索服務暫未開放，請稍後再試。",
   "panel.leads.errNotConnected": "帳號未連接或登入已過期，請重新連接 AI WorkDeck 帳號。",
-  "panel.leads.errBudgetExceeded": "目前已超出使用額度，請稍後再試或調整額度設定。",
+  "panel.leads.errBudgetExceeded": "目前已超出消費上限，請稍後再試或調整上限設定。",
   "panel.leads.errUpstream": "標訊服務暫時繁忙，請稍後重試。",
   "panel.rfp.dropRfpHint": "已依公告內文產生初稿，拖入正式招標文件自動補全評分細則。"
 }

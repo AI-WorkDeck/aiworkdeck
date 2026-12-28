@@ -6192,7 +6192,7 @@ window.AWD_PITCH_L10N = {
     "panel.leads.errNoCredits": "账户余额不足，请前往官网充值后重试。",
     "panel.leads.errServiceDisabled": "标讯检索服务暂未开放，请稍后再试。",
     "panel.leads.errNotConnected": "账号未连接或登录已过期，请重新连接 AI WorkDeck 账号。",
-    "panel.leads.errBudgetExceeded": "当前已超出使用额度，请稍后再试或调整额度设置。",
+    "panel.leads.errBudgetExceeded": "当前已超出消费上限，请稍后再试或调整上限设置。",
     "panel.leads.errUpstream": "标讯服务暂时繁忙，请稍后重试。",
     "panel.rfp.dropRfpHint": "已按公告正文生成初稿，拖入正式招标文件自动补全评分细则。"
   },
@@ -6518,7 +6518,7 @@ window.AWD_PITCH_L10N = {
     "panel.leads.errNoCredits": "帳戶餘額不足，請前往官網儲值後重試。",
     "panel.leads.errServiceDisabled": "標訊檢索服務暫未開放，請稍後再試。",
     "panel.leads.errNotConnected": "帳號未連接或登入已過期，請重新連接 AI WorkDeck 帳號。",
-    "panel.leads.errBudgetExceeded": "目前已超出使用額度，請稍後再試或調整額度設定。",
+    "panel.leads.errBudgetExceeded": "目前已超出消費上限，請稍後再試或調整上限設定。",
     "panel.leads.errUpstream": "標訊服務暫時繁忙，請稍後重試。",
     "panel.rfp.dropRfpHint": "已依公告內文產生初稿，拖入正式招標文件自動補全評分細則。"
   }
