@@ -263,7 +263,10 @@ public class PlatformModelCatalog {
 
     /** @param needsVision the input has pictures: a model that cannot read them is no replacement */
     public String mainlandInsteadOf(String wanted, boolean needsVision) {
-        Catalog catalog = current();
+        return mainlandInsteadOf(current(), wanted, needsVision);
+    }
+
+    String mainlandInsteadOf(Catalog catalog, String wanted, boolean needsVision) {
         Model model = catalog.models().stream().filter(m -> m.id().equals(wanted)).findFirst().orElse(null);
         List<Model> fit = catalog.models().stream().filter(Model::supportsTools).filter(m -> catalog.mainlandModels().contains(m.id()))
                 .sorted(Comparator.comparing((Model m) -> !m.id().equals(catalog.defaultModel()))).toList();
@@ -336,7 +339,10 @@ public class PlatformModelCatalog {
      *                      the list changed since; the next run meets the guard.
      */
     Model resolveModel(String requested, boolean assignmentRun) {
-        Catalog catalog = current();
+        return resolveModel(current(), requested, assignmentRun);
+    }
+
+    Model resolveModel(Catalog catalog, String requested, boolean assignmentRun) {
         String id = AllowedModels.canonicalModelId(requested);
         Model listed = find(catalog, id);
         if (listed != null) return listed;

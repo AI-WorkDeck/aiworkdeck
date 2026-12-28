@@ -6,6 +6,7 @@ package com.checkba.service.insight;
 import com.checkba.model.entity.DocInsightEntity;
 import com.checkba.service.evidence.EvidenceChecks;
 import com.checkba.service.insight.DocInsightChecks.Claim;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -162,7 +163,8 @@ final class DocInsightExtraction {
         int to = s.lastIndexOf('}');
         if (from < 0 || to <= from) return null;
         try {
-            return om.readTree(s.substring(from, to + 1));
+            // A quote from a table may carry the raw tab of the document; strict JSON would drop the whole chunk.
+            return om.reader().with(JsonParser.Feature.ALLOW_UNQUOTED_CONTROL_CHARS).readTree(s.substring(from, to + 1));
         } catch (Exception e) {
             return null;
         }

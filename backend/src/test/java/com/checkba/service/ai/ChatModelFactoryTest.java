@@ -2031,4 +2031,176 @@ class ChatModelFactoryTest {
         assertNull(factory.knownModelName("listed"));
         verifyNoInteractions(platformAiChannel, creditsGate);
     }
+    // dev-board#2910: helper-only entries must reach the wire, and accounting must keep that same id.
+    private static final String SMALL = "qwen3.8-flash";
+    private static final String FLASH_ROW = """
+            {"id":"qwen3.8-flash","name":"Flash","supportsTools":true,"supportsVision":true,
+             "contextLength":1000000,"inputPricePerMillion":0.1,"outputPricePerMillion":0.4}""";
+
+    private PlatformModelCatalog smallCatalogue(boolean menu) {
+        String body = menu ? CHINA_MAX_ONLY.replace("\"models\":[", "\"models\":[" + FLASH_ROW + ",")
+                : CHINA_MAX_ONLY.stripTrailing().replaceFirst("}\\z", ",\"helperModels\":[" + FLASH_ROW + "]}");
+        var real = realCatalogue(200, body);
+        var snapshot = real.current();
+        var catalog = spy(real);
+        doReturn(snapshot).when(catalog).current();
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalog);
+        return catalog;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void smallHelperSendsFlashFromOneSnapshotAndKeepsTheSentId(boolean inMenu) throws Exception {
+        chinaPlatform();
+        var catalog = smallCatalogue(inMenu);
+        var selected = new java.util.concurrent.atomic.AtomicReference<ChatLanguageModel>();
+        String sent = modelSentWhile(() -> freshCatalogue(503, "{}"), () -> {
+            selected.set(factory.getSmallHelperModel());
+            return selected.get().generate("synthetic");
+        });
+        assertEquals(SMALL, sent);
+        assertEquals(sent, factory.modelIdOf(selected.get()));
+        verify(catalog, times(1)).current();
+    }
+
+    @Test
+    void smallHelperHonorsExplicitChoiceAndMissingFlash() {
+        chinaPlatform();
+        smallCatalogue(false);
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn("  ");
+        assertEquals(SMALL, factory.modelIdOf(factory.getSmallHelperModel()));
+        assertEquals(SMALL, factory.smallHelperModelIdInEffect());
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn("qwen3.8-max");
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+        assertEquals("qwen3.8-max", factory.smallHelperModelIdInEffect());
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(null);
+        var real = realCatalogue(200, CHINA_MAX_ONLY);
+        var snapshot = real.current();
+        var catalog = spy(real);
+        doReturn(snapshot).when(catalog).current();
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalog);
+        assertEquals("qwen3.8-max", factory.modelIdOf(factory.getSmallHelperModel()));
+        verify(catalog, times(1)).current();
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+    }
+
+    @Test
+    void smallHelperLeavesOtherChannelsAndZeroRetentionAlone() {
+        chinaPlatform();
+        smallCatalogue(false);
+        assertEquals(SMALL, factory.modelIdOf(factory.getSmallHelperModel()));
+        setDbProvider("OLLAMA");
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+        setDbProvider("OPENROUTER");
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+        helperRouting();
+        HelperModelScope.run("anthropic/claude-sonnet-5.5", () -> {
+            var small = factory.getSmallHelperModel();
+            assertSame(factory.getAuxChatModel(), small);
+            assertEquals("deepseek/deepseek-v4-flash", factory.modelIdOf(small));
+        });
+        setDbProvider("AWD_CLOUD");
+        when(platformAiChannel.isBailian()).thenReturn(false);
+        when(platformAiChannel.apiKey()).thenReturn("synthetic-intl-key");
+        realCatalogue(200, """
+                {"data":[{"id":"deepseek/deepseek-v4-flash","context_length":1000000,"architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+                "supported_parameters":["tools"],"pricing":{"prompt":"0.0000001","completion":"0.0000004"}}]}""");
+        assertSame(factory.getAuxChatModel(), factory.getSmallHelperModel());
+        assertEquals("deepseek/deepseek-v4-flash", factory.modelIdOf(factory.getSmallHelperModel()));
+        var own = mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        when(own.active()).thenReturn(true);
+        when(own.auxModel()).thenReturn("own-small");
+        when(own.modelFor(any())).thenAnswer(inv -> inv.getArgument(0));
+        ChatLanguageModel ownModel = mock(ChatLanguageModel.class);
+        when(own.blocking("own-small")).thenReturn(ownModel);
+        factory.setOwnAiRoutingForTest(own);
+        var selected = factory.getSmallHelperModel();
+        assertSame(ownModel, DsmlSafeChatModel.unwrap(selected));
+        assertEquals(factory.modelIdOf(factory.getAuxChatModel()), factory.modelIdOf(selected));
+        assertEquals("own-small", factory.modelIdOf(selected));
+    }
+
+    @Test
+    void smallHelperRetainsMainlandFallbackAndTheLiveConsentGate() {
+        chinaPlatform();
+        var catalog = smallCatalogue(false);
+        var original = catalog.current();
+        var consent = mock(CrossBorderConsentService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "crossBorderConsent", consent);
+        when(platformAiChannel.usesUserKey(72L)).thenReturn(true);
+        when(consent.hasUserConsent(72L)).thenReturn(false);
+        var mainland = new PlatformModelCatalog.Catalog(original.provider(), original.currency(), original.defaultModel(),
+                original.marginMultiplier(), original.models(), 0, java.util.Set.of(SMALL), original.helperModels(), java.util.Set.of());
+        doReturn(mainland).when(catalog).current();
+        var selected = PlatformAiUserScope.call(72L, factory::getSmallHelperModel);
+        assertEquals(SMALL, factory.modelIdOf(selected));
+        verify(consent, never()).requireForUserCall(any(), anyBoolean());
+        var maxOnlyMainland = new PlatformModelCatalog.Catalog(original.provider(), original.currency(), original.defaultModel(),
+                original.marginMultiplier(), original.models(), 0, java.util.Set.of("qwen3.8-max"), original.helperModels(), java.util.Set.of());
+        doReturn(maxOnlyMainland).when(catalog).current();
+        assertEquals("qwen3.8-max", PlatformAiUserScope.call(72L, () -> factory.modelIdOf(factory.getSmallHelperModel())));
+        doThrow(new IllegalStateException("consent revoked")).when(consent).requireForUserCall(72L, false);
+        // Built while flash was mainland, then the list changed: the same model must check again before sending.
+        assertThrows(IllegalStateException.class, () -> selected.generate("synthetic"));
+        assertEquals(SMALL, factory.modelIdOf(selected));
+        verify(consent).requireForUserCall(72L, false);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"title", "full", "quick", "episode", "memory"})
+    void smallFeaturesSendAndRecordFlash(String feature) throws Exception {
+        chinaPlatform();
+        var catalog = smallCatalogue(false);
+        TokenUsageService usage = mock(TokenUsageService.class);
+        var protector = new com.checkba.service.ai.context.LegalInfoProtector();
+        var summarizer = new com.checkba.service.ai.context.ConversationSummarizer(factory, protector, usage);
+        java.util.List<dev.langchain4j.data.message.ChatMessage> messages = java.util.Collections.nCopies(16,
+                dev.langchain4j.data.message.UserMessage.from("审查合同"));
+        String sent = modelSentWhile(() -> freshCatalogue(503, "{}"), () -> PlatformAiUserScope.call(72L, () -> {
+            switch (feature) {
+                case "title" -> {
+                    var service = mock(com.checkba.service.ProjectAiMessageService.class, CALLS_REAL_METHODS);
+                    doNothing().when(service).updateConversationTitle(anyString(), anyString());
+                    var orchestrator = mock(AgentOrchestrator.class, CALLS_REAL_METHODS);
+                    org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "chatModelFactory", factory);
+                    org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "messageService", service);
+                    org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "tokenUsageService", usage);
+                    org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "sseEmitterService", mock(SseEmitterService.class));
+                    org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "submitConversationTitle",
+                            "conv-small", "审查合同", "qwen3.8-max", 1L);
+                    verify(service, timeout(5000)).updateConversationTitle(eq("conv-small"), anyString());
+                }
+                case "full" -> summarizer.generateSummary(messages, 1L, "conv-small");
+                case "quick" -> summarizer.generateQuickSummary(messages);
+                case "episode" -> summarizer.generateEpisode(messages, "conv-small", 1L);
+                case "memory" -> {
+                    var manager = mock(com.checkba.service.ai.memory.MemoryManager.class);
+                    var pipeline = new com.checkba.service.ai.memory.MemoryPipelineService(manager, summarizer,
+                            mock(com.checkba.service.ai.context.ContextCompressor.class),
+                            mock(com.checkba.version.memory.MemorySyncService.class));
+                    pipeline.onConversationTurnCompleted("conv-small", "1", 72L, messages, null, "qwen3.8-max");
+                    verify(manager).updateConversationSummary(eq("conv-small"), any(), any(), any(), any(), any(), anyInt(), eq(16), isNull());
+                }
+                default -> throw new AssertionError(feature);
+            }
+            return null;
+        }));
+        assertEquals(SMALL, sent);
+        verify(catalog, times(1)).current();
+        verify(usage).recordUsage(eq(feature.equals("quick") ? null : 1L), eq(72L), eq(SMALL),
+                argThat(u -> u.inputTokenCount() == 10 && u.outputTokenCount() == 2), eq(feature.equals("quick") ? null : "conv-small"));
+    }
+
+    @Test
+    void analysisStillSendsAndRecordsTheOldHelperWhenFlashIsOffered() throws Exception {
+        chinaPlatform();
+        smallCatalogue(false);
+        assertEquals(SMALL, factory.modelIdOf(factory.getSmallHelperModel()));
+        TokenUsageService usage = mock(TokenUsageService.class);
+        var gateway = new com.checkba.service.dd.DdAiGateway(factory, usage, new com.fasterxml.jackson.databind.ObjectMapper());
+        String sent = modelSentWhile(() -> {}, () -> gateway.structured(1L, 72L, "synthetic", "synthetic"));
+        assertEquals("qwen3.8-max", sent);
+        verify(usage).recordUsage(eq(1L), eq(72L), eq(sent), any(), eq("dd-workflow"));
+    }
+
 }
