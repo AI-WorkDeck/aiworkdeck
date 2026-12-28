@@ -72,7 +72,8 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
             // Recheck saves before ACK in case the confirmation itself edited a file.
             started = now()
             await report('saving')
-            const finalSave = await flush()
+            // final：最后一道。这时还有没存上的就不能放行（dev-board#2954 复审 A-1）
+            const finalSave = await flush({ final: true })
             check()
             if (finalSave.failed) throw new Error(errorText(saveFailedKey(finalSave)))
           }
@@ -104,12 +105,12 @@ const workbenches = new Map()
 /** profile：这一处存的是案件信息，不是文档 */
 export function registerQuitSave(owner, save, { profile = false } = {}) { workbenches.set(owner, { save, profile }) }
 export function unregisterQuitSave(owner) { workbenches.delete(owner) }
-export async function flushQuitWorkbenches() {
+export async function flushQuitWorkbenches(options) {
   let failed = 0
   let profileFailed = 0
   for (const { save, profile } of workbenches.values()) {
     let count
-    try { count = (await save()).failed || 0 } catch (_) { count = 1 }
+    try { count = (await save(options)).failed || 0 } catch (_) { count = 1 }
     failed += count
     if (profile) profileFailed += count
   }

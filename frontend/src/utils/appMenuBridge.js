@@ -133,6 +133,7 @@ async function runAppCommand(verb, arg) {
       return
     }
     case 'closeProject':
+      // 工作台里交给工作台的离开出口 leaveWorkbench：先落盘、问一次没存上的案件信息，再关（与项目切换器「关闭项目」同一条，dev-board#2954）
       if (state.page === 'workbench') {
         uni.$emit(COMMAND_EVENT, { verb: 'closeProject' })
         return

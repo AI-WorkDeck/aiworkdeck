@@ -136,11 +136,11 @@ for (const name of ['leaveWorkbench', 'handleLogout']) {
       const from = PAGE.indexOf(`    async ${name}(`)
       const end = PAGE.indexOf(name === 'leaveWorkbench' ? '    goAllProjects()' : '    onFileTreeQuickAction(', from)
       const calls = []
-      const methods = new Function('flushDirtyEditors', 'uni', 'clearSession',
+      const methods = new Function('flushDirtyEditors', 'uni', 'clearSession', 'confirmLeaveWithDrafts', 'leaveAttempt',
         'return {' + PAGE.slice(from, end) + '}')(
         async () => { if (outcome === 'throws') throw new Error('offline'); return { failed: outcome === 'failed' ? 1 : 0 } },
         { showToast: () => calls.push('toast'), reLaunch: ({ success }) => { calls.push('navigate'); success?.() } },
-        () => calls.push('clear'))
+        () => calls.push('clear'), async () => true, () => ({}))
       await methods[name].call({ $t: k => k, confirmVersionBeforeLeaving: async () => outcome !== 'cancelled' }, '/target', { canNavigate: () => outcome !== 'cancelled' })
       if (outcome === 'saved') assert.deepEqual(calls, name === 'handleLogout' ? ['clear', 'navigate'] : ['navigate'])
       else if (outcome === 'cancelled') assert.deepEqual(calls, [], '取消后不导航也不清除会话')

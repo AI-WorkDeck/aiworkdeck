@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "Aqui",
   "catalogAvailabilityCloud": "Nuvem",
   "catalogAvailabilityRemote": "Disponível",
-  "catalogAvailabilityWaiting": "Aguardando o computador"
+  "catalogAvailabilityWaiting": "Aguardando o computador",
+  "unsaved": {
+    "mark": "Não salvo",
+    "conflictMark": "Não salvo: alterado em outro lugar",
+    "saveAgain": "Salvar novamente",
+    "leaveTitle": "Há informações do caso não salvas",
+    "leaveBody": "Não salvo: {fields}. Se você sair sem salvar, essas alterações serão perdidas.",
+    "stay": "Ficar aqui",
+    "discardLeave": "Não salvar e sair",
+    "listSep": ", "
+  }
 }

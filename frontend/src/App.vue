@@ -19,6 +19,7 @@ import { initGlass } from '@/utils/glass.js'
 import { installModalFocusGuard } from '@/utils/modalFocusGuard.js'
 import { getAppLanguageRemote, saveAppLanguageRemote, prepareAgentRestart, abortAgentRestart } from '@/services/api.js'
 import { confirmProjectExit } from '@/utils/projectExitDialog.js'
+import { confirmQuitWithDrafts } from '@/components/project-home/profileWrites.js'
 import { createDesktopQuitGuard, flushQuitWorkbenches } from '@/utils/desktopQuitGuard.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 
@@ -112,7 +113,8 @@ export default {
         prepare: prepareAgentRestart,
         abort: abortAgentRestart,
         flush: flushQuitWorkbenches,
-        confirm: confirmProjectExit,
+        // 先点名没存上的案件信息（选留下就不退），再问版本
+        confirm: async (options) => (await confirmQuitWithDrafts(options)) && confirmProjectExit(options),
         progress: stage => {
           awaitingChoice = stage === 'confirming'
           if (awaitingChoice) uni.hideLoading()
