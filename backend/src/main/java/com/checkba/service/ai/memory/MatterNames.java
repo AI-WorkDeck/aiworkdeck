@@ -42,7 +42,7 @@ public class MatterNames {
             + "江西|云南|广西|贵州|山西|吉林|黑龙江|甘肃|海南|宁夏|青海|新疆|西藏|内蒙古|香港|澳门|深圳|广州|杭州|南京|苏州|成都|武汉|西安|厦门|宁波|青岛|大连)(?:省|市)?)");
     /** 每一项都不能由另外几项拼成（「文化传媒」由后面的 + 覆盖），否则回溯会指数增长。 */
     private static final Pattern TRADE = Pattern.compile("(?:文化|传媒|科技|网络|信息|技术|电子|印务|印刷|食品|餐饮|物流|运输|贸易|商贸|实业|工业|"
-            + "投资|控股|资本|基金|置业|地产|房地产|建设|建筑|工程|咨询|管理|服务|医药|制药|医疗|生物|化工|能源|机械|设备|制造|材料|汽车|服饰|家居|广告|教育|发展|银行|保险|证券|信托)+$");
+            + "投资|控股|资本|基金|置业|地产|房地产|建设|建筑|工程|咨询|管理|服务|医药|制药|医疗|生物|化工|能源|机械|设备|制造|材料|汽车|服饰|家居|广告|教育|发展|银行|保险|证券|信托|酒店|饭店|宾馆|电器|家具|百货|超市|药业|纺织|钢铁|环保|农业|旅游)+$");
     /** 说的是一类公司，不是哪一家。 */
     private static final Pattern NOT_ONE = Pattern.compile("(?:^|为|是|系)(?:一家|一人|某|该|本|其|另|各|任何|其他|全资|控股|依法|设立|成立|注册|性质|类型|形式|有限|股份|国有|外商|民营|母|子|分)");
     /** 项目名里说明是什么事的词，不是名称。长的在前。 */
@@ -58,6 +58,15 @@ public class MatterNames {
     /** 也有公司拿来当字号的常用词：单凭这两个字认不出是哪一家。 */
     private static final Set<String> COMMON = Set.of("诚信", "联合", "创新", "统一", "标准", "国际", "中华", "合作", "共同", "公平", "公正", "专业", "平等", "安全",
             "信用", "第一", "全球", "世界", "未来", "时代", "天下", "一家", "普通", "规范");
+    /** 只取开头两个字时才去掉的地名：不在 PLACE 里的城市，和写明「省、市、县」的。 */
+    private static final Pattern MORE_PLACE = Pattern.compile("^(?:(?:珠海|佛山|东莞|无锡|常州|南通|嘉兴|绍兴|温州|金华|合肥|福州|泉州|济南|烟台|郑州|长沙|南昌|昆明|贵阳|南宁|海口|"
+            + "石家庄|太原|沈阳|长春|哈尔滨|兰州|银川|西宁|拉萨|台湾|呼和浩特|乌鲁木齐)(?:市)?|[\\u4e00-\\u9fa5]{2,3}(?:省|县|(?<![超上股城门])市))");
+    /** 长名称的开头两个字如果是这些，说的多半不是哪一家：写作习惯里常有。 */
+    private static final Set<String> NOT_AN_OPENING = Set.of("人民", "中心", "国家", "社会", "城市", "家用", "商业", "大型", "小型", "全国", "地方", "华东", "华南", "华北", "华中", "西南", "西北", "东北",
+            "双方", "各方", "对方", "我方", "贵方", "贵司", "我司", "关于", "以及", "委托", "代表", "原告", "被告", "甲方", "乙方", "丙方", "律师", "法院", "法务", "法官", "函件", "正文", "标题", "金额", "日期", "落款",
+            "附件", "条款", "违约", "称呼", "抬头", "编号", "文号", "根据", "按照", "以下", "上述", "所有", "每次", "以后", "需要", "应当", "可以", "不要", "已经", "发送", "回复", "通知", "说明", "要求", "建议", "意见",
+            "首次", "第二", "第三", "第四", "跨境", "线上", "线下", "电子", "书面", "英文", "中文", "重大", "一般", "特别", "公共", "学校", "医院", "大学", "小区", "业主", "某某", "有关", "相关",
+            "大写", "小写", "全称", "简称", "括号", "空格", "格式", "模板", "常用", "末尾", "开头", "结尾", "首行", "末行", "字号", "字体", "抄送", "语气");
     private static final Pattern SPLIT = Pattern.compile("[\\s,，、;；:：/\\\\|·.。\\-—_（）()【】\\[\\]《》“”\"'&+]+|诉|(?<=[\\u4e00-\\u9fa5]{2})[与和及](?=[\\u4e00-\\u9fa5]{2})|案$");
     private static final Pattern SPLIT_EN = Pattern.compile("\\s+(?:v|vs|versus|and|re)\\.?\\s+|[,;:/|()\\[\\]\"“”&+]+|\\s[-–—]\\s", Pattern.CASE_INSENSITIVE);
     private static final Set<String> ENGLISH_MATTER_WORDS = new java.util.HashSet<>(List.of(("the and for with from of on in to by matter case contract agreement dispute review project legal opinion litigation arbitration "
@@ -92,6 +101,16 @@ public class MatterNames {
     }
 
     private Set<String> names(Long projectId) {
+        Set<String> out = ownNames(projectId);
+        addOpenings(out);
+        for (String body : texts.findTextsOfProject(projectId, PageRequest.of(0, MAX_FILES))) {
+            Matcher m = COMPANY.matcher(body == null ? "" : body);
+            while (m.find()) addFromText(out, m.group());
+        }
+        return out;
+    }
+
+    private Set<String> ownNames(Long projectId) {
         Set<String> out = new LinkedHashSet<>();
         projects.findById(projectId).ifPresent(p -> {
             addMatterName(out, p.getName());
@@ -108,11 +127,21 @@ public class MatterNames {
         });
         insights.findTop200ByProjectIdOrderByIdDesc(projectId).stream()
                 .filter(e -> DocInsightEntity.KIND_COMPANY.equals(e.getKind())).forEach(e -> addParty(out, e.getName()));
-        for (String body : texts.findTextsOfProject(projectId, PageRequest.of(0, MAX_FILES))) {
-            Matcher m = COMPANY.matcher(body == null ? "" : body);
-            while (m.find()) addFromText(out, m.group());
-        }
         return out;
+    }
+
+    /**
+     * 人们平时只说名称的开头两个字：「栖山假日酒店」说成「栖山」。四个字以上的才取，开头的地名先去掉。
+     * 正文里抓到的公司名不取：前面常粘着别的话，开头两个字会是「双方」「根据」。
+     */
+    static void addOpenings(Set<String> out) {
+        for (String name : List.copyOf(out)) {
+            if (!isHan(name)) continue;
+            String rest = name;
+            for (int i = 0; i < 3; i++) rest = MORE_PLACE.matcher(PLACE.matcher(rest).replaceFirst("")).replaceFirst("");
+            String opening = rest.length() >= 4 ? rest.substring(0, 2) : rest.equals(name) ? "" : rest;
+            if (!NOT_AN_OPENING.contains(opening) && opening.codePoints().allMatch(c -> c >= 0x4e00 && c <= 0x9fa5)) add(out, opening);
+        }
     }
 
     /** 正文里的公司名：前面可能粘着「甲方为」，也可能字号里本来就有「和」「为」，两种读法都收。 */
