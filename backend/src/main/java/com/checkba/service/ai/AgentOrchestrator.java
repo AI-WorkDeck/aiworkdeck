@@ -4533,7 +4533,7 @@ public class AgentOrchestrator {
             String effectiveModelId = routeDecision.effectiveModelId();
             guard.requestedModelId = request.getModel();
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
-                submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
+                submitConversationTitle(conversationId, request.getMessage(), effectiveModelId, request.getProjectId());
             }
             if (chatModelFactory.usesProviderCatalog() && agentMode != AgentMode.ASK) {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);
@@ -7572,17 +7572,31 @@ public class AgentOrchestrator {
      * 首轮异步起标题。titleKeyModel 是本轮真正生效的模型（智能模式路由之后的那个）：标题是替它干活的辅助调用，
      * 它在零留存名单上时标题改走零留存辅助模型（dev-board#2280）。
      */
-    private void submitConversationTitle(String conversationId, String userMessage, String titleKeyModel) {
+    private void submitConversationTitle(String conversationId, String userMessage, String titleKeyModel, Long projectId) {
         final String convId = conversationId;
         final String userMsg = userMessage;
         // 跨线程提交：身份不会自动传递（池线程继承的是创建者而非提交者），显式重放
         CompletableFuture.runAsync(PlatformAiUserScope.wrap(() -> HelperModelScope.run(titleKeyModel, () -> {
             try {
                 log.info("Generating conversation title for: {}", convId);
-                // 起标题走辅助模型（ai.auxModel → yml ai.aux-model）：用户看不见但每个新会话都跑一次，
-                // 写死模型 ID 等于把「换便宜模型省钱」这件事绕开了
-                dev.langchain4j.model.chat.ChatLanguageModel titleModel = chatModelFactory.getAuxChatModel();
-                String title = messageService.generateConversationTitle(userMsg, titleModel);
+                String title;
+                if (ProjectAiMessageService.isGreetingOnly(userMsg)) {
+                    title = LangText.of("新对话", "New chat");
+                } else {
+                    var titleModel = chatModelFactory.getSmallHelperModel();
+                    title = messageService.generateConversationTitle(userMsg, messages -> {
+                        var response = titleModel.generate(messages);
+                        if (response.tokenUsage() != null) {
+                            try {
+                                tokenUsageService.recordUsage(projectId, PlatformAiUserScope.current(),
+                                        chatModelFactory.modelIdOf(titleModel), response.tokenUsage(), convId);
+                            } catch (Exception e) {
+                                log.warn("Title token usage recording failed: {}", LogSafe.why(e));
+                            }
+                        }
+                        return response;
+                    });
+                }
                 messageService.updateConversationTitle(convId, title);
                 log.info("Conversation title generated: {} -> {}", convId, LogSafe.chars(title));
                 // Notify frontend of title update

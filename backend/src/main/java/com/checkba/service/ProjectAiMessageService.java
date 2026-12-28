@@ -927,6 +927,20 @@ public class ProjectAiMessageService {
         return truncated + "...";
     }
 
+    /** Exact greeting phrases only: decorations at the edges never hide a request after the greeting. */
+    public static boolean isGreetingOnly(String text) {
+        if (text == null) return false;
+        String normalized = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+                .toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("^[\\p{Z}\\s\\p{P}\\p{S}\\uFE0F\\u200D]+|[\\p{Z}\\s\\p{P}\\p{S}\\uFE0F\\u200D]+$", "")
+                .replaceAll("[\\p{Z}\\s]+", " ");
+        return java.util.Set.of("你好", "您好", "嗨", "哈喽", "哈囉", "在吗", "在嗎", "早", "早上好", "早安", "午安", "下午好", "晚上好", "晚安",
+                "hi", "hello", "hey", "good morning", "good afternoon", "good evening", "good night", "are you there",
+                "bonjour", "bonsoir", "salut", "hallo", "guten morgen", "hola", "buenos días", "olá", "ciao",
+                "こんにちは", "おはようございます", "こんばんは", "안녕하세요", "привет", "здравствуйте", "مرحبا", "नमस्ते",
+                "สวัสดี", "xin chào", "halo", "selamat pagi").contains(normalized);
+    }
+
     /**
      * 调用 LLM 生成对话标题（基于用户第一条消息）
      */
