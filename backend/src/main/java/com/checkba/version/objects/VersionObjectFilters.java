@@ -37,8 +37,8 @@ public final class VersionObjectFilters {
                            Map<ObjectId, LocalVersionObjectStore.ObjectRef> legacyHashes) {}
 
     static {
-        FilterCommandRegistry.register(CLEAN, (repo, in, out) -> clean(repo, in, out, false, null));
-        FilterCommandRegistry.register(MEDIA, (repo, in, out) -> clean(repo, in, out, true, null));
+        FilterCommandRegistry.register(CLEAN, (repo, in, out) -> clean(repo, in, out, false, null, false));
+        FilterCommandRegistry.register(MEDIA, (repo, in, out) -> clean(repo, in, out, true, null, false));
     }
 
     private VersionObjectFilters() {}
@@ -51,17 +51,16 @@ public final class VersionObjectFilters {
     /**
      * A filter learns its path only from a rule for that path, and a file that is not in the index has none.
      * Called before staging, so that new large files can be cloned from the project folder too (dev-board#2792).
-     * A new file that is missed here is copied from the stream, as before.
+     * Every new file gets a rule, whatever its size now: it can grow before git reads it (dev-board#2913).
      */
     public static void addNewFiles(Repository repo, java.util.Collection<String> newPaths) throws IOException {
         Context context = context(repo);
-        Set<String> stored = new java.util.TreeSet<>();
+        Set<String> files = new java.util.TreeSet<>();
         for (String path : newPaths) {
             var file = repo.getWorkTree().toPath().resolve(path);
-            if (java.nio.file.Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                    && (isMedia(path) || java.nio.file.Files.size(file) > context.threshold())) stored.add(path);
+            if (java.nio.file.Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) files.add(path);
         }
-        if (!stored.isEmpty()) install(repo, context.store(), context.projectId(), context.threshold(), stored);
+        if (!files.isEmpty()) install(repo, context.store(), context.projectId(), context.threshold(), files);
     }
 
     private static void install(Repository repo, LocalVersionObjectStore store, long projectId, long threshold,
@@ -96,10 +95,10 @@ public final class VersionObjectFilters {
             String name = "awd-path-" + ObjectId.fromRaw(sha1((key + "\n" + path).getBytes(StandardCharsets.UTF_8))).name();
             String clean = "jgit://awd/" + name + "/clean";
             String smudge = "jgit://awd/" + name + "/smudge";
-            FilterCommandRegistry.register(clean, (r, in, out) -> clean(r, in, out, isMedia(path), path));
+            FilterCommandRegistry.register(clean, (r, in, out) -> clean(r, in, out, isMedia(path), path, false));
             FilterCommandRegistry.register(smudge, (r, in, out) -> smudge(r, in, out, path));
             appendFilter(filters, name, clean, smudge);
-            rules.add(new org.eclipse.jgit.attributes.AttributesRule(quotePattern(path), "filter=" + name + " -text"));
+            rules.add(new PathRule(path, "filter=" + name + " -text"));
         }
         try {
             config.fromText(withoutAwdFilters(config.toText()) + filters);
@@ -137,13 +136,15 @@ public final class VersionObjectFilters {
         catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
 
-    private static String quotePattern(String path) {
-        StringBuilder escaped = new StringBuilder("/");
-        for (char c : path.toCharArray()) {
-            if ("\\*?[".indexOf(c) >= 0) escaped.append('\\');
-            escaped.append(c);
-        }
-        return escaped.toString();
+    /**
+     * The rule for exactly one path. JGit asks every rule about every file, so with thousands of new files a pattern
+     * match is too slow (dev-board#2913); it also needs no quoting this way.
+     */
+    private static final class PathRule extends org.eclipse.jgit.attributes.AttributesRule {
+        private final String path;
+        PathRule(String path, String attributes) { super("*", attributes); this.path = path; }
+        @Override public boolean isMatch(String target, boolean isDirectory) { return !isDirectory && path.equals(target); }
+        @Override public String getPattern() { return path; }
     }
 
     private static boolean isMedia(String path) {
@@ -171,7 +172,7 @@ public final class VersionObjectFilters {
             if (METADATA.contains(relativePath)) {
                 source.transferTo(encoded);
                 encoded.close();
-            } else clean(repo, source, encoded, isMedia(relativePath), null).run();
+            } else clean(repo, source, encoded, isMedia(relativePath), null, true).run();
             try (InputStream input = encoded.openInputStream(); var inserter = repo.newObjectInserter()) {
                 ObjectId blob = inserter.insert(Constants.OBJ_BLOB, encoded.length(), input);
                 inserter.flush();
@@ -200,14 +201,16 @@ public final class VersionObjectFilters {
         return context;
     }
 
-    private static FilterCommand clean(Repository repo, InputStream in, OutputStream out, boolean media, String path) {
+    /** @param trusted the input is a verified historical version, not a file that another program may be writing */
+    private static FilterCommand clean(Repository repo, InputStream in, OutputStream out, boolean media, String path,
+                                       boolean trusted) {
         return new FilterCommand(in, out) {
             @Override public int run() throws IOException {
                 Context context = context(repo);
                 TemporaryBuffer.LocalFile buffer = new TemporaryBuffer.LocalFile(null);
                 try {
                     if (media) {
-                        writePointer(repo, context, path, in, out);
+                        writePointer(repo, context, path, trusted, in, out);
                         return -1;
                     }
                     byte[] chunk = new byte[64 * 1024];
@@ -220,7 +223,7 @@ public final class VersionObjectFilters {
                     }
                     if (external) {
                         try (InputStream source = new java.io.SequenceInputStream(buffer.openInputStream(), in)) {
-                            writePointer(repo, context, path, source, out);
+                            writePointer(repo, context, path, trusted, source, out);
                         }
                     } else buffer.writeTo(out, null);
                     return -1;
@@ -229,12 +232,15 @@ public final class VersionObjectFilters {
         };
     }
 
-    private static void writePointer(Repository repo, Context context, String path,
+    private static void writePointer(Repository repo, Context context, String path, boolean trusted,
                                      InputStream input, OutputStream output) throws IOException {
-        // With a path, the input is always the project file at that path; without one it can be a historical version.
-        var object = !STAGING.get() ? LocalVersionObjectStore.fingerprint(input)
-                : path == null ? context.store().put(context.projectId(), input)
-                : context.store().putFile(context.projectId(), repo.getWorkTree().toPath().resolve(path));
+        LocalVersionObjectStore.ObjectRef object;
+        if (!STAGING.get()) object = LocalVersionObjectStore.fingerprint(input);
+        else if (trusted) object = context.store().put(context.projectId(), input);
+        // A project file is never stored from git's stream: it may be changing, and part of it has been read already.
+        else if (path != null) object = context.store().putFile(context.projectId(), repo.getWorkTree().toPath().resolve(path));
+        // It appeared after addNewFiles looked. Its name is unknown here, so it cannot be copied safely this time.
+        else throw com.checkba.version.VersionException.fileAppeared();
         // A historical raw blob must remain clean after checkout, even if today's routing would externalize it.
         var entry = path == null ? null : repo.readDirCache().getEntry(path);
         if (entry != null && entry.getStage() == 0) {

@@ -62,6 +62,14 @@ public class VersionException extends RuntimeException {
                         + "Please try again when it has finished."), true, KIND_FILE_CHANGING);
     }
 
+    /** 存版本的途中才冒出来的大文件：过滤器不知道它的路径，没法边复制边核对，这一次不存（dev-board#2913）。 */
+    public static VersionException fileAppeared() {
+        return new VersionException(com.checkba.service.LangText.of(
+                "存版本时有新文件正在写入，这次没有存成新版本。请等它写完再试",
+                "A new file was being written while the version was saved, so no new version was saved this time. "
+                        + "Please try again when it has finished."), true, KIND_FILE_CHANGING);
+    }
+
     /**
      * 「版本库属于另一个项目」（移走目录再重开）和「文件正在被改写」（等它写完）是律师自己能处理的话，但调用链里
      * 有不少 {@code catch (Exception) → new VersionException(...)} 的再包装，会把它们吞成笼统的「请重试」。

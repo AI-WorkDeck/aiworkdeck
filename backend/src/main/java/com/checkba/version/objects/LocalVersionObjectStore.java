@@ -34,10 +34,11 @@ public class LocalVersionObjectStore {
     /** How often a file is read again because another program changed it meanwhile (dev-board#2913). */
     private static final int COPY_ATTEMPTS = 3;
     interface FileOpener { InputStream open(Path file) throws IOException; }
-    private record FileState(long size, java.nio.file.attribute.FileTime modified) {
+    /** {@code fileKey} is null where the system has none; then it is equal on both sides and does not count. */
+    private record FileState(long size, java.nio.file.attribute.FileTime modified, Object fileKey) {
         static FileState of(Path file) throws IOException {
             var now = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
-            return new FileState(now.size(), now.lastModifiedTime());
+            return new FileState(now.size(), now.lastModifiedTime(), now.fileKey());
         }
     }
     private interface Check { boolean accepts(ObjectRef written) throws IOException; }
@@ -83,10 +84,11 @@ public class LocalVersionObjectStore {
      * space until the file changes (dev-board#2792); otherwise it is copied.
      *
      * <p>A copy takes time, and a program that rewrites the file meanwhile would leave old bytes at the start and new
-     * ones at the end, with a checksum that fits (dev-board#2913). So size and time of change are compared before and
-     * after, and the file is opened here, after the first look: git has already read part of the stream it holds.
-     * The time is set when a write starts, and some disks only count in steps of up to two seconds. So a file that was
-     * changed just now is also read a second time. What nobody can see from outside is a writer that pauses half way.
+     * ones at the end, with a checksum that fits (dev-board#2913). So size, time of change and file identity are
+     * compared before and after, and the file is opened here, after the first look: git has already read part of the
+     * stream it holds. Then the file is read a second time and must give the same bytes, because a program can put the
+     * time back. This is no lock and no snapshot: a writer that stands still half way through both readings, or that
+     * goes back and forth in step with them, cannot be seen from outside.
      */
     ObjectRef putFile(long projectId, Path file) throws IOException {
         ObjectRef cloned = putClone(projectId, file);
@@ -94,11 +96,11 @@ public class LocalVersionObjectStore {
         for (int attempt = 1; attempt <= COPY_ATTEMPTS; attempt++) {
             try {
                 FileState before = FileState.of(file);
-                boolean justChanged = before.modified().toMillis() > System.currentTimeMillis() - 2_000;
                 try (InputStream source = opener.open(file)) {
                     ObjectRef copied = write(projectId, null, source,
                             written -> written.size() == before.size()
-                                    && (!justChanged || written.equals(fingerprintOf(file)))
+                                    && before.equals(FileState.of(file))
+                                    && written.equals(fingerprintOf(file))
                                     && before.equals(FileState.of(file)));
                     if (copied != null) return copied;
                 }

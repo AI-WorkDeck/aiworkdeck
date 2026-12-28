@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
@@ -57,24 +56,121 @@ class Review2748FallbackProbeTest {
         noLeftovers();
     }
 
-    /** The writer puts the time back, so only the second reading of a file that was changed just now can tell. */
-    @Test void aRewriteWithTheSameTimeIsSeenWhenTheFileWasChangedJustNow() throws Exception {
-        FileTime now = FileTime.fromMillis(System.currentTimeMillis() + 60_000);
-        Files.setLastModifiedTime(video, now);
-        duringCopy(1, () -> { write(2); Files.setLastModifiedTime(video, now); });
+    /** The writer keeps the size and puts the time back, so only a second reading can tell. */
+    @Test void aRewriteWithTheSameSizeAndTimeIsSeenWhateverTheTime() throws Exception {
+        for (long offset : new long[]{60_000, 0, -3_600_000}) {
+            write(1);
+            FileTime time = FileTime.fromMillis(System.currentTimeMillis() + offset);
+            Files.setLastModifiedTime(video, time);
+            opened.set(0);
+            duringCopy(1, () -> { write(2); Files.setLastModifiedTime(video, time); });
+            var object = store.putFile(7, video);
+            assertArrayEquals(filled(2), Files.readAllBytes(store.path(7, object.sha256())), "offset " + offset);
+            assertEquals(List.of(object), store.list(7), "the mixed copy is not kept");
+            store.deleteProject(7);
+        }
+    }
+
+    /** Really deleted and created again as another file, with the same size and time. */
+    @Test void aFileDeletedAndCreatedAgainDuringTheCopyIsStoredComplete() throws Exception {
+        FileTime time = FileTime.fromMillis(longAgo());
+        Object firstKey = Files.readAttributes(video, java.nio.file.attribute.BasicFileAttributes.class).fileKey();
+        duringCopy(1, () -> {
+            Files.delete(video);
+            write(2);
+            Files.setLastModifiedTime(video, time);
+        });
         var object = store.putFile(7, video);
         assertArrayEquals(filled(2), Files.readAllBytes(store.path(7, object.sha256())));
         assertEquals(List.of(object), store.list(7));
+        if (firstKey != null) {
+            assertNotEquals(firstKey, Files.readAttributes(video, java.nio.file.attribute.BasicFileAttributes.class).fileKey());
+            assertEquals(3, opened.get(), "the first copy is dropped at once, without reading the file again");
+        }
+        noLeftovers();
     }
 
-    @Test void aFileRemovedAndWrittenAgainIsStoredComplete() throws Exception {
-        longAgo();
+    /** The same, at the moment when the name does not exist. */
+    @Test void aFileThatIsMissingForAMomentIsStoredComplete() throws Exception {
         store.setOpenerForTest(file -> {
-            if (opened.incrementAndGet() == 1) { write(2); longAgo(); throw new NoSuchFileException(file.toString()); }
+            if (opened.incrementAndGet() == 1) {
+                Files.delete(file);
+                try { return Files.newInputStream(file); }
+                finally { write(2); }
+            }
             return Files.newInputStream(file);
         });
         var object = store.putFile(7, video);
         assertArrayEquals(filled(2), Files.readAllBytes(store.path(7, object.sha256())));
+    }
+
+    /** A new file is small when the save looks for new files, and large and still being written when git reads it. */
+    @Test void aNewFileThatGrowsAfterTheSaveLookedAtItIsStoredComplete() throws Exception {
+        repo.init(7, "Tester", "tester@example.test");
+        var before = store.list(7);
+        Path growing = Files.write(video.resolveSibling("growing.bin"), new byte[4]);
+        try (var git = repo.open(7)) {
+            VersionObjectFilters.install(git, store, 7, 1024);
+            VersionObjectFilters.addNewFiles(git, List.of("growing.bin"));
+            Files.write(growing, filled(1));
+            store.setOpenerForTest(file -> { opened.incrementAndGet(); return Files.newInputStream(file); });
+            var pointer = VersionObjectPointer.parse(clean(git, growing, () -> Files.write(growing, filled(2))));
+            assertTrue(opened.get() > 0, "the protected copy is used");
+            assertArrayEquals(filled(2), Files.readAllBytes(store.path(7, pointer.sha256())));
+            assertEquals(before.size() + 1, store.list(7).size());
+        }
+    }
+
+    /** A large file that appears even later has no rule of its own. It is refused, not copied without the check. */
+    @Test void aLargeFileTheSaveNeverLookedAtIsRefused() throws Exception {
+        repo.init(7, "Tester", "tester@example.test");
+        var before = store.list(7);
+        for (String name : List.of("late.bin", "late.mp4")) {
+            Path late = Files.write(video.resolveSibling(name), filled(1));
+            try (var git = repo.open(7)) {
+                VersionObjectFilters.install(git, store, 7, 1024);
+                var failure = assertThrows(VersionException.class, () -> clean(git, late, () -> {}));
+                assertEquals(VersionException.KIND_FILE_CHANGING, failure.getKind());
+            }
+            assertEquals(before, store.list(7));
+            assertArrayEquals(filled(1), repo.readBlobAtCommit(7, save(), name), "the next save has it");
+            before = store.list(7);
+        }
+    }
+
+    /** Every new file must be found by its own rule, or its save would be refused each time. */
+    @Test void newLargeFilesWithUnusualNamesAreSaved() throws Exception {
+        org.springframework.test.util.ReflectionTestUtils.setField(repo, "maxTrackedFileSizeBytes", 1024L);
+        repo.init(7, "Tester", "tester@example.test");
+        var names = List.of("案卷/证据 (1).bin", "e\u0301te\u0301.bin", "a[1]b.bin", "#x.bin", "!y.bin", " z .bin",
+                "Film.MP4", "end ", "a]b{c}.bin", ".hidden/deep/er.bin");
+        for (int i = 0; i < names.size(); i++) {
+            Path file = video.resolveSibling(names.get(i));
+            Files.createDirectories(file.getParent());
+            Files.write(file, filled(10 + i));
+        }
+        save();
+        assertEquals(0, repo.pendingChanges(7).size());
+        assertTrue(store.list(7).size() >= names.size(), "all are in the object store");
+    }
+
+    /** What git does with a file while saving: the filter its rules name, fed with the open file. */
+    private static byte[] clean(org.eclipse.jgit.lib.Repository git, Path file, Change change) throws Exception {
+        String filter = null;
+        try (var walk = new org.eclipse.jgit.treewalk.TreeWalk(git)) {
+            walk.addTree(new org.eclipse.jgit.treewalk.FileTreeIterator(git));
+            walk.setRecursive(true);
+            while (walk.next()) {
+                if (walk.getPathString().equals(file.getFileName().toString())) filter = walk.getAttributes().getValue("filter");
+            }
+        }
+        String command = git.getConfig().getString("filter", filter, "clean");
+        var out = new java.io.ByteArrayOutputStream();
+        try (InputStream in = changing(Files.newInputStream(file), change)) {
+            VersionObjectFilters.staging(() ->
+                    org.eclipse.jgit.attributes.FilterCommandRegistry.createFilterCommand(command, git, in, out).run());
+        }
+        return out.toByteArray();
     }
 
     @Test void aFileThatNeverStopsChangingIsNotStoredAndTheUserIsTold() throws Exception {
@@ -151,15 +247,19 @@ class Review2748FallbackProbeTest {
         store.setOpenerForTest(file -> {
             boolean disturb = opened.incrementAndGet() <= times;
             InputStream in = Files.newInputStream(file);
-            return !disturb ? in : new FilterInputStream(in) {
-                private boolean changed;
-                @Override public int read(byte[] bytes, int off, int len) throws IOException {
-                    int n = super.read(bytes, off, Math.min(len, 8192));
-                    if (!changed && n > 0) { changed = true; change.run(); }
-                    return n;
-                }
-            };
+            return disturb ? changing(in, change) : in;
         });
+    }
+
+    private static InputStream changing(InputStream in, Change change) {
+        return new FilterInputStream(in) {
+            private boolean changed;
+            @Override public int read(byte[] bytes, int off, int len) throws IOException {
+                int n = super.read(bytes, off, Math.min(len, 8192));
+                if (!changed && n > 0) { changed = true; change.run(); }
+                return n;
+            }
+        };
     }
 
     private void write(int value) throws IOException { Files.write(video, filled(value)); }
