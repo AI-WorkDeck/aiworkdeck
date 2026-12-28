@@ -9,9 +9,10 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { preservationDocx } from './fixtures/preservation-docx.mjs'
-import { assertFixtureMasterText, presentationStories } from './fixtures/presentation-text-contract.mjs'
+import { assertFixtureMasterText as checkMasterText, presentationStories } from './fixtures/presentation-text-contract.mjs'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
+const assertFixtureMasterText = (snapshot, save) => checkMasterText(snapshot, save, process.env.PRESERVATION_ENGINE || 'r16')
 const out = process.env.PRESERVATION_OUTPUT || fs.mkdtempSync(path.join(os.tmpdir(), 'saved-text-'))
 fs.mkdirSync(out, { recursive: true })
 const reader = fileURLToPath(new URL('./fixtures/saved-text.py', import.meta.url))

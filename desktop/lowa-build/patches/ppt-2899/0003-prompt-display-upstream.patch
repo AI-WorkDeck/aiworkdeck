@@ -1,0 +1,143 @@
+SPDX-License-Identifier: MPL-2.0
+Derived from LibreOffice; upstream source license headers remain unchanged.
+
+From: Mike Kaganski <mike.kaganski@collabora.com>
+Subject: [BACKPORT] tdf#166401 custom prompt display follow-up
+
+Upstream 47aa3250142b76623b8f5eb3cc31ac3c39fdc076, adapted after 0002.
+Native candidate-ppt4 verified; browser validation pending. Pinned exporter lacks the newer Picture branch.
+The upstream master list-style condition is carried into the older write path.
+
+diff --git a/include/oox/export/shapes.hxx b/include/oox/export/shapes.hxx
+--- a/include/oox/export/shapes.hxx
++++ b/include/oox/export/shapes.hxx
+@@ -182,7 +182,9 @@
+      * @return   <tt>*this</tt>
+      */
+     ShapeExport&       WriteShape( const css::uno::Reference< css::drawing::XShape >& xShape );
+-    ShapeExport&       WriteTextBox( const css::uno::Reference< css::uno::XInterface >& xIface, sal_Int32 nXmlNamespace, bool bWritePropertiesAsLstStyles = false );
++    /** @param bText false writes the body properties and an empty paragraph, for a shape whose
++        text belongs to the application rather than to the file - a placeholder's prompt. */
++    ShapeExport&       WriteTextBox( const css::uno::Reference< css::uno::XInterface >& xIface, sal_Int32 nXmlNamespace, bool bWritePropertiesAsLstStyles = false, bool bText = true );
+     virtual ShapeExport&
+                         WriteTextShape( const css::uno::Reference< css::drawing::XShape >& xShape );
+     ShapeExport&
+diff --git a/oox/source/drawingml/shape.cxx b/oox/source/drawingml/shape.cxx
+--- a/oox/source/drawingml/shape.cxx
++++ b/oox/source/drawingml/shape.cxx
+@@ -1857,8 +1857,8 @@
+ 
+         // Make sure to not set text to placeholders. Doing it here would eventually call
+         // SvxTextEditSourceImpl::UpdateData, SdrObject::SetEmptyPresObj(false), and that
+-        // would make the object behave like a standard outline object.
+-        // TODO/FIXME: support custom prompt text in placeholders.
++        // would make the object behave like a standard outline object. An authored prompt
++        // reaches the object through the CustomPromptText property instead.
+         if (rServiceName == "com.sun.star.presentation.GraphicObjectShape")
+             mpTextBody.reset();
+ 
+diff --git a/oox/source/export/shapes.cxx b/oox/source/export/shapes.cxx
+--- a/oox/source/export/shapes.cxx
++++ b/oox/source/export/shapes.cxx
+@@ -2137,7 +2137,7 @@
+     return aTextBox.get<bool>();
+ }
+ 
+-ShapeExport& ShapeExport::WriteTextBox( const Reference< XInterface >& xIface, sal_Int32 nXmlNamespace, bool bWritePropertiesAsLstStyles )
++ShapeExport& ShapeExport::WriteTextBox( const Reference< XInterface >& xIface, sal_Int32 nXmlNamespace, bool bWritePropertiesAsLstStyles, bool bText )
+ {
+     // In case this shape has an associated textbox, then export that, and we're done.
+     if (GetDocumentType() == DOCUMENT_DOCX && !mbUserShapes && GetTextExport())
+@@ -2158,8 +2158,11 @@
+ 
+         pFS->startElementNS(nXmlNamespace,
+                             (GetDocumentType() != DOCUMENT_DOCX || mbUserShapes ? XML_txBody : XML_txbx));
+-        WriteText(xIface, /*bBodyPr=*/(GetDocumentType() != DOCUMENT_DOCX || mbUserShapes), /*bText=*/true,
++        WriteText(xIface, /*bBodyPr=*/(GetDocumentType() != DOCUMENT_DOCX || mbUserShapes), bText,
+                   /*nXmlNamespace=*/0, /*bWritePropertiesAsLstStyles=*/bWritePropertiesAsLstStyles);
++        if (!bText)
++            // A text body holds at least one paragraph, and an empty one says the shape has no text
++            pFS->singleElementNS(XML_a, XML_p);
+         pFS->endElementNS( nXmlNamespace, (GetDocumentType() != DOCUMENT_DOCX || mbUserShapes ? XML_txBody : XML_txbx) );
+         if (GetDocumentType() == DOCUMENT_DOCX && !mbUserShapes)
+             WriteText( xIface, /*bBodyPr=*/true, /*bText=*/false, /*nXmlNamespace=*/nXmlNamespace );
+diff --git a/sd/source/core/sdpage.cxx b/sd/source/core/sdpage.cxx
+--- a/sd/source/core/sdpage.cxx
++++ b/sd/source/core/sdpage.cxx
+@@ -2620,6 +2620,18 @@
+ 
+ OUString SdPage::GetPresObjText(PresObjKind eObjKind) const
+ {
++    // A layout can author its own prompt, and it belongs to the slides using that layout, so ask
++    // the master for one before falling back to our own resource string.
++    if (!mbMaster && TRG_HasMasterPage())
++    {
++        SdPage& rMasterPage = static_cast<SdPage&>(TRG_GetMasterPage());
++        if (SdrObject* pMasterObj = rMasterPage.GetPresObj(eObjKind))
++        {
++            if (!pMasterObj->GetCustomPromptText().isEmpty())
++                return pMasterObj->GetCustomPromptText();
++        }
++    }
++
+     OUString aString;
+ 
+ #if defined(IOS) || defined(ANDROID)
+@@ -2916,7 +2928,8 @@
+         if (ePresObjKind == PresObjKind::Title   ||
+             ePresObjKind == PresObjKind::Outline ||
+             ePresObjKind == PresObjKind::Notes   ||
+-            ePresObjKind == PresObjKind::Text)
++            ePresObjKind == PresObjKind::Text    ||
++            ePresObjKind == PresObjKind::Graphic)
+         {
+             OUString aString = rStr.isEmpty() ? GetPresObjText(ePresObjKind) : rStr;
+ 
+diff --git a/sd/source/filter/eppt/pptx-epptooxml.cxx b/sd/source/filter/eppt/pptx-epptooxml.cxx
+--- a/sd/source/filter/eppt/pptx-epptooxml.cxx
++++ b/sd/source/filter/eppt/pptx-epptooxml.cxx
+@@ -1804,7 +1804,20 @@
+     }
+     mpFS->endElementNS(XML_p, XML_spPr);
+ 
+-    WriteTextBox(xShape, XML_p, /*bWritePropertiesAsLstStyles=*/bUsePlaceholderIndex);
++    const bool bWritePropertiesAsLstStyles
++        = (mePageType == PageType::MASTER)
++          && (ePlaceholder == Title || ePlaceholder == Subtitle || ePlaceholder == Outliner);
++    // An untouched placeholder shows Impress's own localized prompt resource unless the document
++    // authored one, and that must not reach the file - a reader supplies its own prompt.
++    bool bIsEmptyPresObj(false);
++    if (xProps
++        && xProps->getPropertySetInfo()->hasPropertyByName(u"IsEmptyPresentationObject"_ustr))
++        xProps->getPropertyValue(u"IsEmptyPresentationObject"_ustr) >>= bIsEmptyPresObj;
++    // Field placeholders carry their field content, and a master's text box carries list styles.
++    const bool bTextIsDefaultPrompt = bIsEmptyPresObj && !bUseCustomPrompt && !bUsePlaceholderIndex
++                                      && !bWritePropertiesAsLstStyles;
++    WriteTextBox(xShape, XML_p, bUsePlaceholderIndex || bWritePropertiesAsLstStyles,
++                 /*bText=*/!bTextIsDefaultPrompt);
+ 
+     mpFS->endElementNS(XML_p, XML_sp);
+ 
+diff --git a/sd/source/ui/unoidl/unoobj.cxx b/sd/source/ui/unoidl/unoobj.cxx
+--- a/sd/source/ui/unoidl/unoobj.cxx
++++ b/sd/source/ui/unoidl/unoobj.cxx
+@@ -983,15 +983,11 @@
+     if (pObj == nullptr)
+         return;
+ 
+-    if (!pObj->getSdrPageFromSdrObject()->IsMasterPage())
+-    {
+-        if (pObj->getSdrPageFromSdrObject()->RestoreDefaultText(pObj, aVal))
+-            pObj->SetCustomPromptText(aVal);
+-    }
+-    else
+-    {
++    // A slide layout is imported as a master page, and a layout is where an authored prompt lives,
++    // so the shown text has to follow the property there too - not just on a slide.
++    const bool bTextSet = pObj->getSdrPageFromSdrObject()->RestoreDefaultText(pObj, aVal);
++    if (bTextSet || pObj->getSdrPageFromSdrObject()->IsMasterPage())
+         pObj->SetCustomPromptText(aVal);
+-    }
+ }
+ 
+ bool SdXShape::IsMasterDepend() const noexcept
