@@ -283,8 +283,8 @@ public class VersionToolActionService {
             else if (unavailable) { result.put("error", "尚未取回云端版本，请检查连接状态"); result.put("code", "CLOUD_UNAVAILABLE"); }
         } catch (Exception e) {
             log.warn("Version AI action failed: operation={}, project={}", action.operation, action.projectId, e);
-            result = failure("VERSION_ACTION_FAILED", e instanceof VersionException ve && ve.isUserFacing()
-                    ? ve.getMessage() : "版本操作未完成，请检查版本面板", true);
+            result = failure("VERSION_ACTION_FAILED",
+                    VersionException.userMessage(e, "版本操作未完成，请检查版本面板"), true);
         }
         result.put("operation", action.operation);
         synchronized (action) {
@@ -363,8 +363,8 @@ public class VersionToolActionService {
             });
         } catch (Exception e) {
             log.warn("AI merge continuation failed: project={}, kind={}", action.projectId, kind, e);
-            result.putAll(failure("MERGE_STEP_FAILED", e instanceof VersionException ve && ve.isUserFacing()
-                    ? ve.getMessage() : "自动合并未完成，请查看版本面板", dispatched[0]));
+            result.putAll(failure("MERGE_STEP_FAILED",
+                    VersionException.userMessage(e, "自动合并未完成，请查看版本面板"), dispatched[0]));
         }
         synchronized (action) {
             step.result = Collections.unmodifiableMap(result);
