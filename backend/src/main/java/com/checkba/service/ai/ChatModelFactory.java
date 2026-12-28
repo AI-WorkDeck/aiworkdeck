@@ -532,12 +532,6 @@ public class ChatModelFactory {
         return resolveDefaultModel();
     }
 
-    /** For answers that so far ran on {@link #resolveDefaultModel()} (knowledge base): the main model, else that one as before. */
-    public String resolveAnswerModel() {
-        String main = mainAnswerModel();
-        return main != null ? main : resolveDefaultModel();
-    }
-
     /**
      * 辅助模型的非流式 ChatLanguageModel：服务起标题、上下文摘要、记忆抽取、memory_search、
      * 文件自动打标签这些「用户看不见但每轮都在跑」的内部调用。
@@ -811,7 +805,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
                 .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
-                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? consentGate(target.modelId()) : null), target.modelId());
+                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? sendGate(target.modelId()) : null), target.modelId());
     }
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
@@ -846,7 +840,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), sendGate(modelId)), modelId);
     }
 
     /** Feature key of the capture refusal above, so the capture row can keep the reason and show its notice (dev-board#2377). */
@@ -896,7 +890,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), sendGate(modelId)), modelId);
     }
 
     private String captureHelperModel(boolean bailian) {
@@ -1144,7 +1138,7 @@ public class ChatModelFactory {
                         : zdrRoutingFor(target.modelId(), platform)));
         if (platform && !connection.bailian()) model.withPlatformChannel();
         atStandardPrice(model, baseUrl, platform && !connection.bailian());
-        return platform ? model.withBeforeSend(consentGate(target.modelId())) : model;
+        return platform ? model.withBeforeSend(sendGate(target.modelId())) : model;
     }
 
     /**
@@ -1298,7 +1292,7 @@ public class ChatModelFactory {
         if (routing == null) return null;
         OpenRouterStreamingChatModel transport = new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing);
-        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel();   // bailian/awdai_ returned null above
+        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel().withBeforeSend(sendGate(modelId));   // bailian/awdai_ returned null above
         atStandardPrice(transport, baseUrl, platform);
         return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts), modelId);
     }
@@ -1589,10 +1583,38 @@ public class ChatModelFactory {
      * （目录缓存一分钟），阿里云改口后官网改名单即可，不用发版。
      */
     private Runnable consentGate(String modelId) {
-        Runnable gate = consentGate();
-        if (gate == null) return null;
+        Runnable consent = consentGate();
         Long userId = PlatformAiUserScope.current();
-        return () -> { if (!staysInMainland(userId, modelId)) gate.run(); };
+        return consent == null ? null : () -> { if (!staysInMainland(userId, modelId)) consent.run(); };
+    }
+
+    /**
+     * Checked before every send and resend on the platform channel: consent, and for closed-weight models the region.
+     * The region answer can change or expire between choosing the model and a send (dev-board#2989).
+     */
+    private Runnable sendGate(String modelId) {
+        Runnable gate = consentGate(modelId);
+        if (!AiRegionPolicy.isClosedWeight(modelId) || platformAiChannel != null && platformAiChannel.isBailian()) return gate;
+        Long userId = PlatformAiUserScope.current();
+        return () -> {
+            if (!PlatformAiUserScope.call(userId, () -> regionPolicy().allowsPlatform(modelId))) throw new RegionNotAllowedException(modelId);
+            if (gate != null) gate.run();
+        };
+    }
+
+    /** A closed-weight model may not be sent (any more) from this region. Answered by the backup models. */
+    static final class RegionNotAllowedException extends RuntimeException {
+        RegionNotAllowedException(String modelId) { super("Model " + modelId + " is not available in this region"); }
+    }
+
+    /**
+     * International platform: the region stopped allowing {@code modelId} while a turn runs. Returns the model to go on with
+     * (the old default, or one that reads pictures), null when nothing changed.
+     */
+    public String regionReplacement(String modelId, boolean vision) {
+        if (!AiRegionPolicy.isClosedWeight(modelId) || !intlPlatform() || regionPolicy().allowsPlatform(modelId)) return null;
+        String reads = vision && platformModelCatalog != null ? platformModelCatalog.failover(java.util.List.of(), modelId, java.util.Set.of(), true) : null;
+        return reads != null ? reads : intlDefaultModel();
     }
 
     private Runnable consentGate() {
@@ -1818,7 +1840,7 @@ public class ChatModelFactory {
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
                     .timeout(config.getTimeout()).customHeaders(turnHeaders).listeners(turnListeners(apiKey))
-                    .logRequests(false).logResponses(false).build(), modelId), consentGate(modelId));
+                    .logRequests(false).logResponses(false).build(), modelId), sendGate(modelId));
         }
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud ChatModel instance for: {}", modelId);
@@ -1835,7 +1857,7 @@ public class ChatModelFactory {
                     // logRequests 必须为 false，理由见 streamingModel 的 javadoc（请求体物化）
                     .logRequests(false)
                     .logResponses(false)
-                    .build(), modelId), consentGate(modelId));
+                    .build(), modelId), sendGate(modelId));
         });
     }
 
@@ -2046,7 +2068,7 @@ public class ChatModelFactory {
             var model = streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
             if (model instanceof OpenRouterStreamingChatModel or) {
-                or.withBeforeSend(consentGate(modelId));
+                or.withBeforeSend(sendGate(modelId));
                 atStandardPrice(or, baseUrl, !connection.bailian());
             }
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or

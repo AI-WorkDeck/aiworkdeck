@@ -358,6 +358,7 @@ public final class LlmErrorClassifier {
             if (t instanceof com.checkba.service.ai.own.OwnAiException own) {
                 return classifyOwnAi(own.reason());
             }
+            if (t instanceof ChatModelFactory.RegionNotAllowedException) return Kind.REGION_BLOCKED;
             // 结构化状态码优先：OpenAI 兼容通道（含 OpenRouter）的 message 是原始响应体，
             // 里面不一定出现「status code: NNN」字样，靠文本匹配会把 429 当未知错误直接终局
             if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) {

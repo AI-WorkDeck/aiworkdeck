@@ -715,10 +715,10 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                     in = holder.get();
                 }
                 if (in == null || in.cancelled || in.session != of) return false;
+                RuntimeException refused = refusedNow();
+                if (refused != null) { of.fail(refused); return true; }
                 java.util.function.UnaryOperator<String> change;
                 if (forPrice) {
-                    RuntimeException refused = refusedNow();
-                    if (refused != null) { of.fail(refused); return true; }
                     change = b -> withMaxPrice(withoutMaxPrice(b), newCap);
                     if (newCap == null) of.onAnswer = () -> prices.resendWorked(modelName, priceCap);
                 } else {
@@ -1107,7 +1107,7 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
      *
      * <p><b>这里只打一个断点</b>：Anthropic 最多 4 个显式断点，system 的稳定段占一个——
      * 它每轮重发、体量最大（Office 插件会话把最长 20 万字符的正文内联进来）。
-     * 历史消息的两个滚动断点由 {@link #markHistoryForCaching} 打，只给 Claude。
+     * 历史消息的三个滚动断点由 {@link #markHistoryForCaching} 打，只给 Claude。
      *
      * <p><b>短于最小长度不会报错，只是不缓存</b>：Anthropic 的最小可缓存前缀是
      * Sonnet 4.x / Opus 4-4.1 为 1024 token、Haiku 3.5 为 2048、Opus 4.5+ 与 Haiku 4.5 为 4096。
@@ -1159,19 +1159,19 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
     }
 
     /**
-     * Rolling cache markers on the last two messages (dev-board#2989). One question makes many requests, each resending
+     * Rolling cache markers on the last three messages (dev-board#2989). One question makes many requests, each resending
      * everything read so far; without these only the system text is read from the cache.
      *
-     * <p>Two, not one: the last message can be a note that is only there for this request (dates of the files, standing
-     * instructions), so what the next request shares with this one ends at the message before it. With the system marker
-     * that makes three of the four Anthropic allows. A message without text (tool calls only) is skipped.
+     * <p>Three, not one: the last messages can be notes that are only there for this request (dates of the files, standing
+     * instructions), so what the next request shares with this one ends at the message before them. With the system marker
+     * that makes the four Anthropic allows. A message without text (tool calls only) is skipped.
      */
     static String markHistoryForCaching(String body) {
         try {
             JsonNode root = LENIENT.readTree(body);
             if (!(root.path("messages") instanceof com.fasterxml.jackson.databind.node.ArrayNode messages)) return body;
             int marked = 0;
-            for (int i = messages.size() - 1; i >= 0 && marked < 2; i--) {
+            for (int i = messages.size() - 1; i >= 0 && marked < 3; i--) {
                 if (!(messages.get(i) instanceof ObjectNode msg) || "system".equals(msg.path("role").asText())) continue;
                 if (markLastText(msg)) marked++;
             }

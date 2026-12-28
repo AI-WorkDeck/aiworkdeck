@@ -61,9 +61,11 @@ public class OpenRouterStandardPrices {
     /**
      * Upper limit of the cap, whatever the list says. Kimi K3: Fireworks and Together also list US endpoints at 4.5 / 22.5
      * and 3.75 / 18.75 with no service tier; every approved provider's standard price is at most 3.3 / 16.5 (dev-board#2831).
+     * Claude Opus 5.5: the default answer model, never charged above the price shown (dev-board#2989).
      * A refused request for a model listed here is not sent again without the cap, see {@link #mayResend}.
      */
-    private static final Map<String, Price> CEILINGS = Map.of("moonshotai/kimi-k3", new Price(3.3, 16.5));
+    private static final Map<String, Price> CEILINGS = Map.of("moonshotai/kimi-k3", new Price(3.3, 16.5),
+            "anthropic/claude-opus-5.5", new Price(4, 20));
     private static final long DAY_MS = 86_400_000;
     /** Between two attempts after a failed read, and between two reads forced by refusals. */
     private static final long RETRY_MS = 600_000;

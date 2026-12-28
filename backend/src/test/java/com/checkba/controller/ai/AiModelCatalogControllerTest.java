@@ -390,6 +390,18 @@ class AiModelCatalogControllerTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    @DisplayName("Claude 写缓存按输入价 1.25 倍收：显示的输入价按最贵的算，不低于实收；原始牌价与档位不变")
+    void claudeInputIsShownWithTheCacheWritePrice() {
+        Map<String, Object> body = platformModels("openrouter", "USD", 1, rateService(new ModelPriceDisplayService.ChargedRate(
+                "USD", 1, 1.2, "reported", "live", null)), priced("anthropic/claude-opus-5.5", 4, 20, true));
+        Map<String, Object> opus = ((List<Map<String, Object>>) body.get("models")).get(0);
+        assertEquals(6.0, ((Number) opus.get("displayInputPerM")).doubleValue(), 1e-9);
+        assertEquals(24.0, ((Number) opus.get("displayOutputPerM")).doubleValue(), 1e-9);
+        assertEquals(4.0, ((Number) opus.get("inputPricePerM")).doubleValue(), 1e-9);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     @DisplayName("加价读不到时金额不含加价：照样显示，但标成参考价，不冒充实付价")
     void withoutTheChargedRateEveryPriceIsAReference() {
         for (ModelPriceDisplayService price : new ModelPriceDisplayService[]{null, rateService(null)}) {

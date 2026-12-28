@@ -930,6 +930,43 @@ class OpenRouterStandardPriceTest {
         for (JsonNode r : requests) assertCap(3.3, 16.5, r.path("provider"));
     }
 
+    /** dev-board#2989: the region is asked again before a resend, for the user who asked, also on the 402 path. */
+    @ParameterizedTest(name = "first reply {0}")
+    @ValueSource(ints = {402, 404})
+    void aRegionLostBeforeTheResendStopsClaude(int status) throws Exception {
+        String opus = "anthropic/claude-opus-5.5";
+        AiRegionPolicy moving = mock(AiRegionPolicy.class);
+        List<Long> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(moving.allowsPlatform(opus)).thenAnswer(i -> {
+            asked.add(PlatformAiUserScope.current());
+            return requests.isEmpty();
+        });
+        factory.setAiRegionPolicyForTest(moving);
+        refuse = r -> false;
+        chatStatus = status;
+        chatReply = status == 402 ? afford(16226) : OVER_PRICE;
+        runAs(true);
+        Throwable error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(opus)));
+        assertEquals(1, requests.size(), "nothing goes out once the region is lost");
+        assertTrue(LlmErrorClassifier.classify(error).failoverable(), "answered by the backup model: " + error);
+        assertTrue(asked.stream().allMatch(u -> u != null && u == 8L), asked.toString());
+    }
+
+    @Test
+    @DisplayName("Claude Opus refused for the price: never sent without the cap, the backup model answers")
+    void opusIsNeverSentWithoutItsPriceCap() throws Exception {
+        String opus = "anthropic/claude-opus-5.5";
+        factory.setAiRegionPolicyForTest(AiRegionFixtures.observed("US", "anthropic"));
+        refuse = r -> false;
+        chatStatus = 404;
+        chatReply = OVER_PRICE;
+        runAs(true);
+        Throwable error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(opus)));
+        assertEquals(1, requests.size());
+        assertCap(4, 20, requests.get(0).path("provider"));
+        assertTrue(LlmErrorClassifier.classify(error).failoverable(), String.valueOf(error));
+    }
+
     @Test
     @DisplayName("model with a ceiling: requests after a refused one still carry the cap")
     void ceilingStaysAfterARefusal() throws Exception {

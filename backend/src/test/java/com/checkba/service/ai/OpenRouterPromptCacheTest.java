@@ -808,24 +808,25 @@ class OpenRouterPromptCacheTest {
     }
 
     @Test
-    @DisplayName("Claude：最后两条有正文的消息各打一个断点；空正文跳过；加上 system 不超过 Anthropic 的 4 个上限")
-    void claudeMarksTheLastTwoMessagesWithText() throws Exception {
-        String body = "{\"model\":\"m\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"one\"},"
+    @DisplayName("Claude：最后三条有正文的消息各打一个断点；空正文跳过；加上 system 正好是 Anthropic 的 4 个上限")
+    void claudeMarksTheLastThreeMessagesWithText() throws Exception {
+        String body = "{\"model\":\"m\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"zero\"},{\"role\":\"user\",\"content\":\"one\"},"
                 + "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[]},{\"role\":\"tool\",\"tool_call_id\":\"t1\",\"content\":\"two\"},"
                 + "{\"role\":\"assistant\",\"content\":\"  \"},"
                 + "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"three\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:x\"}}]}]}";
         String out = OpenRouterStreamingChatModel.markHistoryForCaching(body);
         JsonNode m = MAPPER.readTree(out).path("messages");
-        assertEquals(2, markers(out), out);
+        assertEquals(3, markers(out), out);
         assertEquals("s", m.path(0).path("content").asText(), "system is marked elsewhere");
-        assertEquals("one", m.path(1).path("content").asText(), "only the last two");
-        assertTrue(m.path(2).path("content").isNull(), "a message without text is left alone");
-        assertEquals("two", m.path(3).path("content").path(0).path("text").asText());
-        assertEquals("t1", m.path(3).path("tool_call_id").asText());
-        assertEquals("ephemeral", m.path(3).path("content").path(0).path("cache_control").path("type").asText());
-        assertEquals("  ", m.path(4).path("content").asText(), "blank text cannot carry a marker");
-        assertEquals("ephemeral", m.path(5).path("content").path(0).path("cache_control").path("type").asText());
-        assertTrue(m.path(5).path("content").path(1).path("cache_control").isMissingNode(), out);
+        assertEquals("zero", m.path(1).path("content").asText(), "only the last three");
+        assertEquals("one", m.path(2).path("content").path(0).path("text").asText());
+        assertTrue(m.path(3).path("content").isNull(), "a message without text is left alone");
+        assertEquals("two", m.path(4).path("content").path(0).path("text").asText());
+        assertEquals("t1", m.path(4).path("tool_call_id").asText());
+        assertEquals("ephemeral", m.path(4).path("content").path(0).path("cache_control").path("type").asText());
+        assertEquals("  ", m.path(5).path("content").asText(), "blank text cannot carry a marker");
+        assertEquals("ephemeral", m.path(6).path("content").path(0).path("cache_control").path("type").asText());
+        assertTrue(m.path(6).path("content").path(1).path("cache_control").isMissingNode(), out);
     }
 
     @Test
@@ -840,8 +841,8 @@ class OpenRouterPromptCacheTest {
             c.await();
             JsonNode m = MAPPER.readTree(rawRequestBody).path("messages");
             if (id.startsWith("anthropic/")) {
-                assertEquals(3, markers(rawRequestBody), rawRequestBody);
-                assertEquals("q1", m.path(1).path("content").asText());
+                assertEquals(4, markers(rawRequestBody), "Anthropic allows four: " + rawRequestBody);
+                assertEquals("q1", m.path(1).path("content").path(0).path("text").asText());
                 assertEquals("a1", m.path(2).path("content").path(0).path("text").asText());
                 assertEquals("q2", m.path(3).path("content").path(0).path("text").asText());
             } else {

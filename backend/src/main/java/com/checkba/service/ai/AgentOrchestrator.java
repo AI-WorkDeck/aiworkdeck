@@ -5077,6 +5077,13 @@ public class AgentOrchestrator {
         }
 
         if (suspendForRestart(messages, projectId, userId, modelId, depth, executionLog, agentMode, guard)) return;
+        // The region answer changed during the turn (dev-board#2989): go on with the old default, under its own name
+        String regional = chatModelFactory.regionReplacement(modelId, com.checkba.service.ai.context.ChatMessageText.containsImage(messages));
+        if (regional != null) {
+            guard.triedModels.add(modelId.toLowerCase(java.util.Locale.ROOT));
+            if (switchToFailoverModel(regional, LlmErrorClassifier.Kind.REGION_BLOCKED, null, messages, conversationId, projectId,
+                    userId, modelId, depth, executionLog, agentMode, guard)) return;
+        }
         if (isCurrentRun(guard)) agentRunStateService.noteTurnModel(conversationId, modelId);
 
         // Productive work has no fixed turn count. Cancellation, bounded request retries, context

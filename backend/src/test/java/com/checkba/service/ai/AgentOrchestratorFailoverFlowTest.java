@@ -183,6 +183,24 @@ class AgentOrchestratorFailoverFlowTest {
     }
 
     @Test
+    @DisplayName("dev-board#2989: the region is lost between two rounds: the next round runs on the old default, and the user is told")
+    void aRegionLostBetweenRoundsMovesTheTurnToTheOldDefault() {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        var first = continuationModel(requests);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(first);
+        when(chatModelFactory.getStreamingChatModel(BACKUP)).thenReturn(new HealthyModel("备用模型答完了"));
+        when(chatModelFactory.regionReplacement(eq(PRIMARY), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenAnswer(i -> requests.get() > 0 ? BACKUP : null);
+
+        run("conv-region-lost");
+
+        assertEquals(1, requests.get(), "no second request to the model the region no longer allows");
+        assertTrue(allText().contains("备用模型答完了"), allText());
+        assertTrue(allText().contains(BACKUP), "the notice names the model that goes on: " + allText());
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-region-lost").status());
+    }
+
+    @Test
     void continuationStopsWithRechargePayloadBeforeAnotherPaidRequest() {
         var requests = new java.util.concurrent.atomic.AtomicInteger();
         var model = continuationModel(requests);

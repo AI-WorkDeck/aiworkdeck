@@ -100,7 +100,6 @@ class IntlMainModelTest {
         assertEquals(OPUS, auto(SmartModelRouter.Tier.BALANCED, true));
         for (String none : Arrays.asList(null, "", "default")) assertEquals(OPUS, pick(none).effectiveModelId(), "[" + none + "]");
         assertEquals(OPUS, models.resolveMainModel());
-        assertEquals(OPUS, models.resolveAnswerModel());
         assertEquals(OPUS, AssignmentModels.forCard(null, models).id());
         assertEquals(OPUS, AssignmentModels.forCard("auto", models).id());
     }
@@ -137,7 +136,6 @@ class IntlMainModelTest {
         assertEquals(V4, models.resolveMainModel());
         assertEquals(V4, AssignmentModels.forCard(null, models).id());
         assertEquals(KIMI, AssignmentModels.forCard("auto", models).id());
-        assertEquals(models.resolveDefaultModel(), models.resolveAnswerModel());
     }
 
     @Test
@@ -161,7 +159,6 @@ class IntlMainModelTest {
     void aDefaultStoredOnTheDesktopIsKept() {
         stored.put("ai.defaultModel", KIMI);
         assertEquals(KIMI, models.resolveMainModel());
-        assertEquals(KIMI, models.resolveAnswerModel());
         assertEquals(KIMI, pick(null).effectiveModelId());
         assertEquals(OPUS, auto(SmartModelRouter.Tier.BALANCED, false), "Auto does not follow the stored default");
         stored.put("ai.defaultModel", "qwen/qwen3.7-flash");
@@ -178,6 +175,35 @@ class IntlMainModelTest {
         assertEquals(OPUS, models.resolveMainModel(), "the marker names another model");
         stored.put(ChatModelFactory.KEY_DEFAULT_MODEL_CHOSEN, FLASH);
         assertEquals(FLASH, models.resolveMainModel());
+    }
+
+    @Test
+    @DisplayName("真实的服务器（没有地区结论）存着旧默认 Flash：显示和运行的都是 V4 Pro，管理员之后改选的才照用")
+    void aRealServerWithAnOldStoredDefaultShowsAndRunsTheSameModel() {
+        AiRegionPolicy server = AiRegionPolicy.withDefaults();
+        server.setLocalModeForTest(false);
+        region(server);
+        ReflectionTestUtils.setField(models, "localMode", false);
+        stored.put("ai.defaultModel", FLASH);
+        assertEquals(V4, models.resolveMainModel());
+        assertEquals(V4, pick(null).effectiveModelId());
+        stored.put(ChatModelFactory.KEY_DEFAULT_MODEL_CHOSEN, FLASH);
+        assertEquals(FLASH, models.resolveMainModel());
+        assertEquals(FLASH, pick(null).effectiveModelId());
+    }
+
+    @Test
+    @DisplayName("轮次中途地区变成不允许：给出旧默认，带图给能看图的；地区没变、开源模型、国内网关都不换")
+    void aRegionLostDuringATurnNamesTheOldDefault() {
+        assertNull(models.regionReplacement(OPUS, false));
+        for (String country : Arrays.asList("CN", "HK", "MO", null)) {
+            region(AiRegionFixtures.observed(country, "anthropic"));
+            assertEquals(V4, models.regionReplacement(OPUS, false), String.valueOf(country));
+            assertEquals(KIMI, models.regionReplacement(OPUS, true), "pictures need a model that reads them");
+            assertNull(models.regionReplacement(V4, false));
+        }
+        gateway = true;
+        assertNull(models.regionReplacement(OPUS, false));
     }
 
     @Test
