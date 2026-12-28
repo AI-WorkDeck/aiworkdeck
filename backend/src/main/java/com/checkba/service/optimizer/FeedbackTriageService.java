@@ -41,7 +41,7 @@ public class FeedbackTriageService {
     // 两个构造器（另一个是测试用的、可注入模型），Spring 必须被明确告知选哪个
     @org.springframework.beans.factory.annotation.Autowired
     public FeedbackTriageService(ChatModelFactory chatModelFactory) {
-        this(chatModelFactory::getChatModel);
+        this(chatModelFactory::getFeedbackTriageModel);
     }
 
     FeedbackTriageService(Function<String, ChatLanguageModel> modelSupplier) {

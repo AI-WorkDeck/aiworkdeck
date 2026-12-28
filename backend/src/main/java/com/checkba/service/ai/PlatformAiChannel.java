@@ -218,6 +218,11 @@ public class PlatformAiChannel {
         return !perUserApplies(userId) && !strictMultiTenant();
     }
 
+    /** 这次调用用的是该用户自己的平台密钥（官方云后端上的插件用户）。 */
+    public boolean usesUserKey(Long userId) {
+        return perUserApplies(userId);
+    }
+
     /** 多租户形态（本实例存在任一桥接绑定）下，机器级回落是禁止的。 */
     private boolean strictMultiTenant() {
         return !localMode && perUser.multiTenant();
@@ -227,15 +232,15 @@ public class PlatformAiChannel {
         if (perUserApplies(userId)) {
             return perUser.resolve(userId).orElseThrow(() -> new AccountException(
                     AccountException.Kind.CONFLICT,
-                    LangText.branded("本账号的「[[brand]] 云端」额度尚未就绪，断开账户后重新连接即可刷新额度",
-                            "This account's \"[[brand]] Cloud\" Credits are not ready yet; disconnect your account and connect it again to refresh them")));
+                    LangText.branded("本账号的「[[brand]] 云端」尚未就绪，断开账户后重新连接即可",
+                            "This account's \"[[brand]] Cloud\" is not ready yet; disconnect your account and connect it again")));
         }
         if (strictMultiTenant()) {
             // 多租户实例上回落机器级 key = 拿别人的额度花钱，宁可报错
             if (userId == null) {
                 throw new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.branded("本次 AI 调用未携带用户身份，「[[brand]] 云端」无法确定额度归属",
-                                "This AI call did not carry a user identity; \"[[brand]] Cloud\" cannot determine whose Credits to use"));
+                        LangText.branded("本次 AI 调用未携带用户身份，「[[brand]] 云端」无法确定由谁的余额支付",
+                                "This AI call did not carry a user identity; \"[[brand]] Cloud\" cannot determine whose balance to use"));
             }
             throw new AccountException(AccountException.Kind.CONFLICT,
                     LangText.branded("本账号尚未连接 [[brand]] 账户，暂不能使用「[[brand]] 云端」通道；连接 [[brand]] 账户后即可使用",
@@ -249,6 +254,7 @@ public class PlatformAiChannel {
         }
         Cached cached = current();
         if (cached == null) cached = fetch();
+        TurnGenerations.keyObtained(cached.openrouterKey, cached.owner);
         return new PlatformAiKeyService.Resolved(
                 cached.openrouterKey, fingerprint(cached.openrouterKey), cached.limitUsd,
                 cached.provider == null ? "openrouter" : cached.provider, cached.baseUrl, cached.defaultModel);

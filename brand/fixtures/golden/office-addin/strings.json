@@ -1,202 +1,262 @@
 {
  "ar-SA": {
   "advancedHint": "للنشر الخاص وخوادم الفرق: أدخل عنوان الخادم الخلفي المستضاف ذاتيًا الخاص بشركتك، أو تطبيق سطح المكتب على هذا الجهاز على http://127.0.0.1:5269، ثم اتصل باستخدام مفتاح API أو رمز جهاز ملصوق يدويًا.",
+  "consentNoticeBody": "يتصل الموقع الصيني بخدمة Alibaba Cloud Bailian عبر خوادم AI WorkDeck. إذا استخدمت نموذجًا قد يغادر محتواه البر الرئيسي للصين، فقد يُعالَج سؤالك ومحتوى الملفات اللازم خارج البر الرئيسي للصين لإنشاء الإجابة وللفوترة. توضح قائمة النماذج الشركة التي تتولى المعالجة ومكانها. يمكنك سحب موافقتك من الإعدادات؛ عندها تتوقف هذه النماذج وتستمر النماذج الأخرى في العمل.",
+  "consentNoticeBodyNeutral": "تستخدم ميزات الذكاء الاصطناعي خدمة النماذج التي أعدّها مشغّل AI WorkDeck. إذا استخدمت نموذجًا قد يغادر محتواه البر الرئيسي للصين، فقد يُعالَج سؤالك ومحتوى الملفات اللازم خارج البر الرئيسي للصين لإنشاء الإجابة وللفوترة. توضح قائمة النماذج الشركة التي تتولى المعالجة ومكانها. يمكنك سحب موافقتك من الإعدادات؛ عندها تتوقف هذه النماذج وتستمر النماذج الأخرى في العمل.",
   "crossDocCommandUntrackable": "لا يمكن تسجيل هذه العملية ({command}) كتغيير متتبَّع في Word/WPS Writer؛ وقد تم رفض تنفيذها عبر المستندات لأنها ستترك تعديلات غير متتبَّعة. يرجى مطالبة المستخدم بإكمال هذه الخطوة في لوحة AI WorkDeck الخاصة بالمستند الهدف نفسه.",
   "deviceTokenPlaceholder": "الصق رمز جهاز يبدأ بـ awdt_. يمكنك إنشاء واحد ضمن أمان الحساب في تطبيق AI WorkDeck لسطح المكتب.",
   "legalCopyright": "حقوق النشر 2026 شركة BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED والمساهمون في AI WorkDeck",
   "legalLicenseTrademark": "يُصدر هذا البرنامج بموجب رخصة جنو أفيرو العمومية (GNU Affero General Public License) الإصدار 3.0 أو أحدث، دون أي ضمان على الإطلاق. \"AI WorkDeck\" علامة تجارية لشركة BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. لا تستخدم هذا الاسم كاسم للمنتج عند إعادة توزيع نسخة معدّلة؛ راجع إشعار العلامة التجارية.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · المصدر · الترخيص · العلامة التجارية",
+  "ownAiSwitchInDesktop": "يُرجى تبديل الحساب من إعدادات AI WorkDeck على سطح المكتب.",
   "serverUrlPlaceholder": "مثال: https://ai.yourfirm.com أو http://127.0.0.1:5269",
-  "welcomeFootnote": "التثبيت مجاني. يستهلك استخدام الذكاء الاصطناعي Credits من حسابك في AI WorkDeck، وهو نفس حساب تطبيق سطح المكتب."
+  "welcomeFootnote": "التثبيت مجاني. تُخصم تكلفة استخدام الذكاء الاصطناعي من رصيد حسابك في AI WorkDeck، وهو نفس حساب تطبيق سطح المكتب."
  },
  "de-DE": {
   "advancedHint": "Für private Bereitstellungen und Teamserver: Geben Sie die selbst gehostete Backend-Adresse Ihrer Kanzlei oder die Desktop-App auf diesem Rechner unter http://127.0.0.1:5269 ein und verbinden Sie sich dann mit einem API-Schlüssel oder einem manuell eingefügten Geräte-Token.",
+  "consentNoticeBody": "Die China-Website ist über AI WorkDeck-Server mit Alibaba Cloud Bailian verbunden. Wenn Sie ein Modell verwenden, bei dem Inhalte Festlandchina verlassen können, werden Ihre Frage und die benötigten Dateiinhalte möglicherweise außerhalb Festlandchinas verarbeitet, um die Antwort zu erstellen und abzurechnen. Welches Unternehmen sie wo verarbeitet, steht in der Modellliste. Sie können die Einwilligung in den Einstellungen widerrufen; diese Modelle sind dann nicht mehr verfügbar, die anderen funktionieren weiter.",
+  "consentNoticeBodyNeutral": "Die KI-Funktionen nutzen den Modelldienst, den der Betreiber von AI WorkDeck eingerichtet hat. Wenn Sie ein Modell verwenden, bei dem Inhalte Festlandchina verlassen können, werden Ihre Frage und die benötigten Dateiinhalte möglicherweise außerhalb Festlandchinas verarbeitet, um die Antwort zu erstellen und abzurechnen. Welches Unternehmen sie wo verarbeitet, steht in der Modellliste. Sie können die Einwilligung in den Einstellungen widerrufen; diese Modelle sind dann nicht mehr verfügbar, die anderen funktionieren weiter.",
   "crossDocCommandUntrackable": "Diese Operation ({command}) kann in Word/WPS Writer nicht als nachverfolgte Änderung aufgezeichnet werden; eine dokumentübergreifende Ausführung würde nicht nachverfolgte Bearbeitungen hinterlassen und wurde abgelehnt. Bitte bitten Sie den Benutzer, diesen Schritt im eigenen AI WorkDeck-Bereich des Zieldokuments abzuschließen.",
   "deviceTokenPlaceholder": "Fügen Sie ein awdt_-Geräte-Token ein. Sie können eines unter Kontosicherheit in der AI WorkDeck Desktop-App generieren.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED und AI WorkDeck-Mitwirkende",
   "legalLicenseTrademark": "Dieses Programm wird unter der GNU Affero General Public License v3.0 oder später veröffentlicht, mit ABSOLUT KEINER GARANTIE. \"AI WorkDeck\" ist eine Marke der BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Verwenden Sie diesen Namen nicht als Produktnamen, wenn Sie eine modifizierte Version weitergeben; siehe den Markenhinweis.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Quellcode · Lizenz · Marke",
+  "ownAiSwitchInDesktop": "Wechseln Sie das Konto in den Einstellungen der AI WorkDeck-Desktop-App.",
   "remoteProjectNotice": "Dieses Projekt befindet sich auf einem entfernten Gerät. Es kann nur als Quelle oder Ziel für die geräteübergreifende Dateiübertragung verwendet werden; wählen Sie für AI-WorkDeck-Konversationen bitte ein Projekt auf diesem Server aus.",
   "serverUrlPlaceholder": "z. B. https://ai.yourfirm.com oder http://127.0.0.1:5269",
-  "welcomeFootnote": "Kostenlose Installation. Die KI-Nutzung entnimmt Credits Ihrem AI WorkDeck-Konto – demselben Konto wie die Desktop-App."
+  "welcomeFootnote": "Kostenlose Installation. Die KI-Nutzung wird vom Guthaben Ihres AI WorkDeck-Kontos abgebucht – demselben Konto wie die Desktop-App."
  },
  "el-GR": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "Ο ιστότοπος Κίνας συνδέεται στο Alibaba Cloud Bailian μέσω των διακομιστών του AI WorkDeck. Αν χρησιμοποιήσετε μοντέλο του οποίου το περιεχόμενο μπορεί να φύγει από την ηπειρωτική Κίνα, η ερώτησή σας και το απαραίτητο περιεχόμενο αρχείων ενδέχεται να υποβληθούν σε επεξεργασία εκτός της ηπειρωτικής Κίνας, για τη δημιουργία της απάντησης και τη χρέωση. Η λίστα μοντέλων δείχνει ποια εταιρεία τα επεξεργάζεται και πού. Μπορείτε να ανακαλέσετε τη συγκατάθεση στις Ρυθμίσεις· αυτά τα μοντέλα σταματούν και τα υπόλοιπα συνεχίζουν να λειτουργούν.",
+  "consentNoticeBodyNeutral": "Οι λειτουργίες AI χρησιμοποιούν την υπηρεσία μοντέλων που έχει ρυθμίσει ο διαχειριστής του AI WorkDeck. Αν χρησιμοποιήσετε μοντέλο του οποίου το περιεχόμενο μπορεί να φύγει από την ηπειρωτική Κίνα, η ερώτησή σας και το απαραίτητο περιεχόμενο αρχείων ενδέχεται να υποβληθούν σε επεξεργασία εκτός της ηπειρωτικής Κίνας, για τη δημιουργία της απάντησης και τη χρέωση. Η λίστα μοντέλων δείχνει ποια εταιρεία τα επεξεργάζεται και πού. Μπορείτε να ανακαλέσετε τη συγκατάθεση στις Ρυθμίσεις· αυτά τα μοντέλα σταματούν και τα υπόλοιπα συνεχίζουν να λειτουργούν.",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Πνευματικά δικαιώματα 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED και συνεισφέροντες του AI WorkDeck",
   "legalLicenseTrademark": "Αυτό το πρόγραμμα διατίθεται υπό την άδεια GNU Affero General Public License v3.0 ή νεότερη, ΧΩΡΙΣ ΚΑΜΙΑ ΑΠΟΛΥΤΩΣ ΕΓΓΥΗΣΗ. Το \"AI WorkDeck\" είναι εμπορικό σήμα της BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Μην χρησιμοποιείτε αυτό το όνομα ως όνομα προϊόντος κατά την αναδιανομή τροποποιημένης έκδοσης· δείτε τη σημείωση για το εμπορικό σήμα.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Πηγαίος κώδικας · Άδεια · Εμπορικό σήμα",
+  "ownAiSwitchInDesktop": "Αλλάξτε λογαριασμό στις Ρυθμίσεις της εφαρμογής υπολογιστή AI WorkDeck.",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Δωρεάν εγκατάσταση. Η χρήση του AI αντλεί Credits από τον λογαριασμό σας AI WorkDeck, τον ίδιο λογαριασμό με την επιτραπέζια εφαρμογή."
+  "welcomeFootnote": "Δωρεάν εγκατάσταση. Η χρήση του AI χρεώνεται στο υπόλοιπο του λογαριασμού σας AI WorkDeck, του ίδιου λογαριασμού με την επιτραπέζια εφαρμογή."
  },
  "en-US": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "The China site connects to Alibaba Cloud Bailian through AI WorkDeck servers. If you use a model that may leave mainland China, your question and the file content it needs may be processed outside mainland China to generate the answer and for billing. The model list shows which company processes it and where. You can withdraw consent in Settings; these models then stop, and the others keep working.",
+  "consentNoticeBodyNeutral": "AI features use the model service configured by the operator of AI WorkDeck. If you use a model that may leave mainland China, your question and the file content it needs may be processed outside mainland China to generate the answer and for billing. The model list shows which company processes it and where. You can withdraw consent in Settings; these models then stop, and the others keep working.",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors",
   "legalLicenseTrademark": "This program is released under the GNU Affero General Public License v3.0 or later, with ABSOLUTELY NO WARRANTY. \"AI WorkDeck\" is a trademark of BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Do not use that name as the product name when redistributing a modified version; see the trademark notice.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Source · License · Trademark",
+  "ownAiSwitchInDesktop": "Switch accounts in AI WorkDeck desktop Settings.",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app."
+  "welcomeFootnote": "Free to install. AI usage is charged to the balance of your AI WorkDeck account, the same account as the desktop app."
  },
  "es-ES": {
   "advancedHint": "Para despliegues privados y servidores de equipo: introduzca la dirección del backend autoalojado de su despacho, o la aplicación de escritorio en esta máquina en http://127.0.0.1:5269, y luego conéctese con una clave API o un token de dispositivo pegado manualmente.",
+  "consentNoticeBody": "El sitio de China se conecta a Alibaba Cloud Bailian a través de los servidores de AI WorkDeck. Si usas un modelo cuyo contenido puede salir de China continental, tu pregunta y el contenido de los archivos necesarios pueden tratarse fuera de China continental para generar la respuesta y para la facturación. La lista de modelos indica qué empresa los trata y dónde. Puedes retirar el consentimiento en Ajustes; esos modelos dejan de funcionar y los demás siguen disponibles.",
+  "consentNoticeBodyNeutral": "Las funciones de IA utilizan el servicio de modelos configurado por el operador de AI WorkDeck. Si usas un modelo cuyo contenido puede salir de China continental, tu pregunta y el contenido de los archivos necesarios pueden tratarse fuera de China continental para generar la respuesta y para la facturación. La lista de modelos indica qué empresa los trata y dónde. Puedes retirar el consentimiento en Ajustes; esos modelos dejan de funcionar y los demás siguen disponibles.",
   "crossDocCommandUntrackable": "Esta operación ({command}) no puede registrarse como cambio con seguimiento en Word/WPS Writer; una ejecución entre documentos dejaría ediciones sin seguimiento y ha sido rechazada. Solicite al usuario que complete este paso en el panel de AI WorkDeck del propio documento de destino.",
   "deviceTokenPlaceholder": "Pegue un token de dispositivo awdt_. Puede generar uno en Seguridad de la cuenta en la aplicación de escritorio de AI WorkDeck.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED y colaboradores de AI WorkDeck",
   "legalLicenseTrademark": "Este programa se distribuye bajo la GNU Affero General Public License v3.0 o posterior, SIN NINGUNA GARANTÍA. \"AI WorkDeck\" es una marca de BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. No utilice ese nombre como nombre del producto al redistribuir una versión modificada; consulte el aviso de marca.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Código fuente · Licencia · Marca",
+  "ownAiSwitchInDesktop": "Cambia de cuenta en los Ajustes de la aplicación de escritorio de AI WorkDeck.",
   "serverUrlPlaceholder": "p. ej. https://ai.yourfirm.com o http://127.0.0.1:5269",
-  "welcomeFootnote": "Instalación gratuita. El uso de la IA consume Credits de su cuenta de AI WorkDeck, la misma cuenta que la aplicación de escritorio."
+  "welcomeFootnote": "Instalación gratuita. El uso de la IA se descuenta del saldo de su cuenta de AI WorkDeck, la misma cuenta que la aplicación de escritorio."
  },
  "fr-FR": {
   "advancedHint": "Pour les déploiements privés et les serveurs d'équipe : saisissez l'adresse du backend auto-hébergé de votre cabinet, ou celle de l'application de bureau sur cette machine à l'adresse http://127.0.0.1:5269, puis connectez-vous avec une clé API ou un jeton d'appareil collé manuellement.",
+  "consentNoticeBody": "Le site Chine se connecte à Alibaba Cloud Bailian via les serveurs d’AI WorkDeck. Si vous utilisez un modèle dont le contenu peut quitter la Chine continentale, votre question et le contenu des fichiers nécessaires peuvent être traités hors de Chine continentale pour générer la réponse et pour la facturation. La liste des modèles indique quelle entreprise les traite et où. Vous pouvez retirer votre consentement dans les Paramètres ; ces modèles sont alors désactivés et les autres continuent de fonctionner.",
+  "consentNoticeBodyNeutral": "Les fonctions d’IA utilisent le service de modèles configuré par l’exploitant de AI WorkDeck. Si vous utilisez un modèle dont le contenu peut quitter la Chine continentale, votre question et le contenu des fichiers nécessaires peuvent être traités hors de Chine continentale pour générer la réponse et pour la facturation. La liste des modèles indique quelle entreprise les traite et où. Vous pouvez retirer votre consentement dans les Paramètres ; ces modèles sont alors désactivés et les autres continuent de fonctionner.",
   "crossDocCommandUntrackable": "Cette opération ({command}) ne peut pas être enregistrée comme modification suivie dans Word/WPS Writer ; une exécution inter-document laisserait des modifications non suivies et a été rejetée. Veuillez demander à l'utilisateur d'effectuer cette étape dans le volet AI WorkDeck du document cible lui-même.",
   "deviceTokenPlaceholder": "Collez un jeton d'appareil awdt_. Vous pouvez en générer un dans Sécurité du compte dans l'application de bureau AI WorkDeck.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED et contributeurs d'AI WorkDeck",
   "legalLicenseTrademark": "Ce programme est distribué sous la licence GNU Affero General Public License v3.0 ou ultérieure, SANS AUCUNE GARANTIE. « AI WorkDeck » est une marque de BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. N'utilisez pas ce nom comme nom de produit lors de la redistribution d'une version modifiée ; voir la mention de marque.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Code source · Licence · Marque",
+  "ownAiSwitchInDesktop": "Changez de compte dans les Paramètres de l’application de bureau AI WorkDeck.",
   "serverUrlPlaceholder": "ex. https://ai.yourfirm.com ou http://127.0.0.1:5269",
-  "welcomeFootnote": "Installation gratuite. L'utilisation de l'IA prélève des Credits sur votre compte AI WorkDeck, le même compte que l'application de bureau."
+  "welcomeFootnote": "Installation gratuite. L'utilisation de l'IA est débitée du solde de votre compte AI WorkDeck, le même compte que l'application de bureau."
  },
  "hi-IN": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "चीन साइट AI WorkDeck सर्वरों के माध्यम से Alibaba Cloud Bailian से जुड़ती है। यदि आप ऐसा मॉडल इस्तेमाल करते हैं जिसकी सामग्री मुख्यभूमि चीन से बाहर जा सकती है, तो उत्तर बनाने और बिलिंग के लिए आपका सवाल और ज़रूरी फ़ाइल सामग्री मुख्यभूमि चीन के बाहर संसाधित हो सकती है। कौन-सी कंपनी इसे कहाँ संसाधित करती है, यह मॉडल सूची में दिया है। आप सेटिंग्स में सहमति वापस ले सकते हैं; तब ये मॉडल बंद हो जाते हैं और बाकी चलते रहते हैं।",
+  "consentNoticeBodyNeutral": "AI सुविधाएँ AI WorkDeck के संचालक द्वारा कॉन्फ़िगर की गई मॉडल सेवा का उपयोग करती हैं। यदि आप ऐसा मॉडल इस्तेमाल करते हैं जिसकी सामग्री मुख्यभूमि चीन से बाहर जा सकती है, तो उत्तर बनाने और बिलिंग के लिए आपका सवाल और ज़रूरी फ़ाइल सामग्री मुख्यभूमि चीन के बाहर संसाधित हो सकती है। कौन-सी कंपनी इसे कहाँ संसाधित करती है, यह मॉडल सूची में दिया है। आप सेटिंग्स में सहमति वापस ले सकते हैं; तब ये मॉडल बंद हो जाते हैं और बाकी चलते रहते हैं।",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "कॉपीराइट 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED और AI WorkDeck योगदानकर्ता",
   "legalLicenseTrademark": "यह प्रोग्राम GNU Affero General Public License v3.0 या उसके बाद के संस्करण के अंतर्गत जारी किया गया है, बिना किसी प्रकार की वारंटी के। \"AI WorkDeck\" BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED का ट्रेडमार्क है। संशोधित संस्करण पुनर्वितरित करते समय उस नाम का उपयोग उत्पाद नाम के रूप में न करें; ट्रेडमार्क सूचना देखें।",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · सोर्स कोड · लाइसेंस · ट्रेडमार्क",
+  "ownAiSwitchInDesktop": "कृपया AI WorkDeck डेस्कटॉप की सेटिंग्स में जाकर खाता बदलें।",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "इंस्टॉल करना मुफ़्त है। AI उपयोग आपके AI WorkDeck खाते से Credits लेता है, वही खाता जो डेस्कटॉप ऐप का है।"
+  "welcomeFootnote": "इंस्टॉल करना मुफ़्त है। AI उपयोग का शुल्क आपके AI WorkDeck खाते के बैलेंस से कटता है, वही खाता जो डेस्कटॉप ऐप का है।"
  },
  "id-ID": {
   "advancedHint": "Untuk deployment privat dan server tim: masukkan alamat backend mandiri perusahaan Anda, atau aplikasi desktop di mesin ini di http://127.0.0.1:5269, lalu hubungkan dengan API key atau token perangkat yang ditempel secara manual.",
+  "consentNoticeBody": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server AI WorkDeck. Jika Anda memakai model yang kontennya dapat keluar dari Tiongkok daratan, pertanyaan Anda dan isi file yang diperlukan dapat diproses di luar Tiongkok daratan untuk membuat jawaban dan penagihan. Daftar model menunjukkan perusahaan mana yang memprosesnya dan di mana. Anda dapat menarik persetujuan di Pengaturan; model-model ini berhenti, sedangkan yang lain tetap berfungsi.",
+  "consentNoticeBodyNeutral": "Fitur AI menggunakan layanan model yang dikonfigurasi oleh operator AI WorkDeck. Jika Anda memakai model yang kontennya dapat keluar dari Tiongkok daratan, pertanyaan Anda dan isi file yang diperlukan dapat diproses di luar Tiongkok daratan untuk membuat jawaban dan penagihan. Daftar model menunjukkan perusahaan mana yang memprosesnya dan di mana. Anda dapat menarik persetujuan di Pengaturan; model-model ini berhenti, sedangkan yang lain tetap berfungsi.",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Hak cipta 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED dan kontributor AI WorkDeck",
   "legalLicenseTrademark": "Program ini dirilis di bawah GNU Affero General Public License v3.0 atau yang lebih baru, TANPA JAMINAN APA PUN. \"AI WorkDeck\" adalah merek dagang dari BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Jangan gunakan nama tersebut sebagai nama produk saat mendistribusikan ulang versi yang dimodifikasi; lihat pemberitahuan merek dagang.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Kode sumber · Lisensi · Merek dagang",
+  "ownAiSwitchInDesktop": "Silakan ganti akun di Pengaturan aplikasi desktop AI WorkDeck.",
   "serverUrlPlaceholder": "mis. https://ai.yourfirm.com atau http://127.0.0.1:5269",
-  "welcomeFootnote": "Gratis untuk dipasang. Penggunaan AI menggunakan Credits dari akun AI WorkDeck Anda, akun yang sama dengan aplikasi desktop."
+  "welcomeFootnote": "Gratis untuk dipasang. Penggunaan AI dipotong dari saldo akun AI WorkDeck Anda, akun yang sama dengan aplikasi desktop."
  },
  "it-IT": {
   "advancedHint": "Per distribuzioni private e server di team: inserisci l'indirizzo del backend self-hosted del tuo studio, o l'app desktop su questo computer all'indirizzo http://127.0.0.1:5269, poi connettiti con una chiave API o un token dispositivo incollato manualmente.",
+  "consentNoticeBody": "Il sito Cina si collega ad Alibaba Cloud Bailian tramite i server di AI WorkDeck. Se usi un modello i cui contenuti possono lasciare la Cina continentale, la tua domanda e il contenuto dei file necessari possono essere trattati fuori dalla Cina continentale per generare la risposta e per la fatturazione. L’elenco dei modelli indica quale azienda li tratta e dove. Puoi revocare il consenso nelle Impostazioni; questi modelli si disattivano e gli altri continuano a funzionare.",
+  "consentNoticeBodyNeutral": "Le funzioni di IA usano il servizio di modelli configurato dal gestore di AI WorkDeck. Se usi un modello i cui contenuti possono lasciare la Cina continentale, la tua domanda e il contenuto dei file necessari possono essere trattati fuori dalla Cina continentale per generare la risposta e per la fatturazione. L’elenco dei modelli indica quale azienda li tratta e dove. Puoi revocare il consenso nelle Impostazioni; questi modelli si disattivano e gli altri continuano a funzionare.",
   "crossDocCommandUntrackable": "Questa operazione ({command}) non può essere registrata come modifica con revisione in Word/WPS Writer; un'esecuzione tra documenti lascerebbe modifiche non tracciate ed è stata rifiutata. Chiedere all'utente di completare questo passaggio nel riquadro AI WorkDeck del documento di destinazione stesso.",
   "deviceTokenPlaceholder": "Incolla un token del dispositivo awdt_. Puoi generarne uno in Sicurezza dell'account nell'app desktop di AI WorkDeck.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED e contributori di AI WorkDeck",
   "legalLicenseTrademark": "Questo programma è rilasciato sotto la GNU Affero General Public License v3.0 o successiva, SENZA ALCUNA GARANZIA. \"AI WorkDeck\" è un marchio di BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Non utilizzare tale nome come nome del prodotto quando si ridistribuisce una versione modificata; vedere l'avviso sul marchio.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Codice sorgente · Licenza · Marchio",
+  "ownAiSwitchInDesktop": "Cambia account nelle Impostazioni dell’app desktop AI WorkDeck.",
   "serverUrlPlaceholder": "es. https://ai.yourfirm.com o http://127.0.0.1:5269",
-  "welcomeFootnote": "Installazione gratuita. L'uso dell'IA utilizza Credits dal tuo account AI WorkDeck, lo stesso account dell'app desktop."
+  "welcomeFootnote": "Installazione gratuita. L'uso dell'IA viene addebitato sul saldo del tuo account AI WorkDeck, lo stesso account dell'app desktop."
  },
  "ja-JP": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "中国サイトは AI WorkDeck のサーバー経由で Alibaba Cloud Bailian に接続します。中国本土外に送られる可能性のあるモデルを使うと、質問と必要なファイルの内容が、回答の生成と課金のために中国本土外で処理されることがあります。どの会社がどこで処理するかは、モデル一覧で確認できます。同意は設定で撤回できます。撤回するとこれらのモデルは使えなくなり、ほかのモデルは引き続き使えます。",
+  "consentNoticeBodyNeutral": "AI 機能は、AI WorkDeck の運営者が設定したモデルサービスを使用します。中国本土外に送られる可能性のあるモデルを使うと、質問と必要なファイルの内容が、回答の生成と課金のために中国本土外で処理されることがあります。どの会社がどこで処理するかは、モデル一覧で確認できます。同意は設定で撤回できます。撤回するとこれらのモデルは使えなくなり、ほかのモデルは引き続き使えます。",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED および AI WorkDeck コントリビューター",
   "legalLicenseTrademark": "本プログラムはGNU Affero General Public License v3.0以降の下でリリースされており、いかなる保証もありません。 「AI WorkDeck」はBEIJING GONG FU INFORMATION TECHNOLOGY LIMITEDの商標です。改変版を再配布する際は、その名前を製品名として使用しないでください。詳細は商標に関する注意をご覧ください。",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · ソースコード · ライセンス · 商標",
+  "ownAiSwitchInDesktop": "AI WorkDeck デスクトップ版の設定画面で切り替えてください。",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app."
+  "welcomeFootnote": "インストールは無料です。AI の利用料は AI WorkDeck アカウントの残高から差し引かれます。デスクトップアプリと同じアカウントです。"
  },
  "ko-KR": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "중국 사이트는 AI WorkDeck 서버를 통해 Alibaba Cloud Bailian에 연결됩니다. 중국 본토를 벗어날 수 있는 모델을 사용하면 질문과 필요한 파일 내용이 답변 생성과 과금을 위해 중국 본토 외에서 처리될 수 있습니다. 어느 회사가 어디에서 처리하는지는 모델 목록에서 확인할 수 있습니다. 설정에서 동의를 철회할 수 있으며, 철회하면 이 모델들은 중지되고 다른 모델은 계속 사용할 수 있습니다.",
+  "consentNoticeBodyNeutral": "AI 기능은 AI WorkDeck 운영자가 설정한 모델 서비스를 사용합니다. 중국 본토를 벗어날 수 있는 모델을 사용하면 질문과 필요한 파일 내용이 답변 생성과 과금을 위해 중국 본토 외에서 처리될 수 있습니다. 어느 회사가 어디에서 처리하는지는 모델 목록에서 확인할 수 있습니다. 설정에서 동의를 철회할 수 있으며, 철회하면 이 모델들은 중지되고 다른 모델은 계속 사용할 수 있습니다.",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED 및 AI WorkDeck 기여자",
   "legalLicenseTrademark": "이 프로그램은 GNU Affero General Public License v3.0 이상의 라이선스로 배포되며, 어떠한 보증도 제공하지 않습니다. \"AI WorkDeck\"은 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED의 상표입니다. 수정된 버전을 재배포할 때 이 이름을 제품명으로 사용하지 마세요. 상표 고지를 참조하세요.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · 소스 코드 · 라이선스 · 상표",
+  "ownAiSwitchInDesktop": "AI WorkDeck 데스크톱 앱의 설정에서 계정을 전환해 주세요.",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app."
+  "welcomeFootnote": "설치는 무료입니다. AI 사용 요금은 데스크톱 앱과 같은 계정인 AI WorkDeck 계정 잔액에서 차감됩니다."
  },
  "ms-MY": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck. Jika anda menggunakan model yang kandungannya mungkin keluar dari tanah besar China, soalan anda dan kandungan fail yang diperlukan mungkin diproses di luar tanah besar China untuk menjana jawapan dan pengebilan. Senarai model menunjukkan syarikat mana yang memprosesnya dan di mana. Anda boleh menarik balik persetujuan dalam Tetapan; model ini akan berhenti dan model lain terus berfungsi.",
+  "consentNoticeBodyNeutral": "Ciri AI menggunakan perkhidmatan model yang dikonfigurasikan oleh pengendali AI WorkDeck. Jika anda menggunakan model yang kandungannya mungkin keluar dari tanah besar China, soalan anda dan kandungan fail yang diperlukan mungkin diproses di luar tanah besar China untuk menjana jawapan dan pengebilan. Senarai model menunjukkan syarikat mana yang memprosesnya dan di mana. Anda boleh menarik balik persetujuan dalam Tetapan; model ini akan berhenti dan model lain terus berfungsi.",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Hak cipta 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED dan penyumbang AI WorkDeck",
   "legalLicenseTrademark": "Program ini dikeluarkan di bawah GNU Affero General Public License v3.0 atau lebih baharu, TANPA SEBARANG JAMINAN. \"AI WorkDeck\" ialah tanda dagang BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Jangan gunakan nama tersebut sebagai nama produk semasa mengedar semula versi yang diubah suai; lihat notis tanda dagang.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Kod sumber · Lesen · Tanda dagangan",
+  "ownAiSwitchInDesktop": "Sila tukar akaun dalam Tetapan aplikasi desktop AI WorkDeck.",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app."
+  "welcomeFootnote": "Percuma untuk dipasang. Penggunaan AI ditolak daripada baki akaun AI WorkDeck anda, akaun yang sama dengan aplikasi desktop."
  },
  "nl-NL": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "De China-site maakt via AI WorkDeck-servers verbinding met Alibaba Cloud Bailian. Als je een model gebruikt waarbij inhoud het Chinese vasteland kan verlaten, kunnen je vraag en de benodigde bestandsinhoud buiten het Chinese vasteland worden verwerkt om het antwoord te maken en voor de facturering. In de modellenlijst staat welk bedrijf dat doet en waar. Je kunt je toestemming intrekken in Instellingen; deze modellen stoppen dan en de andere blijven werken.",
+  "consentNoticeBodyNeutral": "De AI-functies gebruiken de modeldienst die de beheerder van AI WorkDeck heeft ingesteld. Als je een model gebruikt waarbij inhoud het Chinese vasteland kan verlaten, kunnen je vraag en de benodigde bestandsinhoud buiten het Chinese vasteland worden verwerkt om het antwoord te maken en voor de facturering. In de modellenlijst staat welk bedrijf dat doet en waar. Je kunt je toestemming intrekken in Instellingen; deze modellen stoppen dan en de andere blijven werken.",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED en AI WorkDeck-bijdragers",
   "legalLicenseTrademark": "Dit programma wordt uitgegeven onder de GNU Affero General Public License v3.0 of later, ZONDER ENIGE GARANTIE. \"AI WorkDeck\" is een merk van BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Gebruik die naam niet als productnaam bij het herdistribueren van een aangepaste versie; zie de merkbekendmaking.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Broncode · Licentie · Handelsmerk",
+  "ownAiSwitchInDesktop": "Wissel van account in de Instellingen van de AI WorkDeck-desktopapp.",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Gratis te installeren. AI-gebruik trekt Credits van uw AI WorkDeck-account, hetzelfde account als de desktopapp."
+  "welcomeFootnote": "Gratis te installeren. AI-gebruik wordt afgeschreven van het saldo van uw AI WorkDeck-account, hetzelfde account als de desktopapp."
  },
  "pt-BR": {
   "advancedHint": "Para implantações privadas e servidores de equipe: insira o endereço do backend auto-hospedado da sua empresa, ou o aplicativo desktop nesta máquina em http://127.0.0.1:5269, e conecte-se com uma chave de API ou um token de dispositivo colado manualmente.",
+  "consentNoticeBody": "O site da China se conecta ao Alibaba Cloud Bailian pelos servidores do AI WorkDeck. Se você usar um modelo cujo conteúdo pode sair da China continental, sua pergunta e o conteúdo dos arquivos necessários podem ser processados fora da China continental para gerar a resposta e para cobrança. A lista de modelos mostra qual empresa faz o processamento e onde. Você pode revogar o consentimento em Configurações; esses modelos param de funcionar e os demais continuam disponíveis.",
+  "consentNoticeBodyNeutral": "Os recursos de IA usam o serviço de modelos configurado pelo operador do AI WorkDeck. Se você usar um modelo cujo conteúdo pode sair da China continental, sua pergunta e o conteúdo dos arquivos necessários podem ser processados fora da China continental para gerar a resposta e para cobrança. A lista de modelos mostra qual empresa faz o processamento e onde. Você pode revogar o consentimento em Configurações; esses modelos param de funcionar e os demais continuam disponíveis.",
   "crossDocCommandUntrackable": "Esta operação ({command}) não pode ser registrada como alteração rastreada no Word/WPS Writer; a execução entre documentos deixaria edições não rastreadas e foi rejeitada. Peça ao usuário para concluir esta etapa no próprio painel do AI WorkDeck do documento de destino.",
   "deviceTokenPlaceholder": "Cole um token de dispositivo awdt_. Você pode gerar um em Segurança da Conta no aplicativo desktop do AI WorkDeck.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED e colaboradores do AI WorkDeck",
   "legalLicenseTrademark": "Este programa é distribuído sob a GNU Affero General Public License v3.0 ou posterior, SEM NENHUMA GARANTIA. \"AI WorkDeck\" é uma marca da BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Não use esse nome como nome do produto ao redistribuir uma versão modificada; consulte o aviso de marca.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Código-fonte · Licença · Marca",
+  "ownAiSwitchInDesktop": "Troque de conta nas Configurações do aplicativo desktop AI WorkDeck.",
   "serverUrlPlaceholder": "ex.: https://ai.yourfirm.com ou http://127.0.0.1:5269",
-  "welcomeFootnote": "Instalação gratuita. O uso da IA consome Credits da sua conta AI WorkDeck, a mesma conta do aplicativo de desktop."
+  "welcomeFootnote": "Instalação gratuita. O uso da IA é descontado do saldo da sua conta AI WorkDeck, a mesma conta do aplicativo de desktop."
  },
  "ru-RU": {
   "advancedHint": "Для частных развертываний и серверов команд: введите адрес самостоятельно размещённого бэкенда вашей фирмы или адрес десктопного приложения на этом компьютере http://127.0.0.1:5269, затем подключитесь с помощью API-ключа или вручную вставленного токена устройства.",
+  "consentNoticeBody": "Китайский сайт подключается к Alibaba Cloud Bailian через серверы AI WorkDeck. Если вы используете модель, при работе с которой данные могут покидать материковый Китай, ваш вопрос и нужное содержимое файлов могут обрабатываться за его пределами для подготовки ответа и тарификации. Какая компания и где их обрабатывает, указано в списке моделей. Согласие можно отозвать в настройках: эти модели отключатся, остальные продолжат работать.",
+  "consentNoticeBodyNeutral": "Функции ИИ используют сервис моделей, настроенный оператором AI WorkDeck. Если вы используете модель, при работе с которой данные могут покидать материковый Китай, ваш вопрос и нужное содержимое файлов могут обрабатываться за его пределами для подготовки ответа и тарификации. Какая компания и где их обрабатывает, указано в списке моделей. Согласие можно отозвать в настройках: эти модели отключатся, остальные продолжат работать.",
   "crossDocCommandUntrackable": "Эта операция ({command}) не может быть записана как отслеживаемое изменение в Word/WPS Writer; выполнение между документами привело бы к неотслеживаемым правкам и было отклонено. Попросите пользователя выполнить этот шаг в панели AI WorkDeck самого целевого документа.",
   "deviceTokenPlaceholder": "Вставьте токен устройства awdt_. Его можно создать в разделе «Безопасность аккаунта» в настольном приложении AI WorkDeck.",
   "legalCopyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED и участники AI WorkDeck",
   "legalLicenseTrademark": "Эта программа распространяется по лицензии GNU Affero General Public License v3.0 или более поздней, БЕЗ АБСОЛЮТНО НИКАКИХ ГАРАНТИЙ. «AI WorkDeck» является товарным знаком BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Не используйте это название как имя продукта при распространении изменённой версии; см. уведомление о товарном знаке.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Исходный код · Лицензия · Товарный знак",
+  "ownAiSwitchInDesktop": "Смените аккаунт в Настройках настольного приложения AI WorkDeck.",
   "serverUrlPlaceholder": "напр. https://ai.yourfirm.com или http://127.0.0.1:5269",
-  "welcomeFootnote": "Установка бесплатна. Использование AI списывает Credits с вашего аккаунта AI WorkDeck — того же, что и в десктопном приложении."
+  "welcomeFootnote": "Установка бесплатна. Использование AI оплачивается с баланса вашего аккаунта AI WorkDeck — того же, что и в десктопном приложении."
  },
  "th-TH": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "ไซต์จีนเชื่อมต่อกับ Alibaba Cloud Bailian ผ่านเซิร์ฟเวอร์ของ AI WorkDeck หากคุณใช้โมเดลที่อาจส่งเนื้อหาออกนอกจีนแผ่นดินใหญ่ คำถามและเนื้อหาไฟล์ที่จำเป็นอาจได้รับการประมวลผลนอกจีนแผ่นดินใหญ่เพื่อสร้างคำตอบและเรียกเก็บเงิน รายการโมเดลระบุว่าบริษัทใดเป็นผู้ประมวลผลและที่ใด คุณสามารถถอนความยินยอมได้ในการตั้งค่า โมเดลเหล่านี้จะหยุดทำงาน ส่วนโมเดลอื่นยังใช้ได้ตามปกติ",
+  "consentNoticeBodyNeutral": "ฟีเจอร์ AI ใช้บริการโมเดลที่ผู้ให้บริการ AI WorkDeck กำหนดค่าไว้ หากคุณใช้โมเดลที่อาจส่งเนื้อหาออกนอกจีนแผ่นดินใหญ่ คำถามและเนื้อหาไฟล์ที่จำเป็นอาจได้รับการประมวลผลนอกจีนแผ่นดินใหญ่เพื่อสร้างคำตอบและเรียกเก็บเงิน รายการโมเดลระบุว่าบริษัทใดเป็นผู้ประมวลผลและที่ใด คุณสามารถถอนความยินยอมได้ในการตั้งค่า โมเดลเหล่านี้จะหยุดทำงาน ส่วนโมเดลอื่นยังใช้ได้ตามปกติ",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "ลิขสิทธิ์ 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED และผู้มีส่วนร่วมพัฒนา AI WorkDeck",
   "legalLicenseTrademark": "โปรแกรมนี้เผยแพร่ภายใต้สัญญาอนุญาต GNU Affero General Public License v3.0 หรือใหม่กว่า โดยไม่มีการรับประกันใดๆ ทั้งสิ้น \"AI WorkDeck\" เป็นเครื่องหมายการค้าของ BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. ห้ามใช้ชื่อนี้เป็นชื่อผลิตภัณฑ์เมื่อแจกจ่ายเวอร์ชันที่แก้ไขแล้ว โปรดดูประกาศเครื่องหมายการค้า",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · ซอร์สโค้ด · สัญญาอนุญาต · เครื่องหมายการค้า",
+  "ownAiSwitchInDesktop": "โปรดเปลี่ยนบัญชีในการตั้งค่าของแอปเดสก์ท็อป AI WorkDeck",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app."
+  "welcomeFootnote": "ติดตั้งฟรี ค่าใช้งาน AI จะหักจากยอดเงินในบัญชี AI WorkDeck ของคุณ ซึ่งเป็นบัญชีเดียวกับแอปเดสก์ท็อป"
  },
  "tr-TR": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "Çin sitesi, AI WorkDeck sunucuları üzerinden Alibaba Cloud Bailian’a bağlanır. İçeriği Çin anakarası dışına çıkabilecek bir model kullanırsanız sorunuz ve gereken dosya içeriği, yanıtı oluşturmak ve faturalandırma için Çin anakarası dışında işlenebilir. Hangi şirketin nerede işlediğini model listesinde görebilirsiniz. Onayınızı Ayarlar’dan geri çekebilirsiniz; bu modeller durur, diğerleri çalışmaya devam eder.",
+  "consentNoticeBodyNeutral": "Yapay zekâ özellikleri, AI WorkDeck işletmecisinin yapılandırdığı model hizmetini kullanır. İçeriği Çin anakarası dışına çıkabilecek bir model kullanırsanız sorunuz ve gereken dosya içeriği, yanıtı oluşturmak ve faturalandırma için Çin anakarası dışında işlenebilir. Hangi şirketin nerede işlediğini model listesinde görebilirsiniz. Onayınızı Ayarlar’dan geri çekebilirsiniz; bu modeller durur, diğerleri çalışmaya devam eder.",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Telif Hakkı 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED ve AI WorkDeck katkıda bulunanları",
   "legalLicenseTrademark": "Bu program, HİÇBİR GARANTİ OLMAKSIZIN GNU Affero Genel Kamu Lisansı v3.0 veya sonraki bir sürümü kapsamında yayınlanmıştır. \"AI WorkDeck\", BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED şirketinin markasıdır. Değiştirilmiş bir sürümü dağıtırken bu adı ürün adı olarak kullanmayın; marka bildirimine bakın.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Kaynak kodu · Lisans · Ticari marka",
+  "ownAiSwitchInDesktop": "Hesabı AI WorkDeck masaüstü uygulamasının Ayarlar bölümünden değiştirin.",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Kurulum ücretsizdir. AI kullanımı, masaüstü uygulamasıyla aynı olan AI WorkDeck hesabınızdan Credits harcar."
+  "welcomeFootnote": "Kurulum ücretsizdir. AI kullanımı, masaüstü uygulamasıyla aynı olan AI WorkDeck hesabınızın bakiyesinden düşülür."
  },
  "vi-VN": {
   "advancedHint": "For private deployments and team servers: enter your firm's self-hosted backend address, or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key or a manually pasted device token.",
+  "consentNoticeBody": "Trang Trung Quốc kết nối với Alibaba Cloud Bailian qua máy chủ AI WorkDeck. Khi bạn dùng mô hình có thể đưa nội dung ra khỏi Trung Quốc đại lục, câu hỏi và nội dung tệp cần thiết có thể được xử lý bên ngoài Trung Quốc đại lục để tạo câu trả lời và tính phí. Danh sách mô hình cho biết công ty nào xử lý và ở đâu. Bạn có thể rút lại sự đồng ý trong Cài đặt; các mô hình này sẽ ngừng hoạt động, các mô hình khác vẫn dùng được.",
+  "consentNoticeBodyNeutral": "Các tính năng AI sử dụng dịch vụ mô hình do đơn vị vận hành AI WorkDeck cấu hình. Khi bạn dùng mô hình có thể đưa nội dung ra khỏi Trung Quốc đại lục, câu hỏi và nội dung tệp cần thiết có thể được xử lý bên ngoài Trung Quốc đại lục để tạo câu trả lời và tính phí. Danh sách mô hình cho biết công ty nào xử lý và ở đâu. Bạn có thể rút lại sự đồng ý trong Cài đặt; các mô hình này sẽ ngừng hoạt động, các mô hình khác vẫn dùng được.",
   "crossDocCommandUntrackable": "This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document's own AI WorkDeck pane.",
   "deviceTokenPlaceholder": "Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.",
   "legalCopyright": "Bản quyền 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED và các cộng tác viên của AI WorkDeck",
   "legalLicenseTrademark": "Chương trình này được phát hành theo Giấy phép GNU Affero General Public License v3.0 hoặc mới hơn, KHÔNG BẢO HÀNH HOÀN TOÀN. \"AI WorkDeck\" là nhãn hiệu của BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Không sử dụng tên này làm tên sản phẩm khi phân phối lại phiên bản đã sửa đổi; xem thông báo nhãn hiệu.",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · Mã nguồn · Giấy phép · Nhãn hiệu",
+  "ownAiSwitchInDesktop": "Vui lòng đổi tài khoản trong phần Cài đặt của ứng dụng AI WorkDeck trên máy tính.",
   "serverUrlPlaceholder": "e.g. https://ai.yourfirm.com or http://127.0.0.1:5269",
-  "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app."
+  "welcomeFootnote": "Cài đặt miễn phí. Phí sử dụng AI được trừ vào số dư tài khoản AI WorkDeck của bạn, cùng tài khoản với ứng dụng máy tính."
  },
  "zh-CN": {
   "advancedHint": "私有部署与团队服务器场景：可填律所自建后端地址，或同机桌面版的 http://127.0.0.1:5269，再用官网 API Key 或手工粘贴的设备令牌连接。",
+  "consentNoticeBody": "国内站通过 AI WorkDeck 服务器接入阿里云百炼。使用可能离开中国内地的模型时，你的提问和用到的文件内容可能在中国内地以外处理，用于生成回答和计费。由哪家公司、在哪里处理，见模型名单。你可以在设置中撤回同意，撤回后这些模型停用，其他模型照常使用。",
+  "consentNoticeBodyNeutral": "AI 功能使用 AI WorkDeck 运营方配置的模型服务。使用可能离开中国内地的模型时，你的提问和用到的文件内容可能在中国内地以外处理，用于生成回答和计费。由哪家公司、在哪里处理，见模型名单。你可以在设置中撤回同意，撤回后这些模型停用，其他模型照常使用。",
   "crossDocCommandUntrackable": "该操作（{command}）在 Word/WPS 文字里无法标记为修订，跨文档执行会留下没有痕迹的修改，已拒绝。请让用户在目标文档自己的 AI WorkDeck 窗格里完成这一步。",
   "deviceTokenPlaceholder": "粘贴 awdt_ 设备令牌。可在 AI WorkDeck 桌面版个人中心的“账号安全”中生成。",
   "legalCopyright": "版权所有 2026 北京公富信息技术有限公司及 AI WorkDeck 贡献者",
   "legalLicenseTrademark": "本软件依 GNU Affero General Public License v3.0 或更高版本发布，不提供任何担保。“AI WorkDeck”为北京公富信息技术有限公司的商标，再分发修改版时不得使用该名称作为产品名（详见商标说明）。",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · 源代码 · 许可证 · 商标说明",
+  "ownAiSwitchInDesktop": "请到 AI WorkDeck 桌面端的设置里更换",
   "serverUrlPlaceholder": "例如 https://ai.yourfirm.com 或 http://127.0.0.1:5269",
   "welcomeFootnote": "插件免费安装。AI 用量从你的 AI WorkDeck 账户余额中扣费，与桌面版是同一个账户。"
  },
  "zh-TW": {
   "advancedHint": "私有部署與團隊伺服器場景：可填律師事務所自建後端地址，或同機桌面版的 http://127.0.0.1:5269，再用官網 API Key 或手工貼上的裝置令牌連線。",
+  "consentNoticeBody": "國內站透過 AI WorkDeck 伺服器接入阿里雲百鍊。使用可能離開中國內地的模型時，你的提問和用到的檔案內容可能在中國內地以外處理，用於產生回答和計費。由哪家公司、在哪裡處理，見模型名單。你可以在設定中撤回同意，撤回後這些模型停用，其他模型照常使用。",
+  "consentNoticeBodyNeutral": "AI 功能使用 AI WorkDeck 營運方設定的模型服務。使用可能離開中國內地的模型時，你的提問和用到的檔案內容可能在中國內地以外處理，用於產生回答和計費。由哪家公司、在哪裡處理，見模型名單。你可以在設定中撤回同意，撤回後這些模型停用，其他模型照常使用。",
   "crossDocCommandUntrackable": "該操作（{command}）在 Word/WPS 文字裡無法標記為修訂，跨文件執行會留下沒有痕跡的修改，已拒絕。請讓使用者在目標文件自己的 AI WorkDeck 窗格里完成這一步。",
   "deviceTokenPlaceholder": "貼上 awdt_ 裝置令牌。可在 AI WorkDeck 桌面版個人中心的「帳號安全」中生成。",
   "legalCopyright": "版權所有 2026 北京公富信息技术有限公司及 AI WorkDeck 貢獻者",
   "legalLicenseTrademark": "本軟體依 GNU Affero General Public License v3.0 或更高版本發布，不提供任何擔保。「AI WorkDeck」為北京公富信息技术有限公司的商標，再散佈修改版時不得使用該名稱作為產品名（詳見商標宣告）。",
   "legalSummary": "AI WorkDeck · AGPL-3.0 · 原始碼 · 授權條款 · 商標宣告",
+  "ownAiSwitchInDesktop": "請到 AI WorkDeck 桌面端的設定裡更換",
   "serverUrlPlaceholder": "例如 https://ai.yourfirm.com 或 http://127.0.0.1:5269",
   "welcomeFootnote": "外掛免費安裝。AI 用量從你的 AI WorkDeck 帳戶餘額中扣費，與桌面版是同一個帳戶。"
  }

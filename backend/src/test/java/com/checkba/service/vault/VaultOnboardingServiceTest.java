@@ -3,8 +3,16 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.config.AiModelProperties.Provider;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.ModelPriceDisplayService;
+import com.checkba.service.ai.ModelPriceDisplayService.ChargedRate;
+import com.checkba.service.ai.PlatformAiUserScope;
+import com.checkba.service.ai.PlatformModelCatalog;
+import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.extraction.ExtractionCostService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -136,7 +144,7 @@ class VaultOnboardingServiceTest {
 
     @Test
     void scanCountsSupportedFilesAndListsTheRestWithReasons() throws Exception {
-        VaultOnboardingService.Scan scan = service().scan(source.toString());
+        VaultOnboardingService.Scan scan = service().scan(1L, source.toString());
         assertEquals(4, scan.files().size());
         assertEquals(Map.of("text", 4), scan.kinds());
         assertEquals(1, scan.skipped().size(), scan.skipped().toString());
@@ -147,18 +155,115 @@ class VaultOnboardingServiceTest {
         assertFalse(Files.exists(tmp.resolve("home/.aiworkdeck/vault-onboarding/job.json")));
     }
 
+    /** dev-board#2863: the user's own provider bills this, so no amount of ours is shown, whatever the desktop's stored channel is. */
+    @Test
+    void theEstimateOnTheUsersOwnAccountHasNoAmount() {
+        var models = mock(com.checkba.service.ai.ChatModelFactory.class);
+        when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(models.usesOwnAccount()).thenReturn(true);
+        assertEquals(new VaultOnboardingService.Estimate("USD", null, "own"),
+                VaultOnboardingService.estimate(models, null, null, 12, 90_000));
+    }
+
+    // ---- dev-board#2837: the estimate prices the model really sent, or says the cost is unknown
+
+    /** 10 files, 80,000 characters: 90,500 tokens in, 6,500 out. */
+    private static VaultOnboardingService.Estimate estimate(Provider provider, boolean china, String modelId,
+                                                            PlatformModelCatalog catalog, ChargedRate rate) {
+        ChatModelFactory models = mock(ChatModelFactory.class);
+        when(models.resolveProvider()).thenReturn(provider);
+        when(models.intlPlatform()).thenReturn(provider == Provider.AWD_CLOUD && !china);
+        when(models.auxModelIdInEffect()).thenReturn(modelId);
+        ModelPriceDisplayService display = mock(ModelPriceDisplayService.class);
+        when(display.currentRate()).thenReturn(rate);
+        ExtractionCostService costs = new ExtractionCostService(new TokenUsageService(null, models, null), null, null);
+        when(catalog.international()).thenReturn(!china);
+        costs.setCatalog(catalog);
+        costs.setPriceDisplay(display);
+        return VaultOnboardingService.estimate(models, display, costs, 10, 80_000);
+    }
+
+    private static final ChargedRate CHINA_RATE = new ChargedRate("CNY", 7.1, 1.2, "reported", "live", null);
+
+    private static PlatformModelCatalog chinaCatalogue() {
+        PlatformModelCatalog catalog = mock(PlatformModelCatalog.class);
+        when(catalog.current()).thenReturn(new PlatformModelCatalog.Catalog("bailian", "CNY", "qwen3.8-max", 1.2, List.of(
+                new PlatformModelCatalog.Model("qwen3.8-max", "Max", "Qwen", 1_000_000, 100, true, true, 12, 36, false, true))));
+        return catalog;
+    }
+
+    @Test
+    void chinaEstimatePricesTheModelReallySentInCnyWithoutTheExchangeRate() {
+        // (90,500 x 12 + 6,500 x 36) / 1e6 x 1.2 = 1.584 CNY
+        VaultOnboardingService.Estimate e = estimate(Provider.AWD_CLOUD, true, "qwen3.8-max", chinaCatalogue(), CHINA_RATE);
+        assertEquals("CNY", e.currency());
+        assertEquals("platform", e.channel());
+        assertEquals(1.584, e.amount(), 1e-6);
+    }
+
+    @Test
+    void chinaEstimateIsUnknownWhenTheCatalogueHasNoPriceOrCannotBeRead() {
+        String flash = "qwen/qwen3.7-flash";
+        assertNull(estimate(Provider.AWD_CLOUD, true, flash, chinaCatalogue(), CHINA_RATE).amount());
+        PlatformModelCatalog unreadable = mock(PlatformModelCatalog.class);
+        when(unreadable.current()).thenThrow(new IllegalStateException("unavailable"));
+        assertNull(estimate(Provider.AWD_CLOUD, true, flash, unreadable, CHINA_RATE).amount());
+    }
+
+    @Test
+    void unlistedModelIsUnknownOnTheOtherChannelsToo() {
+        PlatformModelCatalog none = mock(PlatformModelCatalog.class);
+        assertNull(estimate(Provider.OPENROUTER, false, "acme/unlisted", none, null).amount());
+        assertNull(estimate(Provider.AWD_CLOUD, false, "acme/unlisted", none,
+                new ChargedRate("USD", 1, 1.2, "reported", "live", null)).amount());
+    }
+
+    @Test
+    void internationalOwnKeyAndLocalEstimatesAreUnchanged() {
+        PlatformModelCatalog none = mock(PlatformModelCatalog.class);
+        ChargedRate usd = new ChargedRate("USD", 1, 1.2, "reported", "live", null);
+        // approved-host price 0.21 / 0.56, x margin
+        assertEquals(new VaultOnboardingService.Estimate("USD", 0.027174, "platform"),
+                rounded(estimate(Provider.AWD_CLOUD, false, "deepseek/deepseek-v4-flash", none, usd)));
+        // no approved host: list price 0.03 / 0.13, x margin; without a rate the plain list price
+        assertEquals(new VaultOnboardingService.Estimate("USD", 0.004272, "platform"),
+                rounded(estimate(Provider.AWD_CLOUD, false, "qwen/qwen3.7-flash", none, usd)));
+        assertEquals(new VaultOnboardingService.Estimate("USD", 0.00356, "platform"),
+                rounded(estimate(Provider.AWD_CLOUD, false, "qwen/qwen3.7-flash", none, null)));
+        assertEquals(new VaultOnboardingService.Estimate("USD", 0.00356, "byok"),
+                rounded(estimate(Provider.OPENROUTER, false, "qwen/qwen3.7-flash", none, null)));
+        assertEquals(new VaultOnboardingService.Estimate("USD", 0d, "local"),
+                estimate(Provider.OLLAMA, false, "llama3", none, null));
+    }
+
+    private static VaultOnboardingService.Estimate rounded(VaultOnboardingService.Estimate e) {
+        return new VaultOnboardingService.Estimate(e.currency(), Math.round(e.amount() * 1e9) / 1e9, e.channel());
+    }
+
+    @Test
+    void scanReadsThePriceAsTheUserWhoWillSend() throws Exception {
+        List<Long> payer = new ArrayList<>();
+        VaultOnboardingService s = new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, ai, (files, chars) -> {
+            payer.add(PlatformAiUserScope.current());
+            return new VaultOnboardingService.Estimate("CNY", null, "platform");
+        }, Runnable::run, 1);
+        assertNull(s.scan(72L, source.toString()).estimate().amount());
+        assertEquals(List.of(72L), payer);
+        assertNull(PlatformAiUserScope.current());
+    }
+
     @Test
     void scanRejectsTheVaultItselfAndAFolderInsideIt() throws Exception {
         VaultOnboardingService s = service();
-        VaultService.VaultException e = assertThrows(VaultService.VaultException.class, () -> s.scan(root().toString()));
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class, () -> s.scan(1L, root().toString()));
         assertEquals("source_is_vault", e.code());
         Files.createDirectories(root().resolve("sub"));
         assertEquals("source_is_vault", assertThrows(VaultService.VaultException.class,
-                () -> s.scan(root().resolve("sub").toString())).code());
+                () -> s.scan(1L, root().resolve("sub").toString())).code());
         assertEquals("forbidden_location", assertThrows(VaultService.VaultException.class,
-                () -> s.scan(tmp.resolve("home").toString())).code());
+                () -> s.scan(1L, tmp.resolve("home").toString())).code());
         assertEquals("not_directory", assertThrows(VaultService.VaultException.class,
-                () -> s.scan(source.resolve("借款合同.txt").toString())).code());
+                () -> s.scan(1L, source.resolve("借款合同.txt").toString())).code());
     }
 
     @Test

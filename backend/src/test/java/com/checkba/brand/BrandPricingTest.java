@@ -4,10 +4,7 @@
 package com.checkba.brand;
 
 import com.checkba.repository.AccountBindingRepository;
-import com.checkba.repository.ClipboardItemRepository;
-import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.UserRepository;
-import com.checkba.service.ClipboardService;
 import com.checkba.service.LicenseService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
@@ -19,7 +16,6 @@ import com.checkba.service.mobile.MobileBillingClient;
 import com.checkba.service.mobile.MobileBillingFailureException;
 import com.checkba.service.mobile.MobileBillingKind;
 import com.checkba.service.mobile.MobileBillingService;
-import com.checkba.service.quota.StageQuotaService;
 import com.checkba.service.site.SiteProfileService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -88,7 +84,6 @@ class BrandPricingTest {
             notSold(() -> service.createSubscriptionOrder("k"));
             notSold(() -> service.createRecharge(5000, "k"));
             notSold(() -> service.createPluginSubscriptionOrder("p", "x", 100, "k"));
-            notSold(() -> service.purchaseSku("feature:clipboard.unlimited"));
             assertEquals(1, sent.size(), "nothing may reach the website: " + sent);
 
             reply = "{" + PLAN + ",\"subscribed\":true}";
@@ -96,28 +91,21 @@ class BrandPricingTest {
         });
     }
 
+    /** What to buy and for how much is the answer of the website, for every brand; the build holds no price of its own. */
     @Test
-    void theOrderHasThePriceOfTheBrand() throws Exception {
-        AccountService own = account();
-        own.createSubscriptionOrder("k");
-        assertTrue(sent.get(1).contains("\"amount\":990,"), sent.toString());
-        BrandTestSupport.with("acme", () -> {
-            sent.clear();
-            account().createSubscriptionOrder("k");
-            assertTrue(sent.get(1).contains("\"amount\":1200,"), sent.toString());
-            assertTrue(sent.get(1).contains("pro_monthly_intro"), sent.toString());
-        });
+    void theOrderHasThePriceOfTheWebsite() throws Exception {
+        orderIsWhatTheWebsiteRecommends();
+        BrandTestSupport.with("acme", this::orderIsWhatTheWebsiteRecommends);
     }
 
-    @Test
-    void withoutAnIntroPriceTheFirstOrderIsTheNormalPlan() throws Exception {
-        BrandTestSupport.withChange("acme", brand -> { }, folder -> Files.writeString(folder.resolve("pricing.json"),
-                Files.readString(folder.resolve("pricing.json")).replaceFirst("\"intro\": 1200,", "")), () -> {
-            account().createSubscriptionOrder("k");
-            assertEquals(2, sent.size());
-            assertTrue(sent.get(1).contains("\"amount\":8800,"), sent.toString());
-            assertTrue(sent.get(1).contains("\"skuId\":\"pro_monthly\""), sent.toString());
-        });
+    private void orderIsWhatTheWebsiteRecommends() {
+        sent.clear();
+        reply = "{\"success\":true,\"outTradeNo\":\"T1\",\"subscription\":{\"introOffer\":"
+                + "{\"recommendedSkuId\":\"sku_of_the_site\",\"recommendedAmountCents\":4321}}}";
+        account().createSubscriptionOrder("k");
+        String body = sent.get(sent.size() - 1);
+        assertTrue(body.contains("\"amount\":4321,"), sent.toString());
+        assertTrue(body.contains("\"skuId\":\"sku_of_the_site\""), sent.toString());
     }
 
     @Test
@@ -212,8 +200,6 @@ class BrandPricingTest {
             assertFalse(free.isEnabled(FeatureCatalog.PLAN_PRO));
             assertEquals(List.of(FeatureCatalog.CLIPBOARD_UNLIMITED, FeatureCatalog.STAGE_UNLIMITED), names(free, "features"));
             assertEquals(List.of(FeatureCatalog.APP_UNLOCKED), names(free, "catalog"));
-            assertEquals(false, stage(free).usage(1L).get("limited"));
-            assertFalse(clipboard(free).list(1L, null, 200).limited());
         });
         // each of the two counts by itself, on each site
         BrandTestSupport.with("acme", () -> {
@@ -230,8 +216,6 @@ class BrandPricingTest {
             EntitlementService own = entitlements(site);
             assertEquals(List.of(), names(own, "features"));
             assertEquals(List.copyOf(FeatureCatalog.all()), names(own, "catalog"));
-            assertEquals(true, stage(own).usage(1L).get("limited"));
-            assertTrue(clipboard(own).list(1L, null, 200).limited());
         }
     }
 
@@ -303,14 +287,5 @@ class BrandPricingTest {
     @SuppressWarnings("unchecked")
     private static List<Object> names(EntitlementService service, String list) {
         return ((List<Map<String, Object>>) service.snapshot().get(list)).stream().map(item -> item.get("feature")).toList();
-    }
-
-    private static StageQuotaService stage(EntitlementService entitlements) {
-        return new StageQuotaService(mock(ProjectFileRepository.class), entitlements, true);
-    }
-
-    private static ClipboardService clipboard(EntitlementService entitlements) {
-        return new ClipboardService(mock(ClipboardItemRepository.class),
-                mock(com.checkba.storage.StorageServiceFactory.class), entitlements, true);
     }
 }

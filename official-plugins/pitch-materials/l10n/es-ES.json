@@ -102,7 +102,7 @@
   "panel.tender.extract": "Extraer requisitos",
   "panel.tender.match": "Contrastar con la biblioteca",
   "panel.tender.export": "Exportar a Excel",
-  "panel.tender.hint": "Paso 1: la IA lee el pliego sección por sección y enumera los requisitos de solvencia y los criterios de valoración, cada uno con su texto de origen. Paso 2: cada punto se contrasta con la biblioteca de referencias y equipo. Puede cambiar cualquier conclusión; los puntos editados nunca se sobrescriben con una nueva comprobación. Se carga a sus Créditos.",
+  "panel.tender.hint": "Paso 1: la IA lee el pliego sección por sección y enumera los requisitos de solvencia y los criterios de valoración, cada uno con su texto de origen. Paso 2: cada punto se contrasta con la biblioteca de referencias y equipo. Puede cambiar cualquier conclusión; los puntos editados nunca se sobrescriben con una nueva comprobación. Se descuenta del saldo de su cuenta.",
   "panel.tender.extracted": "Se extrajeron {n} requisitos. Revíselos y haga clic en «Contrastar con la biblioteca».",
   "panel.tender.truncated": "El pliego es extenso y solo se leyó la primera parte; añada manualmente los requisitos restantes.",
   "panel.tender.confirmReplace": "Volver a extraer sustituye la matriz actual, incluidas las conclusiones que haya editado. ¿Continuar?",

@@ -3,7 +3,7 @@
 
 export default {
   "historicalDiscussion": "Geçmiş tartışmalar",
-  "cloudClient": "Paylaşılan asistan yanıtlarını okuyabilirsiniz. Proje içi üyeler platform AI kredilerini kullanarak yanıt talep eder.",
+  "cloudClient": "Paylaşılan asistan yanıtlarını okuyabilirsiniz. Proje içi üyeler platform AI'ını kullanarak (kullanıma göre ücretlendirilir) yanıt talep eder.",
   "assistantShared": "Bulut asistan grubu · Grup üyelerine görünür",
   "assistantPrivate": "Bulut asistan sohbeti · Yalnızca siz görebilirsiniz",
   "chatType": "Görüşme türü",
@@ -68,9 +68,9 @@ export default {
   "replyFailed": "Asistan bu yanıtı henüz tamamlamadı.",
   "retryReply": "Asistan yanıtını tekrar dene",
   "message": "Bu mesaj",
-  "cloudGroup": "Bulutta yanıt vermek için platform AI kredilerini ve bu sohbette paylaşılan materyalleri kullanır.",
-  "cloudPrivate": "Bulutta yanıt vermek için platform AI kredilerini ve okuyabildiğiniz proje materyallerini kullanır.",
-  "cloudScope": "Bulutta yanıt vermek için platform AI kredilerini ve bu kapsamda paylaşılan bilgileri kullanır.",
+  "cloudGroup": "Bulutta yanıt vermek için platform AI'ını (kullanıma göre ücretlendirilir) ve bu sohbette paylaşılan materyalleri kullanır.",
+  "cloudPrivate": "Bulutta yanıt vermek için platform AI'ını (kullanıma göre ücretlendirilir) ve okuyabildiğiniz proje materyallerini kullanır.",
+  "cloudScope": "Bulutta yanıt vermek için platform AI'ını (kullanıma göre ücretlendirilir) ve bu kapsamda paylaşılan bilgileri kullanır.",
   "contextDetails": "Bağlam ve model",
   "contextPrivate": "Proje ayrıntıları, dosya kataloğu ve okunabilir materyallerin bir kısmı sorunuzla birlikte gönderilir. Yerel olarak seçilen model kullanılmaz.",
   "contextShared": "Sohbet mesajları ve herkese açık paylaşılan ekler kullanılabilir. Yerel olarak seçilen model kullanılmaz.",

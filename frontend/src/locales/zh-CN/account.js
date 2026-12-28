@@ -4,13 +4,6 @@
 // 新建/打开项目页（newproject/index.vue）。三个页面共用一个命名空间，跨页面完全同字
 // 的文案（如「标准用户」「返回项目列表」）只留一个键。
 export default {
-  // ---- 试用计量 v0.1.1（账户菜单里的试用余额行；权威在账户站，本地只展示） ----
-  trialNotStarted: '试用未开始 · 剩余 {days} 天 / {calls} 次',
-  trialActive: '试用中 · 剩余 {days} 天 · 剩余 {calls} 次 AI 调用',
-  trialExhaustedCalls: '试用 AI 调用次数已用完',
-  trialExpiredDays: '试用已到期',
-  trialStale: '（离线，余额待同步）',
-  trialTerms: '以协议为准',
   // ---- 三页共用 ----
   standardUserRole: '标准用户',
   backToProjectList: '返回项目列表',
@@ -320,7 +313,7 @@ export default {
 
   // ---- newproject/index.vue ----
   newOrOpenProjectTitle: '新建或打开项目',
-  newProjectSubtitle: '项目就是您电脑上的一个文件夹：文件保存在原位，随时可在访达（Finder）中查看和管理。',
+  newProjectSubtitle: '项目就是您电脑上的一个文件夹：文件保存在原位，随时可在电脑上直接查看和管理。',
   openFolderTitle: '打开文件夹…',
   openFolderDesc: '把电脑上已有的文件夹作为项目打开，里面的文件自动进入文件树',
   createFolderTitle: '新建项目文件夹…',
@@ -380,7 +373,6 @@ export default {
     // 设置页「账户与余额」：粘 Key 退成高级入口
     pasteKeyAdvanced: '高级：粘贴账户 Key',
     pasteKeyCollapse: '收起',
-    pasteKeyConsentRequired: '连接前请先勾选上面两项同意',
     // 手机端同步（设置页「账户与余额」）
     mobileSyncTitle: '手机端同步',
     mobileSyncDesc: '手机 App 拍的现场照片、录音会自动回到这台电脑的对应项目里。',

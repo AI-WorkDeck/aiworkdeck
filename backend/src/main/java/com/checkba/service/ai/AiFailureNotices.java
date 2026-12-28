@@ -54,6 +54,23 @@ public final class AiFailureNotices {
      * @param kind 可为 null（拿不到分类的路径）
      */
     static String keyFor(LlmErrorClassifier.Kind kind, Throwable err) {
+        com.checkba.service.ai.own.OwnAiException own = LlmErrorClassifier.findOwnAi(err);
+        if (own != null) {
+            return switch (own.reason()) {
+                case RATE_LIMITED -> "rateLimited";
+                case BUSY -> "serverError";
+                case UNREACHABLE -> "networkUnreachable";
+                case CONTEXT -> "contextOverflow";
+                case MODEL_UNAVAILABLE -> "modelUnavailable";
+                // The texts for a bad key, an empty balance and a blocked region tell people to use the official AI, and
+                // the quota key means "the official balance ran out" to assignments and the phone. None is true here.
+                case NO_KEY, INVALID_KEY, NO_ACCESS, REGION, NO_BALANCE, NOT_READY, REFUSED, OTHER -> "unknown";
+            };
+        }
+        // 没配模型（dev-board#2611）先认：重试不会好，不能落到「操作没有完成，请重试」
+        for (Throwable t = err; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof ChatModelFactory.ModelNotConfiguredException) return MODEL_NOT_CONFIGURED;
+        }
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);
         String raw = err == null || err.getMessage() == null ? "" : err.getMessage();
         return switch (k) {
@@ -127,6 +144,9 @@ public final class AiFailureNotices {
         return c.length() < 400 && OLD.stream().anyMatch(c::startsWith);
     }
 
+    /** 这台服务器没有配置任何模型（dev-board#2611）。 */
+    public static final String MODEL_NOT_CONFIGURED = "modelNotConfigured";
+
     /** 额度类提示的键：用户的余额 / 配额用完，或余额不够这一次请求（dev-board#2509 的交办据此暂停）。 */
     public static final String QUOTA_EXHAUSTED = "quotaExhausted";
     public static final String BALANCE_TOO_LOW = "balanceTooLowForRequest";
@@ -137,7 +157,7 @@ public final class AiFailureNotices {
 
     /**
      * 落库的一句提示（displayContent 去掉标记后）是不是额度类：与文案表任一语种的原文逐字相同才算。
-     * 平台通道的「AI 额度已用完…」由编排器另写，不在表里，靠 {@link AgentOrchestrator#takeAssignmentFailureKey} 认。
+     * 平台通道的「账户余额已用完…」由编排器另写，不在表里，靠 {@link AgentOrchestrator#takeAssignmentFailureKey} 认。
      */
     public static boolean isQuotaNotice(String notice) {
         if (notice == null || notice.isBlank()) return false;

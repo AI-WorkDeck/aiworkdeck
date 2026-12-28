@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Dùng thử chưa bắt đầu · {days} ngày / {calls} lượt AI",
-  "trialActive": "Dùng thử · còn {days} ngày · còn {calls} lượt AI",
-  "trialExhaustedCalls": "Đã dùng hết lượt AI dùng thử",
-  "trialExpiredDays": "Dùng thử đã kết thúc",
-  "trialStale": "(ngoại tuyến, số dư đang chờ đồng bộ)",
-  "trialTerms": "Theo thỏa thuận",
   "standardUserRole": "Người dùng tiêu chuẩn",
   "backToProjectList": "Quay lại Dự án",
   "confirmBtn": "Xác nhận",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "Đăng ký thành công",
   "registerFailedToast": "Đăng ký thất bại",
   "newOrOpenProjectTitle": "Tạo hoặc Mở Dự án",
-  "newProjectSubtitle": "Dự án chỉ là một thư mục trên máy tính của bạn: các tệp vẫn ở nguyên vị trí và luôn hiển thị trong Finder.",
+  "newProjectSubtitle": "Dự án chỉ là một thư mục trên máy tính của bạn: các tệp vẫn ở nguyên vị trí và bạn luôn xem được chúng ở đó.",
   "openFolderTitle": "Mở Thư mục…",
   "openFolderDesc": "Mở một thư mục hiện có trên máy tính của bạn làm dự án — các tệp trong đó sẽ tự động được thêm vào cây thư mục",
   "createFolderTitle": "Thư mục Dự án Mới…",
@@ -330,7 +324,6 @@ export default {
     "notSignedIn": "Chưa đăng nhập",
     "pasteKeyAdvanced": "Nâng cao: dán khóa tài khoản",
     "pasteKeyCollapse": "Ẩn",
-    "pasteKeyConsentRequired": "Xác nhận cả hai thỏa thuận ở trên trước khi kết nối",
     "mobileSyncTitle": "Đồng bộ di động",
     "mobileSyncDesc": "Ảnh và bản ghi âm tạo trong ứng dụng di động sẽ được đưa vào dự án tương ứng trên máy tính này.",
     "mobileSyncNeedsLogin": "Chưa đăng nhập: đồng bộ di động đang tắt. Tính năng sẽ bật khi bạn đăng nhập bằng cùng tài khoản [[brand]].",

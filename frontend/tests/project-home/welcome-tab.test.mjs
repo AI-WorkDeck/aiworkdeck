@@ -321,6 +321,8 @@ function welcomeHarness({ desktop = true, health = 'starting' } = {}) {
     setGlobalOverlay: () => {},
     buildRecentProjects: (list) => list,
     loadTelemetryNoticeDismissed: () => true,
+    FirstTasks: {},
+    firstTasksOver: () => true,
     modelsSignedOut: () => false,
     ACCOUNT_CHANGED_EVENT: 'account-changed',
     createLocalServiceRetry: (o) => createLocalServiceRetry({

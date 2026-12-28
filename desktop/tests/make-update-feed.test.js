@@ -11,6 +11,8 @@ const os = require('node:os')
 const path = require('node:path')
 const zlib = require('node:zlib')
 
+const { writeFrontend } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
+
 const DESKTOP = path.join(__dirname, '..')
 const VERSION = '0.98.0-acme.2'
 
@@ -92,7 +94,7 @@ async function workshop(t, { features = {} } = {}) {
     const parts = fs.mkdtempSync(path.join(root, 'parts-'))
     for (const d of ['h5', 'zetaoffice']) fs.mkdirSync(path.join(parts, d), { recursive: true })
     fs.writeFileSync(path.join(parts, 'app.jar'), appJar)
-    fs.writeFileSync(path.join(parts, 'h5/index.html'), 'new page')
+    writeFrontend(path.join(parts, 'h5'))
     fs.writeFileSync(path.join(parts, 'zetaoffice/editor.html'), 'editor')
     execFileSync('tar', ['-czf', path.join(dir, 'update-parts.tar.gz'), '-C', parts, 'app.jar', 'h5', 'zetaoffice'])
     const { buildRecord } = await import('../scripts/build-record.mjs')

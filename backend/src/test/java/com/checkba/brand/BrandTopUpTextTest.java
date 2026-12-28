@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BrandTopUpTextTest {
 
     private static final List<String> KEYS = List.of("creditsUsedUp", "balanceTooLowForRequest", "quotaExhausted", "turnStopped",
-            "assignmentNotRun", "transferTooLow", "overdueBody");
+            "assignmentNotRun", "overdueBody");
     private static final Pattern TOP_UP = Pattern.compile("充值|儲值|チャージ|충전|(?i:top[ -]?up|recharge|recarg|ricaric|aufladen|пополн|nạp thêm|isi ulang)");
 
     private final List<Supplier<String>> texts = List.of(
@@ -44,7 +44,7 @@ class BrandTopUpTextTest {
     @Test
     void theTextFollowsTheRuleForOrders() throws Exception {
         List<String> ours = texts.stream().map(Supplier::get).toList();
-        assertEquals("账户 Credits 余额不足，充值后重试。", ours.get(0));
+        assertEquals("账户余额不足，充值后重试。", ours.get(0));
         BrandTestSupport.with("onesite", () -> texts.forEach(text -> {
             assertFalse(TOP_UP.matcher(text.get()).find(), text.get());
             assertTrue(Pattern.compile("运营方|operator").matcher(text.get()).find(), text.get());
@@ -68,7 +68,6 @@ class BrandTopUpTextTest {
             assertEquals(languages, TopUp.allLanguages(key).keySet(), key);
             TopUp.allLanguages(key).forEach((language, text) -> {
                 assertFalse(TOP_UP.matcher(text).find(), language + " " + text);
-                assertEquals(key.equals("transferTooLow"), text.contains("{required}"), language + " " + key);
                 assertEquals(key.equals("overdueBody"), text.contains("{deadline}"), language + " " + key);
             });
         }
@@ -90,6 +89,8 @@ class BrandTopUpTextTest {
         List<String> found = new ArrayList<>();
         try (var files = Files.walk(Path.of("src/main/java"))) {
             for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                // The account of the user's own AI provider: topping up there has nothing to do with what a brand sells
+                if (file.endsWith("OwnAiException.java")) continue;
                 List<String> lines = Files.readAllLines(file);
                 for (int i = 0; i < lines.size(); i++) {
                     String line = lines.get(i).strip();

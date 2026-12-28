@@ -102,7 +102,7 @@
   "panel.tender.extract": "Extraire les exigences",
   "panel.tender.match": "Comparer à la bibliothèque",
   "panel.tender.export": "Exporter vers Excel",
-  "panel.tender.hint": "Étape 1 : l'IA lit l'appel d'offres section par section et dresse la liste des conditions de participation et des critères de notation, chacun avec son texte source. Étape 2 : chaque point est comparé à la bibliothèque de références et d'équipe. Vous pouvez modifier chaque conclusion ; les points modifiés ne sont jamais écrasés par une nouvelle comparaison. Facturé sur vos Crédits.",
+  "panel.tender.hint": "Étape 1 : l'IA lit l'appel d'offres section par section et dresse la liste des conditions de participation et des critères de notation, chacun avec son texte source. Étape 2 : chaque point est comparé à la bibliothèque de références et d'équipe. Vous pouvez modifier chaque conclusion ; les points modifiés ne sont jamais écrasés par une nouvelle comparaison. Débité du solde de votre compte.",
   "panel.tender.extracted": "{n} exigences extraites. Vérifiez-les, puis cliquez sur « Comparer à la bibliothèque ».",
   "panel.tender.truncated": "L'appel d'offres est long et seule sa première partie a été lue ; ajoutez manuellement les exigences restantes.",
   "panel.tender.confirmReplace": "Une nouvelle extraction remplace la matrice actuelle, y compris les conclusions que vous avez modifiées. Continuer ?",

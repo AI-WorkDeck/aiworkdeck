@@ -26,7 +26,7 @@ import { i18n } from '@/i18n/index.js'
 import { vAwdModal } from '@/utils/modalEscape.js'
 import { getAccountStatus, getCloudAccountGeneration } from '@/services/api.js'
 import { isDesktopHost } from '@/services/host.js'
-import { planPrices } from '@/utils/offers.js'
+import { sellsPlan } from '@/utils/offers.js'
 import { activeSite, loadSiteLinks, topUpClosed } from '@/utils/siteLinks.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -104,8 +104,7 @@ const gate = createAccountGate({
  * 账户连接变了之后的广播（登录弹层成功 / 退出登录共用）：
  * - awd:account-changed：本模块的缓存与各处账户态（设置页、团队、会议面板、C 卡的 rail 入口）；
  * - awd:market-changed(-from-sidebar)：广场付费项的按钮形态随账户变（同 AdminPane.notifyMarketAccountChanged）；
- * - 权益按新账户同步一次，完了发 awd:entitlements-changed，被额度挡着的面板重拉列表
- *   （契约见 licensing-billing.md「SKU 解锁的前端刷新契约」）。
+ * - 权益按新账户同步一次，完了发 awd:entitlements-changed，正开着的付费插件面板据此重查订阅状态。
  */
 export function broadcastAccountChanged(payload) {
   if (typeof payload?.connected === 'boolean') sessionExpired = payload.authExpired === true
@@ -241,7 +240,7 @@ export async function requireSubscription({ auto = false } = {}) {
   const ok = await requireAccount({ reason: 'account', auto })
   if (!ok) return false
   await loadSiteLinks() // signing in may have changed the site
-  if (activeSite() && !planPrices(activeSite())) return false
+  if (activeSite() && !sellsPlan(activeSite())) return false
   if (subscribePending) return subscribePending
   if (typeof document === 'undefined' || !document.body) return false
   const el = document.createElement('div')

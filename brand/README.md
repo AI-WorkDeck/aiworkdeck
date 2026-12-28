@@ -159,7 +159,8 @@ AI use costs your users is then only a setting of your own server. To sell somet
 - One entry per site. `cn` counts in fen, `intl` in US cents: `9900` is ¥99.00 or $99.00, `1050` is ¥10.50 or $10.50.
 - Every block is optional and counts by itself: `pro` (the plan, 30 days), `topUp`, `unlocks` (one-time purchases) and
   `marketplace`. What is absent is not sold on that site. An empty block is an error.
-- `unlocks` lifts the free limits of the clipboard and the file stage. When you sell no unlock, that limit does not apply.
+- `unlocks` are one-time purchases for the clipboard and the file stage, sold on the website. The app no longer limits either
+  of them (since 0.100.0), so a new brand leaves this block out. Our own brand must keep both prices.
   Limits that protect your server (storage, file size, how long files are kept) are settings of the server and stay.
 - `intro` is the price for each of the first three months. `credits` is the AI use included, in the same unit.
 - `pro` and `topUp.amounts` apply to the website and the desktop app, for `cn` also to the Android app, which pays with

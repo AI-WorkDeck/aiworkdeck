@@ -102,7 +102,7 @@
   "panel.tender.extract": "擷取要求",
   "panel.tender.match": "逐條對照",
   "panel.tender.export": "匯出 Excel",
-  "panel.tender.hint": "第一步由 AI 逐段讀取招標檔案，列出資格要求和評分項，每條附原文出處；第二步對照業績與團隊庫判斷是否符合。結論可逐條修改，修改過的不會被重新對照覆蓋。會依使用者 Credits 計費。",
+  "panel.tender.hint": "第一步由 AI 逐段讀取招標檔案，列出資格要求和評分項，每條附原文出處；第二步對照業績與團隊庫判斷是否符合。結論可逐條修改，修改過的不會被重新對照覆蓋。費用從帳戶餘額扣除。",
   "panel.tender.extracted": "已擷取 {n} 條要求，請核對後點「逐條對照」。",
   "panel.tender.truncated": "招標檔案過長，只讀取了前面部分，請人工補充後續要求。",
   "panel.tender.confirmReplace": "重新擷取會取代目前的對照表（包括你修改過的結論）。要繼續嗎？",

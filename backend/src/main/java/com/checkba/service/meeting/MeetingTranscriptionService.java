@@ -193,6 +193,10 @@ public class MeetingTranscriptionService {
         return refreshLocks.computeIfAbsent(meetingId, id -> new ReentrantLock());
     }
 
+    /** 扣费提示里的币种跟着当前站点；测试直接构造时没有它，按人民币显示。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.site.SiteProfileService sites;
+
     @org.springframework.beans.factory.annotation.Autowired
     public MeetingTranscriptionService(
             MeetingRecordingRepository meetingRepository,
@@ -1049,7 +1053,7 @@ public class MeetingTranscriptionService {
                     textOrNull(res, "meetingAssistance"));
         } catch (Exception e) {
             MeetingRecording failed = failFromResults(meeting, e);
-            failed.setError(failed.getError() + " " + gatewayChargeNotice(res));
+            failed.setError(failed.getError() + " " + gatewayChargeNotice(res, sites == null ? "¥" : sites.profile().currencySymbol()));
             return meetingRepository.save(failed);
         }
     }
@@ -1063,7 +1067,7 @@ public class MeetingTranscriptionService {
      * 没有「已结算 / 已退还」标记可区分这两种 0，所以 0 与缺字段一律让用户以账户用量记录为准。
      * 重试走正常提交路径（非「待确认」），会新建任务，所以一并写明可能再次计费。
      */
-    static String gatewayChargeNotice(JsonNode res) {
+    static String gatewayChargeNotice(JsonNode res, String currencySymbol) {
         JsonNode charged = res == null ? null : res.path("billing").path("chargedCents");
         if (charged == null || !charged.isNumber() || charged.asLong() <= 0) {
             return LangText.of("本次扣费以「系统管理 - 账户与用量」中的记录为准；"
@@ -1071,10 +1075,10 @@ public class MeetingTranscriptionService {
                     "Check System settings - Account & Usage for whether this task was charged; "
                             + "retrying resubmits the transcription and may be charged again.");
         }
-        String credits = java.math.BigDecimal.valueOf(charged.asLong(), 2).toPlainString();
-        return LangText.of("平台已按本次任务结算 " + credits + " Credits，不会自动退还；"
+        String amount = currencySymbol + java.math.BigDecimal.valueOf(charged.asLong(), 2).toPlainString();
+        return LangText.of("平台已按本次任务结算 " + amount + "，不会自动退还；"
                         + "重试会重新提交转写，可能再次计费。如需核对请通过反馈联系我们。",
-                "The platform has already charged " + credits + " Credits for this task; it is not refunded "
+                "The platform has already charged " + amount + " for this task; it is not refunded "
                         + "automatically. Retrying resubmits the transcription and may be charged again. "
                         + "Contact us via Feedback if you need this checked.");
     }
@@ -1091,8 +1095,8 @@ public class MeetingTranscriptionService {
                 || charged == null || !charged.isNumber() || charged.asLong() != 0) {
             return "";
         }
-        return LangText.of("（预扣的 Credits 已由平台退还，本次未扣费。）",
-                " (The Credits held for this task have been returned; nothing was charged.)");
+        return LangText.of("（预扣的金额已由平台退还，本次未扣费。）",
+                " (The amount held for this task has been returned; nothing was charged.)");
     }
 
     /** 解析 + 落库，云端两档共用。 */

@@ -1,8 +1,4 @@
 {
- "backend/src/main/java/com/checkba/controller/AdminConfigController.java": {
-  "507ab0c2344b": "\"AI WorkDeck Cloud\" sends the content you give the AI to a model provider outside mainland China for processing. ",
-  "b12bc389ab1c": "「AI WorkDeck 云端」会把你送入 AI 的内容发往境外的模型服务商处理。"
- },
  "backend/src/main/java/com/checkba/controller/DdClientConnectionController.java": {
   "5bf33f509cb8": "请先打开 AI WorkDeck",
   "aebf5d6a3550": "Please open AI WorkDeck first"
@@ -74,13 +70,18 @@
   "f7ba4f23f0d3": "Could not connect to the AI WorkDeck server, please check your network and retry"
  },
  "backend/src/main/java/com/checkba/service/ai/ChatModelFactory.java": {
-  "a89eafcddb00": "本次沟通助手未绑定可用的用户平台额度，请连接AI WorkDeck账户后重试",
-  "b2e5160d391d": "No usable platform credits are linked to this assistant session. Connect your AI WorkDeck account and try again.",
-  "f63edfb2e512": "到设置页填入 OpenRouter API Key，或把供应商切换为「AI WorkDeck 云端」"
+  "49c90fbf9076": "本次沟通助手未连接可用的平台账户，请连接 AI WorkDeck 账户后重试",
+  "d858dc7fff7c": "No usable platform account is linked to this assistant session. Connect your AI WorkDeck account and try again."
  },
  "backend/src/main/java/com/checkba/service/ai/ContextAssemblerService.java": {
   "bb75281472fd": "with ref_open; then ask the user to open the AI WorkDeck task pane in that document, and stop and wait.\\n\\n",
   "c8b32b75adfb": "然后请用户在那个文档里打开 AI WorkDeck 窗格，停下来等用户。\\n\\n"
+ },
+ "backend/src/main/java/com/checkba/service/ai/CrossBorderConsentService.java": {
+  "28f69c2c6849": "Close and reopen the AI WorkDeck add-in in Word, Excel or PowerPoint, then send again to see the option.",
+  "2f0302b61a86": "此功能在云端使用 AI，需要你同意后才能继续。可在 AI WorkDeck 桌面端「设置 → 隐私与数据」中同意。",
+  "8b8ea51cda67": "This feature uses AI in the cloud and needs your consent. You can agree in the AI WorkDeck desktop app under Settings → Privacy & Data.",
+  "a3dbf86d44a5": "送入 AI 的内容可能涉及境外处理，需要你单独同意后才能使用平台 AI。关闭并重新打开 Word、Excel 或 PowerPoint 里的 AI WorkDeck 插件，再发送一次，即可看到同意选项。"
  },
  "backend/src/main/java/com/checkba/service/ai/EditStateLedger.java": {
   "fafb5fe48a82": "AI WorkDeck"
@@ -93,14 +94,14 @@
   "ae15a77689d0": "缺少可用于这段文字的中文字体，未修改 PDF。请修复或重新安装 AI WorkDeck 以恢复内置字体；自定义字体可配置 external.pdf-edit.cjk-font-path（TrueType TTF/TTC）。"
  },
  "backend/src/main/java/com/checkba/service/ai/PlatformAiChannel.java": {
-  "057df16646e4": "This AI call did not carry a user identity; \"AI WorkDeck Cloud\" cannot determine whose Credits to use",
-  "16c5b4fb3edd": "本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定额度归属",
+  "285890d2837a": "本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定由谁的余额支付",
+  "4085a55b43fb": "This AI call did not carry a user identity; \"AI WorkDeck Cloud\" cannot determine whose balance to use",
   "4f50a2b1944c": "\"AI WorkDeck Cloud\" needs an AI WorkDeck account. Use Sign in at the top right.",
+  "567a6a1c69ef": "This account's \"AI WorkDeck Cloud\" is not ready yet; disconnect your account and connect it again",
   "61eb72c6cafd": "本账号尚未连接 AI WorkDeck 账户，暂不能使用「AI WorkDeck 云端」通道；连接 AI WorkDeck 账户后即可使用",
   "69691feb9170": "This account isn't connected to an AI WorkDeck account yet, so \"AI WorkDeck Cloud\" is unavailable; connect your AI WorkDeck account to use it",
-  "6a619398dcb8": "本账号的「AI WorkDeck 云端」额度尚未就绪，断开账户后重新连接即可刷新额度",
+  "7189f737caac": "本账号的「AI WorkDeck 云端」尚未就绪，断开账户后重新连接即可",
   "9683dd294358": "「AI WorkDeck 云端」需要连接账户，点右上角的账户按钮即可连接",
-  "bba4f0e1d891": "This account's \"AI WorkDeck Cloud\" Credits are not ready yet; disconnect your account and connect it again to refresh them",
   "fdd54e5ba974": "「AI WorkDeck 雲端」需要連接帳戶，點右上角的帳戶按鈕即可連接"
  },
  "backend/src/main/java/com/checkba/service/ai/PlatformAiKeyService.java": {
@@ -182,7 +183,8 @@
   "b23a8453691e": "此邀请码用于 AI WorkDeck 账户；你可以在这里的项目沟通里与律师交流。"
  },
  "backend/src/main/java/com/checkba/service/market/MarketPurchaseGate.java": {
-  "836224158f66": "，连接 AI WorkDeck 账户后才能安装"
+  "836224158f66": "，连接 AI WorkDeck 账户后才能安装",
+  "b4f303b13724": ". Connect your AI WorkDeck account to install it."
  },
  "backend/src/main/java/com/checkba/service/mcpserver/LocalMcpServerTools.java": {
   "061c30b72c48": "Queued for review; the file was not changed. The user reviews it in AI WorkDeck.",

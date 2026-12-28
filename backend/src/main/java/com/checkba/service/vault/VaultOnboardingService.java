@@ -7,10 +7,12 @@ import com.checkba.util.LogSafe;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AllowedModels;
+import com.checkba.service.ai.IntlPlatformPrices;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.ModelPriceDisplayService;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.extraction.ExtractionCostService;
 import com.checkba.config.AiModelProperties;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -24,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,7 +95,8 @@ public class VaultOnboardingService {
         Estimate estimate(int files, long chars);
     }
 
-    public record Estimate(String currency, double amount, String channel) {}
+    /** {@code amount} 为 null = 单价未知（界面说「暂时无法估算」）；本地模型是 0。 */
+    public record Estimate(String currency, Double amount, String channel) {}
 
     public record SourceFile(String path, String name, String kind, long size) {}
 
@@ -163,7 +167,7 @@ public class VaultOnboardingService {
 
     @Autowired
     public VaultOnboardingService(VaultService vault, VaultDocumentConverter converter, ChatModelFactory models,
-                                  TokenUsageService usage,
+                                  TokenUsageService usage, ExtractionCostService costs,
                                   ObjectProvider<ModelPriceDisplayService> priceDisplay,
                                   ObjectProvider<com.checkba.service.account.AccountService> account) {
         this.savedBy = () -> {
@@ -176,10 +180,10 @@ public class VaultOnboardingService {
             @Override
             public String complete(Long userId, String system, String user) {
                 return PlatformAiUserScope.call(userId, () -> {
-                    var response = models.getAuxChatModel(Duration.ofSeconds(120))
-                            .generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
+                    var model = models.getAuxChatModel(Duration.ofSeconds(120));
+                    var response = model.generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
                     if (response.tokenUsage() != null) {
-                        usage.recordUsage(null, userId, models.auxModelIdInEffect(), response.tokenUsage(), "vault-onboarding");
+                        usage.recordUsage(null, userId, models.modelIdOf(model), response.tokenUsage(), "vault-onboarding");
                     }
                     return response.content() == null ? "" : String.valueOf(response.content().text());
                 });
@@ -190,7 +194,7 @@ public class VaultOnboardingService {
                 models.ensurePaidAccess(userId);
             }
         };
-        this.pricing = (files, chars) -> estimate(models, priceDisplay.getIfAvailable(), files, chars);
+        this.pricing = (files, chars) -> estimate(models, priceDisplay.getIfAvailable(), costs, files, chars);
         this.ownExecutor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "vault-onboarding");
             t.setDaemon(true);
@@ -219,16 +223,31 @@ public class VaultOnboardingService {
 
     // ---------------------------------------------------------------- 估算与浏览
 
-    /** 估算 AI 费用：每份读入 ≤ MAX_AI_CHARS 字（按 1 字 ≈ 1 token 取上限）+ 指令开销，再加一次归类。 */
+    /**
+     * 估算 AI 费用：每份读入 ≤ MAX_AI_CHARS 字（按 1 字 ≈ 1 token 取上限）+ 指令开销，再加一次归类。
+     * 按真正发出去的模型计价；国内平台用 {@link ExtractionCostService} 的目录价，模型或单价未知时金额为 null，
+     * 不拿别的模型的价顶替（dev-board#2837）。
+     */
     static Estimate estimate(ChatModelFactory models, ModelPriceDisplayService priceDisplay,
-                             int files, long chars) {
+                             ExtractionCostService costs, int files, long chars) {
         AiModelProperties.Provider provider = models.resolveProvider();
-        if (provider == AiModelProperties.Provider.OLLAMA) return new Estimate("USD", 0, "local");
-        AllowedModels model = AllowedModels.fromId(models.auxModelIdInEffect());
-        if (model == null) model = AllowedModels.QWEN_3_7_FLASH;
-        AllowedModels.PriceTier tier = model.priceTierFor(0);
+        if (provider == AiModelProperties.Provider.OLLAMA) return new Estimate("USD", 0d, "local");
+        // dev-board#2863: the user's own provider bills this work; we do not know its price, so no amount is shown
+        if (models.usesOwnAccount()) return new Estimate("USD", null, "own");
+        String modelId = models.auxModelIdInEffect();
         double inTokens = chars + files * 1050.0;
         double outTokens = files * 650.0;
+        if (costs.domesticPlatform()) {
+            ExtractionCostService.Rate rate = costs.rate();
+            BigDecimal cents = costs.estimateCents(modelId, (long) inTokens, (long) outTokens, 0, rate);
+            return new Estimate(rate.currency(), cents == null ? null : cents.doubleValue() / 100, "platform");
+        }
+        AllowedModels model = AllowedModels.fromId(modelId);
+        if (model == null) {
+            return new Estimate("USD", null, provider == AiModelProperties.Provider.AWD_CLOUD ? "platform" : "byok");
+        }
+        AllowedModels.PriceTier platform = models.intlPlatform() ? IntlPlatformPrices.tier(model.getModelId(), 0) : null;
+        AllowedModels.PriceTier tier = platform != null ? platform : model.priceTierFor(0);
         double usd = (inTokens * tier.inputPricePerM() + outTokens * tier.outputPricePerM()) / 1_000_000d;
         if (provider == AiModelProperties.Provider.AWD_CLOUD) {
             ModelPriceDisplayService.ChargedRate rate = priceDisplay == null ? null : priceDisplay.currentRate();
@@ -238,7 +257,7 @@ public class VaultOnboardingService {
         return new Estimate("USD", usd, "byok");
     }
 
-    public Scan scan(String source) throws IOException {
+    public Scan scan(Long userId, String source) throws IOException {
         Path dir = checkSource(source);
         List<SourceFile> files = new ArrayList<>();
         List<Skip> skipped = new ArrayList<>();
@@ -253,8 +272,9 @@ public class VaultOnboardingService {
             kinds.merge(f.kind(), 1, Integer::sum);
             chars += "text".equals(f.kind()) ? Math.min(MAX_AI_CHARS, f.size() / 2 + 1) : MAX_AI_CHARS;
         }
+        long totalChars = chars;
         return new Scan(dir.toString(), dir.getFileName().toString(), files, kinds, skipped,
-                pricing.estimate(files.size(), chars));
+                PlatformAiUserScope.call(userId, () -> pricing.estimate(files.size(), totalChars)));
     }
 
     private record Found(String rel, String kind, long size, String reason) {}

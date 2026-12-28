@@ -15,7 +15,7 @@
   "view.account.name": "Tencent Meeting",
   "view.meetings.name": "Tencent Meeting",
   "panel.autoSync": "Synchroniser automatiquement vers ce projet à la fin des réunions",
-  "panel.autoSyncHint": "En l'activant, vous autorisez le plugin, tant qu'[[brand]] est en cours d'exécution (même panneau fermé), à exécuter le CLI tmeet local toutes les 5 minutes pour vérifier les réunions terminées au cours des dernières 24 heures. Les nouvelles réunions avec enregistrement ou compte rendu sont archivées dans le dossier « Tencent Meeting » du projet, et l'IA rédige le compte rendu et les actions (consomme des crédits IA) ; les actions du compte rendu intelligent sont aussi ajoutées comme tâches du projet. Rien n'est installé ; si tmeet est absent ou non autorisé, la vérification est ignorée.",
+  "panel.autoSyncHint": "En l'activant, vous autorisez le plugin, tant qu'[[brand]] est en cours d'exécution (même panneau fermé), à exécuter le CLI tmeet local toutes les 5 minutes pour vérifier les réunions terminées au cours des dernières 24 heures. Les nouvelles réunions avec enregistrement ou compte rendu sont archivées dans le dossier « Tencent Meeting » du projet, et l'IA rédige le compte rendu et les actions (débité du solde de votre compte) ; les actions du compte rendu intelligent sont aussi ajoutées comme tâches du projet. Rien n'est installé ; si tmeet est absent ou non autorisé, la vérification est ignorée.",
   "panel.autoWaiting": "Synchronisation automatique activée. Vérification imminente.",
   "panel.autoRunning": "Synchronisation automatique en cours…",
   "panel.autoOk": "Synchronisation automatique : vérifiée à {time}, {count} nouvelles réunions archivées.",

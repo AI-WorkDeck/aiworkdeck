@@ -68,6 +68,31 @@ class ProjectContext:
         }
 
 
+_JSON_DECODER = json.JSONDecoder()
+
+
+def parse_first_json(text: str) -> Union[Dict, List]:
+    """
+    [checkba] 取模型回复里第一份完整的 JSON 数组或对象（dev-board#2879）。
+
+    允许前面有说明文字或 ```json 代码块围栏、后面有多余的括号、围栏或说明文字。
+    以下情况抛 json.JSONDecodeError，交给调用方原有的重试：
+    - 找不到 [ 或 {，或第一份没有写完整（被截断、少了收尾括号），不拿半份当成功；
+    - 第一份后面还有 [、{、" 或逗号（例如 [{页1},{页2}],{页3}] 或 ["页1","页2"],"页3"]，
+      多出的 ] 落在中间，只取第一份会悄悄丢页；又如说明文字里的 [3] 被当成第一份，
+      真正的结果在后面）。
+    """
+    text = text or ''
+    starts = [i for i in (text.find('['), text.find('{')) if i >= 0]
+    if not starts:
+        raise json.JSONDecodeError("No JSON array or object found", text, 0)
+    value, end = _JSON_DECODER.raw_decode(text, min(starts))
+    for i in range(end, len(text)):
+        if text[i] in '[{",':
+            raise json.JSONDecodeError("Unexpected JSON content after the first JSON value", text, i)
+    return value
+
+
 class AIService:
     """Service for AI model interactions using pluggable providers"""
     
@@ -205,13 +230,10 @@ class AIService:
         actual_budget = self._get_text_thinking_budget()
         response_text = self.text_provider.generate_text(prompt, thinking_budget=actual_budget)
         
-        # 清理响应文本：移除markdown代码块标记和多余空白
-        cleaned_text = response_text.strip().strip("```json").strip("```").strip()
-        
         try:
-            return json.loads(cleaned_text)
+            return parse_first_json(response_text)
         except json.JSONDecodeError as e:
-            logger.warning(f"JSON解析失败，将重新生成。原始文本: {cleaned_text[:200]}... 错误: {str(e)}")
+            logger.warning(f"JSON解析失败，将重新生成。原始文本: {(response_text or '')[:200]}... 错误: {str(e)}")
             raise
     
     @retry(
@@ -252,13 +274,10 @@ class AIService:
         else:
             raise ValueError("text_provider 不支持图片输入")
         
-        # 清理响应文本：移除markdown代码块标记和多余空白
-        cleaned_text = response_text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-        
         try:
-            return json.loads(cleaned_text)
+            return parse_first_json(response_text)
         except json.JSONDecodeError as e:
-            logger.warning(f"JSON解析失败（带图片），将重新生成。原始文本: {cleaned_text[:200]}... 错误: {str(e)}")
+            logger.warning(f"JSON解析失败（带图片），将重新生成。原始文本: {(response_text or '')[:200]}... 错误: {str(e)}")
             raise
     
     @staticmethod
@@ -447,7 +466,8 @@ class AIService:
     
     def generate_image(self, prompt: str, ref_image_path: Optional[str] = None, 
                       aspect_ratio: str = "16:9", resolution: str = "2K",
-                      additional_ref_images: Optional[List[Union[str, Image.Image]]] = None) -> Optional[Image.Image]:
+                      additional_ref_images: Optional[List[Union[str, Image.Image]]] = None,
+                      reference_required: bool = False) -> Optional[Image.Image]:
         """
         Generate image using configured image provider
         Based on gemini_genai.py gen_image()
@@ -527,13 +547,17 @@ class AIService:
             
             # 使用 image_provider 生成图片
             # 根据 enable_image_reasoning 配置控制图像生成的思考模式
+            # [checkba] edits pass reference_required: the OpenAI provider then never drops the slide picture
+            extra = {'reference_required': True} if reference_required and getattr(
+                self.image_provider, 'supports_reference_fallback', False) else {}
             return self.image_provider.generate_image(
                 prompt=prompt,
                 ref_images=ref_images if ref_images else None,
                 aspect_ratio=aspect_ratio,
                 resolution=resolution,
                 enable_thinking=self.enable_image_reasoning,
-                thinking_budget=self._get_image_thinking_budget()
+                thinking_budget=self._get_image_thinking_budget(),
+                **extra
             )
             
         except Exception as e:
@@ -565,7 +589,8 @@ class AIService:
             edit_instruction=prompt,
             original_description=original_description
         )
-        return self.generate_image(edit_instruction, current_image_path, aspect_ratio, resolution, additional_ref_images)
+        return self.generate_image(edit_instruction, current_image_path, aspect_ratio, resolution, additional_ref_images,
+                                   reference_required=True)
     
     def parse_description_to_outline(self, project_context: ProjectContext, language='zh') -> List[Dict]:
         """

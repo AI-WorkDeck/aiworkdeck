@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Arbeitspapiere importieren",
   "draftReport": "Due-Diligence-Bericht entwerfen",
   "draftHint": "Entwürfe sind nur für Anwälte sichtbar. Veröffentlichte Anforderungen sind gesperrt; kopieren Sie die Checkliste, um sie zu überarbeiten.",
-  "aiReviewEnabled": "KI-Prüfungen aktivieren (nutzt das KI-Guthaben des veröffentlichenden Anwalts, mit Zustimmung des Mandanten)",
+  "aiReviewEnabled": "KI-Prüfungen aktivieren (zulasten des Kontos des veröffentlichenden Anwalts, mit Zustimmung des Mandanten)",
   "searchItems": "Elemente oder Anforderungen durchsuchen",
   "untitledItem": "Unbenanntes Element",
   "noMatchingItems": "Keine Elemente entsprechen diesen Filtern.",

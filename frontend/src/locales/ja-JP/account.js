@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "トライアル未開始 · {days}日 / {calls}回のAIターン",
-  "trialActive": "トライアル中 · 残り{days}日 · 残りAIターン{calls}回",
-  "trialExhaustedCalls": "トライアルのAIターンを使い切りました",
-  "trialExpiredDays": "トライアル終了",
-  "trialStale": "(オフライン、残高は同期待ち)",
-  "trialTerms": "契約に準ずる",
   "standardUserRole": "標準ユーザー",
   "backToProjectList": "プロジェクトに戻る",
   "confirmBtn": "確認",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "登録が完了しました",
   "registerFailedToast": "登録に失敗しました",
   "newOrOpenProjectTitle": "プロジェクトを作成または開く",
-  "newProjectSubtitle": "プロジェクトはコンピュータ上の1つのフォルダにすぎません。ファイルは元の場所に保持され、Finder で常に表示されます。",
+  "newProjectSubtitle": "プロジェクトはコンピュータ上の1つのフォルダにすぎません。ファイルは元の場所に保持され、そのフォルダでいつでも確認できます。",
   "openFolderTitle": "フォルダを開く…",
   "openFolderDesc": "コンピュータ上の既存のフォルダをプロジェクトとして開く — ファイルは自動的にファイルツリーに追加されます",
   "createFolderTitle": "新規プロジェクトフォルダ…",
@@ -330,7 +324,6 @@ export default {
     "notSignedIn": "未サインイン",
     "pasteKeyAdvanced": "詳細: アカウントキーを貼り付け",
     "pasteKeyCollapse": "非表示",
-    "pasteKeyConsentRequired": "接続する前に上記の両方の規約に同意してください",
     "mobileSyncTitle": "モバイル同期",
     "mobileSyncDesc": "モバイルアプリで撮影した写真や録音は、このコンピューターの対応するプロジェクトに保存されます。",
     "mobileSyncNeedsLogin": "未サインイン：モバイル同期はオフです。同じ [[brand]] アカウントでサインインすると有効になります。",

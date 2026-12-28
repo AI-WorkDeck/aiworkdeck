@@ -5,6 +5,7 @@ package com.checkba.service.market;
 
 import cn.hutool.json.JSONUtil;
 import com.checkba.brand.BrandConfig;
+import com.checkba.service.LangText;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.entitlement.EntitlementService;
 import org.springframework.stereotype.Service;
@@ -69,7 +70,7 @@ public class MarketPurchaseGate {
 
     public void assertConnection(AccountService.ConnectionSnapshot snapshot) {
         if (snapshot != null && !accountService.isCurrentConnection(snapshot))
-            throw new IllegalStateException(com.checkba.service.LangText.of(
+            throw new IllegalStateException(LangText.of(
                     "账户已变化，请重新打开广场", "Account has changed; please reopen the marketplace"));
     }
 
@@ -168,15 +169,17 @@ public class MarketPurchaseGate {
      * 的消息做子串匹配来识别掉线，命中就会清本地会话、并在浏览器端跳登录页。
      * 这是一条业务错误，不是掉线。
      */
-    private static String needAccountMessage(String itemName, int priceCents) {
-        String price = priceCents > 0 ? "（" + yuan(priceCents) + "）" : "";
+    private String needAccountMessage(String itemName, int priceCents) {
         // 不再指路「去设置页」：4011 到了前端会就地弹登录层（登录后置，dev-board#1046）
-        return "「" + itemName + "」是付费项目" + price
-                + com.checkba.service.LangText.zh("，连接 [[brand]] 账户后才能安装");
+        return LangText.branded(
+                "「" + itemName + "」是付费项目" + (priceCents > 0 ? "（" + price(priceCents) + "）" : "")
+                        + "，连接 [[brand]] 账户后才能安装",
+                itemName + " is a paid item" + (priceCents > 0 ? " (" + price(priceCents) + ")" : "")
+                        + ". Connect your [[brand]] account to install it.");
     }
 
     /** 付费项 + 未连账户 → AccountException(NOT_CONNECTED, reason=market)，全局处理器回 4011。 */
-    private static com.checkba.service.account.AccountException needAccount(String itemName, int priceCents) {
+    private com.checkba.service.account.AccountException needAccount(String itemName, int priceCents) {
         return com.checkba.service.account.AccountRequired.exception(
                 com.checkba.service.account.AccountRequired.REASON_MARKET, needAccountMessage(itemName, priceCents));
     }
@@ -204,13 +207,15 @@ public class MarketPurchaseGate {
         if (!accountService.isConnected()) {
             return needAccount(name, cents);
         }
-        String price = cents > 0 ? "（" + yuan(cents) + "）" : "";
-        return new IllegalStateException("「" + name + "」需购买后安装" + price
-                + "。请在官网完成购买，再点「我已购买，刷新」重试");
+        return new IllegalStateException(LangText.of(
+                "「" + name + "」需购买后安装" + (cents > 0 ? "（" + price(cents) + "）" : "")
+                        + "。请在官网完成购买，再点「我已购买，刷新」重试",
+                name + " must be bought before it can be installed" + (cents > 0 ? " (" + price(cents) + ")" : "")
+                        + ". Buy it on the website, then refresh your purchases here and try again."));
     }
 
-    /** 分转元，两位小数。与官网 formatPriceYuan 同口径。 */
-    public static String yuan(int cents) {
-        return "¥" + BigDecimal.valueOf(cents).movePointLeft(2).setScale(2, RoundingMode.HALF_UP).toPlainString();
+    /** 两位小数的金额，币种跟着当前站点（注册表的 priceCents 是本站币种的最小单位）。 */
+    private String price(int cents) {
+        return (sites == null ? "¥" : sites.profile().currencySymbol()) + BigDecimal.valueOf(cents).movePointLeft(2).setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 }

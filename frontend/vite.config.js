@@ -7,11 +7,12 @@ import { browserSafeChunks } from "./scripts/browser-safe-chunks.mjs";
 import { uniInputSync } from "./scripts/uni-input-sync.mjs";
 import { noFrameworkEgress } from "./scripts/no-framework-egress.mjs";
 import { localMonaco } from "./scripts/local-monaco.mjs";
+import { vueSharedGate } from "./scripts/vue-shared-gate.mjs";
 // https://vitejs.dev/config/
 export default defineConfig({
     // uniInputSync：输入框 v-model 同步回写，修「点按钮时只剩第一个字」（UI-INPUT1）
     plugins: [brand({ assets: { "static/iconmark_v2.png": "logo.mark", "static/logo_full_v2.png": "logo.lockup" } }),
-        uniInputSync(), uni(), noFrameworkEgress(), localMonaco(), browserSafeChunks()],
+        uniInputSync(), uni(), noFrameworkEgress(), localMonaco(), browserSafeChunks(), vueSharedGate()],
     resolve: {
         alias: {
             "punycode.js": "punycode",

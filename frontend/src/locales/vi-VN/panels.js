@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "Đã nhập nội dung tài liệu",
   "evCannotGetDocContent": "Không thể lấy nội dung tài liệu",
   "evGenerateFailed": "Tạo thất bại",
-  "cpUnlockHint": "Còn {count} mục lịch sử khác — mở khóa bản Unlimited để xem chúng",
   "cpLoading": "Đang tải…",
   "cpEmpty": "Chưa có bản ghi nào",
   "cpEmptyHint": "Sao chép văn bản, hình ảnh hoặc tệp và nó sẽ xuất hiện tại đây",

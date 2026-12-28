@@ -236,7 +236,7 @@ function loadStagingOptions() {
   const body = STAGING_SRC.slice(STAGING_SRC.indexOf('<script>') + 8, STAGING_SRC.indexOf('</script>'))
     .replace(/^import .*$/gm, '')
     .replace(/export default \{/, 'return {')
-  return new Function('ICONS', 'UnlockHint', 'FileTypeIcon', 'warmDragImage', 'applyDragImage', body)({}, {}, {}, () => {}, () => {})
+  return new Function('ICONS', 'FileTypeIcon', 'warmDragImage', 'applyDragImage', body)({}, {}, () => {}, () => {})
 }
 
 test('暂存区拖拽被取消（dragend 无人消费）后，再把编辑器标签拖到文件夹行上：不会把陈旧的暂存文件移进去', async () => {

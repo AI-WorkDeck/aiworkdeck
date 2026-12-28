@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Werkdocumenten importeren",
   "draftReport": "Due diligence-rapport opstellen",
   "draftHint": "Concepten zijn alleen zichtbaar voor advocaten. Gepubliceerde vereisten zijn vergrendeld; kopieer de checklist om ze aan te passen.",
-  "aiReviewEnabled": "AI-controles inschakelen (gebruikt het AI-tegoed van de publicerende advocaat, met toestemming van de cliënt)",
+  "aiReviewEnabled": "AI-controles inschakelen (op kosten van het account van de publicerende advocaat, met toestemming van de cliënt)",
   "searchItems": "Onderdelen of vereisten zoeken",
   "untitledItem": "Naamloos onderdeel",
   "noMatchingItems": "Geen onderdelen komen overeen met deze filters.",

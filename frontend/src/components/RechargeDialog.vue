@@ -5,7 +5,7 @@
     <div class="awd-dialog recharge-dialog">
       <div class="awd-header recharge-header">
         <span class="awd-title">{{ $t('admin.rechargeTitle') }}</span>
-        <span class="recharge-subtitle">{{ $t('admin.rechargeSubtitle') }}</span>
+        <span class="recharge-subtitle">{{ $t('prices.desc') }}</span>
       </div>
       <div class="awd-body">
         <!-- 包晴天积分通道：余额由包晴天积分折算，只能在包晴天 App 充值/续费 -->
@@ -24,7 +24,7 @@
               @click="pickPreset(cents)"
             >
               <span class="recharge-preset-cur">{{ currencySymbol }}</span>
-              <span class="recharge-preset-text">{{ exactAmount(cents) }}</span>
+              <span class="recharge-preset-text">{{ amount(cents, site).slice(1) }}</span>
             </div>
           </div>
           <span class="recharge-label recharge-custom-label">{{ $t('admin.rechargeCustomLabel') }}</span>
@@ -41,10 +41,26 @@
             />
           </div>
           <span v-if="inputError" class="recharge-error">{{ inputError }}</span>
+          <div v-if="counts.length" class="recharge-lines">
+            <span v-for="line in counts" :key="line.text" class="recharge-line">{{ $t('prices.' + line.text, { amount: line.amount, count: line.count }) }}</span>
+          </div>
+          <div v-if="rows.length" class="recharge-prices">
+            <span class="recharge-label">{{ $t('prices.listTitle') }}</span>
+            <div v-for="row in rows" :key="row.label" class="recharge-price-row">
+              <span>{{ $t('prices.' + row.label) }}</span>
+              <span class="recharge-price">{{ $t('prices.' + row.unit, { price: row.from ? $t('prices.from', { price: row.price }) : row.price }) }}</span>
+            </div>
+            <span v-if="!isCnSite" class="recharge-line">{{ $t('prices.rounded') }}</span>
+          </div>
           <!-- component :is 'button'：uni-h5 会把模板里的 button 标签换成自带样式的 uni-button -->
-          <div v-if="planOffer" class="recharge-pro-upsell">
-            <span class="recharge-pro-upsell-text">{{ planOffer }}</span>
-            <component :is="'button'" type="button" class="recharge-pro-upsell-btn" @click="openProSubscribe">{{ $t('admin.rechargeProUpsellBtn') }}</component>
+          <div v-if="isCnSite && plan" class="recharge-pro-upsell">
+            <div class="recharge-pro-upsell-text">
+              <span class="recharge-pro-title">{{ plan.offer }}</span>
+              <span v-if="aiUse">{{ $t('prices.aiUse', aiUse) }}</span>
+              <span v-if="pro && pro.intro">{{ $t('prices.proTerms', pro) }}</span>
+              <span v-else-if="pro">{{ $t('prices.proPrice', { price: pro.standard }) }}</span>
+            </div>
+            <component :is="'button'" type="button" class="recharge-pro-upsell-btn" @click="openProSubscribe">{{ plan.cta }}</component>
           </div>
         </template>
 
@@ -89,17 +105,20 @@
 <script>
 import { errorText } from '@/utils/errorToast.js'
 // Also mounted as a standalone app by requireRecharge: use native elements and click/input events.
-// 充值弹窗（dev-board#184）：档位按站点取品牌的 pricing.json（与官网同一份）+ 自定义金额；微信站站内渲染二维码，Stripe 站外跳浏览器。
+// 充值弹窗（dev-board#184）：档位按站点取品牌的 pricing.json（与官网同一份）+ 自定义金额；
+// 价格与「大约够做什么」来自官网，取不到就不显示（dev-board#2827）；微信站站内渲染二维码，Stripe 站外跳浏览器。
 // 两种形态都轮询 getRechargeStatus，paid 即成功。
 //
 // 轮询清理红线（本仓踩过：Stripe 回跳轮询被 cleanup 掐死）：定时器句柄存在组件实例上，
 // beforeUnmount 与「关闭弹窗」都只清**自己的**定时器，不写任何全局 [open] 态互斥逻辑。
-import { createAccountRecharge, getRechargeStatus, getAccountBalance } from '@/services/api.js'
-import { exactAmount, planOf, topUpAmounts } from '@/utils/offers.js'
+import { createAccountRecharge, getRechargeStatus, getAccountBalance, getPlatformPrices, getCloudAccountGeneration } from '@/services/api.js'
+import { planOf, topUpAmounts } from '@/utils/offers.js'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
 import { activeSite, loadSiteLinks } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
+import { amount, priceRows, topUpCounts, proPrices, proIncludes } from '@/utils/prices.js'
 
+const DEFAULT_CN = 5000
 // 自定义金额上限：1 万元（与后端 RECHARGE_MAX_CENTS 同）
 const MAX_YUAN = 10000
 // 轮询：3 秒一次，上限 5 分钟
@@ -125,6 +144,8 @@ export default {
       pollTimedOut: false,
       bqtOnly: false,
       bqtRenewPoints: '',
+      prices: null,
+      balance: null,
     }
   },
   computed: {
@@ -142,8 +163,24 @@ export default {
       return topUpAmounts(this.site)
     },
     /** 套餐只在国内站能在应用内开通 */
-    planOffer() {
-      return (this.isCnSite && planOf('cn', this.$t, this.$i18n.locale)?.offer) || ''
+    plan() {
+      return this.isCnSite ? planOf('cn', this.$t, this.$i18n.locale) : null
+    },
+    /** 当前选中或填写的金额；填得不对时为 0 */
+    chosenCents() {
+      return this.customInput.trim() ? this.parseCustomCents(this.customInput) || 0 : this.selectedCents
+    },
+    counts() {
+      return topUpCounts(this.prices, this.site, this.chosenCents)
+    },
+    rows() {
+      return priceRows(this.prices, this.site)
+    },
+    pro() {
+      return proPrices(this.balance, this.site)
+    },
+    aiUse() {
+      return proIncludes(this.prices, this.site).aiUse
     },
     amountText() {
       return this.currencySymbol + (this.amountCents / 100).toFixed(2)
@@ -156,10 +193,8 @@ export default {
     /** 主按钮带上当前金额（自定义金额非法时退回不带金额的文案，错误提示交给 submit）。 */
     submitLabel() {
       if (this.submitting) return this.$t('admin.rechargeSubmitting')
-      let cents = this.selectedCents
-      if (this.customInput.trim()) cents = this.parseCustomCents(this.customInput)
-      if (!cents) return this.$t('admin.rechargeSubmit')
-      return this.$t('admin.rechargeSubmit') + ' ' + this.currencySymbol + exactAmount(cents)
+      if (!this.chosenCents) return this.$t('admin.rechargeSubmit')
+      return this.$t('admin.rechargeSubmit') + ' ' + amount(this.chosenCents, this.site)
     },
   },
   watch: {
@@ -169,6 +204,7 @@ export default {
       else if (now && this.visible) {
         this.resetState()
         this.checkBillingLine()
+        this.loadPrices()
       }
     },
     visible: {
@@ -177,6 +213,7 @@ export default {
         if (v) {
           this.resetState()
           this.checkBillingLine()
+          this.loadPrices()
           this.requireSite()
         } else {
           // 弹窗被宿主关掉（v-model）也要停轮询——只清自己的定时器
@@ -189,7 +226,7 @@ export default {
     this.stopPolling()
   },
   methods: {
-    exactAmount,
+    amount,
     /** 站点查不到就说明原因并关掉，不猜一个站点来定价。 */
     async requireSite() {
       await loadSiteLinks()
@@ -198,11 +235,20 @@ export default {
       uni.showToast({ title: this.$t('admin.rechargeCreateFailed'), icon: 'none' })
       this.close()
     },
+    /** Whether an answer still belongs here: the same opening, site and account it was asked for. */
+    askedNow() {
+      const { site, _opening: opening } = this, account = getCloudAccountGeneration()
+      return () => this.visible && opening === this._opening && site === this.site && account === getCloudAccountGeneration()
+    },
     resetState() {
+      this._opening = (this._opening || 0) + 1
       this.stopPolling()
+      this.bqtOnly = false
       this.bqtRenewPoints = ''
       this.step = 'pick'
-      this.selectedCents = this.presetCents[0]
+      this.selectedCents = this.isCnSite && this.presetCents.includes(DEFAULT_CN) ? DEFAULT_CN : this.presetCents[0]
+      this.prices = null
+      this.balance = null
       this.customInput = ''
       this.inputError = ''
       this.submitting = false
@@ -214,14 +260,25 @@ export default {
     // 包晴天积分通道的账户不在本应用充值：打开时问一次余额端点（后端带缓存），
     // 失败或旧后端没有 billingLine 就保持原有充值流程
     async checkBillingLine() {
+      const current = this.askedNow()
       try {
-        const balance = await getAccountBalance()
-        if (!this.visible) return
+        const balance = await getAccountBalance({ fresh: true })
+        if (!current()) return
+        this.balance = balance
         this.bqtOnly = isBqtBillingLine(balance)
         const member = bqtMemberView(balance && balance.bqtMember)
         this.bqtRenewPoints = member && member.guidance === 'renew' ? member.points : ''
       } catch (e) {
         // 查不到不改变原有行为
+      }
+    },
+    async loadPrices() {
+      const current = this.askedNow()
+      try {
+        const prices = await getPlatformPrices()
+        if (current()) this.prices = prices
+      } catch (e) {
+        // 没有回答就不显示价格，充值照常
       }
     },
     pickPreset(cents) {
@@ -255,13 +312,16 @@ export default {
       }
       this.inputError = ''
       this.submitting = true
-      const { site } = this
+      const { _opening: opening } = this, current = this.askedNow()
       try {
         const res = await createAccountRecharge(cents)
-        if (site !== this.site) return // the site changed meanwhile: this order belongs to the one before
         // Closed (Esc / mask / Close) while the order was being created: don't open the pay page
         // or start polling behind a closed dialog (same guard as ProSubscribeDialog / PluginSubscribeDialog).
-        if (!this.visible) return
+        // Opened again, another site or account meanwhile: this order belongs to the one before.
+        if (!current()) return
+        // 图画出来要等：每次等完都要还是这一次打开、这个账户、这张订单
+        this._order = res
+        const mine = () => current() && this._order === res
         this.amountCents = (res && res.amount) || cents
         this.outTradeNo = (res && res.outTradeNo) || ''
         if (res && res.present === 'redirect' && res.redirectUrl) {
@@ -272,21 +332,24 @@ export default {
           // qrCode（已是 dataURL 图片），有现成图片就直接用
           const qrCode = res && res.qrCode
           const codeUrl = res && res.codeUrl
+          let picture = ''
           if (qrCode && String(qrCode).startsWith('data:')) {
-            this.qrDataUrl = qrCode
+            picture = qrCode
           } else if (codeUrl || qrCode) {
             // qrcode 库懒加载（照 PersonalSettingsPanel TOTP 的用法），主包不背这个体积
             const QRCode = (await import('qrcode')).default
-            this.qrDataUrl = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
+            if (!mine()) return
+            picture = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
           }
-          if (!this.visible) return
+          if (!mine()) return
+          this.qrDataUrl = picture
           this.step = 'qrcode'
         }
         if (this.outTradeNo) this.startPolling()
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('admin.rechargeCreateFailed')), icon: 'none' })
+        if (current()) uni.showToast({ title: errorText(e, this.$t('admin.rechargeCreateFailed')), icon: 'none' })
       } finally {
-        this.submitting = false
+        if (opening === this._opening) this.submitting = false
       }
     },
     startPolling() {
@@ -296,13 +359,15 @@ export default {
       this._pollTimer = setInterval(() => this.pollOnce(), POLL_INTERVAL_MS)
     },
     async pollOnce() {
+      const asked = this.outTradeNo, still = this.askedNow(), current = () => still() && asked === this.outTradeNo
       if (Date.now() - this._pollStartedAt > POLL_MAX_MS) {
         this.stopPolling()
         this.pollTimedOut = true
         return
       }
       try {
-        const res = await getRechargeStatus(this.outTradeNo)
+        const res = await getRechargeStatus(asked)
+        if (!current()) return
         const order = res && res.order
         if (order && order.status === 'paid') {
           this.stopPolling()
@@ -463,6 +528,16 @@ export default {
   font-size: var(--awd-panel-fs);
   color: var(--awd-danger-text);
 }
+.recharge-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+.recharge-line, .recharge-price-row {
+  font-family: var(--awd-font-sans);
+  font-size: var(--awd-panel-fs);
+  line-height: var(--awd-line-height-ui);
+  color: var(--awd-text-2);
+}
+.recharge-prices { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; }
+.recharge-price-row { display: flex; justify-content: space-between; gap: 12px; }
+.recharge-price { color: var(--awd-text); font-variant-numeric: tabular-nums; }
 .recharge-qr-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0 4px; }
 .recharge-qr-frame {
   padding: 10px; background: var(--awd-surface); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-dialog);
@@ -501,12 +576,13 @@ export default {
   gap: 10px;
 }
 .recharge-pro-upsell-text {
-  flex: 1;
+  flex: 1; display: flex; flex-direction: column; gap: 2px;
   font-family: var(--awd-font-sans);
   font-size: var(--awd-panel-fs);
   line-height: var(--awd-line-height-ui);
   color: var(--awd-text);
 }
+.recharge-pro-title { font-weight: 600; }
 .recharge-pro-upsell-btn {
   flex: none;
   padding: 5px 10px;

@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "दस्तावेज़ सामग्री आयात की गई",
   "evCannotGetDocContent": "दस्तावेज़ सामग्री प्राप्त करने में असमर्थ",
   "evGenerateFailed": "जनरेशन विफल रहा",
-  "cpUnlockHint": "{count} अधिक इतिहास आइटम उपलब्ध हैं — उन्हें देखने के लिए Unlimited संस्करण अनलॉक करें",
   "cpLoading": "लोड हो रहा है…",
   "cpEmpty": "अभी कोई रिकॉर्ड नहीं है",
   "cpEmptyHint": "टेक्स्ट, छवि या फ़ाइल कॉपी करें, और वह यहाँ दिखाई देगी",

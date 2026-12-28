@@ -1,0 +1,64 @@
+# licensing-billing / server 模式加固、awdk 桥接登录与设备令牌
+
+从 `.claude/agents/licensing-billing.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## 关键文件地图（节选）
+
+**server 模式加固（插件云后端，2026-08-06）**
+- `backend/src/main/java/com/checkba/service/AuthAbuseGuard.java` — 注册闸（`security.registration-mode: open|closed`，默认 open）+ 登录失败锁定（IP+用户名 5 次失败锁 10 分钟）+ 注册按 IP 限频（10/小时）+ **成员查询限频**（dev-board#444：按发起的项目管理员，10 分钟 30 次；`GET /api/projects/{id}/members/lookup` 与 `POST .../members` **共用这一个计数**——两者是同一个「这个手机号注册过没有」的探测面，分开计等于把额度翻倍，交替调两个端点即可绕开）。进程内内存计数，**多实例部署必须前置 nginx limit_req**；local-mode 全部旁路。**IP 一律取 `util/ClientIp.of(request)`**，不要直接 `getRemoteAddr()`：后端只听回环、同机 nginx 反代时对端恒为 127.0.0.1，`ClientIp` 只在对端为回环时采信 nginx 用 `$remote_addr` 覆盖写入的 `X-Real-IP`（deploy 下每个反代 `/api/` 的 location 都写了），永不看 X-Forwarded-For；case/cloud 另开着 RemoteIpValve，那里对端已是真实地址、原样采用。客户访问码另有全站宽上限（10 分钟 200 次失败，`checkClientCodeGlobalCeiling`/`recordClientCodeFailure`）。新增维度记得同步 `purgeIfOversized`（否则伪造维度能把内存撑爆）。
+- `backend/src/main/java/com/checkba/service/account/AwdkLoginService.java` — 官网账户 → server 会话桥。核心一段：awdk_ Key 调官网 `/api/account/me` 实时校验 → `account_binding` 映射（键是官网稳定 `accountId`，官网侧已实施并进了权威契约与 contract-check）→ 首登 `UserService.registerExternal` 建无密码用户（`awd_` 前缀）→ `DeviceTokenService.issue` 签发 awdt_ → **顺手为该用户取一把 per-user 平台 AI key**（`PlatformAiKeyService.tryProvision`，失败绝不拖垮桥接）。
+  Key 有两种来源，桥接之后完全相同：**账户登录**（`loginWithPhone`/`loginWithPassword`，先调官网 `/api/auth/exchange-key` 换出 Key，用户看不见它；配套 `sendLoginCode`）与**手工粘贴**（`login(key)`，私有部署与团队服务器）。两者共用开关 `security.awdk-login-enabled`（默认 false）——同一条桥的两个入口，**刻意不拆成两个开关**，否则会出现「登录能用但桥是关的」这种自相矛盾的配置。
+  端点全在 `AuthController`，全部匿名：`POST /api/auth/awdk-login`、`POST /api/auth/account-login`、`POST /api/auth/account-login/send-code`。
+  **`/awdk-login` 的回包是跨端契约**（Office 插件云后端与桌面端的官方案件库直连都吃它）：`{token, userId, username, displayName, tokenId}`，`displayName`/`tokenId` 是 dev-board#439 加的（`BridgeSession` 同步加了两个分量）——桌面端存下 `tokenId` 才撤得掉远端那枚长期设备令牌，否则「退出这个案件库」只做成本地断开、凭据留在服务器上继续有效。**`tokenId` 缺失时整个键不下发**，回落成 0 会让调用方存下一个不存在的令牌行 id。
+  与官网的出站在 `AccountLoginExchange`（桌面 `AccountService` 与云端 `AwdkLoginService` 共用一份 error code 表——`invalid_code`/`invalid_credentials`/`sms_not_supported_on_site`/`phone_binding_required` 等是与官网仓约定的字面量，写两份必漂）。
+  换 Key 请求随凭据带可选 `deviceName`（2026-08-19，官网 PR#77/桌面 PR#429）：桌面端上报「主机名 (Mac/Windows)」（`AccountService.deviceName()`，截 64 字符），云端桥固定「Office 插件 / Office Add-in（按 baseUrl 分站）」；官网存进 `api_keys.label`，账户页「已连接的设备」按它显示。字段可选，不带时行为不变。
+  **云侧不能复用 `/api/account/login`**：那条开头就 `requireUser(sessionId)`，local-mode 会自动解析成本机用户所以桌面端没事，`local-mode=false` 下「登录前得先有会话」是死循环。
+- `backend/src/main/java/com/checkba/service/account/MachineAccountGuard.java` — server 模式下 `AccountController` 全部端点与 `GET /api/entitlements` 仅 admin 可用（账户连接/权益缓存是机器级状态，普通租户 disconnect 一下全服平台 AI 通道就断）；local-mode 恒放行一字不动。
+- `model/entity/AccountBinding.java` + `repository/AccountBindingRepository.java` — 官网账户 → server 用户映射表；awdk_ 明文**不落库**（每次桥接重验官网）。
+- `service/account/SignInChangeService.java`（dev-board#2322，只在 `security.awdk-login-enabled=true` 的服务器上）— 每 15 秒经
+  `MobileBillingClient.signInChanges(after)` 读官网登录变更清单（`sign-in-changes`），官网改密码 = 作废该账户此前的全部
+  `awdt_` / `session_`、平台 AI 密钥行与日历推送设备；官网移除一台设备 = 只作废那一枚 `awdt_`。进度存 SystemSetting
+  `account.sign-in-changes.cursor`，与处理结果同一事务，官网连不上就下轮接着来，重复处理无副作用。
+  `device_token.account_key_hash` 记换出令牌的 awdk_ 的 SHA-256：带指纹的令牌只看官网清单（全账户变更列出到那一刻已失效的全部 Key），
+  不比两台机器的时钟；该列上线前的旧令牌、`session_` 与 AI 密钥行按时间配对。本机老用户后来才关联官网账户时（`AwdkLoginService` 认领手机号 /
+  邮箱用户、`MobileBillingService.saveBinding`），按 SystemSetting `account.sign-in-changes.linked-id`（已补过的关联行 id）为新关联的账户从头补一遍清单，每条关联只补一次。
+  处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
+  官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废，
+  并删云端连接（及其项目绑定）与活动记录：这三类与 App 内注销共用 `AccountDeletionService.deleteKeysConnectionsAndActivity`。账号行与账户绑定不动。
+  `GET /api/admin/closed-accounts`（`ClosedAccountReport`，管理员只读，用法见 `deploy/cloud/README.md`）列出官网已注销、本机还留着的账号与各表行数，不提供删除。
+  每次读清单带 `reader`（`account.sign-in-changes.reader`，cloud 默认 `cloud`，case profile 为 `case`），官网据此确认注销行已处理后删除。
+  依赖 `MOBILE_BILLING_BASE_URL/SECRET`；**先发官网再发 server**。
+- `service/UserSessionService.java` + `model/entity/UserSession.java` — 浏览器登录会话 DB 落库（2026-08-07，
+  替代 AuthController 进程内 SESSION_STORE）：哈希落库、滑动过期、lastUsedAt 写回节流（1 分钟）、
+  每日定时清理；重启不掉线。awdt_ 设备令牌与 local-mode 免登不走这条路，行为一字未变。
+  滑动过期天数自 2026-08-19 起可配（`security.session-idle-days`）：**代码默认 365 天**（「常驻」语义——
+  短信/邮箱验证码登录每条有真实成本，7 天一断线逼用户反复走验证码），
+  **官方云后端在 `application-cloud.yml` 显式配 7**，已上线的「7 天滑动过期」契约逐字不变；
+  改默认值或动 cloud 配置前先看 `UserSessionServiceTest.cloudProfilePinsSevenDays`。
+
+**设备令牌的本机签发（2026-08-07，Office 插件接入）**
+- `AuthController.issueLocalDeviceToken` — `POST /api/auth/device-token/issue-local`（body `{name}` 可空）：
+  **仅 local-mode**，身份走会话解析（免登下恒为本机用户），签发 `deviceTokenService.issue`，明文只返回一次。
+  为什么另开端点：`/api/auth/device-token` 是密码入口（与 /login 同锁定同二次验证闸），本机免登用户没有密码。
+  安全边界不新开口子：LocalModeLoopbackGuard + LocalModeAccessFilter 保证只有本机进程可达；
+  非 local-mode 回业务错误（团队服务器仍只有账号密码一条路）。护栏 `AuthControllerLocalDeviceTokenTest`。
+- 前端 UI：`userprofile.vue`「插件访问令牌」分组（仅桌面显示）：生成（备注名+明文一次性展示+复制）/列表/撤销；
+  api.js `issueLocalDeviceToken/listDeviceTokens/revokeDeviceToken`。
+
+## 已知地雷（节选）
+
+12. **awdk 桥的映射键只认官网稳定 `accountId`**，缺失时 MALFORMED 拒绝，**绝不回落 username**
+    （可改名，改名后会凭空生出第二个 server 用户），也**绝不把官网用户名绑到本服务器已有的
+    同名账号**（等于账户接管）——首登一律新建 `awd_` 前缀用户。桥接建的是无密码账户：
+    口令列存 `UserService.EXTERNAL_ACCOUNT_MARK` 哨兵 + 随机料，`login()` 见前缀直接拒绝；
+    动密码兼容逻辑时别把这个分支删了（删了哨兵检查后还有随机料兜底，但两道都在才算安全）。
+13. **锁定拒绝不计入失败计数**。AuthController 里锁定检查（`checkLoginAttempt`）与凭据校验
+    分属两个 try：锁定期内的轮询若也 `recordLoginFailure` 会把锁无限续期。同理 awdk-login
+    只有官网明确 401/403（UNAUTHORIZED）才计失败，网络不可达不消耗尝试次数。
+    `account-login` 同款，并且**多排除一类**：`CONFLICT`（`phone_binding_required`，过了补绑硬期限）
+    的用户凭据本来就是对的，锁他没有意义。
+    这两条匿名端点的限速维度是**整条桥 + IP**（`ACCOUNT_LOGIN_RATE_KEY`），刻意不按手机号/邮箱分桶：
+    云后端只是转发器，官网看到的来源 IP 恒为这台机器，按身份分桶等于允许一个 IP 换着号码无限试，
+    失败会原样打到官网的按 IP 计数（15 分钟 30 次即锁）上，最后被锁在门外的是本服务器的全体用户。
+    `account-login/send-code` 还把「尝试」记在出站之前（与 `/sms/send-code?scene=login` 相反——
+    那条身后有用户名口令挡着），否则一串无效手机号就能免费换来等量对官网出站，IP 额度永远耗不尽。

@@ -110,10 +110,16 @@ export function isEnabled(cmd, state) {
   return true
 }
 
+/** 一条命令的名字：有分平台说法的按 state.platform 取。菜单与命令面板共用。 */
+export function commandLabel(cmd, state, appLang) {
+  const own = cmd.labelByPlatform && state && cmd.labelByPlatform[state.platform]
+  return labelOf(own ? { label: own } : cmd, appLang)
+}
+
 function toItem(cmd, state, appLang) {
   const item = {
     id: cmd.id,
-    label: labelOf(cmd, appLang),
+    label: commandLabel(cmd, state, appLang),
     enabled: isEnabled(cmd, state),
   }
   if (cmd.accel) item.accel = cmd.accel

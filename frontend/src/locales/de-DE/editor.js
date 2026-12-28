@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Das Speichern ist fehlgeschlagen. Die bisherige Datei ist unverändert. Lassen Sie das Dokument geöffnet. Machen Sie die letzten Änderungen nacheinander rückgängig und versuchen Sie nach jedem Schritt erneut zu speichern, bis es klappt.",
   officeToolNames: {
     "deadline_compute": "Frist berechnen",
     "listAttachedFiles": "Anhänge dieses Durchlaufs auflisten",
@@ -142,6 +143,9 @@ export default {
     "versionSaveBusy": "Versionsverlauf ist beschäftigt; Änderungen sind noch nicht gespeichert. Bitte versuchen Sie es gleich erneut.",
     "localVersionSaveBusy": "Versionsverlauf ist beschäftigt; das Speicherergebnis ist noch unbestätigt. Bitte versuchen Sie es gleich erneut.",
     "saveRetryScheduled": "Speichern fehlgeschlagen; neuer Versuch automatisch in {seconds} s",
+    "latestUnsaved": "Ihre letzten Änderungen sind noch nicht gespeichert",
+    "saveUnconfirmed": "Es konnte nicht bestätigt werden, dass Ihre letzten Änderungen gespeichert wurden",
+    "calcCellEditing": "Eine Zelle wird noch bearbeitet. Drücken Sie die Eingabetaste und speichern Sie dann erneut",
     "contentSaveReloadRequired": "Der vorherige Speichervorgang wurde gestoppt. Speichern Sie eine Kopie Ihrer Änderungen und laden Sie die Datei anschließend neu.",
     "contentSaveConflict": "Die Datei wurde an anderer Stelle geändert. Speichern Sie eine Kopie Ihrer Änderungen und öffnen Sie die Datei anschließend erneut.",
     "desktopOnly": "Nur in der Desktop-App verfügbar"
@@ -445,7 +449,7 @@ export default {
     "autocompleteOff": "Autovervollständigung ist ausgeschaltet",
     "autocompleteDisable": "Autovervollständigung ausschalten",
     "autocompleteEnable": "Autovervollständigung einschalten",
-    "autocompleteHint": "Ihr Standardmodell erstellt Vorschläge; {reviewers} prüfen den relevanten Kontext. Jeder Aufruf verbraucht KI-Guthaben. Manuelle Vervollständigung bleibt auch im ausgeschalteten Zustand verfügbar. Das Einklappen der schwebenden Kugel schaltet die Autovervollständigung nicht aus.",
+    "autocompleteHint": "Ihr Standardmodell erstellt Vorschläge; {reviewers} prüfen den relevanten Kontext. Jeder Aufruf wird nach KI-Nutzung berechnet. Manuelle Vervollständigung bleibt auch im ausgeschalteten Zustand verfügbar. Das Einklappen der schwebenden Kugel schaltet die Autovervollständigung nicht aus.",
     "preferenceFailed": "Einstellung konnte nicht gespeichert werden. Der vorherige Zustand bleibt erhalten; bitte erneut versuchen.",
     "aiEnable": "KI-Prüfung einschalten",
     "aiDisable": "KI-Prüfung ausschalten",
@@ -475,7 +479,7 @@ export default {
       "DEEP_UPSTREAM": "Ursache: Der Modelldienst hat vorübergehend eine Störung.",
       "DEEP_NETWORK": "Ursache: Dieses Gerät erreicht den Modelldienst nicht. Bitte prüfen Sie Netzwerk oder Proxy.",
       "DEEP_RATE_LIMITED": "Ursache: Der Modelldienst begrenzt die Anfragen. Bitte warten Sie eine Minute und versuchen Sie es erneut.",
-      "DEEP_QUOTA": "Ursache: Das Konto hat keine Credits mehr. Bitte laden Sie zuerst Credits auf oder weisen Sie welche zu.",
+      "DEEP_QUOTA": "Ursache: Das Kontoguthaben reicht nicht aus. Bitte laden Sie es zuerst auf.",
       "DEEP_TOO_LONG": "Ursache: Dieser Abschnitt überschreitet den Modellkontext. Bitte teilen Sie ihn auf und prüfen Sie ihn erneut.",
       "DEEP_MODEL_UNAVAILABLE": "Ursache: Das Hilfsmodell ist nicht verfügbar. Bitte wählen Sie in den Einstellungen ein anderes aus.",
       "DEEP_REGION": "Ursache: Der Anbieter hat diese Netzwerkregion abgelehnt. Bitte ändern Sie das Modell oder das Netzwerk.",
@@ -543,7 +547,7 @@ export default {
     "scrollToolsRight": "Weitere Werkzeuge rechts anzeigen",
     "semanticWriting": "Belegbasiertes Verfassen (Vorschläge zitieren Projektmaterialien; nichts wird geschrieben, bis Sie es akzeptieren)",
     "semanticWritingShort": "Verfassen",
-    "autocomplete": "Autovervollständigungs-Einstellungen (semantische Vorschläge verwenden AI Credits; Alt+/-Vokabular bleibt lokal)",
+    "autocomplete": "Autovervollständigungs-Einstellungen (semantische Vorschläge werden nach KI-Nutzung berechnet; Alt+/-Vokabular bleibt lokal)",
     "autocompleteShort": "Autovervollständigen",
     "zoom": "Zoomstufe",
     "insert": "Einfügen",
@@ -982,11 +986,11 @@ export default {
     "autocompleteDisable": "Autovervollständigung ausschalten",
     "autocompleteEnable": "Autovervollständigung einschalten",
     "preferenceFailed": "Einstellung konnte nicht gespeichert werden. Der vorherige Zustand bleibt unverändert; bitte erneut versuchen.",
-    "autocompleteHint": "Die KI nutzt Kontext und KI-Guthaben, um eine Fortsetzung vorzuschlagen. Manuelle Vervollständigung bleibt im ausgeschalteten Zustand verfügbar.",
+    "autocompleteHint": "Die KI nutzt den Kontext, um eine Fortsetzung vorzuschlagen; berechnet wird nach KI-Nutzung. Manuelle Vervollständigung bleibt im ausgeschalteten Zustand verfügbar.",
     "aiBusy": "KI-Prüfung läuft",
     "aiOffState": "KI-Prüfung ist ausgeschaltet (Regelprüfungen laufen weiter)",
     "blocked": {
-      "DEEP_QUOTA": "KI-Prüfung pausiert: Das Guthaben des Kontos ist aufgebraucht",
+      "DEEP_QUOTA": "KI-Prüfung pausiert: Das Kontoguthaben reicht nicht aus",
       "DEEP_RATE_LIMITED": "KI-Prüfung pausiert: Der Modelldienst begrenzt die Anfragerate",
       "DEEP_MODEL_UNAVAILABLE": "KI-Prüfung pausiert: Das Hilfsmodell ist nicht verfügbar",
       "DEEP_REGION": "KI-Prüfung pausiert: Der Anbieter hat diese Netzwerkregion abgelehnt",
@@ -1101,7 +1105,7 @@ export default {
     "disable": "Autovervollständigung ausschalten",
     "preferenceFailed": "Die Einstellung konnte nicht gespeichert werden. Der vorherige Zustand bleibt erhalten; bitte erneut versuchen.",
     "semantic": "Fortsetzungsvorschlag",
-    "policy": "Nach einer Pause schlägt die KI eine nützliche, belegte Fortsetzung vor. Ihr Standardmodell erstellt sie, danach wird der relevante Kontext zur Prüfung an {reviewers} weitergegeben. Jeder Aufruf verbraucht KI-Guthaben. In den Prüfungseinstellungen wieder aktivierbar; Alt+/ öffnet das Vokabular manuell.",
+    "policy": "Nach einer Pause schlägt die KI eine nützliche, belegte Fortsetzung vor. Ihr Standardmodell erstellt sie, danach wird der relevante Kontext zur Prüfung an {reviewers} weitergegeben. Jeder Aufruf wird nach KI-Nutzung berechnet. In den Prüfungseinstellungen wieder aktivierbar; Alt+/ öffnet das Vokabular manuell.",
     "learning": "Aus meinen Eingaben lernen",
     "hints": "Verwandte Informationen",
     "manage": "Gelerntes Vokabular",
@@ -1158,5 +1162,15 @@ export default {
     "PicturewithCaption": "Bild mit Überschrift",
     "TitleandVerticalText": "Titel und vertikaler Text",
     "VerticalTitleandText": "Vertikaler Titel und Text",
+  },
+  "noEditorTitle": "Kein Web-Editor gefunden. Vorerst nur Vorschau.",
+  "noEditorNoPreviewTitle": "Kein Web-Editor gefunden. Dieser Dateityp kann vorerst nicht im Browser angezeigt werden.",
+  "noEditorHow": "Wenn Sie den Browser-Editor noch nie installiert haben, installieren Sie ihn nach der Anleitung unten oder laden Sie zum Bearbeiten die Desktop-App herunter. Wenn Sie ihn installiert haben, laden Sie diese Seite neu und versuchen Sie es erneut.",
+  "noEditorDownload": "Desktop-App herunterladen",
+  "noEditorGuide": "Installationsanleitung",
+  formatReadOnly: {
+    embedded: "Diese Datei enthält eine eingebettete Datei, die beim Speichern hier nicht erhalten bleibt. Sie können sie hier lesen und in Word oder Excel bearbeiten.",
+    macros: "Diese Datei enthält Makros und kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten öffnen Sie sie in Word, Excel oder PowerPoint.",
+    other: "Dieses Format kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten speichern Sie es zuerst mit Office oder WPS als .docx, .xlsx oder .pptx.",
   },
 }

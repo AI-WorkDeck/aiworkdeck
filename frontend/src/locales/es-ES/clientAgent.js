@@ -31,7 +31,7 @@ export default {
   reconnecting: "Volviendo a conectar…",
   reconnectedReady: "Conectado de nuevo. Ahora el asistente de IA responde primero a las preguntas de los clientes",
   reconnectedNotReady: "Conectado de nuevo, pero la biblioteca de casos sigue sin acceso a IA. Inténtalo más tarde o contáctanos",
-  billingNote: "Los costes de IA de las preguntas de los clientes se cargan a los créditos de la cuenta de quien publica.",
+  billingNote: "Los costes de IA de las preguntas de los clientes se cargan al saldo de la cuenta de quien publica.",
   steps: {
     identity: "Nombre y saludo",
     knowledge: "Conocimiento",

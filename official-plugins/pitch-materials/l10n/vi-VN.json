@@ -102,7 +102,7 @@
   "panel.tender.extract": "Trích xuất yêu cầu",
   "panel.tender.match": "Đối chiếu với thư viện",
   "panel.tender.export": "Xuất ra Excel",
-  "panel.tender.hint": "Bước 1: AI đọc hồ sơ mời thầu theo từng phần và liệt kê các yêu cầu về điều kiện tham dự và tiêu chí chấm điểm, mỗi mục kèm nguyên văn trích dẫn. Bước 2: từng mục được đối chiếu với thư viện kinh nghiệm và đội ngũ. Bạn có thể sửa bất kỳ kết luận nào; các mục đã sửa sẽ không bị đối chiếu mới ghi đè. Tính vào Tín dụng của bạn.",
+  "panel.tender.hint": "Bước 1: AI đọc hồ sơ mời thầu theo từng phần và liệt kê các yêu cầu về điều kiện tham dự và tiêu chí chấm điểm, mỗi mục kèm nguyên văn trích dẫn. Bước 2: từng mục được đối chiếu với thư viện kinh nghiệm và đội ngũ. Bạn có thể sửa bất kỳ kết luận nào; các mục đã sửa sẽ không bị đối chiếu mới ghi đè. Trừ vào số dư tài khoản của bạn.",
   "panel.tender.extracted": "Đã trích xuất {n} yêu cầu. Hãy xem lại, rồi nhấp \"Đối chiếu với thư viện\".",
   "panel.tender.truncated": "Hồ sơ mời thầu dài nên chỉ đọc phần đầu; hãy bổ sung thủ công các yêu cầu còn lại.",
   "panel.tender.confirmReplace": "Trích xuất lại sẽ thay thế ma trận hiện tại, kể cả các kết luận bạn đã sửa. Tiếp tục?",

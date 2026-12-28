@@ -34,7 +34,6 @@ export default {
   "requestFailedWithStatus": "Permintaan gagal ({status})",
   "tooManyRequests": "Terlalu banyak permintaan. Harap tunggu sebentar lalu coba lagi",
   "smsVerificationRequired": "Tindakan ini memerlukan verifikasi SMS",
-  "freeQuotaExceeded": "Anda telah menggunakan seluruh kredit gratis Anda",
   "serviceErrorRetryLater": "Kesalahan layanan. Silakan coba lagi nanti",
   "loginExpired": "Sesi telah berakhir. Silakan masuk kembali",
   "uploadFailed": "Gagal mengunggah",

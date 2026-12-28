@@ -7,12 +7,15 @@ import { baseCompile } from '@intlify/message-compiler'
 
 export const PRELUDE = 'const $b = (text) => window.awd.brandText(text)\n'
 
+// A key or value written into generated code: the characters that can end a script or a line are escaped as \uXXXX.
+const codeString = (value) => String(JSON.stringify(value)).replace(/[<>/\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+
 export function compileMessage(value) {
   if (typeof value === 'string') {
     const { code } = baseCompile(value, { mode: 'normal' })
     return `(${code.replace(/"(?:[^"\\]|\\.)*"/g, (literal) => (literal.includes('[[') ? `$b(${literal})` : literal))})`
   }
   if (Array.isArray(value)) return `[${value.map(compileMessage).join(',')}]`
-  if (value && typeof value === 'object') return `{${Object.entries(value).map(([key, child]) => `${JSON.stringify(key)}:${compileMessage(child)}`).join(',')}}`
-  return JSON.stringify(value)
+  if (value && typeof value === 'object') return `{${Object.entries(value).map(([key, child]) => `${codeString(key)}:${compileMessage(child)}`).join(',')}}`
+  return codeString(value)
 }

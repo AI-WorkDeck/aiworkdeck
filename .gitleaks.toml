@@ -27,4 +27,8 @@ regexes = [
   '''^9434e29bf4705a19d292900e07b75e975e8f6b0b7ece08f36f463c1d982163c4$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
   '''^98d702b54bbda1b34abb6f9c4c3d066a7cac3e065c808d33d61b2c5df96cf0e9$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
   '''^c350dffdff234eb8f338d537d0cdbee69996231efab1d4c7053669d72b374ed7$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
+  '''^sk-synthetic-initial-secret-1$''',      # OfficialImageConfirmationAndPermitsTest 换密钥前的假值（dev-board#2863）
+  '''^sk-synthetic-rotated-secret-2$''',      # OfficialImageConfirmationAndPermitsTest 换密钥后的假值（dev-board#2863）
+  '''^sk-proj-SECRET-987654321$''',           # OpenAiResponsesChatModelTest 报错不带密钥的假值（dev-board#2863）
+  '''^-----BEGIN PRIVATE KEY-----\\nFAKE\\n-----END PRIVATE KEY-----\\n''', # prebuilt-backend.test.mjs 包内容检查的假私钥（dev-board#1940）
 ]

@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Avaliação não iniciada · {days} dias / {calls} interações de IA",
-  "trialActive": "Avaliação · {days} dias restantes · {calls} interações de IA restantes",
-  "trialExhaustedCalls": "Interações de IA da avaliação esgotadas",
-  "trialExpiredDays": "Avaliação encerrada",
-  "trialStale": "(offline, saldo pendente de sincronização)",
-  "trialTerms": "Sujeito ao contrato",
   "standardUserRole": "Usuário padrão",
   "backToProjectList": "Voltar para os projetos",
   "confirmBtn": "Confirmar",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "Registro realizado com sucesso",
   "registerFailedToast": "Falha no cadastro",
   "newOrOpenProjectTitle": "Criar ou abrir um projeto",
-  "newProjectSubtitle": "Um projeto é simplesmente uma pasta no seu computador: os arquivos permanecem no lugar e continuam sempre visíveis no Finder.",
+  "newProjectSubtitle": "Um projeto é simplesmente uma pasta no seu computador: os arquivos permanecem no lugar e você sempre pode vê-los ali.",
   "openFolderTitle": "Abrir pasta…",
   "openFolderDesc": "Abrir uma pasta existente do seu computador como projeto — seus arquivos são adicionados automaticamente à árvore de arquivos",
   "createFolderTitle": "Nova pasta de projeto…",
@@ -330,7 +324,6 @@ export default {
     "notSignedIn": "Não conectado",
     "pasteKeyAdvanced": "Avançado: colar uma chave de conta",
     "pasteKeyCollapse": "Ocultar",
-    "pasteKeyConsentRequired": "Aceite os dois acordos acima antes de conectar",
     "mobileSyncTitle": "Sincronização móvel",
     "mobileSyncDesc": "Fotos e gravações feitas no aplicativo móvel chegam ao projeto correspondente neste computador.",
     "mobileSyncNeedsLogin": "Não conectado: a sincronização móvel está desativada. Ela é ativada assim que você faz login com a mesma conta do [[brand]].",

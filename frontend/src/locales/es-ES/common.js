@@ -34,7 +34,6 @@ export default {
   "requestFailedWithStatus": "Error en la solicitud ({status})",
   "tooManyRequests": "Demasiadas solicitudes. Espere un momento e inténtelo de nuevo",
   "smsVerificationRequired": "Esta acción requiere verificación por SMS",
-  "freeQuotaExceeded": "Ha agotado todos sus créditos gratuitos",
   "serviceErrorRetryLater": "Error del servicio. Inténtelo de nuevo más tarde",
   "loginExpired": "La sesión ha expirado. Inicie sesión de nuevo",
   "uploadFailed": "Error al subir",

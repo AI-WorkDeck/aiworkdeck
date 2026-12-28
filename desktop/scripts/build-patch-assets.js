@@ -178,6 +178,9 @@ async function main() {
   if (!m) fail(`版本号不合法: ${version}`)
   const major = `${m[0]}.${m[1]}`
 
+  // Reject stale/copied frontend output before producing or signing any patch.
+  require('../../frontend/scripts/check-vue-shared.cjs').checkVueSharedDist(path.resolve(args.h5))
+
   const signingKey = process.env.UPDATE_SIGNING_KEY
   if (!signingKey) fail('env UPDATE_SIGNING_KEY 缺失（Ed25519 私钥 PEM）——无签名的 manifest 客户端不接受')
   const privateKey = crypto.createPrivateKey(signingKey)

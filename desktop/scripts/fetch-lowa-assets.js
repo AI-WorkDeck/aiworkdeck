@@ -567,7 +567,7 @@ async function main() {
   console.log('Fetching LOWA runtime + CJK font into ' + distRoot);
   if (usingCustomBase) console.log('  LOWA source: ' + LOWA_BASE + ' (LOWA_BASE_URL)');
   // 未设 LOWA_BASE_URL 时拿的是上游通用 zetaoffice_latest，不是发版用的自建 zh-CN 引擎
-  // （desktop-build.yml / model-matrix.yml 固定 24.2.8-zh-r16；Windows 取 r16-1g）。本地测性能或对拍时会量错引擎（office-tier1 O8 实踩）。
+  // （desktop-build.yml / model-matrix.yml 固定 24.2.8-zh-r17；Windows 取 r17-1g）。本地测性能或对拍时会量错引擎（office-tier1 O8 实踩）。
   else console.warn('  ⚠ LOWA_BASE_URL is unset: fetching the generic upstream engine (' + LOWA_CDN + '), NOT the production build.\n' +
     '    For production parity set LOWA_BASE_URL to the address in .github/workflows/desktop-build.yml.');
 

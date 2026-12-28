@@ -102,7 +102,7 @@
   "panel.tender.extract": "Şartları çıkar",
   "panel.tender.match": "Kütüphane ile karşılaştır",
   "panel.tender.export": "Excel'e aktar",
-  "panel.tender.hint": "Birinci adım: Yapay zekâ ihaleyi bölüm bölüm okur, yeterlik şartlarını ve puanlama kriterlerini kaynak metinleriyle birlikte listeler. İkinci adım: Her madde referans ve ekip kütüphanesiyle karşılaştırılır. Her sonucu değiştirebilirsiniz; düzenlenen maddelerin üzerine yeni bir karşılaştırma yazılmaz. Kredilerinizden düşülür.",
+  "panel.tender.hint": "Birinci adım: Yapay zekâ ihaleyi bölüm bölüm okur, yeterlik şartlarını ve puanlama kriterlerini kaynak metinleriyle birlikte listeler. İkinci adım: Her madde referans ve ekip kütüphanesiyle karşılaştırılır. Her sonucu değiştirebilirsiniz; düzenlenen maddelerin üzerine yeni bir karşılaştırma yazılmaz. Ücret hesap bakiyenizden düşülür.",
   "panel.tender.extracted": "{n} şart çıkarıldı. Gözden geçirin, ardından \"Kütüphane ile karşılaştır\" düğmesine tıklayın.",
   "panel.tender.truncated": "İhale uzun olduğundan yalnızca ilk bölümü okundu; kalan şartları elle ekleyin.",
   "panel.tender.confirmReplace": "Yeniden çıkarma, düzenlediğiniz sonuçlar dahil mevcut matrisin yerine geçer. Devam edilsin mi?",

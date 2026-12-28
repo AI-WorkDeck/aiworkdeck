@@ -130,13 +130,13 @@ Two minutes, one task — 19 short episodes on the [website](https://workdeck.ai
 
 ## Try it
 
-**Authenticated local demo (no model key or manual sign-in).** With Docker running, JDK 21, Maven 3, Node 20+, and Chrome/Edge installed, run from a source checkout:
+**Authenticated local demo (no model key or manual sign-in).** With Docker running, JDK 21, Node.js (22+ recommended), and Chrome/Edge installed (plus Maven 3 when building locally), follow [getting started](docs/getting-started.md) (mainland China: download the pinned source tarball from Beijing OSS and verify its SHA256; other regions: clone the pinned tag from GitHub) and run:
 
 ```bash
 ./scripts/quickstart.sh
 ```
 
-The command creates an isolated demo account and automatically opens four fictional case documents in a dedicated browser profile. The anonymous Docker demo is retired; existing volumes are preserved. An authenticated Docker entry is planned for 0.95.1. See [getting started](docs/getting-started.md).
+The command creates an isolated demo account, verifies and uses the commit-matched prebuilt backend by default when bundled with the source tarball (falling back to a local Maven build on mismatch or failure; set `AWD_NO_PREBUILT=1` to disable), and automatically opens four fictional case documents in a dedicated browser profile. The anonymous Docker demo is retired; existing volumes are preserved. An authenticated Docker entry is planned for 0.95.1. See [getting started](docs/getting-started.md).
 
 - **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://workdeck.ai/web?lang=en) · [website](https://workdeck.ai/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.

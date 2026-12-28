@@ -9,6 +9,7 @@
 import { getAuthHeaders, getSessionId, clearSession } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { t } from '@/i18n'
+import { requireCloudConsent } from '@/services/cloudAiConsent.js'
 import { accountRequiredError, isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
 import { createCloudConnectivity } from '@/utils/cloudConnectivity.js'
 import { withTransferProgress } from '@/utils/transferProgress.js'
@@ -301,7 +302,7 @@ async function request(options) {
             && url.startsWith(`${baseUrl.replace(/\/$/, '')}/api/`);
           if (localRequest && sentSession && sameSession()
               && !options.header?.['X-Session-Id'] && !sessionRecoveryAttempt && !headers['X-Cloud-Epoch']) {
-            clearSession();
+            clearSession({ expired: true });
             // Authentication was rejected before the operation ran. Retry once without the stale header.
             request({ ...options, sessionRecoveryAttempt: true }).then(resolve, reject);
             return;
@@ -402,16 +403,6 @@ async function request(options) {
             err.featureNotConfigured = true;
             err.feature = res.data.feature || '';
             reject(err);
-          } else if (res.data.code === 4003) {
-            // 免费额度已满（PR-C）：功能本身是好的，只是到顶了，下一步是解锁而非去设置。
-            // 打上 quotaExceeded 标记让调用方能显示解锁引导而不是通用报错。
-            // 注意：这条路径**只拒绝新增**，用户已有的数据一条都没动。
-            const msg = res.data.message || t('common.freeQuotaExceeded');
-            const err = new Error(msg);
-            err.quotaExceeded = true;
-            err.feature = res.data.feature || '';
-            err.usage = res.data.usage || null;
-            reject(err);
           } else {
             // 业务失败：code=1 或其他非0值。包晴天积分通道的拒绝（reason=bqt_*）按界面语言换成
             // 「去包晴天 App 处理」的提示，后端文案只有中英两种。码表与词条名同 utils/bqtBilling.js；
@@ -434,7 +425,7 @@ async function request(options) {
             // 且后端文案英文化后整条判定失效）
             if (res.data.code === 4010 && !isDesktopHost()
                 && accountGeneration === getCloudAccountGeneration()) {
-              clearSession();
+              clearSession({ expired: true });
               if (isOnLoginPage()) {
                 // 已经在登录页：会话清掉即可，再 reLaunch 一次只会重挂本页并重跑
                 // onLoad 的请求，构成自激循环（见 isOnLoginPage 上方注释）
@@ -462,9 +453,10 @@ async function request(options) {
             // 不再对 err.message 做中文子串匹配
             const bizErr = new Error(errorMessage);
             bizErr.code = res.data.code;
-            // 账户 SKU 购买失败的机器可读原因（already_owned / insufficient_credits /
-            // invalid_sku）：「余额不足」要多摆一个「去充值」按钮，双语 message 子串
-            // 判不住，reason 才是判据（后端 AccountController.handleSkuPurchaseException）。
+            // 拒绝时附带的内容（如 PROFILE_CHANGED 带回这一项现在的值）
+            if (res.data.data != null) bizErr.data = res.data.data;
+            // 机器可读的拒绝原因（insufficient_credits / cross_border_consent_required 等）：
+            // 双语 message 子串判不住，调用方认 reason。
             if (res.data.reason) {
               bizErr.reason = res.data.reason;
             }
@@ -479,7 +471,7 @@ async function request(options) {
             // dev-board#2204: FOREIGN_REPOSITORY names the folder; the UI words come from the locale, the path from here
             if (res.data.repoPath) bizErr.repoPath = res.data.repoPath;
             // 对话以外的功能撞上同意闸（听写、解析……）：工作台就地弹同意框，不让用户自己去设置里找
-            if (bizErr.reason === 'cross_border_consent_required' && options.accountPrompt !== false) {
+            if (bizErr.reason === 'cross_border_consent_required' && options.accountPrompt !== false && options.consentPrompt !== false) {
               uni.$emit?.('awd:consent-required')
             }
             if (isCreditsRequired(bizErr) && options.accountPrompt !== false) {
@@ -501,11 +493,11 @@ async function request(options) {
           return;
         }
         // 完整打印网络请求失败的错误信息
-        console.error('网络请求失败:', err)
+        console.error('网络请求失败:', options.logBody === false ? ((err && err.errMsg) || '[request error omitted]') : err)
         console.error('错误详情:', {
           errMsg: err.errMsg,
           statusCode: err.statusCode,
-          data: err.data,
+          data: options.logBody === false ? '[document content omitted]' : err.data,
           header: err.header,
           cookies: err.cookies,
           requestUrl: url,
@@ -589,6 +581,12 @@ export function fetchCompanyBasicInfo(payload) {
 export function requestChatSuggestion(conversationId, modelId, runId = null) {
   // Q24：带上刚结束那一轮的 runId，建议的费用算进这一轮
   return request({ url: '/api/ai/suggestions', method: 'POST', data: { conversationId, modelId, ...(runId ? { runId } : {}) }, timeout: 20000, logBody: false, accountPrompt: false });
+}
+
+/** The lawyer rejected, undid or rolled back AI changes: the local service voids the matter's earlier suggestions. No model call.
+ * scope: { conversationId } or, when no conversation is open, { projectId }. */
+export function withdrawChatSuggestions(scope) {
+  return request({ url: '/api/ai/suggestions/withdrawn', method: 'POST', data: scope, logBody: false, accountPrompt: false });
 }
 
 export function recordChatSuggestionFeedback(id, feedback) {
@@ -695,19 +693,59 @@ export function forkAiConversation(conversationId, until) {
   }).then(unwrapEnvelope);
 }
 
+function pptErrorMeta(err) {
+  if (err && err.data && typeof err.data === 'object') {
+    if (!err.reason && err.data.reason) err.reason = err.data.reason;
+    if (!err.officialPermit && err.data.officialPermit) err.officialPermit = err.data.officialPermit;
+    if (!err.provider && err.data.provider) err.provider = err.data.provider;
+  }
+  throw err;
+}
+
 /**
  * 执行 PPT 生成
- * payload: { topic, projectId, parentId, fileName, style, language, modelId, conversationId, exportEditable }
+ * payload: { topic, projectId, parentId, fileName, style, language, modelId, conversationId, exportEditable, officialPermit? }
  */
 export function performPptGeneration(payload) {
   return request({
     url: '/api/agent/ppt/generate',
     method: 'POST',
     data: payload,
+    // With a one-time permit the chat asks for the consent itself and then sends the same request again.
+    consentPrompt: !(payload && payload.officialPermit),
+    // Always suppress request & response body logs so officialPermit can never appear in console logs.
+    logBody: false,
     header: {
       'Content-Type': 'application/json',
     },
-  });
+  }).catch(pptErrorMeta);
+}
+
+/**
+ * 只重新生成一份 PPT 里缺的页（上一次只做出一部分）。后台异步跑，进度走同一套后台任务事件，
+ * 结果是一条新的 ppt_generation_result（retryOf=true）。4xx 时 reject 的 message 是后端给的原因。
+ * payload: { conversationId, projectId, fileId, exportEditable, officialPermit? }
+ */
+export function retryMissingPptPages(payload) {
+  return request({
+    url: '/api/agent/ppt/retry-missing',
+    method: 'POST',
+    data: payload,
+    consentPrompt: !(payload && payload.officialPermit),
+    // Always suppress request & response body logs: even the first 409 response carries an issued officialPermit.
+    logBody: false,
+    header: {
+      'Content-Type': 'application/json',
+    },
+  }).then((res) => {
+    // 回 200 但体里是 {status:'error'} 也算没开始
+    if (res && res.status === 'error') {
+      const err = new Error(res.message || '');
+      if (res.reason) err.reason = res.reason;
+      throw err;
+    }
+    return res;
+  }, pptErrorMeta);
 }
 
 /**
@@ -762,6 +800,42 @@ export function getAiConfig() {
     url: '/api/ai/config',
     method: 'GET'
   });
+}
+
+// 用户自己的 AI 账户（dev-board#2863，INTERFACE.md §2）。
+// 仅桌面本地模式存在；服务端返回 404 时由调用方隐藏整块。密钥绝不经过这些 HTTP 接口。
+// 后端拒绝时回 HTTP 400 + { reason }（INTERFACE.md §2）；页面按 reason 说明原因。
+function ownAiReason(err) {
+  if (err && !err.reason && err.data && err.data.reason) err.reason = err.data.reason;
+  throw err;
+}
+
+export function getOwnAiAccount() {
+  return request({
+    url: '/api/ai/own-account',
+    method: 'GET',
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
+}
+
+export function setOwnAiActive(provider) {
+  return request({
+    url: '/api/ai/own-account/active',
+    method: 'PUT',
+    data: { provider: provider || null },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
+}
+
+export function saveOwnAiModels(provider, { model, auxModel } = {}) {
+  return request({
+    url: `/api/ai/own-account/${encodeURIComponent(provider)}/models`,
+    method: 'PUT',
+    data: { model: model || '', auxModel: auxModel || '' },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
 }
 
 /**
@@ -1563,7 +1637,7 @@ export function activateLicense(code) {
 // 当前站点与可选站点（双主站）。
 // 返回 { current, pinned, multiSite, sites: [{ id, displayName, baseUrl, accountPageUrl }] }
 // 平台 AI 跨境单独同意的就地征求（对话里的同意卡、启动时的征求框）。
-// GET → { required, consentAt, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
+// GET → { required, consentAt, shared（整台机器共用的那份，不是自己那份）, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
 export function getCrossBorderConsent() {
   return request({ url: '/api/ai/cross-border-consent', method: 'GET' })
 }
@@ -1571,7 +1645,7 @@ export function getCrossBorderConsent() {
 // 改完广播当前状态：设置页可能同时开着（在对话的同意卡里点了同意）
 async function changeCrossBorderConsent(method) {
   const res = await request({ url: '/api/ai/cross-border-consent', method })
-  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '')
+  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '', !!(res && (res.data || res).shared))
   return res
 }
 
@@ -1895,8 +1969,10 @@ export function deleteAccountAvatar() {
 // 用量：两套口径分开返回（Spec §3），前端不做合并。
 // {
 //   local:    { records, promptTokens, completionTokens, totalTokens,
-//               platformCostUsd, estimatedCostUsd,
-//               recent: [{ model, createdAt, totalTokens, cost, costSource }] },
+//               platformTotals: [{ currency, chargedMicros, estimatedMicros }], platformWithoutAmount, chargesOnTheWay,
+//               estimatedCostUsd,
+//               recent: 一行一轮 [{ model, createdAt, totalTokens, costSource, cost（仅自带 Key）,
+//                         state: charged|estimate|settling|unavailable, micros, nonWalletMicros, currency, paidBy, partial }] },
 //   platform: { connected, available, message?,
 //               balanceCents, plan, allocations: [...],
 //               quotaAvailable, quotaMessage?, hasAiQuota, limitUsd, usageUsd, remainingUsd }
@@ -1912,23 +1988,13 @@ export function getAccountUsage() {
 
 // ===================== 余额 / 会员 / 充值（dev-board#183/#184/#187）=====================
 
-// 顶栏 Credits chip 的轻端点（后端带 TTL 缓存，可随 onShow 高频调）：
+// 顶栏余额的轻端点（后端带 TTL 缓存，可随 onShow 高频调）：
 // { connected, balanceCents, plan, membership: { level, key, nameZh, nameEn } | null }
 // 未连接 { connected: false }；已连接但官网不可达 { connected: true, available: false }。
 export function getAccountBalance(opts = {}) {
   return request({
     // fresh：跳过后端 60 秒缓存（AI 轮次刚扣过费、钱包刚打开）
     url: '/api/account/balance' + (opts && opts.fresh ? '?fresh=1' : ''),
-    method: 'GET',
-  }).then(unwrapEnvelope);
-}
-
-// 试用余额（试用计量 v0.1.1）。权威在账户站，后端代理方式同 /api/account/balance：
-// 未连接 { connected:false }；官网不可达 { connected:true, available:false, stale:true, ...本地缓存 }；
-// 否则 { connected:true, available:true, authoritative:true, status, remainingDays, remainingCalls, ... }。
-export function getTrialBalance() {
-  return request({
-    url: '/api/trial/balance',
     method: 'GET',
   }).then(unwrapEnvelope);
 }
@@ -1982,20 +2048,6 @@ export function getRechargeStatus(outTradeNo) {
   }).then(unwrapEnvelope);
 }
 
-// 应用内购买本地 SKU（白名单只有 feature:clipboard.unlimited / feature:stage.unlimited）。
-// 成功 { ok, feature, balanceCents }，后端已同步刷新权益并作废余额缓存；
-// 失败 reject 的 Error 上带 reason（already_owned / insufficient_credits / invalid_sku）。
-export function purchaseFeatureSku(skuId) {
-  return request({
-    url: '/api/account/purchase-sku',
-    method: 'POST',
-    data: { skuId },
-    header: {
-      'Content-Type': 'application/json',
-    },
-  }).then(unwrapEnvelope);
-}
-
 // 功能权益：{ features: [...已拥有...], catalog: [...目录全集含 enabled...],
 //            accountConnected, syncedAt, stale }
 // features 只含已拥有项——「出现在 features 里 = 已拥有」，catalog 才是带 enabled 的全集。
@@ -2038,6 +2090,36 @@ export function getPlatformServiceRemote() {
   return request({
     url: '/api/platform-services/remote',
     method: 'GET',
+  }).then(unwrapEnvelope);
+}
+
+// 官网现在的价格：{ services: [{ service, op, unit, cents }], offers: { contractReviewCents, ... } }。
+// 取不到时两项都是空的，界面就不显示价格（算法见 utils/prices.js）。
+export function getPlatformPrices() {
+  return request({
+    url: '/api/platform-services/prices',
+    method: 'GET',
+  }).then(unwrapEnvelope);
+}
+
+// 首次花余额之前要不要先说价：{ site, payer, ask: [服务], services: [{ service, op, unit, cents }] }。
+// ask 空 = 直接用；在 ask 里却没有价格 = 查不到，不许调用。always = 点过「继续」的也给价格。
+export function getPriceNotice(services, always = false) {
+  return request({
+    url: `/api/platform-services/price-notice?services=${services.map(encodeURIComponent).join(',')}&always=${always}`,
+    method: 'GET',
+  }).then(unwrapEnvelope);
+}
+
+// payer 的用户看过价格点了「继续」。{ agreed: false } = 已经换了账户或网站，要再问一次。
+export function agreeToPrices(payer, services) {
+  return request({
+    url: '/api/platform-services/price-notice',
+    method: 'POST',
+    data: { payer, services },
+    header: {
+      'Content-Type': 'application/json',
+    },
   }).then(unwrapEnvelope);
 }
 
@@ -2814,11 +2896,11 @@ export function getFileText(fileId, purpose) {
 }
 
 // OCR：截图识别（后端调用阿里云）
-export function ocrRecognize(imageBase64) {
+export function ocrRecognize(imageBase64, payer) {
   return request({
     url: '/api/ocr/recognize',
     method: 'POST',
-    data: { imageBase64 },
+    data: { imageBase64, payer },
     header: {
       'Content-Type': 'application/json',
     },
@@ -2835,6 +2917,11 @@ export function recognizeProjectFileText(projectId, fileId, data) {
     data,
     header: { 'Content-Type': 'application/json' },
   })
+}
+
+// 欢迎页「先试一件事」的示例文件（kind: contract | scan），内容全部虚构。reuse：上次建的那份 { id, name }，服务端核对没改名、没动过才给回来
+export function createSampleFile(projectId, kind, reuse) {
+  return request({ url: `/api/projects/${projectId}/files/sample`, method: 'POST', data: { kind, ...(reuse ? { reuse: reuse.id, reuseName: reuse.name } : {}) } })
 }
 
 // 取消本批识别：服务端在下一页上传前停下，取消后不再落盘
@@ -2954,8 +3041,8 @@ export function reviewDocumentLayout(projectId, data) {
 export function reviewDocInsight(projectId, data, options = {}) {
   return request({ url: `/api/projects/${projectId}/insight/review`, method: 'POST', data, logBody: false, timeout: data.deep ? 120000 : 30000, ...options })
 }
-export function parseDocInsight(projectId, docFileId) {
-  return request({ url: `/api/projects/${projectId}/insight/parse`, method: 'POST', data: { docFileId } })
+export function parseDocInsight(projectId, docFileId, payer) {
+  return request({ url: `/api/projects/${projectId}/insight/parse`, method: 'POST', data: { docFileId, payer } })
 }
 /** 最近一次解析结果：run + 实体（列表里不带检索详情）+ 全部发现（含 detail）。run=null = 没解析过。 */
 export function getDocInsight(projectId, docFileId) {
@@ -2966,8 +3053,8 @@ export function getDocInsightEntity(projectId, entityId) {
   return request({ url: `/api/projects/${projectId}/insight/entities/${entityId}`, method: 'GET' })
 }
 /** 重新检索一个实体（绕过 7 天缓存，花外部库额度，要写权限）。 */
-export function refreshDocInsightEntity(projectId, entityId) {
-  return request({ url: `/api/projects/${projectId}/insight/entities/${entityId}/refresh`, method: 'POST' })
+export function refreshDocInsightEntity(projectId, entityId, payer) {
+  return request({ url: `/api/projects/${projectId}/insight/entities/${entityId}/refresh${payer ? '?payer=' + encodeURIComponent(payer) : ''}`, method: 'POST' })
 }
 
 // Local writing vocabulary. Only lookupWritingSelection performs external retrieval.
@@ -3035,23 +3122,39 @@ export function listClipboard(q, limit = 50) {
   })
 }
 
-// 文件缓存区用量：{ fileCount, totalBytes, limited, maxFiles, maxBytes }
-// 上限常量只在后端定义一处，前端不复制，避免改额度时两边不一致。
-export function getStageUsage(projectId, folderId) {
-  const qs = folderId ? `?folderId=${encodeURIComponent(folderId)}` : ''
-  return request({
-    url: `/api/projects/${projectId}/files/stage/usage${qs}`,
-    method: 'GET',
-  }).then(unwrapEnvelope)
-}
-
-// 本机文件存储位置：{ path, defaultPath, custom, available, movedAt, entitled }
-// 只读展示不要求权益——权益失效后用户仍须看得到自己的数据在哪（entitled 告诉前端能不能改）
+// 本机文件存储位置：{ path, defaultPath, custom, available, movedAt }
 export function getStorageLocation() {
   return request({
     url: '/api/storage/location',
     method: 'GET',
   }).then(unwrapEnvelope)
+}
+
+// Disk space used by version history: { counting, counted, incomplete, totalBytes, upTo, projects }.
+// Answers at once with the last result; refresh starts a new count in the background.
+export function getVersionUsage(refresh) {
+  return request({
+    url: `/api/storage/version-usage?refresh=${refresh ? 'true' : 'false'}`,
+    method: 'GET',
+  }).then(unwrapEnvelope)
+}
+
+// "Free Up Space": { available, phase, stopping, position, total, bytes, projects, problems }.
+// check, release and stop answer at once; the work runs in the background and is followed with getVersionSpace.
+export function getVersionSpace() {
+  return request({ url: '/api/storage/version-space', method: 'GET' }).then(unwrapEnvelope)
+}
+
+export function checkVersionSpace() {
+  return request({ url: '/api/storage/version-space/check', method: 'POST' }).then(unwrapEnvelope)
+}
+
+export function releaseVersionSpace() {
+  return request({ url: '/api/storage/version-space/release', method: 'POST' }).then(unwrapEnvelope)
+}
+
+export function stopVersionSpace() {
+  return request({ url: '/api/storage/version-space/stop', method: 'POST' }).then(unwrapEnvelope)
 }
 
 // 迁移存储位置。后端先复制再校验再切指针，原目录保留为备份；失败会回滚且保持原位置。
@@ -4116,6 +4219,9 @@ export default {
   getUserActivityHistory,
   getAdminConfig,
   saveAdminConfig,
+  getOwnAiAccount,
+  setOwnAiActive,
+  saveOwnAiModels,
   getAdminUsers,
   getPlatformServices,
   getPlatformServiceRemote,
@@ -4225,18 +4331,34 @@ export function getProjectOverviewStats(projectId) {
 export function getProjectProfile(projectId) {
   return request({
     url: `/api/projects/${projectId}/profile`,
+    logBody: false,
     method: 'GET'
   });
 }
 
-/** value 传空串 = 清空该字段（服务端删行；openedAt 因此回落建档时间默认值）。 */
-export function saveProjectProfileField(projectId, fieldKey, value) {
+/**
+ * value 传空串 = 清空该字段（服务端删行；openedAt 因此回落建档时间默认值）。
+ * expected = 打开编辑时库里的值（没有就传 null）：与现在的不同时不写，回 reason=PROFILE_CHANGED，data.field 是现在的内容。
+ * 旧服务器忽略它。
+ */
+export function saveProjectProfileField(projectId, fieldKey, value, expected) {
   return request({
     url: `/api/projects/${projectId}/profile/${encodeURIComponent(fieldKey)}`,
     method: 'PUT',
-    data: { value },
-    header: { 'Content-Type': 'application/json' }
+    data: { value, expected: expected == null ? null : expected },
+    header: { 'Content-Type': 'application/json' },
+    logBody: false // 客户、对方与下一步的原文不进控制台
   });
+}
+
+/** 手填的下一步标为完成：记一条已完成的任务并清空这一句，一次做完。data = { expected, taskUid }；旧服务器没有这个接口（HTTP 404 或 405）。 */
+export function completeProjectNextStep(projectId, data) {
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/complete`, method: 'POST', data, logBody: false });
+}
+
+/** 撤销上面那一步。data = { taskUid, value }；回包 taskKept=true 表示那条任务已被改过，没有删。 */
+export function restoreProjectNextStep(projectId, data) {
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/restore`, method: 'POST', data, logBody: false });
 }
 
 /** options.before / options.beforeId 是上一页最后一条的 (updatedAt, conversationId) 复合游标，成对传。 */
@@ -5147,7 +5269,13 @@ export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
 }
 
-export function requestPluginIm(pluginId, projectId, action, params) {
+export async function requestPluginIm(pluginId, projectId, action, params) {
+  // 会话助理在云端用 AI：第一次叫它时先问（dev-board#2650）；人与人的消息不受影响
+  if (action === 'agentReply') {
+    const account = getCloudAccountGeneration()
+    await requireCloudConsent()
+    if (account !== getCloudAccountGeneration()) throw new Error(t('common.cloudAccessRefresh'))
+  }
   return request({
     url: `/api/plugins/${encodeURIComponent(pluginId)}/im`,
     method: 'POST', data: { projectId, action, params }, timeout: 120000
@@ -5435,9 +5563,12 @@ export async function verifyMatterArchive(file, { projectId = null, publicKeyPem
   if (publicKeyPem && publicKeyPem.trim()) {
     form.append('publicKeyPem', publicKeyPem.trim());
   }
+  // multipart 边界由浏览器生成，带上 JSON 的 Content-Type 后端解析不了文件。
+  const headers = { ...getAuthHeaders() };
+  delete headers['Content-Type'];
   const resp = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders() || {},
+    headers,
     body: form,
   });
   let payload = null;

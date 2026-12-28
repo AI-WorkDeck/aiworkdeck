@@ -204,7 +204,7 @@ public class ImAgentService {
     }
 
     private record Snapshot(String conversationId,Long userId,String scope,String scopeKey,String name,
-                            String title,boolean privateChat,Long projectId,String audience,List<Long> readers,String question,String context,List<AttachmentRef> files) {}
+                            String title,boolean privateChat,Long projectId,String audience,List<Long> readers,List<Long> clients,String question,String context,List<AttachmentRef> files) {}
     private record AttachmentRef(String id,String name) {}
 
     private void generate(long sourceId,String projectContext) {
@@ -246,7 +246,7 @@ public class ImAgentService {
                 } catch (RuntimeException unavailable) {shared += LangText.of("\n部分共享资料本次未读取。", "\nSome shared materials were not read this time.");}
             }
             ImSharedProjectContext.Prepared projectMaterial = sharedProjects != null && !snapshot.privateChat() && "project".equals(snapshot.scope())
-                    ? sharedProjects.prepare(snapshot.projectId(), snapshot.readers(), snapshot.question()) : null;
+                    ? sharedProjects.prepare(snapshot.projectId(), snapshot.readers(), snapshot.clients(), snapshot.question()) : null;
             String context=snapshot.context()+attachmentContext(snapshot);
             if (projectMaterial != null) context += projectMaterial.text();
             if (!shared.isBlank()) context+=LangText.of("\n所选层级的共享记忆（未读取下属项目）：\n", "\nShared memory of the selected scope (child projects have not been read):\n")+shared;
@@ -254,7 +254,7 @@ public class ImAgentService {
             requireProjectReplyAccess(snapshot.projectId(),snapshot.userId());
             String prompt=context;
             String answer=PlatformAiUserScope.call(snapshot.userId(),()-> {
-                var platform=models.getPlatformChatModel(Duration.ofSeconds(45),1800);
+                var platform=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformChatModel(Duration.ofSeconds(45),1800));
                 var response=platform.model().generate(
                         SystemMessage.from(LangText.zh("你是[[brand]]的")+snapshot.name()+"。你是明确标识的AI成员，不是真人律师。"
                                 +"仅根据这次提供的会话和资料进行只读讨论。没有编辑、发送、联网、检索文件或任何其他工具；不得声称已执行操作。"
@@ -323,7 +323,7 @@ public class ImAgentService {
             }
         }
         return new Snapshot(c.getId(),userId,c.getAgentScope(),c.getAgentScopeKey(),c.getAgentName(),c.getTitle(),
-                Boolean.TRUE.equals(c.getAgentPrivate()),projectAssociation(c),fingerprint.toString(),List.copyOf(readers),history.stream().filter(message -> message.getId() == sourceId).map(ImMessage::getText).filter(Objects::nonNull).findFirst().orElse(""),clip(context.toString(),44000),List.copyOf(readableFiles));
+                Boolean.TRUE.equals(c.getAgentPrivate()),projectAssociation(c),fingerprint.toString(),List.copyOf(readers),client.keySet().stream().filter(client::get).toList(),history.stream().filter(message -> message.getId() == sourceId).map(ImMessage::getText).filter(Objects::nonNull).findFirst().orElse(""),clip(context.toString(),44000),List.copyOf(readableFiles));
     }
 
     private String attachmentContext(Snapshot snapshot) {
@@ -376,14 +376,17 @@ public class ImAgentService {
     }
 
     private static String failureMessage(Exception failure) {
+        // 缺跨境单独同意不是额度问题：原样说清楚（dev-board#2650）
+        if (failure instanceof com.checkba.service.account.AccountException account
+                && com.checkba.service.ai.CrossBorderConsentService.REASON.equals(account.getReason())) return account.getMessage();
         if (failure instanceof com.checkba.service.account.AccountException account) return switch(account.getKind()) {
             case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.branded("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
-            case CONFLICT -> com.checkba.service.LangText.of("当前账户的AI额度不可用，请检查账户余额与额度后重试", "AI quota is unavailable for this account; please check your balance and quota and try again");
+            case CONFLICT -> com.checkba.service.LangText.of("当前账户的余额不可用，请检查账户余额后重试", "The balance of this account is unavailable; please check it and try again");
             case NETWORK -> com.checkba.service.LangText.of("账户服务暂时无法连接，请稍后重试", "Account service is temporarily unreachable; please try again later");
             default -> com.checkba.service.LangText.of("账户暂时无法使用AI，请检查账户设置后重试", "Account cannot use AI right now; please check your account settings and try again");
         };
         if (failure instanceof com.checkba.service.platform.GatewayException gateway) return switch(gateway.getKind()) {
-            case NO_CREDITS -> com.checkba.service.account.TopUp.text("creditsUsedUp", "账户Credits余额不足，充值后重试", "Insufficient account Credits balance; please top up and try again");
+            case NO_CREDITS -> com.checkba.service.account.TopUp.text("creditsUsedUp", "账户余额不足，充值后重试", "Your balance is insufficient; please top up and try again");
             case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.branded("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
             default -> com.checkba.service.LangText.of("AI服务暂时不可用，请稍后重试", "AI service is temporarily unavailable; please try again later");
         };

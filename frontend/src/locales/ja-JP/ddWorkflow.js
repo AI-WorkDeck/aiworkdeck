@@ -55,7 +55,7 @@ export default {
   "importMaterials": "作業調書をエクスプローラーにインポート",
   "draftReport": "デューデリジェンス報告書を起案",
   "draftHint": "下書きは弁護士のみに表示されます。公開後の要件は固定されるため、修正する場合はチェックリストをコピーしてください。",
-  "aiReviewEnabled": "AI チェックを有効化（公開する弁護士の AI クレジットを使用し、クライアント同意のもとで処理）",
+  "aiReviewEnabled": "AI チェックを有効化（費用は公開する弁護士のアカウントが負担し、クライアント同意のもとで処理）",
   "searchItems": "項目または要件を検索",
   "untitledItem": "無題の項目",
   "noMatchingItems": "条件に一致する項目はありません。",

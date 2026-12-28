@@ -223,6 +223,7 @@ components:
         credits: { type: integer, description: 最多会扣的整分 }
         exactCents: { type: number, description: 精确价（分，带小数）；按整分计价时不返回 }
         balanceCents: { type: integer, format: int64, nullable: true }
+        currency: { type: string, enum: [CNY, USD], description: 这个报价的币种；不知道时不返回，界面不应让用户确认 }
     TransferStatus:
       type: object
       required: [code, transfer]
@@ -2591,6 +2592,73 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/UploadResult'
                   - $ref: '#/components/schemas/Envelope'
+  /api/mobile/ai-consent:
+    get:
+      summary: 云端功能使用 AI 的单独同意：现在要不要问。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+      responses:
+        "200":
+          description: code 0 成功；未登录 code 4010。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: integer }
+                  message: { type: string, nullable: true }
+                  data:
+                    type: object
+                    nullable: true
+                    required: [state, answer]
+                    properties:
+                      state: { type: string, enum: [ask, ok, blocked], description: ask 整理前先问；blocked 说过不，不整理；ok 照常。采集件在三种状态下都照常上传保存。 }
+                      answer: { type: string, enum: ["yes", "no", ""], description: 空 = 还没有回答。 }
+    post:
+      summary: 同意。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+      responses:
+        "200":
+          description: code 0 成功；未登录 code 4010。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: integer }
+                  message: { type: string, nullable: true }
+                  data:
+                    type: object
+                    nullable: true
+                    required: [state, answer]
+                    properties:
+                      state: { type: string, enum: [ask, ok, blocked], description: ask 整理前先问；blocked 说过不，不整理；ok 照常。采集件在三种状态下都照常上传保存。 }
+                      answer: { type: string, enum: ["yes", "no", ""], description: 空 = 还没有回答。 }
+    delete:
+      summary: 不同意或撤回；当场生效。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+      responses:
+        "200":
+          description: code 0 成功；未登录 code 4010。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: integer }
+                  message: { type: string, nullable: true }
+                  data:
+                    type: object
+                    nullable: true
+                    required: [state, answer]
+                    properties:
+                      state: { type: string, enum: [ask, ok, blocked], description: ask 整理前先问；blocked 说过不，不整理；ok 照常。采集件在三种状态下都照常上传保存。 }
+                      answer: { type: string, enum: ["yes", "no", ""], description: 空 = 还没有回答。 }
   /api/mobile/media/moves:
     post:
       summary: 注册跨项目移动；必须成功注册后才上传新 targetClientMediaId

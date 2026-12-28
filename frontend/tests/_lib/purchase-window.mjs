@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as bqt from '../../src/utils/bqtBilling.js'
+const prices = existsSync(new URL('../../src/utils/prices.js', import.meta.url)) ? await import('../../src/utils/prices.js') : {}
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse } = require('@vue/compiler-sfc')
@@ -23,14 +24,15 @@ function evaluate(source, deps, tail = '') {
 }
 
 const SITES = [{ id: 'cn', baseUrl: 'https://cn.example' }, { id: 'intl', baseUrl: 'https://intl.example' }]
+export const INTRO_OFFER = { eligible: true, priceCents: 990, standardPriceCents: 14900, totalMonths: 3, usedMonths: 0, recommendedSkuId: 'pro_monthly_intro', recommendedAmountCents: 990 }
 export function app(t, component, api = {}) {
   const asked = [], toasts = [], orders = [], closed = []
   const deps = {
-    ...Vue, ...bqt, ...offers, t: (key) => key, errorText: (e, text) => text, DEFAULT_SITE: { id: 'cn', origin: '', accountPage: '' },
+    ...Vue, ...bqt, ...prices, ...offers, t: (key) => key, errorText: (e, text) => text, DEFAULT_SITE: { id: 'cn', origin: '', accountPage: '' },
     getSiteStatus: () => new Promise((resolve, reject) => asked.push({ site: (current) => resolve({ current, sites: SITES }), fail: () => reject(new Error('starting')) })),
-    getAccountBalance: async () => ({ billingLine: 'standard' }), getRechargeStatus: async () => ({}),
+    getAccountBalance: async () => ({ billingLine: 'standard' }), getCloudAccountGeneration: () => 0, getRechargeStatus: async () => ({}), getPlatformPrices: async () => ({ services: [], offers: {} }),
     createAccountRecharge: async (cents) => { orders.push(cents); return { amount: cents, present: 'redirect', redirectUrl: 'https://pay.example', outTradeNo: '' } },
-    createAccountSubscriptionOrder: async () => { orders.push('plan'); return { skuId: 'pro_monthly_intro', amount: 990, present: 'redirect', redirectUrl: 'https://pay.example', outTradeNo: '' } },
+    createAccountSubscriptionOrder: async () => { orders.push('plan'); return { skuId: 'pro_monthly_intro', amount: 990, introOffer: INTRO_OFFER, present: 'redirect', redirectUrl: 'https://pay.example', outTradeNo: '' } },
     openExternalUrl: () => {}, refreshEntitlements: async () => {}, uni: { showToast: (o) => toasts.push(o.title), $emit() {} }, ...api,
   }
   const site = evaluate(read('utils/siteLinks.js'), deps, '\nreturn { loadSiteLinks, siteLinks, accountPageUrl, resetSiteLinks, ...(typeof activeSite === "undefined" ? {} : { activeSite }) }')

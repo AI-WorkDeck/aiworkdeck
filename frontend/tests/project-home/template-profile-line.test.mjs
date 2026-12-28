@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { summarizeTemplateProfile, templateProfileLine } from '../../src/utils/projectHomeFormat.js'
 
 const PANE = readFileSync(new URL('../../src/components/project-home/ProjectHomePane.vue', import.meta.url), 'utf8')
+const STORE = readFileSync(new URL('../../src/utils/projectOverviewStore.js', import.meta.url), 'utf8')
 const TREE = readFileSync(new URL('../../src/components/FileTree.vue', import.meta.url), 'utf8')
 const ZH_PROJECTS = readFileSync(new URL('../../src/locales/zh-CN/projects.js', import.meta.url), 'utf8')
 const EN_PROJECTS = readFileSync(new URL('../../src/locales/en-US/projects.js', import.meta.url), 'utf8')
@@ -39,16 +40,12 @@ test('正文字体或字号缺失 → null，一行不渲染（不许出现 unde
   assert.equal(templateProfileLine(null), '')
 })
 
-test('ProjectHomePane：读 _模板/画像.json 走既有 getProjectFiles + getFileText，失败静默', () => {
-  assert.match(PANE, /getProjectFiles,\s*\n\s*getFileText,/, '经 api.js 既有接口取文件，不另开端点')
-  assert.ok(PANE.includes("const TEMPLATE_FOLDER_NAME = '_模板'"))
-  assert.ok(PANE.includes("const TEMPLATE_PROFILE_FILE = '画像.json'"))
+test('画像从同一棵文件树里找，找到才取正文；读坏了静默（找法本身见 overview-next.test.mjs）', () => {
   assert.ok(PANE.includes('v-if="templateLine"'), '没学过模板整行不渲染')
-  const fn = PANE.slice(PANE.indexOf('async loadTemplateProfile()'), PANE.indexOf('async loadProjectCard()'))
-  assert.ok(fn.length > 0, 'loadTemplateProfile 紧跟在 loadAll 之后')
-  assert.ok(fn.includes('catch (e)'), '要有兜底')
+  const fn = STORE.slice(STORE.indexOf('template: async (pid)'), STORE.indexOf('/** 某一份的缓存'))
+  assert.ok(fn.includes('if (!fileId) return null'), '没有画像文件就不发请求')
+  assert.ok(fn.includes('getFileText(fileId)') && fn.includes('summarizeTemplateProfile('))
   assert.ok(!/console\.warn|showToast/.test(fn), '读不到画像是新项目常态：不 warn、不 toast')
-  assert.ok(fn.includes('gen !== this.loadGeneration'), '与其余 loadX 一样守请求代')
 })
 
 test('文案走 locale（zh/en 各一份），四个占位都在', () => {

@@ -87,7 +87,7 @@ export default {
     pausedCap: "Duraklatıldı: aylık sınıra ulaşıldı",
     pausedCapLow: "Duraklatıldı: bu ayın sınırından kalan, bir çalıştırma daha için yetmiyor",
     pausedCapUnconfirmed: "Duraklatıldı: aylık sınıra tahmine göre ulaşıldı; sınırı yükseltin ya da rakamları bekleyin",
-    pausedNoBalance: "Duraklatıldı: AI kredisi bitti",
+    pausedNoBalance: "Duraklatıldı: bakiye bitti",
     pausedNotSignedIn: "Duraklatıldı: giriş yapmanız gerekiyor",
     pausedModelGone: "Duraklatıldı: modeli artık kullanılamıyor; sürdürülünce geçerli varsayılan model kullanılır",
     pausedNoAccess: "Duraklatıldı: bu dosyaya erişim yok",

@@ -102,7 +102,7 @@
   "panel.tender.extract": "Eisen extraheren",
   "panel.tender.match": "Vergelijken met bibliotheek",
   "panel.tender.export": "Exporteren naar Excel",
-  "panel.tender.hint": "Stap 1: AI leest de aanbesteding sectie voor sectie en somt de geschiktheidseisen en gunningscriteria op, elk met de brontekst. Stap 2: elk punt wordt vergeleken met de referentie- en teambibliotheek. U kunt elke conclusie wijzigen; bewerkte punten worden nooit overschreven door een nieuwe vergelijking. Wordt in rekening gebracht op uw Tegoed.",
+  "panel.tender.hint": "Stap 1: AI leest de aanbesteding sectie voor sectie en somt de geschiktheidseisen en gunningscriteria op, elk met de brontekst. Stap 2: elk punt wordt vergeleken met de referentie- en teambibliotheek. U kunt elke conclusie wijzigen; bewerkte punten worden nooit overschreven door een nieuwe vergelijking. Wordt van uw accountsaldo afgeschreven.",
   "panel.tender.extracted": "{n} eisen geëxtraheerd. Controleer ze en klik vervolgens op \"Vergelijken met bibliotheek\".",
   "panel.tender.truncated": "De aanbesteding is lang en alleen het eerste deel is gelezen; voeg de overige eisen handmatig toe.",
   "panel.tender.confirmReplace": "Opnieuw extraheren vervangt de huidige matrix, inclusief de conclusies die u hebt bewerkt. Doorgaan?",

@@ -31,7 +31,7 @@ export default {
   reconnecting: "Reconnexion…",
   reconnectedReady: "Reconnecté. L'assistant IA répond désormais en premier aux questions des clients",
   reconnectedNotReady: "Reconnecté, mais la bibliothèque de dossiers n'a toujours pas d'accès IA. Réessayez plus tard ou contactez-nous",
-  billingNote: "Les coûts d’IA des questions des clients sont débités des crédits du compte de l’éditeur.",
+  billingNote: "Les coûts d’IA des questions des clients sont débités du solde du compte de l’éditeur.",
   steps: {
     identity: "Nom et accueil",
     knowledge: "Connaissances",
