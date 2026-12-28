@@ -2130,13 +2130,13 @@ class ChatModelFactoryTest {
         when(platformAiChannel.usesUserKey(72L)).thenReturn(true);
         when(consent.hasUserConsent(72L)).thenReturn(false);
         var mainland = new PlatformModelCatalog.Catalog(original.provider(), original.currency(), original.defaultModel(),
-                original.marginMultiplier(), original.models(), 0, java.util.Set.of(SMALL), original.helperModels(), java.util.Set.of());
+                original.marginMultiplier(), original.models(), 0, java.util.Set.of(SMALL), original.helperModels(), java.util.Set.of(), null);
         doReturn(mainland).when(catalog).current();
         var selected = PlatformAiUserScope.call(72L, factory::getSmallHelperModel);
         assertEquals(SMALL, factory.modelIdOf(selected));
         verify(consent, never()).requireForUserCall(any(), anyBoolean());
         var maxOnlyMainland = new PlatformModelCatalog.Catalog(original.provider(), original.currency(), original.defaultModel(),
-                original.marginMultiplier(), original.models(), 0, java.util.Set.of("qwen3.8-max"), original.helperModels(), java.util.Set.of());
+                original.marginMultiplier(), original.models(), 0, java.util.Set.of("qwen3.8-max"), original.helperModels(), java.util.Set.of(), null);
         doReturn(maxOnlyMainland).when(catalog).current();
         assertEquals("qwen3.8-max", PlatformAiUserScope.call(72L, () -> factory.modelIdOf(factory.getSmallHelperModel())));
         doThrow(new IllegalStateException("consent revoked")).when(consent).requireForUserCall(72L, false);
