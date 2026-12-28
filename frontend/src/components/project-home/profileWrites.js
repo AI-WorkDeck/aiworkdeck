@@ -4,6 +4,7 @@
 //
 // 有没有被别人改过、有没有权限，由后端在写入的那一刻判断（请求带上打开编辑时的原值 expected）。
 // 这里只负责发请求、把结果说清楚，和替用户留着没存成的字；不依赖任何页面还在不在。
+import { ref } from 'vue'
 import { getProjectProfile, saveProjectProfileField, completeProjectNextStep, restoreProjectNextStep } from '@/services/api.js'
 import { t } from '@/i18n'
 import { getCurrentUser, onSessionChanged } from '@/utils/auth.js'
@@ -53,7 +54,11 @@ const keyOf = (projectId, fieldKey, who = owner()) => `${who}|${projectId}|${fie
 
 // ---- 没存成的字：只在内存里（刷新、关掉就没有了），按用户编号分 ----
 // 会话过期不清：同一个人重新登录后还给他。他自己退出、或换了另一个人登录，就清掉。
+// 不写本机存储、不放剪贴板、不在后台重试（dev-board#2954）：只有他点「再存一次」、或离开前补存一次。
 const drafts = new Map()
+/** 留下的字有变化就加一：面板据此重画「未保存」 */
+export const draftVersion = ref(0)
+const changedDrafts = () => { draftVersion.value++ }
 let seqNow = 0
 const nextSeq = () => ++seqNow
 /** 每一格最近存成的是第几段：比它早的不再收，免得早先卡住的那次晚回来失败，又把旧字塞给他 */
@@ -67,7 +72,10 @@ const savedSeq = new Map()
 export function keepDraft(projectId, fieldKey, draft, { who = owner(), seq = nextSeq() } = {}) {
   const key = keyOf(projectId, fieldKey, who)
   if ((owner() && owner() !== who) || (savedSeq.get(key) || 0) > seq) return
-  if (!drafts.has(key) || drafts.get(key).seq <= seq) drafts.set(key, { seq, draft })
+  if (!drafts.has(key) || drafts.get(key).seq <= seq) {
+    drafts.set(key, { seq, draft })
+    changedDrafts()
+  }
 }
 /** 没有写权限而没存成的字：[{ fieldKey, value }]。字段已经打不开了，由面板原样摆出来让他复制走 */
 export function refusedDrafts(projectId) {
@@ -77,8 +85,18 @@ export function refusedDrafts(projectId) {
 export const peekDraft = (projectId, fieldKey) => (drafts.get(keyOf(projectId, fieldKey)) || {}).draft
 export function takeDraft(projectId, fieldKey) {
   const draft = peekDraft(projectId, fieldKey)
-  drafts.delete(keyOf(projectId, fieldKey))
+  dropDraft(projectId, fieldKey)
   return draft
+}
+/** 不要了（他改回原样、按了 Esc、选了「不保存，离开」） */
+export function dropDraft(projectId, fieldKey) {
+  if (drafts.delete(keyOf(projectId, fieldKey))) changedDrafts()
+}
+/** 这个项目里没存上的字（无权写的另由面板摆出来）：[{ fieldKey, value, expected, changed }] */
+export function unsavedDrafts(projectId) {
+  const mine = keyOf(projectId, '')
+  return [...drafts].filter(([key, { draft }]) => key.startsWith(mine) && !draft.refused)
+    .map(([key, { draft }]) => ({ fieldKey: key.slice(mine.length), value: draft.value, expected: draft.expected, changed: !!draft.changed }))
 }
 
 // ---- 退出应用（Cmd+Q、关窗口）：先把写到一半的存下来 ----
@@ -99,17 +117,20 @@ export function onQuitCommit(commit) {
   return () => editors.delete(commit)
 }
 /**
- * 退出守卫（utils/desktopQuitGuard.js）来问。后端答了但没存（被别人改过、无权、出错）：拦下这次退出，字还在框里；
- * 后端没有应答：不拦，否则后端坏了就退不出去。
+ * 退出守卫（utils/desktopQuitGuard.js）来问：把正开着的提交、等在途的。第一道存不上的不在这里拦，
+ * 由随后的退出确认（confirmQuitWithDrafts）点名问他「留在这里 / 不保存，离开」（dev-board#2954）。
+ * final（确认之后的最后一道）：确认期间又写的、还在存的、存失败的，报 failed 拦下这次退出；他在确认里明确丢掉的不算（复审 A-1）。
  */
-registerQuitSave('profile-writes', async () => {
-  let failed = 0
-  for (const commit of [...editors]) if (commit()) failed++
+registerQuitSave('profile-writes', async ({ final = false } = {}) => {
+  for (const commit of [...editors]) commit(final ? { fresh: true } : undefined)
   let timer
-  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve([]), QUIT_WAIT_MS) })
-  const results = await Promise.race([Promise.all(running), limit])
+  const limit = new Promise((resolve) => { timer = setTimeout(resolve, QUIT_WAIT_MS) })
+  await Promise.race([Promise.all(running), limit])
   clearTimeout(timer)
-  return { failed: failed + results.filter((r) => r.state === 'changed' || (['failed', 'forbidden'].includes(r.state) && typeof r.error.code === 'number')).length }
+  if (!final) return { failed: 0 }
+  const dropped = quitAttempt?.discarded || new Map()
+  const left = [...leftOverValues(scopeOf(null))].filter(([key, value]) => !(dropped.has(key) && sameValue(dropped.get(key), value)))
+  return { failed: left.length }
 }, { profile: true })
 
 // ---- 同一个字段的写一个接一个：后一次要拿前一次存成的值作原值 ----
@@ -211,6 +232,8 @@ async function failure(projectId, fieldKey, error, who) {
 
 /** 每个字段最近一次保存：之前那次没存成也不必再说，他已经写了更新的 */
 const saves = new Map()
+/** 这一格正在存 */
+export const saving = (projectId, fieldKey) => saves.has(keyOf(projectId, fieldKey))
 
 /**
  * 存一个字段。expected = 打开编辑时库里的值。
@@ -222,7 +245,7 @@ export const saveField = tracked(async function saveField(projectId, fieldKey, v
   const key = keyOf(projectId, fieldKey)
   const who = owner() // 回来时可能已经读不到他是谁了
   const seq = nextSeq()
-  const mine = {}
+  const mine = { value }
   saves.set(key, mine)
   const run = inLine(projectId, fieldKey, async ({ last, land }) => {
     // 打开编辑时上一次还在路上：看到的是存之前的，现在库里是他自己上一次写的
@@ -236,7 +259,10 @@ export const saveField = tracked(async function saveField(projectId, fieldKey, v
     savedSeq.set(key, Math.max(seq, savedSeq.get(key) || 0))
     // 更早留下的不用了；和刚存进去一样的也不用了，除非后面还排着别的保存（那次存完，库里就不是它了）
     const kept = drafts.get(key)
-    if (kept && (kept.seq < seq || (saves.get(key) === mine && sameValue(kept.draft.value, value)))) drafts.delete(key)
+    if (kept && (kept.seq < seq || (saves.get(key) === mine && sameValue(kept.draft.value, value)))) {
+      drafts.delete(key)
+      changedDrafts()
+    }
     return { state: 'saved' }
   } catch (e) {
     if ((!e.gone && saves.get(key) !== mine) || (savedSeq.get(key) || 0) > seq) return { state: 'superseded', error: e }
@@ -346,4 +372,117 @@ onSessionChanged((event) => {
   // 重新登录的是同一个人：他的留着。退出（没有当前用户）或换了人：别人的一概清掉
   const mine = owner() && `${owner()}|`
   for (const kept of [drafts, attempts, savedSeq]) for (const key of [...kept.keys()]) if (!mine || !key.startsWith(mine)) kept.delete(key)
+  changedDrafts()
 })
+
+// ---- 离开之前（关项目、切项目、回欢迎页、关窗口 / 退出）：每一栏再存一次，存不上就点名问他（dev-board#2954） ----
+
+/** 离开前等存的上限：服务没应答时不能让他一直等 */
+const LEAVE_WAIT_MS = 5000
+/**
+ * 一次离开：一个等待期限、一个决定。欢迎页命令先落盘检查一次、随后 leaveWorkbench 再检查一次，两段共用同一个。
+ * 他选的「不保存，离开」只管这一次：下一次离开是新的 attempt，从头再问。
+ */
+export function leaveAttempt() {
+  return { deadline: Date.now() + LEAVE_WAIT_MS, decided: false }
+}
+/** 最多等到这次离开的期限 */
+function within(run, attempt) {
+  const left = attempt.deadline - Date.now()
+  if (left <= 0) return Promise.resolve()
+  let timer
+  const limit = new Promise((resolve) => { timer = setTimeout(resolve, left) })
+  return Promise.race([run, limit]).finally(() => clearTimeout(timer))
+}
+const projectOf = (key) => key.split('|')[1]
+const fieldOf = (key) => key.split('|').slice(2).join('|')
+/** 归这次离开管的键：某个项目的，或（退出时）当前用户名下全部的 */
+const scopeOf = (projectId) => (projectId == null ? `${owner()}|` : keyOf(projectId, ''))
+
+/** 留下的字各存一次（不重试；这次离开里已经存过、正在存的不重复发）。被别处改过的照旧带原值，不盖掉 */
+function saveDraftsOnce(scope, tried) {
+  const jobs = []
+  for (const [key, { draft }] of [...drafts]) {
+    if (!key.startsWith(scope) || tried.has(key)) continue
+    const projectId = projectOf(key), fieldKey = fieldOf(key)
+    const pid = Number(projectId) || projectId
+    if (saving(pid, fieldKey)) continue
+    jobs.push(saveField(pid, fieldKey, draft.value, draft.expected).then((result) => {
+      if (result.state === 'changed') keepDraft(pid, fieldKey, { ...draft, changed: draft.changed || !result.known }, { who: result.who, seq: result.seq })
+      else if (result.state === 'forbidden') keepDraft(pid, fieldKey, { ...draft, refused: true }, { who: result.who, seq: result.seq })
+    }))
+  }
+  return Promise.all(jobs)
+}
+
+/** 还没存上的：留下的字，加上发出去还没回来的（键 → 字） */
+function leftOverValues(scope) {
+  const left = new Map()
+  for (const [key, { draft }] of drafts) if (key.startsWith(scope)) left.set(key, draft.value)
+  for (const [key, { value }] of saves) if (key.startsWith(scope) && !left.has(key)) left.set(key, value)
+  return left
+}
+const leftOver = (scope) => [...leftOverValues(scope).keys()]
+
+async function settleBeforeLeaving(scope, attempt) {
+  const tried = new Set()
+  // 等的这几秒里他可能又在别的栏里写了字（退出确认段已放开界面）：每轮再收一遍开着的框，
+  // 收到新的就在期限内接着等；正开着的那一格刚提交、或本来就在存的，这一次就算它的「再存一次」（复审 A-1）
+  for (let round = 0; ; round++) {
+    for (const commit of [...editors]) commit(round ? { fresh: true } : undefined)
+    const fresh = [...saves.keys()].filter((key) => key.startsWith(scope) && !tried.has(key))
+    if (round && !fresh.length) break
+    for (const key of fresh) tried.add(key)
+    await within((async () => {
+      await Promise.all([...running])
+      await saveDraftsOnce(scope, tried)
+    })(), attempt)
+  }
+  return leftOver(scope)
+}
+
+/** 点名问：「留在这里」返回 false；「不保存，离开」丢掉这些字、返回 true */
+async function askAboutLeftovers(keys, scope, attempt) {
+  const names = [...new Set(keys.map((key) => t('projects.profileField.' + fieldOf(key))))].join(t('projects.unsaved.listSep'))
+  const leave = await new Promise((resolve) => {
+    uni.showModal({
+      title: t('projects.unsaved.leaveTitle'),
+      content: t('projects.unsaved.leaveBody', { fields: names }),
+      confirmText: t('projects.unsaved.discardLeave'),
+      cancelText: t('projects.unsaved.stay'),
+      success: (res) => resolve(!!(res && res.confirm)),
+      fail: () => resolve(false),
+    })
+  })
+  if (!leave) return false
+  attempt.decided = true
+  attempt.discarded = leftOverValues(scope) // 他丢掉的是这几份字：之后在途的那一笔失败回来，也不再拦他
+  for (const commit of [...editors]) commit({ drop: true })
+  for (const key of [...drafts.keys()]) if (key.startsWith(scope)) drafts.delete(key)
+  changedDrafts()
+  return true
+}
+
+/**
+ * 关项目、切项目、回欢迎页之前：正开着的那一格、正在存的、留下的，都再存一次，一共最多等 5 秒。
+ * 还有没存上的就点名问他：「留在这里」返回 false，原处不动；「不保存，离开」返回 true。
+ * attempt：同一次离开的前后两段检查共用（leaveAttempt）。不给就是一次单独的离开。
+ */
+export async function confirmLeaveWithDrafts(projectId, attempt = leaveAttempt()) {
+  if (attempt.decided) return true
+  if (projectId == null || projectId === '') return true
+  const scope = scopeOf(projectId)
+  const left = await settleBeforeLeaving(scope, attempt)
+  return left.length ? askAboutLeftovers(left, scope, attempt) : true
+}
+
+/** 这次退出的确认：最后一道保存据此认出他明确丢掉的字 */
+let quitAttempt = null
+/** 退出应用、关窗口前（退出守卫的确认段调用）：同上，管当前用户名下所有项目。返回 false 表示他选了留下 */
+export async function confirmQuitWithDrafts() {
+  const attempt = leaveAttempt()
+  quitAttempt = attempt
+  const scope = scopeOf(null)
+  const left = await settleBeforeLeaving(scope, attempt)
+  return left.length ? askAboutLeftovers(left, scope, attempt) : true
+}

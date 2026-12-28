@@ -15,6 +15,13 @@
           <text class="profile-field-value">{{ $t('projects.next.membersCount', { count: shown.members }, shown.members) }}</text>
         </view>
       </view>
+      <!-- 没存上的字（dev-board#2954）：原样摆着、写明「未保存」，给「再存一次」 -->
+      <view v-for="d in unsaved" :key="'unsaved-' + d.fieldKey" class="profile-unsaved" :data-unsaved="d.fieldKey" role="status">
+        <text class="profile-field-label">{{ fieldLabel(fieldOf(d.fieldKey)) }}</text>
+        <text class="profile-unsaved-text" dir="auto">{{ displayValue({ fieldKey: d.fieldKey, fieldValue: d.value }) }}</text>
+        <text class="profile-unsaved-mark">{{ markOf(d) }}</text>
+        <component :is="'button'" v-if="canEdit" type="button" class="profile-link profile-unsaved-retry" @click="saveAgain(d.fieldKey)">{{ $t('projects.unsaved.saveAgain') }}</component>
+      </view>
       <component :is="'button'" v-if="canEdit && !stale" type="button" class="profile-link profile-edit-btn" @click="enterEdit"><LinkGlyph :name="shown.complete ? 'pencil' : 'plus'" />{{ $t(shown.complete ? 'projects.next.editProfile' : 'projects.next.fillProfile') }}</component>
     </template>
 
@@ -86,6 +93,11 @@
             <text v-if="conflict" class="profile-conflict-text" dir="auto">{{ conflict }}</text>
           </view>
           <text v-else-if="hintOf(f)" class="profile-field-hint">{{ hintOf(f) }}</text>
+          <view v-if="unsavedOf(f.fieldKey)" class="profile-unsaved" :data-unsaved="f.fieldKey" role="status">
+            <text v-if="editingKey !== f.fieldKey" class="profile-unsaved-text" dir="auto">{{ displayValue({ fieldKey: f.fieldKey, fieldValue: unsavedOf(f.fieldKey).value }) }}</text>
+            <text class="profile-unsaved-mark">{{ markOf(unsavedOf(f.fieldKey)) }}</text>
+            <component :is="'button'" type="button" class="profile-link profile-unsaved-retry" @click="saveAgain(f.fieldKey)">{{ $t('projects.unsaved.saveAgain') }}</component>
+          </view>
         </view>
       </view>
     </template>
@@ -108,7 +120,7 @@ import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
 import { CONFIRM_MS, dropEarlyPick, dropKey } from '@/components/project-home/actionGuard.js'
-import { keepDraft, onFieldSaved, onQuitCommit, sameValue, storedValue, takeDraft } from '@/components/project-home/profileWrites.js'
+import { draftVersion, dropDraft, keepDraft, onFieldSaved, onQuitCommit, peekDraft, sameValue, saving, storedValue, unsavedDrafts } from '@/components/project-home/profileWrites.js'
 
 // 用 getter 动态取词，确保热切换语言时立即生效
 const PLACEHOLDERS = {
@@ -159,6 +171,10 @@ export default {
     },
     matterTypeLabels() {
       return this.matterTypes.map((opt) => this.matterTypeLabel(opt))
+    },
+    /** 这个项目里没存上的字：只在内存里，别处刷新了内容也不替换（dev-board#2954） */
+    unsaved() {
+      return draftVersion.value >= 0 ? unsavedDrafts(this.projectId) : []
     },
   },
   watch: {
@@ -256,16 +272,59 @@ export default {
         this.commitEdit()
       } else if (this.stash() && this.conflict !== null) this.sayUnsaved()
     },
-    /** 退出应用之前。正提示着「被改过」：存不了，要他自己按回车或 Esc 决定，返回 true */
-    commitForQuit() {
+    /**
+     * 离开、退出之前。正提示着「被改过」：存不了，字先留下，要他自己决定，返回 true。
+     * drop：他选了「不保存，离开」，开着的这一格直接收起，不留字。
+     */
+    commitForQuit({ drop = false, fresh = false } = {}) {
+      if (drop) {
+        this.cancelEdit()
+        return false
+      }
+      // fresh：离开等待期里再收一遍，只收他新写的；已经留下、这次离开里存过的不再发（不重试，复审 A-1）
+      if (fresh) {
+        if (!this.editingKey) return false
+        this.readBox()
+        const kept = peekDraft(this.editingProject, this.editingKey)
+        if (this.untouched || (kept && sameValue(kept.value, this.draft))) return false
+      }
       if (this.conflict === null) {
         this.untouched = false // 上次没存成还给他的也试一次：退出之后就没有了。有没有被别人改过由后端比对
         this.leaveField()
         return false
       }
-      this.applySaves()
-      this.readBox()
+      this.stash()
       return !!this.editingKey && !sameValue(this.draft, this.opened)
+    },
+    fieldOf(fieldKey) {
+      return this.fields.find((f) => f.fieldKey === fieldKey) || { fieldKey, label: fieldKey }
+    },
+    unsavedOf(fieldKey) {
+      return this.unsaved.find((d) => d.fieldKey === fieldKey) || null
+    },
+    /** 被别处改过（已知、或现在库里已不是他开始写时的值）：说「别处已改过」 */
+    markOf(d) {
+      const elsewhere = d.changed || !sameValue(d.expected, storedValue(this.fields.find((f) => f.fieldKey === d.fieldKey)))
+      return this.$t(elsewhere ? 'projects.unsaved.conflictMark' : 'projects.unsaved.mark')
+    },
+    /** 「再存一次」：带他开始写时的原值，被别处改过就不盖掉。正在存的不重复发 */
+    saveAgain(fieldKey) {
+      if (!this.canEdit || saving(this.projectId, fieldKey)) return
+      let value, expected
+      if (this.editingKey === fieldKey) {
+        this.applySaves()
+        this.readBox()
+        value = this.draft
+        expected = this.base
+        keepDraft(this.editingProject, fieldKey, { value, expected, changed: this.unread })
+        this.cancelEdit()
+      } else {
+        const kept = peekDraft(this.projectId, fieldKey)
+        if (!kept) return
+        value = kept.value
+        expected = kept.expected
+      }
+      this.$emit('save', { projectId: this.projectId, fieldKey, value, expected })
     },
     leaveEdit() {
       if (this.stash()) this.sayUnsaved()
@@ -334,7 +393,10 @@ export default {
       if (!this.editingKey) return false
       this.applySaves()
       this.readBox()
-      if (sameValue(this.draft, this.opened)) return false
+      if (sameValue(this.draft, this.opened)) {
+        if (sameValue(this.draft, this.expected)) dropDraft(this.editingProject, this.editingKey) // 改回了原样
+        return false
+      }
       keepDraft(this.editingProject, this.editingKey, { value: this.draft, expected: this.base, changed: this.unread, refused }, { who })
       return true
     },
@@ -351,8 +413,12 @@ export default {
     openField(fieldKey) {
       const f = this.fields.find((x) => x.fieldKey === fieldKey)
       const stored = storedValue(f)
-      let kept = takeDraft(this.projectId, fieldKey)
-      if (kept && sameValue(kept.value, stored)) kept = null // 其实已经是这个了
+      // 留下的字打开时不拿走：存上之前「未保存」一直写着（dev-board#2954）
+      let kept = peekDraft(this.projectId, fieldKey)
+      if (kept && sameValue(kept.value, stored)) {
+        dropDraft(this.projectId, fieldKey) // 其实已经是这个了
+        kept = null
+      }
       this.editingKey = fieldKey
       this.editingProject = this.projectId
       this.composing = false
@@ -427,6 +493,7 @@ export default {
       const field = this.editingKey
       if (e.key === 'Escape') {
         e.stopPropagation()
+        dropDraft(this.editingProject, field) // Esc 是放弃他写的
         this.cancelEdit()
       } else {
         if (e.target && typeof e.target.value === 'string') this.draft = this.seen(e.target.value)
@@ -458,7 +525,12 @@ export default {
       // 只是打开看一眼又关上（或连按两下空格），不能把它变成「用户填写」
       const beforeValue = this.opened
       this.cancelEdit()
-      if (sameValue(value, beforeValue)) return
+      if (sameValue(value, beforeValue)) {
+        if (sameValue(value, this.expected)) dropDraft(this.editingProject, fieldKey) // 改回了原样
+        return
+      }
+      // 留着的字跟上他刚写的：这次存不上，「未保存」旁边就是这一句
+      if (peekDraft(this.editingProject, fieldKey)) keepDraft(this.editingProject, fieldKey, { value, expected: this.expected })
       this.$emit('save', { projectId: this.editingProject, fieldKey: fieldKey, value: value, expected: this.expected })
     },
     // AwdSelect 直接抛下标
@@ -532,6 +604,22 @@ export default {
 }
 
 .profile-conflict-title {
+  color: var(--awd-warning-text);
+}
+
+.profile-unsaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--awd-space-1) var(--awd-space-2);
+}
+
+.profile-unsaved-text {
+  color: var(--awd-text);
+  overflow-wrap: anywhere;
+}
+
+.profile-unsaved-mark {
   color: var(--awd-warning-text);
 }
 

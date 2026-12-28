@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "Di sini",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Tersedia",
-  "catalogAvailabilityWaiting": "Menunggu komputer"
+  "catalogAvailabilityWaiting": "Menunggu komputer",
+  "unsaved": {
+    "mark": "Belum disimpan",
+    "conflictMark": "Belum disimpan: diubah di tempat lain",
+    "saveAgain": "Simpan lagi",
+    "leaveTitle": "Ada informasi perkara yang belum disimpan",
+    "leaveBody": "Belum disimpan: {fields}. Jika Anda keluar tanpa menyimpan, perubahan ini akan hilang.",
+    "stay": "Tetap di sini",
+    "discardLeave": "Jangan simpan, keluar",
+    "listSep": ", "
+  }
 }
