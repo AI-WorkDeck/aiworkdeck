@@ -7,6 +7,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import * as esm from '../lib/brand.mjs'
+import { brandValues } from '../lib/scan.mjs'
 import * as tokens from '../lib/tokens.mjs'
 
 const cjs = createRequire(import.meta.url)('../lib/brand.cjs')
@@ -47,6 +48,22 @@ test('names, forms, company and site values reach the tokens', () => {
   assert.equal(esm.resolveTokens('[[data.dir]]', esm.tokenValues(esm.loadBrand({ env: {} }), 'zh-CN')), '.aiworkdeck')
   assert.throws(() => say('[[brand:acc]]', 'en-US'), /\[\[brand:acc\]\] has no value; add forms\.acc .* brand\.json/)
   assert.equal(say('[[wiki link]] stays', 'en-US'), '[[wiki link]] stays')
+})
+
+test('a site with a company of its own names that one, and only that one', () => {
+  const def = esm.loadBrand({ env: {} })
+  const company = (locale, site) => esm.tokenValues(def, locale, site).company
+  const [gongFu, us] = ['BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED', 'Zhen Shan Mei Grace Legacy US Limited']
+  assert.deepEqual(['zh-CN', 'zh-TW', 'en-US', 'de-DE'].map((l) => company(l, 'intl')), [us, us, us, us], 'it has no Chinese name')
+  assert.deepEqual(['zh-CN', 'en-US'].map((l) => company(l, 'cn')), ['北京公富信息技术有限公司', gongFu])
+  assert.equal(company('en-US'), gongFu, 'without a site the default one, cn, counts')
+  assert.equal(esm.tokenValues(def, 'en-US', 'intl')['company.short'], us, 'no short name given')
+  assert.equal(esm.resolveBrand(def).tokens.intl['zh-CN'].company, us)
+  const values = (loaded) => brandValues(loaded).filter((v) => v.key.startsWith('sites.') && v.key.includes('.company.'))
+  assert.ok(['Zhen Shan Mei Grace Legacy US Limited', '10745170', '8 The Green, STE A, Dover, DE 19901, USA'].every((v) => values(def).some((x) => x.value === v)), 'the checks for other brands look for it')
+  const acme = esm.loadBrand({ dir: ACME, env: {} })
+  assert.deepEqual(['cn', 'intl'].map((s) => esm.tokenValues(acme, 'en-US', s).company), ['Acme Testing Ltd', 'Acme Testing Ltd'])
+  assert.deepEqual(values(acme), [])
 })
 
 test('site tokens name every site, and are empty when the brand has no such site', () => {

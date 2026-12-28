@@ -21,7 +21,7 @@ contents: Contents
 
 個人データ管理者：BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司)。中国北京市に設立。統一社会信用コード：911101053483482356。登記住所：Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China。連絡先：[[support.email]]。
 
-[[web.host]] と www.workdeck.ai は同じ会社が運営しますが、インフラ、データベース、アカウント、パスワード、残高、購入済み権利およびアカウントキーは別々で、移転できません。他方のサイトを利用するには別途登録し、その利用規約とプライバシーポリシーをご確認ください。
+[[web.host]] は BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED が運営しています。www.workdeck.ai は国際版サイトであり、Zhen Shan Mei Grace Legacy US Limited が独自の規約に基づいて運営しています。両サービスのデータベース、アカウント、パスワード、残高、購入済みの利用権およびアカウントキーは別々のものであり、移転することはできません。もう一方のサイトを利用するには、そのサイトで登録し、その利用規約とプライバシーポリシーをご確認ください。
 
 ## 2. Data and purposes {#data}
 

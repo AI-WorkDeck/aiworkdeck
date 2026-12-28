@@ -21,7 +21,7 @@ De onderstaande details over machtigingen en lokale registraties betreffen Andro
 
 Verwerkingsverantwoordelijke: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), opgericht in Beijing, China. Uniforme sociale kredietcode: 911101053483482356. Geregistreerd adres: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Contact: [[support.email]].
 
-[[web.host]] en www.workdeck.ai worden door hetzelfde bedrijf beheerd. Infrastructuur, databases, accounts, wachtwoorden, tegoeden, gekochte rechten en accountsleutels blijven gescheiden en zijn niet overdraagbaar. Registreer u afzonderlijk voor de andere site en lees de voorwaarden en het privacybeleid daarvan.
+[[web.host]] wordt beheerd door BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. www.workdeck.ai is de internationale site, die door Zhen Shan Mei Grace Legacy US Limited onder eigen voorwaarden wordt beheerd. De databases, accounts, wachtwoorden, tegoeden, gekochte rechten en accountsleutels van de twee diensten zijn gescheiden en niet overdraagbaar. Om de andere site te gebruiken, registreert u zich daar en raadpleegt u de voorwaarden en het privacybeleid van die site.
 
 ## 2. Data and purposes {#data}
 

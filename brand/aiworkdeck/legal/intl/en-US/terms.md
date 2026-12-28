@@ -1,34 +1,35 @@
 ---
 eyebrow: Legal
-effective: Effective 2026-08-08 · Company information revised 2026-11-16
+effective: Effective 2026-12-26 · Company information revised 2026-12-26
 contents: Contents
 ---
 
 # Terms of Service
 
-These Terms form an agreement between you and BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED ("we", "us") covering [[web.host]], the AI WorkDeck desktop application, the Office add-ins, the Skill and plugin plazas and related services (together, the "Service"). By registering an account, generating an account key or otherwise using the Service, you confirm that you have read, understood and accepted these Terms.
+These Terms form an agreement between you and Zhen Shan Mei Grace Legacy US Limited ("we", "us") covering [[web.host]], the AI WorkDeck desktop application, the Office add-ins, the Skill and plugin plazas and related services (together, the "Service"). By registering an account, generating an account key or otherwise using the Service, you confirm that you have read, understood and accepted these Terms. For accounts registered before these Terms took effect, see clause 1.
 
 ## The short version {highlights}
 
 - **AI output is not legal advice.** We do not provide legal services and no lawyer-client or agency relationship arises from your use of the Service. AI output may contain incorrect facts, repealed provisions and cases that do not exist. You must verify it independently before relying on it.
-- **The desktop application's interface is currently available in Chinese only.** The website is bilingual, but the software you download is not. Please confirm this works for you before you buy anything — see clause 2.
 - **You are responsible for what you send to the AI.** Content you send through the platform AI channel is transmitted to a model provider in the United States. Do not submit material you are not permitted to disclose.
 - **An account key is equivalent to your credentials.** It is shown in full only once; the consequences of disclosure are yours. Revoke it in your account immediately if it leaks.
 - **Credits granted by us (creator earnings, gifts, redemption codes) expire 24 months after they are credited and cannot be withdrawn.** Credits you top up yourself never expire and can be refunded when you close your account. Spending draws on the expiring balance first.
 - **If you are a consumer in the EU, EEA or UK, buying Credits starts immediate performance and ends your 14-day right of withdrawal for that purchase.** You are asked to confirm this at checkout. We still refund a purchase whose Credits you have not spent — see clause 7.
 - **Our liability is capped** — see clause 12. The cap does not exclude liability for our wilful misconduct or gross negligence, for death or personal injury, or for anything the law does not allow us to exclude.
 - **Disputes go to arbitration before the Hong Kong International Arbitration Centre (HKIAC) under the laws of Hong Kong SAR** — see clause 16. If you are a consumer, that clause does not take away the protections of the mandatory law where you live.
-- [[web.host]] and www.aiworkdeck.com are operated by the same company. Their infrastructure, databases, accounts, passwords, balances, purchased entitlements and account keys remain separate and are not transferable. To use the other site, register there and consult its terms and privacy policy.
+- [[web.host]] is the international site. From 21:00 on 26 December 2026 (Beijing time), the US company operates the new international service. Earlier contracts and data responsibilities for accounts that have not changed contract are handled separately as described in clause 1. The mainland site remains a separate service. www.aiworkdeck.com is a different service for mainland China, operated by BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED ("Beijing Gongfu") under its own terms. The databases, accounts, passwords, balances, purchased entitlements and account keys of the two services are separate and are not transferable. To use the other site, register there and consult its terms and privacy policy.
 
 ## 1. Parties and scope {#parties}
 
-Service operator: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), incorporated in Beijing, China. Unified Social Credit Code: 911101053483482356. Registered address: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Contact: [[support.email]].
+Service operator: Zhen Shan Mei Grace Legacy US Limited, a corporation incorporated in Delaware, United States. Delaware File Number: 10745170. Registered office: 8 The Green, STE A, Dover, DE 19901, USA. Contact: [[support.email]].
 
 These Terms cover [[web.host]], the desktop application, the Office add-ins, the Skill and plugin plazas, and other related services we may offer. Parts of the desktop application released under an open-source license (see the LICENSE file in the code repository) are additionally governed by that license; where the license conflicts with these Terms, the license prevails for those parts.
 
-> [[web.host]] and www.aiworkdeck.com are operated by the same company. Their infrastructure, databases, accounts, passwords, balances, purchased entitlements and account keys remain separate and are not transferable. To use the other site, register there and consult its terms and privacy policy.
+> [[web.host]] is the international site. From 21:00 on 26 December 2026 (Beijing time), the US company operates the new international service. Earlier contracts and data responsibilities for accounts that have not changed contract are handled separately as described in clause 1. The mainland site remains a separate service. www.aiworkdeck.com is a different service for mainland China, operated by BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED ("Beijing Gongfu") under its own terms. The databases, accounts, passwords, balances, purchased entitlements and account keys of the two services are separate and are not transferable. To use the other site, register there and consult its terms and privacy policy.
 
-> **The desktop application ships with a Chinese-language interface.** This website is available in English and Chinese, but the software itself — menus, dialogs, settings, error messages — is currently Chinese only, and so is most of the in-app help. The AI features respond in the language you write in, and documents you edit are unaffected. We say this plainly here because it is the single thing most likely to disappoint someone who buys on the strength of an English website. If it is a problem for you, do not buy.
+Original contracting parties for accounts registered before 21:00 on 26 December 2026 (Beijing time) are the Hong Kong company or Beijing Gongfu, as identified in [previously applicable texts](/en/legal/previous). The US company provides the new service under these Terms to new accounts and accounts that validly change contract. Beijing Gongfu holds the server and backup accounts; that does not make it another party to the new contract.
+
+**Accounts registered earlier.** For an existing account, your previous service relationship ends and the US company takes over your account, balance and purchased entitlements under these Terms only when you expressly agree to the change of contract. Continued use is not agreement, and the previous company's accrued liabilities and your existing claims are not waived. If you do not agree, your previous contract and current services continue; you must agree first to make a new payment on the website. Accounts whose original contracting party is Beijing Gongfu cannot change contract or make new payments on the website for now. Buying with your existing balance continues as before. Amounts you paid for the international site earlier count towards the liability cap in clause 12.
 
 These Terms exist in English and Chinese. In the event of any discrepancy, the English version prevails.
 
@@ -64,9 +65,9 @@ You must also observe the professional conduct and confidentiality rules that ap
 
 ## 5. Your content and data {#content}
 
-The desktop application is local-first: your documents, projects and work history stay on your own device by default. We do not upload, retain or access them.
+The desktop application uses a local-first design. Your documents, projects and work records are stored on your own device by default. Except for project-catalogue information and the computer name uploaded automatically after sign-in, and content handled under the Privacy Policy when you use online or cloud features or send feedback, we do not upload, retain or access them.
 
-The exceptions are features you trigger yourself. When you use the platform AI channel, the content you choose to send is processed by a model provider. When you use plugins that require network access (speech synthesis, document parsing), the relevant content goes to that provider. When you send us product feedback, the text and any attachment you include are uploaded to our feedback inbox. The Privacy Policy sets out each of these flows and where the servers are.
+The exceptions are features you trigger yourself. When you use the platform AI channel, the content you choose to send is processed by a model provider. When you use plugins that require network access (speech synthesis, document parsing), the relevant content goes to that provider. When you use the team vault, mobile uploads or cloud backup, the relevant content is stored on a server. When you send us product feedback, the text and any attachment you include are uploaded to our feedback inbox. The Privacy Policy sets out each of these flows and where the servers are.
 
 You warrant that what you submit to the Service contains no information you are not permitted to disclose, no material infringing third-party intellectual property or trade secrets, and nothing unlawful. Claims, disputes or penalties arising from your content are yours to bear.
 
@@ -92,7 +93,7 @@ You are responsible for your own tax position on anything you earn through the p
 
 ## 7. Credits: payment, spending, tax and cancellation {#payment}
 
-Credits are the single unit of account across the Service. Topping up gives you Credits, which are used directly for platform AI, Skill and plugin purchases and feature unlocks — there is no separate "allocation" step. Payment is processed by Stripe; the amount and description shown at checkout govern.
+Credits are the single unit of account across the Service. Topping up gives you Credits, which are used directly for platform AI, Skill and plugin purchases and feature unlocks — there is no separate "allocation" step. Website payments on the international site are collected by Zhen Shan Mei Grace Legacy US Limited through its Stripe account. From 21:00 on 26 December 2026 (Beijing time), payments are taken only from new accounts and accounts that have agreed to the change of contract. The change of contract does not release the original contracting party from its refund obligations for earlier payments. The amount and description shown at checkout govern. Purchases inside the mobile app are handled by the app store and its registered developer or seller: Zhen Shan Mei Grace Legacy Limited (a Hong Kong company) on Google Play. You may request a refund of those purchases through the store's process, without affecting your rights under these Terms or the law.
 
 Credits fall into two classes with different rights:
 
@@ -121,7 +122,7 @@ We may change prices and plans. Changes apply only to orders placed after they t
 
 ## 8. Intellectual property {#ip}
 
-Except as an open-source license provides otherwise, intellectual property in the Service and its software, interfaces, documentation, trade marks and logos belongs to us or the respective right holders. "AI WorkDeck" and its logo are our marks and may not be used in ways likely to cause confusion without our written permission.
+Except as an open-source license provides otherwise, intellectual property in the Service and its software, interfaces, documentation, trade marks and logos is held by Beijing Gongfu or other right holders and is used by us with permission. The workdeck.ai domain is registered to Beijing Gongfu. "AI WorkDeck" and its logo may not be used in ways likely to cause confusion without the right holder's written permission.
 
 We grant you a non-exclusive, non-transferable, revocable license to use the Service, subject to these Terms, for your own or your organization's business purposes. You may not reverse-engineer the Service (except as an open-source license or mandatory law permits), circumvent its licensing or billing mechanisms, scrape it in bulk, or resell, rent or timeshare it to third parties.
 
@@ -139,7 +140,7 @@ We may add, change or discontinue parts of the Service. If we discontinue someth
 
 Desktop updates come as in-app patches or as full installers, per the release notes page. You may decline updates, but older versions may lose online functionality as interfaces change.
 
-The desktop application runs on your own machine and depends on it. We do not back up your local documents or work history — that is yours to arrange.
+The desktop application runs on your own machine and depends on it. Except when you choose to use the cloud-backup feature, we do not back up your local documents or work history — that is yours to arrange.
 
 ## 11. No warranties {#warranty}
 
@@ -167,7 +168,7 @@ This clause applies only to losses actually caused by your breach, and only so f
 
 ## 14. Termination {#termination}
 
-You may stop using the Service and close your account at any time from your account page. We will then handle your personal information as set out in the Privacy Policy, and your account keys stop working immediately. Unspent topped-up Credits can be refunded under clause 7.
+You may stop using the Service and close your account at any time from your account page. We will then handle your personal information as set out in the Privacy Policy, and your account keys stop working immediately. Closure ends your account and access. Customer-workspace and shared materials are handled separately under clause 8 of this site's Privacy Policy; sharing does not automatically exempt them from deletion. Contact us for help transferring a sole administrator's role; that process must not unreasonably delay your closure request. Unspent topped-up Credits can be refunded under clause 7.
 
 We may terminate the Service to you if you seriously breach these Terms. Termination does not affect rights and obligations already accrued. Clauses 5, 8, 11 to 13 and 16 survive termination.
 

@@ -65,9 +65,11 @@ export function brandValues(loaded) {
     if (v !== b.ids.desktop.artifactBaseName) add(`name.locales.${p}`, v, 'text')
   }
   // registrationLabel and incorporatedOn say nothing about whose product it is.
-  const { legalName, shortName, copyrightHolder, registrationNo, registeredAddress, registrationAuthority, legalRepresentative } = b.company
-  all('company', { legalName, copyrightHolder, registrationNo, registeredAddress, registrationAuthority }, 'text')
-  all('company', { shortName, legalRepresentative }, 'word')
+  for (const [key, company] of [['company', b.company], ...Object.entries(b.sites).map(([id, s]) => [`sites.${id}.company`, s?.company])]) {
+    const { legalName, shortName, copyrightHolder, registrationNo, registeredAddress, registrationAuthority, legalRepresentative } = company || {}
+    all(key, { legalName, copyrightHolder, registrationNo, registeredAddress, registrationAuthority }, 'text')
+    all(key, { shortName, legalRepresentative }, 'word')
+  }
   all('contact', b.contact, 'text')
   const { tagline, lead, valueStatement, sourcesCaption } = loaded.copy.copy
   for (const [key, v] of Object.entries({ tagline, lead, valueStatement, sourcesCaption })) for (const l of ['zh', 'zh-Hant', 'en']) add(`copy.${key}.${l}`, v && v[l], 'text')
