@@ -23,6 +23,7 @@ import com.checkba.service.ai.TokenUsageService;
 import com.checkba.service.ai.memory.MatterNames;
 import com.checkba.service.ai.memory.document.MemoryDocumentService;
 import com.checkba.service.ai.memory.document.MemoryOrganizationGateway;
+import com.checkba.service.ai.memory.document.MemorySpaceView;
 import com.checkba.service.ai.own.OwnAiAccounts;
 import com.checkba.service.ai.own.OwnAiProvider;
 import com.checkba.service.ai.own.OwnAiRouting;
@@ -37,9 +38,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -56,9 +59,10 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * End-to-end routing verification for #2723 (own AI account) + #2685 ({@link KeepAskService}):
- * when the user's own AI account is selected, splitting and edited-line checking route strictly
- * through {@code OWN_ACCOUNT} and never silently fall back to official AI ({@code AWD_CLOUD}).
+ * End-to-end routing verification for #2723 (own AI account) + #2685 ({@link KeepAskService})
+ * + #2695 ({@link KeptLinesService}): when the user's own AI account is selected, splitting,
+ * edited-line checking, and kept-line move/edit checks route strictly through {@code OWN_ACCOUNT}
+ * and never silently fall back to official AI ({@code AWD_CLOUD}).
  */
 @DataJpaTest(properties = {"spring.jpa.database-platform=org.hibernate.dialect.H2Dialect", "security.local-mode=true"})
 @Import({MemoryDocumentService.class, MatterNames.class, ClientCapabilityService.class})
@@ -89,6 +93,7 @@ class KeepOwnAccountRoutingTest {
     private OwnAiRoutingFixture fixture;
     private ChatModelFactory factory;
     private KeepAskService service;
+    private KeptLinesService keptLines;
 
     private final List<String> seenAuth = new CopyOnWriteArrayList<>();
     private final List<String> seenModels = new CopyOnWriteArrayList<>();
@@ -159,6 +164,7 @@ class KeepOwnAccountRoutingTest {
         usage = mock(TokenUsageService.class);
 
         service = new KeepAskService(messages, members, runs, factory, usage, pages, matterNames, projects, clients);
+        keptLines = new KeptLinesService(pages, service, projects);
 
         when(organizations.listSpaces(anyLong())).thenReturn(List.of());
         when(members.hasReadPermission(any(), any())).thenReturn(true);
@@ -242,6 +248,55 @@ class KeepOwnAccountRoutingTest {
         assertEquals("project", saved.saved().get(0).space(), "Unchecked edited line must stay in project");
         assertTrue(seenAuth.isEmpty());
         verifyNoInteractions(platformAiChannel, platformCreditsGate, platformModelCatalog, usageAccountant, crossBorderConsent);
+    }
+
+    @Test
+    void keptLinesMoveAndEditRouteStrictlyToOwnAccountAuxModelNeverOfficial() {
+        String projectSpace = space("project");
+        pages.write(user, projectSpace, "kept/own-move.md", "# 写函一律用“贵公司”\n", 0);
+        KeptLinesService.Line initial = keptLines.page(user, matter.getId()).lines().get(0);
+
+        // Moving from project to user (all matters) invokes KeepAskService.onlyHereAsked -> getAuxChatModel -> OWN_ACCOUNT aux model.
+        KeptLinesService.Changed moved = keptLines.move(
+                user, new KeptLinesService.Target(matter.getId(), initial.space(), initial.path(), initial.revision(), null, "user", null));
+        assertFalse(moved.here());
+        assertEquals("user", moved.line().space());
+
+        // Editing a user (all matters) line also checks via OWN_ACCOUNT aux model.
+        nextContent.set("{\"items\":[{\"text\":\"写函落款统一写我方团队\",\"names\":[],\"fact\":false}]}");
+        KeptLinesService.Changed edited = keptLines.edit(
+                user, new KeptLinesService.Target(matter.getId(), moved.line().space(), moved.line().path(), moved.line().revision(), "写函落款统一写我方团队", null, null));
+        assertFalse(edited.here());
+        assertEquals("user", edited.line().space());
+        assertEquals("写函落款统一写我方团队", edited.line().text());
+
+        assertEquals(List.of("Bearer fake-deepseek", "Bearer fake-deepseek"), seenAuth);
+        assertEquals(List.of("deepseek-flash", "deepseek-flash"), seenModels);
+        verifyNoInteractions(platformAiChannel, platformCreditsGate, platformModelCatalog, usageAccountant, crossBorderConsent);
+    }
+
+    @Test
+    void keptLinesNeverFallsBackToOfficialWhenOwnAccountHasNoKey() {
+        String projectSpace = space("project");
+        pages.write(user, projectSpace, "kept/own-nokey.md", "# 写函一律用“贵公司”\n", 0);
+        KeptLinesService.Line initial = keptLines.page(user, matter.getId()).lines().get(0);
+
+        fixture.accounts.replaceAll(Map.of());
+
+        ResponseStatusException err = assertThrows(ResponseStatusException.class, () ->
+                keptLines.move(user, new KeptLinesService.Target(matter.getId(), initial.space(), initial.path(), initial.revision(), null, "user", null)));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, err.getStatusCode());
+        assertEquals("project", keptLines.page(user, matter.getId()).lines().get(0).space(), "Line must stay in project when own account cannot check it");
+        assertTrue(seenAuth.isEmpty());
+        verifyNoInteractions(platformAiChannel, platformCreditsGate, platformModelCatalog, usageAccountant, crossBorderConsent);
+    }
+
+    private String space(String scope) {
+        return pages.localSpaces(user, matter.getId()).stream()
+                .filter(s -> scope.equals(s.scope()) && s.id() != null)
+                .map(MemorySpaceView::id)
+                .findFirst()
+                .orElseThrow();
     }
 
     private Project project(String name) {
