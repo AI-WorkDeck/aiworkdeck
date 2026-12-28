@@ -122,7 +122,7 @@ public final class BidLeadNormalizer {
                 "", "", "", "", "", "", "", "",
                 summary,
                 fullText,
-                extractFirstSafeHttpUrl(raw),
+                extractFirstSafeHttpsUrl(raw),
                 List.of(),
                 provider
         );
@@ -170,7 +170,7 @@ public final class BidLeadNormalizer {
         } else {
             summary = truncate(summary, MAX_SUMMARY_CHARS);
         }
-        String sourceUrl = sanitizeHttpUrl(firstNonBlank(node,
+        String sourceUrl = sanitizeHttpsUrl(firstNonBlank(node,
                 "来源链接", "原文链接", "公告链接", "链接", "sourceUrl", "originalUrl", "url", "link"));
         List<LeadRecord.Attachment> attachments = extractAttachments(node);
 
@@ -382,10 +382,10 @@ public final class BidLeadNormalizer {
                 if (out.size() >= 50) break;
                 if (elem == null || elem.isNull()) continue;
                 if (elem.isTextual()) {
-                    String url = sanitizeHttpUrl(elem.asText(""));
+                    String url = sanitizeHttpsUrl(elem.asText(""));
                     if (!url.isEmpty()) out.add(new LeadRecord.Attachment(url, url));
                 } else if (elem.isObject()) {
-                    String url = sanitizeHttpUrl(firstNonBlank(elem, "url", "link", "href", "下载地址", "链接", "文件链接"));
+                    String url = sanitizeHttpsUrl(firstNonBlank(elem, "url", "link", "href", "下载地址", "链接", "文件链接"));
                     String name = firstNonBlank(elem, "name", "fileName", "title", "名称", "文件名");
                     if (!url.isEmpty()) {
                         out.add(new LeadRecord.Attachment(name.isEmpty() ? url : name, url));
@@ -397,7 +397,7 @@ public final class BidLeadNormalizer {
         return List.of();
     }
 
-    static String sanitizeHttpUrl(String candidate) {
+    static String sanitizeHttpsUrl(String candidate) {
         if (candidate == null) return "";
         String trimmed = candidate.trim();
         if (trimmed.isEmpty() || trimmed.length() > 2048) return "";
@@ -405,8 +405,7 @@ public final class BidLeadNormalizer {
             URI uri = URI.create(trimmed);
             String scheme = uri.getScheme();
             if (scheme == null) return "";
-            String lower = scheme.toLowerCase(Locale.ROOT);
-            if (!"https".equals(lower) && !"http".equals(lower)) return "";
+            if (!"https".equalsIgnoreCase(scheme)) return "";
             if (uri.getRawUserInfo() != null && !uri.getRawUserInfo().isEmpty()) return "";
             if (uri.getHost() == null || uri.getHost().isBlank()) return "";
             return uri.toASCIIString();
@@ -415,11 +414,11 @@ public final class BidLeadNormalizer {
         }
     }
 
-    private static String extractFirstSafeHttpUrl(String text) {
+    private static String extractFirstSafeHttpsUrl(String text) {
         if (text == null || text.isEmpty()) return "";
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://[^\\s\\)\\]>\"'<>]+").matcher(text);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("https://[^\\s\\)\\]>\"'<>]+", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
         while (m.find()) {
-            String safe = sanitizeHttpUrl(m.group());
+            String safe = sanitizeHttpsUrl(m.group());
             if (!safe.isEmpty()) return safe;
         }
         return "";

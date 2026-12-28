@@ -84,10 +84,12 @@ class BidLeadNormalizerTest {
                     "投标截止时间": "2027-01-20",
                     "公告类型": "公开招标",
                     "正文": "一、项目概况：开展并购尽职调查。二、资格要求：具有律师事务所执业许可证。",
-                    "原文链接": "javascript:alert(1)",
+                    "原文链接": "http://insecure.gov.cn/notice/99",
                     "附件列表": [
                       {"name": "招标文件.pdf", "url": "https://example.gov.cn/files/rfp.pdf"},
+                      {"name": "明文附件.pdf", "url": "http://example.gov.cn/files/http-only.pdf"},
                       {"name": "恶意链接", "url": "file:///etc/passwd"},
+                      {"name": "脚本链接", "url": "javascript:alert(1)"},
                       {"name": "含凭据链接", "url": "https://user:pass@example.gov.cn/secret.pdf"}
                     ]
                   }
@@ -100,10 +102,28 @@ class BidLeadNormalizerTest {
         assertEquals("某咨询公司", detail.agency());
         assertTrue(detail.fullText().contains("律师事务所执业许可证"));
         assertFalse(detail.summary().isEmpty());
-        assertEquals("", detail.sourceUrl(), "javascript: URL must be stripped");
-        assertEquals(1, detail.attachments().size(), "file:// and credentialed URLs must be stripped");
+        assertEquals("", detail.sourceUrl(), "http:// URL must be stripped under HTTPS-only contract");
+        assertEquals(1, detail.attachments().size(), "http://, file://, javascript: and credentialed URLs must be stripped");
         assertEquals("招标文件.pdf", detail.attachments().get(0).name());
         assertEquals("https://example.gov.cn/files/rfp.pdf", detail.attachments().get(0).url());
+    }
+
+    @Test
+    void proseFallbackRejectsHttpAndExtractsOnlyHttpsUrls() {
+        String httpOnly = """
+                # 某市法务采购公告
+                原公告链接：http://insecure.ccgp.gov.cn/notice/111
+                """;
+        LeadRecord httpDetail = BidLeadNormalizer.normalizeDetail(httpOnly, "id-http-only", "byo-mcp:qichacha-tender");
+        assertEquals("", httpDetail.sourceUrl(), "http:// in fallback prose must be rejected");
+
+        String mixed = """
+                # 某市法务采购公告
+                旧地址：http://insecure.ccgp.gov.cn/notice/111
+                安全地址：https://www.ccgp.gov.cn/notice/222
+                """;
+        LeadRecord mixedDetail = BidLeadNormalizer.normalizeDetail(mixed, "id-mixed", "byo-mcp:qichacha-tender");
+        assertEquals("https://www.ccgp.gov.cn/notice/222", mixedDetail.sourceUrl());
     }
 
     @Test

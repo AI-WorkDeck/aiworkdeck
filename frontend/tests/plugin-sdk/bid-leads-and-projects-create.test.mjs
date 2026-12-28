@@ -19,14 +19,22 @@ function mountPane({
   hidden = false,
   focused = true,
   clicked = true,
+  accountScope = '',
+  localStorageMap = new Map(),
+  throwOnStorageWrite = false,
+  projectFiles = [],
   createResp = async (pluginId, payload) => ({ code: 0, data: { projectId: '88', name: payload.name, created: true } }),
   bidLeadsResp = async (pluginId, op, body) => ({ code: 0, data: { op, pluginId, body } }),
 } = {}) {
   const events = []
   const calls = { create: [], bidLeads: [] }
-  const uni = { $on() {}, $off() {}, $emit: (...args) => events.push(args), showToast() {} }
+  const uni = { $on() {}, $off() {}, $emit: (...args) => events.push(args), showToast() {}, getStorageSync() { return null } }
   const frame = { blurred: 0, blur() { this.blurred++; doc.activeElement = null } }
   const doc = { visibilityState: hidden ? 'hidden' : 'visible', activeElement: focused ? frame : { tagName: 'INPUT' } }
+  const storage = {
+    getItem: (k) => (localStorageMap.has(k) ? localStorageMap.get(k) : null),
+    setItem: (k, v) => { if (throwOnStorageWrite) throw new Error('QuotaExceededError'); localStorageMap.set(k, String(v)) }
+  }
 
   const noop = async () => ({})
   const options = new Function(
@@ -50,9 +58,9 @@ function mountPane({
     noop, noop, noop, noop,
     noop, noop, noop, noop,
     noop, noop, noop,
-    async () => [],
+    async () => projectFiles,
     uni,
-    { addEventListener() {}, removeEventListener() {} },
+    { addEventListener() {}, removeEventListener() {}, localStorage: storage },
     () => 'zh-CN',
     () => 'light',
     () => ({}),
@@ -67,6 +75,7 @@ function mountPane({
     surface: 'workspace',
     projectId,
     openProjectId: null,
+    accountScope,
     permissions,
     businessActions: {},
     $refs: { pluginFrame: frame },
@@ -178,4 +187,36 @@ test('bidLeads rejects calls without network permission or with unknown operatio
   const badOp = mountPane({ projectId: null, permissions: ['network'] })
   assert.equal((await badOp.vm.handleCall('services.request', { service: 'bidLeads', operation: 'dropTable', params: {} })).error.code, 'unknown_operation')
   assert.equal(badOp.calls.bidLeads.length, 0)
+})
+
+test('plugin storage is partitioned by account scope and propagates localStorage write failures', async () => {
+  const sharedLocalStorage = new Map()
+  const userA = mountPane({ accountScope: 'u101', localStorageMap: sharedLocalStorage })
+  const userB = mountPane({ accountScope: 'u202', localStorageMap: sharedLocalStorage })
+
+  assert.equal(userA.vm.buildContext().accountKey, 'u101')
+  assert.equal(userB.vm.buildContext().accountKey, 'u202')
+  assert.equal((await userA.vm.handleCall('storage.set', { key: 'pendingAutoBid', value: { leadId: 'L1' } })).ok, true)
+  assert.deepEqual((await userA.vm.handleCall('storage.get', { key: 'pendingAutoBid' })).result.value, { leadId: 'L1' })
+  assert.equal((await userB.vm.handleCall('storage.get', { key: 'pendingAutoBid' })).result.value, null)
+
+  const failing = mountPane({ accountScope: 'u101', throwOnStorageWrite: true })
+  const failed = await failing.vm.handleCall('storage.set', { key: 'pendingAutoBid', value: { leadId: 'L2' } })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.error.code, 'quota_exceeded')
+})
+
+test('ui.openSettings({section:"mcp"}) opens MCP settings focusing qichacha-tender and files.list preserves updatedAt', async () => {
+  const h = mountPane({
+    permissions: ['ai', 'file_read'],
+    projectId: 7,
+    projectFiles: [{ id: 12, name: 'draft.docx', parentId: null, isFolder: false, fileSize: 2048, updatedAt: '2026-12-27T19:00:00' }]
+  })
+  const opened = await h.vm.handleCall('ui.openSettings', { section: 'mcp' })
+  assert.equal(opened.ok, true)
+  assert.deepEqual(h.events.filter(e => e[0] === 'awd:open-settings').map(e => e[1]), [{ nav: 'mcp', service: 'qichacha-tender' }])
+
+  const list = await h.vm.handleCall('files.list', {})
+  assert.equal(list.ok, true)
+  assert.deepEqual(list.result.files, [{ id: '12', path: 'draft.docx', name: 'draft.docx', size: 2048, updatedAt: '2026-12-27T19:00:00' }])
 })

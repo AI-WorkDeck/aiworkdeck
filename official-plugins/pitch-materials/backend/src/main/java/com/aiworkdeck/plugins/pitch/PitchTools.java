@@ -357,6 +357,7 @@ public class PitchTools implements HostAware {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("path", info.path());
         out.put("fileId", info.id());
+        out.put("size", filled.bytes().length);
         out.put("unknownPlaceholders", filled.unknown());
         out.put("overflowSlides", filled.overflowSlides());
         // 对话里只回泄露条数，不把真实客户名交给模型

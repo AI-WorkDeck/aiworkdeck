@@ -1,21 +1,91 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Pure bid-lead logic: practice-area profile inference (zero real client names), lead match ranking,
-// 15-min local search cache, announcement Markdown formatting, HTTPS-only URL guard, dropped RFP detection,
-// and incremental compliance matrix merging preserving lawyer-edited rows.
+// Pure bid-lead logic: controlled-taxonomy practice-area profile inference (sanitized against client/matter names),
+// lead match ranking, full-key & connection-scoped search cache, 20-locale tokenized project naming & announcement
+// formatting, HTTPS-only URL guard, bounded navigation handoff, draft modification fingerprinting,
+// dropped RFP detection, and incremental compliance matrix merging preserving lawyer-edited rows.
 (function (root, factory) {
-  const api = factory();
+  let bundledL10n = (root && root.AWD_PITCH_L10N) || null;
+  if (!bundledL10n && typeof require === 'function') {
+    try {
+      const vm = require('node:vm');
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const src = fs.readFileSync(path.join(__dirname, 'panel-l10n.js'), 'utf8');
+      const box = {};
+      box.window = box;
+      box.self = box;
+      vm.runInNewContext(src, box);
+      if (box.AWD_PITCH_L10N) bundledL10n = box.AWD_PITCH_L10N;
+    } catch (e) { /* optional */ }
+  }
+  const api = factory(bundledL10n);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.AWD_LEADS_CORE = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (BUNDLED_L10N) {
   'use strict';
 
   const DEFAULT_TTL_MS = 15 * 60 * 1000;
+  const MAX_CACHE_ENTRIES = 6;
+  const MAX_PERSISTED_CACHE_ENTRIES = 4;
+  const MAX_CACHED_LEADS = 30;
   const DEFAULT_LEGAL_KEYWORDS_ZH = ['法律顾问', '法律服务'];
   const DEFAULT_LEGAL_KEYWORDS_EN = ['legal counsel', 'legal services'];
   const DEFAULT_INFO_TYPES_ZH = ['招标公告'];
 
+  // Controlled practice-area taxonomy: automatic outbound QCC keyword inference ONLY emits entries from
+  // this fixed legal vocabulary (never arbitrary free-text copied from credentials/tags/areas).
+  const CONTROLLED_LEGAL_TAXONOMY = [
+    { zh: '常年法律顾问', en: 'legal counsel', aliases: ['常年法律顾问', '常年顾问', '法律顾问', 'general counsel', 'legal counsel', 'retainer'] },
+    { zh: '法律服务', en: 'legal services', aliases: ['法律服务', '综合法律', 'legal service', 'legal services'] },
+    { zh: '国企合规', en: 'state-owned compliance', aliases: ['国企合规', '国有企业', '国企', '国资', '城投', 'soe', 'state-owned'] },
+    { zh: '合规管理', en: 'compliance', aliases: ['合规管理', '合规体系', '企业合规', '合规', 'compliance', 'regulatory'] },
+    { zh: '建设工程', en: 'construction', aliases: ['建设工程', '建筑工程', '工程总承包', 'epc', 'construction', 'infrastructure'] },
+    { zh: '房地产', en: 'real estate', aliases: ['房地产', '不动产', '土地', '城市更新', 'real estate', 'property'] },
+    { zh: '公司治理', en: 'corporate governance', aliases: ['公司治理', '公司法', '公司业务', '股权架构', 'corporate', 'governance'] },
+    { zh: '并购重组', en: 'M&A', aliases: ['并购重组', '兼并收购', '资产重组', '收并购', '并购', 'm&a', 'merger', 'acquisition'] },
+    { zh: '投融资', en: 'investment and financing', aliases: ['投融资', '私募股权', '风险投资', '基金', 'pe', 'vc', 'investment', 'financing'] },
+    { zh: '资本市场', en: 'capital markets', aliases: ['资本市场', '证券发行', '上市', 'ipo', '债券发行', '发债', 'capital market', 'securities'] },
+    { zh: '金融资管', en: 'banking and finance', aliases: ['金融资管', '银行金融', '资产管理', '信托', '保险', '金融', 'banking', 'finance', 'asset management'] },
+    { zh: '争议解决', en: 'dispute resolution', aliases: ['争议解决', '民商事诉讼', '商事仲裁', '诉讼', '仲裁', 'litigation', 'arbitration', 'dispute'] },
+    { zh: '知识产权', en: 'intellectual property', aliases: ['知识产权', '专利', '商标', '著作权', '商业秘密', 'intellectual property', 'patent', 'trademark'] },
+    { zh: '劳动用工', en: 'employment', aliases: ['劳动用工', '劳动人事', '劳动争议', '劳动合规', 'employment', 'labor'] },
+    { zh: '涉外法律', en: 'cross-border legal', aliases: ['涉外法律', '跨境投资', '国际贸易', '海商海事', 'cross-border', 'international trade', 'maritime'] },
+    { zh: '破产重整', en: 'restructuring and insolvency', aliases: ['破产重整', '破产清算', '债务重组', '重整', 'insolvency', 'bankruptcy', 'restructuring'] },
+    { zh: '税务法律', en: 'tax', aliases: ['税务法律', '税法', '税务筹划', '税务', 'tax'] },
+    { zh: '政府法律顾问', en: 'government legal counsel', aliases: ['政府法律顾问', '行政法', '行政复议', '行政诉讼', '政府采购', 'government', 'administrative'] },
+    { zh: '数据合规', en: 'data compliance', aliases: ['数据合规', '网络安全', '个人信息保护', '隐私保护', 'data privacy', 'cybersecurity'] },
+    { zh: '反垄断', en: 'antitrust', aliases: ['反垄断', '反不正当竞争', '经营者集中', '竞争法', 'antitrust', 'competition'] },
+    { zh: '能源环保', en: 'energy and environment', aliases: ['能源环保', '新能源', '双碳', '环保', '矿产', 'energy', 'environment', 'esg'] },
+    { zh: '医药健康', en: 'healthcare and life sciences', aliases: ['医药健康', '生命科学', '医疗合规', '医药', 'healthcare', 'life sciences', 'pharma'] },
+    { zh: '基础设施', en: 'infrastructure and PPP', aliases: ['基础设施', '特许经营', 'ppp', '公用事业', 'public utilities'] },
+    { zh: '尽职调查', en: 'due diligence', aliases: ['尽职调查', '专项核查', 'legal due diligence', 'due diligence'] }
+  ];
+
+  const COMPANY_SUFFIXES = /(?:有限责任公司|股份有限公司|集团有限公司|投资集团|发展集团|控股集团|有限公司|集团公司|集团|公司|银行|证券|基金|研究所|学院|中心|委员会|管理局|办公室|事务所|（示例）|\(示例\)|\(sample\))$/iu;
+
   function str(v) { return v == null ? '' : String(v).trim(); }
+
+  function getL10nTable() {
+    if (typeof self !== 'undefined' && self.AWD_PITCH_L10N) return self.AWD_PITCH_L10N;
+    if (typeof globalThis !== 'undefined' && globalThis.AWD_PITCH_L10N) return globalThis.AWD_PITCH_L10N;
+    return BUNDLED_L10N || {};
+  }
+
+  function resolveTranslator(locale, translator) {
+    if (typeof translator === 'function') return translator;
+    const table = getL10nTable();
+    const loc = str(locale) || 'zh-CN';
+    const dict = table[loc] || table[loc.split('-')[0]] || table['en-US'] || table['zh-CN'] || {};
+    const fallback = table['en-US'] || table['zh-CN'] || {};
+    return function t(key, vars) {
+      let s = dict[key] != null ? dict[key] : (fallback[key] != null ? fallback[key] : key);
+      if (vars && typeof vars === 'object') {
+        s = String(s).replace(/\{(\w+)\}/g, (_, k) => (vars[k] == null ? '' : String(vars[k])));
+      }
+      return s;
+    };
+  }
 
   function splitTerms(v, max) {
     const out = [];
@@ -48,7 +118,7 @@
     return n;
   }
 
-  // Strictly HTTPS only, no credentials/userinfo (matches host ui.openUrl policy).
+  // Strictly HTTPS only, no credentials/userinfo (matches backend BidLeadNormalizer & host ui.openUrl policy).
   function sanitizeHttpsUrl(raw) {
     const s = str(raw);
     if (!s || s.length > 2048) return '';
@@ -60,56 +130,144 @@
     return u.href;
   }
 
-  /**
-   * Infer default search profile from the firm's library practice areas/tags or Law Firm Management overview.
-   * PRIVACY INVARIANT: NEVER reads or emits real client names (`client` / `clientName`).
-   */
-  function inferSearchProfile(library, lawfirmOverview, savedPrefs, locale) {
-    const isZh = !str(locale) || /^zh/i.test(str(locale));
-    const prefs = savedPrefs && typeof savedPrefs === 'object' ? savedPrefs : {};
-    const counts = new Map();
-    const bump = (term, weight) => {
-      const clean = str(term).replace(/[（(][^）)]*[）)]/g, '').trim();
-      if (!clean || clean.length < 2 || clean.length > 24) return;
-      counts.set(clean, (counts.get(clean) || 0) + weight);
+  function clientNameVariants(raw) {
+    const base = str(raw).replace(/[（(][^）)]*[）)]/g, '').trim();
+    if (!base || base.length < 2) return [];
+    const out = new Set([base.toLowerCase()]);
+    let cur = base;
+    for (let i = 0; i < 4; i++) {
+      const next = cur.replace(COMPANY_SUFFIXES, '').trim();
+      if (!next || next === cur || next.length < 2) break;
+      out.add(next.toLowerCase());
+      cur = next;
+    }
+    return Array.from(out);
+  }
+
+  function extractForbiddenTerms(library, lawfirmOverview) {
+    const forbidden = new Set();
+    const addName = (raw) => {
+      clientNameVariants(raw).forEach((v) => { if (v.length >= 2) forbidden.add(v); });
+    };
+    const addTitle = (raw) => {
+      const clean = str(raw).toLowerCase();
+      if (clean.length >= 4) forbidden.add(clean);
     };
 
     const lib = library && typeof library === 'object' ? library : {};
     (Array.isArray(lib.credentials) ? lib.credentials : []).forEach((c) => {
       if (!c || typeof c !== 'object') return;
-      bump(c.area, 3);
-      splitTerms(c.tags, 8).forEach((tag) => bump(tag, 2));
+      addName(c.client);
+      addName(c.clientAlias);
+      addTitle(c.title);
+    });
+    if (lawfirmOverview && typeof lawfirmOverview === 'object') {
+      const intakes = lawfirmOverview.allIntakes || lawfirmOverview.intakes || [];
+      if (Array.isArray(intakes)) {
+        intakes.forEach((m) => {
+          if (!m || typeof m !== 'object') return;
+          addName(m.clientName || m.client);
+          addTitle(m.title);
+        });
+      }
+    }
+    return forbidden;
+  }
+
+  function stripForbiddenFromText(raw, forbidden) {
+    let text = str(raw);
+    if (!text) return '';
+    if (!forbidden || !forbidden.size) return text;
+    const sorted = Array.from(forbidden).sort((a, b) => b.length - a.length);
+    const lower = text.toLowerCase();
+    // Blank out any forbidden client/matter name substrings before matching against the controlled taxonomy.
+    let masked = lower;
+    for (const f of sorted) {
+      if (f.length >= 2 && masked.includes(f)) {
+        masked = masked.split(f).join(' ');
+      }
+    }
+    return masked;
+  }
+
+  function matchControlledTaxonomy(rawText, forbidden, isZh, counts, weight) {
+    const cleaned = stripForbiddenFromText(rawText, forbidden);
+    if (!cleaned) return;
+    for (const entry of CONTROLLED_LEGAL_TAXONOMY) {
+      const label = isZh ? entry.zh : entry.en;
+      const hit = entry.aliases.some((alias) => cleaned.includes(alias.toLowerCase()));
+      if (!hit) continue;
+      // Defense-in-depth: never emit even a taxonomy label if a known client name equals/contains it as exact match.
+      if (forbidden && forbidden.has(label.toLowerCase())) continue;
+      counts.set(label, (counts.get(label) || 0) + weight);
+    }
+  }
+
+  /**
+   * Build a minimal, privacy-safe cached profile for global (project-less) view.
+   * Stores ONLY matched controlled taxonomy practice areas — ZERO client names, aliases, lawyer names, or titles.
+   */
+  function buildSanitizedLibraryProfile(library, lawfirmOverview, locale) {
+    const isZh = !str(locale) || /^zh/i.test(str(locale));
+    const forbidden = extractForbiddenTerms(library, lawfirmOverview);
+    const counts = new Map();
+    const lib = library && typeof library === 'object' ? library : {};
+
+    // Support already-sanitized cached profile shape ({ inferredAreas: [...] })
+    if (Array.isArray(lib.inferredAreas)) {
+      lib.inferredAreas.forEach((a) => matchControlledTaxonomy(a, forbidden, isZh, counts, 3));
+    }
+    (Array.isArray(lib.credentials) ? lib.credentials : []).forEach((c) => {
+      if (!c || typeof c !== 'object') return;
+      matchControlledTaxonomy(c.area, forbidden, isZh, counts, 3);
+      splitTerms(c.tags, 8).forEach((tag) => matchControlledTaxonomy(tag, forbidden, isZh, counts, 2));
     });
     (Array.isArray(lib.lawyers) ? lib.lawyers : []).forEach((l) => {
       if (!l || typeof l !== 'object') return;
-      splitTerms(l.areas, 8).forEach((area) => bump(area, 2));
+      splitTerms(l.areas, 8).forEach((area) => matchControlledTaxonomy(area, forbidden, isZh, counts, 2));
     });
     (Array.isArray(lib.services) ? lib.services : []).forEach((s) => {
       if (!s || typeof s !== 'object') return;
-      bump(s.area, 2);
+      matchControlledTaxonomy(s.area, forbidden, isZh, counts, 2);
     });
-
     if (counts.size === 0 && lawfirmOverview && typeof lawfirmOverview === 'object') {
       const intakes = lawfirmOverview.allIntakes || lawfirmOverview.intakes || [];
       if (Array.isArray(intakes)) {
         intakes.forEach((m) => {
           if (!m || typeof m !== 'object') return;
-          bump(m.practiceAreaLabel || m.practiceArea, 2);
+          matchControlledTaxonomy(m.practiceAreaLabel || m.practiceArea, forbidden, isZh, counts, 2);
         });
       }
     }
 
     const inferredAreas = Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 3)
+      .slice(0, 6)
       .map(([k]) => k);
+    return { inferredAreas };
+  }
+
+  /**
+   * Infer default search profile from the firm's library or Law Firm Management overview.
+   * PRIVACY INVARIANT (MF7): automatic keywords are drawn EXCLUSIVELY from CONTROLLED_LEGAL_TAXONOMY
+   * after stripping known client names, variants, aliases, and matter titles. Free-text tags/areas
+   * containing client or matter names are NEVER copied verbatim to cache or outbound QCC queries.
+   */
+  function inferSearchProfile(library, lawfirmOverview, savedPrefs, locale) {
+    const isZh = !str(locale) || /^zh/i.test(str(locale));
+    const prefs = savedPrefs && typeof savedPrefs === 'object' ? savedPrefs : {};
+    const sanitized = buildSanitizedLibraryProfile(library, lawfirmOverview, locale);
+    const inferredAreas = sanitized.inferredAreas.slice(0, 3);
 
     const baseLegal = isZh ? DEFAULT_LEGAL_KEYWORDS_ZH : DEFAULT_LEGAL_KEYWORDS_EN;
     const autoKeywords = inferredAreas.length
       ? Array.from(new Set([baseLegal[0]].concat(inferredAreas))).slice(0, 4)
       : baseLegal.slice();
 
-    const savedKeywords = splitTerms(prefs.keywords, 10);
+    // Respect explicitly saved user manual keywords vs auto-inferred keywords.
+    const savedSource = prefs.keywordsSource === 'manual' ? 'manual'
+      : (prefs.keywordsSource === 'auto' ? 'auto' : (splitTerms(prefs.keywords, 10).length ? 'manual' : 'auto'));
+    const savedKeywords = savedSource === 'manual' ? splitTerms(prefs.keywords, 10) : [];
     const savedRegions = splitTerms(prefs.regions, 10);
     const budgetMin = prefs.budgetMin != null && prefs.budgetMin !== '' && Number.isFinite(Number(prefs.budgetMin)) && Number(prefs.budgetMin) >= 0
       ? Number(prefs.budgetMin) : null;
@@ -119,7 +277,9 @@
 
     return {
       keywords: savedKeywords.length ? savedKeywords : autoKeywords,
+      keywordsSource: savedKeywords.length ? 'manual' : 'auto',
       inferredKeywords: autoKeywords,
+      inferredAreas: sanitized.inferredAreas,
       regions: savedRegions,
       budgetMin,
       budgetMax,
@@ -150,7 +310,7 @@
   }
 
   /**
-   * Score a single LeadRecord against the firm's local library (never touches real client names).
+   * Score a single LeadRecord against the firm's local library or sanitized profile (never touches real client names).
    */
   function scoreLead(lead, library, nowMs) {
     const now = typeof nowMs === 'number' ? nowMs : Date.now();
@@ -193,15 +353,21 @@
       libraryScore += Math.min(12, overlapCount(leadGrams, sv.title));
     });
 
-    // Cap library contribution cleanly
-    let score = Math.min(70, libraryScore);
+    // Global project-less mode uses sanitized inferredAreas from profile cache
+    if (Array.isArray(lib.inferredAreas)) {
+      lib.inferredAreas.forEach((area) => {
+        if (str(area).length >= 2 && leadText.toLowerCase().includes(str(area).toLowerCase())) {
+          libraryScore += 22;
+          recordTerm(area);
+        }
+      });
+    }
 
-    // Legal-service topical signal
+    let score = Math.min(70, libraryScore);
     if (/法律|律所|常年顾问|合规|诉讼|仲裁|尽职调查|legal|counsel|law firm/i.test(leadText)) {
       score += 15;
     }
 
-    // Budget clarity & size bonus (up to +10)
     const yuan = parseYuan(l.budget);
     if (yuan != null && yuan > 0) {
       if (yuan >= 500000) score += 10;
@@ -209,7 +375,6 @@
       else score += 3;
     }
 
-    // Deadline freshness: open & upcoming gets +5..+10; expired gets penalized heavily (-35)
     let daysLeft = null;
     let expired = false;
     const dlMs = parseDateMs(l.deadline);
@@ -247,47 +412,91 @@
       .map(({ idx, ...rest }) => rest);
   }
 
-  function buildProjectName(lead, locale) {
-    const isZh = !str(locale) || /^zh/i.test(str(locale));
+  /**
+   * Compact bounded lead reference for cross-workspace navigation handoff (MF1).
+   * Explicitly excludes fullText (which can be 120k+ chars) so pendingAutoBid stays < 2 KB well inside the 64 KB store.
+   */
+  function buildPendingHandoffLead(lead) {
     const l = lead && typeof lead === 'object' ? lead : {};
-    const clean = (s) => str(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+    const fallbackSummary = str(l.summary) || str(l.fullText).replace(/\s+/g, ' ');
+    return {
+      leadId: str(l.leadId).slice(0, 128),
+      title: str(l.title).slice(0, 200),
+      buyer: str(l.buyer).slice(0, 120),
+      agency: str(l.agency).slice(0, 120),
+      region: str(l.region).slice(0, 80),
+      industry: str(l.industry).slice(0, 120),
+      budget: str(l.budget).slice(0, 80),
+      publishDate: str(l.publishDate).slice(0, 40),
+      deadline: str(l.deadline).slice(0, 40),
+      announcementType: str(l.announcementType).slice(0, 80),
+      summary: fallbackSummary.slice(0, 600),
+      sourceUrl: sanitizeHttpsUrl(l.sourceUrl).slice(0, 512),
+      sourceProvider: str(l.sourceProvider).slice(0, 80)
+    };
+  }
+
+  /** Strip bulky fullText before persisting search cache into 64 KB plugin storage. */
+  function compactLeadsForCache(leads) {
+    return (Array.isArray(leads) ? leads : []).slice(0, MAX_CACHED_LEADS).map((l) => {
+      const compact = buildPendingHandoffLead(l);
+      compact.summary = compact.summary.slice(0, 320);
+      return compact;
+    });
+  }
+
+  function defaultBuyer(locale, translator) {
+    const t = resolveTranslator(locale, translator);
+    return t('panel.gen.defaultBuyer');
+  }
+
+  function noticeFilename(locale, translator) {
+    const t = resolveTranslator(locale, translator);
+    return t('panel.notice.filename');
+  }
+
+  function buildProjectName(lead, locale, translator) {
+    const t = resolveTranslator(locale, translator);
+    const l = lead && typeof lead === 'object' ? lead : {};
+    const clean = (s) => str(s).replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim();
     const buyer = clean(l.buyer).replace(/(股份有限公司|有限责任公司|集团有限公司|有限公司)$/u, '').slice(0, 18);
     const title = clean(l.title).slice(0, 40);
-    const prefix = isZh ? '投标-' : 'Bid - ';
+    const prefix = t('panel.gen.bidProjectPrefix');
     let body = '';
     if (buyer && title && !title.startsWith(buyer)) body = buyer + '-' + title;
-    else body = title || buyer || (isZh ? '新标讯' : 'New tender');
+    else body = title || buyer || t('panel.gen.defaultLeadName');
     return (prefix + body).slice(0, 80);
   }
 
-  function formatAnnouncementMarkdown(lead, locale) {
-    const isZh = !str(locale) || /^zh/i.test(str(locale));
+  function formatAnnouncementMarkdown(lead, locale, translator) {
+    const t = resolveTranslator(locale, translator);
+    const colon = t('panel.notice.colon');
     const l = lead && typeof lead === 'object' ? lead : {};
     const safeUrl = sanitizeHttpsUrl(l.sourceUrl);
-    const lines = ['# ' + (str(l.title) || (isZh ? '招标公告' : 'Tender Announcement')), ''];
-    const row = (zhLabel, enLabel, val) => {
-      if (str(val)) lines.push('- **' + (isZh ? zhLabel : enLabel) + '**：' + str(val));
+    const lines = ['# ' + (str(l.title) || t('panel.notice.title')), ''];
+    const row = (key, val) => {
+      if (str(val)) lines.push('- **' + t(key) + '**' + colon + str(val));
     };
-    row('标讯编号', 'Lead ID', l.leadId);
-    row('招标人', 'Buyer', l.buyer);
-    row('代理机构', 'Agency', l.agency);
-    row('地区', 'Region', l.region);
-    row('行业', 'Industry', l.industry);
-    row('预算金额', 'Budget', l.budget);
-    row('公告类型', 'Announcement type', l.announcementType);
-    row('发布时间', 'Published', l.publishDate);
-    row('投标截止时间', 'Deadline', l.deadline);
-    if (safeUrl) row('原公告链接', 'Source URL', safeUrl);
+    row('panel.notice.leadId', l.leadId);
+    row('panel.notice.buyer', l.buyer);
+    row('panel.notice.agency', l.agency);
+    row('panel.notice.region', l.region);
+    row('panel.notice.industry', l.industry);
+    row('panel.notice.budget', l.budget);
+    row('panel.notice.type', l.announcementType);
+    row('panel.notice.published', l.publishDate);
+    row('panel.notice.deadline', l.deadline);
+    if (safeUrl) row('panel.notice.sourceUrl', safeUrl);
     lines.push('');
 
     const body = str(l.fullText) || str(l.summary);
     if (body) {
-      lines.push(isZh ? '## 公告正文' : '## Announcement Body', '', body, '');
+      lines.push('## ' + t('panel.notice.bodyHeading'), '', body, '');
     }
 
     const atts = Array.isArray(l.attachments) ? l.attachments.filter((a) => a && sanitizeHttpsUrl(a.url)) : [];
     if (atts.length) {
-      lines.push(isZh ? '## 附件链接' : '## Attachments', '');
+      lines.push('## ' + t('panel.notice.attachmentsHeading'), '');
       atts.forEach((a) => lines.push('- [' + (str(a.name) || sanitizeHttpsUrl(a.url)) + '](' + sanitizeHttpsUrl(a.url) + ')'));
       lines.push('');
     }
@@ -295,7 +504,7 @@
   }
 
   /**
-   * Short-lived search cache (default 15 minutes) to prevent re-querying QCC on tab switches.
+   * Short-lived search cache (default 15 minutes) keyed by EVERY effective filter + provider + connectionRevision.
    */
   function createLeadCache(ttlMs, initialEntries) {
     const ttl = typeof ttlMs === 'number' && ttlMs > 0 ? ttlMs : DEFAULT_TTL_MS;
@@ -305,40 +514,57 @@
         if (v && typeof v === 'object' && typeof v.at === 'number') map.set(k, v);
       });
     }
-    function keyOf(query) {
+    function keyOf(query, connection) {
       const q = query && typeof query === 'object' ? query : {};
+      const c = connection && typeof connection === 'object' ? connection : {};
       return JSON.stringify({
         keywords: splitTerms(q.keywords, 10),
         regions: splitTerms(q.regions, 20),
         infoTypes: splitTerms(q.infoTypes, 10),
+        industries: splitTerms(q.industries, 20),
+        procurementMethods: splitTerms(q.procurementMethods, 10),
+        procurementTypes: splitTerms(q.procurementTypes, 10),
         budgetMin: q.budgetMin == null ? null : Number(q.budgetMin),
         budgetMax: q.budgetMax == null ? null : Number(q.budgetMax),
         beginDate: str(q.beginDate),
-        endDate: str(q.endDate)
+        endDate: str(q.endDate),
+        cursor: str(q.cursor),
+        limit: q.limit == null ? null : Number(q.limit),
+        provider: str(c.provider || q._provider),
+        connectionRevision: str(c.connectionRevision || q._connectionRevision)
       });
     }
-    function get(query, nowMs) {
+    function get(query, nowMs, connection) {
       const now = typeof nowMs === 'number' ? nowMs : Date.now();
-      const k = keyOf(query);
+      const k = typeof query === 'string' ? query : keyOf(query, connection);
       const hit = map.get(k);
       if (!hit) return null;
       if (now - hit.at > ttl) { map.delete(k); return null; }
       return hit.value;
     }
-    function set(query, value, nowMs) {
+    function set(query, value, nowMs, connection) {
       const now = typeof nowMs === 'number' ? nowMs : Date.now();
-      const k = keyOf(query);
+      const k = typeof query === 'string' ? query : keyOf(query, connection);
+      map.delete(k);
       map.set(k, { at: now, value });
-      // Bound cache size cleanly (max 12 recent queries)
-      while (map.size > 12) {
+      while (map.size > MAX_CACHE_ENTRIES) {
         const oldest = map.keys().next().value;
         map.delete(oldest);
       }
     }
     function snapshot(nowMs) {
       const now = typeof nowMs === 'number' ? nowMs : Date.now();
+      const valid = [];
+      map.forEach((v, k) => {
+        if (now - v.at <= ttl) {
+          const val = v.value && Array.isArray(v.value.leads)
+            ? Object.assign({}, v.value, { leads: compactLeadsForCache(v.value.leads) })
+            : v.value;
+          valid.push([k, { at: v.at, value: val }]);
+        }
+      });
       const out = {};
-      map.forEach((v, k) => { if (now - v.at <= ttl) out[k] = v; });
+      valid.slice(-MAX_PERSISTED_CACHE_ENTRIES).forEach(([k, v]) => { out[k] = v; });
       return out;
     }
     function clear() { map.clear(); }
@@ -346,11 +572,68 @@
   }
 
   /**
+   * Deterministic text fingerprint (dual 32-bit FNV-1a + length) for detecting whether an auto-generated
+   * Word draft was manually modified by the lawyer (MF3).
+   */
+  function fingerprintText(text) {
+    const s = String(text == null ? '' : text);
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b1;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= (ch + (i & 0xff));
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    return (h1 >>> 0).toString(16).padStart(8, '0')
+      + (h2 >>> 0).toString(16).padStart(8, '0')
+      + ':' + s.length;
+  }
+
+  function buildDraftSignature(genRes, fileInfo, textContent) {
+    const g = genRes && typeof genRes === 'object' ? genRes : {};
+    const f = fileInfo && typeof fileInfo === 'object' ? fileInfo : {};
+    return {
+      path: str(g.path || f.path),
+      fileId: str(g.fileId != null ? g.fileId : f.id),
+      size: Number(f.size || g.size || 0) || 0,
+      updatedAt: str(f.updatedAt),
+      contentHash: textContent != null ? fingerprintText(textContent) : '',
+      createdAt: new Date().toISOString()
+    };
+  }
+
+  /**
+   * Returns true ONLY if the previously auto-generated draft has been modified (or moved/deleted) since generation.
+   * Returns false when no prior auto-draft exists or when the draft is still untouched (same size/updatedAt/contentHash).
+   */
+  function isDraftModified(savedDraft, files, currentTextContent) {
+    if (!savedDraft || typeof savedDraft !== 'object' || (!savedDraft.path && !savedDraft.fileId)) {
+      return false;
+    }
+    const list = Array.isArray(files) ? files : [];
+    const hit = list.find((f) => f && ((savedDraft.fileId && String(f.id) === String(savedDraft.fileId))
+      || (savedDraft.path && f.path === savedDraft.path)));
+    if (!hit) return true;
+    if (savedDraft.updatedAt && hit.updatedAt && String(hit.updatedAt) !== String(savedDraft.updatedAt)) {
+      return true;
+    }
+    if (savedDraft.size > 0 && hit.size > 0 && Number(hit.size) !== Number(savedDraft.size)) {
+      return true;
+    }
+    if (savedDraft.contentHash && currentTextContent != null) {
+      return fingerprintText(currentTextContent) !== savedDraft.contentHash;
+    }
+    return false;
+  }
+
+  /**
    * Detect newly dropped official RFP files (.pdf / .docx / .doc) outside generated/template folders
-   * and ignoring the archived announcement markdown.
+   * and ignoring archived announcement markdown files across all locales.
    */
   const GENERATED_OR_TEMPLATE_DIR = /^(投标材料|投标模板|投标库导出|Pitch materials|Pitch templates|Pitch library exports)\//i;
-  const NOTICE_FILE = /^(01-招标公告|01-tender-notice)(\s*\(\d+\))?\.md$/i;
+  const NOTICE_FILE = /^01-[^/\\]+\.md$/i;
   const RFP_EXT = /\.(pdf|docx?)$/i;
 
   function isCandidateRfpFile(path) {
@@ -376,8 +659,9 @@
   }
 
   /**
-   * Incrementally merge newly extracted requirements from a dropped official RFP into an existing matrix.
-   * INVARIANT: Every lawyer-edited row (`it.edited === true`) is strictly preserved verbatim!
+   * Incrementally merge newly extracted requirements into an existing matrix.
+   * INVARIANT: Every lawyer-edited row (`it.edited === true`) is strictly preserved verbatim, and
+   * an existing formal-RFP tenderPath is never downgraded back to an announcement notice markdown path.
    */
   function mergeIncrementalMatrix(existingMatrix, extractedGot, newPath) {
     const base = existingMatrix && typeof existingMatrix === 'object' ? existingMatrix : { version: 1, items: [] };
@@ -402,7 +686,6 @@
       const key = normReqKey(inc.kind, inc.text);
       const hit = existingByKey.get(key);
       if (hit) {
-        // Strictly preserve lawyer-edited rows verbatim; only upgrade unedited source/score if missing.
         if (!hit.edited) {
           if (inc.source && !hit.source) hit.source = inc.source;
           if (inc.score && !hit.score) hit.score = inc.score;
@@ -423,9 +706,13 @@
       existingByKey.set(key, added);
     });
 
+    const baseTenderPath = str(base.tenderPath);
+    const incomingPath = str(newPath);
+    const keepFormalTenderPath = baseTenderPath && isCandidateRfpFile(baseTenderPath) && (!incomingPath || !isCandidateRfpFile(incomingPath));
+
     const matrix = Object.assign({}, base, {
       version: 1,
-      tenderPath: str(newPath) || str(base.tenderPath),
+      tenderPath: keepFormalTenderPath ? baseTenderPath : (incomingPath || baseTenderPath),
       tenderer: str(base.tenderer) || str(extractedGot && extractedGot.tenderer),
       project: str(base.project) || str(extractedGot && extractedGot.project),
       items: merged,
@@ -437,15 +724,25 @@
 
   return {
     DEFAULT_TTL_MS,
+    CONTROLLED_LEGAL_TAXONOMY,
     splitTerms,
     sanitizeHttpsUrl,
+    extractForbiddenTerms,
+    buildSanitizedLibraryProfile,
     inferSearchProfile,
     parseYuan,
     scoreLead,
     rankLeads,
+    buildPendingHandoffLead,
+    compactLeadsForCache,
+    defaultBuyer,
+    noticeFilename,
     buildProjectName,
     formatAnnouncementMarkdown,
     createLeadCache,
+    fingerprintText,
+    buildDraftSignature,
+    isDraftModified,
     isCandidateRfpFile,
     detectNewTenderFiles,
     mergeIncrementalMatrix

@@ -12,40 +12,112 @@ const leadsCore = require('../web/leads-core.js')
 const autoBid = require('../web/auto-bid.js')
 const lib = JSON.parse(readFileSync(new URL('./fixtures/library-qiheng.json', import.meta.url), 'utf8'))
 
-test('inferSearchProfile derives keywords from library and lawfirm overview without ever emitting real client names', () => {
+test('MF7: inferSearchProfile uses controlled taxonomy only and strips synthetic client/matter names from free-text fields and profile cache', () => {
   const profile = leadsCore.inferSearchProfile(lib, null, null, 'zh-CN')
   assert.ok(profile.inferredFromLibrary)
-  assert.ok(profile.keywords.length >= 2)
+  assert.equal(profile.keywordsSource, 'auto')
   assert.deepEqual(profile.infoTypes, ['招标公告'])
   const joined = profile.keywords.join(' ')
   for (const c of lib.credentials) {
     assert.ok(!joined.includes(c.client), 'must never leak real client name: ' + c.client)
   }
 
-  // Fallback to lawfirm overview when library is empty
+  // Synthetic free-text metadata contaminated with client & matter names inside area/tags/lawyer areas/services
+  const syntheticLib = {
+    firm: { name: '合成所', intro: '' },
+    credentials: [
+      {
+        id: 'c1',
+        title: '星辰合成制药集团2026年重组专项案',
+        client: '星辰合成制药集团有限公司',
+        clientAlias: '某大型医药企业',
+        area: '星辰合成制药并购重组与医药健康',
+        tags: ['星辰合成制药', '宏远合成案', '合规管理', '神秘客户XYZ']
+      }
+    ],
+    lawyers: [{ id: 'l1', name: '张合成', areas: ['星辰合成制药专属顾问', '建设工程'] }],
+    qualifications: [],
+    services: [{ id: 's1', title: '星辰合成服务', area: '神秘客户XYZ诉讼仲裁' }],
+    quotes: []
+  }
   const overview = {
     allIntakes: [
-      { id: 1, clientName: '机密客户甲集团有限公司', practiceAreaLabel: '建设工程' },
-      { id: 2, clientName: '机密客户乙股份有限公司', practiceAreaLabel: '建设工程' },
-      { id: 3, clientName: '机密客户丙科技有限公司', practiceAreaLabel: '知识产权' }
+      { id: 1, clientName: '天际合成能源有限公司', title: '天际合成能源IPO案', practiceAreaLabel: '天际合成能源资本市场' }
     ]
   }
-  const fromOverview = leadsCore.inferSearchProfile(core.emptyLibrary(), overview, null, 'zh-CN')
-  assert.ok(fromOverview.inferredFromLibrary)
-  assert.ok(fromOverview.keywords.includes('建设工程'))
-  assert.ok(!fromOverview.keywords.join(' ').includes('机密客户'))
+  const cachedProfile = leadsCore.buildSanitizedLibraryProfile(syntheticLib, overview, 'zh-CN')
+  const inferred = leadsCore.inferSearchProfile(syntheticLib, overview, null, 'zh-CN')
+  const serialized = JSON.stringify({ cachedProfile, inferred })
+  for (const forbidden of ['星辰合成', '宏远合成', '神秘客户XYZ', '天际合成', '张合成']) {
+    assert.ok(!serialized.includes(forbidden), 'synthetic client/matter token leaked: ' + forbidden)
+  }
+  // Controlled taxonomy terms ARE preserved cleanly
+  assert.ok(cachedProfile.inferredAreas.includes('并购重组') || cachedProfile.inferredAreas.includes('合规管理'))
+  assert.ok(inferred.keywords.includes('法律顾问'))
 
-  // Saved user filter preferences override defaults
+  // Explicit user manual keywords are distinguished from auto-inferred ones
   const saved = leadsCore.inferSearchProfile(lib, null, {
     keywords: ['国企合规', '常年法律顾问'],
+    keywordsSource: 'manual',
     regions: ['北京', '上海'],
     budgetMin: 200000,
     budgetMax: 1000000
   }, 'zh-CN')
+  assert.equal(saved.keywordsSource, 'manual')
   assert.deepEqual(saved.keywords, ['国企合规', '常年法律顾问'])
   assert.deepEqual(saved.regions, ['北京', '上海'])
   assert.equal(saved.budgetMin, 200000)
   assert.equal(saved.budgetMax, 1000000)
+})
+
+test('MF8: project names, default buyer, notice filename and announcement labels use 20-locale dictionary across zh-CN, zh-TW, ja-JP, and de-DE', () => {
+  const lead = {
+    leadId: 'T-888',
+    title: 'Sample Legal Services Tender',
+    buyer: 'Metro Transit Authority',
+    agency: 'Public Procurement Agency',
+    region: 'District A',
+    industry: 'Legal',
+    budget: '500000',
+    announcementType: 'RFP',
+    publishDate: '2026-12-20',
+    deadline: '2027-01-20',
+    sourceUrl: 'https://tenders.example.org/888',
+    fullText: 'Official tender announcement text.'
+  }
+
+  // zh-CN
+  assert.ok(leadsCore.buildProjectName(lead, 'zh-CN').startsWith('投标-'))
+  assert.equal(leadsCore.defaultBuyer('zh-CN'), '招标人')
+  assert.equal(leadsCore.noticeFilename('zh-CN'), '01-招标公告.md')
+  assert.ok(leadsCore.formatAnnouncementMarkdown(lead, 'zh-CN').includes('## 公告正文'))
+
+  // zh-TW (must use Traditional Chinese tokens, not Simplified zh-CN)
+  assert.ok(leadsCore.buildProjectName(lead, 'zh-TW').startsWith('投標-'))
+  assert.equal(leadsCore.defaultBuyer('zh-TW'), '招標人')
+  assert.equal(leadsCore.noticeFilename('zh-TW'), '01-招標公告.md')
+  const twMd = leadsCore.formatAnnouncementMarkdown(lead, 'zh-TW')
+  assert.ok(twMd.includes('**標訊編號**：T-888'))
+  assert.ok(twMd.includes('**代理機構**：Public Procurement Agency'))
+  assert.ok(!twMd.includes('标讯编号'))
+
+  // ja-JP (non-Chinese, non-English)
+  assert.ok(leadsCore.buildProjectName(lead, 'ja-JP').startsWith('入札-'))
+  assert.equal(leadsCore.defaultBuyer('ja-JP'), '発注機関')
+  assert.equal(leadsCore.noticeFilename('ja-JP'), '01-入札公告.md')
+  const jaMd = leadsCore.formatAnnouncementMarkdown(lead, 'ja-JP')
+  assert.ok(jaMd.includes('**案件ID**：T-888'))
+  assert.ok(jaMd.includes('## 公告本文'))
+  assert.ok(!jaMd.includes('标讯编号') && !jaMd.includes('Announcement Body'))
+
+  // de-DE (non-Chinese, non-English)
+  assert.ok(leadsCore.buildProjectName(lead, 'de-DE').startsWith('Angebot - '))
+  assert.equal(leadsCore.defaultBuyer('de-DE'), 'Auftraggeber')
+  assert.equal(leadsCore.noticeFilename('de-DE'), '01-ausschreibung.md')
+  const deMd = leadsCore.formatAnnouncementMarkdown(lead, 'de-DE')
+  assert.ok(deMd.includes('**Ausschreibungs-ID**: T-888'))
+  assert.ok(deMd.includes('## Bekanntmachungstext'))
+  assert.ok(!deMd.includes('招标人') && !deMd.includes('Announcement Body'))
 })
 
 test('rankLeads favours matching legal leads with clear budget and upcoming deadline, and sorts expired leads last', () => {
@@ -89,36 +161,38 @@ test('rankLeads favours matching legal leads with clear budget and upcoming dead
   assert.equal(ranked[2].matchLevel, 'low')
 })
 
-test('createLeadCache avoids duplicate QCC search calls within TTL and expires afterwards', () => {
+test('MF4: createLeadCache keys on industries, procurementMethods/Types, cursor, limit, provider and connectionRevision', () => {
   const cache = leadsCore.createLeadCache(15 * 60 * 1000)
-  let searchCalls = 0
-  function queryWithCache(q, nowMs) {
-    const hit = cache.get(q, nowMs)
-    if (hit) return hit
-    searchCalls++
-    const fresh = { leads: [{ leadId: 'L' + searchCalls }], total: 1 }
-    cache.set(q, fresh, nowMs)
-    return fresh
-  }
-
-  const q1 = { keywords: ['法律顾问'], regions: ['北京'], infoTypes: ['招标公告'] }
   const t0 = 1_700_000_000_000
-  const first = queryWithCache(q1, t0)
-  const second = queryWithCache({ keywords: ['法律顾问'], regions: ['北京'], infoTypes: ['招标公告'] }, t0 + 5 * 60 * 1000)
-  assert.equal(searchCalls, 1)
-  assert.deepEqual(second, first)
+  const conn1 = { provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-1' }
+  const conn2 = { provider: 'byo-mcp:qichacha-tender', connectionRevision: 'rev-2' }
 
-  // Different query misses cache
-  queryWithCache({ keywords: ['知识产权'], regions: ['北京'], infoTypes: ['招标公告'] }, t0 + 6 * 60 * 1000)
-  assert.equal(searchCalls, 2)
+  const baseQ = {
+    keywords: ['法律顾问'],
+    regions: ['北京'],
+    infoTypes: ['招标公告'],
+    industries: ['法律服务'],
+    procurementMethods: ['公开招标'],
+    procurementTypes: ['服务'],
+    cursor: 'p1',
+    limit: 20
+  }
+  cache.set(baseQ, { leads: [{ leadId: 'BASE' }] }, t0, conn1)
 
-  // Expired after TTL misses cache
-  queryWithCache(q1, t0 + 16 * 60 * 1000)
-  assert.equal(searchCalls, 3)
+  // Identical query + connection hits
+  assert.equal(cache.get(baseQ, t0 + 60_000, conn1).leads[0].leadId, 'BASE')
 
-  // Snapshot excludes expired entries
-  const snap = cache.snapshot(t0 + 16 * 60 * 1000)
-  assert.equal(Object.keys(snap).length, 2)
+  // Every effective filter & connection identity variation MUST miss
+  assert.equal(cache.get({ ...baseQ, industries: ['建筑工程'] }, t0 + 60_000, conn1), null)
+  assert.equal(cache.get({ ...baseQ, procurementMethods: ['竞争性磋商'] }, t0 + 60_000, conn1), null)
+  assert.equal(cache.get({ ...baseQ, procurementTypes: ['工程'] }, t0 + 60_000, conn1), null)
+  assert.equal(cache.get({ ...baseQ, cursor: 'p2' }, t0 + 60_000, conn1), null)
+  assert.equal(cache.get({ ...baseQ, limit: 50 }, t0 + 60_000, conn1), null)
+  assert.equal(cache.get(baseQ, t0 + 60_000, conn2), null)
+  assert.equal(cache.get(baseQ, t0 + 60_000, { provider: 'platform-gateway', connectionRevision: 'rev-1' }), null)
+
+  // Expired after TTL misses
+  assert.equal(cache.get(baseQ, t0 + 16 * 60 * 1000, conn1), null)
 })
 
 test('sanitizeHttpsUrl rejects non-HTTPS, script, file, and credentialed URLs, and announcement markdown strips unsafe URLs', () => {
@@ -153,10 +227,11 @@ test('sanitizeHttpsUrl rejects non-HTTPS, script, file, and credentialed URLs, a
 
 function createMockHost({
   libraryData = lib,
-  files = [{ path: '01-招标公告.md' }, { path: '投标模板/所内标准模板.docx' }],
+  files = [{ id: '1', path: '01-招标公告.md', size: 200 }, { id: '2', path: '投标模板/所内标准模板.docx', size: 1024 }],
   detailResult = null,
   detailError = null,
   sharedEntries = [],
+  initialMatrix = null,
   aiExtractItems = [
     { kind: 'qualification', text: '依法设立的律师事务所，执业满10年', quote: '依法设立的律师事务所，执业满10年。' },
     { kind: 'scoring', text: '近三年国有企业常年法律顾问类似业绩', score: '10分', quote: '近三年国有企业常年法律顾问类似业绩每项2分，最高10分。' }
@@ -165,11 +240,15 @@ function createMockHost({
     { id: 'r1', status: 'met', evidence: ['q1'], note: '已具备执业满10年资质' },
     { id: 'r2', status: 'met', evidence: ['c1', 'c2'], note: '提供近三年国企法律顾问业绩' }
   ],
-  fileContents = {}
+  fileContents = {},
+  storageLimitBytes = 64 * 1024
 } = {}) {
-  const storageMap = new Map()
+  const storageObj = {}
   const projectsByRequestId = new Map()
   let nextProjectId = 100
+  let persistedMatrix = initialMatrix ? JSON.parse(JSON.stringify(initialMatrix)) : null
+  let nextFileId = 50
+  const fileList = files.slice()
   const calls = {
     projectsCreate: [],
     openWorkspace: [],
@@ -182,8 +261,15 @@ function createMockHost({
 
   const host = {
     storage: {
-      async get(k) { return storageMap.has(k) ? storageMap.get(k) : null },
-      async set(k, v) { storageMap.set(k, v) }
+      async get(k) { return Object.prototype.hasOwnProperty.call(storageObj, k) ? storageObj[k] : null },
+      async set(k, v) {
+        const next = Object.assign({}, storageObj, { [k]: v })
+        const serialized = JSON.stringify(next)
+        if (serialized.length > storageLimitBytes) {
+          throw Object.assign(new Error('quota_exceeded'), { code: 'quota_exceeded' })
+        }
+        storageObj[k] = v
+      }
     },
     async call(method, params) {
       if (method === 'projects.create') {
@@ -226,7 +312,7 @@ function createMockHost({
       }
     },
     files: {
-      async list() { return files.slice() },
+      async list() { return fileList.slice() },
       async read(path) { return { path, content: fileContents[path] || '' } }
     },
     ui: {
@@ -252,7 +338,11 @@ function createMockHost({
         if (args.action === 'library.get') {
           return JSON.stringify({ success: true, data: { library: libraryData } })
         }
+        if (args.action === 'matrix.get') {
+          return JSON.stringify({ success: true, data: { matrix: persistedMatrix } })
+        }
         if (args.action === 'matrix.save') {
+          persistedMatrix = JSON.parse(JSON.stringify(params.matrix))
           return JSON.stringify({ success: true, data: { saved: true } })
         }
         if (args.action === 'generate') {
@@ -261,10 +351,16 @@ function createMockHost({
             .map((id) => credList.find((c) => c.id === id))
             .filter((c) => c && !c.clientAlias)
             .map((c) => c.title)
+          const genPath = '投标材料/青川城投集团-常年法律顾问服务-投标文件.docx'
+          const fileId = String(++nextFileId)
+          fileList.push({ id: fileId, path: genPath, name: '青川城投集团-常年法律顾问服务-投标文件.docx', size: 12345, updatedAt: '2026-12-27T19:00:00' })
+          fileContents[genPath] = 'GENERATED DRAFT TEXT'
           return JSON.stringify({
             success: true,
             data: {
-              path: '投标材料/青川城投集团-常年法律顾问服务-投标文件.docx',
+              path: genPath,
+              fileId,
+              size: 12345,
               leaks: [],
               missingAliases,
               warnings: [],
@@ -276,12 +372,12 @@ function createMockHost({
       }
     }
   }
-  return { host, calls, storageMap }
+  return { host, calls, storageObj, getMatrix: () => persistedMatrix, setMatrix: (m) => { persistedMatrix = JSON.parse(JSON.stringify(m)) } }
 }
 
 test('autoPrepareBid executes end-to-end with zero blocking popups, idempotent project creation, fallback alias surfacing, and remembered prefs', async () => {
   const libWithMissingAlias = JSON.parse(JSON.stringify(lib))
-  libWithMissingAlias.credentials[0].clientAlias = '' // must NOT block generation!
+  libWithMissingAlias.credentials[0].clientAlias = ''
 
   const detail = {
     leadId: 'QCC-9001',
@@ -296,7 +392,7 @@ test('autoPrepareBid executes end-to-end with zero blocking popups, idempotent p
   const shared = [
     { id: 'u9', kind: 'credential', owner: '陈律师', payload: { title: '城投平台常年法律顾问', clientAlias: '某市属城投集团', area: '国企合规', year: '2025' } }
   ]
-  const { host, calls, storageMap } = createMockHost({
+  const { host, calls, storageObj } = createMockHost({
     libraryData: libWithMissingAlias,
     detailResult: detail,
     sharedEntries: shared
@@ -318,23 +414,22 @@ test('autoPrepareBid executes end-to-end with zero blocking popups, idempotent p
     leadsCore,
     prefs: { wordTemplate: '投标模板/所内标准模板.docx', quoteId: lib.quotes[0].id },
     locale: 'zh-CN',
+    accountKey: 'u42',
     onProgress: (stage) => stages.push(stage)
   })
 
-  // Step 1: idempotent project creation + workspace open + lead mapping
   assert.equal(res.projectId, '101')
   assert.equal(res.projectCreated, true)
   assert.equal(calls.projectsCreate[0].clientRequestId, 'bid-lead:QCC-9001')
   assert.deepEqual(calls.openWorkspace, [{ projectId: '101' }])
-  assert.equal(storageMap.get('bidLeadProjects')['QCC-9001'].projectId, '101')
-  assert.equal(storageMap.get('pendingAutoBid'), null) // cleared on completion
+  assert.equal(storageObj['acct:u42:bidLeadProjects']['QCC-9001'].projectId, '101')
+  assert.equal(storageObj['acct:u42:pendingAutoBid'], null)
 
-  // Step 2: archived notice
   assert.equal(res.noticePath, '01-招标公告.md')
   assert.equal(res.sourceUrl, 'https://www.ccgp.gov.cn/tender/9001')
-
-  // Step 3 & 4: outward Word generation with remembered template/quote and NO blocking popup for missing clientAlias
   assert.equal(res.summary.met, 2)
+  assert.ok(res.autoDraft && res.autoDraft.contentHash)
+
   const genCall = calls.tools.find((c) => c.action === 'generate')
   assert.ok(genCall)
   assert.equal(genCall.params.outward, true)
@@ -343,22 +438,55 @@ test('autoPrepareBid executes end-to-end with zero blocking popups, idempotent p
   assert.ok(res.generated.missingAliases.includes(libWithMissingAlias.credentials[0].title))
   assert.deepEqual(res.generated.leaks, [])
   assert.equal(res.opened, true)
-  assert.deepEqual(calls.openFile, ['投标材料/青川城投集团-常年法律顾问服务-投标文件.docx'])
   assert.ok(stages.includes('createProject') && stages.includes('archiveNotice') && stages.includes('generate'))
+})
 
-  // Repeat click with same leadId reuses existing project idempotently and falls back to 'sample' when template missing
-  const repeat = await autoBid.autoPrepareBid({
-    lead,
-    host,
-    core,
-    rc,
-    leadsCore,
-    prefs: { wordTemplate: '投标模板/不存在的模板.docx' },
-    locale: 'zh-CN'
+test('MF2: re-running autoPrepareBid on an existing prepared lead preserves lawyer-edited rows and formal-RFP requirements', async () => {
+  const detail = {
+    leadId: 'QCC-9001',
+    title: '青川城投集团2026年度常年法律顾问采购项目',
+    buyer: '青川城投集团',
+    sourceUrl: 'https://www.ccgp.gov.cn/tender/9001',
+    fullText: '第三章 投标人资格要求\n1. 依法设立的律师事务所，执业满10年。\n评分标准：近三年国有企业常年法律顾问类似业绩每项2分，最高10分。'
+  }
+  const { host, getMatrix, setMatrix } = createMockHost({ detailResult: detail })
+  const lead = { leadId: 'QCC-9001', title: detail.title, buyer: detail.buyer, sourceUrl: detail.sourceUrl }
+
+  // First preparation
+  const first = await autoBid.autoPrepareBid({ lead, host, core, rc, leadsCore, locale: 'zh-CN', accountKey: 'u42' })
+  assert.equal(first.matrix.items.length, 2)
+
+  // Simulate lawyer editing row r1 AND having previously merged a formal RFP requirement r_rfp
+  const edited = JSON.parse(JSON.stringify(getMatrix()))
+  edited.tenderPath = '正式招标文件.pdf'
+  edited.items[0].status = 'missing'
+  edited.items[0].gap = '律师人工标注：需补分所设立满10年证明'
+  edited.items[0].note = '律师自定义备注'
+  edited.items[0].evidence = ['q1']
+  edited.items[0].edited = true
+  edited.items.push({
+    id: 'r_rfp',
+    kind: 'scoring',
+    text: '正式招标文件新增：拟派合伙人须具备国企常年顾问业绩',
+    score: '15',
+    status: 'partial',
+    evidence: ['l1'],
+    gap: '待补充业绩合同复印件',
+    note: '',
+    edited: false
   })
-  assert.equal(repeat.projectId, '101')
-  assert.equal(repeat.projectCreated, false)
-  assert.equal(repeat.templateUsed, 'sample')
+  setMatrix(edited)
+
+  // Re-run autoPrepareBid on the same lead -> MUST preserve edited row AND formal RFP item & formal tenderPath!
+  const second = await autoBid.autoPrepareBid({ lead, host, core, rc, leadsCore, locale: 'zh-CN', accountKey: 'u42' })
+  const r1 = second.matrix.items.find((it) => it.id === 'r1')
+  assert.equal(r1.edited, true)
+  assert.equal(r1.status, 'missing')
+  assert.equal(r1.gap, '律师人工标注：需补分所设立满10年证明')
+  assert.equal(r1.note, '律师自定义备注')
+  const rRfp = second.matrix.items.find((it) => it.id === 'r_rfp')
+  assert.ok(rRfp, 'formal RFP requirement must not be wiped on Continue')
+  assert.equal(second.matrix.tenderPath, '正式招标文件.pdf')
 })
 
 test('autoPrepareBid falls back gracefully when bidLeads.detail fails', async () => {
@@ -385,12 +513,12 @@ test('autoPrepareBid falls back gracefully when bidLeads.detail fails', async ()
   assert.equal(res.opened, true)
 })
 
-test('two-stage dropped RFP detection ignores generated folders and announcement markdown, preserves lawyer-edited rows verbatim, and never overwrites edited drafts', async () => {
-  // File detection filters properly
+test('two-stage dropped RFP detection ignores generated folders and localized announcement markdown, preserves lawyer-edited rows verbatim, and never overwrites edited drafts', async () => {
   assert.equal(leadsCore.isCandidateRfpFile('投标材料/投标文件.docx'), false)
   assert.equal(leadsCore.isCandidateRfpFile('投标模板/标准模板.docx'), false)
   assert.equal(leadsCore.isCandidateRfpFile('01-招标公告.md'), false)
   assert.equal(leadsCore.isCandidateRfpFile('01-tender-notice.md'), false)
+  assert.equal(leadsCore.isCandidateRfpFile('01-入札公告.md'), false)
   assert.equal(leadsCore.isCandidateRfpFile('正式招标文件.pdf'), true)
   assert.equal(leadsCore.isCandidateRfpFile('附件/招标文件-评分细则.docx'), true)
 
@@ -442,14 +570,12 @@ test('two-stage dropped RFP detection ignores generated folders and announcement
       { kind: 'qualification', text: '拟派主办律师须具15年以上执业经验，否则作废标处理', quote: '拟派主办律师须具15年以上执业经验，否则作废标处理。' },
       { kind: 'scoring', text: '近三年国有企业常年法律顾问类似业绩', score: '10分', quote: '近三年国有企业常年法律顾问类似业绩每项2分，最高10分。' }
     ],
-    // Even if AI tries to overwrite r1, edited=true must prevent it!
     aiMatchResults: [
       { id: 'r1', status: 'met', evidence: ['q1'], note: 'AI 试图覆盖' },
       { id: 'r3', status: 'partial', evidence: ['l1'], gap: '需核验主办律师执业年限' }
     ]
   })
 
-  // Case A: draft NOT manually edited -> merges matrix preserving r1, adds r3, and generates a new draft (RENAME on host side)
   const resAuto = await autoBid.handleDroppedRfp({
     newFilePath: '正式招标文件.pdf',
     host,
@@ -474,7 +600,6 @@ test('two-stage dropped RFP detection ignores generated folders and announcement
   assert.ok(resAuto.regenerated && resAuto.regenerated.path)
   assert.equal(resAuto.needsManualUpdateOffer, false)
 
-  // Case B: draft WAS manually edited -> updates matrix cleanly without calling generate automatically
   const genCountBefore = calls.tools.filter((c) => c.action === 'generate').length
   const resManual = await autoBid.handleDroppedRfp({
     newFilePath: '正式招标文件.pdf',

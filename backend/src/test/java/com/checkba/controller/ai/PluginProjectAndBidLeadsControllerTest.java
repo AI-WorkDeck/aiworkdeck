@@ -6,7 +6,10 @@ package com.checkba.controller.ai;
 import com.checkba.controller.AuthController;
 import com.checkba.model.dto.ProjectCreateRequest;
 import com.checkba.model.entity.Project;
+import com.checkba.model.entity.User;
+import com.checkba.repository.UserRepository;
 import com.checkba.service.LocalIdentityService;
+import com.checkba.service.ProjectCreationPolicy;
 import com.checkba.service.ProjectService;
 import com.checkba.service.UserSessionService;
 import com.checkba.service.ai.PluginService;
@@ -14,6 +17,7 @@ import com.checkba.service.bidleads.BidLeadSearchResult;
 import com.checkba.service.bidleads.BidLeadService;
 import com.checkba.service.bidleads.BidLeadStatus;
 import com.checkba.service.bidleads.LeadRecord;
+import jakarta.persistence.Column;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +25,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,10 +38,16 @@ import static org.mockito.Mockito.*;
 class PluginProjectAndBidLeadsControllerTest {
 
     private static final String SESSION = "test-session-bid-leads-p1a";
+    private static final String CLIENT_SESSION = "test-session-client-role";
+    private static final String READONLY_SESSION = "test-session-readonly-role";
     private static final Long USER_ID = 42L;
+    private static final Long CLIENT_USER_ID = 43L;
+    private static final Long READONLY_USER_ID = 44L;
 
     private PluginService pluginService;
     private ProjectService projectService;
+    private UserRepository userRepository;
+    private ProjectCreationPolicy creationPolicy;
     private BidLeadService bidLeadService;
     private PluginProjectController projectController;
     private PluginBidLeadsController bidLeadsController;
@@ -47,11 +58,20 @@ class PluginProjectAndBidLeadsControllerTest {
         UserSessionService sessions = mock(UserSessionService.class);
         when(sessions.resolveUserId(anyString())).thenReturn(null);
         when(sessions.resolveUserId(SESSION)).thenReturn(USER_ID);
+        when(sessions.resolveUserId(CLIENT_SESSION)).thenReturn(CLIENT_USER_ID);
+        when(sessions.resolveUserId(READONLY_SESSION)).thenReturn(READONLY_USER_ID);
         AuthController.registerUserSessionService(sessions);
+
+        userRepository = mock(UserRepository.class);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(userWithRole(USER_ID, "USER")));
+        when(userRepository.findById(CLIENT_USER_ID)).thenReturn(Optional.of(userWithRole(CLIENT_USER_ID, "CLIENT")));
+        when(userRepository.findById(READONLY_USER_ID)).thenReturn(Optional.of(userWithRole(READONLY_USER_ID, "READ_ONLY")));
+
         pluginService = mock(PluginService.class);
         projectService = mock(ProjectService.class);
+        creationPolicy = new ProjectCreationPolicy(userRepository, false);
         bidLeadService = mock(BidLeadService.class);
-        projectController = new PluginProjectController(pluginService, projectService);
+        projectController = new PluginProjectController(pluginService, projectService, creationPolicy);
         bidLeadsController = new PluginBidLeadsController(pluginService, bidLeadService);
     }
 
@@ -59,6 +79,15 @@ class PluginProjectAndBidLeadsControllerTest {
     void tearDown() {
         AuthController.registerUserSessionService(null);
         AuthController.registerLocalIdentityService(null);
+    }
+
+    private static User userWithRole(Long id, String role) {
+        User u = new User();
+        u.setId(id);
+        u.setUsername("user-" + id);
+        u.setDisplayName("User " + id);
+        u.setRole(role);
+        return u;
     }
 
     private void mockPlugin(String id, boolean enabled, String revoked, List<String> perms) {
@@ -85,8 +114,76 @@ class PluginProjectAndBidLeadsControllerTest {
 
         mockPlugin("pitch-materials", true, null, List.of("project_create"));
         assertEquals(HttpStatus.BAD_REQUEST, projectController.createPluginProject("pitch-materials", Map.of("name", "   "), SESSION).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST, projectController.createPluginProject("pitch-materials", Map.of("name", "///\\\u0000"), SESSION).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST, projectController.createPluginProject("pitch-materials", Map.of("name", "A".repeat(121)), SESSION).getStatusCode());
         assertEquals(HttpStatus.BAD_REQUEST, projectController.createPluginProject("pitch-materials", Map.of("name", "A", "projectType", Project.SCRATCH), SESSION).getStatusCode());
         verifyNoInteractions(projectService);
+    }
+
+    @Test
+    void projectsCreateEnforcesAccountRoleAndTenantPolicyBeforeBothReuseAndCreation() {
+        mockPlugin("pitch-materials", true, null, List.of("project_create"));
+        Project existing = new Project();
+        existing.setId(99L);
+        existing.setName("Existing");
+        when(projectService.findCreatedByRequestId(any(), any())).thenReturn(Optional.of(existing));
+
+        // CLIENT account denied even when an idempotent project lookup would have matched
+        ResponseEntity<Map<String, Object>> clientResp = projectController.createPluginProject(
+                "pitch-materials", Map.of("name", "Test", "clientRequestId", "req-1"), CLIENT_SESSION);
+        assertEquals(HttpStatus.FORBIDDEN, clientResp.getStatusCode());
+        assertEquals("permission_denied", clientResp.getBody().get("errorCode"));
+
+        // Account-level READ_ONLY role denied before reuse or creation
+        ResponseEntity<Map<String, Object>> roResp = projectController.createPluginProject(
+                "pitch-materials", Map.of("name", "Test", "clientRequestId", "req-1"), READONLY_SESSION);
+        assertEquals(HttpStatus.FORBIDDEN, roResp.getStatusCode());
+        assertEquals("permission_denied", roResp.getBody().get("errorCode"));
+
+        // Workspace/tenant-level creation disabled blocks even normal USER accounts
+        PluginProjectController disabledTenantController = new PluginProjectController(
+                pluginService, projectService, new ProjectCreationPolicy(userRepository, true));
+        ResponseEntity<Map<String, Object>> disabledResp = disabledTenantController.createPluginProject(
+                "pitch-materials", Map.of("name", "Test", "clientRequestId", "req-1"), SESSION);
+        assertEquals(HttpStatus.FORBIDDEN, disabledResp.getStatusCode());
+        assertEquals("permission_denied", disabledResp.getBody().get("errorCode"));
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void projectsCreateNormalizesNameAndBoundsScopedRequestIdToColumnLength() throws Exception {
+        mockPlugin("pitch-materials", true, null, List.of("project_create"));
+        Field colField = Project.class.getDeclaredField("createRequestId");
+        Column col = colField.getAnnotation(Column.class);
+        assertNotNull(col);
+        assertEquals(Project.MAX_CREATE_REQUEST_ID_LENGTH, col.length());
+
+        Project p = new Project();
+        p.setId(202L);
+        p.setName(".. foo bar");
+        when(projectService.findCreatedByRequestId(any(), eq(USER_ID))).thenReturn(Optional.empty());
+        when(projectService.createProject(any(), eq(USER_ID))).thenReturn(p);
+
+        String longRawReqId = "bid-lead:" + "a".repeat(110); // 119 chars (<= 128 allowed, > 100 column limit)
+        ResponseEntity<Map<String, Object>> resp = projectController.createPluginProject(
+                "pitch-materials",
+                Map.of("name", " ../foo/bar:\u0000\u202e  ", "clientRequestId", longRawReqId),
+                SESSION);
+        assertEquals(HttpStatus.OK, resp.getStatusCode());
+
+        ArgumentCaptor<ProjectCreateRequest> captor = ArgumentCaptor.forClass(ProjectCreateRequest.class);
+        verify(projectService).createProject(captor.capture(), eq(USER_ID));
+        assertEquals(".. foo bar", captor.getValue().getName());
+        String scoped = captor.getValue().getClientRequestId();
+        assertNotNull(scoped);
+        assertTrue(scoped.length() <= col.length(), "scoped request id must fit DB column length 100: " + scoped.length());
+        assertTrue(scoped.startsWith("plugin:h:"));
+        // Deterministic & scoped by both userId and pluginId
+        assertEquals(scoped, PluginProjectController.buildScopedRequestId(USER_ID, "pitch-materials", longRawReqId));
+        assertNotEquals(scoped, PluginProjectController.buildScopedRequestId(USER_ID + 1, "pitch-materials", longRawReqId));
+        assertNotEquals(scoped, PluginProjectController.buildScopedRequestId(USER_ID, "other-plugin", longRawReqId));
     }
 
     @Test
@@ -135,7 +232,7 @@ class PluginProjectAndBidLeadsControllerTest {
         verifyNoInteractions(bidLeadService);
 
         mockPlugin("pitch-materials", true, null, List.of("network"));
-        when(bidLeadService.status(USER_ID)).thenReturn(new BidLeadStatus(true, "byo-mcp", "byo-mcp:qichacha-tender", "qichacha-tender", true, true, true, false, List.of("search_tenders"), "ok"));
+        when(bidLeadService.status(USER_ID)).thenReturn(new BidLeadStatus(true, "byo-mcp", "byo-mcp:qichacha-tender", "qichacha-tender", true, true, true, false, List.of("search_tenders"), "ok", "rev-1"));
         when(bidLeadService.search(eq(USER_ID), any())).thenReturn(new BidLeadSearchResult(List.of(), 0, null, "", "byo-mcp:qichacha-tender", false));
         when(bidLeadService.detail(USER_ID, "lead-1")).thenReturn(new LeadRecord("lead-1", "T", "B", "", "", "", "", "", "", "", "", "body", "", List.of(), "byo-mcp:qichacha-tender"));
 

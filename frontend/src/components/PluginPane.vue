@@ -88,7 +88,8 @@ import { WPS_INTERNAL_HTTP_LINK_BASE } from '@/config/workbenchActions.js'
 import { preparePluginImDrag, endPluginImDrag } from '@/utils/pluginImDrag.js'
 import { ACCOUNT_CHANGED_EVENT, requireAccount, requirePluginSubscription } from '@/utils/requireAccount.js'
 import { loadImDirectory, addImFriend, removeImFriend } from '@/utils/imDirectory.js'
-import { setHostEntry } from '@/composables/useHostEntries.js'
+import { setHostEntry, hostEntries } from '@/composables/useHostEntries.js'
+import { getCurrentUser as getAuthUser } from '@/utils/auth.js'
 import { runHostDownload } from '@/utils/hostDownload.js'
 import { revealInFolderKey } from '@/utils/windowChrome.js'
 
@@ -145,7 +146,10 @@ function extOf(name) {
 }
 
 /** ui.openSettings 可开的设置分区 → 工作台设置标签的深链（nav / service） */
-const PLUGIN_SETTINGS_SECTIONS = Object.freeze({ ocr: Object.freeze({ nav: 'ai', service: 'ocr' }) })
+const PLUGIN_SETTINGS_SECTIONS = Object.freeze({
+  ocr: Object.freeze({ nav: 'ai', service: 'ocr' }),
+  mcp: Object.freeze({ nav: 'mcp', service: 'qichacha-tender' })
+})
 
 /** ui.openFile 的可选定位符：只放行编辑器/预览已会消费的 docx/pdf 引文、pdf 页码与第几处匹配（occurrence），其余字段丢弃 */
 function sanitizePluginLocator(raw) {
@@ -396,7 +400,7 @@ export default {
       this.disposeBusinessServices()
       this.sessionGeneration++
       this.clearPreparedDrag()
-      this.forwardEvent('account.changed', {})
+      this.forwardEvent('account.changed', { accountKey: this.currentAccountScope() })
       this.initializeAuthorization()
     }
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
@@ -704,6 +708,7 @@ export default {
         // a global view);
         // ui.openWorkspace accepts { projectId } (older hosts ignore the argument).
         openProjectId: this.fileProjectId() ? String(this.fileProjectId()) : '',
+        accountKey: this.currentAccountScope(),
         capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry', 'projects.create', 'bidLeads'],
         language: getAppLanguage(),
         // 外壳自 dev-board#223 起有深浅两态，握手把当前生效的那个告诉插件
@@ -1034,7 +1039,8 @@ export default {
         case 'files.list':
           if (!this.hasPermission('file_read')) return this.denied('file_read')
           return { ok: true, result: { files: (await this.listProjectFiles()).map(f => ({
-            id: String(f.id), path: f.path, name: f.name, size: f.size
+            id: String(f.id), path: f.path, name: f.name, size: f.size,
+            ...(f.updatedAt ? { updatedAt: f.updatedAt } : {})
           })) } }
 
         case 'files.read':
@@ -1075,7 +1081,9 @@ export default {
           if (serialized.length > STORAGE_LIMIT) {
             return { ok: false, error: { code: 'quota_exceeded', message: L('插件存储超过 64 KB 上限', 'Plugin storage exceeds the 64 KB limit') } }
           }
-          this.writeStore(serialized)
+          if (!this.writeStore(serialized)) {
+            return { ok: false, error: { code: 'quota_exceeded', message: L('写入插件存储失败，请清理缓存后重试', 'Failed to persist plugin storage; clear cache and retry') } }
+          }
           return { ok: true, result: {} }
         }
 
@@ -1523,6 +1531,7 @@ export default {
       return rows
         .filter(r => r && !r.isFolder)
         .map(r => ({ id: r.id, path: pathOf(r), name: r.name || '', size: r.fileSize || 0,
+          updatedAt: r.updatedAt ? String(r.updatedAt) : '',
           fileType: r.fileType || extOf(r.name) }))
     },
 
@@ -1554,10 +1563,34 @@ export default {
       }
     },
 
-    // ==== 插件级 KV ====
+    // ==== 插件级 KV（按当前登录账号分区，防止同机切换账号串读缓存/待办）====
+
+    currentAccountScope() {
+      if (this.accountScope) return String(this.accountScope).replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 64)
+      const parts = []
+      try {
+        const u = typeof getAuthUser === 'function' ? getAuthUser() : null
+        if (u && (u.id != null || u.accountId != null)) parts.push('u' + String(u.id ?? u.accountId))
+      } catch (e) {}
+      try {
+        if (typeof hostEntries === 'object' && hostEntries && hostEntries.accountKey) {
+          parts.push('a' + String(hostEntries.accountKey))
+        }
+      } catch (e) {}
+      if (!parts.length) {
+        try {
+          const raw = typeof uni !== 'undefined' && typeof uni.getStorageSync === 'function'
+            ? uni.getStorageSync('checkba_user')
+            : null
+          const u = typeof raw === 'string' ? JSON.parse(raw) : raw
+          if (u && (u.id != null || u.accountId != null)) parts.push('u' + String(u.id ?? u.accountId))
+        } catch (e) {}
+      }
+      return (parts.length ? parts.join('_') : 'local').replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 64)
+    },
 
     storageKey() {
-      return STORAGE_PREFIX + (this.pluginId || 'unknown')
+      return STORAGE_PREFIX + this.currentAccountScope() + '_' + (this.pluginId || 'unknown')
     },
 
     readStore() {
@@ -1573,8 +1606,10 @@ export default {
     writeStore(serialized) {
       try {
         window.localStorage.setItem(this.storageKey(), serialized)
+        return true
       } catch (e) {
         console.warn('[PluginPane] 写入插件存储失败:', e)
+        return false
       }
     },
 

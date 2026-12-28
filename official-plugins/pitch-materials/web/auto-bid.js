@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // End-to-end 1-click autoPrepareBid() pipeline and two-stage dropped-RFP auto-completion.
-// Zero mid-flow popups: substitutes localized fallback alias without blocking, remembers templates/quote,
-// preserves lawyer-edited compliance rows, and never overwrites existing drafts.
+// MF1: bounded, account-scoped durable handoff verified before workspace navigation, cleared only after success.
+// MF2: preserves lawyer-edited matrix rows and formal-RFP requirements on Continue/re-entry via incremental merge.
+// MF3: persists autoDraft file signature inside matrix so dropped-RFP edit detection works before and after reload.
+// MF8: all generated filenames, project names, default buyer and announcement labels routed through 20-locale l10n.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -11,6 +13,11 @@
   'use strict';
 
   const TOOL = 'pitch_materials_action';
+
+  function acctStorageKey(accountKey, name) {
+    const scope = String(accountKey || '').trim();
+    return scope ? ('acct:' + scope + ':' + name) : name;
+  }
 
   function parseToolJson(output) {
     let res;
@@ -96,14 +103,14 @@
       preservedEditedCount = merged.preservedEditedCount;
       newItems = merged.newItems;
     } else {
-      matrix = {
+      matrix = Object.assign({}, existingMatrix && typeof existingMatrix === 'object' ? existingMatrix : {}, {
         version: 1,
         tenderPath: filePath,
-        tenderer: got.tenderer || '',
-        project: got.project || '',
+        tenderer: (existingMatrix && existingMatrix.tenderer) || got.tenderer || '',
+        project: (existingMatrix && existingMatrix.project) || got.project || '',
         items: got.items,
         updatedAt: new Date().toISOString()
-      };
+      });
     }
 
     const toMatch = incremental
@@ -124,10 +131,53 @@
     return { matrix, addedCount, preservedEditedCount, newItems };
   }
 
+  /** Capture file metadata + readable text fingerprint for an auto-generated draft (MF3). */
+  async function captureDraftSignature(host, genRes, leadsCore) {
+    if (!genRes || !genRes.path) return null;
+    const files = await safeListFiles(host);
+    const fileInfo = files.find((f) => f && ((genRes.fileId != null && String(f.id) === String(genRes.fileId)) || f.path === genRes.path)) || null;
+    let content = null;
+    try {
+      if (host.files && typeof host.files.read === 'function') {
+        const read = await host.files.read(genRes.path);
+        if (read && typeof read.content === 'string') content = read.content;
+      }
+    } catch (e) { /* unreadable binary or unsupported in stub: size/updatedAt still protect us */ }
+    return leadsCore.buildDraftSignature(genRes, fileInfo, content);
+  }
+
+  /** Authoritative check for whether the last auto-generated draft has been manually edited (MF3). */
+  async function detectDraftManuallyEdited({ host, savedDraft, files, leadsCore }) {
+    if (!savedDraft || (!savedDraft.path && !savedDraft.fileId)) return false;
+    const list = Array.isArray(files) ? files : await safeListFiles(host);
+    // Fast metadata check first (missing, size changed, or updatedAt changed)
+    if (leadsCore.isDraftModified(savedDraft, list, null)) return true;
+    // Content fingerprint check when contentHash was recorded
+    if (savedDraft.contentHash && host && host.files && typeof host.files.read === 'function') {
+      const hit = list.find((f) => f && ((savedDraft.fileId && String(f.id) === String(savedDraft.fileId)) || f.path === savedDraft.path));
+      const targetPath = (hit && hit.path) || savedDraft.path;
+      if (targetPath) {
+        try {
+          const read = await host.files.read(targetPath);
+          if (read && typeof read.content === 'string') {
+            return leadsCore.isDraftModified(savedDraft, list, read.content);
+          }
+        } catch (e) { /* fall back to metadata verdict */ }
+      }
+    }
+    return false;
+  }
+
   /**
    * Step 1 (optional when already in target project) + Steps 2-4 of 1-click autoPrepareBid.
-   * If `ui.openWorkspace` triggers a host navigation/reload, `pendingPrepare` in `storage` lets the
-   * reloaded panel resume cleanly from Step 2 (`skipProjectCreate: true`).
+   *
+   * MF1: Persists a bounded (<2 KB, no fullText), account-scoped pending job and verifies persistence
+   * BEFORE calling `ui.openWorkspace`. If storage fails even after cache pruning, aborts without navigating.
+   * Never clears `pendingAutoBid` until archive + matrix save + draft generation succeed; on failure records
+   * recoverable retry state.
+   *
+   * MF2: Loads persisted `matrix.get` first; if an existing matrix is present, performs an incremental merge
+   * preserving every `it.edited === true` row and every formal-RFP requirement.
    */
   async function autoPrepareBid({
     lead,
@@ -137,8 +187,11 @@
     leadsCore,
     prefs = {},
     locale = 'zh-CN',
+    t,
+    accountKey = '',
     currentProjectId = '',
     skipProjectCreate = false,
+    stopAfterHandoff = false,
     onProgress,
     isCancelled
   }) {
@@ -146,11 +199,14 @@
       throw new Error('lead with leadId is required');
     }
     const callTool = makeToolCaller(host, locale);
+    const pendingKey = acctStorageKey(accountKey, 'pendingAutoBid');
+    const cacheKey = acctStorageKey(accountKey, 'bidLeadSearchCache');
     let projectId = currentProjectId ? String(currentProjectId) : '';
     let projectCreated = false;
-    const projectName = leadsCore.buildProjectName(lead, locale);
+    const projectName = leadsCore.buildProjectName(lead, locale, t);
+    const compactLead = leadsCore.buildPendingHandoffLead(lead);
 
-    // Step 1: Idempotent project creation + workspace open
+    // Step 1: Idempotent project creation + verified bounded handoff + workspace open
     if (!skipProjectCreate) {
       if (onProgress) onProgress('createProject', { name: projectName });
       const created = await host.call('projects.create', {
@@ -161,153 +217,199 @@
       projectId = String(created.projectId);
       projectCreated = !!created.created;
 
-      // Persist leadId -> project mapping and pending job in plugin storage before switching workspace
-      await saveLeadMapping(host, lead, projectId, leadsCore);
+      await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey);
       if (String(currentProjectId || '') !== projectId) {
-        await saveStorageJson(host, 'pendingAutoBid', {
-          lead,
+        const pendingRecord = {
+          version: 1,
+          accountKey: String(accountKey || ''),
           projectId,
-          createdAt: Date.now()
-        });
+          lead: compactLead,
+          status: 'pending',
+          attempts: 0,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        };
+        await persistPendingOrAbort(host, pendingKey, cacheKey, pendingRecord);
         await host.call('ui.openWorkspace', { projectId });
-      }
-    }
-
-    // Step 2: Fetch full tender detail (graceful fallback to search lead) & archive 01-招标公告.md
-    if (onProgress) onProgress('archiveNotice', {});
-    let detailedLead = Object.assign({}, lead);
-    try {
-      if (host.services && typeof host.services.request === 'function') {
-        const detail = await host.services.request('bidLeads', 'detail', { leadId: String(lead.leadId) });
-        if (detail && typeof detail === 'object') {
-          detailedLead = mergeLeadDetail(lead, detail);
+        if (stopAfterHandoff) {
+          return { handedOff: true, projectId, projectCreated };
         }
       }
-    } catch (e) {
-      // Graceful fallback: proceed with search lead summary/metadata without blocking.
     }
 
-    const safeSourceUrl = leadsCore.sanitizeHttpsUrl(detailedLead.sourceUrl);
-    if (safeSourceUrl && safeSourceUrl !== leadsCore.sanitizeHttpsUrl(lead.sourceUrl)) {
-      await saveLeadMapping(host, detailedLead, projectId, leadsCore);
-    }
-
-    const noticeMd = leadsCore.formatAnnouncementMarkdown(detailedLead, locale);
-    const archived = await callTool('notice.archive', {
-      filename: /^zh/i.test(locale) ? '01-招标公告.md' : '01-tender-notice.md',
-      content: noticeMd,
-      reuseExisting: true
-    });
-    const noticePath = archived.path;
-
-    // Step 3: Load personal library + silently pull colleague shared library + extract & match
-    if (onProgress) onProgress('loadLibrary', {});
-    const libRes = await callTool('library.get', {});
-    const library = core.normalizeLibrary(libRes.library);
-    const sharedEntries = await tryFetchSharedEntries(host, detailedLead.title || detailedLead.industry || '');
-    const combinedLib = core.withShared(library, sharedEntries);
-
-    let matrix = { version: 1, tenderPath: noticePath, tenderer: detailedLead.buyer || '', project: detailedLead.title || '', items: [], updatedAt: new Date().toISOString() };
-    let extractError = null;
-    if (noticeMd.replace(/\s/g, '').length >= 50) {
-      try {
-        const ran = await runExtractionAndMatch({
-          text: noticeMd,
-          filePath: noticePath,
-          combinedLib,
-          existingMatrix: null,
-          incremental: false,
-          host,
-          core,
-          rc,
-          leadsCore,
-          locale,
-          onProgress,
-          isCancelled
-        });
-        matrix = ran.matrix;
-        if (!matrix.tenderer && detailedLead.buyer) matrix.tenderer = detailedLead.buyer;
-        if (!matrix.project && detailedLead.title) matrix.project = detailedLead.title;
-        await callTool('matrix.save', { matrix });
-      } catch (e) {
-        extractError = e;
-      }
-    }
-
-    // Step 4: Auto-select + remembered template/quote + generate outward Word draft (ZERO blocking popups!)
-    if (onProgress) onProgress('generate', {});
-    const files = await safeListFiles(host);
-    const rec = core.recommend(combinedLib, matrix, detailedLead.title || matrix.project || '');
-    const wordTemplate = resolveRememberedTemplate(prefs, 'docx', files);
-    const quoteId = resolveQuoteId(prefs, library);
-    const client = (detailedLead.buyer || matrix.tenderer || detailedLead.title || '招标人').trim();
-    const project = (detailedLead.title || matrix.project || projectName).trim();
-
-    const externalCredentials = combinedLib.credentials.filter((c) => c.shared && rec.credentials.includes(c.id));
-    const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
-
-    // Notice: outward=true always, and missingAliases NEVER trigger a blocking confirm popup;
-    // PitchTools.java substitutes "某客户" / "a client" automatically and returns missingAliases for the review bar!
-    const genRes = await callTool('generate', {
-      kind: 'docx',
-      template: wordTemplate,
-      client,
-      project,
-      credentialIds: rec.credentials,
-      lawyerIds: rec.lawyers,
-      qualificationIds: rec.qualifications,
-      serviceIds: rec.services,
-      quoteId,
-      outward: true,
-      hideAmounts: false,
-      includeMatrix: matrix.items.length > 0,
-      externalCredentials,
-      externalLawyers
-    });
-
-    const usedCloudIds = externalCredentials.concat(externalLawyers).map((x) => x.cloudId).filter(Boolean);
-    if (usedCloudIds.length && host.lawfirm && typeof host.lawfirm.request === 'function') {
-      try { await host.lawfirm.request('pitch.recordUse', { ids: usedCloudIds, label: project.slice(0, 200) }); } catch (e) { /* non-blocking */ }
-    }
-
-    // Clear pending job once complete
-    await saveStorageJson(host, 'pendingAutoBid', null);
-
-    // Open the generated Word bid draft immediately so lawyer lands on editable prose
-    let opened = false;
     try {
-      if (host.ui && typeof host.ui.openFile === 'function') {
-        await host.ui.openFile(genRes.path);
-        opened = true;
-      } else if (typeof host.call === 'function') {
-        await host.call('ui.openFile', { path: genRes.path });
-        opened = true;
+      // Step 2: Fetch full tender detail (graceful fallback to search/compact lead) & archive localized notice
+      if (onProgress) onProgress('archiveNotice', {});
+      let detailedLead = Object.assign({}, lead);
+      try {
+        if (host.services && typeof host.services.request === 'function') {
+          const detail = await host.services.request('bidLeads', 'detail', { leadId: String(lead.leadId) });
+          if (detail && typeof detail === 'object') {
+            detailedLead = mergeLeadDetail(lead, detail);
+          }
+        }
+      } catch (e) {
+        // Graceful fallback: proceed with search/compact lead summary without blocking.
       }
-    } catch (e) { /* non-blocking */ }
 
-    const summary = core.summary(matrix.items);
-    return {
-      projectId,
-      projectCreated,
-      noticePath,
-      sourceUrl: safeSourceUrl,
-      library,
-      sharedEntries,
-      matrix,
-      recommendation: rec,
-      templateUsed: wordTemplate,
-      quoteId,
-      generated: Object.assign({ kind: 'docx', outward: true }, genRes),
-      opened,
-      summary,
-      extractError: extractError ? String(extractError.message || extractError) : null
-    };
+      const safeSourceUrl = leadsCore.sanitizeHttpsUrl(detailedLead.sourceUrl);
+      if (safeSourceUrl && projectId) {
+        await saveLeadMapping(host, leadsCore.buildPendingHandoffLead(detailedLead), projectId, leadsCore, accountKey);
+      }
+
+      const noticeMd = leadsCore.formatAnnouncementMarkdown(detailedLead, locale, t);
+      const archived = await callTool('notice.archive', {
+        filename: leadsCore.noticeFilename(locale, t),
+        content: noticeMd,
+        reuseExisting: true
+      });
+      const noticePath = archived.path;
+
+      // Step 3: Load personal library + existing matrix (MF2!) + silently pull colleague shared library + extract & match
+      if (onProgress) onProgress('loadLibrary', {});
+      const libRes = await callTool('library.get', {});
+      const library = core.normalizeLibrary(libRes.library);
+      const sharedEntries = await tryFetchSharedEntries(host, detailedLead.title || detailedLead.industry || '');
+      const combinedLib = core.withShared(library, sharedEntries);
+
+      let existingMatrix = null;
+      try {
+        const existingRes = await callTool('matrix.get', {});
+        if (existingRes && existingRes.matrix && Array.isArray(existingRes.matrix.items) && existingRes.matrix.items.length) {
+          existingMatrix = existingRes.matrix;
+        }
+      } catch (e) { /* fresh project with no matrix yet */ }
+
+      const hasExistingItems = !!(existingMatrix && existingMatrix.items.length > 0);
+      let matrix = hasExistingItems
+        ? Object.assign({}, existingMatrix)
+        : { version: 1, tenderPath: noticePath, tenderer: detailedLead.buyer || '', project: detailedLead.title || '', items: [], updatedAt: new Date().toISOString() };
+      let extractError = null;
+      if (noticeMd.replace(/\s/g, '').length >= 50) {
+        try {
+          const ran = await runExtractionAndMatch({
+            text: noticeMd,
+            filePath: noticePath,
+            combinedLib,
+            existingMatrix: hasExistingItems ? existingMatrix : null,
+            incremental: hasExistingItems,
+            host,
+            core,
+            rc,
+            leadsCore,
+            locale,
+            onProgress,
+            isCancelled
+          });
+          matrix = ran.matrix;
+          if (!matrix.tenderer && detailedLead.buyer) matrix.tenderer = detailedLead.buyer;
+          if (!matrix.project && detailedLead.title) matrix.project = detailedLead.title;
+          await callTool('matrix.save', { matrix });
+        } catch (e) {
+          extractError = e;
+        }
+      }
+
+      // Step 4: Auto-select + remembered template/quote + generate outward Word draft (ZERO blocking popups!)
+      if (onProgress) onProgress('generate', {});
+      const files = await safeListFiles(host);
+      const rec = core.recommend(combinedLib, matrix, detailedLead.title || matrix.project || '');
+      const wordTemplate = resolveRememberedTemplate(prefs, 'docx', files);
+      const quoteId = resolveQuoteId(prefs, library);
+      const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
+      const client = (detailedLead.buyer || matrix.tenderer || detailedLead.title || fallbackBuyer).trim();
+      const project = (detailedLead.title || matrix.project || projectName).trim();
+
+      const externalCredentials = combinedLib.credentials.filter((c) => c.shared && rec.credentials.includes(c.id));
+      const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
+
+      const genRes = await callTool('generate', {
+        kind: 'docx',
+        template: wordTemplate,
+        client,
+        project,
+        credentialIds: rec.credentials,
+        lawyerIds: rec.lawyers,
+        qualificationIds: rec.qualifications,
+        serviceIds: rec.services,
+        quoteId,
+        outward: true,
+        hideAmounts: false,
+        includeMatrix: matrix.items.length > 0,
+        externalCredentials,
+        externalLawyers
+      });
+
+      // Persist untouched autoDraft signature inside matrix for MF3 before/after reload detection
+      const autoDraft = await captureDraftSignature(host, genRes, leadsCore);
+      if (autoDraft) {
+        matrix.autoDraft = autoDraft;
+        try { await callTool('matrix.save', { matrix }); } catch (e) { /* non-blocking */ }
+      }
+
+      const usedCloudIds = externalCredentials.concat(externalLawyers).map((x) => x.cloudId).filter(Boolean);
+      if (usedCloudIds.length && host.lawfirm && typeof host.lawfirm.request === 'function') {
+        try { await host.lawfirm.request('pitch.recordUse', { ids: usedCloudIds, label: project.slice(0, 200) }); } catch (e) { /* non-blocking */ }
+      }
+
+      // MF1: ONLY clear pendingAutoBid after archive, matrix save, and draft generation all succeeded!
+      await saveStorageJson(host, pendingKey, null);
+
+      let opened = false;
+      try {
+        if (host.ui && typeof host.ui.openFile === 'function') {
+          await host.ui.openFile(genRes.path);
+          opened = true;
+        } else if (typeof host.call === 'function') {
+          await host.call('ui.openFile', { path: genRes.path });
+          opened = true;
+        }
+      } catch (e) { /* non-blocking */ }
+
+      const summary = core.summary(matrix.items);
+      return {
+        projectId,
+        projectCreated,
+        noticePath,
+        sourceUrl: safeSourceUrl,
+        library,
+        sharedEntries,
+        matrix,
+        autoDraft,
+        recommendation: rec,
+        templateUsed: wordTemplate,
+        quoteId,
+        generated: Object.assign({ kind: 'docx', outward: true }, genRes),
+        opened,
+        summary,
+        extractError: extractError ? String(extractError.message || extractError) : null
+      };
+    } catch (err) {
+      // MF1: Preserve recoverable pending state on mid-flight failure so retry works even across reloads!
+      if (projectId) {
+        const prev = await readStorageJson(host, pendingKey, null);
+        const attempts = (prev && typeof prev.attempts === 'number' ? prev.attempts : 0) + 1;
+        await saveStorageJson(host, pendingKey, {
+          version: 1,
+          accountKey: String(accountKey || ''),
+          projectId,
+          lead: compactLead,
+          status: 'failed',
+          attempts,
+          lastError: String((err && err.message) || err || 'failed').slice(0, 200),
+          createdAt: (prev && prev.createdAt) || Date.now(),
+          updatedAt: Date.now()
+        });
+      }
+      throw err;
+    }
   }
 
   /**
    * Two-stage dropped official RFP handler:
    * reads dropped PDF/DOCX, incrementally merges requirements while preserving ALL lawyer-edited rows,
-   * re-matches only unedited pending/new items, and optionally generates a new non-overwriting draft.
+   * re-matches only unedited pending/new items, and generates a new non-overwriting draft when the prior
+   * auto-generated draft has NOT been manually modified (MF3).
    */
   async function handleDroppedRfp({
     newFilePath,
@@ -320,6 +422,7 @@
     existingMatrix,
     prefs = {},
     locale = 'zh-CN',
+    t,
     draftManuallyEdited = false,
     client = '',
     project = '',
@@ -354,6 +457,7 @@
     await callTool('matrix.save', { matrix: merged.matrix });
 
     let regenerated = null;
+    let autoDraft = merged.matrix.autoDraft || null;
     if (!draftManuallyEdited) {
       if (onProgress) onProgress('generate', {});
       const files = await safeListFiles(host);
@@ -362,11 +466,12 @@
       const quoteId = resolveQuoteId(prefs, normLib);
       const externalCredentials = combinedLib.credentials.filter((c) => c.shared && rec.credentials.includes(c.id));
       const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
+      const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
       // ConflictPolicy.RENAME inside PitchTools guarantees existing drafts are NEVER overwritten!
       regenerated = Object.assign({ kind: 'docx', outward: true }, await callTool('generate', {
         kind: 'docx',
         template: wordTemplate,
-        client: (client || merged.matrix.tenderer || '招标人').trim(),
+        client: (client || merged.matrix.tenderer || fallbackBuyer).trim(),
         project: (project || merged.matrix.project || '').trim(),
         credentialIds: rec.credentials,
         lawyerIds: rec.lawyers,
@@ -379,10 +484,16 @@
         externalCredentials,
         externalLawyers
       }));
+      autoDraft = await captureDraftSignature(host, regenerated, leadsCore);
+      if (autoDraft) {
+        merged.matrix.autoDraft = autoDraft;
+        try { await callTool('matrix.save', { matrix: merged.matrix }); } catch (e) { /* non-blocking */ }
+      }
     }
 
     return {
       matrix: merged.matrix,
+      autoDraft,
       addedCount: merged.addedCount,
       preservedEditedCount: merged.preservedEditedCount,
       newItems: merged.newItems,
@@ -417,13 +528,43 @@
 
   async function saveStorageJson(host, key, value) {
     try {
-      if (!host.storage || typeof host.storage.set !== 'function') return;
+      if (!host.storage || typeof host.storage.set !== 'function') return false;
       await host.storage.set(key, value);
-    } catch (e) { /* non-blocking */ }
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
-  async function saveLeadMapping(host, lead, projectId, leadsCore) {
-    const map = await readStorageJson(host, 'bidLeadProjects', {});
+  async function saveStorageJsonStrict(host, key, value) {
+    if (!host.storage || typeof host.storage.set !== 'function') {
+      throw Object.assign(new Error('pending_persist_failed'), { code: 'pending_persist_failed' });
+    }
+    await host.storage.set(key, value);
+  }
+
+  async function persistPendingOrAbort(host, pendingKey, cacheKey, pendingRecord) {
+    try {
+      await saveStorageJsonStrict(host, pendingKey, pendingRecord);
+      return;
+    } catch (firstErr) {
+      // Free search cache space and retry once before aborting navigation.
+      await saveStorageJson(host, cacheKey, null);
+      try {
+        await saveStorageJsonStrict(host, pendingKey, pendingRecord);
+        return;
+      } catch (secondErr) {
+        throw Object.assign(new Error('pending_persist_failed'), {
+          code: 'pending_persist_failed',
+          cause: secondErr || firstErr
+        });
+      }
+    }
+  }
+
+  async function saveLeadMapping(host, lead, projectId, leadsCore, accountKey) {
+    const mapKey = acctStorageKey(accountKey, 'bidLeadProjects');
+    const map = await readStorageJson(host, mapKey, {});
     const next = Object.assign({}, map && typeof map === 'object' ? map : {});
     next[String(lead.leadId)] = {
       projectId: String(projectId),
@@ -431,22 +572,25 @@
       sourceUrl: leadsCore.sanitizeHttpsUrl(lead.sourceUrl),
       createdAt: new Date().toISOString()
     };
-    // Keep at most 80 recent lead->project entries within 64 KB plugin storage budget
     const keys = Object.keys(next);
-    if (keys.length > 80) {
+    if (keys.length > 60) {
       keys.sort((a, b) => String(next[a].createdAt || '').localeCompare(String(next[b].createdAt || '')));
-      keys.slice(0, keys.length - 80).forEach((k) => delete next[k]);
+      keys.slice(0, keys.length - 60).forEach((k) => delete next[k]);
     }
-    await saveStorageJson(host, 'bidLeadProjects', next);
+    await saveStorageJson(host, mapKey, next);
   }
 
   return {
+    acctStorageKey,
     autoPrepareBid,
     handleDroppedRfp,
+    captureDraftSignature,
+    detectDraftManuallyEdited,
     resolveRememberedTemplate,
     resolveQuoteId,
     readStorageJson,
     saveStorageJson,
+    saveStorageJsonStrict,
     saveLeadMapping
   };
 });

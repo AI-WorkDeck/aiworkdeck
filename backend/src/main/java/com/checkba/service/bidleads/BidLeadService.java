@@ -7,7 +7,10 @@ import com.checkba.service.LangText;
 import com.checkba.service.ai.mcp.UserMcpConnectionService;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -51,19 +54,27 @@ public class BidLeadService {
                     ? LangText.of("已连接自配企查查标讯 MCP", "Connected to your Qichacha Tender MCP")
                     : LangText.of("已启用自配企查查标讯 MCP，但未发现 search_tenders 工具，请检查服务地址并重新测试连接",
                     "Qichacha Tender MCP is enabled but search_tenders was not found. Check the endpoint and re-test.");
+            String provider = "byo-mcp:" + (conn == null ? ByoMcpBidLeadAdapter.PRESET_ID : conn.id());
+            String rev = computeConnectionRevision(byoAdapter.mode(), provider,
+                    conn == null ? ByoMcpBidLeadAdapter.PRESET_ID : conn.id(),
+                    true, conn != null && conn.tested(), conn == null ? "" : conn.url(), tools, platformFlag);
             return new BidLeadStatus(
                     ready,
                     byoAdapter.mode(),
-                    "byo-mcp:" + (conn == null ? ByoMcpBidLeadAdapter.PRESET_ID : conn.id()),
+                    provider,
                     conn == null ? ByoMcpBidLeadAdapter.PRESET_ID : conn.id(),
                     conn != null && conn.configured(),
                     true,
                     conn != null && conn.tested(),
                     platformFlag,
                     tools,
-                    msg);
+                    msg,
+                    rev);
         }
         if (platformAdapter.isAvailable(userId)) {
+            List<String> pTools = List.of(ByoMcpBidLeadAdapter.SEARCH_TOOL, ByoMcpBidLeadAdapter.DETAIL_TOOL);
+            String rev = computeConnectionRevision(platformAdapter.mode(), platformAdapter.providerId(),
+                    ByoMcpBidLeadAdapter.PRESET_ID, true, true, "", pTools, platformFlag);
             return new BidLeadStatus(
                     true,
                     platformAdapter.mode(),
@@ -73,8 +84,9 @@ public class BidLeadService {
                     false,
                     meta.map(UserMcpConnectionService.Connection::tested).orElse(false),
                     platformFlag,
-                    List.of(ByoMcpBidLeadAdapter.SEARCH_TOOL, ByoMcpBidLeadAdapter.DETAIL_TOOL),
-                    LangText.of("当前使用平台标讯通道", "Using platform bid-lead gateway"));
+                    pTools,
+                    LangText.of("当前使用平台标讯通道", "Using platform bid-lead gateway"),
+                    rev);
         }
         boolean configured = meta.map(UserMcpConnectionService.Connection::configured).orElse(false);
         boolean tested = meta.map(UserMcpConnectionService.Connection::tested).orElse(false);
@@ -85,6 +97,8 @@ public class BidLeadService {
                 "Qichacha Tender MCP is saved; test and enable it in Settings -> MCP Connections.")
                 : LangText.of("尚未连接标讯数据源，请在设置 → MCP 连接中配置「企查查标讯」。",
                 "No bid-lead data source is connected. Configure 'Qichacha Tender' in Settings -> MCP Connections.");
+        String rev = computeConnectionRevision("unconfigured", "", ByoMcpBidLeadAdapter.PRESET_ID,
+                false, tested, meta.map(UserMcpConnectionService.Connection::url).orElse(""), tools, platformFlag);
         return new BidLeadStatus(
                 false,
                 "unconfigured",
@@ -95,7 +109,30 @@ public class BidLeadService {
                 tested,
                 platformFlag,
                 tools,
-                msg);
+                msg,
+                rev);
+    }
+
+    /** Deterministic non-secret fingerprint of active connection metadata for client-side cache invalidation. */
+    private static String computeConnectionRevision(
+            String mode, String provider, String presetId, boolean enabled, boolean tested,
+            String endpointUrl, List<String> tools, boolean platformFlag) {
+        String sortedTools = tools == null ? "" : tools.stream().sorted().reduce((a, b) -> a + "," + b).orElse("");
+        String material = String.join("|",
+                mode == null ? "" : mode,
+                provider == null ? "" : provider,
+                presetId == null ? "" : presetId,
+                String.valueOf(enabled),
+                String.valueOf(tested),
+                endpointUrl == null ? "" : endpointUrl,
+                sortedTools,
+                String.valueOf(platformFlag));
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(material.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 16);
+        } catch (Exception e) {
+            return Integer.toHexString(material.hashCode());
+        }
     }
 
     public BidLeadSearchResult search(Long userId, BidLeadSearchQuery query) {

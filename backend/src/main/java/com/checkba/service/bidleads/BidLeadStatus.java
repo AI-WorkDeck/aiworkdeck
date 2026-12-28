@@ -18,9 +18,26 @@ public record BidLeadStatus(
         boolean tested,
         boolean platformGatewayEnabled,
         List<String> tools,
-        String message
+        String message,
+        String connectionRevision
 ) {
     public BidLeadStatus {
         tools = tools == null ? List.of() : List.copyOf(tools);
+        connectionRevision = connectionRevision == null ? "" : connectionRevision;
+    }
+
+    /** Backwards-compatible constructor omitting connectionRevision. */
+    public BidLeadStatus(
+            boolean available,
+            String mode,
+            String provider,
+            String presetId,
+            boolean configured,
+            boolean enabled,
+            boolean tested,
+            boolean platformGatewayEnabled,
+            List<String> tools,
+            String message) {
+        this(available, mode, provider, presetId, configured, enabled, tested, platformGatewayEnabled, tools, message, "");
     }
 }

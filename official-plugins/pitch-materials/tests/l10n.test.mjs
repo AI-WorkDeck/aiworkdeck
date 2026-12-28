@@ -38,6 +38,8 @@ test('every key the panel uses is defined, including dynamic families', () => {
     'panel.share.scope.': ['private', 'team', 'firm'],
     'panel.quote.col.': ['item', 'basis', 'amount'],
     'panel.col.': ['no', 'kind', 'requirement', 'score', 'status', 'evidence', 'gap', 'note', 'source'],
+    'panel.gen.': ['bidProjectPrefix', 'defaultLeadName', 'defaultBuyer'],
+    'panel.notice.': ['filename', 'title', 'leadId', 'buyer', 'agency', 'region', 'industry', 'budget', 'type', 'published', 'deadline', 'sourceUrl', 'bodyHeading', 'attachmentsHeading', 'colon'],
     'panel.err.': ['not_signed_in', 'no_project', 'bad_params', 'bad_action', 'bad_library', 'library_too_large', 'matrix_too_large', 'quote_missing',
       'quote_rate_missing', 'quote_empty', 'bad_amount', 'template_missing', 'template_kind', 'template_too_large', 'template_invalid', 'item_missing', 'quota', 'permission', 'failed']
   }

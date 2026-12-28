@@ -44,7 +44,7 @@
   const leadCache = leadsCore.createLeadCache(leadsCore.DEFAULT_TTL_MS);
 
   const state = {
-    projectId: '', tab: 'leads', section: 'credentials', filter: '',
+    projectId: '', accountKey: 'local', tab: 'leads', section: 'credentials', filter: '',
     library: core.emptyLibrary(), libraryLoaded: false, editing: null, draft: null,
     files: [], knownFilePaths: new Set(),
     matrix: emptyMatrix(), tenderPath: '', busy: false, progress: '', cancelled: false, cancellable: false,
@@ -52,11 +52,13 @@
     gen: { client: '', project: '', word: 'sample', ppt: 'sample', outward: true, hideAmounts: false, includeMatrix: true },
     results: [], sensitive: {},
     prefs: { wordTemplate: 'sample', pptTemplate: 'sample', quoteId: '' },
-    // 案源状态（全局可用，短缓存防重复扣费）
+    // 案源状态（全局可用，短缓存按账号与连接代次隔离防串读/防重复扣费）
     leads: {
       status: null, loading: false, items: [], ranked: [], searchedOnce: false,
-      keywordsInput: '', regionsInput: '', budgetMinInput: '', infoTypes: [],
+      keywordsInput: '', keywordsSource: 'auto', regionsInput: '', budgetMinInput: '', infoTypes: [],
+      profileCache: null,
       projectsByLead: {}, activeLeadSourceUrl: '', droppedRfpPath: '', pendingManualUpdate: false,
+      failedPendingJob: null,
       autoOpenAdjust: false
     },
     // 律所云端共享
@@ -64,6 +66,31 @@
     shared: { loaded: false, entries: [], query: '' },
     draftSource: null, lawfirmOverview: null
   };
+
+  let leadsGen = 0;
+  let lastConnectionKey = '';
+  let lastStatusProbeAt = 0;
+
+  const sKey = (name) => autoBid.acctStorageKey(state.accountKey, name);
+  const connectionContext = () => ({
+    provider: (state.leads.status && state.leads.status.provider) || '',
+    connectionRevision: (state.leads.status && state.leads.status.connectionRevision) || ''
+  });
+  const connectionKeyOf = (st) => [
+    st && st.available ? '1' : '0',
+    (st && st.mode) || '',
+    (st && st.provider) || '',
+    (st && st.connectionRevision) || ''
+  ].join('|');
+
+  function invalidateLeadsCache(clearPersisted) {
+    leadsGen++;
+    leadCache.clear();
+    state.leads.items = [];
+    state.leads.ranked = [];
+    state.leads.searchedOnce = false;
+    if (clearPersisted) autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), null);
+  }
 
   const combined = () => core.withShared(state.library, state.shared.entries);
   function emptyMatrix() { return { version: 1, tenderPath: '', tenderer: '', project: '', items: [], updatedAt: '' }; }
@@ -104,6 +131,7 @@
   }
 
   function errText(e) {
+    if (e && e.code === 'pending_persist_failed') return t('panel.auto.persistFailed');
     if (e && e.code === 'unknown_method') return t('panel.err.upgrade');
     if (e && e.code === 'permission_denied') return t('panel.err.permission');
     if (e && e.code === 'cancelled') return t('panel.err.cancelled');
@@ -172,24 +200,25 @@
     }
   }
 
-  // ---------- 偏好与本地缓存 ----------
+  // ---------- 偏好与本地缓存（按账号分区） ----------
 
   async function loadPreferences() {
-    const prefs = await autoBid.readStorageJson(awd, 'pitchPrefs', {});
+    leadCache.clear();
+    const prefs = await autoBid.readStorageJson(awd, sKey('pitchPrefs'), {});
     if (prefs && typeof prefs === 'object') {
       state.prefs = Object.assign({ wordTemplate: 'sample', pptTemplate: 'sample', quoteId: '' }, prefs);
       state.gen.word = state.prefs.wordTemplate || 'sample';
       state.gen.ppt = state.prefs.pptTemplate || 'sample';
       if (state.prefs.quoteId) state.quoteId = state.prefs.quoteId;
     }
-    const leadMap = await autoBid.readStorageJson(awd, 'bidLeadProjects', {});
+    const leadMap = await autoBid.readStorageJson(awd, sKey('bidLeadProjects'), {});
     state.leads.projectsByLead = leadMap && typeof leadMap === 'object' ? leadMap : {};
     syncActiveLeadSourceUrl();
-    const cached = await autoBid.readStorageJson(awd, 'bidLeadSearchCache', null);
+    const cached = await autoBid.readStorageJson(awd, sKey('bidLeadSearchCache'), null);
     if (cached && typeof cached === 'object') {
       Object.entries(cached).forEach(([k, v]) => {
         if (v && v.value && typeof v.at === 'number') {
-          try { leadCache.set(JSON.parse(k), v.value, v.at); } catch (e) { /* ignore stale key */ }
+          try { leadCache.set(k, v.value, v.at); } catch (e) { /* ignore stale key */ }
         }
       });
     }
@@ -204,42 +233,44 @@
 
   function persistTemplatePrefs() {
     state.prefs = { wordTemplate: state.gen.word || 'sample', pptTemplate: state.gen.ppt || 'sample', quoteId: state.quoteId || '' };
-    autoBid.saveStorageJson(awd, 'pitchPrefs', state.prefs);
+    autoBid.saveStorageJson(awd, sKey('pitchPrefs'), state.prefs);
   }
 
   async function persistLeadPrefs() {
     const budgetMin = state.leads.budgetMinInput.trim() ? Number(state.leads.budgetMinInput.trim()) : null;
-    await autoBid.saveStorageJson(awd, 'bidLeadPrefs', {
-      keywords: leadsCore.splitTerms(state.leads.keywordsInput, 10),
+    const payload = {
+      keywordsSource: state.leads.keywordsSource === 'manual' ? 'manual' : 'auto',
       regions: leadsCore.splitTerms(state.leads.regionsInput, 10),
       budgetMin: Number.isFinite(budgetMin) && budgetMin >= 0 ? budgetMin : null,
       infoTypes: state.leads.infoTypes
-    });
+    };
+    if (payload.keywordsSource === 'manual') {
+      payload.keywords = leadsCore.splitTerms(state.leads.keywordsInput, 10);
+    }
+    await autoBid.saveStorageJson(awd, sKey('bidLeadPrefs'), payload);
   }
 
   // ---------- 加载与保存 ----------
 
   async function loadLibrary() {
     if (!state.projectId) {
-      // 全局无项目态无法调用需项目上下文的 JAR 工具：从本地缓存的领域摘要兜底（不含客户名）
+      // 全局无项目态无法调用需项目上下文的 JAR 工具：仅读受控领域词表摘要（零客户名/案名）
       state.libraryLoaded = false;
-      const cachedProfile = await autoBid.readStorageJson(awd, 'pitchLibraryProfile', null);
-      if (cachedProfile && typeof cachedProfile === 'object') {
-        state.library = core.normalizeLibrary(cachedProfile);
-      }
+      state.library = core.emptyLibrary();
+      const cachedProfile = await autoBid.readStorageJson(awd, sKey('pitchLibraryProfile'), null);
+      state.leads.profileCache = cachedProfile && Array.isArray(cachedProfile.inferredAreas)
+        ? leadsCore.buildSanitizedLibraryProfile(cachedProfile, null, locale)
+        : null;
       return;
     }
     try {
       const data = await tool('library.get');
       state.library = core.normalizeLibrary(data.library);
       state.libraryLoaded = true;
-      // 缓存纯执业领域/标签摘要供全局无项目态推断标讯词（绝不缓存真实客户名）
-      const profileCache = {
-        credentials: state.library.credentials.map((c) => ({ id: c.id, title: mask(c.title), area: c.area, tags: c.tags, role: c.role })),
-        lawyers: state.library.lawyers.map((l) => ({ id: l.id, name: l.name, title: l.title, areas: l.areas })),
-        services: state.library.services.map((s) => ({ id: s.id, title: s.title, area: s.area }))
-      };
-      autoBid.saveStorageJson(awd, 'pitchLibraryProfile', profileCache);
+      // MF7：仅缓存受控业务领域词表标签（剔除一切客户名、别名、案件标题与自由文本）
+      const sanitizedProfile = leadsCore.buildSanitizedLibraryProfile(state.library, state.lawfirmOverview, locale);
+      state.leads.profileCache = sanitizedProfile;
+      autoBid.saveStorageJson(awd, sKey('pitchLibraryProfile'), sanitizedProfile);
     } catch (e) {
       state.libraryLoaded = false;
       notice(errText(e), 'error');
@@ -323,6 +354,28 @@
       state.cancellable ? btn(t('panel.action.stop'), () => { state.cancelled = true; }, '', { disabled: false }) : null
     ]));
 
+    if (state.leads.failedPendingJob && !state.busy) {
+      const job = state.leads.failedPendingJob;
+      view.appendChild(el('div', { className: 'pm-retry-bar', role: 'alert' }, [
+        el('span', { text: t('panel.auto.resumeFailed', { reason: job.lastError || t('panel.err.generic') }) }),
+        el('div', { className: 'pm-actions' }, [
+          btn(t('panel.auto.retryBtn'), () => {
+            const target = state.leads.failedPendingJob;
+            state.leads.failedPendingJob = null;
+            if (target && target.lead) {
+              const skipCreate = !!(target.projectId && state.projectId && String(target.projectId) === String(state.projectId));
+              prepareBidFromLead(target.lead, skipCreate);
+            }
+          }, 'awd-btn-primary'),
+          btn(t('panel.auto.dismissRetry'), () => {
+            state.leads.failedPendingJob = null;
+            autoBid.saveStorageJson(awd, sKey('pendingAutoBid'), null);
+            render();
+          })
+        ])
+      ]));
+    }
+
     if (state.tab === 'leads') {
       renderLeads(view);
       view.scrollTop = scroll;
@@ -341,22 +394,35 @@
   // ---------- 0. 案源（Bid Leads）----------
 
   async function initLeadsProfile() {
-    const saved = await autoBid.readStorageJson(awd, 'bidLeadPrefs', {});
-    if (!state.library.credentials.length && !state.lawfirmOverview) {
+    const saved = await autoBid.readStorageJson(awd, sKey('bidLeadPrefs'), {});
+    const libSource = state.libraryLoaded ? state.library : (state.leads.profileCache || state.library);
+    if (!state.library.credentials.length && !(state.leads.profileCache && state.leads.profileCache.inferredAreas && state.leads.profileCache.inferredAreas.length) && !state.lawfirmOverview) {
       try { state.lawfirmOverview = await awd.lawfirm.request('overview', {}); } catch (e) { /* desktop-only */ }
     }
-    const profile = leadsCore.inferSearchProfile(state.library, state.lawfirmOverview, saved, locale);
+    const profile = leadsCore.inferSearchProfile(libSource, state.lawfirmOverview, saved, locale);
     state.leads.keywordsInput = profile.keywords.join(sep());
+    state.leads.keywordsSource = profile.keywordsSource || 'auto';
     state.leads.regionsInput = profile.regions.join(sep());
     state.leads.budgetMinInput = profile.budgetMin != null ? String(profile.budgetMin) : '';
     state.leads.infoTypes = profile.infoTypes;
   }
 
   async function probeBidLeadsStatus() {
+    const reqAccount = state.accountKey;
+    let nextStatus;
     try {
-      state.leads.status = await awd.services.request('bidLeads', 'status', {});
+      nextStatus = await awd.services.request('bidLeads', 'status', {});
     } catch (e) {
-      state.leads.status = { available: false, mode: 'unconfigured', message: errText(e) };
+      nextStatus = { available: false, mode: 'unconfigured', provider: '', connectionRevision: '', message: errText(e) };
+    }
+    if (reqAccount !== state.accountKey) return;
+    lastStatusProbeAt = Date.now();
+    const nextKey = connectionKeyOf(nextStatus);
+    const changed = lastConnectionKey !== '' && nextKey !== lastConnectionKey;
+    state.leads.status = nextStatus;
+    lastConnectionKey = nextKey;
+    if (changed || !nextStatus.available) {
+      invalidateLeadsCache(changed || !nextStatus.available);
     }
   }
 
@@ -373,39 +439,48 @@
   }
 
   async function searchLeads(forceRefresh) {
-    if (!state.leads.status || !state.leads.status.available) {
-      await probeBidLeadsStatus();
-      if (!state.leads.status || !state.leads.status.available) { render(); return; }
-    }
+    // 低成本刷新连接状态（纯本地元数据，零外发/零扣费），避免断连或切换连接后命中旧缓存
+    await probeBidLeadsStatus();
+    if (!state.leads.status || !state.leads.status.available) { render(); return; }
     const q = currentLeadQuery();
     if (!q.keywords.length) {
       notice(t('panel.leads.keywordsRequired'), 'warn');
       return;
     }
     await persistLeadPrefs();
-    const hit = !forceRefresh ? leadCache.get(q) : null;
+    const conn = connectionContext();
+    const scoreSource = state.libraryLoaded ? state.library : (state.leads.profileCache || state.library);
+    const hit = !forceRefresh ? leadCache.get(q, Date.now(), conn) : null;
     if (hit) {
       state.leads.items = hit.leads || [];
-      state.leads.ranked = leadsCore.rankLeads(state.leads.items, state.library);
+      state.leads.ranked = leadsCore.rankLeads(state.leads.items, scoreSource);
       state.leads.searchedOnce = true;
       render();
       return;
     }
+    const reqGen = leadsGen;
+    const reqConnKey = lastConnectionKey;
+    const reqAccount = state.accountKey;
     state.leads.loading = true;
     render();
     try {
       const res = await awd.services.request('bidLeads', 'search', q);
+      // 丢弃过时代次/旧连接/旧账号的迟到响应，防止竞态回写缓存与视图
+      if (reqGen !== leadsGen || reqAccount !== state.accountKey || reqConnKey !== lastConnectionKey) return;
       const list = (res && Array.isArray(res.leads)) ? res.leads : [];
-      leadCache.set(q, { leads: list });
-      autoBid.saveStorageJson(awd, 'bidLeadSearchCache', leadCache.snapshot());
+      leadCache.set(q, { leads: list }, Date.now(), conn);
+      autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), leadCache.snapshot());
       state.leads.items = list;
-      state.leads.ranked = leadsCore.rankLeads(list, state.library);
+      state.leads.ranked = leadsCore.rankLeads(list, scoreSource);
       state.leads.searchedOnce = true;
     } catch (e) {
+      if (reqGen !== leadsGen || reqAccount !== state.accountKey) return;
       notice(errText(e), 'error');
     } finally {
-      state.leads.loading = false;
-      render();
+      if (reqGen === leadsGen && reqAccount === state.accountKey) {
+        state.leads.loading = false;
+        render();
+      }
     }
   }
 
@@ -414,10 +489,15 @@
     if (st && !st.available) {
       view.appendChild(el('div', { className: 'pm-empty-connect' }, [
         el('p', { text: t('panel.leads.unconfigured') }),
-        btn(t('panel.leads.recheck'), () => run(async () => {
-          await probeBidLeadsStatus();
-          if (state.leads.status && state.leads.status.available) await searchLeads(false);
-        }), 'awd-btn-primary')
+        el('div', { className: 'pm-actions' }, [
+          btn(t('panel.leads.openMcpSettings'), () => {
+            awd.call('ui.openSettings', { section: 'mcp' }).catch((e) => notice(errText(e), 'error'));
+          }, 'awd-btn-primary'),
+          btn(t('panel.leads.recheck'), () => run(async () => {
+            await probeBidLeadsStatus();
+            if (state.leads.status && state.leads.status.available) await searchLeads(false);
+          }))
+        ])
       ]));
       return;
     }
@@ -425,7 +505,7 @@
     const kw = el('input', {
       className: 'awd-input pm-kw', type: 'search',
       placeholder: t('panel.leads.keywordsPh'), value: state.leads.keywordsInput,
-      oninput: (e) => { state.leads.keywordsInput = e.target.value; }
+      oninput: (e) => { state.leads.keywordsInput = e.target.value; state.leads.keywordsSource = 'manual'; }
     });
     const rg = el('input', {
       className: 'awd-input pm-region',
@@ -477,7 +557,7 @@
         ]),
         el('div', { className: 'pm-lead-act' }, [
           btn(existing ? t('panel.leads.continueBid') : t('panel.leads.prepareBid'),
-            () => prepareBidFromLead(lead, false), 'awd-btn-primary')
+            () => (existing ? continueBidFromLead(lead, existing) : prepareBidFromLead(lead, false)), 'awd-btn-primary')
         ])
       ]));
     });
@@ -494,49 +574,91 @@
     return t('panel.progress.generate');
   }
 
+  /** MF2：「继续准备」打开已有筹备状态而不覆盖律师已编辑的矩阵与正式招标文件要求。 */
+  function continueBidFromLead(lead, existing) {
+    const targetId = existing && existing.projectId ? String(existing.projectId) : '';
+    if (!targetId) { prepareBidFromLead(lead, false); return; }
+    if (state.projectId && String(state.projectId) === targetId) {
+      if (state.matrix.items.length || state.results.length) {
+        state.tab = state.results.length ? 'generate' : 'tender';
+        render();
+        return;
+      }
+      prepareBidFromLead(lead, true);
+      return;
+    }
+    run(async () => {
+      await awd.call('ui.openWorkspace', { projectId: targetId });
+    });
+  }
+
   function prepareBidFromLead(lead, skipProjectCreate) {
     run(async () => {
       state.cancellable = true;
-      const res = await autoBid.autoPrepareBid({
-        lead,
-        host: awd,
-        core,
-        rc,
-        leadsCore,
-        prefs: state.prefs,
-        locale,
-        currentProjectId: state.projectId,
-        skipProjectCreate: !!skipProjectCreate,
-        isCancelled: () => state.cancelled,
-        onProgress: (step, info) => { state.progress = progressLabel(step, info); render(); }
-      });
-      state.projectId = res.projectId || state.projectId;
-      state.library = res.library;
-      state.libraryLoaded = true;
-      state.shared.entries = res.sharedEntries || [];
-      state.shared.loaded = state.shared.entries.length > 0;
-      state.matrix = res.matrix;
-      state.tenderPath = res.noticePath;
-      state.gen.client = res.matrix.tenderer || lead.buyer || '';
-      state.gen.project = res.matrix.project || lead.title || '';
-      state.gen.word = res.templateUsed || 'sample';
-      state.quoteId = res.quoteId || '';
-      state.recommended = res.recommendation;
-      state.selection = {
-        credentials: new Set(res.recommendation.credentials),
-        lawyers: new Set(res.recommendation.lawyers),
-        qualifications: new Set(res.recommendation.qualifications),
-        services: new Set(res.recommendation.services)
-      };
-      state.results.unshift(res.generated);
-      state.results = state.results.slice(0, 4);
-      state.leads.activeLeadSourceUrl = res.sourceUrl || '';
-      state.leads.projectsByLead = await autoBid.readStorageJson(awd, 'bidLeadProjects', state.leads.projectsByLead);
-      await loadFiles(true);
-      state.tab = 'generate';
-      state.cancellable = false;
-      notice(t('panel.gen.done', { path: res.generated.path }),
-        (res.generated.leaks && res.generated.leaks.length) || (res.generated.missingAliases && res.generated.missingAliases.length) ? 'warn' : 'info');
+      state.leads.failedPendingJob = null;
+      try {
+        const res = await autoBid.autoPrepareBid({
+          lead,
+          host: awd,
+          core,
+          rc,
+          leadsCore,
+          prefs: state.prefs,
+          locale,
+          t,
+          accountKey: state.accountKey,
+          currentProjectId: state.projectId,
+          skipProjectCreate: !!skipProjectCreate,
+          stopAfterHandoff: !skipProjectCreate,
+          isCancelled: () => state.cancelled,
+          onProgress: (step, info) => { state.progress = progressLabel(step, info); render(); }
+        });
+        if (res && res.handedOff) {
+          state.cancellable = false;
+          return;
+        }
+        state.projectId = res.projectId || state.projectId;
+        state.library = res.library;
+        state.libraryLoaded = true;
+        state.shared.entries = res.sharedEntries || [];
+        state.shared.loaded = state.shared.entries.length > 0;
+        state.matrix = res.matrix;
+        state.tenderPath = res.matrix.tenderPath || res.noticePath;
+        state.gen.client = res.matrix.tenderer || lead.buyer || '';
+        state.gen.project = res.matrix.project || lead.title || '';
+        state.gen.word = res.templateUsed || 'sample';
+        state.quoteId = res.quoteId || '';
+        state.recommended = res.recommendation;
+        state.selection = {
+          credentials: new Set(res.recommendation.credentials),
+          lawyers: new Set(res.recommendation.lawyers),
+          qualifications: new Set(res.recommendation.qualifications),
+          services: new Set(res.recommendation.services)
+        };
+        state.results.unshift(res.generated);
+        state.results = state.results.slice(0, 4);
+        state.leads.activeLeadSourceUrl = res.sourceUrl || '';
+        state.leads.projectsByLead = await autoBid.readStorageJson(awd, sKey('bidLeadProjects'), state.leads.projectsByLead);
+        await loadFiles(true);
+        state.tab = 'generate';
+        state.cancellable = false;
+        notice(t('panel.gen.done', { path: res.generated.path }),
+          (res.generated.leaks && res.generated.leaks.length) || (res.generated.missingAliases && res.generated.missingAliases.length) ? 'warn' : 'info');
+      } catch (e) {
+        state.cancellable = false;
+        const storedPending = await autoBid.readStorageJson(awd, sKey('pendingAutoBid'), null);
+        if (storedPending && storedPending.lead) {
+          state.leads.failedPendingJob = storedPending;
+        } else {
+          state.leads.failedPendingJob = {
+            lead: leadsCore.buildPendingHandoffLead(lead),
+            projectId: state.projectId || '',
+            status: 'failed',
+            lastError: errText(e)
+          };
+        }
+        throw e;
+      }
     });
   }
 
@@ -544,7 +666,14 @@
     run(async () => {
       state.cancellable = true;
       state.leads.droppedRfpPath = '';
-      const hasExistingDraft = state.results.some((r) => r && r.kind === 'docx');
+      // MF3：基于持久化到矩阵里的 autoDraft 文件签名（id/size/updatedAt/contentHash）精准识别是否被律师改过
+      const savedDraft = (state.matrix && state.matrix.autoDraft) || null;
+      const draftManuallyEdited = await autoBid.detectDraftManuallyEdited({
+        host: awd,
+        savedDraft,
+        files: state.files,
+        leadsCore
+      });
       const res = await autoBid.handleDroppedRfp({
         newFilePath,
         host: awd,
@@ -556,7 +685,8 @@
         existingMatrix: state.matrix,
         prefs: state.prefs,
         locale,
-        draftManuallyEdited: hasExistingDraft,
+        t,
+        draftManuallyEdited,
         client: state.gen.client,
         project: state.gen.project,
         isCancelled: () => state.cancelled,
@@ -621,11 +751,14 @@
     }
 
     if (state.leads.activeLeadSourceUrl) {
-      bar.appendChild(el('button', {
-        type: 'button', className: 'pm-link',
-        text: t('panel.rfp.openSourceHint'),
-        onclick: () => awd.call('ui.openUrl', { url: state.leads.activeLeadSourceUrl }).catch((e) => notice(errText(e), 'error'))
-      }));
+      bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
+        el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.draftFromNotice') }),
+        el('button', {
+          type: 'button', className: 'pm-link',
+          text: t('panel.rfp.openSourceBtn'),
+          onclick: () => awd.call('ui.openUrl', { url: state.leads.activeLeadSourceUrl }).catch((e) => notice(errText(e), 'error'))
+        })
+      ]));
     }
 
     const actions = el('div', { className: 'pm-review-actions' }, [
@@ -1452,7 +1585,7 @@
     await loadFiles(false);
     const dropped = leadsCore.detectNewTenderFiles(state.files, prevKnown, state.tenderPath);
     state.knownFilePaths = new Set(state.files.map((f) => f.path));
-    if (dropped.length && (state.leads.activeLeadSourceUrl || state.matrix.items.length)) {
+    if (dropped.length && (state.leads.activeLeadSourceUrl || state.matrix.items.length || state.matrix.autoDraft)) {
       state.leads.droppedRfpPath = dropped[0].path;
       triggerDroppedRfpAutoComplete(dropped[0].path);
     } else {
@@ -1464,6 +1597,7 @@
     const ctx = await awd.ready();
     locale = (ctx && ctx.language) || 'zh-CN';
     state.projectId = (ctx && (ctx.projectId || ctx.openProjectId)) || '';
+    state.accountKey = (ctx && ctx.accountKey) ? String(ctx.accountKey) : 'local';
     applyStatic();
     let userPickedTab = false;
     document.querySelectorAll('.pm-tabs [role=tab]').forEach((b) => b.addEventListener('click', () => {
@@ -1471,8 +1605,11 @@
       state.tab = b.dataset.tab;
       state.editing = null;
       confirmBar('');
-      if (state.tab === 'leads' && !state.leads.searchedOnce && state.leads.status && state.leads.status.available) {
-        searchLeads(false);
+      if (state.tab === 'leads') {
+        probeBidLeadsStatus().then(() => {
+          if (!state.leads.searchedOnce && state.leads.status && state.leads.status.available) searchLeads(false);
+          else render();
+        });
       } else if (state.tab !== 'library' && state.tab !== 'leads') {
         loadFiles(false).then(render);
       }
@@ -1485,10 +1622,16 @@
     await probeCloud();
     await probeBidLeadsStatus();
 
-    // 若刚由全局「案源」视图点击「准备投标」并切进新项目，自动接续 Steps 2-4（0 额外点击）
-    const pending = await autoBid.readStorageJson(awd, 'pendingAutoBid', null);
-    if (pending && pending.lead && state.projectId && String(pending.projectId) === String(state.projectId) && (Date.now() - (pending.createdAt || 0) < 5 * 60 * 1000)) {
-      await autoBid.saveStorageJson(awd, 'pendingAutoBid', null);
+    // MF1：切进目标项目后自动接续 Steps 2-4；不设 5 分钟硬过期，也不在成功前清除 pendingAutoBid
+    const pending = await autoBid.readStorageJson(awd, sKey('pendingAutoBid'), null);
+    const pendingMatches = pending && pending.lead && state.projectId
+      && String(pending.projectId) === String(state.projectId)
+      && (!pending.accountKey || String(pending.accountKey) === String(state.accountKey));
+    if (pendingMatches && pending.status === 'failed') {
+      state.leads.failedPendingJob = pending;
+      state.tab = state.matrix.items.length ? 'tender' : 'generate';
+      render();
+    } else if (pendingMatches) {
       prepareBidFromLead(pending.lead, true);
     } else if (state.matrix.items.length && !userPickedTab) {
       state.tab = 'tender';
@@ -1503,6 +1646,42 @@
 
     try { awd.events.on('files.changed', () => { handleFilesChanged(); }); } catch (e) { /* older host */ }
     try {
+      awd.events.on('settings.changed', () => {
+        probeBidLeadsStatus().then(render);
+      });
+    } catch (e) { /* older host */ }
+    try {
+      awd.events.on('account.changed', async (data) => {
+        clearTimeout(matrixTimer);
+        projectGen++;
+        leadsGen++;
+        lastConnectionKey = '';
+        state.cancelled = true;
+        state.accountKey = (data && data.accountKey) ? String(data.accountKey) : 'local';
+        state.leads.status = null;
+        state.leads.items = [];
+        state.leads.ranked = [];
+        state.leads.searchedOnce = false;
+        state.leads.projectsByLead = {};
+        state.leads.profileCache = null;
+        state.leads.failedPendingJob = null;
+        state.lawfirmOverview = null;
+        leadCache.clear();
+        await loadPreferences();
+        await loadAll();
+        await initLeadsProfile();
+        await probeBidLeadsStatus();
+        render();
+      });
+    } catch (e) { /* older host */ }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && state.tab === 'leads' && Date.now() - lastStatusProbeAt > 5000) {
+          probeBidLeadsStatus().then(render);
+        }
+      });
+    }
+    try {
       awd.events.on('project.switched', async (data) => {
         clearTimeout(matrixTimer);
         projectGen++;
@@ -1515,6 +1694,7 @@
         state.nudgeFor = '';
         state.leads.droppedRfpPath = '';
         state.leads.pendingManualUpdate = false;
+        state.leads.failedPendingJob = null;
         state.gen = { client: '', project: '', word: state.prefs.wordTemplate || 'sample', ppt: state.prefs.pptTemplate || 'sample', outward: true, hideAmounts: false, includeMatrix: true };
         await loadAll();
         render();
