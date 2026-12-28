@@ -87,9 +87,10 @@ public class LocalVersionObjectStore {
             // The name comes from the clone itself. The original may already have changed again.
             ObjectRef actual;
             try (InputStream in = Files.newInputStream(temporary, LinkOption.NOFOLLOW_LINKS)) { actual = fingerprint(in); }
-            Path marker = cloneMarker(projectId);
-            if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) Files.createFile(marker);
+            markClones(projectId);
+            String clone = fileId(temporary);
             publish(projectId, temporary, actual);
+            if (clone.equals(fileId(path(projectId, actual.sha256())))) recordShared(projectId, actual, file);
             return actual;
         } catch (IOException | RuntimeException e) {
             log.debug("Version object is copied, not cloned: project={}", projectId, e);
@@ -107,9 +108,44 @@ public class LocalVersionObjectStore {
         return Files.exists(cloneMarker(projectId), LinkOption.NOFOLLOW_LINKS);
     }
 
+    /** Comes before the first clone gets its place, and is never taken back: a number too careful is no harm. */
+    void markClones(long projectId) throws IOException {
+        if (!hasClones(projectId)) Files.createFile(cloneMarker(projectId));
+    }
+
+    /**
+     * Remembers which object shares its space with which project file, so "free up space" does not offer it again.
+     * Only a hint: when either file is replaced, or the storage folder is copied elsewhere, the line no longer matches.
+     */
+    void recordShared(long projectId, ObjectRef object, Path file) throws IOException {
+        Files.writeString(cloneMarker(projectId), sharedLine(projectId, object, file) + "\n",
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+    }
+
+    java.util.Set<String> sharedLines(long projectId) throws IOException {
+        return hasClones(projectId) ? new java.util.HashSet<>(Files.readAllLines(cloneMarker(projectId))) : java.util.Set.of();
+    }
+
+    String sharedLine(long projectId, ObjectRef object, Path file) throws IOException {
+        return object.sha256() + " " + fileId(path(projectId, object.sha256())) + " " + fileId(file);
+    }
+
+    private static String fileId(Path file) throws IOException {
+        return String.valueOf(Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class,
+                LinkOption.NOFOLLOW_LINKS).fileKey());
+    }
+
+    FileCloner cloner() { return cloner; }
+
+    /**
+     * Old copies that "free up space" keeps until everything has been checked (dev-board#2792). They are outside
+     * sha256/, so {@link #list} and the cloud backup never take them for objects, and {@link #usageBytes} skips them.
+     */
+    Path keptRoot(long projectId) { return projectRoot(projectId).resolve("replaced"); }
+
     private Path cloneMarker(long projectId) { return projectRoot(projectId).resolve("has-clones"); }
 
-    private Path objectsRoot(long projectId) { return projectRoot(projectId).resolve("sha256"); }
+    public Path objectsRoot(long projectId) { return projectRoot(projectId).resolve("sha256"); }
 
     void setClonerForTest(FileCloner cloner) { this.cloner = cloner; }
 
@@ -201,8 +237,9 @@ public class LocalVersionObjectStore {
         Path root = path(projectId, "0".repeat(64)).getParent().getParent().getParent();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) return 0;
         long total = 0;
+        Path kept = keptRoot(projectId);
         try (var paths = Files.walk(root)) {
-            for (Path file : paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
+            for (Path file : paths.filter(p -> !p.startsWith(kept)).filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
                 total = Math.addExact(total, Files.size(file));
             }
         }
@@ -268,7 +305,7 @@ public class LocalVersionObjectStore {
         requireSafeParents(path.getParent());
     }
 
-    private void requireSafeParents(Path directory) throws IOException {
+    void requireSafeParents(Path directory) throws IOException {
         for (Path p = directory; p != null && !p.equals(storage.globalRoot()); p = p.getParent()) {
             if (Files.isSymbolicLink(p)) throw new IOException("Version object path is a symbolic link");
         }

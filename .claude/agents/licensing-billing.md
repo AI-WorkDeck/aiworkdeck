@@ -13,7 +13,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 - 后端只在内存里拿（`service/ai/own/OwnAiAccounts`），每次后端变健康、每次保存或移除后，由 `requestOwnedBackend` 用本次子进程的控制令牌整表推送 `POST /api/desktop/own-ai/accounts`。端口上不是自己的子进程时一个字节都不发。不得写进数据库、日志、设置接口或反馈包。
 - 旧版明文存在 `system_setting` 的 `external.openrouter.apiKey`：后端就绪时迁入加密文件，**读回一致后**才经 `legacy-key/clear` 清掉；迁不了（系统加密不可用、地址不合格、已另存了不同的密钥）就原样保留，`status().legacy = 'kept'`。没登记过账户的用户全程不触碰系统钥匙串。
 - 登记了还不等于在用：用哪个账户由 `ai.own.active` 决定（`OwnAiSelection`）。
-- 自己账户下 `ensurePaidAccess` 不查官方余额，文字模型不计官方用量；知识库整理的估价渠道为 `own`，不显示金额。对话侧规则见 `ai-chat.md`「走用户自己的 AI 账户」。
+- 自己账户下 `ensurePaidAccess` 不查官方余额，文字模型不计官方用量；知识库整理的估价渠道为 `own`，不显示金额。对话侧规则见 `ref/ai-chat/models-and-providers.md`「走用户自己的 AI 账户」。
 - 前端设置与错误接线（PR 3）：`frontend/src/components/admin/OwnAiAccountsSection.vue` + `OwnAiAccountRow.vue`（挂在 `AdminPane.vue` 的 `ai` 分区；非桌面或 `/api/ai/own-account` 返回 404 时整块隐藏）、`frontend/src/utils/ownAiAccounts.js`（纯逻辑 + `AI_OWN_ACCOUNT:<provider>:<reason>` 解析 + 密钥脱敏）、`requireAccountCore.js` 放行 `OWN_ACCOUNT`、`useAgentStream.js` 与 `userMessage.js` **最先**识别 `AI_OWN_ACCOUNT`（排在官方余额不足之前，绝不弹官方充值或自动换账户）。密钥只在输入框存在，保存/取消/卸载立即清空，界面只显示「已保存」。
 - 测试一律用假 secretStore：`cd desktop && node --test tests/own-ai-accounts.test.js`；后端 `mvn test -Dtest=DesktopOwnAiControllerTest`；前端 `cd frontend && node --test tests/account/own-ai-accounts.test.mjs`。
 
@@ -134,7 +134,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   界面上不出现 Credits / 积分 / 额度（包晴天积分除外），护栏 `frontend/tests/account/money-words.test.mjs`。
 - **花钱前先给价格、点「继续」才调用**（法规检索 / 企业信息 / 扫描识别）。每个付款账户在每个站点对每项只问一次，记在系统设置 `price.agreed.<site>:<accountId>.<service>`；换回原账户不用再问，只按站点记的旧记录不沿用。
   规则只在后端 `service/platform/PaidServicePrices.java` 一处：哪项从余额扣（用户接了自己的密钥、没连账户的不问）、现在什么价。
-  对话与 Word / WPS 窗格由 `AgentOrchestrator.priceGate` 出价格卡（见 ai-chat.md）；桌面窗口走 `GET/POST /api/platform-services/price-notice`
+  对话与 Word / WPS 窗格由 `AgentOrchestrator.priceGate` 出价格卡（见 ref/ai-chat/tool-registry.md）；桌面窗口走 `GET/POST /api/platform-services/price-notice`
   （前端 `utils/priceNotice.js` + `priceNoticeGate.js`）。没人在场的交办运行不出卡、照旧执行。
 - **核对过的账户就是付钱的账户**：出价时一并给出 `payer`（`AccountService.payer()`：站点、账户 id、这次连接的 Key 指纹），点「继续」时带回来核对。
   账户或站点变了，旧卡作废：不记同意、不调用，按现在的账户另出一张；拿不到账户 id 就当没同意。
@@ -251,7 +251,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 **自选存储位置（PR-C，实现细节见 utility-tools.md）**
 - `backend/src/main/java/com/checkba/service/storage/StorageLocationService.java` + `controller/StorageLocationController.java` — 仅 local-mode 可用，不看权益（dev-board#2827）。
 
-**平台 AI 通道与计费（PR-B，编排侧见 ai-chat.md）**
+**平台 AI 通道与计费（PR-B，编排侧见 ref/ai-chat/models-and-providers.md）**
 - `backend/src/main/java/com/checkba/service/ai/PlatformAiChannel.java` — **取 key 的唯一路由出口**。
   机器级路径（缓存 `~/.aiworkdeck/platform-ai-key.json`，0600）与 per-user 路径在这里分叉，
   `keyFingerprint()` 供模型实例缓存失效。缓存文件带 `owner`（签发它的账户指纹），
@@ -873,7 +873,7 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 
 (*) `ai-usage` 是唯一一条**权威文档也没收录**的端点：官网仓的 `doc/desktop-contract.md` 与
 `scripts/contract-check.mts` 里都搜不到它，实现只在官网仓 `app/api/account/ai-usage/route.ts`
-（那里还多返回 `exchangeRate` / `marginMultiplier` / `disabled` 三个字段；**2026-09 起桌面端读前两个**——`ModelPriceDisplayService` 用它们把模型选择器的价格折成「实付价」，官网新版还会多给 `currency` / `exchangeRateSource` / `exchangeRateUpdatedAt`，缺 `currency` 时按汇率推断币种、判不出就退回美元标价，绝不编造汇率；口径细节见 ai-chat.md「模型价格显示口径」）。
+（那里还多返回 `exchangeRate` / `marginMultiplier` / `disabled` 三个字段；**2026-09 起桌面端读前两个**——`ModelPriceDisplayService` 用它们把模型选择器的价格折成「实付价」，官网新版还会多给 `currency` / `exchangeRateSource` / `exchangeRateUpdatedAt`，缺 `currency` 时按汇率推断币种、判不出就退回美元标价，绝不编造汇率；口径细节见 ref/ai-chat/models-and-providers.md「模型价格显示口径」）。
 上表这一行的字段以该 route 为准；官网仓补齐这条端点 + contract-check 之前，改它两侧不会有任何护栏提醒。
 
 三处与总 Spec §9 字面不同、**以实现与官网契约为准**：`verify-key` 的 `plan` 是 `paid|free`（不是 `trial|paid`）；
