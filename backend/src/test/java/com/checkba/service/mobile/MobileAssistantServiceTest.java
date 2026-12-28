@@ -114,6 +114,13 @@ class MobileAssistantServiceTest {
     <T> T desktopTx(java.util.function.Supplier<T> body) {
         return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(status->body.get());
     }
+    @Test void theWeekdayNextToADateFollowsTheCalendarAndIsSavedThatWay() {
+        enable();
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("下次付租 2027年1月5日（下周一）。")));
+        var input=chat("什么时候付租");
+        assertEquals("下次付租 2027年1月5日（周二）。",service.chat(user,input).get("answer"));
+        assertEquals("下次付租 2027年1月5日（周二）。",service.chat(user,input).get("answer"));
+    }
     @Test void desktopEnvelopeContainsCompleteHistoryAndIdentityBoundHashAndAckIsIdempotent() throws Exception {
         enable();String conversation=UUID.randomUUID().toString();
         for(int i=0;i<205;i++) persistCopyTurn(conversation,"completed",i);
