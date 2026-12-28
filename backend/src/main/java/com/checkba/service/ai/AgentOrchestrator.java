@@ -686,6 +686,17 @@ public class AgentOrchestrator {
         final Set<String> triedModels = new java.util.LinkedHashSet<>();
         // 本轮遇到过零留存拒绝（#2274 复审 B1'）：之后每一跳都只许换到零留存模型，随重启检查点保存
         boolean zeroRetentionRefused;
+        /** 本轮因为「没有给出回答」换过一次模型（dev-board#2894）：之后不论什么错误都不再换。随重启检查点保存。 */
+        boolean emptyAnswerSwitched;
+        /**
+         * 换来的模型还没有成功跑完它接手的那一轮（dev-board#2894）：这期间只发一次付费请求：不重试、不压缩重放、
+         * 传输层不换家重发，出错就按那个错误收尾；不花钱的重发（同一请求 id 的连接重试、402 与限价被拒后的重发）照旧。它成功跑完一轮就清掉，网络错误的常规重试照旧。随重启检查点保存。
+         */
+        volatile boolean emptyAnswerRoundPending;
+        /** 本轮真正执行过的工具里，有会改东西的成功了、结局未知或只做了一部分（置位后不清零，dev-board#2894）。 */
+        volatile boolean toolChangedSomething;
+        /** 重启之前这一轮已经改动过东西（{@link #changedSomething} 的依据不全在检查点里）。 */
+        boolean changedBeforeRestart;
         /** The intl ToS-403 safety net switches to the backup model at most once per run. */
         boolean providerTermsFallbackUsed;
         int consecutiveFailures;
@@ -3137,19 +3148,25 @@ public class AgentOrchestrator {
         // 交办运行读取前记下这份文件在读取账上的样子：读回来却因花费不交给模型时退回去（G3）
         int readSnapshot = guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)
                 ? FileReadLedger.stateOf(conversationId, assignmentReadFileId(argsJson)) : 0;
-        ToolRegistry.ToolResult result;
-        if (guard != null && ("extract_file_text".equals(toolName) || "read_matter_file".equals(toolName) || "read_document".equals(toolName)
-                || "list_attached_files".equals(toolName))) {
-            // Preserve the started read, even when no result has returned at cancellation/timeout.
-            guard.pendingAttachmentRead = "<process name=\"" + toolName + "\"><tool_code>" + toolName
-                    + "(" + AgentTagProtocol.escape(truncate(argsJson, 200)) + ")</tool_code></process>\n";
-            result = boundedAttachmentRead(guard, () -> toolRegistry.execute(toolName, argsJson, readContext), attachmentReadTimeout);
-            guard.pendingAttachmentRead = null;
-        } else if (guard != null && com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName) != null) {
-            result = com.checkba.service.platform.PaidCallScope.call(guard.checkedPayer,
-                    () -> toolRegistry.execute(toolName, argsJson, readContext));
-        } else {
-            result = toolRegistry.execute(toolName, argsJson, ctx);
+        ToolRegistry.ToolResult result = null;
+        try {
+            if (guard != null && ("extract_file_text".equals(toolName) || "read_matter_file".equals(toolName) || "read_document".equals(toolName)
+                    || "list_attached_files".equals(toolName))) {
+                // Preserve the started read, even when no result has returned at cancellation/timeout.
+                guard.pendingAttachmentRead = "<process name=\"" + toolName + "\"><tool_code>" + toolName
+                        + "(" + AgentTagProtocol.escape(truncate(argsJson, 200)) + ")</tool_code></process>\n";
+                result = boundedAttachmentRead(guard, () -> toolRegistry.execute(toolName, argsJson, readContext), attachmentReadTimeout);
+                guard.pendingAttachmentRead = null;
+            } else if (guard != null && com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName) != null) {
+                result = com.checkba.service.platform.PaidCallScope.call(guard.checkedPayer,
+                        () -> toolRegistry.execute(toolName, argsJson, readContext));
+            } else {
+                result = toolRegistry.execute(toolName, argsJson, ctx);
+            }
+        } finally {
+            // 抛出来的也算「可能已经执行」（result 为 null）
+            if (guard != null && !NO_CHANGE_TOOLS.contains(toolName) && !toolRegistry.isReadOnlyTool(toolName)
+                    && (result == null || mayHaveChanged(result))) guard.toolChangedSomething = true;
         }
         if (guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)) {
             result = admitAssignmentRead(guard, argsJson, result, modelId, readSnapshot);
@@ -3545,6 +3562,44 @@ public class AgentOrchestrator {
         try {
             Object v = cn.hutool.json.JSONUtil.parseObj(output.trim()).get("outcomeUnknown");
             return Boolean.TRUE.equals(v) || "true".equals(String.valueOf(v));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 注册表没标只读、但改不到用户任何东西的工具（dev-board#2894）：执行计划、读技能说明、切换打开的文档。 */
+    private static final Set<String> NO_CHANGE_TOOLS = Set.of("todo_write", "use_skill", "doc_open_file");
+
+    /** 失败回执里说明「可能已经执行」或「已经做了一部分」的固定开头 / 片段；普通的拒绝与失败不在其中。 */
+    private static final java.util.regex.Pattern MAY_HAVE_RUN = java.util.regex.Pattern.compile(
+            "^(?:Error executing tool:"
+                    + "|Error: Python execution timed out|Error: Python 沙箱执行失败|Error: Python sandbox failed"
+                    + "|Error: 图片插入未完成|Error: Image insertion did not complete"
+                    + "|Error: (?:transport_error|timeout|remote_error|protocol_error|response_too_large|cancelled): "
+                    + "|Error: \\{"
+                    + "|Error from MCP server:(?!.*validation error for call\\[)"
+                    + "|Error: .*(?:此前已建成 [1-9]|; [1-9]\\d* file\\(s\\) were already created))",
+            java.util.regex.Pattern.DOTALL);
+
+    /**
+     * 一个会改东西的工具执行之后，是否要当作「已经改动过」（dev-board#2894）：成功且没有声明「未改动」；
+     * 或者没成功，但结局未知（超时、执行中抛错、连接断开）或只完成了一部分。拿不准的按改过算。
+     */
+    static boolean mayHaveChanged(ToolRegistry.ToolResult result) {
+        if (result.success()) return result.fileChanged();
+        if (!result.found() || result.output() == null) return false;
+        String output = result.output().strip();
+        if (outcomeUnknown(output) || MAY_HAVE_RUN.matcher(output).find()) return true;
+        if (!output.startsWith("{")) return false;
+        try {
+            cn.hutool.json.JSONObject json = cn.hutool.json.JSONUtil.parseObj(output);
+            String error = json.getStr("error", "");
+            return error.startsWith(OfficeBridgeService.TIMEOUT_PREFIX) || error.startsWith("Office 命令执行异常")
+                    || error.endsWith("_PARTIAL") || json.getStr("errorCode", "").endsWith("_PARTIAL")
+                    || json.getStr("code", "").endsWith("_PARTIAL")
+                    || !json.isNull("partialResult") || json.getBool("created", false)
+                    || json.getInt("replaced", 0) > 0 || json.getInt("cellsOk", 0) > 0
+                    || (json.get("hits") instanceof cn.hutool.json.JSONArray hits && !hits.isEmpty());
         } catch (Exception e) {
             return false;
         }
@@ -4191,6 +4246,9 @@ public class AgentOrchestrator {
         json.put("decisionAttempted", guard.decisionAttempted);
         json.put("decisionAbandoned", guard.decisionAbandoned);
         json.put("zeroRetentionRefused", guard.zeroRetentionRefused);
+        json.put("emptyAnswerSwitched", guard.emptyAnswerSwitched);
+        json.put("emptyAnswerRoundPending", guard.emptyAnswerRoundPending);
+        json.put("changedSomething", changedSomething(guard));
         json.put("assistedDisclosure", guard.assistedDisclosure);
         json.put("reasoningEffortOverride", guard.reasoningEffortOverride);
         json.put("platformUsed", guard.platformUsed.get());
@@ -4241,6 +4299,10 @@ public class AgentOrchestrator {
         guard.decisionAttempted = json.path("decisionAttempted").asBoolean();
         guard.decisionAbandoned = json.path("decisionAbandoned").asBoolean();
         guard.zeroRetentionRefused = json.path("zeroRetentionRefused").asBoolean();
+        guard.emptyAnswerSwitched = json.path("emptyAnswerSwitched").asBoolean();
+        guard.emptyAnswerRoundPending = json.path("emptyAnswerRoundPending").asBoolean();
+        // 旧检查点没有这个字段：证明不了没改过，按改过算
+        guard.changedBeforeRestart = json.path("changedSomething").asBoolean(true);
         guard.assistedDisclosure = json.path("assistedDisclosure").asBoolean();
         guard.reasoningEffortOverride = json.path("reasoningEffortOverride").asText(null);
         guard.platformUsed.set(json.path("platformUsed").asBoolean());
@@ -5127,6 +5189,7 @@ public class AgentOrchestrator {
             // 「涨到溢出→压缩→继续跑→再涨到溢出」是合法路径）
             guard.llmRetries = 0;
             guard.overflowCompactions = 0;
+            guard.emptyAnswerRoundPending = false;
             if (guard.assignmentRun) {
                 guard.assignmentRoundsDone++;
                 if (guard.assignmentDrafting) {
@@ -6251,6 +6314,11 @@ public class AgentOrchestrator {
                 return;
             }
             LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(err);
+            // 用户已经看到这一轮的正文：不是「没有给出回答」，照未知错误处置（只有空白不算正文）
+            if (kind == LlmErrorClassifier.Kind.EMPTY_ANSWER && handler.hasStreamedVisibleText()) {
+                kind = LlmErrorClassifier.Kind.FATAL;
+            }
+            final boolean emptyAnswer = kind == LlmErrorClassifier.Kind.EMPTY_ANSWER;
             com.checkba.service.account.AccountException accountError =
                     err instanceof com.checkba.service.account.AccountException ae ? ae : null;
             // 包晴天积分通道的网关拒绝（会员失效/AI 关闭/积分不足/欠扣/暂不可用）：同一账户换模型、
@@ -6316,6 +6384,11 @@ public class AgentOrchestrator {
                 finishWithError(guard, projectId, userId, rewriteFailed, executionLog, rewriteFailed);
                 return;
             }
+            if (summaryOnly && emptyAnswer) {
+                // 正文已写进文档，只是说明没写出来（dev-board#2281）：与收到空回答同一条路，落 #2297 那段如实的说明
+                handler.completeWithoutAnswer();
+                return;
+            }
             if (summaryOnly) {
                 String summaryFailed = LangText.of(
                         "文档正文已发往编辑器，但修改说明生成失败；请检查当前文档。",
@@ -6323,13 +6396,19 @@ public class AgentOrchestrator {
                 finishWithError(guard, projectId, userId, summaryFailed, executionLog, summaryFailed);
                 return;
             }
-            boolean replayable = !chatModelFactory.isDomesticPlatform() && !handler.hasStreamedTokens();
+            // 空回答里只有空白也会算「已流出」，画面上其实什么都没有，不挡换模型
+            boolean replayable = !chatModelFactory.isDomesticPlatform() && (emptyAnswer || !handler.hasStreamedTokens());
+            // 没有给出回答（dev-board#2894）：一轮只为它换一次模型，换过之后不论什么错误都不再换；
+            // 本轮已经改动过东西时不换——另一个模型可能把同样的改动再做一遍
+            boolean mayChangeModel = !guard.emptyAnswerSwitched && !(emptyAnswer && changedSomething(guard));
             // 同模型退避重放还要求「思考也没流出过」（dev-board#1061）：思考型模型（Kimi K3）一轮纯思考
             // 可以跑到 OkHttp callTimeout（600s），这时正文一个字没出、按上面的判据「可重放」——
             // 原样重放 3 次就是从头再想 3 遍、按输出单价再付 3 遍，而同一家供应商多半还在同一个队里。
             // 已经在思考的轮直接落到下面的故障转移链（换模型重放，用户只是多看一张思考卡），
             // 故障转移不可用或无候选时照常终态收尾。
-            boolean sameModelReplayable = replayable && !ownAccount && !handler.hasStreamedReasoning();
+            // 因空回答换来的模型在接手的那一轮里只发一次付费请求（dev-board#2894）
+            boolean sameModelReplayable = replayable && !ownAccount && !handler.hasStreamedReasoning()
+                    && !guard.emptyAnswerRoundPending;
 
             if (sameModelReplayable && kind.retryable() && guard.llmRetries < kind.maxRetries()) {
                 int attempt = ++guard.llmRetries;
@@ -6369,7 +6448,7 @@ public class AgentOrchestrator {
             // 重试凭证 = 压缩确实缩小了消息栈（compact 返回了新实例）；压不动就直接终态，
             // 原样重发必然再撞同一个 400。预算 1 次/轮，成功轮清零（见 onComplete）。
             if (replayable && kind == LlmErrorClassifier.Kind.CONTEXT_OVERFLOW
-                    && guard.overflowCompactions < 1) {
+                    && guard.overflowCompactions < 1 && !guard.emptyAnswerRoundPending) {
                 guard.overflowCompactions++;
                 if (forceCompactAfterOverflow(messages, conversationId, modelId)) {
                     log.warn("Context overflow for {} confirmed by provider, retrying after forced compaction",
@@ -6397,7 +6476,7 @@ public class AgentOrchestrator {
             // Safety net: OpenRouter refusing a model with 403 "violation of provider Terms Of Service" is FATAL by
             // status, but on the international platform it means a closed-weight model slipped through (our account
             // is restricted to open-weight models). Retry once with the backup model instead of erroring.
-            if (replayable && !ownAccount && !guard.providerTermsFallbackUsed && chatModelFactory.intlPlatform()
+            if (replayable && !ownAccount && mayChangeModel && !guard.providerTermsFallbackUsed && chatModelFactory.intlPlatform()
                     && LlmErrorClassifier.isProviderTermsRefusal(err)) {
                 guard.providerTermsFallbackUsed = true;
                 guard.triedModels.add(modelId == null ? "" : modelId.toLowerCase(java.util.Locale.ROOT));
@@ -6410,7 +6489,7 @@ public class AgentOrchestrator {
                 }
             }
 
-            if (replayable && !ownAccount && failoverProperties.isEnabled() && kind.failoverable()) {
+            if (replayable && !ownAccount && mayChangeModel && failoverProperties.isEnabled() && kind.failoverable()) {
                 guard.triedModels.add(modelId == null ? "" : modelId.toLowerCase(java.util.Locale.ROOT));
                 // 地域拒绝（403 region）时候选必须收窄成区域无关模型：境内从一个国际档模型
                 // 切到另一个国际档只会再撞一次同样的 403，白花一次请求还把 triedModels 填满。
@@ -6436,6 +6515,10 @@ public class AgentOrchestrator {
                         : nextFailoverModel(candidates, modelId, guard.triedModels,
                         kind.requiresRegionAgnosticFailover(),
                         com.checkba.service.ai.context.ChatMessageText.containsImage(messages));
+                if (next != null && emptyAnswer) {
+                    guard.emptyAnswerSwitched = true;
+                    guard.emptyAnswerRoundPending = true;
+                }
                 if (next != null && switchToFailoverModel(next, kind, err, messages, conversationId,
                         projectId, userId, modelId, depth, executionLog, agentMode, guard)) {
                     return;
@@ -6545,13 +6628,11 @@ public class AgentOrchestrator {
         if (assignmentRoundStopped(guard, messages, modelId, projectId, userId, executionLog)) return;
         if (guard != null && guard.assignmentDrafting) {
             visible = List.of();   // 写稿的那一轮：一个工具都不给（复审 17 R17-2 B）
+        }
+        if (guard != null) {
             final List<dev.langchain4j.data.message.ChatMessage> sent = messages;
             final String sentModel = modelId;
-            handler.setResendCheck(() -> assignmentResendAllowed(guard, sent, sentModel));
-        } else if (guard != null && guard.assignmentRun) {
-            final List<dev.langchain4j.data.message.ChatMessage> sent = messages;
-            final String sentModel = modelId;
-            handler.setResendCheck(() -> assignmentResendAllowed(guard, sent, sentModel));
+            handler.setResendCheck(() -> !guard.emptyAnswerRoundPending && assignmentResendAllowed(guard, sent, sentModel));
         }
         handler.armInactivityWatchdog(STREAM_FIRST_TOKEN_TIMEOUT_SECONDS, STREAM_INACTIVITY_TIMEOUT_SECONDS);
         // 埋点 ai.turn 的 rounds（dev-board#729 ⑥）：一条消息到底跑了几个 LLM 往返，
@@ -7626,9 +7707,25 @@ public class AgentOrchestrator {
         if (kind == null) kind = LlmErrorClassifier.classify(err);
         // 当场显示与落库用同一次判定（dev-board#2320）：键随载荷下发，前端照用，不再各猜一遍
         String notice = AiFailureNotices.keyFor(kind, err);
+        if (AiFailureNotices.EMPTY_ANSWER.equals(notice) && changedSomething(guard)) {
+            notice = AiFailureNotices.EMPTY_ANSWER_AFTER_CHANGE;
+        }
         noteAssignmentFailure(guard, notice);
         finishWithError(guard, projectId, userId, "Stream Error: " + LlmErrorClassifier.taggedErrorMessage(kind, err)
-                + AiFailureNotices.tag(notice), executionLog, AiFailureNotices.text(notice));
+                + AiFailureNotices.tag(notice), executionLog, AiFailureNotices.text(notice),
+                AiFailureNotices.isEmptyAnswerKey(notice));
+    }
+
+    /**
+     * 本轮是否已经改动过（或可能改动过）东西：文档正文、文件、日程或别的记录。工具那一份在 {@code dispatchTool}
+     * 里按真正执行的结果记（{@link #mayHaveChanged}；{@link ToolRegistry#isReadOnlyTool} 说不清的按会改算），
+     * 另外看正文是否已流式写进文档、是否登记过文件变化。明确失败的、停在确认卡上的工具不算。
+     */
+    private boolean changedSomething(RunGuard guard) {
+        return guard.changedBeforeRestart || guard.documentEdited || guard.memorySaved || guard.streamBodyWritten
+                || editorBridgeService.isStreamingMode(guard.conversationId)
+                || !guard.fileChangeTurn.reported.isEmpty()
+                || guard.toolChangedSomething;
     }
 
     /**
@@ -7657,6 +7754,12 @@ public class AgentOrchestrator {
      */
     private void finishWithError(RunGuard guard, String projectId, Long userId,
                                  String ssePayload, StringBuilder executionLog, String emptyTurnNotice) {
+        finishWithError(guard, projectId, userId, ssePayload, executionLog, emptyTurnNotice, false);
+    }
+
+    /** @param noticeAfterSteps 已有过程时也把提示落在过程后面（dev-board#2894），重开对话看到的与当场一样 */
+    private void finishWithError(RunGuard guard, String projectId, Long userId, String ssePayload,
+                                 StringBuilder executionLog, String emptyTurnNotice, boolean noticeAfterSteps) {
         String conversationId = guard.conversationId;
         // 写稿那一轮没完成就出错收尾（重试用完等）：回报说写稿没完成（复审 18 R18-1）。引擎另有去处的原因
         //（月上限、额度、登录、模型不可用、步数）不覆盖；一般的出错提示（断网、服务出错）换成「草稿没有写成」
@@ -7664,7 +7767,7 @@ public class AgentOrchestrator {
             String noted = assignmentFailureKeys.get(conversationId);
             boolean specific = noted != null && (AiFailureNotices.isQuotaKey(noted) || ASSIGNMENT_SIGNED_OUT.equals(noted)
                     || ASSIGNMENT_MODEL_GONE.equals(noted) || ASSIGNMENT_CAP_REACHED.equals(noted)
-                    || ASSIGNMENT_TOO_MANY_STEPS.equals(noted));
+                    || ASSIGNMENT_TOO_MANY_STEPS.equals(noted) || AiFailureNotices.isEmptyAnswerKey(noted));
             if (!specific) assignmentFailureKeys.put(conversationId, ASSIGNMENT_DRAFT_NOT_WRITTEN);
         }
         try {
@@ -7681,7 +7784,10 @@ public class AgentOrchestrator {
             // 保存已生成的部分内容，避免"当时看到了回复、历史里却没有"
             String partialContent = guard.streamSnapshot();
             String logText = executionLog != null ? executionLog.toString() : "";
-            if (!partialContent.isEmpty() || !logText.isEmpty()) {
+            if (noticeAfterSteps) {
+                String produced = (logText + partialContent).stripTrailing();
+                saveNoticeQuietly(guard, projectId, userId, produced.isEmpty() ? "" : produced + "\n\n", emptyTurnNotice);
+            } else if (!partialContent.isEmpty() || !logText.isEmpty()) {
                 saveAssistantMessageQuietly(guard, projectId, userId,
                         logText + partialContent + errorInterruptedTail());
             } else if (emptyTurnNotice != null) {
@@ -8012,7 +8118,9 @@ public class AgentOrchestrator {
                                      int depth, StringBuilder executionLog, AgentMode agentMode, RunGuard guard) {
         // conversationId 与 guard.conversationId 恒等，保留形参只为不动调用方的实参顺序
         LlmErrorClassifier.Kind kind = LlmErrorClassifier.Kind.TRANSIENT;
-        if (!chatModelFactory.isDomesticPlatform() && !chatModelFactory.usesOwnAccount() && guard.llmRetries < kind.maxRetries()) {
+        // 已改动过东西、或已为空回答换过一次模型（dev-board#2894）：不再付费多问一次
+        if (!guard.emptyAnswerSwitched && !changedSomething(guard)
+                && !chatModelFactory.isDomesticPlatform() && !chatModelFactory.usesOwnAccount() && guard.llmRetries < kind.maxRetries()) {
             int attempt = ++guard.llmRetries;
             long delaySec = kind.retryDelaySeconds(attempt);
             log.warn("Empty LLM response for {} (attempt {}/{}), retrying in {}s",
@@ -8035,9 +8143,8 @@ public class AgentOrchestrator {
         }
         log.error("Empty LLM response persisted after retries for {}", conversationId);
         handleStreamErrorTerminal(guard, projectId, userId,
-                new IllegalStateException(LangText.of("模型连续返回空响应，请稍后重发这条消息",
-                        "The model kept returning empty responses; please resend this message later")),
-                kind, executionLog);
+                new OpenRouterStreamingChatModel.EmptyResponseException(null),
+                LlmErrorClassifier.Kind.EMPTY_ANSWER, executionLog);
     }
 
     /**

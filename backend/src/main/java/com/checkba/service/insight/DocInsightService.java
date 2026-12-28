@@ -534,7 +534,7 @@ public class DocInsightService {
             case REGION_BLOCKED -> DEEP_REASON_REGION;
             case NETWORK_UNREACHABLE -> DEEP_REASON_NETWORK;
             case TRANSIENT -> isTimeout(e) ? DEEP_REASON_TIMEOUT : DEEP_REASON_UPSTREAM;
-            case FATAL -> DEEP_REASON_FAILED;
+            case FATAL, EMPTY_ANSWER -> DEEP_REASON_FAILED;
         };
     }
 

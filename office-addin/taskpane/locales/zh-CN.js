@@ -103,6 +103,8 @@ export const ZH = {
   quotaExhaustedNotice: '账户余额不足，本轮已中止。充值到账后重发这条消息即可继续。',
   quotaExhaustedNoticeNoTopUp: "账户余额不足，本轮已中止。请联系本服务的运营方。",
   dataPolicyUnavailableNotice: '模型暂时不可用：请稍后重试，或换一个模型。',
+  emptyAnswerNotice: '模型这次没有给出回答。请再发一次，或换一个模型。已完成的步骤照常计入用量。',
+  emptyAnswerAfterChangeNotice: '模型可能已经改动了部分内容，但没有给出说明。请先查看文件和日程，再决定是否重新发送。已完成的步骤照常计入用量。',
 
   // ---- App.vue：新建项目（dev-board#196）----
   // 后端懒建的临时项目名（lib/projectName.js 按当前语言换掉库里存着的那个名字）

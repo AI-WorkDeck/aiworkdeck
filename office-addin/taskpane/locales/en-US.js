@@ -102,6 +102,8 @@ export const EN = {
   quotaExhaustedNotice: 'Your account balance is insufficient; this turn was stopped. Once your top-up arrives, resend this message to continue.',
   quotaExhaustedNoticeNoTopUp: "Your account balance is insufficient; this turn was stopped. Please contact the operator of this service.",
   dataPolicyUnavailableNotice: 'The model is temporarily unavailable. Try again in a moment, or pick another model.',
+  emptyAnswerNotice: 'The model gave no answer this time. Send your message again or choose another model. The steps already completed still count toward usage.',
+  emptyAnswerAfterChangeNotice: 'The model may already have made changes but gave no explanation. Check your files and schedule before you decide whether to send the message again. The steps already completed still count toward usage.',
 
   // ---- App.vue：新建项目（dev-board#196）----
   addinDefaultProjectName: 'Plugin Temporary Project',

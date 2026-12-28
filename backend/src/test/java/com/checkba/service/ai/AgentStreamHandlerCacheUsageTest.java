@@ -105,4 +105,24 @@ class AgentStreamHandlerCacheUsageTest {
         handler.onComplete(Response.from(AiMessage.from("ok"), new TokenUsage(10, 2)));
         verify(repository).save(org.mockito.ArgumentMatchers.argThat(u -> "intl:a".equals(u.getBilledTo())));
     }
+
+    @Test
+    void anEmptyAnswerIsRecordedOnceOnItsOwnModel() {
+        // dev-board#2894: a stream that ends without an answer is billed like any other
+        TokenUsageService service = mock(TokenUsageService.class);
+        AgentStreamHandler handler = new AgentStreamHandler(mock(SseEmitterService.class), "conv",
+                service, "1", 1L, "deepseek/deepseek-v4-pro", 0L);
+        java.util.concurrent.atomic.AtomicInteger errors = new java.util.concurrent.atomic.AtomicInteger();
+        handler.setOnComplete(ignored -> {});
+        handler.setOnError(ignored -> errors.incrementAndGet());
+        handler.onCacheUsage(12000, 9000, 0);
+        handler.onProviderCost(new java.math.BigDecimal("0.0041235"));
+        var empty = new OpenRouterStreamingChatModel.EmptyResponseException(new TokenUsage(12000, 300));
+        handler.onError(empty);
+        handler.onError(empty);
+        handler.onComplete(Response.from(AiMessage.from("late"), new TokenUsage(12000, 300)));
+        verify(service, org.mockito.Mockito.times(1)).recordUsage(eq(1L), eq(1L), eq("deepseek/deepseek-v4-pro"), any(),
+                eq("conv"), eq(9000), eq(0), eq(new java.math.BigDecimal("0.0041235")));
+        org.junit.jupiter.api.Assertions.assertEquals(1, errors.get());
+    }
 }

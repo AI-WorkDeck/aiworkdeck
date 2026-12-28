@@ -14,6 +14,8 @@ const LIVE = {
   quotaExhausted: ['agentStream', 'quotaExhaustedNotice'],
   contextOverflow: ['agentStream', 'contextOverflowNotice'],
   dataPolicyUnavailable: ['agentStream', 'dataPolicyUnavailableNotice'],
+  emptyAnswer: ['agentStream', 'emptyAnswerNotice'],
+  emptyAnswerAfterChange: ['agentStream', 'emptyAnswerAfterChangeNotice'],
   networkUnreachable: ['agentStream', 'networkUnreachableNotice'],
   internalError: ['agentStream', 'internalErrorNotice'],
   rateLimited: ['errors', 'rateLimited'],

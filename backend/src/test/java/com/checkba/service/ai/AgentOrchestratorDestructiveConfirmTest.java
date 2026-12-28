@@ -855,6 +855,7 @@ class AgentOrchestratorDestructiveConfirmTest {
     @DisplayName("复审 18 R18-1 (b)：写稿那一轮回了空响应，重试后写出的就是草稿")
     void aDraftingRoundWithAnEmptyReplyIsRetriedAndItsAnswerIsTheDraft() throws Exception {
         ownFiles(771L, 772L);
+        when(toolRegistry.isReadOnlyTool("extract_file_text")).thenReturn(true);   // as in the real registry (dev-board#2894)
         guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
         ScriptModel model = run("assign-run-draft-empty", "交办运行",
                 AiMessage.from("我先读取第1号函。", List.of(ToolExecutionRequest.builder().id("r1").name("extract_file_text")

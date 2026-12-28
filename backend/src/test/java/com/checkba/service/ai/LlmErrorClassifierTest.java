@@ -3,6 +3,8 @@
 
 package com.checkba.service.ai;
 
+import java.util.List;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -327,5 +329,20 @@ class LlmErrorClassifierTest {
                 new dev.ai4j.openai4j.OpenAiHttpException(404, "{\"error\":{\"message\":\"No endpoints found for x/y\"}}")));
         org.junit.jupiter.api.Assertions.assertNotEquals(LlmErrorClassifier.Kind.DATA_POLICY_UNAVAILABLE,
                 LlmErrorClassifier.classify(new RuntimeException("status code: 400 - violates data policy")));
+    }
+
+    @Test
+    @DisplayName("没有给出回答（#2894）按异常类型单列，包在别的异常里也认；不在同一模型上重试，带自己的标记")
+    void emptyAnswerIsItsOwnKind() {
+        var empty = new OpenRouterStreamingChatModel.EmptyResponseException(null);
+        for (Throwable err : List.of(empty, new RuntimeException("status code: 502 - wrapped", new RuntimeException(empty)))) {
+            LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(err);
+            assertEquals(LlmErrorClassifier.Kind.EMPTY_ANSWER, kind);
+            assertFalse(kind.retryable());
+            assertTrue(kind.failoverable());
+            assertTrue(LlmErrorClassifier.taggedErrorMessage(kind, err).startsWith("AI_EMPTY_ANSWER: "));
+            assertEquals("emptyAnswer", AiFailureNotices.keyFor(kind, err));
+        }
+        assertEquals("没有给出回答", LlmErrorClassifier.Kind.EMPTY_ANSWER.userFacingReason());
     }
 }
