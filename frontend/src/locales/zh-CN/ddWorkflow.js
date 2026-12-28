@@ -54,7 +54,7 @@ export default {
   "importMaterials": "导入底稿到资源管理器",
   "draftReport": "起草尽调报告",
   "draftHint": "草稿仅律师可见。发布后要求将固定；需要修改时可复制新清单。",
-  "aiReviewEnabled": "启用材料 AI 核验（使用发布律师的 AI 额度，客户同意后处理）",
+  "aiReviewEnabled": "启用材料 AI 核验（费用由发布律师的账户支付，客户同意后处理）",
   "searchItems": "搜索清单项或要求",
   "untitledItem": "未命名清单项",
   "noMatchingItems": "没有符合筛选条件的清单项。",

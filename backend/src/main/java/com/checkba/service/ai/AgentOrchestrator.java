@@ -8,6 +8,7 @@ import com.checkba.util.LogSafe;
 import com.checkba.controller.ai.AiAgentController;
 import com.checkba.model.ai.AgentMode;
 import com.checkba.model.entity.ProjectAiMessage;
+import com.checkba.service.ai.own.OfficialImageConfirmation;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.UserClock;
@@ -349,7 +350,7 @@ public class AgentOrchestrator {
     private static final class AttachmentsRequireTools extends RuntimeException {}
 
     private void requireAttachmentTools(TurnContextLedger ledger, String modelId) {
-        if (ledger.deferred && chatModelFactory.usesProviderCatalog()
+        if (ledger.deferred && (chatModelFactory.usesProviderCatalog() || chatModelFactory.usesOwnAccount())
                 && !chatModelFactory.effectiveModelSupportsTools(modelId)) throw new AttachmentsRequireTools();
     }
 
@@ -419,6 +420,8 @@ public class AgentOrchestrator {
         String amountNote;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
         private final StringBuilder streamContent = new StringBuilder();
+        /** 刚过价格闸的付费工具只能花哪个账户的余额；null = 不限（见 PaidCallScope，dev-board#2827）。 */
+        String checkedPayer;
         /** 选择器里选的模型（可为 auto）：交办确认卡按它定模型（dev-board#2817）。 */
         volatile String requestedModelId;
         /** X39：续写时被续上的那条回答的干净正文（去掉中断标记），作为本轮落库内容的前缀。 */
@@ -436,6 +439,8 @@ public class AgentOrchestrator {
         private volatile Long assistantMessageId;
         private volatile String clientRequestId;
         private String inboxItemId;
+        /** Started from the queue when the previous turn ended, not by the user writing after it. */
+        private boolean drained;
         private volatile boolean restartRequested;
         private volatile String restartAttemptId;
         private volatile boolean restartUnsafe;
@@ -1058,7 +1063,7 @@ public class AgentOrchestrator {
             }
             skillRouter.clearRun(guard.runId);
             try {
-                next.ifPresent(item -> acceptInboxSubmission(item.getId()));
+                next.ifPresent(item -> acceptInboxSubmission(item.getId(), true, true));
             } catch (SecurityException denied) {
                 // The finished turn remains finished; leave the rejected follow-up pending.
                 // No new guard was created. Only report to the still-current connection.
@@ -1099,6 +1104,8 @@ public class AgentOrchestrator {
                     agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.CANCELLED);
                 }
             }
+            // The turn that asked is over by now, but its official-image card may still be waiting
+            endOfficialImage(conversationId);
             log.info("Cancel requested for {} but no run is active, ignoring", conversationId);
             return false;
         }
@@ -1108,6 +1115,7 @@ public class AgentOrchestrator {
             if (activeRuns.get(conversationId) == null)
                 agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.CANCELLED);
         }
+        endOfficialImage(conversationId);
         if (subAgentService != null) subAgentService.cancelParentRun(conversationId, guard.runId);
         // 桥上的等待与 LLM 请求是两条独立的阻塞，缺一条停止就还是「按了要等」
         editorBridgeService.cancelPendingActions(conversationId);
@@ -1126,7 +1134,7 @@ public class AgentOrchestrator {
                                     List<ToolSpecification> tools,
                                     dev.langchain4j.model.StreamingResponseHandler<
                                             dev.langchain4j.data.message.AiMessage> handler) {
-        if (model instanceof OpenRouterStreamingChatModel cancellable) {
+        if (model instanceof CancellableStreamingChatModel cancellable) {
             try {
                 // 句柄总是掐当前那次请求：首字节前换家重发后第一次的 Call 已作废（dev-board#1061）
                 return cancellable.generateWithCanceller(messages, tools, handler);
@@ -1869,6 +1877,16 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 同一条回复既有原生调用又有写成文字的另一步（dev-board#2867）：文字那步不执行，也不能悄悄丢。 */
+    static final String TEXT_CALL_BESIDE_NATIVE = "Not executed: this call was written as text in a reply that also "
+            + "contained a structured tool call, and only the structured one was run. If this step is still needed, "
+            + "issue it again as a structured tool call.";
+
+    /** 同上，但那一步没写完或写坏了：不从半截参数猜。可能就是旁边那条原生调用的半截回声，所以先让模型自己对一下。 */
+    static final String TEXT_CALL_CUT_OFF = "Not executed: this call was written as text and was cut off or malformed, "
+            + "so nothing was run from it. If the structured call in the same reply already did this step, do not repeat it; "
+            + "otherwise issue it again in full as a structured tool call.";
+
     static final String WRITE_AFTER_READ_DEFERRED = "Not executed: this call was written in the same reply as "
             + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
             + "above, then issue it again with arguments taken from them.";
@@ -2048,6 +2066,47 @@ public class AgentOrchestrator {
                 return;
             }
         }
+    }
+
+    /** 原生调用旁边写成文字的另一步：回声与代码示例不算，未知工具、写坏的、没写完的都算（dev-board#2867）。 */
+    private java.util.List<XmlToolCallParser.ParsedCall> textCallsBesideNative(String text,
+            java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> nativeCalls) {
+        if (text == null || text.isBlank()) return java.util.List.of();
+        // 不经 OpenRouterStreamingChatModel 的通道没有归一过，这里再过一遍（幂等）
+        String content = QwenToolCalls.rewrite(XmlToolCallParser.normalizeLeakedClosers(
+                DsmlToolCalls.besideNative(text, nativeCalls)), nativeCalls);
+        java.util.List<XmlToolCallParser.ParsedCall> parsed = xmlToolCallParser.containsToolCall(content)
+                ? xmlToolCallParser.parse(content) : java.util.List.of();
+        String prose = XmlToolCallParser.withoutCodeExamples(content);
+        java.util.List<XmlToolCallParser.ParsedCall> out = new java.util.ArrayList<>();
+        for (XmlToolCallParser.ParsedCall c : parsed) {
+            boolean echo = !DsmlToolCalls.isCutOff(c.rawCode()) && QwenToolCalls.echoes(c.toolName(), c.argsJson(), nativeCalls);
+            if (!echo && (toolRegistry.hasTool(c.toolName()) || prose.contains(c.rawCode()))) out.add(c);
+        }
+        XmlToolCallParser.brokenCall(content, parsed).ifPresent(name ->
+                out.add(new XmlToolCallParser.ParsedCall(name, null, DsmlToolCalls.cutOffCode(name))));
+        return out;
+    }
+
+    /** 逐条告诉模型为什么没做；这一步在流里没显示过（没写完、下发过的 DSML）就先补上过程卡，免得只有结果没有卡。 */
+    private void reportTextCallsBesideNative(java.util.List<XmlToolCallParser.ParsedCall> calls,
+                                             java.util.List<dev.langchain4j.data.message.ChatMessage> notes,
+                                             StringBuilder executionLog, RunGuard guard) {
+        String shown = guard.streamSnapshot();
+        for (XmlToolCallParser.ParsedCall call : calls) {
+            if (!shown.contains(call.rawCode())) {
+                sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s</tool_code></process>",
+                        LangText.of("工具执行", "Tool execution"), AgentTagProtocol.escape(truncate(call.rawCode(), 200))));
+            }
+            cancelPendingXmlTools(java.util.List.of(call), 0, notes, executionLog, guard, textCallReason(call));
+        }
+    }
+
+    private String textCallReason(XmlToolCallParser.ParsedCall call) {
+        if (call.parseError() != null || DsmlToolCalls.isCutOff(call.rawCode())) return TEXT_CALL_CUT_OFF;
+        String name = ToolRegistry.TOOL_NAME_ALIASES.getOrDefault(call.toolName(), call.toolName());
+        if (toolRegistry.hasTool(name) || com.checkba.service.ai.tools.ToolShims.sameArgsTarget(name) != null) return TEXT_CALL_BESIDE_NATIVE;
+        return "Not executed: no tool named '" + call.toolName() + "' is available. " + ToolRegistry.unknownToolMessage(name);
     }
 
     private void cancelPendingXmlTools(java.util.List<XmlToolCallParser.ParsedCall> calls, int from,
@@ -3025,6 +3084,9 @@ public class AgentOrchestrator {
                     + "(" + AgentTagProtocol.escape(truncate(argsJson, 200)) + ")</tool_code></process>\n";
             result = boundedAttachmentRead(guard, () -> toolRegistry.execute(toolName, argsJson, readContext), attachmentReadTimeout);
             guard.pendingAttachmentRead = null;
+        } else if (guard != null && com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName) != null) {
+            result = com.checkba.service.platform.PaidCallScope.call(guard.checkedPayer,
+                    () -> toolRegistry.execute(toolName, argsJson, readContext));
         } else {
             result = toolRegistry.execute(toolName, argsJson, ctx);
         }
@@ -3506,6 +3568,12 @@ public class AgentOrchestrator {
         }
     }
 
+    /** The user's own account: no tiers and no scoring, just the account's model for this request (dev-board#2863). */
+    private SmartModelRouter.RouteDecision ownAccountRoute(String requested) {
+        String model = chatModelFactory.resolveEffectiveModelId(requested);
+        return new SmartModelRouter.RouteDecision(requested, model, model, null, null, false);
+    }
+
     /**
      * SSE {@code model_routed}：当用户选择「智能模式（auto）」时，把本轮实际选中的模型与档位
      * 推给前端（载荷 {@code {"requestedModel","effectiveModel","effectiveModelName","tier","routed"}}），
@@ -3674,6 +3742,14 @@ public class AgentOrchestrator {
         this.assignmentSpendGuard = guard;
     }
 
+    /** 收费服务的价格与「看过没有」（dev-board#2827）；手工装配的测试里为 null，不问。 */
+    private volatile com.checkba.service.platform.PaidServicePrices paidServicePrices;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPaidServicePrices(com.checkba.service.platform.PaidServicePrices paidServicePrices) {
+        this.paidServicePrices = paidServicePrices;
+    }
+
     /** 助理对话的判定（dev-board#2588）；没有时（测试）没有助理对话。 */
     private volatile com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
 
@@ -3777,6 +3853,20 @@ public class AgentOrchestrator {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private BackgroundTaskService restartBackgroundTasks;
+
+    /** "Ask before official AI makes an image" (dev-board#2863). Absent in hand-built tests: nothing is asked, the tools refuse. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OfficialImagePermits officialImagePermits;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.ImageAssetGenerationRepository imageAssetTasks;
+
+    void setOfficialImageForTest(com.checkba.service.ai.own.OwnAiRouting routing,
+                                 com.checkba.service.ai.own.OfficialImagePermits permits) {
+        this.ownAiRouting = routing;
+        this.officialImagePermits = permits;
+    }
 
     private record ParkedRestart(String attemptId, Long userId, Long projectId, Long activeFileId, long epoch) {}
     private final java.util.Map<String, ParkedRestart> parkedRestarts = new java.util.concurrent.ConcurrentHashMap<>();
@@ -4121,6 +4211,11 @@ public class AgentOrchestrator {
 
     /** emitApplied=false is used by the originating POST; its receipt already represents the bubble. */
     public String acceptInboxSubmission(String itemId, boolean emitApplied) {
+        return acceptInboxSubmission(itemId, emitApplied, false);
+    }
+
+    /** @param drained sent while the previous turn still ran, started by its end */
+    private String acceptInboxSubmission(String itemId, boolean emitApplied, boolean drained) {
         AgentInboxService inbox = this.inboxService;
         if (inbox == null) throw new IllegalStateException("Agent inbox is unavailable");
         String conversationId = inbox.conversationId(itemId);
@@ -4164,6 +4259,7 @@ public class AgentOrchestrator {
                 guard.userId = item.getUserId();
                 guard.originalRequest = request;
                 guard.inboxItemId = itemId;
+                guard.drained = drained;
             }
             claimed = inbox.claim(itemId, guard.runId, emitApplied);
             if (!AgentInboxService.APPLIED.equals(claimed.getState())
@@ -4246,7 +4342,8 @@ public class AgentOrchestrator {
         String conversationId = request.getConversationId();
         guard.clientRequestId = request.getClientRequestId();
         String projectId = String.valueOf(request.getProjectId());
-        AgentMode agentMode = request.getAgentMode(); // 获取 Agent 模式
+        // A model service on this computer can only answer questions; it gets no tools (dev-board#2863)
+        AgentMode agentMode = chatModelFactory.ownAccountAskOnly() ? AgentMode.ASK : request.getAgentMode(); // 获取 Agent 模式
         
         // 取消标志、流式缓冲、ASSISTANT 行 ID、SSE 连接代次全在本轮的 RunGuard 上（beginRun 已备好）：
         // 新的一轮不需要——也不允许——去清上一轮的任何东西（那正是并发轮次互相踩的根因）。
@@ -4275,6 +4372,8 @@ public class AgentOrchestrator {
             // 交办运行先认出来（复审 6）：后面任何一步抛的失败（含取模型时的账户 / 余额失败）都要记下原因
             guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
                     messageService.conversationScopeOf(conversationId));
+            // A message sent while the previous turn still ran does not take back what the user approved in that turn
+            if (!guard.drained) revokeOfficialImage(userId, conversationId);
             enterAssistantChat(guard, request.getProjectId(), request);
             // 交办运行的正文直接存成 Word：不要求第一行写覆盖句（重写一轮只会让正文出现两遍，走查 B1）；「共 N 份」的核对照旧
             if (guard.assignmentRun) {
@@ -4349,7 +4448,21 @@ public class AgentOrchestrator {
             AgentInboxService.Clarification clarification = inboxService == null ? null
                     : inboxService.takeClarification(conversationId, request.getProjectId(), userId, request.getMessage(),
                             request.getActiveContext() == null ? null : request.getActiveContext().getId());
+            requireOfficialImageConsent(conversationId, request.getProjectId(), userId, request.getMessage(), agentMode);
             AgentInboxService.PendingCall pendingCall = takePendingCall(conversationId, projectId, userId, request.getMessage());
+            // 等跨境同意等过了时间：直接说一句，不再问模型（模型不能替这句话改口）
+            if (pendingCall != null && pendingCall.ownAccount() != null && officialImagePermits != null
+                    && officialImageDeclined(pendingCall, request.getMessage(), agentMode) == null
+                    && officialImagePermits.takeExpiredCard(answeredQuestionId(request.getMessage()))) {
+                String notice = OfficialImageConfirmation.consentTimedOutNotice();
+                sendTextDelta(guard, notice);
+                saveAssistantMessage(guard, projectId, userId, notice);
+                markRunState(guard, AgentRunStateService.RunStatus.FINISHED);
+                sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "finished"));
+                closeSse(guard);
+                endRun(guard);
+                return;
+            }
             skillRouter.activateForTurn(conversationId, guard.runId, request.getMessage(),
                     request.getPinnedSkillId(), skillsEffective ? request.getSkillIds() : null);
             if (clarification != null && skillsEffective) {
@@ -4399,8 +4512,10 @@ public class AgentOrchestrator {
                     : convertFileIdsToContextItems(request.getFileIds());
             if (guard.assignmentRun && chatModelFactory.requireAssignmentModel(request.getModel())) request.setModel(null);
             AllowedModels.Region networkRegion = AllowedModels.Region.INTERNATIONAL;
-            SmartModelRouter.RouteDecision routeDecision =
-                    (smartModelRouter != null ? smartModelRouter : new SmartModelRouter()).route(
+            // The router only knows official models. On the user's own account its default model is used instead.
+            SmartModelRouter.RouteDecision routeDecision = chatModelFactory.usesOwnAccount()
+                    ? ownAccountRoute(request.getModel())
+                    : (smartModelRouter != null ? smartModelRouter : new SmartModelRouter()).route(
                             request.getModel(),
                             request.getMessage(),
                             agentMode,
@@ -4579,6 +4694,11 @@ public class AgentOrchestrator {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
                         conversationId, guard.unusableTools.size(), guard.unusableTools);
             }
+            AskUserQuestion priceAgain = priceAgain(guard, pendingCall, request.getMessage(), projectId, userId);
+            if (priceAgain != null) {
+                stopForAskUser(guard, projectId, userId, executionLog.toString(), priceAgain);
+                return;
+            }
             String replayNote = replayPendingCall(guard, pendingCall, request.getMessage(), projectId, conversationId,
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
@@ -4624,7 +4744,9 @@ public class AgentOrchestrator {
                 String notice = AiFailureNotices.keyFor(null, e);
                 noteAssignmentFailure(guard, notice);
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
-                sendRunEvent(guard, "error", "Internal Error: " + e.getMessage() + AiFailureNotices.tag(notice));
+                com.checkba.service.ai.own.OwnAiException own = LlmErrorClassifier.findOwnAi(e);
+                sendRunEvent(guard, "error", (own != null ? "Stream Error: " + own.taggedMessage()
+                        : "Internal Error: " + e.getMessage()) + AiFailureNotices.tag(notice));
                 // 同上：历史里必须留下这一轮出过错的痕迹，且与用户当场看到的是同一句
                 saveNoticeQuietly(guard, projectId, userId, java.util.Objects.toString(guard.continuationPrefix, ""),
                         AiFailureNotices.text(notice));
@@ -5006,6 +5128,9 @@ public class AgentOrchestrator {
                             writeAfterRead(nativeRequests.stream().map(dev.langchain4j.agent.tool.ToolExecutionRequest::name).toList(),
                                     toolRegistry::isReadOnlyTool));
                 }
+                // 写成文字的另一步没有执行：过程卡先收掉（流里它排在原生调用前面），给模型的说明等原生结果配齐再入栈
+                java.util.List<dev.langchain4j.data.message.ChatMessage> textCallNotes = new java.util.ArrayList<>();
+                reportTextCallsBesideNative(textCallsBesideNative(aiContent, nativeRequests), textCallNotes, executionLog, guard);
                 boolean readInNativeBatch = false;
                 java.util.Set<String> writesInBatch = new java.util.HashSet<>();
                 // Execute Native Tools (统一分发，无需感知具体工具)
@@ -5015,6 +5140,7 @@ public class AgentOrchestrator {
                     AgentInboxService inbox = this.inboxService;
                     if (inbox != null && !restartAttempts.containsKey(userId) && inbox.hasPendingSteering(conversationId)) {
                         cancelPendingNativeTools(nativeRequests, nativeIndex, messages, executionLog, guard);
+                        messages.addAll(textCallNotes);
                         applyPendingSteering(guard, messages, projectId, userId, modelId, agentMode, executionLog);
                         continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                                 depth + 1, executionLog, agentMode, guard);
@@ -5186,6 +5312,7 @@ public class AgentOrchestrator {
                     }
                 }
 
+                messages.addAll(textCallNotes);
                 attachViewedPages(messages, conversationId);
 
                 // 防走神注入（Claude Code system-reminder 模式）：每次工具执行后带上任务清单状态，
@@ -6005,11 +6132,14 @@ public class AgentOrchestrator {
                     err instanceof com.checkba.service.account.AccountException ae ? ae : null;
             // 包晴天积分通道的网关拒绝（会员失效/AI 关闭/积分不足/欠扣/暂不可用）：同一账户换模型、
             // 退避重放都无济于事，也不能落到下面的 no_credits（那会打开本应用的充值弹层）
-            String bqtCode = accountError == null ? com.checkba.service.account.BqtBilling.errorCodeIn(err) : null;
+            // The user's own account (dev-board#2863): never retry, change model or fall back to official AI by
+            // ourselves; say why and let the user choose. The error is checked too: the user may have switched since.
+            boolean ownAccount = LlmErrorClassifier.findOwnAi(err) != null || chatModelFactory.usesOwnAccount();
+            String bqtCode = accountError == null && !ownAccount ? com.checkba.service.account.BqtBilling.errorCodeIn(err) : null;
             if (bqtCode != null) {
                 accountError = com.checkba.service.account.BqtBilling.rejected(bqtCode);
             }
-            boolean platformQuota = accountError == null && kind == LlmErrorClassifier.Kind.QUOTA_EXHAUSTED
+            boolean platformQuota = accountError == null && !ownAccount && kind == LlmErrorClassifier.Kind.QUOTA_EXHAUSTED
                     && chatModelFactory.resolveProvider() == com.checkba.config.AiModelProperties.Provider.AWD_CLOUD;
             // 0.95.1 winpc QA: on the intl platform, limit_source=openrouter_credits is the balance of OUR OpenRouter
             // account behind the provisioned key, not the user's wallet (that one is the key limit). Topping up would
@@ -6034,8 +6164,8 @@ public class AgentOrchestrator {
                 accountError = new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT,
                         // N9 (rc-0.94.0): steps before the cut-off ran and were charged (the turn footer shows them)
-                        LangText.of("AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试",
-                                "Your AI credit has run out, so the AI stopped here. The step that hit the limit wasn't charged; steps completed before it count toward this turn's cost. Top up and retry"),
+                        LangText.of("账户余额已用完，已在此停止。余额不够的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试",
+                                "Your account balance has run out, so the AI stopped here. The step the balance could not cover wasn't charged; steps completed before it count toward this turn's cost. Top up and retry"),
                         "no_credits");
             }
             if (accountError != null) {
@@ -6076,7 +6206,7 @@ public class AgentOrchestrator {
             // 原样重放 3 次就是从头再想 3 遍、按输出单价再付 3 遍，而同一家供应商多半还在同一个队里。
             // 已经在思考的轮直接落到下面的故障转移链（换模型重放，用户只是多看一张思考卡），
             // 故障转移不可用或无候选时照常终态收尾。
-            boolean sameModelReplayable = replayable && !handler.hasStreamedReasoning();
+            boolean sameModelReplayable = replayable && !ownAccount && !handler.hasStreamedReasoning();
 
             if (sameModelReplayable && kind.retryable() && guard.llmRetries < kind.maxRetries()) {
                 int attempt = ++guard.llmRetries;
@@ -6144,7 +6274,7 @@ public class AgentOrchestrator {
             // Safety net: OpenRouter refusing a model with 403 "violation of provider Terms Of Service" is FATAL by
             // status, but on the international platform it means a closed-weight model slipped through (our account
             // is restricted to open-weight models). Retry once with the intl default (DeepSeek V4 Pro) instead of erroring.
-            if (replayable && !guard.providerTermsFallbackUsed && chatModelFactory.intlPlatform()
+            if (replayable && !ownAccount && !guard.providerTermsFallbackUsed && chatModelFactory.intlPlatform()
                     && LlmErrorClassifier.isProviderTermsRefusal(err)) {
                 guard.providerTermsFallbackUsed = true;
                 String fallback = chatModelFactory.intlDefaultModel();
@@ -6157,7 +6287,7 @@ public class AgentOrchestrator {
                 }
             }
 
-            if (replayable && failoverProperties.isEnabled() && kind.failoverable()) {
+            if (replayable && !ownAccount && failoverProperties.isEnabled() && kind.failoverable()) {
                 guard.triedModels.add(modelId == null ? "" : modelId.toLowerCase(java.util.Locale.ROOT));
                 // 地域拒绝（403 region）时候选必须收窄成区域无关模型：境内从一个国际档模型
                 // 切到另一个国际档只会再撞一次同样的 403，白花一次请求还把 triedModels 填满。
@@ -6225,7 +6355,7 @@ public class AgentOrchestrator {
         }
         if (agentMode == AgentMode.ASK) {
             Set<String> declaredRead = toolRegistry.declaredReadToolNames();
-            visible = chatModelFactory.usesProviderCatalog() && !chatModelFactory.effectiveModelSupportsTools(modelId)
+            visible = (chatModelFactory.usesProviderCatalog() || chatModelFactory.usesOwnAccount()) && !chatModelFactory.effectiveModelSupportsTools(modelId)
                     ? List.of() : registered.stream().filter(s -> askAllows(guard, s.name()) || declaredRead.contains(s.name())).toList();
             log.info("Ask mode: generating with {} read-only tools", visible.size());
         } else {
@@ -7732,7 +7862,7 @@ public class AgentOrchestrator {
                                      int depth, StringBuilder executionLog, AgentMode agentMode, RunGuard guard) {
         // conversationId 与 guard.conversationId 恒等，保留形参只为不动调用方的实参顺序
         LlmErrorClassifier.Kind kind = LlmErrorClassifier.Kind.TRANSIENT;
-        if (!chatModelFactory.isDomesticPlatform() && guard.llmRetries < kind.maxRetries()) {
+        if (!chatModelFactory.isDomesticPlatform() && !chatModelFactory.usesOwnAccount() && guard.llmRetries < kind.maxRetries()) {
             int attempt = ++guard.llmRetries;
             long delaySec = kind.retryDelaySeconds(attempt);
             log.warn("Empty LLM response for {} (attempt {}/{}), retrying in {}s",
@@ -8268,7 +8398,18 @@ public class AgentOrchestrator {
      */
     private AskUserQuestion confirmationGate(RunGuard guard, String toolName, String argsJson,
                                              String projectId, Long userId) {
-        if (!toolRegistry.requiresConfirmation(toolName)) return null;
+        if (needsOfficialImageConsent(toolName, argsJson, projectId, userId)) {
+            // What the user sees, approves and what runs afterwards are the same frozen arguments
+            argsJson = officialImageArgs(guard, toolName, argsJson, projectId);
+            String account = ownAiRouting.activeProviderId();
+            AskUserQuestion card = OfficialImageConfirmation.question(toolName, argsJson, account, AskUserQuestion.newId());
+            keepPendingCall(guard, card, new AgentInboxService.PendingCall(toolName, argsJson, null, account, null));
+            synchronized (guard) {
+                if (!guard.isCancelled()) officialImagePermits.registerCard(card.id(), userId, guard.conversationId, account);
+            }
+            return card;
+        }
+        if (!toolRegistry.requiresConfirmation(toolName)) return priceGate(guard, toolName, argsJson, projectId, userId, false);
         boolean assignment = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName);
         String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = toolName;
@@ -8295,15 +8436,86 @@ public class AgentOrchestrator {
         AskUserQuestion.CardModel cardModel = assignment
                 ? com.checkba.service.assignment.AssignmentModels.forCard(guard.requestedModelId, chatModelFactory) : null;
         if (cardModel != null) question = question.withModel(cardModel);
-        AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson,
-                cardModel == null ? null : cardModel.id());
+        keepPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson,
+                cardModel == null ? null : cardModel.id(), null, null));
+        return question;
+    }
+
+    private void keepPendingCall(RunGuard guard, AskUserQuestion question, AgentInboxService.PendingCall pending) {
         if (inboxService != null) {
             if (isCurrentRun(guard)) inboxService.rememberPendingCall(guard.runId, question.id(), pending);
         } else {
             memoryPendingCalls.put(guard.conversationId + "|" + question.id(), pending);
         }
-        log.info("Destructive tool {} for {} awaits user confirmation ({})", toolName, guard.conversationId, question.id());
+        log.info("Tool {} for {} awaits user confirmation ({})", pending.tool(), guard.conversationId, question.id());
+    }
+
+    /** The user's own account cannot make this image: only official AI can, and only after the user says so. */
+    private boolean needsOfficialImageConsent(String toolName, String argsJson, String projectId, Long userId) {
+        if (officialImagePermits == null || !OfficialImageConfirmation.isOfficialImageTool(toolName)) return false;
+        return OfficialImageConfirmation.requiresConfirmation(toolName, argsJson, ownAiRouting,
+                requestKey -> imageAssetTasks != null && projectId != null && imageAssetTasks
+                        .findByUserIdAndProjectIdAndRequestKey(userId, Long.valueOf(projectId.strip()), requestKey).isPresent());
+    }
+
+    /** The effective arguments (aliases resolved, this run's default folder filled in); throws when the folder is not usable. */
+    private String officialImageArgs(RunGuard guard, String toolName, String argsJson, String projectId) {
+        return OfficialImageConfirmation.TOOL_PPTX_GENERATE.equals(toolName)
+                ? OfficialImageConfirmation.normalizeDeckArgs(argsJson, projectFileService,
+                        Long.valueOf(projectId.strip()), guard == null ? null : guard.defaultOutputFolderId).toArgsJson()
+                : OfficialImageConfirmation.normalizeImageArgs(argsJson).toArgsJson();
+    }
+
+    /** A new message: an unused "official AI, this once" for this conversation is over; a waiting card is not. */
+    private void revokeOfficialImage(Long userId, String conversationId) {
+        if (officialImagePermits != null) officialImagePermits.revokeForConversation(userId, conversationId);
+    }
+
+    /** Stop: the waiting card is over too. */
+    private void endOfficialImage(String conversationId) {
+        if (officialImagePermits != null) officialImagePermits.stopConversation(conversationId);
+    }
+
+    /**
+     * 第一次用到从余额扣钱的法律检索、企业信息（dev-board#2827）：调用之前给价格卡并存起原调用，否则 null。
+     * 没人在场的交办运行不问。always = 点的是给另一个账户看的卡：现在这个账户就算以前同意过也重新给一张。
+     * 放行时把核对过的账户记在 guard.checkedPayer，发出请求前还要对一次。
+     */
+    private AskUserQuestion priceGate(RunGuard guard, String toolName, String argsJson, String projectId, Long userId, boolean always) {
+        guard.checkedPayer = null;
+        com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
+        String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName);
+        if (prices == null || service == null || guard.assignmentRun || !toolRegistry.hasTool(toolName)
+                || assistantChatRefusal(guard, toolName, Long.valueOf(projectId)) != null) return null;
+        guard.checkedPayer = prices.payer();
+        if (!prices.spendsBalance(service, userId) || !always && prices.agreed(guard.checkedPayer, service)) return null;
+        var quote = prices.lookUp();
+        guard.checkedPayer = quote.payer();
+        if (!quote.charges(service)) return null;
+        AskUserQuestion question = PriceCard.question(prices, quote, service);
+        keepPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson, null, null,
+                prices.priceText(quote, service) == null ? null : quote.payer()));
         return question;
+    }
+
+    /**
+     * 对价格卡的回答。「继续」而付款账户还是看卡时那个：记下来，null = 可以往下走。
+     * 账户或网站已经变了、认不出是谁：这张卡作废，不记也不调用，给现在的账户另出一张。
+     */
+    private AskUserQuestion priceAgain(RunGuard guard, AgentInboxService.PendingCall pending, String message,
+                                       String projectId, Long userId) {
+        String service = pending == null ? null : com.checkba.service.platform.PaidServicePrices.serviceOfTool(pending.tool());
+        PriceCard.Answer answer = service == null ? PriceCard.Answer.NOT_NOW : PriceCard.answer(message);
+        if (answer == PriceCard.Answer.NOT_NOW) return null;
+        com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
+        if (prices == null) return null;
+        String payer = pending.payer();
+        if (answer == PriceCard.Answer.CONTINUE && com.checkba.service.platform.PaidServicePrices.known(payer) && payer.equals(prices.payer())) {
+            prices.agree(payer, service);
+            guard.checkedPayer = payer;
+            return null;
+        }
+        return priceGate(guard, pending.tool(), pending.argsJson(), projectId, userId, answer == PriceCard.Answer.CONTINUE);
     }
 
     /**
@@ -8411,8 +8623,20 @@ public class AgentOrchestrator {
         String outsideAssistantList = guard == null || !guard.assistantChat ? null
                 : assistantChatRefusal(guard, toolName, Long.valueOf(projectId));
         if (outsideAssistantList != null) return outsideAssistantList;
+        boolean officialImage = needsOfficialImageConsent(toolName, argsJson, projectId, userId);
+        // Nobody is there to press the button in an assignment run
+        if (officialImage && guard != null && guard.assignmentRun) {
+            return "Error: " + OfficialImageConfirmation.nonInteractiveRefusal(ownAiRouting.activeProviderId());
+        }
+        if (officialImage) {
+            try {
+                officialImageArgs(guard, toolName, argsJson, projectId);
+            } catch (IllegalArgumentException badFolder) {
+                return "Error: " + badFolder.getMessage();
+            }
+        }
         // 没有权限做的事不先请人确认
-        if (guard != null && toolRegistry.requiresConfirmation(toolName) && projectId != null && projectId.strip().matches("\\d{1,18}")) {
+        if (guard != null && (officialImage || toolRegistry.requiresConfirmation(toolName)) && projectId != null && projectId.strip().matches("\\d{1,18}")) {
             String refused = toolRegistry.accessRefusal(toolName, guard.conversationId, Long.valueOf(projectId.strip()), userId);
             if (refused != null) return refused;
         }
@@ -8582,8 +8806,35 @@ public class AgentOrchestrator {
         if (inboxService != null) {
             return inboxService.takePendingCall(conversationId, Long.parseLong(projectId), userId, message);
         }
-        var m = java.util.regex.Pattern.compile("^\\s*<ask_user_answer\\s+id=\"([^\"]+)\"").matcher(message);
-        return m.find() ? memoryPendingCalls.remove(conversationId + "|" + m.group(1)) : null;
+        String questionId = answeredQuestionId(message);
+        return questionId == null ? null : memoryPendingCalls.remove(conversationId + "|" + questionId);
+    }
+
+    /**
+     * 律师点了「用官方 AI 这一次」而还没给跨境同意：在签发许可之前就抛出同意请求（dev-board#2863）。
+     * 卡片、冻结的参数和账户都留着，同意后同一个回答再发一次就从这里接着走；等待时间从第一次点算起，不顺延。
+     * 不是这种回答、或这张卡已经不算数时什么都不做，由后面照常处理。
+     */
+    public void requireOfficialImageConsent(String conversationId, Long projectId, Long userId, String message, AgentMode mode) {
+        String cardId = AskUserQuestion.isAnswerMessage(message) ? answeredQuestionId(message) : null;
+        if (cardId == null || projectId == null || officialImagePermits == null) return;
+        AgentInboxService.PendingCall pending = inboxService != null
+                ? inboxService.peekPendingCall(conversationId, projectId, userId, message)
+                : memoryPendingCalls.get(conversationId + "|" + cardId);
+        if (pending == null || pending.ownAccount() == null || officialImageDeclined(pending, message, mode) != null
+                || !officialImagePermits.cardWaiting(cardId, userId, conversationId, pending.ownAccount())) return;
+        try {
+            // Inside the official scope: outside it the check looks at the user's own account and passes
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(() -> chatModelFactory.requireImageConsent(userId));
+        } catch (com.checkba.service.account.AccountException e) {
+            if (CrossBorderConsentService.REASON.equals(e.getReason())) officialImagePermits.holdCardForConsent(cardId);
+            throw e;
+        }
+    }
+
+    private static String answeredQuestionId(String message) {
+        var m = java.util.regex.Pattern.compile("^\\s*<ask_user_answer\\s+id=\"([^\"]+)\"").matcher(message == null ? "" : message);
+        return m.find() ? m.group(1) : null;
     }
 
     /**
@@ -8596,24 +8847,46 @@ public class AgentOrchestrator {
         if (pending == null) return null;
         String name = toolRegistry.resolve(pending.tool()).map(ToolRegistry.RegisteredTool::displayName).orElse(pending.tool());
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = pending.tool();
-        if (!DestructiveConfirmation.isApproval(message) || agentMode == AgentMode.ASK) {
+        // An official-image card is recognised by the account kept with the call, not by the tool name alone
+        boolean officialImage = pending.ownAccount() != null;
+        if (officialImage) {
+            String declined = officialImageDeclined(pending, message, agentMode);
+            if (declined != null) return "[系统提醒] " + declined;
+        }
+        boolean paid = com.checkba.service.platform.PaidServicePrices.serviceOfTool(pending.tool()) != null;
+        if (paid && PriceCard.answer(message) == PriceCard.Answer.NOT_NOW) {
+            return "[系统提醒] 用户看过「" + name + "」的价格，选择先不用：没有调用，也没有扣费。"
+                    + "这一轮不要再调用这项收费服务；用已有的材料继续，没法继续就如实说明。";
+        }
+        if (!officialImage && !paid && (!DestructiveConfirmation.isApproval(message) || agentMode == AgentMode.ASK)) {
             return "[系统提醒] " + DestructiveConfirmation.cancelledNote(name);
         }
-        sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
-                name.replace("\"", "'"), pending.tool(),
-                AgentTagProtocol.escape(truncate(pending.argsJson(), 200))));
         boolean assignmentCall = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(pending.tool());
-        if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.approve(conversationId, pending.argsJson());
-        // 重放发生在 runLoop 设当前会话之前：编辑器指令（恢复快照的 prepare/reload、doc_* 写入）按线程上的会话寻址，
-        // 不先设就是「No active conversation」（dev-board#2531 真机复测：点「执行」后恢复仍失败）
-        editorBridgeService.setCurrentConversationId(conversationId);
         ToolRegistry.ToolResult r;
         try {
+            // An approval is handed to the tool through shared state: any failure from here on must take it back
+            if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.approve(conversationId, pending.argsJson());
+            if (officialImage) {
+                try {
+                    if (!approveOfficialImage(guard, pending, message, userId, Long.valueOf(projectId), conversationId)) {
+                        return "[系统提醒] " + OfficialImageConfirmation.cardNoLongerValidNote();
+                    }
+                } catch (IllegalArgumentException folderGone) {
+                    return "[系统提醒] " + OfficialImageConfirmation.cancelledNote() + " " + folderGone.getMessage();
+                }
+            }
+            sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
+                    name.replace("\"", "'"), pending.tool(),
+                    AgentTagProtocol.escape(truncate(pending.argsJson(), 200))));
+            // 重放发生在 runLoop 设当前会话之前：编辑器指令（恢复快照的 prepare/reload、doc_* 写入）按线程上的会话寻址，
+            // 不先设就是「No active conversation」（dev-board#2531 真机复测：点「执行」后恢复仍失败）
+            editorBridgeService.setCurrentConversationId(conversationId);
             // 交办按卡上写的模型建（dev-board#2817），不是回答确认的这一轮的
             r = dispatchTool(pending.tool(), pending.argsJson(),
                     Long.parseLong(projectId), conversationId, userId, pending.modelIdOr(modelId), guard);
         } finally {
             if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.withdraw(conversationId);
+            if (officialImage) OfficialImageConfirmation.withdrawReplay(conversationId);
         }
         String out = org.springframework.util.StringUtils.hasText(r.output()) ? r.output() : BLANK_TOOL_OUTPUT;
         String status = r.success() ? "SUCCESS" : "FAILURE";
@@ -8624,8 +8897,51 @@ public class AgentOrchestrator {
                 "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
                 name.replace("\"", "'"), pending.tool(), AgentTagProtocol.escape(truncate(pending.argsJson(), limit)),
                 status, AgentTagProtocol.escape(truncate(out, limit))));
+        if (paid) {
+            return "[系统提醒] 用户看过价格并同意，已按原参数调用「" + name + "」（" + (r.success() ? "成功" : "失败")
+                    + "）。结果：\n" + out + "\n接着完成用户原来的要求；还需要时可以继续用这项服务，不必再问价格。";
+        }
         return "[系统提醒] 用户已确认，已按原参数执行「" + name + "」（" + (r.success() ? "成功" : "失败")
                 + "）。结果：\n" + truncate(out, 4000) + "\n据此向用户汇报，不要再次执行这个操作。";
+    }
+
+    /** What to tell the AI when the answer is not "use official AI once"; null = the user chose exactly that. */
+    private String officialImageDeclined(AgentInboxService.PendingCall pending, String message, AgentMode agentMode) {
+        OfficialImageConfirmation.Choice choice = OfficialImageConfirmation.parseAnswer(message,
+                OfficialImageConfirmation.TOOL_PPTX_GENERATE.equals(pending.tool()));
+        return switch (choice) {
+            case SWITCH_ACCOUNT -> OfficialImageConfirmation.switchAccountNote();
+            case SLIDE_BY_SLIDE -> OfficialImageConfirmation.slideBySlideNote();
+            case INVALID -> OfficialImageConfirmation.cancelledNote();
+            // The consent was given for the account on the card; after a switch it has to be asked again
+            case USE_OFFICIAL_ONCE -> agentMode == AgentMode.ASK || officialImagePermits == null || ownAiRouting == null
+                    ? OfficialImageConfirmation.cancelledNote()
+                    : !ownAiRouting.active() || !pending.ownAccount().equals(ownAiRouting.activeProviderId())
+                    ? OfficialImageConfirmation.cardNoLongerValidNote() : null;
+        };
+    }
+
+    /** False when the run or the card ended first; under the guard so a stop either prevents the permit or revokes it. */
+    private boolean approveOfficialImage(RunGuard guard, AgentInboxService.PendingCall pending, String answer, Long userId,
+                                         Long projectId, String conversationId) {
+        java.util.function.Supplier<String> issue;
+        com.checkba.service.ai.own.OfficialImagePermits.Action action;
+        if (OfficialImageConfirmation.TOOL_PPTX_GENERATE.equals(pending.tool())) {
+            var deck = OfficialImageConfirmation.normalizeDeckArgs(pending.argsJson(), projectFileService, projectId,
+                    guard.defaultOutputFolderId);
+            action = com.checkba.service.ai.own.OfficialImagePermits.Action.DECK;
+            issue = () -> OfficialImageConfirmation.issueDeckPermit(officialImagePermits, userId, projectId, conversationId,
+                    pending.ownAccount(), deck);
+        } else {
+            var image = OfficialImageConfirmation.normalizeImageArgs(pending.argsJson());
+            action = com.checkba.service.ai.own.OfficialImagePermits.Action.IMAGE;
+            issue = () -> OfficialImageConfirmation.issueImagePermit(officialImagePermits, userId, projectId, conversationId,
+                    pending.ownAccount(), image);
+        }
+        synchronized (guard) {
+            return !guard.isCancelled() && officialImagePermits.approveCard(answeredQuestionId(answer), userId, conversationId,
+                    pending.ownAccount(), action, issue);
+        }
     }
 
     /** 过程卡里 ask_user 那一行的输出：给人看的一句话，不是工具回执。 */

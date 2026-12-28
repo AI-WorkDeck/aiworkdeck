@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "Tidak dapat menjalankan ulang pencarian",
   "retry": "Coba lagi",
   "goConnectAccount": "Hubungkan akun",
-  "goRecharge": "Tambah kredit",
+  "goRecharge": "Isi ulang",
   "hint": {
     "NO_CREDENTIAL": "Saluran pencarian ini memerlukan kredensial yang dikonfigurasi di server oleh administrator Anda."
   },

@@ -2224,6 +2224,98 @@ function minimalEdits(oldStr, newStr) {
   }
   return numericTokenEdits(oldStr, newStr, edits);
 }
+// Languages that put spaces between words (dev-board#2866): a word is changed whole. By characters, "Either party"
+// → "Seller" came out as "EitheSeller party", struck and inserted letters mixed. A word (letters with their accents,
+// digits in front as in 10th, an apostrophe inside) counts as one unit in the diff; Chinese, Japanese, Thai and the
+// like, digits, spaces and punctuation stay one character each, so for them nothing changes.
+// Only applyMinimalRedline writes these, and only over a word that is one plain piece of text (isPlainPiece below).
+const MINIMAL_EDITS_WORD = /[0-9]*(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+(?:['’](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+)*/gu;
+// Returns the units of str as one code each (the same unit has the same code in both texts) and where each begins.
+function wordUnits(str, codes) {
+  let code = '', i = 0;
+  const at = [];
+  const add = function (unit) {
+    if (!codes.has(unit)) codes.set(unit, codes.size);
+    code += String.fromCharCode(codes.get(unit));
+    at.push(i);
+    i += unit.length;
+  };
+  for (const m of str.matchAll(MINIMAL_EDITS_WORD)) {
+    while (i < m.index) add(str.charAt(i));
+    add(m[0]);
+  }
+  while (i < str.length) add(str.charAt(i));
+  at.push(i);
+  return { code: code, at: at };
+}
+function wordEdits(oldStr, newStr) {
+  const codes = new Map(), oUnits = wordUnits(oldStr, codes), nUnits = wordUnits(newStr, codes);
+  if (codes.size > 0xFFFF) return [{ start: 0, delLen: oldStr.length, insText: newStr }]; // more than a code can hold
+  const o = oUnits.code, n = nUnits.code;
+  const oLen = o.length, nLen = n.length;
+  let p = 0;
+  const maxP = Math.min(oLen, nLen);
+  while (p < maxP && o.charCodeAt(p) === n.charCodeAt(p)) p++;
+  let s = 0;
+  while (s < maxP - p && o.charCodeAt(oLen - 1 - s) === n.charCodeAt(nLen - 1 - s)) s++;
+  const oMid = o.slice(p, oLen - s), nMid = n.slice(p, nLen - s);
+  if (!oMid && !nMid) return [];
+  // 纯插入/纯删除本身就是一条片段；差异步数超上限（面目全非）也退化成整块替换。
+  const edits = (oMid && nMid && myersEdits(oMid, nMid, MINIMAL_EDITS_MAX_D)) || [{ start: 0, delLen: oMid.length, insText: nMid }];
+  // From units back to characters.
+  const units = Array.from(codes.keys());
+  for (let k = 0; k < edits.length; k++) {
+    const e = edits[k], from = p + e.start;
+    e.start = oUnits.at[from];
+    e.delLen = oUnits.at[from + e.delLen] - e.start;
+    e.insText = e.insText.split('').map(function (c) { return units[c.charCodeAt(0)]; }).join('');
+  }
+  // Cleanup: a SINGLE stray equal char sandwiched between two edits (LCS 在中文
+  // 里常捞到巧合的"的/、"之类) makes choppy, confusing redlines — fold it into
+  // one combined edit. edits is descending; [k+1] is the LEFT neighbor.
+  for (let k = 0; k + 1 < edits.length; ) {
+    const right = edits[k], left = edits[k + 1];
+    const gap = right.start - (left.start + left.delLen);
+    if (gap >= 0 && gap <= 1) {
+      left.insText = left.insText + oldStr.slice(left.start + left.delLen, right.start) + right.insText;
+      left.delLen = left.delLen + gap + right.delLen;
+      edits.splice(k, 1);
+    } else k++;
+  }
+  return wordPhraseEdits(oldStr, numericTokenEdits(oldStr, newStr, edits));
+}
+// A phrase that was rewritten reads as one replacement, not as word by word with an unchanged "the" or "of" in
+// between: two changes become one when fewer than 3 unchanged words or marks part them AND both changes are longer
+// than what parts them. Two single words changed in a sentence (Buyer shall pay Seller) stay two changes.
+const MINIMAL_EDITS_UNIT = /[0-9]*(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+(?:['’](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+)*|[0-9]+|\S/gu;
+// Never taken into a phrase: characters of languages without spaces, objects in the text, control characters.
+const MINIMAL_EDITS_APART = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー\p{C}\uFFFC]/u;
+function wordPhraseEdits(oldStr, edits) {
+  const size = function (str) { return (str.match(MINIMAL_EDITS_UNIT) || []).length; };
+  const longer = function (e) { return Math.max(size(oldStr.substr(e.start, e.delLen)), size(e.insText)); };
+  const words = function (e) { return (oldStr.substr(e.start, e.delLen) + e.insText).search(MINIMAL_EDITS_WORD) >= 0; };
+  for (let k = 0; k + 1 < edits.length; ) {
+    const right = edits[k], left = edits[k + 1];
+    const between = oldStr.slice(left.start + left.delLen, right.start), gap = size(between);
+    if (gap < 3 && gap < longer(left) && gap < longer(right) && words(left) && words(right) && !MINIMAL_EDITS_APART.test(between)) {
+      left.delLen = right.start + right.delLen - left.start;
+      left.insText += between + right.insText;
+      edits.splice(k, 1);
+      if (k > 0) k--; // the longer change may now take in its right neighbour
+    } else k++;
+  }
+  // A space both texts have at the edge of a change is not part of it.
+  for (const e of edits) {
+    if (!words(e)) continue;
+    while (e.delLen && oldStr.charAt(e.start) === ' ' && e.insText.charAt(0) === ' ') {
+      e.start++; e.delLen--; e.insText = e.insText.slice(1);
+    }
+    while (e.delLen && oldStr.charAt(e.start + e.delLen - 1) === ' ' && e.insText.slice(-1) === ' ') {
+      e.delLen--; e.insText = e.insText.slice(0, -1);
+    }
+  }
+  return edits;
+}
 // Q23: a figure is redlined as a whole token. Char-level diff turned 70% → 30% into
 // struck 7 + inserted 3 + unchanged 0%, which reads as 730%. Any edit that touches a
 // number grows over the unchanged digits, numerals, separators and % around it, so the
@@ -2285,7 +2377,7 @@ function comparisonRefinePlan(oldText, newText) {
   const o = String(oldText == null ? '' : oldText), n = String(newText == null ? '' : newText);
   if (!o || !n || o === n) return null;
   if (/[\r\n]/.test(o) || /[\r\n]/.test(n)) return null; // 跨段改动不是这里的活
-  const edits = minimalEdits(o, n);
+  const edits = wordEdits(o, n);
   if (!edits.length) return null;
   let deleted = 0;
   for (let k = 0; k < edits.length; k++) deleted += edits[k].delLen;
@@ -2297,7 +2389,10 @@ function comparisonRefinePlan(oldText, newText) {
 // 整块替换；差异不止一块（甲方→乙方 与 三日→五日 两处）时整块替换会把两处之间没改的
 // 字一起删了重打，必须走逐命中的 applyMinimalRedline 路径。
 function replaceAllIsSingleBlock(findText, replaceText) {
-  return minimalEdits(String(findText == null ? '' : findText), String(replaceText == null ? '' : replaceText)).length <= 1;
+  const o = String(findText == null ? '' : findText), n = String(replaceText == null ? '' : replaceText);
+  const edits = minimalEdits(o, n);
+  // A change inside a word (Buyer → Seller) goes hit by hit: only there each word is checked for what it holds
+  return edits.length <= 1 && JSON.stringify(edits) === JSON.stringify(wordEdits(o, n));
 }
 // dev-board#2237: in the user's Final view the view cursor (getString, goRight, keys) counts only the text shown, while
 // every model cursor and range also counts the hidden deletions; and to goRight a comment anchor is a character that
@@ -2346,6 +2441,41 @@ function shownString(range) {
   releaseUno(...t.runs.map(function (r) { return r.range; }));
   return t.text;
 }
+// dev-board#2866 (review of #2716): setString over a whole word rebuilds it, so half-word bold, a link, a footnote, a
+// bookmark or the end of a comment in it was lost, and none of these show in the text (a footnote reads as "1").
+// True only when the editor's own portions of the piece and one character on each side say it is part of ONE text
+// portion, with nothing else inside or touching either end, and no edge of a link there. Any doubt is false.
+function isPlainPiece(piece) {
+  const own = [];
+  const keep = function (o) { own.push(o); return o; };
+  try {
+    const t = keep(piece.getText()), from = keep(piece.getStart()), to = keep(piece.getEnd());
+    const around = keep(t.createTextCursorByRange(from)), end = keep(t.createTextCursorByRange(to));
+    around.goLeft(1, false);
+    end.goRight(1, false);
+    around.gotoRange(end, true);
+    let home = 0;
+    const paras = keep(around.createEnumeration());
+    while (paras.hasMoreElements()) {
+      const portions = keep(keep(paras.nextElement()).createEnumeration());
+      while (portions.hasMoreElements()) {
+        const p = keep(portions.nextElement()), type = String(p.getPropertyValue('TextPortionType'));
+        if (type === 'SoftPageBreak') continue; // where the page happens to end, nothing in the text
+        const start = keep(p.getStart()), stop = keep(p.getEnd());
+        // compareRegionStarts(a, b): 1 = a begins before b, 0 = same place, -1 = after
+        const left = t.compareRegionStarts(stop, from), right = t.compareRegionStarts(to, start);
+        if (left > 0 || right > 0) continue; // ends before the piece, or begins behind it
+        if (type !== 'Text') return false;
+        const link = String(p.getPropertyValue('HyperLinkURL') || '');
+        if (left === 0 || right === 0) { if (link) return false; continue; } // a neighbour
+        const begins = t.compareRegionStarts(start, from), ends = t.compareRegionStarts(to, stop);
+        if (begins < 0 || ends < 0 || (link && (begins === 0 || ends === 0))) return false;
+        home++;
+      }
+    }
+    return home === 1;
+  } catch (e) { return false; } finally { releaseUno.apply(null, own); }
+}
 // Apply newText onto range as char-granular tracked edits. Returns true when
 // handled (caller must NOT also setString), false when the caller should fall
 // back to its existing whole-range path. Callers ensure RecordChanges is on.
@@ -2371,8 +2501,10 @@ function applyMinimalRedline(range, newText) {
     if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
     if (oldText === txt) return true; // 无差异：不留任何修订痕迹
     if (!oldText.length) return false; // pure insert — caller's path is fine
-    const edits = minimalEdits(oldText, txt);
-    if (edits.length === 1 && edits[0].delLen === oldText.length && edits[0].start === 0) return false; // 全量替换，没有更细的
+    const whole = function (list) { return list.length === 1 && list[0].delLen === oldText.length && list[0].start === 0; };
+    const words = wordEdits(oldText, txt);
+    if (whole(words) && whole(minimalEdits(oldText, txt))) return false; // 全量替换，没有更细的
+    const edits = [];
     t = range.getText();
     startCur = t.createTextCursorByRange(range.getStart());
     // Outside Final: does goRight count this range like oldText does? Not with a comment anchor or a field in it; then
@@ -2395,20 +2527,30 @@ function applyMinimalRedline(range, newText) {
       throw new Error('character ' + k + ' is not plain text');
     };
     const behind = function (k) { const c = before(k); if (!c.goRight(1, false)) throw new Error('goRight behind ' + k + ' failed'); return c; };
+    const place = function (e) {
+      let cur;
+      if (straight) {
+        cur = t.createTextCursorByRange(startCur);
+        if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
+        if (e.delLen > 0 && !(cur.goRight(e.delLen, true) && String(cur.getString()) === oldText.substr(e.start, e.delLen)))
+          throw new Error('the text at ' + e.start + ' is not the text to replace');
+      } else {
+        cur = e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
+        if (e.delLen > 0) { const end = behind(e.start + e.delLen - 1); try { cur.gotoRange(end, true); } finally { releaseUno(end); } }
+      }
+      return cur;
+    };
+    const add = function (e) { plans.push(place(e)); edits.push(e); };
     try {
-      for (let k = 0; k < edits.length; k++) {   // right to left: text left of a later piece never moves
-        const e = edits[k];
-        let cur;
-        if (straight) {
-          cur = t.createTextCursorByRange(startCur);
-          if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
-          if (e.delLen > 0 && !(cur.goRight(e.delLen, true) && String(cur.getString()) === oldText.substr(e.start, e.delLen)))
-            throw new Error('the text at ' + e.start + ' is not the text to replace');
-        } else {
-          cur = e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
-          if (e.delLen > 0) { const end = behind(e.start + e.delLen - 1); try { cur.gotoRange(end, true); } finally { releaseUno(end); } }
-        }
-        plans.push(cur);
+      for (const e of words) {   // right to left: text left of a later piece never moves
+        const small = minimalEdits(oldText.substr(e.start, e.delLen), e.insText);
+        if (!e.delLen || (small.length === 1 && small[0].delLen === e.delLen)) { add(e); continue; }
+        // A change by whole words: only over plain text, otherwise the letters that differ
+        let cur = null;
+        try { cur = place(e); } catch (err) {}
+        if (cur && isPlainPiece(cur)) { plans.push(cur); edits.push(e); continue; }
+        releaseUno(cur);
+        for (const part of small) add({ start: e.start + part.start, delLen: part.delLen, insText: part.insText });
       }
     } catch (e) { log('applyMinimalRedline: ' + errStr(e) + ' (nothing written)'); return false; }
     let applied = 0;
@@ -4806,6 +4948,9 @@ let keyRobot = null;
 // store the model before the text is in it; the keys then land during/after the export and, with the modified
 // flag reset by the save, nothing re-saves (0.98.0 walk C1). Exports drain these keys first.
 let nativeKeysPending = false;
+// Text input (posted keys that change content, a PPT text edit) since the last saved export. A settle reports it as
+// `changed` so the host saves even when the throttled 'modified' was dropped (IME commit then close, 0.98.1).
+let inputSinceExport = false;
 // Returns false when the keys could not be applied; they stay pending, so the next drain tries again and a settle
 // does not report them applied (#2657 B2).
 function drainNativeKeys() {
@@ -4929,6 +5074,136 @@ function calcCellEditState() {
   if (!isCalcDoc()) return false;
   try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
 }
+// dev-board#2825: an explicit save (Cmd+S, closing the tab, quitting) commits the cell being typed into for the user,
+// the way Enter does, then puts the selection back where it was (Enter moves it down). Only the engine's own cell
+// editor is committed: an input-method phrase still being composed lives in the editor page's overlay, not in the
+// cell, and the host never asks for a commit while one is (half-typed pinyin is never written into a cell).
+// Returns true once the engine answers that the cell is no longer being edited.
+// No Enter is pressed when it could raise a Calc dialog (dev-board#2825 r2, review item 5): a formula (a broken one
+// asks about a correction), a cell with a validity rule (a refused value stops with a message box), or input this
+// worker did not see typed. Dialogs in this build often cannot be dismissed and would hold the engine; the cell is
+// left as it is and the settle answers CELL_EDIT_NOT_ENDED, so the bar says to press Enter.
+function commitCalcCellEdit() {
+  let sel = null;
+  try { sel = ctrl.getSelection(); } catch (e) { sel = null; }
+  try {
+    const risk = calcCommitRisk(sel);
+    if (risk) { log('commitCalcCellEdit: not committed, ' + risk); return false; }
+    postNativeKeys([{ key: 'RETURN' }]);
+    if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
+    if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
+    calcEditInput = null;
+    if (sel) restoreCalcSelectionAfterEnter(sel);
+    return true;
+  } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
+  finally { releaseUno(sel); }
+}
+// What has been typed into the cell being edited, followed from the keys posted to it (dev-board#2825 r2, item 5):
+// { model, text } while an edit seen from its first key is open; text null when it cannot be followed (the edit was
+// opened by a double-click or F2, the caret was moved inside it). null: no cell
+// being edited. Read only to decide whether the save may press Enter for the user.
+let calcEditInput = null;
+const CALC_EDIT_END_KEYS = new Set(['RETURN', 'TAB', 'ESCAPE']);
+// Called with the keys about to be posted, before they are applied.
+function trackCalcEditKeys(keys) {
+  if (!isCalcDoc()) return;
+  let text; // undefined: no cell being edited
+  if (calcEditInput && calcEditInput.model === xModel) text = calcEditInput.text;
+  else if (keys.some(function (k) { return !k.key || k.key === 'BACKSPACE'; })) text = calcCellEditState() === false ? undefined : null;
+  else return; // keys that do not open an edit, none followed: nothing to follow
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (!k.key) { if (text === undefined) text = ''; if (text !== null) text += k.ch || ''; }
+    // on a selected cell Backspace clears it and opens the edit; in an edit it removes the last character typed
+    else if (k.key === 'BACKSPACE') { if (text === undefined) text = ''; else if (text) text = Array.from(text).slice(0, -1).join(''); }
+    else if (k.key === 'DELETE') { /* at the end of what was typed it removes nothing; outside an edit opens none */ }
+    else if (CALC_EDIT_END_KEYS.has(k.key)) text = undefined;
+    else if (text !== undefined) text = null; // an arrow, Home, F2...: the caret moved, or the edit ended
+  }
+  calcEditInput = text === undefined ? null : { model: xModel, text: text };
+}
+// LibreOffice takes input starting with = as a formula, and + or - too unless it is a plain number.
+function calcFormulaLike(text) {
+  const s = String(text);
+  if (s.charAt(0) === '=') return true;
+  return /^[+-]/.test(s) && !/^[+-][0-9][0-9.,]*%?$/.test(s);
+}
+// true when a cell of the selection has a validity rule, or when that cannot be read.
+function calcSelectionValidated(sel) {
+  if (!sel) return true;
+  const any = unoEnumVal(css.sheet.ValidationType.ANY);
+  const ruled = function (r) {
+    const v = r.getPropertyValue('Validation');
+    try { return unoEnumVal(v.getPropertyValue('Type')) !== any; } finally { releaseUno(v); }
+  };
+  try {
+    let multi = false;
+    try { multi = !!sel.supportsService('com.sun.star.sheet.SheetCellRanges'); } catch (e) { multi = false; }
+    const ranges = [];
+    if (multi) { for (let i = 0, n = sel.getCount(); i < n; i++) ranges.push(sel.getByIndex(i)); }
+    else ranges.push(sel);
+    try {
+      for (let i = 0; i < ranges.length; i++) {
+        const r = ranges[i];
+        if (ruled(r)) return true;
+        // a range whose cells differ reads as "no rule" above; its parts with one format each are read one by one
+        let parts = null;
+        try { parts = r.getCellFormatRanges(); } catch (e) { parts = null; }
+        if (!parts) continue;
+        try {
+          const n = parts.getCount();
+          if (n > 64) return true;
+          for (let j = 0; j < n; j++) { const part = parts.getByIndex(j); try { if (ruled(part)) return true; } finally { releaseUno(part); } }
+        } finally { releaseUno(parts); }
+      }
+    } finally { if (multi) ranges.forEach(function (r) { releaseUno(r); }); }
+    return false;
+  } catch (e) { log('commitCalcCellEdit: validity rules not read: ' + errStr(e)); return true; }
+}
+// Why Enter must not be pressed for the user, or '' when it may.
+function calcCommitRisk(sel) {
+  const t = calcEditInput && calcEditInput.model === xModel ? calcEditInput : null;
+  if (!t || t.text === null) return 'what the cell holds was not seen typed';
+  if (calcFormulaLike(t.text)) return 'the cell holds a formula';
+  if (calcSelectionValidated(sel)) return 'the cell has a validity rule';
+  return '';
+}
+// Put the selection back the way the user had it before the commit's Enter (dev-board#2825 r2, fix 3).
+// One cell: Enter moved the cursor down; select() puts it back but marks the cell (a marked cell makes the next Enter
+// only commit, not move), so the mark is dropped with an empty selection, which leaves the cursor where it is.
+// A range (or several): Enter moved the active cell one step inside the marked range and kept the range; select()
+// would move the active cell to the range's start, so Shift+Enter steps it back instead and the range stays as it was.
+function restoreCalcSelectionAfterEnter(sel) {
+  let single = false;
+  try { single = !!sel.supportsService('com.sun.star.sheet.SheetCell'); } catch (e) { single = false; }
+  if (single) {
+    let none = null;
+    try {
+      ctrl.select(sel);
+      none = xModel.createInstance('com.sun.star.sheet.SheetCellRanges');
+      ctrl.select(none);
+    } catch (e) { log('commitCalcCellEdit: selection not restored: ' + errStr(e)); }
+    finally { releaseUno(none); }
+    return;
+  }
+  try {
+    postNativeKeys([{ key: 'RETURN', shift: true }]);
+    if (nativeKeysPending) log('commitCalcCellEdit: Shift+Enter was not applied, the active cell stays one step on');
+  } catch (e) { log('commitCalcCellEdit: active cell not restored: ' + errStr(e)); }
+}
+// The host shows "a cell is still being edited, press Enter" instead of "saved" while a Calc cell holds input the model
+// does not have (Calc reports no change then, so an autosave has nothing to save and the bar would keep saying saved,
+// dev-board#2825). Reported on change only: after posted keys settle and when the selection changes.
+let calcCellEditReported = false, calcCellEditModel = null;
+function reportCalcCellEdit() {
+  if (calcCellEditModel !== xModel) { calcCellEditModel = xModel; calcCellEditReported = false; }
+  if (!isCalcDoc()) return;
+  const now = calcCellEditState() === true;
+  if (!now) calcEditInput = null;
+  if (now === calcCellEditReported) return;
+  calcCellEditReported = now;
+  post('cell-edit', { editing: now, documentSeq: docSeq });
+}
 // What the saved bytes must hold for the place typed into last, read from the model after the export.
 // null: nothing typed (or slides moved since): nothing to check.
 // { pending }: input not handed to the model yet (a PPT text still being edited, a Calc cell still being typed into):
@@ -5039,6 +5314,7 @@ function impressEditEnded() {
   reportImpressChange();
 }
 function reportImpressChange() {
+  inputSinceExport = true;
   let was = true;
   try { was = !!xModel.isModified(); if (!was) xModel.setModified(true); } catch (e) {}
   // false -> true is reported by the modify listener; a flag that was already set reports nothing by itself
@@ -5052,8 +5328,8 @@ function reportImpressChange() {
 // text edit asked to end is still going on (TEXT_EDIT_NOT_ENDED, R2) or the engine did not say whether it is
 // (TEXT_EDIT_UNKNOWN, B2). Its text is then not known to be committed, so the save cannot be taken as holding it; the
 // host keeps the document. Only a positive answer counts as settled.
-function settleInput(endTextEdit) {
-  let code = null;
+function settleInput(endTextEdit, commitCell) {
+  let code = null, committedCell = false;
   if (nativeKeyDoc()) { nativeKeysPending = true; if (!drainNativeKeys()) code = 'INPUT_NOT_APPLIED'; }
   if (endTextEdit && isImpressDoc()) {
     const editing = impressTextEditState();
@@ -5072,15 +5348,21 @@ function settleInput(endTextEdit) {
     else impressEditTyped = false;
   }
   // A Calc cell still being typed into holds input the model does not have (Calc reports no change while a cell is
-  // typed into, so a clean document would look saved). Not committed for the user: Enter is theirs to press
-  // (#2657 second block, failure 2).
+  // typed into, so a clean document would look saved, #2657 second block, failure 2). commitCell (an explicit save:
+  // Cmd+S, closing the tab, quitting, dev-board#2825): committed for the user the way Enter does. Otherwise, or when
+  // the commit does not take, the save cannot hold it and the host says a cell is still being edited.
   if (isCalcDoc()) {
-    const cellEdit = calcCellEditState();
+    let cellEdit = calcCellEditState();
+    if (cellEdit === true && commitCell && !code) {
+      if (commitCalcCellEdit()) { committedCell = true; cellEdit = false; log('settle: committed the cell being typed into'); }
+      else cellEdit = calcCellEditState();
+    }
     if (cellEdit === true) { log('settle: a cell is still being typed into'); code = code || 'CELL_EDIT_NOT_ENDED'; }
     else if (cellEdit === null) { log('settle: the cell edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+    try { reportCalcCellEdit(); } catch (e) {}
   }
   if (impressEditSaved) impressEditEnded();
-  return code;
+  return { code: code, committedCell: committedCell };
 }
 let nativeKeyRefreshTimer = 0;
 function scheduleNativeKeySelectionRefresh() {
@@ -5090,6 +5372,8 @@ function scheduleNativeKeySelectionRefresh() {
     nativeKeyRefreshTimer = 0;
     // Esc (or Tab out) can end a text edit without changing the selection
     if (impressEditSaved) { try { impressEditEnded(); } catch (e) {} }
+    // a cell typed into, or one Esc / Enter / Tab ended (dev-board#2825)
+    if (isCalcDoc()) { try { reportCalcCellEdit(); } catch (e) {} }
     try { post('sel_changed', { cursorRectRaw: EXEC.get_cursor_rect(), documentSeq: docSeq }); } catch (e) {}
   }, 60);
 }
@@ -5100,12 +5384,24 @@ function scheduleNativeKeySelectionRefresh() {
 // again on close and a read-only one asked about unsaved changes. Only while such keys are applied in a text edit of a
 // clean document nothing was typed into, the modify listener reports nothing and the flag is cleared again.
 let impressQuietKeys = 0;
+// Which of these keys change content, for `inputSinceExport` (#2738 F1): characters, Backspace and Delete always do
+// (outside a Calc cell edit, Delete and Backspace clear the cell). Tab and Return only move the selection in Calc when
+// no cell is being edited and in Impress when no text is being edited (Tab to the next object, Return on a selected
+// shape enters its text); in a text edit they insert. Calc navigation keys count when the engine marks the model
+// modified while applying them (Return committing an edit does).
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
+  if (isCalcDoc()) { try { trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
     try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
   }
+  const textInput = keys.some(function (k) { return k.key ? /^(BACKSPACE|DELETE)$/.test(k.key) : !!k.ch; });
+  const navInput = !textInput && keys.some(function (k) { return /^(RETURN|TAB)$/.test(k.key || ''); });
+  // unknown counts as editing: a missed change loses text, a false one only saves again
+  const editingText = navInput && isImpressDoc() && impressTextEditState() !== false;
+  let wasModified = true;
+  if (navInput && !editingText) { try { wasModified = !!xModel.isModified(); } catch (e) {} }
   const source = ctrl.getFrame().getComponentWindow();
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -5115,8 +5411,9 @@ function postNativeKeys(keys) {
     keyRobot.keyRelease(ev);
   }
   nativeKeysPending = true;
+  if (textInput || (navInput && editingText)) inputSinceExport = true;
   if (isImpressDoc()) {
-    if (keys.some(function (k) { return !(k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key)); })) impressEditTyped = true;
+    if (textInput || (navInput && editingText)) impressEditTyped = true;
     noteImpressTyping();
   }
   else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor
@@ -5128,6 +5425,7 @@ function postNativeKeys(keys) {
     drainNativeKeys();
     if (quiet) { try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {} }
   } finally { if (quiet) impressQuietKeys--; }
+  if (navInput && !editingText && !wasModified) { try { if (xModel.isModified()) inputSinceExport = true; } catch (e) {} }
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
@@ -7319,6 +7617,9 @@ function installSelectionListener(controller) {
     selectionChanged() {
       // clicking outside the text being edited ends the edit; checked after the engine has finished the click
       if (impressEditSaved && typeof setTimeout === 'function') setTimeout(function () { try { impressEditEnded(); } catch (e) {} }, 0);
+      // a click on another cell ends a cell edit even when it changed nothing (no 'modified' then, dev-board#2825)
+      // (and the input followed for it is dropped once the edit has ended, dev-board#2825 r2)
+      if ((calcCellEditReported || calcEditInput) && typeof setTimeout === 'function') setTimeout(function () { try { reportCalcCellEdit(); } catch (e) {} }, 0);
       if (suppressSelectionEvent) return;
       try { post('sel_changed'); } catch (e) { /* ignore */ }
     },
@@ -8844,6 +9145,7 @@ const EXEC = {
       return r;
     }
     if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
+    const model = xModel, marks = { on: 0, off: 0, unknown: 0 }; // read in the document written to, at each write
     const all = p.replaceAll !== false;
     const replaceText = String(p.replaceText || '');
     if (all) {
@@ -8855,8 +9157,9 @@ const EXEC = {
         ? nativeTrackedReplaceAll(String(p.findText || ''), replaceText, !!p.matchCase)
         : null;
       if (fast) {
+        noteMark(marks, model, fast.n);
         invalidateParaIndex();
-        return { success: true, replaced: fast.n, total: fast.n, recordChanges: true };
+        return Object.assign({ success: true, replaced: fast.n, total: fast.n }, marksReceipt(marks, model));
       }
     }
     const sd = xModel.createSearchDescriptor();
@@ -8887,13 +9190,13 @@ const EXEC = {
         }
         const hit = hits[i];
         const w = writeRangeTracked(hit, replaceText);
-        if (!w || w.success !== false) n++;
+        if (!w || w.success !== false) { n++; noteMark(marks, model, 1); }
       }
     } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
     if (hits[0]) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动
     invalidateParaIndex();
-    const r = { success: true, replaced: n, total: total, recordChanges: true };
+    const r = Object.assign({ success: true, replaced: n, total: total }, marksReceipt(marks, model));
     if (cancelled) { r.cancelled = true; r.done = n; }
     return r;
   },
@@ -10488,6 +10791,9 @@ const EXEC = {
       // 传回去成了「待提交」（教程反馈 15，lowa-e2e open-not-dirty 实证）。
       // 装载结果就是磁盘上的文件：清掉这个标志，真编辑照常置位。
       try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {}
+      // Input typed into the previous model is not this model's: a settle must not report it as a change of the new
+      // document (a reload after discarding changes would otherwise save the file just opened, #2738 F2).
+      inputSinceExport = false;
       // 监听器放到规范化与清标志之后再装（台账 B10）：装早了，上面这些装载期改动（修订开关、
       // 显示模式、锚点清场；旧版 Word 2/6、Excel 5/95 导入时尤其多）会先向宿主报一声 modified，
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
@@ -10509,7 +10815,7 @@ const EXEC = {
       const loaded = loadOfficeComponent('private:factory/swriter', '_default', 0, []);
       if (!loaded) { keepStated(); return { success: false, message: 'load_document: blank document could not be created' }; }
       retarget(loaded);
-      return { success: true, blank: true, name: name, kind: docKindOf() };
+      return { success: true, blank: true, name: name, kind: docKindOf(), documentSeq: docSeq };
     }
 
     // zeta.js marshals JS→UNO sequences ONLY from plain Arrays (translateToEmbind
@@ -10548,7 +10854,7 @@ const EXEC = {
         try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
-        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason };
+        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
       }
       errs.push('file: loadComponentFromURL returned null');
     } catch (e) { errs.push('file: ' + errStr(e)); }
@@ -10572,7 +10878,7 @@ const EXEC = {
         } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
-        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason };
+        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
       }
       errs.push('stream: loadComponentFromURL returned null');
     } catch (e) { errs.push('stream: ' + errStr(e)); }
@@ -10682,6 +10988,8 @@ const EXEC = {
     if (verify && drained && !verify.pending && !verify.unknown && BINARY_EXPORT_EXTS[ext]) verify.modelReadAfterStore = true;
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
+    // The host's save holds this input now; a later settle reports only what comes after it.
+    if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0) inputSinceExport = false;
     let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
@@ -11446,7 +11754,7 @@ const EXEC = {
     const text = String(p.text == null ? '' : p.text);
     let oldText = '';
     try { oldText = String(cell.getString()); } catch (e) {}
-    const rcOn = recordChangesOn();
+    const rcState = recordChangesState(xModel), rcOn = rcState === true;
     let via = 'setString';
     try {
       if (rcOn && oldText.length) {
@@ -11469,7 +11777,7 @@ const EXEC = {
     try { ctrl.getViewCursor().gotoRange(cell.getStart(), false); } catch (e) {}
     return {
       success: true, table: r.name, tableIndex: r.index, cell: ref.name,
-      oldText: oldText, text: text, via: via, recordChanges: rcOn,
+      oldText: oldText, text: text, via: via, recordChanges: rcState,
     };
   },
   // [表格·改] 插入行。position = 1 开始的行号，新行插在该行之前；缺省追加到表尾。
@@ -11531,7 +11839,7 @@ const EXEC = {
       success: true, table: r.name, tableIndex: r.index,
       deletedAt: n, count: count, removedRows: removed,
       rows: after.rows, cols: after.cols,
-      recordChanges: recordChangesOn(), redlineDelta: rlDelta,
+      recordChanges: recordChangesState(xModel), redlineDelta: rlDelta,
       trackedAsRevision: removed !== count && rlDelta > 0,
     };
   },
@@ -11592,7 +11900,7 @@ const EXEC = {
       success: true, table: r.name, tableIndex: r.index,
       deletedAt: colLetterOf(c), count: count, removedCols: removed,
       rows: after.rows, cols: after.cols,
-      recordChanges: recordChangesOn(), redlineDelta: rlDelta,
+      recordChanges: recordChangesState(xModel), redlineDelta: rlDelta,
       trackedAsRevision: removed !== count && rlDelta > 0,
     };
   },
@@ -16589,9 +16897,9 @@ const EXEC = {
   // this answer and reaches the host ahead of it.
   get_doc_kind(p) {
     if (p && p.settle) {
-      const code = settleInput(!!p.endTextEdit);
-      if (code) return { success: true, kind: docKindOf(), settled: false, code: code };
-      return { success: true, kind: docKindOf(), settled: true };
+      const r = settleInput(!!p.endTextEdit, !!p.commitCell);
+      if (r.code) return { success: true, kind: docKindOf(), settled: false, code: r.code, committedCell: r.committedCell, changed: inputSinceExport };
+      return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell, changed: inputSinceExport };
     }
     return { success: true, kind: docKindOf() };
   },
@@ -16996,34 +17304,70 @@ function refusedByLawyer(action, choice) {
 // 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
 // 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）；切走文档时不碰新文档。
 // 开不了修订（读写抛错，或写了没生效）就一字不写，回 TRACKING_UNAVAILABLE 让后端先问律师（dev-board#2839）；
-// 律师答了「直接改」（choice = 'direct'）才照写，回执带 untracked。
+// 律师答了「直接改」（choice = 'direct'）才照写。那是许可，不是没留痕的证据：回执按写入时读到的开关写（labelMarks）。
 // 编辑命令里自带的那次开关只给律师自己的操作用（!p.__agent）：AI 的再开一次会抛错，让「直接改」落空。
 function runTracked(fn, action, choice) {
   if (!isWriterDoc()) return fn();
   const model = xModel;
   const recording = function () { return !!model.getPropertyValue('RecordChanges'); };
-  let was = false;
+  let was = null; // null = could not be read
   let on = false;
   try {
     was = recording();
     if (!was) { model.setPropertyValue('RecordChanges', true); on = recording(); }
   } catch (e) { log('修订打不开 / tracked changes unavailable: ' + errStr(e)); }
-  if (was) return fn();
-  if (!on && (agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action))) return fn();
+  const silent = agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action);
+  if (silent && (was || !on)) return fn();
+  if (was) on = true;
   if (!on && choice !== 'direct') return { success: false, code: 'TRACKING_UNAVAILABLE', message: '这份文档不能留修订痕迹，这一步没有写入' };
   const restore = function () {
-    if (model !== xModel) return;
+    if (model !== xModel || was !== false) return; // "off" goes back only when "off" was really read (dev-board#2851)
     try { model.setPropertyValue('RecordChanges', false); } catch (e) {}
   };
-  const done = function (v) {
+  const before = on ? true : recordChangesState(model);
+  const done = function (v, async) {
+    const after = recordChangesState(model);
     restore();
-    if (!on && v && typeof v === 'object' && v.success !== false) v.untracked = true;
-    return v;
+    // A sync edit runs right between the two reads, so one good read is enough. During an async edit the switch may
+    // have moved, so both must say the same.
+    const state = before === after ? after : async || (before !== null && after !== null) ? null : before === null ? after : before;
+    return silent ? v : labelMarks(v, state);
   };
   let r;
   try { r = fn(); } catch (e) { restore(); throw e; }
-  if (r && typeof r.then === 'function') return r.then(done, function (e) { restore(); throw e; });
-  return done(r);
+  if (r && typeof r.then === 'function') return r.then(function (v) { return done(v, true); }, function (e) { restore(); throw e; });
+  return done(r, false);
+}
+
+// Did an edit leave a mark? true / false = the switch was read in that document; null = it could not be read. A failed
+// read never means "no mark" (dev-board#2851).
+function recordChangesState(model) {
+  try { return !!model.getPropertyValue('RecordChanges'); } catch (e) { return null; }
+}
+const UNCONFIRMED_NOTE = 'It could not be confirmed whether this edit left a tracked change. Say so; do not call it tracked or untracked.';
+// recordChanges and untracked always say the same: true / absent, false / true, null / absent with a note.
+// A command that read the switch itself at each write (it reports recordChanges) knows better than the wrapper.
+function labelMarks(v, state) {
+  if (!v || typeof v !== 'object' || v.success === false || v.replaced === 0) return v;
+  const mark = 'recordChanges' in v ? v.recordChanges : state;
+  if (mark === true) return v;
+  v.recordChanges = mark;
+  if (mark === false) v.untracked = true;
+  else if (!v.trackingNote) v.trackingNote = UNCONFIRMED_NOTE;
+  return v;
+}
+function noteMark(marks, model, count) {
+  const state = recordChangesState(model);
+  marks[state === null ? 'unknown' : state ? 'on' : 'off'] += count;
+}
+function marksReceipt(marks, model) {
+  const total = marks.on + marks.off + marks.unknown;
+  if (!total) return { recordChanges: recordChangesState(model) };
+  if (marks.on === total) return { recordChanges: true };
+  if (marks.off === total) return { recordChanges: false };
+  if (marks.unknown === total) return { recordChanges: null, trackingNote: UNCONFIRMED_NOTE };
+  return { recordChanges: null, trackingNote: marks.on + ' of the ' + total + ' replacements were written as tracked changes, '
+    + marks.off + ' were written without a mark, and for ' + marks.unknown + ' it could not be confirmed. Say this; do not describe all of them the same way.' };
 }
 
 // Impress 的不少 UNO 写入（备注、字符格式等）不置 modified、也不发修改事件：宿主收不到「有改动」，

@@ -34,7 +34,6 @@ export default {
   requestFailedWithStatus: '请求失败 ({status})',
   tooManyRequests: '操作太频繁，请稍候再试',
   smsVerificationRequired: '本次操作需要短信验证',
-  freeQuotaExceeded: '免费额度已满',
   serviceErrorRetryLater: '服务异常，请稍后重试',
   loginExpired: '登录已过期，请重新登录',
   uploadFailed: '上传失败',

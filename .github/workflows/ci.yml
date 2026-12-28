@@ -228,7 +228,8 @@ jobs:
     # This is the guard for engine slimming; it runs in a non-UTC zone so the date quirk stays visible.
     name: LOWA revision round-trip (real engine)
     needs: paths
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true') }}
+    # Saved-text contract runs on every PR; longer suites retain their area filter.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # The test steps alone take 17-24 min on ubuntu-latest (2026-12-16: master 0aad97cc 17 min, slow runners cut off at 25),
     # plus up to 15 for a cold engine fetch (dev-board#2128). A hung engine boot fails on its own limit in _boot.mjs.
@@ -274,83 +275,114 @@ jobs:
             frontend/dist/zetaoffice/lowa
             frontend/dist/zetaoffice/cjk*
           key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+      - name: Saved text after scoped AI edits (every PR)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/saved-text-preservation.mjs
       - name: Revision round trip on the real engine
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         env:
           TZ: Asia/Shanghai
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revision-roundtrip
       - name: Workbook image insert on the real engine
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-sheet-image
       - name: New-document templates (A4/Letter, 16:9) on the real engine
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-new-document-templates
       - name: Default text size and page breaks survive the first save on the real engine
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-default-font-size
       - name: Word editing restrictions survive saving on the real engine (dev-board#2430)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-document-protection
       - name: PPT slide move keeps native chrome hidden on the real engine
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-move-hidden-chrome
       - name: PPT slide moves land after new slides and an idle with hidden chrome on the real engine (dev-board#2301)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-move-after-insert
       - name: Word and a cold-opened PPT take the host theme from boot, no grey frame, on the real engine (dev-board#2363)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-boot-theme
       - name: New slide, new sheet and page break are each one Undo step on the real engine
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-insert-undo
       - name: Edits in a heavily tracked document post one modified each, with no per-redline listener storm, in all three views
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-edit-signals
       - name: Backspace and Delete before a hidden deleted paragraph mark in Final view delete one character (dev-board#2209)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-joined-delete
       - name: Undo and redo in Final view bring back the exact document; a docx saved there shows its revisions in Word (dev-board#2237)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-undo
       - name: An edit in Final view writes exactly the text shown, keeps every hidden deletion and is one Undo step (review of PR #2320)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-text-safety
       - name: Accept/Reject at the cursor never resolves a change away from the caret; with none under it, it only selects the next one (dev-board#2253)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-resolve-at-cursor-target
       - name: AI document reads show tables in place as small markers (dev-board#2255)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-doc-read-tables
       - name: AI-added slides use the layout's real title and body placeholders, kept after save as .pptx
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-ai-slide-body
       - name: File-tree PDF via the built-in engine prints the final version
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-pdf-final-view
       - name: Word review balloons, anchors and final-text paragraph reads on the real engine
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-word-review
       - name: Inline paragraph reads after an AI final-text read on the real engine
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-agent-read-inline
       - name: Format Painter in Word and Excel on the real engine (saved-file checks)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-format-painter
       - name: Backspace/Delete next to a comment keep the comment and its range (saved-file checks)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-anchor-keys
       - name: Comment range shading follows Final view and is not re-read on every key (dev-board#2199)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-shading
       - name: AI anchor bookmarks stay out of saved files and still work in the session (saved-file checks)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-anchor-not-saved
       - name: Chinese metric fonts load, stay out of the font list and never reach the saved file (dev-board#2231)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-cjk-metric-fonts
       - name: Opening Word/Excel/PPT at a quote never marks the file modified; later edits still do (dev-board#2506)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-locator-no-write
+      - name: Excel cell text reaches the saved file, also when the cell is never left (dev-board#2657, #2825)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-calc-save-after-cell-edit
 
   frontend:
     name: Frontend (build:h5)

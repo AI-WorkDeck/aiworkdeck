@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "التقاط نص من لقطة الشاشة (OCR) مدعوم على الويب فقط",
   "loadStagingFailed": "فشل تحميل ملفات منطقة التجهيز",
   "addedToStaging": "تمت الإضافة إلى منطقة التجهيز",
-  "stagingFullTitle": "منطقة التجهيز ممتلئة",
-  "learnMore": "اعرف المزيد",
-  "okKnown": "فهمت",
   "addToStagingFailed": "فشلت الإضافة إلى منطقة التجهيز",
   "movedToRootFallback": "المجلد الأصلي لم يعد موجودًا؛ تم النقل إلى الدليل الجذر",
   "removeFromStagingFailed": "فشل الإزالة من منطقة التجهيز",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "استخدام التعرّف السحابي",
   "ocrAlreadySearchable": "«{name}» يحتوي بالفعل على طبقة نصية وهو قابل للبحث؛ لم يتم إنشاء ملف جديد",
   "ocrStopped": "تم الإيقاف؛ لم تتم معالجة {count} ملف",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "إجراءات علامة التبويب",
     "close": "إغلاق",

@@ -55,8 +55,8 @@ class ProjectFileControllerIdsTest {
 
     @BeforeEach
     void setup() {
-        service = spy(new ProjectFileService(repository, null, null, null, null, null, null, null));
-        var controller = new ProjectFileController(service, members, access, tags, null, null, null);
+        service = spy(new ProjectFileService(repository, null, null, null, null, null, null));
+        var controller = new ProjectFileController(service, members, access, tags, null, null);
         mvc = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalExceptionHandler()).build();
         auth = mockStatic(AuthController.class);
         auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(7L);

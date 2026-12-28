@@ -62,14 +62,12 @@ async function exercise(source) {
   } finally { dom.window.close() }
 }
 
-test('real uni runtime reproduces the shared 3.5 slot failure before patching', async t => {
+test('real uni runtime reproduces the shared 3.5 slot failure before patching', async () => {
   const shared = runtimeRequire('@vue/shared')
   const probe = { _: 2 }
   shared.def(probe, '_', 2)
-  if (Object.getOwnPropertyDescriptor(probe, '_').writable) {
-    t.skip('Installed shared uses the old def contract; clean lockfile install is required for the failure baseline')
-    return
-  }
+  assert.equal(Object.getOwnPropertyDescriptor(probe, '_').writable, false,
+    'shared must use the pinned 3.5 def contract; run npm ci')
   const result = await exercise(originals['vue.runtime.cjs.js'])
   assert.ok(result.errors.some(message => /read only property '_'/.test(message)), JSON.stringify(result))
 })

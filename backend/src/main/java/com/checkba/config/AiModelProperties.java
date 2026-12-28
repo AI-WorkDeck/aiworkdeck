@@ -34,8 +34,18 @@ public class AiModelProperties {
         OLLAMA,
         OPENROUTER,
         AWD_CLOUD,
+        /**
+         * The user's own AI account (dev-board#2863). Decided by {@code ai.own.active}
+         * ({@link com.checkba.service.ai.own.OwnAiSelection}); never stored as {@code ai.activeProvider}.
+         */
+        OWN_ACCOUNT,
         /** 本地开发模拟模型，只由 ai.mock.enabled 打开（见 MockAiGuard），不能在设置页或 yml 里选中 */
-        MOCK
+        MOCK;
+
+        /** May this be stored as {@code ai.activeProvider}. */
+        public boolean storable() {
+            return this != MOCK && this != OWN_ACCOUNT;
+        }
     }
 
     /**

@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "La capture d’écran OCR n’est prise en charge que sur le web",
   "loadStagingFailed": "Échec du chargement des fichiers de la zone de transit",
   "addedToStaging": "Ajouté à la zone de transit",
-  "stagingFullTitle": "Zone de transit pleine",
-  "learnMore": "En savoir plus",
-  "okKnown": "Compris",
   "addToStagingFailed": "Échec de l'ajout à la zone de transit",
   "movedToRootFallback": "Le dossier d'origine n'existe plus ; déplacé vers le répertoire racine",
   "removeFromStagingFailed": "Échec du retrait de la zone de transit",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Utiliser la reconnaissance dans le cloud",
   "ocrAlreadySearchable": "« {name} » contient déjà une couche de texte et est interrogeable ; aucun nouveau fichier n'a été créé",
   "ocrStopped": "Arrêté ; {count} fichier(s) non traité(s)",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Actions de l'onglet",
     "close": "Fermer",

@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "已匯入文件內容",
   "evCannotGetDocContent": "無法獲取文件內容",
   "evGenerateFailed": "生成失敗",
-  "cpUnlockHint": "另有 {count} 條歷史記錄，解鎖無限版後可檢視",
   "cpLoading": "載入中...",
   "cpEmpty": "暫無記錄",
   "cpEmptyHint": "複製文字、圖片或檔案後會出現在這裡",

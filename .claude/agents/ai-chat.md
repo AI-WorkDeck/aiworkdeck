@@ -16,6 +16,13 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - 没有可用模型时（目录为空且不在加载中）输入框上方一行 `.models-unavailable`，带登录/重试。
 - 地雷：新 .vue 里不能写裸 `<button>`（uni-h5 会换成 uni-button），用 `<component :is="'button'">`；改 chat 语言包要重建 calendar 插件包（`node scripts/build-business-plugins.mjs calendar`，business-bundle-freshness 测试守着）。
 
+## 一个案件里的事留在那个案件（dev-board#2816，2026-12-26）
+- **个人记忆的入口**：`save_memory(scope=user|global)` 与 `memory_write` 写个人空间前问 `memory/MatterNames`：有本案名称、当事人（全称或字号）或法院案号，就改存本案并在回执里告诉模型「只在本案有效」；`memory_edit` 新加进来的名称直接拒绝，正文里本来就有的不算（以前学到的不动）；随手对话、独立文件不是案件，不查。名称取自项目名、档案的客户与对方、核心信息卡、解析过的企业、读过的文件里的公司全称；没写在项目名或档案里的人名、没有出处的简称认不出；常用词当字号的（诚信、联合…）不单凭两个字认。给 `MATTER_WORDS` / 英文表加词前看 `namesAreTakenApartSensibly`：漏了会漏名称，多了会把普通习惯留在本案。用户自己在记忆页写的不查。
+- **核心信息卡（`project_memory`）与来源对账（`memory/CoreCard`）**：卡上的行是存项目记忆时抄的。`getProjectMemory` 只给还有来源的行（按名称加内容逐条对，只滤返回的那份，**读的时候不改库**：正在保存的另一条可能已上卡、自己还没提交）；在记忆页或同步里删、改一条，`takeOutOfCoreCard` 从库里拿掉；`CoreCardCleanup` 升级后启动时跑一次，用删除留下的记录清旧的。**同一名称存过几次**：页面上只有最后一份，早先几条 `MemoryEntry` 还在库里、还进上下文；页面删了，`deleteEarlierVersions` 把它们一起删。空间里还有同名、未删的页面（不论背后是项目、对话还是文件记忆）时不删任何一条：同一空间的同名页面之间会互相标删，对话或文件记忆的页面被标删不等于用户删了项目记忆（审查 F1，`aProjectMemoryHiddenByAConversationMemoryOfTheSameNameSurvivesTheCleanup`）。`ProjectMemoryExtractor` 读卡用 `getStoredProjectMemory`（整行），不能用滤过的 `getProjectMemory` 再存回去（F3）。已知限制：只核对当前案件的名称，在 B 案件里保存的个人习惯若写了 A 案件的客户名，仍存为个人记忆并在所有案件中使用。
+- **地雷**：`MemoryDocumentService.write` 在加锁读之前不许把那份 `MemoryDocument` 装进会话（没有 `@Version`，加锁后读到的仍是旧版本号，两处同时保存会互相盖掉），所以旧值用 `findCardSource` 只取列。
+- **没有来源的老行**：0.38.2 及以前由对话抽取写的当事人、金额、「日期N」、只有《…》第…条的法规，以及 `update_project_info` 写的几栏，没有来源可对，保留。往卡上新增写入者时，要么同时有来源记忆，要么在 `CoreCard.current` 里说明，否则读的时候会被滤掉。
+- 回归 `MemoryStaysInItsMatterTest`（真 H2）、`HarnessEvolutionServiceTest`。
+
 ## 团队知识库自动检索与团队记忆（A3，2026-12-06，dev-board#1998 / #1996 / #1992）
 - 每轮 `ContextAssemblerService` 扇出 `VaultKnowledgeService.contextBlock(userPrompt)`，写进 volatile 段：本机有知识库时提醒可查 + 引用规则（`[[笔记名]]`、末尾「参考团队知识库：…」）+ 最多 3 段相关摘录。`vault_search`/`vault_read` 由组件 `isAvailable()` 控制下发、编排器每轮补（`ALWAYS_VAULT_TOOLS`），Ask/Plan 可用。细节见 team-vault.md「AI 检索」。交办运行不带这一段（vault 的「AI Memory」就是团队记忆），`ASSIGNMENT_RUN_TOOLS` 里也没有 vault 工具。
 - 团队记忆总表在本机同步时由 `VaultMemoryGateway` 现算（之前 `AI Memory/remember.md` 不存在，读 404，团队记忆从没进过上下文）。`save_memory(scope=team|firm)` 写共享记忆；两份基底 prompt 的写入判据里有「团队规矩 → scope=team」一条。
@@ -39,6 +46,27 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 ## 参数式提问兼容（2026-11-04，dev-board#1708）
 
 `XmlToolCallParser` 支持完整的 `<ask_user><parameter=question>…</parameter>…</ask_user>`，字段仅 question/options/header/multi_select，沿原严格协议块边界及 AskUserQuestion 校验；代码、引用、thinking/final 或普通正文混合输出不据此执行。前端 `legacyAskUserMarkup.mjs` 可将合法独立行包装显示为兼容提问卡，流式与历史共用；非法/截断保留字面文本，不猜执行、不伪造服务端等待状态。混合正文的停机问题与模型把内部分析写入 content 的来源仍需原始回执，不能将显示兼容称为两者均已修复。回归 XmlToolCallParserTest 与 legacy-ask-user-stream.test.mjs。
+
+## 走用户自己的 AI 账户（dev-board#2863，2026-12-26）
+用户在桌面端登记并启用自己的账户后，对话、子任务、标题、记忆、整理等文字模型请求都发往那一家，不扣官方余额。判定只有一个入口：`ChatModelFactory.usesOwnAccount()`（线程在「凭许可走官方」范围内时为 false）。`resolveProvider()` 仍返回原来存着的通道，**不能**用它判断是不是自己的账户。用户开始的长任务从头到尾用开始时的账户，中途切换不影响；那一家被移除、换了密钥或地址后，`AccountBoundChatModel`（`OwnAiRouting.streaming` 唯一出口包的一层）让旧模型对象不再发任何新请求。自动补全不同：任何账户变化都静默结束这一次。
+- **绝不悄悄换**：自己的账户出错（没钱、限流、断线、空回复）时不自动重试、不换模型、不改走官方，直接报 `Stream Error: AI_OWN_ACCOUNT:<账户>:<原因>: <可读句>`，由用户选。唯一保留的重发是「内容太长 → 压缩一次 → 同一账户」。新增任何重试或备选路径，先判 `LlmErrorClassifier.findOwnAi(err) != null || usesOwnAccount()`。
+- **模型名**：旧会话、插件、设置里存的官方型号由 `OwnAiRouting.modelFor` 落到该账户的主模型；后台小请求一律走 `getAuxChatModel` / `helperModelId` / `namedHelperModelId`，落到该账户的小模型。新增后台请求照这三个入口接，不要自己拿 `AllowedModels` 判「可不可用」再回退官方。
+- 智能模式不经 `SmartModelRouter`（它只认识官方型号），不发 `model_routed`。
+- 本机模型服务（custom 指向本机地址）按不支持工具处理：`ownAccountAskOnly()` 为 true，编排器和手机交办都落到 ASK，请求不带工具。
+- 正文里写成文字的工具调用（Qwen / DSML 写法）照样收走、同一条回复里没执行的照样告诉模型：`OpenAiFormatChatModel` 委托 `OpenRouterStreamingChatModel`，过滤在后者，不要另写一份。
+- 仍走官方并照常计费：语音、联网搜索、扫描识别、转写、手机云端助理、客户问答助手。
+- **先问用户再用官方 AI 生成图片**（`pptx_generate`、`image_generate_asset`；账户本身不能生图时）：编排器出 `confirmKind: official_image` 的卡，`PendingCall.ownAccount` 记下替哪个账户出的，点按钮时账户变了就作废。它与价格卡的 `PendingCall.payer`（谁付钱）是两个字段，各认各的，不能合并：图片卡看 `ownAccount`，价格卡看 `payer`。
+  - 出卡前用 `OfficialImageConfirmation.normalize*Args` 整理一次参数（别名、本轮默认目录、根目录写 `0`），卡上显示、签发许可、重放执行都用这一份，不再碰原始参数。目录不可用时直接报错，不出卡。同一 `requestKey` 已有任务时不重复问。
+  - 点「用官方一次」才签发一次性许可。点停止、上一轮结束后再发新消息、换账户，都会作废没用掉的许可。等用户回答的卡也登记在 `OfficialImagePermits`（只在内存）：停止（`AgentOrchestrator.setCancelled` → `stopConversation`，没有活动轮次也要调）、切换账户、这一家换密钥或移除、应用重启都会让旧卡作废，要重新问；**发新消息只作废许可，不删卡登记**，因为点按钮本身就是一条新消息。取卡登记和签发许可在同一把锁里（`approveCard`）。上一轮还在跑时发的消息（插话或排队，`RunGuard.drained`）不作废，切换对话也不作废。
+  - 没人能点按钮的场合（交办、子任务、ASK）不出卡，照实说这一步没做。
+  - 凭许可走官方时，余额检查必须写在 `OfficialImagePermits.runAuthorizedOfficial` 里面，在外面调等于没查。
+  - 官方做图在余额检查**之前**先调 `ChatModelFactory.requireImageConsent`（同样写在官方作用域里）：`ensurePaidAccess` 见到有留在内地的文本模型就放行，并开始查余额、记试用、取密钥，而做图没有内地模型可换。平台上不留记录。
+  - **先问同意，再取许可**：点「用官方 AI 这一次」后，`/api/agent/chat` 先调 `AgentOrchestrator.requireOfficialImageConsent`（只看不取），缺同意就把卡和待执行的调用留住（`holdCardForConsent`）并抛 `cross_border_consent_required`，桌面与加载项出现成的同意卡；同意后前端原样重发同一句回答，才取卡、签发许可、执行一次。`handleUserMessage` 里有同样的兜底。直连生成 PPT 与补缺页同理：`holds` → 问同意 → `consume`，请求带 `consentPrompt: false`，由 `ChatInterface` 自己的对话框问。期限从第一次点起算，**不因等同意而顺延**；过期（`takeExpiredCard`）直接说没有生成、没有扣费，不再问模型；拒绝则不发送、不扣费。同一许可不会用两次。回归 `OfficialImageConsentJoinTest`、`frontend/tests/account/image-consent-and-account-switch.test.mjs`。
+  - 工具在后台被这道闸拦下时发 `account_action_required`（`reason` 原样带出），桌面端由 `useAgentStream` 弹同意框。端到端回归 `OfficialImageConsentFlowsTest`。
+- **交办卡上的模型名**：`knownModelName` 对自己的账户取那一家名单里的名字，没有就写「账户名 · 编号」，说不准时返回 null；只读本机，不联网。
+- 自己账户的密钥交给 pptx-service 时带 `no_redirects`，那边不跟随重定向；官方通道与 OpenRouter 自填密钥不带这个字段。
+- 验证：`AgentOrchestratorOwnAccountTest`（真工厂 + 两台假服务器，断言官方收到 0 次）、`AgentOrchestratorOfficialImageTest`、`OfficialImageFlowsTest`、`SubAgentServiceTest`、pptx-service 的 `test_own_account_no_redirects.py`。辅助类 `own/OwnAiRoutingFixture`。
+- 已知口径：请求进行中切换账户时，页脚用量按完成时的账户归属，可能归错；服务器实际扣费不受影响。
 
 ## 国内百炼与国际 OpenRouter（2026-10-29，dev-board#1625）
 
@@ -221,7 +249,7 @@ AI 自动合并续步也用同一操作的 `/merge`、`/merge-file` 与独立 `s
 对齐 Google `Harness²`（Invariant vs. Domain 双层架构 + Propose–Probe–Compose 自愈 + 对比式自进化）、`VeriHarness`（声明式证据挑战网关）与 `EnvHarness`（Setup/Rule/Link 环境扰动评测）：
 - **双层诊断与运行时自愈**（`service/ai/harness/HarnessDiagnosticService`）：工具失败时先判 Invariant 层（锚点漂移/文本未命中 → `ANCHOR_PROBE_RECOVERY` 优先引导只读回读探针；类目隐藏未展开 → `EXPAND_TOOL_CATEGORY` 自动展开下一轮工具类目）与 Domain 层（复杂审查未挂技能 → `MOUNT_DOMAIN_SKILL` 按最长触发词挂载；需用户补充事实 → `CLARIFY_WITH_USER`），向前端发 SSE `harness_adaptation`（过程卡渲染运行时自愈诊断与处方）并注入探针提示。
 - **声明式证据挑战网关**（`SkillDefinition.VerificationPolicy` + `service/ai/harness/VerificationHarness`）：`skill.yml` 可选声明 `verification_policy: slot_evidence_challenger`（内置 `legal-opinion-review` 已启用）；收尾核验子任务产出解析为结构化 `VerificationReport`，发 SSE `verification_report`，前端 `VerificationReportCard.vue` 展示已证实/待核/冲突计数及逐槽证据明细。
-- **对比式自进化、数据库持久化与历史回放**（`service/ai/harness/HarnessEvolutionService` + `model/entity/HarnessEvolutionEntry` (`ai_harness_evolution` 表) + `repository/HarnessEvolutionEntryRepository` + `controller/ai/HarnessEvolutionController`）：从回退重发（`ROLLBACK_CORRECTION`，`ProjectAiMessageService.rollbackWithArchive` 预挂钩 + 下一轮新提示配对）、插话纠偏（`STEER_INTERJECTION`）、自愈成功恢复（`SELF_HEALING_RECOVERY`）三类真实对比信号提取紧凑规则，写入 `MemoryDocumentService` 的 `topics/harness-evo-<id>.md`（带 `description:` frontmatter 自动入 `remember.md` 索引），同时将含 `assistantMessageId` 的完整记录落库 `ai_harness_evolution`（进程重启后仍可按 id 切换作用域/升格/撤销；升格技能限定 `user-evo-*` 命名空间且仅管理员可升格）。前端 `ChatInterface.restoreHarnessEvolutions` + `utils/harnessEvolutionHistory.mjs` 在加载历史时按 `assistantMessageId` 把自进化卡挂回原气泡；`HarnessEvolutionCard.vue` 支持一键切换作用域（项目级 ⇄ 个人全局）、升格为独立 Skill（`POST /api/agent/harness/evolutions/{id}/promote-skill`）或撤销（`DELETE /api/agent/harness/evolutions/{id}`）。
+- **对比式自进化、数据库持久化与历史回放**（`service/ai/harness/HarnessEvolutionService` + `model/entity/HarnessEvolutionEntry` (`ai_harness_evolution` 表) + `repository/HarnessEvolutionEntryRepository` + `controller/ai/HarnessEvolutionController`）：从回退重发（`ROLLBACK_CORRECTION`，`ProjectAiMessageService.rollbackWithArchive` 预挂钩 + 下一轮新提示配对）、插话纠偏（`STEER_INTERJECTION`）、自愈成功恢复（`SELF_HEALING_RECOVERY`）三类真实对比信号提取紧凑规则，写入 `MemoryDocumentService` 的 `topics/harness-evo-<id>.md`（带 `description:` frontmatter 自动入 `remember.md` 索引），同时将含 `assistantMessageId` 的完整记录落库 `ai_harness_evolution`（进程重启后仍可按 id 切换作用域/升格/撤销；升格技能限定 `user-evo-*` 命名空间且仅管理员可升格）。前端 `ChatInterface.restoreHarnessEvolutions` + `utils/harnessEvolutionHistory.mjs` 在加载历史时按 `assistantMessageId` 把自进化卡挂回原气泡；`HarnessEvolutionCard.vue` 支持一键切换作用域（项目级 ⇄ 个人全局）、升格为独立 Skill（`POST /api/agent/harness/evolutions/{id}/promote-skill`）或撤销（`DELETE /api/agent/harness/evolutions/{id}`）。没有 projectId 的旧规则（在案件外学到的）不能改存本案，`switchScope` 直接拒绝、规则留在原处；新旧位置是同一空间时不删旧文件（否则会删掉刚写的那份，审查 F2，`switchingAnOldRuleLearnedOutsideAMatterToTheMatterDoesNotDeleteIt`）。
 - **三维环境扰动回放**（`test/.../eval/EnvPerturbation` + `EvalHarness.run(EvalCase, EnvPerturbation...)`）：支持 `Setup`、`Rule`、`Link` 三类扰动注入，验证编排器在工具隐藏、锚点漂移、跨步恢复下的鲁棒性。
 - `HarnessEvolutionEntry.payloadJson` 必须使用 `@JdbcTypeCode(SqlTypes.LONGVARCHAR)` + `TEXT`，不能加 `@Lob`：PostgreSQL 会将其绑定为 CLOB/OID，DDL 的 `TEXT` 不会覆盖 JDBC 读写类型（dev-board#1522）。`HarnessEvolutionJdbcMappingTest` 验证 PostgreSQL/H2 双方言实际映射及 `setString/getString`，持久化测试另覆盖超过 64K 的 Unicode JSON 落盘回读。
 - **自进化只在桌面端运行（dev-board#2667）**：技能目录整个实例共用、技能没有归属人，学到的内容又是当事人的原话。是不是桌面端只问 `DesktopMode.isDesktop`（desktop profile 加有效的 `security.local-mode`，缺失或矛盾都算服务器）。服务器上不学、不升格，`SkillRegistry` 也不加载学来的技能并记日志：认 `skill.yml` 的 `learned: true`，旧文件认 prompt 里的生成标题加一句固定行文或作者，或「生成的 id 格式 + 作者」；单凭名字、目录、作者或标题不算。隐藏的目录不许被导入覆盖（`isTakenOnDisk`）。要在服务器上恢复，必须先给技能加归属人。回归 `LearnedSkillsStayWithOnePersonTest`。
@@ -1107,6 +1135,7 @@ FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，�
   `plugin-dev`（restrict）的白名单把六个都列上，命中时一个不少；`contract-review` 白名单里的
   `doc_replace_nth_match` / `doc_delete_match` 已摘掉（列着也放不回来）。
 - `service/ai/XmlToolCallParser.java` — XML <tool_code> 协议兜底（位置参数按签名映射为命名参数，PR#193）。
+- `service/ai/QwenToolCalls.java` — Qwen 工具模板写进正文（`<function=名>` / `<名><parameter=键>值</parameter></function>`）的统一处置（dev-board#2867）。解析器一直认得并照常执行，但原文会显示并落库；现在 `OpenRouterStreamingChatModel` 在流式出口先过 DSML 再过它，改写成 `<tool_code>名({json})</tool_code>`。整段与流式共用一个扫描器，跨分片记住「在代码里」「在 `<tool_code>` 里」，那里面的一字不改，结果与切分无关；代码边界必须与解析器的 `CODE_SPAN` 一致。同一条消息已有原生调用时，正文里的调用**一律不执行**：工具名和参数都相同的才当回声拿掉（两边都是字符串就逐字相等；只有一边是字符串时才解析后比较；读不懂就当不是同一步），其余由编排器原生分支 `textCallsBesideNative` 逐条告诉模型没做、请重发。DSML 走同一规则（`DsmlToolCalls.besideNative`），工具不存在（`unknownToolMessage`）和写到一半（`TEXT_CALL_CUT_OFF`，不从半截参数猜）各有说明；代码示例里的不算。没写完的块：全文保留给「没执行」守卫，流式不显示；报告时先补一张过程卡。`<tool_output status="CANCELLED">` 在前端按 `error` 收尾，不能留在 `loading`：结果按先进先出归属，会落到这张卡上。回归：`QwenToolCallsTest`、`DsmlToolCallsTest`、`OpenRouterStreamingChatModelTest`、`AgentOrchestratorNativeBatchWriteAfterReadTest`、`frontend/tests/chat/cancelled-tool-card.test.mjs`。
 - tools/：FileTools(14，含 create_folder/rename_project_file/move_project_file/move_file/**move_files_batch** 五个 DB 感知文件树原语 + **move_to_trash**（dev-board#1044：项目内路径或 fileId 的 JSON 数组、≤50 项，走 `ProjectFileService.delete` 软删进项目回收站，与资源管理器「删除」同一条路、不碰磁盘、可还原；核心集常驻；永久删除仍不给 AI，`delete_file` 的拒绝文案指路到它；护栏 `FileToolsMoveToTrashTest`）——直通 ProjectFileService，与前端右键菜单同路径；move_file 2026-08 由停用复活为路径版移动：按路径经 dbPathIndex 解析 project_file 记录、缺失目标文件夹自动补建，真机实证 txt 类文件拿不到 fileId 时模型会绕道 read_file+write_file 整篇重写；**move_files_batch(movesJson) 是它的批量形态**（≤50 条，dev-board#466，见下文「步数预算与批量原语」）；list_files/search_project_files 对 DB 已登记条目附带 fileId/folderId，未登记提示先 scan_files；含 extract_file_text——Tika/PDFBox 全文抽取，Word/Excel/PDF 均可读，**图片与无文字层的扫描件自动走云端 OCR**（见下文「读取类工具的 OCR 路由」）；write_docx 支持可选 parentFolderId 落指定文件夹)、LegalTools(5)、WebTools(2)、PythonTools(1)、TodoTools(1)、TaskTools(3，dev-board #53：task_create/task_list，#895 加 task_update 并给 task_create 扩 type/notes/priority/fileIds(逗号分隔)/assigneeId/remindBefore，task_list 行带 id/类型中文名/负责人/多文件名供 task_update 取 taskId，**默认**跨用户可访问的全部项目查询（可选 `project` 按用户原话称呼收窄；task_create 必填 `project`，二者都经 `ProjectTaskService.resolveProjects` 解析：全名唯一相等且无他项目包含才直用，否则歧义报错让模型 ask_user；SCRATCH 项目不参与；**服务端核对用户原话**：`ToolContext.userMessage`（编排器 `RunGuard.userMessage` → `dispatchTool` 注入，原生与 XML 路径共用，绝不进规格）+ `ProjectTaskService.mentionedProjects`（剔泛称后取最长公共子串，CJK≥2/拉丁≥4，取最大长度的项目为候选），候选>1 且消息里没有所选项目全名 → 拒绝并要求 ask_user，因为模型会把先前工具输出里的全名抄来替用户挑）（`ProjectTaskService.listForUser`，与 GET /api/calendar 共用，行带项目名）；task_update 归属校验=事项 projectId 必须等于注入的当前项目。项目级「任务/日程」的 AI 接线，落 `ProjectTaskService`。与 TodoTools 的边界是术语表那条——task_* 管跨对话持续存在、日历页可见的截止日/开庭日里程碑，todo_write 管 AI 本轮工作步骤条，本轮结束即失效，别混。task_create 走新增的 `ProjectTaskService.createAiTask`（source 恒 "ai"，与用户手建的 "user" 区分；内部委托同一份校验逻辑，未新增校验分支），projectId/userId 走 `SERVER_CONTEXT_PARAMS` 强制注入，fileId 越权校验复用 `validateFileInProject`。task_list 空结果返回明确中文文案而非空串——空白工具输出会炸 `ToolExecutionResultMessage.ensureNotBlank`，掀翻整轮对话，见下文「已知地雷」)、SubAgentTools(1，**@Lazy 防启动死环** PR#98)、EvidenceTools(2：retrieve_evidence 检索 + evidence_verify 勾稽核查，后者委托 `service/evidence/EvidenceVerifyService`，见 ai-doc-bridge「勾稽核查」)、MemoryTools(14 个登记，**下发 9 个**（dev-board#1065 起）。**一个心智模型写进两边描述**：`save_memory` / `query_memory` =「记一条 / 找一条」（默认入口），`memory_list/read/search/write/edit/delete` =「管理记忆文件本身」（整理、批量、按文件编辑，含团队/律所共享记忆），每个描述都点名另一组并说何时改用；`query_memory` 原先那句「这是检索项目记忆的唯一工具」是错的（memory_search 同时下发、检索的是同一份 Markdown 记忆）已删；`get_user_profile` / `get_project_context` / `get_conversation_summary` 标 `offerToModel = false`（与每轮注入重复，登记保留给老会话回放与 XML 兜底），`ToolChoiceSurfaceTest.memoryToolsShareOneMentalModel` 守着。以下是更早的合并：query_memory / search_knowledge_base / deep_search 三个签名雷同、描述不给判据的检索工具已合并成 `query_memory(query, type, scope, sourceFileId, depth, limit)`，depth = quick(关键词，默认，等于旧 query_memory) / hybrid(RRF 融合，旧 search_knowledge_base) / deep(Agentic 多轮召回，旧 deep_search，**会额外起一次辅助模型做查询扩展**)；旧两名保留为 `@ToolMeta(offerToModel = false)` 的兼容入口，只裁 spec 不裁 execute，返回末尾附一句指路。**depth 填错一律回落 quick，绝不让整次调用失败**。dev-board#807，审计 A13)、DocumentEditTools(32)、CheckpointTools(1)、PptxTools(13 个登记，**下发 10 个**——PPTX 的权威编辑面是 `slide_*`，pptx_open_file / pptx_apply_format / pptx_edit_page 三个已标 `offerToModel = false`（dev-board#808，审计 B-09）：它们改的是**磁盘字节**然后强制编辑器 reload，会把编辑器里尚未保存的修改静默丢掉，且索引 0 起而 slide_* 1 起，两套并存时模型混用必然错页、错页既不报错也不会被任何返回值戳穿。留下的是不可替代的那批：生成(pptx_generate/pptx_generate_outline/pptx_refine_outline)、导出(pptx_export_editable)、清单(pptx_list_files/pptx_search_files/list_project_folders)、只读检查(pptx_inspect_format，走 pptx-service 自有端点 /api/pptx/*，不必在编辑器里打开)、服务探活与页面清单)、PdfTools(7，PDFBox 层：pdf_list_files/pdf_inspect/pdf_highlight/pdf_annotate/pdf_redact/pdf_replace_text/pdf_to_word，实现在 PdfEditService；定位类限文本型未加密 PDF、靠引用原文，fileId 从 `doc_list_project_files`（现在一次列全类型，含 PDF）或 pdf_list_files 拿；**「doc_list_project_files 不列 PDF、search_project_files 不带 ID」是已经不成立的旧说法**（dev-board#807，审计 B-11 + 复核补漏）。pdf_to_word 三路由：文本型走 pptx-service /api/pdf/to-docx 版式级(pdf2docx)，**失败不再自动回退**结构级（dev-board#1016，见下文「等待组件、编辑器启动中与同轮幂等」）；扫描件走 /api/pdf/ocr-markdown 本地 MinerU OCR，不用第三方云 OCR)。PptxEditTools 已删（7 个工具全走编辑器桥 ppt_* 命令，前端明确拒绝，死路径；pptx_smart_modify/pptx_get_page_screenshot 同因服务端点不存在下线）。**PptxTools / PdfTools / TextFileEditTools / Litigation* 里共 12 个工具已用 `@ToolMeta(requiresHost = LOWA)` 声明桌面前端依赖**（dev-board#799，见上文①b）——「Office 会话看得到 pptx_generate 并被它的『等待用户操作…』卡住整轮」这条地雷**已修**。
 
 **文件与读取工具面（dev-board#1065 批次一，审计 T-01~T-07 / T-25 / T-27）**
@@ -1442,6 +1471,8 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
 **context_progress**：附件准备登记进度，`{stage:"preparing",completed,total,name,done}`。登记完成不代表正文已读，终态由既有error/cancelled/bubble_end处理（dev-board#1634）。
 
 **save_wait**：摘要兜底在等「包含 AI 最后一笔的保存」时的非终态通知，`{"waiting":true}` 开始、`{"waiting":false}` 结束（已有覆盖保存时不发）。前端据此在聊天区显示「正在确认文档已保存…」（`chat.saveWaiting`），bubble_end/error/cancelled 时也清掉（dev-board#2407）。
+
+**收费工具的价格卡**（dev-board#2827）：`AgentOrchestrator.priceGate` 与破坏性确认共用同一条暂停链（编排器里统一经 `keepPendingCall` 登记，先登记再把卡发给用户 → `ask_user_question` → 下一轮 `replayPendingCall`）。主回合第一次用到 `PaidServicePrices.TOOL_SERVICES` 里的工具时，在分发之前停下出卡（`PriceCard`）；点「继续」记下并原样执行，点「先不用」不调用，「重试」重新取价。卡带着出价时的付款账户（`PendingCall.payer`），账户或站点变了这张卡作废：不调用，按现在的账户另出一张；分发包在 `PaidCallScope` 里，网关发出前再核对一次（见 licensing-billing.md）。子 Agent 出不了卡：`SubAgentService` 拒绝并让主 Agent 去调。交办运行没人在场，不出卡。**新增按次收费的工具必须加进 `TOOL_SERVICES`**，否则会先花钱。
 
 **account_action_required**：付费工具或异步 PPT 任务需要登录/充值的非终态通知，JSON 包含 `code`、`message` 与 `reason`，并带 `kind` 或 `gatewayKind`。前端打开相应弹框，不据此结束聊天流；模型自身的账户失败仍走终态 `error`。
 
@@ -2171,8 +2202,8 @@ cd backend && JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn -q test -Dtest='Refe
 - **运行期双层归因与静默自愈（`service/ai/harness/HarnessDiagnosticService`）**：区分 `INVARIANT`（`EXPAND_TOOL_CATEGORY` 动态展开工具类目、`ANCHOR_PROBE_RECOVERY` 强制回读探针）与 `DOMAIN`（`MOUNT_DOMAIN_SKILL` 动态挂载领域技能、`CLARIFY_WITH_USER` 事实缺失澄清）。自愈处方在后台注入编排循环，**不在 `ProcessCard.vue` 内联渲染底层归因诊断块**，避免向用户暴露内部工具名与工程术语。
 - **零打扰自动判断自进化（`service/ai/harness/HarnessEvolutionService`）**：
   1. **过滤底层运行期噪音**：`EXPAND_TOOL_CATEGORY` 与 `ANCHOR_PROBE_RECOVERY` 属于单轮内部工具调度机制，`isEvolvableSelfHealing` 一律跳过，绝不写入 `topics/harness-evo-*.md` 污染用户记忆。
-  2. **自动判定作用域（`inferOptimalScope`）与自动升格技能（`shouldAutoPromoteToSkill`）**：绑定本案具体材料（`《…》`、`这份`、`本案`、`补充协议`等）的规则自动写入 `project` 记忆；跨项目通用规范或显式「…专项规范」自动写入 `user` 全局记忆，并在属于 `DOMAIN` 领域规范时自动升格注册为 `user-evo-*` Skill（无需人工点击）。
-     **地雷（2026-11-12 office-tier1 O12）**：自动升格只认用户自己的话（回退重发、插话纠偏）。`SELF_HEALING_RECOVERY`
+  2. **学到的只留在当前案件（dev-board#2816，2026-12-26，取代原来的自动判定范围与自动升格）**：三类信号一律写 `project` 记忆，不看内容猜「是不是通用」，不自动写 `user`、不自动注册 `user-evo-*` 技能；没有项目、或在隐藏工作区（随手对话、独立文件、助理）里不学；本案写不进去就不学，**不回落到个人记忆**。用到所有案件、变成技能只走用户自己选的接口（`/scope`、`/promote-skill`）。以前学到的不动。
+     **地雷（2026-11-12 office-tier1 O12）**：`SELF_HEALING_RECOVERY`
      的规则是 Harness 固定处方模板（「停止盲目重试，调用 ask_user」「已挂载技能 X」），只留记忆记录、不自动注册技能；
      挂载 `user-evo-*` 技能本身的 `MOUNT_DOMAIN_SKILL` 不算可沉淀信号。此前一句带「」的 PPT 指令链式生出 15 个只会互相指路的
      同名技能，下次提到触发词就注入「先问用户」。测试：`HarnessEvolutionServiceTest` 末两例。
@@ -2248,6 +2279,8 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 - **矩阵的百炼路由（2026-11-11）**：`model-matrix.mjs --route bailian` 不改后端——实例仍是 BYOK OpenRouter 档、模型 id 仍是白名单 OpenRouter id，只用 `-Dai.model.open-router.base-url` 指向脚本内的本机转发口，由它换成百炼 id（`deepseek-v4.1-flash-1017` / `qwen3.7-flash` …）、按官网网关 `validateChat` 收敛请求体并带 `DASHSCOPE_API_KEY` 发往 `BAILIAN_BASE_URL`。直接把百炼 id 传给后端不行：白名单外的 id 会被 `resolveTarget` 回落成默认模型。
 - 「记住」硬保险（AgentOrchestrator.rememberNudgeIfNeeded）：用户消息含明确记住请求（记住/记一下/帮我记/请记下/note that/keep in mind/祈使句 remember），模型要无工具收尾而本轮未成功调 save_memory/memory_write/update_project_info 时，注入一次 `[系统提醒]` 让它先保存；每轮仅一次，ASK 模式不触发。原生与 XML 共用「4. Default」前的收尾点。回放用例在 cases-memory.json 的 remember-*；新增含「记住」措辞的用例要多留一轮脚本。
 - **「继续」续写的接缝去重（X39；QA N11，2026-12-08）**：模型有时把断开的那一行另起编号整行重写（「4. **加入买方单方」→「4. **加入买方单方解除权…」），加提示词实测无改善（列表断点 2/4 → 2/4）。改为确定性去重：续写首行去掉编号/列表符/markdown 标记/空白后若以断开行全文开头（键长 ≥4），去掉重复那一截，其余一律原样（以标签开头的续写不动）。两处同一规则：前端 `utils/continueSeam.js`（useAgentStream 的 `appendAnswerText` 在续写开头攒字直到能判定，`flushSeam` 在别的标签/收尾时定案）与后端 `ContinuationSeam`（`joinContinuation` 落库）；共用用例 `backend/src/test/resources/continue-seam-cases.json`（`ContinuationSeamTest` 与 `tests/continue-seam/*.test.mjs` 都读）。改规则两边一起改。模型侧 `scripts/eval/continue-eval.mjs` 按去重后判分，夜跑 cn 一路跑。
+
+  - **续写前言（dev-board#2929）**：首行是短的「好的，我接着上一段被截断的内容继续撰写：」或「以下是接续上一条回答被截断处的内容：」等明确接续前言时，再尝试下一行的同一精确接缝匹配；只有匹配成功才一起删除前言与重复内容。流式前言最多等待 80 字符，正文不匹配、前言未完、工具标签及四行窗口外的重启一律保留。前后端共享真实夜跑 52179457493 的六类样本，阈值与评分器不变。
 
 ## 交办（standing instructions，dev-board#2509，2026-12-18）
 
@@ -2395,3 +2428,18 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 用 `service/FirstCreate.run(transactions, work)` 把整段放进新事务重跑，第二遍就能查到。已在外层事务里时它加入外层、不重跑（只有外层能重来）；
 不要改成 `REQUIRES_NEW` 绕开：外层占着一条连接再要一条，连接池会被占满，外层回滚时记录也留了下来。已用：个人与项目记忆空间及索引、标签、系统设置。
 回归：`FirstCreateConcurrencyTest`（6 个线程同时起步）。
+
+## 被跨境同意卡拦下的提问（dev-board#2750）
+
+- 发送前被拦不是发送失败：不弹提示、不回填输入框。那条提问记在 `ChatInterface.vue` 的 `blockedDraft`，点「同意」或「改用内地模型」后原样重发；服务端收下才清输入框与暂存草稿，且只清还是这一条的那份。
+- 用户没点就换对话或离开，字要还给他（`giveBackBlockedWords`、`unsentText`）；`sendQuickPrompt` 发的现成句子不还。
+- 卡片由重发换掉整条气泡来收，`RootBubble` 不许自己先把 `consentRequired` 置假：重发可能没开始。
+- 重发截断后到 `sendMessage` 之间**不能 await**：第一条提问会经过空状态，输入框被换掉，用户刚打的字就没了。
+- 回归：`tests/chat-presentation-ui/cross-border-consent.mjs`（真组件，不在 CI）、`tests/chat/consent-blocked-draft.test.mjs`。
+
+## 某一问的下落（dev-board#2750）
+
+- `utils/askedTurn.js` 从气泡里读「这一问」走到哪了：`gone / running / waiting / finished / failed`；`ChatInterface` 暴露 `lastAsked()`、`turnState(id)`。欢迎页示例（`pages/project-overview/firstTaskRunner.js`）按它判断示例有没有结果，同一段对话里问别的问题不算；示例那一问被回退或换了对话就结束等待。
+- 原样重发可能换新的 `clientRequestId`，要把 `askedAs` 传给 `sendMessage`，否则重发后就认不出是同一问。
+- `menu-state` 在最后一问变了时也会发。
+- 回归：`tests/chat/asked-turn.test.mjs`、`tests/project-home/first-task-runner.test.mjs`。

@@ -26,6 +26,10 @@ final class ContinuationSeam {
     private static final Pattern MARKUP = Pattern.compile("[*_`~\\s<>]");
     private static final Pattern PROCESS = Pattern.compile("(?s)<process\\b.*?(?:</process>|$)");
     private static final Pattern TOOL_OUTPUT = Pattern.compile("(?s)<tool_output\\b.*?(?:</tool_output>|$)");
+    // Same bounded, standalone acknowledgement as continueSeam.js; only dropped with a proven restart.
+    private static final Pattern PREAMBLE = Pattern.compile(
+            "^(?:好的[，,]\\s*我(?:们)?接着(?:上一条回答|上一段)(?:的末尾|被截断的内容)继续(?:撰写)?[。:：]|以下是接续上一条回答被截断处的内容[：:])$");
+    private static final int MAX_PREAMBLE = 80;
 
     /** 去掉标签、行首编号/列表符与 markdown 标记、空白后的正文。 */
     static String seamKey(String line) {
@@ -74,12 +78,21 @@ final class ContinuationSeam {
         String lead = s.replaceFirst("^\\s+", "");
         if (lines.isEmpty() || lead.startsWith("<")) return s;
         String cutKey = seamKey(lines.get(lines.size() - 1));
+        java.util.List<String> leads = new java.util.ArrayList<>();
+        leads.add(lead);
+        int nl = lead.indexOf('\n');
+        if (nl >= 0 && nl <= MAX_PREAMBLE && PREAMBLE.matcher(lead.substring(0, nl).strip()).matches()) {
+            leads.add(lead.substring(nl + 1).replaceFirst("^\\s+", ""));
+        }
         // m = 1：断开行自己被重写（N11）；m > 1：从更早的行起整条重写（N20）
-        for (int m = 1; m <= lines.size(); m++) {
-            java.util.List<String> tail = lines.subList(lines.size() - m, lines.size());
-            if (seamKey(tail.get(0)).length() < MIN_SEAM_KEY || cutKey.isEmpty()) continue;
-            int end = restartEnd(tail, lead);
-            if (end >= 0) return lead.substring(end);
+        for (String candidate : leads) {
+            if (candidate.startsWith("<")) continue;
+            for (int m = 1; m <= lines.size(); m++) {
+                java.util.List<String> tail = lines.subList(lines.size() - m, lines.size());
+                if (seamKey(tail.get(0)).length() < MIN_SEAM_KEY || cutKey.isEmpty()) continue;
+                int end = restartEnd(tail, candidate);
+                if (end >= 0) return candidate.substring(end);
+            }
         }
         return s;
     }

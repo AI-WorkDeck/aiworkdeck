@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Import kertas kerja",
   "draftReport": "Draf laporan usaha wajar",
   "draftHint": "Draf hanya dapat dilihat oleh peguam. Keperluan yang diterbitkan dikunci; salin senarai semak untuk menyemaknya semula.",
-  "aiReviewEnabled": "Dayakan semakan AI (menggunakan kredit AI peguam penerbit, dengan persetujuan pelanggan)",
+  "aiReviewEnabled": "Dayakan semakan AI (dicaj kepada akaun peguam penerbit, dengan persetujuan pelanggan)",
   "searchItems": "Cari item atau keperluan",
   "untitledItem": "Item tanpa tajuk",
   "noMatchingItems": "Tiada item yang sepadan dengan penapis ini.",

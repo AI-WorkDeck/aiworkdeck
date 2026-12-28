@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Percubaan belum bermula · {days} hari / {calls} giliran AI",
-  "trialActive": "Percubaan · {days} hari lagi · {calls} giliran AI lagi",
-  "trialExhaustedCalls": "Giliran AI percubaan telah habis digunakan",
-  "trialExpiredDays": "Percubaan telah tamat",
-  "trialStale": "(luar talian, baki menunggu penyegerakan)",
-  "trialTerms": "Tertakluk kepada perjanjian",
   "standardUserRole": "Pengguna Standard",
   "backToProjectList": "Kembali ke Projek",
   "confirmBtn": "Sahkan",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "Pendaftaran berjaya",
   "registerFailedToast": "Pendaftaran gagal",
   "newOrOpenProjectTitle": "Cipta atau Buka Projek",
-  "newProjectSubtitle": "Projek hanyalah folder pada komputer anda: fail kekal di tempatnya dan sentiasa kelihatan dalam Finder.",
+  "newProjectSubtitle": "Projek hanyalah folder pada komputer anda: fail kekal di tempatnya dan anda sentiasa boleh melihatnya di situ.",
   "openFolderTitle": "Buka Folder…",
   "openFolderDesc": "Buka folder sedia ada pada komputer anda sebagai projek — failnya akan ditambah ke pepohon fail secara automatik",
   "createFolderTitle": "Folder Projek Baharu…",

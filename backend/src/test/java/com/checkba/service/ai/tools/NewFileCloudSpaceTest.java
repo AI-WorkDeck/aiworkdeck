@@ -97,7 +97,6 @@ class NewFileCloudSpaceTest {
     @MockBean com.checkba.service.ai.ProjectRagService rag;
     @MockBean com.checkba.version.WorkSessionService sessions;
     @MockBean com.checkba.service.UserService userService;
-    @MockBean com.checkba.service.quota.StageQuotaService stage;
     @MockBean com.checkba.service.telemetry.TelemetryService telemetry;
     @MockBean com.checkba.service.evidence.EvidenceLinkService evidence;
     @MockBean com.checkba.service.ai.StyleProfileResolver styles;
@@ -117,7 +116,6 @@ class NewFileCloudSpaceTest {
         storage = spy(new LocalFileStorageService(resolver));
         when(storages.getStorageService()).thenReturn(storage);
         when(styles.resolve(any(), any())).thenReturn(com.checkba.util.style.StyleProfiles.houseDefault());
-        when(stage.isStagingFolder(any())).thenReturn(false);
 
         User owner = new User();
         owner.setUsername("space-" + java.util.UUID.randomUUID());
@@ -448,7 +446,7 @@ class NewFileCloudSpaceTest {
         when(members.hasWritePermission(any(), any())).thenReturn(true);
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
                 new com.checkba.controller.ProjectFileController(service, members,
-                        mock(com.checkba.service.ProjectFileAccessService.class), null, null, null, null))
+                        mock(com.checkba.service.ProjectFileAccessService.class), null, null, null))
                 .setControllerAdvice(new com.checkba.config.GlobalExceptionHandler()).build();
         try (var auth = mockStatic(com.checkba.controller.AuthController.class)) {
             auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("s")).thenReturn(1L);

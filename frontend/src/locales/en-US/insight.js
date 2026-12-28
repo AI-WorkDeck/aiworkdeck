@@ -23,7 +23,7 @@ export default {
 
   // Next step for configuration failures (dev-board#458). Retrying cannot fix any of these.
   goConnectAccount: 'Connect account',
-  goRecharge: 'Add credits',
+  goRecharge: 'Top up',
   hint: {
     NO_CREDENTIAL: 'This lookup channel needs a credential configured on the server by your administrator.',
   },

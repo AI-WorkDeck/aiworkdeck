@@ -7,6 +7,11 @@ import com.checkba.service.LangText;
 import com.checkba.service.account.AccountEndpoint;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySource;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.PropertySource;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
@@ -52,6 +57,11 @@ public class SiteProfileService {
 
     private volatile String currentSiteId;
 
+    /** 站点由配置写明（服务器的 AI_ACCOUNT_RESOLVED_SITE），不是按默认站点报的。 */
+    private final boolean siteStated;
+
+    private ConfigurableEnvironment environment;
+
     /** 没有 site.json 的老安装（启动前本机已有数据库），视同已选默认站点。 */
     private final boolean legacyInstall;
 
@@ -79,6 +89,7 @@ public class SiteProfileService {
         // 与 LicenseService / AccountService 共用同一条红线（https，回环 http 例外）
         this.configuredBaseUrl = AccountEndpoint.requireSecure(configuredBaseUrl);
         this.currentSiteId = resolveStartupSite(resolvedSite);
+        this.siteStated = resolvedSite != null && !resolvedSite.isBlank();
         this.pinned = !localMode
                 || !this.configuredBaseUrl.equals(profileOf(this.currentSiteId).baseUrl());
         // 启动强不变式：站点表里配的每个 base-url 都要过协议校验，
@@ -107,6 +118,87 @@ public class SiteProfileService {
 
     public String currentSite() {
         return currentSiteId;
+    }
+
+    /**
+     * 匿名统计算在哪个站点名下：每条数据记的就是它。用户能切站的桌面端是当前站点；服务器是运维写明的站点，
+     * 没写明时由账户地址决定（只设了国际站账户地址的服务器，{@link #currentSite()} 仍报默认站点）。
+     */
+    public String statisticsSite() {
+        if (localMode || siteStated) return currentSiteId;
+        String site = officialSiteOf(configuredBaseUrl);
+        return site == null ? currentSiteId : site;
+    }
+
+    /**
+     * {@link #statisticsSite()} 的统计发往哪里。
+     * <ul>
+     *   <li>自建地址：原样使用。</li>
+     *   <li>某个站点的官方地址（写法不同也算，见 {@link #sameAddress}）：属于 statisticsSite 就原样使用；是另一个站点的就换成
+     *       statisticsSite 的，一个站点的数据不发给另一个。</li>
+     *   <li>例外：服务器的运维直接写了地址，以写的为准。桌面端写的官方地址仍跟着用户选的站点走。</li>
+     * </ul>
+     */
+    public String statisticsAddress(String startup) {
+        String configured = startup;
+        if (configured == null || configured.isBlank() || !localMode && isSetByOperator("telemetry.ingest-url")) return configured;
+        String site = statisticsSite();
+        for (String other : properties.getSites().keySet()) {
+            if (!other.equals(site) && sameAddress(configured, profileOf(other).telemetryIngestUrl())) {
+                return profileOf(site).telemetryIngestUrl();
+            }
+        }
+        return configured;
+    }
+
+    /** 来自环境变量、命令行、系统属性或安装目录里的配置文件，而不是程序自带的 application*.yml。 */
+    private boolean isSetByOperator(String key) {
+        if (environment == null) return false;
+        for (PropertySource<?> source : environment.getPropertySources()) {
+            if (ConfigurationPropertySources.isAttachedConfigurationPropertySource(source)) continue;
+            ConfigurationPropertySource values = ConfigurationPropertySource.from(source);
+            if (values != null && values.getConfigurationProperty(ConfigurationPropertyName.of(key)) != null) {
+                return !source.getName().contains("class path resource") && !source.getName().equals(SiteEnvironmentPostProcessor.PROPERTY_SOURCE_NAME);
+            }
+        }
+        return false;
+    }
+
+    /** 账户地址是哪个站点的官网；都不是为 null。 */
+    private String officialSiteOf(String accountUrl) {
+        if (com.checkba.version.OfficialCloudEndpoint.isInternationalSite(accountUrl)) return "intl";
+        for (Map.Entry<String, SiteProperties.Site> site : properties.getSites().entrySet()) {
+            if (sameAddress(accountUrl, site.getValue().getBaseUrl())) return site.getKey();
+        }
+        return null;
+    }
+
+    /**
+     * 同一个地址：协议、主机（不分大小写，末尾的点不算）、端口（默认端口可省）、路径（末尾的斜杠不算）都相同。
+     */
+    static boolean sameAddress(String a, String b) {
+        String x = normalized(a);
+        return x != null && x.equals(normalized(b));
+    }
+
+    private static String normalized(String url) {
+        try {
+            java.net.URI u = url == null ? null : java.net.URI.create(url.trim());
+            if (u == null || u.getScheme() == null || u.getHost() == null) return null;
+            String scheme = u.getScheme().toLowerCase(java.util.Locale.ROOT);
+            int port = u.getPort() != -1 ? u.getPort() : scheme.equals("https") ? 443 : 80;
+            return scheme + "://" + u.getHost().toLowerCase(java.util.Locale.ROOT).replaceFirst("\\.$", "") + ":" + port
+                    + (u.getRawPath() == null ? "" : u.getRawPath().replaceFirst("/+$", ""))
+                    + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** 可选：单测与内嵌场景直接 new，没有 Spring 环境。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEnvironment(ConfigurableEnvironment environment) {
+        this.environment = environment;
     }
 
     public boolean isPinned() {

@@ -431,7 +431,6 @@ export default {
   "evImportedDocSuccess": "Conteúdo do documento importado",
   "evCannotGetDocContent": "Não foi possível obter o conteúdo do documento",
   "evGenerateFailed": "Falha na geração",
-  "cpUnlockHint": "Mais {count} itens de histórico disponíveis — desbloqueie a edição Ilimitada para visualizá-los",
   "cpLoading": "Carregando…",
   "cpEmpty": "Nenhum registro ainda",
   "cpEmptyHint": "Copie um texto, uma imagem ou um arquivo e ele aparecerá aqui",

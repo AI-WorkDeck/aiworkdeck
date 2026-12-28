@@ -40,6 +40,7 @@ export default {
   "extractSpendTitle": "Kosten van AI-extractie bevestigen",
   "extractSpendBody": "{plugin} roept de AI ongeveer {calls} keer aan, met geschatte kosten van ongeveer {amount}. Het definitieve bedrag wordt na afloop verrekend. Extractie starten?",
   "extractSpendBodyNoAmount": "{plugin} roept de AI ongeveer {calls} keer aan. De kosten kunnen nu niet worden geschat; ze worden na afloop verrekend. Extractie starten?",
+  "extractSpendBodyOwn": "{plugin} roept de AI ongeveer {calls} keer aan. De modelkosten worden via je eigen AI-account in rekening gebracht. Extractie starten?",
   "extractSpendOk": "Extractie starten",
   "downloadSavedTo": "Opgeslagen in: {path}",
   "downloadFailed": "Het bestand is niet opgeslagen. Probeer het opnieuw.",

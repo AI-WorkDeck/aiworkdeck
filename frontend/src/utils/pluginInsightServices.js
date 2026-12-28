@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { parseDocInsight, getDocInsight, getDocInsightEntity, refreshDocInsightEntity } from '@/services/api.js'
 import * as reviews from '@/services/contractReview.js'
+import { tellPrice } from '@/utils/priceNoticeGate.js'
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }) }
 const unwrap = data => data && 'code' in data && 'data' in data ? data.data : data
 const OPS = ['context', 'get', 'parse', 'entity', 'refreshEntity', 'prepare', 'execute', 'entities', 'openUrl', 'openSettings', 'openHover', 'openDoc', 'standards', 'saveStandard', 'confirmStandard', 'review', 'runReview']
@@ -32,13 +33,24 @@ export function createPluginInsightServices({ projectId, permissions, isCurrent,
     }
     if (operation === 'prepare') return actions.prepareInsight(docFileId)
     if (operation === 'get') return getDocInsight(projectId(), docFileId)
-    if (operation === 'parse') return parseDocInsight(projectId(), docFileId)
+    const priceAccepted = async services => {
+      const price = await tellPrice(services)
+      if (!price) fail('cancelled', 'Request cancelled')
+      checkDocument()
+      return price.payer
+    }
+    if (operation === 'parse') {
+      const payer = await priceAccepted(['law', 'company'])
+      return parseDocInsight(projectId(), docFileId, payer)
+    }
     if (operation === 'entity' || operation === 'refreshEntity') {
       const data = unwrap(await getDocInsight(projectId(), docFileId))
       checkDocument()
       const entity = (data?.entities || []).find(row => String(row.id) === String(params.entityId))
       if (!entity) fail('not_found', 'Entity not found in this document')
-      return operation === 'entity' ? getDocInsightEntity(projectId(), entity.id) : refreshDocInsightEntity(projectId(), entity.id)
+      if (operation === 'entity') return getDocInsightEntity(projectId(), entity.id)
+      const payer = ['COMPANY', 'LAW', 'CASE'].includes(entity.kind) ? await priceAccepted([entity.kind === 'COMPANY' ? 'company' : 'law']) : undefined
+      return refreshDocInsightEntity(projectId(), entity.id, payer)
     }
     if (operation === 'execute') {
       allowed('editor')

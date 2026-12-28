@@ -41,7 +41,6 @@ public class ProjectFileService {
     private final StorageServiceFactory storageServiceFactory;
     private final WorkSessionService workSessionService;
     private final UserService userService;
-    private final com.checkba.service.quota.StageQuotaService stageQuotaService;
     private final com.checkba.service.telemetry.TelemetryService telemetryService;
     /** 彻底删除时级联清 evidence_link_target（单向依赖：EvidenceLinkService 不注入本类）。 */
     private final com.checkba.service.evidence.EvidenceLinkService evidenceLinkService;
@@ -74,7 +73,6 @@ public class ProjectFileService {
                               StorageServiceFactory storageServiceFactory,
                               WorkSessionService workSessionService,
                               UserService userService,
-                              com.checkba.service.quota.StageQuotaService stageQuotaService,
                               com.checkba.service.telemetry.TelemetryService telemetryService,
                               com.checkba.service.evidence.EvidenceLinkService evidenceLinkService) {
         this.evidenceLinkService = evidenceLinkService;
@@ -83,7 +81,6 @@ public class ProjectFileService {
         this.storageServiceFactory = storageServiceFactory;
         this.workSessionService = workSessionService;
         this.userService = userService;
-        this.stageQuotaService = stageQuotaService;
         this.telemetryService = telemetryService;
     }
 
@@ -358,6 +355,32 @@ public class ProjectFileService {
         if (content == null) throw new IllegalArgumentException("content must not be null");
         return createFileInternal(projectId, parentId, name, fileType, (long) content.length, null, wpsFileId, userId, policy,
                 content, metaJson);
+    }
+
+    /**
+     * 欢迎页的示例文件，落在根目录。reuseId、reuseName 是上次点示例时建的那份：还在本项目、没改名且内容一字未动就给回去，
+     * 其余情况一律另建。不按名称或内容去找，也从不删除示例文件（dev-board#2750）。
+     */
+    @Transactional
+    public ProjectFile createSample(Long projectId, com.checkba.storage.SampleDocuments sample, Long reuseId,
+                                    String reuseName, Long userId) {
+        ProjectFile last = reuseId == null ? null : projectFileRepository.findById(reuseId).orElse(null);
+        if (last != null && Objects.equals(reuseName, last.getName())
+                && isUntouchedSample(last, projectId, sample)) return last;
+        return createFileWithContent(projectId, null, sample.fileName(), sample.fileType(), userId,
+                ConflictPolicy.RENAME, sample.content(), null);
+    }
+
+    private boolean isUntouchedSample(ProjectFile file, Long projectId, com.checkba.storage.SampleDocuments sample) {
+        if (!Objects.equals(projectId, file.getProjectId()) || Boolean.TRUE.equals(file.getIsDeleted())
+                || Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getFilePath())
+                || StringUtils.hasText(file.getExternalPath())) return false;
+        try {
+            return contentEquals(file.getFilePath(), sample.content());
+        } catch (java.io.IOException | RuntimeException e) {
+            log.warn("Sample file could not be compared, treating it as changed: fileId={}", file.getId(), LogSafe.trace(e));
+            return false;
+        }
     }
 
     /** 登记一份已经写在 filePath 上的文件；metaJson 与文件行同一次保存（手机影像、跨设备投送落盘用）。 */
@@ -1629,13 +1652,8 @@ public class ProjectFileService {
         // 权限检查已移至 Controller 层，这里不再检查创建者身份
 
         // 目标父节点归一并校验（0/null 都是根）。要取到 file 才知道项目 ID，所以不在方法首行，
-        // 但必须早于下面每一处用到 newParentId 的地方——额度闸、同名查重、落库都读它。
+        // 但必须早于下面每一处用到 newParentId 的地方——同名查重、落库都读它。
         newParentId = resolveParentId(file.getProjectId(), newParentId);
-
-        // 文件缓存区免费额度：单文件移入同样要过闸。此前额度只挂在 batchMove 上，
-        // 而这条路径也能把文件移进 __staging_area__——一次拖一个就能无限塞，
-        // 付费闸等于没有。目标不是缓存区时 checkAdmission 直接放行，其它移动不受影响。
-        stageQuotaService.checkAdmission(newParentId, java.util.List.of(fileId));
 
         // 检查不能移动到自己的子文件夹中
         if (file.getIsFolder() && newParentId != null) {
@@ -1731,9 +1749,6 @@ public class ProjectFileService {
         if (request == null || request.getFileIds() == null || request.getFileIds().isEmpty()) {
             throw new IllegalArgumentException(LangText.of("fileIds 不能为空", "fileIds must not be empty"));
         }
-        // 文件缓存区免费额度：目标是缓存区且超额时在这里整体拒绝，一个文件都不移动。
-        // 放在循环之前而非循环内，避免「移了一半才发现超额」的半成品状态。
-        stageQuotaService.checkAdmission(request.getTargetParentId(), request.getFileIds());
         List<ProjectFile> result = new ArrayList<>();
         for (Long id : request.getFileIds()) {
             if (id == null) continue;
@@ -2135,10 +2150,13 @@ public class ProjectFileService {
         }
     }
 
+    /** 缓存区文件夹名（与前端 stagingArea.js 的 folderName 必须一致）。 */
+    public static final String STAGING_FOLDER_NAME = "__staging_area__";
+
     /** 根下的文件缓存区文件夹（应用内部，磁盘上可以没有目录）。 */
     public static boolean isRootStagingFolder(ProjectFile f) {
         return f != null && Boolean.TRUE.equals(f.getIsFolder()) && f.getParentId() == null
-                && com.checkba.service.quota.StageQuotaService.STAGING_FOLDER_NAME.equals(f.getName());
+                && STAGING_FOLDER_NAME.equals(f.getName());
     }
 
     /** 目录整体搬走后，子孙文件（含回收站里的，它们的字节也跟着搬了）的 filePath 跟上新前缀。 */
