@@ -2,7 +2,7 @@
   "name": "uni-preset-vue",
   "version": "0.0.0",
   "scripts": {
-    "postinstall": "node scripts/patch-uni-h5-scrollview.mjs && node scripts/patch-uni-h5-slots.mjs",
+    "postinstall": "node scripts/patch-uni-h5-scrollview.mjs && node scripts/patch-uni-h5-slots.mjs && node scripts/patch-uni-compiler-shared.mjs",
     "check:emits": "node scripts/check-emit-bindings.mjs",
     "check:locales": "node scripts/check-locale-parity.mjs && node scripts/check-brand-copy.mjs && node scripts/check-terminology.mjs && node scripts/check-zh-punctuation.mjs && node scripts/check-zh-tw-conversion.mjs",
     "check:nav": "node scripts/check-navigation-contract.mjs",
@@ -214,6 +214,7 @@
     "@fullcalendar/list": "^6.1.21",
     "@fullcalendar/timegrid": "^6.1.21",
     "@fullcalendar/vue3": "^6.1.21",
+    "@vue/shared": "3.5.44",
     "animejs": "^4.2.2",
     "cfb": "^1.2.2",
     "chinese-days": "^1.5.9",
@@ -266,7 +267,6 @@
     "@intlify/shared": "^11.4.14",
     "@tootallnate/once": "^2.0.1",
     "@vue/server-renderer": "^3.5.42",
-    "@vue/shared": "3.5.44",
     "adm-zip": "^0.6.1",
     "basic-ftp": "^6.2.1",
     "body-parser": "^1.20.9",
@@ -294,6 +294,84 @@
     "uuid": "^11.1.1",
     "vite": "$vite",
     "ws": "^8.21.0",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "@vue/compiler-core@3.4.21": {
+      "@vue/shared": "3.4.21"
+    },
+    "@vue/compiler-dom@3.4.21": {
+      "@vue/shared": "3.4.21"
+    },
+    "@vue/compiler-sfc@3.4.21": {
+      "@vue/shared": "3.4.21"
+    },
+    "@vue/compiler-ssr@3.4.21": {
+      "@vue/shared": "3.4.21"
+    },
+    "@dcloudio/uni-app": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-app-uts": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-cli-shared": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-cloud": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-h5": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-h5-vite": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-alipay": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-baidu": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-compiler": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-harmony": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-jd": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-kuaishou": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-lark": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-qq": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-toutiao": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-vite": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-vue": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-weixin": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-xhs": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-quickapp-webview": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-shared": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/vite-plugin-uni": {
+      "@vue/shared": "3.5.44"
+    }
   }
 }

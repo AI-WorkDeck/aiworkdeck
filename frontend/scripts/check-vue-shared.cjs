@@ -31,6 +31,7 @@ function isWritableDef(fn) {
     || !identifier(body.callee.property, 'defineProperty') || body.arguments.length !== 3) return false
   const [target, property, descriptor] = body.arguments
   if (!identifier(target, object.name) || !identifier(property, key.name) || descriptor.type !== 'ObjectExpression') return false
+  if (!descriptor.properties.every(p => p.type === 'Property' && !p.computed && p.kind === 'init')) return false
   const props = Object.fromEntries(descriptor.properties.map(p => [p.key?.name || p.key?.value, p.value]))
   return descriptor.properties.length === 4 && boolean(props.configurable, true) && boolean(props.enumerable, false)
     && identifier(props.value, value.name) && identifier(props.writable, writable.left.name)

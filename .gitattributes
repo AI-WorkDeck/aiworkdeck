@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Reproducible text assets on macOS, Windows and Linux (#2924).
 * text=auto eol=lf
+*.pdf -text
 *.bat text eol=crlf
 *.cmd text eol=crlf
 # Preserve captured evidence and the upstream vendor template byte for byte.
