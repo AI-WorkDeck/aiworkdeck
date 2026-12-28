@@ -550,7 +550,7 @@ cd backend && mvn clean test                      # 全量（跨类常量内联�
 - `ExternalProviderResolver` 在官方桌面运行时把付费服务固定到平台网关，防止历史 BYOK 或非法 LOCAL 档绕过账户；仅本地 ASR 保留 LOCAL。TTS、本地审校、DOC 项目内文件匹配不产生平台费用，不受此限制。
 
 首次全文核验、单条刷新、编辑器右键「在线查询」（`writingAssistanceHost` 的 `tellPrice`）前先告知法规检索 / 企业信息的单价（`utils/priceNoticeGate.js`，dev-board#2827），用户可取消；
-价格取不到就直接继续。规则见 licensing-billing.md「应用里的价格与文案」。
+价格取不到就直接继续。规则见 ref/licensing-billing/prices.md「应用里的价格与文案」。
 
 ## 法条选区查询与企查查模糊匹配提示（dev-board#1289/#1290，2026-10-15）
 

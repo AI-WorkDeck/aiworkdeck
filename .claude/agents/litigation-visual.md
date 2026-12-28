@@ -96,7 +96,7 @@ clean 档位整块不含诉讼可视化（litviz 为 AGPL-3.0-only）：插件�
   刷新按钮挪进「本项目的图」分组头的右侧。图廊是**行式列表不是卡片**：整行点开＝打开，
   「编辑」与「换风格」在悬停时才浮出来，换风格是三选一的分段控件而不是三个并列按钮——
   260px 宽的左栏里五个等权按钮必然换行，会把「打开/编辑」这两个主动作挤到第二行。
-  密度用 `App.vue` 的 `--awd-panel-*` 令牌，见 sidebar-shell.md。
+  密度用 `App.vue` 的 `--awd-panel-*` 令牌，见 ref/sidebar-shell/visual-style.md。
 - `config/leftSidebarPlugins.js` — key `litigation-visual`。
 - `plugin-app/pages/panel.vue` / `official-plugins/litigation-visual/` — 隔离插件入口。
   通过 `awd.services.request('litigation', operation, params)` 访问业务桥；出图不再调用
