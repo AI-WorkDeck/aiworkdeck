@@ -84,4 +84,6 @@ test('Pro: no weekly limit is shown when it is not below the limit of the period
   assert.equal(hasWeeklyLimit(2000, 2000), false)
   assert.equal(hasWeeklyLimit(10000, 2700), true)
   assert.equal(hasWeeklyLimit(74500, 20000), true)
+  // a missing 30-day number does not hide a weekly limit that is known
+  for (const none of [undefined, null, 0]) assert.equal(hasWeeklyLimit(none, 2700), true)
 })

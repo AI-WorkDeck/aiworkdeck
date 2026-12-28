@@ -63,7 +63,7 @@ export function proPrices(balance, site) {
 }
 
 /** 每周上限不小于一期的总量，就等于没有每周上限（国际站从 2026-12-29 的决定起，dev-board#2991）：不显示每周那一行 */
-export const hasWeeklyLimit = (monthlyCents, weeklyCents) => weeklyCents > 0 && !(weeklyCents >= monthlyCents)
+export const hasWeeklyLimit = (monthlyCents, weeklyCents) => weeklyCents > 0 && !(monthlyCents > 0 && weeklyCents >= monthlyCents)
 
 /** 个人 Pro 含什么：AI 用量两个数都有才算有，没有每周上限时 weekly 为空；storage 用 Unicode 隔离符包住，阿拉伯语里数字和单位不会倒过来 */
 export function proIncludes(prices, site) {
