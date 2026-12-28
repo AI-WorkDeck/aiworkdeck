@@ -525,6 +525,52 @@ class MemoryStaysInItsMatterTest {
         assertTrue(tools.save_memory("preference", "语气", "结论写得高明一点", false, "user", null).contains("作用域: user"));
     }
 
+    /** 去掉行业词剩不下两个字的客户（「山东钢铁集团有限公司」「甲酒店有限公司」）：简称不够格，全称照样只属于本案。 */
+    @Test
+    void aClientWhoseNameIsMostlyIndustryWordsIsStillThisMatter() {
+        for (String client : List.of("甲酒店有限公司", "山东钢铁集团有限公司", "中国农业银行股份有限公司", "中国旅游集团有限公司", "北京饭店", "北京大酒店", "鑫电器有限公司", "金百货有限公司",
+                "X Corp.", "Q Company Limited", "栖山酒店有限公司", "Northwind Trading Ltd.")) {
+            Project p = project("新项目", "BLANK");
+            p.setListedCompanyName(client);
+            in(projects.saveAndFlush(p));
+            String answer = tools.save_memory("preference", "函件写法", "给" + client + "的函都要有编号行", false, "user", null);
+            assertTrue(answer.contains("作用域: project"), client + ": " + answer);
+            assertTrue(tools.save_memory("preference", "金额", "金额前面都加上“人民币”", false, "user", null).contains("作用域: user"), client);
+        }
+        in(project("山东钢铁集团有限公司与鑫电器买卖合同纠纷", "BLANK"));
+        for (String rule : List.of("山东钢铁的函语气客气", "给鑫电器写信用贵公司")) {
+            assertTrue(tools.save_memory("preference", "语气", rule, false, "user", null).contains("作用域: project"), rule);
+        }
+        // 公司全称后面的「与」是连接，不是对方名称的头一个字；「集团有限公司」是一整段
+        assertTrue(of("蓝橙集团有限公司与星桥文化合同纠纷").containsAll(List.of("蓝橙集团有限公司", "蓝橙", "星桥文化", "星桥")), of("蓝橙集团有限公司与星桥文化合同纠纷").toString());
+        assertTrue(of("蓝橙有限公司和星桥文化合同纠纷").contains("星桥"), of("蓝橙有限公司和星桥文化合同纠纷").toString());
+        in(project("Northwind Trading Ltd.", "BLANK"));
+        assertTrue(tools.save_memory("preference", "称呼", "给Northwind的函写全名", false, "user", null).contains("作用域: project"));
+        java.util.Set<String> fromText = new java.util.LinkedHashSet<>();
+        MatterNames.addFromText(fromText, "甲方为甲酒店有限公司");
+        assertTrue(fromText.containsAll(List.of("甲酒店有限公司", "甲酒店")), fromText.toString());
+    }
+
+    /** 只留全称的名称不能带进泛称：行业话、没有名称的公司、截出来的半个词都不算本案的名称。 */
+    @Test
+    void keepingTheFullNameDoesNotLetGenericWordsIn() {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (String name : List.of("上海新能源有限公司", "新能源有限公司", "微电子有限公司", "北京大酒店有限公司", "鑫电器有限公司", "甲酒店有限公司", "中国旅游集团有限公司", "上海大公司")) MatterNames.addParty(out, name);
+        for (String name : List.of("新能源汽车采购项目", "大酒店装修合同", "旧家具买卖合同纠纷", "两酒店租赁合同", "废钢铁买卖合同")) MatterNames.addMatterName(out, name);
+        for (String name : List.of("电器有限公司", "投资有限公司", "有限责任公司", "北京有限公司", "上海公司", "某电器有限公司", "A Company")) {
+            MatterNames.addMatterName(out, name);
+            MatterNames.addParty(out, name);
+        }
+        for (String text : List.of("甲方为电器有限公司", "星桥系统工程有限公司", "向阳电子有限公司")) MatterNames.addFromText(out, text);
+        MatterNames.addOpenings(out);
+        assertTrue(out.containsAll(List.of("上海新能源有限公司", "新能源有限公司", "微电子有限公司", "北京大酒店有限公司", "鑫电器有限公司")), out.toString());
+        for (String habit : List.of("新能源汽车的合同先看质保", "微电子行业的术语不翻译", "大酒店的合同先看消防", "旧家具写明成色", "电器有限公司写全称", "投资有限公司写全称",
+                "有限责任公司的章程先看表决条款", "北京的法院用当地格式", "上海公司用沪字编号", "某电器有限公司这样的写法只用在范本里", "旅游合同先看退改", "A Company is written in full",
+                "两酒店之间的合同分开写", "废钢铁写明等级", "系统工程的合同先看验收", "太阳电子签章放在末页", "上海大学的函用全称")) {
+            assertTrue(out.stream().noneMatch(habit::contains), habit + " " + out);
+        }
+    }
+
     @Test
     void companyNamesInFilesAreReadBothWays() {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
