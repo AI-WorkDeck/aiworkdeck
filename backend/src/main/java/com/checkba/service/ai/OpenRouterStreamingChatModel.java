@@ -610,7 +610,8 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             body = markSystemForCaching(body);
         }
         final boolean claude = !ownAccount && !oneShot && isAnthropic(modelName);
-        if (claude) {
+        // the website gateway (awdai_) refuses a request with cache markers
+        if (claude && cacheMarkers) {
             body = markHistoryForCaching(body, handler instanceof ReasoningStreamingHandler rh ? rh.lastingMessages() : Integer.MAX_VALUE);
             // only OpenRouter knows this field; providerRouting is only set for its address
             if (providerRouting != null && handler instanceof ReasoningStreamingHandler rh) body = withPromptSession(body, rh.promptSession());
