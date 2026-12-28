@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "레거시 공급자 설정을 계속 사용 중입니다",
   "legacyProviderBody": "이 기기는 이전에 로컬 모델 또는 본인의 키를 사용하도록 전환된 적이 있습니다. 현재 AI는 공식 AI WorkDeck 채널을 통해 처리되며 계정 Credits로 청구됩니다. 전환하기 전에 아래 국경 간 동의를 확인하세요.",
   "switchToOfficialChannel": "공식 채널로 전환",
-  "switchNeedsConsent": "먼저 “{page}”에서 데이터 처리 동의를 선택한 후 공식 채널로 전환하세요",
   "consentTitle": "해외 개인정보 제공에 대한 별도 동의",
   "consentCheckLabel": "위 안내를 읽었으며 관련 콘텐츠를 해외 수취인에게 전송하여 처리하는 것에 동의합니다",
   "consentAt": "동의 일시: {time}",

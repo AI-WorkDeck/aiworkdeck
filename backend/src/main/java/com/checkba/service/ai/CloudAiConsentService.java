@@ -63,6 +63,8 @@ public class CloudAiConsentService {
 
     // synchronized：查的时候可能要转发一个「不」，不能盖掉同时给出的新回答
     public synchronized Status status(Long userId) {
+        String connected = account.accountFingerprintOrNull();
+        if (connected == null || connected.isBlank()) return new Status("ok", "");   // 没连账户：没有可问的，云端功能自己会要求登录
         String who = who();
         if (!settings.get(KEY_PENDING_NO + who, "").isBlank()) return refuse(userId, who);
         List<JsonNode> replies = each(userId, "GET", who);

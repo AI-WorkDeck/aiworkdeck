@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "Hâlâ eski bir sağlayıcı ayarı kullanılıyor",
   "legacyProviderBody": "Bu cihaz daha önce yerel bir modele veya kendi anahtarınıza geçirilmişti. Yapay zekâ artık resmî AI WorkDeck kanalı üzerinden çalışıyor ve hesabınızdaki kredilerden faturalandırılıyor; geçiş yapmadan önce aşağıdaki sınır ötesi onayını kontrol edin.",
   "switchToOfficialChannel": "Resmî kanala geç",
-  "switchNeedsConsent": "Önce “{page}” bölümünde veri işleme onayını verin, ardından resmî kanala geçin",
   "consentTitle": "Kişisel bilgilerin yurt dışına verilmesine ayrı onay",
   "consentCheckLabel": "Yukarıdaki bildirimi okudum ve ilgili içeriğin işlenmesi için yurt dışındaki alıcıya aktarılmasına onay veriyorum",
   "consentAt": "Onay tarihi: {time}",

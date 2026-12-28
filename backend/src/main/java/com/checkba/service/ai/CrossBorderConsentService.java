@@ -57,7 +57,7 @@ public class CrossBorderConsentService {
     public static final String KEY_PENDING_AT = "ai.crossBorder.consentPendingAt";
 
     /** 当前告知文本的版本号；改了跨境告知的实质内容就要 +1，让旧同意失效并重新征求 */
-    public static final String NOTICE_VERSION = "2026-10-29";
+    public static final String NOTICE_VERSION = "2026-12-29";
 
     /**
      * 要送去官网留痕的回答（dev-board#2650），一次一条，后面接随机编号；与本机那份同意在同一次 setMany 里写下，
