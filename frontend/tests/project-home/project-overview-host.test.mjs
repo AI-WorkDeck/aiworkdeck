@@ -428,7 +428,7 @@ test('样式源码检查（不是真排版）——主列很窄（479px 以下�
 // ---- 顶栏切换器下拉：真模板 + 真方法 ----
 test('切换器下拉能用键盘走完：动作项都在 Tab 次序里，回车 / 空格打开欢迎页并收起下拉，Esc 收起并把焦点还给按钮', async () => {
   const { Vue, t } = await import('./_overview-mount.mjs')
-  const from = PAGE.indexOf('<view v-if="projectSwitcherOpen" class="switcher-menu"')
+  const from = PAGE.indexOf('<view v-if="projectSwitcherOpen" class="switcher-menu')
   // uni 在 H5 上把 @tap 编译成 click
   const menu = PAGE.slice(from, PAGE.indexOf('<view v-if="isScratchWorkspace"', from)).replaceAll('@tap', '@click')
   const at = PAGE.indexOf('    onSwitcherMenuKeydown(event) {')
@@ -441,6 +441,7 @@ test('切换器下拉能用键盘走完：动作项都在 Tab 次序里，回车
     data: () => ({ projectSwitcherOpen: true, projectSwitcherQuery: '', switcherLoading: false, switcherLoadFailed: false, filteredSwitcherProjects: [{ id: 1, name: '甲案' }], hasNamedProject: true, isClientView: false }),
     methods: { onSwitcherMenuKeydown: method, goProjectHome: run('home'), openWelcomeTab: run('welcome'), openMatterArchive: run('archive'), goAllProjects: run('all'), closeProjectFromSwitcher: run('close'), switchToProject() {}, loadSwitcherProjects() {} },
   })
+  app.directive('glass-through', {})
   app.config.globalProperties.$t = t
   app.config.compilerOptions.isCustomElement = (tag) => ['view', 'text'].includes(tag)
   const vm = app.mount(el)
