@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Contoh",
+    sampleNotice: "Perubahan terlacak, tautan bukti, dan draf alternatif dalam proyek demo ini adalah contoh siap pakai, bukan dibuat secara langsung oleh AI.",
+    editorDegradedTitle: "Editor tidak berhasil dipasang. Untuk saat ini hanya bisa pratinjau.",
+    editorDegradedBody: "Demo tetap berjalan dalam mode pratinjau baca saja; berkas editor yang tidak lolos verifikasi tidak akan dimuat.",
+  },
 }

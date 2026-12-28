@@ -197,12 +197,12 @@ public final class KeptForms {
         private boolean wholeLine;
         private boolean lineStart = true;
 
-        public String feed(String token) {
+        public synchronized String feed(String token) {
             if (token != null) pending.append(token);
             return run(false);
         }
 
-        public String flush() {
+        public synchronized String flush() {
             return run(true);
         }
 

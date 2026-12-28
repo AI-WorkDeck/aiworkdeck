@@ -165,7 +165,12 @@ export function getApiBaseUrl() {
     // eslint-disable-next-line no-undef
     if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) {
       // eslint-disable-next-line no-undef
-      cachedApiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+      const configuredBase = import.meta.env.VITE_API_BASE_URL;
+      if (configuredBase === 'same-origin' && typeof window !== 'undefined' && window.location && window.location.origin) {
+        cachedApiBaseUrl = window.location.origin;
+      } else {
+        cachedApiBaseUrl = configuredBase;
+      }
       console.log('[API] 使用环境变量配置的 API 地址:', cachedApiBaseUrl);
       return cachedApiBaseUrl;
     }
