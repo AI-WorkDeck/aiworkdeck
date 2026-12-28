@@ -124,7 +124,7 @@ LibreOfficePdfConverter 2
 LocalCoreContentHttp 3
 LocalCoreContentService 9
 LocalFileStorageService 1
-LocalVersionObjectStore 8
+LocalVersionObjectStore 10
 MatterArchiveController 1
 MatterArchiveExportService 4
 MemoryRepoService 1
@@ -142,6 +142,8 @@ ProjectRepoService 14
 ProjectService 2
 ProvenanceService 1
 RepoGcStamp 6
+VersionSpaceService 1
+VersionObjectSharing 6
 ScratchTransferService 2
 SensitiveOoxml 1
 SensitiveService 4
