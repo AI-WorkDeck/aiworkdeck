@@ -3139,6 +3139,24 @@ export function getVersionUsage(refresh) {
   }).then(unwrapEnvelope)
 }
 
+// "Free Up Space": { available, phase, stopping, position, total, bytes, projects, problems }.
+// check, release and stop answer at once; the work runs in the background and is followed with getVersionSpace.
+export function getVersionSpace() {
+  return request({ url: '/api/storage/version-space', method: 'GET' }).then(unwrapEnvelope)
+}
+
+export function checkVersionSpace() {
+  return request({ url: '/api/storage/version-space/check', method: 'POST' }).then(unwrapEnvelope)
+}
+
+export function releaseVersionSpace() {
+  return request({ url: '/api/storage/version-space/release', method: 'POST' }).then(unwrapEnvelope)
+}
+
+export function stopVersionSpace() {
+  return request({ url: '/api/storage/version-space/stop', method: 'POST' }).then(unwrapEnvelope)
+}
+
 // 迁移存储位置。后端先复制再校验再切指针，原目录保留为备份；失败会回滚且保持原位置。
 // 返回整个响应体（含 message），调用方要区分 code=0 与失败文案。
 export function moveStorageLocation(path) {

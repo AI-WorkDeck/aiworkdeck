@@ -28,7 +28,7 @@ export async function openDemo(url, { headless = process.env.AWD_HEADLESS === '1
     await protectDirectory(userDataDir)
     const session = await readSession()
     stage = 'browser-launch'
-    browser = await puppeteer.launch({ executablePath, userDataDir, pipe: true, headless, defaultViewport: { width: 1440, height: 1000 }, args: ['--window-size=1440,1000'] })
+    browser = await puppeteer.launch({ executablePath, userDataDir, pipe: true, headless, defaultViewport: { width: 1440, height: 1000 }, args: ['--window-size=1440,1000', '--use-mock-keychain', '--password-store=basic'] })
     stage = 'session-setup'
     const [page] = await browser.pages()
     // Only the ordinary H5 session enters the renderer; no desktop launch credential exists in this flow.
