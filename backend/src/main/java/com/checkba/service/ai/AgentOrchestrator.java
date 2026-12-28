@@ -2074,7 +2074,8 @@ public class AgentOrchestrator {
                 try {
                     Long active = Long.parseLong(request.getActiveContext().getId().trim());
                     guard.activeFileId = worksWithFile(active, input.getProjectId(), userId) ? active : null;
-                    guard.activeFileName = guard.activeFileId == null ? null : request.getActiveContext().getName();
+                    guard.activeFileName = guard.activeFileId == null ? null
+                            : nameForAi(guard.activeFileId, request.getActiveContext().getName());
                 } catch (NumberFormatException ignore) { }
             }
             // 插话按顺序补进授权范围数据：核验以原指令为门控、以全序列为范围（dev-board#1097）
@@ -2871,7 +2872,8 @@ public class AgentOrchestrator {
     private dev.langchain4j.data.message.ChatMessage withEditStateNote(java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
                                                                        RunGuard guard, String conversationId) {
         dev.langchain4j.data.message.ChatMessage message = messages.get(messages.size() - 1);
-        if (guard == null || guard.assistantChat || guard.activeFileId == null
+        // the note quotes earlier wording of the document: none for a file kept from the AI (dev-board#2801)
+        if (guard == null || guard.assistantChat || guard.activeFileId == null || keptFromAi(guard.activeFileId)
                 || !(message instanceof dev.langchain4j.data.message.UserMessage user)) {
             return message;
         }
@@ -3003,6 +3005,17 @@ public class AgentOrchestrator {
                 && com.checkba.service.assistant.AssistantChatPolicy.READ_TOOLS.contains(toolName)) return true;
         if (assignmentRunAllows(guard, toolName)) return true;
         return ASK_READ_TOOLS.contains(toolName) || toolRegistry.declaredReadToolNames().contains(toolName);
+    }
+
+    /** The lawyer keeps this file from the AI (dev-board#2801). */
+    private boolean keptFromAi(Long fileId) {
+        return fileId != null && (projectFileService == null || projectFileService.findFile(fileId)
+                .filter(com.checkba.service.ProjectFileAccessService::canAiRead).isEmpty());
+    }
+
+    /** The open file's name goes into tool replies and reminders the model reads. */
+    private String nameForAi(Long fileId, String name) {
+        return keptFromAi(fileId) ? com.checkba.service.ai.tools.ToolFileGuard.keptName() : name;
     }
 
     /**
@@ -3635,8 +3648,8 @@ public class AgentOrchestrator {
         try {
             com.checkba.model.entity.ProjectFile f = projectFileService.getFile(guard.activeFileId);
             if (f != null && f.getName() != null && !f.getName().isBlank()) {
-                guard.activeFileName = f.getName();
-                return f.getName();
+                guard.activeFileName = com.checkba.service.ai.tools.ToolFileGuard.listedName(f);
+                return guard.activeFileName;
             }
         } catch (Exception e) {
             log.debug("活跃文档 {} 取名失败，file_change 只带 id: {}", guard.activeFileId, LogSafe.why(e));
@@ -4064,6 +4077,32 @@ public class AgentOrchestrator {
         return java.util.Map.of("aborted", true, "resumed", resumed, "paused", paused);
     }
 
+    /**
+     * A file was kept from the AI after the interrupted answer began. Its text may already be anywhere in the saved
+     * messages, so the answer is not continued; the lawyer asks again and the new turn leaves the file out (dev-board#2801).
+     */
+    public static final class MarkedSinceRestart extends RuntimeException {}
+
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    private boolean markedSince(java.time.LocalDateTime began, Long userId) {
+        if (fileAccess == null || began == null) return true;
+        for (Long marked : fileAccess.projectsMarkedSince(began)) {
+            try {
+                requireInboxProjectAccess(marked, userId);
+                return true;
+            } catch (SecurityException notTheirs) {
+                // a project this user cannot read, so its files are not in the answer
+            }
+        }
+        return false;
+    }
+
     public boolean resumeRestart(String conversationId, Long projectId, Long activeFileId, Long userId) {
         if (inboxService == null || restartAttempts.containsKey(userId)) return false;
         // 助理对话没有当前文档：客户端报来的是桌面上碰巧开着的那份，不拿它核对
@@ -4087,6 +4126,11 @@ public class AgentOrchestrator {
             if (!java.util.Objects.equals(expectedFileId, activeFileId)) return false;
             var request = inboxService.requestMetadataOf(row);
             if ("office".equalsIgnoreCase(request.getClientCapability())) return false;
+            if (markedSince(row.getCreatedAt(), userId)) {
+                inboxService.consumeRestartCheckpoint(row.getId());
+                parkedRestarts.remove(conversationId);
+                throw new MarkedSinceRestart();
+            }
             var messages = new java.util.ArrayList<>(dev.langchain4j.data.message.ChatMessageDeserializer
                     .messagesFromJson(cp.path("messages").asText()));
             StringBuilder executionLog = new StringBuilder(cp.path("executionLog").asText());
@@ -4511,7 +4555,8 @@ public class AgentOrchestrator {
                 try {
                     Long active = Long.parseLong(request.getActiveContext().getId().trim());
                     guard.activeFileId = worksWithFile(active, request.getProjectId(), userId) ? active : null;
-                    guard.activeFileName = guard.activeFileId == null ? null : request.getActiveContext().getName();
+                    guard.activeFileName = guard.activeFileId == null ? null
+                            : nameForAi(guard.activeFileId, request.getActiveContext().getName());
                 } catch (NumberFormatException ignore) { /* 非数字 ID（如临时文件）不做检查点 */ }
             }
             guard.defaultOutputFolderId = com.checkba.service.ai.tools.GeneratedFileLocation.initialParent(
@@ -7392,7 +7437,7 @@ public class AgentOrchestrator {
                         List.of(), 0);
             } else {
                 // 当前稿由系统读好附进任务（W6）：核验员不读正文就交卷时，命题只能是它自己编的
-                OpinionCompletionCheck.DraftText draft = readOpinionDraftText();
+                OpinionCompletionCheck.DraftText draft = keptFromAi(guard.opinionTargetFileId) ? null : readOpinionDraftText();
                 if (draft == null) {
                     outcome = com.checkba.service.ai.subagent.SubAgentResult.failure("opinion-completion-check",
                             LangText.of("无法从编辑器读出目标文档的当前稿，独立核验未进行；请自行回读正文并对照底稿核实。",
@@ -7471,6 +7516,7 @@ public class AgentOrchestrator {
     private List<OpinionCompletionCheck.ManifestEntry> projectFileManifest(String projectId) {
         try {
             return projectFileService.listRelativePaths(Long.parseLong(projectId), null, 2000).stream()
+                    .filter(e -> com.checkba.service.ProjectFileAccessService.canAiRead(e.getValue()))
                     .map(e -> new OpinionCompletionCheck.ManifestEntry(e.getValue().getId(), e.getKey()))
                     .toList();
         } catch (Exception e) {
@@ -8972,7 +9018,7 @@ public class AgentOrchestrator {
                 // 只有真的去读过的才点名：范围外、不存在的文件没有记录
                 com.checkba.model.entity.ProjectFile file = (failed || reads.read().contains(fileId)) && projectFileService != null
                         ? projectFileService.findFile(fileId).orElse(null) : null;
-                if (file != null) name = file.getName();
+                if (file != null) name = com.checkba.service.ai.tools.ToolFileGuard.listedName(file);
             }
             guard.dateSources.noteToolResult(conversationId, toolName, fileId, name, result + note, today);
             String appendix = DateSources.reads(toolName) ? DateSources.appendix(result, failed, today) : note;

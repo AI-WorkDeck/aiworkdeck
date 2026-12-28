@@ -367,6 +367,14 @@ public class ProjectAiMessageService {
         return repository.findHistoryForAssembly(conversationId);
     }
 
+    /** Whether one of these files, now kept from the AI, was attached here while it could still be read (dev-board#2801). */
+    public boolean attachedBeforeMark(String conversationId, List<com.checkba.model.entity.ProjectFile> blocked) {
+        var last = blocked.stream().map(com.checkba.model.entity.ProjectFile::getAiBlockedAt)
+                .filter(java.util.Objects::nonNull).max(java.time.LocalDateTime::compareTo);
+        return attachmentRepository != null && last.isPresent() && attachmentRepository.attachedUntil(conversationId,
+                blocked.stream().map(f -> String.valueOf(f.getId())).toList(), last.get());
+    }
+
     /**
      * 历史分页（dev-board#811 K31）：最近 {@code limit} 条，或 {@code before} 这条之前的
      * {@code limit} 条。返回按时间正序（与全量读同口径），调用方直接往前面拼。

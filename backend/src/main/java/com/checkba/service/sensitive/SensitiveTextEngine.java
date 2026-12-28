@@ -19,12 +19,15 @@ public final class SensitiveTextEngine {
     private static final Pattern SHORT_FORM = Pattern.compile("\\h*[（(][^（）()\\r\\n]{0,40}?(?:简称|[下合]称)\\h*[:：]?([^（）()\\r\\n]{2,40})[）)]");
     // 「甲方」「上市公司」「标的资产」 name a role: a short form of the company is made of characters of its full name.
     private static final Pattern GENERIC = Pattern.compile("股份|有限|责任|公司|集团|控股|企业|合伙|科技|实业|贸易|产品|工程|建设|投资|发展|银行|平台|中国|分|子|总");
+    private static final Pattern PLACE = Pattern.compile("^(?:\\p{IsHan}{1,5}?(?:省|自治区|市|区|县)(?=\\p{IsHan}{4})){1,3}");
     private static final Pattern BROKEN = Pattern.compile("[\\p{IsHan}][ \\u3000]{0,4}\\n{0,2}(?<=[ \\u3000\\n])[\\p{IsHan}]");
     private final Set<String> strategies;
     private final Set<String> excluded;
     private final Map<String, String> known = new LinkedHashMap<>();
     private final Map<String, String> valueTokens = new LinkedHashMap<>();
     private final Map<String, String> recovery = new LinkedHashMap<>();
+    /** Request-scoped terms actually replaced in this round; never logged or persisted (dev-board#2801). */
+    private final Set<String> replacedValues = new LinkedHashSet<>();
     private final Map<String, Integer> counts = new LinkedHashMap<>();
     /** 形似但校验失败的号码候选（按类型计数）：不处理，但要让用户看见（dev-board C2）。 */
     private final Map<String, Integer> suspects = new LinkedHashMap<>();
@@ -313,6 +316,7 @@ public final class SensitiveTextEngine {
     }
 
     private String replacementFor(String code, String value) {
+        if (value != null && !value.isEmpty()) replacedValues.add(value);
         SensitiveType type = SensitiveType.fromCode(code);
         String label = label(code, value);
         if (reversible && mapping != null) {
@@ -349,6 +353,48 @@ public final class SensitiveTextEngine {
     }
 
     public boolean accepts(String code, String value) { return strategies.contains(code) && !excluded.contains(value); }
+
+    /**
+     * Whether a file name still tells a hidden name once its edits are made (dev-board#2801): a lawyer
+     * writes 「青禾合同」 where the document says 「青禾示例有限公司」. Two characters in a row from the start of
+     * the company name are enough. Too careful is fine here: it only costs the copy its name.
+     */
+    public boolean leavesPartOfAName(String fileName, List<Edit> edits) {
+        StringBuilder open = new StringBuilder(fileName);
+        for (Edit edit : edits) for (int i = edit.start(); i < edit.end(); i++) open.setCharAt(i, '\n');
+        String rest = open.toString();
+        for (var name : known.entrySet()) {
+            if (excluded.contains(name.getKey())) continue;
+            if (rest.contains(name.getKey())) return true;
+            if (!name.getValue().equals("COMPANY")) continue;
+            String company = PLACE.matcher(name.getKey()).replaceFirst("");
+            if (Character.UnicodeScript.of(company.charAt(0)) != Character.UnicodeScript.HAN) {
+                String word = company.split("[^A-Za-z0-9&'-]", 2)[0];
+                if (word.length() > 3 && !excluded.contains(word) && rest.toLowerCase(Locale.ROOT).contains(word.toLowerCase(Locale.ROOT))) return true;
+                continue;
+            }
+            String own = GENERIC.matcher(company).replaceAll("\n").strip().split("\n", 2)[0];
+            for (int i = 0; i + 2 <= Math.min(4, own.length()); i++) {
+                String part = own.substring(i, i + 2);
+                if (!excluded.contains(part) && rest.contains(part)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a matter or folder name contains any term replaced in this round (dev-board#2801).
+     * Checked in memory only; replaced terms are never logged or written to disk.
+     */
+    public boolean mentionsReplaced(String label) {
+        if (label == null || label.isBlank() || replacedValues.isEmpty()) return false;
+        String lower = label.toLowerCase(Locale.ROOT);
+        for (String value : replacedValues) {
+            if (value.isEmpty()) continue;
+            if (label.contains(value) || (value.length() >= 3 && lower.contains(value.toLowerCase(Locale.ROOT)))) return true;
+        }
+        return false;
+    }
 
     public String apply(String text) { return apply(text, edits(text)); }
     public Map<String, String> recovery() { return Map.copyOf(recovery); }

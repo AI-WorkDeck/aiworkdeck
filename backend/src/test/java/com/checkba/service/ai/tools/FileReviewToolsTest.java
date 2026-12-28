@@ -540,4 +540,24 @@ class FileReviewToolsTest {
             logs.assertClean("review_files judge call failed", "HTTP 400");
         }
     }
+
+    @Test
+    @DisplayName("a file kept from the AI is listed as unread and its text is never taken")
+    void aFileKeptFromTheAiIsNotRead() throws Exception {
+        dataroom();
+        List<ProjectFile> rows = repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L);
+        ProjectFile kept = rows.stream().filter(f -> f.getId() == 12L).findFirst().orElseThrow();
+        kept.setAiBlocked(true);
+        ProjectContextHolder.setProjectId("7");
+        List<String> prompts = new ArrayList<>();
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), prompts));
+
+        String out = tools.review_files("控制权变更条款", null);
+
+        assertTrue(out.contains("已设为不给 AI 看"), out);
+        assertFalse(out.contains("实际控制人保持不变") || String.join("", prompts).contains("甲方承诺实际控制人保持不变"), out);
+        Mockito.verify(extractor, Mockito.never()).extractText(kept);
+        kept.setAiBlocked(false);
+        assertTrue(tools.review_files("控制权变更条款", null).contains("实际控制人保持不变"));
+    }
 }

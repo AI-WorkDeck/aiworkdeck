@@ -25,7 +25,7 @@ const A = { space: 'project', path: 'kept/a1.md', revision: 1, text: '函末写�
 const B = { space: 'user', path: 'kept/b1.md', revision: 4, text: '写函一律用“贵公司”', date: '2025-12-20T09:00:00', writable: true }
 const OLD = { space: 'user', path: 'kept/c1.md', revision: 1, text: '金额后面写上大写', date: '2025-10-01T09:00:00', writable: true }
 
-async function open({ lines = [A, B, OLD], matter = true, answers = {}, wanted = null, page } = {}) {
+async function open({ lines = [A, B, OLD], matter = true, answers = {}, wanted = null, page, scope: from = '' } = {}) {
   const calls = []
   scrolled = []
   const server = { page: page || (() => ({ matter, lines: structuredClone(lines) })) }
@@ -39,20 +39,21 @@ async function open({ lines = [A, B, OLD], matter = true, answers = {}, wanted =
     Vue, memoryToOpen, formatDay, t: words,
     getKeptLines: async (projectId) => { calls.push(['list', projectId]); return server.page(projectId) },
     changeKeptLine: async (action, data) => { calls.push([action, data]); const a = answers[action]; const v = typeof a === 'function' ? await a(data) : a; if (v instanceof Error) throw v; return v },
-    MemoryBrowser: { props: ['hideKept', 'projectId'], template: '<div data-browser>{{ hideKept ? "notes" : "everything" }}</div>' },
+    MemoryBrowser: { props: ['hideKept', 'projectId', 'scope'], template: '<div data-browser :data-scope="scope">{{ hideKept ? "notes" : "everything" }}</div>' },
     SettingsSection: { props: ['title'], template: '<section><h2>{{ title }}</h2><slot name="actions" /><slot /></section>' },
   }
   const component = new Function(...Object.keys(scope), source)(...Object.values(scope))
   const host = document.body.appendChild(document.createElement('div'))
   const project = Vue.ref(7)
-  const app = Vue.createApp({ render: () => Vue.h(component, { projectId: project.value }) })
+  const scopeProp = Vue.ref(from)
+  const app = Vue.createApp({ render: () => Vue.h(component, { projectId: project.value, scope: scopeProp.value }) })
   app.config.globalProperties.$t = words
   app.mount(host)
   await tick()
   const line = (path) => host.querySelector(`[data-kept$="${path}"]`)
   const button = (path, words) => [...(path ? line(path) : host).querySelectorAll('button')].find((b) => b.textContent.trim() === words)
   const write = (path, text) => { const t = line(path).querySelector('textarea'); t.focus(); t.value = text; t.dispatchEvent(new window.Event('input')); return t }
-  return { host, calls, server, switchTo: async (id) => { project.value = id; await tick() }, memoryToOpen, line, button, write, order: () => [...host.querySelectorAll('.kept-group, textarea')].map((e) => e.value ?? e.textContent), close: () => { app.unmount(); host.remove() } }
+  return { host, calls, goTo: async (v) => { scopeProp.value = v; await tick() }, server, switchTo: async (id) => { project.value = id; await tick() }, memoryToOpen, line, button, write, order: () => [...host.querySelectorAll('.kept-group, textarea')].map((e) => e.value ?? e.textContent), close: () => { app.unmount(); host.remove() } }
 }
 const conflict = () => Object.assign(new Error('changed'), { status: 409 })
 
@@ -274,10 +275,29 @@ test('without this page (web version) the notes are there as before; not loaded:
 })
 
 test('settings show this page under Memory; the longer notes stay reachable from it', () => {
-  assert.match(read('components/admin/AdminPane.vue'), /activeNav === 'memory'[^]{0,120}<KeptMemory :project-id="projectId" \/>/)
+  assert.match(read('components/admin/AdminPane.vue'), /activeNav === 'memory'[^]{0,120}<KeptMemory :project-id="projectId" :scope="initialService === 'project' \? 'project' : ''" \/>/)
   assert.match(read('components/ChatInterface.vue'), /const viewKept = \(saved\) => \{ memoryToOpen\.value = saved;/)
   assert.match(read('components/AgentMessage/KeepAsk.vue'), /\$emit\('view', ask\.saved\)/)
   assert.match(read('components/MemoryBrowser.vue'), /this\.hideKept \? files\.filter\(\(file\) => !file\.path\.startsWith\('kept\/'\)\)/)
+})
+
+// dev-board#2801：「不让 AI 看」之后的「查看并清理」要直接到本项目的记忆，不能停在一句句的那一页
+test('coming to clear what the AI noted about the matter opens that part directly; each click does; a kept sentence still wins', async () => {
+  const p = await open({ scope: 'project' })
+  const browser = () => p.host.querySelector('[data-browser]')
+  assert.equal(browser()?.dataset.scope, 'project')
+  p.button(null, zhShell.back).click(); await tick()
+  assert.equal(browser(), null)
+  assert.equal(p.order()[0], '本案')
+  await p.goTo(''); assert.equal(browser(), null)
+  await p.goTo('project'); assert.equal(browser()?.dataset.scope, 'project')
+  p.memoryToOpen.value = [{ space: 'project', path: A.path, revision: 1 }]; await tick()
+  assert.equal(browser(), null)
+  p.close()
+  const kept = await open({ scope: 'project', wanted: [{ space: 'project', path: A.path, revision: 1 }] })
+  assert.equal(kept.host.querySelector('[data-browser]'), null)
+  assert.ok(kept.line('a1.md'))
+  kept.close()
 })
 
 // 切案：句子是哪个案件的，动作就发给哪个案件；做完的结果不画到新案件里

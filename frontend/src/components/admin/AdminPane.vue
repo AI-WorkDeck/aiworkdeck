@@ -1030,7 +1030,7 @@
         </scroll-view>
 
         <scroll-view v-else-if="activeNav === 'memory'" scroll-y class="config-scroll">
-          <KeptMemory :project-id="projectId" />
+          <KeptMemory :project-id="projectId" :scope="initialService === 'project' ? 'project' : ''" />
         </scroll-view>
         <scroll-view v-else-if="activeNav === 'workflows'" scroll-y class="config-scroll">
           <SettingsSection :title="$t('chat.builtinWorkflowsFoldEntry')" :description="$t('chat.builtinWorkflowModalSubtitle')">

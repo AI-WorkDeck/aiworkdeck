@@ -280,7 +280,8 @@ public class DocInsightService {
     public ReviewResult review(Long userId, Long projectId, Long docFileId,
                                List<ParagraphInput> inputs, boolean deep, boolean truncated) {
         if (deep) requireWrite(projectId, userId); else requireRead(projectId, userId);
-        requireDoc(projectId, docFileId);
+        ProjectFile doc = requireDoc(projectId, docFileId);
+        if (deep) requireAiMayRead(doc);
         List<ParagraphInput> safe = inputs == null ? List.of() : inputs.stream()
                 .filter(java.util.Objects::nonNull)
                 .map(p -> new ParagraphInput(p.index(), p.text() == null ? "" : p.text(), p.numbering()))
@@ -698,6 +699,7 @@ public class DocInsightService {
     public StartResult startParse(Long userId, Long projectId, Long docFileId) {
         requireWrite(projectId, userId);
         ProjectFile file = requireDoc(projectId, docFileId);
+        requireAiMayRead(file);
         chatModelFactory.ensurePaidAccess(userId);
 
         String key = projectId + ":" + docFileId;
@@ -2175,6 +2177,11 @@ public class DocInsightService {
         if (userId == null || projectId == null || !members.hasWritePermission(projectId, userId)) {
             throw new IllegalArgumentException(LangText.of("无权限修改该项目", "No write access to this project"));
         }
+    }
+
+    private void requireAiMayRead(ProjectFile file) {
+        String refusal = ProjectFileAccessService.aiRefusal(file, files);
+        if (refusal != null) throw new IllegalArgumentException(refusal);
     }
 
     private ProjectFile requireDoc(Long projectId, Long docFileId) {

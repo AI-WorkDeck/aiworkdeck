@@ -153,7 +153,7 @@ class AgentOrchestratorOpinionCompletionCheckTest {
                         + "{\"index\":0,\"text\":\"本所接受岚屿精密科技股份有限公司的委托\"},"
                         + "{\"index\":1,\"text\":\"发行人不存在尚未了结的重大诉讼\",\"numbering\":{\"label\":\"（一）\"}}]}");
         subAgentService = mock(SubAgentService.class);
-        projectFiles = mock(ProjectFileService.class);
+        projectFiles = UnmarkedFile.in(1L, 5L, "法律意见书.docx");
         when(subAgentService.dispatch(any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(SubAgentResult.success("sub-check",
                         "逐项核对：未发现冲突（已核对 3 项，读过 2 份材料）",

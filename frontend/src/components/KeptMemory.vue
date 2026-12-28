@@ -6,7 +6,7 @@
     <template v-if="here" #actions>
       <component :is="'button'" type="button" class="kept-btn" @click="notes = false">{{ $t('shell.back') }}</component>
     </template>
-    <MemoryBrowser inline :open="true" :project-id="projectId" :hide-kept="here" />
+    <MemoryBrowser inline :open="true" :project-id="projectId" :hide-kept="here" :scope="scope" />
   </SettingsSection>
   <template v-else>
     <SettingsSection :title="$t('chat.keptTitle')">
@@ -60,10 +60,14 @@ import SettingsSection from '@/components/settings/SettingsSection.vue'
 
 const HERE = 'project'
 const ALL = 'user'
-const props = defineProps({ projectId: { type: [String, Number], default: null } })
+const props = defineProps({
+  projectId: { type: [String, Number], default: null },
+  // 'project'：从「查看并清理」进来，直接到较长的笔记里的本项目记忆（dev-board#2801）
+  scope: { type: String, default: '' },
+})
 
 const here = ref(true) // 网页版没有这一页，直接是笔记
-const notes = ref(false)
+const notes = ref(props.scope === 'project' && !memoryToOpen.value) // 「查看」指着某一句时，先给那一句
 const loaded = ref(false)
 const failed = ref(false)
 const matter = ref(false)
@@ -257,6 +261,7 @@ function restore(line) {
 }
 
 watch(() => props.projectId, load)
+watch(() => props.scope, (scope) => { if (scope === 'project') notes.value = true })
 watch(memoryToOpen, (wanted) => { if (wanted) { notes.value = false; load() } })
 onMounted(load)
 onBeforeUnmount(() => { closed = true; turn += 1; clearTimeout(fading) })

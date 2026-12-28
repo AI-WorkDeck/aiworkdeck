@@ -8,7 +8,6 @@ import com.checkba.config.AiFailoverProperties;
 import com.checkba.controller.ai.AiAgentController;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.service.ProjectAiMessageService;
-import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.context.ContextCompressor;
 import com.checkba.service.ai.context.RunLoopCompactor;
 import com.checkba.service.ai.memory.MemoryPipelineService;
@@ -155,7 +154,7 @@ class AgentOrchestratorDocumentSummaryTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                mock(ProjectFileService.class), editor,
+                UnmarkedFile.in(1L, 33L, "信件.docx"), editor,
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class), runState,
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),

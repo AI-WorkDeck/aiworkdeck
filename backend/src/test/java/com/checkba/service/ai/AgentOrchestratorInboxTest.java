@@ -108,6 +108,8 @@ class AgentOrchestratorInboxTest {
         orchestrator = newProcess();
     }
 
+    private final com.checkba.service.ProjectFileAccessService fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
+
     private AgentOrchestrator newProcess() {
         AiContextProperties props = new AiContextProperties();
         AgentOrchestrator created = new AgentOrchestrator(
@@ -121,6 +123,7 @@ class AgentOrchestratorInboxTest {
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
                 new OfficePassStateStore());
         created.setInboxService(inbox);
+        created.setFileAccess(fileAccess);
         org.springframework.test.util.ReflectionTestUtils.setField(created, "projectMemberService", members);
         return created;
     }
@@ -623,6 +626,58 @@ class AgentOrchestratorInboxTest {
         r.setActiveContext(open);
         r.setClientCapability("lowa");
         return r;
+    }
+
+    /** dev-board#2801: the reminder about edits made since the last turn quotes the document; not for a file kept from the AI. */
+    @Test
+    void theEditReminderQuotesNothingFromAFileKeptFromTheAi() {
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        var open = new com.checkba.model.entity.ProjectFile();
+        open.setId(99L); open.setProjectId(42L);
+        when(files.findFile(99L)).thenReturn(Optional.of(open));
+        var ledger = (EditStateLedger) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "editLedger");
+        ledger.recordAiLeft(7L, CONV, new EditStateLedger.Snapshot(99L, "合同.docx", List.of("甲方：青禾示例有限公司"),
+                List.of(new EditStateLedger.Revision("r1", "Insert", "青禾示例有限公司"))));
+        ledger.reconcile(7L, CONV, new EditStateLedger.Snapshot(99L, "合同.docx", List.of("甲方："), List.of()), false);
+        ledger.forgetBaseline(7L, CONV, 99L);
+        // a new list each turn: the note is written into the list
+        org.mockito.Mockito.doAnswer(i -> new ArrayList<>(List.of(dev.langchain4j.data.message.UserMessage.from("改一下"),
+                AiMessage.from("<tool_code>doc_replace_text({})</tool_code>"), dev.langchain4j.data.message.UserMessage.from("继续"))))
+                .when(assembler).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("done")));
+
+        orchestrator.acceptInboxSubmission(inbox.submit(withOpenDocument(request("继续", "edit-1", "steer")), 7L).getId());
+        assertTrue(modelRequests.get(0).toString().contains("青禾示例有限公司"), "control: " + modelRequests);
+
+        modelRequests.clear();
+        open.setAiBlocked(true);
+        orchestrator.acceptInboxSubmission(inbox.submit(withOpenDocument(request("继续", "edit-2", "steer")), 7L).getId());
+        assertEquals(1, modelRequests.size());
+        assertFalse(modelRequests.get(0).toString().contains("青禾示例有限公司"), modelRequests.toString());
+    }
+
+    /** dev-board#2801: a mark set while an answer is being written does not take back what that answer already read. */
+    @Test
+    void anAnswerInProgressKeepsWhatItAlreadyRead() {
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        var original = new com.checkba.model.entity.ProjectFile();
+        original.setId(98L); original.setProjectId(42L);
+        when(files.findFile(98L)).thenReturn(Optional.of(original));
+        when(tools.hasTool("read")).thenReturn(true);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            var read = new ToolRegistry.ToolResult("甲方：青禾示例有限公司", null, true);
+            original.setAiBlocked(true); // the lawyer sets it right after the read
+            original.setAiBlockedAt(java.time.LocalDateTime.now());
+            return read;
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
+                AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("甲方已核对。")));
+        var ask = request("核对甲方", "in-progress", "steer");
+        ask.setMode("AGENT");
+        orchestrator.acceptInboxSubmission(inbox.submit(ask, 7L).getId());
+        assertEquals(2, modelRequests.size(), "the turn goes on to its answer");
+        assertTrue(modelRequests.get(1).toString().contains("甲方：青禾示例有限公司"), modelRequests.get(1).toString());
+        assertTrue(sseEvents.toString().contains("甲方已核对。"), sseEvents.toString());
     }
 
     @Test
@@ -2073,5 +2128,53 @@ class AgentOrchestratorInboxTest {
         run.join(5000);
         assertFalse(run.isAlive());
         assertEquals(1, modelRequests.size(), "nothing more is paid for");
+    }
+
+    /** Suspends a turn whose tool read a file, then starts a new process, as a restart of the app does. */
+    private com.checkba.model.entity.AgentInboxItem suspendedAfterReading() {
+        durableRunStates();
+        var item = inbox.submit(request("Summarise the contract", "marked", "steer"), 7L);
+        when(tools.execute(eq("read_clause"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-marked");
+            return new ToolRegistry.ToolResult("Party A is Synthetic Holdings", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("read_clause", "tool-1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertNotNull(inbox.restartCheckpoint(item));
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("Done")));
+        return item;
+    }
+
+    @Test
+    void aTurnIsNotContinuedWhenAFileWasKeptFromTheAiAfterItBegan() {
+        var item = suspendedAfterReading();
+        when(fileAccess.projectsMarkedSince(item.getCreatedAt())).thenReturn(List.of(42L));
+        assertThrows(AgentOrchestrator.MarkedSinceRestart.class, () -> orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        assertEquals(1, modelRequests.size(), "what was read before does not go out again");
+        assertNull(inbox.restartCheckpoint(item));
+        assertTrue(orchestrator.pendingRestarts(7L).isEmpty());
+        when(fileAccess.projectsMarkedSince(any())).thenReturn(List.of());
+        assertFalse(orchestrator.resumeRestart(CONV, 42L, null, 7L), "changing the mark back does not bring it back");
+    }
+
+    @Test
+    void aMarkInAProjectTheUserCannotReadDoesNotStopTheTurn() {
+        var item = suspendedAfterReading();
+        when(fileAccess.projectsMarkedSince(item.getCreatedAt())).thenReturn(List.of(43L));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        assertEquals(2, modelRequests.size());
+    }
+
+    @Test
+    void theClientIsToldWhyATurnWasNotContinued() {
+        var stopped = mock(AgentOrchestrator.class);
+        when(stopped.resumeRestart(CONV, 42L, null, 7L)).thenThrow(new AgentOrchestrator.MarkedSinceRestart());
+        try (var auth = org.mockito.Mockito.mockStatic(com.checkba.controller.AuthController.class)) {
+            auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            assertEquals(Map.of("resumed", false, "reason", "ai_blocked"), new com.checkba.controller.ai.AgentRestartController(stopped)
+                    .resume("s", new com.checkba.controller.ai.AgentRestartController.Resume(CONV, 42L, null)));
+        }
     }
 }

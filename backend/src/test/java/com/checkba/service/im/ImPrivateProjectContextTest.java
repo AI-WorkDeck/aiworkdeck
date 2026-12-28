@@ -122,4 +122,17 @@ class ImPrivateProjectContextTest {
         assertNull(AppLanguageScope.current());
     }
 
+    @Test void aFileKeptFromTheAiIsNeitherListedNorRead() throws Exception {
+        var original = file(1, 2, "青禾合同.docx"); original.setAiBlocked(true); var copy = file(2, 2, "文件（已脱敏）.docx");
+        when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(original, copy));
+        when(files.findAiBlockedCandidates(2L)).thenReturn(List.of(original));
+        when(access.canRead(any(), eq(7L))).thenReturn(true);
+        when(profiles.getProfile(2L)).thenReturn(List.of(Map.of("label", "备注", "fieldValue", "见《青禾合同.docx》")));
+        when(extractor.extract(copy)).thenReturn("正文");
+        String result = context.build(7L, project, "青禾合同", List.of(1L));
+        assertFalse(result.contains("青禾"), result); assertTrue(result.contains("已脱敏"));
+        verify(extractor, never()).extract(original);
+        when(extractor.extract(copy)).thenAnswer(call -> { copy.setAiBlocked(true); return "正文"; });
+        assertThrows(IllegalArgumentException.class, () -> context.build(7L, project), "marked while it was being read");
+    }
 }

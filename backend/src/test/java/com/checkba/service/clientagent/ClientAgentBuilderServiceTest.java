@@ -56,7 +56,7 @@ class ClientAgentBuilderServiceTest {
         cloud = mock(CloudSyncService.class);
         runner = mock(ClientAgentRunner.class);
         permissions = mock(ProjectMemberService.class);
-        builder = new ClientAgentBuilderService(vault, settings, permissions, cloud, runner);
+        builder = new ClientAgentBuilderService(vault, com.checkba.service.vault.VaultAiMarksTest.nothing(), settings, permissions, cloud, runner);
     }
 
     @AfterEach

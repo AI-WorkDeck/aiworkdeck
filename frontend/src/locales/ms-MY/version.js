@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Dinamakan semula",
   "revertConfirmContent": "Projek akan kembali kepada keadaannya dalam versi ini. Tindakan kembali ini sendiri turut direkodkan dalam garis masa, jadi anda sentiasa boleh kembali semula nanti.",
   "revertFailed": "Gagal kembali ke versi terdahulu. Sila cuba lagi nanti.",
+  "revertKeptFromAi": "Dikembalikan. {count} fail kekal disekat daripada AI; klik kanan fail untuk mengubahnya.",
   "milestoneNameRequired": "Sila namakan penanda aras ini",
   "markedMilestone": "Ditandakan sebagai penanda aras",
   "markMilestoneFailed": "Gagal menandakan. Sila cuba lagi nanti.",

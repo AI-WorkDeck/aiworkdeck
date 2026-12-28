@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Hernoemd",
   "revertConfirmContent": "Het project gaat terug naar hoe het er in deze versie uitzag. Deze terugzetactie zelf wordt ook vastgelegd in de tijdlijn, zodat je later altijd opnieuw kunt terugzetten.",
   "revertFailed": "Terugzetten mislukt. Probeer het later opnieuw.",
+  "revertKeptFromAi": "Teruggezet. {count} bestand(en) blijven verborgen voor de AI; klik met de rechtermuisknop op het bestand om dit te wijzigen.",
   "milestoneNameRequired": "Geef deze mijlpaal een naam",
   "markedMilestone": "Gemarkeerd als mijlpaal",
   "markMilestoneFailed": "Markeren mislukt. Probeer het later opnieuw.",

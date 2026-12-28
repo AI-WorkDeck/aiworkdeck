@@ -281,6 +281,7 @@ export const agentClientActionMethods = {
         if (typeof this.libreLoadFailureOf === 'function' && this.libreLoadFailureOf(this.libreOfficeExecutor)) {
             return this._docStreamText('docStreamReasonLoadFailed', '文档未能打开，内容没有写进去 / the document failed to open; nothing was written')
         }
+        if (this.editorHoldsAiBlockedFile()) return this.$t('fileTree.aiAccessRefusal')
         const currentFileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
         if (this.editorHoldsAssistantFile() || !shouldFlushDocStream(this._docStreamTargetFileId, currentFileId)) {
             if (this._docStreamTargetFileId == null) return this.$t('assistants.file.notInMatter')
@@ -662,6 +663,19 @@ export const agentClientActionMethods = {
         return fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
             .some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))
     },
+    /** 编辑器里装着「不给 AI 看」的文件（dev-board#2801）：后端知道目标时已经拦过，不知道目标或律师中途切了标签时只有这里拦得住。 */
+    editorHoldsAiBlockedFile() {
+        const fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)
+        return fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
+            .some(tab => tab.aiBlocked === true && String(tab.id) === String(fileId))
+    },
+    /** 眼前这份原件脱敏后的那份，写法同后端 context_notice 的 detail（编号/名字）；没有就不带。 */
+    openRedactedCopy() {
+        const files = this.$refs?.fileTree?.allFiles || []
+        const byId = id => id != null && files.find(file => String(file.id) === String(id))
+        const copy = byId((byId(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)) || {}).aiRedactedFileId)
+        return copy && !copy.aiBlocked ? { detail: `${copy.id}/${copy.name}` } : {}
+    },
     /**
      * 眼前开着的是助理的文件、这条命令又没有指明别的文档：文件明明开着，不能回「请先打开一个文档」。
      * 给模型的回执和对话里给律师的一行是同一句。指明了案件文档的（切走了标签等）照旧。
@@ -671,7 +685,10 @@ export const agentClientActionMethods = {
             (action.editorRunId && this._agentOpenTargets?.has(action.conversationId))
         const assistantFile = !aimed && this.agentEditorRunCurrent(action) && (this.assistantFileOpen || this.editorHoldsAssistantFile())
         if (assistantFile) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
+        const kept = !assistantFile && this.agentEditorRunCurrent(action) && this.editorHoldsAiBlockedFile()
+        if (kept) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
         const msg = assistantFile ? this.$t('assistants.file.notInMatter')
+            : kept ? this.$t('fileTree.aiAccessRefusal')
             : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
         await sendEditorResult(action.conversationId, action.requestId, false, null, msg)
     },
@@ -1151,7 +1168,7 @@ export const agentClientActionMethods = {
         // The load-failure check awaits a reply; recheck ownership before dispatching any write.
         // A successful open in this run is newer than the tool context's source-document hint.
         const expectedTarget = openTarget ? openTarget.fileId : action.targetFileId
-        if (!this.agentEditorRunCurrent(action) || this.editorHoldsAssistantFile() || (expectedTarget != null &&
+        if (!this.agentEditorRunCurrent(action) || this.editorHoldsAssistantFile() || this.editorHoldsAiBlockedFile() || (expectedTarget != null &&
             String(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)) !== String(expectedTarget))) {
             await this.rejectAgentEditorTarget(action)
             return

@@ -353,10 +353,38 @@ public class ContextAssemblerService {
                 ? "\n[Attached to this message. Read the ones you need with extract_file_text; a folder ID lists its children:"
                 : "\n[随这条消息附上的文件。需要哪份就用 extract_file_text 读；文件夹 ID 会列出子项：");
         for (com.checkba.controller.ai.AiAgentController.ContextItem item : items) {
-            sb.append("\n- fileId=").append(item.getId()).append(' ').append(attrSafe(item.getName()));
+            String refusal = aiRefusal(item);
+            sb.append("\n- fileId=").append(item.getId()).append(' ').append(attrSafe(refusal == null ? item.getName() : refusal));
             if (outsideAssistantScope(item, workspaceId)) sb.append(english ? " - " : "：").append(outsideAssistantScopeNote(english));
         }
         return sb.append(']').toString();
+    }
+
+    /** What this conversation had read of files now kept from the AI; tells the lawyer once. */
+    private EarlierReads earlierReads(Long projectId, String conversationId,
+                                      List<com.checkba.repository.ProjectAiMessageRepository.HistoryLine> history, ContextTurnSink ledger) {
+        List<com.checkba.model.entity.ProjectFile> blocked = fileAccess == null || projectId == null || history.isEmpty()
+                ? List.of() : fileAccess.aiBlockedFiles(projectId);
+        EarlierReads earlier = new EarlierReads(blocked);
+        if (earlier.firstTurnAfterReading(history, () -> messageService.attachedBeforeMark(conversationId, blocked))) {
+            ledger.notice(ContextTurnSink.AI_BLOCKED_EARLIER, null, null, null);
+        }
+        return earlier;
+    }
+
+    /** Why the AI may not see this item; null when it may. */
+    private String aiRefusal(com.checkba.controller.ai.AiAgentController.ContextItem item) {
+        if (item == null || item.isDir() || item.getId() == null) return null;
+        return com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, parseLongOrNull(item.getId().trim()));
+    }
+
+    private static String openFileKeptNote(String refusal, boolean english) {
+        if (refusal == null) return "";
+        return english
+                ? "\n\n[System reminder] A file is open in the editor, but it is set as not for the AI. You were not given its text, selection or name, "
+                    + "and document tools do not work on it. If the user asks about it, tell them: \"" + refusal + "\" Do not say that no document is open."
+                : "\n\n[系统提醒] 编辑器里开着一份文件，它已设为不给 AI 看：正文、选中的文字和文件名都没有给你，文档工具对它也不起作用。"
+                    + "用户问到这份文件时，照实告诉用户：「" + refusal + "」不要说「没有打开的文档」。";
     }
 
     /** 提示词里的 [[brand]] 换成产品名。 */
@@ -526,6 +554,9 @@ public class ContextAssemblerService {
         final Long scopeProject = parseLongOrNull(projectId);
         final boolean assistantWorkspace = assistantPolicy != null && assistantPolicy.isAssistantWorkspace(scopeProject);
         if (assistantWorkspace) activeContext = null;
+        // The open document is one the lawyer keeps from the AI: no body, selection, cursor paragraph, picture or name (dev-board#2801).
+        final String openFileRefusal = aiRefusal(activeContext);
+        if (openFileRefusal != null) activeContext = null;
         final java.util.function.LongPredicate readable = assistantPolicy == null ? null
                 : assistantPolicy.readableProjects(scopeProject, userId);
 
@@ -839,6 +870,16 @@ public class ContextAssemblerService {
 
                 if (ledger.cancelled() || Thread.currentThread().isInterrupted()) {
                     throw new java.util.concurrent.CancellationException("Attachment preparation cancelled");
+                }
+                String refusal = aiRefusal(item);
+                if (refusal != null) {
+                    systemText.append("<file id=\"").append(item.getId()).append("\">")
+                              .append(attrSafe(refusal)).append("</file>\n");
+                    ledger.attachment(item.getId(), item.getName(), item.getFileType(),
+                            isVisionCandidate(item) ? "image" : "file", false);
+                    ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(),
+                            fileAccess == null ? null : fileAccess.redactedCopyRef(parseLongOrNull(item.getId().trim())));
+                    continue;
                 }
                 if (assistantWorkspace && outsideAssistantScope(item, projectIdLong)) {
                     // 不在负责范围内：不读正文也不列目录，只说明原因
@@ -1376,6 +1417,7 @@ public class ContextAssemblerService {
             if ("ASSISTANT".equalsIgnoreCase(entity.role()) && !entity.modelText().isBlank()) assistantLeft++;
         }
         ToolRegistry registry = this.toolRegistry;
+        EarlierReads earlier = earlierReads(projectIdLong, conversationId, historyEntities, ledger);
         for (com.checkba.repository.ProjectAiMessageRepository.HistoryLine entity : historyEntities) {
             String content = entity.content();
             if (content == null || content.isBlank()) {
@@ -1409,7 +1451,8 @@ public class ContextAssemblerService {
                 boolean quote = registry != null && assistantLeft-- <= QUOTED_REPLIES;
                 historyMessages.add(dev.langchain4j.data.message.AiMessage.from(quote
                         ? HistoryReplayShape.forModel(content, name -> registry.isReadOnlyTool(name)
-                                || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name))
+                                || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name),
+                                (call, result) -> earlier.withholds(entity, call, result))
                         : HistoryReplayShape.forModel(content)));
             }
         }
@@ -1420,8 +1463,9 @@ public class ContextAssemblerService {
                     historyMessages.size(), contextCompressor.estimateTokens(historyMessages));
 
             // 获取已有的对话摘要
-            ConversationSummary existingSummary = memoryManager.getConversationSummary(conversationId)
-                    .orElse(null);
+            // 设标记之前写的摘要可能带着原件里的话：不用，按已经去掉原件内容的历史重新摘（dev-board#2801）
+            ConversationSummary existingSummary = earlier.anyBefore(historyEntities) ? null
+                    : memoryManager.getConversationSummary(conversationId).orElse(null);
 
             // 获取项目记忆
             // 项目记忆：复用上面注入时已经读到的那一份，不再查第二遍（审查 C-13）
@@ -1467,6 +1511,7 @@ public class ContextAssemblerService {
                 : activeDocumentReminder(activeContext,
                         clientCapabilityService.capabilityOf(conversationId),
                         clientCapabilityService.officeHostOf(conversationId)))
+                + openFileKeptNote(openFileRefusal, english)
                 + templateProfileFact(activeContext, clientCapabilityService.capabilityOf(conversationId), projectId)
                 + clarificationReminder(agentMode, userPrompt, english)
                 + questionPresentationReminder(agentMode, english);

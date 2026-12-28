@@ -1258,7 +1258,8 @@ public class VersionController {
         trackOp("revert");
         return ok(Map.of(
                 "sha", result.sha() == null ? "" : result.sha(),
-                "affectedFileIds", result.affectedFileIds()));
+                "affectedFileIds", result.affectedFileIds(),
+                "aiBlockedCount", result.aiBlockedCount()));
     }
 
     // ---- 稿：创建、双向切线、采纳/裁决/中止/放弃（spec 第 3 期 Task 5） --------

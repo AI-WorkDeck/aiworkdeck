@@ -338,6 +338,7 @@ public class MeetingRecordingService {
         ProjectFile file = projectFileService.createFile(meeting.getProjectId(), folder.getId(),
                 name, "docx", (long) docx.length, null, null, userId, ProjectFileService.ConflictPolicy.RENAME);
         storageServiceFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(docx));
+        keepFromAiLike(meeting, file);
         return new ExportResult(file, folder.getName());
     }
 
@@ -456,7 +457,15 @@ public class MeetingRecordingService {
         ProjectFile file = projectFileService.createFile(meeting.getProjectId(), folder.getId(),
                 name, "docx", (long) docx.length, null, null, userId, ProjectFileService.ConflictPolicy.RENAME);
         storageServiceFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(docx));
+        keepFromAiLike(meeting, file);
         return file;
+    }
+
+    /** What is written from a recording holds its words, so it follows the recording's mark (dev-board#2801). */
+    private void keepFromAiLike(MeetingRecording meeting, ProjectFile file) {
+        if (meeting.getAudioFileId() == null) return;
+        projectFileRepository.findById(meeting.getAudioFileId()).ifPresent(audio ->
+                com.checkba.service.ProjectFileAccessService.inheritAiBlock(projectFileRepository, file, audio));
     }
 
     public String buildTodosKickoffPrompt(MeetingRecording meeting, Map<Long, String> members) {

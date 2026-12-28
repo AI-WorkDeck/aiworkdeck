@@ -96,6 +96,7 @@ export default {
   changeTypeRename: 'Renamed',
   revertConfirmContent: 'The project will go back to how it looked in this version. This revert itself is also recorded in the timeline, so you can always revert again later.',
   revertFailed: 'Revert failed. Please try again later.',
+  revertKeptFromAi: "Reverted. {count} file(s) remain kept from the AI; right-click any file to change this.",
   milestoneNameRequired: 'Please name this milestone',
   markedMilestone: 'Marked as a milestone',
   markMilestoneFailed: 'Failed to mark. Please try again later.',

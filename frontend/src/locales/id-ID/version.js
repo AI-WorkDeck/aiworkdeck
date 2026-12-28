@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Diganti nama",
   "revertConfirmContent": "Proyek akan kembali ke tampilannya pada versi ini. Tindakan pengembalian ini sendiri juga dicatat dalam lini masa, sehingga Anda selalu dapat mengembalikannya lagi nanti.",
   "revertFailed": "Gagal mengembalikan. Silakan coba lagi nanti.",
+  "revertKeptFromAi": "Dikembalikan. {count} file tetap disembunyikan dari AI; klik kanan file untuk mengubahnya.",
   "milestoneNameRequired": "Silakan beri nama tonggak penting ini",
   "markedMilestone": "Ditandai sebagai tonggak penting",
   "markMilestoneFailed": "Gagal menandai. Silakan coba lagi nanti.",

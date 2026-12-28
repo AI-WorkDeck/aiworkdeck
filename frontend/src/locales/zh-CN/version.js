@@ -95,6 +95,7 @@ export default {
   changeTypeRename: '改名',
   revertConfirmContent: '项目会回到这一版的样子。这次退回本身也会记进时间线，随时可以再退回来。',
   revertFailed: '退回失败，请稍后重试',
+  revertKeptFromAi: "已退回，其中有 {count} 份文件仍设为不给 AI 看，可在文件上右键改回。",
   milestoneNameRequired: '请给这个重要版本起个名字',
   markedMilestone: '已标为重要版本',
   markMilestoneFailed: '标记失败，请稍后重试',

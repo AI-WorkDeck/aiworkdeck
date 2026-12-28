@@ -2031,5 +2031,15 @@ class DocInsightServiceTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(expected, actual);
     }
 
+    @Test
+    @DisplayName("不给 AI 看的文件：解析和深入审校开始前就拒绝，不调模型；本地审校照常（dev-board#2801）")
+    void aFileKeptFromTheAiIsRefusedBeforeAnyModelCall() {
+        var kept = doc(); kept.setAiBlocked(true);
+        when(files.findById(DOC)).thenReturn(Optional.of(kept));
+        var body = List.of(new ParagraphInput(0, "正文"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> svc.startParse(UID, PID, DOC)).getMessage().contains("不给 AI 看"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> svc.review(UID, PID, DOC, body, true, false)).getMessage().contains("不给 AI 看"));
+        verifyNoInteractions(model);
+        assertNotNull(svc.review(UID, PID, DOC, body, false, false));
+    }
 }
-

@@ -28,6 +28,7 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 - `web-plugin-views.md`：视图与标签、全局视图、宿主入口「审阅」、图标回退。红线：`ui.openWorkspace` 只能打开自己已声明的 workspace；插件禁止 Alt 双开；sidebar-only 不得被补出标签；图标接口只给 manifest 指到的那一个文件。
 - `declarative-tools.md`：声明式 Agent 工具、宿主服务表、权限升级重新同意、官方插件声明的工具。红线：权限升级必须重新征得同意；`destructive` 一律先出确认卡，`confirm:never` 无效；`services.json` 与 `HostServiceRegistry` 同批改；律所写类动作不进表；工具名以插件 id 前缀开头；律所本机台账只在桌面端可用，团队服务器一律拒绝（旧表无法按律所隔离）。
 - `host-spi.md`：plugin-api、上下文、`Docs.*`、`Evidence.linkAtQuote`、后台任务。红线：先 install plugin-api 再构建 backend；不绕开 `PluginHostImpl` 直接调 bridge；插件不自己拼证据链接原语；插件 `Files.write` 新建文件走 `createFileWithContent`，不许先建再存。
+- `ai-blocked-files.md`：插件看到的清单、正文、字节、OCR、建链、编辑器命令，以及脱敏面板的例外。红线：插件前后端都算 AI 一侧；新宿主服务的名字由出口统一遮，**正文要自己先判断**；AI 发起的脱敏一律全遮、预览不回正文。
 - `evidence-provider.md`：证据来源插件。红线：`sourceId()` 与 manifest 声明逐字一致才注册；插件不实现内部接口 `EvidenceRetriever`。
 - `contributions.md`：模板、画像、设置、皮肤、主题画廊、HR 模板包下架。红线：皮肤预览 iframe 仅 `allow-scripts`；正式包必须带上皮肤与 l10n 资源。
 - `docs-and-extract.md`：`docs.*` 与 `extract.*`。红线：单值不超过 16000 字符；费用确认框由宿主渲染，不加「免确认」参数；停用 / 封禁在下一次调用前停下；预估从不做扫描件识别；运行线程在发起人的付费作用域里读文件；实体里把 `length` 改成 TEXT 必须配升级修复；走用户自己的 AI 账户时不显示金额，等确认期间付费方变了要重新预估再问。

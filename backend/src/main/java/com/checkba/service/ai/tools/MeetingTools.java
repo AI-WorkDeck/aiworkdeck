@@ -52,6 +52,10 @@ public class MeetingTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
 
+    /** The transcript is the text of the recording file, so the mark on that file covers it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
     /** 插件 detail 是异步任务：在工具内最多等这么久，仍未完成就把 jobId 交回模型。 */
     long pollIntervalMs = 1500;
     long pollBudgetMs = 30_000;
@@ -112,7 +116,7 @@ public class MeetingTools implements AgentToolComponent {
         List<MeetingRecording> meetings = projectId == null ? List.of() : meetingService.list(projectId).stream()
                 .filter(m -> inRange(m.getCreatedAt() == null ? null : m.getCreatedAt().toLocalDate(), from, to))
                 .filter(m -> keyword == null || keyword.isBlank()
-                        || (m.getTitle() != null && m.getTitle().toLowerCase().contains(keyword.trim().toLowerCase())))
+                        || (m.getTitle() != null && titleForAi(m).toLowerCase().contains(keyword.trim().toLowerCase())))
                 .toList();
         if (meetings.isEmpty()) {
             return LangText.of(
@@ -124,7 +128,7 @@ public class MeetingTools implements AgentToolComponent {
                 "本项目的会议录音：\n", "Meeting recordings in this project:\n"));
         for (MeetingRecording m : meetings) {
             sb.append("- source=recording | meetingId=").append(m.getId())
-                    .append(" | ").append(m.getTitle());
+                    .append(" | ").append(titleForAi(m));
             if (m.getCreatedAt() != null) {
                 sb.append(LangText.of(" | 时间 ", " | time ")).append(m.getCreatedAt().format(TIME_FMT));
             }
@@ -136,6 +140,12 @@ public class MeetingTools implements AgentToolComponent {
                     .append('\n');
         }
         return sb.toString();
+    }
+
+    /** The title is often the recording's own file name, so it is hidden along with the file. */
+    private String titleForAi(MeetingRecording m) {
+        return com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m.getAudioFileId()) == null
+                ? m.getTitle() : com.checkba.service.ProjectFileAccessService.aiBlockedName();
     }
 
     private String recordingTranscript(Long projectId, Long meetingId) {
@@ -152,6 +162,8 @@ public class MeetingTools implements AgentToolComponent {
             return LangText.of("该会议不属于当前项目。",
                     "That meeting does not belong to the current project.");
         }
+        String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting.getAudioFileId());
+        if (refusal != null) return refusal;
         if (!MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
             return LangText.of(
                     "该会议尚未完成转写（当前状态：" + statusLabel(meeting.getStatus())

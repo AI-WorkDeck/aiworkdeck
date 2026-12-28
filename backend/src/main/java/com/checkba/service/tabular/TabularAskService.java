@@ -191,14 +191,19 @@ public class TabularAskService {
             throw PluginBridgeException.invalid(LangText.of("问题长度不能超过 4000 字", "Question must not exceed 4000 characters"));
         }
 
-        TabularTableSnapshot snap = reader.loadSnapshot(pluginId, projectId, tableId);
+        TabularTableSnapshot whole = reader.loadSnapshot(pluginId, projectId, tableId);
+        TabularTableSnapshot snap = whole.withoutRows(reader.rowsKeptFromAi(whole));
         List<TabularTableSnapshot.RowEntry> rows = filterScopedRows(snap.activeRows(), scopedFileIds);
         boolean english = isEnglish(language);
+        int keptRows = filterScopedRows(whole.activeRows(), scopedFileIds).size() - rows.size();
+        String keptNote = keptRows == 0 ? "" : english
+                ? "\n\n> " + keptRows + " row(s) come from files set as not for the AI and were left out of this answer."
+                : "\n\n> 有 " + keptRows + " 行来自已设为不给 AI 看的文件，这次回答没有用到。";
         if (scopedFileIds != null && !scopedFileIds.isEmpty() && rows.isEmpty()) {
             String emptyMsg = english
                     ? "No matching rows were found in the selected scope for this table."
                     : "当前筛选范围内未找到匹配的活跃文件行，请调整筛选范围后再提问。";
-            return new AskResult(snap.tableId(), snap.tableName(), emptyMsg, List.of(), 0, snap.coverage(), 0,
+            return new AskResult(snap.tableId(), snap.tableName(), emptyMsg + keptNote, List.of(), 0, snap.coverage(), 0,
                     0, 0, 0, 0, 0, 0);
         }
 
@@ -304,7 +309,7 @@ public class TabularAskService {
                             truncatedCells);
             finalAnswer = finalAnswer + cellTruncNote;
         }
-        return new AskResult(snap.tableId(), snap.tableName(), finalAnswer,
+        return new AskResult(snap.tableId(), snap.tableName(), finalAnswer + keptNote,
                 validated.citations(), validated.strippedInvalidCount(), snap.coverage(),
                 chunksActuallyProcessed, totalRows, scannedRows, truncatedRows, failedChunks,
                 truncatedCells, reduceRounds);
@@ -418,7 +423,8 @@ public class TabularAskService {
      */
     public Map<String, Object> queryStructured(String pluginId, Long projectId, String tableIdOrName, QueryFilter filter) {
         var doc = reader.resolveTable(pluginId, projectId, tableIdOrName);
-        TabularTableSnapshot snap = reader.loadSnapshot(pluginId, projectId, doc.getId());
+        TabularTableSnapshot whole = reader.loadSnapshot(pluginId, projectId, doc.getId());
+        TabularTableSnapshot snap = whole.withoutRows(reader.rowsKeptFromAi(whole));
 
         TabularTableSnapshot.ColumnDef targetCol = resolveColumn(snap, filter == null ? null : filter.columnIdOrTitle());
         String valNeedle = filter == null || filter.valueContains() == null ? "" : filter.valueContains().trim().toLowerCase(Locale.ROOT);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.im;
 
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.LangText;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
@@ -44,6 +45,10 @@ public class ImAgentService {
     private com.checkba.service.ProjectMemberService projectPermissions;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private ImSharedProjectContext sharedProjects;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.ProjectFileRepository projectFiles;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.RememberedAiMarkRepository purgedMarks;
 
     @org.springframework.beans.factory.annotation.Autowired
     public ImAgentService(ImConversationRepository conversations, ImMemberRepository members,
@@ -316,7 +321,10 @@ public class ImAgentService {
                 fingerprint.append('|').append(m.getAttachmentId()).append(':').append(uploadedBy).append(':').append(visible).append(':').append(a[3]);
                 boolean readable=Boolean.TRUE.equals(c.getAgentPrivate())
                         ? !Boolean.TRUE.equals(client.get(userId)) || userId.equals(uploadedBy) || visible : visible;
-                if (readable) {
+                if (readable && keptFromAi((String)a[7],(String)a[1])) {
+                    fingerprint.append("|kept-from-ai");
+                    context.append("附件：").append(ProjectFileAccessService.aiBlockedNotice()).append('\n');
+                } else if (readable) {
                     context.append("可读附件名称：").append(clip((String)a[1],180)).append("（正文是否读取以附件材料段说明为准）\n");
                     if (readableFiles.stream().noneMatch(file -> file.id().equals(m.getAttachmentId()))) readableFiles.add(new AttachmentRef(m.getAttachmentId(),(String)a[1]));
                 } else context.append("此消息包含未向全体成员开放的附件；附件名称和正文均未提供。\n");
@@ -326,6 +334,13 @@ public class ImAgentService {
                 Boolean.TRUE.equals(c.getAgentPrivate()),projectAssociation(c),fingerprint.toString(),List.copyOf(readers),client.keySet().stream().filter(client::get).toList(),history.stream().filter(message -> message.getId() == sourceId).map(ImMessage::getText).filter(Objects::nonNull).findFirst().orElse(""),clip(context.toString(),44000),List.copyOf(readableFiles));
     }
 
+    /** An attachment sent from a project is a copy of that file (dev-board#2801); one uploaded from the disk has no mark. */
+    private boolean keptFromAi(String sourceFileUid,String name) {
+        if (com.checkba.service.sensitive.SensitiveRecoveryKit.isRecoveryFile(name)) return true;
+        if (sourceFileUid==null || sourceFileUid.isBlank()) return false;
+        return projectFiles==null || purgedMarks==null || projectFiles.isAiBlockedUid(sourceFileUid) || purgedMarks.existsByFileUid(sourceFileUid);
+    }
+
     private String attachmentContext(Snapshot snapshot) {
         StringBuilder text=new StringBuilder();
         int start=Math.max(0,snapshot.files().size()-4);
@@ -333,6 +348,7 @@ public class ImAgentService {
         for (AttachmentRef ref:snapshot.files().subList(start,snapshot.files().size())) {
             ImAttachment file=attachments.findById(ref.id()).orElseThrow(()->bad("attachment changed"));
             text.append("\n附件材料：").append(ref.name()).append('\n');
+            if (keptFromAi(file.getSourceFileUid(),file.getName())) throw bad("attachment changed");
             if (file.getSize()>ImService.MAX_FILE_BYTES) {text.append("未读取：文件超过8MiB。\n");continue;}
             try {
                 String body=extractor.extractBytes(ref.name(),file.getContent());

@@ -121,7 +121,8 @@ public class FileTools implements AgentToolComponent {
         }
         List<String> matches = new ArrayList<>();
         final java.util.function.Predicate<Path> trashed =
-                trashedPathFilter(com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong());
+                trashedPathFilter(com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong())
+                        .or(aiBlockedOnDisk(com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong()));
         
         Path root = currentProjectRoot();
         Path startDir = root;
@@ -219,7 +220,16 @@ public class FileTools implements AgentToolComponent {
             Path path = resolvePath(filePath);
             if (!Files.exists(path) || isTrashedPath(path)) return "Error: File does not exist.";
             if (Files.isDirectory(path)) return "Error: Path is a directory.";
+            // Internal folders hold the names and old contents of every file, those kept from the AI too
+            for (Path part : currentProjectRoot().relativize(path)) {
+                String folder = part.toString();
+                if (".awd".equalsIgnoreCase(folder) || ".git".equalsIgnoreCase(folder)) return "Error: File does not exist.";
+            }
             if (SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString())) return SensitiveRecoveryKit.aiReadNotice();
+            Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
+            if (aiBlockedOnDisk(projectId).test(path)) {
+                return "Error: " + fileAccess.aiRefusalOnDisk(projectId, storageResolver, path);
+            }
             if (Files.size(path) > 10 * 1024 * 1024) return "Error: File too large (>10MB).";
             
             // Use unified extractor：图片/PDF 走 OCR，纯文本直读，其余（docx/xlsx/pptx 等
@@ -295,6 +305,7 @@ public class FileTools implements AgentToolComponent {
             // 供 rename_project_file 使用，不必再绕 doc/pdf 专用列表
             var index = dbPathIndex(projectId);
             final java.util.function.Predicate<Path> trashed = trashedPathFilter(projectId);
+            final java.util.function.Predicate<Path> aiBlocked = aiBlockedOnDisk(projectId);
             String prefix = projectDataDir.relativize(dir.normalize()).toString().replace('\\', '/');
 
             // Stream and sort: Directories first, then files
@@ -315,6 +326,12 @@ public class FileTools implements AgentToolComponent {
                     String idNote = pf == null
                             ? " (unregistered: not in the file tree; read it by path with read_file)"
                             : (Files.isDirectory(path) ? " (folderId=" : " (fileId=") + pf.getId() + ")";
+                    if (pf != null && !Files.isDirectory(path) && !com.checkba.service.ProjectFileAccessService.canAiRead(pf)) {
+                        name = ToolFileGuard.listedName(pf);
+                    } else if (aiBlocked.test(path)) {
+                        name = ToolFileGuard.listedName(null);
+                        idNote = "";
+                    }
                     sb.append(type).append(" ").append(name).append(idNote).append("\n");
                 });
             }
@@ -474,6 +491,7 @@ public class FileTools implements AgentToolComponent {
                 if (found >= 50) break;
                 if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId()) || !readable.test(f)) continue;
                 if (f.getName() == null || !f.getName().toLowerCase().contains(kwLower)) continue;
+                if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) continue;
                 String relativePath = f.getFilePath() != null ? f.getFilePath() : f.getName();
                 sb.append("- [项目: ").append(p.getName()).append(" (projectId=").append(p.getId())
                         .append(")] ").append(relativePath)
@@ -542,7 +560,7 @@ public class FileTools implements AgentToolComponent {
             boolean isDir = "folder".equalsIgnoreCase(child.getFileType()) || Boolean.TRUE.equals(child.getIsFolder());
             String line = "- " + (isDir ? "[" + AttachmentMessages.text("folder") + "] " : "")
                     + "id=" + child.getId() + ", " + AttachmentMessages.text("folderName")
-                    + folderLabel(child.getName(), 160)
+                    + folderLabel(isDir ? child.getName() : ToolFileGuard.listedName(child), 160)
                     + (isDir || child.getFileType() == null ? "" : ", "
                     + AttachmentMessages.text("folderType") + folderLabel(child.getFileType(), 32)) + "\n";
             if (sb.length() + line.length() > entriesEnd && next > start) break;
@@ -1060,7 +1078,7 @@ public class FileTools implements AgentToolComponent {
                                 + "(check the path with list_files or search_project_files).");
                     }
                 }
-                String label = target instanceof Long ? file.getName() + " (fileId=" + file.getId() + ")"
+                String label = target instanceof Long ? ToolFileGuard.listedName(file) + " (fileId=" + file.getId() + ")"
                         : target + " (fileId=" + file.getId() + ")";
                 if (Boolean.TRUE.equals(file.getIsDeleted())) {
                     // 本批里先移入的父文件夹已经把它带进去了，或者它早就在回收站：目标已达成，不算失败
@@ -1344,6 +1362,13 @@ public class FileTools implements AgentToolComponent {
         return index;
     }
 
+    /** {@link #relativeProjectPath} for a list the model reads: the folder stays, a name kept from the AI does not. */
+    static String listedPath(ProjectFile file, java.util.Map<Long, ProjectFile> byId) {
+        String path = relativeProjectPath(file, byId);
+        return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? path
+                : path.substring(0, path.length() - file.getName().length()) + ToolFileGuard.listedName(file);
+    }
+
     /** 只沿项目内存活目录拼相对路径；异常父链停在已知部分，不按全局 ID 追查或读取物理路径。 */
     static String relativeProjectPath(ProjectFile file, java.util.Map<Long, ProjectFile> byId) {
         StringBuilder path = new StringBuilder(file.getName());
@@ -1368,6 +1393,11 @@ public class FileTools implements AgentToolComponent {
      */
     private boolean isTrashedPath(Path path) {
         return trashedPathFilter(com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong()).test(path);
+    }
+
+    /** Files kept from the AI, by where they lie on disk; the path tools never see the database row otherwise. */
+    private java.util.function.Predicate<Path> aiBlockedOnDisk(Long projectId) {
+        return projectId == null || fileAccess == null ? p -> false : fileAccess.aiBlockedOnDisk(projectId, storageResolver);
     }
 
     /** 一次读库、可对多个路径复用的回收站判定（遍历目录时不要逐个文件重读库）。 */

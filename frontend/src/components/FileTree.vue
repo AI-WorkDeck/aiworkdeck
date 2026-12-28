@@ -278,6 +278,16 @@
             </view>
             <text class="context-menu-text">{{ $t('fileTree.clientAccessTitle') }}</text>
           </view>
+          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle'" class="context-menu-item" @tap="handleFileAiAccess(contextMenu.targetItem)">
+            <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" stroke-linecap="round" stroke-linejoin="round"/>
+                <path v-if="!contextMenu.targetItem.aiBlocked" d="M4 4l16 16" stroke-linecap="round"/>
+                <circle v-else cx="12" cy="12" r="3"/>
+              </svg>
+            </view>
+            <text class="context-menu-text">{{ $t(contextMenu.targetItem.aiBlocked ? 'fileTree.aiAccessAllow' : 'fileTree.aiAccessBlock') }}</text>
+          </view>
         </view>
         <view class="context-menu-group">
           <view v-if="canPrintContext()" class="context-menu-item" @tap="handleContextPrint">
@@ -586,6 +596,11 @@
                </text>
             </text>
             <text v-if="isTagView && renamingId !== item.id" class="tag-file-location" :title="tagFileLocation(item)">{{ tagFileLocation(item) }}</text>
+            <text
+              v-if="!item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
+              class="tree-item-due"
+              :title="$t('fileTree.aiAccessRefusal')"
+            >{{ $t('fileTree.aiAccessBadge') }}</text>
             <!-- C12：仅在本机（未共享）/ 仅在同事的电脑上 -->
             <text
               v-if="!item.isFolder && viewMode !== 'recycle' && localOnlyByFileId[item.id]"
@@ -731,6 +746,11 @@
                </text>
             </text>
             <text v-if="isTagView && renamingId !== item.id" class="tag-file-location" :title="tagFileLocation(item)">{{ tagFileLocation(item) }}</text>
+            <text
+              v-if="!item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
+              class="tree-item-due"
+              :title="$t('fileTree.aiAccessRefusal')"
+            >{{ $t('fileTree.aiAccessBadge') }}</text>
             <!-- C12：仅在本机（未共享）/ 仅在同事的电脑上 -->
             <text
               v-if="!item.isFolder && viewMode !== 'recycle' && localOnlyByFileId[item.id]"
@@ -900,6 +920,7 @@ import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, create
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
+import { askGuessedFiles, changeAiAccess } from '@/utils/aiAccess.js'
 import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles, collectSubtreeIds } from '@/utils/fileTreeRecycle.js'
 import { groupByParent, buildTreeFromGroups } from '@/utils/fileTreeBuild.js'
 import { evidenceRefCounts } from '@/services/api.js'
@@ -1542,6 +1563,22 @@ export default {
         if (current()) this.fileAccessBusy = false
       }
     },
+    async handleFileAiAccess(item) {
+      this.closeContextMenu()
+      if (!item || item.isFolder || item.readOnly || this.viewMode === 'recycle' || this.fileAccessBusy) return
+      const projectId = this.projectId
+      const requestId = ++this.fileAccessRequest
+      const isCurrent = () => requestId === this.fileAccessRequest && String(projectId) === String(this.projectId)
+      this.fileAccessBusy = true
+      try {
+        const changed = await changeAiAccess({ projectId, file: item, blocked: !item.aiBlocked, isCurrent,
+          openSettings: opts => uni.$emit('awd:open-settings', opts),
+          openVault: path => uni.$emit('awd:open-vault', path ? { path } : {}) })
+        if (changed) await this.loadFiles()
+      } finally {
+        if (isCurrent()) this.fileAccessBusy = false
+      }
+    },
     // BUG-40：Plan 模式落盘的根目录物理名是英文 "AI Assistant Files"（后端契约，
     // ProjectOverviewService.AI_ARTIFACT_FOLDER_NAME，改物理名要动落盘路径/统计条剔除
     // 逻辑等多处后端代码，风险不小）。这里只在文件树的展示层加一个中文别名，
@@ -1697,6 +1734,9 @@ export default {
 
           this.files = this.buildTreeView(this.allFiles, this.parentId)
           if (typeof this.saveSnapshotToCache === 'function') this.saveSnapshotToCache()
+          const here = () => String(projectId) === String(this.projectId)
+          askGuessedFiles({ projectId, files: this.allFiles.filter(f => !f.readOnly), isCurrent: here })
+            .then(changed => { if (changed) this.loadFiles() }).catch(() => {})
         } else {
           // 只加载当前文件夹下的文件
           let files = await getProjectFiles(projectId, this.parentId)
