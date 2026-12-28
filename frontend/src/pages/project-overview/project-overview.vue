@@ -3606,14 +3606,14 @@ export default {
     }
   },
   computed: {
+    clientAgentAvailable() {
+      return clientAgentBuilderAvailable(this.licenseSite)
+    },
     quickstartEditorDegraded() {
       return isQuickstartEditorDegraded()
     },
     quickstartSampleProject() {
       return this.hasNamedProject && isQuickstartSampleProject(this.project)
-    },
-    clientAgentAvailable() {
-      return clientAgentBuilderAvailable(this.licenseSite)
     },
     companyLine() {
       return this.$t(companyLabelKey(this.project.projectType), { name: this.project.listedCompanyName })
