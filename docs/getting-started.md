@@ -13,20 +13,20 @@ You need **Docker with Compose v2 running**, **JDK 21**, **Node.js with npm** (2
 
 ### 中国大陆（推荐：北京 OSS 固定版本源码包 + 默认预构建后端）
 
-> **占位符替换说明**：下方命令中的 `<VERSION_PLACEHOLDER>`、`<SHA12_PLACEHOLDER>` 与 `<SRC_TARBALL_SHA256_PLACEHOLDER>` 为发布前占位符。**合并本改动并由 CI 产出对应提交的产物后，由交付负责人手动上传至北京 OSS 公开桶 `awd-gf-demo-image`（目录 `demo/quickstart/sha-<sha12>/`），再将本节占位符替换为实际版本号、12 位提交号与源码包 SHA256。**
+> 下面固定的是 `master` 提交 `6ac14177e121`（0.100.0 开发版，2026-12-28）的源码包，由 CI 在同一提交构建，存放在北京 OSS 公开桶 `awd-gf-demo-image` 的 `demo/quickstart/sha-6ac14177e121/` 目录。
 
 请按固定版本下载源码包并校验 SHA256，无需设置任何环境变量即可默认使用同提交的预构建后端（支持 macOS Apple Silicon / Intel、Linux x86_64 / arm64）：
 
 ```bash
-# 固定版本：<VERSION_PLACEHOLDER>（提交：<SHA12_PLACEHOLDER>；由交付负责人合并上传后替换）
-SRC_URL="https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo/quickstart/sha-<SHA12_PLACEHOLDER>/aiworkdeck-quickstart-src-<SHA12_PLACEHOLDER>.tar.gz"
-SRC_SHA256="<SRC_TARBALL_SHA256_PLACEHOLDER>"
+# 固定版本：master 6ac14177e121（0.100.0 开发版）
+SRC_URL="https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo/quickstart/sha-6ac14177e121/aiworkdeck-quickstart-src-6ac14177e121.tar.gz"
+SRC_SHA256="048dec8fa09e50fd1590a11bb8e1ea5858478e7462abf868d2aefd30236ba625"
 
-curl -fL "$SRC_URL" -o "aiworkdeck-quickstart-src-<SHA12_PLACEHOLDER>.tar.gz"
+curl -fL "$SRC_URL" -o "aiworkdeck-quickstart-src-6ac14177e121.tar.gz"
 # macOS 用 shasum -a 256，Linux 可用 sha256sum
-printf '%s  %s\n' "$SRC_SHA256" "aiworkdeck-quickstart-src-<SHA12_PLACEHOLDER>.tar.gz" | shasum -a 256 -c -
-tar -xzf "aiworkdeck-quickstart-src-<SHA12_PLACEHOLDER>.tar.gz"
-cd "aiworkdeck-quickstart-<SHA12_PLACEHOLDER>"
+printf '%s  %s\n' "$SRC_SHA256" "aiworkdeck-quickstart-src-6ac14177e121.tar.gz" | shasum -a 256 -c -
+tar -xzf "aiworkdeck-quickstart-src-6ac14177e121.tar.gz"
+cd "aiworkdeck-quickstart-6ac14177e121"
 ./scripts/quickstart.sh
 ```
 
