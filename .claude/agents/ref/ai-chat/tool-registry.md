@@ -15,6 +15,20 @@
 
 `ToolRegistry.requiresConfirmation(name)`：内置工具 `access=DESTRUCTIVE`（含按名推断），声明式插件工具 `destructive`/服务操作本身 destructive/`confirm:always`；`confirm:never` 对 destructive 无效。插件 JAR `@Tool` 与用户 MCP 不过闸。`AgentOrchestrator` 的原生与 XML 两条分发路径在 `dispatchTool` 之前调 `confirmationGate`：不分发，用 `DestructiveConfirmation.question` 生成 ask_user 卡（「确认执行「<展示名>」：<参数摘要>？」，选项 执行/取消，中英 LangText），走既有 `stopForAskUser`（AWAITING_INPUT，不新增状态），同批后续调用跳过。挂起的调用（工具名+原参数）经 `AgentInboxService.rememberPendingCall` 写进本轮请求快照（`_pendingCall*`，重启后仍在；未装配 inbox 的测试走内存兜底）。用户的回答是下一轮 `<ask_user_answer id>` 消息：`takePendingCall` 一次性取走，仅「单选执行/Run」时 `replayPendingCall` 以原参数直连 `dispatchTool` 执行一次（不再过闸，ASK 模式不重放），结果作末位 `[系统提醒]` 交给模型；其余答复（取消、其他自由输入、空）注入「用户取消了「X」」。每次都问，没有「本轮不再询问」。参数摘要 `summarizeArgs` 只给标识/数量并截断，`content/text/body…` 或超长字符串只报字数。声明式 destructive 工具因此恢复注册（此前被 bind 跳过）。MCP 投影仍永不含 destructive；凡 `requiresConfirmation` 为真的工具（destructive / `confirm:always`）一律不投影 MCP，哪怕声明 `mcp:true`（外部 Agent 答不了确认卡，`McpToolProjectionTest` 钉着）。回归 `AgentOrchestratorDestructiveConfirmTest`、`PluginDeclaredToolsTest`。插件工具定义升级（access 升档、confirm 放松、MCP 投影打开、非 read 改 handler/schema、新增非 read 工具）未经用户批准前 `bind` 返回 null，于是不下发、不投影、不过确认闸也执行不了；判定按清单对象引用，`requiresConfirmation` 与分发之间插件被重装成更高权限也只会被拒（见 ref/plugin-system/declarative-tools.md，`PluginToolEscalationConsentTest`）。子 Agent（`SubAgentService.executeScoped`）没有确认卡可出：`requiresConfirmation` 为真的工具在子 Agent 里一律拒绝、交回主 Agent（`SubAgentServiceTest.confirmationGatedToolRefusedInsideSubAgent`）——此前它们在子 Agent 里不经确认直接执行。
 
+### 日程确认卡（`task_create`，dev-board#2895）
+
+律师只是问日期，模型也会自己建事项，建了就入库，自托管服务器上作为案件成员的客户当场看得到。所以**没有要求就不写库**：提议期间数据库里没有任何一行，取消或不理就从未存在（不许改成「先存再标记」）。
+
+- **谁来判**：`AgentOrchestrator.holdForScheduleCard`（原生与 XML 两条循环都接），按 `ScheduleRequest.asked` 读**用户本轮自己打的字**。不看模型参数、工具结果、文件、附件、选区；引用、代码、标签剔除（可跨行、可套着；没配上对就分不清是谁的话，算没要求）；超过 200 字先判长度，直接算没要求；否定、任何条件（如果、若、等…后、只要、when、once、provided…，连引用里的字一起看）、转述别人的话、单纯问日期都不算；从最后一句往前找，单独一句「算了 / never mind」、读不清的或太长的一句都到此为止，不再用更早的要求；只认中英文，其余语言一律出卡。短答「加吧 / yes, add them」要上一条助理消息真的提议过；光「好 / ok」出卡。拿不准就出卡。续写指令（`guard.syntheticMessage`）与插件开的会话不算用户的话。
+- **不要改成 `@ToolMeta(confirm = true)`**：那会让明确要求也出卡，并把它从 MCP 投影里去掉。MCP 直接调 `ToolRegistry`，不经过这里，行为不变。
+- **一批一张卡**：同一回复里的全部 `task_create` 先在 `ScheduleConfirmation.propose` 下各跑一遍现有检查（`TaskTools` 走到写库前停住交出条目，不写）；全过才出卡，有一条不过就不出卡，那条回原来的校验错误，其余回「还没有创建」。卡上写不下时也不出卡，让模型分批。排在只读调用后面的照旧按「读后跟写」推迟，不进卡，确认后告诉模型还有哪些没处理。**单测里预检也是一次 `toolRegistry.execute`**：断言没写库要看 `ScheduleConfirmation.proposing()`，不能用 `never().execute`。
+- **确认**：挂起调用是卡上的条目（`pendingArgs`，含定下的案件编号，和出卡时服务端核实过的计算日期 `computedDate`），`takePendingCall` 一次性取走后 `replaySchedule` 按顺序逐条写，每条再过全部检查；重复回答不重写。`ComputedDeadlines` 只在内存里，重启后 COMPUTED 的那条靠 `computedDate` 放行，只认这一条、这一天；不许拿模型填的 dateBasis 代替它。
+- **按钮**：会议录音与腾讯会议的「提取待办」由后端生成提示词，经 `ScheduleButtonPrompts.issue` 按用户登记（内存、1 小时、整段一致才算），发回来直接写。文件里抄一段相同措辞没有登记，照样出卡；重启或过期后也出卡。
+- **没人按按钮的地方**：交办运行只有交办内容本身要求记日程才写（`askedByInstruction`，只读前 4000 字；事件条件算要求；「提醒我」不算，那多半是要结果），否则拒绝并让模型把日期写进结果；子 Agent 一律拒绝，交回主 Agent。
+- 不在此闸内：`task_update` 改日期、插件代码的 `calendar.create`。
+- 回归 `ScheduleConfirmCardTest`（H2、客户成员的四个接口）、`ScheduleGateTest`、`ScheduleRequestTest`、`SubAgentServiceTest.scheduleItemsAreNotCreatedInsideASubAgent`。
+
+
 **工具返回之后才停的一张卡（dev-board#2839）**：编辑器开不了修订、一字未写时，两条分发路径在 `dispatchTool` 返回后取 `EditorBridgeService.takeUntrackedQuestion`，非空就走同一个 `stopForAskUser`（同批后续调用不执行）。它与破坏性确认相反，**答复后不重放原调用**：下一轮开头 `applyUntrackedAnswer` 记下选择，把「现在什么都还没改、律师选了什么」作为 UserMessage 交给模型，由它重新调用。契约见 `ai-doc-bridge.md`「开不了修订就一字不写」。
 
 ## PLAN 模式只给只读工具（dev-board#1978）

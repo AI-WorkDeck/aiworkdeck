@@ -221,4 +221,17 @@ class OpenRouterProviderRequeueTest {
         assertEquals(1, bodies.size(), "停止之后不许再发请求");
         verify(sse, org.mockito.Mockito.never()).send(any(), eq("provider_retry"), any());
     }
+
+    @Test
+    @DisplayName("dev-board#2894：编排器不许再发付费请求时，31 秒只有保活也不换家重发")
+    void noRequeueWhenTheTurnForbidsPaidResends() throws Exception {
+        serve("Wafer");
+        Setup s = startRound();
+        s.handler.setResendCheck(() -> false);
+        s.clock.addAndGet(31_000_000_000L);
+        assertFalse(s.handler.checkProviderRequeue());
+        Thread.sleep(200);
+        assertEquals(1, bodies.size());
+        verify(s.sse, org.mockito.Mockito.never()).send(any(), eq("provider_retry"), any());
+    }
 }

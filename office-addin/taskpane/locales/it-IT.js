@@ -99,6 +99,8 @@ export default {
   "quotaExhaustedNotice": "Il saldo del tuo account è insufficiente; questo turno è stato interrotto. Quando la ricarica viene accreditata, reinvia questo messaggio per continuare.",
   "quotaExhaustedNoticeNoTopUp": "Il saldo del tuo account è insufficiente; questo turno è stato interrotto. Contatta il gestore di questo servizio.",
   "dataPolicyUnavailableNotice": "Il modello è temporaneamente non disponibile. Riprova tra poco oppure scegli un altro modello.",
+  "emptyAnswerNotice": "Questa volta il modello non ha dato alcuna risposta. Invia di nuovo il messaggio oppure scegli un altro modello. I passaggi già completati vengono comunque conteggiati nell’utilizzo.",
+  "emptyAnswerAfterChangeNotice": "Il modello potrebbe aver già apportato modifiche, ma non ha dato alcuna spiegazione. Controlla i file e l’agenda prima di decidere se inviare di nuovo il messaggio. I passaggi già completati vengono comunque conteggiati nell’utilizzo.",
   "addinDefaultProjectName": "Progetto temporaneo del plugin",
   "newProjectOption": "+ Nuovo progetto",
   "newProjectTitle": "Nuovo progetto",

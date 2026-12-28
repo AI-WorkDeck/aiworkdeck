@@ -99,6 +99,8 @@ export default {
   "quotaExhaustedNotice": "帳戶餘額不足，本輪已中止。儲值到帳後重發這條訊息即可繼續。",
   "quotaExhaustedNoticeNoTopUp": "帳戶餘額不足，本輪已中止。請聯絡本服務的營運方。",
   "dataPolicyUnavailableNotice": "模型暫時無法使用：請稍後重試，或換一個模型。",
+  "emptyAnswerNotice": "模型這次沒有給出回答。請再傳送一次，或換一個模型。已完成的步驟仍會計入用量。",
+  "emptyAnswerAfterChangeNotice": "模型可能已經變更了部分內容，但沒有給出說明。請先查看檔案和行事曆，再決定是否重新傳送。已完成的步驟仍會計入用量。",
   "addinDefaultProjectName": "外掛臨時專案",
   "newProjectOption": "+ 新建專案",
   "newProjectTitle": "建立專案",

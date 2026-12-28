@@ -65,6 +65,9 @@ public final class LlmErrorClassifier {
      */
     public static final String DATA_POLICY_UNAVAILABLE_MARKER = "AI_DATA_POLICY_UNAVAILABLE";
 
+    /** 模型正常收了尾却没有给出回答（dev-board#2894，{@link Kind#EMPTY_ANSWER}）。 */
+    public static final String EMPTY_ANSWER_MARKER = "AI_EMPTY_ANSWER";
+
     private LlmErrorClassifier() {
     }
 
@@ -80,6 +83,11 @@ public final class LlmErrorClassifier {
          * （{@link #requiresZeroRetentionFailover}），一个都没有就终态提示，绝不落到会留存提示的模型上。
          */
         DATA_POLICY_UNAVAILABLE(0, 0),
+        /**
+         * 流正常结束、没有正文也没有工具调用（dev-board#2894，{@code EmptyResponseException}）：这一次照样计费，
+         * 所以不在同一模型上重试；编排器一轮只换一次模型，本轮已改过东西时不换。
+         */
+        EMPTY_ANSWER(0, 0),
         /** 地域拒绝（403 + 地域语义）：同一网络重试永远不会好，只能换到区域无关的模型 */
         REGION_BLOCKED(0, 0),
         /**
@@ -166,6 +174,7 @@ public final class LlmErrorClassifier {
                         "is currently unavailable (possibly retired)");
                 case DATA_POLICY_UNAVAILABLE -> com.checkba.service.LangText.of("暂时不可用",
                         "is temporarily unavailable");
+                case EMPTY_ANSWER -> com.checkba.service.LangText.of("没有给出回答", "gave no answer");
                 case REGION_BLOCKED -> com.checkba.service.LangText.of("在当前网络环境不可用（服务商按地域拒绝）",
                         "is unavailable on the current network (rejected by the provider for this region)");
                 case QUOTA_EXHAUSTED -> com.checkba.service.LangText.of("账户余额不足",
@@ -198,6 +207,7 @@ public final class LlmErrorClassifier {
             case CONTEXT_OVERFLOW -> CONTEXT_OVERFLOW_MARKER + ": " + body;
             case NETWORK_UNREACHABLE -> NETWORK_UNREACHABLE_MARKER + ": " + body;
             case DATA_POLICY_UNAVAILABLE -> DATA_POLICY_UNAVAILABLE_MARKER + ": " + body;
+            case EMPTY_ANSWER -> EMPTY_ANSWER_MARKER + ": " + body;
             default -> body;
         };
     }
@@ -330,10 +340,20 @@ public final class LlmErrorClassifier {
         return null;
     }
 
+    /** 异常链上的「没有给出回答」；没有返回 null。 */
+    static OpenRouterStreamingChatModel.EmptyResponseException emptyAnswer(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof OpenRouterStreamingChatModel.EmptyResponseException empty) return empty;
+        }
+        return null;
+    }
+
     /**
      * 按异常链分类。就近优先：链上先出现的判定生效，避免外层包装异常的通用文案盖过内层状态码。
      */
     public static Kind classify(Throwable err) {
+        // 按类型认、整条链都看：外层包装异常的文案不许先把它判成别的
+        if (findOwnAi(err) == null && emptyAnswer(err) != null) return Kind.EMPTY_ANSWER;
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
             if (t instanceof com.checkba.service.ai.own.OwnAiException own) {
                 return classifyOwnAi(own.reason());

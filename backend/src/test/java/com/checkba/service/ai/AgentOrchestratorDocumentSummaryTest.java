@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -770,5 +771,95 @@ class AgentOrchestratorDocumentSummaryTest {
             assertTrue(text.contains("{doc}"), locale);
             savedClaims.forEach(claim -> assertFalse(text.contains(claim), locale + " claims a save: " + claim));
         });
+    }
+
+    // dev-board#2281: the summary round ends without an answer (the transport reports that as an error)
+    @Test
+    void summaryStreamWithoutAnAnswerKeepsTheFactualFallbackInsteadOfAnError() {
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), AiMessage.from("")));
+        model.lastError = new OpenRouterStreamingChatModel.EmptyResponseException(null);
+        run(model, activeDoc());
+        assertEquals(3, model.calls.get());
+        assertFalse(sseEvents.contains("error"), sseEvents.toString());
+        String fallback = "正文已发往《起诉状.docx》。AI 没有生成修改说明，请浏览全文核对";
+        assertTrue(eventText("text_delta").contains(fallback), eventText("text_delta"));
+        assertTrue(persisted().contains(fallback), persisted());
+        assertEquals(1, persisted().split("信件正文", -1).length - 1);
+    }
+
+    /** Same, in the second, tool-free summary round. */
+    @Test
+    void retriedSummaryStreamWithoutAnAnswerKeepsTheFactualFallback() {
+        AiMessage toolOnly = AiMessage.from(List.of(ToolExecutionRequest.builder().id("again")
+                .name("doc_start_stream").arguments("{}").build()));
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), toolOnly, AiMessage.from("")));
+        model.lastError = new OpenRouterStreamingChatModel.EmptyResponseException(null);
+        run(model, activeDoc());
+        assertEquals(4, model.calls.get());
+        assertFalse(sseEvents.contains("error"), sseEvents.toString());
+        assertTrue(persisted().contains("AI 没有生成修改说明"), persisted());
+    }
+
+    /** The summary round's empty answer waits in the turn executor (as after a real HTTP callback) while the user stops. */
+    private List<Runnable> queueTheEmptySummaryThenStop() {
+        List<Runnable> queued = new ArrayList<>();
+        String thread = Thread.currentThread().getName();
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), AiMessage.from("")));
+        model.lastError = new OpenRouterStreamingChatModel.EmptyResponseException(null);
+        model.beforeCompletion = index -> {
+            if (index != 2) return;
+            orchestrator.setTurnExecutor(queued::add);
+            Thread.currentThread().setName("OkHttp test");
+        };
+        try {
+            run(model, activeDoc());
+        } finally {
+            Thread.currentThread().setName(thread);
+            orchestrator.setTurnExecutor(null);
+        }
+        assertEquals(1, queued.size());
+        assertEquals(AgentRunStateService.RunStatus.RUNNING, runState.get("doc-summary").status());
+        assertTrue(orchestrator.setCancelled("doc-summary"));
+        return queued;
+    }
+
+    @Test
+    void aQueuedEmptySummaryEndsOnceAsCancelled() {
+        List<Runnable> queued = queueTheEmptySummaryThenStop();
+        queued.forEach(Runnable::run);
+        assertEquals(1, queued.size());
+        assertEquals(1, sseEvents.stream().filter("cancelled"::equals).count(), sseEvents.toString());
+        assertFalse(sseEvents.contains("bubble_end"), sseEvents.toString());
+        assertFalse(sseEvents.contains("error"), sseEvents.toString());
+        assertEquals(AgentRunStateService.RunStatus.CANCELLED, runState.get("doc-summary").status());
+        assertFalse(persisted().contains("AI 没有生成修改说明"), persisted());
+    }
+
+    @Test
+    void aQueuedEmptySummaryLeavesTheNewerTurnAlone() {
+        List<Runnable> queued = queueTheEmptySummaryThenStop();
+        List<StreamingResponseHandler<AiMessage>> newer = new ArrayList<>();
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(new StreamingChatLanguageModel() {
+            @Override public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) { newer.add(handler); }
+            @Override public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
+                                           StreamingResponseHandler<AiMessage> handler) { newer.add(handler); }
+        });
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L); request.setConversationId("doc-summary");
+        request.setMessage("你好"); request.setModel(MODEL);
+        orchestrator.handleUserMessage(request, 7L);
+        assertEquals(1, newer.size());
+        List<String> before = List.copyOf(sseEvents);
+
+        queued.forEach(Runnable::run);
+
+        assertEquals(before, sseEvents, "the older turn sends nothing into the newer one");
+        verify(sse, never()).close(any(), org.mockito.ArgumentMatchers.anyLong());
+        assertEquals(AgentRunStateService.RunStatus.RUNNING, runState.get("doc-summary").status());
+        newer.get(0).onNext("你好，请讲。");
+        newer.get(0).onComplete(Response.from(AiMessage.from("你好，请讲。")));
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("doc-summary").status());
+        assertTrue(persisted().contains("你好，请讲。"), persisted());
+        assertFalse(persisted().contains("信件正文"), persisted());
     }
 }

@@ -99,6 +99,8 @@ export default {
   "quotaExhaustedNotice": "アカウント残高が不足しているため、今回の処理を中止しました。チャージの反映後、このメッセージを再送信すると続行できます。",
   "quotaExhaustedNoticeNoTopUp": "アカウント残高が不足しているため、今回の処理を中止しました。このサービスの運営者にお問い合わせください。",
   "dataPolicyUnavailableNotice": "モデルは一時的に利用できません。 しばらくしてから再試行するか、別のモデルを選択してください。",
+  "emptyAnswerNotice": "今回、モデルから回答がありませんでした。メッセージをもう一度送信するか、別のモデルを選択してください。完了済みのステップは通常どおり使用量に計上されます。",
+  "emptyAnswerAfterChangeNotice": "モデルがすでに変更を加えた可能性がありますが、説明はありませんでした。ファイルと予定を確認してから、メッセージを再送信するかどうかを判断してください。完了済みのステップは通常どおり使用量に計上されます。",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

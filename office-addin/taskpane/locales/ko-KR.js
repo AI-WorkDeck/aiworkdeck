@@ -99,6 +99,8 @@ export default {
   "quotaExhaustedNotice": "계정 잔액이 부족하여 이번 요청이 중단되었습니다. 충전 금액이 반영된 뒤 이 메시지를 다시 보내면 계속할 수 있습니다.",
   "quotaExhaustedNoticeNoTopUp": "계정 잔액이 부족하여 이번 요청이 중단되었습니다. 이 서비스의 운영자에게 문의하세요.",
   "dataPolicyUnavailableNotice": "모델을 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하거나 다른 모델을 선택하세요.",
+  "emptyAnswerNotice": "이번에는 모델이 답변을 제공하지 않았습니다. 메시지를 다시 보내거나 다른 모델을 선택하세요. 이미 완료된 단계는 그대로 사용량에 포함됩니다.",
+  "emptyAnswerAfterChangeNotice": "모델이 이미 일부 내용을 변경했을 수 있지만 설명을 제공하지 않았습니다. 파일과 일정을 먼저 확인한 후 메시지를 다시 보낼지 결정하세요. 이미 완료된 단계는 그대로 사용량에 포함됩니다.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

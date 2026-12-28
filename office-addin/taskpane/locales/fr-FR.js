@@ -99,6 +99,8 @@ export default {
   "quotaExhaustedNotice": "Le solde de votre compte est insuffisant ; ce tour a été interrompu. Une fois la recharge effectuée, renvoyez ce message pour continuer.",
   "quotaExhaustedNoticeNoTopUp": "Le solde de votre compte est insuffisant ; ce tour a été interrompu. Veuillez contacter l’exploitant de ce service.",
   "dataPolicyUnavailableNotice": "Le modèle est temporairement indisponible. Réessayez dans un instant ou choisissez un autre modèle.",
+  "emptyAnswerNotice": "Le modèle n’a pas donné de réponse cette fois. Renvoyez votre message ou choisissez un autre modèle. Les étapes déjà terminées restent comptées dans l’utilisation.",
+  "emptyAnswerAfterChangeNotice": "Le modèle a peut-être déjà effectué des modifications, mais n’a donné aucune explication. Vérifiez vos fichiers et votre agenda avant de décider de renvoyer ou non le message. Les étapes déjà terminées restent comptées dans l’utilisation.",
   "addinDefaultProjectName": "Projet temporaire du plugin",
   "newProjectOption": "+ Nouveau projet",
   "newProjectTitle": "Nouveau projet",
