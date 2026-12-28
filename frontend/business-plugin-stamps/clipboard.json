@@ -122,12 +122,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "43d17d750663edd32f8af23736ecf624de5f75fb35436ca0ec9cded92ca0949a  official-plugins/clipboard/web/assets/index-BSXvucJh.js",
-    "a614e1a0a6ea405e78116401ffa72c3dd123c3525a1852ea3b48e3cef40a4849  official-plugins/clipboard/web/assets/index-DrmrG7C9.css",
-    "a9b6605cfec92cb0c607b9224ebc2ca428fdb6d65d05070b997ce66cc3097187  official-plugins/clipboard/web/assets/pages-panel._cg57ghb.js",
-    "0ef7b75e0ff9dbe879f5081d2acbe64313bd26396df9aeaccb9762861557db16  official-plugins/clipboard/web/assets/panel-BwDDzVJM.css",
+    "3ede090309e49b88edce8c28471b13b39ea90737a907ee393df5f9c38234be0b  official-plugins/clipboard/web/assets/index-CBpf9Iwk.css",
+    "a392b03eb6169a21d173f30eb069fdd946fb823880e46033bf1b08790dc6a364  official-plugins/clipboard/web/assets/index-DliLUsJL.js",
+    "f9cfbcb4f8dd9b7862a36586a5cbdb0c84dfdc195bfc9dbe9c38482b3d17f336  official-plugins/clipboard/web/assets/pages-panel.Ci7zjKw7.js",
+    "86fc9c75f2e49377d16ac4ba753cd5cd0bb58bad76a654ab33f6ecd4493a28a8  official-plugins/clipboard/web/assets/panel-2TZhme5o.css",
     "895a6f44e043e76786f2a8e32535351059915fa839a0148fa534956b72b1cf6f  official-plugins/clipboard/web/assets/uni.01746ec0.css",
-    "bbe4697e54651f7ddedbc99d6d51de4bc403a8fc9c36ac48925cdc270b5dd642  official-plugins/clipboard/web/index.html",
+    "88bbd3b7179e1181fc25a06c202c614b3c9954fe56390a33fa15c4766bed1503  official-plugins/clipboard/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/clipboard/web/static/iconmark_v2.png"
   ]
 }

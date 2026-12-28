@@ -123,12 +123,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "a614e1a0a6ea405e78116401ffa72c3dd123c3525a1852ea3b48e3cef40a4849  official-plugins/insight/web/assets/index-DrmrG7C9.css",
-    "1087aa9748c4c5fd55193705aa2a348f4a79058a86eb4f35d88e17257f270442  official-plugins/insight/web/assets/index-JrmdwzEN.js",
-    "f9acf7b400309caba86fe956bd5344f7f2b633340de80ceff3c70a86c2539cf8  official-plugins/insight/web/assets/pages-panel.BNFnO3vN.js",
-    "68e83a3d4988211a959ab11c8fee62ea00c56870bba616830ae4557e25bc493b  official-plugins/insight/web/assets/panel-C1MSteCP.css",
+    "5fc81e9ac73c7714fe8208256fc64c0fc45b0755cef565aaa761f477b3947f50  official-plugins/insight/web/assets/index-C0NqNo_Z.js",
+    "3ede090309e49b88edce8c28471b13b39ea90737a907ee393df5f9c38234be0b  official-plugins/insight/web/assets/index-CBpf9Iwk.css",
+    "053e7be54c728805f9cad2d39abeafcaa08c0b9c7dcbbc9018872dc9bb152f9f  official-plugins/insight/web/assets/pages-panel.D2N0PHhf.js",
+    "a607b225a8cb0c119a10987ab71a48ae2a62088b2a0881a154835c50af9c4542  official-plugins/insight/web/assets/panel-z6bEC1EB.css",
     "1a129d565345c43510ac1d2286eb238219f178b3bcddbb1137b75f67d4fef731  official-plugins/insight/web/assets/uni.0889007c.css",
-    "adcaf2cc493c968d708a30513e79b9ea8259fb3ca31be9b37789bf33c365b2bd  official-plugins/insight/web/index.html",
+    "51fa9fb3f95e074195f714e4e1a60d515c8fcf3f31978eb8c5026e69ad3c66f1  official-plugins/insight/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/insight/web/static/iconmark_v2.png"
   ]
 }
