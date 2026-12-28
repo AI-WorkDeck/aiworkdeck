@@ -92,6 +92,14 @@ public interface ReasoningStreamingHandler extends StreamingResponseHandler<AiMe
     }
 
     /**
+     * Random id of the conversation or subtask this request belongs to; keeps its requests on the host that holds their
+     * prompt cache ({@link PromptCacheSessions}). Null: not sent.
+     */
+    default String promptSession() {
+        return null;
+    }
+
+    /**
      * 通道交给 handler 的「换家重发」动作（dev-board#1061）：首字节前只收到保活超过
      * {@code afterSeconds} 秒时，handler 的看门狗调用 {@code requeue}。它掐掉本次请求、
      * 带 {@code provider.ignore} 重发<b>一次</b>；返回 false 表示没有重发（已用过/已到终态/已取消）。

@@ -284,6 +284,7 @@ public class ChatModelFactory {
                     platformModelCatalog.model(mainland).name(), chosen.tier(), chosen.reasoningEffort(), true);
         }
         String id = !assignmentRun && notOffered(route.effectiveModelId()) ? null : route.effectiveModelId(); // null: the default
+        if (id == null || id.isBlank() || "default".equals(id)) id = mainAnswerModel(); // still null: the old default
         var model = platformModelCatalog.resolveModel(id, assignmentRun);
         String allowed = withConsent(model.id());
         if (!allowed.equals(model.id())) model = platformModelCatalog.model(allowed);
@@ -494,6 +495,47 @@ public class ChatModelFactory {
         if (usesOwnAccount()) return ownAiRouting.modelFor(null);
         String configured = AllowedModels.canonicalModelId(getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()));
         return canResolvePlatformCatalog() ? offeredOrDefault(platformModelCatalog.resolve(configured)) : configured;
+    }
+
+    /** The default an admin last chose in the settings. On a server, an older stored default does not count, see {@link #mainAnswerModel}. */
+    public static final String KEY_DEFAULT_MODEL_CHOSEN = "ai.defaultModel.chosen";
+
+    /**
+     * International platform: the model that answers what a person asks when no model is named, or null for the old default.
+     * A default the user stored comes first, then {@code platform.intl.main-model} where the region allows it.
+     *
+     * <p>On a server the stored default is one row for everybody, maybe set long before Opus. It only counts when an admin
+     * chose it since (dev-board#2989). Background work never comes here.
+     */
+    private String mainAnswerModel() {
+        if (!canResolvePlatformCatalog()) return null;
+        var catalog = platformModelCatalog.current();
+        if (!"openrouter".equals(catalog.provider())) return null;
+        String stored = getSetting("ai.defaultModel", null);
+        if (stored != null && (localMode || stored.equals(getSetting(KEY_DEFAULT_MODEL_CHOSEN, null)))) {
+            String id = AllowedModels.canonicalModelId(stored);
+            if (!intlProps().isUnserved(id) && regionPolicy().allowsPlatform(id)
+                    && catalog.models().stream().anyMatch(m -> m.id().equals(id))) return id;
+        }
+        var main = platformModelCatalog.mainModel(catalog);
+        return main == null ? null : main.id();
+    }
+
+    /** What a question without a named model really runs on; the model lists show this one as the default. */
+    public String resolveMainModel() {
+        String main = mainAnswerModel();
+        if (main != null) return main;
+        if (canResolvePlatformCatalog()) {
+            var catalog = platformModelCatalog.current();
+            if ("openrouter".equals(catalog.provider())) return catalog.defaultModel();
+        }
+        return resolveDefaultModel();
+    }
+
+    /** For answers that so far ran on {@link #resolveDefaultModel()} (knowledge base): the main model, else that one as before. */
+    public String resolveAnswerModel() {
+        String main = mainAnswerModel();
+        return main != null ? main : resolveDefaultModel();
     }
 
     /**

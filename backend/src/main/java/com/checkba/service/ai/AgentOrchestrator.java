@@ -4696,7 +4696,7 @@ public class AgentOrchestrator {
                             request.getActiveContext(),
                             effectiveSkills,
                             networkRegion,
-                            // 国际站平台 AI 的智能模式默认 Claude Sonnet 5.5（dev-board#1951）；境内站与自带 key 不变
+                            // 国际站平台 AI：地区允许时 Claude Opus，否则开放权重模型（dev-board#2989）；境内站与自带 key 不变
                             chatModelFactory.usesProviderCatalog() && !chatModelFactory.isDomesticPlatform());
             if (chatModelFactory.usesProviderCatalog()) {
                 boolean imageInput = SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext());
@@ -5017,6 +5017,7 @@ public class AgentOrchestrator {
         // Q24：平台通道请求带本轮计费标记；runId 随 token_usage 给前端，用来查这一轮的实扣金额
         handler.setRunId(guard.runId);
         if (installIdentity != null) handler.setTurnTag(installIdentity.turnTag(conversationId, guard.runId));
+        handler.setPromptSession(PromptCacheSessions.of(conversationId));
 
         handler.setKeptForms(guard.keptForms());
 

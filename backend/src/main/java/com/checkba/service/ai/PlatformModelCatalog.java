@@ -332,6 +332,18 @@ public class PlatformModelCatalog {
     public String resolve(String requested) { return resolveModel(requested, false).id(); }
 
     /**
+     * The model that answers what a person asks on the international platform ({@code platform.intl.main-model}), or null where
+     * it may not: another channel, a region that does not allow it or is unknown, or not in the list. The region is checked
+     * here again because the list may be older than the last region report.
+     */
+    Model mainModel(Catalog catalog) {
+        String id = intl().getMainModel();
+        if (id == null || id.isBlank() || !"openrouter".equals(catalog.provider()) || !region().allowsPlatform(id.trim())) return null;
+        Model main = find(catalog, id.trim());
+        return main != null && main.supportsTools() ? main : null;
+    }
+
+    /**
      * The model that runs for this choice, id and name from one catalogue.
      *
      * @param assignmentRun a standing task's run: a model it names that the gateway's list does not have is a passing failure,
@@ -387,13 +399,15 @@ public class PlatformModelCatalog {
                     .filter(m -> m.id().equals(preferred)).findFirst().orElse(exact);
         }
         if ("openrouter".equals(catalog.provider()) && route.routed()) {
-            // Auto on intl = DeepSeek V4 Pro, higher tier / images = Kimi K3; each covers for the other (V4 Pro reads no images)
+            // Auto on intl = Claude Opus where the region allows it. Elsewhere DeepSeek V4 Pro, higher tier / images = Kimi K3;
+            // each covers for the other (V4 Pro reads no images)
             boolean deep = route.tier() == SmartModelRouter.Tier.DEEP || needsVision;
             Set<String> order = new LinkedHashSet<>(deep
                     ? Arrays.asList(intl().getDeepModel(), intl().getFallbackModel(), intl().getDefaultModel())
                     : Arrays.asList(intl().getDefaultModel(), intl().getFallbackModel()));
-            Model preferred = null;
-            for (String id : order) {
+            Model preferred = mainModel(catalog);
+            if (preferred != null && needsVision && !preferred.supportsVision()) preferred = null;
+            for (String id : preferred != null ? Set.<String>of() : order) {
                 preferred = catalog.models().stream().filter(Model::supportsTools)
                         .filter(m -> !needsVision || m.supportsVision())
                         .filter(m -> m.id().equals(id)).findFirst().orElse(null);

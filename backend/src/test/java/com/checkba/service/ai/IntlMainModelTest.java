@@ -1,0 +1,233 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.ai;
+
+import com.checkba.config.AiModelProperties;
+import com.checkba.config.PlatformIntlProperties;
+import com.checkba.service.SystemSettingService;
+import com.checkba.service.account.AccountTransport;
+import com.checkba.service.assignment.AssignmentModels;
+import com.checkba.service.telemetry.TelemetryService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * International site: Claude Opus answers what a person asks where the region allows Claude; everywhere else, and for all
+ * background work, nothing changes (dev-board#2989). Real factory, catalogue and region rule; only the HTTP reply is invented.
+ */
+class IntlMainModelTest {
+    private static final String OPUS = "anthropic/claude-opus-5.5", V4 = "deepseek/deepseek-v4-pro",
+            KIMI = "moonshotai/kimi-k3", FLASH = "deepseek/deepseek-v4-flash";
+
+    private final Map<String, String> stored = new HashMap<>();
+    private final SystemSettingService settings = mock(SystemSettingService.class);
+    private final PlatformAiChannel channel = mock(PlatformAiChannel.class);
+    private boolean gateway;
+    private List<String> listed = List.of(OPUS, V4, KIMI, FLASH);
+    private PlatformModelCatalog catalog;
+    private ChatModelFactory models;
+
+    private String reply() {
+        return "{\"data\":[" + listed.stream().map(id -> "{\"id\":\"" + id + "\",\"architecture\":{\"input_modalities\":["
+                + (id.startsWith("deepseek/") ? "\"text\"" : "\"text\",\"image\"") + "],\"output_modalities\":[\"text\"]},"
+                + "\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000001\",\"completion\":\"0.000002\"}}")
+                .collect(Collectors.joining(",")) + "]}";
+    }
+
+    @BeforeEach
+    void setUp() {
+        when(channel.connection()).thenAnswer(i -> gateway
+                ? new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", "https://cn.example/v1", "qwen3.8-flash")
+                : new PlatformAiKeyService.Resolved("sk-or-x", "x", null));
+        when(channel.keyFingerprint()).thenAnswer(i -> gateway ? "a" : "x");
+        when(channel.isBailian()).thenAnswer(i -> gateway);
+        when(channel.availableFor(any())).thenReturn(true);
+        when(settings.get(anyString(), any())).thenAnswer(i -> stored.getOrDefault((String) i.getArgument(0), i.getArgument(1)));
+        stored.put("ai.activeProvider", "AWD_CLOUD");
+        catalog = new PlatformModelCatalog(channel, (method, url, key, body) -> new AccountTransport.Reply(200, gateway
+                ? "{\"models\":[{\"id\":\"qwen3.8-flash\",\"supportsTools\":true,\"inputPricePerMillion\":1,\"outputPricePerMillion\":2}]}"
+                : reply()), "https://openrouter.ai/api/v1");
+        catalog.retryDelayMs = 0;
+        models = new ChatModelFactory(new AiModelProperties(), settings, channel, mock(PlatformCreditsGate.class),
+                mock(PlatformUsageAccountant.class), new AuxModelResolver(settings, "qwen/qwen3.7-flash"), mock(TelemetryService.class));
+        models.setPlatformIntlPropertiesForTest(PlatformIntlProperties.defaults());
+        var routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setZdrModels(List.of(FLASH));
+        routing.setZdrHelperModel(FLASH);
+        models.setProviderRoutingForTest(routing, 0);
+        ReflectionTestUtils.setField(models, "platformModelCatalog", catalog);
+        ReflectionTestUtils.setField(models, "localMode", true);
+        region(AiRegionFixtures.observed("US", "anthropic"));
+    }
+
+    private void region(AiRegionPolicy policy) {
+        catalog.setRegionPolicyForTest(policy);
+        models.setAiRegionPolicyForTest(policy);
+    }
+
+    /** The router's own proposal, as the orchestrator hands it over. */
+    private String auto(SmartModelRouter.Tier tier, boolean image) {
+        String proposed = tier == SmartModelRouter.Tier.DEEP || image ? KIMI : V4;
+        return models.adaptPlatformRoute(new SmartModelRouter.RouteDecision("auto", proposed, proposed, tier, "medium", true), image)
+                .effectiveModelId();
+    }
+
+    private SmartModelRouter.RouteDecision pick(String id) {
+        return models.adaptPlatformRoute(new SmartModelRouter.RouteDecision(id, id, id, SmartModelRouter.Tier.BALANCED, "medium", false), false);
+    }
+
+    @Test
+    @DisplayName("地区允许：智能（普通、难题、带图）、没点名、知识库、交办卡都是 Opus，显示的默认就是它")
+    void anAllowedRegionGetsOpusForEveryAnswer() {
+        for (var tier : SmartModelRouter.Tier.values()) assertEquals(OPUS, auto(tier, false), tier.name());
+        assertEquals(OPUS, auto(SmartModelRouter.Tier.BALANCED, true));
+        for (String none : Arrays.asList(null, "", "default")) assertEquals(OPUS, pick(none).effectiveModelId(), "[" + none + "]");
+        assertEquals(OPUS, models.resolveMainModel());
+        assertEquals(OPUS, models.resolveAnswerModel());
+        assertEquals(OPUS, AssignmentModels.forCard(null, models).id());
+        assertEquals(OPUS, AssignmentModels.forCard("auto", models).id());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @NullSource
+    @ValueSource(strings = {"CN", "HK", "MO", "RU"})
+    @DisplayName("地区不允许或不知道：照旧（V4 Pro，难题和带图 Kimi K3），显示的默认就是实际运行的，不报错")
+    void aBlockedOrUnknownRegionKeepsTheOldDefault(String country) {
+        region(AiRegionFixtures.observed(country, "anthropic"));
+        assertOldDefault();
+    }
+
+    @Test
+    @DisplayName("没有地区结论、Claude 开关没开、服务器端：同样照旧")
+    void noVerdictSwitchOffAndServersKeepTheOldDefault() {
+        region(AiRegionPolicy.withDefaults());
+        assertOldDefault();
+        region(AiRegionFixtures.observed("US"));
+        assertOldDefault();
+        AiRegionPolicy server = AiRegionPolicy.withDefaults();
+        server.setLocalModeForTest(false);
+        server.record(8L, AiRegionFixtures.aiRegion("US", "anthropic"));
+        region(server);
+        ReflectionTestUtils.setField(models, "localMode", false);
+        assertOldDefault();
+    }
+
+    private void assertOldDefault() {
+        assertEquals(V4, auto(SmartModelRouter.Tier.BALANCED, false));
+        assertEquals(KIMI, auto(SmartModelRouter.Tier.DEEP, false));
+        assertEquals(KIMI, auto(SmartModelRouter.Tier.BALANCED, true));
+        assertEquals(V4, pick(null).effectiveModelId());
+        assertEquals(V4, models.resolveMainModel());
+        assertEquals(V4, AssignmentModels.forCard(null, models).id());
+        assertEquals(KIMI, AssignmentModels.forCard("auto", models).id());
+        assertEquals(models.resolveDefaultModel(), models.resolveAnswerModel());
+    }
+
+    @Test
+    @DisplayName("目录是在允许的地区读的，之后人到了不允许的地区：旧目录里还有 Opus，也不用它")
+    void aListReadBeforeTheMoveDoesNotKeepOpus() {
+        var before = catalog.current();
+        assertNotNull(catalog.mainModel(before));
+        catalog.setRegionPolicyForTest(AiRegionFixtures.observed("HK", "anthropic"));
+        assertNull(catalog.mainModel(before));
+    }
+
+    @Test
+    @DisplayName("自己选的模型不动")
+    void aPickIsKept() {
+        for (String id : List.of(V4, KIMI, FLASH)) assertEquals(id, pick(id).effectiveModelId());
+        assertEquals(KIMI, AssignmentModels.forCard(KIMI, models).id());
+    }
+
+    @Test
+    @DisplayName("桌面：用户存过的默认照用；存的那个已不提供就用 Opus")
+    void aDefaultStoredOnTheDesktopIsKept() {
+        stored.put("ai.defaultModel", KIMI);
+        assertEquals(KIMI, models.resolveMainModel());
+        assertEquals(KIMI, models.resolveAnswerModel());
+        assertEquals(KIMI, pick(null).effectiveModelId());
+        assertEquals(OPUS, auto(SmartModelRouter.Tier.BALANCED, false), "Auto does not follow the stored default");
+        stored.put("ai.defaultModel", "qwen/qwen3.7-flash");
+        assertEquals(OPUS, models.resolveMainModel());
+    }
+
+    @Test
+    @DisplayName("服务器：很早以前存的全站默认压不过 Opus，管理员之后改过的才算")
+    void anOldServerWideDefaultDoesNotBeatOpusUnlessChosenSince() {
+        ReflectionTestUtils.setField(models, "localMode", false);
+        stored.put("ai.defaultModel", FLASH);
+        assertEquals(OPUS, models.resolveMainModel());
+        stored.put(ChatModelFactory.KEY_DEFAULT_MODEL_CHOSEN, KIMI);
+        assertEquals(OPUS, models.resolveMainModel(), "the marker names another model");
+        stored.put(ChatModelFactory.KEY_DEFAULT_MODEL_CHOSEN, FLASH);
+        assertEquals(FLASH, models.resolveMainModel());
+    }
+
+    @Test
+    @DisplayName("标题、摘要、分类和子任务的省钱模型不变")
+    void backgroundWorkStaysOnTheCheapModel() {
+        assertEquals(FLASH, models.helperModelId(OPUS));
+        assertNotEquals(OPUS, models.auxModelIdInEffect());
+        assertNotEquals(OPUS, models.resolveDefaultModel(), "callers that name no purpose keep the old default");
+    }
+
+    @Test
+    @DisplayName("Opus 失败或空回：换到现有的备用模型，不再回到 Opus")
+    void opusFallsBackToTheExistingChain() {
+        String next = catalog.failover(List.of(), OPUS, Set.of(OPUS), false);
+        assertEquals(KIMI, next);
+        assertEquals(V4, catalog.failover(List.of(), next, Set.of(OPUS, KIMI), false));
+        assertEquals(KIMI, catalog.failover(List.of(), OPUS, Set.of(OPUS), true), "with pictures");
+    }
+
+    @Test
+    @DisplayName("Opus 不在目录里、关掉、国内站网关：都照旧")
+    void withoutOpusInTheListOrOnTheGatewayNothingChanges() {
+        gateway = true;
+        assertEquals("qwen3.8-flash", models.resolveMainModel());
+        gateway = false;
+        PlatformIntlProperties off = PlatformIntlProperties.defaults();
+        off.setMainModel("");
+        catalog.setIntlPropertiesForTest(off);
+        assertEquals(V4, models.resolveMainModel());
+    }
+
+    @Test
+    @DisplayName("目录里没有 Opus：照旧")
+    void opusMissingFromTheList() {
+        listed = List.of(V4, KIMI, FLASH);
+        assertEquals(V4, models.resolveMainModel());
+        assertEquals(V4, auto(SmartModelRouter.Tier.BALANCED, false));
+    }
+
+    @Test
+    @DisplayName("显示的价钱等于请求的价格上限，只发给两家不留存的主机")
+    void theShownPriceIsThePriceAskedFor() {
+        var cap = new OpenRouterStandardPrices((method, url, key, body) -> { throw new AssertionError("no request"); },
+                "https://openrouter.ai/api/v1", PlatformIntlProperties.defaults()).of(OPUS);
+        var shown = IntlPlatformPrices.tier(OPUS, 0);
+        assertEquals(cap.prompt(), shown.inputPricePerM());
+        assertEquals(cap.completion(), shown.outputPricePerM());
+        var row = catalog.current().models().stream().filter(m -> m.id().equals(OPUS)).findFirst().orElseThrow();
+        assertEquals(4.0, row.inputPricePerMillion());
+        assertEquals(20.0, row.outputPricePerMillion());
+        assertEquals(List.of("Amazon Bedrock", "Google"), PlatformIntlProperties.defaults().getOnlyProviders().get(OPUS));
+    }
+}

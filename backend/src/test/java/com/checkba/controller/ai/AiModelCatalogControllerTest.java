@@ -313,7 +313,7 @@ class AiModelCatalogControllerTest {
     void chinaSiteCatalogueDeclaresItsCnyListPrice() {
         ChatModelFactory factory = mock(ChatModelFactory.class);
         when(factory.usesProviderCatalog()).thenReturn(true);
-        when(factory.resolveDefaultModel()).thenReturn("qwen3.8-max");
+        when(factory.resolveMainModel()).thenReturn("qwen3.8-max");
         when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog(
                 "bailian", "CNY", "qwen3.8-max", 1.2, List.of(new com.checkba.service.ai.PlatformModelCatalog.Model(
                         "qwen3.8-max", "Qwen3.8-Max", "Alibaba Cloud", 262_144, 32_768, true, true, 12, 36, false),
@@ -333,6 +333,23 @@ class AiModelCatalogControllerTest {
             Map<String, Object> noted = ((List<Map<String, Object>>) ((Map<String, Object>) response.getBody()).get("models")).get(1);
             assertEquals("long_files", noted.get("note"));
             assertEquals(12.0, ((Number) noted.get("displayInputPerM")).doubleValue(), 1e-9);
+        }
+    }
+
+    /** The default shown is the model a question without a choice runs on, not the stored or old default (dev-board#2989). */
+    @Test
+    void platformCatalogueNamesTheModelThatAnswersAsDefault() {
+        ChatModelFactory factory = mock(ChatModelFactory.class);
+        when(factory.usesProviderCatalog()).thenReturn(true);
+        when(factory.resolveDefaultModel()).thenReturn("deepseek/deepseek-v4-pro");
+        when(factory.resolveMainModel()).thenReturn("anthropic/claude-opus-5.5");
+        when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog(
+                "openrouter", "USD", "deepseek/deepseek-v4-pro", 1.2,
+                List.of(priced("deepseek/deepseek-v4-pro", 1.91, 3.83, true), priced("anthropic/claude-opus-5.5", 4, 20, true))));
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
+            var body = (Map<?, ?>) new AiModelCatalogController(mock(NetworkRegionService.class), factory).listModels("session-ok").getBody();
+            assertEquals("anthropic/claude-opus-5.5", body.get("defaultModel"));
         }
     }
 

@@ -214,7 +214,7 @@ public class AiModelCatalogController {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("provider", catalog.provider()); body.put("networkRegion", "GLOBAL");
         body.put("networkRegionMode", "provider"); body.put("networkRegionBasis", "");
-        body.put("defaultModel", chatModelFactory.resolveDefaultModel()); body.put("priceDisplay", display);
+        body.put("defaultModel", chatModelFactory.resolveMainModel()); body.put("priceDisplay", display);
         body.put("models", models);
         // platform catalogue only: the picker shows "Some models aren't available in your region." (item 302)
         body.put("regionLimited", catalog.regionHidden() > 0);

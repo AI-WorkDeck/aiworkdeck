@@ -412,6 +412,7 @@ ai:
     # deepseek-v4-pro 的 ZDR 端点都比目录价贵（Relace fp4 缓存读 3.3 倍 / DeepInfra +17%~+35%），不列。
     zdr-models:
       - anthropic/claude-haiku-4.5
+      - anthropic/claude-opus-5.5
       - anthropic/claude-sonnet-5.5
       - anthropic/claude-sonnet-5
       - openai/gpt-5.6-terra
@@ -933,8 +934,8 @@ litviz:
   graphviz-dir: ${LITVIZ_GRAPHVIZ_DIR:}
 
 # 国际站平台通道（OpenRouter + 官网下发的 key）的模型与数据保护策略（2026-12-17 GM 批准，长期设置）。
-# 国际站 OpenRouter 账户只能用开放权重模型：闭源权重（Anthropic/Google/OpenAI）一律以
-# "violation of provider Terms Of Service" 403 拒绝。默认 DeepSeek V4 Pro，高档 Kimi K3，辅助调用 DeepSeek V4 Flash。
+# 用户问的问题默认由 main-model（Claude Opus）回答，只在用户所在地区允许时（ai.region，下方）；不允许、地区不明时照旧：
+# 默认 DeepSeek V4 Pro，高档 Kimi K3。标题、摘要等辅助调用一律 DeepSeek V4 Flash，不随 main-model 变（dev-board#2989）。
 # 国内站（百炼）不读这一段。闭源权重模型族是否提供由 ai.region（下方）与官网 aiRegion 决定（item 302），不再是固定前缀表。
 # 国际站平台通道发给 OpenRouter 的模型请求都带 provider.zdr=true、data_collection=deny；另带 only（下表，按模型）与
 # ignore（中国大陆主机，含模型厂商自家 API）。例外：
@@ -947,6 +948,8 @@ litviz:
 # only 名单 2026-12-17 按 OpenRouter /api/v1/endpoints/zdr 核对（每家都有 ZDR 端点）。
 platform:
   intl:
+    # 换模型时同时改：下面 only-providers、IntlPlatformPrices、openrouter-standard-prices.json，先核对零留存清单
+    main-model: anthropic/claude-opus-5.5
     default-model: deepseek/deepseek-v4-pro
     deep-model: moonshotai/kimi-k3
     # 备用模型：默认或高档模型不在目录里、或一轮中途失败时换到它；它自己失败或不在目录里时换 default-model
@@ -958,6 +961,8 @@ platform:
     ppt-image-model: microsoft/mai-image-2.7-flash
     ignore-providers: [DeepSeek, Moonshot AI, Alibaba, Baidu, SiliconFlow, StreamLake]
     only-providers:
+      # 2026-12-28 核对：零留存清单上只有这两家，价格相同（Google 即 Vertex）
+      "[anthropic/claude-opus-5.5]": [Amazon Bedrock, Google]
       "[deepseek/deepseek-v4-pro]": [DeepInfra, Azure]
       "[moonshotai/kimi-k3]": [Together, Fireworks, Amazon Bedrock, Nebius, DeepInfra, Parasail, BaseTen]
       "[x-ai/grok-4.3]": [xAI]

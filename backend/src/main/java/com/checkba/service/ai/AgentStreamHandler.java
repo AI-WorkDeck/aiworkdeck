@@ -59,6 +59,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
 
     @Override
     public String turnTag() { return turnTag; }
+
+    private volatile String promptSession;
+    public void setPromptSession(String promptSession) { this.promptSession = promptSession; }
+    @Override
+    public String promptSession() { return promptSession; }
     private boolean isBubbleStarted = false;
     private String currentBubbleId;
 

@@ -4,6 +4,8 @@
   "data": [
     {"model_id": "anthropic/claude-haiku-4.5", "provider_name": "Amazon Bedrock", "service_tier": null, "pricing": {"prompt": "0.000001", "completion": "0.000005"}},
     {"model_id": "anthropic/claude-haiku-4.5", "provider_name": "Google", "service_tier": null, "pricing": {"prompt": "0.000001", "completion": "0.000005"}},
+    {"model_id": "anthropic/claude-opus-5.5", "provider_name": "Amazon Bedrock", "service_tier": null, "pricing": {"prompt": "0.000004", "completion": "0.00002"}},
+    {"model_id": "anthropic/claude-opus-5.5", "provider_name": "Google", "service_tier": null, "pricing": {"prompt": "0.000004", "completion": "0.00002"}},
     {"model_id": "anthropic/claude-sonnet-5", "provider_name": "Amazon Bedrock", "service_tier": null, "pricing": {"prompt": "0.000002", "completion": "0.00001"}},
     {"model_id": "anthropic/claude-sonnet-5", "provider_name": "Google", "service_tier": null, "pricing": {"prompt": "0.000002", "completion": "0.00001"}},
     {"model_id": "anthropic/claude-sonnet-5.5", "provider_name": "Amazon Bedrock", "service_tier": null, "pricing": {"prompt": "0.000002", "completion": "0.00001"}},
