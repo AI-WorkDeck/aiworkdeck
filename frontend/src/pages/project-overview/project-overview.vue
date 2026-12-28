@@ -5864,11 +5864,12 @@ export default {
         this.switcherLoading = false
       }
     },
-    showCurrentProjectFiles() {
+    showCurrentProjectFiles(options) {
       if (!this.hasNamedProject) return
       this.leftPaneKey = this.isClientView ? 'dd-files' : 'files'
       this.sidebarCollapsed = false
       uni.setStorageSync(workbenchStorageKey(this.projectId, 'leftPaneKey'), this.leftPaneKey)
+      if (options?.refreshFiles) this.$refs?.fileTree?.loadFiles?.()
     },
     switchToProject(p) {
       this.projectSwitcherOpen = false
