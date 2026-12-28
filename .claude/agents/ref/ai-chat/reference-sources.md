@@ -4,7 +4,7 @@
 
 ## 参考来源工具 ref_*（2026-09-18，dev-board#717-720）
 
-spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。Office/WPS 任务窗格的会话多了四个工具：读别的文件、改**另一个打开着的**文档。插件那一侧（心跳、`read_for_reference`、修订记录）见 office-addin.md「跨文件读写」节；桌面端那一侧见 mobile-sync.md「桌面端常连与参考读取」节。
+spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。Office/WPS 任务窗格的会话多了四个工具：读别的文件、改**另一个打开着的**文档。插件那一侧（心跳、`read_for_reference`、修订记录）见 ref/office-addin/cross-doc.md「跨文件读写」节；桌面端那一侧见 ref/mobile-sync/desktop-reference.md「桌面端常连与参考读取」节。
 
 ### 关键文件
 
@@ -25,7 +25,7 @@ spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。Office/WPS
 | `ref_list` | `query`（文件名关键字，可空）、`source`（`open`/`desk`/`cloud`/`case`/`git`，可空 = 全部） | 每行一条 `ref \| source \| path[ \| host][ \| openable]`，总数 ≤100 |
 | `ref_read` | `ref`、`locator`（可空） | 纯文本，≤200,000 字符，截断标注 `...(截断)` |
 | `ref_edit` | `ref`（必须 `open:`）、`command`、`argsJson` | 把 office_* 命令下发到那个文档自己的窗格 |
-| `ref_open` | `ref`（必须 `desk:` 且 LIST 标了 `openable`） | 请桌面端用系统默认程序打开该文件，**只限文档类扩展名**（见 mobile-sync.md 地雷 12b） |
+| `ref_open` | `ref`（必须 `desk:` 且 LIST 标了 `openable`） | 请桌面端用系统默认程序打开该文件，**只限文档类扩展名**（见 ref/mobile-sync/desktop-reference.md 地雷 12b） |
 
 - **ref 是不透明串，模型只复制不构造**：`open:<paneId>` / `desk:<deviceId>:<projectKey>:<path>` / `cloud:<fileId>` / `case:<remoteProjectId>:<path>` / `git:<repoLinkId>:<path>`。`desk:` 的 path 可含 `:`，**只按前两个 `:` 切**（`DesktopSource.split`）；`case:` / `git:` 只按第一个切。
 - **userId / projectId / conversationId 由 ToolRegistry 的 `SERVER_CONTEXT_PARAMS` 强制注入**，模型传的同名值一律被覆盖——否则拿别人的会话或项目当参考来源就是一行参数的事。
@@ -47,7 +47,7 @@ spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。Office/WPS
 - **「窗格还在不在」只看心跳，不看 SSE 有没有 emitter**（2026-09-20 修）。后端每轮结束都主动关掉 SSE 流（`AgentOrchestrator` / `AgentStreamHandler`），窗格要退避 1~30 秒才重连——一个开得好好的窗格在这段空档里就是没有 emitter 的。按 emitter 判活会把这段空档诬成「请在该文档里打开 AI WorkDeck 窗格」，而用户正看着那个窗格。本窗格的 `executeOfficeCommand` 从来不这么做：`client_action` 进补发缓冲，重连时按 Last-Event-ID 补回去（dev-board#287）。真正关掉的窗格由 `PaneRegistry` 的 90 秒心跳过期兜住，`OpenDocSource.target` 在这之前就报「窗格已经关闭」。
 - **origin 必须有**：B 窗格靠它判定「这是跨文档写入」并强制标修订，缺了它的写入到了 B 那边会被当成本窗格自己的操作，痕迹保证就落空——所以发起方窗格还没登记上（心跳未到）时也照样给 origin，`docName` 兜底成「另一个文档」。
 - **读取超时的文案要换一句**：通用超时文案开头是 `OfficeBridgeService.TIMEOUT_PREFIX`（`操作超时`）、后半句写的是「请不要直接重试这条写入命令」，那是给写入的；`OpenDocSource.read` 认这个前缀并换成读取版文案。**改超时文案时开头必须仍是这个常量。**
-- **撞会话的窗格既不列也不下发**（`OpenDocSource.requireAddressable` / `unaddressable`，读写两条路都过）。下发是按 conversationId 推 SSE 的，「两个窗格但同一条会话」在通道上分不开——命令落到当时占着 emitter 的那个窗格，读回来的是**另一份文档**的正文却顶着目标文档的名字，沿途无人报错。三种成因都要挡：目标就是自己（回「这是当前文档本身，请直接用 office_* 工具」）、目标与发起方撞会话、**目标与另一个第三方窗格撞会话**（与发起方无关，只看 `PaneRegistry.panesOfConversation(target.conversationId).size() > 1`；两份**未保存**的新文档就是这个形状）。后两种点名目标文档、让用户去那个窗格点「新对话」。插件侧的会话键已按「项目+宿主+文档」分（见 office-addin.md），这里是兜底。
+- **撞会话的窗格既不列也不下发**（`OpenDocSource.requireAddressable` / `unaddressable`，读写两条路都过）。下发是按 conversationId 推 SSE 的，「两个窗格但同一条会话」在通道上分不开——命令落到当时占着 emitter 的那个窗格，读回来的是**另一份文档**的正文却顶着目标文档的名字，沿途无人报错。三种成因都要挡：目标就是自己（回「这是当前文档本身，请直接用 office_* 工具」）、目标与发起方撞会话、**目标与另一个第三方窗格撞会话**（与发起方无关，只看 `PaneRegistry.panesOfConversation(target.conversationId).size() > 1`；两份**未保存**的新文档就是这个形状）。后两种点名目标文档、让用户去那个窗格点「新对话」。插件侧的会话键已按「项目+宿主+文档」分（见 ref/office-addin/session-binding.md），这里是兜底。
 - **发起方认不准就不署名**：`PaneRegistry.paneOfConversation` 在一条会话挂着多个窗格时返回 empty（不再 `findFirst` 随便挑一个），`origin` 于是退回通称「另一个文档」。挑错的代价是 B 的修订记录与横幅把这次修改署到**另一份文档**头上。护栏 `OpenDocSourceTest.{twinPanesOnAThirdConversationAreNeitherListedNorAddressable,ambiguousCallerIsNeverAttributedToTheWrongDocument}`、`PaneRegistryTest.twoPanesCanShareOneConversationAndThenNeitherIsTheOne`。
 
 ### 末位硬规则改写（ContextAssemblerService）
