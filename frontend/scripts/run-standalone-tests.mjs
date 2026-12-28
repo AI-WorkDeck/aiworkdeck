@@ -33,9 +33,9 @@ const files = readdirSync(`${frontend}/tests`, { recursive: true })
   .map((f) => `tests/${f}`)
   .sort()
 
-if (process.argv.includes('--list')) {
-  console.log(files.join('\n'))
-} else {
+// Printed before a run too: the CI log otherwise shows test names only, not which files ran (dev-board#2920).
+console.log(files.join('\n'))
+if (!process.argv.includes('--list')) {
   const { status } = spawnSync(process.execPath, ['--test', ...files], { cwd: frontend, stdio: 'inherit' })
   process.exit(status ?? 1)
 }
