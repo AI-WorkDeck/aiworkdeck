@@ -1142,4 +1142,5 @@ export default {
     macros: "This file has macros and can only be read here, not saved. To edit it, open it in Word, Excel or PowerPoint.",
     other: "This format can only be read here, not saved. To edit it, first use Office or WPS to save it as .docx, .xlsx or .pptx.",
   },
+  quickstartEditorFailedTitle: "Editor could not be installed. Preview only for now.",
 }

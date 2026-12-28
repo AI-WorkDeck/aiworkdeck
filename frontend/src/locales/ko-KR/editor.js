@@ -1173,4 +1173,5 @@ export default {
     macros: "이 파일에는 매크로가 있어 여기서는 읽기만 가능하며 저장할 수 없습니다. 편집하려면 Word, Excel 또는 PowerPoint에서 여세요.",
     other: "이 형식은 여기서 읽기만 가능하며 저장할 수 없습니다. 편집하려면 먼저 Office 또는 WPS에서 .docx, .xlsx 또는 .pptx로 저장하세요.",
   },
+  quickstartEditorFailedTitle: "편집기를 설치하지 못해 지금은 미리 보기만 가능합니다.",
 }

@@ -1173,4 +1173,5 @@ export default {
     macros: "このファイルにはマクロが含まれているため、ここでは閲覧のみ可能で、保存できません。編集するには Word、Excel または PowerPoint で開いてください。",
     other: "この形式はここでは閲覧のみ可能で、保存できません。編集するには、まず Office または WPS で .docx、.xlsx または .pptx として保存してください。",
   },
+  quickstartEditorFailedTitle: "エディターをインストールできなかったため、現在はプレビューのみです",
 }

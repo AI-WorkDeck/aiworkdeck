@@ -1173,4 +1173,5 @@ export default {
     macros: "Este arquivo contém macros e aqui só pode ser lido, não salvo. Para editá-lo, abra-o no Word, Excel ou PowerPoint.",
     other: "Este formato aqui só pode ser lido, não salvo. Para editá-lo, primeiro use o Office ou WPS para salvá-lo como .docx, .xlsx ou .pptx.",
   },
+  quickstartEditorFailedTitle: "Não foi possível instalar o editor. Por enquanto, somente visualização.",
 }
