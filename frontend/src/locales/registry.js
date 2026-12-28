@@ -289,6 +289,17 @@ const LOWER_CODE_MAP = new Map(
   LOCALE_REGISTRY.map((entry) => [entry.code.toLowerCase(), entry.code])
 )
 
+/** Shown when no offered language fits: English, or the first language of a brand that has no English. */
+export const DEFAULT_LOCALE_CODE = LOCALE_MAP['en-US'] ? 'en-US' : LOCALE_REGISTRY[0].code
+
+/** The language itself when the brand offers it, else its closest relative, else ''. */
+function offered(code) {
+  if (LOCALE_MAP[code]) return code
+  if (code === 'zh-TW' && LOCALE_MAP['zh-CN']) return 'zh-CN'
+  if (code === 'zh-CN' && LOCALE_MAP['zh-TW']) return 'zh-TW'
+  return ''
+}
+
 const PREFIX_CODE_MAP = new Map(
   LOCALE_REGISTRY.filter((entry) => entry.code !== 'zh-TW').map((entry) => [
     entry.prefix.toLowerCase(),
@@ -318,15 +329,15 @@ export function normalizeLocaleCode(raw) {
     || cleaned === 'zh-hant'
     || cleaned.startsWith('zh-hant-')
   ) {
-    return 'zh-TW'
+    return offered('zh-TW')
   }
   if (cleaned === 'zh' || cleaned.startsWith('zh-')) {
-    return 'zh-CN'
+    return offered('zh-CN')
   }
 
   // 3. Legacy Indonesian ISO 639-1 code 'in'
   if (cleaned === 'in' || cleaned.startsWith('in-')) {
-    return 'id-ID'
+    return offered('id-ID')
   }
 
   // 4. Primary language prefix match (e.g. 'pt' or 'pt-pt' -> 'pt-BR', 'en-gb' -> 'en-US')
@@ -356,7 +367,7 @@ export function normalizeLanguageSetting(raw) {
  * exact -> prefix ('pt'->'pt-BR', 'zh-HK'/'zh-MO'/'zh-Hant'->'zh-TW') -> 'en-US'.
  */
 export function matchSystemLocale(raw) {
-  return normalizeLocaleCode(raw) || 'en-US'
+  return normalizeLocaleCode(raw) || DEFAULT_LOCALE_CODE
 }
 
 /**
@@ -364,7 +375,7 @@ export function matchSystemLocale(raw) {
  */
 export function getLocaleEntry(code) {
   const canonical = normalizeLocaleCode(code)
-  return LOCALE_MAP[canonical] || LOCALE_MAP['en-US']
+  return LOCALE_MAP[canonical] || LOCALE_MAP[DEFAULT_LOCALE_CODE]
 }
 
 /**
@@ -375,7 +386,7 @@ export function getLocaleEntry(code) {
  * - others -> [code, 'en-US', 'zh-CN']
  */
 export function getLocaleFallbackChain(code) {
-  const canonical = normalizeLocaleCode(code) || 'en-US'
+  const canonical = normalizeLocaleCode(code) || DEFAULT_LOCALE_CODE
   if (canonical === 'zh-CN') return ['zh-CN']
   if (canonical === 'zh-TW') return ['zh-TW', 'zh-CN']
   if (canonical === 'en-US') return ['en-US', 'zh-CN']
@@ -438,6 +449,6 @@ export function matchCountryToLocale(countryCode) {
   if (!countryCode || typeof countryCode !== 'string') return ''
   const code = countryCode.trim().toUpperCase()
   if (!/^[A-Z]{2}$/.test(code) || code === 'XX' || code === 'T1') return ''
-  return COUNTRY_TO_LOCALE[code] || ''
+  return offered(COUNTRY_TO_LOCALE[code] || '')
 }
 

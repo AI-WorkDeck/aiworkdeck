@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Edisi Komuniti",
       "tagline": "IDE untuk peguam.",
       "taglineAccent": "untuk peguam.",
@@ -91,11 +91,13 @@ export default {
     "consentHideNotice": "Sembunyikan notis",
     "consentFailed": "Tidak dapat disimpan. Sila cuba lagi.",
     "consentLater": "Kemudian",
-    "crossBorderNoticeBody": "Laman China menyambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck; laman antarabangsa menggunakan OpenRouter. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan. Bergantung pada model, pemprosesan mungkin berlaku di luar tanah besar China. Penarikan persetujuan dalam Tetapan melumpuhkan saluran AI platform.",
+    "crossBorderNoticeBody": "Laman China menyambung ke Alibaba Cloud Bailian melalui pelayan [[brand]]; laman antarabangsa menggunakan OpenRouter. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan. Bergantung pada model, pemprosesan mungkin berlaku di luar tanah besar China. Penarikan persetujuan dalam Tetapan melumpuhkan saluran AI platform.",
     "agreementRequired": "Tandakan kotak untuk menerima Terma Perkhidmatan dan Dasar Privasi bagi meneruskan",
     "crossBorderLabelDomestic": "Persetujuan berasingan: kandungan yang dihantar kepada AI mungkin diproses di luar tanah besar China",
     "crossBorderNoticeTitleDomestic": "Persetujuan terhadap kemungkinan pemprosesan di luar tanah besar China",
-    "crossBorderNoticeBodyDomestic": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck. Jika anda menggunakan model yang kandungannya mungkin keluar dari tanah besar China, soalan anda dan kandungan fail yang diperlukan mungkin diproses di luar tanah besar China untuk menjana jawapan dan pengebilan. Senarai model menunjukkan syarikat mana yang memprosesnya dan di mana. Anda boleh menarik balik persetujuan dalam Tetapan; model ini akan berhenti dan model lain terus berfungsi.",
+    "crossBorderNoticeBodyDomestic": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan [[brand]]. Jika anda menggunakan model yang kandungannya mungkin keluar dari tanah besar China, soalan anda dan kandungan fail yang diperlukan mungkin diproses di luar tanah besar China untuk menjana jawapan dan pengebilan. Senarai model menunjukkan syarikat mana yang memprosesnya dan di mana. Anda boleh menarik balik persetujuan dalam Tetapan; model ini akan berhenti dan model lain terus berfungsi.",
+    "crossBorderNoticeBodyNeutral": "Ciri AI menggunakan perkhidmatan model yang dikonfigurasikan oleh pengendali [[brand]]. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; tempat pemprosesan bergantung pada perkhidmatan itu dan mungkin di luar negara atau wilayah anda. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
+    "crossBorderNoticeBodyDomesticNeutral": "Ciri AI menggunakan perkhidmatan model yang dikonfigurasikan oleh pengendali [[brand]]. Jika anda menggunakan model yang kandungannya mungkin keluar dari tanah besar China, soalan anda dan kandungan fail yang diperlukan mungkin diproses di luar tanah besar China untuk menjana jawapan dan pengebilan. Senarai model menunjukkan syarikat mana yang memprosesnya dan di mana. Anda boleh menarik balik persetujuan dalam Tetapan; model ini akan berhenti dan model lain terus berfungsi.",
     "modelListLink": "Lihat senarai model",
     "switchSiteTitle": "Tukar Tapak",
     "switchSiteContent": "Menukar ke \"{name}\" akan mengosongkan data tempatan yang terikat pada tapak semasa: sambungan akaun, kelayakan dibeli dalam cache, kunci AI platform, dan sebarang lesen yang dibuka kunci dengan kunci akaun (pembukaan kunci kod percubaan tidak terjejas).",

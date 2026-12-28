@@ -7,7 +7,7 @@
   存在未装的 / 缺的里面有上次没提示过的（判定在 useOptionalComponents.shouldPromptOptionalComponents）。
   「稍后再说」是一等公民——关掉之后同一批组件不再打扰，入口留在 设置 → 组件管理。
 
-  「提示过」的标记落 electron prefs（~/.aiworkdeck/prefs.json），不是 localStorage：
+  「提示过」的标记落 electron prefs（数据目录/prefs.json），不是 localStorage：
   那个随浏览器数据一起被清，也不区分重装。记的是组件集合而不只是版本号（dev-board#751）：
   此前每次 0.x 升级都会把同一批已经答过的组件再问一遍。
 

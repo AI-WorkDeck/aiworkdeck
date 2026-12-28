@@ -1,0 +1,5 @@
+<jsplugins>
+    <jspluginonline name="aiworkdeck" type="wps" url="https://addin.aiworkdeck.com/wps-addin/wps/"/>
+    <jspluginonline name="aiworkdeck" type="et" url="https://addin.aiworkdeck.com/wps-addin/wps/"/>
+    <jspluginonline name="aiworkdeck" type="wpp" url="https://addin.aiworkdeck.com/wps-addin/wps/"/>
+</jsplugins>

@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "承認済みの項目は変更できません。",
   "offline": {
     "offlineTitle": "デスクトップ版がオフラインです",
-    "offlineBody": "継続依頼はパソコンの AI WorkDeck で動作します。デスクトップ版を開いてから再確認してください。",
+    "offlineBody": "継続依頼はパソコンの [[brand]] で動作します。デスクトップ版を開いてから再確認してください。",
     "noDesktopTitle": "デスクトップ版が未接続です",
-    "noDesktopBody": "同じアカウントでパソコン版 AI WorkDeck にサインインし、継続依頼を設定してください。",
+    "noDesktopBody": "同じアカウントでパソコン版 [[brand]] にサインインし、継続依頼を設定してください。",
     "timeoutTitle": "デスクトップ版に応答がありません",
     "timeoutBody": "時間内に応答を得られませんでした。パソコンの接続を確認して再度お試しください。",
     "lastSeen": "最終オンライン：{time}"

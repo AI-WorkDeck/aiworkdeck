@@ -20,6 +20,7 @@ import {
 import { isReadOnlyCommand, captureDocumentBytes, sha256Hex } from './docSnapshot.js'
 import { t, getLang, getLangTag } from './i18n.js'
 import { errorText } from './errorText.js'
+import { sellsTopUp } from './site.js'
 import { formatOwnAiError } from './ownAiError.js'
 import {
   ASK_USER_KIND, questionFromParsed, normalizeAskUserEvent, formatAskUserAnswer, parseAskUserAnswer,
@@ -1477,7 +1478,7 @@ function handleEvent(evt, dataStr) {
       } else if (msg.includes('AI_QUOTA_EXHAUSTED')) {
         // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER 或网关 no_credits）：
         // 载荷若是上游英文原文则换成引导文案，并打 quota 标记让界面展示充值 / Pro 升级入口。
-        currentAssistant.error = t('quotaExhaustedNotice')
+        currentAssistant.error = t(sellsTopUp(ctx.settings?.serverUrl) ? 'quotaExhaustedNotice' : 'quotaExhaustedNoticeNoTopUp')
         currentAssistant.errorKind = 'quota'
       } else if (msg.includes('AI_DATA_POLICY_UNAVAILABLE')) {
         // 零留存拒绝（后端 DATA_POLICY_UNAVAILABLE_MARKER，#2274）：模型暂时没有零留存端点，标记不外漏
@@ -1490,7 +1491,7 @@ function handleEvent(evt, dataStr) {
         // 后端那句是写给没有同意卡的旧窗格的；这里卡片就在下面
         currentAssistant.error = t('consentCardTitle')
       } else if (reason === 'no_credits' || reason === 'insufficient_credits') {
-        currentAssistant.error = msg || t('quotaExhaustedNotice')
+        currentAssistant.error = msg || t(sellsTopUp(ctx.settings?.serverUrl) ? 'quotaExhaustedNotice' : 'quotaExhaustedNoticeNoTopUp')
         currentAssistant.errorKind = 'quota'
       } else {
         currentAssistant.error = msg

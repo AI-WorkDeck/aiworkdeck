@@ -150,7 +150,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "此邀請碼用於 AI WorkDeck 帳戶；你可以在這裡的專案溝通中與律師交流。",
+      "chatInviteCode": "此邀請碼用於 [[brand]] 帳戶；你可以在這裡的專案溝通中與律師交流。",
       "openChat": "開啟專案溝通",
       "joinFirst": "請先使用律師提供的存取碼進入專案，再於專案溝通中交流。",
       "title": "專案溝通",
@@ -182,7 +182,7 @@ export default {
     "joining": "正在加入…",
     "caseLibrary": "案件庫",
     "officialCaseLibrary": "官方案件庫",
-    "personalWorkspaceHint": "專案加入後保留在這個標籤頁，您仍可使用 AI WorkDeck 的其他功能。",
+    "personalWorkspaceHint": "專案加入後保留在這個標籤頁，您仍可使用 [[brand]] 的其他功能。",
     "stepConnectTitle": "1. 輸入存取碼連線",
     "stepConnectDesc": "使用律師傳送的存取碼建立受邀專案連線，不影響目前工作台帳號與本地資料。",
     "stepConnectDescPortal": "輸入律師傳送的存取碼，即可查看需要準備的材料清單。",
@@ -242,7 +242,7 @@ export default {
     "sourceCode": "開原始碼",
     "fallbackProject": "受邀專案 {id}",
     "fallbackFile": "檔案",
-    "notificationTitle": "AI WorkDeck · 盡調協作",
+    "notificationTitle": "[[brand]] · 盡調協作",
     "reasonSeparator": "：",
     "status": {
       "category": "材料分類",

@@ -83,7 +83,7 @@ export function formatMoney(cents, currency) {
 export function costText(cost, t) {
   if (!cost || cost.state === 'NONE') return ''
   if (cost.state === 'UNKNOWN') return t('assignments.cost.unknown')
-  // Usage that did not go through the AI WorkDeck account: no amount to show, and it is not 「结算中」 either.
+  // Usage that did not go through the product account: no amount to show, and it is not 「结算中」 either.
   if (cost.state === 'NOT_BILLED') return t('assignments.cost.notBilled')
   if (cost.state === 'PENDING') return t('assignments.cost.pending')
   const money = formatMoney(cost.cents, cost.currency)

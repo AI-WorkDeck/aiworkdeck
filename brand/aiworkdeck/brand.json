@@ -1,0 +1,197 @@
+{
+  "$schema": "../schema/brand-schema.json",
+  "schemaVersion": 1,
+  "id": "aiworkdeck",
+  "name": {
+    "full": "AI WorkDeck",
+    "short": "AI WorkDeck",
+    "ascii": "AIWorkDeck",
+    "locales": {
+      "de-DE": { "forms": { "comp": "AI-WorkDeck" } },
+      "tr-TR": {
+        "forms": {
+          "acc": "AI WorkDeck'i", "dat": "AI WorkDeck'e", "gen": "AI WorkDeck'in",
+          "loc": "AI WorkDeck'te", "abl": "AI WorkDeck'ten", "rel": "AI WorkDeck'teki"
+        }
+      },
+      "ko-KR": {
+        "forms": {
+          "subj": "AI WorkDeck이", "obj": "AI WorkDeck을", "topic": "AI WorkDeck은",
+          "with": "AI WorkDeck과", "dir": "AI WorkDeck으로"
+        }
+      }
+    }
+  },
+  "company": {
+    "legalName": { "zh": "北京公富信息技术有限公司", "en": "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED" },
+    "shortName": { "zh": "公富", "en": "Gong Fu" },
+    "copyrightHolder": "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors",
+    "registrationNo": "911101053483482356",
+    "registrationLabel": { "zh": "统一社会信用代码", "zh-Hant": "統一社會信用代碼", "en": "Unified Social Credit Code" },
+    "registeredAddress": {
+      "zh": "北京市朝阳区东三环中路1号1幢1单元15层1501内15单元",
+      "en": "Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China"
+    },
+    "incorporatedOn": "2015-06-16",
+    "registrationAuthority": { "zh": "北京市朝阳区市场监督管理局", "en": "Beijing Chaoyang District Administration for Market Regulation" },
+    "legalRepresentative": { "zh": "李楠", "en": "Li Nan" }
+  },
+  "contact": { "supportEmail": "hi@aiworkdeck.com" },
+  "sites": {
+    "default": "cn",
+    "cn": {
+      "enabled": true,
+      "displayName": { "zh": "AI WorkDeck 国内站", "en": "AI WorkDeck China" },
+      "contactEmail": "hi@aiworkdeck.com",
+      "web": { "origin": "https://www.aiworkdeck.com", "aliases": ["https://aiworkdeck.com"] },
+      "hosts": {
+        "account": "https://www.aiworkdeck.com",
+        "registry": "https://www.aiworkdeck.com/api/registry",
+        "telemetry": "https://www.aiworkdeck.com/api/telemetry",
+        "packs": ["https://www.aiworkdeck.com/plugin-packs", "https://workdeck.ai/plugin-packs"],
+        "accountPage": "https://www.aiworkdeck.com/zh/account",
+        "cloudBackend": "https://addin.aiworkdeck.com",
+        "feedbackIngest": "https://addin.aiworkdeck.com/api/feedback/ingest",
+        "caseLibrary": "https://case.aiworkdeck.com",
+        "downloads": "https://dl.aiworkdeck.com",
+        "firmPortals": [
+          "aifirm.aiworkdeck.com/all", "aifirm.aiworkdeck.com/sv", "aifirm.aiworkdeck.com/tw",
+          "aifirm.aiworkdeck.com/jp", "aifirm.aiworkdeck.com/sg",
+          "ai-firm.aiworkdeck.com/sv", "ai-firm.aiworkdeck.com/tw"
+        ]
+      },
+      "filing": { "icp": "京ICP备15041282号-3", "publicSecurity": "", "appIcp": "京ICP备2024096997号-13A" },
+      "legal": {
+        "textsDir": "legal/cn",
+        "forum": { "zh": "北京仲裁委员会", "en": "Beijing Arbitration Commission" },
+        "governingLaw": { "zh": "中华人民共和国内地法律", "en": "the laws of mainland China" },
+        "termsEffective": "2026-08-08",
+        "privacyEffective": "2026-12-22",
+        "crossBorderConsent": true
+      }
+    },
+    "intl": {
+      "enabled": true,
+      "caseLibraryOpen": false,
+      "displayName": { "zh": "AI WorkDeck 国际站", "en": "AI WorkDeck International" },
+      "contactEmail": "hi@workdeck.ai",
+      "web": {
+        "origin": "https://www.workdeck.ai",
+        "aliases": ["https://workdeck.ai"],
+        "altHosts": [{ "origin": "https://www.aiworkdeck.us", "aliases": ["https://aiworkdeck.us"], "contactEmail": "legal@aiworkdeck.us" }]
+      },
+      "hosts": {
+        "account": "https://www.workdeck.ai",
+        "registry": "https://www.workdeck.ai/api/registry",
+        "telemetry": "https://www.workdeck.ai/api/telemetry",
+        "packs": ["https://workdeck.ai/plugin-packs", "https://www.aiworkdeck.com/plugin-packs"],
+        "accountPage": "https://www.workdeck.ai/en/account",
+        "cloudBackend": "https://addin.workdeck.ai",
+        "feedbackIngest": "https://addin.workdeck.ai/api/feedback/ingest",
+        "caseLibrary": "https://case.workdeck.ai"
+      },
+      "filing": {},
+      "legal": {
+        "textsDir": "legal/intl",
+        "forum": { "zh": "香港国际仲裁中心（HKIAC）", "en": "the Hong Kong International Arbitration Centre (HKIAC)" },
+        "governingLaw": { "zh": "中华人民共和国香港特别行政区法律", "en": "the laws of Hong Kong SAR" },
+        "termsEffective": "2026-08-08",
+        "privacyEffective": "2026-12-22",
+        "crossBorderConsent": false
+      }
+    }
+  },
+  "update": {
+    "enabled": true,
+    "manifestUrls": {
+      "default": [
+        "https://www.aiworkdeck.com/update/desktop/manifest.json",
+        "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json"
+      ],
+      "intl": [
+        "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json",
+        "https://www.aiworkdeck.com/update/desktop/manifest.json"
+      ]
+    },
+    "publicKey": "keys/update.pub.pem",
+    "majorDownloadPage": "https://www.aiworkdeck.com"
+  },
+  "trust": {
+    "registryKeys": ["keys/registry-2026-07-27.pub.pem", "keys/registry-2026-12-22.pub.pem", "keys/registry-2026-12-23.pub.pem"],
+    "trialCodeKey": "keys/trial.pub.pem"
+  },
+  "ids": {
+    "dataDirName": ".aiworkdeck",
+    "ports": [5269, 5369, 5169],
+    "urlScheme": null,
+    "documentAiAuthor": "AI WorkDeck",
+    "totpIssuer": "AI WorkDeck",
+    "desktop": {
+      "appId": "com.aiworkdeck.desktop",
+      "packageName": "aiworkdeck-desktop",
+      "winProgId": "com.aiworkdeck.desktop.Document",
+      "artifactBaseName": "AI-WorkDeck"
+    },
+    "office": { "addinId": "5d9024e8-b355-46a1-ad19-e47aa9f12f65", "wpsAddinName": "aiworkdeck" },
+    "ios": { "teamId": "8WKHZVR2W8", "bundleId": "com.aiworkdeck.mobile.cn", "keychainService": "com.aiworkdeck.mobile.session" },
+    "android": {
+      "applicationIdIntl": "com.aiworkdeck.mobile",
+      "applicationIdCn": "com.aiworkdeck.mobile.cn",
+      "wxpayAppId": "wx1dcd3c3bc2db3fe1",
+      "signingKeyAlias": "aiworkdeck"
+    },
+    "miniprogram": { "appId": "wx67b9a7d0449be0b4", "projectName": "AI Workdeck 移动端" },
+    "harmony": { "bundleName": "com.aiworkdeck.mobile.huawei" }
+  },
+  "messaging": {
+    "sms": {
+      "signName": "京微资易科技",
+      "templateCode": "SMS_483655011",
+      "intlTemplate": "Your [[brand]] verification code is {code}. It expires in 5 minutes."
+    },
+    "mail": { "fromName": "AI WorkDeck", "templatesDir": "templates/email" }
+  },
+  "source": { "url": "https://github.com/AI-WorkDeck/aiworkdeck" },
+  "links": {
+    "github": "https://github.com/AI-WorkDeck/aiworkdeck",
+    "appStore": "https://apps.apple.com/app/id6803309103",
+    "productHunt": "https://www.producthunt.com/posts/ai-workdeck"
+  },
+  "assets": {
+    "logo": { "mark": "logo/mark.png", "markMono": "logo/mark-mono.png", "lockup": "logo/lockup.png" },
+    "appIcon": {
+      "desktop": "logo/app-icon-desktop.png",
+      "mobile": "logo/app-icon-mobile.png",
+      "androidForeground": "logo/android-foreground.png",
+      "androidBackground": "#2E5A50",
+      "androidMonochrome": "logo/android-monochrome.png",
+      "office": "logo/app-icon-office.png"
+    },
+    "art": {
+      "dmgBackground": "art/dmg-background.png",
+      "installerSidebar": "art/installer-sidebar.bmp",
+      "installerHeader": "art/installer-header.bmp",
+      "og": "art/og.png"
+    }
+  },
+  "features": {
+    "buildProfile": "standard",
+    "excludeServices": [],
+    "excludePacks": [],
+    "excludePlugins": [],
+    "locales": ["zh-CN", "zh-TW", "en-US", "ar-SA", "de-DE", "el-GR", "es-ES", "fr-FR", "hi-IN", "id-ID", "it-IT", "ja-JP", "ko-KR", "ms-MY", "nl-NL", "pt-BR", "ru-RU", "th-TH", "tr-TR", "vi-VN"],
+    "darkMode": true,
+    "trialCodes": true,
+    "donations": true,
+    "openSourceCards": true,
+    "marketingContent": "default",
+    "community": true,
+    "chatRoom": true,
+    "quiz": true,
+    "membershipTiers": true,
+    "mobileAssistantUpsell": true,
+    "baoqingtianRechargeHint": true,
+    "baoqingtianPointsBilling": true
+  },
+  "store": { "dir": "store", "primaryCategory": "BUSINESS", "secondaryCategory": "PRODUCTIVITY" }
+}

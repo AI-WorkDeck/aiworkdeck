@@ -26,7 +26,7 @@
               {{ $t('version.collabLeadNotLinked', { name: projectName }) }}
             </view>
             <!-- 一条连接都没有、但本站有官方案件库：直接给「放进去」，后端用本机的
-                 AI WorkDeck 账户自动连上——律师不该被要求填一个他不知道的服务器地址。 -->
+                 产品账户自动连上——律师不该被要求填一个他不知道的服务器地址。 -->
             <view v-if="!connections.length && official.available" class="collab-empty-action">
               <text class="collab-note">{{ $t('version.addToOfficialLibraryNote') }}</text>
               <view
@@ -493,7 +493,7 @@ export default {
     // 这段话是发给一个此刻手上还没有这份案卷的人的，每一步必须指向他真能看见的入口：
     // 他打开软件停在项目列表页，那里唯一的协作入口就是「从团队案件库取一份案卷」。
     // 界面上已经没有「填服务器地址」这一步（自建部署由 cloud.collab.base-url 指过来），
-    // 所以话术只剩一种：同事用自己的 AI WorkDeck 账号登录桌面端就有这个库。
+    // 所以话术只剩一种：同事用自己的产品账号登录桌面端就有这个库。
     inviteText() {
       // 打码手机号/邮箱不当邀请人名字：这段话会被复制发给同事（dev-board#2167）
       const inviter = personalName(this.inviterName)
@@ -592,7 +592,7 @@ export default {
     },
     async onShare() {
       if (this.busy) return
-      // 一条连接都没有、要走官方案件库：官方案件库挂在 AI WorkDeck 账户上，先就地登录
+      // 一条连接都没有、要走官方案件库：官方案件库挂在 产品账户上，先就地登录
       // （登录后置，dev-board#1046）。取消就停在原地
       if (!this.connections.length && this.official.available
           && !(await requireAccount({ reason: 'team' }))) return

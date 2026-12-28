@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
   "title": "Inhoud kan buiten het vasteland van China worden verwerkt. Akkoord?",
-  "text": "Het ordenen van telefoonopnamen, de gespreksassistent en de cliëntassistent draaien in de AI WorkDeck-cloud. Bij gebruik kan inhoud buiten het vasteland van China worden verwerkt.",
+  "text": "Het ordenen van telefoonopnamen, de gespreksassistent en de cliëntassistent draaien in de [[brand]]-cloud. Bij gebruik kan inhoud buiten het vasteland van China worden verwerkt.",
   "agree": "Akkoord",
   "decline": "Niet nu",
   "once": "Wordt maar één keer gevraagd. Wijzigen kan via ‘Instellingen → Privacy en gegevens’.",

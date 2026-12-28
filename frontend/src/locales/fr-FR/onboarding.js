@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Édition Communauté",
       "tagline": "L’IDE des avocats.",
       "taglineAccent": "des avocats.",
@@ -91,11 +91,13 @@ export default {
     "consentHideNotice": "Masquer l’avis",
     "consentFailed": "Enregistrement impossible. Veuillez réessayer.",
     "consentLater": "Plus tard",
-    "crossBorderNoticeBody": "Le site chinois utilise Alibaba Cloud Bailian via les serveurs AI WorkDeck ; le site international utilise OpenRouter. Les textes et extraits de fichiers envoyés à l’IA servent à l’inférence et à la facturation. Selon le modèle choisi, leur traitement peut avoir lieu hors de Chine continentale. Le retrait du consentement dans les paramètres désactive le canal IA de la plateforme.",
+    "crossBorderNoticeBody": "Le site chinois utilise Alibaba Cloud Bailian via les serveurs [[brand]] ; le site international utilise OpenRouter. Les textes et extraits de fichiers envoyés à l’IA servent à l’inférence et à la facturation. Selon le modèle choisi, leur traitement peut avoir lieu hors de Chine continentale. Le retrait du consentement dans les paramètres désactive le canal IA de la plateforme.",
     "agreementRequired": "Cochez la case pour accepter les Conditions d'utilisation et la Politique de confidentialité afin de continuer",
     "crossBorderLabelDomestic": "Consentement distinct : le contenu soumis à l’IA peut faire l’objet d’un traitement hors de Chine continentale",
     "crossBorderNoticeTitleDomestic": "Consentement à un éventuel traitement hors de Chine continentale",
-    "crossBorderNoticeBodyDomestic": "Le site Chine se connecte à Alibaba Cloud Bailian via les serveurs d’AI WorkDeck. Si vous utilisez un modèle dont le contenu peut quitter la Chine continentale, votre question et le contenu des fichiers nécessaires peuvent être traités hors de Chine continentale pour générer la réponse et pour la facturation. La liste des modèles indique quelle entreprise les traite et où. Vous pouvez retirer votre consentement dans les Paramètres ; ces modèles sont alors désactivés et les autres continuent de fonctionner.",
+    "crossBorderNoticeBodyDomestic": "Le site Chine se connecte à Alibaba Cloud Bailian via les serveurs d’[[brand]]. Si vous utilisez un modèle dont le contenu peut quitter la Chine continentale, votre question et le contenu des fichiers nécessaires peuvent être traités hors de Chine continentale pour générer la réponse et pour la facturation. La liste des modèles indique quelle entreprise les traite et où. Vous pouvez retirer votre consentement dans les Paramètres ; ces modèles sont alors désactivés et les autres continuent de fonctionner.",
+    "crossBorderNoticeBodyNeutral": "Les fonctions d’IA utilisent le service de modèles configuré par l’exploitant de [[brand]]. Le texte et les extraits de fichiers soumis à l’IA servent à l’inférence et à la facturation ; le lieu de traitement dépend de ce service et peut se trouver hors de votre pays ou région. Vous pouvez retirer votre consentement dans les Paramètres, ce qui désactive le canal IA de la plateforme.",
+    "crossBorderNoticeBodyDomesticNeutral": "Les fonctions d’IA utilisent le service de modèles configuré par l’exploitant de [[brand]]. Si vous utilisez un modèle dont le contenu peut quitter la Chine continentale, votre question et le contenu des fichiers nécessaires peuvent être traités hors de Chine continentale pour générer la réponse et pour la facturation. La liste des modèles indique quelle entreprise les traite et où. Vous pouvez retirer votre consentement dans les Paramètres ; ces modèles sont alors désactivés et les autres continuent de fonctionner.",
     "modelListLink": "Voir la liste des modèles",
     "switchSiteTitle": "Changer de site",
     "switchSiteContent": "Le passage à « {name} » effacera les données locales liées au site actuel : la connexion au compte, les droits d'achat mis en cache, la clé IA de la plateforme, ainsi que toute licence débloquée avec une clé de compte (les déblocages par code d'essai ne sont pas affectés).",

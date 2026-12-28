@@ -306,7 +306,7 @@ export default {
   onlyYouInCaseFile: '这份案卷目前只有你一个人。',
   addColleagueLabel: '把同事加进来',
   colleagueContactPlaceholder: '同事的手机号或邮箱',
-  addColleagueByContactNote: '填同事登录 AI WorkDeck 用的手机号或邮箱；对方还没登录过的话，让他先登录一次再加。',
+  addColleagueByContactNote: '填同事登录 [[brand]] 用的手机号或邮箱；对方还没登录过的话，让他先登录一次再加。',
   addAction: '加进来',
   // 先查再加：号码打错一位就把陌生人加进案卷，看清姓名头像这一步不能省
   lookupAction: '查找',
@@ -321,7 +321,7 @@ export default {
   copyThisText: '复制这段话',
   inviteFooterNote: '同事还要有这个案件库的账号；加进来之后，他在自己电脑上按这几步就能取到案卷。',
   addToOfficialLibraryTitle: '放进团队案件库',
-  addToOfficialLibraryNote: '用你登录 AI WorkDeck 的账号就能放进去，不用填服务器地址。放进去之后，把同事加进来，各自取一份到本机办案。',
+  addToOfficialLibraryNote: '用你登录 [[brand]] 的账号就能放进去，不用填服务器地址。放进去之后，把同事加进来，各自取一份到本机办案。',
   // 本站没有官方案件库、本机也没有连接：手填地址的入口已撤，界面上如实说一句，不给走不通的链接
   noLibraryAvailableNote: '当前还没有可用的团队案件库，这份案卷只留在你这台电脑上。',
   clientNeedsLibraryHint: '放进团队案件库后，可邀请客户凭访问码查看。',
@@ -359,9 +359,9 @@ export default {
   // 有/无邀请人两个键：英文的人名后面要有空格（"{name} invites you"），单键靠拼
   // {inviter} 没法在两种语言里同时成立。
   // dev-board#440 起只剩这一版：同事不需要连任何服务器地址（界面上已经没有填地址这一步），
-  // 用自己的 AI WorkDeck 账号登录桌面端就有这个库。
-  inviteTextOfficial: '{inviter}邀你一起办《{project}》。\n\n在 AI WorkDeck 里这样加入：\n1. 用你自己的 AI WorkDeck 账号登录桌面端；\n2. 打开项目列表，点“从团队案件库取一份案卷”；\n3. 选《{project}》，点“取到本机”。\n\n之后你改你的、我改我的，各自点“交稿”就能合到一起。',
-  inviteTextOfficialNoInviter: '邀你一起办《{project}》。\n\n在 AI WorkDeck 里这样加入：\n1. 用你自己的 AI WorkDeck 账号登录桌面端；\n2. 打开项目列表，点“从团队案件库取一份案卷”；\n3. 选《{project}》，点“取到本机”。\n\n之后你改你的、我改我的，各自点“交稿”就能合到一起。',
+  // 用自己的账号登录桌面端就有这个库。
+  inviteTextOfficial: '{inviter}邀你一起办《{project}》。\n\n在 [[brand]] 里这样加入：\n1. 用你自己的 [[brand]] 账号登录桌面端；\n2. 打开项目列表，点“从团队案件库取一份案卷”；\n3. 选《{project}》，点“取到本机”。\n\n之后你改你的、我改我的，各自点“交稿”就能合到一起。',
+  inviteTextOfficialNoInviter: '邀你一起办《{project}》。\n\n在 [[brand]] 里这样加入：\n1. 用你自己的 [[brand]] 账号登录桌面端；\n2. 打开项目列表，点“从团队案件库取一份案卷”；\n3. 选《{project}》，点“取到本机”。\n\n之后你改你的、我改我的，各自点“交稿”就能合到一起。',
 
   // ---- InviteMemberDialog.vue ----
   addPeopleTitle: '把人加进这份案卷',
@@ -381,7 +381,7 @@ export default {
   inviteLinkLabel: '邀请链接',
   copyLink: '复制链接',
   copiedInline: '已复制',
-  inviteLinkNote: '把链接发给同事，让他安装并用手机号登录 AI WorkDeck；登录后回到这里再查一次就能加进来。',
+  inviteLinkNote: '把链接发给同事，让他安装并用手机号登录 [[brand]]；登录后回到这里再查一次就能加进来。',
   addedPerson: '已把 {name} 加进来',
   memberPermissionLabel: '他在这份案卷里能做什么',
   localMemberDualTrackHint: '这里加的是这份案卷在本机的参与人。案卷已经放进团队案件库的话，还要在顶栏“协作” 的“案件参与人”里再加一次，同事才取得到这份案卷。',
@@ -667,7 +667,7 @@ export default {
   archiveStatusTampered: '发现篡改或不一致',
   archiveStatusTamperedDesc: '以下一项或多项校验未通过，请先核查异常项。',
   archiveStatusUnverifiable: '无法核验此文件',
-  archiveStatusUnverifiableDesc: '该压缩包不包含受支持的 AI WorkDeck 防篡改清单。',
+  archiveStatusUnverifiableDesc: '该压缩包不包含受支持的 [[brand]] 防篡改清单。',
   archiveMatterLabel: '案卷',
   archiveExportedAtLabel: '导出时间',
   archiveFilesCheckedLabel: '文件数',

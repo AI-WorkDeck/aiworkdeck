@@ -258,7 +258,7 @@ export default {
   align-items: center;
   justify-content: center;
   padding: 0 20px;
-  background: linear-gradient(135deg, var(--awd-accent) 0%, var(--awd-accent-hover) 100%); /* AI WorkDeck Green */
+  background: linear-gradient(135deg, var(--awd-accent) 0%, var(--awd-accent-hover) 100%); /* accent */
   border: none;
   border-radius: var(--awd-radius-md);
   font-size: var(--awd-font-size-body);

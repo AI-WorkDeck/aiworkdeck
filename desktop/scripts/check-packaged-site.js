@@ -19,11 +19,12 @@ const path = require('path');
 const net = require('net');
 const http = require('http');
 const { spawn } = require('child_process');
+const { brand } = require('../main/brand');
 const { javaLaunchArgs } = require('../main/services/backend-service');
 
 /** The installed app's launch for this bundle (backend-service.js), with home as an AWD_HOME-style isolated home. */
 function launchSpec(bundle, home) {
-    const ctx = { packaged: true, resourcesPath: bundle, dataDir: path.join(home, '.aiworkdeck'), awdHome: home };
+    const ctx = { packaged: true, resourcesPath: bundle, dataDir: path.join(home, brand.ids.dataDirName), awdHome: home };
     const java = path.join(bundle, 'jre', 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
     return { java, args: javaLaunchArgs(ctx, java), cwd: ctx.dataDir };
 }
@@ -79,7 +80,7 @@ async function main() {
     }
 
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-packaged-site-'));
-    const stateDir = path.join(home, '.aiworkdeck');
+    const stateDir = path.join(home, brand.ids.dataDirName);
     fs.mkdirSync(stateDir, { recursive: true });
     fs.writeFileSync(path.join(stateDir, 'site.json'),
         JSON.stringify({ site: args.site, chosenAt: '2026-11-27T00:00:00Z', chosenBy: 'user' }));

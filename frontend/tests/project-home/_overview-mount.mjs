@@ -6,6 +6,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import * as brand from '#brand'
 import zhProjects from '../../src/locales/zh-CN/projects.js'
 import zhCalendar from '../../src/locales/zh-CN/calendar.js'
 import zhWelcome from '../../src/locales/zh-CN/welcome.js'
@@ -71,6 +72,7 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank
   globalThis.uni = { showToast: (o) => toasts.push(o.title), showModal() {}, $on() {}, $off() {}, $emit() {}, getStorageSync: () => '', setStorageSync() {}, removeStorageSync() {} }
   const stubs = {
     vue: Vue,
+    '#brand': brand,
     [resolve(SRC, 'services/api.js')]: apiProxy,
     [resolve(SRC, 'services/host.js')]: { host, isDesktopHost: () => desktop },
     [resolve(SRC, 'i18n')]: { t },

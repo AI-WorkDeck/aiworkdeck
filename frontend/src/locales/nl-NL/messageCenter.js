@@ -102,7 +102,7 @@ export default {
   "inviteValidity": "De code is 24 uur en eenmalig geldig; een nieuwe code maakt de vorige ongeldig.",
   "inviteGenerate": "Code maken",
   "inviteHintMember": "Wie deze code heeft, kan deelnemen aan het gesprek en eerdere berichten lezen. Deel de code alleen met de beoogde persoon. Geldig tot {time}.",
-  "inviteJoinHow": "De persoon meldt zich met een eigen AI WorkDeck-account aan in de app en voert de code in bij “{center} → {chats} → {join}” of in “{plugin}”. Het cliëntenportaal accepteert deze code niet.",
+  "inviteJoinHow": "De persoon meldt zich met een eigen [[brand]]-account aan in de app en voert de code in bij “{center} → {chats} → {join}” of in “{plugin}”. Het cliëntenportaal accepteert deze code niet.",
   "inviteCopy": "Code kopiëren",
   "inviteCopied": "Gekopieerd",
   "inviteDone": "Klaar",

@@ -75,6 +75,7 @@ const DEPS = {
   isAccountRequired,
   isCreditsRequired,
   toUserMessage,
+  topUpClosed: () => false,
   parseOwnAiError,
   cutTail,
   trimRestart,

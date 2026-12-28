@@ -421,10 +421,10 @@ public class CrossBorderConsentService {
 
     /** 旧版插件与没有同意卡的地方只会原样显示这句话，所以下一步要写在里面；文案红线同 {@link #requireForPlatformCall()}。 */
     public static String userConsentNotice() {
-        return LangText.of(
-                "送入 AI 的内容可能涉及境外处理，需要你单独同意后才能使用平台 AI。关闭并重新打开 Word、Excel 或 PowerPoint 里的 AI WorkDeck 插件，再发送一次，即可看到同意选项。",
+        return LangText.branded(
+                "送入 AI 的内容可能涉及境外处理，需要你单独同意后才能使用平台 AI。关闭并重新打开 Word、Excel 或 PowerPoint 里的 [[brand]] 插件，再发送一次，即可看到同意选项。",
                 "Content sent to AI may be processed outside mainland China, so platform AI needs your separate consent. "
-                        + "Close and reopen the AI WorkDeck add-in in Word, Excel or PowerPoint, then send again to see the option.");
+                        + "Close and reopen the [[brand]] add-in in Word, Excel or PowerPoint, then send again to see the option.");
     }
 
     private CrossBorderConsentRecordService consentRecords;
@@ -436,9 +436,9 @@ public class CrossBorderConsentService {
 
     /** 云端功能被本人的「不」拦下时说的一句话；桌面端与手机端在旁边给「同意」。 */
     public static String cloudConsentNotice() {
-        return LangText.of(
-                "此功能在云端使用 AI，需要你同意后才能继续。可在 AI WorkDeck 桌面端「设置 → 隐私与数据」中同意。",
-                "This feature uses AI in the cloud and needs your consent. You can agree in the AI WorkDeck desktop app under Settings → Privacy & Data.");
+        return LangText.branded(
+                "此功能在云端使用 AI，需要你同意后才能继续。可在 [[brand]] 桌面端「设置 → 隐私与数据」中同意。",
+                "This feature uses AI in the cloud and needs your consent. You can agree in the [[brand]] desktop app under Settings → Privacy & Data.");
     }
 
     /** 已有有效同意时不改时间；两个窗格同时点也只记第一次。只记当前站点、当前告知版本。每次真的改变都另留一行。 */

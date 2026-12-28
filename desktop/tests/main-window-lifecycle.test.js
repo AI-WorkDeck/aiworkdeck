@@ -84,6 +84,7 @@ function harness(platform = 'darwin', engine = '', prepare = async () => {}) {
         './reload-guard': { attachReloadGuard: () => true },
         './services/backend-request-gate': require('../main/services/backend-request-gate'),
         './services/backend-access-token': require('../main/services/backend-access-token'),
+        './brand': require('../main/brand'),
         './window-state': require('../main/window-state'),
         './navigation-guard': require('../main/navigation-guard'),
         './renderer-recovery': require('../main/renderer-recovery'),

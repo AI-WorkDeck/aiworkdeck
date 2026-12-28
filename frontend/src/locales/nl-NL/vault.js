@@ -139,7 +139,7 @@ export default {
   obCostAbout: 'Geschatte AI-inzet: ongeveer {amount}, berekend op basis van het werkelijke gebruik.',
   obCostUnder: 'Geschatte AI-inzet: minder dan {amount}, berekend op basis van het werkelijke gebruik.',
   obCostFree: 'Gebruikt het AI-model op deze computer; er wordt niets in rekening gebracht.',
-  obCostOwn: 'Gebruikt je eigen AI-account; die aanbieder brengt de kosten in rekening en je AI WorkDeck-saldo wordt niet gebruikt.',
+  obCostOwn: 'Gebruikt je eigen AI-account; die aanbieder brengt de kosten in rekening en je [[brand]]-saldo wordt niet gebruikt.',
   obCostUnknown: 'De kosten kunnen nu niet worden geschat; er wordt berekend op basis van het werkelijke gebruik.',
   obStart: 'Beginnen met ordenen',
   obChooseAnother: 'Andere map kiezen',

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * AI WorkDeck 插件 SDK v1 —— postMessage 桥。
+ * 插件 SDK v1 —— postMessage 桥。
  *
  * 源头在桌面仓 sdk/plugin-sdk/，此为随模板分发的副本。
  * 契约（桌面端宿主按同一份实现，勿单方面改动）：
@@ -45,7 +45,7 @@
  *   doc.exec      { action, params? }  -> { result }        需 editor；对当前聚焦文档执行编辑原语，
  *                                        action/params 与 AI 工具面的下发名同一套（doc_/sheet_/slide_ 全集
  *                                        的安全子集，白名单外返回 action_not_allowed）。写入走修订（Writer），
- *                                        署名 AI WorkDeck，用户可逐条接受/拒绝
+ *                                        署宿主的 AI 名称，用户可逐条接受/拒绝
  *   doc.active    {}                   -> { fileId, kind }  需 editor；当前聚焦文档（kind: writer|calc|impress），
  *                                        没有打开的文档时 fileId 为 null
  *   events.subscribe   { events: [..] } -> { subscribed }   订阅宿主事件（见下）；权限不足的事件名被静默剔除，
@@ -321,13 +321,36 @@
     call(method, { events: [name] }).then(null, function () { /* 老宿主 unknown_method，静默 */ });
   }
 
+  // For a host that names no brand, with a plugin that was packaged without one.
+  var THE_APP = { 'zh-CN': '本应用', 'zh-TW': '本應用程式', 'en-US': 'the app', 'ar-SA': 'التطبيق', 'de-DE': 'die App',
+    'el-GR': 'η εφαρμογή', 'es-ES': 'la aplicación', 'fr-FR': 'l’application', 'hi-IN': 'ऐप', 'id-ID': 'aplikasi',
+    'it-IT': 'l’app', 'ja-JP': 'アプリ', 'ko-KR': '앱', 'ms-MY': 'aplikasi', 'nl-NL': 'de app', 'pt-BR': 'o aplicativo',
+    'ru-RU': 'приложение', 'th-TH': 'แอป', 'tr-TR': 'uygulama', 'vi-VN': 'ứng dụng' };
+  var BRAND_TOKEN = /\[\[((?:brand|company|support|web|source|data|desktop)(?:\.[a-z]+)?(?::[a-z]{2,8})?)\]\]/g;
+  function brandText(text) {
+    if (typeof text !== 'string' || text.indexOf('[[') < 0) return text;
+    var context = awd.context || {};
+    var packaged = global.AWD_PACKAGED_BRAND || {};
+    var values = (context.brand && context.brand.texts) || packaged[context.language] || packaged['en-US'] || {};
+    return text.replace(BRAND_TOKEN, function (_, key) {
+      if (typeof values[key] === 'string') return values[key];
+      return key.indexOf('brand') === 0 ? values.brand || THE_APP[context.language] || THE_APP['en-US'] : '';
+    });
+  }
+
   var awd = {
     /** SDK 版本，与桥协议版本无关 */
-    version: '1.9.0',
+    version: '1.10.0',
     /** 握手拿到的上下文；ready() 之前为 null */
     context: null,
     /** 等待宿主握手，resolve 值即 awd.context */
     ready: function () { return readyPromise; },
+    /**
+     * Replaces the brand tokens (double square brackets, brand/README.md) in one of the plugin's own texts:
+     * with the values of the host (awd.context.brand.texts), else with those written into web/awd-brand.js when the
+     * plugin was packaged, else with a neutral word. Never shows a raw token. Not for text a user typed.
+     */
+    brandText: brandText,
     /** 原样调用任意 v1 方法，返回宿主的 result */
     call: call,
     files: {
@@ -536,7 +559,7 @@
       getSelection: function (options) { return awd.doc.exec('get_selection', {}, options); },
       /** 糖衣：查找文本出现位置 */
       find: function (text, options) { return awd.doc.exec('find_text_locations', { text: text }, options); },
-      /** 糖衣：光标处插入文本（Writer 走修订，署名 AI WorkDeck） */
+      /** 糖衣：光标处插入文本（Writer 走修订，署宿主的 AI 名称） */
       insertText: function (text, options) { return awd.doc.exec('insert_at_cursor', { text: text }, options); },
       /** 糖衣：在恰好命中一次的锚点文字上加批注 */
       addComment: function (anchorText, text, options) {

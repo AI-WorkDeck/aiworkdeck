@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Welcome tab (components/welcome/WelcomePane.vue), the no-project workbench state and the rail account entry (dev-board#1047).
-// Brand title / tagline / lead are not here: they come from onboarding.unlock.brand.* (verbatim copy of design/copy/brand-copy.json).
+// Brand title / tagline / lead are not here: they come from onboarding.unlock.brand.* (verbatim copy of brand/aiworkdeck/copy.json).
 export default {
   tabName: 'Welcome',
   start: 'Start',
@@ -16,7 +16,7 @@ export default {
   recentEmpty: 'No projects yet. Create a project folder, or open a matter folder already on this computer.',
   recentCurrent: 'Current project',
   recentUpdated: 'Modified {date}',
-  guideStart: 'Get started with AI WorkDeck',
+  guideStart: 'Get started with [[brand]]',
   guideStartDesc: "Create a project, add materials, and let AI draft.",
   guideAiEdit: 'Let AI revise a document',
   guideAiEditDesc: 'See how lawyers use it to revise contracts, draft filings and check materials.',

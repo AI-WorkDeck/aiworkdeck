@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const EN = {
-  legalCopyright: "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors",
-  legalLicenseTrademark: "This program is released under the GNU Affero General Public License v3.0 or later, with ABSOLUTELY NO WARRANTY. \"AI WorkDeck\" is a trademark of BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Do not use that name as the product name when redistributing a modified version; see the trademark notice.",
-  legalSummary: "AI WorkDeck · AGPL-3.0 · Source · License · Trademark",
+  legalCopyright: "Copyright 2026 [[company]] and [[brand]] contributors",
+  legalLicenseTrademark: "This program is released under the GNU Affero General Public License v3.0 or later, with ABSOLUTELY NO WARRANTY. \"[[brand]]\" is a trademark of [[company]]. Do not use that name as the product name when redistributing a modified version; see the trademark notice.",
+  legalSummary: "[[brand]] · AGPL-3.0 · Source · License · Trademark",
   legalSourceLink: "Source code",
   legalLicenseLink: "Full license",
   legalTrademarkLink: "Trademark notice",
@@ -100,6 +100,7 @@ export const EN = {
   recharge: 'Top up',
   rechargeTitle: "Top up or subscribe to Personal Pro on the website (opens in browser, same account as this add-in)",
   quotaExhaustedNotice: 'Your account balance is insufficient; this turn was stopped. Once your top-up arrives, resend this message to continue.',
+  quotaExhaustedNoticeNoTopUp: "Your account balance is insufficient; this turn was stopped. Please contact the operator of this service.",
   dataPolicyUnavailableNotice: 'The model is temporarily unavailable. Try again in a moment, or pick another model.',
   emptyAnswerNotice: 'The model gave no answer this time. Send your message again or choose another model. The steps already completed still count toward usage.',
   emptyAnswerAfterChangeNotice: 'The model may already have made changes but gave no explanation. Check your files and schedule before you decide whether to send the message again. The steps already completed still count toward usage.',
@@ -138,7 +139,7 @@ export const EN = {
   welcomeBenefit2: 'Work through every comment, and proofread long documents section by section.',
   welcomeBenefit3: 'Answers grounded in the files of your own matter, in Word, Excel and PowerPoint.',
   createFreeAccount: 'Create a free account',
-  welcomeFootnote: 'Free to install. AI usage is charged to the balance of your AI WorkDeck account, the same account as the desktop app.',
+  welcomeFootnote: 'Free to install. AI usage is charged to the balance of your [[brand]] account, the same account as the desktop app.',
 
   // ---- ChatView.vue：快捷入口 ----
   sampleContractLabel: 'Try it with a sample contract',
@@ -324,10 +325,10 @@ export const EN = {
   advancedSettings: 'Advanced settings',
   advancedHint:
     'For private deployments and team servers: enter your firm\'s self-hosted backend address, '
-    + 'or the desktop app on this machine at http://127.0.0.1:5269, then connect with an API key '
+    + 'or the desktop app on this machine at http://127.0.0.1:[[desktop.port]], then connect with an API key '
     + 'or a manually pasted device token.',
   serverUrlLabel: 'Server address',
-  serverUrlPlaceholder: 'e.g. https://ai.yourfirm.com or http://127.0.0.1:5269',
+  serverUrlPlaceholder: 'e.g. https://ai.yourfirm.com or http://127.0.0.1:[[desktop.port]]',
   awdkKeyLabel: 'API key (starts with awdk_)',
   awdkKeyPlaceholder: 'Paste an API key starting with awdk_',
   connectWithKeyButton: 'Connect with key',
@@ -336,7 +337,7 @@ export const EN = {
   connectSuccessWithToken: 'Connected: device token issued',
   directConnectFailed: 'Direct account connection failed',
   deviceTokenLabel: 'Device token (starts with awdt_)',
-  deviceTokenPlaceholder: 'Paste an awdt_ device token. You can generate one under Account Security in the AI WorkDeck desktop app.',
+  deviceTokenPlaceholder: 'Paste an awdt_ device token. You can generate one under Account Security in the [[brand]] desktop app.',
   testConnectionButton: 'Test connection',
   testing: 'Testing...',
   serverAndTokenEmpty: 'Not connected: please fill in the server address and device token',
@@ -590,7 +591,7 @@ export const EN = {
   crossDocExecNoResult: 'Add-in execution failed (no result returned)',
   crossDocWpsNoTracking: 'This WPS Writer version cannot track changes; cross-document modification rejected',
   crossDocWordNoTracking: 'This Word version cannot track changes; cross-document modification rejected',
-  crossDocCommandUntrackable: 'This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document\'s own AI WorkDeck pane.',
+  crossDocCommandUntrackable: 'This operation ({command}) cannot be recorded as a tracked change in Word/WPS Writer; cross-document execution would leave untracked edits and has been rejected. Please ask the user to complete this step in the target document\'s own [[brand]] pane.',
   anchorFailureHead: '{kind}: text not found in document. No match found even after normalizing character width, quotes, non-breaking spaces, and zero-width characters.',
   anchorFailureNoCandidate: ' No similar fragment was found in the document; please use a read tool to confirm the current document content instead of relying on previous turns.',
   anchorFailureCandidate: ' The closest text in the document is: "{frag}" (~{pct}% similarity). Retry using a short, unique verbatim substring (10-30 characters recommended) from this text as the anchor; if the difference comes from your own prior edits, re-read the current content first.',
@@ -624,11 +625,12 @@ export const EN = {
   ownAiModelUnavailable: "The selected model is currently unavailable on {provider}. Switch to another model and try again.",
   ownAiRefused: "{provider} declined to answer this request. Adjust your prompt and retry, or switch accounts.",
   ownAiOther: "{provider} couldn’t finish this response. Retry or switch accounts.",
-  ownAiSwitchInDesktop: "Switch accounts in AI WorkDeck desktop Settings.",
+  ownAiSwitchInDesktop: "Switch accounts in [[brand]] desktop Settings.",
   consentCardTitle: 'Please confirm one data-processing consent before using platform AI',
   consentLabel: 'Separate consent: content submitted to AI may involve processing outside mainland China',
   consentNoticeTitle: 'Consent to possible processing outside mainland China',
-  consentNoticeBody: 'The China site connects to Alibaba Cloud Bailian through AI WorkDeck servers. If you use a model that may leave mainland China, your question and the file content it needs may be processed outside mainland China to generate the answer and for billing. The model list shows which company processes it and where. You can withdraw consent in Settings; these models then stop, and the others keep working.',
+  consentNoticeBody: 'The China site connects to Alibaba Cloud Bailian through [[brand]] servers. If you use a model that may leave mainland China, your question and the file content it needs may be processed outside mainland China to generate the answer and for billing. The model list shows which company processes it and where. You can withdraw consent in Settings; these models then stop, and the others keep working.',
+  consentNoticeBodyNeutral: "AI features use the model service configured by the operator of [[brand]]. If you use a model that may leave mainland China, your question and the file content it needs may be processed outside mainland China to generate the answer and for billing. The model list shows which company processes it and where. You can withdraw consent in Settings; these models then stop, and the others keep working.",
   consentModelList: 'View model list',
   consentView: 'View notice',
   consentHide: 'Hide notice',

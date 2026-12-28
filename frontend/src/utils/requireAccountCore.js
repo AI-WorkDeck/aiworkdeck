@@ -151,7 +151,7 @@ export function isCreditsRequired(error) {
 
 /**
  * Only explicit local Ollama, the dev-only mock model, and a user's own AI account (dev-board#2863,
- * INTERFACE.md §2) bypass the official AI WorkDeck account gate.
+ * INTERFACE.md §2) bypass the platform account gate.
  */
 export function requiresAiAccount(provider) {
   const p = String(provider || '').toUpperCase()

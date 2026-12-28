@@ -10,7 +10,7 @@ Module.zetajs = new Promise(function (resolve, reject) {
     // warnings for them); it is tied to Module so it doesn't itself get GC'ed early:
     Module.uno$zetajs_deleteRegistry = new FinalizationRegistry(function(value) {
       value.forEach((val) => val.delete());
-      // AI WorkDeck local change: count of live interface proxies (diagnostics, heap tests).
+      // Local change: count of live interface proxies (diagnostics, heap tests).
       if (value.zetajsProxy) Module.uno$zetajs_live--;
     });
     const releaseSymbol = Symbol('release');
@@ -142,7 +142,7 @@ Module.zetajs = new Promise(function (resolve, reject) {
               const ctype = type.getSequenceComponentType();
               const seq = new (getEmbindSequenceCtor(ctype))(
                   obj.length, Module.uno_Sequence.FromSize);
-              // AI WorkDeck local change (office-tier1): bytes pass through translateToEmbind unchanged.
+              // Local change (office-tier1): bytes pass through translateToEmbind unchanged.
               if (ctype.getTypeClass() === Module.uno.com.sun.star.uno.TypeClass.BYTE) {
                   for (let i = 0; i !== obj.length; ++i) seq.set(i, obj[i]);
               } else {
@@ -266,7 +266,7 @@ Module.zetajs = new Promise(function (resolve, reject) {
         {
           const td = type.getSequenceComponentType();
           let arr;
-          // AI WorkDeck local change (office-tier1, see UPSTREAM.md): sequence<byte> skips the
+          // Local change (office-tier1, see UPSTREAM.md): sequence<byte> skips the
           // per-element type dispatch; export of a 14 MB deck spent ~2 s here.
           if (td.getTypeClass() === Module.uno.com.sun.star.uno.TypeClass.BYTE) {
             const n = val.size();
@@ -355,7 +355,7 @@ Module.zetajs = new Promise(function (resolve, reject) {
       const prox = {};
       const toDelete = [unoObject];
       toDelete.zetajsProxy = true;
-      // AI WorkDeck local change: register with an unregister token so release() below can free
+      // Local change: register with an unregister token so release() below can free
       // the native objects now instead of waiting for a V8 GC that may never come (see UPSTREAM.md).
       Module.uno$zetajs_deleteRegistry.register(prox, toDelete, prox);
       Module.uno$zetajs_live++;
@@ -1127,7 +1127,7 @@ Module.zetajs = new Promise(function (resolve, reject) {
         return proxy(Module.unoObject(interfaceNames, wrapper));
       },
       mainPort: Module.uno_mainPort,
-      // AI WorkDeck local change: free an interface proxy's native objects now. The caller must
+      // Local change: free an interface proxy's native objects now. The caller must
       // own it — any later use of that proxy (or of the same object held elsewhere) throws.
       // Returns false for values that are not live zetajs proxies, so it is safe on anything.
       release: function(prox) {

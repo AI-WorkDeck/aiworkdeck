@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
   "title": "Kandungan mungkin diproses di luar tanah besar China. Setuju?",
-  "text": "Penyusunan tangkapan telefon, pembantu perbualan dan pembantu klien berjalan di awan AI WorkDeck. Apabila digunakan, kandungan berkaitan mungkin diproses di luar tanah besar China.",
+  "text": "Penyusunan tangkapan telefon, pembantu perbualan dan pembantu klien berjalan di awan [[brand]]. Apabila digunakan, kandungan berkaitan mungkin diproses di luar tanah besar China.",
   "agree": "Setuju",
   "decline": "Bukan sekarang",
   "once": "Ditanya sekali sahaja. Boleh diubah di “Tetapan → Privasi & data”.",

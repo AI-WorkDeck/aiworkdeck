@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "Maliyet bilinmiyor",
-    notBilled: "AI WorkDeck üzerinden faturalanmadı",
+    notBilled: "[[brand]] üzerinden faturalanmadı",
     pending: "Hesaplanıyor",
     estimate: "Yaklaşık {amount}",
   },

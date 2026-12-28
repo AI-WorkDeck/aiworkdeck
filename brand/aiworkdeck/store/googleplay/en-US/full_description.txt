@@ -1,0 +1,26 @@
+For professionals working on site — capture it, and it's already filed into the project.
+
+Lawyers running due diligence, auditors doing stocktakes, engineers inspecting factories and sites — the photos, video and audio shot on location usually mean exporting, renaming and sorting one by one back at the office. AI WorkDeck Mobile removes that step: shoot on your phone, and each capture is queued and delivered straight into the "Field media / date" folder of that project on your computer, alongside the rest of the project's files on the desktop app.
+
+A verifiable fingerprint on every capture
+A SHA-256 digest is computed the moment a capture is written, recorded together with capture time, GPS coordinates and accuracy, device model and OS version. The digest is generated on device and doesn't depend on a network connection. Location access is optional.
+
+Work captures, kept apart from personal photos
+Captures live in the app's own library, grouped by project and by day, separate from your personal photos. Whether a copy also goes to Photos is a single switch in Settings.
+
+Nothing lost to a dropped connection
+Uploading, staged and delivered are shown as separate states. Losing signal or quitting the app doesn't lose a file — it picks back up when you return.
+
+Project transfer and cloud backup
+Relay copies for desktop projects are deleted after the desktop confirms receipt; uncollected relay files are kept for 30 days. Cloud file backup is off by default and needs your explicit consent.
+
+Photo, video and audio in one viewfinder
+All three capture modes share one screen and file into the same project folder. Audio recording continues in the background. When a call or system event interrupts it, usable audio is saved with a clear notice.
+
+One phone, every project you're on
+Switch projects and each capture files itself into the right folder.
+
+Who it's for
+Due diligence and site visits for law firms, audit stocktakes for accounting firms, supply-chain factory inspections, site acceptance for engineering, insurance surveys, and anyone whose work is document-driven and needs what happens on site brought back into the project.
+
+The app is available in 20 languages. An AI WorkDeck account is required; syncing to desktop projects also requires the AI WorkDeck desktop app.

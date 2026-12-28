@@ -102,7 +102,7 @@ export default {
   "inviteValidity": "Le code est valable 24 heures et ne sert qu’une fois ; en créer un nouveau annule le précédent.",
   "inviteGenerate": "Créer le code",
   "inviteHintMember": "Quiconque détient ce code peut rejoindre la conversation et lire les messages antérieurs. Ne le transmettez qu’à la personne prévue. Valable jusqu’au {time}.",
-  "inviteJoinHow": "La personne se connecte à l’application AI WorkDeck avec son propre compte et saisit le code dans « {center} → {chats} → {join} » ou dans « {plugin} ». Le portail client n’accepte pas ce code.",
+  "inviteJoinHow": "La personne se connecte à l’application [[brand]] avec son propre compte et saisit le code dans « {center} → {chats} → {join} » ou dans « {plugin} ». Le portail client n’accepte pas ce code.",
   "inviteCopy": "Copier le code",
   "inviteCopied": "Copié",
   "inviteDone": "Terminé",

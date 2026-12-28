@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "아직 프로젝트가 없습니다. 프로젝트 폴더를 만들거나, 이 컴퓨터에 이미 있는 사건 폴더를 여세요.",
   "recentCurrent": "현재 프로젝트",
   "recentUpdated": "{date}에 수정됨",
-  "guideStart": "AI WorkDeck 시작하기",
+  "guideStart": "[[brand]] 시작하기",
   "guideStartDesc": "웹사이트의 온보딩 과정: 프로젝트 생성, 자료 추가, AI 초안 작성까지.",
   "guideAiEdit": "AI로 문서 수정하기",
   "guideAiEditDesc": "변호사들이 AI를 활용해 계약서를 수정하고 소장을 작성하고 자료를 검토하는 방법을 확인해 보세요.",

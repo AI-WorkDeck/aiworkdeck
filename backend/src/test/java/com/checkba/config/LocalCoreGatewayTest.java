@@ -174,7 +174,7 @@ class LocalCoreGatewayTest {
             var allowed = send(gateway, "GET", "/api/projects", "Origin", "null");
             assertEquals(200, allowed.statusCode()); assertEquals("actual core", allowed.body());
             assertEquals("null", allowed.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
-            assertEquals(SourceCodeNoticeFilter.SOURCE_URL, allowed.headers().firstValue("X-Source-Code").orElseThrow());
+            assertEquals(com.checkba.brand.BrandConfig.get().sourceUrl(), allowed.headers().firstValue("X-Source-Code").orElseThrow());
             assertEquals(403, send(gateway, "POST", "/api/files/1/upload", "Origin", "https://evil.example").statusCode());
             assertEquals(403, send(gateway, "GET", "/api/projects", "X-Forwarded-For", "127.0.0.1").statusCode());
             assertEquals(1, calls.get());

@@ -12,7 +12,7 @@ const SRC = readFileSync(new URL('../../src/components/InlineReviewPanel.vue', i
 export function makeInlineReviewComponent() {
   const script = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
     .replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '')
-  const deps = { ...grouping, writingReviewersText, getAppLanguage: () => 'en-US' }
+  const deps = { ...grouping, writingReviewersText, getAppLanguage: () => 'en-US', topUpClosed: () => false }
   const names = Object.keys(deps)
   // eslint-disable-next-line no-new-func
   const factory = new Function(...names, script.replace('export default', 'return'))

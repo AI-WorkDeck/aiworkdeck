@@ -59,7 +59,7 @@ export default {
   // ---- 插件市场 ----
   pluginMarketUnavailableTitle: '在线插件市场暂不可用',
   noPluginsYet: '还没有上架的插件',
-  localInstallHint: '也可本地安装：把插件目录放进本机插件目录 ~/.aiworkdeck/plugins/ 后点“重新扫描”',
+  localInstallHint: '也可本地安装：把插件目录放进本机插件目录 ~/[[data.dir]]/plugins/ 后点“重新扫描”',
   pluginLabel: '插件',
   panelPluginLabel: '面板插件',
   panelPluginHint: '启用后出现在左栏，点开是一个完整面板',
@@ -73,7 +73,7 @@ export default {
   sectionPluginSub: '独立能力：自带工具与界面，启用后显示在左栏',
   loadingLocalPlugins: '正在读取本机插件',
   noLocalPlugins: '本机还没有插件',
-  noLocalPluginsHint: '把插件目录（含 manifest.json）放进本机插件目录 ~/.aiworkdeck/plugins/ 后点“重新扫描”',
+  noLocalPluginsHint: '把插件目录（含 manifest.json）放进本机插件目录 ~/[[data.dir]]/plugins/ 后点“重新扫描”',
   pluginSettingsTitle: '插件设置',
   saveSettings: '保存设置',
   savingEllipsis: '保存中…',
@@ -93,7 +93,7 @@ export default {
   sectionSkillSub: '提示词能力：在对话中生效，可设置生效方式',
   builtinWorkflowsMarketNotice: "内置工作流已自动启用：合同审查、证据整理、文件整理、法律意见书核查会在对话中按任务自动启用，无需在这里安装或勾选。",
   noLocalSkills: '本机还没有额外安装的技能',
-  noLocalSkillsHint: '去插件市场装一个，或把含 skill.yml 的技能文件夹放进本机技能目录 ~/.aiworkdeck/skills/ 后点“重新扫描”',
+  noLocalSkillsHint: '去插件市场装一个，或把含 skill.yml 的技能文件夹放进本机技能目录 ~/[[data.dir]]/skills/ 后点“重新扫描”',
   fromPlugin: '来自插件 {pluginId}',
 
   // ---- 权限 ----
@@ -121,8 +121,8 @@ export default {
   updateAvailableCount: '{count} 个插件可更新',
   updateAvailable: '有更新',
   updateToVersion: '更新到 v{version}',
-  installNeedsNewerApp: '需要先把 AI WorkDeck 更新到 {app} 或更高版本才能安装',
-  updateNeedsNewerApp: '新版本 v{version} 需要 AI WorkDeck {app} 或更高版本，更新应用后即可升级',
+  installNeedsNewerApp: '需要先把 [[brand]] 更新到 {app} 或更高版本才能安装',
+  updateNeedsNewerApp: '新版本 v{version} 需要 [[brand]] {app} 或更高版本，更新应用后即可升级',
   needsNewerAppShort: '需更新应用',
   installedVersion: '已安装版本',
   latestVersion: '最新版本',
@@ -175,7 +175,7 @@ export default {
   reinstallOrUpdate: '重新安装 / 更新',
   activationModeLabel: '生效方式：{mode} ▾',
   processingEllipsis: '处理中…',
-  needAccountHint: '这是付费项目。请先在设置的“账户与余额”中连接 AI WorkDeck 账户，安装时才能校验购买记录。',
+  needAccountHint: '这是付费项目。请先在设置的“账户与余额”中连接 [[brand]] 账户，安装时才能校验购买记录。',
   buyHint: '这是付费项目。购买在官网完成，付款后回到本页点“我已购买，刷新”即可安装。',
 
   whenToUse: '什么时候用',

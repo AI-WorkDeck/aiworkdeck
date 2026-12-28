@@ -9,13 +9,14 @@ import { renderToString } from '@vue/server-renderer'
 import { createI18n } from 'vue-i18n'
 import zh from '../../src/locales/zh-CN/ddWorkflow.js'
 import en from '../../src/locales/en-US/ddWorkflow.js'
+import { SOURCE_URL } from '../../src/config/brand.js'
 
 const messages = { 'zh-CN': { ddWorkflow: zh }, 'en-US': { ddWorkflow: en } }
 const source = file => readFileSync(new URL(`../../src/${file}`, import.meta.url), 'utf8')
 const files = ['components/dd/DdClientWorkspace.vue', 'components/dd/DdClientChecklist.vue', 'pages/client-portal/client-portal.vue', 'components/dd/ClientPortalChat.vue']
 function component(file) {
   const s = source(file)
-  const body = s.slice(s.indexOf('<script>') + 8, s.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return')
+  const body = s.slice(s.indexOf('<script>') + 8, s.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return').replace(/\bSOURCE_URL\b/, JSON.stringify(SOURCE_URL))
   const options = new Function('DdClientWorkspace', 'DdClientChecklist', 'ClientPortalChat', 'ClientAgentChat', 'portalAgentInfo', 'ddNotificationPermission', 'portalChat', 'errorTextFor', 'isRawTechnicalText', 'getAppLanguage', body)({ render: () => null }, { render: () => null }, { render: () => null }, { render: () => null }, async () => ({ available: false }), () => 'unavailable', async () => ({}), (e, f) => f, () => false, () => 'en-US')
   const code = compile(s.match(/<template>([\s\S]*?)<\/template>/)[1], { mode: 'function', isCustomElement: tag => ['view', 'checkbox-group', 'checkbox', 'progress'].includes(tag) }).code
   options.render = new Function('Vue', code)(Vue)

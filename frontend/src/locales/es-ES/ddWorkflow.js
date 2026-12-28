@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "Esta invitación es para cuentas de AI WorkDeck. Puede hablar con sus abogados en el chat del proyecto aquí.",
+      "chatInviteCode": "Esta invitación es para cuentas de [[brand]]. Puede hablar con sus abogados en el chat del proyecto aquí.",
       "openChat": "Abrir el chat del proyecto",
       "joinFirst": "Primero entre en el proyecto con el código de acceso que le envió su abogado y luego use el chat del proyecto.",
       "title": "Chat del proyecto",
@@ -181,7 +181,7 @@ export default {
     "joining": "Uniéndose…",
     "caseLibrary": "Biblioteca de casos",
     "officialCaseLibrary": "Biblioteca oficial de casos",
-    "personalWorkspaceHint": "Los proyectos a los que se una permanecerán en esta pestaña. Puede seguir utilizando el resto de AI WorkDeck.",
+    "personalWorkspaceHint": "Los proyectos a los que se una permanecerán en esta pestaña. Puede seguir utilizando el resto de [[brand]].",
     "stepConnectTitle": "1. Conéctese con un código de acceso",
     "stepConnectDesc": "Use el código de su abogado para conectar el proyecto invitado sin cambiar su cuenta principal ni sus archivos locales.",
     "stepConnectDescPortal": "Introduzca el código de acceso de su abogado para ver la lista de documentos que debe preparar.",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "Código fuente",
     "fallbackProject": "Proyecto invitado {id}",
     "fallbackFile": "Archivo",
-    "notificationTitle": "AI WorkDeck · Debida diligencia",
+    "notificationTitle": "[[brand]] · Debida diligencia",
     "reasonSeparator": ": ",
     "status": {
       "category": "Categoría de documento",

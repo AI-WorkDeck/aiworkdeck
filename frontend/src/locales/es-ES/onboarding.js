@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Edición Comunidad",
       "tagline": "El IDE de los abogados.",
       "taglineAccent": "de los abogados.",
@@ -91,11 +91,13 @@ export default {
     "consentHideNotice": "Ocultar aviso",
     "consentFailed": "No se pudo guardar. Inténtelo de nuevo.",
     "consentLater": "Más tarde",
-    "crossBorderNoticeBody": "El sitio de China conecta con Alibaba Cloud Bailian mediante los servidores de AI WorkDeck; el sitio internacional utiliza OpenRouter. Los textos y fragmentos de archivos enviados a la IA se usan para inferencia y facturación. Según el modelo, pueden procesarse fuera de China continental. Puedes retirar el consentimiento en Configuración, lo que desactiva el canal de IA de la plataforma.",
+    "crossBorderNoticeBody": "El sitio de China conecta con Alibaba Cloud Bailian mediante los servidores de [[brand]]; el sitio internacional utiliza OpenRouter. Los textos y fragmentos de archivos enviados a la IA se usan para inferencia y facturación. Según el modelo, pueden procesarse fuera de China continental. Puedes retirar el consentimiento en Configuración, lo que desactiva el canal de IA de la plataforma.",
     "agreementRequired": "Marque la casilla para aceptar los Términos del Servicio y la Política de Privacidad y continuar",
     "crossBorderLabelDomestic": "Consentimiento específico: el contenido enviado a la IA puede tratarse fuera de China continental",
     "crossBorderNoticeTitleDomestic": "Consentimiento para un posible tratamiento fuera de China continental",
-    "crossBorderNoticeBodyDomestic": "El sitio de China se conecta a Alibaba Cloud Bailian a través de los servidores de AI WorkDeck. Si usas un modelo cuyo contenido puede salir de China continental, tu pregunta y el contenido de los archivos necesarios pueden tratarse fuera de China continental para generar la respuesta y para la facturación. La lista de modelos indica qué empresa los trata y dónde. Puedes retirar el consentimiento en Ajustes; esos modelos dejan de funcionar y los demás siguen disponibles.",
+    "crossBorderNoticeBodyDomestic": "El sitio de China se conecta a Alibaba Cloud Bailian a través de los servidores de [[brand]]. Si usas un modelo cuyo contenido puede salir de China continental, tu pregunta y el contenido de los archivos necesarios pueden tratarse fuera de China continental para generar la respuesta y para la facturación. La lista de modelos indica qué empresa los trata y dónde. Puedes retirar el consentimiento en Ajustes; esos modelos dejan de funcionar y los demás siguen disponibles.",
+    "crossBorderNoticeBodyNeutral": "Las funciones de IA utilizan el servicio de modelos configurado por el operador de [[brand]]. El texto y los fragmentos de archivos enviados a la IA se usan para la inferencia y la facturación; el lugar de tratamiento depende de ese servicio y puede estar fuera de su país o región. Puede retirar el consentimiento en Ajustes, lo que desactiva el canal de IA de la plataforma.",
+    "crossBorderNoticeBodyDomesticNeutral": "Las funciones de IA utilizan el servicio de modelos configurado por el operador de [[brand]]. Si usas un modelo cuyo contenido puede salir de China continental, tu pregunta y el contenido de los archivos necesarios pueden tratarse fuera de China continental para generar la respuesta y para la facturación. La lista de modelos indica qué empresa los trata y dónde. Puedes retirar el consentimiento en Ajustes; esos modelos dejan de funcionar y los demás siguen disponibles.",
     "modelListLink": "Ver la lista de modelos",
     "switchSiteTitle": "Cambiar de sitio",
     "switchSiteContent": "Al cambiar a «{name}» se borrarán los datos locales vinculados al sitio actual: la conexión de cuenta, los derechos de compra almacenados en caché, la clave de IA de la plataforma y cualquier licencia desbloqueada con una clave de cuenta (los desbloqueos con código de prueba no se ven afectados).",

@@ -12,6 +12,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 - 别处写「见 licensing-billing.md 某一节」或「地雷 N」而这里没有时，用小节名、编号或卡号搜：`grep -rnE "^N\. |关键词" .claude/agents/ref/licensing-billing/`。地雷编号沿用原号：4 → `local-identity.md`；6、11 → `entitlements.md`；9、10 → `account-connection.md`；12、13 → `server-mode-login.md`；14-16、18 → `first-run-and-consent.md`；17、23 → `platform-ai.md`；19-21 → `sites.md`；24-28、33-35、41、42 → `platform-gateway.md`；29-32、36-40、43 → `gateway-transcription.md`。标「（节选）」的是同一节拆开的一部分；正文里的「见下方某节」同样按名字搜。
 - **新功能的说明写进对应的参考文件**，不写进本文件；新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制。
+- `brand.md`：站点地址、公钥、卖什么、数据目录名与文案令牌都来自品牌目录 `brand/`。改站点地址、价格或带产品名的文案前先读。红线：品牌缺的值是空，绝不回落到默认品牌；Java 里不写死我们的品牌 id、域名、`.aiworkdeck`；随站点走的地址用的时候问 `SiteProfileService`，不在启动时存下来；充值提示要有「不卖充值」的另一套（`TopUp.text`）。
 
 **解锁、登录与账户**
 
