@@ -77,6 +77,46 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     // 终态只允许进入一次：看门狗超时与真实回调可能竞争，double-terminal 会重复关流/重复清理
     private final java.util.concurrent.atomic.AtomicBoolean terminated =
             new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /**
+     * 本轮的正文、思考与收尾排成一队，一次只走一件；{@code steps} 同时是这几个字段的锁。
+     * 流线程与看门狗线程会撞在一起：终态判断和入队在锁内一起做，收尾一入队就不再收别的，
+     * 所以收尾总在最后，它看到的快照就是全部已发内容。
+     * <b>锁内只碰队列</b>：真正的处理（SSE、落库、编排器回调）都在锁外，由先到的那条线程依次跑完；
+     * 后到的放进队就走，不等——看门狗是全进程一条线程，不许被某个慢客户端拖住。
+     */
+    private final java.util.ArrayDeque<Runnable> steps = new java.util.ArrayDeque<>();
+    private boolean stepping = false;
+
+    private void inTurn(boolean last, Runnable step) {
+        synchronized (steps) {
+            if (terminated.get()) return;
+            if (last) terminated.set(true);
+            steps.add(step);
+            if (stepping) return;
+            stepping = true;
+        }
+        Throwable failure = null;
+        while (true) {
+            Runnable next;
+            synchronized (steps) {
+                next = steps.poll();
+                if (next == null) {
+                    stepping = false;
+                    break;
+                }
+            }
+            try {
+                next.run();
+            } catch (Throwable t) {
+                // 一段正文处理失败不能让排在后面的收尾落空；跑完再抛回去
+                if (failure == null) failure = t;
+            }
+        }
+        if (failure instanceof RuntimeException e) throw e;
+        if (failure instanceof Error e) throw e;
+    }
+
     // 是否已有 token 流出（重试决策依据：零 token 的失败轮可安全重放，不会给用户看重复内容）
     private volatile boolean streamedAnyToken = false;
     // 是否已有思考增量流出（思考型模型）。刻意与 streamedAnyToken 分开：
@@ -320,6 +360,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态后到达的迟到 token 丢弃（看门狗已终止本轮时，底层流可能还在吐）；
         // 用户停止之后同理——在途缓冲里那几段不该再往前端、快照与文档里走
         if (terminated.get() || cancelled()) return;
+        inTurn(false, () -> next(token));
+    }
+
+    private void next(String token) {
+        if (cancelled()) return;
         lastActivityNanos = now();
         if (token != null && !token.isEmpty()) {
             lastByteNanos = lastActivityNanos;
@@ -400,6 +445,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     @Override
     public void onReasoning(String reasoningDelta) {
         if (terminated.get() || cancelled() || reasoningDelta == null || reasoningDelta.isEmpty()) return;
+        inTurn(false, () -> reason(reasoningDelta));
+    }
+
+    private void reason(String reasoningDelta) {
+        if (cancelled()) return;
         lastActivityNanos = now();
         lastByteNanos = lastActivityNanos;
         streamedAnyReasoning = true;
@@ -1045,7 +1095,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     @Override
     public void onComplete(Response<AiMessage> response) {
         // 终态幂等：看门狗可能已抢先终止本轮
-        if (!terminated.compareAndSet(false, true)) return;
+        inTurn(true, () -> complete(response));
+    }
+
+    private void complete(Response<AiMessage> response) {
         cancelWatchdog();
         release(true);
         response = inKeptForms(response);
@@ -1120,8 +1173,13 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
 
     @Override
     public void onError(Throwable error) {
-        // 终态幂等：真实回调与看门狗超时可能竞争，只允许第一个进入
-        if (!terminated.compareAndSet(false, true)) return;
+        // 终态幂等：真实回调与看门狗超时可能竞争，只允许第一个进入。
+        // 看门狗的收尾可能轮到流线程来跑，本轮的语言要跟过去
+        String language = com.checkba.service.AppLanguageScope.current();
+        inTurn(true, () -> com.checkba.service.AppLanguageScope.run(language, () -> fail(error)));
+    }
+
+    private void fail(Throwable error) {
         cancelWatchdog();
         release(false);
         log.error("Stream error for {} model={} provider={}", conversationId, modelId, LogSafe.provider(providerForLog()), LogSafe.trace(error));
