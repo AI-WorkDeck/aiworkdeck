@@ -211,7 +211,7 @@ public class PlatformModelCatalog {
         // 国际站（OpenRouter 全量目录）官网不下发默认模型：旧逻辑取「目录里第一个能调工具的」，
         // 那是 OpenRouter 的排序（2026-12-05 是一个被拒的 stealth 模型，用户先看到报错再回落）。
         // 没有指定时默认 Claude Sonnet 5.5（dev-board#1951）；目录里没有它才退回第一个能调工具的。
-        // intl default DeepSeek V4 Pro, then Grok 4.3 if V4 Pro is absent
+        // intl default DeepSeek V4 Pro, then the backup (Kimi K3) if V4 Pro is absent
         String fallback = bailian ? null : intl().getDefaultModel();
         String secondFallback = bailian ? null : intl().getFallbackModel();
         String defaultModel = firstToolModel(models, preferred)
@@ -263,7 +263,10 @@ public class PlatformModelCatalog {
 
     /** @param needsVision the input has pictures: a model that cannot read them is no replacement */
     public String mainlandInsteadOf(String wanted, boolean needsVision) {
-        Catalog catalog = current();
+        return mainlandInsteadOf(current(), wanted, needsVision);
+    }
+
+    String mainlandInsteadOf(Catalog catalog, String wanted, boolean needsVision) {
         Model model = catalog.models().stream().filter(m -> m.id().equals(wanted)).findFirst().orElse(null);
         List<Model> fit = catalog.models().stream().filter(Model::supportsTools).filter(m -> catalog.mainlandModels().contains(m.id()))
                 .sorted(Comparator.comparing((Model m) -> !m.id().equals(catalog.defaultModel()))).toList();
@@ -336,7 +339,10 @@ public class PlatformModelCatalog {
      *                      the list changed since; the next run meets the guard.
      */
     Model resolveModel(String requested, boolean assignmentRun) {
-        Catalog catalog = current();
+        return resolveModel(current(), requested, assignmentRun);
+    }
+
+    Model resolveModel(Catalog catalog, String requested, boolean assignmentRun) {
         String id = AllowedModels.canonicalModelId(requested);
         Model listed = find(catalog, id);
         if (listed != null) return listed;
@@ -381,10 +387,11 @@ public class PlatformModelCatalog {
                     .filter(m -> m.id().equals(preferred)).findFirst().orElse(exact);
         }
         if ("openrouter".equals(catalog.provider()) && route.routed()) {
-            // Auto on intl = DeepSeek V4 Pro, higher tier / images = Kimi K3, else Grok 4.3
+            // Auto on intl = DeepSeek V4 Pro, higher tier / images = Kimi K3; each covers for the other (V4 Pro reads no images)
             boolean deep = route.tier() == SmartModelRouter.Tier.DEEP || needsVision;
-            List<String> order = deep ? List.of(intl().getDeepModel(), intl().getFallbackModel())
-                    : List.of(intl().getDefaultModel(), intl().getFallbackModel());
+            Set<String> order = new LinkedHashSet<>(deep
+                    ? Arrays.asList(intl().getDeepModel(), intl().getFallbackModel(), intl().getDefaultModel())
+                    : Arrays.asList(intl().getDefaultModel(), intl().getFallbackModel()));
             Model preferred = null;
             for (String id : order) {
                 preferred = catalog.models().stream().filter(Model::supportsTools)
@@ -395,8 +402,10 @@ public class PlatformModelCatalog {
             if (preferred != null) exact = preferred;
         }
         if (exact == null) {
+            // intl: a model no approved host serves would only be refused
             List<Model> candidates = catalog.models().stream().filter(Model::supportsTools)
-                    .filter(m -> !needsVision || m.supportsVision()).toList();
+                    .filter(m -> !needsVision || m.supportsVision())
+                    .filter(m -> !"openrouter".equals(catalog.provider()) || !intl().isUnserved(m.id())).toList();
             exact = candidates.stream().filter(m -> m.id().equals(catalog.defaultModel())).findFirst()
                     .orElse(candidates.isEmpty() ? null : candidates.get(0));
         }
@@ -409,9 +418,9 @@ public class PlatformModelCatalog {
     public String failover(List<String> candidates, String currentModel, Set<String> tried, boolean vision) {
         if (candidates == null) return null;
         Catalog catalog = current();
-        // intl: the configured failover chain has qwen (Alibaba-only hosts); use the intl chain
+        // intl: the configured failover chain has qwen (Alibaba-only hosts); use the backup, then V4 Pro where the backup was tried or is missing
         if ("openrouter".equals(catalog.provider())) {
-            candidates = List.of(catalog.defaultModel(), intl().getFallbackModel());
+            candidates = Arrays.asList(intl().getFallbackModel(), intl().getDefaultModel()); // an unset one is skipped below
         }
         for (String candidate : candidates) {
             if (candidate == null || candidate.isBlank() || candidate.equalsIgnoreCase(currentModel)

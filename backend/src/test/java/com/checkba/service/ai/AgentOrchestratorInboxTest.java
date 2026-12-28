@@ -660,6 +660,31 @@ class AgentOrchestratorInboxTest {
         verify(tools, never()).getAllSpecifications(any(), any());
     }
 
+    /** 先用英文问、运行中改口要中文：中文回答就是律师要的，不再追加一次英文重写（dev-board#2872）；反过来则要重写。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"Please summarize the termination clause., 改用中文，先给我结论。, 2",
+            "请总结解除条款, Please summarize the termination clause in plain words., 3"})
+    void aMessageSentWhileRunningDecidesTheReplyLanguage(String asked, String steered, int requests) throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>")));
+        var first = inbox.submit(request(asked, "lang-1", "steer"), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        inbox.submit(request(steered, "lang-2", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(requests, modelRequests.size());
+    }
+
     /** 中途插的一句以「记住：」开头：照原字存一次；开头那条没有这样写，不存。 */
     @Test
     void aSteeredRememberMessageIsStoredOnce() throws Exception {

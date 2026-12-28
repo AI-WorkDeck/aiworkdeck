@@ -1134,6 +1134,7 @@ public class AssignmentEngine {
             current.setDid(noticeFirst(lateCharges, entry.did()));
             current.setNeeds(entry.needs());
             current.setRemarks(entry.remarks());
+            current.setAnsweredModel(runner.answeredModel(latest));
             String stoppedReading = runner.stoppedReadingReason(latest);
             if (stoppedReading != null) {
                 current.setStoppedReadingAtLimit(true);
@@ -1217,6 +1218,7 @@ public class AssignmentEngine {
         current.setDid(noticeFirst(lateCharges, did));
         current.setNeeds(entry.needs());
         current.setRemarks(entry.remarks());
+        current.setAnsweredModel(runner.answeredModel(latest));
         String stoppedReading = runner.stoppedReadingReason(latest);
         if (stoppedReading != null) {
             current.setStoppedReadingAtLimit(true);

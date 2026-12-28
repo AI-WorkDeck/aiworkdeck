@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Ditanya sekali sahaja. Boleh ditarik balik di “Tetapan → Privasi & data”.",
   "modelConsentSwitched": "Ditukar kepada {name}. Kandungan kekal di tanah besar China.",
   "autoModelRoutedLabel": "Pintar · {name}",
+  "answeredByModel": "Dijawab oleh {name}",
   "crossProjectAttached": "Fail merentas projek dilampirkan: {name}",
   "harnessAdaptationBadgeInvariant": "Pemulihan Kendiri Harness · Alat & Invarian",
   "harnessAdaptationBadgeDomain": "Pemulihan Kendiri Harness · Aliran Kerja Domain",

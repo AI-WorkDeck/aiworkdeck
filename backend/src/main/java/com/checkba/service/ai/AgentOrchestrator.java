@@ -432,6 +432,8 @@ public class AgentOrchestrator {
         final long connectionEpoch;
         /** 回答里的违约金、利息金额在文件里没找到时给律师看的那一句（dev-board#2810）：随 bubble_end 下发、单独存一列，不进正文。 */
         String amountNote;
+        /** 换到备用模型后，真正写出回答的那个模型的显示名：随 bubble_end 下发、单独存一列；没换过为 null。 */
+        volatile String answeredModel;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
         private final StringBuilder streamContent = new StringBuilder();
         /** 刚过价格闸的付费工具只能花哪个账户的余额；null = 不限（见 PaidCallScope，dev-board#2827）。 */
@@ -684,7 +686,7 @@ public class AgentOrchestrator {
         final Set<String> triedModels = new java.util.LinkedHashSet<>();
         // 本轮遇到过零留存拒绝（#2274 复审 B1'）：之后每一跳都只许换到零留存模型，随重启检查点保存
         boolean zeroRetentionRefused;
-        /** The intl ToS-403 safety net switches to the intl default at most once per run. */
+        /** The intl ToS-403 safety net switches to the backup model at most once per run. */
         boolean providerTermsFallbackUsed;
         int consecutiveFailures;
         // 本轮 LLM 调用的失败重试次数（每个成功完成的轮次、每次切模型后清零）
@@ -1225,7 +1227,10 @@ public class AgentOrchestrator {
         if (guard.notSavedLead != null) content = guard.notSavedLead + content;
         synchronized (guard) {
             String reasoning = guard.trace.reasoningJson();
-            Long id = guard.amountNote != null
+            Long id = guard.answeredModel != null
+                    ? messageService.upsertAssistantMessage(projectId, userId, guard.conversationId, guard.assistantMessageId,
+                            content, reasoning, notice, guard.amountNote, guard.answeredModel)
+                    : guard.amountNote != null
                     ? messageService.upsertAssistantMessage(
                             projectId, userId, guard.conversationId, guard.assistantMessageId, content, reasoning, notice, guard.amountNote)
                     : notice != null
@@ -1788,6 +1793,9 @@ public class AgentOrchestrator {
         }
         if (guard != null && guard.amountNote != null) {
             sb.append(",\"amountNote\":\"").append(jsonEscape(guard.amountNote)).append('"');
+        }
+        if (guard != null && guard.answeredModel != null) {
+            sb.append(",\"answeredModel\":\"").append(jsonEscape(guard.answeredModel)).append('"');
         }
         return sb.append(",\"documentEdited\":")
                 .append(guard != null && guard.documentEdited())
@@ -4562,7 +4570,7 @@ public class AgentOrchestrator {
             String effectiveModelId = routeDecision.effectiveModelId();
             guard.requestedModelId = request.getModel();
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
-                submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
+                submitConversationTitle(conversationId, request.getMessage(), effectiveModelId, request.getProjectId());
             }
             if (chatModelFactory.usesProviderCatalog() && agentMode != AgentMode.ASK) {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);
@@ -4865,7 +4873,10 @@ public class AgentOrchestrator {
 
         // 实时更新当前生成的内容 (用于断线重连恢复)
         // C34：正文在流式途中按节流写回答行，后端被杀时已显示的正文不丢
+        // 换过模型之后，写出回答的是现在这个（triedModels 随重启检查点保存，重启后照样认得）
+        final String backupName = guard.triedModels.isEmpty() ? null : modelName(modelId);
         if (!summaryOnly) handler.setOnToken(token -> {
+            if (backupName != null) guard.answeredModel = backupName;
             guard.appendStream(token);
             persistPartialIfDue(guard, projectId, userId, executionLog);
         });
@@ -4906,6 +4917,8 @@ public class AgentOrchestrator {
         handler.setOnComplete(response -> dispatchContinuation(() -> PlatformAiUserScope.run(userId,
                 () -> runInTurn(guard, () -> {
           try {
+            if (backupName != null && response != null && response.content() != null
+                    && response.content().text() != null && !response.content().text().isBlank()) guard.answeredModel = backupName;
             // 埋点 ai.turn 的 promptTokensFirstRound（dev-board#729 ⑥）：首轮 prompt 有多大，
             // 是判断「工具 schema / 固定前缀是否过肥」的唯一在线证据（本机实测约 5 万，其中 2/3 是工具）。
             // 只记第一轮：后续轮次还叠着工具结果，混在一起就看不出前缀本身的体量了。
@@ -4997,7 +5010,7 @@ public class AgentOrchestrator {
                 }
                 // 汇报轮只回了一个工具调用（原生，或 DeepSeek DSML 改写成的 <tool_code>）：工具不会执行，
                 // 再给一次不带工具、只要汇报的机会；第二次仍是调用才落「未能生成完整的修改说明」（dev-board#2229）。
-                if (!guard.documentSummaryRetried && isToolCallOnlySummary(aiMessage)) {
+                if (!guard.languageRewrite && !guard.documentSummaryRetried && isToolCallOnlySummary(aiMessage)) {
                     guard.documentSummaryRetried = true;
                     log.info("[SummaryRetry] conv={} summary-only round answered with a tool call; retrying once without tools",
                             conversationId);
@@ -6061,19 +6074,24 @@ public class AgentOrchestrator {
                         depth + 1, executionLog, agentMode, guard);
                 return;
             }
-            if (!summaryOnly && !guard.languageChecked && isCurrentRun(guard)) {
+            if (!summaryOnly && !guard.assignmentRun && !guard.languageChecked && isCurrentRun(guard)) {
                 guard.languageChecked = true;
-                if (ReplyLanguageCheck.needsRewrite(guard.userMessage, LangText.localeCode(), closingNoteText(content, wasStreaming))) {
+                String said = ReplyLanguageCheck.languageSource(guard.userMessage, guard.steerInstructions);
+                if (ReplyLanguageCheck.needsRewrite(said, LangText.localeCode(), closingNoteText(content, wasStreaming))) {
                     log.info("[ReplyLanguage] conv={} closing note is Chinese for a request without Han characters: one rewrite round",
                             conversationId);
                     guard.documentSummaryOnly = true;
                     guard.languageRewrite = true;
                     appendBoundedExecutionLog(executionLog, content + "\n");
                     guard.takeStreamSnapshot();
+                    String requestedLanguage = ReplyLanguageCheck.requestLanguageName(said);
+                    String languageInstruction = requestedLanguage == null
+                            ? "Write the same note again in the language of the user's request, not the app language. "
+                            : "Write the same note again in " + requestedLanguage + ", the language of the user's request, not the app language. ";
                     messages.add(dev.langchain4j.data.message.UserMessage.from(
                             "[System reminder] Your note to the user above is in Chinese, but the user writes in another language. "
-                            + "Write the same note again in the language of the user's request (the app language if the request was "
-                            + "generated by the app). Keep the document itself, names and quoted clauses as they are. Reply only with "
+                            + languageInstruction
+                            + "Keep the document itself, names and quoted clauses as they are. Reply only with "
                             + "<final>; do not call tools and do not mention this reminder."));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6326,17 +6344,17 @@ public class AgentOrchestrator {
 
             // Safety net: OpenRouter refusing a model with 403 "violation of provider Terms Of Service" is FATAL by
             // status, but on the international platform it means a closed-weight model slipped through (our account
-            // is restricted to open-weight models). Retry once with the intl default (DeepSeek V4 Pro) instead of erroring.
+            // is restricted to open-weight models). Retry once with the backup model instead of erroring.
             if (replayable && !ownAccount && !guard.providerTermsFallbackUsed && chatModelFactory.intlPlatform()
                     && LlmErrorClassifier.isProviderTermsRefusal(err)) {
                 guard.providerTermsFallbackUsed = true;
-                String fallback = chatModelFactory.intlDefaultModel();
-                if (fallback != null && !fallback.equalsIgnoreCase(modelId)) {
-                    guard.triedModels.add(modelId == null ? "" : modelId.toLowerCase(java.util.Locale.ROOT));
-                    if (switchToFailoverModel(fallback, kind, err, messages, conversationId,
-                            projectId, userId, modelId, depth, executionLog, agentMode, guard)) {
-                        return;
-                    }
+                guard.triedModels.add(modelId == null ? "" : modelId.toLowerCase(java.util.Locale.ROOT));
+                // The candidate only counts for a firm account's gateway; the public list has its own backups
+                String fallback = chatModelFactory.platformFailover(java.util.Arrays.asList(chatModelFactory.intlDefaultModel()),
+                        modelId, guard.triedModels, com.checkba.service.ai.context.ChatMessageText.containsImage(messages));
+                if (fallback != null && switchToFailoverModel(fallback, kind, err, messages, conversationId,
+                        projectId, userId, modelId, depth, executionLog, agentMode, guard)) {
+                    return;
                 }
             }
 
@@ -7467,6 +7485,12 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 给用户看的模型名（与模型选择器同一来源）；说不准时用编号。 */
+    private String modelName(String modelId) {
+        String name = chatModelFactory.knownModelName(modelId);
+        return name == null || name.isBlank() ? modelId : name;
+    }
+
     /**
      * 切到备选模型重放本轮。返回 true 表示本次错误已被接管（调用方不要再走终态处置）。
      *
@@ -7512,7 +7536,12 @@ public class AgentOrchestrator {
         sendTextDelta(guard, String.format(
                 LangText.of("\n\n> 模型「%s」%s，已自动切换到备用模型「%s」继续本轮任务。\n\n",
                         "\n\n> Model \"%s\" %s; automatically switched to fallback model \"%s\" to continue this round.\n\n"),
-                failedModelId, kind.userFacingReason(), nextModelId));
+                modelName(failedModelId), kind.userFacingReason(), modelName(nextModelId)));
+        // 智能模式的按钮写着「智能 · 模型名」：跟着换成现在这个
+        if (SmartModelRouter.isAutoModel(guard.requestedModelId)) {
+            sendModelRouted(guard, new SmartModelRouter.RouteDecision(
+                    guard.requestedModelId, nextModelId, modelName(nextModelId), null, null, true));
+        }
         try {
             runLoop(nextModel, messages, conversationId, projectId, userId, nextModelId,
                     depth, executionLog, agentMode, guard);
@@ -7620,17 +7649,31 @@ public class AgentOrchestrator {
      * 首轮异步起标题。titleKeyModel 是本轮真正生效的模型（智能模式路由之后的那个）：标题是替它干活的辅助调用，
      * 它在零留存名单上时标题改走零留存辅助模型（dev-board#2280）。
      */
-    private void submitConversationTitle(String conversationId, String userMessage, String titleKeyModel) {
+    private void submitConversationTitle(String conversationId, String userMessage, String titleKeyModel, Long projectId) {
         final String convId = conversationId;
         final String userMsg = userMessage;
         // 跨线程提交：身份不会自动传递（池线程继承的是创建者而非提交者），显式重放
         CompletableFuture.runAsync(PlatformAiUserScope.wrap(() -> HelperModelScope.run(titleKeyModel, () -> {
             try {
                 log.info("Generating conversation title for: {}", convId);
-                // 起标题走辅助模型（ai.auxModel → yml ai.aux-model）：用户看不见但每个新会话都跑一次，
-                // 写死模型 ID 等于把「换便宜模型省钱」这件事绕开了
-                dev.langchain4j.model.chat.ChatLanguageModel titleModel = chatModelFactory.getAuxChatModel();
-                String title = messageService.generateConversationTitle(userMsg, titleModel);
+                String title;
+                if (ProjectAiMessageService.isGreetingOnly(userMsg)) {
+                    title = LangText.of("新对话", "New chat");
+                } else {
+                    var titleModel = chatModelFactory.getSmallHelperModel();
+                    title = messageService.generateConversationTitle(userMsg, messages -> {
+                        var response = titleModel.generate(messages);
+                        if (response.tokenUsage() != null) {
+                            try {
+                                tokenUsageService.recordUsage(projectId, PlatformAiUserScope.current(),
+                                        chatModelFactory.modelIdOf(titleModel), response.tokenUsage(), convId);
+                            } catch (Exception e) {
+                                log.warn("Title token usage recording failed: {}", LogSafe.why(e));
+                            }
+                        }
+                        return response;
+                    });
+                }
                 messageService.updateConversationTitle(convId, title);
                 log.info("Conversation title generated: {} -> {}", convId, LogSafe.chars(title));
                 // Notify frontend of title update
@@ -7767,6 +7810,8 @@ public class AgentOrchestrator {
         String clean = stripInterruptedMarker(withoutNotice != null ? withoutNotice : row.content());
         messageService.upsertAssistantMessage(projectId, userId, conversationId, row.id(), clean);
         guard.assistantMessageId = row.id();
+        // 前半段若是备用模型写的，结束事件要与库里、重开后显示的一致
+        guard.answeredModel = messageService.answeredModelOf(row.id());
         // 落库口径是「executionLog + 本轮内容」：把已有正文放进 executionLog 打底，
         // 本轮新写的字（以及新的工具过程）就追加在它后面，整条仍是一个回答
         guard.continuationPrefix = clean;

@@ -20,7 +20,7 @@
 
 **save_wait**：摘要兜底在等「包含 AI 最后一笔的保存」时的非终态通知，`{"waiting":true}` 开始、`{"waiting":false}` 结束（已有覆盖保存时不发）。前端据此在聊天区显示「正在确认文档已保存…」（`chat.saveWaiting`），bubble_end/error/cancelled 时也清掉（dev-board#2407）。
 
-**收费工具的价格卡**（dev-board#2827）：`AgentOrchestrator.priceGate` 与破坏性确认共用同一条暂停链（编排器里统一经 `keepPendingCall` 登记，先登记再把卡发给用户 → `ask_user_question` → 下一轮 `replayPendingCall`）。主回合第一次用到 `PaidServicePrices.TOOL_SERVICES` 里的工具时，在分发之前停下出卡（`PriceCard`）；点「继续」记下并原样执行，点「先不用」不调用，「重试」重新取价。卡带着出价时的付款账户（`PendingCall.payer`），账户或站点变了这张卡作废：不调用，按现在的账户另出一张；分发包在 `PaidCallScope` 里，网关发出前再核对一次（见 licensing-billing.md）。子 Agent 出不了卡：`SubAgentService` 拒绝并让主 Agent 去调。交办运行没人在场，不出卡。**新增按次收费的工具必须加进 `TOOL_SERVICES`**，否则会先花钱。
+**收费工具的价格卡**（dev-board#2827）：`AgentOrchestrator.priceGate` 与破坏性确认共用同一条暂停链（编排器里统一经 `keepPendingCall` 登记，先登记再把卡发给用户 → `ask_user_question` → 下一轮 `replayPendingCall`）。主回合第一次用到 `PaidServicePrices.TOOL_SERVICES` 里的工具时，在分发之前停下出卡（`PriceCard`）；点「继续」记下并原样执行，点「先不用」不调用，「重试」重新取价。卡带着出价时的付款账户（`PendingCall.payer`），账户或站点变了这张卡作废：不调用，按现在的账户另出一张；分发包在 `PaidCallScope` 里，网关发出前再核对一次（见 ref/licensing-billing/prices.md）。子 Agent 出不了卡：`SubAgentService` 拒绝并让主 Agent 去调。交办运行没人在场，不出卡。**新增按次收费的工具必须加进 `TOOL_SERVICES`**，否则会先花钱。
 
 **account_action_required**：付费工具或异步 PPT 任务需要登录/充值的非终态通知，JSON 包含 `code`、`message` 与 `reason`，并带 `kind` 或 `gatewayKind`。前端打开相应弹框，不据此结束聊天流；模型自身的账户失败仍走终态 `error`。
 
@@ -32,7 +32,7 @@ connected / bubble_start / **model_routed**（智能模式 Auto 下后端 0ms �
 （`LlmErrorClassifier` 那几个 `AI_*` 标记照旧 includes 判定）。桌面 `useAgentStream` 在 `const errMsg = dataStr` 锚点之前
 用 `parseAccountErrorPayload` 先试 JSON——`tests/project-home/network-unreachable-notice.test.mjs` 按这个锚点把分支抠出来真跑，
 改这段要连同那里的 `accountPayload` 参数一起改。插件 `chatSession.js` 本来就 `JSON.parse(data).message`，不用动。
-落库的 ASSISTANT 消息仍是那句纯文案，不是 JSON。4011 契约全貌见 licensing-billing.md「就地登录与 4011」。
+落库的 ASSISTANT 消息仍是那句纯文案，不是 JSON。4011 契约全貌见 ref/licensing-billing/login-in-place.md「就地登录与 4011」。
 
 **载荷一律由调用方自己序列化成字符串**：`SseEmitterService.send(cid, event, data)` 里是 `String.valueOf(data)`，**不替谁转 JSON**。传裸 `Map.of(...)` 出来的是 Java 的 `toString()`（`{content=正文}`），客户端 `JSON.parse` 当场抛错——而抛错往往被 catch 吞成一行 console.error，于是表现为「功能整条静默失效、前后端都不报错」。#663（2026-08-30）把 `send` 从 `SseEmitter.event().data(Object)`（Spring 用 Jackson 转换器序列化）改成 `String.valueOf` 时，全仓只有 `doc_stream_data` / `wps_stream_data` 两行传的是裸 Map，AI 流式写入新建文档的正文因此三周多一个字都没到过编辑器（dev-board#465 描述的症状）。现已改用既有的 `AgentOrchestrator.jsonContentEnvelope(token)`（与 `text_delta` 同一个信封，转义交给 Jackson）。护栏 `SseEventPayloadJsonContractTest` 扫源码，任何 `sseEmitterService.send` 传裸容器即红；前端侧 `useAgentStream` 的 `doc_stream_data` 分支**先 parse 成功再置 `isEditorStreaming` 与占位符**（反过来会让坏载荷表现成「看起来正在写」），护栏 `tests/project-home/doc-stream-bad-payload.test.mjs`。
 
