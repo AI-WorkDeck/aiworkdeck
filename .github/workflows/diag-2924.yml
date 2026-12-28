@@ -1,0 +1,43 @@
+name: diag-2924 (temporary)
+on:
+  push:
+    branches: [diag/vue-shared-2924]
+permissions:
+  contents: read
+jobs:
+  diag:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: npm ci
+        working-directory: frontend
+        shell: bash
+        run: npm ci
+      - name: resolver diag
+        working-directory: frontend
+        shell: bash
+        run: node ../.github/diag-2924/diag.cjs 2>&1 | tee ../diag-${{ runner.os }}.txt
+      - name: uni build (h5 only)
+        working-directory: frontend
+        shell: bash
+        env:
+          DEBUG: 'uni-paths,uni:resolve'
+        run: npx uni build 2>&1 | grep -v 'is dynamically imported' | tee ../build-${{ runner.os }}.txt | tail -60
+      - name: scan
+        shell: bash
+        run: node .github/diag-2924/scan.cjs frontend/dist/build/h5/assets | tee scan-${{ runner.os }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diag-${{ runner.os }}
+          path: |
+            diag-*.txt
+            build-*.txt
+            scan-*.txt
+            frontend/dist/build/h5
