@@ -324,9 +324,14 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   然后经 `AccountDeletionService.deleteClosedOnWebsite` 按 App 内注销同一套删本机数据（dev-board#2701）：账号行、账户绑定、
   手机端设备心跳（`mobile_device_state`）与目录镜像（`mobile_project_dir`）、平台 AI 密钥、云端连接及项目绑定、活动记录等；
   内容安全检查记录（`mobile_assistant_content` 行）与跨境同意留痕照旧留满期限。绑定随账号删掉，清单回退重读到同一条通知时什么都不再动。
+  **地雷**：`MobileBillingService` 的绑定自愈（余额等请求遇官网 NOT_FOUND 就删绑定）可能抢在注销通知之前，所以自愈删绑定前先在
+  `dropped_account_binding` 留一行（官网账户 id → userId）；通知找不到绑定时凭它找人照删，那人已关联新账户的只丢掉留底。
+  这张表**只给注销通知用，不许拿来解析身份**，也不许改成按手机号 / 邮箱找人；账号删除时随之删除（复审 P1，护栏 `AccountClosureTest`）。
   App 内注销（`deleteAccount`）在官网传导成功后、删本地前，逐条去对方服务器作废云端连接的设备令牌
-  （`CloudSyncService.revokeRemoteTokenReporting`）；没作废成的不中止注销，写一行 `cloud_token_revoke_failure`（只有服务器地址、
-  对方令牌行 id、时间）、记 WARN，并在回包 `message` 与 `data.remoteTokensNotRevoked` 里告诉用户是哪台（文案 `i18n/account-closure.json`，20 种语言）。
+  （`CloudSyncService.revokeRemoteTokenReporting`，返回 `RevokeOutcome`）；没作废成的不中止注销，写一行 `cloud_token_revoke_failure`
+  （只有 `CloudSyncService.serverIdentifier` 给的 scheme://host[:port]、对方令牌行 id、失败类别、时间）、记 WARN，并在回包 `message`
+  与 `data.remoteTokensNotRevoked` 里告诉用户是哪台（文案 `i18n/account-closure.json`，20 种语言）。这条路的日志与记录不许带完整地址、
+  对方回包说明或异常文字（复审 P2，护栏 `CloudSyncRevokeRedactionTest`、`AccountClosureRevokeTest`）。
   官网通知这条路没有用户可提示，目前不去对方服务器撤令牌。
   `GET /api/admin/closed-accounts`（`ClosedAccountReport`，管理员只读，用法见 `deploy/cloud/README.md`）列出官网已注销、本机还留着的账号与各表行数，不提供删除。
   每次读清单带 `reader`（`account.sign-in-changes.reader`，cloud 默认 `cloud`，case profile 为 `case`），官网据此确认注销行已处理后删除。

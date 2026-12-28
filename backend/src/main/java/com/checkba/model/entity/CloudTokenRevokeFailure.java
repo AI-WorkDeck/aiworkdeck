@@ -10,7 +10,8 @@ import java.time.LocalDateTime;
 
 /**
  * 应用内注销时没能在对方服务器作废的云端连接设备令牌（dev-board#2701）：留给运维去那台服务器上撤。
- * 只记服务器地址与对方的令牌行 id，不记令牌本身、不记注销人的编号或用户名。
+ * 只记服务器标识（scheme://host[:port]，见 {@code CloudSyncService.serverIdentifier}）、对方的令牌行 id 与固定的失败类别；
+ * 不记完整地址、令牌本身、对方回包或异常文字，不记注销人的编号或用户名。
  */
 @Entity
 @Table(name = "cloud_token_revoke_failure")
@@ -23,8 +24,13 @@ public class CloudTokenRevokeFailure {
     @EqualsAndHashCode.Include
     private Long id;
 
+    /** scheme://host[:port]，不含用户名口令、路径与查询。 */
     @Column(nullable = false, length = 255)
-    private String serverUrl;
+    private String server;
+
+    /** {@code CloudSyncService.RevokeOutcome} 的名字，固定几种。 */
+    @Column(nullable = false, length = 32)
+    private String failureKind;
 
     /** 对方服务器上的设备令牌行 id；旧连接没有记，为空。 */
     @Column

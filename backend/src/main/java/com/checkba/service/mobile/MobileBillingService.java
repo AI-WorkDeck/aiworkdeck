@@ -525,11 +525,25 @@ public class MobileBillingService {
         }
     }
 
-    /** 删掉这行绑定；只在它仍然指向我们刚用过的那个 accountId 时删（避免误删并发新建的行）。 */
+    /**
+     * 只给官网注销通知找人用的留底（dev-board#2701 复审 P1）：自愈清掉绑定之后，官网的注销通知才到，
+     * 没有它就找不到本机账号、四张表永远删不掉。它不参与身份解析，见 {@code DroppedAccountBinding}。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
+
+    /** 删掉这行绑定；只在它仍然指向我们刚用过的那个 accountId 时删（避免误删并发新建的行）。删之前先留底。 */
     private boolean dropStaleBinding(Long userId, String accountId) {
         Optional<AccountBinding> row = accountBindingRepository.findByUserId(userId);
         if (row.isEmpty() || !accountId.equals(row.get().getExternalAccountId())) {
             return false;
+        }
+        if (droppedBindings != null && droppedBindings.findByExternalAccountId(accountId).isEmpty()) {
+            var kept = new com.checkba.model.entity.DroppedAccountBinding();
+            kept.setExternalAccountId(accountId);
+            kept.setUserId(userId);
+            kept.setDroppedAt(LocalDateTime.now());
+            droppedBindings.save(kept);
         }
         accountBindingRepository.delete(row.get());
         return true;

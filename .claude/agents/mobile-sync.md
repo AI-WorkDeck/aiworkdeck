@@ -522,6 +522,8 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
    护栏 `AccountDeletionServiceTest`。
    官网账户页注销那条路（`SignInChangeService` 读到 `deleted=true`）自 dev-board#2701 起也删 `mobile_device_state` 与
    `mobile_project_dir`（连同账号行与绑定，与 App 内注销同一套 `AccountDeletionService.deleteLocalData`）；护栏 `AccountClosureTest`。
+   绑定自愈（`MobileBillingService.dropStaleBinding`）删绑定前先写 `dropped_account_binding`，注销通知晚到时凭它照删这四张表；
+   这张表不参与身份解析（复审 P1）。
 
    **二轮复审 N1 补的护栏**：上面这句「本期没有充值界面所以一次号都不会建」**不是护栏**——
    `POST /api/mobile/billing/recharge` 是随本期一起上线的活端点，也是全站唯一的 `create=true`

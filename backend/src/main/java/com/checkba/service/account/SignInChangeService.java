@@ -74,6 +74,8 @@ public class SignInChangeService {
     private com.checkba.service.ai.CrossBorderConsentRecordService consentRecords;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
     private final AccountDeletionService accounts;
@@ -195,22 +197,13 @@ public class SignInChangeService {
     }
 
     private void apply(SignInChange change) {
-        bindings.findByExternalAccountId(change.accountId()).ifPresent(binding -> {
+        bindings.findByExternalAccountId(change.accountId()).ifPresentOrElse(binding -> {
             Long userId = binding.getUserId();
             Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
             int ended;
             if (change.deleted()) {
                 close(binding, change);
-                // 官网账户已注销：不论签发早晚，全部作废
-                ended = deviceTokens.revokeWhere(userId, t -> true);
-                sessions.deleteByUserId(userId);
-                List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
-                phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
-                pushDevices.deleteAll(phones);
-                // 插件关联的 Git 仓库，行里有这个人的访问令牌
-                if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
-                // 然后按应用内注销同一套删除：账号行、账户绑定、手机端目录镜像与设备心跳等（dev-board#2701）
-                accounts.deleteClosedOnWebsite(userId);
+                ended = deleteClosedAccount(userId);
             } else if (change.all()) {
                 LocalDateTime at = local(change.at());
                 // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；
@@ -230,6 +223,44 @@ public class SignInChangeService {
                         : change.keys().stream().anyMatch(k -> issuedWith(t, k)));
             }
             log.info("已按官网登录变更作废登录 userId={} 全账户={} 账户已注销={} 令牌 {} 条", userId, change.all(), change.deleted(), ended);
+        }, () -> {
+            if (change.deleted()) closeAfterTheBindingWasDropped(change);
+        });
+    }
+
+    /** 官网账户已注销：登录不论签发早晚全部作废，然后按应用内注销同一套删除（dev-board#2701）。返回作废的令牌数。 */
+    private int deleteClosedAccount(Long userId) {
+        int ended = deviceTokens.revokeWhere(userId, t -> true);
+        sessions.deleteByUserId(userId);
+        List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
+        phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
+        pushDevices.deleteAll(phones);
+        // 插件关联的 Git 仓库，行里有这个人的访问令牌
+        if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
+        // 账号行、账户绑定、手机端目录镜像与设备心跳等
+        accounts.deleteClosedOnWebsite(userId);
+        return ended;
+    }
+
+    /**
+     * 注销通知到达之前，余额等请求遇到官网 NOT_FOUND 已把绑定自愈清掉（dev-board#2701 复审 P1）：
+     * 凭清掉时留的底找到本机账号，照样删干净。这个人在那之后已关联到别的官网账户的，说明他换了账户继续在用，
+     * 只丢掉留底，什么都不删。不按手机号或邮箱找人。
+     */
+    private void closeAfterTheBindingWasDropped(SignInChange change) {
+        if (droppedBindings == null) return;
+        droppedBindings.findByExternalAccountId(change.accountId()).ifPresent(dropped -> {
+            Long userId = dropped.getUserId();
+            if (bindings.findByUserId(userId).isPresent()) {
+                droppedBindings.delete(dropped);
+                log.info("官网注销的是这个人此前的账户，他已关联新账户，本机不删 userId={}", userId);
+                return;
+            }
+            if (entityManager != null)
+                entityManager.find(com.checkba.model.entity.User.class, userId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            if (consentRecords != null) consentRecords.close(userId, change.at());
+            int ended = deleteClosedAccount(userId);
+            log.info("已按官网登录变更作废登录 userId={} 全账户={} 账户已注销=true 令牌 {} 条（绑定此前已自愈清掉）", userId, change.all(), ended);
         });
     }
 

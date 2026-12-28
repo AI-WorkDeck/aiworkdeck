@@ -10,6 +10,7 @@ import com.checkba.repository.CloudTokenRevokeFailureRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.DeviceTokenService;
 import com.checkba.service.mobile.MobileBillingClient;
+import com.checkba.util.CapturedLogs;
 import com.checkba.version.CloudSyncService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -66,7 +67,7 @@ class AccountClosureRevokeTest {
         Long id = personWithConnection(41L);
         when(cloudSync.revokeRemoteTokenReporting(eq(SERVER), eq(41L), any())).thenAnswer(i -> {
             assertEquals(1, connections.findByUserId(id).size(), "revoked before the connection row is deleted");
-            return true;
+            return CloudSyncService.RevokeOutcome.REVOKED;
         });
         long before = failures.count();
 
@@ -83,7 +84,7 @@ class AccountClosureRevokeTest {
     @Test
     void aFailedRevokeIsShownToTheUserAndRecordedAndTheCloseStillCompletes() {
         Long id = personWithConnection(42L);
-        when(cloudSync.revokeRemoteTokenReporting(eq(SERVER), eq(42L), any())).thenReturn(false);
+        when(cloudSync.revokeRemoteTokenReporting(eq(SERVER), eq(42L), any())).thenReturn(CloudSyncService.RevokeOutcome.REJECTED);
         long before = failures.count();
 
         Map<String, Object> reply = auth.deleteAccount(tokens.issue(id, "phone").plaintext());
@@ -94,10 +95,39 @@ class AccountClosureRevokeTest {
         assertEquals(List.of(SERVER), data(reply).get("remoteTokensNotRevoked"));
         assertEquals(before + 1, failures.count());
         var record = failures.findAll().stream().filter(r -> Long.valueOf(42L).equals(r.getTokenId())).findFirst().orElseThrow();
-        assertEquals(SERVER, record.getServerUrl());
+        assertEquals(SERVER, record.getServer());
+        assertEquals("REJECTED", record.getFailureKind());
         assertNotNull(record.getCreatedAt());
         assertFalse(users.existsById(id));
         assertTrue(connections.findByUserId(id).isEmpty());
+    }
+
+    /**
+     * 连接地址里的用户名口令、租户路径、查询与片段不进失败记录、不进日志、不进给用户的提示（复审 P2）。
+     * 全部是编造的值。
+     */
+    @Test
+    void aFailedRevokeKeepsOnlySchemeHostAndPortOfTheServer() {
+        String url = "https://fake-user:Fake-Pass-777@Tenant-Fake.example.invalid:8443/fake-tenant-path/acme?api_key=fake-key-123#fake-frag";
+        String server = "https://tenant-fake.example.invalid:8443";
+        Long id = personWithConnection(43L, url);
+        when(cloudSync.revokeRemoteTokenReporting(eq(url), eq(43L), any())).thenReturn(CloudSyncService.RevokeOutcome.UNREACHABLE);
+
+        Map<String, Object> reply;
+        String logs;
+        try (CapturedLogs captured = new CapturedLogs(AccountDeletionService.class.getName())) {
+            reply = auth.deleteAccount(tokens.issue(id, "phone").plaintext());
+            logs = captured.text();
+        }
+
+        var record = failures.findAll().stream().filter(r -> Long.valueOf(43L).equals(r.getTokenId())).findFirst().orElseThrow();
+        assertEquals(server, record.getServer());
+        assertEquals("UNREACHABLE", record.getFailureKind());
+        assertEquals(List.of(server), data(reply).get("remoteTokensNotRevoked"));
+        assertTrue(logs.contains(server), logs);
+        String everything = logs + "\n" + reply.get("message") + "\n" + record;
+        for (String secret : List.of("fake-user", "Fake-Pass-777", "fake-tenant-path", "acme", "api_key", "fake-key-123", "fake-frag", "remote-token-"))
+            assertFalse(everything.contains(secret), secret + " in\n" + everything);
     }
 
     @Test
@@ -117,6 +147,10 @@ class AccountClosureRevokeTest {
     }
 
     private Long personWithConnection(Long remoteTokenId) {
+        return personWithConnection(remoteTokenId, SERVER);
+    }
+
+    private Long personWithConnection(Long remoteTokenId, String serverUrl) {
         long n = SEQ.incrementAndGet();
         User user = new User();
         user.setUsername("revoke-" + n);
@@ -126,7 +160,7 @@ class AccountClosureRevokeTest {
         Long id = users.saveAndFlush(user).getId();
         CloudConnection connection = new CloudConnection();
         connection.setUserId(id);
-        connection.setServerUrl(SERVER);
+        connection.setServerUrl(serverUrl);
         connection.setUsername("remote-user");
         connection.setDeviceToken("remote-token-" + id);
         connection.setTokenId(remoteTokenId);

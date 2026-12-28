@@ -137,6 +137,8 @@ public class AccountDeletionService {
     private com.checkba.version.CloudSyncService cloudSync;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.CloudTokenRevokeFailureRepository revokeFailures;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
     private final MobileRelayBlobStore blobStore;
     /** 官网统一账户的内部记账口，注销传导用（dev-board#434）。 */
     private final MobileBillingClient billing;
@@ -247,6 +249,7 @@ public class AccountDeletionService {
         long transfers = transferRepository.deleteByUserId(userId);
         long sessions = sessionRepository.deleteByUserId(userId);
         bindingRepository.deleteByUserId(userId);
+        if (droppedBindings != null) droppedBindings.deleteByUserId(userId);
         deviceTokenRepository.deleteByUserId(userId);
         // 插件关联的 GitHub / Gitee 仓库，行里有这个人的访问令牌（加密存放）
         if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
@@ -264,19 +267,23 @@ public class AccountDeletionService {
         if (cloudConnections == null) return List.of();
         List<String> failed = new java.util.ArrayList<>();
         for (var connection : cloudConnections.findByUserId(userId)) {
-            boolean revoked = cloudSync != null && cloudSync.revokeRemoteTokenReporting(
-                    connection.getServerUrl(), connection.getTokenId(), connection.getDeviceToken());
-            if (revoked) continue;
-            log.warn("注销时未能在对方服务器作废云端连接的设备令牌，已留记录：userId={}, server={}, tokenId={}",
-                    userId, connection.getServerUrl(), connection.getTokenId());
+            var outcome = cloudSync == null ? com.checkba.version.CloudSyncService.RevokeOutcome.NOT_ATTEMPTED
+                    : cloudSync.revokeRemoteTokenReporting(connection.getServerUrl(), connection.getTokenId(), connection.getDeviceToken());
+            if (outcome == com.checkba.version.CloudSyncService.RevokeOutcome.REVOKED) continue;
+            if (outcome == null) outcome = com.checkba.version.CloudSyncService.RevokeOutcome.NOT_ATTEMPTED;
+            // 地址只留 scheme://host[:port]：连接地址里可能有用户名口令、租户路径或查询参数（复审 P2）
+            String server = com.checkba.version.CloudSyncService.serverIdentifier(connection.getServerUrl());
+            log.warn("注销时未能在对方服务器作废云端连接的设备令牌，已留记录：userId={}, server={}, tokenId={}, kind={}",
+                    userId, server, connection.getTokenId(), outcome);
             if (revokeFailures != null) {
                 var record = new com.checkba.model.entity.CloudTokenRevokeFailure();
-                record.setServerUrl(connection.getServerUrl());
+                record.setServer(server);
                 record.setTokenId(connection.getTokenId());
+                record.setFailureKind(outcome.name());
                 record.setCreatedAt(java.time.LocalDateTime.now());
                 revokeFailures.save(record);
             }
-            if (!failed.contains(connection.getServerUrl())) failed.add(connection.getServerUrl());
+            if (!failed.contains(server)) failed.add(server);
         }
         return failed;
     }

@@ -29,6 +29,7 @@ import com.checkba.service.mobile.MobileBillingClient.MobileBillingException;
 import com.checkba.service.mobile.MobileBillingClient.SignInChange;
 import com.checkba.service.mobile.MobileBillingClient.SignInChanges;
 import com.checkba.service.mobile.MobileBillingKind;
+import com.checkba.service.mobile.MobileBillingService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -87,6 +91,7 @@ public class AccountClosureTest {
     @Autowired MobileProjectDirRepository projectDirs;
     @Autowired UserCrossBorderConsentRecordRepository consentRecords;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MobileBillingService billing;
     @MockBean MobileBillingClient website;
 
     @TempDir static Path root;
@@ -221,6 +226,57 @@ public class AccountClosureTest {
         assertEquals(1, remotes.findByConnectionId(p.connection).size());
         assertEquals(List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content"), activityOf(p));
         assertNotNull(tokens.resolve(token));
+    }
+
+    /** 余额请求让官网的 NOT_FOUND 自愈清掉绑定，注销通知随后才到（dev-board#2701 复审 P1）。 */
+    private Person closedAfterTheBalanceHealedTheBinding() {
+        Person p = personWithEverything();
+        doThrow(new MobileBillingException(MobileBillingKind.NOT_FOUND, "none")).when(website).balance(p.account);
+        doThrow(new MobileBillingException(MobileBillingKind.NOT_FOUND, "none"))
+                .when(website).resolveAccountId(eq(p.phone), any(), anyBoolean());
+        assertThrows(RuntimeException.class, () -> billing.balance(p.id));
+        assertTrue(bindings.findByUserId(p.id).isEmpty(), "the balance call dropped the binding first");
+        return p;
+    }
+
+    @Test
+    void aBalanceNotFoundBeforeTheNoticeStillLetsTheNoticeDeleteAllFourTables() {
+        Person stays = personWithEverything();
+        Person p = closedAfterTheBalanceHealedTheBinding();
+        close(p);
+        changes.poll();
+
+        assertFalse(users.existsById(p.id), "app_users");
+        assertEquals(0, rows("account_binding", p), "account_binding");
+        assertTrue(bindings.findByExternalAccountId(p.account).isEmpty());
+        assertEquals(0, rows("mobile_device_state", p), "mobile_device_state");
+        assertEquals(0, rows("mobile_project_dir", p), "mobile_project_dir");
+        assertEquals(List.of("mobile_assistant_content"), activityOf(p));
+
+        assertTrue(users.existsById(stays.id));
+        assertEquals(stays.id, bindings.findByExternalAccountId(stays.account).orElseThrow().getUserId());
+        assertEquals(2, rows("mobile_device_state", stays));
+        assertEquals(1, rows("mobile_project_dir", stays));
+        assertEquals(List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content"), activityOf(stays));
+    }
+
+    /** 自愈之后这个人重新登录、关联到新的官网账户；旧账户的注销通知再到，现在的账号与新绑定都不动。 */
+    @Test
+    void aUserRelinkedAfterTheHealKeepsEverythingWhenTheOldNoticeArrives() {
+        Person p = closedAfterTheBalanceHealedTheBinding();
+        AccountBinding relinked = new AccountBinding();
+        relinked.setExternalAccountId(p.account + "-new");
+        relinked.setUserId(p.id);
+        relinked.setCreatedAt(LocalDateTime.now());
+        bindings.saveAndFlush(relinked);
+        close(p);
+        changes.poll();
+
+        assertTrue(users.existsById(p.id));
+        assertEquals(p.id, bindings.findByExternalAccountId(p.account + "-new").orElseThrow().getUserId());
+        assertEquals(2, rows("mobile_device_state", p));
+        assertEquals(1, rows("mobile_project_dir", p));
+        assertEquals(List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content"), activityOf(p));
     }
 
     @Test
