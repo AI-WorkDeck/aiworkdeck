@@ -19,7 +19,7 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 
 - `boot-and-host.md`：启动链路、`host.js`、`LibreOfficeEditor.vue`、`librePool.js` 保活池与备胎、三种传输适配器、冷开首个模型、换屏缩放、交互卡顿根因、低内存预算。红线：前端访问壳只经 `services/host.js`；渲染层与代理一律用 IPC 回的实际 origin，不写死端口；活动文件与保存失败的实例不淘汰；不恢复 Chromium 后台节流或 `display:none`；`ui_ready` 只在首个模型真正成功后发出；缺 `bytes` 的 `load_document` 只更新署名，清场要用 `blank`；`.editors-grid` 必须常驻；网页编辑器探测分三态，「说不准」不缓存、不显示「没装」；改编辑器页的 canvas id 或引擎文件名要同步探测；编辑器页不许自己抢键盘，聚焦一律经 `zetaOfficeFocusGuard.js`。
 - `engine-heap.md`：引擎 OOM、按堆高水位换引擎、崩溃后恢复与光标。红线：worker 自己建的 UNO 游标/区域用完必须 `releaseUno`（漏了约一分钟就能把引擎写崩）；不许为了记光标位置重建段落索引；整表读用 `sliced: true`，遇 `REVIEW_READ_SUPERSEDED` 保留旧数据重读；测试里强制 GC 只发给 `em-pthread_1`。
-- `engine-build.md`：当前引擎基线与分平台版本、`lowa-build/`、资产下载、输入时钟与 Calc 标题补丁。红线：重编的引擎发布前启动冒烟至少 40 次；换引擎前后 `test:lowa-revision-roundtrip` 必须绿（说明在 `revision-view.md`）；Windows 与网页 demo 用 1 GB 版；`mega-build.sh` 必须带 `--with-wasm-module=calc writer impress`，漏了产物没有 Impress。
+- `engine-build.md`：当前引擎基线与分平台版本、`lowa-build/`、资产下载、输入时钟与 Calc 标题补丁、r17 的 PPT 验收与回退。红线：换 r17 要等两个版本都已发布且独立应用复核通过才能合并；回退 r16 时四处 workflow 版本、下载说明与 `PRESERVATION_ENGINE=r16` 一起改；重编的引擎发布前启动冒烟至少 40 次；换引擎前后 `test:lowa-revision-roundtrip` 必须绿（说明在 `revision-view.md`）；Windows 与网页 demo 用 1 GB 版；`mega-build.sh` 必须带 `--with-wasm-module=calc writer impress`，漏了产物没有 Impress。
 - `native-candidate.md`：`AWD_EDITOR_ENGINE=lok` 的原生候选、LOK 侧车、原生审阅与补全、原生 PDF。红线：选中原生后失败不得把写命令重放到另一引擎；未知身份按只读；返回字节前核对当前视口画面与坐标回执；替换修订列表后不得用旧证明；不用界面等待或自动重试掩盖竞争。
 
 **打开、保存与文件**
