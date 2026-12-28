@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "ここ",
   "catalogAvailabilityCloud": "クラウド",
   "catalogAvailabilityRemote": "利用可能",
-  "catalogAvailabilityWaiting": "コンピューターの起動待ち"
+  "catalogAvailabilityWaiting": "コンピューターの起動待ち",
+  "unsaved": {
+    "mark": "未保存",
+    "conflictMark": "未保存：他の場所で変更済み",
+    "useMine": "自分の内容を使う",
+    "keepTheirs": "現在の内容を残す",
+    "leaveTitle": "保存されていない案件情報があります",
+    "leaveBody": "{fields}はまだ保存されていません。変更内容はこのコンピューターに残り、次にこのプロジェクトを開いたときにも残っています。",
+    "leaveAnyway": "このまま離れる",
+    "stay": "留まる",
+    "listSep": "、",
+    "leaveTitleNotKept": "案件情報の一部をこのコンピューターに残せませんでした",
+    "leaveBodyNotKept": "{fields}はまだ保存されておらず、このコンピューターにも残せませんでした（ローカルストレージがいっぱいか利用できません）。離れる前にコピーしてください。コピーしないと変更内容は失われます。",
+    "copyAndLeave": "コピーして離れる",
+    "copyAndDiscard": "コピーして破棄",
+    "copyLine": "{field}：{value}",
+    "copyFailed": "クリップボードにコピーできませんでした。変更内容はまだここにあります。"
+  }
 }

@@ -50,7 +50,7 @@ test('问题 14：切换器下拉底部有「关闭项目」，执行 file.close
   assert.match(menu, /<view v-if="hasNamedProject" class="switcher-item switcher-close" role="button" tabindex="0" @tap="closeProjectFromSwitcher">/)
   const body = methodBody(page, 'async closeProjectFromSwitcher()')
   assert.match(body, /this\.projectSwitcherOpen = false/)
-  assert.match(body, /this\.runWelcomeCommand\('file\.closeProject'\)/, '先落盘再走菜单同一条命令')
+  assert.match(body, /await this\.leaveWorkbench\('\/pages\/project-list\/project-list'\)/, '与菜单「关闭项目」同一个离开出口：落盘、问一次没存上的案件信息，再关（dev-board#2954）')
   assert.match(read('src/config/commands/file.js'), /id: 'file\.closeProject',[\s\S]*?run: 'app:closeProject'/)
 })
 

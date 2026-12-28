@@ -68,7 +68,9 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank
       return api[name](...args)
     },
   })
-  globalThis.uni = { showToast: (o) => toasts.push(o.title), showModal() {}, $on() {}, $off() {}, $emit() {}, getStorageSync: () => '', setStorageSync() {}, removeStorageSync() {} }
+  // 本机存储照真的来：写进去的读得回来（概览没存上的字每次都重读本机存储，dev-board#2954）
+  const store = new Map()
+  globalThis.uni = { showToast: (o) => toasts.push(o.title), showModal() {}, $on() {}, $off() {}, $emit() {}, getStorageSync: (k) => (store.has(k) ? store.get(k) : ''), setStorageSync: (k, v) => { store.set(k, v) }, removeStorageSync: (k) => { store.delete(k) } }
   const stubs = {
     vue: Vue,
     [resolve(SRC, 'services/api.js')]: apiProxy,

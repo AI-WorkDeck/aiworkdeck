@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "Hier",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Beschikbaar",
-  "catalogAvailabilityWaiting": "Wacht op computer"
+  "catalogAvailabilityWaiting": "Wacht op computer",
+  "unsaved": {
+    "mark": "Niet opgeslagen",
+    "conflictMark": "Niet opgeslagen: elders gewijzigd",
+    "useMine": "Mijn versie gebruiken",
+    "keepTheirs": "Huidige behouden",
+    "leaveTitle": "Sommige zaakgegevens zijn niet opgeslagen",
+    "leaveBody": "{fields} is nog niet opgeslagen. Uw wijzigingen blijven op deze computer en zijn er weer wanneer u dit project opnieuw opent.",
+    "leaveAnyway": "Toch verlaten",
+    "stay": "Blijven",
+    "listSep": ", ",
+    "leaveTitleNotKept": "Sommige zaakgegevens konden niet worden bewaard",
+    "leaveBodyNotKept": "{fields} is nog niet opgeslagen en kon niet op deze computer worden bewaard (lokale opslag vol of niet beschikbaar). Kopieer het voordat u vertrekt, anders gaan deze wijzigingen verloren.",
+    "copyAndLeave": "Kopiëren en verlaten",
+    "copyAndDiscard": "Kopiëren en verwijderen",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "Kopiëren naar het klembord is mislukt. Uw wijzigingen staan er nog."
+  }
 }

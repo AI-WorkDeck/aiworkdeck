@@ -5,10 +5,18 @@
     <!-- 平时：只列已填的 -->
     <template v-if="!editing">
       <text v-if="leadField" class="profile-lead" :class="{ 'profile-field-weak': isWeak(leadField) }" :title="hintOf(leadField)">{{ displayValue(leadField) }}</text>
-      <view v-if="shown.rows.length || shown.members" class="profile-fields">
+      <view v-if="shown.rows.length || shown.members || unsavedRows.length" class="profile-fields">
         <view v-for="f in shownFields" :key="f.fieldKey" class="profile-field">
           <text class="profile-field-label">{{ fieldLabel(f) }}</text>
-          <text class="profile-field-value" :class="{ 'profile-field-weak': isWeak(f) }" :title="hintOf(f)">{{ displayValue(f) }}</text>
+          <text v-if="unsavedOf(f.fieldKey)" class="profile-field-value" dir="auto">{{ unsavedOf(f.fieldKey).value }}</text>
+          <text v-else class="profile-field-value" :class="{ 'profile-field-weak': isWeak(f) }" :title="hintOf(f)">{{ displayValue(f) }}</text>
+          <component :is="'button'" v-if="unsavedOf(f.fieldKey)" type="button" class="profile-field-hint profile-unsaved" :data-unsaved="f.fieldKey" :disabled="!canEdit || stale" @click="openUnsaved(f.fieldKey)">{{ unsavedLabel(f.fieldKey) }}</component>
+        </view>
+        <!-- 没存上、平时又不列在这里的（下一步、原来空着的）：也摆出来 -->
+        <view v-for="item in unsavedRows" :key="'unsaved-' + item.fieldKey" class="profile-field">
+          <text class="profile-field-label">{{ $t('projects.profileField.' + item.fieldKey) }}</text>
+          <text class="profile-field-value" dir="auto">{{ item.fieldKey === 'matterType' ? matterTypeLabel(item.value) : item.value }}</text>
+          <component :is="'button'" type="button" class="profile-field-hint profile-unsaved" :data-unsaved="item.fieldKey" :disabled="!canEdit || stale" @click="openUnsaved(item.fieldKey)">{{ unsavedLabel(item.fieldKey) }}</component>
         </view>
         <view v-if="shown.members" class="profile-field profile-members">
           <text class="profile-field-label">{{ $t('projects.next.members') }}</text>
@@ -84,7 +92,12 @@
           <view v-if="conflict !== null && editingKey === f.fieldKey" class="profile-field-hint profile-conflict" role="alert">
             <text class="profile-conflict-title">{{ $t(f.fieldKey === 'nextStep' ? 'projects.next.editBlocked' : 'projects.next.editBlockedField') }}</text>
             <text v-if="conflict" class="profile-conflict-text" dir="auto">{{ conflict }}</text>
+            <view class="profile-conflict-actions">
+              <component :is="'button'" type="button" class="profile-link profile-use-mine" @click="useMine">{{ $t('projects.unsaved.useMine') }}</component>
+              <component :is="'button'" type="button" class="profile-link profile-keep-theirs" @click="keepTheirs">{{ $t('projects.unsaved.keepTheirs') }}</component>
+            </view>
           </view>
+          <text v-else-if="unsavedOf(f.fieldKey)" class="profile-field-hint profile-unsaved" :data-unsaved="f.fieldKey" role="status">{{ unsavedLabel(f.fieldKey) }}</text>
           <text v-else-if="hintOf(f)" class="profile-field-hint">{{ hintOf(f) }}</text>
         </view>
       </view>
@@ -108,7 +121,7 @@ import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
 import { CONFIRM_MS, dropEarlyPick, dropKey } from '@/components/project-home/actionGuard.js'
-import { keepDraft, onFieldSaved, onQuitCommit, sameValue, storedValue, takeDraft } from '@/components/project-home/profileWrites.js'
+import { dropDraft, keepDraft, nextSeq, onFieldSaved, onQuitCommit, peekIntent, sameValue, saving, storedValue, unsavedDrafts } from '@/components/project-home/profileWrites.js'
 
 // 用 getter 动态取词，确保热切换语言时立即生效
 const PLACEHOLDERS = {
@@ -135,7 +148,7 @@ export default {
   },
   emits: ['save'],
   data() {
-    return { editing: false, editingKey: '', draft: '', opened: '', /** 别人刚改成的内容；null = 没有冲突 */ conflict: null, /** 打开输入框时要不要聚焦 */ takeFocus: true, matterTypes: MATTER_TYPES }
+    return { editing: false, editingKey: '', draft: '', opened: '', /** 别人刚改成的内容；null = 没有冲突 */ conflict: null, /** 打开的是登录过期时留下的字 */ keptExpired: false, /** 打开输入框时要不要聚焦 */ takeFocus: true, matterTypes: MATTER_TYPES }
   },
   computed: {
     shown() {
@@ -160,8 +173,28 @@ export default {
     matterTypeLabels() {
       return this.matterTypes.map((opt) => this.matterTypeLabel(opt))
     },
+    /** 没存上的字（dev-board#2954）：{ fieldKey: { value, conflict } } */
+    unsavedMap() {
+      // 同一格可能有几条（几个窗口各留一条）：标一处，有一条被改过就按被改过说
+      const map = {}
+      for (const item of unsavedDrafts(this.projectId)) {
+        const had = map[item.fieldKey]
+        map[item.fieldKey] = had ? { ...had, conflict: had.conflict || item.conflict } : item
+      }
+      return map
+    },
+    /** 平时不列在上面、又有没存上的字的栏 */
+    unsavedRows() {
+      const listed = new Set(this.shown.rows)
+      return Object.values(this.unsavedMap).filter((item) => !listed.has(item.fieldKey) && this.fields.some((f) => f.fieldKey === item.fieldKey))
+    },
   },
   watch: {
+    // 服务恢复后补存时发现被别人改过：正开着、还没动过的那一格立刻改成「被改过」的提示，让他选
+    unsavedMap() {
+      const item = this.editingKey && this.unsavedMap[this.editingKey]
+      if (item && item.conflict && this.untouched && this.conflict === null && String(this.editingProject) === String(this.projectId)) this.openField(this.editingKey)
+    },
     // 换了项目等于离开输入框。存到、留到打开那一格时的项目里（editingProject），不是现在这个
     projectId() {
       this.leaveField()
@@ -194,6 +227,9 @@ export default {
     this.heldSaves = [] // 打字、组合途中落库的保存，等停下来再回填
     this.replaced = null // 刚回填时框里原来的字：uni 晚一拍才把新的写进框，这期间读到它不算
     this.untouched = false // 他在别处时还回来的字，还没动过：失焦不算保存
+    this.restored = null // 还回来的是哪一条 { id, seq }：他接着改了，新写的那条替掉它；放弃时删的也是它
+    this.expectedSeq = 0 // expected 是在第几次写入之后看到的（打开时取的顺序号）
+    this.baseSeq = 0 // base 是在第几次写入之后看到的：还回来的字沿用那一条的，不因为重新打开就变新
     this.selectShownAt = 0 // 事项类型的选项是什么时候展开的
   },
   mounted() {
@@ -215,7 +251,7 @@ export default {
       const select = [].concat(this.$refs.matterSelect || [])[0]
       if (!select || select.open || !select.$el.contains(event.target)) return
       dropKey(event)
-      if (event.key === 'Escape') this.cancelEdit()
+      if (event.key === 'Escape') this.discardField()
       else if (Date.now() - this.conflictAt < CONFIRM_MS) return
       else this.commitEdit()
       this.focusField('matterType')
@@ -259,12 +295,20 @@ export default {
     /** 退出应用之前。正提示着「被改过」：存不了，要他自己按回车或 Esc 决定，返回 true */
     commitForQuit() {
       if (this.conflict === null) {
-        this.untouched = false // 上次没存成还给他的也试一次：退出之后就没有了。有没有被别人改过由后端比对
+        if (this.untouched && this.restored) {
+          // 还回来的、没动过：照原样补存那一条，不当成新写的（不换顺序号，dev-board#2954 N1）。有没有被别人改过由后端比对
+          const { editingProject: projectId, editingKey: fieldKey, draft: value, base: expected } = this
+          const retry = { ...this.restored, baseSeq: this.baseSeq }
+          this.restored = null
+          this.cancelEdit()
+          this.$emit('save', { projectId, fieldKey, value, expected, retry })
+          return false
+        }
+        this.untouched = false
         this.leaveField()
         return false
       }
-      this.applySaves()
-      this.readBox()
+      this.stash() // 字记到本机，退出了也不丢
       return !!this.editingKey && !sameValue(this.draft, this.opened)
     },
     leaveEdit() {
@@ -295,8 +339,9 @@ export default {
       else this.applySaves()
     },
     applySaves() {
-      for (const { from, value } of this.heldSaves.splice(0)) {
-        if (!sameValue(this.expected, from)) continue
+      for (const { from, value, seq = 0 } of this.heldSaves.splice(0)) {
+        // 打开这一格之后才发出的写入（他看到的原值不是在它之后）：不替他跟上，存的时候由后端判被改过（dev-board#2954 N1）
+        if (!sameValue(this.expected, from) || !(this.expectedSeq > seq)) continue
         this.readBox()
         if (sameValue(this.draft, this.opened)) {
           const old = this.replaced = this.draft
@@ -305,7 +350,8 @@ export default {
         }
         this.opened = value || ''
         this.expected = value
-        this.base = value
+        // 还回来的字原值是那一条自己的：那次写入在它之后发出，就不跟上（store 会把它标成被改过）
+        if (this.baseSeq > seq) this.base = value
       }
     },
     /** 从框里或事件里读到的字：刚回填、框里还没换过来时读到的旧字不算 */
@@ -335,8 +381,23 @@ export default {
       this.applySaves()
       this.readBox()
       if (sameValue(this.draft, this.opened)) return false
-      keepDraft(this.editingProject, this.editingKey, { value: this.draft, expected: this.base, changed: this.unread, refused }, { who })
+      const draft = { value: this.draft, expected: this.base, changed: this.unread, refused, conflict: this.conflict !== null, expired: !!this.keptExpired }
+      if (this.untouched && this.restored) {
+        // 还回来的、他没动过：不是新写的，不另留一条、不换新顺序号（否则会被当成在别的写入之后写的，dev-board#2954 N1）。
+        // 只在那一条上补记没有写权限
+        if (refused) keepDraft(this.editingProject, this.editingKey, draft, { who, ...this.restored })
+        return true
+      }
+      keepDraft(this.editingProject, this.editingKey, draft, { who, baseSeq: this.baseSeq, replaces: this.restored })
+      this.restored = null // 已经替掉了；之后再留就是这个窗口自己那一条
       return true
+    },
+    /** 放弃这一格：这个窗口留的，和还给他的那一条 */
+    dropKept(project, fieldKey, since = this.expectedSeq) {
+      // 这次打开之后自己留的那条；打开时正在存、没还给他的那条不归这里删（dev-board#2954 N1）
+      dropDraft(project, fieldKey, { since })
+      if (this.restored) dropDraft(project, fieldKey, this.restored)
+      this.restored = null
     },
     startEdit(fieldKey, { open = false } = {}) {
       if (!this.canEdit || this.stale) return
@@ -351,8 +412,16 @@ export default {
     openField(fieldKey) {
       const f = this.fields.find((x) => x.fieldKey === fieldKey)
       const stored = storedValue(f)
-      let kept = takeDraft(this.projectId, fieldKey)
-      if (kept && sameValue(kept.value, stored)) kept = null // 其实已经是这个了
+      // 上次没存上的字还给他（留在 store 里，存上了才删，界面据此写明「没保存」）；正在存的不算
+      const intent = saving(this.projectId, fieldKey) ? null : peekIntent(this.projectId, fieldKey)
+      let kept = intent && intent.draft
+      if (kept && sameValue(kept.value, stored)) { // 其实已经是这个了
+        dropDraft(this.projectId, fieldKey, intent)
+        kept = null
+      }
+      this.restored = kept ? { id: intent.id, seq: intent.seq } : null
+      this.expectedSeq = nextSeq()
+      this.baseSeq = kept ? intent.baseSeq : this.expectedSeq
       this.editingKey = fieldKey
       this.editingProject = this.projectId
       this.composing = false
@@ -362,9 +431,10 @@ export default {
       this.expected = stored
       this.base = kept ? kept.expected : stored
       this.unread = !!(kept && kept.changed)
+      this.keptExpired = !!(kept && kept.expired)
       this.draft = kept ? kept.value : this.opened
       this.untouched = !!kept
-      this.conflict = kept && (kept.changed || !sameValue(kept.expected, stored)) ? (this.unread ? '' : this.displayValue(f)) : null
+      this.conflict = kept && (kept.changed || kept.conflict || !sameValue(kept.expected, stored)) ? (this.unread ? '' : this.displayValue(f)) : null
       this.conflictAt = Date.now()
       if (this.takeFocus) this.focusNextStep()
     },
@@ -427,7 +497,7 @@ export default {
       const field = this.editingKey
       if (e.key === 'Escape') {
         e.stopPropagation()
-        this.cancelEdit()
+        this.discardField()
       } else {
         if (e.target && typeof e.target.value === 'string') this.draft = this.seen(e.target.value)
         this.commitEdit()
@@ -457,9 +527,49 @@ export default {
       // 与打开时相同就不存，只差首尾空格也算相同。系统推算的值（source='default'）也一样：
       // 只是打开看一眼又关上（或连按两下空格），不能把它变成「用户填写」
       const beforeValue = this.opened
+      const project = this.editingProject
+      const replaces = this.restored
+      const since = this.expectedSeq
       this.cancelEdit()
-      if (sameValue(value, beforeValue)) return
-      this.$emit('save', { projectId: this.editingProject, fieldKey: fieldKey, value: value, expected: this.expected })
+      if (sameValue(value, beforeValue)) {
+        this.dropKept(project, fieldKey, since) // 他改回了原样：没存上的那段不必再补
+        return
+      }
+      this.restored = null
+      // 他按下保存：一次新写的，原值是打开时看到的（baseSeq），替掉还给他的那一条
+      this.$emit('save', { projectId: this.editingProject, fieldKey: fieldKey, value: value, expected: this.expected, baseSeq: this.expectedSeq, replaces })
+    },
+    /** Esc：放弃这一格写的，包括上次没存上的那段 */
+    discardField() {
+      if (this.editingKey) this.dropKept(this.editingProject, this.editingKey)
+      this.cancelEdit()
+    },
+    unsavedOf(fieldKey) {
+      return this.unsavedMap[fieldKey] || null
+    },
+    unsavedLabel(fieldKey) {
+      return this.$t(this.unsavedMap[fieldKey] && this.unsavedMap[fieldKey].conflict ? 'projects.unsaved.conflictMark' : 'projects.unsaved.mark')
+    },
+    /** 平时点「未保存」：打开那一格，字还给他（被改过的就让他选） */
+    openUnsaved(fieldKey) {
+      if (!this.canEdit || this.stale) return
+      this.editing = true
+      this.startEdit(fieldKey)
+    },
+    /** 被别人改过：用我的（以现在库里的为原值存他写的） */
+    useMine() {
+      if (!this.editingKey || Date.now() - this.conflictAt < CONFIRM_MS) return
+      const field = this.editingKey
+      this.readBox()
+      this.commitEdit()
+      this.focusField(field)
+    },
+    /** 被别人改过：保留现在的，他写的丢掉 */
+    keepTheirs() {
+      const field = this.editingKey
+      if (!field) return
+      this.discardField()
+      this.focusField(field)
     },
     // AwdSelect 直接抛下标
     onPickMatterType(idx) {
@@ -533,6 +643,28 @@ export default {
 
 .profile-conflict-title {
   color: var(--awd-warning-text);
+}
+
+.profile-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--awd-space-2);
+}
+
+/* 没存上：与「被改过」同一个提醒色，平时可以点开那一格 */
+.profile-unsaved {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: start;
+  color: var(--awd-warning-text);
+}
+
+button.profile-unsaved:not(:disabled) {
+  cursor: pointer;
 }
 
 .profile-conflict-text {

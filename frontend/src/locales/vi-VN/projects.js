@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "Tại đây",
   "catalogAvailabilityCloud": "Đám mây",
   "catalogAvailabilityRemote": "Khả dụng",
-  "catalogAvailabilityWaiting": "Đang chờ máy tính"
+  "catalogAvailabilityWaiting": "Đang chờ máy tính",
+  "unsaved": {
+    "mark": "Chưa lưu",
+    "conflictMark": "Chưa lưu: đã bị thay đổi ở nơi khác",
+    "useMine": "Dùng bản của tôi",
+    "keepTheirs": "Giữ bản hiện tại",
+    "leaveTitle": "Có thông tin vụ việc chưa được lưu",
+    "leaveBody": "{fields} chưa được lưu. Thay đổi vẫn nằm trên máy tính này và sẽ còn khi bạn mở lại dự án này.",
+    "leaveAnyway": "Vẫn rời đi",
+    "stay": "Ở lại",
+    "listSep": ", ",
+    "leaveTitleNotKept": "Không thể giữ một số thông tin vụ việc trên máy này",
+    "leaveBodyNotKept": "{fields} chưa được lưu và cũng không thể giữ trên máy tính này (bộ nhớ cục bộ đầy hoặc không dùng được). Hãy sao chép trước khi rời đi, nếu không các thay đổi này sẽ bị mất.",
+    "copyAndLeave": "Sao chép rồi rời đi",
+    "copyAndDiscard": "Sao chép rồi bỏ",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "Không thể sao chép vào bảng nhớ tạm. Thay đổi vẫn còn ở đây."
+  }
 }

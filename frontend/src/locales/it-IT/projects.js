@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "Qui",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Disponibile",
-  "catalogAvailabilityWaiting": "In attesa del computer"
+  "catalogAvailabilityWaiting": "In attesa del computer",
+  "unsaved": {
+    "mark": "Non salvato",
+    "conflictMark": "Non salvato: modificato altrove",
+    "useMine": "Usa il mio",
+    "keepTheirs": "Mantieni l’attuale",
+    "leaveTitle": "Alcuni dati della pratica non sono salvati",
+    "leaveBody": "{fields} non è ancora salvato. Le modifiche restano su questo computer e le ritroverai alla prossima apertura di questo progetto.",
+    "leaveAnyway": "Esci comunque",
+    "stay": "Resta",
+    "listSep": ", ",
+    "leaveTitleNotKept": "Non è stato possibile conservare alcuni dati della pratica",
+    "leaveBodyNotKept": "{fields} non è ancora salvato e non è stato possibile conservarlo su questo computer (archivio locale pieno o non disponibile). Copialo prima di uscire, altrimenti queste modifiche andranno perse.",
+    "copyAndLeave": "Copia ed esci",
+    "copyAndDiscard": "Copia e scarta",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "Impossibile copiare negli appunti. Le modifiche sono ancora qui."
+  }
 }

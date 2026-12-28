@@ -56,6 +56,21 @@
   cursor: text;
 }
 
+/* uni-button 自带 margin:auto 和块级，这里显式收回 */
+.home-leftover-copy {
+  justify-self: start;
+  margin: 0;
+  padding: 0 var(--awd-space-2);
+  height: 24px;
+  line-height: 22px;
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-accent-text);
+  background: transparent;
+  border: 1px solid var(--awd-border);
+  border-radius: var(--awd-radius-sm);
+  cursor: pointer;
+}
+
 .home-refused {
   display: block;
   padding: var(--awd-space-3) var(--awd-panel-pad-x);

@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "本機",
   "catalogAvailabilityCloud": "雲端",
   "catalogAvailabilityRemote": "可取得",
-  "catalogAvailabilityWaiting": "待電腦開啟"
+  "catalogAvailabilityWaiting": "待電腦開啟",
+  "unsaved": {
+    "mark": "未儲存",
+    "conflictMark": "未儲存：別處已改過",
+    "useMine": "用我的",
+    "keepTheirs": "保留現在的",
+    "leaveTitle": "有案件資訊沒儲存",
+    "leaveBody": "{fields}還沒存上。改動已留在這台電腦上，下次開啟這個專案時還在。",
+    "leaveAnyway": "仍然離開",
+    "stay": "留在這裡",
+    "listSep": "、",
+    "leaveTitleNotKept": "有案件資訊沒能留下",
+    "leaveBodyNotKept": "{fields}還沒存上，本機儲存空間也寫不進，這台電腦上沒有留下副本。離開前請先複製，否則這些改動會遺失。",
+    "copyAndLeave": "複製後離開",
+    "copyAndDiscard": "複製後捨棄",
+    "copyLine": "{field}：{value}",
+    "copyFailed": "沒能複製到剪貼簿，改動還在這裡。"
+  }
 }

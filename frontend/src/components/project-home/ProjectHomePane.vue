@@ -14,9 +14,10 @@
   <view class="project-home-pane" :class="{ 'is-compact': compact }">
     <!-- 没有写权限而没存成的字：那一格已经打不开了，原样摆着让他复制走 -->
     <view v-if="leftovers.length" class="home-leftovers" role="status">
-      <view v-for="item in leftovers" :key="item.fieldKey" class="home-leftover">
+      <view v-for="item in leftovers" :key="item.key" class="home-leftover">
         <text class="home-leftover-title">{{ $t('projects.profileField.' + item.fieldKey) }} · {{ $t('projects.saveFailed') }}</text>
         <text class="home-leftover-text" selectable dir="auto">{{ item.value }}</text>
+        <component :is="'button'" class="home-leftover-copy" type="button" @click="copyAndDiscard(item)">{{ $t('projects.unsaved.copyAndDiscard') }}</component>
       </view>
     </view>
     <!-- 打不开这个项目：之前读到过的也一并撤下 -->
@@ -57,7 +58,8 @@
 </template>
 
 <script>
-import { keepDraft, refusedDrafts, saveField, saySaveFailed } from '@/components/project-home/profileWrites.js'
+import { copyLine, copyText, draftVersion, keepDraft, refusedDrafts, retryDrafts, saveField, saySaveFailed, takeDraft } from '@/components/project-home/profileWrites.js'
+import { host } from '@/services/host.js'
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import { dropHeldKey } from '@/components/project-home/actionGuard.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
@@ -175,6 +177,7 @@ export default {
       this.unsaved = refusedDrafts(this.projectId)
       this.syncAccess()
       this.load()
+      this.retryUnsaved()
     },
     // 打字途中失去写权限：编辑框那边刚把字留下
     access: { flush: 'post', handler() { this.unsaved = refusedDrafts(this.projectId) } },
@@ -198,11 +201,20 @@ export default {
   created() {
     this.loadHeld = false
     this.unsaved = refusedDrafts(this.projectId)
+    // 别处（自动补存、另一个窗口）把字标成无权或删掉了：残留区跟着变
+    this.offDrafts = this.$watch(() => draftVersion.value, () => { this.unsaved = refusedDrafts(this.projectId) })
     this.syncAccess()
   },
   mounted() {
     this.$el.addEventListener('keydown', dropHeldKey, true)
     this.load()
+    // 没存上的案件信息（dev-board#2954）：打开时、本机服务恢复时、网络回来时各补存一次
+    this.retryUnsaved()
+    const backend = host.backend
+    if (backend && typeof backend.onHealthChanged === 'function') {
+      this.offHealth = backend.onHealthChanged((health) => { if (health && health.state === 'healthy' && health.ok === true) this.retryUnsaved() })
+    }
+    window.addEventListener('online', this.retryUnsaved)
     // 换了身份：身份重新确认之前（宿主会让本面板 refresh）按「还不知道」处理
     this.offSession = onSessionChanged((event) => {
       // 上一个人写到一半的不留；只是会话过期就留着，说一声
@@ -212,7 +224,10 @@ export default {
     })
   },
   beforeUnmount() {
+    if (this.offDrafts) this.offDrafts()
     if (this.offSession) this.offSession()
+    if (this.offHealth) this.offHealth()
+    window.removeEventListener('online', this.retryUnsaved)
   },
   methods: {
     data(part) {
@@ -228,6 +243,29 @@ export default {
     refresh() {
       if (!this.access) this.syncAccess()
       this.load({ force: true })
+    },
+    /** 补存没存上的字。正在编辑、已经改过的那一格不碰：由他失焦或回车来存 */
+    retryUnsaved() {
+      if (this.access && !this.access.canEdit) return
+      const header = this.$refs.profileHeader
+      const skip = header && header.editingKey && !header.untouched ? header.editingKey : ''
+      const pid = this.projectId
+      retryDrafts(pid, { skip }).then((results) => {
+        if (!results.some((result) => result.state === 'forbidden')) return
+        // 后端说无权：字已标成无权留下，马上摆出来，并请宿主重新认一次我是谁
+        if (pid === this.projectId) this.unsaved = refusedDrafts(pid)
+        this.$emit('access-refused')
+      }).catch((e) => console.warn('[ProjectHomePane] 补存失败', e && e.message))
+    },
+    /** 残留区：复制「栏名：内容」，成了再从本机删掉；复制失败就留着 */
+    async copyAndDiscard(item) {
+      const pid = this.projectId
+      if (!(await copyText(copyLine(item)))) {
+        uni.showToast({ title: this.$t('projects.unsaved.copyFailed'), icon: 'none' })
+        return
+      }
+      takeDraft(pid, item.fieldKey, { id: item.id, seq: item.seq }) // 只删复制走的那一条
+      if (pid === this.projectId) this.unsaved = refusedDrafts(pid)
     },
     syncAccess() {
       if (!this.accessReady) return
@@ -247,14 +285,14 @@ export default {
       loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
     /** pid 只认事件里的：发出这次保存的那一格属于哪个项目，不是现在显示的哪个 */
-    async onProfileSave({ projectId: pid, fieldKey, value, expected }) {
-      const result = await saveField(pid, fieldKey, value, expected)
+    async onProfileSave({ projectId: pid, fieldKey, value, expected, baseSeq, replaces, retry }) {
+      const result = await saveField(pid, fieldKey, value, expected, retry ? { retry } : { baseSeq, replaces })
       if (['saved', 'superseded', 'gone'].includes(result.state)) return
       const header = () => (pid === this.projectId ? this.$refs.profileHeader : null)
       const say = () => saySaveFailed(result.error)
       if (result.state === 'expired') return say() // 字已经留好；页面马上去登录页
       if (result.state === 'forbidden') {
-        keepDraft(pid, fieldKey, { value, expected: result.expected, refused: true }, { who: result.who, seq: result.seq })
+        keepDraft(pid, fieldKey, { value, expected: result.expected, refused: true }, { who: result.who, seq: result.seq, id: result.id })
         if (pid === this.projectId) this.unsaved = refusedDrafts(pid)
         if (header()) header().leaveEdit()
         this.$emit('access-refused')
@@ -262,7 +300,7 @@ export default {
       }
       // 没存成：先把字留下（面板可能已经不在了），面板还在就放回输入框
       const changed = result.state === 'changed'
-      keepDraft(pid, fieldKey, { value, expected: result.expected, changed: changed && !result.known }, { who: result.who, seq: result.seq })
+      keepDraft(pid, fieldKey, { value, expected: result.expected, changed: changed && !result.known, conflict: changed }, { who: result.who, seq: result.seq, id: result.id })
       await this.$nextTick() // 现在的内容先传进去
       const back = !!header() && header().restoreEdit(fieldKey)
       // 放回去了、旁边又写着「被改过」，就不必再说一遍

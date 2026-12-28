@@ -48,6 +48,7 @@ export function world({ tasks = [], fields = {}, net = '0', source = {} }) {
     const n = db.writes.push(name)
     await wait(/^(0|300|2000)$/.test(net) ? Number(net) : 100)
     if (n === 1 && net === 'fail') throw new Error('network')
+    if (net === 'down') throw new Error('network') // 本机服务断开：每一次都不通，直到 setNet 换掉
     if (n === 1 && net === '4010') { w.expire(); throw Object.assign(new Error('请先登录'), { code: 4010 }) }
     if (n === 1 && net === 'changed') for (const k of ['nextStep', 'client']) { db.fields[k] = COLLEAGUE; db.source[k] = 'user' }
     const reply = apply()
@@ -152,10 +153,11 @@ function start(instance, el) {
 const HOSTS = { workbench, homePage }
 
 /** 一个会按键、会点鼠标的人。时间只由他推着走。 */
-export async function person(ctx, w, { host = 'workbench' } = {}) {
+export async function person(ctx, w, { host = 'workbench', storage: seed = {}, backend } = {}) {
   ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW })
-  const storage = { checkba_user: LAWYER }
-  const app = loadApp({ api: w.api, real: ['components/AwdSelect.vue', 'components/AwdInlineError.vue'], blank: ['components/calendar/TaskDialog.vue', 'components/TabsPlusMenu.vue', 'components/AwdDatePicker.vue'], fake: { 'utils/recentProjects.js': { recordProjectVisit() {} } } })
+  // seed：上一次运行留在本机的存储（同一台电脑重开应用）。backend：桌面壳的本机服务健康信号
+  const storage = { checkba_user: LAWYER, ...seed }
+  const app = loadApp({ host: backend ? { backend } : {}, api: w.api, real: ['components/AwdSelect.vue', 'components/AwdInlineError.vue'], blank: ['components/calendar/TaskDialog.vue', 'components/TabsPlusMenu.vue', 'components/AwdDatePicker.vue'], fake: { 'utils/recentProjects.js': { recordProjectVisit() {} } } })
   Object.assign(globalThis.uni, { getStorageSync: (k) => storage[k] ?? '', setStorageSync: (k, v) => { storage[k] = v }, removeStorageSync: (k) => { delete storage[k] } })
   let away = false
   w.expire = () => { app.expireSession(); setTimeout(() => { if (!away) { away = true; at.unmount() } }, 0) }
@@ -171,7 +173,7 @@ export async function person(ctx, w, { host = 'workbench' } = {}) {
   const dialog = { close: () => at.closeDialog() }
   const autofocused = new WeakSet()
   const me = {
-    app, home, next, dialog, dialogSaves, db: w.db, setNet: w.setNet,
+    app, home, next, dialog, dialogSaves, db: w.db, setNet: w.setNet, storage,
     get host() { return at },
     header: () => home.vm()?.$refs.profileHeader,
     writes: () => app.load('components/project-home/profileWrites.js'),

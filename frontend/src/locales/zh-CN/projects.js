@@ -205,4 +205,22 @@ export default {
   catalogAvailabilityCloud: '云端',
   catalogAvailabilityRemote: '可获取',
   catalogAvailabilityWaiting: '待电脑开启',
+  // 概览各栏没存上的改动（ProfileHeader.vue / profileWrites.js，dev-board#2954）
+  unsaved: {
+    mark: "未保存",
+    conflictMark: "未保存：别处已改过",
+    useMine: "用我的",
+    keepTheirs: "保留现在的",
+    leaveTitle: "有案件信息没保存",
+    leaveBody: "{fields}还没存上。改动已留在这台电脑上，下次打开这个项目时还在。",
+    leaveAnyway: "仍然离开",
+    stay: "留在这里",
+    listSep: "、",
+    leaveTitleNotKept: "有案件信息没能留下",
+    leaveBodyNotKept: "{fields}还没存上，本机存储也写不进，这台电脑上没有留下副本。离开前请先复制走，否则这些改动会丢失。",
+    copyAndLeave: "复制后离开",
+    copyAndDiscard: "复制后丢弃",
+    copyLine: "{field}：{value}",
+    copyFailed: "没能复制到剪贴板，改动还在这里。",
+  },
 }

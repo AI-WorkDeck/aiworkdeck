@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "Ici",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Disponible",
-  "catalogAvailabilityWaiting": "En attente de l'ordinateur"
+  "catalogAvailabilityWaiting": "En attente de l'ordinateur",
+  "unsaved": {
+    "mark": "Non enregistré",
+    "conflictMark": "Non enregistré : modifié ailleurs",
+    "useMine": "Utiliser le mien",
+    "keepTheirs": "Garder l’actuel",
+    "leaveTitle": "Des informations du dossier ne sont pas enregistrées",
+    "leaveBody": "{fields} n’est pas encore enregistré. Vos modifications restent sur cet ordinateur et seront là à la prochaine ouverture de ce projet.",
+    "leaveAnyway": "Quitter quand même",
+    "stay": "Rester",
+    "listSep": ", ",
+    "leaveTitleNotKept": "Des informations du dossier n’ont pas pu être conservées",
+    "leaveBodyNotKept": "{fields} n’est pas encore enregistré et n’a pas pu être conservé sur cet ordinateur (stockage local plein ou indisponible). Copiez-le avant de partir, sinon ces modifications seront perdues.",
+    "copyAndLeave": "Copier et quitter",
+    "copyAndDiscard": "Copier et abandonner",
+    "copyLine": "{field} : {value}",
+    "copyFailed": "Impossible de copier dans le presse-papiers. Vos modifications sont toujours là."
+  }
 }

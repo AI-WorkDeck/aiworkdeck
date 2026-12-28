@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "Aquí",
   "catalogAvailabilityCloud": "Nube",
   "catalogAvailabilityRemote": "Disponible",
-  "catalogAvailabilityWaiting": "Esperando al equipo"
+  "catalogAvailabilityWaiting": "Esperando al equipo",
+  "unsaved": {
+    "mark": "Sin guardar",
+    "conflictMark": "Sin guardar: modificado en otro lugar",
+    "useMine": "Usar el mío",
+    "keepTheirs": "Mantener el actual",
+    "leaveTitle": "Hay datos del asunto sin guardar",
+    "leaveBody": "{fields} aún no se ha guardado. Los cambios se conservan en este equipo y estarán aquí la próxima vez que abra este proyecto.",
+    "leaveAnyway": "Salir de todos modos",
+    "stay": "Quedarse",
+    "listSep": ", ",
+    "leaveTitleNotKept": "No se han podido conservar algunos datos del asunto",
+    "leaveBodyNotKept": "{fields} aún no se ha guardado y no se ha podido conservar en este equipo (el almacenamiento local está lleno o no disponible). Cópielo antes de salir o perderá estos cambios.",
+    "copyAndLeave": "Copiar y salir",
+    "copyAndDiscard": "Copiar y descartar",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "No se ha podido copiar al portapapeles. Los cambios siguen aquí."
+  }
 }

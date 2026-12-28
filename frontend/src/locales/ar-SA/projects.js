@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "هنا",
   "catalogAvailabilityCloud": "السحابة",
   "catalogAvailabilityRemote": "متوفر",
-  "catalogAvailabilityWaiting": "بانتظار الكمبيوتر"
+  "catalogAvailabilityWaiting": "بانتظار الكمبيوتر",
+  "unsaved": {
+    "mark": "غير محفوظ",
+    "conflictMark": "غير محفوظ: تم تغييره في مكان آخر",
+    "useMine": "استخدام نسختي",
+    "keepTheirs": "الإبقاء على الحالي",
+    "leaveTitle": "بعض معلومات القضية غير محفوظة",
+    "leaveBody": "لم يتم حفظ {fields} بعد. تبقى تغييراتك على هذا الكمبيوتر وستجدها عند فتح هذا المشروع مرة أخرى.",
+    "leaveAnyway": "المغادرة على أي حال",
+    "stay": "البقاء هنا",
+    "listSep": "، ",
+    "leaveTitleNotKept": "تعذّر الاحتفاظ ببعض معلومات القضية",
+    "leaveBodyNotKept": "لم يتم حفظ {fields} بعد، وتعذّر الاحتفاظ بها على هذا الكمبيوتر (التخزين المحلي ممتلئ أو غير متاح). انسخها قبل المغادرة وإلا ستُفقد هذه التغييرات.",
+    "copyAndLeave": "النسخ ثم المغادرة",
+    "copyAndDiscard": "النسخ ثم التجاهل",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "تعذّر النسخ إلى الحافظة. لا تزال تغييراتك هنا."
+  }
 }

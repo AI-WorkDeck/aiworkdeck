@@ -208,7 +208,7 @@ function module(user = { id: 7 }) {
     saveProjectProfileField: (pid, key, value, expected) => { const d = defer(); saves.push({ ...d, value, expected, land: () => d.ok({ data: { fieldKey: key, fieldValue: value, source: 'user' } }) }); return d.promise },
     getProjectProfile: () => { const d = defer(); reads.push(d); return d.promise },
   } })
-  Object.assign(globalThis.uni, { getStorageSync: (k) => store[k] ?? '', removeStorageSync: (k) => { delete store[k] } })
+  Object.assign(globalThis.uni, { getStorageSync: (k) => store[k] ?? '', setStorageSync: (k, v) => { store[k] = v }, removeStorageSync: (k) => { delete store[k] } })
   return { app, saves, reads, login: (id) => { store.checkba_user = { id }; app.changeSession() }, ...app.load('components/project-home/profileWrites.js'), store: app.load('utils/projectOverviewStore.js') }
 }
 
@@ -397,16 +397,25 @@ run('刚按完回车、刚切走左栏就退出：等在途的那次；什么都
   idle.me.end()
 })
 
-run('退出时才发现已被别人改过，或正提示着：不盖掉、不悄悄丢，拦下这次退出，字还在；决定之后就能退', async (ctx) => {
+// dev-board#2954 F4：冲突不再拦住退出守卫（拦了他就退不出去）；改由退出确认点名问他，选「仍然离开」字留到下次
+run('退出时才发现已被别人改过，或正提示着：不盖掉、不悄悄丢，字还在；退出确认点名这一栏，留下就不退，仍然离开就退', async (ctx) => {
   for (const shown of [false, true]) {
     const { w, me } = await quitting(ctx, 'workbench', 'client')
     w.db.fields.client = '同事的'
     if (shown) { await me.press('Enter'); await me.pass(1500) }
     const reply = await quit(me)
-    assert.deepEqual([reply.ok, reply.error, w.db.fields.client, me.input().value], [false, 'saveFailedProfile', '同事的', '我写的'], String(shown))
+    assert.deepEqual([reply.ok, w.db.fields.client, me.input().value], [true, '同事的', '我写的'], String(shown))
     assert.equal(me.home.$('.profile-conflict-text').textContent, '同事的')
-    await me.pass(1500); window.HTMLElement.prototype.focus.call(me.input()); await me.press('Escape')
-    assert.equal((await quit(me)).ok, true)
+    const kept = me.writes().peekDraft(3, 'client')
+    assert.deepEqual([kept.value, !!kept.conflict], ['我写的', true], String(shown))
+    const { confirmQuitWithDrafts } = me.writes()
+    for (const confirm of [false, true]) {
+      let asked = null
+      globalThis.uni.showModal = (o) => { asked = o; o.success({ confirm }) }
+      assert.equal(await confirmQuitWithDrafts(), confirm, String(shown) + confirm)
+      assert.match(asked.content, new RegExp(t('projects.profileField.client')))
+    }
+    assert.equal(w.db.fields.client, '同事的', '退出确认不盖掉别人的')
     me.end()
   }
 })

@@ -204,4 +204,22 @@ export default {
   catalogAvailabilityCloud: 'Cloud',
   catalogAvailabilityRemote: 'Available',
   catalogAvailabilityWaiting: "Waiting for computer",
+  // 概览各栏没存上的改动（ProfileHeader.vue / profileWrites.js，dev-board#2954）
+  unsaved: {
+    mark: "Not saved",
+    conflictMark: "Not saved: changed elsewhere",
+    useMine: "Use mine",
+    keepTheirs: "Keep current",
+    leaveTitle: "Some case details are not saved",
+    leaveBody: "Not saved yet: {fields}. Your changes stay on this computer and will be here the next time you open this project.",
+    leaveAnyway: "Leave anyway",
+    stay: "Stay",
+    listSep: ", ",
+    leaveTitleNotKept: "Some case details could not be kept",
+    leaveBodyNotKept: "Not saved yet: {fields}. The changes could not be kept on this computer either (local storage is full or unavailable). Copy them before you leave, or they will be lost.",
+    copyAndLeave: "Copy and leave",
+    copyAndDiscard: "Copy and discard",
+    copyLine: "{field}: {value}",
+    copyFailed: "Could not copy to the clipboard. Your changes are still here.",
+  },
 }

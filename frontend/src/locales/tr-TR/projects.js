@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "Burada",
   "catalogAvailabilityCloud": "Bulut",
   "catalogAvailabilityRemote": "Kullanılabilir",
-  "catalogAvailabilityWaiting": "Bilgisayar bekleniyor"
+  "catalogAvailabilityWaiting": "Bilgisayar bekleniyor",
+  "unsaved": {
+    "mark": "Kaydedilmedi",
+    "conflictMark": "Kaydedilmedi: başka yerde değiştirildi",
+    "useMine": "Benimkini kullan",
+    "keepTheirs": "Mevcut olanı koru",
+    "leaveTitle": "Kaydedilmemiş dosya bilgileri var",
+    "leaveBody": "{fields} henüz kaydedilmedi. Değişiklikleriniz bu bilgisayarda kalır ve bu projeyi bir sonraki açışınızda burada olur.",
+    "leaveAnyway": "Yine de ayrıl",
+    "stay": "Kal",
+    "listSep": ", ",
+    "leaveTitleNotKept": "Bazı dosya bilgileri bu bilgisayarda tutulamadı",
+    "leaveBodyNotKept": "{fields} henüz kaydedilmedi ve bu bilgisayarda da tutulamadı (yerel depolama dolu veya kullanılamıyor). Ayrılmadan önce kopyalayın, aksi halde bu değişiklikler kaybolur.",
+    "copyAndLeave": "Kopyala ve ayrıl",
+    "copyAndDiscard": "Kopyala ve sil",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "Panoya kopyalanamadı. Değişiklikleriniz hâlâ burada."
+  }
 }

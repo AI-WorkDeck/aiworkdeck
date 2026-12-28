@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "Hier",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Verfügbar",
-  "catalogAvailabilityWaiting": "Wartet auf Computer"
+  "catalogAvailabilityWaiting": "Wartet auf Computer",
+  "unsaved": {
+    "mark": "Nicht gespeichert",
+    "conflictMark": "Nicht gespeichert: anderswo geändert",
+    "useMine": "Meine verwenden",
+    "keepTheirs": "Aktuelle behalten",
+    "leaveTitle": "Einige Falldaten sind nicht gespeichert",
+    "leaveBody": "{fields} ist noch nicht gespeichert. Ihre Änderungen bleiben auf diesem Computer und sind beim nächsten Öffnen dieses Projekts wieder da.",
+    "leaveAnyway": "Trotzdem verlassen",
+    "stay": "Bleiben",
+    "listSep": ", ",
+    "leaveTitleNotKept": "Einige Falldaten konnten nicht behalten werden",
+    "leaveBodyNotKept": "{fields} ist noch nicht gespeichert und konnte nicht auf diesem Computer behalten werden (lokaler Speicher voll oder nicht verfügbar). Kopieren Sie die Angaben, bevor Sie gehen, sonst gehen diese Änderungen verloren.",
+    "copyAndLeave": "Kopieren und verlassen",
+    "copyAndDiscard": "Kopieren und verwerfen",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen. Ihre Änderungen sind noch hier."
+  }
 }

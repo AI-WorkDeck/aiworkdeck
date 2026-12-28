@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "यहाँ",
   "catalogAvailabilityCloud": "क्लाउड",
   "catalogAvailabilityRemote": "उपलब्ध",
-  "catalogAvailabilityWaiting": "कंप्यूटर की प्रतीक्षा"
+  "catalogAvailabilityWaiting": "कंप्यूटर की प्रतीक्षा",
+  "unsaved": {
+    "mark": "सहेजा नहीं गया",
+    "conflictMark": "सहेजा नहीं गया: कहीं और बदला गया",
+    "useMine": "मेरा उपयोग करें",
+    "keepTheirs": "मौजूदा रखें",
+    "leaveTitle": "मामले की कुछ जानकारी सहेजी नहीं गई",
+    "leaveBody": "{fields} अभी सहेजा नहीं गया है। आपके बदलाव इस कंप्यूटर पर रहेंगे और अगली बार यह प्रोजेक्ट खोलने पर यहीं मिलेंगे।",
+    "leaveAnyway": "फिर भी छोड़ें",
+    "stay": "यहीं रहें",
+    "listSep": ", ",
+    "leaveTitleNotKept": "मामले की कुछ जानकारी रखी नहीं जा सकी",
+    "leaveBodyNotKept": "{fields} अभी सहेजा नहीं गया है और इस कंप्यूटर पर भी नहीं रखा जा सका (स्थानीय संग्रहण भरा हुआ है या उपलब्ध नहीं है)। जाने से पहले इसे कॉपी कर लें, वरना ये बदलाव खो जाएंगे।",
+    "copyAndLeave": "कॉपी करके छोड़ें",
+    "copyAndDiscard": "कॉपी करके हटाएं",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "क्लिपबोर्ड पर कॉपी नहीं हो सका। आपके बदलाव अभी यहीं हैं।"
+  }
 }

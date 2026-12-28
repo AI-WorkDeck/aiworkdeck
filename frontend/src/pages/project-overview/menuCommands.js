@@ -188,6 +188,8 @@ export const menuCommandsMethods = {
       // 应用菜单的「设置…」（⌘,）：在工作台里开中栏标签，不跳页。
       // 桥那边按 state.page 分流，工作台之外仍走 pages/admin 薄壳页。
       case 'openSettings': this.openSettingsTab(arg ? { nav: arg } : {}); break
+      // 菜单「关闭项目」：与项目切换器「关闭项目」同一条检查，只问一次
+      case 'closeProject': await this.leaveWorkbench('/pages/project-list/project-list'); break
 
       // —— 文件 / 标签
       case 'closeTab':

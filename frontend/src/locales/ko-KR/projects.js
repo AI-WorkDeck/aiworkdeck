@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "여기",
   "catalogAvailabilityCloud": "클라우드",
   "catalogAvailabilityRemote": "사용 가능",
-  "catalogAvailabilityWaiting": "컴퓨터 대기 중"
+  "catalogAvailabilityWaiting": "컴퓨터 대기 중",
+  "unsaved": {
+    "mark": "저장 안 됨",
+    "conflictMark": "저장 안 됨: 다른 곳에서 변경됨",
+    "useMine": "내 내용 사용",
+    "keepTheirs": "현재 내용 유지",
+    "leaveTitle": "저장되지 않은 사건 정보가 있습니다",
+    "leaveBody": "{fields}은(는) 아직 저장되지 않았습니다. 변경 내용은 이 컴퓨터에 남아 있으며 다음에 이 프로젝트를 열 때도 그대로 있습니다.",
+    "leaveAnyway": "그래도 나가기",
+    "stay": "머무르기",
+    "listSep": ", ",
+    "leaveTitleNotKept": "일부 사건 정보를 이 컴퓨터에 남기지 못했습니다",
+    "leaveBodyNotKept": "{fields}은(는) 아직 저장되지 않았고 이 컴퓨터에도 남기지 못했습니다(로컬 저장소가 가득 찼거나 사용할 수 없음). 나가기 전에 복사하세요. 그렇지 않으면 변경 내용이 사라집니다.",
+    "copyAndLeave": "복사 후 나가기",
+    "copyAndDiscard": "복사 후 삭제",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "클립보드에 복사하지 못했습니다. 변경 내용은 아직 여기에 있습니다."
+  }
 }

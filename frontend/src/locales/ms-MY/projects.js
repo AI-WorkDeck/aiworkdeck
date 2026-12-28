@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "Di sini",
   "catalogAvailabilityCloud": "Awan",
   "catalogAvailabilityRemote": "Tersedia",
-  "catalogAvailabilityWaiting": "Menunggu komputer"
+  "catalogAvailabilityWaiting": "Menunggu komputer",
+  "unsaved": {
+    "mark": "Belum disimpan",
+    "conflictMark": "Belum disimpan: diubah di tempat lain",
+    "useMine": "Guna milik saya",
+    "keepTheirs": "Kekalkan yang semasa",
+    "leaveTitle": "Sesetengah maklumat kes belum disimpan",
+    "leaveBody": "{fields} belum disimpan. Perubahan anda kekal pada komputer ini dan akan ada apabila anda membuka projek ini semula.",
+    "leaveAnyway": "Tetap keluar",
+    "stay": "Kekal di sini",
+    "listSep": ", ",
+    "leaveTitleNotKept": "Sesetengah maklumat kes tidak dapat disimpan pada komputer ini",
+    "leaveBodyNotKept": "{fields} belum disimpan dan tidak dapat disimpan pada komputer ini (storan setempat penuh atau tidak tersedia). Salin sebelum keluar, jika tidak perubahan ini akan hilang.",
+    "copyAndLeave": "Salin dan keluar",
+    "copyAndDiscard": "Salin dan buang",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "Gagal menyalin ke papan keratan. Perubahan anda masih ada di sini."
+  }
 }

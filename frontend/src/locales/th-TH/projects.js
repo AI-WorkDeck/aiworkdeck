@@ -183,5 +183,22 @@ export default {
   "catalogAvailabilityLocal": "ที่นี่",
   "catalogAvailabilityCloud": "คลาวด์",
   "catalogAvailabilityRemote": "พร้อมใช้งาน",
-  "catalogAvailabilityWaiting": "รอคอมพิวเตอร์"
+  "catalogAvailabilityWaiting": "รอคอมพิวเตอร์",
+  "unsaved": {
+    "mark": "ยังไม่ได้บันทึก",
+    "conflictMark": "ยังไม่ได้บันทึก: มีการแก้ไขจากที่อื่น",
+    "useMine": "ใช้ของฉัน",
+    "keepTheirs": "คงค่าปัจจุบัน",
+    "leaveTitle": "มีข้อมูลคดีที่ยังไม่ได้บันทึก",
+    "leaveBody": "{fields} ยังไม่ได้บันทึก การเปลี่ยนแปลงยังอยู่ในคอมพิวเตอร์เครื่องนี้ และจะยังอยู่เมื่อเปิดโปรเจกต์นี้ครั้งถัดไป",
+    "leaveAnyway": "ออกต่อไป",
+    "stay": "อยู่ที่นี่",
+    "listSep": ", ",
+    "leaveTitleNotKept": "เก็บข้อมูลคดีบางส่วนไว้ในเครื่องนี้ไม่ได้",
+    "leaveBodyNotKept": "{fields} ยังไม่ได้บันทึก และเก็บไว้ในคอมพิวเตอร์เครื่องนี้ไม่ได้ (พื้นที่จัดเก็บในเครื่องเต็มหรือใช้งานไม่ได้) โปรดคัดลอกไว้ก่อนออก มิฉะนั้นการเปลี่ยนแปลงเหล่านี้จะหายไป",
+    "copyAndLeave": "คัดลอกแล้วออก",
+    "copyAndDiscard": "คัดลอกแล้วทิ้ง",
+    "copyLine": "{field}: {value}",
+    "copyFailed": "คัดลอกไปยังคลิปบอร์ดไม่ได้ การเปลี่ยนแปลงยังอยู่ที่นี่"
+  }
 }
