@@ -392,7 +392,7 @@ class SystemPromptSizeReportTest {
     private static String resource(String path) throws Exception {
         try (var in = SystemPromptSizeReportTest.class.getClassLoader().getResourceAsStream(path)) {
             assertTrue(in != null, "classpath 上缺 " + path);
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return com.checkba.service.LangText.zh(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
     }
 

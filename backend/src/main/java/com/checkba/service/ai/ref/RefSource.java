@@ -30,7 +30,7 @@ public interface RefSource {
 
     /** 只有 open 来源实现；其他来源默认拒绝。 */
     default String edit(RefQuery q, String body, String command, Map<String, Object> args) {
-        throw new RefSourceException("该文件没有打开，不能直接修改。请用户先打开它，并在该文档里打开 AI WorkDeck 窗格。");
+        throw new RefSourceException(com.checkba.service.LangText.zh("该文件没有打开，不能直接修改。请用户先打开它，并在该文档里打开 [[brand]] 窗格。"));
     }
 
     /** 只有 desk 来源实现。 */

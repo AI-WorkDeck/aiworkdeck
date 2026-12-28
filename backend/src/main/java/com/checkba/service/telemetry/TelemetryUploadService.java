@@ -53,8 +53,6 @@ public class TelemetryUploadService {
     private final String ingestBaseUrl;
     private final HttpTransport transport;
     private com.checkba.service.site.SiteProfileService siteProfileService;
-    /** 上报地址所属的站点；测试不给站点服务时为国内站。 */
-    private String startupSite = "cn";
 
     /** 可注入的传输层（测试替身用）；生产走 java.net.http */
     public interface HttpTransport {
@@ -67,7 +65,7 @@ public class TelemetryUploadService {
                                   TelemetryRollupService rollupService,
                                   TelemetrySettings settings,
                                   InstallIdentityService identity,
-                                  @Value("${telemetry.ingest-url:https://www.aiworkdeck.com/api/telemetry}") String ingestBaseUrl) {
+                                  @Value("${telemetry.ingest-url:}") String ingestBaseUrl) {
         this(rollupRepository, eventRepository, rollupService, settings, identity, ingestBaseUrl, (HttpTransport) null);
     }
 
@@ -77,7 +75,7 @@ public class TelemetryUploadService {
                                   TelemetryRollupService rollupService,
                                   TelemetrySettings settings,
                                   InstallIdentityService identity,
-                                  @Value("${telemetry.ingest-url:https://www.aiworkdeck.com/api/telemetry}") String ingestBaseUrl,
+                                  @Value("${telemetry.ingest-url:}") String ingestBaseUrl,
                                   com.checkba.service.site.SiteProfileService sites) {
         this(rollupRepository, eventRepository, rollupService, settings, identity, ingestBaseUrl, null, sites);
     }
@@ -89,15 +87,16 @@ public class TelemetryUploadService {
                            HttpTransport transport, com.checkba.service.site.SiteProfileService sites) {
         this(rollupRepository, eventRepository, rollupService, settings, identity, ingestBaseUrl, transport);
         this.siteProfileService = sites;
-        this.startupSite = sites.statisticsSite();
     }
 
+    /** 当前站点；测试不给站点服务时为国内站。 */
+    private String currentSite() {
+        return siteProfileService == null ? "cn" : siteProfileService.statisticsSite();
+    }
+
+    /** 当前站点的上报地址，切站后随之改变（{@code SiteProfileService#statisticsAddress}）。 */
     private String ingestUrl() {
         return siteProfileService == null ? ingestBaseUrl : siteProfileService.statisticsAddress(ingestBaseUrl);
-    }
-
-    private boolean uploadSiteUnchanged() {
-        return siteProfileService == null || java.util.Objects.equals(startupSite, siteProfileService.statisticsSite());
     }
 
     TelemetryUploadService(TelemetryDailyRollupRepository rollupRepository,
@@ -149,14 +148,19 @@ public class TelemetryUploadService {
     /** 聚合昨日（及漏算日）并上报未传的 rollup；Tier 2 开时批量上报事件。全程静默失败。 */
     public void sync() {
         try {
+            // 站点与地址在一轮开始时一起定下：中途切站，这一轮就停下，不会把一个站点的数据配上另一个站点的地址
+            String site = currentSite();
+            String url = ingestUrl();
+            if (!site.equals(currentSite())) return;
             rollupRepository.deleteByUploadedFalseAndDateBefore(LocalDate.now().minusDays(BACKFILL_DAYS));
-            backfillMissingRollups();
-            if (!settings.rollupEnabled() || !uploadSiteUnchanged()) return;
+            backfillMissingRollups(site);
+            if (!settings.rollupEnabled()) return;
+            if (url == null || url.isBlank()) return; // 品牌没有统计地址 = 不上报
             // 0.91.0：全新安装还没选站时不上报（默认站是国内站，海外用户的第一次统计不能先发到大陆）
-            if (siteProfileService != null && !siteProfileService.mayContact(ingestUrl())) return;
-            uploadPendingRollups();
+            if (siteProfileService != null && !siteProfileService.mayContact(url)) return;
+            uploadPendingRollups(site, url);
             if (settings.eventsEnabled()) {
-                uploadRecentEvents();
+                uploadRecentEvents(site, url);
             }
         } catch (Exception e) {
             log.debug("telemetry 上报轮次失败（静默）: {}", e.toString());
@@ -172,24 +176,24 @@ public class TelemetryUploadService {
      * 是既有行为，不能因为加了补算就丢了这条。更早的日子只在完全没有 rollup 行时才
      * 补——rollupFor 本身是幂等 upsert，但没必要每天重新算 29 天前已经算对的数据。
      */
-    private void backfillMissingRollups() {
+    private void backfillMissingRollups(String site) {
         LocalDate today = LocalDate.now();
-        rollupService.rollupFor(startupSite, today.minusDays(1));
+        rollupService.rollupFor(site, today.minusDays(1));
         for (int i = 2; i <= BACKFILL_DAYS; i++) {
             LocalDate day = today.minusDays(i);
-            if (rollupRepository.findBySiteAndDate(startupSite, day).isEmpty()) {
-                rollupService.rollupFor(startupSite, day);
+            if (rollupRepository.findBySiteAndDate(site, day).isEmpty()) {
+                rollupService.rollupFor(site, day);
             }
         }
     }
 
-    private void uploadPendingRollups() {
+    private void uploadPendingRollups(String site, String url) {
         List<TelemetryDailyRollup> pending =
-                rollupRepository.findBySiteAndUploadedFalseAndDateAfter(startupSite, LocalDate.now().minusDays(BACKFILL_DAYS));
+                rollupRepository.findBySiteAndUploadedFalseAndDateAfter(site, LocalDate.now().minusDays(BACKFILL_DAYS));
         for (TelemetryDailyRollup row : pending) {
             try {
-                if (!uploadSiteUnchanged()) return;
-                int status = transport.post(ingestUrl() + "/rollup", row.getPayload());
+                if (!site.equals(currentSite())) return;
+                int status = transport.post(url + "/rollup", row.getPayload());
                 if (status >= 200 && status < 300) {
                     row.setUploaded(true);
                     row.setUploadedAt(Instant.now());
@@ -202,13 +206,13 @@ public class TelemetryUploadService {
     }
 
     /** Tier 2：上报最近一天的脱敏事件流（本地已过白名单；不重传历史，粗粒度即可） */
-    private void uploadRecentEvents() {
+    private void uploadRecentEvents(String site, String url) {
         try {
             // 游标：只传上次成功之后的新事件，否则每次启动/每天都会把最近 24h 重复入库
             Instant dayAgo = Instant.now().minus(1, ChronoUnit.DAYS);
-            Instant cursor = settings.eventsCursor(startupSite);
+            Instant cursor = settings.eventsCursor(site);
             List<TelemetryEvent> events =
-                    eventRepository.findBySiteAndTsAfterOrderByTsAsc(startupSite, cursor.isAfter(dayAgo) ? cursor : dayAgo);
+                    eventRepository.findBySiteAndTsAfterOrderByTsAsc(site, cursor.isAfter(dayAgo) ? cursor : dayAgo);
             if (events.isEmpty()) return;
             if (events.size() > EVENT_BATCH_LIMIT) {
                 events = events.subList(0, EVENT_BATCH_LIMIT);
@@ -225,10 +229,10 @@ public class TelemetryUploadService {
                 items.add(item);
             }
             Map<String, Object> body = Map.of("installId", identity.installId(), "events", items);
-            if (!uploadSiteUnchanged()) return;
-            int status = transport.post(ingestUrl() + "/events", mapper.writeValueAsString(body));
+            if (!site.equals(currentSite())) return;
+            int status = transport.post(url + "/events", mapper.writeValueAsString(body));
             if (status >= 200 && status < 300) {
-                settings.setEventsCursor(startupSite, events.get(events.size() - 1).getTs());
+                settings.setEventsCursor(site, events.get(events.size() - 1).getTs());
             }
         } catch (Exception e) {
             log.debug("事件流上报失败（静默）: {}", e.toString());

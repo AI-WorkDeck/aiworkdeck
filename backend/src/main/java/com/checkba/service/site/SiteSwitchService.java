@@ -129,7 +129,7 @@ public class SiteSwitchService {
         if (fallback != null) {
             result.put("aiProviderFallback", fallback);
         }
-        // 广场已即时切站；统计在重启前暂停，重启后按新站投递（见 SiteProfileService）。
+        // 各项地址已即时切到新站（SiteProfileService#persistSelection）；这个字段保留给既有客户端。
         result.put("restartRecommended", true);
         return result;
     }

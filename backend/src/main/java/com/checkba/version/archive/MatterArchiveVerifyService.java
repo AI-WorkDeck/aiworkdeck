@@ -23,7 +23,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Independent verifier for tamper-evident AI WorkDeck matter archives ({@code awd-matter-manifest-v1}).
+ * Independent verifier for tamper-evident the product matter archives ({@code awd-matter-manifest-v1}).
  *
  * <p>Checks:
  * <ol>
@@ -313,7 +313,7 @@ public class MatterArchiveVerifyService {
 
         if (manifestBytes == null) {
             issues.add(new VerificationIssue("MANIFEST_MISSING", "manifest.json",
-                    "Archive does not contain manifest.json (legacy or non-AI WorkDeck ZIP)"));
+                    com.checkba.service.LangText.en("Archive does not contain manifest.json (legacy or non-[[brand]] ZIP)")));
             return failedReport(STATUS_UNVERIFIABLE_LEGACY, issues);
         }
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
   "title": "İçerik Çin ana karası dışında işlenebilir. Kabul ediyor musunuz?",
-  "text": "Telefon kayıtlarını düzenleme, sohbet asistanı ve müvekkil asistanı AI WorkDeck bulutunda çalışır. Kullandığınızda ilgili içerik Çin ana karası dışında işlenebilir.",
+  "text": "Telefon kayıtlarını düzenleme, sohbet asistanı ve müvekkil asistanı [[brand]] bulutunda çalışır. Kullandığınızda ilgili içerik Çin ana karası dışında işlenebilir.",
   "agree": "Kabul et",
   "decline": "Şimdi değil",
   "once": "Yalnızca bir kez sorulur. “Ayarlar → Gizlilik ve veriler” bölümünden değiştirebilirsiniz.",

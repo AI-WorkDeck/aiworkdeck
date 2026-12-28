@@ -67,10 +67,9 @@ class SourceCodeNoticeFilterTest {
                 .andExpect(header().string("X-Source-Code", "https://github.com/AI-WorkDeck/aiworkdeck"));
     }
 
-    /** 常量本身也锁一道：下游改成自己的源码地址是允许的，我们自己改错了要能发现。 */
+    /** 常量本身也锁一道。地址由品牌的 source.url 决定，默认品牌的值由上面几条的字面量锁住。 */
     @Test
-    void headerNameAndUrlAreTheDeclaredContract() {
+    void headerNameIsTheDeclaredContract() {
         assertEquals("X-Source-Code", SourceCodeNoticeFilter.HEADER);
-        assertEquals("https://github.com/AI-WorkDeck/aiworkdeck", SourceCodeNoticeFilter.SOURCE_URL);
     }
 }

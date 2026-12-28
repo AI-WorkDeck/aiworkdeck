@@ -52,6 +52,7 @@ WebVerifyTools 1
 [not a project file: settings, skills, fonts, providers, addresses, uploads handed over as they are]
 AccountService 1
 ArchiveSigningKeyService 2
+BrandConfig 2
 CapabilityInstallService 1
 CapabilitySourceFetchService 1
 DesktopDatabaseLockGuard 1
@@ -78,7 +79,7 @@ Pdfbox3TikaPdfParser 1
 PkulawChannel 1
 PlatformAiChannel 1
 PlatformServiceController 1
-PluginBundledInstaller 4
+PluginBundledInstaller 5
 PluginContributionService 1
 PluginCredentialStore 1
 PluginMarketService 6

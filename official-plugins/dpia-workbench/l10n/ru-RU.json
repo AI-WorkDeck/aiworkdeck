@@ -1,7 +1,7 @@
 {
   "plugin.name": "Рабочее место DPIA",
   "plugin.description": "Оценка воздействия на защиту данных: отслеживание источников, подтверждение фактов, последующие вопросы и ответы, оценка и устранение рисков, непрерывная переоценка и версионированные отчеты. Адаптировано из DSH DPIA Workbench Чжу Линфэна; требует Node.js, Python и LibreOffice.",
-  "plugin.author": "AI WorkDeck (Источник: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Источник: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Исполняемый файл Node.js",
   "setting.nodePath.description": "Оставьте пустым, чтобы использовать node из системного PATH; требуется Node.js версии 20 или новее.",
   "setting.pythonPath.label": "Исполняемый файл Python",

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
   "title": "I contenuti possono essere elaborati fuori dalla Cina continentale. Accetti?",
-  "text": "L’organizzazione delle acquisizioni dal telefono, l’assistente di conversazione e l’assistente per i clienti funzionano nel cloud AI WorkDeck. Usandoli, i contenuti possono essere elaborati fuori dalla Cina continentale.",
+  "text": "L’organizzazione delle acquisizioni dal telefono, l’assistente di conversazione e l’assistente per i clienti funzionano nel cloud [[brand]]. Usandoli, i contenuti possono essere elaborati fuori dalla Cina continentale.",
   "agree": "Accetta",
   "decline": "Non ora",
   "once": "Viene chiesto una sola volta. Puoi modificarlo in «Impostazioni → Privacy e dati».",

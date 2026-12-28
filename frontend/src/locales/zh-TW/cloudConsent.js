@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
   "title": "內容可能離開中國內地，是否同意？",
-  "text": "手機採集整理、會話助理和客戶問答助手在 AI WorkDeck 雲端執行。使用時，相關內容可能會傳到中國內地以外處理。",
+  "text": "手機採集整理、會話助理和客戶問答助手在 [[brand]] 雲端執行。使用時，相關內容可能會傳到中國內地以外處理。",
   "agree": "同意",
   "decline": "暫不同意",
   "once": "只問這一次，可在「設定 → 隱私與資料」中更改。",

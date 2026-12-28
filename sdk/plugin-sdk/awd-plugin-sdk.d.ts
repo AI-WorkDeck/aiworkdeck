@@ -14,7 +14,9 @@ declare namespace awd {
   interface McpServer { id: string; name?: string; [key: string]: unknown }
   interface BillingStatus { provider: 'host' | 'developer'; active: boolean; plan?: string; /** Host status: false means cached/offline, not a fresh payment confirmation. */ refreshed?: boolean }
   interface BridgeError extends Error { code: string }
-  interface Context { pluginId?: string; projectId?: number | string | null; language?: string; theme?: 'light' | 'dark'; themeTokens?: Record<string, string>; [key: string]: unknown }
+  interface Context { pluginId?: string; projectId?: number | string | null; language?: string; theme?: 'light' | 'dark'; themeTokens?: Record<string, string>; brand?: Brand; [key: string]: unknown }
+  /** The product the plugin runs in. Older hosts do not send it; brandText() covers that. */
+  interface Brand { id: string; name: string; shortName: string; mark: string; texts: Record<string, string> }
   interface File { path: string; name: string; size: number; [key: string]: unknown }
   interface Rect { left: number; top: number; width: number; height: number }
   interface Drag extends File { dragToken: string; dragType: string; expiresAt: number; hostHandle?: boolean }
@@ -42,6 +44,8 @@ declare namespace awd {
     readonly version: string;
     context: Context | null;
     ready(): Promise<Context>;
+    /** Fills the brand tokens (double square brackets) in one of the plugin's own texts; never leaves a raw token. */
+    brandText(text: string): string;
     call<T = unknown>(method: string, params?: Params, options?: CallOptions): Promise<T>;
     files: {
       list(options?: CallOptions): Promise<File[]>;

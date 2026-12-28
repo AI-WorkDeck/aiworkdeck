@@ -1,7 +1,7 @@
 {
   "plugin.name": "Taller de DPIA",
   "plugin.description": "Evaluación de impacto en protección de datos: trazado de fuentes, confirmación de hechos, preguntas y respuestas, riesgos y remediación, reevaluación continua e informes versionados. Adaptado del DSH DPIA Workbench de Zhu Lingfeng; requiere Node.js, Python y LibreOffice.",
-  "plugin.author": "AI WorkDeck (Origen: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Origen: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Ejecutable de Node.js",
   "setting.nodePath.description": "Déjelo en blanco para usar el node del PATH del sistema; requiere Node.js 20 o superior.",
   "setting.pythonPath.label": "Ejecutable de Python",

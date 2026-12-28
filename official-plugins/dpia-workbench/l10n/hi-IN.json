@@ -1,7 +1,7 @@
 {
   "plugin.name": "DPIA वर्कबेंच",
   "plugin.description": "डेटा प्रोटेक्शन इम्पैक्ट असेसमेंट: स्रोत अनुरेखण, तथ्य पुष्टि, प्रश्नोत्तर फ़ॉलो-अप, जोखिम और सुधार, निरंतर पुनर्मूल्यांकन और संस्करणित रिपोर्ट। Zhu Lingfeng के DSH DPIA Workbench से अनुकूलित; Node.js, Python और LibreOffice आवश्यक हैं।",
-  "plugin.author": "AI WorkDeck (अपस्ट्रीम: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (अपस्ट्रीम: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Node.js एक्ज़ीक्यूटेबल",
   "setting.nodePath.description": "सिस्टम PATH से node उपयोग करने के लिए खाली छोड़ें; Node.js 20 या नया आवश्यक है।",
   "setting.pythonPath.label": "Python एक्ज़ीक्यूटेबल",

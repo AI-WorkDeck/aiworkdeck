@@ -7012,7 +7012,7 @@ export default {
 }
 
 .user-bubble {
-  background: var(--awd-accent-soft); /* AI WorkDeck品牌色 Lightest */
+  background: var(--awd-accent-soft); /* 品牌色 Lightest */
   padding: 8px 12px;
   border-radius: var(--awd-radius-md) var(--awd-radius-md) 0 var(--awd-radius-md);
   max-width: 80%;
@@ -7639,7 +7639,7 @@ export default {
 }
 
 /* =============================================
-   AI WorkDeck Style - Input Image Preview
+   Input Image Preview
    ============================================= */
 .input-images-preview {
   display: flex;
@@ -7806,7 +7806,7 @@ export default {
 }
 
  /* =============================================
-    AI WorkDeck Style - Inline Context Tags (Input Box)
+    Inline Context Tags (Input Box)
     Transparent background + border style
     ============================================= */
  :deep(.context-tag-inline) {
@@ -7905,7 +7905,7 @@ export default {
  }
 
  /* =============================================
-    AI WorkDeck Style - Inline Context Tags (User Bubble)
+    Inline Context Tags (User Bubble)
     Lighter/transparent background for visibility
     ============================================= */
 .user-bubble .context-tag-inline {
@@ -8432,7 +8432,7 @@ export default {
 
 
 /* =============================================
-   AI WorkDeck Style - Upload Dialog Styles
+   Upload Dialog Styles
    ============================================= */
 .awd-dialog-mask {
   position: fixed;

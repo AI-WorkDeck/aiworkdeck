@@ -23,7 +23,7 @@ import java.util.Objects;
 /**
  * Per-account / per-workspace CourtListener connector settings and encrypted BYOK token store.
  *
- * <p>Opt-in by default ({@code enabled = false}): when disabled or unconfigured, AI WorkDeck
+ * <p>Opt-in by default ({@code enabled = false}): when disabled or unconfigured, the product
  * exposes zero CourtListener tools and makes zero outbound network calls to CourtListener.
  */
 @Service

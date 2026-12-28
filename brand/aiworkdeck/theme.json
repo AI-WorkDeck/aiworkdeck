@@ -1,0 +1,45 @@
+{
+  "fonts": {
+    "sans": "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
+    "serif": "'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
+    "mono": "'JetBrains Mono', 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Courier New', monospace",
+    "web": {
+      "sans": "var(--font-interface), -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif",
+      "display": "var(--font-interface), -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif",
+      "mono": "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
+    },
+    "mobile": {
+      "sans": "system-ui, -apple-system, \"PingFang SC\", \"HarmonyOS Sans SC\", \"Source Han Sans SC\", \"Helvetica Neue\", sans-serif",
+      "mono": "\"SF Mono\", ui-monospace, Menlo, Consolas, monospace"
+    },
+    "files": []
+  },
+  "radius": {
+    "sm": 4,
+    "md": 6,
+    "dialog": 8,
+    "lg": 10,
+    "mobile": {
+      "sm": 10,
+      "md": 14,
+      "lg": 20,
+      "field": 22,
+      "pill": 999
+    }
+  },
+  "shadows": {
+    "island": {
+      "light": "0 2px 10px rgba(42, 38, 30, 0.05), 0 0 0 1px rgba(46, 42, 34, 0.09)",
+      "dark": "0 4px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07)"
+    },
+    "card": {
+      "light": "0 1px 3px rgba(42, 38, 30, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8)",
+      "dark": "0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05)"
+    },
+    "btn": {
+      "light": "0 1px 2px rgba(42, 38, 30, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85)",
+      "dark": "0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08)"
+    }
+  },
+  "gradients": {}
+}

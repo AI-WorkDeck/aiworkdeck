@@ -12,6 +12,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 - 别处写「见 sidebar-shell.md 某一节」而这里没有时，用小节名、组件名或卡号搜：`grep -rn "关键词" .claude/agents/ref/sidebar-shell/`。标「（节选）」的是同一节拆开的一部分；正文里的「见下面某节」同样按名字搜。
 - **新功能的说明写进对应的参考文件**，不写进本文件；新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制；「页面路由」一节由 `check-navigation-contract.mjs` 读取，不要搬走或改标题。
+- `brand.md`：前端的产品名、logo、配色、卖什么都来自品牌目录 `brand/`。改文案、图标、配色、购买入口前先读。红线：前端源码不写产品名、我们的域名或品牌色（写 `[[brand]]` 等令牌）；面板不带产品名，改了面板用到的文案要 `npm run build:plugins`；改完看默认、`acme`、`onesite` 三个品牌。
 
 **外壳骨架**
 

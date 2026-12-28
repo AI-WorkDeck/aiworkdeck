@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import java.util.Set;
 
 /**
- * 国内邮箱通道：阿里云邮件推送（DirectMail），发信域名 {@code dm.aiworkdeck.com}。
+ * 国内邮箱通道：阿里云邮件推送（DirectMail），发信域名以 dm. 开头。
  *
  * <p>只认下面这份主流国内邮箱域名清单。国内用户用企业自建域名（腾讯企业邮 / 阿里企业邮
  * 托管的公司域名）时不会命中，会落到 {@link GlobalMailGateway}——那是有意的取舍：
@@ -40,7 +40,7 @@ public class DomesticMailGateway extends SmtpMailGateway {
             @Value("${mail.domestic.username:}") String username,
             @Value("${mail.domestic.password:}") String password,
             @Value("${mail.domestic.from:}") String from,
-            @Value("${mail.from-name:AI WorkDeck}") String fromName) {
+            @Value("${mail.from-name}") String fromName) {
         super(enabled, host, port, username, password, from, fromName);
     }
 

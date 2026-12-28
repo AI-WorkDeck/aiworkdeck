@@ -10,7 +10,7 @@
     <packaging>jar</packaging>
 
     <name>hello-plugin</name>
-    <description>AI Workdeck 插件规范 v1 示例插件（见 docs/PLUGIN_SPEC.md）</description>
+    <description>插件规范 v1 示例插件（见 docs/PLUGIN_SPEC.md）</description>
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>

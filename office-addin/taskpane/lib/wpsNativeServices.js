@@ -1,6 +1,14 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { TEMP_FILE_PREFIX } from './brand.js'
 import { t } from './i18n.js'
+
+/** 本插件在 WPS 临时目录里建的文件：<前缀><uuid>.docx */
+export function isWpsTemporaryPath(fullName) {
+  const name = String(fullName || '').split(/[\\/]/).pop().toLowerCase()
+  const prefix = TEMP_FILE_PREFIX.toLowerCase()
+  return name.startsWith(prefix) && /^[0-9a-f-]+\.(docx|xlsx|pptx)$/.test(name.slice(prefix.length))
+}
 
 // FileSystem/Env belong to the add-in JS root, not WpsApplication's document model.
 // Official: /jsapi/addin-api/Application/obj (Application and wps are aliases).
@@ -34,7 +42,7 @@ export function createWpsTemporaryPath(services, extension) {
   const folder = environment.GetTempPath()
   if (!folder) fail()
   const name = secureWpsFileId()
-  const path = String(folder).replace(/[\\/]?$/, '/') + 'aiworkdeck-' + name + '.' + extension
+  const path = String(folder).replace(/[\\/]?$/, '/') + TEMP_FILE_PREFIX + name + '.' + extension
   if (fs.Exists(path) !== false) fail()
   return path
 }
