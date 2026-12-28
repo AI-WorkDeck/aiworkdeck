@@ -1,0 +1,49 @@
+SPDX-License-Identifier: MPL-2.0
+Derived from LibreOffice; upstream source license headers remain unchanged.
+
+Subject: Preserve selected new autolayout placeholders within a grouped master
+
+Applies after 0001-0004 and 0007; excludes 0005 and rejected Word patches.
+
+--- a/sd/source/filter/eppt/pptx-epptooxml.cxx
++++ b/sd/source/filter/eppt/pptx-epptooxml.cxx
+@@ -2113,7 +2113,38 @@
+     if (aXBackgroundPropSet)
+         ImplWriteBackground(pFS, aXBackgroundPropSet);
+ 
+-    WriteShapeTree(pFS, MASTER, true, /*bSlideMasterPart=*/false, nMasterNum);
++    if (nOffset == maMastersLayouts[nMasterNum].second)
++        WriteShapeTree(pFS, MASTER, true, /*bSlideMasterPart=*/false, nMasterNum);
++    else
++    {
++        // A newly selected autolayout needs its own placeholders, not the old layout's tree.
++        // Keep its drawn layout content, but leave the shared leading shapes on the master.
++        const auto xOldShapes = mXShapes;
++        const auto xOldPageProps = mXPagePropSet;
++        Reference<drawing::XDrawPagesSupplier> xDPS(getModel(), UNO_QUERY_THROW);
++        Reference<drawing::XDrawPages> xPages = xDPS->getDrawPages();
++        Reference<drawing::XDrawPage> xSlide = xPages->insertNewByIndex(xPages->getCount());
++        Reference<drawing::XMasterPageTarget>(xSlide, UNO_QUERY_THROW)->setMasterPage(mXDrawPage);
++        mXPagePropSet.set(xSlide, UNO_QUERY_THROW);
++        mXPagePropSet->setPropertyValue(u"Layout"_ustr, Any(short(aLayoutInfo[nOffset].nType)));
++        SdPage* pSource = static_cast<SdPage*>(maMastersLayouts[nMasterNum].first);
++        SdPage* pTarget = SdPage::getImplementation(xSlide);
++        for (size_t i = GetMasterOwnShapeCount(nMasterNum); i < pSource->GetObjCount(); ++i)
++        {
++            SdrObject* pObject = pSource->GetObj(i);
++            if (!pSource->IsPresObj(pObject))
++                pTarget->InsertObject(pObject->CloneSdrObject(pTarget->getSdrModelFromSdrPage()).get());
++        }
++        mXShapes.set(xSlide, UNO_QUERY_THROW);
++        // The changed layout may precede its imported sibling in the export order.
++        for (const auto ePlaceholder : { Footer, SlideNumber, DateAndTime })
++            if (const auto xPlaceholder = GetReferencedPlaceholderXShape(ePlaceholder, LAYOUT))
++                GetOrCreatePlaceholderIndex(xPlaceholder);
++        WriteShapeTree(pFS, LAYOUT, true);
++        mXShapes = xOldShapes;
++        mXPagePropSet = xOldPageProps;
++        xPages->remove(xSlide);
++    }
+ 
+     pFS->endElementNS(XML_p, XML_cSld);
+ 
