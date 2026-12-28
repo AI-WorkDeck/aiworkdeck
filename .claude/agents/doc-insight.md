@@ -128,7 +128,9 @@ startParse（同步）：写权限 → 文件校验 → 单飞闸 → 落 RUNNIN
   ↓ executor（专用 2 线程池，整段包在 PlatformAiUserScope.run(userId, …) 里）
 ① 读取文档   DocumentTextService.extractText，超 insight.max-chars 截断并在 phase 里写明
 ② 确定性预抽取  案号正则 + 书名号法规正则 + 书名号文档正则（正则那条腿保证下限，永不漏不编）
-③ 逐块 LLM 抽取  chunk-chars=10000 / overlap=500，每块一次 getAuxChatModel().generate
+③ 逐块 LLM 抽取  chunk-chars=10000 / overlap=500，每块一次 getSmallHelperModel().generate
+                （#2910：百炼目录有 qwen3.8-flash 且没自选辅助模型时用它，否则同 getAuxChatModel；深入审校仍用 getAuxChatModel）
+                引文里带原始制表符也能读，不因此丢整块
                 单块失败只跳过这一块；每块记一笔 token_usage
 ④ 合并去重   按 (kind, normKey)，出处累加（上限 max-mentions），展示名取最长的
 ④' 文档匹配   resolveDocFiles：DOC 候选对项目文件树，命中的 normKey 改写成 `file:<id>` 后**再合并一次**

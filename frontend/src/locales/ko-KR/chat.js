@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "한 번만 묻습니다. “설정 → 개인정보 및 데이터”에서 철회할 수 있습니다.",
   "modelConsentSwitched": "{name}(으)로 변경했습니다. 콘텐츠가 중국 본토에 남습니다.",
   "autoModelRoutedLabel": "자동 · {name}",
+  "answeredByModel": "답변 모델: {name}",
   "crossProjectAttached": "크로스 프로젝트 파일 첨부됨: {name}",
   "harnessAdaptationBadgeInvariant": "Harness 자가 복구 · 불변 조건",
   "harnessAdaptationBadgeDomain": "Harness 자가 복구 · 도메인",

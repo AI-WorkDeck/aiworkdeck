@@ -86,6 +86,13 @@ public class ProjectAiMessage {
     private String amountNote;
 
     /**
+     * 本轮中途换到备用模型时，真正写出这条回答的模型的显示名；没换过为 null。
+     * 只给人看：与 amountNote 同一条规矩，不属于正文，上下文组装不读。
+     */
+    @Column(name = "answered_model")
+    private String answeredModel;
+
+    /**
      * 关联的会话分组 ID（预留，便于以后做多会话）
      */
     @Column(length = 64)
@@ -195,6 +202,9 @@ public class ProjectAiMessage {
     public void setReasoning(String reasoning) { this.reasoning = reasoning; }
     public String getAmountNote() { return amountNote; }
     public void setAmountNote(String amountNote) { this.amountNote = amountNote; }
+
+    public String getAnsweredModel() { return answeredModel; }
+    public void setAnsweredModel(String answeredModel) { this.answeredModel = answeredModel; }
     public String getConversationScope() { return conversationScope; }
     public void setConversationScope(String conversationScope) { this.conversationScope = conversationScope; }
     public String getConversationId() { return conversationId; }

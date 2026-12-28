@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Wird nur einmal gefragt. Widerruf unter „Einstellungen → Datenschutz & Daten“.",
   "modelConsentSwitched": "Gewechselt zu {name}. Inhalte bleiben in Festlandchina.",
   "autoModelRoutedLabel": "Automatisch · {name}",
+  "answeredByModel": "Beantwortet von {name}",
   "crossProjectAttached": "Projektübergreifende Datei angehängt: {name}",
   "harnessAdaptationBadgeInvariant": "Harness-Selbstheilung · Invariant",
   "harnessAdaptationBadgeDomain": "Harness-Selbstheilung · Domäne",

@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Спрашиваем один раз. Отозвать можно в разделе «Настройки → Конфиденциальность и данные».",
   "modelConsentSwitched": "Выбрана модель {name}. Данные остаются в материковом Китае.",
   "autoModelRoutedLabel": "Авто · {name}",
+  "answeredByModel": "Ответила модель {name}",
   "crossProjectAttached": "Прикреплён межпроектный файл: {name}",
   "harnessAdaptationBadgeInvariant": "Самовосстановление Harness · Инвариант",
   "harnessAdaptationBadgeDomain": "Самовосстановление Harness · Домен",

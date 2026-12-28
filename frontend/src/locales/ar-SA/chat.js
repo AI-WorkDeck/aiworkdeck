@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "يُطرح السؤال مرة واحدة فقط. يمكنك سحب الموافقة من «الإعدادات ← الخصوصية والبيانات».",
   "modelConsentSwitched": "تم التبديل إلى {name}. يبقى المحتوى في البر الرئيسي للصين.",
   "autoModelRoutedLabel": "تلقائي · {name}",
+  "answeredByModel": "الإجابة من {name}",
   "crossProjectAttached": "تم إرفاق ملف عابر للمشاريع: {name}",
   "harnessAdaptationBadgeInvariant": "الإصلاح الذاتي لـ Harness · الثابت",
   "harnessAdaptationBadgeDomain": "الإصلاح الذاتي لـ Harness · المجال",

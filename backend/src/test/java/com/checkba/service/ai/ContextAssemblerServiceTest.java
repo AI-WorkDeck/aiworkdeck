@@ -1328,18 +1328,19 @@ class ContextAssemblerServiceTest {
 
     // ==== 应用语言切换（EN 版 PR5）====
     // en-US 时选英文 system prompt / enforcement / 模式约束 / 活跃文档指引与末位提醒；
-    // zh-CN（本测试类其余全部用例）行为与引入前逐字节一致。
+    // zh-CN 与 en-US 使用同一规则：先跟随用户本句，无法判断时才回退界面语言。
 
     @Test
-    @DisplayName("英文模式：system prompt 为英文，Language 行默认英文，不含中文约束字样")
+    @DisplayName("英文模式：system prompt 为英文，Language 行优先提问语言且不含中文约束字样")
     void englishModeAssemblesEnglishSystemPrompt() {
         when(appLanguageService.isEnglish()).thenReturn(true);
         when(legalTools.read_document("123")).thenReturn("Article 1 Scope of Cooperation...");
 
         String systemText = assembleSystemText(activeDoc());
 
-        assertTrue(systemText.contains("Reply in ENGLISH by default"), "enforcement 段的 Language 行应默认英文");
-        assertFalse(systemText.contains("Reply in SIMPLIFIED CHINESE by default"), "不应再出现中文版 Language 行");
+        assertTrue(systemText.contains("Follow the language of the user's current message by default"), "先跟随提问语言");
+        assertTrue(systemText.contains("Use ENGLISH only when"), "无法判断提问语言时才回退英文");
+        assertFalse(systemText.contains("Use SIMPLIFIED CHINESE only when"), "不应再出现中文版 Language 行");
         assertFalse(systemText.contains("Simplified Chinese"), "基底 prompt 不应再要求简体中文输出");
         assertFalse(systemText.contains("简体中文"), "英文模式下不应出现「简体中文」类字样");
         assertTrue(systemText.contains("jurisdiction-neutral"), "应加载英文版基底 system_prompt.en.md");
@@ -1369,14 +1370,15 @@ class ContextAssemblerServiceTest {
     }
 
     @Test
-    @DisplayName("中文模式（默认）：enforcement 的 Language 行默认简体中文")
+    @DisplayName("中文模式（默认）：enforcement 优先提问语言，无法判断时回退简体中文")
     void chineseModeKeepsChineseLanguageRule() {
         when(legalTools.read_document("123")).thenReturn("第一条 合作范围……");
 
         String systemText = assembleSystemText(activeDoc());
 
-        assertTrue(systemText.contains("Reply in SIMPLIFIED CHINESE by default"), "中文模式 Language 行不变");
-        assertFalse(systemText.contains("Reply in ENGLISH by default"), "中文模式不应出现英文 Language 行");
+        assertTrue(systemText.contains("Follow the language of the user's current message by default"), "先跟随提问语言");
+        assertTrue(systemText.contains("Use SIMPLIFIED CHINESE only when"), "无法判断提问语言时才回退简体中文");
+        assertFalse(systemText.contains("Use ENGLISH only when"), "中文模式不应出现英文 Language 行");
     }
 
     // ==== 历史回放容错：一条空白 content 的历史消息不许掀翻整轮 assemble ====

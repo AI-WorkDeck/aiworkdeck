@@ -156,6 +156,7 @@ export default {
   "done": "Concluído",
   "doneWithDuration": "Concluído em {seconds} s",
   "answered": "Respondido",
+  "answeredByModel": "Respondido por {name}",
   "askUserOther": "Outros",
   "askUserOtherPlaceholder": "Descreva o que você quer, pressione Enter para enviar",
   "askUserSubmit": "Enviar resposta",
