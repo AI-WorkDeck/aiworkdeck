@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Đã xóa khỏi Thư viện vụ án nhóm",
   "removeFromLibraryFailed": "Không thể xóa khỏi Thư viện vụ án nhóm. Vui lòng thử lại.",
   "clientAccessRevoked": "Đã thu hồi quyền truy cập; họ không thể mở hồ sơ vụ việc này nữa",
+  "sharedCodeRevokedNotice": "Đã thu hồi quyền truy cập và mã dùng chung không còn hiệu lực; hãy tạo mã mới để mời thêm người",
   "removeColleagueConfirm": "Xóa {name} khỏi hồ sơ vụ việc này? Bản sao trên máy tính của họ vẫn còn, nhưng họ không thể kéo hoặc nộp nữa.",
   "largeFilesNeedBackupTitle": "Bật sao lưu tệp lên đám mây để nộp",
   "largeFilesNeedBackupShareTitle": "Bật sao lưu tệp lên đám mây để thêm vào Thư viện vụ việc của nhóm",

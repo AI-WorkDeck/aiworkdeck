@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Takım Dava Kütüphanesinden kaldırıldı",
   "removeFromLibraryFailed": "Takım Dava Kütüphanesinden kaldırılamadı. Lütfen tekrar deneyin.",
   "clientAccessRevoked": "Erişim iptal edildi; artık bu dava dosyasını açamaz",
+  "sharedCodeRevokedNotice": "Erişim iptal edildi ve ortak kod artık çalışmıyor; daha fazla kişi davet etmek için yeni bir kod oluşturun",
   "removeColleagueConfirm": "{name} bu dava dosyasından kaldırılsın mı? Bilgisayarındaki kopya kalır, ancak artık çekme veya gönderme yapamaz.",
   "largeFilesNeedBackupTitle": "Göndermek için bulut dosya yedeklemeyi açın",
   "largeFilesNeedBackupShareTitle": "Takım Dosya Kitaplığına eklemek için bulut dosya yedeklemeyi açın",

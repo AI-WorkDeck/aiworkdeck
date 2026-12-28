@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Retiré de la bibliothèque de dossiers d'équipe",
   "removeFromLibraryFailed": "Impossible de le retirer de la bibliothèque de dossiers d'équipe. Veuillez réessayer.",
   "clientAccessRevoked": "Accès révoqué ; cette personne ne peut plus ouvrir ce dossier",
+  "sharedCodeRevokedNotice": "Accès révoqué et le code partagé ne fonctionne plus ; générez un nouveau code pour inviter d'autres personnes",
   "removeColleagueConfirm": "Retirer {name} de ce dossier ? Sa copie sur son ordinateur est conservée, mais elle ne pourra plus récupérer ni envoyer de versions.",
   "largeFilesNeedBackupTitle": "Activez la sauvegarde cloud des fichiers pour envoyer",
   "largeFilesNeedBackupShareTitle": "Activez la sauvegarde cloud des fichiers pour l'ajouter à la Bibliothèque de dossiers d'équipe",

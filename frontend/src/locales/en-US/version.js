@@ -278,6 +278,7 @@ export default {
   removedFromLibrary: 'Removed from the Team Case Library',
   removeFromLibraryFailed: 'Couldn\'t remove it from the Team Case Library. Please try again.',
   clientAccessRevoked: 'Access revoked; they can no longer open this case file',
+  sharedCodeRevokedNotice: 'Access revoked and the shared code no longer works; generate a new code to invite more people',
   removeColleagueConfirm: 'Remove {name} from this case file? Their copy on their computer stays, but they can no longer pull or submit.',
   largeFilesNeedBackupTitle: 'Turn on cloud file backup to submit',
   largeFilesNeedBackupShareTitle: 'Turn on cloud file backup to add this to the Team Case Library',

@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Dihapus dari Pustaka Kasus Tim",
   "removeFromLibraryFailed": "Gagal menghapus dari Pustaka Kasus Tim. Silakan coba lagi.",
   "clientAccessRevoked": "Akses dicabut; mereka tidak dapat lagi membuka berkas perkara ini",
+  "sharedCodeRevokedNotice": "Akses dicabut dan kode bersama tidak berlaku lagi; buat kode baru untuk mengundang lebih banyak orang",
   "removeColleagueConfirm": "Keluarkan {name} dari berkas perkara ini? Salinan di komputer mereka tetap ada, tetapi mereka tidak dapat lagi menarik atau mengirim.",
   "largeFilesNeedBackupTitle": "Aktifkan pencadangan file cloud untuk mengirim",
   "largeFilesNeedBackupShareTitle": "Aktifkan pencadangan file cloud untuk menambahkan ke Perpustakaan Kasus Tim",

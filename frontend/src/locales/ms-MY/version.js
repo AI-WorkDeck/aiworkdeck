@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Dialih keluar daripada Pustaka Kes Pasukan",
   "removeFromLibraryFailed": "Tidak dapat mengalih keluar daripada Pustaka Kes Pasukan. Sila cuba lagi.",
   "clientAccessRevoked": "Akses dibatalkan; mereka tidak lagi boleh membuka fail kes ini",
+  "sharedCodeRevokedNotice": "Akses dibatalkan dan kod kongsi tidak lagi berfungsi; jana kod baharu untuk menjemput lebih ramai orang",
   "removeColleagueConfirm": "Keluarkan {name} daripada fail kes ini? Salinan pada komputer mereka kekal, tetapi mereka tidak lagi boleh menarik atau menghantar.",
   "largeFilesNeedBackupTitle": "Hidupkan sandaran fail awan untuk menghantar",
   "largeFilesNeedBackupShareTitle": "Hidupkan sandaran fail awan untuk menambahkannya ke Perpustakaan Kes Pasukan",

@@ -279,6 +279,7 @@ export default {
   removedFromLibrary: '已从团队案件库移除',
   removeFromLibraryFailed: '没能从团队案件库移除，请重试',
   clientAccessRevoked: '已撤销，对方不能再进入这份案卷',
+  sharedCodeRevokedNotice: '已撤销，这个通用码也已作废，要邀请更多人请生成新码',
   removeColleagueConfirm: '把 {name} 移出这份案卷？对方这台电脑上的副本保留，但不能再取回或交稿。',
   largeFilesNeedBackupTitle: '交稿前要先开启文件云端备份',
   largeFilesNeedBackupShareTitle: '放进团队案件库前要先开启文件云端备份',

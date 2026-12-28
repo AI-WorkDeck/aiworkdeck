@@ -535,8 +535,10 @@ export default {
         success: async (r) => {
           if (!r.confirm) return
           try {
-            await removeCloudMember(this.projectId, m.userId)
-            uni.showToast({ title: this.$t('version.clientAccessRevoked'), icon: 'none' })
+            const res = await removeCloudMember(this.projectId, m.userId)
+            // dev-board#2967: a shared code is revoked along with the person removed; tell the lawyer in one sentence.
+            const sharedCodeRevoked = !!(res && res.data && res.data.sharedCodeRevoked)
+            uni.showToast({ title: this.$t(sharedCodeRevoked ? 'version.sharedCodeRevokedNotice' : 'version.clientAccessRevoked'), icon: 'none' })
             this.loadMembers()
             this.$emit('members-changed') // C45: the page's 「这份案卷的客户（N）」 rail count
           } catch (e) {

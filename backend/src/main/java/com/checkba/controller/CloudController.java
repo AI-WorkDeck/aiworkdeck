@@ -383,8 +383,9 @@ public class CloudController {
             @PathVariable Long remoteUserId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireWriteMember(projectId, sessionId);
-        cloudSyncService.proxyRemoveMember(projectId, remoteUserId);
-        return ok(Map.of());
+        boolean sharedCodeRevoked = cloudSyncService.proxyRemoveMember(projectId, remoteUserId);
+        // dev-board#2967: removing someone who came in on a shared code also revokes that code; the dialog says so.
+        return ok(sharedCodeRevoked ? Map.of("sharedCodeRevoked", true) : Map.of());
     }
 
     /**

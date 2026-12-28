@@ -136,8 +136,15 @@ public class ImService {
             portalCode = clientInvitations == null ? null : clientInvitations.activeInvitationFor(caller).orElse(null);
             if (portalCode == null) {
                 Long invited = clientInvitations == null ? null : clientInvitations.invitedProjectOf(caller).orElse(null);
-                boolean revoked = projectPermissions != null && projectPermissions.clientInvitationRevoked(invited, userId);
-                throw portalDenied(userId, invited, revoked ? DENIED_ACCESS_REVOKED : DENIED_CODE_INACTIVE);
+                // Only a person whose own access was taken back hears that; someone still in the project whose shared
+                // code is closed to new sign-ins keeps the shared-code answer (dev-board#2967).
+                var reason = clientInvitations == null ? com.checkba.service.ClientInvitationService.InactiveCodeReason.CODE_INACTIVE
+                        : clientInvitations.inactiveCodeReason(caller);
+                throw portalDenied(userId, invited, switch (reason) {
+                    case ACCESS_REVOKED -> DENIED_ACCESS_REVOKED;
+                    case SHARED_CODE -> DENIED_GENERIC_CODE;
+                    case CODE_INACTIVE -> DENIED_CODE_INACTIVE;
+                });
             }
             portalProjectId = portalCode.getProjectId();
             // A generic code is one identity shared by everyone holding it (and a typed name picks anyone's login):
@@ -180,9 +187,11 @@ public class ImService {
         if ("projectGroup".equals(action)) return projectGroup(userId, p, portalCode);
         if ("join".equals(action)) return join(userId, p);
         String conversationId = required(p, "conversationId", 36);
+        Long lockedProject = unlocked ? null : lockAheadOfConversation(action, conversationId, userId);
         // "read" only advances the caller's own cursor, atomically in SQL, so it does not queue behind the group either.
         ImConversation conversation = unlocked || "read".equals(action)
                 ? conversations.findById(conversationId).orElseThrow(ImService::unknownConversation) : lock(conversationId);
+        if (lockedProject != null && !lockedProject.equals(conversation.getProjectId())) throw unknownConversation();
         if (portalProjectId != null && !portalProjectId.equals(conversation.getProjectId()))
             throw portalDenied(userId, portalProjectId, DENIED_OUT_OF_SCOPE);
         ImMember member = requireMember(conversation.getId(), userId);
@@ -210,6 +219,26 @@ public class ImService {
         // Still a member now means nothing read was sent after a removal; otherwise the result is discarded.
         if (unlocked) requireMember(conversation.getId(), userId);
         return result;
+    }
+
+    /**
+     * Rows that come before the conversation in the lock order billing owner -> project -> conversation -> access code
+     * (dev-board#2967), taken before the conversation: removing a client from a project group goes on to revoke their
+     * access code under the project's membership lock, and an assistant reply holds its requester's account row, which
+     * may be the billing owner's. Everything is checked again once all locks are held.
+     *
+     * @return the project whose membership lock was taken, or null
+     */
+    private Long lockAheadOfConversation(String action, String conversationId, Long userId) {
+        if ("agentReply".equals(action)) {
+            users.lockStorageOwner(userId);
+            return null;
+        }
+        if (!"removeMember".equals(action) || projectPermissions == null) return null;
+        if (members.findByConversationIdAndUserId(conversationId, userId).isEmpty()) return null; // refused below
+        Long projectId = conversations.findById(conversationId).map(ImConversation::getProjectId).orElse(null);
+        if (projectId != null) projectPermissions.lockCloudMembership(projectId);
+        return projectId;
     }
 
     private Object create(Long userId, Map<String,Object> p) {
