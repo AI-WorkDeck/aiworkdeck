@@ -485,7 +485,12 @@ export default {
       this.allProjects = this.allProjects.filter(p => p.id !== id)
       this.recentProjects = buildRecentProjects(this.allProjects, getRecentProjectIds())
     },
-    onCatalogImported(result) { if (result?.projectId) this.openProject({ id: result.projectId }) },
+    onCatalogImported(result) {
+      if (!result?.projectId) return
+      // 取回到当前项目时文件行已由后端建好，本机目录监听不会再报变化（dev-board#2955）：让宿主立刻重拉
+      if (this.isCurrent({ id: result.projectId })) { this.$emit('activate-current-project', { refreshFiles: true }); return }
+      this.openProject({ id: result.projectId })
+    },
     onCloudAccepted(localProjectId) {
       if (localProjectId) this.openProject({ id: localProjectId })
       else this.loadRecent()
