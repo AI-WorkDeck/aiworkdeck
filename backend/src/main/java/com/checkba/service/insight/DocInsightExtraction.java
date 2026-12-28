@@ -6,7 +6,6 @@ package com.checkba.service.insight;
 import com.checkba.model.entity.DocInsightEntity;
 import com.checkba.service.evidence.EvidenceChecks;
 import com.checkba.service.insight.DocInsightChecks.Claim;
-import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -164,10 +163,30 @@ final class DocInsightExtraction {
         if (from < 0 || to <= from) return null;
         try {
             // A quote from a table may carry the raw tab of the document; strict JSON would drop the whole chunk.
-            return om.reader().with(JsonParser.Feature.ALLOW_UNQUOTED_CONTROL_CHARS).readTree(s.substring(from, to + 1));
+            return om.readTree(escapeTabsInStrings(s.substring(from, to + 1)));
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Only tabs: any other raw control character inside a string still makes the chunk invalid. */
+    private static String escapeTabsInStrings(String json) {
+        if (json.indexOf('\t') < 0) return json;
+        StringBuilder out = new StringBuilder(json.length() + 16);
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (inString && !escaped && c == '\t') {
+                out.append("\\t");
+                continue;
+            }
+            out.append(c);
+            if (escaped) escaped = false;
+            else if (inString && c == '\\') escaped = true;
+            else if (c == '"') inString = !inString;
+        }
+        return out.toString();
     }
 
     private static List<JsonNode> array(JsonNode root, String field) {

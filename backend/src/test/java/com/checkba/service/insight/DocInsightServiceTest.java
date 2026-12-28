@@ -1062,6 +1062,16 @@ class DocInsightServiceTest {
     }
 
     @Test
+    void otherRawControlCharactersStillInvalidateTheChunk() {
+        var om = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String control : List.of("\n", "\r", "\0")) {
+            assertFalse(DocInsightExtraction.parse("{\"companies\":[{\"name\":\"甲公司" + control
+                    + "乙公司\",\"quote\":\"甲\t公司\"}]}", om).valid());
+        }
+        assertTrue(DocInsightExtraction.parse("{\n\t\"companies\":\t[]\n}", om).valid(), "tabs between tokens");
+    }
+
+    @Test
     @DisplayName("单块模型输出坏掉只跳过这一块，不炸整轮")
     void 模型输出坏掉不炸整轮() throws Exception {
         when(model.generate(anyList())).thenReturn(modelReply("对不起，我不能这么做。"));

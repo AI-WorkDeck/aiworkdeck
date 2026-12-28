@@ -170,8 +170,10 @@ public class ConversationSummarizer {
     // Keep whole numeric/date/amount expressions and Chinese statute references at the cut.
     private static final String NUMBER = "[\\p{N}零〇一二三四五六七八九十百千万亿两壹贰叁肆伍陆柒捌玖拾佰仟]+";
     private static final String MONTH = "(?:January|February|March|April|May|June|July|August|September|October|November|December)";
+    private static final String ARTICLE = "第\\s*" + NUMBER + "\\s*条(?:之" + NUMBER + ")?(?:\\s*第\\s*" + NUMBER + "\\s*款)?"
+            + "(?:\\s*第\\s*[（(]?" + NUMBER + "[）)]?\\s*项)?";
     private static final Pattern QUICK_FACT = Pattern.compile(
-            "《[^《》\\r\\n]+》(?:\\s*第\\s*[\\p{N}零〇一二三四五六七八九十百千万]+\\s*条(?:之[\\p{N}一二三四五六七八九十]+)?)?"
+            "《[^《》\\r\\n]+》(?:\\s*" + ARTICLE + ")?|" + ARTICLE
             + "|(?:" + MONTH + "\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+" + MONTH + "\\s+\\d{4})"
             + "|(?:人民币\\s*|RMB\\s*|CNY\\s*|(?:USD|EUR|GBP|HKD|JPY)\\s*|[￥¥$€£]\\s*)?[+-]?" + NUMBER
             + "(?:(?:[.,，:/：\\-–]" + NUMBER + ")|(?:\\s*[年月日号时分秒]\\s*" + NUMBER + "))*"
