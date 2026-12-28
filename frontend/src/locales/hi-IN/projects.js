@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "यहाँ",
   "catalogAvailabilityCloud": "क्लाउड",
   "catalogAvailabilityRemote": "उपलब्ध",
-  "catalogAvailabilityWaiting": "कंप्यूटर की प्रतीक्षा"
+  "catalogAvailabilityWaiting": "कंप्यूटर की प्रतीक्षा",
+  "unsaved": {
+    "mark": "सहेजा नहीं गया",
+    "conflictMark": "सहेजा नहीं गया: कहीं और बदला गया",
+    "saveAgain": "फिर से सहेजें",
+    "leaveTitle": "मामले की कुछ जानकारी सहेजी नहीं गई",
+    "leaveBody": "सहेजा नहीं गया: {fields}। बिना सहेजे छोड़ने पर ये बदलाव खो जाएंगे।",
+    "stay": "यहीं रहें",
+    "discardLeave": "सहेजे बिना छोड़ें",
+    "listSep": ", "
+  }
 }

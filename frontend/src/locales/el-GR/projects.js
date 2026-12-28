@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "Εδώ",
   "catalogAvailabilityCloud": "Σύννεφο",
   "catalogAvailabilityRemote": "Διαθέσιμο",
-  "catalogAvailabilityWaiting": "Αναμονή για υπολογιστή"
+  "catalogAvailabilityWaiting": "Αναμονή για υπολογιστή",
+  "unsaved": {
+    "mark": "Δεν αποθηκεύτηκε",
+    "conflictMark": "Δεν αποθηκεύτηκε: άλλαξε αλλού",
+    "saveAgain": "Αποθήκευση ξανά",
+    "leaveTitle": "Ορισμένα στοιχεία υπόθεσης δεν αποθηκεύτηκαν",
+    "leaveBody": "Δεν αποθηκεύτηκαν: {fields}. Αν φύγετε χωρίς αποθήκευση, αυτές οι αλλαγές θα χαθούν.",
+    "stay": "Παραμονή εδώ",
+    "discardLeave": "Χωρίς αποθήκευση, έξοδος",
+    "listSep": ", "
+  }
 }

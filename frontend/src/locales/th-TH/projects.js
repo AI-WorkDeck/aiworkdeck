@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "ที่นี่",
   "catalogAvailabilityCloud": "คลาวด์",
   "catalogAvailabilityRemote": "พร้อมใช้งาน",
-  "catalogAvailabilityWaiting": "รอคอมพิวเตอร์"
+  "catalogAvailabilityWaiting": "รอคอมพิวเตอร์",
+  "unsaved": {
+    "mark": "ยังไม่ได้บันทึก",
+    "conflictMark": "ยังไม่ได้บันทึก: มีการแก้ไขจากที่อื่น",
+    "saveAgain": "บันทึกอีกครั้ง",
+    "leaveTitle": "มีข้อมูลคดีที่ยังไม่ได้บันทึก",
+    "leaveBody": "ยังไม่ได้บันทึก: {fields} หากออกโดยไม่บันทึก การเปลี่ยนแปลงเหล่านี้จะหายไป",
+    "stay": "อยู่ที่นี่",
+    "discardLeave": "ไม่บันทึก ออกเลย",
+    "listSep": ", "
+  }
 }

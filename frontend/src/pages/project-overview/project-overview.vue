@@ -2700,6 +2700,7 @@ import { defineAsyncComponent } from 'vue'
 import { registerOpenWorkbench, unregisterOpenWorkbench } from '@/utils/ideOpen.js'
 import { resolveLooseWorkspace } from './looseFiles.js'
 import { flushDirtyEditors } from './flushDirtyEditors.js'
+import { confirmLeaveWithDrafts, leaveAttempt } from '@/components/project-home/profileWrites.js'
 import { registerQuitSave, unregisterQuitSave } from '@/utils/desktopQuitGuard.js'
 import { claimRestartStartup, createRestartRecovery } from './restartRecovery.js'
 import { flushActiveDocument } from './flushActiveDocument.js'
@@ -5982,6 +5983,10 @@ export default {
         uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
         return false
       }
+      // 概览各栏没存上的改动（dev-board#2954）：先补存，存不上点名栏位让用户选。
+      // 欢迎页命令在途时沿用它那一次离开（同一个期限、同一个决定），否则这是一次单独的离开
+      const attempt = (options && options.leaveAttempt) || this._leaveAttempt || leaveAttempt()
+      if (!restartRecovery && !(await confirmLeaveWithDrafts(this.projectId, attempt))) return false
       if (!canNavigate()) return false
       if (beforeNavigate) await beforeNavigate()
       await new Promise((resolve, reject) => uni.reLaunch({ url, success: resolve, fail: reject }))
@@ -5992,10 +5997,10 @@ export default {
       this.projectSwitcherOpen = false
       this.openProjectsPane()
     },
-    // 切换器底部「关闭项目」：先落盘，再走菜单同一条命令 file.closeProject（app:closeProject）
+    // 切换器底部「关闭项目」与菜单「关闭项目」走同一个离开出口：先落盘、问一次没存上的案件信息，再关（dev-board#2954）
     async closeProjectFromSwitcher() {
       this.projectSwitcherOpen = false
-      await this.runWelcomeCommand('file.closeProject')
+      await this.leaveWorkbench('/pages/project-list/project-list')
     },
     // 日程（命令「日程」、账户下拉「我的日程」）：中栏日程标签（dev-board#1048），不再离开工作台
     goCalendar() {
@@ -7989,7 +7994,7 @@ export default {
       this.loadRealUserInfo()
     },
     /** 离开 / 可能离开工作台前的落盘（leaveWorkbench 的前半截）。落不下来就提示并返回 false。 */
-    async flushBeforeLeaving() {
+    async flushBeforeLeaving(attempt = leaveAttempt()) {
       try {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
@@ -7997,7 +8002,7 @@ export default {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
-        return true
+        return await confirmLeaveWithDrafts(this.projectId, attempt)
       } catch (e) {
         console.warn('[project-overview] flush before leaving failed', e)
         uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
@@ -8036,10 +8041,18 @@ export default {
     async onWelcomeOpenFile() {
       await this.runWelcomeCommand('file.openFile')
     },
+    // 一次欢迎页命令是一次离开：落盘时的检查和随后 leaveWorkbench 的检查共用一个 attempt（dev-board#2954 N4/N5）。
+    // 命令结束（导航了、取消了选择器、失败了）就丢掉，之后的离开、退出从头再问
     async runWelcomeCommand(commandId) {
-      if (!(await this.flushBeforeLeaving())) return
-      const { runCommandById } = await import('@/utils/appMenuBridge.js')
-      await runCommandById(commandId)
+      const attempt = leaveAttempt()
+      this._leaveAttempt = attempt
+      try {
+        if (!(await this.flushBeforeLeaving(attempt))) return
+        const { runCommandById } = await import('@/utils/appMenuBridge.js')
+        await runCommandById(commandId)
+      } finally {
+        if (this._leaveAttempt === attempt) this._leaveAttempt = null
+      }
     },
     setShowWelcomeOnStartup(on) {
       this.showWelcomeOnStartup = !!on

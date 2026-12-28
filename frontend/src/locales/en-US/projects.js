@@ -204,4 +204,15 @@ export default {
   catalogAvailabilityCloud: 'Cloud',
   catalogAvailabilityRemote: 'Available',
   catalogAvailabilityWaiting: "Waiting for computer",
+  // 概览案件信息没存上（ProfileHeader.vue / profileWrites.js，dev-board#2954）
+  unsaved: {
+    mark: "Not saved",
+    conflictMark: "Not saved: changed elsewhere",
+    saveAgain: "Save again",
+    leaveTitle: "Some case details are not saved",
+    leaveBody: "Not saved: {fields}. If you leave without saving, these changes will be lost.",
+    stay: "Stay here",
+    discardLeave: "Don't save, leave",
+    listSep: ", ",
+  },
 }
