@@ -715,7 +715,7 @@ public class DocInsightService {
             run.setDocFileId(docFileId);
             run.setStatus(DocInsightRun.STATUS_RUNNING);
             run.setPhase(LangText.of("等待解析", "Waiting to parse"));
-            run.setModel(PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect));
+            run.setModel(PlatformAiUserScope.call(userId, chatModelFactory::smallHelperModelIdInEffect));
             run.setStartedAt(LocalDateTime.now());
             run = runs.save(run);
         } catch (RuntimeException e) {
@@ -820,7 +820,7 @@ public class DocInsightService {
             phase(runId, LangText.of("抽取实体 ", "Extracting entities ") + (i + 1) + "/" + chunks.size());
             // Recheck the account and Credits before every paid chunk, including cached models.
             // Configuration/account failures stop the whole run rather than skipping into another charge.
-            ChatLanguageModel model = chatModelFactory.getAuxChatModel();
+            ChatLanguageModel model = chatModelFactory.getSmallHelperModel();
             try {
                 // 走 List 版而不是可变参数版：可变参数是接口的 default 方法，
                 // 单测里 mock 掉之后不会转发到真正的实现，stub 会落空

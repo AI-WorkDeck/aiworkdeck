@@ -156,6 +156,7 @@ export default {
   "done": "Xong",
   "doneWithDuration": "Done in {seconds}s",
   "answered": "Answered",
+  "answeredByModel": "{name} trả lời",
   "askUserOther": "Khác",
   "askUserOtherPlaceholder": "Describe what you want, press Enter to send",
   "askUserSubmit": "Send answer",

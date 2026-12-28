@@ -157,7 +157,7 @@ class LogLengthsOnlyTest {
         org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "messageService", messages);
         org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "chatModelFactory", mock(ChatModelFactory.class));
         org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "sseEmitterService", mock(SseEmitterService.class));
-        org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "submitConversationTitle", "conv-log", MARK, "m");
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "submitConversationTitle", "conv-log", MARK, "m", 1L);
         String line = "Conversation title generated: conv-log -> [" + title.length() + " chars]";
         for (int i = 0; i < 100 && !logged().contains(line); i++) Thread.sleep(50); // 异步起标题
         String out = logged();

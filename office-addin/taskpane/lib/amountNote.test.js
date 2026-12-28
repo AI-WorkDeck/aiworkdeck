@@ -57,13 +57,14 @@ test('结束事件里的那一句是单独的字段，正文里没有', async ()
     await stop()
     await open('live', [], [
       event('text_delta', { content: '<final>违约金为2,265元。</final>' }),
-      event('bubble_end', { status: 'finished', amountNote: NOTE })
+      event('bubble_end', { status: 'finished', amountNote: NOTE, answeredModel: 'Kimi K3' })
     ])
     input.value = '违约金多少'
     await send()
     const last = () => messages.value[messages.value.length - 1]
     assert.ok(await until(() => last() && last().role === 'assistant' && last().amountNote))
     assert.equal(last().amountNote, NOTE)
+    assert.equal(last().answeredModel, 'Kimi K3')
     assert.equal(last().text.trim(), '违约金为2,265元。')
   } finally {
     await stop()
@@ -78,10 +79,11 @@ test('重开会话仍看得到，正文里仍没有', async () => {
   try {
     await open('old', [
       { role: 'USER', content: '违约金多少' },
-      { role: 'ASSISTANT', content: '<final>违约金为2,265元。</final>', amountNote: NOTE }
+      { role: 'ASSISTANT', content: '<final>违约金为2,265元。</final>', amountNote: NOTE, answeredModel: 'Kimi K3' }
     ], [], '78')
     const last = messages.value[messages.value.length - 1]
     assert.equal(last.amountNote, NOTE)
+    assert.equal(last.answeredModel, 'Kimi K3')
     assert.equal(last.text.trim(), '违约金为2,265元。')
   } finally {
     await stop()

@@ -159,8 +159,9 @@ public class AssistantMatterTools implements AgentToolComponent {
                 return LangText.of("最近 " + recentDays + " 天没有新进或更新的文件；更早的没有列出，不带 recentDays 再列一次可以看到。",
                         "No files came in or changed in the last " + recentDays + " days. Older ones are not listed; call again without recentDays to see them.");
             }
-            return under.isEmpty() ? LangText.of("这个案件里还没有文件。", "This matter has no files yet.")
-                    : LangText.of("这个文件夹里没有文件。", "There are no files in that folder.");
+            return (under.isEmpty() ? LangText.of("这个案件里还没有文件。", "This matter has no files yet.")
+                    : LangText.of("这个文件夹里没有文件。", "There are no files in that folder."))
+                    + MissingFileSchedule.note(matterId, userId, all, tasks, userClock.now().toLocalDate());
         }
         if (start >= rows.size()) {
             return "Error: " + LangText.of("已经列完，没有更多文件了。", "The list has ended; there are no more files.");
@@ -172,7 +173,7 @@ public class AssistantMatterTools implements AgentToolComponent {
             sb.append(LangText.of("还有 " + (rows.size() - end) + " 份没有列出，", (rows.size() - end) + " more not listed, "))
                     .append("nextOffset=").append(end);
         }
-        return sb.toString();
+        return sb.append(MissingFileSchedule.note(matterId, userId, all, tasks, userClock.now().toLocalDate())).toString();
     }
 
     /** 是不是这个文件夹，或在它里面。 */

@@ -282,6 +282,12 @@ public class ProjectAiMessageService {
     /** 同上，另带金额提醒那一句（dev-board#2810，见 {@link ProjectAiMessage#getAmountNote()}）。null = 这一条没有（并清掉旧的）。 */
     public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
                                        String content, String reasoning, String notice, String amountNote) {
+        return upsertAssistantMessage(projectIdStr, userId, conversationId, existingMessageId, content, reasoning, notice, amountNote, null);
+    }
+
+    /** 同上，另带换到备用模型后写出回答的模型名（{@link ProjectAiMessage#getAnsweredModel()}）。null = 不动已有值。 */
+    public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
+                                       String content, String reasoning, String notice, String amountNote, String answeredModel) {
         content = assistantStorage(conversationId, content);
         notice = com.checkba.service.ai.AiFailureNotices.mark(
                 notice == null || notice.isBlank() ? null : assistantStorage(conversationId, notice));
@@ -303,6 +309,7 @@ public class ProjectAiMessageService {
                 existing.setContent(content);
                 existing.setDisplayContent(notice);
                 existing.setAmountNote(amountNote);
+                if (answeredModel != null) existing.setAnsweredModel(answeredModel);
                 if (reasoning != null) existing.setReasoning(reasoning);
                 repository.save(existing);
                 mirror(existing);
@@ -317,6 +324,7 @@ public class ProjectAiMessageService {
         msg.setContent(content);
         msg.setDisplayContent(notice);
         msg.setAmountNote(amountNote);
+        msg.setAnsweredModel(answeredModel);
         msg.setReasoning(reasoning);
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
@@ -324,6 +332,11 @@ public class ProjectAiMessageService {
         repository.save(msg);
         mirror(msg);
         return msg.getId();
+    }
+
+    /** 换到备用模型后写出这条回答的模型名；没有换过为 null。 */
+    public String answeredModelOf(Long messageId) {
+        return messageId == null ? null : repository.findById(messageId).map(ProjectAiMessage::getAnsweredModel).orElse(null);
     }
 
     public List<ProjectAiMessage> listByProject(Long projectId) {
@@ -764,6 +777,7 @@ public class ProjectAiMessageService {
             copy.setDisplayContent(m.getDisplayContent());
             copy.setReasoning(m.getReasoning());
             copy.setAmountNote(m.getAmountNote());
+            copy.setAnsweredModel(m.getAnsweredModel());
             copy.setClientRequestId(m.getClientRequestId());
             copy.setConversationId(newConversationId);
             copy.setConversationScope(source.get(0).getConversationScope());
@@ -933,6 +947,20 @@ public class ProjectAiMessageService {
             return truncated.substring(0, lastBreak + 1) + "...";
         }
         return truncated + "...";
+    }
+
+    /** Exact greeting phrases only: decorations at the edges never hide a request after the greeting. */
+    public static boolean isGreetingOnly(String text) {
+        if (text == null) return false;
+        String normalized = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+                .toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("^[\\p{Z}\\s\\p{P}\\p{S}\\uFE0F\\u200D]+|[\\p{Z}\\s\\p{P}\\p{S}\\uFE0F\\u200D]+$", "")
+                .replaceAll("[\\p{Z}\\s]+", " ");
+        return java.util.Set.of("你好", "您好", "嗨", "哈喽", "哈囉", "在吗", "在嗎", "早", "早上好", "早安", "午安", "下午好", "晚上好", "晚安",
+                "hi", "hello", "hey", "good morning", "good afternoon", "good evening", "good night", "are you there",
+                "bonjour", "bonsoir", "salut", "hallo", "guten morgen", "hola", "buenos días", "olá", "ciao",
+                "こんにちは", "おはようございます", "こんばんは", "안녕하세요", "привет", "здравствуйте", "مرحبا", "नमस्ते",
+                "สวัสดี", "xin chào", "halo", "selamat pagi").contains(normalized);
     }
 
     /**

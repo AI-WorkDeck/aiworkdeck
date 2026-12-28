@@ -342,6 +342,31 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     @Test
+    void aChineseNoteForAnEnglishRequestIsRewrittenInEnglishInAChineseInterface() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "zh-CN";
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(2, model.calls.get(), "one extra request in a zh-CN interface");
+        assertTrue(model.seenTools.get(1).isEmpty(), "the rewrite round offers no tools");
+        List<ChatMessage> rewrite = model.seenMessages.get(1);
+        String reminder = ((dev.langchain4j.data.message.UserMessage) rewrite.get(rewrite.size() - 1)).singleText();
+        assertTrue(reminder.contains("in English, the language of the user's request"), reminder);
+        assertTrue(reminder.contains("not the app language"), reminder);
+        assertTrue(eventText("text_delta").contains("drafted into the blank document"), eventText("text_delta"));
+    }
+
+    @Test
+    void theRewriteIsTheOnlyExtraRequestEvenWhenItAnswersWithATool() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "zh-CN";
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                startStream(), AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(2, model.calls.get());
+        assertTrue(persisted().contains(ReplyLanguageCheckTest.NOTE_ZH_REPLAY), "the first answer stays: " + persisted());
+    }
+
+    @Test
     void anEnglishNoteQuotingChineseNamesNeedsNoRewrite() {
         requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
         appLanguage = "en-US";

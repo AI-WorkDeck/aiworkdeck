@@ -4607,6 +4607,7 @@ export default {
               bubble.originClientRequestId = [...built].reverse().find(b => b.role === 'USER')?.clientRequestId || null
               bubble.timestamp = formatTime(msg.createdAt)
               bubble.amountNote = msg.amountNote || ''
+              bubble.answeredModel = msg.answeredModel || ''
               const recoveredTodos = recoverPlanTodos(bubble.processes)
               if (recoveredTodos !== null) {
                   bubble.planTodos = recoveredTodos

@@ -58,7 +58,7 @@ class AgentOrchestratorHelperZeroRetentionTest {
         AtomicReference<String> titleKey = new AtomicReference<>();
         CountDownLatch titled = new CountDownLatch(1);
         ChatLanguageModel aux = mock(ChatLanguageModel.class);
-        when(factory.getAuxChatModel()).thenAnswer(inv -> {
+        when(factory.getSmallHelperModel()).thenAnswer(inv -> {
             titleKey.set(HelperModelScope.current());
             titled.countDown();
             return aux;

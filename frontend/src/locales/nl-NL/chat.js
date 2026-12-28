@@ -588,6 +588,7 @@ export default {
   "modelConsentOnce": "Wordt maar één keer gevraagd. Intrekken kan via ‘Instellingen → Privacy en gegevens’.",
   "modelConsentSwitched": "Overgeschakeld naar {name}. Inhoud blijft op het Chinese vasteland.",
   "autoModelRoutedLabel": "Automatisch · {name}",
+  "answeredByModel": "Beantwoord door {name}",
   "crossProjectAttached": "Bestand tussen projecten bijgevoegd: {name}",
   "harnessAdaptationBadgeInvariant": "Harness-zelfherstel · Invariant",
   "harnessAdaptationBadgeDomain": "Harness-zelfherstel · Domein",

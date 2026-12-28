@@ -156,6 +156,7 @@ export default {
   "done": "已完成",
   "doneWithDuration": "已完成 · {seconds} 秒",
   "answered": "已回答",
+  "answeredByModel": "由 {name} 回答",
   "askUserOther": "其他",
   "askUserOtherPlaceholder": "寫下你的要求，按 Enter 傳送",
   "askUserSubmit": "傳送回答",

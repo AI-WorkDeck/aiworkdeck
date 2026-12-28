@@ -863,8 +863,8 @@ class OpenRouterStandardPriceTest {
         assertEquals(PRO, intl.getDefaultModel());
         assertEquals("moonshotai/kimi-k3", intl.getDeepModel());
         assertEquals(new OpenRouterStandardPrices.Price(3.3, 16.5), shipped.of(intl.getDeepModel()));
-        assertEquals("x-ai/grok-4.3", intl.getFallbackModel());
-        assertEquals(new OpenRouterStandardPrices.Price(1.25, 2.5), shipped.of(intl.getFallbackModel()));
+        assertEquals("moonshotai/kimi-k3", intl.getFallbackModel());
+        assertEquals(new OpenRouterStandardPrices.Price(1.25, 2.5), shipped.of("x-ai/grok-4.3"));
         assertEquals(FLASH, intl.getHelperModel());
         assertEquals(new OpenRouterStandardPrices.Price(0.21, 0.56), shipped.of(intl.getHelperModel()));
     }

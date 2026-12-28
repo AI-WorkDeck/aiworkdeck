@@ -166,6 +166,17 @@ class ProjectAiMessageServiceTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("换到备用模型后写出回答的模型名单独存一列，后来的保存不清掉")
+    void theAnsweringModelIsStoredApartFromTheAnswer() {
+        Long id = service.upsertAssistantMessage("1", 2L, "conv-1", null, "好的", null, null, null, "Kimi K3");
+        ProjectAiMessage row = repository.findById(id).orElseThrow();
+        assertEquals("Kimi K3", row.getAnsweredModel());
+        assertEquals("好的", row.getContent());
+        service.upsertAssistantMessage("1", 2L, "conv-1", id, "清理后的回答");
+        assertEquals("Kimi K3", repository.findById(id).orElseThrow().getAnsweredModel());
+    }
+
+    @Test
     @org.junit.jupiter.api.DisplayName("失败提示的标记随这一行落库，后来接着写成正常回答时清掉（dev-board#2320）")
     void noticeMarkIsStoredAndClearedByALaterAnswer() {
         Long id = service.upsertAssistantMessage("1", 2L, "conv-1", null, "额度用完", null, "额度用完");

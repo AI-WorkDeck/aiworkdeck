@@ -294,7 +294,7 @@ public class ChatSuggestionService {
     /** 语言不对的建议语不要：该是英文却基本是汉字，或该是中文却一个汉字都没有。 */
     private static String inLanguage(String text, boolean english) {
         if (text == null) return null;
-        int[] letters = ReplyLanguageCheck.count(text);   // {汉字, 拉丁字母}
+        int[] letters = ReplyLanguageCheck.count(text);   // 前两项仍是汉字、拉丁字母；假名与韩文不影响这里的既有判定
         boolean cjkUi = !com.checkba.service.LangText.locale().isChinese() && com.checkba.service.LangText.localeCode().matches("(?i)(ja|ko).*");
         if (english) return !cjkUi && letters[0] > ReplyLanguageCheck.HAN_SHARE * (letters[0] + letters[1]) ? null : text;
         return letters[0] == 0 ? null : text;
