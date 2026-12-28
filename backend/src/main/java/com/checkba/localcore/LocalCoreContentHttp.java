@@ -118,10 +118,25 @@ public final class LocalCoreContentHttp {
         snapshots = snapshotDirectory; snapshotDirectoryKey = attributes.fileKey(); this.maxBytes = maxBytes;
     }
 
+    private LocalCoreContentHttp(DataSource database, LocalCoreStore store, ObjectMapper json) {
+        this.database = Objects.requireNonNull(database); this.store = Objects.requireNonNull(store);
+        this.json = Objects.requireNonNull(json);
+        content = null; snapshots = null; snapshotDirectoryKey = null; maxBytes = 0; guardForProject = null;
+        cancellationGuardForProject = null; confirmation = null; snapshotHook = null;
+    }
+
+    /**
+     * dev-board#2891: the input-recovery route alone, for the normal local-mode backend when the
+     * local core is off. Same identity, uid and write checks; every other route stays unhandled.
+     */
+    public static LocalCoreContentHttp inputRecoveryOnly(DataSource database, Path storageRoot, ObjectMapper json) {
+        return new LocalCoreContentHttp(database, new LocalCoreStore(database, storageRoot), json);
+    }
+
     /** Unhandled routes leave the response and body untouched. Known routes never fall through. */
     public boolean handle(HttpServletRequest request, HttpServletResponse response) throws IOException {
         var route = ROUTE.matcher(request.getRequestURI());
-        if (!route.matches()) return false;
+        if (!route.matches() || (content == null && route.group(4) == null)) return false;
         boolean head = "HEAD".equals(request.getMethod());
         response.setHeader(PROTOCOL, "1"); response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
@@ -219,7 +234,7 @@ public final class LocalCoreContentHttp {
         if (!"GET".equals(request.getMethod()) && !"POST".equals(request.getMethod())) throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
         long actor = positive(header(request, ACTOR, true));
         String uid = header(request, UID, true);
-        // Admission/authority lease is owned by LocalCoreApplication; this handler is never mounted on the web server.
+        // Local mode only: mounted by the local core, or by LocalCoreContentController (loopback + launch token).
         try (Connection connection = readConnection()) {
             var target = store.fileTargetForWrite(connection, projectId, fileId);
             if (target.actor().id() != actor) throw new HttpFailure(409, "IDENTITY_CHANGED");

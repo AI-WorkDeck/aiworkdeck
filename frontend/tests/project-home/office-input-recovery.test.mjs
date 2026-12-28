@@ -76,10 +76,10 @@ test('web input stays in browser storage and loopback input rejects a changed ac
   const body = readFileSync(new URL('../../src/services/officeInputRecovery.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace('export function officeInputStore', 'function officeInputStore') + '\nreturn officeInputStore'
   let actor = 3, sent = 0, scope
-  const make = download => new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', body)(
+  const make = download => new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', body)(
     () => download, () => ({ id: actor }), () => ({}), localContentUrl,
     async () => { sent++; return { status: 200, bytes: new TextEncoder().encode('{"data":[]}') } },
-    value => { scope = value; return { list: async () => [], write: async () => {} } }, withInputPresence)
+    value => { scope = value; return { list: async () => [], write: async () => {} } }, withInputPresence, async () => { throw Error('unused') })
   const remote = make('https://synthetic.example/api/files/7/download')(9, { id: 7, uid: 'stable' })
   await remote.write({ action: 'write', input: { text: '原文' } })
   assert.equal(sent, 0); assert.deepEqual(JSON.parse(scope), ['https://synthetic.example', '3', '9', 'stable'])
@@ -117,4 +117,79 @@ test('a live background window keeps its input protected after its heartbeat exp
   await owner.write({ action: 'lease', sessionId: 'one', until: 0 })
   await other.write({ action: 'discard', sessionId: 'one' })
   assert.equal(writes.at(-1).action, 'discard')
+})
+
+// The real module against a fake local backend: same revision rules, keyed by the actor header.
+function desktop({ user = null, identity = { localMode: true, needsSelection: false, userId: 1 }, origin = 'http://127.0.0.1:5269' } = {}) {
+  const body = readFileSync(new URL('../../src/services/officeInputRecovery.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace('export function officeInputStore', 'function officeInputStore') + '\nreturn officeInputStore'
+  const world = { user, identity, origin, disk: {}, requests: [] }
+  const send = async ({ method, headers, bytes }) => {
+    world.requests.push(headers['X-AWD-Actor-Id'])
+    if (headers['X-AWD-Actor-Id'] !== String(world.identity.userId)) return { status: 409 }
+    const key = headers['X-AWD-Actor-Id'] + ':' + headers['X-AWD-File-Uid']
+    if (method === 'POST') world.disk[key] = updateInputRecovery(world.disk[key], JSON.parse(new TextDecoder().decode(bytes)))
+    const data = method === 'GET' ? Object.values(world.disk[key]?.entries || {}) : true
+    return { status: 200, bytes: new TextEncoder().encode(JSON.stringify({ data })) }
+  }
+  const store = new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', body)(
+    () => world.origin + '/api/files/7/download', () => world.user, () => ({}), localContentUrl, send,
+    () => ({ list: async () => [], write: async () => {} }), store => store, async () => world.identity)
+  return { world, open: metadata => store(9, { id: 7, uid: 'stable' }, metadata) }
+}
+const typed = { action: 'write', input: { sessionId: 's', entryId: 'e', revision: 1, text: '第四格' } }
+
+test('desktop without sign-in: empty list, write, read back after reopening, discard', async () => {
+  const app = desktop()
+  assert.deepEqual(await app.open().list(), [])
+  await app.open({ actorId: '1', uid: 'stable' }).write(typed)
+  assert.deepEqual((await app.open().list()).map(x => x.text), ['第四格'])
+  await app.open().write({ action: 'discard', sessionId: 's', entryId: 'e', revision: 1 })
+  assert.deepEqual(await app.open().list(), [])
+  assert.deepEqual([...new Set(app.world.requests)], ['1'])
+})
+
+test('desktop without sign-in follows the backend-selected local user, not a fixed id', async () => {
+  const app = desktop({ identity: { localMode: true, userId: 2 } })
+  await app.open().write(typed)
+  assert.deepEqual(app.world.requests, ['2'])
+})
+
+test('signed-in account reads and writes under its own id', async () => {
+  const app = desktop({ user: { id: 1 } })
+  await app.open().write(typed)
+  assert.equal((await app.open().list()).length, 1)
+})
+
+test('no identity is borrowed when the backend is not a local desktop or has none selected', async () => {
+  for (const identity of [{ localMode: false }, { localMode: true, needsSelection: true, userId: null }]) {
+    const app = desktop({ identity })
+    await assert.rejects(app.open().list(), /IDENTITY_REQUIRED/)
+    assert.equal(app.world.requests.length, 0)
+  }
+})
+
+test('account and sign-in switches never carry a store across identities', async () => {
+  const signedIn = desktop({ user: { id: 1 } }), a = signedIn.open()
+  await a.write(typed)
+  signedIn.world.user = { id: 2 }
+  await assert.rejects(a.list(), /IDENTITY_CHANGED/)
+  signedIn.world.user = null
+  await assert.rejects(a.list(), /IDENTITY_CHANGED/)
+
+  const app = desktop(), local = app.open()
+  await local.write(typed)
+  app.world.user = { id: 2 }
+  await assert.rejects(local.list(), /IDENTITY_CHANGED/)
+  await assert.rejects(local.write(typed), /IDENTITY_CHANGED/)
+  app.world.user = { id: 1 } // the same local user, cached by a settings page
+  assert.equal((await local.list()).length, 1)
+  app.world.origin = 'https://cloud.example' // a server account that happens to share the number
+  await assert.rejects(local.list(), /IDENTITY_CHANGED/)
+
+  const switched = desktop(), before = switched.open()
+  await before.write(typed)
+  switched.world.identity = { localMode: true, userId: 2 }
+  await assert.rejects(before.list(), /UNAVAILABLE/)
+  assert.deepEqual(await switched.open().list(), [])
 })

@@ -15,6 +15,12 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Optional;
 import java.util.Set;
 
@@ -110,11 +116,29 @@ class Review2758Test {
     }
     @Test void noPermissionNeverOverwrites() throws Exception {
         byte[] out = preparePair("contract.docx");
+        byte[] original = Files.readAllBytes(source);
         Path dir = Files.createDirectories(root.resolve("retained-originals"));
-        Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
-        try { blocked("no-permission", out, 1, Files.readAllBytes(source)); }
-        finally { Files.setPosixFilePermissions(dir, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")); }
+        try (var ignored = denyNewEntries(dir)) { blocked("no-permission", out, 1, original); }
+        assertArrayEquals(original, Files.readAllBytes(source));
         assertTrue(save(out, 1, Set.of()).complete());
+    }
+    /** Makes the operating system refuse new files in dir until closed: POSIX mode bits, or a deny ACE on NTFS. */
+    private static AutoCloseable denyNewEntries(Path dir) throws java.io.IOException {
+        var posix = Files.getFileAttributeView(dir, PosixFileAttributeView.class);
+        if (posix != null) {
+            posix.setPermissions(PosixFilePermissions.fromString("r-x------"));
+            return () -> posix.setPermissions(PosixFilePermissions.fromString("rwx------"));
+        }
+        var view = Files.getFileAttributeView(dir, AclFileAttributeView.class);
+        var before = view.getAcl();
+        var user = dir.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName(System.getProperty("user.name"));
+        var acl = new java.util.ArrayList<>(before);
+        // Deny entries go first. An elevated token may own the folder as Administrators, so deny both.
+        for (var principal : new java.util.LinkedHashSet<>(java.util.List.of(user, view.getOwner())))
+            acl.add(0, AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(principal)
+                    .setPermissions(AclEntryPermission.ADD_FILE, AclEntryPermission.ADD_SUBDIRECTORY).build());
+        view.setAcl(acl);
+        return () -> view.setAcl(before);
     }
     @Test void crashedCopyLeavesPendingWhichCountsForeverButSaveWorks() throws Exception {
         byte[] out = preparePair("contract.docx"), original = Files.readAllBytes(source);

@@ -456,6 +456,55 @@ class LocalCoreContentHttpTest {
         assertError(handle(get), 409, "IDENTITY_CHANGED");
     }
 
+    /** dev-board#2891: the default desktop package leaves the local core off; input recovery must still persist. */
+    @Test void normalLocalBackendKeepsInputRecoveryWithTheSameChecksAndNothingElse() throws Exception {
+        var resolver = org.mockito.Mockito.mock(com.checkba.storage.ProjectStorageResolver.class);
+        org.mockito.Mockito.when(resolver.globalRoot()).thenReturn(storage);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<LocalCoreApplication> coreOff =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        var controller = new com.checkba.controller.LocalCoreContentController(coreOff, database, resolver);
+        String session = UUID.randomUUID().toString(), entry = UUID.randomUUID().toString();
+        var input = new com.checkba.storage.OfficeInputRecoveryStore.Input(session, entry, 1, "第四格未提交",
+                "Synthetic.xlsx", "Sheet1", "A4", "2026-12-28T17:00:00Z");
+        var post = request("POST", ROUTE + "/input-recovery");
+        post.addHeader(UID, "file-1001"); post.addHeader(ACTOR, "11");
+        post.setContent(mapper.writeValueAsBytes(java.util.Map.of("action", "write", "input", input)));
+        var written = serve(controller, post);
+        assertEquals(200, written.getStatus(), written.getContentAsString());
+        assertEquals(ORIGINAL, Files.readString(document));
+        assertTrue(Files.isDirectory(storage.resolve("retained-originals/101/input-recovery")));
+        var get = request("GET", ROUTE + "/input-recovery");
+        get.addHeader(UID, "file-1001"); get.addHeader(ACTOR, "11");
+        var read = serve(controller, get);
+        assertEquals("no-store", read.getHeader("Cache-Control"));
+        assertEquals(input.text(), json(read).path("data").get(0).path("text").asText());
+
+        var wrongUid = request("GET", ROUTE + "/input-recovery");
+        wrongUid.addHeader(UID, "file-other"); wrongUid.addHeader(ACTOR, "11");
+        assertError(serve(controller, wrongUid), 409, "TARGET_CHANGED");
+        var device = request("GET", ROUTE + "/input-recovery");
+        device.addHeader(UID, "file-1001"); device.addHeader(ACTOR, "11"); device.addHeader("X-Session-Id", "awdt_x");
+        assertError(serve(controller, device), 503, "DEVICE_AUTH_STARTING");
+        store.selectIdentity(22);
+        assertError(serve(controller, get), 409, "IDENTITY_CHANGED");
+        for (var denied : java.util.Map.of(33L, "FILE_READ_ONLY", 44L, "FILE_FORBIDDEN", 55L, "PROJECT_FORBIDDEN").entrySet()) {
+            store.selectIdentity(denied.getKey());
+            var other = request("GET", ROUTE + "/input-recovery");
+            other.addHeader(UID, "file-1001"); other.addHeader(ACTOR, Long.toString(denied.getKey()));
+            assertError(serve(controller, other), 403, denied.getValue());
+        }
+        store.selectIdentity(11);
+        assertEquals(404, serve(controller, request("GET", ROUTE)).getStatus());
+        assertEquals(404, serve(controller, put(UUID.randomUUID(), SAVED)).getStatus());
+        assertEquals(ORIGINAL, Files.readString(document));
+    }
+
+    private static MockHttpServletResponse serve(com.checkba.controller.LocalCoreContentController controller,
+                                                 CountingRequest request) throws IOException {
+        var response = new MockHttpServletResponse(); controller.content(request, response); return response;
+    }
+
     private CountingRequest request(String method, String uri) {
         var request = new CountingRequest(); request.setMethod(method); request.setRequestURI(uri); request.addHeader(PROTOCOL, "1"); return request;
     }

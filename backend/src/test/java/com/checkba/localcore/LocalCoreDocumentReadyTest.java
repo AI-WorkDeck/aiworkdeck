@@ -164,8 +164,10 @@ class LocalCoreDocumentReadyTest {
             var settings = mock(DocumentGeneratorSettings.class); when(settings.enabled()).thenReturn(true);
             return new DocumentGeneratorController(settings, null);
         }
-        @Bean com.checkba.controller.LocalCoreContentController contents(org.springframework.beans.factory.ObjectProvider<LocalCoreApplication> application) {
-            return new com.checkba.controller.LocalCoreContentController(application);
+        @Bean com.checkba.controller.LocalCoreContentController contents(org.springframework.beans.factory.ObjectProvider<LocalCoreApplication> application,
+                javax.sql.DataSource dataSource) {
+            return new com.checkba.controller.LocalCoreContentController(application, dataSource,
+                    mock(com.checkba.storage.ProjectStorageResolver.class));
         }
         @Bean com.checkba.controller.DesktopHealthController health(javax.sql.DataSource dataSource,
                 org.springframework.boot.availability.ApplicationAvailability availability) {
