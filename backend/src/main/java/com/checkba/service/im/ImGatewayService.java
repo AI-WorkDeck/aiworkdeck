@@ -70,6 +70,9 @@ public class ImGatewayService {
     /** Override only for bounded loopback timeout tests. */
     protected Duration bodyDeadline() { return Duration.ofSeconds(30); }
 
+    /** True on the case server, where IM actions run in the caller's own transaction instead of over the network. */
+    public boolean sharesTransaction() { return !localMode; }
+
     public Object execute(Long userId, String action, Map<String,Object> params) {
         return executeWithinScope(userId, captureAccountScope(), action, params);
     }

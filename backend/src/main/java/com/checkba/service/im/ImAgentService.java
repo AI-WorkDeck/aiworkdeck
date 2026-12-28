@@ -165,7 +165,8 @@ public class ImAgentService {
         ImAgentTurn turn=turns.findById(id).orElse(null);
         if (turn!=null && !"failed".equals(turn.getStatus())) return receipt(turn);
         if (turn!=null && turn.getAttempts()>=3) throw bad(com.checkba.service.LangText.of("此消息已重试三次，请重新发送消息", "This message has been retried three times; please send a new message"));
-        // Lock order is conversation -> requester. Different conversations cannot race this user's admission.
+        // ImService already holds the requester's row, taken before the conversation (dev-board#2967 lock order).
+        // Different conversations cannot race this user's admission.
         users.lockStorageOwner(userId).orElseThrow(()->bad(com.checkba.service.LangText.of("用户不存在", "User not found")));
         if (turns.existsByConversationIdAndStatusIn(c.getId(),ACTIVE)) throw bad(com.checkba.service.LangText.of("助手正在回复，请稍后再试", "Assistant is currently replying; please try again later"));
         if (turns.existsByRequestedByAndStatusIn(userId,ACTIVE) || turns.countByRequestedByAndUpdatedAtAfter(userId,Instant.now().minusSeconds(60))>=6)

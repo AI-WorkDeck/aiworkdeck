@@ -402,6 +402,17 @@ public class CloudStorageQuotaService {
     }
 
     /** Only the official cloud profile applies subscription quotas to ordinary project writes. */
+    /**
+     * The owner row {@link #requireProjectCapacity} locks, for a caller that must hold it before a conversation row
+     * (dev-board#2967). Nothing else changes; the capacity check still runs at the write.
+     */
+    @Transactional
+    public void lockProjectOwner(Long projectId) {
+        if (!enabled) return;
+        var project = projects.findById(projectId).orElseThrow(() -> new IllegalArgumentException("Project not found"));
+        users.lockStorageOwner(project.getUserId()).orElseThrow(() -> new IllegalArgumentException("User not found"));
+    }
+
     @Transactional
     public void requireProjectCapacity(Long projectId, long additionalBytes) {
         if (!enabled) return;
