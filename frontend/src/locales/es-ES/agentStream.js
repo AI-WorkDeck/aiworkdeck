@@ -19,6 +19,8 @@ export default {
   "contextOverflowNotice": "> **La conversación supera la ventana de contexto del modelo**: se intentó la compresión automática, pero aún no cabe. Inicia una nueva conversación o adjunta menos archivos o más cortos.",
   "networkUnreachableNotice": "> **Fallo de conexión de red**: esta máquina no pudo alcanzar el servicio de IA (la red puede estar desconectada o puede haber un problema con la configuración de red). Comprueba tu conexión y envía el mensaje de nuevo.",
   "dataPolicyUnavailableNotice": "> **El modelo no está disponible temporalmente.** Vuelva a intentarlo en un momento o elija otro modelo.",
+  "emptyAnswerNotice": "> El modelo no ha dado ninguna respuesta esta vez. Vuelva a enviar su mensaje o elija otro modelo. Los pasos ya completados siguen contando para el uso.",
+  "emptyAnswerAfterChangeNotice": "> Es posible que el modelo ya haya realizado cambios, pero no ha dado ninguna explicación. Revise sus archivos y su agenda antes de decidir si vuelve a enviar el mensaje. Los pasos ya completados siguen contando para el uso.",
   "interruptedRunEndedNotice": "> **La conexión se interrumpió**: esta ejecución terminó en segundo plano mientras la conexión estaba caída, por lo que el texto anterior puede estar incompleto. Actualiza la página o vuelve a abrir esta conversación para ver el registro completo.",
   "internalErrorNotice": "> **Esta ejecución fue interrumpida por un error interno**: el trabajo ya realizado y el registro de ejecución de herramientas se han guardado y siguen visibles en el historial. Envía otro mensaje para continuar; si esto sigue ocurriendo, usa el botón de comentarios en la esquina inferior derecha para enviarnos esta conversación.",
   "subtaskStarted": "Subtarea iniciada",

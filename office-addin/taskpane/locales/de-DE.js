@@ -98,6 +98,8 @@ export default {
   "rechargeTitle": "Auf der Website aufladen oder Personal Pro abonnieren (öffnet im Browser)",
   "quotaExhaustedNotice": "Ihr Kontoguthaben reicht nicht aus; dieser Durchlauf wurde gestoppt. Senden Sie diese Nachricht erneut, sobald die Aufladung gutgeschrieben wurde.",
   "dataPolicyUnavailableNotice": "Das Modell ist vorübergehend nicht verfügbar. Versuchen Sie es gleich noch einmal oder wählen Sie ein anderes Modell.",
+  "emptyAnswerNotice": "Das Modell hat diesmal keine Antwort gegeben. Senden Sie Ihre Nachricht erneut oder wählen Sie ein anderes Modell. Bereits abgeschlossene Schritte werden weiterhin auf die Nutzung angerechnet.",
+  "emptyAnswerAfterChangeNotice": "Das Modell hat möglicherweise bereits Änderungen vorgenommen, aber keine Erläuterung gegeben. Prüfen Sie Ihre Dateien und Termine, bevor Sie entscheiden, ob Sie die Nachricht erneut senden. Bereits abgeschlossene Schritte werden weiterhin auf die Nutzung angerechnet.",
   "addinDefaultProjectName": "Plugin-Temporärprojekt",
   "newProjectOption": "+ Neues Projekt",
   "newProjectTitle": "Neues Projekt",

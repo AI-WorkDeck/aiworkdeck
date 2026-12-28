@@ -2176,6 +2176,11 @@ export function useAgentStream() {
                     // 没有零留存端点，且没有同样零留存的备用模型可换。模型没下线，说「暂时不可用」
                     currentAssistantBubble.value.content +=
                         '\n\n' + t('agentStream.dataPolicyUnavailableNotice') + '\n'
+                } else if (errMsg.includes('AI_EMPTY_ANSWER')) {
+                    // 模型没有给出回答（后端 LlmErrorClassifier.EMPTY_ANSWER_MARKER，#2894）；
+                    // 本轮已经改过文件、日程等时换一句，请用户先看改动
+                    currentAssistantBubble.value.content += '\n\n' + t(errMsg.includes('[AI_NOTICE:emptyAnswerAfterChange]')
+                        ? 'agentStream.emptyAnswerAfterChangeNotice' : 'agentStream.emptyAnswerNotice') + '\n'
                 } else if (errMsg.includes('AI_NETWORK_UNREACHABLE')) {
                     // 本机连不上模型网关（后端 LlmErrorClassifier.NETWORK_UNREACHABLE_MARKER）：
                     // 断网/DNS 解析不了/TLS 握手被掐断。上游原文这时往往只有一个主机名

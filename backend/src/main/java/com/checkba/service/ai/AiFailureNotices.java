@@ -74,6 +74,7 @@ public final class AiFailureNotices {
             case QUOTA_EXHAUSTED -> "quotaExhausted";
             case CONTEXT_OVERFLOW -> "contextOverflow";
             case DATA_POLICY_UNAVAILABLE -> "dataPolicyUnavailable";
+            case EMPTY_ANSWER -> EMPTY_ANSWER;
             case NETWORK_UNREACHABLE -> "networkUnreachable";
             // 与 taggedErrorMessage 同口径：没挂标记的分类，异常链是传输形态就补网络标记，
             // 前端的 includes 链先认它——这里也先认，当场与落库才是同一句
@@ -142,6 +143,14 @@ public final class AiFailureNotices {
 
     /** 这台服务器没有配置任何模型（dev-board#2611）。 */
     public static final String MODEL_NOT_CONFIGURED = "modelNotConfigured";
+
+    /** 模型没有给出回答（dev-board#2894）；后一个用于本轮已经改过文件、日程等的情形。 */
+    public static final String EMPTY_ANSWER = "emptyAnswer";
+    public static final String EMPTY_ANSWER_AFTER_CHANGE = "emptyAnswerAfterChange";
+
+    static boolean isEmptyAnswerKey(String key) {
+        return EMPTY_ANSWER.equals(key) || EMPTY_ANSWER_AFTER_CHANGE.equals(key);
+    }
 
     /** 额度类提示的键：用户的余额 / 配额用完，或余额不够这一次请求（dev-board#2509 的交办据此暂停）。 */
     public static final String QUOTA_EXHAUSTED = "quotaExhausted";

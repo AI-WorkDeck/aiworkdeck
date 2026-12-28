@@ -98,6 +98,8 @@ export default {
   "rechargeTitle": "Nạp tiền hoặc đăng ký Personal Pro trên trang web (mở trong trình duyệt)",
   "quotaExhaustedNotice": "Số dư tài khoản của bạn không đủ; lượt này đã dừng. Sau khi tiền nạp được ghi nhận, hãy gửi lại tin nhắn này để tiếp tục.",
   "dataPolicyUnavailableNotice": "Mô hình tạm thời không khả dụng. Hãy thử lại sau giây lát hoặc chọn mô hình khác.",
+  "emptyAnswerNotice": "Lần này mô hình không đưa ra câu trả lời. Hãy gửi lại tin nhắn hoặc chọn mô hình khác. Các bước đã hoàn tất vẫn được tính vào mức sử dụng.",
+  "emptyAnswerAfterChangeNotice": "Mô hình có thể đã thực hiện thay đổi nhưng không đưa ra giải thích. Hãy kiểm tra tệp và lịch của bạn trước khi quyết định có gửi lại tin nhắn hay không. Các bước đã hoàn tất vẫn được tính vào mức sử dụng.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

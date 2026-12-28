@@ -1482,6 +1482,10 @@ function handleEvent(evt, dataStr) {
       } else if (msg.includes('AI_DATA_POLICY_UNAVAILABLE')) {
         // 零留存拒绝（后端 DATA_POLICY_UNAVAILABLE_MARKER，#2274）：模型暂时没有零留存端点，标记不外漏
         currentAssistant.error = t('dataPolicyUnavailableNotice')
+      } else if (msg.includes('AI_EMPTY_ANSWER')) {
+        // 模型没有给出回答（后端 EMPTY_ANSWER_MARKER，#2894）；本轮已改过东西时换一句，请用户先看改动
+        currentAssistant.error = t(msg.includes('[AI_NOTICE:emptyAnswerAfterChange]')
+          ? 'emptyAnswerAfterChangeNotice' : 'emptyAnswerNotice')
       } else if (reason === CONSENT_REASON) {
         // 后端那句是写给没有同意卡的旧窗格的；这里卡片就在下面
         currentAssistant.error = t('consentCardTitle')

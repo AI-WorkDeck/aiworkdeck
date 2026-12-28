@@ -98,6 +98,8 @@ export default {
   "rechargeTitle": "Isi ulang atau berlangganan Personal Pro di situs web (terbuka di browser)",
   "quotaExhaustedNotice": "Saldo akun Anda tidak mencukupi; permintaan ini dihentikan. Setelah saldo isi ulang masuk, kirim ulang pesan ini untuk melanjutkan.",
   "dataPolicyUnavailableNotice": "Model untuk sementara tidak tersedia. Coba lagi sebentar lagi, atau pilih model lain.",
+  "emptyAnswerNotice": "Model tidak memberikan jawaban kali ini. Kirim ulang pesan Anda atau pilih model lain. Langkah yang sudah selesai tetap dihitung dalam penggunaan.",
+  "emptyAnswerAfterChangeNotice": "Model mungkin sudah melakukan perubahan, tetapi tidak memberikan penjelasan. Periksa file dan jadwal Anda sebelum memutuskan apakah akan mengirim ulang pesan. Langkah yang sudah selesai tetap dihitung dalam penggunaan.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

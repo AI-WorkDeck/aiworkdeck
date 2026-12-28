@@ -1813,18 +1813,19 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             String held = qwen.feed(dsml.finish()) + qwen.finish();
             if (!held.isEmpty()) handler.onNext(held);
             if (response != null) response = withDsmlCalls(response, offeredTools);
-            if (response == null || response.content() == null
-                    || ((response.content().text() == null || response.content().text().isBlank())
-                        && !response.content().hasToolExecutionRequests())) {
-                handler.onError(new EmptyResponseException(reportedUsage));
-                return;
-            }
+            // 先于下面的空回答判定：空回答照样计费，交办的估算也要这个数（dev-board#2894）
             if (providerCost && lastProviderCost != null && reasoningHandler != null) {
                 try {
                     reasoningHandler.onProviderCost(lastProviderCost);
                 } catch (RuntimeException ignored) {
                     // 只影响交办的估算；这一轮照常收尾
                 }
+            }
+            if (response == null || response.content() == null
+                    || ((response.content().text() == null || response.content().text().isBlank())
+                        && !response.content().hasToolExecutionRequests())) {
+                handler.onError(new EmptyResponseException(reportedUsage));
+                return;
             }
             handler.onComplete(response);
         }

@@ -98,6 +98,8 @@ export default {
   "rechargeTitle": "Tambah nilai atau langgan Personal Pro di laman web (dibuka dalam pelayar)",
   "quotaExhaustedNotice": "Baki akaun anda tidak mencukupi; permintaan ini dihentikan. Selepas tambah nilai dikreditkan, hantar semula mesej ini untuk meneruskan.",
   "dataPolicyUnavailableNotice": "Model tidak tersedia buat sementara waktu. Cuba lagi sebentar lagi, atau pilih model lain.",
+  "emptyAnswerNotice": "Model tidak memberikan jawapan kali ini. Hantar semula mesej anda atau pilih model lain. Langkah yang telah selesai tetap dikira dalam penggunaan.",
+  "emptyAnswerAfterChangeNotice": "Model mungkin telah membuat perubahan tetapi tidak memberikan penjelasan. Semak fail dan jadual anda sebelum memutuskan sama ada untuk menghantar semula mesej. Langkah yang telah selesai tetap dikira dalam penggunaan.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

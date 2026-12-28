@@ -64,6 +64,8 @@ class AgentOrchestratorFailoverFlowTest {
     private AgentOrchestrator orchestrator;
     private ProjectAiMessageService messages;
     private com.checkba.repository.TokenUsageRepository usageRows;
+    private ToolRegistry toolRegistry;
+    private AiFailoverProperties failover;
 
     /** 只会报错的模型（模拟 OpenRouter 把下线模型返成 404） */
     private record FailingModel(RuntimeException error) implements StreamingChatLanguageModel {
@@ -123,7 +125,7 @@ class AgentOrchestratorFailoverFlowTest {
                 .thenAnswer(inv -> new ArrayList<ChatMessage>(List.of(
                         SystemMessage.from("system"), UserMessage.from("整理一下这份合同"))));
 
-        ToolRegistry toolRegistry = mock(ToolRegistry.class);
+        toolRegistry = mock(ToolRegistry.class);
         when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(List.of());
         SkillRouter skillRouter = mock(SkillRouter.class);
         when(skillRouter.visibleTools(any(), any())).thenAnswer(inv -> inv.getArgument(1));
@@ -132,6 +134,7 @@ class AgentOrchestratorFailoverFlowTest {
 
         AiFailoverProperties failoverProperties = new AiFailoverProperties();
         failoverProperties.setModels(List.of(BACKUP));
+        failover = failoverProperties;
         AiContextProperties contextProperties = new AiContextProperties();
         RunLoopCompactor compactor =
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties));
@@ -1029,5 +1032,478 @@ class AgentOrchestratorFailoverFlowTest {
         } finally {
             recent.shutdown();
         }
+    }
+
+    // ---- 没有给出回答（dev-board#2894）：换一次模型，已改动过东西时不换 ----
+
+    private static final String EMPTY_ANSWER_TEXT =
+            "> 模型这次没有给出回答。请再发一次，或换一个模型。已完成的步骤照常计入用量。";
+    private static final String EMPTY_AFTER_CHANGE_TEXT =
+            "> 模型可能已经改动了部分内容，但没有给出说明。请先查看文件和日程，再决定是否重新发送。已完成的步骤照常计入用量。";
+    private static final String THIRD = "minimax/minimax-m3";
+
+    /** 一次请求做什么。 */
+    private interface Step extends java.util.function.Consumer<StreamingResponseHandler<AiMessage>> { }
+
+    /** 流正常收尾却没有给出回答：真实传输层走 onError(EmptyResponseException)，用量带在异常上。 */
+    private static Step empty(int in, int out, String... streamed) {
+        return h -> {
+            for (String s : streamed) h.onNext(s);
+            h.onError(new OpenRouterStreamingChatModel.EmptyResponseException(new dev.langchain4j.model.output.TokenUsage(in, out)));
+        };
+    }
+
+    private static Step reasoningThen(Step step) {
+        return h -> {
+            ((ReasoningStreamingHandler) h).onReasoning("先核对第三条……");
+            step.accept(h);
+        };
+    }
+
+    private static Step fails(String message) {
+        return h -> h.onError(new RuntimeException(message));
+    }
+
+    private static Step answers(String text) {
+        return h -> {
+            h.onNext(text);
+            h.onComplete(Response.from(AiMessage.from(text), new dev.langchain4j.model.output.TokenUsage(2017, 53)));
+        };
+    }
+
+    private static Step callsTool(String name) {
+        return h -> h.onComplete(Response.from(AiMessage.from(List.of(dev.langchain4j.agent.tool.ToolExecutionRequest.builder()
+                .id("t1").name(name).arguments("{}").build()))));
+    }
+
+    /** 给这个模型排好每次请求做什么（用完即失败），返回请求次数。 */
+    private java.util.concurrent.atomic.AtomicInteger script(String id, Step... steps) {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        org.mockito.Mockito.doReturn(new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                int i = requests.getAndIncrement();
+                if (i >= steps.length) throw new AssertionError("unexpected request " + (i + 1) + " to " + id);
+                steps[i].accept(handler);
+            }
+
+            @Override
+            public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
+                                 StreamingResponseHandler<AiMessage> handler) {
+                generate(messages, handler);
+            }
+        }).when(chatModelFactory).getStreamingChatModel(id);
+        return requests;
+    }
+
+    private void tool(String name, boolean readOnly, boolean success) {
+        when(toolRegistry.isReadOnlyTool(name)).thenReturn(readOnly);
+        when(toolRegistry.execute(eq(name), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, success));
+    }
+
+    private String errorEvent() {
+        return sseData.get(sseEvents.lastIndexOf("error"));
+    }
+
+    /** 最后一次落库的回答（对话重开时看到的）。 */
+    private String savedAnswer() {
+        return org.mockito.Mockito.mockingDetails(messages).getInvocations().stream()
+                .filter(inv -> inv.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(inv -> (String) inv.getArgument(4)).reduce((x, y) -> y).orElseThrow();
+    }
+
+    private void endsWith(String conversationId, String key, String text) {
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get(conversationId).status());
+        assertTrue(errorEvent().contains("AI_EMPTY_ANSWER"), errorEvent());
+        assertTrue(errorEvent().endsWith("[AI_NOTICE:" + key + "]"), errorEvent());
+        assertTrue(savedAnswer().endsWith(text), savedAnswer());
+    }
+
+    @Test
+    @DisplayName("#2894：没有给出回答 → 换备用模型回答；两个模型的用量各记一次")
+    void emptyAnswerIsAnsweredByTheBackupAndBothAreRecorded() {
+        var primary = script(PRIMARY, empty(1013, 107));
+        var backup = script(BACKUP, answers("第三条的违约金过高。"));
+
+        run("conv-empty");
+
+        assertEquals(List.of(1, 1), List.of(primary.get(), backup.get()));
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty").status());
+        assertTrue(savedAnswer().contains("第三条的违约金过高。"), savedAnswer());
+        assertTrue(allText().contains("没有给出回答"), "说明为什么换模型：" + allText());
+        var saved = org.mockito.ArgumentCaptor.forClass(com.checkba.model.entity.TokenUsage.class);
+        verify(usageRows, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertEquals(List.of(PRIMARY, BACKUP), saved.getAllValues().stream().map(u -> u.getModel()).toList());
+        assertEquals(List.of(1120, 2070), saved.getAllValues().stream().map(u -> u.getTotalTokens()).toList());
+    }
+
+    @Test
+    @DisplayName("#2894：只想了没回答，照样换模型")
+    void reasoningWithoutAnswerSwitches() {
+        script(PRIMARY, reasoningThen(empty(10, 2)));
+        var backup = script(BACKUP, answers("好的。"));
+        run("conv-empty-reasoning");
+        assertEquals(1, backup.get());
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty-reasoning").status());
+    }
+
+    @Test
+    @DisplayName("#2894：只流出空白，照样换模型；已流出正文则不换")
+    void whitespaceSwitchesButVisibleTextDoesNot() {
+        script(PRIMARY, empty(10, 2, "\n\n", "  "));
+        var backup = script(BACKUP, answers("好的。"), answers("不该再问"));
+        run("conv-empty-blank");
+        assertEquals(1, backup.get());
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty-blank").status());
+
+        script(PRIMARY, empty(10, 2, "第三条"));
+        run("conv-empty-half");
+        assertEquals(1, backup.get(), "用户已经看到正文，不再换模型");
+        assertTrue(savedAnswer().contains("第三条"), savedAnswer());
+        assertFalse(errorEvent().contains("AI_EMPTY_ANSWER"), "已有正文，不说没有给出回答：" + errorEvent());
+    }
+
+    @Test
+    @DisplayName("#2894：备用模型也没有给出回答 → 一共两次请求，不换第三个")
+    void bothEmptyEndsAfterTwoRequests() {
+        failover.setModels(List.of(BACKUP, THIRD));
+        var primary = script(PRIMARY, empty(10, 2));
+        var backup = script(BACKUP, empty(20, 4));
+        var third = script(THIRD, answers("不该问到"));
+
+        run("conv-empty-both");
+
+        assertEquals(List.of(1, 1, 0), List.of(primary.get(), backup.get(), third.get()));
+        endsWith("conv-empty-both", "emptyAnswer", EMPTY_ANSWER_TEXT);
+        assertFalse(savedAnswer().contains(EMPTY_AFTER_CHANGE_TEXT));
+        verify(usageRows, org.mockito.Mockito.times(2)).save(any());
+    }
+
+    @Test
+    @DisplayName("#2894：换过一次之后，备用模型不论出什么错都不再换第三个")
+    void noThirdModelWhateverTheBackupFailsWith() {
+        failover.setModels(List.of(BACKUP, THIRD));
+        for (Step failure : List.of(fails("status code: 404 - No endpoints found for " + BACKUP),
+                // 已经在思考：不在同一模型上重试，原本会直接换模型
+                reasoningThen(fails("status code: 502 - upstream")))) {
+            script(PRIMARY, empty(10, 2));
+            var backup = script(BACKUP, failure);
+            var third = script(THIRD, answers("不该问到"));
+            run("conv-empty-then-error");
+            assertEquals(List.of(1, 0), List.of(backup.get(), third.get()));
+            assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-empty-then-error").status());
+            assertFalse(errorEvent().contains("AI_EMPTY_ANSWER"), "说的是备用模型的错：" + errorEvent());
+        }
+    }
+
+    @Test
+    @DisplayName("#2894：国际站服务条款拒绝的那张安全网，换过一次之后也不再换")
+    void noThirdModelThroughTheProviderTermsNet() {
+        intlPlatform(DEEPSEEK, KIMI, GROK);
+        var tos = fails("status code: 403 - The request is prohibited due to a violation of provider Terms Of Service.");
+        var first = script(DEEPSEEK, empty(10, 2));
+        var others = List.of(script(KIMI, tos, tos), script(GROK, tos, tos));
+        runModel(DEEPSEEK, "conv-empty-tos");
+        assertEquals(1, first.get());
+        assertEquals(1, others.get(0).get() + others.get(1).get());
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-empty-tos").status());
+    }
+
+    @Test
+    @DisplayName("#2894：本轮已写过文档或存过日程 → 不换模型，请用户先看改动")
+    void afterAChangeNoOtherModelRuns() {
+        for (String name : List.of("doc_replace_paragraph", "task_create")) {
+            tool(name, false, true);
+            var primary = script(PRIMARY, callsTool(name), empty(10, 2));
+            var backup = script(BACKUP, answers("不该问到"));
+            run("conv-empty-" + name);
+            verify(toolRegistry).execute(eq(name), any(), any());
+            assertEquals(List.of(2, 0), List.of(primary.get(), backup.get()), name);
+            endsWith("conv-empty-" + name, "emptyAnswerAfterChange", EMPTY_AFTER_CHANGE_TEXT);
+        }
+    }
+
+    @Test
+    @DisplayName("#2894：只读工具和失败的工具没有改动任何东西，照样换模型")
+    void readOnlyOrFailedToolsStillAllowTheSwitch() {
+        tool("extract_file_text", true, true);
+        tool("task_create", false, false);
+        for (String name : List.of("extract_file_text", "task_create")) {
+            script(PRIMARY, callsTool(name), empty(10, 2));
+            var backup = script(BACKUP, answers("好的。"));
+            run("conv-empty-after-" + name);
+            verify(toolRegistry).execute(eq(name), any(), any());
+            assertEquals(1, backup.get(), name);
+            assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty-after-" + name).status());
+        }
+    }
+
+    @Test
+    @DisplayName("#2894：自己的账户与境内平台不换模型，但说的是新文案")
+    void ownAccountAndDomesticPlatformDoNotSwitch() {
+        var backup = script(BACKUP, answers("不该问到"));
+        when(chatModelFactory.usesOwnAccount()).thenReturn(true);
+        when(chatModelFactory.resolveEffectiveModelId(any())).thenReturn(PRIMARY);
+        when(chatModelFactory.effectiveModelSupportsTools(any())).thenReturn(true);
+        script(PRIMARY, empty(10, 2));
+        run("conv-empty-own");
+        endsWith("conv-empty-own", "emptyAnswer", EMPTY_ANSWER_TEXT);
+
+        when(chatModelFactory.usesOwnAccount()).thenReturn(false);
+        when(chatModelFactory.isDomesticPlatform()).thenReturn(true);
+        script(PRIMARY, empty(10, 2));
+        run("conv-empty-cn");
+        endsWith("conv-empty-cn", "emptyAnswer", EMPTY_ANSWER_TEXT);
+        assertEquals(0, backup.get());
+    }
+
+    @Test
+    @DisplayName("#2894：起跑模型零留存时，只换到同样零留存的备用模型")
+    void theSwitchKeepsZeroRetention() {
+        zdrList(PRIMARY, ZDR_BACKUP);
+        failover.setModels(List.of(BACKUP, ZDR_BACKUP));
+        script(PRIMARY, empty(10, 2));
+        var retaining = script(BACKUP, answers("不该问到"));
+        var zdr = script(ZDR_BACKUP, answers("好的。"));
+        run("conv-empty-zdr");
+        assertEquals(List.of(0, 1), List.of(retaining.get(), zdr.get()));
+    }
+
+    @Test
+    @DisplayName("#2894：从 onComplete 来的空响应——已改动过东西或已换过一次就不重试，文案同上")
+    void emptyCompletionUsesTheSameTextsAndDoesNotPayAgain() {
+        Step blank = h -> h.onComplete(Response.from(AiMessage.from("")));
+        tool("task_create", false, true);
+        var primary = script(PRIMARY, callsTool("task_create"), blank);
+        run("conv-blank-change");
+        assertEquals(2, primary.get());
+        endsWith("conv-blank-change", "emptyAnswerAfterChange", EMPTY_AFTER_CHANGE_TEXT);
+
+        script(PRIMARY, empty(10, 2));
+        var backup = script(BACKUP, blank);
+        run("conv-blank-backup");
+        assertEquals(1, backup.get());
+        endsWith("conv-blank-backup", "emptyAnswer", EMPTY_ANSWER_TEXT);
+
+        when(chatModelFactory.isDomesticPlatform()).thenReturn(true);
+        script(PRIMARY, blank);
+        run("conv-blank-cn");
+        endsWith("conv-blank-cn", "emptyAnswer", EMPTY_ANSWER_TEXT);
+    }
+
+    @Test
+    @DisplayName("#2894：交办运行拿到的原因与文案和对话里一致；写稿那一轮也不换成「草稿没有写成」")
+    void anAssignmentRunShowsTheSameNotice() {
+        failover.setModels(List.of());
+        script(PRIMARY, empty(10, 2));
+        run("assign-empty");
+        assertEquals("emptyAnswer", orchestrator.takeAssignmentFailureKey("assign-empty"));
+
+        AgentOrchestrator.RunGuard guard = new AgentOrchestrator.RunGuard("assign-empty-draft", "r", 1);
+        guard.assignmentRun = true;
+        guard.assignmentDrafting = true;
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "handleStreamErrorTerminal", guard, "1", 7L,
+                new OpenRouterStreamingChatModel.EmptyResponseException(null), LlmErrorClassifier.Kind.EMPTY_ANSWER, new StringBuilder());
+        assertEquals("emptyAnswer", orchestrator.takeAssignmentFailureKey("assign-empty-draft"));
+    }
+
+    @Test
+    @DisplayName("#2894：换过一次、改动过东西，两条都随重启检查点保存")
+    void theSwitchAndTheChangeSurviveARestart() {
+        for (boolean set : new boolean[]{true, false}) {
+            AgentOrchestrator.RunGuard before = new AgentOrchestrator.RunGuard("c", "r", 1);
+            before.emptyAnswerSwitched = set;
+            before.emptyAnswerRoundPending = set;
+            before.toolChangedSomething = set;
+            Object snapshot = org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "snapshotRestartGuard", before);
+            AgentOrchestrator.RunGuard after = new AgentOrchestrator.RunGuard("c", "r", 1);
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "restoreRestartGuard", after, snapshot);
+            assertEquals(set, after.emptyAnswerSwitched);
+            assertEquals(set, after.emptyAnswerRoundPending);
+            assertEquals(set, (boolean) org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "changedSomething", after));
+        }
+    }
+
+    /** 工具真的执行后返回这段回执（不是只读工具）。 */
+    private void writeTool(String name, String output) {
+        when(toolRegistry.isReadOnlyTool(name)).thenReturn(false);
+        when(toolRegistry.execute(eq(name), any(), any())).thenReturn(new ToolRegistry.ToolResult(output, null, true));
+    }
+
+    @Test
+    @DisplayName("#2894 R1：换来的模型在接手的那一轮出 502 → 立刻收尾，不再安排重试")
+    void emptyAnswerBackup502MustTerminateWithoutSchedulingAnotherRequest() {
+        var primary = script(PRIMARY, empty(10, 2));
+        var backup = script(BACKUP, fails("status code: 502 - upstream"));
+        try {
+            run("conv-empty-502");
+            assertEquals(List.of(1, 1), List.of(primary.get(), backup.get()));
+            assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-empty-502").status());
+            assertFalse(allText().contains("秒后自动重试"), allText());
+            assertFalse(errorEvent().contains("AI_EMPTY_ANSWER"), "说的是这一次的错：" + errorEvent());
+        } finally {
+            orchestrator.setCancelled("conv-empty-502");
+        }
+    }
+
+    @Test
+    @DisplayName("#2894 R1：换来的模型说上下文超限、压缩也确实能缩小 → 仍不再发请求")
+    void theBlockedRoundIsNotReplayedAfterCompaction() {
+        RunLoopCompactor shrinking = mock(RunLoopCompactor.class);
+        when(shrinking.compact(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+        when(shrinking.forceCompact(any(), any())).thenAnswer(inv -> new ArrayList<>(inv.<List<ChatMessage>>getArgument(0)));
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "runLoopCompactor", shrinking);
+        Step overflow = fails("status code: 400 - This model's maximum context length is 131072 tokens. However, you requested 140000 tokens");
+
+        // 对照：没有因空回答换过模型时，压缩后照常重放一次
+        var ordinary = script(PRIMARY, overflow, answers("好的。"));
+        run("conv-overflow-ordinary");
+        assertEquals(2, ordinary.get());
+
+        script(PRIMARY, empty(10, 2));
+        var backup = script(BACKUP, overflow, answers("不该再问"));
+        run("conv-empty-overflow");
+        assertEquals(1, backup.get());
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-empty-overflow").status());
+    }
+
+    @Test
+    @DisplayName("#2894 R1：传输层问能不能重发——平时可以，换来的模型接手的那一轮不行，它跑完一轮之后又可以")
+    void theResendCheckFollowsTheBlockedRound() {
+        tool("extract_file_text", true, true);
+        List<String> asked = new ArrayList<>();
+        java.util.function.BiFunction<String, Step, Step> asking = (name, step) -> h -> {
+            asked.add(name + "=" + ((ReasoningStreamingHandler) h).mayResend());
+            step.accept(h);
+        };
+        script(PRIMARY, asking.apply("primary", empty(10, 2)));
+        script(BACKUP, asking.apply("taken over", callsTool("extract_file_text")), asking.apply("next round", answers("好的。")));
+        run("conv-empty-resend");
+        assertEquals(List.of("primary=true", "taken over=false", "next round=true"), asked);
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty-resend").status());
+    }
+
+    @Test
+    @DisplayName("#2894 R1：换来的模型跑完一轮之后再遇 502 → 常规重试照旧，仍不换第三个模型")
+    void afterACompletedRoundTheOrdinaryRetryIsBack() throws Exception {
+        failover.setModels(List.of(BACKUP, THIRD));
+        tool("extract_file_text", true, true);
+        script(PRIMARY, empty(10, 2));
+        var backup = script(BACKUP, callsTool("extract_file_text"), fails("status code: 502 - upstream"), answers("好的。"));
+        var third = script(THIRD, answers("不该问到"));
+        run("conv-empty-later-502");
+        assertTrue(allText().contains("秒后自动重试"), allText());
+        long deadline = System.currentTimeMillis() + 40_000;
+        while (runState.get("conv-empty-later-502").status() == AgentRunStateService.RunStatus.RUNNING
+                && System.currentTimeMillis() < deadline) Thread.sleep(50);
+        assertEquals(List.of(3, 0), List.of(backup.get(), third.get()));
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty-later-502").status());
+    }
+
+    @Test
+    @DisplayName("#2894 R2：编辑器写入超时、结局未知 → 按可能改过算，不换模型")
+    void anUncertainEditorWriteMustPreventEmptyAnswerFailover() {
+        writeTool("doc_insert_at_cursor", EditorBridgeService.TIMEOUT_RESULT_JSON);
+        var primary = script(PRIMARY, callsTool("doc_insert_at_cursor"), empty(10, 2));
+        var backup = script(BACKUP, answers("不该问到"));
+        run("conv-empty-uncertain");
+        assertEquals(List.of(2, 0), List.of(primary.get(), backup.get()));
+        endsWith("conv-empty-uncertain", "emptyAnswerAfterChange", EMPTY_AFTER_CHANGE_TEXT);
+    }
+
+    @Test
+    @DisplayName("#2894 R2：工具执行中抛出来 → 同样按可能改过算")
+    void aToolThatThrowsMayHaveChangedSomething() {
+        when(toolRegistry.execute(eq("task_create"), any(), any())).thenThrow(new IllegalStateException("boom"));
+        AgentOrchestrator.RunGuard guard = new AgentOrchestrator.RunGuard("c", "r", 1);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "dispatchTool",
+                        "task_create", "{}", 1L, "c", 7L, PRIMARY, guard));
+        assertTrue(guard.toolChangedSomething);
+    }
+
+    @Test
+    @DisplayName("#2894 R3：旧检查点没有这两个字段，不能当作没改过")
+    void aLegacyCheckpointMustNotProveThereWereNoChanges() {
+        com.fasterxml.jackson.databind.node.ObjectNode snapshot = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                orchestrator, "snapshotRestartGuard", new AgentOrchestrator.RunGuard("c", "r", 1));
+        assertNotNull(snapshot.remove("changedSomething"));
+        assertNotNull(snapshot.remove("emptyAnswerSwitched"));
+        assertNotNull(snapshot.remove("emptyAnswerRoundPending"));
+        AgentOrchestrator.RunGuard after = new AgentOrchestrator.RunGuard("c", "r", 1);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "restoreRestartGuard", after, snapshot);
+        assertTrue((boolean) org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "changedSomething", after));
+    }
+
+    @Test
+    @DisplayName("#2894 R4：要打开的就是已打开的那份文档，什么都没改")
+    void openingTheAlreadyActiveDocumentIsNotAChange() {
+        when(toolRegistry.resolve(any())).thenReturn(java.util.Optional.empty());
+        AgentOrchestrator.RunGuard guard = new AgentOrchestrator.RunGuard("c", "r", 1);
+        guard.activeFileId = 33L;
+        guard.activeFileName = "sample.docx";
+        ToolRegistry.ToolResult result = org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "dispatchTool",
+                "doc_open_file", "{\"fileId\":\"33\"}", 1L, "c", 7L, PRIMARY, guard);
+        assertTrue(result.success());
+        verify(toolRegistry, never()).execute(any(), any(), any());
+        assertFalse((boolean) org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "changedSomething", guard));
+    }
+
+    @Test
+    @DisplayName("#2894 R4：记计划、读技能说明、打开文档、声明「未改动」都不算改动；派子任务算")
+    void toolsThatChangeNothingAllowTheSwitch() {
+        writeTool("todo_write", "ok");
+        writeTool("use_skill", "ok");
+        writeTool("doc_open_file", "ok");
+        writeTool("text_file_replace", ToolRegistry.ToolResult.UNCHANGED_PREFIX + "没有找到要替换的文字");
+        for (String name : List.of("todo_write", "use_skill", "doc_open_file", "text_file_replace")) {
+            script(PRIMARY, callsTool(name), empty(10, 2));
+            var backup = script(BACKUP, answers("好的。"));
+            run("conv-empty-nochange-" + name);
+            verify(toolRegistry).execute(eq(name), any(), any());
+            assertEquals(1, backup.get(), name);
+            assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty-nochange-" + name).status());
+        }
+
+        writeTool("dispatch_subtask", "ok");
+        script(PRIMARY, callsTool("dispatch_subtask"), empty(10, 2));
+        var backup = script(BACKUP, answers("不该问到"));
+        run("conv-empty-subtask");
+        assertEquals(0, backup.get());
+        endsWith("conv-empty-subtask", "emptyAnswerAfterChange", EMPTY_AFTER_CHANGE_TEXT);
+    }
+
+    @Test
+    @DisplayName("#2894 R2：回执说「可能已执行」或「做了一部分」算改过；普通的拒绝与失败不算")
+    void whichToolResultsMayHaveChangedSomething() {
+        for (String output : List.of("ok",
+                "Error executing tool: null",
+                "Error: Python execution timed out (120s limit).",
+                "Error: Python 沙箱执行失败（依赖本机 Docker）: x",
+                "Error: Image insertion did not complete; inspect the target slide before continuing",
+                "Error: transport_error: MCP connection failed or timed out.",
+                "Error: {\"content\":[]}",
+                "Error from MCP server: upstream closed",
+                "Error: 第 3/5 个文件「丙」写入失败，已停止；此前已建成 2 个：甲、乙。失败原因：x",
+                "Error: file 3/5 \"c\" failed, stopped; 2 file(s) were already created: a, b. Cause: x",
+                "{\"error\":\"操作超时（60 秒）\"}",
+                "{\"error\":\"x\",\"partialResult\":{\"rows\":2}}",
+                "{\"error\":\"x\",\"errorCode\":\"SHEET_WRITE_PARTIAL\"}",
+                "{\"error\":\"x\",\"created\":true}",
+                "{\"error\":\"x\",\"replaced\":2}",
+                "{\"error\":\"x\",\"hits\":[{\"slideNumber\":1}]}",
+                EditorBridgeService.TIMEOUT_RESULT_JSON))
+            assertTrue(AgentOrchestrator.mayHaveChanged(new ToolRegistry.ToolResult(output, null, true)), output);
+        for (String output : List.of("Error: file not found",
+                "错误：缺少参数 title",
+                "Error: invalid_arguments: Invalid MCP arguments.",
+                "Error from MCP server: 1 validation error for call[search]",
+                "Error: 第 1/5 个文件「甲」写入失败，已停止；此前已建成 0 个：。失败原因：x",
+                "Error: file 1/5 \"a\" failed, stopped; 0 file(s) were already created: . Cause: x",
+                "{\"error\":\"没有打开的文档\"}",
+                "{\"error\":\"x\",\"created\":false,\"replaced\":0,\"hits\":[]}",
+                ToolRegistry.ToolResult.UNCHANGED_PREFIX + "没有找到"))
+            assertFalse(AgentOrchestrator.mayHaveChanged(new ToolRegistry.ToolResult(output, null, true)), output);
+        assertFalse(AgentOrchestrator.mayHaveChanged(new ToolRegistry.ToolResult("ok", null, false)), "没有这个工具");
     }
 }

@@ -29,6 +29,7 @@ const {
   chooseModel, selectedSkillIds
 } = await import('./chatSession.js')
 const { createSseConnection } = await import('./sse.js')
+const { t } = await import('./i18n.js')
 
 function jsonReply(body, ok = true, status = 200) {
   return { ok, status, json: async () => body }
@@ -258,6 +259,48 @@ test('零留存拒绝换成「暂时不可用」文案，协议标记与上游�
     assert.notEqual(last.errorKind, 'quota')
     assert.ok(!last.error.includes('AI_DATA_POLICY_UNAVAILABLE'), '协议标记不许外漏给用户')
     assert.ok(!/data policy/i.test(last.error), '上游原文不许外漏')
+    assert.equal(streaming.value, false)
+  } finally {
+    await stop()
+    f.restore()
+  }
+})
+
+for (const [tag, key] of [['emptyAnswer', 'emptyAnswerNotice'], ['emptyAnswerAfterChange', 'emptyAnswerAfterChangeNotice']]) test(`没有给出回答换成对应文案，协议标记不外漏（#2894 ${tag}）`, async () => {
+  store.clear()
+  const chunks = [
+    sseEvent('error', { message: `Stream Error: AI_EMPTY_ANSWER: Stream ended without usable assistant content [AI_NOTICE:${tag}]` })
+  ]
+  const f = stubFetch((url) => {
+    if (url.includes('/api/ai/history')) return jsonReply([])
+    if (url.endsWith('/api/agent/conversations')) return jsonReply({ conversationId: 'conv-sr-' + tag })
+    if (url.includes('/api/agent/connect/')) return sseScriptedResponse([])
+    if (url.endsWith('/api/agent/chat')) return jsonReply({ code: 0 })
+    if (url.includes('/api/ai/models') || url.includes('/api/skills/list')) return jsonReply([], false, 404)
+    if (url.includes('/api/agent/cancel/')) return jsonReply({})
+    throw new Error('未预期请求: ' + url)
+  })
+  try {
+    await activateSession({
+      settings: { serverUrl: 'https://x.example', token: 'awdt_sr' + tag }, projectId: '23'
+    })
+    await stop()
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('/api/agent/connect/')) return sseScriptedResponse(chunks)
+      if (String(url).endsWith('/api/agent/chat')) return jsonReply({ code: 0 })
+      if (String(url).includes('/api/ai/history')) return jsonReply([])
+      return jsonReply({}, false, 404)
+    }
+    input.value = '触发没有回答'
+    await send()
+    assert.ok(await until(() => {
+      const last = messages.value[messages.value.length - 1]
+      return last && last.role === 'assistant' && last.error
+    }), '等待 error 事件超时')
+    const last = messages.value[messages.value.length - 1]
+    assert.notEqual(last.errorKind, 'quota')
+    assert.equal(last.error, t(key))
+    assert.notEqual(last.error, key)
     assert.equal(streaming.value, false)
   } finally {
     await stop()

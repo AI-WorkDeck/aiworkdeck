@@ -98,6 +98,8 @@ export default {
   "rechargeTitle": "Web sitesinden bakiye yükleyin veya Personal Pro’ya katılın (tarayıcıda açılır)",
   "quotaExhaustedNotice": "Hesap bakiyeniz yetersiz; bu istek durduruldu. Yüklediğiniz tutar hesabınıza geçince devam etmek için bu mesajı yeniden gönderin.",
   "dataPolicyUnavailableNotice": "Model geçici olarak kullanılamıyor. Birazdan tekrar deneyin veya başka bir model seçin.",
+  "emptyAnswerNotice": "Model bu kez yanıt vermedi. Mesajınızı yeniden gönderin veya başka bir model seçin. Tamamlanmış adımlar kullanıma dahil edilmeye devam eder.",
+  "emptyAnswerAfterChangeNotice": "Model bazı değişiklikleri zaten yapmış olabilir ancak açıklama yapmadı. Mesajı yeniden gönderip göndermeyeceğinize karar vermeden önce dosyalarınızı ve takviminizi kontrol edin. Tamamlanmış adımlar kullanıma dahil edilmeye devam eder.",
   "addinDefaultProjectName": "Eklenti Geçici Projesi",
   "newProjectOption": "+ Yeni proje",
   "newProjectTitle": "Yeni proje",

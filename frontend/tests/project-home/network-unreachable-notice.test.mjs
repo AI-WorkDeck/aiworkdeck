@@ -112,6 +112,13 @@ test('断网标记 → 「网络连接异常」引导，而不是把英文主机
     '不能退回到「执行中断: <英文原文>」——那正是本卡要消灭的观感')
 })
 
+test('没有给出回答（dev-board#2894）：换成专门的文案；本轮已改过东西时是另一句', () => {
+  const plain = renderError('Stream Error: AI_EMPTY_ANSWER: Stream ended without usable assistant content [AI_NOTICE:emptyAnswer]')
+  assert.equal(plain.trim(), 'agentStream.emptyAnswerNotice')
+  const changed = renderError('Stream Error: AI_EMPTY_ANSWER: Stream ended without usable assistant content [AI_NOTICE:emptyAnswerAfterChange]')
+  assert.equal(changed.trim(), 'agentStream.emptyAnswerAfterChangeNotice')
+})
+
 test('防空断言：没有标记的错误仍走通用「执行中断」，既有四条标记不被改坏', () => {
   const raw = renderError('Stream Error: boom')
   assert.doesNotMatch(raw, /boom/, 'X7: raw backend text never goes into the answer body')

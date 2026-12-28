@@ -32,6 +32,8 @@ export default {
   contextOverflowNotice: '> **The conversation exceeds the model context window**: automatic compression was attempted but it still does not fit. Start a new conversation, or attach fewer or shorter files.',
   networkUnreachableNotice: '> **Network connection failed**: could not reach the AI service. The network may be disconnected, or there may be a problem with your network settings. Check your connection and send the message again.',
   dataPolicyUnavailableNotice: '> **The model is temporarily unavailable.** Try again in a moment, or pick another model.',
+  emptyAnswerNotice: '> The model gave no answer this time. Send your message again or choose another model. The steps already completed still count toward usage.',
+  emptyAnswerAfterChangeNotice: '> The model may already have made changes but gave no explanation. Check your files and schedule before you decide whether to send the message again. The steps already completed still count toward usage.',
   interruptedRunEndedNotice: '> **The connection was interrupted**: this run finished in the background while the connection was down, so the text above may be incomplete. Refresh the page or reopen this conversation to see the full record.',
   internalErrorNotice: '> **This run was interrupted by an internal error**: the work already done and the tool execution log have been saved and remain visible in the history. Send another message to continue; if this keeps happening, use the feedback button in the bottom-right corner to send us this conversation.',
   // Subtask progress rows
