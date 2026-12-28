@@ -16,8 +16,8 @@ function loadOptions(api) {
     .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
     .replace(/export\s+default/, 'return')
   const factory = new Function(
-    'getVersionTimeline', 'getDraftTimeline', 'VersionNodeDetail', 'uni', body)
-  return factory(api.getVersionTimeline, api.getDraftTimeline, {}, { showToast() {} })
+    'getVersionTimeline', 'getDraftTimeline', 'VersionNodeDetail', 'VideoGuideLink', 'uni', body)
+  return factory(api.getVersionTimeline, api.getDraftTimeline, {}, {}, { showToast() {} })
 }
 
 function makeVm(options, props) {

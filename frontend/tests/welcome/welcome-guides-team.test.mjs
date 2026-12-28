@@ -16,22 +16,30 @@ function computed(name, deps) {
 }
 
 const guides = computed('guides', { siteBaseUrl: () => 'https://www.workdeck.ai' })
-const urls = locale => guides.call({ $i18n: { locale }, $t: k => k }).map(g => g.url)
+const urls = locale => guides.call({ $i18n: { locale }, $t: k => k }).map(g => g.url).filter(Boolean)
 
 test('walkthrough links carry the site language and current paths', () => {
   assert.deepEqual(urls('zh-CN'), [
     'https://www.workdeck.ai/zh/start',
-    'https://www.workdeck.ai/zh/videos',
     'https://www.workdeck.ai/zh/marketplace/plugins',
   ])
-  assert.deepEqual(urls('zh-TW').map(u => u.split('/')[3]), ['zh', 'zh', 'zh'])
+  assert.deepEqual(urls('zh-TW').map(u => u.split('/')[3]), ['zh', 'zh'])
   assert.deepEqual(urls('en-US'), [
     'https://www.workdeck.ai/en/start',
-    'https://www.workdeck.ai/en/videos',
     'https://www.workdeck.ai/en/marketplace/plugins',
   ])
-  assert.deepEqual(urls('ja-JP').map(u => u.split('/')[3]), ['en', 'en', 'en'])
+  assert.deepEqual(urls('ja-JP').map(u => u.split('/')[3]), ['en', 'en'])
   for (const u of urls('en-US')) assert.doesNotMatch(u, /workdeck\.ai\/(showcase|plugins|start)$/)
+})
+
+test('the videos card opens the website in the browser, the other cards a workbench tab', () => {
+  const start = pane.indexOf('    openGuide(guide) {')
+  const opened = [], emitted = []
+  const { openGuide } = new Function('openVideoGuide', `return ({${pane.slice(start, pane.indexOf('\n    },', start) + 6)}})`)(() => opened.push('videos'))
+  const host = { $emit: (...a) => emitted.push(a) }
+  for (const g of guides.call({ $i18n: { locale: 'en-US' }, $t: k => k })) openGuide.call(host, g)
+  assert.deepEqual(opened, ['videos'])
+  assert.deepEqual(emitted.map(([name, url]) => [name, url.split('/').pop()]), [['open-url', 'start'], ['open-url', 'plugins']])
 })
 
 test('the team action is labelled for what it opens (Settings › Team), in every locale', async () => {

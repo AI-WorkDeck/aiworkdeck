@@ -18,6 +18,16 @@ export const HELP_COMMANDS = [
     menu: 'help', group: 1,
     run: 'app:openUrl:https://aiworkdeck.com/start',
   },
+  // Website video page: site in use, app language (utils/videoGuides.js)
+  {
+    id: 'help.videos',
+    label: {
+      zh: '视频教程', 'zh-TW': '影片教學', en: 'Video Guides',
+      'ja-JP': '動画ガイド', 'ko-KR': '영상 가이드', 'th-TH': 'วิดีโอสอนใช้งาน', 'ms-MY': 'Panduan video', 'id-ID': 'Panduan video', 'vi-VN': 'Video hướng dẫn', 'fr-FR': 'Tutoriels vidéo', 'de-DE': 'Video-Anleitungen', 'es-ES': 'Videotutoriales', 'pt-BR': 'Tutoriais em vídeo', 'it-IT': 'Video tutorial', 'ru-RU': 'Видеоуроки', 'el-GR': 'Βίντεο οδηγοί', 'tr-TR': 'Video rehberler', 'nl-NL': 'Videogidsen', 'hi-IN': 'वीडियो गाइड', 'ar-SA': 'أدلة الفيديو',
+    },
+    menu: 'help', group: 1,
+    run: 'app:openVideoGuides',
+  },
   {
     id: 'help.shortcuts',
     label: { zh: '快捷键速查', 'zh-TW': '快速鍵一覽', en: 'Keyboard Shortcuts' },
