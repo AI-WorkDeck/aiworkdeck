@@ -409,7 +409,7 @@ export VITE_QUICKSTART_DEMO_PROJECT_ID="$DEMO_ID"
 export VITE_API_BASE_URL="same-origin"
 export AWD_BACKEND_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT"
 
-say "启动前端（仅监听本机 127.0.0.1:$WEB_PORT，日志 .quickstart/frontend.log）"
+say "启动前端（仅监听本机 127.0.0.1:${WEB_PORT}，日志 .quickstart/frontend.log）"
 spawn node node_modules/@dcloudio/vite-plugin-uni/bin/uni.js --host 127.0.0.1 --port "$WEB_PORT" > "$DATA/frontend.log" 2>&1
 FRONTEND_PID=$LAST_PID
 for i in $(seq 1 120); do
