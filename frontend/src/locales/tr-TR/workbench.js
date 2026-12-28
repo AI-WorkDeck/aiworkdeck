@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Örnek",
+    sampleNotice: "Bu demo projesindeki izlenen değişiklikler, dayanak bağlantıları ve alternatif taslak önceden hazırlanmış örneklerdir; yapay zeka tarafından canlı üretilmemiştir.",
+    editorDegradedTitle: "Düzenleyici kurulamadı. Şimdilik yalnızca önizleme kullanılabilir.",
+    editorDegradedBody: "Demo salt okunur önizleme modunda başlatıldı; doğrulanmamış düzenleyici dosyaları asla yüklenmez.",
+  },
 }

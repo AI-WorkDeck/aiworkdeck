@@ -120,6 +120,18 @@ export function packSourceTarball({
 
     pruneExcludedPaths(stageRoot)
 
+    // Preserve the pinned LOWA engine URL from desktop-build.yml before .github/ is gone
+    // so demo/tools/lowa-pin.sh and quickstart editor verification work inside release tarballs.
+    const lowaPinScript = path.join(repoRoot, 'demo/tools/lowa-pin.sh')
+    if (existsSync(lowaPinScript)) {
+      const pinnedLowaUrl = execFileSync('/bin/bash', [lowaPinScript], { encoding: 'utf8' }).trim()
+      if (pinnedLowaUrl) {
+        const pinDest = path.join(stageRoot, 'scripts/quickstart/lowa-pin.txt')
+        mkdirSync(path.dirname(pinDest), { recursive: true })
+        writeFileSync(pinDest, `${pinnedLowaUrl}\n`, 'utf8')
+      }
+    }
+
     const manifestDest = path.join(stageRoot, DEFAULT_MANIFEST_REL)
     const commitDest = path.join(stageRoot, SOURCE_COMMIT_REL)
     mkdirSync(path.dirname(manifestDest), { recursive: true })

@@ -300,6 +300,39 @@ class AgentOrchestratorInboxTest {
         assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains(sentence)), sseEvents.toString());
     }
 
+    /** dev-board#2895: the lawyer asked, then took it back while the turn was running: a card, nothing written. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"算了,0", "Never mind.,0", "字体用宋体,1"})
+    void aWithdrawalSentDuringTheTurnRevokesTheScheduleRequest(String interjection, int expected) throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger written = new AtomicInteger();
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(tools.execute(eq("task_create"), any(), any())).thenAnswer(inv -> {
+            if (!ScheduleConfirmation.proposing()) written.incrementAndGet();
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(tools.hasTool("task_create")).thenReturn(true);
+        var create = ToolExecutionRequest.builder().id("t1").name("task_create").arguments("{\"title\":\"Hearing\",\"dueDate\":\"2027-01-05\"}").build();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))),
+                AiMessage.from(List.of(create)), AiMessage.from("好的。")));
+        var ask = request("把开庭加到日程", "schedule-first", "steer");
+        ask.setMode("AGENT");
+        var first = inbox.submit(ask, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        inbox.submit(request(interjection, "schedule-steer", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(expected, written.get());
+        assertEquals(expected == 0, sseEvents.stream().anyMatch(e -> e.startsWith("ask_user:")), sseEvents.toString());
+    }
+
     /**
      * dev-board#2863: "official AI, this once" given in a turn outlives a message sent while that turn still runs,
      * joined to it or queued behind it. A message sent after the turn has ended ends it.
@@ -1616,6 +1649,37 @@ class AgentOrchestratorInboxTest {
         verify(tools, times(1)).execute(eq("write_clause"), anyString(), any());
         verify(messageService, times(1)).saveMessage(eq("42"), eq(7L), eq(CONV), eq("USER"), any(), any(), any());
         verify(assembler, times(1)).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    /** dev-board#2816：重启后接着跑，交办运行仍不读、不套用律师记下的话；普通对话照样套用。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void aResumedAssignmentRunNeitherReadsNorAppliesWhatIsKept(boolean assignment) {
+        durableRunStates();
+        if (assignment) when(messageService.conversationScopeOf(CONV)).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        var keepAsk = mock(com.checkba.service.ai.keep.KeepAskService.class);
+        when(keepAsk.kept(any(), any())).thenReturn(List.of("用“贵公司”，不用“贵司”"));
+        orchestrator.setKeepAsk(keepAsk);
+        var item = inbox.submit(request("写一份函", "restart-kept", "steer"), 7L);
+        when(tools.execute(eq("review_files"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("read", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("review_files", "tool-1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertNotNull(inbox.restartCheckpoint(item));
+
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        org.mockito.Mockito.clearInvocations(keepAsk);
+        orchestrator.setKeepAsk(keepAsk);
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("<final>请贵司核对。</final>")));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        String shown = String.join("", sseEvents);
+        assertTrue(shown.contains(assignment ? "请贵司核对" : "请贵公司核对"), shown);
+        assertFalse(shown.contains(assignment ? "请贵公司核对" : "请贵司核对"), shown);
+        verify(keepAsk, times(assignment ? 0 : 1)).kept(any(), any());
     }
 
     /** dev-board#2320: a continuation that produced nothing must not say its work was saved. */

@@ -516,5 +516,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Mẫu",
+    sampleNotice: "Các đề xuất sửa đổi, liên kết căn cứ và bản thảo nhánh trong dự án minh họa này là dữ liệu mẫu dựng sẵn, không phải do AI tạo trực tiếp.",
+    editorDegradedTitle: "Không cài được trình soạn thảo. Hiện chỉ có thể xem trước.",
+    editorDegradedBody: "Bản minh họa vẫn khởi chạy ở chế độ xem trước chỉ đọc; tệp trình soạn thảo chưa qua xác minh sẽ không bao giờ được tải.",
+  },
 }

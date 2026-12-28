@@ -28,7 +28,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 - `prompt-context.md`：`ContextAssemblerService`、system_prompt 与能力片段、enforcement、提示缓存、首 token 准备链、耗时口径 `TurnTimings`。红线：每轮会变的内容一律放到 `SYSTEM_VOLATILE_SEPARATOR` 之后（放错不报错，只是缓存全废）；中英两版协议面逐条一致；基底提示与 enforcement 不点名挑客户端的工具；新的停机/输出形态必须同时改 enforcement；线程池里重放并清掉 ThreadLocal；读路径不同步写；只要求标出问题的合同审查不许动既有文件正文，判据 `MarkOnlyRequest` 用白名单剩余法，不许改成列举「改」的说法。
 - `attachments-and-images.md`：附件、当前文档 chip、跨轮携带、配额与截断、图片视觉直送与 OCR 降级、逐份读一批文件、采集预读。红线：同一张图不许既进视觉又进 OCR；降级必须明示；读字节过 `ToolFileGuard.rejectIfOutsideProject`；能不能看图只看后端目录下发的值；图片 token 不按 base64 长度算；不自动重放在途 OCR；`ProjectContextHolder` 必须在 `assemble` 最开头设置（否则可能拿到上一个项目的 id，不报错）。
-- `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考；Office 会话保存前移除工具原始载荷，且不自动摘要成长期记忆；写个人记忆前先问 `MatterNames`，带本案名称的只存本案；核心信息卡的新写入者要有来源记忆或在 `CoreCard.current` 里说明；`ProjectMemoryExtractor` 读卡用 `getStoredProjectMemory`；`MemoryDocumentService.write` 加锁前不装载 `MemoryDocument`。
+- `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考；Office 会话保存前移除工具原始载荷，且不自动摘要成长期记忆；写个人记忆前先问 `MatterNames`，带本案名称的只存本案；个人习惯只由律师点头才记（`KeepAskService`），记下的话不给交办运行；核心信息卡的新写入者要有来源记忆或在 `CoreCard.current` 里说明；`ProjectMemoryExtractor` 读卡用 `getStoredProjectMemory`；`MemoryDocumentService.write` 加锁前不装载 `MemoryDocument`。
 
 **模型与供应商**
 
@@ -51,7 +51,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - `reference-sources.md`：`ref_*` 参考来源、跨窗格下发、随手工作区跨项目只读调取。红线：参考材料正文一个字不进日志；OCR 失败不当正文；跨窗格写入必须带 origin；窗格心跳里的 `conversationId` 必须过 `canUseConversation`；只改用户要求的那一份。
 - `ppt.md`：AI PPT 生成流程、出图模型、失败与缺页提示。红线：只做结构回读不得声称已视觉验收。
 - `standing-instructions.md`：交办（文件夹触发、定时、草稿、额度与上限）。红线：读不到的文件要报告、不跳过；读正文先过闸；过程话绝不当草稿；测试构造器并存时给生产构造器标 `@Autowired`；违约金 / 利息的金额提醒绝不写进草稿正文或修订建议的改动；交办运行不读记忆文档。
-- `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：云备份同意不等于 AI 处理同意；服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`；助理不能自己存或删记忆；交办按确认卡上写的模型运行，本站没有就按 `MODEL_GONE` 暂停、不换模型。
+- `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：云备份同意不等于 AI 处理同意；服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份（唯一例外：写着年份的日期后面括号里的星期，`WeekdayFix`）；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`；助理不能自己存或删记忆；交办按确认卡上写的模型运行，本站没有就按 `MODEL_GONE` 暂停、不换模型。
 - `self-healing.md`：Harness² 自愈、证据挑战、自进化。红线：运行期噪音不写进用户记忆；`payloadJson` 不加 `@Lob`；隐藏的技能目录不被导入覆盖；学到的只留在当前案件，不自动写个人记忆、不自动升格技能，写不进本案就不学；没有 `projectId` 的旧规则不能改存本案。
 
 **聊天界面**

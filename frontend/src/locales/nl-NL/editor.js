@@ -1173,4 +1173,5 @@ export default {
     macros: "Dit bestand bevat macro’s en kan hier alleen worden gelezen, niet opgeslagen. Open het in Word, Excel of PowerPoint om het te bewerken.",
     other: "Dit formaat kan hier alleen worden gelezen, niet opgeslagen. Gebruik eerst Office of WPS om het op te slaan als .docx, .xlsx of .pptx om het te bewerken.",
   },
+  quickstartEditorFailedTitle: "De editor kon niet worden geïnstalleerd. Voorlopig alleen voorbeeldweergave.",
 }

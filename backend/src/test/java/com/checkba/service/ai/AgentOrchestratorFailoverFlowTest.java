@@ -154,10 +154,14 @@ class AgentOrchestratorFailoverFlowTest {
     }
 
     private void run(String conversationId) {
+        run(conversationId, "整理一下这份合同");
+    }
+
+    private void run(String conversationId, String message) {
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
         request.setProjectId(1L);
         request.setConversationId(conversationId);
-        request.setMessage("整理一下这份合同");
+        request.setMessage(message);
         request.setModel(PRIMARY);
         orchestrator.handleUserMessage(request, 7L);
     }
@@ -1076,6 +1080,9 @@ class AgentOrchestratorFailoverFlowTest {
                 .id("t1").name(name).arguments("{}").build()))));
     }
 
+    /** 用户自己要求记日程：task_create 直接执行，不先出确认卡（dev-board#2895）。 */
+    private static final String SCHEDULE_REQUEST = "整理一下这份合同，把 10 月 8 日开庭记进日程";
+
     /** 给这个模型排好每次请求做什么（用完即失败），返回请求次数。 */
     private java.util.concurrent.atomic.AtomicInteger script(String id, Step... steps) {
         var requests = new java.util.concurrent.atomic.AtomicInteger();
@@ -1216,7 +1223,7 @@ class AgentOrchestratorFailoverFlowTest {
             tool(name, false, true);
             var primary = script(PRIMARY, callsTool(name), empty(10, 2));
             var backup = script(BACKUP, answers("不该问到"));
-            run("conv-empty-" + name);
+            run("conv-empty-" + name, SCHEDULE_REQUEST);
             verify(toolRegistry).execute(eq(name), any(), any());
             assertEquals(List.of(2, 0), List.of(primary.get(), backup.get()), name);
             endsWith("conv-empty-" + name, "emptyAnswerAfterChange", EMPTY_AFTER_CHANGE_TEXT);
@@ -1231,7 +1238,7 @@ class AgentOrchestratorFailoverFlowTest {
         for (String name : List.of("extract_file_text", "task_create")) {
             script(PRIMARY, callsTool(name), empty(10, 2));
             var backup = script(BACKUP, answers("好的。"));
-            run("conv-empty-after-" + name);
+            run("conv-empty-after-" + name, SCHEDULE_REQUEST);
             verify(toolRegistry).execute(eq(name), any(), any());
             assertEquals(1, backup.get(), name);
             assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty-after-" + name).status());
@@ -1275,7 +1282,7 @@ class AgentOrchestratorFailoverFlowTest {
         Step blank = h -> h.onComplete(Response.from(AiMessage.from("")));
         tool("task_create", false, true);
         var primary = script(PRIMARY, callsTool("task_create"), blank);
-        run("conv-blank-change");
+        run("conv-blank-change", SCHEDULE_REQUEST);
         assertEquals(2, primary.get());
         endsWith("conv-blank-change", "emptyAnswerAfterChange", EMPTY_AFTER_CHANGE_TEXT);
 
