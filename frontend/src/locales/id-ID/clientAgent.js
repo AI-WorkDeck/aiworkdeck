@@ -31,7 +31,7 @@ export default {
   reconnecting: "Menyambungkan ulang…",
   reconnectedReady: "Tersambung ulang. Asisten AI kini menjawab pertanyaan klien terlebih dahulu",
   reconnectedNotReady: "Tersambung ulang, tetapi pustaka kasus masih belum memiliki akses AI. Coba lagi nanti atau hubungi kami",
-  billingNote: "Biaya AI dari pertanyaan klien dibebankan ke kredit akun penerbit.",
+  billingNote: "Biaya AI dari pertanyaan klien dibebankan ke saldo akun penerbit.",
   steps: {
     identity: "Nama dan sapaan",
     knowledge: "Pengetahuan",

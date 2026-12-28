@@ -3,7 +3,7 @@
 
 export default {
   "historicalDiscussion": "Discussioni precedenti",
-  "cloudClient": "Puoi leggere le risposte condivise dell’assistente. I membri interni del progetto richiedono risposte utilizzando i crediti IA della piattaforma.",
+  "cloudClient": "Puoi leggere le risposte condivise dell’assistente. I membri interni del progetto richiedono risposte utilizzando l’IA della piattaforma (addebitata in base all’uso).",
   "assistantShared": "Gruppo assistente cloud · Visibile ai membri del gruppo",
   "assistantPrivate": "Chat assistente cloud · Visibile solo a te",
   "chatType": "Tipo di conversazione",
@@ -68,9 +68,9 @@ export default {
   "replyFailed": "L’assistente non ha completato questa risposta.",
   "retryReply": "Riprova risposta dell’assistente",
   "message": "Questo messaggio",
-  "cloudGroup": "Usa i crediti IA della piattaforma e i materiali condivisi in questa chat per rispondere nel cloud.",
-  "cloudPrivate": "Usa i crediti IA della piattaforma e i materiali del progetto che puoi leggere per rispondere nel cloud.",
-  "cloudScope": "Usa i crediti IA della piattaforma e le informazioni condivise a questo livello per rispondere nel cloud.",
+  "cloudGroup": "Usa l’IA della piattaforma (addebitata in base all’uso) e i materiali condivisi in questa chat per rispondere nel cloud.",
+  "cloudPrivate": "Usa l’IA della piattaforma (addebitata in base all’uso) e i materiali del progetto che puoi leggere per rispondere nel cloud.",
+  "cloudScope": "Usa l’IA della piattaforma (addebitata in base all’uso) e le informazioni condivise a questo livello per rispondere nel cloud.",
   "contextDetails": "Contesto e modello",
   "contextPrivate": "I dettagli del progetto, il catalogo dei file e parti dei materiali leggibili accompagnano la tua domanda. Il modello selezionato localmente non viene utilizzato.",
   "contextShared": "Possono essere usati i messaggi della chat e gli allegati condivisi pubblicamente. Il modello selezionato localmente non viene utilizzato.",

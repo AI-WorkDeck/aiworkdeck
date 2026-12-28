@@ -121,7 +121,7 @@ public class ExtractionRun {
     private BigDecimal settledCents;
     @Column(length = 8)
     private String currency;
-    /** platform | byok */
+    /** platform | byok | own（用户自己的 AI 账户，不报金额） */
     @Column(length = 16)
     private String channel;
 

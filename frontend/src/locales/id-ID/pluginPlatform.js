@@ -40,6 +40,7 @@ export default {
   "extractSpendTitle": "Konfirmasi biaya ekstraksi AI",
   "extractSpendBody": "{plugin} akan memanggil AI sekitar {calls} kali, dengan perkiraan biaya sekitar {amount}. Jumlah akhir dihitung setelah proses selesai. Mulai ekstraksi?",
   "extractSpendBodyNoAmount": "{plugin} akan memanggil AI sekitar {calls} kali. Biaya belum dapat diperkirakan saat ini; biaya dihitung setelah proses selesai. Mulai ekstraksi?",
+  "extractSpendBodyOwn": "{plugin} akan memanggil AI sekitar {calls} kali. Biaya model ditagihkan ke akun AI Anda sendiri. Mulai ekstraksi?",
   "extractSpendOk": "Mulai Ekstraksi",
   "downloadSavedTo": "Disimpan ke: {path}",
   "downloadFailed": "File tidak tersimpan. Silakan coba lagi.",

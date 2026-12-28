@@ -312,6 +312,8 @@ spec：`docs/superpowers/specs/2026-09-25-task-calendar-redesign.md`（数据模
 type/priority/notes/assigneeId/remindBefore 与多文件关联表 `project_task_file`（旧 fileId = 关联首个，保留）。
 错误走 `{code:1,message}`（HTTP 200），前端看 code。
 
+**跨项目事项的项目范围是 `ProjectService.getTaskVisibleProjects`，不是 `getUserProjects`**：`ProjectTaskService.listForUser`（`/api/calendar`，即「我的待办」、日程标签、本机提醒 `taskReminders.js`、AI `task_list` 跨项目、插件 `calendar.listForUser`）与 `/api/calendar/summary` 都走它。它在 `getUserProjects` 之上加回**本人自己的**临时项目（SCRATCH）与独立文件工作区（LOOSE_FILES）；别人的隐藏工作区（即使有成员行）与助理工作区（ASSISTANT）不收。项目列表、切换器、欢迎页、`/api/projects/my` 仍用 `getUserProjects`，照旧不显示这些工作区。护栏 `TemporaryProjectTasksVisibleTest`。
+
 **前端只有一套事项组件，四处清单全部复用，别再各画一份**（`components/calendar/`）：
 - `TaskDialog.vue`：唯一的事项弹窗（标题 @ 关联、类型分段、日期/时间/提醒、项目/负责人、关联文件芯片、备注、Esc 关、Cmd/Ctrl+Enter 存）。
   新建时 type=DEADLINE/HEARING 默认「提前 1 天」提醒（`taskUtils.defaultRemindFor`）。
@@ -917,10 +919,14 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
   缩到 300 → AI 面板收起。被**自动**收起的记 `panelAutoCollapsed`，窗口变宽（回差 24px）只
   自动打开这些；用户自己关的永不自动打开；自动收起不写 `saveSidebarCollapsed`。窄窗只限
   **显示宽**（`narrowWidthCap` → `sidebarShownWidth` / `aiPanelShownWidth`），`sidebarWidth` /
-  `aiPanelWidth` 仍是用户宽，变宽后原样还原；拖拽起点用显示宽（tabDragSplit）。放不下时用户
-  从任何入口打开面板（`sidebarCollapsed` / `showAiPanel` 的 watcher → `onPanelOpened`）一律作
-  **浮层抽屉**（`.as-overlay`，不挤文档；Esc、焦点进编辑器 iframe、点工作区或再点开关关闭；
-  同时只开一个；AI 浮层开着时自动收起的左栏不会挤回来）。截图临时 1px 几何：两栏被自动
+  `aiPanelWidth` 仍是用户宽，变宽后原样还原；拖拽起点用显示宽（tabDragSplit）。用户从任何入口
+  打开面板都走 `sidebarCollapsed` / `showAiPanel` 的 watcher → `onPanelOpened`：
+  打开**左栏**时 AI 面板先让位（`panelTreeFirst` → `planPanels` 的 `treeFirst`：AI 缩到 300 →
+  左栏缩到 200 → AI 自动收起），左栏独自还放不下（主布局 < 736）才作**浮层抽屉**；这个标志
+  一直留到用户关左栏或打开 AI 面板，期间拖宽拖窄都不会为了 AI 面板收掉左栏（dev-board#2884，
+  此前 736–835 宽点左栏图标毫无反应）。打开 **AI 面板**时放不下就作浮层抽屉。浮层
+  （`.as-overlay`）不挤文档；Esc、焦点进编辑器 iframe、点工作区或再点开关关闭；
+  同时只开一个；AI 浮层开着时自动收起的左栏不会挤回来。截图临时 1px 几何：两栏被自动
   收起、恢复后自动回来、宽度不变（用例钉着）。审阅面板本来就是编辑器里的浮层，不在规划里。
   主窗口 `minWidth 760 / minHeight 520`。测试 `panel-width-limits.test.mjs`。
   单测 `frontend/tests/project-home/panel-width-limits.test.mjs`（`npm run test:project-home`）。
@@ -1170,6 +1176,18 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
   门户页读 hash 预填后自己清掉。拼地址的纯函数是组件里导出的 `clientPortalUrl`；取不到根地址时显示 `welcome.portalUnavailable`，不拼假地址。
   原来那套「可编辑的案件库服务器栏 + 直接 POST 远端 client-login」已撤。
   进项目走注入的 `leaveWorkbench`。CLIENT 只看得到 Recent 与访问码入口。
+- **先试一件事**（dev-board#2750，`components/welcome/FirstTasks.vue` + `firstTasks.js`，执行在 `pages/project-overview/firstTaskRunner.js`）：
+  没有自己的项目、不是客户、没打开项目时出现三行（审合同 / 查法规 / 扫描件转 Word）。点一下在随手工作区里跑，走原有的对话、编辑器与识别文字，不另起一套。
+  做过自己的事、三件都试过或点 × 后不再出现，只记本机键 `awd_first_tasks`，不上报。地雷：
+  ① 合同那条必须等 `getLibreExecutorMap()` 里有这份文件再发送，早发 AI 读不到文档，会反过来让用户检查编辑器；
+  ② 下一步按钮只在 `menuState().lastAnswerOk` 或真的多出一份 Word 时出现，报错、取消都不出；
+  ③ 请求文案刻意不含 contract-review 的触发词（整份审查要好几分钟）、只要最关键的几条出处（每次查法条都是付费调用），非中文版写明准据法
+  （不写时 AI 实测给纽约州法合同引了中国民法典）。改文案要拿真模型重跑一遍，看时间、花费和出处。
+  ④ 登录口径与对话框同一个判断（`requiresAiAccount`）：用自己的 AI 或本机模型时，审合同不要求登录官方账户；查法规与扫描件仍先登录，因为用的是官方账户的服务。读不到配置就照旧先登录。
+  示例文件在 `backend/src/main/resources/samples/`（内容全部虚构），由 `scripts/samples/` 生成，`POST /api/projects/{id}/files/sample` 落进工作区。
+  **示例文件从不自动删**（取消识别、没出结果也留着；识别的上传提示要服务端先读到文件才知道问不问，所以做不到先问后放）。重试只认上次自己建的编号
+  （`madeSamples`，本窗口内存）：没打开、没改名、还在原项目，服务端再核对名称和内容都没动才复用（`reuse` + `reuseName`）；回包到了前端用同一组条件再核一次，任一项不确定就另建一份。不按名称或内容去认。
+  换到别的文件时，没改过的示例要求当场从输入框清掉（`watch 'currentActiveTab.id'`），用户改过的字不动。
 - 「启动时显示欢迎页」本机键 `awd_welcome_show_on_startup`（默认开）；匿名统计提示只在 `/api/telemetry/settings` 任一开关为真时出现，
   点击开设置的 `telemetry` 栏，「×」关掉后写 `awd_welcome_telemetry_notice_dismissed` 不再出现。
 - 入口：无项目态启动自动开；菜单「帮助 → 欢迎」（`help.welcome` → `wb:openWelcome` → `menuCommands` 的 `openWelcome`）；空态链接。

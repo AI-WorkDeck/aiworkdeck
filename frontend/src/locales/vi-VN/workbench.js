@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "Theo hệ thống",
   "skinSectionTitle": "Giao diện chủ đề",
   "skinDefaultName": "Oriental Serenity (Mặc định)",
-  "walletChipTitle": "Số dư tín dụng và cấp thành viên; nhấp để mở cài đặt tài khoản",
+  "walletChipTitle": "Số dư tài khoản và cấp thành viên; nhấp để mở cài đặt tài khoản",
   "walletMenuLabel": "Tài khoản và số dư",
   "trialInfo": "Giới thiệu về bản dùng thử",
   "trialCountdown": "Dùng thử — còn {n} ngày",

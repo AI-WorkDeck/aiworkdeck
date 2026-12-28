@@ -6,10 +6,12 @@ package com.checkba.service.ai;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,6 +40,8 @@ public final class DsmlToolCalls {
             "(?s)<" + BAR + "DSML" + BAR + "parameter\\s+name=\"([^\"]+)\"(?:\\s+string=\"(true|false)\")?[^>]*>(.*?)</"
                     + BAR + "DSML" + BAR + "parameter>");
     private static final Pattern CODE_SPAN = Pattern.compile("(?s)```.*?(?:```|$)|~~~.*?(?:~~~|$)|`[^`\\n]*`");
+    private static final Pattern CUT_INVOKE = Pattern.compile("<" + BAR + "DSML" + BAR + "invoke(?:\\s+name=\"([^\"]+)\")?");
+    private static final String CUT_ARGS = "(\u2026)";
     /** 流式时可能是开头标签前半截的尾巴（两种竖线）。 */
     private static final String[] OPENER_PREFIXES = {"<｜DSML｜", "<|DSML|"};
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -98,32 +102,50 @@ public final class DsmlToolCalls {
      * 未闭合的块（流被截断）只认其中完整的 invoke，其余丢弃。
      */
     public static Rewritten rewrite(String text, Set<String> nativeNames) {
-        return rewrite(text, nativeNames, false);
+        List<Call> natives = new ArrayList<>();
+        return new Rewritten(rewrite(text, block -> convert(block, nativeNames, natives)), natives);
     }
 
     /**
-     * 整段剥掉 DSML 块、一个调用也不还原。用于模型同一条消息里已经发了原生调用的情形：这时正文里的 DSML 是那次调用的
-     * 回声（Q 2026-12-10 实录：正文两段截断的 doc_start_stream DSML + 一个原生 doc_start_stream），还原就会执行两遍。
+     * 整段改写，同一条消息还带着原生调用：工具名和参数都相同的是回声，拿掉（还原会执行两遍）；不同的改写成文本调用
+     * 留在正文里，没写完的留一个 {@link #cutOffCode} 标记，都由编排器告诉模型这一步没做。绝不还原成原生调用。
      */
-    public static String strip(String text) {
-        return rewrite(text, Set.of(), true).text();
+    static String besideNative(String text, List<ToolExecutionRequest> nativeCalls) {
+        return rewrite(text, block -> {
+            StringBuilder xml = new StringBuilder();
+            for (Call call : parseBlock(block)) {
+                if (!QwenToolCalls.echoes(call.name(), call.argsJson(), nativeCalls)) xml.append(toXml(call));
+            }
+            String rest = INVOKE.matcher(block).replaceAll("");
+            Matcher cut = CUT_INVOKE.matcher(rest);
+            boolean found = cut.find();
+            // 一个 invoke 都没写出来就断了的，也算没写完，只是没有名字
+            if (found || rest.equals(block) && !BLOCK_CLOSE.matcher(rest).find()) xml.append("<tool_code>").append(cutOffCode(found ? cut.group(1) : null)).append("</tool_code>");
+            return xml.toString();
+        });
     }
 
-    private static Rewritten rewrite(String text, Set<String> nativeNames, boolean dropAll) {
-        if (!mayContain(text)) return new Rewritten(text == null ? "" : text, List.of());
+    /** 没写完的调用怎么写：只有名字（可能没有），参数不猜。编排器按 {@link #isCutOff} 认。 */
+    static String cutOffCode(String name) {
+        return (name == null ? "" : name) + CUT_ARGS;
+    }
+
+    static boolean isCutOff(String rawCode) {
+        return rawCode.endsWith(CUT_ARGS);
+    }
+
+    private static String rewrite(String text, UnaryOperator<String> convert) {
+        if (!mayContain(text)) return text == null ? "" : text;
         String visible = blankCodeSpans(text);
         StringBuilder out = new StringBuilder();
-        List<Call> natives = new ArrayList<>();
         int pos = 0;
         Matcher open = OPENER.matcher(visible);
         while (pos < text.length() && open.find(pos)) {
             int end = blockEnd(visible, open);
-            out.append(text, pos, open.start());
-            if (!dropAll) out.append(convert(text.substring(open.start(), end), nativeNames, natives));
+            out.append(text, pos, open.start()).append(convert.apply(text.substring(open.start(), end)));
             pos = end;
         }
-        out.append(text.substring(pos));
-        return new Rewritten(out.toString(), natives);
+        return out.append(text.substring(pos)).toString();
     }
 
     /** 块尾：tool_calls 开头找它的收尾，invoke 开头找 invoke 收尾；找不到就到文末。 */

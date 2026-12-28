@@ -80,7 +80,7 @@ create/update 仅转发 `title`、`dueDate`、`dueTime`、`status`、`type`、`p
 
 | operation | 适用服务 / params | 结果与副作用 | 附加权限 |
 |---|---|---|---|
-| `list` | 两者：`query?`，最多取 2000 字符 | 最多 80 项。favorites 返回安全元数据数组；clipboard 返回 `{items,limited,hiddenCount}` | 无 |
+| `list` | 两者：`query?`，最多取 2000 字符 | 最多 80 项。favorites 返回安全元数据数组；clipboard 返回 `{items,limited,hiddenCount}`；历史对所有人不限量，`limited` 恒为 `false`、`hiddenCount` 恒为 0，两个字段只为已发布的插件保留 | 无 |
 | `image` | 两者：`id`，必须为图片条目 | `{dataUrl}`；最多 20 MiB，按文件签名允许 PNG/JPEG/GIF/WebP/BMP，不返回宿主鉴权 URL | 无 |
 | `delete` | 两者：`id` | `{ok:true}`；删除条目并发出刷新事件；无自动确认框 | favorites 额外 `file_write` |
 | `copy` | 两者：`id` | `{ok:true}` 或无可复制文本时 `{ok:false}`；写系统剪贴板。收藏优先复制 sourceUrl，其次 content/title；剪贴板仅复制 TEXT | `clipboard` |
@@ -88,9 +88,8 @@ create/update 仅转发 `title`、`dueDate`、`dueTime`、`status`、`type`、`p
 | `open` | 仅 favorites：`id` | `{ok:true}`；打开条目的 HTTP/HTTPS 来源 | 无 |
 | `preview` | 仅 clipboard 的 IMAGE：`id` | `{ok:true}`；宿主图片预览 | 无 |
 | `account` | 仅 clipboard：`{}` | `{ok:true}`；打开账户页 | 无 |
-| `purchase` | 仅 clipboard：`{}` | 宿主确认后购买固定 `feature:clipboard.unlimited` 权益，可能消费 Credits；返回 `{purchased:true}`、`{purchased:false}` 或 `{cancelled:true}` | 无额外 manifest 权限；仍检查账户余额与已有权益 |
 
-favorites 条目包含 id/title/content/sourceUrl/sourceHost/createdAt，图片只以 `imagePath:'image'` 标识存在。clipboard 条目仅含 id/type/text/meta/fileName/createdAt，不提供本地磁盘路径或带 session 的下载 URL。`purchase` 仅是宿主固定权益入口，不是第三方插件自定义收费接口。
+favorites 条目包含 id/title/content/sourceUrl/sourceHost/createdAt，图片只以 `imagePath:'image'` 标识存在。clipboard 条目仅含 id/type/text/meta/fileName/createdAt，不提供本地磁盘路径或带 session 的下载 URL。
 
 ## 语音与会议录音：`voice`
 
@@ -185,7 +184,7 @@ OAuth 使用 Authorization Code + S256 PKCE 公共客户端流程。桌面单机
 
 宿主阻止连接操作把当前原始 access/refresh token 直接回显到 iframe（包括嵌套 JSON）；这不是对恶意服务商编码泄露的通用防护。使用自己控制或信任的服务端，并自行完成供应商 OAuth、订阅回调和真实环境验收。可运行示例见 [plugin-service-demo](../../examples/plugin-service-demo/)，覆盖 Bearer、OAuth、MCP、两种计费入口及共享 AI；完整测试边界见 [服务验收](../../docs/plugin-services-validation.md)。
 
-当前 MCP 只支持公网 HTTPS Streamable HTTP，不支持 stdio、私网地址、任意重定向或通用 JSON Schema。schema 子集与连接声明见 [manifest.schema.json](manifest.schema.json) 和 [类型声明](manifest.d.ts)。平台 billing 仅有插件购买权益，不提供第三方按调用代收或分账；开发者自有订阅需走自己声明的 statusOperation/checkoutUrl。剪贴板 `purchase` 是另一个固定宿主权益动作，不能改商品 ID。
+当前 MCP 只支持公网 HTTPS Streamable HTTP，不支持 stdio、私网地址、任意重定向或通用 JSON Schema。schema 子集与连接声明见 [manifest.schema.json](manifest.schema.json) 和 [类型声明](manifest.d.ts)。平台 billing 仅有插件购买权益，不提供第三方按调用代收或分账；开发者自有订阅需走自己声明的 statusOperation/checkoutUrl。
 
 ## 取消的精确含义
 

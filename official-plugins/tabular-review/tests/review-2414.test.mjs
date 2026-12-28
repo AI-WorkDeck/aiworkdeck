@@ -299,3 +299,47 @@ test('#2837 复核 4：价格未知时运行中和跑完后状态行都写无法
   p = await openPanel(scan)
   assert.doesNotMatch(p.q('.tr-run').textContent, /无法估算/, '没有调用的运行不写')
 })
+
+const OWN_FEES = /模型费用由你自己的 AI 账户收取/
+const MONEY = /US\$|¥|￥|CNY|无法估算|开始后显示/
+
+test('#2863 走自己的 AI 账户：开跑前、运行中、跑完都写费用由自己的账户收，没有金额，也不写无法估算', async (t) => {
+  const fresh = await seededHost(base({ cols: undefined, ai: { ready: true, channel: 'own' } }))
+  let p = await openPanel(fresh)
+  t.after(() => p.close())
+  p.q('input[data-sall]').click(); await tick()
+  await p.until(() => OWN_FEES.test(p.q('.setup-foot .est').textContent), 2000)
+  assert.match(p.q('.setup-foot .est').textContent, /约 \d+ 次 AI 调用/)
+  assert.doesNotMatch(p.q('.setup-foot .est').textContent, MONEY)
+  p.close()
+
+  const host = await seededHost(base({ ai: { ready: true, channel: 'own' } }))
+  host.opts.autoStep = false
+  await host.call('extract.start', { tableId: host.tableId, files: FILES.map((f) => f.id), columns: COLS.map((c) => M.columnSpec(c)), language: 'zh-CN' })
+  p = await openPanel(host)
+  assert.match(p.q('.tr-run').textContent, /正在读/)
+  assert.match(p.q('.tr-run').textContent, OWN_FEES)
+  assert.doesNotMatch(p.q('.tr-run').textContent, MONEY)
+  p.close()
+  host.finishAll()
+  p = await openPanel(host)
+  assert.match(p.q('.tr-run').textContent, OWN_FEES)
+  assert.doesNotMatch(p.q('.tr-run').textContent, MONEY)
+})
+
+test('#2863 同一张表先用自己的账户、后用官方 AI：官方的金额照写，不叫全表合计；账户换回来，跑过的不变', async (t) => {
+  const host = await seededHost(base({ ai: { ready: true, channel: 'own' } }))
+  await runAll(host, [COLS[0]], FILES)
+  host.opts.ai = { ready: true, channel: 'platform' }
+  await runAll(host, [COLS[1]], FILES)
+  await runAll(host, [COLS[1]], FILES)
+  const st = (await host.call('extract.status', { tableId: host.tableId })).run
+  assert.deepEqual([st.tableCost.runs, st.tableCost.ownRuns, st.tableCost.unknownRuns], [2, 1, 0])
+  host.opts.ai = { ready: true, channel: 'own' }
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  const line = p.q('.tr-run').textContent
+  assert.match(line, /US\$/)
+  assert.doesNotMatch(line, /全表合计/)
+  assert.doesNotMatch(line, OWN_FEES)
+})

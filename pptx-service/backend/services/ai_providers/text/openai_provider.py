@@ -3,7 +3,7 @@ OpenAI SDK implementation for text generation
 """
 import logging
 import time
-from openai import OpenAI
+from openai import DefaultHttpxClient, OpenAI
 from .base import TextProvider, strip_think_tags
 from config import get_config
 from ..image import image_policy
@@ -15,7 +15,7 @@ class OpenAITextProvider(TextProvider):
     """Text generation using OpenAI SDK (compatible with Gemini via proxy)"""
     
     def __init__(self, api_key: str, api_base: str = None, model: str = "gemini-3-flash-preview",
-                 provider_routing: dict = None):
+                 provider_routing: dict = None, no_redirects: bool = False):
         """
         Initialize OpenAI text provider
         
@@ -23,13 +23,15 @@ class OpenAITextProvider(TextProvider):
             api_key: API key
             api_base: API base URL (e.g., https://aihubmix.com/v1)
             model: Model name to use
+            no_redirects: [checkba] refuse redirects (the user's own account); default = SDK behaviour
         """
         self.client = OpenAI(
             api_key=api_key,
             base_url=api_base,
             timeout=get_config().OPENAI_TIMEOUT,  # set timeout from config
             # Domestic gateway may still be settling a failed delivery; never repeat that paid request.
-            max_retries=0 if api_key.startswith("awdai_") else get_config().OPENAI_MAX_RETRIES
+            max_retries=0 if api_key.startswith("awdai_") else get_config().OPENAI_MAX_RETRIES,
+            **({'http_client': DefaultHttpxClient(follow_redirects=False)} if no_redirects else {})
         )
         self.model = model
         # [checkba] OpenRouter provider routing from the main backend (zero-data-retention / preferred hosts).

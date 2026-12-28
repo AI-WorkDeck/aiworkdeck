@@ -454,7 +454,10 @@ class AiAgentControllerTest {
                     .when(chatModelFactory).ensurePaidAccess(7L);
             org.junit.jupiter.api.Assertions.assertThrows(com.checkba.service.account.AccountException.class,
                     () -> controller.startSession(req, "s", null));
-            org.mockito.Mockito.verifyNoInteractions(inboxService, agentOrchestrator);
+            // The look at a waiting image confirmation comes first; it reads only and starts nothing.
+            org.mockito.Mockito.verify(agentOrchestrator).requireOfficialImageConsent("conv-1", 42L, 7L, "Paid request", req.getAgentMode());
+            org.mockito.Mockito.verifyNoMoreInteractions(agentOrchestrator);
+            org.mockito.Mockito.verifyNoInteractions(inboxService);
         }
     }
 

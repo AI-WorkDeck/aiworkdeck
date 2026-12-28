@@ -10,11 +10,12 @@ import { readFileSync as _r, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { confirmPaidTranscription, estimateAsrCost, exactCentsToCreditsText } from '../../src/utils/paidTranscribeConfirm.js'
+import { currencySymbol } from '../../src/utils/prices.js'
 
 const tKey = (key, params) => (params ? key + JSON.stringify(params) : key)
 const PLATFORM = { provider: 'platform', platformAvailable: true }
 
-function deps({ ctx, balance = null, price = null, confirm = false, localPossible = true, timeoutMs } = {}) {
+function deps({ ctx, balance = null, price = null, confirm = false, localPossible = true, timeoutMs, currency = '¥' } = {}) {
   const dialogs = []
   return {
     dialogs,
@@ -26,6 +27,7 @@ function deps({ ctx, balance = null, price = null, confirm = false, localPossibl
     showDialog: async (o) => { dialogs.push(o); return { confirm, cancel: !confirm } },
     t: tKey,
     getLocale: () => 'en-US',
+    getCurrency: async () => currency,
   }
 }
 
@@ -42,8 +44,8 @@ test('平台档：弹确认框，取消即不提交；框里有计费说明、�
   assert.equal(o.cancelText, 'meeting.cancel')
   assert.match(o.content, /meeting\.paidConfirmBody/)
   assert.match(o.content, /meeting\.paidConfirmDuration\{"duration":"02:05"\}/)
-  // 与网关同算法：ceil(125/60 分钟 × 12 分) = ceil(25) = 25 分 = 0.25 Credits
-  assert.match(o.content, /meeting\.paidConfirmEstimate\{"credits":"0.25"\}/)
+  // 与网关同算法：ceil(125/60 分钟 × 12 分) = ceil(25) = 25 分 = ¥0.25
+  assert.match(o.content, /meeting\.paidConfirmEstimate\{"amount":"¥0.25"\}/)
   // 录屏/投屏会外泄余额（dev-board#1713 #119）：余额够时一个字都不提
   assert.doesNotMatch(o.content, /paidConfirmBalance|paidConfirmInsufficient|12\.30/)
   assert.match(o.content, /meeting\.paidConfirmLocalHint/)
@@ -71,7 +73,7 @@ test('平台档：确认后才放行；时长未知给每分钟单价，余额�
   const d = deps({ ctx: PLATFORM, price: { unit: 'minute', creditsPerUnit: 12 }, confirm: true })
   assert.equal(await confirmPaidTranscription({}, d), true)
   assert.equal(d.dialogs.length, 1)
-  assert.match(d.dialogs[0].content, /meeting\.paidConfirmPerMinute\{"credits":"0.12"\}/)
+  assert.match(d.dialogs[0].content, /meeting\.paidConfirmPerMinute\{"amount":"¥0.12"\}/)
   assert.doesNotMatch(d.dialogs[0].content, /paidConfirmDuration|paidConfirmBalance|paidConfirmEstimate/)
 })
 
@@ -126,6 +128,13 @@ test('余额与单价取数超时：到点就弹框，不显示那两行', async
   assert.doesNotMatch(d.dialogs[0].content, /paidConfirmBalance|paidConfirmEstimate/)
 })
 
+test('还不知道是哪个站：不写没有币种的数，余额够不够照样判断', async () => {
+  const d = deps({ ctx: PLATFORM, balance: 5, price: { unit: 'minute', creditsPerUnit: 12 }, currency: '' })
+  await confirmPaidTranscription({ durationMs: 60000 }, d)
+  assert.doesNotMatch(d.dialogs[0].content, /paidConfirmEstimate|paidConfirmPerMinute/)
+  assert.match(d.dialogs[0].content, /paidConfirmInsufficient/)
+})
+
 test('没有本机引擎（浏览器版）不给「改用本机转写」的指路', async () => {
   const d = deps({ ctx: PLATFORM, localPossible: false })
   await confirmPaidTranscription({}, d)
@@ -148,6 +157,8 @@ async function loadGate(api, tag) {
     export const t = (k, p) => (p ? k + JSON.stringify(p) : k)
     export const host = { model: {} }
     export const getAppLanguage = () => api.locale || 'en-US'
+    export const activeSite = () => api.site ?? 'cn'
+    export const loadSiteLinks = async () => ({})
   `, 'utf8')
   const stubUrl = 'file://' + stub
   const src = _r(new URL('../../src/utils/paidTranscribeGate.js', import.meta.url), 'utf8')
@@ -156,6 +167,8 @@ async function loadGate(api, tag) {
     .replace(/from '@\/i18n'/, `from '${stubUrl}'`)
     .replace(/from '@\/utils\/appLanguage\.js'/, `from '${stubUrl}'`)
     .replace(/from '@\/services\/host\.js'/, `from '${stubUrl}'`)
+    .replace(/from '@\/utils\/siteLinks\.js'/, `from '${stubUrl}'`)
+    .replace(/from '@\/utils\/prices\.js'/, `from '${new URL('../../src/utils/prices.js', import.meta.url).href}'`)
     .replace(/from '@\/utils\/paidTranscribeConfirm\.js'/,
       `from '${new URL('../../src/utils/paidTranscribeConfirm.js', import.meta.url).href}'`)
   const out = join(tmpdir(), `gate-under-test-${tag}-${process.pid}.mjs`)
@@ -201,7 +214,7 @@ test('接线：列表没带 tier（旧后端）退回 /api/platform-services 的
   const c = globalThis.__gateDialogs[0].content
   assert.doesNotMatch(c, /paidConfirmBalance|paidConfirmInsufficient|987\.65/)
   // ceil(0.5 分钟 × 15 分) = 8 分
-  assert.match(c, /paidConfirmEstimate\{"credits":"0.08"\}/)
+  assert.match(c, /paidConfirmEstimate\{"amount":"¥0.08"\}/)
   assert.match(c, /paidConfirmLocalHint/)
 })
 
@@ -400,23 +413,23 @@ test('再小的收费，余额为 0 时也提示余额不足', async () => {
 
 test('接线：确认框里的数字跟着应用语言走', async () => {
   const gate = await loadGate({
-    locale: 'de-DE',
+    locale: 'de-DE', site: 'intl',
     getMeetingRecordings: async () => ({ meetings: [], tier: 'platform' }),
     getPlatformServices: noPlatformServices,
     getPlatformServiceRemote: async () => ({ asrPrice: minute(0.178944) }),
     getAccountBalance: async () => ({}),
   }, 'locale')
   await gate.confirmPaidTranscription({ projectId: 1 })
-  assert.match(globalThis.__gateDialogs[0].content, /paidConfirmPerMinute\{"credits":"0,0018"\}/)
+  assert.match(globalThis.__gateDialogs[0].content, /paidConfirmPerMinute\{"amount":"\$0,0018"\}/)
 })
 
 // 桌面端取件：报价 → 确认框 → 发起。方法体从组件源码里抠出来真跑
-async function catalogDownload(quote, locale) {
+async function catalogDownload(quote, locale, site = 'cn') {
   const src = readFileSync(new URL('../../src/components/project-list/AccountProjectCatalog.vue', import.meta.url), 'utf8')
   const calls = { params: [], posts: 0 }
-  const fn = new Function('uni', 'exactCentsToCreditsText', 'getAppLanguage', 'importAccountCatalogFile', `return async function ${extractMethod(src, 'download')}`)(
+  const fn = new Function('uni', 'exactCentsToCreditsText', 'getAppLanguage', 'importAccountCatalogFile', 'activeSite', 'loadSiteLinks', 'currencySymbol', `return async function ${extractMethod(src, 'download')}`)(
     { getStorageSync: () => null, setStorageSync() {}, removeStorageSync() {}, showToast() {}, showModal: (o) => o.success({ confirm: false }) },
-    exactCentsToCreditsText, () => locale, async () => ({}))
+    exactCentsToCreditsText, () => locale, async () => ({}), () => site, async () => ({}), currencySymbol)
   const vm = {
     importing: false, targetId: 1, generation: 0, selected: { accountScope: 's', projectUid: 'p' },
     $t: (k, p) => { if (p) calls.params.push([k, p]); return k },
@@ -427,9 +440,10 @@ async function catalogDownload(quote, locale) {
 }
 
 test('桌面端取件确认：显示精确价，旧后端退回整分价；没有报价就报错，不弹框也不发起', async () => {
-  const shown = (credits) => [['projects.catalogQuote', { credits }]]
-  assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0.0437 }, 'fr-FR')).params, shown('0,00044'))
-  assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0 }, 'en-US')).params, shown('0.00'))
-  assert.deepEqual((await catalogDownload({ credits: 1 }, 'en-US')).params, shown('0.01'))
+  const shown = (amount) => [['projects.catalogQuote', { amount }]]
+  assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0.0437 }, 'fr-FR', 'intl')).params, shown('$0,00044'))
+  assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0 }, 'en-US')).params, shown('¥0.00'))
+  assert.deepEqual((await catalogDownload({ credits: 1 }, 'en-US')).params, shown('¥0.01'))
   for (const none of [{ credits: null }, {}, { credits: ' ' }, { credits: 1, exactCents: false }]) assert.deepEqual(await catalogDownload(none, 'en-US'), { params: [], posts: 0, error: 'projects.catalogFailed' })
+  assert.deepEqual(await catalogDownload({ credits: 1 }, 'en-US', ''), { params: [], posts: 0, error: 'projects.catalogFailed' }, '不知道币种就不报价')
 })

@@ -61,6 +61,7 @@ public class MobileTransferService {
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.transaction.PlatformTransactionManager cloudTransactions;
     @org.springframework.beans.factory.annotation.Autowired private CloudStorageQuotaService postpaidQuota;
     @org.springframework.beans.factory.annotation.Autowired private com.checkba.repository.UserRepository cloudUsers;
+    @org.springframework.beans.factory.annotation.Autowired private MobileBillingClient accountBilling;
     private void deleteMeteredBlob(String locator) {
         blobStore.deleteQuietly(locator);
         if(postpaidQuota!=null && postpaidQuota.postpaidEnabled() && blobStore.exists(locator))
@@ -152,9 +153,22 @@ public class MobileTransferService {
             // 官网内部记账口拒收 bytes<=0（400），而文件行的 fileSize 可能是 0/null——
             // 出站一律钉下限 1 字节（计价向上取整=最低 1 Credit），别让空文件打出误导性的
             // 「计费服务暂不可用」。charge() 同款。
-            return billing.quote(requireAccountId(userId), Math.max(1, bytes));
+            String accountId = requireAccountId(userId);
+            TransferBillingClient.QuoteResult q = billing.quote(accountId, Math.max(1, bytes));
+            return q.currency() != null ? q : new TransferBillingClient.QuoteResult(
+                    q.credits(), q.exactCents(), q.balanceCents(), currencyOf(accountId));
         } catch (TransferBillingClient.TransferBillingException e) {
             throw translate(e);
+        }
+    }
+
+    /** 官网的报价没带币种时，用同一账户的余额回答里的；问不到就是 null，界面不给确认按钮（dev-board#2827）。 */
+    private String currencyOf(String accountId) {
+        try {
+            return accountBilling.currency(accountId);
+        } catch (RuntimeException e) {
+            log.warn("跨设备传输报价取不到币种: {}", e.getClass().getSimpleName());
+            return null;
         }
     }
 
@@ -874,21 +888,9 @@ public class MobileTransferService {
             case DISABLED -> new IllegalArgumentException(e.getMessage());
             case UNAVAILABLE -> new IllegalArgumentException(e.getMessage());
             case NO_CREDITS -> new IllegalArgumentException(LangText.of(
-                    "Credits 余额不足：本次传输预计需要 " + nz(e.getRequiredCredits())
-                            + " Credits，账户当前余额约 " + centsToYuan(e.getAvailableCents()) + " 元，请前往官网充值后重试",
-                    "Insufficient Credits: this transfer needs about " + nz(e.getRequiredCredits())
-                            + " Credits, current balance is about " + centsToYuan(e.getAvailableCents())
-                            + " CNY. Please top up on the website and try again."));
+                    "账户余额不足，请前往官网充值后重试",
+                    "Your balance is insufficient. Top up on the website and try again"));
         };
-    }
-
-    private static int nz(Integer v) {
-        return v == null ? 0 : v;
-    }
-
-    private static String centsToYuan(Long cents) {
-        if (cents == null) return "?";
-        return String.format("%.2f", cents / 100.0);
     }
 
     private static boolean isTerminal(String status) {

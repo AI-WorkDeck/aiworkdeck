@@ -6,13 +6,14 @@ import { browserSafeChunks } from "./scripts/browser-safe-chunks.mjs";
 import { uniInputSync } from "./scripts/uni-input-sync.mjs";
 import { noFrameworkEgress } from "./scripts/no-framework-egress.mjs";
 import { localMonaco } from "./scripts/local-monaco.mjs";
+import { vueSharedGate } from "./scripts/vue-shared-gate.mjs";
 import { isQuickstartActive, quickstartEditorPlugin } from "./scripts/quickstart-editor-plugin.mjs";
 // https://vitejs.dev/config/
 const quickstartActive = isQuickstartActive(process.env);
 const editorPlugin = quickstartEditorPlugin(process.env);
 export default defineConfig({
     // uniInputSync：输入框 v-model 同步回写，修「点按钮时只剩第一个字」（UI-INPUT1）
-    plugins: [uniInputSync(), uni(), noFrameworkEgress(), localMonaco(), browserSafeChunks(), ...(editorPlugin ? [editorPlugin] : [])],
+    plugins: [uniInputSync(), uni(), noFrameworkEgress(), localMonaco(), browserSafeChunks(), vueSharedGate(), ...(editorPlugin ? [editorPlugin] : [])],
     resolve: {
         alias: {
             "punycode.js": "punycode",

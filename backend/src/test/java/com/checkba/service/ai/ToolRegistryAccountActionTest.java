@@ -100,6 +100,24 @@ class ToolRegistryAccountActionTest {
         }
     }
 
+    public static class LeavesTheMainland implements AgentToolComponent {
+        @Tool("An operation that needs the consent")
+        public String leaving_operation() {
+            throw new AccountException(AccountException.Kind.CONFLICT, "需要同意", CrossBorderConsentService.REASON);
+        }
+    }
+
+    /** dev-board#2863: a tool refused for want of the consent must reach the window, or nobody is asked. */
+    @Test
+    void missingConsentReachesTheWindow() {
+        var result = registry(List.of(new LeavesTheMainland())).execute("leaving_operation", "{}", context);
+        assertTrue(result.success());
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(sse).send(eq(context.conversationId()), eq("account_action_required"), payload.capture());
+        assertEquals(CrossBorderConsentService.REASON,
+                cn.hutool.json.JSONUtil.parseObj(payload.getValue().toString()).getStr("reason"));
+    }
+
     @Test
     void accountExceptionFromPaidToolsPreservesRechargeReason() {
         var result = registry(List.of(new PaidOperation())).execute("paid_operation", "{}", context);

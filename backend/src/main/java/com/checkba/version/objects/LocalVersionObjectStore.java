@@ -29,7 +29,10 @@ public class LocalVersionObjectStore {
         }
     }
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LocalVersionObjectStore.class);
+
     private final ProjectStorageResolver storage;
+    private FileCloner cloner = FileCloner.SYSTEM;
 
     public LocalVersionObjectStore(ProjectStorageResolver storage) { this.storage = storage; }
 
@@ -63,6 +66,53 @@ public class LocalVersionObjectStore {
         write(projectId, expected, source);
     }
 
+    /**
+     * Stores the current state of a project file. Where the system can clone it, the snapshot takes no extra disk
+     * space until the file changes (dev-board#2792); otherwise {@code source}, the open file, is copied as before.
+     */
+    ObjectRef putFile(long projectId, Path file, InputStream source) throws IOException {
+        ObjectRef cloned = putClone(projectId, file);
+        return cloned != null ? cloned : write(projectId, null, source);
+    }
+
+    /** Any problem returns null: the copy that follows either works or reports the error. */
+    private ObjectRef putClone(long projectId, Path file) {
+        Path temporary = null;
+        try {
+            Path root = objectsRoot(projectId);
+            requireSafeParents(root);
+            Files.createDirectories(root);
+            temporary = root.resolve(".incoming-" + java.util.UUID.randomUUID() + ".tmp");
+            if (!cloner.clone(file, temporary)) return null;
+            // The name comes from the clone itself. The original may already have changed again.
+            ObjectRef actual;
+            try (InputStream in = Files.newInputStream(temporary, LinkOption.NOFOLLOW_LINKS)) { actual = fingerprint(in); }
+            Path marker = cloneMarker(projectId);
+            if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) Files.createFile(marker);
+            publish(projectId, temporary, actual);
+            return actual;
+        } catch (IOException | RuntimeException e) {
+            log.debug("Version object is copied, not cloned: project={}", projectId, e);
+            return null;
+        } finally {
+            if (temporary != null) {
+                try { Files.deleteIfExists(temporary); }
+                catch (IOException e) { log.warn("Temporary clone was not removed: project={}", projectId, e); }
+            }
+        }
+    }
+
+    /** True when objects may share disk space with project files, so {@link #usageBytes} is an upper limit. */
+    public boolean hasClones(long projectId) {
+        return Files.exists(cloneMarker(projectId), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    private Path cloneMarker(long projectId) { return projectRoot(projectId).resolve("has-clones"); }
+
+    private Path objectsRoot(long projectId) { return projectRoot(projectId).resolve("sha256"); }
+
+    void setClonerForTest(FileCloner cloner) { this.cloner = cloner; }
+
     private ObjectRef write(long projectId, ObjectRef expected, InputStream source) throws IOException {
         Path root = path(projectId, "0".repeat(64)).getParent().getParent();
         requireSafeParents(root);
@@ -83,28 +133,33 @@ public class LocalVersionObjectStore {
             }
             ObjectRef actual = new ObjectRef(HexFormat.of().formatHex(digest.digest()), size);
             if (expected != null && !expected.equals(actual)) throw new IOException("Version object checksum mismatch");
-            try (var channel = java.nio.channels.FileChannel.open(temporary, java.nio.file.StandardOpenOption.WRITE)) {
-                channel.force(true);
-            }
-            Path destination = path(projectId, actual.sha256());
-            requireSafeParents(destination.getParent());
-            Files.createDirectories(destination.getParent());
-            boolean publish = true;
-            if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
-                requireRegular(destination);
-                try { verify(projectId, actual); publish = false; }
-                catch (IOException corrupt) { /* Verified incoming bytes can repair a damaged local cache. */ }
-            }
-            if (publish) {
-                try {
-                    Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                    Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
+            publish(projectId, temporary, actual);
             return actual;
         } finally {
             Files.deleteIfExists(temporary);
+        }
+    }
+
+    /** Gives a complete, hashed temporary file its final name in one step. A crash before it leaves no object. */
+    private void publish(long projectId, Path temporary, ObjectRef actual) throws IOException {
+        try (var channel = java.nio.channels.FileChannel.open(temporary, java.nio.file.StandardOpenOption.WRITE)) {
+            channel.force(true);
+        }
+        Path destination = path(projectId, actual.sha256());
+        requireSafeParents(destination.getParent());
+        Files.createDirectories(destination.getParent());
+        boolean publish = true;
+        if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
+            requireRegular(destination);
+            try { verify(projectId, actual); publish = false; }
+            catch (IOException corrupt) { /* Verified incoming bytes can repair a damaged local cache. */ }
+        }
+        if (publish) {
+            try {
+                Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
         }
     }
 

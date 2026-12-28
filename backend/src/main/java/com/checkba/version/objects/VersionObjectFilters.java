@@ -26,7 +26,9 @@ public final class VersionObjectFilters {
     private static final String MEDIA = "jgit://awd/media";
     private static final Set<String> MEDIA_EXTENSIONS = Set.of("mp3", "mp4", "m4a", "m4v", "wav", "webm",
             "mov", "avi", "mkv", "ogg", "oga", "ogv", "flac", "aac", "wma", "wmv", "aiff", "aif",
-            "opus", "amr", "3gp", "mpeg", "mpg");
+            "opus", "amr", "3gp", "mpeg", "mpg", "flv", "qta", "caf");
+    /** The only files that are always plain git blobs. Everything else below .awd/ follows the normal rules. */
+    private static final Set<String> METADATA = Set.of(".awd/tree.json", ".awd/profile.json");
     private static final ThreadLocal<Boolean> STAGING = ThreadLocal.withInitial(() -> false);
     private static final ThreadLocal<Map<String, Set<LocalVersionObjectStore.ObjectRef>>> MATERIALIZING =
             ThreadLocal.withInitial(Map::of);
@@ -43,6 +45,27 @@ public final class VersionObjectFilters {
 
     public static void install(Repository repo, LocalVersionObjectStore store, long projectId, long threshold)
             throws IOException {
+        install(repo, store, projectId, threshold, Set.of());
+    }
+
+    /**
+     * A filter learns its path only from a rule for that path, and a file that is not in the index has none.
+     * Called before staging, so that new large files can be cloned from the project folder too (dev-board#2792).
+     * A new file that is missed here is copied from the stream, as before.
+     */
+    public static void addNewFiles(Repository repo, java.util.Collection<String> newPaths) throws IOException {
+        Context context = context(repo);
+        Set<String> stored = new java.util.TreeSet<>();
+        for (String path : newPaths) {
+            var file = repo.getWorkTree().toPath().resolve(path);
+            if (java.nio.file.Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    && (isMedia(path) || java.nio.file.Files.size(file) > context.threshold())) stored.add(path);
+        }
+        if (!stored.isEmpty()) install(repo, context.store(), context.projectId(), context.threshold(), stored);
+    }
+
+    private static void install(Repository repo, LocalVersionObjectStore store, long projectId, long threshold,
+                                Set<String> newPaths) throws IOException {
         Path key = repo.getDirectory().toPath().toAbsolutePath().normalize();
         Context previous = CONTEXTS.get(key);
         CONTEXTS.put(key, new Context(store, projectId, threshold,
@@ -65,10 +88,11 @@ public final class VersionObjectFilters {
             rules.add(new org.eclipse.jgit.attributes.AttributesRule(pattern.toString(), "filter=awd-media -text"));
         }
         Set<String> paths = new java.util.TreeSet<>(MATERIALIZING.get().keySet());
+        paths.addAll(newPaths);
         var index = repo.readDirCache();
         for (int i = 0; i < index.getEntryCount(); i++) paths.add(index.getEntry(i).getPathString());
         for (String path : paths) {
-            if (path.startsWith(".awd/")) continue;
+            if (METADATA.contains(path)) continue;
             String name = "awd-path-" + ObjectId.fromRaw(sha1((key + "\n" + path).getBytes(StandardCharsets.UTF_8))).name();
             String clean = "jgit://awd/" + name + "/clean";
             String smudge = "jgit://awd/" + name + "/smudge";
@@ -82,7 +106,7 @@ public final class VersionObjectFilters {
         } catch (org.eclipse.jgit.errors.ConfigInvalidException e) {
             throw new IOException("Version filter configuration is invalid", e);
         }
-        rules.add(new org.eclipse.jgit.attributes.AttributesRule(".awd/**", "-filter"));
+        for (String path : METADATA) rules.add(new org.eclipse.jgit.attributes.AttributesRule("/" + path, "-filter"));
         if (!(repo instanceof VersionObjectRepository versionRepo)) {
             throw new IOException("Version repository adapter is required");
         }
@@ -144,7 +168,7 @@ public final class VersionObjectFilters {
         try (source) {
             // null deliberately bypasses legacy-index preservation. The caller is creating a new
             // baseline, while the current index may already contain the edited working bytes.
-            if (relativePath.startsWith(".awd/")) {
+            if (METADATA.contains(relativePath)) {
                 source.transferTo(encoded);
                 encoded.close();
             } else clean(repo, source, encoded, isMedia(relativePath), null).run();
@@ -207,8 +231,10 @@ public final class VersionObjectFilters {
 
     private static void writePointer(Repository repo, Context context, String path,
                                      InputStream input, OutputStream output) throws IOException {
-        var object = STAGING.get() ? context.store().put(context.projectId(), input)
-                : LocalVersionObjectStore.fingerprint(input);
+        // With a path, the input is always the project file at that path; without one it can be a historical version.
+        var object = !STAGING.get() ? LocalVersionObjectStore.fingerprint(input)
+                : path == null ? context.store().put(context.projectId(), input)
+                : context.store().putFile(context.projectId(), repo.getWorkTree().toPath().resolve(path), input);
         // A historical raw blob must remain clean after checkout, even if today's routing would externalize it.
         var entry = path == null ? null : repo.readDirCache().getEntry(path);
         if (entry != null && entry.getStage() == 0) {

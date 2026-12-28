@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "Tidak dapat menjalankan semula carian",
   "retry": "Cuba lagi",
   "goConnectAccount": "Sambung akaun",
-  "goRecharge": "Tambah kredit",
+  "goRecharge": "Tambah nilai",
   "hint": {
     "NO_CREDENTIAL": "Saluran carian ini memerlukan bukti kelayakan yang dikonfigurasikan pada pelayan oleh pentadbir anda."
   },

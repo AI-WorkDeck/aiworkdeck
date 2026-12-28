@@ -156,7 +156,7 @@ export default {
   appearanceSystem: 'Follow system',
   skinSectionTitle: 'Theme Skin',
   skinDefaultName: 'Oriental Serenity (Default)',
-  walletChipTitle: 'Credits balance and membership tier; click to open account settings',
+  walletChipTitle: 'Account balance and membership tier; click to open account settings',
   walletMenuLabel: 'Account & Balance',
   trialInfo: 'About the Trial',
   // Grace warning chip and dialog (2026-08: official builds require an account)

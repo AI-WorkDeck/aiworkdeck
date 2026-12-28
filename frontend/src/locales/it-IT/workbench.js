@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "Segui il sistema",
   "skinSectionTitle": "Tema grafico",
   "skinDefaultName": "Serenità orientale (predefinito)",
-  "walletChipTitle": "Saldo dei crediti e livello di abbonamento; fai clic per aprire le impostazioni dell'account",
+  "walletChipTitle": "Saldo dell'account e livello di abbonamento; fai clic per aprire le impostazioni dell'account",
   "walletMenuLabel": "Account e saldo",
   "trialInfo": "Informazioni sulla versione di prova",
   "trialCountdown": "Prova - {n} giorni rimanenti",
