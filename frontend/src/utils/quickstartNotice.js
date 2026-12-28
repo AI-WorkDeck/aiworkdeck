@@ -3,15 +3,17 @@
 //
 // Runtime helpers for quickstart page notices (dev-board#1940):
 //   - Distinguishes pre-built sample demo data (revisions, evidence links, diverging draft)
-//     from live AI generation so the UI always displays a visible "Sample / 示例" notice;
+//     from live AI generation so the UI always displays a visible "Sample / 示例" notice,
+//     but ONLY on the project seed-demo.mjs created. Its id is the single source: seed-demo
+//     prints it, quickstart.sh exports it as VITE_QUICKSTART_DEMO_PROJECT_ID, and the
+//     quickstart Vite plugin injects it. Projects the user creates are never labelled;
 //   - Detects quickstart editor setup/verification failure so the UI explains read-only
 //     preview mode without ever attempting to load unverified engine files.
 
-export const DEMO_PROJECT_NAMES = Object.freeze([
-  '演示案件：买卖合同纠纷（AI WorkDeck 5 分钟演示）',
-  'Demo matter: equipment supply dispute (AI WorkDeck 5-minute demo)',
-  '演示案件：买卖合同纠纷',
-])
+export function normalizeDemoProjectId(raw) {
+  const id = raw === undefined || raw === null ? '' : String(raw).trim()
+  return /^\d+$/.test(id) ? id : ''
+}
 
 export function readQuickstartRuntimeStatus() {
   let injected = null
@@ -36,6 +38,7 @@ export function readQuickstartRuntimeStatus() {
     quickstart: Boolean(injected?.quickstart || env?.VITE_QUICKSTART_SAMPLE_DEMO === '1' || env?.VITE_QUICKSTART_EDITOR_DEGRADED === '1'),
     sampleDemo: Boolean(injected?.sampleDemo || env?.VITE_QUICKSTART_SAMPLE_DEMO === '1'),
     editorDegraded: Boolean(injected?.editorDegraded || env?.VITE_QUICKSTART_EDITOR_DEGRADED === '1'),
+    demoProjectId: normalizeDemoProjectId(injected?.demoProjectId || env?.VITE_QUICKSTART_DEMO_PROJECT_ID),
   }
 }
 
@@ -45,9 +48,9 @@ export function isQuickstartEditorDegraded(statusOverride) {
 }
 
 export function isQuickstartSampleProject(project, statusOverride) {
-  const name = typeof project?.name === 'string' ? project.name.trim() : ''
-  if (!name) return false
-  if (DEMO_PROJECT_NAMES.includes(name)) return true
   const status = statusOverride || readQuickstartRuntimeStatus()
-  return Boolean(status?.sampleDemo)
+  if (!status?.sampleDemo) return false
+  const demoId = normalizeDemoProjectId(status.demoProjectId)
+  const projectId = normalizeDemoProjectId(project?.id)
+  return Boolean(demoId && projectId && demoId === projectId)
 }

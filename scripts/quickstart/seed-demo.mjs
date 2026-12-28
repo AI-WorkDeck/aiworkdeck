@@ -18,6 +18,12 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const unwrapData = (r) => (r && r.data !== undefined ? r.data : r)
 
+// 命令行参数优先于 DEMO_BASE 环境变量：quickstart.sh 显式传了本次后端地址，
+// shell 里残留的 DEMO_BASE 不能把种子与认证打到别处
+export function resolveSeedBase(argvBase, env = process.env) {
+  return (argvBase || env?.DEMO_BASE || 'http://127.0.0.1:9696').replace(/\/$/, '')
+}
+
 export async function seedDemo({
   base = 'http://127.0.0.1:9696',
   lang = process.env.DEMO_LANG || 'zh',
@@ -136,7 +142,7 @@ export async function seedDemo({
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const base = (process.env.DEMO_BASE || process.argv[2] || 'http://127.0.0.1:9696').replace(/\/$/, '')
+  const base = resolveSeedBase(process.argv[2], process.env)
   const result = await seedDemo({ base })
   // 最后一行输出项目 id，quickstart.sh 用它拼浏览器地址
   console.log(result.projectId)

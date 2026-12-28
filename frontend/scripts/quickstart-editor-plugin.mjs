@@ -3,6 +3,8 @@
 //
 // Vite dev-server plugin for authenticated quickstart (dev-board#1940):
 //   1. Loopback-only same-origin reverse proxy for /api and /git to the local backend:
+//      - Refuses every request whose Host header is not 127.0.0.1 / localhost / [::1] (403),
+//        because this middleware runs ahead of Vite's own DNS-rebinding host check;
 //      - Never forwards any other path (blocks prefix spoofing and dot-segment traversal);
 //      - Never injects session/auth credentials (unauthenticated callers still get 401/403);
 //      - Rejects cross-site requests and CORS preflights from foreign Origins (403, no ACAO/ACAC);
@@ -76,6 +78,29 @@ export function isAllowedProxyPath(rawUrl) {
   }
   const matches = (p) => p === '/api' || p.startsWith('/api/') || p === '/git' || p.startsWith('/git/')
   return matches(pathname) && matches(normalized)
+}
+
+// DNS rebinding guard: this middleware runs before Vite's own host check, so it must
+// refuse any request whose Host is not a loopback name (with or without a port).
+export function isLoopbackHostHeader(hostHeader) {
+  if (typeof hostHeader !== 'string' || !hostHeader) return false
+  const m = hostHeader.trim().toLowerCase().match(/^(\[::1\]|127\.0\.0\.1|localhost)(?::(\d{1,5}))?$/)
+  if (!m) return false
+  if (m[2] !== undefined) {
+    const port = Number(m[2])
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return false
+  }
+  return true
+}
+
+function sendHostDenied(res) {
+  res.writeHead(403, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'require-corp',
+  })
+  res.end('Host not allowed')
 }
 
 export function isAllowedSameOrigin(originHeader, reqHostHeader, serverPort) {
@@ -216,6 +241,7 @@ export function createQuickstartMiddleware({
   backendTarget = 'http://127.0.0.1:9696',
   editorStatus = 'ready',
   sampleDemo = true,
+  demoProjectId = '',
   pinPath,
   pins,
   getServerPort,
@@ -235,12 +261,17 @@ export function createQuickstartMiddleware({
   const status = Object.freeze({
     quickstart: true,
     sampleDemo: Boolean(sampleDemo),
+    // Only the project seed-demo.mjs created carries the sample notice (id printed by the seed).
+    demoProjectId: /^\d+$/.test(String(demoProjectId ?? '').trim()) ? String(demoProjectId).trim() : '',
     editorReady,
     editorDegraded,
     reason: editorReady ? '' : verification.reason,
   })
 
   const middleware = (req, res, next) => {
+    if (!isLoopbackHostHeader(req.headers?.host)) {
+      return sendHostDenied(res)
+    }
     const rawUrl = req.url || '/'
     const urlPath = rawUrl.split('?')[0]
     const serverPort = typeof getServerPort === 'function' ? getServerPort() : undefined
@@ -328,11 +359,13 @@ export function quickstartEditorPlugin(env = process.env) {
     || (env.AWD_QUICKSTART_EDITOR === '1' ? 'ready' : 'disabled')
   const backendTarget = env.AWD_BACKEND_PROXY_TARGET || 'http://127.0.0.1:9696'
   const sampleDemo = env.VITE_QUICKSTART_SAMPLE_DEMO !== '0'
+  const demoProjectId = env.VITE_QUICKSTART_DEMO_PROJECT_ID || ''
   let resolvedPort
   const middleware = createQuickstartMiddleware({
     backendTarget,
     editorStatus,
     sampleDemo,
+    demoProjectId,
     getServerPort: () => resolvedPort,
   })
   return {

@@ -10,7 +10,7 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 ## Quickstart 浏览器编辑器与降级契约（dev-board#1940）
 
 - `./scripts/quickstart.sh` 默认执行 `npm run build:zetaoffice` + `DEMO_STRICT_ENGINE=1 node demo/tools/fetch-lowa.mjs`（无需环境变量；`AWD_NO_EDITOR=1` 排错关闭）。北京 OSS 源已切至公开只读桶 `awd-gf-demo-image`（`demo/lowa/<引擎版本>/` 与 `demo/fonts/`），校验仅信任仓库内 `demo/lowa-engine.sha256.json` 与 `desktop/scripts/fetch-lowa-assets.js`（`FONT_PINS` / `METRIC_FONT_PINS`），不信任桶内 `.sha256`；源码包剔除 `.github/` 时 `demo/tools/lowa-pin.sh` 读取打包生成的 `scripts/quickstart/lowa-pin.txt`。
-- `frontend/scripts/quickstart-editor-plugin.mjs` 在 Vite quickstart 模式（仅监听 `127.0.0.1`、`cors: false`）下托管 `/zetaoffice/*` 并按 `lowa/.encodings.json` 回放 `Content-Encoding: br`、下发 `COOP: same-origin` / `COEP: require-corp`，且同源代理 `/api` 与 `/git` 到本机回环后端（保留全部后端安全头、未登录仍 401/403、外站 Origin 与 CORS 预检回 403）。
+- `frontend/scripts/quickstart-editor-plugin.mjs` 在 Vite quickstart 模式（仅监听 `127.0.0.1`、`cors: false`）下托管 `/zetaoffice/*` 并按 `lowa/.encodings.json` 回放 `Content-Encoding: br`、下发 `COOP: same-origin` / `COEP: require-corp`，且同源代理 `/api` 与 `/git` 到本机回环后端（保留全部后端安全头、未登录仍 401/403、外站 Origin 与 CORS 预检回 403）。该中间件排在 Vite 自带 host 检查之前，所以自己先校验 `Host`：只认 `127.0.0.1` / `localhost` / `[::1]`（可带端口），其余一律 403（防 DNS rebinding）。页面「示例」标注只给 seed 建的演示项目：`seed-demo.mjs` 输出的项目 id 经 `quickstart.sh` 导出为 `VITE_QUICKSTART_DEMO_PROJECT_ID`、由插件注入，`isQuickstartSampleProject` 按 id 比对，用户自建项目不标。
 - 构建、下载或校验任一失败时，清除未校验引擎文件、`/zetaoffice/*` 一律返回 404（绝不加载未通过校验的引擎），演示照样启动，终端与工作台/FilePreview 页面（`utils/quickstartNotice.js`，20 语种）均显示「编辑器没装上，现在只能预览」。回归：`node --test scripts/quickstart/editor.test.mjs demo/tools/fetch-lowa.test.mjs`。
 
 ## DOCX 保存前的 XML 检查（dev-board#2889）

@@ -18,6 +18,7 @@ import {
   createQuickstartMiddleware,
   isAllowedProxyPath,
   isAllowedSameOrigin,
+  isLoopbackHostHeader,
   isQuickstartActive,
   parseLoopbackBackendTarget,
   quickstartEditorPlugin,
@@ -27,7 +28,7 @@ import {
   isQuickstartEditorDegraded,
   isQuickstartSampleProject,
 } from '../../frontend/src/utils/quickstartNotice.js'
-import { seedDemo } from './seed-demo.mjs'
+import { resolveSeedBase, seedDemo } from './seed-demo.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '../..')
@@ -112,6 +113,26 @@ test('isAllowedProxyPath 仅放行 /api 与 /git，阻断前缀伪造与路径�
   assert.equal(isAllowedProxyPath('/api/../actuator/env'), false)
   assert.equal(isAllowedProxyPath('/git/%2e%2e/secret'), false)
   assert.equal(isAllowedProxyPath('/actuator/health'), false)
+
+  // 编码斜杠 / 编码反斜杠 / 原始反斜杠：new URL 规范化后仍落在 /api 下，只能靠显式拦截
+  assert.equal(isAllowedProxyPath('/api/..%2fx'), false)
+  assert.equal(isAllowedProxyPath('/api/a%2Fb'), false)
+  assert.equal(isAllowedProxyPath('/api/a%5cb'), false)
+  assert.equal(isAllowedProxyPath('/api/a%5Cb'), false)
+  assert.equal(isAllowedProxyPath('/api/a\\b'), false)
+  assert.equal(isAllowedProxyPath('/api\\..\\x'), false)
+  assert.equal(isAllowedProxyPath('/git/1.git/..%2f..%2fsecret'), false)
+})
+
+test('isLoopbackHostHeader 只认 127.0.0.1 / localhost / [::1]（带或不带端口）', () => {
+  for (const ok of ['127.0.0.1', '127.0.0.1:5173', 'localhost', 'localhost:5173', 'LOCALHOST:5173', '[::1]', '[::1]:5173']) {
+    assert.equal(isLoopbackHostHeader(ok), true, ok)
+  }
+  for (const bad of [undefined, '', 'rebind.attacker.example', 'rebind.attacker.example:5173', 'localhost.attacker.example',
+    '127.0.0.1.nip.io:5173', 'evil.localhost:5173', '0.0.0.0:5173', '192.168.1.5:5173', '::1', 'localhost:0', 'localhost:99999',
+    'localhost:abc', 'user@localhost:5173']) {
+    assert.equal(isLoopbackHostHeader(bad), false, String(bad))
+  }
 })
 
 test('isAllowedSameOrigin 仅放行同端口本机回环来源，拒绝外站、null 和跨端口来源', () => {
@@ -264,6 +285,110 @@ test('同源代理实测：只转 /api & /git、未登录返回 401/403、跨站
   const wasm = await rawHttpRequest({ port: proxyPort, reqPath: '/zetaoffice/lowa/soffice.wasm' })
   assert.equal(wasm.status, 200)
   assert.equal(wasm.headers['content-encoding'], 'br')
+})
+
+test('DNS rebinding：非本机 Host 访问 /api、/git、/zetaoffice 与页面一律 403 且不触达后端；本机 Host 照常转发', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'awd-qs-host-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { zetaDir, pinPath, pins } = makeFakeVerifiedZetaoffice(dir)
+
+  const backendHits = []
+  const backend = await startLoopbackServer((req, res) => {
+    backendHits.push({ method: req.method, url: req.url })
+    res.writeHead(200, { 'Content-Type': 'text/plain' })
+    res.end('BACKEND ' + req.url)
+  })
+  t.after(() => backend.server.close())
+
+  let proxyPort = 0
+  let nextCalls = 0
+  const mw = createQuickstartMiddleware({
+    zetaofficeRoot: zetaDir,
+    backendTarget: backend.base,
+    editorStatus: 'ready',
+    pinPath,
+    pins,
+    getServerPort: () => proxyPort,
+  })
+  const proxySrv = await startLoopbackServer((req, res) => {
+    mw(req, res, () => {
+      nextCalls++
+      res.writeHead(200, { 'Content-Type': 'text/plain' })
+      res.end('vite-local-fallback')
+    })
+  })
+  proxyPort = proxySrv.port
+  t.after(() => proxySrv.server.close())
+
+  for (const evilHost of ['rebind.attacker.example', `rebind.attacker.example:${proxyPort}`, `127.0.0.1.nip.io:${proxyPort}`]) {
+    for (const [method, reqPath] of [['GET', '/api/x'], ['HEAD', '/api/x'], ['GET', '/git/1.git/info/refs'], ['GET', '/zetaoffice/editor.html'], ['GET', '/']]) {
+      // 不带 Origin：浏览器同源 GET/HEAD 正是这样发出的
+      const r = await rawHttpRequest({ port: proxyPort, method, reqPath, headers: { Host: evilHost } })
+      assert.equal(r.status, 403, `${method} ${reqPath} Host=${evilHost} 必须 403`)
+      assert.equal(r.headers['access-control-allow-origin'], undefined)
+    }
+  }
+  assert.equal(backendHits.length, 0, '非本机 Host 的请求不得触达后端')
+  assert.equal(nextCalls, 0, '非本机 Host 的请求不得交给 Vite 后续中间件')
+
+  for (const goodHost of [`127.0.0.1:${proxyPort}`, `localhost:${proxyPort}`, `[::1]:${proxyPort}`, 'localhost', '127.0.0.1']) {
+    const r = await rawHttpRequest({ port: proxyPort, reqPath: '/api/x', headers: { Host: goodHost } })
+    assert.equal(r.status, 200, `Host=${goodHost} 应照常转发`)
+    assert.equal(r.body, 'BACKEND /api/x')
+  }
+  assert.equal(backendHits.length, 5)
+  const page = await rawHttpRequest({ port: proxyPort, reqPath: '/', headers: { Host: `localhost:${proxyPort}` } })
+  assert.equal(page.status, 200)
+  assert.equal(page.body, 'vite-local-fallback')
+})
+
+test('外站 Origin 对非代理路径（页面、/zetaoffice）发 OPTIONS 预检同样 403，不带 ACAO、不交给 Vite', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'awd-qs-opt-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { zetaDir, pinPath, pins } = makeFakeVerifiedZetaoffice(dir)
+  let proxyPort = 0
+  let nextCalls = 0
+  const mw = createQuickstartMiddleware({
+    zetaofficeRoot: zetaDir,
+    backendTarget: 'http://127.0.0.1:9',
+    editorStatus: 'ready',
+    pinPath,
+    pins,
+    getServerPort: () => proxyPort,
+  })
+  const srv = await startLoopbackServer((req, res) => {
+    mw(req, res, () => {
+      nextCalls++
+      res.writeHead(204, { 'Access-Control-Allow-Origin': '*' })
+      res.end()
+    })
+  })
+  proxyPort = srv.port
+  t.after(() => srv.server.close())
+
+  for (const reqPath of ['/', '/zetaoffice/editor.html', '/src/main.js']) {
+    for (const evilOrigin of ['https://evil.example', 'null', 'http://localhost:9999']) {
+      const r = await rawHttpRequest({
+        port: proxyPort,
+        method: 'OPTIONS',
+        reqPath,
+        headers: { Origin: evilOrigin, 'Access-Control-Request-Method': 'GET' },
+      })
+      assert.equal(r.status, 403, `OPTIONS ${reqPath} Origin=${evilOrigin} 必须 403`)
+      assert.equal(r.headers['access-control-allow-origin'], undefined)
+    }
+  }
+  assert.equal(nextCalls, 0)
+
+  // 同源预检照常交给 Vite
+  const same = await rawHttpRequest({
+    port: proxyPort,
+    method: 'OPTIONS',
+    reqPath: '/',
+    headers: { Origin: `http://127.0.0.1:${proxyPort}`, 'Access-Control-Request-Method': 'GET' },
+  })
+  assert.equal(same.status, 204)
+  assert.equal(nextCalls, 1)
 })
 
 // ---- 2. 校验失败降级为只读预览，绝不加载未通过校验的引擎文件 ----
@@ -529,13 +654,41 @@ test('seed-demo.mjs 通过 auth.mjs 认证上传 6 份材料、3 条依据链接
   assert.equal(calls.filter((c) => c.pathname === '/api/projects/77/version/session/end').length, 3)
 })
 
+test('seed-demo.mjs 命令行传入的后端地址优先于 DEMO_BASE 环境变量', () => {
+  assert.equal(resolveSeedBase('http://127.0.0.1:19696/', { DEMO_BASE: 'http://other.example:9696' }), 'http://127.0.0.1:19696')
+  assert.equal(resolveSeedBase(undefined, { DEMO_BASE: 'http://127.0.0.1:7000/' }), 'http://127.0.0.1:7000')
+  assert.equal(resolveSeedBase(undefined, {}), 'http://127.0.0.1:9696')
+  // quickstart.sh 确实显式传了本次后端地址
+  assert.match(SCRIPT, /seed-demo\.mjs" "http:\/\/127\.0\.0\.1:\$BACKEND_PORT"/)
+})
+
 // ---- 5. 页面「示例」标注与降级提示（含 20 语种 i18n） ----
 
 test('页面存在可见的「示例」标注与降级预览提示，文案全部走 i18n', () => {
-  assert.equal(isQuickstartSampleProject({ name: '演示案件：买卖合同纠纷（AI WorkDeck 5 分钟演示）' }), true)
-  assert.equal(isQuickstartSampleProject({ name: 'Demo matter: equipment supply dispute (AI WorkDeck 5-minute demo)' }), true)
-  assert.equal(isQuickstartSampleProject({ name: '真实客户并购案' }, { sampleDemo: false }), false)
-  assert.equal(isQuickstartSampleProject({ name: '任意演示项目' }, { sampleDemo: true }), true)
+  // 只标 seed-demo.mjs 建的那个演示项目（按 seed 输出的 id 判断），用户自建项目不标
+  const qs = { sampleDemo: true, demoProjectId: '77' }
+  assert.equal(isQuickstartSampleProject({ id: 77, name: '演示案件：买卖合同纠纷（AI WorkDeck 5 分钟演示）' }, qs), true)
+  assert.equal(isQuickstartSampleProject({ id: '77', name: '任意名字' }, qs), true)
+  assert.equal(isQuickstartSampleProject({ id: 78, name: '我自己建的项目' }, qs), false)
+  assert.equal(isQuickstartSampleProject({ id: 78, name: '演示案件：买卖合同纠纷（AI WorkDeck 5 分钟演示）' }, qs), false, '同名的自建项目也不标')
+  assert.equal(isQuickstartSampleProject({ id: 78, name: 'Demo matter: equipment supply dispute (AI WorkDeck 5-minute demo)' }, qs), false)
+  assert.equal(isQuickstartSampleProject({ name: '无 id 项目' }, qs), false)
+  assert.equal(isQuickstartSampleProject({ id: 77 }, { sampleDemo: false, demoProjectId: '77' }), false, 'sampleDemo 是总开关')
+  assert.equal(isQuickstartSampleProject({ id: 77 }, { sampleDemo: true, demoProjectId: '' }), false, '没有演示项目 id 时谁都不标')
+  assert.equal(isQuickstartSampleProject({ id: 77 }, { sampleDemo: true }), false)
+  assert.equal(isQuickstartSampleProject({ id: 77, name: '演示案件：买卖合同纠纷（AI WorkDeck 5 分钟演示）' }), false, '非 quickstart 构建不标')
+
+  // id 的唯一来源：seed-demo 输出 → quickstart.sh 导出 → 插件注入
+  assert.match(SCRIPT, /^DEMO_ID="\$\(tail -1 "\$DATA\/seed\.out"\)"$/m)
+  assert.match(SCRIPT, /^export VITE_QUICKSTART_DEMO_PROJECT_ID="\$DEMO_ID"$/m)
+  assert.ok(SCRIPT.indexOf('export VITE_QUICKSTART_DEMO_PROJECT_ID') > SCRIPT.indexOf('DEMO_ID="$(tail -1'))
+  const plugin = quickstartEditorPlugin({ AWD_QUICKSTART_PROXY: '1', AWD_QUICKSTART_EDITOR_STATUS: 'disabled', VITE_QUICKSTART_DEMO_PROJECT_ID: '77' })
+  const injected = JSON.parse(plugin.config().define.__AWD_QUICKSTART_STATUS__)
+  assert.equal(injected.demoProjectId, '77')
+  assert.equal(isQuickstartSampleProject({ id: 77 }, injected), true)
+  assert.equal(isQuickstartSampleProject({ id: 5 }, injected), false)
+  const junk = quickstartEditorPlugin({ AWD_QUICKSTART_PROXY: '1', AWD_QUICKSTART_EDITOR_STATUS: 'disabled', VITE_QUICKSTART_DEMO_PROJECT_ID: 'x; rm' })
+  assert.equal(JSON.parse(junk.config().define.__AWD_QUICKSTART_STATUS__).demoProjectId, '')
   assert.equal(isQuickstartEditorDegraded({ editorDegraded: true }), true)
   assert.equal(isQuickstartEditorDegraded({ editorDegraded: false }), false)
 
