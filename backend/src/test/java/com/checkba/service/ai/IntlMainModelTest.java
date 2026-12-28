@@ -59,7 +59,7 @@ class IntlMainModelTest {
                 ? new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", "https://cn.example/v1", "qwen3.8-flash")
                 : new PlatformAiKeyService.Resolved("sk-or-x", "x", null));
         when(channel.keyFingerprint()).thenAnswer(i -> gateway ? "a" : "x");
-        when(channel.isBailian()).thenAnswer(i -> gateway);
+        when(channel.isBailian()).thenAnswer(i -> gateway && firmList == null); // the site, not the key
         when(channel.availableFor(any())).thenReturn(true);
         when(settings.get(anyString(), any())).thenAnswer(i -> stored.getOrDefault((String) i.getArgument(0), i.getArgument(1)));
         stored.put("ai.activeProvider", "AWD_CLOUD");
@@ -285,7 +285,7 @@ class IntlMainModelTest {
         for (var tier : SmartModelRouter.Tier.values()) assertEquals(OPUS, auto(tier, false), tier.name());
         assertEquals(OPUS, pick("default").effectiveModelId());
         assertEquals(KIMI, pick(KIMI).effectiveModelId(), "a choice stays");
-        assertEquals(V4, models.resolveDefaultModel());
+        assertEquals(FLASH, models.resolveDefaultModel(), "callers that name no purpose keep the shipped default");
         assertEquals(KIMI, catalog.failover(List.of("qwen/none"), OPUS, Set.of(OPUS), false));
     }
 
@@ -313,6 +313,7 @@ class IntlMainModelTest {
     void aFirmAccountOnAnOlderWebsite() {
         firm(null);
         assertEquals(V4, models.resolveMainModel());
+        assertEquals(V4, pick("default").effectiveModelId(), "the name shown is the model that answers");
         assertEquals(V4, auto(SmartModelRouter.Tier.BALANCED, false));
     }
 
