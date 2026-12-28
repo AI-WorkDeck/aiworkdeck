@@ -525,6 +525,42 @@ class MemoryStaysInItsMatterTest {
         assertTrue(tools.save_memory("preference", "语气", "结论写得高明一点", false, "user", null).contains("作用域: user"));
     }
 
+    /** 去掉行业词剩不下两个字的客户（「山东钢铁集团有限公司」「鑫电器有限公司」）：简称不够格，全称照样只属于本案。 */
+    @Test
+    void aClientWhoseNameIsMostlyIndustryWordsIsStillThisMatter() {
+        for (String client : List.of("山东钢铁集团有限公司", "中国农业银行股份有限公司", "中国旅游集团有限公司", "北京饭店", "北京大酒店", "鑫电器有限公司", "金百货有限公司", "X Corp.", "Q Company Limited")) {
+            Project p = project("新项目", "BLANK");
+            p.setListedCompanyName(client);
+            in(projects.saveAndFlush(p));
+            String answer = tools.save_memory("preference", "函件写法", "给 " + client + " 的函都要有编号行", false, "user", null);
+            assertTrue(answer.contains("作用域: project"), client + ": " + answer);
+            assertTrue(tools.save_memory("preference", "金额", "金额前面都加上“人民币”", false, "user", null).contains("作用域: user"), client);
+        }
+        for (String[] c : new String[][]{{"山东钢铁集团有限公司买卖合同纠纷", "山东钢铁的函语气客气"}, {"鑫电器买卖合同纠纷", "给鑫电器写信用贵公司"}}) {
+            in(project(c[0], "BLANK"));
+            assertTrue(tools.save_memory("preference", "语气", c[1], false, "user", null).contains("作用域: project"), c[1]);
+        }
+    }
+
+    /** 只留全称的名称不能带进泛称：行业话、没有名称的公司、截出来的半个词都不算本案的名称。 */
+    @Test
+    void keepingTheFullNameDoesNotLetGenericWordsIn() {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (String name : List.of("上海新能源有限公司", "新能源有限公司", "微电子有限公司", "北京大酒店有限公司", "鑫电器有限公司", "中国旅游集团有限公司")) MatterNames.addParty(out, name);
+        for (String name : List.of("新能源汽车采购项目", "大酒店装修合同", "旧家具买卖合同纠纷", "租酒店合同纠纷")) MatterNames.addMatterName(out, name);
+        for (String name : List.of("电器有限公司", "投资有限公司", "有限责任公司", "北京有限公司", "上海公司", "某电器有限公司", "A Company")) {
+            MatterNames.addMatterName(out, name);
+            MatterNames.addParty(out, name);
+        }
+        MatterNames.addFromText(out, "甲方为电器有限公司");
+        MatterNames.addOpenings(out);
+        assertTrue(out.containsAll(List.of("上海新能源有限公司", "新能源有限公司", "微电子有限公司", "北京大酒店有限公司", "鑫电器有限公司")), out.toString());
+        for (String habit : List.of("新能源汽车的合同先看质保", "微电子行业的术语不翻译", "大酒店的合同先看消防", "旧家具写明成色", "租酒店要留发票", "电器有限公司写全称", "投资有限公司写全称",
+                "有限责任公司的章程先看表决条款", "北京的法院用当地格式", "上海公司用沪字编号", "某电器有限公司这样的写法只用在范本里", "旅游合同先看退改", "A Company is written in full")) {
+            assertTrue(out.stream().noneMatch(habit::contains), habit + " " + out);
+        }
+    }
+
     @Test
     void companyNamesInFilesAreReadBothWays() {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();

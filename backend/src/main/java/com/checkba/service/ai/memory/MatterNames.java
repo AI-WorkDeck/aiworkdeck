@@ -67,6 +67,8 @@ public class MatterNames {
             "附件", "条款", "违约", "称呼", "抬头", "编号", "文号", "根据", "按照", "以下", "上述", "所有", "每次", "以后", "需要", "应当", "可以", "不要", "已经", "发送", "回复", "通知", "说明", "要求", "建议", "意见",
             "首次", "第二", "第三", "第四", "跨境", "线上", "线下", "电子", "书面", "英文", "中文", "重大", "一般", "特别", "公共", "学校", "医院", "大学", "小区", "业主", "某某", "有关", "相关",
             "大写", "小写", "全称", "简称", "括号", "空格", "格式", "模板", "常用", "末尾", "开头", "结尾", "首行", "末行", "字号", "字体", "抄送", "语气");
+    /** 去掉行业词只剩这一个字时，说的是哪一类（「新能源」「大酒店」「旧家具」），不是哪一家。 */
+    private static final String KIND_CHARS = "大小新老旧高低轻重微光软硬水电热冷风氢核油煤盐茶酒奶菜药钢铁木石家农买卖购售租借修装一二三两各每该本的由与和及向为是致系给";
     private static final Pattern SPLIT = Pattern.compile("[\\s,，、;；:：/\\\\|·.。\\-—_（）()【】\\[\\]《》“”\"'&+]+|诉|(?<=[\\u4e00-\\u9fa5]{2})[与和及](?=[\\u4e00-\\u9fa5]{2})|案$");
     private static final Pattern SPLIT_EN = Pattern.compile("\\s+(?:v|vs|versus|and|re)\\.?\\s+|[,;:/|()\\[\\]\"“”&+]+|\\s[-–—]\\s", Pattern.CASE_INSENSITIVE);
     private static final Set<String> ENGLISH_MATTER_WORDS = new java.util.HashSet<>(List.of(("the and for with from of on in to by matter case contract agreement dispute review project legal opinion litigation arbitration "
@@ -136,7 +138,7 @@ public class MatterNames {
      */
     static void addOpenings(Set<String> out) {
         for (String name : List.copyOf(out)) {
-            if (!isHan(name)) continue;
+            if (!isHan(name) || shortName(brand(name)).length() < 2) continue; // 只认全称的，不往下截
             String rest = name;
             for (int i = 0; i < 3; i++) rest = MORE_PLACE.matcher(PLACE.matcher(rest).replaceFirst("")).replaceFirst("");
             String opening = rest.length() >= 4 ? rest.substring(0, 2) : rest.equals(name) ? "" : rest;
@@ -155,13 +157,42 @@ public class MatterNames {
     static void addParty(Set<String> out, String raw) {
         if (raw == null) return;
         String name = raw.strip();
-        String brand = PLACE.matcher(COMPANY_END.matcher(COMPANY_END_EN.matcher(name).replaceFirst("")).replaceFirst("")).replaceFirst("")
-                .replaceAll("[（(][^）)]*[）)]", "").strip();
-        String shortName = TRADE.matcher(brand).replaceFirst("").strip();
-        if (shortName.length() < 2 || NOT_ONE.matcher(brand).find() || isHan(brand) && brand.length() > MAX_BRAND) return;
+        String brand = brand(name);
+        String shortName = shortName(brand);
+        if (brand.isEmpty() || NOT_ONE.matcher(brand).find() || isHan(brand) && brand.length() > MAX_BRAND) return;
+        if (shortName.length() < 2) {
+            addWhole(out, name, brand, shortName);
+            return;
+        }
         add(out, name);
         add(out, brand);
         add(out, shortName);
+    }
+
+    /**
+     * 简称不够两个字的：全称照样只指这一家（「山东钢铁集团有限公司」「鑫电器有限公司」），不能跟着简称一起丢。
+     * 去掉公司字样的叫法，要有地名或像字号的字才收；两样都没有的（「投资有限公司」）仍然不是哪一家。
+     */
+    private static void addWhole(Set<String> out, String name, String brand, String shortName) {
+        if (!isHan(name)) {
+            if (!shortName.equals("A") && shortName.chars().allMatch(c -> Character.isUpperCase(c) || Character.isDigit(c))) add(out, name.replaceAll("[.,]+$", ""));
+            return;
+        }
+        String core = COMPANY_END.matcher(name).replaceFirst("");
+        boolean placed = PLACE.matcher(core).find();
+        boolean named = !shortName.isEmpty() && !KIND_CHARS.contains(shortName);
+        if (placed || named || !shortName.isEmpty() && !core.equals(name)) add(out, name);
+        if (placed || named) add(out, core);
+        if (named) add(out, brand);
+    }
+
+    private static String brand(String name) {
+        return PLACE.matcher(COMPANY_END.matcher(COMPANY_END_EN.matcher(name).replaceFirst("")).replaceFirst("")).replaceFirst("")
+                .replaceAll("[（(][^）)]*[）)]", "").strip();
+    }
+
+    private static String shortName(String brand) {
+        return TRADE.matcher(brand).replaceFirst("").strip();
     }
 
     /** 项目名与档案里的客户、对方：可能写着几个名称和是什么事。 */
