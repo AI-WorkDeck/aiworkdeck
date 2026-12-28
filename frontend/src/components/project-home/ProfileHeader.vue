@@ -286,7 +286,9 @@ export default {
         if (!this.editingKey) return false
         this.readBox()
         const kept = peekDraft(this.editingProject, this.editingKey)
-        if (this.untouched || (kept && sameValue(kept.value, this.draft))) return false
+        // untouched 要等 uni 节流后的 input 才翻：框里的字已经不是还原的那份，就是他新写的（复审 A-1-R2）
+        const asRestored = this.untouched && sameValue(this.draft, this.restored)
+        if (asRestored || (kept && sameValue(kept.value, this.draft))) return false
       }
       if (this.conflict === null) {
         this.untouched = false // 上次没存成还给他的也试一次：退出之后就没有了。有没有被别人改过由后端比对
@@ -430,6 +432,7 @@ export default {
       this.unread = !!(kept && kept.changed)
       this.draft = kept ? kept.value : this.opened
       this.untouched = !!kept
+      this.restored = this.draft // 还原进框的那份：退出前再收时据此认出他改没改过
       this.conflict = kept && (kept.changed || !sameValue(kept.expected, stored)) ? (this.unread ? '' : this.displayValue(f)) : null
       this.conflictAt = Date.now()
       if (this.takeFocus) this.focusNextStep()

@@ -107,3 +107,51 @@ run('A-1 最后一道保存全存上了：照常放行', async (ctx) => {
   assert.deepEqual([out, asked.length, w.db.fields.client], [{ ok: true }, 0, '确认等待期里写的'])
   me.end()
 })
+
+/**
+ * 复审第三轮 A-1-R2：「客户」此前没存上（留下了 A，框已收起）；退出确认段补存 A 时他又打开「客户」，A 被还原进框，
+ * 他接着写成 B。单行框最后一下的 input 被 uni 节流掉了，B 只在输入框里（同 overview-slip-overlap.test.mjs 的 lastKey）。
+ * A 随后存成：B 不能因为「还原后没动过」的旧标记被跳过。
+ * when：'round' B 在补存等待里写（「对方」那一笔一直不回，到期限时再收一轮）；'final' 在补存判定之后、最后一道保存之前写。
+ */
+for (const when of ['round', 'final']) run(`A-1-R2 还原的没存上的字被他改了、input 还没送到（${when === 'round' ? '补存等待里' : '最后一道之前'}）：照样收走，不一声不响地退出`, async (ctx) => {
+  const w = world({ tasks: TASKS(), fields: { ...FILLED, nextStep: '旧的' } })
+  const me = await person(ctx, w, { host: 'workbench' })
+  const outcome = { client: 'fail', counterparty: 'fail' }
+  const pending = controlled(w, outcome)
+  for (const [key, text] of [['client', 'A'], ['counterparty', 'C']]) {
+    await me.edit(key); me.typeInto(me.input(), text)
+    await me.press('Enter'); await me.pass(1000)
+  }
+  await me.click(me.home.$('.profile-done-btn')); await me.pass(300)
+  assert.deepEqual(['client', 'counterparty'].map((k) => me.writes().peekDraft(3, k)?.value), ['A', 'C'], '两格都留下了没存上的字')
+
+  outcome.client = outcome.counterparty = 'hang'
+  const writes = me.writes()
+  const quit = me.app.load('utils/desktopQuitGuard.js')
+  const asked = modal(false)
+  const typeB = () => { me.input().value = 'B' } // 最后一下的 input 被节流，只在框里
+  const guard = quit.createDesktopQuitGuard({
+    prepare: async () => ({ ready: true }), abort: async () => ({ paused: 0 }), flush: quit.flushQuitWorkbenches,
+    confirm: async (options) => (await writes.confirmQuitWithDrafts(options)) && (when === 'final' ? (typeB(), true) : true),
+    progress: async () => {}, errorText: (key) => key,
+  })
+  const reply = guard.prepare()
+  await me.pass(100)
+  assert.ok(pending.has('client') && pending.has('counterparty'), '确认段在补存 A、C')
+  await me.edit('client')
+  assert.equal(me.input().value, 'A', '再打开时还原 A')
+  pending.get('client').ok(); await me.pass(300)
+  assert.equal(w.db.fields.client, 'A', 'A 存成了')
+  if (when === 'round') typeB() // 「对方」那一笔到期限也没回：期限一到再收一轮
+  else pending.get('counterparty').ok()
+  const { done, out } = await settleWith(me, reply)
+  assert.ok(done, '守卫给了回答')
+  assert.equal(out.ok, false, '没有一声不响地放行退出：' + JSON.stringify(out))
+  if (when === 'round') {
+    assert.equal(asked.length, 1, '点名问了')
+    assert.ok(asked[0].content.includes(t('projects.profileField.client')))
+  } else assert.equal(out.error, 'saveFailedProfile')
+  assert.ok(w.db.sent.some(([k, v]) => k === 'client' && v === 'B'), 'B 发出去存过：' + JSON.stringify(w.db.sent))
+  me.end()
+})
