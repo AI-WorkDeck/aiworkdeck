@@ -124,6 +124,17 @@ await Promise.all([0, 1, 2].map(async (lane) => {
     await page.screenshot({ path: `${out}/${name}-menu.png` })
     const opening = await page.evaluate(() => { const m = document.querySelector('.switcher-menu').getBoundingClientRect(); const p = document.querySelector('.sidebar-left'); return { cut: p.style.clipPath.startsWith('path'), inside: m.right <= p.getBoundingClientRect().right } })
     assert.deepEqual(opening, shot.glass === 'off' ? { cut: false, inside: false } : { cut: true, inside: true })
+    if (opening.cut) {
+      const off = await page.evaluate(() => {
+        const m = document.querySelector('.switcher-menu').getBoundingClientRect()
+        const p = document.querySelector('.sidebar-left')
+        const [, x, y] = p.style.clipPath.match(/Z ?M ?([\d.-]+)[ ,]([\d.-]+)/).map(Number)
+        const r = parseFloat(getComputedStyle(document.querySelector('.switcher-menu')).borderTopLeftRadius)
+        const box = p.getBoundingClientRect()
+        return { x: box.left + x - r - m.left, y: box.top + y - m.top }
+      })
+      assert.ok(Math.abs(off.x) < 1 && Math.abs(off.y) < 1, `the opening lies exactly below the menu: ${JSON.stringify(off)}`)
+    }
     await page.evaluate(() => document.querySelector('.switcher-mask').click())
     await new Promise((done) => setTimeout(done, 100))
     assert.equal(await page.evaluate(() => document.querySelector('.sidebar-left').style.clipPath), '', 'closed again')

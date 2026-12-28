@@ -33,6 +33,9 @@ function show(menu, pane) {
     menu.style.maxWidth = `${room}px`
     m = menu.getBoundingClientRect()
   }
+  // Measured in the first frame of its opening glide (awd-float-in): the opening belongs where the menu comes to rest.
+  const glide = parseFloat(getComputedStyle(menu).translate.split(' ')[1]) || 0
+  m = new DOMRect(m.x, m.y - glide, m.width, m.height)
   const through = fits && m.top >= p.top - GAP && m.bottom <= p.bottom // it begins a little above, at the title bar
   menu.toggleAttribute('data-glass-through', through)
   const r = Math.min(parseFloat(getComputedStyle(menu).borderTopLeftRadius) || 0, m.width / 2, m.height / 2)
