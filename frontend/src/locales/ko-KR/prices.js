@@ -6,6 +6,7 @@ export default {
   "contracts": "{amount}로 10쪽 안팎의 계약서 약 {count}건 검토",
   "laws": "{amount}로 법령·판례 약 {count}회 검색",
   "aiUse": "{monthly} 상당의 AI 사용, 주당 최대 {weekly}",
+  "aiUseNoWeek": "30일마다 {monthly} 상당의 AI 사용",
   "storage": "클라우드 공간 {size}",
   "listTitle": "항목별 요금",
   "law": "법령·판례 검색",

@@ -3,7 +3,7 @@
 // The app says the same prices as the website's price page (dev-board#2827). Every number comes from the website's answer.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { amount, priceRows, topUpCounts, proPrices, proIncludes } from '../../src/utils/prices.js'
+import { amount, priceRows, topUpCounts, proPrices, proIncludes, hasWeeklyLimit } from '../../src/utils/prices.js'
 
 const cn = {
   services: [
@@ -76,4 +76,12 @@ test('Pro: the AI line needs both of its numbers', () => {
   assert.deepEqual(got.aiUse, { monthly: '¥745', weekly: '¥200' })
   assert.match(got.storage, /3 GB/)
   assert.equal(proIncludes({ offers: { monthlyLimitCents: 74500 } }, 'cn').aiUse, null)
+})
+
+test('Pro: no weekly limit is shown when it is not below the limit of the period', () => {
+  assert.deepEqual(proIncludes({ offers: { monthlyLimitCents: 2000, weeklyLimitCents: 2000 } }, 'intl').aiUse, { monthly: '$20', weekly: '' })
+  assert.deepEqual(proIncludes({ offers: { monthlyLimitCents: 10000, weeklyLimitCents: 2700 } }, 'intl').aiUse, { monthly: '$100', weekly: '$27' })
+  assert.equal(hasWeeklyLimit(2000, 2000), false)
+  assert.equal(hasWeeklyLimit(10000, 2700), true)
+  assert.equal(hasWeeklyLimit(74500, 20000), true)
 })

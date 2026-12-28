@@ -6,6 +6,7 @@ export default {
   contracts: '{amount} reviews about {count} contracts of around 10 pages',
   laws: '{amount} is about {count} law or case look-ups',
   aiUse: '{monthly} of AI use, up to {weekly} a week',
+  aiUseNoWeek: '{monthly} of AI use every 30 days',
   storage: '{size} cloud storage',
   listTitle: 'What things cost',
   law: 'Law or case look-up',

@@ -6,6 +6,7 @@ export default {
   "contracts": "{amount} تكفي لمراجعة نحو {count} من العقود (قرابة 10 صفحات للعقد)",
   "laws": "{amount} تكفي لنحو {count} عملية بحث في القوانين أو القضايا",
   "aiUse": "استخدام AI بقيمة {monthly}، وبحد أقصى {weekly} أسبوعيًا",
+  "aiUseNoWeek": "استخدام AI بقيمة {monthly} كل 30 يومًا",
   "storage": "{size} مساحة سحابية",
   "listTitle": "كم تكلّف كل خدمة",
   "law": "البحث في القوانين والقضايا",

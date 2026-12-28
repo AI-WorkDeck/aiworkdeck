@@ -16,7 +16,7 @@
           </div>
 
           <div v-if="includes.aiUse || includes.storage" class="pro-benefits">
-            <span v-if="includes.aiUse" class="pro-benefit-item">{{ $t('prices.aiUse', includes.aiUse) }}</span>
+            <span v-if="includes.aiUse" class="pro-benefit-item">{{ $t(includes.aiUse.weekly ? 'prices.aiUse' : 'prices.aiUseNoWeek', includes.aiUse) }}</span>
             <span v-if="includes.storage" class="pro-benefit-item">{{ $t('prices.storage', { size: includes.storage }) }}</span>
           </div>
 

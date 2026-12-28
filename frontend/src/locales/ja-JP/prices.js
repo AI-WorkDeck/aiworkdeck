@@ -6,6 +6,7 @@ export default {
   "contracts": "{amount} で10ページ前後の契約書を約{count}件レビュー",
   "laws": "{amount} で法令・判例を約{count}回検索",
   "aiUse": "{monthly} 分の AI 利用、週の上限は {weekly}",
+  "aiUseNoWeek": "30日ごとに {monthly} 分の AI 利用",
   "storage": "{size} のクラウド容量",
   "listTitle": "項目ごとの料金",
   "law": "法令・判例検索",

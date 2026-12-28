@@ -6,6 +6,7 @@ export default {
   "contracts": "{amount} ile yaklaşık 10 sayfalık {count} kadar sözleşme incelenir",
   "laws": "{amount} ile yaklaşık {count} mevzuat veya dava araması",
   "aiUse": "{monthly} değerinde AI kullanımı, haftada en çok {weekly}",
+  "aiUseNoWeek": "Her 30 günde {monthly} değerinde AI kullanımı",
   "storage": "{size} bulut alanı",
   "listTitle": "Ne kadar tutar",
   "law": "Mevzuat veya dava araması",
