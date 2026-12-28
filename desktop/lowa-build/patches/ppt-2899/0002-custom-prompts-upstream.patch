@@ -1,0 +1,671 @@
+SPDX-License-Identifier: MPL-2.0
+Derived from LibreOffice; upstream source license headers remain unchanged.
+
+From: Balazs Varga <balazs.varga@collabora.com>
+Subject: [DRAFT BACKPORT] tdf#163239 custom prompt text
+
+Upstream 41c59a730ffce72202083b8ce3438c10ba18f1d1; context adaptations only.
+Not compiled or runtime-tested; original unmarked master prompt is not fixed by this patch.
+Newer NotesPanelView, second Shape constructor and text-glow path do not exist in the pinned tree.
+
+diff --git a/include/oox/drawingml/shape.hxx b/include/oox/drawingml/shape.hxx
+--- a/include/oox/drawingml/shape.hxx
++++ b/include/oox/drawingml/shape.hxx
+@@ -238,6 +238,8 @@
+     void                setTxbxHasLinkedTxtBox( const bool rhs){ mbHasLinkedTxbx = rhs; };
+     const LinkedTxbxAttr&     getLinkedTxbxAttributes() const { return maLinkedTxbxAttr; };
+     bool                isLinkedTxbx() const { return mbHasLinkedTxbx; };
++    void                setCustomPrompt( bool bValue ) { mbHasCustomPrompt = bValue; }
++    bool                getCustomPrompt() const { return mbHasCustomPrompt; }
+ 
+     void setZOrder(sal_Int32 nZOrder) { mnZOrder = nZOrder; }
+ 
+@@ -289,7 +291,7 @@
+                             const Theme* pTheme,
+                             const css::uno::Reference< css::drawing::XShapes >& rxShapes,
+                             bool bClearText,
+-                            bool bDoNotInsertEmptyTextBody,
++                            const oox::drawingml::ShapePtr& pPlaceholder,
+                             basegfx::B2DHomMatrix& aTransformation,
+                             const FillProperties& rShapeOrParentShapeFillProps,
+                             oox::drawingml::ShapePtr pParentGroupShape = nullptr
+@@ -395,6 +397,7 @@
+     bool mbTextBox; ///< This shape has a textbox.
+     LinkedTxbxAttr                  maLinkedTxbxAttr;
+     bool                            mbHasLinkedTxbx; // this text box has linked text box ?
++    bool                            mbHasCustomPrompt; // indicates that it's not a generic placeholder
+ 
+     css::uno::Sequence<css::beans::PropertyValue> maDiagramDoms;
+ 
+diff --git a/include/svx/svdobj.hxx b/include/svx/svdobj.hxx
+--- a/include/svx/svdobj.hxx
++++ b/include/svx/svdobj.hxx
+@@ -825,6 +825,8 @@
+ 
+     void SetEmptyPresObj(bool bEpt);
+     bool IsEmptyPresObj() const { return m_bEmptyPresObj;}
++    void SetCustomPromptText(const OUString& aVal);
++    OUString GetCustomPromptText() const { return m_aCustomPromptText; }
+     void SetNotVisibleAsMaster(bool bFlg);
+     bool IsNotVisibleAsMaster() const { return m_bNotVisibleAsMaster;}
+     void SetUserCall(SdrObjUserCall* pUser);
+@@ -914,6 +916,8 @@
+     bool                        mbLineIsOutsideGeometry : 1;
+     // #i25616#
+     bool                        mbSupportTextIndentingOnLineWidthChange : 1;
++    // custom prompt text for empty presentation object
++    OUString                    m_aCustomPromptText;
+ 
+     virtual ~SdrObject() override;
+ 
+diff --git a/include/svx/svdpage.hxx b/include/svx/svdpage.hxx
+--- a/include/svx/svdpage.hxx
++++ b/include/svx/svdpage.hxx
+@@ -515,6 +515,8 @@
+ 
+     void MakePageObjectsNamesUnique();
+ 
++    virtual bool RestoreDefaultText(SdrObject* pObj, const OUString& rStr);
++
+ protected:
+     void TRG_ImpMasterPageRemoved(const SdrPage& rRemovedPage);
+ public:
+diff --git a/offapi/com/sun/star/presentation/Shape.idl b/offapi/com/sun/star/presentation/Shape.idl
+--- a/offapi/com/sun/star/presentation/Shape.idl
++++ b/offapi/com/sun/star/presentation/Shape.idl
+@@ -128,6 +128,14 @@
+      */
+     [property] long Verb;
+ 
++    /** Determines if the shape has custom placeholder text.
++
++        This is the custom placeholder text for Presentation objects.
++
++        @since LibreOffice 26.2
++    */
++    [optional, property] string CustomPromptText;
++
+ };
+ 
+ 
+diff --git a/oox/inc/drawingml/textbody.hxx b/oox/inc/drawingml/textbody.hxx
+--- a/oox/inc/drawingml/textbody.hxx
++++ b/oox/inc/drawingml/textbody.hxx
+@@ -64,7 +64,10 @@
+                             const TextCharacterProperties& rTextStyleProperties,
+                             const TextListStylePtr& pMasterTextListStyle ) const;
+     bool isEmpty() const;
++    /// Returns first run of text
+     OUString toString() const;
++    /// Returns first paragraph of text
++    OUString firstParatoString() const;
+ 
+     /** Returns whether the textbody had a rPr tag in it that alters it visually
+      *
+diff --git a/oox/source/drawingml/shape.cxx b/oox/source/drawingml/shape.cxx
+--- a/oox/source/drawingml/shape.cxx
++++ b/oox/source/drawingml/shape.cxx
+@@ -150,6 +150,7 @@
+ , mbWps( false )
+ , mbTextBox( false )
+ , mbHasLinkedTxbx( false )
++, mbHasCustomPrompt( false )
+ , maDiagramDoms( 0 )
+ , mpDiagramHelper( nullptr )
+ {
+@@ -195,6 +196,7 @@
+ , mbWps( pSourceShape->mbWps )
+ , mbTextBox( pSourceShape->mbTextBox )
+ , mbHasLinkedTxbx(false)
++, mbHasCustomPrompt( pSourceShape->mbHasCustomPrompt )
+ , maDiagramDoms( pSourceShape->maDiagramDoms )
+ , mnZOrder(pSourceShape->mnZOrder)
+ , mnZOrderOff(pSourceShape->mnZOrderOff)
+@@ -363,7 +365,7 @@
+         if( !sServiceName.isEmpty() )
+         {
+             basegfx::B2DHomMatrix aMatrix( aTransformation );
+-            Reference< XShape > xShape( createAndInsert( rFilterBase, sServiceName, pTheme, rxShapes, false, false, aMatrix, rShapeOrParentShapeFillProps, pParentGroupShape) );
++            Reference< XShape > xShape( createAndInsert( rFilterBase, sServiceName, pTheme, rxShapes, false, nullptr, aMatrix, rShapeOrParentShapeFillProps, pParentGroupShape) );
+ 
+             if( pShapeMap && !msId.isEmpty() )
+             {
+@@ -862,7 +864,7 @@
+         const Theme* pTheme,
+         const css::uno::Reference< css::drawing::XShapes >& rxShapes,
+         bool bClearText,
+-        bool bDoNotInsertEmptyTextBody,
++        const oox::drawingml::ShapePtr& pPlaceholder,
+         basegfx::B2DHomMatrix& aParentTransformation,
+         const FillProperties& rShapeOrParentShapeFillProps,
+         oox::drawingml::ShapePtr pParentGroupShape)
+@@ -1538,6 +1540,16 @@
+                 propertySet->setPropertyValue("InteropGrabBag",uno::Any(aGrabBag));
+             }
+ 
++            // set custom prompt text if available
++            if (getCustomPrompt() && getTextBody() && !getTextBody()->isEmpty())
++            {
++                aShapeProps.setProperty(PROP_CustomPromptText, getTextBody()->firstParatoString());
++            }
++            else if (pPlaceholder && pPlaceholder->getCustomPrompt() && pPlaceholder->getTextBody() && !pPlaceholder->getTextBody()->isEmpty())
++            {
++                aShapeProps.setProperty(PROP_CustomPromptText, pPlaceholder->getTextBody()->firstParatoString());
++            }
++
+             PropertySet( xSet ).setProperties( aShapeProps );
+ 
+             if (mpTablePropertiesPtr && aServiceName == "com.sun.star.drawing.TableShape")
+@@ -1851,7 +1863,7 @@
+             mpTextBody.reset();
+ 
+         // in some cases, we don't have any text body.
+-        if( mpTextBody && ( !bDoNotInsertEmptyTextBody || !mpTextBody->isEmpty() ) )
++        if( mpTextBody && ( !pPlaceholder || !mpTextBody->isEmpty() ) )
+         {
+             Reference < XText > xText( mxShape, UNO_QUERY );
+             if ( xText.is() )   // not every shape is supporting an XText interface (e.g. GroupShape)
+diff --git a/oox/source/drawingml/shapecontext.cxx b/oox/source/drawingml/shapecontext.cxx
+--- a/oox/source/drawingml/shapecontext.cxx
++++ b/oox/source/drawingml/shapecontext.cxx
+@@ -89,6 +89,8 @@
+         mpShapePtr->setSubType( rAttribs.getToken( XML_type, XML_obj ) );
+         if( rAttribs.hasAttribute( XML_idx ) )
+             mpShapePtr->setSubTypeIndex( rAttribs.getInteger( XML_idx, 0 ) );
++        if( rAttribs.hasAttribute( XML_hasCustomPrompt ) )
++            mpShapePtr->setCustomPrompt( rAttribs.getBool( XML_hasCustomPrompt, false ) );
+         break;
+     // nvSpPr CT_ShapeNonVisual end
+ 
+diff --git a/oox/source/drawingml/textbody.cxx b/oox/source/drawingml/textbody.cxx
+--- a/oox/source/drawingml/textbody.cxx
++++ b/oox/source/drawingml/textbody.cxx
+@@ -97,6 +97,21 @@
+     return OUString();
+ }
+ 
++OUString TextBody::firstParatoString() const
++{
++    OUStringBuffer aRet;
++    if (!isEmpty())
++    {
++        const TextRunVector& rRuns = maParagraphs.front()->getRuns();
++        for (TextRunVector::const_iterator aRIt = rRuns.begin(), aREnd = rRuns.end(); aRIt != aREnd; ++aRIt)
++        {
++            const TextRun& rTextRun = **aRIt;
++            aRet.append(rTextRun.getText());
++        }
++    }
++    return aRet.makeStringAndClear();
++}
++
+ bool TextBody::hasVisualRunProperties() const
+ {
+     for ( auto& pTextParagraph : getParagraphs() )
+diff --git a/oox/source/export/shapes.cxx b/oox/source/export/shapes.cxx
+--- a/oox/source/export/shapes.cxx
++++ b/oox/source/export/shapes.cxx
+@@ -2090,6 +2090,7 @@
+     { u"com.sun.star.presentation.OutlinerShape", &ShapeExport::WriteTextShape },
+     { u"com.sun.star.presentation.SlideNumberShape", &ShapeExport::WriteTextShape },
+     { u"com.sun.star.presentation.TitleTextShape", &ShapeExport::WriteTextShape },
++    //{ u"com.sun.star.presentation.SubtitleShape", &ShapeExport::WriteTextShape }, TODO: handle subtitle shape: see tdf#112557 workaround
+ });
+ 
+ } // end anonymous namespace
+diff --git a/oox/source/ppt/pptshape.cxx b/oox/source/ppt/pptshape.cxx
+--- a/oox/source/ppt/pptshape.cxx
++++ b/oox/source/ppt/pptshape.cxx
+@@ -195,12 +195,8 @@
+                 break;
+                 case XML_subTitle :
+                 {
+-                    if ((meShapeLocation == Master) || (meShapeLocation == Layout))
+-                        sServiceName = OUString();
+-                    else {
+-                        sServiceName = "com.sun.star.presentation.SubtitleShape";
+-                        aMasterTextListStyle = rSlidePersist.getMasterPersist() ? rSlidePersist.getMasterPersist()->getBodyTextStyle() : rSlidePersist.getBodyTextStyle();
+-                    }
++                    sServiceName = "com.sun.star.presentation.SubtitleShape";
++                    aMasterTextListStyle = rSlidePersist.getMasterPersist() ? rSlidePersist.getMasterPersist()->getBodyTextStyle() : rSlidePersist.getBodyTextStyle();
+                 }
+                 break;
+                    case XML_obj :
+@@ -449,7 +445,7 @@
+             } else
+                 setMasterTextListStyle( aMasterTextListStyle );
+ 
+-            Reference< XShape > xShape( createAndInsert( rFilterBase, sServiceName, pTheme, rxShapes, bClearText, bool(mpPlaceholder), aTransformation, getFillProperties() ) );
++            Reference< XShape > xShape( createAndInsert( rFilterBase, sServiceName, pTheme, rxShapes, bClearText, mpPlaceholder, aTransformation, getFillProperties() ) );
+ 
+             // Apply text properties on placeholder text inside this placeholder shape
+             if (meShapeLocation == Slide && mpPlaceholder && getTextBody() && getTextBody()->isEmpty())
+diff --git a/oox/source/token/properties.txt b/oox/source/token/properties.txt
+--- a/oox/source/token/properties.txt
++++ b/oox/source/token/properties.txt
+@@ -123,6 +123,7 @@
+ CurveName
+ CurveStyle
+ CustomLabelPosition
++CustomPromptText
+ CustomShapeGeometry
+ D3DSceneAmbientColor
+ D3DSceneLightColor2
+diff --git a/sd/inc/sdpage.hxx b/sd/inc/sdpage.hxx
+--- a/sd/inc/sdpage.hxx
++++ b/sd/inc/sdpage.hxx
+@@ -167,7 +167,7 @@
+     sd::ShapeList&  GetPresentationShapeList() { return maPresentationShapeList; }
+ 
+     void EnsureMasterPageDefaultBackground();
+-    SdrObject* CreatePresObj(PresObjKind eObjKind, bool bVertical, const ::tools::Rectangle& rRect);
++    SdrObject* CreatePresObj(PresObjKind eObjKind, bool bVertical, const ::tools::Rectangle& rRect, const OUString& rCustomPrompt = OUString());
+     rtl::Reference<SdrObject> CreateDefaultPresObj(PresObjKind eObjKind);
+     void            DestroyDefaultPresObj(PresObjKind eObjKind);
+     SdrObject*      GetPresObj(PresObjKind eObjKind, int nIndex = 1, bool bFuzzySearch = false );
+@@ -176,7 +176,7 @@
+     SfxStyleSheet* GetStyleSheetForMasterPageBackground() const;
+     SfxStyleSheet*  GetStyleSheetForPresObj(PresObjKind eObjKind) const;
+     sal_Int64       GetHashCode() const;
+-    bool            RestoreDefaultText( SdrObject* pObj );
++    bool            RestoreDefaultText( SdrObject* pObj, const OUString& rStr ) override;
+ 
+     /** @return true if the given SdrObject is inside the presentation object list */
+     bool            IsPresObj(const SdrObject* pObj);
+@@ -190,7 +190,7 @@
+     void            SetAutoLayout(AutoLayout eLayout, bool bInit=false, bool bCreate=false);
+     AutoLayout      GetAutoLayout() const { return meAutoLayout; }
+     void            CreateTitleAndLayout(bool bInit=false, bool bCreate=false);
+-    SdrObject*      InsertAutoLayoutShape(SdrObject* pObj, PresObjKind eObjKind, bool bVertical, const ::tools::Rectangle& rRect, bool bInit);
++    SdrObject*      InsertAutoLayoutShape(SdrObject* pObj, PresObjKind eObjKind, bool bVertical, const ::tools::Rectangle& rRect, const OUString& rCustomPrompt, bool bInit);
+ 
+     virtual void       NbcInsertObject(SdrObject* pObj, size_t nPos=SAL_MAX_SIZE) override;
+     virtual rtl::Reference<SdrObject> NbcRemoveObject(size_t nObjNum) override;
+diff --git a/sd/source/core/sdpage.cxx b/sd/source/core/sdpage.cxx
+--- a/sd/source/core/sdpage.cxx
++++ b/sd/source/core/sdpage.cxx
+@@ -282,7 +282,7 @@
+ 
+ /** creates a presentation object with the given PresObjKind on this page. A user call will be set
+ */
+-SdrObject* SdPage::CreatePresObj(PresObjKind eObjKind, bool bVertical, const ::tools::Rectangle& rRect )
++SdrObject* SdPage::CreatePresObj(PresObjKind eObjKind, bool bVertical, const ::tools::Rectangle& rRect, const OUString& rCustomPrompt)
+ {
+     SfxUndoManager* pUndoManager(static_cast< SdDrawDocument& >(getSdrModelFromSdrPage()).GetUndoManager());
+     const bool bUndo = pUndoManager && pUndoManager->IsInListAction() && IsInserted();
+@@ -493,7 +493,15 @@
+             pSdrObj->SetLogicRect(rRect);
+         }
+ 
+-        OUString aString = GetPresObjText(eObjKind);
++        OUString aString;
++        if (!rCustomPrompt.isEmpty())
++        {
++            pSdrObj->SetCustomPromptText(rCustomPrompt);
++            aString = rCustomPrompt;
++        }
++        else
++            aString = GetPresObjText(eObjKind);
++
+         if(!aString.isEmpty() || bForceText)
+             if (auto pTextObj = DynCastSdrTextObj( pSdrObj.get() ) )
+             {
+@@ -1450,6 +1458,32 @@
+     }
+ }
+ 
++static void GetAutoLayoutCustomPromptTexts( SdPage& rPage, const LayoutDescriptor& rDescriptor, std::array<OUString, MAX_PRESOBJS>& rCustomPrompts )
++{
++    // init layout shapes with their corresponding prompt text (if they have)
++    // for each presentation shape kind
++    if (rPage.GetPageKind() == PageKind::Handout || !rPage.TRG_HasMasterPage())
++        return;
++
++    SdPage& rMasterPage = static_cast<SdPage&>(rPage.TRG_GetMasterPage());
++
++    o3tl::enumarray<PresObjKind,int> PresObjIndex;
++    PresObjIndex.fill(1);
++
++    // for each entry in the layoutdescriptor, arrange a presentation shape
++    for (int i = 0; (i < MAX_PRESOBJS) && (rDescriptor.meKind[i] != PresObjKind::NONE); i++)
++    {
++        PresObjKind eKind = rDescriptor.meKind[i];
++        SdrObject* pObj = nullptr;
++        while( (pObj = rMasterPage.GetPresObj( eKind, PresObjIndex[eKind], true )) != nullptr )
++        {
++            PresObjIndex[eKind]++; // on next search for eKind, find next shape with same eKind
++            rCustomPrompts[i] = pObj->GetCustomPromptText();
++            break;
++        }
++    }
++}
++
+ static void findAutoLayoutShapesImpl( SdPage& rPage, const LayoutDescriptor& rDescriptor, std::array<SdrObject*, MAX_PRESOBJS>& rShapes, bool bInit, bool bSwitchLayout )
+ {
+     // init list of indexes for each presentation shape kind
+@@ -1633,6 +1667,9 @@
+     OUString sLayoutName( enumtoString(meAutoLayout) );
+     CalcAutoLayoutRectangles( *this, aRectangle, sLayoutName);
+ 
++    std::array<OUString, MAX_PRESOBJS > aCustomPromptTexts;
++    GetAutoLayoutCustomPromptTexts( *this, aDescriptor, aCustomPromptTexts );
++
+     o3tl::sorted_vector< SdrObject* > aUsedPresentationObjects;
+ 
+     std::array<SdrObject*, MAX_PRESOBJS > aLayoutShapes;
+@@ -1643,7 +1680,7 @@
+     for (int i = 0; (i < MAX_PRESOBJS) && (aDescriptor.meKind[i] != PresObjKind::NONE); i++)
+     {
+         PresObjKind eKind = aDescriptor.meKind[i];
+-        SdrObject* pObj = InsertAutoLayoutShape( aLayoutShapes[i], eKind, aDescriptor.mbVertical[i], aRectangle[i], bInit );
++        SdrObject* pObj = InsertAutoLayoutShape( aLayoutShapes[i], eKind, aDescriptor.mbVertical[i], aRectangle[i], aCustomPromptTexts[i], bInit );
+         if( pObj )
+             aUsedPresentationObjects.insert(pObj); // remember that we used this empty shape
+     }
+@@ -2186,12 +2223,14 @@
+         If true, the shape is created vertical if bInit is true
+     @param  rRect
+         The rectangle that should be used to transform the shape
++    @param  rCustomPrompt
++        The custom prompt text for placeholder text in presObj's, if its empty the default is used
+     @param  bInit
+         If true the shape is created if not found
+     @returns
+         A presentation shape that was either found or created with the given parameters
+ */
+-SdrObject* SdPage::InsertAutoLayoutShape(SdrObject* pObj1, PresObjKind eObjKind, bool bVertical, const ::tools::Rectangle& rRect, bool bInit)
++SdrObject* SdPage::InsertAutoLayoutShape(SdrObject* pObj1, PresObjKind eObjKind, bool bVertical, const ::tools::Rectangle& rRect, const OUString& rCustomPrompt, bool bInit)
+ {
+     rtl::Reference<SdrObject> pObj = pObj1;
+     SfxUndoManager* pUndoManager(static_cast< SdDrawDocument& >(getSdrModelFromSdrPage()).GetUndoManager());
+@@ -2199,7 +2238,7 @@
+ 
+     if (!pObj && bInit)
+     {
+-        pObj = CreatePresObj(eObjKind, bVertical, rRect);
++        pObj = CreatePresObj(eObjKind, bVertical, rRect, rCustomPrompt);
+     }
+     else if ( pObj && (pObj->GetUserCall() || bInit) )
+     {
+@@ -2864,7 +2903,7 @@
+     return true;
+ }
+ 
+-bool SdPage::RestoreDefaultText( SdrObject* pObj )
++bool SdPage::RestoreDefaultText( SdrObject* pObj, const OUString& rStr )
+ {
+     bool bRet = false;
+ 
+@@ -2879,7 +2918,7 @@
+             ePresObjKind == PresObjKind::Notes   ||
+             ePresObjKind == PresObjKind::Text)
+         {
+-            OUString aString( GetPresObjText(ePresObjKind) );
++            OUString aString = rStr.isEmpty() ? GetPresObjText(ePresObjKind) : rStr;
+ 
+             if (!aString.isEmpty())
+             {
+diff --git a/sd/source/filter/eppt/pptx-epptooxml.cxx b/sd/source/filter/eppt/pptx-epptooxml.cxx
+--- a/sd/source/filter/eppt/pptx-epptooxml.cxx
++++ b/sd/source/filter/eppt/pptx-epptooxml.cxx
+@@ -310,6 +310,12 @@
+         if (!WritePlaceholder(xShape, Title, mbMaster))
+             ShapeExport::WriteTextShape(xShape);
+     }
++    /*else if (sShapeType == "com.sun.star.presentation.SubtitleShape")
++    {
++        TODO: handle subtitle shape: see tdf#112557 workaround
++        if (!WritePlaceholder(xShape, Subtitle, mbMaster))
++            ShapeExport::WriteTextShape(xShape);
++    }*/
+     else
+         SAL_WARN("sd.eppt", "PowerPointShapeExport::WriteTextShape: shape of type '" << sShapeType << "' is ignored");
+ 
+@@ -1742,20 +1748,32 @@
+     const char* pType = getPlaceholderTypeName(ePlaceholder);
+ 
+     SAL_INFO("sd.eppt", "write placeholder " << pType);
++
++    // export Custom Prompt
++    bool bUseCustomPrompt(false);
++    if (xProps.is() && xProps->getPropertySetInfo()->hasPropertyByName(u"CustomPromptText"_ustr))
++    {
++        OUString aCustomPromptText;
++        xProps->getPropertyValue(u"CustomPromptText"_ustr) >>= aCustomPromptText;
++        if (!aCustomPromptText.isEmpty())
++            bUseCustomPrompt = true;
++    }
++
+     if (bUsePlaceholderIndex)
+     {
+         mpFS->singleElementNS(
+             XML_p, XML_ph, XML_type, pType, XML_idx,
+             OString::number(
+-                static_cast<PowerPointExport*>(GetFB())->CreateNewPlaceholderIndex(xShape)));
++                static_cast<PowerPointExport*>(GetFB())->CreateNewPlaceholderIndex(xShape)),
++                    XML_hasCustomPrompt, sax_fastparser::UseIf("1", bUseCustomPrompt));
+     }
+     else
+     {
+         if ((mePageType == PageType::LAYOUT || mePageType == PageType::NORMAL)
+             && ePlaceholder == Outliner)
+-            mpFS->singleElementNS(XML_p, XML_ph);
++            mpFS->singleElementNS(XML_p, XML_ph, XML_hasCustomPrompt, sax_fastparser::UseIf("1", bUseCustomPrompt));
+         else
+-            mpFS->singleElementNS(XML_p, XML_ph, XML_type, pType);
++            mpFS->singleElementNS(XML_p, XML_ph, XML_type, pType, XML_hasCustomPrompt, sax_fastparser::UseIf("1", bUseCustomPrompt));
+     }
+     mpFS->endElementNS(XML_p, XML_nvPr);
+     mpFS->endElementNS(XML_p, XML_nvSpPr);
+diff --git a/sd/source/ui/inc/unoprnms.hxx b/sd/source/ui/inc/unoprnms.hxx
+--- a/sd/source/ui/inc/unoprnms.hxx
++++ b/sd/source/ui/inc/unoprnms.hxx
+@@ -59,6 +59,7 @@
+ #define UNO_NAME_OBJ_MASTERDEPENDENT    "IsPlaceholderDependent"
+ #define UNO_NAME_OBJ_ANIMATIONPATH      "AnimationPath"
+ #define UNO_NAME_OBJ_LEGACYFRAGMENT     "LegacyFragment"
++#define UNO_NAME_OBJ_CUSTOMPROMPT       "CustomPromptText"
+ 
+ #define UNO_NAME_LAYER_LOCKED           "IsLocked"
+ #define UNO_NAME_LAYER_PRINTABLE        "IsPrintable"
+diff --git a/sd/source/ui/unoidl/unoobj.cxx b/sd/source/ui/unoidl/unoobj.cxx
+--- a/sd/source/ui/unoidl/unoobj.cxx
++++ b/sd/source/ui/unoidl/unoobj.cxx
+@@ -104,6 +104,8 @@
+ #define WID_PLACEHOLDERTEXT 24
+ #define WID_LEGACYFRAGMENT  25
+ 
++#define WID_CUSTOMPROMPT    26
++
+ #define IMPRESS_MAP_ENTRIES \
+         { u"" UNO_NAME_OBJ_LEGACYFRAGMENT ""_ustr,WID_LEGACYFRAGMENT, cppu::UnoType<drawing::XShape>::get(),                 0, 0},\
+         { u"" UNO_NAME_OBJ_ANIMATIONPATH ""_ustr, WID_ANIMPATH, cppu::UnoType<drawing::XShape>::get(),                 0, 0},\
+@@ -128,6 +130,7 @@
+         { u"IsAnimation"_ustr,         WID_ISANIMATION,     cppu::UnoType<bool>::get(),                            0, 0},\
+         { u"NavigationOrder"_ustr,     WID_NAVORDER,        cppu::UnoType<sal_Int32>::get(),                       0, 0},\
+         { u"PlaceholderText"_ustr,     WID_PLACEHOLDERTEXT, cppu::UnoType<OUString>::get(),                        0, 0},\
++        { u"" UNO_NAME_OBJ_CUSTOMPROMPT ""_ustr, WID_CUSTOMPROMPT, cppu::UnoType<OUString>::get(),                        0, 0},\
+ 
+     static std::span<const SfxItemPropertyMapEntry> lcl_GetImpress_SdXShapePropertyGraphicMap_Impl()
+     {
+@@ -574,6 +577,14 @@
+                 case WID_ISEMPTYPRESOBJ:
+                     SetEmptyPresObj( ::cppu::any2bool(aValue) );
+                     break;
++                case WID_CUSTOMPROMPT:
++                {
++                    OUString aString;
++                    if (!(aValue >>= aString))
++                        throw lang::IllegalArgumentException();
++                    SetCustomPromptText(aString);
++                    break;
++                }
+                 case WID_MASTERDEPEND:
+                     SetMasterDepend( ::cppu::any2bool(aValue) );
+                     break;
+@@ -672,6 +683,9 @@
+         case WID_ISEMPTYPRESOBJ:
+             aRet <<= IsEmptyPresObj();
+             break;
++        case WID_CUSTOMPROMPT:
++            aRet <<= GetCustomPromptText();
++            break;
+         case WID_MASTERDEPEND:
+             aRet <<= IsMasterDepend();
+             break;
+@@ -946,6 +960,38 @@
+     }
+ 
+     pObj->SetEmptyPresObj(bEmpty);
++}
++
++OUString SdXShape::GetCustomPromptText() const
++{
++    if (!IsPresObj())
++        return OUString();
++
++    SdrObject* pObj = mpShape->GetSdrObject();
++    if (pObj == nullptr)
++        return OUString();
++
++    return pObj->GetCustomPromptText();
++}
++
++void SdXShape::SetCustomPromptText(const OUString& aVal)
++{
++    if (!IsPresObj() || aVal.isEmpty())
++        return;
++
++    SdrObject* pObj = mpShape->GetSdrObject();
++    if (pObj == nullptr)
++        return;
++
++    if (!pObj->getSdrPageFromSdrObject()->IsMasterPage())
++    {
++        if (pObj->getSdrPageFromSdrObject()->RestoreDefaultText(pObj, aVal))
++            pObj->SetCustomPromptText(aVal);
++    }
++    else
++    {
++        pObj->SetCustomPromptText(aVal);
++    }
+ }
+ 
+ bool SdXShape::IsMasterDepend() const noexcept
+diff --git a/sd/source/ui/unoidl/unoobj.hxx b/sd/source/ui/unoidl/unoobj.hxx
+--- a/sd/source/ui/unoidl/unoobj.hxx
++++ b/sd/source/ui/unoidl/unoobj.hxx
+@@ -57,6 +57,9 @@
+     bool IsEmptyPresObj() const;
+     void SetEmptyPresObj(bool bEmpty);
+ 
++    OUString GetCustomPromptText() const;
++    void SetCustomPromptText(const OUString& aVal);
++
+     bool IsMasterDepend() const noexcept;
+     void SetMasterDepend( bool bDepend ) noexcept;
+ 
+diff --git a/sd/source/ui/view/drawview.cxx b/sd/source/ui/view/drawview.cxx
+--- a/sd/source/ui/view/drawview.cxx
++++ b/sd/source/ui/view/drawview.cxx
+@@ -583,7 +583,7 @@
+                     SdrTextObj* pTextObj = DynCastSdrTextObj( pObj );
+                     bool bVertical = pTextObj && pTextObj->IsVerticalWriting();
+                     ::tools::Rectangle aRect( pObj->GetLogicRect() );
+-                    SdrObject* pNewObj = pPage->InsertAutoLayoutShape( nullptr, ePresObjKind, bVertical, aRect, true );
++                    SdrObject* pNewObj = pPage->InsertAutoLayoutShape(nullptr, ePresObjKind, bVertical, aRect, OUString(), true);
+ 
+                     // pUndoManager should not be NULL (see assert above)
+                     // but since we have defensive code
+diff --git a/sd/source/ui/view/outlnvsh.cxx b/sd/source/ui/view/outlnvsh.cxx
+--- a/sd/source/ui/view/outlnvsh.cxx
++++ b/sd/source/ui/view/outlnvsh.cxx
+@@ -1622,7 +1622,7 @@
+                 // make it empty
+                 if( pOlView->isRecordingUndo() )
+                     pOlView->AddUndo(GetDoc()->GetSdrUndoFactory().CreateUndoObjectSetText(*pTO,0));
+-                pPage->RestoreDefaultText( pTO );
++                pPage->RestoreDefaultText( pTO, pTO->GetCustomPromptText() );
+                 pTO->SetEmptyPresObj(true);
+                 pTO->ActionChanged();
+             }
+@@ -1722,7 +1722,7 @@
+                 // delete old OutlinerParaObject, too
+                 if( pOlView->isRecordingUndo() )
+                     pOlView->AddUndo(GetDoc()->GetSdrUndoFactory().CreateUndoObjectSetText(*pTO,0));
+-                pPage->RestoreDefaultText( pTO );
++                pPage->RestoreDefaultText( pTO, pTO->GetCustomPromptText() );
+                 pTO->SetEmptyPresObj(true);
+                 pTO->ActionChanged();
+             }
+diff --git a/sd/source/ui/view/outlview.cxx b/sd/source/ui/view/outlview.cxx
+--- a/sd/source/ui/view/outlview.cxx
++++ b/sd/source/ui/view/outlview.cxx
+@@ -904,7 +904,7 @@
+     {
+         // we already have a layout with a title but the title
+         // object was deleted, create a new one
+-        pPage->InsertAutoLayoutShape( nullptr, PresObjKind::Title, false, pPage->GetTitleRect(), true );
++        pPage->InsertAutoLayoutShape( nullptr, PresObjKind::Title, false, pPage->GetTitleRect(), OUString(), true );
+     }
+ 
+     return GetTitleTextObject(pPage);
+@@ -940,7 +940,7 @@
+         // object was deleted, create a new one
+         pPage->InsertAutoLayoutShape( nullptr,
+                                       PresObjKind::Outline,
+-                                      false, pPage->GetLayoutRect(), true );
++                                      false, pPage->GetLayoutRect(), OUString(), true );
+     }
+ 
+     return GetOutlineTextObject(pPage);
+diff --git a/sd/source/ui/view/sdview.cxx b/sd/source/ui/view/sdview.cxx
+--- a/sd/source/ui/view/sdview.cxx
++++ b/sd/source/ui/view/sdview.cxx
+@@ -837,7 +837,7 @@
+ 
+             if(pPage)
+             {
+-                bRestored = pPage->RestoreDefaultText( pTextObj );
++                bRestored = pPage->RestoreDefaultText( pTextObj, pTextObj->GetCustomPromptText() );
+                 if( bRestored )
+                 {
+                     SdrOutliner* pOutliner = GetTextEditOutliner();
+diff --git a/svx/source/svdraw/svdobj.cxx b/svx/source/svdraw/svdobj.cxx
+--- a/svx/source/svdraw/svdobj.cxx
++++ b/svx/source/svdraw/svdobj.cxx
+@@ -1753,6 +1753,7 @@
+     return (m_aAnchor.X() == rOtherObj.m_aAnchor.X() && m_aAnchor.Y() == rOtherObj.m_aAnchor.Y() &&
+             m_nOrdNum == rOtherObj.m_nOrdNum && mnNavigationPosition == rOtherObj.mnNavigationPosition &&
+             mbSupportTextIndentingOnLineWidthChange == rOtherObj.mbSupportTextIndentingOnLineWidthChange &&
++            m_aCustomPromptText == rOtherObj.m_aCustomPromptText &&
+             mbLineIsOutsideGeometry == rOtherObj.mbLineIsOutsideGeometry && m_bMarkProt == rOtherObj.m_bMarkProt &&
+             m_bIs3DObj == rOtherObj.m_bIs3DObj && m_bIsEdge == rOtherObj.m_bIsEdge && m_bClosedObj == rOtherObj.m_bClosedObj &&
+             m_bNotVisibleAsMaster == rOtherObj.m_bNotVisibleAsMaster && m_bEmptyPresObj == rOtherObj.m_bEmptyPresObj &&
+@@ -2563,6 +2564,10 @@
+     m_bEmptyPresObj = bEpt;
+ }
+ 
++void SdrObject::SetCustomPromptText(const OUString& rVal)
++{
++    m_aCustomPromptText = rVal;
++}
+ 
+ void SdrObject::SetNotVisibleAsMaster(bool bFlg)
+ {
+diff --git a/svx/source/svdraw/svdpage.cxx b/svx/source/svdraw/svdpage.cxx
+--- a/svx/source/svdraw/svdpage.cxx
++++ b/svx/source/svdraw/svdpage.cxx
+@@ -1694,6 +1694,12 @@
+     }
+ }
+ 
++bool SdrPage::RestoreDefaultText(SdrObject* /*pObj*/, const OUString& /*rStr*/)
++{
++    assert(false);
++    return false;
++}
++
+ const SdrPageGridFrameList* SdrPage::GetGridFrameList(const SdrPageView* /*pPV*/, const tools::Rectangle* /*pRect*/) const
+ {
+     return nullptr;

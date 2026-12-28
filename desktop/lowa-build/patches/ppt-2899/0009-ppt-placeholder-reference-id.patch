@@ -1,0 +1,18 @@
+SPDX-License-Identifier: MPL-2.0
+Derived from LibreOffice; upstream source license headers remain unchanged.
+
+Subject: Allocate generated placeholder references from the shared shape ID counter
+
+Applies after 0001-0004, 0007 and 0008.
+
+--- a/sd/source/filter/eppt/pptx-epptooxml.cxx
++++ b/sd/source/filter/eppt/pptx-epptooxml.cxx
+@@ -2384,7 +2384,7 @@
+     // non visual shape properties
+     mpFS->startElementNS(XML_p, XML_nvSpPr);
+     const OString aPlaceholderID("PlaceHolder " + OString::number(mnShapeIdMax++));
+-    GetFS()->singleElementNS(XML_p, XML_cNvPr, XML_id, OString::number(mnShapeIdMax), XML_name,
++    GetFS()->singleElementNS(XML_p, XML_cNvPr, XML_id, OString::number(GetFB()->GetUniqueId()), XML_name,
+                              aPlaceholderID);
+ 
+     mpFS->startElementNS(XML_p, XML_cNvSpPr);

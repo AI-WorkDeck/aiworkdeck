@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Quickstart Prebuilt Packages
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'backend/**'
+      - 'sdk/plugin-sdk/**'
+      - 'official-plugins/lawfirm-management/**'
+      - 'scripts/quickstart*'
+      - 'scripts/quickstart/**'
+      - 'docker-compose.dev.yml'
+      - '.github/workflows/quickstart-prebuilt.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-backend:
+    name: Build backend fat jar (${{ matrix.platform }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        platform:
+          - macosx-arm64
+          - macosx-x86_64
+          - linux-x86_64
+          - linux-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ./.github/actions/maven-setup
+      - name: Build fat jar for ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          mvn -B -q -f backend/plugin-api/pom.xml -DskipTests install
+          mvn -B -q -f backend/pom.xml -DskipTests -Djavacpp.platform="${{ matrix.platform }}" package
+          SHA12="$(git rev-parse HEAD | cut -c1-12)"
+          JAR_SRC="$(ls backend/target/backend-*.jar | head -1)"
+          OUT_DIR="$RUNNER_TEMP/out"
+          mkdir -p "$OUT_DIR"
+          OUT_NAME="aiworkdeck-quickstart-backend-${SHA12}-${{ matrix.platform }}.jar"
+          cp "$JAR_SRC" "$OUT_DIR/$OUT_NAME"
+          (cd "$OUT_DIR" && sha256sum "$OUT_NAME" > "$OUT_NAME.sha256")
+          ls -lh "$OUT_DIR"
+      - name: Upload platform backend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quickstart-backend-${{ matrix.platform }}
+          path: ${{ runner.temp }}/out/*
+          retention-days: 14
+          if-no-files-found: error
+
+  package-source:
+    name: Package source tarball, manifest, and content audit
+    needs: [build-backend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download all 4 platform backend artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: quickstart-backend-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/jars
+      - name: Build source tarball with commit-pinned manifest
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bundle"
+          node scripts/quickstart/pack-source-tarball.mjs \
+            --jars-dir "$RUNNER_TEMP/jars" \
+            --out-dir "$RUNNER_TEMP/bundle"
+      - name: Audit JARs and source tarball for secrets and internal files
+        run: |
+          set -euo pipefail
+          SHA12="$(git rev-parse HEAD | cut -c1-12)"
+          node scripts/quickstart/check-package-contents.mjs \
+            --jars-dir "$RUNNER_TEMP/jars" \
+            --tar "$RUNNER_TEMP/bundle/aiworkdeck-quickstart-src-${SHA12}.tar.gz"
+      - name: Publish delivery summary
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const meta = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/bundle/build-meta.json", "utf8"));
+            const lines = [
+              "## Quickstart Prebuilt Artifacts",
+              "",
+              `- **Commit**: \`${meta.commit}\` (\`sha-${meta.sha12}\`)`,
+              `- **Version**: \`${meta.version}\``,
+              `- **Source tarball**: \`${meta.tarball.filename}\` (${meta.tarball.bytes} bytes)`,
+              `- **Source tarball SHA256**: \`${meta.tarball.sha256}\``,
+              "",
+              "| Platform | File | Bytes | SHA256 |",
+              "|---|---|---:|---|",
+              ...Object.entries(meta.platforms).map(([p, v]) => `| ${p} | \`${v.filename}\` | ${v.bytes} | \`${v.sha256}\` |`),
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+      - name: Upload source tarball and manifest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quickstart-source-and-manifest
+          path: ${{ runner.temp }}/bundle/*
+          retention-days: 14
+          if-no-files-found: error

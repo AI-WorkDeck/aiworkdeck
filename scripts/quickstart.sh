@@ -8,7 +8,9 @@
 #
 # 可选环境变量：
 #   AI_MOCK_ENABLED=false   改用真实模型（需自行在设置页配置供应商）
-#   AWD_SKIP_BUILD=1        跳过后端 mvn package（jar 已是最新时省时间）
+#   AWD_NO_PREBUILT=1       关闭默认预构建后端（排错用，强制现场 Maven 构建）
+#   AWD_PREBUILT_FALLBACK=1 预构建获取/校验失败时退回现场构建（默认 1）；设 0 则直接失败
+#   AWD_SKIP_BUILD=1        跳过后端构建（target/backend-*.jar 已是最新时省时间）
 #   AWD_NO_OPEN=1           不自动打开浏览器
 #   AWD_DB_PORT=55432       Postgres 宿主端口
 #   AWD_DB_MIRROR=<仓库>    Docker Hub 拉不到数据库镜像时改用的镜像站仓库（按固定 digest 拉取）；设为空则不回退
@@ -141,10 +143,21 @@ trap 'cleanup; exit 143' TERM
 
 # ---- 1. 前置检查 ----
 say "检查依赖"
+PREBUILT_ENABLED=1
+if [ "${AWD_NO_PREBUILT:-0}" = "1" ] || [ "${AWD_PREBUILT_BACKEND:-1}" = "0" ]; then
+  PREBUILT_ENABLED=0
+fi
+PREBUILT_FALLBACK="${AWD_PREBUILT_FALLBACK:-1}"
+PREBUILT_HAS_SOURCE=0
+if [ "$PREBUILT_ENABLED" = "1" ] && { [ -f "$ROOT/scripts/quickstart/prebuilt-backend.manifest.json" ] || [ -n "${AWD_PREBUILT_BACKEND_JAR:-}" ] || [ -n "${AWD_PREBUILT_BACKEND_URL:-}" ] || [ -n "${AWD_PREBUILT_BACKEND_MANIFEST:-}" ]; }; then
+  PREBUILT_HAS_SOURCE=1
+fi
 command -v docker >/dev/null || die "未找到 docker。请安装 Docker Desktop（或 Docker Engine + compose 插件）"
 run_limited 30 docker info >/dev/null 2>&1 || die "Docker 没在运行（或 30 秒内没有响应），先启动 Docker"
 run_limited 30 docker compose version >/dev/null 2>&1 || die "需要 docker compose v2（docker compose 子命令）"
-command -v mvn >/dev/null || die "未找到 mvn。请安装 Maven 3.x"
+if [ "$PREBUILT_HAS_SOURCE" != "1" ]; then
+  command -v mvn >/dev/null || die "未找到 mvn。请安装 Maven 3.x"
+fi
 command -v node >/dev/null && command -v npm >/dev/null || die "未找到 node/npm。请安装 Node.js 22+"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 22 ] || printf '\n! 建议使用 Node.js 22+（当前 %s），继续运行 / Node.js 22+ is recommended; continuing\n' "$(node -v)"
@@ -238,17 +251,45 @@ check_npm() {
   NPM_PID=
   [ "$rc" = 0 ] || { tail -30 "$DATA/npm-ci.log"; die "前端依赖安装失败，见 .quickstart/npm-ci.log / npm ci failed; see .quickstart/npm-ci.log"; }
 }
-run_mvn() {
+run_with_npm_watch() {
   local pid rc=0
-  spawn mvn "$@"
+  spawn "$@"
   pid=$LAST_PID
   while kill -0 "$pid" 2>/dev/null; do check_npm; sleep 1; done
   wait "$pid" || rc=$?
   return $rc
 }
+run_mvn() { run_with_npm_watch mvn "$@"; }
 
 cd "$ROOT/backend"
-if [ "${AWD_SKIP_BUILD:-0}" != "1" ] || ! ls target/backend-*.jar >/dev/null 2>&1; then
+JAR=
+BACKEND_MODE=
+if [ "${AWD_SKIP_BUILD:-0}" = "1" ] && ls target/backend-*.jar >/dev/null 2>&1; then
+  JAR="$(ls target/backend-*.jar | head -1)"
+  BACKEND_MODE="skipped"
+elif [ "$PREBUILT_ENABLED" = "1" ]; then
+  PREBUILT_START=$SECONDS
+  PREBUILT_RC=0
+  run_with_npm_watch node "$ROOT/scripts/quickstart/prebuilt-backend.mjs" > "$DATA/prebuilt-backend.out" || PREBUILT_RC=$?
+  if [ "$PREBUILT_RC" = "0" ] && [ -s "$DATA/prebuilt-backend.out" ]; then
+    printf '[quickstart] prebuilt_backend_seconds=%s\n' "$((SECONDS - PREBUILT_START))"
+    JAR="$(tail -1 "$DATA/prebuilt-backend.out")"
+    BACKEND_MODE="prebuilt"
+  elif [ "$PREBUILT_RC" = "10" ]; then
+    BACKEND_MODE="build"
+  elif [ "$PREBUILT_FALLBACK" = "0" ]; then
+    printf '[quickstart] prebuilt_backend_seconds=%s\n' "$((SECONDS - PREBUILT_START))"
+    die "预构建后端获取或校验失败，且已关闭回退（AWD_PREBUILT_FALLBACK=0）/ Prebuilt backend failed and fallback is disabled"
+  else
+    printf '[quickstart] prebuilt_backend_seconds=%s\n' "$((SECONDS - PREBUILT_START))"
+    printf '\n! 预构建后端获取或校验失败，退回本地 Maven 构建 / Prebuilt backend failed; falling back to local Maven build\n' >&2
+    BACKEND_MODE="fallback-build"
+  fi
+fi
+
+if [ -z "$JAR" ]; then
+  command -v mvn >/dev/null || die "未找到 mvn，无法回退到本地构建。请安装 Maven 3.x / mvn not found for fallback build"
+  [ -n "$BACKEND_MODE" ] || BACKEND_MODE="build"
   say "构建后端（首次需要下载依赖，可能要几分钟）"
   # 只下载本机平台的 ffmpeg 原生库；认不出的平台仍按 pom 默认取全平台
   case "$(uname -s)-$(uname -m)" in
@@ -260,9 +301,10 @@ if [ "${AWD_SKIP_BUILD:-0}" != "1" ] || ! ls target/backend-*.jar >/dev/null 2>&
   esac
   run_mvn -q -B -f plugin-api/pom.xml -DskipTests install
   run_mvn -q -B -DskipTests ${PLATFORM:+-Djavacpp.platform=$PLATFORM} package
+  JAR="$(ls target/backend-*.jar | head -1)"
 fi
-JAR="$(ls target/backend-*.jar | head -1)"
 
+printf '[quickstart] backend_mode=%s\n' "$BACKEND_MODE"
 printf '[quickstart] build_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 
 say "启动后端（dev profile，日志 .quickstart/backend.log）"
