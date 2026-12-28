@@ -39,6 +39,22 @@ function setup(answers, input, storage = {}) {
 const TWO = { lines: [{ text: '写函一律用“贵公司”', here: false }, { text: '给青砚的函不写“违约”', here: true, fixed: true }], allMatters: false, saved: [] }
 const names = (calls) => calls.map((c) => c[0])
 
+test('the same line is the same here and on the server; another number is another line', async () => {
+  const { same, different } = JSON.parse(readFileSync(new URL('../../../backend/src/test/resources/keep-ask-bare-lines.json', import.meta.url), 'utf8'))
+  const bareLine = run(read('composables/useKeepAsk.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn bareLine', {})
+  for (const [a, b] of same) assert.equal(bareLine(a), bareLine(b), `${a} = ${b}`)
+  for (const [a, b] of different) assert.notEqual(bareLine(a), bareLine(b), `${a} ≠ ${b}`)
+  // Not wanting 1.5 says nothing about 15
+  const lines = (text) => ({ lines: [{ text }], saved: [] })
+  const k = setup({ requestKeepAsk: lines('违约金按 1.5 倍算') })
+  await k.finished(); k.skip()
+  await k.finished()
+  assert.equal(k.ask.value, null)
+  k.answers.requestKeepAsk = lines('违约金按 15 倍算')
+  await k.finished()
+  assert.equal(k.ask.value.lines[0].text, '违约金按 15 倍算')
+})
+
 test('every line is ticked, the scope is this matter, and nothing is saved by itself', async () => {
   const k = setup({ requestKeepAsk: TWO })
   await k.finished()

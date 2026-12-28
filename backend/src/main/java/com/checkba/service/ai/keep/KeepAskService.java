@@ -72,6 +72,8 @@ public class KeepAskService {
 
     /** 一句话被从中间切开时的后半句：接回前一条。 */
     private static final Pattern SECOND_HALF = Pattern.compile("^(?:例如|比如|譬如|像|都?(?:写成|改成|换成)|都(?:写|用|改|换)|而是|不是|for example|e\\.g\\.|such as)", Pattern.CASE_INSENSITIVE);
+    private static final String BLANK = "[\\s\\p{Z}\\uFEFF]";
+    private static final Pattern MARKS = Pattern.compile("[\\s\\p{Z}\\uFEFF\\p{P}\\p{S}]+");
 
     private static final String PROMPT = """
             A lawyer talked to an assistant about a draft and said that something should be done this way from now on.
@@ -338,7 +340,7 @@ public class KeepAskService {
         for (JsonNode item : items) {
             String text = item.path("text").asText("").replaceAll("\\s+", " ").strip().replaceFirst("[。.]$", "");
             Line last = out.isEmpty() ? null : out.get(out.size() - 1);
-            if (last != null && SECOND_HALF.matcher(text).find() && last.text().length() + text.length() < MAX_LINE && bare(said).contains(bare(last.text() + text))) {
+            if (last != null && SECOND_HALF.matcher(text).find() && last.text().length() + text.length() < MAX_LINE && bare(said).contains(bare(last.text() + "，" + text))) {
                 String whole = last.text() + "，" + text;
                 boolean fixed = onlyHere(turn.projectId(), whole);
                 out.set(out.size() - 1, new Line(whole, fixed || aboutHere(item, whole) || last.here() && !last.fixed(), fixed));
@@ -359,8 +361,21 @@ public class KeepAskService {
         return bare(a).equals(bare(b));
     }
 
-    private static String bare(String s) {
-        return s.replaceAll("[\\s\\p{P}\\p{S}]+", "").toLowerCase(java.util.Locale.ROOT);
+    /**
+     * 比较用：不看标点、空白、全半角与大小写；数字中间的符号和百分号留着（「1.5 倍」不是「15 倍」）。
+     * 前端 useKeepAsk.js 的 bareLine 是同一条规则，两边都对着 keep-ask-bare-lines.json 测。
+     */
+    static String bare(String s) {
+        String all = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).toLowerCase(java.util.Locale.ROOT);
+        return MARKS.matcher(all).replaceAll(m -> {
+            boolean inNumber = m.start() > 0 && isDigit(all.charAt(m.start() - 1)) && m.end() < all.length() && isDigit(all.charAt(m.end()));
+            String kept = inNumber ? m.group().replaceAll(BLANK + "+", "") : m.group().replaceAll("[^%‰]+", "");
+            return java.util.regex.Matcher.quoteReplacement(inNumber && kept.isEmpty() ? " " : kept);
+        });
+    }
+
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
     }
 
     private Long authorize(Long userId, String conversationId) {
