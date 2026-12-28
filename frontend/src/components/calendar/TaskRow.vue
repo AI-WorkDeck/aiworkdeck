@@ -312,7 +312,7 @@ export default {
   padding: 0 4px;
   border-radius: var(--awd-radius-sm);
   background: var(--awd-surface-2);
-  font-size: 11px;
+  font-size: var(--awd-panel-fs-meta);
   line-height: 16px;
   color: var(--awd-text-3);
 }
