@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "Burada",
   "catalogAvailabilityCloud": "Bulut",
   "catalogAvailabilityRemote": "Kullanılabilir",
-  "catalogAvailabilityWaiting": "Bilgisayar bekleniyor"
+  "catalogAvailabilityWaiting": "Bilgisayar bekleniyor",
+  "unsaved": {
+    "mark": "Kaydedilmedi",
+    "conflictMark": "Kaydedilmedi: başka yerde değiştirildi",
+    "saveAgain": "Tekrar kaydet",
+    "leaveTitle": "Kaydedilmemiş dosya bilgileri var",
+    "leaveBody": "Kaydedilmedi: {fields}. Kaydetmeden çıkarsanız bu değişiklikler kaybolur.",
+    "stay": "Burada kal",
+    "discardLeave": "Kaydetme, çık",
+    "listSep": ", "
+  }
 }

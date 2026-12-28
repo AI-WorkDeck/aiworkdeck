@@ -183,5 +183,15 @@ export default {
   "catalogAvailabilityLocal": "Hier",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Beschikbaar",
-  "catalogAvailabilityWaiting": "Wacht op computer"
+  "catalogAvailabilityWaiting": "Wacht op computer",
+  "unsaved": {
+    "mark": "Niet opgeslagen",
+    "conflictMark": "Niet opgeslagen: elders gewijzigd",
+    "saveAgain": "Opnieuw opslaan",
+    "leaveTitle": "Sommige zaakgegevens zijn niet opgeslagen",
+    "leaveBody": "Niet opgeslagen: {fields}. Als u vertrekt zonder op te slaan, gaan deze wijzigingen verloren.",
+    "stay": "Hier blijven",
+    "discardLeave": "Niet opslaan, verlaten",
+    "listSep": ", "
+  }
 }

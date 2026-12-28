@@ -64,7 +64,8 @@ test('cancelled quit does not start another commit', async () => {
 })
 test('global quit uses one project chooser; project switching retains save barrier without commit prompt', () => {
   const app = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
-  assert.match(app, /confirm: confirmProjectExit/)
+  // dev-board#2954: unsaved case info is asked about first, then the one project chooser.
+  assert.match(app, /confirm: async \(options\) => \(await confirmQuitWithDrafts\(options\)\) && confirmProjectExit\(options\)/)
   const overview = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
   const leave = overview.split('async leaveWorkbench(url, options) {')[1].split('\n    },')[0]
   assert.match(leave, /await flushDirtyEditors/)
