@@ -51,6 +51,7 @@ class AgentOrchestratorKeepAskTest {
     private ChatModelFactory chatModelFactory;
     private SseEmitterService sse;
     private ToolRegistry toolRegistry;
+    private ProjectAiMessageService messageService;
     private List<String> sseEvents;
     private List<String> sseData;
     private com.checkba.version.WorkSessionService workSessions;
@@ -96,7 +97,7 @@ class AgentOrchestratorKeepAskTest {
             return null;
         }).when(sse).send(any(), any(), any());
 
-        ProjectAiMessageService messageService = mock(ProjectAiMessageService.class);
+        messageService = mock(ProjectAiMessageService.class);
         // dev-board#729 ⑤：编排器改用 countByConversationId 判首轮；mock 默认回 0 会误判首轮、起异步标题线程
         // 与下一次 when(...) 打架（CI 上 Mockito WrongTypeOfReturnValue）。计数跟随 list 桩，保持各用例原语义。
         when(messageService.countByConversationId(any())).thenAnswer(inv -> (long) messageService.listByConversationId(inv.getArgument(0)).size());
@@ -184,6 +185,18 @@ class AgentOrchestratorKeepAskTest {
         verify(toolRegistry).execute(eq("doc_replace_text"), eq("{\"searchText\":\"贵司\",\"replaceText\":\"请贵公司\"}"), any());
         assertTrue(String.join("", sseData).contains("请贵公司核对"), sseData.toString());
         assertFalse(String.join("", sseData).contains("请贵司核对"));
+    }
+
+    /** 交办运行没有律师在场：记下的话既不读，也不改它写的字。 */
+    @Test
+    void anAssignmentRunNeitherReadsNorAppliesWhatIsKept() {
+        when(keepAsk.kept(any(), any())).thenReturn(List.of("用“贵公司”，不用“贵司”"));
+        when(messageService.conversationScopeOf("assigned")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        run("assigned", "写一份函", calls("review_files", "{\"query\":\"贵司\"}"), AiMessage.from("<final>请贵司核对。</final>"));
+        verify(keepAsk, never()).kept(any(), any());
+        verify(toolRegistry).execute(eq("review_files"), eq("{\"query\":\"贵司\"}"), any());
+        assertTrue(String.join("", sseData).contains("请贵司核对"), sseData.toString());
+        assertFalse(String.join("", sseData).contains("贵公司"), sseData.toString());
     }
 
     /** 读不到记下的话，照常回答。 */
