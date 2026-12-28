@@ -397,7 +397,7 @@ Python 下限 **3.11**（与打包运行时一致）。引擎曾要 3.12+（PEP 
 - **格式问的「不回 =」要等于真实默认（dev-board#2122）**：上游 checkpoint.py 第④问写死「不回 = 1,3（SVG + PPTX）」（上游 render.py 的默认），而流程图/关系图不传 formats 时按 `LitigationVisualTools.DEFAULT_FORMATS`（svg,png,drawio）出，用户答「都按默认」就拿不到卡上说的 PPTX。不给上游打补丁：`withDeliveredDefaultFormats` 按 DEFAULT_FORMATS 与 `FORMAT_MENU_KEYS`（上游菜单顺序）改写那一句；改默认只改常量。时间轴默认仍是 SVG + PPTX（卡与产物一致），两种图默认不同，留待统一评审。护栏 `LitigationVisualFlowTest.statedDefaultFormatsAreWhatIsDelivered`（对着真脚本核菜单顺序与默认）。
 
 ## 时间轴与「不给 AI 看」（dev-board#2801）
-契约见 `ai-chat.md` 同名一节。工作目录里的 `sources.txt` 记着本次用了哪些文件的编号；`step` / `render` 先逐个重新判断，有一份后来被设为不给 AI 看（或记录查不到、清单缺失）就结束这次并删掉工作目录里的正文，让律师重新开始。升级前就开着的时间轴没有这份清单，同样要重新开始。
+契约见 `ref/ai-chat/ai-blocked-files.md`。工作目录里的 `sources.txt` 记着本次用了哪些文件的编号；`step` / `render` 先逐个重新判断，有一份后来被设为不给 AI 看（或记录查不到、清单缺失）就结束这次并删掉工作目录里的正文，让律师重新开始。升级前就开着的时间轴没有这份清单，同样要重新开始。
 
 ## 验证
 
