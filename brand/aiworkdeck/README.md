@@ -6,10 +6,13 @@ same value.
 
 Not here yet:
 
-- `legal/`: the texts are TypeScript modules in the website repo (`content/legal/`).
 - `templates/email/`: the emails are built in code (website `lib/mail-auth.ts` and others, backend `service/mail/`).
 - `store/`: "what's new" texts. They are written for every release and are in `release-notes/` of aiworkdeck-mobile. The
   links, categories and, without `copyright.txt`, the copyright line are made from `brand.json`.
+
+`legal/intl/` has the texts of 2026-12-26 in Chinese and English only. The other 18 translations belonged to the texts
+before them and were taken out: until new ones are checked, those languages get English, and Traditional Chinese gets
+Chinese, as on the website since then.
 
 Kept as they are although they look wrong, because the default brand must not change:
 

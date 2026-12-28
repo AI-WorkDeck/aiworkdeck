@@ -57,7 +57,8 @@
         "registeredAddress": { "$ref": "#/$defs/zhEn", "description": "Required by the website build for any site that sells to consumers (the build fails on an empty address, as today)." },
         "incorporatedOn": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
         "registrationAuthority": { "$ref": "#/$defs/zhEn" },
-        "legalRepresentative": { "$ref": "#/$defs/zhEn" }
+        "legalRepresentative": { "$ref": "#/$defs/zhEn" },
+        "postalAddress": { "$ref": "#/$defs/postalAddress" }
       }
     },
 
@@ -350,6 +351,23 @@
         "caseLibraryOpen": { "type": "boolean", "default": true, "description": "Default true: a case library named in hosts.caseLibrary is offered. false while its server is not running yet: the app does not offer it, but still knows the address as an official one. Read by: B." },
         "displayName": { "$ref": "#/$defs/zhEn", "description": "Name in the site picker. Example: {\"zh\": \"AI WorkDeck 国内站\", \"en\": \"AI WorkDeck China\"}." },
         "contactEmail": { "type": "string", "description": "Token [[support.email]] for this site. Example: \"hi@aiworkdeck.com\"." },
+        "company": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["legalName"],
+          "description": "The company that operates this site, when it is not the brand's company. Its values replace those of the top-level company on this site, all of them: a value left out here is not shown. Everything that belongs to no site (copyright, installer, About window) keeps the top-level company. Read by: W (footer, company page, legal pages), and by every program through the tokens [[company]] and [[company.short]] of this site.",
+          "properties": {
+            "legalName": { "type": "object", "additionalProperties": false, "required": ["en"], "properties": { "zh": { "type": "string", "minLength": 1 }, "en": { "type": "string", "minLength": 1 } }, "description": "Token [[company]] on this site. Leave out zh when the company has no Chinese name; Chinese texts then show the English one. Example: {\"en\": \"Zhen Shan Mei Grace Legacy US Limited\"}." },
+            "shortName": { "$ref": "#/$defs/zhEn", "description": "Token [[company.short]] on this site. Absent = the legal name." },
+            "registrationNo": { "type": "string" },
+            "registrationLabel": { "$ref": "#/$defs/zhEn" },
+            "registeredAddress": { "$ref": "#/$defs/zhEn" },
+            "incorporatedOn": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+            "registrationAuthority": { "$ref": "#/$defs/zhEn" },
+            "legalRepresentative": { "$ref": "#/$defs/zhEn" },
+            "postalAddress": { "$ref": "#/$defs/postalAddress" }
+          }
+        },
         "web": {
           "type": "object",
           "additionalProperties": false,
@@ -410,6 +428,19 @@
             "crossBorderConsent": { "type": "boolean", "default": true, "description": "Ask for separate consent before content is sent to a model provider abroad (ai.account.sites.<id>.cross-border-consent). Set true when an AI model you use runs outside the country of your users, false when all of them run inside it." }
           }
         }
+      }
+    },
+    "postalAddress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["streetAddress", "addressLocality", "addressCountry"],
+      "description": "The registered address in parts, for the description search engines read (schema.org PostalAddress). Absent = they get the English registeredAddress as one line. Read by: W (company page).",
+      "properties": {
+        "streetAddress": { "type": "string", "minLength": 1 },
+        "addressLocality": { "type": "string", "minLength": 1 },
+        "addressRegion": { "type": "string", "minLength": 1 },
+        "postalCode": { "type": "string", "minLength": 1 },
+        "addressCountry": { "type": "string", "pattern": "^[A-Z]{2}$" }
       }
     },
     "hostAndPath": { "type": "string", "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(/(?!\\.{1,2}(/|$))[A-Za-z0-9._~-]+)+|TODO.*)$" },

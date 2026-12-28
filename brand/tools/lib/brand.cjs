@@ -146,6 +146,8 @@ function tokenValues(loaded, locale, site) {
   const siteId = site || b.sites.default
   const s = b.sites[siteId] || {}
   const inLanguage = (v) => (code === 'zh-TW' && v['zh-Hant']) || (code.startsWith('zh') ? v.zh : v.en)
+  const own = s.company || b.company
+  const company = (v) => inLanguage(v) || v.en   // a company abroad may have no Chinese name
   const origin = (s.web && s.web.origin) || ''
   const { cn, intl } = Object.fromEntries(SITE_IDS.map((id) => [id, b.sites[id] && b.sites[id].enabled ? b.sites[id] : null]))
   const host = (url) => (url || '').replace(/^https:\/\/(www\.)?/, '')
@@ -155,8 +157,8 @@ function tokenValues(loaded, locale, site) {
     'brand.tagline': inLanguage((loaded.copy.copy && loaded.copy.copy.tagline) || {}) || '',
     'brand.edition': inLanguage((loaded.copy.copy && loaded.copy.copy.edition) || {}) || '',
     ...Object.fromEntries(Object.entries(name.forms || {}).map(([form, text]) => [`brand:${form}`, text])),
-    company: inLanguage(b.company.legalName),
-    'company.short': inLanguage(b.company.shortName),
+    company: company(own.legalName),
+    'company.short': company(own.shortName || own.legalName),
     'support.email': s.contactEmail || b.contact.supportEmail,
     'web.origin': origin,
     'web.host': origin.replace(/^https:\/\//, ''),

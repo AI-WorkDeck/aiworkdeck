@@ -21,7 +21,7 @@ contents: Contents
 
 डेटा नियंत्रक: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), बीजिंग, चीन में स्थापित। एकीकृत सामाजिक क्रेडिट कोड: 911101053483482356। पंजीकृत पता: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China। संपर्क: [[support.email]]।
 
-[[web.host]] और www.workdeck.ai का संचालन एक ही कंपनी करती है। इनके बुनियादी ढाँचे, डेटाबेस, खाते, पासवर्ड, शेष राशि, खरीदे गए अधिकार और खाता कुंजियाँ अलग हैं और स्थानांतरित नहीं की जा सकतीं। दूसरी साइट के लिए अलग पंजीकरण करें और उसकी शर्तें तथा गोपनीयता नीति देखें।
+[[web.host]] का संचालन BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED करती है। www.workdeck.ai अंतरराष्ट्रीय साइट है, जिसका संचालन Zhen Shan Mei Grace Legacy US Limited अपनी अलग शर्तों के तहत करती है। दोनों सेवाओं के डेटाबेस, खाते, पासवर्ड, शेष राशि, खरीदे गए अधिकार और खाता कुंजियाँ अलग-अलग हैं और एक से दूसरी में स्थानांतरित नहीं की जा सकतीं। दूसरी साइट का उपयोग करने के लिए वहाँ पंजीकरण करें और उसकी शर्तें और गोपनीयता नीति देखें।
 
 ## 2. Data and purposes {#data}
 
