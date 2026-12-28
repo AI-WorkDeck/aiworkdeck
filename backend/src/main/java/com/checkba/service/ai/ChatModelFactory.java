@@ -510,7 +510,7 @@ public class ChatModelFactory {
     private String mainAnswerModel() {
         if (!canResolvePlatformCatalog()) return null;
         var catalog = platformModelCatalog.current();
-        if (!"openrouter".equals(catalog.provider()) && catalog.mainModel() == null) return null;
+        if (platformAiChannel.isBailian() && catalog.mainModel() == null) return null; // the China site
         String stored = getSetting("ai.defaultModel", null);
         if (stored != null && (localMode || stored.equals(getSetting(KEY_DEFAULT_MODEL_CHOSEN, null)))) {
             String id = AllowedModels.canonicalModelId(stored);
@@ -525,10 +525,8 @@ public class ChatModelFactory {
     public String resolveMainModel() {
         String main = mainAnswerModel();
         if (main != null) return main;
-        if (canResolvePlatformCatalog()) {
-            var catalog = platformModelCatalog.current();
-            if ("openrouter".equals(catalog.provider())) return catalog.defaultModel();
-        }
+        // International site, firm accounts included: an unnamed question runs on the list's own default (adaptPlatformRoute).
+        if (canResolvePlatformCatalog() && !platformAiChannel.isBailian()) return platformModelCatalog.current().defaultModel();
         return resolveDefaultModel();
     }
 
