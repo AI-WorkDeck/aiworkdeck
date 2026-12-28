@@ -82,7 +82,7 @@
 提示里给了对的对照表，模型仍会写错星期（`2027年1月5日（下周一）`，应为周二），由 `WeekdayFix`（纯函数）在输出时改对，不出声。它是上一节「绝不改写模型的回答」唯一的例外：
 
 - **只动一种地方**：日期自己写着四位数年份，后面紧跟的括号里只有星期（中、繁、英，可带本 / 下 / this / next），与日历不符 → 换成对的星期，写法照旧。**没写年份的日期从不碰**：不猜年份、不去括号。猜年份的大范围版会把对的星期改错，没有发布，别加回来。不带括号的、表格相邻格的也别放宽。
-- **拿不准就一个字不改**：引号、代码、文件名、「>」引用行（列表里的也算）、行首已看不到的长行；工具调用、思考、计划与待审修订块；农历、民国、令和；说星期写错了、改过了、「应为」的句子；后面紧跟着又一个星期；一句话 240 字还没说完；材料里这一天就是这么写的（换了写法也算照抄）；材料里没有这一天，而差一两天的另一天、或另一年的同月同日正好是这个星期（错的多半是日期）。
-- **材料** = 用户的话、工具结果全文、系统消息里 CDATA 围住的内容、历史里 `[Earlier result of …]` 带回来的文件；系统消息的其余部分（有我们自己的日期表）与模型以前的话不算。新增一种把文件放进提示的办法时，要么放进 CDATA，要么在 `Sources.textsOf` 里加。
-- **接入**：`AgentStreamHandler.onNext` 先核对星期、再过 `ModelAuthoredResultFilter`（次序反了屏幕与落库会不一样）；要改的先压到这句话说完，出错或停止时 `abandon` 原样放出。`AgentOrchestrator` 的 `onComplete` 一开头就换成改过的那份，落库、历史、手机、交办草稿都用它。不经流式直接发出的模型正文要自己过一遍 `WeekdayFix.fix`（如 `pseudoFinalAnswer`）。手机个人助理在 `MobileAssistantService.answer` 返回处。流式写进文档的正文（`weekdaySources` 为 null）与工具参数不管。
-- 钉子：`WeekdayFixTest`（`weekday-fix/replay.tsv` 是真实回答的原句，改规则先跑它）、`AgentStreamHandlerWeekdayTest`、`AgentOrchestratorDateFactsTest`（最后四条）、`ContextAssemblerServiceTest`（最后三条）、`MobileAssistantServiceTest`。
+- **拿不准就一个字不改**：引号（跨行、嵌套、没合上的都算）、代码（反引号几个都算、``` 与 ~~~ 围栏、缩进四格）、文件名（什么扩展名都算）、「>」引用行（列表里的也算）、行首已看不到的长行；工具调用、思考、计划与待审修订块；农历、民国、令和；说星期写错了、改过了、「应为」的句子；后面紧跟着又一个星期；一句话 240 字还没说完；材料里这一天就是这么写的（换了写法也算照抄）；材料里没有这一天，而差一两天的另一天、或另一年的同月同日正好是这个星期（错的多半是日期）；材料超过 `MAX_SOURCES` 没看全；判断时抛了异常（只记类型）。
+- **材料** = 用户的话、工具结果全文、系统消息里 CDATA 围住的内容、历史里 `[Earlier result of …]` 带回来的文件；系统消息的其余部分（有我们自己的日期表）与模型的话不算；例外：以前的回答（用户最后一句话之前、第一次调工具之前）里，连年份一起写着的星期算「就是这么写的」（当时核对过、有意留下），没写年份的不算。新增一种把文件放进提示的办法时，要么放进 CDATA，要么在 `Sources.textsOf` 里加。
+- **接入**：`AgentStreamHandler.onNext` 先核对星期、再过 `ModelAuthoredResultFilter`（次序反了屏幕与落库会不一样）；要改的先压到这句话说完，出错或停止时（停止后才到的 `onComplete` 也算）`abandon` 原样放出。`AgentOrchestrator` 的 `onComplete` 一开头就换成改过的那份，落库、历史、手机、交办草稿都用它。不经流式直接发出的模型正文要自己过一遍 `WeekdayFix.fix`（如 `pseudoFinalAnswer`）。手机个人助理在 `MobileAssistantService.answer` 返回处。流式写进文档的正文（`weekdaySources` 为 null）与工具参数不管。
+- 钉子：`WeekdayFixTest`（`weekday-fix/replay.tsv` 是真实回答的原句，改规则先跑它）、`AgentStreamHandlerWeekdayTest`、`AgentOrchestratorDateFactsTest`（最后四条）、`ContextAssemblerServiceTest`（最后四条）、`MobileAssistantServiceTest`。

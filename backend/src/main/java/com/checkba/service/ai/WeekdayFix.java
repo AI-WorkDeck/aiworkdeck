@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.DateTimeException;
 import java.time.LocalDate;
@@ -28,12 +30,13 @@ import java.util.regex.Pattern;
  *
  * <p>流式与整段是同一套判断：日期照常流出，只压住它后面的这一个括号，最多 {@link #HOLD} 字；要改时再看到这句话说完（最多 {@link #LOOK} 字）。
  */
+@Slf4j
 public final class WeekdayFix {
 
     static final int HOLD = 32;
     /** 要改一处之前，先往右看到这句话结束；这么多字还没完就不改。 */
     static final int LOOK = 240;
-    /** 一段最多看这么长，之后原样放过；材料合计最多看这么长；一行只往左看这么远。 */
+    /** 一段最多看这么长，之后原样放过；材料合计超过这么长就不看，这一轮什么都不改；一行只往左看这么远。 */
     static final int MAX_TEXT = 200_000, MAX_SOURCES = 2_000_000;
     private static final int LINE = 200, TAIL = 48;
 
@@ -59,8 +62,8 @@ public final class WeekdayFix {
             + "(?i:\\b(?:incorrect|wrong|misprint(?:ed)?|typo|mistaken?|erroneous|error|mismatch|weekday|day of the week|does not match|doesn't match)\\b)");
     private static final Pattern FLAGGED_AFTER = Pattern.compile("[应應](?:当|當)?[为為是]|实为|實為|(?i:\\bshould (?:be|read|say)\\b)");
     private static final Pattern CHANGED = Pattern.compile("改|更正|替[换換]|(?i:\\b(?:chang|correct|replac|amend|updat)ed\\b)");
-    /** 括号右边是文件名的后半截。 */
-    private static final Pattern FILE_NAME = Pattern.compile("\\A[^\\s，。；、（）()]{0,30}\\.(?i:docx?|pdf|xlsx?|pptx?|txt|md|wps|jpe?g|png|zip|eml|msg)(?![A-Za-z])");
+    /** 括号右边是文件名的后半截，什么扩展名都算；点号后面是空格或没有字了，是一句话完了。 */
+    private static final Pattern FILE_NAME = Pattern.compile("\\A[^\\s，。；、（）()]{0,30}\\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9])");
     /** 农历、民国、「2025或2026年…」这类：不是我们算得出的那一天。 */
     private static final Pattern NOT_OURS = Pattern.compile("(?:[或/、~_]|\\bor |[農农阴陰旧舊佛回藏][历曆][^，。；\\n]{0,12}|民[国國][^，。；\\n]{0,8}|令和[^，。；\\n]{0,8})\\z");
     /** 材料里日期前面说到的年份：2025年、FY2025；去年、last year 这类说不准是哪一年。 */
@@ -71,7 +74,8 @@ public final class WeekdayFix {
 
     /**
      * 这一轮的材料：用户的话、工具结果，以及只写在系统消息里的附件、打开的文档与选中的文字（都在 CDATA 里），还有早先读过、随历史带回来的文件。
-     * 系统消息的其余部分（日期表）与模型自己的话不算。用到时才看，只看一次。
+     * 系统消息的其余部分（日期表）与模型自己的话不算；只有一样例外：模型以前的回答里连年份一起写着的星期，当时核对过、是有意留下的，算「旁边这么写着」。
+     * 用到时才看，只看一次。
      */
     public static final class Sources {
         private static final String DAY = "(\\d{1,2})(?:st|nd|rd|th)?";
@@ -86,7 +90,12 @@ public final class WeekdayFix {
         private static final Pattern WEEKDAY_FIRST = Pattern.compile(A_WEEKDAY + "[.,，、 （(\\t|]{0,4}(?:the )?\\z");
         /** 文件列表里「更新于」的那一天不是文件里写的日期。 */
         private static final Pattern FILE_ROW = Pattern.compile("(?:更新于|updated) \\d{4}-\\d{2}-\\d{2}");
-        private List<String> texts;
+        /** 一段材料；answer = 模型以前的回答，只取连年份一起写着的星期。 */
+        private record Text(String text, boolean answer) {}
+
+        private java.util.function.Supplier<List<Text>> texts;
+        /** 材料从头到尾看完了。太长没看、看的时候出了错都不算：没查到不等于没写，什么都不改。 */
+        private boolean complete;
         /** 月日（month * 100 + day）→ 写过的年份，0 = 没写年份。 */
         private final Map<Integer, Set<Integer>> years = new HashMap<>();
         /** 没写年份的那些，上文说到的年份，-1 = 说不准是哪一年。 */
@@ -95,15 +104,28 @@ public final class WeekdayFix {
         private final Map<Integer, Set<Integer>> written = new HashMap<>();
 
         public Sources(List<ChatMessage> messages) {
-            this(messages.stream().flatMap(m -> textsOf(m).stream()));
-        }
-
-        private Sources(java.util.stream.Stream<String> texts) {
-            this.texts = texts.filter(t -> t != null && !t.isEmpty()).toList();
+            List<ChatMessage> now = new ArrayList<>(messages);   // 之后加进来的不算
+            texts = () -> textsOf(now);
         }
 
         static Sources ofTexts(String... texts) {
-            return new Sources(java.util.Arrays.stream(texts));
+            Sources s = new Sources(List.of());
+            s.texts = () -> java.util.Arrays.stream(texts).map(t -> new Text(t, false)).toList();
+            return s;
+        }
+
+        /** 以前的回答 = 用户最后一句话之前、第一次调工具之前的模型消息；其余是这一轮的（没核对过的文档正文、手机上正要核对的那条）。 */
+        private static List<Text> textsOf(List<ChatMessage> messages) {
+            int now = messages.size();
+            while (now > 0 && !(messages.get(now - 1) instanceof UserMessage)) now--;
+            List<Text> out = new ArrayList<>();
+            for (int i = 0; i < messages.size(); i++) {
+                ChatMessage m = messages.get(i);
+                for (String t : textsOf(m)) if (t != null) out.add(new Text(t, false));
+                if (m instanceof ToolExecutionResultMessage || m instanceof AiMessage call && call.hasToolExecutionRequests()) now = 0;
+                if (i < now && m instanceof AiMessage a && a.text() != null) out.add(new Text(a.text(), true));
+            }
+            return out;
         }
 
         private static List<String> textsOf(ChatMessage message) {
@@ -129,9 +151,13 @@ public final class WeekdayFix {
         }
 
         synchronized Sources read() {
-            int room = MAX_SOURCES;
-            for (int i = texts.size() - 1; i >= 0 && room > 0; room -= texts.get(i).length(), i--) {   // 新的在前
-                String text = texts.get(i).substring(0, Math.min(room, texts.get(i).length()));
+            if (texts == null) return this;
+            var from = texts;
+            texts = null;
+            List<Text> all = from.get();
+            if (all.stream().mapToLong(t -> t.text().length()).sum() > MAX_SOURCES) return this;
+            for (Text source : all) {
+                String text = source.text();
                 for (String own : List.of("—— 以下由系统按日历算出", "— Computed by the system from the calendar")) text = withoutOurList(text, own);
                 text = FILE_ROW.matcher(DateFacts.halfWidth(text)).replaceAll("");
                 text = HAN_DATE.matcher(text).replaceAll(m -> (m.group(1) == null ? "" : han(m.group(1)) + "年") + han(m.group(2)) + "月" + han(m.group(3)) + "日");
@@ -140,13 +166,14 @@ public final class WeekdayFix {
                     int g = m.group(2) != null ? 1 : m.group(4) != null ? 4 : m.group(7) != null ? 7 : 10;
                     int y = number(m.group(g == 7 ? 9 : g == 10 ? 12 : g)), month = g == 7 ? month(m.group(7)) : g == 10 ? month(m.group(11)) : number(m.group(g + 1)), day = number(m.group(g == 7 ? 8 : g == 10 ? 10 : g + 2));
                     if (date(y == 0 ? 2024 : y, month, day) == null) continue;
+                    if (source.answer() && y == 0) continue;
                     int md = month * 100 + day;
-                    years.computeIfAbsent(md, k -> new HashSet<>()).add(y);
+                    if (!source.answer()) years.computeIfAbsent(md, k -> new HashSet<>()).add(y);
                     if (y == 0) {
                         Set<Integer> like = maybe.computeIfAbsent(md, k -> new HashSet<>());
                         if (like.size() < 8) for (Matcher s = SOME_YEAR.matcher(text.substring(Math.max(0, m.start() - 120), m.start())); s.find(); ) like.add(s.group(1) == null ? -1 : number(s.group(1)));
                     }
-                    Matcher before = WEEKDAY_FIRST.matcher(text.substring(Math.max(taken, m.start() - 20), m.start()));
+                    Matcher before = WEEKDAY_FIRST.matcher(text.substring(Math.min(m.start(), Math.max(taken, m.start() - 20)), m.start()));
                     if (before.find()) written.computeIfAbsent(md * 10 + weekday(before.group(1), before.group(2)), k -> new HashSet<>()).add(y);
                     Matcher after = THEN_WEEKDAY.matcher(text).region(m.end(), Math.min(text.length(), m.end() + 28));
                     if (!after.lookingAt()) {
@@ -158,7 +185,7 @@ public final class WeekdayFix {
                     taken = after.end();
                 }
             }
-            texts = List.of();
+            complete = true;
             return this;
         }
 
@@ -225,7 +252,15 @@ public final class WeekdayFix {
     private final StringBuilder in = new StringBuilder(), line = new StringBuilder(), tag = new StringBuilder();
     private String hidden;
     /** startLost：当前行太长，行首已经看不到了。 */
-    private boolean fenced, off, startLost;
+    private boolean off, startLost;
+    /** 还没合上的代码记号（`、``、```、~~~）；它是不是独占一行的围栏；是不是在这一行打开的；正在写的一串 ` 或 ~。 */
+    private String code;
+    private boolean fence, opened;
+    private final StringBuilder run = new StringBuilder();
+    /** 还没合上的引号，跨行也算：{@link #OPEN} 里每一种各几层；直引号；刚合上的 ’ 可能是 don’t 里的撇号。 */
+    private static final String OPEN = "「『“《‘", CLOSE = "」』”》’";
+    private final int[] open = new int[OPEN.length()];
+    private boolean straight, apostrophe;
     private int length;
     /** 正等着看完这句话的那个括号：已经看到 {@link #in} 的哪里；0 = 没有。 */
     private int seen;
@@ -272,16 +307,16 @@ public final class WeekdayFix {
         int i = 0;
         while (i < in.length()) {
             char c = in.charAt(i);
-            if (!off && hidden == null && !fenced && (c == '（' || c == '(' || c == ' ') && dateBefore() != null) {
+            if (!off && hidden == null && !literal() && (c == '（' || c == '(' || c == ' ') && dateBefore() != null) {
                 String bracket = bracket(i, end);
                 if (bracket == null) break;
                 if (!bracket.isEmpty()) {
                     int from = i + bracket.length();
-                    String fixed = seen > 0 ? "" : decide(bracket, "");
+                    String fixed = seen > 0 ? "" : decided(bracket, "");
                     if (!fixed.equals(bracket)) {   // 要改：先看完这句话
                         int stop = sentenceEnd(Math.max(from, seen), from, end);
                         if (stop < 0) break;
-                        fixed = stop - from >= LOOK ? bracket : decide(bracket, in.substring(from, stop));
+                        fixed = stop - from >= LOOK ? bracket : decided(bracket, in.substring(from, stop));
                     }
                     seen = 0;
                     out.append(fixed);
@@ -331,6 +366,7 @@ public final class WeekdayFix {
     /** 放出了一个字：记下原文所在的行、标签与代码块。 */
     private void note(char c) {
         if (++length > MAX_TEXT) off = true;
+        if (hidden == null) noteLiteral(c);
         if (c == '\n') {
             line.setLength(0);
             startLost = false;
@@ -339,7 +375,6 @@ public final class WeekdayFix {
             line.delete(0, line.length() - LINE);
             startLost = true;
         }
-        if (c == '`' && line.toString().strip().equals("```")) fenced = !fenced;
         if (c == '<') tag.setLength(0);
         if (c == '<' || tag.length() > 0 && tag.length() < LINE) tag.append(c);
         if (c != '>' || tag.length() == 0) return;
@@ -354,12 +389,69 @@ public final class WeekdayFix {
         }
     }
 
+    /** 代码与引号开合到哪里了；{@link #line} 里还没有这个字。 */
+    private void noteLiteral(char c) {
+        if (c == '\n') {
+            if (code != null && fence && !opened && closes(LINE_START.matcher(line).replaceFirst("").strip())) {
+                code = null;
+                run.setLength(0);
+            }
+            opened = false;
+        }
+        if (run.length() > 0 && c != run.charAt(0)) {
+            String mark = run.toString(), before = line.substring(0, Math.max(0, line.length() - mark.length()));
+            run.setLength(0);
+            if (code == null) {
+                boolean starts = !startLost && mark.length() >= 3 && (mark.charAt(0) == '`' ? before.isBlank() : LINE_START.matcher(before).matches());
+                if (starts || mark.charAt(0) == '`') {
+                    code = mark;
+                    fence = starts;
+                    opened = c != '\n';
+                }
+            } else if (!fence && mark.equals(code)) code = null;
+        }
+        if (c == '`' || c == '~') run.append(c);
+        if (code != null) return;
+        if (apostrophe && letter(c)) open[OPEN.indexOf('‘')]++;
+        apostrophe = false;
+        if (c == '"') straight = !straight;
+        if (OPEN.indexOf(c) >= 0) open[OPEN.indexOf(c)]++;
+        int close = CLOSE.indexOf(c);
+        if (close < 0 || open[close] == 0) return;
+        open[close]--;
+        apostrophe = c == '’' && line.length() > 0 && letter(line.charAt(line.length() - 1));
+    }
+
+    /** 围栏只由独占一行、同一种、至少一样长的一串合上。 */
+    private boolean closes(String text) {
+        return text.length() >= code.length() && text.chars().allMatch(x -> x == code.charAt(0));
+    }
+
+    private static boolean letter(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+    }
+
+    /** 在代码或引号里面：照抄的，不动。 */
+    private boolean literal() {
+        return code != null || straight || java.util.Arrays.stream(open).anyMatch(n -> n > 0);
+    }
+
     /** 刚放出的是一个写着年份的日期。 */
     private Matcher dateBefore() {
         char last = line.length() == 0 ? '\n' : line.charAt(line.length() - 1);
         if (last != '日' && last != '*' && (last < '0' || last > '9')) return null;
         Matcher m = DATE_LAST.matcher(line.substring(Math.max(0, line.length() - TAIL)));
         return m.find() && parts(m)[0] != 0 ? m : null;
+    }
+
+    /** 判断时出了什么错都不能坏了这条回答：括号原样放出。 */
+    private String decided(String bracket, String right) {
+        try {
+            return decide(bracket, right);
+        } catch (RuntimeException e) {
+            log.warn("[WeekdayFix] left as written: {}", LogSafe.why(e));
+            return bracket;
+        }
     }
 
     /**
@@ -379,7 +471,7 @@ public final class WeekdayFix {
         if (startLost || FILE_NAME.matcher(right).find() || NEXT_WEEKDAY.matcher(right).lookingAt() || NOT_OURS.matcher(left).find() || quoted(left) || CITED.matcher(left).find()) return bracket;
         if (aboutTheWeekday(left, at.group() + bracket, right, date, said)) return bracket;
         Sources s = sources.read();
-        return s.writes(d[0], d[1], d[2], said) || s.dateLooksWrong(date, said) || s.yearLooksWrong(date, said) ? bracket : right(bracket, is, date);
+        return !s.complete || s.writes(d[0], d[1], d[2], said) || s.dateLooksWrong(date, said) || s.yearLooksWrong(date, said) ? bracket : right(bracket, is, date);
     }
 
     private static String right(String bracket, Matcher is, LocalDate date) {
@@ -419,10 +511,15 @@ public final class WeekdayFix {
     /** 「>」开头的一行，前面可以有列表记号（- * + 1. 1)，可以套几层）与标签。 */
     private static final Pattern QUOTE_LINE = Pattern.compile("\\A(?:\\s|<[^<>]{1,40}>|(?:[-*+]|\\d{1,9}[.)])(?=[\\s>]))*+>");
 
+    /** 一行开头的列表记号、引用记号与标签。 */
+    private static final Pattern LINE_START = Pattern.compile("\\A(?:\\s|<[^<>]{1,40}>|>|(?:[-*+]|\\d{1,9}[.)])(?=\\s))*+");
+    /** 缩进四格或一个制表符、又不是列表的一行，是代码。 */
+    private static final Pattern INDENTED = Pattern.compile("\\A(?: {4}| {0,3}\\t)\\s*+(?!(?:[-*+•·●○▪◦‣]|\\d{1,9}[.)])\\s|\\d{1,9}、)");
+
+    /** 只看这一行；跨行的见 {@link #literal}。直引号与反引号这里再数一遍：上文多出一个时，合上的那个会被当成打开。 */
     private static boolean quoted(String left) {
-        if (QUOTE_LINE.matcher(left).find()) return true;   // 引用行是照抄的原文，一个字都不动
-        return left.lastIndexOf('「') > left.lastIndexOf('」') || left.lastIndexOf('『') > left.lastIndexOf('』') || left.lastIndexOf('“') > left.lastIndexOf('”')
-                || left.lastIndexOf('《') > left.lastIndexOf('》') || left.chars().filter(c -> c == '"').count() % 2 == 1 || left.chars().filter(c -> c == '`').count() % 2 == 1;
+        return QUOTE_LINE.matcher(left).find() || INDENTED.matcher(left).find()   // 引用行是照抄的原文，一个字都不动
+                || left.chars().filter(c -> c == '"').count() % 2 == 1 || left.chars().filter(c -> c == '`').count() % 2 == 1;
     }
 
     /** 年（没写为 0）、月、日。 */

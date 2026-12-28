@@ -243,6 +243,68 @@ class WeekdayFixTest {
     }
 
     @Test
+    @DisplayName("材料里两个日期挨着、后面才是星期：看材料不出错，那个星期算第二个日期的")
+    void adjacentIsoDatesDoNotBreakTheMaterialScan() {
+        same("2027-01-05, 2027-01-06 (Monday)", "2027年1月6日（周一）");
+        assertEquals("2027年1月8日（周五）", fix("2027-01-05, 2027-01-06 (Monday)", "2027年1月8日（周一）"), "the scan went through");
+    }
+
+    @Test
+    @DisplayName("看材料时出了错：回答原样放出，不抛错；之后也不改")
+    void anErrorInTheMaterialNeverFailsTheAnswer() {
+        var broken = new dev.langchain4j.data.message.UserMessage("x") {
+            @Override public List<dev.langchain4j.data.message.Content> contents() { throw new IllegalStateException("secret"); }
+        };
+        String text = "2027年1月5日（周一）前付款。\n2027年1月5日（周一）";
+        assertEquals(text, WeekdayFix.fix(text, new WeekdayFix.Sources(List.of(broken))));
+    }
+
+    @Test
+    @DisplayName("引号跨行、嵌套、没合上：里面不动；合上之后照常改；don’t 的撇号不算引号")
+    void quotationsReachOverLines() {
+        same("", "“会议安排：\n2027年1月5日（周一）。”", "“外层“内层”安排2027年1月5日（周一）。”", "\"Schedule:\nJanuary 5, 2027 (Monday).\"", "“未闭合引文\n2027年1月5日（周一）", "‘January 5, 2027 (Monday)’",
+                "‘We don’t meet on January 5, 2027 (Monday)’", "「甲\n『乙』\n2027年1月5日（周一）」", "《甲\n2027年1月5日（周一）》", "附件一”。\n“安排\n2027年1月5日（周一）”");
+        for (String before : new String[] {"“会议\n安排”\n", "“外层“内层””\n", "\"Schedule:\nx\"\n", "‘x’ ", "We don’t. ", "the parties’ date: "}) assertEquals(before + "2027年1月5日（周二）", fix("", before + "2027年1月5日（周一）"));
+    }
+
+    @Test
+    @DisplayName("各种写法的代码里面不动：几个反引号、跨行、~~~ 与 ``` 围栏、缩进四格；代码之后与缩进的列表照常改")
+    void everyFormOfCodeIsLeftAlone() {
+        String d = "2027年1月5日（周一）", ok = "2027年1月5日（周二）";
+        same("", "``" + d + "``", "``a ` b\n" + d + "``", "`a\n" + d + "`", "~~~text\n" + d + "\n~~~", "~~~\n```\n" + d + "\n~~~", "````\n```\n" + d + "\n````", "```java\nx\n" + d + "\n```", "``` \n" + d + "\n```", "- ~~~\n  " + d,
+                "    " + d, "说明\n\t" + d);
+        for (String before : new String[] {"``a`` ", "~~~text\nx\n~~~\n", "````\n```\n````\n", "```java\n\"\n```\n", "~~删去~~ ", "3~5天，", "    - ", "\t•\t", "    1. ", "   "}) assertEquals(before + ok, fix("", before + d));
+    }
+
+    @Test
+    @DisplayName("括号后面是文件名的后半截：什么扩展名都不动；一句话完了的点号不算")
+    void anyFileExtensionProtects() {
+        same("", "打开 2027年1月5日（周一）.csv", "2027年1月5日（周一）.json 已导出", "2027-01-05（周一）庭审记录.html", "2027年1月5日（周一）.7z");
+        assertEquals("due January 5, 2027 (Tuesday). Then file it.", fix("", "due January 5, 2027 (Monday). Then file it."));
+        assertEquals("due January 5, 2027 (Tuesday).", fix("", "due January 5, 2027 (Monday)."));
+    }
+
+    @Test
+    @DisplayName("材料太长、没看全：没查到不等于没写，什么都不改；正好看得完就照常")
+    void materialThatWasNotReadInFullAllowsNoCorrection() {
+        String raw = "2027年1月5日（周一）", filler = "甲".repeat(WeekdayFix.MAX_SOURCES);
+        for (var s : List.of(WeekdayFix.Sources.ofTexts(raw, filler), WeekdayFix.Sources.ofTexts(filler + raw), WeekdayFix.Sources.ofTexts("2026年1月5日付款", filler))) assertEquals(raw, WeekdayFix.fix(raw, s));
+        assertEquals("2027年1月5日（周二）", WeekdayFix.fix(raw, WeekdayFix.Sources.ofTexts(filler)));
+    }
+
+    @Test
+    @DisplayName("模型以前的回答：连年份一起写着的星期照旧；没写年份的、这一轮自己刚说的，不算；也不当年份的依据")
+    void anEarlierAnswerCountsOnlyWithItsFullYear() {
+        var ask = dev.langchain4j.data.message.UserMessage.from("再列一遍");
+        String raw = "开庭 2027年1月5日（周一）", ok = "开庭 2027年1月5日（周二）";
+        java.util.function.Function<String, dev.langchain4j.data.message.ChatMessage> said = dev.langchain4j.data.message.AiMessage::from;
+        assertEquals(raw, WeekdayFix.fix(raw, new WeekdayFix.Sources(List.of(said.apply(raw), ask))));
+        assertEquals(ok, WeekdayFix.fix(raw, new WeekdayFix.Sources(List.of(said.apply("开庭 1月5日（周一）"), ask))));
+        assertEquals(ok, WeekdayFix.fix(raw, new WeekdayFix.Sources(List.of(ask, said.apply(raw)))));
+        assertEquals(ok, WeekdayFix.fix(raw, new WeekdayFix.Sources(List.of(said.apply("2026年1月5日付款；1月4日付款；2027年1月4日付款"), ask))));
+    }
+
+    @Test
     @DisplayName("对的、不会改的不多压：括号一写完就放出；要改的等到这句话说完，超过 240 字没完就不改；中断时原样放出")
     void howLongItWaits() {
         WeekdayFix right = new WeekdayFix(WeekdayFix.Sources.ofTexts(SUMMONS));

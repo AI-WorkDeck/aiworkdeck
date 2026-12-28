@@ -2585,4 +2585,17 @@ class ContextAssemblerServiceTest {
         assertTrue(messages.stream().anyMatch(m -> String.valueOf(m).contains(print)), messages.toString());
         assertEquals(WEEKDAY_ANSWER, checkWeekdays(messages));
     }
+
+    @Test
+    @DisplayName("模型上一轮连年份一起写着的星期是核对后留下的：追问时照旧；上一轮没写年份的不算")
+    void aWeekdayWithItsYearInTheEarlierAnswerIsKept() {
+        for (String earlier : List.of(WEEKDAY_ANSWER, WEEKDAY_ANSWER.replace("2026年", ""))) {
+            when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                    new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "看传票", 0L),
+                    new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT", earlier, 0L)));
+            List<ChatMessage> messages = assembleMessages(null);
+            assertTrue(messages.stream().anyMatch(m -> String.valueOf(m).contains(earlier)), messages.toString());
+            assertEquals(earlier.equals(WEEKDAY_ANSWER) ? WEEKDAY_ANSWER : "传票上开庭时间是2026年12月24日（星期四）。", checkWeekdays(messages));
+        }
+    }
 }

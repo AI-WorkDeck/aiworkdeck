@@ -109,4 +109,15 @@ class AgentStreamHandlerWeekdayTest {
             check(end.equals("complete") ? "举证期限 2026 年 12 月 28 日（周一）24 时" : raw, raw);
         }
     }
+
+    @Test
+    @DisplayName("用户停止之后才收到正常写完的回调：压着的原样放出，不改")
+    void cancelledThenCompletedIsLeftAsItIs() {
+        String raw = "2027年1月5日（周一）前";
+        AgentStreamHandler h = handler(WeekdayFix.Sources.ofTexts());
+        h.onNext(raw);
+        stopped = true;
+        h.onComplete(Response.from(AiMessage.from(raw)));
+        check(raw, raw);
+    }
 }

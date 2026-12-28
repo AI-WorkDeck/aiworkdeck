@@ -353,7 +353,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
 
     /** 流结束：压着的那一句按整段判断后放出，用户看到的与落库的是同一份；出错或停止时原样放出。 */
     private void release(boolean complete) {
-        String rest = weekdays == null ? "" : resultFilter.feed(complete ? weekdays.flush() : weekdays.abandon());
+        String rest = weekdays == null ? "" : resultFilter.feed(complete && !cancelled() ? weekdays.flush() : weekdays.abandon());
         if (complete) rest += resultFilter.flush();
         if (rest.isEmpty()) return;
         if (onToken != null) onToken.accept(rest);
