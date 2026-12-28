@@ -162,6 +162,11 @@ function pruneExcludedPlugins(context, resourcesDir,
 
 /** electron-builder afterPack 钩子。 */
 module.exports = async (context) => {
+    const frontendResources = context.electronPlatformName === 'darwin'
+        ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
+        : path.join(context.appOutDir, 'resources');
+    require('../../frontend/scripts/check-vue-shared.cjs').checkVueSharedDist(
+        path.join(frontendResources, 'frontend', 'dist', 'build', 'h5'));
     if (context.electronPlatformName !== 'darwin') {
         pruneExcludedPlugins(context, path.join(context.appOutDir, 'resources'));
         await buildCdsForPackage(context, path.join(context.appOutDir, 'resources'));
