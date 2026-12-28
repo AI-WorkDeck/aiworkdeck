@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Removido da Biblioteca de Casos da Equipe",
   "removeFromLibraryFailed": "Não foi possível remover da Biblioteca de Casos da Equipe. Tente novamente.",
   "clientAccessRevoked": "Acesso revogado; a pessoa não pode mais abrir este arquivo de caso",
+  "sharedCodeRevokedNotice": "Acesso revogado e o código compartilhado deixou de funcionar; gere um novo código para convidar mais pessoas",
   "removeColleagueConfirm": "Remover {name} deste arquivo de caso? A cópia no computador dela permanece, mas ela não poderá mais buscar nem enviar.",
   "largeFilesNeedBackupTitle": "Ative o backup de arquivos na nuvem para enviar",
   "largeFilesNeedBackupShareTitle": "Ative o backup de arquivos na nuvem para adicionar à Biblioteca de Casos da Equipe",

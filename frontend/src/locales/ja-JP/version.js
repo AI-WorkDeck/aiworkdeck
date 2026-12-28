@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "チーム案件ライブラリから削除しました",
   "removeFromLibraryFailed": "チーム案件ライブラリから削除できませんでした。もう一度お試しください。",
   "clientAccessRevoked": "アクセスを取り消しました。このクライアントは事件ファイルを開けなくなります",
+  "sharedCodeRevokedNotice": "アクセスを取り消し、この共通コードも無効になったため、ほかの人を招待するには新しいコードを発行してください",
   "removeColleagueConfirm": "{name}をこの事件ファイルから削除しますか？本人のパソコン上のコピーは残りますが、取得や提出はできなくなります。",
   "largeFilesNeedBackupTitle": "提出するにはクラウドファイルバックアップをオンにしてください",
   "largeFilesNeedBackupShareTitle": "チームケースライブラリに追加するにはクラウドファイルバックアップをオンにしてください",

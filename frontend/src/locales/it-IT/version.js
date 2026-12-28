@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Rimosso dalla Raccolta fascicoli del team",
   "removeFromLibraryFailed": "Impossibile rimuoverlo dalla Raccolta fascicoli del team. Riprova.",
   "clientAccessRevoked": "Accesso revocato; non può più aprire questo fascicolo",
+  "sharedCodeRevokedNotice": "Accesso revocato e il codice condiviso non è più valido; genera un nuovo codice per invitare altre persone",
   "removeColleagueConfirm": "Rimuovere {name} da questo fascicolo? La sua copia sul computer resta, ma non potrà più scaricare né inviare.",
   "largeFilesNeedBackupTitle": "Attiva il backup dei file nel cloud per inviare",
   "largeFilesNeedBackupShareTitle": "Attiva il backup dei file nel cloud per aggiungerlo alla Raccolta fascicoli del team",

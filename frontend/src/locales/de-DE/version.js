@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Aus der Team-Aktenbibliothek entfernt",
   "removeFromLibraryFailed": "Entfernen aus der Team-Aktenbibliothek fehlgeschlagen. Bitte erneut versuchen.",
   "clientAccessRevoked": "Zugriff widerrufen; die Akte kann nicht mehr geöffnet werden",
+  "sharedCodeRevokedNotice": "Zugriff widerrufen und der gemeinsame Code gilt nicht mehr; erstellen Sie einen neuen Code, um weitere Personen einzuladen",
   "removeColleagueConfirm": "{name} aus dieser Akte entfernen? Die Kopie auf dem Computer der Person bleibt bestehen, aber sie kann nichts mehr abrufen oder einreichen.",
   "largeFilesNeedBackupTitle": "Zum Einreichen die Cloud-Dateisicherung aktivieren",
   "largeFilesNeedBackupShareTitle": "Vor dem Hinzufügen zur Team-Fallbibliothek die Cloud-Dateisicherung aktivieren",

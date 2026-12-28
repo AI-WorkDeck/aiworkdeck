@@ -1147,17 +1147,13 @@ public class AuthController {
                 throw e;
             }
 
-            // 带称呼：同码同称呼复用同一个客户用户（不再每次新建，见 createClientUser）
-            User user;
-            if (request.getDisplayName() != null && !request.getDisplayName().trim().isEmpty()) {
-                user = clientInvitationService.createClientUser(invitation, request.getDisplayName());
-            } else {
-                 // Fallback to the generic user linked to the invitation (legacy)
-                 user = userService.getUserById(invitation.getRelatedUserId());
-            }
+            // 带称呼：同码同称呼复用同一个客户用户（不再每次新建，见 createClientUser）；不带称呼登录成码对应的客户。
+            // The code and membership are checked again and the session stored under the code's lock (dev-board#2967).
+            ClientInvitationService.SignedIn signedIn = clientInvitationService.signIn(invitation, request.getDisplayName());
+            User user = signedIn.user();
             authAbuseGuard.recordLoginSuccess(ip, CLIENT_CODE_RATE_KEY);
 
-            String sessionId = userSessionService.issue(user.getId());
+            String sessionId = signedIn.sessionId();
             if (firmAudit != null) {
                 firmAudit.record(com.checkba.service.audit.FirmAuditLog.event("CLIENT", "CLIENT_PORTAL_LOGIN")
                         .actor(user.getId()).project(invitation.getProjectId()).detail("invitationType", invitation.getType()));

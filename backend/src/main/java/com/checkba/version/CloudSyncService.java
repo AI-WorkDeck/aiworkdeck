@@ -1521,7 +1521,10 @@ public class CloudSyncService {
      * {@code remoteUserId} 是**案件库那一侧**的 userId（参与人列表里的 userId），与本机
      * user.id 是两个 id 空间。权限规则（不能移自己、参与者只能移只读与客户）都在案件库判。
      */
-    public void proxyRemoveMember(long projectId, long remoteUserId) {
+    /**
+     * @return 案件库是否回报「这是通用码客户，通用码已一并作废」（dev-board#2967）；老案件库不回这个字段，按 false。
+     */
+    public boolean proxyRemoveMember(long projectId, long remoteUserId) {
         ProjectRemote remote = requireRemoteBinding(projectId);
         CloudConnection conn = connectionOf(remote);
         JSONObject resp = JSONUtil.parseObj(withCloudEpoch(boundCloudEpoch(projectId,conn,remote),()->httpDelete(
@@ -1532,6 +1535,8 @@ public class CloudSyncService {
                     "没能移出：" + resp.getStr("message", "请重试"),
                     "Couldn't remove: " + resp.getStr("message", "please try again")));
         }
+        JSONObject data = resp.getJSONObject("data");
+        return data != null && data.getBool("sharedCodeRevoked", false);
     }
 
     /**

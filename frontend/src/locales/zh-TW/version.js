@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "已從團隊案件庫移除",
   "removeFromLibraryFailed": "未能從團隊案件庫移除，請重試",
   "clientAccessRevoked": "已撤銷，對方無法再進入這份案卷",
+  "sharedCodeRevokedNotice": "已撤銷，這個通用碼也已作廢，要邀請更多人請產生新碼",
   "removeColleagueConfirm": "把 {name} 移出這份案卷？對方電腦上的副本保留，但無法再取回或交稿。",
   "largeFilesNeedBackupTitle": "交稿前要先開啟檔案雲端備份",
   "largeFilesNeedBackupShareTitle": "放進團隊案件庫前要先開啟檔案雲端備份",

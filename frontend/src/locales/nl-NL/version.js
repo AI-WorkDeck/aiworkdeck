@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Verwijderd uit de Teamdossierbibliotheek",
   "removeFromLibraryFailed": "Verwijderen uit de Teamdossierbibliotheek is mislukt. Probeer het opnieuw.",
   "clientAccessRevoked": "Toegang ingetrokken; dit dossier kan niet meer worden geopend",
+  "sharedCodeRevokedNotice": "Toegang ingetrokken en de gedeelde code werkt niet meer; maak een nieuwe code aan om meer mensen uit te nodigen",
   "removeColleagueConfirm": "{name} verwijderen uit dit dossier? De kopie op de computer blijft bestaan, maar ophalen en indienen is niet meer mogelijk.",
   "largeFilesNeedBackupTitle": "Schakel de cloudback-up van bestanden in om in te dienen",
   "largeFilesNeedBackupShareTitle": "Schakel de cloudback-up van bestanden in om toe te voegen aan de Teamdossierbibliotheek",

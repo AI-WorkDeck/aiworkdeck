@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "Quitado de la Biblioteca de expedientes del equipo",
   "removeFromLibraryFailed": "No se pudo quitar de la Biblioteca de expedientes del equipo. Inténtelo de nuevo.",
   "clientAccessRevoked": "Acceso revocado; ya no puede abrir este expediente",
+  "sharedCodeRevokedNotice": "Acceso revocado y el código compartido ya no funciona; genere un código nuevo para invitar a más personas",
   "removeColleagueConfirm": "¿Quitar a {name} de este expediente? Su copia en su ordenador se conserva, pero ya no podrá descargar ni enviar.",
   "largeFilesNeedBackupTitle": "Active la copia de seguridad de archivos en la nube para enviar",
   "largeFilesNeedBackupShareTitle": "Active la copia de seguridad de archivos en la nube para añadirlo a la Biblioteca de expedientes del equipo",

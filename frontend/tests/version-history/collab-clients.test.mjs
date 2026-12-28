@@ -51,6 +51,22 @@ test('C16: the list is re-read every time the tab opens, and revoke removes the 
   assert.match(dialog, /@tap="onRevokeClient\(m\)"/)
 })
 
+test('dev-board#2967: removing a shared-code client tells the lawyer the shared code was revoked', async () => {
+  const toastAfter = async (answer) => {
+    let modal = null, toast = null
+    const revoke = fn(dialog, 'onRevokeClient', {
+      uni: { showModal: (o) => { modal = o }, showToast: (o) => { toast = o.title } },
+      removeCloudMember: async () => answer, errorText: () => '',
+    })
+    revoke.call({ projectId: 5, $t: (k) => k, loadMembers() {}, $emit() {} }, members[2])
+    await modal.success({ confirm: true })
+    return toast
+  }
+  assert.equal(await toastAfter({ code: 0, data: { sharedCodeRevoked: true } }), 'version.sharedCodeRevokedNotice')
+  assert.equal(await toastAfter({ code: 0, data: {} }), 'version.clientAccessRevoked')
+  assert.equal(await toastAfter(undefined), 'version.clientAccessRevoked', 'an older desktop answer reads as before')
+})
+
 test('C16: the overview counts the shared list (lawyers + clients); the client pane links to this case\'s clients', () => {
   assert.match(page, /:shared-member-count="overviewSharedMemberCount"/)
   assert.match(home, /this\.sharedMemberCount == null \? Number\(this\.stats\.memberCount\) \|\| 0 : this\.sharedMemberCount/)

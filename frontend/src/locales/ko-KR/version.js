@@ -253,6 +253,7 @@ export default {
   "removedFromLibrary": "팀 케이스 라이브러리에서 제거했습니다",
   "removeFromLibraryFailed": "팀 케이스 라이브러리에서 제거하지 못했습니다. 다시 시도해 주세요.",
   "clientAccessRevoked": "접근을 철회했습니다. 더 이상 이 사건 파일을 열 수 없습니다",
+  "sharedCodeRevokedNotice": "접근을 철회했으며 이 공용 코드도 더 이상 사용할 수 없으니, 더 많은 사람을 초대하려면 새 코드를 생성하세요",
   "removeColleagueConfirm": "이 사건 파일에서 {name}님을 제거할까요? 해당 사용자의 컴퓨터에 있는 사본은 유지되지만 더 이상 가져오기나 제출을 할 수 없습니다.",
   "largeFilesNeedBackupTitle": "제출하려면 클라우드 파일 백업을 켜 주세요",
   "largeFilesNeedBackupShareTitle": "팀 사례 라이브러리에 추가하려면 클라우드 파일 백업을 켜 주세요",

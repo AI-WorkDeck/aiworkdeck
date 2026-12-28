@@ -260,14 +260,19 @@ public class ClientAgentService {
             throw new ClientDenied("ACTION_NOT_ALLOWED", LangText.of("仅受邀客户可以使用", "Only invited clients can use this"));
         ProjectInvitation code = invitations.activeInvitationFor(caller).orElse(null);
         if (code == null) {
-            Long invited = invitations.invitedProjectOf(caller).orElse(null);
-            boolean revoked = invited != null && permissions.clientInvitationRevoked(invited, userId);
-            throw revoked ? new ClientDenied("ACCESS_REVOKED", LangText.of("律师已收回你的访问权限", "Your lawyer has withdrawn your access"))
-                    : new ClientDenied("CODE_INACTIVE", LangText.of("访问码已失效，请向律师索取新的访问码", "This access code is no longer valid; ask your lawyer for a new one"));
+            // Someone still in the project whose shared code is closed to new sign-ins keeps the shared-code answer.
+            switch (invitations.inactiveCodeReason(caller)) {
+                case ACCESS_REVOKED -> throw new ClientDenied("ACCESS_REVOKED", LangText.of("律师已收回你的访问权限", "Your lawyer has withdrawn your access"));
+                case SHARED_CODE -> throw genericCodeDenied();
+                default -> throw new ClientDenied("CODE_INACTIVE", LangText.of("访问码已失效，请向律师索取新的访问码", "This access code is no longer valid; ask your lawyer for a new one"));
+            }
         }
-        if (!"CLIENT_NAMED".equals(code.getType()))
-            throw new ClientDenied("GENERIC_CODE", LangText.of("请使用律师为你单独签发的访问码", "Please use the access code your lawyer issued to you personally"));
+        if (!"CLIENT_NAMED".equals(code.getType())) throw genericCodeDenied();
         return code.getProjectId();
+    }
+
+    private static ClientDenied genericCodeDenied() {
+        return new ClientDenied("GENERIC_CODE", LangText.of("请使用律师为你单独签发的访问码", "Please use the access code your lawyer issued to you personally"));
     }
 
     public Map<String, Object> portal(Long userId) {
