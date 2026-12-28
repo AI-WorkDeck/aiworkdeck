@@ -234,7 +234,7 @@ public final class VersionObjectFilters {
         // With a path, the input is always the project file at that path; without one it can be a historical version.
         var object = !STAGING.get() ? LocalVersionObjectStore.fingerprint(input)
                 : path == null ? context.store().put(context.projectId(), input)
-                : context.store().putFile(context.projectId(), repo.getWorkTree().toPath().resolve(path), input);
+                : context.store().putFile(context.projectId(), repo.getWorkTree().toPath().resolve(path));
         // A historical raw blob must remain clean after checkout, even if today's routing would externalize it.
         var entry = path == null ? null : repo.readDirCache().getEntry(path);
         if (entry != null && entry.getStage() == 0) {

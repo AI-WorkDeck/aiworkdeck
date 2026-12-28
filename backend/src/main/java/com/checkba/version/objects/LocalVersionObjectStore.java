@@ -31,8 +31,20 @@ public class LocalVersionObjectStore {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LocalVersionObjectStore.class);
 
+    /** How often a file is read again because another program changed it meanwhile (dev-board#2913). */
+    private static final int COPY_ATTEMPTS = 3;
+    interface FileOpener { InputStream open(Path file) throws IOException; }
+    private record FileState(long size, java.nio.file.attribute.FileTime modified) {
+        static FileState of(Path file) throws IOException {
+            var now = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
+            return new FileState(now.size(), now.lastModifiedTime());
+        }
+    }
+    private interface Check { boolean accepts(ObjectRef written) throws IOException; }
+
     private final ProjectStorageResolver storage;
     private FileCloner cloner = FileCloner.SYSTEM;
+    private FileOpener opener = Files::newInputStream;
 
     public LocalVersionObjectStore(ProjectStorageResolver storage) { this.storage = storage; }
 
@@ -59,20 +71,47 @@ public class LocalVersionObjectStore {
     }
 
     public ObjectRef put(long projectId, InputStream source) throws IOException {
-        return write(projectId, null, source);
+        return write(projectId, null, source, written -> true);
     }
 
     public void importObject(long projectId, ObjectRef expected, InputStream source) throws IOException {
-        write(projectId, expected, source);
+        write(projectId, expected, source, written -> true);
     }
 
     /**
      * Stores the current state of a project file. Where the system can clone it, the snapshot takes no extra disk
-     * space until the file changes (dev-board#2792); otherwise {@code source}, the open file, is copied as before.
+     * space until the file changes (dev-board#2792); otherwise it is copied.
+     *
+     * <p>A copy takes time, and a program that rewrites the file meanwhile would leave old bytes at the start and new
+     * ones at the end, with a checksum that fits (dev-board#2913). So size and time of change are compared before and
+     * after, and the file is opened here, after the first look: git has already read part of the stream it holds.
+     * The time is set when a write starts, and some disks only count in steps of up to two seconds. So a file that was
+     * changed just now is also read a second time. What nobody can see from outside is a writer that pauses half way.
      */
-    ObjectRef putFile(long projectId, Path file, InputStream source) throws IOException {
+    ObjectRef putFile(long projectId, Path file) throws IOException {
         ObjectRef cloned = putClone(projectId, file);
-        return cloned != null ? cloned : write(projectId, null, source);
+        if (cloned != null) return cloned;
+        for (int attempt = 1; attempt <= COPY_ATTEMPTS; attempt++) {
+            try {
+                FileState before = FileState.of(file);
+                boolean justChanged = before.modified().toMillis() > System.currentTimeMillis() - 2_000;
+                try (InputStream source = opener.open(file)) {
+                    ObjectRef copied = write(projectId, null, source,
+                            written -> written.size() == before.size()
+                                    && (!justChanged || written.equals(fingerprintOf(file)))
+                                    && before.equals(FileState.of(file)));
+                    if (copied != null) return copied;
+                }
+            } catch (java.nio.file.NoSuchFileException e) {
+                // Some programs save by removing the file and writing it again: also a change.
+            }
+            log.info("File changed while it was copied into the version history: project={}, attempt={}", projectId, attempt);
+        }
+        throw com.checkba.version.VersionException.fileChanging(file.getFileName().toString());
+    }
+
+    private ObjectRef fingerprintOf(Path file) throws IOException {
+        try (InputStream again = opener.open(file)) { return fingerprint(again); }
     }
 
     /** Any problem returns null: the copy that follows either works or reports the error. */
@@ -149,7 +188,10 @@ public class LocalVersionObjectStore {
 
     void setClonerForTest(FileCloner cloner) { this.cloner = cloner; }
 
-    private ObjectRef write(long projectId, ObjectRef expected, InputStream source) throws IOException {
+    void setOpenerForTest(FileOpener opener) { this.opener = opener; }
+
+    /** @return null, and nothing is stored, when {@code check} refuses what was written. */
+    private ObjectRef write(long projectId, ObjectRef expected, InputStream source, Check check) throws IOException {
         Path root = path(projectId, "0".repeat(64)).getParent().getParent();
         requireSafeParents(root);
         Files.createDirectories(root);
@@ -169,6 +211,7 @@ public class LocalVersionObjectStore {
             }
             ObjectRef actual = new ObjectRef(HexFormat.of().formatHex(digest.digest()), size);
             if (expected != null && !expected.equals(actual)) throw new IOException("Version object checksum mismatch");
+            if (!check.accepts(actual)) return null;
             publish(projectId, temporary, actual);
             return actual;
         } finally {
