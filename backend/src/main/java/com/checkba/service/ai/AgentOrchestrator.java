@@ -8559,7 +8559,8 @@ public class AgentOrchestrator {
             }
             ScheduleConfirmation.Entry entry = collected.isEmpty() ? ScheduleConfirmation.fromArgs(call.argsJson()) : collected.get(0);
             entries.add(entry);
-            items.add(new ScheduleConfirmation.Item(call.argsJson(), entry.projectId()));
+            items.add(new ScheduleConfirmation.Item(call.argsJson(), entry.projectId(),
+                    entry.computed() ? entry.date() : null));
             accepted.add(i);
         }
         String heldBack = ScheduleConfirmation.heldBack();
@@ -8617,7 +8618,7 @@ public class AgentOrchestrator {
             ScheduleConfirmation.Item item = items.get(i);
             sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                     name.replace("\"", "'"), pending.tool(), AgentTagProtocol.escape(truncate(item.argsJson(), 200))));
-            ToolRegistry.ToolResult r = ScheduleConfirmation.confirmed(item.projectId(), () -> dispatchTool(pending.tool(),
+            ToolRegistry.ToolResult r = ScheduleConfirmation.confirmed(item, () -> dispatchTool(pending.tool(),
                     item.argsJson(), Long.parseLong(projectId), conversationId, userId, modelId, guard));
             String out = org.springframework.util.StringUtils.hasText(r.output()) ? r.output() : BLANK_TOOL_OUTPUT;
             String status = r.success() ? "SUCCESS" : "FAILURE";

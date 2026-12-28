@@ -147,7 +147,8 @@ public class TaskTools implements AgentToolComponent {
             if (ScheduleConfirmation.proposing()) {
                 projectTaskService.checkDraft(projectId, draft);
                 ScheduleConfirmation.collect(new ScheduleConfirmation.Entry(title, parsedDueDate, parsedDueTime, notes,
-                        projectId, target.getName()));
+                        projectId, target.getName(), "COMPUTED".equalsIgnoreCase(dateBasis.trim())
+                                && ComputedDeadlines.wasComputed(conversationId, parsedDueDate)));
                 return LangText.of("等待用户确认，还没有创建。", "Waiting for the user to confirm; nothing was created yet.");
             }
             ProjectTask task = projectTaskService.createAiTask(projectId, draft, userId);
@@ -522,7 +523,8 @@ public class TaskTools implements AgentToolComponent {
         }
         String word = placeholderWord(title, notes, dateSource);
         if (word != null) return placeholderError(word, effect);
-        if ("COMPUTED".equals(basis) && !ComputedDeadlines.wasComputed(conversationId, dueDate)) {
+        if ("COMPUTED".equals(basis) && !ComputedDeadlines.wasComputed(conversationId, dueDate)
+                && !ScheduleConfirmation.confirmedAsComputed(dueDate)) {
             return LangText.of("错误：" + effect + "。本会话里 deadline_compute 没有算出过 " + dueDate + "。"
                             + "先用已知的起算日调用 deadline_compute，再用它返回的到期日；起算事件的日期不知道就用 ask_user 问用户，"
                             + "或告诉用户这一项没有加入日程。",

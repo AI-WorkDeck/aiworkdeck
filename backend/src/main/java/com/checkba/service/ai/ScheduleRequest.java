@@ -20,12 +20,14 @@ public final class ScheduleRequest {
 
     enum Verdict {
         /** 明确要求记下来。 */ ASK,
-        /** 明确说不要，或要等他先定。 */ REFUSE,
+        /** 说不要、收回、带条件、要等他先定，或读不清哪些是他自己的话：到此为止，不再往前找。 */ REFUSE,
         /** 没说到这件事。 */ NEUTRAL
     }
 
     /** 自己打的话不会太长；长的多半是粘贴的邮件或文书。 */
     private static final int MAX_TYPED_LENGTH = 200;
+    /** 交办内容只读这么长。 */
+    private static final int MAX_INSTRUCTION_LENGTH = 4000;
 
     private static final int I = Pattern.CASE_INSENSITIVE;
 
@@ -46,59 +48,147 @@ public final class ScheduleRequest {
      * 「提醒我」在交办里说的多半是把结果告诉他，不算。
      */
     public static boolean askedByInstruction(String instruction) {
-        String t = ownWords(instruction);
-        return !t.isBlank() && !refuses(t) && sentences(t).stream().anyMatch(s -> asks(s, false));
+        if (instruction == null) return false;
+        String all = simplified(instruction.substring(0, Math.min(instruction.length(), MAX_INSTRUCTION_LENGTH)));
+        String own = ownWords(all);
+        return own != null && !refuses(reminded(all)) && sentences(reminded(own)).stream().anyMatch(s -> asks(s, false));
     }
 
     static Verdict ofMessage(String message, String previousAssistant) {
         if (message == null || message.isBlank()) return Verdict.NEUTRAL;
         String raw = AskUserQuestion.isAnswerMessage(message) ? typedReply(message) : message.strip();
-        String t = ownWords(raw);
-        if (t.isBlank()) return Verdict.NEUTRAL;
-        if (refuses(t) || CONDITION.matcher(t).find()) return Verdict.REFUSE;
-        if (raw.length() > MAX_TYPED_LENGTH || PARAGRAPH.matcher(raw).find()) return Verdict.NEUTRAL;
+        if (raw.isEmpty()) return Verdict.NEUTRAL;
+        // 先看长度再做别的：太长的不找要求，也不找撤回，一律出卡
+        if (raw.length() > MAX_TYPED_LENGTH) return Verdict.REFUSE;
+        String simplified = simplified(raw), own = ownWords(simplified);
+        // 不要、条件、撤回连引用里的字一起看：看错了也只是多一张卡
+        String all = reminded(simplified);
+        if (own == null || refuses(all) || CONDITION.matcher(all).find() || withdraws(all)) return Verdict.REFUSE;
+        String t = reminded(own);
+        if (t.isBlank() || PARAGRAPH.matcher(raw).find()) return Verdict.NEUTRAL;
         if (SHORT_YES.matcher(t.strip()).matches()) {
             return previousAssistant != null && PROPOSAL.matcher(simplified(previousAssistant)).find()
                     ? Verdict.ASK : Verdict.NEUTRAL;
         }
         // 几行的消息只看第一行和最后一行：中间夹着的多半是粘贴的内容
         String[] lines = t.strip().split("\\R");
-        String own = lines.length < 3 ? t : lines[0] + "\n" + lines[lines.length - 1];
-        return sentences(own).stream().anyMatch(s -> asks(s, true)) ? Verdict.ASK : Verdict.NEUTRAL;
+        String ends = lines.length < 3 ? t : lines[0] + "\n" + lines[lines.length - 1];
+        return sentences(ends).stream().anyMatch(s -> asks(s, true)) ? Verdict.ASK : Verdict.NEUTRAL;
     }
 
     /** 确认卡、选择卡的回答里，只有「其他」后面是用户自己打的字；选项文字是模型写的。 */
     private static String typedReply(String message) {
-        Matcher m = TYPED.matcher(message);
-        return m.find() ? m.group(1).strip() : "";
+        int at = message.indexOf("\nOther:");
+        if (at < 0) return "";
+        int end = message.indexOf("</ask_user_answer>", at);
+        return message.substring(at + "\nOther:".length(), end < 0 ? message.length() : end).strip();
     }
 
-    private static final Pattern TYPED = Pattern.compile("\\nOther:[ \\t]*(.*?)(?:</ask_user_answer>|\\z)", Pattern.DOTALL);
     private static final Pattern PARAGRAPH = Pattern.compile("\\R[\\h]*\\R");
 
-    /** 去掉不是他自己说的部分：引用行、代码块、标签块、各种引号里的字。引号处留个占位，句子还能看。 */
-    private static String ownWords(String text) {
-        if (text == null) return "";
-        String t = simplified(text)
-                .replaceAll("(?s)```.*?(?:```|\\z)", " ")
-                .replaceAll("(?s)<([a-zA-Z_][\\w-]*)[^>]*>.*?</\\1>", " ")
-                .replaceAll("(?m)^\\h*[>＞].*$", " ")
-                .replaceAll("(?s)“[^”]*(?:”|\\z)", " X ")
-                .replaceAll("(?s)「[^」]*(?:」|\\z)", " X ")
-                .replaceAll("(?s)『[^』]*(?:』|\\z)", " X ")
-                .replaceAll("(?s)《[^》]*(?:》|\\z)", " X ")
-                .replaceAll("(?s)\"[^\"]*(?:\"|\\z)", " X ")
-                .replaceAll("`[^`\\n]*`", " X ")
-                .replaceAll("‘[^\\n]*’", " X ")
-                .replace('’', '\'')
-                .replaceAll("(?<![A-Za-z0-9])'[^\\n]*'(?![A-Za-z])", " X ");
-        // 「别忘了」「don't forget to」是要做，不是不做
-        return t.replaceAll("(?:不要|别|不能|勿)忘(?:了|记)?|记得", "")
+    private static final String OPENING = "“‘「『《〈«", CLOSING = "”’」』》〉»";
+
+    /**
+     * 去掉不是他自己说的部分：引用行、代码、标签块、各种引号里的字（可以跨行、可以套着）。引号处留个占位，句子还能看。
+     * 引号或标签没配上对，分不清哪些是他的话，返回 null。从头到尾只走一遍。
+     */
+    private static String ownWords(String t) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < t.length(); ) {
+            char c = t.charAt(i);
+            int end = i + 1;
+            String put = " X ";
+            if (apostrophe(t, i)) put = "'";
+            else if (OPENING.indexOf(c) >= 0) end = pairedEnd(t, i);
+            else if (CLOSING.indexOf(c) >= 0) return null;
+            else if (c == '"' || c == '\'' || c == '`') end = sameMarkEnd(t, i);
+            else if (c == '<' && i + 1 < t.length() && latin(t.charAt(i + 1))) {
+                end = tagEnd(t, i);
+                put = " ";
+            } else if ((c == '>' || c == '＞') && t.substring(t.lastIndexOf('\n', i) + 1, i).isBlank()) {
+                end = t.indexOf('\n', i);
+                if (end < 0) end = t.length();
+                put = " ";
+            } else if (c == ' ' || c == '\t' || c == '\u3000') put = out.length() > 0 && out.charAt(out.length() - 1) == ' ' ? "" : " ";
+            else put = String.valueOf(c);
+            if (end < 0) return null;
+            out.append(put);
+            i = end;
+        }
+        return out.toString();
+    }
+
+    private static boolean latin(char c) {
+        return c < 0x250 && Character.isLetterOrDigit(c);
+    }
+
+    /** don't、client’s：夹在字母中间的不是引号。 */
+    private static boolean apostrophe(String t, int i) {
+        return "'‘’".indexOf(t.charAt(i)) >= 0 && i > 0 && i + 1 < t.length() && latin(t.charAt(i - 1)) && latin(t.charAt(i + 1));
+    }
+
+    /** 分左右的引号：按层配对。 */
+    private static int pairedEnd(String t, int from) {
+        StringBuilder open = new StringBuilder();
+        for (int i = from; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (apostrophe(t, i)) continue;
+            int close = CLOSING.indexOf(c);
+            if (OPENING.indexOf(c) >= 0) open.append(CLOSING.charAt(OPENING.indexOf(c)));
+            else if (close >= 0) {
+                if (open.charAt(open.length() - 1) != c) return -1;
+                open.setLength(open.length() - 1);
+                if (open.length() == 0) return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    /** 不分左右的引号（" ' `）看不出套了几层：从第一个到最后一个全算引用；个数是单的就没配上。 */
+    private static int sameMarkEnd(String t, int from) {
+        char mark = t.charAt(from);
+        int count = 0, last = from;
+        for (int i = from; i < t.length(); i++) {
+            if (t.charAt(i) != mark || apostrophe(t, i)) continue;
+            count++;
+            last = i;
+        }
+        if (count % 2 != 0) return -1;
+        if (mark == '`') { // 三个一组的代码块要由三个收尾
+            int opening = 0, closing = 0;
+            while (from + opening < t.length() && t.charAt(from + opening) == mark) opening++;
+            while (t.charAt(last - closing) == mark && last - closing > from) closing++;
+            if (opening != closing) return -1;
+        }
+        return last + 1;
+    }
+
+    private static int tagEnd(String t, int from) {
+        int nameEnd = from + 1;
+        while (nameEnd < t.length() && (latin(t.charAt(nameEnd)) || "_-".indexOf(t.charAt(nameEnd)) >= 0)) nameEnd++;
+        int length = nameEnd - from - 1, depth = 0;
+        for (int i = from; i >= 0; i = t.indexOf('<', i + 1)) {
+            boolean closing = t.startsWith("/", i + 1);
+            int name = closing ? i + 2 : i + 1, after = name + length;
+            if (!t.regionMatches(true, name, t, from + 1, length)
+                    || after < t.length() && (latin(t.charAt(after)) || "_-".indexOf(t.charAt(after)) >= 0)) continue;
+            depth += closing ? -1 : 1;
+            if (depth == 0) {
+                int end = t.indexOf('>', after);
+                return end < 0 ? -1 : end + 1;
+            }
+        }
+        return -1;
+    }
+
+    /** 「别忘了」「don't forget to」是要做，不是不做。 */
+    private static String reminded(String t) {
+        return t.replace('’', '\'').replaceAll("(?:不要|别|不能|勿)忘(?:了|记)?|记得", "")
                 .replaceAll("(?i)\\b(?:do not|don'?t|never) forget to\\b", "please");
     }
 
-    private static final String TRADITIONAL = "記錄曆幫請個條設創項進寫週號點麼嗎說別無須會來們後還沒過兩幾這裡裏檔報議煩開戶對證時間約條協儲歷為麽誰問郵樣儘";
-    private static final String SIMPLIFIED = "记录历帮请个条设创项进写周号点么吗说别无须会来们后还没过两几这里里档报议烦开户对证时间约条协储历为么谁问邮样尽";
+    private static final String TRADITIONAL = "記錄曆幫請個條設創項進寫週號點麼嗎說別無須會來們後還沒過兩幾這裡裏檔報議煩開戶對證時間約條協儲歷為麽誰問郵樣儘當視決錯斷銷";
+    private static final String SIMPLIFIED = "记录历帮请个条设创项进写周号点么吗说别无须会来们后还没过两几这里里档报议烦开户对证时间约条协储历为么谁问邮样尽当视决错断销";
 
     private static String simplified(String text) {
         StringBuilder sb = new StringBuilder(text);
@@ -116,7 +206,7 @@ public final class ScheduleRequest {
     // ==================== 不要 / 先等等 ====================
 
     private static final Pattern ZH_REFUSE = Pattern.compile(
-            "(?:不要|不用|不必|无需|无须|不需要|不想|不准|先不|暂不|别|勿|不|没让|没叫|没要)(?:你|再|帮我|给我|自动|擅自|急着|直接|把[^，。；\\n]{0,15}|往|先)*[^，。；\\n]{0,2}"
+            "(?:不要|不用|不必|无需|无须|不需要|不想|不准|先不|暂不|别|勿|不|没让|没叫|没要)(?:你|再|帮我|给我|自动|擅自|急着|直接|往|先)*+(?:把[^，。；\\n]{0,20})?[^，。；\\n]{0,2}"
                     + "(?:加|记|建|创建|添|提醒|写|录|存|放|排|设|保存)"
                     + "|(?:日程|日历|待办|提醒|事项)[^。；\\n]{0,8}(?:不用|不必|不要|不需要|算了|就不|免了)"
                     + "|等我|待我|(?:我|让我)先?(?:再)?(?:看|确认|同意|核对|想)[^，。；\\n]{0,4}(?:后|了再|再|过)|确认后再|先问我|再说");
@@ -125,8 +215,36 @@ public final class ScheduleRequest {
                     + "[^.!?;\\n]{0,40}\\b(?:add|put|sav|enter|record|log|creat|schedul|set|remind|mak|book)"
                     + "|\\b(?:until|once|after|before|unless|when) I\\b|\\bnot yet\\b|\\bhold (?:off|on)\\b|\\bask me (?:first|before)\\b"
                     + "|\\blet me (?:check|confirm|decide|think|see|look)\\b", I);
-    /** 带条件的话：聊天里一律先出卡。 */
-    private static final Pattern CONDITION = Pattern.compile("如果|若是|假如|要是|万一|要不要|是否|该不该|\\b(?:if|whether|unless)\\b", I);
+    /** 带条件的话：聊天里一律先出卡。「如下、如期、例如」「when is the hearing」不是条件。 */
+    private static final Pattern CONDITION = Pattern.compile(
+            "如果|若(?!干)|倘|假如|假使|假设|假定|要是|万一|要不要|是否|该不该|只要|只有|除非|一旦|否则|凡是|但凡|每当|每次|前提(?![交醒出供示到请起])|取决于|看情况|先问"
+                    + "|(?<![例比譬诸犹有不假])如(?!何|今|同(?!意)|期(?!满|限|间)|约(?!定|见|谈)|(?:下|上|此|图|实|常|旧|前|附)(?=$|[\\s：:，,。.；;、）)]|日|期限|事项|内容|所|面|列|几|的|三|两|表|件|记|填|告|加|写))"
+                    + "|的话(?!题)|当(?!事人|庭|日|天|地|前|年|月|中|场|作|成|面|晚)[^，。；\\n]{0,30}时(?!间)"
+                    + "|(?<![高中初平])等[^，。；\\n]{0,30}(?:后|再|就|才|了|时(?!间))|(?:^|[，。；、\\s要先请我])等[^。；\\n]{0,30}(?:后|再|就|才)"
+                    + "|(?<![期招接对看款])待(?![办遇命])|视[^，。；\\n]{0,20}而定|看[^，。；\\n]{0,15}(?:再|而定)|视情况"
+                    + "|有[^。；\\n]{0,15}就|(?:必要|需要|适当|合适)(?:时|再|就)|有(?:必要|需要)"
+                    + "|(?:确定|确认|同意|批准|通过|收到|出来|下来|定了|到了|签了)[^。；\\n]{0,12}(?:后|时(?!间)|再|就)"
+                    + "|\\b(?:if|whether|unless|until|till|provided|providing|assum(?:e|es|ed|ing)|suppos(?:e|ing)|in case|in the event|(?:as|so) long as"
+                    + "|subject to|depend(?:s|ing|ent)?|contingent|conditional(?:ly)?|on (?:the )?condition|pending|otherwise|wherever"
+                    + "|as soon as(?! possible)|(?:where|as) (?:necessary|needed|required|appropriate|applicable|possible))\\b"
+                    + "|(?<!\\bat )\\bonce\\b|\\bwhen(?:ever)?\\b(?!'s|\\s+(?:is|are|was|were|do|does|did|will|can|should|must)\\b)"
+                    + "|\\b(?:after|upon)\\b[^.!?;\\n]{0,60}\\b(?:agree|confirm|approv|consent|accept|sign|decid|recei|arriv)"
+                    + "|\\bshould\\s+(?:the|an?|any|he|she|it|they|we|you|I|there|this|that|these|those|my|our|both|either)\\b"
+                    + "|(?:^|[.!?;,\\n])\\s*(?:should|were|had)\\s", I);
+
+    /** 单独一句「算了」「never mind」：前面的要求收回。 */
+    private static final Pattern WITHDRAWAL = Pattern.compile(
+            "(?:那就|那|还是|就|嗯|哦|呃|唉|哎|啊|你|请|麻烦|先)*+(?:算了|不用|不必|不要|不需要|不了|不对|不是|不行|不|先别|别|等等|等一?下|稍等|等会儿?|慢着|且慢"
+                    + "|停下|停止|停一?下|停|打住|取消|撤回|作废|放着|放一放|放一下|不急|错了|搞错了|弄错了|免了|作罢)(?:吧|啊|呀|哦|了|一下|它|先|算了|不用|不必)*"
+                    + "|(?:算了|取消|撤回|不用|不必|别).{0,12}|.{0,12}(?:算了|取消|作罢|免了|先放着|先放一放|不用了|不必了)(?:吧|了|啊)?"
+                    + "|(?:(?:oh|ok|okay|actually|sorry|please|well|hmm|hey|just|and|but|then|yes)\\s+)*+"
+                    + "(?:never ?mind|forget|stop|wait|cancel|scratch|hold (?:on|off)|hang on|no(?! (?:problem|worries))|nope|nah|not now|not anymore|leave (?:it|that|this|them)|skip (?:it|that|this|them)"
+                    + "|drop (?:it|that|this|them)|undo|ignore|disregard|abort|pause|don'?t|do not|no need|one moment)(?:\\s.{0,40})?", I);
+
+    private static boolean withdraws(String t) {
+        for (String part : t.split("[，,。.！!；;？?、：:…—\\r\\n]+")) if (WITHDRAWAL.matcher(part.strip()).matches()) return true;
+        return false;
+    }
 
     private static boolean refuses(String t) {
         return ZH_REFUSE.matcher(t).find() || EN_REFUSE.matcher(t).find();

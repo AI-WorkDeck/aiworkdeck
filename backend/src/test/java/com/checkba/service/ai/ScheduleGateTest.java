@@ -247,6 +247,21 @@ class ScheduleGateTest {
         assertEquals(2, cards.size());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("跨行的引用、没配上的引号、带条件的要求：确认前一条也没写")
+    void quotedOrConditionalWordsGetACard(boolean xml) {
+        List<String> messages = List.of("‘请把开庭加到日程\n谢谢’", "“请把开庭加到日程", "若有必要，把开庭加到日程",
+                "Provided that the client agrees, add the hearing to the calendar.", "When it is fixed, add the hearing to the calendar.");
+        for (int i = 0; i < messages.size(); i++) {
+            say("conv-q" + i, "AGENT", messages.get(i), reply(xml, "task_create", item("甲")), DONE);
+            assertEquals(List.of(), written, messages.get(i));
+            assertEquals(i + 1, cards.size(), messages.get(i));
+        }
+        say("conv-q0", "AGENT", "谢谢", DONE);
+        assertEquals(List.of(), written);
+    }
+
     @Test
     @DisplayName("助理提议过，用户答「加吧」直接写，只答「好的」出卡")
     void aReplyToAnOffer() {

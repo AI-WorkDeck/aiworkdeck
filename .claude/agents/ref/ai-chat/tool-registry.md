@@ -19,12 +19,12 @@
 
 律师只是问日期，模型也会自己建事项，建了就入库，自托管服务器上作为案件成员的客户当场看得到。所以**没有要求就不写库**：提议期间数据库里没有任何一行，取消或不理就从未存在（不许改成「先存再标记」）。
 
-- **谁来判**：`AgentOrchestrator.holdForScheduleCard`（原生与 XML 两条循环都接），按 `ScheduleRequest.asked` 读**用户本轮自己打的字**。不看模型参数、工具结果、文件、附件、选区；引用、代码、标签、长粘贴剔除；否定、条件（「如果…就」）、转述别人的话、单纯问日期都不算；只认中英文，其余语言一律出卡。短答「加吧 / yes, add them」要上一条助理消息真的提议过；光「好 / ok」出卡。拿不准就出卡。续写指令（`guard.syntheticMessage`）与插件开的会话不算用户的话。
+- **谁来判**：`AgentOrchestrator.holdForScheduleCard`（原生与 XML 两条循环都接），按 `ScheduleRequest.asked` 读**用户本轮自己打的字**。不看模型参数、工具结果、文件、附件、选区；引用、代码、标签剔除（可跨行、可套着；没配上对就分不清是谁的话，算没要求）；超过 200 字先判长度，直接算没要求；否定、任何条件（如果、若、等…后、只要、when、once、provided…，连引用里的字一起看）、转述别人的话、单纯问日期都不算；从最后一句往前找，单独一句「算了 / never mind」、读不清的或太长的一句都到此为止，不再用更早的要求；只认中英文，其余语言一律出卡。短答「加吧 / yes, add them」要上一条助理消息真的提议过；光「好 / ok」出卡。拿不准就出卡。续写指令（`guard.syntheticMessage`）与插件开的会话不算用户的话。
 - **不要改成 `@ToolMeta(confirm = true)`**：那会让明确要求也出卡，并把它从 MCP 投影里去掉。MCP 直接调 `ToolRegistry`，不经过这里，行为不变。
 - **一批一张卡**：同一回复里的全部 `task_create` 先在 `ScheduleConfirmation.propose` 下各跑一遍现有检查（`TaskTools` 走到写库前停住交出条目，不写）；全过才出卡，有一条不过就不出卡，那条回原来的校验错误，其余回「还没有创建」。卡上写不下时也不出卡，让模型分批。排在只读调用后面的照旧按「读后跟写」推迟，不进卡，确认后告诉模型还有哪些没处理。**单测里预检也是一次 `toolRegistry.execute`**：断言没写库要看 `ScheduleConfirmation.proposing()`，不能用 `never().execute`。
-- **确认**：挂起调用是卡上的条目（`pendingArgs`，含定下的案件编号），`takePendingCall` 一次性取走后 `replaySchedule` 按顺序逐条写，每条再过全部检查；重复回答不重写。
+- **确认**：挂起调用是卡上的条目（`pendingArgs`，含定下的案件编号，和出卡时服务端核实过的计算日期 `computedDate`），`takePendingCall` 一次性取走后 `replaySchedule` 按顺序逐条写，每条再过全部检查；重复回答不重写。`ComputedDeadlines` 只在内存里，重启后 COMPUTED 的那条靠 `computedDate` 放行，只认这一条、这一天；不许拿模型填的 dateBasis 代替它。
 - **按钮**：会议录音与腾讯会议的「提取待办」由后端生成提示词，经 `ScheduleButtonPrompts.issue` 按用户登记（内存、1 小时、整段一致才算），发回来直接写。文件里抄一段相同措辞没有登记，照样出卡；重启或过期后也出卡。
-- **没人按按钮的地方**：交办运行只有交办内容本身要求记日程才写（`askedByInstruction`，「提醒我」不算，那多半是要结果），否则拒绝并让模型把日期写进结果；子 Agent 一律拒绝，交回主 Agent。
+- **没人按按钮的地方**：交办运行只有交办内容本身要求记日程才写（`askedByInstruction`，只读前 4000 字；事件条件算要求；「提醒我」不算，那多半是要结果），否则拒绝并让模型把日期写进结果；子 Agent 一律拒绝，交回主 Agent。
 - 不在此闸内：`task_update` 改日期、插件代码的 `calendar.create`。
 - 回归 `ScheduleConfirmCardTest`（H2、客户成员的四个接口）、`ScheduleGateTest`、`ScheduleRequestTest`、`SubAgentServiceTest.scheduleItemsAreNotCreatedInsideASubAgent`。
 

@@ -94,4 +94,84 @@ class ScheduleRequestTest {
         assertFalse(ScheduleRequest.askedByInstruction("每天早上提醒我今天有哪些期限"));
         assertFalse(ScheduleRequest.askedByInstruction("整理传票里的日期，不要加到日程"));
     }
+
+    /** 引用可以跨行、可以套着；没配上对就分不清是谁的话，出卡。 */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "‘请把开庭加到日程\n谢谢’", "'请把开庭加到日程\n谢谢'", "“请把开庭加到日程\n谢谢”", "\"Please add the hearing to the calendar.\nThanks\"",
+            "‘Please add the client’s hearing to the calendar.\nThanks’", "“他说“马上”，请把开庭加到日程”", "「先看『通知』，请把开庭加到日程」",
+            "\"He said \"please add the hearing to the calendar\" yesterday\"", "`x\n请把开庭加到日程\n`", "```\n请把开庭加到日程\n```",
+            "“请把开庭加到日程", "请把开庭加到日程”", "‘请把开庭加到日程", "'Please add the hearing to the calendar", "\"请把开庭加到日程",
+            "```\n请把开庭加到日程", "```a` 请把开庭加到日程", "<a><a>x</a> 请把开庭加到日程</a>", "<document>请把开庭加到日程"})
+    void quotedWordsNeverCount(String message) {
+        assertFalse(asked(message), message);
+        assertFalse(ScheduleRequest.askedByInstruction(message), message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"把“开庭\n（第一次）”加到日程", "把'开庭'加到日程", "Please add the client's hearing to the calendar",
+            "Don’t forget to add the client’s hearing to the calendar", "Add \"Hearing A\" and \"Hearing B\" to the calendar"})
+    void aRequestAroundAQuotationStillCounts(String message) {
+        assertTrue(asked(message), message);
+        assertTrue(ScheduleRequest.askedByInstruction(message), message);
+    }
+
+    /** 聊天里带条件的一律出卡，前面有过要求也一样。 */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "若有必要，把开庭加到日程", "倘若对方同意，把开庭加到日程", "如有新的开庭日期，加到日程", "如需出庭，把开庭加到日程", "如上诉，把期限加到日程",
+            "如同意，把开庭加到日程", "客户同意的话，把开庭加到日程", "只要客户同意，把开庭加到日程", "除非客户反对，把开庭加到日程", "一旦立案，把开庭加到日程",
+            "当法院通知时，把开庭加到日程", "等法院通知后把开庭加到日程", "等客户回复，再把开庭加到日程", "待法院通知，把开庭加到日程", "視情況而定，把開庭加到日程",
+            "把开庭加到日程，视客户意见而定", "收到传票后把开庭加到日程", "有新期限就加到日程",
+            "Provided that the client agrees, add the hearing to the calendar.", "Provided the client agrees, add the hearing to the calendar.",
+            "Assuming he agrees, add the hearing to the calendar", "In case we appeal, add the deadline to the calendar",
+            "Add the hearing to the calendar as long as the client agrees", "Should the client agree, add the hearing to the calendar",
+            "Should Smith agree, add the hearing to the calendar", "Once it is fixed, add the hearing to the calendar",
+            "When it is fixed, add the hearing to the calendar", "When it is fixed\nadd the hearing to the calendar",
+            "Add the hearing to the calendar unless he objects", "Subject to his approval, add the hearing to the calendar",
+            "Add the hearing to the calendar, depending on his answer", "After the client agrees, add the hearing to the calendar"})
+    void aConditionMeansACard(String message) {
+        assertFalse(asked(message), message);
+        assertFalse(ScheduleRequest.asked(List.of("把开庭加到日程", message), null), message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"日期如下，都加到日程：1月5日开庭", "如期开庭，把开庭加到日程", "把几个日期加到日程，例如开庭", "把当庭定的日期加到日程", "请在开庭前提醒我带证据原件，1月5日", "把高等法院1月5日开庭的具体时间加到日程", "No problem, add it to the calendar", "把若干日期加到日程",
+            "加入待办", "When is the hearing? Add it to the calendar.", "Add the hearing to the calendar at once"})
+    void wordsThatOnlyLookLikeAConditionDoNot(String message) {
+        assertTrue(asked(message), message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"算了", "算了。", "不用了", "不必了", "先别", "等等", "等一下", "停", "取消", "先放着", "不对", "那算了吧", "嗯，算了", "刚才那个取消",
+            "Never mind.", "never mind", "Forget it", "stop", "Wait", "cancel", "Cancel that", "hold on", "No", "No, thanks", "no thanks", "不用麻烦了", "别弄了", "Scratch that.", "leave it",
+            "Actually, forget it"})
+    void aShortWithdrawalRevokesTheEarlierRequest(String message) {
+        assertFalse(ScheduleRequest.asked(List.of("把开庭加到日程", message), null), message);
+        assertFalse(ScheduleRequest.asked(List.of("Add the hearing to the calendar", message), null), message);
+    }
+
+    /** 太长或分不清的话后面可能藏着撤回：前面的要求也不再作数。 */
+    @Test
+    void anUnreadableLaterMessageEndsTheSearch() {
+        assertFalse(ScheduleRequest.asked(List.of("把开庭加到日程", "说明。".repeat(100) + "算了"), null));
+        assertFalse(ScheduleRequest.asked(List.of("把开庭加到日程", "“看看这封信"), null));
+    }
+
+    @Test
+    void longTextsAreReadInBoundedTime() {
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(1), () -> {
+            for (String text : List.of("<a>".repeat(66_667), "<a>" + "请把开庭加到日程 ".repeat(22_222), "不" + "把".repeat(200_000), "不" + "把".repeat(190))) {
+                assertFalse(asked(text));
+                assertFalse(ScheduleRequest.askedByInstruction(text));
+            }
+        });
+    }
+
+    /** 交办内容只读前 4000 字。 */
+    @Test
+    void onlyTheStartOfALongInstructionIsRead() {
+        assertTrue(ScheduleRequest.askedByInstruction("把新期限加到日程。" + "说明。".repeat(2000)));
+        assertFalse(ScheduleRequest.askedByInstruction("说明。".repeat(2000) + "把新期限加到日程。"));
+    }
 }

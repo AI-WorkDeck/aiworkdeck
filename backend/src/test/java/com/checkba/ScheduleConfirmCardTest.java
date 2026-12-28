@@ -60,6 +60,7 @@ class ScheduleConfirmCardTest {
     @Autowired ProjectAiMessageRepository messages;
     @Autowired MeetingRecordingRepository meetings;
     @Autowired TencentMeetingRecordRepository tencentMeetings;
+    @Autowired AgentInboxItemRepository inbox;
     @Autowired McpToolProjection mcp;
     @Autowired com.checkba.service.ai.AgentOrchestrator orchestrator;
     @MockBean ChatModelFactory models;
@@ -214,6 +215,59 @@ class ScheduleConfirmCardTest {
         say(conversation, "What is due next week?", bad, AiMessage.from("<final>The hearing is tomorrow.</final>"));
         assertNull(card(conversation));
         assertEquals(0, tasks.count());
+    }
+
+    /** What the server forgets on a restart: the dates deadline_compute returned live in memory only. */
+    private static void restart() throws Exception {
+        var clear = Class.forName("com.checkba.service.ai.tools.ComputedDeadlines").getDeclaredMethod("clearForTest");
+        clear.setAccessible(true);
+        clear.invoke(null);
+    }
+
+    private static ToolExecutionRequest tool(String name, String args) {
+        return ToolExecutionRequest.builder().id("c-" + name).name(name).arguments(args).build();
+    }
+
+    private MobileChatText.Question computedCard(String conversation) throws Exception {
+        say(conversation, "When is the delivery due?",
+                AiMessage.from(List.of(tool("deadline_compute", "{\"startDate\":\"2026-12-01\",\"amount\":90,\"unit\":\"DAY\"}"))),
+                AiMessage.from(List.of(tool("task_create", "{\"title\":\"Delivery\",\"dueDate\":\"2027-03-01\",\"project\":\"Xinghe\","
+                        + "\"dateBasis\":\"COMPUTED\",\"dateSource\":\"signed 2026-12-01, 90 days\"}"))));
+        assertEquals(0, tasks.count());
+        return card(conversation);
+    }
+
+    @Test void aComputedDateCanStillBeConfirmedAfterARestart() throws Exception {
+        String conversation = conversation();
+        var card = computedCard(conversation);
+        assertNotNull(card);
+        restart();
+        String yes = card.answer(card.options().get(0));
+        say(conversation, yes, AiMessage.from("<final>added</final>"));
+        assertEquals(List.of(LocalDate.of(2027, 3, 1)), tasks.findAll().stream().map(ProjectTask::getDueDate).toList());
+        say(conversation, yes, AiMessage.from("<final>added</final>"));
+        assertEquals(1, tasks.count());
+    }
+
+    /** The model's label alone is not enough: without the fact the server stored, or with another date, nothing is written. */
+    @Test void aComputedDateTheServerDidNotStoreIsRefusedAfterARestart() throws Exception {
+        for (String stored : Arrays.asList(null, "2027-03-02")) {
+            String conversation = conversation();
+            var card = computedCard(conversation);
+            var row = inbox.findByConversationIdOrderByPositionAscCreatedAtAsc(conversation).get(0);
+            var request = (com.fasterxml.jackson.databind.node.ObjectNode) om.readTree(row.getRequestJson());
+            var pending = (com.fasterxml.jackson.databind.node.ObjectNode) request.get("_pendingCall");
+            var args = (com.fasterxml.jackson.databind.node.ObjectNode) om.readTree(pending.get("argsJson").asText());
+            var item = (com.fasterxml.jackson.databind.node.ObjectNode) args.get("items").get(0);
+            assertEquals("2027-03-01", item.path("computedDate").asText());
+            if (stored == null) item.remove("computedDate"); else item.put("computedDate", stored);
+            pending.put("argsJson", args.toString());
+            row.setRequestJson(request.toString());
+            inbox.save(row);
+            restart();
+            say(conversation, card.answer(card.options().get(0)), AiMessage.from("<final>not added</final>"));
+            assertEquals(0, tasks.count());
+        }
     }
 
     /** "Extract action items" on the meeting pages: the button is the request. */
