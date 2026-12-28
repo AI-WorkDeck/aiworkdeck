@@ -174,7 +174,10 @@ public final class BidLeadNormalizer {
 
         String publishDate = firstNonBlank(basic, "发布时间", "发布日期", "公告时间", "publishDate", "publishTime");
 
-        // Live Phase 0B priority: 投标截止时间 > 开标时间 > 报名截止时间 > 标书获取截止时间
+        // Six live Phase 0B `时间节点` fields: 投标截止时间, 开标时间, 报名截止时间, 标书获取截止时间, 合同开始时间, 合同截止时间.
+        // Product ruling: `deadline` strictly uses the 4 bidding/registration stages in priority order
+        // (投标截止时间 > 开标时间 > 报名截止时间 > 标书获取截止时间) and intentionally ignores post-award
+        // `合同开始时间` / `合同截止时间` so contract execution dates are never misreported as a bid deadline.
         String deadline = firstNonBlank(times,
                 "投标截止时间", "开标时间", "报名截止时间", "标书获取截止时间", "递交截止时间", "响应截止时间",
                 "deadline", "bidDeadline", "openTime");

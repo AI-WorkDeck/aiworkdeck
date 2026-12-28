@@ -238,7 +238,8 @@ public class PaidServicePrices {
     }
 
     /**
-     * 精确 op 单价展示（例如 {@code ("qichacha", "search_tenders")} → {@code "¥0.36 / 次"}）。
+     * 精确 op 单价展示（例如 {@code ("qichacha", "search_tenders")} → {@code "¥0.36 / 次"}，
+     * 国际站亚美分精确价如 {@code 5.3683272} 美分 → {@code "$0.0537 / 次"}）。
      * 仅匹配精确 {@code op}（绝不回退到 {@code "*"}，避免把 1 积分知产价误当 3 积分标讯价），
      * 价格未知或未开放时返回 {@code null}，绝不硬编码数字。
      */
@@ -246,7 +247,7 @@ public class PaidServicePrices {
         if (quote == null || service == null || op == null) return null;
         double exact = exactOpCents(quote, service, op);
         if (!(exact > 0)) return null;
-        return text("perCall").replace("{price}", money(exact, quote.site()));
+        return text("perCall").replace("{price}", exactMoney(exact, quote.site()));
     }
 
     /** 从本机 24 小时内缓存的官网单价表读取精确 op 价格（无网络阻塞）；未知时返回 null。 */
@@ -280,6 +281,25 @@ public class PaidServicePrices {
     private static String money(double cents, String site) {
         BigDecimal value = BigDecimal.valueOf(Math.max(1, Math.round(cents))).movePointLeft(2).setScale(2, RoundingMode.UNNECESSARY);
         return "cn".equals(site) ? "¥" + value.stripTrailingZeros().toPlainString() : "$" + value.toPlainString();
+    }
+
+    /**
+     * 精确 op 金额格式化：整分沿用两位小数（如 {@code ¥0.36} / {@code $0.36}），
+     * 国际站含亚美分小数（如 {@code 5.3683272} 美分）保留至多 4 位小数（如 {@code $0.0537}）而非粗暴截断成 {@code $0.05}。
+     */
+    private static String exactMoney(double cents, String site) {
+        boolean wholeCent = Math.abs(cents - Math.rint(cents)) < 1e-6;
+        if (wholeCent) {
+            return money(cents, site);
+        }
+        BigDecimal value = BigDecimal.valueOf(cents)
+                .movePointLeft(2)
+                .setScale(4, RoundingMode.HALF_UP)
+                .stripTrailingZeros();
+        if (value.scale() < 2) {
+            value = value.setScale(2, RoundingMode.UNNECESSARY);
+        }
+        return "cn".equals(site) ? "¥" + value.toPlainString() : "$" + value.toPlainString();
     }
 
     public static String serviceName(String service) {

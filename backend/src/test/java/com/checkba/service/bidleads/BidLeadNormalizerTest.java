@@ -210,4 +210,69 @@ class BidLeadNormalizerTest {
         assertEquals("https://www.ccgp.gov.cn/notice/888", detail.sourceUrl());
         assertTrue(detail.fullText().contains("预算：60万元"));
     }
+
+    @Test
+    void deadlineUsesFourBiddingStagesOnlyAndNeverTreatsContractDatesAsBidDeadline() {
+        String bidCutoffWins = """
+                {
+                  "基本信息": { "标讯ID": "t-1", "标题": "测试1" },
+                  "时间节点": {
+                    "标书获取截止时间": "2027-01-01",
+                    "报名截止时间": "2027-01-02",
+                    "开标时间": "2027-01-03",
+                    "投标截止时间": "2027-01-04",
+                    "合同开始时间": "2027-02-01",
+                    "合同截止时间": "2028-02-01"
+                  },
+                  "正文": { "正文内容": "正文", "正文类型": "text" }
+                }
+                """;
+        assertEquals("2027-01-04", BidLeadNormalizer.normalizeDetail(bidCutoffWins, "t-1", "platform-gateway:qichacha").deadline());
+
+        String registrationFallback = """
+                {
+                  "基本信息": { "标讯ID": "t-2", "标题": "测试2" },
+                  "时间节点": {
+                    "标书获取截止时间": "2027-01-01",
+                    "报名截止时间": "2027-01-02",
+                    "开标时间": "",
+                    "投标截止时间": ""
+                  },
+                  "正文": { "正文内容": "正文", "正文类型": "text" }
+                }
+                """;
+        assertEquals("2027-01-02", BidLeadNormalizer.normalizeDetail(registrationFallback, "t-2", "platform-gateway:qichacha").deadline());
+
+        String docFetchFallback = """
+                {
+                  "基本信息": { "标讯ID": "t-3", "标题": "测试3" },
+                  "时间节点": {
+                    "标书获取截止时间": "2027-01-01",
+                    "报名截止时间": "",
+                    "开标时间": "",
+                    "投标截止时间": ""
+                  },
+                  "正文": { "正文内容": "正文", "正文类型": "text" }
+                }
+                """;
+        assertEquals("2027-01-01", BidLeadNormalizer.normalizeDetail(docFetchFallback, "t-3", "platform-gateway:qichacha").deadline());
+
+        // Minor-1 ruling: when ONLY contract execution dates are present, deadline MUST remain empty.
+        String contractDatesOnly = """
+                {
+                  "基本信息": { "标讯ID": "t-4", "标题": "合同验收公告" },
+                  "时间节点": {
+                    "标书获取截止时间": "",
+                    "报名截止时间": "",
+                    "开标时间": "",
+                    "投标截止时间": "",
+                    "合同开始时间": "2027-03-01",
+                    "合同截止时间": "2028-03-01"
+                  },
+                  "正文": { "正文内容": "合同公告正文", "正文类型": "text" }
+                }
+                """;
+        assertEquals("", BidLeadNormalizer.normalizeDetail(contractDatesOnly, "t-4", "platform-gateway:qichacha").deadline(),
+                "合同开始时间 / 合同截止时间 must NEVER be treated as bid submission deadline");
+    }
 }

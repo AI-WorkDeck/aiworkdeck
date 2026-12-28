@@ -18,6 +18,12 @@ import org.mockito.ArgumentCaptor;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -218,5 +224,165 @@ class BidLeadServiceTest {
         GatewayException ex = assertThrows(GatewayException.class,
                 () -> service.search(8L, BidLeadService.queryFromMap(Map.of("keywords", List.of("法律顾问")))));
         assertEquals(GatewayException.Kind.UPSTREAM_FAILED, ex.getKind());
+    }
+
+    @Test
+    void concurrentDetailCallsShareSingleGatewayInvocationWithoutBlockingOtherKeysAndRecoverAfterFailure() throws Exception {
+        String detailA = """
+                {
+                  "基本信息": { "标讯ID": "lead-A", "标题": "A标讯", "发布时间": "2026-12-28" },
+                  "正文": { "正文内容": "A正文", "正文类型": "text" }
+                }
+                """;
+        String detailB = """
+                {
+                  "基本信息": { "标讯ID": "lead-B", "标题": "B标讯", "发布时间": "2026-12-28" },
+                  "正文": { "正文内容": "B正文", "正文类型": "text" }
+                }
+                """;
+
+        CountDownLatch enteredA = new CountDownLatch(1);
+        CountDownLatch releaseA = new CountDownLatch(1);
+        AtomicInteger callsA = new AtomicInteger();
+        AtomicInteger callsB = new AtomicInteger();
+
+        when(gateway.call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", "lead-A")), eq(60)))
+                .thenAnswer(inv -> {
+                    callsA.incrementAndGet();
+                    enteredA.countDown();
+                    assertTrue(releaseA.await(5, TimeUnit.SECONDS), "lead-A latch timed out");
+                    return sseResult(detailA);
+                });
+        when(gateway.call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", "lead-B")), eq(60)))
+                .thenAnswer(inv -> {
+                    callsB.incrementAndGet();
+                    return sseResult(detailB);
+                });
+
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            Future<LeadRecord> f1 = pool.submit(() -> service.detail(8L, "lead-A"));
+            assertTrue(enteredA.await(5, TimeUnit.SECONDS), "first lead-A call must enter gateway");
+
+            // Second concurrent call for the SAME key joins the in-flight request
+            Future<LeadRecord> f2 = pool.submit(() -> service.detail(8L, "lead-A"));
+
+            // Different key lead-B MUST complete immediately without waiting for lead-A
+            Future<LeadRecord> fB = pool.submit(() -> service.detail(8L, "lead-B"));
+            LeadRecord recB = fB.get(2, TimeUnit.SECONDS);
+            assertEquals("lead-B", recB.leadId());
+            assertEquals("B正文", recB.fullText());
+            assertEquals(1, callsB.get());
+
+            // Give f2 a moment to park on the in-flight future, then release lead-A
+            Thread.sleep(50);
+            releaseA.countDown();
+
+            LeadRecord r1 = f1.get(5, TimeUnit.SECONDS);
+            LeadRecord r2 = f2.get(5, TimeUnit.SECONDS);
+            assertEquals("lead-A", r1.leadId());
+            assertEquals("A正文", r1.fullText());
+            assertEquals(r1, r2);
+            assertEquals(1, callsA.get(), "concurrent identical detail calls must invoke gateway only once");
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // Failure on a new key must clean up in-flight state, NOT cache, and allow retry to recover
+        String detailC = """
+                {
+                  "基本信息": { "标讯ID": "lead-C", "标题": "C标讯", "发布时间": "2026-12-28" },
+                  "正文": { "正文内容": "C正文恢复成功", "正文类型": "text" }
+                }
+                """;
+        AtomicInteger callsC = new AtomicInteger();
+        when(gateway.call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", "lead-C")), eq(60)))
+                .thenAnswer(inv -> {
+                    if (callsC.incrementAndGet() == 1) {
+                        throw new GatewayException(GatewayException.Kind.UPSTREAM_FAILED, "transient outage");
+                    }
+                    return sseResult(detailC);
+                });
+
+        GatewayException fail = assertThrows(GatewayException.class, () -> service.detail(8L, "lead-C"));
+        assertEquals(GatewayException.Kind.UPSTREAM_FAILED, fail.getKind());
+        LeadRecord recovered = service.detail(8L, "lead-C");
+        assertEquals("C正文恢复成功", recovered.fullText());
+        assertEquals(2, callsC.get());
+    }
+
+    @Test
+    void structuredMcpIsErrorMissingContentAndTruncatedJsonFailSafelyWithoutCachingAndRecoverOnRetry() throws Exception {
+        String okDetail = """
+                {
+                  "基本信息": { "标讯ID": "lead-err", "标题": "恢复后正常标讯", "发布时间": "2026-12-28" },
+                  "正文": { "正文内容": "正常正文", "正文类型": "text" }
+                }
+                """;
+
+        // 1. Ordinary isError=true ("provider busy")
+        String isErrorPlain = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"provider busy\"}]}}\n\n";
+        // 2. isError=true whose text starts with "Error: " (previously bypassed McpResponseParser prefix check!)
+        String isErrorPrefixed = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"Error: provider busy\"}]}}\n\n";
+        // 3. Failure envelope with no content
+        String isErrorNoContent = "{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{\"isError\":true}}";
+        String emptyResultNoContent = "{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{}}";
+        // 4. Truncated / malformed JSON (must raise GatewayException UPSTREAM_FAILED, not hutool JSONException)
+        String truncatedSse = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"truncated";
+        String truncatedRaw = "{\"标讯列表\":[{\"标讯ID\":\"cut";
+
+        List<String> badEnvelopes = List.of(
+                isErrorPlain, isErrorPrefixed, isErrorNoContent, emptyResultNoContent, truncatedSse, truncatedRaw
+        );
+
+        for (int i = 0; i < badEnvelopes.size(); i++) {
+            String leadId = "lead-err-" + i;
+            ObjectNode badData = JSON.createObjectNode();
+            badData.put("raw", badEnvelopes.get(i));
+            when(gateway.call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", leadId)), eq(60)))
+                    .thenReturn(new PlatformGatewayClient.Result(badData, 0, 0, "call"))
+                    .thenReturn(sseResult(okDetail));
+
+            // First call MUST throw structured GatewayException(UPSTREAM_FAILED) and MUST NOT cache
+            GatewayException ex = assertThrows(GatewayException.class, () -> service.detail(8L, leadId),
+                    "case #" + i + " must throw GatewayException(UPSTREAM_FAILED)");
+            assertEquals(GatewayException.Kind.UPSTREAM_FAILED, ex.getKind(), "case #" + i);
+
+            // Second call MUST hit gateway again (proving failure was NOT cached) and recover cleanly
+            LeadRecord recovered = service.detail(8L, leadId);
+            assertEquals("正常正文", recovered.fullText(), "case #" + i + " retry must recover");
+            verify(gateway, times(2)).call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", leadId)), eq(60));
+        }
+
+        // Also verify search never normalizes an isError="Error: ..." payload into a synthetic lead
+        ObjectNode badSearchData = JSON.createObjectNode();
+        badSearchData.put("raw", isErrorPrefixed);
+        when(gateway.call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60)))
+                .thenReturn(new PlatformGatewayClient.Result(badSearchData, 0, 0, "call"));
+        GatewayException searchEx = assertThrows(GatewayException.class,
+                () -> service.search(8L, BidLeadService.queryFromMap(Map.of("keywords", List.of("法律顾问")))));
+        assertEquals(GatewayException.Kind.UPSTREAM_FAILED, searchEx.getKind());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void regionNormalizationStripsAllFourHyphenVariantsMatchingFrontend() throws Exception {
+        assertEquals("广东省广州市番禺区", PlatformGatewayBidLeadAdapter.normalizeRegionForQuery("广东省-广州市-番禺区"));
+        assertEquals("广东省广州市番禺区", PlatformGatewayBidLeadAdapter.normalizeRegionForQuery("广东省\u2013广州市\u2013番禺区"));
+        assertEquals("广东省广州市番禺区", PlatformGatewayBidLeadAdapter.normalizeRegionForQuery("广东省\u2014广州市\u2014番禺区"));
+        assertEquals("广东省广州市番禺区", PlatformGatewayBidLeadAdapter.normalizeRegionForQuery("广东省\uFF0D广州市\uFF0D番禺区"));
+
+        when(gateway.call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60)))
+                .thenReturn(sseResult("{\"查询摘要\":{\"命中总数\":0},\"标讯列表\":[]}"));
+
+        BidLeadSearchQuery q = BidLeadService.queryFromMap(Map.of(
+                "keywords", List.of("法律顾问"),
+                "regions", List.of("广东省-广州市", "江苏省\u2013苏州市", "浙江省\u2014杭州市", "四川省\uFF0D成都市")
+        ));
+        service.search(8L, q);
+
+        ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(gateway).call(eq("qichacha"), eq("search_tenders"), captor.capture(), eq(60));
+        assertEquals(List.of("广东省广州市", "江苏省苏州市", "浙江省杭州市", "四川省成都市"), captor.getValue().get("regions"));
     }
 }
