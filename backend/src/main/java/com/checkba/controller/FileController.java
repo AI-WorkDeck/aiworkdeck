@@ -3,6 +3,7 @@
 
 package com.checkba.controller;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectMemberService;
@@ -332,13 +333,13 @@ public class FileController {
                                     com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE
                                             .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
                 }
-                log.info("[FileDownload] 找到文件记录: id={}, name={}, filePath={}, wpsFileId={}",
-                    pf.getId(), pf.getName(), pf.getFilePath(), pf.getWpsFileId());
+                log.info("[FileDownload] 找到文件记录: id={}, wpsFileId={}",
+                    pf.getId(), pf.getWpsFileId());
                 
                 // 如果数据库中有 filePath，优先使用
                 if (StringUtils.hasText(pf.getFilePath())) {
                     path = pf.getFilePath();
-                    log.info("[FileDownload] 使用数据库filePath: {}", path);
+                    log.info("[FileDownload] 使用数据库filePath: fileId={}", fileId);
                 } else {
                     log.warn("[FileDownload] 数据库filePath为空，使用fileId作为路径: {}", path);
                 }
@@ -357,7 +358,7 @@ public class FileController {
                 return ResponseEntity.status(404).build();
             }
 
-            log.info("[FileDownload] 准备从存储加载文件: path={}", path);
+            log.info("[FileDownload] 准备从存储加载文件: fileId={}", fileId);
             Resource resource = getStorageService().load(path);
             log.info("[FileDownload] 存储加载结果: exists={}, readable={}", resource.exists(), resource.isReadable());
 
@@ -552,7 +553,7 @@ public class FileController {
                 ProjectFile target = projectFileOpt.get();
                 boolean gone = StringUtils.hasText(target.getFilePath()) && !getStorageService().exists(target.getFilePath());
                 if (gone) {
-                    log.warn("拒绝保存到已不存在的路径（外部改名/移动/删除）: fileId={}, path={}", fileId, target.getFilePath());
+                    log.warn("拒绝保存到已不存在的路径（外部改名/移动/删除）: fileId={}", fileId);
                     return ResponseEntity.status(409).body(Map.of("code", -1, "reason", "FILE_MOVED",
                             "message", com.checkba.service.LangText.of("文件已被移动、改名或删除，本次改动尚未保存",
                                     "The file was moved, renamed or deleted; your changes have not been saved")));
@@ -561,7 +562,7 @@ public class FileController {
 
             String contentType = request.getContentType();
             log.info("文件上传请求: fileId={}, offset={}, contentType={}, multipartFile={}", 
-                fileId, offset, contentType, multipartFile != null ? multipartFile.getOriginalFilename() : "null");
+                fileId, offset, contentType, multipartFile != null ? LogSafe.chars(multipartFile.getOriginalFilename()) : "null");
             
             // ... (multipart checks) ...
             if (contentType != null && contentType.toLowerCase().startsWith("multipart/form-data")) {
@@ -622,11 +623,11 @@ public class FileController {
                             try {
                                 autoTaggingService.autoTagFile(published.file().getProjectId(), published.file().getId(),
                                         published.path(), published.file().getUserId());
-                            } catch (Exception e) { log.error("AutoTag failed", e); }
-                        } catch (Exception e) { log.error("Async RAG indexing failed for file: " + published.path(), e); }
+                            } catch (Exception e) { log.error("AutoTag failed", LogSafe.trace(e)); }
+                        } catch (Exception e) { log.error("Async RAG indexing failed for fileId=" + published.file().getId(), LogSafe.trace(e)); }
                     }, asyncExecutor());
                 } catch (RuntimeException e) {
-                    log.warn("文件内容已保存，未能提交索引/标签任务: fileId={}", published.file().getId(), e);
+                    log.warn("文件内容已保存，未能提交索引/标签任务: fileId={}", published.file().getId(), LogSafe.trace(e));
                 }
             }
             if (published.complete()) {

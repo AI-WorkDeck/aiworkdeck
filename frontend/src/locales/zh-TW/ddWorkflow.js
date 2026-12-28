@@ -55,7 +55,7 @@ export default {
   "importMaterials": "匯入底稿到檔案總管",
   "draftReport": "起草盡調報告",
   "draftHint": "草稿僅律師可見。發布後要求將固定；需要修改時可複製新清單。",
-  "aiReviewEnabled": "啟用材料 AI 核驗（使用發布律師的 AI 額度，客戶同意後處理）",
+  "aiReviewEnabled": "啟用材料 AI 核驗（費用由發布律師的帳戶支付，客戶同意後處理）",
   "searchItems": "搜尋清單項或要求",
   "untitledItem": "未命名清單項",
   "noMatchingItems": "沒有符合篩選條件的清單項。",

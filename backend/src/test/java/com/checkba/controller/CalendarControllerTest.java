@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -104,7 +105,7 @@ class CalendarControllerTest {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
             assertThrows(IllegalArgumentException.class, () -> controller.summary(null));
-            verify(taskService, never()).summarize(any());
+            verify(taskService, never()).summarize(any(), any());
         }
     }
 
@@ -125,7 +126,7 @@ class CalendarControllerTest {
             summary.put("nextDue", next);
             @SuppressWarnings("unchecked")
             ArgumentCaptor<List<Long>> idsCaptor = ArgumentCaptor.forClass(List.class);
-            when(taskService.summarize(idsCaptor.capture())).thenReturn(summary);
+            when(taskService.summarize(any(), idsCaptor.capture())).thenReturn(summary);
 
             Map<String, Object> resp = controller.summary("sess").getBody();
             assertEquals(0, resp.get("code"));
@@ -151,7 +152,7 @@ class CalendarControllerTest {
             summary.put("today", 0);
             summary.put("week", 0);
             summary.put("nextDue", null);
-            when(taskService.summarize(List.of())).thenReturn(summary);
+            when(taskService.summarize(any(), eq(List.of()))).thenReturn(summary);
 
             @SuppressWarnings("unchecked")
             Map<String, Object> data = (Map<String, Object>) controller.summary("sess").getBody().get("data");

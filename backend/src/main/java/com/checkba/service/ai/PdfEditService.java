@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import org.apache.fontbox.ttf.TrueTypeCollection;
@@ -351,7 +352,7 @@ public class PdfEditService {
                 throw new PdfEditException("所有目标文本均未找到: " + missing + notFoundHint(pageIndex));
             }
             if (!missing.isEmpty()) {
-                log.warn("Redact: some texts not found: {}", missing);
+                log.warn("Redact: some texts not found: {}", LogSafe.chars(missing));
             }
 
             // 1. 画黑框（带边距，确保盖满字形上下缘）

@@ -365,10 +365,19 @@ class LocalIdentityServiceTest {
 
     @Test
     void serverModeDoesNotRegister() {
-        service(false);
-        // 非 local-mode 行为一字不变：无效 session 仍然是未登录
-        assertNull(AuthController.getUserIdFromSession("session_garbage"));
-        assertNull(AuthController.getUserIdFromSession(null));
+        // 同一 JVM 里别的测试留下的静态会话服务可能属于已关闭的上下文，先换成本测试自己的，结束后还原
+        Object left = org.springframework.test.util.ReflectionTestUtils.getField(AuthController.class, "staticUserSessionService");
+        UserSessionService noSessions = mock(UserSessionService.class);
+        when(noSessions.resolveUserId(any())).thenReturn(null);
+        AuthController.registerUserSessionService(noSessions);
+        try {
+            service(false);
+            // 非 local-mode 行为一字不变：无效 session 仍然是未登录
+            assertNull(AuthController.getUserIdFromSession("session_garbage"));
+            assertNull(AuthController.getUserIdFromSession(null));
+        } finally {
+            AuthController.registerUserSessionService((UserSessionService) left);
+        }
     }
 
     // ==================== displayNameOf：读取/输出时本地化哨兵值 ====================

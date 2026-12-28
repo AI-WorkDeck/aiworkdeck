@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -170,7 +171,7 @@ class TagToolsTest {
 
         String out = tools.tag_file(100L, "张三", "PARTY", PROJECT_ID, USER_ID);
 
-        assertTrue(out.startsWith("错误"), out);
+        assertEquals(ToolFileGuard.notInProject(100L), out);
     }
 
     @Test

@@ -106,6 +106,8 @@ public class DependencyProbe {
         }
         // The verifier does not install models or use account/OAuth credentials.
         var props = new PackProperties(); props.setDir(root.resolve("packs").toString()); props.setAutoUpgrade(false);
+        // CI only: the default first source is billed by traffic; the international mirror serves the same signed files.
+        props.setBaseUrls(List.of("https://www.workdeck.ai/plugin-packs"));
         var packs = new NativePackService(props, Files.readString(root.resolve("public.pem")), args[2]);
         try {
             String version = packs.install("litigation-visual");

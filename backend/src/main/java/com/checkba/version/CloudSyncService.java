@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONArray;
@@ -54,6 +55,8 @@ public class CloudSyncService {
     private final CloudConnectionRepository connectionRepository;
     private final ProjectRemoteRepository remoteRepository;
     private final ProjectRepository projectRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.addin.GitRepoLinkStore gitRepoLinks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.version.cloud.ProjectObjectSyncService objectSync;
@@ -651,7 +654,8 @@ public class CloudSyncService {
         try {
             // Preserve the project row if object cleanup fails, so the remaining bytes stay attributable.
             repoService.objects().deleteProject(localProjectId);
-            projectRepository.delete(project);
+            if (gitRepoLinks != null) gitRepoLinks.deleteWithProject(localProjectId);
+            else projectRepository.delete(project);
         } catch (Exception e) {
             log.warn("接入失败清理本地项目行失败: project={}", localProjectId, e);
         }
@@ -820,7 +824,7 @@ public class CloudSyncService {
             } catch (VersionException e) {
                 if (!background || isAccessRefused(e) || e.isUserFacing() || attempt >= backgroundRetryDelaysMs.length) throw e;
                 long delay = backgroundRetryDelaysMs[attempt++];
-                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, e.toString());
+                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, LogSafe.why(e));
                 try {
                     Thread.sleep(delay);
                 } catch (InterruptedException ie) {

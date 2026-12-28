@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: '위변조 방지 사건 아카이브',
   archiveTabExport: '내보내기',
   archiveTabVerify: '검증',
-  archiveExportSummary: '현재 파일, 버전 기록(삭제 항목 포함) 및 비식별화된 활동 기록을 검증 가능한 ZIP으로 묶습니다.',
+  archiveExportSummary: '현재 파일, 버전 기록(삭제 항목 포함) 및 비식별화된 활동 기록을 검증 가능한 ZIP으로 묶습니다. 활동 기록의 이벤트 목록에는 열어 본 파일과 웹페이지의 시간 기록이 포함되지 않으며, 시스템 보존 기간 내의 이벤트만 포함됩니다.',
   archiveSigningLabel: '사건 Ed25519 서명',
   archiveCheckingKey: '서명 키 확인 중…',
   archiveKeyReady: '서명 키 준비됨({keyId})',

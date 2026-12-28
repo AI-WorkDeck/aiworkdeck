@@ -7,6 +7,8 @@ export default {
   back: 'Back',
   close: 'Close',
   kindBug: 'Bug',
+  priorityReview: 'Priority review',
+  reviewOverdue: 'Over 30 days',
   kindIdea: 'Idea',
   placeholderBug: "What went wrong? What were you doing? (You can paste a screenshot directly.)",
   placeholderIdea: 'What would you like it to be? (You can paste a screenshot directly.)',

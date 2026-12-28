@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Importar papeles de trabajo",
   "draftReport": "Redactar informe de due diligence",
   "draftHint": "Los borradores solo son visibles para los abogados. Los requisitos publicados quedan bloqueados; copie la lista de comprobación para revisarlos.",
-  "aiReviewEnabled": "Activar comprobaciones con IA (utiliza los créditos de IA del abogado que publica, con el consentimiento del cliente)",
+  "aiReviewEnabled": "Activar comprobaciones con IA (con cargo a la cuenta del abogado que publica, con el consentimiento del cliente)",
   "searchItems": "Buscar elementos o requisitos",
   "untitledItem": "Elemento sin título",
   "noMatchingItems": "Ningún elemento coincide con estos filtros.",

@@ -68,8 +68,15 @@ class DdControllerClientWhitelistTest {
     void clientWhitelistStillWorks() throws Exception {
         when(ddService.getRequests(PROJECT)).thenReturn(List.of());
         when(ddService.getItems(REQUEST)).thenReturn(List.of());
+        com.checkba.model.entity.DdRequest request = new com.checkba.model.entity.DdRequest();
+        request.setProjectId(PROJECT);
+        when(ddService.getRequest(REQUEST)).thenReturn(request);
         assertDoesNotThrow(() -> controller.getRequests(PROJECT, "c"));
         assertDoesNotThrow(() -> controller.getRequestDetails(REQUEST, "c"));
+        // the checklist says whether this server offers reference images (dev-board#2820)
+        assertEquals(true, controller.getRequestDetails(REQUEST, "c").get("referenceImagesAvailable"));
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "models", mock(com.checkba.service.ai.ChatModelFactory.class));
+        assertEquals(false, controller.getRequestDetails(REQUEST, "c").get("referenceImagesAvailable"));
         MockMultipartFile file = new MockMultipartFile("file", "a.pdf", "application/pdf", new byte[]{1});
         assertDoesNotThrow(() -> controller.uploadFile(ITEM, file, "c"));
         verify(workflow).uploadLegacy(ITEM, file, CLIENT);

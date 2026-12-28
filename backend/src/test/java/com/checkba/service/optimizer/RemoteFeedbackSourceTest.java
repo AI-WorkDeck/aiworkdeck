@@ -69,6 +69,17 @@ class RemoteFeedbackSourceTest {
     }
 
     @Test
+    void theInboxTellsWhetherARowIsASystemReview() {
+        pendingJson = """
+                {"code":0,"data":{"items":[
+                  {"id":1,"platform":"system-content-review","systemReview":true},
+                  {"id":2,"platform":"system-content-review","systemReview":false},
+                  {"id":3,"platform":"system-content-review"}]}}""";
+        assertEquals(List.of(true, false, false), new RemoteFeedbackSource(base, "t").pending(5, 3).stream()
+                .map(UserFeedback::isSystemReview).toList());
+    }
+
+    @Test
     void pendingIsMappedIntoDetachedFeedbackWithAttachments() {
         pendingJson = """
                 {"code":0,"data":{"items":[

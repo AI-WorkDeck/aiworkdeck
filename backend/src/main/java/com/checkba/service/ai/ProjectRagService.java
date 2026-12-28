@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.storage.ProjectStorageResolver;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.DocumentParser;
@@ -98,7 +99,7 @@ public class ProjectRagService {
         // 简化实现：清除缓存，让下次访问时重新构建
         // 由于InMemoryEmbeddingStore的限制，真正的增量更新需要更复杂的实现
         // 这里先使用全量刷新，但记录日志以便后续优化
-        log.info("增量刷新项目知识库: projectId={}, filePath={}", projectId, filePath);
+        log.info("增量刷新项目知识库: projectId={}, filePath={}", projectId, LogSafe.chars(filePath));
         retrieverCache.remove(projectId);
     }
 
@@ -118,7 +119,7 @@ public class ProjectRagService {
             return createEmptyRetriever(embeddingStore);
         }
         if (Files.exists(projectDir)) {
-            log.info("Scanning project directory: {}", projectDir);
+            log.info("Scanning project directory: projectId={}", projectId);
             allDocuments.addAll(scanDirectory(projectDir, parser, null));
         }
 
@@ -142,7 +143,7 @@ public class ProjectRagService {
                         embeddingStore.add(embedding, segment);
                         segmentCount++;
                     } catch (Exception e) {
-                        log.warn("Failed to embed segment for project {}: {}", projectId, e.getMessage());
+                        log.warn("Failed to embed segment for project {}: {}", projectId, LogSafe.why(e));
                     }
                 }
             }
@@ -173,6 +174,8 @@ public class ProjectRagService {
                     for (Path segment : rel) {
                         if (segment.toString().startsWith(".")) return false;
                     }
+                    // Office 锁文件与保存中的临时文件
+                    if (path.getFileName().toString().startsWith("~$")) return false;
                     // dev-board#2084: 项目根下的 AI 助手文件夹（计划/任务清单）不进检索上下文。
                     if (rel.getNameCount() > 1
                             && com.checkba.service.AiAssistantFiles.FOLDER_NAME.equals(rel.getName(0).toString())) {
@@ -187,17 +190,17 @@ public class ProjectRagService {
                 })
                 .map(path -> {
                     try {
-                        log.debug("Loading document: {}", path);
+                        log.debug("Loading document: {}", LogSafe.chars(path));
                         return FileSystemDocumentLoader.loadDocument(path, parser);
                     } catch (Exception e) {
-                        log.warn("Failed to load document: {}", path, e);
+                        log.warn("Failed to load document: {}", LogSafe.chars(path), LogSafe.trace(e));
                         return null;
                     }
                 })
                 .filter(doc -> doc != null)
                 .collect(Collectors.toList());
         } catch (IOException e) {
-            log.error("Error scanning directory: " + dir, e);
+            log.error("Error scanning directory: {}", LogSafe.chars(dir), LogSafe.trace(e));
             return new ArrayList<>();
         }
     }

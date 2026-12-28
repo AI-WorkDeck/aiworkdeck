@@ -89,6 +89,13 @@ export default {
     create: "नया मामला",
   },
   template: "टेम्पलेट",
+  templates: {
+    blank: "खाली",
+    litigation: "मुकदमा सहायक",
+    nonlitigation: "लेन-देन सहायक",
+    contract: "अनुबंध समीक्षा",
+  },
+  defaultName: "मेरा सहायक",
   createScope: "यह सभी मामले संभालता है। आप इसे बाद में बदल सकते हैं।",
   createAction: "बनाएँ",
 }

@@ -8,6 +8,7 @@ import com.checkba.model.entity.User;
 import com.checkba.model.entity.WebFavorite;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserRepository;
+import com.checkba.service.ProjectMemberService;
 import com.checkba.service.WebFavoriteService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -35,6 +36,11 @@ public class WebFavoriteController {
     private final WebFavoriteService webFavoriteService;
     private final UserRepository userRepository;
     private final ProjectRepository projectRepository;
+    private final ProjectMemberService projectMemberService;
+
+    /** 桌面端只有本机用户一个人，不看项目成员（与工作记录同口径）。 */
+    @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
+    private boolean localMode;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 我的收藏返回条数上限：个人中心那一栏没有搜索框，比项目内收藏的 80 放宽一些 */
@@ -53,9 +59,10 @@ public class WebFavoriteController {
         int lim = (limit == null ? MY_FAVORITES_DEFAULT_LIMIT : Math.max(1, Math.min(MY_FAVORITES_MAX_LIMIT, limit)));
         List<WebFavorite> list = webFavoriteService.listMyFavorites(userId).stream().limit(lim).toList();
         // dev-board#872：设置页「全部收藏」按项目分组，项目名在这里一次 IN 查出来补上，
-        // 前端不必为每条收藏再拉一次项目。项目已不存在时 projectName 留 null。
+        // 前端不必为每条收藏再拉一次项目。项目已不存在、或本人现在读不到时 projectName 留 null。
         List<Long> projectIds = list.stream().map(WebFavorite::getProjectId)
-                .filter(Objects::nonNull).distinct().toList();
+                .filter(Objects::nonNull).distinct()
+                .filter(id -> localMode || projectMemberService.hasReadPermission(id, userId)).toList();
         Map<Long, String> projectNames = new HashMap<>();
         if (!projectIds.isEmpty()) {
             for (Project p : projectRepository.findAllById(projectIds)) {
@@ -96,6 +103,10 @@ public class WebFavoriteController {
         User user = userRepository.findById(userId).orElse(null);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error(com.checkba.service.LangText.of("请先登录", "Please sign in first")));
+        }
+
+        if (!localMode && !projectMemberService.hasReadPermission(projectId, userId)) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问该项目", "No access to this project"));
         }
 
         WebFavorite fav = webFavoriteService.createFavorite(

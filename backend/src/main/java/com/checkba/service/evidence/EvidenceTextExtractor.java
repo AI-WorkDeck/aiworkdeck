@@ -93,7 +93,7 @@ public class EvidenceTextExtractor {
             if (!StringUtils.hasText(text)) return null;
             return text.length() > MAX_CHARS ? text.substring(0, MAX_CHARS) : text;
         } catch (Exception e) {
-            log.warn("勾稽核查取底稿文本失败 fileId={} name={}: {}", file.getId(), file.getName(), e.getMessage());
+            log.warn("勾稽核查取底稿文本失败 fileId={}: {}", file.getId(), e.getMessage());
             return null;
         }
     }

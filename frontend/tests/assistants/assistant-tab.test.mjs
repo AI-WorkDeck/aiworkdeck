@@ -14,6 +14,7 @@ import { isPaneAllowedWithoutProject } from '../../src/pages/project-overview/no
 import { AVATAR_TONES, parseAvatar, formatAvatar } from '../../src/utils/assistantAvatar.js'
 import { COMMANDS, isEnabled } from '../../src/config/commands/index.js'
 import { createRestartRecovery } from '../../src/pages/project-overview/restartRecovery.js'
+import { isSwitchAccountChoice } from '../../src/utils/officialImageConfirm.js'
 import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
 import { beginChatSubmission, failChatSubmission, shouldClearChatDraft } from '../../src/composables/chatSubmissionState.mjs'
 
@@ -54,6 +55,41 @@ test('每个助理一个标签：打开第二次只聚焦，不同助理各开�
   assert.ok(NON_FILE_TAB_TYPES.includes('assistant'))
   assert.equal(fileKindClass('md', 'assistant'), '')
   assert.equal(isContextEligibleTab(wb.leftFiles[0]), false)
+})
+
+test('默认助理没改过名：清单与标签跟着界面语言，切语言就地换；改过名、别的助理的不动', async () => {
+  let name = 'マイアシスタント'
+  const wb = workbench({ list: [mine({ name: 'My assistant' }), other({ name: 'My assistant' })], $t: key => key === 'assistants.defaultName' ? name : key })
+  wb.nameAssistants()
+  await wb.openAssistantTab(1)
+  await wb.openAssistantTab(2)
+  const shown = () => [wb.assistantState.items.map(item => item.name), wb.leftFiles.map(tab => tab.name)]
+  assert.deepEqual(shown(), [['マイアシスタント', 'My assistant'], ['マイアシスタント', 'My assistant']])
+  name = 'مساعدي'
+  wb.nameAssistants()
+  assert.deepEqual(shown(), [['مساعدي', 'My assistant'], ['مساعدي', 'My assistant']])
+  wb.patchAssistant({ id: 1, avatar: 'plum:A' })
+  assert.equal(wb.assistantById(1).name, 'مساعدي', '改别的不影响名字')
+  wb.patchAssistant({ id: 1, name: '小林' })
+  name = 'Mon assistant'
+  wb.nameAssistants()
+  assert.deepEqual(shown(), [['小林', 'My assistant'], ['小林', 'My assistant']])
+  assert.match(read('pages/project-overview/project-overview.vue'), /refreshLocalizedLabels\(\) \{\n.*\n\s+this\.nameAssistants\(\)/, '切语言时走一次')
+})
+
+test('默认助理头像上的首字跟着显示的名字；自己选的字、改过名的、别的助理的不动', async () => {
+  let name = 'Mon assistant'
+  const wb = workbench({ list: [mine({ avatar: 'plum:我' }), other({ avatar: 'pine:我', name: '我的助理' })], $t: key => key === 'assistants.defaultName' ? name : key })
+  await wb.refreshAssistants()
+  const avatars = () => wb.assistantState.items.map(item => item.avatar)
+  assert.deepEqual(avatars(), ['plum:M', 'pine:我'])
+  name = 'アシスタント'
+  wb.nameAssistants()
+  assert.deepEqual(avatars(), ['plum:ア', 'pine:我'], '切换语言再跟一次，色调留着')
+  wb.patchAssistant({ id: 1, avatar: 'plum:律' })
+  assert.deepEqual(avatars(), ['plum:律', 'pine:我'])
+  wb.patchAssistant({ id: 1, name: '小林', avatar: 'plum:我' })
+  assert.deepEqual(avatars(), ['plum:我', 'pine:我'])
 })
 
 test('已在右栏的助理就地聚焦；深链给了不存在的 id 或没给，打开默认助理', async () => {
@@ -468,7 +504,7 @@ function chatSender(props) {
   const sent = []
   const scope = {
     props, sendAgentMessage: async options => { sent.push(options); return { status: 'accepted', messageId: 'm' } },
-    decisionAssistState: {}, syncDecisionAssistPreference: () => false, t: key => key, uni: { showToast() {}, $emit() {} }, emit() {},
+    decisionAssistState: {}, syncDecisionAssistPreference: () => false, beginPptTurn: id => id, isSwitchAccountChoice, t: key => key, uni: { showToast() {}, $emit() {} }, emit() {},
     isStreaming: { value: false }, currentModelId: { value: 'auto' }, currentModeId: { value: 'AGENT' }, currentConversationId: { value: 'c' },
     currentSkillIds: () => [], scrollToBottom() {}, bubbles: { value: [] }, activeDocChip: { value: null }, isContextEligibleTab, isEnglish: () => false,
     formatAskUserAnswer: option => ({ prompt: 'answer', displayText: option.selected[0] }), console: { log() {}, warn() {} },
@@ -818,4 +854,8 @@ test('头像：色调加一个字，缺省取名字首字，认不出的色调�
   assert.deepEqual(parseAvatar('neon:', 'legal'), { tone: 'pine', glyph: 'L' })
   assert.equal(formatAvatar({ tone: 'plum', glyph: '合同' }), 'plum:合')
   assert.equal(AVATAR_TONES.length, 5)
+})
+
+test('助理对话里自动命中的技能不留标签：没有技能入口，标签摘不掉也没处看说明', () => {
+  assert.match(read('components/ChatInterface.vue'), /const skillChips = computed\(\(\) =>\n\s+skillDisabledByMode\.value \|\| props\.assistantMode \? \[\] :/)
 })

@@ -24,7 +24,7 @@ import java.util.concurrent.TimeoutException;
  * 收齐再返回。只给带隐私路由（零留存 / 优先供应商）的模型用：langchain4j 0.36 的 {@code OpenAiChatModel}
  * 没法往请求体加 {@code provider} 字段。计费标记照旧：流式通道按 {@code PlatformTurnScope} 记生成 id。
  */
-final class StreamBackedChatModel implements ChatLanguageModel {
+public final class StreamBackedChatModel implements ChatLanguageModel {
 
     /** 传输层 callTimeout 已是墙钟上限；这里多等一点，让传输层先报出真实错误。 */
     private static final long GRACE_MILLIS = 2_000;
@@ -32,19 +32,19 @@ final class StreamBackedChatModel implements ChatLanguageModel {
     private static final long RETRY_DELAY_MILLIS = 500;
     private static final Logger log = LoggerFactory.getLogger(StreamBackedChatModel.class);
 
-    private final OpenRouterStreamingChatModel delegate;
+    private final CancellableStreamingChatModel delegate;
     private final Duration timeout;
     private final Integer maxOutputTokens;
     private final int maxAttempts;
 
     /** 只发一次：限时调用与平台通道（0.94.3 起就是 maxRetries(0)，调用方自己管重试或不许重放）。 */
-    StreamBackedChatModel(OpenRouterStreamingChatModel delegate, Duration timeout, Integer maxOutputTokens) {
+    public StreamBackedChatModel(CancellableStreamingChatModel delegate, Duration timeout, Integer maxOutputTokens) {
         this(delegate, timeout, maxOutputTokens, 1);
     }
 
     /** @param maxAttempts 连同首次在内最多发几次（dev-board#2319）；重发的是同一个请求体，零留存限制原样带着 */
-    StreamBackedChatModel(OpenRouterStreamingChatModel delegate, Duration timeout, Integer maxOutputTokens,
-                          int maxAttempts) {
+    public StreamBackedChatModel(CancellableStreamingChatModel delegate, Duration timeout, Integer maxOutputTokens,
+                                 int maxAttempts) {
         this.maxAttempts = Math.max(1, maxAttempts);
         this.delegate = delegate.oneShot();
         this.timeout = timeout == null ? Duration.ofSeconds(60) : timeout;
@@ -52,6 +52,10 @@ final class StreamBackedChatModel implements ChatLanguageModel {
     }
 
     OpenRouterStreamingChatModel delegate() {
+        return delegate instanceof OpenRouterStreamingChatModel or ? or : null;
+    }
+
+    public CancellableStreamingChatModel streamingDelegate() {
         return delegate;
     }
 

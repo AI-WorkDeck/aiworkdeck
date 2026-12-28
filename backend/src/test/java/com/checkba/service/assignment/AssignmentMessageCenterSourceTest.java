@@ -109,7 +109,7 @@ class AssignmentMessageCenterSourceTest {
         var untitled = s.items().stream().filter(e -> e.id().equals("13")).findFirst().orElseThrow();
         assertEquals("新文件摘要", untitled.title(), "falls back to the assignment title");
         var fail = s.items().stream().filter(e -> e.id().equals("12")).findFirst().orElseThrow();
-        assertTrue(fail.body().startsWith("AI 额度已用完"), fail.body());
+        assertTrue(fail.body().startsWith("账户余额已用完"), fail.body());
     }
 
     @Test
@@ -162,7 +162,7 @@ class AssignmentMessageCenterSourceTest {
     @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
             "UNREADABLE|质证意见（虚构）.docx|没能读取：质证意见（虚构）.docx|Could not read: 质证意见（虚构）.docx",
             "INTERRUPTED||运行被中断|Run interrupted",
-            "NO_BALANCE||AI 额度已用完|AI credit has run out",
+            "NO_BALANCE||账户余额已用完|Account balance has run out",
             "CAP||本月上限已到|Monthly limit reached",
             "CAP_UNCONFIRMED|2|按估算已到本月上限|Monthly limit reached on estimates",
             "MODEL_GONE||所用模型已不可用|The model is no longer available",

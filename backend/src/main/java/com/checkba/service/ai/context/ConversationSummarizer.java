@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.context;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ConversationSummary;
 import com.checkba.service.ai.ChatModelFactory;
 import dev.langchain4j.data.message.AiMessage;
@@ -101,7 +102,7 @@ public class ConversationSummarizer {
         try {
             ChatLanguageModel model = chatModelFactory.getAuxChatModel();
             var response = model.generate(UserMessage.from(prompt));
-            recordUsage(response, projectId, conversationId);
+            recordUsage(response, chatModelFactory.modelIdOf(model), projectId, conversationId);
             String summaryText = response.content().text();
 
             // 清理输出
@@ -110,7 +111,7 @@ public class ConversationSummarizer {
             // 解析摘要结构
             return parseSummary(summaryText, messages);
         } catch (Exception e) {
-            log.error("Failed to generate summary: {}", e.getMessage(), e);
+            log.error("Failed to generate summary: {}", LogSafe.why(e), LogSafe.trace(e));
             // 降级到快速摘要
             return fallbackSummary(messages);
         }
@@ -144,7 +145,7 @@ public class ConversationSummarizer {
             ChatLanguageModel model = chatModelFactory.getAuxChatModel();
             var response = model.generate(UserMessage.from(String.format(QUICK_SUMMARY_PROMPT, content)));
             // 即时压缩的调用方（ContextCompressor）不带 project/conversation，只能按当前身份记账
-            recordUsage(response, null, null);
+            recordUsage(response, chatModelFactory.modelIdOf(model), null, null);
             String summary = cleanSummaryOutput(response.content().text());
             
             // 确保法律关键信息被保留
@@ -161,7 +162,7 @@ public class ConversationSummarizer {
             
             return result.toString();
         } catch (Exception e) {
-            log.warn("Quick summary failed, using fallback: {}", e.getMessage());
+            log.warn("Quick summary failed, using fallback: {}", LogSafe.why(e));
             return generateFallbackQuickSummary(messages, legalRefs, amounts, dates);
         }
     }
@@ -174,16 +175,16 @@ public class ConversationSummarizer {
      * 记账失败绝不影响摘要结果。
      */
     private void recordUsage(dev.langchain4j.model.output.Response<AiMessage> response,
-                            Long projectId, String conversationId) {
+                            String modelId, Long projectId, String conversationId) {
         if (response == null || response.tokenUsage() == null) {
             return;
         }
         try {
             tokenUsageService.recordUsage(projectId,
                     com.checkba.service.ai.PlatformAiUserScope.current(),
-                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
+                    modelId, response.tokenUsage(), conversationId);
         } catch (Exception e) {
-            log.warn("摘要 token 记账失败（不影响摘要结果）: {}", e.getMessage());
+            log.warn("摘要 token 记账失败（不影响摘要结果）: {}", LogSafe.why(e));
         }
     }
 

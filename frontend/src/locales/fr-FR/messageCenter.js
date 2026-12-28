@@ -3,7 +3,7 @@
 
 export default {
   "historicalDiscussion": "Discussions précédentes",
-  "cloudClient": "Vous pouvez consulter les réponses partagées de l’assistant. Les membres internes du projet demandent des réponses à l’aide des crédits IA de la plateforme.",
+  "cloudClient": "Vous pouvez consulter les réponses partagées de l’assistant. Les membres internes du projet demandent des réponses à l’aide de l’IA de la plateforme (facturée à l’usage).",
   "assistantShared": "Groupe de l’assistant cloud · Visible par les membres du groupe",
   "assistantPrivate": "Discussion privée avec l’assistant cloud · Visible uniquement par vous",
   "chatType": "Type de conversation",
@@ -68,9 +68,9 @@ export default {
   "replyFailed": "L’assistant n’a pas terminé cette réponse.",
   "retryReply": "Relancer la réponse de l’assistant",
   "message": "Ce message",
-  "cloudGroup": "Utilise les crédits IA de la plateforme et les documents partagés dans cette discussion pour répondre dans le cloud.",
-  "cloudPrivate": "Utilise les crédits IA de la plateforme et les documents du projet que vous pouvez lire pour répondre dans le cloud.",
-  "cloudScope": "Utilise les crédits IA de la plateforme et les informations partagées à ce niveau pour répondre dans le cloud.",
+  "cloudGroup": "Utilise l’IA de la plateforme (facturée à l’usage) et les documents partagés dans cette discussion pour répondre dans le cloud.",
+  "cloudPrivate": "Utilise l’IA de la plateforme (facturée à l’usage) et les documents du projet que vous pouvez lire pour répondre dans le cloud.",
+  "cloudScope": "Utilise l’IA de la plateforme (facturée à l’usage) et les informations partagées à ce niveau pour répondre dans le cloud.",
   "contextDetails": "Contexte et modèle",
   "contextPrivate": "Les détails du projet, le catalogue de fichiers et des extraits de documents lisibles accompagnent votre question. Le modèle sélectionné localement n’est pas utilisé.",
   "contextShared": "Les messages de la discussion et les pièces jointes partagées peuvent être utilisés. Le modèle sélectionné localement n’est pas utilisé.",

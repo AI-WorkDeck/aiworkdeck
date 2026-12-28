@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.optimizer.ProcessRunner;
 
@@ -41,12 +42,12 @@ final class ICloudFileMaterializer {
         }
         if (scan.stdout().isBlank()) return;
 
-        log.info("检测到 iCloud 占位文件，请求下载并暂缓版本暂存: root={}", root);
+        log.info("检测到 iCloud 占位文件，请求下载并暂缓版本暂存");
         ProcessRunner.Result download = runner.run(List.of(
                 "/usr/bin/find", root.toString(), "-flags", "+dataless", "-exec",
                 "/usr/bin/brctl", "download", "{}", "+"), COMMAND_TIMEOUT_SECONDS);
         if (download.exitCode() != 0) {
-            log.warn("iCloud 占位文件下载请求未完成: root={}, detail={}", root, download.tail(200));
+            log.warn("iCloud 占位文件下载请求未完成: exit={}, detail={}", download.exitCode(), LogSafe.chars(download.tail(200)));
         }
         throw VersionException.userFacing(LangText.of(
                 "部分文件尚未下载到本机，已请求 iCloud 下载；请下载完成后再试",

@@ -66,7 +66,7 @@ public class CalendarController {
         for (Project p : projectService.getUserProjects(userId)) {
             projectNames.put(p.getId(), p.getName());
         }
-        Map<String, Object> summary = taskService.summarize(List.copyOf(projectNames.keySet()));
+        Map<String, Object> summary = taskService.summarize(userId, List.copyOf(projectNames.keySet()));
         Object next = summary.get("nextDue");
         if (next instanceof Map<?, ?>) {
             @SuppressWarnings("unchecked")

@@ -273,10 +273,12 @@ class FileContextLoaderTest {
         ProjectFile folder = file(200L, "证据", true);
         folder.setProjectId(42L);
         when(projectFileService.getFile(200L)).thenReturn(folder);
-        when(projectFileService.getFilesByParent(42L, 200L)).thenReturn(List.of(file(80L, "机密.txt", false)));
+        ProjectFile child = file(80L, "机密.txt", false);
+        child.setProjectId(42L);
+        when(projectFileService.getFilesByParent(42L, 200L)).thenReturn(List.of(child));
         var members = mock(com.checkba.service.ProjectMemberService.class);
         when(members.hasReadPermission(42L, 1L)).thenReturn(true);
-        loader.setProjectMemberService(members);
+        loader.setFileAccess(com.checkba.service.TestFileAccess.of(members));
         ProjectContextHolder.setUserId(1L);
         try {
             assertTrue(loader.buildFolderContext("200", "1", 0).contains("机密.txt"), "普通对话：本人有读权限就列");

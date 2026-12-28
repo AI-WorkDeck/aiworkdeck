@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.dto.SearchRequest;
 import com.checkba.model.dto.SearchResult;
 import com.checkba.model.dto.SearchResult.FileSearchResult;
@@ -114,7 +115,7 @@ public class ContentSearchService {
         boolean isTagOnlySearch = !hasQuery && hasTagFilter;
         
         log.info("[Search] projectId={}, query='{}', hasQuery={}, isTagOnlySearch={}, tagIds={}", 
-            projectId, query, hasQuery, isTagOnlySearch, tagIds);
+            projectId, LogSafe.chars(query), hasQuery, isTagOnlySearch, tagIds);
 
         if (!hasQuery && !isTagOnlySearch) {
             return SearchResult.builder()
@@ -172,7 +173,7 @@ public class ContentSearchService {
             .collect(Collectors.toList());
         
         log.info("Searching {} files in project {} for query: {} (tagOnly={})", 
-            files.size(), projectId, query, isTagOnlySearch);
+            files.size(), projectId, LogSafe.chars(query), isTagOnlySearch);
 
         // Pre-fetch all tags for the result files to avoid N+1 queries
         Map<Long, List<Tag>> fileTagsMap = new HashMap<>();
@@ -225,7 +226,7 @@ public class ContentSearchService {
                     futures.forEach(f -> f.cancel(true));
                     break;
                 } catch (ExecutionException e) {
-                    log.warn("Failed to search file {}: {}", files.get(i).getName(), e.getMessage());
+                    log.warn("Failed to search file {}: {}", files.get(i).getId(), LogSafe.why(e));
                     continue;
                 }
                 if (fileResult != null) {
@@ -270,14 +271,14 @@ public class ContentSearchService {
                 String content = extractContent(file);
                 if (content != null && !content.isEmpty()) {
                     matches = findMatches(content, searchPattern, query);
-                    log.debug("[Search] File {} - {} chars, {} matches", file.getName(), content.length(), matches.size());
+                    log.debug("[Search] File {} - {} chars, {} matches", file.getId(), content.length(), matches.size());
                 } else {
-                    log.debug("[Search] File {} has no extractable content", file.getName());
+                    log.debug("[Search] File {} has no extractable content", file.getId());
                 }
             }
         } catch (Throwable e) {
             // 解析库的 Error（如 NoSuchMethodError）也只影响正文，不能丢掉已匹配的文件名。
-            log.warn("Failed to search file content {}: {}", file.getName(), e.getMessage(), e);
+            log.warn("Failed to search file content {}", file.getId(), LogSafe.trace(e));
         }
 
         // 3. 如果文件名匹配或内容匹配，或者没有查询词（纯标签过滤），都加入结果
@@ -324,8 +325,8 @@ public class ContentSearchService {
             String extracted = com.checkba.service.ai.context.FileContentExtractorService.isPlainTextName(file.getName())
                     ? documentTextService.extractPlainText(file)
                     : documentTextService.extractText(file);
-            log.debug("[Search] extracted {} chars from {}",
-                extracted != null ? extracted.length() : 0, filePath);
+            log.debug("[Search] extracted {} chars from fileId={}",
+                extracted != null ? extracted.length() : 0, file.getId());
             // 写缓存的判据与 ProjectFileTextExtractor 一致：PDF 文字层不可用（扫描件残渣）
             // 不写——那张表是共用的，写进去 AI 读这份文件时会拿残渣顶替 OCR。
             if (textCache != null && isUsableText(file, extracted)) {
@@ -334,7 +335,7 @@ public class ContentSearchService {
             // 缓存与 AI 共用「最终文本 + ⟦⟧ 修订标记」；检索按最终文本匹配，「15 日」不被标记隔开
             return DocxPendingRevisionText.stripMarkers(extracted);
         } catch (Exception e) {
-            log.warn("Failed to extract content from {}: {}", file.getName(), e.getMessage());
+            log.warn("Failed to extract content from {}: {}", file.getId(), LogSafe.why(e));
             return null;
         }
     }
@@ -368,7 +369,7 @@ public class ContentSearchService {
         try {
             return Pattern.compile(patternStr, flags);
         } catch (Exception e) {
-            log.warn("Invalid regex pattern: {}", query);
+            log.warn("Invalid regex pattern: {}", LogSafe.chars(query));
             // 回退到普通搜索
             return Pattern.compile(Pattern.quote(query), Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
         }

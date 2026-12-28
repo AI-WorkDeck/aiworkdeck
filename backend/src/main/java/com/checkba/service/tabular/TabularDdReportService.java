@@ -3,6 +3,7 @@
 
 package com.checkba.service.tabular;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
@@ -897,7 +898,7 @@ public class TabularDdReportService {
             String raw = callSummaryModel(model, userId, projectId, sys, finalInput);
             return sanitizeReaderCopy(raw, english);
         } catch (Exception e) {
-            log.warn("Executive narrative synthesis skipped (using deterministic summary): {}", e.getMessage());
+            log.warn("Executive narrative synthesis skipped (using deterministic summary): {}", LogSafe.why(e));
             return "";
         }
     }

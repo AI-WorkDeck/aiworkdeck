@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.repository.ProjectAiMessageRepository;
 import lombok.RequiredArgsConstructor;
@@ -275,6 +276,12 @@ public class ProjectAiMessageService {
      */
     public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
                                        String content, String reasoning, String notice) {
+        return upsertAssistantMessage(projectIdStr, userId, conversationId, existingMessageId, content, reasoning, notice, null);
+    }
+
+    /** 同上，另带金额提醒那一句（dev-board#2810，见 {@link ProjectAiMessage#getAmountNote()}）。null = 这一条没有（并清掉旧的）。 */
+    public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
+                                       String content, String reasoning, String notice, String amountNote) {
         content = assistantStorage(conversationId, content);
         notice = com.checkba.service.ai.AiFailureNotices.mark(
                 notice == null || notice.isBlank() ? null : assistantStorage(conversationId, notice));
@@ -295,6 +302,7 @@ public class ProjectAiMessageService {
                 ProjectAiMessage existing = existingOpt.get();
                 existing.setContent(content);
                 existing.setDisplayContent(notice);
+                existing.setAmountNote(amountNote);
                 if (reasoning != null) existing.setReasoning(reasoning);
                 repository.save(existing);
                 mirror(existing);
@@ -308,6 +316,7 @@ public class ProjectAiMessageService {
         msg.setRole("ASSISTANT");
         msg.setContent(content);
         msg.setDisplayContent(notice);
+        msg.setAmountNote(amountNote);
         msg.setReasoning(reasoning);
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
@@ -363,6 +372,12 @@ public class ProjectAiMessageService {
         java.util.Collections.reverse(page);
         attachAttachments(page);
         return page;
+    }
+
+    /** 这个案件里所有对话最新一条消息的 id，没有为 0。 */
+    public long latestMessageId(Long projectId) {
+        Long id = projectId == null ? null : repository.findLatestIdByProjectId(projectId);
+        return id == null ? 0 : id;
     }
 
     /** 这一页之前还有没有更早的消息。 */
@@ -608,6 +623,15 @@ public class ProjectAiMessageService {
                                                   String role, String content, String displayContent,
                                                   String sourceChannel, Long sourceMessageId,
                                                   LocalDateTime originalCreatedAt) {
+        return importExternalMessage(projectId, userId, conversationId, role, content, displayContent,
+                sourceChannel, sourceMessageId, originalCreatedAt, null);
+    }
+
+    /** 同上，另带金额提醒那一句（dev-board#2810）。 */
+    public ProjectAiMessage importExternalMessage(Long projectId, Long userId, String conversationId,
+                                                  String role, String content, String displayContent,
+                                                  String sourceChannel, Long sourceMessageId,
+                                                  LocalDateTime originalCreatedAt, String amountNote) {
         if (projectId == null || conversationId == null || sourceMessageId == null) return null;
         if (content == null || content.isBlank()) return null;
         String normalizedRole = role == null ? "" : role.trim().toUpperCase();
@@ -619,6 +643,7 @@ public class ProjectAiMessageService {
             ProjectAiMessage row = existing.get();
             row.setContent(content);
             row.setDisplayContent(displayContent == null || displayContent.isBlank() ? null : displayContent);
+            row.setAmountNote(amountNote);
             return repository.save(row);
         }
 
@@ -634,6 +659,7 @@ public class ProjectAiMessageService {
         msg.setRole(normalizedRole);
         msg.setContent(content);
         msg.setDisplayContent(displayContent == null || displayContent.isBlank() ? null : displayContent);
+        msg.setAmountNote(amountNote);
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
         msg.setSourceChannel(sourceChannel);
@@ -729,6 +755,7 @@ public class ProjectAiMessageService {
             copy.setContent(m.getContent());
             copy.setDisplayContent(m.getDisplayContent());
             copy.setReasoning(m.getReasoning());
+            copy.setAmountNote(m.getAmountNote());
             copy.setClientRequestId(m.getClientRequestId());
             copy.setConversationId(newConversationId);
             copy.setConversationScope(source.get(0).getConversationScope());
@@ -1084,7 +1111,7 @@ public class ProjectAiMessageService {
             harnessEvolutionService.recordRollbackSignal(
                     conversationId, userId, target.getProjectId(), rolledBackUser, rolledBackAssistant);
         } catch (Exception e) {
-            log.debug("Skipped recording rollback evolution signal for {}: {}", conversationId, e.getMessage());
+            log.debug("Skipped recording rollback evolution signal for {}: {}", conversationId, LogSafe.why(e));
         }
     }
 
@@ -1141,7 +1168,10 @@ public class ProjectAiMessageService {
 
         // limit 只能在 Java 层做：那条 JPQL 有 4 个标量子查询 + GROUP BY + HAVING，
         // 套 Pageable 会逼出手写 countQuery 或两段式。多取一条用来判有没有下一页。
-        List<Object[]> rows = repository.findProjectConversationSummaries(projectId, before, beforeId).stream()
+        List<Object[]> summaries = before == null
+                ? repository.findProjectConversationSummaries(projectId)
+                : repository.findProjectConversationSummariesBefore(projectId, before, beforeId);
+        List<Object[]> rows = summaries.stream()
                 .filter(row -> row[0] != null)
                 .limit(pageSize + 1L)
                 .collect(java.util.stream.Collectors.toList());

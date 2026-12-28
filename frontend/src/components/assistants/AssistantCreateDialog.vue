@@ -12,7 +12,7 @@
             <div class="acd-templates" role="radiogroup" aria-labelledby="acd-template">
               <component :is="'label'" v-for="item in templates" :key="item.key" class="acd-template">
                 <component :is="'input'" type="radio" class="acd-radio" name="acd-template" :value="item.key" :checked="item.key === templateKey" @change="chooseTemplate(item)" />
-                <span>{{ item.name }}</span>
+                <span>{{ nameOf(item) }}</span>
               </component>
             </div>
           </template>
@@ -36,6 +36,7 @@
 <script>
 import AssistantAvatarPicker from './AssistantAvatarPicker.vue'
 import { listAssistantTemplates } from '@/services/assistants.js'
+import { templateName } from '@/utils/assistantNames.js'
 import { formatAvatar, parseAvatar } from '@/utils/assistantAvatar.js'
 import { errorText } from '@/utils/errorToast.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
@@ -64,6 +65,7 @@ export default {
   methods: {
     close() { if (!this.saving) this.$emit('close') },
     onEnter(event) { if (!event.isComposing && event.keyCode !== 229) this.submit() },
+    nameOf(item) { return templateName(item, key => this.$t(key)) },
     freeName(name) {
       let free = name
       for (let n = 2; this.names.includes(free); n++) free = name + ' ' + n
@@ -72,7 +74,7 @@ export default {
     // 名字还没自己写过时，跟着模板走
     chooseTemplate(item) {
       this.templateKey = item.key
-      if (!this.nameTouched || !this.name.trim()) { this.name = item.key === 'blank' ? '' : this.freeName(item.name); this.nameTouched = false }
+      if (!this.nameTouched || !this.name.trim()) { this.name = item.key === 'blank' ? '' : this.freeName(this.nameOf(item)); this.nameTouched = false }
     },
     async submit() {
       const name = this.name.trim()

@@ -190,6 +190,6 @@ class AssignmentConfirmationTest {
         assertNotNull(problemPast);
         assertThrows(IllegalArgumentException.class,
                 () -> AssignmentConfirmation.question(pastArgs, "q-past", "$5.00", null, today));
-        assertNotNull(AgentOrchestrator.confirmationRefusal("create_assignment", pastArgs));
+        assertNotNull(AgentOrchestrator.confirmationRefusal("create_assignment", pastArgs, today));
     }
 }

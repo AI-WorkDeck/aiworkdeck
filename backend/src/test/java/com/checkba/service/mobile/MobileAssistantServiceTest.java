@@ -84,7 +84,7 @@ class MobileAssistantServiceTest {
         when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("合成摘要：甲方为原告，需于周五提交材料。来源：证据.txt；仅覆盖已读材料。")));
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
         when(model.generate(anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
-        var safety=new MobileAssistantContentSafetyService(new com.checkba.service.UserActivityLogService(activityLogs,projects),feedback);
+        var safety=new MobileAssistantContentSafetyService(new com.checkba.service.UserActivityLogService(activityLogs,projects,mock(com.checkba.service.ProjectMemberService.class)),feedback);
         calendar=new MobileCalendarService(calendarConsents,calendarSnapshots,directories,users,quota,new ObjectMapper());
         service=new MobileAssistantService(consents,summaries,turns,directories,backup,quota,extractor,models,tools,usage,users,transactions,desktopCopies,safety,calendar);
         var dir=new MobileProjectDir();dir.setUserId(user);dir.setDeviceId(device);dir.setProjectKey(key);dir.setName("合成案卷");dir.setUpdatedAt(LocalDateTime.now());directories.saveAndFlush(dir);
@@ -602,6 +602,7 @@ class MobileAssistantServiceTest {
             assertFalse(sent.contains("OTHER_ACCOUNT_SECRET"));
             if(calls.getAndIncrement()==0) {
                 assertTrue(sent.contains("现在是"+today) && sent.contains(zone.getId()),"prompt carries today's date in the calendar zone");
+                assertTrue(sent.contains(com.checkba.service.ai.DateContext.calendar(today,false)),"weekdays come from the calendar table");
                 assertTrue(specs.stream().anyMatch(spec -> "read_calendar".equals(spec.name())));
                 assertFalse(sent.contains("合成开庭准备"),"calendar data is only sent after the tool call");
                 return Response.from(AiMessage.from(List.of(ToolExecutionRequest.builder().id("cal").name("read_calendar").arguments("{}").build())));
@@ -634,6 +635,42 @@ class MobileAssistantServiceTest {
             return Response.from(AiMessage.from("今天没有安排。最近一项：最近的未完成事项。"));
         });
         assertEquals("completed",service.chat(user,chat("今天有什么安排")).get("status"));assertEquals(2,calls.get());
+    }
+    // dev-board#2844: "the coming week" is today plus six days, "next week" the next Monday to Sunday, by the calendar's zone.
+    private String promptAt(String instant) {
+        var sent=new java.util.concurrent.atomic.AtomicReference<String>();
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            sent.set(call.getArgument(0).toString());return Response.from(AiMessage.from("好的。"));
+        });
+        var input=chat("接下来一周有什么");
+        try(var time=mockStatic(ZonedDateTime.class,CALLS_REAL_METHODS)) {
+            time.when(() -> ZonedDateTime.now(any(ZoneId.class))).thenAnswer(call -> Instant.parse(instant).atZone((ZoneId)call.getArgument(0)));
+            assertEquals("completed",service.chat(user,input).get("status"));
+        }
+        return sent.get();
+    }
+    @Test void theComingWeekStartsTodayOnThePhoneToo() {
+        enable();
+        String[][] cases={
+                {"2026-12-23T04:00:00Z","2026-12-23（周三）至2026-12-29（周二）",""},
+                {"2026-12-25T04:00:00Z","2026-12-25（周五）至2026-12-31（周四）","y"},
+                {"2026-12-26T04:00:00Z","2026-12-26（周六）至2027-01-01（周五）","y"},
+                {"2026-12-27T04:00:00Z","2026-12-27（周日）至2027-01-02（周六）","y"}};
+        for(var c:cases) {
+            String sent=promptAt(c[0]);
+            assertTrue(sent.contains("（the next week / next 7 days / coming week）指今天起的七天："+c[1]+"；"),sent);
+            assertTrue(sent.contains("；下周 2026-12-28（周一）至2027-01-03（周日）。") && sent.contains("回答里写明所用的起止日期。"),sent);
+            assertEquals(!c[2].isEmpty(),sent.contains("到期的，每一项都另用一句话点出，没有就不提。"),sent);
+        }
+    }
+    @Test void theComingWeekOnThePhoneFollowsTheCalendarZone() {
+        enable();
+        String instant="2026-12-28T02:30:00Z"; // Monday in UTC and Shanghai, still Sunday in New York
+        String shanghai=promptAt(instant);
+        assertTrue(shanghai.contains("指今天起的七天：2026-12-28（周一）至2027-01-03（周日）；") && shanghai.contains("；下周 2027-01-04（周一）至2027-01-10（周日）。"),shanghai);
+        syncCalendar(user,device,"America/New_York",List.of(task("1",LocalDate.of(2026,12,27),null,"OPEN","合成期限")));
+        String newYork=promptAt(instant);
+        assertTrue(newYork.contains("指今天起的七天：2026-12-27（周日）至2027-01-02（周六）；") && newYork.contains("；下周 2026-12-28（周一）至2027-01-03（周日）。"),newYork);
     }
     @Test void calendarSyncOffSaysWhereToTurnItOnAndSendsNoCalendarData() {
         enable();ZoneId zone=ZoneId.of("America/New_York");

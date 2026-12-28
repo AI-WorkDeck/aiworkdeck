@@ -16,4 +16,10 @@ export function parseAvatar(avatar, name = '') {
   }
 }
 
+/** 头像上的字就是 from 的首字时换成 to 的首字；别的字是用户自己选的，不动。 */
+export function swapInitial(avatar, from, to) {
+  const { tone, glyph } = parseAvatar(avatar)
+  return glyph && from !== to && glyph === firstGlyph(from) ? formatAvatar({ tone, glyph: to }) : avatar
+}
+
 export const formatAvatar = ({ tone, glyph }) => `${AVATAR_TONES.includes(tone) ? tone : AVATAR_TONES[0]}:${firstGlyph(glyph)}`

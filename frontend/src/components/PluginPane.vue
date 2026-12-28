@@ -79,6 +79,7 @@ import { createPluginPlatformServices } from '@/utils/pluginPlatformServices.js'
 import { createPluginDocsBridge } from '@/utils/pluginDocsBridge.js'
 import * as pluginDocsApi from '@/services/pluginDocsApi.js'
 import { PLUGIN_DOC_ACTIONS } from '@/config/pluginDocActions.js'
+import { announceAiChangesWithdrawn, withdrawsChanges } from '@/utils/aiChangesWithdrawn.js'
 import { APP_LANGUAGE_EVENT, getAppLanguage } from '@/utils/appLanguage.js'
 import { getResolvedTheme, collectThemeTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { resolveAnchor, toPluginLink, toTargetInputs } from '@/utils/pluginEvidence.js'
@@ -342,7 +343,7 @@ export default {
     // 事件源（v2.7）：FileTree.loadFiles 成功后与编辑器选区变化时各发一个应用级事件，
     // 这里按插件的订阅集合转发进 iframe（未订阅不推，见 forwardEvent）
     if (this.hasPermission('speech') && host.model?.onProgress) this._unsubscribeSpeech = host.model.onProgress(event => { if (['kokoro-models', 'asr-models'].includes(event?.id)) this.forwardEvent('speech.progress', event) })
-    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:entitlements-changed', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
+    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
       const callback = () => this.forwardEvent(event, {})
       uni.$on(source, callback)
       return () => uni.$off(source, callback)
@@ -656,7 +657,10 @@ export default {
         if (row && typeof row.name === 'string' && row.name.trim()) plugin = row.name.trim()
       } catch (_) { /* 名称取不到就显示 id */ }
       const calls = Number.isFinite(estimate.calls) ? estimate.calls : 0
-      const content = amount
+      const content = cost.channel === 'own'
+        // 走用户自己的 AI 账户：费用由那一家收，不报金额（dev-board#2863）
+        ? this.$t('pluginPlatform.extractSpendBodyOwn', { plugin, calls })
+        : amount
         ? this.$t('pluginPlatform.extractSpendBody', { plugin, calls, amount })
         : this.$t('pluginPlatform.extractSpendBodyNoAmount', { plugin, calls })
       return new Promise(resolve => uni.showModal({
@@ -1144,7 +1148,11 @@ export default {
           if (!ed) return this.noActiveDocument(L('没有打开的文档，doc.exec 只作用于当前聚焦的编辑器', 'No active document. doc.exec only operates on the currently focused editor.'))
           // __agent: 修订署名 "AI WorkDeck"、Writer 修订模式行为与 AI 管线一致——
           // 插件写入可被用户逐条接受/拒绝（executor 之后还有 EDITOR_ACTIONS 第二道既有闸）
-          const r = await ed.executor(action, Object.assign({}, params.params || {}, { __agent: true }))
+          const docParams = params.params || {}
+          const projectId = this.fileProjectId() || undefined
+          const r = await ed.executor(action, Object.assign({}, docParams, { __agent: true }))
+          // The editor keeps __agent commands silent (the AI correcting itself); a plugin's undo or reject is not that (dev-board#2793)
+          if (withdrawsChanges(action, { action: docParams.action }, r)) announceAiChangesWithdrawn(projectId)
           return { ok: true, result: { result: r == null ? {} : r } }
         }
 

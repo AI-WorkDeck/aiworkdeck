@@ -4,7 +4,7 @@
   <Transition name="slide-up">
     <div v-if="hasActiveTasks" class="background-task-indicator" :class="{ 'is-minimized': isMinimized }">
       <!-- Minimized Circular View -->
-      <div v-if="isMinimized" class="minimized-circle" @click="isMinimized = false" :title="$t('chat.viewTaskDetails')">
+      <div v-if="isMinimized" class="minimized-circle" :class="{ 'is-failed': hasFailedTasks && activeTaskCount === 0 }" @click="isMinimized = false" :title="$t('chat.viewTaskDetails')">
         <svg class="progress-ring" viewBox="0 0 40 40">
           <circle
             class="progress-ring__bg"
@@ -17,7 +17,7 @@
           />
           <circle
             class="progress-ring__fill"
-            :stroke="brandMint"
+            :stroke="hasFailedTasks && activeTaskCount === 0 ? 'var(--awd-danger)' : brandMint"
             stroke-width="3"
             :stroke-dasharray="ringCircumference"
             :stroke-dashoffset="ringDashoffset"
@@ -28,7 +28,9 @@
             cy="20"
           />
         </svg>
-        <div class="percentage-text">{{ Math.round(overallProgress) }}%</div>
+        <!-- 没有在跑的、又有失败的：圆环不能显示 100%（看着像成功） -->
+        <div v-if="hasFailedTasks && activeTaskCount === 0" class="percentage-text is-failed">!</div>
+        <div v-else class="percentage-text">{{ Math.round(overallProgress) }}%</div>
         <div class="task-count-badge">{{ activeTaskCount }}</div>
       </div>
 
@@ -99,7 +101,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { t } from '@/i18n'
 
 const props = defineProps({
@@ -145,6 +147,15 @@ const overallProgress = computed(() => {
   const sum = runningTasks.reduce((acc, t) => acc + (t.progress || 0), 0)
   return sum / runningTasks.length
 })
+
+const hasFailedTasks = computed(() => Object.values(props.backgroundTasks).some(t => t.status === 'failed'))
+
+// 最小化时有任务失败：自动展开，让失败原因当场可见
+watch(() => Object.values(props.backgroundTasks).filter(t => t.status === 'failed').map(t => t.taskId).join(','),
+  (now, before) => {
+    const prev = new Set((before || '').split(',').filter(Boolean))
+    if (now.split(',').some(id => id && !prev.has(id))) isMinimized.value = false
+  })
 
 const ringCircumference = 2 * Math.PI * 16
 const ringDashoffset = computed(() => {
@@ -321,6 +332,11 @@ html[data-theme='dark'] .background-task-indicator {
   font-weight: 700;
   color: var(--awd-mint);
   z-index: 1;
+}
+
+.percentage-text.is-failed {
+  color: var(--awd-danger);
+  font-size: 14px;
 }
 
 .task-count-badge {

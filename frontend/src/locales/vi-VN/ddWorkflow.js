@@ -55,7 +55,7 @@ export default {
   "importMaterials": "Nhập hồ sơ gốc vào Trình quản lý tệp",
   "draftReport": "Soạn thảo báo cáo thẩm định",
   "draftHint": "Bản nháp chỉ hiển thị cho luật sư. Sau khi phát hành, các yêu cầu sẽ được cố định; nếu cần sửa đổi, hãy sao chép thành danh mục mới.",
-  "aiReviewEnabled": "Bật kiểm tra bằng AI (sử dụng hạn mức AI của luật sư phát hành, xử lý khi khách hàng đồng ý)",
+  "aiReviewEnabled": "Bật kiểm tra bằng AI (tính phí vào tài khoản của luật sư phát hành, xử lý khi khách hàng đồng ý)",
   "searchItems": "Tìm kiếm mục hoặc yêu cầu",
   "untitledItem": "Mục chưa đặt tên",
   "noMatchingItems": "Không có mục nào khớp với điều kiện lọc.",

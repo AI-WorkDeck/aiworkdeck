@@ -239,6 +239,9 @@ public class SkillDefinition {
      * 只有这类 skill 可以从客户端「发布到 Marketplace」——装来的别人的 skill 不许转投。
      */
     private boolean authoredLocally = false;
+
+    /** Written by the app from the corrections of one person (skill.yml: learned); files before 0.98 lack the key. */
+    private boolean learned = false;
     /** 本机创建时间（skill.yml: created_at，ISO-8601），前端据此显示「新建」角标。 */
     private String createdAt;
     /** 外部开放标准导入格式标记（如 "skill-md"），非导入 skill 为 null。 */
@@ -248,6 +251,8 @@ public class SkillDefinition {
     /** 关联的表格审阅 Playbook 列数（如从 mike-skills tabular-review 导入 table-columns.yaml）。 */
     private int tabularColumnCount = 0;
 
+    public boolean isLearned() { return learned; }
+    public void setLearned(boolean learned) { this.learned = learned; }
     public boolean isAuthoredLocally() { return authoredLocally; }
     public void setAuthoredLocally(boolean authoredLocally) { this.authoredLocally = authoredLocally; }
     public String getCreatedAt() { return createdAt; }

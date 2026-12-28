@@ -116,6 +116,7 @@ class TaskToolsTest {
         f.setCreatedAt(java.time.LocalDateTime.now());
         when(rows.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(1L)).thenReturn(List.of(f, unreadable));
         tools.recentFileRows = rows;
+        tools.userClock = new com.checkba.service.UserClock(true, "cn");   // 电脑的时区，与下面的 LocalDate.now() 一致
         tools.fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
         when(tools.fileAccess.readFilterForProject(1L, 9L)).thenReturn(file -> !"看不到的通知.docx".equals(file.getName()));
         tools.clientCapabilities = mock(com.checkba.service.ai.ClientCapabilityService.class);
@@ -127,6 +128,9 @@ class TaskToolsTest {
             assertTrue(out.contains("只列当前项目的文件") && out.contains("- fileId=7，开庭传票.docx，进来或更新于 " + LocalDate.now()), out);
             assertTrue(out.endsWith("问到日期时，这些文件还没读就不能说没有别的期限。"), out);
             assertTrue(out.contains("（共 1 份）") && !out.contains("看不到的通知"), out);
+            // 律师在过程卡里看到的：文件名与日期，没有内部编号、没有写给 AI 的话
+            String shown = visibleIn("chat", "run-1");
+            assertTrue(shown.contains("\n- 开庭传票.docx，进来或更新于 " + LocalDate.now()) && !shown.contains("fileId") && !shown.contains("还没读"), shown);
             assertFalse(listIn("office", "run-1").contains("传票"));
             assertFalse(listIn("mcp", null).contains("传票"));
             com.checkba.service.ai.FileReadLedger.arm("s7-assignment");
@@ -138,8 +142,42 @@ class TaskToolsTest {
         }
     }
 
+    @Test
+    @DisplayName("H2/H3/H4 结果里只有日期与星期；「明天 / 本周」只写给模型，没有那条路的（交办、Office、MCP）就没有（dev-board#2588）")
+    void relativeDaysAreOnlyInTheModelsCopy() {
+        tools.userClock = new com.checkba.service.UserClock(false, "cn",
+                java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T01:00:00Z"), java.time.ZoneOffset.UTC));
+        when(taskService.listForUser(9L, null, null)).thenReturn(List.of(
+                Map.of("id", 3, "projectId", 1L, "projectName", "P", "title", "核对明细", "dueDate", "2026-12-24", "status", "OPEN"),
+                Map.of("id", 4, "projectId", 1L, "projectName", "P", "title", "旧事", "dueDate", "2025-12-24", "status", "OPEN")));
+        StringBuilder note = new StringBuilder();
+        ToolContextHolder.set(new ToolContext(1L, "chat", 9L, null, List.of(), null, "run-1", null, null, null, null, null, null, note::append));
+        String out;
+        try {
+            out = tools.task_list(null, null, null, 1L, 9L);
+        } finally {
+            ToolContextHolder.clear();
+        }
+        assertTrue(note.toString().contains("- id=3：2026-12-24 周四，明天，本周") && !note.toString().contains("id=4"), note.toString());
+        for (String shown : List.of(out, visibleIn("s7-assignment-h3", "run-1"), visibleIn("office", "run-1"), visibleIn("mcp:1", null))) {
+            assertTrue(shown.contains("时间 2026-12-24 周四（全天）"), shown);
+            assertFalse(shown.contains("明天") || shown.contains("本周") || shown.contains("照写"), shown);
+        }
+    }
+
+    /** 给模型的那一份：结果 + 工具只写给模型看的（ToolContext.modelNote）。 */
     private String listIn(String conversation, String runId) {
-        ToolContextHolder.set(new ToolContext(1L, conversation, 9L, null, List.of(), null, runId, null, null, null, null, null));
+        StringBuilder note = new StringBuilder();
+        return listIn(conversation, runId, note::append) + note;
+    }
+
+    /** 律师看得到、会落库的那一份；交办、Office、MCP 只有这一份。 */
+    private String visibleIn(String conversation, String runId) {
+        return listIn(conversation, runId, null);
+    }
+
+    private String listIn(String conversation, String runId, java.util.function.Consumer<String> modelNote) {
+        ToolContextHolder.set(new ToolContext(1L, conversation, 9L, null, List.of(), null, runId, null, null, null, null, null, null, modelNote));
         try {
             return tools.task_list(null, null, null, 1L, 9L);
         } finally {
@@ -204,7 +242,7 @@ class TaskToolsTest {
 
         assertTrue(out.contains("举证期限"), out);
         assertTrue(out.contains("项目：金冠纾困"), out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -223,7 +261,7 @@ class TaskToolsTest {
 
         assertTrue(out.contains("我的案"), out);
         assertFalse(out.contains("非成员案"), out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     private static Map<String, Object> taskRow(long id, long projectId, String projectName, String title) {
@@ -254,7 +292,7 @@ class TaskToolsTest {
         assertTrue(mine > here && mine < others, "current project's task sits in its block: " + out);
         assertTrue(out.indexOf("提交代理意见") > others && out.indexOf("缴纳上诉费") > others, out);
         assertTrue(out.contains("项目：星河科技买卖合同纠纷"), "rows keep their project name: " + out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -286,14 +324,14 @@ class TaskToolsTest {
         row.put("dueDate", LocalDate.of(2026, 11, 6));
         row.put("status", "OPEN");
         when(taskService.resolveProjects(9L, "星河并购", false)).thenReturn(List.of(project(3L, "股权转让项目-星河并购")));
-        when(taskService.listByProject(3L, null, null)).thenReturn(List.of(row));
+        when(taskService.listByProjectFor(9L, 3L, null, null, null)).thenReturn(List.of(row));
         String out = tools.task_list(null, null, "星河并购", 1L, 9L);
         assertTrue(out.contains("项目：股权转让项目-星河并购") && out.contains("2026-11-06 周五"), out);
 
         when(taskService.resolveProjects(9L, "星河", false)).thenReturn(List.of(project(3L, "股权转让项目-星河并购"), project(4L, "星河租赁合同纠纷")));
         String amb = tools.task_list(null, null, "星河", 1L, 9L);
         assertTrue(amb.startsWith("错误") && amb.contains("ask_user") && amb.contains("星河租赁合同纠纷"), amb);
-        verify(taskService, never()).listByProject(eq(4L), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), eq(4L), any(), any(), any());
     }
 
     @Test

@@ -256,7 +256,8 @@ class PluginHostImpl implements PluginHost {
 
     /** 已经 enter() 过的调用再做成员校验——配额只计一次（P1 复核 F7）。 */
     private ToolCall checkRead(ToolCall c, long projectId) {
-        if (!f.projectMemberService.hasReadPermission(projectId, c.userId())) {
+        if (!f.projectMemberService.hasReadPermission(projectId, c.userId())
+                || f.projectMemberService.isClient(projectId, c.userId())) {
             throw new IllegalArgumentException(LangText.of("无权限访问该项目", "No access to this project"));
         }
         return c;
@@ -441,13 +442,9 @@ class PluginHostImpl implements PluginHost {
             ProjectFileService.ConflictPolicy p = policy == ConflictPolicy.RENAME
                     ? ProjectFileService.ConflictPolicy.RENAME : ProjectFileService.ConflictPolicy.FAIL;
             String type = ext(name);
-            ProjectFile created = f.projectFileService.createFile(projectId, parentId, name.trim(),
-                    type.isEmpty() ? "bin" : type, (long) data.length, null, null, c.userId(), p);
-            try {
-                f.storageServiceFactory.getStorageService().save(created.getFilePath(), new ByteArrayInputStream(data));
-            } catch (Exception e) {
-                throw new IllegalStateException(LangText.of("写入文件失败: ", "Failed to write file: ") + e.getMessage(), e);
-            }
+            // 登记与正文一次写成：写不进去就整笔撤回，不留空登记与空文件
+            ProjectFile created = f.projectFileService.createFileWithContent(projectId, parentId, name.trim(),
+                    type.isEmpty() ? "bin" : type, c.userId(), p, data, null);
             return info(created, index(projectId));
         }
 
@@ -750,7 +747,8 @@ class PluginHostImpl implements PluginHost {
             if (j == null || !pluginId.equals(j.getPluginId())) return null;
             if (j.getProjectId() != null) {
                 boolean ok = write ? f.projectMemberService.hasWritePermission(j.getProjectId(), c.userId())
-                        : f.projectMemberService.hasReadPermission(j.getProjectId(), c.userId());
+                        : f.projectMemberService.hasReadPermission(j.getProjectId(), c.userId())
+                                && !f.projectMemberService.isClient(j.getProjectId(), c.userId());
                 if (!ok) {
                     throw new IllegalArgumentException(write
                             ? LangText.of("无权限修改该项目", "No write access to this project")
@@ -840,7 +838,7 @@ class PluginHostImpl implements PluginHost {
 
         @Override
         public void set(String key, String value) {
-            enter();
+            f.requireSettingWriter(pluginId, key, enter().userId());
             f.systemSettingService.set(key(key), value);
         }
 
@@ -867,11 +865,11 @@ class PluginHostImpl implements PluginHost {
             LlmOptions opt = o == null ? LlmOptions.cheap() : o;
             // 平台通道：modelId 为空走辅助模型（便宜档，与自动打标签同一条）；温度/最大 token 由通道侧模型配置决定
             // dev-board#2280：插件点名的模型也受零留存约束——名单外的改走零留存辅助模型
-            String modelId = StringUtils.hasText(opt.modelId())
-                    ? f.chatModelFactory.namedHelperModelId(opt.modelId(), f.chatModelFactory.helperKeyModel())
-                    : f.chatModelFactory.auxModelIdInEffect();
             ChatLanguageModel model = StringUtils.hasText(opt.modelId())
-                    ? f.chatModelFactory.getChatModel(modelId) : f.chatModelFactory.getAuxChatModel();
+                    ? f.chatModelFactory.getChatModel(
+                            f.chatModelFactory.namedHelperModelId(opt.modelId(), f.chatModelFactory.helperKeyModel()))
+                    : f.chatModelFactory.getAuxChatModel();
+            String modelId = f.chatModelFactory.modelIdOf(model);
             List<ChatMessage> messages = new ArrayList<>();
             if (StringUtils.hasText(systemPrompt)) messages.add(SystemMessage.from(systemPrompt));
             messages.add(UserMessage.from(userPrompt));

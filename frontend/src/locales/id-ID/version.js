@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Arsip perkara anti-ubah',
   archiveTabExport: 'Ekspor',
   archiveTabVerify: 'Verifikasi',
-  archiveExportSummary: 'Mengemas berkas saat ini, riwayat versi (termasuk penghapusan), dan jejak aktivitas yang disamarkan ke dalam satu ZIP yang dapat diverifikasi.',
+  archiveExportSummary: 'Mengemas berkas saat ini, riwayat versi (termasuk penghapusan), dan jejak aktivitas yang disamarkan ke dalam satu ZIP yang dapat diverifikasi. Daftar peristiwa dalam jejak aktivitas tidak mencakup catatan waktu berkas dan halaman web yang dibuka, dan hanya berisi peristiwa dalam masa penyimpanan sistem.',
   archiveSigningLabel: 'Tanda tangan Ed25519 perkara',
   archiveCheckingKey: 'Memeriksa kunci penandatanganan…',
   archiveKeyReady: 'Kunci penandatanganan siap ({keyId})',

@@ -29,14 +29,16 @@
 | 文件云端备份 `mobile-backup/` | OSS | 用户取消同意后后台删除；不设生命周期自动过期 | PRIVACY 第二之二节、`deploy/cloud/README.md` |
 | 项目沟通 IM 消息与附件 | 协作服务 | 没有自动到期删除规则，需要删除时联系平台 | PRIVACY 第二节 |
 | 登录会话 | 服务端数据库 | 滑动过期：云端与案件库 7 天无活动失效，默认 365 天；每日清理 | `application-cloud.yml`、`application-case.yml`、`UserSessionService` |
-| 用户活动日志 | 服务端数据库 | 180 天，每日清理 | `UserActivityLogService.RETENTION_DAYS = 180` |
+| 用户活动日志（不含下一行） | 服务端数据库 | 180 天，每日清理 | `UserActivityLogService.RETENTION_DAYS = 180` |
+| 个人助理内容安全检查记录 | 服务端数据库 `user_activity_log` | 自写入日起，国内站 184 天（新的隐私文字生效前按 180 天）、国际站 180 天，每日清理 | `SafetyRecordRetention`、`safety-records.retention-days` |
+| 系统发起的内容安全复核单及处置历史 | 服务端数据库 | 自结案起，期限同上；没结案的不删 | `SafetyRecordRetention` |
 | 账务流水 | 服务端数据库 | 与账户共存续 | PRIVACY 第三节 |
 | 服务端应用日志 | 服务器 | 后端没有自定义日志配置（无 logback 文件），保留期取决于 systemd/journald 等服务器设置【待确认】 | `backend/src/main/resources` |
 | 服务端备份 | 服务器 | 见第四节 | `deploy/case/README.md` |
 
 ## 三、删除途径
 
-- **注销账户**：应用内调用 `POST /api/auth/account/delete`（`AccountDeletionService`）。先通知官网账户系统删除，失败则本地中止；随后删除中转媒体、目录镜像、设备心跳、传输记录、会话、账户绑定、设备令牌和用户记录。不删除用户本机的文件。
+- **注销账户**：应用内调用 `POST /api/auth/account/delete`（`AccountDeletionService`）。先通知官网账户系统删除，失败则本地中止；随后删除中转媒体、目录镜像、设备心跳、传输记录、会话、账户绑定、设备令牌、工作记录与工具调用记录、平台 AI 密钥行、云端连接和用户记录；内容安全检查记录与复核单按上表留满期限。在官网注销时，后端读到官网通知后作废全部登录，并删除平台 AI 密钥行、云端连接、工作记录与工具调用记录（`SignInChangeService`），用户记录与其余数据仍在。不删除用户本机的文件。
 - **删除项目**：`DELETE /api/projects/{id}`，仅项目创建者可操作。「打开本地文件夹」型项目只解除绑定，不删除用户文件夹；云端项目由 `ProjectService.deleteOwnedCloudProject` 清理。
 - **删除文件**：先进回收站，`/{fileId}/permanent` 永久删除。
 - **删除 AI 会话**：`DELETE /conversation/{conversationId}`（只有会话所有者可删，运行中的会话返回 409）。

@@ -292,6 +292,27 @@ export default {
         if (serial === this._serial) this.loading = false
       }
     },
+    // 宿主的列表重读到了这一条：花费或状态与画面上的不同就悄悄重取，就地换掉，展开与滚动位置都不动
+    async sync(latest) {
+      const shown = this.entry
+      if (!shown || !latest || String(shown.id) !== String(latest.id) || this.loading || this.busy || this.retried || this._syncing) return
+      const key = entry => JSON.stringify([entry.status, entry.decision, costText(entry.cost, this.t)])
+      const wanted = key(latest)
+      if (key(shown) === wanted || this._synced === shown.id + wanted) return
+      const serial = this._serial, decision = shown.decision
+      this._syncing = true
+      try {
+        const entry = await getAssignmentEntry(shown.id)
+        // 这期间换了一条，或律师刚点了接受 / 忽略：这份是旧的
+        if (serial !== this._serial || this.entry !== shown || shown.decision !== decision || this.busy || this.retried || !entry || typeof entry !== 'object') return
+        this._synced = shown.id + wanted
+        this.entry = entry
+      } catch (error) {
+        // 读不到就留着现在的，下次列表重读再试
+      } finally {
+        this._syncing = false
+      }
+    },
     async run(key) {
       const entry = this.entry
       if (!entry || this.busy) return

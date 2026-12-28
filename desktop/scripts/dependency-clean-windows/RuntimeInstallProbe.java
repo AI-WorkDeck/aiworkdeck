@@ -64,6 +64,8 @@ public class RuntimeInstallProbe {
         var props = new PackProperties();
         props.setDir(root.resolve("packs").toString());
         props.setAutoUpgrade(false);
+        // CI only: the default first source is billed by traffic; the international mirror serves the same signed files.
+        props.setBaseUrls(List.of("https://www.workdeck.ai/plugin-packs"));
         var service = new NativePackService(props, Files.readString(Path.of(args[1])), args[2]);
         var result = new LinkedHashMap<String, Object>();
         result.put("javaHome", System.getProperty("java.home"));

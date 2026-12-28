@@ -230,7 +230,7 @@ public class CompletionService {
 
     private void requireRead(Long userId, Long projectId) {
         if (userId == null) throw new IllegalArgumentException("请先登录");
-        if (!members.hasReadPermission(projectId, userId)) throw new IllegalArgumentException(LangText.of("无权限访问该项目", "No permission to access this project"));
+        if (!members.hasReadPermission(projectId, userId) || members.isClient(projectId, userId)) throw new IllegalArgumentException(LangText.of("无权限访问该项目", "No permission to access this project"));
     }
 
     private void requireWrite(Long userId, Long projectId) {

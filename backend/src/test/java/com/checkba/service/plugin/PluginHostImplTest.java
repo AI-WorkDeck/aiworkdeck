@@ -257,32 +257,34 @@ class PluginHostImplTest {
     }
 
     @Test
-    @DisplayName("Files.write 走 ProjectFileService.createFile 的 RENAME 策略并把字节写进存储")
+    @DisplayName("Files.write 走 createFileWithContent 的 RENAME 策略：登记与字节一次交出，不另写存储")
     void filesWriteUsesRenamePolicy() throws Exception {
         ProjectFile created = file(50L, "r.txt", false);
-        when(projectFileService.createFile(eq(PROJECT), isNull(), eq("r.txt"), eq("txt"), eq(3L), isNull(), isNull(),
-                eq(USER), eq(ProjectFileService.ConflictPolicy.RENAME))).thenReturn(created);
+        when(projectFileService.createFileWithContent(eq(PROJECT), isNull(), eq("r.txt"), eq("txt"), eq(USER),
+                eq(ProjectFileService.ConflictPolicy.RENAME), any(), isNull())).thenReturn(created);
         when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT)).thenReturn(List.of(created));
 
         var info = host.files().write(PROJECT, null, "r.txt",
                 new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8)), ConflictPolicy.RENAME);
         assertEquals(50L, info.id());
         assertEquals("r.txt", info.path());
-        ArgumentCaptor<java.io.InputStream> bytes = ArgumentCaptor.forClass(java.io.InputStream.class);
-        verify(storage).save(eq("projects/1/r.txt"), bytes.capture());
-        assertEquals("abc", new String(bytes.getValue().readAllBytes(), StandardCharsets.UTF_8));
+        ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
+        verify(projectFileService).createFileWithContent(eq(PROJECT), isNull(), eq("r.txt"), eq("txt"), eq(USER),
+                eq(ProjectFileService.ConflictPolicy.RENAME), bytes.capture(), isNull());
+        assertEquals("abc", new String(bytes.getValue(), StandardCharsets.UTF_8));
+        verify(storage, never()).save(anyString(), any());
     }
 
     @Test
     @DisplayName("Files.write FAIL 策略原样透传；createFolderPath 经 ensureFolderPath")
     void filesFailPolicyAndFolderPath() {
         ProjectFile created = file(51L, "f.txt", false);
-        when(projectFileService.createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong(),
-                eq(ProjectFileService.ConflictPolicy.FAIL))).thenReturn(created);
+        when(projectFileService.createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(),
+                eq(ProjectFileService.ConflictPolicy.FAIL), any(), any())).thenReturn(created);
         when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT)).thenReturn(List.of(created));
         host.files().write(PROJECT, null, "f.txt", new ByteArrayInputStream(new byte[0]), ConflictPolicy.FAIL);
-        verify(projectFileService).createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong(),
-                eq(ProjectFileService.ConflictPolicy.FAIL));
+        verify(projectFileService).createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(),
+                eq(ProjectFileService.ConflictPolicy.FAIL), any(), any());
 
         ProjectFile folder = file(60L, "b", true);
         when(projectFileService.ensureFolderPath(PROJECT, USER, List.of("a", "b"))).thenReturn(folder);
@@ -521,14 +523,15 @@ class PluginHostImplTest {
         foreignFolder.setProjectId(2L);
         assertThrows(IllegalArgumentException.class, () -> host.files().write(PROJECT, 71L, "x.txt",
                 new ByteArrayInputStream(new byte[0]), ConflictPolicy.RENAME));
+        verify(projectFileService, never()).createFileWithContent(any(), any(), any(), any(), any(), any(), any(), any());
         verify(projectFileService, never()).createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong(),
                 any(ProjectFileService.ConflictPolicy.class));
 
         ProjectFile okFolder = file(72L, "ok", true);
         ProjectFile created = file(73L, "x.txt", false);
         created.setParentId(72L);
-        when(projectFileService.createFile(eq(PROJECT), eq(72L), eq("x.txt"), eq("txt"), eq(0L), isNull(), isNull(),
-                eq(USER), eq(ProjectFileService.ConflictPolicy.RENAME))).thenReturn(created);
+        when(projectFileService.createFileWithContent(eq(PROJECT), eq(72L), eq("x.txt"), eq("txt"), eq(USER),
+                eq(ProjectFileService.ConflictPolicy.RENAME), any(), isNull())).thenReturn(created);
         when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT)).thenReturn(List.of(okFolder, created));
         assertEquals("ok/x.txt", host.files().write(PROJECT, 72L, "x.txt",
                 new ByteArrayInputStream(new byte[0]), ConflictPolicy.RENAME).path());
@@ -652,10 +655,40 @@ class PluginHostImplTest {
         when(chatModelFactory.namedHelperModelId("qwen/qwen3.8-max", "anthropic/claude-sonnet-5.5"))
                 .thenReturn("deepseek/deepseek-v4-flash");
         when(chatModelFactory.getChatModel("deepseek/deepseek-v4-flash")).thenReturn(helper);
+        when(chatModelFactory.modelIdOf(helper)).thenReturn("deepseek/deepseek-v4-flash");
 
         String out = host.llm().complete("sys", "user text", new com.checkba.plugin.api.LlmOptions("qwen/qwen3.8-max", 0.0, 100));
 
         assertEquals("ok", out);
         verify(chatModelFactory, never()).getChatModel("qwen/qwen3.8-max");
+    }
+
+    @Test
+    @DisplayName("整个安装共用的设置项只有管理员能改；插件自己存数据的键照常")
+    void sharedSettingsAskForAnAdministrator() {
+        var shared = new com.checkba.service.ai.PluginService.PluginSettingDecl();
+        shared.setKey("endpoint");
+        var meta = new com.checkba.service.ai.PluginService.PluginMetadata();
+        meta.setId("dd");
+        meta.setSettings(List.of(shared));
+        var plugins = mock(com.checkba.service.ai.PluginService.class);
+        when(plugins.getPlugin("dd")).thenReturn(meta);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.PluginService> provider = mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(plugins);
+        factory.plugins = provider;
+        factory.users = mock(com.checkba.repository.UserRepository.class);
+        factory.admins = new com.checkba.service.AdminAccessService();
+        var user = new com.checkba.model.entity.User();
+        user.setUsername("lawyer");
+        when(factory.users.findById(USER)).thenReturn(Optional.of(user));
+
+        assertThrows(IllegalArgumentException.class, () -> host.settings().set("endpoint", "v"));
+        verify(settings, never()).set(anyString(), any());
+        host.settings().set("draft." + USER, "v");
+        verify(settings).set("plugin.dd.draft." + USER, "v");
+        user.setUsername("admin");
+        host.settings().set("endpoint", "v");
+        verify(settings).set("plugin.dd.endpoint", "v");
     }
 }

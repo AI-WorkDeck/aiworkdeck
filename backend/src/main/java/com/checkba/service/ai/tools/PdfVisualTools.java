@@ -4,7 +4,7 @@ package com.checkba.service.ai.tools;
 
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
-import com.checkba.service.ProjectMemberService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ai.*;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.storage.StorageServiceFactory;
@@ -28,7 +28,7 @@ public class PdfVisualTools implements AgentToolComponent {
     private static final int MAX_BYTES = 12 * 1024 * 1024;
     private final ProjectFileRepository files;
     private final StorageServiceFactory storage;
-    private final ProjectMemberService members;
+    private final ProjectFileAccessService fileAccess;
     private final ChatModelFactory models;
     private final TokenUsageService usage;
 
@@ -85,13 +85,9 @@ public class PdfVisualTools implements AgentToolComponent {
 
     private byte[] readPdf(Long id) throws Exception {
         var file = id == null ? null : files.findById(id).orElse(null);
-        if (file == null || Boolean.TRUE.equals(file.getIsDeleted()) || Boolean.TRUE.equals(file.getIsFolder()))
+        if (file == null || ToolFileGuard.rejectIfCannotRead(file, fileAccess) != null
+                || !fileAccess.canRead(file, ProjectContextHolder.getUserId()) || Boolean.TRUE.equals(file.getIsFolder()))
             throw new IllegalArgumentException(LangText.of("PDF文件不存在", "PDF file not found"));
-        String denied = ToolFileGuard.rejectIfCannotRead(file, members);
-        if (denied != null) throw new IllegalArgumentException(denied);
-        Long userId = ProjectContextHolder.getUserId();
-        if (userId == null || !members.hasReadPermission(file.getProjectId(), userId))
-            throw new IllegalArgumentException(LangText.of("无权读取此文件", "No permission to read this file"));
         if (file.getName() == null || !file.getName().toLowerCase(Locale.ROOT).endsWith(".pdf"))
             throw new IllegalArgumentException(LangText.of("请先将参考文档或输出文稿导出为PDF", "Export the reference or output document to PDF first"));
         try (var in = storage.getStorageService().load(file.getFilePath()).getInputStream()) {

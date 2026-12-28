@@ -53,6 +53,8 @@ final class DestructiveConfirmation {
         String q = LangText.of(
                 "确认执行「" + displayName + "」" + (summary.isEmpty() ? "" : "：" + summary) + "？",
                 "Confirm running \"" + displayName + "\"" + (summary.isEmpty() ? "" : ": " + summary) + "?");
+        // 编辑器删表格行、列不留修订（dev-board#2839）：点「执行」之前就说清楚
+        if ("doc_table_delete".equals(toolName)) q += "\n" + UntrackedEdits.text("tableDelete");
         JSONArray options = new JSONArray();
         options.add(new JSONObject().set("label", LangText.of(RUN_ZH, RUN_EN))
                 .set("description", LangText.of("按上述参数执行一次", "Run once with the arguments above")));
@@ -157,19 +159,23 @@ final class DestructiveConfirmation {
 
     /** 回答是不是「执行」：只认单选的执行/Run（任何界面语言下按钮的写法都算；交办卡是确认/Confirm）；「其他」自由输入、取消、空一律不执行。 */
     static boolean isApproval(String answerMessage) {
-        if (answerMessage == null) return false;
-        String body = answerMessage;
-        int other = body.indexOf("\nOther:");
-        if (other >= 0 && body.substring(other + 7).strip().length() > 0) return false;
-        int sel = body.indexOf("Selected:");
-        if (sel < 0) return false;
-        Matcher m = SELECTED.matcher(body.substring(sel + 9));
-        if (!m.find()) return false;
-        String first = m.group(1);
-        boolean single = !m.find();
+        String chosen = singleChoice(answerMessage);
         // 交办确认卡（dev-board#2509）的选项是「确认 / Confirm」，同样只认单选
-        return single && (AgentOrchestrator.everyLocaleForm(RUN_ZH, RUN_EN).contains(first)
-                || com.checkba.service.assignment.AssignmentConfirmation.isConfirmLabel(first));
+        return chosen != null && (AgentOrchestrator.everyLocaleForm(RUN_ZH, RUN_EN).contains(chosen)
+                || com.checkba.service.assignment.AssignmentConfirmation.isConfirmLabel(chosen));
+    }
+
+    /** 回答里唯一选中的那一项；没选、多选或写了「其他」都是 null。 */
+    static String singleChoice(String answerMessage) {
+        if (answerMessage == null) return null;
+        int other = answerMessage.indexOf("\nOther:");
+        if (other >= 0 && answerMessage.substring(other + 7).strip().length() > 0) return null;
+        int sel = answerMessage.indexOf("Selected:");
+        if (sel < 0) return null;
+        Matcher m = SELECTED.matcher(answerMessage.substring(sel + 9));
+        if (!m.find()) return null;
+        String first = m.group(1);
+        return m.find() ? null : first;
     }
 
     static String cancelledNote(String displayName) {

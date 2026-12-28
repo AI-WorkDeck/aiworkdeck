@@ -3,6 +3,7 @@
 
 package com.checkba.service.sms;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -106,10 +107,9 @@ public class TwilioSmsGateway implements SmsGateway {
         try {
             JsonNode node = MAPPER.readTree(reply.body());
             twilioCode = node.path("code").asText("");
-            log.warn("Twilio 短信发送失败: http={} code={} message={}",
-                    reply.status(), twilioCode, node.path("message").asText(""));
+            log.warn("Twilio 短信发送失败: {}", LogSafe.upstream(reply.status(), reply.body(), null));
         } catch (Exception e) {
-            log.warn("Twilio 响应解析失败: http={} body={}", reply.status(), abbreviate(reply.body()));
+            log.warn("Twilio 响应解析失败: http={} body={}", reply.status(), LogSafe.chars(reply.body()));
         }
         // 21611 = 目的地被限流/超出配额；其余一律通用文案（Twilio 原始文案不外露）
         if ("21611".equals(twilioCode)) {
@@ -122,10 +122,5 @@ public class TwilioSmsGateway implements SmsGateway {
 
     private static String enc(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
-    }
-
-    private static String abbreviate(String s) {
-        if (s == null) return "";
-        return s.length() > 300 ? s.substring(0, 300) + "..." : s;
     }
 }

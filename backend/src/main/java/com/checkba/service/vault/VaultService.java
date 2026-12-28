@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.ai.context.FileContentExtractorService;
@@ -300,7 +301,7 @@ public class VaultService {
             }
         } catch (Exception e) {
             // 未连接账户或离线：沿用上次知道的团队，不能因为断网把人切到另一个 vault。
-            log.debug("vault: team lookup failed, keeping cached scope: {}", e.toString());
+            log.debug("vault: team lookup failed, keeping cached scope: {}", LogSafe.why(e));
             return;
         }
         boolean changed;
@@ -828,7 +829,7 @@ public class VaultService {
             w.watchAsync(watchExecutor);
         } catch (Exception e) {
             // 监听起不来只降级：外部改动在重新打开 vault 时全量重扫可见
-            log.warn("vault: watcher unavailable for {}: {}", r, e.toString());
+            log.warn("vault: watcher unavailable for {}: {}", LogSafe.chars(r), e.toString());
             watcher = null;
         }
     }
@@ -909,7 +910,7 @@ public class VaultService {
                 removeUnder(rel);
             }
         } catch (IOException e) {
-            log.debug("vault: refresh {} failed: {}", rel, e.toString());
+            log.debug("vault: refresh {} failed: {}", LogSafe.chars(rel), LogSafe.why(e));
         }
     }
 

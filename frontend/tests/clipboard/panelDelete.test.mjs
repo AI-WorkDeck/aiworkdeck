@@ -22,7 +22,7 @@ function makePanel(deps) {
     .replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '')
   const names = [
     'listClipboard', 'deleteClipboardItem', 'getApiBaseUrl', 'getClipboardTypeMeta',
-    'getSessionId', 'ICONS', 'UnlockHint', 'shouldAcceptResponse', 'host',
+    'getSessionId', 'ICONS', 'shouldAcceptResponse', 'host',
     'uni', 'setTimeout', 'clearTimeout',
   ]
   // eslint-disable-next-line no-new-func
@@ -48,7 +48,6 @@ function makeVm(over = {}) {
     getClipboardTypeMeta: () => ({ label: 'TEXT', tone: 'neutral' }),
     getSessionId: () => 's',
     ICONS: {},
-    UnlockHint: {},
     shouldAcceptResponse,
     host: { app: { confirm: async (p) => { calls.native.push(p) } } },
     uni: { showToast: (o) => calls.toasts.push(o), $on: () => {}, $off: () => {}, setClipboardData: (o) => calls.copied.push(o.data) },

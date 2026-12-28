@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "체험 미시작 · {days}일 / {calls}회 AI 턴",
-  "trialActive": "체험 중 · {days}일 남음 · {calls}회 AI 턴 남음",
-  "trialExhaustedCalls": "체험 AI 턴 소진",
-  "trialExpiredDays": "체험 종료",
-  "trialStale": "(오프라인, 잔액 동기화 대기 중)",
-  "trialTerms": "약관에 따름",
   "standardUserRole": "표준 사용자",
   "backToProjectList": "프로젝트로 돌아가기",
   "confirmBtn": "확인",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "성공적으로 등록되었습니다",
   "registerFailedToast": "등록에 실패했습니다",
   "newOrOpenProjectTitle": "프로젝트 생성 또는 열기",
-  "newProjectSubtitle": "프로젝트는 컴퓨터의 폴더일 뿐입니다: 파일은 그대로 유지되며 Finder에서 항상 볼 수 있습니다.",
+  "newProjectSubtitle": "프로젝트는 컴퓨터의 폴더일 뿐입니다: 파일은 그대로 유지되며 그 폴더에서 항상 볼 수 있습니다.",
   "openFolderTitle": "폴더 열기…",
   "openFolderDesc": "컴퓨터의 기존 폴더를 프로젝트로 열기 — 파일이 파일 트리에 자동으로 추가됩니다",
   "createFolderTitle": "새 프로젝트 폴더…",
@@ -330,7 +324,6 @@ export default {
     "notSignedIn": "로그인되지 않음",
     "pasteKeyAdvanced": "고급: 계정 키 붙여넣기",
     "pasteKeyCollapse": "숨기기",
-    "pasteKeyConsentRequired": "연결하기 전에 위의 두 이용약관에 모두 동의하세요",
     "mobileSyncTitle": "모바일 동기화",
     "mobileSyncDesc": "모바일 앱에서 촬영한 사진과 녹음 파일은 이 컴퓨터의 해당 프로젝트에 저장됩니다.",
     "mobileSyncNeedsLogin": "로그인하지 않음: 모바일 동기화가 꺼져 있습니다. 동일한 AI WorkDeck 계정으로 로그인하면 켜집니다.",

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
-  historicalDiscussion: 'Historical discussion', cloudClient: 'You can read shared assistant replies. Internal project members request replies using platform AI credits.',
+  historicalDiscussion: 'Historical discussion', cloudClient: 'You can read shared assistant replies. Internal project members request replies using platform AI (charged by usage).',
   assistantShared: 'Cloud assistant group · Visible to group members', assistantPrivate: 'Cloud assistant chat · Only you can see this',
   chatType: 'Conversation type', unreadCount: '{count} to read or handle',
   openAssistantProject: 'Open the assistant’s project first to request a reply using its materials.',
@@ -20,9 +20,9 @@ export default {
   noMessages: 'No messages yet. Start a conversation.', older: 'Load earlier messages', sendFailed: 'Sending was not confirmed. Your message is preserved.', retrySend: 'Retry sending',
   askAssistant: 'Ask the assistant', waiting: 'Waiting for the assistant…', running: 'The assistant is replying…', admissionPending: 'An assistant request is in progress. Retry shortly.',
   replyFailed: 'The assistant has not completed this reply.', retryReply: 'Retry assistant reply', message: 'This message',
-  cloudGroup: 'Uses platform AI credits and materials shared with this chat to reply in the cloud.',
-  cloudPrivate: 'Uses platform AI credits and project materials you can read to reply in the cloud.',
-  cloudScope: 'Uses platform AI credits and information shared at this scope to reply in the cloud.',
+  cloudGroup: 'Uses platform AI (charged by usage) and materials shared with this chat to reply in the cloud.',
+  cloudPrivate: 'Uses platform AI (charged by usage) and project materials you can read to reply in the cloud.',
+  cloudScope: 'Uses platform AI (charged by usage) and information shared at this scope to reply in the cloud.',
   contextDetails: 'Context and model', contextPrivate: 'Project details, the file catalog and portions of readable materials accompany your question. Your locally selected model is not used.',
   contextShared: 'Chat messages and publicly shared attachments may be used. Your locally selected model is not used.',
   contextScope: 'Uses shared team or law firm information. Your locally selected model is not used.',

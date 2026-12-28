@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.Tag;
 import com.checkba.service.DocumentTextService;
 import com.checkba.service.FileTagService;
@@ -59,6 +60,8 @@ public class AutoTaggingService {
     public void autoTagFile(Long projectId, Long fileId, String storagePath, Long userId) {
         // 桌面端导入/保存不应在用户主动调用 AI 前读取并发送未脱敏正文。
         if (!autoTaggingEnabled) return;
+        // 还没给跨境同意、也没有留在内地的模型可用：正文不送模型，标签就不打（dev-board#2650）
+        if (chatModelFactory.blockedWithoutConsent(userId)) return;
         // 平台通道按用户计费：这次 LLM 调用要落在上传者本人的额度上
         PlatformAiUserScope.run(userId, () -> autoTagFileInScope(projectId, fileId, storagePath, userId));
     }
@@ -80,7 +83,7 @@ public class AutoTaggingService {
             log.debug("fileId={} 已有自动标签，跳过重复打标签", fileId);
             return;
         }
-        log.info("Starting auto-tagging for fileId={}, path={}", fileId, storagePath);
+        log.info("Starting auto-tagging for fileId={}", fileId);
         try {
             // 1. Extract text
             String text = extractText(storagePath);
@@ -103,9 +106,9 @@ public class AutoTaggingService {
             // 用 Response 版而不是 generate(String)：后者拿不到 tokenUsage，这笔账就记不上
             dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> llmResponse =
                     model.generate(dev.langchain4j.data.message.UserMessage.from(prompt));
-            recordUsage(llmResponse, projectId, userId);
+            recordUsage(llmResponse, chatModelFactory.modelIdOf(model), projectId, userId);
             String response = llmResponse.content().text();
-            log.info("LLM Auto-tag response: {}", response);
+            log.info("LLM Auto-tag response: {}", LogSafe.chars(response));
 
             // 3. Parse and save tags
             if (StringUtils.hasText(response)) {
@@ -133,13 +136,13 @@ public class AutoTaggingService {
                         Tag tag = tagService.getOrCreateSystemTag(projectId, tagName, "#3C5A73"); // Default info color for auto tags
                         fileTagService.addTagToFile(fileId, tag.getId(), userId);
                     } catch (Exception e) {
-                        log.error("Failed to add tag '{}'", tagName, e);
+                        log.error("Failed to add tag {} to fileId={}", LogSafe.chars(tagName), fileId, LogSafe.trace(e));
                     }
                 }
             }
             
         } catch (Exception e) {
-            log.error("Auto-tagging failed for fileId={}", fileId, e);
+            log.error("Auto-tagging failed for fileId={}", fileId, LogSafe.trace(e));
         }
     }
     
@@ -154,22 +157,22 @@ public class AutoTaggingService {
                     .anyMatch(t -> Boolean.TRUE.equals(t.getIsSystem()));
         } catch (Exception e) {
             // 查不动就当没打过：宁可多打一次，也不要因为一次查询失败让新文件永远没有标签
-            log.warn("查询文件已有标签失败 fileId={}: {}", fileId, e.getMessage());
+            log.warn("查询文件已有标签失败 fileId={}: {}", fileId, LogSafe.why(e));
             return false;
         }
     }
 
     /** 打标签调用的 token 记账（会话无关，conversationId 传 null）。失败绝不影响打标签。 */
     private void recordUsage(dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> response,
-                            Long projectId, Long userId) {
+                            String modelId, Long projectId, Long userId) {
         if (response == null || response.tokenUsage() == null) {
             return;
         }
         try {
             tokenUsageService.recordUsage(projectId, userId,
-                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), null);
+                    modelId, response.tokenUsage(), null);
         } catch (Exception e) {
-            log.warn("自动打标签 token 记账失败（不影响打标签）: {}", e.getMessage());
+            log.warn("自动打标签 token 记账失败（不影响打标签）: {}", LogSafe.why(e));
         }
     }
 
@@ -185,7 +188,7 @@ public class AutoTaggingService {
             stub.setName(storagePath);
             return documentTextService.extractText(stub);
         } catch (Exception e) {
-            log.warn("Failed to extract text from storagePath={}", storagePath, e);
+            log.warn("Failed to extract text from storagePath={}", LogSafe.chars(storagePath), LogSafe.trace(e));
             return null;
         }
     }

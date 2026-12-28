@@ -3,6 +3,7 @@
 
 package com.checkba.service.file;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
@@ -305,7 +306,7 @@ public class ProjectFileTextExtractor {
         } catch (OcrFailedException e) {
             throw e;
         } catch (Exception e) {
-            log.warn("OCR extraction failed for {}", logKey, e);
+            log.warn("OCR extraction failed for {}", LogSafe.chars(logKey), e);
             throw new OcrFailedException("cloud OCR failed on '" + name + "' — " + e.getMessage(), e);
         } finally {
             if (tempPath != null) {

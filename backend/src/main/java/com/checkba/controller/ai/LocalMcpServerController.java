@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.mcpserver.LocalMcpServerSettings;
@@ -241,12 +242,14 @@ public class LocalMcpServerController {
         @SuppressWarnings("unchecked")
         Map<String, Object> args = argsNode.isObject() ? objectMapper.convertValue(argsNode, Map.class) : Map.of();
         Long userId = localIdentity.localUserId();
-        log.info("MCP tools/call name={} projectId={} fileId={}", name, args.get("projectId"), args.get("fileId"));
         Map<String, Object> result = new LinkedHashMap<>();
         try {
             Object value;
             Optional<McpToolProjection.Projected> projected = LocalMcpServerTools.isCurated(name)
                     ? Optional.empty() : projection.find(name);
+            // 三个值都来自外部客户端：工具名认得才写，编号要像编号才写
+            log.info("MCP tools/call name={} projectId={} fileId={}", projected.isPresent() || LocalMcpServerTools.isCurated(name) ? name : LogSafe.chars(name),
+                    LogSafe.id(args.get("projectId")), LogSafe.id(args.get("fileId")));
             if (projected.isPresent()) {
                 value = projection.call(projected.get(), args, userId, "mcp:" + tokenDigest(token));
             } else {

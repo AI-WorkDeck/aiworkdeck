@@ -43,7 +43,7 @@ public class ClientAgentRunner {
         List<ClientAgentKnowledge.Hit> hits = knowledge.search(question);
         List<ChatMessage> messages = messages(ClientAgentPolicy.systemPrompt(def, outline, hits), history, question);
         String raw = PlatformAiUserScope.call(billedUserId, () -> {
-            var platform = models.getPlatformChatModel(Duration.ofSeconds(60), 1500);
+            var platform = com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformChatModel(Duration.ofSeconds(60), 1500));
             var response = platform.model().generate(messages);
             if (response.tokenUsage() != null) usage.recordPlatformUsage(null, billedUserId, platform.modelId(), response.tokenUsage(), usageTag);
             return response.content() == null ? "" : Objects.toString(response.content().text(), "");

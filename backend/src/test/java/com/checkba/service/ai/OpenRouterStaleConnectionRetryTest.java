@@ -110,12 +110,15 @@ class OpenRouterStaleConnectionRetryTest {
 
     private record Outcome(boolean completed, Throwable error, String text) { }
 
-    private Outcome run(String baseUrl, String apiKey) throws Exception {
+    private Outcome run(String baseUrl, String apiKey) throws Exception { return run(baseUrl, apiKey, null); }
+
+    private Outcome run(String baseUrl, String apiKey, Runnable gate) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
         AtomicBoolean completed = new AtomicBoolean();
         AtomicReference<Throwable> error = new AtomicReference<>();
         StringBuilder text = new StringBuilder();
         new OpenRouterStreamingChatModel(apiKey, baseUrl, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20))
+                .withBeforeSend(gate)
                 .generate(List.of(UserMessage.from("你好")), (List<dev.langchain4j.agent.tool.ToolSpecification>) null, new StreamingResponseHandler<AiMessage>() {
                     @Override public void onNext(String token) { text.append(token); }
                     @Override public void onComplete(Response<AiMessage> response) { completed.set(true); done.countDown(); }
@@ -147,6 +150,17 @@ class OpenRouterStaleConnectionRetryTest {
         assertEquals("好的", o.text());
         assertEquals(2, requestIds.size(), "one dropped attempt plus one retry");
         if (server != null) server.close();
+    }
+
+    @Test
+    @DisplayName("第一次发送途中撤回了同意：不重发，本轮以那条拒绝收尾（dev-board#2650）")
+    void aWithdrawalStopsTheRetry() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+        IllegalStateException refusal = new IllegalStateException("withdrawn");
+        Outcome o = run(startServer(1), "awdai_test_key", () -> { if (checks.incrementAndGet() > 1) throw refusal; });
+        assertSame(refusal, o.error());
+        assertFalse(o.completed());
+        assertEquals(1, requestIds.size(), "nothing is sent after the withdrawal");
     }
 
     @Test

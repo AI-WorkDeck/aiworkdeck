@@ -10,7 +10,7 @@
         <h2 dir="auto">{{ assistant.name }}</h2>
         <template v-if="noMatters">
           <span class="ast-none">{{ $t('assistants.matters.empty') }}</span>
-          <component :is="'button'" type="button" class="ast-scope is-action" @click="host.createMatter()">{{ $t('assistants.matters.create') }}</component>
+          <component :is="'button'" type="button" class="ast-scope is-action" @click="host.createMatter(assistant.id)">{{ $t('assistants.matters.create') }}</component>
         </template>
         <component :is="'button'" v-else type="button" class="ast-scope" @click="show('matters')">{{ $t('assistants.matterCount', { count: matterCount }, matterCount) }}</component>
       </header>

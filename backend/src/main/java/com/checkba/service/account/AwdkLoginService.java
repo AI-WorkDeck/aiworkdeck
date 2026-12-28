@@ -447,8 +447,8 @@ public class AwdkLoginService {
         binding.setCreatedAt(LocalDateTime.now());
         binding.setLastLoginAt(LocalDateTime.now());
         bindingRepository.save(binding);
-        log.info("awdk 桥接首登建号: accountId={} -> userId={} username={}",
-                accountId, user.getId(), user.getUsername());
+        log.info("awdk 桥接首登建号: accountId={} -> userId={}",
+                accountId, user.getId());
         return user;
     }
 

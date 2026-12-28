@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.P;
@@ -91,7 +92,7 @@ public class WebTools implements AgentToolComponent {
     @Tool("用博查搜索网页，返回搜索结果摘要，适合最新新闻、监管动态、案例，以及中国大陆以外法域的法律。\n"
             + "何时不用：中国大陆法律法规用 law_search / get_law_article（权威库），并据此引用。")
     public String search_web(@P("搜索关键词") String query) {
-        log.info("Tool: search_web called for query='{}'", query);
+        log.info("Tool: search_web called for query='{}'", LogSafe.chars(query));
 
         // 平台代采档：走网关，成本折算 Credits。失败**绝不静默回落 BYOK**——
         // 那会去花用户自己的 Key（同 licensing-billing 地雷 8）。
@@ -126,19 +127,19 @@ public class WebTools implements AgentToolComponent {
 
             try (Response response = httpClient.newCall(request).execute()) {
                 if (!response.isSuccessful()) {
-                    log.error("Bocha API returned error: {} - {}", response.code(), response.message());
+                    log.error("Bocha API returned error: {} - {}", response.code(), LogSafe.chars(response.message()));
                     return "Error searching web: Bocha API returned " + response.code() + " " + response.message();
                 }
 
                 String responseBody = response.body().string();
-                log.debug("Bocha API response: {}", responseBody);
+                log.debug("Bocha API response: {}", LogSafe.chars(responseBody));
 
                 JsonNode root = objectMapper.readTree(responseBody);
                 
                 // Check for error in response
                 if (root.has("error")) {
                     String errorMsg = root.get("error").asText();
-                    log.error("Bocha API error: {}", errorMsg);
+                    log.error("Bocha API error: {}", LogSafe.chars(errorMsg));
                     return "Error searching web: " + errorMsg;
                 }
 
@@ -146,7 +147,7 @@ public class WebTools implements AgentToolComponent {
             }
 
         } catch (Exception e) {
-            log.error("Failed to search web via Bocha API", e);
+            log.error("Failed to search web via Bocha API", LogSafe.trace(e));
             return "Error searching web: " + e.getMessage();
         }
     }
@@ -224,7 +225,7 @@ public class WebTools implements AgentToolComponent {
     @Tool("打开一个网址并提取其正文。\n"
             + "何时用：已有具体 URL；还没有网址先 search_web。")
     public String browse_url(@P("要打开的网页地址；不带协议时按 https 处理") String url) {
-        log.info("Tool: browse_url called for url='{}'", url);
+        log.info("Tool: browse_url called for url='{}'", LogSafe.chars(url));
         if (url == null || url.isBlank()) {
             return "Error: url is required.";
         }
@@ -236,7 +237,7 @@ public class WebTools implements AgentToolComponent {
         // 这一步只用来提前拒绝，浏览器仍从原始地址打开：途中种的 cookie 要它自己拿到，它的每一跳由 BrowserRequestGate 再查。
         String refusal = refusalAlongRedirects(httpClient, url, guard);
         if (refusal != null) {
-            log.warn("browse_url refused url='{}': {}", url, refusal);
+            log.warn("browse_url refused url='{}': {}", LogSafe.chars(url), LogSafe.chars(refusal));
             return refusal;
         }
 
@@ -250,7 +251,7 @@ public class WebTools implements AgentToolComponent {
             com.microsoft.playwright.Browser browser = playwright.chromium().launch(browserLaunchOptions());
             return renderWithBrowser(browser, url, guard);
         } catch (Exception e) {
-             log.error("Failed to browse url {} with Playwright", url, e);
+             log.error("Failed to browse url {} with Playwright", LogSafe.chars(url), e);
              return "Error browsing URL with Playwright: " + e.getMessage();
         }
     }
@@ -298,7 +299,7 @@ public class WebTools implements AgentToolComponent {
                     browser = playwright.chromium().launch(browserLaunchOptions()
                             .setChannel(channel).setTimeout(SYSTEM_BROWSER_LAUNCH_TIMEOUT_MS));
                 } catch (Exception e) {
-                    log.info("browse_url: system browser '{}' unavailable: {}", channel, e.getMessage());
+                    log.info("browse_url: system browser '{}' unavailable: {}", channel, LogSafe.why(e));
                     continue;
                 }
                 try {
@@ -360,7 +361,7 @@ public class WebTools implements AgentToolComponent {
                 HttpUrl next = parsed.resolve(location);
                 current = next == null ? location : next.toString();
             } catch (IOException e) {
-                log.info("browse_url: redirect probe failed for {}: {}", current, e.getMessage());
+                log.info("browse_url: redirect probe failed for {}: {}", LogSafe.chars(current), LogSafe.why(e));
                 return null;
             }
         }
@@ -385,7 +386,7 @@ public class WebTools implements AgentToolComponent {
         for (String hop : hops) {
             String blocked = guard.apply(com.checkba.util.SsrfGuard.normalize(hop));
             if (blocked != null) {
-                log.warn("browse_url discarded a page that navigated through a blocked target: {}", hop);
+                log.warn("browse_url discarded a page that navigated through a blocked target: {}", LogSafe.chars(hop));
                 return blocked;
             }
         }
@@ -446,7 +447,7 @@ public class WebTools implements AgentToolComponent {
             return render(browser, url, guard);
         } catch (StackOverflowError e) {
             // Playwright 就地派发事件，事件极多的页面仍可能把栈用光：是这一页的问题，不能掀翻整轮对话。浏览器由调用方关
-            log.error("browse_url ran out of stack rendering {}", url, e);
+            log.error("browse_url ran out of stack rendering {}", LogSafe.chars(url), e);
             return TOO_BUSY;
         }
     }
@@ -479,7 +480,7 @@ public class WebTools implements AgentToolComponent {
             try {
                 quiet = gate.shutDown(page);
             } catch (com.microsoft.playwright.PlaywrightException e) {
-                log.warn("browse_url: could not wind down {}: {}", url, e.getMessage());
+                log.warn("browse_url: could not wind down {}: {}", LogSafe.chars(url), e.getMessage());
             }
             if (!quiet) process.kill();
         }
@@ -499,7 +500,7 @@ public class WebTools implements AgentToolComponent {
             try {
                 popup.close();
             } catch (com.microsoft.playwright.PlaywrightException e) {
-                log.debug("browse_url: popup already gone: {}", e.getMessage());
+                log.debug("browse_url: popup already gone: {}", LogSafe.why(e));
             }
         });
 
@@ -523,7 +524,7 @@ public class WebTools implements AgentToolComponent {
         try {
             navResponse = page.navigate(url);
         } catch (Exception e) {
-            log.warn("browse_url navigation failed for {}: {}", url, e.getMessage());
+            log.warn("browse_url navigation failed for {}: {}", LogSafe.chars(url), e.getMessage());
             // 错误文本带着目标地址与连接结果，跳进内网时不能回给模型（等于端口探测）
             String refusal = refusalForHops(observed, gate::check);
             if (refusal != null) {
@@ -538,7 +539,7 @@ public class WebTools implements AgentToolComponent {
                     new com.microsoft.playwright.Page.WaitForLoadStateOptions().setTimeout(20000));
         } catch (Exception e) {
             log.warn("Playwright wait-for-networkidle timed out for {} (continuing with loaded content): {}",
-                    url, e.getMessage());
+                    LogSafe.chars(url), e.getMessage());
         }
         // 先取内容再核对：核对之后页面还可能再跳，那时拿到的内容就没人核对过
         Document doc = Jsoup.parse(page.content(), navResponse == null ? url : navResponse.url());

@@ -45,6 +45,21 @@ spring:
       # 超过这个大小的分块才落临时盘；1GB 意味着一个大分块整块压在堆里
       file-size-threshold: 8MB
 
+# 日志只记长度：这些库会把请求、回答或带字段值的报错原文写进日志，关掉或压在 INFO。
+# 模型调用失败由我们自己记（Model call refused / Background model call failed），数据库报错的
+# SQLState 与错误码由 SqlErrorCodeLogFilter 放行。值要带引号，否则 YAML 把 OFF 读成 false。
+logging:
+  level:
+    dev.langchain4j: "OFF"
+    dev.ai4j: "OFF"
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+    org.hibernate.orm.jdbc.bind: "OFF"
+    org.hibernate.orm.jdbc.extract: "OFF"
+    org.springframework.web: INFO
+    org.apache.http: INFO
+    org.apache.hc: INFO
+    software.amazon.awssdk: INFO
+
 # Actuator 默认全关（桌面 / dev / 无 profile）：不开管理端口、不暴露任何端点、
 # 不采指标，桌面端只多几项自动装配判断。服务器形态由 application-ops.yml 打开。
 management:
@@ -236,6 +251,8 @@ auth:
   review-account:
     identity: ${AUTH_REVIEW_ACCOUNT_IDENTITY:}
     code: ${AUTH_REVIEW_ACCOUNT_CODE:}
+    # 审核账号固定码每日错误次数上限
+    max-wrong-codes-per-day: ${AUTH_REVIEW_ACCOUNT_MAX_WRONG_CODES_PER_DAY:20}
 
 sms:
   enabled: ${SMS_AUTH_ENABLED:false}
@@ -408,6 +425,8 @@ ai:
     zdr-helper-model: deepseek/deepseek-v4-flash
     # 优先、不保证（GM 2026-12-11）：先试零留存供应商（provider.order），挂了照常换到其它家，不带 zdr 硬过滤。
     # kimi-k3 / kimi-k3.1-pro 只有 Wafer 的 ZDR 端点不加价；不能对用户宣称这两个模型零留存。
+    # 以上只说自建服务器用自己的 OpenRouter key 的通道。国际站平台通道按下方 platform.intl 走（强制零留存）：
+    # 有 only 名单的模型（kimi-k3）不用这里的顺序；没有名单的（kimi-k3.1-pro）仍先试 Wafer，但只在零留存端点里选。
     preferred-providers:
       "[moonshotai/kimi-k3]": [wafer]
       "[moonshotai/kimi-k3.1-pro]": [wafer]
@@ -420,10 +439,10 @@ ai:
     pre-text-stall-seconds: 45
   # 系统提示的工具协议（gap P2）：列在这里的通道，只要模型支持工具，提示里就只讲原生函数调用，
   # 不再教 <thinking>/<tool_code> 文本协议（XML 解析器仍保留为兜底，旧会话照常解析）。
-  # 取值是通道名的逗号列表（AWD_CLOUD = 平台通道，OPENROUTER = 自备 Key）；留空 = 全部沿用文本协议提示。
+  # 取值是通道名的逗号列表（AWD_CLOUD = 平台通道，OPENROUTER = 自备 Key，OWN_ACCOUNT = 用户自己的 AI 账户）；留空 = 全部沿用文本协议提示。
   # OLLAMA 不在默认值里：本地模型的原生工具调用不可靠。
   prompt:
-    native-protocol: ${AI_PROMPT_NATIVE_PROTOCOL:AWD_CLOUD,OPENROUTER}
+    native-protocol: ${AI_PROMPT_NATIVE_PROTOCOL:AWD_CLOUD,OPENROUTER,OWN_ACCOUNT}
   # AI 上下文与压缩配置（对应 AiContextProperties，以下均为默认值，可按需覆盖）
   context:
     # 上下文总 token 预算的**兜底值**：只在模型标识解析不出上下文长度时用到
@@ -632,8 +651,16 @@ telemetry:
   ingest-url: https://www.aiworkdeck.com/api/telemetry
   # 应用版本（桌面壳经 AWD_APP_VERSION 注入；单一来源 desktop/package.json）
   app-version: ${AWD_APP_VERSION:dev}
-  # 事项分类兜底用的平价模型
-  classifier-model: deepseek/deepseek-v4-flash
+
+# 内容安全检查记录（user_activity_log 里的 mobile_assistant_content）与系统发起的复核单保存多少天，
+# 见 SafetyRecordRetention。检查记录自写入日起算，复核单自结案起算；低于 180 按 180。
+# 默认 184（满六个月）；各部署取值见 deploy/cloud/README.md。
+safety-records:
+  retention-days: ${AWD_SAFETY_RECORD_RETENTION_DAYS:184}
+
+# 要不要写工具调用记录（user_activity_log 里的 ai_tool 行）。只管这一类，关掉时内容安全检查记录照常写。
+tool-call-records:
+  enabled: ${AWD_TOOL_CALL_RECORDS_ENABLED:true}
 
 # 用户反馈（桌面端右下角浮窗）。设计见 docs/FEEDBACK_OPTIMIZER_DESIGN.md
 feedback:
@@ -916,7 +943,14 @@ litviz:
 # 国际站 OpenRouter 账户只能用开放权重模型：闭源权重（Anthropic/Google/OpenAI）一律以
 # "violation of provider Terms Of Service" 403 拒绝。默认 DeepSeek V4 Pro，高档 Kimi K3，辅助调用 DeepSeek V4 Flash。
 # 国内站（百炼）不读这一段。闭源权重模型族是否提供由 ai.region（下方）与官网 aiRegion 决定（item 302），不再是固定前缀表。
-# 国际站每个请求都带：provider.zdr=true、data_collection=deny、only（下表，按模型）、ignore（中国大陆主机，含模型厂商自家 API）。
+# 国际站平台通道发给 OpenRouter 的模型请求都带 provider.zdr=true、data_collection=deny；另带 only（下表，按模型）与
+# ignore（中国大陆主机，含模型厂商自家 API）。例外：
+# - 表里没有的模型不带 only，其余三项照带（用户另选的模型）；
+# - 反馈分诊、工具预选（Jev）更严：模型不在表里就不发，按各自原来的失败方式退回；尽调参考图在这条通道不提供，不发；
+# - 语音听写：默认模型 mimo 的 only 写在 VoiceDictationService（两家），不带 ignore；换成别的听写模型只看 ai.provider-routing；
+# - 平台地址改成 OpenRouter 与官方中转以外的地址时，这些字段都不带（分诊、工具预选则不发）；
+# - 合作律所账户经官网网关转发，本应用不带这些字段，由网关补。
+# 新增调用点由 IntlPlatformCallSitesTest 守着。
 # only 名单 2026-12-17 按 OpenRouter /api/v1/endpoints/zdr 核对（每家都有 ZDR 端点）。
 platform:
   intl:
@@ -924,12 +958,23 @@ platform:
     deep-model: moonshotai/kimi-k3
     fallback-model: x-ai/grok-4.3
     helper-model: deepseek/deepseek-v4-flash
+    # AI PPT 与图片素材的出图模型（只管国际站；国内站百炼、自备 Key 不读这一行）。要求 OpenRouter 上有零留存端点；
+    # gemini-3-pro-image-preview 2026-12-25 起没有零留存端点，闭源图像模型又被国际站 Workspace 拒。换模型改这一行和下面 only-providers，
+    # 并同步 deploy/ops/health-check.env.example 的 AWD_HC_ZDR_MODELS（每日零留存巡检）。
+    ppt-image-model: microsoft/mai-image-2.7-flash
     ignore-providers: [DeepSeek, Moonshot AI, Alibaba, Baidu, SiliconFlow, StreamLake]
     only-providers:
       "[deepseek/deepseek-v4-pro]": [DeepInfra, Azure]
       "[moonshotai/kimi-k3]": [Together, Fireworks, Amazon Bedrock, Nebius, DeepInfra, Parasail, BaseTen]
       "[x-ai/grok-4.3]": [xAI]
       "[deepseek/deepseek-v4-flash]": [DeepInfra, Azure]
+      # 下面两行 2026-12-26 核对，每家都有 ZDR 端点；两个接口（/images、/api/alpha/decisions）都实测认 only
+      "[microsoft/mai-image-2.7-flash]": [Azure]
+      "[typesafe/jev-1.13]": [TypeSafe]
+    # 请求带 service_tier=default 与价格上限（provider.max_price）。上限默认只用随包的价目表
+    # （resources/ai/openrouter-standard-prices.json），不发任何读取请求；打开后每天读一次 OpenRouter 公开的价目表
+    # （不带密钥、不含内容），读不到沿用上次的或随包那份。
+    price-list-refresh: ${PLATFORM_INTL_PRICE_LIST_REFRESH:false}
 
 # 闭源权重模型（Anthropic / OpenAI / Google，含 ~ 别名）的区域规则（item 302，2026-12-17 GM 批准）。
 # 官网 lib/platform-ai/ai-region.ts 是事实来源（开关 + 国家清单 + 服务端看到的国家），这里是桌面端的离线副本，

@@ -29,6 +29,8 @@ import AwdLoadingBlock from '@/components/AwdLoadingBlock.vue'
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import AssistantAvatarPicker from './AssistantAvatarPicker.vue'
 import { getAssistant, updateAssistant } from '@/services/assistants.js'
+import { swapInitial } from '@/utils/assistantAvatar.js'
+import { defaultAssistantName } from '@/utils/assistantNames.js'
 import { trackProfileSave, profileSaveSettled, unsavedProfile, keepUnsavedProfile } from '@/utils/assistantProfileSaves.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
@@ -47,6 +49,13 @@ export default {
     visible: { type: Boolean, default: true },
   },
   data: () => ({ saved: null, draft: null, error: null, saveError: '', justSaved: false, deleting: false }),
+  watch: {
+    // 切换界面语言时默认助理的名字与头像上的首字跟着变；正在改的不动
+    'assistant.name'(name) {
+      if (this.saved && this.draft.avatar === this.saved.avatar) this.draft.avatar = this.saved.avatar = swapInitial(this.saved.avatar, this.saved.name, name)
+      if (this.saved && this.draft.name === this.saved.name) this.draft.name = this.saved.name = name
+    },
+  },
   mounted() { this._alive = true; this.load() },
   beforeUnmount() {
     this._alive = false
@@ -61,7 +70,10 @@ export default {
         await profileSaveSettled(this.assistant.id)
         const detail = await getAssistant(this.assistant.id)
         const unsaved = unsavedProfile(this.assistant.id)
-        const saved = { name: detail.name || '', avatar: detail.avatar || '', persona: detail.persona || '' }
+        // 库里的名字；默认助理没改过名时，界面上是当前语言的名字与首字
+        this._storedName = detail.name || ''
+        const name = this.assistant.isDefault ? defaultAssistantName(this._storedName, key => this.$t(key)) : this._storedName
+        const saved = { name, avatar: swapInitial(detail.avatar || '', this._storedName, name), persona: detail.persona || '' }
         this.draft = { ...saved, ...unsaved }
         this.saved = saved
         if (this.changes()) this.saveError = this.$t('assistants.saveFailed')
@@ -103,15 +115,23 @@ export default {
     async persistOnce() {
       const patch = this.changes()
       if (!patch) return
+      // 给没改过名的默认助理起名：头像上跟着旧名字的首字换成新名字的，不然会露出库里旧名字的首字
+      if (patch.name != null && this.saved.name !== this._storedName) {
+        const avatar = swapInitial(this.draft.avatar, this.saved.name, patch.name)
+        if (avatar !== this.saved.avatar) patch.avatar = this.draft.avatar = avatar
+      }
       try {
-        await updateAssistant(this.assistant.id, patch)
+        // 只换了色调：首字按库里的名字存，切换语言时还能跟着变
+        const sent = patch.avatar == null || patch.name != null ? patch : { ...patch, avatar: swapInitial(patch.avatar, this.saved.name, this._storedName) }
+        await updateAssistant(this.assistant.id, sent)
         Object.assign(this.saved, patch)
+        if (patch.name != null) this._storedName = patch.name
         keepUnsavedProfile(this.assistant.id, null)
         this.saveError = ''
         this.justSaved = true
         clearTimeout(this._savedTimer)
         this._savedTimer = setTimeout(() => { this.justSaved = false }, SAVED_SHOWN_MS)
-        const { persona, ...shown } = patch
+        const { persona, ...shown } = sent
         this.host.patch({ id: this.assistant.id, ...shown })
       } catch (error) {
         if (this.deleting) return

@@ -160,7 +160,7 @@ class LocalCoreDocumentReadyTest {
     static class TestConfiguration {
         @Bean DocumentGeneratorController generator() {
             var settings = mock(DocumentGeneratorSettings.class); when(settings.enabled()).thenReturn(true);
-            return new DocumentGeneratorController(settings);
+            return new DocumentGeneratorController(settings, null);
         }
         @Bean com.checkba.controller.LocalCoreContentController contents(org.springframework.beans.factory.ObjectProvider<LocalCoreApplication> application) {
             return new com.checkba.controller.LocalCoreContentController(application);

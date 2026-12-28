@@ -116,4 +116,18 @@ class SmsServiceTest {
         assertFalse(message.contains("未授权"), message);
         assertFalse(message.contains("请先"), message);
     }
+
+    @Test
+    @DisplayName("服务商回包里的号码与原话不进日志，错误码照记")
+    void repliesAreLoggedByCodeOnly() {
+        for (String[] c : new String[][]{{"200", "{\"Code\":\"isv.MOBILE_NUMBER_ILLEGAL\",\"Message\":\"13800138000 " + com.checkba.util.CapturedLogs.MARK + "\"}", "code=isv.MOBILE_NUMBER_ILLEGAL"},
+                {"400", "{\"Code\":\"SignatureDoesNotMatch\",\"Message\":\"" + com.checkba.util.CapturedLogs.MARK + "\"}", "HTTP 400 code=SignatureDoesNotMatch"},
+                {"200", com.checkba.util.CapturedLogs.MARK, "短信响应解析失败: ["}}) {
+            SmsService svc = service((url, body, auth) -> new SmsTransport.Reply(Integer.parseInt(c[0]), c[1]));
+            try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+                assertThrows(IllegalArgumentException.class, () -> svc.sendVerificationCode("13800138000", "654321"));
+                assertFalse(logs.assertClean(c[2]).contains("13800138000"));
+            }
+        }
+    }
 }

@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Arkib kes kalis ubah',
   archiveTabExport: 'Eksport',
   archiveTabVerify: 'Sahkan',
-  archiveExportSummary: 'Membungkus fail semasa, sejarah versi (termasuk pemadaman) dan jejak aktiviti yang ditapis ke dalam satu fail ZIP yang boleh disahkan.',
+  archiveExportSummary: 'Membungkus fail semasa, sejarah versi (termasuk pemadaman) dan jejak aktiviti yang ditapis ke dalam satu fail ZIP yang boleh disahkan. Senarai peristiwa dalam jejak aktiviti tidak termasuk rekod tempoh fail dan halaman web yang dibuka, dan hanya mengandungi peristiwa dalam tempoh pengekalan sistem.',
   archiveSigningLabel: 'Tandatangan Ed25519 kes',
   archiveCheckingKey: 'Menyemak kunci tandatangan…',
   archiveKeyReady: 'Kunci tandatangan sedia ({keyId})',

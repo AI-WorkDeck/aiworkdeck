@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "ยังไม่เริ่มทดลองใช้ · {days} วัน / {calls} เทิร์น AI",
-  "trialActive": "ช่วงทดลองใช้ · เหลืออีก {days} วัน · เหลือ {calls} เทิร์น AI",
-  "trialExhaustedCalls": "เทิร์น AI ในช่วงทดลองใช้ถูกใช้หมดแล้ว",
-  "trialExpiredDays": "สิ้นสุดช่วงทดลองใช้แล้ว",
-  "trialStale": "(ออฟไลน์, ยอดคงเหลือรอการซิงก์)",
-  "trialTerms": "เป็นไปตามข้อตกลง",
   "standardUserRole": "ผู้ใช้ทั่วไป",
   "backToProjectList": "กลับไปยังโปรเจกต์",
   "confirmBtn": "ยืนยัน",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "ลงทะเบียนสำเร็จ",
   "registerFailedToast": "การลงทะเบียนล้มเหลว",
   "newOrOpenProjectTitle": "สร้างหรือเปิดโปรเจกต์",
-  "newProjectSubtitle": "โปรเจกต์เป็นเพียงโฟลเดอร์บนคอมพิวเตอร์ของคุณ: ไฟล์จะอยู่ในตำแหน่งเดิมและมองเห็นได้ตลอดเวลาใน Finder",
+  "newProjectSubtitle": "โปรเจกต์เป็นเพียงโฟลเดอร์บนคอมพิวเตอร์ของคุณ: ไฟล์จะอยู่ในตำแหน่งเดิมและคุณดูได้จากโฟลเดอร์นั้นตลอดเวลา",
   "openFolderTitle": "เปิดโฟลเดอร์…",
   "openFolderDesc": "เปิดโฟลเดอร์ที่มีอยู่บนคอมพิวเตอร์ของคุณเป็นโปรเจกต์ — ไฟล์จะถูกเพิ่มลงในแผนผังไฟล์โดยอัตโนมัติ",
   "createFolderTitle": "โฟลเดอร์โปรเจกต์ใหม่…",
@@ -330,7 +324,6 @@ export default {
     "notSignedIn": "ยังไม่ได้ลงชื่อเข้าใช้",
     "pasteKeyAdvanced": "ขั้นสูง: วางคีย์บัญชี",
     "pasteKeyCollapse": "ซ่อน",
-    "pasteKeyConsentRequired": "ยืนยันข้อตกลงทั้งสองรายการด้านบนก่อนเชื่อมต่อ",
     "mobileSyncTitle": "การซิงค์จากมือถือ",
     "mobileSyncDesc": "รูปภาพและไฟล์บันทึกเสียงที่ถ่าย/อัดในแอปมือถือจะถูกส่งไปยังโปรเจกต์ที่ตรงกันบนคอมพิวเตอร์เครื่องนี้",
     "mobileSyncNeedsLogin": "ยังไม่ได้ลงชื่อเข้าใช้: การซิงค์จากมือถือปิดอยู่ ระบบจะเปิดใช้งานเมื่อคุณลงชื่อเข้าใช้ด้วยบัญชี AI WorkDeck เดียวกัน",

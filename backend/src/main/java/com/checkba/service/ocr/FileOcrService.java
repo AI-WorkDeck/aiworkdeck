@@ -114,8 +114,14 @@ public class FileOcrService {
 
     public Outcome run(Long projectId, Long fileId, Long userId, Request request) throws Exception {
         Output output = request.output() == null ? Output.TEXT : request.output();
-        ProjectFile file = files.getFile(fileId);
-        if (file == null || !projectId.equals(file.getProjectId()) || Boolean.TRUE.equals(file.getIsDeleted()))
+        ProjectFile file;
+        try {
+            file = files.getFile(fileId);
+        } catch (IllegalArgumentException missing) {
+            file = null;
+        }
+        // 先看这个人读不读得到，再说别的：下面的提示带文件名
+        if (file == null || !projectId.equals(file.getProjectId()) || !access.canRead(file, userId))
             throw new IllegalArgumentException(LangText.of("文件不存在或不属于该项目", "File does not exist or does not belong to this project"));
         if (Boolean.TRUE.equals(file.getIsFolder()) || !extractor.isOcrSupported(file.getName()))
             throw new IllegalArgumentException(LangText.of(
@@ -123,7 +129,6 @@ public class FileOcrService {
                     "\"" + file.getName() + "\" is not supported for OCR (PDF and common images only)"));
         if (access.isClient(projectId, userId))
             throw new IllegalArgumentException(LangText.of("客户无权访问资源管理器", "Clients do not have access to the Explorer"));
-        access.requireRead(file, userId);
         if (output != Output.TEXT && !members.hasWritePermission(projectId, userId))
             throw new IllegalArgumentException(LangText.of("无权修改该项目的文件", "You do not have permission to modify files in this project"));
         String jobId = request.jobId();

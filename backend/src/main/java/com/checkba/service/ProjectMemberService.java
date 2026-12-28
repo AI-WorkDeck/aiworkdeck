@@ -503,7 +503,7 @@ public class ProjectMemberService {
         lockCloudMembership(projectId);
         String requesterRole = getMemberRole(projectId, requesterId);
         String targetRole = getMemberRole(projectId, targetUserId);
-        if (targetRole == null) {
+        if (targetRole == null || requesterRole == null) {
             throw new IllegalArgumentException(LangText.of("成员不存在", "Member not found"));
         }
         boolean allowed = !"OWNER".equals(targetRole) && !targetRole.startsWith("CLIENT")

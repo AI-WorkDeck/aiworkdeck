@@ -3,6 +3,7 @@
 
 package com.checkba.service.meeting;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.MeetingRecordingRepository;
@@ -76,14 +77,15 @@ public class MeetingAutoInterviewService {
         this.settings = settings;
         this.messages = messages;
         this.drafter = (projectId, userId, system, user) -> {
-            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> models.getObject().getAuxChatModel()
-                    .generate(List.of(SystemMessage.from(system), UserMessage.from(user))));
+            var model = PlatformAiUserScope.call(userId, () -> models.getObject().getAuxChatModel());
+            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> model.generate(List.of(SystemMessage.from(system), UserMessage.from(user))));
             try {
                 TokenUsageService tokens = usage.getIfAvailable();
                 if (tokens != null && r.tokenUsage() != null)
-                    tokens.recordUsage(projectId, userId, models.getObject().auxModelIdInEffect(), r.tokenUsage(), null);
+                    tokens.recordUsage(projectId, userId,
+                            models.getObject().modelIdOf(model), r.tokenUsage(), null);
             } catch (Exception e) {
-                log.warn("auto interview usage record failed: {}", e.toString());
+                log.warn("auto interview usage record failed: {}", LogSafe.why(e));
             }
             return r.content() == null ? "" : r.content().text();
         };
@@ -124,7 +126,7 @@ public class MeetingAutoInterviewService {
             }
             transcriptionService.startTranscription(meeting.getId());
         } catch (Exception e) {
-            log.warn("auto interview: landing hook failed project={} file={}: {}", projectId, fileId, e.toString());
+            log.warn("auto interview: landing hook failed project={} file={}: {}", projectId, fileId, LogSafe.why(e));
             if (meeting != null && meeting.getId() != null && MeetingRecording.AUTO_PENDING.equals(meeting.getAutoInterview())) {
                 fail(meetings.findById(meeting.getId()).orElse(meeting), brief(e));
             }
@@ -146,14 +148,14 @@ public class MeetingAutoInterviewService {
         try {
             pending = meetings.findByAutoInterviewIn(Set.of(MeetingRecording.AUTO_PENDING));
         } catch (Exception e) {
-            log.debug("auto interview tick skipped: {}", e.toString());
+            log.debug("auto interview tick skipped: {}", LogSafe.why(e));
             return;
         }
         for (MeetingRecording m : pending) {
             try {
                 advance(m);
             } catch (Exception e) {
-                log.warn("auto interview: meeting {} failed: {}", m.getId(), e.toString());
+                log.warn("auto interview: meeting {} failed: {}", m.getId(), LogSafe.why(e));
             }
         }
     }
@@ -202,7 +204,7 @@ public class MeetingAutoInterviewService {
                     LangText.of("「" + m.getTitle() + "」已自动转写并生成「" + file.getName() + "」，请核对后使用。",
                             "\"" + m.getTitle() + "\" was transcribed and \"" + file.getName() + "\" was generated. Please review it before use."));
         } catch (Exception e) {
-            log.warn("auto interview: generation failed meeting={}: {}", m.getId(), e.toString());
+            log.warn("auto interview: generation failed meeting={}: {}", m.getId(), LogSafe.why(e));
             fail(meetings.findById(m.getId()).orElse(m), LangText.of("生成笔录失败：", "Interview record generation failed: ") + brief(e)
                     + LangText.of(" 转写稿已保留，可在会议录音面板手动生成。", " The transcript is kept; generate it manually from the recording panel."));
         }
@@ -223,7 +225,7 @@ public class MeetingAutoInterviewService {
                     List.of(m.getCreatedBy()), m.getProjectId(), "meeting-" + m.getId() + "-interview-" + outcome,
                     "notification", title, body.length() > 4000 ? body.substring(0, 4000) : body, "none", Map.of());
         } catch (Exception e) {
-            log.warn("auto interview: notification failed meeting={}: {}", m.getId(), e.toString());
+            log.warn("auto interview: notification failed meeting={}: {}", m.getId(), LogSafe.why(e));
         }
     }
 

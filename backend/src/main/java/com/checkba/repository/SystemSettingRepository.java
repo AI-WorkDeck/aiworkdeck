@@ -11,6 +11,8 @@ import java.util.Optional;
 public interface SystemSettingRepository extends JpaRepository<SystemSetting, Long> {
 
     Optional<SystemSetting> findByKey(String key);
+
+    java.util.List<SystemSetting> findByKeyStartingWith(String prefix);
 }
 
 

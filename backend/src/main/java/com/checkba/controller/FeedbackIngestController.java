@@ -201,6 +201,7 @@ public class FeedbackIngestController {
             m.put("appVersion", fb.getAppVersion());
             m.put("platform", fb.getPlatform());
             m.put("contextJson", fb.getContextJson());
+            m.put("systemReview", fb.isSystemReview());
             m.put("attempts", fb.getAttempts());
             m.put("createdAt", fb.getCreatedAt() == null ? null : fb.getCreatedAt().toString());
             List<Map<String, Object>> atts = new ArrayList<>();

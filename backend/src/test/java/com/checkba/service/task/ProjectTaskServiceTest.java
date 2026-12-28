@@ -70,12 +70,15 @@ class ProjectTaskServiceTest {
     private ProjectMemberService memberService;
     private ProjectService projectService;
     private ProjectTaskService service;
+    /** 看事项的人：律师账号。 */
+    private Long viewer;
 
     @BeforeEach
     void setUp() {
         memberService = mock(ProjectMemberService.class);
         projectService = mock(ProjectService.class);
         service = new ProjectTaskService(taskRepository, fileRepository, taskFileRepository, userRepository, memberService, projectService);
+        viewer = saveUser("viewer-" + java.util.UUID.randomUUID(), "Viewer").getId();
     }
 
     private User saveUser(String username, String displayName) {
@@ -132,7 +135,7 @@ class ProjectTaskServiceTest {
         ProjectFile file = saveFile(1L, "起诉状.docx", false);
         ProjectTask t = service.createTask(1L, file.getId(), "任务", LocalDate.of(2026, 9, 1), null, 10L);
 
-        List<Map<String, Object>> tasks = service.listByProject(1L, null, null);
+        List<Map<String, Object>> tasks = service.listByProjectFor(viewer, 1L, null, null, null);
         assertEquals(1, tasks.size());
         assertEquals("起诉状.docx", tasks.get(0).get("fileName"));
         assertEquals(t.getId(), tasks.get(0).get("id"));
@@ -224,7 +227,7 @@ class ProjectTaskServiceTest {
         ProjectFile deletedFile = saveFile(1L, "已删除的文件.docx", true);
         service.createTask(1L, deletedFile.getId(), "锚定已删文件的任务", LocalDate.of(2026, 9, 1), null, 10L);
 
-        List<Map<String, Object>> tasks = service.listByProject(1L, null, null);
+        List<Map<String, Object>> tasks = service.listByProjectFor(viewer, 1L, null, null, null);
         assertEquals(1, tasks.size());
         assertNotNull(tasks.get(0).get("fileId"));
         assertNull(tasks.get(0).get("fileName"));
@@ -309,7 +312,7 @@ class ProjectTaskServiceTest {
         legacy.setUserId(10L);
         taskRepository.save(legacy);
 
-        Map<String, Object> dto = service.listByProject(1L, null, null).stream()
+        Map<String, Object> dto = service.listByProjectFor(viewer, 1L, null, null, null).stream()
                 .filter(m -> "旧行".equals(m.get("title"))).findFirst().orElseThrow();
         assertEquals("DEADLINE", dto.get("type"));
         assertEquals("NORMAL", dto.get("priority"));
@@ -434,10 +437,10 @@ class ProjectTaskServiceTest {
         service.createTask(1L, draft("只关联b", null, null, null, null, null, List.of(b.getId())), 10L);
         service.createTask(1L, draft("无文件", null, null, null, null, null, null), 10L);
 
-        List<Object> byB = service.listByProject(1L, null, null, b.getId()).stream().map(m -> m.get("title")).toList();
+        List<Object> byB = service.listByProjectFor(viewer, 1L, null, null, b.getId()).stream().map(m -> m.get("title")).toList();
         assertEquals(2, byB.size());
         assertTrue(byB.containsAll(List.of("首个是a", "只关联b")));
-        List<Object> byA = service.listByProject(1L, null, null, a.getId()).stream().map(m -> m.get("title")).toList();
+        List<Object> byA = service.listByProjectFor(viewer, 1L, null, null, a.getId()).stream().map(m -> m.get("title")).toList();
         assertEquals(List.of("首个是a"), byA);
     }
 
@@ -456,7 +459,7 @@ class ProjectTaskServiceTest {
         service.updateTask(done.getId(), markDone);
         service.createTask(3L, null, "不可见项目", today, null, 10L);
 
-        Map<String, Object> sum = service.summarize(List.of(1L, 2L), today);
+        Map<String, Object> sum = service.summarize(viewer, List.of(1L, 2L), today);
         assertEquals(1, sum.get("overdue"));
         assertEquals(2, sum.get("today"));
         assertEquals(3, sum.get("week"));
@@ -464,9 +467,21 @@ class ProjectTaskServiceTest {
         Map<String, Object> next = (Map<String, Object>) sum.get("nextDue");
         assertEquals("今天全天", next.get("title"), "同日全天排在有时刻的前面");
 
-        Map<String, Object> empty = service.summarize(List.of(), today);
+        Map<String, Object> empty = service.summarize(viewer, List.of(), today);
         assertEquals(0, empty.get("overdue"));
         assertNull(empty.get("nextDue"));
+    }
+
+    @Test
+    @DisplayName("#2588 summary 的「今天」跟用户走：北京 24 日凌晨 = UTC 23 日，23 日到期的在大陆站已逾期、在国际站是今天")
+    void summarizeUsesTheUsersToday() {
+        service.createTask(1L, null, "举证", LocalDate.of(2026, 12, 23), null, 10L);
+        java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);
+        service.userClock = new com.checkba.service.UserClock(false, "cn", at);
+        assertEquals(1, service.summarize(1L, List.of(1L)).get("overdue"));
+        service.userClock = new com.checkba.service.UserClock(false, "intl", at);
+        assertEquals(0, service.summarize(1L, List.of(1L)).get("overdue"));
+        assertEquals(1, service.summarize(1L, List.of(1L)).get("today"));
     }
 
     @Test
@@ -475,12 +490,12 @@ class ProjectTaskServiceTest {
         com.checkba.model.entity.Project mine = new com.checkba.model.entity.Project();
         mine.setId(101L);
         mine.setName("我的案");
-        when(projectService.getUserProjects(7L)).thenReturn(List.of(mine));
+        when(projectService.getUserProjects(viewer)).thenReturn(List.of(mine));
         taskRepository.save(rawTask(101L, "我的截止", LocalDate.of(2026, 9, 3)));
         taskRepository.save(rawTask(101L, "区间外", LocalDate.of(2026, 12, 3)));
         taskRepository.save(rawTask(202L, "别人的案", LocalDate.of(2026, 9, 3)));
 
-        List<Map<String, Object>> out = service.listForUser(7L, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 7));
+        List<Map<String, Object>> out = service.listForUser(viewer, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 7));
 
         assertEquals(1, out.size(), out.toString());
         assertEquals("我的截止", out.get(0).get("title"));

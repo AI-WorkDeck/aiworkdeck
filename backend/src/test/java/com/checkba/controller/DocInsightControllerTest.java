@@ -48,8 +48,16 @@ class DocInsightControllerTest {
 
     @Mock
     private DocInsightService svc;
+    @Mock
+    private com.checkba.service.platform.PaidServicePrices prices;
     @InjectMocks
     private DocInsightController controller;
+
+    @org.junit.jupiter.api.BeforeEach
+    void runsWhatIsPaid() throws Exception {
+        org.mockito.Mockito.lenient().when(prices.spend(any(), any()))
+                .thenAnswer(inv -> inv.<com.checkba.service.platform.PaidCallScope.Work<?, ?>>getArgument(1).run());
+    }
 
     private final ObjectMapper om = new ObjectMapper();
 
@@ -193,6 +201,19 @@ class DocInsightControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(1))
                     .andExpect(jsonPath("$.message").value("条目不存在"));
+        }
+    }
+
+    @Test
+    void paidRoutesPassTheAccountThatSawThePrice() throws Exception {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(9L);
+            org.mockito.Mockito.doReturn(null).when(prices).spend(any(), any()); // 账户对不上：不往下走
+            mvc().perform(post("/api/projects/1/insight/parse").header("X-Session-Id", "sess").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"docFileId\":10,\"payer\":\"cn:a#k\"}"));
+            mvc().perform(post("/api/projects/1/insight/entities/3/refresh").header("X-Session-Id", "sess").param("payer", "cn:a#k"));
+            verify(prices, org.mockito.Mockito.times(2)).spend(eq("cn:a#k"), any());
+            org.mockito.Mockito.verifyNoInteractions(svc);
         }
     }
 }

@@ -19,4 +19,8 @@ public interface AccountBindingRepository extends JpaRepository<AccountBinding, 
     long deleteByUserId(Long userId);
 
     List<AccountBinding> findByIdGreaterThan(Long id);
+
+    /** 官网账户已注销。只取一个值，每次都真的查库；要先锁住 app_users 那一行再问，注销也是先锁它。 */
+    @org.springframework.data.jpa.repository.Query("select count(b) > 0 from AccountBinding b where b.userId = :userId and b.closedAt is not null")
+    boolean closedOnWebsite(@org.springframework.data.repository.query.Param("userId") Long userId);
 }

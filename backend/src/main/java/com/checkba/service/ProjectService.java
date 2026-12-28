@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONUtil;
 import com.checkba.model.dto.ProjectCreateRequest;
 import com.checkba.model.entity.Project;
@@ -188,7 +189,7 @@ public class ProjectService {
                     projectVariableService.createOrUpdateVariable(var);
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                log.warn("上市公司资料取回失败: project={}", savedProject.getId(), LogSafe.trace(e));
             }
         }
 
@@ -272,6 +273,7 @@ public class ProjectService {
             }
         }
 
+        boolean accountClient = userRepository.findById(userId).map(u -> "CLIENT".equalsIgnoreCase(u.getRole())).orElse(false);
         // Batch fetch managers to avoid N+1 (optimization for later, simple loop for now)
         return projects.stream().map(p -> {
             ProjectCardDTO dto = new ProjectCardDTO();
@@ -289,6 +291,14 @@ public class ProjectService {
                 // 2. Check member role
                 projectMemberRepository.findByProjectIdAndUserId(p.getId(), userId)
                         .ifPresent(m -> dto.setMyRole(m.getRole()));
+            }
+
+            // 「下一步」、本机文件夹位置与负责人只给律师看
+            if (accountClient || (dto.getMyRole() != null && dto.getMyRole().startsWith("CLIENT"))) {
+                Map<String, String> shown = new HashMap<>(dto.getProfile());
+                shown.keySet().removeAll(ProjectProfileService.STAFF_ONLY_KEYS);
+                dto.setProfile(shown);
+                return dto;
             }
 
             // Determine Manager info
@@ -588,9 +598,10 @@ public class ProjectService {
                 .setParameter("pid", id)
                 .executeUpdate();
         // Suggestion feedback has no project_id; remove it while the conversation messages still exist.
+        // The "AI changes withdrawn" marks are kept per matter under project-<id> (ChatSuggestionService).
         entityManager.createQuery(
-                        "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid)")
-                .setParameter("pid", id)
+                        "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
+                .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
         for (String entity : PROJECT_SCOPED_ENTITIES) {
             entityManager.createQuery("delete from " + entity + " e where e.projectId = :pid")
@@ -614,6 +625,9 @@ public class ProjectService {
         // memory_remote 按 repoKey 建索引、没有 projectId 列，上面那套
         // 「delete from E where e.projectId = :pid」批量语句吃不到它。
         memoryRemoteRepository.findByRepoKey(memoryRepoKey).ifPresent(memoryRemoteRepository::delete);
+        // addin_git_repo_link 的列叫 cloud_project_id，也不在上面那套里；行里有成员各自的访问令牌（加密存放）
+        entityManager.createQuery("delete from AddinGitRepoLink l where l.cloudProjectId = :pid")
+                .setParameter("pid", id).executeUpdate();
         completionEntryRepository.deleteByScopeKey("p:" + id);
         projectRepository.deleteById(id);
         storageResolver.invalidate(id);
@@ -629,6 +643,8 @@ public class ProjectService {
                 log.warn("项目已删除，通知本地监听失败: project={} ({})", id, e.toString());
             }
             if (!officialCloud) deleteDirectoryQuietly(projectDir);
+            deleteDirectoryQuietly(storageResolver.globalRoot()
+                    .resolve(com.checkba.service.mobile.DocumentMirrorWriter.KEPT_ROOT).resolve(Long.toString(id)));
             if (ownsHistory) deleteDirectoryQuietly(gitDir);
             else log.warn("版本库目录属于另一个项目，删除项目时保留: project={}, gitDir={}", id, gitDir);
             deleteDirectoryQuietly(memoryGitDir);

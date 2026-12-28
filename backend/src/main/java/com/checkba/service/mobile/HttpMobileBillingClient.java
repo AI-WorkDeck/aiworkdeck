@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -128,6 +129,11 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         } catch (java.time.DateTimeException e) {
             throw unavailable();
         }
+    }
+
+    @Override
+    public String currency(String accountId) {
+        return call(Map.of("action", "balance", "accountId", accountId)).path("currency").textValue();
     }
 
     @Override
@@ -601,7 +607,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
             try {
                 return om.readTree(resp.body());
             } catch (Exception e) {
-                log.warn("统一账户记账口响应解析失败: body={}", resp.body());
+                log.warn("统一账户记账口响应解析失败: body={}", LogSafe.chars(resp.body()));
                 throw unavailable();
             }
         }
@@ -658,7 +664,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
                             "The top-up request was rejected. Please try again later or contact support."),
                     machineError);
         }
-        log.warn("统一账户记账口调用失败: status={}, body={}", status, resp.body());
+        log.warn("统一账户记账口调用失败: {}", LogSafe.upstream(status, resp.body(), null));
         // machineError 带上：5xx 也可能是官网明确的业务状态（如 wx-phone 的 503
         // wx_not_configured），调用方要据它翻文案；对其余 5xx 它本来就是 null。
         throw unavailable(machineError);

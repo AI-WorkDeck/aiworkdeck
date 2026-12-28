@@ -95,6 +95,31 @@
   与 `client_max_body_size 9m`（比后端 8 MB 的上限大一档，超限由后端回 413，手机立刻收到失败）。不加的话，超过 16KB 的对话会被 nginx 写进 `client_body_temp`，
   违反隐私政策「不存磁盘」。加完 `nginx -t && nginx -s reload`，再用
   `nginx -T | grep -c 'proxy_request_buffering off'` 核对（至少 2），然后才上 jar。
+- 内容安全检查记录与系统复核单的保存天数：`AWD_SAFETY_RECORD_RETENTION_DAYS`（即 `safety-records.retention-days`），默认 184，低于 180 按 180。各部署取值：
+  - 国内站（云端与案件库）：部署带这项配置的版本时**显式写 180**；国内站新的隐私文字生效当天去掉这一行并重启，回到默认 184。
+  - 国际站：写 180，长期保留，不改 184。
+  - 自行部署：按所在法域的要求设置。
+
+  重启后核对启动日志「内容安全检查记录与系统复核单保存 N 天」。
+  系统复核单自结案起算、没结案的不删；满 30 天没结案每天 09:00（服务器时间）记一条 WARN，
+  `journalctl -u aiworkdeck-cloud | grep 没有结案` 可查。
+- 工具调用记录：`AWD_TOOL_CALL_RECORDS_ENABLED=false` 时本服务器不写 `user_activity_log` 的 `ai_tool` 行，默认照常写。
+  各站按当前公布的隐私文字决定是否写入，取值见内部部署记录；改完重启，核对启动日志「工具调用记录：写入 / 不写入」。
+  已写入的行不受影响，照常 180 天清理；内容安全检查记录与应用日志也不受影响。
+- **核对「官网已注销、后端还留着」的账号（只读）**：`GET /api/admin/closed-accounts`，北京、新加坡、案件库三处用法相同，要管理员会话。
+  在服务器上走回环，不经公网：
+  ```bash
+  read -rs SID   # 管理员登录后的 sessionId，不进命令历史
+  curl -s -H "X-Session-Id: $SID" http://127.0.0.1:9696/api/admin/closed-accounts   # 案件库端口 9797
+  ```
+  返回 `{"checked":核对过的账户关联数,"accounts":[{"userId":12,"lastActiveAt":"2026-12-20T09:30:00","rows":{"app_users":1,"account_binding":1,…}}]}`，只有账号编号与各表行数。
+  `lastActiveAt` 是最近一次登录、使用或活动记录的时间（服务器时间），只有时间。为空或偏旧不等于没人在用：会话闲置 7 天会被清掉，活动记录也随注销通知删了。
+  **列出来的账号可能仍有人在用**：在官网注销后，后端只作废登录、删平台 AI 密钥、云端连接与活动记录，账号还在，本人还能用手机验证码重新登录 App。`lastActiveAt` 在注销之后的，先别清。
+  **服务器停机超过 5 天，恢复后要跑一次这份报告**：官网只保留注销通知 7 天，过期的通知后端收不到。
+  判断依据是逐条拿 `account_binding` 的官网账户 id 问官网（内部记账口 `balance`），官网明确答「查无此账户」才列出；
+  有一条问不清就不出报告。它不删任何东西，也没有对应的删除接口；要不要清理由人工看过再定。
+  对官网不是完全只读：每个关联各问一次，官网会顺带刷新部分账户的积分快照；账号多时会慢。
+  看不到的两类：关联行已经不在的账号（官网注销后，本人又在手机上读过一次余额，关联行就会被清掉）；不带 `user_id` 列的表里的数据（如项目里的文件内容）。
 - 更新后端：本地重新 package → scp 覆盖 backend.jar → `systemctl restart aiworkdeck-cloud`
 
   **package 必须带 `-Djavacpp.platform=linux-x86_64`**：
@@ -144,6 +169,7 @@
 | `<实例>-heap` | 堆占用 ≥90% `-Xmx` | 3 |
 | `<实例>-dbpool` | Hikari 有线程在排队取连接 | 3 |
 | `<标签>-disk` | 可用 <10% 或 <5GB | 2 |
+| `zdr-<模型>` | `AWD_HC_ZDR_MODELS` 里的模型在 OpenRouter 上没有 ZDR 供应商，或清单拉取失败（默认不启用；每 24 小时查一次，故障时每天提醒一次） | 1 |
 
 报一次后保持安静直到恢复（恢复只发邮件，短信模板只有「失败」一种），持续故障每 6 小时再提醒。
 `--dry-run` 只打印不发、不写状态；`--test` 发一条测试告警。阈值见 `deploy/ops/health-check.env.example`。

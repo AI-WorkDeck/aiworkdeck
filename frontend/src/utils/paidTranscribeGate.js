@@ -9,13 +9,16 @@ import {
 } from '@/services/api.js'
 import { showDialog } from '@/utils/dialog.js'
 import { t } from '@/i18n'
+import { getAppLanguage } from '@/utils/appLanguage.js'
 import { host } from '@/services/host.js'
+import { activeSite, loadSiteLinks } from '@/utils/siteLinks.js'
+import { currencySymbol } from '@/utils/prices.js'
 import { confirmPaidTranscription as confirmCore } from '@/utils/paidTranscribeConfirm.js'
 
 /**
  * 生效档位 + 这份音频已有记录的状态。
  * **优先读会议列表**（项目成员可读，后端带 tier）：团队服务器上的非管理员读不到机器级的
- * /api/platform-services，按「读不到照样问」会被误问一句扣 Credits，而服务器模式根本没有平台档。
+ * /api/platform-services，按「读不到照样问」会被误问一句扣余额，而服务器模式根本没有平台档。
  * 列表没带 tier（旧后端）才退回 /api/platform-services。
  */
 async function getContext(opts) {
@@ -40,7 +43,7 @@ async function getContext(opts) {
   return { provider: asr.provider || null, platformAvailable: s.platformAvailable !== false, existingStatus, configured }
 }
 
-// 与工作台顶栏 Credits chip 同一个端点；未连接或官网不可达时不显示余额，不拿 0 冒充
+// 与工作台顶栏余额 chip 同一个端点；未连接或官网不可达时不显示余额，不拿 0 冒充
 async function getBalanceCents() {
   const d = await getAccountBalance()
   if (!d || !d.connected || d.available === false) return null
@@ -55,7 +58,7 @@ async function getAsrPrice() {
 
 /**
  * @param {{durationMs?: number, projectId?: string|number, audioFileId?: string|number}} [opts]
- * @returns {Promise<boolean>} true = 用户确认（或确定不扣 Credits），可以提交
+ * @returns {Promise<boolean>} true = 用户确认（或确定不扣费），可以提交
  */
 export function confirmPaidTranscription(opts) {
   const o = opts || {}
@@ -67,5 +70,7 @@ export function confirmPaidTranscription(opts) {
     localPossible: () => !!host.model,
     showDialog,
     t,
+    getLocale: getAppLanguage,
+    getCurrency: async () => { await loadSiteLinks(); return currencySymbol(activeSite()) },
   })
 }

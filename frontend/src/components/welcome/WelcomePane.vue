@@ -33,8 +33,10 @@
         <text class="welcome-reviews-open">{{ $t('workbench.reviewsOpen') }}</text>
       </view>
 
+      <FirstTasks v-if="showFirstTasks" :busy="firstTaskBusy" @start="$emit('start-first-task', $event, quickPrompt)" @close="endFirstTasks" />
+
       <!-- 项目已打开时只留右侧 AI 面板一个提问框；这里退成一排快捷按钮（dev-board#2460 owner 定） -->
-      <view class="welcome-quick-chat" :class="{ 'is-tools-only': inProject }" @keydown.esc="showModelDropdown = false">
+      <view v-if="!isClientUser" class="welcome-quick-chat" :class="{ 'is-tools-only': inProject }" @keydown.esc="showModelDropdown = false">
         <textarea
           v-if="!inProject"
           v-model="quickPrompt"
@@ -52,13 +54,13 @@
               <text>{{ selectedModelLabel }}</text>
               <svg class="welcome-quick-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </view>
-            <view class="welcome-quick-tool" data-quick="new-docx" @tap="$emit('quick-create-doc', 'docx')">
+            <view class="welcome-quick-tool" data-quick="new-docx" @tap="endFirstTasks(); $emit('quick-create-doc', 'docx')">
               <svg class="welcome-quick-tool-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path v-for="(d, gi) in ICONS.filePlus" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
               <text>{{ $t('workbench.welcome.quickNewDocx') }}</text>
             </view>
-            <view class="welcome-quick-tool" data-quick="new-md" @tap="$emit('quick-create-doc', 'md')">
+            <view class="welcome-quick-tool" data-quick="new-md" @tap="endFirstTasks(); $emit('quick-create-doc', 'md')">
               <svg class="welcome-quick-tool-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path v-for="(d, gi) in ICONS.docText" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -184,7 +186,9 @@
           <text class="welcome-telemetry-close" :title="$t('welcome.componentsNoticeDismiss')" @tap="$emit('dismiss-components')">×</text>
         </view>
         <view v-if="telemetryNoticeVisible" class="welcome-telemetry">
-          <text class="welcome-link welcome-telemetry-text" @tap="openTelemetrySettings">{{ $t('welcome.telemetryNotice') }}</text>
+          <!-- 服务器上的非管理员关不了统计：只说明，不给去设置的链接 -->
+          <text v-if="telemetryManagedByAdmin" class="welcome-telemetry-text">{{ $t('welcome.telemetryNoticeManaged') }}</text>
+          <text v-else class="welcome-link welcome-telemetry-text" @tap="openTelemetrySettings">{{ $t('welcome.telemetryNotice') }}</text>
           <text class="welcome-telemetry-close" :title="$t('welcome.telemetryNoticeDismiss')" @tap="dismissTelemetryNotice">×</text>
         </view>
       </view>
@@ -201,7 +205,7 @@
 <script>
 import { getMyProjects, getTelemetrySettings, fetchAiModels } from '@/services/api.js'
 import { getRecentProjectIds } from '@/utils/recentProjects.js'
-import { getCurrentUser } from '@/utils/auth.js'
+import { cachedIsAdmin, getCurrentUser } from '@/utils/auth.js'
 import { isDesktopHost, host } from '@/services/host.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
@@ -210,9 +214,12 @@ import { buildRecentProjects } from './welcomeRecent.js'
 import { loadTelemetryNoticeDismissed, saveTelemetryNoticeDismissed } from '@/pages/project-overview/welcomeTab.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import FolderCatalog from './FolderCatalog.vue'
+import FirstTasks from './FirstTasks.vue'
+import { closeFirstTasks, firstTasksOver } from './firstTasks.js'
 import AccountProjectCatalog from '@/components/project-list/AccountProjectCatalog.vue'
 import ModelSelectorDropdown from '@/components/ModelSelectorDropdown.vue'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
+import { processingGroups } from '@/utils/modelProcessing.js'
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import CloudAcceptDialog from '@/components/CloudAcceptDialog.vue'
 import { createLocalServiceRetry } from '@/utils/localServiceRetry.js'
@@ -224,7 +231,7 @@ let overlaySeq = 0
 
 export default {
   name: 'WelcomePane',
-  components: { ModelSelectorDropdown, CloudAcceptDialog, FolderCatalog, AccountProjectCatalog },
+  components: { FirstTasks, ModelSelectorDropdown, CloudAcceptDialog, FolderCatalog, AccountProjectCatalog },
   inject: {
     leaveWorkbench: { default: null },
     deleteWorkspaceProject: { default: null },
@@ -243,8 +250,12 @@ export default {
     componentsWithSlides: { type: Boolean, default: true },
     /** C1: matters waiting for the lawyer across plugins serving the "reviews" entry; null = no such entry */
     reviewCount: { type: Number, default: null },
+    /** A first task is being opened: no second click */
+    firstTaskBusy: { type: Boolean, default: false },
+    /** No project open, or the scratch workspace, where the samples are kept */
+    firstTasksHere: { type: Boolean, default: false },
   },
-  emits: ['new-project', 'open-folder', 'open-file', 'open-url', 'activate-current-project', 'project-renamed', 'open-client-workspace', 'update:show-on-startup', 'create-project', 'open-local-folder', 'open-loose-files', 'open-project', 'start-chat', 'quick-create-doc', 'start-recording', 'open-components', 'dismiss-components', 'open-reviews'],
+  emits: ['start-first-task', 'new-project', 'open-folder', 'open-file', 'open-url', 'activate-current-project', 'project-renamed', 'open-client-workspace', 'update:show-on-startup', 'create-project', 'open-local-folder', 'open-loose-files', 'open-project', 'start-chat', 'quick-create-doc', 'start-recording', 'open-components', 'dismiss-components', 'open-reviews'],
   data() {
     return {
       quickPrompt: '',
@@ -261,9 +272,13 @@ export default {
       showCloudAccept: false,
       telemetryEnabled: false,
       telemetryDismissed: false,
+      firstTasksOver: firstTasksOver(uniStorage),
     }
   },
   computed: {
+    showFirstTasks() {
+      return !this.firstTasksOver && this.firstTasksHere && !this.isClientUser && this.recentState === 'ready' && !this.allProjects.length
+    },
     inProject() {
       return this.currentProjectId != null
     },
@@ -275,6 +290,8 @@ export default {
       return model.id === 'auto' ? this.$t('chat.autoModelName') : model.name
     },
     modelGroups() {
+      const byPlace = processingGroups(this.modelCatalog.models, this.$t)
+      if (byPlace) return byPlace
       const groups = []
       for (const model of this.modelCatalog.models || []) {
         const key = `${model.region}|${model.vendor}`
@@ -309,6 +326,9 @@ export default {
         { key: 'ai-edit', title: this.$t('welcome.guideAiEdit'), desc: this.$t('welcome.guideAiEditDesc'), url: base + '/videos' },
         { key: 'plugin', title: this.$t('welcome.guidePlugin'), desc: this.$t('welcome.guidePluginDesc'), url: base + '/marketplace/plugins' },
       ]
+    },
+    telemetryManagedByAdmin() {
+      return !isDesktopHost() && !cachedIsAdmin()
     },
     telemetryNoticeVisible() {
       return this.telemetryEnabled && !this.telemetryDismissed
@@ -397,8 +417,13 @@ export default {
       this.explicitModel = model
       this.showModelDropdown = false
     },
+    endFirstTasks() {
+      this.firstTasksOver = true
+      closeFirstTasks(uniStorage)
+    },
     submitQuickChat() {
       const prompt = (this.quickPrompt || '').trim()
+      if (prompt) this.endFirstTasks()
       this.showModelDropdown = false
       this.$emit('start-chat', { prompt, model: this.explicitModel })
       this.explicitModel = null

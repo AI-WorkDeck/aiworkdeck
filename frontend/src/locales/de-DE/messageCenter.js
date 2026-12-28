@@ -3,7 +3,7 @@
 
 export default {
   "historicalDiscussion": "Frühere Diskussionen",
-  "cloudClient": "Sie können geteilte Antworten des Projektassistenten einsehen; interne Projektmitglieder fordern Antworten über das Plattform-KI-Kontingent an.",
+  "cloudClient": "Sie können geteilte Antworten des Projektassistenten einsehen; interne Projektmitglieder fordern Antworten über die Plattform-KI an (nach Nutzung berechnet).",
   "assistantShared": "Cloud-Assistent-Gruppenchat · Für Gruppenmitglieder sichtbar",
   "assistantPrivate": "Cloud-Assistent-Privatchat · Nur für Sie sichtbar",
   "chatType": "Gesprächstyp",
@@ -68,9 +68,9 @@ export default {
   "replyFailed": "Der Assistent hat diese Antwort noch nicht abgeschlossen.",
   "retryReply": "Antwort des Assistenten erneut anfordern",
   "message": "Diese Nachricht",
-  "cloudGroup": "Nutzt Plattform-KI-Guthaben und in diesem Chat geteilte Unterlagen für Antworten in der Cloud.",
-  "cloudPrivate": "Nutzt Plattform-KI-Guthaben und für Sie lesbare Projektunterlagen für Antworten in der Cloud.",
-  "cloudScope": "Nutzt Plattform-KI-Guthaben und auf dieser Ebene geteilte Informationen für Antworten in der Cloud.",
+  "cloudGroup": "Nutzt die Plattform-KI (nach Nutzung berechnet) und in diesem Chat geteilte Unterlagen für Antworten in der Cloud.",
+  "cloudPrivate": "Nutzt die Plattform-KI (nach Nutzung berechnet) und für Sie lesbare Projektunterlagen für Antworten in der Cloud.",
+  "cloudScope": "Nutzt die Plattform-KI (nach Nutzung berechnet) und auf dieser Ebene geteilte Informationen für Antworten in der Cloud.",
   "contextDetails": "Kontext und Modell",
   "contextPrivate": "Projektübersicht, Dateiverzeichnis und Teile lesbarer Unterlagen werden mit Ihrer Frage gesendet; Ihr lokal gewähltes Modell wird nicht verwendet.",
   "contextShared": "Chatnachrichten und öffentlich geteilte Anhänge können verwendet werden; Ihr lokal gewähltes Modell wird nicht verwendet.",

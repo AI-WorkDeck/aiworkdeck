@@ -27,6 +27,19 @@ public class TencentMeetingController {
 
     private final TencentMeetingService tencentMeetingService;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.checkba.repository.UserRepository users;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.checkba.service.AdminAccessService admins;
+
+    /** 登录与退出换的是整台机器共用的腾讯会议账号：管理员才行（桌面单机本人即管理员）。 */
+    private void requireAdmin(String sessionId) {
+        Long userId = resolveUserId(sessionId);
+        if (!users.findById(userId).map(admins::isAdmin).orElse(false)) {
+            throw new IllegalArgumentException(LangText.of("仅管理员可操作", "Administrator permission required"));
+        }
+    }
+
     private Long resolveUserId(String sessionId) {
         // local-mode 免登时 getUserIdFromSession 已解析为本机用户；这里为 null 只会是服务器模式未登录。
         Long userId = AuthController.getUserIdFromSession(sessionId);
@@ -43,14 +56,14 @@ public class TencentMeetingController {
 
     @PostMapping("/auth/login-start")
     public Map<String, Object> startLogin(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        resolveUserId(sessionId);
+        requireAdmin(sessionId);
         Map<String, Object> res = tencentMeetingService.startLogin();
         return Map.of("code", 0, "data", res);
     }
 
     @PostMapping("/auth/logout")
     public Map<String, Object> logout(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        resolveUserId(sessionId);
+        requireAdmin(sessionId);
         boolean ok = tencentMeetingService.logout();
         return Map.of("code", 0, "data", ok, "message", ok ? LangText.of("已登出", "Signed out") : LangText.of("登出失败", "Failed to sign out"));
     }

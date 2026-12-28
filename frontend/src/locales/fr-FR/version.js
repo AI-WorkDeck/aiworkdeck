@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Archive de dossier infalsifiable',
   archiveTabExport: 'Exporter',
   archiveTabVerify: 'Vérifier',
-  archiveExportSummary: 'Regroupe les fichiers actuels, l’historique des versions (suppressions incluses) et un journal d’activité anonymisé dans une archive ZIP vérifiable.',
+  archiveExportSummary: 'Regroupe les fichiers actuels, l’historique des versions (suppressions incluses) et un journal d’activité anonymisé dans une archive ZIP vérifiable. La liste des événements du journal d’activité exclut les relevés de temps des fichiers et pages web ouverts et ne contient que les événements compris dans la période de conservation du système.',
   archiveSigningLabel: 'Signature Ed25519 du dossier',
   archiveCheckingKey: 'Vérification de la clé de signature…',
   archiveKeyReady: 'Clé de signature prête ({keyId})',
