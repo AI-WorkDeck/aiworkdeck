@@ -130,13 +130,13 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 ## 开始使用
 
-**本地一键演示（无需模型 Key、无需手动登录）。**准备 Docker（运行中）、JDK 21、Maven 3、Node.js（建议 22+）和 Chrome / Edge，克隆后运行：
+**本地一键演示（无需模型 Key、无需手动登录）。**准备 Docker（运行中）、JDK 21、Node.js（建议 22+）和 Chrome / Edge（中国大陆推荐按[快速体验](docs/getting-started.md#中国大陆推荐北京-oss-固定版本源码包--默认预构建后端)先从北京 OSS 下载固定版本源码包并校验 SHA256，默认开启预构建后端，无需设环境变量；其他地区可从 GitHub 克隆并配 Maven 3 现场构建），解压或克隆后运行：
 
 ```bash
 ./scripts/quickstart.sh
 ```
 
-脚本生成独立演示账号，在专用浏览器配置中自动登录并打开四份虚构案件材料。原匿名 Docker 演示已停用，现有数据卷保留；新版认证入口计划于 0.95.1 提供。详见[快速体验](docs/getting-started.md)。
+脚本生成独立演示账号，在专用浏览器配置中自动登录并打开四份虚构案件材料；预构建后端校验失败或提交号不符时绝不启动下载包，自动退回本地构建（排错可用 `AWD_NO_PREBUILT=1` 关闭预构建）。原匿名 Docker 演示已停用，现有数据卷保留；新版认证入口计划于 0.95.1 提供。详见[快速体验](docs/getting-started.md)。
 
 - <strong>直接用：</strong>[下载桌面版](https://workdeck.ai/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://workdeck.ai/web?lang=zh) · [官网](https://workdeck.ai/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。

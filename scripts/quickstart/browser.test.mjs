@@ -35,7 +35,7 @@ test('automatic entry uses a desktop viewport, private pipe, sandbox defaults an
   await f.open('http://localhost:5173/#/pages/project-overview/project-overview?id=1', { headless: true })
   const { options, closed, authenticated, navigated } = f.result()
   assert.equal(options.pipe, true); assert.equal(options.headless, true)
-  assert.deepEqual(options.args, ['--window-size=1440,1000'])
+  assert.deepEqual(options.args, ['--window-size=1440,1000', '--use-mock-keychain', '--password-store=basic'])
   assert.equal(options.userDataDir, '/owned/state/browser')
   assert.equal(authenticated && navigated, true); assert.equal(closed, false)
 })
