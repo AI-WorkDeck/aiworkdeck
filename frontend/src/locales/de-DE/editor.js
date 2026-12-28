@@ -1173,4 +1173,5 @@ export default {
     macros: "Diese Datei enthält Makros und kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten öffnen Sie sie in Word, Excel oder PowerPoint.",
     other: "Dieses Format kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten speichern Sie es zuerst mit Office oder WPS als .docx, .xlsx oder .pptx.",
   },
+  quickstartEditorFailedTitle: "Der Editor konnte nicht installiert werden. Derzeit nur Vorschau möglich.",
 }

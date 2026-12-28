@@ -361,3 +361,12 @@ test('unavailable team and firm scopes show labels, not the raw reason codes', (
   assert.equal(vm.reasonText('no_firm', 'chat.memoryUnavailable'), 'team.memoryNoFirm')
   assert.ok(!/space\.reason \|\|/.test(source) && !/activeSpace\.reason \|\|/.test(source), 'template still prints a raw reason')
 })
+
+test('the date of a page is written the way the interface language writes it, in the common calendar', () => {
+  const vm = makeVm({})
+  const written = (locale) => { vm.$i18n = { locale }; return vm.formatUpdated('2026-12-25T23:46:35') }
+  assert.equal(written('zh-CN'), '2026年12月25日 23:46')
+  assert.match(written('en-US'), /^Dec 25, 2026, 11:46\sPM$/)
+  assert.match(written('ar-SA'), /2026|٢٠٢٦/)
+  assert.equal(vm.formatUpdated('not a date'), 'not a date')
+})

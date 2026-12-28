@@ -28,7 +28,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 - `prompt-context.md`：`ContextAssemblerService`、system_prompt 与能力片段、enforcement、提示缓存、首 token 准备链、耗时口径 `TurnTimings`。红线：每轮会变的内容一律放到 `SYSTEM_VOLATILE_SEPARATOR` 之后（放错不报错，只是缓存全废）；中英两版协议面逐条一致；基底提示与 enforcement 不点名挑客户端的工具；新的停机/输出形态必须同时改 enforcement；线程池里重放并清掉 ThreadLocal；读路径不同步写；只要求标出问题的合同审查不许动既有文件正文，判据 `MarkOnlyRequest` 用白名单剩余法，不许改成列举「改」的说法。
 - `attachments-and-images.md`：附件、当前文档 chip、跨轮携带、配额与截断、图片视觉直送与 OCR 降级、逐份读一批文件、采集预读。红线：同一张图不许既进视觉又进 OCR；降级必须明示；读字节过 `ToolFileGuard.rejectIfOutsideProject`；能不能看图只看后端目录下发的值；图片 token 不按 base64 长度算；不自动重放在途 OCR；`ProjectContextHolder` 必须在 `assemble` 最开头设置（否则可能拿到上一个项目的 id，不报错）。
-- `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考；Office 会话保存前移除工具原始载荷，且不自动摘要成长期记忆；写个人记忆前先问 `MatterNames`，带本案名称的只存本案；核心信息卡的新写入者要有来源记忆或在 `CoreCard.current` 里说明；`ProjectMemoryExtractor` 读卡用 `getStoredProjectMemory`；`MemoryDocumentService.write` 加锁前不装载 `MemoryDocument`。
+- `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考；Office 会话保存前移除工具原始载荷，且不自动摘要成长期记忆；写个人记忆前先问 `MatterNames`，带本案名称的只存本案；个人习惯只由律师点头才记（`KeepAskService`），记下的话不给交办运行；核心信息卡的新写入者要有来源记忆或在 `CoreCard.current` 里说明；`ProjectMemoryExtractor` 读卡用 `getStoredProjectMemory`；`MemoryDocumentService.write` 加锁前不装载 `MemoryDocument`。
 
 **模型与供应商**
 
