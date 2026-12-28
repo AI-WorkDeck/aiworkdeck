@@ -337,6 +337,8 @@ export function useAgentStream() {
         // 回答里的违约金、利息金额在文件里没找到时的那一句（dev-board#2810）。与 stopNotice 同理不并进
         // content：插入文档、导出、复制、存知识库都取 content，这句绝不能进律师要发出去的文件。
         amountNote: '',
+        // 中途换到备用模型时，写出这条回答的模型名（bubble_end / 历史都带）；没换过为空
+        answeredModel: '',
         // Harness 运行期自愈 / 收尾核验 / 自进化（dev-board#1481）：分别由 harness_adaptation、
         // verification_report、harness_evolution 三条 SSE 事件填充，供过程卡与根气泡卡片展示。
         harnessAdaptations: [],
@@ -2094,6 +2096,7 @@ export function useAgentStream() {
                     currentAssistantBubble.value.status = d.status || ''
                     currentAssistantBubble.value.documentEdited = !!d.documentEdited
                     currentAssistantBubble.value.amountNote = d.amountNote || ''
+                    currentAssistantBubble.value.answeredModel = d.answeredModel || ''
                     agentPaused.value = d.status === 'paused' ? { reason: d.reason || '' } : null
                     agentAwaitingInput.value = isUserQuestionAwaiting(d)
                     agentRunStatus.value = d.status === 'paused' ? 'PAUSED'

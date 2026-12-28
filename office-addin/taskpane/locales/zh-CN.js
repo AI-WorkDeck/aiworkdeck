@@ -180,6 +180,7 @@ export const ZH = {
   done: '已完成',
   doneWithDuration: '已完成 · {seconds} 秒',
   answered: '已回答',
+  answeredByModel: '由 {name} 回答',
   // ask_user 问题卡（dev-board#868），与桌面端 chat.askUser* 同文
   askUserOther: '其他',
   askUserOtherPlaceholder: '写下你的要求，回车发送',

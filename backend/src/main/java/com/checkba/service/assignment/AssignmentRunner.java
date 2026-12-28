@@ -74,6 +74,11 @@ interface AssignmentRunner {
         return stoppedReadingAtLimit(run) ? AssignmentTexts.STOPPED_SPEND : null;
     }
 
+    /** 运行中途换到备用模型时，写出结果的模型的显示名；没换过返回 null。 */
+    default String answeredModel(AssistantAssignmentRun run) {
+        return null;
+    }
+
     /** 运行行已经收尾：放掉为这条会话记的东西。 */
     default void release(AssistantAssignmentRun run) {
     }

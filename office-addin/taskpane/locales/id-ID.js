@@ -156,6 +156,7 @@ export default {
   "done": "Selesai",
   "doneWithDuration": "Selesai dalam {seconds} detik",
   "answered": "Terjawab",
+  "answeredByModel": "Dijawab oleh {name}",
   "askUserOther": "Lainnya",
   "askUserOtherPlaceholder": "Jelaskan yang Anda inginkan, tekan Enter untuk mengirim",
   "askUserSubmit": "Kirim jawaban",
