@@ -4,6 +4,7 @@
 package com.checkba.service.tmeet;
 
 import com.checkba.service.tmeet.dto.TmeetAuthStatus;
+import com.checkba.util.CapturedLogs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -161,6 +162,23 @@ class TmeetCliServiceTest {
             assertTrue(status.getMessage().contains("执行 tmeet 超时"));
             assertEquals(2, builders.constructed().size());
             verify(auth).destroyForcibly();
+        }
+    }
+
+    @Test
+    void nonZeroExitLogsSubcommandAndArgumentLengthsOnly() throws Exception {
+        Process process = mock(Process.class);
+        when(process.waitFor(60, TimeUnit.SECONDS)).thenReturn(true);
+        when(process.exitValue()).thenReturn(1);
+        when(process.getInputStream()).thenReturn(new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)));
+        when(process.getErrorStream()).thenReturn(new ByteArrayInputStream(new byte[0]));
+        try (var logs = new CapturedLogs(TmeetCliService.class.getName());
+             var builders = mockConstruction(ProcessBuilder.class, (builder, context) -> {
+                 when(builder.environment()).thenReturn(new HashMap<>());
+                 when(builder.start()).thenReturn(process);
+             })) {
+            service().getTranscript(CapturedLogs.MARK, CapturedLogs.ENGLISH);
+            logs.assertClean("tmeet record transcript-get 退出码非零 (1)", "参数 10 个");
         }
     }
 

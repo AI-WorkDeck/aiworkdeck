@@ -2,7 +2,11 @@
 
 Thank you for your interest in contributing to AI WorkDeck! We welcome contributions from the community to help improve the kernel.
 
-New here? The project's governance — roles, the contributor → reviewer → maintainer ladder, and the RFC process for substantial changes — is described in [GOVERNANCE.md](../GOVERNANCE.md). Current maintainers are listed in [MAINTAINERS.md](../MAINTAINERS.md). Some issues carry cash bounties — see [BOUNTIES.md](../BOUNTIES.md).
+We do not pay for contributions and have no bounty program. Please do not open paid proposals.
+
+我们不为贡献付费，也没有赏金计划，请不要提交有偿提案。
+
+New here? The project's governance — roles, the contributor → reviewer → maintainer ladder, and the RFC process for substantial changes — is described in [GOVERNANCE.md](../GOVERNANCE.md). Current maintainers are listed in [MAINTAINERS.md](../MAINTAINERS.md).
 
 ## Licensing & CLA
 

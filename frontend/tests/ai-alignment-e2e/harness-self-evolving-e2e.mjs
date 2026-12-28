@@ -5,12 +5,10 @@
 //
 // 覆盖完整用户链路：
 // 1) 在隔离后端（独立 user.home + H2 文件库）与真实前端（H5 dev + 无头 Chromium）中创建项目并打开 AI 助手面板；
-// 2) 第 1 轮模型先调失败的检索工具（extract_file_text 不存在的文件 ID），真实触发后端
-//    HarnessDiagnosticService 后台静默自愈；
-// 3) 第 2 轮模型结合自愈处方收敛输出 <final>，真实触发后端 HarnessEvolutionService：
-//    a) 对话流与过程卡零打扰（严禁渲染 [data-harness-evolution-card] 与 [data-harness-adaptation-list]）；
-//    b) 后端自动判定作用域（scope=user）并自动升格为专属技能（status=PROMOTED_SKILL，注册入 /api/skills/list）；
-// 4) 验证事后回滚接口 DELETE /api/agent/harness/evolutions/:id 正常清理记忆与自动升格的技能目录。
+// 2) AI 正在写的时候，用户补一句（插话）；AI 照着写完；
+// 3) 学到的只留在当前项目（dev-board#2816）：不进个人记忆、不自动变成技能；对话流里不出卡片、不出底层自愈归因块；
+// 4) 用户在这个项目的记忆页看得到、改得了、删得掉，删了以后索引里也没有；
+// 5) 用户自己选升格后才注册技能，撤销后清理干净。
 
 import { fetch, backendEnv, authenticatePage } from '../../../scripts/testing/local-backend.mjs'
 import { spawn } from 'node:child_process'
@@ -123,7 +121,11 @@ function startModelFixture() {
     }
     if (urlPath === '/api/account/ai-key') {
       response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ openrouterKey: 'sk-or-fixture-key', limitUsd: 100 }))
+      // 国内站的平台通道（百炼）：地址必须是当前站点自己的
+      response.end(JSON.stringify({
+        provider: 'bailian', apiKey: 'awdai_fixture', defaultModel: 'deepseek/deepseek-v4-flash', limitUsd: 100,
+        baseUrl: `http://${request.headers.host}/api/account/ai/v1`,
+      }))
       return
     }
     if (urlPath === '/api/account/membership') {
@@ -141,6 +143,14 @@ function startModelFixture() {
       response.end(JSON.stringify({ code: 0, data: { token: 'awdt_fixture_token' } }))
       return
     }
+    if (urlPath === '/api/account/ai/v1/models') {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({
+        defaultModel: 'deepseek/deepseek-v4-flash',
+        models: [{ id: 'deepseek/deepseek-v4-flash', name: 'Fixture', contextLength: 128000, maxOutputTokens: 8000, supportsTools: true, inputPricePerMillion: 1, outputPricePerMillion: 1 }],
+      }))
+      return
+    }
     if (request.method !== 'POST' || !request.url.endsWith('/chat/completions')) {
       response.writeHead(404).end()
       return
@@ -156,12 +166,13 @@ function startModelFixture() {
       response.flushHeaders()
       if (isMain) {
         mainStreamRound += 1
-        // 第 1 轮：调用 extract_file_text 读取不存在的补充协议，触发后端 HarnessDiagnosticService 自愈诊断
-        // 第 2 轮：看到自愈处方后输出 <final>，触发后端 HarnessEvolutionService 自进化沉淀
-        const content = mainStreamRound === 1
-          ? '<process name="读取补充协议"><tool_code>extract_file_text({"fileId":999999})</tool_code></process>'
-          : `<final>已根据「违约金条款」审查规范完成核查，缺失的补充协议已按 Harness 处方标为待核实（${MARKER}）。</final>`
-        setTimeout(() => completeStream(response, content), 40)
+        // 第 1 轮：慢慢写，留出用户插话的时间；插话送达后的那一轮才收尾
+        if (mainStreamRound === 1) {
+          response.write(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: '正在起草。' }, finish_reason: null }] })}\n\n`)
+          setTimeout(() => completeStream(response, '初稿已写好。'), 5000)
+        } else {
+          setTimeout(() => completeStream(response, `<final>已照补充的要求写好（${MARKER}）。</final>`), 40)
+        }
       } else {
         setTimeout(() => completeStream(response, 'Fixture helper stream'), 20)
       }
@@ -247,6 +258,9 @@ try {
         ...process.env,
         ...backendEnv(BACKEND_PORT, [new URL(BASE).origin]),
         SPRING_PROFILES_ACTIVE: 'desktop',
+        // 除了本机替身，什么都不连：手机同步与匿名统计的地址不跟着 ai.account.base-url 走
+        MOBILE_RELAY_ENABLED: 'false',
+        TELEMETRY_INGEST_URL: 'http://127.0.0.1:9',
         SERVER_PORT: String(BACKEND_PORT),
         AI_SKILLS_BUILTIN_DIR: path.join(backendDir, 'skills'),
         SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`,
@@ -305,13 +319,17 @@ try {
   browser = await puppeteer.launch({
     executablePath: CHROME,
     headless: process.env.HARNESS_E2E_HEADFUL !== '1',
-    args: ['--no-first-run'],
+    args: ['--no-first-run', '--use-mock-keychain', '--password-store=basic'],
   })
   const page = await browser.newPage()
   await authenticatePage(page, BASE)
   await page.setViewport({ width: 1360, height: 860 })
   await page.evaluateOnNewDocument((backend) => {
     window.checkbaDesktop = { apiBaseUrl: backend, shell: { openExternal: async () => true } }
+    localStorage.setItem('app_language', JSON.stringify({ type: 'string', data: 'zh-CN' }))
+    // 「工作日志默认开启」的一次性告知会盖住整个工作台，按已看过写入
+    localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
+    localStorage.setItem('awd_work_log_recording_notice', JSON.stringify({ type: 'string', data: 'shown' }))
   }, BACKEND)
   await hardenPageInput(page)
   await page.goto(`${BASE}/#/pages/project-overview/project-overview?id=${project.id}`, {
@@ -330,7 +348,13 @@ try {
     await page.mouse.click(point.x, point.y)
   }
 
-  await page.waitForSelector('[title="AI 助手"], [title="AI Assistant"]', { timeout: 90000 })
+  // 平台 AI 的单独同意：替身账户没有同意记录，照用户那样点一次
+  await page.waitForSelector('.awd-consent-accept', { visible: true, timeout: 30000 }).then(async () => {
+    await click('.awd-consent-accept')
+    await page.waitForSelector('.awd-consent-accept', { hidden: true, timeout: 15000 })
+    await sleep(1000)
+  }, () => {})
+  await page.waitForSelector('.side-panel-ai .chat-input-rich, [title="AI 助手"], [title="AI Assistant"]', { timeout: 90000 })
   // 项目打开时右栏 AI 面板默认展开（ai-panel-default-open）；若未展开再点按钮切换
   const initialAiInput = await page.$('.side-panel-ai .chat-input-rich')
   if (!initialAiInput) {
@@ -338,19 +362,29 @@ try {
   }
   await page.waitForSelector('.side-panel-ai .chat-input-rich', { visible: true, timeout: 30000 })
 
-  // 5. 发送指令：触发 Round 1 工具失败 → Harness 后台静默自愈 → Round 2 收尾 → 后台自动判定全局作用域并自动升格为专属技能
-  const promptText = `${MARKER} 请按「违约金条款」专项规范核查补充协议`
-  await click('.side-panel-ai .chat-input-rich')
-  await page.keyboard.type(promptText, { delay: 2 })
-  await sleep(150)
-  await click('.send-btn')
+  // 5. 发送指令；AI 还在写的时候再补一句
+  const said = '以后所有「对外担保」的函一律先写明股东会决议'
+  const send = async (text) => {
+    const typed = () => page.$eval('.side-panel-ai .chat-input-rich', (el) => el.innerText)
+    await until(async () => {
+      await click('.side-panel-ai .chat-input-rich')
+      if (!(await typed()).includes(text)) await page.keyboard.type(text, { delay: 2 })
+      await sleep(300)
+      return (await typed()).includes(text)
+    }, 20000, 'the text is in the input')
+    await page.keyboard.press('Enter')
+    await until(async () => !(await typed()).includes(text), 10000, 'the message is sent')
+  }
+  await send(`${MARKER} 写一封对外担保的函`)
+  await until(() => page.evaluate(() => document.body.innerText.includes('正在起草')), 20000, 'the answer started')
+  await send(said)
 
   // 等待本轮正文完成渲染
   await page.waitForFunction((marker) => {
     const answers = [...document.querySelectorAll('[data-chat-answer]')]
     return answers.some((el) => (el.innerText || '').includes(marker))
   }, { timeout: 45000 }, MARKER)
-  console.log('PASS 1: 真实浏览器完成自愈闭环并渲染最终正文回答')
+  console.log('PASS 1: 真实浏览器里插话送达，AI 照着写完')
 
   // 6. 验证零打扰 UI：对话流与过程卡中严禁弹出打扰用户的三选一卡片或底层自愈归因块
   const botheringCard = await page.$('[data-harness-evolution-card]')
@@ -363,29 +397,70 @@ try {
   }
   console.log('PASS 2: 对话流零打扰验证通过（无自进化选择卡、无底层自愈噪音块）')
 
-  // 7. 验证后端自动判断并处理（无需人工点击：自动判定 scope=user 且自动升格 status=PROMOTED_SKILL）
-  const autoEvolved = await until(async () => {
+  // 7. 学到的只留在当前项目，不自动变成技能；用户自己选升格后才注册
+  const learned = await until(async () => {
     const list = dataOf(await api(`/api/agent/harness/evolutions?projectId=${project.id}`))
     return Array.isArray(list) && list.length > 0 ? list[0] : false
-  }, 15000, 'autonomous evolution record persisted')
+  }, 15000, 'evolution record persisted')
 
-  if (autoEvolved.scope !== 'user') {
-    throw new Error(`Expected automatic scope judgment to select 'user', got: ${autoEvolved.scope}`)
+  if (learned.signalType !== 'STEER_INTERJECTION' || learned.scope !== 'project' || learned.status !== 'APPLIED_MEMORY' || learned.promotedSkillId) {
+    throw new Error(`Expected what was learned to stay in the project, got: ${JSON.stringify(learned)}`)
   }
-  if (autoEvolved.status !== 'PROMOTED_SKILL' || !autoEvolved.promotedSkillId?.startsWith('user-evo-')) {
-    throw new Error(`Expected automatic skill promotion to PROMOTED_SKILL, got: ${JSON.stringify(autoEvolved)}`)
+  const before = await api('/api/skills/list')
+  if (!Array.isArray(before) || before.some((s) => s.id.startsWith('user-evo-'))) {
+    throw new Error('Nothing learned may become a skill by itself')
   }
-  console.log('PASS 3: 后端自动判断作用域（scope=user）并自动升格为专属技能（status=PROMOTED_SKILL）:', autoEvolved.promotedSkillId)
+  console.log('PASS 3: 学到的只留在当前项目（scope=project），没有自动变成技能')
 
+  const autoEvolved = dataOf(await api(`/api/agent/harness/evolutions/${learned.id}/promote-skill`, { method: 'POST', body: {} }))
   const skills = await api('/api/skills/list')
   const promotedSkill = Array.isArray(skills) && skills.find((s) => s.id === autoEvolved.promotedSkillId)
   if (!promotedSkill) {
-    throw new Error(`Auto-promoted skill ${autoEvolved.promotedSkillId} not found in /api/skills/list`)
+    throw new Error(`Promoted skill ${autoEvolved.promotedSkillId} not found in /api/skills/list`)
   }
-  console.log('PASS 4: SkillRegistry 已自动注册新技能:', promotedSkill.id)
-  await page.screenshot({ path: path.join(OUT, 'harness-silent-auto-evolved.png') })
+  console.log('PASS 4: 用户选了升格后技能才注册:', promotedSkill.id)
 
-  // 8. 验证事后回滚接口仍可正常清理记忆与自动升格的技能目录
+  // 记忆页：在这个项目里看得到、改得了、删得掉；个人那一栏没有
+  const pageText = () => page.evaluate(() => document.querySelector('.memory-panel-inline')?.innerText || '')
+  const tap = (selector, text) => page.evaluate((sel, t) => {
+    const el = [...document.querySelectorAll(sel)].find((e) => e.innerText.includes(t))
+    if (!el) return false
+    el.click()
+    return true
+  }, selector, text)
+  await until(() => tap('.memory-header-btn', '记忆'), 10000, 'the memory button')
+  await until(async () => (await pageText()).includes('文件'), 20000, 'memory page')
+  if ((await pageText()).includes(learned.memoryPath)) throw new Error('Must not be in personal memory')
+  await until(() => tap('.memory-space', 'Harness²'), 10000, 'the tab of this project')
+  await until(() => tap('.memory-file', learned.memoryPath), 10000, 'the learned entry in the list')
+  const editor = '.memory-textarea textarea, textarea.memory-textarea'
+  await until(() => page.$eval(editor, (e, t) => e.value.includes(t), said), 10000, 'its text')
+  await page.screenshot({ path: path.join(OUT, 'memory-page-learned.png') })
+  await click(editor)
+  await page.keyboard.type(' 已改', { delay: 5 })
+  await tap('.memory-button.primary', '保存')
+  const space = dataOf(await api(`/api/ai/memory/spaces?projectId=${project.id}`)).find((x) => x.scope === 'project')
+  const stored = () => api(`/api/ai/memory/file?spaceId=${space.id}&path=${encodeURIComponent(learned.memoryPath)}`)
+  await until(async () => dataOf(await stored())?.content?.includes('已改'), 10000, 'the change is stored')
+  await sleep(400)
+  await tap('.memory-button.danger', '删除')
+  await sleep(600)
+  await page.screenshot({ path: path.join(OUT, 'memory-page-delete.png') })
+  await until(() => page.evaluate(() => {
+    const ok = [...document.querySelectorAll('uni-modal *, .awd-confirm *, [role=dialog] *, [role=alertdialog] *')]
+      .filter((e) => e.children.length === 0 && ['确定', '删除', '确认'].includes(e.textContent.trim())).pop()
+    if (!ok) return false
+    ok.click()
+    return true
+  }), 10000, 'the question before deleting')
+  await until(async () => !(dataOf(await api(`/api/ai/memory/files?spaceId=${space.id}`)) || []).some((f) => f.path === learned.memoryPath), 10000, 'it is deleted')
+  await until(async () => !(await pageText()).includes(learned.memoryPath), 10000, 'and gone from the page')
+  const index = dataOf(await api(`/api/ai/memory/file?spaceId=${space.id}&path=remember.md`))
+  if (index.content.includes(learned.memoryPath)) throw new Error('The index still names it')
+  await page.screenshot({ path: path.join(OUT, 'memory-page-after.png') })
+  console.log('PASS 5: 记忆页里看得到、改得了、删得掉，个人记忆里没有')
+
+  // 8. 验证事后回滚接口仍可正常清理记忆与升格的技能目录
   await api(`/api/agent/harness/evolutions/${autoEvolved.id}`, { method: 'DELETE' })
   const evolutionsAfterRevert = dataOf(await api(`/api/agent/harness/evolutions?projectId=${project.id}`))
   if (!Array.isArray(evolutionsAfterRevert) || evolutionsAfterRevert[0]?.status !== 'REVERTED') {
@@ -393,10 +468,10 @@ try {
   }
   const skillsAfterRevert = await api('/api/skills/list')
   if (Array.isArray(skillsAfterRevert) && skillsAfterRevert.some((s) => s.id === promotedSkill.id)) {
-    throw new Error(`Auto-promoted skill ${promotedSkill.id} should be removed after revert`)
+    throw new Error(`Promoted skill ${promotedSkill.id} should be removed after revert`)
   }
-  console.log('PASS 5: 事后撤销接口验证通过，状态已更新为 REVERTED 且技能目录已清理')
-  console.log(`Harness² Silent Auto-Evolving E2E ALL PASSED. Screenshots saved to: ${OUT}`)
+  console.log('PASS 6: 事后撤销接口验证通过，状态已更新为 REVERTED 且技能目录已清理')
+  console.log(`Self-evolving E2E ALL PASSED. Screenshots saved to: ${OUT}`)
 } catch (err) {
   failed = true
   if (browser) {

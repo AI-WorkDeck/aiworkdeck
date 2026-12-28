@@ -30,7 +30,7 @@ const files = Array.from({ length: 10 }, (_, i) => ({ id: 100 + i, name: `合成
 const prompt = async (id) => {
   const conversationId = await page.evaluate(() => window.chatState.currentConversationId)
   await send('client_action', { action: 'ocr_consent_required', conversationId, decisionId: id, version: '2026-10-21', files,
-    notice: '云端识别会将页面图片发送至阿里云 OCR，平台通道按页消耗 Credits。' })
+    notice: '云端识别会将页面图片发送至阿里云 OCR，平台通道按识别页数从账户余额扣费。' })
   await page.waitForSelector('.ocr-consent')
 }
 const submit = (text) => page.evaluate(async (text) => {

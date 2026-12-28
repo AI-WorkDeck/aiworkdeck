@@ -1,0 +1,257 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.account;
+
+import com.checkba.controller.ClosedAccountReportController;
+import com.checkba.model.entity.AccountBinding;
+import com.checkba.model.entity.CloudConnection;
+import com.checkba.model.entity.PlatformAiKey;
+import com.checkba.model.entity.ProjectRemote;
+import com.checkba.model.entity.User;
+import com.checkba.repository.AccountBindingRepository;
+import com.checkba.repository.CloudConnectionRepository;
+import com.checkba.repository.PlatformAiKeyRepository;
+import com.checkba.repository.ProjectRemoteRepository;
+import com.checkba.repository.UserRepository;
+import com.checkba.service.DeviceTokenService;
+import com.checkba.service.SystemSettingService;
+import com.checkba.service.UserActivityLogService;
+import com.checkba.service.mobile.MobileBillingClient;
+import com.checkba.service.mobile.MobileBillingClient.BalanceResult;
+import com.checkba.service.mobile.MobileBillingClient.DeleteAccountResult;
+import com.checkba.service.mobile.MobileBillingClient.MobileBillingException;
+import com.checkba.service.mobile.MobileBillingClient.SignInChange;
+import com.checkba.service.mobile.MobileBillingClient.SignInChanges;
+import com.checkba.service.mobile.MobileBillingKind;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+
+/** 两条注销路都删平台 AI 密钥、云端连接（及项目绑定）、活动记录；只读报告列出官网已注销、本机还留着的账号。 */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:account-closure;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
+        "security.local-mode=false", "security.admin.allow-all-users=false", "security.awdk-login-enabled=true",
+        "security.platform-key-secret=synthetic-test-value"
+})
+@ActiveProfiles("desktop")
+public class AccountClosureTest {
+
+    private static final AtomicLong SEQ = new AtomicLong();
+
+    @Autowired AccountDeletionService deletion;
+    @Autowired SignInChangeService changes;
+    @Autowired ClosedAccountReport report;
+    @Autowired ClosedAccountReportController reportEndpoint;
+    @Autowired DeviceTokenService tokens;
+    @Autowired UserActivityLogService activity;
+    @Autowired SystemSettingService settings;
+    @Autowired UserRepository users;
+    @Autowired AccountBindingRepository bindings;
+    @Autowired PlatformAiKeyRepository aiKeys;
+    @Autowired CloudConnectionRepository connections;
+    @Autowired ProjectRemoteRepository remotes;
+    @Autowired JdbcTemplate jdbc;
+    @MockBean MobileBillingClient website;
+
+    @TempDir static Path root;
+
+    /** 官网那份清单。后台每 15 秒也会读一次，与用例自己的 poll 并发无妨。 */
+    private final List<SignInChange> list = new CopyOnWriteArrayList<>();
+    private volatile long last;
+
+    @DynamicPropertySource
+    static void ownStorage(DynamicPropertyRegistry registry) {
+        registry.add("storage.local.root-path", () -> root.toAbsolutePath().toString());
+    }
+
+    @BeforeEach
+    void website() {
+        last = SEQ.get();
+        when(website.signInChanges(anyLong())).thenAnswer(i -> new SignInChanges(
+                list.stream().filter(c -> c.id() > (long) i.getArgument(0)).toList(), last));
+        when(website.deleteAccount(anyString())).thenReturn(new DeleteAccountResult(true, null, null));
+    }
+
+    @Test
+    void bothWaysOfClosingAnAccountDeleteKeysConnectionsAndActivityOfThatAccountOnly() {
+        Person inApp = personWithEverything(), onWebsite = personWithEverything(), stays = personWithEverything();
+        String token = tokens.issue(onWebsite.id, "phone").plaintext();
+
+        deletion.deleteAccount(inApp.id);
+        close(onWebsite);
+        changes.poll();
+
+        for (Person p : List.of(inApp, onWebsite)) {
+            assertTrue(aiKeys.findByUserId(p.id).isEmpty());
+            assertTrue(connections.findByUserId(p.id).isEmpty());
+            assertTrue(remotes.findByConnectionId(p.connection).isEmpty());
+            assertEquals(List.of("mobile_assistant_content"), activityOf(p));
+        }
+        assertTrue(aiKeys.findByUserId(stays.id).isPresent());
+        assertEquals(1, connections.findByUserId(stays.id).size());
+        assertEquals(1, remotes.findByConnectionId(stays.connection).size());
+        assertEquals(List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content"), activityOf(stays));
+
+        assertFalse(users.existsById(inApp.id));
+        assertTrue(users.existsById(onWebsite.id), "closing on the website leaves the account row as it was");
+        assertEquals(onWebsite.id, bindings.findByExternalAccountId(onWebsite.account).orElseThrow().getUserId());
+        assertNull(tokens.resolve(token));
+    }
+
+    /** 账号行还在，本人可能又登录用过；清单从头重读时，同一条通知会把其间新产生的活动记录也删掉。 */
+    @Test
+    void theSameNoticeReadAgainAlsoDeletesActivityWrittenInBetween() {
+        Person p = personWithEverything();
+        close(p);
+        changes.poll();
+        activity.logActivity(p.id, "OPEN_FILE", null, "b", 1L, "{}", null);
+        assertEquals(List.of("OPEN_FILE", "mobile_assistant_content"), activityOf(p));
+        settings.set(SignInChangeService.CURSOR, "0");
+        changes.poll();
+        assertEquals(List.of("mobile_assistant_content"), activityOf(p));
+        assertTrue(users.existsById(p.id));
+    }
+
+    /** 同一个人已关联到新的官网账户，旧账户的注销通知才到：现在这个账户名下的东西都不动。 */
+    @Test
+    void aLateNoticeAboutTheOldAccountTouchesNothingOfAUserLinkedToANewOne() {
+        Person p = personWithEverything();
+        String token = tokens.issue(p.id, "phone").plaintext();
+        AccountBinding binding = bindings.findByExternalAccountId(p.account).orElseThrow();
+        binding.setExternalAccountId(p.account + "-new");
+        bindings.saveAndFlush(binding);
+        close(p);
+        changes.poll();
+        assertEquals(String.valueOf(last), settings.get(SignInChangeService.CURSOR, ""));
+        assertTrue(aiKeys.findByUserId(p.id).isPresent());
+        assertEquals(1, connections.findByUserId(p.id).size());
+        assertEquals(1, remotes.findByConnectionId(p.connection).size());
+        assertEquals(List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content"), activityOf(p));
+        assertNotNull(tokens.resolve(token));
+    }
+
+    @Test
+    void theReportListsClosedAccountsLeftBehindAndChangesNothing() throws Exception {
+        Person left = person(), alive = person(), unclear = person();
+        for (AccountBinding b : bindings.findAll()) // people of the other case in this class are all still on the website
+            doReturn(new BalanceResult(1L, "CNY", null)).when(website).balance(b.getExternalAccountId());
+        doThrow(new MobileBillingException(MobileBillingKind.NOT_FOUND, "none")).when(website).balance(left.account);
+        activity.logActivity(left.id, "OPEN_FILE", null, "secret-name.docx", 1L, "{}", null);
+        activity.logActivity(left.id, "OPEN_FILE", null, "secret-name.docx", 1L, "{}", null);
+        activity.logActivity(alive.id, "OPEN_FILE", null, "a", 1L, "{}", null);
+        Map<String, Long> before = allCounts();
+
+        ClosedAccountReport.Report result = report.build();
+
+        assertEquals(bindings.count(), result.checked());
+        assertEquals(1, result.accounts().size());
+        ClosedAccountReport.Entry entry = result.accounts().get(0);
+        assertEquals(left.id, entry.userId());
+        assertEquals(Map.of("app_users", 1L, "account_binding", 1L, "user_activity_log", 2L), entry.rows());
+        assertTrue(LocalDateTime.parse(entry.lastActiveAt()).isAfter(LocalDateTime.now().minusMinutes(5)), entry.lastActiveAt());
+        String text = new ObjectMapper().writeValueAsString(result);
+        for (String secret : List.of("secret-name", left.phone, left.account, "closing-")) assertFalse(text.contains(secret), text);
+
+        // no clear answer about one account: no report at all, never "closed"
+        doThrow(new MobileBillingException(MobileBillingKind.UNAVAILABLE, "down")).when(website).balance(unclear.account);
+        assertThrows(MobileBillingException.class, report::build);
+        assertEquals(before, allCounts());
+
+        assertEquals(403, reportEndpoint.closedAccounts(null).getStatusCode().value());
+        String notAdmin = tokens.issue(alive.id, "phone").plaintext();
+        assertEquals(403, reportEndpoint.closedAccounts(notAdmin).getStatusCode().value());
+        String admin = tokens.issue(users.findByUsername("admin").orElseThrow().getId(), "ops").plaintext();
+        assertEquals(1, ((Map<?, ?>) reportEndpoint.closedAccounts(admin).getBody()).get("code"));
+        doReturn(new BalanceResult(1L, "CNY", null)).when(website).balance(unclear.account);
+        assertEquals(result, ((Map<?, ?>) reportEndpoint.closedAccounts(admin).getBody()).get("data"));
+        assertTrue(users.existsById(left.id));
+    }
+
+    // ---------- 造数 ----------
+
+    private record Person(Long id, String account, String phone, Long connection) {}
+
+    private Person person() {
+        long n = SEQ.incrementAndGet();
+        User user = new User();
+        user.setUsername("closing-" + n);
+        user.setPassword("x");
+        user.setDisplayName("u" + n);
+        user.setRole("USER");
+        user.setPhone("139" + String.format("%08d", n));
+        Long id = users.saveAndFlush(user).getId();
+        AccountBinding binding = new AccountBinding();
+        binding.setExternalAccountId("acc-" + n);
+        binding.setUserId(id);
+        binding.setCreatedAt(LocalDateTime.now());
+        bindings.saveAndFlush(binding);
+        return new Person(id, "acc-" + n, user.getPhone(), null);
+    }
+
+    private Person personWithEverything() {
+        Person p = person();
+        PlatformAiKey key = new PlatformAiKey();
+        key.setUserId(p.id);
+        key.setKeyEnc("enc");
+        key.setKeyFingerprint("fp");
+        key.setFetchedAt(LocalDateTime.now());
+        key.setLastVerifiedAt(LocalDateTime.now());
+        aiKeys.saveAndFlush(key);
+        CloudConnection connection = new CloudConnection();
+        connection.setUserId(p.id);
+        connection.setServerUrl("https://example.invalid");
+        connection.setUsername("u");
+        connection.setDeviceToken("t");
+        connection.setCreatedAt(LocalDateTime.now());
+        Long connectionId = connections.saveAndFlush(connection).getId();
+        ProjectRemote remote = new ProjectRemote();
+        remote.setProjectId(SEQ.incrementAndGet());
+        remote.setConnectionId(connectionId);
+        remote.setRemoteProjectId("1");
+        remote.setCreatedAt(LocalDateTime.now());
+        remotes.saveAndFlush(remote);
+        for (String type : List.of("OPEN_FILE", "ai_tool", "mobile_assistant_content")) activity.logActivity(p.id, type, null, "a", 1L, "{}", null);
+        return new Person(p.id, p.account, p.phone, connectionId);
+    }
+
+    private void close(Person p) {
+        last = SEQ.incrementAndGet();
+        list.add(new SignInChange(last, p.account, true, Instant.now(), List.of(), true));
+    }
+
+    private List<String> activityOf(Person p) {
+        return jdbc.queryForList("select action_type from user_activity_log where user_id = ?", String.class, p.id).stream().sorted().toList();
+    }
+
+    private Map<String, Long> allCounts() {
+        Map<String, Long> out = new TreeMap<>();
+        for (String t : jdbc.queryForList("select table_name from information_schema.tables where lower(table_schema) = 'public'", String.class)) {
+            if (!List.of("device_token", "system_setting").contains(t)) out.put(t, jdbc.queryForObject("select count(*) from " + t, Long.class));
+        }
+        return out;
+    }
+}

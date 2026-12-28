@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Importa carte di lavoro",
   "draftReport": "Redigi relazione di due diligence",
   "draftHint": "Le bozze sono visibili solo agli avvocati. I requisiti pubblicati sono bloccati; copia la checklist per modificarli.",
-  "aiReviewEnabled": "Abilita le verifiche IA (utilizza i crediti IA dell'avvocato che pubblica, con il consenso del cliente)",
+  "aiReviewEnabled": "Abilita le verifiche IA (con addebito sull'account dell'avvocato che pubblica, con il consenso del cliente)",
   "searchItems": "Cerca elementi o requisiti",
   "untitledItem": "Elemento senza titolo",
   "noMatchingItems": "Nessun elemento corrisponde a questi filtri.",

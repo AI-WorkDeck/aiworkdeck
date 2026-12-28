@@ -114,7 +114,8 @@ public class ProjectMemoryExtractor {
         Map<String, String> parties = extractParties(content);
         
         // 更新项目记忆
-        ProjectMemory pm = memoryManager.getProjectMemory(projectId)
+        // 读整张卡：读时滤过的那份存回去，会把只是暂时看不到的行（来源可能还在保存中）抹掉
+        ProjectMemory pm = memoryManager.getStoredProjectMemory(projectId)
                 .orElse(ProjectMemory.builder().projectId(projectId).build());
         
         // 合并法律引用

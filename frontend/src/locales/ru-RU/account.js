@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Пробный период не начат · {days} дн. / {calls} AI-запросов",
-  "trialActive": "Пробный период · осталось {days} дн. · осталось {calls} AI-запросов",
-  "trialExhaustedCalls": "AI-запросы пробного периода исчерпаны",
-  "trialExpiredDays": "Пробный период завершён",
-  "trialStale": "(офлайн, баланс ожидает синхронизации)",
-  "trialTerms": "Согласно соглашению",
   "standardUserRole": "Стандартный пользователь",
   "backToProjectList": "Назад к проектам",
   "confirmBtn": "Подтвердить",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "Регистрация выполнена успешно",
   "registerFailedToast": "Ошибка регистрации",
   "newOrOpenProjectTitle": "Создать или открыть проект",
-  "newProjectSubtitle": "Проект — это просто папка на вашем компьютере: файлы остаются на месте и всегда видны в Finder.",
+  "newProjectSubtitle": "Проект — это просто папка на вашем компьютере: файлы остаются на месте, и вы всегда видите их там.",
   "openFolderTitle": "Открыть папку…",
   "openFolderDesc": "Открыть существующую папку на компьютере как проект — её файлы будут автоматически добавлены в дерево файлов",
   "createFolderTitle": "Новая папка проекта…",
@@ -330,7 +324,6 @@ export default {
     "notSignedIn": "Не выполнен вход",
     "pasteKeyAdvanced": "Дополнительно: вставить ключ учётной записи",
     "pasteKeyCollapse": "Скрыть",
-    "pasteKeyConsentRequired": "Прежде чем подключиться, подтвердите оба согласия выше",
     "mobileSyncTitle": "Синхронизация с мобильным устройством",
     "mobileSyncDesc": "Фото и записи, сделанные в мобильном приложении, попадают в соответствующий проект на этом компьютере.",
     "mobileSyncNeedsLogin": "Вход не выполнен: синхронизация с мобильным устройством отключена. Она включится, как только вы войдёте с той же учётной записью AI WorkDeck.",

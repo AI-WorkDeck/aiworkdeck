@@ -124,3 +124,17 @@ test('保存失败的脏文档即使超出内存预算也必须留在池中', as
   await vm.evictLibreInstance('left:1')
   assert.ok(vm.libreLruKeys.includes('left:1'), '保存失败不能静默淘汰唯一含未保存内容的实例')
 })
+
+test('淘汰前的保存是最后一次：带 final，引擎里没报上来的输入也要先收起（dev-board#2657）', async () => {
+  const files = [1, 2].map(id => ({ id, fileSize: 7 * MB }))
+  const vm = makeVm(files)
+  vm.libreLruKeys = ['left:2', 'left:1']
+  vm.activeFileIdLeft = 2
+  const calls = []
+  vm._libreRefs['left:1'] = { file: files[0], ready: true, isError: false, dirty: false,
+    flushSave: async (opts) => { calls.push(opts); return true } }
+  vm._libreRefs['left:2'] = mountable(files[1])
+  await vm.evictLibreInstance('left:1')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].final, true, '淘汰即卸载，必须按关闭同一口径 final flush')
+})

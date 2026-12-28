@@ -33,7 +33,6 @@ export default {
   "requestFailedWithStatus": "Το αίτημα απέτυχε ({status})",
   "tooManyRequests": "Πάρα πολλά αιτήματα. Περιμένετε λίγο και δοκιμάστε ξανά",
   "smsVerificationRequired": "Αυτή η ενέργεια απαιτεί επαλήθευση μέσω SMS",
-  "freeQuotaExceeded": "Έχετε χρησιμοποιήσει όλες τις δωρεάν πιστώσεις σας",
   "serviceErrorRetryLater": "Σφάλμα υπηρεσίας. Δοκιμάστε ξανά αργότερα",
   "loginExpired": "Η συνεδρία έληξε. Συνδεθείτε ξανά",
   "uploadFailed": "Η μεταφόρτωση απέτυχε",

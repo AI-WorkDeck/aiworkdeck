@@ -187,7 +187,7 @@ public class SmsAuthService {
      * 规范化到存储形态：大陆号一律 11 位裸号（含 +86 前缀的也剥掉，与历史数据同形，
      * 否则同一个号会因写法不同绕过唯一性检查绑到两个账号上）；境外号存 E.164。
      */
-    static String normalizePhone(String phone) {
+    public static String normalizePhone(String phone) {
         String trimmed = phone == null ? "" : phone.replaceAll("[\\s()-]", "");
         if (trimmed.startsWith("+86")) {
             trimmed = trimmed.substring(3);

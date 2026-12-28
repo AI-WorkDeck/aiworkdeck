@@ -29,6 +29,11 @@ import static org.mockito.Mockito.*;
  * OpenRouter key 后仍然连不上 AI（Connection refused :11434）。
  */
 class ChatModelFactoryTest {
+    /** Official channels always hand back the OpenRouter transport; the declared type is the shared interface (dev-board#2863). */
+    private static OpenRouterStreamingChatModel openRouter(CancellableStreamingChatModel model) {
+        return (OpenRouterStreamingChatModel) model;
+    }
+
 
     private AiModelProperties properties;
     private SystemSettingService systemSettingService;
@@ -120,6 +125,8 @@ class ChatModelFactoryTest {
         when(platformAiChannel.isBailian()).thenReturn(true);
         assertEquals(java.util.List.of("Qwen3.8 Max", "Qwen3.8 Flash"), factory.automaticWritingReviewModelNames());
         when(platformAiChannel.isBailian()).thenReturn(false);
+        assertEquals(java.util.List.of("Kimi K3", "Grok 4.3"), factory.automaticWritingReviewModelNames());
+        setDbProvider("OPENROUTER");
         assertEquals(java.util.List.of("Kimi K3", "Qwen3.8 Max"), factory.automaticWritingReviewModelNames());
     }
 
@@ -245,6 +252,7 @@ class ChatModelFactoryTest {
             properties.getOpenRouter().setBaseUrl(domestic ? "http://127.0.0.1:1/forbidden" : endpoint);
             doReturn(new PlatformAiKeyService.Resolved("synthetic-account-72", "snapshot", null,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null)).when(platformAiChannel).connection();
+            when(platformAiChannel.isBailian()).thenReturn(domestic);   // same source as the key in real life: the site
             // intl is open-weight only: vision organising uses the intl vision model (Kimi K3)
             String modelId = domestic ? "qwen3.8-flash" : AllowedModels.KIMI_K3.getModelId();
             var catalogue = mock(PlatformModelCatalog.class);
@@ -301,8 +309,8 @@ class ChatModelFactoryTest {
         var reasoning = new com.checkba.config.AiReasoningProperties();
         reasoning.setModels(java.util.List.of("deepseek/deepseek-v4-flash")); reasoning.setEffortDefault("medium");
         factory.setReasoningPropertiesForTest(reasoning);
-        assertEquals("medium", factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(2)).reasoningEffort());
-        assertNull(factory.getWritingModel(java.time.Duration.ofSeconds(2)).reasoningEffort());
+        assertEquals("medium", openRouter(factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(2))).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(java.time.Duration.ofSeconds(2))).reasoningEffort());
     }
 
     @Test
@@ -319,24 +327,24 @@ class ChatModelFactoryTest {
         factory.setProviderRoutingForTest(routing, 9);
         var timeout = java.time.Duration.ofSeconds(2);
         var expected = new OpenRouterStreamingChatModel.ProviderRouting("throughput", java.util.List.of("fp8"), false, 9);
-        assertEquals(expected, factory.getAutomaticWritingModel(timeout).providerRouting());
-        assertEquals("medium", factory.getAutomaticWritingModel(timeout).reasoningEffort());
-        assertEquals(expected, factory.getAutomaticWritingReviewModel(timeout, 0).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
+        assertEquals(expected, openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
+        assertEquals("medium", openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
+        assertEquals(expected, openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3", AllowedModels.QWEN_3_8_MAX.getModelId()));
-        assertEquals(expected, factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
-        assertEquals("low", factory.getAutomaticWritingReviewModel(timeout, 1).reasoningEffort());
-        assertNull(factory.getWritingModel(timeout).providerRouting(), "Manual writing retains its existing route policy");
+        assertEquals(expected, openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
+        assertEquals("low", openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(timeout)).providerRouting(), "Manual writing retains its existing route policy");
         routing.setEnabled(false);
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 0).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
         routing.setEnabled(true);
         when(systemSettingService.get(eq("ai.defaultModel"), any())).thenReturn("deepseek/deepseek-v4-flash");
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting(), "Do not extend the configured model list");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting(), "Do not extend the configured model list");
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
     }
 
     @Test
@@ -347,22 +355,22 @@ class ChatModelFactoryTest {
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
         factory.setReasoningPropertiesForTest(reasoning);
         var timeout = java.time.Duration.ofSeconds(2);
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
-        assertNull(factory.getWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of("deepseek/deepseek-v4-flash"));
         for (String effort : java.util.List.of("high", "xhigh", "none")) {
             reasoning.setEffortDefault(effort);
-            assertEquals(effort, factory.getAutomaticWritingModel(timeout).reasoningEffort());
+            assertEquals(effort, openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         }
         reasoning.setEffortDefault("invalid");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(null);
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
         when(systemSettingService.get(eq("ai.defaultModel"), any())).thenReturn("qwen/qwen3.7-flash");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
     }
 
     @Test
@@ -374,15 +382,15 @@ class ChatModelFactoryTest {
         reasoning.setEffortDefault("high"); factory.setReasoningPropertiesForTest(reasoning);
         var timeout = java.time.Duration.ofSeconds(2);
         for (int reviewer = 0; reviewer < 2; reviewer++) {
-            var model = factory.getAutomaticWritingReviewModel(timeout, reviewer);
+            var model = openRouter(factory.getAutomaticWritingReviewModel(timeout, reviewer));
             assertEquals(reviewer == 0 ? AllowedModels.KIMI_K3.getModelId() : AllowedModels.QWEN_3_8_MAX.getModelId(), model.modelName());
             assertEquals(reviewer == 0 ? "high" : "low", model.reasoningEffort());
             assertNotSame(model, factory.getAutomaticWritingReviewModel(timeout, reviewer));
         }
-        assertEquals("high", factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertEquals("high", openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertEquals("high", factory.getAutomaticWritingReviewModel(timeout, 0).reasoningEffort());
-        assertEquals("low", factory.getAutomaticWritingReviewModel(timeout, 1).reasoningEffort());
+        assertEquals("high", openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).reasoningEffort());
+        assertEquals("low", openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).reasoningEffort());
         for (int invalid : new int[]{-1, 2, Integer.MAX_VALUE})
             assertThrows(IllegalArgumentException.class, () -> factory.getAutomaticWritingReviewModel(timeout, invalid));
         setDbProvider("OLLAMA");
@@ -418,6 +426,12 @@ class ChatModelFactoryTest {
                 () -> factory.getWritingModel(java.time.Duration.ofSeconds(1)));
         assertThrows(com.checkba.service.account.AccountException.class,
                 () -> factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(1)));
+        // Grok 4.3, the second reviewer here, is only on the platform's model list
+        PlatformModelCatalog catalogue = mock(PlatformModelCatalog.class);
+        when(catalogue.resolve(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(catalogue.contains(any())).thenReturn(true);
+        when(platformAiChannel.availableFor(any())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
         for (int reviewer : new int[]{0, 1}) assertThrows(com.checkba.service.account.AccountException.class,
                 () -> factory.getAutomaticWritingReviewModel(java.time.Duration.ofSeconds(1), reviewer));
         assertThrows(com.checkba.service.account.AccountException.class, () -> factory.ensurePaidAccess(1L));
@@ -814,7 +828,7 @@ class ChatModelFactoryTest {
 
         setDbProvider("OPENROUTER");
         when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(flash);
-        assertEquals(flashRoute, factory.getWritingModel(java.time.Duration.ofSeconds(2)).providerRouting(),
+        assertEquals(flashRoute, openRouter(factory.getWritingModel(java.time.Duration.ofSeconds(2))).providerRouting(),
                 "非自动写作不带排序偏好，但零留存照带");
     }
 
@@ -1380,6 +1394,13 @@ class ChatModelFactoryTest {
                     "BYOK 未配置的文案不得含「" + forbidden + "」，否则会被当成掉线：" + message);
         }
         assertTrue(message.contains("API Key"), "文案要点名缺的是什么：" + message);
+        // dev-board#2785：设置页没有填 Key、换供应商的地方，详情只能指向真实存在的环境变量
+        assertTrue(message.contains("OPENROUTER_API_KEY"), message);
+        assertFalse(message.contains("设置页"), message);
+        // dev-board#2611：这不是「重试一下」能好的失败。用户当场看到、历史里落下的是「还没配置模型、去哪里配」，
+        // 不是通用的「操作没有完成，请重试」
+        assertEquals("modelNotConfigured", AiFailureNotices.keyFor(null, e));
+        assertEquals("modelNotConfigured", AiFailureNotices.keyFor(LlmErrorClassifier.classify(e), e));
     }
 
     @Test
@@ -1772,5 +1793,242 @@ class ChatModelFactoryTest {
         assertEquals("deepseek/deepseek-v4-pro", factory.resolveTarget("anthropic/claude-sonnet-5.5", false).modelId());
         factory.setAiRegionPolicyForTest(AiRegionFixtures.observed("US", "anthropic"));
         assertEquals("anthropic/claude-sonnet-5.5", factory.resolveTarget("anthropic/claude-sonnet-5.5", false).modelId());
+    }
+
+    // ---- dev-board#2837: the id in effect is the id really sent
+
+    private static final String CHINA_MAX_ONLY = """
+            {"currency":"CNY","marginMultiplier":1.2,"defaultModel":"qwen3.8-max","models":[{"id":"qwen3.8-max","name":"Max",
+            "supportsTools":true,"supportsVision":true,"contextLength":1000000,"inputPricePerMillion":12,"outputPricePerMillion":36}]}""";
+
+    /** The real catalogue over a canned reply. */
+    private PlatformModelCatalog realCatalogue(int status, String body) {
+        var catalogue = new PlatformModelCatalog(platformAiChannel,
+                (method, url, key, payload) -> new com.checkba.service.account.AccountTransport.Reply(status, body),
+                properties.getOpenRouter().getBaseUrl());
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
+        return catalogue;
+    }
+
+    /** The "model" of the request that getAuxChatModel really sends. */
+    private String sentAuxModel(java.util.function.Consumer<String> baseUrl) throws Exception {
+        var sent = new java.util.concurrent.atomic.AtomicReference<String>();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            sent.set(new com.fasterxml.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody()).path("model").asText());
+            byte[] bytes = "{\"id\":\"x\",\"object\":\"chat.completion\",\"created\":1,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+        });
+        server.start();
+        try {
+            baseUrl.accept("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+            factory.getAuxChatModel(java.time.Duration.ofSeconds(5)).generate("synthetic");
+            return sent.get();
+        } finally { server.stop(0); }
+    }
+
+    private void chinaPlatform() {
+        setDbProvider("AWD_CLOUD");
+        when(platformAiChannel.availableFor(any())).thenReturn(true);
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        when(platformAiChannel.apiKey()).thenReturn("awdai_synthetic");
+        when(platformAiChannel.baseUrl(anyString())).thenReturn("http://127.0.0.1:1/v1");
+    }
+
+    @Test
+    @DisplayName("国内平台目录没有 flash：生效 id 就是请求里真正发出去的模型，token_usage 行也记它")
+    void auxModelIdInEffectIsTheModelReallySentAndRecorded() throws Exception {
+        chinaPlatform();
+        realCatalogue(200, CHINA_MAX_ONLY);
+        String sent = sentAuxModel(base -> when(platformAiChannel.baseUrl(anyString())).thenReturn(base));
+        assertEquals("qwen3.8-max", sent);
+        assertEquals(sent, factory.auxModelIdInEffect());
+
+        var rows = mock(com.checkba.repository.TokenUsageRepository.class);
+        new TokenUsageService(rows, factory, usageAccountant).recordUsage(1L, 72L, factory.auxModelIdInEffect(),
+                new dev.langchain4j.model.output.TokenUsage(14_716, 5_182), null);
+        var row = org.mockito.ArgumentCaptor.forClass(com.checkba.model.entity.TokenUsage.class);
+        verify(rows).save(row.capture());
+        assertEquals("qwen3.8-max", row.getValue().getModel());
+    }
+
+    @Test
+    @DisplayName("国内平台预估从头到尾：真正发出去的模型 × 人民币目录价 × 加价（14,716 / 5,182 token → 43.58 分），账户汇率 7.1 不参与")
+    void theChinaEstimatePricesTheModelReallySentInCny() {
+        chinaPlatform();
+        var catalogue = realCatalogue(200, CHINA_MAX_ONLY);
+        var display = mock(ModelPriceDisplayService.class);
+        when(display.currentRate()).thenReturn(new ModelPriceDisplayService.ChargedRate("CNY", 7.1, 1.2, "reported", "live", null));
+        var cost = new com.checkba.service.ai.extraction.ExtractionCostService(
+                new TokenUsageService(mock(com.checkba.repository.TokenUsageRepository.class), factory, usageAccountant), null, null);
+        cost.setCatalog(catalogue);
+        cost.setPriceDisplay(display);
+        var cents = cost.estimateCents(factory.auxModelIdInEffect(), 14_716, 5_182, 2_102, cost.rate());
+        assertNotNull(cents, "the model really sent has a catalogue price");
+        assertEquals(43.58, cents.doubleValue(), 0.005);
+    }
+
+    @Test
+    @DisplayName("没有同意时换成留在内地的模型：预估用的 id 跟着换，等于真正发出去的那个")
+    void withoutConsentTheEstimateFollowsTheModelThatReplacesIt() throws Exception {
+        chinaPlatform();
+        when(platformAiChannel.usesUserKey(any())).thenReturn(true);
+        var consent = mock(CrossBorderConsentService.class);
+        when(consent.blocksUser(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "crossBorderConsent", consent);
+        realCatalogue(200, """
+                {"currency":"CNY","marginMultiplier":1.2,"defaultModel":"qwen3.8-max","mainlandModels":["qwen3.8-plus"],"models":[
+                {"id":"qwen3.8-max","name":"Max","supportsTools":true,"supportsVision":true,"contextLength":1000000,"inputPricePerMillion":12,"outputPricePerMillion":36},
+                {"id":"qwen3.8-plus","name":"Plus","supportsTools":true,"supportsVision":true,"contextLength":1000000,"inputPricePerMillion":3,"outputPricePerMillion":9}]}""");
+        String sent = sentAuxModel(base -> when(platformAiChannel.baseUrl(anyString())).thenReturn(base));
+        assertEquals("qwen3.8-plus", sent);
+        assertEquals(sent, factory.auxModelIdInEffect());
+        assertEquals(sent, factory.modelIdOf(factory.getAuxChatModel(java.time.Duration.ofSeconds(5))));
+    }
+
+    @Test
+    @DisplayName("国际平台与自备 Key：生效 id 不变，也等于发出去的模型；本地 Ollama 是本地模型")
+    void auxModelIdInEffectIsUnchangedOnTheOtherChannels() throws Exception {
+        String flash = AllowedModels.QWEN_3_7_FLASH.getModelId();
+        setDbProvider("OPENROUTER");
+        assertEquals(flash, factory.auxModelIdInEffect());
+        assertEquals(flash, sentAuxModel(base -> properties.getOpenRouter().setBaseUrl(base)));
+
+        setDbProvider("AWD_CLOUD");
+        when(platformAiChannel.availableFor(any())).thenReturn(true);
+        when(platformAiChannel.apiKey()).thenReturn("sk-or-synthetic");
+        String helper = factory.helperModelId(factory.helperKeyModel()); // what the method returned before
+        realCatalogue(200, """
+                {"data":[{"id":"%s","context_length":1000000,"architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+                "supported_parameters":["tools"],"pricing":{"prompt":"0.0000001","completion":"0.0000004"}}]}""".formatted(helper));
+        String sent = sentAuxModel(base -> {
+            properties.getOpenRouter().setBaseUrl(base);
+            when(platformAiChannel.baseUrl(anyString())).thenReturn(base);
+        });
+        assertEquals(helper, sent);
+        assertEquals(helper, factory.auxModelIdInEffect());
+
+        setDbProvider("OLLAMA");
+        assertEquals(factory.resolveEffectiveModelId(flash), factory.auxModelIdInEffect());
+        assertNotEquals(flash, factory.auxModelIdInEffect());
+    }
+
+    @Test
+    @DisplayName("平台目录读不到：生效 id 不抛错（回配置的名字），记账照常落行")
+    void auxModelIdInEffectNeverThrowsWhenTheCatalogueIsUnreadable() {
+        chinaPlatform();
+        realCatalogue(503, "{}");
+        assertThrows(com.checkba.service.account.AccountException.class, () -> factory.getAuxChatModel());
+        String id = assertDoesNotThrow(() -> factory.auxModelIdInEffect());
+        assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(), id);
+    }
+
+    private static final String CHINA_PLUS_ONLY = CHINA_MAX_ONLY.replace("qwen3.8-max", "qwen3.8-plus");
+
+    /** Runs {@code call} on the China platform against a local model endpoint; {@code whileAnswering} happens during the paid call. */
+    private String modelSentWhile(Runnable whileAnswering, java.util.concurrent.Callable<?> call) throws Exception {
+        var sent = new java.util.concurrent.atomic.AtomicReference<String>();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            sent.set(new com.fasterxml.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody()).path("model").asText());
+            whileAnswering.run();
+            byte[] bytes = ("{\"id\":\"x\",\"object\":\"chat.completion\",\"created\":1,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\","
+                    + "\"content\":\"{}\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12}}")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            when(platformAiChannel.baseUrl(anyString())).thenReturn(base);
+            call.call();
+            return sent.get();
+        } finally { server.stop(0); }
+    }
+
+    private final java.util.concurrent.atomic.AtomicInteger catalogueReads = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** A catalogue without a snapshot: every use reads it (counted). */
+    private void freshCatalogue(int status, String body) {
+        var catalogue = new PlatformModelCatalog(platformAiChannel, (method, url, key, payload) -> {
+            catalogueReads.incrementAndGet();
+            return new com.checkba.service.account.AccountTransport.Reply(status, body);
+        }, properties.getOpenRouter().getBaseUrl());
+        catalogue.retryDelayMs = 1;
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
+    }
+
+    @Test
+    @DisplayName("dev-board#2837 复核 1：发送之后目录默认变了或读不到，模型对象的 id 仍是真正发出去的那个，且不再读目录")
+    void theIdOfAModelObjectIsFixedWhenItIsBuilt() throws Exception {
+        chinaPlatform();
+        for (Runnable later : java.util.List.<Runnable>of(() -> freshCatalogue(200, CHINA_PLUS_ONLY), () -> freshCatalogue(503, "{}"))) {
+            for (java.util.function.Supplier<ChatLanguageModel> build : java.util.List.<java.util.function.Supplier<ChatLanguageModel>>of(
+                    () -> factory.getAuxChatModel(), () -> factory.getAuxChatModel(java.time.Duration.ofSeconds(5)))) {
+                freshCatalogue(200, CHINA_MAX_ONLY);
+                var model = new java.util.concurrent.atomic.AtomicReference<ChatLanguageModel>();
+                String sent = modelSentWhile(later, () -> {
+                    model.set(build.get());
+                    return model.get().generate("synthetic");
+                });
+                assertEquals("qwen3.8-max", sent);
+                int reads = catalogueReads.get();
+                assertEquals(sent, factory.modelIdOf(model.get()));
+                assertEquals(reads, catalogueReads.get(), "no catalogue read after the call");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#2837 复核 1：真实调用方（尽调结构化调用）在目录默认变了、读不到时都记真正发出去的模型，记账不再读目录")
+    void aRealCallerRecordsTheModelReallySent() throws Exception {
+        chinaPlatform();
+        for (Runnable later : java.util.List.<Runnable>of(() -> freshCatalogue(200, CHINA_PLUS_ONLY), () -> freshCatalogue(503, "{}"))) {
+            freshCatalogue(200, CHINA_MAX_ONLY);
+            TokenUsageService usage = mock(TokenUsageService.class);
+            var gateway = new com.checkba.service.dd.DdAiGateway(factory, usage, new com.fasterxml.jackson.databind.ObjectMapper());
+            var readsWhenAnswered = new java.util.concurrent.atomic.AtomicInteger();
+            String sent = modelSentWhile(() -> { later.run(); readsWhenAnswered.set(catalogueReads.get()); },
+                    () -> gateway.structured(1L, 72L, "synthetic", "synthetic"));
+            assertEquals("qwen3.8-max", sent);
+            assertEquals(readsWhenAnswered.get(), catalogueReads.get(), "no catalogue read after the call");
+            verify(usage).recordUsage(eq(1L), eq(72L), eq(sent), any(), eq("dd-workflow"));
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#2837 复核 1：自备 Key、本地 Ollama、点名的模型同样按对象记；不是本工厂交出的对象给配置的名字，不读目录")
+    void modelIdOfOnTheOtherChannels() {
+        String flash = AllowedModels.QWEN_3_7_FLASH.getModelId();
+        setDbProvider("OPENROUTER");
+        assertEquals(flash, factory.modelIdOf(factory.getAuxChatModel()));
+        String named = "anthropic/claude-sonnet-5.5";
+        assertEquals(named, factory.modelIdOf(factory.getChatModel(named)));
+        setDbProvider("OLLAMA");
+        assertEquals(factory.resolveEffectiveModelId(flash), factory.modelIdOf(factory.getAuxChatModel()));
+        assertEquals(flash, factory.modelIdOf(mock(ChatLanguageModel.class)));
+    }
+
+    /** dev-board#2863: the assignment card names the user's own model without asking anyone. */
+    @Test
+    void knownModelNameOnAnOwnAccount() {
+        var own = mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        when(own.active()).thenReturn(true);
+        when(own.activeProvider()).thenReturn(java.util.Optional.of(com.checkba.service.ai.own.OwnAiProvider.DEEPSEEK));
+        when(own.selectableModels()).thenReturn(java.util.List.of(
+                new com.checkba.service.ai.own.OwnAiProvider.ModelOption("listed", "Listed Pro", false),
+                new com.checkba.service.ai.own.OwnAiProvider.ModelOption("typed-in", "typed-in", false)));
+        when(own.modelFor(any())).thenAnswer(inv -> inv.getArgument(0));
+        factory.setOwnAiRoutingForTest(own);
+        assertEquals("Listed Pro", factory.knownModelName("listed"));
+        assertEquals("DeepSeek · typed-in", factory.knownModelName("typed-in"));
+        assertEquals("DeepSeek · not-listed", factory.knownModelName("not-listed"));
+        when(own.modelFor(any())).thenThrow(new com.checkba.service.ai.own.OwnAiException(
+                com.checkba.service.ai.own.OwnAiProvider.CUSTOM, com.checkba.service.ai.own.OwnAiException.Reason.MODEL_UNAVAILABLE));
+        assertNull(factory.knownModelName("listed"));
+        verifyNoInteractions(platformAiChannel, creditsGate);
     }
 }

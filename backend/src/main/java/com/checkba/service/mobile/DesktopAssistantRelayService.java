@@ -309,7 +309,13 @@ public class DesktopAssistantRelayService {
         String status = running ? null : status(conversation);
         ProjectAiMessage last = rows.isEmpty() ? null : rows.get(rows.size() - 1);
         MobileChatText.Question open = running ? null : openQuestion(status, last);
-        if (open != null) out.put("question", questionView(open, last, awaitingTool(userId, a, conversation, open) != null));
+        boolean desktopOnlyConfirm = open != null
+                && (com.checkba.service.ai.own.OfficialImageConfirmation.isDesktopOnlyConfirm(open.confirmKind())
+                || com.checkba.service.ai.own.OfficialImageConfirmation.isOfficialImageTool(
+                        awaitingTool(userId, a, conversation, open)));
+        if (open != null && !desktopOnlyConfirm) {
+            out.put("question", questionView(open, last, awaitingTool(userId, a, conversation, open) != null));
+        }
         if (AgentRunStateService.RunStatus.ERROR.name().equals(status)) out.put("failure", failure(conversation, last));
 
         int unfinished = running ? currentTurnStart(rows, conversation, runId) : rows.size();
@@ -320,8 +326,8 @@ public class DesktopAssistantRelayService {
             // 这一轮还没写完的回答不给：手机按消息编号往后取，先给半截就再也取不到完整的
             if (!user && (i >= unfinished || !"ASSISTANT".equals(row.getRole()))) continue;
             String text = user ? MobileChatText.user(row.getContent(), row.getDisplayContent())
-                    : MobileChatText.assistant(row.getContent(), row.getDisplayContent(), open != null && row == last);
-            if (row == last && AgentRunStateService.RunStatus.AWAITING_APPROVAL.name().equals(status)) {
+                    : MobileChatText.assistant(row.getContent(), row.getDisplayContent(), open != null && !desktopOnlyConfirm && row == last);
+            if (row == last && (AgentRunStateService.RunStatus.AWAITING_APPROVAL.name().equals(status) || desktopOnlyConfirm)) {
                 text = (text + "\n\n" + MobileChatText.confirmOnDesktop()).strip();
             }
             // 没写完就停下的：律师点了停止，或更早一轮出错断掉（最近一轮的出错看 failure）。
@@ -497,7 +503,8 @@ public class DesktopAssistantRelayService {
         request.setClientRequestId(key);
         request.setSubmissionMode(AgentInboxService.QUEUE);
         // 本地 Ollama 没有带工具的流式接口，桌面上也只给「问答」
-        request.setMode(models.resolveProvider() == AiModelProperties.Provider.OLLAMA ? "ASK" : "AGENT");
+        request.setMode(models.resolveProvider() == AiModelProperties.Provider.OLLAMA || models.ownAccountAskOnly()
+                ? "ASK" : "AGENT");
         request.setClientCapability("none");
         request.setModel(model(userId));
         request.setAppLanguage(LangText.localeCode());
@@ -548,6 +555,12 @@ public class DesktopAssistantRelayService {
         int chosen = -1;
         // 只认此刻等着的那个提问和它自己的选项；对不上就什么都不做
         String tool = q == null ? null : awaitingTool(userId, a, conversation, q);
+        if (q != null && (com.checkba.service.ai.own.OfficialImageConfirmation.isDesktopOnlyConfirm(q.confirmKind())
+                || com.checkba.service.ai.own.OfficialImageConfirmation.isOfficialImageTool(tool))) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("accepted", false);
+            return out;
+        }
         if (q != null && questionId(q, last).equals(questionId)) {
             for (int i = 0; i < q.options().size(); i++) if (optionId(tool != null, i).equals(optionId)) chosen = i;
         }

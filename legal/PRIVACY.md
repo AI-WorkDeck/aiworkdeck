@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-22
+更新日期：2026-12-27
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -20,7 +20,7 @@
 - **本地 Ollama**：内容只在本机处理。
 - **自备 Key**：你的机器直连所配置的模型服务商。
 - **国内站「AI WorkDeck 云端」**：文本、相关文件片段、图片及必要会话上下文经 AI WorkDeck 国内服务器转发至阿里云百炼北京接入点，用于模型推理；平台服务器记录账户、模型、用量与结算信息，不将转发正文写入该计费网关的日志或账本。每轮对话的请求另带一个本轮计费标记（由本机随机密钥与会话、轮次标识计算出的散列值，不含内容，不可反推会话），网关把它记在该次请求的结算记录上；桌面端随后用同一账户凭据向官网查询这一轮的实扣金额，用于在对话下方显示。
-- **国际站「AI WorkDeck 云端」**：服务器签发限权密钥并结算用量，桌面端使用该密钥连接 OpenRouter，再由其转发给所选模型的实际推理供应商。每轮对话结束后，桌面端用同一密钥向 OpenRouter 查询这一轮各次生成的实扣金额（只用 OpenRouter 返回的生成编号，编号仅在本机内存中短期保存），用于在对话下方显示。国际站签发平台 AI 密钥和模型列表时，会在服务器本地的数据库中按你的 IP 地址查出所在国家或地区，以决定你所在地区可用的模型；查询不发往任何第三方，不保存 IP 地址或查询结果，该国家或地区代码仅在你的设备上缓存最多 24 小时。
+- **国际站「AI WorkDeck 云端」**：服务器签发限权密钥并结算用量，桌面端使用该密钥连接 OpenRouter，再由其转发给所选模型的实际推理供应商。每次平台调用后，桌面端用账户凭据把 OpenRouter 返回的生成编号和一个计费标记（在本机算出或随机生成，不含内容）发给本站；本站据此向 OpenRouter 查询该次调用的费用并结算，桌面端再向本站查询实扣金额，在对话下方和「最近用量」中显示。编号不含内容；自带密钥的调用不发送。国际站签发平台 AI 密钥和模型列表时，会在服务器本地的数据库中按你的 IP 地址查出所在国家或地区，以决定你所在地区可用的模型；查询不发往任何第三方，不保存 IP 地址或查询结果，该国家或地区代码仅在你的设备上缓存最多 24 小时。
 
 国内站使用百炼北京接入点不代表所有模型的推理均在中国内地完成。实际处理地域取决于所选模型及供应商的部署范围，部分模型可能在境外处理；模型供应商的处理及保存规则适用其服务条款与隐私政策，不能将平台网关不保存正文理解为第三方零留存承诺。参见[百炼北京接入与部署范围](https://help.aliyun.com/zh/model-studio/beijing-access-information)。
 
@@ -30,7 +30,7 @@
 
 建议及采纳、修改、忽略结果只在本机保留 30 天；删除或回退会话时同步清除该会话的建议记录。采纳或修改必须关联后端已接收的那条用户消息；发送失败不记为采纳。生成同一会话的后续建议时，最近 3 条反馈（包括建议文字及用户最终发送文字的前 500 字符）会随上下文发送给当前模型，用于调整建议；不会自动训练模型，也不进入匿名使用统计或另行回传给 AI WorkDeck。建议请求使用与原对话相同的模型供应商数据流。
 
-**文档自动补全（桌面端，可关闭）。** 开启后，停笔时使用当前默认主模型生成短建议，再把同一候选、光标附近原文和候选引用的依据交给当前通道的两个审读模型分别审读（国内平台为 Qwen3.8 Max、Qwen3.8 Flash；国际平台及 OpenRouter 自备密钥为 Kimi K3、Qwen3.8 Max）。生成使用有界的当前文档上下文及你明确选择的参考材料，不自动扫描项目；审读仅接收该候选所引用的依据，不另行读取附件。这些调用通过当前站点的平台额度或自备密钥通道计费，共享30秒期限；本地模型通道不转发云端。正文与候选不写入该建议服务的日志或数据库，也不用于自动训练。模型审读不能保证正确，建议仅在你接受后插入，接受前还会核对文档版本和光标位置。可在自动补全设置或 AI 审校面板关闭并重新开启；关闭会取消在途任务，已发生的用量仍可能结算。手动本地词库不受影响。
+**文档自动补全（桌面端，可关闭）。** 开启后，停笔时使用当前默认主模型生成短建议，再把同一候选、光标附近原文和候选引用的依据交给当前通道的两个审读模型分别审读（国内平台为 Qwen3.8 Max、Qwen3.8 Flash；国际平台为 Kimi K3、Grok 4.3；OpenRouter 自备密钥为 Kimi K3、Qwen3.8 Max）。生成使用有界的当前文档上下文及你明确选择的参考材料，不自动扫描项目；审读仅接收该候选所引用的依据，不另行读取附件。这些调用通过当前站点的平台额度或自备密钥通道计费，共享30秒期限；本地模型通道不转发云端。正文与候选不写入该建议服务的日志或数据库，也不用于自动训练。模型审读不能保证正确，建议仅在你接受后插入，接受前还会核对文档版本和光标位置。可在自动补全设置或 AI 审校面板关闭并重新开启；关闭会取消在途任务，已发生的用量仍可能结算。手动本地词库不受影响。
 
 **智能决策辅助（实验性，可选）。** 对话输入框下方显示开启/关闭状态，默认关闭，偏好按本机的登录用户和服务器分别保存。该功能仅适用于 OpenRouter 通道；国内百炼通道不调用 Jev。开启后，本次输入及可用工具的类目、工具名会经当前 OpenRouter 通道发送给 **TypeSafe Jev**，仅用于预选工具类目，尝试减少提供给主模型的工具说明 token 和总费用；它不更换你选定的主模型。Jev 调用本身会产生少量费用，按当前平台额度或自带密钥结算，回复可能稍慢；单次判断最多等待 2.5 秒，低置信度、超时或不可用时沿用原流程，不保证每次更快或更省。
 
@@ -128,6 +128,8 @@
 
 助理的设定与记忆只保存在你的电脑上；与该助理对话或它执行交办时，会作为上下文发给你选用的 AI 模型。
 
+AI 在案件里记住的习惯和事项，存在你的电脑上；项目在团队服务器上的，存在那台服务器上。对话时会发给你选用的 AI 模型。你让 AI 记住的个人习惯里如果写有该案件的名称或编号，会存进该案件的记忆，不进你的个人记忆，项目里除客户外的其他成员都能看到。其中多数可以在该案件的记忆页查看、修改和删除；少数没有对应的页面：旧版本从对话中自动整理的当事人、日期和法条引用，以及 AI 直接填写的项目名称、类型、相关公司、交易结构和金额。
+
 以上除案件库、明确开启的文件云端备份、手机日程和个人助理外，中转区里的文件都是「送达即删」：云端只做暂存，不做长期归档。
 
 **律所云端：客户管理（可选，默认关闭）。** 只有律所管理员在律所管理插件的「律所云端」设置中开启后才可用；未开启时，客户档案只保存在各自桌面端的本机台账。开启后，律师可主动把本人维护的客户档案上传到律所云端（插件云后端，按律所隔离；按账户名录核验同所成员身份），或直接在云端新建、修改。上传与保存的内容为：客户名称、统一社会信用代码、主体类型、所属行业、地址、备注、联系人（姓名、职务、电话、邮箱）、客户维护人与主办合伙人，以及客户与股东、实际控制人、供应商、配偶等主体之间的关系与持股比例。收案、收费、开票回款、往来记录和工作记录不会上传。同所可见范围：律所管理员、客户维护人和主办合伙人可看完整档案并修改；其他律师只看到客户名称、编号、维护人和主办合伙人。提交律所云端利冲协作时，会一并检索全所客户与关联主体；命中的关系链只写进被征询律师本人的摘要，其他律师承办案件的名称仍只给相关律师本人。管理员关闭开关后，云端客户读写与利冲检索随即停止。删除在应用内完成：管理员关闭开关时可勾选「同时删除云端客户数据」，也可随时单独删除本所在云端的全部客户数据；律师可从云端撤回自己维护的客户。删除即从云端数据库移除，不可恢复，不影响各律师本机的档案；未删除的档案在开关关闭期间保留在云端，但不再被读取或检索。
@@ -159,6 +161,10 @@
 - 记录：登录与口令错误（含官网口令登录失败）、设备连接与撤销、账户 Key 签发与吊销、入所退所与律所角色变更（官网上发生的这些由官网经内部口转给案件库）、访问本所受限资源被拒（同人同资源 10 分钟一条）、项目放入案件库与首次取到设备、项目成员增减、客户访问码签发与客户门户登录、项目沟通邀请（含「可看此前消息」选择）与移出、经服务器的文件下载、律所云端开关与利冲委员指派；每条带时间、操作人、对象（如文件名、项目名、设备名）、来源 IP 与客户端标识；
 - **不含**文档内容、文件内容、对话或提示词、口令、验证码、访问码与令牌；
 - 只有本所律所管理员能在「设置 → 审计日志」查看与导出；记录只增不改、按律所做哈希链防篡改，默认保留 3 年后自动清除。没有律所归属的个人账户、桌面单机不记。
+
+## 三之三、会留下的记录：AI 境外处理的同意（国内站账户）
+
+你在桌面端同意或撤回同意「AI 内容可能涉及境外处理」时，桌面端会把这次回答发给国内站官网（www.aiworkdeck.com），作为你是否同意过的证明；断网时先存在本机，连上后补发，升级前已在本机同意过的补发一次并注明是补记。只记账户编号、同意或撤回、回答的时间、收到的时间、告知版本、来自桌面端、是否补发，以及一个只用来避免重复的随机编号，不含电脑名称、IP 地址、邮箱和你的任何文件或对话。这次发送和其他访问一样，会在官网访问日志中留下 IP 地址和时间，按访问日志的保存期限处理。记录在账户存续期间保留，注销后再保留 3 年，之后删除；遇到投诉、监管问询或争议时，留到处理完。
 
 ## 四、怎么让它不经过我们
 
@@ -221,8 +227,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 为了发布行业层面的趋势报告（例如「本月合同审查类事务占比上升」），应用会给每个 AI 会话打一个粗粒度的类型标签（11 类枚举：公司治理、资本市场证券、并购交易、争议解决、合同审查起草、合规监管、知识产权、劳动人事、破产重整、其他法律事务、非法律事务）：
 
 - 命中 skill 时直接取 skill 声明的类别，不读取任何内容；
-- 未命中时由本机配置的 AI 模型对会话首条消息做一次分类，**只保留标签**，消息原文不落库、不上传；
-- 「分享匿名使用统计」关闭时，分类完全不运行。
+- 未命中 skill 的会话不打标签，**不会为此调用 AI 模型**，也不产生额外费用。
 
 ## 八、可选的明细分享（默认关闭）
 
@@ -267,11 +272,11 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-22
+Last updated: 2026-12-27
 
 ## Part 1 — Platform services
 
-**AI model request paths.** Local Ollama processes content on the device. With your own key, the desktop connects to the configured model provider. On the China site's platform channel, text, relevant file excerpts, images and necessary conversation context pass through AI WorkDeck's China server to Alibaba Cloud Bailian's Beijing endpoint. The gateway records account, model, usage and settlement metadata; it does not write forwarded content to its billing logs or ledger. Each request of a conversation turn also carries a per-turn billing tag (a hash computed on the device from a local random secret and the conversation and turn identifiers; it contains no content and cannot be reversed to the conversation). The gateway stores it on that request's settlement record, and the desktop then asks the site, with the same account credential, for the exact amount charged for that turn so it can show it under the reply. On the international platform channel, our server issues a restricted runtime credential and settles usage; the desktop connects to OpenRouter, which routes requests to the selected inference provider. After a turn, the desktop asks OpenRouter, with the same credential, for the amount charged for that turn's generations (using only the generation ids OpenRouter returned, kept briefly in memory on the device) so it can show it under the reply. When the international site issues your platform AI key and model list, it looks up your country or region from your IP address in a database kept on our own server, to decide which models are available in your region; the lookup is not sent to any third party, neither your IP address nor the result is stored, and the code is cached only on your device for up to 24 hours.
+**AI model request paths.** Local Ollama processes content on the device. With your own key, the desktop connects to the configured model provider. On the China site's platform channel, text, relevant file excerpts, images and necessary conversation context pass through AI WorkDeck's China server to Alibaba Cloud Bailian's Beijing endpoint. The gateway records account, model, usage and settlement metadata; it does not write forwarded content to its billing logs or ledger. Each request of a conversation turn also carries a per-turn billing tag (a hash computed on the device from a local random secret and the conversation and turn identifiers; it contains no content and cannot be reversed to the conversation). The gateway stores it on that request's settlement record, and the desktop then asks the site, with the same account credential, for the exact amount charged for that turn so it can show it under the reply. On the international platform channel, our server issues a restricted runtime credential and settles usage; the desktop connects to OpenRouter, which routes requests to the selected inference provider. After each platform call, the desktop sends our site, with the account credential, the generation id that OpenRouter returned and a billing tag (computed or randomly generated on the device; it contains no content). Our site uses the id to look up the cost of that call at OpenRouter and settle it, and the desktop then asks our site for the amount charged, to show it under the reply and in Recent Usage. The ids contain no content; calls made with your own key are not sent. When the international site issues your platform AI key and model list, it looks up your country or region from your IP address in a database kept on our own server, to decide which models are available in your region; the lookup is not sent to any third party, neither your IP address nor the result is stored, and the code is cached only on your device for up to 24 hours.
 
 Using Bailian's Beijing endpoint does not guarantee that inference stays within mainland China. Processing location depends on the selected model and the provider's deployment scope; some models may process data abroad. Provider terms and privacy policies apply, and the gateway's content-handling policy is not a promise of zero retention by third parties. See [Bailian Beijing access and deployment scope](https://help.aliyun.com/zh/model-studio/beijing-access-information).
 
@@ -281,7 +286,7 @@ Explicitly enabled cloud backups, shared projects and cross-device transfers fol
 
 Suggestions and acceptance, editing or dismissal feedback are stored only on this device for 30 days and cleared when the conversation is deleted or rolled back. Acceptance or editing must reference a user message durably received by the backend; failed sends are not counted as acceptance. Up to three recent feedback examples from the same conversation, including the proposal and the first 500 characters of the message actually sent, accompany later suggestion requests to your current model. They do not automatically train a model, enter anonymous usage statistics, or get separately reported to AI WorkDeck. Suggestion requests follow the same provider data flow as the original conversation.
 
-**Document autocomplete (desktop, optional).** When enabled, a pause in typing may send bounded document context and references you explicitly selected to your default main model for a short suggestion; it does not scan the project. Two review models (Qwen3.8 Max and Qwen3.8 Flash on the China platform; Kimi K3 and Qwen3.8 Max on OpenRouter) then independently receive the same candidate, text around the cursor and only the evidence cited by that candidate, without separately reading attachments. All three calls use the current site’s platform credits or your own key and share a 30-second deadline. The local-model channel does not switch to cloud providers. This suggestion service does not log or store document/candidate text in its database or use it for automatic training. Review is not a correctness guarantee: nothing is inserted until you accept, after another document-version and cursor check. Turn autocomplete off or back on in autocomplete settings or the AI review panel. Disabling cancels pending work, but usage already incurred may still be billed. Manual local vocabulary remains available.
+**Document autocomplete (desktop, optional).** When enabled, a pause in typing may send bounded document context and references you explicitly selected to your default main model for a short suggestion; it does not scan the project. Two review models (Qwen3.8 Max and Qwen3.8 Flash on the China platform; Kimi K3 and Grok 4.3 on the international platform; Kimi K3 and Qwen3.8 Max with your own OpenRouter key) then independently receive the same candidate, text around the cursor and only the evidence cited by that candidate, without separately reading attachments. All three calls use the current site’s platform credits or your own key and share a 30-second deadline. The local-model channel does not switch to cloud providers. This suggestion service does not log or store document/candidate text in its database or use it for automatic training. Review is not a correctness guarantee: nothing is inserted until you accept, after another document-version and cursor check. Turn autocomplete off or back on in autocomplete settings or the AI review panel. Disabling cancels pending work, but usage already incurred may still be billed. Manual local vocabulary remains available.
 
 **Decision assistance (experimental, optional).** An on/off control below the chat input is off by default. Its preference is stored separately for each signed-in user and server on this device. This feature applies only to OpenRouter; the Bailian platform channel does not call Jev. When enabled, your current input and the available tool categories and names are sent to **TypeSafe Jev** through your current OpenRouter channel, solely to preselect tool categories. It tries to reduce tool-description tokens and total cost without changing your chosen main model. The Jev call itself adds a small charge, billed through your platform credits or your own key, and replies may be slightly slower. Each decision waits at most 2.5 seconds; low confidence, timeouts or unavailability keep the original workflow. Faster or cheaper replies are not guaranteed.
 
@@ -364,11 +369,15 @@ The personal assistant additionally requires file backup consent and explicit cl
 
 An assistant's profile and memories are saved only on your computer. When you chat with that assistant, or it carries out a standing instruction, they are sent as context to the AI model you have chosen.
 
+The habits and matter details the AI remembers in a matter are stored on your computer; for projects on a team server, on that server. They are sent to the AI model you chose when you chat. If a personal habit you ask the AI to remember names the matter or its numbers, it is saved in that matter's memory instead of your personal memory, and the other members of the project, except clients, can see it. Most of them can be viewed, changed and deleted on the matter's memory page. A few items have no page: parties, dates and cited provisions that older versions collected from chats by themselves, and the project name, type, related companies, transaction structure and amount that the AI fills in directly.
+
 Apart from the case library, explicitly enabled cloud file backups, mobile calendar snapshots and personal assistant data, files in the relay area are deleted on delivery: the cloud only stages them and is not a long-term archive.
 
 **What is kept: billing entries.** Each platform-sourced call leaves one ledger entry under your account recording the service name, operation, quantity (minutes / pages / calls / thousand characters), amount charged, timestamp, and idempotency key. It contains no request content, no result content, and no file names. These are financial records, kept for the life of the account, and visible to you under Settings → Account and Usage.
 
 **What is kept: firm audit log (firm accounts).** When your account belongs to a law firm in the account directory, the official collaboration service (or your firm's team server) keeps an audit log for that firm: sign-ins and wrong passwords (including website password sign-in failures), device connections and revocations, account key issuance and revocation, joining or leaving the firm and firm role changes (the website forwards those to the case service over an internal channel), denied access to firm-restricted resources (one record per person and resource every 10 minutes), projects added to the Case Library and first downloaded to a device, project member changes, client access codes and client portal sign-ins, conversation invitations (including the "can see earlier messages" choice) and removals, file downloads through the server, firm cloud switches and conflict committee appointments. Each record has the time, actor, target (such as a file, project or device name), source IP and client identifier. It contains no document content, file content, conversations or prompts, passwords, codes or tokens. Only the firm's administrators can view and export it under Settings → Audit Log. Records are append-only, hash-chained per firm, and removed automatically after 3 years by default. Personal accounts without a firm and the stand-alone desktop record nothing.
+
+**What is kept: your answers on AI processing outside mainland China (China-site accounts).** When you agree in the desktop app that AI content may be processed outside mainland China, or withdraw that, the desktop app sends this answer to the China website (www.aiworkdeck.com) as proof of whether you agreed. Without a connection it is kept on your computer and sent later; a consent you gave on this computer before the upgrade is sent once and marked as added later. The record holds only the account ID, whether you agreed or withdrew, when you answered, when we received it, the notice version, that it came from the desktop app, whether it was sent later, and a random number used only to avoid duplicates. It holds no computer name, IP address or email, and none of your files or conversations. Like any other visit, the request leaves your IP address and the time in our website access logs, which are kept for the access-log retention period. The record is kept while the account exists and for 3 years after the account is closed, then deleted; if there is a complaint, a regulator's inquiry or a dispute, it is kept until that is resolved.
 
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
 
@@ -380,7 +389,7 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 
 **What usage statistics never collect:** document and contract content, AI conversation text, file names and paths, project/client names, conversation summaries and extracted entities, credentials. This is enforced structurally by an attribute whitelist in the collection layer, locked by automated tests. This covers the statistics channel only; platform services you invoke send what that call requires to the vendor, per Part 1.
 
-**What is shared by default (one switch to turn off):** one aggregated record per day to aiworkdeck.com containing a random install UUID (unrelated to device or identity), app version and OS platform, daily counts of feature usage, model/provider/skill distribution as enum counts, a coarse legal-matter-type distribution (11 fixed categories; derived from skill category or a local AI classification of which only the label is kept), and token totals.
+**What is shared by default (one switch to turn off):** one aggregated record per day to aiworkdeck.com containing a random install UUID (unrelated to device or identity), app version and OS platform, daily counts of feature usage, model/provider/skill distribution as enum counts, a coarse legal-matter-type distribution (11 fixed categories; taken only from the category of the skill used — no AI model is called for this, and conversations without a skill get no label), and token totals.
 
 **Optional detail sharing (off by default):** de-identified action-level events (enum action names, durations, outcomes) with one-way hashed session keys.
 

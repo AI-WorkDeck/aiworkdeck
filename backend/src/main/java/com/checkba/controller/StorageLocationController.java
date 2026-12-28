@@ -5,8 +5,6 @@ package com.checkba.controller;
 
 import com.checkba.exception.UnauthorizedException;
 import com.checkba.service.LangText;
-import com.checkba.service.entitlement.EntitlementService;
-import com.checkba.service.entitlement.FeatureCatalog;
 import com.checkba.service.storage.StorageLocationService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,47 +18,31 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 文件存储位置（PR-C：{@code stage.unlimited} 的付费能力）。
+ * 文件存储位置：对所有人开放，不看权益（dev-board#2827）。
  *
- * <p>闸分两级，因为「换到自选位置」和「知道自己数据在哪」是两件事：</p>
- * <ul>
- *   <li><b>单机模式</b>（三个端点都要）：搬的是本机磁盘目录，只在桌面单机版有意义。
- *       团队服务器上让任意成员从浏览器改服务端存储路径，等于把整台服务器的
- *       文件系统交出去（延续 local-folder-projects 的同款判断）。</li>
- *   <li><b>权益</b>（只有 POST 迁移要）：未拥有 {@code stage.unlimited} 不能选新位置。
- *       但 GET 与「恢复默认位置」<b>不设权益闸</b>：权益可能在自选位置生效之后失效
- *       （Key 被吊销、断开账户、离线超宽限），而 {@code applyOnStartup} 是无条件的，
- *       此时数据仍在自选路径上照常读写。若连查看路径都要权益，用户就再也看不到
- *       自己的文件在哪、也看不到「该目录当前不可访问」这句唯一的指路牌，
- *       更换不回默认位置——那是把人锁在一个既看不见也管不了的存储根上。</li>
- * </ul>
+ * <p>三个端点都只在<b>单机模式</b>下可用：搬的是本机磁盘目录，只在桌面单机版有意义。
+ * 团队服务器上让任意成员从浏览器改服务端存储路径，等于把整台服务器的
+ * 文件系统交出去（延续 local-folder-projects 的同款判断）。</p>
  */
 @RestController
 @RequestMapping("/api/storage/location")
 public class StorageLocationController {
 
     private final StorageLocationService storageLocationService;
-    private final EntitlementService entitlementService;
     private final boolean localMode;
 
     public StorageLocationController(StorageLocationService storageLocationService,
-                                     EntitlementService entitlementService,
                                      @Value("${security.local-mode:false}") boolean localMode) {
         this.storageLocationService = storageLocationService;
-        this.entitlementService = entitlementService;
         this.localMode = localMode;
     }
 
-    /**
-     * 当前位置。只读展示，不设权益闸（理由见类注释）。
-     * 返回体里的 {@code entitled} 告诉前端能不能改位置——前端据此显示解锁引导而非藏起整块。
-     */
+    /** 当前位置，只读展示。 */
     @GetMapping
     public Map<String, Object> current(
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireLocalDesktop(sessionId);
         Map<String, Object> data = new HashMap<>(storageLocationService.current());
-        data.put("entitled", entitlementService.isEnabled(FeatureCatalog.STAGE_UNLIMITED));
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("data", data);
@@ -69,8 +51,6 @@ public class StorageLocationController {
 
     /**
      * 恢复默认位置。不搬也不删任何文件，只把指针换回默认目录，原目录内容原样留着。
-     * 不设权益闸：这是退回免费版的默认状态，不发放任何付费能力，
-     * 锁在付费墙后面只会让权益失效 + 磁盘拔掉的用户彻底出不来。
      */
     @PostMapping("/reset")
     public Map<String, Object> reset(
@@ -95,11 +75,6 @@ public class StorageLocationController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
             @RequestBody MoveRequest request) {
         requireLocalDesktop(sessionId);
-        if (!entitlementService.isEnabled(FeatureCatalog.STAGE_UNLIMITED)) {
-            throw new IllegalArgumentException(LangText.of(
-                    "自选存储位置需要先解锁「文件缓存区无限版」",
-                    "Choosing a custom storage location requires unlocking the File Staging Area Unlimited edition first"));
-        }
         Map<String, Object> data;
         try {
             data = storageLocationService.migrate(request == null ? null : request.getPath());

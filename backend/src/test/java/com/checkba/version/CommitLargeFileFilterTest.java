@@ -319,4 +319,77 @@ class CommitLargeFileFilterTest {
         assertTrue(service.pendingChanges(7).isEmpty());
     }
 
+    /**
+     * dev-board#2792: everything below .awd/ used to skip the routing, at any size. ProjectFileService puts
+     * comparison and archive files there while it works, and a crash leaves them behind for the next save.
+     */
+    @Test void stagingFilesInTheMetadataFolderNeverBecomeGitBlobs() throws Exception {
+        write("a.txt", "a");
+        write(".awd/archive-0.tmp", "left behind before the first version");
+        var service = service(8);
+        service.init(7, "Tester", "tester@example.test");
+        write(".awd/comparison-1.tmp", "a large comparison document");
+        write("a.txt", "b");
+        assertNotNull(commit(service));
+        assertEquals(List.of("a.txt"), service.listPaths(7, "HEAD"));
+        assertTrue(service.pendingChanges(7).isEmpty());
+    }
+
+    @Test void onlyTheTwoMetadataFilesStayInGitAtAnySize() throws Exception {
+        write(".awd/tree.json", "a manifest longer than the limit");
+        write(".awd/profile.json", "a profile longer than the limit");
+        write(".awd/other.bin", "a large unknown file");
+        write(".awd/clip.mp4", "clip");
+        // the folder's own rules must not switch the routing off
+        write(".gitignore", "!*.tmp\n");
+        write(".gitattributes", "*.mov -filter\n*.wav filter=lfs\n");
+        write(".awd/kept.tmp", "unignored by the folder's own rule");
+        write("scene.mov", "scene");
+        write("voice.wav", "voice");
+        var service = service(8);
+        service.init(7, "Tester", "tester@example.test");
+        assertEquals("a manifest longer than the limit", new String(raw(service, "HEAD", ".awd/tree.json")));
+        assertEquals("a profile longer than the limit", new String(raw(service, "HEAD", ".awd/profile.json")));
+        for (String path : List.of(".awd/other.bin", ".awd/clip.mp4", ".awd/kept.tmp", "scene.mov", "voice.wav")) {
+            assertNotNull(VersionObjectPointer.parse(raw(service, "HEAD", path)), path);
+        }
+        assertEquals("a large unknown file", new String(service.readBlobAtCommit(7, "HEAD", ".awd/other.bin")));
+        assertTrue(service.pendingChanges(7).isEmpty());
+    }
+
+    @Test void everyRecordingTypeTheAppKnowsStaysOutOfGitWhateverItsSize() throws Exception {
+        var types = new java.util.TreeSet<>(com.checkba.service.meeting.MeetingRecordingService.VIDEO_EXTENSIONS);
+        types.addAll(List.of("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "amr", "wma", "webm", "qta", "caf", "aif", "aiff"));
+        for (String type : types) write("clip." + type, "short " + type);
+        var service = service(1024);
+        service.init(7, "Tester", "tester@example.test");
+        var inGit = new java.util.ArrayList<String>();
+        for (String type : types) {
+            if (VersionObjectPointer.parse(raw(service, "HEAD", "clip." + type)) == null) inGit.add(type);
+        }
+        assertEquals(List.of(), inGit);
+    }
+
+    /** A project from before the routing keeps its old raw blobs; the next change of such a file leaves git. */
+    @Test void aFileStoredRawBeforeTheFixStaysCleanAndItsNextVersionLeavesGit() throws Exception {
+        Path file = write("clip.flv", "first cut");
+        var service = service(1024);
+        service.init(7, "Tester", "tester@example.test");
+        try (var rawRepo = new org.eclipse.jgit.storage.file.FileRepositoryBuilder()
+                .setGitDir(service.gitDir(7).toFile()).setWorkTree(service.workTree(7).toFile()).build();
+             var rawGit = new Git(rawRepo)) {
+            Files.writeString(file, "second cut");
+            rawGit.add().addFilepattern(".").call();
+            rawGit.commit().setAuthor("Tester", "tester@example.test").setMessage("raw").call();
+        }
+        String old = service.resolveRef(7, "HEAD");
+        assertEquals("second cut", new String(raw(service, old, "clip.flv")));
+        assertTrue(service.pendingChanges(7).isEmpty());
+        assertNull(commit(service));
+        Files.writeString(file, "third cut");
+        String newer = commit(service);
+        assertNotNull(VersionObjectPointer.parse(raw(service, newer, "clip.flv")));
+        service.copyBlobAtCommit(7, old, "clip.flv", file);
+        assertEquals("second cut", Files.readString(file));
+    }
 }

@@ -91,7 +91,7 @@ server {
         client_max_body_size 9m;
     }
 
-    # ---- 登录/桥接端点限频（多实例部署的 AuthAbuseGuard 前置闸；单实例也留着）----
+    # ---- 登录/桥接端点限频（AuthAbuseGuard 的前置闸；目前只支持单个后端进程）----
     location = /api/auth/awdk-login {
         limit_req zone=awd_auth burst=5 nodelay;
         proxy_pass http://127.0.0.1:9696;

@@ -7,6 +7,8 @@ export default {
   "back": "Retour",
   "close": "Fermer",
   "kindBug": "Anomalie",
+  "priorityReview": "À examiner en priorité",
+  "reviewOverdue": "Plus de 30 jours",
   "kindIdea": "Idée",
   "placeholderBug": "Que s’est-il passé ? Que faisiez-vous ? (Vous pouvez coller directement une capture d’écran.)",
   "placeholderIdea": "Que souhaiteriez-vous améliorer ? (Vous pouvez coller directement une capture d’écran.)",

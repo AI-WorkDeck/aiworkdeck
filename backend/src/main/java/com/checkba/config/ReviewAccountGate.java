@@ -5,14 +5,19 @@ package com.checkba.config;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -32,6 +37,7 @@ import java.util.stream.Collectors;
  *   <li>码写错格式就<b>拒绝启动</b>——照 {@link PhoneLoginGuard} 的同一口径。
  *       一个配歪了的旁路比没有旁路更糟：它会以「审核员登不进去」的形式在
  *       几天后才暴露，而那时排查方向已经跑到客户端去了。</li>
+ *   <li>每个标识每天验错有上限（见 {@link #accepts}）。</li>
  * </ul>
  *
  * <p><b>运维要求：</b>审核账号里不要放真实数据。谁拿到那 6 位码就能登进这些
@@ -57,9 +63,34 @@ public class ReviewAccountGate {
     private final Set<String> identities;
     private final byte[] code;
 
+    /** 上限到达时的日志原文。线上健康检查按这行字匹配，不要改。 */
+    static final String DAILY_LIMIT_LOG = "review account: daily wrong-code limit reached";
+
+    /**
+     * 审核账号固定码每日错误次数上限（{@code auth.review-account.max-wrong-codes-per-day}）；进程内计数。
+     */
+    private final int maxWrongCodesPerDay;
+    private final Supplier<LocalDate> today;
+    private final Map<String, Integer> wrongToday = new HashMap<>();
+    private LocalDate countedDay;
+    private boolean limitLogged;
+
+    @Autowired
     public ReviewAccountGate(
             @Value("${auth.review-account.identity:}") String identity,
-            @Value("${auth.review-account.code:}") String code) {
+            @Value("${auth.review-account.code:}") String code,
+            @Value("${auth.review-account.max-wrong-codes-per-day:20}") int maxWrongCodesPerDay) {
+        this(identity, code, maxWrongCodesPerDay, LocalDate::now);
+    }
+
+    public ReviewAccountGate(String identity, String code) {
+        this(identity, code, 20);
+    }
+
+    /** 测试用：可控日期。 */
+    ReviewAccountGate(String identity, String code, int maxWrongCodesPerDay, Supplier<LocalDate> today) {
+        this.maxWrongCodesPerDay = maxWrongCodesPerDay;
+        this.today = today;
 
         Set<String> ids = identity == null ? Set.of()
                 : Arrays.stream(identity.split(","))
@@ -78,6 +109,9 @@ public class ReviewAccountGate {
                     "auth.review-account.code 必须是 6 位数字（当前长度 " + cd.length() + "）："
                             + "客户端的验证码输入框只收 6 位数字，配成别的形式等于这条旁路"
                             + "永远走不通，而症状要等审核员登不进去才看得见。");
+        }
+        if (maxWrongCodesPerDay < 1) {
+            throw new IllegalStateException("auth.review-account.max-wrong-codes-per-day 必须大于 0");
         }
         this.identities = ids;
         this.code = cd.getBytes(StandardCharsets.UTF_8);
@@ -120,11 +154,41 @@ public class ReviewAccountGate {
      *
      * <p>定长比较：这 6 位码不像一次性码那样验一次就作废，它长期有效，
      * 逐位早退的比较在这里是有意义的侧信道。
+     *
+     * <p>查当日错误次数、比对、记错误在同一把锁里。
+     * 非审核标识在取锁之前就返回，不受影响。
      */
     public boolean accepts(String normalizedIdentity, String candidate) {
-        if (!matches(normalizedIdentity) || candidate == null) {
+        if (!matches(normalizedIdentity) || candidate == null || candidate.isBlank()) {
             return false;
         }
-        return MessageDigest.isEqual(code, candidate.trim().getBytes(StandardCharsets.UTF_8));
+        String id = normalizedIdentity.trim().toLowerCase();
+        byte[] presented = candidate.trim().getBytes(StandardCharsets.UTF_8);
+        synchronized (wrongToday) {
+            LocalDate day = today.get();
+            if (!day.equals(countedDay)) {
+                countedDay = day;
+                wrongToday.clear();
+                limitLogged = false;
+            }
+            int wrong = wrongToday.getOrDefault(id, 0);
+            if (wrong >= maxWrongCodesPerDay) return false;
+            if (MessageDigest.isEqual(code, presented)) return true;
+            wrongToday.put(id, ++wrong);
+            // 不带标识、不带地址；一天只写一次（手动清零后重新到上限会再写一次）
+            if (wrong == maxWrongCodesPerDay && !limitLogged) {
+                limitLogged = true;
+                log.warn(DAILY_LIMIT_LOG + " ({})", wrong);
+            }
+            return false;
+        }
+    }
+
+    /** 手动清零当天的错误次数（管理员接口用），不必等到次日或重启。 */
+    public void resetWrongCodes() {
+        synchronized (wrongToday) {
+            wrongToday.clear();
+            limitLogged = false;
+        }
     }
 }

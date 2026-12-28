@@ -195,7 +195,7 @@ public class AgenticRetriever {
                     SystemMessage.from("你是一个专业的法律信息检索助手。"),
                     UserMessage.from(prompt)
             );
-            recordUsage(response, projectId);
+            recordUsage(response, chatModelFactory.modelIdOf(model), projectId);
 
             String responseText = response.content().text();
             return parseQueries(responseText, originalQuery);
@@ -214,7 +214,7 @@ public class AgenticRetriever {
      * 分发 deep_search 时装填）；拿不到就退回平台身份作用域。记账失败绝不影响检索结果。
      */
     private void recordUsage(dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> response,
-                            Long projectId) {
+                            String modelId, Long projectId) {
         if (response == null || response.tokenUsage() == null) {
             return;
         }
@@ -226,7 +226,7 @@ public class AgenticRetriever {
                     : com.checkba.service.ai.PlatformAiUserScope.current();
             String conversationId = ctx != null ? ctx.conversationId() : null;
             tokenUsageService.recordUsage(projectId, userId,
-                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
+                    modelId, response.tokenUsage(), conversationId);
         } catch (Exception e) {
             log.warn("深度检索查询扩展 token 记账失败（不影响检索结果）: {}", LogSafe.why(e));
         }

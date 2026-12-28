@@ -111,9 +111,9 @@ test('AI 关着时菜单那一项变成「开启」，运行中不许重复点',
   assert.ok(h.open().title.includes('AI 审校中'), h.open().title)
 })
 
-test('额度一类的暂停在浮球上说清原因', async t => {
+test('余额不足的暂停在浮球上说清原因', async t => {
   const h = harness(t); h.state({ autoBlocked: 'DEEP_QUOTA' }); await tick()
-  assert.ok(h.open().title.includes('额度不足'), h.open().title)
+  assert.ok(h.open().title.includes('余额不足'), h.open().title)
 })
 
 // dev-board#866：「隐藏正文浮球」之后就找不回来了——显示开关只在右栏面板里，面板关着的

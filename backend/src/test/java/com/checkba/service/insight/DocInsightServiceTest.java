@@ -147,7 +147,8 @@ class DocInsightServiceTest {
         when(docText.extractText(any())).thenReturn(TEXT);
         when(chatModelFactory.getAuxChatModel()).thenReturn(model);
         when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(model);
-        when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash");
+        when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash"); // label shown before the run
+        when(chatModelFactory.modelIdOf(model)).thenReturn("qwen/qwen3.7-flash");
         when(model.generate(anyList())).thenReturn(modelReply(MODEL_JSON));
 
         when(runs.save(any())).thenAnswer(inv -> {

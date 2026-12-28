@@ -489,7 +489,6 @@ export default {
   evGenerateFailed: 'Generation failed',
 
   // ClipboardPanel.vue
-  cpUnlockHint: '{count} more history items available — unlock the Unlimited edition to view them',
   cpLoading: 'Loading…',
   cpEmpty: 'No records yet',
   cpEmptyHint: 'Copy text, an image or a file and it will show up here',

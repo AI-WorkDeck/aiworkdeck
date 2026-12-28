@@ -85,9 +85,9 @@ export default {
   state: {
     paused: "已暫停",
     pausedCap: "已暫停：本月上限已到",
-    pausedCapLow: "已暫停：本月剩餘額度不夠再跑一次",
+    pausedCapLow: "已暫停：離本月上限太近，不夠再跑一次",
     pausedCapUnconfirmed: "已暫停：按估算已到本月上限，調高上限或等費用確認後恢復",
-    pausedNoBalance: "已暫停：AI 額度已用完",
+    pausedNoBalance: "已暫停：餘額已用完",
     pausedNotSignedIn: "已暫停：需要登入",
     pausedModelGone: "已暫停：所用模型已不可用，恢復後改用目前預設模型",
     pausedNoAccess: "已暫停：沒有這個專案的權限",

@@ -11,13 +11,16 @@ import assignments from '../../src/locales/zh-CN/assignments.js'
 import common from '../../src/locales/zh-CN/common.js'
 import messageCenter from '../../src/locales/zh-CN/messageCenter.js'
 import errors from '../../src/locales/zh-CN/errors.js'
+import chat from '../../src/locales/zh-CN/chat.js'
+import admin from '../../src/locales/zh-CN/admin.js'
+import assistants from '../../src/locales/zh-CN/assistants.js'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse } = require('@vue/compiler-sfc')
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' })
 for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'HTMLElement', 'SVGElement']) globalThis[key] = dom.window[key]
 const Vue = require('vue/dist/vue.cjs.js')
 const tick = async () => { for (let i = 0; i < 3; i++) { await new Promise(resolve => setImmediate(resolve)); await Vue.nextTick() } }
-const TABLES = { assignments, common, messageCenter, errors }
+const TABLES = { assignments, common, messageCenter, errors, chat, admin, assistants }
 const $t = (key, params = {}) => {
   const [ns, ...path] = key.split('.')
   let value = TABLES[ns]
@@ -166,6 +169,25 @@ test('list: empty state, then rows with trigger, last run and month spend', asyn
   assert.ok(f.host.querySelectorAll('.as-row')[1].querySelector('.is-failed'))
 })
 
+test('dev-board#2817: each row names its model, in the AI panel and on the assistant page', async t => {
+  const rows = [
+    row({ modelId: 'deepseek/deepseek-v4-pro', modelName: 'DeepSeek: DeepSeek V4 Pro' }),
+    row({ id: 6, modelId: 'auto', modelName: null }),
+    row({ id: 7, modelId: null, modelName: null }),
+  ]
+  const deps = panelDeps({ listAssignments: async () => rows, listAssistantAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())
+  const names = ['AwdEmptyState', 'listAssignments', 'listAssistantAssignments', 'updateAssignment', 'deleteAssignment', 'triggerSentence', 'lastRunText', 'monthSpendText', 'matterMonthSpendText', 'stateLabel', 'capFromInput', 'capToInput', 'showDialog', 'errorText', 'setGlobalOverlay', 'getAppLanguage', 'uni', 'requireRecharge']
+  for (const props of [{ projectId: '3' }, { assistantId: 1 }]) {
+    const f = mount(t, load('assignments/AssignmentsPanel.vue', names)(deps), props)
+    await tick()
+    const lines = [...f.host.querySelectorAll('.as-row')].map(r => [...r.querySelectorAll('.as-item')].map(i => i.textContent.trim()))
+    assert.equal(lines.length, 3)
+    assert.ok(lines[0].includes('模型 DeepSeek: DeepSeek V4 Pro'), JSON.stringify(lines[0]))
+    assert.ok(lines[1].includes('自动选择模型（推荐）'), JSON.stringify(lines[1]))
+    assert.ok(lines[2].includes('默认模型'), JSON.stringify(lines[2]))
+  }
+})
+
 test('list: pause is optimistic and a refusal restores the row with the server message', async t => {
   const uni = fakeUni(); let fail = false; const sent = []
   const api = { listAssignments: async () => [row()], updateAssignment: async (id, patch) => { sent.push([id, patch]); if (fail) throw new Error('余额不足，请先充值'); return row({ ...patch, pausedReason: patch.state === 'PAUSED' ? 'USER' : null }) }, deleteAssignment: async () => ({}) }
@@ -310,7 +332,7 @@ test('entry detail: UNKNOWN cost reads 费用未知, the REST triggerLabel leads
 })
 
 test('list: every paused reason the backend sends has its own words', async t => {
-  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', CAP_LOW: '已暂停：本月剩余额度不够再跑一次', NO_BALANCE: '已暂停：AI 额度已用完', ERROR: '已暂停：出了问题，可以恢复再试', USER: '已暂停' }
+  const reasons = { MODEL_GONE: '已暂停：所用模型已不可用，恢复后改用当前默认模型', NO_ACCESS: '已暂停：没有这个项目的权限', NOT_SIGNED_IN: '已暂停：需要登录', COST_UNKNOWN: '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复', CAP: '已暂停：本月上限已到', CAP_LOW: '已暂停：离本月上限太近，不够再跑一次', NO_BALANCE: '已暂停：余额已用完', ERROR: '已暂停：出了问题，可以恢复再试', USER: '已暂停' }
   const rows = Object.keys(reasons).map((pausedReason, i) => row({ id: i + 1, state: 'PAUSED', pausedReason }))
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => rows, updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
