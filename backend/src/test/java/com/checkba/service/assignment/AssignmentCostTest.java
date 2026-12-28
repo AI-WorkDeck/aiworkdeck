@@ -404,7 +404,7 @@ class AssignmentCostTest {
         when(usage.findByConversationId("conv-302")).thenReturn(List.of(row("x/free", "platform", null, 100_000, 10_000)));
         AssignmentCost.Money m = cost.monthSpent(a, NOW);
         assertFalse(m.unknown());
-        assertEquals(64, m.cents(), "(0.4 + 0.18) x 1.1, rounded up; not 0");
+        assertEquals(66, m.cents(), "(0.4 + 0.2) x 1.1; not 0");
     }
 
     @Test
