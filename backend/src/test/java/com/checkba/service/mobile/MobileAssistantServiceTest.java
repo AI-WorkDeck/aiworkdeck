@@ -121,6 +121,29 @@ class MobileAssistantServiceTest {
         assertEquals("下次付租 2027年1月5日（周二）。",service.chat(user,input).get("answer"));
         assertEquals("下次付租 2027年1月5日（周二）。",service.chat(user,input).get("answer"));
     }
+    /** dev-board#2969：法条没有出处时最后加一段；查过法律数据库、读过的资料里有，就没有。 */
+    @Test void anArticleWithoutASourceGetsALastParagraph() throws Exception {
+        enable();String raw="按《民法典》第585条可以酌减。",note="\n\n未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。（《民法典》第585条）";
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(raw)));
+        var first=service.chat(user,chat("按《民法典》第585条能调低吗"));
+        assertEquals(raw+note,first.get("answer"),"an article only named in a short question is no source");
+        var again=new MobileAssistantService.ChatInput(first.get("conversationId").toString(),UUID.randomUUID().toString(),"再说一遍");
+        assertEquals(raw+note,service.chat(user,again).get("answer"),"an earlier answer is no source");
+        var spec=ToolSpecification.builder().name("get_law_article").description("Synthetic existing tool").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(),null,spec,null,false)));
+        var lookup=ToolExecutionRequest.builder().id("law").name("get_law_article").arguments("{\"title\":\"民法典\",\"number\":\"585\"}").build();
+        for(boolean found:new boolean[]{true,false}) {
+            when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult(found ? "当事人可以约定违约金。" : "未找到该条文",null,true));
+            when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+            assertEquals(found ? raw : raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"));
+        }
+        var file=source("依照《民法典》第五百八十五条");service.snapshot(user,snapshot("项目资料"));
+        String id=String.valueOf(service.search(user,"").get(0).get("id"));
+        var read=ToolExecutionRequest.builder().id("read").name("read_project_source")
+                .arguments(new ObjectMapper().writeValueAsString(Map.of("summaryId",id,"sourceId",file.getUid(),"offset","0"))).build();
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(read))),Response.from(AiMessage.from(raw)));
+        assertEquals(raw,service.chat(user,chat("看看函里怎么写的")).get("answer"));
+    }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
         String id=String.valueOf(service.search(user,"").get(0).get("id")),raw="开庭时间是2027年1月5日（周一）。";
@@ -736,5 +759,32 @@ class MobileAssistantServiceTest {
         verify(backup,never()).content(any(),any(),any(),any());
         var sent=org.mockito.ArgumentCaptor.forClass(ChatMessage[].class);verify(model).generate(sent.capture());
         assertFalse(Arrays.toString(sent.getValue()).contains("证据.txt"));
+    }
+
+    private static String withLegalNote(String answer,List<ChatMessage> history) throws Exception {
+        var m=MobileAssistantService.class.getDeclaredMethod("withLegalNote",String.class,List.class);m.setAccessible(true);
+        return (String)m.invoke(null,answer,history);
+    }
+
+    /** dev-board#2969: an answer that already ends with our reminder does not get a second one. */
+    @Test void theLastParagraphAboutLawIsNotDoubled() throws Exception {
+        for(String raw:List.of("按《民法典》第585条可以酌减。","按《民法典》第585條可以酌減，請確認。","Article 585 of the Civil Code applies.")) {
+            String once=withLegalNote(raw,List.of());
+            assertNotEquals(raw,once);
+            assertEquals(once,withLegalNote(once,List.of()));
+        }
+    }
+
+    /** dev-board#2969: a summary is written by the model; only the file, a legal database and the lawyer count. */
+    @Test void aSummaryPreviewIsNotASourceOfLaw() throws Exception {
+        String raw="按《民法典》第585条可以酌减。",noted=withLegalNote(raw,List.of());
+        assertNotEquals(raw,noted);
+        for(var tool:Map.of("search_project_summaries",noted,"read_project_summary",noted,"read_project_source",raw).entrySet()) {
+            var call=ToolExecutionRequest.builder().id("s").name(tool.getKey()).arguments("{}").build();
+            assertEquals(tool.getValue(),withLegalNote(raw,List.of(AiMessage.from(List.of(call)),ToolExecutionResultMessage.from(call,"{\"text\":\"依照《民法典》第585条\"}"))),tool.getKey());
+        }
+        String rate="按年利率24%计息。";
+        assertNotEquals(rate,withLegalNote(rate,List.of()));
+        assertEquals(rate,withLegalNote(rate,List.of(UserMessage.from("约定的年利率24%能支持吗？"))));
     }
 }

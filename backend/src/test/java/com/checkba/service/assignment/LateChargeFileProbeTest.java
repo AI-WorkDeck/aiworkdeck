@@ -50,7 +50,7 @@ class LateChargeFileProbeTest {
     }
 
     private void run(String label, String name, byte[] b) throws Exception {
-        var found = matter(List.of(row(1, name)), Map.of(1L, b)).of(List.of(7L), Duration.ofSeconds(60));
+        var found = matter(List.of(row(1, name)), Map.of(1L, b)).of(List.of(7L), Duration.ofSeconds(60), true, false);
         if (!found.numbers().contains(new BigDecimal("30000"))) missing.add(label.replaceAll("（.*", ""));
     }
 

@@ -113,6 +113,11 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
+    public com.checkba.service.ai.LegalSourceCheck.Basis legalSources(AssistantAssignmentRun run) {
+        return com.checkba.service.ai.FileReadLedger.legal(run.getConversationId());
+    }
+
+    @Override
     public com.checkba.service.ai.FileReadLedger.Reads fileReads(AssistantAssignmentRun run) {
         return com.checkba.service.ai.FileReadLedger.of(run.getConversationId());
     }

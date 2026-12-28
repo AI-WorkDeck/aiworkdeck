@@ -609,6 +609,7 @@ function isApprovalPending(art) {
   margin-top: 8px;
   margin-bottom: 0;
 }
+.amount-note { white-space: pre-line; }
 
 .main-content {
   padding: 0;

@@ -16,6 +16,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.ai.LateChargeAmounts;
+import com.checkba.service.ai.LegalSourceCheck;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileAccessService;
@@ -1068,19 +1069,35 @@ public class AssignmentEngine {
     private String lateChargeNotice(AssistantAssignment a, AssistantAssignmentRun run, AssignmentPrompt.Entry e, String answer) {
         boolean revision = a.isProposeRevision();   // 修订运行没有正文，body 是整段回答
         List<LateChargeAmounts.Amount> amounts = new ArrayList<>();
-        for (String part : java.util.Arrays.asList(revision ? null : e.body(), e.title(), e.did(), e.needs(), e.remarks())) amounts.addAll(LateChargeAmounts.find(part));
-        if (revision) AssignmentPrompt.parseRevisions(answer, run.getEntryTag()).edits()
-                .forEach(x -> amounts.addAll(LateChargeAmounts.inEdit(x.find(), x.replace(), x.reason())));
+        List<LegalSourceCheck.Item> cited = new ArrayList<>();   // 法条、利率有没有出处（dev-board#2969）：同一处提醒，文件只读一遍
+        LegalSourceCheck.Basis sources = runner.legalSources(run);
+        for (String part : java.util.Arrays.asList(revision ? null : e.body(), e.title(), e.did(), e.needs(), e.remarks())) {
+            amounts.addAll(LateChargeAmounts.find(part));
+            cited.addAll(LegalSourceCheck.find(part));
+        }
+        if (revision) AssignmentPrompt.parseRevisions(answer, run.getEntryTag()).edits().forEach(x -> {
+            amounts.addAll(LateChargeAmounts.inEdit(x.find(), x.replace(), x.reason()));
+            LegalSourceCheck.Basis quoted = new LegalSourceCheck.Basis(List.of(LegalSourceCheck.collect(x.find(), false)));
+            for (String part : java.util.Arrays.asList(x.replace(), x.reason())) LegalSourceCheck.find(part).stream()
+                    .filter(c -> !LegalSourceCheck.known(c, quoted, Map.of())).forEach(cited::add);   // 原文里本来就有的不算新写的
+        });
         var given = runner.givenAmounts(run);
         amounts.removeIf(x -> LateChargeAmounts.known(x, given));
-        if (amounts.isEmpty()) return "";
+        if (sources == null || matterAmounts == null) cited.clear();   // 不知道给过它什么：不说
+        cited.removeIf(x -> LegalSourceCheck.known(x, sources, Map.of()));
+        if (amounts.isEmpty() && cited.isEmpty()) return "";
         if (matterAmounts != null) {
-            MatterAmounts.Found found = matterAmounts.of(List.of(a.getProjectId()), java.time.Duration.ofSeconds(20));
-            if (!found.clear()) return "";
+            MatterAmounts.Found found = matterAmounts.of(List.of(a.getProjectId()), java.time.Duration.ofSeconds(20), !amounts.isEmpty(), !cited.isEmpty());
+            if (!found.clear()) amounts.clear();
+            if (!found.legalClear()) cited.clear();
             amounts.removeIf(x -> LateChargeAmounts.known(x, found.numbers()));
+            cited.removeIf(x -> LegalSourceCheck.known(x, sources, found.legal()));
         }
-        return amounts.isEmpty() ? "" : AssignmentTexts.lateChargeNotice(revision || e.body() == null || e.body().isBlank() ? e.did() : e.body(),
-                LateChargeAmounts.named(amounts.stream()));
+        String text = revision || e.body() == null || e.body().isBlank() ? e.did() : e.body();
+        List<String> notes = new ArrayList<>();
+        if (!amounts.isEmpty()) notes.add(AssignmentTexts.lateChargeNotice(text, LateChargeAmounts.named(amounts.stream())));
+        if (!cited.isEmpty()) notes.add(AssignmentTexts.legalSourceNotice(text, LegalSourceCheck.named(cited), List.of()));
+        return String.join("\n", notes);
     }
 
     /** 提醒在前、「做了什么」在后；did 那一列最多 1000 字。 */

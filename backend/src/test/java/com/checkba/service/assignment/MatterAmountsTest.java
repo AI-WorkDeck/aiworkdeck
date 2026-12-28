@@ -40,7 +40,7 @@ class MatterAmountsTest {
     }
 
     private MatterAmounts.Found read() {
-        return amounts.of(List.of(7L), Duration.ofSeconds(20));
+        return amounts.of(List.of(7L), Duration.ofSeconds(20), true, true);
     }
 
     private boolean has(String n) {
@@ -56,6 +56,39 @@ class MatterAmountsTest {
         assertTrue(has("30000") && read().clear());
         verify(extractor, never()).extractText(any());
         verify(extractor, never()).extractTextWithoutOcr(any());
+    }
+
+    @Test
+    @DisplayName("同一遍里记下每份文件写着的法条与利率，文件只读一次（dev-board#2969）")
+    void lawsAndRatesAreCollectedInTheSamePass() throws Exception {
+        ProjectFile letter = add("函.docx", "依照《民法典》第五百八十五条，年利率24%");
+        add("照片说明.txt", "现场照片");
+        var legal = read().legal();
+        assertEquals(java.util.Set.of(letter.getId()), legal.keySet());
+        assertTrue(legal.get(letter.getId()).cites().contains("民法典#585"));
+        verify(extractor, times(1)).extract(letter);
+    }
+
+    @Test
+    @DisplayName("金额与法条各有各的结果：要哪样才找哪样；法条没找完不耽误金额，金额记不全不耽误法条（dev-board#2969）")
+    void amountsAndLawsFinishSeparately() throws Exception {
+        ProjectFile letter = add("函.docx", "依照《民法典》第五百八十五条，违约金 3 万元");
+        var onlyAmounts = amounts.of(List.of(7L), Duration.ofSeconds(20), true, false);
+        assertTrue(onlyAmounts.clear() && onlyAmounts.legal().isEmpty());
+        var onlyLaws = amounts.of(List.of(7L), Duration.ofSeconds(20), false, true);
+        assertTrue(onlyLaws.legalClear() && onlyLaws.numbers().isEmpty());
+        assertEquals(java.util.Set.of(letter.getId()), onlyLaws.legal().keySet());
+
+        String huge = "字".repeat(MatterAmounts.MAX_HELD + 1);
+        when(extractor.extract(letter)).thenReturn(huge);
+        var tooLong = read();
+        assertTrue(tooLong.clear(), "the amounts were all looked at");
+        assertFalse(tooLong.legalClear());
+
+        when(extractor.extract(letter)).thenReturn("依照《民法典》第五百八十五条\n" + java.util.stream.IntStream.range(1, 300_010).mapToObj(String::valueOf).collect(java.util.stream.Collectors.joining("\n")));
+        var manyNumbers = read();
+        assertFalse(manyNumbers.clear());
+        assertTrue(manyNumbers.legalClear() && manyNumbers.legal().containsKey(letter.getId()));
     }
 
     @Test
@@ -80,9 +113,10 @@ class MatterAmountsTest {
         ProjectFile slow = add("大.xlsx", null);
         when(extractor.extract(slow)).thenAnswer(inv -> { Thread.sleep(5_000); return ""; });
         long t0 = System.nanoTime();
-        MatterAmounts.Found found = amounts.of(List.of(7L), Duration.ofMillis(500));
+        MatterAmounts.Found found = amounts.of(List.of(7L), Duration.ofMillis(500), true, true);
         assertTrue(System.nanoTime() - t0 < 3_000_000_000L);
         assertFalse(found.clear());
+        assertFalse(found.legalClear());
     }
 
     @Test
