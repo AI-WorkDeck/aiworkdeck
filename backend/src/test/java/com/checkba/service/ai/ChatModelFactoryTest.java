@@ -833,8 +833,8 @@ class ChatModelFactoryTest {
     }
 
     @Test
-    @DisplayName("发版配置（application.yml）：10 个模型强制零留存；两个 kimi 只优先 Wafer、无硬过滤；其余目录模型请求体不变")
-    void shippedConfigForcesZdrOnTenModelsAndOnlyPrefersWaferForTheTwoKimi() throws Exception {
+    @DisplayName("发版配置（application.yml）：11 个模型强制零留存；两个 kimi 只优先 Wafer、无硬过滤；其余目录模型请求体不变")
+    void shippedConfigForcesZdrOnElevenModelsAndOnlyPrefersWaferForTheTwoKimi() throws Exception {
         var sources = new org.springframework.boot.env.YamlPropertySourceLoader()
                 .load("application", new org.springframework.core.io.ClassPathResource("application.yml"));
         var binder = new org.springframework.boot.context.properties.bind.Binder(
@@ -846,11 +846,11 @@ class ChatModelFactoryTest {
         factory.setReasoningPropertiesForTest(reasoning);
         factory.setProviderRoutingForTest(routing, 30);
 
-        java.util.Set<String> forced = java.util.Set.of("anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-5.5",
+        java.util.Set<String> forced = java.util.Set.of("anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5",
                 "anthropic/claude-sonnet-5", "openai/gpt-5.6-terra", "google/gemini-3.6-flash", "x-ai/grok-4.5",
                 "deepseek/deepseek-v4-flash", "minimax/minimax-m3", "moonshotai/kimi-k2.6", "z-ai/glm-5.2");
         java.util.Set<String> preferred = java.util.Set.of("moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro");
-        assertEquals(forced, new java.util.HashSet<>(routing.getZdrModels()), "强制零留存名单就是这 10 个");
+        assertEquals(forced, new java.util.HashSet<>(routing.getZdrModels()), "强制零留存名单就是这 11 个");
         assertEquals("deepseek/deepseek-v4-flash", routing.getZdrHelperModel(), "dev-board#2280 零留存辅助模型");
         assertTrue(ChatModelFactory.privacyRoutingConfigProblems(routing).isEmpty(), "随包配置启动检查无问题");
 

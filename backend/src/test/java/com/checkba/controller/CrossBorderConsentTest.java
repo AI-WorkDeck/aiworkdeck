@@ -123,7 +123,7 @@ class CrossBorderConsentTest {
         var access = mock(com.checkba.service.AdminAccessService.class);
         when(access.isAdmin(any())).thenReturn(true);
         var models = mock(com.checkba.service.ai.ChatModelFactory.class);
-        when(models.isAvailableModel(anyString())).thenReturn(true);
+        when(models.isSavableOfficialModel(anyString())).thenReturn(true);
         var controller = new AdminConfigController(settings, users, mock(AiModelProperties.class), access,
                 new com.fasterxml.jackson.databind.ObjectMapper(), models, consent);
         try (var auth = org.mockito.Mockito.mockStatic(AuthController.class)) {

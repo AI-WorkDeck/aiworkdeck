@@ -795,11 +795,11 @@ class OpenRouterPromptCacheTest {
     void claudeIsNeverForcedToANamedTool() throws Exception {
         serveStream(TRIVIAL_STREAM);
         var tool = dev.langchain4j.agent.tool.ToolSpecification.builder().name("law_search").description("d").build();
-        for (String[] want : new String[][]{{"anthropic/claude-opus-5.5", "law_search", "auto"}, {"anthropic/claude-opus-5.5", "none", "none"}}) {
+        for (String[] want : new String[][]{{"anthropic/claude-opus-5.5", "law_search", ""}, {"anthropic/claude-opus-5.5", "none", "none"}}) {
             Collector c = new Collector();
             sessionModel(want[0], true).consultRound(MESSAGES, List.of(tool), want[1], c);
             c.await();
-            assertEquals(want[2], MAPPER.readTree(rawRequestBody).path("tool_choice").asText(), rawRequestBody);
+            assertEquals(want[2], MAPPER.readTree(rawRequestBody).path("tool_choice").asText(), "not sent = auto: " + rawRequestBody);
         }
         Collector c = new Collector();
         sessionModel("deepseek/deepseek-v4-pro", true).consultRound(MESSAGES, List.of(tool), "law_search", c);
