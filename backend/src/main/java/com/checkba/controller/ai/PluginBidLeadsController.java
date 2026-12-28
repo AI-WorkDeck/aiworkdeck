@@ -110,9 +110,7 @@ public class PluginBidLeadsController {
                             "连接 [[brand]] 账号后即可使用标讯服务。",
                             "Connect your [[brand]] account to use bid-lead search.")));
             case NO_CREDITS -> ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(error("NO_CREDITS", LangText.of(
-                            "当前账号余额不足，充值后即可继续检索。",
-                            "Your balance is insufficient. Top up your account to continue.")));
+                    .body(error("NO_CREDITS", e.userHint()));
             case SERVICE_DISABLED -> ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(error("SERVICE_DISABLED", LangText.of(
                             "标讯服务当前暂未开放，请稍后再试。",
