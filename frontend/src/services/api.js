@@ -588,6 +588,19 @@ export function requestChatSuggestion(conversationId, modelId, runId = null) {
   return request({ url: '/api/ai/suggestions', method: 'POST', data: { conversationId, modelId, ...(runId ? { runId } : {}) }, timeout: 20000, logBody: false, accountPrompt: false });
 }
 
+/** 「以后都这样」：刚答完的一轮要问律师哪几条（dev-board#2816）；没有要问的回 {}。 */
+export function requestKeepAsk(conversationId) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}`, method: 'POST', timeout: 65000, logBody: false, accountPrompt: false });
+}
+
+export function saveKeepAsk(conversationId, data) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}/save`, method: 'POST', data, timeout: 40000, logBody: false });
+}
+
+export function undoKeepAsk(conversationId, saved) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}/undo`, method: 'POST', data: { saved }, logBody: false });
+}
+
 /** The lawyer rejected, undid or rolled back AI changes: the local service voids the matter's earlier suggestions. No model call.
  * scope: { conversationId } or, when no conversation is open, { projectId }. */
 export function withdrawChatSuggestions(scope) {
