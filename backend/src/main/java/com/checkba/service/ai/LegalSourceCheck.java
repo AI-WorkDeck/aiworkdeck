@@ -108,7 +108,7 @@ public final class LegalSourceCheck {
                     + "\\s?的?\\s?" + ART);
     private static final Pattern ANY_ARTICLE = Pattern.compile(ART);
     /** 「第584条至第586条」「第584-586条」：只在材料里认，中间的条文也算写着。 */
-    private static final Pattern RANGE = Pattern.compile("第\\s?(?<art>" + NUM + ")\\s?条?\\s?(?:至|到|[-~—–～]{1,2})\\s?第?\\s?(?<to>" + NUM + ")\\s?条");
+    private static final Pattern RANGE = Pattern.compile("第\\s?(?<art>" + NUM + ")\\s?条?\\s?(?:至|到|[-~—–～]{1,2})\\s?第?\\s?(?<to>[万萬0-9零〇一二三四五六七八九十百千两壹贰叁肆伍陆柒捌玖拾佰仟]{1,20})\\s?条");
     /** 裸条号前面紧挨着合同、诉状或别的文件名（可隔着并列的条号）：是那份文件的条款。 */
     private static final Pattern NOT_A_LAW_BEFORE = Pattern.compile(
             "(?:[》〉]|合同|协议|协议书|章程|条款|租约|约定|附件|清单|诉状|答辩状|申请书|判决书|[Aa]greement)(?:\\s?[(（][^()（）\\n]{0,30}[)）])?[”\"\\s]{0,3}[中的之]?\\s?"
@@ -122,7 +122,7 @@ public final class LegalSourceCheck {
     private static final Pattern EN_LAW_ARTICLE = Pattern.compile("\\b(?<law>" + EN_LAW + ")(?:\\sof\\s(?:the\\s)?(?:PRC|People['’]s\\sRepublic\\sof\\sChina))?(?:\\s\\([^()\\n]{1,40}\\))?,?\\s" + EN_REF + EN_NO
             + "(?!\\s(?:of|in)\\sthe\\s(?:[A-Z]?[\\w-]{1,20}\\s){0,3}(?i:contract|agreement|lease|deed))");
     private static final Pattern EN_ANY_ARTICLE = Pattern.compile("(?<![\\w§])" + EN_REF + EN_NO);
-    private static final Pattern EN_RANGE = Pattern.compile("(?<![\\w§])" + EN_REF + "(?<art>\\d{1,4})\\s?(?:to|through|[-–—])\\s?(?:" + EN_REF + ")?(?<to>\\d{1,4})\\b(?:,?\\s(?:(?:of|under|in)\\s)?(?:the\\s)?(?<law>" + EN_LAW + "))?");
+    private static final Pattern EN_RANGE = Pattern.compile("(?<![\\w§])" + EN_REF + "(?<art>\\d{1,4})\\s?(?:to|through|[-–—])\\s?(?:" + EN_REF + ")?(?<to>\\d{1,20})\\b(?:,?\\s(?:(?:of|under|in)\\s)?(?:the\\s)?(?<law>" + EN_LAW + "))?");
     private static final Pattern EN_ANY_LAW = Pattern.compile("\\b" + EN_LAW);
     private static final Pattern EN_NOT_A_LAW = Pattern.compile(
             "\\b(?:Agreement|Lease|Deed|Contract(?!\\sLaw)|Statement|Defen[cs]e|(?:Governing|Applicable|Case|Common)\\sLaw)\\b");
@@ -470,7 +470,7 @@ public final class LegalSourceCheck {
         for (Pattern p : List.of(RANGE, EN_RANGE)) {
             Matcher m = p.matcher(s);
             while (m.find()) {
-                int from = number(m), to = number(m.group("to"));
+                int from = number(m), to = endOf(m.group("to"));
                 if (from == 0 || to <= from) continue;
                 String named = p == EN_RANGE ? m.group("law") : null;
                 if (named == null) named = lawBefore(s, m.start());
@@ -518,6 +518,12 @@ public final class LegalSourceCheck {
     private static int number(String s) {
         Long n = ChineseNumerals.parse(s);
         return n == null || n < 1 || n > 9999 ? 0 : n.intValue();
+    }
+
+    /** 一段条文的末条，多大都算：写到第十万条，中间的照样有出处。 */
+    private static int endOf(String s) {
+        Long n = ChineseNumerals.parse(s);
+        return n != null ? n.intValue() : s.matches("\\d+") ? Integer.MAX_VALUE : 0;
     }
 
     /** 「585」；「第133条之一」「Article 133-1」→「133.1」。「584-586」是连续条文，不是之几。 */

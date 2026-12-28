@@ -52,4 +52,4 @@
 - 出现的地方：对话 / 助理 / Office 窗格走 `RunGuard.amountNote`（与违约金那句换行并存）；到点运行进回报「做了什么」，**绝不进草稿或修订改动**；手机端是回答的最后一段（不扫文件，只认 `read_project_source`、`read_calendar`、法律数据库和用户的话，项目摘要与搜索预览不算；早先轮次的工具结果不在历史里，可能再提醒一次）。模型写的字一律不改，不多跑一轮。
 - 算出处：读到的文件、内联文件、法律数据库结果（没查到的不算）、打开过的官方法律网页（按主机名）、律师说的利率、律师贴进来的长文、子 Agent 查到的（`FileReadLedger.noteLookup`）、历史回答后面引着的法律数据库结果（重启后账本空了，`noteEarlierLookups` 补记，只认法律数据库）。不算：搜索摘要、助理自己的草稿、本对话里助理写进**那份文件**的字（`Book.own` 按文件记，写进甲文件不影响乙文件）。没有文件 id 的由 `fileWithoutId` 认：`read_file` 按路径与助理动过的文件比实际位置，`ref_*` 按编号，Office 窗格里那份是 `NO_ID`；认不出的当别的文件，算出处（所以同一对话换着开两份 Office 文档时可能互相影响）。
 - 写进文件的字由 `AgentOrchestrator.noteWrittenText` 收：`write_docx`、`write_file`、`text_find_replace`、`ref_edit`、`generate_documents_batch`、`doc_/sheet_/slide_/office_` 写工具、流式正文。没覆盖：按模板建文件、`pptx_generate`、`run_python`、子 Agent、插件工具。
-- 提示词只要求「先查；没查到照写并标（未核实）」，**别写成禁止凭记忆引用**，也别写成「没查到就标」：读过的文件里写着的只注明文件，`LegalTools.vendorUnavailable` 与 `LawSourceDownPolicy` 的话同口径。认不准就不说；再出误报先往 `LegalSourceCheckTest` 加样本。
+- 提示词只要求「先查；没查到照写并标（未核实）」，**别写成禁止凭记忆引用**，也别写成「没查到就标」：读过的文件里写着的只注明文件，`LegalTools.vendorUnavailable`、`LawSourceDownPolicy` 的每一段话（含替代查询后面附的那句）和系统提示「法规检索」段同口径。认不准就不说；再出误报先往 `LegalSourceCheckTest` 加样本。

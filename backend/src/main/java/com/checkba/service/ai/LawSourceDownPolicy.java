@@ -184,11 +184,11 @@ final class LawSourceDownPolicy {
         boolean last = webLookups >= MAX_WEB_LOOKUPS_AFTER_DOWN;
         return LangText.of(
                 "[系统提示] 法源不可用后的替代查询 " + webLookups + "/" + MAX_WEB_LOOKUPS_AFTER_DOWN
-                        + "。网页内容不是权威法源，据此引用的条文须标「未核实」。"
+                        + "。网页内容不是权威法源，据此引用的条文须标「未核实」（用户文件里写着的，注明文件即可，不标）。"
                         + (last ? "额度已用完，search_web / browse_url 本轮不再提供：下一步直接根据已有资料回答。" : ""),
                 "[System notice] Alternative lookup " + webLookups + "/" + MAX_WEB_LOOKUPS_AFTER_DOWN
                         + " after the legal source went down. Web pages are not an authoritative legal source; "
-                        + "statute text taken from them must be marked \"unverified\"."
+                        + "statute text taken from them must be marked \"unverified\" (what stands in the user's files is not marked; name the file)."
                         + (last ? " The budget is used up and search_web / browse_url are withdrawn for this run: "
                                 + "answer next with what you have." : ""));
     }

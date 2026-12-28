@@ -261,9 +261,13 @@ class LegalSourceCheckTest {
             assertFalse(backed("《民法典》第587条", range), range);
         }
         assertFalse(backed("《民法典》第65条", "《公司法》第64条至第66条"));
-        for (String wide : List.of("《民法典》第584条至第785条", "《民法典》第1条至第1260条", "Articles 584 to 785 of the Civil Code")) assertTrue(backed("《民法典》第585条", wide), wide);
+        for (String wide : List.of("《民法典》第584条至第785条", "《民法典》第1条至第1260条", "Articles 584 to 785 of the Civil Code",
+                "《民法典》第1条至第9999条", "《民法典》第1条至第10000条", "《民法典》第1条至第100000条", "《民法典》第1-100000条", "《民法典》第一条至第十万条",
+                "《民法典》第1条至第999999999999条", "Articles 1 to 100000 of the Civil Code")) assertTrue(backed("《民法典》第585条", wide), wide);
         assertFalse(backed("《民法典》第585条", "《民法典》第586条至第1260条"));
+        assertFalse(backed("《民法典》第585条", "《民法典》第586条至第100000条"));
         assertFalse(backed("《民法典》第65条", "《公司法》第1条至第266条"));
+        assertFalse(backed("《民法典》第65条", "《公司法》第1条至第100000条"));
         assertFalse(backed("《民法典》第65条", "《租赁合同》第1条至第300条。依照《民法典》处理。"));
         var item = LegalSourceCheck.find("《民法典》第585条").get(0);
         var file = LegalSourceCheck.collect("《民法典》第584条至第785条", false);
