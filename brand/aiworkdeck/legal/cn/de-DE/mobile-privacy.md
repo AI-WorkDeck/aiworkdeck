@@ -21,7 +21,7 @@ Die folgenden Angaben zu Berechtigungen und lokalen Aufzeichnungen beziehen sich
 
 Verantwortlicher für die Datenverarbeitung: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), gegründet in Peking, China. Einheitlicher Sozialkreditcode: 911101053483482356. Eingetragene Anschrift: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Kontakt: [[support.email]].
 
-[[web.host]] und www.workdeck.ai werden vom selben Unternehmen betrieben. Infrastruktur, Datenbanken, Konten, Passwörter, Guthaben, erworbene Nutzungsrechte und Kontoschlüssel bleiben getrennt und sind nicht übertragbar. Für die andere Website müssen Sie sich gesondert registrieren und deren Bedingungen und Datenschutzerklärung beachten.
+[[web.host]] wird von BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED betrieben. www.workdeck.ai ist die internationale Website, die von Zhen Shan Mei Grace Legacy US Limited zu eigenen Bedingungen betrieben wird. Die Datenbanken, Konten, Passwörter, Guthaben, erworbenen Nutzungsrechte und Kontoschlüssel der beiden Dienste sind getrennt und nicht übertragbar. Um die andere Website zu nutzen, registrieren Sie sich dort und lesen Sie deren Nutzungsbedingungen und Datenschutzerklärung.
 
 ## 2. Data and purposes {#data}
 

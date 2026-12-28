@@ -178,6 +178,7 @@ class LogLengthsOnlyTest {
         when(tags.getOrCreateSystemTag(any(), any(), any())).thenThrow(new IllegalStateException("exists: " + MARK));
         AutoTaggingService service = new AutoTaggingService(models, tags, mock(com.checkba.service.FileTagService.class),
                 text, mock(TokenUsageService.class));
+        service.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "autoTaggingEnabled", true);
         service.autoTagFile(1L, 41L, "projects/1/" + MARK + ".docx", 7L);
         String out = logged();

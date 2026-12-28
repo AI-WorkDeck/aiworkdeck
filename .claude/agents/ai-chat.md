@@ -41,6 +41,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - `tool-registry.md`：`ToolRegistry` 执行与绑定、`tools/` 全表、权限与编号核对、破坏性确认、PLAN 只读、工具合并与旧名、XML 兜底、审计。红线：新工具必须在权限表登记一行；`LEGACY_DEFAULTS` 只给可选参数；可不传的参数显式 `@P(required = false)`；按路径读磁盘的工具必须过统一核对；模型自写的工具结果不放行；下发顺序不引入 HashMap 迭代；事项的项目由服务端核对用户原话；审计绝不记参数值与输出；编辑器开不了修订的那张卡，答复后不重放原调用；新增按次收费的工具必须加进 `TOOL_SERVICES`，否则会先花钱；付款账户变了价格卡作废，子 Agent 遇收费工具一律拒绝；同一条消息已有原生调用时，正文里的调用一律不执行，也不能不告诉模型。
 - `tool-visibility.md`：会话能力（LOWA / Office / WEB / none）、`requiresHost`、活跃文档类型、skill 白名单、账户可用性、一轮内工具集。红线：新增内置工具必须在 `WebClientToolSurface` 归类；网页会话不许回落 LOWA；声明层只收窄不放宽；文档类型判不准倒向全集；任一 passthrough skill 生效就整轮不裁；一轮内工具只增不减；skill 白名单放不回 `offerToModel = false` 的工具。
 - `tool-disclosure.md`：渐进披露、核心集、类目裁剪、`list_tools` / `use_skill`、关键词放回、规格体量、提示点名即首轮下发。红线：常驻提示点名的工具必须首轮下发；中途生效只加不减；放回集不写进提示的稳定段；类目规则顺序是契约；声明式插件工具所需权限必须都在 manifest 里，`HostServiceRegistry` 每次重核成员权限。
+- `ai-blocked-files.md`：「不给 AI 看」的文件：唯一判断 `ProjectFileAccessService.canAiRead`、标记怎么存、谁能改、旧对话与记忆、`AiBlockedReadersTest` / `AiBlockedFileAcceptanceTest` 两张登记表。红线：**新写任何一处把文件内容或文件名交给模型的代码，先过这个判断**；新工具在 `ai-blocked-tools.json` 登记一行；拒绝的话绝不带原件名；查不到记录、没有检查服务都拒绝；标记只走 `storeAiBlock`，在实体上 set 再 save 不生效；不给 AI 工具、插件或 MCP 开改标记的口。
 - `file-and-pdf-tools.md`：找文件、正文搜索、复制、写文件、PDF 合并/拆分/提页/页码/续读。红线：PDF 页级操作只产出新文件，原件一个字节不动、同名不覆盖；页码范围越界直接报错、不就近夹取；回执不承诺「已打开」「会自动刷新」。
 - `mcp-and-subagents.md`：本机 MCP 服务器与能力目录、用户自配 MCP 连接、`dispatch_subtask`、记忆与证据组件。红线：手工精修的 MCP 工具必须登记 `DEFINITIONS` 且只读；配置变更必须带 `X-MCP-Scope`；不放开保留地址。
 

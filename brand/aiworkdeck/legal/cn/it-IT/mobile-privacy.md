@@ -21,7 +21,7 @@ I dettagli seguenti su autorizzazioni e registri locali riguardano Android. Anch
 
 Titolare del trattamento: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), costituita a Pechino, Cina. Codice unificato di credito sociale: 911101053483482356. Sede registrata: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Contatto: [[support.email]].
 
-[[web.host]] e www.workdeck.ai sono gestiti dalla stessa società. Infrastrutture, banche dati, account, password, saldi, diritti acquistati e chiavi degli account restano separati e non sono trasferibili. Per utilizzare l’altro sito, registrati separatamente e consulta le sue condizioni e la sua informativa sulla privacy.
+[[web.host]] è gestito da BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. www.workdeck.ai è il sito internazionale, gestito da Zhen Shan Mei Grace Legacy US Limited secondo i propri termini. I database, gli account, le password, i saldi, i diritti acquistati e le chiavi dell’account dei due servizi sono separati e non sono trasferibili. Per usare l’altro sito, registrati lì e consulta i suoi termini e la sua informativa sulla privacy.
 
 ## 2. Data and purposes {#data}
 

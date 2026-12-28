@@ -708,6 +708,7 @@ export default {
   "pptFileOpen": "Dosyayı aç",
   "pptRetryConfirmTitle": "Yalnızca eksik slaytları yeniden oluştur",
   "pptRetryConfirmBody": "Resmi olmayan slaytlar yeniden çizilir (bu slaytlar yeniden ücretlendirilir). Tamamlanan sunu, adına \"(completed)\" eklenmiş yeni bir dosya olarak kaydedilir. Özgün dosya değiştirilmez.",
+  "restartAiBlocked": "Bu yanıt başladıktan sonra bir dosya yapay zekâya gösterilmeyecek şekilde ayarlandı, bu nedenle yanıta devam edilemiyor. Lütfen yeniden sorun.",
   "pptRetrySavedAsNew": "Yeni dosya olarak kaydedildi; özgün \"{original}\" değiştirilmedi.",
   "pptRetryStartFailed": "Yeniden oluşturma başlatılamadı: {message}",
   officialImageRetryTitle: "Eksik slaytları resmî AI ile tamamla",

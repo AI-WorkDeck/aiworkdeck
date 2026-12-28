@@ -44,6 +44,8 @@ public class VaultDocumentConverter {
     }
 
     public String toMarkdown(ProjectFile file) throws Exception {
+        // The AI reads the knowledge base: a copy there would hand it the file.
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) throw new IOException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         String name = file.getName() == null ? "" : file.getName().toLowerCase(Locale.ROOT);
         if (FileContentExtractorService.isPlainTextName(name)) return documentText.extractPlainText(file);
         if (name.endsWith(".docx")) {

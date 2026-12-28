@@ -21,7 +21,7 @@ The device-permission and local-record details below describe Android. iOS and H
 
 Data controller: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), incorporated in Beijing, China. Unified Social Credit Code: 911101053483482356. Registered address: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Contact: [[support.email]].
 
-[[web.host]] and www.workdeck.ai are operated by the same company. Their infrastructure, databases, accounts, passwords, balances, purchased entitlements and account keys remain separate and are not transferable. To use the other site, register there and consult its terms and privacy policy.
+[[web.host]] is operated by BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. www.workdeck.ai is the international site, operated by Zhen Shan Mei Grace Legacy US Limited under its own terms. The databases, accounts, passwords, balances, purchased entitlements and account keys of the two services are separate and are not transferable. To use the other site, register there and consult its terms and privacy policy.
 
 ## 2. Data and purposes {#data}
 

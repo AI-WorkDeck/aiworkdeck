@@ -99,6 +99,8 @@ export default {
   "quotaExhaustedNotice": "Uw accountsaldo is onvoldoende; deze beurt is gestopt. Stuur dit bericht opnieuw zodra het opgeladen bedrag is bijgeschreven.",
   "quotaExhaustedNoticeNoTopUp": "Uw accountsaldo is onvoldoende; deze beurt is gestopt. Neem contact op met de beheerder van deze dienst.",
   "dataPolicyUnavailableNotice": "Het model is tijdelijk niet beschikbaar. Probeer het zo meteen opnieuw of kies een ander model.",
+  "emptyAnswerNotice": "Het model heeft deze keer geen antwoord gegeven. Verstuur uw bericht opnieuw of kies een ander model. De al voltooide stappen tellen nog steeds mee voor het gebruik.",
+  "emptyAnswerAfterChangeNotice": "Het model heeft mogelijk al wijzigingen aangebracht, maar geen toelichting gegeven. Controleer uw bestanden en agenda voordat u besluit het bericht opnieuw te versturen. De al voltooide stappen tellen nog steeds mee voor het gebruik.",
   "addinDefaultProjectName": "Tijdelijke plug-inproject",
   "newProjectOption": "+ Nieuw project",
   "newProjectTitle": "Nieuw project",

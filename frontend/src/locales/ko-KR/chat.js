@@ -708,6 +708,7 @@ export default {
   "pptFileOpen": "파일 열기",
   "pptRetryConfirmTitle": "누락된 슬라이드만 다시 생성",
   "pptRetryConfirmBody": "그림이 없는 슬라이드를 다시 그립니다(해당 슬라이드는 다시 과금됩니다). 완성된 프레젠테이션은 이름에 \"(completed)\"를 붙인 새 파일로 저장되며 원본 파일은 변경되지 않습니다.",
+  "restartAiBlocked": "이 답변이 시작된 뒤 AI에 보이지 않게 설정된 파일이 있어 이어서 작성할 수 없습니다. 다시 질문해 주세요.",
   "pptRetrySavedAsNew": "새 파일로 저장했습니다. 원본 \"{original}\"은(는) 변경되지 않았습니다.",
   "pptRetryStartFailed": "다시 생성을 시작하지 못했습니다: {message}",
   officialImageRetryTitle: "공식 AI로 누락된 페이지 채우기",

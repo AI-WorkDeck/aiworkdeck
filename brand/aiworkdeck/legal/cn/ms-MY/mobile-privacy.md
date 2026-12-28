@@ -21,7 +21,7 @@ Butiran kebenaran peranti dan rekod setempat di bawah merujuk kepada Android. iO
 
 Pengawal data: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), ditubuhkan di Beijing, China. Kod kredit sosial bersepadu: 911101053483482356. Alamat berdaftar: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Hubungan: [[support.email]].
 
-[[web.host]] dan www.workdeck.ai dikendalikan oleh syarikat yang sama. Infrastruktur, pangkalan data, akaun, kata laluan, baki, hak yang dibeli dan kunci akaun kekal berasingan dan tidak boleh dipindahkan. Untuk menggunakan laman lain, daftar secara berasingan dan rujuk terma serta dasar privasinya.
+[[web.host]] dikendalikan oleh BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. www.workdeck.ai ialah laman antarabangsa, yang dikendalikan oleh Zhen Shan Mei Grace Legacy US Limited di bawah termanya sendiri. Pangkalan data, akaun, kata laluan, baki, hak yang dibeli dan kunci akaun bagi kedua-dua perkhidmatan itu adalah berasingan dan tidak boleh dipindah milik. Untuk menggunakan laman yang satu lagi, daftar di sana dan rujuk terma serta dasar privasinya.
 
 ## 2. Data and purposes {#data}
 

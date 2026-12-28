@@ -4,6 +4,7 @@ package com.checkba.service.insight;
 
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ai.*;
 import dev.langchain4j.data.message.*;
@@ -41,6 +42,8 @@ public class DocumentVisualReviewService {
         var file = files.findById(req.docFileId()).orElseThrow(() -> new IllegalArgumentException(LangText.of("文件不存在", "File not found")));
         if (!projectId.equals(file.getProjectId()) || Boolean.TRUE.equals(file.getIsDeleted()) || Boolean.TRUE.equals(file.getIsFolder()))
             throw new IllegalArgumentException(LangText.of("文件不存在", "File not found"));
+        String refusal = ProjectFileAccessService.aiRefusal(file, files);
+        if (refusal != null) throw new IllegalArgumentException(refusal);
         if (req.startPage() < 1 || req.endPage() < req.startPage() || req.endPage() - req.startPage() >= 6)
             throw new IllegalArgumentException(LangText.of("每次请选择连续的 1–6 页", "Please select 1 to 6 consecutive pages per check"));
         if (req.base64() == null || req.base64().length() > (MAX_BYTES + 2) / 3 * 4)

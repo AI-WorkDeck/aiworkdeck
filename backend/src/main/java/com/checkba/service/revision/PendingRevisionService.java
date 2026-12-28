@@ -11,6 +11,7 @@ import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.PendingRevisionRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.DocxPendingRevisionText;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.file.ProjectFileTextExtractor;
@@ -98,6 +99,9 @@ public class PendingRevisionService {
         // 无权与不存在同一句：不透露别的项目里有哪些文件
         if (file == null || file.getProjectId() == null || !members.hasWritePermission(file.getProjectId(), userId)) {
             throw new RevisionException(LangText.of("文件不存在或无写权限：", "File not found or no write access: ") + fileId);
+        }
+        if (!ProjectFileAccessService.canAiRead(file)) {
+            throw new RevisionException(ProjectFileAccessService.aiBlockedNotice());
         }
         if (!isWordDocument(file)) {
             throw new RevisionException(LangText.of(

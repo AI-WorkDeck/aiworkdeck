@@ -33,6 +33,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 **左栏内容**
 
 - `explorer.md`：资源管理器内搜索、新建菜单、录音入口、发送、加入 AI 对话、隐藏系统文件夹、PDF 路由、右键转 PDF / 打印 / 移动 / 压缩、标签视图、图片快览。红线：扁平清单要连隐藏文件夹的子树一起剔除；浮层用独立 holder 接 `overlayState`，关闭与卸载都释放；PDF 必须在 `wpsFileId` 兜底之前排除；回收站不给这些右键动作；菜单项模板保持逐行写法。
+- `ai-blocked-files.md`：右键设标记与改回、文件名旁的标记、打开着的标签、脱敏后的那一问。红线：流程只在 `utils/aiAccess.js`；标签的 `aiBlocked` 随文件树刷新，编辑器命令据它拦。
 - `explorer-files.md`：`parent_id` 归一、回收站、彻底删除、大小写改名、`openLocalFile`、嵌套文件夹、原子存盘与分块上传。红线：`0`/`null` 归一只走 `ProjectFileService.resolveParentId`；回收站只收应用内亲手删的；彻底删除不碰被活着的同名行占用的物理路径；只差大小写的改名经 `StorageService.move`；上传 offset 不符回 409，不盲目追加。
 - `file-drag-drop.md`：`<view>` 上的 drag 事件、本机文件拖入（`import-local`）、无路径 File、拖进 AI 对话、文件拖出到其他应用、多选移动、磁盘变更刷新。红线：`dataTransfer` 必须经 `nativeDataTransfer(e)`；全局 `document.__checkbaDraggedFile` 消费后立刻置 null；file URL 文本不是读取授权；原生拖出先同步 `preventDefault()`，左键已抬起就不开原生会话，一定要有清理；不能移进选中文件夹自身或后代；新旧物理路径相同直接返回（否则会删掉文件自己）；本机拖入走 `import-local`，不回 HTTP 上传（同名会静默丢内容）；该接口只在 `security.local-mode=true` 开放。
 - `project-list.md`：目录入口统一、`ProjectListPane`、列表卡片字段、账户项目目录、打开位置、顶部名称原位编辑。红线：推断值绝不回写档案；列表不逐项目调 `getProfile`；「最近修改」读 `lastActivityAt`；本机项目只按 `localProjectId` 认、不按名称合并；`InviteMemberDialog` 与 `CloudAcceptDialog` 一起搬。

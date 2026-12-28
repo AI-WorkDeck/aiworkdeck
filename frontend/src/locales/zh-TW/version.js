@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "改名",
   "revertConfirmContent": "專案會回到這一版的樣子。這次退回本身也會記進時間線，隨時可以再退回來。",
   "revertFailed": "退回失敗，請稍後重試",
+  "revertKeptFromAi": "已退回，其中有 {count} 份檔案仍設為不給 AI 看，可在檔案上按右鍵改回。",
   "milestoneNameRequired": "請給這個重要版本起個名字",
   "markedMilestone": "已標為重要版本",
   "markMilestoneFailed": "標記失敗，請稍後重試",

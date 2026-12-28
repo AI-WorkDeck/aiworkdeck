@@ -218,7 +218,7 @@ export function snapshotHasAssistants(snapshot) {
   return [].concat(snapshot.left || [], snapshot.right || []).some((t) => tabKind(t) === 'assistant' || !!(t && t.workspaceProjectId))
 }
 
-const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath']
+const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath', 'aiBlocked']
 
 function keepTab(t, ctx) {
   const kind = tabKind(t)

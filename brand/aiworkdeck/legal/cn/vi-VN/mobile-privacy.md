@@ -21,7 +21,7 @@ Chi tiết quyền thiết bị và hồ sơ cục bộ dưới đây áp dụng
 
 Bên kiểm soát dữ liệu: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), thành lập tại Bắc Kinh, Trung Quốc. Mã tín dụng xã hội thống nhất: 911101053483482356. Địa chỉ đăng ký: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Liên hệ: [[support.email]].
 
-[[web.host]] và www.workdeck.ai do cùng một công ty vận hành. Hạ tầng, cơ sở dữ liệu, tài khoản, mật khẩu, số dư, quyền đã mua và khóa tài khoản vẫn riêng biệt và không thể chuyển giữa hai trang. Để dùng trang còn lại, hãy đăng ký riêng và đọc điều khoản cùng chính sách quyền riêng tư của trang đó.
+[[web.host]] do BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED vận hành. www.workdeck.ai là trang quốc tế, do Zhen Shan Mei Grace Legacy US Limited vận hành theo điều khoản riêng. Cơ sở dữ liệu, tài khoản, mật khẩu, số dư, quyền lợi đã mua và khóa tài khoản của hai dịch vụ là tách biệt và không thể chuyển nhượng. Để sử dụng trang kia, hãy đăng ký tại đó và tham khảo điều khoản cũng như chính sách bảo mật của trang đó.
 
 ## 2. Data and purposes {#data}
 

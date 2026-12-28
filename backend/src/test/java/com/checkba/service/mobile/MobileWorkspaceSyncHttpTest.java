@@ -93,6 +93,14 @@ class MobileWorkspaceSyncHttpTest {
         assertEquals(1,summaries.size());assertTrue(summaries.get(0).path("context").asText().contains("Synthetic client"));
         assertFalse(summaries.get(0).has("sources"));assertFalse(summaries.get(0).toString().contains("awdk_fixture"));
     }
+    /** dev-board#2801: the cloud writes its summary from these facts, so names of files kept from the AI go first. */
+    @Test void factsForTheSummaryDoNotNameFilesKeptFromTheAi() {
+        var access=mock(ProjectFileAccessService.class);
+        when(access.hideBlockedNames(eq(42L),contains("Synthetic client"))).thenReturn("masked facts");
+        ReflectionTestUtils.setField(client,"mobileFileAccess",access);
+        client.syncMobileAssistant();
+        assertEquals("masked facts",summaries.get(0).path("context").asText());
+    }
     @Test void absentConsentOrExpiredSubscriptionDoesNotEvenReadLocalProjectContent() {
         enabled=false;client.syncMobileCalendar();client.syncMobileAssistant();verifyNoInteractions(tasks,profiles);
         enabled=true;subscribed=false;client.syncMobileCalendar();client.syncMobileAssistant();verifyNoInteractions(tasks,profiles);

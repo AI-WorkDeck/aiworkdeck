@@ -20,6 +20,8 @@ export default {
   "contextOverflowNotice": "> **Cuộc trò chuyện vượt quá cửa sổ ngữ cảnh của mô hình**: đã thử nén tự động nhưng vẫn vượt giới hạn. Hãy bắt đầu cuộc trò chuyện mới, hoặc đính kèm ít tệp hơn hay tệp ngắn hơn.",
   "networkUnreachableNotice": "> **Kết nối mạng thất bại**: máy này không thể kết nối tới dịch vụ AI (mạng có thể bị ngắt hoặc cài đặt mạng có vấn đề). Hãy kiểm tra kết nối và gửi lại tin nhắn.",
   "dataPolicyUnavailableNotice": "> **Mô hình tạm thời không khả dụng.** Hãy thử lại sau giây lát hoặc chọn mô hình khác.",
+  "emptyAnswerNotice": "> Lần này mô hình không đưa ra câu trả lời. Hãy gửi lại tin nhắn hoặc chọn mô hình khác. Các bước đã hoàn tất vẫn được tính vào mức sử dụng.",
+  "emptyAnswerAfterChangeNotice": "> Mô hình có thể đã thực hiện thay đổi nhưng không đưa ra giải thích. Hãy kiểm tra tệp và lịch của bạn trước khi quyết định có gửi lại tin nhắn hay không. Các bước đã hoàn tất vẫn được tính vào mức sử dụng.",
   "interruptedRunEndedNotice": "> **Kết nối đã bị gián đoạn**: lượt chạy này đã kết thúc dưới nền trong lúc mất kết nối, nên nội dung phía trên có thể chưa đầy đủ. Hãy làm mới trang hoặc mở lại cuộc trò chuyện này để xem toàn bộ bản ghi.",
   "internalErrorNotice": "> **Lượt chạy này bị gián đoạn do lỗi nội bộ**: các thao tác đã thực hiện và nhật ký công cụ đã được lưu và vẫn hiển thị trong lịch sử. Hãy gửi tin nhắn khác để tiếp tục; nếu lỗi lặp lại, hãy dùng nút phản hồi ở góc dưới bên phải để gửi cuộc trò chuyện này cho chúng tôi.",
   "subtaskStarted": "Đã bắt đầu tác vụ con",

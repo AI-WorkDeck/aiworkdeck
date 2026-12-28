@@ -2896,6 +2896,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
+import { changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -4186,6 +4187,7 @@ export default {
           if (fileId && String(this.getPluginActiveEditor()?.fileId) === String(fileId)) return this.handleTtsClearHighlight()
         },
         prepareFile: fileId => this.prepareSensitiveFile(fileId),
+        redacted: (fileId, copy, exposedNames) => this.askAiAccessAfterRedaction(fileId, copy, exposedNames),
         chooseScope: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = scope => {
@@ -4607,6 +4609,10 @@ export default {
     if (this._onOpenSettings) {
       uni.$off('awd:open-settings', this._onOpenSettings)
       this._onOpenSettings = null
+    }
+    if (this._onOpenVault) {
+      uni.$off('awd:open-vault', this._onOpenVault)
+      this._onOpenVault = null
     }
     if (this._onOpenLawFirmPlugin) {
       uni.$off('awd:open-lawfirm-plugin', this._onOpenLawFirmPlugin)
@@ -5112,6 +5118,11 @@ export default {
       this.openSettingsTab(opts || {})
     }
     uni.$on('awd:open-settings', this._onOpenSettings)
+    this._onOpenVault = (opts) => {
+      if (!this.isActiveOverviewInstance()) return
+      this.openVaultTab(opts || {})
+    }
+    uni.$on('awd:open-vault', this._onOpenVault)
     this._onOpenLawFirmPlugin = (opts) => {
       if (!this.isActiveOverviewInstance()) return
       this.handleOpenLawFirmPlugin(opts || {})
@@ -6596,6 +6607,24 @@ export default {
     // ==================== Desensitize Handlers ====================
     prepareSensitiveFile(fileId) {
         return saveSensitiveInput(fileId, this._libreRefs, this._plainTextRefs)
+    },
+    /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
+    async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
+        const projectId = this.projectId
+        const isCurrent = () => String(this.projectId) === String(projectId)
+        try {
+            const resp = await getProjectFiles(projectId, null, true)
+            const file = (Array.isArray(resp) ? resp : resp?.data || []).find(item => String(item.id) === String(fileId))
+            if (!file || !isCurrent()) return
+            const changed = await changeAiAccess({
+                projectId, file, blocked: true, copy, exposedNames, isCurrent,
+                openSettings: o => this.openSettingsTab(o),
+                openVault: path => this.openVaultTab(path ? { path } : {})
+            })
+            if (changed) await this.$refs.fileTree?.loadFiles?.()
+        } catch (error) {
+            uni.showToast({ title: this.$t('fileTree.aiAccessFailed'), icon: 'none' })
+        }
     },
     // 第二个参数是给面板的同步回执：没回执，面板就把「选择器打不开」显示出来，
     // 而不是让用户对着一个毫无反应的「浏览」按钮猜（dev-board B6）。
@@ -8369,6 +8398,7 @@ export default {
             f.name = src.name
             changed = true
           }
+          if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8758,6 +8788,7 @@ export default {
       if (!fileId || [...this.leftFiles, ...this.rightFiles].some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))) return null
       return {
         fileId: Number(fileId),
+        aiBlocked: this.editorHoldsAiBlockedFile(),
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },

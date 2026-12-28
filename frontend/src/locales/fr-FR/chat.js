@@ -708,6 +708,7 @@ export default {
   "pptFileOpen": "Ouvrir le fichier",
   "pptRetryConfirmTitle": "Régénérer uniquement les diapositives manquantes",
   "pptRetryConfirmBody": "Les diapositives sans image sont redessinées (ces diapositives sont facturées à nouveau). La présentation complétée est enregistrée dans un nouveau fichier dont le nom porte « (completed) ». Le fichier d’origine n’est pas modifié.",
+  "restartAiBlocked": "Un fichier a été masqué à l'IA après le début de cette réponse, qui ne peut donc pas être poursuivie. Veuillez reposer votre question.",
   "pptRetrySavedAsNew": "Enregistré dans un nouveau fichier ; l’original « {original} » n’a pas été modifié.",
   "pptRetryStartFailed": "Impossible de lancer la régénération : {message}",
   officialImageRetryTitle: "Compléter les diapositives manquantes avec l’IA officielle",

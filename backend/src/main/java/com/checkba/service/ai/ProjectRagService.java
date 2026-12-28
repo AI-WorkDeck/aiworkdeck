@@ -45,6 +45,30 @@ public class ProjectRagService {
     private final ProjectStorageResolver storageResolver;
     private final EmbeddingModel embeddingModel;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    /** Files the lawyer keeps from the AI (dev-board#2801). */
+    private java.util.function.Predicate<Path> aiBlocked(String projectId) {
+        return fileAccess == null ? p -> false : fileAccess.aiBlockedOnDisk(Long.parseLong(projectId), storageResolver);
+    }
+
+    /** Checked again on every question: the mark may have been set after the index was built. */
+    private ContentRetriever withoutBlocked(String projectId, ContentRetriever index) {
+        return query -> {
+            var blocked = aiBlocked(projectId);
+            return index.retrieve(query).stream().filter(hit -> {
+                String dir = hit.textSegment().metadata().getString(Document.ABSOLUTE_DIRECTORY_PATH);
+                String name = hit.textSegment().metadata().getString(Document.FILE_NAME);
+                return dir == null || name == null || !blocked.test(Path.of(dir, name));
+            }).collect(Collectors.toList());
+        };
+    }
+
     // 有界 LRU（access-order）：每个 retriever 持有整个项目的向量库，无界缓存会随项目数持续增长占堆。
     // 超过上限时淘汰最久未访问的项目（下次访问按需重建）。
     private static final int MAX_CACHED_PROJECTS = 32;
@@ -120,7 +144,7 @@ public class ProjectRagService {
         }
         if (Files.exists(projectDir)) {
             log.info("Scanning project directory: projectId={}", projectId);
-            allDocuments.addAll(scanDirectory(projectDir, parser, null));
+            allDocuments.addAll(scanDirectory(projectDir, parser, null, aiBlocked(projectId)));
         }
 
         // Strategy 2: Scan legacy directory (root) for files starting with project_{id}_
@@ -153,15 +177,16 @@ public class ProjectRagService {
             log.info("No documents found for project {}", projectId);
         }
 
-        return EmbeddingStoreContentRetriever.builder()
+        return withoutBlocked(projectId, EmbeddingStoreContentRetriever.builder()
                 .embeddingStore(embeddingStore)
                 .embeddingModel(embeddingModel)
                 .maxResults(5)
                 .minScore(0.5)
-                .build();
+                .build());
     }
 
-    private List<Document> scanDirectory(Path dir, DocumentParser parser, String filenamePrefix) {
+    private List<Document> scanDirectory(Path dir, DocumentParser parser, String filenamePrefix,
+                                         java.util.function.Predicate<Path> aiBlocked) {
         try (Stream<Path> paths = Files.walk(dir)) {
             return paths
                 .filter(Files::isRegularFile)
@@ -181,6 +206,8 @@ public class ProjectRagService {
                             && com.checkba.service.AiAssistantFiles.FOLDER_NAME.equals(rel.getName(0).toString())) {
                         return false;
                     }
+
+                    if (aiBlocked.test(path)) return false;
 
                     // If prefix is specified, filter by it
                     if (filenamePrefix != null) {

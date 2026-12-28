@@ -121,6 +121,7 @@ public class FileContextLoader {
         }
         if (SensitiveRecoveryKit.isRecoveryFile(fileEntity.getName())
                 || SensitiveRecoveryKit.isRecoveryFile(fileEntity.getFilePath())) return SensitiveRecoveryKit.aiReadNotice();
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(fileEntity)) return aiRefusal(fileEntity);
         Path tempPath = null;
         try {
             byte[] fileBytes = projectFileService.getFileBytes(fileEntity.getId());
@@ -174,6 +175,8 @@ public class FileContextLoader {
 
             if (Boolean.TRUE.equals(file.getIsFolder())) {
                 collectChatFilesRecursive(projectId, file.getId(), sb, depth + 1, counter);
+            } else if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) {
+                sb.append("\n--- File ID: ").append(file.getId()).append(" ---\n").append(aiRefusal(file)).append("\n");
             } else {
                 Path tempP = null;
                 try {
@@ -312,6 +315,10 @@ public class FileContextLoader {
                 if (reads >= maxReads) break;
                 ProjectFile f = entry.file();
                 if (Boolean.TRUE.equals(f.getIsFolder())) continue;
+                if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) {
+                    unreadable.add(withReason("ID: " + f.getId(), aiRefusal(f)));
+                    continue;
+                }
 
                 try {
                     // 旧实现 new File(相对filePath) 按 CWD 解析，几乎必然 exists()==false 静默跳过；
@@ -373,6 +380,11 @@ public class FileContextLoader {
           .append(". Listed files are not necessarily read; preloaded text may be truncated.]").append('\n');
     }
 
+    private String aiRefusal(ProjectFile file) {
+        String refusal = fileAccess == null ? null : fileAccess.aiRefusal(file);
+        return refusal == null ? com.checkba.service.ProjectFileAccessService.aiBlockedNotice() : refusal;
+    }
+
     private record FolderEntry(ProjectFile file, String relativePath) {}
 
     private boolean listFilesRecursive(Long projectId, Long parentId, List<FolderEntry> collector,
@@ -385,7 +397,7 @@ public class FileContextLoader {
             if (!readable.test(child)) continue;
             if (!Boolean.TRUE.equals(child.getIsFolder()) && (SensitiveRecoveryKit.isRecoveryFile(child.getName())
                     || SensitiveRecoveryKit.isRecoveryFile(child.getFilePath()))) continue;
-            String relativePath = parentPath + child.getName();
+            String relativePath = parentPath + com.checkba.service.ai.tools.ToolFileGuard.listedName(child);
             collector.add(new FolderEntry(child, relativePath));
             if (Boolean.TRUE.equals(child.getIsFolder())) {
                 depthLimited |= listFilesRecursive(projectId, child.getId(), collector, relativePath + "/", depth + 1, readable);

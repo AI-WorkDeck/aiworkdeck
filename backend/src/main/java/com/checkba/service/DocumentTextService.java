@@ -118,6 +118,15 @@ public class DocumentTextService {
     }
 
     public String extractText(ProjectFile file) throws IOException, TikaException {
+        refuseAi(file);
+        return extractTextForUser(file);
+    }
+
+    /**
+     * Same text for something the user reads themselves (own search, comparison, export). Never pass the result to a model:
+     * {@link #extractText} refuses files the lawyer keeps from the AI, this one does not (dev-board#2801).
+     */
+    public String extractTextForUser(ProjectFile file) throws IOException, TikaException {
         if (SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath()))
             throw new IOException(SensitiveRecoveryKit.aiReadNotice());
         String filePath = resolvePath(file);
@@ -157,6 +166,18 @@ public class DocumentTextService {
      *（dev-board#1065）。判据用 {@code FileContentExtractorService.isPlainTextName}，与 AI 读文件同一份。
      */
     public String extractPlainText(ProjectFile file) throws IOException {
+        refuseAi(file);
+        return extractPlainTextForUser(file);
+    }
+
+    private static void refuseAi(ProjectFile file) throws IOException {
+        if (SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath()))
+            throw new IOException(SensitiveRecoveryKit.aiReadNotice());
+        if (!ProjectFileAccessService.canAiRead(file)) throw new IOException(ProjectFileAccessService.aiBlockedNotice());
+    }
+
+    /** {@link #extractPlainText} for the user's own eyes; see {@link #extractTextForUser}. */
+    public String extractPlainTextForUser(ProjectFile file) throws IOException {
         if (SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath()))
             throw new IOException(SensitiveRecoveryKit.aiReadNotice());
         String filePath = resolvePath(file);
@@ -241,8 +262,9 @@ public class DocumentTextService {
                 parse(new java.io.ByteArrayInputStream(DocxPendingRevisionText.withoutComments(in.readAllBytes()))));
     }
 
-    /** {@link #extractText} 的朗读口径；不进缓存（只有导入这一处用，量小）。 */
+    /** {@link #extractText} 的朗读口径；不进缓存（用的地方少，量小）。结果交给插件面板和合同审阅，同样不给已设为不给 AI 看的文件。 */
     public String extractReadingText(ProjectFile file) throws IOException, TikaException {
+        refuseAi(file);
         if (SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath()))
             throw new IOException(SensitiveRecoveryKit.aiReadNotice());
         String filePath = resolvePath(file);

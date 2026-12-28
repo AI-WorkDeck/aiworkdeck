@@ -21,7 +21,7 @@ contents: 目录
 
 個人資料處理者：北京公富信息技术有限公司（BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED），在中國北京市註冊成立，統一社會信用代碼 911101053483482356，住所：北京市朝阳区东三环中路1号1幢1单元15层1501内15单元。聯絡電郵：[[support.email]]。
 
-[[web.host]] 與 www.workdeck.ai 由同一公司營運，但基礎設施、資料庫、帳戶、密碼、餘額、已購權益和帳戶 Key 仍各自獨立，不能相互轉移。使用另一站點須另行註冊，並查閱該站點的條款及私隱政策。
+[[web.host]] 由北京公富信息技术有限公司營運。www.workdeck.ai 是國際站，由 Zhen Shan Mei Grace Legacy US Limited 依其自己的條款營運。兩項服務的資料庫、帳戶、密碼、餘額、已購權益和帳戶 Key 各自獨立，不能相互移轉。使用另一站點須另行註冊，並查閱該站點的條款和隱私權政策。
 
 ## 二、处理哪些信息及用途 {#data}
 

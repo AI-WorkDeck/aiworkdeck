@@ -36,6 +36,7 @@
       <view class="tr-title-line">
         <svg v-if="high" class="tr-flag" viewBox="0 0 24 24" fill="none" :aria-label="$t('calendar.priorityHigh')"><path d="M5 21V4" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M5 4h11l-2 4 2 4H5" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
         <text class="tr-title">{{ task.title }}</text>
+        <text v-if="task.source === 'ai'" class="tr-ai-tag">{{ $t('calendar.aiSourceTag') }}</text>
       </view>
       <view v-if="hasMeta" class="tr-meta">
         <view
@@ -304,6 +305,16 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tr-ai-tag {
+  flex: none;
+  padding: 0 4px;
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-surface-2);
+  font-size: var(--awd-panel-fs-meta);
+  line-height: 16px;
+  color: var(--awd-text-3);
 }
 
 .tr-meta {

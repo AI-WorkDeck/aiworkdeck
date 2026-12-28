@@ -21,7 +21,7 @@ contents: Contents
 
 المتحكم في البيانات: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司)، تأسست في بكين، الصين. رمز الائتمان الاجتماعي الموحد: 911101053483482356. العنوان المسجل: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. التواصل: [[support.email]].
 
-تدير الشركة نفسها [[web.host]] وwww.workdeck.ai. وتظل البنية التحتية وقواعد البيانات والحسابات وكلمات المرور والأرصدة والحقوق المشتراة ومفاتيح الحسابات منفصلة وغير قابلة للنقل بينهما. لاستخدام الموقع الآخر، سجّل فيه بشكل منفصل وراجع شروطه وسياسة خصوصيته.
+تتولى BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED تشغيل [[web.host]]. أما www.workdeck.ai فهو الموقع الدولي، وتشغله Zhen Shan Mei Grace Legacy US Limited وفق شروطها الخاصة. قواعد البيانات والحسابات وكلمات المرور والأرصدة والاستحقاقات المشتراة ومفاتيح الحساب في الخدمتين منفصلة وغير قابلة للنقل. لاستخدام الموقع الآخر، سجّل فيه واطّلع على شروطه وسياسة الخصوصية الخاصة به.
 
 ## 2. Data and purposes {#data}
 

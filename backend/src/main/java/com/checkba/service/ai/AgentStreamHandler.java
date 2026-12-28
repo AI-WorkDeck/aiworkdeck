@@ -193,6 +193,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         return streamedAnyToken;
     }
 
+    /** 已流出过看得见的正文；只有空白不算（{@link #hasStreamedTokens()} 连空白也算）。 */
+    boolean hasStreamedVisibleText() {
+        return contentCharsSeen.get() > 0;
+    }
+
     /**
      * 启动流式看门狗：无任何 token 到达即主动以超时错误终止本轮
      * （走 onError 路径，可被编排器的瞬时错误重试接住）。
@@ -1116,9 +1121,27 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             }
         }
         
+        reportUsage(response.tokenUsage());
+
+        // Callback if supplied (for Loop)
+        // 注意：如果有回调，说明可能还有后续循环（工具调用），不要在这里发送 bubble_end
+        // bubble_end 应该在整个循环真正结束时由 AgentOrchestrator 发送
+        if (onCompleteCallback != null) {
+            log.info("Response completed for {} ({} chars)", conversationId, fullContentBuilder.length());
+            EvalTranscript.write("Response completed for {}. Full content:\n{}", conversationId, fullContentBuilder);
+            flushPendingText();
+            onCompleteCallback.accept(response);
+        } else {
+            // 没有回调，说明是简单的单次响应，发送 bubble_end
+            flushPendingText();
+            sendSse("bubble_end", "{\"status\":\"finished\"}");
+        }
+    }
+
+    /** 本次请求的用量：发给前端并记账。每个 handler 只有一个终态（terminated），所以至多记一次。 */
+    private void reportUsage(dev.langchain4j.model.output.TokenUsage usage) {
         // Emit Token Usage to Frontend
-        if (response.tokenUsage() != null) {
-            dev.langchain4j.model.output.TokenUsage usage = response.tokenUsage();
+        if (usage != null) {
             int promptTokens = usage.inputTokenCount() != null ? usage.inputTokenCount() : 0;
             int completionTokens = usage.outputTokenCount() != null ? usage.outputTokenCount() : 0;
             int totalTokens = usage.totalTokenCount() != null ? usage.totalTokenCount() : (promptTokens + completionTokens);
@@ -1135,28 +1158,18 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         }
         
         // Record Usage
-        dev.langchain4j.model.output.TokenUsage used = response.tokenUsage();
-        if (used != null) {
+        if (usage != null) {
             // This runs on the HTTP client's thread, before the turn's scope is set up again
             PlatformTurnScope.run(turnTag, () -> TokenUsageService.billedTo(billedTo, () -> tokenUsageService.recordUsage(
-                Long.parseLong(projectId), userId, modelId, used, conversationId,
+                Long.parseLong(projectId), userId, modelId, usage, conversationId,
                 cachedTokens, cacheWriteTokens, providerCost
             )));
         }
-        
-        // Callback if supplied (for Loop)
-        // 注意：如果有回调，说明可能还有后续循环（工具调用），不要在这里发送 bubble_end
-        // bubble_end 应该在整个循环真正结束时由 AgentOrchestrator 发送
-        if (onCompleteCallback != null) {
-            log.info("Response completed for {} ({} chars)", conversationId, fullContentBuilder.length());
-            EvalTranscript.write("Response completed for {}. Full content:\n{}", conversationId, fullContentBuilder);
-            flushPendingText();
-            onCompleteCallback.accept(response);
-        } else {
-            // 没有回调，说明是简单的单次响应，发送 bubble_end
-            flushPendingText();
-            sendSse("bubble_end", "{\"status\":\"finished\"}");
-        }
+    }
+
+    /** 这一轮没有给出回答、但编排器有现成的话可说（只写说明的那一轮，dev-board#2281）：当成空回答走正常收尾。 */
+    void completeWithoutAnswer() {
+        onCompleteCallback.accept(Response.from(AiMessage.from("")));
     }
     
     // Callback Interface
@@ -1183,6 +1196,15 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         cancelWatchdog();
         release(false);
         log.error("Stream error for {} model={} provider={}", conversationId, modelId, LogSafe.provider(providerForLog()), LogSafe.trace(error));
+        // 没有给出回答的请求照样计费（dev-board#2894）：按给出空回答的这个模型记账，之后换不换模型都不影响
+        var empty = LlmErrorClassifier.emptyAnswer(error);
+        if (empty != null) {
+            try {
+                reportUsage(empty.tokenUsage());
+            } catch (RuntimeException e) {
+                log.warn("Usage of an empty answer was not recorded for {}: {}", conversationId, LogSafe.why(e));
+            }
+        }
         // 有编排器回调时把错误处置完全交给它：瞬时错误可能走自动重试，
         // 此时不能先发 error 事件（前端会渲染"执行中断"），是否发由回调决定。
         if (onErrorCallback != null) {

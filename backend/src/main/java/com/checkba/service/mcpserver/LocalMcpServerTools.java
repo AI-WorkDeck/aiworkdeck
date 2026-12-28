@@ -10,6 +10,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ContentSearchService;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.UserActivityLogService;
@@ -207,6 +208,7 @@ public class LocalMcpServerTools {
             // 与「不存在」同一句：不向调用方透露别的项目里有哪些 id
             throw new ToolError(LangText.of("文件不存在：", "File not found: ") + fileId);
         }
+        if (!ProjectFileAccessService.canAiRead(pf)) throw new ToolError(refusal(pf));
         String text;
         try {
             text = textExtractor.extract(pf);
@@ -335,11 +337,16 @@ public class LocalMcpServerTools {
         return projectId;
     }
 
+    private String refusal(ProjectFile f) {
+        String refusal = fileAccess.aiRefusal(f);
+        return refusal == null ? ProjectFileAccessService.aiBlockedNotice() : refusal;
+    }
+
     private static Map<String, Object> fileRow(ProjectFile f) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("fileId", f.getId());
-        row.put("name", f.getName());
-        row.put("path", f.getFilePath());
+        row.put("name", com.checkba.service.ai.tools.ToolFileGuard.listedName(f));
+        row.put("path", ProjectFileAccessService.canAiRead(f) ? f.getFilePath() : null);
         row.put("type", f.getFileType());
         row.put("size", f.getFileSize());
         return row;

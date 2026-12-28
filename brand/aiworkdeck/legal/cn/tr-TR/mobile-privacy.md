@@ -21,7 +21,7 @@ Aşağıdaki cihaz izni ve yerel kayıt ayrıntıları Android içindir. iOS ve 
 
 Veri sorumlusu: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), Pekin, Çin’de kurulmuştur. Birleşik sosyal kredi kodu: 911101053483482356. Kayıtlı adres: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. İletişim: [[support.email]].
 
-[[web.host]] ve www.workdeck.ai aynı şirket tarafından işletilir. Altyapı, veritabanları, hesaplar, parolalar, bakiyeler, satın alınan haklar ve hesap anahtarları ayrı kalır ve aktarılamaz. Diğer siteyi kullanmak için ayrıca kayıt olun ve o sitenin koşullarını ve gizlilik politikasını inceleyin.
+[[web.host]], BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED tarafından işletilir. www.workdeck.ai, Zhen Shan Mei Grace Legacy US Limited tarafından kendi şartları uyarınca işletilen uluslararası sitedir. İki hizmetin veritabanları, hesapları, parolaları, bakiyeleri, satın alınmış hakları ve hesap anahtarları ayrıdır ve aktarılamaz. Diğer siteyi kullanmak için orada kaydolun ve şartlarına ve gizlilik politikasına bakın.
 
 ## 2. Data and purposes {#data}
 

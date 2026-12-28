@@ -89,6 +89,7 @@ export default {
   "changeTypeRename": "Renommé",
   "revertConfirmContent": "Le projet retrouvera l'état qu'il avait dans cette version. Ce retour en arrière est lui-même enregistré dans la chronologie, vous pourrez donc toujours revenir en arrière plus tard.",
   "revertFailed": "Échec du retour à cette version. Veuillez réessayer plus tard.",
+  "revertKeptFromAi": "Restauré. {count} fichier(s) restent masqués à l’IA ; faites un clic droit sur un fichier pour modifier ce réglage.",
   "milestoneNameRequired": "Veuillez donner un nom à ce jalon",
   "markedMilestone": "Marqué comme version importante",
   "markMilestoneFailed": "Échec du marquage. Veuillez réessayer plus tard.",

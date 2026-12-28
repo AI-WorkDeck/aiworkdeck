@@ -99,6 +99,8 @@ export default {
   "quotaExhaustedNotice": "El saldo de su cuenta es insuficiente; este turno se detuvo. Cuando se abone la recarga, reenvíe este mensaje para continuar.",
   "quotaExhaustedNoticeNoTopUp": "El saldo de su cuenta es insuficiente; este turno se detuvo. Póngase en contacto con el operador de este servicio.",
   "dataPolicyUnavailableNotice": "El modelo no está disponible temporalmente. Vuelva a intentarlo en un momento o elija otro modelo.",
+  "emptyAnswerNotice": "El modelo no ha dado ninguna respuesta esta vez. Vuelva a enviar su mensaje o elija otro modelo. Los pasos ya completados siguen contando para el uso.",
+  "emptyAnswerAfterChangeNotice": "Es posible que el modelo ya haya realizado cambios, pero no ha dado ninguna explicación. Revise sus archivos y su agenda antes de decidir si vuelve a enviar el mensaje. Los pasos ya completados siguen contando para el uso.",
   "addinDefaultProjectName": "Proyecto temporal del plugin",
   "newProjectOption": "+ Nuevo proyecto",
   "newProjectTitle": "Nuevo proyecto",

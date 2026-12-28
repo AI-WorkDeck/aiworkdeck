@@ -674,6 +674,11 @@ public class SubAgentService {
         if (DISPATCH_TOOL_NAME.equals(resolved)) {
             return "Error: dispatch_subtask is not available inside a sub-agent (nested delegation refused).";
         }
+        // 事项由主 Agent 建（dev-board#2895）：用户有没有要求记日程、要不要出确认卡，只有那里判得了
+        if (com.checkba.service.ai.ScheduleConfirmation.TOOL.equals(resolved)) {
+            return "Error: " + LangText.of("子 Agent 不能创建日程事项。请在结果里列出事项和日期，由主 Agent 处理。",
+                    "A sub-agent cannot create schedule items. List the items and dates in your result; the main agent will handle them.");
+        }
         // ask_user 会结束「本轮」并等用户回答——子 Agent 既没有用户可问，也停不了父轮次（dev-board#868）
         if (com.checkba.service.ai.AskUserQuestion.TOOL_NAME.equals(resolved)) {
             return "Error: ask_user is not available inside a sub-agent. Finish with what you have and "

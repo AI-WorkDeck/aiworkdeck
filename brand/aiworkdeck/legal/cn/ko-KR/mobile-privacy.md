@@ -21,7 +21,7 @@ contents: Contents
 
 개인정보 처리자: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司). 중국 베이징에 설립되었습니다. 통합사회신용코드: 911101053483482356. 등록 주소: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. 연락처: [[support.email]].
 
-[[web.host]] 및 www.workdeck.ai는 동일한 회사에서 운영하지만 인프라, 데이터베이스, 계정, 비밀번호, 잔액, 구매한 이용 권한 및 계정 키는 분리되어 있으며 이전할 수 없습니다. 다른 사이트를 이용하려면 별도로 가입하고 해당 이용약관과 개인정보 처리방침을 확인하세요.
+[[web.host]] 사이트는 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED에서 운영합니다. www.workdeck.ai 사이트는 국제 사이트로, Zhen Shan Mei Grace Legacy US Limited에서 자체 약관에 따라 운영합니다. 두 서비스의 데이터베이스, 계정, 비밀번호, 잔액, 구매한 이용 권한 및 계정 키는 서로 분리되어 있으며 이전할 수 없습니다. 다른 사이트를 이용하려면 해당 사이트에서 가입하고 그 사이트의 이용약관과 개인정보처리방침을 확인하십시오.
 
 ## 2. Data and purposes {#data}
 

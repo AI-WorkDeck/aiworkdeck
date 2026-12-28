@@ -112,6 +112,10 @@ On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app
 | `store/<channel>/<locale>/` | store texts, one plain file per field |
 | `skills/<name>/SKILL.md` | optional: AI skills of your own that the desktop app brings along. The header needs `name` (same as the folder), `version` and `languages`, the instructions follow as text. Further texts may go into `references/`. No scripts or programs, no tokens, and no name of a skill that comes with the app (`backend/skills` and the built-in plugins). Example: `fixtures/acme/skills` |
 
+When another company operates one of your sites, name it in `sites.<id>.company`. That site then shows only its values, in
+the footer, on the company page and for `[[company]]`; whatever belongs to no site (copyright, installer, About window)
+keeps the company in `company`. Our own `intl` site is an example. With one company, leave the key out.
+
 A key under `sites.<id>.hosts` that is absent means the service is not offered on that site and no request is made;
 nothing is derived from another address. Without `registry` there is no marketplace.
 `firmPortals` lists the firm portals that may receive the phone's session, as host plus path
@@ -196,7 +200,7 @@ Source texts name the brand with tokens, replaced once when a language is loaded
 | `[[brand.edition]]` | edition of `copy.json`, for example "Community Edition" in our own product. Never write an edition into a text |
 | `[[brand.tagline]]` | tagline of `copy.json`: `zh` in zh-CN, `zh-Hant` in zh-TW (or `zh` when there is none), `en` otherwise |
 | `[[brand:<form>]]` | name in a changed form, for languages that need one (`forms.json`): Turkish and Korean endings, and `comp` for German compounds (`[[brand:comp]]-Konto` gives `AI-WorkDeck-Konto`) |
-| `[[company]]`, `[[company.short]]` | company name, Chinese in zh-CN and zh-TW, English otherwise |
+| `[[company]]`, `[[company.short]]` | company name of the active site, Chinese in zh-CN and zh-TW, English otherwise |
 | `[[support.email]]`, `[[web.host]]`, `[[web.origin]]` | from the active site |
 | `[[support.main]]` | the brand's main address, `contact.supportEmail` |
 | `[[web.cn]]`, `[[web.intl]]`, `[[web.us]]` | host of each site without `www.`; `web.us` is the first extra domain of the `intl` site. Empty when the brand has no such site |

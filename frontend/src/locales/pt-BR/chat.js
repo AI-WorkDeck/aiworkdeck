@@ -708,6 +708,7 @@ export default {
   "pptFileOpen": "Abrir o arquivo",
   "pptRetryConfirmTitle": "Gerar de novo só os slides que faltam",
   "pptRetryConfirmBody": "Os slides sem imagem são desenhados de novo (esses slides são cobrados outra vez). A apresentação completa é salva como um novo arquivo com \"(completed)\" no nome. O arquivo original não é alterado.",
+  "restartAiBlocked": "Depois que esta resposta começou, um arquivo foi marcado para não ser mostrado à IA, por isso não é possível continuá-la. Faça a pergunta novamente.",
   "pptRetrySavedAsNew": "Salvo como um novo arquivo; o original \"{original}\" não foi alterado.",
   "pptRetryStartFailed": "Não foi possível iniciar a nova geração: {message}",
   officialImageRetryTitle: "Completar slides faltantes com a IA oficial",

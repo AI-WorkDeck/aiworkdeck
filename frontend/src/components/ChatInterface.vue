@@ -486,7 +486,13 @@
                  一行小字，不弹 toast——它说的是既成事实，不需要用户点确认；
                  历史回灌不重放（刷新后再弹一次只是噪音）。 -->
             <view v-if="msg.contextNotices && msg.contextNotices.length" class="context-notices">
-              <text v-for="(n, ni) in msg.contextNotices" :key="ni" class="context-notice">{{ contextNoticeText(n) }}</text>
+              <text v-for="(n, ni) in msg.contextNotices" :key="ni" class="context-notice">{{ contextNoticeText(n) }}
+                <text v-if="redactedCopyOf(n)" class="context-notice-action" role="link" tabindex="0"
+                      @click="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })"
+                      @keydown.enter="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })">{{ $t('fileTree.aiAccessOpenCopy', { name: redactedCopyOf(n).name }) }}</text>
+                <text v-else-if="n.kind === 'ai_blocked_earlier'" class="context-notice-action" role="button" tabindex="0"
+                      @click="startNewChat" @keydown.enter="startNewChat">{{ $t('chat.newConversation') }}</text>
+              </text>
             </view>
           </div>
             <div class="bubble-footer">
@@ -1153,6 +1159,7 @@
 import { newConversationId } from '@/utils/conversationId.js'
 import { showRegionNotice, announceSavedModelFallback } from '@/utils/modelRegion.js'
 import { errorText } from '@/utils/errorToast.js'
+import { redactedCopyOf } from '@/utils/aiAccess.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
@@ -2015,6 +2022,10 @@ export default {
         case 'overflow': return t('chat.contextNoticeOverflow')
         // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
         case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
+        // 设为「不给 AI 看」的文件（dev-board#2801）：没有交给 AI
+        case 'ai_blocked': return t('fileTree.aiAccessChatNotice', { name })
+        // 设标记以前这段对话可能已经读过原件：提示一次，由律师决定要不要新开
+        case 'ai_blocked_earlier': return t('fileTree.aiAccessEarlier')
         // 案件对话的编辑器命令被拦下：开着的是助理写的文件。与给模型的回执是同一句
         case 'assistant_file': return t('assistants.file.notInMatter')
         default: return t('chat.contextNoticeGeneric', { name })
@@ -6211,6 +6222,11 @@ export default {
         const connected = await reattachSSE(conversationId)
         if (!connected || !stillCurrent()) return false
         const result = await resumeAgentRestart({ conversationId, projectId, activeFileId })
+        if (result.reason === 'ai_blocked') {
+          // 接不下去了：检查点已作废，说清楚后按处理完算，不留「可重试」的任务
+          uni.showModal({ title: t('fileTree.aiAccessBlock'), content: t('chat.restartAiBlocked'), showCancel: false, confirmText: t('chat.gotIt') })
+          return true
+        }
         return result.resumed === true
       } finally { restartResuming = false }
     }
@@ -6328,6 +6344,7 @@ export default {
        dismissActiveSelection,
        visionNotice,
        contextNoticeText,
+       redactedCopyOf,
        isUploadingPasted,
        handleSubmit,
        handleAbort,
@@ -7744,6 +7761,11 @@ export default {
   line-height: 1.5;
   color: var(--awd-text-3);
   text-align: left;
+}
+.context-notice-action {
+  margin-inline-start: 4px;
+  color: var(--awd-accent-text);
+  cursor: pointer;
 }
 
 .preview-image-item {

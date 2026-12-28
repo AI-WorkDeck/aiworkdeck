@@ -99,6 +99,8 @@ export default {
   "quotaExhaustedNotice": "Saldo akun Anda tidak mencukupi; permintaan ini dihentikan. Setelah saldo isi ulang masuk, kirim ulang pesan ini untuk melanjutkan.",
   "quotaExhaustedNoticeNoTopUp": "Saldo akun Anda tidak mencukupi; permintaan ini dihentikan. Hubungi pengelola layanan ini.",
   "dataPolicyUnavailableNotice": "Model untuk sementara tidak tersedia. Coba lagi sebentar lagi, atau pilih model lain.",
+  "emptyAnswerNotice": "Model tidak memberikan jawaban kali ini. Kirim ulang pesan Anda atau pilih model lain. Langkah yang sudah selesai tetap dihitung dalam penggunaan.",
+  "emptyAnswerAfterChangeNotice": "Model mungkin sudah melakukan perubahan, tetapi tidak memberikan penjelasan. Periksa file dan jadwal Anda sebelum memutuskan apakah akan mengirim ulang pesan. Langkah yang sudah selesai tetap dihitung dalam penggunaan.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",
