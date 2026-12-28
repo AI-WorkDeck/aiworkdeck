@@ -1,0 +1,11 @@
+# sidebar-shell / macOS 权限引导与微信沙盒拖入
+
+从 `.claude/agents/sidebar-shell.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## macOS 权限引导与微信沙盒拖入（dev-board#1433，2026-10-22）
+
+- **微信拖入根因与双通道兜底**：macOS 微信（`WeChat.app`）聊天中的文件位于 App Sandbox 容器 `~/Library/Containers/com.tencent.xinWeChat/Data/...`（及 `Group Containers`），受 macOS TCC `kTCCServiceSystemPolicyAllFiles`（完全磁盘访问权限）保护，未授权时直接返回 `EPERM` 且系统不自动弹窗。`frontend/src/utils/fileTreeExternalDrop.js` 对命中 `/Library/(Group )?Containers/` 的路径在同步 `drop` 事件内预读 `File.arrayBuffer()` 字节流；当后端 `import-local` 因 TCC 失败时自动回退到 `stageDroppedFile` 上传字节；若字节流与直接路径均被 TCC 拒绝，抛出 `dropCode = 'importDropPermissionDenied'` 并触发全局事件 `awd:open-permission-onboarding`（`focus: 'fullDiskAccess', reason: 'wechat-drop'`）。后端 `ProjectFileService.throwIfSourceAccessDenied` 将 `AccessDeniedException` / `Operation not permitted` 转为明确提示开启「完全磁盘访问权限」的异常，同时对真实缺失文件保留原错误。
+- **Codex 式首启权限排查与拖拽授权浮窗**：桌面主进程 `desktop/main/permissions-service.js` 提供 `fullDiskAccess`（探测 `/Library/Preferences/com.apple.TimeMachine.plist` 与微信容器可读性）、`screenRecording`、`microphone`、`accessibility` 四项状态检测，打开对应 `x-apple.systempreferences:com.apple.preference.security?Privacy_*` 页，并通过 JXA `CGWindowListCopyWindowInfo` 追踪系统设置窗口位置，在旁侧贴靠置顶无边框拖拽引导浮窗（`showHelperWindow` + `desktop/preload/permission-helper-preload.js`），支持通过 `webContents.startDrag({ file: appBundlePath, icon })` 将 `AI WorkDeck.app` 直接拖入系统设置列表，后台 800ms 轮询授权成功后自动收起浮窗并广播 `checkba:permissions-updated`。
+- **前端全局引导与设置页入口**：`App.vue` 挂载独立根实例 `mountPermissionOnboarding()`（`PermissionOnboardingModal.vue` + `utils/permissionOnboarding.js`），macOS 桌面端首次启动存在未授权推荐项时自动弹出（推荐项＝完全磁盘访问、麦克风；屏幕录制只是截图兜底，非推荐，问题 34/62；「稍后设置」标记经 `host.prefs.get(key)`/`set(key, value)` 按位置传参落盘），并在 `AdminPane.vue`「系统 → 系统权限」提供常驻体检与一键开启入口。所有调起原生 `.app` 拖拽的 `dragstart` 必须先同步 `e.preventDefault()` 再调 `startAppDrag`。
+- **首启弹窗排队（dev-board#1713，问题 4/40）**：`utils/permissionOnboarding.js` 的 `whenPermissionOnboardingStartupSettled()` 在权限窗启动检查结束（判定不弹 / 弹了且关闭 / 不支持或挂载失败）时放行；`project-overview.vue` 的 `maybePromptOptionalComponents` 要弹「可选组件」前先 await 它，两个首启弹窗不叠。新增首启弹窗同样排在它后面。
+- **验证**：`desktop/tests/permissions-service.test.js`、`frontend/tests/project-home/drop-byte-import.test.mjs`、`frontend/tests/project-home/permission-onboarding.test.mjs`。

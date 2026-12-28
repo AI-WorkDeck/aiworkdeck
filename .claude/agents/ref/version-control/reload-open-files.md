@@ -1,0 +1,26 @@
+# version-control / 版本操作后重载打开的文件
+
+从 `.claude/agents/version-control.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## 版本操作后的文件树刷新（dev-board#1470）
+
+AI 版本入口（dev-board#1498）复用本领域控制器与服务，工具/一次性操作协议见 `ref/ai-chat/document-output.md` 的“AI 项目版本操作”。前端必须先完成保存屏障，再调用写操作，并核对重载完成；不可用普通单向 `doc_reload_file` 充当完成回执。`version_restore` 恢复整个项目且保留当前工作历史；`version_pull` 沿现有主线、无活动工作及无待决合并的限制，不能静默丢弃或切稿。
+
+`merge/resolve-file` 和 `merge/resolve-structured` 的冲突校验、两侧版本读取、字节落盘与待决记录现在都在原 `WorkSessionService.runLocked` 锁内。新客户端同时传 `ctx/mainRef/otherRef`，锁内核对 `HEAD/MERGE_HEAD`，过期结果拒绝写入；旧客户端可省略两侧编号，保留原接口兼容。上传字节接收在锁前，防止网络上传长期占用仓库锁。
+
+工作台文件树以 `v-show` 保留挂载，切栏不再触发重新读清单。`onVersionReloadFiles` 必须主动调用 `fileTree.loadFiles()`，包括受影响编辑器 ID 为空的切稿/采纳/团队取回；不能等待文件树请求再重载打开中的文档，以免旧内容被自动保存回磁盘。相关可执行回归见 `frontend/tests/project-home/version-reload-files.test.mjs`；全应用 J10/J11 验证切稿隔离与两份都留后的清单。
+
+## 关键文件地图（节选）
+
+- **版本操作改磁盘后重载打开中的编辑器，`reload-files` 通用链（响应驱动，不走 SSE）**：第 2 期落地时这条链只服务「退回」一种动作（事件名曾经是 `reverted`/`reverted-files`），第 3 期把开稿/切线/采纳/放弃四种新动作接入同一条链后，**事件名与方法名都已泛化**——现在是 `VersionNodeDetail`/`WorkSessionBar`/`DraftList`/`AdoptConflictDialog` 各自的操作方法拿到后端返回的 `affectedFileIds`，统一 `$emit('reload-files', ids)` 上抛 → `VersionTimeline`/`VersionPanel` 逐层转发（`VersionPanel.onReload()` 同时兼管 `refresh()` 重新拉 `/status`）→ `project-overview.vue` 的 `@reload-files="onVersionReloadFiles"` → `fileOpenTabs.js` 的 `onVersionReloadFiles(affectedFileIds)`：只对左右两窗格里当前打开、id 命中、`useLibreEditor` 为真的标签，复用 `agentClientActions.js` 的 `handleEditorReloadFile({fileId}, {forceActive:true})`（AI 改文档后刷新编辑器走的同一条路，但退回/开稿/切线/采纳/放弃这五种都是律师亲手点出来的，一律 `forceActive` 就地强刷，不同于 AI 改文件的默认「不强刷非活动实例」）。**绝不能用 `closeFile` 实现重载**——它会先 `flushSave`，把操作前编辑器里还端着的旧字节写回覆盖操作结果。第 3 期终审后这条链又补了两处：**「丢弃本次工作」也接进来**（`discardSession` 返回 ids → `WorkSessionBar` 的 `discarded` 事件带 ids → `VersionPanel` 走 `onReload`）；**多文件时 toast 聚合**（`onVersionReloadFiles` 一次改写好几份时逐份静音、末尾只弹一句「已更新 N 份打开中的文件」，靠 `handleEditorReloadFile` 的 `opts.silentSuccessToast` + 返回值；单文件语义一个字没动，失败提示永不静音）。**冲突采纳返回的 `affectedFileIds` 必须并进「合并已改写的非冲突文件」**（`diffNameStatus(合并前主线 tip, 稿 tip)`）——只带停靠差异的话，律师站在主线上采纳时那份是空的，稿的非冲突改动被 autosave 写回旧字节后随 `git add .` 进采纳提交、无声丢失（护栏 `DraftAdoptTest.conflictingAdoptFromMainlineReportsFilesRewrittenByTheMerge`）。
+  - `handleEditorReloadFile` 分两半处理：**非活动**保活实例摘出 `libreLruKeys` 卸载（下次激活重挂载）；**当前正显示**的实例摘不掉（活动文件必进池），走 `librePool.js` 的 `reloadActiveLibreInstances(fileId)` → `LibreOfficeEditor.reloadFromBackend()` 就地 `load_document` 换文档。缺了后半段就是律师看着的那份不刷新，autosave 把「旧内容 + 新编辑」写回、操作结果被冲掉（真机复现过，见「已知地雷」第 11 条）。
+
+## 已知地雷（节选）
+
+10. **`revertTo` 绝不能靠 `EditorBridgeService` 的 SSE 通知打开中的编辑器重载**——踩过一次真实的生产惰性代码：`EditorBridgeService.sendReloadFileAction` 开头 `if (currentConversationId == null) return`，那个 ThreadLocal 只有 `AgentOrchestrator` 在 AI 工具调用期间设置；`revertTo` 唯一的调用方 `VersionController.revert` 是普通 REST 端点（律师从时间线点按钮），线程上永远没有会话 id，通知永远发不出去，单测却因为 mock 了 `EditorBridgeService` 全绿，问题只有真机才暴露。修复后 `WorkSessionService` 不再注入 `EditorBridgeService`，改走响应驱动：`revertTo` 把 `affectedFileIds` 随返回值带回去，前端自己决定重载谁（见上方「前端集成点」）。以后任何「后端主动推给前端」的新功能，先确认对应的通知通道在目标调用路径上到底有没有值，不要被单测的 mock 掩盖过去。
+11. **`revertTo` 不改 `wpsFileId`，所以任何「靠键变化触发重挂载」的重载都不会发生**——`LibreOfficeEditor` 的 `watch file` 只认 `null→文档`（PR#220 备胎过继），文档→文档换内容一概不触发，模板 key 也只含 `file.id`（`project-overview.vue` `:key="'libre-left-' + file.id"`），所以「后端 bump 一个 id 前端就会重新加载」这个流传下来的假设本来就不成立（`DocumentCheckpointService.restore` 同样只 `storage.save` 不 bump，同一条链路同源潜伏）。重载活动实例只有一条路：显式调 `LibreOfficeEditor.reloadFromBackend()` 就地换文档。真机反证跑过：不调它时编辑器里仍是「退回前内容 + 新编辑」，25 秒后后端文件被 autosave 覆盖成旧内容。
+16. **`handleEditorReloadFile(action, opts)` 的 `forceActive` 分两条语义**——退回路径传 `{forceActive:true}`（律师亲手要求回到过去，丢弃在途未保存输入是语义本身）；AI 改文件 / 检查点恢复走默认 `false`（律师可能正在这份文档里打字，静默强刷等于替他丢内容还弹「文件已更新」），只逐非活动保活实例。别为了「统一」把两条路径合成一条。
+17. **`LibreOfficeEditor.reloadFromBackend` 期间有 `_reloading` 闸**：清脏 + 等 `saving` 都拦不住「已经启动、正在 export/upload 路上」的那一笔（它读的是换文档前的 worker 内容，upload 完成就把退回结果覆盖回旧字节）。`_reloading` 置位期间 `onDocModified` 不标脏、`saveDocument` 在 upload 前直接放弃。改自动保存链路时别把这个闸绕掉。
+18. **预热备胎与只读预览接力（PR#220）之下，重载的两条判据必须写严**——备胎是**同一个** `LibreOfficeEditor` 组件（`file=null` 的隐藏空白实例），所以 (a) `reloadActiveLibreInstances` 除了 `activeFileId` 命中，还要求 `inst.file && inst.file.id === fileId`：打在没绑文件的实例上会样样"成功"而真文档纹丝不动（空白备胎不注册 `_libreRefs`，这条是硬判据兼将来改记账方式的护栏）；(b) 重载撞上引擎仍在 boot（含只读预览接力正显示 docx-preview 的那段）时**不能只是跳过**——`_bytesPromise` 里预取的是退回前的旧字节，`finishDocLoad` 到点照样装进引擎、autosave 再写回后端，退回被悄悄撤销。此时置 `_reloadPending` 返回 `true`（延后而非失败），`finishDocLoad` 发完 `ready` 立刻补一次真重载。只读预览体本身无害（无任何保存路径），有害的是它背后那份陈字节。
+
+56. **版本操作后的「重载打开中的编辑器」必须同时清两个注册表，只摘 `libreLruKeys` 等于没刷新**（v0.44.1 真机反馈 A1）——链路本身是通的（`resolveAdopt` 报 `affectedFileIds`，护栏 `DraftAdoptTest.resolveAdoptReportsTheResolvedFileForEditorReload`；`AdoptConflictDialog` → `VersionPanel.onReload` → `reload-files` → `onVersionReloadFiles`），断在最后一步：非活动实例靠「摘出 `libreLruKeys` 让它卸载」刷新，而**过继备胎**渲染自 `libreSpares`，`leftLibreFiles` 还会把「有备胎顶着」的文件整个排除掉——只摘 LRU 键那个实例压根不卸载，端着的还是合并前的字节。而左窗格首开的那份文档**一定**是过继来的备胎（`maybeAdoptLibreSpare`），也就是最常见的那一种实例。表现：采纳一稿逐处裁决完，磁盘已是合并结果、文档标签里仍是旧正文，关掉标签重开才对（`closeFile` → `pruneClosedLibreSpares` 顺手清掉了备胎槽）。现已收拢进 `librePool.unloadInactiveLibreInstances(fileId)`（两个注册表一起清，活动实例照旧跳过、交给 `reloadActiveLibreInstances` 就地换文档），LRU 淘汰那条路本来就两边都清（`evictLibreInstance` 末尾的 `pruneLibreSpare`）。**今后任何「让某个文件的实例重新装载」的新入口都调这一个方法**，别再自己 filter 一遍 LRU。护栏 `frontend/tests/version-history/versionReloadPool.test.mjs`。

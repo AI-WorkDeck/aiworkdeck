@@ -33,6 +33,14 @@ final class ICloudFileMaterializer {
         this.runner = runner;
     }
 
+    /** False for a file that is only in iCloud; reading it would start a download. */
+    boolean isLocal(Path file) {
+        if (!macOs) return true;
+        ProcessRunner.Result scan = runner.run(List.of(
+                "/usr/bin/find", file.toString(), "-flags", "+dataless", "-print", "-quit"), COMMAND_TIMEOUT_SECONDS);
+        return scan.exitCode() == 0 && scan.stdout().isBlank();
+    }
+
     void requireLocalBytes(Path root) {
         if (!macOs) return;
         ProcessRunner.Result scan = runner.run(List.of(
