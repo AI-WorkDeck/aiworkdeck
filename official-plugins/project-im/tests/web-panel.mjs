@@ -378,7 +378,7 @@ test('cloud quota and project context disclosure appears before sending and keep
   const p = await agentPanel(); close(t, p);
   assert.match(p.$('chat-subtitle').textContent, /云端助手群聊/);
   assert.equal(p.$('agent-info').hidden, false);
-  assert.match(p.$('agent-info-summary').textContent, /使用平台 AI 额度.*本群公开材料/);
+  assert.match(p.$('agent-info-summary').textContent, /费用从你的账户余额扣除.*本群公开材料/);
   await p.click('agent-private');
   assert.match(p.$('chat-subtitle').textContent, /云端助手私聊.*仅你可见/);
   assert.match(p.$('agent-info-summary').textContent, /你可读的当前项目资料在云端回复/);

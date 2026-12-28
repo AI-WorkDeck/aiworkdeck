@@ -10,7 +10,7 @@
           <!-- AppSource 1100.1.5 首次使用体验：首屏先讲清能做什么，再给登录与注册两个入口 -->
           <div class="welcome-title">{{ t('welcomeTitle') }}</div>
           <ul class="welcome-benefits">
-            <li>{{ t(detectHost() === 'word' ? 'welcomeBenefit1' : 'welcomeBenefit1Sheet') }}</li>
+            <li v-if="!tracklessWord">{{ t(detectHost() === 'word' ? 'welcomeBenefit1' : 'welcomeBenefit1Sheet') }}</li>
             <li>{{ t('welcomeBenefit2') }}</li>
             <li>{{ t('welcomeBenefit3') }}</li>
           </ul>
@@ -23,6 +23,11 @@
           <p>{{ t('emptyHint') }}</p>
           <p v-if="!projectId" class="empty-warn">{{ t('noProjectSelected') }}</p>
           <div v-else ref="quickPromptsEl" class="quick-prompts">
+            <template v-if="firstUse && blankDocument === true">
+              <button class="quick-btn" data-first="sample" :disabled="sampleBusy" @click="startSample">{{ t('sampleContractLabel') }}</button>
+              <p class="quick-note">{{ t('sampleContractNote') }}</p>
+            </template>
+            <button v-else-if="firstUse && blankDocument === false" class="quick-btn" data-first="open" @click="sendQuick(t('reviewOpenText'))">{{ t('reviewOpenLabel') }}</button>
             <button v-for="q in quickPrompts" :key="q.label" class="quick-btn" @click="sendQuick(q.text)">{{ q.label }}</button>
           </div>
         </template>
@@ -49,7 +54,7 @@
               :title="tool.error || ''"
             >
               <span v-if="tool.status === 'running'" class="chip-spinner"></span>
-              {{ commandDisplayName(tool.command) }}<span v-if="tool.status === 'failed'">{{ t('toolFailedSuffix') }}</span>
+              {{ commandDisplayName(tool.command, tool.tracked) }}<span v-if="tool.status === 'failed'">{{ t('toolFailedSuffix') }}</span>
             </span>
           </div>
           <!-- 失败详情不能只回传给模型：用户要看得到哪一步、为什么失败（dev-board#147/#149） -->
@@ -75,7 +80,7 @@
                renderMarkdown 先整体 HTML 转义再套标签，v-html 无注入面。
                ask_user 的正文在问题卡里（解析器不把它并进主文本），模型没说别的话时
                不留一个空气泡在卡片上面 -->
-          <div v-else-if="msg.text || !isAskUserQuestion(msg.question)" class="bubble assistant-bubble">
+          <div v-else-if="msg.text || !(isAskUserQuestion(msg.question) || msg.trackingAsk)" class="bubble assistant-bubble">
             <div class="md" :class="{ 'md-streaming': msg.streaming }" v-html="renderMarkdown(msg.text)"></div>
             <div v-if="msg.streaming && toolPrep" class="prep-line">{{ t('preparingDocumentContent') }}</div>
             <div v-else-if="msg.streaming && runningToolName(msg)" class="prep-line">{{ t('runningTool', { name: runningToolName(msg) }) }}</div>
@@ -95,6 +100,15 @@
             <template v-if="msg.durationMs">{{ t('doneWithDuration', { seconds: Math.round(msg.durationMs / 1000) }) }}</template>
             <template v-else>{{ t('done') }}</template>
           </div>
+          <!-- 有改动没留痕迹时，不靠 AI 的收尾来说（dev-board#2839） -->
+          <div v-if="msg.untracked && !msg.streaming" class="msg-notice">{{ t('untrackedDone') }}</div>
+          <!-- 留不下修订痕迹的第一处改动之前问一次 -->
+          <AskUserCard
+            v-if="msg.trackingAsk && !msg.streaming"
+            :question="msg.trackingAsk"
+            :actionable="!msg.trackingAsk.answered && !streaming && i === messages.length - 1"
+            @answer="answerTrackingAsk"
+          />
           <!-- 反问选项：正文已在上面的气泡里（解析器把 <question> 正文并进主文本），
                选项刻意不进正文以免显示两遍，所以必须在这里渲染成按钮，否则用户
                看得到问题、看不到备选项。窄栏纵向堆叠；选项之间不分主次——它们是
@@ -122,6 +136,8 @@
                更要说——空白气泡配「已完成」是最伤人的一种失败。不走 msg.error
                是因为它不是执行失败，红字会误导用户以为文档没改成。 -->
           <div v-if="msg.notice" class="msg-notice">{{ msg.notice }}</div>
+          <div v-if="msg.amountNote" class="msg-notice">{{ msg.amountNote }}</div>
+          <div v-if="msg.answeredModel" class="msg-notice">{{ t('answeredByModel', { name: msg.answeredModel }) }}</div>
           <div v-if="msg.error" class="msg-error">{{ msg.error }}</div>
           <!-- 额度耗尽的充值入口（dev-board#198）：付费在官网账户页完成，浏览器打开 -->
           <button
@@ -264,16 +280,22 @@
             <span v-if="defaultModelInfo && defaultModelInfo.vision === false" class="row-tag">{{ t('modelNoVisionTag') }}</span>
             <span v-if="!selectedModel" class="row-check">✓</span>
           </button>
+          <template v-for="g in modelGroups" :key="g.key">
+          <div v-if="g.title" class="menu-group">{{ g.title }}</div>
           <button
-            v-for="m in modelCatalog.models"
+            v-for="m in g.models"
             :key="m.id"
             class="menu-row"
             @click="pickModel(m.id)"
           >
-            <span class="row-label">{{ m.name }}</span>
+            <span class="row-stack">
+              <span class="row-label">{{ m.name }}</span>
+              <span v-if="m.note === 'long_files'" class="row-meta">{{ t('modelNoteLongFiles') }}</span>
+            </span>
             <span v-if="m.vision === false" class="row-tag">{{ t('modelNoVisionTag') }}</span>
             <span v-if="selectedModel === m.id" class="row-check">✓</span>
           </button>
+          </template>
         </template>
       </div>
 
@@ -326,6 +348,7 @@
         :accept="uploadAccept"
         @change="onFilesPicked"
       />
+      <ConsentCard v-if="consentRequired" />
       <div class="input-row">
         <textarea
           v-model="input"
@@ -370,9 +393,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, TransitionGroup } from 'vue'
 import {
-  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, notice, includeDocument, scrollSignal,
+  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, consentRequired, askConsent, notice, includeDocument, scrollSignal,
   activateSession, send as sendMessage, stop as stopRun, newConversation,
-  answerQuestion, answerAskUser, modelCatalog, selectedModel, chooseModel, skillList, selectedSkillIds,
+  answerQuestion, answerAskUser, answerTrackingAsk, modelCatalog, selectedModel, pickModel as pickModelWithConsent, modelGroups, skillList, selectedSkillIds,
   toggleSkill, loadConversationList, switchConversation, attachedFiles, toggleAttachedFile,
   loadProjectFiles, removeConversation, retitleConversation,
   uploadingFiles, uploadLocalFiles, removeUpload, retryUpload,
@@ -381,11 +404,13 @@ import {
 import { isAskUserQuestion } from '../lib/askUser.js'
 import { extractCitations } from '../lib/citations.js'
 import AskUserCard from './AskUserCard.vue'
+import ConsentCard from './ConsentCard.vue'
 import { openTransfer } from '../lib/transfer.js'
-import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName } from '../lib/hostBridge.js'
+import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName, hostFamily, crossDocTrackingOk } from '../lib/hostBridge.js'
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
-import { postDictate } from '../lib/api.js'
-import { t, brandName } from '../lib/i18n.js'
+import { postDictate, CONSENT_REASON } from '../lib/api.js'
+import { t, brandName, currentLang } from '../lib/i18n.js'
+import { wordDocumentIsBlank, insertSampleContract, isFirstUse, runSample } from '../lib/sampleContract.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { rechargeTitleKey, rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
@@ -436,6 +461,8 @@ function steerReceiptText(receipt) {
 const props = defineProps({
   settings: { type: Object, required: true },
   projectId: { type: String, default: '' },
+  /** The add-in's own workspace is selected, not a matter of the user */
+  defaultProject: { type: Boolean, default: false },
   configured: { type: Boolean, default: false }
 })
 const emit = defineEmits(['need-settings'])
@@ -457,6 +484,9 @@ const inputPlaceholder = computed(() => {
 
 /** 官网充值页（仅官方云后端有；私有部署/桌面本机为空串，入口隐藏） */
 const siteRecharge = computed(() => rechargeUrl(props.settings.serverUrl))
+
+// 标不了修订的旧 Word 上，不说「改动以修订形式写进文档」
+const tracklessWord = hostFamily() === 'office' && detectHost() === 'word' && !crossDocTrackingOk()
 
 /** 官网注册页（同上白名单；空串时欢迎卡不渲染注册按钮） */
 const siteSignUp = computed(() => signUpUrl(props.settings.serverUrl))
@@ -544,10 +574,12 @@ function refreshDocMeta() {
 onMounted(() => {
   refreshDocMeta()
   window.addEventListener('focus', refreshDocMeta)
+  window.addEventListener('focus', refreshBlank)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshDocMeta)
+  window.removeEventListener('focus', refreshBlank)
 })
 
 // ==================== 动效（有动机才动，reduced-motion 自动退化） ====================
@@ -601,7 +633,7 @@ function fromMore(action) {
 }
 
 function pickModel(id) {
-  chooseModel(id)
+  pickModelWithConsent(id)
   closeMore()
 }
 
@@ -672,6 +704,8 @@ const micAvailable = micSupported()
 /** '' | 'recording' | 'transcribing' */
 const dictState = ref('')
 let recorder = null
+let recordingFor = null
+const stillMine = (owner) => owner && owner.token === props.settings.token && owner.serverUrl === props.settings.serverUrl
 let recordTimer = null
 
 async function toggleDictation() {
@@ -681,6 +715,8 @@ async function toggleDictation() {
     return
   }
   banner.value = ''
+  // 录音属于按下麦克风的那个人：录着的时候换了账户，这段声音就不上传
+  recordingFor = { ...props.settings }
   try {
     recorder = await startRecording()
   } catch (e) {
@@ -697,14 +733,27 @@ async function finishDictation() {
   if (!recorder) { dictState.value = ''; return }
   if (recordTimer) { clearTimeout(recordTimer); recordTimer = null }
   const active = recorder
+  const owner = recordingFor
   recorder = null
   dictState.value = 'transcribing'
   try {
     const result = await active.stop()
     if (!result || result.durationMs < 300) { dictState.value = ''; return }
-    const text = await postDictate(props.settings, {
+    await transcribe(result, owner)
+  } catch (e) {
+    banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
+  } finally {
+    dictState.value = ''
+  }
+}
+
+async function transcribe(result, owner) {
+  if (!stillMine(owner)) return
+  try {
+    const text = await postDictate(owner, {
       audioBase64: result.base64, format: 'wav', durationMs: result.durationMs
     })
+    if (!stillMine(owner)) return
     if (text) {
       input.value = input.value ? input.value + text : text
       focusInput()
@@ -712,9 +761,15 @@ async function finishDictation() {
       banner.value = t('dictateEmpty')
     }
   } catch (e) {
-    banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
-  } finally {
-    dictState.value = ''
+    if (!stillMine(owner)) return
+    if (e && e.reason === CONSENT_REASON) {
+      // 同意后接着转写这段录音，不用重录
+      askConsent(async () => {
+        dictState.value = 'transcribing'
+        await transcribe(result, owner)
+        dictState.value = ''
+      })
+    } else banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
   }
 }
 
@@ -756,6 +811,52 @@ function onFilesPicked(ev) {
   // 清空选择值：同一个文件（失败后修好再选）要能再次触发 change
   ev.target.value = ''
 }
+
+// 第一次用：空白文档给一份示例合同，已有内容就先看它。发过一次消息后不再出现，只记在本机
+const FIRST_USE_KEY = 'awd.firstUseDone'
+const firstUse = ref(false)
+const blankDocument = ref(null)
+const sampleBusy = ref(false)
+
+async function refreshBlank() {
+  if (firstUse.value) blankDocument.value = await wordDocumentIsBlank()
+}
+
+async function checkFirstUse() {
+  try { if (localStorage.getItem(FIRST_USE_KEY)) return } catch (e) { return }
+  const project = props.projectId
+  blankDocument.value = await wordDocumentIsBlank()
+  if (blankDocument.value === null) return
+  const isNew = await isFirstUse(props.defaultProject, loadConversationList)
+  if (project !== props.projectId || messages.value.length) return
+  if (isNew === false) endFirstUse()
+  firstUse.value = isNew === true
+}
+
+function endFirstUse() {
+  firstUse.value = false
+  try { localStorage.setItem(FIRST_USE_KEY, '1') } catch (e) { /* shown again next time */ }
+}
+
+async function startSample() {
+  if (sampleBusy.value) return
+  sampleBusy.value = true
+  try {
+    await runSample(() => (props.defaultProject ? props.projectId : ''),
+      () => insertSampleContract(currentLang === 'zh'), () => sendQuick(t('sampleContractText')))
+  } catch (e) {
+    notice.value = t('sampleContractFailed')
+    blankDocument.value = await wordDocumentIsBlank()
+  } finally {
+    sampleBusy.value = false
+  }
+}
+
+watch([() => props.configured, () => messages.value.length, () => props.projectId, () => props.defaultProject], ([ready, count, , ownWorkspace]) => {
+  if (count) { if (firstUse.value) endFirstUse(); return }
+  firstUse.value = false
+  if (ready && ownWorkspace) checkFirstUse()
+}, { immediate: true })
 
 async function sendQuick(text) {
   const result = await sendMessage(text)
@@ -1098,6 +1199,10 @@ async function confirmDelete(c) {
   transition: border-color 0.2s ease, color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
 }
 
+.quick-btn:disabled { opacity: 0.55; cursor: default; }
+
+.quick-note { margin: -2px 0 6px; font-size: 12px; color: var(--awd-text-3, #6b7571); }
+
 .quick-btn:hover {
   border-color: var(--awd-accent);
   color: var(--awd-primary);
@@ -1269,6 +1374,7 @@ async function confirmDelete(c) {
   padding: 6px;
 }
 
+.menu-group { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; color: var(--awd-text-secondary); }
 .menu-row {
   display: flex;
   align-items: center;

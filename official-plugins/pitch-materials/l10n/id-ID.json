@@ -102,7 +102,7 @@
   "panel.tender.extract": "Ekstrak persyaratan",
   "panel.tender.match": "Cocokkan dengan pustaka",
   "panel.tender.export": "Ekspor ke Excel",
-  "panel.tender.hint": "Langkah 1: AI membaca dokumen tender bagian demi bagian dan mendaftar persyaratan kualifikasi serta kriteria penilaian, masing-masing beserta teks sumbernya. Langkah 2: setiap butir dicocokkan dengan pustaka rekam jejak dan tim. Anda dapat mengubah setiap kesimpulan; butir yang sudah disunting tidak akan ditimpa oleh pencocokan baru. Dibebankan pada Kredit Anda.",
+  "panel.tender.hint": "Langkah 1: AI membaca dokumen tender bagian demi bagian dan mendaftar persyaratan kualifikasi serta kriteria penilaian, masing-masing beserta teks sumbernya. Langkah 2: setiap butir dicocokkan dengan pustaka rekam jejak dan tim. Anda dapat mengubah setiap kesimpulan; butir yang sudah disunting tidak akan ditimpa oleh pencocokan baru. Dipotong dari saldo akun Anda.",
   "panel.tender.extracted": "{n} persyaratan diekstrak. Periksa, lalu klik \"Cocokkan dengan pustaka\".",
   "panel.tender.truncated": "Dokumen tender panjang dan hanya bagian awalnya yang dibaca; tambahkan persyaratan selanjutnya secara manual.",
   "panel.tender.confirmReplace": "Ekstraksi ulang akan menggantikan matriks saat ini, termasuk kesimpulan yang telah Anda sunting. Lanjutkan?",

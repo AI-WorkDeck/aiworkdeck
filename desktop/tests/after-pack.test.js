@@ -8,6 +8,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const afterPack = require('../scripts/after-pack')
 const { pruneFrameworkLocales } = afterPack
+const { writeFrontend, code: frontendCode } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
 
 // 安装包瘦身 dev-board#528：electronLanguages 在 mac 上只裁 Contents/Resources/*.lproj，
 // 真正的语言包（Electron Framework 里的 55 个 lproj / 约 37MB）要靠 afterPack 自己删。
@@ -35,6 +36,7 @@ function makeApp(root, productFilename = 'AI WorkDeck') {
   fs.mkdirSync(path.join(root, `${productFilename}.app`, 'Contents/Resources/jre/legal'), { recursive: true })
   writeBrand(path.join(root, `${productFilename}.app`, 'Contents/Resources'))
   writeBrand(path.join(root, 'resources'))
+  writeFrontend(path.join(root, `${productFilename}.app`, 'Contents/Resources/frontend/dist/build/h5'))
   return { resourcesDir, sizes }
 }
 
@@ -44,7 +46,21 @@ function writeBrand(resources, features = { buildProfile: 'standard' }) {
 }
 
 function mkTmp() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'awd-after-pack-'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-after-pack-'))
+  writeFrontend(path.join(root, 'resources/frontend/dist/build/h5'))
+  return root
+}
+
+for (const platform of ['darwin', 'win32']) {
+  test(`afterPack rejects a stale frontend on ${platform}`, async t => {
+    const root = mkTmp()
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    makeApp(root)
+    const resources = platform === 'darwin' ? 'AI WorkDeck.app/Contents/Resources' : 'resources'
+    writeFrontend(path.join(root, resources, 'frontend/dist/build/h5'), frontendCode.replace('type,true)', 'type)'))
+    await assert.rejects(() => afterPack({ appOutDir: root, electronPlatformName: platform,
+      packager: { appInfo: { productFilename: 'AI WorkDeck' } } }), /fourth argument true/)
+  })
 }
 
 test('pruneFrameworkLocales 留白名单、删其余，返回删除清单与字节数', () => {
@@ -185,6 +201,7 @@ test('clean profile and features.excludePlugins remove bundled plugins, standard
     const root = mkTmp()
     try {
       const plugins = path.join(root, 'resources', 'official-plugins')
+      fs.mkdirSync(path.join(root, 'resources', 'skills'), { recursive: true })
       for (const id of ['search', 'litigation-visual']) {
         fs.mkdirSync(path.join(plugins, id, 'web'), { recursive: true })
         fs.writeFileSync(path.join(plugins, id, 'manifest.json'), '{}')
@@ -197,6 +214,30 @@ test('clean profile and features.excludePlugins remove bundled plugins, standard
         packager: { appInfo: { productFilename: 'AI WorkDeck' } },
       })
       assert.deepStrictEqual(fs.readdirSync(plugins).sort(), left, JSON.stringify(features))
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+})
+
+// The real backend/skills tree, laid out the way extraResources copies it.
+test('clean package has no skills/litigation-visual, the public package still does', async () => {
+  const from = require('../package.json').build.extraResources.find((r) => r.to === 'skills').from
+  for (const profile of ['clean', 'standard']) {
+    const root = mkTmp()
+    try {
+      const resources = path.join(root, 'resources')
+      fs.mkdirSync(path.join(resources, 'official-plugins'), { recursive: true })
+      fs.cpSync(path.join(__dirname, '..', from), path.join(resources, 'skills'), { recursive: true })
+      writeBrand(resources, { buildProfile: profile })
+      await afterPack({
+        appOutDir: root,
+        electronPlatformName: 'win32',
+        arch: 1,
+        packager: { appInfo: { productFilename: 'AI WorkDeck' } },
+      })
+      assert.strictEqual(fs.existsSync(path.join(resources, 'skills', 'litigation-visual')), profile === 'standard', profile)
+      assert.ok(fs.existsSync(path.join(resources, 'skills', 'contract-review', 'skill.yml')), `${profile}: other skills stay`)
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Importar papéis de trabalho",
   "draftReport": "Elaborar relatório de due diligence",
   "draftHint": "Os rascunhos são visíveis apenas para advogados. Os requisitos publicados ficam bloqueados; copie o checklist para revisá-los.",
-  "aiReviewEnabled": "Ativar verificações por IA (usa os créditos de IA do advogado publicador, com o consentimento do cliente)",
+  "aiReviewEnabled": "Ativar verificações por IA (cobrado da conta do advogado publicador, com o consentimento do cliente)",
   "searchItems": "Pesquisar itens ou requisitos",
   "untitledItem": "Item sem título",
   "noMatchingItems": "Nenhum item corresponde a estes filtros.",

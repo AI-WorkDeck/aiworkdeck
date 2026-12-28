@@ -74,6 +74,28 @@ export function reviewOutputName(sourceName, existingNames = [], suffix = '我�
   return `${stem}-${suffix}v${Date.now()}${ext}`
 }
 
+/** 改名失败是不是因为名字被占。后端这类拒绝没有单独的码（同为 code=1），只能认它的中英两种提示。 */
+export const isNameTaken = (e) => /已存在同名|with this name already exists/i.test(String(e?.message || ''))
+
+/**
+ * 改名；名字被占（回收站里的旧稿、磁盘上没登记的文件也算）就换 nextName(已被拒的名字) 再试，最多 10 次。
+ * 返回实际得到的名字；其他失败、次数用完，或 stopped() 为真（这一轮已被取消，不再发改名），抛出最后一个错。
+ */
+export async function renameToFreeVersion(rename, firstName, nextName, stopped = () => false) {
+  const refused = []
+  let name = firstName
+  for (;;) {
+    try {
+      const res = await rename(name)
+      return res?.data?.name || res?.name || name
+    } catch (e) {
+      refused.push(name)
+      if (!isNameTaken(e) || refused.length >= 10 || stopped()) throw e
+      name = nextName(refused)
+    }
+  }
+}
+
 /** 选项上显示的一行：「甲方 · 东岳电子（披露方）」。 */
 export function partyOptionLabel(p) {
   if (!p) return ''

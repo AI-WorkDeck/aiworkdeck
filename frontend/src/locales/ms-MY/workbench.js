@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "Cuba",
   "skinSectionTitle": "Tema Rupa",
   "skinDefaultName": "Oriental Serenity (Lalai)",
-  "walletChipTitle": "Baki kredit dan tahap keahlian; klik untuk buka tetapan akaun",
+  "walletChipTitle": "Baki akaun dan tahap keahlian; klik untuk buka tetapan akaun",
   "walletMenuLabel": "Akaun & baki",
   "trialInfo": "Tentang Percubaan",
   "trialCountdown": "Percubaan — {n} hari lagi",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "Fail tidak ditemui",
   "fileNotOnDisk": "Fail ini tidak berada dalam cakera",
   "revealFailed": "Tidak dapat menunjukkan dalam Finder",
+  "revealFailedExplorer": "Tidak dapat menunjukkan dalam Explorer",
+  "revealFailedFileManager": "Tidak dapat menunjukkan dalam pengurus fail",
   "shareFailed": "Tidak dapat menghantar fail ini",
   "shareUnsupported": "Penghantaran tidak disokong pada sistem ini",
   "shareClipboardHint": "Fail disalin. Tukar ke WeChat, pilih sembang dan tekan Ctrl+V untuk menghantar",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Sampel",
+    sampleNotice: "Perubahan dijejak, pautan bukti, dan draf alternatif dalam projek demo ini ialah sampel prabina, bukan dijana secara langsung oleh AI.",
+    editorDegradedTitle: "Editor tidak dapat dipasang. Pratonton sahaja buat masa ini.",
+    editorDegradedBody: "Demo dimulakan dalam mod pratonton baca sahaja; fail editor yang tidak disahkan tidak akan dimuatkan.",
+  },
 }

@@ -102,7 +102,7 @@
   "panel.tender.extract": "Estrai requisiti",
   "panel.tender.match": "Confronta con la libreria",
   "panel.tender.export": "Esporta in Excel",
-  "panel.tender.hint": "Passo 1: l'IA legge il bando sezione per sezione ed elenca i requisiti di partecipazione e i criteri di valutazione, ciascuno con il testo di origine. Passo 2: ogni voce è confrontata con la libreria di referenze e team. Può modificare qualsiasi conclusione; le voci modificate non vengono mai sovrascritte da un nuovo confronto. Addebitato sui suoi Crediti.",
+  "panel.tender.hint": "Passo 1: l'IA legge il bando sezione per sezione ed elenca i requisiti di partecipazione e i criteri di valutazione, ciascuno con il testo di origine. Passo 2: ogni voce è confrontata con la libreria di referenze e team. Può modificare qualsiasi conclusione; le voci modificate non vengono mai sovrascritte da un nuovo confronto. Addebitato sul saldo del suo account.",
   "panel.tender.extracted": "Estratti {n} requisiti. Li verifichi, quindi faccia clic su \"Confronta con la libreria\".",
   "panel.tender.truncated": "Il bando è lungo e ne è stata letta solo la prima parte; aggiunga manualmente i requisiti restanti.",
   "panel.tender.confirmReplace": "Una nuova estrazione sostituisce la matrice attuale, comprese le conclusioni modificate. Continuare?",

@@ -145,9 +145,11 @@ class DocInsightServiceTest {
         when(members.hasWritePermission(PID, UID)).thenReturn(true);
         when(files.findById(DOC)).thenReturn(Optional.of(doc()));
         when(docText.extractText(any())).thenReturn(TEXT);
-        when(chatModelFactory.getAuxChatModel()).thenReturn(model);
+        when(chatModelFactory.getSmallHelperModel()).thenReturn(model);
         when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(model);
         when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash");
+        when(chatModelFactory.smallHelperModelIdInEffect()).thenReturn("qwen/qwen3.7-flash"); // label shown before the run
+        when(chatModelFactory.modelIdOf(model)).thenReturn("qwen/qwen3.7-flash");
         when(model.generate(anyList())).thenReturn(modelReply(MODEL_JSON));
 
         when(runs.save(any())).thenAnswer(inv -> {
@@ -1007,7 +1009,7 @@ class DocInsightServiceTest {
     @Test
     @DisplayName("辅助模型未配置 → 整轮 FAILED，把「去设置里选一个」原样透出")
     void 辅助模型未配置() throws Exception {
-        when(chatModelFactory.getAuxChatModel())
+        when(chatModelFactory.getSmallHelperModel())
                 .thenThrow(new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model", "辅助模型不在可用清单内"));
         DocInsightRun r = awaitStatus(svc.startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_FAILED);
         assertTrue(r.getError().contains("辅助模型"), r.getError());
@@ -1019,14 +1021,14 @@ class DocInsightServiceTest {
         props.setChunkOverlap(500);
         when(docText.extractText(any())).thenReturn("文".repeat(30000));
         when(model.generate(anyList())).thenReturn(modelReply("{}"));
-        when(chatModelFactory.getAuxChatModel()).thenReturn(model).thenThrow(
+        when(chatModelFactory.getSmallHelperModel()).thenReturn(model).thenThrow(
                 new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT, "请充值", "no_credits"));
 
         DocInsightRun run = awaitStatus(svc.startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_FAILED);
 
         assertTrue(run.getError().contains("请充值"), run.getError());
-        verify(chatModelFactory, org.mockito.Mockito.times(2)).getAuxChatModel();
+        verify(chatModelFactory, org.mockito.Mockito.times(2)).getSmallHelperModel();
         verify(model, org.mockito.Mockito.times(1)).generate(anyList());
         verify(qichacha, never()).queryEciInfoJson(anyString());
         verify(mcp, never()).callTool(anyString(), anyString(), anyMap());
@@ -1043,10 +1045,30 @@ class DocInsightServiceTest {
         DocInsightRun run = awaitStatus(svc.startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_FAILED);
 
         assertTrue(run.getError().contains("请登录"), run.getError());
-        verify(chatModelFactory, org.mockito.Mockito.times(1)).getAuxChatModel();
+        verify(chatModelFactory, org.mockito.Mockito.times(1)).getSmallHelperModel();
         verify(model, org.mockito.Mockito.times(1)).generate(anyList());
         verify(qichacha, never()).queryEciInfoJson(anyString());
         verify(mcp, never()).callTool(anyString(), anyString(), anyMap());
+    }
+
+    @Test
+    void aRawTabInsideAQuoteDoesNotLoseTheChunk() {
+        // dev-board#2910: replayed from the blind test, a quote copied out of a table
+        var parsed = DocInsightExtraction.parse(MODEL_JSON.replace("附表二：房产明细共 39 项", "房产明细\t39\t项"),
+                new com.fasterxml.jackson.databind.ObjectMapper());
+        assertTrue(parsed.valid());
+        assertEquals(2, parsed.claims().size());
+        assertEquals("房产明细\t39\t项", parsed.claims().get(1).quote());
+    }
+
+    @Test
+    void otherRawControlCharactersStillInvalidateTheChunk() {
+        var om = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String control : List.of("\n", "\r", "\0")) {
+            assertFalse(DocInsightExtraction.parse("{\"companies\":[{\"name\":\"甲公司" + control
+                    + "乙公司\",\"quote\":\"甲\t公司\"}]}", om).valid());
+        }
+        assertTrue(DocInsightExtraction.parse("{\n\t\"companies\":\t[]\n}", om).valid(), "tabs between tokens");
     }
 
     @Test
@@ -1409,6 +1431,7 @@ class DocInsightServiceTest {
         assertTrue(result.findings().stream().anyMatch(f -> "PLACEHOLDER".equals(f.kind())
                 && f.paragraphIndex() == 8 && f.expectedParagraph().contains("____")));
         verify(chatModelFactory, never()).getAuxChatModel();
+        verify(chatModelFactory, never()).getSmallHelperModel();
         verify(chatModelFactory, never()).ensurePaidAccess(any());
         verify(gateway, never()).ensureConnected();
         verify(qichacha, never()).queryEciInfoJson(anyString());

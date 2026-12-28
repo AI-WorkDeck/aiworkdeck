@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "ลองใช้",
   "skinSectionTitle": "ธีมสี",
   "skinDefaultName": "Oriental Serenity (ค่าเริ่มต้น)",
-  "walletChipTitle": "ยอดเครดิตคงเหลือและระดับสมาชิก คลิกเพื่อเปิดการตั้งค่าบัญชี",
+  "walletChipTitle": "ยอดเงินในบัญชีและระดับสมาชิก คลิกเพื่อเปิดการตั้งค่าบัญชี",
   "walletMenuLabel": "บัญชีและยอดคงเหลือ",
   "trialInfo": "เกี่ยวกับช่วงทดลองใช้",
   "trialCountdown": "ช่วงทดลองใช้ — เหลืออีก {n} วัน",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "ไม่พบไฟล์",
   "fileNotOnDisk": "ไฟล์นี้ไม่อยู่บนดิสก์",
   "revealFailed": "ไม่สามารถแสดงใน Finder ได้",
+  "revealFailedExplorer": "ไม่สามารถแสดงใน Explorer ได้",
+  "revealFailedFileManager": "ไม่สามารถแสดงในตัวจัดการไฟล์ได้",
   "shareFailed": "ไม่สามารถส่งไฟล์นี้ได้",
   "shareUnsupported": "ระบบนี้ไม่รองรับการส่งไฟล์",
   "shareClipboardHint": "คัดลอกไฟล์แล้ว สลับไปที่ WeChat เลือกแชทแล้วกด Ctrl+V เพื่อส่ง",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "ตัวอย่าง",
+    sampleNotice: "รายการแก้ไข ลิงก์หลักฐาน และฉบับร่างทางเลือกในโปรเจกต์สาธิตนี้เป็นข้อมูลตัวอย่างที่เตรียมไว้ล่วงหน้า ไม่ได้สร้างสดโดย AI",
+    editorDegradedTitle: "ติดตั้งตัวแก้ไขไม่สำเร็จ ตอนนี้ดูตัวอย่างได้อย่างเดียว",
+    editorDegradedBody: "การสาธิตเริ่มต้นในโหมดดูตัวอย่างแบบอ่านอย่างเดียว โดยจะไม่โหลดไฟล์ตัวแก้ไขที่ไม่ผ่านการตรวจสอบ",
+  },
 }

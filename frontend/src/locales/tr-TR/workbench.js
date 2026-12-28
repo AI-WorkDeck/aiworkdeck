@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "Dene",
   "skinSectionTitle": "Tema Görünümü",
   "skinDefaultName": "Doğu Huzuru (Varsayılan)",
-  "walletChipTitle": "Credits bakiyesi ve üyelik seviyesi; hesap ayarlarını açmak için tıklayın",
+  "walletChipTitle": "Hesap bakiyesi ve üyelik seviyesi; hesap ayarlarını açmak için tıklayın",
   "walletMenuLabel": "Hesap ve bakiye",
   "trialInfo": "Deneme Hakkında",
   "trialCountdown": "Deneme - {n} gün kaldı",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "Dosya bulunamadı",
   "fileNotOnDisk": "Bu dosya diskte değil",
   "revealFailed": "Finder'da gösterilemiyor",
+  "revealFailedExplorer": "Gezgin'de gösterilemiyor",
+  "revealFailedFileManager": "Dosya yöneticisinde gösterilemiyor",
   "shareFailed": "Bu dosya gönderilemez",
   "shareUnsupported": "Bu sistemde gönderim desteklenmiyor",
   "shareClipboardHint": "Dosya kopyalandı. WeChat'e geçin, bir sohbet seçin ve göndermek için Ctrl+V tuşlarına basın",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Örnek",
+    sampleNotice: "Bu demo projesindeki izlenen değişiklikler, dayanak bağlantıları ve alternatif taslak önceden hazırlanmış örneklerdir; yapay zeka tarafından canlı üretilmemiştir.",
+    editorDegradedTitle: "Düzenleyici kurulamadı. Şimdilik yalnızca önizleme kullanılabilir.",
+    editorDegradedBody: "Demo salt okunur önizleme modunda başlatıldı; doğrulanmamış düzenleyici dosyaları asla yüklenmez.",
+  },
 }

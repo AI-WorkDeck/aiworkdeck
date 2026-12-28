@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "Essayer",
   "skinSectionTitle": "Thème",
   "skinDefaultName": "Sérénité orientale (par défaut)",
-  "walletChipTitle": "Solde de crédits et niveau d'abonnement ; cliquez pour ouvrir les paramètres du compte",
+  "walletChipTitle": "Solde du compte et niveau d'abonnement ; cliquez pour ouvrir les paramètres du compte",
   "walletMenuLabel": "Compte et solde",
   "trialInfo": "À propos de la version d'essai",
   "trialCountdown": "Essai - {n} jours restants",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "Fichier introuvable",
   "fileNotOnDisk": "Ce fichier n'est pas sur le disque",
   "revealFailed": "Impossible d'afficher dans le Finder",
+  "revealFailedExplorer": "Impossible d'afficher dans l'Explorateur",
+  "revealFailedFileManager": "Impossible d'afficher dans le gestionnaire de fichiers",
   "shareFailed": "Impossible d'envoyer ce fichier",
   "shareUnsupported": "L'envoi n'est pas pris en charge sur ce système",
   "shareClipboardHint": "Fichier copié. Passez à WeChat, choisissez une conversation et appuyez sur Ctrl+V pour envoyer",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Exemple",
+    sampleNotice: "Les suivis de modifications, liens de preuve et brouillons alternatifs de ce projet de démonstration sont des exemples préconstruits et non générés en direct par l’IA.",
+    editorDegradedTitle: "L’éditeur n’a pas pu être installé. Aperçu uniquement pour l’instant.",
+    editorDegradedBody: "La démonstration a démarré en mode aperçu en lecture seule ; les fichiers d’éditeur non vérifiés ne sont jamais chargés.",
+  },
 }

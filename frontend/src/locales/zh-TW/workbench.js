@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "試試",
   "skinSectionTitle": "外觀皮膚",
   "skinDefaultName": "東方清雅（預設）",
-  "walletChipTitle": "Credits 餘額與會員等級，點選開啟帳戶設定",
+  "walletChipTitle": "帳戶餘額與會員等級，點選開啟帳戶設定",
   "walletMenuLabel": "帳戶與餘額",
   "trialInfo": "試用版說明",
   "trialCountdown": "試用版 · 剩 {n} 天",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "檔案不存在",
   "fileNotOnDisk": "磁碟上沒有這個檔案",
   "revealFailed": "無法在Finder中顯示",
+  "revealFailedExplorer": "無法在檔案總管中顯示",
+  "revealFailedFileManager": "無法在檔案管理員中顯示",
   "shareFailed": "無法傳送這個檔案",
   "shareUnsupported": "目前系統不支援傳送",
   "shareClipboardHint": "檔案已複製，切到微信選好對話後按 Ctrl+V 即可傳送",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "範例",
+    sampleNotice: "本示範專案中的修訂建議、依據連結與分岔草稿均為預置範例，並非現場由 AI 產生。",
+    editorDegradedTitle: "編輯器沒裝上，現在只能預覽",
+    editorDegradedBody: "示範照常啟動；未通過驗證的編輯器檔案不會被載入。",
+  },
 }

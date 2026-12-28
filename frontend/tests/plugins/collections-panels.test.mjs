@@ -35,7 +35,7 @@ function api(name, request, awd = { events: { on() {} } }) {
 }
 
 test('all migrated Vue templates compile, with no host credential/native module imports', () => {
-  for (const path of ['calendar/Panel.vue', 'calendar/Sidebar.vue', 'calendar/TaskDialog.vue', 'calendar/FilePickerDialog.vue', 'favorites/Panel.vue', 'favorites/SafeImage.vue', 'clipboard/Panel.vue', 'clipboard/SafeImage.vue', 'clipboard/UnlockHint.vue']) {
+  for (const path of ['calendar/Panel.vue', 'calendar/Sidebar.vue', 'calendar/TaskDialog.vue', 'calendar/FilePickerDialog.vue', 'favorites/Panel.vue', 'favorites/SafeImage.vue', 'clipboard/Panel.vue', 'clipboard/SafeImage.vue']) {
     const text = source(path)
     const { descriptor, errors } = parse(text, { filename: path })
     assert.deepEqual(errors, [])
@@ -82,11 +82,11 @@ test('favorites copied actions use item IDs, deletion forces refresh within thro
   await s.confirmDelete(11)
   assert.deepEqual(s.items, []); assert.equal(s.confirmDeleteId, null)
 })
-test('clipboard preserves quota and delete-confirm card guard, insert/copy/preview routes', async () => {
+test('clipboard shows every row an older or newer host returns, keeps the delete-confirm card guard, insert/copy/preview routes', async () => {
   const calls = []
   const c = component('clipboard/Panel.vue', { perform: async (...args) => { calls.push(args); return { ok: true } }, listClipboard: async () => ({ items: [{ id: 21, type: 'TEXT', text: 'body' }], limited: true, hiddenCount: 3 }), shouldAcceptResponse: (a, b) => a === b })
   const s = vm(c), item = { id: 21, type: 'TEXT', text: 'body' }
-  await s.refresh(); assert.equal(s.hiddenCount, 3); assert.equal(s.items[0].id, 21)
+  await s.refresh(); assert.equal(s.items[0].id, 21)
   s.confirmDeleteId = 21; await s.onCardTap(item); assert.equal(calls.length, 0); assert.equal(s.confirmDeleteId, null)
   s.deletingId = 21; await s.onCardTap(item); assert.equal(calls.length, 0)
   s.deletingId = null; await s.onCardTap(item); await s.insertItem(item); await s.previewImage({ id: 22, type: 'IMAGE' })
@@ -117,20 +117,4 @@ test('calendar navigation crosses only through fixed operations and closes dialo
   await s.goToProject(8)
   assert.deepEqual(calls, [['openFile', { projectId: 8, fileId: 80 }], ['openProject', { projectId: 8 }]])
   assert.equal(c.computed.scopedProjectId.call({ projectId: 0 }), null)
-})
-test('the clipboard hint has our words, or what another brand sells, or nothing', () => {
-  const source = readFileSync(new URL('../../plugin-app/clipboard/UnlockHint.vue', import.meta.url), 'utf8')
-  assert.match(source, /<view v-if="!offers \|\| offers\.unlock" class="unlock-hint">/)
-  assert.match(source, /v-if="!offers \|\| offers\.plan"/)
-  for (const brand of [undefined, { offers: { plan: 'Acme Plus', unlock: true } }]) {
-    assert.deepEqual(component('clipboard/UnlockHint.vue', { t: key => key, window: { awd: { context: { brand } } } }).data().offers, brand?.offers)
-  }
-})
-test('one-click unlock passes purchase to host once and remains retryable after completion', async () => {
-  const gate = deferred(), calls = []
-  const c = component('clipboard/UnlockHint.vue', { t: key => key, perform: (...args) => { calls.push(args); return gate.promise } })
-  const s = vm(c), first = s.onPurchase(); await s.onPurchase()
-  assert.equal(calls.length, 1); assert.equal(s.purchasing, true)
-  gate.resolve({ cancelled: true }); await first; assert.equal(s.purchasing, false)
-  assert.deepEqual(calls[0], ['purchase', {}, { timeoutMs: 120000 }])
 })

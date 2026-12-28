@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "تم استيراد محتوى المستند",
   "evCannotGetDocContent": "تعذر الحصول على محتوى المستند",
   "evGenerateFailed": "فشل الإنشاء",
-  "cpUnlockHint": "تتوفر {count} عناصر سجل إضافية — افتح الإصدار غير المحدود لعرضها",
   "cpLoading": "جارٍ التحميل…",
   "cpEmpty": "لا توجد سجلات بعد",
   "cpEmptyHint": "انسخ نصًا أو صورة أو ملفًا، وسيظهر هنا",

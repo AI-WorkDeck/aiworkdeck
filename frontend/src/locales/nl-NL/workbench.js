@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "Proberen",
   "skinSectionTitle": "Thema-skin",
   "skinDefaultName": "Oosterse sereniteit (standaard)",
-  "walletChipTitle": "Credit saldo en lidmaatschapsniveau; klik om accountinstellingen te openen",
+  "walletChipTitle": "Accountsaldo en lidmaatschapsniveau; klik om accountinstellingen te openen",
   "walletMenuLabel": "Account & saldo",
   "trialInfo": "Over de proefversie",
   "trialCountdown": "Proefversie - nog {n} dagen",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "Bestand niet gevonden",
   "fileNotOnDisk": "Dit bestand staat niet op schijf",
   "revealFailed": "Kan niet tonen in Finder",
+  "revealFailedExplorer": "Kan niet tonen in Verkenner",
+  "revealFailedFileManager": "Kan niet tonen in bestandsbeheer",
   "shareFailed": "Kan dit bestand niet verzenden",
   "shareUnsupported": "Verzenden wordt niet ondersteund op dit systeem",
   "shareClipboardHint": "Bestand gekopieerd. Ga naar WeChat, kies een chat en druk op Ctrl+V om te verzenden",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Voorbeeld",
+    sampleNotice: "De wijzigingen, bewijsverwijzingen en het alternatieve concept in dit demoproject zijn vooraf gemaakte voorbeelden en niet live door AI gegenereerd.",
+    editorDegradedTitle: "De editor kon niet worden geïnstalleerd. Voorlopig alleen voorbeeldweergave.",
+    editorDegradedBody: "De demo is gestart in alleen-lezen voorbeeldmodus; niet-geverifieerde editorbestanden worden nooit geladen.",
+  },
 }

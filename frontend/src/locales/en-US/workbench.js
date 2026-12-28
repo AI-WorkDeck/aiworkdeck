@@ -164,7 +164,7 @@ export default {
   glassHintTry: 'Try it',
   skinSectionTitle: 'Theme Skin',
   skinDefaultName: 'Oriental Serenity (Default)',
-  walletChipTitle: 'Credits balance and membership tier; click to open account settings',
+  walletChipTitle: 'Account balance and membership tier; click to open account settings',
   walletMenuLabel: 'Account & Balance',
   trialInfo: 'About the Trial',
   // Grace warning chip and dialog (2026-08: official builds require an account)
@@ -397,6 +397,8 @@ export default {
   fileMissing: 'File not found',
   fileNotOnDisk: 'This file is not on disk',
   revealFailed: 'Cannot show in Finder',
+  revealFailedExplorer: 'Cannot show in Explorer',
+  revealFailedFileManager: 'Cannot show in file manager',
   shareFailed: 'Cannot send this file',
   shareUnsupported: 'Sending is not supported on this system',
   shareClipboardHint: 'File copied. Switch to WeChat, pick a chat and press Ctrl+V to send',
@@ -554,5 +556,11 @@ export default {
       web: '{host}',
       cell: '{sheet}!{cell}',
     },
+  },
+  quickstart: {
+    sampleBadge: "Sample",
+    sampleNotice: "The tracked changes, evidence links, and alternative draft in this demo project are pre-built samples, not generated live by AI.",
+    editorDegradedTitle: "Editor could not be installed. Preview only for now.",
+    editorDegradedBody: "The demo started in read-only preview mode; unverified editor files are never loaded.",
   },
 }

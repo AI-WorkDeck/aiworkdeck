@@ -37,6 +37,9 @@ test('tokens in what a user wrote stay as written; those in our text are filled 
   }
   assert.equal(await run('Delete "{title}" from [[brand]]?', { title: 'Review [[brand]]' }), 'Delete "Review [[brand]]" from Acme?')
   assert.equal(await run('Open [[brand]]', {}), 'Open Acme')
+  const key = '</script>\u2028"x'
+  assert.doesNotMatch(compileMessage({ [key]: 'a' }), /[<>\u2028]/)
+  assert.deepEqual(Object.keys(await run({ [key]: 'a' }, {})), [key])
   assert.doesNotMatch(readFileSync(new URL('../../plugin-app/adapters/i18n.js', import.meta.url), 'utf8'), /postTranslation/)
 })
 

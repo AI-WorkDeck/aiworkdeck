@@ -130,4 +130,20 @@ class ProjectAiMessageImportForkTest {
         assertEquals(33L, copies.get(0).getUserId(), "归属改成发起 fork 的用户，否则历史列表里看不见");
         assertEquals(ts, copies.get(0).getCreatedAt(), "原始时间保留，回放顺序不变");
     }
+
+    @Test
+    @DisplayName("金额提醒随镜像导入、更新和分叉走，始终不在正文里（dev-board#2810）")
+    void theAmountNoteTravelsWithImportAndFork() {
+        LocalDateTime ts = LocalDateTime.of(2026, 8, 30, 10, 0, 0);
+        service.importExternalMessage(1L, 9L, "conv-x", "ASSISTANT", "违约金2,265元", null, "office-word", 1L, ts, "请核对");
+        assertEquals("请核对", rows.get(0).getAmountNote());
+        rows.get(0).setAnsweredModel("Kimi K3");
+        String forked = service.forkConversation("conv-x", 9L);
+        ProjectAiMessage copy = rows.stream().filter(m -> forked.equals(m.getConversationId())).findFirst().orElseThrow();
+        assertEquals("请核对", copy.getAmountNote());
+        assertEquals("Kimi K3", copy.getAnsweredModel(), "回答是哪个模型写的随分叉走");
+        assertEquals("违约金2,265元", copy.getContent());
+        service.importExternalMessage(1L, 9L, "conv-x", "ASSISTANT", "改写", null, "office-word", 1L, ts, null);
+        assertNull(rows.get(0).getAmountNote());
+    }
 }

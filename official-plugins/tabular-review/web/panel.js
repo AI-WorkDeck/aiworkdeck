@@ -2017,6 +2017,9 @@
   }
 
   // ---------------------------------------------------------------- 标题行
+  /** 走用户自己 AI 账户的运行：费用由那一家收，不报金额（dev-board#2863） */
+  const ownAccount = (R) => !!(R && R.cost && R.cost.channel === 'own');
+  const noCost = (R) => t(ownAccount(R) ? 'panel.cost.own' : 'panel.cost.unknown');
   function statusLine() {
     const R = S.run;
     if (!R) return null;
@@ -2033,11 +2036,12 @@
       const spent = c.calls ? M.runCents(R) : null;
       if (spent != null && currency) costFrag = estText ? t('panel.cost.soFarOf', { c: money(spent, currency), e: estText }) : t('panel.cost.soFar', { c: money(spent, currency) });
       else if (estText) costFrag = t('panel.cost.estimate', { e: estText });
+      else if (c.calls > 0 || est.calls > 0) costFrag = noCost(R); // 有调用而价格未知：明说，不留空（dev-board#2837）
     } else costFrag = finishedCost(R);
     let text; let cls = '';
     if (R.status === 'awaiting_confirmation') {
       text = S.startedRunId === R.id ? t('panel.st.confirming', { calls: est.calls || '' }) : t('panel.st.confirmingOther'); cls = 'warn';
-      costFrag = S.startedRunId === R.id && estText ? t('panel.cost.estimate', { e: estText }) : '';
+      costFrag = S.startedRunId !== R.id ? '' : estText ? t('panel.cost.estimate', { e: estText }) : noCost(R);
     } else if (active) {
       cls = 'busy';
       if (S.runLabel) text = t('panel.st.runningCol', { col: S.runLabel, d: c.cellsDone || 0, n: c.cellsTotal || 0 });
@@ -2061,14 +2065,18 @@
    * 一次什么也没做的重跑（0）不显示成“花费 $0.00”顶掉之前的花费（film r1 #11）
    */
   function finishedCost(R) {
+    if (ownAccount(R)) return R.counts && R.counts.calls > 0 ? noCost(R) : '';
     const mine = M.runCents(R);
     const cur = (R.cost && R.cost.currency) || (R.estimate && R.estimate.currency);
     const tot = M.tableCost(S.T && S.T.runs, R);
+    // 有花费未知的运行：不写合计，只写本次自己已知的金额（dev-board#2837）
+    if (tot && tot.runs > 1 && tot.unknown) return (mine > 0 && cur ? t('panel.cost.thisRun', { c: money(mine, cur) }) + ' · ' : '') + t('panel.cost.unknown');
+    if (M.costUnknown(R)) return t('panel.cost.unknown');
     if (tot && tot.runs > 1 && tot.cents > 0) {
       // 宿主给的 tableCost 数的就是全表；老宿主用插件自己的账：只有表里每次运行都记进了账（格子上的 runId 都在账上、
       // 没有别的币种）才叫“全表合计”，否则说清是几次的合计
       const known = new Set(S.T.runs.keys()); known.add(M.safeId(R.id, 'run'));
-      let whole = !tot.skipped;
+      let whole = !tot.skipped && !tot.own;
       if (whole && !tot.whole) S.cells.forEach((c) => { if (c.runId != null && !known.has(M.safeId(c.runId, 'run'))) whole = false; });
       const all = whole ? t('panel.cost.total', { c: money(tot.cents, tot.currency) }) : t('panel.cost.recorded', { n: tot.runs, c: money(tot.cents, tot.currency) });
       return mine > 0 && cur ? t('panel.cost.thisRun', { c: money(mine, cur) }) + ' · ' + all : all;
@@ -2082,9 +2090,11 @@
     if (!T || !R || M.isActiveRun(R) || R.status === 'awaiting_confirmation') return;
     const cents = M.runCents(R);
     const cur = (R.cost && R.cost.currency) || (R.estimate && R.estimate.currency);
-    if (cents != null && cur && !T.ledgerReadOnly) {
+    const unknown = M.costUnknown(R); // 花费未知也记一笔，之后的合计才知道少了它
+    if ((cents != null || unknown) && cur && !T.ledgerReadOnly) {
       const id = M.safeId(R.id, 'run');
-      const v = { cents: Math.round(cents * 100) / 100, currency: cur, settled: !!(R.cost && R.cost.settled) };
+      const v = { cents: unknown ? null : Math.round(cents * 100) / 100, currency: cur, settled: !!(R.cost && R.cost.settled) };
+      if (unknown) v.unknown = true;
       const prev = T.runs.get(id);
       T.unsavedRuns = T.unsavedRuns || new Set();
       if (!prev || prev.cents !== v.cents || prev.currency !== v.currency || prev.settled !== v.settled) {
@@ -3593,10 +3603,12 @@
     else if (!aiCols.length) { msg = t('panel.manual.setupOnly', { n, c }); }
     else {
       // 宿主有 extract.estimate 时运行前就写钱（与运行时同一套估算，film r2 #5）；估算中明确说「正在估算花费…」（film r3 #2）；
-      // 没拿到时用上次记下的单价，再没有就说开始后显示
-      const e = M.estimate(n, aiCols.length, lastRate());
+      // 没问到就说开始后显示。上次记下的单价只给没有 extract.estimate 的老宿主用：模型可能已经换了（dev-board#2837）
       const he = hostEstimate();
-      if (he.state === 'done' && he.res) msg = t('panel.setup.est', { n, c: aiCols.length, calls: he.res.calls, cost: money(he.res.cents, he.res.currency), min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
+      const e = M.estimate(n, aiCols.length, EST.off ? lastRate() : null);
+      // 宿主答了、但不知道实际所用模型的价：明说无法估算，不拿上次的单价凑一个数（dev-board#2837）
+      if (he.state === 'done' && he.res && he.res.unknown) msg = t(he.res.own ? 'panel.setup.estOwn' : 'panel.setup.estUnknown', { n, c: aiCols.length, calls: he.res.calls, min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
+      else if (he.state === 'done' && he.res) msg = t('panel.setup.est', { n, c: aiCols.length, calls: he.res.calls, cost: money(he.res.cents, he.res.currency), min: Math.max(1, Math.round((he.res.calls * 7) / 4 / 60)) });
       else if (e.cents != null) msg = t('panel.setup.est', { n, c: aiCols.length, calls: e.calls, cost: money(e.cents, e.currency), min: e.minutes });
       else if (he.state === 'pending') msg = t('panel.setup.estLoading', { n, c: aiCols.length, calls: e.calls, min: e.minutes });
       else msg = t('panel.setup.estCostLater', { n, c: aiCols.length, calls: e.calls, min: e.minutes });
@@ -3652,6 +3664,7 @@
     try {
       const r = await window.awd.call('extract.estimate', params);
       if (r && r.calls > 0 && r.cents != null && isFinite(r.cents) && r.currency) res = { calls: +r.calls, cents: +r.cents, currency: r.currency };
+      else if (r && r.calls > 0 && r.cents == null) res = { calls: +r.calls, unknown: true, own: r.channel === 'own' };
     } catch (e) {
       if (e && e.code === 'unknown_method') {
         EST.off = true;

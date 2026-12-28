@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "आज़माएँ",
   "skinSectionTitle": "थीम स्किन",
   "skinDefaultName": "पूर्वी शांति (डिफ़ॉल्ट)",
-  "walletChipTitle": "Credits बैलेंस और सदस्यता स्तर; खाता सेटिंग्स खोलने के लिए क्लिक करें",
+  "walletChipTitle": "खाते का बैलेंस और सदस्यता स्तर; खाता सेटिंग्स खोलने के लिए क्लिक करें",
   "walletMenuLabel": "खाता और शेष राशि",
   "trialInfo": "ट्रायल के बारे में",
   "trialCountdown": "ट्रायल - {n} दिन शेष",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "फ़ाइल नहीं मिली",
   "fileNotOnDisk": "यह फ़ाइल डिस्क पर नहीं है",
   "revealFailed": "Finder में नहीं दिखा सकते",
+  "revealFailedExplorer": "Explorer में नहीं दिखा सकते",
+  "revealFailedFileManager": "फ़ाइल मैनेजर में नहीं दिखा सकते",
   "shareFailed": "यह फ़ाइल भेज नहीं सकते",
   "shareUnsupported": "इस सिस्टम पर भेजना समर्थित नहीं है",
   "shareClipboardHint": "फ़ाइल कॉपी हो गई। WeChat पर जाएँ, कोई चैट चुनें और भेजने के लिए Ctrl+V दबाएँ",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "उदाहरण",
+    sampleNotice: "इस डेमो प्रोजेक्ट में दिखाए गए ट्रैक किए गए बदलाव, साक्ष्य लिंक और वैकल्पिक ड्राफ़्ट पहले से तैयार उदाहरण हैं, इन्हें AI ने लाइव तैयार नहीं किया है।",
+    editorDegradedTitle: "एडिटर इंस्टॉल नहीं हो सका। अभी केवल पूर्वावलोकन उपलब्ध है।",
+    editorDegradedBody: "डेमो केवल-पढ़ने के पूर्वावलोकन मोड में शुरू हुआ है; असत्यापित एडिटर फ़ाइलें कभी लोड नहीं की जातीं।",
+  },
 }

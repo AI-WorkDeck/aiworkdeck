@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Deneme başlatılmadı · {days} gün / {calls} AI turu",
-  "trialActive": "Deneme · {days} gün kaldı · {calls} AI turu kaldı",
-  "trialExhaustedCalls": "Deneme AI turları tükendi",
-  "trialExpiredDays": "Deneme süresi doldu",
-  "trialStale": "(çevrimdışı, bakiye eşitleme bekliyor)",
-  "trialTerms": "Sözleşmeye tabidir",
   "standardUserRole": "Standart Kullanıcı",
   "backToProjectList": "Projelere Dön",
   "confirmBtn": "Onayla",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "Kayıt başarıyla tamamlandı",
   "registerFailedToast": "Kayıt başarısız oldu",
   "newOrOpenProjectTitle": "Proje Oluştur veya Aç",
-  "newProjectSubtitle": "Proje, bilgisayarınızda yalnızca bir klasördür: dosyalar yerinde kalır ve Finder'da her zaman görünür.",
+  "newProjectSubtitle": "Proje, bilgisayarınızda yalnızca bir klasördür: dosyalar yerinde kalır ve onları orada her zaman görebilirsiniz.",
   "openFolderTitle": "Klasör Aç…",
   "openFolderDesc": "Bilgisayarınızdaki mevcut bir klasörü proje olarak açın — dosyaları otomatik olarak dosya ağacına eklenir",
   "createFolderTitle": "Yeni Proje Klasörü…",
@@ -330,7 +324,6 @@ export default {
     "notSignedIn": "Oturum açılmadı",
     "pasteKeyAdvanced": "Gelişmiş: hesap anahtarı yapıştır",
     "pasteKeyCollapse": "Gizle",
-    "pasteKeyConsentRequired": "Bağlanmadan önce yukarıdaki her iki sözleşmeyi de onaylayın",
     "mobileSyncTitle": "Mobil senkronizasyon",
     "mobileSyncDesc": "Mobil uygulamada çekilen fotoğraflar ve kayıtlar bu bilgisayardaki ilgili projeye aktarılır.",
     "mobileSyncNeedsLogin": "Oturum açılmadı: mobil senkronizasyon kapalı. Aynı [[brand]] hesabıyla giriş yaptığınızda otomatik olarak açılır.",

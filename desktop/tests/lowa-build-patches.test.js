@@ -436,16 +436,27 @@ test('audit document, root UPSTREAM.md, and curated ElyOffice patch archive exis
 // Windows checkouts give the mock tree CRLF line endings; the anchors below are written with LF.
 const readLf = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
 
-test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanly and is strictly idempotent', () => {
+// These anchor-only fixtures cover the common patches, not the complete PPT source tree.
+// Keep that boundary explicit while proving main still calls the mandatory PPT step.
+function runCommonPatches(core, args = []) {
+  const code = [
+    'import os, runpy, sys',
+    'from unittest.mock import Mock, patch',
+    'main = runpy.run_path(sys.argv[1])["main"]',
+    'ppt = Mock()',
+    'with patch.dict(main.__globals__, {"apply_ppt_series": ppt}):',
+    '    main(sys.argv[2:])',
+    'ppt.assert_called_once_with(os.path.abspath(sys.argv[2]))',
+  ].join('\n')
+  return spawnSync('python3', ['-c', code, APPLY_PATCHES_PY, core, ...args], { encoding: 'utf8' })
+}
+
+test('common C++ kernel and dictionary patches apply cleanly and are strictly idempotent', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-lowa-patches-'))
   try {
     createMockLibreOfficeTree(tmpDir)
 
-    const run1 = spawnSync(
-      'python3',
-      [APPLY_PATCHES_PY, tmpDir, '--slim-dictionaries', '--keep-dicts=en,zh'],
-      { encoding: 'utf8' }
-    )
+    const run1 = runCommonPatches(tmpDir, ['--slim-dictionaries', '--keep-dicts=en,zh'])
     assert.equal(run1.status, 0, `First run failed:\n${run1.stderr}\n${run1.stdout}`)
 
     // Verify key anchors in patched files
@@ -556,11 +567,7 @@ test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanl
     const afterRun1 = snapshotFiles(tmpDir)
 
     // Run a second time to verify strict idempotency
-    const run2 = spawnSync(
-      'python3',
-      [APPLY_PATCHES_PY, tmpDir, '--slim-dictionaries', '--keep-dicts=en,zh'],
-      { encoding: 'utf8' }
-    )
+    const run2 = runCommonPatches(tmpDir, ['--slim-dictionaries', '--keep-dicts=en,zh'])
     assert.equal(run2.status, 0, `Second run failed:\n${run2.stderr}\n${run2.stdout}`)
 
     const afterRun2 = snapshotFiles(tmpDir)
@@ -575,7 +582,7 @@ test('apply-source-patches.py also supports LibreOffice 24.2 file paths (layout/
   try {
     createMockLibreOfficeTree(tmpDir, { use242Layout: true })
 
-    const run1 = spawnSync('python3', [APPLY_PATCHES_PY, tmpDir], { encoding: 'utf8' })
+    const run1 = runCommonPatches(tmpDir)
     assert.equal(run1.status, 0, `24.2 layout run failed:\n${run1.stderr}\n${run1.stdout}`)
 
     const frmpaint = fs.readFileSync(path.join(tmpDir, 'sw/source/core/layout/frmpaint.cxx'), 'utf8')
@@ -588,6 +595,47 @@ test('apply-source-patches.py also supports LibreOffice 24.2 file paths (layout/
     assert.match(builder, /m_aNotifierWindow->isDisposed\(\)/)
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('PPT series uses real git apply in order and rejects missing, changed or repeated input', () => {
+  const names = ['0001-master-layouts-upstream.patch', '0002-custom-prompts-upstream.patch',
+    '0003-prompt-display-upstream.patch', '0004-template-ownership-upstream.patch',
+    '0007-ppt-review-fallback.patch', '0008-ppt-new-autolayout.patch',
+    '0009-ppt-placeholder-reference-id.patch', '0010-ppt-prototypes-layout-order-names.patch']
+  for (const fault of ['none', 'missing', 'changed']) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-lowa-ppt-series-'))
+    try {
+      const script = path.join(tmpDir, 'apply-source-patches.py')
+      fs.copyFileSync(APPLY_PATCHES_PY, script)
+      const core = path.join(tmpDir, 'core')
+      writeFileEnsured(path.join(core, 'fixture.txt'), 'step0\n')
+      for (const [i, name] of names.entries()) {
+        // Each patch requires the previous one; a reordered or skipped step cannot pass.
+        const patch = ['diff --git a/fixture.txt b/fixture.txt', '--- a/fixture.txt',
+          '+++ b/fixture.txt', '@@ -1 +1 @@', `-step${i}`, `+step${i + 1}`, ''].join('\n')
+        writeFileEnsured(path.join(tmpDir, 'ppt-2899', name), patch)
+      }
+      const fourth = path.join(tmpDir, 'ppt-2899', names[3])
+      if (fault === 'missing') fs.unlinkSync(fourth)
+      if (fault === 'changed') fs.writeFileSync(fourth, fs.readFileSync(fourth, 'utf8').replace('-step3', '-unexpected'))
+      const run = () => spawnSync('python3', ['-c',
+        'import runpy, sys; runpy.run_path(sys.argv[1])["apply_ppt_series"](sys.argv[2])',
+        script, core], { encoding: 'utf8' })
+      const result = run()
+      if (fault === 'none') {
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(readLf(path.join(core, 'fixture.txt')), 'step8\n')
+        assert.deepEqual(result.stdout.replace(/\r\n/g, '\n').trim().split('\n'), names.map(name => 'OK ppt-2899 ' + name))
+        assert.notEqual(run().status, 0, 'repeated series must fail')
+        assert.equal(readLf(path.join(core, 'fixture.txt')), 'step8\n')
+      } else {
+        assert.notEqual(result.status, 0, fault + ' patch must fail')
+        assert.equal(readLf(path.join(core, 'fixture.txt')), 'step3\n', 'stop before any later patch')
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   }
 })
 

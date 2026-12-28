@@ -70,6 +70,10 @@ security:
 ai:
   model:
     provider: awd-cloud
+  # 每个用户的跨境单独同意（dev-board#2650）：asking = 只管插件的对话与听写，那里当场能征求；
+  # all = 连手机采集整理、会话助理、客户问答助手也管，等桌面端 0.98.1 与手机端的征求入口都发布后再打开。
+  user-consent:
+    check: ${AI_USER_CONSENT_CHECK:asking}
   subagent:
     max-parallel: ${AI_SUBAGENT_MAX_PARALLEL:8}
 

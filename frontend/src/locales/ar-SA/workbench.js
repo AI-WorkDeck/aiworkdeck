@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "تجربة",
   "skinSectionTitle": "سمة المظهر",
   "skinDefaultName": "صفاء الشرق (افتراضي)",
-  "walletChipTitle": "رصيد Credits ومستوى العضوية؛ انقر لفتح إعدادات الحساب",
+  "walletChipTitle": "رصيد الحساب ومستوى العضوية؛ انقر لفتح إعدادات الحساب",
   "walletMenuLabel": "الحساب والرصيد",
   "trialInfo": "حول الفترة التجريبية",
   "trialCountdown": "الفترة التجريبية - متبقٍ {n} يومًا",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "لم يتم العثور على الملف",
   "fileNotOnDisk": "هذا الملف غير موجود على القرص",
   "revealFailed": "يتعذر العرض في Finder",
+  "revealFailedExplorer": "يتعذر العرض في Explorer",
+  "revealFailedFileManager": "يتعذر العرض في مدير الملفات",
   "shareFailed": "يتعذر إرسال هذا الملف",
   "shareUnsupported": "الإرسال غير مدعوم على هذا النظام",
   "shareClipboardHint": "تم نسخ الملف. انتقل إلى WeChat، واختر محادثة واضغط Ctrl+V للإرسال",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "نموذج",
+    sampleNotice: "التعديلات المتتبعة وروابط الأدلة والمسودة البديلة في هذا المشروع التجريبي هي بيانات نموذجية مُعدة مسبقاً وليست مولّدة مباشرة بواسطة الذكاء الاصطناعي.",
+    editorDegradedTitle: "تعذّر تثبيت المحرر. المعاينة فقط متاحة حالياً.",
+    editorDegradedBody: "بدأ العرض التجريبي في وضع المعاينة للقراءة فقط؛ ولا يتم تحميل ملفات المحرر غير المتحقّق منها أبداً.",
+  },
 }

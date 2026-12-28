@@ -34,7 +34,6 @@ export default {
   "requestFailedWithStatus": "請求失敗 ({status})",
   "tooManyRequests": "操作太頻繁，請稍候再試",
   "smsVerificationRequired": "本次操作需要簡訊驗證",
-  "freeQuotaExceeded": "免費額度已滿",
   "serviceErrorRetryLater": "服務異常，請稍後重試",
   "loginExpired": "登入已過期，請重新登入",
   "uploadFailed": "上傳失敗",

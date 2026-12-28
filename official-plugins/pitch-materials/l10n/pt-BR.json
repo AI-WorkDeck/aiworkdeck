@@ -102,7 +102,7 @@
   "panel.tender.extract": "Extrair requisitos",
   "panel.tender.match": "Conferir com a biblioteca",
   "panel.tender.export": "Exportar para Excel",
-  "panel.tender.hint": "Etapa 1: a IA lê o edital seção por seção e lista os requisitos de habilitação e os critérios de pontuação, cada um com o texto de origem. Etapa 2: cada item é conferido com a biblioteca de credenciais e equipe. Você pode alterar qualquer conclusão; itens editados nunca são sobrescritos por uma nova conferência. Cobrado dos seus Créditos.",
+  "panel.tender.hint": "Etapa 1: a IA lê o edital seção por seção e lista os requisitos de habilitação e os critérios de pontuação, cada um com o texto de origem. Etapa 2: cada item é conferido com a biblioteca de credenciais e equipe. Você pode alterar qualquer conclusão; itens editados nunca são sobrescritos por uma nova conferência. Descontado do saldo da sua conta.",
   "panel.tender.extracted": "{n} requisitos extraídos. Revise-os e clique em \"Conferir com a biblioteca\".",
   "panel.tender.truncated": "O edital é extenso e somente a primeira parte foi lida; adicione manualmente os demais requisitos.",
   "panel.tender.confirmReplace": "Extrair novamente substitui a matriz atual, inclusive as conclusões que você editou. Continuar?",

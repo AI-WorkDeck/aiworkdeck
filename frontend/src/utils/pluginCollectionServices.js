@@ -4,13 +4,10 @@
 import {
   getTaskProjectOptions, getProjectTasks, getCalendarTasks, getCalendarSummary,
   getProjectFiles, getProjectMembers, getProjectFavorites, deleteFavorite,
-  listClipboard, deleteClipboardItem, clearClipboard, getApiBaseUrl, purchaseFeatureSku,
+  listClipboard, deleteClipboardItem, clearClipboard, getApiBaseUrl,
 } from '@/services/api.js'
 import { createTask, updateTask, deleteTask } from '@/utils/taskStore.js'
 import { getSessionId } from '@/utils/auth.js'
-import { refreshEntitlements } from '@/composables/useEntitlement.js'
-import { topUpClosed } from '@/utils/siteLinks.js'
-import { t } from '@/i18n'
 
 const fail = (code, message = code) => { throw Object.assign(new Error(message), { code }) }
 const id = value => {
@@ -22,12 +19,10 @@ const tasks = value => value?.data?.tasks || []
 const envelope = data => ({ code: 0, data })
 const pick = (value, keys) => Object.fromEntries(keys.filter(key => value[key] !== undefined).map(key => [key, value[key]]))
 const writable = project => ['OWNER', 'MANAGER', 'ADMIN', 'PARTICIPANT'].includes(project.myRole)
-const modal = options => new Promise(resolve => uni.showModal({ ...options, success: res => resolve(!!res.confirm), fail: () => resolve(false) }))
 
 export function createPluginCollectionServices({ projectId, permissions, isCurrent, openFile, actions = {} }) {
   const favorites = new Map()
   const clipboard = new Map()
-  let purchasing = false
   async function request(service, operation, params = {}, signal) {
     const mountedProject = projectId()
     const scoped = mountedProject != null && mountedProject !== '' && Number(mountedProject) > 0
@@ -194,13 +189,6 @@ export function createPluginCollectionServices({ projectId, permissions, isCurre
         return isFavorite ? safe : { items: safe, limited: !!result?.limited, hiddenCount: Number(result?.hiddenCount) || 0 }
       }
       if (!isFavorite && operation === 'account') return await action('openAccount')
-      if (!isFavorite && operation === 'subscribe') {
-        if (typeof actions.subscribePro === 'function') {
-          const subscribed = await wait(actions.subscribePro())
-          return { subscribed: !!subscribed }
-        }
-        return await action('openAccount')
-      }
       if (!isFavorite && operation === 'clear') {
         await wait(clearClipboard())
         cache.clear()
@@ -213,29 +201,6 @@ export function createPluginCollectionServices({ projectId, permissions, isCurre
         if (typeof actions.clipboardCapture !== 'function') return { supported: false, paused: false }
         const state = await wait(actions.clipboardCapture(typeof params.paused === 'boolean' ? params.paused : undefined))
         return { supported: !!state?.supported, paused: !!state?.paused }
-      }
-      if (!isFavorite && operation === 'purchase') {
-        if (purchasing) fail('busy')
-        purchasing = true
-        try {
-          const ok = await wait(modal({ title: t('onboarding.hint.purchaseConfirmTitle'), content: t('onboarding.hint.purchaseConfirmContent'), confirmText: t('onboarding.hint.purchaseConfirmOk') }))
-          if (!ok) return { cancelled: true }
-          try { await wait(purchaseFeatureSku('feature:clipboard.unlimited')) }
-          catch (error) {
-            check()
-            if (error.reason === 'insufficient_credits') {
-              const topUp = !topUpClosed()
-              if (await wait(modal({ title: t('onboarding.hint.purchaseFailed'), content: error.message || '', showCancel: topUp, confirmText: t(topUp ? 'onboarding.hint.goRecharge' : 'workbenchOps.okKnown') })) && topUp) await action('openAccount')
-              return { purchased: false }
-            }
-            if (error.reason !== 'already_owned') throw error
-          }
-          await wait(refreshEntitlements(true))
-          uni.$emit('awd:wallet-refresh')
-          uni.$emit('awd:entitlements-changed', { skuId: 'feature:clipboard.unlimited' })
-          uni.showToast({ title: t('onboarding.hint.purchaseSuccess'), icon: 'success' })
-          return { purchased: true }
-        } finally { purchasing = false }
       }
       if (!['image', 'delete', 'copy', 'insert', 'open', 'preview'].includes(operation)) fail('unknown_method')
       const cacheKey = (isFavorite ? String(mountedProject) + ':' : '') + id(params.id)

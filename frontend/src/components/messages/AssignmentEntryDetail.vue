@@ -70,6 +70,7 @@
       </section>
       <!-- 读取提前收起，没读完（后端 stoppedReadingAtLimit + stoppedReadingReason）：花费上限、步数上限、逐份核查各说各的 -->
       <p v-if="entry.stoppedReadingAtLimit" class="aed-note aed-stopped-reading">{{ $t(stoppedReadingKey(entry)) }}</p>
+      <p v-if="entry.answeredModel" class="aed-note aed-answered-model">{{ $t('chat.answeredByModel', { name: entry.answeredModel }) }}</p>
       <p v-if="waitingFiles" class="aed-note">{{ $t('assignments.entry.waitingFiles', { count: waitingFiles }, waitingFiles) }}</p>
       <p v-if="unreadableFiles" class="aed-note">{{ $t('assignments.entry.unreadableFiles', { count: unreadableFiles }, unreadableFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>

@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Writes scan-zh.pdf and scan-en.pdf (image only, no text layer) into the current directory.
+// Copy them to backend/src/main/resources/samples/. Needs playwright-core; CHROME_PATH picks the browser.
+import { chromium } from 'playwright-core'
+const T={zh:{f:"'Songti SC',serif",t:'催款函',b:['致：样例设备有限公司','我司与贵司于 2026 年 3 月 12 日签订《设备采购合同》（编号 SL-2026-018）。我司已于 2026 年 4 月 2 日交付全部设备，贵司于当日验收合格并签字确认。','按照合同第二条，贵司应于验收合格后 30 日内支付货款人民币 268,000 元。截至本函发出之日，贵司仅支付人民币 100,000 元，尚欠人民币 168,000 元。','请贵司在收到本函后 10 日内将上述欠款支付至合同约定账户。逾期未付的，我司将依法要求贵司支付欠款及逾期付款违约金，并保留提起诉讼的权利。','特此函告。'],s:['示例科技有限公司','2026 年 6 月 8 日'],n:'（本函为虚构示例，不涉及任何真实的公司或个人）',ind:'2em'},
+en:{f:"'Times New Roman',serif",t:'Demand for Payment',b:['To: Example Equipment Ltd.','We refer to the Equipment Purchase Agreement dated March 12, 2026 (No. SL-2026-018). We delivered all of the equipment on April 2, 2026. You inspected it and signed for it on the same day.','Under Section 2 of the Agreement, USD 42,000 was due within 30 days after acceptance. As of the date of this letter you have paid USD 15,000. USD 27,000 remains unpaid.','Please pay the outstanding amount to the account named in the Agreement within 10 days after receiving this letter. If you do not, we will claim the debt together with late payment interest, and we reserve the right to bring legal proceedings.','Yours faithfully,'],s:['Sample Technology Ltd.','June 8, 2026'],n:'(This letter is invented. It involves no real company or person.)',ind:'0'}}
+const b=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--use-mock-keychain','--password-store=basic']})
+for(const [l,x] of Object.entries(T)){const p=await b.newPage({viewport:{width:794,height:1123},deviceScaleFactor:1.9})
+ await p.setContent(`<body style="margin:0;background:#f3f1ec;overflow:hidden"><svg width="0" height="0"><filter id="n"><feTurbulence baseFrequency=".8" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .3 0 0 0 0 .3 0 0 0 0 .3 0 0 0 .16 0"/></filter></svg><div style="transform:rotate(-.7deg);padding:95px 98px;font:17.5px/2 ${x.f};color:#24242a"><h1 style="text-align:center;font-size:28px;margin:0 0 34px">${x.t}</h1>${x.b.map((t,i)=>`<p style="margin:0 0 12px;text-indent:${i?x.ind:0}">${t}</p>`).join('')}<div style="text-align:right;margin-top:40px">${x.s.join('<br>')}</div><p style="margin-top:90px;font-size:14px;text-align:center">${x.n}</p></div><div style="position:absolute;inset:0;filter:url(#n)"></div></body>`)
+ const j=await p.screenshot({type:'jpeg',quality:62}); await p.close()
+ const q=await b.newPage(); await q.setContent(`<body style="margin:0"><img style="width:210mm;height:296.5mm;display:block" src="data:image/jpeg;base64,${j.toString('base64')}">`); await q.pdf({path:`scan-${l}.pdf`,format:'A4',printBackground:true}); await q.close()
+}
+await b.close()

@@ -126,3 +126,18 @@ test('executeCommand 抛错：原样回失败，不带身份', async () => {
   await vm.handleEditorCommand({ action: 'get_document_text', params: {}, requestId: 'r7', conversationId: 'c' })
   assert.deepEqual(sent, [{ requestId: 'r7', success: false, data: null, error: 'worker 崩了' }])
 })
+
+// dev-board#2839: a document that cannot keep tracked changes
+test('留不下修订：律师的答复只随真正打开的那份文件下发；拒写回执带文件 id', async () => {
+  const sent = []
+  const vm = makeVm(sent, 42, { success: false, code: 'TRACKING_UNAVAILABLE', message: '没有改动' })
+  const edit = (untrackedChoices) => vm.handleEditorCommand({ action: 'find_replace', params: { findText: 'a' }, requestId: 'r8', conversationId: 'c', untrackedChoices })
+  await edit()
+  assert.equal(sent[0].success, false)
+  assert.equal(sent[0].data.fileId, '42')
+  assert.equal('__untracked' in vm.executed[0].params, false)
+  await edit({ 42: 'direct', 7: 'stop' })
+  assert.equal(vm.executed[1].params.__untracked, 'direct')
+  await edit({ 7: 'direct' })
+  assert.equal('__untracked' in vm.executed[2].params, false, '别的文件的答复不能用在这份上')
+})

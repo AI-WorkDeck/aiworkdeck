@@ -84,6 +84,11 @@ public interface MobileBillingClient {
         }
     }
 
+    /** 官网对这个账户说的币种；没说就是 null，不像 {@link BalanceResult#currency} 那样补成人民币（dev-board#2827）。 */
+    default String currency(String accountId) {
+        return null;
+    }
+
     /**
      * 充值单。{@code present} = {@code "qrcode"}（codeUrl/qrCode 有值）、
      * {@code "redirect"}（redirectUrl 有值）、{@code "virtual"}

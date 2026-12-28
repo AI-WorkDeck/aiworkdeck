@@ -4,7 +4,7 @@ AI WorkDeck（checkba_cloud）：面向法律行业的 AI 工作台。Java Sprin
 
 ## 领域文档路由表（先读文档，再动代码）
 
-接到任务后，**不要全量扫描代码库**。先按下表判断任务落在哪个领域，读对应的 `.claude/agents/<领域>.md`——里面有该领域的关键文件地图、核心契约、已知地雷和验证命令。跨领域任务读多份。
+接到任务后，**不要全量扫描代码库**。先按下表判断任务落在哪个领域，读对应的 `.claude/agents/<领域>.md`——里面有该领域的关键文件地图、核心契约、已知地雷和验证命令。跨领域任务读多份。主文件里有参考文件索引的（`.claude/agents/ref/<领域>/`），再按索引打开与任务对应的那几份。
 
 | 任务涉及 | 领域文档 |
 |---|---|
@@ -38,6 +38,7 @@ AI WorkDeck（checkba_cloud）：面向法律行业的 AI 工作台。Java Sprin
 ## 维护规则
 
 - 合并的 PR 如果改变了某领域的文件布局、契约或新增了地雷，**同一个 PR 里顺手更新对应领域文档**，防止文档腐烂。
+- 有 `.claude/agents/ref/<领域>/` 目录的领域，主文件每次启动都会整份载入，只放每个任务都要知道的规则、契约与索引；**新功能的说明、文件地图与清单写进 `ref/<领域>/` 里对应的参考文件**，新增红线在主文件索引的那一条里点名一句。新建参考文件要在主文件索引里加一条，且不带 frontmatter。主文件大小与索引由 `node scripts/check-readme-links.mjs` 守。
 - 新增领域时在本表加一行。
 
 ## 编辑器跨格式联查（用户明确，2026-10-26）
@@ -68,7 +69,7 @@ AI WorkDeck（checkba_cloud）：面向法律行业的 AI 工作台。Java Sprin
   这三步永远自己做，不外包给弱模型：误报改坏正常代码比漏修更贵。
   并发也要压着点：2026-08-20 那轮五个 workflow 同时跑撞了服务端限流，
   约 120 个子 agent 白跑。
-- **三个 project-\* 路由同名不同物**：`pages/project-overview/project-overview` 在代码里指**工作台**（四列干活界面，刻意不改名）；产品语言里的「项目概览」现在是工作台里的一个标签（内容组件 `components/project-home/ProjectHomePane.vue`），`pages/project-home/project-home` 退成只服务直链的薄壳页；启动落点是工作台外壳（无项目态）+ 欢迎标签；`pages/project-list/project-list` 保留为直链薄壳，旧 `pane=projects` 打开欢迎页全部目录；目录入口集中在顶部切换器与欢迎页，`projects` rail 已移除（dev-board#1582）。日历是工作台标签（`tabType:'calendar'`），`pages/calendar/calendar` 是直链薄壳。写代码以路由为准，写文案以本条为准。导航总规则：凡是工作台参与的跳转一律 `reLaunch`，工作台之外的页面之间用 `navigateTo`（同级页面如设置⇄个人中心用 `redirectTo`，压栈会互相弹成死循环）。详见 `.claude/agents/sidebar-shell.md` 的术语表。
+- **三个 project-\* 路由同名不同物**：`pages/project-overview/project-overview` 在代码里指**工作台**（四列干活界面，刻意不改名）；产品语言里的「项目概览」是工作台里的两块（左栏 `components/project-home/ProjectHomePane.vue`，以及没开任何标签时中栏的 `ProjectNextPane.vue`），`pages/project-home/project-home` 是挂同样两块、只服务直链的薄壳页；启动落点是工作台外壳（无项目态）+ 欢迎标签；`pages/project-list/project-list` 保留为直链薄壳，旧 `pane=projects` 打开欢迎页全部目录；目录入口集中在顶部切换器与欢迎页，`projects` rail 已移除（dev-board#1582）。日历是工作台标签（`tabType:'calendar'`），`pages/calendar/calendar` 是直链薄壳。写代码以路由为准，写文案以本条为准。导航总规则：凡是工作台参与的跳转一律 `reLaunch`，工作台之外的页面之间用 `navigateTo`（同级页面如设置⇄个人中心用 `redirectTo`，压栈会互相弹成死循环）。详见 `.claude/agents/sidebar-shell.md` 的术语表。
 - **溯源与许可声明（dev-board#505，规范见 `docs/superpowers/specs/2026-09-09-provenance-license-compliance-design.md`）**：
   新建的一方源文件一律带 SPDX 双行头（`SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors` + `SPDX-License-Identifier: AGPL-3.0-or-later`），CI 的 `scripts/check-spdx.mjs` 只查新增文件。
   引入第三方代码同一个 PR 里补 `UPSTREAM.md`，上游许可头一字不改。

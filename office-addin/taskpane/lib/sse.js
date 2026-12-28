@@ -560,7 +560,8 @@ export function createTagStreamParser({ onMainText, onThinkingText, onQuestion, 
               id: attrs.id || '',
               header: attrs.header || '',
               multiSelect: attrs.multi === 'true',
-              allowOther: attrs.other !== 'false'
+              allowOther: attrs.other !== 'false',
+              confirmKind: attrs.confirm || ''
             })
           }
         } else if (name === 'option') {

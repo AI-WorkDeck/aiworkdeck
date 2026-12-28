@@ -61,9 +61,6 @@ export default {
   // stagingArea.js
   loadStagingFailed: 'Failed to load staging area files',
   addedToStaging: 'Added to staging area',
-  stagingFullTitle: 'Staging Area Full',
-  learnMore: 'Learn More',
-  okKnown: 'Got It',
   addToStagingFailed: 'Failed to add to staging area',
   movedToRootFallback: 'Original folder no longer exists; moved to the root directory',
   removeFromStagingFailed: 'Failed to remove from staging area',

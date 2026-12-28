@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "Dùng thử",
   "skinSectionTitle": "Giao diện chủ đề",
   "skinDefaultName": "Oriental Serenity (Mặc định)",
-  "walletChipTitle": "Số dư tín dụng và cấp thành viên; nhấp để mở cài đặt tài khoản",
+  "walletChipTitle": "Số dư tài khoản và cấp thành viên; nhấp để mở cài đặt tài khoản",
   "walletMenuLabel": "Tài khoản và số dư",
   "trialInfo": "Giới thiệu về bản dùng thử",
   "trialCountdown": "Dùng thử — còn {n} ngày",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "Không tìm thấy tệp",
   "fileNotOnDisk": "Tệp này không có trên đĩa",
   "revealFailed": "Không thể hiển thị trong Finder",
+  "revealFailedExplorer": "Không thể hiển thị trong Explorer",
+  "revealFailedFileManager": "Không thể hiển thị trong trình quản lý tệp",
   "shareFailed": "Không thể gửi tệp này",
   "shareUnsupported": "Hệ thống này không hỗ trợ gửi",
   "shareClipboardHint": "Đã sao chép tệp. Chuyển sang WeChat, chọn cuộc trò chuyện và nhấn Ctrl+V để gửi",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Mẫu",
+    sampleNotice: "Các đề xuất sửa đổi, liên kết căn cứ và bản thảo nhánh trong dự án minh họa này là dữ liệu mẫu dựng sẵn, không phải do AI tạo trực tiếp.",
+    editorDegradedTitle: "Không cài được trình soạn thảo. Hiện chỉ có thể xem trước.",
+    editorDegradedBody: "Bản minh họa vẫn khởi chạy ở chế độ xem trước chỉ đọc; tệp trình soạn thảo chưa qua xác minh sẽ không bao giờ được tải.",
+  },
 }

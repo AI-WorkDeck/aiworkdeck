@@ -65,11 +65,13 @@ class AgentOrchestratorDateFactsTest {
     private List<String> sseData;
     private AgentOrchestrator orchestrator;
     private ProjectFileService projectFiles;
+    private EditorBridgeService editor;
     private ProjectAiMessageService messageService;
     private ClientCapabilityService capabilities;
     private String clientCapability;
     /** 1 = 对话的第一句；大于 1 = 应用启动前就有的对话。 */
     private int messagesSoFar = 1;
+    private String systemText = "system", userText = "这周有哪些日期";
     /** 组装上下文时对附件账本说的话。 */
     private java.util.function.Consumer<ContextTurnSink> assembling = sink -> {};
 
@@ -126,6 +128,9 @@ class AgentOrchestratorDateFactsTest {
             return sent.get(sent.size() - 1);
         }
 
+        /** 一次流出几个字。 */
+        int chunk = Integer.MAX_VALUE;
+
         ScriptModel(List<AiMessage> script) {
             this.script = script;
         }
@@ -134,7 +139,9 @@ class AgentOrchestratorDateFactsTest {
         public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
             sent.add(new ArrayList<>(messages));
             AiMessage msg = script.get(Math.min(calls.getAndIncrement(), script.size() - 1));
-            if (msg.text() != null && !msg.text().isEmpty()) handler.onNext(msg.text());
+            for (int i = 0; msg.text() != null && i < msg.text().length(); i += Math.min(chunk, msg.text().length() - i)) {
+                handler.onNext(msg.text().substring(i, i + Math.min(chunk, msg.text().length() - i)));
+            }
             handler.onComplete(Response.from(msg));
         }
 
@@ -167,7 +174,7 @@ class AgentOrchestratorDateFactsTest {
         ContextAssemblerService assembler = mock(ContextAssemblerService.class);
         when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(inv -> {
             assembling.accept(inv.getArgument(11));
-            return new ArrayList<ChatMessage>(List.of(SystemMessage.from("system"), UserMessage.from("这周有哪些日期")));
+            return new ArrayList<ChatMessage>(List.of(SystemMessage.from(systemText), UserMessage.from(userText)));
         });
 
         toolRegistry = mock(ToolRegistry.class);
@@ -188,14 +195,13 @@ class AgentOrchestratorDateFactsTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                projectFiles = mock(ProjectFileService.class), mock(EditorBridgeService.class),
+                projectFiles = mock(ProjectFileService.class), editor = mock(EditorBridgeService.class),
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class), runState,
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
         orchestrator.userClock = new com.checkba.service.UserClock(false, "cn",
                 java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T01:00:00Z"), java.time.ZoneOffset.UTC));
@@ -210,8 +216,11 @@ class AgentOrchestratorDateFactsTest {
         }
     }
 
+    private int chunk = Integer.MAX_VALUE;
+
     private ScriptModel run(String conversationId, String message, AiMessage... script) {
         ScriptModel model = new ScriptModel(List.of(script));
+        model.chunk = chunk;
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
         request.setProjectId(1L);
@@ -280,6 +289,58 @@ class AgentOrchestratorDateFactsTest {
             assertFalse(sent.contains("系统按日历算出") || sent.contains("没有读到或没有读全"), conversation + sent);
         }
         FileReadLedger.forget("assign-run-facts");
+    }
+
+    @Test
+    @DisplayName("交办运行与普通对话：给过模型的材料里的数记进账本；读的是助理自己的草稿就不记（dev-board#2810）")
+    void numbersInWhatTheModelWasGivenAreKept() {
+        when(toolRegistry.isReadOnlyTool(any())).thenReturn(true);
+        var matter = org.mockito.Mockito.mock(com.checkba.service.assignment.MatterAmounts.class);
+        orchestrator.matterAmounts = matter;
+        systemText = "你记住的事：对方已付违约金 5,432 元\n<active_document id=\"2\" name=\"合同.docx\"><![CDATA[另付违约金 6,789 元]]></active_document>";
+        userText = "律师说违约金 4,321 元";
+        for (String conversation : List.of("assign-run-given", "conv-given", "conv-given-draft")) {
+            when(matter.draft(any())).thenReturn(conversation.endsWith("draft"));
+            run(conversation, userText, call("extract_file_text", "{\"fileId\":2}"), AiMessage.from("好"));
+            var given = FileReadLedger.given(conversation);
+            assertTrue(given.contains(new java.math.BigDecimal("4321")), conversation);
+            assertFalse(given.contains(new java.math.BigDecimal("5432")), "what the assistant remembers is never a source: " + conversation);
+            assertEquals(!conversation.endsWith("draft"), given.contains(new java.math.BigDecimal("6789")), "the open document counts, unless it is the assistant's own draft: " + conversation);
+            assertEquals(!conversation.endsWith("draft"), given.contains(new java.math.BigDecimal("30")), conversation + given);
+        }
+        FileReadLedger.forget("assign-run-given");
+        org.junit.jupiter.api.Assertions.assertNull(FileReadLedger.given("assign-run-given"), "gone after a restart");
+    }
+
+    @Test
+    @DisplayName("到点运行：「你记住的事」里的金额不算出处（dev-board#2810）")
+    void whatARunRemembersIsNotASource() {
+        assertEquals(List.of(), givenToARun("# 你记住的事\n- 对方认可违约金 5,432 元", "核对欠租", AiMessage.from("好"), "5432"));
+    }
+
+    @Test
+    @DisplayName("到点运行：律师写在交办里的金额算出处（dev-board#2810）")
+    void whatTheLawyerWroteInTheTaskIsASource() {
+        assertEquals(List.of("4321"), givenToARun("# 你记住的事\n- 对方认可违约金 5,432 元", "律师的交办：违约金 4,321 元，按此催告", AiMessage.from("好"), "4321", "5432"));
+    }
+
+    @Test
+    @DisplayName("到点运行：新到的文件里的金额算出处，内联给的、用工具读回来的都算（dev-board#2810）")
+    void newFilesHandedToARunAreASource() {
+        assertEquals(List.of("6789"), givenToARun("<file id=\"2\" name=\"来函.docx\"><![CDATA[违约金 6,789 元]]></file>", "看新文件", AiMessage.from("好"), "6789"));
+        assertEquals(List.of("30"), givenToARun("规则", "看新文件", call("extract_file_text", "{\"fileId\":2}"), "30"));
+    }
+
+    /** 一次到点运行里，wanted 中有哪些数记进了账本。 */
+    private List<String> givenToARun(String system, String task, AiMessage first, String... wanted) {
+        when(toolRegistry.isReadOnlyTool(any())).thenReturn(true);
+        orchestrator.matterAmounts = org.mockito.Mockito.mock(com.checkba.service.assignment.MatterAmounts.class);
+        systemText = system;
+        userText = task;
+        run("assign-run-source", task, first, AiMessage.from("好"));
+        var given = FileReadLedger.given("assign-run-source");
+        FileReadLedger.forget("assign-run-source");
+        return java.util.Arrays.stream(wanted).filter(n -> given.contains(new java.math.BigDecimal(n))).toList();
     }
 
     private static void attach(ContextTurnSink sink, int id) {
@@ -388,5 +449,103 @@ class AgentOrchestratorDateFactsTest {
         String result = text(model.sent.get(1).stream().filter(ToolExecutionResultMessage.class::isInstance).findFirst().orElseThrow());
         assertTrue(result.contains("字符。]\n7月16日（星期三）召开"), result);
         assertTrue(result.contains("- 2026-12-30 星期三") && !result.contains("- 7月16日") && !result.contains("没写年份"), result);
+    }
+
+    /** 屏幕上看到的：全部 text_delta 接起来。 */
+    private String shown() {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < sseEvents.size(); i++) {
+            if (sseEvents.get(i).equals("text_delta")) out.append(cn.hutool.json.JSONUtil.parseObj(sseData.get(i)).getStr("content"));
+        }
+        return out.toString();
+    }
+
+    /** 每一次落库的正文，最后一条是最终的。 */
+    private List<String> saved() {
+        ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
+        verify(messageService, org.mockito.Mockito.atLeastOnce()).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        return saved.getAllValues();
+    }
+
+    private static final String WRONG = "回复来函：12月30日（本周二）前。\n\n下次付租 2027年1月5日（下周一）。\n\n另一项 1月8日（周一）。";
+    private static final String FIXED = "回复来函：12月30日（本周二）前。\n\n下次付租 2027年1月5日（周二）。\n\n另一项 1月8日（周一）。";
+
+    @Test
+    @DisplayName("日期旁边的星期（dev-board#2662）：桌面对话与助理对话，屏幕上、落库的、手机读到的、下一次请求给模型的都是改过的同一份")
+    void theWeekdayNextToADateIsTheSameEverywhere() {
+        com.checkba.service.assistant.AssistantChatPolicy policy = mock(com.checkba.service.assistant.AssistantChatPolicy.class);
+        for (String conversation : List.of("conv-weekday", "conv-weekday-assistant")) {
+            boolean assistant = conversation.endsWith("assistant");
+            if (assistant) {
+                when(policy.isAssistantWorkspace(any())).thenReturn(true);
+                org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "assistantChatPolicy", policy);
+            }
+            sseEvents.clear();
+            sseData.clear();
+            org.mockito.Mockito.clearInvocations(messageService);
+            chunk = assistant ? 1 : 7;
+            AiMessage withCall = AiMessage.from("先看来函，2027年1月5日（周一）那笔也看", List.of(ToolExecutionRequest.builder().id("w1").name("read_matter_file").arguments("{\"matterId\":1,\"fileId\":2}").build()));
+            ScriptModel model = run(conversation, "这周有哪些日期？", withCall, AiMessage.from("<final>" + WRONG + "</final>"));
+            assertTrue(shown().contains("<final>" + FIXED + "</final>") && shown().contains("2027年1月5日（周二）那笔"), shown());
+            List<String> saved = saved();
+            String last = saved.get(saved.size() - 1);
+            assertTrue(last.contains("<final>" + FIXED + "</final>"), last);
+            // 调工具之前说的那句只在中途那次落库里（最终那次一直只存过程卡与最后的回答）
+            assertTrue(saved.stream().anyMatch(text -> text.contains("2027年1月5日（周二）那笔")), saved.toString());
+            assertTrue(saved.stream().noneMatch(text -> text.contains("2027年1月5日（周一）")), saved.toString());
+            assertTrue(MobileChatText.assistant(last, null, false).contains(FIXED), "the phone reads the saved text");
+            AiMessage earlier = (AiMessage) model.sent.get(1).stream().filter(AiMessage.class::isInstance).findFirst().orElseThrow();
+            assertEquals("先看来函，2027年1月5日（周二）那笔也看", earlier.text());
+            assertEquals(withCall.toolExecutionRequests(), earlier.toolExecutionRequests(), "the call itself is untouched");
+        }
+    }
+
+    @Test
+    @DisplayName("到点运行：草稿正文、做了什么、需要你决定什么、助理说明都出自改过的那一份；待审修订块原样")
+    void aScheduledRunSavesTheCorrectedText() {
+        String tag = "entry-0123abcd-0123456789ab", revisions = "<revisions-0123abcd-0123456789ab>{\"old\":\"2027年1月5日（周一）\"}</revisions-0123abcd-0123456789ab>";
+        String entry = "<" + tag + ">\n<title>清单</title>\n<did>列了 2027年1月5日（周一）</did>\n<needs>请定 2026年12月30日（周二）</needs>\n</" + tag + ">";
+        run("assign-run-weekday", "这周有哪些日期？", call("extract_file_text", "{\"fileId\":2}"), AiMessage.from(revisions + "\n# 清单\n" + WRONG + "\n" + entry));
+        String answer = orchestrator.takeAssignmentFinalAnswer("assign-run-weekday");
+        assertTrue(answer.contains(revisions), answer);
+        assertTrue(answer.contains(FIXED), answer);
+        assertTrue(answer.contains("<did>列了 2027年1月5日（周二）</did>") && answer.contains("<needs>请定 2026年12月30日（周三）</needs>"), answer);
+        FileReadLedger.forget("assign-run-weekday");
+    }
+
+    @Test
+    @DisplayName("往文档里写正文的那一轮（流式写入）：发给编辑器的、屏幕上的、之后给模型看的正文都是原文，星期一个字不动")
+    void theDocumentBodyIsNeverCorrected() {
+        java.util.concurrent.atomic.AtomicBoolean streaming = new java.util.concurrent.atomic.AtomicBoolean();
+        when(editor.isStreamingMode(any())).thenAnswer(inv -> streaming.get());
+        when(editor.hasStreamedContent(any())).thenReturn(true);
+        doAnswer(inv -> { streaming.set(inv.getArgument(1)); return null; }).when(editor).setStreamingMode(any(), org.mockito.ArgumentMatchers.anyBoolean());
+        doAnswer(inv -> {
+            streaming.set(true);
+            return new ToolRegistry.ToolResult("stream started", null, true);
+        }).when(toolRegistry).execute(eq("doc_start_stream"), any(), any());
+        String body = "付租日为 2027年1月5日（下周一）。";
+        ScriptModel model = run("conv-weekday-doc", "写一份付租通知", call("doc_start_stream", "{}"), AiMessage.from(body), AiMessage.from("<final>已写好，付租日 2027年1月5日（下周一）。</final>"));
+        assertTrue(eventText("doc_stream_data").contains(body), sseEvents.toString());
+        assertTrue(model.lastSent().stream().anyMatch(m -> m instanceof AiMessage a && body.equals(a.text())), all(model.lastSent()));
+        assertTrue(shown().contains("付租日 2027年1月5日（周二）"), "the reply after the document round is an ordinary one: " + shown());
+        assertTrue(saved().stream().noneMatch(text -> text.contains("付租日为 2027年1月5日（周二）")), saved().toString());
+    }
+
+    private String eventText(String event) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < sseEvents.size(); i++) {
+            if (sseEvents.get(i).equals(event)) out.append(cn.hutool.json.JSONUtil.parseObj(sseData.get(i)).getStr("content"));
+        }
+        return out.toString();
+    }
+
+    @Test
+    @DisplayName("模型把整段答复放进 final({answer}) 的参数、正文为空：发出去的与落库的也核对过星期")
+    void anAnswerInsideTheFinalCallIsCorrectedToo() {
+        run("conv-weekday-final", "下次付租是哪天？", call("final", "{\"answer\":\"下次付租 2027年1月5日（下周一）。\"}"));
+        assertEquals("下次付租 2027年1月5日（周二）。", shown());
+        List<String> saved = saved();
+        assertTrue(saved.get(saved.size() - 1).contains("下次付租 2027年1月5日（周二）。"), saved.toString());
     }
 }

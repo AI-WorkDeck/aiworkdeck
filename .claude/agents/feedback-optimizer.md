@@ -46,7 +46,7 @@ description: 用户反馈闭环领域。任务涉及右下角反馈浮窗、反�
   回执/附件/控制台链接回到各自收件箱。两边 id 各自从 1 开始，非主收件箱的反馈带内存字段 `UserFeedback.inbox`，
   编号与分支一律走 `FeedbackRef`：`#12` / `intl#12`，`feedback-12` / `feedback-intl-12`；**别再直接拿 `fb.getId()` 拼分支名、
   通知标题或去重键**。回归 `CompositeFeedbackSourceTest`、`OptimizerCodeFixRunnerTest.feedbackFromTheIntlInboxGetsItsOwnBranchAndTitle`。
-- `FeedbackTriageService` — 分诊；`OptimizerCodeFixRunner` — worktree + 编码 Agent + PR；
+- `FeedbackTriageService` — 分诊（模型取自 `ChatModelFactory.getFeedbackTriageModel`：国际站平台通道上模型没有 `platform.intl.only-providers` 名单就不发、按分诊失败处理；自备 Key 总带 `data_collection:deny`，有零留存主机的模型加 `zdr`，地址或 key 不是 OpenRouter 就不发，dev-board#2820。**desktop profile（`deploy/optimizer/` 就是）下 `resolveProvider` 恒为平台通道，`OPENROUTER_API_KEY` 不生效**，没连账户时分诊报「请登录后使用云端 AI」）；`OptimizerCodeFixRunner` — worktree + 编码 Agent + PR；
   `OptimizerMailer` — 只发不收；`OptimizerAgentService` — 调度与分流；`ProcessRunner` — 子进程出口
 - **邮件出口走 `service/mail/MailRouter`（`mail.domestic.*` / `mail.global.*`），不是 `spring.mail.*`**
   （2026-08-08 PR#320 改）。多收件人**逐个分别发**：他们可能分属不同通道（维护者的 Gmail 与同事的

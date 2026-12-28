@@ -31,7 +31,7 @@ export default {
   reconnecting: "Menyambung semula…",
   reconnectedReady: "Disambung semula. Pembantu AI kini menjawab soalan klien terlebih dahulu",
   reconnectedNotReady: "Disambung semula, tetapi pustaka kes masih tiada akses AI. Cuba lagi nanti atau hubungi kami",
-  billingNote: "Kos AI bagi soalan klien ditolak daripada kredit akaun penerbit.",
+  billingNote: "Kos AI bagi soalan klien ditolak daripada baki akaun penerbit.",
   steps: {
     identity: "Nama dan ucapan",
     knowledge: "Pengetahuan",

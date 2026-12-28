@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "사용해 보기",
   "skinSectionTitle": "테마 스킨",
   "skinDefaultName": "Oriental Serenity(기본값)",
-  "walletChipTitle": "크레딧 잔액 및 멤버십 등급; 클릭하여 계정 설정 열기",
+  "walletChipTitle": "계정 잔액 및 멤버십 등급; 클릭하여 계정 설정 열기",
   "walletMenuLabel": "계정 및 잔액",
   "trialInfo": "체험판 정보",
   "trialCountdown": "체험판 — {n}일 남음",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "파일을 찾을 수 없습니다",
   "fileNotOnDisk": "이 파일은 디스크에 없습니다",
   "revealFailed": "Finder에서 표시할 수 없습니다",
+  "revealFailedExplorer": "탐색기에서 표시할 수 없습니다",
+  "revealFailedFileManager": "파일 관리자에서 표시할 수 없습니다",
   "shareFailed": "이 파일을 보낼 수 없습니다",
   "shareUnsupported": "이 시스템에서는 전송이 지원되지 않습니다",
   "shareClipboardHint": "파일이 복사되었습니다. WeChat으로 전환하여 채팅을 선택하고 Ctrl+V를 눌러 보내세요",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "샘플",
+    sampleNotice: "이 데모 프로젝트의 변경 내용 제안, 근거 링크 및 분기 초안은 미리 준비된 샘플이며 AI가 실시간으로 생성한 것이 아닙니다.",
+    editorDegradedTitle: "편집기를 설치하지 못해 지금은 미리 보기만 가능합니다.",
+    editorDegradedBody: "데모가 읽기 전용 미리 보기 모드로 시작되었습니다. 검증되지 않은 편집기 파일은 불러오지 않습니다.",
+  },
 }

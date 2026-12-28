@@ -134,30 +134,38 @@ async function buildCdsForPackage(context, resourcesDir, build = require('./back
 }
 
 /**
- * The plugins this edition leaves out are removed from the bundled official-plugins before signing: the brand's
- * features.excludePlugins, and for the clean profile (dev-board#1941) legal/licence-policy.json
- * profiles.clean.excludePlugins. Both are read from the packaged brand.json, the file the app itself reads.
+ * The plugins this edition leaves out are removed before signing, both the bundled plugin (official-plugins/<id>)
+ * and the skill of the same id (skills/<id>): the brand's features.excludePlugins, and for the clean profile
+ * (dev-board#1941) legal/licence-policy.json profiles.clean.excludePlugins. Both are read from the packaged
+ * brand.json, the file the app itself reads.
  */
 function pruneExcludedPlugins(resourcesDir, cleanPlugins = require('../../legal/licence-policy.json').profiles.clean.excludePlugins) {
     const { features } = JSON.parse(fs.readFileSync(path.join(resourcesDir, 'brand.json'), 'utf8'));
     const excluded = [...new Set([...(features.buildProfile === 'clean' ? cleanPlugins : []), ...(features.excludePlugins || [])])];
     if (!excluded.length) return [];
-    const root = path.join(resourcesDir, 'official-plugins');
-    if (!fs.existsSync(root)) throw new Error(`bundled official-plugins not found: ${root}`);
     const removed = [];
-    for (const id of excluded) {
-        const dir = path.join(root, id);
-        if (!fs.existsSync(dir)) continue;
-        fs.rmSync(dir, { recursive: true, force: true });
-        removed.push(id);
+    for (const folder of ['official-plugins', 'skills']) {
+        const root = path.join(resourcesDir, folder);
+        if (!fs.existsSync(root)) throw new Error(`bundled ${folder} not found: ${root}`);
+        for (const id of excluded) {
+            const dir = path.join(root, id);
+            if (!fs.existsSync(dir)) continue;
+            fs.rmSync(dir, { recursive: true, force: true });
+            removed.push(`${folder}/${id}`);
+            if (fs.existsSync(dir)) throw new Error(`build still bundles ${folder}/${id}`);
+        }
     }
-    for (const id of excluded) if (fs.existsSync(path.join(root, id))) throw new Error(`build still bundles ${id}`);
-    console.log(`  • removed bundled plugins  ${removed.join(', ') || '(none present)'}`);
+    console.log(`  • removed ${removed.join(', ') || '(nothing present)'}`);
     return removed;
 }
 
 /** electron-builder afterPack 钩子。 */
 module.exports = async (context) => {
+    const frontendResources = context.electronPlatformName === 'darwin'
+        ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
+        : path.join(context.appOutDir, 'resources');
+    require('../../frontend/scripts/check-vue-shared.cjs').checkVueSharedDist(
+        path.join(frontendResources, 'frontend', 'dist', 'build', 'h5'));
     if (context.electronPlatformName !== 'darwin') {
         pruneExcludedPlugins(path.join(context.appOutDir, 'resources'));
         await buildCdsForPackage(context, path.join(context.appOutDir, 'resources'));

@@ -46,3 +46,15 @@ test('低额度阈值按本币口径：美元 $1，人民币 ¥7；用折算后�
   assert.equal(isQuotaLow({ hasKey: true, remainingUsd: 0.5 }), true)
   assert.equal(isQuotaLow({ hasKey: true, remainingUsd: null }), false)
 })
+
+// dev-board#2827：传输报价写本站货币，不写 Credits。
+test('20 种语言的传输报价都用 {amount}，不出现 Credits', async () => {
+  const { readdirSync } = await import('node:fs')
+  const files = readdirSync(new URL('../locales/', import.meta.url)).filter((f) => /^[a-z]{2}-[A-Z]{2}\.js$/.test(f))
+  assert.equal(files.length, 20)
+  for (const f of files) {
+    const line = (await import(`../locales/${f}`)).default.transferQuoteLine
+    assert.match(line, /\{amount\}/, f)
+    assert.doesNotMatch(line, /credits/i, f)
+  }
+})

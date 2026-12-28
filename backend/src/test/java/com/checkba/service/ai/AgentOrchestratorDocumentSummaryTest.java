@@ -161,7 +161,6 @@ class AgentOrchestratorDocumentSummaryTest {
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
     }
 
@@ -341,6 +340,31 @@ class AgentOrchestratorDocumentSummaryTest {
         assertTrue(persisted().contains(ReplyLanguageCheckTest.NOTE_ZH_REPLAY) && persisted().contains("PRC Civil Code"),
                 "both notes stay in the history: " + persisted());
         assertFalse(persisted().contains("未能生成") || persisted().contains("did not produce a summary"), "no fallback text");
+    }
+
+    @Test
+    void aChineseNoteForAnEnglishRequestIsRewrittenInEnglishInAChineseInterface() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "zh-CN";
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(2, model.calls.get(), "one extra request in a zh-CN interface");
+        assertTrue(model.seenTools.get(1).isEmpty(), "the rewrite round offers no tools");
+        List<ChatMessage> rewrite = model.seenMessages.get(1);
+        String reminder = ((dev.langchain4j.data.message.UserMessage) rewrite.get(rewrite.size() - 1)).singleText();
+        assertTrue(reminder.contains("in English, the language of the user's request"), reminder);
+        assertTrue(reminder.contains("not the app language"), reminder);
+        assertTrue(eventText("text_delta").contains("drafted into the blank document"), eventText("text_delta"));
+    }
+
+    @Test
+    void theRewriteIsTheOnlyExtraRequestEvenWhenItAnswersWithATool() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "zh-CN";
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                startStream(), AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(2, model.calls.get());
+        assertTrue(persisted().contains(ReplyLanguageCheckTest.NOTE_ZH_REPLAY), "the first answer stays: " + persisted());
     }
 
     @Test

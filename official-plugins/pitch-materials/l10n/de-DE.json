@@ -102,7 +102,7 @@
   "panel.tender.extract": "Anforderungen extrahieren",
   "panel.tender.match": "Mit Bibliothek abgleichen",
   "panel.tender.export": "Nach Excel exportieren",
-  "panel.tender.hint": "Schritt 1: Die KI liest die Ausschreibung abschnittsweise und listet Eignungsanforderungen und Zuschlagskriterien mit jeweiliger Fundstelle im Originaltext auf. Schritt 2: Jeder Punkt wird mit der Referenz- und Teambibliothek abgeglichen. Sie können jedes Ergebnis ändern; bearbeitete Punkte werden durch einen neuen Abgleich nie überschrieben. Wird Ihren Credits belastet.",
+  "panel.tender.hint": "Schritt 1: Die KI liest die Ausschreibung abschnittsweise und listet Eignungsanforderungen und Zuschlagskriterien mit jeweiliger Fundstelle im Originaltext auf. Schritt 2: Jeder Punkt wird mit der Referenz- und Teambibliothek abgeglichen. Sie können jedes Ergebnis ändern; bearbeitete Punkte werden durch einen neuen Abgleich nie überschrieben. Wird von Ihrem Kontoguthaben abgebucht.",
   "panel.tender.extracted": "{n} Anforderungen extrahiert. Prüfen Sie diese und klicken Sie dann auf „Mit Bibliothek abgleichen“.",
   "panel.tender.truncated": "Die Ausschreibung ist lang; nur der erste Teil wurde gelesen. Ergänzen Sie die übrigen Anforderungen manuell.",
   "panel.tender.confirmReplace": "Eine erneute Extraktion ersetzt die aktuelle Matrix einschließlich Ihrer bearbeiteten Ergebnisse. Fortfahren?",

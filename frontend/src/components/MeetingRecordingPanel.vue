@@ -955,7 +955,7 @@ export default {
       if (!(await this.ensureAsrNotice())) return
       // 平台档还没登录账户：先就地登录（登录后置，dev-board#1046），再走扣费确认
       if (!(await this.ensurePlatformAccount())) return
-      // 平台档一提交就预扣 Credits：每次都先确认（dev-board#968）
+      // 平台档一提交就预扣余额：每次都先确认（dev-board#968）
       if (!(await confirmPaidTranscription({ durationMs: m.durationMs, projectId: this.projectId }))) return
       try {
         await transcribeMeetingRecording(m.id)

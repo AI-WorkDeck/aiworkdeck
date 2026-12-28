@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "ट्रायल शुरू नहीं हुआ · {days} दिन / {calls} AI टर्न",
-  "trialActive": "ट्रायल · {days} दिन शेष · {calls} AI टर्न शेष",
-  "trialExhaustedCalls": "ट्रायल AI टर्न समाप्त हो गए",
-  "trialExpiredDays": "ट्रायल समाप्त",
-  "trialStale": "(ऑफ़लाइन, बैलेंस सिंक होना बाकी)",
-  "trialTerms": "समझौते के अधीन",
   "standardUserRole": "स्टैंडर्ड यूज़र",
   "backToProjectList": "प्रोजेक्ट्स पर वापस जाएँ",
   "confirmBtn": "पुष्टि करें",
@@ -281,7 +275,7 @@ export default {
   "registerSuccessToast": "सफलतापूर्वक पंजीकृत हुआ",
   "registerFailedToast": "पंजीकरण विफल रहा",
   "newOrOpenProjectTitle": "प्रोजेक्ट बनाएं या खोलें",
-  "newProjectSubtitle": "प्रोजेक्ट बस आपके कंप्यूटर पर एक फ़ोल्डर है: फ़ाइलें अपने स्थान पर रहती हैं और हमेशा Finder में दिखाई देती हैं।",
+  "newProjectSubtitle": "प्रोजेक्ट बस आपके कंप्यूटर पर एक फ़ोल्डर है: फ़ाइलें अपने स्थान पर रहती हैं और आप उन्हें वहाँ हमेशा देख सकते हैं।",
   "openFolderTitle": "फ़ोल्डर खोलें…",
   "openFolderDesc": "अपने कंप्यूटर पर मौजूद किसी फ़ोल्डर को प्रोजेक्ट के रूप में खोलें — उसकी फ़ाइलें स्वतः फ़ाइल ट्री में जुड़ जाती हैं",
   "createFolderTitle": "नया प्रोजेक्ट फ़ोल्डर…",
@@ -330,7 +324,6 @@ export default {
     "notSignedIn": "साइन इन नहीं किया गया",
     "pasteKeyAdvanced": "उन्नत: खाता कुंजी पेस्ट करें",
     "pasteKeyCollapse": "छिपाएँ",
-    "pasteKeyConsentRequired": "कनेक्ट करने से पहले ऊपर दोनों अनुबंधों को सत्यापित करें",
     "mobileSyncTitle": "मोबाइल सिंक",
     "mobileSyncDesc": "मोबाइल ऐप में ली गई तस्वीरें और रिकॉर्डिंग इस कंप्यूटर पर संबंधित प्रोजेक्ट में जाती हैं।",
     "mobileSyncNeedsLogin": "साइन इन नहीं: मोबाइल सिंक बंद है। उसी [[brand]] खाते से साइन इन करते ही यह चालू हो जाता है।",

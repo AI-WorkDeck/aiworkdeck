@@ -616,7 +616,7 @@ export default {
   remoteAheadPlusMaterials: '；另有客户材料 {count} 份',
   submitGuidePullMaterials: '取回客户交来的 {count} 份材料',
   localOnlyNoticeTitle: '这些文件留在了本机',
-  localOnlyNoticeBody: '已交稿。{files} 超出了免费共享额度，只在你这台电脑上，同事会看到占位。开启文件云端备份后再交稿即可共享。',
+  localOnlyNoticeBody: '已交稿。{files} 超出了免费共享上限，只在你这台电脑上，同事会看到占位。开启文件云端备份后再交稿即可共享。',
   localOnlyNoticeMore: '等 {count} 份',
   localOnlyNoticeAction: '开启文件云端备份',
   localOnlyNoticeOk: '知道了',

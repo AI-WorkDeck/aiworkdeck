@@ -47,7 +47,7 @@ test('问题 14：切换器下拉底部有「关闭项目」，执行 file.close
   const all = menu.indexOf('switcher-all')
   const close = menu.indexOf('switcher-close')
   assert.ok(all > 0 && close > all, '「关闭项目」应在「全部项目…」之后、下拉最底部')
-  assert.match(menu, /<view v-if="hasNamedProject" class="switcher-item switcher-close" @tap="closeProjectFromSwitcher">/)
+  assert.match(menu, /<view v-if="hasNamedProject" class="switcher-item switcher-close" role="button" tabindex="0" @tap="closeProjectFromSwitcher">/)
   const body = methodBody(page, 'async closeProjectFromSwitcher()')
   assert.match(body, /this\.projectSwitcherOpen = false/)
   assert.match(body, /this\.runWelcomeCommand\('file\.closeProject'\)/, '先落盘再走菜单同一条命令')

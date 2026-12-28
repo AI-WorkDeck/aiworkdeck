@@ -1,6 +1,6 @@
 {
-  "part tools-lowa.en.md" : "45e345424be3ddc920c31470184312c94a05f3f1976870ff32c06e803e2db733",
-  "part tools-lowa.md" : "ecb0b9dacd409c91748d1551245e90bd63a6b2bb5e0592c8ee997b383f5c7e9e",
+  "part tools-lowa.en.md" : "8ceb2ceff5bac77e314facb658e54080d86bffd48aea63210149018dbc086e2f",
+  "part tools-lowa.md" : "1800ab4755b8cf23baebd05851c2a0d2ac98d2c9513b3a19518ab929f08e728e",
   "part tools-none.en.md" : "3220252f2e322e9aa5583911aef780920871698b2f080bf0594456fc74bae694",
   "part tools-none.md" : "1e4cb76e4944b784afc7703463ba04987cc537f55fbeb2e9cf3aa83ed9d62c45",
   "part tools-office-excel.en.md" : "cdeb4e7be6f811e1d65f29b2953ed0df3b3f8d88fd444ac012aebc6ae0c4f08d",
@@ -25,13 +25,13 @@
   "skill litigation-visual" : "f7e6ba6fa9d68750796532aaf71b14a08c327275bd76960bed95894ff3449ca1",
   "skill meeting-recorder" : "d2ad77b62d0cf595fbb284adfcc49047ecc4ca1426804dc9d74e0b8a085089c1",
   "skill plugin-dev" : "904054fdf0c9368d15f149d4e7ec4dd59dd20724bbe24cecad47f84c6322b72a",
-  "skill presentation-design" : "5508f501ed622bcc4d1986fcbc0a97ded65c26642d91fcb328be0aca0c602e9e",
+  "skill presentation-design" : "c1d6718eb8c8b00c389efb01f53c807a75ec1f2cef683f58112e21d452c5f76c",
   "skill shareholder-meeting-verification" : "6dbb91a6c230208593be29e907df545dc08525d4fc93343c799a0c3e86be7926",
   "skill tencent-meeting" : "f76439030c332d387b5261d90d635bee1ddc72adb65ef6388cec395f624a6955",
   "skill text-to-speech" : "6c6be41b2617889f50532578e426eb73e69f5cfa56be327f51e38a3271819f08",
   "system prompt en" : "f393dc128f2fc75f104ad5148a74d390ce4160af85ae50e70b2a04ae5d6cfa1e",
   "system prompt zh" : "cc7141aa6d8f99e155ca50b035b59fb756257b89248b81c9c2baeed495a9be72",
-  "tools DocumentEditTools" : "18034435b9efefcc4de6f794d5b38397a9aa7dd23fd5350cf7f90a944b517920",
+  "tools DocumentEditTools" : "c761a7acf91437dbe7a55921964c318ff52722725cbc8b162c3ea36f22c5e323",
   "tools PdfTools" : "c8a819d3f2d13e4c4c1fa65458344be55ca4fdf27b6c68208db356a61e8e25fd",
   "tools ReferenceTools" : "f936aebd3d8c771fbba4d60305bac99322a5ca11018d69f64b5155abacece5fa"
 }

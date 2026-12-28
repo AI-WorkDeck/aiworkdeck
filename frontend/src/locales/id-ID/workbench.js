@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "Coba",
   "skinSectionTitle": "Tema Tampilan",
   "skinDefaultName": "Oriental Serenity (Bawaan)",
-  "walletChipTitle": "Saldo kredit dan tingkat keanggotaan; klik untuk membuka pengaturan akun",
+  "walletChipTitle": "Saldo akun dan tingkat keanggotaan; klik untuk membuka pengaturan akun",
   "walletMenuLabel": "Akun & saldo",
   "trialInfo": "Tentang Uji Coba",
   "trialCountdown": "Uji coba — tersisa {n} hari",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "Berkas tidak ditemukan",
   "fileNotOnDisk": "Berkas ini tidak ada di disk",
   "revealFailed": "Tidak dapat menampilkan di Finder",
+  "revealFailedExplorer": "Tidak dapat menampilkan di Explorer",
+  "revealFailedFileManager": "Tidak dapat menampilkan di pengelola berkas",
   "shareFailed": "Tidak dapat mengirim berkas ini",
   "shareUnsupported": "Pengiriman tidak didukung pada sistem ini",
   "shareClipboardHint": "Berkas disalin. Beralih ke WeChat, pilih obrolan dan tekan Ctrl+V untuk mengirim",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Contoh",
+    sampleNotice: "Perubahan terlacak, tautan bukti, dan draf alternatif dalam proyek demo ini adalah contoh siap pakai, bukan dibuat secara langsung oleh AI.",
+    editorDegradedTitle: "Editor tidak berhasil dipasang. Untuk saat ini hanya bisa pratinjau.",
+    editorDegradedBody: "Demo tetap berjalan dalam mode pratinjau baca saja; berkas editor yang tidak lolos verifikasi tidak akan dimuat.",
+  },
 }

@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "試す",
   "skinSectionTitle": "テーマスキン",
   "skinDefaultName": "Oriental Serenity(デフォルト)",
-  "walletChipTitle": "クレジット残高とメンバーシップ階層。クリックしてアカウント設定を開く",
+  "walletChipTitle": "アカウント残高とメンバーシップ階層。クリックしてアカウント設定を開く",
   "walletMenuLabel": "アカウントと残高",
   "trialInfo": "トライアルについて",
   "trialCountdown": "トライアル — 残り{n}日",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "ファイルが見つかりません",
   "fileNotOnDisk": "このファイルはディスク上にありません",
   "revealFailed": "Finderで表示できません",
+  "revealFailedExplorer": "エクスプローラーで表示できません",
+  "revealFailedFileManager": "ファイルマネージャーで表示できません",
   "shareFailed": "このファイルを送信できません",
   "shareUnsupported": "このシステムでは送信はサポートされていません",
   "shareClipboardHint": "ファイルをコピーしました。WeChatに切り替えて、チャットを選択し、Ctrl+Vを押して送信してください",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "サンプル",
+    sampleNotice: "このデモプロジェクトの変更履歴、根拠リンク、分岐ドラフトは事前作成されたサンプルであり、AI がその場で生成したものではありません。",
+    editorDegradedTitle: "エディターをインストールできなかったため、現在はプレビューのみです",
+    editorDegradedBody: "デモは閲覧専用プレビューで起動しています。検証に失敗したエディターファイルは読み込まれません。",
+  },
 }

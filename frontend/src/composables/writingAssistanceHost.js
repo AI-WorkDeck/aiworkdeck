@@ -33,7 +33,7 @@ const preferenceListeners = new Map()
 
 /** Host-scoped vocabulary and explicit lookup. Dependencies stay injectable for isolation tests. */
 export function createWritingAssistanceHost({ projectId, fileId, userId, execute, send, api, storage, writable, language, active = true,
-  openSettings = null, openAccount = null, openRecharge = null, canTopUp = () => true, openLegalReference = null, translate = null, onRevise = null, semantic = null, onState = null,
+  openSettings = null, openAccount = null, openRecharge = null, canTopUp = () => true, openLegalReference = null, translate = null, onRevise = null, tellPrice = null, semantic = null, onState = null,
   timers = { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } }) {
   const session = `${projectId}:${fileId}:${Date.now()}:${Math.random().toString(36).slice(2)}`
   semantic?.bindSession(session)
@@ -209,10 +209,15 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
       case 'recharge':
         if (openRecharge) await openRecharge()
         return {}
-      case 'lookup':
+      case 'lookup': {
         if (!writable) throw new Error('Read-only document')
         // This branch is only reached by the selected-text context menu's explicit action.
-        return detailWithReferences(() => api.lookup(projectId, { kind: data.kind, text: data.text }))
+        // 第一次花余额之前先给价格（dev-board#2827）；payer 让后端只花看过价格的那个账户
+        const price = tellPrice ? await tellPrice([data.kind === 'COMPANY' ? 'company' : 'law']) : {}
+        if (!price) throw new Error(translate ? translate('prices.notNow') : 'Cancelled')
+        if (disposed || !active) throw new Error('Document changed')
+        return detailWithReferences(() => api.lookup(projectId, { kind: data.kind, text: data.text, ...(price.payer ? { payer: price.payer } : {}) }))
+      }
       case 'revise': {
         if (!writable) throw new Error('Read-only document')
         const text = String(data?.text || '').trim()

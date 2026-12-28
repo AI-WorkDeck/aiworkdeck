@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Çalışma kağıtlarını içe aktar",
   "draftReport": "Hukuki inceleme raporu taslağı hazırla",
   "draftHint": "Taslaklar yalnızca avukatlar tarafından görülebilir. Yayınlanan gereksinimler kilitlenir; değiştirmek için kontrol listesini kopyalayın.",
-  "aiReviewEnabled": "Yapay zeka kontrollerini etkinleştir (müvekkil onayıyla, yayınlayan avukatın yapay zeka kredilerini kullanır)",
+  "aiReviewEnabled": "Yapay zeka kontrollerini etkinleştir (müvekkil onayıyla, ücreti yayınlayan avukatın hesabından karşılanır)",
   "searchItems": "Madde veya gereksinim ara",
   "untitledItem": "Başlıksız madde",
   "noMatchingItems": "Bu filtrelerle eşleşen madde yok.",

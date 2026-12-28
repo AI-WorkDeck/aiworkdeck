@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "Experimentar",
   "skinSectionTitle": "Tema visual",
   "skinDefaultName": "Serenidade Oriental (padrão)",
-  "walletChipTitle": "Saldo de créditos e nível de associação; clique para abrir as configurações da conta",
+  "walletChipTitle": "Saldo da conta e nível de associação; clique para abrir as configurações da conta",
   "walletMenuLabel": "Conta e saldo",
   "trialInfo": "Sobre a avaliação",
   "trialCountdown": "Avaliação - {n} dias restantes",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "Arquivo não encontrado",
   "fileNotOnDisk": "Este arquivo não está no disco",
   "revealFailed": "Não é possível mostrar no Finder",
+  "revealFailedExplorer": "Não é possível mostrar no Explorer",
+  "revealFailedFileManager": "Não é possível mostrar no gerenciador de arquivos",
   "shareFailed": "Não é possível enviar este arquivo",
   "shareUnsupported": "O envio não é compatível com este sistema",
   "shareClipboardHint": "Arquivo copiado. Alterne para o WeChat, escolha uma conversa e pressione Ctrl+V para enviar",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Exemplo",
+    sampleNotice: "As revisões controladas, os vínculos de evidência e o rascunho alternativo neste projeto de demonstração são exemplos pré-preparados, não gerados ao vivo pela IA.",
+    editorDegradedTitle: "Não foi possível instalar o editor. Por enquanto, somente visualização.",
+    editorDegradedBody: "A demonstração foi iniciada no modo de visualização somente leitura; arquivos de editor não verificados nunca são carregados.",
+  },
 }

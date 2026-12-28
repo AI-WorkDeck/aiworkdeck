@@ -367,6 +367,8 @@ export default {
   "fileMissing": "Datei nicht gefunden",
   "fileNotOnDisk": "Diese Datei ist nicht auf dem Datenträger",
   "revealFailed": "Kann nicht im Finder angezeigt werden",
+  "revealFailedExplorer": "Kann nicht im Explorer angezeigt werden",
+  "revealFailedFileManager": "Kann nicht im Dateimanager angezeigt werden",
   "shareFailed": "Diese Datei kann nicht gesendet werden",
   "shareUnsupported": "Senden wird auf diesem System nicht unterstützt",
   "shareClipboardHint": "Datei kopiert. Wechseln Sie zu WeChat, wählen Sie einen Chat aus und drücken Sie Strg+V zum Senden",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Beispiel",
+    sampleNotice: "Die Änderungsverfolgung, Belegverknüpfungen und der Alternativentwurf in diesem Demoprojekt sind vorbereitete Beispieldaten und nicht live von der KI erzeugt.",
+    editorDegradedTitle: "Der Editor konnte nicht installiert werden. Derzeit nur Vorschau möglich.",
+    editorDegradedBody: "Die Demo wurde im schreibgeschützten Vorschaumodus gestartet; ungeprüfte Editor-Dateien werden niemals geladen.",
+  },
 }

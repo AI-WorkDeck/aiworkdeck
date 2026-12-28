@@ -160,7 +160,7 @@ export default {
   "glassHintTry": "Prova",
   "skinSectionTitle": "Tema grafico",
   "skinDefaultName": "Serenità orientale (predefinito)",
-  "walletChipTitle": "Saldo dei crediti e livello di abbonamento; fai clic per aprire le impostazioni dell'account",
+  "walletChipTitle": "Saldo dell'account e livello di abbonamento; fai clic per aprire le impostazioni dell'account",
   "walletMenuLabel": "Account e saldo",
   "trialInfo": "Informazioni sulla versione di prova",
   "trialCountdown": "Prova - {n} giorni rimanenti",
@@ -367,6 +367,8 @@ export default {
   "fileMissing": "File non trovato",
   "fileNotOnDisk": "Questo file non è sul disco",
   "revealFailed": "Impossibile mostrare nel Finder",
+  "revealFailedExplorer": "Impossibile mostrare in Esplora risorse",
+  "revealFailedFileManager": "Impossibile mostrare nel gestore file",
   "shareFailed": "Impossibile inviare questo file",
   "shareUnsupported": "L'invio non è supportato su questo sistema",
   "shareClipboardHint": "File copiato. Passa a WeChat, scegli una chat e premi Ctrl+V per inviare",
@@ -522,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Esempio",
+    sampleNotice: "Le revisioni, i collegamenti alle prove e la bozza alternativa in questo progetto dimostrativo sono esempi predefiniti, non generati dal vivo dall’IA.",
+    editorDegradedTitle: "Impossibile installare l’editor. Per ora solo anteprima.",
+    editorDegradedBody: "La demo è stata avviata in modalità anteprima di sola lettura; i file dell’editor non verificati non vengono mai caricati.",
+  },
 }

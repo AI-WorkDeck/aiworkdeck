@@ -58,12 +58,13 @@ function load(path, deps) {
 const ChatStub = {
   props: ['assistantMode', 'visible', 'projectId', 'projectName', 'conversationTitle', 'recentHistory', 'openers'],
   emits: ['toggle-history', 'load-history', 'refresh-history', 'new-chat', 'conversation-changed', 'client-action', 'message-action', 'artifact-open-tab', 'open-file', 'menu-state'],
-  data: () => ({ loaded: [], text: '', focused: 0 }),
+  data: () => ({ loaded: [], text: '', blocked: '', focused: 0 }),
   methods: {
     loadMessages(id, page) { this.loaded.push([id, page]); this.$emit('conversation-changed', id) },
     loadConversationMetadata() {},
     fillComposer(text) { this.text = text },
     composerText() { return this.text },
+    unsentText() { return this.text || this.blocked },
     focusComposer() { this.focused++ },
   },
   template: '<div class="chat-interface">{{ projectId }}|{{ openers.join("|") }}</div>',
@@ -894,6 +895,9 @@ test('A14 草稿：切标签前与写快照前都收到标签上；重启后填�
   assert.equal(chat.text, '上次没发的')
   chat.text = '又改了'; page.keepDraft()
   assert.equal(tab.assistantDraft, '又改了')
+  chat.text = ''; chat.blocked = '停在同意卡那里的话'; page.keepDraft()
+  assert.equal(tab.assistantDraft, '停在同意卡那里的话')
+  chat.blocked = ''
   chat.text = ''; page.keepDraft()
   assert.equal(tab.assistantDraft, '', '发出去了就不留')
   view.$('.ast-chat').dispatchEvent(new dom.window.Event('input', { bubbles: true }))
@@ -916,7 +920,7 @@ test('A6 开场句：输入框空着才发，有字就不动它，只把光标�
 
 test('A12 助理对话里粘贴图片：说一句收不了；连着文字一起贴的照常贴文字，不提示；案件对话不受影响', () => {
   const toasts = [], inserted = []
-  const make = assistantMode => new Function('props', 'uni', 't', 'document', 'admitPastedImage', 'pastedImages', 'contextFiles', 'contextLimits', 'FileReader', cut('const handlePaste =', 'const chatSuggestions') + '\nreturn handlePaste')(
+  const make = assistantMode => new Function('props', 'uni', 't', 'document', 'admitPastedImage', 'pastedImages', 'contextFiles', 'contextLimits', 'FileReader', cut('const handlePaste =', 'const { ask: keepAsk') + '\nreturn handlePaste')(
     { assistantMode }, { showToast: options => toasts.push(options.title) }, $t, { execCommand: (_, __, text) => inserted.push(text) }, () => ({ ok: true }), { value: [] }, { value: [] }, { value: {} }, class { readAsDataURL() {} })
   const event = (text, ...types) => ({ preventDefault() {}, clipboardData: { items: types.map(kind => ({ type: kind, getAsFile: () => ({ size: 1 }) })), getData: () => text } })
   make(true)(event('', 'image/png'))

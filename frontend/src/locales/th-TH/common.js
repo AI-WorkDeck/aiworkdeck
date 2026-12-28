@@ -34,7 +34,6 @@ export default {
   "requestFailedWithStatus": "คำขอล้มเหลว ({status})",
   "tooManyRequests": "มีคำขอมากเกินไป โปรดรอสักครู่แล้วลองอีกครั้ง",
   "smsVerificationRequired": "การดำเนินการนี้ต้องยืนยันตัวตนผ่าน SMS",
-  "freeQuotaExceeded": "คุณได้ใช้เครดิตฟรีทั้งหมดแล้ว",
   "serviceErrorRetryLater": "เกิดข้อผิดพลาดของบริการ กรุณาลองใหม่ภายหลัง",
   "loginExpired": "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง",
   "uploadFailed": "อัปโหลดไม่สำเร็จ",

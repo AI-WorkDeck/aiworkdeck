@@ -35,7 +35,10 @@ export function brandNameIn(code) {
 export function brandDictionary(code, dictionary) {
   const names = NAMES[offeredLocale([code])]
   const out = resolveDeep(dictionary, names)
-  if (isDefault || !out.legalLicenseTrademark) return out
+  if (isDefault) return out
+  // Our consent notice names the AI provider of our site; the operator of another brand has its own.
+  if (out.consentNoticeBodyNeutral) out.consentNoticeBody = out.consentNoticeBodyNeutral
+  if (!out.legalLicenseTrademark) return out
   const own = source?.noticeText?.[code.startsWith('zh') ? 'zh' : 'en']
   return {
     ...out,

@@ -37,8 +37,6 @@ class ProjectFileControllerParentValidationTest {
     private ProjectMemberService projectMemberService;
     @Mock
     private FileTagService fileTagService;
-    @Mock
-    private com.checkba.service.quota.StageQuotaService stageQuotaService;
 
     @Mock private com.checkba.service.ProjectFileAccessService fileAccess;
 

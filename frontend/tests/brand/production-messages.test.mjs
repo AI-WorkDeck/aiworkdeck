@@ -97,7 +97,7 @@ test('another brand names no AI provider of ours in the consent notice, and no c
     for (const key of ['walletRedeemTitle', 'walletRedeemPlaceholder', 'walletRedeemBtn']) assert.doesNotMatch(admin[key], /KW-|Circle|联盟|聯盟|\//, `${locale} ${key}`)
   }
   const { unlock } = await emitted({}, 'zh-CN', 'onboarding.js')
-  assert.equal(show(unlock.crossBorderNoticeBodyDomestic), '国内站通过 AI WorkDeck 服务器接入阿里云百炼。提交给 AI 的文本与相关文件片段用于模型推理和计费；视所选模型，可能涉及境外处理。你可以在设置中撤回同意，撤回后平台 AI 通道停用。')
+  assert.equal(show(unlock.crossBorderNoticeBodyDomestic), '国内站通过 AI WorkDeck 服务器接入阿里云百炼。使用可能离开中国内地的模型时，你的提问和用到的文件内容可能在中国内地以外处理，用于生成回答和计费。由哪家公司、在哪里处理，见模型名单。你可以在设置中撤回同意，撤回后这些模型停用，其他模型照常使用。')
   assert.equal((await emitted({}, 'zh-CN', 'admin.js')).walletRedeemPlaceholder, '输入兑换码或联盟所邀请码（如 KW-XXXX-2026）')
 })
 

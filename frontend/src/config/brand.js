@@ -75,7 +75,7 @@ export const HAS_CASE_LIBRARY = !!home.hosts.caseLibrary
 export function panelBrand(locale, site) {
   const table = tokens[site] || tokens[sites.default]
   const texts = table[locale] || table['en-US'] || Object.values(table)[0]
-  // The clipboard and insight panels have the words of our own shop; another brand says what it sells instead.
-  const own = isDefault ? {} : { offers: { plan: planName(site, locale), topUp: !!offers(site).topUp, unlock: !!offers(site).unlocks?.['clipboard.unlimited'] } }
+  // Another brand may sell no top-up: then the insight panel does not send people to one.
+  const own = isDefault ? {} : { offers: { topUp: !!offers(site).topUp } }
   return { id, name: texts.brand, shortName: texts['brand.short'], mark, texts, ...own }
 }

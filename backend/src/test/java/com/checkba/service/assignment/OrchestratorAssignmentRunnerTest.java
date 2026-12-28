@@ -109,6 +109,15 @@ class OrchestratorAssignmentRunnerTest {
     }
 
     @Test
+    void theAnsweringModelIsReadFromTheStoredAnswer() {
+        ProjectAiMessage answer = assistant("好的", null);
+        when(messages.listByConversationId("conv-a")).thenReturn(java.util.List.of(answer));
+        assertNull(runner.answeredModel(run));
+        answer.setAnsweredModel("Kimi K3");
+        assertEquals("Kimi K3", runner.answeredModel(run));
+    }
+
+    @Test
     void issueUsesTheAssignmentScope() {
         when(issuance.issue(3L, 7L, ConversationIssuanceService.ASSIGNMENT_SCOPE)).thenReturn("conv-new");
         assertEquals("conv-new", runner.issue(run, assignment));
@@ -134,6 +143,20 @@ class OrchestratorAssignmentRunnerTest {
         assertEquals("assignment-run-41", req.getValue().getClientRequestId());
         assertEquals("agent-run-1", started.agentRunId());
         verify(messages).updateConversationTitle("conv-a", "新文件摘要");
+    }
+
+    @Test
+    void aStoredModelThatIsNoLongerOfferedIsSubmittedUnchanged() {
+        assignment.setModelId("qwen/qwen3.8-max");
+        AgentInboxItem item = new AgentInboxItem();
+        item.setId("item-1");
+        item.setState(AgentInboxService.PENDING);
+        when(inbox.submit(any(), eq(3L))).thenReturn(item);
+        when(orchestrator.acceptInboxSubmission("item-1", false)).thenReturn("agent-run-1");
+        runner.start(run, assignment, "PROMPT", "conv-a");
+        ArgumentCaptor<AgentChatRequest> req = ArgumentCaptor.forClass(AgentChatRequest.class);
+        verify(inbox).submit(req.capture(), eq(3L));
+        assertEquals("qwen/qwen3.8-max", req.getValue().getModel());
     }
 
     @Test

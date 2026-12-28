@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class CompletionController {
     private final CompletionService service;
+    private final com.checkba.service.platform.PaidServicePrices prices;
 
     private Long uid(String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
@@ -52,13 +53,15 @@ public class CompletionController {
         return service.clear(uid(sessionId), projectId, scope);
     }
 
-    public record LookupRequest(String kind, String text) {}
+    /** payer：用户看价格时的付款账户（price-notice 回的 payer）；没有就不花余额。 */
+    public record LookupRequest(String kind, String text, String payer) {}
 
     /** 只有用户明确点击在线查询才调用；候选与学习两条链不经过这里。 */
     @PostMapping("/lookup")
     public EntityView lookup(@PathVariable Long projectId, @RequestBody LookupRequest request,
                              @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        return service.lookupSelection(uid(sessionId), projectId,
-                request == null ? null : request.kind(), request == null ? null : request.text());
+        Long user = uid(sessionId);
+        return prices.spend(request == null ? null : request.payer(), () -> service.lookupSelection(user, projectId,
+                request == null ? null : request.kind(), request == null ? null : request.text()));
     }
 }

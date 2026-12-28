@@ -31,7 +31,7 @@ export default {
   reconnecting: "Yeniden bağlanıyor…",
   reconnectedReady: "Yeniden bağlandı. Müvekkil sorularını artık önce yapay zekâ asistanı yanıtlıyor",
   reconnectedNotReady: "Yeniden bağlandı ancak dava kitaplığının hâlâ yapay zekâ erişimi yok. Daha sonra yeniden deneyin veya bize ulaşın",
-  billingNote: "Müvekkil sorularının yapay zekâ maliyeti, yayımlayanın hesap kredilerinden düşülür.",
+  billingNote: "Müvekkil sorularının yapay zekâ maliyeti, yayımlayanın hesap bakiyesinden düşülür.",
   steps: {
     identity: "Ad ve karşılama",
     knowledge: "Bilgi kaynağı",
