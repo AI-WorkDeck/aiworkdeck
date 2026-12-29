@@ -54,6 +54,8 @@ public final class DeletionPolicyRegistry {
                             || ACCOUNTING.contains(policy.sharedAction()))))
                 throw new IllegalStateException("Invalid deletion inventory entry");
             if (!blank(policy.reviewDate())) requireDate(policy);
+            if (repeats(policy.identityFields()) || repeats(policy.parentFields()))
+                throw new IllegalStateException("Field listed twice: " + policy.table());
         }
         this.policies = List.copyOf(policies);
     }
@@ -63,6 +65,7 @@ public final class DeletionPolicyRegistry {
             throw new IllegalStateException("Invalid review date: " + policy.table() + " " + policy.reviewDate(), e);
         }
     }
+    private static boolean repeats(List<String> fields) { return new HashSet<>(fields).size() != fields.size(); }
     private static boolean blank(String value) { return value == null || value.isBlank(); }
     public List<Policy> policies() { return policies; }
 

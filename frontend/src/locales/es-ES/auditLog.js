@@ -54,6 +54,8 @@ export default {
     "ACCESS": "Acceso denegado"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Reasignar revisión de conflictos",
+    "FIRM_WORKFLOW_WITHDRAWN": "Retirar solicitud de conflictos",
     "LOGIN": "Inicio de sesión",
     "LOGIN_FAILED": "Inicio de sesión",
     "DEVICE_TOKEN_ISSUED": "Dispositivo conectado (token de dispositivo emitido)",
@@ -91,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Clave de cuenta revocada"
   },
   "detail": {
+    "reviewerChanged": "Revisor cambiado de {from} a {to}",
+    "reviewWithdrawn": "Solicitud retirada; revisor anterior: {from}",
     "sep": "; ",
     "roleChanged": "Cambiado de {from} a {to}",
     "role": "Rol: {role}",

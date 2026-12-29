@@ -54,6 +54,8 @@ export default {
     "ACCESS": "การเข้าถึงถูกปฏิเสธ"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "มอบหมายการตรวจสอบผลประโยชน์ทับซ้อนใหม่",
+    "FIRM_WORKFLOW_WITHDRAWN": "ถอนคำขอตรวจสอบผลประโยชน์ทับซ้อน",
     "LOGIN": "เข้าสู่ระบบ",
     "LOGIN_FAILED": "เข้าสู่ระบบ",
     "DEVICE_TOKEN_ISSUED": "เชื่อมต่ออุปกรณ์ (ออกโทเค็นอุปกรณ์)",
@@ -91,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "เพิกถอนคีย์บัญชี"
   },
   "detail": {
+    "reviewerChanged": "เปลี่ยนผู้พิจารณาจาก {from} เป็น {to}",
+    "reviewWithdrawn": "ถอนคำขอแล้ว ผู้พิจารณาเดิม: {from}",
     "sep": "; ",
     "roleChanged": "เปลี่ยนจาก{from}เป็น{to}",
     "role": "บทบาท: {role}",

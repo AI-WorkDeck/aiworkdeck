@@ -133,7 +133,9 @@ public class LawFirmAuthority {
         return new Member(userId, reply.account().accountId(), membership.firmId(), reply.account().displayName(), membership.firmAdmin());
     }
     static AccessDenied denied() { return new AccessDenied(); }
+    static AccessDenied denied(String message) { return new AccessDenied(message); }
     static final class AccessDenied extends IllegalArgumentException {
+        private AccessDenied(String message) { super(message); }
         private AccessDenied() { super(LangText.of("当前账户无权访问该律所协作记录，或对方不属于同一律所", "Current account is not authorized to access this law firm record, or the other party is not in the same law firm")); }
     }
 }

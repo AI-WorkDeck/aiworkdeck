@@ -181,7 +181,8 @@ class DeletionPolicyRegistryTest {
                 "mirror-previous", ".ocr-cache", "orphaned", "in_process_caches", "meeting_transcription_oss")));
         assertTrue(stores.containsAll(List.of("system_setting:connector.courtlistener.*", "system_setting:user.*.ocr.fallback*",
                 "system_setting:price.agreed.*", "system_setting:ai.cloudConsent.pendingNo.*", "system_setting:account.lastAccountId",
-                "system_setting:remote_access.enabled_for", "system_setting:ai.crossBorder.*",
+                "system_setting:remote_access.enabled_for", "system_setting:remote_access.keep_awake",
+                "system_setting:ai.crossBorder.*",
                 "system_setting:plugin-background.registrations", "system_setting:clientAgent.*",
                 "system_setting:meeting.auto-interview.project.*")));
         assertTrue(stores.containsAll(List.of("mobile_relay_objects", "mobile_backup_objects", "mobile_version_objects",
@@ -202,6 +203,17 @@ class DeletionPolicyRegistryTest {
             var failure = assertThrows(IllegalStateException.class, () -> new DeletionPolicyRegistry(
                     List.of(policy(parents, "DELETE_PERSONAL", null))).validate(Set.of(ChangedParent.class)));
             assertTrue(failure.getMessage().startsWith("Parent fields changed"));
+        }
+    }
+
+    /** validate() compares sets, so a name listed twice would otherwise pass. */
+    @Test void aFieldListedTwiceIsRejected() {
+        var twiceParent = policy(List.of("folderId", "folderId"), "DELETE_PERSONAL", null);
+        var twiceIdentity = new DeletionPolicyRegistry.Policy("project", ChangedParent.class.getName(), List.of("userId", "userId"),
+                List.of("folderId"), "DELETE_PERSONAL", "REVIEW_CONTENT", "personal", "shared", "C3", null);
+        for (var bad : List.of(twiceParent, twiceIdentity)) {
+            var failure = assertThrows(IllegalStateException.class, () -> new DeletionPolicyRegistry(List.of(bad)));
+            assertEquals("Field listed twice: project", failure.getMessage());
         }
     }
 

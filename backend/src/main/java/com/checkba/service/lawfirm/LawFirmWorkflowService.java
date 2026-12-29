@@ -32,7 +32,8 @@ public class LawFirmWorkflowService {
     private final PlatformTransactionManager transactionManager;
     private final LawFirmCloudClientService cloudClients;
     public static final Set<String> ACTIONS=Set.of("workflowOverview","workflowLookup","workflowAppoint","workflowAppointmentDecision",
-            "workflowSubmit","workflowDetail","workflowClearance","workflowReview");
+            "workflowSubmit","workflowDetail","workflowClearance","workflowReview","workflowReassign","workflowWithdraw");
+    private static final Set<String> PENDING=Set.of("PENDING_LAWYER_CLEARANCE","PENDING_COMMITTEE_REVIEW");
 
     public Map<String,Object> execute(Long userId,String action,Map<String,Object> raw) {
         try { return executeChecked(userId,action,raw); }
@@ -44,16 +45,17 @@ public class LawFirmWorkflowService {
     }
 
     private Map<String,Object> executeChecked(Long userId,String action,Map<String,Object> raw) {
-        boolean submission="workflowSubmit".equals(action);
+        // One firm scope lock precedes user/record locks for every workflow mutation, including batch reassignment.
+        boolean workflowMutation=Set.of("workflowSubmit","workflowClearance","workflowReview","workflowReassign","workflowWithdraw").contains(action);
         LawFirmAuthority.Member me=authority.current(userId);
         TransactionTemplate transaction=new TransactionTemplate(transactionManager);
-        if(submission) {
+        if(workflowMutation) {
             ensureScope(me.firmId());
             transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         }
         return transaction.execute(status->{
-            if(submission) scopes.lockByFirmId(me.firmId()).orElseThrow(LawFirmAuthority::denied);
+            if(workflowMutation) scopes.lockByFirmId(me.firmId()).orElseThrow(LawFirmAuthority::denied);
             return executeTransaction(me,action,raw);
         });
     }
@@ -69,6 +71,8 @@ public class LawFirmWorkflowService {
             case "workflowDetail" -> view(requireWorkflow(me,uuid(p,"recordId"),false),me);
             case "workflowClearance" -> decideClearance(me,p);
             case "workflowReview" -> review(me,p);
+            case "workflowReassign" -> reassign(me,p);
+            case "workflowWithdraw" -> withdraw(me,p);
             default -> throw new IllegalArgumentException(LangText.of("不支持的云端利冲操作", "Unsupported cloud conflict check action"));
         };
     }
@@ -87,16 +91,97 @@ public class LawFirmWorkflowService {
     }
 
     private Map<String,Object> overview(LawFirmAuthority.Member me) {
-        List<Map<String,Object>> committee=new ArrayList<>();
+        var all=workflows.findByFirmIdOrderByCreatedAtDesc(me.firmId());
+        List<Map<String,Object>> committee=new ArrayList<>();List<Long> accepted=new ArrayList<>();
         for (LawFirmCommitteeAppointment a:appointments.findByFirmId(me.firmId())) {
             if (!me.firmAdmin() && !Objects.equals(a.getUserId(),me.userId()) && !"ACCEPTED".equals(a.getState())) continue;
-            try { committee.add(appointmentView(a,authority.requireMember(me.userId(),a.getUserId()))); }
+            try {
+                var row=new LinkedHashMap<>(appointmentView(a,authority.requireMember(me.userId(),a.getUserId())));
+                if(me.firmAdmin()) row.put("pendingCount",all.stream().filter(w->PENDING.contains(w.getStatus())&&Objects.equals(w.getCommitteeId(),a.getUserId())).count());
+                committee.add(row);if("ACCEPTED".equals(a.getState())) accepted.add(a.getUserId());
+            }
             catch (IllegalArgumentException revoked) { /* A departed member is no longer selectable. */ }
         }
         List<Map<String,Object>> records=new ArrayList<>();
-        for(LawFirmWorkflow w:workflows.findByFirmIdOrderByCreatedAtDesc(me.firmId())) if (visible(w,me)) records.add(view(w,me));
-        return Map.of("self",me,"committee",committee,"records",records);
+        for(LawFirmWorkflow w:all) if (visible(w,me)) records.add(view(w,me));
+        return Map.of("self",me,"committee",committee,"records",records,
+                "capabilities",List.of("workflowReassign","workflowWithdraw"),
+                "reassignmentQueue",me.firmAdmin()?all.stream().filter(w->PENDING.contains(w.getStatus())).map(w->assignmentView(w,me,accepted)).toList():List.of());
     }
+
+    /** Administrators manage routing without acquiring access to the application's contents, participants or consultations. */
+    private Map<String,Object> assignmentView(LawFirmWorkflow w,LawFirmAuthority.Member me,List<Long> accepted) {
+        Set<Long> excluded=new HashSet<>(List.of(w.getApplicantId(),w.getLeadId(),w.getCommitteeId()));
+        clearances.findByWorkflowId(w.getId()).forEach(c->excluded.add(c.getTargetId()));
+        Map<String,Object> row=new LinkedHashMap<>();
+        row.put("id",w.getId());row.put("title",w.getTitle());row.put("status",w.getStatus());row.put("version",w.getVersion());
+        row.put("committeeId",w.getCommitteeId());row.put("committeeName",displayName(me,w.getCommitteeId()));
+        row.put("eligibleCommitteeIds",accepted.stream().filter(id->!excluded.contains(id)).toList());
+        return row;
+    }
+
+    private Map<String,Object> reassign(LawFirmAuthority.Member me,Map<String,Object> p) {
+        if(!me.firmAdmin()) throw LawFirmAuthority.denied();
+        Long target=number(p,"committeeId");authority.requireMember(me.userId(),target);
+        if(!(p.get("records") instanceof List<?> selected)||selected.isEmpty())
+            throw new IllegalArgumentException(WorkflowText.get("selection"));
+        Map<String,Long> versions=new TreeMap<>();List<Long> locks=new ArrayList<>(List.of(me.userId(),target));
+        for(Object entry:selected) {
+            if(!(entry instanceof Map<?,?> row)) throw new IllegalArgumentException(WorkflowText.get("selection"));
+            String id=uuid(row,"recordId");
+            if(versions.putIfAbsent(id,workflowVersion(row))!=null) throw new IllegalArgumentException(WorkflowText.get("selection"));
+            var w=workflows.findById(id).orElseThrow(LawFirmAuthority::denied);
+            if(!w.getFirmId().equals(me.firmId())) throw LawFirmAuthority.denied();
+            locks.addAll(List.of(w.getApplicantId(),w.getLeadId(),w.getCommitteeId()));
+            clearances.findByWorkflowId(id).forEach(c->locks.add(c.getTargetId()));
+        }
+        lockUsers(locks);entities.clear();requireAcceptedCommittee(me,target);
+        List<LawFirmWorkflow> selectedWorkflows=new ArrayList<>();
+        for(var entry:versions.entrySet()) {
+            var w=workflows.lockById(entry.getKey()).orElseThrow(LawFirmAuthority::denied);
+            if(!w.getFirmId().equals(me.firmId())) throw LawFirmAuthority.denied();
+            var consulted=clearances.lockByWorkflowId(w.getId());
+            if(w.getVersion()!=entry.getValue()||!PENDING.contains(w.getStatus())) throw workflowChanged();
+            if(Objects.equals(target,w.getApplicantId())||Objects.equals(target,w.getLeadId())||Objects.equals(target,w.getCommitteeId())
+                    ||consulted.stream().anyMatch(c->Objects.equals(c.getTargetId(),target)))
+                throw new IllegalArgumentException(WorkflowText.get("ineligible"));
+            selectedWorkflows.add(w);
+        }
+        for(var w:selectedWorkflows) {
+            Long previous=w.getCommitteeId();
+            notices.updateBusinessState("lawfirm",committeeNoticeKey(w),List.of(previous),"cancelled",WorkflowText.get("reassigned"));
+            w.setCommitteeId(target);w.setCommitteeNoticeKey("workflow/"+w.getId()+"/committee/"+UUID.randomUUID());
+            w.setUpdatedAt(Instant.now());workflows.saveAndFlush(w);
+            if("PENDING_COMMITTEE_REVIEW".equals(w.getStatus())) notifyCommittee(w,me.userId());
+            recordRecovery(me,w,"FIRM_WORKFLOW_REASSIGNED",previous,target);
+        }
+        return Map.of("reassigned",selectedWorkflows.size());
+    }
+
+    private Map<String,Object> withdraw(LawFirmAuthority.Member me,Map<String,Object> p) {
+        var w=requireWorkflow(me,uuid(p,"recordId"),true);
+        if(!Objects.equals(w.getApplicantId(),me.userId())) throw LawFirmAuthority.denied();
+        if(w.getVersion()!=workflowVersion(p)||!PENDING.contains(w.getStatus())) throw workflowChanged();
+        notices.updateBusinessState("lawfirm",committeeNoticeKey(w),List.of(w.getCommitteeId()),"cancelled",WorkflowText.get("withdrawn"));
+        for(var c:clearances.findByWorkflowId(w.getId())) if("PENDING".equals(c.getDecision()))
+            notices.updateBusinessState("lawfirm","workflow/"+w.getId()+"/clearance/"+c.getTargetId(),List.of(c.getTargetId()),"cancelled",WorkflowText.get("withdrawn"));
+        w.setStatus("WITHDRAWN");w.setUpdatedAt(Instant.now());workflows.saveAndFlush(w);
+        recordRecovery(me,w,"FIRM_WORKFLOW_WITHDRAWN",w.getCommitteeId(),null);
+        return view(w,me);
+    }
+
+    private void recordRecovery(LawFirmAuthority.Member me,LawFirmWorkflow w,String action,Long from,Long to) {
+        if(firmAudit!=null) firmAudit.record(com.checkba.service.audit.FirmAuditLog.event("MEMBERSHIP",action)
+                .actor(me.userId()).firm(me.firmId()).at(w.getUpdatedAt()).target("CONFLICT_WORKFLOW",w.getId(),null)
+                .detail("fromCommitteeId",from).detail("toCommitteeId",to).detail("fromReviewer",displayName(me,from))
+                .detail("toReviewer",to==null?null:displayName(me,to)).detail("reviewWithdrawn",to==null));
+    }
+
+    private static long workflowVersion(Map<?,?> p) {
+        try {long value=Long.parseLong(String.valueOf(p.get("expectedVersion")));if(value>=0)return value;}catch(NumberFormatException ignored){}
+        throw workflowChanged();
+    }
+    private static IllegalStateException workflowChanged() { return new IllegalStateException(WorkflowText.get("changed")); }
 
     /** 律所审计日志（S20）：利冲委员指派与撤销是律所内的角色变更。 */
     private com.checkba.service.audit.FirmAuditLog firmAudit;
@@ -210,9 +295,10 @@ public class LawFirmWorkflowService {
         return view(w,me);
     }
 
+    /** Rejected and withdrawn applications stay on record but never became matters, so the scan skips both. */
     private LawFirmMatterIntake projection(LawFirmWorkflow w,String title,String client,String counter,String practice,Long lead,Long applicant) {
         return LawFirmMatterIntake.builder().title(title).clientName(client).counterpartyName(counter).practiceArea(practice)
-                .leadLawyerUserId(lead).applicantUserId(applicant).status(w==null?"DRAFT":"REJECTED".equals(w.getStatus())?"REJECTED_CONFLICT":"APPROVED_FILED").build();
+                .leadLawyerUserId(lead).applicantUserId(applicant).status(w==null?"DRAFT":Set.of("REJECTED","WITHDRAWN").contains(w.getStatus())?"REJECTED_CONFLICT":"APPROVED_FILED").build();
     }
 
     private Map<String,Object> decideClearance(LawFirmAuthority.Member me,Map<String,Object> p) {
@@ -225,6 +311,7 @@ public class LawFirmWorkflowService {
             if(decision.equals(c.getDecision()) && Objects.equals(comment,c.getComment())) return view(w,me);
             throw new IllegalStateException(LangText.of("该征询已处理，请刷新查看", "This consultation has already been processed; please refresh"));
         }
+        if("WITHDRAWN".equals(w.getStatus())) throw workflowChanged();
         if(!"PENDING_LAWYER_CLEARANCE".equals(w.getStatus())) throw new IllegalStateException(LangText.of("申请已结束或进入终审，不能继续放行", "This application has concluded or entered final review and cannot be cleared"));
         c.setDecision(decision);c.setComment(comment);c.setDecidedAt(Instant.now());clearances.saveAndFlush(c);
         notices.updateBusinessState("lawfirm","workflow/"+w.getId()+"/clearance/"+me.userId(),List.of(me.userId()),"done",LangText.of("已确认：","Confirmed: ")+w.getTitle());
@@ -240,18 +327,27 @@ public class LawFirmWorkflowService {
     }
 
     private Map<String,Object> review(LawFirmAuthority.Member me,Map<String,Object> p) {
+        var current=workflows.findById(uuid(p,"recordId")).orElseThrow(LawFirmAuthority::denied);
+        if(!current.getFirmId().equals(me.firmId())) throw LawFirmAuthority.denied();
+        // Only a current committee member may have lost this review to reassignment. Everyone else gets the same answer as for a missing record.
+        if(!visible(current,me)) throw accepted(me.firmId(),me.userId())?LawFirmAuthority.denied(WorkflowText.get("changed")):LawFirmAuthority.denied();
         LawFirmWorkflow w=requireWorkflow(me,uuid(p,"recordId"),true);
         if(!Objects.equals(w.getCommitteeId(),me.userId()) || Objects.equals(w.getApplicantId(),me.userId()) || Objects.equals(w.getLeadId(),me.userId())) throw LawFirmAuthority.denied();
         requireAcceptedCommittee(me,me.userId());
+        Long expected=p.containsKey("expectedVersion")?workflowVersion(p):null; // Released plugins send none.
+        if("WITHDRAWN".equals(w.getStatus())) throw workflowChanged();
         String decision=text(p,"decision",20,true),comment=text(p,"comment",2000,true);
         if(!Set.of("APPROVED","REJECTED").contains(decision)) throw new IllegalArgumentException(LangText.of("终审决定无效", "Invalid final review decision"));
         if(Set.of("APPROVED","REJECTED").contains(w.getStatus())) {
-            if(decision.equals(w.getStatus()) && Objects.equals(comment,w.getDecisionComment())) return view(w,me);
+            // The decision advanced exactly one version, so only that request may be a resend after a lost reply.
+            if(decision.equals(w.getStatus()) && Objects.equals(comment,w.getDecisionComment()) && (expected==null || expected==w.getVersion()-1)) return view(w,me);
+            if(expected!=null) throw workflowChanged();
             throw new IllegalStateException(LangText.of("该申请已终结，请刷新查看", "This application has already concluded; please refresh"));
         }
+        if(expected!=null&&w.getVersion()!=expected) throw workflowChanged();
         if(!"PENDING_COMMITTEE_REVIEW".equals(w.getStatus())) throw new IllegalStateException(LangText.of("关联律师尚未全部放行", "Not all related lawyers have granted clearance yet"));
         w.setStatus(decision);w.setDecisionComment(comment);w.setUpdatedAt(Instant.now());workflows.saveAndFlush(w);
-        notices.updateBusinessState("lawfirm","workflow/"+w.getId()+"/committee",List.of(me.userId()),"done",LangText.of("已终审：","Reviewed: ")+w.getTitle());
+        notices.updateBusinessState("lawfirm",committeeNoticeKey(w),List.of(me.userId()),"done",LangText.of("已终审：","Reviewed: ")+w.getTitle());
         notify(me.userId(),new ArrayList<>(new LinkedHashSet<>(List.of(w.getApplicantId(),w.getLeadId()))),"workflow/"+w.getId()+"/review","COMMITTEE_RESULT",
                 LangText.of("利冲终审已有结论：","Conflict final review completed: ")+w.getTitle(),"APPROVED".equals(decision)?LangText.of("指定委员已终审通过。该结果不代表已在本机创建项目。","The designated committee member has approved the review. This does not automatically create a local project."):LangText.of("指定委员已终审拒绝，请查看意见。","The designated committee member has rejected the review. Please check the comments."),"COMPLETED",w.getId());
         return view(w,me);
@@ -259,8 +355,9 @@ public class LawFirmWorkflowService {
 
     private void notifyCommittee(LawFirmWorkflow w,Long actor) {
         authority.requireMember(actor,w.getCommitteeId());
-        notify(actor,List.of(w.getCommitteeId()),"workflow/"+w.getId()+"/committee","COMMITTEE_REVIEW",LangText.of("待你终审：","Pending your final review: ")+w.getTitle(),LangText.of("关联律师征询已完成，请在律所管理核查并亲自作出决定。","Related lawyer consultations are complete. Please review and make your decision in Law Firm Management."),"PENDING",w.getId());
+        notify(actor,List.of(w.getCommitteeId()),committeeNoticeKey(w),"COMMITTEE_REVIEW",LangText.of("待你终审：","Pending your final review: ")+w.getTitle(),LangText.of("关联律师征询已完成，请在律所管理核查并亲自作出决定。","Related lawyer consultations are complete. Please review and make your decision in Law Firm Management."),"PENDING",w.getId());
     }
+    private String committeeNoticeKey(LawFirmWorkflow w) {return w.getCommitteeNoticeKey()==null?"workflow/"+w.getId()+"/committee":w.getCommitteeNoticeKey();}
     private void notify(Long actor,List<Long> recipients,String key,String kind,String title,String body,String state,String record) {
         for(Long recipient:recipients) authority.requireMember(actor,recipient);
         String notificationState="PENDING".equals(state)?"pending":"CANCELLED".equals(state)?"cancelled":"done";
@@ -299,7 +396,7 @@ public class LawFirmWorkflowService {
                 ||(Objects.equals(w.getCommitteeId(),me.userId())&&accepted(me.firmId(),me.userId()));
         Map<String,Object> out=new LinkedHashMap<>();out.put("id",w.getId());out.put("title",w.getTitle());out.put("status",w.getStatus());out.put("risk",w.getRisk());out.put("version",w.getVersion());
         out.put("applicantId",w.getApplicantId());out.put("leadId",w.getLeadId());out.put("committeeId",w.getCommitteeId());
-        if(full){out.put("clientName",w.getClientName());out.put("counterpartyName",w.getCounterpartyName());out.put("decisionComment",w.getDecisionComment());}
+        if(full){out.put("clientName",w.getClientName());out.put("counterpartyName",w.getCounterpartyName());out.put("decisionComment",w.getDecisionComment());out.put("practiceArea",w.getPracticeArea());out.put("leadName",displayName(me,w.getLeadId()));}
         var relevantClearances=clearances.findByWorkflowId(w.getId());
         if(relevantClearances.stream().anyMatch(c->Objects.equals(c.getTargetId(),me.userId())))
             out.put("consultationContext",Map.of("title",w.getTitle(),"clientName",w.getClientName(),"counterpartyName",Objects.toString(w.getCounterpartyName(),"")));
@@ -309,6 +406,7 @@ public class LawFirmWorkflowService {
             row.put("decision",c.getDecision());row.put("comment",c.getComment());return row;
         }).toList());
         out.put("canReview",Objects.equals(w.getCommitteeId(),me.userId())&&accepted(me.firmId(),me.userId())&&"PENDING_COMMITTEE_REVIEW".equals(w.getStatus()));
+        out.put("canWithdraw",Objects.equals(w.getApplicantId(),me.userId())&&PENDING.contains(w.getStatus()));
         return out;
     }
     /** Colleague name from the (request-cached) directory; null when it cannot be resolved, never an account id. */

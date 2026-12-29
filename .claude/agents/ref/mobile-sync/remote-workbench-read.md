@@ -1,6 +1,6 @@
 # mobile-sync / 远程工作台：读项目、对话列表和历史（dev-board#1918）
 
-`WB_PROJECTS`、`WB_CONVERSATIONS`、`WB_HISTORY`，只读。先读 `remote-access.md`；请求与响应字段见 `resources/openapi/mobile-v1.yaml` 的 `RemoteWorkbench*`，说明见协议规格第 5 节。
+`WB_PROJECTS`、`WB_CONVERSATIONS`、`WB_HISTORY`，只读。发消息、回答、停止见 `remote-workbench-send.md`。先读 `remote-access.md`；请求与响应字段见 `resources/openapi/mobile-v1.yaml` 的 `RemoteWorkbench*`，说明见协议规格第 5 节。
 
 ## 文件
 
@@ -18,6 +18,7 @@
 - 历史往前翻看 `nextBefore`，不看条数：不给看的行也占位置，一页可以是空的。对话列表的游标是「置顶、时间、编号」三样，少一样会漏掉同一时刻的对话。
 - 每页 50 条、每条最多 2 万字，最坏约 6 MB，低于中转的 8 MB。调大任何一个都要重算（测试守着）。
 - 正在写的回答不给，写完才出现；`running` 告诉各端电脑还在忙。
+- `question` 是此刻在等人的那一步，只在最近一页、没有在跑时才有，否则为 `null`。
 - 本类不写日志；异常里也不带请求内容。
 
 ## 「只用本机 AI」的内容（dev-board#3009）

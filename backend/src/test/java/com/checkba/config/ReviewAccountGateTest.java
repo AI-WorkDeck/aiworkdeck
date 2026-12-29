@@ -10,6 +10,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -138,14 +139,29 @@ class ReviewAccountGateTest {
     @ExtendWith(OutputCaptureExtension.class)
     @DisplayName("到上限只写一行固定文字与次数，不带标识")
     void limitIsLoggedOnceWithoutTheIdentity(CapturedOutput out) {
-        ReviewAccountGate gate = new ReviewAccountGate("reviewer@example.test,13800000000", "246813", 20, () -> LocalDate.of(2026, 12, 24));
-        int from = out.getAll().length();
-        wrong(gate, "reviewer@example.test", 200);
-        wrong(gate, "13800000000", 200);
-        String logged = out.getAll().substring(from);
-        assertEquals(1, logged.split(LIMIT_LINE, -1).length - 1, logged);
-        assertTrue(logged.contains("WARN") && logged.contains(LIMIT_LINE + " (20)"), logged);
-        assertFalse(logged.contains("reviewer") || logged.contains("example.test") || logged.contains("138"), logged);
+        String email = "reviewer@example.test";
+        String phone = "13800000000";
+        ReviewAccountGate gate = new ReviewAccountGate(email + "," + phone, "246813", 20, () -> LocalDate.of(2026, 12, 24));
+        // 分别让邮箱与手机号先触达上限（中间清零），验证两类标识都不会写进日志
+        for (String[] order : new String[][]{{email, phone}, {phone, email}}) {
+            int from = out.getAll().length();
+            wrong(gate, order[0], 200);
+            wrong(gate, order[1], 200);
+            String logged = out.getAll().substring(from);
+            List<String> gateLines = logged.lines()
+                    .filter(l -> l.contains("ReviewAccountGate") || l.contains(LIMIT_LINE))
+                    .toList();
+            assertEquals(1, gateLines.size(), logged);
+            String line = gateLines.get(0);
+            assertTrue(line.contains("WARN") && line.contains(LIMIT_LINE + " (20)"), logged);
+            // 核对完整合成手机号与账号标识（不查裸 "138"，避免进程号 4138 或时间戳 .138 误报）；
+            // 同时剥掉日志前缀后精确核对消息正文，避免脱敏片段（如 138****0000）泄露漏检。
+            assertFalse(logged.contains(email) || logged.contains("reviewer") || logged.contains("example.test")
+                    || logged.contains(phone), logged);
+            String message = line.replaceFirst("^.*ReviewAccountGate\\s*(?::|--)\\s*", "");
+            assertEquals(LIMIT_LINE + " (20)", message, logged);
+            gate.resetWrongCodes();
+        }
     }
 
     @Test

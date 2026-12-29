@@ -36,17 +36,29 @@ public class MeetingTranscriptOriginal {
 
     protected MeetingTranscriptOriginal() { }
 
-    public static MeetingTranscriptOriginal capture(MeetingRecording meeting, String key, String text, boolean legacy) {
+    public static MeetingTranscriptOriginal capture(MeetingRecording meeting, String key, String text) {
+        var original = of(meeting, key, text, "standardized_result");
+        original.gatewayTaskId = meeting.getGatewayTaskId(); original.tingwuTaskId = meeting.getTingwuTaskId();
+        original.provider = meeting.getGatewayTaskId() != null ? "PLATFORM"
+                : meeting.getTingwuTaskId() != null ? "BYOK" : "LOCAL";
+        return original;
+    }
+
+    /** Text found on the recording. ownTask: the recording's task IDs are known to be the ones that produced it. */
+    public static MeetingTranscriptOriginal legacy(MeetingRecording meeting, String key, String text, boolean ownTask) {
+        var original = of(meeting, key, text, "historical_standardized");
+        if (ownTask) { original.gatewayTaskId = meeting.getGatewayTaskId(); original.tingwuTaskId = meeting.getTingwuTaskId(); }
+        return original;
+    }
+
+    private static MeetingTranscriptOriginal of(MeetingRecording meeting, String key, String text, String origin) {
         var original = new MeetingTranscriptOriginal();
         original.projectId = meeting.getProjectId(); original.meetingId = meeting.getId();
         original.audioFileId = meeting.getAudioFileId(); original.attemptKey = key;
-        original.origin = legacy ? "historical_standardized" : "standardized_result";
+        original.origin = origin;
         original.transcriptJson = text; original.preservedAt = Instant.now();
         original.contentState = contentState(text);
-        original.gatewayTaskId = meeting.getGatewayTaskId(); original.tingwuTaskId = meeting.getTingwuTaskId();
         // No upstream generation time, model or audio digest was retained. Do not invent them.
-        if (!legacy) original.provider = meeting.getGatewayTaskId() != null ? "PLATFORM"
-                : meeting.getTingwuTaskId() != null ? "BYOK" : "LOCAL";
         return original;
     }
 
