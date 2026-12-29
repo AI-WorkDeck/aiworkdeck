@@ -107,6 +107,8 @@ export default {
     "savedPendingAck": "Salvato · conferma in corso",
     "error_project": "Il progetto di destinazione non è disponibile. L'originale rimane nell'archiviazione cloud. Controlla l'ID del progetto.",
     "error_connection": "Connessione non riuscita. Nuovo tentativo automatico.",
+    "error_proxyPassword": "Impossibile connettersi: il proxy della rete aziendale richiede una password, funzione non ancora supportata. Chieda al reparto IT di consentire {host} senza password oppure usi un'altra rete.",
+    "error_inspected": "Impossibile connettersi: la rete aziendale ispeziona le connessioni cifrate. Chieda al reparto IT di aggiungere un'eccezione per {host} oppure usi un'altra rete.",
     "error_download": "Download non riuscito. L'originale resta nell'archiviazione cloud. Nuovo tentativo.",
     "error_save": "Impossibile salvare. Verifica lo spazio su disco locale e la directory del progetto, quindi riprova.",
     "needsAttention": "Richiede attenzione",
