@@ -235,6 +235,8 @@ class MobileRelayClientHttpTest {
         });
         when(projectFileService.createFolder(anyLong(), any(), anyString(), anyLong()))
                 .thenAnswer(inv -> addNode(inv.getArgument(1), inv.getArgument(2), true));
+        when(projectFileService.createFolderQuietly(anyLong(), any(), anyString(), anyLong()))
+                .thenAnswer(inv -> addNode(inv.getArgument(1), inv.getArgument(2), true));
         when(projectFileService.createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong()))
                 .thenAnswer(inv -> {
                     callOrder.add("createFile:" + inv.getArgument(2));
@@ -286,9 +288,9 @@ class MobileRelayClientHttpTest {
             callOrder.add("moveNew:" + inv.getArgument(0) + "->" + inv.getArgument(1));
             return null;
         }).when(storageService).moveNew(anyString(), anyString());
-        when(projectFileService.createOrUpdateFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong()))
+        when(projectFileService.registerMirroredFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), anyLong()))
                 .thenAnswer(inv -> {
-                    callOrder.add("createOrUpdateFile:" + inv.getArgument(2));
+                    callOrder.add("registerMirroredFile:" + inv.getArgument(2));
                     ProjectFile f = addNode(inv.getArgument(1), inv.getArgument(2), false);
                     f.setFileType(inv.getArgument(3));
                     f.setFilePath(inv.getArgument(5));
@@ -328,6 +330,10 @@ class MobileRelayClientHttpTest {
                 "https://www.aiworkdeck.com", stateDir.toString(),
                 accountService, localIdentityService, projectRepository,
                 projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
+        var localProjects = mock(com.checkba.service.LocalProjectService.class);
+        when(localProjects.withReconciliationLock(anyLong(), any())).thenAnswer(inv ->
+                ((java.util.function.Supplier<?>) inv.getArgument(1)).get());
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "localProjects", localProjects);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "documentMirror", new DocumentMirrorWriter(
                 storageServiceFactory, new com.checkba.version.WorkSessionService(
                         mock(com.checkba.version.ProjectRepoService.class), null, null, null, null, null)));
@@ -1338,9 +1344,9 @@ class MobileRelayClientHttpTest {
                 "move 必须从临时 key 顶替到无 marker 的最终路径（路径唯一是覆盖语义的锚点）");
         int saveIdx = callOrder.indexOf("save:" + tmpKey);
         int moveIdx = callOrder.indexOf(moveStep);
-        int dbIdx = callOrder.indexOf("createOrUpdateFile:股权转让协议.docx");
+        int dbIdx = callOrder.indexOf("registerMirroredFile:股权转让协议.docx");
         assertTrue(saveIdx >= 0 && moveIdx > saveIdx && dbIdx > moveIdx,
-                "顺序必须是 save→move→createOrUpdateFile（字节先落、库后动），实际：" + callOrder);
+                "顺序必须是 save→move→registerMirroredFile（字节先落、库后动），实际：" + callOrder);
         assertEquals(1, acked.size(), "落盘完成才 ACK");
     }
 
@@ -1354,7 +1360,7 @@ class MobileRelayClientHttpTest {
         service().pollInbox();
 
         assertTrue(acked.isEmpty(), "没落成不许 ACK（留在中转区下轮重试）");
-        assertTrue(callOrder.stream().noneMatch(s -> s.startsWith("createOrUpdateFile:")),
+        assertTrue(callOrder.stream().noneMatch(s -> s.startsWith("registerMirroredFile:")),
                 "字节没落好绝不动库");
     }
 
