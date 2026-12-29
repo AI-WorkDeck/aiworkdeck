@@ -225,9 +225,10 @@ class DeletedBackupRetentionTest extends DesktopBackupFixture {
         relay.replaceDirectory(listed.userId, listed.device, "Synthetic", List.of(new MobileRelayStoreService.DirEntry("42", "Synthetic")));
         Desktop reopened = new Desktop(1);
         reopened.consent(false); reopened.consent(true);
-        for (Desktop desktop : List.of(unlisted, listed, reopened)) {
-            markedByTheOlderServer(desktop);
-            service.cleanDeleted();
+        List<Desktop> all = List.of(unlisted, listed, reopened);
+        all.forEach(this::markedByTheOlderServer);   // all of them first: one cleaning covers every account
+        service.cleanDeleted();
+        for (Desktop desktop : all) {
             assertEquals(1, desktop.rows().stream().filter(MobileFileBackup::isHeld).count());
             assertEquals(0, quota.usedBytes(desktop.userId, true));
         }
