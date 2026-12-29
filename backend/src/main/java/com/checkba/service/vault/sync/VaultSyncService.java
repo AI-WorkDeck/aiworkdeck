@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault.sync;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.vault.VaultEventService;
 import com.checkba.service.vault.VaultService;
@@ -232,11 +233,11 @@ public class VaultSyncService {
                 state = "offline";
             } catch (VaultSyncApi.ApiException e) {
                 state = e.status() == 401 || e.status() == 403 ? (e.status() == 401 ? "signed_out" : "no_access") : "error";
-                if (!state.equals(before)) log.info("vault sync stopped: {} {}", e.status(), e.code());
+                if (!state.equals(before)) log.info("vault sync stopped: {} {}", e.status(), LogSafe.token(e.code()));
             } catch (IOException | RuntimeException e) {
                 state = "error";
-                if (!"error".equals(before)) log.warn("vault sync failed", e);
-                else log.debug("vault sync failed again: {}", e.toString());
+                if (!"error".equals(before)) log.warn("vault sync failed", LogSafe.trace(e));
+                else log.debug("vault sync failed again: {}", LogSafe.why(e));
             } finally {
                 publish();
             }
@@ -314,7 +315,7 @@ public class VaultSyncService {
         try (var s = Files.list(home)) {
             s.filter(Files::isDirectory).forEach(VaultSyncState::clearBases);
         } catch (IOException e) {
-            log.debug("vault sync: clearing merge bases failed: {}", e.toString());
+            log.debug("vault sync: clearing merge bases failed: {}", LogSafe.why(e));
         }
     }
 
