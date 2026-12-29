@@ -251,6 +251,7 @@ export default {
   "tieredPricing": "長いコンテキストでは料金が高くなります",
   "noVisionTag": "画像入力非対応",
   "modelNoteLongFiles": "長い事件記録に適しています",
+  "modelNoteSafetyRetention": "提供元が安全性の確認のため内容の一部を保持することがあります",
   "modelNoVisionToast": "このモデルは画像を直接読み取ることができません。画像は認識されたテキスト（OCR）として処理されます。",
   "noModels": "まだモデルがありません。AI を使うには [[brand]] アカウントにサインインしてください。",
   "modelsLoading": "モデルを読み込んでいます…",
