@@ -191,7 +191,6 @@ export default {
   "deviceTokenTip": "สำหรับไคลเอนต์ภายนอก เช่น ส่วนเสริมของ Microsoft Office ในการเชื่อมต่อกับเครื่องนี้ โทเค็นมีความเทียบเท่ากับตัวตนการเข้าถึงของคุณ — โปรดเก็บรักษาให้ปลอดภัย",
   "officeAddinDownloadLabel": "ส่วนเสริม Office",
   "officeAddinDownloadAction": "ดาวน์โหลดตัวติดตั้ง",
-  "officeAddinManageAction": "ติดตั้ง / จัดการ",
   "tokenNameLabel": "ป้ายกำกับ",
   "tokenNamePlaceholder": "เช่น ส่วนเสริม Word (ไม่บังคับ)",
   "issueTokenBtn": "สร้างโทเค็น",

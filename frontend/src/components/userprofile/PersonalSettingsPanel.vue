@@ -195,7 +195,7 @@
       <SettingsSection v-if="isDesktop" :title="$t('account.deviceTokenGroupTitle')" :description="$t('account.deviceTokenTip')">
         <!-- Office 插件入口：桌面端优先直达内置一键安装，保留独立安装包下载作兜底（dev-board#71 / #1904） -->
         <SettingsRow :label="$t('account.officeAddinDownloadLabel')">
-          <text v-if="hasBuiltInOfficeAddin" class="bind-link" @tap="openBuiltInOfficeAddin">{{ $t('account.officeAddinManageAction') }}</text>
+          <text v-if="hasBuiltInOfficeAddin" class="bind-link" @tap="openBuiltInOfficeAddin">{{ $t('officeAddin.manageAction') }}</text>
           <text class="bind-link" @tap="openOfficeAddinDownload">{{ $t('account.officeAddinDownloadAction') }}</text>
         </SettingsRow>
         <SettingsRow :label="$t('account.tokenNameLabel')">

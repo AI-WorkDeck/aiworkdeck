@@ -191,7 +191,6 @@ export default {
   "deviceTokenTip": "Microsoft Office ऐड-इन जैसे बाहरी क्लाइंट को इस मशीन से कनेक्ट करने के लिए। एक टोकन आपकी एक्सेस पहचान के समान है — इसे सुरक्षित रखें।",
   "officeAddinDownloadLabel": "Office ऐड-इन",
   "officeAddinDownloadAction": "इंस्टॉलर डाउनलोड करें",
-  "officeAddinManageAction": "इंस्टॉल / प्रबंधन करें",
   "tokenNameLabel": "लेबल",
   "tokenNamePlaceholder": "जैसे Word Add-in (वैकल्पिक)",
   "issueTokenBtn": "टोकन जनरेट करें",

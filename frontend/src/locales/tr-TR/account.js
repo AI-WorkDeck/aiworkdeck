@@ -191,7 +191,6 @@ export default {
   "deviceTokenTip": "Microsoft Office eklentileri gibi harici istemcilerin bu makineye bağlanması içindir. Bir anahtar, erişim kimliğinize eşdeğerdir — güvenli bir şekilde saklayın.",
   "officeAddinDownloadLabel": "Office eklentisi",
   "officeAddinDownloadAction": "Yükleyiciyi indir",
-  "officeAddinManageAction": "Yükle / Yönet",
   "tokenNameLabel": "Etiket",
   "tokenNamePlaceholder": "örn. Word Eklentisi (isteğe bağlı)",
   "issueTokenBtn": "Anahtar Oluştur",

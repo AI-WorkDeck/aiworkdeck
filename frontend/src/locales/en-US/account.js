@@ -218,7 +218,6 @@ export default {
   deviceTokenTip: 'For external clients such as Microsoft Office add-ins to connect to this machine. A token is equivalent to your access identity — keep it safe.',
   officeAddinDownloadLabel: 'Office add-in',
   officeAddinDownloadAction: 'Download installer',
-  officeAddinManageAction: 'Install / Manage',
   tokenNameLabel: 'Label',
   tokenNamePlaceholder: 'e.g. Word Add-in (optional)',
   issueTokenBtn: 'Generate Token',

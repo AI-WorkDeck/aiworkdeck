@@ -191,7 +191,6 @@ export default {
   "deviceTokenTip": "Untuk klien luaran seperti pemalam Microsoft Office untuk disambungkan ke mesin ini. Token ini adalah sama seperti identiti akses anda — simpan dengan selamat.",
   "officeAddinDownloadLabel": "Pemalam Office",
   "officeAddinDownloadAction": "Muat turun pemasang",
-  "officeAddinManageAction": "Pasang / Urus",
   "tokenNameLabel": "Nama Catatan",
   "tokenNamePlaceholder": "cth. Pemalam Word (pilihan)",
   "issueTokenBtn": "Jana Token",

@@ -191,7 +191,6 @@ export default {
   "deviceTokenTip": "لربط العملاء الخارجيين مثل إضافات Microsoft Office بهذا الجهاز. الرمز يعادل هوية وصولك — احتفظ به في مكان آمن.",
   "officeAddinDownloadLabel": "إضافة Office",
   "officeAddinDownloadAction": "تنزيل برنامج التثبيت",
-  "officeAddinManageAction": "التثبيت / الإدارة",
   "tokenNameLabel": "التسمية",
   "tokenNamePlaceholder": "مثال: إضافة Word (اختياري)",
   "issueTokenBtn": "إنشاء رمز",

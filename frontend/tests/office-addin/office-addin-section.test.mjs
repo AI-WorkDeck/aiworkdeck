@@ -30,22 +30,22 @@ test('OfficeAddinSection mounts in AdminPane components view and PersonalSetting
 
   const personal = read('src/components/userprofile/PersonalSettingsPanel.vue')
   assert.match(personal, /emits:\s*\['open-office-addin'\]/)
-  assert.match(personal, /officeAddinManageAction/)
+  assert.match(personal, /officeAddin\.manageAction/)
 })
 
 test('OfficeAddinSection enforces plain user-facing copy and hides site labels unless mismatched or unchosen', () => {
   const src = read('src/components/settings/OfficeAddinSection.vue')
-  const code = src.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\/[^\n]*/g, '')
-  // Uses SettingsSection directly (no nested cards) and pure --awd-* tokens
-  assert.match(code, /<SettingsSection/)
-  assert.doesNotMatch(code, /#[0-9a-fA-F]{3,8}/, 'no hardcoded hex colors')
+  // Uses SettingsSection directly (no nested cards), no literal <button>, and pure --awd-* tokens
+  assert.match(src, /<SettingsSection/)
+  assert.doesNotMatch(src, /<button\b/)
+  assert.doesNotMatch(src, /#[0-9a-fA-F]{3,8}/, 'no hardcoded hex colors')
   // Site mismatch banner only renders when status.siteMismatch is true
-  assert.match(code, /v-if="status\.siteMismatch"/)
+  assert.match(src, /v-if="status\.siteMismatch"/)
   // Unchosen multi-site brand prompts site choice instead of defaulting to cn
-  assert.match(code, /v-if="needsSiteSelection"/)
+  assert.match(src, /v-if="needsSiteSelection"/)
   // macOS permission guidance uses openPermissionSettings (never mentions Full Disk Access)
-  assert.match(code, /handleOpenPermissionSettings/)
-  assert.doesNotMatch(code, /Privacy_AllFiles|fullDiskAccess|完全磁盘访问|Full Disk Access/i)
+  assert.match(src, /handleOpenPermissionSettings/)
+  assert.doesNotMatch(src, /Privacy_AllFiles|fullDiskAccess|完全磁盘访问|Full Disk Access/i)
 })
 
 test('all 20 locales avoid internal engineering jargon and Full Disk Access in Office add-in copy', async () => {
@@ -55,14 +55,13 @@ test('all 20 locales avoid internal engineering jargon and Full Disk Access in O
 
   const forbidden = /\b(wef|manifest|registry|sideload|tcc|full disk access)\b|注册表|清单|容器|完全磁盘访问|完整磁碟取用/i
   for (const locale of locales) {
-    const adminMod = await import(pathToFileURL(path.join(localesDir, locale, 'admin.js')).href)
-    const section = adminMod.default && adminMod.default.officeAddin
-    assert.ok(section && typeof section === 'object', `${locale}/admin.js missing officeAddin`)
+    const mod = await import(pathToFileURL(path.join(localesDir, locale, 'officeAddin.js')).href)
+    const section = mod.default
+    assert.ok(section && typeof section === 'object', `${locale}/officeAddin.js missing default export`)
+    assert.ok(section.manageAction, `${locale}/officeAddin.js missing manageAction`)
     for (const [k, v] of Object.entries(section)) {
       assert.equal(typeof v, 'string', `${locale}.officeAddin.${k} must be string`)
       assert.doesNotMatch(v, forbidden, `${locale}.officeAddin.${k} contains forbidden jargon: ${v}`)
     }
-    const accountMod = await import(pathToFileURL(path.join(localesDir, locale, 'account.js')).href)
-    assert.ok(accountMod.default && accountMod.default.officeAddinManageAction, `${locale}/account.js missing officeAddinManageAction`)
   }
 })

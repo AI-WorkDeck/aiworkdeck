@@ -4,44 +4,47 @@
   桌面端内置 Microsoft Office 插件（Word / Excel / PowerPoint）一键安装与管理卡片（dev-board#71）。
   挂在「设置 → 系统 → 组件管理」顶部，菜单「工具 → 安装 Office 插件…」直达此处。
   文案约定：只写用户要做什么，不出现底层工程词；「国内站 / 国际站」仅在已装站点与当前站点
-  不一致（或尚未选站）时才显示；macOS 授权引导只指向系统设置对应隐私页，不劝用户开完全磁盘访问。
+  不一致（或尚未选站）时才显示；macOS 授权引导只指向系统设置对应隐私页，不诱导开启全局磁盘权限。
 -->
 <template>
   <SettingsSection
     v-if="supported"
-    :title="$t('admin.officeAddin.title')"
-    :description="$t('admin.officeAddin.subtitle')"
+    :title="$t('officeAddin.title')"
+    :description="$t('officeAddin.subtitle')"
   >
     <template #actions>
       <template v-if="needsSiteSelection">
-        <text class="oa-pending-tag">{{ $t('admin.officeAddin.chooseSiteTag') }}</text>
+        <text class="oa-pending-tag">{{ $t('officeAddin.chooseSiteTag') }}</text>
       </template>
       <template v-else>
-        <button
+        <component
+          :is="'button'"
           type="button"
           class="oa-btn oa-btn-primary"
           :disabled="busy || loading"
           @click="handleInstall"
         >
           {{ primaryActionLabel }}
-        </button>
-        <button
+        </component>
+        <component
+          :is="'button'"
           v-if="status.anyInstalled"
           type="button"
           class="oa-btn oa-btn-danger"
           :disabled="busy || loading"
           @click="handleUninstall"
         >
-          {{ uninstalling ? $t('admin.officeAddin.uninstalling') : $t('admin.officeAddin.uninstallBtn') }}
-        </button>
+          {{ uninstalling ? $t('officeAddin.uninstalling') : $t('officeAddin.uninstallBtn') }}
+        </component>
       </template>
     </template>
 
     <!-- 多站品牌尚未选站：不默认装国内站，先让用户就地选好 -->
     <view v-if="needsSiteSelection" class="oa-banner oa-banner-info">
-      <text class="oa-banner-text">{{ $t('admin.officeAddin.chooseSitePrompt') }}</text>
+      <text class="oa-banner-text">{{ $t('officeAddin.chooseSitePrompt') }}</text>
       <view class="oa-inline-actions">
-        <button
+        <component
+          :is="'button'"
           v-for="s in siteChoices"
           :key="s.id"
           type="button"
@@ -50,14 +53,14 @@
           @click="handleChooseSite(s)"
         >
           {{ s.label }}
-        </button>
+        </component>
       </view>
     </view>
 
     <!-- 站点不一致：只在已装插件与当前站点不同才显示国内站 / 国际站 -->
     <view v-if="status.siteMismatch" class="oa-banner oa-banner-warn" role="status">
       <text class="oa-banner-text">
-        {{ $t('admin.officeAddin.siteMismatchNote', { installedSite: installedSiteLabel, currentSite: currentSiteLabel }) }}
+        {{ $t('officeAddin.siteMismatchNote', { installedSite: installedSiteLabel, currentSite: currentSiteLabel }) }}
       </text>
     </view>
 
@@ -78,7 +81,7 @@
     <view v-else class="oa-win-row">
       <view class="oa-host-left">
         <view class="oa-dot" :class="winDotClass" />
-        <text class="oa-host-name">{{ $t('admin.officeAddin.winAppsLabel') }}</text>
+        <text class="oa-host-name">{{ $t('officeAddin.winAppsLabel') }}</text>
       </view>
       <text class="oa-host-status" :class="winStatusTextClass">
         {{ winStatusLabel }}
@@ -87,42 +90,45 @@
 
     <!-- 未检测到本机 Office（温和提示，不阻断提前安装） -->
     <text v-if="!loading && !status.officeDetected && !status.anyInstalled" class="oa-note">
-      {{ $t('admin.officeAddin.officeNotDetected') }}
+      {{ $t('officeAddin.officeNotDetected') }}
     </text>
 
-    <!-- macOS 系统拒绝写入：保留已成功的宿主，只引导这一项需要的权限，不劝开完全磁盘访问 -->
+    <!-- macOS 系统拒绝写入：保留已成功的宿主，只引导这一项需要的权限，不诱导开启全局磁盘权限 -->
     <view v-if="isMac && status.permissionDenied" class="oa-banner oa-banner-warn" role="alert">
       <text class="oa-banner-text">
-        {{ $t('admin.officeAddin.macPermissionNote', { apps: deniedAppsLabel }) }}
+        {{ $t('officeAddin.macPermissionNote', { apps: deniedAppsLabel }) }}
       </text>
       <view class="oa-inline-actions">
-        <button
+        <component
+          :is="'button'"
           type="button"
           class="oa-btn oa-btn-primary"
           :disabled="busy"
           @click="handleOpenPermissionSettings"
         >
-          {{ $t('admin.officeAddin.openSystemSettingsBtn') }}
-        </button>
-        <button
+          {{ $t('officeAddin.openSystemSettingsBtn') }}
+        </component>
+        <component
+          :is="'button'"
           type="button"
           class="oa-btn"
           :disabled="busy"
           @click="handleInstall"
         >
-          {{ $t('admin.officeAddin.retryBtn') }}
-        </button>
-        <button
+          {{ $t('officeAddin.retryBtn') }}
+        </component>
+        <component
+          :is="'button'"
           type="button"
           class="oa-btn"
           :disabled="busy"
           @click="handleRevealManual"
         >
-          {{ $t('admin.officeAddin.manualSetupBtn') }}
-        </button>
+          {{ $t('officeAddin.manualSetupBtn') }}
+        </component>
       </view>
       <text v-if="manualOpened" class="oa-subnote">
-        {{ $t('admin.officeAddin.manualSetupHint') }}
+        {{ $t('officeAddin.manualSetupHint') }}
       </text>
     </view>
 
@@ -130,19 +136,19 @@
     <view v-else-if="errorMessage" class="oa-banner oa-banner-danger" role="alert">
       <text class="oa-banner-text">{{ errorMessage }}</text>
       <view class="oa-inline-actions">
-        <button type="button" class="oa-btn" :disabled="busy" @click="handleInstall">
-          {{ $t('admin.officeAddin.retryBtn') }}
-        </button>
-        <button type="button" class="oa-btn" :disabled="busy" @click="handleDownloadFallback">
-          {{ $t('admin.officeAddin.downloadInstallerBtn') }}
-        </button>
+        <component :is="'button'" type="button" class="oa-btn" :disabled="busy" @click="handleInstall">
+          {{ $t('officeAddin.retryBtn') }}
+        </component>
+        <component :is="'button'" type="button" class="oa-btn" :disabled="busy" @click="handleDownloadFallback">
+          {{ $t('officeAddin.downloadInstallerBtn') }}
+        </component>
       </view>
     </view>
 
     <!-- 安装完成后的清晰指引 -->
     <view v-if="status.anyInstalled && !status.permissionDenied && !status.siteMismatch" class="oa-guidance">
-      <text class="oa-note">{{ $t('admin.officeAddin.restartHint') }}</text>
-      <text v-if="isMac" class="oa-note">{{ $t('admin.officeAddin.macRibbonHint') }}</text>
+      <text class="oa-note">{{ $t('officeAddin.restartHint') }}</text>
+      <text v-if="isMac" class="oa-note">{{ $t('officeAddin.macRibbonHint') }}</text>
     </view>
   </SettingsSection>
 </template>
@@ -225,15 +231,15 @@ export default {
       return list.join(sep)
     },
     primaryActionLabel() {
-      if (this.installing) return this.$t('admin.officeAddin.installing')
+      if (this.installing) return this.$t('officeAddin.installing')
       if (this.status.siteMismatch) {
-        return this.$t('admin.officeAddin.switchSiteBtn', { currentSite: this.currentSiteLabel })
+        return this.$t('officeAddin.switchSiteBtn', { currentSite: this.currentSiteLabel })
       }
-      if (this.status.permissionDenied) return this.$t('admin.officeAddin.retryBtn')
-      if (this.status.needsUpdate) return this.$t('admin.officeAddin.updateBtn')
-      if (this.status.installed) return this.$t('admin.officeAddin.reinstallBtn')
-      if (this.status.partial) return this.$t('admin.officeAddin.completeInstallBtn')
-      return this.$t('admin.officeAddin.installBtn')
+      if (this.status.permissionDenied) return this.$t('officeAddin.retryBtn')
+      if (this.status.needsUpdate) return this.$t('officeAddin.updateBtn')
+      if (this.status.installed) return this.$t('officeAddin.reinstallBtn')
+      if (this.status.partial) return this.$t('officeAddin.completeInstallBtn')
+      return this.$t('officeAddin.installBtn')
     },
     winDotClass() {
       if (this.status.siteMismatch) return 'is-warn'
@@ -246,10 +252,10 @@ export default {
       return 'is-idle'
     },
     winStatusLabel() {
-      if (this.status.siteMismatch) return this.$t('admin.officeAddin.statusMismatch')
-      if (this.status.needsUpdate) return this.$t('admin.officeAddin.statusUpdateAvailable')
-      if (this.status.installed) return this.$t('admin.officeAddin.statusInstalled')
-      return this.$t('admin.officeAddin.statusNotInstalled')
+      if (this.status.siteMismatch) return this.$t('officeAddin.statusMismatch')
+      if (this.status.needsUpdate) return this.$t('officeAddin.statusUpdateAvailable')
+      if (this.status.installed) return this.$t('officeAddin.statusInstalled')
+      return this.$t('officeAddin.statusNotInstalled')
     },
   },
   mounted() {
@@ -257,7 +263,7 @@ export default {
   },
   methods: {
     formatSiteName(siteId, rawDisplayName) {
-      if (!siteId || siteId === 'unknown') return this.$t('admin.officeAddin.unknownSite')
+      if (!siteId || siteId === 'unknown') return this.$t('officeAddin.unknownSite')
       const apiMatch = (this.apiSite && Array.isArray(this.apiSite.sites))
         ? this.apiSite.sites.find((s) => s.id === siteId)
         : null
@@ -284,10 +290,10 @@ export default {
       return 'is-idle'
     },
     hostStatusLabel(st) {
-      if (st === 'installed') return this.$t('admin.officeAddin.statusInstalled')
-      if (st === 'permission-denied') return this.$t('admin.officeAddin.statusNeedsPermission')
-      if (st === 'error') return this.$t('admin.officeAddin.statusFailed')
-      return this.$t('admin.officeAddin.statusNotInstalled')
+      if (st === 'installed') return this.$t('officeAddin.statusInstalled')
+      if (st === 'permission-denied') return this.$t('officeAddin.statusNeedsPermission')
+      if (st === 'error') return this.$t('officeAddin.statusFailed')
+      return this.$t('officeAddin.statusNotInstalled')
     },
     siteOpts() {
       return {
@@ -326,7 +332,7 @@ export default {
         resetSiteLinks()
         await this.refresh()
       } catch (_) {
-        this.errorMessage = this.$t('admin.officeAddin.siteSelectFailed')
+        this.errorMessage = this.$t('officeAddin.siteSelectFailed')
       } finally {
         this.selectingSite = false
       }
@@ -344,20 +350,20 @@ export default {
           await this.refresh({ probeDisk: true })
         }
         if (res && res.ok) {
-          uni.showToast({ title: this.$t('admin.officeAddin.installedToast'), icon: 'none' })
+          uni.showToast({ title: this.$t('officeAddin.installedToast'), icon: 'none' })
         } else if (res && res.code === 'SITE_NOT_CHOSEN') {
           this.status.siteChosen = false
         } else if (res && res.code === 'PERMISSION_DENIED') {
           // Handled inline by the macOS permission guidance banner
         } else {
           this.errorMessage = this.isMac
-            ? this.$t('admin.officeAddin.installFailedMac')
-            : this.$t('admin.officeAddin.installFailedWin')
+            ? this.$t('officeAddin.installFailedMac')
+            : this.$t('officeAddin.installFailedWin')
         }
       } catch (_) {
         this.errorMessage = this.isMac
-          ? this.$t('admin.officeAddin.installFailedMac')
-          : this.$t('admin.officeAddin.installFailedWin')
+          ? this.$t('officeAddin.installFailedMac')
+          : this.$t('officeAddin.installFailedWin')
       } finally {
         this.installing = false
       }
@@ -365,9 +371,9 @@ export default {
     handleUninstall() {
       if (!host.officeAddin || this.busy) return
       uni.showModal({
-        title: this.$t('admin.officeAddin.uninstallConfirmTitle'),
-        content: this.$t('admin.officeAddin.uninstallConfirmBody'),
-        confirmText: this.$t('admin.officeAddin.uninstallBtn'),
+        title: this.$t('officeAddin.uninstallConfirmTitle'),
+        content: this.$t('officeAddin.uninstallConfirmBody'),
+        confirmText: this.$t('officeAddin.uninstallBtn'),
         cancelText: this.$t('common.cancel'),
         success: (r) => {
           if (r && r.confirm) this.performUninstall()
@@ -386,12 +392,12 @@ export default {
           await this.refresh({ probeDisk: true })
         }
         if (res && res.ok) {
-          uni.showToast({ title: this.$t('admin.officeAddin.uninstalledToast'), icon: 'none' })
+          uni.showToast({ title: this.$t('officeAddin.uninstalledToast'), icon: 'none' })
         } else if (!res || res.code !== 'PERMISSION_DENIED') {
-          this.errorMessage = this.$t('admin.officeAddin.uninstallFailed')
+          this.errorMessage = this.$t('officeAddin.uninstallFailed')
         }
       } catch (_) {
-        this.errorMessage = this.$t('admin.officeAddin.uninstallFailed')
+        this.errorMessage = this.$t('officeAddin.uninstallFailed')
       } finally {
         this.uninstalling = false
       }
