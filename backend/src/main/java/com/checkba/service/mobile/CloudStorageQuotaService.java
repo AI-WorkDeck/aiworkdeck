@@ -151,6 +151,19 @@ public class CloudStorageQuotaService {
     public boolean canWrite(Long userId) { return can(userId,"canWrite"); }
     public boolean canRead(Long userId) { return can(userId,"canRead"); }
     public boolean canUse(Long userId) { return can(userId,"canUse"); }
+    /**
+     * dev-board#2265: reading back existing backups never needs a plan; after expiry they stay downloadable
+     * (website pricing FAQ). Only an accepted postpaid account can be stopped, by its own frozen state.
+     */
+    public boolean canReadBackups(Long userId) {
+        var access=liveAccess(userId);
+        return access==null || Boolean.TRUE.equals(access.get("canRead"));
+    }
+    /** New backup bytes and metadata do need a plan or accepted postpaid billing, even when they add no bytes. */
+    public void requireBackupWrite(Long userId) {
+        requireCloudWrite(userId);
+        if(!canWrite(userId)) throw new CloudNoSpaceException(CloudBillingText.get("storageLimit"));
+    }
     private boolean can(Long userId,String capability) {
         var access=liveAccess(userId);
         return access!=null ? Boolean.TRUE.equals(access.get(capability)) : subscriptionQuota(userId)>0;
@@ -159,6 +172,21 @@ public class CloudStorageQuotaService {
         if (postpaidEnabled) try { output.putAll(cloudState(userId)); }
         catch(MobileBillingFailureException unavailable) { output.put("cloudAccess", Map.of(
                 "canUse",false,"canWrite",false,"canRead",false,"reason","billing_unavailable")); }
+    }
+    /** As {@link #appendCloudState}, with cloudAccess.canRead answering for existing backups: every phone app asks it. */
+    public void appendBackupState(Long userId, boolean subscribed, Map<String,Object> output) {
+        appendCloudState(userId,output);
+        boolean known=!postpaidEnabled;
+        if(output.get("billing") instanceof Map<?,?> money) {
+            if(Boolean.TRUE.equals(money.get("accepted"))) return;
+            known=true;
+        }
+        try { if(!known && !canReadBackups(userId)) return; }
+        catch(MobileBillingFailureException unavailable) { return; }
+        Map<String,Object> access=new java.util.LinkedHashMap<>(Map.of("canUse",subscribed,"canWrite",subscribed,"reason","subscription"));
+        if(output.get("cloudAccess") instanceof Map<?,?> current) current.forEach((key,value)->access.put(String.valueOf(key),value));
+        access.put("canRead",true);
+        output.put("cloudAccess",access);
     }
     public long persistentQuota(Long userId) {
         var access=liveAccess(userId);

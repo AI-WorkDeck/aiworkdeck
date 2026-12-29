@@ -2023,7 +2023,7 @@ paths:
                   - $ref: "#/components/schemas/MobileWorkspaceError"
   /api/mobile/backup-consent:
     get:
-      summary: 账户文件云备份决定，旧账户默认未决定且关闭
+      summary: 账户文件云备份决定，旧账户默认未决定且关闭；套餐到期后 cloudAccess.canRead 仍为 true、canWrite 为 false，已有备份可读可删
       parameters: [{ $ref: '#/components/parameters/SessionId' }]
       responses:
         "200":

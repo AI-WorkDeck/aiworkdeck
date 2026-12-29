@@ -80,6 +80,7 @@ export default {
     "storageFull": "Dung lượng đám mây đã đầy",
     "paused": "Đã tạm dừng",
     "planEnded": "Gói của bạn không hoạt động nên các bản sao lưu đám mây mới đã tạm dừng. Việc sao lưu sẽ tiếp tục sau khi bạn gia hạn. Tệp cục bộ không bị ảnh hưởng.",
+    "existingReadable": "Các bản sao lưu đám mây hiện có vẫn được giữ lại và bạn vẫn có thể mở chúng trên điện thoại.",
     "writesPaused": "Sao lưu đám mây đã tạm dừng do trạng thái thanh toán của tài khoản. Hãy kiểm tra trong Tài khoản và thanh toán. Tệp cục bộ không bị ảnh hưởng.",
     "syncing": "Đang đồng bộ hóa",
     "objectPending": "Các phiên bản tệp lớn chưa sao lưu xong. Tệp cục bộ và các phiên bản vẫn được giữ nguyên.",

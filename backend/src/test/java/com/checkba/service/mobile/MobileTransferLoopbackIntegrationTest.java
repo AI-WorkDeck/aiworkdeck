@@ -208,7 +208,14 @@ class MobileTransferLoopbackIntegrationTest {
         assertArrayEquals(expected,content.body());
         when(mobileBilling.balance(anyString())).thenReturn(new MobileBillingClient.BalanceResult(0L,"CNY","free",Map.of()));
         mobileBillingService.invalidateBalance(userId);
-        assertEquals(1,json("GET",preview,session,null).path("code").asInt());
+        // dev-board#2265: the plan ended. The copy is still listed and opens; an edited file is not uploaded.
+        JsonNode ended=json("GET","/api/mobile/backup-consent",session,null);
+        assertTrue(ended.path("enabled").asBoolean());assertFalse(ended.path("subscriptionActive").asBoolean());
+        assertTrue(ended.path("cloudAccess").path("canRead").asBoolean());assertFalse(ended.path("cloudAccess").path("canWrite").asBoolean());
+        Files.write(localFile,"%PDF-edited-after-expiry".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        desktop.syncFileBackups();Files.write(localFile,expected);
+        assertEquals("backup",json("GET","/api/mobile/catalog/"+project.getUid()+"/files",session,null).path("files").get(1).path("source").asText());
+        assertArrayEquals(expected,request("GET",preview,session,null).body());
         assertFalse(json("PUT","/api/mobile/backup-consent",session,Map.of("enabled",false,"consentVersion",MobileBackupService.CONSENT_VERSION)).path("enabled").asBoolean());
         assertEquals(1,json("GET",preview,session,null).path("code").asInt());
         backupService.cleanDeleted();assertTrue(backupRepository.findByUserId(userId).isEmpty());

@@ -80,6 +80,7 @@ export default {
     "storageFull": "雲端空間已滿",
     "paused": "已暫停",
     "planEnded": "目前方案未生效，新的雲端備份已暫停。續訂後會自動繼續，本機檔案不受影響。",
+    "existingReadable": "已有的雲端備份會保留，仍可在手機上開啟。",
     "writesPaused": "因帳戶帳務狀態，雲端備份已暫停。請開啟「帳戶與計費」查看，本機檔案不受影響。",
     "syncing": "同步中",
     "objectPending": "大檔案版本尚未完成雲端備份，本地檔案和版本仍保留。",

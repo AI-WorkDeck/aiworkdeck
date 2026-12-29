@@ -81,6 +81,7 @@ export default {
     "storageFull": "云空间已满",
     "paused": "已暂停",
     "planEnded": "当前套餐未生效，新的云端备份已暂停。续订后会自动继续，本机文件不受影响。",
+    "existingReadable": "已有的云端备份会保留，仍可在手机上打开。",
     "writesPaused": "因账户账务状态，云端备份已暂停。请打开“账户与计费”查看，本机文件不受影响。",
     "syncing": "同步中",
     "objectPending": "大文件版本尚未完成云端备份，本地文件和版本仍保留。",

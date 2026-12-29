@@ -80,6 +80,7 @@ export default {
     "storageFull": "Espace cloud plein",
     "paused": "En pause",
     "planEnded": "Votre forfait n'est pas actif : les nouvelles sauvegardes cloud sont en pause. Elles reprendront après le renouvellement. Les fichiers locaux ne sont pas affectés.",
+    "existingReadable": "Les sauvegardes cloud existantes sont conservées et vous pouvez toujours les ouvrir sur votre téléphone.",
     "writesPaused": "La sauvegarde cloud est en pause en raison de l'état de facturation de votre compte. Consultez la page Compte et facturation. Les fichiers locaux ne sont pas affectés.",
     "syncing": "Synchronisation",
     "objectPending": "Les versions des fichiers volumineux ne sont pas encore terminées d'être sauvegardées. Les fichiers et versions locaux sont conservés.",

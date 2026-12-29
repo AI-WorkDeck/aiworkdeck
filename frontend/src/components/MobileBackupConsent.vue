@@ -11,6 +11,7 @@
             <p>{{ $t('workbench.mobileBackup.enabledIntro') }}</p>
             <p v-if="canWrite">{{ $t('workbench.mobileBackup.pending') }}</p>
             <p v-else class="backup-notice">{{ $t('workbench.mobileBackup.' + blockedReason) }}</p>
+            <p v-if="!canWrite && state.cloudAccess?.canRead === true">{{ $t('workbench.mobileBackup.existingReadable') }}</p>
             <p v-if="state.objectBackup?.state === 'quota_full'" role="status" class="backup-error">{{ state.objectBackup.lastError }}</p>
             <p v-else-if="state.objectBackup?.state === 'pending'" role="status" class="backup-error">{{ $t('workbench.mobileBackup.objectPending') }} {{ state.objectBackup.lastError }}</p>
             <p v-else-if="state.objectBackup?.state === 'syncing'" role="status">{{ $t('workbench.mobileBackup.objectSyncing') }}</p>
@@ -67,7 +68,7 @@ export default {
     },
     /** Why an enabled backup is not uploading: plan ended, writes paused over billing, or terms not accepted yet. */
     blockedReason() {
-      if (this.state?.cloudAccess == null) return 'planEnded'
+      if (this.state?.cloudAccess == null || this.state.cloudAccess.reason === 'subscription') return 'planEnded'
       return this.state.billing?.accepted ? 'writesPaused' : 'accessRequired'
     },
     backupLabel() {

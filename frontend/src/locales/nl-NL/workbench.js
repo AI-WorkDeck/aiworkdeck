@@ -80,6 +80,7 @@ export default {
     "storageFull": "Cloudruimte vol",
     "paused": "Gepauzeerd",
     "planEnded": "Je abonnement is niet actief, dus nieuwe cloudback-ups zijn gepauzeerd. Ze gaan verder nadat je verlengt. Lokale bestanden blijven ongewijzigd.",
+    "existingReadable": "Bestaande cloudback-ups blijven bewaard en je kunt ze nog steeds op je telefoon openen.",
     "writesPaused": "Cloudback-up is gepauzeerd vanwege de factureringsstatus van je account. Controleer dit bij Account en facturering. Lokale bestanden blijven ongewijzigd.",
     "syncing": "Synchroniseren",
     "objectPending": "De back-up van grote bestandsversies is nog niet voltooid. Lokale bestanden en versies blijven behouden.",

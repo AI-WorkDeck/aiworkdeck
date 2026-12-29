@@ -80,6 +80,7 @@ export default {
     "storageFull": "Espaço na nuvem cheio",
     "paused": "Pausado",
     "planEnded": "Seu plano não está ativo, por isso os novos backups na nuvem estão pausados. Eles serão retomados após a renovação. Os arquivos locais não são afetados.",
+    "existingReadable": "Os backups existentes na nuvem são mantidos e você ainda pode abri-los no celular.",
     "writesPaused": "O backup na nuvem está pausado devido à situação de cobrança da sua conta. Verifique em Conta e cobrança. Os arquivos locais não são afetados.",
     "syncing": "Sincronizando",
     "objectPending": "As versões de arquivos grandes ainda não terminaram o backup. Os arquivos e versões locais estão preservados.",

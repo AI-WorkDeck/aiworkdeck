@@ -80,6 +80,7 @@ export default {
     "storageFull": "Cloud-Speicher voll",
     "paused": "Pausiert",
     "planEnded": "Ihr Tarif ist nicht aktiv, daher sind neue Cloud-Backups pausiert. Nach der Verlängerung werden sie fortgesetzt. Lokale Dateien sind nicht betroffen.",
+    "existingReadable": "Vorhandene Cloud-Sicherungen bleiben erhalten und lassen sich weiterhin auf dem Smartphone öffnen.",
     "writesPaused": "Das Cloud-Backup ist wegen des Abrechnungsstatus Ihres Kontos pausiert. Prüfen Sie ihn unter Konto und Abrechnung. Lokale Dateien sind nicht betroffen.",
     "syncing": "Synchronisierung",
     "objectPending": "Die Sicherung der Versionen großer Dateien ist noch nicht abgeschlossen. Lokale Dateien und Versionen bleiben erhalten.",

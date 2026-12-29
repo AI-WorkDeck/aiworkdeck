@@ -80,6 +80,7 @@ export default {
     "storageFull": "Ruang awan penuh",
     "paused": "Dijeda",
     "planEnded": "Pelan anda tidak aktif, jadi sandaran awan baharu dijeda. Sandaran akan disambung selepas anda memperbaharui. Fail setempat tidak terjejas.",
+    "existingReadable": "Sandaran awan sedia ada dikekalkan dan masih boleh dibuka pada telefon anda.",
     "writesPaused": "Sandaran awan dijeda kerana status pengebilan akaun anda. Semak di Akaun dan pengebilan. Fail setempat tidak terjejas.",
     "syncing": "Menyegerak",
     "objectPending": "Versi fail besar belum selesai disandarkan. Fail dan versi setempat dikekalkan.",

@@ -80,6 +80,7 @@ export default {
     "storageFull": "Bulut alanı dolu",
     "paused": "Duraklatıldı",
     "planEnded": "Planınız etkin olmadığı için yeni bulut yedeklemeleri duraklatıldı. Yenilediğinizde devam eder. Yerel dosyalar etkilenmez.",
+    "existingReadable": "Mevcut bulut yedekleri saklanır ve bunları telefonunuzda açmaya devam edebilirsiniz.",
     "writesPaused": "Hesabınızın faturalandırma durumu nedeniyle bulut yedekleme duraklatıldı. Hesap ve faturalandırma bölümünden kontrol edin. Yerel dosyalar etkilenmez.",
     "syncing": "Eşitleniyor",
     "objectPending": "Büyük dosya sürümlerinin yedeklemesi henüz tamamlanmadı. Yerel dosyalar ve sürümler korunmuştur.",

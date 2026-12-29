@@ -571,6 +571,8 @@ public class MobileRelayClientService {
             versionBackupScope=session.scope();
             consent=backupJson(session,"GET","/api/mobile/backup-consent",null);
             if(!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) {
+                // dev-board#2265: after a plan ends nothing new is uploaded, but history deleted here still leaves the cloud.
+                if(consent.path("enabled").asBoolean()) purgeDeletedHistory(session);
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",0,"lastError","");return;
             }
             if(quotaPaused(consent)) {

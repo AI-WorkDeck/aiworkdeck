@@ -12,8 +12,8 @@
   它给传输行/命令加 `previewOnly:true`，桌面再次检查真实本地文件名后才读文件上传。
   通用 `/transfer/pull` 和 `/catalog/.../content` 仍服务桌面/Office用途，不全面套用手机限制。
 - 手机云/备份原件入口是 `GET /api/mobile/preview/catalog/{uid}/files/{fileUid}/content`，
-  读取目录实际选定来源，要求账户有效订阅、`app_users` 上明确备份同意且扩展名支持；
-  未同意、订阅过期、备份缺失提示需桌面在线。不得把客户端文件名或本机账户权益当云端权限。
+  读取目录实际选定来源，要求 `app_users` 上明确备份同意且扩展名支持，**不要求有效订阅**（见下「订阅到期后的备份」）；
+  未同意、按量账户被冻结、备份缺失提示需桌面在线。不得把客户端文件名或本机账户权益当云端权限。
 - `GET/PUT /api/mobile/backup-consent` 保存账户决定；PUT 必须显式传 enabled 和当前
   `consentVersion:2026-10-11`。旧行 nullable 字段默认关闭/未决定，不替用户同意。
   返回 `enabled/decided/subscriptionActive/consentVersion/cleanupPending`。
@@ -26,6 +26,12 @@
 - `MobileFileBackup` 是独立于临时中转的持久行。服务端在同一用户锁下检查订阅、同意、项目
   归属、200MiB 单件限制、SHA256/实际长度与持久配额；备份和既有云项目共用 3GiB 池。
   替换先写新对象，旧对象转删除收据，待清理字节仍计占用，故替换需要整份新文件的余量。
+- **订阅到期后的备份（dev-board#2265）**：官网承诺「订阅到期后停止新增持久文件，已有文件仍可下载或删除」。到期、免费、配额 0 三种情况一样：
+  已有备份（文件与历史对象）照常列出、下载、删除，不因到期清理；新增、覆盖、清单和历史对象分块一律拒绝，回 `NO_CLOUD_SPACE` 与 `storageLimit` 文案。
+  读备份只用 `CloudStorageQuotaService.canReadBackups`，写备份只用 `requireBackupWrite`（零字节文件和清单不占配额，光靠 `requireAdditional` 拦不住）；
+  `canRead` 仍要有效订阅，留给日历、助理、记忆，不要混用。已接受后付费的账户仍按官网 cloud-state，冻结时不可读；账务查不到时拒绝。
+  `backup-consent` 由 `appendBackupState` 给出 `cloudAccess.canRead:true/canWrite:false`，四个手机端都看这个字段决定是否显示云端文件。
+  桌面端同意仍在但不能写时不读本机文件、不上传，只把本机已删的版本历史同步删除；本机单个文件的删除要等续订后的下一轮对账才删云端副本。
 - Blob 接缝新增 `putPersistent`：本地 `mobile-backup/`，OSS key `mobile-backup/{user}/{uuid}`。
   **旧 OSS setup 曾有全桶35天生命周期，换前缀并不够**：首次使用新版本前必须将真实桶规则
   限制为 `mobile-relay/` 并授予 GetBucketLifecycle；每次持久写先读取规则，若会过期备份则拒绝。
@@ -46,7 +52,7 @@
 - `/api/mobile/backup/version-objects/{sha}` GET 返回 parts/complete；`/parts/{index}` PUT 原始
   `application/octet-stream`（必须 Content-Length，query: deviceId/projectKey/size/partSha），
   `/complete` POST 验证所有块后才发布，`/parts/{index}` GET 只允许完整对象下载。
-  同意、有效订阅和账户目录归属对读写/状态均执行，不开放跨用户散列探测。
+  同意和账户目录归属对读写/状态均执行，写入另需有效订阅或按量权限（到期后可读不可写，dev-board#2265），不开放跨用户散列探测。
 - 实际 blob 复用 `MobileRelayBlobStore.putPersistent` 的 `mobile-backup/` 前缀及生命周期护栏；
   云对象不随下载、当前文件删除或手机 ACK 删除。关闭备份/注销立即禁读并标待删，60秒清理重试。
   上传失败/事务回滚保留删除收据，待删对象和未完成块仍计入同一持久配额。

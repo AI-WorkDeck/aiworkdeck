@@ -39,14 +39,14 @@ public class MobileBackupService {
     }
     private User user(Long id) { return users.findById(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found"))); }
     public boolean enabled(Long id) { return user(id).isFileCloudBackupEnabled(); }
-    public boolean eligible(Long id) { return enabled(id) && quota.canRead(id); }
+    public boolean eligible(Long id) { return enabled(id) && quota.canReadBackups(id); }
     public Map<String,Object> consent(Long id) {
         User u=user(id);
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("enabled",u.isFileCloudBackupEnabled() && !u.isCloudBackupPaused()); out.put("backupPaused",u.isCloudBackupPaused()); out.put("decided",u.getFileCloudBackupDecidedAt()!=null);
         try { out.put("subscriptionActive",quota.subscriptionQuota(id)>0);out.put("subscriptionAvailable",true); }
         catch (MobileBillingFailureException e) { out.put("subscriptionActive",false);out.put("subscriptionAvailable",false); }
-        quota.appendCloudState(id,out);
+        quota.appendBackupState(id,Boolean.TRUE.equals(out.get("subscriptionActive")),out);
         out.put("consentVersion",CONSENT_VERSION);
         out.put("cleanupPending",backups.findByUserId(id).stream().anyMatch(MobileFileBackup::isPendingDeletion)
                 || (versionObjects!=null && versionObjects.cleanupPending(id)));
@@ -68,7 +68,7 @@ public class MobileBackupService {
         return consent(id);
     }
     private void requirePublication(Long id) {
-        quota.requireCloudWrite(id);
+        quota.requireBackupWrite(id);
         if(user(id).isCloudBackupPaused() || !enabled(id)) throw new IllegalArgumentException(CloudBillingText.get("backupEnableBilling"));
     }
     public void requireEligible(Long id) { if (!eligible(id)) throw new IllegalArgumentException(offlineMessage()); }

@@ -569,7 +569,18 @@ class MobileApiContractTest {
                 .andExpect(header().longValue("Content-Length",bytes.length)).andExpect(openApi().isValid(validator));
         when(billing.balance(anyString())).thenReturn(new MobileBillingClient.BalanceResult(0L,"CNY","free",Map.of()));
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(mobileBillingService,"invalidateBalance",userId);
-        mvc.perform(get(contentPath).header("X-Session-Id",sid)).andExpect(jsonPath("$.code").value(1)).andExpect(openApi().isValid(validator));
+        // dev-board#2265: without a plan the stored copy still opens; a changed file is refused with the cloud space notice.
+        mvc.perform(get("/api/mobile/backup-consent").header("X-Session-Id",sid)).andExpect(jsonPath("$.subscriptionActive").value(false))
+                .andExpect(jsonPath("$.cloudAccess.canRead").value(true)).andExpect(jsonPath("$.cloudAccess.canWrite").value(false)).andExpect(openApi().isValid(validator));
+        mvc.perform(get(contentPath).header("X-Session-Id",sid)).andExpect(content().bytes(bytes)).andExpect(openApi().isValid(validator));
+        byte[] edited="%PDF-edited".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        mvc.perform(multipart("/api/mobile/backup/files").file(new MockMultipartFile("file","sample.pdf","application/pdf",edited))
+                .param("deviceId","backup-device").param("projectKey","42").param("fileId","2").param("uid",fileUid)
+                .param("name","sample.pdf").param("path","folder/sample.pdf").param("sha256",java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(edited)))
+                .header("X-Session-Id",sid).with(request -> {request.setMethod("PUT");return request;}))
+                .andExpect(jsonPath("$.code").value(1)).andExpect(jsonPath("$.reason").value("NO_CLOUD_SPACE"))
+                .andExpect(jsonPath("$.message").value(com.checkba.service.mobile.CloudBillingText.get("storageLimit"))).andExpect(openApi().isValid(validator));
+        mvc.perform(get(contentPath).header("X-Session-Id",sid)).andExpect(content().bytes(bytes));
         mvc.perform(put("/api/mobile/backup-consent").header("X-Session-Id",sid).contentType(APPLICATION_JSON)
                 .content("{\"enabled\":false,\"consentVersion\":\"2026-10-11\"}"))
                 .andExpect(jsonPath("$.enabled").value(false)).andExpect(jsonPath("$.cleanupPending").value(true)).andExpect(openApi().isValid(validator));

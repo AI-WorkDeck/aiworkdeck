@@ -80,6 +80,7 @@ export default {
     "storageFull": "Spazio cloud pieno",
     "paused": "In pausa",
     "planEnded": "Il tuo piano non è attivo, quindi i nuovi backup cloud sono in pausa. Riprenderanno dopo il rinnovo. I file locali non sono interessati.",
+    "existingReadable": "I backup cloud esistenti vengono conservati e puoi ancora aprirli sul telefono.",
     "writesPaused": "Il backup cloud è in pausa a causa dello stato di fatturazione del tuo account. Controlla in Account e fatturazione. I file locali non sono interessati.",
     "syncing": "Sincronizzazione",
     "objectPending": "Il backup delle versioni dei file di grandi dimensioni non è stato completato. I file e le versioni locali sono conservati.",

@@ -80,6 +80,7 @@ export default {
     "storageFull": "Espacio en la nube lleno",
     "paused": "En pausa",
     "planEnded": "Su plan no está activo, por lo que las nuevas copias en la nube están en pausa. Se reanudarán cuando lo renueve. Los archivos locales no se ven afectados.",
+    "existingReadable": "Las copias en la nube existentes se conservan y puede seguir abriéndolas en el teléfono.",
     "writesPaused": "La copia en la nube está en pausa por el estado de facturación de su cuenta. Compruébelo en Cuenta y facturación. Los archivos locales no se ven afectados.",
     "syncing": "Sincronizando",
     "objectPending": "Las versiones de archivos grandes no han terminado de hacer copia de seguridad. Los archivos y versiones locales se conservan.",

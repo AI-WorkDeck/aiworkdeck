@@ -81,6 +81,7 @@ export default {
     "storageFull": "Cloud space full",
     "paused": "Paused",
     "planEnded": "Your plan is not active, so new cloud backups are paused. They resume after you renew. Local files are unaffected.",
+    "existingReadable": "Existing cloud backups are kept, and you can still open them on your phone.",
     "writesPaused": "Cloud backup is paused because of your account's billing status. Open Account and billing to check it. Local files are unaffected.",
     "syncing": "Syncing",
     "objectPending": "Large-file versions have not finished backing up. Local files and versions are preserved.",

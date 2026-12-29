@@ -80,6 +80,7 @@ export default {
     "storageFull": "Ruang cloud penuh",
     "paused": "Dijeda",
     "planEnded": "Paket Anda tidak aktif, sehingga pencadangan cloud baru dijeda. Pencadangan berlanjut setelah Anda memperpanjang. File lokal tidak terpengaruh.",
+    "existingReadable": "Cadangan cloud yang sudah ada tetap disimpan dan masih dapat dibuka di ponsel Anda.",
     "writesPaused": "Pencadangan cloud dijeda karena status penagihan akun Anda. Periksa di Akun dan penagihan. File lokal tidak terpengaruh.",
     "syncing": "Menyinkronkan",
     "objectPending": "Versi file besar belum selesai dicadangkan. File lokal dan versi tetap dipertahankan.",

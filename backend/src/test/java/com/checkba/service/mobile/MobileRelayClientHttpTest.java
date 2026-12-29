@@ -1593,6 +1593,25 @@ class MobileRelayClientHttpTest {
         verify(objects).clearCloudPurge(7L);
     }
 
+    /** dev-board#2265: without a plan nothing is read or uploaded, but history deleted here still leaves the cloud. */
+    @Test
+    void deletedHistoryIsStillPurgedAfterThePlanEnded() throws Exception {
+        var consent=new java.util.concurrent.atomic.AtomicReference<>("{\"enabled\":false,\"subscriptionActive\":false,\"cloudAccess\":{\"canWrite\":false,\"canRead\":true}}");
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,consent.get()));
+        var objects=mock(com.checkba.version.objects.LocalVersionObjectStore.class);
+        when(objects.pendingCloudPurges()).thenReturn(List.of(7L));
+        List<String> events=java.util.Collections.synchronizedList(new ArrayList<>());
+        server.createContext("/api/mobile/backup/version-objects", ex->{events.add(ex.getRequestMethod());respond(ex,200,"{\"pendingDeletion\":1}");});
+        var client=service();org.springframework.test.util.ReflectionTestUtils.setField(client,"versionObjectStore",objects);
+        client.syncVersionObjectBackups();
+        assertTrue(events.isEmpty(),"backup is off: nothing to say to the cloud");
+        consent.set(consent.get().replace("\"enabled\":false","\"enabled\":true"));
+        client.syncVersionObjectBackups();
+        assertEquals(List.of("DELETE"),events);
+        verify(objects).clearCloudPurge(7L);verify(objects,never()).list(anyLong());
+        assertEquals("disabled",client.backupConsent().path("objectBackup").path("state").asText());
+    }
+
     /** dev-board#2240 review F1: one account's full quota must not pause or label another account's backups. */
     @Test
     void aFullQuotaPauseDoesNotCarryOverToAnotherAccount() throws Exception {
