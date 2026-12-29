@@ -133,7 +133,8 @@ test('Mac: a lost caffeinate is reported and retried later, a stopped one is not
   let failures = 0
   const mac = new MacosSystemSleepAssertion({ logger: quiet, now: () => clock, onUnexpectedFailure: () => failures++,
     spawn: (...args) => { const c = Object.assign(new EventEmitter(), { args, kill() { this.killed = true } }); children.push(c); return c } })
-  assert.ok(mac.start() && mac.start())
+  assert.ok(mac.start())
+  assert.ok(mac.start())
   assert.strictEqual(children.length, 1)
   assert.deepStrictEqual(children[0].args.slice(0, 2), ['/usr/bin/caffeinate', ['-i', '-s', '-w', String(process.pid)]])
   children[0].emit('error', new Error('x'))
@@ -187,7 +188,8 @@ function windows({ standby = false, refuse = () => false, load } = {}) {
 test('Windows: asks for the system and the app, and the display only where standby follows it', () => {
   for (const [standby, types] of [[false, 5], [true, 7], [null, 7]]) {
     const w = windows({ standby })
-    assert.ok(w.assertion.start() && w.assertion.start())
+    assert.ok(w.assertion.start())
+    assert.ok(w.assertion.start())
     assert.deepStrictEqual(w.types(), [types])
     w.assertion.stop()
     w.assertion.stop()
@@ -211,7 +213,8 @@ test('Windows: a refusal waits before the next try, a missing component names th
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let no = true
   const w = windows({ standby: true, refuse: () => no })
-  assert.strictEqual(w.assertion.start() || w.assertion.start(), false)
+  assert.strictEqual(w.assertion.start(), false)
+  assert.strictEqual(w.assertion.start(), false)
   assert.strictEqual(w.asked.length, 2)
   assert.strictEqual(w.assertion.fallbackBlockerType(), 'prevent-display-sleep')
   t.mock.timers.tick(30_000)
@@ -220,7 +223,8 @@ test('Windows: a refusal waits before the next try, a missing component names th
   assert.ok(w.assertion.start())
   let loads = 0
   const missing = windows({ load: () => { loads++; throw new Error('missing') } })
-  assert.strictEqual(missing.assertion.start() || missing.assertion.start(), false)
+  assert.strictEqual(missing.assertion.start(), false)
+  assert.strictEqual(missing.assertion.start(), false)
   assert.strictEqual(loads, 1)
   assert.strictEqual(missing.assertion.fallbackBlockerType(), 'prevent-app-suspension')
 })
