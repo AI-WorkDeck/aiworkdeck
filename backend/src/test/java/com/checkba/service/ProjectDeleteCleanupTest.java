@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.exception.ProjectDeletedException;
 import com.checkba.model.entity.AgentTodoList;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectAiMessage;
@@ -25,6 +26,9 @@ import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingStore;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.hibernate.event.spi.EventSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -44,10 +48,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -92,6 +98,7 @@ class ProjectDeleteCleanupTest {
     @Autowired @Qualifier("memoryEmbeddingStore") EmbeddingStore<TextSegment> vectors;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
+    @PersistenceContext EntityManager entityManager;
 
     // ---- 库外的内容 ----
 
@@ -201,6 +208,62 @@ class ProjectDeleteCleanupTest {
         }
     }
 
+    /** 核对已过、还没提交完的写入：删除等它提交，再一起删掉。 */
+    @Test void theDeletionWaitsForAWriteThatIsBeingCommitted() throws Exception {
+        long gone = project();
+        CountDownLatch committing = new CountDownLatch(1), release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> write = pool.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                files.saveAndFlush(file(gone));
+                // 排在闸的核对之后、数据库提交之前
+                entityManager.unwrap(EventSource.class).getActionQueue().registerProcess(session -> {
+                    committing.countDown();
+                    try {
+                        assertTrue(release.await(8, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+            }));
+            assertTrue(committing.await(20, TimeUnit.SECONDS));
+            Future<?> deletion = pool.submit(() -> projectService.deleteProject(gone));
+            assertThrows(TimeoutException.class, () -> deletion.get(700, TimeUnit.MILLISECONDS), "没有等那笔写入");
+            release.countDown();
+            write.get(20, TimeUnit.SECONDS);
+            deletion.get(20, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertFalse(projects.existsById(gone));
+        assertEquals(0, count("project_file", gone));
+    }
+
+    /** 不等到提交：后面可能还有上传、调模型这些收不回来的动作。 */
+    @Test void aLateRowIsRefusedWhenItIsInsertedNotOnlyAtTheCommit() {
+        long gone = project();
+        projectService.deleteProject(gone);
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            Throwable refused = assertThrows(RuntimeException.class, () -> files.saveAndFlush(file(gone)));
+            assertTrue(ProjectDeletedException.in(refused) != null, chain(refused));
+        });
+    }
+
+    /** 写到一半案卷被删，清目录的那一遍已经走过：自己把刚写的收走，不报成功。 */
+    @Test void aFileFinishedAfterTheDeletionTakesItselfAway() {
+        long gone = project();
+        var during = new java.io.FilterInputStream(bytes("late")) {
+            @Override public int read(byte[] b, int off, int len) throws java.io.IOException {
+                storage.markDeleted(gone);
+                return super.read(b, off, len);
+            }
+        };
+        assertThrows(RuntimeException.class, () -> storages.getStorageService().save("projects/" + gone + "/late.txt", during));
+        assertFalse(Files.exists(managed(gone)));
+    }
+
     @Test void aWriteThatArrivesAfterTheDeletionIsRefusedAndRebuildsNothing() {
         long gone = project();
         projectService.deleteProject(gone);
@@ -290,6 +353,31 @@ class ProjectDeleteCleanupTest {
         assertEquals(1, registered(gone), "刚删完的案卷要再盯一阵");
     }
 
+    /** 编号在删除时记下；之后同一段对话在别的案卷里又有了消息，它的东西就不再是被删案卷的。 */
+    @Test void aConversationThatMovedOnBeforeTheSweepKeepsItsRows() {
+        long gone = project(), kept = project();
+        String talk = talk(gone);
+        projectService.deleteProject(gone);
+        message(kept, talk);
+        todo(talk);
+        cleanups.sweep();
+        assertTrue(todos.findByConversationId(talk).isPresent());
+    }
+
+    /** 官方云上旧文件的存储键不在案卷目录下，登记里逐个列着。 */
+    @Test void storedObjectsListedInTheRecordAreDeleted() {
+        long gone = project();
+        String mine = "legacy-" + gone + ".docx", other = "legacy-" + gone + "-other.docx";
+        storages.getStorageService().save("old/" + mine, bytes("mine"));
+        storages.getStorageService().save("old/" + other, bytes("other"));
+        projectService.deleteProject(gone);
+        assertEquals(1, jdbc.update("update project_cleanup set payload = replace(payload, '\"keys\":[]', '\"keys\":[\"old/" + mine + "\"]') "
+                + "where project_id = ? and payload like '%\"keys\":[]%'", gone));
+        cleanups.sweep();
+        assertFalse(Files.exists(storage.resolve("old/" + mine)));
+        assertTrue(Files.exists(storage.resolve("old/" + other)));
+    }
+
     @Test void aRecordForACaseThatIsStillThereDeletesNothing() throws Exception {
         long alive = project(), gone = project();
         String talk = talk(alive);
@@ -323,6 +411,22 @@ class ProjectDeleteCleanupTest {
             assertEquals(List.of("mine.txt"), left.map(p -> p.getFileName().toString()).toList());
         }
         assertFalse(Files.exists(storage.globalRoot().resolve("projects").resolve(String.valueOf(id))));
+    }
+
+    /** 用户选的文件夹恰好就是应用给这个案卷的目录：仍是用户的，一个字节都不删。 */
+    @Test void aFolderOfTheUsersThatOverlapsTheManagedOneIsKept() throws Exception {
+        long id = project();
+        Files.createDirectories(managed(id));
+        Files.writeString(managed(id).resolve("mine.txt"), "mine");
+        Project project = projects.findById(id).orElseThrow();
+        project.setLocalRoot(managed(id).toString());
+        projects.save(project);
+        storage.invalidate(id);
+
+        projectService.deleteProject(id);
+        overdue(id);
+        cleanups.sweep();
+        assertEquals("mine", Files.readString(managed(id).resolve("mine.txt")));
     }
 
     // ---- 辅助 ----
