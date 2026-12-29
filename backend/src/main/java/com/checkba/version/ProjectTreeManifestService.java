@@ -96,7 +96,7 @@ public class ProjectTreeManifestService {
                             f.getParentId() == null ? null : uidById.get(f.getParentId()),
                             repoRelative(projectId, f.getFilePath()),
                             authorUsername(f.getUserId(), authorCache),
-                            ProjectFileAccessService.canAiRead(f) ? null : Boolean.TRUE))
+                            !ProjectFileAccessService.isAiMarked(f) ? null : Boolean.TRUE))
                     .toList();
             return new TreeManifest(TreeManifest.CURRENT_VERSION, nodes);
         } catch (Exception e) {
@@ -320,7 +320,7 @@ public class ProjectTreeManifestService {
             Set<String> unblockedUids = new HashSet<>();
             for (ProjectFile f : current.values()) {
                 if (Boolean.FALSE.equals(f.getAiBlocked()) && !Boolean.TRUE.equals(f.getIsDeleted())
-                        && ProjectFileAccessService.canAiRead(f) && f.getUid() != null) {
+                        && !ProjectFileAccessService.isAiMarked(f) && f.getUid() != null) {
                     unblockedUids.add(f.getUid());
                 }
             }
@@ -454,7 +454,7 @@ public class ProjectTreeManifestService {
             if (goingBack) {
                 for (ProjectFile f : projectFileRepository.findByProjectId(projectId)) {
                     if (!Boolean.TRUE.equals(f.getIsDeleted()) && !Boolean.TRUE.equals(f.getIsFolder())
-                            && !ProjectFileAccessService.canAiRead(f)) {
+                            && ProjectFileAccessService.isAiMarked(f)) {
                         aiBlockedCount++;
                     }
                 }
@@ -501,10 +501,10 @@ public class ProjectTreeManifestService {
         }
         for (RememberedAiMark mark : purged) marked.put(ProjectFileAccessService.pathKey(mark.getFilePath()), asFile(mark));
         for (ProjectFile f : rows) {
-            if (!ProjectFileAccessService.canAiRead(f)) marked.put(ProjectFileAccessService.pathKey(f.getFilePath()), f);
+            if (ProjectFileAccessService.isAiMarked(f)) marked.put(ProjectFileAccessService.pathKey(f.getFilePath()), f);
         }
         for (ProjectFile f : rows) {
-            if (Boolean.FALSE.equals(f.getAiBlocked()) && !Boolean.TRUE.equals(f.getIsDeleted()) && ProjectFileAccessService.canAiRead(f)) {
+            if (Boolean.FALSE.equals(f.getAiBlocked()) && !Boolean.TRUE.equals(f.getIsDeleted()) && !ProjectFileAccessService.isAiMarked(f)) {
                 marked.remove(ProjectFileAccessService.pathKey(f.getFilePath()));
             }
         }

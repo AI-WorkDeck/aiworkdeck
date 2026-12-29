@@ -156,7 +156,7 @@ class ClientAgentMessageCenterSourceTest {
 
         outdated(3, 1, null, agent("ACTIVE", PUBLISHED));
         var blocked = source.list(1L, 50).items().get(0);
-        assertTrue(blocked.title().contains("不给 AI 看") && blocked.toString().contains("仍可能看到"), blocked.toString());
+        assertTrue(blocked.title().contains("不给云端 AI 看") && blocked.toString().contains("仍可能看到") && blocked.toString().contains("暂停"), blocked.toString());
     }
 
     @Test

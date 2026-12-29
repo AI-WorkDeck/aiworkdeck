@@ -177,7 +177,10 @@ public class VersionToolActionService {
     /** What the AI gets to see: paths and titles do not name a file kept from it, under its earlier names either. */
     private Map<String, Object> visible(ResponseEntity<Map<String, Object>> response, long projectId, String... refs) {
         Map<String, Object> data = data(response);
-        if (manifests == null || Boolean.FALSE.equals(data.get("enabled"))) return data;
+        if (Boolean.FALSE.equals(data.get("enabled"))) return data;
+        // Earlier versions may hold a closed folder under a name nobody listed (dev-board#3009)
+        if (ProjectFileAccessService.hasLocalAiPlace(projectId)) return failure("LOCAL_AI_ONLY", ProjectFileAccessService.localAiHistoryNotice(), false);
+        if (manifests == null) return data;
         LinkedHashSet<String> allRefs = new LinkedHashSet<>();
         if (refs != null) {
             for (String ref : refs) if (ref != null && !ref.isBlank()) allRefs.add(ref);

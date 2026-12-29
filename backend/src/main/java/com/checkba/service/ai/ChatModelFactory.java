@@ -2192,12 +2192,13 @@ public class ChatModelFactory {
 
     private ChatLanguageModel getOrCreateOllamaModel(String modelName) {
         recordModelUse("OLLAMA", modelName, false);
-        String cacheKey = "ollama:" + modelName;
+        String baseUrl = resolveOllamaBaseUrl();
+        String cacheKey = "ollama:" + baseUrl + "|" + modelName;
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new Ollama ChatModel instance for: {}", modelName);
             AiModelProperties.Ollama config = aiModelProperties.getOllama();
             return DsmlSafeChatModel.of(OllamaChatModel.builder()
-                    .baseUrl(resolveOllamaBaseUrl())
+                    .baseUrl(baseUrl)
                     .modelName(modelName) // use param or config? use param to support multiple local models if needed
                     .temperature(config.getTemperature())
                     .timeout(config.getTimeout())
@@ -2288,12 +2289,13 @@ public class ChatModelFactory {
 
     private dev.langchain4j.model.chat.StreamingChatLanguageModel getOrCreateOllamaStreamingModel(String modelName) {
         recordModelUse("OLLAMA", modelName, true);
-        String cacheKey = "ollama_stream:" + modelName;
+        String baseUrl = resolveOllamaBaseUrl();
+        String cacheKey = "ollama_stream:" + baseUrl + "|" + modelName;
         return streamingModelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new Ollama StreamingChatModel for: {}", modelName);
             AiModelProperties.Ollama config = aiModelProperties.getOllama();
             return dev.langchain4j.model.ollama.OllamaStreamingChatModel.builder()
-                    .baseUrl(resolveOllamaBaseUrl())
+                    .baseUrl(baseUrl)
                     .modelName(modelName)
                     .temperature(config.getTemperature())
                     .timeout(config.getTimeout())
