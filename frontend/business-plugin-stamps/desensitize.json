@@ -15,7 +15,7 @@
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
-    "9f85792ae073dfd50af4e547c38182f40fca8b9f38b17ae425250396d6c15d77  frontend/src/components/DesensitizePane.vue",
+    "758419d53306b441afcb9de0cc31d436132c1e46fcb5e223e0c2f3cc0f46c963  frontend/src/components/DesensitizePane.vue",
     "38122d393f9f10107150f0344d92dfb0b54c02f97ba740c10eff5a48c36d2db0  frontend/src/locales/ar-SA/account.js",
     "48bdb6e8e9bfcb2a035acf60e437e2530f49150e17b97573aa9cbd252b944f56  frontend/src/locales/ar-SA/common.js",
     "5369fc50310157422e3250885cd140a260155b6d042067576dc45a5946e04291  frontend/src/locales/ar-SA/panels.js",
@@ -99,10 +99,10 @@
   },
   "outputs": [
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/desensitize/web/assets/index-B0ekNl3o.css",
-    "066a2026303615b19876b1d4a3d4c059f0742009e48a80890ffd69b4309060e9  official-plugins/desensitize/web/assets/index-GJ36CJxE.js",
-    "e3886ca14333a7f7a7a2848ea33b64c839d897298f4a5455e6d08fdc3e8932f5  official-plugins/desensitize/web/assets/pages-panel.BOn299Zr.js",
-    "dc9bdeda75bd16f33b2e00e8cdf0aaab7b384366e41ad5304d438821c2b6083c  official-plugins/desensitize/web/assets/panel-DY6HS55U.css",
+    "48bc1ca748420f9d6af925680e09a31929fbf8cb82038b667b018c59f589cdca  official-plugins/desensitize/web/assets/index-DP9EoYPL.js",
+    "e5020c8e2017cb9d5356905939a8b1116e52feff5e3b39639ca09177233f0887  official-plugins/desensitize/web/assets/pages-panel.B11NRB9F.js",
+    "03cd73e7314dd2564396203d9e89a84f0280ad4d181a3d6b3d73bb991a634da9  official-plugins/desensitize/web/assets/panel-Bi0ieQQK.css",
     "ccb52b5b07f98804f32f665090f1e341c9032687e16f3521466ce6d8277c5b77  official-plugins/desensitize/web/assets/uni.e5a378a4.css",
-    "212465db6203cabb4ade19dc392d333fa61195678c3d10f9781813a971fce861  official-plugins/desensitize/web/index.html"
+    "f2332e529c7978569a004b7805742494fa31993937f6fa0dac95aad36675eed6  official-plugins/desensitize/web/index.html"
   ]
 }

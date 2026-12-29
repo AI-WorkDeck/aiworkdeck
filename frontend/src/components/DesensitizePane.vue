@@ -573,7 +573,7 @@ export default {
 .strategies-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: var(--awd-space-1) var(--awd-space-2); }
 .strategy-item { display: flex; align-items: center; min-width: 0; min-height: var(--awd-control-sm); cursor: pointer; }
 .strategy-item:hover { background: var(--awd-panel-accent-wash); }
-.checkbox { width: 14px; height: 14px; flex-shrink: 0; border: 1px solid var(--awd-border-strong); border-radius: var(--awd-radius-sm); margin-right: var(--awd-space-2); display: flex; align-items: center; justify-content: center; }
+.checkbox { width: 14px; height: 14px; flex-shrink: 0; border: 1px solid var(--awd-border-strong); border-radius: var(--awd-radius-sm); margin-inline-end: var(--awd-space-2); display: flex; align-items: center; justify-content: center; }
 .checkbox.checked { background: var(--awd-accent); border-color: var(--awd-accent); }
 .check-mark { color: var(--awd-text-on-accent); font-size: var(--awd-panel-fs-meta); }
 /* 处理中不可选：看得出是灰的（dev-board#2488） */
