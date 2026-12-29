@@ -426,6 +426,10 @@ public class DocInsightService {
                                 List<List<Claim>> claimsByChunk, List<List<InlineDeepReview.Issue>> issuesByChunk) {
         // 同一块最多发两次：原调用 + 本轮那一次自动重试（整轮共享上限，见 DEEP_MAX_RETRIES）
         while (true) {
+            if (presence != null && !presence.exists(projectId)) {   // 案卷已删：不再花费用
+                run.fail(DEEP_REASON_FAILED);
+                return false;
+            }
             long remaining = deadline - nanoTime.getAsLong();
             if (remaining < deepBudget.minAttemptNanos()) {
                 run.fail(DEEP_REASON_BUDGET);
@@ -700,6 +704,17 @@ public class DocInsightService {
         this.presence = presence;
     }
 
+    /** 案卷锁内写库；案卷已删就不写并抛出，解析到此为止，后面的模型与外部检索都不再调用（dev-board#3032）。 */
+    private <T> T write(Long projectId, java.util.function.Supplier<T> body) {
+        if (presence == null) return body.get();
+        return presence.<java.util.function.Supplier<T>>write(projectId, () -> {
+            throw new IllegalArgumentException(LangText.of("项目已删除", "Project has been deleted"));
+        }, () -> {
+            T written = body.get();
+            return () -> written;
+        }).get();
+    }
+
     // ---------------------------------------------------------------- 发起
 
     /** 发起一次解析（异步）。返回时 run 已经以 RUNNING 落库，前端可以立刻开始轮询。 */
@@ -724,7 +739,8 @@ public class DocInsightService {
             run.setPhase(LangText.of("等待解析", "Waiting to parse"));
             run.setModel(PlatformAiUserScope.call(userId, chatModelFactory::smallHelperModelIdInEffect));
             run.setStartedAt(LocalDateTime.now());
-            run = runs.save(run);
+            DocInsightRun starting = run;
+            run = write(projectId, () -> runs.save(starting));
         } catch (RuntimeException e) {
             inFlight.remove(key);
             throw e;
@@ -735,7 +751,7 @@ public class DocInsightService {
             // 身份不跟随线程池，必须在提交时显式重放（见类注释「跨线程红线」）
             pool.submit(com.checkba.service.platform.PaidCallScope.wrap(() -> PlatformAiUserScope.run(userId, () -> {
                 try {
-                    phase(runId, LangText.of("读取文档", "Reading the document"));
+                    phase(runId, projectId, LangText.of("读取文档", "Reading the document"));
                     pipeline(runId, projectId, file, userId);
                 } finally {
                     inFlight.remove(key);
@@ -744,12 +760,12 @@ public class DocInsightService {
         } catch (RejectedExecutionException e) {
             String busy = LangText.of("解析任务较多，请稍后重试；本次未开始解析，不会调用 AI 或外部检索。",
                     "Parsing is busy. Please try again later; this request did not start AI or external lookups.");
-            try { fail(runId, busy); } finally { inFlight.remove(key); }
+            try { fail(runId, projectId, busy); } finally { inFlight.remove(key); }
             // The public exception handler preserves business messages only for IllegalArgumentException.
             throw new IllegalArgumentException(busy, e);
         } catch (RuntimeException e) {
             inFlight.remove(key);
-            fail(runId, e.getMessage());
+            fail(runId, projectId, e.getMessage());
             throw e;
         }
         return new StartResult(runId, docFileId, DocInsightRun.STATUS_RUNNING);
@@ -770,7 +786,7 @@ public class DocInsightService {
             r.setStatus(DocInsightRun.STATUS_FAILED);
             r.setError(LangText.of("上一次解析被中断（进程重启）", "The previous run was interrupted"));
             r.setFinishedAt(LocalDateTime.now());
-            runs.save(r);
+            write(projectId, () -> runs.save(r));
         }
     }
 
@@ -791,8 +807,8 @@ public class DocInsightService {
             List<DocInsightEntity> rows = persistEntities(runId, projectId, file.getId(),
                     resolved.entities(), resolved.hits());
 
-            Retrieved retrieved = retrieveAll(runId, rows);
-            List<DocInsightChecks.Finding> citations = validateCitations(runId, rows);
+            Retrieved retrieved = retrieveAll(runId, projectId, rows);
+            List<DocInsightChecks.Finding> citations = validateCitations(runId, projectId, rows);
             int found = persistFindings(runId, projectId, file.getId(), claims, text, citations);
 
             String resultSummary = summary(rows.size(), retrieved, found, truncated);
@@ -801,10 +817,10 @@ public class DocInsightService {
                         + LangText.of(" 个片段抽取失败，企业与一致性结论可能遗漏，请稍后重新解析",
                         " chunks failed; entities and consistency checks may be incomplete. Please retry later");
             }
-            done(runId, resultSummary);
+            done(runId, projectId, resultSummary);
         } catch (Throwable t) {
             log.warn("文档解析失败 runId={} fileId={}: {}", runId, file.getId(), LogSafe.why(t));
-            fail(runId, readable(t));
+            fail(runId, projectId, readable(t));
         }
     }
 
@@ -824,7 +840,7 @@ public class DocInsightService {
         List<String> chunks = DocInsightExtraction.chunks(text, props.getChunkChars(), props.getChunkOverlap());
         int failedChunks = 0;
         for (int i = 0; i < chunks.size(); i++) {
-            phase(runId, LangText.of("抽取实体 ", "Extracting entities ") + (i + 1) + "/" + chunks.size());
+            phase(runId, projectId, LangText.of("抽取实体 ", "Extracting entities ") + (i + 1) + "/" + chunks.size());
             // Recheck the account and Credits before every paid chunk, including cached models.
             // Configuration/account failures stop the whole run rather than skipping into another charge.
             ChatLanguageModel model = chatModelFactory.getSmallHelperModel();
@@ -867,7 +883,7 @@ public class DocInsightService {
      */
     private List<DocInsightEntity> persistEntities(Long runId, Long projectId, Long docFileId,
                                                    List<RawEntity> merged, Map<String, ProjectFile> docHits) {
-        List<DocInsightEntity> out = new ArrayList<>(merged.size());
+        List<DocInsightEntity> found = new ArrayList<>(merged.size());
         for (RawEntity e : merged) {
             DocInsightEntity row = new DocInsightEntity();
             row.setRunId(runId);
@@ -879,9 +895,13 @@ public class DocInsightService {
             row.setMentionsJson(mentionsJson(e.mentions()));
             row.setRetrievalStatus(DocInsightEntity.RETRIEVAL_PENDING);
             if (DocInsightEntity.KIND_DOC.equals(e.kind())) settleDoc(row, docHits.get(e.normKey()));
-            out.add(entities.save(row));
+            found.add(row);
         }
-        return out;
+        return write(projectId, () -> {
+            List<DocInsightEntity> out = new ArrayList<>(found.size());
+            for (DocInsightEntity row : found) out.add(entities.save(row));
+            return out;
+        });
     }
 
     /** 一轮 DOC 归并的结果：改写过归一键的实体表 + 归一键 → 命中文件。 */
@@ -968,11 +988,11 @@ public class DocInsightService {
     /** 一轮检索的完成情况。NOT_FOUND 也算<b>跑完了</b>——上游明确回「没有这一项」，不是故障。 */
     private record Retrieved(int ok, int notFound) {}
 
-    private Retrieved retrieveAll(Long runId, List<DocInsightEntity> rows) {
+    private Retrieved retrieveAll(Long runId, Long projectId, List<DocInsightEntity> rows) {
         int ok = 0;
         int notFound = 0;
         for (int i = 0; i < rows.size(); i++) {
-            phase(runId, LangText.of("检索外部库 ", "Querying external sources ") + (i + 1) + "/" + rows.size());
+            phase(runId, projectId, LangText.of("检索外部库 ", "Querying external sources ") + (i + 1) + "/" + rows.size());
             DocInsightEntity row = rows.get(i);
             try {
                 retrieveOne(row, false);
@@ -982,7 +1002,7 @@ public class DocInsightService {
                 row.setRetrievalNote(readable(e));
                 row.setFetchedAt(LocalDateTime.now());
             }
-            entities.save(row);   // 逐个落库：窗格轮询看到的是一个个点亮
+            write(projectId, () -> entities.save(row));   // 逐个落库：窗格轮询看到的是一个个点亮
             if (DocInsightEntity.RETRIEVAL_OK.equals(row.getRetrievalStatus())) ok++;
             else if (DocInsightEntity.RETRIEVAL_NOT_FOUND.equals(row.getRetrievalStatus())) notFound++;
         }
@@ -994,6 +1014,7 @@ public class DocInsightService {
                                List<DocInsightChecks.Finding> extra) {
         List<DocInsightChecks.Finding> found = new ArrayList<>(DocInsightChecks.run(claims, text));
         found.addAll(extra);
+        List<DocInsightFinding> rows = new ArrayList<>(found.size());
         for (DocInsightChecks.Finding f : found) {
             DocInsightFinding row = new DocInsightFinding();
             row.setRunId(runId);
@@ -1004,9 +1025,12 @@ public class DocInsightService {
             row.setTitle(f.title());
             row.setDetailJson(writeJson(f.detail()));
             row.setCreatedAt(LocalDateTime.now());
-            findings.save(row);
+            rows.add(row);
         }
-        return found.size();
+        return write(projectId, () -> {
+            rows.forEach(findings::save);
+            return rows.size();
+        });
     }
 
     // ---------------------------------------------------------------- 检索
@@ -1732,7 +1756,7 @@ public class DocInsightService {
      *       不该把上游打爆，也不该让一轮解析卡在这一步。</li>
      * </ul>
      */
-    private List<DocInsightChecks.Finding> validateCitations(Long runId, List<DocInsightEntity> rows) {
+    private List<DocInsightChecks.Finding> validateCitations(Long runId, Long projectId, List<DocInsightEntity> rows) {
         List<DocInsightChecks.Finding> out = new ArrayList<>();
         String server = props.getCitationServer();
         if (!StringUtils.hasText(server)) return out;
@@ -1746,7 +1770,7 @@ public class DocInsightService {
             if (arabic == null) continue;      // 条号转不成阿拉伯数字（上游只收数字），跳过
             if (checked >= MAX_CITATION_CHECKS) break;
             checked++;
-            phase(runId, LangText.of("校验法条引用 ", "Validating citations ") + checked);
+            phase(runId, projectId, LangText.of("校验法条引用 ", "Validating citations ") + checked);
             try {
                 DocInsightChecks.Finding f = checkCitation(row, server, parts[0], parts[1], arabic);
                 if (f != null) out.add(f);
@@ -1864,7 +1888,7 @@ public class DocInsightService {
         putIfText(a, "implement_date", str(entry, "implement_date"));
         if (a.isEmpty()) return;
         mergeRetrievalField(row, "authoritative", a);
-        entities.save(row);
+        write(row.getProjectId(), () -> entities.save(row));
     }
 
     private DocInsightChecks.Finding citationNotFound(String title, String citedArticle,
@@ -1978,7 +2002,7 @@ public class DocInsightService {
             }
         });
         throwLookupAccountFailure(userId, row);
-        return view(entities.save(row), true);
+        return view(write(projectId, () -> entities.save(row)), true);
     }
 
     /** 用户选中文字后明确点击在线查询；不创建解析任务、不落临时实体。 */
@@ -2087,28 +2111,36 @@ public class DocInsightService {
 
     // ---------------------------------------------------------------- 状态与工具
 
-    private void phase(Long runId, String phase) {
-        runs.findById(runId).ifPresent(r -> {
+    private void phase(Long runId, Long projectId, String phase) {
+        update(runId, projectId, r -> {
             r.setPhase(phase);
-            runs.save(r);
         });
     }
 
-    private void done(Long runId, String phase) {
-        runs.findById(runId).ifPresent(r -> {
+    private void done(Long runId, Long projectId, String phase) {
+        update(runId, projectId, r -> {
             r.setStatus(DocInsightRun.STATUS_DONE);
             r.setPhase(phase);
             r.setFinishedAt(LocalDateTime.now());
-            runs.save(r);
         });
     }
 
-    private void fail(Long runId, String error) {
-        runs.findById(runId).ifPresent(r -> {
+    private void fail(Long runId, Long projectId, String error) {
+        if (presence != null && !presence.exists(projectId)) return;   // 案卷已删：没有记录可写
+        update(runId, projectId, r -> {
             r.setStatus(DocInsightRun.STATUS_FAILED);
             r.setError(error);
             r.setFinishedAt(LocalDateTime.now());
-            runs.save(r);
+        });
+    }
+
+    private void update(Long runId, Long projectId, java.util.function.Consumer<DocInsightRun> change) {
+        write(projectId, () -> {
+            runs.findById(runId).ifPresent(r -> {
+                change.accept(r);
+                runs.save(r);
+            });
+            return null;
         });
     }
 

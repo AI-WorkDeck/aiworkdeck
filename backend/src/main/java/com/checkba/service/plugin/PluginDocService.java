@@ -108,6 +108,16 @@ public class PluginDocService {
         this.presence = presence;
     }
 
+    /** 案卷锁内执行 body；案卷已删按「项目不存在」报，什么都不写（dev-board#3032）。 */
+    private <T> T inCase(Long projectId, Supplier<T> body) {
+        return tx.execute(status -> {
+            if (presence != null && !presence.lock(projectId)) {
+                throw PluginBridgeException.notFound(LangText.of("项目不存在", "Project not found"));
+            }
+            return body.get();
+        });
+    }
+
     // ------------------------------------------------------------------ queries
 
     public List<Map<String, Object>> list(String pluginId, Long projectId, String kind) {
@@ -154,8 +164,10 @@ public class PluginDocService {
             d.setUpdatedBy(userId);
             d.setCreatedAt(now);
             d.setUpdatedAt(now);
-            docs.save(d);
-            return view(d);
+            return inCase(projectId, () -> {
+                docs.save(d);
+                return view(d);
+            });
         }
     }
 
@@ -256,7 +268,7 @@ public class PluginDocService {
         touched.addAll(expected.keySet());
 
         synchronized (lock(docId)) {
-            return tx.execute(status -> {
+            return inCase(projectId, () -> {
                 PluginDoc d = require(pluginId, projectId, docId);
                 Map<String, PluginDocEntry> current = new HashMap<>();
                 if (!touched.isEmpty()) {
@@ -369,7 +381,7 @@ public class PluginDocService {
             d.setVersion(d.getVersion() + 1);
             d.setUpdatedBy(userId);
             d.setUpdatedAt(LocalDateTime.now());
-            docs.save(d);
+            inCase(projectId, () -> docs.save(d));
         }
     }
 

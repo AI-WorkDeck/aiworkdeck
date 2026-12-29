@@ -2409,11 +2409,11 @@ class AssignmentEngineTest {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         AssistantAssignmentRun r = running(a, "k-done", "conv-done");
         runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("正文"));
-        when(outputs.save(any(), any(), any(), any())).thenAnswer(inv -> {
+        org.mockito.Mockito.doAnswer(inv -> {
             cases.delete(PROJECT);
             runs.deleteAll();
             return null;   // what AssignmentOutputs answers when the case is gone
-        });
+        }).when(outputs).save(any(), any(), any(), any());
 
         engine.dispatch();
 

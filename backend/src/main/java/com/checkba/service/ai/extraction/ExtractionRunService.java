@@ -623,7 +623,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             ExtractionCostService.Rate rate = costService.rate();
             run.setChannel(rate.channel());
             run.setCurrency(rate.currency());
-            if (!saveUnlessCaseDeleted(run)) throw PluginBridgeException.notFound(LangText.of("项目不存在", "Project not found"));
+            if (!saveUnlessCaseDeleted(run)) throw caseGone();
             RunCtx ctx = new RunCtx(run, cols);
             ctx.rate = rate;
             ctx.model = model;
@@ -645,7 +645,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     rc.setSpecJson(AnswerReconciler.write(spec));
                     colRows.add(rc);
                 }
-                runColumns.saveAll(colRows);
+                if (whileCaseExists(projectId, () -> runColumns.saveAll(colRows)) == null) throw caseGone();
                 List<ExtractionFile> rows = new ArrayList<>();
                 for (Long fid : fileIds) {
                     ExtractionFile row = new ExtractionFile();
@@ -667,13 +667,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     row.setUpdatedAt(now);
                     rows.add(row);
                 }
-                List<ExtractionFile> savedRows = saveInBatches(runFiles, rows, 500);
+                List<ExtractionFile> savedRows = whileCaseExists(projectId, () -> saveInBatches(runFiles, rows, 500));
+                if (savedRows == null) throw caseGone();
                 for (ExtractionFile row : savedRows) {
                     List<Long> members = groups.getOrDefault(row.getFileId(), List.of(row.getFileId()));
                     List<ProjectFile> memberFiles = members.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
                     ctx.files.put(row.getFileId(), work(ctx, row, byId.get(row.getFileId()), memberFiles));
                 }
-                markPending(ctx);
+                if (whileCaseExists(projectId, () -> markPending(ctx)) == null) throw caseGone();
                 live.put(run.getId(), ctx);
                 beginReading(ctx);
             } catch (RuntimeException e) {
@@ -947,7 +948,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
      * 开跑时：范围内的格子标 pending（旧答案保留，界面灰显）；同一列别的格子（不在范围或锁定跳过）
      * 问题改了的标 stale_prompt。
      */
-    private void markPending(RunCtx ctx) {
+    private List<ExtractionCell> markPending(RunCtx ctx) {
         ExtractionRun run = ctx.run;
         Map<String, ExtractionColumn> colById = new HashMap<>();
         for (ExtractionColumn c : ctx.cols) colById.put(c.id(), c);
@@ -997,7 +998,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 save.add(cell);
             }
         }
-        saveInBatches(cells, save, SAVE_BATCH_SIZE);
+        return saveInBatches(cells, save, SAVE_BATCH_SIZE);
     }
 
     private long nextSeq(String key) {
@@ -1515,8 +1516,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         int windowsDone = 0;
         for (boolean ok : windowOk) if (ok) windowsDone++;
         synchronized (ctx) {
-            if (ctx.cancelled) return;
-            writeCells(ctx, fw, cellsOut);
+            if (ctx.cancelled || !writeCells(ctx, fw, cellsOut)) return;
             fw.row.setWindowsTotal(wins.size());
             fw.row.setWindowsDone(windowsDone);
             boolean failedSome = !allIncomplete.isEmpty();
@@ -1749,6 +1749,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     log.warn("extraction run {} stopped: plugin {} is disabled or revoked", run.getId(), run.getPluginId());
                     return null;
                 }
+                if (presence != null && !presence.exists(run.getProjectId())) {
+                    // 案卷已删：不再替它花钱（dev-board#3032）
+                    synchronized (ctx) {
+                        stop(ctx);
+                    }
+                    return null;
+                }
                 if (ctx.callsReserved.incrementAndGet() > ctx.budget) {
                     ctx.callsReserved.decrementAndGet();
                     ctx.fatal = text(ctx, "AI 调用次数超过了预估，抽取已停下；点「继续」可接着读剩下的",
@@ -1857,9 +1864,29 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         return m;
     }
 
-    /** 在 synchronized(ctx) 里：一份文件的格子写库（upsert，seq++）。 */
+    /** 在 synchronized(ctx) 里：一份文件的格子写库（upsert，seq++）。案卷已删就停下这次运行，什么都不写，返回 false。 */
+    private boolean writeCells(RunCtx ctx, FileWork fw, Map<String, Map<String, Object>> out) {
+        ExtractionRun run = ctx.run;
+        var events = whileCaseExists(run.getProjectId(), () -> saveCells(ctx, fw, out));
+        if (events == null) {
+            stop(ctx);
+            return false;
+        }
+        if (!events.isEmpty()) {
+            // 单独一个事务：审阅动态没记成，不能连累已经写好的格子
+            whileCaseExists(run.getProjectId(), () -> {
+                tabularAuditHook.onCellsExtracted(run, fw.row.getFileId(), events);
+                return true;
+            });
+        }
+        run.setCellsDone(Math.min(run.getCellsTotal(), run.getCellsDone() + out.size()));
+        return true;
+    }
+
+    /** 写格子，返回要记的审阅动态。 */
     @SuppressWarnings("unchecked")
-    private void writeCells(RunCtx ctx, FileWork fw, Map<String, Map<String, Object>> out) {
+    private List<com.checkba.service.tabular.TabularAuditHook.ExtractedCellEvent> saveCells(RunCtx ctx, FileWork fw,
+                                                                                         Map<String, Map<String, Object>> out) {
         ExtractionRun run = ctx.run;
         Map<String, ExtractionCell> existing = new HashMap<>();
         for (ExtractionCell c : cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
@@ -1915,10 +1942,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             }
         }
         cells.saveAll(save);
-        if (tabularAuditHook != null && auditEvents != null && !auditEvents.isEmpty()) {
-            tabularAuditHook.onCellsExtracted(run, fw.row.getFileId(), auditEvents);
-        }
-        run.setCellsDone(Math.min(run.getCellsTotal(), run.getCellsDone() + out.size()));
+        return auditEvents == null ? List.of() : auditEvents;
     }
 
     private static String summarizeCellValue(String basis, String valueJson, String detail) {
@@ -1954,8 +1978,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     null, null, failure)));
         }
         synchronized (ctx) {
-            if (ctx.cancelled) return;
-            writeCells(ctx, fw, out);
+            if (ctx.cancelled || !writeCells(ctx, fw, out)) return;
             fw.row.setStatus(ExtractionFile.FAILED);
             fw.row.setFailureClass(cls);
             fw.row.setFailureDetail(cap(detail, 200));
@@ -2043,10 +2066,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         try {
             if (!saveUnlessCaseDeleted(ctx.run)) {
                 // 案卷已删，删除时这一行已经结束并清空：停下，什么都不写回去
-                ctx.cancelled = true;
-                ctx.queue.clear();
-                releaseTexts(ctx);
-                live.remove(ctx.run.getId());
+                stop(ctx);
                 return;
             }
         } catch (RuntimeException e) {
@@ -2060,16 +2080,30 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
     }
 
+    /** 在 synchronized(ctx) 里：只在内存里停下这次运行，不碰数据库。 */
+    private void stop(RunCtx ctx) {
+        ctx.cancelled = true;
+        ctx.queue.clear();
+        releaseTexts(ctx);
+        live.remove(ctx.run.getId());
+    }
+
+    /** 锁住案卷行再写；案卷已删就不写，返回 null（dev-board#3032）。 */
+    private <T> T whileCaseExists(Long projectId, java.util.function.Supplier<T> body) {
+        return presence == null ? body.get() : presence.write(projectId, null, body);
+    }
+
+    private static PluginBridgeException caseGone() {
+        return PluginBridgeException.notFound(LangText.of("项目不存在", "Project not found"));
+    }
+
+    private void requireCase(Long projectId) {
+        if (presence != null && !presence.exists(projectId)) throw caseGone();
+    }
+
     /** 锁住案卷行再存；案卷已删就不存，返回 false（dev-board#3020：那一行留着核对花费，内容已清空）。 */
     private boolean saveUnlessCaseDeleted(ExtractionRun run) {
-        if (presence == null) {
-            runs.save(run);
-            return true;
-        }
-        return presence.write(run.getProjectId(), false, () -> {
-            runs.save(run);
-            return true;
-        });
+        return whileCaseExists(run.getProjectId(), () -> runs.save(run)) != null;
     }
 
     // ================================================================== confirm / cancel / resume
@@ -2089,6 +2123,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             throw PluginBridgeException.denied(LangText.of("只有发起这次抽取的人能确认费用", "Only the person who started this run can confirm its cost"));
         }
         synchronized (startLock) {
+            requireCase(projectId);
             RunCtx ctx = live.get(runId);
             if (ctx == null) {
                 r = runs.findById(runId).orElse(r);
@@ -2154,6 +2189,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     /** 继续：中断、停下或部分失败（AI 出错）的运行，把没完成的文件重新排队。付费人本人才能继续。 */
     public void resume(String pluginId, Long projectId, Long userId, String runId) {
         ExtractionRun r = requireRun(pluginId, projectId, runId);
+        requireCase(projectId);
         if (!r.getUserId().equals(userId)) {
             throw PluginBridgeException.denied(LangText.of("只有发起这次抽取的人能继续（费用记在发起人名下）",
                     "Only the person who started this run can resume it (it is billed to them)"));
@@ -2218,7 +2254,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             Map<Long, FileWork> keep = new LinkedHashMap<>(ctx.files);
             ctx.files.clear();
             for (FileWork fw : redo) ctx.files.put(fw.row.getFileId(), fw);
-            markPending(ctx);
+            if (whileCaseExists(projectId, () -> markPending(ctx)) == null) throw caseGone();
             ctx.files.clear();
             ctx.files.putAll(keep);
             live.put(runId, ctx);
@@ -2385,7 +2421,16 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
     }
 
+    /** 案卷删除已提交：停下它在内存里的运行。这时没有事务，不碰数据库；云端清理不发这个事件，靠写库前的核对停下。 */
+    @EventListener
     public void onProjectDeleted(com.checkba.service.ProjectService.ProjectDeletedEvent event) {
+        for (RunCtx ctx : live.values()) {
+            if (ctx.run.getProjectId() != event.projectId()) continue;
+            ctx.cancelled = true;
+            synchronized (ctx) {
+                stop(ctx);
+            }
+        }
     }
 
     @Override

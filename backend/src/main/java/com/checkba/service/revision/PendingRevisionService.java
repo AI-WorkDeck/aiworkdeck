@@ -79,6 +79,13 @@ public class PendingRevisionService {
         this.assignmentRuns = assignmentRuns;
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
     /** 文件版本令牌：最近更新时间（毫秒）+ 字节数；任何一次保存都会改变它。 */
     public static String fileVersion(ProjectFile f) {
         long ts = f.getUpdatedAt() == null ? 0L
