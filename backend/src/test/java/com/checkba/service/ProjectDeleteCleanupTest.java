@@ -125,6 +125,35 @@ class ProjectDeleteCleanupTest {
         for (Path file : ofTheTalk) assertTrue(Files.exists(file), file + " 被误删");
     }
 
+    /** 数据保护评估插件的材料；没删成的下一次清扫接着删，删除时还在跑的评估写回来的也删。 */
+    @Test void assessmentsOfTheCaseGoAndAreNotFollowedThroughLinks() throws Exception {
+        long gone = project(), kept = project();
+        Path root = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data").resolve("dpia-workbench");
+        Path mine = assessment(root, 1, gone), colleague = assessment(root, 2, gone), other = assessment(root, 1, kept);
+        Path outside = Files.createTempDirectory(Path.of("target").toAbsolutePath(), "outside-");
+        Files.writeString(outside.resolve("keep.txt"), "keep");
+        Files.createSymbolicLink(mine.resolve("exports"), outside);
+        Path linked = Files.createDirectories(root.resolve("u3")).resolve("p" + gone);
+        Files.createSymbolicLink(linked, outside);
+
+        projectService.deleteProject(gone);
+
+        for (Path dir : List.of(mine, colleague, linked)) assertFalse(Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS), dir + " 还在");
+        assertTrue(Files.exists(other.resolve("state.json")), "别的案卷的被误删");
+        assertTrue(Files.exists(outside.resolve("keep.txt")), "跟着链接删到了外面");
+
+        assessment(root, 1, gone);
+        cleanups.sweep();
+        assertFalse(Files.exists(mine), "晚到的又留下了");
+        assertTrue(Files.exists(other.resolve("state.json")));
+    }
+
+    private static Path assessment(Path root, long user, long project) throws Exception {
+        Path dir = Files.createDirectories(root.resolve("u" + user).resolve("p" + project));
+        Files.writeString(dir.resolve("state.json"), "{}");
+        return dir;
+    }
+
     @Test void settingsKeptPerCaseGoWithTheCase() {
         long gone = project(), kept = project();
         for (long id : new long[]{gone, kept}) {

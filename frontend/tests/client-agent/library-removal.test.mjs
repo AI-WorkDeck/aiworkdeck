@@ -171,6 +171,24 @@ test('the confirm says clients\' questions and the published notes go too, only 
   assert.equal((await confirmWith({ linked: true, removed: true, myRole: 'OWNER' }, never)).shown.content, plain + KEEPS)
 })
 
+// The assessment plugin keeps its material outside the case folder; it goes with the case.
+test('the confirm says assessment material goes too when there is some, or when that cannot be read', async () => {
+  const ask = async (status, getAlsoDeleted) => {
+    let shown
+    await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers: clientsOnly, getAssistant: assistant(OPEN), getAlsoDeleted, dialog: async (o) => { shown = o; return { confirm: true, option: false } }, t })
+    return shown.content.split('\n').map((k) => k.replace('projects.delete', ''))
+  }
+  const asked = []
+  const some = async (id) => { asked.push(id); return { data: { assessments: true } } }
+  assert.deepEqual(await ask({ linked: false }, some), ['ConfirmContent', 'AssessmentsAlso', 'Keeps'])
+  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some), ['ConfirmContent', 'AssessmentsAlso', 'AssistantAlso', 'Keeps'])
+  assert.deepEqual(asked, [7, 7])
+  assert.deepEqual(await ask({ linked: false }, async () => ({ data: { assessments: false } })), ['ConfirmContent', 'Keeps'])
+  for (const unreadable of [async () => { throw new Error('offline') }, async () => null]) {
+    assert.deepEqual(await ask({ linked: false }, unreadable), ['ConfirmContent', 'AssessmentsMaybe', 'Keeps'])
+  }
+})
+
 // Transcripts live in the database: keeping the folder does not keep them. Without a folder of the lawyer's own, no word about one.
 test('the confirm says recording transcripts go too, only when the case has recordings', async () => {
   const ask = async (status, getMeetings, localRoot) => {
@@ -274,6 +292,8 @@ test('both delete entry points and the Clients list use the library removal', ()
     assert.match(src, /confirmProjectDelete\([^)]*check: checkCloud, getMembers: getCloudMembers/, rel)
     assert.match(src, /getCloudMembers, getAssistant: clientAgentProject, getServerAssistant: serverClientAgent, getProject, dialog/, rel)
     assert.match(src, /confirmProjectDelete\([^)]*getMeetings: getMeetingRecordings/, rel)
+    assert.match(src, /getMeetings: getMeetingRecordings, getAlsoDeleted: getProjectAlsoDeleted,/, rel)
+    assert.match(src, /import \{[^}]*getProjectAlsoDeleted[^}]*\} from '@\/services\/api\.js'/, rel)
     assert.match(src, /import \{[^}]*getMeetingRecordings[^}]*\} from '@\/services\/api\.js'/, rel)
     assert.match(src, /import \{[^}]*\bgetProject\b[^}]*\} from '@\/services\/api\.js'/, rel)
     assert.match(src, /assistantOpen, turnOffAssistant: \(id\) => setClientAgentStatus\(id, 'PAUSED'\)/, rel)

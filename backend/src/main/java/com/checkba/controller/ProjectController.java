@@ -324,6 +324,16 @@ public class ProjectController {
     }
 
     /**
+     * 删除确认框要写明的、别处问不到的内容（dev-board#3020）：插件给这个案卷存的评估材料。
+     */
+    @GetMapping("/{id}/also-deleted")
+    public Map<String, Object> alsoDeleted(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) throws java.io.IOException {
+        return Map.of("code", 0, "data", Map.of("assessments", false));
+    }
+
+    /**
      * 删除项目
      */
     @DeleteMapping("/{id}")
