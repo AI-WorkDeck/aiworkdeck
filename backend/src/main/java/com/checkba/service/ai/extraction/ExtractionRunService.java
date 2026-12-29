@@ -2385,6 +2385,9 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
     }
 
+    public void onProjectDeleted(com.checkba.service.ProjectService.ProjectDeletedEvent event) {
+    }
+
     @Override
     public void onTableDeleted(String pluginId, Long projectId, String tableRef) {
         List<ExtractionRun> list = runs.findByPluginIdAndProjectIdAndTableRef(pluginId, projectId, tableRef);
