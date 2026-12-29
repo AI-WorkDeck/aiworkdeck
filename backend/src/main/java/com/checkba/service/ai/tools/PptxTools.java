@@ -659,28 +659,38 @@ public class PptxTools implements AgentToolComponent {
     /**
      * 把占位落盘（publish）和数据库登记放进同一事务里：事务内 availablePlace 会真正占住 pathClaims，
      * 直到提交或回滚清理完才释放，消除并发看不到占位的窗口（dev-board#2706）。
+     * 回滚清理前先核对文件内容（用户已替换的不删），并以独立新事务查登记，且在外层事务释放连接后兜底再清一次，
+     * 避免数据库提交断线时在磁盘留下未登记文件。
      */
     private ProjectFile publishAndRegister(Path temp, Long projectId, Long parentId, String requestedName,
                                            long fileSize, ProjectFileService.NewFilePlace[] placedOut) throws java.io.IOException {
         String wpsId = "pptx_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        byte[] expectedSha256 = sha256(temp);
+        ProjectFileService.NewFilePlace[] placed = (placedOut != null && placedOut.length > 0)
+                ? placedOut : new ProjectFileService.NewFilePlace[1];
+        Path[] localPathOut = new Path[1];
+        java.util.concurrent.atomic.AtomicBoolean cleaned = new java.util.concurrent.atomic.AtomicBoolean(false);
         java.util.function.Supplier<ProjectFile> work = () -> {
-            // 官方云在事务内先拿所有者写锁再选名落盘，桌面/自托管则在同一事务内占住 pathClaims（dev-board#2706）
-            projectFileService.requireCloudSpaceForNewFile(projectId);
+            // 官方云在事务内先拿所有者写锁（不重复查余额），桌面/自托管在同一事务内占住 pathClaims（dev-board#2706）
+            projectFileService.lockProjectForNewFile(projectId);
             ProjectFileService.NewFilePlace place;
             try {
                 place = publish(temp, projectId, parentId, requestedName);
             } catch (Exception e) {
                 throw new PublishPlaceException(e);
             }
-            if (placedOut != null && placedOut.length > 0) placedOut[0] = place;
+            placed[0] = place;
             Path localPath = storageResolver.resolve(place.filePath());
+            localPathOut[0] = localPath;
             if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
                 org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                         new org.springframework.transaction.support.TransactionSynchronization() {
                             @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                             @Override public void afterCompletion(int status) {
                                 if (status != STATUS_COMMITTED) {
-                                    removeUnregistered(projectId, parentId, place.name(), localPath);
+                                    if (removeUnregistered(projectId, parentId, place.name(), localPath, fileSize, expectedSha256)) {
+                                        cleaned.set(true);
+                                    }
                                 }
                             }
                         });
@@ -691,13 +701,23 @@ public class PptxTools implements AgentToolComponent {
                         fileSize, place.filePath(), wpsId, AGENT_USER_ID);
             } catch (RuntimeException e) {
                 if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-                    removeUnregistered(projectId, parentId, place.name(), localPath);
+                    if (removeUnregistered(projectId, parentId, place.name(), localPath, fileSize, expectedSha256)) {
+                        cleaned.set(true);
+                    }
                 }
                 throw e;
             }
         };
         if (transactionManager != null) {
-            return new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> work.get());
+            try {
+                return new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> work.get());
+            } catch (RuntimeException e) {
+                // 外层事务已结束且原连接已释放：若 afterCompletion 中因断线等原因没清掉，再清一次
+                if (placed[0] != null && localPathOut[0] != null && !cleaned.get()) {
+                    removeUnregistered(projectId, parentId, placed[0].name(), localPathOut[0], fileSize, expectedSha256);
+                }
+                throw e;
+            }
         }
         return work.get();
     }
@@ -758,13 +778,55 @@ public class PptxTools implements AgentToolComponent {
         return pf;
     }
 
-    /** 没登记成的新文件删掉；项目里已有这个名字的登记（含回收站）、或查不了时留着。 */
-    private void removeUnregistered(Long projectId, Long parentId, String name, Path file) {
+    /**
+     * 没登记成的新文件删掉：先比对内容（用户已换过文件则不动），再用独立新事务查库（避开已断开的原连接），
+     * 项目里已有这个名字的登记（含回收站）或查不了时留着。返回 true 表示本次已明确处理（删除、保留或本就不存在）。
+     */
+    private boolean removeUnregistered(Long projectId, Long parentId, String name, Path file,
+                                       long expectedSize, byte[] expectedSha256) {
         try {
-            if (projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(projectId, parentId, name)) return;
+            if (!Files.exists(file)) return true;
+            if (expectedSha256 != null && !matchesWrittenFile(file, expectedSize, expectedSha256)) return true;
+            boolean registered = isRegisteredInFreshTx(projectId, parentId, name);
+            if (registered) return true;
+            if (expectedSha256 != null && !matchesWrittenFile(file, expectedSize, expectedSha256)) return true;
             Files.deleteIfExists(file);
+            return true;
         } catch (Exception e) {
             log.warn("Could not remove the unregistered PPTX of project {}", projectId, LogSafe.trace(e));
+            return false;
+        }
+    }
+
+    private boolean isRegisteredInFreshTx(Long projectId, Long parentId, String name) {
+        if (transactionManager != null) {
+            var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tx.setReadOnly(true);
+            return Boolean.TRUE.equals(tx.execute(status ->
+                    projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(projectId, parentId, name)));
+        }
+        return projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(projectId, parentId, name);
+    }
+
+    private static boolean matchesWrittenFile(Path file, long expectedSize, byte[] expectedSha256) throws java.io.IOException {
+        if (!Files.exists(file) || Files.size(file) != expectedSize) return false;
+        return java.util.Arrays.equals(sha256(file), expectedSha256);
+    }
+
+    private static byte[] sha256(Path file) throws java.io.IOException {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            try (java.io.InputStream in = Files.newInputStream(file)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    if (n > 0) md.update(buf, 0, n);
+                }
+            }
+            return md.digest();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 
@@ -1034,19 +1096,19 @@ public class PptxTools implements AgentToolComponent {
         if (prompt != null) return prompt;
         if (!ownsServiceProject(serviceProjectId)) return serviceProjectNotFound(serviceProjectId);
 
-        ToolContext preCtx = ToolContextHolder.get();
-        if (preCtx != null && preCtx.projectId() != null) {
-            try {
-                projectFileService.requireCloudSpaceForNewFile(preCtx.projectId());
-            } catch (Exception e) {
-                if (NewFileFailure.outOfSpace(e)) {
-                    return NewFileFailure.error(e);
-                }
-                throw e;
-            }
-        }
-
         try {
+            ToolContext preCtx = ToolContextHolder.get();
+            if (preCtx != null && preCtx.projectId() != null) {
+                try {
+                    projectFileService.requireCloudSpaceForNewFile(preCtx.projectId());
+                } catch (Exception e) {
+                    if (NewFileFailure.outOfSpace(e)) {
+                        return NewFileFailure.error(e);
+                    }
+                    throw e;
+                }
+            }
+
             // 构建模型配置（用于生成干净背景图）
             PptxServiceClient.ModelConfig modelConfig = buildModelConfig(modelId);
             log.info("Using model config for editable export: imageModel={}", modelConfig.getImageModel());
@@ -1104,39 +1166,33 @@ public class PptxTools implements AgentToolComponent {
         String base = StringUtils.hasText(exportedFilename) ? exportedFilename
                 : (StringUtils.hasText(requestedName) ? requestedName : "presentation_editable");
         base = Paths.get(base).getFileName().toString().replaceAll("\\.[pP][pP][tT][xX]?$", "");
+        String targetName = base + ".pptx";
+        Path temp = null;
         try {
-            String name = base + ".pptx";
-            String storagePath = buildPhysicalPath(projectId, null, name);
-            Path localPath = storageResolver.resolve(storagePath);
-            for (int n = 2; Files.exists(localPath)
-                    || projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, null, name).isPresent(); n++) {
-                name = base + " (" + n + ").pptx";
-                storagePath = buildPhysicalPath(projectId, null, name);
-                localPath = storageResolver.resolve(storagePath);
-            }
-            Files.createDirectories(localPath.getParent());
-            String wpsId = "pptx_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 8);
-            // 先下到临时文件，再以「目标不存在才搬」的方式进位：published 之后删的才一定是自己写的
-            Path temp = localPath.resolveSibling(".pptx-export-" + UUID.randomUUID() + ".pptx");
-            boolean published = false;
-            try {
-                pptxServiceClient.downloadPptx(serviceUrl, temp.toString());
-                Files.move(temp, localPath);
-                published = true;
-                projectFileService.createOrUpdateFile(projectId, null, name, "pptx",
-                        Files.size(localPath), storagePath, wpsId, AGENT_USER_ID);
-            } catch (Exception e) {
-                if (published) removeUnregistered(projectId, null, name, localPath);
-                throw e;
-            } finally {
-                Files.deleteIfExists(temp);
-            }
+            Path projectDir = storageResolver.projectRoot(projectId);
+            Files.createDirectories(projectDir);
+            temp = projectDir.resolve(".pptx-export-" + UUID.randomUUID() + ".pptx");
+            pptxServiceClient.downloadPptx(serviceUrl, temp.toString());
+            long fileSize = Files.size(temp);
+            ProjectFileService.NewFilePlace[] placedOut = new ProjectFileService.NewFilePlace[1];
+            ProjectFile pf = publishAndRegister(temp, projectId, null, targetName, fileSize, placedOut);
+            String savedName = (pf != null && StringUtils.hasText(pf.getName())) ? pf.getName()
+                    : (placedOut[0] != null ? placedOut[0].name() : targetName);
             try { editorBridgeService.sendRefreshFilesAction(); }
             catch (Exception e) { log.warn("PPTX saved, but the file list could not be refreshed", LogSafe.trace(e)); }
-            return name;
+            return savedName;
+        } catch (PublishPlaceException pe) {
+            Throwable cause = pe.getCause() != null ? pe.getCause() : pe;
+            log.warn("Failed to place editable PPTX into project {}", projectId, LogSafe.trace(cause));
+            return "错误：" + NewFileFailure.detail(cause);
         } catch (Exception e) {
             log.warn("Failed to save editable PPTX into project {}", projectId, LogSafe.trace(e));
             return "错误：" + NewFileFailure.detail(e);
+        } finally {
+            if (temp != null) {
+                try { Files.deleteIfExists(temp); }
+                catch (Exception e) { log.warn("Could not remove temporary editable PPTX of project {}", projectId, LogSafe.trace(e)); }
+            }
         }
     }
 

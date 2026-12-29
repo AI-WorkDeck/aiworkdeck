@@ -835,12 +835,77 @@ class NewFileCloudSpaceTest {
                 assertEveryRowHasItsOwnFile();
                 var all = new StringBuilder();
                 for (ProjectFile f : rows()) all.append(new com.checkba.service.DocumentTextService(storages).extractText(f));
-                // 官方云里 write_file 可能排在前一个提交之后才开始：那是对同一份文件的更新，不是并发新建
-                if (overlapping || route.file.endsWith(".docx")) assertEquals(2, rows().size());
-                if (rows().size() == 2) assertTrue(all.toString().contains("MARK0") && all.toString().contains("MARK1"), "第 " + k + " 轮少了一份：" + all);
+                assertEquals(2, rows().size(), "第 " + k + " 轮登记条数不对：" + rows().stream().map(ProjectFile::getName).toList());
+                assertTrue(all.toString().contains("MARK0") && all.toString().contains("MARK1"), "第 " + k + " 轮少了一份：" + all);
                 clearFiles();
             }
         });
+    }
+
+    @Test
+    @DisplayName("官方云：两个会话都在对方提交前开始写同一个新文件名，两份内容都在；提交后再写则就地覆盖")
+    void officialCloudConcurrentWriteBeforeCommitKeepsBothAndSequentialOverwrites() throws Exception {
+        assertTrue(quotaService.isEnabled());
+        space(CloudStorageQuotaService.PRO_BYTES);
+        var firstBeforeCommit = new java.util.concurrent.CountDownLatch(1);
+        var letFirstCommit = new java.util.concurrent.CountDownLatch(1);
+        var firstCall = new java.util.concurrent.atomic.AtomicBoolean(true);
+        doAnswer(inv -> {
+            if (firstCall.compareAndSet(true, false)) {
+                firstBeforeCommit.countDown();
+                assertTrue(letFirstCommit.await(15, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return null;
+        }).when(sessions).onChangeSignal(anyLong(), anyLong(), any());
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var secondThread = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var secondStarted = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var f1 = pool.submit(() -> {
+                ProjectContextHolder.setProjectId(String.valueOf(project));
+                try { return write(Route.TEXT_ROOT, "MARK0"); }
+                finally { ProjectContextHolder.clear(); }
+            });
+            assertTrue(firstBeforeCommit.await(15, java.util.concurrent.TimeUnit.SECONDS), "第一个请求应已写完盘但尚未提交");
+            var f2 = pool.submit(() -> {
+                secondThread.set(Thread.currentThread());
+                ProjectContextHolder.setProjectId(String.valueOf(project));
+                secondStarted.countDown();
+                try { return write(Route.TEXT_ROOT, "MARK1"); }
+                finally { ProjectContextHolder.clear(); }
+            });
+            assertTrue(secondStarted.await(15, java.util.concurrent.TimeUnit.SECONDS));
+            // 等第二个请求执行完锁前同名查询并在所有者行锁上等待（此时第一个请求尚未提交）
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline) {
+                Thread t = secondThread.get();
+                if (t != null && (t.getState() == Thread.State.WAITING || t.getState() == Thread.State.TIMED_WAITING
+                        || t.getState() == Thread.State.BLOCKED)) break;
+                Thread.sleep(5);
+            }
+            letFirstCommit.countDown();
+            String out1 = assertInstanceOf(String.class, f1.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            String out2 = assertInstanceOf(String.class, f2.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(success(out1), out1);
+            assertTrue(success(out2), out2);
+            assertEquals(2, rows().size(), "两个并发新建必须留下 2 份登记");
+            assertEveryRowHasItsOwnFile();
+            var all = new StringBuilder();
+            for (ProjectFile f : rows()) all.append(new com.checkba.service.DocumentTextService(storages).extractText(f));
+            assertTrue(all.toString().contains("MARK0") && all.toString().contains("MARK1"), "少了一份内容：" + all);
+
+            // 提交后再顺序写同名文件：应对已有文件就地覆盖，不新增第三份
+            reset(sessions);
+            String out3 = assertInstanceOf(String.class, write(Route.TEXT_ROOT, "MARK2"));
+            assertTrue(success(out3), out3);
+            assertEquals(2, rows().size(), "对已有文件顺序再写应就地覆盖");
+            assertTrue(Files.readString(root.resolve("稿.txt")).contains("MARK2"));
+            clearFiles();
+        } finally {
+            letFirstCommit.countDown();
+            pool.shutdownNow();
+        }
     }
 
     @Test

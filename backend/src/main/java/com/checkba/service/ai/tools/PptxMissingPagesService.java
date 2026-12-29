@@ -80,18 +80,19 @@ public class PptxMissingPagesService {
         if (original == null) return "错误：PPTX 已生成但找不到这份演示文稿的生成记录";
         String recorded = languageOf(projectId, fileId);
         String language = recorded != null ? recorded : requestedLanguage != null && !requestedLanguage.isBlank() ? requestedLanguage : "zh";
-        try {
-            projectFileService.requireCloudSpaceForNewFile(projectId);
-        } catch (Exception e) {
-            if (NewFileFailure.outOfSpace(e)) {
-                return NewFileFailure.error(e);
-            }
-            throw e;
-        }
-        String taskId = conversationId == null ? null
-                : backgroundTaskService.registerTask(conversationId, userId, TaskInfo.TaskType.PPTX_GENERATE, 10 * 60);
+        String taskId = null;
         Path temp = null;
         try {
+            try {
+                projectFileService.requireCloudSpaceForNewFile(projectId);
+            } catch (Exception e) {
+                if (NewFileFailure.outOfSpace(e)) {
+                    return NewFileFailure.error(e);
+                }
+                throw e;
+            }
+            taskId = conversationId == null ? null
+                    : backgroundTaskService.registerTask(conversationId, userId, TaskInfo.TaskType.PPTX_GENERATE, 10 * 60);
             PptxServiceClient.ModelConfig config = pptxTools.buildModelConfig(null);
             String name = completedName(original.getName());
             // 临时文件放在目标文件夹里：定名是原子改名，不能跨盘

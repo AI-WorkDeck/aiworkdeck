@@ -389,4 +389,280 @@ class PptxAndWriteFileFollowups2706Test {
         assertTrue(err.getMessage().contains("notes.md"), err.getMessage());
         assertEquals("old", new String(service.getFileBytes(existing.getId()), StandardCharsets.UTF_8));
     }
+
+    @Test
+    @DisplayName("复核#1 官方云两个会话并发写同一个新文件名（30 轮）：两份内容全部保留")
+    void officialCloudTwoSessionsConcurrentWriteFileKeepsBothContents() throws Exception {
+        ReflectionTestUtils.setField(quotaService, "enabled", true);
+        FileTools ft = new FileTools(service, files, mock(EditorBridgeService.class), null, resolver, null, export, styles, null);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int k = 0; k < 30; k++) {
+                final int round = k;
+                String name = "会议" + round + ".md";
+                var firstBeforeCommit = new CountDownLatch(1);
+                var letFirstCommit = new CountDownLatch(1);
+                var firstCall = new java.util.concurrent.atomic.AtomicBoolean(true);
+                doAnswer(inv -> {
+                    if (firstCall.compareAndSet(true, false)) {
+                        firstBeforeCommit.countDown();
+                        assertTrue(letFirstCommit.await(15, TimeUnit.SECONDS));
+                    }
+                    return null;
+                }).when(sessions).onChangeSignal(anyLong(), anyLong(), any());
+
+                var secondThread = new java.util.concurrent.atomic.AtomicReference<Thread>();
+                var secondStarted = new CountDownLatch(1);
+                Future<String> f1 = pool.submit(() -> {
+                    ProjectContextHolder.setProjectId(String.valueOf(project));
+                    try { return ft.write_file(name, "MARK0-" + round, project, null); }
+                    finally { ProjectContextHolder.clear(); }
+                });
+                assertTrue(firstBeforeCommit.await(15, TimeUnit.SECONDS));
+                Future<String> f2 = pool.submit(() -> {
+                    secondThread.set(Thread.currentThread());
+                    ProjectContextHolder.setProjectId(String.valueOf(project));
+                    secondStarted.countDown();
+                    try { return ft.write_file(name, "MARK1-" + round, project, null); }
+                    finally { ProjectContextHolder.clear(); }
+                });
+                assertTrue(secondStarted.await(15, TimeUnit.SECONDS));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (System.nanoTime() < deadline) {
+                    Thread t = secondThread.get();
+                    if (t != null && (t.getState() == Thread.State.WAITING || t.getState() == Thread.State.TIMED_WAITING
+                            || t.getState() == Thread.State.BLOCKED)) break;
+                    Thread.sleep(2);
+                }
+                letFirstCommit.countDown();
+                String out1 = f1.get(30, TimeUnit.SECONDS);
+                String out2 = f2.get(30, TimeUnit.SECONDS);
+                assertTrue(out1.contains("success"), "第 " + k + " 轮 f1: " + out1);
+                assertTrue(out2.contains("success"), "第 " + k + " 轮 f2: " + out2);
+                String base = "会议" + k;
+                StringBuilder all = new StringBuilder();
+                int count = 0;
+                try (var l = Files.list(root)) {
+                    for (Path f : l.filter(p -> p.getFileName().toString().startsWith(base + ".")
+                            || p.getFileName().toString().startsWith(base + " (")).toList()) {
+                        count++;
+                        all.append(Files.readString(f));
+                    }
+                }
+                assertEquals(2, count, "第 " + k + " 轮应有 2 个文件，实际 " + count);
+                assertTrue(all.toString().contains("MARK0-" + k) && all.toString().contains("MARK1-" + k),
+                        "第 " + k + " 轮内容丢失: " + all);
+                reset(sessions);
+            }
+        } finally {
+            reset(sessions);
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("复核#2 回滚清理使用 REQUIRES_NEW（避开坏连接）并比对内容（不删用户替换文件）")
+    void rollbackCleanupUsesRequiresNewAndPreservesUserReplacedFile() throws Exception {
+        // Part A: outer commit fails & first afterCompletion lookup fails (simulating dead outer connection) ->
+        // outer catch retries after tx release and removes unregistered file
+        PptxServiceClient clientA = mock(PptxServiceClient.class);
+        when(clientA.isHealthy()).thenReturn(true);
+        when(clientA.generatePptxSync(any(), any(), any(), any(), any(), anyBoolean())).thenAnswer(inv -> {
+            Files.writeString(Path.of((String) inv.getArgument(3)), "OUR-DECK-BYTES");
+            var r = new PptxServiceClient.PptxGenerationResult();
+            r.setSuccess(true);
+            r.setProjectId("svc-conn");
+            r.setPagesCount(1);
+            return r;
+        });
+        PptxTools toolsA = pptxTools(clientA, mock(EditorBridgeService.class), mock(BackgroundTaskService.class));
+        ProjectFileService hookedA = mock(ProjectFileService.class, withSettings().stubOnly().defaultAnswer(inv -> {
+            Object r;
+            try { r = inv.getMethod().invoke(service, inv.getArguments()); }
+            catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+            if ("createOrUpdateFile".equals(inv.getMethod().getName())) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void beforeCommit(boolean readOnly) {
+                                throw new org.springframework.orm.jpa.JpaSystemException(new RuntimeException("connection terminated"));
+                            }
+                        });
+            }
+            return r;
+        }));
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        ProjectFileRepository flakyRepo = mock(ProjectFileRepository.class, withSettings().stubOnly().defaultAnswer(inv -> {
+            if ("existsByProjectIdAndParentIdAndNameIncludingDeleted".equals(inv.getMethod().getName())
+                    && calls.incrementAndGet() == 1) {
+                throw new org.springframework.orm.jpa.JpaSystemException(new RuntimeException("broken outer connection"));
+            }
+            try { return inv.getMethod().invoke(files, inv.getArguments()); }
+            catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+        }));
+        ReflectionTestUtils.setField(toolsA, "projectFileService", hookedA);
+        ReflectionTestUtils.setField(toolsA, "projectFileRepository", flakyRepo);
+
+        String outA = toolsA.performPptGenerationWithProgress("断线", project, null, "断线", null, "zh",
+                "deepseek/deepseek-v4", null, user, false);
+        assertTrue(outA.startsWith("错误："), outA);
+        assertFalse(Files.exists(root.resolve("断线.pptx")), "提交断线后不得在磁盘留下未登记 PPT");
+        assertTrue(files.findByProjectId(project).stream().noneMatch(f -> "断线.pptx".equals(f.getName())));
+
+        // Part B: user replaces the published PPTX before rollback -> rollback MUST keep user's replacement
+        PptxServiceClient clientB = mock(PptxServiceClient.class);
+        when(clientB.isHealthy()).thenReturn(true);
+        when(clientB.generatePptxSync(any(), any(), any(), any(), any(), anyBoolean())).thenAnswer(inv -> {
+            Files.writeString(Path.of((String) inv.getArgument(3)), "OUR-ORIG-BYTES");
+            var r = new PptxServiceClient.PptxGenerationResult();
+            r.setSuccess(true);
+            r.setProjectId("svc-rep");
+            r.setPagesCount(1);
+            return r;
+        });
+        PptxTools toolsB = pptxTools(clientB, mock(EditorBridgeService.class), mock(BackgroundTaskService.class));
+        ProjectFileService hookedB = mock(ProjectFileService.class, withSettings().stubOnly().defaultAnswer(inv -> {
+            Object r;
+            try { r = inv.getMethod().invoke(service, inv.getArguments()); }
+            catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+            if ("createOrUpdateFile".equals(inv.getMethod().getName())) {
+                Files.writeString(root.resolve("替换.pptx"), "USER-REPLACED-CONTENT");
+                throw new IllegalStateException("rollback after user replaced file");
+            }
+            return r;
+        }));
+        ReflectionTestUtils.setField(toolsB, "projectFileService", hookedB);
+
+        String outB = toolsB.performPptGenerationWithProgress("替换", project, null, "替换", null, "zh",
+                "deepseek/deepseek-v4", null, user, false);
+        assertTrue(outB.startsWith("错误："), outB);
+        assertTrue(Files.exists(root.resolve("替换.pptx")), "用户替换过的文件不得被回滚删除");
+        assertEquals("USER-REPLACED-CONTENT", Files.readString(root.resolve("替换.pptx")));
+    }
+
+    @Test
+    @DisplayName("复核小项#2 可编辑导出改用 publishAndRegister：双并发同名与在途占位均不丢内容")
+    void editableExportConcurrentSameNameAndInFlightKeepBothContents() throws Exception {
+        for (boolean cloud : new boolean[]{true, false}) {
+            ReflectionTestUtils.setField(quotaService, "enabled", cloud);
+            var seq = new java.util.concurrent.atomic.AtomicInteger();
+            var both = new CountDownLatch(2);
+            PptxServiceClient client = mock(PptxServiceClient.class);
+            when(client.downloadPptx(anyString(), anyString())).thenAnswer(inv -> {
+                String path = inv.getArgument(1);
+                Files.writeString(Path.of(path), "exp-" + cloud + "-" + seq.incrementAndGet());
+                both.countDown();
+                both.await(5, TimeUnit.SECONDS);
+                return path;
+            });
+            PptxTools tools = pptxTools(client, mock(EditorBridgeService.class), mock(BackgroundTaskService.class));
+            var pool = Executors.newFixedThreadPool(2);
+            try {
+                String baseName = "双导" + cloud + ".pptx";
+                Future<String> fa = pool.submit(() -> {
+                    ToolContextHolder.set(new ToolContext(project, "c1", user, null));
+                    try { return tools.saveEditableExportToProject("/files/a", baseName, null); }
+                    finally { ToolContextHolder.clear(); }
+                });
+                Future<String> fb = pool.submit(() -> {
+                    ToolContextHolder.set(new ToolContext(project, "c2", user, null));
+                    try { return tools.saveEditableExportToProject("/files/b", baseName, null); }
+                    finally { ToolContextHolder.clear(); }
+                });
+                String a = fa.get(30, TimeUnit.SECONDS);
+                String b = fb.get(30, TimeUnit.SECONDS);
+                assertFalse(a.startsWith("错误："), "cloud=" + cloud + " a=" + a);
+                assertFalse(b.startsWith("错误："), "cloud=" + cloud + " b=" + b);
+                assertNotEquals(a, b, "cloud=" + cloud + " 两次并发导出不得落到同一个文件名");
+                String contentA = Files.readString(root.resolve(a));
+                String contentB = Files.readString(root.resolve(b));
+                assertNotEquals(contentA, contentB, "两份导出内容必须各自分开保存");
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        // In-flight transaction holds 占位导出.pptx on desktop/self-hosted -> editable export picks (1)
+        ReflectionTestUtils.setField(quotaService, "enabled", false);
+        var beforeWrite = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(inv -> {
+            beforeWrite.countDown();
+            assertTrue(release.await(15, TimeUnit.SECONDS));
+            return inv.callRealMethod();
+        }).when(storage).save(contains("占位导出.pptx"), any());
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<ProjectFile> inFlight = pool.submit(() -> service.createFileWithContent(
+                    project, null, "占位导出.pptx", "pptx", user,
+                    ProjectFileService.ConflictPolicy.RENAME, "FIRST".getBytes(StandardCharsets.UTF_8), null));
+            assertTrue(beforeWrite.await(15, TimeUnit.SECONDS));
+            PptxServiceClient client = mock(PptxServiceClient.class);
+            when(client.downloadPptx(anyString(), anyString())).thenAnswer(inv -> {
+                Files.writeString(Path.of((String) inv.getArgument(1)), "SECOND");
+                return inv.getArgument(1);
+            });
+            PptxTools tools = pptxTools(client, mock(EditorBridgeService.class), mock(BackgroundTaskService.class));
+            ToolContextHolder.set(new ToolContext(project, "c3", user, null));
+            String exported = tools.saveEditableExportToProject("/files/c", "占位导出.pptx", null);
+            release.countDown();
+            ProjectFile first = inFlight.get(15, TimeUnit.SECONDS);
+            assertEquals("占位导出.pptx", first.getName());
+            assertEquals("占位导出 (1).pptx", exported);
+            assertEquals("FIRST", Files.readString(root.resolve("占位导出.pptx")));
+            assertEquals("SECOND", Files.readString(root.resolve("占位导出 (1).pptx")));
+        } finally {
+            ToolContextHolder.clear();
+            release.countDown();
+            pool.shutdownNow();
+            reset(storage);
+        }
+    }
+
+    @Test
+    @DisplayName("复核小项#3/#4 账务服务不可用时补缺页返回可读失败不抛异常；预检在事务外查余额且事务内不重复多查")
+    void billingUnavailableReturnsReadableErrorAndPreflightRunsOutsideTx() throws Exception {
+        // Part A: billing unavailable on missing-page retry returns readable error (does not throw)
+        ProjectFile orig = service.createFileWithContent(project, null, "账务缺页.pptx", "pptx", user,
+                ProjectFileService.ConflictPolicy.FAIL, new byte[]{1}, "{\"pptxServiceProjectId\":\"svc-bill\",\"pptxLanguage\":\"zh\"}");
+        reset(billing);
+        doThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE, "upstream down")).when(billing).balance(anyLong());
+        PptxServiceClient client = mock(PptxServiceClient.class);
+        BackgroundTaskService tasks = mock(BackgroundTaskService.class);
+        EditorBridgeService bridge = mock(EditorBridgeService.class);
+        PptxTools tools = pptxTools(client, bridge, tasks);
+        PptxMissingPagesService missing = new PptxMissingPagesService(tools, client, service, tasks, bridge);
+
+        String retryOut = assertDoesNotThrow(() -> missing.retry(project, orig.getId(), "conv-bill", user, false, "zh"));
+        assertTrue(retryOut.startsWith("错误：") || retryOut.startsWith("Error: "), "应返回可读失败而非抛异常: " + retryOut);
+        verify(client, never()).regenerateMissingPages(any(), any(), any(), any(), anyBoolean(), any());
+        verify(tasks, never()).registerTask(any(), any(), any(), any());
+
+        // Part B: preflight runs balance() outside any transaction; locked save tx calls balance() <= 2 (no extra locked calls)
+        reset(billing);
+        space(CloudStorageQuotaService.PRO_BYTES);
+        var bal = billing.balance(user);
+        var inTx = new java.util.concurrent.atomic.AtomicInteger();
+        var outTx = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(inv -> {
+            (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive() ? inTx : outTx).incrementAndGet();
+            return bal;
+        }).when(billing).balance(anyLong());
+
+        PptxServiceClient genClient = mock(PptxServiceClient.class);
+        when(genClient.isHealthy()).thenReturn(true);
+        when(genClient.generatePptxSync(any(), any(), any(), any(), any(), anyBoolean())).thenAnswer(inv -> {
+            Files.writeString(Path.of((String) inv.getArgument(3)), "DECK");
+            var r = new PptxServiceClient.PptxGenerationResult();
+            r.setSuccess(true);
+            r.setProjectId("svc-lock");
+            r.setPagesCount(1);
+            return r;
+        });
+        PptxTools genTools = pptxTools(genClient, bridge, tasks);
+        String genOut = genTools.performPptGenerationWithProgress("锁检", project, null, "锁检", null, "zh",
+                "deepseek/deepseek-v4", null, user, false);
+        assertTrue(genOut.contains("PPTX 生成成功"), genOut);
+        assertEquals(1, outTx.get(), "预检应在事务外查余额 1 次");
+        assertTrue(inTx.get() <= 2, "持锁事务内查余额不应超过 master 的 2 次，实际: " + inTx.get());
+    }
 }
