@@ -471,6 +471,14 @@ public class ProjectService {
     private static final String IN_FILES = ".fileId in (select f.id from ProjectFile f where f.projectId = :pid)";
     private static final String IN_EXTRACTIONS = ".runId in (select r.id from ExtractionRun r where r.projectId = :pid)";
     /**
+     * 抽取运行的行留着核对花费（{@link ProjectDeletionRetention}），问题和范围这些内容清空；没跑完的就此结束，
+     * 不再占着发起人「同时最多几个」的名额。
+     */
+    public static final String CLOSE_EXTRACTION_RUNS = "update ExtractionRun r set r.tableInstructions = null, r.columnsJson = null, r.scopeJson = null, r.error = null, "
+            + "r.finishedAt = case when r.status in ('queued', 'reading', 'awaiting_confirmation', 'running') then :now else r.finishedAt end, "
+            + "r.status = case when r.status in ('queued', 'reading', 'awaiting_confirmation', 'running') then 'cancelled' else r.status end "
+            + "where r.projectId = :pid";
+    /**
      * 对话与文件的内容（dev-board#2588 起只管助理工作区，dev-board#3020 起所有项目都删）：没有项目编号、或只删一部分的行。
      * 都在消息、文件行还在的时候删。token_usage 不在内：那是花费记录，没有内容。
      */

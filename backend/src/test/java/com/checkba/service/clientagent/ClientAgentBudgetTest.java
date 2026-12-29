@@ -588,13 +588,65 @@ class ClientAgentBudgetTest {
         inOneTransaction(() -> { deletion.deleteProject(id); return null; });
     }
 
-    /** Rows of the case: assistant, notes, messages, to-dos, months, holds. */
+    /** Rows of the case: assistant, notes, messages, to-dos. */
     List<Long> rowsOf(long project, Long agent) {
         return List.of(agents.findByProjectId(project).stream().count(), docs.findAll().stream().filter(d -> agent.equals(d.getAgentId())).count(),
-                messages.findAll().stream().filter(m -> m.getProjectId() == project).count(), escalations.findAll().stream().filter(e -> e.getProjectId() == project).count(),
-                spends.findAll().stream().filter(x -> x.getProjectId() == project).count(), holds.findAll().stream().filter(h -> h.getProjectId() == project).count());
+                messages.findAll().stream().filter(m -> m.getProjectId() == project).count(), escalations.findAll().stream().filter(e -> e.getProjectId() == project).count());
     }
-    static final List<Long> NOTHING = List.of(0L, 0L, 0L, 0L, 0L, 0L);
+    static final List<Long> NOTHING = List.of(0L, 0L, 0L, 0L);
+
+    /** Each month of the case, counted or set aside: what is left of it when the case is gone. */
+    long counted(long project) { return spends.findAll().stream().filter(x -> x.getProjectId() == project).mapToLong(ClientAgentSpend::getUsedMicros).sum(); }
+
+    /** Nothing is set aside any more, and the months hold exactly what the questions were counted with. */
+    void assertSettled(long project) {
+        List<ClientAgentHold> of = holds.findAll().stream().filter(h -> h.getProjectId() == project).toList();
+        assertFalse(of.isEmpty());
+        assertEquals(List.of(), of.stream().filter(h -> !"SETTLED".equals(h.getState())).toList());
+        assertEquals(of.stream().mapToLong(ClientAgentHold::getCountedMicros).sum(), counted(project));
+    }
+
+    @Test
+    void whatADeletedCaseCostStaysAndWhatWasSetAsideForItIsSettled() {
+        ask(client);
+        assertEquals(MAIN_COST, counted(projectId));
+        ClientAgentBudget.Meter unsent = admitted(SECOND), lost = admitted(null), late = admitted(null);
+        lost.sending(MAIN); late.sending(MAIN);
+        long gone = projectId, open = counted(gone);
+
+        deleteCase(gone, () -> { });
+        assertEquals(open, counted(gone), "the deletion itself changes no amount");
+        late.answered(MAIN, new dev.langchain4j.model.output.TokenUsage(10, 2), null);
+        budget.tidy();
+        assertEquals(open - MOST + MAIN_COST, counted(gone), "what may still be running is left alone");
+        budget.tidy(later());
+        assertSettled(gone);
+        assertEquals(MOST + 2 * MAIN_COST, counted(gone), "never sent: back; lost: at the most; answered late: what it was");
+        assertThrows(IllegalStateException.class, () -> unsent.sending(MAIN));
+
+        // the reminders and the limit of the lawyer's other cases go on as before
+        projectId = project(); publish();
+        client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        ask(client);
+        assertEquals(MAIN_COST, counted(projectId));
+        assertEquals(1L, spent().get("cents"));
+        assertEquals(List.of(), kinds());
+        used(client, LIMIT);
+        assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(MOST + 2 * MAIN_COST, counted(gone));
+    }
+
+    /** A reminder about the month of a case that is gone is not shown and stops nothing. */
+    @Test
+    void aReminderOfADeletedCaseIsNotShown() {
+        used(client, LIMIT);
+        ask(client);
+        assertFalse(kinds().isEmpty());
+        deleteCase(projectId, () -> { });
+        budget.tidy(later());
+        assertEquals(List.of(), kinds());
+        assertEquals(LIMIT, counted(projectId));
+    }
 
     String refusal(org.junit.jupiter.api.function.Executable call) { return assertThrows(ClientAgentService.ClientDenied.class, call).reason(); }
 
@@ -608,8 +660,8 @@ class ClientAgentBudgetTest {
         service.ask(client, "试用期最长多久？", null);
         assertEquals(List.of(MAIN), host.asked);
         assertEquals(NOTHING, rowsOf(projectId, id));
-        budget.tidy(later());
-        assertEquals(NOTHING, rowsOf(projectId, id));
+        assertEquals(MAIN_COST, counted(projectId), "the first question stays counted, the failed one cost nothing");
+        assertSettled(projectId);
 
         assertEquals("CASE_CLOSED", refusal(() -> service.portal(client)));
         assertEquals("CASE_CLOSED", refusal(() -> service.clientMessages(client, null)));
@@ -644,6 +696,7 @@ class ClientAgentBudgetTest {
         List<Long> before = rowsOf(projectId, agent().getId());
         deleteCase(first, () -> { });
         assertEquals(NOTHING, rowsOf(first, firstAgent));
+        assertEquals(MAIN_COST, counted(first));
         assertEquals(before, rowsOf(projectId, agent().getId()));
         assertEquals("ANSWERED", ask(there).get("outcome"));
     }
@@ -685,6 +738,9 @@ class ClientAgentBudgetTest {
         } finally { pool.shutdownNow(); }
         assertEquals(NOTHING, rowsOf(projectId, id));
         assertEquals(List.of(), host.asked);
+        budget.tidy(later());
+        assertSettled(projectId);
+        assertEquals(MAIN_COST, counted(projectId));
     }
 
     /** The deletion lands after the waiting answer was read and before its question is: nothing to answer, and no failure. */
@@ -706,6 +762,8 @@ class ClientAgentBudgetTest {
         assertTrue(deletion.get());
         assertEquals(List.of(), host.asked);
         assertEquals(NOTHING, rowsOf(projectId, id));
+        assertSettled(projectId);
+        assertEquals(MAIN_COST, counted(projectId));
     }
 
     /** The money is still set aside and the deletion has only just begun: the model is not asked any more. */
@@ -758,6 +816,9 @@ class ClientAgentBudgetTest {
                 }
                 assertEquals("deleted", all.get(all.size() - 1).get());
                 assertEquals(NOTHING, rowsOf(projectId, id), "round " + round);
+                budget.tidy(later());
+                assertSettled(projectId);
+                assertTrue(counted(projectId) >= 2 * MAIN_COST, "round " + round);
             }
         } finally { pool.shutdownNow(); }
     }

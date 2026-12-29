@@ -141,6 +141,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         this.tabularAuditHook = tabularAuditHook;
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
     // 测试里调小
     int windowTokens = DEFAULT_WINDOW_TOKENS;
     long backoffMs = 2_000;

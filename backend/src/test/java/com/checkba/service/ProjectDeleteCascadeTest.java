@@ -277,8 +277,9 @@ class ProjectDeleteCascadeTest {
         assertTrue(evidenceLinkRepository.findByProjectIdAndDocFileIdOrderByIdAsc(projectId, seededDocFileId).isEmpty(), "evidence_link 残留孤儿行");
         assertTrue(evidenceLinkTargetRepository.findByFileId(seededEvidenceFileId).isEmpty(), "evidence_link_target 残留孤儿行（没有 project_id，要按 link id 级联）");
 
-        org.junit.jupiter.api.Assertions.assertEquals(List.of(projectId + 100_000L), clientAgentSpends.findAll().stream().map(ClientAgentSpend::getProjectId).toList(), "client_agent_spend");
-        org.junit.jupiter.api.Assertions.assertEquals(List.of(projectId + 100_000L), clientAgentHolds.findAll().stream().map(ClientAgentHold::getProjectId).toList(), "client_agent_hold");
+        // What it cost stays for checking the spending (ProjectDeletionRetention); the rows hold numbers, times and amounts only.
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of(projectId, projectId + 100_000L), clientAgentSpends.findAll().stream().map(ClientAgentSpend::getProjectId).collect(java.util.stream.Collectors.toSet()), "client_agent_spend");
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of(projectId, projectId + 100_000L), clientAgentHolds.findAll().stream().map(ClientAgentHold::getProjectId).collect(java.util.stream.Collectors.toSet()), "client_agent_hold");
         // dev-board#3020: the assistant itself, of this case only although the client is the same.
         org.junit.jupiter.api.Assertions.assertEquals(List.of(projectId + 100_000L), clientAgents.findAll().stream().map(ClientAgent::getProjectId).toList(), "client_agent");
         org.junit.jupiter.api.Assertions.assertEquals(List.of(clientAgents.findAll().get(0).getId()), clientAgentDocs.findAll().stream().map(ClientAgentDoc::getAgentId).toList(), "client_agent_doc");

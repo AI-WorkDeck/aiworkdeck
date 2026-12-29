@@ -55,6 +55,10 @@ class ProjectDeleteCoverageTest {
     @Autowired private EntityManager em;
     @Autowired private PlatformTransactionManager transactions;
 
+    @Autowired private com.checkba.controller.AccountController accountController;
+    @Autowired private com.checkba.service.team.TeamUsageRollupService teamUsage;
+    @Autowired private com.checkba.service.ai.extraction.ExtractionCostService extractionCosts;
+
     private final AtomicLong numbers = new AtomicLong(700_000);
 
     @Test
@@ -100,8 +104,8 @@ class ProjectDeleteCoverageTest {
         Long other = project();
         Map<Object, String> gone = new LinkedHashMap<>();
         Map<Object, String> kept = new LinkedHashMap<>();
-        contents(deleted, gone);
-        contents(other, kept);
+        contents(deleted, gone, kept);
+        contents(other, kept, kept);
         // 改成对自己所有案件生效的规则与记忆，是本人的，不跟着案卷走。
         kept.put(row(HarnessEvolutionEntry.class, Map.of("projectId", deleted, "scope", "user")), "HarnessEvolutionEntry");
         kept.put(row(MemoryEntry.class, Map.of("projectId", deleted, "scope", "user")), "MemoryEntry");
@@ -116,7 +120,106 @@ class ProjectDeleteCoverageTest {
         assertEquals(List.of(), lost, "不该删的被删了");
     }
 
-    private void contents(Long pid, Map<Object, String> rows) throws Exception {
+    /** 计费的四张表留下来核对花费，只留编号、时间、数量和金额；新加的文字列没写进这里就会红。 */
+    private static final Map<Class<?>, Set<String>> TEXT_OF_COST_ROWS = Map.of(
+            ClientAgentSpend.class, Set.of("month", "currency"),
+            ClientAgentHold.class, Set.of("month", "model", "state"),
+            ExtractionRun.class, Set.of("id", "pluginId", "tableRef", "status", "language", "modelId", "currency", "channel"),
+            ExtractionRunUsage.class, Set.of("runId"));
+
+    @Test
+    void costRowsStayWithoutAnyContent() throws Exception {
+        Long deleted = project(), other = project();
+        Map<Class<?>, Object> of = new LinkedHashMap<>(), untouched = new LinkedHashMap<>();
+        Object run = null;
+        for (var pid : List.of(deleted, other)) {
+            Object its = costRow(ExtractionRun.class, Map.of("projectId", pid, "status", "done"));
+            if (pid.equals(deleted)) run = its;
+            for (Class<?> type : TEXT_OF_COST_ROWS.keySet())
+                (pid.equals(deleted) ? of : untouched).put(type, type == ExtractionRun.class ? its
+                        : costRow(type, type == ExtractionRunUsage.class ? Map.of("runId", id(its)) : Map.of("projectId", pid)));
+        }
+
+        projectService.deleteProject(deleted);
+
+        for (var e : TEXT_OF_COST_ROWS.entrySet()) {
+            assertEquals(e.getValue(), textsOf(of.get(e.getKey())), e.getKey().getSimpleName() + " 删案卷后还留着的文字列");
+            assertTrue(textsOf(untouched.get(e.getKey())).size() >= e.getValue().size());
+        }
+        assertTrue(textsOf(untouched.get(ExtractionRun.class)).contains("tableInstructions"), "别的案卷的抽取说明被清掉了");
+        ExtractionRun finished = em.find(ExtractionRun.class, id(run));
+        assertEquals("done", finished.getStatus());
+        assertEquals(((ExtractionRun) run).getCreatedAt().toLocalDate(), finished.getCreatedAt().toLocalDate());
+    }
+
+    /** 还在跑的抽取随案卷结束，不再占着这个人「同时最多两个」的名额。 */
+    @Test
+    void anUnfinishedExtractionOfADeletedCaseIsClosed() throws Exception {
+        Long deleted = project(), other = project(), user = numbers.incrementAndGet();
+        List<Object> open = new ArrayList<>();
+        for (String status : List.of("queued", "reading", "awaiting_confirmation", "running"))
+            open.add(row(ExtractionRun.class, Map.of("projectId", deleted, "userId", user, "status", status)));
+        Object elsewhere = row(ExtractionRun.class, Map.of("projectId", other, "userId", user, "status", "running"));
+
+        projectService.deleteProject(deleted);
+
+        for (Object run : open) {
+            ExtractionRun after = em.find(ExtractionRun.class, id(run));
+            assertEquals("cancelled", after.getStatus());
+            assertTrue(after.getFinishedAt() != null);
+        }
+        assertEquals("running", em.find(ExtractionRun.class, id(elsewhere)).getStatus());
+        assertEquals(1, em.createQuery("select count(r) from ExtractionRun r where r.userId = :u and r.status in ('queued', 'reading', 'awaiting_confirmation', 'running')", Long.class)
+                .setParameter("u", user).getSingleResult());
+    }
+
+    /** 花过的钱在三处汇总里照样算得出来：设置页的用量、团队日报、一次抽取的结算金额。 */
+    @Test
+    void whatTheCaseCostStillAddsUp() throws Exception {
+        Long deleted = project(), user = numbers.incrementAndGet();
+        Object run = row(ExtractionRun.class, Map.of("projectId", deleted, "userId", user, "status", "done"));
+        for (int i = 0; i < 2; i++) {
+            Object usage = row(TokenUsage.class, Map.of("projectId", deleted, "userId", user, "cost", new BigDecimal("0.25"), "costSource", "estimate", "createdAt", LocalDateTime.now()));
+            row(ExtractionRunUsage.class, Map.of("runId", id(run), "tokenUsageId", id(usage)));
+        }
+        List<Object> before = sums(user, (String) id(run));
+        assertTrue(before.toString().startsWith("[50.0000, 2, 0.5"), before.toString());
+
+        projectService.deleteProject(deleted);
+
+        assertEquals(before, sums(user, (String) id(run)));
+    }
+
+    private List<Object> sums(Long user, String run) {
+        Map<String, Object> page = org.springframework.test.util.ReflectionTestUtils.invokeMethod(accountController, "localUsage", user);
+        Map<String, Object> day = teamUsage.rollupFor(LocalDate.now(), user);
+        return List.of(extractionCosts.settledCents(run, new com.checkba.service.ai.extraction.ExtractionCostService.Rate("byok", "USD", 1.0), LocalDateTime.now()),
+                page.get("records"), page.get("estimatedCostUsd"), page.get("totalTokens"), ((List<?>) page.get("recent")).size(), day.get("tokens"), day.get("projects"));
+    }
+
+    /** 每个文字列都填上的一行。 */
+    private Object costRow(Class<?> type, Map<String, Object> values) throws Exception {
+        Map<String, Object> all = new LinkedHashMap<>();
+        for (Field field : type.getDeclaredFields())
+            if (field.getType() == String.class && !Modifier.isStatic(field.getModifiers())) all.put(field.getName(), synthetic(field, field.getAnnotation(Column.class)));
+        all.putAll(values);
+        return row(type, all);
+    }
+
+    private Set<String> textsOf(Object row) throws Exception {
+        Object now = em.find(row.getClass(), id(row));
+        Set<String> out = new TreeSet<>();
+        if (now == null) return out;
+        for (Field field : now.getClass().getDeclaredFields()) {
+            if (field.getType() != String.class || Modifier.isStatic(field.getModifiers())) continue;
+            field.setAccessible(true);
+            if (field.get(now) != null) out.add(field.getName());
+        }
+        return out;
+    }
+
+    /** @param money what the case cost: stays when the case goes */
+    private void contents(Long pid, Map<Object, String> rows, Map<Object, String> money) throws Exception {
         Object file = row(ProjectFile.class, Map.of("projectId", pid));
         String conversation = "conversation-" + pid;
         Object message = row(ProjectAiMessage.class, Map.of("projectId", pid, "conversationId", conversation));
@@ -126,8 +229,10 @@ class ProjectDeleteCoverageTest {
         Object assignment = row(AssistantAssignment.class, Map.of("projectId", pid));
         Object review = row(ProjectFileReview.class, Map.of("projectId", pid));
         Object space = row(MemoryDocumentSpace.class, Map.of("scope", "project", "ownerKey", String.valueOf(pid)));
-        for (Object parent : List.of(file, message, tag, extraction, document, assignment, review, space))
+        for (Object parent : List.of(file, message, tag, document, assignment, review, space))
             rows.put(parent, parent.getClass().getSimpleName());
+        money.put(extraction, "ExtractionRun");
+        add(money, ExtractionRunUsage.class, Map.of("runId", id(extraction)));
         add(rows, ProjectAiMessageAttachment.class, Map.of("messageId", id(message)));
         add(rows, AgentTodoList.class, Map.of("conversationId", conversation));
         add(rows, ConversationSummary.class, Map.of("conversationId", conversation));
@@ -137,7 +242,6 @@ class ProjectDeleteCoverageTest {
         add(rows, ProjectFileTextCache.class, Map.of("fileId", id(file)));
         add(rows, ExtractionFile.class, Map.of("runId", id(extraction)));
         add(rows, ExtractionRunColumn.class, Map.of("runId", id(extraction)));
-        add(rows, ExtractionRunUsage.class, Map.of("runId", id(extraction)));
         add(rows, PluginDocEntry.class, Map.of("docId", id(document)));
         add(rows, AssistantAssignmentSeenFile.class, Map.of("assignmentId", id(assignment)));
         add(rows, ProjectFileReviewComment.class, Map.of("reviewId", id(review)));
