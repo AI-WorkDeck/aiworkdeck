@@ -310,10 +310,53 @@ public class MobileTransferService {
      * （= requestId）登记，落 跨设备文件/YYYY-MM-DD/原名+requestId前8位。位置被别的内容占着（回收站里的、没登记的、
      * 在用的另一份）就加编号另存，原有的不动。
      * 幂等：已 DELIVERED 再调，按编号查到即返回（早期登记没有编号，按同名查）；STAGED 重试只认内容一致的同名文件。
+     * 没有云空间或已满而存不进：这笔当场结束并退款（{@link #closeRefusedSave}），不看窗格是新是旧。
      */
-    @Transactional
     public Map<String, Object> saveToProject(Long userId, Long id, Long projectId) {
+        try {
+            return new TransactionTemplate(cloudTransactions).execute(status -> saveStaged(userId, id, projectId));
+        } catch (CloudNoSpaceException | CloudQuotaFullException refused) {
+            // 上面的事务已经撤回，账户锁也放开了
+            closeRefusedSave(userId, id, refused.getMessage());
+            throw refused;
+        }
+    }
+
+    /**
+     * 存不进的那一笔：先提交「失败」，再退款，最后记下已退。提交之后谁也不能再存或再取它，所以不会白拿文件；
+     * 退款没成功（或在这中间停了机）的由 {@link #cleanupExpired} 按同一个幂等键再退。
+     * 等锁期间别的窗口已经存成功或已经结束的，不动。
+     */
+    private void closeRefusedSave(Long userId, Long id, String reason) {
+        try {
+            MobileTransferRequest closed = new TransactionTemplate(cloudTransactions).execute(status -> {
+                lockAccount(userId);
+                MobileTransferRequest row = owned(userId, id);
+                if (!STATUS_STAGED.equals(row.getStatus())) return null;
+                row.setStatus(STATUS_FAILED);
+                row.setErrorMessage(truncate(reason, 1024));
+                row.setUpdatedAt(LocalDateTime.now());
+                return repository.save(row);
+            });
+            if (closed == null) return;
+            releaseOriginal(id);
+            refundClosed(closed);
+        } catch (RuntimeException e) {
+            log.error("跨设备传输：存不进的那一笔没有当场结清，定时清理再处理 id={}", id, e);
+        }
+    }
+
+    /**
+     * 同一账户的存、取完确认、报失败、过期排队：先到的办完，后到的再读状态，
+     * 不会一边存成功一边退款。与 push 用的是同一把锁（dev-board#2902）。
+     */
+    private void lockAccount(Long userId) {
+        cloudUsers.lockStorageOwner(userId);
+    }
+
+    private Map<String, Object> saveStaged(Long userId, Long id, Long projectId) {
         requireCloudPublication(userId);
+        lockAccount(userId);
         MobileTransferRequest row = owned(userId, id);
         if (!KIND_PULL.equals(row.getKind())) {
             throw new IllegalArgumentException(LangText.of("该请求不是拉取类型", "This request is not a pull"));
@@ -336,6 +379,10 @@ public class MobileTransferService {
             throw new IllegalArgumentException(LangText.of(
                     "该文件已投递，但未能在项目中找到（可能已被移动或删除）",
                     "This file was already delivered but could not be found in the project (it may have been moved or deleted)"));
+        }
+        if (STATUS_FAILED.equals(row.getStatus()) || STATUS_EXPIRED.equals(row.getStatus())) {
+            throw new IllegalArgumentException(LangText.of(
+                    "这次拉取已经结束，请重新拉取这个文件", "This pull has ended. Pull the file again."));
         }
         if (!STATUS_STAGED.equals(row.getStatus())) {
             throw new IllegalArgumentException(LangText.of(
@@ -362,21 +409,22 @@ public class MobileTransferService {
         repository.save(row);
         // 提交失败时登记和「已送达」都会撤回，只剩中转原件可以重试：等提交成功再删
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() { releaseDeliveredOriginal(id); }
+            @Override public void afterCommit() { releaseOriginal(id); }
         });
 
         return Map.of("fileId", record.getId(), "name", record.getName());
     }
 
-    /** 删掉已送达那一行的中转原件；确实删掉了才清掉位置，没删成的留给 {@link #cleanupExpired} 再删。 */
-    private void releaseDeliveredOriginal(Long id) {
+    /** 删掉已送达或已失败那一行的中转原件；确实删掉了才清掉位置，没删成的留给 {@link #cleanupExpired} 再删。 */
+    private void releaseOriginal(Long id) {
         try {
             var tx = new TransactionTemplate(cloudTransactions);
             // afterCommit 时原事务的资源还绑在线程上，要写库必须另开事务
             tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             tx.executeWithoutResult(status -> {
                 MobileTransferRequest row = repository.findById(id).orElse(null);
-                if (row == null || !STATUS_DELIVERED.equals(row.getStatus()) || row.getStoragePath() == null) return;
+                if (row == null || row.getStoragePath() == null
+                        || !(STATUS_DELIVERED.equals(row.getStatus()) || STATUS_FAILED.equals(row.getStatus()))) return;
                 meterStorageChange(row.getUserId());
                 blobStore.deleteQuietly(row.getStoragePath());
                 if (blobStore.exists(row.getStoragePath())) return;
@@ -384,7 +432,7 @@ public class MobileTransferService {
                 repository.save(row);
             });
         } catch (RuntimeException e) {
-            log.warn("跨设备传输：文件已存进项目，中转原件没有删掉，下次定时清理再删 id={}", id, e);
+            log.warn("跨设备传输：中转原件没有删掉，下次定时清理再删 id={}", id, e);
         }
     }
 
@@ -415,9 +463,15 @@ public class MobileTransferService {
             }
             store.moveNew(temp, place.filePath());
             moved = true;
-            // 登记失败也不删：同一份的另一次保存可能已经登记了它；留下的重试时直接登记
-            return projectFileService.registerFile(projectId, dayId, place.name(), extractExtension(name),
-                    row.getFileSize(), place.filePath(), meta, userId);
+            try {
+                return projectFileService.registerFile(projectId, dayId, place.name(), extractExtension(name),
+                        row.getFileSize(), place.filePath(), meta, userId);
+            } catch (CloudNoSpaceException | CloudQuotaFullException refused) {
+                // 放好以后才没了空间：这笔会结束并退款，不再有重试来登记它。本次刚放的、账户锁还在手里，可以删
+                store.delete(place.filePath());
+                throw refused;
+            }
+            // 其他登记失败不删：留下的重试时直接登记
         } finally {
             if (!moved) {
                 try {
@@ -701,6 +755,7 @@ public class MobileTransferService {
     /** POST /{id}/ack：PUSH STAGED → DELIVERED + 删 blob（PULL STAGED 同语义，备用）。 */
     @Transactional
     public void ack(Long userId, Long id) {
+        lockAccount(userId);
         meterStorageChange(userId);
         MobileTransferRequest row = owned(userId, id);
         if (STATUS_DELIVERED.equals(row.getStatus())) return; // 幂等
@@ -724,6 +779,7 @@ public class MobileTransferService {
      */
     @Transactional
     public void fail(Long userId, Long id, String message) {
+        lockAccount(userId);
         meterStorageChange(userId);
         MobileTransferRequest row = owned(userId, id);
         if (isTerminal(row.getStatus())) return; // 幂等：已经是终态
@@ -743,7 +799,7 @@ public class MobileTransferService {
     /**
      * 每小时一次：LIST PENDING>10 分钟、PULL PENDING>24 小时、PULL STAGED>7 天、
      * PUSH STAGED>30 天一律 EXPIRED（含删 blob）；随后统一重试一遍已扣未退的行
-     * （含刚过期的、以及此前 fail/cancel 时退款失败留下的）。已送达但中转原件没删掉的，这里再删一次。
+     * （含刚过期的、以及此前 fail/cancel/存不进时退款失败留下的）。已送达或已失败但中转原件没删掉的，这里再删一次。
      */
     @Scheduled(initialDelay = 10 * 60 * 1000, fixedDelay = 60 * 60 * 1000)
     public void cleanupExpired() {
@@ -760,8 +816,9 @@ public class MobileTransferService {
         if (expired > 0) {
             log.info("跨设备传输 TTL 清理 {} 条", expired);
         }
-        repository.findByStatusAndStoragePathIsNotNull(STATUS_DELIVERED)
-                .forEach(row -> releaseDeliveredOriginal(row.getId()));
+        for (String finished : List.of(STATUS_DELIVERED, STATUS_FAILED)) {
+            repository.findByStatusAndStoragePathIsNotNull(finished).forEach(row -> releaseOriginal(row.getId()));
+        }
         retryPendingRefunds();
     }
 
@@ -770,6 +827,7 @@ public class MobileTransferService {
         int count=0;
         for(var candidate:rows) {
             Runnable expire=()->{
+                lockAccount(candidate.getUserId());
                 meterStorageChange(candidate.getUserId());
                 var row=repository.findById(candidate.getId()).orElse(null);
                 if(row==null || !java.util.Objects.equals(row.getStatus(),candidate.getStatus()))return;
@@ -791,10 +849,13 @@ public class MobileTransferService {
     private void retryPendingRefunds() {
         List<MobileTransferRequest> pending = repository.findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(
                 List.of(STATUS_EXPIRED, STATUS_FAILED));
-        for (MobileTransferRequest row : pending) {
-            tryRefund(row);
-            repository.save(row);
-        }
+        pending.forEach(this::refundClosed);
+    }
+
+    /** 已经提交成终态的行：退款，成功才记下时间。只写这一列，不拿读到的旧行盖掉别处刚写的。 */
+    private void refundClosed(MobileTransferRequest row) {
+        tryRefund(row);
+        if (row.getRefundedAt() != null) repository.markRefunded(row.getId(), row.getRefundedAt());
     }
 
     // ==================== 内部 ====================

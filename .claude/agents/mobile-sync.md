@@ -403,6 +403,10 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   save-to-project 同一套规则（账户已关联官网、项目是自己的、`requireProjectCapacity`）查一遍，拒绝时不扣费、不建行，
   原因在信封的 `reason`（`NO_CLOUD_SPACE` / `QUOTA_FULL`）。大小未知按 1 字节查。手机和桌面端直接取字节（content + ack），
   不占云空间，不带这个字段，免费账户照常可用。护栏 `MobilePullIntoProjectIntegrationTest`。
+- **扣过费才发现存不进（旧窗格没带 `saveProjectId`，或查过以后空间刚好满了）**：`saveToProject` 遇到
+  `NO_CLOUD_SPACE` / `QUOTA_FULL` 先撤回自己的事务，再把这一笔提交成 FAILED、删中转原件、立即退款；退款没成功的
+  留 `refundedAt` 空，由每小时清扫按同一个 `xferrf-requestId` 再退（官网按流水号认，不会退两次）。顺序不能反：
+  先退后提交，中间停机就会白拿文件。存、ack、fail、过期都先锁账户那一行再读状态，所以不会一边存成功一边退款。
 - 桌面端 B 侧：`pollInbox()` 末尾 **finally** 里挂 `pollTransferCommands()`（该方法有多个
   early return，直接追加会漏跑）；GET /commands 404=旧服务器进程内静默钉死；hot=true 或
   处理过命令→独立 daemon 线程 5 秒短轮询 120 秒热窗口（常量包可见供测试缩短）。PUSH 落盘

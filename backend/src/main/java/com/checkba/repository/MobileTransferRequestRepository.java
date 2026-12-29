@@ -29,7 +29,7 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     List<MobileTransferRequest> findByKindAndStatusAndCreatedAtBefore(
             String kind, String status, LocalDateTime cutoff);
 
-    /** 已送达、中转原件还没删掉的行，TTL 清扫每轮再删一次。 */
+    /** 已送达或已失败、中转原件还没删掉的行，TTL 清扫每轮再删一次。 */
     List<MobileTransferRequest> findByStatusAndStoragePathIsNotNull(String status);
 
     /** 已扣未退的行（EXPIRED/FAILED 且退款失败过或还没退），TTL 清扫每轮兜底重试一次。 */
@@ -53,6 +53,12 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     @Query("update MobileTransferRequest t set t.status = 'FAILED', t.updatedAt = :now"
             + " where t.id = :id and t.status = 'PENDING'")
     int failIfPending(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    /** 退款成功后只记这一列；已经记过的不改。 */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("update MobileTransferRequest t set t.refundedAt = :at where t.id = :id and t.refundedAt is null")
+    int markRefunded(@Param("id") Long id, @Param("at") LocalDateTime at);
 
     List<MobileTransferRequest> findByUserId(Long userId);
     long deleteByUserId(Long userId);

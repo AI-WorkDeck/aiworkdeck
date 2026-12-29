@@ -4,6 +4,7 @@
 package com.checkba.service.mobile;
 
 import com.checkba.model.entity.AccountBinding;
+import com.checkba.model.entity.MobileTransferRequest;
 import com.checkba.model.entity.Project;
 import com.checkba.repository.AccountBindingRepository;
 import com.checkba.repository.MobileTransferRequestRepository;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
@@ -40,6 +42,9 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -97,6 +102,9 @@ class MobilePullIntoProjectIntegrationTest {
     @Autowired UserSessionService sessions;
     @Autowired ProjectFileService files;
     @Autowired MobileTransferRequestRepository transfers;
+    @Autowired MobileTransferService transferService;
+    @Autowired MobileBillingService mobileBillingService;
+    @SpyBean MobileRelayBlobStore relayed;
     @MockBean TransferBillingClient billing;
     @MockBean MobileBillingClient mobileBilling;
     @MockBean WebTools webTools;
@@ -194,6 +202,182 @@ class MobilePullIntoProjectIntegrationTest {
         assertArrayEquals(CONTENT, send("GET", "/api/mobile/transfer/" + id + "/content", free, null, null).body());
     }
 
+    // ---- the charge is already made when the save is refused: a pane that was open before the update, or space that ran out
+
+    @Test
+    void aSaveRefusedForLackOfSpaceIsRefundedAtOnceEvenFromAnOldPane() throws Exception {
+        assertRefusedSaveIsRefunded(account(null), null, "NO_CLOUD_SPACE");
+    }
+
+    @Test
+    void anExpiredPlanIsRefundedAtOnceEvenFromAnOldPane() throws Exception {
+        assertRefusedSaveIsRefunded(account(pro("2020-01-01T00:00:00Z", 3 * GB)), null, "NO_CLOUD_SPACE");
+    }
+
+    @Test
+    void spaceThatFillsUpBetweenTheCheckAndTheSaveIsRefundedAtOnce() throws Exception {
+        assertRefusedSaveIsRefunded(account(pro("2099-01-01T00:00:00Z", 3 * GB)), pro("2099-01-01T00:00:00Z", 10), "QUOTA_FULL");
+    }
+
+    @Test
+    void aFailedRefundIsRetriedLaterAndHappensOnce() throws Exception {
+        Account free = account(null);
+        long id = stagedByOldPane(free);
+        doThrow(new TransferBillingClient.TransferBillingException(
+                TransferBillingClient.TransferBillingException.Kind.UNAVAILABLE, "synthetic timeout"))
+                .doNothing().when(billing).refund(anyString(), anyString(), anyString());
+        assertEquals("NO_CLOUD_SPACE", save(free, id).path("reason").asText(), "the user is told why, not that the refund failed");
+        MobileTransferRequest closed = transfers.findById(id).orElseThrow();
+        assertEquals("FAILED", closed.getStatus());
+        assertNull(closed.getRefundedAt());
+        transferService.cleanupExpired();
+        assertNotNull(transfers.findById(id).orElseThrow().getRefundedAt());
+        transferService.cleanupExpired();
+        save(free, id);
+        // the same website key both times: a first refund whose answer was lost is not paid twice
+        verify(billing, times(2)).refund(free.externalId(), closed.getChargeLedgerId(), "xferrf-" + closed.getRequestId());
+        verify(billing, times(2)).refund(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void aRefundedPullCannotBeSavedForFreeButTheFileCanBePulledAgain() throws Exception {
+        Account who = account(null);
+        long id = stagedByOldPane(who);
+        save(who, id);
+        plan(who, pro("2099-01-01T00:00:00Z", 3 * GB));
+        JsonNode again = save(who, id);
+        assertEquals(1, again.path("code").asInt());
+        assertTrue(again.path("message").asText().contains("Pull the file again"), again.toString());
+        assertTrue(files.filesIncludingRecycled(who.project().getId()).isEmpty());
+        assertEquals(1, mapper.readTree(send("GET", "/api/mobile/transfer/" + id + "/content", who, null, null).body()).path("code").asInt());
+
+        long fresh = json("POST", "/api/mobile/transfer/pull", who, pullBody(who, UUID.randomUUID().toString())).path("id").asLong();
+        assertNotEquals(id, fresh);
+        upload(who, fresh);
+        assertEquals(0, save(who, fresh).path("code").asInt());
+        verify(billing, times(2)).charge(eq(who.externalId()), anyLong(), anyString(), anyString());
+        verify(billing, times(1)).refund(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void twoWindowsSavingTheSamePullGetOneFileAndNoRefund() throws Exception {
+        // room for this file once: whoever checks after the first window's save finds the space full
+        Account pro = account(pro("2099-01-01T00:00:00Z", CONTENT.length + 5));
+        long id = stagedByOldPane(pro);
+        JsonNode[] both = whileTheFirstWindowIsSaving(pro, id, () -> save(pro, id));
+        assertEquals(0, both[0].path("code").asInt(), both[0].toString());
+        assertEquals(both[0].path("fileId"), both[1].path("fileId"), both[1].toString());
+        assertDeliveredOnceUnrefunded(pro, id);
+    }
+
+    @Test
+    void spaceLostInTheMiddleOfASaveIsRefundedAndLeavesNothingBehind() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        long id = stagedByOldPane(pro);
+        JsonNode[] both = whileTheFirstWindowIsSaving(pro, id, () -> {
+            plan(pro, null);
+            return save(pro, id);
+        });
+        assertEquals("NO_CLOUD_SPACE", both[0].path("reason").asText(), both[0].toString());
+        assertEquals(1, both[1].path("code").asInt());
+        assertEquals("FAILED", transfers.findById(id).orElseThrow().getStatus());
+        verify(billing, times(1)).refund(anyString(), anyString(), anyString());
+        assertTrue(files.filesIncludingRecycled(pro.project().getId()).isEmpty());
+        Path folder = ROOT.resolve("storage").resolve("projects").resolve(String.valueOf(pro.project().getId()));
+        if (Files.exists(folder)) {
+            try (var left = Files.walk(folder)) {
+                assertEquals(java.util.List.of(), left.filter(Files::isRegularFile).toList(), "no unregistered copy may stay");
+            }
+        }
+    }
+
+    @Test
+    void aFailureReportedWhileAWindowIsSavingDoesNotRefundTheSavedFile() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        long id = stagedByOldPane(pro);
+        JsonNode[] both = whileTheFirstWindowIsSaving(pro, id,
+                () -> json("POST", "/api/mobile/transfer/" + id + "/fail", pro, Map.of("message", "x")));
+        assertEquals(0, both[0].path("code").asInt(), both[0].toString());
+        assertDeliveredOnceUnrefunded(pro, id);
+    }
+
+    @Test
+    void twoWindowsRefusedAtTheSameTimeAreRefundedOnce() throws Exception {
+        Account free = account(null);
+        long id = stagedByOldPane(free);
+        CompletableFuture<JsonNode> one = CompletableFuture.supplyAsync(() -> unchecked(() -> save(free, id)));
+        CompletableFuture<JsonNode> two = CompletableFuture.supplyAsync(() -> unchecked(() -> save(free, id)));
+        assertEquals(1, one.get(15, TimeUnit.SECONDS).path("code").asInt());
+        assertEquals(1, two.get(15, TimeUnit.SECONDS).path("code").asInt());
+        verify(billing, times(1)).refund(anyString(), anyString(), anyString());
+        assertEquals("FAILED", transfers.findById(id).orElseThrow().getStatus());
+    }
+
+    private void assertRefusedSaveIsRefunded(Account who, Map<String, Object> planAtSave, String reason) throws Exception {
+        long id = stagedByOldPane(who);
+        String original = transfers.findById(id).orElseThrow().getStoragePath();
+        if (planAtSave != null) plan(who, planAtSave);
+        JsonNode refused = save(who, id);
+        assertEquals(1, refused.path("code").asInt(), refused.toString());
+        assertEquals(reason, refused.path("reason").asText());
+        MobileTransferRequest closed = transfers.findById(id).orElseThrow();
+        verify(billing, times(1)).refund(who.externalId(), closed.getChargeLedgerId(), "xferrf-" + closed.getRequestId());
+        assertEquals("FAILED", closed.getStatus());
+        assertNotNull(closed.getRefundedAt());
+        assertNull(closed.getStoragePath());
+        assertFalse(relayed.exists(original), "the relayed original must go");
+        assertTrue(files.filesIncludingRecycled(who.project().getId()).isEmpty());
+    }
+
+    private void assertDeliveredOnceUnrefunded(Account who, long id) {
+        MobileTransferRequest row = transfers.findById(id).orElseThrow();
+        assertEquals("DELIVERED", row.getStatus());
+        assertNull(row.getRefundedAt());
+        verify(billing, never()).refund(anyString(), anyString(), anyString());
+        assertEquals(1, files.filesIncludingRecycled(who.project().getId()).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).count());
+    }
+
+    /** Runs {@code other} while the first window's save has passed the space check and is about to copy the bytes. */
+    private JsonNode[] whileTheFirstWindowIsSaving(Account who, long id, java.util.concurrent.Callable<JsonNode> other) throws Exception {
+        CountDownLatch copying = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        doAnswer(call -> {
+            copying.countDown();
+            proceed.await(10, TimeUnit.SECONDS);
+            return call.callRealMethod();
+        }).when(relayed).open(anyString());
+        CompletableFuture<JsonNode> first = CompletableFuture.supplyAsync(() -> unchecked(() -> save(who, id)));
+        assertTrue(copying.await(10, TimeUnit.SECONDS));
+        CompletableFuture<JsonNode> second = CompletableFuture.supplyAsync(() -> unchecked(other));
+        Thread.sleep(400); // the second request is now either waiting for the first or, without a lock, already through
+        proceed.countDown();
+        return new JsonNode[] {first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)};
+    }
+
+    private static <T> T unchecked(java.util.concurrent.Callable<T> call) {
+        try { return call.call(); } catch (Exception e) { throw new IllegalStateException(e); }
+    }
+
+    /** Charged and relayed the way a pane from before the update does it: nothing says where the file will be saved. */
+    private long stagedByOldPane(Account who) throws Exception {
+        Map<String, Object> body = pullBody(who, UUID.randomUUID().toString());
+        body.remove("saveProjectId");
+        long id = json("POST", "/api/mobile/transfer/pull", who, body).path("id").asLong();
+        assertEquals(0, upload(who, id).path("code").asInt());
+        return id;
+    }
+
+    private JsonNode save(Account who, long id) throws Exception {
+        return json("POST", "/api/mobile/transfer/" + id + "/save-to-project", who, Map.of("projectId", who.project().getId()));
+    }
+
+    private void plan(Account who, Map<String, Object> subscription) {
+        when(mobileBilling.balance(who.externalId())).thenReturn(new MobileBillingClient.BalanceResult(
+                500L, "CNY", subscription == null ? "free" : "paid", subscription));
+        mobileBillingService.invalidateBalance(who.id());
+    }
+
     private void assertRefusedUncharged(Account who, String reason) throws Exception {
         assertEquals(reason, quote(who).path("reason").asText(), "the pane must learn it before offering the button");
         JsonNode refused = json("POST", "/api/mobile/transfer/pull", who, pullBody(who, UUID.randomUUID().toString()));
@@ -221,8 +405,6 @@ class MobilePullIntoProjectIntegrationTest {
         binding.setExternalAccountId("synthetic-" + suffix);
         binding.setCreatedAt(LocalDateTime.now());
         bindings.save(binding);
-        when(mobileBilling.balance("synthetic-" + suffix)).thenReturn(new MobileBillingClient.BalanceResult(
-                500L, "CNY", subscription == null ? "free" : "paid", subscription));
         Project project = new Project();
         project.setName("Synthetic matter");
         project.setProjectType("BLANK");
@@ -234,6 +416,7 @@ class MobilePullIntoProjectIntegrationTest {
         project = projects.save(project);
         String deviceId = "desktop-" + suffix;
         Account ready = new Account(userId, session, "synthetic-" + suffix, project, deviceId);
+        plan(ready, subscription);
         json("GET", "/api/mobile/transfer/commands?deviceId=" + deviceId, ready, null); // heartbeat
         return ready;
     }
