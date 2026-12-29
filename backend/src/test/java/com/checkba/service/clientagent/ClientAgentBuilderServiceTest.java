@@ -65,6 +65,7 @@ class ClientAgentBuilderServiceTest {
         Files.writeString(root.resolve("客户须知/附件.pdf"), "not a note");
         Files.writeString(root.resolve("内部/草稿/策略.md"), "内部策略，不给客户看");
         cloud = mock(CloudSyncService.class);
+        when(cloud.libraryAddress(5L)).thenReturn(LIBRARY);
         runner = mock(ClientAgentRunner.class);
         permissions = mock(ProjectMemberService.class);
         builder = new ClientAgentBuilderService(vault, marks, settings, permissions, cloud, runner);
@@ -119,6 +120,7 @@ class ClientAgentBuilderServiceTest {
 
     static final String AT = "2026-12-20T04:00:00.123456Z";
     static final long AGENT = 7;
+    static final String LIBRARY = "https://case.example";
 
     void publish() throws Exception { publish(1); }
 
@@ -227,6 +229,53 @@ class ClientAgentBuilderServiceTest {
         assertNull(compare(0, 1, AT), "two missing numbers are not the same assistant");
         publish("", 1);
         assertNull(compare(0, 1, AT), "published to an older case library");
+    }
+
+    /** Each case library numbers its assistants from 1: the same number and version in another one is another assistant. */
+    @Test
+    void theSameNumbersInAnotherCaseLibraryAreNotRecognised() throws Exception {
+        publish();
+        assertNotNull(since());
+        for (String other : Arrays.asList("https://firm.example", null)) {
+            when(cloud.libraryAddress(5L)).thenReturn(other);
+            assertNull(since(), "case library " + other);
+            assertFalse(builder.isMyVersion(5L, AGENT, 1));
+            assertNull(builder.changesSinceMyVersion(5L), "the message center asks this first");
+        }
+        when(cloud.libraryAddress(5L)).thenReturn(LIBRARY);
+        assertNotNull(since(), "back in the first one");
+
+        when(cloud.libraryAddress(5L)).thenReturn("https://firm.example");
+        publish();
+        assertNotNull(since(), "published there from here");
+        when(cloud.libraryAddress(5L)).thenReturn(LIBRARY);
+        assertNull(since());
+    }
+
+    @Test
+    void aRecordWithoutItsCaseLibraryIsUnknown() throws Exception {
+        publish();
+        String key = ClientAgentBuilderService.PUBLISHED_KEY + 5, now = store.get(key);
+        store.put(key, now.replace("\"library\":\"" + LIBRARY + "\",", ""));
+        assertNotEquals(now, store.get(key));
+        assertNull(since(), "recorded before the case library was");
+        when(cloud.libraryAddress(5L)).thenReturn(null);
+        assertNull(since(), "two missing addresses are not the same case library");
+        publish();
+        assertNull(since());
+        when(cloud.libraryAddress(5L)).thenReturn(LIBRARY);
+        assertNull(since(), "published while the address was not known");
+    }
+
+    /** The case is put into another case library while the notes are on their way: not known, never mistaken. */
+    @Test
+    void aCaseMovedWhilePublishingIsUnknown() throws Exception {
+        when(cloud.proxyClientAgent(eq(5L), eq("PUT"), eq(""), any())).thenAnswer(i -> {
+            when(cloud.libraryAddress(5L)).thenReturn("https://firm.example");
+            return new CloudSyncService.RawResponse(200, "application/json", null, ("{\"code\":0,\"data\":{\"agentId\":" + AGENT + ",\"version\":1}}").getBytes());
+        });
+        builder.publish(5L, Map.of("folders", List.of("客户须知")));
+        assertNull(since());
     }
 
     @Test

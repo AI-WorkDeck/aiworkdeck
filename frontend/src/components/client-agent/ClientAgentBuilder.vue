@@ -43,7 +43,7 @@
       · {{ $t('clientAgent.billingNote') }}
     </p>
 
-    <p v-if="remote && remote.exists && updates && !updates.known" class="ca-meta">{{ $t('clientAgent.updates.unknown') }}</p>
+    <p v-if="unknown" class="ca-meta">{{ $t('clientAgent.updates.unknown') }}</p>
     <p v-if="remote && remote.exists && remote.noBalanceAt" class="ca-notice is-warning" role="status">
       {{ noBalanceText }}
     </p>
@@ -237,6 +237,8 @@ export default {
     // Notes changed after publishing while clients still get the old copy (dev-board#3010); a paused assistant shows them nothing.
     outdated() { return !!(this.remote && this.remote.exists && this.remote.status === 'ACTIVE' && this.updates && this.updates.known && (this.updates.updates || this.updates.blocked)) },
     unreadable() { return (this.remote && this.remote.exists && this.remote.status === 'ACTIVE' && this.updates && this.updates.known && this.updates.unreadable) || 0 },
+    // An older case library cannot tell which version clients see: "not upgraded" already says it, publishing again would not help.
+    unknown() { return !!(this.remote && this.remote.exists && this.updates && !this.updates.known) && this.limitState !== 'unsupported' },
     savedLimit() { return this.remote && this.remote.limit ? String(this.remote.limit.monthlyCents / 100) : '' },
     openCount() { return this.todos.filter(t => t.status !== 'DONE').length },
     displayName() { return this.def.name || this.$t('clientAgent.portal.tab') },
