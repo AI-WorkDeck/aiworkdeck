@@ -19,12 +19,15 @@ import java.util.*;
 /**
  * Lawyer to-dos from client Q&A agents (dev-board#1896) in the desktop message center: every open escalation on the
  * case libraries this lawyer is connected to, one request per connection, shown as a pending item that opens the
- * case's 「客户问答助手」 tab. Read state lives on the case server; the to-do is closed only in the builder.
+ * case's 「客户问答助手」 tab, plus the reminders about money (limits, balance). Read state lives on the case server; the to-do is closed only in the builder.
  */
 @Component
 public class ClientAgentMessageCenterSource implements MessageCenterSource {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ClientAgentMessageCenterSource.class);
+
+    /** A newer case library may send kinds this desktop has no words for: those are left out. */
+    private static final Set<String> KINDS = Set.of("LIMIT_NEAR", "LIMIT_REACHED", "NO_CREDITS", "DEFAULT_LIMIT");
 
     private final ProjectRepository projects;
     private final ProjectRemoteRepository remotes;
@@ -51,20 +54,26 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
 
     private Snapshot listOrThrow(Long userId, int limit) {
         List<Entry> rows = new ArrayList<>();
+        List<Entry> notices = new ArrayList<>();
         List<String> unavailable = new ArrayList<>();
         for (Map.Entry<CloudConnection, Map<String, Long>> group : projectsByConnection(userId).entrySet()) {
-            List<Map<String, Object>> open;
-            try { open = fetch(group.getKey()); }
-            catch (RuntimeException e) { unavailable.add("client-agent:" + group.getKey().getId()); continue; }
-            for (Map<String, Object> e : open) {
-                Long local = group.getValue().get(String.valueOf(e.get("projectId")));
-                if (local == null) continue;
-                rows.add(entry(local, e));
-            }
+            try {
+                for (Map<String, Object> e : fetch(cloud.clientAgentEscalationsMine(group.getKey()))) {
+                    Long local = group.getValue().get(String.valueOf(e.get("projectId")));
+                    if (local != null) rows.add(entry(local, e));
+                }
+                // After the to-dos: a client waiting for the lawyer is shown even when the reminders cannot be read.
+                for (Map<String, Object> n : fetch(cloud.clientAgentNoticesMine(group.getKey()))) {
+                    Long local = group.getValue().get(String.valueOf(n.get("projectId")));
+                    if (local != null && KINDS.contains(String.valueOf(n.get("kind")))) notices.add(notice(local, n));
+                }
+            } catch (RuntimeException e) { unavailable.add("client-agent:" + group.getKey().getId()); }
         }
+        int pending = rows.size();
+        rows.addAll(notices);
         rows.sort(Comparator.comparing(Entry::createdAt, Comparator.nullsLast(Comparator.reverseOrder())));
         return new Snapshot(rows.stream().limit(limit).toList(), rows.stream().filter(e -> !e.read()).count(),
-                rows.size(), unavailable, rows.size() > limit);
+                pending, unavailable, rows.size() > limit);
     }
 
     @Override
@@ -72,7 +81,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
         String[] parts = parts(itemId);
         Long projectId = Long.valueOf(parts[0]);
         requireAccess(userId, projectId);
-        cloud.proxyClientAgent(projectId, "POST", "/escalations/" + parts[1] + "/read", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        cloud.proxyClientAgent(projectId, "POST", (parts[1].matches("[0-9]+") ? "/escalations/" : "/notices/") + parts[1] + "/read", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Override
@@ -91,6 +100,48 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
         return new Entry(localProjectId + ":" + e.get("id"), id(), LangText.of("客户问答助手", "Client Q&A Assistant"), "CLIENT_AGENT_ESCALATION",
                 title, "", localProjectId, "local-project:" + localProjectId, name, instant(e.get("createdAt")), instant(e.get("readAt")),
                 "pending", target(localProjectId));
+    }
+
+    /** Reminders about money (dev-board#3010): something to know, not a client waiting, so never "pending". */
+    private Entry notice(Long localProjectId, Map<String, Object> n) {
+        String name = projects.findById(localProjectId).map(Project::getName).orElse("");
+        String client = Objects.toString(n.get("clientName"), "").isBlank() ? LangText.of("客户", "A client") : String.valueOf(n.get("clientName"));
+        String limit = money(n.get("monthlyCents"), n.get("currency")), used = money(n.get("usedCents"), n.get("currency"));
+        String where = LangText.of("上限可以在该案卷的「客户问答助手」里改。", " You can change the limit in this case's Client Q&A Assistant.");
+        String kind = Objects.toString(n.get("kind"), "");
+        String title, body;
+        switch (kind) {
+            case "LIMIT_NEAR" -> {
+                title = LangText.of(client + " 本月的 AI 费用已用到上限的八成", client + " has used 80% of this month's AI limit");
+                body = LangText.of("本月已用约 " + used + "，上限约 " + limit + "。到上限后，这位客户的问题会直接转给你。" + where,
+                        "About " + used + " used this month, limit about " + limit + ". Once the limit is reached, this client's questions go straight to you." + where);
+            }
+            case "LIMIT_REACHED" -> {
+                title = LangText.of(client + " 本月的 AI 费用已到上限", client + " has reached this month's AI limit");
+                body = LangText.of("本月已用约 " + used + "，上限约 " + limit + "，已用完或剩余不够再回答一次。这位客户的问题现在直接转给你，下个月 1 日恢复。" + where,
+                        "About " + used + " used this month, limit about " + limit + ": used up, or too little left for another answer. This client's questions now go straight to you until the 1st of next month." + where);
+            }
+            case "NO_CREDITS" -> {
+                title = LangText.of("账户余额不足，客户问答助手无法回答", "Client Q&A Assistant can't answer: account balance too low");
+                body = LangText.of("发布者的账户余额不足，客户的问题现在都转给你。充值后，从客户的下一个问题起自动恢复。",
+                        "The publisher's account balance is too low, so client questions now come to you. After a top-up, answers resume with the next question.");
+            }
+            case "DEFAULT_LIMIT" -> {
+                title = LangText.of("客户问答助手现在有每月费用上限：每位客户约 " + limit, "Client Q&A Assistant now has a monthly limit: about " + limit + " per client");
+                body = LangText.of("到上限后，该客户的问题会直接转给你，下个月 1 日恢复。费用按估算，只会偏高；客户看不到金额和上限。" + where,
+                        "Once a client reaches it, their questions go straight to you until the 1st of next month. Costs are estimates and only err on the high side; clients never see amounts or limits." + where);
+            }
+            default -> throw new IllegalStateException("unknown reminder " + kind);
+        }
+        return new Entry(localProjectId + ":" + n.get("key"), id(), LangText.of("客户问答助手", "Client Q&A Assistant"), "CLIENT_AGENT_" + kind,
+                title, body, localProjectId, "local-project:" + localProjectId, name, instant(n.get("at")), instant(n.get("readAt")),
+                "none", target(localProjectId));
+    }
+
+    private static String money(Object cents, Object currency) {
+        if (!(cents instanceof Number n)) return "";
+        String amount = java.math.BigDecimal.valueOf(n.longValue(), 2).stripTrailingZeros().toPlainString();
+        return "CNY".equals(currency) ? LangText.of(amount + " 元", "¥" + amount) : LangText.of(amount + " 美元", "US$" + amount);
     }
 
     private static Map<String, Object> target(Long projectId) {
@@ -115,9 +166,8 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
         return out;
     }
 
-    private List<Map<String, Object>> fetch(CloudConnection c) {
-        CloudSyncService.RawResponse r = cloud.clientAgentEscalationsMine(c);
-        if (r.status() == 404) return List.of();   // case library without client agents yet
+    private List<Map<String, Object>> fetch(CloudSyncService.RawResponse r) {
+        if (r.status() == 404) return List.of();   // case library without client agents, or without reminders yet
         if (r.status() != 200) throw new IllegalStateException("HTTP " + r.status());
         try {
             Map<String, Object> body = json.readValue(r.body(), new TypeReference<Map<String, Object>>() {});
@@ -136,7 +186,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
     }
 
     private static String[] parts(String value) {
-        if (value == null || !value.matches("[1-9][0-9]{0,18}:[1-9][0-9]{0,18}"))
+        if (value == null || !value.matches("[1-9][0-9]{0,18}:([1-9][0-9]{0,18}|balance|default|spend-[1-9][0-9]{0,17})"))
             throw new IllegalArgumentException(LangText.of("这条待办暂不可用", "This to-do is unavailable"));
         return value.split(":", 2);
     }

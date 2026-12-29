@@ -18,8 +18,15 @@ public final class ClientAgentPolicy {
 
     public enum Outcome { ANSWERED, ESCALATED }
 
-    /** Why a question went to the lawyer. Stored as text; the UI translates it. */
-    public enum Reason { URGENT, LAWYER_TOPIC, ASKED_FOR_LAWYER, OUT_OF_SCOPE, HIGH_RISK, NOT_UNDERSTOOD, UNAVAILABLE }
+    /**
+     * Why a question went to the lawyer. Stored as text; the UI translates it. BUDGET (the client's monthly limit) and
+     * NO_CREDITS (the lawyer's balance) are for lawyers only: {@link #forClient()} (dev-board#3010).
+     */
+    public enum Reason {
+        URGENT, LAWYER_TOPIC, ASKED_FOR_LAWYER, OUT_OF_SCOPE, HIGH_RISK, NOT_UNDERSTOOD, UNAVAILABLE, BUDGET, NO_CREDITS;
+        /** What a client may read, also in the raw reply of the server. */
+        public Reason forClient() { return this == BUDGET || this == NO_CREDITS ? UNAVAILABLE : this; }
+    }
 
     public record Result(Outcome outcome, String answer, Reason reason, String detail, List<String> sources) {
         public static Result escalate(Reason reason, String detail) { return new Result(Outcome.ESCALATED, "", reason, detail, List.of()); }

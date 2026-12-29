@@ -1632,7 +1632,7 @@ public class CloudSyncService {
     }
 
     private static final java.util.regex.Pattern CLIENT_AGENT_SUFFIX =
-            java.util.regex.Pattern.compile("^(|/status|/escalations|/escalations/[1-9][0-9]{0,18}/(resolve|read))$");
+            java.util.regex.Pattern.compile("^(|/status|/limit|/escalations|/escalations/[1-9][0-9]{0,18}/(resolve|read)|/notices/(default|balance|spend-[1-9][0-9]{0,17})/read)$");
 
     /**
      * 客户问答助手（dev-board#1896）：律师在桌面端搭建、发布到案件库，客户在门户里用。本机只做转发：
@@ -1653,6 +1653,11 @@ public class CloudSyncService {
     /** 这个案件库连接上、本人能处理的所有客户问答待办（消息中心用，dev-board#1896）。 */
     public RawResponse clientAgentEscalationsMine(CloudConnection conn) {
         return httpRaw("GET", conn.getServerUrl() + "/api/client-agent/escalations/mine", null, null, conn.getDeviceToken());
+    }
+
+    /** 客户问答助手的费用提醒（dev-board#3010）；旧案件库没有这个接口，回 404。 */
+    public RawResponse clientAgentNoticesMine(CloudConnection conn) {
+        return httpRaw("GET", conn.getServerUrl() + "/api/client-agent/notices/mine", null, null, conn.getDeviceToken());
     }
 
     /** 结束工作 → 后台自动上传（spec 决策 3）。绝不能让上传异常反向影响已经结束的工作段。 */

@@ -5,6 +5,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { options, instance, translator, source } from './harness.mjs'
 import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
+import { formatMoney } from '../../src/utils/assignmentFormat.js'
+
+/** A published assistant as a case library with limits returns it (dev-board#3010). */
+const onCase = limit => ({ exists: true, status: 'ACTIVE', publishedByMe: true, limit: { currency: 'CNY', monthlyCents: 3000, isDefault: true, maxCents: 1000000, month: '2026-12', clients: 4, spent: [], ...limit } })
 
 async function builder(api = {}) {
   const sent = {}
@@ -16,6 +20,8 @@ async function builder(api = {}) {
     testClientAgent: api.test || (async () => ({ outcome: 'ANSWERED', answer: '最长六个月。', sources: ['试用期'] })),
     publishClientAgent: api.publish || (async (id, def) => { sent.published = def; return { exists: true, status: 'ACTIVE', docCount: 2 } }),
     setClientAgentStatus: api.status || (async (id, status) => ({ exists: true, status })),
+    setClientAgentLimit: api.limit || (async (id, cents) => { sent.limit = cents; return onCase({ monthlyCents: cents }) }),
+    formatMoney,
     deleteClientAgent: async () => { sent.deleted = true },
     clientAgentEscalations: api.todos || (async () => []),
     resolveClientAgentEscalation: api.resolve || (async (p, id, reply) => { sent.resolved = [id, reply]; return { id, status: 'DONE', reply } }),
@@ -140,6 +146,56 @@ test('no AI access on the case library: the publisher reconnects from the notice
   assert.equal(failed.vm.busy, false)
   // someone else published: they have to reconnect on their own computer
   assert.match(vm.$t('clientAgent.billingNotReadyOther', { name: '王律师' }), /王律师/)
+})
+
+test('the monthly limit is saved in hundredths and only when it is an amount (dev-board#3010)', async () => {
+  const { vm, sent } = await builder({ project: async () => ({ linked: true, remote: onCase({}) }) })
+  await vm.load()
+  assert.equal(vm.limitState, 'on')
+  assert.equal(vm.savedLimit, '30')
+  // uni-app turns a template <form> into its own component, where a native submit button does nothing.
+  const markup = source('components/client-agent/ClientAgentBuilder.vue')
+  assert.doesNotMatch(markup, /<form\b/)
+  assert.match(markup, /<component :is="'button'" type="button"[^>]*@click="saveLimit"/)
+  for (const [typed, cents] of [['45', 4500], [' 12,5 ', 1250], ['0', 0], ['10000', 1000000], ['19.99', 1999]]) {
+    vm.limitDraft = typed
+    await vm.saveLimit()
+    assert.equal(sent.limit, cents, typed)
+    assert.equal(vm.remote.limit.monthlyCents, cents)
+    assert.equal(sent.toast, vm.$t('clientAgent.limit.saved'))
+  }
+  sent.limit = null
+  for (const typed of ['', '-1', 'abc', '1.234', '10000.01', '1e3']) {
+    vm.limitDraft = typed
+    await vm.saveLimit()
+    assert.equal(sent.limit, null, typed)
+    assert.match(sent.toast, /10000/)
+  }
+  const failed = await builder({ project: async () => ({ linked: true, remote: onCase({}) }), limit: async () => { throw new Error('网络不通') } })
+  await failed.vm.load(); failed.vm.limitDraft = '45'; await failed.vm.saveLimit()
+  assert.equal(failed.sent.toast, '网络不通')
+  assert.equal(failed.vm.limitDraft, '45', 'what was typed stays')
+  assert.equal(failed.vm.busy, false)
+})
+
+test('an older case library is said to have no limit in force; before publishing the default is announced (dev-board#3010)', async () => {
+  const old = (await builder({ project: async () => ({ linked: true, remote: { exists: true, status: 'ACTIVE' } }) })).vm
+  await old.load()
+  assert.equal(old.limitState, 'unsupported')
+  assert.match(old.$t('clientAgent.limit.unsupported'), /还没有生效/)
+  const fresh = (await builder({ project: async () => ({ linked: true, remote: { exists: false, limit: { currency: 'USD', monthlyCents: 500 } } }) })).vm
+  await fresh.load()
+  assert.equal(fresh.limitState, 'before')
+  assert.match(fresh.$t('clientAgent.limit.before', { amount: fresh.money(500) }), /约 \$5\.00/)
+  const none = (await builder({ project: async () => ({ linked: true, remote: { exists: false } }) })).vm
+  await none.load()
+  assert.equal(none.limitState, '')
+  assert.equal(none.reasonText('BUDGET'), '这位客户本月的 AI 费用已到上限')
+})
+
+test('the client portal knows nothing about limits or balances (dev-board#3010)', () => {
+  for (const rel of ['components/dd/ClientAgentChat.vue', 'components/dd/DdClientWorkspace.vue'])
+    assert.doesNotMatch(source(rel), /clientAgent\.limit|noBalance|NO_CREDITS|BUDGET|monthlyCents/, rel)
 })
 
 test('the builder template has no hard-coded text', () => {

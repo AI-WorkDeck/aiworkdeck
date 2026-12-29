@@ -21,4 +21,12 @@ public class ClientAgent {
  @Column(name="total_chars",nullable=false) private long totalChars;
  @Column(name="published_at",nullable=false) private Instant publishedAt;
  @Column(name="updated_at",nullable=false) private Instant updatedAt;
+ /** What one client may cost per calendar month, in hundredths; 0 = the AI answers nobody; null = published before limits existed, the default applies (dev-board#3010). */
+ @Column(name="client_monthly_limit_cents") private Integer clientMonthlyLimitCents;
+ /** When the lawyers of an older assistant were told once that the default limit now applies. */
+ @Column(name="limit_notice_at") private Instant limitNoticeAt;
+ @Column(name="limit_notice_read_at") private Instant limitNoticeReadAt;
+ /** Since when the paying lawyer's balance is too low to answer; null once an answer went through. */
+ @Column(name="no_balance_at") private Instant noBalanceAt;
+ @Column(name="no_balance_read_at") private Instant noBalanceReadAt;
 }

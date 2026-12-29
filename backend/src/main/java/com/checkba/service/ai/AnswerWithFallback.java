@@ -31,6 +31,7 @@ final class AnswerWithFallback implements ChatLanguageModel {
     private final Supplier<Duration> left;
     private final BiConsumer<String, TokenUsage> unanswered;
     private volatile String answeredBy;
+    private volatile RuntimeException firstFailure;
 
     AnswerWithFallback(ChatModelFactory.PlatformChatModel first, Supplier<ChatModelFactory.PlatformChatModel> fallback, Supplier<Duration> left,
                        BiConsumer<String, TokenUsage> unanswered) {
@@ -42,6 +43,9 @@ final class AnswerWithFallback implements ChatLanguageModel {
     }
 
     String answeredBy() { return answeredBy; }
+
+    /** Why the main model failed, null when it did not. */
+    RuntimeException firstFailure() { return firstFailure; }
 
     @Override
     public Response<AiMessage> generate(List<ChatMessage> messages) { return ask(m -> m.generate(messages)); }
@@ -57,7 +61,7 @@ final class AnswerWithFallback implements ChatLanguageModel {
             answer = call.apply(first.model());
             if (hasContent(answer)) return answer;
         } catch (RuntimeException e) {
-            failure = e;
+            failure = firstFailure = e;
             kind = LlmErrorClassifier.classify(e);
         }
         if (!kind.failoverable() || left.get().compareTo(MIN_LEFT) < 0) {
