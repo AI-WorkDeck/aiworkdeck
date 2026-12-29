@@ -575,6 +575,7 @@ class ClientAgentBudgetTest {
         var paths = mock(com.checkba.storage.ProjectStorageResolver.class);
         when(paths.hasLocalRoot(anyLong())).thenAnswer(call -> { early.run(); return true; });
         when(paths.globalRoot()).thenReturn(java.nio.file.Path.of("target", "no-such-folder"));
+        when(paths.projectRoot(anyLong())).thenReturn(java.nio.file.Path.of("target", "no-such-folder", "own"));
         var completions = mock(CompletionEntryRepository.class);
         doAnswer(call -> { late.run(); return null; }).when(completions).deleteByScopeKey(any());
         var deletion = new com.checkba.service.ProjectService(projects, mock(ProjectMemberRepository.class), users,
@@ -585,6 +586,7 @@ class ClientAgentBudgetTest {
                 mock(MemoryRemoteRepository.class), completions, mock(org.springframework.context.ApplicationEventPublisher.class));
         ReflectionTestUtils.setField(deletion, "workSessions", sessions);
         ReflectionTestUtils.setField(deletion, "entityManager", entityManager);
+        ReflectionTestUtils.setField(deletion, "cleanups", mock(com.checkba.service.ProjectCleanupService.class));
         inOneTransaction(() -> { deletion.deleteProject(id); return null; });
     }
 
