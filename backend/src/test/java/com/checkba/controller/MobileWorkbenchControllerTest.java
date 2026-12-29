@@ -170,6 +170,23 @@ class MobileWorkbenchControllerTest {
         assertEquals("REMOTE_OFF", answer(mvc, off).path("kind").asText());
     }
 
+    /** 按门铃时才发现连接断了：马上说离线，请求也撤回；门铃不通但在主动取件的电脑照样能收到。 */
+    @Test
+    void aComputerFoundGoneIsOfflineAtOnceAndOneCollectingByItselfIsStillReached() throws Exception {
+        MockMvc mvc = cloud(true);
+        String hello = body(DEVICE, "WB_HELLO", Map.of("body", "{}"));
+        stream.connect(OWNER, DEVICE).complete();
+        long asked = System.nanoTime();
+        assertEquals("OFFLINE", answer(mvc, send(mvc, "owner", hello)).path("data").path("desktopStatus").asText());
+        assertTrue(System.nanoTime() - asked < 2_500_000_000L, "does not sit out the wait");
+        assertTrue(poll(mvc, "on").isEmpty(), "withdrawn");
+        poll(mvc, "on&polling=1");
+        MvcResult waiting = send(mvc, "owner", hello);
+        String id = poll(mvc, "on&polling=1").path(0).path("id").asText();
+        giveBack(mvc, id, "?deviceId=" + DEVICE, "{\"ok\":true,\"data\":{\"allowed\":true}}");
+        assertEquals("ONLINE", answer(mvc, waiting).path("data").path("desktopStatus").asText());
+    }
+
     /** 离线、没回应、旧版本、开关关着：四种结果各不相同（后两种见上一条）。 */
     @Test
     void anOfflineComputerAndASilentOneAreToldApart() throws Exception {
@@ -186,7 +203,7 @@ class MobileWorkbenchControllerTest {
     void theComputersRefusalsKeepTheirKind() throws Exception {
         stream.connect(OWNER, DEVICE);
         MockMvc mvc = cloud(true);
-        for (String kind : List.of("DEVICE_NOT_ALLOWED", "REQUEST_EXPIRED", "REQUEST_REPEATED", "REQUEST_INVALID", "PAIRING_LIMIT", "PAIRING_GONE",
+        for (String kind : List.of("DEVICE_NOT_ALLOWED", "REQUEST_EXPIRED", "REQUEST_REPEATED", "REQUEST_INVALID", "ADDING_CLOSED", "PAIRING_LIMIT", "PAIRING_GONE",
                 "PROJECT_GONE", "CONVERSATION_GONE", "CONTENT_WITHHELD")) {
             MvcResult waiting = send(mvc, "owner", body(DEVICE, "WB_HELLO", Map.of("body", "{}")));
             giveBack(mvc, poll(mvc, "on").path(0).path("id").asText(), "?deviceId=" + DEVICE, "{\"ok\":false,\"code\":\"" + kind + "\",\"error\":\"x\"}");
@@ -244,12 +261,14 @@ class MobileWorkbenchControllerTest {
         verifyNoInteractions(service);
         for (MockHttpServletRequestBuilder r : List.of(get("/api/remote-access"),
                 put("/api/remote-access").contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"),
+                post("/api/remote-access/adding"),
                 post("/api/remote-access/pending/p1").contentType(MediaType.APPLICATION_JSON).content("{\"allow\":false}"),
                 delete("/api/remote-access/devices/d1"))) {
             JsonNode b = answer(mvc, mvc.perform(r.header("X-Session-Id", "owner")).andReturn());
             assertTrue(b.path("data").path("enabled").asBoolean(), b.toString());
         }
         verify(service).setEnabled(true);
+        verify(service).startAdding();
         verify(service).decide("p1", false);
         verify(service).revoke("d1");
         JsonNode vague = answer(mvc, mvc.perform(post("/api/remote-access/pending/p1").contentType(MediaType.APPLICATION_JSON)

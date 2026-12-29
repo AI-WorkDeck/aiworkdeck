@@ -29,7 +29,11 @@ import java.security.SecureRandom;
 import java.security.Signature;
 import java.util.*;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -131,6 +135,7 @@ class RemoteDeviceServiceTest {
         }
 
         void allowedAs(String name) {
+            service.startAdding();
             Pairing p = pair(name);
             data(p.reveal());
             service.decide(p.id, true);
@@ -206,6 +211,12 @@ class RemoteDeviceServiceTest {
         return (List<Map<String, Object>>) service.view().get(key);
     }
 
+    /** 主人打开远程访问，并点了「添加设备」。 */
+    private void addingADevice() {
+        service.setEnabled(true);
+        service.startAdding();
+    }
+
     private Map<String, Object> hello() {
         return service.handle("WB_HELLO", phone.request("WB_HELLO", "{}"));
     }
@@ -244,7 +255,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void aNewDeviceIsListedWithTheSameNumberAndGetsInOnlyAfterTheOwnerAllowsIt() {
-        service.setEnabled(true);
+        addingADevice();
         Pairing p = phone.pair("Test Phone");
         assertTrue(list("pending").isEmpty(), "nothing to decide before the values are shown");
         Map<String, Object> revealed = data(p.reveal());
@@ -268,7 +279,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void aRefusedDeviceStaysOut() {
-        service.setEnabled(true);
+        addingADevice();
         Pairing p = phone.pair("Test Phone");
         p.reveal();
         service.decide(p.id, false);
@@ -279,7 +290,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void swappingAnyValueAfterTheCommitmentIsCaughtAndEndsThePairing() throws Exception {
-        service.setEnabled(true);
+        addingADevice();
         Phone other = new Phone();
         List<java.util.function.BiConsumer<Pairing, Map<String, Object>>> swaps = List.of(
                 (p, v) -> {
@@ -302,7 +313,7 @@ class RemoteDeviceServiceTest {
     /** 中间人对电脑从头用自己的钥匙发起：两边各自都走得通，但主人看到的号码与手机上的不同。 */
     @Test
     void aSwappedKeyFromTheStartShowsADifferentNumber() throws Exception {
-        service.setEnabled(true);
+        addingADevice();
         Pairing real = new Pairing(phone, "Test Phone");
         real.id = "ab".repeat(16);          // 中间人冒充电脑给手机的回答
         real.desktopNonce = bytes(32);
@@ -319,7 +330,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void aPairingLastsTenMinutes() {
-        service.setEnabled(true);
+        addingADevice();
         Pairing p = phone.pair("Test Phone");
         p.reveal();
         now.addAndGet(10 * MINUTE - 1);
@@ -333,7 +344,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void aLostAnswerCanBeAskedAgainAndARestartedPageLeavesOneNumber() {
-        service.setEnabled(true);
+        addingADevice();
         Pairing first = phone.pair("Test Phone");
         first.reveal();
         assertEquals("PENDING", data(first.reveal()).get("state"));
@@ -343,24 +354,178 @@ class RemoteDeviceServiceTest {
         refused("PAIRING_GONE", first.status());
     }
 
+    /** 申请一次，返回被拒的原因；接受了返回 null。 */
+    private String startOnce() {
+        Map<String, Object> reply = service.handle("WB_PAIR_START", Map.of("commitment", b64(bytes(32))));
+        return Boolean.TRUE.equals(reply.get("ok")) ? null : (String) reply.get("code");
+    }
+
     @Test
-    void newDevicesAreLimitedToFiveInTenMinutesAndTwentyADay() {
+    void newDevicesAreAcceptedOnlyForTenMinutesAfterTheOwnerAsksForOne() {
+        assertEquals("REMOTE_OFF", assertThrows(RemoteAccessException.class, () -> service.startAdding()).getKind());
         service.setEnabled(true);
-        Map<String, Object> start = Map.of("commitment", b64(bytes(32)));
-        for (int round = 0; round < 4; round++) {
-            for (int i = 0; i < 5; i++) data(service.handle("WB_PAIR_START", start));
-            refused("PAIRING_LIMIT", service.handle("WB_PAIR_START", start));
-            now.addAndGet(10 * MINUTE);
+        assertNull(service.view().get("addingUntil"));
+        assertEquals("ADDING_CLOSED", startOnce());
+        service.startAdding();
+        assertEquals(now.get() + 10 * MINUTE, service.view().get("addingUntil"));
+        now.addAndGet(10 * MINUTE - 1);
+        assertNull(startOnce());
+        now.addAndGet(1);
+        assertEquals("ADDING_CLOSED", startOnce());
+        assertNull(service.view().get("addingUntil"));
+    }
+
+    @Test
+    void fiveTriesPerClickAndTheOwnerCanAlwaysClickAgain() {
+        addingADevice();
+        Pairing waiting = phone.pair("Test Phone");
+        data(waiting.reveal());
+        for (int i = 0; i < 4; i++) assertNull(startOnce());
+        assertEquals("PAIRING_LIMIT", startOnce());
+        assertEquals(true, service.view().get("addingUsedUp"));
+        assertEquals(1, list("pending").size(), "a device that is already waiting can still be allowed");
+        for (int round = 0; round < 8; round++) {
+            service.startAdding();
+            assertEquals(false, service.view().get("addingUsedUp"));
+            for (int i = 0; i < 5; i++) assertNull(startOnce());
+            assertEquals("PAIRING_LIMIT", startOnce());
         }
-        refused("PAIRING_LIMIT", service.handle("WB_PAIR_START", start));
-        now.addAndGet(DAY);
-        data(service.handle("WB_PAIR_START", start));
+        refused("PAIRING_GONE", waiting.status());
+    }
+
+    @Test
+    void allowingOneEndsTheRound() throws Exception {
+        addingADevice();
+        Pairing mine = phone.pair("Test Phone");
+        data(mine.reveal());
+        Pairing other = new Phone().pair("Another");
+        data(other.reveal());
+        service.decide(mine.id, true);
+        assertTrue(list("pending").isEmpty());
+        assertNull(service.view().get("addingUntil"));
+        assertEquals("ADDING_CLOSED", startOnce());
+        refused("PAIRING_GONE", other.status());
+        assertEquals("ALLOWED", data(mine.status()).get("state"), "the allowed device still gets its answer");
+    }
+
+    @Test
+    void refusingOneKeepsTheRoundOpen() {
+        addingADevice();
+        Pairing p = phone.pair("Test Phone");
+        data(p.reveal());
+        service.decide(p.id, false);
+        assertNull(startOnce());
+    }
+
+    @Test
+    void aRestartOrTheSwitchEndsTheRound() {
+        addingADevice();
+        service = start(true);
+        assertEquals("ADDING_CLOSED", startOnce());
+        service.startAdding();
+        service.setEnabled(false);
+        service.setEnabled(true);
+        assertEquals("ADDING_CLOSED", startOnce());
+    }
+
+    @Test
+    void namesLongerThanTheLimitAreRefusedOnBothSidesAlike() {
+        addingADevice();
+        data(phone.pair("n".repeat(64)).reveal());
+        refused("REQUEST_INVALID", phone.pair("n".repeat(65)).reveal());
+    }
+
+    // ---------------------------------------------------------------- 退出登录、换账户
+
+    @Test
+    void signingOutTurnsItOffAndForgetsEveryDevice() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        service.startAdding();
+        Pairing waiting = phone.pair("Test Phone");
+        scope = null;                       // 退出之后才走到清理，那时已经取不到账户
+        service.signedOut();
+        assertEquals(0, devices.count());
+        scope = "cn:account-1";
+        assertEquals("off", service.capability(), "signing in again does not turn it back on");
+        service.setEnabled(true);
+        refused("DEVICE_NOT_ALLOWED", hello());
+        refused("PAIRING_GONE", waiting.status());
+        assertEquals("ADDING_CLOSED", startOnce());
+        phone.allowedAs("Test Phone");
+        data(hello());
+    }
+
+    /** 断网、登录临时失效时取不到账户编号：只是暂时不放行，名单和开关都留着。 */
+    @Test
+    void aSignInThatIsOnlyUnavailableForNowKeepsEverything() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        scope = null;
+        refused("REMOTE_OFF", hello());
+        service.accountConnected();
+        service.view();
+        assertEquals(1, devices.count());
+        scope = "cn:account-1";
+        service.accountConnected();
+        data(hello());
+    }
+
+    @Test
+    void connectingAsSomeoneElseForgetsTheOldDevices() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        service.startAdding();
+        scope = "cn:account-2";
+        service.accountConnected();
+        assertEquals(0, devices.count());
+        scope = "cn:account-1";
+        assertEquals("off", service.capability());
+    }
+
+    // ---------------------------------------------------------------- 撤销与正在执行的请求
+
+    /** 核对和执行在同一把锁里：撤销要等正在执行的那个做完才返回，返回之后再没有它的动作。 */
+    @Test
+    void onceRevokeReturnsNothingFromThatDeviceIsStillRunning() throws Exception {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        CountDownLatch running = new CountDownLatch(1), finish = new CountDownLatch(1);
+        AtomicBoolean done = new AtomicBoolean();
+        DesktopWorkbenchRelayService workbench = mock(DesktopWorkbenchRelayService.class);
+        when(workbench.handle(anyString(), anyString())).thenAnswer(i -> {
+            running.countDown();
+            assertTrue(finish.await(20, TimeUnit.SECONDS));
+            done.set(true);
+            return Map.of();
+        });
+        service.setWorkbench(workbench);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            Map<String, Object> q = phone.request("WB_PROJECTS", "{}");
+            var request = pool.submit(() -> service.handle("WB_PROJECTS", q));
+            assertTrue(running.await(20, TimeUnit.SECONDS));
+            var revoked = pool.submit(() -> {
+                service.revoke(phone.keyId());
+                return done.get();
+            });
+            assertThrows(TimeoutException.class, () -> revoked.get(300, TimeUnit.MILLISECONDS));
+            finish.countDown();
+            assertTrue(revoked.get(20, TimeUnit.SECONDS), "revoke returned before the running request had finished");
+            data(request.get(20, TimeUnit.SECONDS));
+        } finally {
+            finish.countDown();
+            pool.shutdownNow();
+        }
+        refused("DEVICE_NOT_ALLOWED", service.handle("WB_PROJECTS", phone.request("WB_PROJECTS", "{}")));
+        verify(workbench, times(1)).handle(anyString(), anyString());
     }
 
     @Test
     void turningItOffDropsWaitingDevicesAndKeepsAllowedOnesForNextTime() throws Exception {
         service.setEnabled(true);
         phone.allowedAs("Test Phone");
+        service.startAdding();
         Pairing waiting = new Phone().pair("Another");
         waiting.reveal();
         service.setEnabled(false);
@@ -528,7 +693,7 @@ class RemoteDeviceServiceTest {
         log.addAppender(seen);
         List<String> secrets = new ArrayList<>(List.of("Test Phone", "canary-body", phone.keyId(), b64(phone.publicKey), scope));
         try {
-            service.setEnabled(true);
+            addingADevice();
             Pairing p = phone.pair("Test Phone");
             data(p.reveal());
             secrets.addAll(List.of(p.code(), p.id, b64(p.clientNonce), b64(p.desktopNonce)));
@@ -548,5 +713,27 @@ class RemoteDeviceServiceTest {
         for (ILoggingEvent e : seen.list) {
             for (String secret : secrets) assertFalse(e.getFormattedMessage().contains(secret), e.getFormattedMessage());
         }
+    }
+
+    /** 过期的一条都不做：不登记配对、不亮号码、不放行，也不占请求编号；重新来一次照常。 */
+    @Test
+    void expiredRequestsDoNothing() {
+        service.setEnabled(true);
+        service.startAdding();
+        RelayDeadline late = RelayDeadline.startingNow().allowing(0);
+        refused("COMMAND_EXPIRED", service.handle("WB_PAIR_START", Map.of("commitment", b64(bytes(32))), late));
+        for (int n = 0; n < 2; n++) {
+            Pairing p = phone.pair("Test Phone");
+            AtomicLong calls = new AtomicLong(-1);
+            int step = n;
+            refused("COMMAND_EXPIRED", service.handle("WB_PAIR_REVEAL", p.values(),
+                    RelayDeadline.startingNow(() -> 0, () -> 0, () -> calls.getAndIncrement() < step ? 0 : 1)));
+            assertTrue(list("pending").isEmpty());
+        }
+        phone.allowedAs("Test Phone");
+        Map<String, Object> q = phone.request("WB_HELLO", "{}");
+        refused("COMMAND_EXPIRED", service.handle("WB_HELLO", q, late));
+        assertEquals(0, jdbc.queryForObject("select count(*) from remote_device_nonce", Integer.class));
+        data(service.handle("WB_HELLO", q));
     }
 }

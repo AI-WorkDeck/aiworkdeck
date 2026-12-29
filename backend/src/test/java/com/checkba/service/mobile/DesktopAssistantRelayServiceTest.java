@@ -223,11 +223,15 @@ class DesktopAssistantRelayServiceTest {
     }
 
     JsonNode reply(String action, Object... keyValues) {
+        return reply(RelayDeadline.startingNow(), action, keyValues);
+    }
+
+    JsonNode reply(RelayDeadline deadline, String action, Object... keyValues) {
         Map<String, Object> params = new HashMap<>(Map.of("assistantId", assistant.getId()));
         for (int i = 0; i < keyValues.length; i += 2) params.put((String) keyValues[i], keyValues[i + 1]);
         try {
             // userId 是手机造的：必须被忽略
-            JsonNode reply = wire.readTree(wire.writeValueAsString(handler.handle(Map.of("id", "r", "action", action, "userId", bob, "params", params))));
+            JsonNode reply = wire.readTree(wire.writeValueAsString(handler.handle(Map.of("id", "r", "action", action, "userId", bob, "params", params), deadline)));
             PhoneTimes.check(reply);
             return reply;
         } catch (Exception e) {
@@ -998,5 +1002,82 @@ class DesktopAssistantRelayServiceTest {
             assertFalse(r.path("ok").asBoolean(), r.toString());
             assertFalse(r.toString().contains("SYNTHETIC-NOTE-3009"), r.toString());
         }
+    }
+
+    // ---------------------------------------------------------------- expiry (dev-board#1918)
+
+    /** 前 n 次核对都来得及，之后就过期了：等于电脑恰好在那一步睡着。 */
+    static RelayDeadline expiringAfter(int n) {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger(-1);
+        return RelayDeadline.startingNow(() -> 0, () -> 0, () -> calls.getAndIncrement() < n ? 0 : 1);
+    }
+
+    static void expired(JsonNode reply) {
+        assertEquals(List.of("false", "COMMAND_EXPIRED", "true", "false"), List.of(reply.path("ok").asText(),
+                reply.path("code").asText(), reply.path("timeout").asText(), String.valueOf(reply.has("error"))), reply.toString());
+    }
+
+    /** 在每一个核对点上过期都试一遍：没有执行就什么都不留；同一编号重发做且只做一次。 */
+    @Test
+    void aMessageThatExpiresAtAnyStepIsNotSentAndResendingItSendsItOnce() {
+        int steps = 0;
+        for (; steps < 20; steps++) {
+            String text = "第" + steps + "句";
+            int before = runSeq;
+            JsonNode r = reply(expiringAfter(steps), "CHAT_SEND", "requestId", "req-" + steps, "text", text);
+            if (r.path("ok").asBoolean()) break;
+            expired(r);
+            assertEquals(before, runSeq, "no turn started at step " + steps);
+            assertTrue(inboxRows.findAll().stream().noneMatch(i -> AgentInboxService.PENDING.equals(i.getState())), "nothing left waiting");
+            String conversation = send("req-" + steps, null, text);
+            assertEquals(conversation, send("req-" + steps, null, text));
+            assertEquals(before + 1, runSeq, "resending runs it once");
+            assertEquals(List.of("user:" + text), texts(data("CHAT_HISTORY", "conversationId", conversation)));
+        }
+        assertTrue(steps >= 4 && steps < 20, "checked before the lock, after it, before and after storing: " + steps);
+    }
+
+    /** 重发的那次过期，不能把第一次已经排着的那条撤掉。 */
+    @Test
+    void anExpiredResendLeavesTheFirstOneAlone() {
+        String conversation = send("req-1", null, "你好");
+        for (int n = 0; n < 3; n++) {
+            expired(reply(expiringAfter(n), "CHAT_SEND", "requestId", "req-1", "text", "你好"));
+        }
+        assertEquals(1, runSeq);
+        assertEquals(conversation, send("req-1", null, "你好"));
+        assertEquals(1, runSeq);
+        assertTrue(active.containsKey(conversation));
+    }
+
+    @Test
+    void anExpiredAnswerApprovesNothingAndCanBeGivenAgain() {
+        String args = "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\",\"matterId\":" + covered + "}";
+        String conversation = send("req-1", null, "以后每来新文件先出摘要");
+        String id = card(conversation, AssignmentConfirmation.TOOL, args, AssignmentConfirmation.question(args, "ask-1", "¥20.00"));
+        int steps = 0;
+        for (; steps < 20; steps++) {
+            JsonNode r = reply(expiringAfter(steps), "CHAT_ANSWER", "conversationId", conversation, "questionId", id, "optionId", "approve");
+            if (r.path("ok").asBoolean()) break;
+            expired(r);
+            assertEquals(0, assignmentRows.count());
+            assertEquals(id, data("CHAT_HISTORY", "conversationId", conversation).path("question").path("id").asText(), "still waiting");
+        }
+        assertTrue(steps >= 3 && steps < 20, String.valueOf(steps));
+        assertEquals(1, assignmentRows.count());
+    }
+
+    @Test
+    void anExpiredStopStopsNothing() {
+        String conversation = send("req-1", null, "你好");
+        int steps = 0;
+        for (; steps < 20; steps++) {
+            JsonNode r = reply(expiringAfter(steps), "CHAT_STOP", "conversationId", conversation);
+            if (r.path("ok").asBoolean()) break;
+            expired(r);
+            verify(orchestrator, never()).setCancelled(anyString());
+        }
+        assertTrue(steps >= 2 && steps < 20, String.valueOf(steps));
+        verify(orchestrator).setCancelled(conversation);
     }
 }

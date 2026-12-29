@@ -832,14 +832,16 @@ public class ChatModelFactory {
             PlatformChatModel first = platformChatModel(remainingTimeout(timeout, started), maxOutputTokens + ANSWER_THINKING_TOKENS, main);
             Long userId = PlatformAiUserScope.current();
             boolean exempt = ConsentExemption.active();
+            // Looked up once: what a caller counted on before asking is what is asked (dev-board#3010).
+            var second = org.springframework.util.function.SingletonSupplier.of(this::openWeightDefault);
             var model = new AnswerWithFallback(first, () -> {
                 java.util.function.Supplier<PlatformChatModel> usual = () -> official(() -> {
-                    String other = openWeightDefault(); // first: looking it up takes time too
+                    String other = second.obtain(); // first: looking it up takes time too
                     if (AiRegionPolicy.isClosedWeight(other)) return null;
                     return platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, other);
                 });
                 return PlatformAiUserScope.call(userId, () -> exempt ? ConsentExemption.call(usual) : usual.get());
-            }, () -> timeout.minusNanos(System.nanoTime() - started), unanswered);
+            }, () -> timeout.minusNanos(System.nanoTime() - started), unanswered, second::obtain);
             return new PlatformChatModel(model, model::answeredBy);
         });
     }
@@ -848,6 +850,29 @@ public class ChatModelFactory {
     private String openWeightDefault() {
         String usual = resolvePlatformModel("default", true);
         return AiRegionPolicy.isClosedWeight(usual) ? intlDefaultModel() : usual;
+    }
+
+    /** The model that answers when {@code first} cannot, null when no second one is asked. For the estimate made before asking (dev-board#3010). */
+    public String secondAnswerModel(PlatformChatModel first) {
+        if (!(first.model() instanceof AnswerWithFallback a)) return null;
+        String second = official(a::second);
+        return AiRegionPolicy.isClosedWeight(second) ? null : second;
+    }
+
+    /** {@code told} hears the second model's name right before it is asked, and stops that by throwing. */
+    public static void beforeSecond(PlatformChatModel asked, java.util.function.Consumer<String> told) {
+        if (asked.model() instanceof AnswerWithFallback a) a.beforeSecond(told);
+    }
+
+    /** Why the main model failed although a second one was then asked, null when it did not fail. */
+    public static RuntimeException firstFailure(PlatformChatModel asked) {
+        return asked.model() instanceof AnswerWithFallback a ? a.firstFailure() : null;
+    }
+
+    /** Most tokens an answer asked for with {@code maxOutputTokens} may come to; the China gateway lets a thinking model use twice as many. */
+    public int mostAnswerTokens(String model, int maxOutputTokens) {
+        int most = AiRegionPolicy.isClosedWeight(model) ? maxOutputTokens + ANSWER_THINKING_TOKENS : maxOutputTokens;
+        return platformAiChannel.isBailian() ? 2 * most : most;
     }
 
     private void requirePlatformAccount(java.time.Duration timeout) {

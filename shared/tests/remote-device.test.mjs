@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  bytesToBase64, createMemoryDeviceKeyStore, decodeCanonicalBase64, detectDeviceKeySupport, deviceKeyId, deviceKeyRecordId,
+  bytesToBase64, cleanDeviceName, createMemoryDeviceKeyStore, decodeCanonicalBase64, detectDeviceKeySupport, deviceKeyId, deviceKeyRecordId,
   encodeFields, getOrCreateDeviceKey, pairingCode, pairingCommitment, pairingMessage, requestMessage, signRequest, startPairing
 } from '../remote-device.mjs'
 
@@ -45,7 +45,7 @@ function computer(deviceId) {
     seen,
     async call(action, params) {
       seen.push([action, params])
-      if (action === 'WB_PAIR_START') return { pairingId, desktopNonce: bytesToBase64(desktopNonce), expiresAt: 1 }
+      if (action === 'WB_PAIR_START') return { pairingId, desktopNonce: bytesToBase64(desktopNonce), expiresAt: Date.now() + 60_000 }
       return { state: 'PENDING' }
     },
     code: (reveal) => pairingCode({ deviceId, publicKey: raw(reveal.publicKey, 32), clientNonce: raw(reveal.clientNonce, 32), name: reveal.name, pairingId, desktopNonce })
@@ -55,7 +55,7 @@ function computer(deviceId) {
 test('pairing commits before it reveals, and both sides reach the same number', async () => {
   const key = await getOrCreateDeviceKey(createMemoryDeviceKeyStore(), 'a')
   const pc = computer('desk-1')
-  const { code } = await startPairing({ key, deviceId: 'desk-1', name: 'Test Browser', call: pc.call })
+  const { code } = await startPairing({ store: createMemoryDeviceKeyStore(), key, deviceId: 'desk-1', name: 'Test Browser', call: pc.call })
   assert.deepEqual(pc.seen.map(([a]) => a), ['WB_PAIR_START', 'WB_PAIR_REVEAL'])
   assert.deepEqual(Object.keys(pc.seen[0][1]), ['commitment'])
   assert.match(code, /^\d{6}$/)
@@ -69,8 +69,8 @@ test('a relay that swaps in its own key ends with a different number', async () 
   for (let i = 0; i < 20; i++) {
     const toBrowser = computer('desk-1')
     const real = computer('desk-1')
-    const browser = await startPairing({ key: mine, deviceId: 'desk-1', name: 'Test Browser', call: toBrowser.call })
-    await startPairing({ key: theirs, deviceId: 'desk-1', name: 'Test Browser', call: real.call })
+    const browser = await startPairing({ store: createMemoryDeviceKeyStore(), key: mine, deviceId: 'desk-1', name: 'Test Browser', call: toBrowser.call })
+    await startPairing({ store: createMemoryDeviceKeyStore(), key: theirs, deviceId: 'desk-1', name: 'Test Browser', call: real.call })
     if (await real.code(real.seen[1][1]) === browser.code) same++
   }
   assert.ok(same < 2, `${same} of 20 numbers matched`)
@@ -79,8 +79,58 @@ test('a relay that swaps in its own key ends with a different number', async () 
 test('a malformed first answer stops pairing before anything is revealed', async () => {
   const key = await getOrCreateDeviceKey(createMemoryDeviceKeyStore(), 'a')
   const seen = []
-  await assert.rejects(startPairing({ key, deviceId: 'd', name: 'n', call: async (a) => { seen.push(a); return { pairingId: 'x', desktopNonce: 'y' } } }))
+  await assert.rejects(startPairing({ store: createMemoryDeviceKeyStore(), key, deviceId: 'd', name: 'n', call: async (a) => { seen.push(a); return { pairingId: 'x', desktopNonce: 'y' } } }))
   assert.deepEqual(seen, ['WB_PAIR_START'])
+})
+
+test('five tries in ten minutes for the whole browser; the sixth sends nothing', async () => {
+  const store = createMemoryDeviceKeyStore()
+  const key = await getOrCreateDeviceKey(store, 'a')
+  let sent = 0
+  const start = (now, deviceId = 'desk-1') => {
+    const pc = computer(deviceId)
+    return startPairing({ store, key, deviceId, name: 'n', now, call: (...a) => { sent++; return pc.call(...a) } })
+  }
+  const t = Date.now()
+  await assert.rejects(startPairing({ store, key, deviceId: 'd', name: 'n', now: t, call: async () => { throw new Error('offline') } }))
+  for (let i = 1; i < 5; i++) assert.match((await start(t + i, `desk-${i}`)).code, /^\d{6}$/)
+  assert.equal(sent, 8)
+  assert.deepEqual(await start(t + 5), { limited: true, retryAt: t + 600_000 })
+  assert.deepEqual(await start(t - 1000), { limited: true, retryAt: t + 600_000 }, 'turning the clock back does not help')
+  assert.equal(sent, 8)
+  assert.ok((await start(t + 600_000)).code)
+  assert.ok((await start(t + 600_000)).limited)
+})
+
+test('without a place to count, nothing is sent', async () => {
+  const key = await getOrCreateDeviceKey(createMemoryDeviceKeyStore(), 'a')
+  const store = { update: async () => { throw new Error('storage is full') } }
+  await assert.rejects(startPairing({ store, key, deviceId: 'd', name: 'n', call: () => assert.fail('sent') }), /storage is full/)
+})
+
+test('the number is shown until the earlier of the two times, and never without one', async () => {
+  const key = await getOrCreateDeviceKey(createMemoryDeviceKeyStore(), 'a')
+  const until = async (expiresAt) => {
+    const pc = computer('d')
+    const call = async (a, p) => ({ ...await pc.call(a, p), expiresAt })
+    return (await startPairing({ store: createMemoryDeviceKeyStore(), key, deviceId: 'd', name: 'n', now: 1000, call })).expiresAt
+  }
+  assert.equal(await until(5000), 5000)
+  assert.equal(await until(9e15), 601_000)
+  for (const odd of [undefined, null, '5000', Infinity]) await assert.rejects(until(odd))
+})
+
+test('a name is sent without broken characters and never cut inside an emoji', async () => {
+  assert.equal(cleanDeviceName('a\ud83db\ude00'), 'ab')
+  assert.equal(cleanDeviceName('x'.repeat(63) + '😀y'), 'x'.repeat(63))
+  assert.equal(cleanDeviceName('x'.repeat(62) + '😀y'), 'x'.repeat(62) + '😀')
+  assert.equal(cleanDeviceName(undefined), '')
+  const key = await getOrCreateDeviceKey(createMemoryDeviceKeyStore(), 'a')
+  const pc = computer('d')
+  const { code } = await startPairing({ store: createMemoryDeviceKeyStore(), key, deviceId: 'd', name: 'Phone \ud83d' + 'x'.repeat(100), call: pc.call })
+  const sent = pc.seen[1][1]
+  assert.equal(sent.name, 'Phone ' + 'x'.repeat(58))
+  assert.equal(await pc.code(sent), code)
 })
 
 test('the private key cannot be read out, one per account and computer; a lost race adopts the winner', async () => {
