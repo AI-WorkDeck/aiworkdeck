@@ -20,6 +20,7 @@ function row(answers, env = {}) {
   const uniListeners = new Map()
   const winListeners = new Map()
   const docListeners = new Map()
+  let now = env.startTime ?? 10000
   const deps = {
     SettingsRow: {},
     VersionSpaceRow: {},
@@ -29,8 +30,13 @@ function row(answers, env = {}) {
       if (answer instanceof Error) throw answer
       return answer
     },
-    setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    setTimeout: (fn, ms) => {
+      const id = timers.length + 1
+      timers.push({ id, fn, ms })
+      return id
+    },
     clearTimeout: () => {},
+    Date: { now: () => now },
     uni: {
       $on: (ev, fn) => uniListeners.set(ev, fn),
       $off: (ev, fn) => { if (uniListeners.get(ev) === fn) uniListeners.delete(ev) },
@@ -50,7 +56,7 @@ function row(answers, env = {}) {
   // eslint-disable-next-line no-new-func
   const component = new Function(...Object.keys(deps), `return ${body}`)(...Object.values(deps))
   const vm = { ...component.data(), ...component.methods, $t: (key, args) => (args ? `${key}:${args.size}` : key) }
-  return { vm, calls, timers, component, uniListeners, winListeners, docListeners }
+  return { vm, calls, timers, component, uniListeners, winListeners, docListeners, advance: (ms) => { now += ms } }
 }
 const answer = (over) => ({ counting: false, counted: true, incomplete: false, totalBytes: 0, upTo: false, approximate: false, projects: [], ...over })
 
@@ -65,29 +71,120 @@ test('asks for a new count once, then only looks for the result until it is read
   assert.equal(timers.length, 1)
 })
 
-test('#3059: refreshes usage when returning to Settings or window regains focus, and removes listeners on unmount', async () => {
-  const { vm, calls, component, uniListeners, winListeners, docListeners } = row([
+test('#3059: window focus + visibilitychange share a throttle, while settings-activated and release bypass it', async () => {
+  const { vm, calls, component, uniListeners, winListeners, docListeners, advance } = row([
     answer({ totalBytes: 10 }),
     answer({ totalBytes: 20 }),
     answer({ totalBytes: 30 }),
     answer({ totalBytes: 40 }),
+    answer({ totalBytes: 50 }),
   ])
   component.mounted.call(vm)
   await Promise.resolve()
-  assert.equal(calls.length, 1)
+  assert.deepEqual(calls, [true])
   assert.ok(uniListeners.has('awd:settings-activated'), 'must listen to awd:settings-activated')
   assert.ok(winListeners.has('focus'), 'must listen to window focus')
   assert.ok(docListeners.has('visibilitychange'), 'must listen to document visibilitychange')
 
-  await uniListeners.get('awd:settings-activated')()
-  await winListeners.get('focus')()
+  // Returning to the window fires both visibilitychange and focus within milliseconds: only one recount should fire
+  advance(6000)
   await docListeners.get('visibilitychange')()
-  assert.deepEqual(calls, [true, true, true, true])
+  await winListeners.get('focus')()
+  assert.deepEqual(calls, [true, true], 'focus + visibilitychange together must fire at most once within throttle interval')
+
+  // Returning again after throttle window triggers one more recount
+  advance(6000)
+  await winListeners.get('focus')()
+  assert.deepEqual(calls, [true, true, true])
+
+  // Explicit settings-activated and post-release/stop load(true) bypass the window throttle immediately
+  await uniListeners.get('awd:settings-activated')()
+  await vm.load(true)
+  assert.deepEqual(calls, [true, true, true, true, true])
 
   component.beforeUnmount.call(vm)
   assert.equal(uniListeners.size, 0, 'uni listener must be removed on unmount')
   assert.equal(winListeners.size, 0, 'window listener must be removed on unmount')
   assert.equal(docListeners.size, 0, 'document listener must be removed on unmount')
+})
+
+test('PR #2889 review: refresh requested while counting is queued and runs once the current round finishes', async () => {
+  const { vm, calls, timers } = row([
+    answer({ counting: true, counted: true, totalBytes: 200 }),
+    answer({ counting: false, counted: true, totalBytes: 200 }),
+    answer({ counting: false, counted: true, totalBytes: 120 }),
+  ])
+  await vm.load(true)
+  assert.deepEqual(calls, [true])
+  assert.equal(vm.usage.counting, true)
+
+  // Release completes while the earlier count is still running -> queued instead of dropped
+  await vm.load(true)
+  assert.deepEqual(calls, [true], 'must wait for the running count instead of firing a dropped refresh')
+  assert.equal(vm.recountPending, true)
+
+  // Current round finishes -> immediately triggers one follow-up refresh
+  await timers.at(-1).fn()
+  assert.deepEqual(calls, [true, false, true])
+  assert.equal(vm.usage.totalBytes, 120)
+  assert.equal(vm.recountPending, false)
+})
+
+test('PR #2889 review: usage load failure shows error + retry and keeps VersionSpaceRow rendered', async () => {
+  const { vm, calls } = row([new Error('500'), answer({ totalBytes: 42, projects: [{ id: 1, name: '甲', bytes: 42 }] })])
+  await vm.load(true)
+  assert.equal(vm.usage, null)
+  assert.equal(vm.loadError, true)
+  assert.match(sfc, /v-if="usage \|\| loadError"/)
+  assert.match(sfc, /admin\.versionUsageLoadFailed/)
+  assert.match(sfc, /common\.retry/)
+
+  await vm.load(true)
+  assert.equal(vm.loadError, false)
+  assert.equal(vm.usage.totalBytes, 42)
+  assert.deepEqual(calls, [true, true])
+})
+
+test('PR #2889 review: AdminPane Storage shows error + retry when location fails, drops unused account loads, fixes RTL path', async () => {
+  const storageBlock = pane.match(/<scroll-view v-else-if="activeNav === 'storage'"[\s\S]*?<\/scroll-view>/)[0]
+  assert.match(storageBlock, /v-else-if="storageLocationError"/)
+  assert.match(storageBlock, /admin\.storageLoadFailed/)
+  assert.match(storageBlock, /common\.retry/)
+
+  // Load failure sets storageLocationError, retry clears it
+  const start = pane.indexOf('    async loadStorageLocation() {')
+  const method = pane.slice(start, pane.indexOf('\n    },', start) + 6)
+  let shouldFail = true
+  const loadFn = new Function('getStorageLocation', `return ({${method}}).loadStorageLocation`)(async () => {
+    if (shouldFail) throw new Error('500')
+    return { path: '/data/cache', custom: false, available: true }
+  })
+  const vm = { storageLocation: { path: '', custom: false, available: true }, storageLocationError: false }
+  await loadFn.call(vm)
+  assert.equal(vm.storageLocationError, true)
+  shouldFail = false
+  await loadFn.call(vm)
+  assert.equal(vm.storageLocationError, false)
+  assert.equal(vm.storageLocation.path, '/data/cache')
+
+  // Unused loadStorageLocation calls removed from account branch & _onWalletRefresh
+  const walletRefresh = pane.slice(pane.indexOf('this._onWalletRefresh ='), pane.indexOf("uni.$on('awd:wallet-refresh'"))
+  assert.doesNotMatch(walletRefresh, /loadStorageLocation/)
+  const navTapAccount = pane.slice(pane.indexOf("if (nav.key === 'account') {"), pane.indexOf("if (nav.key === 'storage') {"))
+  assert.doesNotMatch(navTapAccount, /loadStorageLocation/)
+
+  // Storage path forced LTR for RTL locales
+  const pathCss = pane.match(/\.storage-path\s*\{[\s\S]*?\}/)[0]
+  assert.match(pathCss, /direction:\s*ltr/)
+  assert.match(pathCss, /unicode-bidi:\s*isolate/)
+})
+
+test('PR #2889 review: nl-NL versionUsageUpToNote references Maximaal and zh-CN uses 你的文件 consistently', async () => {
+  const nl = (await import('../../src/locales/nl-NL/admin.js')).default
+  assert.match(nl.versionUsageUpToNote, /Maximaal/)
+  assert.doesNotMatch(nl.versionUsageUpToNote, /'Tot'/)
+  assert.match(zh.versionUsageHint, /^你的文件的历史版本/)
+  assert.doesNotMatch(zh.versionUsageHint, /您文件/)
 })
 
 test('#3059: re-activating an already-open Settings tab in project-overview notifies Settings to refresh', () => {

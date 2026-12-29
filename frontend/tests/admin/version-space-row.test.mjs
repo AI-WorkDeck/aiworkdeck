@@ -114,19 +114,30 @@ test('every problem names the project', () => {
   assert.match(vm.problemText({ id: 7, name: '甲项目', kind: 'DISK_FULL', count: 0 }), /磁盘已满，腾出空间后会自动接着恢复/)
 })
 
-test('#3059: checking refreshes usage; follows work until done, then refreshes usage again', async () => {
-  const { vm, calls, timers, events } = row([
-    state({ phase: 'CHECKED', bytes: 5 }), state({ phase: 'RELEASING', position: 1, total: 2 }), state({ phase: 'DONE', bytes: 5 }),
+test('#3059: checking emits checked only when check finishes; follows release until done, then emits released', async () => {
+  // Async check: returns CHECKING first (must not emit checked yet), then CHECKED (emits checked)
+  const asyncCheck = row([
+    state({ phase: 'CHECKING', position: 1, total: 2 }),
+    state({ phase: 'CHECKED', bytes: 5 }),
+    state({ phase: 'RELEASING', position: 1, total: 2 }),
+    state({ phase: 'DONE', bytes: 5 }),
   ])
-  await vm.ask(vm.checkVersionSpace)
-  assert.deepEqual(events, ['checked'])
-  await vm.act(vm.releaseVersionSpace)
-  assert.equal(vm.message, '正在处理第 1 个项目，共 2 个…')
-  assert.deepEqual(events, ['checked'])
-  await timers.at(-1)()
-  assert.deepEqual(calls, ['check', 'release', 'get'])
-  assert.deepEqual(events, ['checked', 'released'])
-  assert.match(vm.message, /^已处理 5 B。/)
+  await asyncCheck.vm.act(asyncCheck.vm.checkVersionSpace)
+  assert.deepEqual(asyncCheck.events, [], 'must not emit checked while check is still running')
+  await asyncCheck.timers.at(-1)()
+  assert.deepEqual(asyncCheck.events, ['checked'], 'must emit checked once check finishes')
+  await asyncCheck.vm.act(asyncCheck.vm.releaseVersionSpace)
+  assert.equal(asyncCheck.vm.message, '正在处理第 1 个项目，共 2 个…')
+  assert.deepEqual(asyncCheck.events, ['checked'])
+  await asyncCheck.timers.at(-1)()
+  assert.deepEqual(asyncCheck.calls, ['check', 'get', 'release', 'get'])
+  assert.deepEqual(asyncCheck.events, ['checked', 'released'])
+  assert.match(asyncCheck.vm.message, /^已处理 5 B。/)
+
+  // Synchronous check completion still emits checked immediately
+  const syncCheck = row([state({ phase: 'CHECKED', bytes: 5 })])
+  await syncCheck.vm.act(syncCheck.vm.checkVersionSpace)
+  assert.deepEqual(syncCheck.events, ['checked'])
 })
 
 test('#3059: synchronous release completion and stopping both emit released to refresh usage', async () => {

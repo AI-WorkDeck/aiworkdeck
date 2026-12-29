@@ -1088,6 +1088,12 @@
               </text>
               <VersionUsageRow v-if="storageLocation.available" />
           </SettingsSection>
+          <SettingsSection v-else-if="storageLocationError" :title="$t('admin.storageSectionTitle')" :description="$t('admin.storageSectionSubtitle')">
+            <view class="storage-load-error">
+              <text class="account-note">{{ $t('admin.storageLoadFailed') }}</text>
+              <button class="comp-btn" @tap="loadStorageLocation">{{ $t('common.retry') }}</button>
+            </view>
+          </SettingsSection>
         </scroll-view>
         <!-- 团队（dev-board#496）。接在链尾：这条 v-if/v-else-if 长链的链头是
              activeNav === 'ai'，动链头会拿到「v-else 没有相邻 v-if」的编译错。 -->
@@ -1456,6 +1462,7 @@ export default {
       // { path, defaultPath, custom, available, movedAt }
       // path 为空 = 后端没给（非单机模式/旧后端），整块不显示
       storageLocation: { path: '', defaultPath: '', custom: false, available: true },
+      storageLocationError: false,
       storageBusy: false,
       // 数据统计（匿名使用统计开关 + 本地统计）
       telemetrySettings: { rollupEnabled: true, eventsEnabled: false },
@@ -1816,7 +1823,6 @@ export default {
       this.loadWallet(!!(payload && payload.fresh))
       if (this.account.connected) {
         this.loadAccountUsage()
-        this.loadStorageLocation()
       }
     }
     uni.$on('awd:wallet-refresh', this._onWalletRefresh)
@@ -2278,8 +2284,6 @@ export default {
         this.loadSite()
         this.loadAccount()
         this.loadWallet(true) // 会员钱包卡：余额 + 等级/成长值
-        // 当前位置和「更改位置」对谁都显示，不看权益
-        this.loadStorageLocation()
         this.loadIdentityCandidates()
         refreshEntitlements()
         // 花费闸门 + 预扣/低余额提醒（原「平台服务」分区搬来的部分）
@@ -3001,11 +3005,16 @@ export default {
     },
     // ---------- 文件缓存区存储位置 ----------
     async loadStorageLocation() {
+      this.storageLocationError = false
       try {
         const loc = await getStorageLocation()
-        if (loc && typeof loc === 'object') this.storageLocation = loc
+        if (loc && typeof loc === 'object' && loc.path) {
+          this.storageLocation = loc
+        } else {
+          this.storageLocationError = true
+        }
       } catch (e) {
-        // 旧后端 / 非单机模式：拿不到 path，整块不显示，静默即可
+        this.storageLocationError = true
       }
     },
     // 恢复默认位置：只换指针，不搬也不删文件。自选目录里的东西原样留在那里，
@@ -3113,7 +3122,6 @@ export default {
       // 目录可能正因为没登录而拉不到（Q3）：账户一变就重拉
       if (this.modelCatalogError || this.modelCatalogNeedsSignIn) this.loadModelCatalog()
       if (this.account.connected) {
-        this.loadStorageLocation()
         this.maybePromptNameNudge()
       }
     },
@@ -4299,6 +4307,16 @@ $brand-accent: $brand-mint;
   line-height: 18px;
   color: var(--awd-text);
   word-break: break-all;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.storage-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
 }
 
 .storage-warn {

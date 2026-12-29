@@ -109,9 +109,11 @@ export default {
         if (this.gone || turn !== this.turn) return
       }
       if (!this.space) return
-      if (request === this.checkVersionSpace) this.$emit('checked')
       if (this.running || this.resuming) {
         this.timer = setTimeout(() => this.ask(getVersionSpace), this.running ? 1500 : 10000)
+      }
+      if (!this.running && ((before && before.phase === 'CHECKING') || request === this.checkVersionSpace)) {
+        this.$emit('checked')
       }
       if (!this.running && ((before && before.phase === 'RELEASING') || request === this.releaseVersionSpace)) {
         this.$emit('released')
@@ -126,7 +128,8 @@ export default {
 </script>
 
 <style scoped>
-.version-space-wrap { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--awd-border); }
+.version-space-wrap { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--awd-border); }
+.version-space-wrap :deep(.awd-set-row) { border-bottom: none; padding-bottom: 0; }
 .version-space-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .version-space-text { font-size: var(--awd-panel-fs); line-height: 1.5; color: var(--awd-text); }
 .version-space-btn { margin: 0; height: 28px; line-height: 26px; padding: 0 12px; font-size: var(--awd-panel-fs); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-surface); color: var(--awd-text); font-family: inherit; cursor: pointer; }
