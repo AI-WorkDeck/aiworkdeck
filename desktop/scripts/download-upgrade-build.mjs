@@ -77,7 +77,9 @@ export async function downloadBuild(kind, platform, root, evidenceDir) {
   const dir = path.join(root, kind)
   fs.mkdirSync(dir) // Refuse stale downloads from an earlier attempt.
   let expected
-  if (build.event === 'push') {
+  // Test-tool branch only (never merged): the 0.99.0 tag release is still a draft, which contents:read cannot see.
+  // Use the tag run's own artifact; its bytes are compared with the draft assets outside CI.
+  if (build.event === 'push' && kind !== 'candidate') {
     const release = api(`releases/tags/v${version}`)
     assert(release.tag_name === `v${version}` && !release.draft && !release.prerelease, 'Requires published stable release')
     const manifestDir = path.join(dir, 'signed-manifest'); fs.mkdirSync(manifestDir)
