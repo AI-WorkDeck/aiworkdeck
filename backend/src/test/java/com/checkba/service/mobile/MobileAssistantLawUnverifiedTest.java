@@ -384,4 +384,62 @@ class MobileAssistantLawUnverifiedTest {
         assertEquals(fileCheck, svc.chat(user, ask("付款日期哪天")).get("answer"),
                 "手机助理核对案卷文件不应误标");
     }
+
+    @Test
+    @DisplayName("手机助理：法宝真实 255 字 get_article_notfound.raw 后仍引用第9999条/写经核实必标，同轮查成的第1082条不误标")
+    void mobileAssistantReal255CharNotFoundReplyMarksUnverified() throws Exception {
+        String notFoundRaw;
+        String found1082Raw;
+        try (var in1 = getClass().getResourceAsStream("/pkulaw/2026-11/get_article_notfound.raw");
+             var in2 = getClass().getResourceAsStream("/pkulaw/2026-11/get_article.raw")) {
+            assertNotNull(in1);
+            assertNotNull(in2);
+            notFoundRaw = new String(in1.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            found1082Raw = new String(in2.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String notFoundBody = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", notFoundRaw)));
+        String found1082Body = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", found1082Raw)));
+
+        // 1) 真实 255 字未找到 → 模型写「经核实，按《民法典》第9999条可以请求酌减。」→ 必标未核实
+        PlatformGatewayTransport t1 = mock(PlatformGatewayTransport.class);
+        when(t1.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(200, notFoundBody));
+        var svc1 = serviceWithGateway(t1, true);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("nf1", "9999")))),
+                Response.from(AiMessage.from("经核实，按《民法典》第9999条可以请求酌减。")));
+        String ans1 = String.valueOf(svc1.chat(user, ask("民法典第9999条")).get("answer"));
+        assertTrue(ans1.contains("未核实") && ans1.contains("9999"), "手机端 255 字未找到后仍引用必标未核实: " + ans1);
+
+        // 2) 真实 255 字未找到 → 无具体条号但写「经核实」→ 必标未核实
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("nf2", "9999")))),
+                Response.from(AiMessage.from("经核实，现行法律允许当事人请求酌减违约金。")));
+        String ans2 = String.valueOf(svc1.chat(user, ask("违约金能调低吗")).get("answer"));
+        assertTrue(ans2.contains("未核实"), "手机端仅有未找到记录却写经核实必标未核实: " + ans2);
+
+        // 3) 真实 255 字未找到 + 如实说未查到 → 不误标
+        String honest = "在法规库中未查到《民法典》第9999条的相关规定。";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("nf3", "9999")))),
+                Response.from(AiMessage.from(honest)));
+        assertEquals(honest, svc1.chat(user, ask("民法典第9999条")).get("answer"));
+
+        // 4) 同一轮一条真查到（1082）、一条 255 字未找到（9999）→ 只标 9999、不误标 1082
+        PlatformGatewayTransport t2 = mock(PlatformGatewayTransport.class);
+        when(t2.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(
+                        new PlatformGatewayTransport.Reply(200, found1082Body),
+                        new PlatformGatewayTransport.Reply(200, notFoundBody));
+        var svc2 = serviceWithGateway(t2, true);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("m1", "1082"), lawCall("m2", "9999")))),
+                Response.from(AiMessage.from("按《民法典》第1082条怀孕期间不得提出离婚，按《民法典》第9999条可以要求双倍赔偿。")));
+        String mixed = String.valueOf(svc2.chat(user, ask("民法典第1082条和第9999条")).get("answer"));
+        int idx = mixed.lastIndexOf("未核实");
+        assertTrue(idx >= 0, "混合查到+未找到应附未核实: " + mixed);
+        String tail = mixed.substring(idx);
+        assertTrue(tail.contains("9999"), "只应标 9999: " + tail);
+        assertFalse(tail.contains("1082"), "不应误标已查成的 1082: " + tail);
+    }
 }
