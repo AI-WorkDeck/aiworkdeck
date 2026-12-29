@@ -210,7 +210,7 @@ test('clean profile and features.excludePlugins remove bundled plugins, standard
       await afterPack({
         appOutDir: root,
         electronPlatformName: 'win32',
-        arch: 1,
+        arch: 3, // the x64 pass also compiles windows-power on Windows
         packager: { appInfo: { productFilename: 'AI WorkDeck' } },
       })
       assert.deepStrictEqual(fs.readdirSync(plugins).sort(), left, JSON.stringify(features))
@@ -233,7 +233,7 @@ test('clean package has no skills/litigation-visual, the public package still do
       await afterPack({
         appOutDir: root,
         electronPlatformName: 'win32',
-        arch: 1,
+        arch: 3, // the x64 pass also compiles windows-power on Windows
         packager: { appInfo: { productFilename: 'AI WorkDeck' } },
       })
       assert.strictEqual(fs.existsSync(path.join(resources, 'skills', 'litigation-visual')), profile === 'standard', profile)

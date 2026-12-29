@@ -66,7 +66,7 @@ class ProjectFileControllerTrashDiskPathsTest {
             ownRow(42L);
             Map<String, Object> r = controller.permDelete(1L, 42L, true, "sess");
             assertEquals(0, r.get("code"));
-            verify(projectFileService).permDelete(42L, 1L, true);
+            verify(projectFileService).permDeleteByHand(42L, 1L, true);
         }
     }
 
@@ -77,7 +77,7 @@ class ProjectFileControllerTrashDiskPathsTest {
             member(auth);
             ownRow(42L);
             controller.permDelete(1L, 42L, true, "sess");
-            verify(projectFileService).permDelete(42L, 1L, false);
+            verify(projectFileService).permDeleteByHand(42L, 1L, false);
         }
     }
 

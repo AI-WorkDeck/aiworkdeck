@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  设置 → 远程访问（dev-board#1918）：总开关、「添加设备」、等待允许的新设备（名称 + 6 位核对码）、已允许的设备。
+  设置 → 远程访问（dev-board#1918）：总开关、保持电脑唤醒、「添加设备」、等待允许的新设备（名称 + 6 位核对码）、已允许的设备。
   核对码由电脑自己算出，只在这里显示；名称是对方报的，不可信，以核对码为准。
 -->
 <template>
@@ -11,6 +11,13 @@
     </SettingsRow>
     <text class="ra-note">{{ $t('remoteAccess.signOutNote') }}</text>
     <view class="ra-block"><ConnectionCheck /></view>
+    <view v-if="info.enabled" class="ra-block">
+      <SettingsRow :label="$t('remoteAccess.keepAwake')">
+        <AwdSelect :range="awakeLabels" :value="awakeIndex" :aria-label="$t('remoteAccess.keepAwake')" :disabled="busy" @change="onKeepAwake" />
+      </SettingsRow>
+      <text v-for="key in awakeNotes" :key="key" class="ra-note">{{ $t(`remoteAccess.${key}`) }}</text>
+      <text v-if="awakeFailed" class="ra-note ra-failed" role="alert">{{ $t('remoteAccess.keepAwakeFailed') }}</text>
+    </view>
     <view v-if="info.enabled" class="ra-block">
       <view class="ra-item">
         <view class="ra-main" role="status">
@@ -48,7 +55,8 @@
 </template>
 
 <script>
-import { getRemoteAccess, setRemoteAccessEnabled, startAddingRemoteDevice, decideRemoteDevice, revokeRemoteDevice } from '@/services/api.js'
+import { getRemoteAccess, setRemoteAccessEnabled, setRemoteKeepAwake, startAddingRemoteDevice, decideRemoteDevice, revokeRemoteDevice } from '@/services/api.js'
+import AwdSelect from '@/components/AwdSelect.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
 import ConnectionCheck from '@/components/settings/ConnectionCheck.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
@@ -58,15 +66,34 @@ import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
 
 const REFRESH_MS = 3000
+const AWAKE_MODES = ['off', 'auto', 'on']
 
 export default {
   name: 'RemoteAccessSetting',
-  components: { AwdSwitch, ConnectionCheck, SettingsSection, SettingsRow },
+  components: { AwdSelect, AwdSwitch, ConnectionCheck, SettingsSection, SettingsRow },
   data() {
-    return { info: null, busy: false }
+    return { info: null, busy: false, awake: null }
+  },
+  computed: {
+    awakeLabels() {
+      return ['keepAwakeOff', 'keepAwakeAuto', 'keepAwakeOn'].map((key) => this.$t(`remoteAccess.${key}`))
+    },
+    awakeIndex() {
+      return Math.max(0, AWAKE_MODES.indexOf(this.info.keepAwake))
+    },
+    awakeNotes() {
+      if (this.awakeIndex === 0) return ['keepAwakeOffNote']
+      const notes = [this.awakeIndex === 1 ? 'keepAwakeAutoNote' : 'keepAwakeOnNote', 'keepAwakePower']
+      return window.checkbaDesktop?.platform === 'win32' ? [...notes, 'keepAwakeScreen'] : notes
+    },
+    // 只有「开」能断定此刻就该是唤醒的；「仅 AI 工作时」没在唤醒多半是闲着
+    awakeFailed() {
+      return this.info.keepAwake === 'on' && this.awake?.mode === 'on' && !this.awake.active
+    },
   },
   mounted() {
     this.refresh()
+    this.applyKeepAwake()
     // 新设备的申请随时会来，主人正拿着那台设备在等
     this.timer = setInterval(() => this.refresh(), REFRESH_MS)
   },
@@ -105,8 +132,21 @@ export default {
       }
       this.refresh()
     },
-    onToggle(on) {
-      return this.run(() => setRemoteAccessEnabled(on))
+    async onToggle(on) {
+      await this.run(() => setRemoteAccessEnabled(on))
+      await this.applyKeepAwake()
+    },
+    async onKeepAwake(index) {
+      await this.run(() => setRemoteKeepAwake(AWAKE_MODES[index]))
+      await this.applyKeepAwake()
+    },
+    // 让桌面壳马上照新设置做，并问回有没有真的做到
+    async applyKeepAwake() {
+      try {
+        this.awake = (await window.checkbaDesktop?.keepAwake?.refresh()) || null
+      } catch (e) {
+        this.awake = null
+      }
     },
     onAdd() {
       return this.run(() => startAddingRemoteDevice())
@@ -130,6 +170,7 @@ export default {
 .ra-block { margin-top: 16px; }
 .ra-heading { display: block; font-size: 13px; font-weight: 600; color: var(--awd-text); }
 .ra-note { display: block; font-size: 12px; line-height: 1.5; color: var(--awd-text-3); }
+.ra-failed { color: var(--awd-danger); }
 .ra-warn { display: block; font-size: 13px; line-height: 1.5; color: var(--awd-text); }
 .ra-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--awd-border); }
 .ra-item:last-child { border-bottom: none; padding-bottom: 0; }
