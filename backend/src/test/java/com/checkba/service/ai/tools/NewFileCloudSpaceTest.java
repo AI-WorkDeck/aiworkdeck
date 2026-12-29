@@ -977,6 +977,39 @@ class NewFileCloudSpaceTest {
     }
 
     @Test
+    @DisplayName("非官方云：同名文件在 writeFileContent 第二次查磁盘窗口内提交，不误报只差大小写且保留两份内容")
+    void concurrentExactNameCommitDuringSecondDiskCheckInLocalModeKeepsBothFiles() throws Exception {
+        quotaOff(() -> {
+            for (Long parent : new Long[]{null, folder}) {
+                var hits = new java.util.concurrent.atomic.AtomicInteger();
+                var injected = new java.util.concurrent.atomic.AtomicBoolean(false);
+                doAnswer(inv -> {
+                    String path = inv.getArgument(0);
+                    // 第 1 次是 FileTools 锁外预检，第 2 次是 writeFileContent 事务内检查；在第 2 次窗口内由独立事务提交同名文件
+                    if (path != null && path.endsWith("/稿.txt") && hits.incrementAndGet() == 2
+                            && injected.compareAndSet(false, true)) {
+                        var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+                        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                        tx.executeWithoutResult(s -> service.createFileWithContent(project, parent, "稿.txt", "txt", 1L,
+                                ProjectFileService.ConflictPolicy.FAIL, "第一份".getBytes(StandardCharsets.UTF_8), null));
+                    }
+                    return inv.callRealMethod();
+                }).when(storage).exists(anyString());
+                String out = tools.write_file("稿.txt", "第二份", project, parent, null, null);
+                doCallRealMethod().when(storage).exists(anyString());
+                assertTrue(injected.get(), "测试钩子必须命中第二次（writeFileContent 内）查磁盘窗口");
+                assertTrue(success(out), "完全同名并发新建不应误报只差大小写：" + out);
+                assertEquals(2, rows().size(), "两份并发新建应各自落盘登记");
+                assertEveryRowHasItsOwnFile();
+                var all = new StringBuilder();
+                for (ProjectFile f : rows()) all.append(new String(service.getFileBytes(f.getId()), StandardCharsets.UTF_8));
+                assertTrue(all.toString().contains("第一份") && all.toString().contains("第二份"), "缺少内容：" + all);
+                clearFiles();
+            }
+        });
+    }
+
+    @Test
     @DisplayName("同名同内容同时新建，一个提交失败：清理不碰另一个的文件，失败的名字随后可用")
     void aFailedCreateNeverRemovesTheOtherOnesFile() throws Exception {
         inBothDeployments(() -> {

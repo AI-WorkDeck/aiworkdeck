@@ -467,7 +467,7 @@ public class ProjectFileService {
             requireManagedFile(existing.get());
             return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
         }
-        if (existing.isEmpty() && diskNameUsedByLiveRow(projectId, parentId, trimmed, null)) {
+        if (existing.isEmpty() && nameHeldByAnotherLiveFile(projectId, parentId, trimmed)) {
             throw new IllegalArgumentException(LangText.of(
                     "已存在同名文件：“" + trimmed + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
                     "a file with this name already exists: \"" + trimmed + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name."));
