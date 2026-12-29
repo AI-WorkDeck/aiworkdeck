@@ -58,6 +58,10 @@ class ProjectMemberAddByContactTest {
         project.setId(PROJECT);
         project.setUserId(OWNER);
         when(projectRepository.findById(PROJECT)).thenReturn(Optional.of(project));
+        // 锁内重判读标量（dev-board#2701 第 5 轮 R1）；非云项目，计费所有者为空
+        when(projectRepository.readOwnerId(PROJECT)).thenReturn(OWNER);
+        when(projectRepository.readCloudBillingOwnerId(PROJECT)).thenReturn(null);
+        when(userRepository.lockStorageOwner(any())).thenAnswer(i -> Optional.of(user(i.getArgument(0), "locked")));
         when(memberRepository.findByProjectIdAndUserId(any(), any())).thenReturn(Optional.empty());
         saved = new ArrayList<>();
         when(memberRepository.save(any(ProjectMember.class))).thenAnswer(i -> {

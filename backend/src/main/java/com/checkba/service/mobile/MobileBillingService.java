@@ -532,8 +532,20 @@ public class MobileBillingService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
 
-    /** 删掉这行绑定；只在它仍然指向我们刚用过的那个 accountId 时删（避免误删并发新建的行）。删之前先留底。 */
+    /** 账户绑定的归属边界（复审第 3 轮）：写绑定、自愈删绑定都在这个人的账号行锁里决定。测试里手工构造时为 null。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountBindingOwnership ownership;
+
+    /**
+     * 删掉这行绑定；只在它仍然指向我们刚用过的那个 accountId 时删（避免误删并发新建的行）。删之前先留底。
+     * 锁住账号行后再读：官网注销通知已把这个人删掉时什么都不留，免得留底指向一个已删的账号。
+     */
     private boolean dropStaleBinding(Long userId, String accountId) {
+        if (ownership == null) return dropStaleBindingLocked(userId, accountId);
+        return ownership.underUserLock(userId, alive -> alive && dropStaleBindingLocked(userId, accountId));
+    }
+
+    private boolean dropStaleBindingLocked(Long userId, String accountId) {
         Optional<AccountBinding> row = accountBindingRepository.findByUserId(userId);
         if (row.isEmpty() || !accountId.equals(row.get().getExternalAccountId())) {
             return false;
@@ -586,6 +598,34 @@ public class MobileBillingService {
      * 用户悄悄关联到另一个官网账户上。
      */
     private String bindFromVerifiedIdentity(User user, boolean create) {
+        return saveBinding(user.getId(), resolveVerifiedIdentity(user, create));
+    }
+
+    /**
+     * 懒绑定的出网那一半，给要同时锁多个账号行的写事务在<b>拿任何行锁之前</b>调用（dev-board#2701 复审第 6 轮 R6-1）。
+     * 已绑定、账号不存在或这次解析不出来都回 null，不写任何东西；之后持锁的那条路照旧回答（解析不出来时照旧再问一次官网）。
+     */
+    public String resolveUnboundAccountId(Long userId) {
+        if (accountBindingRepository.findByUserId(userId).isPresent()) return null;
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) return null;
+        try {
+            return resolveVerifiedIdentity(user, false);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 写入 {@link #resolveUnboundAccountId} 事先解析出的绑定；调用方已持有这个人的账号行锁。
+     * 写不进去（账号已注销、统一账户已归别人）时照旧抛出，与持锁后懒绑定失败的结果一致：
+     * 锁账号行的短事务并入了调用方的事务，吞掉异常只会让外层事务提交时报回滚。
+     */
+    public void bindResolvedAccountId(Long userId, String accountId) {
+        saveBinding(userId, accountId);
+    }
+
+    private String resolveVerifiedIdentity(User user, boolean create) {
         String phone = trimToNull(user.getPhone());
         // 资料字段 email 不唯一也未必验过，只认 verifiedEmail
         String email = trimToNull(user.getVerifiedEmail());
@@ -608,7 +648,7 @@ public class MobileBillingService {
             } catch (MobileBillingClient.MobileBillingException e) {
                 if (e.getKind() == MobileBillingKind.REJECTED && i + 1 < attempts.size()) {
                     log.info("统一账户 resolve 拒绝了第 {} 个标识，换下一个再试：userId={}, error={}",
-                            i + 1, user.getId(), e.getMachineError());
+                            i + 1, user.getId(), HttpMobileBillingClient.logCategory(e.getMachineError()));
                     continue;
                 }
                 throw resolveFailure(e);
@@ -621,7 +661,7 @@ public class MobileBillingService {
             throw new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE, LangText.of(
                     "账户关联失败，请稍后重试", "Failed to link the account, please try again later"));
         }
-        return saveBinding(user.getId(), accountId.trim());
+        return accountId.trim();
     }
 
     /**
@@ -642,10 +682,39 @@ public class MobileBillingService {
      * 落绑定。{@code account_binding} 对 external_account_id 有唯一约束：
      * 已被<b>别的</b> userId 绑走时直接拒绝，绝不改绑——改绑就是把充值记到另一个人头上。
      *
-     * <p>本方法刻意不带 {@code @Transactional}：撞唯一约束后要能在同一次调用里读回对方
-     * 已提交的行，外层若有事务会被标 rollback-only（教训见 mobile-sync.md 地雷 6）。
+     * <p>本方法刻意不带 {@code @Transactional}：锁账号行与写入在一个短事务里，撞唯一约束后
+     * 那个事务回滚，再在事务外读回对方已提交的行；外层若有事务会被标 rollback-only
+     * （教训见 mobile-sync.md 地雷 6）。
      */
     private String saveBinding(Long userId, String accountId) {
+        try {
+            if (ownership == null) return insertBinding(userId, accountId);
+            // 在账号行锁里决定：官网注销通知已删掉这个人时不能再给他留一条绑定（复审第 3 轮 P1）
+            return ownership.underUserLock(userId, alive -> {
+                if (!alive) {
+                    throw new MobileBillingFailureException(MobileBillingKind.NOT_CONNECTED, LangText.of(
+                            "账号不存在或已注销", "The account does not exist or has already been deleted"));
+                }
+                return insertBinding(userId, accountId);
+            });
+        } catch (DataIntegrityViolationException e) {
+            // 并发首调：另一个请求已写入，读回它的结果即可
+            return accountBindingRepository.findFirstByUserIdOrderByIdAsc(userId)
+                    .map(AccountBinding::getExternalAccountId)
+                    .orElseThrow(() -> new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,
+                            LangText.of("账户关联失败，请稍后重试",
+                                    "Failed to link the account, please try again later")));
+        }
+    }
+
+    private String insertBinding(Long userId, String accountId) {
+        // 一个人只留一条当前绑定（复审第 4 轮 F2）：在账号行锁里看这个人是不是已经被别的请求绑上了。
+        // 两个并发解析可能拿到不同的官网账户，后到的那个不能再插一条 X→U 旁边的 Y→U。
+        Optional<AccountBinding> mine = accountBindingRepository.findFirstByUserIdOrderByIdAsc(userId);
+        if (mine.isPresent() && !accountId.equals(mine.get().getExternalAccountId())) {
+            log.warn("这个账号已关联另一个统一账户，沿用已有关联、不再新建：userId={}", userId);
+            return mine.get().getExternalAccountId();
+        }
         Optional<AccountBinding> owner = accountBindingRepository.findByExternalAccountId(accountId);
         if (owner.isPresent()) {
             if (userId.equals(owner.get().getUserId())) {
@@ -661,16 +730,8 @@ public class MobileBillingService {
         row.setUserId(userId);
         row.setExternalAccountId(accountId);
         row.setCreatedAt(LocalDateTime.now());
-        try {
-            accountBindingRepository.save(row);
-        } catch (DataIntegrityViolationException e) {
-            // 并发首调：另一个请求已写入，读回它的结果即可
-            return accountBindingRepository.findByUserId(userId)
-                    .map(AccountBinding::getExternalAccountId)
-                    .orElseThrow(() -> new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,
-                            LangText.of("账户关联失败，请稍后重试",
-                                    "Failed to link the account, please try again later")));
-        }
+        // flush：撞唯一约束要在这里抛出来，由 saveBinding 读回对方的行
+        accountBindingRepository.saveAndFlush(row);
         log.info("手机端统一账户绑定建立：userId={}", userId);
         return accountId;
     }

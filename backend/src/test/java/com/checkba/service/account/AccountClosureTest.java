@@ -92,6 +92,7 @@ public class AccountClosureTest {
     @Autowired UserCrossBorderConsentRecordRepository consentRecords;
     @Autowired JdbcTemplate jdbc;
     @Autowired MobileBillingService billing;
+    @Autowired com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
     @MockBean MobileBillingClient website;
 
     @TempDir static Path root;
@@ -236,6 +237,8 @@ public class AccountClosureTest {
                 .when(website).resolveAccountId(eq(p.phone), any(), anyBoolean());
         assertThrows(RuntimeException.class, () -> billing.balance(p.id));
         assertTrue(bindings.findByUserId(p.id).isEmpty(), "the balance call dropped the binding first");
+        assertEquals(p.id, droppedBindings.findByExternalAccountId(p.account).orElseThrow().getUserId(),
+                "the heal kept a copy for the closure notice");
         return p;
     }
 
@@ -246,6 +249,7 @@ public class AccountClosureTest {
         close(p);
         changes.poll();
 
+        assertTrue(droppedBindings.findByExternalAccountId(p.account).isEmpty(), "the copy went with the account");
         assertFalse(users.existsById(p.id), "app_users");
         assertEquals(0, rows("account_binding", p), "account_binding");
         assertTrue(bindings.findByExternalAccountId(p.account).isEmpty());
@@ -272,6 +276,9 @@ public class AccountClosureTest {
         close(p);
         changes.poll();
 
+        // the notice reached the copy and chose to keep the account: only the copy is gone
+        assertEquals(String.valueOf(last), settings.get(SignInChangeService.CURSOR, ""));
+        assertTrue(droppedBindings.findByExternalAccountId(p.account).isEmpty(), "the copy of the closed account was dropped");
         assertTrue(users.existsById(p.id));
         assertEquals(p.id, bindings.findByExternalAccountId(p.account + "-new").orElseThrow().getUserId());
         assertEquals(2, rows("mobile_device_state", p));

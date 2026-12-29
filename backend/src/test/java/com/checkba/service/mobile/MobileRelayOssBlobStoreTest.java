@@ -100,4 +100,18 @@ class MobileRelayOssBlobStoreTest {
         assertDoesNotThrow(() -> store.deleteQuietly("mobile-relay/1/k"),
                 "删不掉不该挡住 ACK/TTL 的行级操作");
     }
+
+    /** dev-board#2701 第 4 轮：删除失败的日志只记异常类名，不写对象键与异常文字。 */
+    @Test
+    void deleteFailureLogKeepsOnlyExceptionClass() {
+        String key = "mobile-relay/13800000000/awdk_synthetic_test_value";
+        doThrow(new OSSException("cannot delete " + key)).when(oss).deleteObject(anyString(), anyString());
+        try (var logs = new com.checkba.util.CapturedLogs(MobileRelayOssBlobStore.class.getName())) {
+            store.deleteQuietly(key);
+            String out = logs.text();
+            assertFalse(out.contains("13800000000"), out);
+            assertFalse(out.contains("awdk_synthetic_test_value"), out);
+            assertTrue(out.contains("OSSException"), out);
+        }
+    }
 }

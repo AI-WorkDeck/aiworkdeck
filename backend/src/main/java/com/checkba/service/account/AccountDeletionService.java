@@ -178,7 +178,7 @@ public class AccountDeletionService {
 
     @Transactional
     public Result deleteAccount(Long userId) {
-        if (userId == null || userRepository.findById(userId).isEmpty()) {
+        if (userId == null || !userRepository.existsById(userId)) {
             throw new IllegalArgumentException(LangText.of("账号不存在或已注销",
                     "The account does not exist or has already been deleted"));
         }
@@ -192,8 +192,10 @@ public class AccountDeletionService {
         // 与 CompletionService.learn 的 scope 父行锁一致：等在途学习完成，再清词库与账号；
         // 此锁释放前新的学习也无法越过父行校验留下 u:<id> 孤儿。
         if (entityManager.find(com.checkba.model.entity.User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) {
-            throw new IllegalArgumentException(LangText.of("账号不存在或已注销",
-                    "The account does not exist or has already been deleted"));
+            // 官网注销通知在撤令牌期间抢先删掉了这个人（复审第 4 轮 F4）：本机数据已由那条路删完，
+            // 这次注销照样算成功，没撤掉的远端令牌照样告诉用户（失败记录已在独立事务里落库）。
+            log.info("账号在撤销远端令牌期间已被官网注销通知删除 userId={}，未作废的远端令牌 {}", userId, unrevoked.size());
+            return new Result(0, 0, 0, 0, 0, unrevoked);
         }
         Result r = deleteLocalData(userId, unrevoked);
         log.info("账号已注销 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}、未作废的远端令牌 {}",
@@ -281,11 +283,28 @@ public class AccountDeletionService {
                 record.setTokenId(connection.getTokenId());
                 record.setFailureKind(outcome.name());
                 record.setCreatedAt(java.time.LocalDateTime.now());
-                revokeFailures.save(record);
+                saveIndependently(record);
             }
             if (!failed.contains(server)) failed.add(server);
         }
         return failed;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    /**
+     * 撤销失败的记录与注销本身的成败无关（复审第 4 轮 F4）：远端令牌已经撤不掉了，这件事要留下，
+     * 不能因为后面别的原因回滚注销事务就跟着消失。所以在独立事务里提交。测试里没有事务管理器时直接存。
+     */
+    private void saveIndependently(com.checkba.model.entity.CloudTokenRevokeFailure record) {
+        if (transactionManager == null) {
+            revokeFailures.save(record);
+            return;
+        }
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        tx.executeWithoutResult(status -> revokeFailures.save(record));
     }
 
     /**
@@ -332,7 +351,7 @@ public class AccountDeletionService {
 
         if (!result.deleted()) {
             log.warn("官网拒绝删除统一账户，已中止本地注销：userId={}, blocker={}",
-                    userId, result.blocker());
+                    userId, com.checkba.service.mobile.HttpMobileBillingClient.logCategory(result.blocker()));
             String message = result.message() == null || result.message().isBlank()
                     ? LangText.of("统一账户暂时无法注销，请联系客服",
                             "Your unified account cannot be deleted right now; please contact support")

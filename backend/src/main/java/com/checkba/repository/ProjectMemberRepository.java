@@ -19,6 +19,10 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, Lo
 
     Optional<ProjectMember> findByProjectIdAndUserId(Long projectId, Long userId);
 
+    /** 库里当前的成员角色（标量，不经持久化上下文里的旧实体）。 */
+    @Query("SELECT pm.role FROM ProjectMember pm WHERE pm.projectId = :projectId AND pm.userId = :userId")
+    Optional<String> readRole(Long projectId, Long userId);
+
     @Query("SELECT pm FROM ProjectMember pm WHERE pm.userId = :userId AND pm.role IN (:roles)")
     List<ProjectMember> findByUserIdAndRoleIn(@Param("userId") Long userId, @Param("roles") List<String> roles);
 }

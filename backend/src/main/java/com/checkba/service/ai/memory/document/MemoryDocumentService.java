@@ -89,6 +89,7 @@ public class MemoryDocumentService {
 
     private List<MemorySpaceView> listLocalSpaces(Long userId, Long projectId) {
         List<MemorySpaceView> result = new ArrayList<>(4);
+        lockMissingSpaceOwners(userId, projectId);
         MemoryDocumentSpace user = ensureSpace("user", String.valueOf(userId), personalMemoryLabel());
         result.add(view(user, true, true, true, null));
 
@@ -125,7 +126,7 @@ public class MemoryDocumentService {
     public List<MemoryFileView> listFiles(Long userId, String spaceId) {
         if (organizations.handles(spaceId)) return organizations.listFiles(requireUser(userId), spaceId);
         return required(FirstCreate.run(transactions, () -> {
-            LocalAccess access = requireLocalAccess(userId, spaceId, false);
+            LocalAccess access = requireLocalAccess(userId, spaceId, false, true);
             ensureIndex(access.space());
             return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(spaceId).stream()
                     .map(d -> toView(d, access.writable(), false)).toList();
@@ -136,7 +137,7 @@ public class MemoryDocumentService {
         validatePath(path);
         if (organizations.handles(spaceId)) return organizations.read(requireUser(userId), spaceId, path);
         return required(FirstCreate.run(transactions, () -> {
-            LocalAccess access = requireLocalAccess(userId, spaceId, false);
+            LocalAccess access = requireLocalAccess(userId, spaceId, false, INDEX_PATH.equals(path));
             if (INDEX_PATH.equals(path)) ensureIndex(access.space());
             MemoryDocument document = documents.findBySpaceIdAndPath(spaceId, path)
                     .filter(d -> !d.isDeleted()).orElseThrow(() -> bad(LangText.of("记忆文件不存在", "Memory file not found")));
@@ -517,6 +518,9 @@ public class MemoryDocumentService {
     }
 
     private LocalAccess requireLocalAccess(Long userId, String spaceId, boolean write) {
+        return requireLocalAccess(userId, spaceId, write, false);
+    }
+    private LocalAccess requireLocalAccess(Long userId, String spaceId, boolean write, boolean mayCreateIndex) {
         requireUser(userId);
         MemoryDocumentSpace space = spaces.findById(spaceId == null ? "" : spaceId)
                 .orElseThrow(() -> denied(LangText.of("无权访问这个记忆空间", "No permission to access this memory space")));
@@ -536,13 +540,18 @@ public class MemoryDocumentService {
         if (!readable || (write && !writable)) throw denied(write
                 ? LangText.of("无权修改这个记忆空间", "No permission to modify this memory space")
                 : LangText.of("无权读取这个记忆空间", "No permission to read this memory space"));
-        if(cloudEnabled(space.getScope(),space.getOwnerKey()) && !write && !cloudQuota.canRead(billingOwner(space.getScope(),space.getOwnerKey())))
+        // 读时要补建索引的（复审第 7 轮）：问云端状态可能先锁所有者写绑定，补建又要锁操作人，所以先整组锁住
+        if(mayCreateIndex && documents.findBySpaceIdAndPath(space.getId(),INDEX_PATH).filter(d->!d.isDeleted()).isEmpty())
+            lockSpaceWriteSet(space.getScope(),space.getOwnerKey());
+        // 写入不在这里问云端状态：它可能顺带锁所有者写绑定，须等 beginMutation/beginReduction 先整组锁住（dev-board#2701）
+        if(!write && cloudEnabled(space.getScope(),space.getOwnerKey()) && !cloudQuota.canRead(billingOwner(space.getScope(),space.getOwnerKey())))
             throw denied(com.checkba.service.mobile.CloudBillingText.get("readUnavailable"));
         return new LocalAccess(space, writable);
     }
 
     private MemoryDocumentSpace ensureSpace(String scope, String ownerKey, String label) {
         return spaces.findByScopeAndOwnerKey(scope, ownerKey).orElseGet(() -> {
+            restartIfPlanChanged(scope,ownerKey);
             beginMutation(scope,ownerKey);
             MemoryDocumentSpace space = new MemoryDocumentSpace();
             space.setId(UUID.randomUUID().toString());
@@ -557,9 +566,12 @@ public class MemoryDocumentService {
     /** Owners that have not accepted postpaid keep the switch-off behaviour; unknown owners stay on the strict path. */
     private boolean cloudEnabled(String scope,String key) {
         if(cloudQuota==null || !cloudQuota.isEnabled() || !cloudQuota.postpaidEnabled())return false;
-        Long id=parseLong(key);
-        Long owner="user".equals(scope)?id:"project".equals(scope)&&id!=null?projects.findById(id).map(Project::getUserId).orElse(null):null;
+        Long owner=spaceOwner(scope,key);
         return owner==null || cloudQuota.postpaidFor(owner);
+    }
+    private Long spaceOwner(String scope,String key) {
+        Long id=parseLong(key);
+        return "user".equals(scope)?id:"project".equals(scope)&&id!=null?projects.findById(id).map(Project::getUserId).orElse(null):null;
     }
     private Long billingOwner(String scope,String key) {
         Long id=parseLong(key);
@@ -573,7 +585,40 @@ public class MemoryDocumentService {
             throw denied(com.checkba.service.mobile.CloudBillingText.get("writesPaused"));
         return project.getCloudBillingOwnerId();
     }
+    // dev-board#2701 复审第 6 轮 R6-2：问云端状态（可能顺带写账户绑定、锁所有者）之前，先整组按 id 升序锁住所有者与当前操作人
+    private void lockSpaceWriteSet(String scope,String key) {
+        if(cloudQuota==null || !cloudQuota.isEnabled() || !cloudQuota.postpaidEnabled())return;
+        Long owner=spaceOwner(scope,key);
+        if(owner!=null)cloudQuota.lockWriteSet(owner);
+    }
+    /**
+     * dev-board#2701 复审第 7 轮 R7-1：一次取空间可能先建个人空间、再建案卷空间，两处各要锁各自的所有者。
+     * 在建第一个之前，把这次可能建的所有空间的所有者连同当前操作人整组按 id 升序锁住；两个空间都已存在时不加锁。
+     * 这组人是按锁外看到的缺失情况定的，之后若要为组外的人建空间，ensureSpace 会整笔重来（restartIfPlanChanged，复审第 8 轮）。
+     */
+    private void lockMissingSpaceOwners(Long userId, Long projectId) {
+        if(cloudQuota==null || !cloudQuota.isEnabled() || !cloudQuota.postpaidEnabled())return;
+        var owners=new java.util.TreeSet<Long>();
+        if(spaces.findByScopeAndOwnerKey("user",String.valueOf(userId)).isEmpty())owners.add(userId);
+        if(projectId!=null && spaces.findByScopeAndOwnerKey("project",String.valueOf(projectId)).isEmpty()
+                && projectMembers.hasReadPermission(projectId,userId) && !projectMembers.isClient(projectId,userId)) {
+            Long owner=spaceOwner("project",String.valueOf(projectId));
+            if(owner!=null)owners.add(owner);
+        }
+        if(!owners.isEmpty())cloudQuota.lockWriteSet(owners);
+    }
+    /**
+     * dev-board#2701 复审第 8 轮 R8-1：lockMissingSpaceOwners 是按锁外看到的「哪些空间缺」定的整组；之后若别的事务把本以为在的
+     * 空间删掉（例如清理个人记忆），这里要为一个不在已锁集合里的人建空间。持着已锁的人再去锁他可能是逆序，所以不补锁，
+     * 整笔回滚重来（FirstCreate 重跑时按新的缺失情况重新定整组）。没开后付费、或本事务还没整组锁过人时不会触发。
+     */
+    private void restartIfPlanChanged(String scope,String key) {
+        if(cloudQuota==null || !cloudQuota.isEnabled() || !cloudQuota.postpaidEnabled())return;
+        Long owner=spaceOwner(scope,key);
+        if(owner!=null && cloudQuota.extendsHeldWriteSet(java.util.List.of(owner)))throw new com.checkba.service.FirstCreate.Restart();
+    }
     private void beginMutation(String scope,String key) {
+        lockSpaceWriteSet(scope,key);
         if(!cloudEnabled(scope,key))return;
         if("project".equals(scope))cloudQuota.requireProjectCapacity(parseLong(key),0);
         else cloudQuota.requirePersistentCapacity(billingOwner(scope,key),0);
@@ -586,6 +631,7 @@ public class MemoryDocumentService {
     }
     private void beginReduction(MemoryDocumentSpace space) {beginReduction(space.getScope(),space.getOwnerKey());}
     private void beginReduction(String scope,String key) {
+        lockSpaceWriteSet(scope,key);
         if(!cloudEnabled(scope,key))return;
         Long owner=billingOwner(scope,key);
         cloudUsers.lockStorageOwner(owner).orElseThrow();
