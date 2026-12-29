@@ -593,10 +593,6 @@ public class ProjectService {
             }
         }
 
-        // dev-board#484: transcripts of its recordings may have been copied into other cases
-        ProjectFileAccessService.aiBlockedFiles(id, projectFileRepository)
-                .forEach(file -> ProjectFileAccessService.beforePurge(file, projectFileRepository));
-
         // Whole-project deletion is authorized by its existing controller. Remove evidence references
         // in this transaction before storage deletion; any failure rolls the references back too.
         entityManager.createQuery("delete from DdSubmission s where s.projectId = :pid")
@@ -647,6 +643,9 @@ public class ProjectService {
                         "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
                 .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
+        // dev-board#484: transcripts of its recordings may have been copied into other cases
+        ProjectFileAccessService.aiBlockedFiles(id, projectFileRepository)
+                .forEach(file -> ProjectFileAccessService.beforePurge(file, projectFileRepository));
         for (String entity : PROJECT_SCOPED_ENTITIES) {
             entityManager.createQuery("delete from " + entity + " e where e.projectId = :pid")
                     .setParameter("pid", id)
