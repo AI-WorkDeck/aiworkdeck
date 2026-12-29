@@ -170,11 +170,24 @@ class MobileWorkbenchControllerTest {
         assertEquals("REMOTE_OFF", answer(mvc, off).path("kind").asText());
     }
 
+    /** 离线、没回应、旧版本、开关关着：四种结果各不相同（后两种见上一条）。 */
+    @Test
+    void anOfflineComputerAndASilentOneAreToldApart() throws Exception {
+        MockMvc mvc = cloud(true);
+        String projects = body(DEVICE, "WB_PROJECTS", Map.of("body", "{}"));
+        assertEquals("OFFLINE", answer(mvc, send(mvc, "owner", projects)).path("data").path("desktopStatus").asText());
+        stream.connect(OWNER, DEVICE);
+        MvcResult silent = send(mvc, "owner", projects);
+        assertEquals(1, poll(mvc, "on").size());
+        assertEquals("TIMEOUT", answer(mvc, silent).path("data").path("desktopStatus").asText());
+    }
+
     @Test
     void theComputersRefusalsKeepTheirKind() throws Exception {
         stream.connect(OWNER, DEVICE);
         MockMvc mvc = cloud(true);
-        for (String kind : List.of("DEVICE_NOT_ALLOWED", "REQUEST_EXPIRED", "REQUEST_REPEATED", "REQUEST_INVALID", "PAIRING_LIMIT", "PAIRING_GONE")) {
+        for (String kind : List.of("DEVICE_NOT_ALLOWED", "REQUEST_EXPIRED", "REQUEST_REPEATED", "REQUEST_INVALID", "PAIRING_LIMIT", "PAIRING_GONE",
+                "PROJECT_GONE", "CONVERSATION_GONE", "CONTENT_WITHHELD")) {
             MvcResult waiting = send(mvc, "owner", body(DEVICE, "WB_HELLO", Map.of("body", "{}")));
             giveBack(mvc, poll(mvc, "on").path(0).path("id").asText(), "?deviceId=" + DEVICE, "{\"ok\":false,\"code\":\"" + kind + "\",\"error\":\"x\"}");
             JsonNode b = answer(mvc, waiting);

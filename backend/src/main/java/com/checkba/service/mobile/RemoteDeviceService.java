@@ -251,9 +251,17 @@ public class RemoteDeviceService {
         }
     }
 
+    private DesktopWorkbenchRelayService workbench;
+
+    @Autowired(required = false)
+    void setWorkbench(DesktopWorkbenchRelayService workbench) {
+        this.workbench = workbench;
+    }
+
     /** 已核对过的请求。新的工作台动作加在这里，不要绕开 {@link #authenticate}。 */
     private Map<String, Object> execute(RemoteDevice device, String action, String body) {
         if ("WB_HELLO".equals(action)) return Map.of("allowed", true);
+        if (workbench != null && DesktopWorkbenchRelayService.ACTIONS.contains(action)) return workbench.handle(action, body);
         throw new MobileAssistantRelayException(MobileAssistantRelayException.UNKNOWN_ACTION, null);
     }
 

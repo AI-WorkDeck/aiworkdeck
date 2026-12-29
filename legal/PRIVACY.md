@@ -126,6 +126,8 @@
 
 **手机与助理对话、查看交办（实时转发，不落库）。** 你在手机端查看助理列表与交办状态，或与某个助理对话时，你发的话、助理的回答，以及助理与交办的名称、内容、所属案件名称、进展、花费和正在处理的文件名，经我们的云端在你的手机与你当前在线的电脑之间实时转发；对话由电脑处理并保存在电脑本机，云端只在内存中中转，不写入数据库、不存磁盘、不记录内容；电脑不在线时手机上只提示未在线。
 
+**远程打开自己的电脑（实时转发，不落库）。** 你打开远程访问并在电脑上允许某个浏览器或手机后，你查看的项目名称、AI 对话，以及你发送的消息，会经我们的云端在该设备与你当前在线的电脑之间实时转发。对话由电脑处理并保存在电脑本机。转发时内容会以明文短暂经过云端内存；云端不写入数据库、不存磁盘、不记录内容。你可以随时在电脑上撤销设备或关闭远程访问。
+
 助理的设定与记忆只保存在你的电脑上；与该助理对话或它执行交办时，会作为上下文发给你选用的 AI 模型。
 
 AI 在案件里记住的习惯和事项，存在你的电脑上；项目在团队服务器上的，存在那台服务器上。对话时会发给你选用的 AI 模型。你让 AI 记住的个人习惯里如果写有该案件的名称或编号，会存进该案件的记忆，不进你的个人记忆，项目里除客户外的其他成员都能看到。其中多数可以在该案件的记忆页查看、修改和删除；少数没有对应的页面：旧版本从对话中自动整理的当事人、日期和法条引用，以及 AI 直接填写的项目名称、类型、相关公司、交易结构和金额。
@@ -379,6 +381,8 @@ The personal assistant additionally requires file backup consent and explicit cl
 **Mobile standing-instruction inbox (live in-memory relay, no cloud storage).** When you view or act on standing-instruction entries from mobile, requests pass in memory through our existing add-in cloud backend (addin.aiworkdeck.com / addin.workdeck.ai) to your online desktop, which returns the report summary and applies your decision locally; nothing is persisted to cloud DB, disk, or logs.
 
 **Talking to assistants and viewing standing instructions from mobile (live relay, no cloud storage).** When you view your assistants and the status of standing instructions on your phone, or chat with an assistant, what you say, the assistant's answers, and the names, content, matter names, progress and spend of assistants and standing instructions, as well as the name of the file being worked on, are relayed live through our cloud between your phone and your computer that is currently online. The conversation is handled by your computer and saved on it; the cloud only relays it in memory and does not write it to a database, store it on disk, or record its content. When your computer is offline, your phone only shows that it is offline.
+
+**Opening your own computer remotely (live relay, no cloud storage).** After you turn on remote access and allow a browser or phone on your computer, the project names and AI conversations you view, and the messages you send, are relayed live through our cloud between that device and your computer that is currently online. The conversation is handled by your computer and saved on it. While being relayed, the content passes briefly through our cloud's memory unencrypted; the cloud does not write it to a database, store it on disk, or record its content. You can remove a device or turn off remote access on your computer at any time.
 
 An assistant's profile and memories are saved only on your computer. When you chat with that assistant, or it carries out a standing instruction, they are sent as context to the AI model you have chosen.
 
