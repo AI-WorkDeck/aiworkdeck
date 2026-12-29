@@ -354,14 +354,62 @@ class ProjectDeleteCleanupTest {
     }
 
     /** 编号在删除时记下；之后同一段对话在别的案卷里又有了消息，它的东西就不再是被删案卷的。 */
-    @Test void aConversationThatMovedOnBeforeTheSweepKeepsItsRows() {
+    @Test void aConversationThatMovedOnBeforeTheSweepKeepsItsRowsAndFiles() throws Exception {
         long gone = project(), kept = project();
         String talk = talk(gone);
         projectService.deleteProject(gone);
         message(kept, talk);
         todo(talk);
+        List<Path> ofTheTalk = ofConversation(talk);
         cleanups.sweep();
         assertTrue(todos.findByConversationId(talk).isPresent());
+        for (Path file : ofTheTalk) assertTrue(Files.exists(file), file + " 被误删");
+    }
+
+    /** 晚到的消息还记在被删案卷名下时，不算别处在用：检查点照删，不能拖到登记划掉都没删。 */
+    @Test void aLateMessageOfTheDeletedCaseDoesNotKeepItsFiles() throws Exception {
+        long gone = project();
+        String talk = talk(gone);
+        projectService.deleteProject(gone);
+        jdbc.update("insert into project_ai_message (project_id, user_id, role, content, conversation_id, created_at) values (?, 9000, 'USER', 'late', ?, ?)",
+                gone, talk, LocalDateTime.now());
+        List<Path> ofTheTalk = ofConversation(talk);
+        overdue(gone);
+        cleanups.sweep();
+        for (Path file : ofTheTalk) assertFalse(Files.exists(file), file + " 还在");
+        assertEquals(0, registered(gone));
+    }
+
+    /** 官方云上不在案卷目录里的旧文件：提交后马上删，不等下一次清扫；别的案卷也在用的那一份留着。 */
+    @Test void storedObjectsOutsideTheCaseGoAtTheCommitUnlessAnotherCaseUsesThem() {
+        var quota = org.mockito.Mockito.mock(com.checkba.service.mobile.CloudStorageQuotaService.class);
+        org.mockito.Mockito.when(quota.isEnabled()).thenReturn(true);
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(projectService);
+        Object before = ReflectionTestUtils.getField(target, "cloudStorageQuota");
+        long gone = project(), kept = project();
+        String mine = "old/" + UUID.randomUUID() + ".docx", shared = "old/" + UUID.randomUUID() + ".docx", sharedById = UUID.randomUUID().toString();
+        for (String key : List.of(mine, shared, sharedById)) storages.getStorageService().save(key, bytes(key));
+        stored(gone, mine, null); stored(gone, shared, null); stored(gone, sharedById, null);
+        stored(kept, shared, null); stored(kept, null, sharedById);
+        stored(kept, "projects/" + kept + "/own.docx", mine); // 有路径的行不按这个编号取文件
+        ReflectionTestUtils.setField(projectService, "cloudStorageQuota", quota);
+        try {
+            projectService.deleteProject(gone);
+        } finally {
+            ReflectionTestUtils.setField(projectService, "cloudStorageQuota", before);
+        }
+        assertFalse(storages.getStorageService().exists(mine));
+        assertTrue(storages.getStorageService().exists(shared));
+        assertTrue(storages.getStorageService().exists(sharedById));
+        cleanups.sweep();
+        assertTrue(storages.getStorageService().exists(shared));
+        assertTrue(storages.getStorageService().exists(sharedById));
+    }
+
+    private void stored(long project, String path, String wpsId) {
+        ProjectFile f = file(project);
+        f.setFilePath(path); f.setWpsFileId(wpsId == null ? UUID.randomUUID().toString() : wpsId);
+        files.save(f);
     }
 
     /** 官方云上旧文件的存储键不在案卷目录下，登记里逐个列着。 */

@@ -46,10 +46,10 @@ SPLIT_CONTENT_AND_ACCOUNTING marks tables that are only partly accounting; the r
 says which part stays. By column: `assistant_assignment_run`, `extraction_run`,
 `mobile_transfer_request`, `lawfirm_timekeeper`. By row: time entries that reached a bill
 (`billId` / `billNo`) and their audit stay, unbilled entries follow the normal rule.
-**Known conflicts, not changed by PR A:** `AccountDeletionService` still deletes whole
-`mobile_transfer_request` rows including the refund ledger, and
-`ProjectService.PROJECT_SCOPED_ENTITIES` still deletes `ClientAgentSpend` / `ClientAgentHold`
-(#2856 fixes the second one; drop this sentence when it is merged).
+**Known conflict, not changed by PR A:** `AccountDeletionService` still deletes whole
+`mobile_transfer_request` rows including the refund ledger.
+Deleting a case follows the same split (dev-board#3020): content goes, accounting stays;
+what stays and why is in `ProjectDeletionRetention`.
 Generation/trial
 records without accounting purpose remain DELETE_PERSONAL. Registry text is internal
 policy documentation, not UI copy or a user-visible translated response.
