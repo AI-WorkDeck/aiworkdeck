@@ -121,6 +121,8 @@ export default {
     "error_proxyPassword": "Can't connect: the company network's proxy asks for a password, which is not supported yet. Ask your IT team to let {host} through without one, or use another network.",
     "error_inspected": "Can't connect: the company network is inspecting encrypted connections. Ask your IT team to make {host} an exception, or use another network.",
     "error_download": "Download failed. The original remains in cloud storage. Will retry.",
+    "error_incomplete": "The file arrived incomplete and was not saved. The original remains in cloud storage. It will be fetched again after a while, or choose “Check now” to retry at once.",
+    "error_gone": "The file never arrived complete and the cloud no longer offers it. Nothing was saved here. Check the original on the phone and send it again.",
     "error_save": "Could not save. Check local disk space and the project directory, then retry.",
     "needsAttention": "Needs attention",
     "needsActionHint": "Some files weren't received. See why below.",

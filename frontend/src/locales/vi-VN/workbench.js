@@ -120,6 +120,8 @@ export default {
     "error_proxyPassword": "Không thể kết nối: proxy của mạng công ty yêu cầu mật khẩu, loại proxy này hiện chưa được hỗ trợ. Hãy nhờ bộ phận IT cho phép {host} đi qua mà không cần mật khẩu hoặc dùng mạng khác.",
     "error_inspected": "Không thể kết nối: mạng công ty đang kiểm tra các kết nối được mã hóa. Hãy nhờ bộ phận IT đặt {host} làm ngoại lệ hoặc dùng mạng khác.",
     "error_download": "Tải xuống thất bại. Bản gốc vẫn còn trong lưu trữ đám mây. Sẽ thử lại.",
+    "error_incomplete": "Tệp nhận được không đầy đủ nên chưa được lưu. Bản gốc vẫn còn trong lưu trữ đám mây. Tệp sẽ được tải lại sau một thời gian; chọn “Kiểm tra ngay” để thử lại ngay.",
+    "error_gone": "Tệp chưa bao giờ được nhận đầy đủ và đám mây không còn cung cấp tệp này. Chưa lưu gì trên máy này. Hãy kiểm tra bản gốc trên điện thoại rồi gửi lại.",
     "error_save": "Không thể lưu. Hãy kiểm tra dung lượng đĩa cục bộ và thư mục dự án, sau đó thử lại.",
     "needsAttention": "Cần được chú ý",
     "needsActionHint": "Có tệp chưa nhận được. Xem lý do bên dưới.",
