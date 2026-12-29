@@ -262,34 +262,44 @@ test('electron-builder.config writes brand.json atomically and isolates test out
   assert.equal(JSON.parse(fs.readFileSync(path.join(defaultOut, 'bundled/brand/brand.json'), 'utf8')).id, 'aiworkdeck')
 })
 
-test('real packaging fails fast if AWD_BRAND_BUILD_OUT_DIR is set instead of packaging a stale brand (dev-board#3013)', (t) => {
+test('real packaging fails fast if AWD_BRAND_BUILD_OUT_DIR is set instead of packaging a stale brand (dev-board#3013)', async (t) => {
   const { spawnSync } = require('node:child_process')
   const { build } = require('../package.json')
   const { from } = build.extraResources.find((r) => r.to === 'brand.json')
-  const stdBrandFile = path.join(DESKTOP, from)
-  const stdNshFile = path.join(DESKTOP, 'build/win/generated/brand.nsh')
-  const prevBrand = fs.existsSync(stdBrandFile) ? fs.readFileSync(stdBrandFile) : null
-  const prevNsh = fs.existsSync(stdNshFile) ? fs.readFileSync(stdNshFile) : null
-  const redirectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-redirect-'))
-  const packOut = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-pack-out-'))
-  t.after(() => {
-    if (prevBrand === null) fs.rmSync(stdBrandFile, { force: true }); else { fs.mkdirSync(path.dirname(stdBrandFile), { recursive: true }); fs.writeFileSync(stdBrandFile, prevBrand) }
-    if (prevNsh === null) fs.rmSync(stdNshFile, { force: true }); else { fs.mkdirSync(path.dirname(stdNshFile), { recursive: true }); fs.writeFileSync(stdNshFile, prevNsh) }
-    fs.rmSync(redirectDir, { recursive: true, force: true })
-    fs.rmSync(packOut, { recursive: true, force: true })
-  })
+  // Run against an isolated project copy so parallel test processes never touch the shared checkout
+  const repoRoot = path.join(DESKTOP, '..')
+  const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-pack-sandbox-'))
+  const sandboxDesktop = path.join(sandboxRoot, 'desktop')
+  const redirectDir = path.join(sandboxRoot, 'redirect')
+  const packOut = path.join(sandboxRoot, 'pack-out')
+  fs.mkdirSync(sandboxDesktop, { recursive: true })
+  fs.mkdirSync(redirectDir, { recursive: true })
+  fs.mkdirSync(packOut, { recursive: true })
+  t.after(() => fs.promises.rm(sandboxRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))
 
+  for (const dir of ['brand', 'backend', 'official-plugins']) {
+    fs.symlinkSync(path.join(repoRoot, dir), path.join(sandboxRoot, dir), 'junction')
+  }
+  for (const dir of ['main', 'node_modules', 'scripts']) {
+    fs.symlinkSync(path.join(DESKTOP, dir), path.join(sandboxDesktop, dir), 'junction')
+  }
+  for (const file of ['package.json', 'electron-builder.config.cjs']) {
+    fs.copyFileSync(path.join(DESKTOP, file), path.join(sandboxDesktop, file))
+  }
+
+  const stdBrandFile = path.join(sandboxDesktop, from)
+  const stdNshFile = path.join(sandboxDesktop, 'build/win/generated/brand.nsh')
   const baseEnv = { ...process.env }
   for (const key of ['AWD_BRAND_DIR', 'AWD_BRAND_BUILD_OUT_DIR', 'BUILD_PROFILE', 'AWD_BUILD_PROFILE', 'CLEAN_UPDATE_MANIFEST_URL', 'NODE_TEST_CONTEXT']) delete baseEnv[key]
 
-  // 1. Seed the standard packaging directory with a stale third-party brand (acme)
-  execFileSync(process.execPath, ['-e', "require('./electron-builder.config.cjs')()"], { cwd: DESKTOP, env: { ...baseEnv, AWD_BRAND_DIR: ACME } })
+  // 1. Seed the sandbox's standard packaging directory with a stale third-party brand (acme)
+  execFileSync(process.execPath, ['-e', "require('./electron-builder.config.cjs')()"], { cwd: sandboxDesktop, env: { ...baseEnv, AWD_BRAND_DIR: ACME } })
   assert.equal(JSON.parse(fs.readFileSync(stdBrandFile, 'utf8')).id, 'acme')
 
   // 2. Real electron-builder CLI entry with non-empty AWD_BRAND_BUILD_OUT_DIR must fail immediately
   const cli = require.resolve('electron-builder/cli.js')
   const res = spawnSync(process.execPath, [cli, '--dir', `-c.directories.output=${packOut}`], {
-    cwd: DESKTOP,
+    cwd: sandboxDesktop,
     env: { ...baseEnv, AWD_BRAND_DIR: '', AWD_BRAND_BUILD_OUT_DIR: redirectDir, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
     encoding: 'utf8',
   })
@@ -300,11 +310,11 @@ test('real packaging fails fast if AWD_BRAND_BUILD_OUT_DIR is set instead of pac
   assert.deepEqual(fs.readdirSync(packOut), [], 'must not produce any packaged output')
 
   // 3. Even a redirected config from loadForOutDir refuses beforePack if handed to electron-builder
-  const redirectedCfg = require('../electron-builder.config.cjs').loadForOutDir(redirectDir)
+  const redirectedCfg = require(path.join(sandboxDesktop, 'electron-builder.config.cjs')).loadForOutDir(redirectDir)
   assert.throws(() => redirectedCfg.beforePack(), /redirected brand output/)
 
   // 4. Empty string / unset AWD_BRAND_BUILD_OUT_DIR uses the standard directory and replaces stale acme
-  execFileSync(process.execPath, ['-e', "require('./electron-builder.config.cjs')()"], { cwd: DESKTOP, env: { ...baseEnv, AWD_BRAND_DIR: '', AWD_BRAND_BUILD_OUT_DIR: '' } })
+  execFileSync(process.execPath, ['-e', "require('./electron-builder.config.cjs')()"], { cwd: sandboxDesktop, env: { ...baseEnv, AWD_BRAND_DIR: '', AWD_BRAND_BUILD_OUT_DIR: '' } })
   const refreshed = JSON.parse(fs.readFileSync(stdBrandFile, 'utf8'))
   assert.equal(refreshed.id, 'aiworkdeck')
   assert.equal(refreshed.ids.dataDirName, '.aiworkdeck')
