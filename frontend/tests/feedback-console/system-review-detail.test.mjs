@@ -436,10 +436,13 @@ test('feedback-console opens overdue priority system review ticket, shows handli
 
 test('feedback-console inline script does not shadow outer bindings', () => {
   const html = readFileSync(consoleHtmlPath, 'utf8')
-  const match = html.match(/<script>([\s\S]*?)<\/script>/)
-  assert.ok(match, 'inline <script> block must exist in feedback-console/index.html')
-  const script = match[1]
-  const scriptStartLine = html.slice(0, match.index + '<script>'.length).split('\n').length
+  const openTag = '<script>'
+  const closeTag = '</script>'
+  const startIdx = html.indexOf(openTag)
+  const endIdx = startIdx === -1 ? -1 : html.indexOf(closeTag, startIdx + openTag.length)
+  assert.ok(startIdx !== -1 && endIdx !== -1, 'inline script block must exist in feedback-console/index.html')
+  const script = html.slice(startIdx + openTag.length, endIdx)
+  const scriptStartLine = html.slice(0, startIdx + openTag.length).split('\n').length
   const ast = acorn.parse(script, { ecmaVersion: 2020, locations: true })
 
   const shadows = []
