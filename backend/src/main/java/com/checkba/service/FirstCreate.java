@@ -31,10 +31,20 @@ public final class FirstCreate {
         for (int attempt = 1; ; attempt++) {
             try {
                 return transactions.execute(status -> work.get());
-            } catch (DataIntegrityViolationException | UnexpectedRollbackException | PessimisticLockingFailureException e) {
+            } catch (DataIntegrityViolationException | UnexpectedRollbackException | PessimisticLockingFailureException | Restart e) {
                 // The last one: the database can also end such a race by breaking a deadlock
                 if (joins || attempt >= ATTEMPTS) throw e;
             }
+        }
+    }
+
+    /**
+     * The plan the step made before its first lock no longer holds (dev-board#2701 review round 8, R8-1): continuing would
+     * take another lock out of order, so the whole step starts again in a fresh transaction and plans from what it finds.
+     */
+    public static final class Restart extends RuntimeException {
+        public Restart() {
+            super(LangText.of("记忆空间刚刚被改动，请重试", "The memory space has just changed; please try again"));
         }
     }
 }
