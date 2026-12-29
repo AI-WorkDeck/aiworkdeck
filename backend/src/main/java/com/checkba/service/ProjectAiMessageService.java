@@ -778,6 +778,7 @@ public class ProjectAiMessageService {
             copy.setReasoning(m.getReasoning());
             copy.setAmountNote(m.getAmountNote());
             copy.setAnsweredModel(m.getAnsweredModel());
+            copy.setAigcLabel(m.getAigcLabel());
             copy.setClientRequestId(m.getClientRequestId());
             copy.setConversationId(newConversationId);
             copy.setConversationScope(source.get(0).getConversationScope());

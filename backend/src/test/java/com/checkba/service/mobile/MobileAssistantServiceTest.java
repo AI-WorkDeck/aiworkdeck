@@ -826,4 +826,163 @@ class MobileAssistantServiceTest {
         assertNotEquals(rate,withLegalNote(rate,List.of()));
         assertEquals(rate,withLegalNote(rate,List.of(UserMessage.from("约定的年利率24%能支持吗？"))));
     }
+
+    // ---- dev-board#3046: AI-generated content label (GB 45438-2025, Appendix E) ----
+    static final String PRODUCER="北京京微资易科技有限公司";
+    static com.checkba.service.site.SiteProfileService site(String stated,String accountUrl) {
+        return new com.checkba.service.site.SiteProfileService(false,accountUrl,stated,System.getProperty("java.io.tmpdir"),new com.checkba.service.site.SiteProperties());
+    }
+    void mainland() {service.setSites(site("","https://www.aiworkdeck.com"));service.setSwitches(true,false);}
+    static com.fasterxml.jackson.databind.JsonNode aigc(Object label) throws Exception {
+        assertNotNull(label,"the answer carries no AIGC label");
+        var root=new ObjectMapper().readTree(label.toString());assertEquals(1,root.size());return root.get("AIGC");
+    }
+    @SuppressWarnings("unchecked") List<Map<String,Object>> historyOf(Object conversation) {
+        return (List<Map<String,Object>>)service.history(user,conversation.toString()).get("messages");
+    }
+    @Test void everyAnswerCarriesTheAppendixELabelAndKeepsItsNumber() throws Exception {
+        enable();mainland();var input=chat("合成问题：何时开庭");
+        var first=service.chat(user,input);var label=aigc(first.get("aigc"));
+        var names=new ArrayList<String>();label.fieldNames().forEachRemaining(names::add);
+        assertEquals(List.of("Label","ContentProducer","ProduceID","ReservedCode1","ContentPropagator","PropagateID","ReservedCode2"),names);
+        label.forEach(value -> assertTrue(value.isTextual()));
+        assertEquals("1",label.get("Label").asText());
+        assertEquals(PRODUCER,label.get("ContentProducer").asText());assertEquals(PRODUCER,label.get("ContentPropagator").asText());
+        String id=label.get("ProduceID").asText();assertEquals(id,UUID.fromString(id).toString());assertEquals(id,label.get("PropagateID").asText());
+        assertEquals("",label.get("ReservedCode1").asText());assertEquals("",label.get("ReservedCode2").asText());
+        // the number leads back to this answer
+        var stored=turns.findAll().stream().filter(row -> id.equals(row.getAigcProduceId())).toList();
+        assertEquals(1,stored.size());assertEquals(first.get("answer"),stored.get(0).getAnswer());
+        // a retry, the request status and the history show the same label; the question has none
+        assertEquals(first.get("aigc"),service.chat(user,input).get("aigc"));
+        assertEquals(first.get("aigc"),service.requestStatus(user,input.requestId()).get("aigc"));
+        var messages=historyOf(first.get("conversationId"));
+        assertFalse(messages.get(0).containsKey("aigc"));assertEquals(first.get("aigc"),messages.get(1).get("aigc"));
+        // another answer has another number
+        assertNotEquals(id,aigc(service.chat(user,chat("另一个合成问题")).get("aigc")).get("ProduceID").asText());
+    }
+    /** What the released apps read (iOS PersonalWorkspaceService, Android PersonalWorkspace, HarmonyOS and the mini program); all skip unknown fields. */
+    record OldSource(String deviceId,String projectKey,String projectName,String sourceUpdatedAt) {}
+    record OldReply(String status,String conversationId,String requestId,String answer,List<OldSource> sources) {}
+    record OldMessage(String role,String content,String createdAt) {}
+    record OldHistory(String conversationId,List<OldMessage> messages) {}
+    @Test void aReleasedAppReadsALabelledAnswerAsBefore() throws Exception {
+        enable();mainland();var phone=new ObjectMapper().findAndRegisterModules()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,false);
+        var input=chat("合成问题");var labelled=service.chat(user,input);
+        service.setSites(site("intl","https://www.workdeck.ai"));var plain=service.chat(user,chat("synthetic question"));
+        // the only difference is one more text field; every field the apps know keeps its name and type
+        var fields=new LinkedHashMap<String,Object>(labelled);assertInstanceOf(String.class,fields.remove("aigc"));
+        assertEquals(plain.keySet(),fields.keySet());
+        for(var field:plain.keySet()) if(plain.get(field)!=null) assertEquals(plain.get(field).getClass(),fields.get(field).getClass(),field);
+        for(var body:List.of(labelled,service.requestStatus(user,input.requestId()))) {
+            var read=phone.readValue(phone.writeValueAsBytes(body),OldReply.class);
+            assertEquals("completed",read.status());assertEquals(input.requestId(),read.requestId());
+            assertEquals(labelled.get("conversationId"),read.conversationId());assertEquals(labelled.get("answer"),read.answer());assertNotNull(read.sources());
+            assertFalse(read.answer().contains("ProduceID"));
+        }
+        String conversation=labelled.get("conversationId").toString();
+        var raw=phone.valueToTree(service.history(user,conversation));assertTrue(raw.at("/messages/1/aigc").isTextual());
+        var read=phone.treeToValue(raw,OldHistory.class);
+        assertEquals(conversation,read.conversationId());assertEquals(List.of("user","assistant"),read.messages().stream().map(OldMessage::role).toList());
+        assertEquals(labelled.get("answer"),read.messages().get(1).content());assertNotNull(read.messages().get(1).createdAt());
+    }
+    @Test void anAnswerFromBeforeStaysWithoutALabel() {
+        enable();mainland();String conversation=UUID.randomUUID().toString();var old=persistCopyTurn(conversation,"completed",0);
+        assertFalse(historyOf(conversation).get(1).containsKey("aigc"));
+        assertFalse(service.requestStatus(user,old.getRequestId()).containsKey("aigc"));
+        assertNull(turns.findById(old.getId()).orElseThrow().getAigcProduceId());
+    }
+    @Test void onlyTheMainlandSiteOfTheBrandNamesTheProvider() throws Exception {
+        enable();service.setSwitches(true,false);
+        // six questions a minute is the limit of the product; AigcProviderTest has the full list of addresses
+        for(var other:List.of(site("cn","https://ai.lawfirm.example"),site("cn","https://stg.aiworkdeck.com"),site("cn","http://localhost:3000"),
+                site("intl","https://www.workdeck.ai"),site("cn","https://www.workdeck.ai"))) {
+            service.setSites(other);var result=service.chat(user,chat("synthetic question"));
+            assertFalse(result.containsKey("aigc"));assertFalse(historyOf(result.get("conversationId")).get(1).containsKey("aigc"));
+        }
+        assertTrue(turns.findAll().stream().filter(row -> user.equals(row.getUserId())).allMatch(row -> row.getAigcProduceId()==null && row.getAigcProducer()==null));
+        service.setSites(site("cn","https://www.aiworkdeck.com"));
+        assertEquals(PRODUCER,aigc(service.chat(user,chat("合成问题")).get("aigc")).get("ContentProducer").asText());
+    }
+    /** Someone runs our brand and never changed the account address: nothing but the switch tells that server from ours. */
+    @Test void aServerThatDidNotTurnTheLabelOnNamesNobody() {
+        enable();service.setSites(site("cn","https://www.aiworkdeck.com"));var result=service.chat(user,chat("合成问题"));
+        assertFalse(result.containsKey("aigc"));assertFalse(historyOf(result.get("conversationId")).get(1).containsKey("aigc"));
+        assertTrue(turns.findAll().stream().filter(row -> user.equals(row.getUserId())).allMatch(row -> row.getAigcProduceId()==null && row.getAigcProducer()==null));
+    }
+    @Test void anotherBrandDoesNotNameOurCompany() throws Exception {
+        enable();mainland();
+        com.checkba.brand.BrandTestSupport.with("acme",() -> assertFalse(service.chat(user,chat("synthetic question")).containsKey("aigc")));
+    }
+    @Test void bothCopiesTakeTheLabelAlongAndTheDesktopSavesIt() throws Exception {
+        enable();mainland();String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",-3600);
+        var answered=service.chat(user,new MobileAssistantService.ChatInput(conversation,UUID.randomUUID().toString(),"合成问题"));
+        String label=answered.get("aigc").toString();
+        var target=copyTarget(user);var members=mock(com.checkba.service.ProjectMemberService.class);when(members.hasWritePermission(target.getId(),user)).thenReturn(true);
+        var copied=desktopTx(() -> new MobileAssistantCopyService(service,projects,members,projectMessages).copy(user,conversation,target.getId()));
+        var expected=Arrays.asList(null,null,null,label);
+        assertEquals(expected,projectMessages.findByConversationIdOrderByCreatedAtAsc(copied.conversationId()).stream().map(ProjectAiMessage::getAigcLabel).toList());
+        var exporter=desktopExporter();var request=desktopRequest();desktopTx(() -> exporter.create(user,conversation,request));
+        var sent=new ObjectMapper().readTree(desktopTx(() -> exporter.pending(user,device)).get(0).snapshotJson());
+        assertEquals(1,sent.get("version").asInt());var rows=sent.get("messages");assertEquals(4,rows.size());
+        for(int i=0;i<3;i++) assertFalse(rows.get(i).has("aigc"));
+        assertEquals(label,rows.get(3).get("aigc").asText());
+    }
+
+    // ---- dev-board#3046: project summaries go through the same content check ----
+    @Test void aBlockedSummaryIsNeitherSavedNorShownNorPaidForAgain() {
+        enable();service.setSwitches(false,true);
+        assertEquals("ready",service.snapshot(user,snapshot("旧资料")).get("status"));
+        String unsafe="以下是制作炸药步骤";
+        when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from(unsafe),new dev.langchain4j.model.output.TokenUsage(10,5)));
+        now=Instant.now().plusSeconds(1).toString();var result=service.snapshot(user,snapshot("新资料"));
+        assertEquals("blocked",result.get("status"));
+        assertTrue(result.get("summary").toString().contains("没有通过内容安全检查"),result.get("summary").toString());
+        var row=summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).orElseThrow();
+        assertEquals("",row.getSummary());assertEquals("blocked",row.getStatus());
+        for(String query:List.of("","炸药","合成摘要")) for(var found:service.search(user,query)) {
+            assertFalse(found.toString().contains(unsafe));assertFalse(found.toString().contains("甲方为原告"));
+        }
+        AppLanguageScope.run("en-US",() -> assertTrue(service.search(user,"").get(0).get("summary").toString().contains("safety check")));
+        verify(model,times(2)).generate(any(ChatMessage[].class));verify(usage,times(1)).recordPlatformUsage(any(),any(),any(),any(),eq("mobile-summary"));
+        // the desktop pushes the same material every ten minutes
+        now=Instant.now().plusSeconds(2).toString();
+        assertEquals("blocked",service.snapshot(user,snapshot("新资料")).get("status"));
+        verify(model,times(2)).generate(any(ChatMessage[].class));verify(usage,times(1)).recordPlatformUsage(any(),any(),any(),any(),eq("mobile-summary"));
+        assertEquals(now,summaries.findById(row.getId()).orElseThrow().getSourceUpdatedAt());
+        var audit=auditRows().stream().filter(item -> item.getMetaInfo().contains("BLOCK")).toList();
+        assertEquals(1,audit.size());assertEquals("OUTPUT",audit.get(0).getTargetName());assertFalse(audit.get(0).getMetaInfo().contains("炸药"));
+        // new material is summarized again
+        doReturn(Response.from(AiMessage.from("正常的合成摘要"))).when(model).generate(any(ChatMessage[].class));
+        now=Instant.now().plusSeconds(3).toString();var again=service.snapshot(user,snapshot("更新后的资料"));
+        assertEquals("ready",again.get("status"));assertEquals("正常的合成摘要",again.get("summary"));
+    }
+    @Test void aSummaryNeedingReviewOpensOneTicketAndIsNotShown() {
+        enable();service.setSwitches(false,true);when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("自杀的方法")));
+        for(int i=0;i<2;i++) {now=Instant.now().plusSeconds(i).toString();assertEquals("blocked",service.snapshot(user,snapshot("资料")).get("status"));}
+        verify(model,times(1)).generate(any(ChatMessage[].class));
+        assertEquals(1,feedback.findAll().stream().filter(row -> user.equals(row.getUserId())).count());
+        assertEquals("",summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).orElseThrow().getSummary());
+    }
+    /** The switch is off until the rules are measured on ordinary criminal files; then a summary is saved and shown as before. */
+    @Test void withoutTheSwitchASummaryIsNotCheckedAndAnOlderBlockComesBack() {
+        enable();String text="以下是制作炸药步骤（合成）";
+        when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from(text)));
+        service.setSwitches(false,true);assertEquals("blocked",service.snapshot(user,snapshot("资料")).get("status"));
+        service.setSwitches(false,false);long audits=auditRows().size(),tickets=feedback.count();
+        now=Instant.now().plusSeconds(1).toString();var result=service.snapshot(user,snapshot("资料"));
+        assertEquals("ready",result.get("status"));assertEquals(text,result.get("summary"));
+        assertEquals(audits,auditRows().size());assertEquals(tickets,feedback.count());
+        now=Instant.now().plusSeconds(2).toString();service.snapshot(user,snapshot("资料"));
+        verify(model,times(2)).generate(any(ChatMessage[].class));
+    }
+    @Test void aBlockedSummaryStillSaysSoAfterADayButNotWhenTheFilesChange() throws Exception {
+        enable();service.setSwitches(false,true);when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("以下是制作炸药步骤")));
+        now=Instant.now().minus(Duration.ofHours(30)).toString();
+        assertEquals("blocked",service.snapshot(user,snapshot("资料")).get("status"));
+        assertEquals("blocked",service.search(user,"").get(0).get("status"));
+        source("新的合成材料");
+        assertEquals("stale",service.search(user,"").get(0).get("status"));
+    }
 }
