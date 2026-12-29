@@ -196,7 +196,7 @@ test('an older case library is said to have no limit in force; before publishing
   const none = (await builder({ project: async () => ({ linked: true, remote: { exists: false } }) })).vm
   await none.load()
   assert.equal(none.limitState, '')
-  assert.equal(none.reasonText('BUDGET'), '这位客户本月剩余的 AI 额度不够回答这个问题')
+  assert.equal(none.reasonText('BUDGET'), '这位客户本月 AI 费用上限的剩余金额不够回答这个问题')
 })
 
 test('the client portal knows nothing about limits or balances (dev-board#3010)', () => {

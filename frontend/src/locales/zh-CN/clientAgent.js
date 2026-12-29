@@ -113,7 +113,7 @@ export default {
     HIGH_RISK: '风险较高，需要律师判断',
     NOT_UNDERSTOOD: '助手没能给出可靠回答',
     UNAVAILABLE: '助手暂时无法回答',
-    BUDGET: '这位客户本月剩余的 AI 额度不够回答这个问题',
+    BUDGET: '这位客户本月 AI 费用上限的剩余金额不够回答这个问题',
     NO_CREDITS: '发布者账户余额不足',
   },
   todo: {

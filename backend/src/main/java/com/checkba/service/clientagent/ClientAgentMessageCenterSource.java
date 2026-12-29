@@ -118,7 +118,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
             }
             case "LIMIT_SHORT" -> {
                 String question = money(n.get("questionCents"), n.get("currency"));
-                title = LangText.of(client + " 本月剩余的 AI 额度不够回答刚才的问题", "Too little of " + client + "'s AI limit is left for their last question");
+                title = LangText.of(client + " 本月 AI 费用上限的剩余金额不够回答刚才的问题", "Too little of " + client + "'s AI limit is left for their last question");
                 body = LangText.of("那个问题预计最多约 " + question + "；本月已用约 " + used + "，上限约 " + limit + "。问题已直接转给你；费用较低的问题仍可能由 AI 回答。" + where,
                         "That question could cost up to about " + question + "; about " + used + " used this month, limit about " + limit + ". It went straight to you; cheaper questions may still be answered by AI." + where);
             }

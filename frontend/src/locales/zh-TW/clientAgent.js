@@ -113,7 +113,7 @@ export default {
     HIGH_RISK: "風險較高，需要律師判斷",
     NOT_UNDERSTOOD: "助理無法給出可靠的回答",
     UNAVAILABLE: "助理暫時無法回答",
-    BUDGET: '這位客戶本月剩餘的 AI 額度不夠回答這個問題',
+    BUDGET: '這位客戶本月 AI 費用上限的剩餘金額不夠回答這個問題',
     NO_CREDITS: '發布者帳戶餘額不足',
   },
   todo: {
