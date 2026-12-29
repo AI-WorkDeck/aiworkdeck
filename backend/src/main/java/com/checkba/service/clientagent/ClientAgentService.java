@@ -303,6 +303,8 @@ public class ClientAgentService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("exists", true);
         out.put("status", a.getStatus());
+        // With the version, how a computer recognises what it published: another number once deleted and published anew (dev-board#3010).
+        out.put("agentId", a.getId());
         out.put("version", a.getVersion());
         out.put("publishedAt", a.getPublishedAt().toString());
         out.put("docCount", a.getDocCount());

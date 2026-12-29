@@ -36,6 +36,14 @@ export default {
   noBalanceOther: 'Het tegoed van {name}, die de assistent publiceerde, is te laag, dus vragen van cliënten gaan nu naar de advocaat. Na het opwaarderen antwoordt de assistent weer vanaf de volgende vraag.',
   noBalanceNoTopUp: "Het tegoed van de publicerende partij is te laag, dus vragen van cliënten komen nu bij jou. Neem contact op met de beheerder van deze dienst.",
   noBalanceOtherNoTopUp: "Het tegoed van {name}, die de assistent publiceerde, is te laag, dus vragen van cliënten gaan nu naar de advocaat. Neem contact op met de beheerder van deze dienst.",
+  updates: {
+    count: 'Notities gewijzigd sinds publicatie: {count}. Cliënten zien nog steeds de versie van {time}.',
+    blocked: 'Gepubliceerde notities die nu niet voor de AI zijn: {count}. Cliënten kunnen die oudere inhoud mogelijk nog zien. Na het bijwerken gebruikt de assistent deze notities niet meer; u kunt hem ook eerst pauzeren.',
+    unknown: "Niet vast te stellen of de notities zijn gewijzigd. Werk één keer bij vanaf deze computer met de huidige kennisbank; daarna worden wijzigingen vergeleken.",
+    unreadable: "Notities die nu niet kunnen worden gelezen: {count}. Of ze zijn gewijzigd, is onbekend; zodra ze leesbaar zijn, worden ze automatisch opnieuw vergeleken.",
+    failed: "Deze keer kon niet worden nagegaan of de notities zijn gewijzigd. Er wordt binnenkort automatisch opnieuw geprobeerd.",
+    failedKept: "Deze keer kon niet worden nagegaan of de notities zijn gewijzigd. Hierboven staat het eerdere resultaat. Er wordt binnenkort automatisch opnieuw geprobeerd.",
+  },
   limit: {
     title: 'Maandelijkse AI-limiet per cliënt',
     label: 'Per cliënt hoogstens ongeveer',
