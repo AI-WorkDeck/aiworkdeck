@@ -407,12 +407,9 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   `NO_CLOUD_SPACE` / `QUOTA_FULL` 先撤回自己的事务，再把这一笔提交成 FAILED、删中转原件、立即退款；退款没成功的
   留 `refundedAt` 空，由每两分钟一次的 `retryRecentRefunds` 按同一个 `xferrf-requestId` 再退（一天以内的；更早的归每小时清扫；官网按流水号认，不会退两次）。顺序不能反：
   先退后提交，中间停机就会白拿文件。存、ack、fail、过期都先锁账户那一行再读状态，所以不会一边存成功一边退款。
-- **同一份文件没办完之前只扣一笔**：同一账户、同一台电脑、同一项目、同一 `remoteFileId`，还在 PENDING、中转好不到
-  2 分钟、或等账户锁时刚存好的，`pull` 返回原来那笔的 id，不看 requestId 是不是新的（旧窗格每点一次都换新的）。
-  中转好超过 2 分钟没人存的可能已经是旧内容：结束它、退款，再重新扣一笔。同一笔交给第二个请求时在 PULL 行本来
-  不用的 `payloadJson` 记 `SHARED_PULL`，之后 `get` 对它把 DELIVERED 报成 STAGED——旧窗格只认 STAGED，再存一次会
-  幂等拿到同一份；**没记号的照实报 DELIVERED**，桌面端目录靠它判断取完了。预览（`previewOnly`）不走这条。
-  扣了费而行没能提交的当场退。
+- **每个 requestId 各是一笔**，各自要么存成、要么退掉；不按文件合并，同一份文件换了编号再拉就是新的一笔。窗格没拿到答复时用
+  同一个 requestId 重发，PULL 先锁账户再查重，存完以后再重发、两次同时到都返回原来那笔，不再扣。
+- **同一笔同时存两次、都存不进**：后到的在账户锁外最多等 10 秒，等先到的退完再答复；等不到就答「还在处理」，余额没还原时不说已经结束。
 - 桌面端 B 侧：`pollInbox()` 末尾 **finally** 里挂 `pollTransferCommands()`（该方法有多个
   early return，直接追加会漏跑）；GET /commands 404=旧服务器进程内静默钉死；hot=true 或
   处理过命令→独立 daemon 线程 5 秒短轮询 120 秒热窗口（常量包可见供测试缩短）。PUSH 落盘

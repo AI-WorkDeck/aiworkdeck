@@ -19,6 +19,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -105,7 +107,6 @@ class MobilePullIntoProjectIntegrationTest {
     @Autowired MobileTransferService transferService;
     @Autowired MobileBillingService mobileBillingService;
     @SpyBean MobileRelayBlobStore relayed;
-    @SpyBean DesktopStreamService doorbell;
     @MockBean TransferBillingClient billing;
     @MockBean MobileBillingClient mobileBilling;
     @MockBean WebTools webTools;
@@ -354,83 +355,146 @@ class MobilePullIntoProjectIntegrationTest {
         assertOldPaneRefusedAtNoCost(account(pro("2099-01-01T00:00:00Z", 10)), "QUOTA_FULL");
     }
 
+    /** Every request id is its own pull with its own charge; it is saved or, if left unsaved, refunded by the clean-up. */
     @Test
-    void oldPaneConfirmingTwiceAtOncePaysOnceAndBothRunsFinish() throws Exception {
+    void anOldPaneConfirmingTwiceGetsTwoPullsAndTheUnsavedOneIsRefunded() throws Exception {
         Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
-        CompletableFuture<Long> one = CompletableFuture.supplyAsync(() -> unchecked(() -> oldPaneConfirms(pro)));
-        CompletableFuture<Long> two = CompletableFuture.supplyAsync(() -> unchecked(() -> oldPaneConfirms(pro)));
-        long id = one.get(15, TimeUnit.SECONDS);
-        assertEquals(id, two.get(15, TimeUnit.SECONDS));
-        upload(pro, id);
-        assertEquals(id, oldPaneConfirms(pro), "the file has arrived and is about to be saved: still the same pull");
-        JsonNode first = oldPaneFinishes(pro, id);
-        assertEquals(0, first.path("code").asInt(), first.toString());
-        // the other run still polls; the old pane knows STAGED only, DELIVERED would leave it waiting for half an hour
-        JsonNode second = oldPaneFinishes(pro, id);
-        assertEquals(first.path("fileId"), second.path("fileId"), second.toString());
-        assertDeliveredOnceUnrefunded(pro, id);
+        long saved = oldPaneConfirms(pro);
+        long left = oldPaneConfirms(pro);
+        assertNotEquals(saved, left);
+        upload(pro, saved);
+        upload(pro, left);
+        assertEquals(0, oldPaneFinishes(pro, saved).path("code").asInt());
+        assertEquals("DELIVERED", json("GET", "/api/mobile/transfer/" + saved, pro, null).path("transfer").path("status").asText());
+        assertEquals("STAGED", json("GET", "/api/mobile/transfer/" + left, pro, null).path("transfer").path("status").asText());
+        assertEquals(496, website.balance);
+        for (long id : new long[] {saved, left}) {
+            MobileTransferRequest row = transfers.findById(id).orElseThrow();
+            row.setCreatedAt(LocalDateTime.now().minusDays(8)); // the clean-up goes by the day of the pull
+            transfers.save(row);
+        }
+        transferService.cleanupExpired();
+        transferService.cleanupExpired();
+        assertEquals("EXPIRED", transfers.findById(left).orElseThrow().getStatus());
         assertEquals(498, website.balance);
-        assertEquals(java.util.List.of("charge"), website.entries);
+        assertEquals(java.util.List.of("charge", "charge", "refund"), website.entries);
     }
 
+    /** The phone and the desktop: each of two downloads of one file has its own copy, whatever the other does. */
     @Test
-    void oldPaneConfirmingAgainWhileTheFileIsBeingSavedPaysOnce() throws Exception {
-        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
-        long id = stagedByOldPane(pro);
-        Map<String, Object> again = pullBody(pro, UUID.randomUUID().toString());
-        again.remove("saveProjectId");
-        JsonNode[] both = whileTheFirstWindowIsSaving(pro, id, () -> json("POST", "/api/mobile/transfer/pull", pro, again));
-        assertEquals(id, both[1].path("id").asLong(), both[1].toString());
-        assertEquals(both[0].path("fileId"), oldPaneFinishes(pro, id).path("fileId"));
-        assertEquals(java.util.List.of("charge"), website.entries);
+    void twoDirectDownloadsOfOneFileDoNotAffectEachOther() throws Exception {
+        Account free = account(null);
+        long one = stagedByOldPane(free);
+        long two = stagedByOldPane(free);
+        assertNotEquals(one, two);
+        for (long id : new long[] {one, two}) {
+            assertArrayEquals(CONTENT, send("GET", "/api/mobile/transfer/" + id + "/content", free, null, null).body());
+            assertEquals(0, json("POST", "/api/mobile/transfer/" + id + "/ack", free, Map.of()).path("code").asInt());
+            assertEquals("DELIVERED", json("GET", "/api/mobile/transfer/" + id, free, null).path("transfer").path("status").asText());
+        }
     }
 
+    // ---- the same request id again: a pane that got no answer sends the request once more
+
     @Test
-    void oldPaneRetryingAfterALostAnswerPaysOnce() throws Exception {
+    void theSameRequestIdIsOnePullEvenAfterTheFileWasSaved() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 2 * CONTENT.length + 5));
+        String[] requestIds = {UUID.randomUUID().toString(), UUID.randomUUID().toString()};
+        long[] ids = new long[2];
+        for (int i = 0; i < 2; i++) ids[i] = json("POST", "/api/mobile/transfer/pull", pro, pullBody(pro, requestIds[i])).path("id").asLong();
+        assertNotEquals(ids[0], ids[1]);
+        for (int i = 0; i < 2; i++) {
+            upload(pro, ids[i]);
+            JsonNode saved = save(pro, ids[i]);
+            assertEquals(0, saved.path("code").asInt(), saved.toString());
+            // the space is used up by now: a pull already paid for is still recognised, not refused
+            JsonNode again = json("POST", "/api/mobile/transfer/pull", pro, pullBody(pro, requestIds[i]));
+            assertEquals(ids[i], again.path("id").asLong(), again.toString());
+            assertEquals(saved.path("fileId"), save(pro, ids[i]).path("fileId"));
+        }
+        assertEquals(496, website.balance);
+        assertEquals(java.util.List.of("charge", "charge"), website.entries);
+    }
+
+    /** The new pane says where it saves to; the old pane, the phone and the desktop do not. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void theSameRequestIdArrivingTwiceAtOnceIsOnePullAndOneCharge(boolean saysWhere) throws Exception {
         Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
-        oldPaneConfirms(pro); // the answer never reaches the pane; the user confirms again, under a new request id
-        long id = oldPaneConfirms(pro);
+        CountDownLatch charging = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        doAnswer(call -> {
+            charging.countDown();
+            proceed.await(10, TimeUnit.SECONDS);
+            return website.charge(call.getArgument(2));
+        }).when(billing).charge(anyString(), anyLong(), anyString(), anyString());
+        Map<String, Object> body = pullBody(pro, UUID.randomUUID().toString());
+        if (!saysWhere) body.remove("saveProjectId");
+        CompletableFuture<JsonNode> one = CompletableFuture.supplyAsync(() -> unchecked(() -> json("POST", "/api/mobile/transfer/pull", pro, body)));
+        assertTrue(charging.await(10, TimeUnit.SECONDS));
+        CompletableFuture<JsonNode> two = CompletableFuture.supplyAsync(() -> unchecked(() -> json("POST", "/api/mobile/transfer/pull", pro, body)));
+        Thread.sleep(400);
+        proceed.countDown();
+        JsonNode first = one.get(15, TimeUnit.SECONDS);
+        JsonNode second = two.get(15, TimeUnit.SECONDS);
+        assertEquals(0, first.path("code").asInt(), first.toString());
+        assertEquals(0, second.path("code").asInt(), second.toString());
+        long id = first.path("id").asLong();
+        assertEquals(id, second.path("id").asLong());
         assertEquals(1, transfers.findByUserId(pro.id()).size());
         upload(pro, id);
-        doThrow(new IOException("synthetic")).doCallRealMethod().when(relayed).open(anyString());
-        send("POST", "/api/mobile/transfer/" + id + "/save-to-project", pro, "application/json",
-                mapper.writeValueAsBytes(Map.of("projectId", pro.project().getId())));
-        assertEquals("STAGED", transfers.findById(id).orElseThrow().getStatus());
-        assertEquals(id, oldPaneConfirms(pro), "the save broke off; the paid file is still there");
-        assertEquals(0, oldPaneFinishes(pro, id).path("code").asInt());
+        assertEquals(0, save(pro, id).path("code").asInt());
         assertEquals(498, website.balance);
         assertEquals(java.util.List.of("charge"), website.entries);
+        verify(billing, never()).refund(anyString(), anyString(), anyString());
     }
 
-    /** The relayed copy may be older than the file on the desktop by now: relay it again, but the user pays once. */
+    // ---- one pull saved twice at once, refused both times
+
     @Test
-    void aPullLeftUnsavedIsReplacedAndRefundedWhenTheFileIsPulledAgain() throws Exception {
-        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
-        long left = stagedByOldPane(pro);
-        String original = transfers.findById(left).orElseThrow().getStoragePath();
-        lastTouched(left, LocalDateTime.now().minusMinutes(10));
-        long fresh = oldPaneConfirms(pro);
-        assertNotEquals(left, fresh);
-        MobileTransferRequest closed = transfers.findById(left).orElseThrow();
-        assertEquals("FAILED", closed.getStatus());
-        assertNotNull(closed.getRefundedAt());
-        assertFalse(relayed.exists(original));
-        upload(pro, fresh);
-        assertEquals(0, oldPaneFinishes(pro, fresh).path("code").asInt());
+    void theSecondRefusalWaitsForTheRefund() throws Exception {
+        Account free = account(null);
+        long id = stagedByOldPane(free);
+        CountDownLatch refunding = new CountDownLatch(1);
+        CountDownLatch proceed = new CountDownLatch(1);
+        doAnswer(call -> {
+            refunding.countDown();
+            proceed.await(10, TimeUnit.SECONDS);
+            website.refund(call.getArgument(1));
+            return null;
+        }).when(billing).refund(anyString(), anyString(), anyString());
+        CompletableFuture<JsonNode> first = CompletableFuture.supplyAsync(() -> unchecked(() -> save(free, id)));
+        assertTrue(refunding.await(10, TimeUnit.SECONDS));
+        CompletableFuture<Long> balanceAtSecondRefusal = CompletableFuture.supplyAsync(() -> unchecked(() -> {
+            assertEquals(1, save(free, id).path("code").asInt());
+            return website.balance;
+        }));
+        Thread.sleep(1000);
+        assertFalse(balanceAtSecondRefusal.isDone(), "answered while the refund was still under way");
+        // the wait holds no account lock: another request of this account goes through meanwhile
+        assertEquals(1, json("POST", "/api/mobile/transfer/" + id + "/ack", free, Map.of()).path("code").asInt());
+        assertFalse(balanceAtSecondRefusal.isDone());
+        proceed.countDown();
+        assertEquals(500, balanceAtSecondRefusal.get(15, TimeUnit.SECONDS));
+        assertEquals("NO_CLOUD_SPACE", first.get(15, TimeUnit.SECONDS).path("reason").asText());
+        assertEquals(java.util.List.of("charge", "refund"), website.entries);
+    }
+
+    @Test
+    void whileTheRefundIsMissingASecondSaveSaysItIsBeingProcessed() throws Exception {
+        Account free = account(null);
+        long id = stagedByOldPane(free);
+        doThrow(new TransferBillingClient.TransferBillingException(
+                TransferBillingClient.TransferBillingException.Kind.UNAVAILABLE, "synthetic timeout"))
+                .doAnswer(call -> { website.refund(call.getArgument(1)); return null; })
+                .when(billing).refund(anyString(), anyString(), anyString());
+        save(free, id);
+        JsonNode second = save(free, id); // gives up waiting before this client's 15 seconds are over
+        assertEquals(1, second.path("code").asInt());
+        assertTrue(second.path("message").asText().contains("still being processed"), second.toString());
         assertEquals(498, website.balance);
-        assertEquals(java.util.List.of("charge", "refund", "charge"), website.entries);
-    }
-
-    @Test
-    void anotherFileOrAFinishedPullIsANewCharge() throws Exception {
-        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
-        long id = stagedByOldPane(pro);
-        Map<String, Object> other = pullBody(pro, UUID.randomUUID().toString());
-        other.put("remoteFileId", "43");
-        assertNotEquals(id, json("POST", "/api/mobile/transfer/pull", pro, other).path("id").asLong());
-        assertEquals(0, save(pro, id).path("code").asInt());
-        assertNotEquals(id, oldPaneConfirms(pro), "pulled again after it was saved: the file may have changed");
-        assertEquals(494, website.balance);
+        assertQuickRetryRefundsOnce(id);
+        assertTrue(save(free, id).path("message").asText().contains("has ended"));
     }
 
     // ---- the refund does not go through at once
@@ -461,17 +525,6 @@ class MobilePullIntoProjectIntegrationTest {
         assertEquals("NO_CLOUD_SPACE", save(free, id).path("reason").asText());
         assertEquals(498, website.balance);
         assertQuickRetryRefundsOnce(id);
-    }
-
-    @Test
-    void aChargeWhosePullCouldNotBeRecordedIsRefundedAtOnce() throws Exception {
-        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
-        doThrow(new StackOverflowError("synthetic")).when(doorbell).nudge(anyLong(), anyString(), anyString());
-        send("POST", "/api/mobile/transfer/pull", pro, "application/json",
-                mapper.writeValueAsBytes(pullBody(pro, UUID.randomUUID().toString())));
-        assertTrue(transfers.findByUserId(pro.id()).isEmpty());
-        assertEquals(500, website.balance);
-        assertEquals(java.util.List.of("charge", "refund"), website.entries);
     }
 
     private void assertQuickRetryRefundsOnce(long id) {

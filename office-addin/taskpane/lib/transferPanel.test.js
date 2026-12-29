@@ -73,15 +73,6 @@ test('锁住的是整组控件：电脑、项目、刷新清单、文件列表',
   assert.match(pullTab, /:disabled="f\.size > MAX_TRANSFER_BYTES \|\| pullBusy"\s+@click="selectPullFile\(f\)"/)
 })
 
-test('同一份文件别处已经存好（DELIVERED）：照样去存，拿到同一份，不再干等', async () => {
-  const p = panel({ fetchTransfer: async () => ({ status: 'DELIVERED' }) })
-  p.selectPullFile(FILE)
-  await flush()
-  await p.confirmPull()
-  assert.deepEqual(p.saves, [1])
-  assert.equal(p.pullStage.value, 'done')
-})
-
 test('取消以后改拉别的文件：被取消的那一次查询回来，不改动正在进行的这一次', async () => {
   const first = deferred()
   const second = deferred()

@@ -3225,8 +3225,6 @@ paths:
       summary: 用户确认报价后请求从在线桌面拉取单个文件（创建即扣费）
       description: |
         requestId 必须预先生成并持久化；网络重试沿用同一 UUID，不能复用于另一个操作。
-        同一用户、设备、项目、remoteFileId 的上一笔还没办完（PENDING，或 STAGED 不满 2 分钟）时，换了新的
-        requestId 也返回原来那笔的 id，不再扣费；该笔此后送达仍报 STAGED，可再次 save-to-project 取得同一份。
         单文件最大 200 MiB。等到 STAGED 后才下载；下载成功并本地可靠保存后 ACK。
         实际上传大小会更新 fileSize，因此 STAGED 的 fileSize 为下载长度校验依据。
       parameters: [{ $ref: '#/components/parameters/SessionId' }]

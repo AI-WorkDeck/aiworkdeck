@@ -327,12 +327,11 @@ async function confirmPull() {
     pullTransferId.value = id
     const tr = await pollUntil(async () => {
       const cur = await fetchTransfer(props.settings, id)
-      // DELIVERED：同一份文件在别的窗口已经存好了，再存一次会拿到同一份
-      const done = cur.status === 'STAGED' || cur.status === 'DELIVERED' || cur.status === 'FAILED' || cur.status === 'EXPIRED'
+      const done = cur.status === 'STAGED' || cur.status === 'FAILED' || cur.status === 'EXPIRED'
       return done ? cur : null
     }, { intervalMs: 3000, timeoutMs: 30 * 60 * 1000 })
     if (pullTransferId.value !== id) return // 已取消，面板可能在拉别的文件了
-    if (tr.status !== 'STAGED' && tr.status !== 'DELIVERED') {
+    if (tr.status !== 'STAGED') {
       pullError.value = tr.error || t('transferBadResponse')
       pullStage.value = 'error'
       return
