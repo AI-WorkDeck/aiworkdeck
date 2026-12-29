@@ -25,7 +25,7 @@ public class TencentMeetingDeletion {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    @Column(name = "record_file_id", nullable = false, length = 128)
+    @Column(name = "record_file_id", nullable = false, length = 64)
     private String recordFileId;
 
     @Column(name = "deleted_at", nullable = false)

@@ -49,6 +49,8 @@ public class ImAgentService {
     private com.checkba.repository.ProjectFileRepository projectFiles;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.RememberedAiMarkRepository purgedMarks;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.ProjectRepository projects;
 
     @org.springframework.beans.factory.annotation.Autowired
     public ImAgentService(ImConversationRepository conversations, ImMemberRepository members,

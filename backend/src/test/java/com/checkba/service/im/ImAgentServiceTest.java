@@ -83,6 +83,7 @@ class ImAgentServiceTest {
         when(projectPermissions.hasReadPermission(anyLong(),anyLong())).thenAnswer(call -> projectAccess.contains(call.getArgument(0)+":"+call.getArgument(1)));
         ReflectionTestUtils.setField(im,"projectPermissions",projectPermissions);
         ReflectionTestUtils.setField(agent,"projectPermissions",projectPermissions);
+        ReflectionTestUtils.setField(agent,"projects",projectRepository);
         projectFiles=mock(com.checkba.repository.ProjectFileRepository.class); purgedMarks=mock(com.checkba.repository.RememberedAiMarkRepository.class);
         ReflectionTestUtils.setField(agent,"projectFiles",projectFiles); ReflectionTestUtils.setField(agent,"purgedMarks",purgedMarks);
     }

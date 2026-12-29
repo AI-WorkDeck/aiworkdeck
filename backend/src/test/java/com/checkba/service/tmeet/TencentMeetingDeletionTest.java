@@ -190,6 +190,8 @@ class TencentMeetingDeletionTest {
         Project p = new Project();
         p.setName("Synthetic case");
         p.setProjectType("GENERAL");
+        p.setListedCompanyName("");
+        p.setTargetCompanyName("");
         p.setUserId(user);
         return projects.saveAndFlush(p).getId();
     }
