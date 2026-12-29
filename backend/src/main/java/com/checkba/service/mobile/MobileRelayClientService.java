@@ -2823,12 +2823,13 @@ public class MobileRelayClientService {
                 try {
                     handleAssignmentRelayRequest(request);
                 } catch (Exception e) {
-                    log.warn("手机同步：交办中转请求 {} 处理失败（不影响其余）",
-                            request.path("id").asText(""), e);
+                    log.warn("手机同步：交办中转请求 {} 处理失败（不影响其余）type={}",
+                            request.path("id").asText(""), e.getClass().getSimpleName());
                 }
             }
         } catch (Exception e) {
-            log.warn("手机同步：交办中转轮询异常（下轮重试）", e);
+            // 只记类型：解析出错时异常里带着请求正文的片段
+            log.warn("手机同步：交办中转轮询异常（下轮重试）type={}", e.getClass().getSimpleName());
         }
     }
 
@@ -2850,7 +2851,7 @@ public class MobileRelayClientService {
         try {
             result = desktopAssignmentRelayHandler.handle(payload);
         } catch (RuntimeException e) {
-            log.warn("手机同步：交办中转请求 {} 处理异常", id, e);
+            log.warn("手机同步：交办中转请求 {} 处理异常 type={}", id, e.getClass().getSimpleName());
             result = Map.of("ok", false, "error", "桌面端处理失败，可稍后重试。");
         }
         HttpResponse<String> resp = authed("POST", "/api/mobile/assignments/relay/" + id + "/result?deviceId=" + deviceId(),
