@@ -114,7 +114,7 @@
   （`hosts.fileDownloads`，默认品牌为空，不发任何新请求）。每块先落自己的临时文件，长度和 `sha256` 都对才接进总文件，否则走原来的下载口。
   404 按站点记住到重启；同一站点连续失败 3 次停 30 分钟。**新增直连入口一律复用 `DirectDownloader`，签发一律走 `signDownload`**；
   `/inbox/{id}/content` 不许 302 的红线不变。护栏 `DirectDownloaderTest`、`MobileRelayClientHttpTest.versionObjectDirect*`、`MobileRelayOssBlobStoreTest`、
-  `MobileVersionObjectServiceTest`、`MobileRelayStorageConfigTest`；没有在真实桶上验证过，打开前的步骤见 `deploy/cloud/README.md`。
+  `MobileVersionObjectServiceTest`、`MobileRelayStorageConfigTest`；OSS SDK 3.17.1 的预签名设了 V4 也照签 V1，所以 `MobileRelayDirectSigner` 自己算；没有在真实桶上验证过，打开前的步骤见 `deploy/cloud/README.md`。
 
 ### #1703 云按量能力与清理后的备份暂停
 
