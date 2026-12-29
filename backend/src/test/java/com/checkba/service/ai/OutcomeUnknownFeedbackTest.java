@@ -151,21 +151,91 @@ class OutcomeUnknownFeedbackTest {
                 "outcomeUnknown tool must suppress falseClaimNotice");
     }
 
+    /**
+     * dev-board#2279: read-only tools and NO_CHANGE_TOOLS timing out still wrote nothing, so if the AI
+     * falsely claims "已新增日程事项。", it MUST still receive the false-claim nudge on the native tool-call path (line 3340),
+     * while write-tool timeouts remain exempt.
+     */
+    @Test
+    void readOnlyAndNoChangeToolTimeoutStillTriggersFalseClaimNudgeOnNativePath() {
+        String userPrompt = "帮我加一个日程：明天下午三点开会";
+        String falseClaim = "已新增日程事项。";
+
+        var editorReadTimeout = runToolThenClaim("native-read-editor-timeout", "doc_get_document_text", true, false,
+                EditorBridgeService.TIMEOUT_RESULT_JSON, userPrompt, falseClaim);
+        assertTrue(editorReadTimeout.nudged, "read-only tool editor timeout must still trigger false-claim nudge");
+        assertEquals(3, editorReadTimeout.modelCalls);
+
+        var officeReadTimeout = runToolThenClaim("native-read-office-timeout", "doc_get_document_text", true, false,
+                OfficeBridgeService.timeoutResultJson(30), userPrompt, falseClaim);
+        assertTrue(officeReadTimeout.nudged, "read-only tool Office timeout must still trigger false-claim nudge");
+        assertEquals(3, officeReadTimeout.modelCalls);
+
+        var noChangeTimeout = runToolThenClaim("native-nochange-timeout", "doc_open_file", false, false,
+                EditorBridgeService.TIMEOUT_RESULT_JSON, userPrompt, falseClaim);
+        assertTrue(noChangeTimeout.nudged, "NO_CHANGE_TOOLS timeout must still trigger false-claim nudge");
+        assertEquals(3, noChangeTimeout.modelCalls);
+
+        var writeTimeout = runToolThenClaim("native-write-timeout", "office_replace_text", false, false,
+                OfficeBridgeService.timeoutResultJson(30), userPrompt, falseClaim);
+        assertFalse(writeTimeout.nudged, "write tool outcomeUnknown timeout must keep skipping false-claim nudge");
+        assertEquals(2, writeTimeout.modelCalls);
+    }
+
+    /**
+     * dev-board#2279: same boundary on the XML text-tool-call path (line 5977): read-only tools and
+     * NO_CHANGE_TOOLS timing out must still trigger the false-claim nudge, while write-tool timeouts skip it.
+     */
+    @Test
+    void readOnlyAndNoChangeToolTimeoutStillTriggersFalseClaimNudgeOnXmlTextPath() {
+        String userPrompt = "帮我加一个日程：明天下午三点开会";
+        String falseClaim = "已新增日程事项。";
+
+        var editorReadTimeout = runToolThenClaim("xml-read-editor-timeout", "doc_get_document_text", true, true,
+                EditorBridgeService.TIMEOUT_RESULT_JSON, userPrompt, falseClaim);
+        assertTrue(editorReadTimeout.nudged, "XML path read-only editor timeout must still trigger false-claim nudge");
+        assertEquals(3, editorReadTimeout.modelCalls);
+
+        var officeReadTimeout = runToolThenClaim("xml-read-office-timeout", "doc_get_document_text", true, true,
+                OfficeBridgeService.timeoutResultJson(30), userPrompt, falseClaim);
+        assertTrue(officeReadTimeout.nudged, "XML path read-only Office timeout must still trigger false-claim nudge");
+        assertEquals(3, officeReadTimeout.modelCalls);
+
+        var noChangeTimeout = runToolThenClaim("xml-nochange-timeout", "doc_open_file", false, true,
+                EditorBridgeService.TIMEOUT_RESULT_JSON, userPrompt, falseClaim);
+        assertTrue(noChangeTimeout.nudged, "XML path NO_CHANGE_TOOLS timeout must still trigger false-claim nudge");
+        assertEquals(3, noChangeTimeout.modelCalls);
+
+        var writeTimeout = runToolThenClaim("xml-write-timeout", "office_replace_text", false, true,
+                OfficeBridgeService.timeoutResultJson(30), userPrompt, falseClaim);
+        assertFalse(writeTimeout.nudged, "XML path write tool outcomeUnknown timeout must keep skipping false-claim nudge");
+        assertEquals(2, writeTimeout.modelCalls);
+    }
+
     private record ProbeRun(int modelCalls, boolean nudged, String nudgeText) {}
 
     private ProbeRun runToolThenClaim(String label, String tool, String toolOutput, String userMsg, String claim) {
+        return runToolThenClaim(label, tool, false, false, toolOutput, userMsg, claim);
+    }
+
+    private ProbeRun runToolThenClaim(String label, String tool, boolean readOnly, boolean xmlPath,
+                                      String toolOutput, String userMsg, String claim) {
         ChatModelFactory chatModelFactory = mock(ChatModelFactory.class);
         ToolRegistry toolRegistry = mock(ToolRegistry.class);
         when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(List.of(
-                ToolSpecification.builder().name(tool).description("write").build()));
+                ToolSpecification.builder().name(tool).description(readOnly ? "read" : "write").build()));
         when(toolRegistry.resolve(anyString())).thenReturn(Optional.empty());
         when(toolRegistry.hasTool(anyString())).thenReturn(true);
+        when(toolRegistry.isReadOnlyTool(tool)).thenReturn(readOnly);
         when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(toolOutput, null, true));
 
         AtomicInteger calls = new AtomicInteger();
         List<ChatMessage> lastMessages = new ArrayList<>();
+        AiMessage firstTurn = xmlPath
+                ? AiMessage.from("<process name=\"call\"><tool_code>" + tool + "(x=1)</tool_code></process>")
+                : AiMessage.from(List.of(ToolExecutionRequest.builder().id("c-" + label).name(tool).arguments("{\"x\":1}").build()));
         List<AiMessage> script = List.of(
-                AiMessage.from(List.of(ToolExecutionRequest.builder().id("c-" + label).name(tool).arguments("{\"x\":1}").build())),
+                firstTurn,
                 AiMessage.from(claim),
                 AiMessage.from("<final>这一步没有做成。</final>"));
         StreamingChatLanguageModel fakeModel = new StreamingChatLanguageModel() {
@@ -184,7 +254,7 @@ class OutcomeUnknownFeedbackTest {
         };
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(fakeModel);
 
-        AgentOrchestrator orchestrator = newOrchestrator(chatModelFactory, toolRegistry);
+        AgentOrchestrator orchestrator = newOrchestrator(chatModelFactory, toolRegistry, xmlPath);
         AiAgentController.AgentChatRequest req = new AiAgentController.AgentChatRequest();
         req.setProjectId(1L);
         req.setConversationId("conv-outcome-" + label);
@@ -198,6 +268,10 @@ class OutcomeUnknownFeedbackTest {
     }
 
     private static AgentOrchestrator newOrchestrator(ChatModelFactory chatModelFactory, ToolRegistry toolRegistry) {
+        return newOrchestrator(chatModelFactory, toolRegistry, false);
+    }
+
+    private static AgentOrchestrator newOrchestrator(ChatModelFactory chatModelFactory, ToolRegistry toolRegistry, boolean realXmlParser) {
         ProjectAiMessageService messageService = mock(ProjectAiMessageService.class);
         when(messageService.listByConversationId(any()))
                 .thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
@@ -212,8 +286,13 @@ class OutcomeUnknownFeedbackTest {
         when(skillRouter.visibleTools(any(), any())).thenAnswer(inv -> inv.getArgument(1));
         when(skillRouter.activeSkill(any())).thenReturn(Optional.empty());
 
-        XmlToolCallParser parser = mock(XmlToolCallParser.class);
-        when(parser.containsToolCall(any())).thenReturn(false);
+        XmlToolCallParser parser;
+        if (realXmlParser) {
+            parser = new XmlToolCallParser(toolRegistry);
+        } else {
+            parser = mock(XmlToolCallParser.class);
+            when(parser.containsToolCall(any())).thenReturn(false);
+        }
 
         AiContextProperties contextProperties = new AiContextProperties();
         return new AgentOrchestrator(

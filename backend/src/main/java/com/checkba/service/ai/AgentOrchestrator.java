@@ -3337,7 +3337,8 @@ public class AgentOrchestrator {
             // 抛出来的也算「可能已经执行」（result 为 null）
             if (guard != null && !NO_CHANGE_TOOLS.contains(toolName) && !toolRegistry.isReadOnlyTool(toolName)
                     && (result == null || mayHaveChanged(result))) guard.toolChangedSomething = true;
-            if (guard != null && result != null && outcomeUnknown(result.output())) {
+            if (guard != null && !NO_CHANGE_TOOLS.contains(toolName) && !toolRegistry.isReadOnlyTool(toolName)
+                    && result != null && outcomeUnknown(result.output())) {
                 guard.toolOutcomeUnknown = true;
             }
         }
@@ -5974,7 +5975,10 @@ public class AgentOrchestrator {
                     // 模型原样重发、内容插两遍。结局未知单列第三态：不说成功也不说失败，不重发，如实告诉用户。
                     String modelStatus = statusPrefix;
                     if (!xmlToolSuccess && outcomeUnknown(result)) {
-                        if (guard != null) guard.toolOutcomeUnknown = true;
+                        if (guard != null && !NO_CHANGE_TOOLS.contains(call.toolName())
+                                && !toolRegistry.isReadOnlyTool(call.toolName())) {
+                            guard.toolOutcomeUnknown = true;
+                        }
                         modelStatus = "UNKNOWN";
                         instruction = OUTCOME_UNKNOWN_INSTRUCTION;
                     }
