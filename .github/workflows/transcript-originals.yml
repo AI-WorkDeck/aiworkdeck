@@ -33,6 +33,8 @@ jobs:
           java-version: '21'
       - name: Maven setup
         uses: ./.github/actions/maven-setup
+      - name: Install host SPI
+        run: mvn -B -q -f backend/plugin-api/pom.xml install
       - name: Old file H2 upgrade and real PostgreSQL 14
         working-directory: backend
         run: >-

@@ -105,6 +105,23 @@ class ProjectDeleteCascadeTest {
 
     @Autowired private com.checkba.repository.MeetingRecordingRepository meetings;
 
+    @Test void failedProjectDeleteRestoresOriginalAndRecording() throws IOException {
+        Long project = seedProject();
+        var m = new com.checkba.model.entity.MeetingRecording();
+        m.setProjectId(project); m.setTitle("Synthetic rollback"); m.setCreatedBy(9000L);
+        m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-rollback");
+        var saved = meetings.saveAndFlush(m);
+        meetings.publishTranscript(saved, "[]", null, true);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    projectService.deleteProject(project);
+                    throw new IllegalStateException("synthetic deletion failure");
+                }));
+        assertTrue(projectRepository.existsById(project));
+        assertTrue(meetings.existsById(saved.getId()));
+        org.junit.jupiter.api.Assertions.assertEquals(1, meetings.readOriginals(saved.getId()).size());
+    }
+
     @Test void projectDeleteRemovesOriginalsAndRejectsLateTranscription() throws IOException {
         Long project = seedProject();
         var m = new com.checkba.model.entity.MeetingRecording();

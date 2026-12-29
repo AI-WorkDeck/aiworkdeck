@@ -18,13 +18,13 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
 
     private MeetingRecording locked(Long id) {
         List<Long> projects = em.createQuery("select m.projectId from MeetingRecording m where m.id=:id", Long.class)
-                .setParameter("id", id).getResultList();
+                .setParameter("id", id).setFlushMode(FlushModeType.COMMIT).getResultList();
         if (projects.isEmpty()) return null;
         var owners = em.createQuery("select p from Project p where p.id=:id", Project.class)
-                .setParameter("id", projects.get(0)).setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
+                .setParameter("id", projects.get(0)).setLockMode(LockModeType.PESSIMISTIC_WRITE).setFlushMode(FlushModeType.COMMIT).getResultList();
         if (owners.isEmpty()) return null;
         var rows = em.createQuery("select m from MeetingRecording m where m.id=:id", MeetingRecording.class)
-                .setParameter("id", id).setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
+                .setParameter("id", id).setLockMode(LockModeType.PESSIMISTIC_WRITE).setFlushMode(FlushModeType.COMMIT).getResultList();
         if (rows.isEmpty()) return null;
         em.refresh(rows.get(0)); // do not trust an OpenEntityManagerInView cached entity
         return rows.get(0);
