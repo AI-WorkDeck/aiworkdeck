@@ -82,11 +82,20 @@ class DeletionPolicyRegistryTest {
     /** 12-29 decision Q4: no billing or accounting record is deleted in this round, personal or shared. */
     @Test void accountingRecordsAreRestrictedOnBothSides() {
         for (String table : List.of("token_usage", "platform_turn_charge", "client_agent_hold", "client_agent_spend",
-                "extraction_run_usage", "lawfirm_bill", "lawfirm_invoice", "lawfirm_collection", "lawfirm_billing_terms")) {
+                "extraction_run_usage", "lawfirm_bill", "lawfirm_invoice", "lawfirm_collection", "lawfirm_billing_terms",
+                "cloud_egress_receipt", "cloud_storage_sample")) {
             assertEquals("RESTRICT_ACCOUNTING", row(table).personalAction(), table);
             assertEquals("RESTRICT_ACCOUNTING", row(table).sharedAction(), table);
             assertEquals("2027-06-30", row(table).reviewDate(), table);
         }
+    }
+
+    /** Covers every accounting row, so a newly added one cannot carry another date unnoticed. */
+    @Test void everyAccountingRowHasTheAgreedReviewDate() {
+        var accounting = DeletionPolicyRegistry.load().policies().stream()
+                .filter(p -> p.personalAction().endsWith("ACCOUNTING") || p.sharedAction().endsWith("ACCOUNTING")).toList();
+        assertTrue(accounting.size() >= 18);
+        accounting.forEach(p -> assertEquals("2027-06-30", p.reviewDate(), p.table()));
     }
 
     /** Content and money in one table: a plain delete would remove charge records or billed hours. */
@@ -107,10 +116,34 @@ class DeletionPolicyRegistryTest {
     }
 
     @Test void recordsWithoutSharedOrAccountingUseAreDeletedOnBothSides() {
-        for (String table : List.of("app_users", "trial_balance", "image_asset_generation", "dd_notification")) {
+        for (String table : List.of("app_users", "trial_balance", "image_asset_generation", "dd_notification", "user_memory",
+                "user_assistant", "user_assistant_matter", "user_assistant_memory", "assistant_assignment_seen_file",
+                "chat_suggestion", "cloud_connection", "project_remote")) {
             assertEquals("DELETE_PERSONAL", row(table).personalAction(), table);
             assertEquals("DELETE_PERSONAL", row(table).sharedAction(), table);
         }
+    }
+
+    /** Ending the closing person's own access must happen at closure; it is not shared content waiting for review. */
+    @Test void ownLinksInvitationsAndMembershipsAreRevokedNotReviewed() {
+        for (String table : List.of("tabular_table_share", "project_invitation", "im_invitation", "project_member", "im_member",
+                "lawfirm_committee_appointment")) {
+            assertEquals("DELETE_PERSONAL", row(table).personalAction(), table);
+            assertEquals("REVOKE_PERSONAL_ACCESS", row(table).sharedAction(), table);
+        }
+    }
+
+    /** Only the system review cases have retention code today; ordinary feedback still needs closure handling. */
+    @Test void ordinaryFeedbackIsNotReportedAsAlreadyHandled() {
+        for (String table : List.of("user_feedback", "feedback_attachment", "feedback_handling_event")) {
+            assertEquals("SPLIT_ORDINARY_AND_SAFETY", row(table).personalAction(), table);
+            assertEquals("SPLIT_ORDINARY_AND_SAFETY", row(table).sharedAction(), table);
+        }
+    }
+
+    @Test void noRowStillWaitsForADecisionAlreadyMade() {
+        DeletionPolicyRegistry.load().policies().forEach(p -> assertFalse(
+                (p.basis() + p.personalRule() + p.sharedRule()).contains("待确认") || p.sharedRule().contains("待法务"), p.table()));
     }
 
     @Test void personFieldsWithoutUserInTheirNameAreListed() {
@@ -121,12 +154,38 @@ class DeletionPolicyRegistryTest {
         assertTrue(row("lawfirm_invoice").identityFields().containsAll(List.of("buyerName", "recipientEmail", "applicantName", "leadLawyerName")));
         assertTrue(row("lawfirm_collection").identityFields().containsAll(List.of("recordedByName", "payerName")));
         assertTrue(row("project_variables").identityFields().containsAll(List.of("creatorId", "creatorName")));
+        assertTrue(row("feedback_handling_event").identityFields().contains("handlerId"));
+        assertTrue(row("lawfirm_workflow").identityFields().containsAll(List.of("leadId", "committeeId")));
+        assertTrue(row("lawfirm_workflow_clearance").identityFields().contains("targetId"));
+        assertTrue(row("mobile_calendar_push_device").identityFields().containsAll(List.of("installationId", "token")));
+        assertTrue(row("mobile_calendar_delivery").identityFields().contains("installationId"));
+        assertTrue(row("firm_audit_event").identityFields().contains("sourceIp"));
+        assertTrue(row("user_activity_log").identityFields().containsAll(List.of("sourceAddress", "deviceCharacteristics")));
+        assertTrue(row("addin_git_repo_link").identityFields().containsAll(List.of("tokenEnc", "tokenLast4")));
+        assertTrue(row("cloud_connection").identityFields().contains("deviceToken"));
+        assertTrue(row("memory_remote").identityFields().contains("secret"));
+        assertTrue(row("tabular_table_share").identityFields().containsAll(List.of("tokenHash", "passcodeHash")));
+        assertTrue(row("project_invitation").identityFields().contains("accessCode"));
+        assertTrue(row("conversation_summary").identityFields().contains("participants"));
+        assertTrue(row("message_center_notice").identityFields().contains("sourceName"));
+        assertTrue(row("app_users").identityFields().containsAll(List.of("password", "totpSecret")));
+        assertTrue(row("hand_deleted_file").parentFields().contains("fileUid"));
+        assertTrue(row("im_attachment").parentFields().containsAll(List.of("sourceProjectUid", "sourceFileUid")));
+        // Amounts are not credentials.
+        assertFalse(row("extraction_run").identityFields().contains("tokensIn"));
     }
 
     @Test void planNamesStoresThatNoEntityScanCanFind() {
         var stores = new AccountDeletionCountPlan(DeletionPolicyRegistry.load()).prepare().nonJpaStores();
         assertTrue(stores.containsAll(List.of("system_setting:plugin.credentials.*", "system_setting:mcp.user.*", "retained-originals",
                 "mirror-previous", ".ocr-cache", "orphaned", "in_process_caches", "meeting_transcription_oss")));
+        assertTrue(stores.containsAll(List.of("system_setting:connector.courtlistener.*", "system_setting:user.*.ocr.fallback*",
+                "system_setting:price.agreed.*", "system_setting:ai.cloudConsent.pendingNo.*", "system_setting:account.lastAccountId",
+                "system_setting:remote_access.enabled_for", "system_setting:ai.crossBorder.*",
+                "system_setting:plugin-background.registrations", "system_setting:clientAgent.*",
+                "system_setting:meeting.auto-interview.project.*")));
+        assertTrue(stores.containsAll(List.of("mobile_relay_objects", "mobile_backup_objects", "mobile_version_objects",
+                "multipart_uploads")));
     }
 
     private static DeletionPolicyRegistry.Policy policy(List<String> parents, String action, String reviewDate) {
@@ -144,6 +203,32 @@ class DeletionPolicyRegistryTest {
                     List.of(policy(parents, "DELETE_PERSONAL", null))).validate(Set.of(ChangedParent.class)));
             assertTrue(failure.getMessage().startsWith("Parent fields changed"));
         }
+    }
+
+    @Table(name = "project")
+    static class PersonDetails { Long id; Long userId; String mobile; String realName; String sourceIp; String secret; }
+    @Table(name = "project")
+    static class UidLink { Long id; Long userId; Long folderId; String parentMatterUid; }
+
+    @Test void personDetailsWithoutAUserIdAndUidLinksAreNoticed() {
+        var details = new DeletionPolicyRegistry.Policy("project", PersonDetails.class.getName(), List.of("userId"), List.of(),
+                "DELETE_PERSONAL", "REVIEW_CONTENT", "personal", "shared", "C3", null);
+        var failure = assertThrows(IllegalStateException.class,
+                () -> new DeletionPolicyRegistry(List.of(details)).validate(Set.of(PersonDetails.class)));
+        assertEquals("Identity fields changed: project [mobile, realName, secret, sourceIp, userId]", failure.getMessage());
+        var link = new DeletionPolicyRegistry.Policy("project", UidLink.class.getName(), List.of("userId"), List.of("folderId"),
+                "DELETE_PERSONAL", "REVIEW_CONTENT", "personal", "shared", "C3", null);
+        failure = assertThrows(IllegalStateException.class,
+                () -> new DeletionPolicyRegistry(List.of(link)).validate(Set.of(UidLink.class)));
+        assertEquals("Parent fields changed: project [folderId, parentMatterUid]", failure.getMessage());
+    }
+
+    @Test void aReviewDateMustBeARealDate() {
+        for (String date : List.of("TBD", "2027-6-30", "2027-02-30"))
+            for (String action : List.of("RESTRICT_ACCOUNTING", "DELETE_PERSONAL"))
+                assertThrows(IllegalStateException.class,
+                        () -> new DeletionPolicyRegistry(List.of(policy(List.of(), action, date))), date + " " + action);
+        new DeletionPolicyRegistry(List.of(policy(List.of(), "RESTRICT_ACCOUNTING", "2027-06-30")));
     }
 
     @Test void unknownActionsAndUndatedAccountingRestrictionsAreRejected() {

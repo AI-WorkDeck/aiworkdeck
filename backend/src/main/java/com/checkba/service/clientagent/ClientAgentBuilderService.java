@@ -72,14 +72,16 @@ public class ClientAgentBuilderService {
             throw new ClientAgentService.Forbidden();
     }
 
-    /** Folders of the current vault, with how many notes each holds (subfolders included). */
+    /** Folders of the current vault, with how many notes each holds (subfolders included). Excludes AI Memory (dev-board#2000). */
     public Map<String, Object> folders() throws IOException {
         VaultService.Info info = vault.info(false);
         Map<String, Integer> notes = new TreeMap<>();
         List<VaultService.Entry> tree = vault.tree();
-        for (VaultService.Entry e : tree) if (e.dir()) notes.put(e.path(), 0);
         for (VaultService.Entry e : tree) {
-            if (e.dir() || !isNote(e.path())) continue;
+            if (e.dir() && !ClientAgentDefinition.isInternalMemoryPath(e.path())) notes.put(e.path(), 0);
+        }
+        for (VaultService.Entry e : tree) {
+            if (e.dir() || !isNote(e.path()) || ClientAgentDefinition.isInternalMemoryPath(e.path())) continue;
             for (String folder : notes.keySet()) if (e.path().startsWith(folder + "/")) notes.merge(folder, 1, Integer::sum);
         }
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -98,9 +100,9 @@ public class ClientAgentBuilderService {
      */
     public Snapshot snapshot(ClientAgentDefinition def) throws IOException { return collect(def); }
 
-    /** Markdown notes under the selected folders, in path order, within the publishing caps. Reads and filters, never refuses. */
+    /** Markdown notes under the selected folders, in path order, within the publishing caps. Never reads AI Memory (dev-board#2000). */
     private Snapshot collect(ClientAgentDefinition def) throws IOException {
-        List<String> folders = def.folders();
+        List<String> folders = def.folders().stream().filter(f -> !ClientAgentDefinition.isInternalMemoryPath(f)).toList();
         List<ClientAgentKnowledge.Doc> out = new ArrayList<>();
         int skipped = 0;
         long chars = 0;
@@ -121,7 +123,9 @@ public class ClientAgentBuilderService {
     }
 
     private List<VaultService.Entry> notesIn(List<String> folders) throws IOException {
-        return vault.tree().stream().filter(e -> !e.dir() && isNote(e.path()) && folders.stream().anyMatch(f -> e.path().startsWith(f + "/"))).toList();
+        return vault.tree().stream().filter(e -> !e.dir() && isNote(e.path())
+                && !ClientAgentDefinition.isInternalMemoryPath(e.path())
+                && folders.stream().anyMatch(f -> e.path().startsWith(f + "/"))).toList();
     }
 
     public Map<String, Object> draft(Long projectId) {
