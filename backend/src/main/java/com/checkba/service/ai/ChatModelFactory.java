@@ -117,6 +117,12 @@ public class ChatModelFactory {
         return resolveProvider() == AiModelProperties.Provider.AWD_CLOUD && !platformAiChannel.isBailian();
     }
 
+    /** The website's list of offered models. Field-injected; null = only {@code platform.intl.unserved-models} is left out. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformOfferedModels offeredModels;
+
+    void setOfferedModelsForTest(PlatformOfferedModels m) { this.offeredModels = m; }
+
     /** Standard prices for {@code provider.max_price} on the intl channel. Field-injected; null = no cap. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private OpenRouterStandardPrices standardPrices;
@@ -148,12 +154,42 @@ public class ChatModelFactory {
     }
 
     /**
-     * No host the international platform may use serves this model: it is left out of the model lists and never the default
-     * (dev-board#2835). Own key, China site and firm gateway are not affected; neither are internal calls that name a model.
+     * No host the international platform may use serves this model, by our settings or the website's list
+     * ({@link PlatformOfferedModels}, dev-board#2286): it is left out of the model lists and never the default
+     * (dev-board#2835). Own key, China site and firm gateway are not affected; neither are internal calls
+     * that name a model.
      * A stored choice of such a model falls back to the site default in chat; a standing assignment is paused instead ({@link #requireAssignmentModel}).
      */
     public boolean notOffered(String modelId) {
-        return intlProps().isUnserved(modelId) && intlPlatform() && !firmGateway();
+        if (intlProps().isUnserved(modelId)) return offersByList();
+        if (offeredModels == null || !offeredModels.lacks(modelId) || !offersByList()) return false;
+        try { return platformModelCatalog == null || platformModelCatalog.leavesOut(modelId); }
+        catch (RuntimeException unreadable) { return true; } // the list alone decides
+    }
+
+    /** Chat: this picked model runs as the default because we do not offer it. False where the region rule hides it: that stays silent. */
+    public boolean pickReplaced(String modelId) {
+        return modelId != null && !modelId.isBlank() && !"default".equals(modelId) && !SmartModelRouter.isAutoModel(modelId)
+                && !usesOwnAccount() && regionPolicy().allowsPlatform(modelId) && notOffered(modelId);
+    }
+
+    /** Vendors whose models the region rule hides here, as in the model ids ({@code anthropic}): the picker keeps quiet about these only. */
+    public java.util.List<String> regionHiddenVendors() {
+        return java.util.stream.Stream.of(AiRegionPolicy.Family.values()).map(f -> f.name().toLowerCase(java.util.Locale.ROOT))
+                .filter(v -> regionPolicy().platform(v + "/any") == AiRegionPolicy.Verdict.REGION).toList();
+    }
+
+    /** The international platform channel of a normal account: the only one whose models we pick from OpenRouter's full list. */
+    private boolean offersByList() { return intlPlatform() && !firmGateway(); }
+
+    /**
+     * For the model menu: what the website's list, read again when due, leaves of the catalogue; null without a list and on
+     * every other channel. Ask it before {@link #notOffered}, which looks up the channel for each model it leaves out.
+     */
+    public PlatformOfferedModels.Offer offeredForMenu() {
+        if (offeredModels == null || !offersByList()) return null;
+        offeredModels.refreshForMenu();
+        return platformModelCatalog.offered(platformModelCatalog.current());
     }
 
     /** A firm account goes through the website gateway on either site; {@link #intlPlatform()} only looks at the site. */
@@ -204,13 +240,15 @@ public class ChatModelFactory {
 
     /**
      * 交办存的模型确定不提供（dev-board#2817）。按账户实际走的网关判断，不看站点：百炼网关（国内站、任一站点的团队账户）
-     * 看它自己的目录，国际站平台通道看 {@link #notOffered}。升级时的一次性清空与运行前的暂停共用这一处。
+     * 看它自己的目录，国际站平台通道看配置和刚取到的官网清单（旧清单、与目录对不上的清单都不算数，不因此停交办）。升级时的一次性清空与运行前的暂停共用这一处。
      * 空与 auto 不算；用本地模型或自备 Key 时都不算。没登录、目录读不到或读不全时抛出，不猜。
      */
     public boolean assignmentModelNotOffered(String id) {
         if (id == null || id.isBlank() || SmartModelRouter.isAutoModel(id) || !usesProviderCatalog()) return false;
         return platformAiChannel.connection().bailian()
-                ? platformModelCatalog.gatewayLacks(AllowedModels.canonicalModelId(id)) : notOffered(id);
+                ? platformModelCatalog.gatewayLacks(AllowedModels.canonicalModelId(id))
+                : intlPlatform() && (intlProps().isUnserved(id) || offeredModels != null && offeredModels.certainlyLacks(id)
+                        && platformModelCatalog.offeredListFits());
     }
 
     /** 现在能确定 {@link #assignmentModelNotOffered} 的答案，否则抛出。国际站平台通道看配置，不需要目录；没登录时抛出。 */
@@ -268,6 +306,7 @@ public class ChatModelFactory {
     public SmartModelRouter.RouteDecision adaptPlatformRoute(SmartModelRouter.RouteDecision route, boolean vision,
                                                              boolean assignmentRun) {
         if (!usesProviderCatalog()) return route;
+        if (offeredModels != null && offersByList()) offeredModels.refreshSoon();
         if (route.routed()) {
             // 自动选择只用留在内地的模型；名单为空（阿里云还没确认）时照旧
             var chosen = platformModelCatalog.adapt(route, vision);
@@ -514,7 +553,7 @@ public class ChatModelFactory {
         String stored = getSetting("ai.defaultModel", null);
         if (stored != null && (localMode || stored.equals(getSetting(KEY_DEFAULT_MODEL_CHOSEN, null)))) {
             String id = AllowedModels.canonicalModelId(stored);
-            if (!intlProps().isUnserved(id) && regionPolicy().allowsPlatform(id)
+            if (!intlProps().isUnserved(id) && !notOffered(id) && regionPolicy().allowsPlatform(id)
                     && catalog.models().stream().anyMatch(m -> m.id().equals(id))) return id;
         }
         var main = platformModelCatalog.mainModel(catalog);
