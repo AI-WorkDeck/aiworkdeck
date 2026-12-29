@@ -5553,6 +5553,15 @@ export const getTurnCost = (conversationId, runId) => request({
   method: 'GET'
 })
 
+// ---- 远程访问（dev-board#1918，只有电脑本机有这组接口）：都返回最新的整份状态。回答里有核对码，不进控制台 ----
+function remoteAccessCall(url = '', method = 'GET', data) {
+  return request({ url: `/api/remote-access${url}`, method, data, accountPrompt: false, logBody: false }).then(unwrapEnvelope)
+}
+export const getRemoteAccess = () => remoteAccessCall()
+export const setRemoteAccessEnabled = (enabled) => remoteAccessCall('', 'PUT', { enabled })
+export const decideRemoteDevice = (id, allow) => remoteAccessCall(`/pending/${encodeURIComponent(id)}`, 'POST', { allow })
+export const revokeRemoteDevice = (id) => remoteAccessCall(`/devices/${encodeURIComponent(id)}`, 'DELETE')
+
 // ---- 团队 vault（本机 Markdown 文件夹，兼容 Obsidian；dev-board#1895） ----
 // 失败时 err.data.error 是机器码（conflict/exists/not_found/invalid_path/…），文案由调用方按码本地化。
 function vaultCall(url, method = 'GET', data, timeout) {

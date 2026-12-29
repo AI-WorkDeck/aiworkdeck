@@ -2687,11 +2687,14 @@ public class MobileRelayClientService {
         if (!assignmentRelayEnabled || desktopAssignmentRelayHandler == null || !active()) return;
         if (assignmentRelayUnsupported) return;
         try {
+            // 远程访问（dev-board#1918）：没打开时云端当场回绝，不把请求发过来
+            String workbench = desktopAssignmentRelayHandler.workbenchCapability();
             HttpResponse<String> resp = authed("GET",
                     "/api/mobile/assignments/relay/requests?deviceId=" + deviceId()
+                            + (workbench == null ? "" : "&workbench=" + workbench)
                             // 助理动作（dev-board#2588）：mobile.relay.assistants-enabled=false 时云端不会把它们发过来
                             + "&assistants=" + (desktopAssignmentRelayHandler.assistantsEnabled()
-                            ? MobileAssignmentRelayStore.ASSISTANTS_ON : MobileAssignmentRelayStore.ASSISTANTS_OFF), null);
+                            ? MobileAssignmentRelayStore.ON : MobileAssignmentRelayStore.OFF), null);
             if (resp == null) return;
             if (resp.statusCode() == 404) {
                 assignmentRelayUnsupported = true;
