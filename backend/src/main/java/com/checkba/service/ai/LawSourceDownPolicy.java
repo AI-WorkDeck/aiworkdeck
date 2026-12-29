@@ -4,27 +4,37 @@
 package com.checkba.service.ai;
 
 import com.checkba.service.LangText;
-import com.checkba.service.ai.tools.LegalTools;
-import com.checkba.service.legal.cn.LawCitation;
 import com.checkba.service.ai.context.ChatMessageText;
+import com.checkba.service.ai.tools.LegalTools;
+import com.checkba.service.legal.cn.ChineseNumerals;
+import com.checkba.service.legal.cn.LawAliases;
+import com.checkba.service.legal.cn.LawCitation;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 法源不可用时的收口策略（gap P8）。一轮运行里只要有法宝工具回了
- * {@link LegalTools#VENDOR_UNAVAILABLE_MARKER}，就进入「法源不可用」态：
+ * 法源不可用时的收口策略（gap P8 / dev-board#3050）。一轮运行里只要有法宝工具回了
+ * {@link LegalTools#VENDOR_UNAVAILABLE_MARKER}（含网关 5xx/超时/连不上、MCP 报错、以及未登录/登录失效/余额用完），
+ * 就进入「法源不可用」态：
  * <ul>
  *   <li><b>替代查询封顶</b>：此后 {@code search_web} / {@code browse_url} 合计最多再执行
  *       {@link #MAX_WEB_LOOKUPS_AFTER_DOWN} 次，超出的调用不执行，回一句「已用满，按已有资料作答并标未核实」。
  *       编排器在 {@code dispatchTool} 里拦（原生与 XML 两条工具循环共用），不靠模型自觉。</li>
- *   <li><b>收尾提醒</b>：最终回答提到具体条文（第N条 / Article N）却没有「未核实」类标注、
- *       或自称已核实时，追加一次隐形提醒让模型补说明；每轮最多一次，不会循环。</li>
+ *   <li><b>逐条去误标与收尾提醒</b>：记录本轮法宝工具实际查成的条文；最终回答只对未查成的具体条文
+ *       触发一次隐形提醒（每轮最多一次），补标轮仍漏标或自称已核实时由 {@link #finalNotice} 兜底追加
+ *       「未核实」说明；手机助理等单次返回路径可直接用 {@link #unverifiedNotice} 追加。</li>
  * </ul>
  *
  * <p><b>为什么是 2 次</b>：一次搜索定位权威页面（如 flk.npc.gov.cn）+ 一次打开阅读，是能拿到原文的最小组合；
@@ -35,7 +45,7 @@ import java.util.regex.Pattern;
  * 已知不覆盖：{@code run_python} 里的 {@code default_api.search_web/browse_url} 不经 dispatchTool；
  * 起跑时法宝就未下发（未连账户）的轮次没有不可用标记，不进入此态。
  */
-final class LawSourceDownPolicy {
+public final class LawSourceDownPolicy {
 
     /** 法源不可用之后，search_web + browse_url 合计还能执行的次数。 */
     static final int MAX_WEB_LOOKUPS_AFTER_DOWN = 2;
@@ -43,18 +53,20 @@ final class LawSourceDownPolicy {
     static final Set<String> WEB_LOOKUP_TOOLS = Set.of("search_web", "browse_url");
 
     /** 没写法名的条号（第N条 / Article N）。 */
-    private static final Pattern BARE_ARTICLE = Pattern.compile(
-            "第\\s*[0-9０-９一二三四五六七八九十百千零〇两]+\\s*条|(?i)\\barticle\\s+\\d+");
+    private static final Pattern BARE_ARTICLE_STRICT = Pattern.compile(
+            "第\\s*([0-9０-９一二三四五六七八九十百千零〇两]+)\\s*条(?:\\s*之\\s*([0-9０-９一二三四五六七八九十百千零〇两]+))?"
+                    + "|(?i)\\barticle\\s+(\\d+(?:\\.\\d+)?)\\b");
     /** 英文里带法名的条文（Article 577 of the Civil Code / Civil Code, Article 577）。 */
     private static final Pattern NAMED_ARTICLE_EN = Pattern.compile(
-            "(?i)\\barticle\\s+\\d+\\s+of\\s+(?:the\\s+)?(?:[\\w'’-]+\\s+){0,8}?"
-                    + "(?:law|code|act|regulations?|rules|constitution|interpretation)\\b"
-                    + "|\\b(?:law|code|act)\\s*,?\\s+article\\s+\\d+");
+            "(?i)\\barticle\\s+(?<num1>\\d+(?:\\.\\d+)?)\\s+of\\s+(?:the\\s+)?(?<law1>(?:[\\w'’-]+\\s+){0,8}?"
+                    + "(?:law|code|act|regulations?|rules|constitution|interpretation))\\b"
+                    + "|(?i)\\b(?<law2>(?:[\\w'’-]+\\s+){0,5}?"
+                    + "(?:law|code|act|regulations?|rules|constitution|interpretation))\\s*,?\\s+article\\s+(?<num2>\\d+(?:\\.\\d+)?)\\b");
     /** 回答在说合同 / 协议本身：裸条号多半是合同条款（「第三条 保密期限」），不当法条。 */
     private static final Pattern CONTRACT_CONTEXT = Pattern.compile(
             "合同|协议|(?i)\\b(?:agreement|contract|nda)s?\\b");
     /** 已有「未核实」类标注。 */
-    private static final Pattern UNVERIFIED_MARK = Pattern.compile(
+    static final Pattern UNVERIFIED_MARK = Pattern.compile(
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
                     + "|(?:未|未能|无法|没有)从权威"
                     + "|(?i)unverified|not\\s+(?:been\\s+)?verified|to\\s+be\\s+verified|non-authoritative");
@@ -62,11 +74,67 @@ final class LawSourceDownPolicy {
     private static final Pattern VERIFIED_CLAIM = Pattern.compile(
             "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有)(?:已|均已|已经|都已)(?:逐条|全部)?(?:核实|核验|验证)"
                     + "|(?i)\\b(?:all|fully|have|has been|were|was)\\s+verified\\b");
+    /** 数据库正常返回但查无结果的短文案：不算已核实来源，也不触发法源不可用。 */
+    private static final Pattern NOT_FOUND_RESULT = Pattern.compile(
+            "未找到|查无|无相关|没有找到|未查询到|暂无相关|(?i)\\b(?:no\\s+matching|not\\s+found|no\\s+results?)\\b");
+    private static final Pattern EN_LEADING_NOISE = Pattern.compile(
+            "^(?:the|a|an|under|of|in|per|by|from|to|and|or|prc|chinese|people's\\s+republic\\s+of\\s+china)\\s+");
+
+    private static final Map<String, String> EN_LAW_TO_CANONICAL_SHORT = new LinkedHashMap<>();
+
+    static {
+        // 长名排在前面，避免 "labor contract law" 被 "contract law" 截断
+        EN_LAW_TO_CANONICAL_SHORT.put("personal information protection law", "个人信息保护法");
+        EN_LAW_TO_CANONICAL_SHORT.put("consumer rights protection law", "消费者权益保护法");
+        EN_LAW_TO_CANONICAL_SHORT.put("administrative reconsideration law", "行政复议法");
+        EN_LAW_TO_CANONICAL_SHORT.put("administrative litigation law", "行政诉讼法");
+        EN_LAW_TO_CANONICAL_SHORT.put("administrative penalty law", "行政处罚法");
+        EN_LAW_TO_CANONICAL_SHORT.put("enterprise bankruptcy law", "企业破产法");
+        EN_LAW_TO_CANONICAL_SHORT.put("anti-unfair competition law", "反不正当竞争法");
+        EN_LAW_TO_CANONICAL_SHORT.put("partnership enterprise law", "合伙企业法");
+        EN_LAW_TO_CANONICAL_SHORT.put("criminal procedure law", "刑事诉讼法");
+        EN_LAW_TO_CANONICAL_SHORT.put("foreign investment law", "外商投资法");
+        EN_LAW_TO_CANONICAL_SHORT.put("civil procedure law", "民事诉讼法");
+        EN_LAW_TO_CANONICAL_SHORT.put("labor contract law", "劳动合同法");
+        EN_LAW_TO_CANONICAL_SHORT.put("labour contract law", "劳动合同法");
+        EN_LAW_TO_CANONICAL_SHORT.put("state compensation law", "国家赔偿法");
+        EN_LAW_TO_CANONICAL_SHORT.put("social insurance law", "社会保险法");
+        EN_LAW_TO_CANONICAL_SHORT.put("product quality law", "产品质量法");
+        EN_LAW_TO_CANONICAL_SHORT.put("tort liability law", "侵权责任法");
+        EN_LAW_TO_CANONICAL_SHORT.put("anti-monopoly law", "反垄断法");
+        EN_LAW_TO_CANONICAL_SHORT.put("cybersecurity law", "网络安全法");
+        EN_LAW_TO_CANONICAL_SHORT.put("data security law", "数据安全法");
+        EN_LAW_TO_CANONICAL_SHORT.put("food safety law", "食品安全法");
+        EN_LAW_TO_CANONICAL_SHORT.put("e-commerce law", "电子商务法");
+        EN_LAW_TO_CANONICAL_SHORT.put("bankruptcy law", "企业破产法");
+        EN_LAW_TO_CANONICAL_SHORT.put("securities law", "证券法");
+        EN_LAW_TO_CANONICAL_SHORT.put("arbitration law", "仲裁法");
+        EN_LAW_TO_CANONICAL_SHORT.put("copyright law", "著作权法");
+        EN_LAW_TO_CANONICAL_SHORT.put("trademark law", "商标法");
+        EN_LAW_TO_CANONICAL_SHORT.put("insurance law", "保险法");
+        EN_LAW_TO_CANONICAL_SHORT.put("contract law", "合同法");
+        EN_LAW_TO_CANONICAL_SHORT.put("property law", "物权法");
+        EN_LAW_TO_CANONICAL_SHORT.put("marriage law", "婚姻法");
+        EN_LAW_TO_CANONICAL_SHORT.put("criminal law", "刑法");
+        EN_LAW_TO_CANONICAL_SHORT.put("company law", "公司法");
+        EN_LAW_TO_CANONICAL_SHORT.put("patent law", "专利法");
+        EN_LAW_TO_CANONICAL_SHORT.put("labor law", "劳动法");
+        EN_LAW_TO_CANONICAL_SHORT.put("labour law", "劳动法");
+        EN_LAW_TO_CANONICAL_SHORT.put("trust law", "信托法");
+        EN_LAW_TO_CANONICAL_SHORT.put("civil code", "民法典");
+        EN_LAW_TO_CANONICAL_SHORT.put("constitution", "宪法");
+    }
+
+    private record ArticleKey(String law, String number) {}
 
     private boolean down;
     private int webLookups;
     private boolean finalReminded;
     private boolean articleAttempted;
+    private final Set<ArticleKey> verifiedArticles = new LinkedHashSet<>();
+    private final Set<String> verifiedBareNumbers = new LinkedHashSet<>();
+    private List<String> pendingUnverified = List.of();
+    private String pendingLanguageSample = "";
 
     // Only a direct, single-article request, not a citation inside supplied material or an instruction
     // with a different source preference. Whitelist the surrounding request, not legal keywords.
@@ -116,8 +184,32 @@ final class LawSourceDownPolicy {
 
     /** Pass a tool name only for a successful result; vendor failures independently enter the down state. */
     synchronized void noteResult(String toolName, String output) {
-        if ("get_law_article".equals(toolName)) articleAttempted = true;
-        noteResult(output);
+        noteResult(toolName, null, toolName != null, output);
+    }
+
+    /**
+     * 记录本轮工具执行结果：遇到 {@link LegalTools#VENDOR_UNAVAILABLE_MARKER} 即进入不可用态；
+     * 法宝工具成功取回真实条文时记录已查成条文，供同回合「先败后成」与「一成一败」去误标。
+     */
+    public synchronized void noteResult(String toolName, String argsJson, boolean success, String output) {
+        if (LegalTools.isVendorUnavailable(output)) {
+            down = true;
+            if (success && "get_law_article".equals(toolName)) articleAttempted = true;
+            return;
+        }
+        if (success && "get_law_article".equals(toolName)) articleAttempted = true;
+        if (success && toolName != null && LegalTools.pkulawToolNames().contains(toolName)
+                && !isEmptyOrNotFoundResult(output)) {
+            recordVerifiedFromText(output);
+            if ("get_law_article".equals(toolName)) {
+                recordVerifiedFromArticleArgs(argsJson);
+            }
+        }
+    }
+
+    /** 工具执行期抛出未预期异常等无法拿到标记文本的场景，直接标记本轮法源不可用。 */
+    public synchronized void noteUnavailable() {
+        down = true;
     }
 
     /** Respect the actual offered set: never restore a tool hidden by availability, mode or Skill. */
@@ -147,7 +239,7 @@ final class LawSourceDownPolicy {
         if (LegalTools.isVendorUnavailable(output)) down = true;
     }
 
-    synchronized boolean isDown() {
+    public synchronized boolean isDown() {
         return down;
     }
 
@@ -197,32 +289,233 @@ final class LawSourceDownPolicy {
      * 回答引用了具体法条：带法名的引用（《民法典》第577条、民法典577条、Article 577 of the Civil Code）一律算；
      * 裸条号只在回答没谈合同 / 协议时才算——审合同的汇报满是「第三条」「第六条」，那是合同条款，不是法条。
      */
-    static boolean citesStatute(String answer) {
+    public static boolean citesStatute(String answer) {
         if (answer == null) return false;
         if (!LawCitation.findAll(answer).isEmpty() || NAMED_ARTICLE_EN.matcher(answer).find()) return true;
-        return BARE_ARTICLE.matcher(answer).find() && !CONTRACT_CONTEXT.matcher(answer).find();
+        return BARE_ARTICLE_STRICT.matcher(answer).find() && !CONTRACT_CONTEXT.matcher(answer).find();
     }
 
     /**
-     * 收尾检查：不可用态下，回答提到具体条文却没有未核实标注、或自称已核实时，返回一次性提醒并置位；其余 null。
+     * 收尾检查：不可用态下，回答提到未查成的具体条文却没有未核实标注、或自称已核实时，返回一次性提醒并置位；其余 null。
      */
     synchronized String finalAnswerReminder(String answer) {
-        if (!down || finalReminded || answer == null || !citesStatute(answer)) return null;
+        if (!down || finalReminded || answer == null) return null;
+        List<String> unverified = unverifiedCitations(answer);
+        if (unverified.isEmpty()) return null;
         boolean marked = UNVERIFIED_MARK.matcher(answer).find();
         boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find();
         if (marked && !claimsVerified) return null;
         finalReminded = true;
+        pendingUnverified = List.copyOf(unverified);
+        pendingLanguageSample = answer;
+        String partialZh = verifiedArticles.isEmpty() ? ""
+                : "（仅需标注以下未查成条文：" + String.join("、", unverified) + "；本轮已查成的条文不要标为未核实。）";
+        String partialEn = verifiedArticles.isEmpty() ? ""
+                : " (Mark only these unverified provisions: " + String.join("; ", unverified)
+                        + "; do not mark provisions already retrieved in this run.)";
         return LangText.of(
                 "[系统提醒] 本轮北大法宝法源不可用，你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
                         + (claimsVerified ? "，还写了「已核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
                         + "只用 <final> 补一段简短说明——列出没有从权威来源取得原文的条文并标注「未核实」，"
-                        + "前文若有「已核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
+                        + "前文若有「已核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。"
+                        + partialZh,
                 "[System reminder] The PKULaw legal source was unavailable in this run and your answer cites specific "
                         + "statute articles without saying which texts were not verified against an authoritative source"
                         + (claimsVerified ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
                         + "and do not call tools: reply only with a short <final> note that lists the articles whose text "
                         + "was not retrieved from an authoritative source and marks them \"unverified\", and explicitly "
                         + "correct any earlier claim of verification; for text actually taken from an authoritative "
-                        + "source such as the national laws database, just name the source.");
+                        + "source such as the national laws database, just name the source."
+                        + partialEn);
+    }
+
+    /**
+     * 补标轮之后的兜底说明（AgentOrchestrator 3.7）：补标轮里模型仍未标「未核实」或仍自称已核实时，
+     * 由服务端直接附上说明，保证不会把未核实法条原样交给律师；模型已在补标轮标过的返回 null，不重复标。
+     */
+    synchronized String finalNotice(String correctiveAnswer) {
+        if (!down || !finalReminded) return null;
+        if (correctiveAnswer != null
+                && UNVERIFIED_MARK.matcher(correctiveAnswer).find()
+                && !VERIFIED_CLAIM.matcher(correctiveAnswer).find()) {
+            return null;
+        }
+        Set<String> items = new LinkedHashSet<>(pendingUnverified);
+        if (correctiveAnswer != null) {
+            items.addAll(unverifiedCitations(correctiveAnswer));
+        }
+        if (items.isEmpty()) return null;
+        String langSample = (pendingLanguageSample + " " + (correctiveAnswer == null ? "" : correctiveAnswer)).trim();
+        return "\n\n" + formatUnverifiedNotice(langSample, new ArrayList<>(items));
+    }
+
+    /**
+     * 单次返回路径（如手机个人助理）的确定性标注：本轮法源曾失败、回答引用了未查成条文且未自标「未核实」
+     * （或自称已核实）时返回追加说明；否则返回 null。不重复标，也不误标同回合已查成的条文。
+     */
+    public synchronized String unverifiedNotice(String answer) {
+        if (!down || answer == null) return null;
+        List<String> unverified = unverifiedCitations(answer);
+        if (unverified.isEmpty()) return null;
+        boolean marked = UNVERIFIED_MARK.matcher(answer).find();
+        boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find();
+        if (marked && !claimsVerified) return null;
+        return formatUnverifiedNotice(answer, unverified);
+    }
+
+    synchronized List<String> unverifiedCitations(String answer) {
+        Set<String> unverified = new LinkedHashSet<>();
+        if (answer == null || answer.isBlank()) return List.of();
+        List<int[]> coveredSpans = new ArrayList<>();
+
+        for (LawCitation c : LawCitation.findAll(answer)) {
+            coveredSpans.add(new int[]{c.start(), c.end()});
+            ArticleKey key = new ArticleKey(normalizeLawName(c.lawShortName()), c.articleNumber());
+            if (!verifiedArticles.contains(key)) {
+                String label = c.raw().startsWith("第") ? "《" + c.lawShortName() + "》" + c.raw() : c.raw();
+                unverified.add(label);
+            }
+        }
+
+        Matcher en = NAMED_ARTICLE_EN.matcher(answer);
+        while (en.find()) {
+            coveredSpans.add(new int[]{en.start(), en.end()});
+            String num = en.group("num1") != null ? en.group("num1") : en.group("num2");
+            String law = en.group("law1") != null ? en.group("law1") : en.group("law2");
+            ArticleKey key = new ArticleKey(normalizeLawName(law), normalizeArticleNumber(num));
+            if (!verifiedArticles.contains(key)) {
+                unverified.add(en.group().trim());
+            }
+        }
+
+        if (!CONTRACT_CONTEXT.matcher(answer).find()) {
+            Matcher bare = BARE_ARTICLE_STRICT.matcher(answer);
+            while (bare.find()) {
+                if (overlapsAny(bare.start(), bare.end(), coveredSpans)) continue;
+                String num;
+                if (bare.group(1) != null) {
+                    String main = normalizeArticleNumber(bare.group(1));
+                    String sub = bare.group(2) != null ? normalizeArticleNumber(bare.group(2)) : null;
+                    num = sub != null && !sub.isEmpty() ? main + "." + sub : main;
+                } else {
+                    num = normalizeArticleNumber(bare.group(3));
+                }
+                if (num.isEmpty() || !verifiedBareNumbers.contains(num)) {
+                    unverified.add(bare.group().trim());
+                }
+            }
+        }
+        return new ArrayList<>(unverified);
+    }
+
+    private void recordVerifiedFromText(String output) {
+        if (output == null || output.isBlank()) return;
+        for (LawCitation c : LawCitation.findAll(output)) {
+            verifiedArticles.add(new ArticleKey(normalizeLawName(c.lawShortName()), c.articleNumber()));
+            verifiedBareNumbers.add(c.articleNumber());
+        }
+        Matcher en = NAMED_ARTICLE_EN.matcher(output);
+        while (en.find()) {
+            String num = normalizeArticleNumber(en.group("num1") != null ? en.group("num1") : en.group("num2"));
+            String law = normalizeLawName(en.group("law1") != null ? en.group("law1") : en.group("law2"));
+            if (!law.isEmpty() && !num.isEmpty()) {
+                verifiedArticles.add(new ArticleKey(law, num));
+                verifiedBareNumbers.add(num);
+            }
+        }
+    }
+
+    private void recordVerifiedFromArticleArgs(String argsJson) {
+        if (argsJson == null || argsJson.isBlank()) return;
+        try {
+            cn.hutool.json.JSONObject obj = cn.hutool.json.JSONUtil.parseObj(argsJson);
+            String title = obj.getStr("title");
+            String number = obj.getStr("number");
+            String law = normalizeLawName(title);
+            String num = normalizeArticleNumber(number);
+            if (!law.isEmpty() && !num.isEmpty()) {
+                verifiedArticles.add(new ArticleKey(law, num));
+                verifiedBareNumbers.add(num);
+            }
+        } catch (Exception ignored) {
+            // 非法参数不会有成功条文，忽略
+        }
+    }
+
+    private static boolean isEmptyOrNotFoundResult(String output) {
+        if (output == null || output.isBlank()) return true;
+        String t = output.strip();
+        if ("[]".equals(t) || "{}".equals(t) || "null".equalsIgnoreCase(t)) return true;
+        if (t.startsWith("Error") || t.startsWith("错误") || t.startsWith("{\"error\"")) return true;
+        return t.length() < 200 && NOT_FOUND_RESULT.matcher(t).find();
+    }
+
+    private static boolean overlapsAny(int start, int end, List<int[]> spans) {
+        for (int[] s : spans) {
+            if (start < s[1] && end > s[0]) return true;
+        }
+        return false;
+    }
+
+    private static String normalizeLawName(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String cleaned = raw.replace("《", "").replace("》", "").trim();
+        String cn = LawAliases.canonicalShort(cleaned);
+        if (cn != null) return cn;
+        String lower = cleaned.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
+        String prev;
+        do {
+            prev = lower;
+            lower = EN_LEADING_NOISE.matcher(lower).replaceFirst("").trim();
+        } while (!lower.equals(prev));
+        String direct = EN_LAW_TO_CANONICAL_SHORT.get(lower);
+        if (direct != null) return direct;
+        for (Map.Entry<String, String> entry : EN_LAW_TO_CANONICAL_SHORT.entrySet()) {
+            if (lower.endsWith(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return lower;
+    }
+
+    private static String normalizeArticleNumber(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String s = raw.trim().replaceFirst("^第\\s*", "").replaceFirst("\\s*条$", "").trim();
+        if (s.contains("之")) {
+            String[] parts = s.split("之", 2);
+            String main = parseSingleNumber(parts[0].replaceFirst("\\s*条$", "").trim());
+            String sub = parseSingleNumber(parts[1].trim());
+            if (!main.isEmpty() && !sub.isEmpty()) return main + "." + sub;
+        }
+        if (s.matches("\\d+(?:\\.\\d+)?")) return s;
+        return parseSingleNumber(s);
+    }
+
+    private static String parseSingleNumber(String s) {
+        if (s == null || s.isBlank()) return "";
+        Long parsed = ChineseNumerals.parse(s.trim());
+        return parsed == null ? s.trim() : String.valueOf(parsed);
+    }
+
+    private static String formatUnverifiedNotice(String languageSample, List<String> items) {
+        int shown = Math.min(items.size(), 5);
+        List<String> head = items.subList(0, shown);
+        boolean more = items.size() > shown;
+        if (hasHan(languageSample)) {
+            return "未核实：下列法条未能从权威法源核实，引用前请核对（"
+                    + String.join("、", head) + (more ? "等" : "") + "）。";
+        }
+        return "Unverified: the following provisions were not verified against an authoritative legal source; "
+                + "please check before use (" + String.join("; ", head) + (more ? "; and others" : "") + ").";
+    }
+
+    private static boolean hasHan(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.UnicodeScript.of(text.codePointAt(i)) == Character.UnicodeScript.HAN) {
+                return true;
+            }
+        }
+        return false;
     }
 }

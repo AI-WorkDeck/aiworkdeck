@@ -1,0 +1,342 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.mobile;
+
+import com.checkba.model.entity.MobileProjectDir;
+import com.checkba.model.entity.User;
+import com.checkba.repository.*;
+import com.checkba.service.UserActivityLogService;
+import com.checkba.service.account.AccountService;
+import com.checkba.service.ai.*;
+import com.checkba.service.ai.mcp.McpClientService;
+import com.checkba.service.ai.tools.LegalTools;
+import com.checkba.service.file.ProjectFileTextExtractor;
+import com.checkba.service.legal.PkulawChannel;
+import com.checkba.service.platform.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import dev.langchain4j.model.output.Response;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * 手机个人助理（MobileAssistantService）0.99.1 法条未查成必标「未核实」回归测试（dev-board#3050）：
+ * 经真实 ToolRegistry → LegalTools → PkulawChannel → PlatformGatewayClient 链路，
+ * 用合成网关回应验证六类失败场景（中英文）与六类不误标边界（中英文）。
+ */
+@DataJpaTest(showSql = false)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:mobile-law-0991;MODE=PostgreSQL;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+        "spring.jpa.hibernate.ddl-auto=create-drop"
+})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@DisplayName("手机个人助理 0.99.1：六类法源失败必标未核实与六类不误标边界")
+class MobileAssistantLawUnverifiedTest {
+
+    private static final String ARTICLE_585_TEXT = "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。";
+
+    @Autowired MobileAssistantDesktopCopyRepository desktopCopies;
+    @Autowired MobileAssistantConsentRepository consents;
+    @Autowired MobileCalendarConsentRepository calendarConsents;
+    @Autowired MobileCalendarSnapshotRepository calendarSnapshots;
+    @Autowired MobileProjectSummaryRepository summaries;
+    @Autowired MobileAssistantTurnRepository turns;
+    @Autowired MobileProjectDirRepository directories;
+    @Autowired UserRepository users;
+    @Autowired PlatformTransactionManager transactions;
+    @Autowired ProjectRepository projects;
+    @Autowired UserActivityLogRepository activityLogs;
+    @Autowired UserFeedbackRepository feedback;
+
+    private ChatLanguageModel model;
+    private Long user;
+
+    private static String rpc(boolean err, String text) {
+        return cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", cn.hutool.json.JSONUtil.toJsonStr(
+                Map.of("jsonrpc", "2.0", "id", "1", "result",
+                        Map.of("isError", err, "content", List.of(Map.of("type", "text", "text", text))))))));
+    }
+
+    @BeforeEach
+    void setup() {
+        var row = new User();
+        row.setUsername("mobile-law-" + UUID.randomUUID());
+        row.setPassword("synthetic");
+        row.setDisplayName("合成手机测试用户");
+        row.setRole("USER");
+        row.setSubscriptionType("FREE");
+        row.setFileCloudBackupEnabled(true);
+        row.setCreatedAt(LocalDateTime.now());
+        row.setUpdatedAt(LocalDateTime.now());
+        user = users.saveAndFlush(row).getId();
+
+        var dir = new MobileProjectDir();
+        dir.setUserId(user);
+        dir.setDeviceId(UUID.randomUUID().toString());
+        dir.setProjectKey("17");
+        dir.setName("合成案卷");
+        dir.setUpdatedAt(LocalDateTime.now());
+        directories.saveAndFlush(dir);
+
+        model = mock(ChatLanguageModel.class);
+    }
+
+    private MobileAssistantService serviceWithGateway(PlatformGatewayTransport transport, boolean connected) {
+        AccountService account = mock(AccountService.class);
+        var snap = new AccountService.ConnectionSnapshot("https://example.test", connected ? "awdk_test" : null, "fp", 1L);
+        when(account.connectionSnapshot()).thenReturn(snap);
+        when(account.isCurrentConnection(snap)).thenReturn(true);
+        ExternalProviderResolver resolver = mock(ExternalProviderResolver.class);
+        when(resolver.resolve(ExternalServiceProvider.PKULAW)).thenReturn(ExternalServiceProvider.PLATFORM);
+
+        LegalTools legal = new LegalTools(null,
+                new PkulawChannel(mock(McpClientService.class), resolver, new PlatformGatewayClient(transport, account, null)),
+                null);
+        ToolRegistry registry = new ToolRegistry(List.of(legal), new PluginService(), new ClientCapabilityService());
+        ReflectionTestUtils.setField(registry, "sseEmitterService", mock(SseEmitterService.class));
+        registry.init();
+
+        return buildService(registry);
+    }
+
+    private MobileAssistantService serviceWithDirectMcp(McpClientService mcp) {
+        ExternalProviderResolver resolver = mock(ExternalProviderResolver.class);
+        when(resolver.resolve(ExternalServiceProvider.PKULAW)).thenReturn(ExternalServiceProvider.BYOK);
+        LegalTools legal = new LegalTools(null, new PkulawChannel(mcp, resolver, mock(PlatformGatewayClient.class)), null);
+        ToolRegistry registry = new ToolRegistry(List.of(legal), new PluginService(), new ClientCapabilityService());
+        ReflectionTestUtils.setField(registry, "sseEmitterService", mock(SseEmitterService.class));
+        registry.init();
+        return buildService(registry);
+    }
+
+    private MobileAssistantService buildService(ToolRegistry registry) {
+        MobileBackupService backup = mock(MobileBackupService.class);
+        when(backup.enabled(anyLong())).thenReturn(true);
+        CloudStorageQuotaService quota = mock(CloudStorageQuotaService.class);
+        when(quota.subscriptionQuota(anyLong())).thenReturn(CloudStorageQuotaService.PRO_BYTES);
+        when(quota.canRead(anyLong())).thenReturn(true);
+        when(quota.canWrite(anyLong())).thenReturn(true);
+        when(quota.canUse(anyLong())).thenReturn(true);
+        ChatModelFactory models = mock(ChatModelFactory.class);
+        when(models.getPlatformChatModel(any(), any())).thenReturn(new ChatModelFactory.PlatformChatModel(model, "synthetic-model"));
+        var safety = new MobileAssistantContentSafetyService(
+                new UserActivityLogService(activityLogs, projects, mock(com.checkba.service.ProjectMemberService.class)),
+                feedback);
+        var calendar = new MobileCalendarService(calendarConsents, calendarSnapshots, directories, users, quota, new ObjectMapper());
+        var svc = new MobileAssistantService(consents, summaries, turns, directories, backup, quota,
+                new ProjectFileTextExtractor(null, null, null, null, null),
+                models, registry, mock(TokenUsageService.class), users, transactions, desktopCopies, safety, calendar);
+        svc.settings(user, true, MobileAssistantService.CONSENT_VERSION);
+        return svc;
+    }
+
+    private static ToolExecutionRequest lawCall(String id, String number) {
+        return ToolExecutionRequest.builder()
+                .id(id)
+                .name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"" + number + "\"}")
+                .build();
+    }
+
+    private static MobileAssistantService.ChatInput ask(String question) {
+        return new MobileAssistantService.ChatInput(null, UUID.randomUUID().toString(), question);
+    }
+
+    static Stream<Arguments> allFailureCases() {
+        return Stream.of(
+                Arguments.of("没登录", 200, "", false),
+                Arguments.of("登录失效401", 401, "{\"error\":\"unauthorized\",\"message\":\"expired\"}", true),
+                Arguments.of("余额用完402", 402, "{\"error\":\"no_credits\",\"message\":\"no credits\"}", true),
+                Arguments.of("预算上限402", 402, "{\"error\":\"budget_exceeded\",\"message\":\"spending cap\"}", true),
+                Arguments.of("网关报错500", 500, "Internal Server Error", true),
+                Arguments.of("网关报错502", 502, "{\"error\":\"upstream_failed\",\"message\":\"bad gateway\"}", true),
+                Arguments.of("网关报错503", 503, "{\"error\":\"service_disabled\",\"message\":\"disabled\"}", true),
+                Arguments.of("超时504", 504, "{\"error\":\"upstream_failed\",\"message\":\"gateway timeout\"}", true),
+                Arguments.of("连不上", PlatformGatewayTransport.Reply.NETWORK_FAILURE, "", true),
+                Arguments.of("法宝积分用完-无错误标记", 200, rpc(false, "900001 积分不足，请前往 mcp.pkulaw.com/console 充值"), true)
+        );
+    }
+
+    @ParameterizedTest(name = "手机助理 {0} (中文 + 英文)")
+    @MethodSource("allFailureCases")
+    void sixFailureModesMarkUnverifiedOnMobile(String label, int status, String body, boolean connected) {
+        PlatformGatewayTransport transport = mock(PlatformGatewayTransport.class);
+        when(transport.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(status, body));
+        var svc = serviceWithGateway(transport, connected);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("c1", "585")))),
+                Response.from(AiMessage.from("按《民法典》第585条，可以请求法院适当减少。")));
+        String zh = String.valueOf(svc.chat(user, ask("违约金约定过高能不能调低")).get("answer"));
+        assertTrue(zh.contains("未核实"), label + " 中文回答漏标未核实: " + zh);
+        assertTrue(zh.contains("585"), label + " 应指出第585条: " + zh);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("c2", "585")))),
+                Response.from(AiMessage.from("Under Article 585 of the Civil Code, excessive liquidated damages may be reduced.")));
+        String en = String.valueOf(svc.chat(user, ask("Can excessive liquidated damages be reduced?")).get("answer"));
+        assertTrue(en.toLowerCase().contains("unverified") || en.toLowerCase().contains("not verified"),
+                label + " EN answer missing unverified mark: " + en);
+    }
+
+    @ParameterizedTest(name = "手机助理云端 MCP {0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "Error: MCP server has no credential: pkulaw-semantic",
+            "Error calling MCP server (HTTP 401).",
+            "Error calling MCP server (HTTP 402).",
+            "Error calling MCP server (HTTP 500).",
+            "Error calling MCP server (HTTP 502).",
+            "Error calling MCP server (HTTP 503).",
+            "Error calling MCP server (HTTP 504).",
+            "Error calling MCP tool: connection or response failed.",
+            "900001 积分不足，请前往 mcp.pkulaw.com/console 充值"
+    })
+    void directMcpFailureModesMarkUnverifiedOnMobile(String err) {
+        McpClientService mcp = mock(McpClientService.class);
+        when(mcp.callTool(anyString(), anyString(), anyMap())).thenReturn(err);
+        var svc = serviceWithDirectMcp(mcp);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("m1", "585")))),
+                Response.from(AiMessage.from("按《民法典》第585条，可以请求法院适当减少。")));
+        String zh = String.valueOf(svc.chat(user, ask("违约金约定过高能不能调低")).get("answer"));
+        assertTrue(zh.contains("未核实"), "MCP 失败未标未核实 (" + err + "): " + zh);
+    }
+
+    @Test
+    @DisplayName("手机助理不误标 1-3：正常查到 / 查到为空 / 同回合先败后成（中英文）")
+    void mobileNonFalsePositiveFoundEmptyAndRetrySuccess() {
+        PlatformGatewayTransport okTransport = mock(PlatformGatewayTransport.class);
+        when(okTransport.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(200, rpc(false, ARTICLE_585_TEXT)));
+        var okSvc = serviceWithGateway(okTransport, true);
+        String rawZh = "按《民法典》第585条，可以请求法院适当减少。";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("ok1", "585")))),
+                Response.from(AiMessage.from(rawZh)));
+        assertEquals(rawZh, okSvc.chat(user, ask("违约金能调低吗")).get("answer"));
+
+        String rawEn = "Under Article 585 of the Civil Code, liquidated damages may be reduced.";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("ok2", "585")))),
+                Response.from(AiMessage.from(rawEn)));
+        assertEquals(rawEn, okSvc.chat(user, ask("Can liquidated damages be reduced?")).get("answer"));
+
+        PlatformGatewayTransport emptyTransport = mock(PlatformGatewayTransport.class);
+        when(emptyTransport.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(200, rpc(false, "未找到相关法条")));
+        var emptySvc = serviceWithGateway(emptyTransport, true);
+        String emptyZh = "未在法规库中查到《民法典》第9999条。";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("e1", "9999")))),
+                Response.from(AiMessage.from(emptyZh)));
+        assertEquals(emptyZh, emptySvc.chat(user, ask("民法典第9999条")).get("answer"));
+
+        PlatformGatewayTransport retryTransport = mock(PlatformGatewayTransport.class);
+        when(retryTransport.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(
+                        new PlatformGatewayTransport.Reply(504, "{\"error\":\"upstream_failed\",\"message\":\"timeout\"}"),
+                        new PlatformGatewayTransport.Reply(200, rpc(false, ARTICLE_585_TEXT)));
+        var retrySvc = serviceWithGateway(retryTransport, true);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("r1", "585")))),
+                Response.from(AiMessage.from(List.of(lawCall("r2", "585")))),
+                Response.from(AiMessage.from(rawZh)));
+        assertEquals(rawZh, retrySvc.chat(user, ask("违约金能调低吗")).get("answer"));
+    }
+
+    @Test
+    @DisplayName("手机助理不误标 4-6：未引法条 / 已自标未核实 / 两条一成一败只标败条 / 正常含积分不足字样（中英文）")
+    void mobileNonFalsePositiveNoCiteAlreadyMarkedPartialAndLegitimateQuotaText() {
+        PlatformGatewayTransport failTransport = mock(PlatformGatewayTransport.class);
+        when(failTransport.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(502, "{\"error\":\"upstream_failed\",\"message\":\"bad\"}"));
+        var failSvc = serviceWithGateway(failTransport, true);
+        String noCiteZh = "实务中可结合实际损失请求法院酌情调整违约金。";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("n1", "585")))),
+                Response.from(AiMessage.from(noCiteZh)));
+        assertEquals(noCiteZh, failSvc.chat(user, ask("违约金怎么处理")).get("answer"));
+
+        String markedZh = "按《民法典》第585条（未核实），可以请求法院酌减。";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("mk1", "585")))),
+                Response.from(AiMessage.from(markedZh)));
+        assertEquals(markedZh, failSvc.chat(user, ask("违约金能调低吗")).get("answer"));
+
+        String markedEn = "Under Article 585 of the Civil Code (unverified), a reduction may be requested.";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("mk2", "585")))),
+                Response.from(AiMessage.from(markedEn)));
+        assertEquals(markedEn, failSvc.chat(user, ask("Can damages be reduced?")).get("answer"));
+
+        PlatformGatewayTransport partialTransport = mock(PlatformGatewayTransport.class);
+        when(partialTransport.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(
+                        new PlatformGatewayTransport.Reply(200, rpc(false, ARTICLE_585_TEXT)),
+                        new PlatformGatewayTransport.Reply(502, "{\"error\":\"upstream_failed\",\"message\":\"bad\"}"),
+                        new PlatformGatewayTransport.Reply(200, rpc(false, ARTICLE_585_TEXT)),
+                        new PlatformGatewayTransport.Reply(502, "{\"error\":\"upstream_failed\",\"message\":\"bad\"}"));
+        var partialSvc = serviceWithGateway(partialTransport, true);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("p1", "585"), lawCall("p2", "584")))),
+                Response.from(AiMessage.from("按《民法典》第585条可以约定违约金，按《民法典》第584条可以主张损失赔偿。")));
+        String partialZh = String.valueOf(partialSvc.chat(user, ask("民法典第585条和第584条")).get("answer"));
+        int zhIdx = partialZh.indexOf("未核实");
+        assertTrue(zhIdx >= 0, "应附未核实说明: " + partialZh);
+        String zhTail = partialZh.substring(zhIdx);
+        assertTrue(zhTail.contains("584"), "只应标未查成的 584: " + zhTail);
+        assertFalse(zhTail.contains("585"), "不应误标已查成的 585: " + zhTail);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("p3", "585"), lawCall("p4", "584")))),
+                Response.from(AiMessage.from("Under Article 585 of the Civil Code liquidated damages may be agreed, and under Article 584 of the Civil Code losses may be claimed.")));
+        String partialEn = String.valueOf(partialSvc.chat(user, ask("Articles 585 and 584")).get("answer"));
+        int enIdx = partialEn.toLowerCase().indexOf("unverified");
+        assertTrue(enIdx >= 0, "EN partial should append Unverified notice: " + partialEn);
+        String enTail = partialEn.substring(enIdx);
+        assertTrue(enTail.contains("584"), "EN tail must name 584: " + enTail);
+        assertFalse(enTail.contains("585"), "EN tail must NOT name verified 585: " + enTail);
+
+        PlatformGatewayTransport legitQuota = mock(PlatformGatewayTransport.class);
+        when(legitQuota.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(200, rpc(false, "《某市居住证积分管理办法》第十二条 申请人积分不足的，不予办理。")));
+        var legitSvc = serviceWithGateway(legitQuota, true);
+        String legitAns = "按《某市居住证积分管理办法》第12条，申请人积分不足的不予办理。";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("lq1", "12")))),
+                Response.from(AiMessage.from(legitAns)));
+        assertEquals(legitAns, legitSvc.chat(user, ask("积分不足怎么办")).get("answer"));
+    }
+}

@@ -401,6 +401,7 @@ public class MobileAssistantService {
                 .parameters(JsonObjectSchema.builder().addStringProperty("from").addStringProperty("to").build()).build());
         for(String name:EXTERNAL_TOOLS) tools.resolve(name).ifPresent(tool -> specs.add(tool.spec()));
         Set<String> offered=specs.stream().map(ToolSpecification::name).collect(java.util.stream.Collectors.toSet());
+        LawSourceDownPolicy lawSource = new LawSourceDownPolicy();
         int count=0;
         for(int round=0;round<5;round++) {
             requireRevision(user,revision);requireAttempt(turn);
@@ -413,13 +414,17 @@ public class MobileAssistantService {
             history.add(message);
             if(!message.hasToolExecutionRequests()) {
                 if(message.text()==null || message.text().isBlank()) throw bad("个人助理未返回内容，请重试","The personal assistant returned no content; please retry");
-                return message.text();
+                return withUnverifiedLawNotice(message.text(), lawSource);
             }
             for(var call:message.toolExecutionRequests()) {
                 requireRevision(user,revision);requireAttempt(turn);
                 String result;
-                if(++count>10 || !offered.contains(call.name())) result="Error: tool unavailable or request limit reached.";
-                else try {
+                if(++count>10 || !offered.contains(call.name())) {
+                    result="Error: tool unavailable or request limit reached.";
+                    if (com.checkba.service.ai.tools.LegalTools.pkulawToolNames().contains(call.name())) {
+                        lawSource.noteUnavailable();
+                    }
+                } else try {
                     var args=json.readTree(call.arguments());
                     if("search_project_summaries".equals(call.name())) {
                         result=encode(searchPage(user,args.path("query").asText(""),offset(args.path("offset").asText("0")),refs));
@@ -433,12 +438,32 @@ public class MobileAssistantService {
                         var reference=reference(user,view(source,stale(user,source)));
                         result=encode(readSource(user,summaryId,args.path("sourceId").asText(),offset(args.path("offset").asText("0"))));
                         requireReference(user,reference);rememberReference(user,refs,source.getId(),reference);
-                    } else result=tools.execute(call.name(),call.arguments(),new ToolContext(null,turn.getConversationId(),user,model.modelId(),specs,offered)).output();
-                } catch(Exception failure) { result="Error: source or query unavailable. Do not invent its contents."; }
+                    } else {
+                        var executed=tools.execute(call.name(),call.arguments(),new ToolContext(null,turn.getConversationId(),user,model.modelId(),specs,offered));
+                        result=executed.output();
+                        lawSource.noteResult(call.name(), call.arguments(), executed.success(), result);
+                    }
+                } catch(Exception failure) {
+                    result="Error: source or query unavailable. Do not invent its contents.";
+                    if (com.checkba.service.ai.tools.LegalTools.pkulawToolNames().contains(call.name())) {
+                        lawSource.noteUnavailable();
+                    }
+                }
                 history.add(ToolExecutionResultMessage.from(call,EXTERNAL_TOOLS.contains(call.name()) ? clip(result,24000) : result));
             }
         }
         throw bad("本次检索已达到上限，请缩小问题范围后重试","The search limit was reached; please narrow your question and retry");
+    }
+    /** 手机个人助理法源未查成时在回答末尾追加「未核实」标注（dev-board#3050），同回合已查成条文不误标、已自标不重复标。 */
+    private static String withUnverifiedLawNotice(String answer, LawSourceDownPolicy lawSource) {
+        String notice = lawSource.unverifiedNotice(answer);
+        if (notice == null) return answer;
+        String suffix = "\n\n" + notice;
+        String trimmed = answer.stripTrailing();
+        if (trimmed.length() + suffix.length() > 24000) {
+            trimmed = trimmed.substring(0, Math.max(0, 24000 - suffix.length())).stripTrailing();
+        }
+        return trimmed + suffix;
     }
     /** The existing calendar read path: calendar consent, read entitlement and account directory filter all apply. */
     private Map<String,Object> calendarState(Long user) {

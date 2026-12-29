@@ -350,8 +350,8 @@ class ExternalServiceDualTierRoutingTest {
 
             String out = tools(ExternalServiceProvider.PLATFORM, gateway, mcp).law_search("合同履行");
 
-            assertTrue(out.contains("法规检索本次不可用"), "实际为：" + out);
-            assertTrue(out.contains("基于已有信息继续"), "实际为：" + out);
+            assertTrue(LegalTools.isVendorUnavailable(out), "实际为：" + out);
+            assertTrue(out.contains("未核实") || out.contains("unverified"), "实际为：" + out);
             // 回落到 MCP 会拿用户自己的订阅 token 去跑；抛异常则会让一次检索失败变成一次对话失败
             verifyNoInteractions(mcp);
         }
