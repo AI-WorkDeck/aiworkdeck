@@ -50,6 +50,7 @@ class MobileWorkspaceApiContractTest {
     @BeforeEach void setup() {
         when(quota.subscriptionQuota(anyLong())).thenReturn(1000L);
         when(quota.canRead(anyLong())).thenReturn(true);
+        when(quota.canReadBackups(anyLong())).thenReturn(true);
         when(quota.canWrite(anyLong())).thenReturn(true);
         when(quota.canUse(anyLong())).thenReturn(true);
         var model=mock(ChatLanguageModel.class);

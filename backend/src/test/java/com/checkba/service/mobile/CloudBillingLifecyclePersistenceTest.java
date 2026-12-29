@@ -40,8 +40,8 @@ class CloudBillingLifecyclePersistenceTest {
  @BeforeEach void setup() {
   User row=new User();row.setUsername("postpaid-"+UUID.randomUUID());row.setDisplayName("synthetic");row.setPassword("synthetic");row.setRole("USER");row.setSubscriptionType("FREE");row.setCreatedAt(LocalDateTime.now());row.setUpdatedAt(LocalDateTime.now());row.setFileCloudBackupEnabled(true);user=users.saveAndFlush(row).getId();
   caseId=UUID.randomUUID().toString();billing=mock(MobileBillingService.class);quota=mock(CloudStorageQuotaService.class);frozen=new AtomicBoolean();completedBackup=new AtomicBoolean();blobs=new MobileRelayLocalBlobStore(root.resolve("cloud").toString());
-  doAnswer(c->{if(frozen.get()) throw new IllegalArgumentException("frozen");return null;}).when(quota).requireCloudWrite(user);
-  when(quota.isEnabled()).thenReturn(true);when(quota.postpaidEnabled()).thenReturn(true);when(quota.canRead(user)).thenReturn(true);
+  doAnswer(c->{if(frozen.get()) throw new IllegalArgumentException("frozen");return null;}).when(quota).requireBackupWrite(user);
+  when(quota.isEnabled()).thenReturn(true);when(quota.postpaidEnabled()).thenReturn(true);when(quota.canReadBackups(user)).thenReturn(true);
   MessageCenterService messages=mock(MessageCenterService.class);when(messages.publishAuthorizedBusiness(anyString(),anyString(),eq(user),anyList(),isNull(),anyString(),anyString(),anyString(),anyString(),anyString(),anyMap())).thenReturn(List.of(Map.of("id","notice")));
   service=new CloudBillingLifecycleService(bindings,users,billing,quota,messages,jobs,backups,versions,blobs,consents,summaries,turns,calendar,new ObjectMapper(),manager,false,true);
   var projects=mock(CloudProjectCleanupService.class);doAnswer(c->{c.<Runnable>getArgument(1).run();return null;}).when(projects).withUserMemoryLock(anyLong(),any());

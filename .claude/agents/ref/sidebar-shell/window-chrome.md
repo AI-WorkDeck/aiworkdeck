@@ -12,9 +12,13 @@
 
 Windows 顶栏（dev-board#1370）由 `App.vue` 平台样式分成菜单行与项目/工具行，不重复展示中央 Logo，保留原生窗口控件的右侧安全区。全局平台样式必须显式覆盖 `.page-project-overview.compact-mode`：项目 scoped 样式会增加属性选择器权重，单靠全局加载顺序不能覆盖窄屏的高度和 padding。非 Windows 布局中央保留绝对居中的 100px 品牌标志（`left: 50%` 相对 padding-box），`.header-left` 按 `calc(50% - (var(--awd-header-pad-start) - var(--awd-header-pad-end)) / 2 - 64px)` 限制最大宽度，使长协作状态 chip 与 `.project-meta` 在 1440px 等宽度下优先收缩省略、不压中央标志；`.header-left`、`.project-info`、`.project-title-row` 不得设 `overflow: hidden`，否则会截断 `.switcher-menu` 最近项目下拉。原生拖拽验收同时检查顶栏几何不重叠及真实鼠标菜单开关。
 
-**Windows 顶栏中段必须显示（0.98.0）**：中段 `.header-center` 现在是「对话 | 工作台」开关（dev-board#1479），也是两种视图之间唯一的直接切换入口。#1162 为当时的 Logo 加的 `html.is-win .project-header .header-center { display: none; }` 让开关在所有 Windows 版本上都不可见，已删除；不得再按平台隐藏中段。开关在 Windows 第二行，不进右上 148px 原生窗控区。临时项目的两枚按钮（`.scratch-promote-btn`）可缩、省略并带 title，否则 760px 时会盖住开关。回归：`workbench-header-layout.test.mjs`（无 is-win 隐藏规则）与 `titlebar-alignment-ui.mjs`（三平台 × 中/英/阿、临时项目：开关可见、中心可点中、拖拽区、点击切换两向）。
+**Windows 顶栏中段必须显示（0.98.0）**：中段 `.header-center` 现在是「对话 | 工作台」开关（dev-board#1479），也是两种视图之间唯一的直接切换入口。#1162 为当时的 Logo 加的 `html.is-win .project-header .header-center { display: none; }` 让开关在所有 Windows 版本上都不可见，已删除；不得再按平台隐藏中段。开关在 Windows 第二行，不进右上 148px 原生窗控区。临时项目的两枚按钮（`.scratch-promote-btn`）放不下时整枚收进「⋯」，不缩、不省略（见下段）。回归：`workbench-header-layout.test.mjs`（无 is-win 隐藏规则）与 `titlebar-alignment-ui.mjs`（三平台 × 中/英/阿、临时项目：开关可见、中心可点中、拖拽区、点击切换两向）。
 
 顶栏对齐（dev-board#1567）：普通与 compact 模式共用 40px 内容高度，避免窗口缩窄时相对 macOS 交通灯下移；项目名保留 block 单行省略，以控件高度减边框作为行高，箭头与状态内容显式居中。768px 以下中央模式组进入正常横向布局，不再把固定高度标题栏改成纵向堆叠。`tests/project-home/titlebar-alignment-ui.mjs` 用合成 API 在真实 H5 上检查中英、四种宽度及三种平台 CSS；平台 CSS 模拟不等于 Windows 原生验收。
+
+**顶栏切换不位移、放不下就收进「⋯」（dev-board#3030）**：`.header-left` 与 `.header-right` 都是 `flex: 1 1 0` 且能缩到比内容窄，两段永远等宽，「对话 | 工作台」的位置只由窗口宽度和语言决定；给任何一段加 `flex-shrink: 0` 或按内容撑开，切换模式时开关就会横跳（Windows 实测 28–52px）。选中项是粗体，`.mode-switch-label::after` 按粗体预留宽度。
+放不下的内容由 `pages/project-overview/headerFold.js` 实测后逐步收起（ResizeObserver + MutationObserver，不看窗口断点，因为 20 种语言的字长差很多），已收的步骤写在 `.project-header` 的 `data-fold`，`project-overview.scss` 按它隐藏。**顶栏新增按钮要同时做三件事**：在 `START_STEPS` / `END_STEPS` 排好次序、在 scss 的 `data-fold` 表里加一行、在 `headerMoreItems` 里加对应菜单项；只缩短文字的步骤（语言名、协作状态文字等）不进菜单，全文留在 title / aria-label。协作标签剩不到 60px 文字时只留圆点。进菜单的步骤写 `menu: true`：客户视角没有「⋯」，这些步骤在那里一律跳过，否则「设置」「语言」会无处可找。收起的按钮若正有焦点，焦点移到「⋯」。
+回归：`tests/project-home/topbar-switch-steady-ui.mjs`（真实浏览器，20 种语言 × 6 档宽度 × 三种平台样式，量位移、遮挡、切字、菜单可达；先起本地 H5，用 `TOPBAR_BASE` 指过去）与 `narrow-topbar-rail.test.mjs`。
 
 ## 窗口外壳与菜单栏（2026-08-16）
 

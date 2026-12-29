@@ -113,6 +113,26 @@ class ClientAgentServiceTest {
         verify(runner, times(1)).answer(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
+    /** The number by which a computer recognises what it published: kept when publishing again, another one after deleting (dev-board#3010). */
+    @Test
+    void anAssistantPublishedAnewAfterDeletingHasAnotherNumberAndClientsNeverGetIt() {
+        Map<String, Object> first = service.publish(projectId, lawyer, publishBody("甲")), again = service.publish(projectId, lawyer, publishBody("乙"));
+        assertTrue(first.get("agentId") instanceof Long id && id > 0, first.toString());
+        assertEquals(first.get("agentId"), again.get("agentId"));
+        assertEquals(2, again.get("version"));
+        service.delete(projectId, lawyer);
+        Map<String, Object> anew = service.publish(projectId, lawyer, publishBody("丙"));
+        assertEquals(1, anew.get("version"));
+        assertNotEquals(first.get("agentId"), anew.get("agentId"));
+        assertEquals(anew.get("agentId"), service.get(projectId, lawyer).get("agentId"));
+
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        answers("最长六个月。", "客户须知/n0.md");
+        String seen = service.portal(client) + " " + service.ask(client, "试用期最长多久？", "k1") + " " + service.portal(client) + " " + messages(client);
+        assertTrue(seen.contains("最长六个月"), seen);
+        assertFalse(seen.contains("agentId"), seen);
+    }
+
     /** The region check needs the client's own whereabouts, although the lawyer pays (dev-board#2990). */
     @Test
     void theAnswerIsAskedForInTheClientsName() {
