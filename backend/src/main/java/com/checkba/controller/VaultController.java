@@ -254,7 +254,8 @@ public class VaultController {
                                                     @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
             String category = category(body);
-            String markdown = VaultReview.withProps(str(body, "markdown"), review.savedProps(category, null, null, null, null, false));
+            String cleaned = VaultReview.stripLeadingBlankLines(str(body, "markdown"));
+            String markdown = VaultReview.withProps(cleaned, review.savedProps(category, null, null, null, null, false));
             return vault.createUnique(folderFor(body, category), str(body, "name"), markdown);
         });
     }

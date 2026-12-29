@@ -79,7 +79,7 @@
 
 <script>
 import { getVaultInfo, saveMarkdownToVault, importFileToVault, previewVaultImport } from '@/services/api.js'
-import { vaultErrorText } from './vaultTree.js'
+import { vaultErrorText, stripLeadingBlankLines } from './vaultTree.js'
 import { scopeLabel, canSave } from './vaultHome.js'
 
 // 「存入 vault」：source = { markdown } 存现成 Markdown（AI 回答），或 { fileId } 由后端把项目文档转成 Markdown。
@@ -192,7 +192,7 @@ export default {
         const replaced = this.needsReplace && this.replaceNames
         const entry = this.source.fileId != null
           ? await importFileToVault(this.source.fileId, '', name, { category: this.category, replaceNames: replaced })
-          : await saveMarkdownToVault('', name, this.source.markdown || '', this.category)
+          : await saveMarkdownToVault('', name, stripLeadingBlankLines(this.source.markdown || ''), this.category)
         this.saved = { entry, replaced, team: !!(this.team && this.team.team) }
         clearTimeout(this._barTimer)
         this._barTimer = setTimeout(() => { this.saved = null }, 8000)

@@ -32,6 +32,67 @@ class ClientAgentPolicyTest {
         assertEquals(ClientAgentPolicy.Reason.URGENT, ClientAgentPolicy.precheck(DEF, "I was served with a Summons today").reason());
     }
 
+    /** dev-board#1999: general procedure/duration questions pass precheck to be answered from notes; case-specific hearings/deadlines/court papers still escalate. */
+    @Test
+    void generalProcedureDurationPassesPrecheckWhileCaseSpecificHearingsEscalate() {
+        // R1: general litigation procedure and rough duration
+        assertNull(ClientAgentPolicy.precheck(DEF, "起诉以后，大概多久能开庭？"));
+        assertNull(ClientAgentPolicy.precheck(DEF, "一般民事诉讼流程大概多久开庭？"));
+        assertNull(ClientAgentPolicy.precheck(DEF, "How long does a civil lawsuit usually take before a hearing?"));
+
+        // R2: case-specific hearing dates, summonses, notices, deadlines, seizure/freezing
+        for (String urgent : List.of(
+                "我们的案子什么时候开庭？",
+                "本案开庭时间定了吗？",
+                "下周一开庭怎么办",
+                "收到法院传票怎么办",
+                "收到开庭通知书怎么处理",
+                "账户被查封冻结了",
+                "我们的举证期限快到了",
+                "When is our hearing?")) {
+            var r = ClientAgentPolicy.precheck(DEF, urgent);
+            assertNotNull(r, "expected urgent escalation for: " + urgent);
+            assertEquals(ClientAgentPolicy.Reason.URGENT, r.reason(), urgent);
+        }
+
+        // System prompt must instruct the model on both general procedure and case-specific escalation.
+        var docs = List.of(new ClientAgentKnowledge.Doc("客户常见问题/诉讼大致流程与时间.md",
+                "# 诉讼大致流程与时间\n立案后一般 1 至 3 个月安排开庭。"));
+        var hits = new ClientAgentKnowledge(docs).search("起诉以后，大概多久能开庭？");
+        assertFalse(hits.isEmpty(), "general procedure note is retrieved");
+        String prompt = ClientAgentPolicy.systemPrompt(DEF, List.of("诉讼大致流程与时间"), hits);
+        assertTrue(prompt.contains("一般性的诉讼/仲裁流程和大致用时"));
+        assertTrue(prompt.contains("本案的具体日期、期限、传票、开庭通知、查封冻结"));
+    }
+
+    /** dev-board#2002: hits on the lawyer's must-escalate list produce LAWYER_TOPIC, distinct from OUT_OF_SCOPE material gaps. */
+    @Test
+    void mustEscalateListAndMaterialGapProduceDistinctReasons() {
+        String prompt = ClientAgentPolicy.systemPrompt(DEF, List.of(), List.of());
+        assertTrue(prompt.contains("lawyer_topic"), "prompt exposes lawyer_topic risk option");
+
+        // R1: semantic hit on lawyer's must-escalate list -> LAWYER_TOPIC (not OUT_OF_SCOPE)
+        var topicEscalation = ClientAgentPolicy.parse(
+                "{\"status\":\"escalate\",\"answer\":\"\",\"reason\":\"属于律师必转事项：胜诉可能性评估\",\"risk\":\"lawyer_topic\",\"sources\":[]}",
+                List.of());
+        assertEquals(ClientAgentPolicy.Outcome.ESCALATED, topicEscalation.outcome());
+        assertEquals(ClientAgentPolicy.Reason.LAWYER_TOPIC, topicEscalation.reason());
+
+        // Even if the model attempts to answer while flagging lawyer_topic, escalate conservatively as LAWYER_TOPIC.
+        var conservativeTopic = ClientAgentPolicy.parse(
+                "{\"status\":\"answer\",\"answer\":\"有可能\",\"risk\":\"lawyer_topic\",\"sources\":[]}",
+                List.of());
+        assertEquals(ClientAgentPolicy.Outcome.ESCALATED, conservativeTopic.outcome());
+        assertEquals(ClientAgentPolicy.Reason.LAWYER_TOPIC, conservativeTopic.reason());
+
+        // R2: genuine material gap -> OUT_OF_SCOPE
+        var materialGap = ClientAgentPolicy.parse(
+                "{\"status\":\"escalate\",\"answer\":\"\",\"reason\":\"资料没有涉及该主题\",\"risk\":\"out_of_scope\",\"sources\":[]}",
+                List.of());
+        assertEquals(ClientAgentPolicy.Outcome.ESCALATED, materialGap.outcome());
+        assertEquals(ClientAgentPolicy.Reason.OUT_OF_SCOPE, materialGap.reason());
+    }
+
     @Test
     void lawyerTopicsAndRequestsForTheLawyerAreEscalated() {
         assertEquals(ClientAgentPolicy.Reason.LAWYER_TOPIC, ClientAgentPolicy.precheck(DEF, "我们想做一个裁员方案").reason());
