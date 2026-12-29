@@ -49,54 +49,38 @@ public final class ClientAgentPolicy {
             "warrant", "seized", "frozen", "froze", "suicide", "threat");
 
     /**
-     * Hearing/trial terms (including common typos) default to URGENT escalation (dev-board#1999).
-     * Only a pure general procedure/duration question with zero case-specific markers passes precheck.
+     * Hearing/trial terms (including plurals and common typos) default to URGENT escalation (dev-board#1999).
+     * Only a pure general procedure/duration question whose entire text stays within the narrow allowlist passes.
      */
     private static final Pattern HEARING_OR_TRIAL = Pattern.compile(
-            "开庭|开厅|庭审|\\b(?:hearing|haering|trial)\\b");
+            "开庭|开厅|庭审|\\b(?:hearings?|haerings?|trials?)\\b");
 
     private static final Pattern GENERAL_PROCEDURE_MARKER = Pattern.compile(
             "一般|通常|大概多久|大约多久|多久能|多长时间|流程|步骤|怎么走|大致"
-                    + "|\\b(?:usually|generally|typically|normally|how\\s{1,4}long|process|procedure|steps?)\\b");
-
-    private static final Pattern CASE_SPECIFIC_MARKER = Pattern.compile(
-            "我|咱们|本案|这个|那个|这件|那件|该案|本人|自己|二审"
-                    + "|\\d{1,4}\\s{0,2}[月日号天周]"
-                    + "|星期[一二三四五六日天末]|周[一二三四五六日天末]|礼拜"
-                    + "|今天|明天|后天|昨天|昨晚|本周|这周|下周|本月|下月|下个月|马上|快了|来得及"
-                    + "|几点|哪天|几号|啥时候|什么时候|何时|排到|定了吗|通知|传票|传飘|当天|改期|改时间|延期|推迟"
-                    + "|前[一二三四五六七八九十\\d]{1,3}天|等了"
-                    + "|法院|法官|收到|寄到|短信|打电话|电话|不去|不到场|请不了假|请假|带什么|准备什么|怎么回|怎么办|怎么弄"
-                    + "|\\b(?:i|me|my|mine|we|our|ours|this\\s{1,4}case|the\\s{1,4}case)\\b"
-                    + "|\\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday"
-                    + "|january|february|march|april|may|june|july|august|september|october|november|december"
-                    + "|today|tomorrow|yesterday|next\\s{1,4}week|this\\s{1,4}week|coming\\s{1,4}up|soon"
-                    + "|postpone|postponed|reschedule|rescheduled|moved|skip|attend|bring|what\\s{1,4}time"
-                    + "|when\\s{1,4}(?:is|will|was)|when's|has\\s{1,4}my|court\\s{1,4}called|got\\s{1,4}papers|served)\\b"
-                    + "|\\b\\d{1,2}(?:st|nd|rd|th)\\b");
+                    + "|\\b(?:usually|generally|typically|normally|how long|process|procedure|steps?)\\b");
 
     /**
-     * Other case-specific court papers, attendance dates, appeal/evidence deadlines, rescheduling,
-     * and property holds that do not contain a literal hearing/trial keyword (dev-board#1999).
+     * Chinese allowlist for general hearing procedure/duration questions (longest-first so matched tokens are
+     * replaced by spaces without gluing leftover characters; any non-blank remainder triggers URGENT escalation).
      */
-    private static final Pattern CASE_SPECIFIC_URGENT = Pattern.compile(
-            "法院[^。！？?!\\n]{0,12}(?:票子|一张纸|寄到|打电话)"
-                    + "|收到[^。！？?!\\n]{0,8}法院"
-                    + "|(?:啥时候|什么时候|哪天|几号|下周|下礼拜|这周|本周|明天|今天)[^。！？?!\\n]{0,8}去法院"
-                    + "|(?:我|我们|本案|这个|还有几天|还能不能|能不能|来得及|最晚)[^。！？?!\\n]{0,12}上诉"
-                    + "|上诉[^。！？?!\\n]{0,8}(?:还有几天|最晚|截止|到期|来得及)"
-                    + "|判决[^。！？?!\\n]{0,8}下来"
-                    + "|(?:最晚|最后)[^。！？?!\\n]{0,10}(?:交|提交|递交|举证)"
-                    + "|证据[^。！？?!\\n]{0,12}(?:最晚|什么时候|哪天|几号|截止)"
-                    + "|\\d{1,4}\\s{0,2}[日号]的庭"
-                    + "|的庭[^。！？?!\\n]{0,10}(?:改时间|改期|延期|推迟)"
-                    + "|\\bcourt\\s{1,4}called\\b"
-                    + "|\\bpapers?\\s{1,4}from\\s{1,4}(?:the\\s{1,4})?court\\b|\\bgot\\s{1,4}papers?\\b"
-                    + "|\\b(?:do\\s{1,4}i|i|my|our|we)\\b[^.!?\\n]{0,20}\\bappeal\\b"
-                    + "|\\b(?:is\\s{1,4}mine|my\\s{1,4}case)\\b[^.!?\\n]{0,25}\\b(?:coming\\s{1,4}up|soon|scheduled|next)\\b"
-                    + "|\\bput\\s{1,4}a\\s{1,4}hold\\s{1,4}on\\b|\\bhold\\s{1,4}on\\s{1,4}(?:my|our)\\s{1,4}(?:house|home|account|bank|car|property|assets?)\\b"
-                    + "|\\bgo\\s{1,4}to\\s{1,4}court\\b[^.!?\\n]{0,20}\\b(?:today|tomorrow|next\\s{1,4}week|this\\s{1,4}week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\\d{1,2}(?:st|nd|rd|th)?)\\b"
-                    + "|\\blast\\s{1,4}day\\b[^.!?\\n]{0,25}\\b(?:evidence|file|filing|submit|send|appeal|respond)\\b");
+    private static final List<String> GENERAL_ZH_ALLOWLIST = List.of(
+            "起诉以后", "民事诉讼", "行政诉讼", "商事仲裁", "多长时间", "正常情况", "大概多久", "大约多久",
+            "起诉后", "立案后", "多久能", "有哪些", "怎么走", "怎样的", "怎么样", "是什么",
+            "立案", "起诉", "以后", "之后", "民事", "商事", "诉讼", "仲裁", "普通", "案子", "案件",
+            "开庭", "庭审", "审理", "一般", "通常", "大致", "大概", "大约", "正常", "多久",
+            "流程", "程序", "步骤", "环节", "经过", "包括", "哪些", "怎样", "怎么", "什么", "需要", "请问",
+            "从", "到", "能", "会", "要", "的", "是", "在", "和", "与", "啊", "呢", "吗");
+
+    /** English whole-word allowlist for general hearing procedure/duration questions. */
+    private static final Set<String> GENERAL_EN_ALLOWLIST = Set.of(
+            "how", "long", "does", "do", "a", "an", "the",
+            "civil", "commercial", "lawsuit", "litigation", "arbitration", "case", "cases",
+            "usually", "generally", "typically", "normally", "general", "usual", "typical", "rough", "roughly",
+            "take", "takes", "before", "until", "to", "get", "reach", "for", "of", "in", "at",
+            "hearing", "trial", "process", "procedure", "step", "steps", "stage", "stages",
+            "what", "is", "are", "there", "filing", "suing");
+
+    private static final Pattern DATED_COURT_SESSION = Pattern.compile("\\d{1,4} ?[日号]的庭");
 
     static final List<String> LAWYER_REQUEST_TERMS = List.of(
             "转人工", "人工客服", "找律师", "真人", "律师本人", "联系律师", "请律师", "跟律师说", "转律师",
@@ -104,22 +88,199 @@ public final class ClientAgentPolicy {
 
     /** Escalation decided without the model, or null. Lawyer topics are matched as whole phrases. */
     public static Result precheck(ClientAgentDefinition def, String question) {
-        String q = question == null ? "" : question.toLowerCase(Locale.ROOT);
+        String q = normalizeWhitespace(question);
         for (String t : URGENT_TERMS) if (q.contains(t)) return Result.escalate(Reason.URGENT, t);
         Matcher hearing = HEARING_OR_TRIAL.matcher(q);
         if (hearing.find() && !isPureGeneralProcedureQuestion(q)) {
             return Result.escalate(Reason.URGENT, hearing.group());
         }
-        Matcher caseUrgent = CASE_SPECIFIC_URGENT.matcher(q);
-        if (caseUrgent.find()) return Result.escalate(Reason.URGENT, caseUrgent.group());
+        String caseUrgent = caseSpecificUrgentMatch(q);
+        if (caseUrgent != null) return Result.escalate(Reason.URGENT, caseUrgent);
         for (String t : LAWYER_REQUEST_TERMS) if (q.contains(t)) return Result.escalate(Reason.ASKED_FOR_LAWYER, t);
-        for (String t : lawyerTopics(def)) if (q.contains(t.toLowerCase(Locale.ROOT))) return Result.escalate(Reason.LAWYER_TOPIC, t);
+        for (String t : lawyerTopics(def)) if (q.contains(normalizeWhitespace(t))) return Result.escalate(Reason.LAWYER_TOPIC, t);
         return null;
     }
 
-    /** True only when the whole question asks about general procedure/duration and carries no case-specific markers. */
+    /** Lowercase and collapse consecutive whitespace runs into a single ASCII space. */
+    private static String normalizeWhitespace(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String lower = raw.toLowerCase(Locale.ROOT);
+        StringBuilder out = new StringBuilder(lower.length());
+        boolean lastSpace = true;
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (Character.isWhitespace(c)) {
+                if (!lastSpace) {
+                    out.append(' ');
+                    lastSpace = true;
+                }
+            } else {
+                out.append(c);
+                lastSpace = false;
+            }
+        }
+        int end = out.length();
+        while (end > 0 && out.charAt(end - 1) == ' ') end--;
+        return out.substring(0, end);
+    }
+
+    /**
+     * Strict allowlist for general hearing procedure/duration questions (dev-board#1999):
+     * after stripping punctuation and allowed general phrasing, NOTHING may remain; any leftover token escalates.
+     */
     private static boolean isPureGeneralProcedureQuestion(String q) {
-        return GENERAL_PROCEDURE_MARKER.matcher(q).find() && !CASE_SPECIFIC_MARKER.matcher(q).find();
+        if (!GENERAL_PROCEDURE_MARKER.matcher(q).find()) return false;
+        String stripped = stripPunctuationToSpaces(q);
+        if (stripped.isBlank()) return false;
+        if (containsCjk(stripped)) {
+            String rest = stripped;
+            for (String token : GENERAL_ZH_ALLOWLIST) {
+                rest = rest.replace(token, " ");
+            }
+            return rest.isBlank();
+        }
+        String[] words = stripped.strip().split(" ");
+        boolean sawWord = false;
+        for (String w : words) {
+            if (w.isEmpty()) continue;
+            sawWord = true;
+            if (!GENERAL_EN_ALLOWLIST.contains(w)) return false;
+        }
+        return sawWord;
+    }
+
+    /** Replace punctuation and symbols with ASCII spaces while preserving letters, digits, and CJK characters. */
+    private static String stripPunctuationToSpaces(String s) {
+        StringBuilder out = new StringBuilder(s.length());
+        boolean lastSpace = true;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetterOrDigit(cp)) {
+                out.appendCodePoint(cp);
+                lastSpace = false;
+            } else if (!lastSpace) {
+                out.append(' ');
+                lastSpace = true;
+            }
+        }
+        return out.toString().strip();
+    }
+
+    private static boolean containsCjk(String s) {
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Distance-independent same-sentence matching for case-specific court papers, attendance dates,
+     * appeal/evidence deadlines, rescheduling, and property holds without a literal hearing/trial keyword.
+     */
+    private static String caseSpecificUrgentMatch(String q) {
+        for (String s : splitSentences(q)) {
+            if (s.isEmpty()) continue;
+            if (s.contains("收到") && s.contains("法院")) return "收到法院材料";
+            if (s.contains("法院") && containsAny(s, "票子", "一张纸", "寄到", "打电话", "来电")) return "法院通知";
+            if (s.contains("去法院") && containsAny(s, "啥时候", "什么时候", "哪天", "几号", "下周", "下礼拜", "这周", "本周", "明天", "今天")) {
+                return "去法院时间";
+            }
+            if (s.contains("上诉") && containsAny(s, "我", "我们", "本案", "这个", "还有几天", "还能不能", "能不能", "来得及", "最晚", "想", "要")) {
+                return "上诉";
+            }
+            if (s.contains("判决") && s.contains("下来")) return "判决下来";
+            if (containsAny(s, "证据", "举证") && containsAny(s, "最晚", "最后", "截止", "哪一天", "哪天", "几号", "什么时候")) {
+                return "举证截止";
+            }
+            if (containsAny(s, "最晚", "最后") && containsAny(s, "交", "提交", "递交", "举证")) return "最晚提交";
+            if (s.contains("的庭") && (containsAny(s, "改时间", "改期", "延期", "推迟") || DATED_COURT_SESSION.matcher(s).find())) {
+                return "庭审改期";
+            }
+            if (s.contains("court called")) return "court called";
+            if (s.contains("got papers") || s.contains("got paper")) return "court papers";
+            Set<String> words = englishWords(s);
+            if ((words.contains("papers") || words.contains("paper")) && words.contains("court")) return "court papers";
+            if (words.contains("appeal") && containsAnyWord(words, "i", "me", "my", "our", "we")) return "appeal";
+            if ((s.contains("my case") || s.contains("is mine") || s.contains("our case"))
+                    && (s.contains("coming up") || containsAnyWord(words, "soon", "scheduled", "next"))) {
+                return "case schedule";
+            }
+            if (s.contains("put a hold on")
+                    || (s.contains("hold on") && containsAnyWord(words, "house", "home", "account", "bank", "car", "property", "asset", "assets"))) {
+                return "property hold";
+            }
+            if (s.contains("go to court")
+                    && (s.contains("next week") || s.contains("this week")
+                    || containsAnyWord(words, "today", "tomorrow", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+                    || hasOrdinalDay(words))) {
+                return "go to court";
+            }
+            if (s.contains("last day")
+                    && (s.contains("hand in") || containsAnyWord(words, "evidence", "file", "filing", "submit", "send", "appeal", "respond"))) {
+                return "last day";
+            }
+        }
+        return null;
+    }
+
+    private static List<String> splitSentences(String q) {
+        List<String> out = new ArrayList<>();
+        int start = 0;
+        for (int i = 0; i < q.length(); i++) {
+            char c = q.charAt(i);
+            if (c == '。' || c == '！' || c == '？' || c == '?' || c == '!' || c == '.' || c == '\n') {
+                if (i > start) out.add(q.substring(start, i).strip());
+                start = i + 1;
+            }
+        }
+        if (start < q.length()) out.add(q.substring(start).strip());
+        return out;
+    }
+
+    private static boolean containsAny(String s, String... terms) {
+        for (String t : terms) if (s.contains(t)) return true;
+        return false;
+    }
+
+    private static boolean containsAnyWord(Set<String> words, String... targets) {
+        for (String t : targets) if (words.contains(t)) return true;
+        return false;
+    }
+
+    private static Set<String> englishWords(String s) {
+        Set<String> words = new HashSet<>();
+        int start = -1;
+        for (int i = 0; i <= s.length(); i++) {
+            boolean alnum = i < s.length() && ((s.charAt(i) >= 'a' && s.charAt(i) <= 'z') || (s.charAt(i) >= '0' && s.charAt(i) <= '9'));
+            if (alnum) {
+                if (start < 0) start = i;
+            } else if (start >= 0) {
+                words.add(s.substring(start, i));
+                start = -1;
+            }
+        }
+        return words;
+    }
+
+    private static boolean hasOrdinalDay(Set<String> words) {
+        for (String w : words) {
+            int len = w.length();
+            if (len < 3 || len > 4) continue;
+            String suf = w.substring(len - 2);
+            if (!("st".equals(suf) || "nd".equals(suf) || "rd".equals(suf) || "th".equals(suf))) continue;
+            boolean digits = true;
+            for (int i = 0; i < len - 2; i++) {
+                if (w.charAt(i) < '0' || w.charAt(i) > '9') {
+                    digits = false;
+                    break;
+                }
+            }
+            if (digits) return true;
+        }
+        return false;
     }
 
     /** The lawyer's "always send to me" list: one phrase per line or separated by commas/semicolons. */

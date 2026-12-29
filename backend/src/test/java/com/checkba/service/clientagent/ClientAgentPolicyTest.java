@@ -97,7 +97,44 @@ class ClientAgentPolicyTest {
                 "Just curious, generally, can the hearing on the 15th be postponed?",
                 "Do I have to go to court next week?",
                 "What is the last day to send in evidence?",
-                "I was served yesterday")) {
+                "I was served yesterday",
+                // 19 Chinese case-specific hearing sentences (Chinese numerals, relative dates, mixed/long forms)
+                "十五号开庭，一般流程是怎样的？",
+                "九月三日开庭，流程是什么？",
+                "三月十号开庭一般要多长时间",
+                "9/3开庭，流程大概怎么走",
+                "下星期开庭，一般要准备哪些步骤",
+                "明早开庭，流程是什么",
+                "后日开庭流程是什么",
+                "过两天开庭，一般流程怎么走",
+                "月底开庭，一般要多久能结束",
+                "年后开庭，流程是什么样",
+                "老公的案子开庭一般要多久",
+                "公司被告了，开庭流程是什么",
+                "对方说开庭要改日子，一般可以吗",
+                "开庭没去成，一般会怎样",
+                "错过开庭了，一般会怎么处理",
+                "开庭地址换了，流程还一样吗",
+                "案子已经立案三个月，一般还要多久能开庭",
+                "一般多久能开庭？都等半年了",
+                "一般民事案件的流程大致是立案、送达、举证、调解然后才轮到开庭这一步，中间还有很多很多环节说都说不完，那么十五号那次开庭是不是可以晚一点",
+                // 6 English date/plural hearing sentences + extra-whitespace variant
+                "The hearing is on 9/3, what is the usual process?",
+                "What is the process for the hearing on Jan 5?",
+                "How long is the trial tonight?",
+                "His trial is this Fri, what's the usual procedure?",
+                "The hearing is in two weeks. What are the steps?",
+                "two hearings are listed for Monday",
+                "How long is the hearing next     week?",
+                // 8 long-distance same-sentence case-specific non-hearing sentences
+                "收到了一份从很远的地方寄过来的盖着红章的来自法院的材料",
+                "法院那边的工作人员今天上午十点多的时候给家里老人打电话",
+                "我对这个一审的结果非常非常不满意所以想提上诉",
+                "最晚得在哪一天之前把所有的证据和说明材料交过去",
+                "I really am very unhappy with how all of this ended and want to file an appeal",
+                "What is the last day that I am still allowed to hand in all of the evidence?",
+                "My case has been waiting for ages and ages, will it be coming up soon?",
+                "Do I have to go to court with my husband and the kids next week?")) {
             var r = ClientAgentPolicy.precheck(DEF, urgent);
             assertNotNull(r, "expected urgent escalation for: " + urgent);
             assertEquals(ClientAgentPolicy.Reason.URGENT, r.reason(), urgent);
