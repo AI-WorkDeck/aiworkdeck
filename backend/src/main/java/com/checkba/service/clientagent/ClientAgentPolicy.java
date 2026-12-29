@@ -37,24 +37,66 @@ public final class ClientAgentPolicy {
     public record Turn(String question, String answer) {}
 
     /**
-     * Urgent matters: specific deadlines, court papers, hearing notices, detention, seizure/freezing, safety.
-     * Bare "开庭" is intentionally omitted (dev-board#1999) so general procedure/duration questions ("起诉以后，大概多久能开庭？")
-     * can be answered from vetted notes; case-specific hearing questions are caught by {@link #CASE_SPECIFIC_HEARING}.
+     * Urgent matters: specific deadlines, court papers, detention, seizure/freezing, preservation, safety.
+     * Hearing/trial terms are handled by {@link #HEARING_OR_TRIAL} (default-escalate, narrow allowlist for
+     * pure general procedure/duration questions without any case-specific markers; dev-board#1999).
      */
     static final List<String> URGENT_TERMS = List.of(
-            "传票", "开庭通知", "开庭传票", "开庭时间", "开庭日期", "什么时候开庭", "何时开庭", "哪天开庭", "几号开庭", "几点开庭",
-            "今天开庭", "明天开庭", "后天开庭", "本周开庭", "这周开庭", "下周开庭", "本月开庭", "下月开庭", "下个月开庭",
-            "改期开庭", "延期开庭",
-            "拘留", "逮捕", "被抓", "带走", "查封", "冻结", "扣押", "强制执行", "判决书", "裁定书", "起诉状", "应诉通知",
+            "传票", "传飘", "开庭通知", "开庭传票", "开庭时间", "开庭日期",
+            "拘留", "逮捕", "被抓", "带走", "查封", "冻结", "冻住", "被封", "扣押", "保全", "强制执行", "判决书", "裁定书", "起诉状", "应诉通知",
             "上诉期", "举证期限", "答辩期", "最后期限", "截止日期", "明天到期", "今天到期", "律师函", "仲裁通知", "限期", "自杀", "威胁",
-            "summons", "subpoena", "arrested", "detained", "deadline", "court date", "hearing date", "served with", "police",
-            "warrant", "seized", "frozen", "suicide", "threat");
+            "summons", "subpoena", "arrested", "detained", "deadline", "court date", "hearing date", "served with", "was served", "been served", "police",
+            "warrant", "seized", "frozen", "froze", "suicide", "threat");
 
-    /** Case-specific hearing references (dev-board#1999): e.g. "我们的案子什么时候开庭？", "下周一开庭怎么办", "when is our hearing?". */
-    private static final Pattern CASE_SPECIFIC_HEARING = Pattern.compile(
-            "(?:今天|明天|后天|本周|这周|下周|本月|下月|下个月|什么时候|何时|哪天|几号|几点|具体|我们|本案|这个案子|该案|我方|我的案子|我案子)[^。！？?!\\n]{0,12}开庭"
-                    + "|开庭[^。！？?!\\n]{0,6}(?:通知|传票|时间|日期|地点|当天|改期|延期|几点|哪天|几号)"
-                    + "|\\b(?:when\\s+is|our|my)\\s+(?:[a-z]+\\s+){0,3}(?:hearing|trial)\\b");
+    /**
+     * Hearing/trial terms (including common typos) default to URGENT escalation (dev-board#1999).
+     * Only a pure general procedure/duration question with zero case-specific markers passes precheck.
+     */
+    private static final Pattern HEARING_OR_TRIAL = Pattern.compile(
+            "开庭|开厅|庭审|\\b(?:hearing|haering|trial)\\b");
+
+    private static final Pattern GENERAL_PROCEDURE_MARKER = Pattern.compile(
+            "一般|通常|大概多久|大约多久|多久能|多长时间|流程|步骤|怎么走|大致"
+                    + "|\\b(?:usually|generally|typically|normally|how\\s+long|process|procedure|steps?)\\b");
+
+    private static final Pattern CASE_SPECIFIC_MARKER = Pattern.compile(
+            "我|咱们|本案|这个|那个|这件|那件|该案|本人|自己|二审"
+                    + "|\\d+\\s*[月日号天周]"
+                    + "|星期[一二三四五六日天末]|周[一二三四五六日天末]|礼拜"
+                    + "|今天|明天|后天|昨天|昨晚|本周|这周|下周|本月|下月|下个月|马上|快了|来得及"
+                    + "|几点|哪天|几号|啥时候|什么时候|何时|排到|定了吗|通知|传票|传飘|当天|改期|改时间|延期|推迟"
+                    + "|前[一二三四五六七八九十\\d]{1,3}天|等了"
+                    + "|法院|法官|收到|寄到|短信|打电话|电话|不去|不到场|请不了假|请假|带什么|准备什么|怎么回|怎么办|怎么弄"
+                    + "|\\b(?:i|me|my|mine|we|our|ours|this\\s+case|the\\s+case)\\b"
+                    + "|\\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+                    + "|january|february|march|april|may|june|july|august|september|october|november|december"
+                    + "|today|tomorrow|yesterday|next\\s+week|this\\s+week|coming\\s+up|soon"
+                    + "|postpone|postponed|reschedule|rescheduled|moved|skip|attend|bring|what\\s+time"
+                    + "|when\\s+(?:is|will|was)|when's|has\\s+my|court\\s+called|got\\s+papers|served)\\b"
+                    + "|\\b\\d{1,2}(?:st|nd|rd|th)\\b");
+
+    /**
+     * Other case-specific court papers, attendance dates, appeal/evidence deadlines, rescheduling,
+     * and property holds that do not contain a literal hearing/trial keyword (dev-board#1999).
+     */
+    private static final Pattern CASE_SPECIFIC_URGENT = Pattern.compile(
+            "法院[^。！？?!\\n]{0,12}(?:票子|一张纸|寄到|打电话)"
+                    + "|收到[^。！？?!\\n]{0,8}法院"
+                    + "|(?:啥时候|什么时候|哪天|几号|下周|下礼拜|这周|本周|明天|今天)[^。！？?!\\n]{0,8}去法院"
+                    + "|(?:我|我们|本案|这个|还有几天|还能不能|能不能|来得及|最晚)[^。！？?!\\n]{0,12}上诉"
+                    + "|上诉[^。！？?!\\n]{0,8}(?:还有几天|最晚|截止|到期|来得及)"
+                    + "|判决[^。！？?!\\n]{0,8}下来"
+                    + "|(?:最晚|最后)[^。！？?!\\n]{0,10}(?:交|提交|递交|举证)"
+                    + "|证据[^。！？?!\\n]{0,12}(?:最晚|什么时候|哪天|几号|截止)"
+                    + "|\\d+\\s*[日号]的庭"
+                    + "|的庭[^。！？?!\\n]{0,10}(?:改时间|改期|延期|推迟)"
+                    + "|\\bcourt\\s+called\\b"
+                    + "|\\bpapers?\\s+from\\s+(?:the\\s+)?court\\b|\\bgot\\s+papers?\\b"
+                    + "|\\b(?:do\\s+i|i|my|our|we)\\b[^.!?\\n]{0,20}\\bappeal\\b"
+                    + "|\\b(?:is\\s+mine|my\\s+case)\\b[^.!?\\n]{0,25}\\b(?:coming\\s+up|soon|scheduled|next)\\b"
+                    + "|\\bput\\s+a\\s+hold\\s+on\\b|\\bhold\\s+on\\s+(?:my|our)\\s+(?:house|home|account|bank|car|property|assets?)\\b"
+                    + "|\\bgo\\s+to\\s+court\\b[^.!?\\n]{0,20}\\b(?:today|tomorrow|next\\s+week|this\\s+week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\\d{1,2}(?:st|nd|rd|th)?)\\b"
+                    + "|\\blast\\s+day\\b[^.!?\\n]{0,25}\\b(?:evidence|file|filing|submit|send|appeal|respond)\\b");
 
     static final List<String> LAWYER_REQUEST_TERMS = List.of(
             "转人工", "人工客服", "找律师", "真人", "律师本人", "联系律师", "请律师", "跟律师说", "转律师",
@@ -64,11 +106,20 @@ public final class ClientAgentPolicy {
     public static Result precheck(ClientAgentDefinition def, String question) {
         String q = question == null ? "" : question.toLowerCase(Locale.ROOT);
         for (String t : URGENT_TERMS) if (q.contains(t)) return Result.escalate(Reason.URGENT, t);
-        Matcher hearing = CASE_SPECIFIC_HEARING.matcher(q);
-        if (hearing.find()) return Result.escalate(Reason.URGENT, hearing.group());
+        Matcher hearing = HEARING_OR_TRIAL.matcher(q);
+        if (hearing.find() && !isPureGeneralProcedureQuestion(q)) {
+            return Result.escalate(Reason.URGENT, hearing.group());
+        }
+        Matcher caseUrgent = CASE_SPECIFIC_URGENT.matcher(q);
+        if (caseUrgent.find()) return Result.escalate(Reason.URGENT, caseUrgent.group());
         for (String t : LAWYER_REQUEST_TERMS) if (q.contains(t)) return Result.escalate(Reason.ASKED_FOR_LAWYER, t);
         for (String t : lawyerTopics(def)) if (q.contains(t.toLowerCase(Locale.ROOT))) return Result.escalate(Reason.LAWYER_TOPIC, t);
         return null;
+    }
+
+    /** True only when the whole question asks about general procedure/duration and carries no case-specific markers. */
+    private static boolean isPureGeneralProcedureQuestion(String q) {
+        return GENERAL_PROCEDURE_MARKER.matcher(q).find() && !CASE_SPECIFIC_MARKER.matcher(q).find();
     }
 
     /** The lawyer's "always send to me" list: one phrase per line or separated by commas/semicolons. */

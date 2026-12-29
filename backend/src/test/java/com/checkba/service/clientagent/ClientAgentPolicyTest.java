@@ -32,15 +32,20 @@ class ClientAgentPolicyTest {
         assertEquals(ClientAgentPolicy.Reason.URGENT, ClientAgentPolicy.precheck(DEF, "I was served with a Summons today").reason());
     }
 
-    /** dev-board#1999: general procedure/duration questions pass precheck to be answered from notes; case-specific hearings/deadlines/court papers still escalate. */
+    /** dev-board#1999: general procedure/duration questions pass precheck to be answered from notes; case-specific hearings/deadlines/court papers default-escalate. */
     @Test
     void generalProcedureDurationPassesPrecheckWhileCaseSpecificHearingsEscalate() {
-        // R1: general litigation procedure and rough duration
-        assertNull(ClientAgentPolicy.precheck(DEF, "起诉以后，大概多久能开庭？"));
-        assertNull(ClientAgentPolicy.precheck(DEF, "一般民事诉讼流程大概多久开庭？"));
-        assertNull(ClientAgentPolicy.precheck(DEF, "How long does a civil lawsuit usually take before a hearing?"));
+        // R1: pure general litigation procedure and rough duration (no case-specific markers)
+        for (String general : List.of(
+                "起诉以后，大概多久能开庭？",
+                "一般民事诉讼流程大概多久开庭？",
+                "开庭的流程一般是怎样的",
+                "普通案子从起诉到开庭要经过哪些步骤",
+                "How long does a civil lawsuit usually take before a hearing?")) {
+            assertNull(ClientAgentPolicy.precheck(DEF, general), "expected general procedure to pass precheck: " + general);
+        }
 
-        // R2: case-specific hearing dates, summonses, notices, deadlines, seizure/freezing
+        // R2: case-specific hearing dates, summonses, notices, deadlines, seizure/freezing, mixed & typo forms
         for (String urgent : List.of(
                 "我们的案子什么时候开庭？",
                 "本案开庭时间定了吗？",
@@ -49,7 +54,50 @@ class ClientAgentPolicyTest {
                 "收到开庭通知书怎么处理",
                 "账户被查封冻结了",
                 "我们的举证期限快到了",
-                "When is our hearing?")) {
+                "When is our hearing?",
+                // 12 case-specific hearing sentences (including mixed general+case questions)
+                "法院通知我15号开庭，我要准备什么？",
+                "9月3日开庭要带什么材料？",
+                "星期三开庭，我能不去吗？",
+                "周五开庭我请不了假怎么办",
+                "马上要开庭了，心里没底",
+                "法官打电话说要开庭，我该怎么回",
+                "开庭我可以不到场吗",
+                "收到短信让我去开庭",
+                "一般多久开庭？我这个都等了三个月了",
+                "起诉后一般多久开庭，另外我那个是不是快了？",
+                "朋友说开庭前三天要交材料，我这个来得及吗",
+                "二审开庭要我本人去吗",
+                // 12 additional Chinese case-specific sentences (appeal, seizure/freeze, summons, reschedule, typos)
+                "案子排到哪天开厅？",
+                "法院的票子寄到我老家了，怎么办？",
+                "我收到法院一张纸，说让我下礼拜过去",
+                "一般流程我知道了，那我啥时候去法院？",
+                "我还有几天可以上诉？",
+                "判决下来了，我还能不能上诉",
+                "证据最晚什么时候交？",
+                "我房子被封了怎么办",
+                "银行卡被法院冻住了",
+                "我的账户动不了了，是不是对方申请保全了",
+                "传飘收到了怎么弄",
+                "不是问我自己的，就是好奇，15号的庭能不能改时间",
+                // 16 additional English case-specific sentences
+                "The hearing is on Friday, what should I bring?",
+                "I have a hearing next Tuesday, do I need to attend?",
+                "When will the hearing be?",
+                "What time is the hearing in my case?",
+                "The court called and said I must come on the 15th",
+                "I got papers from the court, what now?",
+                "How long do I have to appeal?",
+                "How long does a case usually take, and is mine coming up soon?",
+                "Can I skip the trial on March 3?",
+                "when is my haering",
+                "My bank account was froze by the court",
+                "They put a hold on my house",
+                "Just curious, generally, can the hearing on the 15th be postponed?",
+                "Do I have to go to court next week?",
+                "What is the last day to send in evidence?",
+                "I was served yesterday")) {
             var r = ClientAgentPolicy.precheck(DEF, urgent);
             assertNotNull(r, "expected urgent escalation for: " + urgent);
             assertEquals(ClientAgentPolicy.Reason.URGENT, r.reason(), urgent);
