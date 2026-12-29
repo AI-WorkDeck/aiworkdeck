@@ -1754,7 +1754,11 @@ class ExtractionRunServiceTest {
     }
 
     private Map<String, Object> bodyIn(long project, long fileId) {
-        file(fileId, "合成合同.docx", filler(400, "供货")).setProjectId(project);
+        return bodyIn(project, fileId, filler(400, "供货"));
+    }
+
+    private Map<String, Object> bodyIn(long project, long fileId, String text) {
+        file(fileId, "合成合同.docx", text).setProjectId(project);
         String table = (String) docService.create(PLUGIN, project, USER, "审阅表", "tabular-review.table").get("id");
         Map<String, Object> b = body(table, List.of(fileId), List.of(col("law", "text", "适用法律？")));
         b.put("tableInstructions", "合成的整表说明");
@@ -1825,18 +1829,7 @@ class ExtractionRunServiceTest {
     @DisplayName("重启收尾读到运行之后案卷才被删：不把清空的内容写回来")
     void recoveryDoesNotBringBackTheContentOfADeletedCase() {
         long project = realCase();
-        ExtractionRun r = new ExtractionRun();
-        r.setId("01DELETEDCASERUN0000000000");
-        r.setPluginId(PLUGIN);
-        r.setProjectId(project);
-        r.setTableRef("t-deleted");
-        r.setUserId(USER);
-        r.setLanguage("zh-CN");
-        r.setStatus(ExtractionRun.RUNNING);
-        r.setTableInstructions("合成的整表说明");
-        r.setColumnsJson("law");
-        r.setCreatedAt(LocalDateTime.now());
-        runs.save(r);
+        ExtractionRun r = activeRunNotInMemory(project);
         ExtractionRunRepository hooked = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
         Mockito.doAnswer(inv -> {
             List<ExtractionRun> read = runs.findByStatusIn(inv.getArgument(0));
@@ -1851,6 +1844,136 @@ class ExtractionRunServiceTest {
             restarted.shutdown();
         }
         assertClosedWithoutContent(r.getId());
+    }
+
+    /** 库里还在进行、内存里没有的一次运行（上一次启动留下的）。 */
+    private ExtractionRun activeRunNotInMemory(long project) {
+        ExtractionRun r = new ExtractionRun();
+        r.setId("01DELETEDCASERUN0000000000");
+        r.setPluginId(PLUGIN);
+        r.setProjectId(project);
+        r.setTableRef("t-deleted");
+        r.setUserId(USER);
+        r.setLanguage("zh-CN");
+        r.setStatus(ExtractionRun.RUNNING);
+        r.setTableInstructions("合成的整表说明");
+        r.setColumnsJson("law");
+        r.setCreatedAt(LocalDateTime.now());
+        return runs.save(r);
+    }
+
+    @Test
+    @DisplayName("停一个不在内存里的运行，刚读到它案卷就被删：不把清空的内容写回来")
+    void stoppingARunNotInMemoryWritesNothingBackToADeletedCase() {
+        long project = realCase();
+        ExtractionRun r = activeRunNotInMemory(project);
+        ExtractionRunRepository hooked = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+        Mockito.doAnswer(inv -> {
+            java.util.Optional<ExtractionRun> read = runs.findById(inv.getArgument(0));
+            if (reads.incrementAndGet() == 2) deleteCase(project);
+            return read;
+        }).when(hooked).findById(anyString());
+        ExtractionRunService other = newService(hooked, cells, cost);
+        other.setPresence(new com.checkba.service.ProjectPresence(projects, tx));
+        try {
+            other.cancel(PLUGIN, project, r.getId());
+        } finally {
+            other.shutdown();
+        }
+        assertEquals(2, reads.get());
+        assertClosedWithoutContent(r.getId());
+    }
+
+    @Test
+    @DisplayName("以前删掉的案卷留下的进行中运行：重启时结束，不再占着名额")
+    void recoveryEndsARunWhoseCaseWentLongAgo() {
+        long project = realCase();
+        ExtractionRun r = activeRunNotInMemory(project);
+        projects.deleteById(project);
+
+        service.recoverInterrupted();
+
+        assertEquals(ExtractionRun.INTERRUPTED, runs.findById(r.getId()).orElseThrow().getStatus());
+        assertEquals(0, runs.countByUserIdAndStatusIn(USER, ExtractionRunService.ACTIVE), "占着名额");
+    }
+
+    @Test
+    @DisplayName("没能开始的运行，案卷也刚被删：不把清空的内容写回来")
+    void aFailedStartWritesNothingBackToADeletedCase() {
+        long project = realCase();
+        Map<String, Object> body = bodyIn(project, 304L);
+        ExtractionCellRepository hooked = Mockito.mock(ExtractionCellRepository.class, org.mockito.AdditionalAnswers.delegatesTo(cells));
+        java.util.concurrent.atomic.AtomicBoolean once = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Mockito.doAnswer(inv -> {
+            if (once.getAndSet(false)) {
+                deleteCase(project);
+                throw new IllegalStateException("合成的写库失败");
+            }
+            return cells.saveAll(inv.<List<ExtractionCell>>getArgument(0));
+        }).when(hooked).saveAll(any());
+        ExtractionRunService other = newService(runs, hooked, cost);
+        other.setPresence(new com.checkba.service.ProjectPresence(projects, tx));
+        try {
+            assertThrows(IllegalStateException.class, () -> other.start(PLUGIN, project, USER, body));
+        } finally {
+            other.shutdown();
+        }
+        assertClosedWithoutContent(runs.findAll().get(0).getId());
+    }
+
+    @Test
+    @DisplayName("最后一步才发现案卷已删：不发「抽取完成」的通知")
+    void aRunOfADeletedCaseIsNotAnnounced() throws Exception {
+        long project = realCase();
+        com.checkba.service.tabular.TabularAuditHook hook = Mockito.mock(com.checkba.service.tabular.TabularAuditHook.class);
+        service.setTabularAuditHook(hook);
+        model.rule = req -> {
+            deleteCase(project);
+            return req.answer("law", false, "null", "", "");
+        };
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 305L, "本合同适用香港法律。\n")).get("runId");
+        Map<?, ?> live = (Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(service, "live");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!live.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        assertTrue(live.isEmpty(), "运行还留在内存里");
+        Thread.sleep(200);
+        assertEquals(1, model.calls.get());
+        Mockito.verify(hook, Mockito.never()).onRunCompleted(any());
+        assertClosedWithoutContent(runId);
+    }
+
+    @Test
+    @DisplayName("顺带的计数没写成：已经答完的那次调用不重问，结果照样写出")
+    void aCountThatCouldNotBeSavedDoesNotAskTheModelAgain() throws Exception {
+        file(306, "a.docx", "本合同适用香港法律。\n");
+        ExtractionRunRepository hooked = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
+        java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger();
+        Mockito.doAnswer(inv -> {
+            if (armed.getAndSet(false)) {
+                refused.incrementAndGet();
+                throw new IllegalStateException("合成的写库失败");
+            }
+            return runs.save(inv.<ExtractionRun>getArgument(0));
+        }).when(hooked).save(any(ExtractionRun.class));
+        model.rule = req -> {
+            try {
+                Thread.sleep(ExtractionRunService.FLUSH_MS + 100); // 过了合并落库的间隔，下一次计数会真的写
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            armed.set(true);
+            return req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        };
+        service.shutdown();
+        service = newService(hooked, cells, cost);
+        String table = table();
+        String runId = start(table, List.of(306L), List.of(col("law", "text", "适用法律？")));
+        assertEquals("done", awaitFinished(runId).get("status"));
+        assertEquals(1, refused.get());
+        assertEquals(1, model.calls.get());
+        assertEquals("clause", cellsOf(table).get("306:law").get("basis"));
     }
 
     // ------------------------------------------------------------------ scripted model
