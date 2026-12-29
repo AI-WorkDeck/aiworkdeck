@@ -93,6 +93,13 @@ public class ProjectAiMessage {
     private String answeredModel;
 
     /**
+     * 从手机个人助理转存来的 AI 回答带着的生成合成标识（GB 45438-2025 附录 E 的 JSON，见 AigcLabel）；其他消息为 null。
+     * 与 amountNote 同一条规矩，不属于正文，上下文组装不读。
+     */
+    @Column(name = "aigc_label", length = 1000)
+    private String aigcLabel;
+
+    /**
      * 关联的会话分组 ID（预留，便于以后做多会话）
      */
     @Column(length = 64)
@@ -217,6 +224,8 @@ public class ProjectAiMessage {
 
     public String getAnsweredModel() { return answeredModel; }
     public void setAnsweredModel(String answeredModel) { this.answeredModel = answeredModel; }
+    public String getAigcLabel() { return aigcLabel; }
+    public void setAigcLabel(String aigcLabel) { this.aigcLabel = aigcLabel; }
     public String getConversationScope() { return conversationScope; }
     public void setConversationScope(String conversationScope) { this.conversationScope = conversationScope; }
     public String getConversationId() { return conversationId; }

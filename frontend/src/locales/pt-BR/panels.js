@@ -164,7 +164,6 @@ export default {
   "deStepReview": "2 Revisar",
   "deStepCreate": "3 Criar cópia",
   "deSelectedStrategies": "{count} selecionados",
-  "deReviewNotice": "Revise a pré-visualização e os avisos antes de criar uma cópia.",
   "deWorkflow": "Selecionar original → Pré-visualizar e criar cópia → Editar cópia → Restaurar localmente. As abas de documento não alteram a barra lateral.",
   "deResultEditing": "A cópia anonimizada está aberta para edição. O arquivo selecionado aqui não acompanha automaticamente a troca de abas de documento.",
   "dePdfResult": "O PDF anonimizado está aberto para revisão. Esta cópia rasterizada não pode ser editada ou restaurada diretamente.",

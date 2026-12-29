@@ -184,6 +184,7 @@ public class ScratchTransferService {
                 copied.setDisplayContent(remapReferences(message.getDisplayContent(), fileMap)); copied.setReasoning(message.getReasoning());
                 copied.setAmountNote(message.getAmountNote()); copied.setAnsweredModel(message.getAnsweredModel());
                 copied.setLocalOnly(message.getLocalOnly());
+                copied.setAigcLabel(message.getAigcLabel());
                 copied.setConversationTitle(message.getConversationTitle()); copied.setConversationScope(message.getConversationScope());
                 copied.setCreatedAt(message.getCreatedAt());
                 ProjectAiMessage saved = messages.save(copied);

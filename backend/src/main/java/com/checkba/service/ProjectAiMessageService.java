@@ -803,6 +803,7 @@ public class ProjectAiMessageService {
             copy.setAmountNote(m.getAmountNote());
             copy.setAnsweredModel(m.getAnsweredModel());
             copy.setLocalOnly(m.getLocalOnly());
+            copy.setAigcLabel(m.getAigcLabel());
             copy.setClientRequestId(m.getClientRequestId());
             copy.setConversationId(newConversationId);
             copy.setConversationScope(source.get(0).getConversationScope());
