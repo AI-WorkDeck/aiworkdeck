@@ -92,7 +92,7 @@
 
 除此之外，每条请求从云端收下起只有 30 秒有效。云端把剩余时长（`remainingMs`）交给电脑，电脑取走后睡着、停住或网络耽搁超过这个时长，就不执行。这一项不在签名里：中转方改大也不会超过从电脑取件起的 30 秒，再往前由 `ts` 的 120 秒兜底。各端看到的是 `desktopStatus=TIMEOUT`，写操作要先查结果再决定重发。
 
-`WB_HELLO`（body `{}`）→ `{allowed:true}`，用来判断这台设备是否已允许。
+`WB_HELLO`（body `{}`）→ `{allowed:true, keepAwake:"on|auto|off"}`，用来判断这台设备是否已允许。`keepAwake` 是电脑上「保持电脑唤醒」的档位（开 / 仅 AI 工作时 / 关），手机和网页只显示，不能改。
 
 读取用的动作（只读；字段见 `mobile-v1.yaml` 的 `RemoteWorkbenchData`）：
 

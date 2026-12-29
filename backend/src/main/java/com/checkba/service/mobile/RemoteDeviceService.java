@@ -45,6 +45,10 @@ public class RemoteDeviceService {
 
     static final String ACTION_PREFIX = "WB_";
     static final String ENABLED_FOR = "remote_access.enabled_for";
+    static final String KEEP_AWAKE = "remote_access.keep_awake";
+    static final String KEEP_AWAKE_OFF = "off";
+    static final String KEEP_AWAKE_AUTO = "auto";
+    static final String KEEP_AWAKE_ON = "on";
     /** 主人点一次「添加设备」，这么久之内接受新设备的申请。 */
     static final long ADDING_MS = 10 * 60_000;
     /**
@@ -140,12 +144,33 @@ public class RemoteDeviceService {
         if (!available) throw new RemoteAccessException(REMOTE_DISABLED);
         stopAdding();
         pairings.clear();
+        // 保持唤醒跟着远程访问走：关掉、或换账户后重新打开，都回到「关」，要主人再选一次
+        if (!on || !enabled()) settings.remove(KEEP_AWAKE);
         if (!on) {
             settings.remove(ENABLED_FOR);
             stopRemoteTurns();
             return;
         }
         settings.set(ENABLED_FOR, requireAccount());
+    }
+
+    /** 保持电脑唤醒的档位 on / auto（仅 AI 工作时）/ off。远程访问没开着就一定是 off，存的值不认识也是。 */
+    public String keepAwake() {
+        return enabled() ? storedKeepAwake() : KEEP_AWAKE_OFF;
+    }
+
+    private String storedKeepAwake() {
+        String mode = settings.get(KEEP_AWAKE, KEEP_AWAKE_OFF);
+        return KEEP_AWAKE_ON.equals(mode) || KEEP_AWAKE_AUTO.equals(mode) ? mode : KEEP_AWAKE_OFF;
+    }
+
+    /** 只有这台电脑的设置页能改；远程来的动作里没有这一项。 */
+    public synchronized void setKeepAwake(String mode) {
+        if (!KEEP_AWAKE_ON.equals(mode) && !KEEP_AWAKE_AUTO.equals(mode) && !KEEP_AWAKE_OFF.equals(mode)) {
+            throw new IllegalArgumentException("Unknown mode");
+        }
+        if (enabledScope() == null) throw new RemoteAccessException(REMOTE_OFF);
+        settings.set(KEEP_AWAKE, mode);
     }
 
     /**
@@ -227,6 +252,7 @@ public class RemoteDeviceService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("available", available);
         out.put("enabled", scope != null);
+        out.put("keepAwake", scope != null ? storedKeepAwake() : KEEP_AWAKE_OFF);
         List<Map<String, Object>> waiting = new ArrayList<>();
         List<Map<String, Object>> allowed = new ArrayList<>();
         out.put("addingUntil", scope != null && adding() ? addingUntil : null);
@@ -360,7 +386,7 @@ public class RemoteDeviceService {
      */
     private Map<String, Object> execute(String action, String body, RemoteChatTurns.Turn turn, RelayDeadline deadline) {
         deadline.check(); // 核对身份可能等过数据库
-        if ("WB_HELLO".equals(action)) return Map.of("allowed", true);
+        if ("WB_HELLO".equals(action)) return Map.of("allowed", true, "keepAwake", keepAwake());
         if (turn != null) return workbench.start(turn, body, deadline);
         if (workbench != null && DesktopWorkbenchRelayService.ACTIONS.contains(action)) return workbench.handle(action, body);
         throw new MobileAssistantRelayException(MobileAssistantRelayException.UNKNOWN_ACTION, null);

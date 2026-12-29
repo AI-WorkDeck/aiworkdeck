@@ -36,7 +36,7 @@ public class MobileVersionObjectService {
         var owner=users.findById(user).orElseThrow(()->new IllegalArgumentException("User not found"));
         if(entityManager!=null && TransactionSynchronizationManager.isActualTransactionActive() && entityManager.contains(owner))
             entityManager.refresh(owner);
-        if (!owner.isFileCloudBackupEnabled() || !quota.canRead(user))
+        if (!owner.isFileCloudBackupEnabled() || !quota.canReadBackups(user))
             throw new IllegalArgumentException(MobileBackupService.offlineMessage());
         if (device==null || device.isBlank() || device.length()>64 || project==null || project.isBlank() || project.length()>64
                 || directories.findByUserIdOrderByUpdatedAtDesc(user).stream().noneMatch(
@@ -54,7 +54,7 @@ public class MobileVersionObjectService {
     private void publication(Long user) {
         var owner=users.findById(user).orElseThrow();
         if(!owner.isFileCloudBackupEnabled() || owner.isCloudBackupPaused()) throw new IllegalArgumentException(CloudBillingText.get("backupEnableBilling"));
-        quota.requireCloudWrite(user);
+        quota.requireBackupWrite(user);
     }
     private void lock(Long user) {
         users.lockStorageOwner(user).orElseThrow(()->new IllegalArgumentException("User not found"));
