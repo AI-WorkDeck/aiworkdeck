@@ -46,7 +46,7 @@ import java.util.Set;
 @Service
 public class MeetingAutoInterviewService {
 
-    static final String SETTING_PREFIX = "meeting.auto-interview.project.";
+    public static final String SETTING_PREFIX = "meeting.auto-interview.project.";
     /** 每段送给模型的转写稿上限（字符），长录音按段整理后顺序拼接，不截断。 */
     static final int CHUNK_CHARS = 12_000;
     private static final String SOURCE_ID = "meeting-auto-interview";

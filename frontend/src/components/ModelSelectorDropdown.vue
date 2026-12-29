@@ -93,8 +93,8 @@ import {
 } from '@/utils/modelPricing.js'
 import { requireAccount } from '@/utils/requireAccount.js'
 
-// 清单里 note 是网关下发的提示键，文案在本地；不认识的键不显示
-const NOTE_KEYS = { long_files: 'chat.modelNoteLongFiles' }
+// 清单里 note 是网关或官网清单下发的提示键，文案在本地；不认识的键不显示
+const NOTE_KEYS = { long_files: 'chat.modelNoteLongFiles', safety_retention: 'chat.modelNoteSafetyRetention' }
 
 export default {
   name: 'ModelSelectorDropdown',
