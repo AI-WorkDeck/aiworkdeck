@@ -76,6 +76,17 @@ class BrandSitesTest {
         assertEquals(java.util.Set.of("aifirm.aiworkdeck.com", "ai-firm.aiworkdeck.com"), java.util.Set.copyOf(BrandConfig.get().firmPortalHosts()));
     }
 
+    /** dev-board#2939 */
+    @Test
+    void fileDownloadHostsAreAskedPerSiteAndTheDefaultBrandHasNone() throws Exception {
+        BrandTestSupport.withChange("acme", brand -> ((ObjectNode) brand.at("/sites/cn/hosts")).putArray("fileDownloads").add("files-dl.acmedesk.example"), () -> {
+            assertEquals(List.of("files-dl.acmedesk.example"), BrandConfig.get().fileDownloadHosts("cn"));
+            assertEquals(List.of(), BrandConfig.get().fileDownloadHosts("intl"));
+            assertEquals(List.of("files-dl.acmedesk.example"), BrandConfig.get().allFileDownloadHosts());
+        });
+        assertEquals(List.of(), BrandConfig.get().allFileDownloadHosts());
+    }
+
     @Test
     void noRegistryMeansNoMarketplace() throws Exception {
         BrandTestSupport.withChange("acme", brand -> {

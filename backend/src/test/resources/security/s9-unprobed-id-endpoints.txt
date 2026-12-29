@@ -65,6 +65,7 @@ GET /api/mobile/assistants/{id}/assignments
 GET /api/mobile/assistants/{id}/chat
 GET /api/mobile/backup/version-objects/{sha}
 GET /api/mobile/backup/version-objects/{sha}/parts/{index}
+GET /api/mobile/backup/version-objects/{sha}/parts/{index}/direct
 GET /api/mobile/catalog/{uid}/files
 GET /api/mobile/catalog/{uid}/files/{fileUid}/content
 GET /api/mobile/inbox/{id}/content

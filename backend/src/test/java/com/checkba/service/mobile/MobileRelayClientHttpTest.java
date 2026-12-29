@@ -1985,4 +1985,157 @@ class MobileRelayClientHttpTest {
         try(var input=store.open(42L,ref.sha256())){assertArrayEquals(original,input.readAllBytes());}
         assertThrows(IllegalArgumentException.class,()->client.restoreVersionObject(999L,ref));
     }
+
+    // ==================== 历史大文件分块直连（dev-board#2939） ====================
+
+    private static final String DIRECT_HOST = "files-dl.acmedesk.example";
+
+    /** 云端、对象存储与桌面端：对象已备份完成，本机的那份已删。对象存储用同一个本机端口顶替，地址本身照真的核。 */
+    private final class DirectRig {
+        final byte[] original;
+        final com.checkba.version.objects.LocalVersionObjectStore store;
+        final com.checkba.version.objects.LocalVersionObjectStore.ObjectRef ref;
+        final MobileRelayClientService client;
+        final AtomicInteger asked = new AtomicInteger(), relayed = new AtomicInteger();
+        final List<com.sun.net.httpserver.Headers> bucketRequests = new CopyOnWriteArrayList<>();
+        final AtomicLong now = new AtomicLong(1_000);
+        volatile int offerStatus = 200;
+        volatile boolean offered = true;
+        volatile java.util.function.IntPredicate corrupt = index -> false;
+        volatile Runnable beforeBucketAnswers = () -> { };
+
+        DirectRig(int size) throws Exception {
+            original = new byte[size];
+            new java.util.Random(7).nextBytes(original);
+            var resolver = mock(com.checkba.storage.ProjectStorageResolver.class);
+            when(resolver.globalRoot()).thenReturn(stateDir.resolve("version-storage"));
+            store = new com.checkba.version.objects.LocalVersionObjectStore(resolver);
+            ref = store.put(42L, new java.io.ByteArrayInputStream(original));
+            server.createContext("/api/mobile/backup/version-objects/", ex -> {
+                String path = ex.getRequestURI().getPath();
+                if (path.endsWith("/direct")) {
+                    asked.incrementAndGet();
+                    int index = Integer.parseInt(path.split("/parts/")[1].split("/")[0]);
+                    byte[] part = part(index);
+                    respond(ex, offerStatus, offered ? "{\"direct\":true,\"url\":\"https://" + DIRECT_HOST + "/bucket/" + index
+                            + "?x-oss-signature=SYNTHETIC-SIGNATURE\",\"size\":" + part.length + ",\"sha256\":\""
+                            + java.util.HexFormat.of().formatHex(digest(part)) + "\"}" : "{\"direct\":false}");
+                } else if (path.contains("/parts/")) {
+                    relayed.incrementAndGet();
+                    bytes(ex, part(Integer.parseInt(path.split("/parts/")[1])));
+                } else respond(ex, 200, "{\"complete\":true,\"sha256\":\"" + ref.sha256() + "\",\"size\":" + ref.size() + "}");
+            });
+            server.createContext("/bucket/", ex -> {
+                bucketRequests.add(ex.getRequestHeaders());
+                beforeBucketAnswers.run();
+                int index = Integer.parseInt(ex.getRequestURI().getPath().substring("/bucket/".length()));
+                byte[] part = part(index);
+                if (corrupt.test(index)) part[part.length - 1] ^= 1;
+                bytes(ex, part);
+            });
+            client = service();
+            org.springframework.test.util.ReflectionTestUtils.setField(client, "versionObjectStore", store);
+            org.springframework.test.util.ReflectionTestUtils.setField(client, "directDownloads", new DirectDownloader(now::get) {
+                @Override java.net.URI address(String url, java.util.Collection<String> hosts) throws java.io.IOException {
+                    var real = super.address(url, hosts);
+                    return java.net.URI.create(baseUrl + real.getRawPath() + "?" + real.getRawQuery());
+                }
+            });
+        }
+
+        private byte[] part(int index) {
+            int start = (int) (index * MobileVersionObjectService.PART_BYTES);
+            return java.util.Arrays.copyOfRange(original, start, (int) Math.min(original.length, start + MobileVersionObjectService.PART_BYTES));
+        }
+
+        private void bytes(com.sun.net.httpserver.HttpExchange ex, byte[] part) throws java.io.IOException {
+            ex.getResponseHeaders().add("Content-Type", "application/octet-stream");
+            ex.sendResponseHeaders(200, part.length);
+            try (OutputStream out = ex.getResponseBody()) { out.write(part); }
+            ex.close();
+        }
+
+        void restore() throws Exception {
+            java.nio.file.Files.deleteIfExists(store.path(42L, ref.sha256()));
+            client.restoreVersionObject(42L, ref);
+            try (var input = store.open(42L, ref.sha256())) { assertArrayEquals(original, input.readAllBytes()); }
+        }
+    }
+
+    private static void withDirectHost(com.checkba.brand.BrandTestSupport.Code code) throws Exception {
+        com.checkba.brand.BrandTestSupport.withChange("acme", brand -> ((com.fasterxml.jackson.databind.node.ObjectNode)
+                brand.at("/sites/cn/hosts")).putArray("fileDownloads").add(DIRECT_HOST), code);
+    }
+
+    @Test
+    void versionObjectDirectMixesGoodDirectPartsWithServerPartsAndSendsNoCredentials() throws Exception {
+        withDirectHost(() -> {
+            var rig = new DirectRig((int) MobileVersionObjectService.PART_BYTES + 7);
+            rig.restore();
+            assertEquals(2, rig.bucketRequests.size());
+            assertEquals(0, rig.relayed.get(), "两块都直接取到，不再经服务器");
+            for (var headers : rig.bucketRequests) for (String name : List.of("X-Session-Id", "Authorization", "Cookie", "X-Cloud-Epoch", "Referer")) {
+                assertFalse(headers.containsKey(name), name);
+            }
+            rig.corrupt = index -> index == 0;
+            try (var logs = new com.checkba.util.CapturedLogs(MobileRelayClientService.class.getName())) {
+                rig.restore();
+                assertTrue(logs.text().contains("Direct download"), logs.text());
+                assertFalse(logs.text().contains("SYNTHETIC-SIGNATURE") || logs.text().contains(DIRECT_HOST), logs.text());
+            }
+            assertEquals(1, rig.relayed.get(), "只有坏的那一块经服务器重取");
+        });
+    }
+
+    @Test
+    void versionObjectDirectStopsAfterThreeFailuresAndResumesHalfAnHourLater() throws Exception {
+        withDirectHost(() -> {
+            var rig = new DirectRig(40);
+            rig.corrupt = index -> true;
+            for (int i = 0; i < 5; i++) rig.restore();
+            assertEquals(3, rig.asked.get());
+            assertEquals(5, rig.relayed.get());
+            rig.corrupt = index -> false;
+            rig.now.addAndGet(DirectDownloader.PAUSE_MS);
+            rig.restore();
+            assertEquals(4, rig.asked.get());
+            assertEquals(5, rig.relayed.get());
+        });
+    }
+
+    @Test
+    void versionObjectDirectRespectsOldServersAndServersThatDoNotOfferIt() throws Exception {
+        withDirectHost(() -> {
+            var rig = new DirectRig(40);
+            rig.offered = false;
+            for (int i = 0; i < 4; i++) rig.restore();
+            assertEquals(4, rig.asked.get(), "没给地址不算失败");
+            rig.offerStatus = 404;
+            for (int i = 0; i < 3; i++) rig.restore();
+            assertEquals(5, rig.asked.get(), "旧服务器只问一次");
+            assertEquals(7, rig.relayed.get());
+            assertEquals(0, rig.bucketRequests.size());
+        });
+    }
+
+    @Test
+    void versionObjectDirectNeverContinuesUnderAnotherAccount() throws Exception {
+        withDirectHost(() -> {
+            var fingerprint = new java.util.concurrent.atomic.AtomicReference<>("fp-1234");
+            when(accountService.accountFingerprintOrNull()).thenAnswer(inv -> fingerprint.get());
+            var rig = new DirectRig(40);
+            rig.beforeBucketAnswers = () -> fingerprint.set("fp-other");
+            assertThrows(IllegalArgumentException.class, rig::restore);
+            assertEquals(0, rig.relayed.get());
+            assertFalse(java.nio.file.Files.exists(rig.store.path(42L, rig.ref.sha256())));
+        });
+    }
+
+    @Test
+    void versionObjectDirectIsNotAskedForWhileTheBrandListsNoHost() throws Exception {
+        var rig = new DirectRig(40);
+        rig.restore();
+        assertEquals(0, rig.asked.get(), "默认品牌的清单是空的：不多发任何请求");
+        assertEquals(1, rig.relayed.get());
+    }
 }

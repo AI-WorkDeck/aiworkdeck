@@ -766,6 +766,13 @@ mobile:
       access-key-id: ${MOBILE_RELAY_OSS_AK_ID:}
       access-key-secret: ${MOBILE_RELAY_OSS_AK_SECRET:}
       key-prefix: mobile-relay/
+      # 历史大文件分块由桌面端直接从桶下载（dev-board#2939）。默认关；打开前要先绑好自定义域名、写进品牌的
+      # sites.<id>.hosts.fileDownloads 与对应的隐私文件。关掉即回到经服务器下载，不用发版。
+      direct:
+        enabled: ${MOBILE_RELAY_OSS_DIRECT_ENABLED:false}
+        host: ${MOBILE_RELAY_OSS_DIRECT_HOST:}
+        region: ${MOBILE_RELAY_OSS_DIRECT_REGION:}
+        min-bytes: ${MOBILE_RELAY_OSS_DIRECT_MIN_BYTES:131072}
   # 跨设备文件传输的计费口（dev-board#251）：base-url 默认空 = 本服务器未开通，
   # 全组 /api/mobile/transfer/* 端点给可读 code:1「跨设备传输未在此服务器开通」。
   transfer:

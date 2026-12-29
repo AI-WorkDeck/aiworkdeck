@@ -107,6 +107,15 @@
   因为云端删字节最多晚一分钟。
 - **按项目清除云端历史（dev-board#2028）**：`DELETE /backup/version-objects?deviceId=&projectKey=` → `MobileVersionObjectService.purgeProject`，只动会话本人账号该设备该项目的行，标 pendingDeletion 后由 `cleanDeleted`（60 s）先删字节再删回执；刻意不查备份同意与目录行（关备份后、项目目录镜像已删后仍要能删），日志带 `[audit]`。桌面端：`LocalVersionObjectStore.deleteProject` 先写 `version-objects/.cloud-purge/<projectId>` 标记，`syncVersionObjectBackups` 在上传前逐个 DELETE，200 才清标记；失败保留重试、不阻塞其他上传（误删重新启用项目的新对象会被下一轮补传）。护栏 `MobileVersionObjectServiceTest.purgeProjectDeletesOnlyThatProjectsObjectsAndTheirBytes`、`MobileRelayClientHttpTest.deletedHistoryIsPurgedFromTheCloudAndAFailedPurgeIsRetriedWithoutBlockingUploads`。
 
+- **分块直连下载（dev-board#2939，默认关）**：`GET .../parts/{index}/direct` 与下载口同一套归属、同意与账务核对，回
+  `{direct:true,url,expiresAt,size,sha256}`（V4 签名、自定义域名、90 秒、`no-store`）或 `{direct:false}`（没开、太小、存量本地行、按量计费账户）。
+  按量账户必须经服务器，字节数才计得准费。地址就是凭证：不进日志、报错、前端；`SignedDownload.toString` 不带它。
+  桌面端 `restoreVersionObject` 逐块现取现下，经 `DirectDownloader`：独立 HttpClient、不带会话头、不跟随跳转、域名精确等于品牌清单
+  （`hosts.fileDownloads`，默认品牌为空，不发任何新请求）。每块先落自己的临时文件，长度和 `sha256` 都对才接进总文件，否则走原来的下载口。
+  404 按站点记住到重启；同一站点连续失败 3 次停 30 分钟。**新增直连入口一律复用 `DirectDownloader`，签发一律走 `signDownload`**；
+  `/inbox/{id}/content` 不许 302 的红线不变。护栏 `DirectDownloaderTest`、`MobileRelayClientHttpTest.versionObjectDirect*`、`MobileRelayOssBlobStoreTest`、
+  `MobileVersionObjectServiceTest`、`MobileRelayStorageConfigTest`；没有在真实桶上验证过，打开前的步骤见 `deploy/cloud/README.md`。
+
 ### #1703 云按量能力与清理后的备份暂停
 
 原subscriptionActive继续表示真实订阅；客户端功能准入读cloudAccess而非订阅。mobile-v1.yaml含cloud-state/postpaid-accept/resume-cloud、quote报价hash及content expectedHash。所有新增云写带当前epoch；桌面relay会话捕获同一次epoch，旧会话不能跨generation重新发布。
