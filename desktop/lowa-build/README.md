@@ -119,6 +119,8 @@ evidence of native runtime correctness.
 
    说明照抄上一版 `lowa-engine-*` 的写法：英文，写明是引擎副本而不是安装包、每个文件的 SHA-256、许可证与源码位置。
    `--prerelease --latest=false` 不能省：桌面更新和官网下载页读「最新版本」，预发布不会进去。已发布的副本不覆盖，内容变了就换版本号。
+   这两个参数管不到 GitHub 自动生成的更新说明：它可能把引擎预发布当成上一个版本，漏掉大半 PR。所以 `desktop-build.yml` 发布时
+   用 `desktop/scripts/previous-release-tag.js` 明确指定上一个正式产品版本，找不到就停下；不要去掉这一步。
 3. 把两套的哈希写进 `demo/lowa-engine.sha256.json`，记的是取件后落盘的文件（`soffice.js` 打过补丁，与上传的原件不同）：
 
    ```bash
@@ -129,7 +131,7 @@ evidence of native runtime correctness.
 4. 改 `desktop-build.yml`、`ci.yml`、`lowa-bench.yml`、`model-matrix.yml` 的 `LOWA_BASE_URL`。副本地址由脚本按版本号拼出，不用改；
    清单漏了哪一套，`desktop/tests/fetch-lowa-engine-copy.test.js` 会红。
 
-`v*` 标签的发版构建和 `brand-desktop.yml` 不用副本，只走 `LOWA_BASE_URL`。
+`v*` 标签的发版构建、手动触发的 clean 包和 `brand-desktop.yml` 不用副本，只走 `LOWA_BASE_URL`。
 
 ### Calc 标题与 Qt 输入时钟候选（#1509 / #1511）
 
