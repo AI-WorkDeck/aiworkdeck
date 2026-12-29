@@ -54,6 +54,8 @@ export default {
     "ACCESS": "Άρνηση πρόσβασης"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Νέα ανάθεση ελέγχου σύγκρουσης",
+    "FIRM_WORKFLOW_WITHDRAWN": "Απόσυρση αίτησης σύγκρουσης",
     "LOGIN": "Σύνδεση",
     "LOGIN_FAILED": "Σύνδεση",
     "DEVICE_TOKEN_ISSUED": "Συσκευή συνδέθηκε (εκδόθηκε διακριτικό συσκευής)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Ανακλήθηκε κλειδί λογαριασμού"
   },
   "detail": {
+    "reviewerChanged": "Ο εξεταστής άλλαξε από {from} σε {to}",
+    "reviewWithdrawn": "Η αίτηση αποσύρθηκε· προηγούμενος εξεταστής: {from}",
     "sep": "; ",
     "roleChanged": "Άλλαξε από {from} σε {to}",
     "role": "Ρόλος: {role}",

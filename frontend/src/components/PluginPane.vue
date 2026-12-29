@@ -722,7 +722,7 @@ export default {
         // a global view);
         // ui.openWorkspace accepts { projectId } (older hosts ignore the argument).
         openProjectId: this.fileProjectId() ? String(this.fileProjectId()) : '',
-        capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry', 'projects.create', 'bidLeads'],
+        capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry', 'projects.create', 'bidLeads', 'lawfirm.workflowRecovery'],
         language: getAppLanguage(),
         // The product this app is: name and shortName in the panel's language, the mark as a data: URL, and texts,
         // the values of the [[...]] tokens (brand/README.md) a panel may use in its own texts.
