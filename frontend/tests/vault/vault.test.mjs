@@ -44,6 +44,8 @@ test('tree rows: folders first, collapsed children hidden', () => {
   ]
   assert.deepEqual(buildVaultRows(entries).map((r) => [r.path, r.depth]), [['A', 0], ['A/x.md', 1], ['b.md', 0]])
   assert.deepEqual(buildVaultRows(entries, { A: true }).map((r) => r.path), ['A', 'b.md'])
+  const list = { path: 'awd-local-ai-folders.json', name: 'awd-local-ai-folders.json', dir: false }
+  assert.deepEqual(buildVaultRows([...entries, list], { A: true }).map((r) => r.path), ['A', 'b.md'], 'the program keeps this list, the tree does not show it')
 })
 
 test('names and errors', () => {

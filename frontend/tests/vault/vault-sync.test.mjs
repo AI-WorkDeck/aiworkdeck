@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows } from '../../src/components/vault/vaultSync.js'
+import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows, localAiLocks } from '../../src/components/vault/vaultSync.js'
 
 test('sync state labels and activity', () => {
   assert.equal(syncStateKey({ state: 'offline' }), 'vault.syncOffline')
@@ -44,4 +44,12 @@ test('workspace wires sync status, history and lock UI', () => {
   assert.match(ws, /revertVaultFile\(this\.openPath, h\.id\)/)
   assert.match(ws, /readOnlyReason === 'folder_locked'/)
   assert.doesNotMatch(ws, /[\u{1F300}-\u{1FAFF}]/u, 'no emoji in the vault UI')
+})
+
+test('folders for AI on this computer: one that left the list still counts', () => {
+  const locks = localAiLocks({ folders: ['Matters/Acme'], unlisted: ['Matters/Beta'] })
+  assert.equal(lockedFolderOf('matters/acme/memo.md', locks), 'Matters/Acme')
+  assert.equal(lockedFolderOf('Matters/Beta', locks), 'Matters/Beta')
+  assert.equal(lockedFolderOf('Matters/Gamma', locks), null)
+  assert.deepEqual(localAiLocks(null), [])
 })
