@@ -37,7 +37,7 @@ node scripts/eval/model-matrix.mjs \
 | `--keep` | 保留临时目录（worktree、库、后端 home）以便排查 |
 
 需要：JDK 21（自动找 `/usr/libexec/java_home -v 21`，或设 `JAVA_HOME`）、Maven、PostgreSQL 17 二进制
-（`PG_BIN` 或 Homebrew 默认路径）、Node 20+/npm（编辑器句子需要）。
+（`PG_BIN` 或 Homebrew 默认路径）、Node 22+/npm（编辑器句子需要）。
 
 ## 百炼路由（`--route bailian`）
 

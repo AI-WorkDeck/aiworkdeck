@@ -15,7 +15,7 @@ Agent 可以使用 Codex 或其他具备本地文件操作能力的开发工具�
 
 ## 2. 创建和校验
 
-安装 Node.js 20+，获取本仓或官网开发页面下载的完整模板。CLI 需要同包的 `sdk/plugin-sdk/`，不要只下载一个脚本。
+安装 Node.js 22+，获取本仓或官网开发页面下载的完整模板。CLI 需要同包的 `sdk/plugin-sdk/`，不要只下载一个脚本。
 
 ```sh
 node scripts/plugin-dev.mjs init ./my-checklist --id my-checklist
@@ -107,7 +107,7 @@ node scripts/plugin-dev.mjs submissions --endpoint https://www.aiworkdeck.com/ap
 
 ## English quick path
 
-Read the SDK README, SERVICES and manifest schema, then ask your Agent to implement the permission-free checklist example. Validate and package with Node 20+. In a desktop test project, enable Plugin Development and drag the source directory into the file tree; in a browser, scaffold a plugin in the development panel and edit its project files. Wait for saves, install, open the actual entry, and test settings, reopen, disable and uninstall. CLI installation consumes project/folder IDs, not a disk directory; local-mode loopback hosts need no copied session.
+Read the SDK README, SERVICES and manifest schema, then ask your Agent to implement the permission-free checklist example. Validate and package with Node 22+. In a desktop test project, enable Plugin Development and drag the source directory into the file tree; in a browser, scaffold a plugin in the development panel and edit its project files. Wait for saves, install, open the actual entry, and test settings, reopen, disable and uninstall. CLI installation consumes project/folder IDs, not a disk directory; local-mode loopback hosts need no copied session.
 
 Apply in the website Developer Center with maintainer details, a private contact channel, purpose and intended permissions. Initial developer registration is free. Basic profile review is not identity or legal-qualification certification, and does not approve a plugin automatically. Core profile changes require review again. Existing paid-plugin terms and independent service subscriptions remain separate.
 
