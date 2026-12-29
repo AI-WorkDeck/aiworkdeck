@@ -22,7 +22,12 @@ test('electron-builder copies the bridge to resources/mcp-stdio-bridge, and main
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'))
   const entry = pkg.build.extraResources.find((e) => e.to === 'mcp-stdio-bridge')
   assert.ok(entry, 'extraResources entry')
-  assert.ok(entry.filter.includes('bridge.mjs'))
+  // Its package.json holds only values of our npm package; the bridge takes name and port from the packaged brand.json
+  assert.deepEqual(entry.filter, ['bridge.mjs'])
+  const { packagedBrand } = require('../electron-builder.config.cjs')
+  const { loadBrand } = require('../../brand/tools/lib/brand.cjs')
+  const brand = packagedBrand(loadBrand({ dir: path.join(__dirname, '../../brand/fixtures/acme') }), {})
+  assert.deepEqual([brand.name.full, brand.ids.ports[0]], ['Acme Desk', 5469])
   assert.ok(fs.existsSync(path.join(__dirname, '..', entry.from, 'bridge.mjs')))
   const main = fs.readFileSync(path.join(__dirname, '..', 'main', 'main.js'), 'utf8')
   assert.match(main, /ipcMain\.handle\('checkba:mcp-bridge-command'/)

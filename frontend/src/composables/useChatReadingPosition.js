@@ -21,6 +21,18 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
       }
     })
   }
+  // Add something below the last message without moving what is being read: do not follow this one growth.
+  // Follow again only when it fits, so that the next answer is followed as before.
+  const addWithoutMoving = (add) => {
+    const following = followLatest.value
+    followLatest.value = false
+    add()
+    nextTick(() => requestAnimationFrame(() => {
+      const list = element(listRef)
+      if (following && list && list.scrollHeight - list.clientHeight - list.scrollTop <= 1) followLatest.value = true
+      onViewportChange()
+    }))
+  }
   const handleMessageScroll = () => {
     const list = element(listRef)
     if (!list) return
@@ -76,5 +88,5 @@ export function useChatReadingPosition(listRef, contentRef, onViewportChange = (
     if (followLatest.value) scrollToBottom()
   }, { flush: 'post' })
   onBeforeUnmount(() => { disposed = true; observer?.disconnect() })
-  return { followLatest, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen }
+  return { followLatest, addWithoutMoving, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen }
 }

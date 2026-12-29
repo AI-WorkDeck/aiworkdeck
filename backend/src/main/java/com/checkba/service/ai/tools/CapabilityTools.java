@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.AdminAccessService;
 import com.checkba.service.ai.context.ProjectContextHolder;
@@ -87,7 +88,7 @@ public class CapabilityTools implements AgentToolComponent {
         if (url == null || url.isBlank()) {
             return "Error: 缺少参数：第一步传 url（GitHub 仓库链接），用户确认后第二步传 planId。";
         }
-        log.info("Tool: capability_install called for url={}", url);
+        log.info("Tool: capability_install called for url={}", LogSafe.chars(url));
         String denied = requireAdmin();
         if (denied != null) {
             return denied;
@@ -126,7 +127,7 @@ public class CapabilityTools implements AgentToolComponent {
     }
 
     private String applyPlan(String planId) {
-        log.info("Tool: capability_install (apply) called for planId={}", planId);
+        log.info("Tool: capability_install (apply) called for planId={}", LogSafe.id(planId));
         String denied = requireAdmin();
         if (denied != null) {
             return denied;
@@ -149,7 +150,7 @@ public class CapabilityTools implements AgentToolComponent {
             @P("能力槽 id，如 litigation.diagram") String slot,
             @P("候选实现引用，如 builtin / pack:litigation-visual / plugin:acme-litviz:engine") String ref
     ) {
-        log.info("Tool: capability_select called slot={} ref={}", slot, ref);
+        log.info("Tool: capability_select called slot={} ref={}", LogSafe.chars(slot), LogSafe.chars(ref));
         String denied = requireAdmin();
         if (denied != null) {
             return denied;

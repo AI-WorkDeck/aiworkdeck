@@ -112,6 +112,7 @@ class AutoTaggingConcurrentTest {
         AutoTaggingService service = new AutoTaggingService(
                 chatModelFactory, tagService, fileTagService, documentTextService,
                 mock(TokenUsageService.class));
+        service.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {

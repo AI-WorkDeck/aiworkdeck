@@ -135,7 +135,7 @@
                     </template>
                   </view>
                   <text class="card-title">{{ m.name || m.id }}</text>
-                  <text class="card-id">v{{ m.version || '1.0.0' }} · {{ priceTag(m) }}</text>
+                  <text class="card-id">v{{ m.version || '1.0.0' }}{{ priceTag(m) && ' · ' + priceTag(m) }}</text>
                 </view>
                 <view class="card-actions">
                   <view
@@ -205,7 +205,7 @@
                     </template>
                   </view>
                   <text class="card-title">{{ m.name || m.id }}</text>
-                  <text class="card-id">{{ m.id }}{{ installedPluginVersion(m) ? '' : ' · v' + (m.version || '1.0.0') }} · {{ formatSize(m.size) }} · {{ priceTag(m) }}</text>
+                  <text class="card-id">{{ m.id }}{{ installedPluginVersion(m) ? '' : ' · v' + (m.version || '1.0.0') }} · {{ formatSize(m.size) }}{{ priceTag(m) && ' · ' + priceTag(m) }}</text>
                   <text v-if="installedPluginVersion(m)" class="card-note">{{ $t('market.installedVersion') }} v{{ installedPluginVersion(m) }} · {{ $t('market.latestVersion') }} {{ latestVersionText(m) }}</text>
                   <text v-if="m.notIncluded && !m.installed" class="card-note">{{ $t('components.notIncludedState') }}</text>
                   <text v-if="m.requiresHostVersion" class="card-note">{{ m.installed ? $t('market.updateNeedsNewerApp', { version: m.version, app: m.requiresHostVersion }) : $t('market.installNeedsNewerApp', { app: m.requiresHostVersion }) }}</text>
@@ -410,6 +410,7 @@ const PERMISSION_LABELS = {
   get clipboard() { return t('market.permClipboard') },
   get lawfirm() { return t('market.permLawfirm') },
   get worklog_read() { return t('market.permWorklogRead') },
+  get project_create() { return t('market.permProjectCreate') },
 }
 
 // 分类沿用官网 SKILL_CATEGORIES（aiworkdeckweb lib/skill-categories）；registry 未返回 category 时归入"其他"
@@ -1177,7 +1178,7 @@ $gray-light: var(--awd-surface-3);
 .tab-bar {
   flex-shrink: 0;
   background: var(--awd-surface);
-  backdrop-filter: blur(20px);
+  isolation: isolate;
   border-bottom: 1px solid var(--awd-border);
 }
 
@@ -1364,7 +1365,7 @@ $gray-light: var(--awd-surface-3);
   padding: 22px;
   border-radius: var(--awd-radius-dialog);
   background: var(--awd-surface);
-  backdrop-filter: blur(20px);
+  isolation: isolate;
   border: 1px solid var(--awd-border);
   transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
 

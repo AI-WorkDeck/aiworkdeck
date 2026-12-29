@@ -78,6 +78,7 @@ public class DdAiController {
         Long user = member(session == null ? token : session, request.getProjectId()); requirePublished(request, user);
         ProjectFile file = files.findById(item.getExampleFileId() == null ? -1L : item.getExampleFileId())
                 .filter(f -> request.getProjectId().equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                .filter(f -> !access.isClient(request.getProjectId(), user) || access.canRead(f, user))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).header("Cache-Control", "private, no-store")
                 .header("X-Content-Type-Options", "nosniff").body(dd.loadStored(file));

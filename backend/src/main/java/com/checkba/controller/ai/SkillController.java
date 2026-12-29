@@ -163,7 +163,15 @@ public class SkillController {
         private int tabularColumnCount;
     }
 
+    /** 描述与触发词可能是管理员导入或自己写的，不给没登录的人看。桌面端本机身份自动解析，不受影响。 */
     @GetMapping("/list")
+    public List<SkillView> list(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (AuthController.getUserIdFromSession(sessionId) == null) {
+            throw new com.checkba.exception.UnauthorizedException("请先登录"); // 200 + code 4010
+        }
+        return listSkills();
+    }
+
     public List<SkillView> listSkills() {
         return skillRegistry.getSkills().stream()
                 .filter(skill -> !skillRegistry.isLeftBehindByUninstalledPlugin(skill))
@@ -610,7 +618,7 @@ public class SkillController {
 
     private Map<String, Object> toPreviewMap(SkillMarkdownPackageService.ParsedSkillPackage parsed) {
         SkillDefinition existing = skillRegistry.getSkill(parsed.id()).orElse(null);
-        boolean alreadyExists = existing != null;
+        boolean alreadyExists = existing != null || skillRegistry.isTakenOnDisk(parsed.id());
         boolean canOverwrite = existing != null
                 && !existing.isBuiltinWorkflow()
                 && existing.getSourcePluginId() == null

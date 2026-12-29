@@ -110,12 +110,15 @@ class OpenRouterStaleConnectionRetryTest {
 
     private record Outcome(boolean completed, Throwable error, String text) { }
 
-    private Outcome run(String baseUrl, String apiKey) throws Exception {
+    private Outcome run(String baseUrl, String apiKey) throws Exception { return run(baseUrl, apiKey, null); }
+
+    private Outcome run(String baseUrl, String apiKey, Runnable gate) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
         AtomicBoolean completed = new AtomicBoolean();
         AtomicReference<Throwable> error = new AtomicReference<>();
         StringBuilder text = new StringBuilder();
         new OpenRouterStreamingChatModel(apiKey, baseUrl, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20))
+                .withBeforeSend(gate)
                 .generate(List.of(UserMessage.from("你好")), (List<dev.langchain4j.agent.tool.ToolSpecification>) null, new StreamingResponseHandler<AiMessage>() {
                     @Override public void onNext(String token) { text.append(token); }
                     @Override public void onComplete(Response<AiMessage> response) { completed.set(true); done.countDown(); }
@@ -150,6 +153,17 @@ class OpenRouterStaleConnectionRetryTest {
     }
 
     @Test
+    @DisplayName("第一次发送途中撤回了同意：不重发，本轮以那条拒绝收尾（dev-board#2650）")
+    void aWithdrawalStopsTheRetry() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
+        IllegalStateException refusal = new IllegalStateException("withdrawn");
+        Outcome o = run(startServer(1), "awdai_test_key", () -> { if (checks.incrementAndGet() > 1) throw refusal; });
+        assertSame(refusal, o.error());
+        assertFalse(o.completed());
+        assertEquals(1, requestIds.size(), "nothing is sent after the withdrawal");
+    }
+
+    @Test
     @DisplayName("平台通道：重发也失败就停下报错（只重发一次），终态归为「网络不可达」而不是 Java 原文")
     void platformChannelRetriesOnlyOnce() throws Exception {
         Outcome o = run(startServer(5), "awdai_test_key");
@@ -173,5 +187,24 @@ class OpenRouterStaleConnectionRetryTest {
     @DisplayName("空闲连接回收时长短于上游 keep-alive（生产 nginx 75s）")
     void idleEvictionIsBelowUpstreamKeepAlive() {
         assertTrue(OpenRouterStreamingChatModel.IDLE_CONNECTION_EVICT_SECONDS < 75);
+    }
+
+    @Test
+    @DisplayName("dev-board#2894: the retry with the same request id is free, so it happens even while the turn forbids paid re-sends")
+    void aDroppedConnectionIsStillResentWhenPaidResendsAreForbidden() throws Exception {
+        String base = startServer(1);
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        new OpenRouterStreamingChatModel("awdai_test_key", base, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20))
+                .generate(List.of(UserMessage.from("你好")), (List<dev.langchain4j.agent.tool.ToolSpecification>) null, new ReasoningStreamingHandler() {
+                    @Override public boolean mayResend() { return false; }
+                    @Override public void onNext(String token) { }
+                    @Override public void onComplete(Response<AiMessage> response) { done.countDown(); }
+                    @Override public void onError(Throwable t) { error.set(t); done.countDown(); }
+                });
+        assertTrue(done.await(20, TimeUnit.SECONDS), "no terminal callback");
+        assertNull(error.get(), () -> "the retry succeeded: " + error.get());
+        assertEquals(2, requestIds.size());
+        assertEquals(requestIds.get(0), requestIds.get(1), "same request id: never charged twice");
     }
 }

@@ -22,6 +22,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     /** 同一访问码名下已建出的客户用户数（username 前缀 client_inv{invitationId}_，dev-board#1050）。 */
     long countByUsernameStartingWith(String prefix);
+    java.util.List<User> findByUsernameStartingWith(String prefix);
 
     Optional<User> findByPhone(String phone);
 

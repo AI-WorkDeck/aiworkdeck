@@ -109,6 +109,46 @@ public class ProjectFile {
     public void setSensitiveMapping(Boolean value) { this.sensitiveMapping = value; }
 
     /**
+     * Not for the AI (dev-board#2801). Null: never set; FALSE: a lawyer switched it back, so an older
+     * project manifest may not set it again. Never decide on this field alone: ask
+     * {@link com.checkba.service.ProjectFileAccessService#canAiRead}.
+     *
+     * <p>This field and the three below are written with a new row and after that only by
+     * {@link com.checkba.repository.ProjectFileRepository#updateAiBlock}: a save of the whole row that was read
+     * before the mark was set would otherwise put the old value back.
+     */
+    @Column(updatable = false)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Boolean aiBlocked;
+
+    public Boolean getAiBlocked() { return aiBlocked; }
+    public void setAiBlocked(Boolean aiBlocked) { this.aiBlocked = aiBlocked; }
+
+    /** When the mark was last set; what a conversation read before then is not sent again. Null if it never was readable. */
+    @Column(updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.time.LocalDateTime aiBlockedAt;
+
+    public java.time.LocalDateTime getAiBlockedAt() { return aiBlockedAt; }
+    public void setAiBlockedAt(java.time.LocalDateTime aiBlockedAt) { this.aiBlockedAt = aiBlockedAt; }
+
+    /** The redacted copy to offer when the AI is refused this file. */
+    @Column(updatable = false)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Long aiRedactedFileId;
+
+    public Long getAiRedactedFileId() { return aiRedactedFileId; }
+    public void setAiRedactedFileId(Long aiRedactedFileId) { this.aiRedactedFileId = aiRedactedFileId; }
+
+    /** TRUE: marked because it may be a marked file that was renamed and edited outside the app; nobody has confirmed it yet. */
+    @Column(updatable = false)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Boolean aiBlockGuessed;
+
+    public Boolean getAiBlockGuessed() { return aiBlockGuessed; }
+    public void setAiBlockGuessed(Boolean aiBlockGuessed) { this.aiBlockGuessed = aiBlockGuessed; }
+
+    /**
      * WPS 文件 ID（仅文件有效，用于 WPS 在线编辑）
      * 例如：project_1_doc_1_v1234567890
      */
@@ -181,7 +221,18 @@ public class ProjectFile {
      */
     @jakarta.persistence.Transient
     private java.util.List<Tag> tags;
-    
+
+    /**
+     * 只在新建接口的回执里出现（非持久化）：这一条的存储路径在建行时没有别的文件，包括回收站里的和没登记的。
+     * 客户端据此判断能不能撤掉它而不伤到别人的内容。
+     */
+    @jakarta.persistence.Transient
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Boolean uniquePath;
+
+    public Boolean getUniquePath() { return uniquePath; }
+    public void setUniquePath(Boolean uniquePath) { this.uniquePath = uniquePath; }
+
     // Getters and Setters
 
     public Long getId() {

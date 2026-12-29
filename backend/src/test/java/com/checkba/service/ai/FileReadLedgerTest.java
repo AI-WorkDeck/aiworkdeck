@@ -14,7 +14,14 @@ class FileReadLedgerTest {
     @Test
     void onlyArmedConversationsAreRecordedAndAReadWinsOverAFailure() {
         FileReadLedger.record("conv-chat", 1L, true);
-        assertNull(FileReadLedger.of("conv-chat"), "ordinary chat is never recorded");
+        assertNull(FileReadLedger.of("conv-chat"), "ordinary chat is never recorded as an assignment run");
+        assertFalse(FileReadLedger.armed("conv-chat"), "and must never look like one: the read tools would narrow their range");
+        FileReadLedger.record("conv-chat", 2L, FileReadLedger.Outcome.PARTIAL);
+        FileReadLedger.record("conv-chat", 3L, false);
+        assertEquals(java.util.Set.of(1L, 2L), FileReadLedger.chatReads("conv-chat").read());
+        assertEquals(java.util.Set.of(2L), FileReadLedger.chatReads("conv-chat").partial());
+        assertEquals(java.util.Set.of(3L), FileReadLedger.chatReads("conv-chat").failed());
+        assertTrue(FileReadLedger.chatReads("conv-nobody").read().isEmpty());
 
         FileReadLedger.arm("conv-run");
         FileReadLedger.record("conv-run", 3L, true);

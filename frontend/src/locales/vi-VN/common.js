@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "Quyền truy cập đám mây đã thay đổi. Hãy tải lại trang hoặc mở lại ứng dụng trước khi tiếp tục. Tệp trên máy sẽ không bị xóa.",
   workspaceSessionUnavailable: "Không thể khôi phục phiên làm việc",
   "confirm": "Xác nhận",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "Yêu cầu thất bại ({status})",
   "tooManyRequests": "Quá nhiều yêu cầu. Vui lòng đợi một lát rồi thử lại",
   "smsVerificationRequired": "Hành động này yêu cầu xác minh qua SMS",
-  "freeQuotaExceeded": "Bạn đã sử dụng hết lượt miễn phí",
   "serviceErrorRetryLater": "Lỗi dịch vụ. Vui lòng thử lại sau",
   "loginExpired": "Phiên đã hết hạn. Vui lòng đăng nhập lại",
   "uploadFailed": "Tải lên thất bại",

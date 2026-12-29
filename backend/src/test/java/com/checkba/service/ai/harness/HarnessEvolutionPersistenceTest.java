@@ -66,7 +66,9 @@ class HarnessEvolutionPersistenceTest {
     private HarnessEvolutionService newInstance() {
         SkillProperties props = new SkillProperties();
         props.setDir(skillsDir.toString());
-        return new HarnessEvolutionService(null, null, props, repository);
+        HarnessEvolutionService service = new HarnessEvolutionService(null, null, props, repository);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "localMode", true);
+        return service;
     }
 
     private HarnessEvolutionService.HarnessEvolutionRecord createSteerRecord(HarnessEvolutionService svc) {

@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "僅 H5 支援截圖取詞",
   "loadStagingFailed": "載入暫存區檔案失敗",
   "addedToStaging": "已加入暫存區",
-  "stagingFullTitle": "檔案快取區已滿",
-  "learnMore": "瞭解詳情",
-  "okKnown": "知道了",
   "addToStagingFailed": "加入暫存區失敗",
   "movedToRootFallback": "原目錄已不存在，已移至根目錄",
   "removeFromStagingFailed": "移出暫存區失敗",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "改用雲端識別",
   "ocrAlreadySearchable": "「{name}」本身帶文字層，已經可以搜尋，未產生新檔案",
   "ocrStopped": "已停止，{count} 份未處理",
-  "subscribeProBtn": "個人 Pro ¥9.9",
   "tabMenu": {
     "aria": "分頁操作",
     "close": "關閉",
@@ -97,4 +93,6 @@ export default {
     "closeAll": "全部關閉"
   },
   "rightPaneHint": "把分頁拖到這裡，或點一下這一側，再從檔案樹開啟檔案。",
+  "recordingActiveTipWeb": "你在檔案和網頁上花的時間會依專案記在伺服器上，保留 180 天，可匯入為工時。點按以查看記錄；要暫停，請用頂列的記錄按鈕。",
+  "recordingDefaultOnBodyWeb": "開啟檔案和網頁的時長會依專案記在伺服器上，保留 180 天，月底可匯入工時。",
 }

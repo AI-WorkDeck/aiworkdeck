@@ -155,6 +155,11 @@ function captureLocalFile(file, fs, remaining = MAX_DROP_BYTES) {
   return source
 }
 
+// The backend adds a number when the name differs from an existing file only in case.
+export function savedUnderAnotherName(sourceName, savedName) {
+  return !!savedName && String(sourceName || '').trim().normalize('NFC') !== String(savedName).normalize('NFC')
+}
+
 // Every import uses the existing atomic import-local path. Only actual File
 // bytes can be staged; callers never pass a destination path to the desktop.
 export async function importDroppedFile(file, fs, importPath) {

@@ -7,7 +7,7 @@ AI WorkDeck 的可选独立插件，基于朱玲凤的
 
 ## 使用与依赖
 
-需要包含插件会话 SPI 的 AI WorkDeck 0.65.0 或更新版本，以及 Node.js 20+、Python 3.9+。
+需要包含插件会话 SPI 的 AI WorkDeck 0.65.0 或更新版本，以及 Node.js 20+、Python 3.10+。
 在独立 Python 虚拟环境执行 `pip install -r runtime/requirements.txt`，把该环境的 Python
 可执行文件填入插件设置。Word 转 PDF 和逐页预览还需安装 LibreOffice；插件设置可指定其
 `soffice` 路径。原生 PDF 模板填写中文另需可嵌入且覆盖所填文字的 TrueType 字体，
@@ -16,7 +16,7 @@ AI WorkDeck 的可选独立插件，基于朱玲凤的
 
 工作台顶部的「运行环境与准备指引」可随时打开，列表或报告操作失败时也保留入口。
 检查在现有登录和项目授权之后由 Java 直接启动有限时探针，不依赖 Node RPC，
-也不读取操作参数里的程序路径。Node 20+、Python 3.9+、requirements.txt 四个精确版本及
+也不读取操作参数里的程序路径。Node 20+、Python 3.10+、requirements.txt 四个精确版本及
 python-docx 原生批注、LibreOffice 启动和 PDF 字体分别显示结果；字体只验证合成字
 “中文数据保护评估”可加载、嵌入，不能据此声称任意报告字符都覆盖。
 程序路径按插件设置、对应环境变量、现有运行时默认值选择；各子进程使用参数数组，

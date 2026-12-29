@@ -25,9 +25,12 @@ import com.checkba.service.mobile.DesktopAssignmentRelayHandler;
 import com.checkba.service.mobile.DesktopStreamService;
 import com.checkba.service.mobile.MobileAssignmentInboxService;
 import com.checkba.service.mobile.MobileAssignmentRelayStore;
+import com.checkba.service.mobile.PhoneTimes;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -40,6 +43,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TimeZone;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -257,14 +261,48 @@ class MobileAssignmentInboxControllerTest {
         assertEquals("已通读对方发来的补充协议，整理核心条款变化与 3 项付款风险。", entry.get("did"));
         assertEquals("请确认第 4 条违约金上限是否接受，以及是否退回修改。", entry.get("needs"));
         assertEquals(Boolean.TRUE, entry.get("nonDestructive"));
-        // 手机与电脑不在同一个时区也显示得对：带电脑的偏移
+        // 一律 UTC：手机按自己的时区显示，也看不出电脑在哪个时区
         assertEquals(List.of("2026-12-20T09:10:00Z", "2026-12-20T09:12:00Z"), List.of(entry.get("createdAt"), entry.get("finishedAt")));
         MobileAssignmentInboxService shanghai = new MobileAssignmentInboxService(true, assignmentService, runs, assignments, projects, cost,
                 stream, relayStore, deviceStates, projectDirs, Clock.fixed(Instant.parse("2026-12-20T09:30:00Z"), java.time.ZoneId.of("Asia/Shanghai")), 2_000L);
-        assertEquals("2026-12-20T09:12:00+08:00",
+        assertEquals("2026-12-20T01:12:00Z",
                 ((Map<String, Object>) shanghai.getEntry(OWNER, 101L, null).join().get("entry")).get("finishedAt"));
         Map<String, Object> outputFile = (Map<String, Object>) entry.get("outputFile");
         assertEquals("补充协议摘要与风险清单（草稿）.docx", outputFile.get("name"));
+    }
+
+    /** 桌面中转出去的、云端自己写的（lastSeenAt）时间都只有 UTC 与纯日期两种写法，电脑在哪个时区都一样。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"Asia/Shanghai", "America/Los_Angeles"})
+    void noReplyToThePhoneTellsTheComputersTimeZone(String zone) {
+        TimeZone machine = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone(zone));
+        try {
+            rPending.setTriggerDetail("{\"scheduledFor\":\"2026-12-20 09:00\",\"targetDate\":\"2027-01-15\"}");
+            Clock clock = Clock.fixed(Instant.parse("2026-12-20T09:30:00Z"), java.time.ZoneId.systemDefault());
+            MobileAssignmentInboxController desktop = new MobileAssignmentInboxController(new MobileAssignmentInboxService(true, assignmentService,
+                    runs, assignments, projects, cost, stream, relayStore, deviceStates, projectDirs, clock, 2_000L), relayStore);
+            assertEquals(7, times(desktop.listInbox(null, "all", null, null, "owner")), "three entries, one of them scheduled");
+            assertEquals(3, times(desktop.entry(101L, null, "owner")));
+            assertEquals(3, times(desktop.decide(101L, Map.of("decision", "IGNORED"), "owner")));
+
+            MobileDeviceState state = new MobileDeviceState();
+            state.setUserId(OWNER);
+            state.setDeviceId("dev-1");
+            state.setLastSeenAt(LocalDateTime.of(2026, 12, 20, 9, 0, 0, 123_456_789));
+            when(deviceStates.findByUserId(OWNER)).thenReturn(List.of(state));
+            MobileAssignmentInboxController cloud = new MobileAssignmentInboxController(new MobileAssignmentInboxService(false, assignmentService,
+                    runs, assignments, projects, cost, stream, relayStore, deviceStates, projectDirs, clock, 200L), relayStore);
+            assertEquals(1, times(cloud.listInbox(null, "all", null, null, "owner")), "offline: last seen, from the stored row");
+            stream.connect(OWNER, "dev-1");
+            assertEquals(1, times(cloud.entry(101L, null, "owner")), "timed out: last seen, from the live connection");
+        } finally {
+            TimeZone.setDefault(machine);
+        }
+    }
+
+    private static int times(DeferredResult<Map<String, Object>> reply) {
+        return PhoneTimes.check(new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(body(reply)));
     }
 
     @Test

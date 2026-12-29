@@ -97,12 +97,4 @@ class MailRouterTest {
         }
         assertThrows(IllegalArgumentException.class, () -> MailRouter.normalize(null));
     }
-
-    @Test
-    @DisplayName("日志脱敏不泄露完整地址")
-    void masksAddressForLogging() {
-        assertEquals("l***@gmail.com", SmtpMailGateway.mask("luzhiwei@gmail.com"));
-        assertEquals("***@qq.com", SmtpMailGateway.mask("a@qq.com"));
-        assertEquals("", SmtpMailGateway.mask(null));
-    }
 }

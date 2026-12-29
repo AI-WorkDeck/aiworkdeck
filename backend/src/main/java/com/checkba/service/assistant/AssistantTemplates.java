@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.assistant;
 
+import com.checkba.model.entity.UserAssistant;
 import com.checkba.service.LangText;
 
 import java.util.LinkedHashMap;
@@ -15,6 +16,10 @@ public final class AssistantTemplates {
     public static final String NONLITIGATION = "nonlitigation";
     public static final String CONTRACT = "contract";
     public static final List<String> KEYS = List.of(BLANK, LITIGATION, NONLITIGATION, CONTRACT);
+
+    /** 默认助理建好时写进库里的名字。桌面前端（assistantNames.js）认这两个字面量换成当前界面语言，改字要一起改。 */
+    static final String DEFAULT_NAME_ZH = "我的助理";
+    static final String DEFAULT_NAME_EN = "My assistant";
 
     private AssistantTemplates() {
     }
@@ -36,6 +41,17 @@ public final class AssistantTemplates {
             case CONTRACT -> LangText.of("合同审查", "Contract review");
             default -> LangText.of("空白", "Blank");
         };
+    }
+
+    static String defaultName() {
+        return LangText.of(DEFAULT_NAME_ZH, DEFAULT_NAME_EN);
+    }
+
+    /** 给人看的名字：默认助理没改过名时跟着当前语言，其余原样。 */
+    public static String displayName(UserAssistant a) {
+        boolean untouched = Boolean.TRUE.equals(a.getIsDefault())
+                && (DEFAULT_NAME_ZH.equals(a.getName()) || DEFAULT_NAME_EN.equals(a.getName()));
+        return untouched ? defaultName() : a.getName();
     }
 
     static String persona(String key) {

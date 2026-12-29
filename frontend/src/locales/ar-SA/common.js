@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "تغيّرت صلاحيات الوصول إلى السحابة. حدّث الصفحة أو أعد فتح التطبيق قبل المتابعة. لن تُحذف الملفات المحلية.",
   workspaceSessionUnavailable: "تعذّرت استعادة جلسة مساحة العمل",
   "confirm": "موافق",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "فشل الطلب ({status})",
   "tooManyRequests": "طلبات كثيرة جدًا. يرجى الانتظار قليلًا ثم المحاولة مرة أخرى",
   "smsVerificationRequired": "يتطلب هذا الإجراء التحقق عبر الرسائل النصية القصيرة (SMS)",
-  "freeQuotaExceeded": "لقد استخدمت جميع أرصدتك المجانية",
   "serviceErrorRetryLater": "حدث خطأ في الخدمة. يرجى المحاولة مرة أخرى لاحقًا",
   "loginExpired": "انتهت صلاحية الجلسة. يرجى تسجيل الدخول مرة أخرى",
   "uploadFailed": "فشل الرفع",

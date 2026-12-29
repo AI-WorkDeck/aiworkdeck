@@ -49,7 +49,6 @@ public class DesktopSource implements RefSource {
 
     static final String NUDGE_KIND = "ref";
     static final String ALL_PROJECTS = "*";
-    private static final ZoneId CST = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter LAST_SEEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final int MAX_ERROR_CHARS = 300;
 
@@ -84,6 +83,10 @@ public class DesktopSource implements RefSource {
         this.relay = relay;
         this.waitMillis = waitMillis;
     }
+
+    /** 与对话里「现在」同一个时区来源。 */
+    @Autowired(required = false)
+    private com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
 
     @Override
     public String scheme() {
@@ -187,7 +190,7 @@ public class DesktopSource implements RefSource {
         await(q.userId(), p[0], store.submit(q.userId(), p[0], "OPEN", p[1], p[2], null),
                 System.currentTimeMillis() + waitMillis);
         return "已在设备《" + deviceName(q.userId(), p[0]) + "》上用默认程序打开该文件。"
-                + "请用户在该文档里打开 AI WorkDeck 窗格后继续。";
+                + com.checkba.service.LangText.zh("请用户在该文档里打开 [[brand]] 窗格后继续。");
     }
 
     /** body = deviceId:projectKey:path；path 可含 ':'，只按前两个 ':' 切。path 为空 = 项目条目。 */
@@ -290,12 +293,12 @@ public class DesktopSource implements RefSource {
     private String lastSeen(Long userId, String deviceId) {
         OptionalLong ms = stream.lastSeenMs(userId, deviceId);
         if (ms.isPresent()) {
-            return LAST_SEEN.format(Instant.ofEpochMilli(ms.getAsLong()).atZone(CST));
+            return LAST_SEEN.format(Instant.ofEpochMilli(ms.getAsLong()).atZone(userClock.zone()));
         }
         LocalDateTime at = state(userId, deviceId).map(MobileDeviceState::getLastSeenAt).orElse(null);
         if (at == null) return null;
-        // 心跳表存的是服务器本地时间；模型看到的「当前时间」一律按北京时间（ContextAssemblerService）
-        ZonedDateTime z = at.atZone(ZoneId.systemDefault()).withZoneSameInstant(CST);
+        // 心跳表存的是服务器本地时间；换成对话里「当前时间」用的时区
+        ZonedDateTime z = at.atZone(ZoneId.systemDefault()).withZoneSameInstant(userClock.zone());
         return LAST_SEEN.format(z);
     }
 

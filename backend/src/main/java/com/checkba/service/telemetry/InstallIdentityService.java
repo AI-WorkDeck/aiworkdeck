@@ -23,7 +23,7 @@ import java.util.UUID;
  * - install-secret：仅本机持有、永不上传的随机盐；用于把 conversationId
  *   （形如 conv-${Date.now()}，含时间戳可预测）派生成不可反推的会话关联键。
  *
- * 与 entitlements.json/local.mv.db 同目录（security.license.dir，默认 ~/.aiworkdeck）。
+ * 与 entitlements.json/local.mv.db 同目录（security.license.dir，默认 ${awd.data-dir}）。
  */
 @Slf4j
 @Service
@@ -36,7 +36,7 @@ public class InstallIdentityService {
     private volatile byte[] cachedSecret;
 
     public InstallIdentityService(
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this.idFile = Path.of(stateDir, "install-id");
         this.secretFile = Path.of(stateDir, "install-secret");
     }

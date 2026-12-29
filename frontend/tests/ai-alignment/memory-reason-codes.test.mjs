@@ -72,7 +72,7 @@ test('ja-JP, ar-SA and hi-IN word every reason without Latin text apart from the
     const t = (key) => { const [n, k] = key.split('.'); return ns[n][k] }
     for (const code of Object.keys(REASON_KEYS)) {
       const text = memoryReasonText(t, code, 'chat.memoryUnavailable')
-      assert.doesNotMatch(text.replace(/AI WorkDeck/g, ''), /[A-Za-z]/, `${locale} ${code}: ${text}`)
+      assert.doesNotMatch(text.replace(/\[\[brand\]\]/g, ''), /[A-Za-z]/, `${locale} ${code}: ${text}`)
     }
   }
 })

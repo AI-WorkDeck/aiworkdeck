@@ -9,7 +9,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 
 /**
- * 其余邮箱通道：Resend，发信域名 {@code send.aiworkdeck.com}。
+ * 其余邮箱通道：Resend，发信域名以 send. 开头。
  *
  * <p>{@link #supports} 恒为 true——它是兜底通道，接住所有没被 {@link DomesticMailGateway}
  * 认领的地址。因此 {@code @Order} 必须排在国内通道之后，否则会把 QQ/163 也吃掉。
@@ -28,7 +28,7 @@ public class GlobalMailGateway extends SmtpMailGateway {
             @Value("${mail.global.username:resend}") String username,
             @Value("${mail.global.password:}") String password,
             @Value("${mail.global.from:}") String from,
-            @Value("${mail.from-name:AI WorkDeck}") String fromName) {
+            @Value("${mail.from-name}") String fromName) {
         super(enabled, host, port, username, password, from, fromName);
     }
 

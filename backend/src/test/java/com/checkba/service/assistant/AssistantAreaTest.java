@@ -523,6 +523,7 @@ class AssistantAreaTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"coversAll\":false,\"projectIds\":[" + kept + "]}"))
                 .andExpect(jsonPath("$.data.movedAssignments").value(1))
                 .andExpect(jsonPath("$.data.movedTo", hasSize(1))).andExpect(jsonPath("$.data.movedTo[0]").value(def.getName()))
+                .andExpect(jsonPath("$.data.movedToDefault").value(true))
                 .andExpect(jsonPath("$.data.matters", hasSize(2)));
         assertEquals(extra.getId(), assignments.findById(stays.getId()).orElseThrow().getAssistantId());
         AssistantAssignment moved = assignments.findById(moves.getId()).orElseThrow();
@@ -534,6 +535,7 @@ class AssistantAreaTest {
         service.setMatters(alice, extra.getId(), false, List.of(kept, dropped));
         Map<String, Object> out = service.setMatters(alice, def.getId(), false, List.of(kept));
         assertEquals(List.of(1L, List.of("诉讼助理")), List.of(out.get("movedAssignments"), out.get("movedTo")));
+        assertEquals(false, out.get("movedToDefault"));
         assertEquals(extra.getId(), assignments.findById(moves.getId()).orElseThrow().getAssistantId());
         // now nobody else covers it, not even the default: it stays where it is
         out = service.setMatters(alice, extra.getId(), false, List.of(kept));
@@ -649,6 +651,8 @@ class AssistantAreaTest {
         Map<String, Object> view = assignmentService.assignmentView(created);
         assertEquals(extra.getId(), view.get("assistantId"));
         assertEquals("诉讼助理", view.get("assistantName"));
+        assertEquals(false, view.get("assistantIsDefault"));
+        assertEquals(true, assignmentService.assignmentView(assignmentService.create(draft(), nobody, alice, "conv-1", null, "zh-CN")).get("assistantIsDefault"));
     }
 
     @Test
@@ -762,6 +766,24 @@ class AssistantAreaTest {
             service.delete(alice, id);
         });
         assertFalse(assistantRows.existsById(id));
+    }
+
+    /** 默认助理的名字按首次的语言写进库；没改过名时，确认卡等后端写的话跟着当前语言，库里的不动。 */
+    @Test
+    void anUntouchedDefaultNameFollowsTheLanguageAndARenamedOneStays() {
+        UserAssistant a = new UserAssistant();
+        a.setIsDefault(true);
+        for (String stored : List.of("我的助理", "My assistant")) {
+            a.setName(stored);
+            assertEquals("我的助理", AssistantTemplates.displayName(a));
+            assertEquals("My assistant", AppLanguageScope.call("fr-FR", () -> AssistantTemplates.displayName(a)));
+            assertEquals(stored, a.getName());
+        }
+        a.setName("小林");
+        assertEquals("小林", AppLanguageScope.call("en-US", () -> AssistantTemplates.displayName(a)));
+        a.setIsDefault(false);
+        a.setName("My assistant");
+        assertEquals("My assistant", AssistantTemplates.displayName(a), "someone's own assistant that happens to have the name");
     }
 
     @Test

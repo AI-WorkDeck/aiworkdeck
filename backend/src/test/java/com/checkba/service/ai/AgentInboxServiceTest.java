@@ -356,6 +356,23 @@ class AgentInboxServiceTest {
     }
 
     @Test
+    void openQuestionIsTheTurnRightBeforeThisOneAndIsNotConsumed() {
+        AgentInboxItem original = service.submit(request("审一下这份合同，把问题标出来", "mark", null), 7L);
+        service.claim(original.getId(), "mark-run");
+        AgentInboxService.Clarification context = new AgentInboxService.Clarification(
+                List.of("审一下这份合同，把问题标出来"), List.of("contract-review"), null, null);
+        service.rememberClarification("mark-run", "ask-side", context);
+        AgentInboxItem typed = service.submit(request("买方", "typed", null), 7L);
+        service.claim(typed.getId(), "typed-run");
+        assertEquals(context, service.openQuestion("conv-1", 42L, 7L, "typed-run"));
+        assertEquals(context, service.openQuestion("conv-1", 42L, 7L, "typed-run"), "只读，不消费");
+        assertNull(service.openQuestion("conv-1", 42L, 8L, "typed-run"), "其他用户取不到");
+        AgentInboxItem later = service.submit(request("把这些都改好", "later", null), 7L);
+        service.claim(later.getId(), "later-run");
+        assertNull(service.openQuestion("conv-1", 42L, 7L, "later-run"), "隔了一轮就不再是对那个提问的回答");
+    }
+
+    @Test
     void unrelatedNewTurnInvalidatesOlderClarification() {
         AgentInboxItem original = service.submit(request("修订这份法律意见书", "review", null), 7L);
         service.claim(original.getId(), "review-run");
@@ -443,12 +460,30 @@ class AgentInboxServiceTest {
         }
     }
 
+    /** dev-board#2863: the account the card was shown for is kept with it; a card stored by an older version has none. */
+    @Test
+    void aStoredCardKeepsTheAccountItWasShownForAndOlderCardsStillOpen() {
+        var row = started("make a picture", "k1", "run-1");
+        String conv = row.getConversationId();
+        Long project = row.getProjectId();
+        var call = new AgentInboxService.PendingCall("image_generate_asset", "{}", null, "deepseek", null);
+        service.rememberPendingCall("run-1", "ask-1", call);
+        assertEquals(call, service.takePendingCallByQuestionId(conv, project, 7L, "ask-1"));
+
+        service.rememberPendingCall("run-1", "ask-2", new AgentInboxService.PendingCall("move_to_trash", "{}"));
+        var stored = table.values().stream().filter(r -> r.getRequestJson().contains("_pendingCall")).findFirst().orElseThrow();
+        stored.setRequestJson(stored.getRequestJson().replace(",\"ownAccount\":null", ""));
+        assertFalse(stored.getRequestJson().contains("ownAccount"));
+        assertEquals(new AgentInboxService.PendingCall("move_to_trash", "{}"),
+                service.takePendingCallByQuestionId(conv, project, 7L, "ask-2"));
+    }
+
     @Test
     void aNewTurnDropsEveryUnansweredCardExceptTheOneItAnswers() {
         var row = started("delete it", "k1", "run-1");
         String conv = row.getConversationId();
         Long project = row.getProjectId();
-        var call = new AgentInboxService.PendingCall("move_to_trash", "{}");
+        var call = new AgentInboxService.PendingCall("law_search", "{}", null, null, "cn:a#1"); // 价格卡给哪个账户看的也要落库
         service.rememberPendingCall("run-1", "ask-1", call);
         String answer = "<ask_user_answer id=\"ask-1\">\nSelected:\n- Run\n</ask_user_answer>";
         started(answer, "k2", "run-2");

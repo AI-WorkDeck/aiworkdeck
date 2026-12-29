@@ -72,7 +72,11 @@ public class HostServiceRegistry {
                     "listConversations", new Spec("read", List.of("im")),
                     "readMessages", new Spec("read", List.of("im"))),
             "worklog", Map.of(
-                    "summary", new Spec("read", List.of("worklog_read"))));
+                    "summary", new Spec("read", List.of("worklog_read"))),
+            "bidLeads", Map.of(
+                    "status", new Spec("read", List.of("network")),
+                    "search", new Spec("read", List.of("network")),
+                    "detail", new Spec("read", List.of("network"))));
 
     /** 单次返回给模型的字符上限，超出截断并注明。 */
     static final int MAX_RESULT_CHARS = 30_000;
@@ -111,6 +115,9 @@ public class HostServiceRegistry {
         register("im", "listConversations", this::imListConversations);
         register("im", "readMessages", this::imReadMessages);
         register("worklog", "summary", this::worklogSummary);
+        register("bidLeads", "status", this::bidLeadsStatus);
+        register("bidLeads", "search", this::bidLeadsSearch);
+        register("bidLeads", "detail", this::bidLeadsDetail);
     }
 
     /** 工作记录汇总服务（setter 注入：旧测试直接 new 本类时可缺席，调用时报不可用）。 */
@@ -119,6 +126,49 @@ public class HostServiceRegistry {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setWorklog(com.checkba.service.activity.WorklogSummaryService worklog) {
         this.worklog = worklog;
+    }
+
+    /** 标讯检索服务（setter 注入：支持全局无项目态调用；凭据不出宿主）。 */
+    private static final com.fasterxml.jackson.databind.ObjectMapper BID_LEADS_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    private com.checkba.service.bidleads.BidLeadService bidLeads;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBidLeads(com.checkba.service.bidleads.BidLeadService bidLeads) {
+        this.bidLeads = bidLeads;
+    }
+
+    private Object bidLeadsStatus(Call call) throws Exception {
+        if (bidLeads == null) throw new IllegalArgumentException(LangText.of("标讯服务暂不可用", "Bid leads service unavailable"));
+        return BID_LEADS_JSON.writeValueAsString(bidLeads.status(call.userId()));
+    }
+
+    private Object bidLeadsSearch(Call call) throws Exception {
+        if (bidLeads == null) throw new IllegalArgumentException(LangText.of("标讯服务暂不可用", "Bid leads service unavailable"));
+        return BID_LEADS_JSON.writeValueAsString(bidLeads.search(call.userId(), com.checkba.service.bidleads.BidLeadService.queryFromMap(call.args())));
+    }
+
+    private Object bidLeadsDetail(Call call) throws Exception {
+        if (bidLeads == null) throw new IllegalArgumentException(LangText.of("标讯服务暂不可用", "Bid leads service unavailable"));
+        String leadId = text(call.args(), "leadId");
+        if (leadId == null || leadId.isBlank()) leadId = text(call.args(), "id");
+        if (leadId == null || leadId.isBlank()) {
+            throw new IllegalArgumentException(LangText.of("缺少标讯 ID（leadId）", "leadId is required"));
+        }
+        return BID_LEADS_JSON.writeValueAsString(bidLeads.detail(call.userId(), leadId));
+    }
+
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    private com.checkba.service.FileTagService fileTags;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setFileTags(com.checkba.service.FileTagService fileTags) {
+        this.fileTags = fileTags;
     }
 
     private com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
@@ -163,6 +213,9 @@ public class HostServiceRegistry {
         if (assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(contextProjectId)) {
             throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
         }
+        if (fileAccess == null) {
+            throw new IllegalArgumentException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
+        }
         Map<String, Object> safe = args == null ? Map.of() : args;
         Long projectId = longArg(safe, "projectId");
         if (projectId == null) projectId = contextProjectId;
@@ -175,6 +228,8 @@ public class HostServiceRegistry {
             throw new IllegalArgumentException(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(), e);
         }
         String text = result instanceof String s ? s : cn.hutool.json.JSONUtil.toJsonStr(result);
+        // The project may be another than the open one, which is all the common exit of the tools knows (dev-board#2801)
+        text = fileAccess.hideBlockedNames(projectId, text);
         return text.length() <= MAX_RESULT_CHARS ? text
                 : text.substring(0, MAX_RESULT_CHARS) + "\n...[truncated, narrow the request]";
     }
@@ -191,9 +246,8 @@ public class HostServiceRegistry {
             throw new IllegalArgumentException(LangText.of("当前没有绑定正式项目，请先询问用户要写入哪个项目并传 projectId",
                     "No project is selected; ask the user which project to write to and pass projectId"));
         }
-        boolean allowed = write
-                ? members.hasWritePermission(projectId, call.userId()) && !members.isClient(projectId, call.userId())
-                : members.hasReadPermission(projectId, call.userId());
+        boolean allowed = (write ? members.hasWritePermission(projectId, call.userId())
+                : members.hasReadPermission(projectId, call.userId())) && !members.isClient(projectId, call.userId());
         if (!allowed) {
             throw new IllegalArgumentException(LangText.of("无权访问该项目", "You don't have access to this project"));
         }
@@ -204,7 +258,7 @@ public class HostServiceRegistry {
 
     private Object calendarList(Call call) {
         Long projectId = requireProject(call, false);
-        return tasks.listByProject(projectId, date(call.args(), "from"), date(call.args(), "to"));
+        return tasks.listByProjectFor(call.userId(), projectId, date(call.args(), "from"), date(call.args(), "to"), null);
     }
 
     private Object calendarListForUser(Call call) {
@@ -269,7 +323,10 @@ public class HostServiceRegistry {
     private Object searchTags(Call call) {
         Long projectId = requireProject(call, false);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (var tag : tags.getProjectTags(projectId)) {
+        var visible = tags.getProjectTags(projectId);
+        var kept = fileAccess == null ? List.<com.checkba.model.entity.ProjectFile>of() : fileAccess.aiBlockedFiles(projectId);
+        if (!kept.isEmpty()) visible = fileTags == null ? List.of() : fileTags.withoutTagsOnlyOn(kept, visible);
+        for (var tag : visible) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", tag.getId());
             row.put("name", tag.getName());
@@ -299,8 +356,18 @@ public class HostServiceRegistry {
         if ((strategies == null || strategies.isEmpty()) && (customTerms == null || customTerms.isEmpty())) {
             strategies = SENSITIVE_DEFAULT_STRATEGIES; // 与脱敏面板默认勾选一致
         }
+        List<String> excludedTerms = strings(a.get("excludedTerms"));
+        // An original kept from the AI can still be redacted, but the caller cannot narrow what is hidden or read
+        // the text around it: "phone numbers only" would hand over the parties' names (dev-board#2801).
+        boolean kept = com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, fileId) != null;
+        if (kept) {
+            var all = new java.util.LinkedHashSet<>(SENSITIVE_DEFAULT_STRATEGIES);
+            if (strategies != null) all.addAll(strategies);
+            strategies = List.copyOf(all);
+            excludedTerms = null;
+        }
         var request = new SensitiveController.Request(fileId, strategies, "MASK",
-                customTerms, strings(a.get("excludedTerms")), null, null);
+                customTerms, excludedTerms, null, null);
         ResponseEntity<?> response = controller.executeAs(request, call.userId(), action);
         Object body = response.getBody();
         if (!response.getStatusCode().is2xxSuccessful()) {
@@ -311,10 +378,11 @@ public class HostServiceRegistry {
         if (!(body instanceof Map<?, ?> map)) return body;
         boolean termsSkipped = Boolean.TRUE.equals(map.get("mappingTermsNotApplied"));
         if ("preview".equals(action)) {
-            if (!termsSkipped) return body;
             Map<String, Object> preview = new LinkedHashMap<>();
             map.forEach((k, v) -> preview.put(String.valueOf(k), v));
-            noteMappingTermsSkipped(preview);
+            preview.remove("suspectItems"); // for the panel only
+            if (kept) preview.remove("text");
+            if (termsSkipped) noteMappingTermsSkipped(preview);
             return preview;
         }
         Map<String, Object> safe = new LinkedHashMap<>();

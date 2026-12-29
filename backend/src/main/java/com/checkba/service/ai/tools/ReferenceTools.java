@@ -83,7 +83,7 @@ public class ReferenceTools implements AgentToolComponent {
 
     @Tool("请桌面端用系统默认程序打开项目里的文件（只允许 ref_list 标了 openable 的 desk: ref），"
             + "用于用户要求修改一个尚未打开的文件时。只能打开文档类文件（Word/Excel/PPT/PDF/文本等），"
-            + "桌面端会拒绝其余类型。打开后请用户在该文档里打开 AI WorkDeck 窗格。")
+            + "桌面端会拒绝其余类型。打开后请用户在该文档里打开 [[brand]] 窗格。")
     @ToolMeta(displayName = "在桌面端打开文件", category = "reference")
     public String ref_open(
             @P("ref_list 返回的、标了 openable 的 desk: ref，原样复制") String ref,

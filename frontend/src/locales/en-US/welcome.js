@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Welcome tab (components/welcome/WelcomePane.vue), the no-project workbench state and the rail account entry (dev-board#1047).
-// Brand title / tagline / lead are not here: they come from onboarding.unlock.brand.* (verbatim copy of design/copy/brand-copy.json).
+// Brand title / tagline / lead are not here: they come from onboarding.unlock.brand.* (verbatim copy of brand/aiworkdeck/copy.json).
 export default {
   tabName: 'Welcome',
   start: 'Start',
@@ -16,7 +16,7 @@ export default {
   recentEmpty: 'No projects yet. Create a project folder, or open a matter folder already on this computer.',
   recentCurrent: 'Current project',
   recentUpdated: 'Modified {date}',
-  guideStart: 'Get started with AI WorkDeck',
+  guideStart: 'Get started with [[brand]]',
   guideStartDesc: "Create a project, add materials, and let AI draft.",
   guideAiEdit: 'Let AI revise a document',
   guideAiEditDesc: 'See how lawyers use it to revise contracts, draft filings and check materials.',
@@ -24,6 +24,7 @@ export default {
   guidePluginDesc: 'Skills and panels from the Marketplace show up in the sidebar once installed.',
   showOnStartup: 'Show welcome page on startup',
   telemetryNotice: 'Anonymous usage statistics are on. You can turn them off in Settings.',
+  telemetryNoticeManaged: 'Anonymous usage statistics are on, managed by this server\'s administrator.',
   componentsNotice: "Optional components (slides, OCR, speech) are available to download.",
   componentsNoticeNoSlides: "Optional components (OCR, speech recognition) are available to download.",
   componentsNoticeReview: "Review",
@@ -42,4 +43,17 @@ export default {
   startupDisabledHint: 'The welcome page no longer opens on startup.',
   openWelcome: 'Open Welcome page',
   aiNeedsProject: 'Open a project first to use AI chat',
+  firstTitle: 'Try one now',
+  firstContract: 'Review a contract',
+  firstLaw: 'Find the law and cases on a question',
+  firstScan: 'Turn a scan into a Word file you can edit',
+  firstNote: 'The files are ready, and everything in them is invented. AI use and legal look-ups are charged as usual.',
+  firstClose: 'Don’t show again',
+  firstNextFile: 'Use your own file',
+  firstNextQuestion: 'Ask your own question',
+  firstFailed: 'The sample could not be opened. Please try again.',
+  firstNotReady: 'The document is not open yet, so nothing was sent or charged. Please try again once it is open.',
+  firstContractPrompt: 'I act for the Buyer. Find the three points in this contract that hurt the Buyer most and fix them in the document as tracked changes. Give one sentence of reasons for each change and link the matching section of the UCC (law.cornell.edu/ucc/2). No other research is needed.',
+  firstLawPrompt: 'Can an employer enforce a non-compete clause against a former employee under California law? Cite only the two most important statutes and one case, each with a link to an official or English-language source.',
+  firstOwnPrompt: 'I act for (name the party). Find the three points in this document that hurt my client most and fix them in the document as tracked changes. Then explain each change with its legal basis and source. Use the law that governs this document. If it names none, say so and ask me. Add a link to each source.',
 }

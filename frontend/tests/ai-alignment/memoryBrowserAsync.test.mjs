@@ -23,11 +23,11 @@ function loadOptions(api, uni, setGlobalOverlay) {
   return new Function(
     'deleteMemoryFile', 'downloadMemoryFile', 'getMemoryFile', 'getMemoryFiles',
     'getMemorySpaces', 'saveMemoryFile', 'markdownFileLinks', 'joinManagedBlock', 'memoryReasonText', 'splitManagedBlock',
-    'setGlobalOverlay', 'uni', script,
+    'setGlobalOverlay', 'uni', 'getMemoryFacts', 'clearMemoryFacts', script,
   )(
     api.deleteMemoryFile, api.downloadMemoryFile, api.getMemoryFile, api.getMemoryFiles,
     api.getMemorySpaces, api.saveMemoryFile, () => [], joinManagedBlock, memoryReasonText, splitManagedBlock,
-    setGlobalOverlay, uni,
+    setGlobalOverlay, uni, api.getMemoryFacts, api.clearMemoryFacts,
   )
 }
 
@@ -360,4 +360,38 @@ test('unavailable team and firm scopes show labels, not the raw reason codes', (
   assert.equal(vm.reasonText('no_team', 'chat.memoryUnavailable'), 'team.memoryNoTeam')
   assert.equal(vm.reasonText('no_firm', 'chat.memoryUnavailable'), 'team.memoryNoFirm')
   assert.ok(!/space\.reason \|\|/.test(source) && !/activeSpace\.reason \|\|/.test(source), 'template still prints a raw reason')
+})
+
+// dev-board#2801：AI 自己记下的项目要点不是文件，只有项目空间有；能看，能写的人才能清。
+test('project facts show only for the project space and can be cleared there', async () => {
+  const cleared = [], asked = []
+  const api = {
+    getMemorySpaces: async () => [space('personal'), { ...space('project:7'), scope: 'project' }],
+    getMemoryFiles: async () => [{ path: 'remember.md' }], getMemoryFile: async id => file(id),
+    getMemoryFacts: async id => { asked.push(id); return { content: '- 交易各方' } },
+    clearMemoryFacts: async id => { cleared.push(id) },
+  }
+  let confirm
+  const vm = makeVm(api, { showToast() {}, showModal: options => { confirm = options.success } })
+  await vm.loadSpaces()
+  assert.deepEqual([vm.activeSpace.id, vm.facts, asked], ['personal', '', []])
+  vm.scope = 'project'
+  await vm.loadSpaces()
+  assert.deepEqual([vm.activeSpace.id, vm.facts, asked], ['project:7', '- 交易各方', ['project:7']])
+  vm.confirmClearFacts(); await confirm({ confirm: false })
+  assert.deepEqual([cleared, vm.facts], [[], '- 交易各方'])
+  vm.confirmClearFacts(); await confirm({ confirm: true })
+  assert.deepEqual([cleared, vm.facts], [['project:7'], ''])
+  vm.activeSpace = { ...vm.activeSpace, writable: false }; confirm = null
+  vm.confirmClearFacts()
+  assert.equal(confirm, null)
+})
+
+test('the date of a page is written the way the interface language writes it, in the common calendar', () => {
+  const vm = makeVm({})
+  const written = (locale) => { vm.$i18n = { locale }; return vm.formatUpdated('2026-12-25T23:46:35') }
+  assert.equal(written('zh-CN'), '2026年12月25日 23:46')
+  assert.match(written('en-US'), /^Dec 25, 2026, 11:46\sPM$/)
+  assert.match(written('ar-SA'), /2026|٢٠٢٦/)
+  assert.equal(vm.formatUpdated('not a date'), 'not a date')
 })

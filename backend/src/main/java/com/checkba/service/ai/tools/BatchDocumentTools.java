@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AiDocxExportService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -83,7 +84,7 @@ public class BatchDocumentTools implements AgentToolComponent {
             @P(value = "目标文件夹 ID（可选；省略沿用本轮打开文档所在目录，传 0 放根目录）", required = false) Long parentFolderId,
             @P(value = "样式画像 JSON（可选，同 write_docx）", required = false) String styleProfileJson
     ) {
-        log.info("Tool: generate_documents_batch called mode={} file={}", mode, fileName);
+        log.info("Tool: generate_documents_batch called mode={} file={}", LogSafe.choice(mode), LogSafe.chars(fileName));
         boolean perRecord;
         if (mode == null || mode.isBlank() || "combined".equalsIgnoreCase(mode.trim())) {
             perRecord = false;

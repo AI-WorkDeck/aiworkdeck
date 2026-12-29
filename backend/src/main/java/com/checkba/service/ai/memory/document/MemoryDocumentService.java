@@ -11,6 +11,7 @@ import com.checkba.repository.MemoryDocumentRepository;
 import com.checkba.repository.MemoryDocumentSpaceRepository;
 import com.checkba.repository.MemoryEntryRepository;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.service.FirstCreate;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
 import jakarta.annotation.PreDestroy;
@@ -51,6 +52,9 @@ public class MemoryDocumentService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.UserRepository cloudUsers;
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.ProjectMemoryRepository projectMemories;
+
     private final long organizationTimeoutMillis;
     private final ExecutorService organizationExecutor = Executors.newFixedThreadPool(2, task -> {
         Thread thread = new Thread(task, "memory-organization-context");
@@ -78,7 +82,7 @@ public class MemoryDocumentService {
 
     public List<MemorySpaceView> listSpaces(Long userId, Long projectId) {
         requireUser(userId);
-        List<MemorySpaceView> result = required(transactions.execute(status -> listLocalSpaces(userId, projectId)));
+        List<MemorySpaceView> result = required(FirstCreate.run(transactions, () -> listLocalSpaces(userId, projectId)));
         List<MemorySpaceView> org = organizations.listSpaces(userId);
         // Reasons on unavailable tabs are codes; the workbench words them in the UI language (dev-board#2139).
         result.add(findOrg(org, "team", LangText.of("团队记忆", "Team Memory"), "team_unavailable"));
@@ -123,7 +127,7 @@ public class MemoryDocumentService {
 
     public List<MemoryFileView> listFiles(Long userId, String spaceId) {
         if (organizations.handles(spaceId)) return organizations.listFiles(requireUser(userId), spaceId);
-        return required(transactions.execute(status -> {
+        return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false);
             ensureIndex(access.space());
             return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(spaceId).stream()
@@ -134,7 +138,7 @@ public class MemoryDocumentService {
     public MemoryFileView read(Long userId, String spaceId, String path) {
         validatePath(path);
         if (organizations.handles(spaceId)) return organizations.read(requireUser(userId), spaceId, path);
-        return required(transactions.execute(status -> {
+        return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false);
             if (INDEX_PATH.equals(path)) ensureIndex(access.space());
             MemoryDocument document = documents.findBySpaceIdAndPath(spaceId, path)
@@ -150,10 +154,16 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) {
             return organizations.write(requireUser(userId), spaceId, path, content, expectedRevision);
         }
-        return required(transactions.execute(status -> {
+        List<MemoryEntry> before = new ArrayList<>(1);
+        MemoryFileView saved = required(FirstCreate.run(transactions, () -> {
+            before.clear();
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
+            legacyEntries.findCardSource(spaceId, path).forEach(row -> before.add(MemoryEntry.builder()
+                    .projectId((Long) row[0]).memoryKey((String) row[1]).memoryValue((String) row[2]).build()));
             return writeLocal(access.space(), userId, path, content, expectedRevision, null);
         }));
+        before.forEach(this::takeOutOfCoreCard); // 同样的内容还在时，那边不动
+        return saved;
     }
 
     public void delete(Long userId, String spaceId, String path, long expectedRevision) {
@@ -163,12 +173,14 @@ public class MemoryDocumentService {
             organizations.delete(requireUser(userId), spaceId, path, expectedRevision);
             return;
         }
+        List<MemoryEntry> gone = new ArrayList<>(1);
         transactions.executeWithoutResult(status -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
             beginReduction(access.space());
             MemoryDocument document = documents.findLockedBySpaceIdAndPath(spaceId, path)
                     .filter(d -> !d.isDeleted()).orElseThrow(() -> bad(LangText.of("记忆文件不存在", "Memory file not found")));
             checkRevision(document, expectedRevision);
+            cardSource(document).ifPresent(gone::add);
             document.setDeleted(true);
             document.setRevision(document.getRevision() + 1);
             document.setModifiedBy(userId);
@@ -177,7 +189,86 @@ public class MemoryDocumentService {
             if (document.getSourceMemoryUid() != null) {
                 legacyEntries.findFirstByUid(document.getSourceMemoryUid()).ifPresent(legacyEntries::delete);
             }
+            // 删的是某条记忆的页面（不论哪一级）：同名、页面已被盖住的项目记忆是用户看不到的，跟着一起删（第二轮审查 A）
+            if (!gone.isEmpty() || isMemoryEntryPage(document)) {
+                gone.addAll(deleteEarlierVersions(access.space(), document.getTitle()));
+            }
             refreshIndex(access.space(), userId, true);
+        });
+        gone.forEach(this::takeOutOfCoreCard);
+    }
+
+    /**
+     * 同一名称存过几次时，页面上只有最后一份，早先几条记忆还在库里、还会进上下文。这个名称的页面都删了，它们也一起删；
+     * 还有一份页面在就不动。返回删掉的那几条。
+     *
+     * <p>同名的对话、文件记忆保存时也会把项目记忆的页面标成删除（{@link #migrateLegacyEntry}），那不是用户删的：
+     * 空间里还有任何一份同名的记忆页面没删，不论它背后是哪一级的记忆，都不动。律师自己写的同名主题页不算（第二轮审查 B）。
+     */
+    public List<MemoryEntry> deleteEarlierVersions(MemoryDocumentSpace space, String title) {
+        Long projectId = "project".equals(space.getScope()) ? parseLong(space.getOwnerKey()) : null;
+        if (projectId == null || title == null || title.isBlank()) return List.of();
+        String name = title.trim();
+        if (documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.getId()).stream()
+                .anyMatch(d -> isMemoryEntryPage(d) && d.getTitle() != null && name.equals(d.getTitle().trim()))) return List.of();
+        List<MemoryEntry> found = new ArrayList<>();
+        for (MemoryEntry e : legacyEntries.findProjectLevelByKeys(projectId, Set.of(name))) {
+            Optional<MemoryDocument> page = e.getUid() == null ? Optional.empty() : documents.findBySourceMemoryUid(e.getUid());
+            if (page.isEmpty()) continue; // 没有页面的老记忆，不是用户删的
+            if (!isMemoryEntryPage(page.get())) continue; // 律师自己写的主题页的镜像，不是早先版本
+            if (!page.get().isDeleted()) return List.of();
+            found.add(e);
+        }
+        found.forEach(legacyEntries::delete);
+        return found.stream().map(e -> MemoryEntry.builder().projectId(projectId).memoryKey(e.getMemoryKey()).memoryValue(e.getMemoryValue()).build()).toList();
+    }
+
+    /** 存一条记忆时生成的页面（legacy/）；律师自己写的主题页虽然背后也挂着一条镜像，但不是「那条记忆」。 */
+    private static boolean isMemoryEntryPage(MemoryDocument d) {
+        return d.getSourceMemoryUid() != null && d.getPath() != null && d.getPath().startsWith("legacy/");
+    }
+
+    /** 这份文件背后那条项目级记忆（改动前的样子）；它在核心信息卡上抄过一份。 */
+    private Optional<MemoryEntry> cardSource(MemoryDocument document) {
+        if (document.isDeleted() || document.getSourceMemoryUid() == null) return Optional.empty();
+        return legacyEntries.findFirstByUid(document.getSourceMemoryUid())
+                .filter(e -> e.getProjectId() != null && (e.getScope() == null || MemoryEntry.MemoryScope.PROJECT.equals(e.getScope())))
+                .map(e -> MemoryEntry.builder().projectId(e.getProjectId()).memoryKey(e.getMemoryKey()).memoryValue(e.getMemoryValue()).build());
+    }
+
+    private void takeOutOfCoreCard(MemoryEntry before) {
+        com.checkba.service.ai.memory.MemoryManager manager = memoryManager == null ? null : memoryManager.getIfAvailable();
+        if (manager != null) manager.takeOutOfCoreCard(before.getProjectId(), before.getMemoryKey(), before.getMemoryValue());
+    }
+
+    private org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.memory.MemoryManager> memoryManager;
+
+    /** MemoryManager 也依赖本服务：用到时才取，断开环。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMemoryManager(org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.memory.MemoryManager> memoryManager) {
+        this.memoryManager = memoryManager;
+    }
+
+    /**
+     * The project's fact card: parties, dates and amounts the AI keeps in a record of its own and is given on every
+     * turn. It is no file, so the memory page shows it and clears it here (dev-board#2801). Empty for other spaces.
+     */
+    public String projectFacts(Long userId, String spaceId) {
+        if (organizations.handles(spaceId)) return "";
+        return required(transactions.execute(status -> {
+            MemoryDocumentSpace space = requireLocalAccess(userId, spaceId, false).space();
+            if (projectMemories == null || !"project".equals(space.getScope())) return "";
+            return projectMemories.findByProjectId(parseLong(space.getOwnerKey()))
+                    .map(com.checkba.model.entity.ProjectMemory::toCoreContext).orElse("");
+        }));
+    }
+
+    public void clearProjectFacts(Long userId, String spaceId) {
+        if (organizations.handles(spaceId)) return;
+        transactions.executeWithoutResult(status -> {
+            MemoryDocumentSpace space = requireLocalAccess(userId, spaceId, true).space();
+            if (projectMemories == null || !"project".equals(space.getScope())) return;
+            projectMemories.deleteByProjectId(parseLong(space.getOwnerKey()));
         });
     }
 
@@ -192,7 +283,7 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) {
             return organizations.search(requireUser(userId), spaceId, query, capped);
         }
-        return required(transactions.execute(status -> {
+        return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false);
             String needle = query.toLowerCase(Locale.ROOT);
             return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(spaceId).stream()
@@ -270,16 +361,110 @@ public class MemoryDocumentService {
             Long key=personal?entry.getUserId():entry.getProjectId();
             if(key!=null)beginReduction(personal?"user":"project",String.valueOf(key));
         });
-        documents.findBySourceMemoryUid(sourceMemoryUid).filter(d -> !d.isDeleted()).ifPresent(d -> {
-            MemoryDocumentSpace space=spaces.findById(d.getSpaceId()).orElseThrow();
-            beginReduction(space);
+        List<MemoryEntry> gone = new ArrayList<>(1);
+        documents.findBySourceMemoryUid(sourceMemoryUid).flatMap(this::cardSource).ifPresent(gone::add);
+        Optional<MemoryDocument> page = documents.findBySourceMemoryUid(sourceMemoryUid).filter(d -> !d.isDeleted());
+        MemoryDocumentSpace pageSpace = page.map(d -> spaces.findById(d.getSpaceId()).orElseThrow()).orElse(null);
+        page.ifPresent(d -> {
+            beginReduction(pageSpace);
             d.setDeleted(true);
             d.setRevision(d.getRevision() + 1);
             d.setUpdatedAt(LocalDateTime.now());
             documents.save(d);
-            refreshIndex(space, null, true);
         });
         legacyEntries.findFirstByUid(sourceMemoryUid).ifPresent(legacyEntries::delete);
+        // 另一台电脑删的也一样：同名、页面已被盖住的早先版本跟着删（第二轮审查 C）
+        if (page.isPresent() && (!gone.isEmpty() || isMemoryEntryPage(page.get()))) {
+            gone.addAll(deleteEarlierVersions(pageSpace, page.get().getTitle()));
+        }
+        if (pageSpace != null) refreshIndex(pageSpace, null, true);
+        gone.forEach(before -> afterCommit(() -> takeOutOfCoreCard(before)));
+    }
+
+    /** 核心信息卡在自己的事务里改：要等这里的删除提交了，才看得出来源没有了。 */
+    private static void afterCommit(Runnable work) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            work.run();
+            return;
+        }
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() { work.run(); }
+                });
+    }
+
+    /** 律师点头记下的那些（dev-board#2816 第二步）：每条一份，一句话就是标题。 */
+    public static final String KEPT = "kept/";
+    private static final Pattern KEPT_LINK = Pattern.compile("(?m)^- \\[[^\\n]*]\\(" + KEPT + "[^\\n]*\\n?");
+    private static final int MAX_KEPT = 80;
+
+    /** here：只用在本案的。 */
+    public record Kept(String text, boolean here) {}
+
+    /** 本人在这个案件里要照做的：本案的在前，新的在前。律师在记忆页改过的，以改过的为准。 */
+    public List<Kept> kept(Long userId, Long projectId) {
+        return keptPages(userId, projectId).stream().map(p -> new Kept(p.text(), "project".equals(p.scope())))
+                .collect(java.util.stream.Collectors.toMap(Kept::text, k -> k, (a, b) -> a, LinkedHashMap::new)).values().stream().limit(MAX_KEPT).toList();
+    }
+
+    /** 「AI 记住的」页上的一条，连同它在哪、哪一版。 */
+    public record KeptPage(String spaceId, String scope, String path, long revision, String text, LocalDateTime date, boolean writable) {}
+
+    /** 全部，不去重：页面上要看得到、删得掉每一份。本案的在前，新的在前。 */
+    public List<KeptPage> keptPages(Long userId, Long projectId) {
+        if (userId == null) return List.of();
+        return required(FirstCreate.run(transactions, () -> {
+            List<KeptPage> out = new ArrayList<>();
+            List<MemorySpaceView> spacesHere = new ArrayList<>(listLocalSpaces(userId, projectId));
+            Collections.reverse(spacesHere);
+            for (MemorySpaceView space : spacesHere) {
+                if (space.id() == null || !space.readable()) continue;
+                requireLocalAccess(userId, space.id(), false);
+                documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.id()).stream()
+                        .filter(d -> d.getPath().startsWith(KEPT))
+                        .sorted(Comparator.comparing(MemoryDocument::getUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                        .map(d -> keptPage(d, space))
+                        .filter(k -> !k.text().isEmpty()).forEach(out::add);
+            }
+            return out;
+        }));
+    }
+
+    private static KeptPage keptPage(MemoryDocument d, MemorySpaceView space) {
+        return new KeptPage(space.id(), space.scope(), d.getPath(), d.getRevision(),
+                com.checkba.service.ai.memory.MemoryManager.cleanMemoryValue(d.getContent()).replaceFirst("^#\\s+", "").strip(), d.getUpdatedAt(), space.writable());
+    }
+
+    /** 本人的空间与本案的空间；不问团队 / 律所，不出网。 */
+    public List<MemorySpaceView> localSpaces(Long userId, Long projectId) {
+        requireUser(userId);
+        return required(FirstCreate.run(transactions, () -> listLocalSpaces(userId, projectId)));
+    }
+
+    /** 挪到另一个空间：那边写好、这边删掉，要么都成要么都不成。date 为空就算今天说的。 */
+    public MemoryFileView moveKept(Long userId, KeptPage from, String toSpaceId, String content, LocalDateTime date) {
+        return required(FirstCreate.run(transactions, () -> {
+            delete(userId, from.spaceId(), from.path(), from.revision());
+            return dated(write(userId, toSpaceId, from.path(), content, 0), toSpaceId, date);
+        }));
+    }
+
+    /** 撤销删除：原来的字、原来的日期。之后又变过的不动。 */
+    public MemoryFileView restoreKept(Long userId, String spaceId, String path, long revision, LocalDateTime date) {
+        return required(FirstCreate.run(transactions, () -> {
+            requireLocalAccess(userId, spaceId, true);
+            MemoryDocument gone = documents.findLockedBySpaceIdAndPath(spaceId, path)
+                    .filter(d -> d.isDeleted() && d.getRevision() == revision && path.startsWith(KEPT))
+                    .orElseThrow(() -> conflict(LangText.of("记忆文件已发生变化，请刷新后重试", "Memory file has changed; please refresh and try again")));
+            return dated(write(userId, spaceId, path, gone.getContent(), 0), spaceId, date);
+        }));
+    }
+
+    private MemoryFileView dated(MemoryFileView written, String spaceId, LocalDateTime date) {
+        if (date == null) return written;
+        MemoryDocument document = documents.findBySpaceIdAndPath(spaceId, written.path()).orElseThrow();
+        document.setUpdatedAt(date);
+        return toView(documents.saveAndFlush(document), true, true);
     }
 
     /** 每轮注入的索引快照；组织列表只请求一次，详细主题文件仍由工具按需读取。 */
@@ -295,14 +480,14 @@ public class MemoryDocumentService {
         if (userId == null || budget == 0) return "";
         StringBuilder out = new StringBuilder();
         List<MemorySpaceView> localSpaces = required(
-                transactions.execute(status -> listLocalSpaces(userId, projectId)));
+                FirstCreate.run(transactions, () -> listLocalSpaces(userId, projectId)));
         for (MemorySpaceView space : localSpaces) {
             if (!space.available() || !space.readable() || space.id() == null) continue;
             if (matterOnly && !"user".equals(space.scope()) && !"project".equals(space.scope())) continue;
             try {
                 MemoryFileView index = read(userId, space.id(), INDEX_PATH);
                 appendBounded(out, "\n## " + space.label() + " [" + space.scope() + "]\n"
-                        + index.content() + "\n", budget);
+                        + KEPT_LINK.matcher(index.content()).replaceAll("") + "\n", budget); // 那些另有一段给全文
             } catch (MemoryDocumentException ignored) {
                 // 一个共享空间暂时不可达时，用户/项目索引仍应继续注入。
             }
@@ -360,6 +545,7 @@ public class MemoryDocumentService {
     }
 
     private void syncLegacyIndex(MemoryDocument document, MemoryDocumentSpace space, boolean fromLegacyEntry) {
+        if (document.getPath().startsWith(KEPT)) return; // 每轮全文给出，不再从检索里重复一遍
         MemoryEntry entry = legacyEntries.findFirstByUid(document.getSourceMemoryUid()).orElseGet(MemoryEntry::new);
         boolean derived = entry.getId() == null;
         entry.setUid(document.getSourceMemoryUid());
@@ -464,11 +650,8 @@ public class MemoryDocumentService {
             space.setScope(scope);
             space.setOwnerKey(ownerKey);
             space.setLabel(label);
-            try {
-                return spaces.saveAndFlush(space);
-            } catch (DataIntegrityViolationException e) {
-                return spaces.findByScopeAndOwnerKey(scope, ownerKey).orElseThrow(() -> e);
-            }
+            // Another request can create it at the same moment: FirstCreate then runs the whole step again
+            return spaces.saveAndFlush(space);
         });
     }
 

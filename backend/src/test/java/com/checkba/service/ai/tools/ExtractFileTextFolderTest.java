@@ -210,8 +210,8 @@ class ExtractFileTextFolderTest {
         Mockito.when(repo.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(7L, 100L))
                 .thenReturn(List.of(file(201L, 7L, "certificate.pdf", "pdf")));
         com.checkba.service.ProjectMemberService members = Mockito.mock(com.checkba.service.ProjectMemberService.class);
-        Mockito.when(members.hasReadPermission(7L, 9L)).thenReturn(true, false);
-        FileTools tools = toolsWith(repo); tools.setProjectMemberService(members);
+        Mockito.when(members.hasReadPermission(7L, 9L)).thenReturn(true, true, false);   // first page: the folder, then its children
+        FileTools tools = toolsWith(repo); tools.setFileAccess(com.checkba.service.TestFileAccess.of(members));
         assertTrue(tools.extract_file_text(100L, 0, null).contains("certificate.pdf"));
         assertTrue(tools.extract_file_text(100L, 0, null).startsWith("Error:"));
         Mockito.verify(repo, Mockito.times(1))

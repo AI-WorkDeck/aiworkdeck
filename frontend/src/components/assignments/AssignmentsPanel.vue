@@ -34,7 +34,7 @@
             <p class="as-text" @mouseenter="syncOverflowTitle($event, item.title || item.instruction)">{{ item.title || item.instruction }}</p>
             <p class="as-meta as-meta-run">
               <span class="as-line">
-                <span v-for="part in lineOf(item)" :key="part.key" class="as-item" :class="{ 'is-failed': part.failed }"><component :is="'button'" v-if="part.entryId" type="button" class="as-link" @click="$emit('open-entry', part.entryId)">{{ part.text }}</component><template v-else>{{ part.text }}</template></span>
+                <span v-for="part in lineOf(item)" :key="part.key" class="as-item" :class="{ 'is-failed': part.failed }"><component :is="'button'" v-if="part.entryId" type="button" class="as-link" @click="$emit('open-entry', part.entryId)">{{ part.text }}</component><template v-else>{{ part.text }}<bdi v-if="part.name">{{ part.name }}</bdi></template></span>
               </span>
             </p>
           </div>
@@ -64,9 +64,13 @@
               <span class="as-item">{{ $t('assignments.lastRun.waitingPaused', { count: pausedWaiting(item) }, pausedWaiting(item)) }}</span>
             </template>
           </p>
-          <p v-if="item.assistantName || monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
+          <p v-if="item.assistantName || modelOf(item).text || monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
             <template v-if="item.assistantName">
-              <span class="as-item"><component :is="'button'" v-if="canOpenAssistant" type="button" class="as-link" @click="$emit('open-assistant', item.assistantId)">{{ item.assistantName }}</component><template v-else>{{ item.assistantName }}</template></span>
+              <span class="as-item"><component :is="'button'" v-if="canOpenAssistant" type="button" class="as-link" @click="$emit('open-assistant', item.assistantId)">{{ assistantLabel(item) }}</component><template v-else>{{ assistantLabel(item) }}</template></span>
+              <span v-if="modelOf(item).text || monthText(item)" class="as-sep" aria-hidden="true">·</span>
+            </template>
+            <template v-if="modelOf(item).text">
+              <span class="as-item">{{ modelOf(item).text }}<bdi v-if="modelOf(item).name">{{ modelOf(item).name }}</bdi></span>
               <span v-if="monthText(item)" class="as-sep" aria-hidden="true">·</span>
             </template>
             <span v-if="monthText(item)" class="as-item as-keep">{{ monthText(item) }}</span>
@@ -75,7 +79,7 @@
           <!-- Round-2 P1: 暂停/恢复、编辑、删除直接可见可点，不藏在无标签的「⋯」里 -->
           <div class="as-row-actions">
             <component :is="'button'" v-if="item.state !== 'COMPLETED'" type="button" class="as-toggle" :aria-pressed="item.state === 'PAUSED' ? 'true' : 'false'" @click="togglePause(item, $event)">{{ item.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
-            <component :is="'button'" v-if="item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE'" type="button" class="as-action-btn as-topup-btn" @click="topUp($event)">{{ $t('errors.actions.topUp') }}</component>
+            <component :is="'button'" v-if="needsTopUp(item)" type="button" class="as-action-btn as-topup-btn" @click="topUp($event)">{{ $t('errors.actions.topUp') }}</component>
             <component :is="'button'" type="button" class="as-action-btn as-edit-btn" :title="$t('assignments.edit')" @click="openEdit(item, $event)">{{ $t('assignments.edit') }}</component>
             <component :is="'button'" type="button" class="as-action-btn as-delete-btn is-danger" :title="$t('common.delete')" @click="remove(item, $event)">{{ $t('common.delete') }}</component>
           </div>
@@ -86,7 +90,7 @@
     </template>
 
     <Teleport to="body">
-      <div v-if="editing" v-awd-modal="closeEdit" class="as-dialog-mask" @click.self="closeEdit">
+      <div v-if="editing" v-awd-modal="closeEdit" class="as-dialog-mask awd-scrim" @click.self="closeEdit">
         <div class="as-dialog" role="dialog" aria-modal="true" :aria-label="$t('assignments.editTitle')">
           <div class="as-dialog-header">{{ $t('assignments.editTitle') }}</div>
           <div class="as-dialog-body">
@@ -124,9 +128,11 @@
 import AwdEmptyState from '@/components/AwdEmptyState.vue'
 import { listAssignments, updateAssignment, deleteAssignment } from '@/services/assignments.js'
 import { listAssistantAssignments } from '@/services/assistants.js'
+import { defaultAssistantName } from '@/utils/assistantNames.js'
 import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput, shouldShowInstructionSubtitle, instructionSubtitle } from '@/utils/assignmentFormat.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
@@ -223,6 +229,7 @@ export default {
     if (back && back !== document.body) setTimeout(() => { if (back.isConnected && !back.closest('[inert]')) back.focus() }, 0)
   },
   methods: {
+    assistantLabel(item) { return item.assistantIsDefault ? defaultAssistantName(item.assistantName, key => this.$t(key)) : item.assistantName },
     startInChat() {
       this._suppressReturnFocus = true
       this.$emit('start-in-chat')
@@ -293,12 +300,18 @@ export default {
       if (waiting > 0) return { text: this.$t('assignments.lastRun.waiting', { count: waiting }, waiting), failed: false }
       return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage())
     },
-    // 助理页的一行：案件 · 触发 · 上次结果（暂停的写为什么停）· 已花/上限
+    // 这件交办按哪个模型运行（dev-board#2817）。没有指定具体模型的旧交办：auto 到点再选，空的用默认模型
+    modelOf(item) {
+      if (!item || item.modelId === undefined) return { text: '' }
+      if (item.modelName) return { text: this.$t('chat.moreModel') + ' ', name: item.modelName }
+      return { text: this.$t(item.modelId ? 'chat.autoModelName' : 'admin.defaultModelLabel') }
+    },
+    // 助理页的一行：案件 · 触发 · 上次结果（暂停的写为什么停）· 模型 · 已花/上限
     lineOf(item) {
       const trigger = item.trigger && item.trigger.type === 'NEW_FILE' ? this.$t('assistants.triggerNewFile') : this.triggerText(item)
       const why = this.pausedWhy(item)
       const last = { key: 'last', ...(why ? { text: why } : this.lastRun(item)), entryId: this.entryIdOf(item) }
-      return [{ key: 'place', text: item.projectName }, { key: 'trigger', text: trigger }, last, { key: 'spend', text: this.monthText(item) }].filter(part => part.text)
+      return [{ key: 'place', text: item.projectName }, { key: 'trigger', text: trigger }, last, { key: 'model', ...this.modelOf(item) }, { key: 'spend', text: this.monthText(item) }].filter(part => part.text)
     },
     // 分组标题已经写了「已暂停」，行里只留原因；自己按的暂停没有原因
     pausedWhy(item) {
@@ -310,7 +323,7 @@ export default {
       this._menuItemId = item.id
       const actions = [{ key: 'openEdit', label: this.$t('assignments.edit') }, { key: 'remove', label: this.$t('common.delete'), danger: true }]
       if (item.state === 'ACTIVE') actions.unshift({ key: 'togglePause', label: this.$t('assignments.pause') })
-      if (item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE') actions.unshift({ key: 'topUp', label: this.$t('errors.actions.topUp') })
+      if (this.needsTopUp(item)) actions.unshift({ key: 'topUp', label: this.$t('errors.actions.topUp') })
       this.$emit('open-menu', { actions, label: this.$t('assignments.more'), anchor: event.currentTarget })
     },
     // 菜单开着时列表可能重读过：按 id 找现在的那一行
@@ -335,6 +348,9 @@ export default {
       return item && item.state === 'PAUSED' ? this.$t('assignments.state.paused') : this.stateText(item)
     },
     currencyName(currency) { return currency === 'USD' || currency === 'CNY' ? this.$t('assignments.currency.' + currency) : (currency || '') },
+    needsTopUp(item) {
+      return item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' && !topUpClosed()
+    },
     topUp(event) {
       if (event && event.detail > 0 && event.currentTarget && typeof event.currentTarget.blur === 'function') event.currentTarget.blur()
       requireRecharge()

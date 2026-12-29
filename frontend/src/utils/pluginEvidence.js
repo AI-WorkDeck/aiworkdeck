@@ -83,18 +83,19 @@ export async function resolveAnchor(exec, anchor) {
  * @param {object} link 后端 LinkView
  * @param {Map<number|string, string>} pathById fileId -> path
  */
-export function toPluginLink(link, pathById) {
+export function toPluginLink(link, pathById, kept = new Set()) {
+  const hidden = id => kept.has(String(id))
   const pathOf = (id) => (id == null ? '' : (pathById.get(id) || pathById.get(String(id)) || ''))
   return {
     linkKey: link.linkKey,
     docPath: pathOf(link.docFileId),
-    anchorText: link.anchorText || '',
-    sectionPath: link.sectionPath || '',
+    anchorText: hidden(link.docFileId) ? '' : link.anchorText || '',
+    sectionPath: hidden(link.docFileId) ? '' : link.sectionPath || '',
     status: link.status || '',
     targets: (Array.isArray(link.targets) ? link.targets : []).map(t => ({
       targetId: t.id,
       path: pathOf(t.fileId),
-      locator: t.locator == null ? null : t.locator,
+      locator: t.locator == null || hidden(t.fileId) ? null : t.locator,
       relation: t.relation || '',
       method: t.method || ''
     }))

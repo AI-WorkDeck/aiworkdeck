@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ProjectFileService;
 import com.checkba.model.entity.ProjectFile;
 import dev.langchain4j.agent.tool.P;
@@ -43,10 +44,10 @@ public class LegalTools implements AgentToolComponent {
      * 不能进构造器；null 时 read_document 维持原来的项目内围栏口径。
      */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     /** 平台档下法宝检索必须经网关，没连账户时法规与案例工具每次都只会回一句「不可用」。 */
@@ -80,13 +81,13 @@ public class LegalTools implements AgentToolComponent {
                         + "不要重试其他法宝工具（law_search / get_law_article / law_recognition / case_search 同源，本轮已下线）。"
                         + "本轮最多再用 search_web / browse_url 共 2 次查找条文（系统强制，超出不执行），结果只能作为线索，"
                         + "优先国家法律法规数据库 flk.npc.gov.cn 原文；之后直接根据已有资料回答。"
-                        + "可以凭法律知识给出条文内容与结论，但凡没有从权威来源取得原文的，须逐条标注「未核实」，不得当作原文引用，也不得声称已核实。",
+                        + "可以凭法律知识给出条文内容与结论，但凡没有从权威来源取得原文的，须逐条标注「未核实」（用户文件里写着的，注明文件即可，不标），不得当作原文引用，也不得声称已核实。",
                 "Error: " + VENDOR_UNAVAILABLE_MARKER + " The PKULaw legal source is temporarily unavailable (" + reason + "). "
                         + "Do not retry other PKULaw tools (law_search / get_law_article / law_recognition / case_search share the same source and are disabled for this run). "
                         + "You may use search_web / browse_url at most 2 more times in total to look for the text (enforced; further calls are not executed); "
                         + "treat results as leads only and prefer the original text on the National Laws and Regulations Database flk.npc.gov.cn. "
                         + "Then answer with what you have; you may give statute content and conclusions from legal knowledge, but mark every statute text "
-                        + "not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
+                        + "not retrieved from an authoritative source as \"unverified\" (what stands in the user's files is not marked; name the file), never present it as a verbatim quotation and never claim it was verified.");
     }
 
     private static boolean isVendorError(String out) {
@@ -154,8 +155,10 @@ public class LegalTools implements AgentToolComponent {
             Long fId = Long.parseLong(fileId);
             ProjectFile file = projectFileService.getFile(fId);
             if (file == null) return "Error: File not found.";
-            String denied = ToolFileGuard.rejectIfCannotRead(file, projectMemberService);
-            if (denied != null) return denied;
+            if (ToolFileGuard.rejectIfCannotRead(file, fileAccess) != null) {
+                // 与 getFile 查不到时同一句（见下面的 catch）
+                throw new IllegalArgumentException(com.checkba.service.LangText.of("文件不存在: ", "File not found: ") + fId);
+            }
 
             String name = file.getName();
             String result;
@@ -201,7 +204,7 @@ public class LegalTools implements AgentToolComponent {
         String m = mode == null ? "semantic" : mode.trim().toLowerCase(java.util.Locale.ROOT);
         if (m.isEmpty()) m = "semantic";
         if ("keyword".equals(m)) {
-            log.info("Tool: law_search (keyword) called for title='{}', fulltext='{}'", title, fulltext);
+            log.info("Tool: law_search (keyword) called for title='{}', fulltext='{}'", LogSafe.chars(title), LogSafe.chars(fulltext));
             Map<String, Object> args = new HashMap<>();
             // 模型常把关键词放进 query：title / fulltext 都没给时，query 当法规名关键词
             String t = StringUtils.hasText(title) ? title : (StringUtils.hasText(fulltext) ? null : query);
@@ -215,7 +218,7 @@ public class LegalTools implements AgentToolComponent {
         if (!"semantic".equals(m)) {
             return "Error: mode 须为 semantic 或 keyword。";
         }
-        log.info("Tool: law_search (semantic) called for query='{}'", query);
+        log.info("Tool: law_search (semantic) called for query='{}'", LogSafe.chars(query));
         // 先校验再解引用：query 缺省时 Map.of("query", query) 会直接抛 NPE（getMessage()==null），
         // 被 ToolRegistry 的通用异常处理兜成一句不可行动的 "Error executing tool: null"——
         // 模型不知道到底缺了哪个参数。同款问题与修法见 get_law_article/law_recognition（审计条目）。
@@ -262,7 +265,7 @@ public class LegalTools implements AgentToolComponent {
     public String get_law_article(
             @P("法规全称（如「中华人民共和国民法典」），可取自 law_search 的结果") String title,
             @P("条文号（如「第五百七十七条」或「577」）") String number) {
-        log.info("Tool: get_law_article called for title='{}', number='{}'", title, number);
+        log.info("Tool: get_law_article called for title='{}', number='{}'", LogSafe.chars(title), LogSafe.chars(number));
         // 模型常见的调用形状：只给 title 漏给 number（工具描述没标两者都必填）。ToolRegistry.bindArguments
         // 对缺省的非基本类型参数绑 null，Map.of("title", title, "number", null) 直接抛
         // NullPointerException（getMessage()==null），外层只会看到 "Error executing tool: null"——
@@ -287,7 +290,7 @@ public class LegalTools implements AgentToolComponent {
         try {
             String out = pkulawChannel.callTool(server, tool, args);
             if (isVendorError(out)) {
-                log.warn("法宝上游失败 server={} tool={}: {}", server, tool, out);
+                log.warn("法宝上游失败 server={} tool={}: {}", server, tool, LogSafe.chars(out));
                 return vendorUnavailable(out);
             }
             return out;

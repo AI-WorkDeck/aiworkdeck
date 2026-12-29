@@ -9,10 +9,13 @@ import com.checkba.service.account.MachineAccountGuard;
 import com.checkba.service.meeting.MeetingRecordingNotice;
 import com.checkba.service.platform.ExternalProviderResolver;
 import com.checkba.service.platform.GatewayException;
+import com.checkba.service.platform.PaidServicePrices;
 import com.checkba.service.platform.PlatformGatewayClient;
+import com.checkba.service.site.SiteProfileService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.HashMap;
 import java.util.List;
@@ -60,10 +63,15 @@ class PlatformServiceControllerTest {
         AccountService account = mock(AccountService.class);
         when(account.currentKeyOrNull()).thenReturn(connected ? "awdk_test" : null);
         PlatformGatewayClient gateway = mock(PlatformGatewayClient.class);
-        return new Fixture(
-                new PlatformServiceController(resolver, settings, account,
-                        mock(MachineAccountGuard.class), gateway),
-                gateway, rows);
+        SiteProfileService site = mock(SiteProfileService.class);
+        when(site.currentSite()).thenAnswer(inv -> rows.getOrDefault("test.site", "cn"));
+        when(account.payer()).thenAnswer(inv -> !connected ? ""
+                : rows.getOrDefault("test.site", "cn") + ":" + rows.getOrDefault("test.account", "a") + "#k");
+        PlatformServiceController controller = new PlatformServiceController(resolver, settings, account,
+                mock(MachineAccountGuard.class), gateway);
+        ReflectionTestUtils.setField(controller, "paidServicePrices",
+                new PaidServicePrices(resolver, settings, account, gateway, site));
+        return new Fixture(controller, gateway, rows);
     }
 
     @SuppressWarnings("unchecked")
@@ -104,6 +112,21 @@ class PlatformServiceControllerTest {
         for (Map<String, Object> s : services(res)) {
             assertNotNull(s.get("provider"), "档位必须照常给出——它是网关挂掉时唯一的自救手段");
         }
+    }
+
+    /** dev-board#2827：连着自己的法宝 / 企查查账号时不走平台，花钱之前不该报平台的单价。 */
+    @Test
+    @DisplayName("自己连接的服务在清单里标出来")
+    void listMarksServicesWithTheUsersOwnConnection() {
+        Fixture f = fixture(true, true);
+        var own = mock(com.checkba.service.ai.mcp.UserMcpConnectionService.class);
+        when(own.hasOverride("pkulaw")).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.controller(), "userConnections", own);
+
+        Map<String, Object> res = f.controller().list(null);
+
+        assertEquals(true, serviceRow(res, "pkulaw").get("ownConnection"));
+        assertEquals(false, serviceRow(res, "qichacha").get("ownConnection"));
     }
 
     @Test
@@ -192,13 +215,39 @@ class PlatformServiceControllerTest {
         when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
                 {"pricing":[
                   {"service":"asr","op":"*","unit":"minute","creditsPerUnit":20,"enabled":true},
-                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":12,"enabled":true},
+                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":12,"exactCentsPerUnit":0.178944,"enabled":true},
                   {"service":"asr","op":"*","unit":"minute","creditsPerUnit":30,"enabled":true}
                 ]}"""));
 
         Map<String, Object> price = (Map<String, Object>) data(f.controller().remote(null)).get("asrPrice");
 
         assertEquals(12, ((Number) price.get("creditsPerUnit")).intValue());
+        assertEquals(0.178944, ((Number) price.get("exactCentsPerUnit")).doubleValue(), 1e-12);
+    }
+
+    @Test
+    @DisplayName("asr 精确单价：0（免费）照样带上，没给或为 null 就不带这个字段")
+    @SuppressWarnings("unchecked")
+    void asrExactPriceZeroIsNotMissing() throws Exception {
+        for (String[] c : new String[][]{{",\"exactCentsPerUnit\":0", "0"}, {",\"exactCentsPerUnit\":null", null}, {"", null}}) {
+            Fixture f = fixture(true, true);
+            when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree(
+                    "{\"pricing\":[{\"service\":\"asr\",\"op\":\"*\",\"unit\":\"minute\",\"creditsPerUnit\":1,\"enabled\":true" + c[0] + "}]}"));
+            Object exact = ((Map<String, Object>) data(f.controller().remote(null)).get("asrPrice")).get("exactCentsPerUnit");
+            assertEquals(c[1], exact == null ? null : exact.toString());
+        }
+        // 免费行（新旧两种写法）都要压过付费的通配行
+        for (String exact : new String[]{"", ",\"exactCentsPerUnit\":0"}) {
+            Fixture free = fixture(true, true);
+            when(free.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                    {"pricing":[
+                      {"service":"asr","op":"*","unit":"minute","creditsPerUnit":3,"enabled":true},
+                      {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":0,"enabled":true%s}
+                    ]}""".formatted(exact)));
+            Map<String, Object> price = (Map<String, Object>) data(free.controller().remote(null)).get("asrPrice");
+            assertEquals(0, price.get("creditsPerUnit"));
+            assertEquals(exact.isEmpty() ? null : 0, price.get("exactCentsPerUnit"));
+        }
     }
 
     @Test
@@ -347,5 +396,143 @@ class PlatformServiceControllerTest {
         Map<String, Object> res = f.controller().acknowledgeAsrNotice(null, Map.of());
         assertEquals(Boolean.FALSE, data(res).get("acknowledged"),
                 "「客户端忘了传就算确认」是预先勾选的服务端版本");
+    }
+
+    // ==================== 价格（dev-board#2827） ====================
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> priceRows(Map<String, Object> response) {
+        return (List<Map<String, Object>>) data(response).get("services");
+    }
+
+    @Test
+    @DisplayName("价格：只给开着的、大于 0 的行，有精确单价就用精确单价")
+    void pricesListsWhatIsOnSale() throws Exception {
+        Fixture f = fixture(true, true);
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                {"pricing":[
+                  {"service":"pkulaw","op":"*","unit":"call","creditsPerUnit":60,"enabled":true},
+                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":1,"exactCentsPerUnit":0.8,"enabled":true},
+                  {"service":"qichacha","op":"*","unit":"call","creditsPerUnit":40,"enabled":false},
+                  {"service":"ocr","op":"recognize","unit":"page","creditsPerUnit":0,"enabled":true}],
+                 "balanceCents":5}"""));
+
+        List<Map<String, Object>> rows = priceRows(f.controller().prices(null));
+
+        assertEquals(2, rows.size(), rows.toString());
+        assertEquals("pkulaw", rows.get(0).get("service"));
+        assertEquals("*", rows.get(0).get("op"));
+        assertEquals("call", rows.get(0).get("unit"));
+        assertEquals(60.0, ((Number) rows.get(0).get("cents")).doubleValue());
+        assertEquals(0.8, ((Number) rows.get(1).get("cents")).doubleValue());
+    }
+
+    @Test
+    @DisplayName("价格：offers 逐项可选，0、负数、空、非整数都当没有给")
+    void pricesKeepsOnlyRealOffers() throws Exception {
+        Fixture f = fixture(true, true);
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                {"pricing":[],"offers":{"contractReviewCents":443,
+                 "pro":{"monthlyLimitCents":74500,"weeklyLimitCents":0,"cloudStorageBytes":3221225472}}}"""));
+        assertEquals(Map.of("contractReviewCents", 443L, "monthlyLimitCents", 74500L, "cloudStorageBytes", 3221225472L),
+                data(f.controller().prices(null)).get("offers"));
+
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                {"pricing":[],"offers":{"contractReviewCents":4.5,"pro":{"monthlyLimitCents":-1,"weeklyLimitCents":"x","cloudStorageBytes":null}}}"""));
+        assertEquals(Map.of(), data(f.controller().prices(null)).get("offers"));
+
+        // 今天的官网还不带 offers
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("{\"pricing\":[]}"));
+        assertEquals(Map.of(), data(f.controller().prices(null)).get("offers"));
+    }
+
+    @Test
+    @DisplayName("价格：官网不答、没登录时回空清单，不报错")
+    void pricesAreEmptyWhenTheWebsiteDoesNotAnswer() throws Exception {
+        Fixture f = fixture(true, true);
+        when(f.gateway().getPricing(anyInt())).thenThrow(new RuntimeException("down"));
+        Map<String, Object> res = f.controller().prices(null);
+        assertEquals(0, res.get("code"));
+        assertEquals(List.of(), priceRows(res));
+
+        Fixture out = fixture(true, false);
+        assertEquals(List.of(), priceRows(out.controller().prices(null)));
+        verify(out.gateway(), never()).getPricing(anyInt());
+    }
+
+    private static final String ON_SALE = """
+            {"pricing":[{"service":"pkulaw","op":"*","unit":"call","creditsPerUnit":60,"enabled":true},
+              {"service":"ocr","op":"recognize","unit":"page","creditsPerUnit":9,"enabled":true},
+              {"service":"qichacha","op":"*","unit":"call","creditsPerUnit":30,"enabled":false}]}""";
+
+    private static Map<String, Object> notice(Fixture f, boolean always, String... services) {
+        return data(f.controller().priceNotice(null, List.of(services), always));
+    }
+
+    @Test
+    @DisplayName("先给价格：没看过的列出来并带上价格，点过「继续」就不再问，也不再去问官网")
+    void priceNoticeAsksOnce() throws Exception {
+        Fixture f = fixture(true, true);
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree(ON_SALE));
+
+        Map<String, Object> first = notice(f, false, "pkulaw", "qichacha", "asr");
+        assertEquals("cn", first.get("site"));
+        assertEquals("cn:a#k", first.get("payer"));
+        assertEquals(List.of("pkulaw"), first.get("ask"), "没开放的不挡；录音转写另有自己的确认");
+        assertTrue(first.get("services").toString().contains("60"), first.toString());
+
+        assertEquals(true, data(f.controller().agreeToPrice(null,
+                new PlatformServiceController.PriceAgreement("cn:a#k", List.of("pkulaw", "nonsense")))).get("agreed"));
+        clearInvocations(f.gateway());
+        assertEquals(List.of(), notice(f, false, "pkulaw").get("ask"));
+        assertEquals("cn:a#k", notice(f, false, "pkulaw").get("payer"), "不问价格时也要说是哪个账户，随后的调用按它核对");
+        verify(f.gateway(), never()).getPricing(anyInt());
+        assertEquals(List.of("pkulaw"), notice(f, true, "pkulaw").get("ask"), "本来就每次都问的窗口每次都要价格");
+        assertFalse(f.rows().keySet().toString().contains("nonsense"));
+    }
+
+    @Test
+    @DisplayName("先给价格：查不到时照样列在 ask 里、不带价；价格页取到过的价 24 小时内用得上")
+    void priceNoticeWithoutAnAnswer() throws Exception {
+        Fixture f = fixture(true, true);
+        when(f.gateway().getPricing(anyInt())).thenThrow(new RuntimeException("down"));
+        Map<String, Object> unknown = notice(f, false, "ocr");
+        assertEquals(List.of("ocr"), unknown.get("ask"));
+        assertEquals(List.of(), unknown.get("services"));
+
+        doReturn(MAPPER.readTree(ON_SALE)).when(f.gateway()).getPricing(anyInt());
+        f.controller().prices(null);
+        doThrow(new RuntimeException("down")).when(f.gateway()).getPricing(anyInt());
+        assertTrue(notice(f, false, "ocr").get("services").toString().contains("9.0"));
+        assertEquals(List.of(), priceRows(f.controller().prices(null)), "普通价格清单仍只写当次的回答");
+    }
+
+    @Test
+    @DisplayName("先给价格：看着旧站点、旧账户的价格点的「继续」不算现在这个的同意；认不出账户也不算")
+    void agreementBelongsToTheSiteAndAccountShown() {
+        Fixture f = fixture(true, true);
+        for (Map<String, String> now : List.of(Map.of("test.site", "intl"), Map.of("test.site", "cn", "test.account", "b"))) {
+            f.rows().putAll(now);
+            assertEquals(false, data(f.controller().agreeToPrice(null,
+                    new PlatformServiceController.PriceAgreement("cn:a#k", List.of("ocr")))).get("agreed"));
+        }
+        f.rows().put("test.account", "?");
+        for (String nobody : java.util.Arrays.asList("cn:?#k", "", null)) {
+            assertEquals(false, data(f.controller().agreeToPrice(null,
+                    new PlatformServiceController.PriceAgreement(nobody, List.of("ocr")))).get("agreed"));
+        }
+        assertFalse(f.rows().keySet().toString().contains("price.agreed"), f.rows().toString());
+    }
+
+    @Test
+    @DisplayName("先给价格：不从余额扣的不问——团队服务器、没登录；桌面上残留的自备 Key 设置不算，仍走余额")
+    void priceNoticeOnlyForTheBalance() {
+        for (Fixture free : List.of(fixture(false, true), fixture(true, false))) {
+            assertEquals(List.of(), notice(free, true, "ocr").get("ask"));
+            verifyNoInteractions(free.gateway());
+        }
+        Fixture stale = fixture(true, true);
+        stale.rows().put(ExternalProviderResolver.providerKey("ocr"), "byok");
+        assertEquals(List.of("ocr"), notice(stale, true, "ocr").get("ask"));
     }
 }

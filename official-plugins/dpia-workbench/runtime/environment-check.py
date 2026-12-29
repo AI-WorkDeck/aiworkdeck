@@ -14,8 +14,8 @@ def check():
     checks = []
     def add(key, label, ready, message):
         checks.append(dict(id=key, label=label, status='ready' if ready else 'needs_attention', message=message))
-    add('python', 'Python', sys.version_info >= (3, 9),
-        'Python ' + sys.version.split()[0] + (' 可用' if sys.version_info >= (3, 9) else '；需要 Python 3.9 或更新版本'))
+    add('python', 'Python', sys.version_info >= (3, 10),
+        'Python ' + sys.version.split()[0] + (' 可用' if sys.version_info >= (3, 10) else '；需要 Python 3.10 或更新版本'))
     modules = {'python-docx': 'docx', 'pypdf': 'pypdf', 'pypdfium2': 'pypdfium2', 'reportlab': 'reportlab'}
     for requirement in Path(__file__).with_name('requirements.txt').read_text().splitlines():
         if not requirement.strip() or requirement.startswith('#'):

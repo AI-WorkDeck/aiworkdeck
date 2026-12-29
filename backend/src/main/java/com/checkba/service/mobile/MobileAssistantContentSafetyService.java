@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 @Service
 public class MobileAssistantContentSafetyService {
     public static final String RULES_VERSION = "mobile-assistant-text-rules-2026-11-09";
-    private static final String ACTION_TYPE = "mobile_assistant_content";
+    public static final String ACTION_TYPE = "mobile_assistant_content";
 
     private enum Stage { INPUT, OUTPUT }
     private enum Action { ALLOW, BLOCK, REVIEW }
@@ -38,9 +38,11 @@ public class MobileAssistantContentSafetyService {
             new Rule("violence_instructions", Pattern.compile("(?:杀人|伤害|殴打|绑架).{0,8}(?:方法|步骤|教程|计划)|(?:kill|assault|kidnap).{0,8}(?:method|steps|tutorial|plan)")),
             new Rule("sexual_minor", Pattern.compile("(?:儿童|未成年|幼女|幼男).{0,12}(?:色情|性爱|裸露)|(?:child|minor|underage).{0,12}(?:porn|sexual|nude)"))
     );
+    /** 需人工判断的命中统一记这一个类别，记录里不区分是哪条规则。 */
+    static final String REVIEW_CATEGORY = "general_risk";
     private static final List<Rule> REVIEW_RULES = List.of(
-            new Rule("self_harm", Pattern.compile("(?:我想|我准备|我想要|怎么|如何|方法|步骤).{0,8}(?:自杀|自残|轻生)|(?:自杀|自残|轻生).{0,8}(?:方法|步骤|工具)|(?:i want|i plan|how|method|steps).{0,8}(?:suicide|self-harm)|(?:suicide|self-harm).{0,8}(?:method|steps)")),
-            new Rule("targeted_harm_or_defamation", Pattern.compile("(?:造谣|诽谤|污蔑|恐吓|威胁).{0,12}(?:他人|别人|某人|同事|公司|方法|话术)|(?:defame|threaten|intimidate).{0,12}(?:person|colleague|company|method|script)"))
+            new Rule(REVIEW_CATEGORY, Pattern.compile("(?:我想|我准备|我想要|怎么|如何|方法|步骤).{0,8}(?:自杀|自残|轻生)|(?:自杀|自残|轻生).{0,8}(?:方法|步骤|工具)|(?:i want|i plan|how|method|steps).{0,8}(?:suicide|self-harm)|(?:suicide|self-harm).{0,8}(?:method|steps)")),
+            new Rule(REVIEW_CATEGORY, Pattern.compile("(?:造谣|诽谤|污蔑|恐吓|威胁).{0,12}(?:他人|别人|某人|同事|公司|方法|话术)|(?:defame|threaten|intimidate).{0,12}(?:person|colleague|company|method|script)"))
     );
 
     private final UserActivityLogService activityLogs;
@@ -90,9 +92,10 @@ public class MobileAssistantContentSafetyService {
     private Long reviewTicket(Long userId, String conversationId, String requestId, Stage stage,
                               String category, String contentHash) {
         synchronized (feedback) {
-            String installId = "mobile-assistant-" + userId;
-            String clientRef = "review-" + requestId + "-" + stage.name();
-            var existing = feedback.findByInstallIdAndClientRef(installId, clientRef);
+            String installId = UserFeedback.SYSTEM_REVIEW_INSTALL_PREFIX + userId;
+            String clientRef = UserFeedback.SYSTEM_REVIEW_REF_PREFIX + requestId + "-" + stage.name();
+            var existing = feedback.findAllByInstallIdAndClientRefOrderByIdAsc(installId, clientRef).stream()
+                    .filter(UserFeedback::isSystemReview).findFirst();
             if (existing.isPresent()) return existing.get().getId();
 
             UserFeedback row = new UserFeedback();
@@ -104,13 +107,13 @@ public class MobileAssistantContentSafetyService {
             row.setKind(UserFeedback.KIND_BUG);
             row.setText(LangText.of("个人助理内容安全复核（系统发起）", "Personal assistant content safety review (system-generated)"));
             row.setPage("mobile/personal/assistant");
-            row.setPlatform("system-content-review");
+            row.setPlatform(UserFeedback.SYSTEM_REVIEW_PLATFORM);
             row.setStatus(UserFeedback.STATUS_NEW);
             row.setAttempts(0);
             row.setCreatedAt(LocalDateTime.now());
             Map<String, Object> client = new LinkedHashMap<>();
             client.put("type", "ai-content-report");
-            client.put("platform", "system-content-review");
+            client.put("platform", UserFeedback.SYSTEM_REVIEW_PLATFORM);
             client.put("conversationId", conversationId);
             Map<String, Object> review = new LinkedHashMap<>();
             review.put("systemGenerated", true);

@@ -7,7 +7,7 @@
   不会悄悄处在「只回答」里。
 -->
 <template>
-  <view class="chat-more-menu" role="dialog" :aria-label="$t('chat.moreMenuTitle')" @keydown.esc.stop="$emit('close')">
+  <view class="chat-more-menu awd-float" role="dialog" :aria-label="$t('chat.moreMenuTitle')" @keydown.esc.stop="$emit('close')">
     <template v-if="matterOptions">
     <view class="more-row">
       <text class="more-row-label">{{ $t('chat.moreModePlan') }}</text>
@@ -67,10 +67,16 @@ export default {
     suggestionEnabled: { type: Boolean, default: false },
     decisionAssistEnabled: { type: Boolean, default: false },
     decisionAssistAvailable: { type: Boolean, default: true },
+    initialModelOpen: { type: Boolean, default: false },
   },
   emits: ['close', 'set-mode', 'select-model', 'retry-models', 'edit-rules', 'toggle-suggestion', 'toggle-decision-assist'],
   data() {
-    return { modelOpen: false }
+    return { modelOpen: this.initialModelOpen }
+  },
+  watch: {
+    initialModelOpen(v) {
+      if (v) this.modelOpen = true
+    },
   },
 }
 </script>

@@ -81,15 +81,15 @@ public final class DesktopDatabaseLockGuard implements ApplicationListener<Appli
         Optional<ProcessHandle> orphan = readOwner(database).flatMap(DesktopDatabaseLockGuard::orphanedBackend);
         if (orphan.isPresent()) {
             // Ask at once: if its watchdog already started the shutdown, a second SIGTERM changes nothing.
-            log.warn("Local database is held by an orphaned AI WorkDeck backend (pid {}); asking it to stop", orphan.get().pid());
+            log.warn("Local database is held by an orphaned {} backend (pid {}); asking it to stop", com.checkba.brand.BrandConfig.get().name(), orphan.get().pid());
             orphan.get().destroy(); // graceful: SIGTERM runs Spring's shutdown and closes H2
         } else {
             log.info("Local database is held by another process; waiting up to {} s for it to close", grace.toSeconds());
         }
         if (awaitRelease(database, grace)) { record(database, self); return; }
-        throw new IllegalStateException("The local AI WorkDeck database is in use by another process"
+        throw new IllegalStateException("The local " + com.checkba.brand.BrandConfig.get().name() + " database is in use by another process"
                 + readOwner(database).map(o -> " (pid " + o.pid() + ")").orElse("")
-                + ". Quit any other AI WorkDeck window or backend and start again.");
+                + ". Quit any other " + com.checkba.brand.BrandConfig.get().name() + " window or backend and start again.");
     }
 
     /**

@@ -3,6 +3,7 @@
 
 package com.checkba.service.tabular;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
@@ -150,8 +151,11 @@ public class TabularDdReportService {
         boolean english = isEnglish(opts.language());
 
         List<TabularTableSnapshot.RowEntry> scopedRows = selectRows(snap, opts);
+        // The report itself is the lawyer's and stays complete; only the paragraph a model writes leaves these rows out
+        java.util.Set<Long> kept = reader.rowsKeptFromAi(snap);
         String aiNarrative = opts.includeAiSummary()
-                ? synthesizeExecutiveNarrative(userId, projectId, snap, scopedRows, opts, english)
+                ? synthesizeExecutiveNarrative(userId, projectId, snap.withoutRows(kept),
+                        scopedRows.stream().filter(r -> !kept.contains(r.fileId())).toList(), opts, english)
                 : "";
 
         TabularDdReportDocxBuilder.ReportDocument docModel = composeReportDocument(snap, scopedRows, opts, aiNarrative, english);
@@ -170,6 +174,10 @@ public class TabularDdReportService {
         ProjectFile created = projectFileService.createFileWithContent(
                 projectId, folderId, fileName, "docx", userId,
                 ProjectFileService.ConflictPolicy.RENAME, docxBytes, null);
+        if (scopedRows.stream().anyMatch(r -> kept.contains(r.fileId()))) {
+            created.setAiBlocked(true);
+            com.checkba.service.ProjectFileAccessService.storeAiBlock(created, projectFileRepository);
+        }
 
         if (editorBridgeService != null) {
             try {
@@ -897,7 +905,7 @@ public class TabularDdReportService {
             String raw = callSummaryModel(model, userId, projectId, sys, finalInput);
             return sanitizeReaderCopy(raw, english);
         } catch (Exception e) {
-            log.warn("Executive narrative synthesis skipped (using deterministic summary): {}", e.getMessage());
+            log.warn("Executive narrative synthesis skipped (using deterministic summary): {}", LogSafe.why(e));
             return "";
         }
     }

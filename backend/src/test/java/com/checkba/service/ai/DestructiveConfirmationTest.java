@@ -40,4 +40,13 @@ class DestructiveConfirmationTest {
         assertFalse(DestructiveConfirmation.isApproval("<ask_user_answer id=\"q1\">\nSelected:\n- 執行\nOther: 先别删\n</ask_user_answer>"));
         assertFalse(DestructiveConfirmation.isApproval("執行"));
     }
+
+    /** 确认卡写的是要动的文件：名字里恰好有「Matter ID」也一个字不改（dev-board#2588 复核）。 */
+    @Test
+    void theCardNeverAltersANameThatLooksLikeAMatterId() {
+        AskUserQuestion q = DestructiveConfirmation.question("移入回收站", "{\"targetsJson\":\"[12]\"}", "q1", "move_to_trash",
+                id -> "Matter ID 1234 engagement.docx");
+        org.junit.jupiter.api.Assertions.assertTrue(q.question().contains("Matter ID 1234 engagement.docx"), q.question());
+        org.junit.jupiter.api.Assertions.assertTrue(DestructiveConfirmation.question("删除", "{\"matterId\":5,\"taskId\":9}", "q1").question().contains("matterId=5"));
+    }
 }

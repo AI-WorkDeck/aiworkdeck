@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -32,7 +33,7 @@ import static org.mockito.Mockito.when;
 /**
  * CalendarController(/api/calendar) 跨项目聚合（dev-board #49）：
  * - 未登录拒绝；
- * - 「可见项目」复用 ProjectService.getUserProjects（与 /api/projects/my 同一套判定），
+ * - 「可见项目」用 ProjectService.getTaskVisibleProjects（/api/projects/my 那套判定加本人的临时项目），
  *   不自造过滤逻辑；
  * - 聚合结果按 projectId 补上 projectName（服务层不知道项目名，controller 层补）。
  */
@@ -104,7 +105,7 @@ class CalendarControllerTest {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
             assertThrows(IllegalArgumentException.class, () -> controller.summary(null));
-            verify(taskService, never()).summarize(any());
+            verify(taskService, never()).summarize(any(), any());
         }
     }
 
@@ -112,7 +113,7 @@ class CalendarControllerTest {
     void summaryCountsVisibleProjectsAndFillsNextDueProjectName() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
-            when(projectService.getUserProjects(1L)).thenReturn(List.of(project(1L, "金冠纾困"), project(2L, "另一个项目")));
+            when(projectService.getTaskVisibleProjects(1L)).thenReturn(List.of(project(1L, "金冠纾困"), project(2L, "另一个项目")));
 
             Map<String, Object> next = new LinkedHashMap<>();
             next.put("id", 10L);
@@ -125,7 +126,7 @@ class CalendarControllerTest {
             summary.put("nextDue", next);
             @SuppressWarnings("unchecked")
             ArgumentCaptor<List<Long>> idsCaptor = ArgumentCaptor.forClass(List.class);
-            when(taskService.summarize(idsCaptor.capture())).thenReturn(summary);
+            when(taskService.summarize(any(), idsCaptor.capture())).thenReturn(summary);
 
             Map<String, Object> resp = controller.summary("sess").getBody();
             assertEquals(0, resp.get("code"));
@@ -145,13 +146,13 @@ class CalendarControllerTest {
     void summaryWithNoNextDueKeepsNull() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
-            when(projectService.getUserProjects(1L)).thenReturn(List.of());
+            when(projectService.getTaskVisibleProjects(1L)).thenReturn(List.of());
             Map<String, Object> summary = new LinkedHashMap<>();
             summary.put("overdue", 0);
             summary.put("today", 0);
             summary.put("week", 0);
             summary.put("nextDue", null);
-            when(taskService.summarize(List.of())).thenReturn(summary);
+            when(taskService.summarize(any(), eq(List.of()))).thenReturn(summary);
 
             @SuppressWarnings("unchecked")
             Map<String, Object> data = (Map<String, Object>) controller.summary("sess").getBody().get("data");

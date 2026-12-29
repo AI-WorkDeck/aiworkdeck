@@ -56,6 +56,7 @@ class ClientInvitationServiceTest {
     private ClientInvitationService service;
 
     private final AtomicLong userIds = new AtomicLong(100);
+    private final Map<Long, ProjectInvitation> rows = new java.util.HashMap<>();
 
     @BeforeEach
     void setUp() {
@@ -72,6 +73,15 @@ class ClientInvitationServiceTest {
             return u;
         });
         when(invitationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        // Locked reads (dev-board#2967) see the same rows as the plain ones.
+        when(invitationRepository.lockByProjectIdAndTypeIn(any(), any())).thenAnswer(i -> {
+            List<ProjectInvitation> locked = new java.util.ArrayList<>();
+            for (String type : i.<java.util.Collection<String>>getArgument(1))
+                locked.addAll(invitationRepository.findByProjectIdAndType(i.getArgument(0), type));
+            locked.sort(java.util.Comparator.comparing(ProjectInvitation::getId, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+            return locked;
+        });
+        when(projectMemberService.lockInvitation(any())).thenAnswer(i -> Optional.ofNullable(rows.get(i.<Long>getArgument(0))));
         // 既有用例按服务端形态（案件库，local-mode=false）跑
         localIdentityService = mock(LocalIdentityService.class);
         remoteRepository = mock(ProjectRemoteRepository.class);
@@ -207,6 +217,7 @@ class ClientInvitationServiceTest {
     @DisplayName("同码同称呼重复登录复用同一个客户用户，不再每次新建")
     void sameNameReusesClientUser() {
         ProjectInvitation inv = invitation(5L, 1L);
+        inv.setType("CLIENT_GENERIC"); // names only fork identities on a shared code (dev-board#2967)
         java.util.Map<String, User> byName = new java.util.HashMap<>();
         when(userRepository.findByUsername(any())).thenAnswer(i -> Optional.ofNullable(byName.get(i.getArgument(0))));
         org.mockito.Mockito.doAnswer(i -> {
@@ -228,6 +239,7 @@ class ClientInvitationServiceTest {
     @DisplayName("被律师移出过的人再用同码登录被拒，不会把自己加回来")
     void removedPersonCannotRejoinByName() {
         ProjectInvitation inv = invitation(5L, 1L);
+        inv.setType("CLIENT_GENERIC"); // names only fork identities on a shared code (dev-board#2967)
         User existing = new User();
         existing.setId(77L);
         when(userRepository.findByUsername(any())).thenReturn(Optional.of(existing));
@@ -247,8 +259,9 @@ class ClientInvitationServiceTest {
         verify(userRepository, never()).save(any());
     }
 
-    private static ProjectInvitation invitation(Long id, Long projectId) {
+    private ProjectInvitation invitation(Long id, Long projectId) {
         ProjectInvitation inv = new ProjectInvitation();
+        rows.put(id, inv);
         inv.setId(id);
         inv.setProjectId(projectId);
         inv.setAccessCode("CODE");

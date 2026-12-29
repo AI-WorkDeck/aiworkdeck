@@ -24,11 +24,11 @@ async function flush() {
 function harness(chat) {
   globalThis.window = { addEventListener: () => {} }
   globalThis.document = { visibilityState: 'visible', addEventListener: () => {} }
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init) => {
     if (String(url).includes('/api/agent/connect/')) {
       return { ok: true, status: 200, body: { getReader: () => ({ read: () => new Promise(() => {}) }) } }
     }
-    if (String(url).includes('/api/agent/chat')) return chat()
+    if (String(url).includes('/api/agent/chat')) return chat(init)
     return { ok: true, status: 200, json: async () => [] }
   }
   return buildAgentStreamFactory({ promptAccountAction: () => {} })
@@ -60,6 +60,21 @@ test('accepted send is not marked', async () => {
     await s.sendMessage({ prompt: '你好', projectId: 1 })
     await flush()
     assert.notEqual(userBubble(s)?.sendRejected, true)
+  } finally { s.resetSSE() }
+})
+
+// dev-board#2588: owner decision — the client never sends its time zone. Do not add it back.
+test('the chat request body carries nothing about the time zone', async () => {
+  let body = null
+  const s = harness((init) => {
+    body = JSON.parse(init.body)
+    return { ok: true, status: 200, json: async () => ({ data: { status: 'accepted', messageId: 'm-1', state: 'applied', submissionMode: 'steer' } }) }
+  })
+  try {
+    await s.sendMessage({ prompt: '你好', projectId: 1 })
+    await flush()
+    assert.equal(body.message, '你好')
+    assert.deepEqual(Object.keys(body).filter((key) => /time_?zone|utc_?offset|^tz$/i.test(key)), [])
   } finally { s.resetSSE() }
 })
 

@@ -89,6 +89,13 @@ export default {
     create: "新增案件",
   },
   template: "範本",
+  templates: {
+    blank: "空白",
+    litigation: "訴訟助理",
+    nonlitigation: "非訟助理",
+    contract: "契約審查",
+  },
+  defaultName: "我的助理",
   createScope: "負責全部案件，之後可改。",
   createAction: "建立",
 }

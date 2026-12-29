@@ -87,7 +87,11 @@ class AssistantChatToolGateTest {
         jars.put("jar_reads_any_matter", jar);
 
         registry = registry(plugins, policy);
-        ReflectionTestUtils.invokeMethod(registry, "setHostServiceRegistry", new HostServiceRegistry(tasks, mock(ProjectMemberService.class), null, null, null, null, null));
+        var hostServices = new HostServiceRegistry(tasks, mock(ProjectMemberService.class), null, null, null, null, null);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.hideBlockedNames(any(), any())).thenAnswer(i -> i.getArgument(1));
+        hostServices.setFileAccess(access);
+        ReflectionTestUtils.invokeMethod(registry, "setHostServiceRegistry", hostServices);
         var pluginBinding = new PluginMcpService.Binding("p", null, null, ToolSpecification.builder().name("mcp_p_read").description("d").build());
         when(pluginMcp.bindings()).thenReturn(List.of(pluginBinding));
         when(pluginMcp.find("mcp_p_read")).thenReturn(pluginBinding);
@@ -153,10 +157,10 @@ class AssistantChatToolGateTest {
     }
 
     @Test
-    void aSubAgentGetsTheListWithoutTheFiveThatAreNotForIt() {
+    void aSubAgentGetsTheListWithoutTheThreeThatAreNotForIt() {
         TreeSet<String> dropped = new TreeSet<>(AssistantChatPolicy.ASSISTANT_CHAT_TOOLS);
         dropped.removeAll(AssistantChatPolicy.SUB_AGENT_TOOLS);
-        assertEquals(new TreeSet<>(List.of("ask_user", "assistant_forget", "assistant_remember", "create_assignment", "dispatch_subtask")), dropped);
+        assertEquals(new TreeSet<>(List.of("ask_user", "create_assignment", "dispatch_subtask")), dropped);
     }
 
     @Test

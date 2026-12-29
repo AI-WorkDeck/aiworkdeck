@@ -235,10 +235,10 @@ class DocumentEditToolsEvidenceTest {
     @DisplayName("预校验：docFileId 不属于本项目 / 不存在 / 是文件夹 / 不是 Writer 文档 → Error，不动编辑器")
     void docFileIdPrecheckRefusesBeforeWorker() {
         doc.setProjectId(8L);
-        assertRefusedUntouched(tools.doc_link_evidence(DOC_FILE_ID, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "不属于当前项目");
+        assertRefusedUntouched(tools.doc_link_evidence(DOC_FILE_ID, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "本项目里没有");
         doc.setProjectId(PROJECT_ID);
 
-        assertRefusedUntouched(tools.doc_link_evidence(999L, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "不存在");
+        assertRefusedUntouched(tools.doc_link_evidence(999L, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "本项目里没有");
 
         assertRefusedUntouched(tools.doc_link_evidence(1L, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "文件夹");
 
@@ -318,6 +318,27 @@ class DocumentEditToolsEvidenceTest {
     }
 
     @Test
+    @DisplayName("doc_list_evidence：底稿或报告设为不给 AI 看时，名字、定位、引文都不给（dev-board#2801）")
+    void listEvidenceKeepsBlockedFilesOut() throws Exception {
+        LocalDateTime now = LocalDateTime.now();
+        var locator = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"quote\":\"青禾示例\"}");
+        var link = new LinkView(1L, "EVID_X", DOC_FILE_ID, QUOTE, "hash", "一", "一", "unverified", "ai", now, now, List.of(
+                new TargetView(9L, 55L, new FileBrief(55L, "营业执照.pdf", "pdf", 1L, false), locator, "supports", "written_review", null, null)));
+        when(evidence.listByFile(USER_ID, PROJECT_ID, 56L)).thenReturn(List.of(link));
+        assertTrue(tools.doc_list_evidence(null, 56L, null, null, null).contains("青禾示例"));
+
+        pdf.setAiBlocked(true);
+        when(repo.findAiBlockedCandidates(PROJECT_ID)).thenReturn(List.of(pdf));
+        String out = tools.doc_list_evidence(null, 56L, null, null, null);
+        assertFalse(out.contains("青禾示例") || out.contains("营业执照"), out);
+        assertTrue(out.contains(QUOTE) && out.contains("\"targetId\":9"), out);
+
+        doc.setAiBlocked(true);
+        when(repo.findAiBlockedCandidates(PROJECT_ID)).thenReturn(List.of(doc));
+        assertFalse(tools.doc_list_evidence(null, 56L, null, null, null).contains(QUOTE));
+    }
+
+    @Test
     @DisplayName("doc_list_evidence：limit 默认 100、上限 500、超出置 truncated；anchorText 截到 120 字")
     void listEvidenceLimits() {
         List<LinkView> many = new ArrayList<>();
@@ -339,5 +360,17 @@ class DocumentEditToolsEvidenceTest {
 
     private static Map<String, Object> argThatHas(String key, Object value) {
         return Mockito.argThat(m -> m != null && value.equals(m.get(key)));
+    }
+
+    @Test
+    void anUnreadableEditorReplyIsLoggedWithoutItsText() {
+        for (String reply : new String[]{com.checkba.util.CapturedLogs.MARK + " {", "{\"error\":\"" + com.checkba.util.CapturedLogs.MARK + "\"}"}) {
+            when(bridge.executeEditorCommand(eq("get_bookmark_context"), any())).thenReturn(reply);
+            try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+                tools.doc_link_evidence(DOC_FILE_ID, QUOTE, null,
+                "[{\"fileId\":55,\"locator\":{\"type\":\"pdf\",\"page\":2}}]", null, null, null);
+                logs.assertClean("get_bookmark_context failed", "IllegalStateException");
+            }
+        }
     }
 }

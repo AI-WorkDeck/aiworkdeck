@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 客户问答助手标签（dev-board#1896）：本案卷的搭建、测试、发布与客户转来的待办。每个工作台（= 一个案卷）一个。
 
+import { HAS_CASE_LIBRARY } from '../../config/brand.js'
+
 export const CLIENT_AGENT_TAB_ID = 'client-agent'
 
-// The assistant is published to the official case library; the intl one (case.workdeck.ai) does not exist yet,
-// so intl users can build but never publish. Re-enable when case.workdeck.ai exists (#1991 gap list, 0.94.1).
+// The assistant is published to the official case library; the intl one (its case library host) does not exist yet,
+// so intl users can build but never publish. Re-enable when its case library host exists (#1991 gap list, 0.94.1).
 export function clientAgentBuilderAvailable(site) {
-  return site !== 'intl'
+  return HAS_CASE_LIBRARY && site !== 'intl'
 }
 
 export const clientAgentTabMethods = {

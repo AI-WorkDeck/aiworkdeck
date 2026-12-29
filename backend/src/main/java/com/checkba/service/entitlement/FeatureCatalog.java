@@ -27,10 +27,10 @@ public final class FeatureCatalog {
     /** 应用本体已解锁（试用码离线解锁或账户 Key 解锁）。 */
     public static final String APP_UNLOCKED = "app.unlocked";
 
-    /** 无线剪贴板无限版：免费额度为最多回溯 20 条且保留 3 天。 */
+    /** 剪贴板不限量。应用不再据此限制（dev-board#2827）；旧账户仍持有这项权益，名字是与官网的约定，不能删。 */
     public static final String CLIPBOARD_UNLIMITED = "clipboard.unlimited";
 
-    /** Stage 文件缓存区无限版：免费额度为最多 20 个文件、总量 500MB。 */
+    /** 文件缓存区不限量。同上，应用不再据此限制。 */
     public static final String STAGE_UNLIMITED = "stage.unlimited";
 
     /** 整体 Pro 订阅；有效期以官网账户权益为准。 */

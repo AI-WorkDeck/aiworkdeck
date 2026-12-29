@@ -51,7 +51,7 @@ final class DpiaEnvironment {
             } catch (Exception ignored) { }
         }
         if (!parsed) checks.add(item("python", "Python、文档库与字体", false, failure(p,
-                "无法完成 Python 检测。请安装 Python 3.9+，在独立环境安装插件 runtime/requirements.txt，并在插件设置填写该环境的 Python 路径。")));
+                "无法完成 Python 检测。请安装 Python 3.10+，在独立环境安装插件 runtime/requirements.txt，并在插件设置填写该环境的 Python 路径。")));
         String office = setting(settings, env, "sofficePath", "AWD_DPIA_SOFFICE", null);
         if (office == null) office = findOffice(env);
         Result lo = probe.run(List.of(office, "--version"), Map.of());

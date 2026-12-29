@@ -67,6 +67,14 @@ public class AssignmentService {
         this.pendingRevisions = pendingRevisions;
     }
 
+    /** 模型显示名的来源；为空（单测）时显示编号。 */
+    private com.checkba.service.ai.ChatModelFactory models;
+
+    @Autowired(required = false)
+    public void setModels(com.checkba.service.ai.ChatModelFactory models) {
+        this.models = models;
+    }
+
     /** 归属的助理（dev-board#2588）。两个服务互相要用，这一侧惰性注入；为空（单测）时不写归属。 */
     private AssistantService assistants;
 
@@ -687,6 +695,7 @@ public class AssignmentService {
         UserAssistant assistant = assistants == null ? null : assistants.findForAssignment(a).orElse(null);
         m.put("assistantId", assistant == null ? a.getAssistantId() : assistant.getId());
         m.put("assistantName", assistant == null ? null : assistant.getName());
+        m.put("assistantIsDefault", assistant != null && Boolean.TRUE.equals(assistant.getIsDefault()));
         m.put("title", a.getTitle());
         m.put("instruction", a.getInstruction());
         Map<String, Object> trigger = new LinkedHashMap<>();
@@ -700,6 +709,9 @@ public class AssignmentService {
         trigger.put("sourceTaskId", a.getSourceTaskId());
         m.put("trigger", trigger);
         m.put("outputMode", a.isProposeRevision() ? AssistantAssignment.OUTPUT_PROPOSE_REVISION : AssistantAssignment.OUTPUT_NEW_DRAFT);
+        // 按哪个模型运行（dev-board#2817）；名字为 null = 没有指定具体模型：auto 到点再选，空的用默认模型
+        m.put("modelId", a.getModelId());
+        m.put("modelName", AssignmentModels.nameOf(a.getModelId(), models));
         m.put("state", a.getState());
         m.put("pausedReason", a.getPausedReason());
         m.put("capCents", a.getCapCents());
@@ -777,6 +789,8 @@ public class AssignmentService {
         m.put("did", r.getDid());
         m.put("needs", r.getNeeds());
         m.put("remarks", r.getRemarks());
+        // 中途换到备用模型时写出结果的那个模型；没换过为 null
+        m.put("answeredModel", r.getAnsweredModel());
         // 这次运行到了单次花费上限，没读完（第一级花费闸）：详情里一行
         m.put("stoppedReadingAtLimit", Boolean.TRUE.equals(r.getStoppedReadingAtLimit()));
         // 为什么没读完（SPEND / ROUNDS / REVIEW），详情按它说一句真话；旧行没有原因按 SPEND
@@ -1085,6 +1099,8 @@ public class AssignmentService {
                     || Objects.equals(f.getUserId(), AssignmentOutputs.AGENT_USER_ID)
                     || AssignmentEngine.generatedOrBlank(f.getMetaJson()) || AssignmentEngine.sensitive(f)) {
                 settled = true;   // 永远不算新文件
+            } else if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) {
+                settled = false;  // kept from the AI: not read now, and still new if a lawyer switches it back
             } else if (f.getFileSize() == null || f.getFileSize() <= 0) {
                 settled = false;  // 还没有内容：之后写进内容就算新文件
             } else {

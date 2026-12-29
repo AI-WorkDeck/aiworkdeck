@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "นำเข้าเนื้อหาเอกสารแล้ว",
   "evCannotGetDocContent": "ไม่สามารถดึงเนื้อหาเอกสารได้",
   "evGenerateFailed": "การสร้างล้มเหลว",
-  "cpUnlockHint": "มีรายการประวัติเพิ่มเติมอีก {count} รายการ — ปลดล็อกรุ่น Unlimited เพื่อดูรายการเหล่านั้น",
   "cpLoading": "กำลังโหลด…",
   "cpEmpty": "ยังไม่มีรายการบันทึก",
   "cpEmptyHint": "คัดลอกข้อความ รูปภาพ หรือไฟล์ แล้วรายการจะปรากฏที่นี่",

@@ -1013,10 +1013,10 @@ class PluginMarketServiceTest {
     }
 
     @Test
-    @DisplayName("application.yml 中确实配置了公钥（防止合并时被清空）")
-    void applicationYmlHasPublicKeyConfigured() throws Exception {
-        String yml = Files.readString(Path.of("src/main/resources/application.yml"), StandardCharsets.UTF_8);
-        assertTrue(yml.contains("BEGIN PUBLIC KEY"),
+    @DisplayName("默认品牌确实配置了公钥，且就是与官网私钥成对的那把（防止合并时被清空）")
+    void defaultBrandHasPublicKeyConfigured() throws Exception {
+        String key = com.checkba.brand.BrandTestSupport.defaultBrandProperty("brand.keys.registry");
+        assertTrue(key.contains(PROD_PUBLIC_KEY.strip()),
                 "ai.plugins.registry-public-key 为空会让所有在线插件安装被拒绝");
     }
 

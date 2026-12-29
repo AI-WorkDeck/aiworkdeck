@@ -165,4 +165,19 @@ class DocumentReadServiceTest {
             return out.toByteArray();
         }
     }
+
+    @Test
+    @DisplayName("不给 AI 看的文件：每种格式、每个读取入口都不取字节（dev-board#2801）")
+    void aFileKeptFromTheAiIsNotReadInAnyFormat() {
+        for (String name : java.util.List.of("a.docx", "a.pdf", "a.xlsx", "a.xls", "a.eml", "a.msg", "a.txt")) {
+            ProjectFile original = file(40, name);
+            original.setAiBlocked(true);
+            String notice = com.checkba.service.ProjectFileAccessService.aiBlockedNotice();
+            assertEquals(notice, service().read(original).reason(), name);
+            assertEquals(notice, service().readForRun(original, 1000).reason(), name);
+            assertEquals(notice, service().readForEstimate(original, 1000).reason(), name);
+            assertEquals(notice, service().readPlaybook(original, true, "zh-CN").reason(), name);
+        }
+        Mockito.verifyNoInteractions(files, extractor);
+    }
 }

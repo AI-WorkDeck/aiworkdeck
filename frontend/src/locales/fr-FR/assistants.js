@@ -89,6 +89,13 @@ export default {
     create: "Nouveau dossier",
   },
   template: "Modèle",
+  templates: {
+    blank: "Vierge",
+    litigation: "Assistant contentieux",
+    nonlitigation: "Assistant transactions",
+    contract: "Revue de contrat",
+  },
+  defaultName: "Mon assistant",
   createScope: "Il s’occupe de tous les dossiers. Vous pourrez changer cela plus tard.",
   createAction: "Créer",
 }

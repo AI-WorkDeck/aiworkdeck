@@ -71,7 +71,7 @@ class DdOriginalGuardTest {
     }
 
     @Test void recursiveDeletionIsRejectedBeforeAnyRowsOrBytesChange() throws Exception {
-        ProjectFileService service = new ProjectFileService(files, null, mock(StorageServiceFactory.class), null, null, null, null, null);
+        ProjectFileService service = new ProjectFileService(files, null, mock(StorageServiceFactory.class), null, null, null, null);
         ReflectionTestUtils.setField(service, "ddOriginalGuard", guard);
         when(files.findById(1L)).thenReturn(Optional.of(folder));
         assertThrows(IllegalArgumentException.class, () -> service.delete(1L, 11L));

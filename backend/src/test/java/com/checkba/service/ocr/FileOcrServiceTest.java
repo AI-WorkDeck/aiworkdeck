@@ -53,6 +53,7 @@ class FileOcrServiceTest {
     @BeforeEach
     void setUp() throws Exception {
         service = new FileOcrService(ocr, pdfOcr, routing, extractor, files, access, members, repository, storageFactory, docx, mock(OcrExportService.class));
+        when(access.canRead(any(), any())).thenReturn(true);
         when(storageFactory.getStorageService()).thenReturn(storage);
         when(members.hasWritePermission(7L, 1L)).thenReturn(true);
         prefer("ask");
@@ -254,7 +255,7 @@ class FileOcrServiceTest {
         file(23, "a.docx", new byte[]{1});
         assertThrows(IllegalArgumentException.class, () -> service.run(7L, 23L, 1L, req(FileOcrService.Output.TEXT, null, null)));
         file(24, "b.png", png());
-        doThrow(new ProjectFileAccessService.FileAccessDeniedException()).when(access).requireRead(argThat(f -> f != null && f.getId() == 24L), eq(1L));
+        when(access.canRead(argThat(f -> f != null && f.getId() == 24L), eq(1L))).thenReturn(false);
         assertThrows(IllegalArgumentException.class, () -> service.run(7L, 24L, 1L, req(FileOcrService.Output.TEXT, null, null)));
         verify(ocr, never()).recognizeGeneral(anyString());
     }

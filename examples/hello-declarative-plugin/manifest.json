@@ -3,7 +3,7 @@
   "name": "%name%",
   "version": "1.0.0",
   "description": "%desc%",
-  "author": "AI WorkDeck",
+  "author": "Example contributors",
   "minHostVersion": "0.28.0",
   "contributes": {
     "templates": [

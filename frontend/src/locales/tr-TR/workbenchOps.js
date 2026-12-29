@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "Ekran Görüntüsünden OCR yalnızca web üzerinde desteklenir",
   "loadStagingFailed": "Hazırlama alanı dosyaları yüklenemedi",
   "addedToStaging": "Hazırlama alanına eklendi",
-  "stagingFullTitle": "Staging Alanı Dolu",
-  "learnMore": "Daha Fazla Bilgi",
-  "okKnown": "Anladım",
   "addToStagingFailed": "Staging alanına eklenemedi",
   "movedToRootFallback": "Orijinal klasör artık mevcut değil; kök dizine taşındı",
   "removeFromStagingFailed": "Staging alanından çıkarılamadı",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Bulut tanımayı kullan",
   "ocrAlreadySearchable": "\"{name}\" zaten metin katmanına sahip ve aranabilir; yeni dosya oluşturulmadı",
   "ocrStopped": "Durduruldu; {count} dosya işlenmedi",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Sekme işlemleri",
     "close": "Kapat",
@@ -97,4 +93,6 @@ export default {
     "closeAll": "Tümünü kapat"
   },
   "rightPaneHint": "Bir sekmeyi buraya sürükleyin ya da bu bölmeye tıklayıp Gezgin'den bir dosya açın.",
+  "recordingActiveTipWeb": "Dosyalarda ve web sayfalarında geçirdiğiniz süre proje bazında sunucuda kaydedilir, 180 gün saklanır ve zaman girişi olarak içe aktarılabilir. Günlüğü görmek için tıklayın; duraklatmak için üst çubuktaki kayıt düğmesini kullanın.",
+  "recordingDefaultOnBodyWeb": "Dosyalarda ve web sayfalarında geçen süre proje bazında sunucuda kaydedilir ve 180 gün saklanır. Ay sonunda çalışma saatlerinize aktarabilirsiniz.",
 }

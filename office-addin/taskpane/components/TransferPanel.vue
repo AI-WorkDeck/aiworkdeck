@@ -64,7 +64,7 @@
           <p v-if="pullQuoteLoading" class="hint">{{ t('transferQuoteLoading') }}</p>
           <p v-else-if="pullQuoteError" class="error-line">{{ pullQuoteError }}</p>
           <template v-else-if="pullQuote">
-            <p class="quote-line">{{ t('transferQuoteLine', { credits: pullQuote.credits }) }}</p>
+            <p class="quote-line">{{ t('transferQuoteLine', { amount: pullQuote.priceText }) }}</p>
             <button class="btn primary" @click="confirmPull">{{ t('transferConfirmPull') }}</button>
           </template>
         </template>
@@ -127,7 +127,7 @@
             <p v-if="pushQuoteLoading" class="hint">{{ t('transferQuoteLoading') }}</p>
             <p v-else-if="pushQuoteError" class="error-line">{{ pushQuoteError }}</p>
             <template v-else-if="pushQuote">
-              <p class="quote-line">{{ t('transferQuoteLine', { credits: pushQuote.credits }) }}</p>
+              <p class="quote-line">{{ t('transferQuoteLine', { amount: pushQuote.priceText }) }}</p>
               <button
                 class="btn primary"
                 :disabled="!pushDeviceId || !pushProjectKey || pushStage === 'submitting'"
@@ -278,14 +278,16 @@ function selectPullFile(f) {
 
 async function loadPullQuote() {
   if (!pullSelectedFile.value || pullSelectedFile.value.isFolder) return
+  const file = pullSelectedFile.value
   pullQuoteLoading.value = true
   pullQuoteError.value = ''
   try {
-    pullQuote.value = await fetchQuote(props.settings, pullSelectedFile.value.size)
+    const quote = await fetchQuote(props.settings, file.size)
+    if (file === pullSelectedFile.value) pullQuote.value = quote
   } catch (e) {
-    pullQuoteError.value = errorText(e, t('transferBadResponse'))
+    if (file === pullSelectedFile.value) pullQuoteError.value = errorText(e, t('transferBadResponse'))
   } finally {
-    pullQuoteLoading.value = false
+    if (file === pullSelectedFile.value) pullQuoteLoading.value = false
   }
 }
 
@@ -389,15 +391,17 @@ function selectPushFile(f) {
 
 async function loadPushQuote() {
   if (!pushSelectedFile.value) return
+  const file = pushSelectedFile.value
   pushQuoteLoading.value = true
   pushQuoteError.value = ''
   pushQuote.value = null
   try {
-    pushQuote.value = await fetchQuote(props.settings, pushSelectedFile.value.size)
+    const quote = await fetchQuote(props.settings, file.size)
+    if (file === pushSelectedFile.value) pushQuote.value = quote
   } catch (e) {
-    pushQuoteError.value = errorText(e, t('transferBadResponse'))
+    if (file === pushSelectedFile.value) pushQuoteError.value = errorText(e, t('transferBadResponse'))
   } finally {
-    pushQuoteLoading.value = false
+    if (file === pushSelectedFile.value) pushQuoteLoading.value = false
   }
 }
 

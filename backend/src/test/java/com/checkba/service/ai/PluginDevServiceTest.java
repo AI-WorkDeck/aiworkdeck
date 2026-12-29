@@ -146,6 +146,18 @@ class PluginDevServiceTest {
     }
 
     @Test
+    void scaffoldIntoAPlaceHeldByAnOldFolderIsRefusedAndLeavesNothingHalfBuilt() {
+        when(projectFileService.isNameTaken(eq(PROJECT), any(), eq("demo-plugin"))).thenReturn(true);
+
+        String message = assertThrows(IllegalArgumentException.class,
+                () -> service.scaffold(PROJECT, USER, "demo-plugin", "演示插件")).getMessage();
+
+        assertTrue(message.contains("demo-plugin") && message.contains("回收站"), message);
+        assertEquals(List.of("插件开发"), nodes.values().stream().map(ProjectFile::getName).toList());
+        assertTrue(blobs.isEmpty());
+    }
+
+    @Test
     void scaffoldRejectsInvalidId() {
         assertThrows(IllegalArgumentException.class, () -> service.scaffold(PROJECT, USER, "Bad_ID", "x"));
         assertThrows(IllegalArgumentException.class, () -> service.scaffold(PROJECT, USER, "../evil", "x"));
@@ -345,5 +357,16 @@ class PluginDevServiceTest {
                 .filter(f -> fileName.equals(f.getName()) && !Boolean.TRUE.equals(f.getIsFolder()))
                 .map(f -> new String(blobs.get(f.getFilePath()), StandardCharsets.UTF_8))
                 .findFirst().orElseThrow();
+    }
+
+    @Test
+    void aFileKeptFromTheAiIsNotCopiedIntoAPlugin() {
+        Long folderId = seedSourcePlugin("demo-plugin", validManifest("demo-plugin"));
+        nodes.values().stream().filter(f -> "index.html".equals(f.getName())).forEach(f -> f.setAiBlocked(true));
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> service.install(PROJECT, folderId));
+
+        assertEquals(com.checkba.service.ProjectFileAccessService.aiBlockedNotice(), refused.getMessage());
+        assertFalse(pluginsDir.resolve("demo-plugin").toFile().exists());
     }
 }

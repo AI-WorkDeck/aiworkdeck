@@ -21,6 +21,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -49,7 +50,7 @@ class LocalMcpServerToolsTest {
         search = mock(ContentSearchService.class);
         revisions = mock(com.checkba.service.revision.PendingRevisionService.class);
         activityLog = mock(com.checkba.service.UserActivityLogService.class);
-        tools = new LocalMcpServerTools(projectService, members, files, extractor, search, revisions, activityLog);
+        tools = new LocalMcpServerTools(projectService, members, com.checkba.service.TestFileAccess.of(members), files, extractor, search, revisions, activityLog);
         when(members.hasReadPermission(1L, USER)).thenReturn(true);
         when(members.hasReadPermission(2L, USER)).thenReturn(false);
     }
@@ -223,5 +224,19 @@ class LocalMcpServerToolsTest {
                 failed.capture(), org.mockito.ArgumentMatchers.isNull());
         org.junit.jupiter.api.Assertions.assertTrue(failed.getValue().contains("\"ok\":false"), failed.getValue());
         org.junit.jupiter.api.Assertions.assertFalse(failed.getValue().contains("987654321"), failed.getValue());
+    }
+
+    @Test
+    void readFileRefusesAFileKeptFromTheAi() throws Exception {
+        ProjectFile kept = file(10, 1, "青禾示例有限公司合同.docx");
+        kept.setAiBlocked(true);
+        when(files.findById(10L)).thenReturn(Optional.of(kept));
+        when(extractor.extract(any())).thenReturn("text");
+        String said = assertThrows(LocalMcpServerTools.ToolError.class,
+                () -> tools.call("read_file", Map.of("fileId", 10), USER)).getMessage();
+        assertTrue(said.contains("不给 AI 看") && !said.contains("青禾示例"), said);
+        verify(extractor, never()).extract(any());
+        kept.setAiBlocked(false);
+        assertEquals("text", ((Map<?, ?>) tools.call("read_file", Map.of("fileId", 10), USER)).get("text"));
     }
 }

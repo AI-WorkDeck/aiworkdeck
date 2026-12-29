@@ -7,7 +7,7 @@ import zh from '../../src/locales/zh-CN/assignments.js'
 import en from '../../src/locales/en-US/assignments.js'
 import {
   triggerSentence, formatMoney, costText, monthSpendText, shortDateTime, lastRunText,
-  stateLabel, entryStateLabel, entryTriggerText, capFromInput, capToInput,
+  stateLabel, entryStateLabel, entryTriggerText, capFromInput, capToInput, formatHumanDate,
 } from '../../src/utils/assignmentFormat.js'
 
 const translator = (table) => (key, params = {}) => {
@@ -61,8 +61,8 @@ test('month spend against the cap', () => {
   // Round-4 Bug #6: plain lawyer-facing spend phrasing (本月已花 / 上限)
   const a = { capCents: 500, capCurrency: 'USD', spentMonth: { cents: 12, currency: 'USD', pending: false, estimate: false } }
   assert.equal(monthSpendText(a, t), '本月已花 $0.12 / 上限 $5.00')
-  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, pending: true } }, t), '本月约已花 $0.12 / 上限 $5.00')
-  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, estimate: true } }, t), '本月约已花 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, pending: true } }, t), '本月已花约 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, estimate: true } }, t), '本月已花约 $0.12 / 上限 $5.00')
   assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: 0, currency: 'CNY' } }, t), '本月已花 ¥0.00 / 上限 ¥30.00')
   assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: null, currency: 'CNY' } }, t), '每月上限 ¥30.00')
   assert.equal(monthSpendText(a, tEn), 'Spent $0.12 / $5.00 cap this month')
@@ -100,7 +100,7 @@ test('short date time: today, yesterday, this year, other year', () => {
   assert.equal(shortDateTime('not a date', t, 'zh-CN', NOW), '')
 })
 
-// The phone inbox gets times with the computer's offset; an older computer still sends them without one (read as local time).
+// The phone inbox gets times in UTC; an older computer (0.97) still sends local times without a zone (read as local time).
 test('a time with an offset is that instant, shown in this device\'s zone', () => {
   const zone = process.env.TZ
   try {
@@ -133,6 +133,23 @@ test('the planned time of an entry reads the same with and without an offset', (
   }
 })
 
+test('a UTC time shows in this browser\'s zone, on the right day', () => {
+  const zone = process.env.TZ
+  try {
+    const now = new Date('2026-12-18T12:00:00Z')
+    for (const [tz, shown] of [['Asia/Shanghai', '今天 09:00'], ['America/Los_Angeles', '昨天 17:00']]) {
+      process.env.TZ = tz
+      assert.equal(shortDateTime('2026-12-18T01:00:00Z', t, 'zh-CN', now), shown)
+      assert.equal(entryTriggerText({ type: 'SCHEDULE', scheduledFor: '2026-12-18T01:00:00Z' }, t, 'zh-CN', now), '计划于 ' + shown)
+      // A plain date is not an instant: the same day everywhere
+      assert.equal(formatHumanDate('2027-01-15', 'zh-CN'), '2027 年 1 月 15 日')
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})
+
 test('last run: never, running, succeeded, failed', () => {
   assert.deepEqual(lastRunText(null, t, 'zh-CN', NOW), { text: '还没运行过', failed: false })
   assert.deepEqual(lastRunText({ status: 'RUNNING' }, t, 'zh-CN', NOW), { text: '正在运行', failed: false })
@@ -148,7 +165,7 @@ test('state label for each paused reason', () => {
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'USER' }, t), '已暂停')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: null }, t), '已暂停')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'CAP' }, t), '已暂停：本月上限已到')
-  assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'NO_BALANCE' }, t), '已暂停：AI 额度已用完')
+  assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'NO_BALANCE' }, t), '已暂停：余额已用完')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'NOT_SIGNED_IN' }, t), '已暂停：需要登录')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'COST_UNKNOWN' }, t), '已暂停：费用暂未确认，约一小时内自动恢复，也可现在恢复')
   assert.equal(stateLabel({ state: 'PAUSED', pausedReason: 'CAP' }, tEn), 'Paused: monthly limit reached')

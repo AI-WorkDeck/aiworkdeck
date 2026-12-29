@@ -70,6 +70,7 @@
       </section>
       <!-- 读取提前收起，没读完（后端 stoppedReadingAtLimit + stoppedReadingReason）：花费上限、步数上限、逐份核查各说各的 -->
       <p v-if="entry.stoppedReadingAtLimit" class="aed-note aed-stopped-reading">{{ $t(stoppedReadingKey(entry)) }}</p>
+      <p v-if="entry.answeredModel" class="aed-note aed-answered-model">{{ $t('chat.answeredByModel', { name: entry.answeredModel }) }}</p>
       <p v-if="waitingFiles" class="aed-note">{{ $t('assignments.entry.waitingFiles', { count: waitingFiles }, waitingFiles) }}</p>
       <p v-if="unreadableFiles" class="aed-note">{{ $t('assignments.entry.unreadableFiles', { count: unreadableFiles }, unreadableFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
@@ -99,6 +100,7 @@ import { ICONS } from '@/config/icons.js'
 import { getAssignmentEntry, decideAssignmentEntry, retryAssignmentEntry } from '@/services/assignments.js'
 import { entryStateLabel, entryTriggerText, costText, shortDateTime, splitFilenameSuffix } from '@/utils/assignmentFormat.js'
 import { errorText } from '@/utils/errorToast.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
@@ -241,7 +243,8 @@ export default {
         // from the list, which picks up the waiting file.
         if (code === 'NO_BALANCE') {
           const list = this.canOpenAssignments ? [{ key: 'list', label: this.$t('assignments.entry.openList') }] : []
-          return [{ key: 'topUp', label: this.$t('errors.actions.topUp'), primary: true }, ...list, ignore]
+          const topUp = !topUpClosed() ? [{ key: 'topUp', label: this.$t('errors.actions.topUp'), primary: true }] : []
+          return [...topUp, ...list, ignore]
         }
         if (LIST_FIRST.includes(code) && this.canOpenAssignments) return [{ key: 'list', label: this.$t('assignments.entry.openList'), primary: true }, ignore]
         return entry.canRetry ? [{ key: 'retry', label: this.$t('common.retry'), primary: true }, ignore] : [ignore]
@@ -290,6 +293,27 @@ export default {
         if (serial === this._serial) this.loadError = errorText(error, this.$t('assignments.entry.loadFailed'))
       } finally {
         if (serial === this._serial) this.loading = false
+      }
+    },
+    // 宿主的列表重读到了这一条：花费或状态与画面上的不同就悄悄重取，就地换掉，展开与滚动位置都不动
+    async sync(latest) {
+      const shown = this.entry
+      if (!shown || !latest || String(shown.id) !== String(latest.id) || this.loading || this.busy || this.retried || this._syncing) return
+      const key = entry => JSON.stringify([entry.status, entry.decision, costText(entry.cost, this.t)])
+      const wanted = key(latest)
+      if (key(shown) === wanted || this._synced === shown.id + wanted) return
+      const serial = this._serial, decision = shown.decision
+      this._syncing = true
+      try {
+        const entry = await getAssignmentEntry(shown.id)
+        // 这期间换了一条，或律师刚点了接受 / 忽略：这份是旧的
+        if (serial !== this._serial || this.entry !== shown || shown.decision !== decision || this.busy || this.retried || !entry || typeof entry !== 'object') return
+        this._synced = shown.id + wanted
+        this.entry = entry
+      } catch (error) {
+        // 读不到就留着现在的，下次列表重读再试
+      } finally {
+        this._syncing = false
       }
     },
     async run(key) {

@@ -15,10 +15,24 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const http = require('http')
+const { spawnSync } = require('node:child_process')
+const { writeFrontend, code: frontendCode } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
 
-const { loadPrevManifest } = require('../scripts/build-patch-assets')
+const { loadPrevManifest, releaseUrls, releaseNotesUrl } = require('../scripts/build-patch-assets')
 
 const FAST = { attempts: 3, retryDelayMs: 5 }
+
+test('patch CLI rejects an old frontend before writing or signing assets', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'patch-frontend-gate-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  writeFrontend(dir, frontendCode.replace('@vue/shared v3.5.44', '@vue/shared v3.4.21'))
+  const out = path.join(dir, 'output')
+  const result = spawnSync(process.execPath, [path.resolve(__dirname, '../scripts/build-patch-assets.js'),
+    '--version', '0.99.0', '--backend', 'unused.jar', '--h5', dir, '--zeta', dir, '--out', out], { encoding: 'utf8' })
+  assert.strictEqual(result.status, 1)
+  assert.match(result.stderr, /expected @vue\/shared 3.5.44/)
+  assert.ok(!fs.existsSync(out))
+})
 
 // 起一个可编程的本地 http server，模拟镜像站的各种响应
 function startServer(handler) {
@@ -114,4 +128,18 @@ test('补丁组件收敛为三个，pysvc-src 已废除（服务源码修复走 
   const gate = fs.readFileSync(path.join(__dirname, '../scripts/patch-gate.sh'), 'utf8')
   assert.ok(!gate.includes('pysvc-src'), 'patch-gate 文案仍提 pysvc-src')
   assert.match(gate, /lock 改动走 pack 发版/, 'requirements.lock 那条的处置要改写成「走 pack 发版」')
+})
+
+test('release files are published where the brand serves its manifest', (t) => {
+  assert.deepStrictEqual(releaseUrls('assets', '0.98.1', 'patch-frontend-h5-0.98.1.tar.gz'), [
+    'https://www.aiworkdeck.com/update/desktop/assets/patch-frontend-h5-0.98.1.tar.gz',
+    'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/v0.98.1/patch-frontend-h5-0.98.1.tar.gz',
+  ])
+  assert.strictEqual(releaseNotesUrl('0.98.1'), 'https://github.com/AI-WorkDeck/aiworkdeck/releases/tag/v0.98.1')
+  const { brand } = require('../main/brand')
+  const { update } = brand
+  t.after(() => { brand.update = update })
+  brand.update = { manifestUrls: { default: ['https://www.acmedesk.example/update/desktop/manifest.json'] } }
+  assert.deepStrictEqual(releaseUrls('installers', '0.98.0-acme.2', 'Acme.Desk.exe'), ['https://www.acmedesk.example/update/desktop/installers/Acme.Desk.exe'])
+  assert.strictEqual(releaseNotesUrl('0.98.0-acme.2'), undefined)
 })

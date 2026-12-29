@@ -3,6 +3,7 @@
 
 package com.checkba.service.meeting;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.dto.MeetingTranscriptionProgress;
 import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
@@ -191,6 +192,10 @@ public class MeetingTranscriptionService {
     private ReentrantLock refreshLock(Long meetingId) {
         return refreshLocks.computeIfAbsent(meetingId, id -> new ReentrantLock());
     }
+
+    /** 扣费提示里的币种跟着当前站点；测试直接构造时没有它，按人民币显示。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.site.SiteProfileService sites;
 
     @org.springframework.beans.factory.annotation.Autowired
     public MeetingTranscriptionService(
@@ -457,9 +462,9 @@ public class MeetingTranscriptionService {
                     // AccountException(NOT_CONNECTED, reason=meeting)：全局处理器回 4011，
                     // 前端就地弹登录层，登录后再点一次转写即可（登录后置，dev-board#1046）
                     throw com.checkba.service.account.AccountRequired.exception(
-                            com.checkba.service.account.AccountRequired.REASON_MEETING, LangText.of(
-                            "平台转写需要连接 AI WorkDeck 账户；也可到 系统管理-会议转写 改用自己的阿里云凭证",
-                            "Platform transcription needs a connected AI WorkDeck account; "
+                            com.checkba.service.account.AccountRequired.REASON_MEETING, LangText.branded(
+                            "平台转写需要连接 [[brand]] 账户；也可到 系统管理-会议转写 改用自己的阿里云凭证",
+                            "Platform transcription needs a connected [[brand]] account; "
                                     + "or switch to your own Aliyun credentials in System settings"));
                 }
                 if (recordingNoticePending()) {
@@ -566,7 +571,7 @@ public class MeetingTranscriptionService {
             }
             return prepared;
         } catch (TimeoutException e) {
-            log.warn("音频转码超时（超过 {} 未完成，判定为卡死）: {}", transcodeTimeout, input.getName());
+            log.warn("音频转码超时（超过 {} 未完成，判定为卡死）: {}", transcodeTimeout, LogSafe.chars(input.getName()));
             throw new IllegalStateException(
                     "音频转码超时（超过 " + transcodeTimeout.toMinutes() + " 分钟未完成，判定为卡死）");
         } catch (InterruptedException e) {
@@ -631,7 +636,7 @@ public class MeetingTranscriptionService {
             log.warn("平台转写提交失败: meetingId={}, kind={}", meetingId, e.getKind());
             failMeeting(meetingId, e.getMessage());
         } catch (Exception e) {
-            log.warn("平台转写提交失败: meetingId={}", meetingId, e);
+            log.warn("平台转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, "转写提交失败: " + brief(e));
         } finally {
             cleanupDir(workDir);
@@ -664,7 +669,7 @@ public class MeetingTranscriptionService {
             storeSegments(fresh, MeetingTranscriptParser.parseLocalSegments(raw), null);
             log.info("本机转写完成: meetingId={}", meetingId);
         } catch (Exception e) {
-            log.warn("本机转写失败: meetingId={}", meetingId, e);
+            log.warn("本机转写失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, LangText.of("本机转写失败: ", "On-device transcription failed: ") + brief(e));
         } finally {
             cleanupDir(workDir);
@@ -728,7 +733,7 @@ public class MeetingTranscriptionService {
             meetingRepository.save(fresh);
             log.info("听悟任务已提交: meetingId={}, taskId={}", meetingId, taskId);
         } catch (Exception e) {
-            log.warn("转写提交失败: meetingId={}", meetingId, e);
+            log.warn("转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, "转写提交失败: " + brief(e));
         } finally {
             cleanupDir(workDir);
@@ -1048,7 +1053,7 @@ public class MeetingTranscriptionService {
                     textOrNull(res, "meetingAssistance"));
         } catch (Exception e) {
             MeetingRecording failed = failFromResults(meeting, e);
-            failed.setError(failed.getError() + " " + gatewayChargeNotice(res));
+            failed.setError(failed.getError() + " " + gatewayChargeNotice(res, sites == null ? "¥" : sites.profile().currencySymbol()));
             return meetingRepository.save(failed);
         }
     }
@@ -1062,7 +1067,7 @@ public class MeetingTranscriptionService {
      * 没有「已结算 / 已退还」标记可区分这两种 0，所以 0 与缺字段一律让用户以账户用量记录为准。
      * 重试走正常提交路径（非「待确认」），会新建任务，所以一并写明可能再次计费。
      */
-    static String gatewayChargeNotice(JsonNode res) {
+    static String gatewayChargeNotice(JsonNode res, String currencySymbol) {
         JsonNode charged = res == null ? null : res.path("billing").path("chargedCents");
         if (charged == null || !charged.isNumber() || charged.asLong() <= 0) {
             return LangText.of("本次扣费以「系统管理 - 账户与用量」中的记录为准；"
@@ -1070,10 +1075,10 @@ public class MeetingTranscriptionService {
                     "Check System settings - Account & Usage for whether this task was charged; "
                             + "retrying resubmits the transcription and may be charged again.");
         }
-        String credits = java.math.BigDecimal.valueOf(charged.asLong(), 2).toPlainString();
-        return LangText.of("平台已按本次任务结算 " + credits + " Credits，不会自动退还；"
+        String amount = currencySymbol + java.math.BigDecimal.valueOf(charged.asLong(), 2).toPlainString();
+        return LangText.of("平台已按本次任务结算 " + amount + "，不会自动退还；"
                         + "重试会重新提交转写，可能再次计费。如需核对请通过反馈联系我们。",
-                "The platform has already charged " + credits + " Credits for this task; it is not refunded "
+                "The platform has already charged " + amount + " for this task; it is not refunded "
                         + "automatically. Retrying resubmits the transcription and may be charged again. "
                         + "Contact us via Feedback if you need this checked.");
     }
@@ -1090,8 +1095,8 @@ public class MeetingTranscriptionService {
                 || charged == null || !charged.isNumber() || charged.asLong() != 0) {
             return "";
         }
-        return LangText.of("（预扣的 Credits 已由平台退还，本次未扣费。）",
-                " (The Credits held for this task have been returned; nothing was charged.)");
+        return LangText.of("（预扣的金额已由平台退还，本次未扣费。）",
+                " (The amount held for this task has been returned; nothing was charged.)");
     }
 
     /** 解析 + 落库，云端两档共用。 */

@@ -49,6 +49,10 @@ public class MailAuthService {
     private final UserService userService;
 
     @Autowired
+    /** The account site this server works for; decides which addresses a mail names. */
+    @Value("${ai.account.base-url:}")
+    private String accountBaseUrl;
+
     public MailAuthService(VerificationCodeStore codeStore, MailRouter mailRouter,
                            UserRepository userRepository,
                            @Value("${security.local-mode:false}") boolean localMode,
@@ -196,7 +200,14 @@ public class MailAuthService {
         mailRouter.gatewayFor(email);
         String code = codeStore.issue(scene, email);
         try {
-            mailRouter.send(email, "AI WorkDeck " + purpose,
+            BrandMail mail = BrandMail.of(SCENE_BIND.equals(scene) ? "email-binding-code" : "sign-in-code",
+                    LangText.localeCode(), com.checkba.brand.BrandConfig.get().siteOf(accountBaseUrl), java.util.Map.of("code", code, "minutes", "5"));
+            String subject = com.checkba.brand.BrandConfig.get().name() + " " + purpose;
+            if (mail != null) {
+                mailRouter.send(email, mail.subject().isBlank() ? subject : mail.subject(), mail.text(), mail.html());
+                return;
+            }
+            mailRouter.send(email, subject,
                     LangText.of("你的验证码是：" + code + "\n\n"
                             + "5 分钟内有效，请勿转发给任何人。\n"
                             + "如果这不是你本人操作，忽略本邮件即可。\n\n"

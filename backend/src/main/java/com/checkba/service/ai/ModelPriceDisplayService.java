@@ -19,7 +19,7 @@ import java.util.concurrent.TimeoutException;
 /**
  * 模型选择器的「实付价」折算系数（dev-board#853）。
  *
- * <p>平台通道（AI WorkDeck 云端）下用户真正付的不是厂商的美元标价，而是
+ * <p>平台通道（本产品 云端）下用户真正付的不是厂商的美元标价，而是
  * <b>美元标价 × 官网计费汇率 × 毛利乘数</b>、以站点币种计的 Credits。
  * 这两个数只有官网知道，桌面端从已有的 {@code GET /api/account/ai-usage} 里读——
  * <b>不新增出站请求</b>（{@code legal/PRIVACY.md} 的硬红线），只是多读几个字段。

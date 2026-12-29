@@ -6,13 +6,20 @@ package com.checkba.service;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.UserRepository;
+import com.checkba.service.sensitive.SensitiveRecoveryKit;
+import com.checkba.storage.ProjectStorageResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /** File visibility is always subordinate to current project membership. */
 @Service
@@ -63,6 +70,11 @@ public class ProjectFileAccessService {
         if (!canRead(file, userId)) throw new FileAccessDeniedException();
     }
 
+    /** 可以往这个项目里加文件的人：有写权限的律师侧成员。 */
+    public boolean canAddFiles(Long projectId, Long userId) {
+        return projectId != null && userId != null && !isClient(projectId, userId) && members.hasWritePermission(projectId, userId);
+    }
+
     public boolean canManageAccess(ProjectFile file, Long userId) {
         return canRead(file, userId) && !Boolean.TRUE.equals(file.getIsFolder())
                 && !isClient(file.getProjectId(), userId)
@@ -85,5 +97,280 @@ public class ProjectFileAccessService {
         }
         file.setClientVisible(visible);
         return files.save(file);
+    }
+
+    // ---- dev-board#2801: files the AI may not read. This is the only place that decides. ----
+
+    /** Independent of who is asking: a marked file, a mapping list and recovery material are never for the AI. */
+    public static boolean canAiRead(ProjectFile file) {
+        return file != null && !Boolean.TRUE.equals(file.getAiBlocked()) && !isRecoveryMaterial(file);
+    }
+
+    private static boolean isRecoveryMaterial(ProjectFile file) {
+        return Boolean.TRUE.equals(file.getSensitiveMapping())
+                || SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath());
+    }
+
+    /** What the AI gets instead of the content; never names the original. */
+    public static String aiBlockedNotice() {
+        return LangText.of("这份文件已设为不给 AI 看，请用脱敏后的那份，或在文件上改回来。",
+                "This file is set as not for the AI. Use the redacted copy, or change the setting on the file.");
+    }
+
+    /** What the AI gets when nobody can tell whether the file is kept from it. */
+    public static String noRecordNotice() {
+        return LangText.of("找不到这份文件的记录，先不给 AI 看。请刷新文件列表后重试。",
+                "There is no record of this file, so it is not given to the AI. Refresh the file list and try again.");
+    }
+
+    /** The same by id, for callers that only know which file is open. An id without a record is refused; null is no file. */
+    public String aiRefusal(Long fileId) {
+        if (fileId == null) return null;
+        ProjectFile file = files.findById(fileId).orElse(null);
+        return file == null ? noRecordNotice() : aiRefusal(file);
+    }
+
+    /** By id where the check itself may not be there; without it the file is refused. */
+    public static String aiRefusal(ProjectFileAccessService access, Long fileId) {
+        if (fileId == null) return null;
+        return access == null ? noRecordNotice() : access.aiRefusal(fileId);
+    }
+
+    /**
+     * For a transcript, whose mark is on its recording. Lawyers delete large recordings and keep the transcript, so a
+     * recording that no longer has a record does not stop it.
+     */
+    public static String aiRefusalOfTranscript(ProjectFileAccessService access, Long audioFileId) {
+        if (audioFileId == null) return null;
+        if (access == null) return noRecordNotice();
+        return access.transcriptRefusal(audioFileId);
+    }
+
+    /** On the bean itself: seen from outside, a proxied bean's own fields are empty. */
+    public String transcriptRefusal(Long audioFileId) {
+        return files.findById(audioFileId).map(this::aiRefusal).orElse(null);
+    }
+
+    /** Projects with a file that was kept from the AI at this time or later. */
+    public List<Long> projectsMarkedSince(java.time.LocalDateTime since) {
+        return files.findProjectsMarkedSince(since);
+    }
+
+    /** Null when the AI may read the file; otherwise the notice plus the redacted copy, if there is one. */
+    public String aiRefusal(ProjectFile file) {
+        return aiRefusal(file, files);
+    }
+
+    public static String aiRefusal(ProjectFile file, ProjectFileRepository files) {
+        if (canAiRead(file)) return null;
+        ProjectFile copy = redactedCopy(file, files);
+        if (copy == null) return aiBlockedNotice();
+        return aiBlockedNotice() + LangText.of("脱敏后的文件：" + copy.getName() + "（fileId=" + copy.getId() + "）",
+                " Redacted copy: " + copy.getName() + " (fileId=" + copy.getId() + ")");
+    }
+
+    /** The redacted copy to use instead; null when there is none the AI may read. */
+    private static ProjectFile redactedCopy(ProjectFile file, ProjectFileRepository files) {
+        ProjectFile copy = file == null || file.getAiRedactedFileId() == null ? null
+                : files.findById(file.getAiRedactedFileId()).orElse(null);
+        return copy == null || Boolean.TRUE.equals(copy.getIsDeleted()) || !canAiRead(copy)
+                || !Objects.equals(copy.getProjectId(), file.getProjectId()) ? null : copy;
+    }
+
+    /** The same copy as "id/name" for the lawyer's chat notice, which opens it on a click; null without one. */
+    public String redactedCopyRef(Long fileId) {
+        ProjectFile copy = fileId == null ? null : redactedCopy(files.findById(fileId).orElse(null), files);
+        return copy == null ? null : copy.getId() + "/" + copy.getName();
+    }
+
+    /** This project's files the AI may not read, recycle bin included. */
+    public List<ProjectFile> aiBlockedFiles(Long projectId) {
+        return aiBlockedFiles(projectId, files);
+    }
+
+    public static List<ProjectFile> aiBlockedFiles(Long projectId, ProjectFileRepository files) {
+        return files.findAiBlockedCandidates(projectId).stream().filter(f -> !canAiRead(f)).toList();
+    }
+
+    /**
+     * Last cover for names in what a tool answers: lists, tasks and history print file names from many places.
+     * A name inside a longer one stays, so blocking 合同.docx does not touch 采购合同.docx.
+     */
+    public String hideBlockedNames(Long projectId, String text) {
+        return hideBlockedNames(projectId, text, files);
+    }
+
+    public static String hideBlockedNames(Long projectId, String text, ProjectFileRepository files) {
+        if (projectId == null || text == null || text.isEmpty()) return text;
+        List<String> names = aiBlockedFiles(projectId, files).stream().map(ProjectFile::getName)
+                .filter(n -> n != null && !n.isBlank()).distinct().toList();
+        return hideNames(text, names);
+    }
+
+    /**
+     * Replaces any whole occurrence of the given file names with {@link #aiBlockedName()}, longest name first so a
+     * shorter name never eats part of a longer one. Shortened/partial names are left alone.
+     */
+    public static String hideNames(String text, java.util.Collection<String> names) {
+        if (text == null || text.isEmpty() || names == null || names.isEmpty()) return text;
+        List<String> ordered = names.stream().filter(n -> n != null && !n.isBlank()).distinct()
+                .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
+        String hidden = text;
+        for (String name : ordered) {
+            hidden = wholeName(name).matcher(hidden).replaceAll(java.util.regex.Matcher.quoteReplacement(aiBlockedName()));
+        }
+        return hidden;
+    }
+
+    /** Whether the text names this file, not just a longer name that contains it. */
+    public static boolean mentions(String text, String name) {
+        return text != null && text.contains(name) && wholeName(name).matcher(text).find();
+    }
+
+    private static java.util.regex.Pattern wholeName(String name) {
+        return java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(name)
+                + (name.contains(".") ? "(?![A-Za-z0-9])" : "(?![\\p{L}\\p{N}])"));
+    }
+
+    /** What stands in for the name of a file the AI may not read. */
+    public static String aiBlockedName() {
+        return LangText.of("一份不给 AI 看的文件", "a file kept from the AI");
+    }
+
+    /** Storage paths of this project's blocked files, recycle bin included, for code that walks the disk. */
+    public Set<String> aiBlockedPaths(Long projectId) {
+        List<ProjectFile> blocked = aiBlockedFiles(projectId).stream().filter(f -> f.getFilePath() != null).toList();
+        Set<String> paths = blocked.stream().map(ProjectFile::getFilePath).collect(Collectors.toSet());
+        // A blocked file in the recycle bin whose place a new file has taken: what lies on disk is the new file
+        Set<String> live = blocked.stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))
+                .map(ProjectFile::getFilePath).collect(Collectors.toSet());
+        if (!live.containsAll(paths)) {
+            for (ProjectFile f : files.findByProjectId(projectId)) {
+                if (!Boolean.TRUE.equals(f.getIsDeleted()) && canAiRead(f)) {
+                    if (!live.contains(f.getFilePath())) paths.remove(f.getFilePath());
+                }
+            }
+        }
+        return paths;
+    }
+
+    /** {@link #aiBlockedPaths} as a test for files found on disk: real paths, so letter case and links do not matter. */
+    public Predicate<Path> aiBlockedOnDisk(Long projectId, ProjectStorageResolver storage) {
+        Set<Path> blocked = new HashSet<>();
+        for (String key : aiBlockedPaths(projectId)) {
+            try {
+                blocked.add(real(storage.resolve(key)));
+            } catch (RuntimeException unresolved) {
+                // the row points at nothing on this machine, so there is nothing to read either
+            }
+        }
+        return path -> SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString())
+                || !blocked.isEmpty() && blocked.contains(real(path));
+    }
+
+    /** The same for every project on this computer, for a folder the lawyer picks from the disk. */
+    public Predicate<Path> aiBlockedOnDisk(ProjectStorageResolver storage) {
+        Predicate<Path> any = path -> false;
+        Set<Path> loose = new HashSet<>();
+        Set<Long> projects = new HashSet<>();
+        for (ProjectFile file : files.findAllAiBlockedCandidates()) {
+            if (canAiRead(file)) continue;
+            if (projects.add(file.getProjectId())) any = any.or(aiBlockedOnDisk(file.getProjectId(), storage));
+            // A file opened by itself stays where it is when it leaves the list, unless it was opened again since
+            String outside = file.getExternalPath();
+            if (outside != null && !outside.isBlank() && (!Boolean.TRUE.equals(file.getIsDeleted())
+                    || files.findFirstByProjectIdAndExternalPathAndIsDeletedFalse(file.getProjectId(), outside).isEmpty())) {
+                loose.add(real(Path.of(outside)));
+            }
+        }
+        return any.or(path -> !loose.isEmpty() && loose.contains(real(path)));
+    }
+
+    /** {@link #aiRefusal(ProjectFile)} for a blocked file found by its path. */
+    public String aiRefusalOnDisk(Long projectId, ProjectStorageResolver storage, Path path) {
+        for (ProjectFile file : aiBlockedFiles(projectId)) {
+            try {
+                if (file.getFilePath() != null && !Boolean.TRUE.equals(file.getIsDeleted())
+                        && real(storage.resolve(file.getFilePath())).equals(real(path))) return aiRefusal(file);
+            } catch (RuntimeException unresolved) {
+                // not on this machine, so not the file being read
+            }
+        }
+        return aiBlockedNotice();
+    }
+
+    /** Letter case and links resolved where the file exists. */
+    public static Path real(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException missing) {
+            return path.toAbsolutePath().normalize();
+        }
+    }
+
+    /**
+     * One spelling per place, so that a slash too many, "./" or another Unicode form of the same name cannot get
+     * around a comparison of paths.
+     */
+    public static String pathKey(String path) {
+        if (path == null) return null;
+        return java.util.Arrays.stream(java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).split("/"))
+                .filter(part -> !part.isEmpty() && !".".equals(part)).collect(Collectors.joining("/"));
+    }
+
+    /** Writes the mark this object carries to its row. A row that is not stored yet gets it when it is saved. */
+    public static void storeAiBlock(ProjectFile file, ProjectFileRepository files) {
+        files.updateAiBlock(file.getId(), file.getAiBlocked(), file.getAiBlockedAt(), file.getAiRedactedFileId(),
+                file.getAiBlockGuessed(), false);
+    }
+
+    /** {@link #inheritAiBlock(ProjectFile, ProjectFile...)} for a file that already has its row. */
+    public static void inheritAiBlock(ProjectFileRepository files, ProjectFile derived, ProjectFile... sources) {
+        if (java.util.Arrays.stream(sources).allMatch(s -> s == null || canAiRead(s))) return;
+        inheritAiBlock(derived, sources);
+        storeAiBlock(derived, files);
+    }
+
+    /**
+     * Copies, comparisons, conversions and archives carry the same words as their sources. For a file not stored yet:
+     * the mark goes in with the new row.
+     */
+    public static void inheritAiBlock(ProjectFile derived, ProjectFile... sources) {
+        for (ProjectFile source : sources) {
+            if (source == null || canAiRead(source)) continue;
+            derived.setAiBlocked(true);
+            derived.setAiBlockedAt(source.getAiBlockedAt()); // a moved conversation read the original before then
+            if (derived.getAiRedactedFileId() == null && Objects.equals(derived.getProjectId(), source.getProjectId())) {
+                derived.setAiRedactedFileId(source.getAiRedactedFileId());
+            }
+        }
+    }
+
+    /** Lawyers with write access only; no AI tool may call this. */
+    @Transactional
+    public ProjectFile setAiBlocked(ProjectFile file, Long userId, boolean blocked, Long redactedFileId) {
+        requireRead(file, userId);
+        if (isClient(file.getProjectId(), userId) || !members.hasWritePermission(file.getProjectId(), userId)) {
+            throw new FileAccessDeniedException();
+        }
+        if (Boolean.TRUE.equals(file.getIsFolder())) {
+            throw new IllegalArgumentException(LangText.of("请在具体文件上设置", "Set this on a file, not a folder"));
+        }
+        if (isRecoveryMaterial(file)) {
+            throw new IllegalArgumentException(LangText.of("恢复材料和脱敏映射表始终不给 AI 看", "Recovery material and mapping lists are never available to the AI"));
+        }
+        if (redactedFileId != null) {
+            ProjectFile copy = files.findById(redactedFileId).orElse(null);
+            if (Objects.equals(redactedFileId, file.getId()) || !canRead(copy, userId)
+                    || !Objects.equals(copy.getProjectId(), file.getProjectId()) || Boolean.TRUE.equals(copy.getIsFolder())) {
+                throw new IllegalArgumentException(LangText.of("脱敏后的文件不存在", "The redacted copy does not exist"));
+            }
+            file.setAiRedactedFileId(redactedFileId);
+        }
+        if (blocked && !Boolean.TRUE.equals(file.getAiBlocked())) file.setAiBlockedAt(java.time.LocalDateTime.now());
+        file.setAiBlocked(blocked);
+        file.setAiBlockGuessed(null); // a lawyer has decided
+        storeAiBlock(file, files);
+        return file;
     }
 }

@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectFileService;
@@ -50,18 +51,16 @@ public class WebVerifyTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: web_verify_import called party='{}', fileId={}, sites={}", partyName, fileId, sites);
+        log.info("Tool: web_verify_import called party='{}', fileId={}, sites={}", LogSafe.chars(partyName), fileId, LogSafe.chars(sites));
         try {
             Long zipFileId = fileId != null ? fileId : resolveSoleZip(projectId);
             byte[] bytes = readZip(projectId, zipFileId);
             WebVerifyImportService.ImportResult r = webVerifyImportService.importArchive(userId, projectId, partyName,
                     unifiedSocialCreditCode, splitSites(sites), docFileId, bytes, "ai");
             return summarize(r);
-        } catch (IllegalArgumentException e) {
-            return "Error: " + e.getMessage();
         } catch (Exception e) {
             log.error("web_verify_import failed", e);
-            return "Error: " + e.getMessage();
+            return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + NewFileFailure.detail(e);
         }
     }
 
@@ -95,7 +94,7 @@ public class WebVerifyTools implements AgentToolComponent {
         }
         if (zips.size() > 1) {
             StringBuilder sb = new StringBuilder("项目里有多个 zip，请显式指定 fileId，候选：");
-            for (ProjectFile f : zips) sb.append("\n- ").append(f.getName()).append("（文件ID: ").append(f.getId()).append("）");
+            for (ProjectFile f : zips) sb.append("\n- ").append(ToolFileGuard.listedName(f)).append("（文件ID: ").append(f.getId()).append("）");
             throw new IllegalArgumentException(sb.toString());
         }
         return zips.get(0).getId();
@@ -105,6 +104,9 @@ public class WebVerifyTools implements AgentToolComponent {
         ProjectFile f = projectFileRepository.findById(fileId).orElse(null);
         if (f == null || !projectId.equals(f.getProjectId()) || Boolean.TRUE.equals(f.getIsDeleted())) {
             throw new IllegalArgumentException("文件不属于该项目: " + fileId);
+        }
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) {
+            throw new IllegalArgumentException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         }
         if (Boolean.TRUE.equals(f.getIsFolder())) {
             throw new IllegalArgumentException("这是文件夹不是压缩包: " + f.getName());

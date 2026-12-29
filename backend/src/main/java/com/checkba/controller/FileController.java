@@ -3,6 +3,7 @@
 
 package com.checkba.controller;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectMemberService;
@@ -251,9 +252,9 @@ public class FileController {
             cleanupAudioPreview(workDir);
             // JavaCV tryLoad 把 Loader 的 LinkageError 包在 IOException 内；不能按外层类型误报磁盘。
             if (hasNativeLinkageFailure(e)) {
-                return previewError(503, com.checkba.service.LangText.of(
-                        "内置音频组件未能加载。请重新安装 AI WorkDeck 后重试；也可先将录音导出为 M4A。",
-                        "The built-in audio component could not load. Reinstall AI WorkDeck and try again, or export the recording as M4A."));
+                return previewError(503, com.checkba.service.LangText.branded(
+                        "内置音频组件未能加载。请重新安装 [[brand]] 后重试；也可先将录音导出为 M4A。",
+                        "The built-in audio component could not load. Reinstall [[brand]] and try again, or export the recording as M4A."));
             }
             boolean codecFailure = e instanceof org.bytedeco.javacv.FrameGrabber.Exception
                     || e instanceof org.bytedeco.javacv.FrameRecorder.Exception;
@@ -332,13 +333,13 @@ public class FileController {
                                     com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE
                                             .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
                 }
-                log.info("[FileDownload] 找到文件记录: id={}, name={}, filePath={}, wpsFileId={}",
-                    pf.getId(), pf.getName(), pf.getFilePath(), pf.getWpsFileId());
+                log.info("[FileDownload] 找到文件记录: id={}, wpsFileId={}",
+                    pf.getId(), pf.getWpsFileId());
                 
                 // 如果数据库中有 filePath，优先使用
                 if (StringUtils.hasText(pf.getFilePath())) {
                     path = pf.getFilePath();
-                    log.info("[FileDownload] 使用数据库filePath: {}", path);
+                    log.info("[FileDownload] 使用数据库filePath: fileId={}", fileId);
                 } else {
                     log.warn("[FileDownload] 数据库filePath为空，使用fileId作为路径: {}", path);
                 }
@@ -357,7 +358,7 @@ public class FileController {
                 return ResponseEntity.status(404).build();
             }
 
-            log.info("[FileDownload] 准备从存储加载文件: path={}", path);
+            log.info("[FileDownload] 准备从存储加载文件: fileId={}", fileId);
             Resource resource = getStorageService().load(path);
             log.info("[FileDownload] 存储加载结果: exists={}, readable={}", resource.exists(), resource.isReadable());
 
@@ -552,7 +553,7 @@ public class FileController {
                 ProjectFile target = projectFileOpt.get();
                 boolean gone = StringUtils.hasText(target.getFilePath()) && !getStorageService().exists(target.getFilePath());
                 if (gone) {
-                    log.warn("拒绝保存到已不存在的路径（外部改名/移动/删除）: fileId={}, path={}", fileId, target.getFilePath());
+                    log.warn("拒绝保存到已不存在的路径（外部改名/移动/删除）: fileId={}", fileId);
                     return ResponseEntity.status(409).body(Map.of("code", -1, "reason", "FILE_MOVED",
                             "message", com.checkba.service.LangText.of("文件已被移动、改名或删除，本次改动尚未保存",
                                     "The file was moved, renamed or deleted; your changes have not been saved")));
@@ -561,7 +562,7 @@ public class FileController {
 
             String contentType = request.getContentType();
             log.info("文件上传请求: fileId={}, offset={}, contentType={}, multipartFile={}", 
-                fileId, offset, contentType, multipartFile != null ? multipartFile.getOriginalFilename() : "null");
+                fileId, offset, contentType, multipartFile != null ? LogSafe.chars(multipartFile.getOriginalFilename()) : "null");
             
             // ... (multipart checks) ...
             if (contentType != null && contentType.toLowerCase().startsWith("multipart/form-data")) {
@@ -622,11 +623,11 @@ public class FileController {
                             try {
                                 autoTaggingService.autoTagFile(published.file().getProjectId(), published.file().getId(),
                                         published.path(), published.file().getUserId());
-                            } catch (Exception e) { log.error("AutoTag failed", e); }
-                        } catch (Exception e) { log.error("Async RAG indexing failed for file: " + published.path(), e); }
+                            } catch (Exception e) { log.error("AutoTag failed", LogSafe.trace(e)); }
+                        } catch (Exception e) { log.error("Async RAG indexing failed for fileId=" + published.file().getId(), LogSafe.trace(e)); }
                     }, asyncExecutor());
                 } catch (RuntimeException e) {
-                    log.warn("文件内容已保存，未能提交索引/标签任务: fileId={}", published.file().getId(), e);
+                    log.warn("文件内容已保存，未能提交索引/标签任务: fileId={}", published.file().getId(), LogSafe.trace(e));
                 }
             }
             if (published.complete()) {
@@ -672,7 +673,7 @@ public class FileController {
     public ResponseEntity<Map<String, Object>> getFileText(
             @PathVariable("fileId") Long fileId,
             @RequestParam(value = "token", required = false) String token,
-            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入用
+            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入、合同审阅找当事人用
             @RequestParam(value = "purpose", required = false) String purpose,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader) {
         try {
@@ -684,9 +685,10 @@ public class FileController {
                 return ResponseEntity.status(403).body(Map.of("code", -1, "message", com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE));
             }
 
+            // both go to plugin panels and AI features, so both refuse files kept from the AI (dev-board#2801)
             String text = "read".equals(purpose)
                     ? documentTextService.extractReadingText(fileOpt.get())
-                    : extractDocumentText(fileOpt.get());
+                    : documentTextService.extractText(fileOpt.get());
 
             return ResponseEntity.ok(Map.of("code", 0, "data", text));
         } catch (Exception e) {
@@ -795,6 +797,7 @@ public class FileController {
      * 使用 Apache Tika 提取文档文本内容（委托 DocumentTextService）
      */
     private String extractDocumentText(ProjectFile file) throws IOException, TikaException {
-        return documentTextService.extractText(file);
+        return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? documentTextService.extractText(file)
+                : documentTextService.extractTextForUser(file); // the comparison is for the user's own eyes
     }
 }

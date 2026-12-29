@@ -352,11 +352,19 @@ class MeetingTranscriptionPlatformPathTest {
         MeetingRecording out = service().refreshIfNeeded(m);
         assertEquals(MeetingRecording.STATUS_FAILED, out.getStatus());
         String error = out.getError();
-        assertTrue(error.contains("0.01 Credits"), error);
+        assertTrue(error.contains("结算 ¥0.01，"), error);
         assertTrue(error.contains("不会自动退还"), error);
         assertTrue(error.contains("可能再次计费"), error);
         assertTrue(!error.contains("private-meeting-content"), error);
         assertEquals(1, transport.calls.size(), "客户端不自行发起退款或重建任务");
+    }
+
+    @Test
+    @DisplayName("国际站的已结算提示写美元（dev-board#2827）")
+    void settledChargeUsesTheSiteCurrency() throws Exception {
+        String notice = MeetingTranscriptionService.gatewayChargeNotice(
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"billing\":{\"chargedCents\":120}}"), "$");
+        assertTrue(notice.contains("$1.20"), notice);
     }
 
     @Test
@@ -389,7 +397,7 @@ class MeetingTranscriptionPlatformPathTest {
 
         assertEquals(MeetingRecording.STATUS_FAILED, out.getStatus());
         assertTrue(out.getError().contains("音频损坏"));
-        assertTrue(out.getError().contains("预扣的 Credits 已由平台退还"), out.getError());
+        assertTrue(out.getError().contains("预扣的金额已由平台退还"), out.getError());
     }
 
     @Test

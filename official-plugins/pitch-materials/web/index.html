@@ -12,20 +12,20 @@
   <script src="review-core.js"></script>
   <script src="xlsx.js"></script>
   <script src="pitch-core.js"></script>
+  <script src="leads-core.js"></script>
+  <script src="auto-bid.js"></script>
   <script src="panel.js" defer></script>
 </head>
 <body>
   <main class="awd-plugin-stage pm-stage">
-    <header class="awd-plugin-header">
-      <div>
-        <h1 class="awd-title" data-i18n="panel.title"></h1>
-        <p class="awd-subtitle" data-i18n="panel.subtitle"></p>
-      </div>
+    <header class="awd-plugin-header pm-header">
+      <h1 class="awd-title" data-i18n="panel.title"></h1>
     </header>
     <nav class="pm-tabs" role="tablist">
-      <button type="button" role="tab" id="tab-library" data-tab="library" data-i18n="panel.tab.library"></button>
+      <button type="button" role="tab" id="tab-leads" data-tab="leads" data-i18n="panel.tab.leads"></button>
       <button type="button" role="tab" id="tab-tender" data-tab="tender" data-i18n="panel.tab.tender"></button>
       <button type="button" role="tab" id="tab-generate" data-tab="generate" data-i18n="panel.tab.generate"></button>
+      <button type="button" role="tab" id="tab-library" data-tab="library" data-i18n="panel.tab.library"></button>
     </nav>
     <div class="pm-feedback">
       <div id="notice" role="status" aria-live="polite" hidden></div>

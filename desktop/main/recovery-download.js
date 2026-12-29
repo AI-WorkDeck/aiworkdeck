@@ -6,13 +6,14 @@
 // 于是「另存为」开在系统上次用过的任意目录（真机上落到「7-常用图片」）。复敏文件
 // 是**必须与脱敏副本分开保管**的密钥材料，随手落在图片目录里就是等着丢。
 //
-// 口径：项目文件夹之外的一个固定目录 ~/Documents/AI WorkDeck 复敏文件/
-//（英文界面 AI WorkDeck Recovery），不存在就建。只对 .awd-recovery 生效，
+// 口径：项目文件夹之外的一个固定目录 ~/Documents/<应用名> 复敏文件/
+//（英文界面 <应用名> Recovery），不存在就建。只对 .awd-recovery 生效，
 // 其它下载仍沿用系统默认目录，行为不变。
 
 const path = require('path')
+const { brandText } = require('./brand')
 
-const DIR_NAME = { zh: 'AI WorkDeck 复敏文件', en: 'AI WorkDeck Recovery' }
+const DIR_NAME = { zh: brandText('[[brand]] 复敏文件', 'zh-CN'), en: brandText('[[brand]] Recovery', 'en-US') }
 const EXTENSION = '.awd-recovery'
 
 /** 这个下载是不是复敏映射文件。 */

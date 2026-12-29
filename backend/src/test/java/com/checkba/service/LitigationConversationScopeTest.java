@@ -53,7 +53,7 @@ class LitigationConversationScopeTest {
         em.flush(); em.clear();
         assertEquals(List.of(ordinary), ids(repository.findConversationSummaries(42L, 7L)));
         assertTrue(service.listByProjectAndUser(42L, 7L).stream().allMatch(m -> ordinary.equals(m.getConversationId())));
-        assertEquals(List.of(ordinary), ids(repository.findProjectConversationSummaries(42L, null, null)));
+        assertEquals(List.of(ordinary), ids(repository.findProjectConversationSummaries(42L)));
         assertEquals(List.of(dedicated), ids(repository.findScopedConversationSummaries(42L, 7L, SCOPE)));
         var restarted = service(new ConversationIssuanceService(false, false));
         assertEquals(SCOPE, restarted.conversationScopeOf(dedicated));
@@ -105,5 +105,15 @@ class LitigationConversationScopeTest {
         String id = conversation(42, 7, null);
         assertThrows(IllegalArgumentException.class, () -> service.adoptConversationScope(id, 7L, 42L, "arbitrary"));
         assertNull(service.conversationScopeOf(id));
+    }
+
+    @Test
+    void deletingAConversationDeletesItsAiEditLedgerRecords() {
+        // dev-board#2604
+        var ledger = org.mockito.Mockito.mock(com.checkba.service.ai.EditLedgerFiles.class);
+        service.setEditLedgerFilesForTest(ledger);
+        String id = conversation(1L, 7L, null);
+        service.deleteConversation(id);
+        org.mockito.Mockito.verify(ledger).deleteConversation(id);
     }
 }

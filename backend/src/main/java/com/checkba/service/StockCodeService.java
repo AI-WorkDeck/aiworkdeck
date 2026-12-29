@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -50,7 +51,7 @@ public class StockCodeService {
                     .execute();
 
             if (resp.getStatus() != 200) {
-                log.warn("StockCodeService resolveCompanyName http status not ok, code={}, status={}", code, resp.getStatus());
+                log.warn("StockCodeService resolveCompanyName http status not ok, status={}", resp.getStatus());
                 return null;
             }
 
@@ -59,7 +60,7 @@ public class StockCodeService {
             int firstQuote = body.indexOf('"');
             int secondQuote = body.indexOf('"', firstQuote + 1);
             if (firstQuote < 0 || secondQuote <= firstQuote + 1) {
-                log.warn("StockCodeService resolveCompanyName parse quote failed, code={}, body={}", code, body);
+                log.warn("StockCodeService resolveCompanyName parse quote failed, body={}", LogSafe.chars(body));
                 return null;
             }
 
@@ -76,7 +77,7 @@ public class StockCodeService {
             String name = parts[0].trim();
             return StringUtils.hasText(name) ? name : null;
         } catch (Exception e) {
-            log.error("StockCodeService resolveCompanyName error, code={}", stockCode, e);
+            log.error("StockCodeService resolveCompanyName error", e);
             return null;
         }
     }

@@ -287,6 +287,8 @@ function formattingReader(selectedShape) {
     docSeq: 4, docKindOf: () => 'impress', isCalcDoc: () => false, isImpressDoc: () => true,
     activeImpressContext: () => ({ selectedShape, selectedShapeIndex: 2, selectedShapeName: '目标形状', slideNumber: 3, slideCount: 5 }),
     impressShapeDetail: () => ({ name: '目标形状', isTable: false }), impressScriptKind: () => '',
+    impressEditSaved: false, impressEditEnded() {}, impressTextEditing: () => false, noteImpressTyping() {},
+    releaseUno() {}, releaseImpressRead() {},
     xModel: { getUndoManager: () => ({ isUndoPossible: () => false, isRedoPossible: () => false }) },
     ctrl: { getPropertyValue: () => 90 }, errStr: String, enumEq: (a, b) => a === b,
     css: { awt: { FontSlant: { NONE: 0 }, FontUnderline: { NONE: 0 }, FontStrikeout: { NONE: 0 } }, style: { ParagraphAdjust: {} } },
@@ -334,4 +336,28 @@ test('起内部名包在 withViewOnlyChange 里，全都有名字时不进（O14
   ensureNames(drawPage(items))
   assert.equal(viewOnlyCalls.length, 1)
   assert.equal(items[1].name, '__awd_shape_0')
+})
+
+// #2657: while the user's text is being edited, the full read (get_ui_state without scope, menus) must not read any
+// shape's text through the real activeImpressContext, whatever form the selection takes (a shape collection, or a text
+// range that names no shape), and lets go of the references it does not return.
+test('while text is being edited the full Impress read reads no shape text and keeps only what it returns', () => {
+  const items = [shape('Title 1', 'title', '标题'), shape('Subtitle 2', 'placeholder', '副标题')]
+  for (const [label, selection] of [['text range', { getString: () => '标' }], ['shape collection', { getCount: () => 1, getByIndex: () => items[0] }]]) {
+    const released = []
+    const state = {
+      xModel: { getDrawPages: () => ({ getCount: () => 1 }), getMasterPages: () => ({ getCount: () => 0 }) },
+      ctrl: { getCurrentPage: () => page, getSelection: () => selection },
+      hmmToPt: v => v / 100, notesPageText: () => '', layoutNameOf: () => '', locatePageIndex: () => 0,
+      shapeKind: item => item.kind, shapeText: () => { throw Error(label + ': read the text being edited') },
+      unoSameDrawPage: (a, b) => a === b, resolveShape: () => ({}), releaseUno: (...xs) => released.push(...xs),
+    }
+    const page = drawPage(items)
+    const read = new Function(...Object.keys(state), namesSource + impressSource + '\nreturn activeImpressContext;')(...Object.values(state))
+    const ctx = read(undefined, true)
+    assert.deepEqual(ctx.shapes.map(s => s.text), ['', ''], label)
+    const kept = new Set([ctx.selectedRawShape, ctx.fallbackShape, ctx.selectedShape].filter(Boolean))
+    for (const sh of items) if (!kept.has(sh)) assert.ok(released.includes(sh), label + ': ' + sh.name + ' let go')
+    if (label === 'shape collection') assert.ok(released.includes(selection), 'the selection collection let go')
+  }
 })

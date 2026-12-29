@@ -68,6 +68,20 @@ class MobileCaptureMoveFilesTest {
         assertThrows(IllegalArgumentException.class,()->helper.execute("account",1L,command("VERIFY_TARGET"),()->{}));
         assertTrue(store.exists(path));assertTrue(rows.containsKey(4L));assertTrue(saved.isEmpty());verifyNoInteractions(fileService);
     }
+    /** dev-board#2801 */
+    @Test void aMoveToAnotherProjectKeepsTheFileFromTheAi() throws Exception {
+        Project other=new Project();other.setId(9L);other.setUserId(1L);
+        Project here=projects.findById(8L).orElseThrow();
+        when(projects.findByUserIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(here,other));
+        ProjectFile moved=addFile(6L,"projects/9/photo.jpg",capture);rows.remove(6L);moved.setProjectId(9L);
+        ProjectFile unrelated=addFile(7L,"projects/9/other.jpg",UUID.randomUUID().toString());rows.remove(7L);
+        when(files.findByProjectId(9L)).thenReturn(List.of(moved,unrelated));
+        java.time.LocalDateTime at=java.time.LocalDateTime.of(2026,12,27,9,0);
+        rows.get(4L).setAiBlocked(true);rows.get(4L).setAiBlockedAt(at);
+        helper.execute("account",1L,command("REMOVE_SOURCE"),()->{});
+        verify(files).updateAiBlock(6L,true,at,null,null,false);
+        verify(files,never()).updateAiBlock(eq(7L),any(),any(),any(),any(),anyBoolean());
+    }
     @Test void lostAckAndRestartNeverDeletesNewFileAtOriginalName() throws Exception {
         var expected=helper.execute("account",1L,command("REMOVE_SOURCE"),()->{});
         assertFalse(store.exists(path));assertFalse(rows.containsKey(4L));assertEquals("DONE",saved.values().iterator().next().getState());

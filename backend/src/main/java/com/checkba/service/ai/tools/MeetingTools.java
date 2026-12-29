@@ -48,6 +48,14 @@ public class MeetingTools implements AgentToolComponent {
     private final ObjectProvider<ToolRegistry> toolRegistry;
     private final ObjectMapper objectMapper = JSON;
 
+    /** 按日期筛会议时，「哪一天」与对话里的「今天」同一个时区。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
+
+    /** The transcript is the text of the recording file, so the mark on that file covers it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
     /** 插件 detail 是异步任务：在工具内最多等这么久，仍未完成就把 jobId 交回模型。 */
     long pollIntervalMs = 1500;
     long pollBudgetMs = 30_000;
@@ -108,7 +116,7 @@ public class MeetingTools implements AgentToolComponent {
         List<MeetingRecording> meetings = projectId == null ? List.of() : meetingService.list(projectId).stream()
                 .filter(m -> inRange(m.getCreatedAt() == null ? null : m.getCreatedAt().toLocalDate(), from, to))
                 .filter(m -> keyword == null || keyword.isBlank()
-                        || (m.getTitle() != null && m.getTitle().toLowerCase().contains(keyword.trim().toLowerCase())))
+                        || (m.getTitle() != null && titleForAi(m).toLowerCase().contains(keyword.trim().toLowerCase())))
                 .toList();
         if (meetings.isEmpty()) {
             return LangText.of(
@@ -120,7 +128,7 @@ public class MeetingTools implements AgentToolComponent {
                 "本项目的会议录音：\n", "Meeting recordings in this project:\n"));
         for (MeetingRecording m : meetings) {
             sb.append("- source=recording | meetingId=").append(m.getId())
-                    .append(" | ").append(m.getTitle());
+                    .append(" | ").append(titleForAi(m));
             if (m.getCreatedAt() != null) {
                 sb.append(LangText.of(" | 时间 ", " | time ")).append(m.getCreatedAt().format(TIME_FMT));
             }
@@ -134,15 +142,28 @@ public class MeetingTools implements AgentToolComponent {
         return sb.toString();
     }
 
+    /** The title is often the recording's own file name, so it is hidden along with the file. */
+    private String titleForAi(MeetingRecording m) {
+        return com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m.getAudioFileId()) == null
+                ? m.getTitle() : com.checkba.service.ProjectFileAccessService.aiBlockedName();
+    }
+
     private String recordingTranscript(Long projectId, Long meetingId) {
-        MeetingRecording meeting = meetingService.get(meetingId);
-        if (!projectId.equals(meeting.getProjectId())) {
+        MeetingRecording meeting;
+        try {
+            meeting = meetingService.get(meetingId);
+        } catch (IllegalArgumentException missing) {
+            meeting = null; // 与别的项目里的同一句
+        }
+        if (meeting == null || !projectId.equals(meeting.getProjectId())) {
             // 刻意不带 Error / 错误 前缀（dev-board#1065 T-11 裁决）：维护者把它定为软失败，
             // 这句只陈述「这个 meetingId 不在本项目」，由模型换一个 meetingId 或向用户说明。
             // ToolFailureClassificationTest 的源码扫描把这一处列在白名单里，改文案时同步那里。
             return LangText.of("该会议不属于当前项目。",
                     "That meeting does not belong to the current project.");
         }
+        String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting.getAudioFileId());
+        if (refusal != null) return refusal;
         if (!MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
             return LangText.of(
                     "该会议尚未完成转写（当前状态：" + statusLabel(meeting.getStatus())
@@ -178,7 +199,7 @@ public class MeetingTools implements AgentToolComponent {
         if (!reply.path("success").asBoolean(false)) return "Error: " + reply.path("error").asText("tencent_meeting_action failed");
         List<JsonNode> rows = new ArrayList<>();
         for (JsonNode m : reply.path("data").path("meetings")) {
-            LocalDate day = parseTencentDay(m.path("startTime").asText(""));
+            LocalDate day = parseTencentDay(m.path("startTime").asText(""), userClock.zone());
             String subject = m.path("subject").asText("");
             if (inRange(day, from, to) && (keyword == null || keyword.isBlank()
                     || subject.toLowerCase().contains(keyword.trim().toLowerCase()))) rows.add(m);
@@ -297,16 +318,16 @@ public class MeetingTools implements AgentToolComponent {
     }
 
     /** 插件 startTime 格式随 CLI（ISO 带时区 / 本地时间 / 秒或毫秒时间戳），认不出就当未知（不过滤）。 */
-    static LocalDate parseTencentDay(String s) {
+    static LocalDate parseTencentDay(String s, java.time.ZoneId zone) {
         if (s == null || s.isBlank()) return null;
         String t = s.trim();
         try {
             if (t.matches("\\d{9,13}")) {
                 long v = Long.parseLong(t);
                 return java.time.Instant.ofEpochMilli(t.length() > 10 ? v : v * 1000)
-                        .atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+                        .atZone(zone).toLocalDate();
             }
-            return OffsetDateTime.parse(t).atZoneSameInstant(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+            return OffsetDateTime.parse(t).atZoneSameInstant(zone).toLocalDate();
         } catch (RuntimeException ignored) {
             // fall through
         }

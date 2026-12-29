@@ -58,7 +58,7 @@ VS Code 让渡给插件的不是「UI 挂件」，而是三样核心资产——
 | themes / webview 主题注入 | **v2.6 已对齐**（themeTokens 注入 + theme 推送，本轮落地） | 完成 |
 | Extension Host 隔离 | Web 插件 sandbox iframe（权限=真实边界）；JAR 插件同 JVM 同权限 | Web 形态已隔离；JAR 形态无隔离，靠签名 |
 | languages/snippets 贡献点 | **文书体裁/模板/格式规范（HOUSE）声明式注册** | 无 |
-| 市场 | 广场 + Ed25519 签名 + 双镜像 + dev 免签直装 + 社区基金 20%/Skill 分成 15% | 已有，分发链完整 |
+| 市场 | 广场 + Ed25519 签名 + 双镜像 + dev 免签直装 + Skill 分成 15% | 已有，分发链完整 |
 | engines.vscode | manifest 无 minHostVersion | 缺 |
 | proposed API | 无实验隔离机制 | 缺 |
 | 事件系统（onDid*） | 插件感知不到文件/选区/项目变化 | 缺，最大运行层缺口 |

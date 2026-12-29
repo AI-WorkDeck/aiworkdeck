@@ -165,8 +165,8 @@ class ScratchProjectAndCrossProjectReadTest {
         ProjectContextHolder.setProjectId("1");
         ProjectContextHolder.setUserId(9L);
 
-        assertNull(ToolFileGuard.rejectIfCannotRead(cross, memberServiceAllow));
-        assertNotNull(ToolFileGuard.rejectIfCannotRead(cross, memberServiceDeny));
+        assertNull(ToolFileGuard.rejectIfCannotRead(cross, TestFileAccess.of(memberServiceAllow)));
+        assertNotNull(ToolFileGuard.rejectIfCannotRead(cross, TestFileAccess.of(memberServiceDeny)));
         assertNotNull(ToolFileGuard.rejectIfCannotRead(cross, null));
         assertNotNull(ToolFileGuard.rejectIfOutsideProject(cross));
 
@@ -192,24 +192,24 @@ class ScratchProjectAndCrossProjectReadTest {
         FileTools fileTools = new FileTools(mock(ProjectFileService.class), files, null, null,
                 null, null, null, null, extractor);
         LegalTools legalTools = new LegalTools(mock(ProjectFileService.class), null, extractor);
-        legalTools.setProjectMemberService(memberServiceAllow);
+        legalTools.setFileAccess(TestFileAccess.of(memberServiceAllow));
 
         ProjectFileService fileServiceAllow = mock(ProjectFileService.class);
         when(fileServiceAllow.getFile(crossFile.getId())).thenReturn(crossFile);
         FileTools fileToolsAllow = new FileTools(fileServiceAllow, files, null, null,
                 null, null, null, null, extractor);
-        fileToolsAllow.setProjectMemberService(memberServiceAllow);
+        fileToolsAllow.setFileAccess(TestFileAccess.of(memberServiceAllow));
 
         ProjectFileService fileServiceDeny = mock(ProjectFileService.class);
         when(fileServiceDeny.getFile(crossFile.getId())).thenReturn(crossFile);
         FileTools fileToolsDeny = new FileTools(fileServiceDeny, files, null, null,
                 null, null, null, null, extractor);
-        fileToolsDeny.setProjectMemberService(memberServiceDeny);
+        fileToolsDeny.setFileAccess(TestFileAccess.of(memberServiceDeny));
 
         LegalTools legalAllow = new LegalTools(fileServiceAllow, null, extractor);
-        legalAllow.setProjectMemberService(memberServiceAllow);
+        legalAllow.setFileAccess(TestFileAccess.of(memberServiceAllow));
         LegalTools legalDeny = new LegalTools(fileServiceDeny, null, extractor);
-        legalDeny.setProjectMemberService(memberServiceDeny);
+        legalDeny.setFileAccess(TestFileAccess.of(memberServiceDeny));
 
         String allowed = fileToolsAllow.extract_file_text(crossFile.getId());
         assertTrue(allowed.contains("正文内容"), allowed);
@@ -236,6 +236,8 @@ class ScratchProjectAndCrossProjectReadTest {
         FileTools fileTools = new FileTools(mock(ProjectFileService.class), files, null, null,
                 null, null, null, null, extractor);
         fileTools.setProjectService(projectService);
+        when(memberServiceAllow.hasReadPermission(any(), any())).thenReturn(true);
+        fileTools.setFileAccess(TestFileAccess.of(memberServiceAllow));
 
         String result = fileTools.search_project_files("代持", null, "all");
         assertTrue(result.contains("[项目: 检索项目 (projectId=" + projectId + ")]"), result);

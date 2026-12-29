@@ -9,7 +9,7 @@ function methods(start,end,dependencies={}) {
 }
 test('all projects remain searchable beyond recent eight, and current folder only activates files',async()=>{
   const rows=Array.from({length:20},(_,i)=>({id:i+1,name:`Folder ${i+1}`}))
-  const state={projectId:1,showCurrentProjectFiles(){this.activated=true},leaveWorkbench(url){this.url=url},...methods('    async toggleProjectSwitcher()', '    // 工作台里的「项目概览」', {getMyProjects:async()=>rows,getRecentProjectIds:()=>[15,3]})}
+  const state={projectId:1,switcherProjects:[],showCurrentProjectFiles(){this.activated=true},leaveWorkbench(url){this.url=url},...methods('    async toggleProjectSwitcher()', '    // 工作台里的「项目概览」', {getMyProjects:async()=>rows,getRecentProjectIds:()=>[15,3]})}
   state.showCurrentProjectFiles=()=>{state.activated=true}
   await state.loadSwitcherProjects()
   assert.equal(state.switcherProjects.length,20)
@@ -20,6 +20,18 @@ test('all projects remain searchable beyond recent eight, and current folder onl
   state.switchToProject({id:1}); assert.equal(state.activated,true); assert.equal(state.url,undefined)
   state.switchToProject({id:20}); assert.equal(state.url,'/pages/project-overview/project-overview?id=20&pane=files')
 })
+test('the switcher shows the list it knows while it refreshes, and keeps it when that fails',async()=>{
+  let answer
+  const state={switcherProjects:[],...methods('    async toggleProjectSwitcher()', '    // 工作台里的「项目概览」', {getMyProjects:()=>new Promise((ok,no)=>{answer={ok,no}}),getRecentProjectIds:()=>[]})}
+  const first=state.loadSwitcherProjects(); assert.equal(state.switcherLoading,true); answer.ok([{id:1,name:'A'}]); await first
+  assert.equal(state.switcherLoading,false)
+  const second=state.loadSwitcherProjects(); assert.equal(state.switcherLoading,false); assert.equal(state.switcherProjects.length,1); answer.ok([{id:1,name:'A'},{id:2,name:'B'}]); await second
+  assert.equal(state.switcherProjects.length,2)
+  const third=state.loadSwitcherProjects(); answer.no(new Error('offline')); await third
+  assert.equal(state.switcherProjects.length,2); assert.equal(state.switcherLoadFailed,false)
+  state.switcherProjects=[]; const fourth=state.loadSwitcherProjects(); answer.no(new Error('offline')); await fourth
+  assert.equal(state.switcherLoadFailed,true)
+})
 test('legacy all-project entry activates welcome catalog visibly from chat mode',()=>{
   const calls=[]
   const state={projectSwitcherOpen:true,welcomeCatalogRequest:0,isChatMode:true,switchViewMode:mode=>calls.push(mode),openWelcomeTab:()=>calls.push('welcome'),...methods('    openProjectsPane()', '    // 欢迎标签 Start')}
@@ -28,7 +40,7 @@ test('legacy all-project entry activates welcome catalog visibly from chat mode'
 })
 test('current-folder deletion saves first without asking for a version commit',async()=>{
   const calls=[]
-  const state={projectId:7,isClientView:false,saveFailed:true,$t:key=>key,flushBeforeLeaving:async()=>{calls.push('save');return false},confirmVersionBeforeLeaving:async()=>{calls.push('confirm');return true},...methods('    async leaveWorkbench(url, options)', '    // 「全部项目…」', {flushDirtyEditors:async()=>{calls.push('save');return {failed:state.saveFailed?1:0}},uni:{showToast(){},reLaunch:({success})=>{calls.push('leave');success()}}}),...methods('    async deleteWorkspaceProject(id)', '    // ---------- 欢迎标签与旧项目入口兼容', {deleteProject:async id=>calls.push(`delete:${id}`),uni:{reLaunch:({success})=>{calls.push('leave');success()}}})}
+  const state={projectId:7,isClientView:false,saveFailed:true,$t:key=>key,flushBeforeLeaving:async()=>{calls.push('save');return false},confirmVersionBeforeLeaving:async()=>{calls.push('confirm');return true},...methods('    async leaveWorkbench(url, options)', '    // 「全部项目…」', {flushDirtyEditors:async()=>{calls.push('save');return {failed:state.saveFailed?1:0}},confirmLeaveWithDrafts:async()=>true,leaveAttempt:()=>({}),uni:{showToast(){},reLaunch:({success})=>{calls.push('leave');success()}}}),...methods('    async deleteWorkspaceProject(id)', '    // ---------- 欢迎标签与旧项目入口兼容', {deleteProject:async id=>calls.push(`delete:${id}`),uni:{reLaunch:({success})=>{calls.push('leave');success()}}})}
   assert.equal(await state.deleteWorkspaceProject(7),false); assert.deepEqual(calls,['save'])
   calls.length=0; state.saveFailed=false;state.confirmVersionBeforeLeaving=async()=>{calls.push('confirm');return false}
   assert.equal(await state.deleteWorkspaceProject(7),true); assert.deepEqual(calls,['save','delete:7','leave'])

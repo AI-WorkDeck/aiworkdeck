@@ -4,14 +4,16 @@
 这是「瘦客户端」的服务端形态：鸿蒙电脑（或任何设备）用浏览器访问；
 后续的鸿蒙 Electron 壳（Phase B）也连同一个后端。
 
-> 当前限制：LibreOffice 编辑器在纯浏览器里的通道（A1，iframe bridge）尚未实现，
-> 落地前编辑器功能在 Web 版不可用，其余功能（项目/文件/AI 编排/解析/TTS）不受影响。
+> 浏览器里的文档编辑器（LOWA）在 Web 版可用（2026-12-22 在 nginx + HTTPS 的自建服务器上实测能打开并显示 Word；
+> 目前只实测了 Word）。前提：按下面「构建产物」另外构建编辑器并下载引擎，并且**必须用 HTTPS 访问**，
+> 普通 HTTP 下编辑器会一直停在加载界面。最小部署流程见 [docs/self-hosting.md](../../docs/self-hosting.md)。
 
 ## 构建产物
 
 ```bash
-cd frontend && npm run build:h5 && npm run build:zetaoffice
+cd frontend && npm ci && npm run build:h5 && npm run build:zetaoffice && cd ..
 node desktop/scripts/fetch-lowa-assets.js   # LOWA 运行时 + CJK 字体（落到 frontend/dist/zetaoffice/lowa/）
+mvn -B -q -f backend/plugin-api/pom.xml install   # 干净机器必须先装一次，否则后端找不到 com.checkba:plugin-api
 mvn -B -DskipTests -f backend/pom.xml package
 ```
 

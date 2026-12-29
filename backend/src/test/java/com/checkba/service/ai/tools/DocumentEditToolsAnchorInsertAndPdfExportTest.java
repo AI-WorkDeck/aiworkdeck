@@ -303,7 +303,7 @@ class DocumentEditToolsAnchorInsertAndPdfExportTest {
                         + "\",\"sourceFileId\":43}");
         when(files.findFile(43L)).thenReturn(Optional.of(file(43, 6, null, "别人的.docx")));
         String outside = tools.doc_export_pdf(null);
-        assertTrue(outside.startsWith("Error:") && outside.contains("does not belong"), outside);
+        assertTrue(outside.startsWith("Error:") && outside.contains("no file with ID"), outside);
 
         verify(files, never()).createFile(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }

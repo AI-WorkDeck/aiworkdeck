@@ -30,7 +30,7 @@
     />
     <template v-if="historyOpen">
       <div class="ast-history-mask" @click="historyOpen = false"></div>
-      <div class="ast-history" role="dialog" :aria-label="$t('workbench.historyConversations')" @keydown.esc.stop="historyOpen = false">
+      <div class="ast-history awd-float" role="dialog" :aria-label="$t('workbench.historyConversations')" @keydown.esc.stop="historyOpen = false">
         <AwdEmptyState v-if="!history.length" :title="$t('workbench.noHistory')" />
         <component :is="'button'" v-for="item in history" v-else :key="item.id" type="button" class="ast-history-row" :class="{ 'is-current': item.id === conversationId }" @click="openConversation(item)">
           <span class="ast-history-title"><span dir="auto">{{ item.title || $t('workbench.unnamedConversation') }}</span></span>
@@ -105,7 +105,7 @@ export default {
       await this._ready
       return this._alive ? this.$refs.chat : null
     },
-    keepDraft() { if (!this.restoring && this.$refs.chat) this.tab.assistantDraft = this.$refs.chat.composerText() },
+    keepDraft() { if (!this.restoring && this.$refs.chat) this.tab.assistantDraft = this.$refs.chat.unsentText() },
     // 填一句现成的话。输入框里已经有字就不动它，只把光标放回去
     fill(text) {
       if (this.restoring || !this.$refs.chat) { this.tab.assistantDraft ||= text; return }

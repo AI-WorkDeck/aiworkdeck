@@ -19,7 +19,7 @@ function harness(t) {
   t.after(() => { port1.close(); port2.close() })
   const response = (msg, result = {}, error) => port2.postMessage({ awd: 1, type: 'result', seq: msg.seq, ok: !error, result, error })
   const next = () => new Promise(resolve => port2.once('message', resolve))
-  return { awd: window.awd, sent, timers, response, next, spoof: data => listener({ source: {}, data }) }
+  return { window, awd: window.awd, sent, timers, response, next, spoof: data => listener({ source: {}, data }) }
 }
 
 test('new APIs round-trip actual structured messages with no signal/secret crossing bridge', async t => {
@@ -168,7 +168,7 @@ test('five-minute services survive two minutes, settle normally, and cancel only
 // The target identity comes from the host iframe, never from a plugin argument.
 test('workspace opening sends no target and preserves unavailable / old-host errors', async t => {
   const h = harness(t)
-  assert.equal(h.awd.version, '1.9.0')
+  assert.equal(h.awd.version, '1.10.0')
   for (const code of ['unavailable', 'unknown_method']) {
     const next = h.next(), promise = h.awd.ui.openWorkspace({ pluginId: 'another-plugin', viewId: 'other' })
     const message = await next
@@ -178,4 +178,18 @@ test('workspace opening sends no target and preserves unavailable / old-host err
     await assert.rejects(promise, error => error.code === code)
     assert.equal(h.timers.size, 0)
   }
+})
+
+test('brandText takes the host names, then the packaged ones, then a neutral word', t => {
+  const h = harness(t)
+  const text = 'Open [[brand:acc]] or [[brand]], write to [[support.main]]; [[a wiki link]] stays'
+  h.awd.context = { language: 'tr-TR', brand: { texts: { brand: 'Acme', 'brand:acc': "Acme'i", 'support.main': 'help@acme.example' } } }
+  assert.equal(h.awd.brandText(text), "Open Acme'i or Acme, write to help@acme.example; [[a wiki link]] stays")
+  h.awd.context = { language: 'tr-TR' }
+  assert.equal(h.awd.brandText(text), 'Open uygulama or uygulama, write to ; [[a wiki link]] stays')
+  h.window.AWD_PACKAGED_BRAND = { 'tr-TR': { brand: 'Paket', 'brand:acc': "Paket'i", 'support.main': 'a@b.example' }, 'en-US': { brand: 'Packed' } }
+  assert.equal(h.awd.brandText(text), "Open Paket'i or Paket, write to a@b.example; [[a wiki link]] stays")
+  h.awd.context = { language: 'xx' }
+  assert.equal(h.awd.brandText('[[brand]] and [[brand:loc]]'), 'Packed and Packed')
+  assert.equal(h.awd.brandText(undefined), undefined)
 })

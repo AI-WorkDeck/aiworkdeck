@@ -8,6 +8,8 @@ cd "$(dirname "$0")"
 BACKEND_DIR=$(pwd)
 
 echo "== 1. 打包 =="
+# plugin-api 是独立工程；干净机器的本机 Maven 仓库里没有它，后端会报找不到 com.checkba:plugin-api
+mvn -q -f plugin-api/pom.xml install -DskipTests
 mvn clean package -DskipTests
 
 echo "== 2. 停止旧进程（端口 9696） =="

@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "OCR via schermafbeelding wordt alleen op web ondersteund",
   "loadStagingFailed": "Laden van bestanden in verzamelgebied mislukt",
   "addedToStaging": "Toegevoegd aan verzamelgebied",
-  "stagingFullTitle": "Verzamelgebied vol",
-  "learnMore": "Meer informatie",
-  "okKnown": "Begrepen",
   "addToStagingFailed": "Toevoegen aan verzamelgebied mislukt",
   "movedToRootFallback": "Oorspronkelijke map bestaat niet meer; verplaatst naar de hoofdmap",
   "removeFromStagingFailed": "Verwijderen uit verzamelgebied mislukt",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Cloudherkenning gebruiken",
   "ocrAlreadySearchable": "“{name}” heeft al een tekstlaag en is doorzoekbaar; er is geen nieuw bestand gemaakt",
   "ocrStopped": "Gestopt; {count} bestand(en) niet verwerkt",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Tabbladacties",
     "close": "Sluiten",
@@ -97,4 +93,6 @@ export default {
     "closeAll": "Alles sluiten"
   },
   "rightPaneHint": "Sleep een tabblad hierheen, of klik in dit deelvenster en open een bestand vanuit de Verkenner.",
+  "recordingActiveTipWeb": "Je tijd in bestanden en webpagina's wordt per project op de server vastgelegd en 180 dagen bewaard, klaar om als tijdregistraties te importeren. Klik om het log te bekijken; pauzeer het met de opnameknop in de bovenbalk.",
+  "recordingDefaultOnBodyWeb": "De tijd in bestanden en webpagina's wordt per project op de server vastgelegd en 180 dagen bewaard. Aan het einde van de maand kun je deze in je urenregistratie importeren.",
 }

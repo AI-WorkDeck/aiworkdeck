@@ -1,3 +1,15 @@
+> **这是发布前的完整代码**，放在分支 `brand/into-master` 上，三个仓库同名。可以用它演练、准备换标和试着构建；**正式使用请等 `v0.100.0` 发布**，到时换到那个标签。
+>
+> ```bash
+> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck.git
+> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck-website.git
+> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck-mobile.git
+> ```
+>
+> - **查过**：三个仓库的合并、后端编译，界面、桌面端、加载项、官网和手机端共用部分的单元测试，换标检查；后端测试、浏览器测试和文档引擎测试（[检查记录](https://github.com/AI-WorkDeck/aiworkdeck/pull/2655/checks)）；在一台干净的 Ubuntu 24.04 上完整安装并用模拟的短信和 AI 试用（[运行记录](https://github.com/AI-WorkDeck/aiworkdeck/actions/runs/51539763423)）。
+> - **这一版还没有查**：换标后的服务器安装，在中国大陆的服务器上安装，以及 Windows、macOS、iOS、安卓的构建。前几天的版本都构建过，也换标安装过。
+> - 从这里开始：[换标手册](docs/rebranding.zh-CN.md) · [完整自建手册](docs/self-hosting.zh-CN.md) · [自己的技能包](docs/own-skills.zh-CN.md)
+
 <p align="center">
   <a href="https://workdeck.ai/zh">
     <picture>
@@ -130,18 +142,36 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 ## 开始使用
 
-**本地一键演示（无需模型 Key、无需手动登录）。**准备 Docker（运行中）、JDK 21、Maven 3、Node 20+ 和 Chrome / Edge，克隆后运行：
+**本地一键演示（无需模型 Key、无需手动登录）。**准备 Docker（运行中）、JDK 21、Node.js（建议 22+）和 Chrome / Edge（中国大陆推荐按[快速体验](docs/getting-started.md#中国大陆推荐北京-oss-固定版本源码包--默认预构建后端)先从北京 OSS 下载固定版本源码包并校验 SHA256，默认开启预构建后端，无需设环境变量；其他地区可从 GitHub 克隆并配 Maven 3 现场构建），解压或克隆后运行：
 
 ```bash
 ./scripts/quickstart.sh
 ```
 
-脚本生成独立演示账号，在专用浏览器配置中自动登录并打开四份虚构案件材料。原匿名 Docker 演示已停用，现有数据卷保留；新版认证入口计划于 0.95.1 提供。详见[快速体验](docs/getting-started.md)。
+脚本生成独立演示账号，在专用浏览器配置中自动登录并打开四份虚构案件材料；预构建后端校验失败或提交号不符时绝不启动下载包，自动退回本地构建（排错可用 `AWD_NO_PREBUILT=1` 关闭预构建）。原匿名 Docker 演示已停用，现有数据卷保留；新版认证入口计划于 0.95.1 提供。详见[快速体验](docs/getting-started.md)。
 
 - <strong>直接用：</strong>[下载桌面版](https://workdeck.ai/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://workdeck.ai/web?lang=zh) · [官网](https://workdeck.ai/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。
+- <strong>自己部署整套系统、换成自己的品牌：</strong>见[下面一节](#own-brand)。
 - <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出精确 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
 - <strong>核对数据流向：</strong>桌面编辑默认使用本地存储；云端模型、平台服务、托管加载项和同步各有数据路径，私有部署需要结合配置逐项验证。详见[隐私与服务数据说明](legal/PRIVACY.md)。
+
+<a id="own-brand"></a>
+
+### 换成自己的品牌，自己部署
+
+名称、标志、颜色、公司、域名、公钥、法律文本和自己的 AI 技能，都放在一个**品牌文件夹**里，放在仓库外面。代码不用改，以后照常合并新版本。从 `v0.100.0` 起支持；例子在 [`brand/fixtures/`](brand/fixtures/)。
+
+```bash
+node brand/tools/new-brand.mjs ~/my-brand --id mybrand --domain example.com --name-zh 产品名 --name-en Name --company-zh 公司全称 --company-en "Company Ltd"
+node brand/tools/validate.mjs --draft ~/my-brand      # 还差什么、去哪里拿
+node brand/tools/validate.mjs --release ~/my-brand    # 构建前必须通过
+AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # 桌面端
+```
+
+服务器用 [`deploy/self-host/awd-host.sh`](deploy/self-host/awd-host.sh) 安装，品牌文件夹的位置写在 `host.env` 的 `BRAND_DIR`。官网和手机端在 [aiworkdeck-website](https://github.com/AI-WorkDeck/aiworkdeck-website) 和 [aiworkdeck-mobile](https://github.com/AI-WorkDeck/aiworkdeck-mobile)，用同一个品牌文件夹。
+
+先读这三份，里面是看代码猜不到的事：[换标手册](docs/rebranding.zh-CN.md) · [完整自建手册](docs/self-hosting.zh-CN.md) · [自己的技能包](docs/own-skills.zh-CN.md)。
 
 <a id="今天已经可以检查什么"></a>
 
@@ -162,7 +192,7 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 <a id="参与贡献"></a>
 
-<strong>参与贡献。</strong>一个小而可复现的问题尤其有价值：某份文档丢失了格式，某条依据无法重新定位，某次修改保存后重开不一致，或者某个安装步骤不够清楚。请使用合成或适当脱敏的材料；较大的改动先在 [Issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) 中讨论范围。提交前阅读[贡献指南](.github/CONTRIBUTING.md)。代码贡献需一次性签署 [CLA](legal/CLA.md)：贡献者保留著作权，并授权项目管理方按开源与商业许可两种方式分发。重要 API 改动走 [RFC 流程](GOVERNANCE.md#rfc-process)；[治理规则](GOVERNANCE.md)、[现任维护者](MAINTAINERS.md)与[贡献者名录](https://workdeck.ai/zh/contributors)公开列明；代码贡献合并或作品发布后，贡献者姓名会展示在名录中。插件与 Skill 作者可以通过广场发布作品（[中国站](https://workdeck.ai/zh/plugins) · [国际站](https://www.workdeck.ai/en/plugins)），按[广场条款](legal/MARKETPLACE-TERMS.md)执行；单项资助任务见[悬赏政策](BOUNTIES.md)，是否开放及具体金额以对应 Issue 为准。
+<strong>参与贡献。</strong>一个小而可复现的问题尤其有价值：某份文档丢失了格式，某条依据无法重新定位，某次修改保存后重开不一致，或者某个安装步骤不够清楚。请使用合成或适当脱敏的材料；较大的改动先在 [Issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) 中讨论范围。提交前阅读[贡献指南](.github/CONTRIBUTING.md)。代码贡献需一次性签署 [CLA](legal/CLA.md)：贡献者保留著作权，并授权项目管理方按开源与商业许可两种方式分发。重要 API 改动走 [RFC 流程](GOVERNANCE.md#rfc-process)；[治理规则](GOVERNANCE.md)、[现任维护者](MAINTAINERS.md)与[贡献者名录](https://workdeck.ai/zh/contributors)公开列明；代码贡献合并或作品发布后，贡献者姓名会展示在名录中。插件与 Skill 作者可以通过广场发布作品（[中国站](https://workdeck.ai/zh/plugins) · [国际站](https://www.workdeck.ai/en/plugins)），按[广场条款](legal/MARKETPLACE-TERMS.md)执行。
 
 <a id="下一步"></a>
 
@@ -176,8 +206,6 @@ AI WorkDeck 是一项源于一线法律工作、在工作之余开展的开源�
 
 项目管理方为<strong>北京公富信息技术有限公司</strong>（<strong>BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED</strong>），统一运营国内及国际业务。商业许可覆盖管理方拥有权利的代码，第三方组件仍遵循各自条款。详见 [AGPL-3.0-or-later](legal/LICENSE)、[商业许可](legal/COMMERCIAL-LICENSE.md)、[第三方组件](legal/THIRD-PARTY-COMPONENTS.md)与[商标说明](legal/TRADEMARKS.md)。
 
-<a id="社区基金"></a>
-
-管理方现行政策将<strong>商业许可净收入的 20%</strong>用于社区基金，支持悬赏、Skill 创作资助与社区活动。这是一项可向未来调整的公开政策，不构成对个人的合同性权益承诺。治理角色对应技术权限，经济安排另按[悬赏政策](BOUNTIES.md)与[广场条款](legal/MARKETPLACE-TERMS.md)执行。
+治理角色对应技术权限，经济安排另按[广场条款](legal/MARKETPLACE-TERMS.md)执行。
 
 如有 AGPL 之外的授权需求，请联系 [hi@aiworkdeck.com](mailto:hi@aiworkdeck.com)，具体权利义务以[商业许可](legal/COMMERCIAL-LICENSE.md)为准。

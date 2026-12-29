@@ -129,10 +129,9 @@ class GitProviderSourceTest {
 
         assertThat(src.list(q)).extracting(RefEntry::ref).containsExactly("git:4:a.docx");
         // 坏掉的那个仓库把原因记在自己那一行上，面板里看得见
-        ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
-        assertThat(saved.getValue().getId()).isEqualTo(5L);
-        assertThat(saved.getValue().getLastError()).isNotBlank();
+        ArgumentCaptor<String> error = ArgumentCaptor.forClass(String.class);
+        verify(links).recordResult(org.mockito.ArgumentMatchers.eq(5L), any(), error.capture());
+        assertThat(error.getValue()).isNotBlank();
     }
 
     /** 全都坏了才整条报出来，让模型能如实转述而不是说「没有这个文件」。 */
@@ -147,6 +146,23 @@ class GitProviderSourceTest {
 
     // ==================== read ====================
 
+    /** dev-board#2801: the linked repository can be a matter of ours, with files marked as not for the AI. */
+    @Test
+    void aFileMarkedInTheRepositorysOwnListIsNeitherListedNorRead() throws Exception {
+        linked(link(4L, "acme", "docs"));
+        when(client.listPaths(any(), anyString()))
+                .thenReturn(List.of(".awd/tree.json", "合同/青禾示例有限公司合同.docx", "合同/脱敏.docx"));
+        when(client.readFile(any(), anyString(), eq(".awd/tree.json"))).thenReturn(("{\"version\":2,\"nodes\":["
+                + "{\"relPath\":\"合同/青禾示例有限公司合同.docx\",\"aiBlocked\":true},{\"relPath\":\"合同/脱敏.docx\"}]}")
+                .getBytes(StandardCharsets.UTF_8));
+
+        assertThat(src.list(q)).extracting(RefEntry::ref).containsExactly("git:4:合同/脱敏.docx");
+        assertThatThrownBy(() -> src.read(q, "4:合同/青禾示例有限公司合同.docx", null))
+                .isInstanceOf(RefSourceException.class).hasMessageContaining("不给 AI 看").hasMessageNotContaining("青禾");
+        assertThatThrownBy(() -> src.read(q, "4:.awd/tree.json", null)).isInstanceOf(RefSourceException.class);
+        org.mockito.Mockito.verifyNoInteractions(extractor);
+    }
+
     @Test
     void readsBytesThroughTheSharedExtractor() throws Exception {
         AddinGitRepoLink l = link(4L, "acme", "docs");
@@ -158,16 +174,15 @@ class GitProviderSourceTest {
 
         assertThat(src.read(q, "4:a/x.docx", null)).isEqualTo("正文");
         // 读成功要落时间戳，并把上一次的失败原因抹掉
-        ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
-        assertThat(saved.getValue().getLastOkAt()).isNotNull();
-        assertThat(saved.getValue().getLastError()).isNull();
+        ArgumentCaptor<String> error = ArgumentCaptor.forClass(String.class);
+        verify(links).recordResult(any(), org.mockito.ArgumentMatchers.notNull(), error.capture());
+        assertThat(error.getValue()).isNull();
     }
 
     @Test
     void locatorOnAnUnopenedFileIsAnnouncedNotSwallowed() throws Exception {
         linked(link(4L, "acme", "docs"));
-        when(client.readFile(any(), anyString(), anyString()))
+        when(client.readFile(any(), anyString(), eq("a/x.docx")))
                 .thenReturn("bytes".getBytes(StandardCharsets.UTF_8));
         when(extractor.extractBytes(anyString(), any())).thenReturn("正文");
 
@@ -219,9 +234,9 @@ class GitProviderSourceTest {
         assertThatThrownBy(() -> src.read(q, "4:a/x.docx", null))
                 .isInstanceOf(RefSourceException.class)
                 .hasMessageContaining("重新填写令牌");
-        ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
-        assertThat(saved.getValue().getLastError()).isNotBlank();
+        ArgumentCaptor<String> error = ArgumentCaptor.forClass(String.class);
+        verify(links).recordResult(any(), any(), error.capture());
+        assertThat(error.getValue()).isNotBlank();
     }
 
     @Test
@@ -232,7 +247,7 @@ class GitProviderSourceTest {
         assertThatThrownBy(() -> src.read(q, "4:gone.docx", null))
                 .isInstanceOf(RefSourceException.class)
                 .hasMessageContaining("ref_list");
-        verify(links, never()).save(any());
+        verify(links, never()).recordResult(any(), any(), any());
     }
 
     @Test

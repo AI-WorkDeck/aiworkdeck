@@ -1108,29 +1108,38 @@
     if (calls != null && est.calls > 0) return c.estimateCents * Math.min(1, calls / est.calls);
     return +c.estimateCents;
   }
+  /** 这次运行发出过 AI 调用（没给调用数的老宿主看计划数），但结算和预估都没有：花费未知，不能当 0（dev-board#2837） */
+  function costUnknown(run) {
+    if (!run || runCents(run) != null) return false;
+    const calls = run.counts && run.counts.calls;
+    return (calls != null ? calls : (run.estimate && run.estimate.calls)) > 0;
+  }
   /**
    * 这张表一共花了多少。宿主给了 run.tableCost（contract-changes 26）就用它，whole 为真（宿主数的是这张表的全部运行）；
    * 老宿主没有时用表里记下的每次运行（run:<id> 条目）加上眼前这次（同一 id 以眼前为准）。
-   * 只加同一币种；返回 { cents, currency, runs, settled, skipped, whole }，skipped 是币种不同没加进去的次数；没有可算的返回 null（film r1 #11）
+   * 只加同一币种；返回 { cents, currency, runs, settled, skipped, whole }，skipped 是币种不同没加进去的次数；没有可算的返回 null（film r1 #11）。
+   * 有花费未知的运行时 cents 为 null（unknown 是它们的次数）：少算了的合计不能写成全表花费（dev-board#2837）
    */
   function tableCost(ledger, run) {
     const hc = run && run.tableCost;
-    if (hc && hc.cents != null && hc.currency) {
+    if (hc && hc.currency && (hc.cents != null || +hc.unknownRuns > 0)) {
       // 宿主只加同币种、别的币种静默跳过：账上有别的币种的运行就不叫全表合计（review-2408-b #5）
       let other = 0;
       (ledger || new Map()).forEach((v) => { if (v && v.currency && v.currency !== hc.currency) other++; });
       // 宿主自己数出的别的币种的运行（contract-changes 30）同样不叫全表合计
       const ex = +hc.excludedRuns || 0;
-      return hc.runs > 0 ? { cents: +hc.cents, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: other + ex, whole: !other && !ex } : null;
+      const unknown = +hc.unknownRuns || 0;
+      return hc.runs > 0 ? { cents: unknown ? null : +hc.cents, unknown, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: other + ex, own: +hc.ownRuns || 0, whole: !other && !ex } : null;
     }
     const all = new Map();
-    (ledger || new Map()).forEach((v, id) => { if (v && v.cents != null) all.set(String(id), v); });
+    (ledger || new Map()).forEach((v, id) => { if (v && (v.cents != null || v.unknown)) all.set(String(id), v); });
     const cur = run && run.cost ? runCents(run) : null;
     const currency = (run && run.cost && run.cost.currency) || (run && run.estimate && run.estimate.currency) || ([...all.values()][0] || {}).currency;
     if (run && cur != null) all.set(safeId(run.id, 'run'), { cents: cur, currency, settled: !!run.cost.settled });
-    let cents = 0; let n = 0; let settled = true; let skipped = 0;
-    all.forEach((v) => { if (v.currency && currency && v.currency !== currency) { skipped++; return; } cents += +v.cents || 0; n++; if (!v.settled) settled = false; });
-    return n ? { cents, currency, runs: n, settled, skipped } : null;
+    else if (costUnknown(run)) all.set(safeId(run.id, 'run'), { cents: null, unknown: true, currency, settled: false });
+    let cents = 0; let unknown = 0; let n = 0; let settled = true; let skipped = 0;
+    all.forEach((v) => { if (v.currency && currency && v.currency !== currency) { skipped++; return; } if (v.cents == null) unknown++; else cents += +v.cents || 0; n++; if (!v.settled) settled = false; });
+    return n ? { cents: unknown ? null : cents, unknown, currency, runs: n, settled, skipped } : null;
   }
 
   /**
@@ -1509,7 +1518,7 @@
     fileState, rowBad, ocrOff, hasScan, isLocked, isExplicitLocked, riskOf, answerHash, cellInfo, display, needsCheck, yesnoShort, isMismatch, checkNote, oldQuotes,
     counts, matchesAssignee, filterVal, sortKey, fileLabel, visibleRows, activeRows,
     runPlan, dryRunTargets, detectNewFiles, sortGroupMembers, autoGroupBySubfolder, mergeRowsIntoGroup, ungroupRow,
-    pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, whereText, passageParts, trimContext, joinBreaks, scrollForColumn, runCents, tableCost, fileStatusText,
+    pendingTargets, columnTargets, rowTargets, runnableRow, estimate, clauseLabel, whereText, passageParts, trimContext, joinBreaks, scrollForColumn, runCents, costUnknown, tableCost, fileStatusText,
     migrateLegacy, newColumnId, safeId, tableFromEntries, colEntry, rowEntry, exportRows, fileReason, parseChars, pctOf
   };
 });

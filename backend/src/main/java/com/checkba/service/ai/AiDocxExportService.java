@@ -3,24 +3,15 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.ProjectRagService;
-import com.checkba.storage.StorageException;
-import com.checkba.storage.StorageService;
-import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.style.StyleProfile;
-import com.vladsch.flexmark.ast.Image;
-import com.vladsch.flexmark.ast.ImageRef;
-import com.vladsch.flexmark.ast.Reference;
-import com.vladsch.flexmark.ast.Text;
 import com.vladsch.flexmark.docx.converter.DocxRenderer;
 import com.vladsch.flexmark.parser.Parser;
 import com.vladsch.flexmark.util.ast.Document;
-import com.vladsch.flexmark.util.ast.Node;
-import com.vladsch.flexmark.util.ast.TextCollectingVisitor;
 import com.vladsch.flexmark.util.data.MutableDataSet;
-import com.vladsch.flexmark.util.sequence.BasedSequence;
 import org.docx4j.openpackaging.packages.WordprocessingMLPackage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,15 +19,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.time.LocalDateTime;
 
 /**
  * AI 导出 Word 文档服务：
  * - 接收 markdown 文本
- * - 在后端生成 docx 并通过 StorageService 落盘
- * - 创建 ProjectFile 记录，供前端和 WPS 使用
+ * - 在后端生成 docx
+ * - 经 ProjectFileService 一次建好记录与磁盘文件，供前端和 WPS 使用
  */
 @Service
 @RequiredArgsConstructor
@@ -45,7 +34,6 @@ public class AiDocxExportService {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AiDocxExportService.class);
 
     private final ProjectFileService projectFileService;
-    private final StorageServiceFactory storageServiceFactory;
     private final ProjectRagService projectRagService;
     private final StyleProfileResolver styleProfileResolver;
 
@@ -344,56 +332,28 @@ public class AiDocxExportService {
         // 生成 WPS 文件 ID，供在线编辑与回调使用
         String wpsFileId = "project_" + projectId + "_ai_" + System.currentTimeMillis();
 
-        // 1. 先通过项目文件服务创建 ProjectFile 记录（会自动生成 filePath）
-        // 同名时自动编号而非报错：AI 导出/OCR 转换是后端内部落盘调用点，不应该因为
-        // 用户已有一份同名文档就整个失败。
-        ProjectFile file = projectFileService.createFile(
-                projectId,
-                parentId,
-                fileName,
-                "docx",
-                null,
-                null,
-                wpsFileId,
-                userId,
-                ProjectFileService.ConflictPolicy.RENAME
-        );
-
-        // 2. 使用 flexmark-docx-converter 根据 markdown 生成 docx
-        String filePath = file.getFilePath();
-        StorageService storageService = storageServiceFactory.getStorageService();
-
+        byte[] bytes;
         try {
-            ByteArrayOutputStream bos = renderDocx(projectId, markdownContent, profile);
-
-            ByteArrayInputStream bis = new ByteArrayInputStream(bos.toByteArray());
-            String savedPath = storageService.save(filePath, bis);
-
-            log.info("AI 导出 Word 成功: projectId={}, fileId={}, path={}", projectId, file.getId(), savedPath);
-
-            // 更新文件大小和路径信息
-            file.setFilePath(savedPath);
-            file.setFileSize((long) bos.size());
-            file.setUpdatedAt(LocalDateTime.now());
-
-            // 刷新项目知识库（增量）
-            try {
-                projectRagService.refreshProjectKnowledgeIncremental(
-                        String.valueOf(projectId),
-                        savedPath
-                );
-            } catch (Exception ragEx) {
-                log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, savedPath, ragEx);
-            }
-
-            return file;
-        } catch (StorageException se) {
-            log.error("AI 导出 Word 保存失败, filePath={}", filePath, se);
-            throw new RuntimeException("保存 Word 文件失败: " + se.getMessage(), se);
+            bytes = renderDocx(projectId, markdownContent, profile).toByteArray();
         } catch (Exception e) {
             log.error("AI 导出 Word 生成失败", e);
             throw new RuntimeException("生成 Word 文件失败: " + e.getMessage(), e);
         }
+
+        // 先有完整字节再建行：空间按实际大小检查，建不成就什么都不留。
+        // 同名时自动编号而非报错：AI 导出/OCR 转换是后端内部落盘调用点，不应该因为
+        // 用户已有一份同名文档就整个失败。
+        ProjectFile file = projectFileService.createFileWithContent(projectId, parentId, fileName, "docx", userId,
+                ProjectFileService.ConflictPolicy.RENAME, bytes, null, wpsFileId);
+        log.info("AI 导出 Word 成功: projectId={}, fileId={}, path={}", projectId, file.getId(), LogSafe.chars(file.getFilePath()));
+
+        // 刷新项目知识库（增量）
+        try {
+            projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
+        } catch (Exception ragEx) {
+            log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
+        }
+        return file;
     }
 
     /**
@@ -416,7 +376,7 @@ public class AiDocxExportService {
         try {
             projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
         } catch (Exception ragEx) {
-            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+            log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
         }
         return file;
     }
@@ -438,39 +398,9 @@ public class AiDocxExportService {
         try {
             projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
         } catch (Exception ragEx) {
-            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+            log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
         }
         return file;
-    }
-
-    /**
-     * 助理对话（{@code getReadableProjects() != null}）渲染前调用：flexmark 会自己去读 {@code file:} 图片、去请求
-     * http(s) 图片，绕过负责范围与 SSRF 闸（dev-board#2588 B4）。不是 {@code data:} 的图片（含引用式）换成 alt 文字。
-     * HTML 不用管：现有选项下 {@code <img>} 按源码文字写进正文，不会去取图。普通对话不动。
-     */
-    public static void dropOutsideImages(Document document) {
-        if (com.checkba.service.ai.context.ProjectContextHolder.getReadableProjects() == null) return;
-        java.util.List<Node> nodes = new java.util.ArrayList<>();
-        for (Node node : document.getDescendants()) nodes.add(node);
-        for (Node node : nodes) {
-            BasedSequence url;
-            if (node instanceof Image image) {
-                url = image.getUrl();
-            } else if (node instanceof ImageRef ref) {
-                Reference target = ref.getReferenceNode(document);
-                if (target == null) continue;   // 没有定义的引用按原文字写出，不取图
-                url = target.getUrl();
-            } else {
-                continue;
-            }
-            // 与渲染器同一口径：它也是先 unescape 再看前缀
-            if (url.unescape().startsWith("data:")) continue;
-            String alt = new TextCollectingVisitor().collectAndGetText(node);
-            // ![图][] 的 alt 就是引用名
-            if (alt.isBlank() && node instanceof ImageRef ref) alt = ref.getReference().unescape();
-            if (!alt.isBlank()) node.insertBefore(new Text(alt));
-            node.unlink();
-        }
     }
 
     /** 供单测与导出路径共用：把 Markdown 渲染为应用过样式画像、分页符与元数据提示块的 OOXML 字节。 */
@@ -484,7 +414,7 @@ public class AiDocxExportService {
 
         String prepared = markNoticeBlocks(markPageBreaks(markdownContent));
         Document mdDocument = parser.parse(prepared);
-        dropOutsideImages(mdDocument);
+        DocxImagePolicy.apply(mdDocument);
 
         // 渲染为 docx 到内存中的 WordprocessingMLPackage
         WordprocessingMLPackage wordMLPackage = WordprocessingMLPackage.createPackage();
