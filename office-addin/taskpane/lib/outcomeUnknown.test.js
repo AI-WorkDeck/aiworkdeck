@@ -49,3 +49,13 @@ test('Word/Excel/PPT and WPS taskpanes all route local commands through the shar
   assert.match(hostBridgeSrc, /family === 'office' \? executeOfficeCommand : family === 'wps' \? executeWpsCommand/)
   assert.match(chatSessionSrc, /result = await executeCommand\(action\.command, args,/)
 })
+
+test('read-only commands with late receipt (received=false) do not ask user to verify document edits', () => {
+  const fnMatch = chatSessionSrc.match(/async function handleLocalAction[\s\S]*?\n\}/)
+  assert.ok(fnMatch, 'handleLocalAction must exist in chatSession.js')
+  const body = fnMatch[0]
+  assert.match(body, /isPureReadCommand|pureRead/,
+    'handleLocalAction must distinguish pure read commands when receipt.received === false')
+  assert.match(body, /if\s*\(\s*pureRead\s*\)\s*\{[\s\S]{0,160}chip\.status\s*=\s*'failed'/,
+    'pure read commands with late receipt must land in failed rather than unknown (check document)')
+})

@@ -9,7 +9,7 @@
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "684128a47b527a9119ec1433d0dc482c5426dc721cf5705fbcfb91d505d3a3c5  frontend/plugin-app/voice/Panel.vue",
     "f6a4cf10cff10f5c9e9c772908248224feba06e7687991a3008c059a1a62ffc5  frontend/plugin-app/voice/account.js",
-    "a713acb188fe827440d0bb267a8a0071a3f3d40b81a844d2920e9ac40baca153  frontend/plugin-app/voice/api.js",
+    "18acb963f3748ebcbba81753307f5f7d1e51a03eba4c706334f4ac90be3dd3ea  frontend/plugin-app/voice/api.js",
     "cc6b9def0368230c4ff1fa0374e8073466e6538eeb5337d14717124a919415b5  frontend/plugin-app/voice/componentDownloads.js",
     "e4b8bbabd261f57d7262703cd916d0a35c44eb6094d1d472e81c999b40c976a1  frontend/plugin-app/voice/host.js",
     "6cf0ce2eea46082f0222feb498825f008ef4a80b51e8fb0b780e5bb3a35a8d15  frontend/plugin-app/voice/meetingRecorder.js",
@@ -22,7 +22,7 @@
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "5881b71c294ab38f349ae42060f3e5f0ce0d4f80d285c5e0fb3f42c8d07dff51  frontend/src/components/AwdSelect.vue",
     "af8c0ef05a853f4e31844ea0ef6a311b997b524ec8703ba4dd165ecbcd19be72  frontend/src/components/AwdSwitch.vue",
-    "0626108b3930f3bad46a1b5c2f949b9d8778422ee994e6286be2b373b651bc7b  frontend/src/components/EasyVoicePane.vue",
+    "961f7c3e5e57591de490f85ea4aa5c9ede398edfb482d1d737609d3cf7eda00d  frontend/src/components/EasyVoicePane.vue",
     "d9def36d72140a941cfdf5ba58022980b00df8c10db537ad218239be6f06cc67  frontend/src/components/MeetingRecordingPanel.vue",
     "0b51231b8208fa6682713f0bc277eafdb5bf17049b57d56c434b92c2cc248958  frontend/src/config/icons.js",
     "d7bce879e43f5a6a9e42aaab01a2c40ba9916a7fdf0d14e639cd8f0cf93283b5  frontend/src/config/platformServices.js",
@@ -215,7 +215,7 @@
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "e59c2afe1605ade2d1966b448b4c4047db42d7d0ff841eb2322862fc76e7e915  frontend/src/utils/ownAiAccounts.js",
     "a58524034ccf5230bcc584e60c264c069d4716e5163d666efb3667a17cfe38d4  frontend/src/utils/requireAccountCore.js",
-    "46312b6a60b068b7e943552eb28099f78bfebaf0ed96be24c66239d0b0f2f792  frontend/src/utils/ttsReader.js",
+    "e945765093b918329462e06b18dd84f1fe3791e029e888adf866a2badcfac349  frontend/src/utils/ttsReader.js",
     "2fb7504e58645a460fe9afa7c712114b8ac34f0affc9d8418296a32509b8347a  frontend/src/utils/ttsSystemReader.js",
     "57d698aa7ca81bdaea05c7cb166835b3c3c11b7857a4402b2730ab37096b8422  frontend/src/utils/ttsText.js",
     "6d7ac18b247a0665148683afb15a12a1409f0df5c803067c829de9973b5a2f45  frontend/src/utils/ttsWav.js",
@@ -238,10 +238,10 @@
   },
   "outputs": [
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "b40670d1476f209150c667e1766e84855e33ef3a689368836485d80a91486798  official-plugins/voice/web/assets/index-CzD55jHv.js",
-    "d283cebe869dca4fbeb00aadd203a504c3a260f17592e99b1322e07f1426188e  official-plugins/voice/web/assets/pages-panel.CHLudPgF.js",
-    "04a512ff61a7ce02f46341f7182fbf89865b2033bd26777855502d603263a5db  official-plugins/voice/web/assets/panel-KVix6THv.css",
+    "bfe89c827d2aceb5729d8d8bc85c95d68b388f3c9a748d7e7764bc128dfd3e10  official-plugins/voice/web/assets/index-D_KPTJCS.js",
+    "60fe7a6d9a3537d3122cb8b61e4afe87ffc96ef962afa55b027a77bed221ebde  official-plugins/voice/web/assets/pages-panel.OjvzC6Re.js",
+    "23067906283d8ceeb3fe5ea037fc1f1aafc054ba732424b1e32770ea6f60cf5d  official-plugins/voice/web/assets/panel-BCLo1yNa.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "4c8bfc08a1346e5da0f9f4d05dcde93dff0ed5879c077e14e5ac0f8206369031  official-plugins/voice/web/index.html"
+    "d75013b8eb164a09af99844a91c390b6028dd1219cc0deb18065cc57c1e90d07  official-plugins/voice/web/index.html"
   ]
 }

@@ -35,8 +35,8 @@ class TtsColdStartTest {
     void defaultReadTimeoutCoversColdStart() {
         SystemSettingService settings = mock(SystemSettingService.class);
         TtsService tts = new TtsService(settings);
-        assertEquals(150_000, tts.readTimeoutMs());
-        assertTrue(tts.readTimeoutMs() >= 150_000);
+        assertEquals(180_000, tts.readTimeoutMs());
+        assertTrue(tts.readTimeoutMs() >= 180_000);
     }
 
     @Test

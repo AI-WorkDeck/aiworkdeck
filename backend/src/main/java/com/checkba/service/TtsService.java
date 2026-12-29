@@ -31,8 +31,8 @@ public class TtsService {
 
     private static final Logger logger = LoggerFactory.getLogger(TtsService.class);
     private static final String TEMP_AUDIO_DIR = System.getProperty("java.io.tmpdir") + File.separator + "awd_tts_audio";
-    /** 冷启动首次朗读需先加载本地语音模型，默认给足 150 秒读超时（可通过 external.tts.read-timeout-ms 覆盖）。 */
-    static final int DEFAULT_READ_TIMEOUT_MS = 150_000;
+    /** 冷启动首次朗读需先加载本地语音模型，默认给足 180 秒读超时（与 #2817 保持一致，可通过 external.tts.read-timeout-ms 覆盖）。 */
+    static final int DEFAULT_READ_TIMEOUT_MS = 180_000;
 
     private final SystemSettingService systemSettingService;
     private final int readTimeoutMs;
@@ -45,7 +45,7 @@ public class TtsService {
 
     @Autowired
     public TtsService(SystemSettingService systemSettingService,
-                      @Value("${external.tts.read-timeout-ms:150000}") int readTimeoutMs) {
+                      @Value("${external.tts.read-timeout-ms:180000}") int readTimeoutMs) {
         this.systemSettingService = systemSettingService;
         this.readTimeoutMs = readTimeoutMs > 0 ? readTimeoutMs : DEFAULT_READ_TIMEOUT_MS;
         this.restTemplate = buildRestTemplate(this.readTimeoutMs);

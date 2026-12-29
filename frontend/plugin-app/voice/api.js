@@ -3,7 +3,9 @@
 import { request } from '../adapters/bridge.js'
 export const voice = (operation, params = {}, options) => request('voice', operation, params, options)
 export const getTtsVoices = () => voice('voices')
-export const generateTtsAudio = (params, options) => voice('synthesize', params, options)
+export const TTS_SYNTHESIZE_TIMEOUT_MS = 220000
+export const generateTtsAudio = (params, options = {}) =>
+  voice('synthesize', params, { timeoutMs: TTS_SYNTHESIZE_TIMEOUT_MS, ...options })
 export const promptFeatureNotConfigured = () => {
   let isEn = false
   try {

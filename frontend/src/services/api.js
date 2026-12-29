@@ -3051,8 +3051,8 @@ export function generateTtsAudio(payload, options = {}) {
     method: 'POST',
     data: payload,
     signal: options.signal,
-    // 高于后端默认 150 秒冷启动读超时，让后端的 4091 繁忙提示能送达面板，不被客户端 60 秒默认超时截断
-    timeout: 180000,
+    // 高于后端默认 180 秒冷启动读超时且不超过 300 秒上限，让后端的 4091 繁忙提示能送达面板
+    timeout: 210000,
     logBody: false,
     responseType: 'arraybuffer'
   });

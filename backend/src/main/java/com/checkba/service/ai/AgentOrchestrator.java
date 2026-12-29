@@ -810,6 +810,8 @@ public class AgentOrchestrator {
         volatile boolean emptyAnswerRoundPending;
         /** 本轮真正执行过的工具里，有会改东西的成功了、结局未知或只做了一部分（置位后不清零，dev-board#2894）。 */
         volatile boolean toolChangedSomething;
+        /** 本轮有工具返回了明确声明结局未知的回执（outcomeUnknown=true，如编辑器桥超时或插件部分写入未确认，dev-board#2279）。 */
+        volatile boolean toolOutcomeUnknown;
         /** 重启之前这一轮已经改动过东西（{@link #changedSomething} 的依据不全在检查点里）。 */
         boolean changedBeforeRestart;
         /** The intl ToS-403 safety net switches to the backup model at most once per run. */
@@ -2487,16 +2489,16 @@ public class AgentOrchestrator {
             guard.claimNudged = true;
             if (guard.activeDocKind == null) {
                 return LangText.of(
-                        "[系统提醒] 你的回答说已经完成了，但本轮没有成功执行任何写入工具，实际上什么都没有保存。"
-                                + "现在通过函数调用真正执行用户要的操作；完成后再简短回答，不要先写「已完成」。",
-                        "[System reminder] Your answer says it is done, but no write tool succeeded in this turn, so nothing was saved. "
-                                + "Do what the user asked now through function calling, then answer briefly; do not claim it is done before it runs.");
+                        "[系统提醒] 你的回答说已经完成了，但本轮没有成功执行任何写入工具，实际上可能尚未保存。"
+                                + "请先用只读工具核对一遍现状，确认尚未完成后再通过函数调用补做；完成后再简短回答，不要先写「已完成」。",
+                        "[System reminder] Your answer says it is done, but no write tool succeeded in this turn, so it may not have been saved. "
+                                + "Read and verify the current state first, then complete what is still missing through function calling and answer briefly; do not claim it is done before it runs.");
             }
             return LangText.of(
-                    "[系统提醒] 你的回答说已经改好了，但本轮没有执行任何工具，文档实际上没有变化。"
-                            + "现在通过函数调用真正执行用户要的修改；完成后再简短回答，不要先写「已完成」。",
-                    "[System reminder] Your answer says the change is done, but no tool ran in this turn, so the document did not change. "
-                            + "Make the requested change now through function calling, then answer briefly; do not claim it is done before it runs.");
+                    "[系统提醒] 你的回答说已经改好了，但本轮没有执行任何工具（或写入工具未成功），文档可能尚未变化。"
+                            + "请先读取文档核对一遍现状，确认尚未完成后再通过函数调用补做；完成后再简短回答，不要先写「已完成」。",
+                    "[System reminder] Your answer says the change is done, but no write tool succeeded in this turn, so the document may not have changed. "
+                            + "Read and verify the current document state first, then make the requested change through function calling and answer briefly; do not claim it is done before it runs.");
         }
         guard.claimNudged = true;
         String list = String.join(", ", named);
@@ -2640,9 +2642,9 @@ public class AgentOrchestrator {
     static boolean claimsUnexecutedEdit(RunGuard guard, String content, java.util.function.Predicate<String> isReadOnly) {
         if (guard == null || content == null) return false;
         if (guard.toolsSucceeded.stream().anyMatch(isReadOnly.negate())) return false;
-        // 结局未知或部分执行（桥超时等，toolChangedSomething=true）时文档可能已改动，
-        // 绝不能把它当成「没执行任何工具」并催模型重新发起写入（dev-board#471/#2279）。
-        if (guard.toolChangedSomething) return false;
+        // 仅在工具明确返回结局未知（outcomeUnknown=true，如编辑器桥超时）时跳过，避免诱导重复写入；
+        // 普通工具抛错或 MCP 报错（toolOutcomeUnknown=false）仍须提醒，防虚假声称「已新增」（dev-board#471/#2279）。
+        if (guard.toolOutcomeUnknown) return false;
         if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()
                 || forbidsTools(guard.userMessage) || forbidsEdits(guard.userMessage)) return false;
         String prose = CLAIM_NOISE.matcher(content).replaceAll(" ");
@@ -2731,7 +2733,7 @@ public class AgentOrchestrator {
 
     static String falseClaimNotice(RunGuard guard, String content, java.util.function.Predicate<String> isTool,
                                    java.util.function.Predicate<String> isReadOnly) {
-        if (guard == null || content == null || !guard.claimNudged) return null;
+        if (guard == null || content == null || !guard.claimNudged || guard.toolOutcomeUnknown) return null;
         boolean namesTool = guard.toolsRun.isEmpty() && !claimedToolNames(content, isTool).isEmpty();
         if (!namesTool && !claimsUnexecutedEdit(guard, content, isReadOnly)) return null;
         if (guard.activeDocKind == null) {
@@ -3335,6 +3337,9 @@ public class AgentOrchestrator {
             // 抛出来的也算「可能已经执行」（result 为 null）
             if (guard != null && !NO_CHANGE_TOOLS.contains(toolName) && !toolRegistry.isReadOnlyTool(toolName)
                     && (result == null || mayHaveChanged(result))) guard.toolChangedSomething = true;
+            if (guard != null && result != null && outcomeUnknown(result.output())) {
+                guard.toolOutcomeUnknown = true;
+            }
         }
         if (guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)) {
             result = admitAssignmentRead(guard, argsJson, result, modelId, readSnapshot);
@@ -5969,6 +5974,7 @@ public class AgentOrchestrator {
                     // 模型原样重发、内容插两遍。结局未知单列第三态：不说成功也不说失败，不重发，如实告诉用户。
                     String modelStatus = statusPrefix;
                     if (!xmlToolSuccess && outcomeUnknown(result)) {
+                        if (guard != null) guard.toolOutcomeUnknown = true;
                         modelStatus = "UNKNOWN";
                         instruction = OUTCOME_UNKNOWN_INSTRUCTION;
                     }
