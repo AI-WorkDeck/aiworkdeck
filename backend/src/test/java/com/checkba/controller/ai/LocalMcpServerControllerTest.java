@@ -266,4 +266,14 @@ class LocalMcpServerControllerTest {
                 .andExpect(jsonPath("$.result.isError").value(true));
         verify(registry, never()).execute(any(), any(), any());
     }
+
+    @Test
+    void idsFromTheClientAreLoggedOnlyWhenTheyLookLikeIds() throws Exception {
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"list_projects\",\"arguments\":{\"projectId\":\""
+                    + com.checkba.util.CapturedLogs.MARK + "\",\"fileId\":41}}}");
+            rpc("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"" + com.checkba.util.CapturedLogs.ENGLISH + "\",\"arguments\":{}}}");
+            logs.assertClean("name=list_projects projectId=[10 chars] fileId=41");
+        }
+    }
 }

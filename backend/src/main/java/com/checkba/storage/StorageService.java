@@ -85,6 +85,11 @@ public interface StorageService {
         throw new StorageException("Storage does not support publishing a new file");
     }
 
+    /** 两个 key 是不是磁盘上的同一个文件或文件夹（不分大小写的磁盘上，只差大小写的两个 key 就是）。 */
+    default boolean isSameFile(String a, String b) {
+        return a.equals(b);
+    }
+
     /**
      * 检查文件是否存在
      * 

@@ -1,0 +1,11 @@
+# eng-infra / 桌面壳与更新的品牌（Brand）
+
+从 `.claude/agents/eng-infra.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## Brand (dev-board#2619)
+
+The shell takes name, IDs, data folder, ports and installer art from the brand folder (`brand/README.md`). Main-process code asks `desktop/main/brand.js`; in an installed app that is `resources/brand.json`, fixed at build time. `desktop/package.json` `build` holds only what every brand shares and `extends` `desktop/electron-builder.config.cjs`, which adds the brand values, so every `electron-builder` call gets them without extra flags. Landmines: arrays in `package.json` `build` replace arrays of the extended file, so list entries (`extraResources`) stay in `package.json`; loading the config writes `bundled/brand/brand.json` and `build/win/generated/brand.nsh` (both ignored), and `installer.nsh` does not compile without the latter. Never add a top-level `productName` (`app-menu.js` says why). Tests: `desktop/tests/brand.test.js`, `brand-texts.test.js`.
+
+Texts and colours: main-process texts use `[[brand]]` tokens inside `t()`; never put user text into a `t()` pair. Pages the main process draws take palette roles from `paletteCss()` / `rgba()` in `main/brand.js`. Installer pictures: `build/dmg-background.html` and `build/win/*.html` get name, icon, tagline and colours from `win/brand-art.js`; a brand that supplies no `assets.art` gets them drawn while packaging (`beforePack`, needs Chrome, and ImageMagick on Windows). SVG attributes do not take `var()`; `brand-art.js` turns them into styles.
+
+Updates: feed addresses, key and `update.enabled` are the brand's; without a feed the app makes no update request. A manifest of another brand is refused (`brand` field; the default brand's manifests carry none). A clean build of the workflow gets `CLEAN_UPDATE_MANIFEST_URL` (or no feed) written into its `brand.json`; there are no `awdBuildProfile` / `awdUpdate*` stamps any more. Licensee versions are `X.Y.Z-<brand id>.<n>` (`overlay.parseVersion`), ordered by `n` and newer than plain `X.Y.Z`; any other suffix is invalid. Like our own patches, a higher `n` reaches installed apps as a patch without the shell, so a shell change needs a higher `X.Y`.

@@ -321,7 +321,7 @@ function selectDefaultIds(entries, opts = {}) {
 
 /**
  * @param {object} [ctx]
- * @param {string} [ctx.dataDir] 默认 ~/.aiworkdeck（与主进程 dataDir 同口径）
+ * @param {string} [ctx.dataDir] 默认 <数据目录>（与主进程 dataDir 同口径）
  * @param {string} [ctx.platform]
  * @param {Array<{dir,kind}>} [ctx.dirs] 覆盖扫描目录（测试用）
  */

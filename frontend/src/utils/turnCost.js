@@ -19,6 +19,20 @@ export const INTL_TAIL_DELAYS = [20000, 40000]
  */
 export const INTL_LATE_DELAYS = [105000, 180000]
 
+/**
+ * 百万分之一币种单位 → { amount, exactAmount }：两位小数，不足半分写 <$0.01；四位小数放在 exactAmount 供悬停查看。
+ * 对话页脚与设置页「最近用量」共用。
+ */
+export function formatMicros(micros, currency) {
+  const sym = currency === 'USD' ? '$' : '¥'
+  const value = micros / 1e6
+  if (micros === 0) return { amount: sym + '0.00', exactAmount: '' }
+  if (value < 0.005) return { amount: '<' + sym + '0.01', exactAmount: sym + value.toFixed(4) }
+  const amount = sym + value.toFixed(2)
+  const precise = value < 0.1 ? sym + value.toFixed(4) : ''
+  return { amount, exactAmount: precise !== amount + '00' ? precise : '' }
+}
+
 /** 金额文案参数：只认分为整数、币种 CNY/USD。 */
 export function formatTurnCost(data) {
   if (!data || data.available !== true || data.pending !== 0) return null
@@ -32,19 +46,7 @@ export function formatTurnCost(data) {
     // 国际站：官网按次结算的实扣金额（百万分之一美元，从不是厂商价）。
     // Round-8 P1 #1：前台展示统一保留 2 位小数（<$0.01 用于非零不足半分的极小额），与消息中心/交办的 $0.13 / $5.00 一致；
     // 精确 4 位小数保留在 exactAmount 供悬停 tooltip 查看（原 D36 PR #1859 的 4 位小数属于内部会话工程选择，非本人强制指令）。
-    const usd = data.micros / 1e6
-    if (data.micros === 0) {
-      amount = '$0.00'
-    } else if (usd < 0.005) {
-      amount = '<$0.01'
-      exactAmount = '$' + usd.toFixed(4)
-    } else {
-      amount = '$' + usd.toFixed(2)
-      if (usd < 0.1) {
-        const precise = '$' + usd.toFixed(4)
-        if (precise !== amount + '00') exactAmount = precise
-      }
-    }
+    ;({ amount, exactAmount } = formatMicros(data.micros, 'USD'))
   } else {
     amount = (data.currency === 'USD' ? '$' : '¥') + (cents / 100).toFixed(2)
   }

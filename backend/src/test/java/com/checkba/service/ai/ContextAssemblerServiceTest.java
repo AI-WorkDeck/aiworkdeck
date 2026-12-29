@@ -32,7 +32,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -82,6 +86,7 @@ class ContextAssemblerServiceTest {
                 new AiContextProperties(), skillRouter, capabilityService, inlineContentCache,
                 memoryManager, contextCompressor, appLanguageService,
                 chatModelFactory, projectFileService);
+        assembler.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
         memoryDocumentService = mock(MemoryDocumentService.class);
         assembler.setMemoryDocumentServiceForTest(memoryDocumentService);
     }
@@ -116,6 +121,21 @@ class ContextAssemblerServiceTest {
         assertTrue(userHistory.contains("list_attached_files(messageId=71, afterId=0)"), userHistory);
         assertFalse(userHistory.contains("list_attached_files(messageId=73"), userHistory);
         assertTrue(userHistory.contains("参考短讯，为活动写稿"));
+    }
+
+    /** 程序写在回答里的「没有存进记忆」，下一轮给模型看的是一行说明，不是它自己说过的话（dev-board#2791）。 */
+    @Test
+    void theNotSavedSentenceIsReplayedAsANoteFromTheApp() {
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "帮我记一下，客户只接受邮件", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT",
+                        com.checkba.service.assistant.RememberForm.notSaved() + "\n\n<final>好的，都用邮件。</final>", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(73L, "USER", "起草催告函", 0L)));
+        String replayed = assembler.assemble("conv-1", "run-1", "起草催告函", null, null, null, null, "88", AgentMode.AGENT, 1L, null).stream()
+                .filter(m -> m instanceof dev.langchain4j.data.message.AiMessage)
+                .map(m -> ((dev.langchain4j.data.message.AiMessage) m).text()).collect(java.util.stream.Collectors.joining("\n"));
+        assertFalse(replayed.contains("这条没有存进记忆"), replayed);
+        assertTrue(replayed.contains("[Added by the app, not your words") && replayed.contains("好的，都用邮件。"), replayed);
     }
 
     /**
@@ -352,6 +372,36 @@ class ContextAssemblerServiceTest {
         assertTrue(systemText.contains("topics/style.md"));
     }
 
+    /** dev-board#2816：律师点头记下的，全文给模型；说了「以后都这样」的一轮，告诉模型不要自己存、不要说已记住。 */
+    @Test
+    void whatTheLawyerDecidedIsGivenInFullAndTheTurnWithFromNowOnSaysTheAppAsks() {
+        com.checkba.service.ai.keep.KeepAskService keepAsk = mock(com.checkba.service.ai.keep.KeepAskService.class);
+        when(keepAsk.asksIn(88L, "conv-1")).thenReturn(true);
+        when(memoryDocumentService.kept(1L, 88L)).thenReturn(List.of(new MemoryDocumentService.Kept("写函一律用“贵公司”", true)));
+        java.util.function.Function<String, String> system = said -> ((SystemMessage) assembler.assemble("conv-1", "run-1", said, null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+
+        var all = assembler.assemble("conv-1", "run-1", "写一封函", null, null, null, null, "88", AgentMode.AGENT, 1L, null);
+        String asked = ((dev.langchain4j.data.message.UserMessage) all.get(all.size() - 1)).singleText();
+        assertTrue(asked.startsWith("写一封函") && asked.contains("\n- 写函一律用“贵公司”\n"), asked);
+        String text = system.apply("以后写函都用贵公司");
+        assertFalse(text.contains("软件会问律师要不要记"), "only where the app really asks");
+
+        assembler.setKeepAsk(keepAsk);
+        assertTrue(system.apply("以后写函都用贵公司").contains("软件会问律师要不要记"));
+        assertFalse(system.apply("把贵司改成贵公司").contains("软件会问律师要不要记"));
+        when(keepAsk.asksIn(88L, "conv-1")).thenReturn(false);
+        assertFalse(system.apply("以后写函都用贵公司").contains("软件会问律师要不要记"));
+
+        // 交办运行不读任何记忆，律师点头记下的也不给；任务书不是律师的话，不问要不要记
+        when(keepAsk.asksIn(88L, "conv-1")).thenReturn(true);
+        when(messageService.conversationScopeOf("conv-1")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        var run = assembler.assemble("conv-1", "run-1", "以后写函都用贵公司", null, null, null, null, "88", AgentMode.ASK, 1L, null);
+        String task = ((dev.langchain4j.data.message.UserMessage) run.get(run.size() - 1)).singleText();
+        assertFalse(task.contains("- 写函一律用“贵公司”"), task);
+        assertFalse(((SystemMessage) run.get(0)).text().contains("软件会问律师要不要记"));
+    }
+
     @Test
     void askModeAllowsOnlyReadOnlyMarkdownMemoryToolsInBothLanguages() {
         for (boolean english : new boolean[] {false, true}) {
@@ -429,6 +479,19 @@ class ContextAssemblerServiceTest {
 
         assertTrue(systemText.contains("合作框架协议.docx"), "正文读不到也应保留文档名");
         assertTrue(systemText.contains("已在编辑器中打开"), "正文读不到也应声明该文档已打开");
+    }
+
+    @Test
+    @DisplayName("本轮读到的当前文档记一份给建议语核对名字；没有当前文档就清掉（dev-board#2821）")
+    void theOpenDocumentIsRememberedForTheTurn() {
+        var runs = mock(AgentRunStateService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "agentRunStateService", runs);
+        when(legalTools.read_document("123")).thenReturn("第一条 合作范围……");
+        assembleSystemText(activeDoc());
+        verify(runs).noteTurnDocument(any(), eq("合作框架协议.docx"), eq("第一条 合作范围……"));
+        clearInvocations(runs);
+        assembleSystemText(null);
+        verify(runs).noteTurnDocument(any(), isNull(), isNull());
     }
 
     // 工具返回的错误/警告文案不是正文（dev-board#779 K8，审查发现 E-3）。
@@ -1266,18 +1329,19 @@ class ContextAssemblerServiceTest {
 
     // ==== 应用语言切换（EN 版 PR5）====
     // en-US 时选英文 system prompt / enforcement / 模式约束 / 活跃文档指引与末位提醒；
-    // zh-CN（本测试类其余全部用例）行为与引入前逐字节一致。
+    // zh-CN 与 en-US 使用同一规则：先跟随用户本句，无法判断时才回退界面语言。
 
     @Test
-    @DisplayName("英文模式：system prompt 为英文，Language 行默认英文，不含中文约束字样")
+    @DisplayName("英文模式：system prompt 为英文，Language 行优先提问语言且不含中文约束字样")
     void englishModeAssemblesEnglishSystemPrompt() {
         when(appLanguageService.isEnglish()).thenReturn(true);
         when(legalTools.read_document("123")).thenReturn("Article 1 Scope of Cooperation...");
 
         String systemText = assembleSystemText(activeDoc());
 
-        assertTrue(systemText.contains("Reply in ENGLISH by default"), "enforcement 段的 Language 行应默认英文");
-        assertFalse(systemText.contains("Reply in SIMPLIFIED CHINESE by default"), "不应再出现中文版 Language 行");
+        assertTrue(systemText.contains("Follow the language of the user's current message by default"), "先跟随提问语言");
+        assertTrue(systemText.contains("Use ENGLISH only when"), "无法判断提问语言时才回退英文");
+        assertFalse(systemText.contains("Use SIMPLIFIED CHINESE only when"), "不应再出现中文版 Language 行");
         assertFalse(systemText.contains("Simplified Chinese"), "基底 prompt 不应再要求简体中文输出");
         assertFalse(systemText.contains("简体中文"), "英文模式下不应出现「简体中文」类字样");
         assertTrue(systemText.contains("jurisdiction-neutral"), "应加载英文版基底 system_prompt.en.md");
@@ -1307,14 +1371,15 @@ class ContextAssemblerServiceTest {
     }
 
     @Test
-    @DisplayName("中文模式（默认）：enforcement 的 Language 行默认简体中文")
+    @DisplayName("中文模式（默认）：enforcement 优先提问语言，无法判断时回退简体中文")
     void chineseModeKeepsChineseLanguageRule() {
         when(legalTools.read_document("123")).thenReturn("第一条 合作范围……");
 
         String systemText = assembleSystemText(activeDoc());
 
-        assertTrue(systemText.contains("Reply in SIMPLIFIED CHINESE by default"), "中文模式 Language 行不变");
-        assertFalse(systemText.contains("Reply in ENGLISH by default"), "中文模式不应出现英文 Language 行");
+        assertTrue(systemText.contains("Follow the language of the user's current message by default"), "先跟随提问语言");
+        assertTrue(systemText.contains("Use SIMPLIFIED CHINESE only when"), "无法判断提问语言时才回退简体中文");
+        assertFalse(systemText.contains("Use ENGLISH only when"), "中文模式不应出现英文 Language 行");
     }
 
     // ==== 历史回放容错：一条空白 content 的历史消息不许掀翻整轮 assemble ====
@@ -1498,11 +1563,13 @@ class ContextAssemblerServiceTest {
         file.setName("现场照片.png");
         when(fileService.getFile(555L)).thenReturn(file);
         when(fileService.getFileBytes(555L)).thenReturn(bytes);
-        return new ContextAssemblerService(
+        ContextAssemblerService built = new ContextAssemblerService(
                 legalTools, mockedMessageService(), mock(FileContextLoader.class),
                 new AiContextProperties(), mockedSkillRouter(), new ClientCapabilityService(),
                 new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
                 mock(com.checkba.service.AppLanguageService.class), factory, fileService);
+        built.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
+        return built;
     }
 
     @Test
@@ -1553,6 +1620,7 @@ class ContextAssemblerServiceTest {
                 new AiContextProperties(), mockedSkillRouter(), new ClientCapabilityService(),
                 new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
                 en, mockedChatModelFactory(), mock(com.checkba.service.ProjectFileService.class));
+        english.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
 
         String systemText = ((SystemMessage) english.assemble("conv-1", "run-1", "read it",
                 List.of(imageItem("555", "photo.png")), null,
@@ -1582,6 +1650,7 @@ class ContextAssemblerServiceTest {
                 props, mockedSkillRouter(), new ClientCapabilityService(),
                 new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
                 mock(com.checkba.service.AppLanguageService.class), factory, fileService);
+        a.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
 
         List<ChatMessage> messages = a.assemble("conv-1", "run-1", "看图",
                 List.of(imageItem("555", "现场照片.png")), null,
@@ -1739,6 +1808,48 @@ class ContextAssemblerServiceTest {
         when(messageService.conversationScopeOf("conv-1")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
         String run = ((SystemMessage) assembler.assemble("conv-1", "run-1", "1月8日前核查证据", null, null, null, null, "88", AgentMode.ASK, 1L, null).get(0)).text();
         assertFalse(run.contains("用户问到的日期："));
+    }
+
+    @Test
+    @DisplayName("#2844 接下来一周 = 今天起七天、下周 = 周一至周日：对话与交办运行拿到同一段，按用户时区算今天")
+    void theComingWeekIsTheSameInChatAndInStandingTasks() {
+        com.checkba.model.entity.AssistantAssignment task = new com.checkba.model.entity.AssistantAssignment();
+        task.setTitle("未来七天的期限");
+        task.setInstruction("列出未来七天要盯的日期");
+        task.setTriggerType(com.checkba.model.entity.AssistantAssignment.SCHEDULE);
+        task.setFrequency("DAILY");
+        task.setTimeOfDay("09:00");
+        String[][] cases = {
+                // 时刻（UTC）, 站点, 接下来一周（中 / 英）, 下周（中 / 英）, 今天是周五至周日
+                {"2026-12-23T04:00:00Z", "cn", "2026-12-23（周三）至2026-12-29（周二）", "2026-12-23 (Wed) to 2026-12-29 (Tue)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", ""},
+                {"2026-12-25T04:00:00Z", "cn", "2026-12-25（周五）至2026-12-31（周四）", "2026-12-25 (Fri) to 2026-12-31 (Thu)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                {"2026-12-26T04:00:00Z", "cn", "2026-12-26（周六）至2027-01-01（周五）", "2026-12-26 (Sat) to 2027-01-01 (Fri)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                {"2026-12-27T04:00:00Z", "cn", "2026-12-27（周日）至2027-01-02（周六）", "2026-12-27 (Sun) to 2027-01-02 (Sat)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                // 同一时刻：UTC 还是周日，上海已是周一 —— 两段日子都不同
+                {"2026-12-27T17:30:00Z", "cn", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "2027-01-04（周一）至2027-01-10（周日）", "2027-01-04 (Mon) to 2027-01-10 (Sun)", ""},
+                {"2026-12-27T17:30:00Z", "intl", "2026-12-27（周日）至2027-01-02（周六）", "2026-12-27 (Sun) to 2027-01-02 (Sat)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"}};
+        for (boolean standingTask : new boolean[] {false, true}) {
+            when(messageService.conversationScopeOf("conv-1")).thenReturn(standingTask ? ConversationIssuanceService.ASSIGNMENT_SCOPE : null);
+            for (boolean english : new boolean[] {false, true}) {
+                when(appLanguageService.isEnglish()).thenReturn(english);
+                for (String[] c : cases) {
+                    assembler.setUserClockForTest(new com.checkba.service.UserClock(false, c[1],
+                            java.time.Clock.fixed(java.time.Instant.parse(c[0]), java.time.ZoneOffset.UTC)));
+                    String asked = standingTask
+                            ? com.checkba.service.assignment.AssignmentPrompt.build(task, null, "2026-12-26 09:00", List.of())
+                            : english ? "What dates do I need to watch over the next week?" : "接下来一周，我有哪些要盯的日期？";
+                    String prompt = ((SystemMessage) assembler.assemble("conv-1", "run-1", asked, null, null, null, null, "88",
+                            standingTask ? AgentMode.ASK : AgentMode.AGENT, 1L, null).get(0)).text();
+                    String dates = prompt.substring(prompt.indexOf(ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR));
+                    String where = standingTask + " " + english + " " + c[0] + " " + c[1] + "\n" + dates;
+                    assertTrue(dates.contains(english ? "means seven days starting today: " + c[3] + "." : "指今天起的七天：" + c[2] + "；"), where);
+                    assertTrue(dates.contains(english ? "; next week " + c[5] + "." : "；下周 " + c[4] + "。"), where);
+                    assertTrue(dates.contains(english ? "State the dates of the range you used in the answer." : "回答里写明所用的起止日期。"), where);
+                    assertEquals(!c[6].isEmpty(), dates.contains(english ? "also name every item due from today, 2026-12-2"
+                            : "到期的，每一项都另用一句话点出，没有就不提。"), where);
+                }
+            }
+        }
     }
 
     @Test
@@ -2147,11 +2258,13 @@ class ContextAssemblerServiceTest {
         }
         com.checkba.service.AppLanguageService lang = mock(com.checkba.service.AppLanguageService.class);
         when(lang.isEnglish()).thenReturn(english);
-        return new ContextAssemblerService(
+        ContextAssemblerService built = new ContextAssemblerService(
                 legalTools, mockedMessageService(), mock(FileContextLoader.class),
                 new AiContextProperties(), mockedSkillRouter(), new ClientCapabilityService(),
                 new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
                 lang, factory, fileService);
+        built.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
+        return built;
     }
 
     @Test
@@ -2449,5 +2562,79 @@ class ContextAssemblerServiceTest {
         capabilityService.record("conv-1", "office", "word");
         assertFalse(((SystemMessage) assembler.assemble("conv-1", "run-1", "写一封函", null, null, null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text()
                 .contains("问到本案的日期、期限、近期安排时"));
+    }
+
+    /** 日期旁边的星期（dev-board#2662）：文件的内容只写在系统消息里，也算本轮材料；用真实组装出的消息，不是手写的。 */
+    private static final String WEEKDAY_ANSWER = "传票上开庭时间是2026年12月24日（星期三）。";
+
+    private static String checkWeekdays(List<ChatMessage> messages) {
+        return WeekdayFix.fix(WEEKDAY_ANSWER, new WeekdayFix.Sources(messages));
+    }
+
+    @Test
+    @DisplayName("文件里就这么印的星期不改：附件、打开的文档、选中的文字、光标所在的段落都算材料")
+    void weekdaysPrintedInAttachedOrOpenFilesAreMaterial() {
+        String print = "开庭时间：12月24日（星期三）上午9时";
+        assertEquals("传票上开庭时间是2026年12月24日（星期四）。", checkWeekdays(assembleMessages(null)), "without the file it is touched");
+
+        when(legalTools.read_document("777")).thenReturn(print);
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(assembler.assemble("conv-1", "run-1", "哪天开庭", List.of(attachment("777", "传票.docx")), null,
+                null, null, "88", AgentMode.AGENT, 1L, null)), "attachment");
+
+        when(legalTools.read_document("123")).thenReturn(print);
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(assembleMessages(activeDoc())), "open document");
+
+        when(legalTools.read_document("123")).thenReturn("合作协议");
+        AiAgentController.ContextItem selected = activeDoc();
+        selected.setSelectionText(print);
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(assembleMessages(selected)), "selected text");
+        AiAgentController.ContextItem cursor = activeDoc();
+        cursor.setCursorParagraphText(print);
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(assembleMessages(cursor)), "cursor paragraph");
+    }
+
+    @Test
+    @DisplayName("附件里有同月同日的另一年：写的星期合那一年就不动；附件里没有这一天、差一天的那天有：多半是日期写错，不动")
+    void datesInTheAttachmentDecideTheYear() {
+        when(legalTools.read_document("777")).thenReturn("合同签订于2025年12月28日。举证期限至2026年12月29日。");
+        List<ChatMessage> messages = assembler.assemble("conv-1", "run-1", "列出日期", List.of(attachment("777", "合同.docx")), null,
+                null, null, "88", AgentMode.AGENT, 1L, null);
+        for (String same : List.of("签订日 2026年12月28日（周日）。", "举证期限 2026年12月30日（周二）。")) {
+            assertEquals(same, WeekdayFix.fix(same, new WeekdayFix.Sources(messages)));
+        }
+        assertEquals("举证期限 2026年12月29日（周二）。", WeekdayFix.fix("举证期限 2026年12月29日（周一）。", new WeekdayFix.Sources(messages)));
+    }
+
+    @Test
+    @DisplayName("前几轮读过的文件随历史带回来，也算材料；模型自己上一轮的话不算")
+    void weekdaysInFilesReadEarlierAreMaterial() {
+        String print = "开庭时间：12月24日（星期三）上午9时";
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "看传票", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT", print, 0L)));
+        assertEquals("传票上开庭时间是2026年12月24日（星期四）。", checkWeekdays(assembleMessages(null)), "the model's own words are not material");
+        ToolRegistry registry = mock(ToolRegistry.class);
+        when(registry.isReadOnlyTool(anyString())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "toolRegistry", registry);
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "看传票", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT",
+                        "<process name=\"读取传票\"><tool_code>extract_file_text({\"fileId\": 1})</tool_code><tool_output status=\"SUCCESS\">" + print + "</tool_output></process>看完了", 0L)));
+        List<ChatMessage> messages = assembleMessages(null);
+        assertTrue(messages.stream().anyMatch(m -> String.valueOf(m).contains(print)), messages.toString());
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(messages));
+    }
+
+    @Test
+    @DisplayName("模型上一轮连年份一起写着的星期是核对后留下的：追问时照旧；上一轮没写年份的不算")
+    void aWeekdayWithItsYearInTheEarlierAnswerIsKept() {
+        for (String earlier : List.of(WEEKDAY_ANSWER, WEEKDAY_ANSWER.replace("2026年", ""))) {
+            when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                    new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "看传票", 0L),
+                    new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT", earlier, 0L)));
+            List<ChatMessage> messages = assembleMessages(null);
+            assertTrue(messages.stream().anyMatch(m -> String.valueOf(m).contains(earlier)), messages.toString());
+            assertEquals(earlier.equals(WEEKDAY_ANSWER) ? WEEKDAY_ANSWER : "传票上开庭时间是2026年12月24日（星期四）。", checkWeekdays(messages));
+        }
     }
 }

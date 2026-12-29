@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Entri yang diterima tidak boleh diubah.",
   "offline": {
     "offlineTitle": "Aplikasi desktop di luar talian",
-    "offlineBody": "Arahan tetap berjalan pada AI WorkDeck desktop. Buka pada komputer anda, kemudian semak semula di sini.",
+    "offlineBody": "Arahan tetap berjalan pada [[brand]] desktop. Buka pada komputer anda, kemudian semak semula di sini.",
     "noDesktopTitle": "Tiada desktop disambungkan",
-    "noDesktopBody": "Log masuk dengan akaun ini pada AI WorkDeck desktop dan tambah arahan tetap.",
+    "noDesktopBody": "Log masuk dengan akaun ini pada [[brand]] desktop dan tambah arahan tetap.",
     "timeoutTitle": "Tidak dapat menghubungi desktop",
     "timeoutBody": "Aplikasi desktop tidak memberi respons tepat pada masanya. Semak sambungan dan cuba lagi.",
     "lastSeen": "Terakhir dalam talian: {time}"

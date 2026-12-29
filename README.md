@@ -130,18 +130,35 @@ Two minutes, one task — 19 short episodes on the [website](https://workdeck.ai
 
 ## Try it
 
-**Authenticated local demo (no model key or manual sign-in).** With Docker running, JDK 21, Maven 3, Node 20+, and Chrome/Edge installed, run from a source checkout:
+**Authenticated local demo (no model key or manual sign-in).** With Docker running, JDK 21, Node.js (22+ recommended), and Chrome/Edge installed (plus Maven 3 when building locally), follow [getting started](docs/getting-started.md) (mainland China: download the pinned source tarball from Beijing OSS and verify its SHA256; other regions: clone the pinned tag from GitHub) and run:
 
 ```bash
 ./scripts/quickstart.sh
 ```
 
-The command creates an isolated demo account and automatically opens four fictional case documents in a dedicated browser profile. The anonymous Docker demo is retired; existing volumes are preserved. An authenticated Docker entry is planned for 0.95.1. See [getting started](docs/getting-started.md).
+The command creates an isolated demo account, verifies and uses the commit-matched prebuilt backend by default when bundled with the source tarball (falling back to a local Maven build on mismatch or failure; set `AWD_NO_PREBUILT=1` to disable), and automatically opens four fictional case documents in a dedicated browser profile. The anonymous Docker demo is retired; existing volumes are preserved. An authenticated Docker entry is planned for 0.95.1. See [getting started](docs/getting-started.md).
 
 - **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://workdeck.ai/web?lang=en) · [website](https://workdeck.ai/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.
 - **Read the engineering notes:** [Running LibreOffice WASM in Electron & Precise LLM Redlines](docs/engineering/libreoffice-wasm-and-reviewable-redlines.md).
 - **Know the data paths:** desktop editing uses local storage by default; cloud models, platform services, hosted add-ins and sync have different data paths. Self-hosting requires configuration and deployment-specific verification. See [Privacy and service data flows](legal/PRIVACY.md) and the [Security, network egress & tamper-evident archive audit](docs/security-and-network-audit.md).
+
+<a id="own-brand"></a>
+
+### Your own brand on your own servers
+
+Names, logo, colours, company, domains, public keys, legal texts and your own AI skills live in one **brand folder** outside this repo. No code changes, so you keep merging our releases. Works from `v0.100.0`; examples are in [`brand/fixtures/`](brand/fixtures/).
+
+```bash
+node brand/tools/new-brand.mjs ~/my-brand --id mybrand --domain example.com --name-zh 产品名 --name-en Name --company-zh 公司全称 --company-en "Company Ltd"
+node brand/tools/validate.mjs --draft ~/my-brand      # what is missing and where to get it
+node brand/tools/validate.mjs --release ~/my-brand    # must pass before a build
+AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # desktop app
+```
+
+[`deploy/self-host/awd-host.sh`](deploy/self-host/awd-host.sh) installs the servers; `BRAND_DIR` in its `host.env` names the brand folder. The website and the phone apps are in [aiworkdeck-website](https://github.com/AI-WorkDeck/aiworkdeck-website) and [aiworkdeck-mobile](https://github.com/AI-WorkDeck/aiworkdeck-mobile) and build from the same folder.
+
+Read first what the code cannot tell you: [brand folder reference](brand/README.md), and three handbooks in Chinese: [rebranding](docs/rebranding.zh-CN.md) · [self-hosting](docs/self-hosting.zh-CN.md) · [own skills](docs/own-skills.zh-CN.md).
 
 <a id="what-you-can-inspect-today"></a>
 
@@ -162,7 +179,7 @@ The repository contains the desktop app, workbench, agent backend, document-edit
 
 <a id="contributing"></a>
 
-**Contribute.** A small reproducible case is especially valuable: a document that loses formatting, a source link that no longer resolves, an edit that fails to round-trip, or an unclear setup step. Use synthetic or redacted materials, and discuss large changes in an [issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) first. Read the [contribution guide](.github/CONTRIBUTING.md). Code contributions require a one-time [CLA](legal/CLA.md); contributors retain copyright and grant the steward dual-licensing rights. Substantial API changes use the [RFC process](GOVERNANCE.md#rfc-process); the [governance model](GOVERNANCE.md), [maintainers](MAINTAINERS.md), and [contributor directory](https://workdeck.ai/en/contributors) are public; merged code contributors and published marketplace authors are named there. Plugin and Skill authors can publish through the marketplace ([China](https://workdeck.ai/zh/plugins) · [International](https://www.workdeck.ai/en/plugins)) under the [marketplace terms](legal/MARKETPLACE-TERMS.md); funded tasks follow the [bounty policy](BOUNTIES.md), with availability and amounts set per issue.
+**Contribute.** A small reproducible case is especially valuable: a document that loses formatting, a source link that no longer resolves, an edit that fails to round-trip, or an unclear setup step. Use synthetic or redacted materials, and discuss large changes in an [issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) first. Read the [contribution guide](.github/CONTRIBUTING.md). Code contributions require a one-time [CLA](legal/CLA.md); contributors retain copyright and grant the steward dual-licensing rights. Substantial API changes use the [RFC process](GOVERNANCE.md#rfc-process); the [governance model](GOVERNANCE.md), [maintainers](MAINTAINERS.md), and [contributor directory](https://workdeck.ai/en/contributors) are public; merged code contributors and published marketplace authors are named there. Plugin and Skill authors can publish through the marketplace ([China](https://workdeck.ai/zh/plugins) · [International](https://www.workdeck.ai/en/plugins)) under the [marketplace terms](legal/MARKETPLACE-TERMS.md).
 
 <a id="roadmap"></a>
 
@@ -176,8 +193,6 @@ AI WorkDeck is an open-source exploration rooted in day-to-day legal work, devel
 
 The steward is **北京公富信息技术有限公司 (BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED)**. The same entity operates the domestic and international offerings. Commercial licensing covers the steward's code; third-party components retain their own terms. See [AGPL-3.0-or-later](legal/LICENSE), [commercial licensing](legal/COMMERCIAL-LICENSE.md), [third-party components](legal/THIRD-PARTY-COMPONENTS.md), and [trademarks](legal/TRADEMARKS.md).
 
-<a id="community-fund"></a>
-
-The steward's existing policy allocates **20% of net commercial-licensing revenue** to a community fund for bounties, Skill-creation grants, and community events. This is a public policy that may be adjusted prospectively, not an individual contractual entitlement. Governance roles carry technical authority; economic terms are set separately in the [bounty policy](BOUNTIES.md) and [marketplace terms](legal/MARKETPLACE-TERMS.md).
+Governance roles carry technical authority; economic terms are set separately in the [marketplace terms](legal/MARKETPLACE-TERMS.md).
 
 For licensing needs outside AGPL, contact [hi@aiworkdeck.com](mailto:hi@aiworkdeck.com); the [commercial license](legal/COMMERCIAL-LICENSE.md) sets out the applicable terms.

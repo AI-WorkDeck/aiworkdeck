@@ -22,8 +22,8 @@ export default {
   notIncludedState: '本版本不含',
   notIncludedNote: '本版本（企业洁净版）不包含该组件，因此它所支持的功能（{unlocks}）在此不可用，其余功能不受影响。',
 
-  promptWithModel: '需要下载“{name}”（约 {runtime} MB；含模型约 {total} MB）。落盘于 ~/.aiworkdeck，可在“设置 → 组件管理”卸载释放。',
-  promptNoModel: '需要下载“{name}”（约 {runtime} MB）。落盘于 ~/.aiworkdeck，可在“设置 → 组件管理”卸载释放。',
+  promptWithModel: '需要下载“{name}”（约 {runtime} MB；含模型约 {total} MB）。落盘于 ~/[[data.dir]]，可在“设置 → 组件管理”卸载释放。',
+  promptNoModel: '需要下载“{name}”（约 {runtime} MB）。落盘于 ~/[[data.dir]]，可在“设置 → 组件管理”卸载释放。',
   promptUsage: '它用于：{unlocks}。不下载则：{impact}；其余功能不受影响。',
 
   sizeUnknown: '体积获取中…',
@@ -41,7 +41,7 @@ export default {
   stateExtractingRuntime: '正在解压 {percent}%',
   stateCheckingRuntime: '正在核对文件…',
   stateFinalizingRuntime: '正在写入…',
-  errorStalled: '长时间没有进展，已停止等待。请重试；仍失败可查看 ~/.aiworkdeck/logs 下的后端日志。',
+  errorStalled: '长时间没有进展，已停止等待。请重试；仍失败可查看 ~/[[data.dir]]/logs 下的后端日志。',
   errorBackendRestarted: '后台服务已重启，下载被中断，请重试。',
   stateFailed: '准备失败：{msg}',
   progressTotal: '总进度 {done}/{count}（{percent}%）',

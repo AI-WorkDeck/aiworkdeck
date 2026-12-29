@@ -29,6 +29,10 @@ public class StartupDataInitializer implements SmartInitializingSingleton {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.assistant.AssistantMigration assistants;
 
+    /** dev-board#2908：升级来的库里抽取列 id 字段仍是 varchar(2048)。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.extraction.ExtractionColumnTypeRepair extractionColumns;
+
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.context.ConfigurableApplicationContext context;
 
@@ -46,6 +50,8 @@ public class StartupDataInitializer implements SmartInitializingSingleton {
         providers.onStartup();
         // 插件加载可以提交任务，恢复必须先于插件执行；新任务不能被误认作上轮的孤儿。
         jobs.recoverOrphans();
+        // 放在第一次 JPA 查询之后（Hibernate 建表/加列已完成）、接收请求之前；失败只记日志，不挡启动
+        if (extractionColumns != null) extractionColumns.repair();
         // 内置插件安装和禁用状态读取先于加载；技能扫描需要已完整加载的插件目录。
         plugins.init();
         skills.init();

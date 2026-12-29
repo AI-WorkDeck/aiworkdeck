@@ -84,7 +84,7 @@ async function fixture({ stream = false } = {}) {
   }
   const values = {
     getFileBytesUrl: id => `/synthetic/${id}/download`, getAuthHeaders: () => ({}), getSessionId: () => '', buildStreamUrl: url => url,
-    host: {}, MediaPlayer: {}, ArchiveEntriesPane: {}, previewKindOf: () => '', shouldGrabMediaFocus: () => false,
+    host: {}, isDesktopHost: () => false, isClientPortalBuild: () => false, MediaPlayer: {}, ArchiveEntriesPane: {}, previewKindOf: () => '', shouldGrabMediaFocus: () => false,
     ...locator, ...zoom, console: quiet, XMLHttpRequest: Xhr,
     URL: { createObjectURL: blob => { const url = `blob:synthetic-${++sequence}`; urls.set(url, blob); return url }, revokeObjectURL: url => revoked.push(url) },
     window: { addEventListener() {}, removeEventListener() {} }, uni,

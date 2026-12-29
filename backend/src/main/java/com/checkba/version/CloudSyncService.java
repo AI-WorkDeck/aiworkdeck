@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONArray;
@@ -54,6 +55,8 @@ public class CloudSyncService {
     private final CloudConnectionRepository connectionRepository;
     private final ProjectRemoteRepository remoteRepository;
     private final ProjectRepository projectRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.addin.GitRepoLinkStore gitRepoLinks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.version.cloud.ProjectObjectSyncService objectSync;
@@ -651,7 +654,8 @@ public class CloudSyncService {
         try {
             // Preserve the project row if object cleanup fails, so the remaining bytes stay attributable.
             repoService.objects().deleteProject(localProjectId);
-            projectRepository.delete(project);
+            if (gitRepoLinks != null) gitRepoLinks.deleteWithProject(localProjectId);
+            else projectRepository.delete(project);
         } catch (Exception e) {
             log.warn("接入失败清理本地项目行失败: project={}", localProjectId, e);
         }
@@ -820,7 +824,7 @@ public class CloudSyncService {
             } catch (VersionException e) {
                 if (!background || isAccessRefused(e) || e.isUserFacing() || attempt >= backgroundRetryDelaysMs.length) throw e;
                 long delay = backgroundRetryDelaysMs[attempt++];
-                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, e.toString());
+                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, LogSafe.why(e));
                 try {
                     Thread.sleep(delay);
                 } catch (InterruptedException ie) {
@@ -1517,7 +1521,10 @@ public class CloudSyncService {
      * {@code remoteUserId} 是**案件库那一侧**的 userId（参与人列表里的 userId），与本机
      * user.id 是两个 id 空间。权限规则（不能移自己、参与者只能移只读与客户）都在案件库判。
      */
-    public void proxyRemoveMember(long projectId, long remoteUserId) {
+    /**
+     * @return 案件库是否回报「这是通用码客户，通用码已一并作废」（dev-board#2967）；老案件库不回这个字段，按 false。
+     */
+    public boolean proxyRemoveMember(long projectId, long remoteUserId) {
         ProjectRemote remote = requireRemoteBinding(projectId);
         CloudConnection conn = connectionOf(remote);
         JSONObject resp = JSONUtil.parseObj(withCloudEpoch(boundCloudEpoch(projectId,conn,remote),()->httpDelete(
@@ -1528,6 +1535,8 @@ public class CloudSyncService {
                     "没能移出：" + resp.getStr("message", "请重试"),
                     "Couldn't remove: " + resp.getStr("message", "please try again")));
         }
+        JSONObject data = resp.getJSONObject("data");
+        return data != null && data.getBool("sharedCodeRevoked", false);
     }
 
     /**
@@ -2006,7 +2015,7 @@ public class CloudSyncService {
         java.net.URI origin=java.net.URI.create(server);
         return "https".equalsIgnoreCase(origin.getScheme()) && origin.getUserInfo()==null
                 && (origin.getPort()==-1 || origin.getPort()==443) && origin.getHost()!=null
-                && java.util.Set.of("case.aiworkdeck.com","case.workdeck.ai").contains(origin.getHost().toLowerCase(java.util.Locale.ROOT));
+                && com.checkba.brand.BrandConfig.get().caseLibraryHosts().contains(origin.getHost().toLowerCase(java.util.Locale.ROOT));
     }
 
     /** Explicit connection starts one permission snapshot; only a real 404 enables old servers. */

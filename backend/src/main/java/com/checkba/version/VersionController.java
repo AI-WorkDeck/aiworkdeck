@@ -821,8 +821,8 @@ public class VersionController {
             receipt.result = data;
         } catch (RuntimeException error) {
             log.warn("Exit version submission failed: project={}", projectId, error);
-            String message = error instanceof VersionException version && version.isUserFacing()
-                    ? error.getMessage() : LangText.of("提交未完成，请检查项目后重试", "Submission did not complete; check the project before retrying");
+            String message = VersionException.userMessage(error,
+                    LangText.of("提交未完成，请检查项目后重试", "Submission did not complete; check the project before retrying"));
             receipt.result = Map.of("receiptState", "FAILED", "message", message);
         }
         return ok(receipt.result);
@@ -1258,7 +1258,8 @@ public class VersionController {
         trackOp("revert");
         return ok(Map.of(
                 "sha", result.sha() == null ? "" : result.sha(),
-                "affectedFileIds", result.affectedFileIds()));
+                "affectedFileIds", result.affectedFileIds(),
+                "aiBlockedCount", result.aiBlockedCount()));
     }
 
     // ---- 稿：创建、双向切线、采纳/裁决/中止/放弃（spec 第 3 期 Task 5） --------
@@ -1429,7 +1430,7 @@ public class VersionController {
      */
     @ExceptionHandler(VersionException.class)
     public ResponseEntity<Map<String, Object>> onVersionError(VersionException e) {
-        e = VersionException.surfaceForeignRepository(e);
+        e = VersionException.surfaceActionable(e);
         // C45: 「正在整理版本」 (VERSION_BUSY) is an expected answer while a share or sync holds the case; the page polls
         // status every few hundred ms then. Not an error: no stack, no telemetry error.
         if ("VERSION_BUSY".equals(e.getKind())) {

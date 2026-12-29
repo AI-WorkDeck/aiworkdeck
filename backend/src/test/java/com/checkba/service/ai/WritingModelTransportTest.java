@@ -23,6 +23,11 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class WritingModelTransportTest {
+    /** Official channels always hand back the OpenRouter transport; the declared type is the shared interface (dev-board#2863). */
+    private static OpenRouterStreamingChatModel openRouter(CancellableStreamingChatModel model) {
+        return (OpenRouterStreamingChatModel) model;
+    }
+
     HttpServer server;
     ExecutorService executor;
     AtomicReference<String> body = new AtomicReference<>();
@@ -71,7 +76,7 @@ class WritingModelTransportTest {
         var tools = List.of(ToolSpecification.builder().name("example").description("synthetic").build());
         Collector first = new Collector(); m.generate(messages, tools, first); first.await();
         String baseline = body.get(); assertFalse(new ObjectMapper().readTree(baseline).has("max_tokens"));
-        Collector writing = new Collector(); m.generateCancellable(messages, 256, writing); writing.await();
+        Collector writing = new Collector(); openRouter(m).generateCancellable(messages, 256, writing); writing.await();
         assertEquals(256, new ObjectMapper().readTree(body.get()).path("max_tokens").asInt());
         Collector last = new Collector(); m.generate(messages, tools, last); last.await();
         assertEquals(baseline, body.get());
@@ -87,7 +92,7 @@ class WritingModelTransportTest {
     @Test void invalidCapIsRejectedBeforeAnyHttp() {
         serve(); var m = model("openai/gpt-4o", Duration.ofSeconds(3));
         for (int cap : new int[]{-1, 0, 255, 8193}) assertThrows(IllegalArgumentException.class,
-                () -> m.generateCancellable(List.of(UserMessage.from("synthetic")), cap, new Collector()));
+                () -> openRouter(m).generateCancellable(List.of(UserMessage.from("synthetic")), cap, new Collector()));
         assertEquals(0, requests.get());
     }
     @Test void cancellationClosesHttpStreamAndSettlesOnce() throws Exception {
@@ -140,21 +145,21 @@ class WritingModelTransportTest {
         var f = factory("OPENROUTER", props, mock(PlatformAiChannel.class));
         var m = f.getWritingModel(Duration.ofSeconds(2));
         assertNotSame(m, f.getWritingModel(Duration.ofSeconds(2))); assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(), m.modelName());
-        Collector c = new Collector(); m.generateCancellable(List.of(UserMessage.from("synthetic")), 512, c); c.await();
+        Collector c = new Collector(); openRouter(m).generateCancellable(List.of(UserMessage.from("synthetic")), 512, c); c.await();
         assertEquals("Bearer synthetic-byok", auth.get());
     }
     @Test void factoryUsesPlatformCredential() throws Exception {
         serve(); AiModelProperties props = new AiModelProperties(); props.getOpenRouter().setBaseUrl(url()); props.getOpenRouter().setApiKey("wrong-byok");
         var platform = mock(PlatformAiChannel.class); when(platform.apiKey()).thenReturn("synthetic-platform");
         var m = factory("AWD_CLOUD", props, platform).getWritingModel(Duration.ofSeconds(2));
-        Collector c = new Collector(); m.generateCancellable(List.of(UserMessage.from("synthetic")), 512, c); c.await();
+        Collector c = new Collector(); openRouter(m).generateCancellable(List.of(UserMessage.from("synthetic")), 512, c); c.await();
         assertEquals("Bearer synthetic-platform", auth.get());
     }
     @Test void platformNeverSendsKeyToByokCustomAddress() throws Exception {
         serve(); AiModelProperties props = new AiModelProperties(); props.getOpenRouter().setBaseUrl(url());
         var platform = mock(PlatformAiChannel.class); when(platform.apiKey()).thenReturn("synthetic-platform");
         var m = factory("AWD_CLOUD", props, platform, "http://127.0.0.1:1/untrusted").getWritingModel(Duration.ofSeconds(2));
-        Collector c = new Collector(); m.generateCancellable(List.of(UserMessage.from("synthetic")), 4096, c); c.await();
+        Collector c = new Collector(); openRouter(m).generateCancellable(List.of(UserMessage.from("synthetic")), 4096, c); c.await();
         assertNull(c.error.get()); assertEquals("Bearer synthetic-platform", auth.get());
         assertEquals(4096, new ObjectMapper().readTree(body.get()).path("max_tokens").asInt());
     }
@@ -199,7 +204,7 @@ class WritingModelTransportTest {
         serve();
         for(String name:List.of("qwen/qwen3.7-flash","qwen/qwen3.8-max-0902","qwen/qwen3.7-max","alibaba/test","openai/gpt-4o")) {
             var m=model(name,Duration.ofSeconds(2)); Collector bounded=new Collector();
-            m.generateCancellable(List.of(UserMessage.from("synthetic")),512,bounded); bounded.await();
+            openRouter(m).generateCancellable(List.of(UserMessage.from("synthetic")),512,bounded); bounded.await();
             var request=new ObjectMapper().readTree(body.get());
             if(name.equals("qwen/qwen3.7-flash")) { assertTrue(request.has("reasoning")); assertFalse(request.path("reasoning").path("enabled").asBoolean(true)); }
             else assertFalse(request.has("reasoning"), "Unverified or mandatory-reasoning models retain defaults: " + name);
@@ -271,16 +276,22 @@ class WritingModelTransportTest {
             var reasoning = new com.checkba.config.AiReasoningProperties();
             reasoning.setModels(List.of("deepseek/deepseek-v4-flash", "moonshotai/kimi-k3", "qwen/qwen3.8-max"));
             reasoning.setEffortDefault("high"); factory.setReasoningPropertiesForTest(reasoning);
+            if (provider.equals("AWD_CLOUD")) { // Grok 4.3 is only on the platform's model list
+                var catalogue = mock(PlatformModelCatalog.class);
+                when(catalogue.resolve(any())).thenAnswer(i -> i.getArgument(0)); when(catalogue.contains(any())).thenReturn(true);
+                when(platform.availableFor(any())).thenReturn(true);
+                org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
+            }
             for (int stage : new int[]{-1, 0, 1}) {
                 var model = stage < 0 ? factory.getAutomaticWritingModel(Duration.ofSeconds(2))
                         : factory.getAutomaticWritingReviewModel(Duration.ofSeconds(2), stage);
                 Collector c = new Collector();
-                model.generateCancellable(List.of(UserMessage.from("synthetic writing")),4096,c); c.await();
+                openRouter(model).generateCancellable(List.of(UserMessage.from("synthetic writing")),4096,c); c.await();
                 assertNull(c.error.get());
                 assertEquals(provider.equals("OPENROUTER") ? "Bearer synthetic-byok" : "Bearer synthetic-platform",auth.get());
                 var request = new ObjectMapper().readTree(body.get());
                 assertEquals(stage < 0 ? "deepseek/deepseek-v4-flash" : stage == 0 ? AllowedModels.KIMI_K3.getModelId()
-                        : AllowedModels.QWEN_3_8_MAX.getModelId(),request.path("model").asText());
+                        : provider.equals("OPENROUTER") ? AllowedModels.QWEN_3_8_MAX.getModelId() : "x-ai/grok-4.3",request.path("model").asText());
                 assertEquals(4096,request.path("max_tokens").asInt());
                 assertEquals(stage <= 0 ? "high" : "low",request.path("reasoning").path("effort").asText());
                 assertFalse(request.path("reasoning").has("enabled"));
@@ -303,14 +314,15 @@ class WritingModelTransportTest {
         try {
             var m = model("openai/gpt-4o", Duration.ofSeconds(2));
             Collector bounded = new Collector();
-            m.generateCancellable(List.of(UserMessage.from("synthetic")), 512, bounded); bounded.await();
+            openRouter(m).generateCancellable(List.of(UserMessage.from("synthetic")), 512, bounded); bounded.await();
             assertNull(bounded.error.get());
             assertEquals(2, logs.list.size());
             assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage().contains(secret)));
             logs.list.clear();
             Collector normal = new Collector(); m.generate(List.of(UserMessage.from("synthetic")), normal); normal.await();
             assertNull(normal.error.get());
-            assertTrue(logs.list.stream().anyMatch(event -> event.getFormattedMessage().contains(secret)), "Existing normal chat diagnostics remain unchanged");
+            assertEquals(2, logs.list.size(), "normal chat still reports both bad chunks");
+            assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage().contains(secret)), "by length only");
         } finally { logger.detachAppender(logs); logs.stop(); }
     }
 
@@ -335,7 +347,7 @@ class WritingModelTransportTest {
                 Collector c = new Collector();
                 var model = review ? factory.getAutomaticWritingReviewModel(Duration.ofSeconds(2), 0)
                         : factory.getAutomaticWritingModel(Duration.ofSeconds(2));
-                model.generateCancellable(List.of(UserMessage.from("synthetic")), 4096, c); c.await();
+                openRouter(model).generateCancellable(List.of(UserMessage.from("synthetic")), 4096, c); c.await();
                 assertNull(c.error.get());
                 var request = new ObjectMapper().readTree(body.get());
                 assertEquals("throughput", request.path("provider").path("sort").asText());
@@ -369,7 +381,7 @@ class WritingModelTransportTest {
         for (boolean disconnect : new boolean[]{false, true}) {
             closeBeforeHeaders.set(disconnect); requests.set(0);
             var c = new RoutedCollector();
-            model.generateCancellable(List.of(UserMessage.from("synthetic")), 512, c); c.await();
+            openRouter(model).generateCancellable(List.of(UserMessage.from("synthetic")), 512, c); c.await();
             assertNotNull(c.error.get()); assertEquals(1, c.terminal.get()); assertEquals(1, requests.get());
             var request = new ObjectMapper().readTree(body.get());
             assertEquals("latency", request.path("provider").path("sort").asText());

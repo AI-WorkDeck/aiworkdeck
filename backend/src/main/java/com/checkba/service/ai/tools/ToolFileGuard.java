@@ -59,14 +59,30 @@ public final class ToolFileGuard {
         Long currentProjectId = ProjectContextHolder.getProjectIdAsLong();
         if (currentProjectId == null) return notFound(file.getId());
         if (currentProjectId.equals(file.getProjectId())) {
-            return null;
+            return rejectIfAiBlocked(file, fileAccess);
         }
         if (fileAccess != null
                 && ProjectContextHolder.mayReadProject(file.getProjectId())
                 && fileAccess.canRead(file, ProjectContextHolder.getUserId())) {
-            return null;
+            return rejectIfAiBlocked(file, fileAccess);
         }
         return notFound(file.getId());
+    }
+
+    /** The lawyer keeps this file away from the AI (dev-board#2801). Checked after access, so nobody learns more than before. */
+    public static String rejectIfAiBlocked(ProjectFile file, com.checkba.service.ProjectFileAccessService fileAccess) {
+        if (com.checkba.service.ProjectFileAccessService.canAiRead(file)) return null;
+        String refusal = fileAccess == null ? null : fileAccess.aiRefusal(file);
+        return "Error: " + (refusal == null ? com.checkba.service.ProjectFileAccessService.aiBlockedNotice() : refusal);
+    }
+
+    /** The name a list shows the model. A file name can carry the very name that was redacted. */
+    public static String listedName(ProjectFile file) {
+        return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? file.getName() : keptName();
+    }
+
+    public static String keptName() {
+        return com.checkba.service.ProjectFileAccessService.aiBlockedName();
     }
 
     /** 按编号取本项目里的一份文件；查不到、已删除、在别的项目里都是 null（回 {@link #notInProject}）。 */
@@ -81,7 +97,7 @@ public final class ToolFileGuard {
     }
 
     /** 写入与本项目工具的「本项目里没有这个文件」：查不到、已删除、在别的项目里都回这一句。 */
-    public static String notInProject(Long fileId) {
+    public static String notInProject(Object fileId) {
         return "Error: there is no file with ID " + fileId + " in the current project.";
     }
 

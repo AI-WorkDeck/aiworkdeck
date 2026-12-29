@@ -24,6 +24,19 @@ public class TokenUsageService {
     private final TokenUsageRepository tokenUsageRepository;
     private final ChatModelFactory chatModelFactory;
     private final PlatformUsageAccountant platformUsageAccountant;
+    private com.checkba.service.site.SiteProfileService sites;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSites(com.checkba.service.site.SiteProfileService sites) {
+        this.sites = sites;
+    }
+
+    /** 一条新用量，记着此刻所在的站点（匿名统计只发往那里）。 */
+    private com.checkba.model.entity.TokenUsage newUsage() {
+        com.checkba.model.entity.TokenUsage entity = new com.checkba.model.entity.TokenUsage();
+        if (sites != null) entity.setSite(sites.statisticsSite());
+        return entity;
+    }
 
     /**
      * 记录 Token 使用情况和成本。
@@ -77,7 +90,7 @@ public class TokenUsageService {
         if (usage == null) return null;
 
         try {
-            com.checkba.model.entity.TokenUsage entity = new com.checkba.model.entity.TokenUsage();
+            com.checkba.model.entity.TokenUsage entity = newUsage();
             entity.setProjectId(projectId);
             entity.setUserId(userId);
             // model 列非空约束：空 modelId（走供应商默认模型的请求）落 "default"，
@@ -100,6 +113,7 @@ public class TokenUsageService {
                 entity.setCost(null);
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_PLATFORM);
                 entity.setProviderCost(providerCost);
+                rememberTurn(entity);
             } else {
                 entity.setCost(calculateCost(modelId, promptTokens, completionTokens));
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_ESTIMATE);
@@ -116,6 +130,40 @@ public class TokenUsageService {
         } catch (Exception e) {
             log.error("Failed to record token usage", e);
             return null;
+        }
+    }
+
+    private com.checkba.service.account.AccountService accountService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAccountService(com.checkba.service.account.AccountService accountService) {
+        this.accountService = accountService;
+    }
+
+    /** What Recent Usage needs to match this call with the website's charge (dev-board#2632). */
+    private void rememberTurn(com.checkba.model.entity.TokenUsage entity) {
+        String tag = TurnGenerations.claim(entity.getPromptTokens(), entity.getCompletionTokens(), PlatformTurnScope.current());
+        entity.setTurnTag(tag);
+        if (PlatformTurnScope.hadUntaggedSpend(tag)) entity.setPresentationSpend(true);
+        java.util.Optional<String> payer = PAYER.get();
+        entity.setBilledTo(payer != null ? payer.orElse(null) : billingAccountOrNull());
+    }
+
+    /** Set while a call is recorded that was sent earlier: the machine can have changed account since. */
+    private static final ThreadLocal<java.util.Optional<String>> PAYER = new ThreadLocal<>();
+
+    /** Who pays for a platform call that is sent now; null when unknown. */
+    public String billingAccountOrNull() {
+        return accountService == null ? null : accountService.billingAccountOrNull();
+    }
+
+    /** Runs {@code record} so that its rows name {@code payer}, the account at the time the call was sent. */
+    static void billedTo(String payer, Runnable record) {
+        PAYER.set(java.util.Optional.ofNullable(payer));
+        try {
+            record.run();
+        } finally {
+            PAYER.remove();
         }
     }
 
@@ -144,7 +192,7 @@ public class TokenUsageService {
     @Transactional
     public void recordDecisionUsage(Long projectId, Long userId, String conversationId, String model,
                                     int inputTokens, int outputTokens, BigDecimal providerCost, boolean platform) {
-        com.checkba.model.entity.TokenUsage entity = new com.checkba.model.entity.TokenUsage();
+        com.checkba.model.entity.TokenUsage entity = newUsage();
         entity.setProjectId(projectId);
         entity.setUserId(userId);
         entity.setConversationId(conversationId);
@@ -156,6 +204,7 @@ public class TokenUsageService {
         entity.setCost(platform ? null : providerCost);
         entity.setCostSource(platform ? PlatformUsageAccountant.SOURCE_PLATFORM
                 : PlatformUsageAccountant.SOURCE_ESTIMATE);
+        if (platform) rememberTurn(entity);
         tokenUsageRepository.save(entity);
         if (platform) scheduleReconcile(entity.getId(), userId);
     }

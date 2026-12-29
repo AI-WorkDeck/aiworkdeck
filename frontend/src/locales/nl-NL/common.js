@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "De cloudtoegang is gewijzigd. Vernieuw de pagina of open de app opnieuw om verder te gaan. Lokale bestanden worden niet verwijderd.",
   workspaceSessionUnavailable: "De werkruimtesessie kon niet worden hersteld",
   "confirm": "Bevestigen",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "Aanvraag mislukt ({status})",
   "tooManyRequests": "Te veel verzoeken. Wacht even en probeer het opnieuw",
   "smsVerificationRequired": "Deze actie vereist SMS-verificatie",
-  "freeQuotaExceeded": "U hebt al uw gratis credits verbruikt",
   "serviceErrorRetryLater": "Servicefout. Probeer het later opnieuw",
   "loginExpired": "Sessie verlopen. Meld u opnieuw aan",
   "uploadFailed": "Uploaden mislukt",

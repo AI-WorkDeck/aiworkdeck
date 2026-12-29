@@ -3,6 +3,8 @@
 // dev-board#2262: the AI summary fallback may say "saved" only when a complete save covers the turn's last write.
 // The editor reports its edit generation (editGen) and loaded-document session (editSession) with every save
 // upload (read at export) and with every AI write receipt (command results; the doc_stream_end flush receipt).
+import { loadWorkerFunctions } from '../lowa-unit/_workerFns.mjs'
+const { officeFileExtension } = loadWorkerFunctions(['officeFileExtension'])
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -29,7 +31,7 @@ function workerHarness() {
   const model = { name: 'doc-1' }
   const deps = {
     self: { crypto: { randomUUID: (() => { let n = 0; return () => 'session-' + (++n) })() } },
-    CANCELLED: {}, INFLIGHT: {}, post: (cmd, payload) => posted.push({ cmd, ...payload }),
+    formatReadOnlyModel: null, CANCELLED: {}, INFLIGHT: {}, post: (cmd, payload) => posted.push({ cmd, ...payload }),
     releaseRetiredParaRanges() {}, noteRedlinesMayHaveBeenRemoved() {}, setRedlineAuthor() {}, agentAuthor: () => 'AI',
     humanAuthor: 'me', AGENT_UNTRACKED_ACTIONS: new Set(), RESOLVE_REVISION_ACTIONS: new Set(),
     FINAL_TEXT_READ_ACTIONS: new Set(['get_document_text']), FINAL_TEXT_ACTIONS: new Set(), SINGLE_EDIT_ACTIONS: new Set(),
@@ -83,21 +85,27 @@ test('a newly loaded document gets a new edit session, so an old number never ma
 test('export_document reads the generation before storing and returns it with the bytes', () => {
   const exportMethod = WORKER.slice(WORKER.indexOf('  export_document(p) {'), WORKER.indexOf('  // 导出当前文档为 PDF 字节'))
   let gen = 4
+  const order = []
   const deps = {
-    IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+    officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
     mkProp: (name, value) => ({ name, value }),
     xModel: { isModified: () => true, storeToURL(_url, props) {
       gen++ // an edit that is not in these bytes must not raise the reported generation
       props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1]))
     } },
     withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, post() {},
-    editReceipt: () => ({ editSession: 'doc-session', editGen: gen }),
+    editReceipt: () => { order.push('receipt'); return { editSession: 'doc-session', editGen: gen } },
     isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null,
+    // keys typed just before the save land first and belong to these bytes (0.98.0 walk C1)
+    drainNativeKeys() { order.push('drain'); gen++ },
+    // a text edit that an earlier export read part-way may end here and report a change: also in these bytes
+    impressSaveStart() { order.push('impress'); gen++; return null }, impressSaveDone() { order.push('checked') },
   }
-  const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
+  const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {}; return {${exportMethod}}`)(...Object.values(deps)).export_document
   const result = run({ name: 'a.docx' })
   assert.equal(result.editSession, 'doc-session')
-  assert.equal(result.editGen, 4)
+  assert.equal(result.editGen, 6, 'the drained keys and an ended text edit are in these bytes; the edit during storeToURL is not')
+  assert.deepEqual(order, ['drain', 'impress', 'receipt', 'checked'], 'drain posted keys and settle the text edit, then read the generation, store, check')
 })
 
 // ---- host: LibreOfficeEditor save upload ----

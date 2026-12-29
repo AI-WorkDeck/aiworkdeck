@@ -44,7 +44,7 @@ final class FakeHost {
             }
             case "write" -> {
                 String name = (String) a[2];
-                String path = "投标材料".equals(name) ? name : folderName((Long) a[1]) + "/" + name;
+                String path = a[1] == null ? name : ("投标材料".equals(name) ? name : folderName((Long) a[1]) + "/" + name);
                 while (read(path) != null) path = path.replaceFirst("(\\.[a-z]+)$", " (1)$1");
                 try { yield files.get(add(path, ((InputStream) a[3]).readAllBytes())); }
                 catch (java.io.IOException e) { throw new RuntimeException(e); }

@@ -5,7 +5,6 @@ package com.checkba.service;
 
 import com.checkba.model.entity.ClipboardItem;
 import com.checkba.repository.ClipboardItemRepository;
-import com.checkba.service.entitlement.EntitlementService;
 import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,8 +40,7 @@ class ClipboardBlobCleanupTest {
         storage = mock(StorageService.class);
         StorageServiceFactory factory = mock(StorageServiceFactory.class);
         when(factory.getStorageService()).thenReturn(storage);
-        EntitlementService entitlement = mock(EntitlementService.class);
-        service = new ClipboardService(repository, factory, entitlement, true);
+        service = new ClipboardService(repository, factory);
     }
 
     private ClipboardItem item(String type, String meta) {

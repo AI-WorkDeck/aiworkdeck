@@ -10,43 +10,44 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script src="brand-art.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 360px; height: 132px; overflow: hidden; }
   body {
-    position: relative; background: #F9FBFA;
+    position: relative; background: rgb(var(--surface));
     font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .frame { position: absolute; inset: 0; border: 1px solid #D2DDD7; z-index: 9; }
+  .frame { position: absolute; inset: 0; border: 1px solid rgb(var(--border)); z-index: 9; }
   .accent {
     position: absolute; left: 0; top: 0; width: 360px; height: 3px;
-    background: linear-gradient(90deg, #1E4D45 0%, #8FA89B 60%, #E8EFEA 100%);
+    background: linear-gradient(90deg, rgb(var(--accent)) 0%, rgb(var(--mint)) 60%, rgb(var(--surface-2)) 100%);
   }
   .logo { position: absolute; left: 17px; top: 14px; width: 30px; height: 30px; } /* 图标自带透明边距，30px 盒子 = 24px 底板 */
   .brand {
     position: absolute; left: 52px; top: 20px;
-    font-size: 14px; font-weight: 600; color: #0B1F1C; letter-spacing: 0.02em;
+    font-size: 14px; font-weight: 600; color: rgb(var(--text)); letter-spacing: 0.02em;
   }
   .close {
     position: absolute; left: 320px; top: 6px; width: 34px; height: 28px;
     display: flex; align-items: center; justify-content: center;
-    color: #5C6763; font-size: 14px;
+    color: rgb(var(--text-3)); font-size: 14px;
   }
   .check {
     position: absolute; left: 20px; top: 60px; width: 20px; height: 20px;
-    border-radius: 50%; background: #E3EDE9;
+    border-radius: 50%; background: rgb(var(--accent-soft));
     display: flex; align-items: center; justify-content: center;
-    color: #1E4D45; font-size: 12px; font-weight: 700;
+    color: rgb(var(--accent)); font-size: 12px; font-weight: 700;
   }
-  .done { position: absolute; left: 48px; top: 61px; font-size: 14px; font-weight: 600; color: #0B1F1C; }
-  .sub { position: absolute; left: 20px; top: 88px; width: 210px; font-size: 11px; line-height: 1.5; color: #5C6763; letter-spacing: 0.01em; }
+  .done { position: absolute; left: 48px; top: 61px; font-size: 14px; font-weight: 600; color: rgb(var(--text)); }
+  .sub { position: absolute; left: 20px; top: 88px; width: 210px; font-size: 11px; line-height: 1.5; color: rgb(var(--text-3)); letter-spacing: 0.01em; }
   .btn {
     position: absolute; left: 236px; top: 80px; width: 104px; height: 36px;
     border-radius: 9px;
-    /* 按钮渐变顶端 #2A6A5D 是 accent #1E4D45 提亮的高光色，不是调色板角色；白字对它 ≥4.5:1 */
-    background: linear-gradient(175deg, #2A6A5D 0%, #1E4D45 85%);
-    box-shadow: 0 5px 14px rgba(30, 77, 69, 0.28);
+    /* 按钮渐变顶端 accent-light 是 accent 提亮的高光色，不是调色板角色；白字对它 ≥4.5:1 */
+    background: linear-gradient(175deg, rgb(var(--accent-light)) 0%, rgb(var(--accent)) 85%);
+    box-shadow: 0 5px 14px rgba(var(--accent), 0.28);
     display: flex; align-items: center; justify-content: center;
     color: #FFFFFF; font-size: 14px; font-weight: 600; letter-spacing: 0.06em; text-indent: 0.06em;
   }
@@ -54,8 +55,8 @@
 </head>
 <body>
   <div class="accent"></div>
-  <img class="logo" src="../icon.png" alt="">
-  <div class="brand">AI WorkDeck</div>
+  <img class="logo" alt="">
+  <div class="brand"></div>
   <div class="close">✕</div>
   <div class="check">✓</div>
   <div class="done" data-zh="安装完成" data-en="Install complete"></div>

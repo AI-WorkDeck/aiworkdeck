@@ -60,6 +60,8 @@ class ImAgentServiceTest {
     AtomicReference<String> prompt;
     Long owner,colleague,client,stranger;
     String project,team;
+    com.checkba.repository.ProjectFileRepository projectFiles;
+    com.checkba.repository.RememberedAiMarkRepository purgedMarks;
 
     @BeforeEach void setup() {
         owner=user("负责人");colleague=user("同事");client=user("客户");stranger=user("局外人");
@@ -81,6 +83,8 @@ class ImAgentServiceTest {
         when(projectPermissions.hasReadPermission(anyLong(),anyLong())).thenAnswer(call -> projectAccess.contains(call.getArgument(0)+":"+call.getArgument(1)));
         ReflectionTestUtils.setField(im,"projectPermissions",projectPermissions);
         ReflectionTestUtils.setField(agent,"projectPermissions",projectPermissions);
+        projectFiles=mock(com.checkba.repository.ProjectFileRepository.class); purgedMarks=mock(com.checkba.repository.RememberedAiMarkRepository.class);
+        ReflectionTestUtils.setField(agent,"projectFiles",projectFiles); ReflectionTestUtils.setField(agent,"purgedMarks",purgedMarks);
     }
 
     Long user(String name) {
@@ -260,7 +264,7 @@ class ImAgentServiceTest {
         ImSharedProjectContext shared=mock(ImSharedProjectContext.class);
         ReflectionTestUtils.setField(agent,"sharedProjects",shared);
         var prepared=new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(42L),"项目起诉状：李某为原告");
-        when(shared.prepare(eq(projectId),anyList(),anyString())).thenReturn(prepared);
+        when(shared.prepare(eq(projectId),anyList(),anyList(),anyString())).thenReturn(prepared);
         long source=send(owner,id,"李某是原告还是被告");reply(owner,id,source);jobs.remove().run();
         assertTrue(prompt.get().contains("李某为原告")); verify(shared).recheck(prepared);
         assertEquals("completed",turns.findById(source).orElseThrow().getStatus());
@@ -275,8 +279,8 @@ class ImAgentServiceTest {
         Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
         ImSharedProjectContext shared=mock(ImSharedProjectContext.class);
         ReflectionTestUtils.setField(agent,"sharedProjects",shared);
-        var prepared=new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(42L),"项目起诉状：李某为原告",List.of("起诉状.docx"),2);
-        when(shared.prepare(eq(projectId),anyList(),anyString())).thenReturn(prepared);
+        var prepared=new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(42L),"项目起诉状：李某为原告",List.of("起诉状.docx"),2,false);
+        when(shared.prepare(eq(projectId),anyList(),anyList(),anyString())).thenReturn(prepared);
         long source=send(owner,id,"李某是原告还是被告");reply(owner,id,source);jobs.remove().run();
         String posted=history(owner,id).stream().filter(row -> "AGENT".equals(row.get("actorType"))).map(row -> String.valueOf(row.get("text"))).findFirst().orElseThrow();
         assertTrue(posted.endsWith("已读取：起诉状.docx；另有 2 个文件未读取"), posted);
@@ -297,10 +301,10 @@ class ImAgentServiceTest {
         call(client,"projectGroup",Map.of("projectId",projectId));
         projectAccess.remove(projectId+":"+client);
         ImSharedProjectContext shared=mock(ImSharedProjectContext.class);ReflectionTestUtils.setField(agent,"sharedProjects",shared);
-        when(shared.prepare(eq(projectId),eq(List.of(owner)),anyString())).thenReturn(new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(),"项目材料"));
+        when(shared.prepare(eq(projectId),eq(List.of(owner)),anyList(),anyString())).thenReturn(new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(),"项目材料"));
         long source=send(owner,id,"继续讨论");reply(owner,id,source);jobs.remove().run();
         assertEquals("completed",turns.findById(source).orElseThrow().getStatus());
-        verify(shared).prepare(eq(projectId),eq(List.of(owner)),anyString());
+        verify(shared).prepare(eq(projectId),eq(List.of(owner)),anyList(),anyString());
         when(model.generate(any(ChatMessage[].class))).thenAnswer(call -> {projectAccess.add(projectId+":"+client);return Response.from(AiMessage.from("受众变化，不应送达"));});
         long second=send(owner,id,"再次讨论");reply(owner,id,second);jobs.remove().run();
         assertEquals("failed",turns.findById(second).orElseThrow().getStatus());
@@ -357,7 +361,7 @@ class ImAgentServiceTest {
         when(models.getPlatformChatModel(any(Duration.class),eq(1800))).thenThrow(new com.checkba.service.account.AccountException(
                 com.checkba.service.account.AccountException.Kind.CONFLICT,"synthetic unavailable account"));
         reply(owner,id,source);jobs.remove().run();
-        var turn=turns.findById(source).orElseThrow();assertEquals("failed",turn.getStatus());assertTrue(turn.getError().contains("额度"));
+        var turn=turns.findById(source).orElseThrow();assertEquals("failed",turn.getStatus());assertTrue(turn.getError().contains("余额"));
         assertEquals(1,history(owner,id).size());verifyNoInteractions(model,usage);
         verify(models,never()).getChatModel(any(),any(Duration.class),any());
     }
@@ -387,4 +391,33 @@ class ImAgentServiceTest {
         assertNull(com.checkba.service.AppLanguageScope.current());
     }
 
+    /** Sent into the chat from a project, an attachment is a copy of that file (dev-board#2801). */
+    @Test void anAttachmentFromAFileKeptFromTheAiIsNotRead() {
+        String kept=UUID.randomUUID().toString(),purged=UUID.randomUUID().toString(),free=UUID.randomUUID().toString();
+        when(projectFiles.isAiBlockedUid(kept)).thenReturn(true); when(purgedMarks.existsByFileUid(purged)).thenReturn(true);
+        String id=group();
+        attach(id,"青禾协议.txt","青禾原件正文",kept);attach(id,"旧协议.txt","已彻底删除的正文",purged);
+        attach(id,"普通协议.txt","普通协议正文",free);file(id,"另传.txt","电脑上传的正文",true);
+        long source=send(owner,id,"总结附件");reply(owner,id,source);jobs.remove().run();
+        for (String hidden:List.of("青禾","旧协议","已彻底删除的正文")) assertFalse(prompt.get().contains(hidden),prompt.get());
+        assertTrue(prompt.get().contains("普通协议正文"));assertTrue(prompt.get().contains("电脑上传的正文"));
+
+        ReflectionTestUtils.setField(agent,"projectFiles",null);
+        long next=send(owner,id,"再总结一次");reply(owner,id,next);jobs.remove().run();
+        assertFalse(prompt.get().contains("普通协议正文"),"without the check, nothing from a project");
+    }
+
+    @Test void anAttachmentMarkedBetweenTheQuestionAndTheAnswerIsNotSentOut() {
+        String uid=UUID.randomUUID().toString(),id=group();attach(id,"协议.txt","协议原件正文",uid);
+        when(projectFiles.isAiBlockedUid(uid)).thenReturn(false,true);
+        long source=send(owner,id,"总结附件");reply(owner,id,source);jobs.remove().run();
+        assertNull(prompt.get());assertEquals("failed",turns.findById(source).orElseThrow().getStatus());
+    }
+
+    private void attach(String id,String name,String text,String uid) {
+        String aid=(String)call(owner,"upload",Map.of("conversationId",id,"name",name,"base64",Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)),
+                "source",Map.of("projectUid",project,"fileUid",uid))).get("id");
+        call(owner,"fileAccess",Map.of("conversationId",id,"attachmentId",aid,"clientVisible",true));
+        call(owner,"send",Map.of("conversationId",id,"clientMessageId",UUID.randomUUID().toString(),"attachmentId",aid));
+    }
 }

@@ -3,6 +3,7 @@
 
 package com.checkba.service.optimizer;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.FeedbackAttachment;
 import com.checkba.model.entity.UserFeedback;
 import com.checkba.service.ai.ChatModelFactory;
@@ -40,7 +41,7 @@ public class FeedbackTriageService {
     // 两个构造器（另一个是测试用的、可注入模型），Spring 必须被明确告知选哪个
     @org.springframework.beans.factory.annotation.Autowired
     public FeedbackTriageService(ChatModelFactory chatModelFactory) {
-        this(chatModelFactory::getChatModel);
+        this(chatModelFactory::getFeedbackTriageModel);
     }
 
     FeedbackTriageService(Function<String, ChatLanguageModel> modelSupplier) {
@@ -75,7 +76,7 @@ public class FeedbackTriageService {
         try {
             raw = modelSupplier.apply(modelId).generate(prompt);
         } catch (Exception e) {
-            log.warn("分诊调用模型失败 feedback {}: {}", FeedbackRef.label(fb), e.toString());
+            log.warn("分诊调用模型失败 feedback {}: {}", FeedbackRef.label(fb), LogSafe.why(e));
             throw new IllegalStateException("分诊失败: " + e.getMessage(), e);
         }
         return parse(raw);
@@ -93,7 +94,7 @@ public class FeedbackTriageService {
                     text(n, "title"), text(n, "summary"), text(n, "severity"), text(n, "reason"), raw);
         } catch (Exception e) {
             // 解析不了不等于「没问题」：降级成转人，绝不当成 NOISE 丢掉
-            log.warn("分诊结果不是合法 JSON，降级转人: {}", e.toString());
+            log.warn("分诊结果不是合法 JSON，降级转人: {}", LogSafe.why(e));
             return new TriageResult(VERDICT_UNCLEAR, 0.0, "分诊结果无法解析",
                     "模型没有按约定返回 JSON。", "unknown",
                     "分诊输出解析失败，原样转人判断。", raw);
@@ -132,7 +133,7 @@ public class FeedbackTriageService {
         boolean hasAudio = attachments.stream().anyMatch(a -> FeedbackAttachment.TYPE_AUDIO.equals(a.getType()));
 
         StringBuilder sb = new StringBuilder();
-        sb.append("你是 AI WorkDeck（面向法律行业的 AI 工作台，Java Spring 后端 + uni-app/Vue3 前端 + Electron 桌面壳）的维护者助手。\n")
+        sb.append(com.checkba.service.LangText.zh("你是 [[brand]]（面向法律行业的 AI 工作台，Java Spring 后端 + uni-app/Vue3 前端 + Electron 桌面壳）的维护者助手。\n"))
                 .append("下面是一条用户从桌面端右下角反馈浮窗提交的反馈。请判断它属于哪一类。\n\n")
                 .append("判定口径：\n")
                 .append("- BUG：描述了一个明确的、可复现或至少可定位的功能缺陷，且信息足以让人直接去改代码。\n")

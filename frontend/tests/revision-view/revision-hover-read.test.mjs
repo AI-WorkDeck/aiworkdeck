@@ -17,7 +17,7 @@ function fixture() {
   } }) }
   const start = source.indexOf('  list_revisions(p) {'), end = source.indexOf('\n  },', start) + 5
   const read = new Function('xModel', 'rangeStartsEqual', 'applyLocator', 'tableFail', 'errStr', 'currentReviewRevision', 'docSeq', 'releaseLocatorCache',
-    `return ({${source.slice(start, end)}}).list_revisions`)(model, () => false, () => {}, message => ({success:false,message}), String, () => 'revision-2', 7, () => {})
+    `const aiAuthorNames = () => ['AI']; return ({${source.slice(start, end)}}).list_revisions`)(model, () => false, () => {}, message => ({success:false,message}), String, () => 'revision-2', 7, () => {})
   return {read, reads, enumerations: () => enumerations}
 }
 test('hover at a late revision reads metadata only for that hit', () => {

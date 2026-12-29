@@ -64,6 +64,8 @@ class SseShutdownTest {
             return members;
         }
         @Bean ProjectFileAccessService projectFileAccessService() { return mock(ProjectFileAccessService.class); }
+        // No JPA in this context; the mocked member service still gets its persistence context injected.
+        @Bean jakarta.persistence.EntityManagerFactory entityManagerFactory() { return mock(jakarta.persistence.EntityManagerFactory.class); }
     }
 
     @RestController

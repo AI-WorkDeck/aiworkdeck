@@ -183,8 +183,11 @@ class MeetingAutoInterviewServiceTest {
         enable(7L);
         MeetingRecording m = meeting(10, MeetingRecording.STATUS_TRANSCRIBED, MeetingRecording.AUTO_PENDING);
         when(meetingService.renderTranscriptText(m)).thenReturn("[00:01] 发言人1：你好\n");
-        service.drafter = (p, u, s, t) -> { throw new IllegalStateException("额度不足"); };
-        service.advance(m);
+        service.drafter = (p, u, s, t) -> { throw new IllegalStateException(com.checkba.util.CapturedLogs.MARK); };
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            service.advance(m);
+            logs.assertClean("generation failed meeting=10", "IllegalStateException");
+        }
         assertEquals(MeetingRecording.AUTO_FAILED, m.getAutoInterview());
         verify(meetingService, never()).saveInterviewDocx(any(), any(), any());
     }
@@ -213,5 +216,20 @@ class MeetingAutoInterviewServiceTest {
         assertEquals(2, chunks.size());
         assertEquals(3, String.join("", chunks).split("\n").length);
         assertTrue(MeetingAutoInterviewService.chunks("  \n").isEmpty());
+    }
+
+    @Test
+    void aRecordingKeptFromTheAiIsNotDraftedFrom() {
+        enable(7L);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.transcriptRefusal(55L)).thenReturn("这份文件已设为不给 AI 看");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "fileAccess", access);
+        MeetingRecording m = meeting(21, MeetingRecording.STATUS_TRANSCRIBED, MeetingRecording.AUTO_PENDING);
+        m.setAudioFileId(55L);
+        when(meetingService.renderTranscriptText(m)).thenReturn("[00:01] 甲：青禾示例有限公司");
+        service.advance(m);
+        assertTrue(drafts.isEmpty());
+        assertEquals(MeetingRecording.AUTO_FAILED, m.getAutoInterview());
+        verify(meetingService, never()).saveInterviewDocx(any(), any(), any());
     }
 }

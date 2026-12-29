@@ -3,6 +3,7 @@
 
 package com.checkba.service.plugin;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.SystemSettingService;
@@ -99,7 +100,7 @@ public class PluginBackgroundService {
             try {
                 run(e);
             } catch (Exception ex) {
-                log.warn("plugin background call failed plugin={} tool={} project={}: {}", e.pluginId(), e.tool(), e.projectId(), ex.toString());
+                log.warn("plugin background call failed plugin={} tool={} project={}: {}", e.pluginId(), e.tool(), e.projectId(), LogSafe.why(ex));
             }
         }
     }

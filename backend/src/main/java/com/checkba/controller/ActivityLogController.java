@@ -20,6 +20,11 @@ public class ActivityLogController {
 
     private final UserActivityLogService userActivityLogService;
     private final com.checkba.service.activity.WorklogSummaryService worklogSummaryService;
+    private final com.checkba.service.ProjectMemberService projectMemberService;
+    private final com.checkba.repository.UserRepository userRepository;
+
+    @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
+    private boolean localMode;
 
     // X-Session-Id 一律 required=false：local-mode 免登请求不带 header，required
     // 会在进 controller 前被 Spring 以 MissingRequestHeaderException 500 掉；
@@ -34,20 +39,42 @@ public class ActivityLogController {
             throw new IllegalArgumentException("未登录");
         }
 
-        userActivityLogService.logActivity(
-                userId,
-                request.getActionType(),
-                request.getTargetId(),
-                request.getTargetName(),
-                request.getDuration(),
-                request.getMetaInfo(),
-                request.getProjectId()
-        );
+        // 客户成员不记录工作时长，带了项目编号的只收本人能读的项目：照常回成功，不落库。
+        // 其他动作类型（内容安全审计、ai_tool 等）由服务端直接写 UserActivityLogService，从这里进来的不落库。
+        if (isReportedByClientApps(request.getActionType()) && !isClient(request.getProjectId(), userId)
+                && canReportFor(request.getProjectId(), userId)) {
+            userActivityLogService.logActivity(
+                    userId,
+                    request.getActionType(),
+                    request.getTargetId(),
+                    request.getTargetName(),
+                    request.getDuration(),
+                    request.getMetaInfo(),
+                    request.getProjectId()
+            );
+        }
 
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", "Logged");
         return result;
+    }
+
+    /** 前端 activityTracker 只上报这两种会话；更早版本的 WORK 整段计时已停用，不再收。 */
+    private static boolean isReportedByClientApps(String actionType) {
+        return "OPEN_FILE".equals(actionType) || "OPEN_URL".equals(actionType);
+    }
+
+    /** 没带项目编号的照收；桌面端只有本机用户一个人，不看项目成员。 */
+    private boolean canReportFor(Long projectId, Long userId) {
+        return localMode || projectId == null || projectMemberService.hasReadPermission(projectId, userId);
+    }
+
+    /** 账号角色是客户（不论带不带项目编号），或在上报的项目里是客户成员。 */
+    private boolean isClient(Long projectId, Long userId) {
+        boolean clientAccount = userRepository.findById(userId)
+                .map(user -> "CLIENT".equalsIgnoreCase(user.getRole())).orElse(false);
+        return clientAccount || (projectId != null && projectMemberService.isClient(projectId, userId));
     }
 
     // from/to：yyyy-MM-dd，可选（dev-board#1713）。都不传时与旧版一致：最近 500 条。

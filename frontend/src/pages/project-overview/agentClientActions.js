@@ -11,6 +11,7 @@ import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDo
 import { actionBudgetMs } from '@/composables/zetaOfficeRelay.js'
 import { agentPdfExportResult } from './agentPdfExport.js'
 import { createProjectVersionActionRunner, createProjectVersionMergeApi, versionActionMayWrite } from '@/utils/projectVersionAction.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { protectProjectVersionEditors } from '@/utils/projectVersionEditors.js'
 import { flushDirtyEditors } from './flushDirtyEditors.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
@@ -150,6 +151,7 @@ export const agentClientActionMethods = {
                     this.collabRefreshToken += 1
                 },
                 openOverview: () => this.openProjectVersionPanel(),
+                withdrawn: announceAiChangesWithdrawn,
             })
         }
         const result = await this._projectVersionRunner.run(action)
@@ -279,6 +281,7 @@ export const agentClientActionMethods = {
         if (typeof this.libreLoadFailureOf === 'function' && this.libreLoadFailureOf(this.libreOfficeExecutor)) {
             return this._docStreamText('docStreamReasonLoadFailed', '文档未能打开，内容没有写进去 / the document failed to open; nothing was written')
         }
+        if (this.editorHoldsAiBlockedFile()) return this.$t('fileTree.aiAccessRefusal')
         const currentFileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
         if (this.editorHoldsAssistantFile() || !shouldFlushDocStream(this._docStreamTargetFileId, currentFileId)) {
             if (this._docStreamTargetFileId == null) return this.$t('assistants.file.notInMatter')
@@ -316,7 +319,7 @@ export const agentClientActionMethods = {
         try {
             // stream_insert：worker 端按行剥离 markdown 标记并按标准格式落字
             //（楷体_GB2312/Arial、段后 18 磅、首行缩进 2 字符、表格 Grid 1.5 磅等）
-            // __agent：流式落字是 AI 写的，修订要署名 AI WorkDeck——与 handleEditorCommand
+            // __agent：流式落字是 AI 写的，修订要署产品名（AI_AUTHOR）——与 handleEditorCommand
             // 同一标记；漏了它，这一路的修订全记在用户名下（dev-board#367）。
             const result = await this.libreOfficeExecutor.executeCommand('stream_insert', { text, __agent: true })
             // worker 的失败一律 resolve（libreofficeExecutorClient 的 entry.resolve(d.result)），
@@ -452,6 +455,7 @@ export const agentClientActionMethods = {
     // The worker's own text for the stream failure reason only in the UI's language (same rule as workerText in
     // utils/editNotApplied.js; kept local because several tests load this file without its imports).
     _docStreamWorkerText(result, key, zhFallback) {
+        if (result?.code === 'TRACKING_UNAVAILABLE') return this._docStreamText('docStreamReasonNoTracking', '这份文档不能留修订痕迹，所以没有写入')
         const raw = String(result?.error || result?.message || '')
         const locale = String(this.$i18n?.locale || '')
         const cjk = /[\u3400-\u9fff]/.test(raw)
@@ -659,6 +663,19 @@ export const agentClientActionMethods = {
         return fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
             .some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))
     },
+    /** 编辑器里装着「不给 AI 看」的文件（dev-board#2801）：后端知道目标时已经拦过，不知道目标或律师中途切了标签时只有这里拦得住。 */
+    editorHoldsAiBlockedFile() {
+        const fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)
+        return fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
+            .some(tab => tab.aiBlocked === true && String(tab.id) === String(fileId))
+    },
+    /** 眼前这份原件脱敏后的那份，写法同后端 context_notice 的 detail（编号/名字）；没有就不带。 */
+    openRedactedCopy() {
+        const files = this.$refs?.fileTree?.allFiles || []
+        const byId = id => id != null && files.find(file => String(file.id) === String(id))
+        const copy = byId((byId(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)) || {}).aiRedactedFileId)
+        return copy && !copy.aiBlocked ? { detail: `${copy.id}/${copy.name}` } : {}
+    },
     /**
      * 眼前开着的是助理的文件、这条命令又没有指明别的文档：文件明明开着，不能回「请先打开一个文档」。
      * 给模型的回执和对话里给律师的一行是同一句。指明了案件文档的（切走了标签等）照旧。
@@ -668,7 +685,10 @@ export const agentClientActionMethods = {
             (action.editorRunId && this._agentOpenTargets?.has(action.conversationId))
         const assistantFile = !aimed && this.agentEditorRunCurrent(action) && (this.assistantFileOpen || this.editorHoldsAssistantFile())
         if (assistantFile) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
+        const kept = !assistantFile && this.agentEditorRunCurrent(action) && this.editorHoldsAiBlockedFile()
+        if (kept) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
         const msg = assistantFile ? this.$t('assistants.file.notInMatter')
+            : kept ? this.$t('fileTree.aiAccessRefusal')
             : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
         await sendEditorResult(action.conversationId, action.requestId, false, null, msg)
     },
@@ -993,6 +1013,8 @@ export const agentClientActionMethods = {
             } else {
                 if (!entry || entry.restoreId !== restoreId) throw new Error(this._docStreamText('checkpointStateChangedError', '检查点恢复状态已变化，请重新发起恢复'))
                 if (phase === 'reload') {
+                    // The snapshot is already written back by now. The flag is set only for a restore the lawyer approved on its card.
+                    if (params.lawyerConfirmed === true) announceAiChangesWithdrawn(entry.projectId)
                     const current = checkpointEditorInstances(this._libreRefs, this._plainTextRefs, fileId)
                     if (entry.barrier.invalidated || current.some(inst => !entry.instances.includes(inst))) {
                         throw new Error(this._docStreamText('checkpointEditorChangedError', '恢复期间目标编辑器已变化，请重新打开文档核对'))
@@ -1146,7 +1168,7 @@ export const agentClientActionMethods = {
         // The load-failure check awaits a reply; recheck ownership before dispatching any write.
         // A successful open in this run is newer than the tool context's source-document hint.
         const expectedTarget = openTarget ? openTarget.fileId : action.targetFileId
-        if (!this.agentEditorRunCurrent(action) || this.editorHoldsAssistantFile() || (expectedTarget != null &&
+        if (!this.agentEditorRunCurrent(action) || this.editorHoldsAssistantFile() || this.editorHoldsAiBlockedFile() || (expectedTarget != null &&
             String(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)) !== String(expectedTarget))) {
             await this.rejectAgentEditorTarget(action)
             return
@@ -1185,16 +1207,20 @@ export const agentClientActionMethods = {
             const readSourceFileId = isAgentDocReadAction && typeof this.resolveLibreExecutorFileId === 'function'
                 ? (this.resolveLibreExecutorFileId(this.libreOfficeExecutor) ?? null)
                 : null
-            // __agent 标记：worker 据此把这条命令产生的修订署名为 AI WorkDeck
+            // __agent 标记：worker 据此把这条命令产生的修订署名为 AI_AUTHOR
             //（用户本人的 IME 输入等不带标记，署用户名），修订面板里可区分来源。
+            // dev-board#2839: when this document cannot keep tracked changes the worker writes nothing and the backend
+            // asks the lawyer. The answer is per document, so it is picked by the file that is really open now.
+            const editFileId = String(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? '')
+            const untracked = action.untrackedChoices?.[editFileId]
             const result = await this.libreOfficeExecutor.executeCommand(
-                commandAction, Object.assign({}, params, { __agent: true }))
+                commandAction, Object.assign({}, params, { __agent: true }, untracked ? { __untracked: untracked } : null))
             const successFlag = result && result.success !== false
             // 成功的读取对象结果浅拷贝后附 sourceFileId（成功但 worker 回的不是对象
             // 就保持原样）；worker 原结果不就地污染，失败 / 其他命令不带身份。
             const resultPayload = isAgentDocReadAction && successFlag && result && typeof result === 'object' && !Array.isArray(result)
                 ? Object.assign({}, result, { sourceFileId: readSourceFileId })
-                : result
+                : result?.code === 'TRACKING_UNAVAILABLE' ? Object.assign({}, result, { fileId: editFileId }) : result
             // 失败原因优先取 error，没有就退到 message：worker 里大量失败分支只填 message
             //（如 delete_match 的「match index out of range」），只取 error 的话模型收到的是
             // {"error": "null"}，等于没告诉它哪里错了，它只能瞎猜着重试。

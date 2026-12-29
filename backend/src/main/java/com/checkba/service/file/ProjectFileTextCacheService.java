@@ -3,6 +3,7 @@
 
 package com.checkba.service.file;
 
+import com.checkba.util.LogSafe;
 import com.checkba.config.AiContextProperties;
 import com.checkba.model.entity.ProjectFileTextCache;
 import com.checkba.repository.ProjectFileTextCacheRepository;
@@ -75,7 +76,7 @@ public class ProjectFileTextCacheService {
             }
             return text;
         } catch (Exception e) {
-            log.debug("Text cache lookup failed for fileId={}: {}", fileId, e.toString());
+            log.debug("Text cache lookup failed for fileId={}: {}", fileId, LogSafe.why(e));
             return null;
         }
     }
@@ -109,7 +110,7 @@ public class ProjectFileTextCacheService {
             pruneIfOverCapacity(cfg.getMaxEntries());
         } catch (Exception e) {
             // 唯一键并发冲突、字段超长、表不存在……缓存写不进去只是下次再抽一遍
-            log.debug("Text cache store failed for fileId={}: {}", fileId, e.toString());
+            log.debug("Text cache store failed for fileId={}: {}", fileId, LogSafe.why(e));
         }
     }
 
@@ -121,7 +122,7 @@ public class ProjectFileTextCacheService {
         try {
             repository.deleteByFileId(fileId);
         } catch (Exception e) {
-            log.debug("Text cache evict failed for fileId={}: {}", fileId, e.toString());
+            log.debug("Text cache evict failed for fileId={}: {}", fileId, LogSafe.why(e));
         }
     }
 

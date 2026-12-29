@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 通用词汇：跨页面复用的动词/状态。页面专有文案放各自命名空间，不要都堆到这里。
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "云端权限已变化，请刷新页面或重新打开应用后再操作。本机文件不会删除。",
   workspaceSessionUnavailable: "工作区会话无法恢复",
   confirm: '确定',
@@ -34,7 +35,6 @@ export default {
   requestFailedWithStatus: '请求失败 ({status})',
   tooManyRequests: '操作太频繁，请稍候再试',
   smsVerificationRequired: '本次操作需要短信验证',
-  freeQuotaExceeded: '免费额度已满',
   serviceErrorRetryLater: '服务异常，请稍后重试',
   loginExpired: '登录已过期，请重新登录',
   uploadFailed: '上传失败',

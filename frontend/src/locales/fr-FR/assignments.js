@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "Coût inconnu",
-    notBilled: "Non facturé par AI WorkDeck",
+    notBilled: "Non facturé par [[brand]]",
     pending: "Calcul en cours",
     estimate: "Environ {amount}",
   },
@@ -87,7 +87,7 @@ export default {
     pausedCap: "En pause : plafond mensuel atteint",
     pausedCapLow: "En pause : le reste du plafond mensuel ne suffit pas pour une autre exécution",
     pausedCapUnconfirmed: "En pause : plafond mensuel atteint selon les estimations ; relevez le plafond ou attendez les chiffres",
-    pausedNoBalance: "En pause : crédit IA épuisé",
+    pausedNoBalance: "En pause : solde épuisé",
     pausedNotSignedIn: "En pause : connexion requise",
     pausedModelGone: "En pause : son modèle n’est plus disponible ; à la reprise, le modèle par défaut actuel est utilisé",
     pausedNoAccess: "En pause : pas d’accès à ce dossier",

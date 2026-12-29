@@ -87,18 +87,18 @@ class FileToolsBatchMoveTest {
                 });
 
         // move：改父节点即可（真实服务同时搬物理文件，这里不关心）
-        when(fileService.move(anyLong(), any(), any(), anyLong()))
+        when(fileService.move(anyLong(), anyLong(), any(), any(), anyLong()))
                 .thenAnswer(inv -> {
-                    Long fileId = inv.getArgument(0);
-                    Long targetFolderId = inv.getArgument(1);
+                    Long fileId = inv.getArgument(1);
+                    Long targetFolderId = inv.getArgument(2);
                     ProjectFile node = byId(fileId);
                     node.setParentId(targetFolderId);
                     return node;
                 });
-        when(fileService.rename(anyLong(), any(), anyLong()))
+        when(fileService.rename(anyLong(), anyLong(), any(), anyLong()))
                 .thenAnswer(inv -> {
-                    ProjectFile node = byId(inv.getArgument(0));
-                    node.setName(inv.getArgument(1));
+                    ProjectFile node = byId(inv.getArgument(1));
+                    node.setName(inv.getArgument(2));
                     return node;
                 });
 
@@ -140,7 +140,7 @@ class FileToolsBatchMoveTest {
         String out = invokeBatch(json(plan));
 
         assertFalse(out.startsWith("Error"), "整批合法时不该整体报错，实际是：" + out);
-        verify(fileService, times(14)).move(anyLong(), any(), any(), anyLong());
+        verify(fileService, times(14)).move(anyLong(), anyLong(), any(), any(), anyLong());
         // 8 个目标文件夹各建一次：索引每成功一项刷新一次，后续条目看得见前面新建的文件夹
         assertEquals(8, tree.stream().filter(f -> Boolean.TRUE.equals(f.getIsFolder())).count(),
                 "8 个目标文件夹应各建一次，实际树：" + tree.stream().map(ProjectFile::getName).toList());
@@ -160,7 +160,7 @@ class FileToolsBatchMoveTest {
 
         assertTrue(out.startsWith("Error"), "超限必须整批拒绝，实际是：" + out);
         assertTrue(out.contains("50"), "要把上限告诉模型，实际是：" + out);
-        verify(fileService, never()).move(anyLong(), any(), any(), anyLong());
+        verify(fileService, never()).move(anyLong(), anyLong(), any(), any(), anyLong());
     }
 
     @Test
@@ -177,7 +177,7 @@ class FileToolsBatchMoveTest {
         String out = invokeBatch(json(plan));
 
         assertFalse(out.startsWith("Error"), "个别条目失败不是整批失败，实际是：" + out);
-        verify(fileService, times(2)).move(anyLong(), any(), any(), anyLong());
+        verify(fileService, times(2)).move(anyLong(), anyLong(), any(), any(), anyLong());
         assertTrue(out.contains("moved: 2"), "要报成功条数，实际是：" + out);
         assertTrue(out.contains("查无此文件.docx"), "失败条目要点名，实际是：" + out);
     }
@@ -189,7 +189,7 @@ class FileToolsBatchMoveTest {
         String out = invokeBatch("[{\"sourcePath\":\"a.docx\",\"destPath\":\"../别的项目/a.docx\"}]");
 
         assertTrue(out.startsWith("Error"), "越界路径必须拒绝，实际是：" + out);
-        verify(fileService, never()).move(anyLong(), any(), any(), anyLong());
+        verify(fileService, never()).move(anyLong(), anyLong(), any(), any(), anyLong());
     }
 
     @Test
@@ -197,7 +197,7 @@ class FileToolsBatchMoveTest {
     void malformedJsonIsActionable() {
         String out = invokeBatch("这不是 JSON");
         assertTrue(out.startsWith("Error"), "解析失败要以 Error 开头（ToolResult.success 的失败判据），实际是：" + out);
-        verify(fileService, never()).move(anyLong(), any(), any(), anyLong());
+        verify(fileService, never()).move(anyLong(), anyLong(), any(), any(), anyLong());
     }
 
     @Test

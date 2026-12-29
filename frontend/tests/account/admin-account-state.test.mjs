@@ -10,6 +10,7 @@ import { compileTemplate } from 'vue/compiler-sfc'
 import * as Vue from 'vue'
 import * as SSR from 'vue/server-renderer'
 import { personalName } from '../../src/utils/editorAuthor.js'
+import { modelFieldsToSave } from '../../src/utils/modelSettings.js'
 const source = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
 const section = source.slice(source.indexOf('<!-- 未连接：'), source.indexOf('<!-- 文件缓存区存储位置。'))
 const compiled = compileTemplate({ source: section, filename: 'AdminPane.vue', id: 'account-state', ssr: true, ssrCssVars: [] })
@@ -17,7 +18,7 @@ assert.deepEqual(compiled.errors, [])
 const body = compiled.code.replace(/^import \{([\s\S]*?)\} from "vue"$/m, 'const {$1} = Vue').replace(/^import \{([\s\S]*?)\} from "vue\/server-renderer"$/m, 'const {$1} = SSR').replace(/\bas\b/g, ':').replace('export function ssrRender', 'function ssrRender')
 const ssrRender = new Function('Vue', 'SSR', body + ';return ssrRender')(Vue, SSR)
 async function html(connected, accountLoadState = 'ready') {
-  const app = Vue.createSSRApp({ ssrRender, data: () => ({ siteInUse: 'cn', isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, account: { connected, displayName: 'Signed In' }, accountLoadState, keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, wallet: {}, subscription: null, accountAvatar: '', walletBalanceText: '100', walletProgressStyle: {}, walletLevelName: '', walletProgressText: '', walletNextLevelText: '', membershipData: null, tierRulesOpen: false, accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: () => '', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, onRefreshEntitlements() {}, onSignOut() {} } })
+  const app = Vue.createSSRApp({ ssrRender, data: () => ({ siteInUse: 'cn', codesOffered: true, showTiers: true, topUpOffered: true, plan: {}, isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, account: { connected, displayName: 'Signed In' }, accountLoadState, keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, wallet: {}, subscription: null, accountAvatar: '', walletBalanceText: '100', walletProgressStyle: {}, walletLevelName: '', walletProgressText: '', walletNextLevelText: '', membershipData: null, tierRulesOpen: false, accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: () => '', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, onRefreshEntitlements() {}, onSignOut() {} } })
   app.component('SettingsRow', { render() { return Vue.h('div', this.$slots.default?.()) } })
   app.component('SettingsSection', { props: ['title'], render() { return Vue.h('section', [this.title, this.$slots.default?.()]) } })
   app.config.globalProperties.$t = key => key
@@ -29,7 +30,7 @@ function loader(getAccountStatus) {
   const method = source.slice(start, source.indexOf('\n    },', start) + 6)
   return new Function('getAccountStatus', `return ({${method}}).loadAccount`)(getAccountStatus)
 }
-function state() { return { account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', loadAccountUsage: async () => {}, loadTeamLine() {}, loadAccountProfile() {} } }
+function state() { return { account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', loadAccountUsage: async () => {}, clearAccountUsage() {}, loadTeamLine() {}, loadAccountProfile() {} } }
 test('signed-in desktop shows account and balance alongside mobile sync, without login prompt', async () => {
   const output = await html(true)
   assert.match(output, /admin.walletCardTitle/)
@@ -66,17 +67,17 @@ function configSaver(saveAdminConfig, events) {
   const start = source.indexOf('async handleSave() {')
   const method = source.slice(start, source.indexOf('\n    },', start) + 6)
   const uni = { $emit: event => events.push(event), showToast() {} }
-  return new Function('saveAdminConfig', 'uni', 'console', `return ({${method}}).handleSave`)(saveAdminConfig, uni, { error() {} })
+  return new Function('saveAdminConfig', 'modelFieldsToSave', 'uni', 'console', `return ({${method}}).handleSave`)(saveAdminConfig, modelFieldsToSave, uni, { error() {} })
 }
 function configState() {
-  return { saving: false, form: { ai: { activeProvider: 'AWD_CLOUD' } }, $t: key => key, loadModelCatalog() {} }
+  return { saving: false, form: { ai: { activeProvider: 'AWD_CLOUD' } }, storedModels: {}, modelCatalog: null, $t: key => key, loadModelCatalog() {} }
 }
 test('AI configuration change is broadcast only after persistence succeeds', async () => {
   const events = []
   let complete
   const vm = configState()
   const save = configSaver(form => {
-    assert.equal(form, vm.form)
+    assert.deepEqual(form, vm.form)
     return new Promise(resolve => { complete = resolve })
   }, events)
   const pending = save.call(vm)

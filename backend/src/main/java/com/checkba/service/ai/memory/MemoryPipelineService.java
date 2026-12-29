@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.memory;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ConversationSummary;
 import com.checkba.service.ai.context.ContextCompressor;
 import com.checkba.service.ai.context.ConversationSummarizer;
@@ -115,7 +116,7 @@ public class MemoryPipelineService {
                         summaryResult.getKeyPoints() != null ? summaryResult.getKeyPoints().size() : 0,
                         summaryResult.getLegalReferences() != null ? summaryResult.getLegalReferences().size() : 0);
             } catch (Exception e) {
-                log.error("Failed to generate Episode: {}", e.getMessage(), e);
+                log.error("Failed to generate Episode: {}", LogSafe.why(e), LogSafe.trace(e));
             }
         }
 
@@ -127,7 +128,7 @@ public class MemoryPipelineService {
         try {
             memorySyncService.onMemoriesTouched(projectIdLong, userId);
         } catch (Exception e) {
-            log.warn("Memory git sync trigger failed (swallowed): {}", e.getMessage());
+            log.warn("Memory git sync trigger failed (swallowed): {}", LogSafe.why(e));
         }
     }
 }

@@ -23,5 +23,15 @@ public record TreeManifest(int version, List<Node> nodes) {
     public record Node(Long id, Long parentId, String name, boolean isFolder,
                        String fileType, Integer sortOrder, String filePath,
                        boolean isDeleted, Long userId,
-                       String uid, String parentUid, String relPath, String author) {}
+                       String uid, String parentUid, String relPath, String author,
+                       Boolean aiBlocked) {
+        /** {@code aiBlocked} is written only when true (dev-board#2801); it never clears a mark, see applyAttributes. */
+        public Node(Long id, Long parentId, String name, boolean isFolder,
+                    String fileType, Integer sortOrder, String filePath,
+                    boolean isDeleted, Long userId,
+                    String uid, String parentUid, String relPath, String author) {
+            this(id, parentId, name, isFolder, fileType, sortOrder, filePath, isDeleted, userId,
+                    uid, parentUid, relPath, author, null);
+        }
+    }
 }

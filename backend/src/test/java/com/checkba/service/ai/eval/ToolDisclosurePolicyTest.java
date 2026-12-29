@@ -680,6 +680,12 @@ class ToolDisclosurePolicyTest {
         categories.put("Annotate the second paragraph", "revision");
         categories.put("Add a comment on the penalty clause", "revision");
         categories.put("What deadlines do I have this week?", "task");
+        categories.put("接下来一周，我有哪些要盯的日期？", "task");
+        categories.put("这几天往后一周，这个案子有什么要办的？", "task");
+        categories.put("下周我要盯哪些日期？", "task");
+        categories.put("未来七天有什么要办的？", "task");
+        categories.put("What do I need to watch in the coming week?", "task");
+        categories.put("What is on in the next 7 days?", "task");
         categories.put("Set up a reminder for next Wednesday", "task");
         categories.put("When does the appeal period end?", "task");
         categories.put("Put the hearing on my calendar", "task");
@@ -805,6 +811,29 @@ class ToolDisclosurePolicyTest {
 
         assertTrue(policy.narrow(candidates, policy.categoriesHintedBy("meeting minutes of today")).size() == 1);
         assertEquals(0, policy.narrow(candidates, policy.categoriesHintedBy("读一下这份合同")).size());
+    }
+
+    @Test
+    @DisplayName("中英文标讯/投标/RFP 关键词首轮即放回 plugin-tools 类目")
+    void bidLeadPromptsSurfacePluginToolsOnTurnOne() {
+        ToolDisclosurePolicy policy = new ToolDisclosurePolicy(true);
+        policy.setPluginToolNames(() -> Set.of("pitch_materials_action"));
+        List<ToolSpecification> candidates = List.of(
+                ToolSpecification.builder().name("pitch_materials_action").description("pitch").build());
+
+        for (String prompt : List.of(
+                "帮我查一下最近广东国企的法律服务标讯",
+                "打开案源找适合本所的招标公告",
+                "准备这个项目的投标材料",
+                "查一下最近中标情况",
+                "Find new bid lead opportunities for our firm",
+                "Draft proposal for this government tender",
+                "Review this RFP and prepare a bid")) {
+            Set<String> hinted = policy.categoriesHintedBy(prompt);
+            assertTrue(hinted.contains(ToolDisclosurePolicy.PLUGIN_TOOLS_CATEGORY), prompt + " -> " + hinted);
+            assertEquals(1, policy.narrow(candidates, hinted).size(), prompt);
+        }
+        assertEquals(0, policy.narrow(candidates, policy.categoriesHintedBy("请审阅这份保密协议")).size());
     }
 
     @Test

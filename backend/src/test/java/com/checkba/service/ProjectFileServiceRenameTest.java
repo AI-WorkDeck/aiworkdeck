@@ -80,4 +80,28 @@ class ProjectFileServiceRenameTest {
         ProjectFile renamed = projectFileService.rename(FILE_A, "summary", 1L);
         assertEquals("summary.pdf", renamed.getName());
     }
+
+    @Test
+    void 带项目的改名要求文件属于该项目且调用人能写() {
+        ProjectMemberService members = org.mockito.Mockito.mock(ProjectMemberService.class);
+        projectFileService.setProjectMembers(members);
+        when(members.hasWritePermission(PROJECT_ID, 1L)).thenReturn(true);
+        when(members.hasWritePermission(2L, 2L)).thenReturn(true);
+        when(projectFileRepository.findById(FILE_A)).thenReturn(Optional.of(fileA()));
+        when(projectFileRepository.save(any(ProjectFile.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        String missing = assertThrows(IllegalArgumentException.class,
+                () -> projectFileService.rename(PROJECT_ID, 999L, "summary", 1L)).getMessage();
+        for (Long[] c : new Long[][]{{2L, 2L}, {PROJECT_ID, 2L}, {PROJECT_ID, null}, {null, 1L}}) {
+            assertEquals(missing.replace("999", "N"), assertThrows(IllegalArgumentException.class,
+                    () -> projectFileService.rename(c[0], FILE_A, "summary", c[1])).getMessage().replace("" + FILE_A, "N"));
+        }
+        ProjectFile trashed = fileA();
+        trashed.setIsDeleted(true);
+        when(projectFileRepository.findById(101L)).thenReturn(Optional.of(trashed));
+        assertEquals(missing.replace("999", "N"), assertThrows(IllegalArgumentException.class,
+                () -> projectFileService.rename(PROJECT_ID, 101L, "summary", 1L)).getMessage().replace("101", "N"));
+        org.mockito.Mockito.verify(projectFileRepository, org.mockito.Mockito.never()).save(any());
+        assertEquals("summary.pdf", projectFileService.rename(PROJECT_ID, FILE_A, "summary", 1L).getName());
+    }
 }

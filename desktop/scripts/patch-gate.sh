@@ -11,6 +11,7 @@
 #   4. backend/skills 无改动——内置 skill 是安装包独立资源，不在 app.jar 补丁内。
 #   6. 编辑器不新请求字体文件——字体（cjk*）只随安装包走，补丁 overlay 不带（dev-board#2231：0.94.2 的
 #      编辑器请求 cjk-*-faces.ttc，安装包里没有）。
+# 别的品牌不走本脚本：make-update-feed.mjs 比对两次构建的指纹（build-record.mjs），越界同样拒绝。
 # 违反任一条 → 构建失败，提示改发大版本 0.(X+1).0。
 #
 # Usage: patch-gate.sh <tag>   例: patch-gate.sh v0.11.2
@@ -50,7 +51,10 @@ violations=()
 # desktop/scripts/ 与 desktop/tests/ 是 CI 侧产物，不进包：改它们只影响下一个
 # 全量安装包的构建方式，对存量用户的 .app 是 no-op，故豁免（否则连"修补丁打包
 # 脚本"这种纯 CI 修复都会逼出一个大版本）。
-desktop_changed=$(git diff --name-only "$PREV..$TAG" -- desktop/main/ desktop/preload/ desktop/build/ || true)
+# 品牌目录（dev-board#2619）里装进壳的部分同理：安装包配置、令牌代码、名称/ID/端口/更新源、配色、公钥、图标与安装器美术。
+desktop_changed=$(git diff --name-only "$PREV..$TAG" -- desktop/main/ desktop/preload/ desktop/build/ \
+  desktop/electron-builder.config.cjs brand/tools/lib/ brand/locales.json \
+  'brand/aiworkdeck/*.json' brand/aiworkdeck/keys/ brand/aiworkdeck/logo/ brand/aiworkdeck/art/ || true)
 if [ -n "$desktop_changed" ]; then
   violations+=("进包的 Electron 壳有改动（mac 签名密封，补丁到不了用户手里）：$(echo "$desktop_changed" | head -5 | tr '\n' ' ')")
 fi

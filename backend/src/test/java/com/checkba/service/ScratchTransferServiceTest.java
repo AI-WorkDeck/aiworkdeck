@@ -66,7 +66,7 @@ class ScratchTransferServiceTest {
             fileId=files.save(file).getId();bytes.put(file.getFilePath(),"original".getBytes());
             conversation="conv-"+UUID.randomUUID();
             ProjectAiMessage message=new ProjectAiMessage();message.setProjectId(source);message.setUserId(7L);message.setRole("USER");
-            message.setConversationId(conversation);message.setContent("/api/files/"+fileId+"/download");message.setCreatedAt(LocalDateTime.now());message=messages.save(message);
+            message.setConversationId(conversation);message.setContent("/api/files/"+fileId+"/download");message.setAmountNote("请核对");message.setCreatedAt(LocalDateTime.now());message=messages.save(message);
             var attachment=new ProjectAiMessageAttachment();attachment.setMessageId(message.getId());attachment.setFileId(fileId.toString());attachment.setName("evidence.txt");attachment.setKind("file");attachments.save(attachment);
         });
         when(fileService.createFolder(anyLong(),any(),anyString(),anyLong())).thenAnswer(i->{
@@ -85,7 +85,7 @@ class ScratchTransferServiceTest {
         var result=service.copy(7L,request());assertEquals("copy",result.mode());assertTrue(result.sourcePreserved());
         Long newFile=result.fileIdMap().get(fileId);assertNotNull(newFile);assertNotEquals(fileId,newFile);
         var copied=messages.findByConversationIdOrderByCreatedAtAsc(result.conversationIdMap().get(conversation));
-        assertEquals(1,copied.size());assertEquals(target,copied.get(0).getProjectId());assertEquals("/api/files/"+newFile+"/download",copied.get(0).getContent());
+        assertEquals(1,copied.size());assertEquals(target,copied.get(0).getProjectId());assertEquals("/api/files/"+newFile+"/download",copied.get(0).getContent());assertEquals("请核对",copied.get(0).getAmountNote());
         assertEquals(newFile.toString(),attachments.findByMessageIdInOrderByIdAsc(List.of(copied.get(0).getId())).get(0).getFileId());
         assertArrayEquals("original".getBytes(),bytes.get(files.findById(newFile).orElseThrow().getFilePath()));
         assertTrue(files.findById(fileId).isPresent());assertEquals(1,messages.findByConversationIdOrderByCreatedAtAsc(conversation).size());

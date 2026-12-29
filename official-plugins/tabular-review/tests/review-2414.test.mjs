@@ -181,3 +181,165 @@ test('#5：收起「加一列」（取消或 Esc）后焦点回到「加一列�
   assert.equal(p.q('#nc-name'), null)
   assert.equal(p.doc.activeElement, p.q('[data-act="addColOpen"]'), 'Esc 后焦点在「加一列」')
 })
+
+// ---------------------------------------------------------------- dev-board#2837
+test('#2837：宿主不知道价格（cents 为 null）时运行前明说无法估算，不用上次的单价凑数，也不说「开始后显示」', async (t) => {
+  const host = await seededHost(base({ cols: undefined }))
+  const orig = host.call
+  host.call = (m, params) => (m === 'extract.estimate'
+    ? Promise.resolve({ calls: 5, windows: 5, cents: null, currency: 'CNY', channel: 'platform', needsConfirmation: false })
+    : m === 'storage.get' && params && params.key === 'rate' ? Promise.resolve({ value: { centsPerCall: 0.2, currency: 'CNY' } }) : orig(m, params))
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  p.q('input[data-sall]').click(); await tick()
+  await p.until(() => /暂时无法估算花费/.test(p.q('.setup-foot .est').textContent), 2000)
+  const text = p.q('.setup-foot .est').textContent
+  assert.match(text, /约 5 次 AI 调用/)
+  assert.doesNotMatch(text, /¥|￥|CNY|开始后显示/)
+})
+
+test('#2837：等确认时宿主给不出预计花费，状态行写无法估算，不留空', async (t) => {
+  const host = await seededHost(base({ confirmAbove: 2 }))
+  const orig = host.call
+  host.call = async (m, params) => {
+    const r = await orig(m, params)
+    if (r && r.run) {
+      if (r.run.estimate) r.run.estimate.cents = null
+      if (r.run.cost) r.run.cost.estimateCents = null
+    }
+    return r
+  }
+  host.opts.onConfirm = async () => { throw new Error('offline') }
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  p.q('[data-act="runPending"]').click()
+  await p.until(() => p.state().run && p.state().run.status === 'awaiting_confirmation' && /暂时无法估算花费/.test(p.doc.body.textContent), 3000)
+})
+
+test('#2837 复核 2：有一次运行花费未知时不写全表合计（宿主 unknownRuns），本次自己已知的金额照写', async (t) => {
+  const host = await seededHost(base())
+  host.opts.unknownPrice = ['run1']
+  await runAll(host, [COLS[0]], FILES)
+  await runAll(host, [COLS[1]], FILES)
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  const st = (await host.call('extract.status', { tableId: host.tableId })).run
+  assert.deepEqual([st.tableCost.cents, st.tableCost.unknownRuns, st.tableCost.runs], [null, 1, 2])
+  const line = p.q('.tr-run').textContent
+  assert.match(line, /本次约 US\$[\d.]+ · 暂时无法估算花费/)
+  assert.doesNotMatch(line, /合计/)
+})
+
+test('#2837 复核 2：老宿主用插件自己的账时，花费未知的运行也不当 0（当前这次、之后已知的一次都不写合计）', async (t) => {
+  const ledger = new Map([['r1', { cents: 10, currency: 'CNY', settled: true }], ['r2', { cents: 20, currency: 'CNY', settled: true }]])
+  const unknownRun = { id: 'r3', counts: { calls: 4 }, estimate: { calls: 4, cents: null, currency: 'CNY' }, cost: { estimateCents: null, settledCents: null, settled: false, currency: 'CNY' } }
+  const tot = M.tableCost(ledger, unknownRun)
+  assert.deepEqual([tot.cents, tot.unknown, tot.runs], [null, 1, 3])
+  const none = M.tableCost(ledger, Object.assign({}, unknownRun, { counts: { calls: 0 } }))
+  assert.deepEqual([none.cents, none.unknown, none.runs], [30, 0, 2], '没有调用的运行不算未知')
+
+  const host = await seededHost(base({ tableCost: false }))
+  host.opts.unknownPrice = ['run1']
+  await runAll(host, COLS, FILES)
+  let p = await openPanel(host)
+  t.after(() => p.close())
+  await p.until(() => host.docs.get(host.tableId).entries.has('run:run1'), 2000)
+  assert.match(p.q('.tr-run').textContent, /暂时无法估算花费/)
+  p.close()
+  await runAll(host, COLS, FILES) // 重读全部：格子上只剩这次的运行
+  p = await openPanel(host)
+  await p.until(() => host.docs.get(host.tableId).entries.has('run:run2'), 2000)
+  assert.match(p.q('.tr-run').textContent, /本次约 US\$[\d.]+ · 暂时无法估算花费/)
+  assert.doesNotMatch(p.q('.tr-run').textContent, /合计/)
+})
+
+for (const [state, reply, want] of [
+  ['进行中', () => new Promise(() => {}), /正在估算花费/],
+  ['失败', () => Promise.reject(Object.assign(new Error('timeout'), { code: 'timeout' })), /开始后显示预计花费/],
+  ['参数错', () => Promise.reject(Object.assign(new Error('x'), { code: 'invalid_params' })), /开始后显示预计花费/]
+]) {
+  test('#2837 复核 3：宿主有 extract.estimate，预估' + state + '时不显示上次记下的单价', async (t) => {
+    const host = await seededHost(base({ cols: undefined, kv: { rate: { centsPerCall: 20, currency: 'CNY' } } }))
+    const orig = host.call
+    let asked = 0
+    host.call = (m, params) => { if (m !== 'extract.estimate') return orig(m, params); asked++; return reply() }
+    const p = await openPanel(host)
+    t.after(() => p.close())
+    p.q('input[data-sall]').click(); await tick()
+    assert.doesNotMatch(p.q('.setup-foot .est').textContent, /¥|￥|CNY/)
+    await p.until(() => asked === 1, 2000); await tick(20)
+    const text = p.q('.setup-foot .est').textContent
+    assert.doesNotMatch(text, /¥|￥|CNY/)
+    assert.match(text, want)
+  })
+}
+
+test('#2837 复核 4：价格未知时运行中和跑完后状态行都写无法估算；没有调用、中断的运行不写', async (t) => {
+  const host = await seededHost(base())
+  host.opts.unknownPrice = ['run1', 'run2']
+  host.opts.autoStep = false
+  await host.call('extract.start', { tableId: host.tableId, files: FILES.map((f) => f.id), columns: COLS.map((c) => M.columnSpec(c)), language: 'zh-CN' })
+  let p = await openPanel(host)
+  t.after(() => p.close())
+  assert.match(p.q('.tr-run').textContent, /正在读.*暂时无法估算花费/)
+  p.close()
+  host.finishAll()
+  p = await openPanel(host)
+  assert.match(p.q('.tr-run').textContent, /暂时无法估算花费/, '跑完、还没结算')
+  p.close()
+  host.runs.get('run1').status = 'interrupted'
+  p = await openPanel(host)
+  assert.doesNotMatch(p.q('.tr-run').textContent, /无法估算/, '中断的运行不写')
+  p.close()
+
+  const scan = await seededHost(base())
+  scan.opts.unknownPrice = ['run1']
+  await runAll(scan, COLS, [FILES[3]]) // 读不了的扫描件：0 次调用
+  assert.equal(scan.runs.get('run1').calls, 0)
+  p = await openPanel(scan)
+  assert.doesNotMatch(p.q('.tr-run').textContent, /无法估算/, '没有调用的运行不写')
+})
+
+const OWN_FEES = /模型费用由你自己的 AI 账户收取/
+const MONEY = /US\$|¥|￥|CNY|无法估算|开始后显示/
+
+test('#2863 走自己的 AI 账户：开跑前、运行中、跑完都写费用由自己的账户收，没有金额，也不写无法估算', async (t) => {
+  const fresh = await seededHost(base({ cols: undefined, ai: { ready: true, channel: 'own' } }))
+  let p = await openPanel(fresh)
+  t.after(() => p.close())
+  p.q('input[data-sall]').click(); await tick()
+  await p.until(() => OWN_FEES.test(p.q('.setup-foot .est').textContent), 2000)
+  assert.match(p.q('.setup-foot .est').textContent, /约 \d+ 次 AI 调用/)
+  assert.doesNotMatch(p.q('.setup-foot .est').textContent, MONEY)
+  p.close()
+
+  const host = await seededHost(base({ ai: { ready: true, channel: 'own' } }))
+  host.opts.autoStep = false
+  await host.call('extract.start', { tableId: host.tableId, files: FILES.map((f) => f.id), columns: COLS.map((c) => M.columnSpec(c)), language: 'zh-CN' })
+  p = await openPanel(host)
+  assert.match(p.q('.tr-run').textContent, /正在读/)
+  assert.match(p.q('.tr-run').textContent, OWN_FEES)
+  assert.doesNotMatch(p.q('.tr-run').textContent, MONEY)
+  p.close()
+  host.finishAll()
+  p = await openPanel(host)
+  assert.match(p.q('.tr-run').textContent, OWN_FEES)
+  assert.doesNotMatch(p.q('.tr-run').textContent, MONEY)
+})
+
+test('#2863 同一张表先用自己的账户、后用官方 AI：官方的金额照写，不叫全表合计；账户换回来，跑过的不变', async (t) => {
+  const host = await seededHost(base({ ai: { ready: true, channel: 'own' } }))
+  await runAll(host, [COLS[0]], FILES)
+  host.opts.ai = { ready: true, channel: 'platform' }
+  await runAll(host, [COLS[1]], FILES)
+  await runAll(host, [COLS[1]], FILES)
+  const st = (await host.call('extract.status', { tableId: host.tableId })).run
+  assert.deepEqual([st.tableCost.runs, st.tableCost.ownRuns, st.tableCost.unknownRuns], [2, 1, 0])
+  host.opts.ai = { ready: true, channel: 'own' }
+  const p = await openPanel(host)
+  t.after(() => p.close())
+  const line = p.q('.tr-run').textContent
+  assert.match(line, /US\$/)
+  assert.doesNotMatch(line, /全表合计/)
+  assert.doesNotMatch(line, OWN_FEES)
+})

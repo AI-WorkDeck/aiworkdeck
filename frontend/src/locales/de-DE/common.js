@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "Der Cloud-Zugriff hat sich geändert. Laden Sie die Seite neu oder öffnen Sie die App erneut. Lokale Dateien werden nicht gelöscht.",
   workspaceSessionUnavailable: "Die Arbeitsbereichssitzung konnte nicht wiederhergestellt werden",
   "confirm": "Bestätigen",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "Anfrage fehlgeschlagen ({status})",
   "tooManyRequests": "Zu viele Anfragen. Bitte warten Sie einen Moment und versuchen Sie es erneut",
   "smsVerificationRequired": "Diese Aktion erfordert eine SMS-Verifizierung",
-  "freeQuotaExceeded": "Sie haben alle Ihre kostenlosen Guthaben verbraucht",
   "serviceErrorRetryLater": "Dienstfehler. Bitte versuchen Sie es später erneut",
   "loginExpired": "Sitzung abgelaufen. Bitte melden Sie sich erneut an",
   "uploadFailed": "Upload fehlgeschlagen",

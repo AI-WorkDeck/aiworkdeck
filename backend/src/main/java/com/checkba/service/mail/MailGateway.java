@@ -27,4 +27,9 @@ public interface MailGateway {
 
     /** 发送纯文本邮件；失败抛 {@link IllegalArgumentException}（文案不得含「登录/未授权/请先」）。 */
     void send(String to, String subject, String text);
+
+    /** 品牌自带模板的邮件：html 与纯文本两种格式一起发出。 */
+    default void send(String to, String subject, String text, String html) {
+        send(to, subject, text);
+    }
 }

@@ -62,7 +62,7 @@ class TabularColumnAuthoringServiceTest {
         when(extractionRunService.aiStatus(10L)).thenReturn(Map.of("ready", true, "channel", "platform"));
         when(hostFactory.tryAcquireExtractionCall("tabular-review", 10L)).thenReturn(0L);
         when(chatModelFactory.getAuxChatModel(any(Duration.class))).thenReturn(model);
-        when(chatModelFactory.auxModelIdInEffect()).thenReturn("gemini-2.5-flash");
+        when(chatModelFactory.modelIdOf(any())).thenReturn("gemini-2.5-flash");
 
         service = new TabularColumnAuthoringService(
                 extractionRunService, chatModelFactory, tokenUsageService, hostFactory, projectFiles);
@@ -214,5 +214,31 @@ class TabularColumnAuthoringServiceTest {
         ));
         assertEquals("排他条款", res.get("prompt"));
         assertNull(res.get("suggestedChoices"));
+    }
+
+    @Test
+    @DisplayName("a sample file set to be kept from the AI is not named in the prompt (dev-board#2801)")
+    @SuppressWarnings("unchecked")
+    void suggestColumnsLeavesOutFilesKeptFromTheAi() {
+        ProjectFile kept = new ProjectFile();
+        kept.setId(101L);
+        kept.setProjectId(5L);
+        kept.setName("青禾示例采购合同.docx");
+        kept.setAiBlocked(true);
+        ProjectFile copy = new ProjectFile();
+        copy.setId(102L);
+        copy.setProjectId(5L);
+        copy.setName("合同（已脱敏）.docx");
+        when(projectFiles.findAllById(List.of(101L, 102L))).thenReturn(List.of(kept, copy));
+        when(model.generate(anyList())).thenReturn(Response.from(AiMessage.from(
+                "{\"columns\":[{\"id\":\"term\",\"title\":\"期限\",\"prompt\":\"合同期限多长？\",\"type\":\"text\"}]}"), new TokenUsage(1, 1)));
+
+        service.suggestColumns("tabular-review", 5L, 10L,
+                Map.of("goal", "审阅合同期限", "sampleFileIds", List.of("101", "102"), "language", "zh-CN"));
+
+        ArgumentCaptor<List<ChatMessage>> captor = ArgumentCaptor.forClass(List.class);
+        verify(model).generate(captor.capture());
+        assertFalse(captor.getValue().toString().contains("青禾"));
+        assertTrue(captor.getValue().toString().contains("合同（已脱敏）.docx"));
     }
 }

@@ -84,7 +84,7 @@ public class EvidenceTextExtractor {
             return null;
         }
         // 只认 filePath（dev-board#1035）：wpsFileId 不是存储键，DocumentTextService 也已不再拿它兜底
-        if (!StringUtils.hasText(file.getFilePath())) {
+        if (!StringUtils.hasText(file.getFilePath()) || !com.checkba.service.ProjectFileAccessService.canAiRead(file)) {
             return null;
         }
         String type = typeOf(file);
@@ -93,7 +93,7 @@ public class EvidenceTextExtractor {
             if (!StringUtils.hasText(text)) return null;
             return text.length() > MAX_CHARS ? text.substring(0, MAX_CHARS) : text;
         } catch (Exception e) {
-            log.warn("勾稽核查取底稿文本失败 fileId={} name={}: {}", file.getId(), file.getName(), e.getMessage());
+            log.warn("勾稽核查取底稿文本失败 fileId={}: {}", file.getId(), e.getMessage());
             return null;
         }
     }

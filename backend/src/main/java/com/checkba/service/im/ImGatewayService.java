@@ -41,7 +41,7 @@ public class ImGatewayService {
     public String captureAccountScope() {
         if (!localMode) return "server";
         String scope = account.accountFingerprintOrNull();
-        if (scope == null) throw new IllegalArgumentException(com.checkba.service.LangText.of("请先连接 AI WorkDeck 账户", "Please connect your AI WorkDeck account first"));
+        if (scope == null) throw new IllegalArgumentException(com.checkba.service.LangText.branded("请先连接 [[brand]] 账户", "Please connect your [[brand]] account first"));
         return scope;
     }
 
@@ -69,6 +69,9 @@ public class ImGatewayService {
 
     /** Override only for bounded loopback timeout tests. */
     protected Duration bodyDeadline() { return Duration.ofSeconds(30); }
+
+    /** True on the case server, where IM actions run in the caller's own transaction instead of over the network. */
+    public boolean sharesTransaction() { return !localMode; }
 
     public Object execute(Long userId, String action, Map<String,Object> params) {
         return executeWithinScope(userId, captureAccountScope(), action, params);

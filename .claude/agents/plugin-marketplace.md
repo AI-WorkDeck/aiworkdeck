@@ -22,6 +22,7 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 
 **前端（2026-08 二改：VS Code 扩展栏形态，主入口）**
 - `frontend/src/components/MarketSidebarPanel.vue` — **左栏列表面板**（rail 广场按钮 → `toggleLeftPane('market')` 打开）：顶部搜索（过滤全部分组）+ 两个折叠分组「已安装（含重扫按钮）/ Marketplace」（dev-board#67 起在线 Skill 广场与插件广场收进同一个「Marketplace」组）。**每个分组内部是横向标签**（`.msb-tabs` 下划线）：已安装 = [插件 | Skill]（`installedTab`，插件在前 = 面板型 skill ∪ JAR/Web 插件，Skill = 纯对话型，判据仍是 `isPanelSkill`）；Marketplace = [Skill | 插件]（`marketTab`）。两个主分组现各自滚动、平均分配可用高度；搜索、组头与标签不随列表滚走，折叠任一组会把空间交给另一组（dev-board#1374）。不要改回整栏共用一个滚动区，否则已安装项会把 Marketplace 推出视口。行内布局：分类图标+名称+一行描述+版本·下载·分类，行内快捷安装钮，点行 emit `open-detail`；面板型深底图标（`.msb-row-glyph.is-plugin`）。标签标题复用 `sectionPluginTitle`/`sectionSkillTitle` 词条，与 `MarketPane.vue` 整页版「已安装」tab 的分区一致。
+  - 「正在检查更新…」写在 Marketplace 标题行的空位里（dev-board#2883）：标题行高固定，出现和消失都不推动列表；`role="status"` 容器常在，只有字进出，读屏才会念。整句放不下就整句不显示（只看转动的刷新图标，悬停有提示），不露半个词。「加载中…」只在列表为空时出现。不要再往列表上方插会消失的行。
 - **「语音」合并插件（dev-board#66）**：概念模型是**左栏一个图标 = 一个插件，skill 只在 AI 对话生效**。语音合成（text-to-speech）与会议录音（meeting-recorder）共占 rail 'voice' 一个面板位，广场三处（左栏列表 / 整页已安装 / 详情页）都必须显示**一个**「语音」条目——分组定义 `VOICE_PLUGIN_GROUP` 与合成视图 `buildVoiceGroupSkill()` 在 `leftSidebarPlugins.js`，detail 的 spec 带 `group:true`（'voice' 不是 registry 条目，详情页不去在线广场查它）。启停一体：开关一次翻全部成员，后端 `SkillRegistry` 每次扫描后还做状态收敛（任一启用 → 全部启用），防「tab 可见但 kick-off 命不中 skill」的静默断裂。新增面板内多 tab 的合并插件时照这套（分组定义 + 三处 UI + 后端收敛名单）。
 - `frontend/src/components/MarketDetailPane.vue` — **中栏详情 tab**（overview `openMarketDetail(spec)` 打开，`tabType:'market-detail'`、id=`market-detail_{kind}_{id}`、单例、isTabVisible 常显）：头部图标+衬线标题+作者/版本/下载+动作区（Skill：安装/更新/卸载/生效方式三档；插件：安装带权限确认/启停 switch/卸载），正文触发词「」排版、能力、详细信息（标识/来源/主页，主页 emit open-url 走浏览器 tab）。
 - 两件通过 `uni.$emit('awd:market-changed')`（详情→列表）与 `'awd:market-changed-from-sidebar'`（列表→详情）互相刷新；组件卸载时 $off，不涉页面栈多实例地雷。
@@ -79,7 +80,7 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 而 sandbox iframe 是 opaque origin，它的 `<script src>`/`<link>` 算跨域 no-cors 请求，缺 CORP 会被
 浏览器拦成白屏面板（dev-board#2506；`__icon` 由宿主同源 `<img>` 取，不需要）。这个控制器只有这两个无登录的静态路由，
 不要往里加带用户数据的接口）+ `PluginPane.vue` 的 sandbox iframe 与 postMessage 桥。
-形态、协议与 SDK 契约见 `docs/PLUGIN_SPEC.md` §8 与 `.claude/agents/plugin-system.md`。
+形态、协议与 SDK 契约见 `docs/PLUGIN_SPEC.md` §8 与 `.claude/agents/ref/plugin-system/web-plugin-bridge.md`。
 
 `manifest.packs: ["<packId>"]`：`PluginMarketService.install` 成功后逐个
 `NativePackService.installAsync`；**装不上不回滚插件只记 WARN**——pack 有自己的状态机与重试面，
@@ -130,6 +131,8 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 - **契约**：registry 列表含 `priceCents`（分，0=免费）与 `pricingModel`（当前只有 `once`）；付费项的
   `bundle` / `file` 端点要求 `Authorization: Bearer awdk_` 且已购，否则 402
   `{code:"payment_required", priceCents, itemName}`。已购清单来自官网 `GET /api/account/entitlements`。
+- **币种跟站点**（dev-board#2827）：`priceCents` 是本站货币的分，国内 ¥、国际 $；前端 `marketPricing.js`、后端 `SiteProfile.currencySymbol()`，
+  固定两位小数，购买按钮旁必须写价格。
 - **单一判定出口**：`backend/src/main/java/com/checkba/service/market/MarketPurchaseGate.java`。
   Skill 与插件两条链路共用它做「免费判定 / 未连接账户拦截 / 402 翻译 / 分转元」四件事，
   不要在各自 service 里再写一套文案。
@@ -156,8 +159,9 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 - **前端**：`frontend/src/utils/marketPricing.js` 是价格展示与状态判定的唯一出口
   （`priceLabel` / `paidState` / `canInstall` / `purchaseUrl`），MarketSidebarPanel、MarketDetailPane、
   MarketPane 三处共用。四态：免费 / 已购（直接装）/ 未购已连账户（「购买」外链）/ 未连账户（「需连接账户」跳设置）。
-- **购买外链地雷**：官网**没有** `/zh/plugins/{id}` 路由（只有 `/zh/plugins` 列表页带购买按钮），
-  registry 里插件 `homepage` 默认值指向的路径并不存在，拿它当购买入口会 404。
+- **购买外链地雷**：插件的购买按钮在官网列表页的卡片上。官网的 `/{语言}/plugins` 只给 zh、en 转到
+  `/{语言}/marketplace/plugins`，其他语言是 404，所以国际站直接写后者。国内站固定 `/zh/`，
+  国际站用用户的语言（`getLocaleMeta().slug`），没有就用英文。
   购买链接一律用 `purchaseUrl(kind, id)`，且走 `openExternalUrl`（系统浏览器）——
   支付要用用户已登录的浏览器会话，内嵌 tab 里付不了。
 - 广场列表响应额外带 `accountConnected`，省得前端为一个布尔再打一次 `/api/account/status`。
@@ -173,7 +177,7 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 
 ### 插件更新提示（dev-board#1442）
 
-- **工具级权限升级另行征得同意（0.86.1）**：更新确认框只列插件级权限，新版若有权限升高的工具（`/api/plugins/list` 的 `pendingToolChanges` 非空），更新完成后 MarketDetailPane / MarketPane 立即弹 `utils/pluginToolApproval.js` 的提示逐条点名；用户暂不批准时插件照常启用，只有这些工具对 Agent 不可用，详情页留横幅「查看并批准」。规则与闸见 plugin-system.md「插件工具权限升级必须重新征得同意」。
+- **工具级权限升级另行征得同意（0.86.1）**：更新确认框只列插件级权限，新版若有权限升高的工具（`/api/plugins/list` 的 `pendingToolChanges` 非空），更新完成后 MarketDetailPane / MarketPane 立即弹 `utils/pluginToolApproval.js` 的提示逐条点名；用户暂不批准时插件照常启用，只有这些工具对 Agent 不可用，详情页留横幅「查看并批准」。规则与闸见 ref/plugin-system/declarative-tools.md「插件工具权限升级必须重新征得同意」。
 - `utils/marketUpdates.js` 区分已安装版本与市场版本、严格比较 SemVer，并合并远端与随应用提供的目录。在线同 ID 以远端为准，不能让旧 bundled 条目遮住新版本；确定未安装且随包更新时可选随包，已有独立安装不走 bundled 覆盖。离线时保留已知更新，未安装项可退回随包安装源。
 - `composables/usePluginUpdates.js` 是插件更新计数的共享状态：工作台挂载即检查，之后每 30 分钟及窗口恢复焦点时检查（焦点检查间隔至少 5 分钟），不依赖市场面板挂载。检查只读取目录；更新仍由用户点击。入口和 Marketplace 分组显示数字角标，手动检查失败持续提示，不把离线当成全部最新。
 - 后台/手动检查完成广播 `awd:market-update-checked`，仅刷新已打开详情的版本元数据，不卸载正文或覆盖未保存设置；初次加载/更新期间不打断当前操作。安装、卸载、启停沿用原有两个 market-changed 事件刷新本地版本、角标与工作台入口。在途检查遇到安装变更会补一次读取，避免旧结果复活角标。工作台 PluginPane 的 key 包含版本，升级后已打开插件重新装载。

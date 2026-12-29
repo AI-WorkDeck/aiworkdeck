@@ -1,7 +1,7 @@
 {
   "plugin.name": "Bàn làm việc DPIA",
   "plugin.description": "Đánh giá tác động bảo vệ dữ liệu: truy nguồn, xác minh sự thật, theo dõi hỏi đáp, rủi ro & khắc phục, đánh giá lại liên tục và báo cáo có phiên bản. Được điều chỉnh từ DSH DPIA Workbench của Zhu Lingfeng; yêu cầu Node.js, Python và LibreOffice.",
-  "plugin.author": "AI WorkDeck (Nguồn gốc: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Nguồn gốc: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Tệp thực thi Node.js",
   "setting.nodePath.description": "Để trống để dùng node từ PATH hệ thống; yêu cầu Node.js 20 trở lên.",
   "setting.pythonPath.label": "Tệp thực thi Python",

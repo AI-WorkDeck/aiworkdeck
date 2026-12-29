@@ -72,6 +72,8 @@ export const normalizeAskUserEvent = (payload) => {
     // Confirmation gates (create a standing instruction, irreversible tools) send allowOther:false: only the options.
     allowOther: !(payload.allowOther === false && options.length > 0),
     confirmKind: str(payload.confirmKind).trim(),
+    // The model a standing instruction will run on, as written on its card (dev-board#2817).
+    modelName: str(payload.modelName).trim(),
     answered: false,
     answer: null
   }
@@ -155,7 +157,7 @@ export function questionFromParsed(q) {
   const pairs = (q.options || []).map((o, i) => [clean(o), ((q.descriptions || [])[i] || '').trim()])
     .filter(([o]) => o.length > 0)
   const options = pairs.map(([o]) => o)
-  return {
+  const result = {
     kind: ASK_USER_KIND,
     id: q.id || '',
     header: q.header || '',
@@ -167,6 +169,8 @@ export function questionFromParsed(q) {
     answered: false,
     answer: null
   }
+  if (q.confirmKind) result.confirmKind = String(q.confirmKind).trim()
+  return result
 }
 
 /** 是不是 ask_user 的问题卡（旧 <question> 的 question 模型没有 kind） */
@@ -211,7 +215,9 @@ export function collectAskUserAnswer(question, { chosen = [], otherOpen = false,
   const other = (otherOpen || !options.length) ? String(otherText || '').trim() : ''
   const selected = chosen.map((i) => options[i]).filter(Boolean)
   if (!selected.length && !other) return null
-  return { kind: ASK_USER_KIND, id: question.id || '', question: question.text || '', selected, other }
+  const payload = { kind: ASK_USER_KIND, id: question.id || '', question: question.text || '', selected, other }
+  if (question.confirmKind) payload.confirmKind = String(question.confirmKind).trim()
+  return payload
 }
 
 /**

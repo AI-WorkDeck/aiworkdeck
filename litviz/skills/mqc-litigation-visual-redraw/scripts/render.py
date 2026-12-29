@@ -57,7 +57,7 @@ def _best_installed_song():
         "sourcehanserifsc-regular.otf": "Source Han Serif SC",
     }
     font_dirs = []
-    if os.environ.get("LITVIZ_FONT_DIR"):      # 宿主应用自带的字体（AI Workdeck 走这条）
+    if os.environ.get("LITVIZ_FONT_DIR"):      # 宿主应用自带的字体（走这条）
         font_dirs.append(os.environ["LITVIZ_FONT_DIR"])
     if sys.platform == "darwin":
         font_dirs += [os.path.expanduser("~/Library/Fonts"), "/Library/Fonts",

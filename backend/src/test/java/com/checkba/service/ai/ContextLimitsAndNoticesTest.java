@@ -109,6 +109,7 @@ class ContextLimitsAndNoticesTest {
                 new ClientCapabilityService(), new InlineContentCache(),
                 memoryManager, contextCompressor, appLanguageService,
                 chatModelFactory, projectFileService);
+        assembler.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
     }
 
     private static AiAgentController.ContextItem file(String id, String name) {

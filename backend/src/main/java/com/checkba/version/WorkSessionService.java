@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.AppLanguageScope;
@@ -53,7 +54,7 @@ public class WorkSessionService {
             DateTimeFormatter.ofPattern("MMM d", java.util.Locale.ENGLISH);
 
     /** AI 轮次自动存档的固定署名，让律师在时间线上分辨哪些改动是 AI 做的。 */
-    private static final String AI_AUTHOR_NAME = "AI WorkDeck";
+    private static final String AI_AUTHOR_NAME = com.checkba.brand.BrandConfig.get().text("ids.documentAiAuthor");
     private static final String AI_AUTHOR_EMAIL = "ai@aiworkdeck.local";
 
     private final ProjectRepoService repoService;
@@ -1122,7 +1123,7 @@ public class WorkSessionService {
                     .anyMatch(c -> !own.contains(c.path()) && !c.path().startsWith(".awd/"));
             if (otherPending) {
                 repoService.commitAllExcept(projectId, own, LangText.of("自动存档", "Autosave"), "auto", null,
-                        "AI WorkDeck", "system@aiworkdeck.local");
+                        com.checkba.brand.BrandConfig.get().name(), "system@aiworkdeck.local");
             }
             manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
             String names = String.join("、", paths.stream().map(p -> p.substring(p.lastIndexOf('/') + 1)).toList());
@@ -1150,7 +1151,7 @@ public class WorkSessionService {
             if (repoService.pendingChanges(projectId).isEmpty()) return;
             manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
             repoService.commitAll(projectId, LangText.of("自动存档", "Autosave"), "auto", null,
-                    "AI WorkDeck", "system@aiworkdeck.local");
+                    com.checkba.brand.BrandConfig.get().name(), "system@aiworkdeck.local");
             log.info("push 前停靠了主线脏区: project={}", projectId);
         } catch (Exception e) {
             log.warn("push 前停靠失败（不阻断接收）: project={}", projectId, e);
@@ -1262,7 +1263,7 @@ public class WorkSessionService {
     }
 
     /**
-     * AI 轮次结束的落版：以 AI 身份（AI WorkDeck &lt;ai@aiworkdeck.local&gt;）落一笔自动存档，
+     * AI 轮次结束的落版：以 AI 身份（本产品 &lt;ai@aiworkdeck.local&gt;）落一笔自动存档，
      * 让时间线能看出「哪些改动是 AI 做的」。无变更返回 null。
      * 稿分支（{@code draft/*}）上跳过 {@link #ensureSession}——稿不隐式开工作段，
      * 但清单写入与提交照旧，稿上的 AI 轮次也必须正常落版。
@@ -1470,7 +1471,7 @@ public class WorkSessionService {
                 sessionRepository.save(s);
                 deleteMergedBranchQuietly(projectId, s.getBranchName());
                 log.info("结束一段工作: project={}, branch={}, title={}",
-                        projectId, s.getBranchName(), finalTitle);
+                        projectId, s.getBranchName(), LogSafe.chars(finalTitle));
                 retryPendingIngest(projectId);
                 publishMainlineMerged(projectId);
                 return new SessionEndResult(outcome.mergeSha(), null, null);
@@ -1535,7 +1536,7 @@ public class WorkSessionService {
             return new SessionEndResult(null, LangText.of("本次工作没有任何改动，未生成版本", "This work session had no changes, so no version was created"), null);
         }
         log.info("在稿上结束一段工作: project={}, branch={}, title={}",
-                projectId, draft.map(WorkSession::getBranchName).orElse("?"), finalTitle);
+                projectId, draft.map(WorkSession::getBranchName).orElse("?"), LogSafe.chars(finalTitle));
         return new SessionEndResult(sha, null, null);
     }
 
@@ -1568,7 +1569,7 @@ public class WorkSessionService {
         sessionRepository.save(s);
         deleteMergedBranchQuietly(projectId, s.getBranchName());
         retryPendingIngest(projectId);
-        log.info("结束一段工作（真合并）: project={}, title={}", projectId, s.getTitle());
+        log.info("结束一段工作（真合并）: project={}, title={}", projectId, LogSafe.chars(s.getTitle()));
         publishMainlineMerged(projectId);
         return new SessionEndResult(sha, null, null);
     }
@@ -1757,8 +1758,12 @@ public class WorkSessionService {
         }
     }
 
-    /** 退回结果：新版本的提交号，以及被这次退回改动过、且仍在数据库中的文件 id 列表。 */
-    public record RevertResult(String sha, List<Long> affectedFileIds) {}
+    /** 退回结果：新版本的提交号、被这次退回改动过且仍在数据库中的文件 id 列表，以及退回后仍不给 AI 看的文件数。 */
+    public record RevertResult(String sha, List<Long> affectedFileIds, int aiBlockedCount) {
+        public RevertResult(String sha, List<Long> affectedFileIds) {
+            this(sha, affectedFileIds, 0);
+        }
+    }
 
     /**
      * 退回到某一版。**不是历史重写**：把目标版本的内容还原到工作区，
@@ -1786,9 +1791,12 @@ public class WorkSessionService {
             // "退回到早先的版本"提交），再 diff(ref, HEAD) 结果就不对了。这份列表
             // 之后还要拿来匹配受影响文件，覆盖前留存、不要事后再 diff 一次。
             List<FileChange> changes = repoService.diffNameStatus(projectId, ref, "HEAD");
+            ProjectTreeManifestService.HistoricalMarks historical = manifestService.aiBlockedSince(projectId, ref, "HEAD");
 
             restoreWorkTreeFrom(projectId, ref, changes);
-            syncManifestFromRef(projectId, ref);
+            TreeManifest earlier = manifestService.readAtRef(projectId, ref);
+            int aiBlockedCount = earlier != null
+                    ? manifestService.restoreToDatabase(projectId, earlier, historical).aiBlockedCount() : 0;
             manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
 
             String sha = repoService.commitAll(projectId,
@@ -1815,7 +1823,7 @@ public class WorkSessionService {
                 });
             }
 
-            return new RevertResult(sha, affectedFileIds);
+            return new RevertResult(sha, affectedFileIds, aiBlockedCount);
         } finally {
             lock.unlock();
         }
@@ -1871,7 +1879,7 @@ public class WorkSessionService {
             s.setTitle(draftName);
             s.setUserId(userId);
             WorkSession saved = sessionRepository.save(s);
-            log.info("另起一稿: project={}, branch={}, name={}", projectId, branch, draftName);
+            log.info("另起一稿: project={}, branch={}, name={}", projectId, branch, LogSafe.chars(draftName));
 
             return new DraftCreateResult(saved, new LineSwitchResult(branch, affected));
         } finally {
@@ -2026,7 +2034,7 @@ public class WorkSessionService {
                 // 这不是「有冲突等着律师三选一」——既没有 MERGE_HEAD 也没有冲突索引，
                 // 后面的自裁/裁决路径一步都走不通，必须显式失败，不能误当自裁路径。
                 log.warn("采纳没能开始: project={}, branch={}, conflicts={}",
-                        projectId, draft.getBranchName(), outcome.conflictingPaths());
+                        projectId, draft.getBranchName(), outcome.conflictingPaths().size());
                 throw VersionException.userFacing(LangText.of("这次采纳没能开始，请稍后重试", "This adoption couldn't get started — please try again later"));
             }
             if (conflicts.isEmpty()) {
@@ -2150,7 +2158,7 @@ public class WorkSessionService {
             draft.setEndedAt(LocalDateTime.now());
             sessionRepository.save(draft);
             log.info("放弃一稿: project={}, branch={}, name={}",
-                    projectId, draft.getBranchName(), draft.getTitle());
+                    projectId, draft.getBranchName(), LogSafe.chars(draft.getTitle()));
             return result;
         } finally {
             lock.unlock();
@@ -2205,7 +2213,7 @@ public class WorkSessionService {
         List<Long> affected = mergeAffected(projectId, extraAffected, mainTipBefore, "HEAD");
 
         log.info("采纳一稿: project={}, branch={}, name={}, sha={}",
-                projectId, draft.getBranchName(), draft.getTitle(), sha);
+                projectId, draft.getBranchName(), LogSafe.chars(draft.getTitle()), sha);
         return new AdoptOutcome(true, sha, List.of(), affected, null);
     }
 
@@ -2221,7 +2229,7 @@ public class WorkSessionService {
         sessionRepository.save(draft);
         repoService.deleteBranch(projectId, draft.getBranchName(), true);
         log.info("采纳一稿但没有实质内容，未生成版本: project={}, branch={}, name={}",
-                projectId, draft.getBranchName(), draft.getTitle());
+                projectId, draft.getBranchName(), LogSafe.chars(draft.getTitle()));
         return new AdoptOutcome(true, null, List.of(), List.of(),
                 LangText.of("这一稿没有任何改动，未生成版本", "This draft had no changes, so no version was created"));
     }
@@ -2330,6 +2338,7 @@ public class WorkSessionService {
         copy.setFilePath("projects/" + projectId + "/" + copyRel);
         copy.setFileSize(size);
         copy.setSortOrder(origin.getSortOrder() == null ? 0 : origin.getSortOrder() + 1);
+        com.checkba.service.ProjectFileAccessService.inheritAiBlock(copy, origin);
         copy.setCreatedAt(LocalDateTime.now());
         fileRepository.save(copy);
     }

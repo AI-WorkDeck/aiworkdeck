@@ -3,6 +3,7 @@
 
 package com.checkba.service.storage;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.storage.StorageException;
@@ -49,7 +50,7 @@ import java.util.Map;
  *
  * <h3>为什么配置落文件而不落数据库</h3>
  * 存储根必须在任何文件操作发生之前就确定，而数据库要等 JPA 起来才能读，
- * 存在启动期先后顺序的窟窿。落在 {@code ~/.aiworkdeck/storage-location.json}
+ * 存在启动期先后顺序的窟窿。落在 {@code ${awd.data-dir}/storage-location.json}
  * （与 license/entitlements 同一个状态目录）则可在解析器构造完成后立刻应用。
  */
 @Service
@@ -62,7 +63,7 @@ public class StorageLocationService {
 
     public StorageLocationService(
             ProjectStorageResolver resolver,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this.resolver = resolver;
         this.stateFile = Path.of(stateDir, "storage-location.json");
     }
@@ -85,10 +86,10 @@ public class StorageLocationService {
         if (state.root == null || state.root.isBlank()) return;
         Path saved = Path.of(state.root).toAbsolutePath().normalize();
         if (!Files.isDirectory(saved)) {
-            log.warn("自选存储位置当前不可用（目录不存在）: {}。已保持指向该位置，请检查磁盘是否连接。", saved);
+            log.warn("自选存储位置当前不可用（目录不存在）: {}。已保持指向该位置，请检查磁盘是否连接。", LogSafe.chars(saved));
         }
         resolver.relocate(saved);
-        log.info("存储位置已应用自选路径: {}", saved);
+        log.info("存储位置已应用自选路径: {}", LogSafe.chars(saved));
     }
 
     /** 设置页展示用的当前状态。 */
@@ -158,7 +159,7 @@ public class StorageLocationService {
             throw e;
         } catch (Exception e) {
             rollback(target, createdTargetDir);
-            log.error("存储位置迁移失败，已回滚，仍使用原位置: {}", source, e);
+            log.error("存储位置迁移失败，已回滚，仍使用原位置: {}", LogSafe.chars(source), LogSafe.trace(e));
             throw new StorageException(LangText.of("迁移失败，已保持原存储位置：", "Migration failed; the original storage location was kept: ") + e.getMessage());
         }
 
@@ -177,7 +178,7 @@ public class StorageLocationService {
             throw e;
         }
         resolver.relocate(target);
-        log.info("存储位置已迁移: {} -> {}（{} 个文件），原目录保留为备份", source, target, sourceTally.files);
+        log.info("存储位置已迁移: {} -> {}（{} 个文件），原目录保留为备份", LogSafe.chars(source), LogSafe.chars(target), sourceTally.files);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("path", target.toString());
@@ -205,7 +206,7 @@ public class StorageLocationService {
         }
         saveState(new State()); // root=null：下次启动不再应用自选路径
         resolver.relocate(defaultRoot);
-        log.info("存储位置已恢复默认: {} -> {}（原目录内容一律保留）", previous, defaultRoot);
+        log.info("存储位置已恢复默认，原位置 {}（原目录内容一律保留）", LogSafe.chars(previous));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("path", defaultRoot.toString());

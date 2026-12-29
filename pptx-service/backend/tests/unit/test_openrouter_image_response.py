@@ -16,12 +16,22 @@ from PIL import Image
 from openai.types.chat import ChatCompletion
 
 
+def image_policy_module():
+    import importlib.util
+    path = Path(__file__).parents[2] / 'services/ai_providers/image/image_policy.py'
+    spec = importlib.util.spec_from_file_location('image_policy_under_test', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def provider_type():
     source = Path(__file__).parents[2] / 'services/ai_providers/image/openai_provider.py'
     tree = ast.parse(source.read_text())
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef))
     cls.bases = []
-    scope = dict(Image=Image, Optional=Optional, List=List, BytesIO=BytesIO,
+    scope = dict(image_policy=image_policy_module(), time=__import__('time'),
+                 Image=Image, Optional=Optional, List=List, BytesIO=BytesIO,
                  base64=base64, re=re, logger=logging.getLogger('fixture'),
                  requests=Mock(), OpenAI=Mock(), get_config=lambda: SimpleNamespace(OPENAI_TIMEOUT=30))
     exec(compile(ast.Module(body=[cls], type_ignores=[]), str(source), 'exec'), scope)
@@ -56,10 +66,10 @@ def test_native_images_returns_decoded_pixels_once(representation):
     scope['requests'].get.assert_not_called()
 
 
-@pytest.mark.parametrize('base', ['https://openrouter.ai/api/v1', 'https://addin.workdeck.ai/openrouter-relay/api/v1/'])
-def test_openrouter_never_fetches_response_urls(base):
+@pytest.mark.parametrize('base, relay', [('https://openrouter.ai/api/v1', False), ('https://addin.example.com/openrouter-relay/api/v1/', True)])
+def test_openrouter_never_fetches_response_urls(base, relay):
     cls, scope = provider_type()
-    instance = cls('test-key', base)
+    instance = cls('test-key', base, openrouter=relay)
     response = fixture_response()
     message = response['choices'][0]['message']
     message['images'][0]['image_url']['url'] = 'http://127.0.0.1/private.png'

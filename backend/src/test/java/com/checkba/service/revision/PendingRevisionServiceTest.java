@@ -193,4 +193,14 @@ class PendingRevisionServiceTest {
         when(extractor.extract(file)).thenThrow(new java.io.IOException("encrypted"));
         assertEquals(11L, propose().getId());
     }
+
+    @Test
+    void noProposalForAFileKeptFromTheAi() {
+        file.setAiBlocked(true);
+        assertEquals(com.checkba.service.ProjectFileAccessService.aiBlockedNotice(),
+                assertThrows(PendingRevisionService.RevisionException.class, this::propose).getMessage());
+        assertTrue(store.isEmpty());
+        file.setAiBlocked(false);
+        assertNotNull(propose().getId());
+    }
 }

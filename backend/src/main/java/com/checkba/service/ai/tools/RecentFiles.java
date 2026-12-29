@@ -7,7 +7,6 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.LangText;
 import com.checkba.service.assistant.AssistantPrompt;
-import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.LocalDateTime;
@@ -59,7 +58,7 @@ final class RecentFiles {
         LocalDateTime since = now.minusDays(DAYS);
         List<ProjectFile> recent = all.stream()
                 .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !"folder".equalsIgnoreCase(f.getFileType()))
-                .filter(f -> !SensitiveRecoveryKit.isRecoveryFile(f.getName()) && !SensitiveRecoveryKit.isRecoveryFile(f.getFilePath()))
+                .filter(com.checkba.service.ProjectFileAccessService::canAiRead)
                 .filter(f -> !aiFiles.contains(f.getId()))
                 .filter(readable)
                 .filter(f -> lastTouched(f) != null && !lastTouched(f).isBefore(since))

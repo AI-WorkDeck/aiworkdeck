@@ -260,10 +260,13 @@ public class ProjectMemberController {
         }
 
         try {
-            projectMemberService.removeMember(projectId, userIdToRemove, requesterId);
+            boolean sharedCodeRevoked = projectMemberService.removeMember(projectId, userIdToRemove, requesterId);
             Map<String, Object> result = new HashMap<>();
             result.put("code", 0);
             result.put("message", com.checkba.service.LangText.of("移除成功", "Removed successfully"));
+            // dev-board#2967: the person held a shared access code, which is now revoked; the lawyer issues a new one
+            // to invite anyone else. Older desktops ignore this field.
+            if (sharedCodeRevoked) result.put("data", Map.of("sharedCodeRevoked", true));
             return result;
         } catch (IllegalArgumentException e) {
             Map<String, Object> result = new HashMap<>();

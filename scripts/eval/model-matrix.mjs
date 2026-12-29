@@ -6,6 +6,7 @@
 // 用法与设计见 scripts/eval/README.md。密钥只从环境变量读取（openrouter 路由：OPENROUTER_API_KEY，传给子进程环境；
 // bailian 路由：DASHSCOPE_API_KEY，只留在本进程的本机转发口里），从不打印、落盘。
 
+import { UNREACHABLE_RE, refusalNote } from './refusal.mjs'
 import { requiredToolsNotOffered } from './harness-gap.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -393,7 +394,9 @@ class Instance {
     const sysProps = this.llmBaseUrl ? [`-Dai.model.open-router.base-url=${this.llmBaseUrl}`] : []
     if (this.enterpriseFixtures) sysProps.push(`-Dai.tools.enterprise-demo-fixtures=${this.enterpriseFixtures}`)
     const out = fs.openSync(this.logFile, 'w')
-    this.proc = spawn(path.join(this.java, 'bin/java'), [`-Duser.home=${path.join(this.dir, 'home')}`, ...sysProps, '-Xmx1g', '-jar', this.build.jar], { env, stdio: ['ignore', out, out] })
+    // 这三个变量非空时后端不写回答原文（EvalTranscript），统计就没有数据
+    for (const name of ['JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS']) delete env[name]
+    this.proc = spawn(path.join(this.java, 'bin/java'), [`-Duser.home=${path.join(this.dir, 'home')}`, ...sysProps, '-Dawd.eval.transcript=true', '-Xmx1g', '-jar', this.build.jar], { env, stdio: ['ignore', out, out] })
     this.proc.on('exit', () => { this.exited = true })
     for (let i = 0; i < 150; i++) {
       if (this.exited) throw new Error(`后端 ${this.label} 启动失败，见 ${this.logFile}`)
@@ -593,7 +596,7 @@ class Instance {
         if (logText.includes(needle)) { rec.status = 'finished'; break }
         if (logText.includes(askNeedle)) { rec.status = 'awaiting_input'; break }
         // 模型流报错（如供应商返回空响应）后编排循环不会再打印 Finished，不识别的话每次白等到超时
-        if (logText.includes(`Stream error for ${rec.conversationId}`)) { rec.status = 'stream_error'; rec.error = '模型流报错（见后端日志 Stream error）' + (UNREACHABLE_RE.test(logText) ? ' prohibited due to a violation of provider Terms Of Service' : ''); break }
+        if (logText.includes(`Stream error for ${rec.conversationId}`)) { rec.status = 'stream_error'; rec.error = '模型流报错（见后端日志 Stream error）' + refusalNote(logText, rec.conversationId); break }
         if (Date.now() - t1 > timeoutSec * 1000) { rec.status = 'timeout'; await this.http('POST', `/api/agent/cancel/${rec.conversationId}`); break }
         await sleep(500)
       }
@@ -862,7 +865,6 @@ function countChanges(hashes) {
 }
 const INFRA_RETRIES = 2
 // OpenRouter 对该模型/出口直接 403（地域或供应商条款）：不是模型行为，也不会因重试好转。连续 3 次后该实例剩余句子整体 SKIPPED
-const UNREACHABLE_RE = /prohibited due to a violation|No endpoints found|region/i
 const MAX_UNREACHABLE = 3
 const isInfraFailure = rec => !UNREACHABLE_RE.test(rec.error || '') && (rec.status === 'stream_error' || rec.status === 'harness_error' || (rec.status === 'error' && /Stream ended without usable/.test(rec.error || ''))
   || (rec.status === 'timeout' && (rec.rounds ?? 0) <= 1))

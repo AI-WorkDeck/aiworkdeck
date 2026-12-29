@@ -3,8 +3,10 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.StyleProfileResolver;
 import com.checkba.storage.StorageServiceFactory;
@@ -60,7 +62,7 @@ public class TemplateTools implements AgentToolComponent {
             @P("Template file database IDs, comma-separated, e.g. \"123\" or \"123,456\"") String fileIds,
             @P(value = "Optional JSON options, e.g. {\"name\":\"某律所尽调报告模板\"}", required = false) String options
     ) {
-        log.info("Tool: docx_inspect_template fileIds={}", fileIds);
+        log.info("Tool: docx_inspect_template fileIds={}", LogSafe.chars(fileIds));
         List<Long> ids = parseIds(fileIds);
         if (ids.isEmpty()) {
             return "Error: fileIds is required (comma-separated database file IDs).";
@@ -74,6 +76,7 @@ public class TemplateTools implements AgentToolComponent {
             }
             ProjectFile pf = opt.get();
             String denied = ToolFileGuard.rejectIfOutsideProject(pf);
+            if (denied == null) denied = ToolFileGuard.rejectIfAiBlocked(pf, null);
             if (denied != null) return denied;
             String lower = String.valueOf(pf.getName()).toLowerCase();
             String type = pf.getFileType() == null ? "" : pf.getFileType().toLowerCase();
@@ -105,7 +108,7 @@ public class TemplateTools implements AgentToolComponent {
             if (options != null && !options.isBlank()) {
                 var opts = StyleProfiles.mapper().readTree(options);
                 if (opts.has("saveProfile")) {
-                    if (!opts.get("saveProfile").isBoolean()) return "Error: " + com.checkba.service.LangText.of("saveProfile须为布尔值", "saveProfile must be a boolean.");
+                    if (!opts.get("saveProfile").isBoolean()) return "Error: " + LangText.of("saveProfile须为布尔值", "saveProfile must be a boolean.");
                     saveProfile = opts.get("saveProfile").booleanValue();
                 }
             }
@@ -125,6 +128,8 @@ public class TemplateTools implements AgentToolComponent {
                     profile.root().put("saveError", "没有项目上下文，画像未保存：请用 write_file 写入 "
                             + StyleProfileResolver.TEMPLATE_FOLDER + "/" + StyleProfileResolver.PROFILE_FILE);
                 }
+            } catch (ProfileNameHeldException e) {
+                profile.root().put("saveError", e.getMessage());
             } catch (Exception e) {
                 log.warn("docx_inspect_template: 画像落盘失败", e);
                 profile.root().put("saveError", "画像未能保存（" + e.getMessage() + "）：请用 write_file 写入 "
@@ -153,7 +158,8 @@ public class TemplateTools implements AgentToolComponent {
 
     /**
      * 把画像写进项目的 {@code _模板/画像.json}：同名就地覆盖（不生成「画像 (1).json」），
-     * 没有项目上下文或没有 ProjectFileService（单测）时返回 null。
+     * 没有项目上下文或没有 ProjectFileService（单测）时返回 null。名字只被旧文件占着时不保存：
+     * 套用时只认这个固定名字，带编号的画像没人读。
      */
     ProjectFile saveProjectProfile(Long projectId, String json) {
         if (projectId == null || projectFileService == null) return null;
@@ -162,6 +168,9 @@ public class TemplateTools implements AgentToolComponent {
                 List.of(StyleProfileResolver.TEMPLATE_FOLDER));
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
                 projectId, folder.getId(), StyleProfileResolver.PROFILE_FILE);
+        if (existing.isEmpty() && projectFileService.isNameTaken(projectId, folder.getId(), StyleProfileResolver.PROFILE_FILE)) {
+            throw new ProfileNameHeldException();
+        }
         ProjectFile target = existing.orElseGet(() -> projectFileService.createFile(projectId, folder.getId(),
                 StyleProfileResolver.PROFILE_FILE, "json", (long) data.length, null, null, AGENT_USER_ID));
         storageServiceFactory.getStorageService().save(target.getFilePath(), new ByteArrayInputStream(data));
@@ -170,6 +179,14 @@ public class TemplateTools implements AgentToolComponent {
                     "json", (long) data.length, target.getFilePath(), null, AGENT_USER_ID);
         }
         return target;
+    }
+
+    private static final class ProfileNameHeldException extends IllegalStateException {
+        ProfileNameHeldException() {
+            super(LangText.of(
+                    "画像没有保存：同名的旧文件（_模板/画像.json）在回收站里，或在项目文件夹里没有登记。旧文件没有改动，请先把它彻底删除或改名，再重新学习模板。",
+                    "The style profile was not saved: an old file with the same name (_模板/画像.json) is in the recycle bin, or is in the project folder but not registered. It was not changed. Permanently delete or rename it first, then learn the template again."));
+        }
     }
 
     static List<Long> parseIds(String fileIds) {

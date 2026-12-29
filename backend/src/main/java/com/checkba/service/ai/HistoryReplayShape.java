@@ -67,10 +67,16 @@ final class HistoryReplayShape {
      * so the model is not shown itself writing calls. Capped per result and per reply; a cut result says so.
      */
     static String forModel(String content, java.util.function.Predicate<String> quoteResultOf) {
+        return forModel(content, quoteResultOf, (call, result) -> false);
+    }
+
+    /** {@code withheld} (call, result): results from files now kept from the AI, replaced by one line (dev-board#2801). */
+    static String forModel(String content, java.util.function.Predicate<String> quoteResultOf,
+                           java.util.function.BiPredicate<String, String> withheld) {
         if (content == null || content.indexOf('<') < 0) return content;
         List<String> tools = new ArrayList<>();
         StringBuilder quotes = new StringBuilder();
-        String rest = replace(PROCESS, content, m -> describe(m.group(1), tools, quotes, quoteResultOf));
+        String rest = replace(PROCESS, content, m -> describe(m.group(1), tools, quotes, quoteResultOf, withheld));
         // Calls and results streamed outside a process block (stream snapshot after the log).
         // When the log already named the tools, these are the same calls again: drop them silently.
         boolean logged = !tools.isEmpty();
@@ -113,7 +119,8 @@ final class HistoryReplayShape {
     }
 
     private static String describe(String body, List<String> tools, StringBuilder quotes,
-                                   java.util.function.Predicate<String> quoteResultOf) {
+                                   java.util.function.Predicate<String> quoteResultOf,
+                                   java.util.function.BiPredicate<String, String> withheld) {
         Matcher code = TOOL_CODE.matcher(body);
         if (code.find()) {
             String name = name(code.group(1));
@@ -121,7 +128,9 @@ final class HistoryReplayShape {
             boolean hasOut = out.find();
             String status = hasOut ? status(out.group(1)) : null;
             tools.add(entry(name, status));
-            if (hasOut && "SUCCESS".equals(status) && quoteResultOf.test(name)) quote(name, out.group(2), quotes);
+            if (hasOut && "SUCCESS".equals(status) && quoteResultOf.test(name)) {
+                quote(name, withheld.test(code.group(1), out.group(2)) ? EarlierReads.removed() : out.group(2), quotes);
+            }
         }
         return "";
     }

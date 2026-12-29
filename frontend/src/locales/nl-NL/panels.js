@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "Documentinhoud geïmporteerd",
   "evCannotGetDocContent": "Kan documentinhoud niet ophalen",
   "evGenerateFailed": "Genereren mislukt",
-  "cpUnlockHint": "Nog {count} historische items beschikbaar — ontgrendel de Unlimited-editie om ze te bekijken",
   "cpLoading": "Laden…",
   "cpEmpty": "Nog geen registraties",
   "cpEmptyHint": "Kopieer tekst, een afbeelding of een bestand en het verschijnt hier",

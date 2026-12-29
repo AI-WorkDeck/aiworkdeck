@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.crypto.SecureUtil;
@@ -148,7 +149,7 @@ public class QichachaService {
         String url = baseUrl + "/ECIInfoVerify/GetInfo";
 
         try {
-            log.info("Requesting Qichacha API: {}, searchKey: {}", url, searchKey);
+            log.info("Requesting Qichacha API: {}, searchKey: {}", url, LogSafe.chars(searchKey));
             
             // 2. 发起请求
             HttpResponse response = HttpRequest.get(url)
@@ -160,14 +161,14 @@ public class QichachaService {
                     .execute();
 
             String body = response.body();
-            log.info("Qichacha response: {}", body);
+            log.info("Qichacha response: {}", LogSafe.chars(body));
 
             JSONObject json = JSONUtil.parseObj(body);
             
             // 检查状态码 (根据企查查文档，通常 Status 为 "200" 表示成功)
             // 注意：具体字段需根据实际返回调整，这里假设 Standard Response Format
             if (!"200".equals(json.getStr("Status"))) {
-                log.error("Qichacha API error: {}", json.getStr("Message"));
+                log.error("Qichacha API error: status={}", LogSafe.token(json.getStr("Status")));
                 throw new RuntimeException("查询失败: " + json.getStr("Message"));
             }
 

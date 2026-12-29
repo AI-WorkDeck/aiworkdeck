@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# AI WorkDeck 90-Day Open-Source Distribution & Bounty Kit (195 → 3,000+ Stars)
+# AI WorkDeck 90-Day Open-Source Distribution Kit (195 → 3,000+ Stars)
 
 - **Origin**: Approved 2026-12-04 (`dev-board#1952`, aligned with `dev-board#1938` 90-Day Directive).
 - **Editorial standard**: Calm, architectural, verifiable, zero hype, zero emojis, zero superlatives ("best", "revolutionary", "game-changer"). Every claim maps to code, benchmarks, or reproducible demos in this repository.

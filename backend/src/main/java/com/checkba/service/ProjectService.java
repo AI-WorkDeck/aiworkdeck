@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONUtil;
 import com.checkba.model.dto.ProjectCreateRequest;
 import com.checkba.model.entity.Project;
@@ -67,6 +68,19 @@ public class ProjectService {
     private com.checkba.repository.ProjectRemoteRepository cloudProjectRemotes;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProjectCreationPolicy projectCreationPolicy;
+
+    /**
+     * Canonical server-side project name normalization shared with plugin project creation:
+     * strips control/bidi characters and path/filename separators, collapses whitespace, and trims.
+     */
+    public static String normalizeProjectName(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("[\\\\/:*?\"<>|\\u0000-\\u001f\\u007f\\u202a-\\u202e\\u2066-\\u2069]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
 
     private void assignCloudBillingOwner(Project project, Long userId) {
         if (!localMode && cloudStorageQuota != null && cloudStorageQuota.isEnabled()) {
@@ -86,7 +100,7 @@ public class ProjectService {
      * 新增项目级实体时同步往这里加一条。
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
-            "ProjectMember", "ProjectFile", "ProjectVariable", "ProjectProfileField",
+            "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest");
@@ -131,6 +145,9 @@ public class ProjectService {
 
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
+        }
+        if (projectCreationPolicy != null) {
+            projectCreationPolicy.assertRoleAllowedIfPresent(userId);
         }
 
         Project project = new Project();
@@ -188,7 +205,7 @@ public class ProjectService {
                     projectVariableService.createOrUpdateVariable(var);
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                log.warn("上市公司资料取回失败: project={}", savedProject.getId(), LogSafe.trace(e));
             }
         }
 
@@ -214,6 +231,29 @@ public class ProjectService {
      * 获取用户的项目列表（包括创建的和加入的）
      */
     public List<Project> getUserProjects(Long userId) {
+        return accessibleProjects(userId).stream()
+                .filter(p -> !p.isHiddenWorkspace())
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 事项、日程与提醒的项目范围：{@link #getUserProjects} 加上本人自己的临时项目（SCRATCH）
+     * 与独立文件工作区（LOOSE_FILES）。这两种工作区不进项目列表，但用户在里面建的事项要出现在
+     * 「我的待办」、日程标签与 /api/calendar 里，提醒也要按时到。
+     *
+     * <p>只收 {@code userId} 本人建的隐藏工作区：别人的临时项目即使出于某种原因带了成员行也不算进来。
+     * 助理工作区（ASSISTANT）仍不收——它是助理对话的落点，不是用户记事项的地方。
+     * 列项目的地方（侧栏、切换器、欢迎页、/api/projects/my）继续用 {@link #getUserProjects}。
+     */
+    public List<Project> getTaskVisibleProjects(Long userId) {
+        return accessibleProjects(userId).stream()
+                .filter(p -> !p.isHiddenWorkspace()
+                        || ((p.isScratchWorkspace() || p.isLooseFileWorkspace()) && userId.equals(p.getUserId())))
+                .collect(Collectors.toList());
+    }
+
+    /** 创建的 ∪ 成员项目，按创建时间倒序，不做隐藏工作区过滤。 */
+    private List<Project> accessibleProjects(Long userId) {
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
         }
@@ -233,7 +273,6 @@ public class ProjectService {
         allProjects.addAll(memberProjects);
 
         return allProjects.stream()
-                .filter(p -> !p.isHiddenWorkspace())
                 .sorted((p1, p2) -> {
                      if (p1.getCreatedAt() == null || p2.getCreatedAt() == null) return 0;
                      return p2.getCreatedAt().compareTo(p1.getCreatedAt());
@@ -292,11 +331,12 @@ public class ProjectService {
                         .ifPresent(m -> dto.setMyRole(m.getRole()));
             }
 
-            // 「下一步」与本机文件夹位置只给律师看
+            // 「下一步」、本机文件夹位置与负责人只给律师看
             if (accountClient || (dto.getMyRole() != null && dto.getMyRole().startsWith("CLIENT"))) {
                 Map<String, String> shown = new HashMap<>(dto.getProfile());
                 shown.keySet().removeAll(ProjectProfileService.STAFF_ONLY_KEYS);
                 dto.setProfile(shown);
+                return dto;
             }
 
             // Determine Manager info
@@ -596,9 +636,10 @@ public class ProjectService {
                 .setParameter("pid", id)
                 .executeUpdate();
         // Suggestion feedback has no project_id; remove it while the conversation messages still exist.
+        // The "AI changes withdrawn" marks are kept per matter under project-<id> (ChatSuggestionService).
         entityManager.createQuery(
-                        "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid)")
-                .setParameter("pid", id)
+                        "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
+                .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
         for (String entity : PROJECT_SCOPED_ENTITIES) {
             entityManager.createQuery("delete from " + entity + " e where e.projectId = :pid")
@@ -622,6 +663,9 @@ public class ProjectService {
         // memory_remote 按 repoKey 建索引、没有 projectId 列，上面那套
         // 「delete from E where e.projectId = :pid」批量语句吃不到它。
         memoryRemoteRepository.findByRepoKey(memoryRepoKey).ifPresent(memoryRemoteRepository::delete);
+        // addin_git_repo_link 的列叫 cloud_project_id，也不在上面那套里；行里有成员各自的访问令牌（加密存放）
+        entityManager.createQuery("delete from AddinGitRepoLink l where l.cloudProjectId = :pid")
+                .setParameter("pid", id).executeUpdate();
         completionEntryRepository.deleteByScopeKey("p:" + id);
         projectRepository.deleteById(id);
         storageResolver.invalidate(id);
@@ -637,6 +681,8 @@ public class ProjectService {
                 log.warn("项目已删除，通知本地监听失败: project={} ({})", id, e.toString());
             }
             if (!officialCloud) deleteDirectoryQuietly(projectDir);
+            deleteDirectoryQuietly(storageResolver.globalRoot()
+                    .resolve(com.checkba.service.mobile.DocumentMirrorWriter.KEPT_ROOT).resolve(Long.toString(id)));
             if (ownsHistory) deleteDirectoryQuietly(gitDir);
             else log.warn("版本库目录属于另一个项目，删除项目时保留: project={}, gitDir={}", id, gitDir);
             deleteDirectoryQuietly(memoryGitDir);

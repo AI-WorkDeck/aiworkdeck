@@ -27,7 +27,7 @@ import java.util.Optional;
  *
  * <h3>为什么要改</h3>
  * PR-A 的规则是「local 优先，否则回落 admin」，前提是「老安装的数据都挂在 admin 名下」。
- * 这条前提是错的：真机（~/.aiworkdeck/local.mv.db）实测 admin 名下只有 1 个项目 0 个文件，
+ * 这条前提是错的：真机（${awd.data-dir}/local.mv.db）实测 admin 名下只有 1 个项目 0 个文件，
  * 用户 6 个项目 21 个文件全在 username=luzhiwei 名下。回落 admin 会让老用户解锁后
  * 看到一个近乎空的工作区——数据没丢，但全部不可见。
  *
@@ -53,7 +53,7 @@ import java.util.Optional;
  * {@code GET /api/local-identity/status} 暴露 needsSelection，launch 页解锁后据此
  * 分流到选择页，选完才进工作区。
  *
- * <h3>持久化位置：SystemSetting 表（不是 ~/.aiworkdeck/identity.json）</h3>
+ * <h3>持久化位置：SystemSetting 表（不是 ${awd.data-dir}/identity.json）</h3>
  * 存的值是一个指向 local.mv.db 内 user 表的外键。把指针放进它所指向的库里，
  * 二者才能同生共死：用户还原一份旧的 local.mv.db、或重置工作区时，指针跟着一起回退，
  * 不会出现「指针指向一个已经不存在或含义变了的 userId」。license.json / account.json
@@ -235,7 +235,7 @@ public class LocalIdentityService {
         }
         Resolution resolved = commit(user);
         cached = resolved;
-        log.info("单机模式：已选定本机身份 userId={} username={}", user.getId(), user.getUsername());
+        log.info("单机模式：已选定本机身份 userId={}", user.getId());
         return resolved;
     }
 
@@ -261,15 +261,15 @@ public class LocalIdentityService {
         List<Candidate> withData = candidates().stream().filter(Candidate::hasData).toList();
         if (withData.size() == 1) {
             Candidate only = withData.get(0);
-            log.info("单机模式：唯一有数据的账号 {}（id={}，{} 项目 / {} 文件）已选为本机工作区",
-                    only.username(), only.userId(), only.projectCount(), only.fileCount());
+            log.info("单机模式：唯一有数据的账号（id={}，{} 项目 / {} 文件）已选为本机工作区",
+                    only.userId(), only.projectCount(), only.fileCount());
             return commit(userRepository.findById(only.userId()).orElseThrow());
         }
         if (withData.size() > 1) {
             Candidate top = withData.get(0);
             log.warn("单机模式：检测到 {} 个有数据的历史账号，等待用户选定本机工作区；"
-                            + "选定前临时落在数据量最大的 {}（id={}）",
-                    withData.size(), top.username(), top.userId());
+                            + "选定前临时落在数据量最大的账号（id={}）",
+                    withData.size(), top.userId());
             // 临时落点不写持久化——用户的选择才算数
             return new Resolution(top.userId(), true);
         }

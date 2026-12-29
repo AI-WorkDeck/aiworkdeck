@@ -54,7 +54,7 @@ export default {
   "importMaterials": "Importer les documents de travail",
   "draftReport": "Rédiger le rapport de due diligence",
   "draftHint": "Les brouillons ne sont visibles que par les avocats. Les exigences publiées sont verrouillées ; copiez la liste de contrôle pour les réviser.",
-  "aiReviewEnabled": "Activer les vérifications par l'IA (utilise les crédits IA de l'avocat qui publie, avec le consentement du client)",
+  "aiReviewEnabled": "Activer les vérifications par l'IA (facturé sur le compte de l'avocat qui publie, avec le consentement du client)",
   "searchItems": "Rechercher des éléments ou des exigences",
   "untitledItem": "Élément sans titre",
   "noMatchingItems": "Aucun élément ne correspond à ces filtres.",
@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "Cette invitation est destinée aux comptes AI WorkDeck. Vous pouvez échanger avec vos avocats dans le chat du projet ici.",
+      "chatInviteCode": "Cette invitation est destinée aux comptes [[brand]]. Vous pouvez échanger avec vos avocats dans le chat du projet ici.",
       "openChat": "Ouvrir le chat du projet",
       "joinFirst": "Entrez d’abord dans le projet avec le code d’accès envoyé par votre avocat, puis utilisez le chat du projet.",
       "title": "Discussion du projet",
@@ -181,7 +181,7 @@ export default {
     "joining": "Connexion en cours…",
     "caseLibrary": "Bibliothèque de dossiers",
     "officialCaseLibrary": "Bibliothèque de dossiers officielle",
-    "personalWorkspaceHint": "Les projets rejoints restent dans cet onglet. Vous pouvez continuer à utiliser le reste d'AI WorkDeck.",
+    "personalWorkspaceHint": "Les projets rejoints restent dans cet onglet. Vous pouvez continuer à utiliser le reste d'[[brand]].",
     "stepConnectTitle": "1. Se connecter avec un code d'accès",
     "stepConnectDesc": "Utilisez le code de votre avocat pour connecter le projet invité sans modifier votre compte principal ni vos fichiers locaux.",
     "stepConnectDescPortal": "Saisissez le code d'accès de votre avocat pour voir la liste des documents à préparer.",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "Code source",
     "fallbackProject": "Projet invité {id}",
     "fallbackFile": "Fichier",
-    "notificationTitle": "AI WorkDeck · Collaboration de due diligence",
+    "notificationTitle": "[[brand]] · Collaboration de due diligence",
     "reasonSeparator": " : ",
     "status": {
       "category": "Catégorie de document",

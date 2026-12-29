@@ -5,9 +5,11 @@ package com.checkba.service.ai.ref;
 
 import com.checkba.model.entity.AddinGitRepoLink;
 import com.checkba.repository.AddinGitRepoLinkRepository;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.addin.GitProviderClient;
 import com.checkba.service.addin.GitTokenCipher;
 import com.checkba.service.file.ProjectFileTextExtractor;
+import com.checkba.version.ProjectTreeManifestService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +19,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * 关联的 GitHub / Gitee 仓库里的文件（dev-board#720），ref 形如 {@code git:<linkId>:<path>}
@@ -39,6 +42,9 @@ public class GitProviderSource implements RefSource {
     static final String AUTH_FAILED = "git 仓库授权失效，请在设置里重新填写令牌。";
     static final String NO_SECRET = "服务器未配置 git 令牌密钥，读不了这个仓库，请联系管理员。";
     static final String UNREACHABLE = "暂时读不到这个 git 仓库，请稍后再试，或请用户把文件加入项目或拖进对话。";
+
+    private static final String MANIFEST_PREFIX = ".awd/";
+    private static final String MANIFEST = MANIFEST_PREFIX + "tree.json";
 
     /** 单个仓库最多列多少条：几个仓库一起列时，别让第一个仓库把 100 条的额度占满。 */
     static final int MAX_PER_REPO = 50;
@@ -82,7 +88,13 @@ public class GitProviderSource implements RefSource {
             try {
                 GitProviderClient.RepoRef ref = refOf(link);
                 int taken = 0;
-                for (String path : client.listPaths(ref, tokenOf(link))) {
+                String token = tokenOf(link);
+                List<String> paths = client.listPaths(ref, token);
+                Set<String> kept = paths.contains(MANIFEST) ? keptFromAi(ref, token) : Set.of();
+                for (String path : paths) {
+                    if (path.startsWith(MANIFEST_PREFIX) || kept.contains(ProjectFileAccessService.pathKey(path))) {
+                        continue;
+                    }
                     if (taken >= MAX_PER_REPO) {
                         break;
                     }
@@ -132,7 +144,7 @@ public class GitProviderSource implements RefSource {
             throw new RefSourceException(NOT_FOUND);
         }
         String path = raw.substring(i + 1);
-        if (path.isBlank()) {
+        if (path.isBlank() || ProjectFileAccessService.pathKey(path).startsWith(MANIFEST_PREFIX)) {
             throw new RefSourceException(NOT_FOUND);
         }
         AddinGitRepoLink link = q.userId() == null ? null
@@ -145,7 +157,12 @@ public class GitProviderSource implements RefSource {
         }
         byte[] bytes;
         try {
-            bytes = client.readFile(refOf(link), tokenOf(link), path);
+            GitProviderClient.RepoRef ref = refOf(link);
+            String token = tokenOf(link);
+            if (keptFromAi(ref, token).contains(ProjectFileAccessService.pathKey(path))) {
+                throw new RefSourceException(ProjectFileAccessService.aiBlockedNotice());
+            }
+            bytes = client.readFile(ref, token, path);
         } catch (IOException e) {
             throw new RefSourceException(explain(link, e));
         }
@@ -161,6 +178,20 @@ public class GitProviderSource implements RefSource {
     }
 
     // ==================== 内部 ====================
+
+    /**
+     * The repository may be a matter of ours, pushed there with its own file list: files marked in it as not for the
+     * AI (dev-board#2801) stay unread here too. A repository without that list has none.
+     */
+    private Set<String> keptFromAi(GitProviderClient.RepoRef ref, String token) throws IOException {
+        byte[] manifest;
+        try {
+            manifest = client.readFile(ref, token, MANIFEST);
+        } catch (FileNotFoundException e) {
+            return Set.of();
+        }
+        return ProjectTreeManifestService.aiBlockedIn(manifest);
+    }
 
     private GitProviderClient.RepoRef refOf(AddinGitRepoLink link) {
         return new GitProviderClient.RepoRef(link.getProvider(), link.getOwner(), link.getRepo(),
@@ -232,7 +263,7 @@ public class GitProviderSource implements RefSource {
     /** 记状态失败不该把这次读取也带崩——用户要的是文件内容，不是那一行时间戳。 */
     private void save(AddinGitRepoLink link) {
         try {
-            links.save(link);
+            links.recordResult(link.getId(), link.getLastOkAt(), link.getLastError());
         } catch (RuntimeException e) {
             log.warn("git 关联状态更新失败: linkId={}, error={}", link.getId(), e.getClass().getName());
         }

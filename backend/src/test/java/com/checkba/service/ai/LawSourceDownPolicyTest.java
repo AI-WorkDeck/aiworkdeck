@@ -90,6 +90,30 @@ class LawSourceDownPolicyTest {
         assertNull(p.lookupNotice("extract_file_text"));
     }
 
+    /** 文件里写着的条文注明文件、不标：法源不可用时给模型的每一段话都得这么说，不能有一段说「一律标」（dev-board#2969）。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"zh-CN", "en-US"})
+    void everyTextOfTheDownStateLeavesOutWhatStandsInTheUsersFiles(String language) throws Exception {
+        boolean zh = language.startsWith("zh");
+        String exception = zh ? "用户文件里写着的，注明文件即可，不标" : "what stands in the user's files is not marked; name the file";
+        var texts = com.checkba.service.AppLanguageScope.call(language, () -> {
+            LawSourceDownPolicy p = new LawSourceDownPolicy();
+            p.noteResult(DOWN);
+            var all = new java.util.ArrayList<String>();
+            for (String tool : new String[]{"search_web", "browse_url"}) {
+                assertNull(p.admit(tool));
+                all.add(p.lookupNotice(tool));
+            }
+            all.add(p.admit("browse_url"));
+            all.add(p.finalAnswerReminder("《民法典》第585条规定……"));
+            return all;
+        });
+        String prompt = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/prompts/system_prompt" + (zh ? "" : ".en") + ".md"));
+        texts.addAll(prompt.lines().filter(l -> l.contains(zh ? "没有从权威来源取得原文" : "not retrieved from an authoritative source")).toList());
+        assertTrue(texts.size() >= 5, "the prompt says it too");
+        for (String text : texts) assertTrue(text.contains(exception), text);
+    }
+
     @Test
     void finalReminderFiresOnceForUnmarkedOrSelfVerifiedStatuteText() {
         LawSourceDownPolicy p = new LawSourceDownPolicy();

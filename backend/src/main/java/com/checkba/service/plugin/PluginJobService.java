@@ -3,6 +3,7 @@
 
 package com.checkba.service.plugin;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.PluginJob;
 import com.checkba.plugin.api.JobBody;
 import com.checkba.plugin.api.JobContext;
@@ -94,7 +95,7 @@ public class PluginJobService {
                 log.warn("PluginJobService: marked {} orphan job(s) as failed after host restart", orphans.size());
             }
         } catch (Exception e) {
-            log.warn("PluginJobService: orphan recovery skipped: {}", e.getMessage());
+            log.warn("PluginJobService: orphan recovery skipped: {}", LogSafe.why(e));
         }
     }
 
@@ -220,7 +221,7 @@ public class PluginJobService {
             if (s.cancelled.get() || cause instanceof InterruptedException) {
                 finish(s, PluginJob.STATUS_CANCELLED, null);
             } else {
-                log.warn("Plugin job {} ({}/{}) failed", s.job.getId(), s.job.getPluginId(), s.job.getKind(), cause);
+                log.warn("Plugin job {} ({}/{}) failed", s.job.getId(), s.job.getPluginId(), s.job.getKind(), LogSafe.trace(cause));
                 finish(s, PluginJob.STATUS_FAILED, cause.getClass().getSimpleName() + ": " + cause.getMessage());
             }
         } finally {
@@ -263,7 +264,7 @@ public class PluginJobService {
         try {
             repo.save(s.job);
         } catch (Exception e) {
-            log.warn("Plugin job {} persist failed: {}", s.job.getId(), e.getMessage());
+            log.warn("Plugin job {} persist failed: {}", s.job.getId(), LogSafe.why(e));
         }
         push(s.job);
     }
@@ -284,7 +285,7 @@ public class PluginJobService {
         try {
             editorBridge.sendClientAction(CLIENT_ACTION, job.getConversationId(), fields);
         } catch (Exception e) {
-            log.debug("Plugin job {} SSE push failed: {}", job.getId(), e.getMessage());
+            log.debug("Plugin job {} SSE push failed: {}", job.getId(), LogSafe.why(e));
         }
     }
 
