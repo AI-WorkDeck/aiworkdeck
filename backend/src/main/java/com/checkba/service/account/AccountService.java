@@ -404,7 +404,7 @@ public class AccountService {
     /** 同 {@link #fetchAiUsage()}，但用调用方给定的 awdk_（server 模式 per-user 通道取汇率口径用）。 */
     public Map<String, Object> fetchAiUsageWith(String awdkKey, String personCountries) {
         AccountTransport.Reply reply = sendFor(personCountries, "GET", baseUrl() + "/api/account/ai-usage", awdkKey, null);
-        if (reply.networkFailure()) throw networkError();
+        if (reply.networkFailure()) throw reply.networkError();
         return handle(reply);
     }
 
@@ -425,7 +425,7 @@ public class AccountService {
         String url = baseUrl() + "/api/account/ai-key/region";
         AccountTransport.Reply reply = sendFor(personCountries, "POST", url, runtimeKey, body);
         if (reply.networkFailure()) reply = sendFor(personCountries, "POST", url, runtimeKey, body);
-        if (reply.networkFailure()) throw networkError();
+        if (reply.networkFailure()) throw reply.networkError();
         return handle(reply);
     }
 
@@ -460,7 +460,7 @@ public class AccountService {
             reply = sendFor(personCountries, "POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
         }
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         String bqtCode = reply.status() >= 400 ? businessErrorCode(reply.body()) : null;
         if (bqtCode != null && BqtBilling.ERROR_CODES.contains(bqtCode)) throw BqtBilling.rejected(bqtCode);
@@ -557,7 +557,7 @@ public class AccountService {
                 "POST", connection.baseUrl() + "/api/account/avatar", key,
                 new AccountTransport.Multipart("file", filename, contentType, content));
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         Map<String, Object> body = handleCurrent(reply, "", key, requestVersion);
         String updatedAt = str(body.get("avatarUpdatedAt"));
@@ -774,7 +774,7 @@ public class AccountService {
         }
         AccountTransport.Reply reply = transport.send("POST", connection.baseUrl() + "/api/payment/create", key, json);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return reply;
     }
@@ -863,7 +863,7 @@ public class AccountService {
                 + java.net.URLEncoder.encode(pluginId.trim(), StandardCharsets.UTF_8);
         AccountTransport.Reply reply = transport.send("GET", connection.baseUrl() + path, connection.key(), null);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         Map<String, Object> plans = handle(reply, path);
         if (!BrandConfig.get().sells(currentSite(), "marketplace")) {
@@ -903,7 +903,7 @@ public class AccountService {
         }
         AccountTransport.Reply reply = transport.send("POST", connection.baseUrl() + "/api/payment/create", key, json);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return new LinkedHashMap<>(handlePaymentCreateReply(reply, key, requestVersion));
     }
@@ -939,7 +939,7 @@ public class AccountService {
         AccountTransport.Reply reply = transport.send(
                 "POST", connection.baseUrl() + "/api/account/plugin-assertion", key, json);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         Map<String, Object> parsed = handleCurrent(reply, "/api/account/plugin-assertion", key, requestVersion);
         Object rawToken = parsed.get("token");
@@ -1275,7 +1275,7 @@ public class AccountService {
         AccountTransport.Reply reply = transport.send(
                 "POST", connection.baseUrl() + "/api/account/team/usage", key, payloadJson);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return handleCurrent(reply, "/api/account/team/usage", key, requestVersion);
     }
@@ -1298,7 +1298,7 @@ public class AccountService {
         }
         AccountTransport.Reply reply = transport.send(method, connection.baseUrl() + path, key, json);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return handleCurrent(reply, path, key, requestVersion);
     }
@@ -1544,14 +1544,14 @@ public class AccountService {
         long requestVersion = connection.generation();
         String key = connection.key();
         AccountTransport.Reply reply = transport.send("GET", connection.baseUrl() + path, key, null);
-        if (reply.networkFailure()) throw networkError();
+        if (reply.networkFailure()) throw reply.networkError();
         return handleCurrent(reply, path, key, requestVersion);
     }
 
     private Map<String, Object> getJson(String path, String key) {
         AccountTransport.Reply reply = transport.send("GET", baseUrl() + path, key, null);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return handle(reply, path);
     }
@@ -1707,11 +1707,6 @@ public class AccountService {
         } catch (Exception e) {
             return base;
         }
-    }
-
-    private static AccountException networkError() {
-        return new AccountException(AccountException.Kind.NETWORK,
-                LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
     }
 
     private Map<String, Object> parse(String body) {

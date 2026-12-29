@@ -205,7 +205,8 @@ export const themeSwitchMethods = {
   focusThemeTrigger() {
     try {
       const root = (this.$el && this.$el.querySelector) ? this.$el : document
-      const el = root.querySelector('.theme-btn')
+      // Folded into 「⋯」 (headerFold.js): the button itself is gone once the menu closes
+      const el = root.querySelector((this.headerFolded || []).includes('theme') ? '.header-more-btn' : '.theme-btn')
       if (el && el.focus) el.focus()
     } catch (e) { /* ignore */ }
   },

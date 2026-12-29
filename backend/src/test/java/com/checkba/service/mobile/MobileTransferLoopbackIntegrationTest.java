@@ -208,7 +208,29 @@ class MobileTransferLoopbackIntegrationTest {
         assertArrayEquals(expected,content.body());
         when(mobileBilling.balance(anyString())).thenReturn(new MobileBillingClient.BalanceResult(0L,"CNY","free",Map.of()));
         mobileBillingService.invalidateBalance(userId);
+        // dev-board#2265: the plan ended. The copy is still listed and opens; an edited file is not uploaded.
+        JsonNode ended=json("GET","/api/mobile/backup-consent",session,null);
+        assertTrue(ended.path("enabled").asBoolean());assertFalse(ended.path("subscriptionActive").asBoolean());
+        assertTrue(ended.path("cloudAccess").path("canRead").asBoolean());assertFalse(ended.path("cloudAccess").path("canWrite").asBoolean());
+        Files.write(localFile,"%PDF-edited-after-expiry".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        desktop.syncFileBackups();Files.write(localFile,expected);
+        assertEquals("backup",json("GET","/api/mobile/catalog/"+project.getUid()+"/files",session,null).path("files").get(1).path("source").asText());
+        assertArrayEquals(expected,request("GET",preview,session,null).body());
+        // The original disappears here while the plan is over: its copy goes only when the user deleted the file in the app.
+        com.checkba.repository.HandDeletedFileRepository handDeleted=mock(com.checkba.repository.HandDeletedFileRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(desktop,"handDeletedFiles",handDeleted);
+        when(desktopFiles.getFileTree(project.getId())).thenReturn(java.util.List.of(folder,unsupported));
+        desktop.syncFileBackups();
+        assertArrayEquals(expected,request("GET",preview,session,null).body(),"only missing on this computer: nothing is removed");
+        com.checkba.model.entity.HandDeletedFile byHand=new com.checkba.model.entity.HandDeletedFile();
+        byHand.setProjectId(project.getId());byHand.setFileUid(document.getUid());byHand.setDeletedAt(LocalDateTime.now().plusSeconds(1));
+        when(handDeleted.findAll()).thenReturn(java.util.List.of(byHand));
+        desktop.syncFileBackups();
         assertEquals(1,json("GET",preview,session,null).path("code").asInt());
+        // dev-board#3025: gone from the phone at once, but the server holds it for 30 days; switching backup off clears it.
+        backupService.cleanDeleted();
+        assertTrue(backupRepository.findByUserId(userId).stream().allMatch(com.checkba.model.entity.MobileFileBackup::isHeld));
+        assertEquals(1,backupRepository.findByUserId(userId).size());assertTrue(Files.exists(Path.of(saved.get(0).getStoragePath())));
         assertFalse(json("PUT","/api/mobile/backup-consent",session,Map.of("enabled",false,"consentVersion",MobileBackupService.CONSENT_VERSION)).path("enabled").asBoolean());
         assertEquals(1,json("GET",preview,session,null).path("code").asInt());
         backupService.cleanDeleted();assertTrue(backupRepository.findByUserId(userId).isEmpty());
@@ -444,7 +466,7 @@ class MobileTransferLoopbackIntegrationTest {
 
     private HttpResponse<byte[]> request(String method, String path, String session, Map<String, ?> body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseURL() + path))
-                .timeout(Duration.ofSeconds(15)).header("X-App-Language", "en-US");
+                .timeout(Duration.ofSeconds(15)).header("X-App-Language", "en-US").header("User-Agent", "synthetic-phone");
         if (session != null) builder.header("X-Session-Id", session);
         if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
         else builder.header("Content-Type", "application/json").method(method,
