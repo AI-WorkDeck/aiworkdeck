@@ -166,4 +166,70 @@ class DeletedBackupRetentionTest extends DesktopBackupFixture {
         restore(desktop, 1);
         assertEquals(Map.of("exhibit-1.pdf", "synthetic 1"), desktop.onPhone());
     }
+
+    @Test void aRestoredCopyIsReplacedByItsOwnFileButNotByTheFileThatTookItsId() throws Exception {
+        for (boolean memoFirst : List.of(true, false)) {
+            Desktop desktop = new Desktop(1);
+            var exhibit = desktop.tree.get(0);
+            desktop.lose(1); desktop.minutes(1); restore(desktop, 1);
+            if (memoFirst) { desktop.add(1, UUID.randomUUID().toString(), "memo.pdf", "another file"); desktop.minutes(1); }
+            desktop.add(99, exhibit.getUid(), exhibit.getName(), "edited after recovery");
+            if (!memoFirst) desktop.add(1, UUID.randomUUID().toString(), "memo.pdf", "another file");
+            desktop.minutes(2);
+            assertEquals(Map.of("exhibit-1.pdf", "edited after recovery", "memo.pdf", "another file"), desktop.onPhone());
+            assertEquals(2, desktop.rows().size());
+            assertEquals(bytes(desktop.tree), quota.usedBytes(desktop.userId, true));
+        }
+    }
+
+    private void markedByTheOlderServer(Desktop desktop) {
+        everyRow(desktop, row -> { row.setPendingDeletion(true); row.setPurgeAfter(null); row.setKeepUntil(null); });
+    }
+
+    /** The project was deleted on the older server and its bytes could not be removed; the answer must not change on a retry. */
+    @Test void aProjectDeletedBeforeTheUpdateStaysDueAtOnceWhileStorageFails() throws Exception {
+        Desktop desktop = new Desktop(1);
+        relay.removeDirectoryEntry(desktop.userId, desktop.device, "42");
+        markedByTheOlderServer(desktop);
+        java.nio.file.Path bytes = java.nio.file.Path.of(desktop.rows().get(0).getStoragePath());
+        java.nio.file.Files.delete(bytes);
+        java.nio.file.Files.createDirectories(bytes.resolve("undeletable"));
+        service.cleanDeleted();
+        assertEquals(MobileFileBackup.PURGE_NOW, desktop.rows().get(0).getPurgeAfter());
+
+        desktop.minutes(1);   // the project is listed again, with a file list
+        assertFalse(desktop.rows().stream().anyMatch(MobileFileBackup::isHeld));
+        java.nio.file.Files.delete(bytes.resolve("undeletable"));
+        desktop.tree.clear(); service.cleanDeleted();
+        assertFalse(java.nio.file.Files.exists(bytes));
+    }
+
+    /** Marked by the older server as a single file, then the project goes before the first cleaning of the new one. */
+    @Test void aProjectDeletedDuringTheUpdateTakesTheUnsortedRowsWithIt() throws Exception {
+        Desktop desktop = new Desktop(2);
+        var rows = desktop.rows();
+        markedByTheOlderServer(desktop);
+        assertEquals(2, relay.removeDirectoryEntry(desktop.userId, desktop.device, "42"));
+        assertEquals(0, relay.removeDirectoryEntry(desktop.userId, desktop.device, "42"), "a repeated request queues nothing");
+        service.cleanDeleted();
+        assertTrue(desktop.rows().isEmpty());
+        assertTrue(rows.stream().noneMatch(DesktopBackupFixture::bytesExist));
+    }
+
+    /** Only a deleted project loses both its directory entry and its file list; with one of them left the copy is held. */
+    @Test void anUnsortedRowIsHeldUnlessTheProjectWasClearlyDeleted() throws Exception {
+        Desktop unlisted = new Desktop(1);
+        relay.replaceDirectory(unlisted.userId, unlisted.device, "Synthetic", List.of(new MobileRelayStoreService.DirEntry("43", "Another")));
+        Desktop listed = new Desktop(1);
+        relay.removeDirectoryEntry(listed.userId, listed.device, "42");
+        relay.replaceDirectory(listed.userId, listed.device, "Synthetic", List.of(new MobileRelayStoreService.DirEntry("42", "Synthetic")));
+        Desktop reopened = new Desktop(1);
+        reopened.consent(false); reopened.consent(true);
+        for (Desktop desktop : List.of(unlisted, listed, reopened)) {
+            markedByTheOlderServer(desktop);
+            service.cleanDeleted();
+            assertEquals(1, desktop.rows().stream().filter(MobileFileBackup::isHeld).count());
+            assertEquals(0, quota.usedBytes(desktop.userId, true));
+        }
+    }
 }

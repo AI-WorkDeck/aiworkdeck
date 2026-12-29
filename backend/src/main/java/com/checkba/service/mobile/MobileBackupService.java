@@ -143,9 +143,11 @@ public class MobileBackupService {
             }
         });
         LocalDateTime now=LocalDateTime.now();
-        // dev-board#3025: the same file is back, so its held copies are superseded; never keep two.
-        for (MobileFileBackup held:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key))
-            if (held.isHeld() && !Objects.equals(held.getId(),row.getId()) && supersedes(uid,path,sha256,held)) { held.purgeNow();backups.save(held); }
+        // dev-board#3025: the same file is back, so its held and restored copies are superseded; never keep two.
+        for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key))
+            if ((other.isHeld() || other.getKeepUntil()!=null) && !Objects.equals(other.getId(),row.getId()) && supersedes(uid,path,sha256,other)) {
+                other.purgeNow();backups.save(other);
+            }
         if (old!=null) {
             // Retain failed deletions for the retry worker; persistent objects have no expiration safety net.
             MobileFileBackup obsolete=new MobileFileBackup();
@@ -241,16 +243,25 @@ public class MobileBackupService {
             LocalDateTime now=LocalDateTime.now();
             if (current==null || !current.isPendingDeletion() || current.getPurgeAfter()!=null && current.getPurgeAfter().isAfter(now)) return;
             quota.storageChanging(current.getUserId());
-            if (current.getPurgeAfter()==null && deletedByDesktop(current)) {
-                current.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(current);return;
+            if (current.getPurgeAfter()==null) {
+                if (deletedByDesktop(current)) { current.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(current);return; }
+                current.purgeNow();backups.save(current); // Decided once: a retry after a storage failure must not decide again.
             }
             if (deleteConfirmed(current.getStoragePath())) backups.delete(current);
         });
     }
-    /** Rows marked before {@code purgeAfter} existed: replaced or failed uploads, closed accounts and switched-off backup go at once. */
+    /**
+     * Rows marked before {@code purgeAfter} existed: replaced or failed uploads, closed accounts, switched-off backup and
+     * deleted projects go at once. Anything less certain is held, because a wrong deletion cannot be undone.
+     */
     private boolean deletedByDesktop(MobileFileBackup row) {
         return !"deleted".equals(row.getDeviceId()) && !row.getFileId().startsWith("deleted-")
-                && users.findById(row.getUserId()).filter(User::isFileCloudBackupEnabled).isPresent();
+                && users.findById(row.getUserId()).filter(User::isFileCloudBackupEnabled).isPresent() && !projectDeleted(row);
+    }
+    /** Deleting a project removes its directory entry and its file list together; a project that is only unlisted keeps the file list. */
+    private boolean projectDeleted(MobileFileBackup row) {
+        return directories.findByUserIdAndDeviceId(row.getUserId(),row.getDeviceId()).stream().noneMatch(d -> row.getProjectKey().equals(d.getProjectKey()))
+                && manifests.findByUserIdAndDeviceIdAndProjectKey(row.getUserId(),row.getDeviceId(),row.getProjectKey()).isEmpty();
     }
     public ProjectCatalogService.Content content(Long id,String device,String key,String uid) throws IOException {
         requireEligible(id);requireProject(id,device,key);
