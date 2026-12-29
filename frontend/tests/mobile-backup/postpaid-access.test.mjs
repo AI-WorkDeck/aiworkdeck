@@ -63,6 +63,17 @@ test('an ended plan, paused writes and unaccepted terms each get their own text'
   assert.match(await render({ ...on, cloudAccess: { canWrite: false } }), /mobileBackup\.accessRequired/)
   assert.match(await render({ ...on, subscriptionActive: false }), /mobileBackup\.paused/)
 })
+// dev-board#2265
+test('after the plan ends the dialog says new backups stop and existing ones still open', async () => {
+  const html = await render({ enabled: true, subscriptionActive: false, cloudAccess: { canUse: false, canWrite: false, canRead: true, reason: 'subscription' } })
+  assert.match(html, /mobileBackup\.planEnded/)
+  assert.match(html, /mobileBackup\.existingReadable/)
+  assert.match(html, /mobileBackup\.disable</)
+  const promise = /mobileBackup\.existingReadable/
+  assert.doesNotMatch(await render({ enabled: true, cloudAccess: { canWrite: false, canRead: false }, billing: { accepted: true } }), promise)
+  assert.doesNotMatch(await render({ enabled: true, cloudAccess: { canWrite: true, canRead: true } }), promise)
+  assert.doesNotMatch(await render({ enabled: false, cloudAccess: { canWrite: false, canRead: true } }), promise)
+})
 test('only opening the dialog asks for an immediate retry; background checks do not', async () => {
   const asked = []
   const methods = new Function('getMobileBackupConsent', script)(async (o) => { asked.push(o); return { available: true, decided: true } }).methods

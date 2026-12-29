@@ -40,7 +40,7 @@ jobs:
         run: >-
           mvn -B test
           -Dawd.test.pg14.url=jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/awd_transcript_test
-          -Dtest=MeetingOriginalH2FileTest,MeetingOriginalPostgres14Test,MeetingOriginalBackfillTest,MeetingRecordingFileAccessTest,MeetingRecordingServiceTest,MeetingAutoInterviewServiceTest,MeetingTranscriptionServiceTest,MeetingTranscriptionLocalPathTest,MeetingTranscriptionPlatformPathTest,ProjectDeleteCascadeTest
+          -Dtest=MeetingOriginalH2FileTest,MeetingOriginalPostgres14Test,MeetingOriginalBackfillTest,MeetingRecordingFileAccessTest,MeetingRecordingServiceTest,MeetingAutoInterviewServiceTest,MeetingTranscriptionServiceTest,MeetingTranscriptionLocalPathTest,MeetingTranscriptionPlatformPathTest,ProjectDeleteCascadeTest,TranscriptVocabularyServiceTest,TranscriptConsentServiceTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
