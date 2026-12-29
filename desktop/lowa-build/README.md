@@ -97,6 +97,42 @@ evidence of native runtime correctness.
 
 ## 消费产物 / Consume
 
+### 换引擎版本的顺序 / Order of steps for a new engine version
+
+自动检查先从本仓 GitHub Releases 上的副本取引擎（`LOWA_ENGINE_COPY`），取不到或哈希不符再走官网地址；
+从 GitHub 的运行机取官网要 5–24 分钟，常把 30 分钟限时的 Quickstart 拖到超时（dev-board#2971）。所以**改版本指针之前先传新副本**。
+漏了这步检查仍能跑，只是退回慢路。
+
+1. `bash deploy/publish-lowa-engine.sh publish / verify`，发到官网两台机；2 GB 与 `-1g` 两套都要。
+2. 两套各建一个 prerelease，标签为 `lowa-engine-<版本>`，文件从官网公开地址取回后原样上传（`.wasm` / `.data` 是 brotli 字节，不要解压）：
+
+   ```bash
+   V=24.2.8-zh-rNN        # 再用 24.2.8-zh-rNN-1g 做一遍
+   mkdir "engine-$V" && cd "engine-$V"
+   for f in soffice.js soffice.wasm soffice.data soffice.data.js.metadata; do
+     curl -fO "https://www.aiworkdeck.com/lowa-engine/$V/$f"
+   done
+   gh release create "lowa-engine-$V" soffice.* -R AI-WorkDeck/aiworkdeck --prerelease --latest=false \
+     --target <已在 master 上、含该引擎补丁且没有 v* 标签的提交> \
+     --title "Document editor engine files $V (for automated checks and development)" --notes-file <说明>
+   ```
+
+   说明照抄上一版 `lowa-engine-*` 的写法：英文，写明是引擎副本而不是安装包、每个文件的 SHA-256、许可证与源码位置。
+   `--prerelease --latest=false` 不能省：桌面更新和官网下载页读「最新版本」，预发布不会进去。已发布的副本不覆盖，内容变了就换版本号。
+   这两个参数管不到 GitHub 自动生成的更新说明：它可能把引擎预发布当成上一个版本，漏掉大半 PR。所以 `desktop-build.yml` 发布时
+   用 `desktop/scripts/previous-release-tag.js` 明确指定上一个正式产品版本，找不到就停下；不要去掉这一步。
+3. 把两套的哈希写进 `demo/lowa-engine.sha256.json`，记的是取件后落盘的文件（`soffice.js` 打过补丁，与上传的原件不同）：
+
+   ```bash
+   LOWA_BASE_URL="https://www.aiworkdeck.com/lowa-engine/$V/" node desktop/scripts/fetch-lowa-assets.js
+   (cd frontend/dist/zetaoffice/lowa && shasum -a 256 soffice.* .encodings.json)
+   ```
+
+4. 改 `desktop-build.yml`、`ci.yml`、`lowa-bench.yml`、`model-matrix.yml` 的 `LOWA_BASE_URL`。副本地址由脚本按版本号拼出，不用改；
+   清单漏了哪一套，`desktop/tests/fetch-lowa-engine-copy.test.js` 会红。
+
+`v*` 标签的发版构建、手动触发的 clean 包和 `brand-desktop.yml` 不用副本，只走 `LOWA_BASE_URL`。
+
 ### Calc 标题与 Qt 输入时钟候选（#1509 / #1511）
 
 本轮范围与近期未并入项见 [重烧复核](REBUILD-2026-10-26.md)。
