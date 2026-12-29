@@ -32,7 +32,7 @@ PdfTools 3
 PdfVisualTools 1
 PluginDevService 3
 PluginHostImpl 3
-PptxTools 8
+PptxTools 6
 ProjectFileAccessService 2
 ProjectFileController 2
 ProjectFileService 22
