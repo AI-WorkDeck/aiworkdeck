@@ -80,6 +80,7 @@ mobile | meeting | dictation`（缺省不带这个键，前端用通用说明）
   语音听写（`VoiceDictationService`，没有账户 reason=dictation；账户在但取不到密钥仍是通道错误）。
 - **听写端点改成 HTTP 200 + JSON 信封**（原来 400/502 + 纯文本）：插件 `taskpane/lib/api.js` 的
   `postDictate` 同步改为判 `data.code !== 0` 抛错，否则失败会被当成「转出来是空串」。
+  请求必须带 `projectId`（dev-board#484，见 `ref/utility-tools/recording.md`「送去转写前的判定」）。
 - Agent SSE `error` 事件：账户类失败的载荷从裸文案改成 JSON `{message, code, kind, reason?}`
   （`AgentOrchestrator.accountErrorPayload`，NOT_CONNECTED 的 code=4011、reason 缺省 platform_ai，其余 code=1）；
   **其余 error 路径载荷仍是字符串**。插件 chatSession.js 本来就先 `JSON.parse(data).message`，两种都接得住；

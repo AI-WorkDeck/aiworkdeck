@@ -199,6 +199,10 @@ public class MeetingTranscriptionService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.checkba.service.site.SiteProfileService sites;
 
+    /** Decides whether a recording may be sent (dev-board#484); without it nothing is sent. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.ProjectFileAccessService fileAccess;
+
     @org.springframework.beans.factory.annotation.Autowired
     public MeetingTranscriptionService(
             MeetingRecordingRepository meetingRepository,
@@ -396,18 +400,20 @@ public class MeetingTranscriptionService {
      * 两次真实的听悟建任务调用，platform 档是两次网关提交（对同一次转写扣两次费）。
      * 复用 {@link #refreshLock}：与 {@link #refreshIfNeeded} 共享同一把按会议维度的锁，
      * 这两个方法本就在读改写同一个 status 字段，理应互斥。
+     *
+     * @param operator 谁发起的；提交时与之后每次即将送出前都按他当时的权限和录音当时的设置重判（dev-board#484）
      */
-    public MeetingRecording startTranscription(Long meetingId) {
+    public MeetingRecording startTranscription(Long meetingId, Long operator) {
         ReentrantLock lock = refreshLock(meetingId);
         lock.lock();
         try {
-            return doStartTranscription(meetingId);
+            return doStartTranscription(meetingId, operator);
         } finally {
             lock.unlock();
         }
     }
 
-    private MeetingRecording doStartTranscription(Long meetingId) {
+    private MeetingRecording doStartTranscription(Long meetingId, Long operator) {
         MeetingRecording meeting = meetingRepository.findById(meetingId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         LangText.of("会议不存在: ", "Meeting not found: ") + meetingId));
@@ -445,6 +451,7 @@ public class MeetingTranscriptionService {
             throw new IllegalArgumentException(LangText.of(
                     "录音尚未结束", "The recording has not finished yet"));
         }
+        requireMaySend(meeting, operator); // 上面的恢复查询只问已提交的任务，不送录音，所以不在这里拦
 
         ExternalServiceProvider tier = tier();
         MeetingAsrSettings settings = tier == ExternalServiceProvider.BYOK ? loadSettings() : null;
@@ -508,9 +515,9 @@ public class MeetingTranscriptionService {
         }
 
         switch (tier) {
-            case LOCAL -> executor.submit(() -> transcribeLocally(meetingId, attemptId));
-            case PLATFORM -> executor.submit(() -> submitViaPlatform(meetingId, attemptId));
-            case BYOK -> executor.submit(() -> submitToTingwu(meetingId, attemptId, settings));
+            case LOCAL -> executor.submit(() -> transcribeLocally(meetingId, attemptId, operator));
+            case PLATFORM -> executor.submit(() -> submitViaPlatform(meetingId, attemptId, operator));
+            case BYOK -> executor.submit(() -> submitToTingwu(meetingId, attemptId, operator, settings));
         }
         return saved;
     }
@@ -605,11 +612,11 @@ public class MeetingTranscriptionService {
      * 表现就成了「一个看不懂的凭证错误」。这里只把可读的原因落到 error 上，
      * 界面据此给「改用自己的 Key」的入口。
      */
-    private void submitViaPlatform(Long meetingId, String attemptId) {
+    private void submitViaPlatform(Long meetingId, String attemptId, Long operator) {
         Path workDir = null;
         boolean submitting = false;
         try {
-            MeetingRecording meeting = currentAttempt(meetingId, attemptId);
+            MeetingRecording meeting = sendableAttempt(meetingId, attemptId, operator);
             if (meeting == null) return;
             Path audioPath = resolveAudioPath(meeting);
 
@@ -618,8 +625,8 @@ public class MeetingTranscriptionService {
             String format = audioFormat(prepared);
             long durationSec = estimateDurationSec(meeting, prepared);
 
-            // 转码可能很久，其间录音可能已被删：删了就不再往外传
-            if (currentAttempt(meetingId, attemptId) == null) return;
+            // 转码可能很久，其间录音可能已被删、改了设置或本人失去权限：每一步送出之前都重判
+            if (sendableAttempt(meetingId, attemptId, operator) == null) return;
 
             // ① 凭证：余额闸在这一步就生效，用户不会白传两小时录音才被拒
             JsonNode ticket = platformGatewayClient.postJson("/api/gateway/asr/ticket",
@@ -633,9 +640,12 @@ public class MeetingTranscriptionService {
             }
 
             // ② 数据面：几百 MB 直传对象存储，不经过官网进程
+            if (sendableAttempt(meetingId, attemptId, operator) == null) return;
             uploader.put(uploadUrl, prepared, contentType == null ? "application/octet-stream" : contentType);
 
             // ③ 预扣 + 建任务。会扣费，所以 postJson 带幂等键。先落库「已进入提交」，重启后才分得清有没有问过上游
+            // 传完才被拦的话，那份音频由平台按 24 小时清理，这边没有删除它的接口
+            if (sendableAttempt(meetingId, attemptId, operator) == null) return;
             submitting = meetingRepository.enterSubmission(meetingId, attemptId);
             if (!submitting) return;
             JsonNode submitted = platformGatewayClient.postJson("/api/gateway/asr/submit",
@@ -650,6 +660,8 @@ public class MeetingTranscriptionService {
             if (meetingRepository.recordSubmittedTask(meeting, taskId, true) == null) return;
             log.info("平台转写任务已提交: meetingId={}, taskId={}, 预扣={}分",
                     meetingId, taskId, submitted.path("heldCents").asInt(0));
+        } catch (SendRefusedException e) {
+            meetingRepository.failAttempt(meetingId, attemptId, e.getMessage());
         } catch (GatewayException e) {
             log.warn("平台转写提交失败: meetingId={}, kind={}", meetingId, e.getKind());
             meetingRepository.failAttempt(meetingId, attemptId, e.getMessage() + unconfirmedNotice(submitting, e));
@@ -669,15 +681,16 @@ public class MeetingTranscriptionService {
      * <p><b>失败绝不回落云端。</b>用户开这一档的唯一理由是这段谈话不能出网，
      * 悄悄传上去正好是他要规避的事。这里只把可读的原因落到 error 上。
      */
-    private void transcribeLocally(Long meetingId, String attemptId) {
+    private void transcribeLocally(Long meetingId, String attemptId, Long operator) {
         Path workDir = null;
         try {
-            MeetingRecording meeting = currentAttempt(meetingId, attemptId);
+            MeetingRecording meeting = sendableAttempt(meetingId, attemptId, operator);
             if (meeting == null) return;
             Path audioPath = resolveAudioPath(meeting);
 
             workDir = Files.createTempDirectory("awd-meeting-");
             File prepared = transcodeWithTimeout(audioPath.toFile(), workDir);
+            if (sendableAttempt(meetingId, attemptId, operator) == null) return;
             String raw = localAsrClient.transcribe(prepared);
 
             MeetingRecording fresh = currentAttempt(meetingId, attemptId);
@@ -686,6 +699,8 @@ public class MeetingTranscriptionService {
             // 用户仍可用 AI 面板基于转写稿生成纪要（getMeetingMinutesPrompt 那条路两档共用）。
             storeSegments(fresh, MeetingTranscriptParser.parseLocalSegments(raw), null);
             log.info("本机转写完成: meetingId={}", meetingId);
+        } catch (SendRefusedException e) {
+            meetingRepository.failAttempt(meetingId, attemptId, e.getMessage());
         } catch (Exception e) {
             log.warn("本机转写失败: meetingId={}", meetingId, LogSafe.trace(e));
             meetingRepository.failAttempt(meetingId, attemptId, LangText.of("本机转写失败: ", "On-device transcription failed: ") + brief(e));
@@ -726,11 +741,11 @@ public class MeetingTranscriptionService {
     }
 
     /** 后台（byok 档）：转码 → 自己的 OSS → 自己的听悟凭证建任务。任何一步失败都落 FAILED + error。 */
-    private void submitToTingwu(Long meetingId, String attemptId, MeetingAsrSettings settings) {
+    private void submitToTingwu(Long meetingId, String attemptId, Long operator, MeetingAsrSettings settings) {
         Path workDir = null;
         boolean submitting = false;
         try {
-            MeetingRecording meeting = currentAttempt(meetingId, attemptId);
+            MeetingRecording meeting = sendableAttempt(meetingId, attemptId, operator);
             if (meeting == null) return;
             Path audioPath = resolveAudioPath(meeting);
 
@@ -739,8 +754,17 @@ public class MeetingTranscriptionService {
             String ext = audioFormat(prepared);
             String objectKey = ossObjectKey(meeting, ext);
 
-            if (currentAttempt(meetingId, attemptId) == null) return;
+            if (sendableAttempt(meetingId, attemptId, operator) == null) return;
             String signedUrl = ossClient.uploadAndSign(settings, objectKey, prepared, URL_TTL);
+            try {
+                if (sendableAttempt(meetingId, attemptId, operator) == null) {
+                    ossClient.deleteQuietly(settings, objectKey);
+                    return;
+                }
+            } catch (SendRefusedException e) {
+                ossClient.deleteQuietly(settings, objectKey);
+                throw e;
+            }
             submitting = meetingRepository.enterSubmission(meetingId, attemptId);
             if (!submitting) {
                 ossClient.deleteQuietly(settings, objectKey);
@@ -753,6 +777,8 @@ public class MeetingTranscriptionService {
                 return;
             }
             log.info("听悟任务已提交: meetingId={}, taskId={}", meetingId, taskId);
+        } catch (SendRefusedException e) {
+            meetingRepository.failAttempt(meetingId, attemptId, e.getMessage());
         } catch (Exception e) {
             log.warn("转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
             meetingRepository.failAttempt(meetingId, attemptId, "转写提交失败: " + brief(e) + unconfirmedNotice(submitting, e));
@@ -1192,6 +1218,29 @@ public class MeetingTranscriptionService {
     /** 后台线程开工或拿到结果时重查：录音已删，或已经换成另一次提交，就什么都不做。 */
     private MeetingRecording currentAttempt(Long meetingId, String attemptId) {
         return meetingRepository.findById(meetingId).filter(m -> attemptId.equals(m.getAttemptId())).orElse(null);
+    }
+
+    /** 录音现在不许送去转写；message 是给律师看的原因。 */
+    static class SendRefusedException extends IllegalArgumentException {
+        SendRefusedException(String reason) { super(reason); }
+    }
+
+    /** 这段录音现在能不能送去转写：null 是可以，否则是给律师看的原因。各入口提交前也用它。 */
+    public String sendRefusal(MeetingRecording meeting, Long operator) {
+        return com.checkba.service.ProjectFileAccessService.sendRefusal(
+                fileAccess, meeting.getProjectId(), meeting.getAudioFileId(), operator);
+    }
+
+    private void requireMaySend(MeetingRecording meeting, Long operator) {
+        String refusal = sendRefusal(meeting, operator);
+        if (refusal != null) throw new SendRefusedException(refusal);
+    }
+
+    /** 即将送出前调用：{@link #currentAttempt}，并按此刻的权限与设置重判。 */
+    private MeetingRecording sendableAttempt(Long meetingId, String attemptId, Long operator) {
+        MeetingRecording meeting = currentAttempt(meetingId, attemptId);
+        if (meeting != null) requireMaySend(meeting, operator);
+        return meeting;
     }
 
     /** objectKey 由 meeting 派生（确定性），完成/失败后可无状态清理。 */

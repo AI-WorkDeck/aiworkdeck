@@ -21,7 +21,7 @@ import static org.mockito.Mockito.*;
 class VoiceDictationServiceTest {
 
     private VoiceDictationService service(PlatformAiChannel channel) {
-        return new VoiceDictationService(channel, mock(PlatformCreditsGate.class), "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.6-flash");
+        return sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class), "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.6-flash"));
     }
 
     @Test
@@ -29,7 +29,7 @@ class VoiceDictationServiceTest {
     void rejectsBadFormat() {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         var e = assertThrows(IllegalArgumentException.class,
-                () -> service(channel).transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "webm", 1000));
+                () -> service(channel).transcribe(1L, 5L, Base64.getEncoder().encodeToString(new byte[16]), "webm", 1000));
         assertTrue(e.getMessage().contains("wav"));
         verify(channel, never()).resolveFor(any());
     }
@@ -39,7 +39,7 @@ class VoiceDictationServiceTest {
     void rejectsTooLong() {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         assertThrows(IllegalArgumentException.class,
-                () -> service(channel).transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 91_000));
+                () -> service(channel).transcribe(1L, 5L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 91_000));
         verify(channel, never()).resolveFor(any());
     }
 
@@ -48,8 +48,8 @@ class VoiceDictationServiceTest {
     void rejectsOversizeAndEmpty() {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         String big = Base64.getEncoder().encodeToString(new byte[6 * 1024 * 1024 + 1]);
-        assertThrows(IllegalArgumentException.class, () -> service(channel).transcribe(1L, big, "wav", 1000));
-        assertThrows(IllegalArgumentException.class, () -> service(channel).transcribe(1L, "", "wav", 1000));
+        assertThrows(IllegalArgumentException.class, () -> service(channel).transcribe(1L, 5L, big, "wav", 1000));
+        assertThrows(IllegalArgumentException.class, () -> service(channel).transcribe(1L, 5L, "", "wav", 1000));
         verify(channel, never()).resolveFor(any());
     }
 
@@ -60,7 +60,7 @@ class VoiceDictationServiceTest {
         when(channel.resolveFor(1L)).thenReturn(null);
         when(channel.availableFor(1L)).thenReturn(false);
         var e = assertThrows(com.checkba.service.account.AccountException.class,
-                () -> service(channel).transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
+                () -> service(channel).transcribe(1L, 5L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
         assertEquals(com.checkba.service.account.AccountException.Kind.NOT_CONNECTED, e.getKind());
         assertEquals("dictation", e.getReason());
         assertTrue(e.getMessage().contains("账户") || e.getMessage().contains("account"));
@@ -73,7 +73,7 @@ class VoiceDictationServiceTest {
         when(channel.resolveFor(1L)).thenReturn(null);
         when(channel.availableFor(1L)).thenReturn(true);
         assertThrows(IllegalStateException.class,
-                () -> service(channel).transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
+                () -> service(channel).transcribe(1L, 5L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
     }
 
     @Test
@@ -83,11 +83,11 @@ class VoiceDictationServiceTest {
         var error = new com.checkba.service.account.AccountException(
                 com.checkba.service.account.AccountException.Kind.CONFLICT, "请充值", "no_credits");
         doThrow(error).when(gate).ensureCredits(1L);
-        var service = new VoiceDictationService(channel, gate,
-                "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.6-flash");
+        var service = sendable(new VoiceDictationService(channel, gate,
+                "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.6-flash"));
 
         assertSame(error, assertThrows(com.checkba.service.account.AccountException.class,
-                () -> service.transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000)));
+                () -> service.transcribe(1L, 5L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000)));
         verifyNoInteractions(channel);
     }
 
@@ -106,14 +106,14 @@ class VoiceDictationServiceTest {
         });
         server.start();
         try {
-            var service = new VoiceDictationService(channel, mock(PlatformCreditsGate.class),
-                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.6-flash");
+            var service = sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class),
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.6-flash"));
             String audio = Base64.getEncoder().encodeToString(new byte[16]);
             if (status == 401) {
-                assertThrows(com.checkba.service.account.AccountException.class, () -> service.transcribe(1L, audio, "wav", 1000));
+                assertThrows(com.checkba.service.account.AccountException.class, () -> service.transcribe(1L, 5L, audio, "wav", 1000));
                 verify(channel).onKeyRejected(1L, original.fingerprint());
             } else {
-                service.transcribe(1L, audio, "wav", 1000);
+                service.transcribe(1L, 5L, audio, "wav", 1000);
                 verify(channel).onKeyVerified(1L, original.fingerprint());
             }
             verify(channel, never()).onKeyRejected(1L, "new-fingerprint");
@@ -135,11 +135,11 @@ class VoiceDictationServiceTest {
             PlatformAiChannel channel = mock(PlatformAiChannel.class);
             PlatformCreditsGate gate = mock(PlatformCreditsGate.class);
             when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("fake-key", "fingerprint", 1.0));
-            var service = new VoiceDictationService(channel, gate,
-                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.6-flash");
+            var service = sendable(new VoiceDictationService(channel, gate,
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.6-flash"));
 
             var error = assertThrows(com.checkba.service.account.AccountException.class,
-                    () -> service.transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
+                    () -> service.transcribe(1L, 5L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
             assertEquals(status == 402 ? com.checkba.service.account.AccountException.Kind.CONFLICT
                     : com.checkba.service.account.AccountException.Kind.UNAUTHORIZED, error.getKind());
             if (status == 402) assertEquals("no_credits", error.getReason());
@@ -173,8 +173,8 @@ class VoiceDictationServiceTest {
             String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
             when(channel.resolveFor(47L)).thenReturn(new PlatformAiKeyService.Resolved("test-user-47", "test", 1.0,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null));
-            var service = new VoiceDictationService(channel, gate, domestic ? "http://127.0.0.1:1/forbidden" : endpoint,
-                    "xiaomi/mimo-v2.6-flash", accountant);
+            var service = sendable(new VoiceDictationService(channel, gate, domestic ? "http://127.0.0.1:1/forbidden" : endpoint,
+                    "xiaomi/mimo-v2.6-flash", accountant));
             var result = service.transcribeSample(47L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 30000,
                     java.time.Duration.ofSeconds(2), 1200);
             assertEquals("仓库盘点", result.text());
@@ -209,8 +209,8 @@ class VoiceDictationServiceTest {
         try {
             var channel=mock(PlatformAiChannel.class);
             when(channel.resolveFor(47L)).thenReturn(new PlatformAiKeyService.Resolved("test-key","test",1.0));
-            var service=new VoiceDictationService(channel,mock(PlatformCreditsGate.class),
-                    "http://127.0.0.1:"+server.getAddress().getPort(),"xiaomi/mimo-v2.6-flash",mock(PlatformUsageAccountant.class));
+            var service=sendable(new VoiceDictationService(channel,mock(PlatformCreditsGate.class),
+                    "http://127.0.0.1:"+server.getAddress().getPort(),"xiaomi/mimo-v2.6-flash",mock(PlatformUsageAccountant.class)));
             assertThrows(IllegalStateException.class,()->service.transcribeSample(47L,"AA==","wav",1000,
                     java.time.Duration.ofSeconds(2),1200));
             assertEquals(1,calls.get());
@@ -241,10 +241,10 @@ class VoiceDictationServiceTest {
             when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved(
                     "limited-runtime-token", "fingerprint", 1.0,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null));
-            var service = new VoiceDictationService(channel, mock(PlatformCreditsGate.class),
-                    domestic ? "https://must-not-receive-token.invalid/api/v1" : endpoint, "xiaomi/mimo-v2.6-flash");
+            var service = sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class),
+                    domestic ? "https://must-not-receive-token.invalid/api/v1" : endpoint, "xiaomi/mimo-v2.6-flash"));
             String audio = Base64.getEncoder().encodeToString(new byte[16]);
-            assertEquals("Meeting at nine.", service.transcribe(1L, audio, "wav", 1000).text());
+            assertEquals("Meeting at nine.", service.transcribe(1L, 5L, audio, "wav", 1000).text());
             assertEquals("Bearer limited-runtime-token", bearer.get());
             assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.6-flash", observed.get().path("model").asText());
             assertEquals(audio, observed.get().path("messages").path(0).path("content").path(0).path("input_audio").path("data").asText());
@@ -374,13 +374,13 @@ class VoiceDictationServiceTest {
         var channel = mock(PlatformAiChannel.class);
         when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("t", "fp", 1.0,
                 mainland ? "bailian" : "openrouter", mainland ? "https://mainland.invalid/v1" : null, null));
-        var service = new VoiceDictationService(channel, gate, "https://openrouter.ai/api/v1",
-                VoiceDictationService.MIMO_V2_6_FLASH, mock(PlatformUsageAccountant.class));
+        var service = sendable(new VoiceDictationService(channel, gate, "https://openrouter.ai/api/v1",
+                VoiceDictationService.MIMO_V2_6_FLASH, mock(PlatformUsageAccountant.class)));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "httpClient", client);
         String audio = Base64.getEncoder().encodeToString(new byte[16]);
         return site.equals("capture")
                 ? service.transcribeSample(1L, audio, "wav", 1000, java.time.Duration.ofSeconds(5), 1200).text()
-                : service.transcribe(1L, audio, "wav", 1000).text();
+                : service.transcribe(1L, 5L, audio, "wav", 1000).text();
     }
 
     @Test
@@ -398,5 +398,11 @@ class VoiceDictationServiceTest {
         var gateway = new PlatformAiKeyService.Resolved("awdai_x", "fp", null, "openrouter", or, null);
         assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", gateway, routing, or), "awdai_ gateway unchanged");
         assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", orKey, null, or), "no config unchanged");
+    }
+
+    /** Dictation may be sent; what a refusal does is in VoiceDictationSendGateTest. */
+    static VoiceDictationService sendable(VoiceDictationService service) {
+        service.setFileAccessForTest(mock(com.checkba.service.ProjectFileAccessService.class));
+        return service;
     }
 }

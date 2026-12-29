@@ -319,7 +319,7 @@ class OpenRouterStandardPriceTest {
     @Test
     @DisplayName("dictation: capped on the OpenRouter platform channel only, other provider fields kept")
     void dictationCarriesTheStandardPrice() throws Exception {
-        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        VoiceDictationService dictation = VoiceDictationServiceTest.sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO));
         dictation.setStandardPricesForTest(prices());
         String or = "https://openrouter.ai/api/v1", body = "{\"model\":\"m\",\"provider\":{\"zdr\":true}}";
         var intl = new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null);
@@ -569,11 +569,11 @@ class OpenRouterStandardPriceTest {
 
         requests.clear();
         when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
-        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        VoiceDictationService dictation = VoiceDictationServiceTest.sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO));
         dictation.setStandardPricesForTest(prices());
         dictation.openRouterEndpointForTest = base;
         String audio = java.util.Base64.getEncoder().encodeToString(new byte[16]);
-        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, 5L, audio, "wav", 1000));
         assertEquals(price ? 2 : 1, requests.size(), "dictation");
     }
 
@@ -639,11 +639,11 @@ class OpenRouterStandardPriceTest {
         refuse = r -> r.path("provider").has("max_price");
         chatReply = "{\"choices\":[{\"message\":{\"content\":\"hello\"}}]}";
         when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
-        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        VoiceDictationService dictation = VoiceDictationServiceTest.sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO));
         dictation.setStandardPricesForTest(prices());
         dictation.openRouterEndpointForTest = base;
         String audio = java.util.Base64.getEncoder().encodeToString(new byte[16]);
-        assertEquals("hello", dictation.transcribe(1L, audio, "wav", 1000).text());
+        assertEquals("hello", dictation.transcribe(1L, 5L, audio, "wav", 1000).text());
         assertEquals(2, requests.size());
         assertCap(SHIPPED[0], SHIPPED[1], requests.get(0).path("provider"));
         assertStandardTierNoOrder(requests.get(1));
@@ -920,10 +920,10 @@ class OpenRouterStandardPriceTest {
         assertThrows(Exception.class, () -> PlatformAiUserScope.call(8L, () -> factory.getChatModel(K3).generate("hi")));
 
         when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
-        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, K3);
+        VoiceDictationService dictation = VoiceDictationServiceTest.sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, K3));
         dictation.setStandardPricesForTest(new OpenRouterStandardPrices(new HttpAccountTransport(), base, PlatformIntlProperties.defaults()));
         dictation.openRouterEndpointForTest = base;
-        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L,
+        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, 5L,
                 java.util.Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
         assertTrue(requests.size() >= 3);
         for (JsonNode r : requests) assertCap(3.3, 16.5, r.path("provider"));
@@ -1046,14 +1046,14 @@ class OpenRouterStandardPriceTest {
     void defaultDictationModelHasNoCap() throws Exception {
         chatReply = "{\"choices\":[{\"message\":{\"content\":\"hello\"}}]}";
         when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
-        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base,
-                VoiceDictationService.MIMO_V2_6_FLASH);
+        VoiceDictationService dictation = VoiceDictationServiceTest.sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base,
+                VoiceDictationService.MIMO_V2_6_FLASH));
         dictation.setStandardPricesForTest(new OpenRouterStandardPrices(new HttpAccountTransport(), base, PlatformIntlProperties.defaults()));
         dictation.openRouterEndpointForTest = base;
         String audio = java.util.Base64.getEncoder().encodeToString(new byte[16]);
-        assertEquals("hello", dictation.transcribe(1L, audio, "wav", 1000).text());
+        assertEquals("hello", dictation.transcribe(1L, 5L, audio, "wav", 1000).text());
         refuse = r -> true;
-        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, 5L, audio, "wav", 1000));
         assertEquals(2, requests.size());
         for (JsonNode r : requests) {
             assertEquals("xiaomi/mimo-v2.6-flash", r.path("model").asText());
@@ -1239,7 +1239,7 @@ class OpenRouterStandardPriceTest {
         AtomicLong now = new AtomicLong(1_000);
         factory.setPlatformIntlPropertiesForTest(intl);
         runAs(desktop);
-        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        VoiceDictationService dictation = VoiceDictationServiceTest.sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO));
         dictation.openRouterEndpointForTest = base;
         when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
         String audio = java.util.Base64.getEncoder().encodeToString(new byte[16]);
@@ -1274,7 +1274,7 @@ class OpenRouterStandardPriceTest {
             }
             requests.clear();
             chatReply = "{\"choices\":[{\"message\":{\"content\":\"hello\"}}]}";
-            assertEquals("hello", dictation.transcribe(1L, audio, "wav", 1000).text());
+            assertEquals("hello", dictation.transcribe(1L, 5L, audio, "wav", 1000).text());
             chatReply = OK_STREAM;
             assertCapDroppedOnce();
             restart.run();
@@ -1286,7 +1286,7 @@ class OpenRouterStandardPriceTest {
                 assertCapDroppedOnce();
             }
             requests.clear();
-            assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+            assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, 5L, audio, "wav", 1000));
             assertCapDroppedOnce();
             now.addAndGet(86_400_001);
         }
@@ -1358,11 +1358,11 @@ class OpenRouterStandardPriceTest {
         refuse = r -> r.path("provider").has("max_price");
         chatReply = "{\"choices\":[{\"message\":{\"content\":\"hello\"}}]}";
         when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
-        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        VoiceDictationService dictation = VoiceDictationServiceTest.sendable(new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO));
         dictation.setStandardPricesForTest(new OpenRouterStandardPrices(new HttpAccountTransport(), base, PlatformIntlProperties.defaults()));
         dictation.openRouterEndpointForTest = base;
         String audio = java.util.Base64.getEncoder().encodeToString(new byte[16]);
-        for (int i = 0; i < 3; i++) assertEquals("hello", dictation.transcribe(1L, audio, "wav", 1000).text());
+        for (int i = 0; i < 3; i++) assertEquals("hello", dictation.transcribe(1L, 5L, audio, "wav", 1000).text());
         assertEquals(4, requests.size());
         for (JsonNode r : requests.subList(1, 4)) {
             assertFalse(r.path("provider").has("max_price"));

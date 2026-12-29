@@ -714,9 +714,11 @@ async function toggleDictation() {
     await finishDictation()
     return
   }
+  // 服务端要核案卷才送出（dev-board#484），没选案卷就别让用户白说一段
+  if (!props.projectId) { banner.value = t('noProjectSelected'); return }
   banner.value = ''
   // 录音属于按下麦克风的那个人：录着的时候换了账户，这段声音就不上传
-  recordingFor = { ...props.settings }
+  recordingFor = { ...props.settings, projectId: props.projectId }
   try {
     recorder = await startRecording()
   } catch (e) {
@@ -751,7 +753,7 @@ async function transcribe(result, owner) {
   if (!stillMine(owner)) return
   try {
     const text = await postDictate(owner, {
-      audioBase64: result.base64, format: 'wav', durationMs: result.durationMs
+      projectId: owner.projectId, audioBase64: result.base64, format: 'wav', durationMs: result.durationMs
     })
     if (!stillMine(owner)) return
     if (text) {

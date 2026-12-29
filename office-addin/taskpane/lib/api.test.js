@@ -27,6 +27,7 @@ import {
   postPaneHeartbeat,
   sendPaneBye,
   postOfficeResult,
+  postDictate,
 } from './api.js'
 import { t } from './i18n.js'
 
@@ -276,6 +277,18 @@ function stubNavigator(value) {
     else delete globalThis.navigator
   }
 }
+
+test('postDictate：带上案卷号，服务端据此核对能不能送出（dev-board#484）', async () => {
+  const f = stubFetch(() => jsonReply({ code: 0, text: '九点' }))
+  try {
+    const text = await postDictate({ serverUrl: 'https://addin.example.com', token: 'awdt_xxx' },
+      { projectId: '11', audioBase64: 'AAAA', format: 'wav', durationMs: 1000 })
+    assert.equal(text, '九点')
+    assert.deepEqual(JSON.parse(f.calls[0].options.body), { projectId: '11', audioBase64: 'AAAA', format: 'wav', durationMs: 1000 })
+  } finally {
+    f.restore()
+  }
+})
 
 test('postPaneHeartbeat：POST 到 /api/addin/panes/heartbeat，令牌走 X-Session-Id 头', async () => {
   const f = stubFetch(() => jsonReply({ code: 0 }))

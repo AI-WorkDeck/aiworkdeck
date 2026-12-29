@@ -171,4 +171,9 @@ public class MeetingRecording {
     @Transient
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private MeetingTranscriptionProgress progress;
+
+    /** Only in the answer to "finish": why the recording was not sent for transcription. */
+    @Transient
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String sendRefusal;
 }

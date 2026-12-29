@@ -17,6 +17,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.util.List;
 import java.util.Optional;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -176,7 +178,7 @@ class MeetingRecordingFileAccessTest {
             when(members.hasWritePermission(10L, 7L)).thenReturn(true); assertWritesDenied();
             role("USER"); when(members.hasWritePermission(10L, 7L)).thenReturn(false); assertWritesDenied();
             verify(meetings, never()).create(any(), any()); verify(meetings, never()).finish(any(), any());
-            verify(meetings, never()).delete(any(), any()); verify(transcription, never()).startTranscription(any());
+            verify(meetings, never()).delete(any(), any()); verify(transcription, never()).startTranscription(any(), any());
         }
     }
     void assertWritesDenied() throws Exception {
@@ -201,13 +203,43 @@ class MeetingRecordingFileAccessTest {
                     .contentType("application/json").content("{\"fileId\":1}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.submitted").value(false))
                     .andExpect(jsonPath("$.configured").value(true)).andExpect(jsonPath("$.noticePending").value(true));
-            verify(transcription, never()).startTranscription(any());
+            verify(transcription, never()).startTranscription(any(), any());
             when(transcription.recordingNoticePending()).thenReturn(false);
-            when(transcription.startTranscription(20L)).thenReturn(meeting);
+            when(transcription.startTranscription(20L, 7L)).thenReturn(meeting);
             mvc.perform(post("/api/meetings/projects/10/register-file").header("X-Session-Id", "s")
                     .contentType("application/json").content("{\"fileId\":1}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.submitted").value(true))
                     .andExpect(jsonPath("$.noticePending").value(false));
+        }
+    }
+
+    /** dev-board#484: a recording that may not be sent is still finished and kept; the lawyer is told why. */
+    @Test void aRecordingThatMayNotBeSentIsKeptAndNotSubmitted() throws Exception {
+        role("USER"); when(members.hasWritePermission(10L, 7L)).thenReturn(true);
+        meeting.setStatus(MeetingRecording.STATUS_RECORDED);
+        when(meetings.finish(eq(20L), any())).thenReturn(meeting);
+        when(meetings.registerExisting(10L, 1L, 7L)).thenReturn(meeting);
+        when(transcription.isConfigured()).thenReturn(true);
+        when(transcription.startTranscription(20L, 7L)).thenReturn(meeting);
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(transcription.sendRefusal(meeting, 7L)).thenReturn("synthetic reason");
+            mvc.perform(post("/api/meetings/20/finish").header("X-Session-Id", "s"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.sendRefusal").value("synthetic reason"));
+            mvc.perform(post("/api/meetings/projects/10/register-file").header("X-Session-Id", "s")
+                            .contentType("application/json").content("{\"fileId\":1}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.submitted").value(false))
+                    .andExpect(jsonPath("$.refusal").value("synthetic reason"));
+            verify(transcription, never()).startTranscription(any(), any());
+
+            meeting.setSendRefusal(null);
+            when(transcription.sendRefusal(meeting, 7L)).thenReturn(null);
+            mvc.perform(post("/api/meetings/20/finish").header("X-Session-Id", "s"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.sendRefusal").doesNotExist());
+            mvc.perform(post("/api/meetings/projects/10/register-file").header("X-Session-Id", "s")
+                            .contentType("application/json").content("{\"fileId\":1}"))
+                    .andExpect(jsonPath("$.submitted").value(true)).andExpect(jsonPath("$.refusal").doesNotExist());
+            verify(transcription, times(2)).startTranscription(20L, 7L);
         }
     }
 }

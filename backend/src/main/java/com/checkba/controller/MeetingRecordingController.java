@@ -216,7 +216,7 @@ public class MeetingRecordingController {
             @PathVariable Long meetingId,
             @RequestBody(required = false) FinishDto dto,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireWriterByMeeting(sessionId, meetingId);
+        Long userId = requireWriterByMeeting(sessionId, meetingId);
         MeetingRecording meeting = meetingService.finish(meetingId, dto == null ? null : dto.getDurationMs());
         boolean autoTranscribe = dto == null || !Boolean.FALSE.equals(dto.getTranscribe());
         // 平台档欠着告知就不自动提交：**这一下才是录音真正离开本机的时刻**，
@@ -226,7 +226,10 @@ public class MeetingRecordingController {
         if (autoTranscribe && transcriptionService.isConfigured()
                 && !transcriptionService.recordingNoticePending()
                 && MeetingRecording.STATUS_RECORDED.equals(meeting.getStatus())) {
-            meeting = transcriptionService.startTranscription(meetingId);
+            // 不能送去转写的录音照样结束、照样留着，只告诉用户为什么没转写（dev-board#484）
+            String refusal = transcriptionService.sendRefusal(meeting, userId);
+            if (refusal == null) meeting = transcriptionService.startTranscription(meetingId, userId);
+            else meeting.setSendRefusal(refusal);
         }
         return meeting;
     }
@@ -253,8 +256,9 @@ public class MeetingRecordingController {
                 || MeetingRecording.STATUS_EMPTY.equals(meeting.getStatus());
         boolean configured = transcriptionService.isConfigured();
         boolean noticePending = transcriptionService.recordingNoticePending();
-        if (transcribable && configured && !noticePending) {
-            meeting = transcriptionService.startTranscription(meeting.getId());
+        String refusal = transcribable ? transcriptionService.sendRefusal(meeting, userId) : null;
+        if (transcribable && configured && !noticePending && refusal == null) {
+            meeting = transcriptionService.startTranscription(meeting.getId(), userId);
             submitted = true;
         }
         Map<String, Object> result = new HashMap<>();
@@ -264,6 +268,8 @@ public class MeetingRecordingController {
         // 没提交的原因之一：平台档还欠一次转写告知。前端据此提示去确认告知，
         // 而不是误说成「配置转写服务后可开始转写」（dev-board#1713 #117/#118）。
         result.put("noticePending", noticePending);
+        // 录音不许送去转写时的原因，给律师看的整句；其余情况没有这一项（dev-board#484）
+        if (refusal != null) result.put("refusal", refusal);
         return result;
     }
 
@@ -272,8 +278,8 @@ public class MeetingRecordingController {
     public MeetingRecording transcribe(
             @PathVariable Long meetingId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireWriterByMeeting(sessionId, meetingId);
-        return transcriptionService.startTranscription(meetingId);
+        Long userId = requireWriterByMeeting(sessionId, meetingId);
+        return transcriptionService.startTranscription(meetingId, userId);
     }
 
     /** 改标题 / 说话人改名（两者均可选）。 */

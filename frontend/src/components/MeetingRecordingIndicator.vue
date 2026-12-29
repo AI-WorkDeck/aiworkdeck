@@ -56,7 +56,7 @@ export default {
       if (meeting && skipped) {
         try {
           uni.showToast({
-            title: t(skipped === 'silent' ? 'meeting.autoTranscribeSkippedSilent'
+            title: this.state.autoTranscribeRefusal || t(skipped === 'silent' ? 'meeting.autoTranscribeSkippedSilent'
               : skipped === 'declined' ? 'meeting.autoTranscribeSkippedDeclined' : 'meeting.autoTranscribeSkippedShort'),
             icon: 'none',
             duration: 4000,

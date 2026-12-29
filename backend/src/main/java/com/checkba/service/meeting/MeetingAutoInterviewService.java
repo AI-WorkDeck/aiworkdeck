@@ -127,7 +127,7 @@ public class MeetingAutoInterviewService {
                                 + "The recording is saved; transcribe it manually from the recording panel."));
                 return;
             }
-            transcriptionService.startTranscription(meeting.getId());
+            transcriptionService.startTranscription(meeting.getId(), userId);
         } catch (Exception e) {
             log.warn("auto interview: landing hook failed project={} file={}: {}", projectId, fileId, LogSafe.why(e));
             if (meeting != null && meeting.getId() != null && MeetingRecording.AUTO_PENDING.equals(meeting.getAutoInterview())) {

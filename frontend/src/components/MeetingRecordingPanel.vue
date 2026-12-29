@@ -872,7 +872,7 @@ export default {
       const skipped = recorderState.autoTranscribeSkipped
       if (meeting && skipped) {
         uni.showToast({
-          title: this.$t(skipped === 'silent' ? 'meeting.autoTranscribeSkippedSilent'
+          title: recorderState.autoTranscribeRefusal || this.$t(skipped === 'silent' ? 'meeting.autoTranscribeSkippedSilent'
             : skipped === 'declined' ? 'meeting.autoTranscribeSkippedDeclined' : 'meeting.autoTranscribeSkippedShort'),
           icon: 'none',
           duration: 4000,

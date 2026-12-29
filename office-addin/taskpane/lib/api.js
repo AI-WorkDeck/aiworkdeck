@@ -479,15 +479,15 @@ export async function crossBorderConsent({ serverUrl, token }, method = 'GET') {
 }
 
 /**
- * 语音听写（POST /api/voice/dictate，dev-board#153）。失败抛错（透传服务端文案）。
+ * 语音听写（POST /api/voice/dictate，dev-board#153）。projectId 必带：服务端核过案卷才送出（dev-board#484）。失败抛错（透传服务端文案）。
  */
-export async function postDictate({ serverUrl, token }, { audioBase64, format, durationMs }) {
+export async function postDictate({ serverUrl, token }, { projectId, audioBase64, format, durationMs }) {
   const base = normalizeBaseUrl(serverUrl)
   if (!base) throw new Error(t('apiServerUrlEmpty'))
   const resp = await cloudFetch(`${base}/api/voice/dictate`, {
     method: 'POST',
     headers: headers(token),
-    body: JSON.stringify({ audioBase64, format, durationMs })
+    body: JSON.stringify({ projectId, audioBase64, format, durationMs })
   })
   if (!resp.ok) {
     let msg = `HTTP ${resp.status}`

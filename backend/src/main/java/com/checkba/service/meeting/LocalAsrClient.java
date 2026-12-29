@@ -121,6 +121,17 @@ public class LocalAsrClient {
         return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
     }
 
+    /** 只认写明的回环地址；其余（含解析到本机的域名）都按「发到外面」说。 */
+    static boolean onThisComputer(String base) {
+        try {
+            String host = URI.create(base).getHost();
+            return host != null && ("localhost".equalsIgnoreCase(host) || "[::1]".equals(host)
+                    || host.matches("127(\\.\\d{1,3}){3}"));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     /**
      * 探一次。<b>永不抛异常</b>：对用户而言「连不上」「返回了看不懂的东西」是同一件事——
      * 本地转写现在用不了。
@@ -151,7 +162,9 @@ public class LocalAsrClient {
             boolean diarization = node.path("diarization").asBoolean(false);
             if (node.path("modelReady").asBoolean(false)) {
                 return new ProbeResult(Status.READY, base, model, diarization,
-                        LangText.of("本机转写已就绪，录音不会离开这台电脑。",
+                        !onThisComputer(base) ? LangText.of("转写服务已就绪。它不在这台电脑上，录音会发到你填写的地址。",
+                                "The transcription service is ready. It is not on this computer; recordings go to the address you entered.")
+                        : LangText.of("本机转写已就绪，录音不会离开这台电脑。",
                                 "On-device transcription is ready; recordings never leave this computer."),
                         LangText.of("本地转写没有说话人分离，速度也比云端慢（一场两小时的会通常要跑几十分钟）。",
                                 "On-device transcription has no speaker separation and is slower than the cloud tier "
@@ -160,7 +173,8 @@ public class LocalAsrClient {
             return new ProbeResult(Status.MODEL_MISSING, base, model, diarization,
                     LangText.of("本机转写服务已运行，但语音识别模型还没下载。",
                             "The on-device transcription service is running, but the speech model has not been downloaded."),
-                    LangText.of("下载模型后即可让录音完全不出本机。",
+                    !onThisComputer(base) ? LangText.of("请在那台机器上下载模型后重新检测。", "Download the model on that machine, then check again.")
+                    : LangText.of("下载模型后即可让录音完全不出本机。",
                             "Download the model to keep recordings entirely on this computer."));
         } catch (Exception e) {
             log.debug("本机转写探测响应解析失败: {}", e.toString());

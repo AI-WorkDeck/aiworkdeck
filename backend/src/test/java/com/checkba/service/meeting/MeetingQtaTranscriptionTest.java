@@ -76,10 +76,10 @@ class MeetingQtaTranscriptionTest {
 
     private void run(ExternalServiceProvider tier) throws Exception {
         when(resolver.resolve(ExternalServiceProvider.ASR)).thenReturn(tier);
-        new MeetingTranscriptionService(meetings, files, storage, settings, new MeetingAudioTranscoder(),
+        MeetingTranscriptionTestPersistence.sendable(new MeetingTranscriptionService(meetings, files, storage, settings, new MeetingAudioTranscoder(),
                 tingwu, oss, resolver, gateway, local, mock(MeetingTranscriptionService.UrlFetcher.class),
-                uploader, MeetingTranscriptionService.DEFAULT_TRANSCODE_TIMEOUT, "", "", "", "", "")
-                .startTranscription(7L);
+                uploader, MeetingTranscriptionService.DEFAULT_TRANSCODE_TIMEOUT, "", "", "", "", ""))
+                .startTranscription(7L, 10001L);
         assertTrue(completed.await(15, TimeUnit.SECONDS), "转写编排未完成");
     }
 

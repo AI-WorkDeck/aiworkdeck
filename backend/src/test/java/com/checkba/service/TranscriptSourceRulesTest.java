@@ -323,4 +323,66 @@ class TranscriptSourceRulesTest {
         ReflectionTestUtils.setField(access, "transcripts", null);
         material.setClientVisible(true); export.setClientVisible(true); assertFalse(clientReads());
     }
+
+    // ---- what may be sent to a transcription service ----
+
+    @Test void aRecordingIsSentOnlyWhileTheLawyerMayChangeTheCaseAndTheAiMayHearIt() {
+        String unknown = access.sendRefusal(10L, 2L, null);
+        assertNull(access.sendRefusal(10L, 2L, LAWYER));
+        assertNotNull(access.sendRefusal(10L, 2L, CLIENT), "reading is not enough");
+        assertNotNull(unknown, "nobody");
+
+        audio.setIsDeleted(true);
+        assertTrue(access.sendRefusal(10L, 2L, LAWYER).contains("回收站"));
+        audio.setIsDeleted(false);
+        access.setAiBlocked(audio, LAWYER, true);
+        assertTrue(access.sendRefusal(10L, 2L, LAWYER).contains("不给 AI 看"));
+        access.setAiBlocked(audio, LAWYER, false);
+        assertNull(access.sendRefusal(10L, 2L, LAWYER));
+
+        audio.setProjectId(11L);
+        assertTrue(access.sendRefusal(10L, 2L, LAWYER).contains("找不到"), "moved to another case");
+        audio.setProjectId(10L);
+        assertTrue(access.sendRefusal(10L, 99L, LAWYER).contains("找不到"));
+        assertTrue(access.sendRefusal(10L, null, LAWYER).contains("找不到"));
+
+        when(members.hasWritePermission(10L, LAWYER)).thenReturn(false);
+        assertTrue(access.sendRefusal(10L, 2L, LAWYER).contains("权限"));
+    }
+
+    @Test void whatCannotBeLookedUpIsNotSent() {
+        assertNotNull(ProjectFileAccessService.sendRefusal(null, 10L, 2L, LAWYER));
+        assertNotNull(ProjectFileAccessService.dictationRefusal(null, 10L, LAWYER));
+        when(files.findById(2L)).thenThrow(new IllegalStateException("database away"));
+        assertTrue(access.sendRefusal(10L, 2L, LAWYER).contains("无法确认"));
+        when(members.hasReadPermission(10L, LAWYER)).thenThrow(new IllegalStateException("database away"));
+        assertTrue(access.dictationRefusal(10L, LAWYER).contains("无法确认"));
+    }
+
+    @Test void aFolderForTheLocalAiOnlyKeepsRecordingsAndSpeechHere() {
+        var held = (ProjectFileAccessService.LocalAiPlaces) ReflectionTestUtils.getField(ProjectFileAccessService.class, "localAiPlaces");
+        var places = mock(ProjectFileAccessService.LocalAiPlaces.class);
+        ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            assertNull(access.sendRefusal(10L, 2L, LAWYER));
+            assertNull(access.dictationRefusal(10L, LAWYER));
+            when(places.covers(audio)).thenReturn(true);
+            assertTrue(access.sendRefusal(10L, 2L, LAWYER).contains("只用本机 AI"));
+            assertNull(access.dictationRefusal(10L, LAWYER), "one folder of the case, not the case");
+            when(places.coversProject(10L)).thenReturn(true);
+            assertTrue(access.dictationRefusal(10L, LAWYER).contains("只用本机 AI"));
+            when(places.covers(audio)).thenThrow(new IllegalStateException("disk away"));
+            when(places.coversProject(10L)).thenThrow(new IllegalStateException("disk away"));
+            assertNotNull(access.sendRefusal(10L, 2L, LAWYER));
+            assertNotNull(access.dictationRefusal(10L, LAWYER));
+        } finally {
+            if (held == null) ProjectFileAccessService.clearLocalAiPlaces(places); else ProjectFileAccessService.setLocalAiPlaces(held);
+        }
+    }
+
+    @Test void speechNeedsACaseThisUserIsReallyIn() {
+        assertNull(access.dictationRefusal(10L, LAWYER));
+        assertTrue(access.dictationRefusal(null, LAWYER).contains("选择案卷"));
+        assertTrue(access.dictationRefusal(11L, LAWYER).contains("权限"), "a project number the caller made up");
+    }
 }

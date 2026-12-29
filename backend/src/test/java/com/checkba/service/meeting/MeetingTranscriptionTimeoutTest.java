@@ -83,14 +83,14 @@ class MeetingTranscriptionTimeoutTest {
     }
 
     private MeetingTranscriptionService service() {
-        return new MeetingTranscriptionService(
+        return MeetingTranscriptionTestPersistence.sendable(new MeetingTranscriptionService(
                 meetingRepository, projectFileRepository, storageResolver, settingService,
                 transcoder, tingwu, mock(MeetingOssClient.class),
                 resolver, mock(PlatformGatewayClient.class), mock(LocalAsrClient.class),
                 url -> "{\"Transcription\":{\"Paragraphs\":[]}}",
                 mock(MeetingTranscriptionService.BinaryUploader.class),
                 MeetingTranscriptionService.DEFAULT_TRANSCODE_TIMEOUT,
-                "", "", "", "", "");
+                "", "", "", "", ""));
     }
 
     /** 已提交到听悟、正停在「转写中」的会议。startedAgo=null 模拟存量行。 */
@@ -179,7 +179,7 @@ class MeetingTranscriptionTimeoutTest {
         MeetingTranscriptionService svc = service();
         assertEquals(MeetingRecording.STATUS_FAILED, svc.refreshIfNeeded(old).getStatus());
         assertEquals("task-1", old.getTingwuTaskId());
-        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L).getStatus());
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L, 10001L).getStatus());
         verify(tingwu, times(2)).getTask(any(), eq("task-1"));
         verify(tingwu, never()).submitTask(any(), anyString());
     }
@@ -201,7 +201,7 @@ class MeetingTranscriptionTimeoutTest {
         assertTrue(old.getError().contains("不会重新提交转写"), old.getError());
 
         // ② 第一次重试：只恢复查询，一分钱都不花
-        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L).getStatus());
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L, 10001L).getStatus());
         assertEquals("task-1", old.getTingwuTaskId());
         // 第二个参数用 any()（不是 anyString()）：oss 是 mock，签名 URL 回 null，
         // anyString() 不匹配 null，never() 会因此永远为真，等于没验。
@@ -214,7 +214,7 @@ class MeetingTranscriptionTimeoutTest {
         assertTrue(old.getError().contains("重新提交转写，可能再次计费"), old.getError());
 
         // ④ 第二次重试：走正常提交路径，旧任务号清空，恰好提交一次
-        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L).getStatus());
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L, 10001L).getStatus());
         verify(tingwu, timeout(3000).times(1)).submitTask(any(), any());
         assertNull(old.getTingwuTaskId(), "旧任务号不清掉的话，轮询还会去问那个永远查不到的任务");
         assertNull(old.getGatewayTaskId());
@@ -226,7 +226,7 @@ class MeetingTranscriptionTimeoutTest {
         MeetingRecording old = transcribing(Duration.ofMinutes(10).toMillis(), Duration.ofHours(4));
         old.setStatus(MeetingRecording.STATUS_FAILED);
         old.setError("转写超时：已超过 30 分钟仍未返回结果，判定为卡死。原始录音完好，可重试转写。");
-        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, service().startTranscription(7L).getStatus());
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, service().startTranscription(7L, 10001L).getStatus());
         verify(tingwu).getTask(any(), eq("task-1"));
         verify(tingwu, never()).submitTask(any(), anyString());
     }
@@ -310,7 +310,7 @@ class MeetingTranscriptionTimeoutTest {
         });
 
         try {
-            MeetingRecording out = service().startTranscription(7L);
+            MeetingRecording out = service().startTranscription(7L, 10001L);
             assertEquals(MeetingRecording.STATUS_TRANSCRIBING, out.getStatus());
             assertNotNull(out.getTranscribingStartedAt(), "没有这个锚点，卡死判定就无从算起");
             assertTrue(out.getTranscribingStartedAt().isAfter(LocalDateTime.now().minusMinutes(1)));

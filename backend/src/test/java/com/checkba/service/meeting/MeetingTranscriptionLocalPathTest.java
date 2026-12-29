@@ -109,13 +109,13 @@ class MeetingTranscriptionLocalPathTest {
     }
 
     private MeetingTranscriptionService service(Duration transcodeTimeout) {
-        return new MeetingTranscriptionService(
+        return MeetingTranscriptionTestPersistence.sendable(new MeetingTranscriptionService(
                 meetingRepository, projectFileRepository, storageResolver, settingService,
                 transcoder, tingwu, oss, resolver, gateway, localAsr,
                 mock(MeetingTranscriptionService.UrlFetcher.class),
                 mock(MeetingTranscriptionService.BinaryUploader.class),
                 transcodeTimeout,
-                "", "", "", "", "");
+                "", "", "", "", ""));
     }
 
     private MeetingRecording meeting(String status) {
@@ -155,7 +155,7 @@ class MeetingTranscriptionLocalPathTest {
         });
 
         MeetingRecording out = meeting(MeetingRecording.STATUS_RECORDED);
-        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, service().startTranscription(7L).getStatus());
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, service().startTranscription(7L, 10001L).getStatus());
         hold.countDown();
         awaitUntil(() -> MeetingRecording.STATUS_TRANSCRIBED.equals(out.getStatus()));
 
@@ -181,7 +181,7 @@ class MeetingTranscriptionLocalPathTest {
         meeting(MeetingRecording.STATUS_RECORDED);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> service().startTranscription(7L));
+                () -> service().startTranscription(7L, 10001L));
         assertTrue(e.getMessage().contains("模型"), "要说清缺的是模型：" + e.getMessage());
         assertTrue(e.getMessage().contains("下载"), "要给出下一步：" + e.getMessage());
         for (String forbidden : List.of("登录", "未授权", "请先")) {
@@ -196,11 +196,11 @@ class MeetingTranscriptionLocalPathTest {
         stubProbe(LocalAsrClient.Status.SERVICE_DOWN, "本机转写服务没有运行。", "重启 AI WorkDeck 让它自动拉起。");
         meeting(MeetingRecording.STATUS_RECORDED);
         String down = assertThrows(IllegalArgumentException.class,
-                () -> service().startTranscription(7L)).getMessage();
+                () -> service().startTranscription(7L, 10001L)).getMessage();
 
         stubProbe(LocalAsrClient.Status.MODEL_MISSING, "模型还没下载。", "下载模型后即可使用。");
         String missing = assertThrows(IllegalArgumentException.class,
-                () -> service().startTranscription(7L)).getMessage();
+                () -> service().startTranscription(7L, 10001L)).getMessage();
 
         assertNotEquals(down, missing);
         assertTrue(down.contains("没有运行"));
@@ -213,7 +213,7 @@ class MeetingTranscriptionLocalPathTest {
         when(localAsr.transcribe(any(File.class))).thenThrow(new IllegalStateException("本机转写服务返回 500"));
 
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
 
         assertTrue(m.getError().contains("500"), "失败原因要可读：" + m.getError());
@@ -241,12 +241,12 @@ class MeetingTranscriptionLocalPathTest {
 
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
         MeetingTranscriptionService service = service();
-        service.startTranscription(7L);
+        service.startTranscription(7L, 10001L);
         assertTrue(firstRunning.await(3, TimeUnit.SECONDS));
         String first = m.getAttemptId();
 
         m.setStatus(MeetingRecording.STATUS_FAILED);
-        service.startTranscription(7L);
+        service.startTranscription(7L, 10001L);
         String second = m.getAttemptId();
         assertNotEquals(first, second);
 
@@ -315,7 +315,7 @@ class MeetingTranscriptionLocalPathTest {
 
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
         MeetingTranscriptionService service = service();
-        service.startTranscription(7L);
+        service.startTranscription(7L, 10001L);
 
         // 转写还卡在本机推理里（local 档全程没有 taskId），此刻轮询不能把它判死
         assertEquals(MeetingRecording.STATUS_TRANSCRIBING, service.refreshIfNeeded(m).getStatus());
@@ -337,7 +337,7 @@ class MeetingTranscriptionLocalPathTest {
 
         MeetingRecording first = meeting(7L, MeetingRecording.STATUS_RECORDED);
         MeetingTranscriptionService service = service(Duration.ofMillis(200));
-        service.startTranscription(7L);
+        service.startTranscription(7L, 10001L);
         awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(first.getStatus()));
         assertTrue(first.getError().contains("超时"), "要能看出是转码卡死: " + first.getError());
 
@@ -349,7 +349,7 @@ class MeetingTranscriptionLocalPathTest {
         doReturn(audioFile).when(transcoder).toMp3(any(), any());
         when(localAsr.transcribe(any(File.class))).thenReturn(LOCAL_JSON);
         MeetingRecording second = meeting(8L, MeetingRecording.STATUS_RECORDED);
-        service.startTranscription(8L);
+        service.startTranscription(8L, 10001L);
         awaitUntil(() -> MeetingRecording.STATUS_TRANSCRIBED.equals(second.getStatus()));
     }
 
@@ -370,7 +370,7 @@ class MeetingTranscriptionLocalPathTest {
         when(localAsr.transcribe(any(File.class))).thenReturn(LOCAL_JSON);
 
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         awaitUntil(() -> MeetingRecording.STATUS_TRANSCRIBED.equals(m.getStatus()));
 
         verify(transcoder).toMp3(eq(video), any());
@@ -385,7 +385,7 @@ class MeetingTranscriptionLocalPathTest {
         when(transcoder.toMp3(any(), any())).thenReturn(video);
 
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
 
         verify(localAsr, never()).transcribe(any(File.class));
