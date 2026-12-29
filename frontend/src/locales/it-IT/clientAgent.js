@@ -34,6 +34,11 @@ export default {
   billingNote: "I costi IA delle domande dei clienti vengono addebitati sul saldo dell’account di chi pubblica.",
   noBalance: 'Il saldo dell’account di chi pubblica è insufficiente, quindi le domande dei clienti ora arrivano a te. Dopo la ricarica, le risposte riprendono dalla domanda successiva.',
   noBalanceOther: 'Il saldo dell’account di {name}, che ha pubblicato l’assistente, è insufficiente, quindi le domande dei clienti ora vanno all’avvocato. Dopo la ricarica, le risposte riprendono dalla domanda successiva.',
+  updates: {
+    count: 'Note modificate dopo la pubblicazione: {count}. I clienti vedono ancora la versione pubblicata il {time}.',
+    blocked: 'Note pubblicate che ora non vengono mostrate all’IA: {count}. I clienti potrebbero vedere ancora quel contenuto precedente. Dopo l’aggiornamento l’assistente non userà più queste note; puoi anche metterlo prima in pausa.',
+    unknown: "Impossibile sapere se le note sono cambiate. Aggiorna una volta da questo computer con la knowledge base attuale: da allora le modifiche verranno confrontate.",
+  },
   limit: {
     title: 'Limite IA mensile per cliente',
     label: 'Per cliente, al massimo circa',

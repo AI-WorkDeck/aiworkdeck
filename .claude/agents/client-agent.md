@@ -19,6 +19,7 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 | 案件库 | `ClientAgentService.java` + `controller/ClientAgentController.java` | 发布/暂停/删除、客户提问（异步作答、限流）、请律师处理、待办与回复；仅 server 模式（本机回 404） |
 | 案件库 | `model/entity/ClientAgent*.java`、`repository/ClientAgent*Repository.java` | 表 `client_agent`（每案卷一个，`owner_user_id` = 最近一次发布人 = 付费人）、`client_agent_doc`（知识快照）、`client_agent_message`、`client_agent_escalation`、`client_agent_spend`（案卷 + 客户 + 月，费用与提醒状态）、`client_agent_hold`（逐次调用的预留、单价与计入金额）。删除助手不删后两张，否则删了重发就能清零；删案卷时一起删（`ProjectService.PROJECT_SCOPED_ENTITIES`，与 `legal/PRIVACY.md` 一致） |
 | 桌面 | `ClientAgentBuilderService.java` + `controller/ClientAgentBuilderController.java` | `/api/client-agent-builder/*`：文件夹（当前 vault）、草稿（`SystemSettingService` 键 `clientAgent.draft.<projectId>`）、测试对话（律师自己的账户）、发布与待办经 `CloudSyncService.proxyClientAgent` 转案件库 |
+| 桌面 | `ClientAgentPublishedCopy.java` | 本机记下最近一次发布的笔记路径与内容指纹（不含正文），比对发布后的更新（dev-board#3010） |
 | 桌面 | `ClientAgentMessageCenterSource.java` | 消息中心：每个案件库连接一次 `GET /api/client-agent/escalations/mine`（待处理）和一次 `/notices/mine`（费用提醒，不计入待处理数；旧案件库 404 = 没有提醒；读不到时待办照常显示），target `{kind:'client-agent', projectId}` |
 | 前端 | `components/client-agent/ClientAgentBuilder.vue`、`pages/project-overview/clientAgentTab.js` | 工作台标签 `tabType:'client-agent'`（单例、随标签快照恢复）；入口在「客户协作」面板 |
 | 前端 | `components/dd/ClientAgentChat.vue`、`DdClientWorkspace.vue` | 门户第三个页签（助手开放时才出现；无清单时默认打开） |
@@ -27,6 +28,10 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 ## 契约
 
 - **知识只走「发布快照」**：案件库没有 vault。改了笔记要重新发布；客户只看得到律师明确发布过的内容。
+- **发布后资料有更新的提醒（dev-board#3010）**：发布成功后在本机存 `clientAgent.published.<projectId>`；`GET /api/client-agent-builder/projects/{id}/updates?publishedAt=` 拿「现在发布会发出的内容」（同一个 `snapshot`，上限与「不给 AI 看」的判断一致）与它比对，改、增、删、改名各算一处，发布后才设为不给 AI 看的单独计数并排在最前。只提醒，不自动发布。
+  - **判断不了就说判断不了**：没有本机记录、换了知识库、案件库的 `publishedAt` 与本机记录不同（别人又发布过）一律 `known:false`，不能当成「没有更新」。时间比对留 1 秒容差：发布接口回的是内存里的精度，之后读到的是数据库的精度。
+  - 读不出的笔记当作没变，不报成删除；结果不缓存。
+  - 消息中心每个助手一条（`<projectId>:knowledge`），已读存本机 `clientAgent.updateReminder.<projectId>`，只有「不给 AI 看」的篇数增加才重新变未读；提醒前先向案件库核对助手仍开放、版本一致。
 - **谁付钱**：发布人（`owner_user_id`）在案件库上的 per-user 平台密钥。发布人已不是该案卷可写成员 / 密钥不可用 / 模型失败 → 问题转律师（`UNAVAILABLE`；付费人余额不足是 `NO_CREDITS`），不报错给客户、不回退机器密钥。每案卷每天最多 300 次作答，超出直接转律师。
 - **每位客户每月上限（dev-board#3010）**：默认 ¥30 / US$5（`client_monthly_limit_cents` 为空 = 默认，已发布的旧助手同样执行），律师在搭建页改，立即生效；0 = 全部转律师、不提醒。剩余额度不够一次最贵的作答时**不问模型**，原因 `BUDGET`。月份按站点时区（国内北京时间，国际 UTC）。
   - **预留三态**：`HELD`（没发给模型）→ `SENT`（发出前先提交，主、备模型各一行）→ `SETTLED`。启动时和每 5 分钟 `tidy()` 收拾超过 10 分钟的：`HELD` 退回，`SENT` 按最高计入并标 `estimated`；全靠带起始状态的条件更新，多台同时跑、迟到的结算都不会重复算。价格在预留时固定，结算不再查目录。

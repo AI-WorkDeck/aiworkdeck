@@ -34,6 +34,11 @@ export default {
   billingNote: "Die KI-Kosten für Mandantenfragen werden dem Guthaben der veröffentlichenden Person belastet.",
   noBalance: 'Das Guthaben der veröffentlichenden Person reicht nicht aus, daher gehen Mandantenfragen jetzt an Sie. Nach dem Aufladen antwortet der Assistent ab der nächsten Frage wieder.',
   noBalanceOther: 'Das Guthaben von {name} (Veröffentlichung) reicht nicht aus, daher gehen Mandantenfragen jetzt an den Anwalt. Nach dem Aufladen antwortet der Assistent ab der nächsten Frage wieder.',
+  updates: {
+    count: 'Seit der Veröffentlichung geänderte Notizen: {count}. Mandanten sehen weiterhin die Version vom {time}.',
+    blocked: 'Veröffentlichte Notizen, die inzwischen für die KI gesperrt sind: {count}. Mandanten sehen diese älteren Inhalte möglicherweise weiterhin. Nach dem Aktualisieren verwendet der Assistent diese Notizen nicht mehr; Sie können ihn auch zuerst pausieren.',
+    unknown: "Ob sich die Notizen geändert haben, lässt sich nicht feststellen. Aktualisieren Sie einmal von diesem Computer aus mit der aktuellen Wissensdatenbank; danach werden Änderungen verglichen.",
+  },
   limit: {
     title: 'Monatliches KI-Limit pro Mandant',
     label: 'Pro Mandant höchstens etwa',

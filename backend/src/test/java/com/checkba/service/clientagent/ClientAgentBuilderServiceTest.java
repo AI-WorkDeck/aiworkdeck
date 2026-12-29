@@ -28,7 +28,11 @@ import static org.mockito.Mockito.*;
 class ClientAgentBuilderServiceTest {
     @TempDir Path tmp;
     final Map<String, String> store = new HashMap<>();
+    SystemSettingService settings;
     VaultService vault;
+    Path root;
+    ObjectProvider<AccountService> accounts;
+    com.checkba.service.vault.VaultAiMarks marks = com.checkba.service.vault.VaultAiMarksTest.nothing();
     CloudSyncService cloud;
     ClientAgentRunner runner;
     ProjectMemberService permissions;
@@ -43,10 +47,13 @@ class ClientAgentBuilderServiceTest {
         SystemSettingService settings = mock(SystemSettingService.class);
         when(settings.get(anyString(), anyString())).thenAnswer(i -> store.getOrDefault(i.getArgument(0), i.getArgument(1)));
         doAnswer(i -> store.put(i.getArgument(0), i.getArgument(1))).when(settings).set(anyString(), anyString());
+        doAnswer(i -> store.remove(i.<String>getArgument(0))).when(settings).remove(anyString());
+        this.settings = settings;
         ObjectProvider<AccountService> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(mock(AccountService.class));
+        accounts = provider;
         vault = new VaultService(settings, provider, mock(VaultEventService.class));
-        Path root = Path.of(vault.info(false).path());
+        root = Path.of(vault.info(false).path());
         Files.createDirectories(root.resolve("客户须知/劳动"));
         Files.createDirectories(root.resolve("内部/草稿"));
         Files.writeString(root.resolve("客户须知/试用期.md"), "# 试用期\n最长六个月");
@@ -56,7 +63,7 @@ class ClientAgentBuilderServiceTest {
         cloud = mock(CloudSyncService.class);
         runner = mock(ClientAgentRunner.class);
         permissions = mock(ProjectMemberService.class);
-        builder = new ClientAgentBuilderService(vault, com.checkba.service.vault.VaultAiMarksTest.nothing(), settings, permissions, cloud, runner);
+        builder = new ClientAgentBuilderService(vault, marks, settings, permissions, cloud, runner);
     }
 
     @AfterEach
@@ -102,6 +109,135 @@ class ClientAgentBuilderServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> builder.publish(5L, Map.of("folders", List.of())));
         assertThrows(IllegalArgumentException.class, () -> builder.publish(5L, Map.of("folders", List.of("空的"))));
+    }
+
+    // ---------------------------------------------------------------- updates since publishing (dev-board#3010)
+
+    static final String AT = "2026-12-20T04:00:00.123456789Z", AT_FROM_THE_DATABASE = "2026-12-20T04:00:00.123457Z";
+
+    void publish() throws Exception {
+        when(cloud.proxyClientAgent(eq(5L), eq("PUT"), eq(""), any())).thenReturn(new CloudSyncService.RawResponse(200, "application/json", null,
+                ("{\"code\":0,\"data\":{\"exists\":true,\"publishedAt\":\"" + AT + "\"}}").getBytes()));
+        builder.publish(5L, Map.of("folders", List.of("客户须知")));
+    }
+
+    /** As after a restart: what the test wrote to disk is seen without waiting for the folder watcher. */
+    void reopen() {
+        vault.shutdown();
+        vault = new VaultService(settings, accounts, mock(VaultEventService.class));
+        builder = new ClientAgentBuilderService(vault, marks, settings, permissions, cloud, runner);
+    }
+
+    ClientAgentPublishedCopy.Changes since() throws Exception {
+        reopen();
+        return builder.changesSince(5L, AT_FROM_THE_DATABASE);
+    }
+
+    static ClientAgentPublishedCopy.Changes changes(int updates, int blocked) { return new ClientAgentPublishedCopy.Changes(updates, blocked); }
+
+    @Test
+    void anEditedAddedDeletedOrRenamedNoteIsOneUpdateEach() throws Exception {
+        publish();
+        assertEquals(changes(0, 0), since());
+        Files.writeString(root.resolve("内部/草稿/策略.md"), "不在所选文件夹里");
+        Files.writeString(root.resolve("客户须知/附件.pdf"), "still not a note");
+        assertEquals(changes(0, 0), since(), "only published folders and notes count");
+
+        Files.writeString(root.resolve("客户须知/试用期.md"), "# 试用期\n最长三个月");
+        assertEquals(changes(1, 0), since(), "edited");
+        Files.writeString(root.resolve("客户须知/试用期.md"), "# 试用期\n最长六个月");
+        assertEquals(changes(0, 0), since(), "edited back");
+
+        Files.writeString(root.resolve("客户须知/年假.md"), "# 年假");
+        assertEquals(changes(1, 0), since(), "added");
+        Files.delete(root.resolve("客户须知/年假.md"));
+
+        Files.move(root.resolve("客户须知/试用期.md"), root.resolve("客户须知/劳动/试用期.md"));
+        assertEquals(changes(1, 0), since(), "moved");
+        Files.delete(root.resolve("客户须知/劳动/试用期.md"));
+        assertEquals(changes(1, 0), since(), "deleted");
+
+        reopen();
+        publish();
+        assertEquals(changes(0, 0), since(), "published again");
+    }
+
+    @Test
+    void aPublishedNoteKeptFromAiSinceIsCountedApartAndOneNeverPublishedIsNot() throws Exception {
+        String uid = com.checkba.service.vault.VaultReview.SOURCE_UID;
+        Files.writeString(root.resolve("客户须知/证据.md"), "---\n" + uid + ": u1\n---\n证据");
+        Files.writeString(root.resolve("客户须知/早就不给.md"), "---\n" + uid + ": u0\n---\n早就不给");
+        marks = com.checkba.service.vault.VaultAiMarksTest.keeping("u0");
+        reopen();
+        publish();
+        assertEquals(changes(0, 0), since(), "kept from AI before publishing: never sent");
+        marks = com.checkba.service.vault.VaultAiMarksTest.keeping("u0", "u1");
+        assertEquals(changes(0, 1), since());
+        Files.move(root.resolve("客户须知/证据.md"), root.resolve("客户须知/劳动/证据二.md"));
+        assertEquals(changes(0, 1), since(), "renamed since, still the text clients can see");
+    }
+
+    @Test
+    void itDoesNotGuessWhenThisComputerDidNotPublishThatVersion() throws Exception {
+        assertNull(since(), "published before this version, or elsewhere");
+        publish();
+        assertNull(builder.changesSince(5L, "2026-12-21T04:00:00Z"), "someone published since");
+        assertNull(builder.changesSince(5L, null));
+        store.replaceAll((k, v) -> k.startsWith(ClientAgentBuilderService.PUBLISHED_KEY) ? v.replace(root.toString(), root + "-other") : v);
+        assertNull(since(), "another vault is open");
+        publish();
+        assertNotNull(since());
+        assertFalse(store.get(ClientAgentBuilderService.PUBLISHED_KEY + 5).contains("最长六个月"), "no note text is kept");
+
+        when(cloud.proxyClientAgent(5L, "DELETE", "", null)).thenReturn(new CloudSyncService.RawResponse(502, "", null, new byte[0]));
+        builder.delete(5L);
+        assertNotNull(since(), "not deleted there");
+        when(cloud.proxyClientAgent(5L, "DELETE", "", null)).thenReturn(new CloudSyncService.RawResponse(200, "application/json", null, "{\"code\":0}".getBytes()));
+        builder.delete(5L);
+        assertNull(since());
+    }
+
+    @Test
+    void aRefusedPublishKeepsComparingWithWhatClientsStillSee() throws Exception {
+        publish();
+        Files.writeString(root.resolve("客户须知/年假.md"), "# 年假");
+        when(cloud.proxyClientAgent(eq(5L), eq("PUT"), eq(""), any())).thenReturn(new CloudSyncService.RawResponse(502, "", null, new byte[0]));
+        reopen();
+        builder.publish(5L, Map.of("folders", List.of("客户须知")));
+        assertEquals(changes(1, 0), since());
+    }
+
+    @Test
+    void unchangedFilesAreNotReadAgain() throws Exception {
+        VaultService counted = spy(vault);
+        builder = new ClientAgentBuilderService(counted, com.checkba.service.vault.VaultAiMarksTest.nothing(), settings, permissions, cloud, runner);
+        publish();
+        builder.changesSince(5L, AT);
+        clearInvocations(counted);
+        assertEquals(changes(0, 0), builder.changesSince(5L, AT));
+        verify(counted, never()).read(any());
+    }
+
+    @Test
+    void aNoteThatCannotBeReadNowIsNotReportedAsDeleted() throws Exception {
+        VaultService flaky = spy(vault);
+        builder = new ClientAgentBuilderService(flaky, com.checkba.service.vault.VaultAiMarksTest.nothing(), settings, permissions, cloud, runner);
+        publish();
+        doThrow(new java.io.IOException("busy")).when(flaky).read("客户须知/试用期.md");
+        assertEquals(changes(0, 0), builder.changesSince(5L, AT));
+    }
+
+    @Test
+    void theReminderTurnsUnreadAgainOnlyForMoreNotesKeptFromAi() throws Exception {
+        assertNull(builder.remind(5L, changes(1, 0)).readAt());
+        builder.reminderRead(5L);
+        assertNotNull(builder.remind(5L, changes(4, 0)).readAt());
+        assertNull(builder.remind(5L, changes(4, 1)).readAt());
+        builder.reminderRead(5L);
+        assertNotNull(builder.remind(5L, changes(4, 1)).readAt());
+        assertNotNull(builder.remind(5L, changes(4, 0)).readAt());
+        builder.reminderOver(5L);
+        assertNull(builder.remind(5L, changes(1, 0)).readAt(), "a later change is a new reminder");
     }
 
     @Test

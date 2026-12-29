@@ -34,6 +34,11 @@ export default {
   billingNote: "De AI-kosten van cliëntvragen worden in rekening gebracht op het tegoed van het account van de publicerende partij.",
   noBalance: 'Het tegoed van de publicerende partij is te laag, dus vragen van cliënten komen nu bij jou. Na het opwaarderen antwoordt de assistent weer vanaf de volgende vraag.',
   noBalanceOther: 'Het tegoed van {name}, die de assistent publiceerde, is te laag, dus vragen van cliënten gaan nu naar de advocaat. Na het opwaarderen antwoordt de assistent weer vanaf de volgende vraag.',
+  updates: {
+    count: 'Notities gewijzigd sinds publicatie: {count}. Cliënten zien nog steeds de versie van {time}.',
+    blocked: 'Gepubliceerde notities die nu niet voor de AI zijn: {count}. Cliënten kunnen die oudere inhoud mogelijk nog zien. Na het bijwerken gebruikt de assistent deze notities niet meer; u kunt hem ook eerst pauzeren.',
+    unknown: "Niet vast te stellen of de notities zijn gewijzigd. Werk één keer bij vanaf deze computer met de huidige kennisbank; daarna worden wijzigingen vergeleken.",
+  },
   limit: {
     title: 'Maandelijkse AI-limiet per cliënt',
     label: 'Per cliënt hoogstens ongeveer',

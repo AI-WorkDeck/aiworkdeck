@@ -27,12 +27,13 @@ class ClientAgentMessageCenterSourceTest {
     ProjectMemberService permissions = mock(ProjectMemberService.class);
     AccountService account = mock(AccountService.class);
     CloudSyncService cloud = mock(CloudSyncService.class);
+    ClientAgentBuilderService builder = mock(ClientAgentBuilderService.class);
     ClientAgentMessageCenterSource source;
     CloudConnection conn = new CloudConnection();
 
     @BeforeEach
     void setUp() {
-        source = new ClientAgentMessageCenterSource(projects, remotes, connections, permissions, account, cloud);
+        source = new ClientAgentMessageCenterSource(projects, remotes, connections, permissions, account, cloud, builder);
         conn.setId(3L); conn.setUserId(1L); conn.setServerUrl("https://case.example"); conn.setUsername("u"); conn.setDeviceToken("t");
         when(connections.findById(3L)).thenReturn(Optional.of(conn));
         when(remotes.findAll()).thenReturn(List.of(remote(10L, "77"), remote(11L, "78")));
@@ -114,6 +115,62 @@ class ClientAgentMessageCenterSourceTest {
     String notice(String key, String kind, long project, String more) {
         return "{\"key\":\"" + key + "\",\"kind\":\"" + kind + "\",\"projectId\":" + project
                 + ",\"currency\":\"CNY\",\"monthlyCents\":3000,\"at\":\"2026-12-28T01:00:00Z\",\"readAt\":null" + more + "}";
+    }
+
+    static final String PUBLISHED = "2026-12-20T04:00:00.123456Z";
+
+    /** The notes of case 10 moved on, and the case library answers {@code agent} for its assistant. */
+    void outdated(int updates, int blocked, String readAt, String agent) throws Exception {
+        when(cloud.clientAgentEscalationsMine(conn)).thenReturn(json(200, "{\"code\":0,\"data\":[]}"));
+        var changes = new ClientAgentPublishedCopy.Changes(updates, blocked);
+        when(builder.changesSinceMyVersion(10L)).thenReturn(changes);
+        when(builder.changesSince(10L, PUBLISHED)).thenReturn(changes);
+        when(builder.remind(10L, changes)).thenReturn(new ClientAgentBuilderService.Reminder("2026-12-28T01:00:00Z", blocked, readAt));
+        when(cloud.proxyClientAgent(eq(10L), eq("GET"), eq(""), any())).thenReturn(json(200, "{\"code\":0,\"data\":" + agent + "}"));
+    }
+
+    static String agent(String status, String publishedAt) {
+        return "{\"exists\":true,\"status\":\"" + status + "\",\"publishedAt\":\"" + publishedAt + "\"}";
+    }
+
+    @Test
+    void notesThatMovedOnRemindTheLawyerOnceWithTheDateClientsSee() throws Exception {
+        outdated(3, 0, null, agent("ACTIVE", PUBLISHED));
+        var snap = source.list(1L, 50);
+        assertEquals(List.of("10:knowledge"), snap.items().stream().map(i -> i.id()).toList());
+        assertEquals(0, snap.pending());
+        assertEquals(1, snap.unread());
+        var item = snap.items().get(0);
+        String day = java.time.Instant.parse(PUBLISHED).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString();
+        assertTrue(item.title().contains("3 处更新") && item.toString().contains("仍是 " + day + " 的版本"), item.toString());
+        assertEquals(Map.of("kind", "client-agent", "projectId", 10L), item.target());
+
+        source.markRead(1L, "10:knowledge");
+        verify(builder).reminderRead(10L);
+        verify(cloud, never()).proxyClientAgent(anyLong(), eq("POST"), any(), any());
+        outdated(3, 0, "2026-12-28T02:00:00Z", agent("ACTIVE", PUBLISHED));
+        assertEquals(0, source.list(1L, 50).unread(), "read stays read");
+
+        outdated(3, 1, null, agent("ACTIVE", PUBLISHED));
+        var blocked = source.list(1L, 50).items().get(0);
+        assertTrue(blocked.title().contains("不给 AI 看") && blocked.toString().contains("仍可能看到"), blocked.toString());
+    }
+
+    @Test
+    void noReminderWhenNothingChangedOrNoClientSeesThatVersion() throws Exception {
+        outdated(1, 0, null, agent("PAUSED", PUBLISHED));
+        assertEquals(List.of(), source.list(1L, 50).items());
+        outdated(1, 0, null, "{\"exists\":false}");
+        assertEquals(List.of(), source.list(1L, 50).items());
+        outdated(1, 0, null, agent("ACTIVE", "2026-12-27T04:00:00Z"));
+        assertEquals(List.of(), source.list(1L, 50).items(), "someone else published since");
+        verify(builder, never()).remind(any(), any());
+
+        outdated(0, 0, null, agent("ACTIVE", PUBLISHED));
+        clearInvocations(cloud);
+        assertEquals(List.of(), source.list(1L, 50).items());
+        verify(builder).reminderOver(10L);
+        verify(cloud, never()).proxyClientAgent(anyLong(), any(), any(), any());
     }
 
     @Test

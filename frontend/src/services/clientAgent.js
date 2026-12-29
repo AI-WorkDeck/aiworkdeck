@@ -11,6 +11,7 @@ const builder = (path, method = 'GET', body, extra = {}) =>
 
 export const clientAgentFolders = () => builder('/folders')
 export const clientAgentProject = projectId => builder(`/projects/${projectId}`)
+export const clientAgentUpdates = (projectId, publishedAt) => builder(`/projects/${projectId}/updates?publishedAt=${encodeURIComponent(publishedAt || '')}`)
 export const saveClientAgentDraft = (projectId, definition) => builder(`/projects/${projectId}/draft`, 'PUT', definition)
 export const testClientAgent = (projectId, definition, question, history) =>
   builder(`/projects/${projectId}/test`, 'POST', { definition, question, history }, { timeout: 120000 })

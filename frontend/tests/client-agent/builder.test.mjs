@@ -16,6 +16,7 @@ async function builder(api = {}) {
   const opts = options('components/client-agent/ClientAgentBuilder.vue', {
     clientAgentFolders: api.folders || (async () => ({ folders: [{ path: '客户须知', notes: 2 }, { path: '客户须知/劳动', notes: 1 }], scopeName: '合成团队' })),
     clientAgentProject: api.project || (async () => ({ linked: true, draft: null, remote: null })),
+    clientAgentUpdates: api.updates || (async () => ({ known: true, updates: 0, blocked: 0 })),
     saveClientAgentDraft: api.save || (async (id, def) => { sent.saved = def; return def }),
     testClientAgent: api.test || (async () => ({ outcome: 'ANSWERED', answer: '最长六个月。', sources: ['试用期'] })),
     publishClientAgent: api.publish || (async (id, def) => { sent.published = def; return { exists: true, status: 'ACTIVE', docCount: 2 } }),
@@ -207,4 +208,49 @@ test('the client portal knows nothing about limits or balances (dev-board#3010)'
 test('the builder template has no hard-coded text', () => {
   const text = source('components/client-agent/ClientAgentBuilder.vue')
   assert.doesNotMatch(text.slice(text.indexOf('<template>'), text.indexOf('<script>')), /\p{Script=Han}/u)
+})
+
+test('notes changed after publishing: the lawyer sees how many, and what is kept from AI comes first (dev-board#3010)', async () => {
+  const PUBLISHED = '2026-12-20T04:00:00Z', AGAIN = '2026-12-28T04:00:00Z'
+  let answer = { known: true, updates: 0, blocked: 0 }
+  const asked = []
+  const { vm } = await builder({
+    project: async () => ({ linked: true, draft: { folders: ['客户须知'] }, remote: { exists: true, status: 'ACTIVE', publishedAt: PUBLISHED } }),
+    updates: async (id, at) => { asked.push(at); return answer },
+    publish: async () => { answer = { known: true, updates: 0, blocked: 0 }; return { exists: true, status: 'ACTIVE', publishedAt: AGAIN } },
+  })
+  const settle = () => new Promise(resolve => setTimeout(resolve))
+  await vm.load(); await settle()
+  assert.equal(vm.outdated, false, 'nothing changed')
+  answer = { known: true, updates: 3, blocked: 1 }
+  await vm.loadUpdates()
+  assert.equal(vm.outdated, true)
+  vm.remote.status = 'PAUSED'
+  assert.equal(vm.outdated, false, 'clients see nothing while it is paused')
+  vm.remote.status = 'ACTIVE'
+  await vm.publish(); await settle()
+  assert.deepEqual(asked, [PUBLISHED, PUBLISHED, AGAIN], 'compared with the version clients see')
+  assert.equal(vm.outdated, false)
+  answer = { known: false }
+  await vm.loadUpdates()
+  assert.equal(vm.outdated, false)
+  assert.equal(vm.updates.known, false)
+  assert.match(vm.$t('clientAgent.updates.count', { count: 3, time: '12/20 12:00' }), /3 处更新.*仍是 12\/20 12:00/)
+
+  const text = source('components/client-agent/ClientAgentBuilder.vue')
+  const notice = text.slice(text.indexOf('v-if="outdated"'), text.indexOf('</div>', text.indexOf('v-if="outdated"')))
+  assert.ok(notice.indexOf('updates.blocked') > 0 && notice.indexOf('updates.blocked') < notice.indexOf('updates.count'))
+  assert.match(notice, /@click="publish"/)
+  assert.match(text, /!updates\.known"[^>]*>\{\{ \$t\('clientAgent\.updates\.unknown'\)/)
+})
+
+test('an answer about an earlier version or another case is dropped', async () => {
+  let release
+  const { vm } = await builder({ updates: () => new Promise(resolve => { release = resolve }) })
+  vm.remote = { exists: true, status: 'ACTIVE', publishedAt: 'a' }
+  const waiting = vm.loadUpdates()
+  vm.remote = { exists: true, status: 'ACTIVE', publishedAt: 'b' }
+  release({ known: true, updates: 5, blocked: 0 })
+  await waiting
+  assert.equal(vm.updates, null)
 })

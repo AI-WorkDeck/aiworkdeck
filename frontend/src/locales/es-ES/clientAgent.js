@@ -34,6 +34,11 @@ export default {
   billingNote: "Los costes de IA de las preguntas de los clientes se cargan al saldo de la cuenta de quien publica.",
   noBalance: 'El saldo de la cuenta de quien publica es insuficiente, así que las preguntas de los clientes ahora te llegan a ti. Tras recargar, las respuestas se reanudan con la siguiente pregunta.',
   noBalanceOther: 'El saldo de la cuenta de {name}, que publicó el asistente, es insuficiente, así que las preguntas de los clientes ahora van al abogado. Tras recargar, las respuestas se reanudan con la siguiente pregunta.',
+  updates: {
+    count: 'Notas modificadas desde la publicación: {count}. Los clientes siguen viendo la versión publicada el {time}.',
+    blocked: 'Notas publicadas que ahora no son visibles para la IA: {count}. Es posible que los clientes sigan viendo ese contenido anterior. Tras actualizar, el asistente dejará de usar estas notas; también puede pausarlo antes.',
+    unknown: "No se puede saber si las notas han cambiado. Actualice una vez desde este ordenador con la base de conocimiento actual y, a partir de entonces, se compararán los cambios.",
+  },
   limit: {
     title: 'Límite mensual de IA por cliente',
     label: 'Por cliente, como máximo unos',
