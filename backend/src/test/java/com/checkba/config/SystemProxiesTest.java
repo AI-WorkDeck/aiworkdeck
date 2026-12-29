@@ -75,13 +75,52 @@ class SystemProxiesTest {
         }
     }
 
+    /** 134744072 就是 8.8.8.8：没有点也不是主机名（dev-board#1918 复核 R4）。 */
+    @Test
+    @DisplayName("用数字写的 IP 按真实地址判断，拿不准的照系统设置")
+    void addressesWrittenInNumbersAreJudgedByTheRealAddress() {
+        ProxySelector selector = corp(new AtomicInteger());
+        for (String direct : List.of(
+                // 十进制整数：10.0.0.0、10.255.255.255、172.16.0.0、172.31.255.255、192.168.0.0、192.168.255.255、169.254.0.0
+                "167772160", "184549375", "2886729728", "2887778303", "3232235520", "3232301055", "2851995648",
+                // 十六进制、八进制
+                "0x0a000008", "0XC0A80108", "0xc0.0xa8.0x1.0x8", "0300.0250.1.8", "030052000410",
+                // 两段、三段
+                "10.8", "10.0.8", "172.16.257", "192.168.264", "192.0xa80108",
+                // 前导 0：十进制和八进制读出来都在局域网
+                "10.0.0.010", "10.0.0.08",
+                // 本机
+                "2130706433", "0x7f000001", "127.1", "127.0.1", "017700000001", "0", "0x0",
+                // 真正不带点的主机名
+                "gpu1", "10g-nas", "0xgpu", "beef", "x10")) {
+            assertEquals(List.of(Proxy.NO_PROXY), selector.select(URI.create("http://" + direct + ":11434/v1")), direct);
+        }
+        for (String other : List.of(
+                // 公网地址；紧挨着私有网段两侧的
+                "134744072", "0x08080808", "01002004010", "8.8", "8.8.2056", "0x8.8.8.8", "4294967295",
+                "167772159", "184549376", "2886729727", "2887778304", "3232235519", "3232301056", "2851995647", "2852061184",
+                "172.2097152", "192.11075584", "1", "3090",
+                // 前导 0：两种读法一个在局域网、一个在公网
+                "010.0.0.1", "012.0.0.8", "0177.0.0.1", "01200000010",
+                // 不是有效的地址
+                "4294967296", "99999999999999999999999999", "0x", "0x1ffffffff", "10.16777216", "10.0.65536", "10.0.0.256",
+                "256.1", "09.", "10.0.0.8.", "10.0.0.0.8")) {
+            assertEquals(List.of(CORP), selector.select(URI.create("http://" + other + ":11434/v1")), other);
+        }
+        assertEquals(List.of(Proxy.NO_PROXY), selector.select(URI.create("http://10.8/")));
+        assertEquals(List.of(Proxy.NO_PROXY), selector.select(URI.create("http://me@10.8/")));
+        assertEquals(List.of(CORP), selector.select(URI.create("http://10.8@8.8/")));
+    }
+
     @Test
     @DisplayName("启动参数里点名的代理，局域网地址照用")
     void aProxySetByHandIsKept() {
         System.setProperty("http.proxyHost", "proxy.example.test");
         ProxySelector selector = corp(new AtomicInteger());
         assertEquals(List.of(CORP), selector.select(URI.create("http://192.168.1.8/")));
+        assertEquals(List.of(CORP), selector.select(URI.create("http://3232235784/")));
         assertEquals(List.of(Proxy.NO_PROXY), selector.select(URI.create("http://127.0.0.1:5269/")));
+        assertEquals(List.of(Proxy.NO_PROXY), selector.select(URI.create("http://2130706433:5269/")));
     }
 
     private static ProxySelector corp(AtomicInteger failures) {
