@@ -323,7 +323,7 @@
     return ({ NEW: '待处理', PR_OPENED: '已开 PR', EMAILED: '已发邮件',
       SKIPPED: '已跳过', FAILED: '处理失败' })[s] || s || '';
   }
-  function shortTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : ''; }
+  function shortTime(ts) { return ts ? String(ts).replace('T', ' ').slice(0, 16) : ''; }
 
   // ---------- 登录 ----------
   function showLogin(msg) {
@@ -561,10 +561,10 @@
     if (d.triageVerdict) triageLines.push('判定：' + d.triageVerdict);
     if (d.triageJson) {
       try {
-        var t = JSON.parse(d.triageJson);
-        if (t.summary) triageLines.push('复述：' + t.summary);
-        if (t.reason) triageLines.push('依据：' + t.reason);
-        if (t.severity) triageLines.push('严重度：' + t.severity);
+        var triage = JSON.parse(d.triageJson);
+        if (triage.summary) triageLines.push('复述：' + triage.summary);
+        if (triage.reason) triageLines.push('依据：' + triage.reason);
+        if (triage.severity) triageLines.push('严重度：' + triage.severity);
       } catch (e) { /* 非 JSON 就只显示 verdict */ }
     }
     if (triageLines.length) {
