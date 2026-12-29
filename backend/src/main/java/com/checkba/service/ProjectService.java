@@ -701,6 +701,9 @@ public class ProjectService {
                 .setParameter("owner",String.valueOf(id)).executeUpdate();
         entityManager.createQuery("delete from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner")
                 .setParameter("owner",String.valueOf(id)).executeUpdate();
+        // 传进云端案卷的影像；电脑上案卷的那些由 MobileRelayStoreService.removeDirectoryEntry 删
+        entityManager.createQuery("delete from MobileCaptureOrganization c where c.deviceId = 'cloud' and c.projectKey = :owner")
+                .setParameter("owner",String.valueOf(id)).executeUpdate();
         // memory_remote 按 repoKey 建索引、没有 projectId 列，上面那套
         // 「delete from E where e.projectId = :pid」批量语句吃不到它。
         memoryRemoteRepository.findByRepoKey(com.checkba.version.memory.MemoryRealm.project(id).repoKey()).ifPresent(memoryRemoteRepository::delete);

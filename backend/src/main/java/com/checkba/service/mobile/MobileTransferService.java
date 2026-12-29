@@ -211,6 +211,7 @@ public class MobileTransferService {
         requireDeviceId(deviceId);
         requireProjectKey(projectKey);
         requireOnline(userId, deviceId);
+        String key = truncate(projectKey.trim(), 64);
 
         MobileTransferRequest row = new MobileTransferRequest();
         row.setUserId(userId);
@@ -218,11 +219,23 @@ public class MobileTransferService {
         row.setKind(KIND_LIST);
         row.setStatus(STATUS_PENDING);
         row.setDeviceId(deviceId);
-        row.setProjectKey(truncate(projectKey.trim(), 64));
+        row.setProjectKey(key);
         LocalDateTime now = LocalDateTime.now();
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
-        SavedRow saved = saveOrIdempotent(userId, requestId, row);
+        SavedRow saved;
+        try {
+            // 与案卷删除排队，提交以后才按门铃
+            saved = new TransactionTemplate(cloudTransactions).execute(status -> {
+                lockAccount(userId);
+                Optional<MobileTransferRequest> first = repository.findByUserIdAndRequestId(userId, requestId);
+                if (first.isPresent()) return new SavedRow(first.get(), false);
+                relayStore.requireDeviceProject(userId, deviceId, key);
+                return new SavedRow(repository.save(row), true);
+            });
+        } catch (DataIntegrityViolationException e) {
+            saved = new SavedRow(repository.findByUserIdAndRequestId(userId, requestId).orElseThrow(() -> e), false);
+        }
         // 只有真建了新行才按门铃：并发撞约束拿到的既有行，对方那一笔早已按过
         if (saved.created()) nudgeDesktop(userId, deviceId);
         return saved.row();
@@ -283,6 +296,7 @@ public class MobileTransferService {
             String fileName, long fileSize, String requestId, boolean previewOnly, Long saveProjectId) {
         requireCloudPublication(userId);
         requireRequestId(requestId);
+        lockAccount(userId); // 与案卷删除排队：不会扣了费才发现案卷已删
         Optional<MobileTransferRequest> existing = repository.findByUserIdAndRequestId(userId, requestId);
         if (existing.isPresent()) {
             MobileTransferRequest row = existing.get();
@@ -300,6 +314,7 @@ public class MobileTransferService {
             throw new IllegalArgumentException(LangText.of("缺少文件名", "Missing file name"));
         }
         requireOnline(userId, deviceId);
+        relayStore.requireDeviceProject(userId, deviceId, truncate(projectKey.trim(), 64));
         long size = Math.max(0, fileSize);
         requireSizeLimit(size);
         if (saveProjectId != null) requireSavable(userId, saveProjectId, size);
@@ -570,8 +585,34 @@ public class MobileTransferService {
         }
     }
 
-    /** 电脑上的案卷删了：没办完的结束并退款，留下的行只剩费用。 */
+    /**
+     * 电脑上的案卷删了（dev-board#3063）：没办完的结束并退款，留下的行只剩核对费用要用的列。可以重复调用。
+     * 先提交「失败」再退款，理由同 {@link #endRefused}；没退成的由 {@link #retryRecentRefunds} 再退。
+     */
     public void endForDeletedProject(Long userId, String deviceId, String projectKey) {
+        List<MobileTransferRequest> ended = new TransactionTemplate(cloudTransactions).execute(status -> {
+            lockAccount(userId);
+            List<MobileTransferRequest> open = new ArrayList<>();
+            for (MobileTransferRequest row : repository.lockOfProject(userId, deviceId, projectKey)) {
+                if (STATUS_PENDING.equals(row.getStatus()) || STATUS_STAGED.equals(row.getStatus())) {
+                    row.setStatus(STATUS_FAILED);
+                    row.setUpdatedAt(LocalDateTime.now());
+                    open.add(row);
+                }
+                row.setFileName(null);
+                row.setPayloadJson(null);
+                row.setRemoteFileId(null);
+                // 原来的原因里可能有文件名
+                row.setErrorMessage(!STATUS_FAILED.equals(row.getStatus()) ? null : LangText.of(
+                        "电脑上已删除这个项目，传输已结束", "This project was deleted on the computer, so the transfer has ended"));
+                repository.save(row);
+            }
+            return open;
+        });
+        for (MobileTransferRequest row : ended) {
+            releaseOriginal(row.getId());
+            refundClosed(row);
+        }
     }
 
     /** LIST PENDING 或 PULL PENDING 可取消：FAILED(用户取消) + 退款（如已扣）。 */
@@ -614,6 +655,7 @@ public class MobileTransferService {
 
         requireDeviceId(targetDeviceId);
         requireProjectKey(projectKey);
+        relayStore.requireDeviceProject(userId, targetDeviceId, truncate(projectKey.trim(), 64));
         if (fileId == null) {
             throw new IllegalArgumentException(LangText.of("缺少文件标识", "Missing file id"));
         }
@@ -739,6 +781,7 @@ public class MobileTransferService {
     @Transactional
     public void submitFiles(Long userId, Long id, List<Map<String, Object>> files, Integer totalCount) {
         requireCloudPublication(userId);
+        lockAccount(userId); // 案卷删除先到的，这一行已经结束，晚到的清单不收
         MobileTransferRequest row = owned(userId, id);
         if (!KIND_LIST.equals(row.getKind())) {
             throw new IllegalArgumentException(LangText.of("该请求不是清单类型", "This request is not a list"));

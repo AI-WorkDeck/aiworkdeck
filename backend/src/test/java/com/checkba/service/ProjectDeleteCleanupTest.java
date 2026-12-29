@@ -98,6 +98,8 @@ class ProjectDeleteCleanupTest {
     @Autowired @Qualifier("memoryEmbeddingStore") EmbeddingStore<TextSegment> vectors;
     @Autowired com.checkba.service.ocr.OcrExportService ocrExport;
     @Autowired com.checkba.repository.MobileCaptureOrganizationRepository captures;
+    @Autowired com.checkba.service.mobile.MobileCaptureOrganizationService captureNames;
+    @Autowired com.checkba.repository.UserRepository users;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
     @PersistenceContext EntityManager entityManager;
@@ -197,6 +199,53 @@ class ProjectDeleteCleanupTest {
         assertEquals(List.of("cloud " + kept, "dev-a " + gone), jdbc.queryForList(
                 "select device_id || ' ' || project_key from mobile_capture_organization where project_key in (?, ?) order by device_id",
                 String.class, String.valueOf(gone), String.valueOf(kept)));
+    }
+
+    /** 名字是边传边取的：案卷正在删时进来的，等删完再说「项目不存在」，不留下一行名字。 */
+    @Test void aCaptureNamedWhileItsCloudCaseIsBeingDeletedLeavesNothing() throws Exception {
+        var owner = new com.checkba.model.entity.User();
+        owner.setUsername("capture-" + UUID.randomUUID()); owner.setDisplayName("synthetic"); owner.setPassword("synthetic");
+        owner.setRole("USER"); owner.setSubscriptionType("FREE"); owner.setCreatedAt(LocalDateTime.now()); owner.setUpdatedAt(LocalDateTime.now());
+        owner = users.saveAndFlush(owner);
+        long user = owner.getId();
+        Project mine = projects.findById(project()).orElseThrow();
+        mine.setUserId(user);
+        long gone = projects.saveAndFlush(mine).getId();
+        var photo = new org.springframework.mock.web.MockMultipartFile("file", "source.jpg", "image/jpeg", scan());
+        // 这个账户没买云空间、也不真的叫模型：两样都换掉，只看案卷这一道
+        Object space = ReflectionTestUtils.getField(captureNames, "quota"), engine = ReflectionTestUtils.getField(captureNames, "engine");
+        ReflectionTestUtils.setField(captureNames, "quota", org.mockito.Mockito.mock(com.checkba.service.mobile.CloudStorageQuotaService.class));
+        ReflectionTestUtils.setField(captureNames, "engine", org.mockito.Mockito.mock(com.checkba.service.mobile.MobileCaptureOrganizationEngine.class,
+                call -> new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("ready", "synthetic.jpg", List.of(), java.util.Map.of())));
+        CountDownLatch deleting = new CountDownLatch(1), release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> deletion = pool.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                projectService.deleteProject(gone);
+                entityManager.flush();
+                deleting.countDown();
+                try {
+                    assertTrue(release.await(8, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
+            assertTrue(deleting.await(20, TimeUnit.SECONDS));
+            Future<?> naming = pool.submit(() -> captureNames.prepare(user, "cloud", String.valueOf(gone),
+                    UUID.randomUUID().toString(), "source.jpg", "image", null, photo, true));
+            assertThrows(TimeoutException.class, () -> naming.get(700, TimeUnit.MILLISECONDS), "没有等案卷删完");
+            release.countDown();
+            deletion.get(20, TimeUnit.SECONDS);
+            var refused = assertThrows(java.util.concurrent.ExecutionException.class, () -> naming.get(20, TimeUnit.SECONDS));
+            assertEquals(LangText.of("项目不存在或无权限", "Project not found or access denied"), refused.getCause().getMessage());
+        } finally {
+            release.countDown();
+            ReflectionTestUtils.setField(captureNames, "quota", space);
+            ReflectionTestUtils.setField(captureNames, "engine", engine);
+            pool.shutdownNow();
+        }
+        assertEquals(0, jdbc.queryForObject("select count(*) from mobile_capture_organization where project_key = ?",
+                Integer.class, String.valueOf(gone)));
     }
 
     private void capture(String device, long project) {

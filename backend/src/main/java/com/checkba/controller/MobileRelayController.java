@@ -44,6 +44,8 @@ public class MobileRelayController {
     private com.checkba.service.mobile.MobileCloudCaptureService cloudCaptures;
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.service.mobile.MobileCaptureOrganizationService captureOrganization;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.checkba.service.mobile.MobileTransferService transfers;
 
     public MobileRelayController(MobileRelayStoreService store) {
         this.store = store;
@@ -154,12 +156,16 @@ public class MobileRelayController {
                 "totalCount", result.totalCount(), "truncated", result.truncated());
     }
 
-    /** dev-board#2189: the desktop deleted a project; drop its directory row, snapshot and file backups. */
+    /** dev-board#2189: the desktop deleted a project; drop its directory row, snapshot and file backups, and end its transfers. */
     @DeleteMapping("/projects")
     public Map<String, Object> removeDirectoryEntry(
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
             @RequestParam String deviceId, @RequestParam String projectKey) {
-        return Map.of("code", 0, "backupsQueued", store.removeDirectoryEntry(requireUser(sessionId), deviceId, projectKey));
+        Long userId = requireUser(sessionId);
+        int queued = store.removeDirectoryEntry(userId, deviceId, projectKey);
+        // after the directory row is gone nothing new can start; on failure the desktop keeps its marker and asks again
+        transfers.endForDeletedProject(userId, deviceId, projectKey);
+        return Map.of("code", 0, "backupsQueued", queued);
     }
 
     /** 手机端：该账号全部设备的项目目录并集（裸数组）。 */

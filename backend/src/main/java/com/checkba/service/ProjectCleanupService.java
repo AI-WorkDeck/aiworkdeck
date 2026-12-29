@@ -11,6 +11,7 @@ import com.checkba.service.ai.EditLedgerFiles;
 import com.checkba.service.ai.ProjectRagService;
 import com.checkba.service.mobile.DocumentMirrorWriter;
 import com.checkba.service.mobile.MobileDirectoryPurgeMarkers;
+import com.checkba.service.ocr.OcrExportService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.storage.StorageServiceFactory;
 import com.checkba.version.ProjectRepoService;
@@ -141,6 +142,7 @@ public class ProjectCleanupService {
     private final ObjectProvider<DocumentCheckpointService> checkpoints;
     private final ObjectProvider<ProjectRagService> rag;
     private final ObjectProvider<MobileDirectoryPurgeMarkers> directoryMarkers;
+    private final ObjectProvider<OcrExportService> recognized;
     @Autowired
     @Qualifier("memoryEmbeddingStore")
     private ObjectProvider<EmbeddingStore<TextSegment>> vectors;
@@ -235,8 +237,15 @@ public class ProjectCleanupService {
         }
     }
 
-    /** 识别过的扫描件文字：每天再核一遍，案卷已经不在的删掉。 */
+    /** 识别过的扫描件文字：每天再核一遍，案卷已经不在的删掉（登记划掉以后才写完的也在这里），认不出案卷的旧结果 30 天没用过也删。 */
+    @Scheduled(initialDelay = 300_000, fixedDelay = 86_400_000)
     public void sweepRecognizedText() {
+        try {
+            OcrExportService service = recognized.getIfAvailable();
+            if (service != null) service.dropUnusedResults(projects::existsById);
+        } catch (IOException | RuntimeException e) {
+            log.warn("识别结果没清完，明天再试: {}", e.toString());
+        }
     }
 
     /** 每分钟都会再试，日志按 1、2、4、8…次记。 */
@@ -317,6 +326,10 @@ public class ProjectCleanupService {
                 if (files != null) files.deleteConversationOrFail(conversation);
             });
         }
+        done &= step(id, "recognized text", () -> {
+            OcrExportService service = recognized.getIfAvailable();
+            if (service != null) service.forgetProject(id);
+        });
         done &= step(id, "vectors", () -> vectors.ifAvailable(store -> store.removeAll(vectorsOf(id))));
         done &= step(id, "search cache", () -> rag.ifAvailable(service -> service.refreshProjectKnowledge(number)));
         if (left.directoryMark() && !notified.contains("directory-" + id)) {
