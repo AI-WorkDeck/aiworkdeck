@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -676,7 +677,7 @@ class AgentOrchestratorDocumentSummaryTest {
         orchestrator.summarySaveWaitMs = 10_000;
         AgentInboxService inbox = mock(AgentInboxService.class);
         var steering = new java.util.concurrent.atomic.AtomicBoolean();
-        when(inbox.hasPendingSteering(any())).thenAnswer(inv -> steering.get());
+        when(inbox.hasPendingSteering(any(), anyBoolean())).thenAnswer(inv -> steering.get());
         orchestrator.setInboxService(inbox);
         java.util.List<Runnable> enders = List.of(
                 () -> orchestrator.setCancelled("doc-summary"),

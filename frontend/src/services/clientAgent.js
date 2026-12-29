@@ -16,6 +16,7 @@ export const testClientAgent = (projectId, definition, question, history) =>
   builder(`/projects/${projectId}/test`, 'POST', { definition, question, history }, { timeout: 120000 })
 export const publishClientAgent = (projectId, definition) => builder(`/projects/${projectId}/publish`, 'POST', definition, { timeout: 180000 })
 export const setClientAgentStatus = (projectId, status) => builder(`/projects/${projectId}/status`, 'POST', { status })
+export const setClientAgentLimit = (projectId, monthlyCents) => builder(`/projects/${projectId}/limit`, 'POST', { monthlyCents })
 export const deleteClientAgent = projectId => builder(`/projects/${projectId}`, 'DELETE')
 export const clientAgentEscalations = projectId => builder(`/projects/${projectId}/escalations`)
 export const resolveClientAgentEscalation = (projectId, id, reply) => builder(`/projects/${projectId}/escalations/${id}/resolve`, 'POST', { reply })

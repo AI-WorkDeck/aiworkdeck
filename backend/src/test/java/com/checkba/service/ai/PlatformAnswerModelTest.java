@@ -230,4 +230,26 @@ class PlatformAnswerModelTest {
         assertThrows(RuntimeException.class, () -> noOther.generate("x"));
         assertEquals(OPUS, noOther.answeredBy());
     }
+
+    @Test
+    @DisplayName("the second model is known beforehand, stays the same, and is not asked when the caller objects (dev-board#3010)")
+    void secondIsFixedAndMayBeRefused() {
+        host.put(OPUS, 503);
+        var model = answerModel();
+        assertEquals(USUAL, models.secondAnswerModel(model));
+        when(settings.get(eq("ai.defaultModel"), any())).thenReturn(V4);
+        when(settings.get(eq(ChatModelFactory.KEY_DEFAULT_MODEL_CHOSEN), any())).thenReturn(V4);
+        List<String> told = new CopyOnWriteArrayList<>();
+        ChatModelFactory.beforeSecond(model, told::add);
+        assertEquals("answer of " + USUAL, model.model().generate("x"), "a default changed meanwhile does not count for this question");
+        assertEquals(List.of(USUAL), told);
+
+        when(settings.get(anyString(), any())).thenAnswer(i -> i.getArgument(1));
+        received.clear();
+        var refused = answerModel();
+        ChatModelFactory.beforeSecond(refused, m -> { throw new IllegalStateException("no"); });
+        assertThrows(IllegalStateException.class, () -> refused.model().generate("x"));
+        assertEquals(List.of(OPUS), asked());
+        assertEquals(OPUS, refused.modelId());
+    }
 }

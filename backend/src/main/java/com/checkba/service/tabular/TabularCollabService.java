@@ -178,6 +178,11 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         return isProjectAdmin(project, userId);
     }
 
+    /** False once the case has been deleted; the external share links ask this before showing anything. */
+    boolean projectExists(Long projectId) {
+        return projectId != null && projectRepository.existsById(projectId);
+    }
+
     private boolean isProjectAdmin(Project project, Long userId) {
         if (project == null || userId == null) return false;
         if (memberService.isClient(project.getId(), userId)) return false;

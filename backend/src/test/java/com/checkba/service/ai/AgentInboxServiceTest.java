@@ -392,7 +392,7 @@ class AgentInboxServiceTest {
         secondRequest.setContextItems(List.of(attachment));
         var second = service.submit(secondRequest, 7L);
         var third = service.submit(request("third", "release-third", "steer"), 7L);
-        service.claimPendingSteering("conv-1", "interrupted-run");
+        service.claimPendingSteering("conv-1", "interrupted-run", false);
         var later = service.submit(request("later queued", "release-later", "queue"), 7L);
         long secondRevision = second.getRevision(), laterRevision = later.getRevision();
         String payload = second.getRequestJson();

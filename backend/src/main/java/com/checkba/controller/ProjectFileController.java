@@ -571,7 +571,7 @@ public class ProjectFileController {
         }
         checkFileWriteAccess(projectId, userId);
         checkFileInProject(fileId, projectId);
-        projectFileService.delete(fileId, userId);
+        projectFileService.deleteByHand(fileId, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("删除成功", "Deleted successfully"));
@@ -917,7 +917,7 @@ public class ProjectFileController {
             checkFileInProject(fileId, projectId);
             // diskHandled 只在 local-mode 认（dev-board#1051）：桌面壳已把 permanent/disk-paths
             // 报出的路径送进系统废纸篓，这里只清行。服务端部署不认——那里没有人替它删磁盘。
-            projectFileService.permDelete(fileId, userId, localMode && diskHandled);
+            projectFileService.permDeleteByHand(fileId, userId, localMode && diskHandled);
         }
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);

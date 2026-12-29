@@ -129,4 +129,21 @@ class TencentMeetingToolsTest {
         verify(recordRepository).save(record2);
         org.junit.jupiter.api.Assertions.assertEquals(5L, record2.getProjectId());
     }
+
+    @Test
+    @DisplayName("tmeet_get_transcript: 远程一轮只读，不改会议归属")
+    void testGetTranscript_RemoteTurnDoesNotAssociate() {
+        record2.setProjectId(null);
+        when(recordRepository.findById(102L)).thenReturn(Optional.of(record2));
+        when(tencentMeetingService.renderTranscriptText(record2)).thenReturn("");
+        ToolContextHolder.set(new ToolContext(5L, "c", 7L, null, List.of()).withRemoteReadOnly(true));
+        try {
+            assertTrue(tools.transcript(5L, 102L).contains("法务周例会"));
+        } finally {
+            ToolContextHolder.clear();
+        }
+
+        verify(recordRepository, never()).save(any());
+        org.junit.jupiter.api.Assertions.assertNull(record2.getProjectId());
+    }
 }

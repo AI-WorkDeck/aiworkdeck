@@ -26,6 +26,14 @@ public interface EvidenceRetriever {
     /** 按契约检索证据 */
     List<EvidenceItem> retrieve(EvidenceQuery query);
 
+    /**
+     * 从手机或网页远程发起的一轮（dev-board#1918）能不能用这个来源。默认不能：只有产品自带、只读本机数据的来源才返回 true，
+     * 配置的 MCP 来源、插件来源和以后新增的来源一律跳过。
+     */
+    default boolean allowedInRemoteTurn() {
+        return false;
+    }
+
     default String contractVersion() {
         return CONTRACT_VERSION;
     }

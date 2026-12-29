@@ -38,7 +38,7 @@ import static org.mockito.Mockito.*;
         "spring.datasource.driver-class-name=org.h2.Driver", "spring.datasource.username=sa", "spring.datasource.password=",
         "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect", "spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@Import({ClientAgentService.class, com.checkba.service.ProjectMemberService.class, ClientInvitationService.class})
+@Import({ClientAgentService.class, com.checkba.service.ProjectMemberService.class, ClientInvitationService.class, ClientAgentBudget.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class ClientAgentServiceTest {
     @Autowired ClientAgentService service;
@@ -49,6 +49,7 @@ class ClientAgentServiceTest {
     @Autowired ProjectInvitationRepository invitationRows;
     @Autowired ClientAgentEscalationRepository escalationRows;
     @MockBean ClientAgentRunner runner;
+    @MockBean ClientAgentCost cost;
     @MockBean LocalIdentityService localIdentity;
 
     Long lawyer, colleague, outsider;
@@ -64,6 +65,8 @@ class ClientAgentServiceTest {
         otherProjectId = project("另一合成案卷");
         addMember(projectId, colleague, "PARTICIPANT");
         reset(runner);
+        when(cost.currency()).thenReturn("CNY");
+        when(cost.month(any())).thenReturn("2026-12");
     }
 
     Map<String, Object> publishBody(String... docs) {
@@ -74,7 +77,7 @@ class ClientAgentServiceTest {
     }
 
     void answers(String text, String... sources) {
-        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new ClientAgentPolicy.Result(ClientAgentPolicy.Outcome.ANSWERED, text, null, "", List.of(sources)));
     }
 
@@ -94,7 +97,7 @@ class ClientAgentServiceTest {
 
         answers("最长六个月。", "客户须知/n0.md");
         service.ask(client, "试用期最长多久？", "k1");
-        verify(runner).answer(eq(lawyer), any(), argThat(k -> k.chunkCount() == 1), any(), any(), eq("试用期最长多久？"), any());
+        verify(runner).answer(eq(lawyer), any(), argThat(k -> k.chunkCount() == 1), any(), any(), eq("试用期最长多久？"), any(), any());
 
         List<Map<String, Object>> rows = messages(client);
         assertEquals(2, rows.size());
@@ -107,7 +110,7 @@ class ClientAgentServiceTest {
         // The same client message id is not asked twice.
         service.ask(client, "试用期最长多久？", "k1");
         assertEquals(2, messages(client).size());
-        verify(runner, times(1)).answer(any(), any(), any(), any(), any(), any(), any());
+        verify(runner, times(1)).answer(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     /** The region check needs the client's own whereabouts, although the lawyer pays (dev-board#2990). */
@@ -116,7 +119,7 @@ class ClientAgentServiceTest {
         service.publish(projectId, lawyer, publishBody("# 试用期\n最长六个月"));
         Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
         List<Long> askers = new ArrayList<>();
-        when(runner.answer(any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
             askers.add(com.checkba.service.ai.PlatformAiUserScope.asker());
             return new ClientAgentPolicy.Result(ClientAgentPolicy.Outcome.ANSWERED, "最长六个月。", null, "", List.of());
         });
@@ -129,7 +132,7 @@ class ClientAgentServiceTest {
     void escalationsBecomeTheLawyersToDoAndTheReplyReachesTheClient() {
         service.publish(projectId, lawyer, publishBody("# 试用期\n最长六个月"));
         Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
-        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.OUT_OF_SCOPE, "资料未涉及"));
         service.ask(client, "我能不能起诉老板？", null);
 
@@ -210,14 +213,14 @@ class ClientAgentServiceTest {
         service.setStatus(projectId, colleague, "ACTIVE");
         assertEquals(true, service.portal(client).get("available"));
         service.delete(projectId, lawyer);
-        assertEquals(Map.of("exists", false), service.get(projectId, lawyer));
+        assertEquals(false, service.get(projectId, lawyer).get("exists"));
     }
 
     @Test
     void aModelOrAccountFailureHandsTheQuestionToTheLawyer() {
         service.publish(projectId, lawyer, publishBody("x"));
         Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
-        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.CONFLICT, "no key"));
         service.ask(client, "试用期最长多久？", null);
         assertEquals("ESCALATED", messages(client).get(1).get("outcome"));
@@ -230,7 +233,7 @@ class ClientAgentServiceTest {
         Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
         projectMembers.findByProjectIdAndUserId(projectId, colleague).ifPresent(projectMembers::delete);
         service.ask(client, "试用期最长多久？", null);
-        verify(runner, never()).answer(any(), any(), any(), any(), any(), any(), any());
+        verify(runner, never()).answer(any(), any(), any(), any(), any(), any(), any(), any());
         assertEquals("ESCALATED", messages(client).get(1).get("outcome"));
     }
 
@@ -271,7 +274,7 @@ class ClientAgentServiceTest {
         service.publish(projectId, lawyer, body);
         Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
         assertEquals("", service.portal(client).get("lawyerSignature"));
-        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.OUT_OF_SCOPE, ""));
         service.ask(client, "问题一", null);
         service.ask(client, "问题二", null);
@@ -319,7 +322,7 @@ class ClientAgentServiceTest {
     void aFailedAnswerIsLoggedWithoutItsMessage() {
         service.publish(projectId, lawyer, publishBody("# 试用期"));
         Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
-        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new IllegalStateException(com.checkba.util.CapturedLogs.MARK));
         try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
             service.ask(client, "试用期最长多久？", null);

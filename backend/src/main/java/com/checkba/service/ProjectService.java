@@ -100,10 +100,12 @@ public class ProjectService {
      * 新增项目级实体时同步往这里加一条。
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
-            "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
+            "ProjectTranscriptVocabulary", "ProjectTranscriptConsent",
+            "MeetingTranscriptOriginal", "MeetingRecording", "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
-            "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest");
+            "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
+            "ClientAgentSpend", "ClientAgentHold", "TabularTableShare");
 
     /**
      * 项目建好了（dev-board#438）。{@code VersionLifecycleService} 监听它自动开启版本记录——

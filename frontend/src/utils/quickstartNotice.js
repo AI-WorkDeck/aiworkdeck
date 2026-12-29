@@ -26,19 +26,23 @@ export function readQuickstartRuntimeStatus() {
   } catch {
     // ignore
   }
-  let env = null
+  // Read individual import.meta.env.<KEY> properties (dot notation, not bare import.meta.env or ?.)
+  // so Vite statically replaces only these keys instead of serializing the whole env object.
+  let sampleDemoEnv = false
+  let editorDegradedEnv = false
+  let demoProjectIdEnv = ''
   try {
-    if (typeof import.meta !== 'undefined' && import.meta.env) {
-      env = import.meta.env
-    }
+    sampleDemoEnv = import.meta.env.VITE_QUICKSTART_SAMPLE_DEMO === '1'
+    editorDegradedEnv = import.meta.env.VITE_QUICKSTART_EDITOR_DEGRADED === '1'
+    demoProjectIdEnv = import.meta.env.VITE_QUICKSTART_DEMO_PROJECT_ID || ''
   } catch {
     // ignore
   }
   return {
-    quickstart: Boolean(injected?.quickstart || env?.VITE_QUICKSTART_SAMPLE_DEMO === '1' || env?.VITE_QUICKSTART_EDITOR_DEGRADED === '1'),
-    sampleDemo: Boolean(injected?.sampleDemo || env?.VITE_QUICKSTART_SAMPLE_DEMO === '1'),
-    editorDegraded: Boolean(injected?.editorDegraded || env?.VITE_QUICKSTART_EDITOR_DEGRADED === '1'),
-    demoProjectId: normalizeDemoProjectId(injected?.demoProjectId || env?.VITE_QUICKSTART_DEMO_PROJECT_ID),
+    quickstart: Boolean(injected?.quickstart || sampleDemoEnv || editorDegradedEnv),
+    sampleDemo: Boolean(injected?.sampleDemo || sampleDemoEnv),
+    editorDegraded: Boolean(injected?.editorDegraded || editorDegradedEnv),
+    demoProjectId: normalizeDemoProjectId(injected?.demoProjectId || demoProjectIdEnv),
   }
 }
 
