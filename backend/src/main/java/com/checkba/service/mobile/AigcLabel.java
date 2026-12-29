@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.mobile;
 
-import com.checkba.brand.BrandConfig;
-import com.checkba.service.site.SiteProfileService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * The implicit label of AI-generated content, GB 45438-2025 Appendix E: key AIGC, seven string values in the order of
@@ -15,21 +15,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 final class AigcLabel {
     /** Width of project_ai_message.aigc_label. */
     private static final int MAX = 1000;
+    private static final List<String> FIELDS = List.of("Label", "ContentProducer", "ProduceID", "ReservedCode1", "ContentPropagator", "PropagateID", "ReservedCode2");
+    private static final Pattern NUMBER = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private AigcLabel() {}
-
-    /**
-     * Name of the service provider for answers of this server, null when none is to be named: the brand names it per
-     * site (sites.&lt;id&gt;.legal.aigcProducer). A server whose stated site and account address disagree names nobody.
-     */
-    static String producer(SiteProfileService sites) {
-        if (sites == null) return null;
-        String site = sites.statisticsSite(), byAddress = BrandConfig.get().declaredSiteOf(sites.baseUrl());
-        if (byAddress != null && !byAddress.equals(site)) return null;
-        String name = BrandConfig.get().text("sites." + site + ".legal.aigcProducer");
-        return name == null || name.isBlank() ? null : name;
-    }
 
     /** null for an answer without a number: from before the label, or from a server that names no provider. */
     static String of(String producer, String produceId) {
@@ -41,12 +31,13 @@ final class AigcLabel {
         return root.toString();
     }
 
-    /** The label of a message copied from the cloud, null when it is not one that fits. */
+    /** The label of a message copied from the cloud, null when it is not one that {@link #of} writes. */
     static String received(JsonNode value) {
         if (!value.isTextual() || value.textValue().length() > MAX) return null;
         try {
             JsonNode label = JSON.readTree(value.textValue()).path("AIGC");
-            return label.path("Label").isTextual() && label.path("ProduceID").isTextual() ? value.textValue() : null;
+            return FIELDS.stream().allMatch(field -> label.path(field).isTextual()) && "1".equals(label.get("Label").textValue())
+                    && NUMBER.matcher(label.get("ProduceID").textValue()).matches() ? value.textValue() : null;
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             return null;
         }

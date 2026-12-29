@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import lombok.Data;
 
 @Entity
-@Table(name="mobile_assistant_turn", uniqueConstraints=@UniqueConstraint(columnNames={"user_id","request_id"}), indexes=@Index(name="idx_mobile_assistant_history",columnList="user_id,conversation_id,created_at"))
+@Table(name="mobile_assistant_turn", uniqueConstraints=@UniqueConstraint(columnNames={"user_id","request_id"}), indexes={@Index(name="idx_mobile_assistant_history",columnList="user_id,conversation_id,created_at"),@Index(name="idx_mobile_assistant_aigc",columnList="aigc_produce_id")})
 @Data
 public class MobileAssistantTurn {
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;

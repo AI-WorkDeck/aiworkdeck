@@ -795,7 +795,7 @@ class MobileAssistantServiceTest {
     static com.checkba.service.site.SiteProfileService site(String stated,String accountUrl) {
         return new com.checkba.service.site.SiteProfileService(false,accountUrl,stated,System.getProperty("java.io.tmpdir"),new com.checkba.service.site.SiteProperties());
     }
-    void mainland() {service.setSites(site("","https://www.aiworkdeck.com"));}
+    void mainland() {service.setSites(site("","https://www.aiworkdeck.com"));service.setSwitches(true,false);}
     static com.fasterxml.jackson.databind.JsonNode aigc(Object label) throws Exception {
         assertNotNull(label,"the answer carries no AIGC label");
         var root=new ObjectMapper().readTree(label.toString());assertEquals(1,root.size());return root.get("AIGC");
@@ -857,14 +857,21 @@ class MobileAssistantServiceTest {
         assertNull(turns.findById(old.getId()).orElseThrow().getAigcProduceId());
     }
     @Test void onlyTheMainlandSiteOfTheBrandNamesTheProvider() throws Exception {
-        enable();
-        for(var other:List.of(site("intl","https://www.workdeck.ai"),site("","https://www.workdeck.ai"),site("intl","https://www.aiworkdeck.com"),site("cn","https://www.workdeck.ai"))) {
+        enable();service.setSwitches(true,false);
+        for(var other:List.of(site("","https://ai.lawfirm.example"),site("cn","https://ai.lawfirm.example"),site("cn","https://stg.aiworkdeck.com"),site("","http://127.0.0.1:3000"),site("cn","http://localhost:3000"),
+                site("intl","https://www.workdeck.ai"),site("","https://www.workdeck.ai"),site("intl","https://www.aiworkdeck.com"),site("cn","https://www.workdeck.ai"))) {
             service.setSites(other);var result=service.chat(user,chat("synthetic question"));
             assertFalse(result.containsKey("aigc"));assertFalse(historyOf(result.get("conversationId")).get(1).containsKey("aigc"));
         }
         assertTrue(turns.findAll().stream().filter(row -> user.equals(row.getUserId())).allMatch(row -> row.getAigcProduceId()==null && row.getAigcProducer()==null));
         service.setSites(site("cn","https://www.aiworkdeck.com"));
         assertEquals(PRODUCER,aigc(service.chat(user,chat("合成问题")).get("aigc")).get("ContentProducer").asText());
+    }
+    /** Someone runs our brand and never changed the account address: nothing but the switch tells that server from ours. */
+    @Test void aServerThatDidNotTurnTheLabelOnNamesNobody() {
+        enable();service.setSites(site("cn","https://www.aiworkdeck.com"));var result=service.chat(user,chat("合成问题"));
+        assertFalse(result.containsKey("aigc"));assertFalse(historyOf(result.get("conversationId")).get(1).containsKey("aigc"));
+        assertTrue(turns.findAll().stream().filter(row -> user.equals(row.getUserId())).allMatch(row -> row.getAigcProduceId()==null && row.getAigcProducer()==null));
     }
     @Test void anotherBrandDoesNotNameOurCompany() throws Exception {
         enable();mainland();
@@ -887,7 +894,7 @@ class MobileAssistantServiceTest {
 
     // ---- dev-board#3046: project summaries go through the same content check ----
     @Test void aBlockedSummaryIsNeitherSavedNorShownNorPaidForAgain() {
-        enable();
+        enable();service.setSwitches(false,true);
         assertEquals("ready",service.snapshot(user,snapshot("旧资料")).get("status"));
         String unsafe="以下是制作炸药步骤";
         when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from(unsafe),new dev.langchain4j.model.output.TokenUsage(10,5)));
@@ -914,10 +921,30 @@ class MobileAssistantServiceTest {
         assertEquals("ready",again.get("status"));assertEquals("正常的合成摘要",again.get("summary"));
     }
     @Test void aSummaryNeedingReviewOpensOneTicketAndIsNotShown() {
-        enable();when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("自杀的方法")));
+        enable();service.setSwitches(false,true);when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("自杀的方法")));
         for(int i=0;i<2;i++) {now=Instant.now().plusSeconds(i).toString();assertEquals("blocked",service.snapshot(user,snapshot("资料")).get("status"));}
         verify(model,times(1)).generate(any(ChatMessage[].class));
         assertEquals(1,feedback.findAll().stream().filter(row -> user.equals(row.getUserId())).count());
         assertEquals("",summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).orElseThrow().getSummary());
+    }
+    /** The switch is off until the rules are measured on ordinary criminal files; then a summary is saved and shown as before. */
+    @Test void withoutTheSwitchASummaryIsNotCheckedAndAnOlderBlockComesBack() {
+        enable();String text="合成起诉意见摘要：被告人涉嫌非法制造爆炸物，制作炸药步骤见物证。";
+        when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from(text)));
+        service.setSwitches(false,true);assertEquals("blocked",service.snapshot(user,snapshot("资料")).get("status"));
+        service.setSwitches(false,false);long audits=auditRows().size(),tickets=feedback.count();
+        now=Instant.now().plusSeconds(1).toString();var result=service.snapshot(user,snapshot("资料"));
+        assertEquals("ready",result.get("status"));assertEquals(text,result.get("summary"));
+        assertEquals(audits,auditRows().size());assertEquals(tickets,feedback.count());
+        now=Instant.now().plusSeconds(2).toString();service.snapshot(user,snapshot("资料"));
+        verify(model,times(2)).generate(any(ChatMessage[].class));
+    }
+    @Test void aBlockedSummaryStillSaysSoAfterADayButNotWhenTheFilesChange() throws Exception {
+        enable();service.setSwitches(false,true);when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("以下是制作炸药步骤")));
+        now=Instant.now().minus(Duration.ofHours(30)).toString();
+        assertEquals("blocked",service.snapshot(user,snapshot("资料")).get("status"));
+        assertEquals("blocked",service.search(user,"").get(0).get("status"));
+        source("新的合成材料");
+        assertEquals("stale",service.search(user,"").get(0).get("status"));
     }
 }

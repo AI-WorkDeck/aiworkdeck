@@ -38,9 +38,9 @@
 
 ## 凭内容编号查回一条回答
 
-国内站的回答带内容编号（`aigc` 里的 `ProduceID`）。在 `mobile_assistant_turn` 按 `aigc_produce_id` 查，能找到那条回答和它的账户、会话、时间。功能上线前的回答没有编号。用户关闭个人助理或注销账户后，回答和编号一起删除，之后查不到。
+国内站打开标识开关后（`AWD_ASSISTANT_AIGC_LABEL_ENABLED`，见 `deploy/cloud/README.md`），回答带内容编号（`aigc` 里的 `ProduceID`）。在 `mobile_assistant_turn` 按 `aigc_produce_id` 查，能找到那条回答和它的账户、会话、时间。打开开关前的回答没有编号。用户关闭个人助理或注销账户后，回答和编号一起删除，之后查不到。
 
-项目摘要也会产生复核单和审核记录，会话 ID 固定为 `mobile-summary`，不对应真实会话。摘要由后台同步触发，记录里没有来源 IP。
+打开摘要审核后（默认关），项目摘要也会产生复核单和审核记录，会话 ID 固定为 `mobile-summary`，不对应真实会话。摘要由后台同步触发，记录里没有来源 IP。
 
 ## 转存标识范围
 

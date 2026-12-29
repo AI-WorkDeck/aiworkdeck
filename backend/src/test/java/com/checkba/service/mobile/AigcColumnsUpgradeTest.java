@@ -43,6 +43,11 @@ class AigcColumnsUpgradeTest {
             assertNull(old.getAigcProducer());
             assertNull(session.createQuery("from ProjectAiMessage where content='old copy'", ProjectAiMessage.class).getSingleResult().getAigcLabel());
         }
+        try (var db = DriverManager.getConnection(url); var indexes = db.getMetaData().getIndexInfo(null, null, url.startsWith("jdbc:h2") ? "MOBILE_ASSISTANT_TURN" : "mobile_assistant_turn", false, false)) {
+            boolean found = false;
+            while (indexes.next()) found |= "aigc_produce_id".equalsIgnoreCase(indexes.getString("COLUMN_NAME"));
+            assertTrue(found, "an answer is looked up by its number");
+        }
         try (var factory = start(url, "update"); var session = factory.openSession()) {
             var tx = session.beginTransaction();
             var turn = new MobileAssistantTurn();

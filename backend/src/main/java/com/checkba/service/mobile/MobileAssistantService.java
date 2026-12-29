@@ -51,6 +51,8 @@ public class MobileAssistantService {
     private ZoneId siteZone=ZoneId.of("Asia/Shanghai");
     /** Which site this server belongs to decides whose name goes on an answer; null in tests that do not care. */
     private com.checkba.service.site.SiteProfileService sites;
+    /** dev-board#3046, both off unless the server turns them on: the AIGC label of an answer, the content check of a summary. */
+    private boolean labelAnswers, checkSummaries;
     private final ObjectMapper json = new ObjectMapper();
     private final Set<String> generating = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -70,6 +72,21 @@ public class MobileAssistantService {
 
     @org.springframework.beans.factory.annotation.Autowired
     void setSites(com.checkba.service.site.SiteProfileService sites) {this.sites=sites;}
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSwitches(@org.springframework.beans.factory.annotation.Value("${mobile.assistant.aigc-label-enabled:false}") boolean labelAnswers,
+            @org.springframework.beans.factory.annotation.Value("${mobile.assistant.summary-check-enabled:false}") boolean checkSummaries) {
+        this.labelAnswers=labelAnswers;this.checkSummaries=checkSummaries;
+    }
+    private String producer() {return labelAnswers ? com.checkba.service.site.AigcProvider.nameFor(sites) : null;}
+
+    /** What an operator checks after changing a switch. */
+    @jakarta.annotation.PostConstruct
+    void logSwitches() {
+        var log=org.slf4j.LoggerFactory.getLogger(MobileAssistantService.class);String producer=producer();
+        log.info("手机助理回答的 AI 标识：{}",producer!=null ? "写入，服务提供者 "+producer : labelAnswers ? "不写入（开关已打开，但这里不是国内官方站，或品牌没有填服务提供者）" : "不写入（开关未打开）");
+        log.info("手机项目摘要的内容审核：{}",checkSummaries ? "打开" : "关闭");
+    }
 
     public Map<String,Object> status(Long user) {
         boolean subscribed=false, subscriptionAvailable=true, backed=Boolean.TRUE.equals(consents.backupEnabled(user));
@@ -153,7 +170,7 @@ public class MobileAssistantService {
         if (prior.isPresent() && sourceTime.isBefore(Instant.parse(prior.get().getSourceUpdatedAt()))) throw bad("已有较新的项目快照","A newer project snapshot is already available");
         // A blocked summary is kept as an empty row, so the same material is not sent to the model again; new rules look again.
         String blockedHash=hash(sourceHash+"\n"+MobileAssistantContentSafetyService.RULES_VERSION);
-        if (prior.isPresent() && (BLOCKED.equals(prior.get().getStatus()) ? blockedHash : "ready".equals(prior.get().getStatus()) ? sourceHash : "").equals(prior.get().getSourceHash())) {
+        if (prior.isPresent() && (BLOCKED.equals(prior.get().getStatus()) ? checkSummaries ? blockedHash : "" : "ready".equals(prior.get().getStatus()) ? sourceHash : "").equals(prior.get().getSourceHash())) {
             requireRevision(user,revision);
             // A new desktop heartbeat proves metadata freshness without buying another model call.
             tx.executeWithoutResult(s -> {var c=consents.lockByUserId(user).orElseThrow();
@@ -194,7 +211,7 @@ public class MobileAssistantService {
         requireRevision(user,revision); directory(user,device,key);
         if (!backupHash.equals(backupHash(sourceFiles(user,device,key)))) throw bad("云备份已变化，稍后重新生成摘要","Cloud backups changed; regenerate the summary later");
         String resultSummary=bounded(summary,16000);
-        boolean blocked=generated && !passesCheck(user,blockedHash,resultSummary);
+        boolean blocked=checkSummaries && generated && !passesCheck(user,blockedHash,resultSummary);
         MobileProjectSummary row=tx.execute(s -> {
             users.lockStorageOwner(user).orElseThrow();quota.requireCloudWrite(user);
             checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
@@ -237,8 +254,12 @@ public class MobileAssistantService {
         return summaries.findByUserIdOrderByUpdatedAtDesc(user).stream().filter(s -> allowed.contains(s.getDeviceId()+"\n"+s.getProjectKey())).toList();
     }
     private boolean stale(Long user,MobileProjectSummary s) {
-        return Instant.parse(s.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24)))
-                || !s.getBackupHash().equals(backupHash(sourceFiles(user,s.getDeviceId(),s.getProjectKey())));
+        return stale(s,backupHash(sourceFiles(user,s.getDeviceId(),s.getProjectKey())));
+    }
+    /** A blocked summary does not go stale with time: it keeps saying why there is none until the files change. */
+    private static boolean stale(MobileProjectSummary s,String fingerprint) {
+        return !s.getBackupHash().equals(fingerprint)
+                || !BLOCKED.equals(s.getStatus()) && Instant.parse(s.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24)));
     }
     private Map<String,Object> view(MobileProjectSummary s,boolean stale) {
         Map<String,Object> out=new LinkedHashMap<>();
@@ -277,7 +298,7 @@ public class MobileAssistantService {
     private Map<String,Object> summaryView(Long user,MobileProjectSummary summary) {
         var current=sourceFiles(user,summary.getDeviceId(),summary.getProjectKey());
         String fingerprint=backupHash(current);
-        var out=view(summary,Instant.parse(summary.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24))) || !summary.getBackupHash().equals(fingerprint));
+        var out=view(summary,stale(summary,fingerprint));
         out.put("sourceFingerprint",fingerprint);
         var readHashes=new HashMap<Object,Object>();
         for(var source:decode(summary.getSourcesJson())) readHashes.put(source.get("id"),source.get("sha256"));
@@ -377,7 +398,7 @@ public class MobileAssistantService {
                 checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
                 var row=requireAttempt(turn);
                 row.setAnswer(bounded(answer,24000));row.setStatus("completed");
-                String producer=AigcLabel.producer(sites);
+                String producer=producer();
                 row.setAigcProducer(producer);row.setAigcProduceId(producer==null ? null : UUID.randomUUID().toString());
                 row.setSourcesJson(encode(refs.values()));return turns.saveAndFlush(row);
             });
