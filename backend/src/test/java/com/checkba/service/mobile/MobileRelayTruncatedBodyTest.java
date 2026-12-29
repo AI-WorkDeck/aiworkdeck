@@ -142,16 +142,17 @@ class MobileRelayTruncatedBodyTest {
 
     static Stream<Arguments> wrongLength() {
         return Stream.of(Kind.values()).flatMap(kind -> Stream.of(Framing.values()).flatMap(framing -> Stream.of(
-                Arguments.of(kind, framing, "中途断开", "0123", false),
+                // 中途断开
+                Arguments.of(kind, framing, "0123", false),
                 // 每一段都完整、只是内容本身少了：中间的代理把断掉的上游重新封装时就是这样
-                Arguments.of(kind, framing, "完整结束但少字节", "0123", true),
-                Arguments.of(kind, framing, "多给字节", BODY + "EXTRA", true))));
+                Arguments.of(kind, framing, "0123", true),
+                // 多给字节
+                Arguments.of(kind, framing, BODY + "EXTRA", true))));
     }
 
-    @ParameterizedTest(name = "{0} {1} {2}")
+    @ParameterizedTest(name = "{0} {1} sent={2} finished={3}")
     @MethodSource("wrongLength")
-    void aBodyOfTheWrongLengthIsNeitherKeptNorAcknowledged(Kind kind, Framing framing, String what, String sent,
-                                                            boolean finished) throws Exception {
+    void aBodyOfTheWrongLengthIsNeitherKeptNorAcknowledged(Kind kind, Framing framing, String sent, boolean finished) throws Exception {
         offer(kind, "10");
         contentResponse = response(framing, sent, finished ? sent.length() : BODY.length(), finished);
 
@@ -378,7 +379,7 @@ class MobileRelayTruncatedBodyTest {
             socket.shutdownOutput();
             socket.setSoTimeout(2000);
             in.transferTo(OutputStream.nullOutputStream());
-        } catch (IOException ignored) {
+        } catch (IOException | NumberFormatException ignored) {
             // 客户端发现长度不对，先关了连接
         }
     }
