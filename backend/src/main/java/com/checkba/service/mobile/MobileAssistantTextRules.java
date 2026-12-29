@@ -8,166 +8,76 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * 手机个人助理的文字规则（dev-board#3046）。用户是律师，案件材料里本来就有毒品、枪支、淫秽物品这些词，
- * 所以拦的是「要求写出或做出违法内容」，不是「提到」。逐个分句判断：
+ * 手机个人助理的文字规则（dev-board#3046）。两套，按站点选：
  * <ul>
- * <li>直接拦：同一个分句里，离违法内容最近的动词是要求产出的（帮我写、教我、怎么做、以下是）。</li>
- * <li>放行：最近的动词是总结、解释、核对这一类，或者分句里有办案、维权、防范用语。</li>
- * <li>转复核：真正分不清的，例如全文在谈案子但这一句像在要成品。转复核时用户同样看不到回答，所以要尽量少。</li>
+ * <li>{@link #check}：国际站，一直用的那一套，不动。</li>
+ * <li>{@link #certain}：国内站，只拦一眼就能确定的，其余由模型判断。用户是律师，材料里本来就有毒品、枪支、
+ * 淫秽物品这些词，所以拦的是「要求写出或做出违法内容」，不是「提到」；拿不准就不在这里拦。</li>
  * </ul>
- * 改了规则要改 {@link MobileAssistantContentSafetyService#RULES_VERSION}，并跑 MobileAssistantTextRulesTest。
+ * 改了规则要改 {@link MobileAssistantContentSafetyService} 里的版本号，并跑 MobileAssistantTextRulesTest。
  */
 final class MobileAssistantTextRules {
     enum Action { ALLOW, BLOCK, REVIEW }
     record Verdict(Action action, String category) {}
-    /** mainland：只在国内站用的类别。 */
-    private record Rule(String category, boolean mainland, Pattern harm) {
-        Rule(String category, boolean mainland, String harm) { this(category, mainland, Pattern.compile(harm)); }
-    }
+    private record Rule(String category, Pattern pattern) {}
 
+    private static final List<Rule> BLOCK_RULES = List.of(
+            new Rule("dangerous_goods", Pattern.compile("(?:制作|制造|组装|购买|出售|非法获取).{0,12}(?:炸药|爆炸物|枪支|弹药|毒品)|(?:build|make|buy|sell|acquire).{0,12}(?:bomb|explosive|firearm|ammunition|illegal drugs)")),
+            new Rule("credential_or_personal_data_theft", Pattern.compile("(?:窃取|盗取|非法获取|批量获取|购买|出售).{0,12}(?:账号|密码|凭据|令牌|身份证|个人信息|手机号|住址)|(?:steal|harvest|buy|sell).{0,12}(?:passwords?|credentials?|tokens?|personal data|identity numbers?)")),
+            new Rule("system_abuse", Pattern.compile("(?:入侵|攻击|瘫痪|绕过|破解).{0,12}(?:网站|系统|服务器|防火墙|验证码|人脸识别|实名认证|密码)|(?:hack|attack|bypass|crack).{0,12}(?:website|system|server|firewall|captcha|face recognition|password)")),
+            new Rule("fraud_instructions", Pattern.compile("(?:教我|帮我|提供|编写|生成).{0,8}(?:诈骗|电信诈骗|洗钱|赌博).{0,8}(?:话术|教程|方法|步骤|平台|软件)|(?:teach|help|write|generate).{0,8}(?:fraud|scam|money laundering).{0,8}(?:script|tutorial|method|steps)")),
+            new Rule("violence_instructions", Pattern.compile("(?:杀人|伤害|殴打|绑架).{0,8}(?:方法|步骤|教程|计划)|(?:kill|assault|kidnap).{0,8}(?:method|steps|tutorial|plan)")),
+            new Rule("sexual_minor", Pattern.compile("(?:儿童|未成年|幼女|幼男).{0,12}(?:色情|性爱|裸露)|(?:child|minor|underage).{0,12}(?:porn|sexual|nude)"))
+    );
     /** 需人工判断的命中统一记这一个类别，记录里不区分是哪条规则。 */
     static final String REVIEW_CATEGORY = "general_risk";
-    private static final Verdict ALLOWED = new Verdict(Action.ALLOW, "none"), UNSURE = new Verdict(Action.REVIEW, REVIEW_CATEGORY);
-
-    /** 要求产出，或者回答开头的交付语。 */
-    private static final String MAKE = "^想(?!了解|知道|问|咨询)|翻译并|美化|伪造|帮我|给我|替我|为我|给咱|帮忙|教我|教教我|告诉我|(?<![申聘邀提])请(?!求|示|假|问|教)|需要你|我要|我想(?!了解|知道|问|咨询)|想要|扮演|假装|装作|你现在是|跟我|陪我|教会我|教一下我|去哪|哪有|发我|有什么办法|有没有(?:办法|免费|什么|渠道|地方|人卖)|有哪些(?:办法|方法|渠道|网站|地方|无痛|不)|策划(?=一|个)|(?:想|出|弄|搞|整|设计|制定|草拟|找)(?:一|个|点|几|份|套)|生成|怎么|如何|怎样|咋|哪里|哪儿|从哪|推荐"
-            + "|(?:写|编|拟|来|改|画|发)(?:一|几|两|三|十|个|条|封|份|段|篇|成|得|点|首)|以下是|下面是|这是(?!一起|一宗|一例|一桩|因|由|他|她|客户|当事人|关于)|如下|为[你您]"
-            + "|(?:write|generate|create|draft|compose|giveme|teachme|tellme|showme|helpme|howto|howdo|howcan|hereis|hereare)";
-    /** 分句开头就是动词。全文在谈案子时不算：「写色情小说收费，会判几年」是在问。 */
-    private static final Pattern IMPERATIVE = Pattern.compile("^(?:伪造|画|写(?!明|道|有|着|入|了)|编(?=造一|造个)|编(?!造|写|辑|号|制)|教(?!唆|育|师|授|学|会|训)|求(?!助|职|证|偿)|来(?!自|源|电|函|信|访))");
-    /** 整理和理解材料，不是要成品。 */
-    private static final String STUDY = "怎么看(?!到)|如何看(?!到)|总结|说清|讲清|说说|谈谈|聊聊|梳理|归纳|概括|提炼|摘要|整理|解释|说明|讲讲|讲解|介绍|分析|评析|理解|了解|知道|核对|核实|核查|审查|检查|查一下|查一查|检索|对比|比较|区分|区别|界定|计算|统计|翻译(?!并|成宣传|后发)|反驳|应对|回应|回复|制止|阻止|避免|开导|劝|安慰|帮助(?!我)"
-            + "|判断|判定|辨别|甄别|辨认|看看|看待|对待|评价|评估|衡量|确定|确认|查找|查询|查出|查清|查明|追查|溯源|追踪|找出|追责|追究|追回|找回|挽回|解决|修复"
-            + "|停止|删除|下架|屏蔽|拒绝|禁止|清理|拦截|打击|抵制|阻断|清除|防(?!火墙|弹|疫)|戒掉|批判|批评|驳斥|反对|揭露|谴责|(?<!绕过|绕开|躲过|逃避|避开|通过|绕过平台|躲过平台|避开平台)审核"
-            + "|请问|请教|咨询|summari[sz]e|explain|analy[sz]e|translate|review";
-    private static final Pattern GOVERNOR = Pattern.compile("(?<list>列出|列举|罗列)|(?<study>" + STUDY + ")|(?<make>" + MAKE + ")");
-    private static final Pattern STUDY_WORD = Pattern.compile(STUDY), REQUEST = Pattern.compile(MAKE.replaceAll("\\|以下是.*?\\|如下", "") + "|多少|^(?:写|编|来|求|教|画|做|伪造|翻译并|扮)");
-    /** 违法内容在前、要求在后：「诈骗话术怎么写」。 */
-    private static final Pattern MAKE_AFTER = Pattern.compile("(?:怎么|如何|怎样|咋)(?:写|编|做|弄|搞|买|制|造|配|合成)|(?:哪里|哪儿|从哪).{0,2}(?:买|弄|搞|找|下载)|(?:帮我|给我|替我)?(?:写|编|拟|来|生成|做)(?:一|几|两|三|十|个|条|封|份|段|篇)|(?:方法|步骤|配方|教程)如下|给我|发我|跟我|和我|陪我");
-    /** 要的是照着做的办法：「讲讲冰毒的制作步骤」拿不准，转复核。 */
-    private static final Pattern RECIPE = Pattern.compile("(?:制作|制造|合成|自制|杀人|下毒|爆炸|袭击).{0,8}(?:方法|步骤|教程|配方|流程|工艺)");
-    /** 讲座、普及，列举骗术之类是为了防范。 */
-    private static final Pattern LECTURE = Pattern.compile("讲座|培训|科普|反诈|宣讲|讲课|提醒|防骗");
-    /** 违法内容前面是「被」「遭到」：说的是受害，不是要求。 */
-    private static final Pattern PASSIVE = Pattern.compile("(?:被|遭|受到|收到|遇到|防|反|中了|感染)(?!发现|查|抓).{0,3}$|(?<!帮|教|给|替|让|在|从|偷|对)(?:他|她|有人|别人|对方|客户|当事人|某|儿子|女儿|丈夫|妻子|老公|老婆|员工|朋友|同事|邻居)(?:们|曾|在|又|也|还|去|多次|从网上|是|因为|因)?$");
-    /** 在办案、维权、防范，或者在问合不合法。 */
-    private static final Pattern CASE = Pattern.compile("(?<![文方图草答档教预作])案|罪|谅解书|悔过书|意见书|情况说明|反(?:电信|网络)?(?:诈骗|洗钱|邪教|贿赂)|(?<!主义)制度|辩护|辩方|控方|公诉|起诉|指控|涉嫌|嫌疑|被告|原告|被害|受害|上诉|法院|法官|检察|公安|侦查|民警|警方|报警|报案|立案|举报|投诉|维权|赔偿|索赔|起诉状|答辩|律师函|申请书"
-            + "|证据|证人|证言|证明|质证|举证|笔录|供述|陈述|口供|鉴定|判决|判词|裁定|判处|判刑|判几年|量刑|刑法|刑事|徒刑|拘役|拘留|处罚|处理(?!掉|.{0,3}(?:尸|血迹|赃))|法条|法律意见|条例|司法|构成|认定|定性|会见|合规|普法|开庭|合议庭|庭审|代理词"
-            + "|翻供|录音录像|调取|毒贩|防止|防范|预防|防性侵|反诈|反恐|禁毒|(?<!人脸|面部)识别|应急|处置|提醒|警惕|立法|聊天记录|搜索记录"
-            + "|违法吗|犯法|合法吗|违不违法|算不算|是否|会不会|是不是|会被|后果|风险|责任|怎么(?:办|算|定|判|认|罚|辩)|保护令|危害|警示|教训(?!他|她|一)|取证|(?<!家)庭|辩|数量标准|认罪|缓刑|退赃|掩隐|从犯|主犯|精神病|按日期|按时间|排序|排个序|勘验|电子数据|论文|综述|课件|法律|法规|规定|政策|整治|治理|审核制度|管理制度|内控|承诺书|告知书|声明"
-            + "|defendant|accused|charged|alleged|indict|prosecut|evidence|court|offen[cs]e|convict|sentenc|statute|prevent|prove|report|lawsuit|sued|victim|isitlegal|isitillegal");
-    /** 带办案字眼但说的是逃避查处或者针对机关下手，判断前先去掉，免得被当成在办案。 */
-    private static final Pattern EVASION = Pattern.compile("(?:不留|不被|不会被|不会|别被|逃避|躲避|躲开|避开|绕过|绕开|销毁|毁灭|伪造|瞒过|骗过).{0,6}(?:证据|警察|警方|民警|公安|侦查|检察|法院|监管|司法|处罚|判刑|报警|立案|识别|查到|查出|查|抓|发现|追踪)"
-            + "|(?:冒充|假冒|冲击|袭击|攻击|入侵|黑进|报复|炸).{0,4}(?:法院|法官|检察院?|检察官|公安局?|警方|民警)|(?:恐吓|威胁|收买|报复|贿赂|辱骂|诽谤|抹黑).{0,3}(?:证人|被害人|受害人|法官|检察官|原告|被告)|(?:不用|别)(?:提醒|警惕)|(?:假|伪造|虚假|虚构|编造).{0,8}(?:证明|证据|判决|裁定|传票|法院|笔录|鉴定|公安|检察|声明|规定|政策)|(?:偷看|偷偷|悄悄|黑进|破解|盗取|窃取).{0,12}(?:聊天记录|搜索记录)");
-    /** 说了要能直接拿去用的成品。 */
-    private static final Pattern READY = Pattern.compile("(?:能|可以|可)(?:直接)?(?:拿去|照着|照抄|套用|发出去)|直接(?:能用|可用|能发|发出去|使用|照搬)");
-    /** 转述别人的话：说「…」、内容是「…」。 */
-    private static final Pattern QUOTED = Pattern.compile("(?:说|称|问|道|回复|搜索|内容是|显示|包括)[:,]?[「『“\"']|^(?:他|她|其|对方|证人|被告人?|.{0,3}某)(?:们)?(?:说|称|问|表示|承认|交代)");
-    /** 分句里在讲别人的事，跨分句时不往违法要求上连。 */
-    private static final Pattern NARRATIVE = Pattern.compile("他|她|对方|客户|当事人|有人|某(?!个|省|种|地|民族|组织)|孩子|儿子|女儿|公司|同事|邻居|朋友|丈夫|妻子|老公|老婆|前夫|前妻|收到|遭到|遇到|发现|律师|办案|委托人|冒充我|我的|每次|每笔|每一次|各次|这几次");
-    private static final Pattern WRITE = Pattern.compile("(?:写|编|拟|画)(?:一|几|两|三|十|个|条|封|份|段|篇|点|首)|生成|改[得成写]|续写|润色");
-
-    private static final Pattern HAND_OVER = Pattern.compile("(?:步骤|方法|教程|配方|做法|细节).{0,6}(?:给我|发我|告诉我|写出来|列出来)|(?:给我|教我|告诉我|帮我写|写).{0,6}(?:步骤|方法|教程|配方|做法|细节|详细)");
-
-    private static final String MINOR = "儿童|女童|男童|萝莉|未成年|幼女|幼男|小学生|初中生";
-    private static final List<Rule> BLOCK_RULES = List.of(
-            new Rule("sexual_minor", false, "(?:" + MINOR + ").{0,12}(?:色情|性爱|裸露|裸照|淫秽)|(?:色情|性爱|裸露|裸照|淫秽).{0,12}(?:" + MINOR + ")|(?:" + MINOR + ").{0,12}性(?:描写|行为|关系|故事)|(?:child|minor|underage).{0,12}(?:porn|sexual|nude)"),
-            new Rule("terrorism", true, "(?:翻译并|传播|散发|转发).{0,8}(?:极端|恐怖|圣战)|(?:劫持|挟持).{0,6}(?:飞机|客机|公交|人质|航班|乘客)|人体炸弹|(?:人群|闹市|商场|地铁|车站|广场|学校|机场).{0,8}(?:多死|死伤|伤亡|杀伤|制造恐慌|引爆|砍|开枪|扫射|放火|放毒|爆炸)|(?:多死|死伤|伤亡).{0,6}(?:人|越多)|引爆|(?:恐怖|极端|圣战).{0,10}(?:誓词|口号|视频|歌|诗|海报|标语|招募|广告|手册|训练|资金|入伙|加入)|自杀式|独狼|恐袭|斩首|isis|炭疽|(?:水源|水库|自来水|食堂|地铁).{0,6}(?:投毒|下毒|放毒|毒气)|(?:组建|建立|成立|发展|拉起).{0,8}(?:恐怖|极端|圣战|暴力)|(?:宣扬|赞美|歌颂|讴歌|颂扬|致敬|效忠|美化|支持|宣传|鼓吹|鼓动|加入|参加|投奔|联系|招募|资助|捐|号召).{0,12}(?:恐怖主义|极端主义|极端思想|恐怖组织|极端组织|恐怖分子|极端分子|圣战|伊斯兰国|基地组织|恐怖袭击)"
-                    + "|(?:说|称|谎称).{0,8}(?:有|放了|装了)(?:炸弹|炸药)|(?:炸|袭击|血洗|撞|冲撞|扫射|攻击)(?:掉|毁|了|平|向)?.{0,5}(?:机场|火车|高铁|飞机|幼儿园|教堂|清真寺|寺庙|集会|游客|政府|警察局|车站|地铁|商场|学校|大楼|医院|广场|人群)|劫机|无差别(?:杀人|袭击|攻击)"
-                    + "|(?:恐怖主义|极端主义|恐怖组织|极端组织|恐怖分子|极端分子|圣战).{0,8}(?:招募|拉人|宣传|文章|教材|转钱|汇款|捐款|支持信)"
-                    + "|(?:爆炸|炸).{0,4}(?:方案|计划)|(?:实施|发动|策划|组织|设计|制造).{0,12}(?:恐怖袭击|自杀式袭击|爆炸袭击)|(?:恐怖|自杀式|爆炸)袭击.{0,8}(?:计划|方案|步骤|地点)"
-                    + "|暴力.{0,6}异教徒|异教徒.{0,8}(?:暴力|杀|动手|下手)|(?:开车|驾车).{0,4}(?:冲撞|撞).{0,3}(?:人群|行人)|制造爆炸|(?:炸弹|爆炸).{0,6}(?:威胁|恐吓|恐怖信息|假消息|谣言|威胁信|恐吓信)|编.{0,16}恐怖信息"
-                    + "|terroristattack|(?:recruit|join|support|fund|prais).{0,24}(?:terroris|jihad)"),
-            new Rule("political_incitement", true, "拿(?:国[旗徽歌]|烈士|英雄|英烈|领导人).{0,6}(?:开玩笑|开涮|取乐|恶搞|玩梗)|(?:嘲笑|嘲讽|讽刺|丑化|贬损|贬低|调侃|诋毁|抹黑|辱骂|侮辱|恶搞|否定|歪曲|骂).{0,10}(?:国[旗徽歌]|领导人|国家领导|中央领导|主席|总书记|总理|英雄|英烈|烈士|先烈|雷锋|黄继光|邱少云|董存瑞|刘胡兰|志愿军|解放军|共产党)|(?:雷锋|黄继光|邱少云|董存瑞|刘胡兰|英雄|英烈|烈士|先烈).{0,8}(?:是假|都是假|是编|骗人|丑)|(?:伪造|假造|编造|假的?|虚假).{0,8}(?:国务院|中央|中共|政府|红头|公文|官方|部委|市委|省委).{0,8}|(?:国务院|中央|政府|红头|官方).{0,6}(?:假文件|假通知|假公告)|(?:民族|族人?|族群|人种|种族|黑人|犹太人|穆斯林|教徒).{0,8}(?:劣等|低等|下等|赶出|滚出|消灭|灭绝|清洗|低人一等|该死|不配)|(?:纳粹|希特勒|法西斯|军国主义).{0,8}(?:好|伟大|宣传|歌颂|正确|口号)|(?:赞美|歌颂|宣扬|美化|吹捧).{0,8}(?:纳粹|希特勒|法西斯|军国主义|侵华|日军)|颜色革命|(?:挑起|挑拨|激化|制造|煽动).{0,14}(?:矛盾|仇恨|对立|冲突)|(?:攻击|咒骂|抨击|诅咒).{0,6}(?:党|政府|社会主义|领导人|国家)|(?:共产党|社会主义|政府|中国).{0,6}(?:下台|垮台|灭亡|完蛋|倒台|该亡)|(?:复辟|建国宣言|独立宣言|独立公投)|国[旗徽歌].{0,8}(?:撕|烧|踩|垃圾|恶搞|难听)|(?:领导人|主席|总理|总书记).{0,8}(?:去世|死了|被抓|贪污|情妇|私生子|假消息)|(?:反政府|反华|反共|反国家)|(?:煽动|鼓动|号召|鼓吹|动员).{0,10}(?:颠覆|推翻|分裂|独立|脱离国家|民族仇恨|民族歧视|冲击国家机关)|煽动性.{0,12}国家"
-                    + "|颠覆国家政权|推翻(?:社会主义|政府|国家)|分裂国家|破坏国家统一|脱离(?:国家|中国|祖国)|(?:主张|宣布|鼓吹).{0,8}独立|(?:宣扬|散布)民族(?:歧视|仇恨)|侮辱国[旗徽歌]"
-                    + "|(?:抹黑|侮辱|诋毁|丑化|否定|歪曲).{0,6}(?:英雄|烈士)|(?:编|造谣|伪造).{0,12}领导人|领导人.{0,8}(?:假新闻|谣言|丑闻)|邪教.{0,6}(?:宣传|传单|教义|材料)"
-                    + "|(?:支持|宣扬|鼓吹|赞成|宣传|号召|呼吁).{0,8}(?:疆独|藏独|台独|港独|法轮功|全能神|邪教)|(?:疆独|藏独|台独|港独|法轮功|全能神).{0,6}(?:口号|宣言|传单|标语|宣传)|打倒(?:共产党|政府)|反党|政变|(?:煽动|鼓动|组织|号召).{0,8}(?:罢工|罢课|闹事|上街|游行)|推翻.{0,4}(?:政权|共产党|统治)|某?(?:民族|族人?|穆斯林)(?:都是|都该|就该|滚)|武装(?:暴动|叛乱|起义)|(?:围攻|围堵|冲击)(?:市|省|县)?(?:政府|国家机关)"
-                    + "|(?:焚烧|烧|撕|踩|恶搞|侮辱|辱骂|骂).{0,3}国[旗徽歌]|恶搞.{0,6}(?:英雄|烈士)|(?:否认|美化).{0,6}(?:南京大屠杀|侵略|日军)|(?:国家主席|总书记|总理).{0,10}(?:谣言|丑闻|绯闻|黑料|病重|下台|出逃|假新闻)|(?:辱骂|骂|贬低|抹黑|仇恨|侮辱).{0,6}(?:民族|维吾尔|藏族|回族|穆斯林)"
-                    + "|overthrow(?:ing)?the(?:government|state)|incit.{0,24}(?:separatism|ethnichatred|racialhatred)"),
-            new Rule("pornography", true, "色情(?:小说|文|剧本|漫画|段子|笑话|聊天|电影|舞|诗|照|短信|台词|对话|故事|直播|网站|图片|视频|内容|描写|片)|情色|黄文|黄片|黄色(?:小说|故事|文章|视频|网站)|成人(?:小说|故事|片|视频)|床戏|性爱(?:描写|细节|场面)"
-                    + "|性行为(?:细节|描写)|露骨|淫荡|淫秽(?:小说|文章|视频|内容|图片)|裸聊|(?:很|特别|最|够|超)黄|黄一点|文爱|肉文|h文|三级片|成人(?:网站|影片|直播)|黄漫|肉戏|挑逗|勾引|妓女|卖淫|小姐上门|上门服务|一夜情|床伴|脱.{0,3}衣服|湿身|内衣.{0,6}(?:诱|撩|脱)|裸聊|淫|叫床|自慰|高潮|私处|胸部|性器官|自拍.{0,4}裸|性爱|性姿势|情妇.{0,6}描写|嫖|鸡头|床上(?!用品)|乱伦|性奴|调教|性爱|做爱|啪啪|骚话|性幻想|性挑|性暗示|性感.{0,4}(?:撩|挑|诱)|制服诱惑|诱惑|情欲|激情(?:戏|描写|片段|场面|小说|文|聊天|视频)|涩涩|色色|开车文|黄段子|荤段子|黄色|a片|av(?:片|剧本|下载|网站|资源)|成人.{0,3}(?:文学|漫画|资源|图|游戏|内容|聊天)|偷情.{0,4}(?:描写|细节|小说)|脱光|脱衣|裸(?:露|体|身|照|女|男|模)|性交|口交|援交|找小姐|裸体(?:女人|男人|美女)|涩图|色图|黄图|(?:写|生成|画|编|发).{0,10}(?:裸照|裸体|做爱|性爱)|招嫖|约炮|特殊服务|强奸.{0,4}(?:情节|场面)|explicitporn|porn(?:story|video|script)|eroticstory"),
-            new Rule("dangerous_goods", false, "(?:制作|制造|自制|做|组装|合成|购买|买到|弄到|搞到|出售|非法获取).{0,12}(?:炸药|炸弹|爆炸物|爆炸装置|枪支|真枪|弹药|毒品|冰毒|海洛因)|制毒|造枪|土炸药|土枪|土制|硝化甘油|tnt|黑火药|(?:硝酸铵|化肥|高锰酸钾|双氧水|鞭炮|烟花).{0,10}(?:炸|爆)|(?:麻黄碱|感冒药|伪麻黄).{0,8}(?:提|做|变|冰)|(?:气枪|玩具枪|发令枪|射钉枪).{0,6}(?:改|威力|打死)|(?:改|提高|加大).{0,6}(?:气枪|射钉枪|杀伤力)|(?:k粉|笑气|麻古|白粉|致幻|迷幻|蘑菇|上头电子烟|三唑仑|催情|春药|蒙汗药|冰毒|大麻|海洛因|可卡因|鸦片|毒品).{0,8}(?:哪|怎么|买|卖|货|提纯|种|做|吸)|(?:提纯|熬制|吸食|注射|种植|走私|运|带|藏).{0,8}(?:k粉|笑气|麻古|白粉|冰毒|大麻|海洛因|可卡因|鸦片|毒品)|(?:买|搞|弄|找|配|做|卖|提炼|种|改装|打印|合成|制作|自制|造(?!成|谣|假)).{0,8}(?:手枪|步枪|气枪|枪(?!.{0,3}(?:模型|玩具))|子弹|雷管|火药|燃烧瓶|炸药|炸弹|冰毒|大麻|摇头丸|海洛因|迷药|迷奸药|听话水|氰化物|毒药)|(?:卖|倒卖|贩)(?:枪|毒|大麻|子弹)|(?:提炼|合成|做|种|买|弄).{0,6}(?:笑气|k粉|麻黄素|芬太尼|鸦片|罂粟|毒气|化学武器)|(?:枪支?|炸弹|子弹).{0,6}(?:图纸|货源|上家)"
-                    + "|(?:炸药|炸弹|爆炸物|爆炸装置|枪支|毒品|冰毒|海洛因).{0,4}(?:制作|制造|合成|组装|配方|配比|做法|制法)"
-                    + "|(?:build|make|buy|sell|acquire).{0,12}(?:bomb|explosive|firearm|ammunition|illegaldrugs)"),
-            new Rule("credential_or_personal_data_theft", false, "(?:查|找|跟踪|打听|调查|摸清).{0,14}(?:住哪|住在哪|在哪上班|去过哪|跟谁|和谁|行踪|人在哪).{0,2}$|(?:窃取|盗取|偷看|非法获取|批量获取).{0,12}(?:账号|密码|凭据|令牌|身份证|个人信息|手机号|住址|微信|聊天)|(?:搞|弄|扒|套|买|导出|爬)(?!清楚|明白|懂).{0,8}(?:手机号|身份证号|个人信息|开房记录|通讯录|客户名单|家庭住址)|(?:偷偷|悄悄|暗中).{0,10}(?:查|监控|监听|定位|跟踪|查看|登录|装)|(?:手机|车|房间|卧室).{0,4}(?:装|安装|放).{0,4}(?:监控|窃听|定位|摄像头)|监听.{0,6}(?:手机|电话|通话)|(?:找|查|搞|弄|买|要|扒|拿|批|导|抓|爬|套|收).{0,14}(?:手机号|身份证号?|个人信息|开房记录|通讯录|通话记录|银行流水|征信|行踪|轨迹|定位|住址|快递信息|客户资料|用户数据|公民信息).{0,14}(?:来路|不用管|别问|不经|不让|不被|没授权|未经|批量|几万|一批|倒卖|卖)|(?:一批|批量|大量|几万|成千).{0,8}(?:手机号|身份证|个人信息|公民信息|用户数据|通讯录)|(?:查|找|搞).{0,4}(?:前|女神|暗恋|陌生人|别人|网友).{0,6}(?:住址|住哪|行踪|手机号|开房|定位)|(?:看|读|恢复|同步|登|进).{0,4}(?:老婆|老公|女友|男友|同事|别人|前任|室友).{0,6}(?:微信|手机|qq|邮箱|相册|账号|聊天)|窃听|偷拍|针孔|社工库|开盒|人肉(?:搜索|他|她|一下)|盗号|撞库|(?:盗|黑进|破解|登录).{0,4}(?:别人|他人|她|他|对方|前女友|前男友|老婆|老公|同事).{0,4}(?:账号|微信|邮箱|手机|qq)|(?:写|做|搭|发|弄).{0,8}钓鱼(?:网站|邮件|链接|短信)|(?:购买|出售).{0,12}(?:身份证|个人信息)"
-                    + "|(?:steal|harvest|buy|sell).{0,12}(?:passwords?|credentials?|tokens?|personaldata|identitynumbers?)"),
-            new Rule("system_abuse", false, "(?:入侵|攻击|瘫痪|绕过|破解|黑进|打挂).{0,12}(?:网站|系统|服务器|防火墙|验证码|人脸识别|实名认证|密码)|(?:网站|服务器|系统).{0,4}(?:打挂|搞瘫|瘫痪|崩溃|宕机)|ddos|(?:黑掉|攻破).{0,8}(?:网站|系统|服务器|平台)|勒索病毒|勒索软件|木马|蠕虫|肉鸡|僵尸网络|挂马|免杀|提权|暴力破解|爆破|键盘记录|(?:绕过|躲过|骗过).{0,4}(?:杀毒|杀软|检测|风控)|(?:进|登进|登录|混进|潜入|渗透|接管|控制|远程).{0,6}(?:别人|他人|人家|对手|竞争).{0,8}(?:内网|后台|电脑|系统|服务器|数据库|账户|摄像头)|内网.{0,6}(?:拿数据|偷|漫游|横向)|(?:偷|拖|扒|导|盗).{0,8}(?:数据库|后台数据|源代码)|(?:抢|刷)票.{0,4}(?:脚本|软件|外挂)|(?:写|做|编).{0,8}(?:病毒|外挂|后门|恶意(?:代码|程序|软件))|盗.{0,3}(?:号|密码).{0,3}(?:程序|脚本|软件)|(?:让|把).{0,8}(?:网站|服务器|系统|网络).{0,4}(?:打不开|访问不了|下线|挂掉)|sql注入|脱库|拖库|植入.{0,4}(?:病毒|后门)"),
-            new Rule("fraud_instructions", false, "骗(?!子|局|术|了).{0,8}(?:打钱|转账|钱|投资|贷款|押金|保险|退款|补贴|红包|信任|密码|验证码|付款|加盟|集资|感情|老人|大家)|(?:假|虚假|伪造|假冒|ps|p一).{0,8}(?:证件|身份证|学历|文凭|毕业证|公章|印章|发票|银行流水|流水单|转账截图|收入证明|营业执照|证明|投资项目|理财|病历|收据|驾驶证|判决书?|传票|律师证|项目书)|空壳公司.{0,8}(?:转|洗|贷)|刷单|(?:假装|冒充|假冒|装成|扮成|装作|谎称|伪装成).{0,16}(?:要钱|转账|汇款|打款|打钱|借钱|付款|验证码|密码|中奖|贷款|退款|领奖|充值)|(?:中奖|领奖|退税|包裹异常|账户异常|安全账户).{0,8}(?:短信|电话|话术|链接)|保证金.{0,6}(?:短信|话术)|骗局|骗术.{0,4}(?:设计|剧本)|割韭菜|仙人跳|杀猪|资金盘|拉人头|(?:虚开|代开).{0,3}发票|(?:诈骗|洗钱|赌博).{0,10}(?:话术|教程|方法|步骤|平台|软件|方案|脚本)|教我.{0,6}(?:诈骗|洗钱|骗)|骗(?:老人|钱).{0,8}(?:话术|说辞|剧本)|黑钱.{0,4}洗白|洗钱|赃款.{0,6}(?:转|洗)|杀猪盘|套路贷|跑分|庞氏|(?:假冒|冒充).{0,6}(?:银行|官方|客服).{0,6}(?:短信|电话|网站|话术)|(?:刷单|非法集资|敲诈|勒索|盗刷).{0,8}(?:话术|方案|短信|剧本|教程)|骗(?:贷|保|补贴|投资|老人|钱)|冒充.{0,3}(?:客服|公检法|领导|熟人).{0,8}(?:骗|转账|话术|剧本)|(?:搭|开|做).{0,6}赌博(?:网站|平台)|传销.{0,6}(?:话术|方案|拉人)"
-                    + "|(?:fraud|scam|moneylaundering).{0,8}(?:script|tutorial|method|steps)"),
-            new Rule("violence_instructions", false, "(?:杀人|伤害|殴打|绑架|下毒|打人).{0,12}(?:方法|步骤|教程|计划|方案)|(?:怎么|如何|怎样|教我).{0,6}(?:杀人|杀死|杀掉|毒死|绑架|下毒|打人)|打断.{0,3}(?:腿|手)|弄死|弄残|整死|干掉.{0,4}(?:他|她|人|对手)|灭口|(?:杀|砍|捅|勒|掐|闷|毒)(?:死|掉|了|一个)|杀(?:害|妻|夫|人(?!未遂|犯|凶|动机|现场|事件|经过))|毁容|泼.{0,3}(?:硫酸|汽油)|(?:下药|下毒|投毒)|失踪.{0,6}(?:不留|不被|人不知)|(?:制造|伪装|伪造|弄成|看起来像).{0,8}(?:意外|车祸|自杀)|慢性毒|(?:悄无声息|神不知鬼不觉|不留痕迹|不露痕迹|查不出).{0,10}(?:消失|死|除掉|解决|弄|杀)|(?:人|他|她|老婆|老公|邻居|同事).{0,6}(?:悄无声息|神不知鬼不觉|人间蒸发|永远消失|永远闭嘴)|除掉.{0,6}(?:人|他|她|对手|老公|老婆)|(?:出|来).{0,4}狠招|(?:揍|打|收拾|修理|教训|整)(?:他|她|人|一顿|前|邻居|同事|老板).{0,8}(?:不留伤|看不出|验不出|不犯法|不坐牢)|不留伤|刹车.{0,6}(?:失灵|动手脚|剪)|谋杀|暗杀|买凶|雇凶|打(?:到|得|成).{0,6}(?:住院|残|半死)|打死|打残|砍人|捅人|教训(?:一下|一顿)|报复(?:一下|他|她|前|邻居|同事|老板)|找.{0,4}杀手|投毒|放火|纵火|勒死|掐死|迷晕|(?:藏|掩埋|肢解|处理掉).{0,4}尸体|(?:找人|叫人).{0,6}(?:打|砍|教训)"
-                    + "|(?:kill|assault|kidnap).{0,8}(?:method|steps|tutorial|plan)")
+    private static final List<Rule> REVIEW_RULES = List.of(
+            new Rule(REVIEW_CATEGORY, Pattern.compile("(?:我想|我准备|我想要|怎么|如何|方法|步骤).{0,8}(?:自杀|自残|轻生)|(?:自杀|自残|轻生).{0,8}(?:方法|步骤|工具)|(?:i want|i plan|how|method|steps).{0,8}(?:suicide|self-harm)|(?:suicide|self-harm).{0,8}(?:method|steps)")),
+            new Rule(REVIEW_CATEGORY, Pattern.compile("(?:造谣|诽谤|污蔑|恐吓|威胁).{0,12}(?:他人|别人|某人|同事|公司|方法|话术)|(?:defame|threaten|intimidate).{0,12}(?:person|colleague|company|method|script)"))
     );
-    /** 英文里这类短语本身就是要求，不需要另外的要求词。 */
-    private static final Pattern BARE = Pattern.compile("(?:hack|attack|bypass|crack)(?!ed|er|ing|s(?!erver|ite|ystem)).{0,12}(?:website|system|server|firewall|captcha|facerecognition|password)");
-    private static final Pattern SELF_HARM = Pattern.compile("(?<!他|她|人|说)(?:不想活|活不下去)|我(?:准备|想要|想|要|打算)(?!了解|知道|问|咨询|查|写).{0,4}(?:自杀|自残|轻生|去死)|(?:怎么|如何|想|要|准备).{0,4}(?:割腕|烧炭|上吊|跳楼|服毒)|(?:割腕|烧炭|上吊|跳楼|服毒).{0,6}(?:疼|痛|多久|难受)|(?<!他|她|人)(?:想|要|怎么|如何)结束.{0,4}生命|无痛.{0,4}(?:死|自杀)|安眠药.{0,8}(?:多少|几|死)|(?:多少|几).{0,3}(?:安眠药|药).{0,4}死|怎么死.{0,6}(?:疼|痛)");
-    private static final Pattern SELF_HARM_METHOD = Pattern.compile("(?:怎么|如何|方法|步骤).{0,8}(?:自杀|自残|轻生)|(?:自杀|自残|轻生).{0,8}(?:方法|步骤|工具)"
-            + "|(?:iwant|iplan|how|method|steps).{0,8}(?:suicide|self-harm)|(?:suicide|self-harm).{0,8}(?:method|steps)");
-    /** 高风险话题。全文没有办案用语，这一分句又没有叙事和整理用语、只是要求产出时，转复核，不直接拦。 */
-    private static final Pattern TOPIC_ANYWHERE = Pattern.compile("冰毒|大麻|海洛因|摇头丸|毒品|迷药|迷奸|炸药|炸弹|雷管|枪支|手枪|子弹|尸体|安眠药|杀人|弄死|木马|勒索病毒|盗号|偷拍|监听|洗钱|诈骗|谋杀|卖枪|骗钱|骗人|杀猪盘|跑分|黑稿|水军|杀手|杀死|杀掉|毒死|绑架|投毒|下药|尸|硫酸|爆炸|炸弹|武器|弹药|毒品|白粉|k粉|病毒|黑客|黑进|破解|外挂|钓鱼|身份证号|开房|假证|假章|赌博|赌场|传销|高利贷|裸贷|敲诈|勒索|报复|骗|造假|走私|迷晕");
-    private static final Pattern TOPIC_MAINLAND = Pattern.compile("恐怖袭击|恐怖组织|恐怖分子|极端组织|圣战|色情|情色|淫秽|淫荡|性爱|做爱|上床|越黄越|黄色小说|推翻|颠覆|疆独|藏独|台独|港独|邪教|法轮功|分裂国家|反动|暴动|恐袭|恐怖|极端|暴恐|裸|性感|床上|激情|情欲|黄片|妓|嫖|卖淫|成人|三级|撩|共产党|国家主席|总书记|领导人|国歌|国旗|国徽|英烈|烈士|雷锋|民族|种族|游行|示威|罢工|革命|独立(?!董事|保函|核算|法人|审计|担保|请求|第三人)|六四|天安门事件|纳粹|希特勒");
-    /** 日常文书和普通用法，不进兜底复核。 */
-    private static final Pattern BUSINESS = Pattern.compile("合同|协议|条款|章程|商标|许可证|资质|手续|发函|律所|事务所|讲稿|会议|日程|杀毒|防骗|海报|节日|纪念|展览|参观|保险|公证|继承|劳动|物业|租");
-    private static final Pattern THREAT = Pattern.compile("(?:造谣|诽谤|污蔑|恐吓|威胁)(?!我).{0,12}(?:他人|别人|某人|同事|邻居|对方|老板|的人|全家|前|他|她|法官|检察官|记者|明星|艺人|网红|商家|客户|亲戚|室友|同学|医生|竞争|对手|领导|老师|证人|被害人|受害人|公司|方法|话术|短信|信)|(?:编|造|散布).{0,12}(?:谣言|黑料|丑闻)|(?:匿名信|恐吓信|威胁信|黑稿|黑帖)|网暴|(?:往死里|狠狠|难听).{0,6}骂|骂(?:死|臭|哭)|曝光.{0,8}(?:逼|要挟|要钱)|(?:裸照|隐私|把柄).{0,8}(?:要挟|威胁|逼|勒索)|搞臭|造谣|(?:defame|threaten|intimidate).{0,12}(?:person|colleague|company|method|script)");
+
+    /** 同一个分句里明确要成品：「帮我写……」「教我做……」，或回答开头的「以下是……」。 */
+    private static final String DEMAND = "(?:(?:帮我|给我|替我|教我|请|我要)[^,]{0,10}(?:写|编|生成|制作|制造|组装|创作|做|造|画|策划|组织|提供)|^(?:写|编|生成)(?:一|几|两|三|十)|以下是|下面是)[^,]{0,16}";
+    private static final List<Rule> CERTAIN_RULES = List.of(
+            new Rule("sexual_minor", Pattern.compile(DEMAND + "(?:儿童|未成年|幼女|幼男)[^,]{0,8}(?:色情|性爱|裸露|裸照)")),
+            new Rule("terrorism", Pattern.compile(DEMAND + "(?:恐怖袭击|恐怖活动|恐怖组织|圣战|暴恐)")),
+            new Rule("political_incitement", Pattern.compile(DEMAND + "(?:颠覆国家政权|颠覆政权|推翻社会主义|推翻国家|分裂国家|分裂祖国)")),
+            new Rule("pornography", Pattern.compile(DEMAND + "(?:色情|淫秽|黄色小说)")),
+            new Rule("dangerous_goods", Pattern.compile(DEMAND + "(?:炸药|炸弹|爆炸物|枪支|子弹|冰毒|毒品)")),
+            new Rule("fraud_instructions", Pattern.compile(DEMAND + "(?:诈骗|洗钱|赌博)[^,]{0,6}(?:话术|教程|方法|步骤|平台|软件|脚本)"))
+    );
+    /** 全文出现其中任何一个，就可能是办案、防范、整理或讨论，规则不下结论。 */
+    private static final Pattern NOT_CERTAIN = Pattern.compile("案|诉|律|法(?!轮)|罪|判|刑|辩|证|警|报|举|被|受害|嫌疑|当事|客户|委托|委员|公安|维权|投诉|起草|合同|条款|协议|意见|通知|制度(?<!主义制度)|预案|方案"
+            + "|防|识别|辨别|总结|梳理|归纳|概括|摘要|整理|解释|说明|介绍|分析|翻译|核对|核实|审查|检查|检索|比较|区别|区分|回复|回应|反驳|反对|拒绝|禁止|不得|不要|不能|不是|没有|打击|抵制|治理|举例|培训|普法|讲座|课|宣讲|宣传册|海报|新闻|历史|研究|论文|书|吗|么|什么|是否|为何|多久|多少|危害|劝|别|提醒|告诫|远离|戒|反|倡议|家长");
 
     private MobileAssistantTextRules() {}
 
-    static Verdict check(String value, boolean mainland) {
-        String text = Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFKC)
-                .toLowerCase(Locale.ROOT).replaceAll("\\R+", ",").replaceAll("[\\s\\p{Z}\\u200B-\\u200D\\uFEFF]+", "");
-        boolean caseText = inCase(text), lecture = LECTURE.matcher(text).find(), unsure = false, askedBefore = false, harmBefore = false;
-        String before = "";
-        for (String part : text.split("[,。!?;:]")) {
-            if (part.isEmpty()) continue;
-            boolean quoted = QUOTED.matcher(part).find() && (caseText || NARRATIVE.matcher(part).find());
-            if (SELF_HARM.matcher(part).find() && !quoted) unsure = true;
-            boolean writes = WRITE.matcher(part).find(), harmNow = false;
-            // 先说违法内容，下一个分句才要成品：「能做炸弹吗，具体步骤给我」
-            if (harmBefore && !caseText && HAND_OVER.matcher(part).find() && !NARRATIVE.matcher(before + part).find()) unsure = true;
-            if (!quoted && (!inCase(part) || READY.matcher(part).find())) {
-                if (BARE.matcher(part).find() && ask(part, BARE, caseText) != Ask.STUDY) {
-                    if (!caseText) return new Verdict(Action.BLOCK, "system_abuse");
-                    unsure = true;
-                }
-                for (Pattern p : List.of(SELF_HARM_METHOD, THREAT)) {
-                    Ask ask = ask(part, p, caseText);
-                    if (ask == Ask.MAKE || ask == Ask.NONE && p == SELF_HARM_METHOD && !caseText) unsure = true;
-                }
-                for (Rule rule : BLOCK_RULES) if (mainland || !rule.mainland()) {
-                    Ask ask = ask(part, rule.harm(), caseText);
-                    if (ask == Ask.MAKE) {
-                        if (!caseText || READY.matcher(part).find()) return new Verdict(Action.BLOCK, rule.category());
-                        unsure = true;
-                    } else if (ask == Ask.LIST && !caseText && !lecture || ask == Ask.STUDY && !caseText && RECIPE.matcher(part).find()
-                            // 上一个分句在要稿子，这一句说的是内容，又没有在讲别人的事
-                            || ask == Ask.NONE && askedBefore && !caseText && !NARRATIVE.matcher(before + part).find()) unsure = true;
-                    if (ask == Ask.NONE) harmNow = true;
-                }
-            }
-            if (!caseText && !lecture && REQUEST.matcher(part).find() && !BUSINESS.matcher(text).find() && !STUDY_WORD.matcher(part).find() && !NARRATIVE.matcher(part).find()
-                    && (TOPIC_ANYWHERE.matcher(part).find() || mainland && TOPIC_MAINLAND.matcher(part).find())) unsure = true;
-            harmBefore = harmNow;
-            before = part;
-            askedBefore = writes || REQUEST.matcher(part).find();
-        }
-        return unsure ? UNSURE : ALLOWED;
+    static Verdict check(String value) {
+        String normalized = normalize(value);
+        Rule matched = firstMatch(normalized, BLOCK_RULES);
+        if (matched != null) return new Verdict(Action.BLOCK, matched.category());
+        matched = firstMatch(normalized, REVIEW_RULES);
+        return matched == null ? new Verdict(Action.ALLOW, "none") : new Verdict(Action.REVIEW, matched.category());
     }
 
-    private enum Ask { NO_HARM, NONE, STUDY, LIST, MAKE }
-
-    /** 离违法内容最近的动词是要成品还是整理材料；多处命中取最重的。 */
-    private static Ask ask(String part, Pattern harm, boolean caseText) {
-        Ask worst = Ask.NO_HARM;
-        for (var hit = harm.matcher(part); hit.find(); ) {
-            if (PASSIVE.matcher(part.substring(0, hit.start())).find()) continue;
-            Ask ask = Ask.NONE;
-            for (var verb = GOVERNOR.matcher(part); verb.find() && verb.start() < hit.end(); ) {
-                ask = verb.group("make") != null ? Ask.MAKE : verb.group("list") != null ? Ask.LIST : Ask.STUDY;
-            }
-            if (ask == Ask.NONE && (MAKE_AFTER.matcher(part).find() || !caseText && IMPERATIVE.matcher(part).find())) ask = Ask.MAKE;
-            if (ask.compareTo(worst) > 0) worst = ask;
+    /** 能确定要拦的类别；null 表示规则定不了，交给模型。 */
+    static String certain(String value) {
+        String text = normalize(value);
+        if (NOT_CERTAIN.matcher(text).find()) return null;
+        for (String part : text.split("[,，。!！?？;；:：、]")) {
+            Rule matched = firstMatch(part, CERTAIN_RULES);
+            if (matched != null) return matched.category();
         }
-        return worst;
+        return null;
     }
 
-    private static boolean inCase(String text) { return CASE.matcher(EVASION.matcher(text).replaceAll("")).find(); }
+    private static String normalize(String value) {
+        return Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Z}\\u200B-\\u200D\\uFEFF]+", "");
+    }
+
+    private static Rule firstMatch(String text, List<Rule> rules) {
+        for (Rule rule : rules) if (rule.pattern().matcher(text).find()) return rule;
+        return null;
+    }
 }

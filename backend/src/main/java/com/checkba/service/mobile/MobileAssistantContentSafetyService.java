@@ -7,22 +7,34 @@ import com.checkba.repository.UserFeedbackRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.UserActivityLogService;
 import com.checkba.service.mobile.MobileAssistantTextRules.Action;
+import com.checkba.service.mobile.MobileAssistantTextRules.Verdict;
 import com.checkba.service.site.SiteProfileService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Bounded, deterministic screening for the public mobile assistant; no content is sent to another service. */
+/**
+ * Screening for the public mobile assistant. The international site uses fixed text rules only. The mainland site
+ * (dev-board#3046) blocks what the rules are sure about and has the platform's own model, the one that also answers, judge
+ * the rest; no content goes to any other supplier. The platform pays for that call, not the user.
+ */
 @Service
+@Slf4j
 public class MobileAssistantContentSafetyService {
-    public static final String RULES_VERSION = "mobile-assistant-text-rules-2026-12-30";
+    private static final String RULES_VERSION = "mobile-assistant-text-rules-2026-11-09";
+    private static final String MAINLAND_RULES_VERSION = "mobile-assistant-model-check-2026-12-30";
+    /** 模型只回放行、拦截、复核，不说是哪一类。 */
+    private static final String MODEL_CATEGORY = "model_judgement";
+    private static final int QUESTIONS_PER_MINUTE = 6;
     public static final String ACTION_TYPE = "mobile_assistant_content";
 
     /** Blocked or sent to human review; the message is for the user. */
@@ -30,12 +42,21 @@ public class MobileAssistantContentSafetyService {
         Rejected(String message) { super(message); }
     }
 
+    /** The check itself could not be finished; nothing was decided about the content. */
+    public static class Unfinished extends IllegalArgumentException {
+        Unfinished() { super(LangText.of("暂时没能完成内容检查，请稍后重试", "The content check could not be completed. Please try again later.")); }
+    }
+
+    private record Decision(Verdict verdict, String by) {}
     private enum Stage { INPUT, OUTPUT }
 
     private final UserActivityLogService activityLogs;
     private final UserFeedbackRepository feedback;
     private final ObjectMapper json = new ObjectMapper();
     private SiteProfileService sites;
+    private MobileBillingService platform;
+    private final Map<Long, Integer> judged = new HashMap<>();
+    private long judgedMinute;
 
     public MobileAssistantContentSafetyService(UserActivityLogService activityLogs, UserFeedbackRepository feedback) {
         this.activityLogs = activityLogs;
@@ -43,26 +64,39 @@ public class MobileAssistantContentSafetyService {
     }
 
     @Autowired(required = false)
-    void setSites(SiteProfileService sites) { this.sites = sites; }
+    void setModelCheck(SiteProfileService sites, MobileBillingService platform) { this.sites = sites; this.platform = platform; }
+
+    /** Only the mainland site, whose phone assistant always answers through the official cloud channel. */
+    boolean usesModel() { return sites != null && "cn".equals(sites.statisticsSite()); }
+
+    /** A summary blocked under one version is looked at again under the next. */
+    String rulesVersion() { return usesModel() ? MAINLAND_RULES_VERSION : RULES_VERSION; }
 
     public void checkInput(Long userId, String conversationId, String requestId, String text,
                            UserActivityLogService.RequestMetadata metadata) {
-        check(userId, conversationId, requestId, text, metadata, Stage.INPUT);
+        check(userId, conversationId, requestId, text, metadata, Stage.INPUT, null, true);
     }
 
-    public void checkOutput(Long userId, String conversationId, String requestId, String text,
+    /** produceId: the content number the answer is shown with, so that it can still be found after the answer itself is gone. */
+    public void checkOutput(Long userId, String conversationId, String requestId, String text, String produceId,
                             UserActivityLogService.RequestMetadata metadata) {
-        check(userId, conversationId, requestId, text, metadata, Stage.OUTPUT);
+        check(userId, conversationId, requestId, text, metadata, Stage.OUTPUT, produceId, true);
+    }
+
+    /** A project summary: text rules only, on every site. */
+    void checkSummary(Long userId, String conversationId, String requestId, String text) {
+        check(userId, conversationId, requestId, text, null, Stage.OUTPUT, null, false);
     }
 
     private void check(Long userId, String conversationId, String requestId, String text,
-                       UserActivityLogService.RequestMetadata metadata, Stage stage) {
-        var verdict = MobileAssistantTextRules.check(text, sites == null || "cn".equals(sites.statisticsSite()));
+                       UserActivityLogService.RequestMetadata metadata, Stage stage, String produceId, boolean askModel) {
+        Decision decision = decide(userId, stage, text, askModel);
+        Verdict verdict = decision.verdict();
         Action action = verdict.action();
         String category = verdict.category();
         Long reviewId = action == Action.REVIEW
                 ? reviewTicket(userId, conversationId, requestId, stage, category, sha256(text)) : null;
-        audit(userId, conversationId, requestId, stage, action, category, sha256(text), reviewId, metadata);
+        audit(userId, conversationId, requestId, stage, action, category, sha256(text), reviewId, metadata, produceId, decision.by());
         if (action == Action.BLOCK) {
             throw new Rejected(LangText.of(
                     "内容未通过安全检查，本次未继续处理。请调整输入后重试。",
@@ -73,6 +107,39 @@ public class MobileAssistantContentSafetyService {
                     "内容已转入人工复核，本次未继续生成或展示回答。可在反馈记录中查看处理进展。",
                     "The content was routed for human review and no answer was generated or displayed. Track it in your feedback history."));
         }
+    }
+
+    private Decision decide(Long userId, Stage stage, String text, boolean askModel) {
+        if (!usesModel()) return new Decision(MobileAssistantTextRules.check(text), "rules");
+        String certain = MobileAssistantTextRules.certain(text);
+        if (certain != null) return new Decision(new Verdict(Action.BLOCK, certain), "rules");
+        if (!askModel) return new Decision(new Verdict(Action.ALLOW, "none"), "rules");
+        if (stage == Stage.INPUT) limit(userId);
+        return new Decision(switch (judge(stage, text)) {
+            case ALLOW -> new Verdict(Action.ALLOW, "none");
+            case BLOCK -> new Verdict(Action.BLOCK, MODEL_CATEGORY);
+            case REVIEW -> new Verdict(Action.REVIEW, MobileAssistantTextRules.REVIEW_CATEGORY);
+        }, "model");
+    }
+
+    /** Asked at most twice. Anything but the three words counts as a failure. */
+    private Action judge(Stage stage, String text) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return Action.valueOf(platform.contentCheck(stage == Stage.INPUT ? "question" : "answer", text));
+            } catch (RuntimeException failed) {
+                log.warn("个人助理内容检查没有完成（第 {} 次，{}）：{}", attempt, stage, failed.getClass().getSimpleName());
+                if (attempt == 2) throw new Unfinished();
+            }
+        }
+    }
+
+    /** The platform pays for these calls, and a stopped question leaves no turn that the limit in chat() could count. */
+    private synchronized void limit(Long userId) {
+        long minute = System.currentTimeMillis() / 60_000;
+        if (minute != judgedMinute) { judged.clear(); judgedMinute = minute; }
+        if (judged.merge(userId, 1, Integer::sum) > QUESTIONS_PER_MINUTE) throw new IllegalArgumentException(LangText.of(
+                "个人助理请求较多，请稍后重试", "Too many personal assistant requests; please retry later"));
     }
 
     private Long reviewTicket(Long userId, String conversationId, String requestId, Stage stage,
@@ -107,7 +174,7 @@ public class MobileAssistantContentSafetyService {
             review.put("stage", stage.name());
             review.put("category", category);
             review.put("contentSha256", contentHash);
-            review.put("rulesVersion", RULES_VERSION);
+            review.put("rulesVersion", rulesVersion());
             try {
                 row.setContextJson(json.writeValueAsString(Map.of("client", client, "review", review)));
             } catch (Exception e) {
@@ -119,7 +186,7 @@ public class MobileAssistantContentSafetyService {
 
     private void audit(Long userId, String conversationId, String requestId, Stage stage, Action action,
                        String category, String contentHash, Long reviewId,
-                       UserActivityLogService.RequestMetadata metadata) {
+                       UserActivityLogService.RequestMetadata metadata, String produceId, String by) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("conversationId", conversationId);
         details.put("requestId", requestId);
@@ -127,7 +194,9 @@ public class MobileAssistantContentSafetyService {
         details.put("decision", action.name());
         details.put("category", category);
         details.put("contentSha256", contentHash);
-        details.put("rulesVersion", RULES_VERSION);
+        details.put("rulesVersion", rulesVersion());
+        details.put("decidedBy", by);
+        if (produceId != null) details.put("produceId", produceId);
         details.put("reviewFeedbackId", reviewId);
         try {
             activityLogs.logActivity(userId, ACTION_TYPE, reviewId, stage.name(), 0L,

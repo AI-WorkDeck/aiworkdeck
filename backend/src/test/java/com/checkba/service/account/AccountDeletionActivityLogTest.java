@@ -48,7 +48,7 @@ class AccountDeletionActivityLogTest {
         user.setDisplayName(name);
         user.setRole("USER");
         Long id = users.saveAndFlush(user).getId();
-        for (String type : TYPES) activityLogs.logActivity(id, type, null, "a", 1L, "{}", null);
+        for (String type : TYPES) activityLogs.logActivity(id, type, null, "a", 1L, "{\"produceId\":\"synthetic-" + id + "\"}", null);
         return id;
     }
 
@@ -64,6 +64,8 @@ class AccountDeletionActivityLogTest {
 
         assertFalse(users.existsById(leaving));
         assertEquals(List.of("mobile_assistant_content"), typesOf(leaving));
+        assertEquals("{\"produceId\":\"synthetic-" + leaving + "\"}", logs.findTop500ByUserIdOrderByTimestampDesc(leaving).get(0).getMetaInfo(),
+                "the number of an answer still leads to its check record");
         assertEquals(TYPES, typesOf(staying));
     }
 }

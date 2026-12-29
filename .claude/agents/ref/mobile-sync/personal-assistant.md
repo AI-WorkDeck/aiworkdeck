@@ -29,7 +29,7 @@
 ## 回答的 AIGC 信息（隐式标识，dev-board#3046）
 
 - `AigcLabel` 按 GB 45438-2025 附录 E 写一个 JSON 字符串（外层键 `AIGC`，七个值都是字符串）。对外与转存的键名都叫 `aigc`：chat / requests / conversations 的助手消息、桌面快照（version 仍为 1）、`project_ai_message.aigc_label`。没有就不出现这个键，用户问题没有。
-- 内容编号是完成事务里生成的随机 UUID，存在 `mobile_assistant_turn.aigc_produce_id`，凭它能查回那条回答；编号不含用户编号、手机号、正文。提供者名称同时存在 `aigc_producer`，以后改名不影响旧回答。**老回答没有编号就留空，不许补造。**
+- 内容编号是送审前生成的随机 UUID，存在 `mobile_assistant_turn.aigc_produce_id`，并写进输出审核记录的 `metaInfo.produceId`（被拦下、没展示的也有；对话删除后仍留到记录到期），凭它能查回那条回答；编号不含用户编号、手机号、正文。提供者名称同时存在 `aigc_producer`，以后改名不影响旧回答。**老回答没有编号就留空，不许补造。**
 - 名称来自品牌配置 `sites.<id>.legal.aigcProducer`，目前只有 aiworkdeck 的 cn 写了。判断只有一处：`com.checkba.service.site.AigcProvider.nameFor(sites)`，站点和账户地址都明确是国内站才返回名称；自建域名、预发、本机、国际站、没选站的桌面端都是 null。别处要用公司名也调它，不要另写判断。
 - 服务器还要打开 `mobile.assistant.aigc-label-enabled`（`AWD_ASSISTANT_AIGC_LABEL_ENABLED`，默认关，只有官方国内云端开）：用默认品牌自建又没改账户地址的服务器，`AigcProvider` 分不出来，靠这个开关拦。
 - 复制到项目、转存电脑、随手问转项目、对话分叉都原样带走。电脑端导入只收格式对的（`AigcLabel.received`：七个字段都是文字、Label 为 1、编号是 UUID），不对就丢掉这个信息，对话照常导入。
@@ -37,10 +37,12 @@
 
 ## 个人助理内容安全与审计（dev-board#1717）
 
-`MobileAssistantContentSafetyService` 在 `MobileAssistantService.chat()` 中对输入和最终输出分别执行本地规则检查，不向另一家审核服务发送正文。BLOCK 输入在建 turn 和调用模型前停止；BLOCK/REVIEW 输出不保存或展示；REVIEW 通过既有 `user_feedback` 的 `ai-content-report` 队列生成幂等人工复核单，正文不自动附入复核单。
+`MobileAssistantContentSafetyService` 在 `MobileAssistantService.chat()` 中对输入和最终输出分别检查，不向另一家审核服务发送正文。国际站只用文字规则（`MobileAssistantTextRules.check`，一字不改）；国内站（`statisticsSite()` 为 cn，dev-board#3046）先跑窄规则 `certain`，只拦一眼能确定的，其余交平台现有的回答模型判「放行、拦截、复核」：经官网内部口 `content-check`，提示词在官网仓 `lib/platform-ai/content-check.ts`，费用平台承担、不进用户用量。只看当前这一条提问或回答，不带会话历史。BLOCK 输入在建 turn 和调用模型前停止；BLOCK/REVIEW 输出不保存或展示；REVIEW 通过既有 `user_feedback` 的 `ai-content-report` 队列生成幂等人工复核单，正文不自动附入复核单。
 
-项目摘要的审核由 `mobile.assistant.summary-check-enabled`（`AWD_ASSISTANT_SUMMARY_CHECK_ENABLED`）控制，**默认关：现行规则会误拦正常刑案摘要，用测试集校准前不要打开**。关着时不送审、不拦，以前拦下的下次同步会重新生成。打开后在保存前走同一套 `checkOutput`（dev-board#3046，会话 ID 固定为 `mobile-summary`）。没通过时存一行 `status=blocked` 的空摘要，返回一句说明；`sourceHash` 记的是「资料 + 规则版本」，所以同一份资料不会再调模型、再扣费，改了 `RULES_VERSION` 才会重看。没有资料时的固定说明不送审。
+模型没回三个词之一、超时或出错，再试一次；还不行就抛 `Unfinished`：不给回答、不写审核记录、不建复核单。回答那一步失败时，这一轮的模型调用带同一个轮次标记（`X-AWD-Turn`），用 `waive-turn` 退掉，用量也不记；退费失败在 1、5、30 分钟后再试（只在进程内，重启会丢），最后一次失败记 error 日志。**不要改成「检查失败就按规则放行」。** 国内站上线次序：先官网，后云端后端，反了每次提问都会提示稍后重试。
 
-审核事件复用 `UserActivityLog`（`actionType=mobile_assistant_content`），保留账户、时间、会话/请求 ID、阶段、SHA-256、类别、规则版本、决定及复核单 ID；`UserActivityLogService.RequestMetadata` 另保存经可信反代还原的来源 IP/端口和 User-Agent。不得在 metaInfo 写完整输入、输出或来源文件内容。需人工判断的命中类别统一为 `general_risk`。这一类型由 `SafetyRecordRetention` 按配置天数清理（默认 184，国际站 180），其余类型（其中 `ai_tool` 行可由 `tool-call-records.enabled` 关掉不写，判断只在 `UserActivityLogService.logActivity`）由 `UserActivityLogService` 清理 180 天前记录；安全审计留存与账户业务内容删除是不同边界。
+项目摘要的审核由 `mobile.assistant.summary-check-enabled`（`AWD_ASSISTANT_SUMMARY_CHECK_ENABLED`）控制，**默认关**。国际站的规则会误拦正常刑案摘要，不要打开；国内站打开后只按窄规则查，不调模型。关着时不送审、不拦，以前拦下的下次同步会重新生成。打开后在保存前走 `checkSummary`（dev-board#3046，会话 ID 固定为 `mobile-summary`）。没通过时存一行 `status=blocked` 的空摘要，返回一句说明；`sourceHash` 记的是「资料 + 规则版本」，所以同一份资料不会再调模型、再扣费，改了规则版本才会重看。没有资料时的固定说明不送审。
 
-`MobileAssistantController` 必须从 `HttpServletRequest` 和 User-Agent 构造 RequestMetadata；客户端不得自报来源 IP。回归：`MobileAssistantServiceTest`、`UserActivityLogServiceTest` 与举报结案域测试。规则初筛不等于全量风险识别或生产人工值守证明。
+审核事件复用 `UserActivityLog`（`actionType=mobile_assistant_content`），保留账户、时间、会话/请求 ID、阶段、SHA-256、类别、规则版本、决定、由规则还是模型作出（`decidedBy`）、回答的内容编号及复核单 ID；`UserActivityLogService.RequestMetadata` 另保存经可信反代还原的来源 IP/端口和 User-Agent。不得在 metaInfo 写完整输入、输出或来源文件内容。需人工判断的命中类别统一为 `general_risk`，模型拦截的统一为 `model_judgement`。这一类型由 `SafetyRecordRetention` 按配置天数清理（默认 184，国际站 180），其余类型（其中 `ai_tool` 行可由 `tool-call-records.enabled` 关掉不写，判断只在 `UserActivityLogService.logActivity`）由 `UserActivityLogService` 清理 180 天前记录；安全审计留存与账户业务内容删除是不同边界。
+
+`MobileAssistantController` 必须从 `HttpServletRequest` 和 User-Agent 构造 RequestMetadata；客户端不得自报来源 IP。回归：`MobileAssistantTextRulesTest`（样本在 `src/test/resources/mobile-safety/`，正常样本一条都不许拦）、`MobileAssistantServiceTest`、`UserActivityLogServiceTest` 与举报结案域测试。规则初筛不等于全量风险识别或生产人工值守证明。
