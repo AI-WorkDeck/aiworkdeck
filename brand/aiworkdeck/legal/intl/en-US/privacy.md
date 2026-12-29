@@ -183,7 +183,7 @@ Hiding your name and account does not make the content anonymous. Retained conte
 
 Product feedback, server logs, personal assistant safety-check and system-generated review records, and tool-call records follow the table above. Copies in backups are covered below.
 
-**Deleted backup files.** After you delete a backed-up file on your computer, the deleted file is kept in the cloud for up to 30 more days in case it has to be recovered. During that time it is not shown on your phone and takes no cloud space; it is then removed. Turning off cloud file backup, deleting the whole project or deleting your account skips this period and starts cleanup at once.
+**Deleted backup files.** After your computer syncs a file's deletion to the cloud, the cloud copy is kept for up to 30 more days in case it has to be recovered. During that time it is not shown on your phone and does not count toward the cloud space you have used; removal then begins, and is retried if it does not succeed. Turning off cloud file backup, deleting the whole project or deleting your account skips this period and starts cleanup at once.
 
 **Project history in cloud backup.** Turning off a project's version history (deleting its history) or deleting the project also deletes that project's history copies from cloud backup (when offline, at the next connection); copies in server backups are covered by the next paragraph.
 
