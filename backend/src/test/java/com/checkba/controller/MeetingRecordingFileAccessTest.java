@@ -61,7 +61,7 @@ class MeetingRecordingFileAccessTest {
 
     @Test void historicalOriginalIsLabelledAndMalformedTextIsNotDiscarded() throws Exception {
         role("USER");
-        var original = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "legacy", "[broken", true);
+        var original = com.checkba.model.entity.MeetingTranscriptOriginal.legacy(meeting, "legacy", "[broken", true);
         when(meetings.originals(20L)).thenReturn(List.of(original));
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);

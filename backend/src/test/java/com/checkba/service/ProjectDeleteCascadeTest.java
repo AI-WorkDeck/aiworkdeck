@@ -115,6 +115,7 @@ class ProjectDeleteCascadeTest {
     @Autowired private com.checkba.repository.MeetingRecordingRepository meetings;
     @Autowired private com.checkba.repository.ProjectTranscriptVocabularyRepository transcriptVocabularies;
     @Autowired private com.checkba.repository.ProjectTranscriptConsentRepository transcriptConsents;
+    @Autowired private com.checkba.repository.MeetingTranscriptAttemptRepository transcriptAttempts;
 
     @Autowired private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
 
@@ -172,9 +173,12 @@ class ProjectDeleteCascadeTest {
         m.setProjectId(project); m.setTitle("Synthetic original"); m.setCreatedBy(9000L);
         m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-task");
         m = meetings.saveAndFlush(m);
+        m = meetings.beginAttempt(m, com.checkba.model.entity.MeetingTranscriptAttempt.start(m, "PLATFORM", null));
         meetings.publishTranscript(m, "[]", null, true);
         assertFalse(meetings.readOriginals(m.getId()).isEmpty());
+        assertFalse(transcriptAttempts.findByMeetingIdOrderById(m.getId()).isEmpty());
         projectService.deleteProject(project);
+        assertTrue(transcriptAttempts.findByMeetingIdOrderById(m.getId()).isEmpty());
         assertFalse(meetings.existsById(m.getId()));
         assertTrue(meetings.readOriginals(m.getId()).isEmpty());
         meetings.publishTranscript(m, "[]", null, true);
