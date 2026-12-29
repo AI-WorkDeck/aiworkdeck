@@ -80,7 +80,7 @@ class MobileRefControllerTest {
         mvc.perform(get("/api/mobile/desktop/stream").param("deviceId", "dev1"))
                 .andExpect(status().isUnauthorized());
         assertThat(stream.isOnline(7L, "dev1")).isFalse();
-        verify(relayStore, never()).touchDevice(any(), any());
+        verify(relayStore, never()).touchDevice(any(), any(), any());
     }
 
     @Test
@@ -97,7 +97,31 @@ class MobileRefControllerTest {
         assertThat(r.getResponse().getContentType()).startsWith("text/event-stream");
         assertThat(r.getResponse().getHeader("X-Accel-Buffering")).isEqualTo("no");
         assertThat(stream.isOnline(7L, "dev1")).isTrue();
-        verify(relayStore).touchDevice(7L, "dev1");
+        verify(relayStore).touchDevice(7L, "dev1", null); // 旧版电脑不带名字，照样能连
+    }
+
+    /** dev-board#1918：连上就有名字，不用等 25 秒后的目录推送。 */
+    @Test
+    void streamCarriesTheComputersName() throws Exception {
+        mvc.perform(get("/api/mobile/desktop/stream").param("deviceId", "dev1").header("X-Session-Id", "awdt_seven")
+                .header("X-Device-Name", "%E5%8A%9E%E5%85%AC%E5%AE%A4+Mac")).andExpect(request().asyncStarted());
+        verify(relayStore).touchDevice(7L, "dev1", "办公室 Mac");
+    }
+
+    @Test
+    void anUnreadableNameDoesNotStopTheComputerFromConnecting() throws Exception {
+        mvc.perform(get("/api/mobile/desktop/stream").param("deviceId", "dev1").header("X-Session-Id", "awdt_seven")
+                .header("X-Device-Name", "%ZZ")).andExpect(request().asyncStarted());
+        verify(relayStore).touchDevice(7L, "dev1", null);
+        assertThat(stream.isOnline(7L, "dev1")).isTrue();
+    }
+
+    @Test
+    void collectingByItselfCountsAsOnlineButAnOrdinaryCollectionDoesNot() throws Exception {
+        mvc.perform(get("/api/mobile/ref/requests").param("deviceId", "dev1").header("X-Session-Id", "awdt_seven"));
+        assertThat(stream.isOnline(7L, "dev1")).isFalse();
+        mvc.perform(get("/api/mobile/ref/requests").param("deviceId", "dev1").param("polling", "1").header("X-Session-Id", "awdt_seven"));
+        assertThat(stream.isOnline(7L, "dev1")).isTrue();
     }
 
     @Test

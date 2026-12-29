@@ -301,16 +301,118 @@ class MobileAssistantsControllerTest {
         verify(stream, never()).nudge(anyLong(), anyString(), anyString());
     }
 
+    private static final Function<JsonNode, String> ACCEPTED =
+            t -> "{\"ok\":true,\"data\":{\"conversationId\":\"c1\",\"accepted\":true}}";
+
     @Test
     void sixMessagesAMinutePerUser() throws Exception {
-        MockMvc mvc = cloud(true, 100);
-        for (int i = 0; i < 6; i++) assertEquals(0, call(mvc, send("你好"), owner).path("code").asInt());
+        stream.connect(OWNER, DEVICE);
+        MockMvc mvc = cloud(true, 5_000);
+        for (int i = 0; i < 6; i++) assertTrue(roundTrip(mvc, send("你好"), ACCEPTED).path("data").path("accepted").asBoolean());
         JsonNode seventh = call(mvc, send("你好"), owner);
         assertEquals(List.of("1", "RATE_LIMITED"), List.of(seventh.path("code").asText(), seventh.path("kind").asText()));
         assertEquals(0, call(mvc, send("你好"), other).path("code").asInt());
-        assertEquals(0, call(mvc, get("/api/mobile/assistants/1/chat"), owner).path("code").asInt(), "reading is not limited");
+        assertEquals(0, roundTrip(mvc, get("/api/mobile/assistants/1/chat"), ACCEPTED).path("code").asInt(), "reading is not limited");
         now.addAndGet(60_000);
-        assertEquals(0, call(mvc, send("你好"), owner).path("code").asInt());
+        assertEquals(0, roundTrip(mvc, send("你好"), ACCEPTED).path("code").asInt());
+    }
+
+    /** dev-board#1918：电脑没收到的不占那 6 次。 */
+    @Test
+    void messagesTheComputerNeverReceivedAreNotCounted() throws Exception {
+        MockMvc mvc = cloud(true, 5_000);
+        MockMvc impatient = cloud(true, 50);
+        for (int i = 0; i < 7; i++) {
+            assertEquals("OFFLINE", call(mvc, send("你好"), owner).path("data").path("desktopStatus").asText());
+        }
+        stream.connect(OWNER, DEVICE);
+        for (int i = 0; i < 7; i++) {
+            assertEquals("TIMEOUT", call(impatient, send("你好"), owner).path("data").path("desktopStatus").asText(), "never collected");
+        }
+        for (int i = 0; i < 6; i++) assertEquals(0, roundTrip(mvc, send("你好"), ACCEPTED).path("code").asInt());
+        assertEquals("RATE_LIMITED", call(mvc, send("你好"), owner).path("kind").asText());
+    }
+
+    /** 电脑取走了却没回话：可能已经在花钱回答，照样算一次。 */
+    @Test
+    void aMessageThatWasCollectedCountsEvenWithoutAnAnswer() throws Exception {
+        stream.connect(OWNER, DEVICE);
+        MockMvc mvc = cloud(true, 300);
+        for (int i = 0; i < 6; i++) {
+            MvcResult phone = mvc.perform(send("你好").header("X-Session-Id", owner)).andReturn();
+            assertNotNull(poll(mvc, "on"));
+            assertEquals("TIMEOUT", json.readTree(mvc.perform(asyncDispatch(phone)).andReturn().getResponse().getContentAsString())
+                    .path("data").path("desktopStatus").asText());
+        }
+        assertEquals("RATE_LIMITED", call(mvc, send("你好"), owner).path("kind").asText());
+    }
+
+    /** 电脑不在线也不能无限打这个接口：每人每分钟 30 次，超出才说太频繁。 */
+    @Test
+    void theRouteItselfIsStillProtectedWhileTheComputerIsOffline() throws Exception {
+        MockMvc mvc = cloud(true, 100);
+        for (int i = 0; i < 30; i++) {
+            assertEquals("OFFLINE", call(mvc, send("你好"), owner).path("data").path("desktopStatus").asText());
+        }
+        assertEquals("RATE_LIMITED", call(mvc, send("你好"), owner).path("kind").asText());
+        assertEquals(0, call(mvc, send("你好"), other).path("code").asInt());
+        now.addAndGet(60_000);
+        assertEquals("OFFLINE", call(mvc, send("你好"), owner).path("data").path("desktopStatus").asText());
+    }
+
+    /** dev-board#1918：按门铃时才发现连接断了，马上说离线，不让手机白等 30 秒。 */
+    @Test
+    void aComputerFoundGoneWhileRingingIsOfflineAtOnce() throws Exception {
+        MockMvc mvc = cloud(true, 5_000);
+        for (MockHttpServletRequestBuilder r : List.of(get("/api/mobile/assistants"), send("你好"),
+                get("/api/mobile/assignments/inbox"), get("/api/mobile/assignments/inbox/3"),
+                post("/api/mobile/assignments/inbox/3/decision").contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"IGNORED\"}"))) {
+            stream.connect(OWNER, DEVICE).complete();
+            long asked = System.nanoTime();
+            JsonNode data = call(mvc, r, owner).path("data");
+            assertEquals("OFFLINE", data.path("desktopStatus").asText());
+            assertFalse(data.path("desktopOnline").asBoolean());
+            assertTrue(System.nanoTime() - asked < 2_500_000_000L, "does not sit out the wait");
+            assertTrue(store.take(OWNER, DEVICE, "on").isEmpty(), "withdrawn: a computer coming back later must not act on it");
+        }
+    }
+
+    /** 门铃断了、但正在主动取件的电脑：门铃没送到不等于离线。 */
+    @Test
+    void aComputerThatIsCollectingByItselfIsStillReached() throws Exception {
+        MockMvc mvc = cloud(true, 5_000);
+        String polling = "/api/mobile/assignments/relay/requests?assistants=on&polling=1&deviceId=" + DEVICE;
+        assertTrue(call(mvc, get(polling), owner).path("requests").isEmpty());
+        JsonNode data = roundTrip(mvc, send("你好"), ACCEPTED).path("data");
+        assertEquals("ONLINE", data.path("desktopStatus").asText());
+        assertTrue(data.path("accepted").asBoolean());
+    }
+
+    /** 每 60 秒兜底来一次的取件（旧版本只有这种）不算在线：下一次可能在一分钟以后。 */
+    @Test
+    void anOrdinaryCollectionDoesNotMakeAComputerOnline() throws Exception {
+        MockMvc mvc = cloud(true, 100);
+        call(mvc, get("/api/mobile/assignments/relay/requests?assistants=on&deviceId=" + DEVICE), owner);
+        assertEquals("OFFLINE", call(mvc, get("/api/mobile/assistants"), owner).path("data").path("desktopStatus").asText());
+    }
+
+    /** 门铃断开的同一刻电脑已经把请求取走了：等它的答复，不说离线。 */
+    @Test
+    void aRequestAlreadyCollectedWaitsForItsAnswerEvenIfTheDoorbellIsGone() throws Exception {
+        stream.connect(OWNER, DEVICE);
+        MockMvc mvc = cloud(true, 5_000);
+        String[] id = new String[1];
+        doAnswer(i -> {
+            id[0] = (String) store.take(OWNER, DEVICE, "on").get(0).get("id");
+            stream.closeAllOnShutdown();
+            return false;
+        }).when(stream).nudge(OWNER, DEVICE, "assignment");
+        MvcResult phone = mvc.perform(send("你好").header("X-Session-Id", owner)).andReturn();
+        assertNotNull(id[0]);
+        store.complete(OWNER, DEVICE, id[0], Map.of("ok", true, "data", Map.of("accepted", true)));
+        JsonNode data = json.readTree(mvc.perform(asyncDispatch(phone)).andReturn().getResponse().getContentAsString()).path("data");
+        assertEquals("ONLINE", data.path("desktopStatus").asText());
+        assertTrue(data.path("accepted").asBoolean());
     }
 
     @Test
@@ -517,11 +619,20 @@ class MobileAssistantsControllerTest {
 
     @Test
     void changingTheDeviceOrTheAssistantDoesNotGetRoundTheLimit() throws Exception {
-        MockMvc mvc = cloud(true, 100);
+        MockMvc mvc = cloud(true, 5_000);
         for (int i = 0; i < 7; i++) {
-            JsonNode body = call(mvc, post("/api/mobile/assistants/" + (i + 1) + "/chat").contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"requestId\":\"r" + i + "\",\"text\":\"hi\",\"deviceId\":\"device-" + i + "\"}"), owner);
-            assertEquals(i < 6 ? "" : "RATE_LIMITED", body.path("kind").asText());
+            String device = "device-" + i;
+            stream.connect(OWNER, device);
+            MockHttpServletRequestBuilder message = post("/api/mobile/assistants/" + (i + 1) + "/chat").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"requestId\":\"r" + i + "\",\"text\":\"hi\",\"deviceId\":\"" + device + "\"}");
+            if (i == 6) {
+                assertEquals("RATE_LIMITED", call(mvc, message, owner).path("kind").asText());
+                return;
+            }
+            MvcResult phone = mvc.perform(message.header("X-Session-Id", owner)).andReturn();
+            store.complete(OWNER, device, (String) store.take(OWNER, device, "on").get(0).get("id"), Map.of("ok", true, "data", Map.of()));
+            assertEquals("ONLINE", json.readTree(mvc.perform(asyncDispatch(phone)).andReturn().getResponse().getContentAsString())
+                    .path("data").path("desktopStatus").asText());
         }
     }
 

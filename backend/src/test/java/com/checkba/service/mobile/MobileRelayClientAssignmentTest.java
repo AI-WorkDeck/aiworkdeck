@@ -88,7 +88,7 @@ class MobileRelayClientAssignmentTest {
         when(accountService.accountFingerprintOrNull()).thenReturn("fp_test");
 
         handler = mock(DesktopAssignmentRelayHandler.class);
-        when(handler.handle(any())).thenReturn(Map.of(
+        when(handler.handle(any(), any())).thenReturn(Map.of(
                 "ok", true,
                 "data", Map.of("pendingCount", 1, "entries", List.of())));
 
@@ -115,7 +115,7 @@ class MobileRelayClientAssignmentTest {
         service.setDesktopAssignmentRelayHandlerForTest(handler);
         service.pollAssignmentRelayRequests();
         assertEquals(1, relayGetCount.get());
-        verify(handler, times(1)).handle(argThat(m -> "LIST".equals(m.get("action")) && "req-1111".equals(m.get("id"))));
+        verify(handler, times(1)).handle(argThat(m -> "LIST".equals(m.get("action")) && "req-1111".equals(m.get("id"))), any());
         assertEquals(1, postedResults.size());
         assertTrue(postedResults.get(0).startsWith("/api/mobile/assignments/relay/req-1111/result|"));
         assertTrue(postedResults.get(0).contains("\"ok\":true"));
@@ -176,7 +176,7 @@ class MobileRelayClientAssignmentTest {
         service.pollAssignmentRelayRequests();
         assertEquals(0, relayGetCount.get(), "explicit opt-out (false) must issue zero outbound assignment relay requests");
         assertTrue(postedResults.isEmpty());
-        verify(handler, never()).handle(any());
+        verify(handler, never()).handle(any(), any());
     }
 
     @Test

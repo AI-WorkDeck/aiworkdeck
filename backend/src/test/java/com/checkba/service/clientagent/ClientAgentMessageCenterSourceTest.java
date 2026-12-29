@@ -40,6 +40,7 @@ class ClientAgentMessageCenterSourceTest {
         Project p = new Project(); p.setName("合成案卷");
         when(projects.findById(10L)).thenReturn(Optional.of(p));
         when(permissions.hasWritePermission(anyLong(), eq(1L))).thenReturn(true);
+        when(cloud.clientAgentNoticesMine(conn)).thenReturn(json(404, "")); // a case library from before the reminders
     }
 
     ProjectRemote remote(Long local, String remoteId) {
@@ -82,6 +83,48 @@ class ClientAgentMessageCenterSourceTest {
         assertEquals(List.of("client-agent:3"), source.list(1L, 50).unavailableSources());
     }
 
+    /** dev-board#3010: reminders are something to know, not a client waiting. */
+    @Test
+    void moneyRemindersAreShownButAreNotPendingAndAnUnknownKindIsSkipped() {
+        when(cloud.clientAgentEscalationsMine(conn)).thenReturn(json(200, "{\"code\":0,\"data\":[]}"));
+        when(cloud.clientAgentNoticesMine(conn)).thenReturn(json(200, "{\"code\":0,\"data\":["
+                + notice("spend-5", "LIMIT_NEAR", 77, ",\"clientName\":\"合成客户\",\"usedCents\":2450") + ","
+                + notice("spend-6", "LIMIT_REACHED", 77, ",\"clientName\":\"另一客户\",\"usedCents\":3000") + ","
+                + notice("spend-7", "LIMIT_SHORT", 77, ",\"clientName\":\"第三客户\",\"usedCents\":2900,\"questionCents\":150") + ","
+                + notice("balance", "NO_CREDITS", 77, "") + "," + notice("default", "DEFAULT_LIMIT", 78, "") + ","
+                + notice("later", "SOMETHING_NEW", 77, "") + "," + notice("balance", "NO_CREDITS", 999, "") + "]}"));
+        var snap = source.list(1L, 50);
+        assertEquals(List.of(), snap.unavailableSources());
+        assertEquals(0, snap.pending());
+        assertEquals(5, snap.unread());
+        assertEquals(Set.of("10:spend-5", "10:spend-6", "10:spend-7", "10:balance", "11:default"), new HashSet<>(snap.items().stream().map(i -> i.id()).toList()));
+        assertTrue(snap.items().stream().allMatch(i -> "none".equals(i.actionState())));
+        var near = snap.items().stream().filter(i -> i.id().equals("10:spend-5")).findFirst().orElseThrow();
+        assertTrue(near.title().contains("合成客户") && near.title().contains("八成"), near.title());
+        assertTrue(near.toString().contains("约 24.5 元") && near.toString().contains("约 30 元"), near.toString());
+        var full = snap.items().stream().filter(i -> i.id().equals("10:spend-6")).findFirst().orElseThrow();
+        var little = snap.items().stream().filter(i -> i.id().equals("10:spend-7")).findFirst().orElseThrow();
+        assertTrue(full.toString().contains("下个月 1 日"), full.toString());
+        assertFalse(little.toString().contains("下个月 1 日"), "a shorter question may still be answered: " + little);
+        assertTrue(little.title().contains("第三客户") && !little.title().equals(full.title().replace("另一客户", "第三客户")), little.title());
+        var upgraded = snap.items().stream().filter(i -> i.id().equals("11:default")).findFirst().orElseThrow();
+        assertTrue(upgraded.title().contains("30 元") && upgraded.toString().contains("改"), upgraded.toString());
+    }
+
+    String notice(String key, String kind, long project, String more) {
+        return "{\"key\":\"" + key + "\",\"kind\":\"" + kind + "\",\"projectId\":" + project
+                + ",\"currency\":\"CNY\",\"monthlyCents\":3000,\"at\":\"2026-12-28T01:00:00Z\",\"readAt\":null" + more + "}";
+    }
+
+    @Test
+    void remindersThatCannotBeReadDoNotHideAWaitingClient() {
+        when(cloud.clientAgentEscalationsMine(conn)).thenReturn(json(200, "{\"code\":0,\"data\":[{\"id\":5,\"projectId\":77,\"question\":\"q\",\"createdAt\":\"2026-12-06T01:00:00Z\"}]}"));
+        when(cloud.clientAgentNoticesMine(conn)).thenReturn(json(502, ""));
+        var snap = source.list(1L, 50);
+        assertEquals(1, snap.pending());
+        assertEquals(List.of("client-agent:3"), snap.unavailableSources());
+    }
+
     @Test
     void anotherUsersConnectionOrAClientViewIsSkipped() {
         conn.setUserId(2L);
@@ -96,6 +139,9 @@ class ClientAgentMessageCenterSourceTest {
     void readingGoesToTheCaseServerAndOpeningTargetsTheCase() {
         source.markRead(1L, "10:5");
         verify(cloud).proxyClientAgent(eq(10L), eq("POST"), eq("/escalations/5/read"), any());
+        source.markRead(1L, "10:spend-5");
+        verify(cloud).proxyClientAgent(eq(10L), eq("POST"), eq("/notices/spend-5/read"), any());
+        assertThrows(IllegalArgumentException.class, () -> source.markRead(1L, "10:spend-5/../../limit"));
         assertEquals(Map.of("kind", "client-agent", "projectId", 10L), source.target(1L, "10:5"));
         assertThrows(IllegalArgumentException.class, () -> source.target(1L, "10:5/../x"));
         assertThrows(IllegalArgumentException.class, () -> source.target(1L, "12:5"));

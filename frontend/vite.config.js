@@ -12,9 +12,20 @@ import { isQuickstartActive, quickstartEditorPlugin } from "./scripts/quickstart
 // https://vitejs.dev/config/
 const quickstartActive = isQuickstartActive(process.env);
 const editorPlugin = quickstartEditorPlugin(process.env);
+// @dcloudio/vite-plugin-uni sets process.env.VITE_ROOT_DIR to the local checkout path; strip it from
+// Vite's client-side config.env so build-machine paths (e.g. a Windows checkout folder) are never
+// serialized into production bundles.
+const stripBuildRootEnv = {
+    name: "awd-strip-vite-root-dir",
+    configResolved(config) {
+        if (config.env && "VITE_ROOT_DIR" in config.env) {
+            delete config.env.VITE_ROOT_DIR;
+        }
+    },
+};
 export default defineConfig({
     // uniInputSync：输入框 v-model 同步回写，修「点按钮时只剩第一个字」（UI-INPUT1）
-    plugins: [brand({ assets: { "static/iconmark_v2.png": "logo.mark", "static/logo_full_v2.png": "logo.lockup" } }),
+    plugins: [stripBuildRootEnv, brand({ assets: { "static/iconmark_v2.png": "logo.mark", "static/logo_full_v2.png": "logo.lockup" } }),
         uniInputSync(), uni(), noFrameworkEgress(), localMonaco(), browserSafeChunks(), vueSharedGate(), ...(editorPlugin ? [editorPlugin] : [])],
     resolve: {
         alias: {

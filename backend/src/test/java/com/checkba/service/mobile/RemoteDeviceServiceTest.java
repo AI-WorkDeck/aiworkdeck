@@ -748,4 +748,26 @@ class RemoteDeviceServiceTest {
             for (String secret : secrets) assertFalse(e.getFormattedMessage().contains(secret), e.getFormattedMessage());
         }
     }
+
+    /** 过期的一条都不做：不登记配对、不亮号码、不放行，也不占请求编号；重新来一次照常。 */
+    @Test
+    void expiredRequestsDoNothing() {
+        service.setEnabled(true);
+        service.startAdding();
+        RelayDeadline late = RelayDeadline.startingNow().allowing(0);
+        refused("COMMAND_EXPIRED", service.handle("WB_PAIR_START", Map.of("commitment", b64(bytes(32))), late));
+        for (int n = 0; n < 2; n++) {
+            Pairing p = phone.pair("Test Phone");
+            AtomicLong calls = new AtomicLong(-1);
+            int step = n;
+            refused("COMMAND_EXPIRED", service.handle("WB_PAIR_REVEAL", p.values(),
+                    RelayDeadline.startingNow(() -> 0, () -> 0, () -> calls.getAndIncrement() < step ? 0 : 1)));
+            assertTrue(list("pending").isEmpty());
+        }
+        phone.allowedAs("Test Phone");
+        Map<String, Object> q = phone.request("WB_HELLO", "{}");
+        refused("COMMAND_EXPIRED", service.handle("WB_HELLO", q, late));
+        assertEquals(0, jdbc.queryForObject("select count(*) from remote_device_nonce", Integer.class));
+        data(service.handle("WB_HELLO", q));
+    }
 }

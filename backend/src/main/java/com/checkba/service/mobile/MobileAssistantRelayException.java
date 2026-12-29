@@ -24,6 +24,9 @@ public class MobileAssistantRelayException extends RuntimeException {
     /** 只在桌面与云端之间用：云端换成 desktopStatus=UPDATE_REQUIRED。 */
     static final String UNKNOWN_ACTION = "UNKNOWN_ACTION";
 
+    /** 只在桌面与云端之间用：电脑没有执行这条指令，因为它已经过期（{@link RelayDeadline}）。 */
+    static final String COMMAND_EXPIRED = "COMMAND_EXPIRED";
+
     private final String kind;
 
     /** kind 可空：没有专门分支的失败。 */
@@ -55,6 +58,10 @@ public class MobileAssistantRelayException extends RuntimeException {
     static MobileAssistantRelayException gone() {
         return new MobileAssistantRelayException(ASSISTANT_GONE,
                 LangText.of("这个助理不存在", "This assistant doesn't exist"));
+    }
+
+    static MobileAssistantRelayException expired() {
+        return new MobileAssistantRelayException(COMMAND_EXPIRED, null);
     }
 
     /** 桌面回的拒绝。认得的码用云端自己的话（跟手机的语言走）；账户类带 kind、话照转；其余照转、不带 kind。 */

@@ -184,6 +184,15 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     private ScriptModel run(String conversationId, String message, AiMessage... script) {
+        return run(false, conversationId, message, script);
+    }
+
+    /** 从手机或网页发来的一条（dev-board#1918）。 */
+    private ScriptModel runRemote(String conversationId, String message, AiMessage... script) {
+        return run(true, conversationId, message, script);
+    }
+
+    private ScriptModel run(boolean remote, String conversationId, String message, AiMessage... script) {
         ScriptModel model = new ScriptModel(List.of(script));
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
@@ -191,6 +200,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         request.setConversationId(conversationId);
         request.setMessage(message);
         request.setModel(MODEL);
+        request.setRemoteReadOnly(remote);
         orchestrator.handleUserMessage(request, 7L);
         return model;
     }
@@ -451,6 +461,61 @@ class AgentOrchestratorDestructiveConfirmTest {
         run("conv-p8", "查一下违约金", lawCall(), AiMessage.from("查到了"));
         assertNull(askUserEvent());
         verify(toolRegistry, times(1)).execute(eq("law_search"), any(), any());
+    }
+
+    private static final String ASK_ON_COMPUTER = "还没有在电脑上同意过价格";
+
+    @Test
+    @DisplayName("远程一轮、价格没在电脑上同意过：不出价格卡、不调用，说到电脑上完成；同意过的照旧查，用的是同意过的账户")
+    void aRemoteTurnNeverAsksForAPrice() {
+        paidServices();
+        ScriptModel model = runRemote("conv-r1", "查一下违约金", lawCall(), AiMessage.from("要在电脑上查"));
+        assertNull(askUserEvent(), "远程不出价格卡");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER) && anyMessageContains(model, "不要重试"));
+
+        settings.put("price.agreed.cn:awdk_test.pkulaw", "true");
+        runRemote("conv-r2", "查一下违约金", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent());
+        assertEquals(List.of("cn:awdk_test#awdk_test"), spentAs);
+    }
+
+    @Test
+    @DisplayName("远程一轮的价格：XML 路径同口径")
+    void aRemoteTurnNeverAsksForAPriceOnTheXmlPath() {
+        paidServices();
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("law_search"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(new XmlToolCallParser.ParsedCall(
+                "law_search", LAW_ARGS, "law_search(...)", null)));
+        ScriptModel model = runRemote("conv-r3", "查一下违约金",
+                AiMessage.from("<tool_code>law_search(query='违约金过高')</tool_code>"), AiMessage.from("要在电脑上查"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER));
+    }
+
+    @Test
+    @DisplayName("电脑上弹的价格卡在手机上点「继续」：不算同意，不记、不调用、不扣费，也不另出卡")
+    void continuingAPriceCardRemotelyIsNotConsent() {
+        paidServices();
+        run("conv-r4", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        assertNotNull(card);
+        sseEvents.clear(); sseData.clear();
+        ScriptModel model = runRemote("conv-r4", answer(card, "继续"), AiMessage.from("好"));
+        assertTrue(spentAs.isEmpty(), spentAs.toString());
+        assertFalse(settings.keySet().toString().contains("price.agreed"), settings.toString());
+        assertNull(askUserEvent());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER));
+
+        // 卡是给 A 看的，现在是以前同意过的 B：远程同样不调用
+        settings.put("price.agreed.cn:b.pkulaw", "true");
+        String another = askedCard("conv-r5");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        sseEvents.clear(); sseData.clear();
+        runRemote("conv-r5", answer(another, "继续"), AiMessage.from("好"));
+        assertTrue(spentAs.isEmpty(), spentAs.toString());
+        assertNull(askUserEvent());
     }
 
     // ---------------------------------------------------------------- 留不下修订痕迹（dev-board#2839）
