@@ -14,35 +14,39 @@ const { template, script } = parse(read('../../src/components/settings/RemoteAcc
 
 const PENDING = { id: 'p1', name: 'Test Phone', code: '892436', expiresAt: 1 }
 const DEVICE = { id: 'd1', name: '', allowedAt: 1, lastUsedAt: 2 }
-const view = (over = {}) => ({ available: true, enabled: true, pending: [PENDING], devices: [DEVICE], ...over })
+const view = (over = {}) => ({ available: true, enabled: true, keepAwake: 'off', pending: [PENDING], devices: [DEVICE], ...over })
 
-function mount(api = {}, confirm = true) {
+function mount(api = {}, confirm = true, desktop = undefined) {
   const log = []
-  const names = ['getRemoteAccess', 'setRemoteAccessEnabled', 'startAddingRemoteDevice', 'decideRemoteDevice', 'revokeRemoteDevice', 'AwdSwitch', 'ConnectionCheck',
-    'SettingsSection', 'SettingsRow', 'formatDateTime', 'showDialog', 'uni', 'errorText']
+  const names = ['getRemoteAccess', 'setRemoteAccessEnabled', 'setRemoteKeepAwake', 'startAddingRemoteDevice', 'decideRemoteDevice', 'revokeRemoteDevice', 'AwdSelect', 'AwdSwitch', 'ConnectionCheck',
+    'SettingsSection', 'SettingsRow', 'formatDateTime', 'showDialog', 'uni', 'errorText', 'window']
   const body = script.content.replace(/^import .*$/gm, '').replace('export default {', 'return {')
   const options = new Function(...names, body)(
     api.get || (async () => view()),
     async (on) => { log.push(['toggle', on]); return view({ enabled: on }) },
+    async (mode) => { log.push(['awake', mode]); return view({ keepAwake: mode }) },
     async () => { log.push(['add']); return view({ addingUntil: 5 }) },
     api.decide || (async (id, allow) => { log.push(['decide', id, allow]); return view({ pending: [] }) }),
     async (id) => { log.push(['revoke', id]); return view({ devices: [] }) },
-    {}, {}, {}, {}, (ms) => `t${ms}`,
+    {}, {}, {}, {}, {}, (ms) => `t${ms}`,
     async (o) => { log.push(['dialog', o.content]); return { confirm } },
-    { showToast: (o) => log.push(['toast', o.title]) }, (e, fallback) => e.message || fallback)
+    { showToast: (o) => log.push(['toast', o.title]) }, (e, fallback) => e.message || fallback, { checkbaDesktop: desktop })
   const vm = { ...options.data(), $t: (k, p) => (p ? `${k}:${JSON.stringify(p)}` : k), ...options.methods }
+  for (const [name, get] of Object.entries(options.computed)) Object.defineProperty(vm, name, { get, enumerable: true, configurable: true })
   return { vm, log, options }
 }
 
-async function html(info) {
-  const { vm } = mount()
+async function html(info, desktop, awake = null) {
+  const { vm } = mount({}, true, desktop)
   vm.info = info
+  vm.awake = awake
   const render = new Function('Vue', compile(template.content, { mode: 'function', prefixIdentifiers: true, isCustomElement: (t) => /^(view|text)$/.test(t) }).code)(Vue)
   const app = Vue.createSSRApp({ setup: () => vm, render })
   app.config.globalProperties.$t = vm.$t
   const slot = { render() { return Vue.h('section', this.$slots.default?.()) } }
   app.component('SettingsSection', slot).component('SettingsRow', slot)
   app.component('AwdSwitch', { props: ['checked'], render() { return Vue.h('i', { 'data-on': String(this.checked) }) } })
+  app.component('AwdSelect', { props: ['range', 'value'], render() { return Vue.h('b', this.range[this.value]) } })
   app.component('ConnectionCheck', { render() { return Vue.h('i', 'check-connection') } })
   return renderToString(app)
 }
@@ -58,6 +62,31 @@ test('waiting devices show name and check number, allowed ones their last use; n
   assert.doesNotMatch(off, /892436|remoteAccess\.devicesTitle/)
   assert.match(off, /check-connection/, 'why it cannot connect is worth asking before turning it on')
   assert.doesNotMatch(await html(null), /remoteAccess|check-connection/)
+})
+
+test('keep awake is off until chosen, says what each choice means and is hidden while remote access is off', async () => {
+  const off = await html(view())
+  assert.match(off, /<b[^>]*>remoteAccess\.keepAwakeOff</)
+  assert.match(off, /keepAwakeOffNote/)
+  assert.doesNotMatch(off, /keepAwakePower|keepAwakeScreen|keepAwakeFailed/)
+  const auto = await html(view({ keepAwake: 'auto' }), undefined, { mode: 'auto', active: false })
+  assert.match(auto, /keepAwakeAutoNote[^]*keepAwakePower/)
+  assert.doesNotMatch(auto, /keepAwakeScreen|keepAwakeFailed/)
+  const on = await html(view({ keepAwake: 'on' }), { platform: 'win32' }, { mode: 'on', active: false })
+  assert.match(on, /keepAwakeOnNote[^]*keepAwakePower[^]*keepAwakeScreen[^]*keepAwakeFailed/)
+  assert.doesNotMatch(await html(view({ keepAwake: 'on' }), { platform: 'darwin' }, { mode: 'on', active: true }), /keepAwakeScreen|keepAwakeFailed/)
+  assert.doesNotMatch(await html(view({ enabled: false })), /keepAwake/)
+})
+
+test('a changed choice is saved first, then the computer is told at once', async () => {
+  const order = []
+  const { vm, log } = mount({}, true, { keepAwake: { refresh: async () => { order.push(log.length); return { mode: 'on', active: true } } } })
+  await vm.onKeepAwake(2)
+  await vm.onKeepAwake(1)
+  await vm.onToggle(false)
+  assert.deepEqual(log, [['awake', 'on'], ['awake', 'auto'], ['toggle', false]])
+  assert.deepEqual(order, [1, 2, 3])
+  assert.deepEqual(vm.awake, { mode: 'on', active: true })
 })
 
 test('allow, deny and revoke act on the chosen device; revoke asks first', async () => {

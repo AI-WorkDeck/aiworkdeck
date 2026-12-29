@@ -50,7 +50,7 @@ class MeetingTranscriptionServiceTest {
 
     @BeforeEach
     void setUp() {
-        meetingRepository = mock(MeetingRecordingRepository.class);
+        meetingRepository = MeetingTranscriptionTestPersistence.repository();
         settingService = mock(SystemSettingService.class);
         tingwu = mock(TingwuClient.class);
         oss = mock(MeetingOssClient.class);
