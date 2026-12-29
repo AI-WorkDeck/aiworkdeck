@@ -5,7 +5,7 @@ export default {
   title: "Microsoft Office-Add-in",
   subtitle: "Nutzen Sie [[brand]] direkt in Word, Excel und PowerPoint. Eine Installation richtet alle drei Apps ein.",
   chooseSiteTag: "Zuerst Standort wählen",
-  chooseSitePrompt: "Wählen Sie vor der Installation den gewünschten Standort:",
+  chooseSitePrompt: "Wählen Sie vor der Installation Ihren Standort. Ein Wechsel zu einem anderen Standort trennt Ihr Konto und löscht die Autorisierung, sodass Sie sich erneut anmelden müssen:",
   siteMismatchNote: "Das installierte Add-in ist für {installedSite} eingerichtet und weicht von Ihrem aktuellen Standort {currentSite} ab.",
   switchSiteBtn: "Zu {currentSite} wechseln",
   unknownSite: "anderer Standort",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Das [[brand]]-Add-in aus Word, Excel und PowerPoint entfernen? Starten Sie Office anschließend neu.",
   uninstalledToast: "Office-Add-in deinstalliert. Starten Sie Office neu.",
   uninstallFailed: "Deinstallation fehlgeschlagen. Schließen Sie laufende Office-Apps und versuchen Sie es erneut.",
+  manualSetupCreateWefHint: "Der übergeordnete Ordner wurde geöffnet und die Add-in-Datei markiert. Falls darin noch kein Ordner namens „wef“ vorhanden ist, erstellen Sie zuerst einen neuen Ordner namens „wef“, ziehen Sie die markierte Datei in „wef“ und starten Sie die entsprechende Office-App neu.",
+  statusExternal: "Anderweitig eingerichtet",
+  externalRegistrationNote: "[[brand]] ist in Office bereits von einem anderen Speicherort aus eingerichtet. Um die vorhandene Einrichtung nicht zu überschreiben, wurde sie unverändert gelassen. Entfernen Sie diese zuerst, wenn die Desktop-App das Add-in verwalten soll.",
+  statusConflict: "Dateikonflikt",
+  errorFileConflict: "Im Zielordner existiert bereits eine andere Datei mit demselben Namen. Sie wurde unverändert beibehalten, um Datenverlust zu vermeiden. Bitte prüfen Sie dies und versuchen Sie es erneut.",
 }

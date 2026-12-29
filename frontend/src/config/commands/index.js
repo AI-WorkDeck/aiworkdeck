@@ -103,6 +103,8 @@ export function isEnabled(cmd, state) {
       // 助理的对话没有「问答 / 计划」可选（dev-board#2588）
       case 'aiModes': if (f.aiModeFixed) return false; break
       case 'notAiRunning': if (f.aiRunning) return false; break
+      // Brands without optional ids.office hide and disable Office add-in commands (dev-board#71)
+      case 'officeAddin': if (f.hasOfficeAddin === false) return false; break
       // 未知 token 一律判否：写错了要立刻看得见，而不是悄悄放行
       default: return false
     }
@@ -173,7 +175,7 @@ export function buildMenuPayload(state, appLang) {
   const menus = []
   for (const m of MENU_ORDER) {
     const entries = COMMANDS
-      .filter((c) => c.menu === m.id && c.inMenu !== false)
+      .filter((c) => c.menu === m.id && c.inMenu !== false && !(c.hideWhen && !isEnabled({ when: [c.hideWhen] }, s)))
       .map((c) => ({ group: c.group || 0, item: toItem(c, s, appLang) }))
 
     // 文件 → 打开最近（group 2，夹在打开动作与导入之间）

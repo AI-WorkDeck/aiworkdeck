@@ -193,8 +193,8 @@
 
       <!-- 插件访问令牌（桌面端）：Office 插件等外部客户端连接本机后端的凭据 -->
       <SettingsSection v-if="isDesktop" :title="$t('account.deviceTokenGroupTitle')" :description="$t('account.deviceTokenTip')">
-        <!-- Office 插件入口：桌面端优先直达内置一键安装，保留独立安装包下载作兜底（dev-board#71 / #1904） -->
-        <SettingsRow :label="$t('account.officeAddinDownloadLabel')">
+        <!-- Office 插件入口：仅支持 Office 插件的品牌展示；桌面端优先直达内置一键安装，保留独立安装包下载作兜底（dev-board#71 / #1904） -->
+        <SettingsRow v-if="hasOfficeAddinBrand" :label="$t('account.officeAddinDownloadLabel')">
           <text v-if="hasBuiltInOfficeAddin" class="bind-link" @tap="openBuiltInOfficeAddin">{{ $t('officeAddin.manageAction') }}</text>
           <text class="bind-link" @tap="openOfficeAddinDownload">{{ $t('account.officeAddinDownloadAction') }}</text>
         </SettingsRow>
@@ -245,6 +245,7 @@ import SettingsRow from '@/components/settings/SettingsRow.vue'
 import { host, isDesktopHost } from '@/services/host.js'
 import { loadSiteLinks } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
+import { HAS_OFFICE_ADDIN } from '@/config/brand.js'
 import { officeAddinDownloadUrl } from '@/utils/officeAddinDownload.js'
 import { getCurrentUser, setSessionUser } from '@/utils/auth.js'
 import { signOut } from '@/utils/signOut.js'
@@ -263,8 +264,11 @@ export default {
     isDesktop() {
       return isDesktopHost()
     },
+    hasOfficeAddinBrand() {
+      return HAS_OFFICE_ADDIN
+    },
     hasBuiltInOfficeAddin() {
-      return Boolean(host.officeAddin && typeof host.officeAddin.install === 'function')
+      return Boolean(HAS_OFFICE_ADDIN && host.officeAddin && typeof host.officeAddin.install === 'function')
     },
     /**
      * 昵称能不能改、头像能不能删（Spec §6）：只有「local-mode 且已连接账户」这条路

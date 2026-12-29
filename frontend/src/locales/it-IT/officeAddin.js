@@ -5,7 +5,7 @@ export default {
   title: "Componente aggiuntivo di Microsoft Office",
   subtitle: "Usa [[brand]] direttamente in Word, Excel e PowerPoint. Una sola installazione configura tutte e tre le app.",
   chooseSiteTag: "Scegli prima un sito",
-  chooseSitePrompt: "Scegli il sito che vuoi usare prima di installare:",
+  chooseSitePrompt: "Scegli il sito prima di installare. Passare a un sito diverso disconnetterà l’account e rimuoverà l’autorizzazione, richiedendo un nuovo accesso:",
   siteMismatchNote: "Il componente aggiuntivo installato è configurato per {installedSite}, diverso dal tuo sito attuale {currentSite}.",
   switchSiteBtn: "Passa a {currentSite}",
   unknownSite: "altro sito",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Rimuovere il componente aggiuntivo [[brand]] da Word, Excel e PowerPoint? Riavvia Office per applicare la modifica.",
   uninstalledToast: "Componente aggiuntivo Office disinstallato. Riavvia Office per applicare.",
   uninstallFailed: "Impossibile completare la disinstallazione. Chiudi le app di Office in esecuzione e riprova.",
+  manualSetupCreateWefHint: "La cartella superiore è stata aperta e il file del componente aggiuntivo è stato evidenziato. Se all’interno non esiste ancora una cartella chiamata «wef», crea prima una nuova cartella chiamata «wef», trascina il file evidenziato in «wef» e riavvia l’app Office corrispondente.",
+  statusExternal: "Configurato altrove",
+  externalRegistrationNote: "[[brand]] è già configurato in Office da un’altra posizione. Per evitare di sovrascrivere la configurazione esistente, l’app desktop non l’ha modificata. Rimuovi prima la configurazione esistente se vuoi gestirla da qui.",
+  statusConflict: "Conflitto di file",
+  errorFileConflict: "Nella cartella di destinazione esiste già un file diverso con lo stesso nome. È stato conservato intatto per evitare sovrascritture o eliminazioni accidentali. Controlla e riprova.",
 }

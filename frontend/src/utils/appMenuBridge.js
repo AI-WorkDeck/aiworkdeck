@@ -15,7 +15,7 @@
 //
 // 设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
 
-import { DOWNLOAD_PAGE } from '@/config/brand.js'
+import { DOWNLOAD_PAGE, HAS_OFFICE_ADDIN } from '@/config/brand.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { hostPlatform } from '@/utils/windowChrome.js'
 import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, commandLabel, isEnabled } from '@/config/commands/index.js'
@@ -44,6 +44,13 @@ function currentLang() {
   try { return getAppLanguage() } catch (e) { return 'zh-CN' }
 }
 
+function stateWithBrandFlags() {
+  return {
+    ...state,
+    flags: { ...state.flags, hasOfficeAddin: HAS_OFFICE_ADDIN },
+  }
+}
+
 /**
  * 下发。**必须浅比较后才推**：Menu.setApplicationMenu 会关掉用户正展开着的菜单，
  * 状态一抖菜单栏就没法用了。100ms 去抖 + 序列化比较，双保险。
@@ -56,7 +63,7 @@ function schedulePush() {
     try {
       state.langPref = getAppLanguagePreference()
       state.platform = hostPlatform()
-      const payload = buildMenuPayload(state, currentLang())
+      const payload = buildMenuPayload(stateWithBrandFlags(), currentLang())
       const s = JSON.stringify(payload)
       if (s === lastSerialized) return
       lastSerialized = s
@@ -99,8 +106,9 @@ export function setMenuRecent(list) {
 /** 命令面板/快捷键速查用：当前语境下可执行的命令。 */
 export function listAvailableCommands() {
   const lang = currentLang()
+  const snapshot = stateWithBrandFlags()
   return COMMANDS
-    .filter((c) => isEnabled(c, state))
+    .filter((c) => isEnabled(c, snapshot))
     .map((c) => ({ id: c.id, label: commandLabel(c, { platform: hostPlatform() }, lang), accel: c.accel || '', menu: c.menu }))
 }
 
@@ -282,7 +290,7 @@ async function handleAction(action) {
     console.warn('[menu] 未知命令:', action)
     return
   }
-  if (!isEnabled(cmd, state)) return
+  if (!isEnabled(cmd, stateWithBrandFlags())) return
 
   const [ns, verb, arg] = splitRun(cmd.run)
   try {

@@ -5,7 +5,7 @@ export default {
   title: "Microsoft Office アドイン",
   subtitle: "Word・Excel・PowerPoint 内で [[brand]] をそのまま使えます。一度のインストールで 3 つのアプリに設定されます。",
   chooseSiteTag: "先にサイトを選択",
-  chooseSitePrompt: "インストール前に使用するサイトを選択してください：",
+  chooseSitePrompt: "インストール前に使用するサイトを選択してください。現在と異なるサイトに切り替えると、アカウント接続と認証が解除され、再ログインが必要になります：",
   siteMismatchNote: "インストール済みのアドインは {installedSite} 向けになっており、現在の {currentSite} と一致していません。",
   switchSiteBtn: "{currentSite} に切り替え",
   unknownSite: "別のサイト",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Word・Excel・PowerPoint から [[brand]] アドインを削除しますか？Office を再起動すると反映されます。",
   uninstalledToast: "Office アドインを削除しました。Office を再起動すると反映されます。",
   uninstallFailed: "アンインストールを完了できませんでした。実行中の Office アプリを閉じてから再試行してください。",
+  manualSetupCreateWefHint: "親フォルダーを開き、アドインファイルを選択しました。中に「wef」という名前のフォルダーがない場合は、新しく「wef」フォルダーを作成し、選択されたファイルを「wef」の中へドラッグしてから Office アプリを再起動してください。",
+  statusExternal: "別の場所で設定済み",
+  externalRegistrationNote: "Office には別の場所から設定された [[brand]] アドインが存在します。既存の設定を上書きしないため、デスクトップ版では変更していません。デスクトップ版で管理する場合は、先にもとの設定を削除してからお試しください。",
+  statusConflict: "同名ファイルあり",
+  errorFileConflict: "対象フォルダーに同名で別元のファイルがすでに存在するため、誤削除や上書きを防ぐ目的でそのまま残しました。確認のうえ再度お試しください。",
 }

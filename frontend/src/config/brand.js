@@ -57,6 +57,8 @@ export const DOWNLOAD_PAGE = update.majorDownloadPage || home.web.origin
 /** Host of the Office add-in download of a site; an unknown site gets the default one. */
 export const cloudBackend = (siteId) => (sites[siteId]?.enabled ? sites[siteId] : home).hosts.cloudBackend
 export const ADDIN_FILE = `${ids.desktop.artifactBaseName}-Office-Addin`
+/** Whether this brand ships a Microsoft Office add-in (ids.office is optional in brand-schema.json, dev-board#71). */
+export const HAS_OFFICE_ADDIN = Boolean(ids && ids.office && ids.office.addinId)
 
 /** Codes a user can type in for credit or a feature. */
 export const CODES = features.trialCodes !== false

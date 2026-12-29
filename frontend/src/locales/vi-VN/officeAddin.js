@@ -5,7 +5,7 @@ export default {
   title: "Tiện ích bổ sung Microsoft Office",
   subtitle: "Dùng [[brand]] trực tiếp trong Word, Excel và PowerPoint. Cài đặt một lần cho cả ba ứng dụng.",
   chooseSiteTag: "Chọn trang trước",
-  chooseSitePrompt: "Hãy chọn trang bạn muốn sử dụng trước khi cài đặt:",
+  chooseSitePrompt: "Hãy chọn trang bạn muốn dùng trước khi cài đặt. Nếu chuyển sang trang khác với hiện tại, tài khoản sẽ bị ngắt kết nối và xóa ủy quyền, bạn sẽ cần đăng nhập lại:",
   siteMismatchNote: "Tiện ích đã cài đang trỏ tới {installedSite}, khác với {currentSite} bạn đang dùng.",
   switchSiteBtn: "Chuyển sang {currentSite}",
   unknownSite: "trang khác",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Gỡ tiện ích [[brand]] khỏi Word, Excel và PowerPoint? Khởi động lại Office để thay đổi có hiệu lực.",
   uninstalledToast: "Đã gỡ tiện ích Office. Khởi động lại Office để áp dụng.",
   uninstallFailed: "Không thể gỡ cài đặt. Hãy đóng các ứng dụng Office đang mở và thử lại.",
+  manualSetupCreateWefHint: "Đã mở thư mục cấp trên và chọn sẵn tệp tiện ích. Nếu bên trong chưa có thư mục tên \"wef\", hãy tạo mới thư mục tên \"wef\", kéo tệp đang chọn vào thư mục \"wef\", rồi khởi động lại ứng dụng Office tương ứng.",
+  statusExternal: "Đã thiết lập ở vị trí khác",
+  externalRegistrationNote: "Phát hiện [[brand]] đã được thiết lập trong Office từ một vị trí khác. Để tránh ghi đè thiết lập cũ, ứng dụng máy tính tạm thời giữ nguyên. Hãy gỡ thiết lập cũ trước nếu muốn quản lý từ ứng dụng máy tính.",
+  statusConflict: "Trùng tên tệp",
+  errorFileConflict: "Trong thư mục đích đã có tệp cùng tên nhưng khác nguồn. Tệp gốc được giữ nguyên để tránh ghi đè hoặc xóa nhầm. Vui lòng kiểm tra rồi thử lại.",
 }

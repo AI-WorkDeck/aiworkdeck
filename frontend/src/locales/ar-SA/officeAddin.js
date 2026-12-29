@@ -5,7 +5,7 @@ export default {
   title: "إضافة Microsoft Office",
   subtitle: "استخدم [[brand]] مباشرةً داخل Word وExcel وPowerPoint. تثبيت واحد يكفي للتطبيقات الثلاثة.",
   chooseSiteTag: "اختر الموقع أولاً",
-  chooseSitePrompt: "اختر الموقع الذي تريد استخدامه قبل التثبيت:",
+  chooseSitePrompt: "اختر الموقع الذي تريد استخدامه قبل التثبيت. سيؤدي التبديل إلى موقع مختلف إلى فصل حسابك ومسح التفويض، وستحتاج إلى تسجيل الدخول مجددًا:",
   siteMismatchNote: "الإضافة المثبّتة مضبوطة لـ {installedSite}، وهو مختلف عن موقعك الحالي {currentSite}.",
   switchSiteBtn: "التبديل إلى {currentSite}",
   unknownSite: "موقع آخر",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "هل تريد إزالة إضافة [[brand]] من Word وExcel وPowerPoint؟ أعد تشغيل Office لتطبيق التغيير.",
   uninstalledToast: "تمت إزالة إضافة Office. أعد تشغيل Office لتطبيق التغيير.",
   uninstallFailed: "تعذّرت الإزالة. أغلق تطبيقات Office المفتوحة وحاول مرة أخرى.",
+  manualSetupCreateWefHint: "تم فتح المجلد الأعلى وتحديد ملف الإضافة. إذا لم يكن بداخله مجلد باسم \"wef\" بعد، فأنشئ أولاً مجلدًا جديدًا باسم \"wef\"، ثم اسحب الملف المحدد إلى مجلد \"wef\" وأعد تشغيل تطبيق Office المعني.",
+  statusExternal: "مُعدّ من موقع آخر",
+  externalRegistrationNote: "تم إعداد [[brand]] في Office مسبقًا من موقع آخر. لتجنّب استبدال الإعداد الحالي، تركه تطبيق سطح المكتب دون تغيير. أزل الإعداد السابق أولاً إذا أردت إدارته من هنا.",
+  statusConflict: "تعارض في الملف",
+  errorFileConflict: "يوجد ملف مختلف بالاسم نفسه في المجلد المستهدف. تم الإبقاء عليه دون تغيير لتفادي استبداله أو حذفه عن طريق الخطأ. يُرجى التحقق ثم المحاولة مرة أخرى.",
 }

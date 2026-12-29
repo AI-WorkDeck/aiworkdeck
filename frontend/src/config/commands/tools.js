@@ -34,7 +34,8 @@ export const TOOLS_COMMANDS = [
     id: 'tools.officeAddin',
     label: { zh: '安装 Office 插件…', 'zh-TW': '安裝 Office 外掛…', en: 'Install Office Add-in…' },
     menu: 'tools', group: 2,
-    when: ['notClient'],
+    when: ['notClient', 'officeAddin'],
+    hideWhen: 'officeAddin',
     run: 'app:openSettings:components',
   },
 

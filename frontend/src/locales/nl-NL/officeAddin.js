@@ -5,7 +5,7 @@ export default {
   title: "Microsoft Office-invoegtoepassing",
   subtitle: "Gebruik [[brand]] rechtstreeks in Word, Excel en PowerPoint. Eén installatie stelt alle drie de apps in.",
   chooseSiteTag: "Kies eerst een site",
-  chooseSitePrompt: "Kies welke site u wilt gebruiken voordat u installeert:",
+  chooseSitePrompt: "Kies uw site voordat u installeert. Overschakelen naar een andere site verbreekt uw account en wist de autorisatie, waardoor u opnieuw moet inloggen:",
   siteMismatchNote: "De geïnstalleerde invoegtoepassing is ingesteld voor {installedSite}, wat afwijkt van uw huidige {currentSite}.",
   switchSiteBtn: "Overschakelen naar {currentSite}",
   unknownSite: "andere site",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "De [[brand]]-invoegtoepassing verwijderen uit Word, Excel en PowerPoint? Herstart Office om de wijziging door te voeren.",
   uninstalledToast: "Office-invoegtoepassing verwijderd. Herstart Office om dit toe te passen.",
   uninstallFailed: "Verwijderen is niet gelukt. Sluit geopende Office-apps en probeer het opnieuw.",
+  manualSetupCreateWefHint: "De bovenliggende map is geopend en het invoegtoepassingsbestand is geselecteerd. Als er nog geen map met de naam \"wef\" in staat, maak dan eerst een nieuwe map \"wef\" aan, sleep het geselecteerde bestand naar \"wef\" en start de betreffende Office-app opnieuw op.",
+  statusExternal: "Elders geconfigureerd",
+  externalRegistrationNote: "[[brand]] is al vanuit een andere locatie in Office geconfigureerd. Om de bestaande instelling niet te overschrijven, heeft de desktop-app deze ongewijzigd gelaten. Verwijder eerst de bestaande configuratie als u deze hier wilt beheren.",
+  statusConflict: "Bestandsconflict",
+  errorFileConflict: "Er staat al een ander bestand met dezelfde naam in de doelmap. Dit bestand is ongewijzigd gelaten om overschrijven of verwijderen te voorkomen. Controleer de map en probeer het opnieuw.",
 }

@@ -49,6 +49,12 @@ function inUpdate(name) {
 /** The parts every complete app has: what package.json puts into its resources, the shell and Electron itself. */
 export const PARTS = ['Electron', 'app.asar', ...new Set(require('../package.json').build.extraResources.map(({ to }) => to.split('/')[0]))]
 
+/** Brands without optional `ids.office.addinId` ship no bundled Office add-in manifests (dev-board#71). */
+export function requiredParts(brand) {
+  const hasOffice = Boolean(brand && brand.ids && brand.ids.office && String(brand.ids.office.addinId || '').trim())
+  return hasOffice ? PARTS : PARTS.filter((part) => part !== 'office-addin')
+}
+
 /**
  * What a file holds, the same for two builds of one source. An archive counts by the names and contents of its entries,
  * not by their times or order. Programs count with their name only, because signing changes them (Mach-O, Windows; a

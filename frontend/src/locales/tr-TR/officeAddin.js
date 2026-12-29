@@ -5,7 +5,7 @@ export default {
   title: "Microsoft Office Eklentisi",
   subtitle: "Word, Excel ve PowerPoint içinde [[brand:acc]] doğrudan kullanın. Tek kurulum üç uygulamayı da hazırlar.",
   chooseSiteTag: "Önce site seçin",
-  chooseSitePrompt: "Kurulumdan önce kullanmak istediğiniz siteyi seçin:",
+  chooseSitePrompt: "Kurulumdan önce kullanacağınız siteyi seçin. Mevcut siteden farklı bir siteye geçmek hesabınızın bağlantısını keser ve yetkilendirmeyi temizler; yeniden giriş yapmanız gerekir:",
   siteMismatchNote: "Yüklü eklenti {installedSite} için ayarlanmış; şu an kullandığınız {currentSite} ile uyuşmuyor.",
   switchSiteBtn: "{currentSite} sitesine geç",
   unknownSite: "başka bir site",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "[[brand]] eklentisi Word, Excel ve PowerPoint’ten kaldırılsın mı? Değişikliğin geçerli olması için Office’i yeniden başlatın.",
   uninstalledToast: "Office eklentisi kaldırıldı. Uygulamak için Office’i yeniden başlatın.",
   uninstallFailed: "Kaldırma tamamlanamadı. Açık Office uygulamalarını kapatıp yeniden deneyin.",
+  manualSetupCreateWefHint: "Üst klasör açıldı ve eklenti dosyası seçildi. İçinde \"wef\" adlı bir klasör yoksa önce \"wef\" adlı yeni bir klasör oluşturun, seçili dosyayı \"wef\" klasörüne sürükleyin ve ilgili Office uygulamasını yeniden başlatın.",
+  statusExternal: "Başka konumdan ayarlı",
+  externalRegistrationNote: "[[brand]] Office içinde başka bir konumdan zaten ayarlanmış. Mevcut ayarın üzerine yazmamak için masaüstü uygulaması değişiklik yapmadı. Buradan yönetmek isterseniz önce mevcut ayarı kaldırıp yeniden deneyin.",
+  statusConflict: "Dosya çakışması",
+  errorFileConflict: "Hedef klasörde aynı ada sahip farklı bir dosya zaten var. Üzerine yazmamak veya silmemek için mevcut dosya korundu. Lütfen kontrol edip yeniden deneyin.",
 }

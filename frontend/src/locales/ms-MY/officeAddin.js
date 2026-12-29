@@ -5,7 +5,7 @@ export default {
   title: "Pemalam Microsoft Office",
   subtitle: "Gunakan [[brand]] terus di dalam Word, Excel dan PowerPoint. Satu pemasangan menyediakan ketiga-tiga aplikasi.",
   chooseSiteTag: "Pilih laman dahulu",
-  chooseSitePrompt: "Pilih laman yang ingin anda gunakan sebelum memasang:",
+  chooseSitePrompt: "Pilih tapak yang ingin digunakan sebelum memasang. Menukar ke tapak berbeza daripada semasa akan memutuskan sambungan akaun dan mengosongkan kebenaran, jadi anda perlu log masuk semula:",
   siteMismatchNote: "Pemalam yang dipasang ditetapkan untuk {installedSite}, berbeza daripada {currentSite} semasa anda.",
   switchSiteBtn: "Tukar ke {currentSite}",
   unknownSite: "laman lain",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Buang pemalam [[brand]] daripada Word, Excel dan PowerPoint? Mulakan semula Office untuk menggunakan perubahan.",
   uninstalledToast: "Pemalam Office dinyahpasang. Mulakan semula Office untuk menggunakan perubahan.",
   uninstallFailed: "Tidak dapat melengkapkan nyahpasang. Tutup aplikasi Office yang sedang berjalan dan cuba lagi.",
+  manualSetupCreateWefHint: "Folder induk telah dibuka dan fail tambahan telah diserlahkan. Jika tiada folder bernama \"wef\" di dalamnya, cipta folder baharu bernama \"wef\", seret fail yang diserlahkan ke dalam folder \"wef\", kemudian mulakan semula aplikasi Office berkenaan.",
+  statusExternal: "Dikonfigurasi di lokasi lain",
+  externalRegistrationNote: "[[brand]] sudah dikonfigurasi dalam Office dari lokasi lain. Untuk mengelakkan tetapan sedia ada ditindih, aplikasi desktop tidak mengubahnya. Buang tetapan sedia ada dahulu jika anda mahu aplikasi desktop menguruskannya.",
+  statusConflict: "Konflik fail",
+  errorFileConflict: "Fail berbeza dengan nama yang sama sudah wujud dalam folder sasaran. Fail asal dikekalkan tanpa diubah untuk mengelakkan kehilangan data. Sila semak dan cuba lagi.",
 }

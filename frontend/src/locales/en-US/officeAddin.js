@@ -5,7 +5,7 @@ export default {
   title: "Microsoft Office Add-in",
   subtitle: "Use [[brand]] directly in Word, Excel, and PowerPoint. One install sets up all three apps.",
   chooseSiteTag: "Choose a site first",
-  chooseSitePrompt: "Choose the site you want to use before installing:",
+  chooseSitePrompt: "Choose your site before installing. Switching to a different site will disconnect your account and clear authorization, so you will need to sign in again:",
   siteMismatchNote: "The installed add-in is set up for {installedSite}, which differs from your current {currentSite}.",
   switchSiteBtn: "Switch to {currentSite}",
   unknownSite: "another site",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Remove the [[brand]] add-in from Word, Excel, and PowerPoint? Restart Office for the change to take effect.",
   uninstalledToast: "Office add-in uninstalled. Restart Office to apply.",
   uninstallFailed: "Could not finish uninstalling. Close running Office apps and try again.",
+  manualSetupCreateWefHint: "Opened the parent folder and highlighted the add-in file. If there is no folder named \"wef\" inside, create a new folder named \"wef\", drag the highlighted file into \"wef\", and restart the Office app.",
+  statusExternal: "Configured elsewhere",
+  externalRegistrationNote: "[[brand]] is already configured in Office from another location. To avoid overwriting it, the desktop app left it unchanged. Remove the existing setup first if you want the desktop app to manage it.",
+  statusConflict: "File conflict",
+  errorFileConflict: "A different file with the same name already exists in the target folder. It was kept untouched to avoid overwriting or deleting it. Please check and try again.",
 }

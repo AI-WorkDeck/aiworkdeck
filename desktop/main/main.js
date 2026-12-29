@@ -2005,11 +2005,11 @@ function getOfficeAddinService() {
   }
   return officeAddinService
 }
-ipcMain.handle('checkba:office-addin-status', (_e, opts) => getOfficeAddinService().getStatus(opts || {}))
-ipcMain.handle('checkba:office-addin-install', (_e, opts) => getOfficeAddinService().install(opts || {}))
-ipcMain.handle('checkba:office-addin-uninstall', (_e, opts) => getOfficeAddinService().uninstall(opts || {}))
-ipcMain.handle('checkba:office-addin-open-permission-settings', () => getOfficeAddinService().openPermissionSettings())
-ipcMain.handle('checkba:office-addin-reveal-manual', (_e, opts) => getOfficeAddinService().revealManual(opts || {}))
+require('./services/office-addin-service').registerOfficeAddinIpc(
+  ipcMain,
+  getOfficeAddinService,
+  (event) => !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame
+)
 
 // 内嵌 draw.io：告诉渲染层去哪里加载编辑器 <iframe>。首次询问时才起静态服务。
 // 与 zetaoffice 不同，这里不需要分区也不需要 COOP/COEP——draw.io 是纯 DOM 应用。

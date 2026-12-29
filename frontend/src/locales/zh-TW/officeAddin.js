@@ -5,7 +5,7 @@ export default {
   title: "Microsoft Office 外掛",
   subtitle: "在 Word、Excel 和 PowerPoint 裡直接使用 [[brand]]，安裝一次即可在三個應用程式中使用。",
   chooseSiteTag: "請先選擇站點",
-  chooseSitePrompt: "安裝前請先選擇你要使用的站點：",
+  chooseSitePrompt: "安裝前請先選擇你要使用的站點。如切換到與目前不同的站點，將中斷已連結的帳戶並清除授權，需要重新登入：",
   siteMismatchNote: "目前已安裝的外掛對應 {installedSite}，與你現在使用的 {currentSite} 不一致。",
   switchSiteBtn: "切換為 {currentSite}",
   unknownSite: "其他站點",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "確定解除安裝 Word、Excel 和 PowerPoint 中的 [[brand]] 外掛嗎？解除安裝之後重新啟動 Office 即可生效。",
   uninstalledToast: "Office 外掛已解除安裝，重新啟動 Office 即可生效",
   uninstallFailed: "未能完成解除安裝，請關閉執行中的 Office 應用程式再重試。",
+  manualSetupCreateWefHint: "已為你開啟上層資料夾並選取外掛檔案。如果裡面還沒有名為「wef」的資料夾，請先新增一個名為「wef」的資料夾，再將選取的檔案拖進「wef」資料夾，最後重新開啟對應的 Office 應用程式即可。",
+  statusExternal: "已由其他位置設定",
+  externalRegistrationNote: "偵測到 Office 中已有其他位置設定的 [[brand]] 外掛，為避免覆蓋原有設定，桌面端暫不做自動修改。如需改由桌面端管理，請先移除原有設定後再試。",
+  statusConflict: "存在同名檔案",
+  errorFileConflict: "目標資料夾中已有同名但來源不同的檔案，為避免誤刪或覆蓋，已保留原檔案。請檢查後再試。",
 }

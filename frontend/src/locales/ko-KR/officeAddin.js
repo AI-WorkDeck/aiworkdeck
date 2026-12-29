@@ -5,7 +5,7 @@ export default {
   title: "Microsoft Office 추가 기능",
   subtitle: "Word, Excel, PowerPoint에서 [[brand:obj]] 바로 사용할 수 있습니다. 한 번 설치하면 세 앱에 모두 설정됩니다.",
   chooseSiteTag: "먼저 사이트 선택",
-  chooseSitePrompt: "설치하기 전에 사용할 사이트를 선택하세요:",
+  chooseSitePrompt: "설치하기 전에 사용할 사이트를 선택하세요. 현재와 다른 사이트로 전환하면 계정 연결과 인증이 해제되어 다시 로그인해야 합니다:",
   siteMismatchNote: "설치된 추가 기능은 {installedSite}용으로 설정되어 있어 현재 사용 중인 {currentSite}와 다릅니다.",
   switchSiteBtn: "{currentSite}(으)로 전환",
   unknownSite: "다른 사이트",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Word, Excel, PowerPoint에서 [[brand]] 추가 기능을 제거할까요? Office를 다시 시작하면 적용됩니다.",
   uninstalledToast: "Office 추가 기능이 제거되었습니다. Office를 다시 시작하면 적용됩니다.",
   uninstallFailed: "제거를 완료하지 못했습니다. 실행 중인 Office 앱을 닫고 다시 시도하세요.",
+  manualSetupCreateWefHint: "상위 폴더를 열고 추가 기능 파일을 선택했습니다. 안에 \"wef\"라는 폴더가 없으면 먼저 \"wef\"라는 새 폴더를 만든 뒤 선택된 파일을 \"wef\" 폴더로 끌어다 놓고 해당 Office 앱을 다시 시작하세요.",
+  statusExternal: "다른 위치에서 설정됨",
+  externalRegistrationNote: "Office에 다른 위치에서 설정된 [[brand]] 추가 기능이 이미 있습니다. 기존 설정을 덮어쓰지 않도록 데스크톱 앱에서 변경하지 않았습니다. 데스크톱 앱으로 관리하려면 기존 설정을 먼저 제거한 뒤 다시 시도하세요.",
+  statusConflict: "동일한 이름의 파일 있음",
+  errorFileConflict: "대상 폴더에 같은 이름이지만 출처가 다른 파일이 이미 있어 덮어쓰거나 삭제하지 않고 그대로 두었습니다. 확인 후 다시 시도하세요.",
 }

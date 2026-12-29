@@ -5,7 +5,7 @@ export default {
   title: "Complemento de Microsoft Office",
   subtitle: "Usa [[brand]] directamente en Word, Excel y PowerPoint. Una sola instalación configura las tres aplicaciones.",
   chooseSiteTag: "Elige un sitio primero",
-  chooseSitePrompt: "Elige el sitio que quieres usar antes de instalar:",
+  chooseSitePrompt: "Elige tu sitio antes de instalar. Cambiar a un sitio distinto desconectará tu cuenta y borrará la autorización, por lo que tendrás que volver a iniciar sesión:",
   siteMismatchNote: "El complemento instalado corresponde a {installedSite}, que difiere de tu sitio actual {currentSite}.",
   switchSiteBtn: "Cambiar a {currentSite}",
   unknownSite: "otro sitio",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "¿Quitar el complemento de [[brand]] de Word, Excel y PowerPoint? Reinicia Office para aplicar el cambio.",
   uninstalledToast: "Complemento de Office desinstalado. Reinicia Office para aplicar.",
   uninstallFailed: "No se pudo desinstalar. Cierra las aplicaciones de Office abiertas e inténtalo de nuevo.",
+  manualSetupCreateWefHint: "Se abrió la carpeta superior y se seleccionó el archivo del complemento. Si todavía no existe una carpeta llamada «wef» dentro, crea primero una carpeta nueva llamada «wef», arrastra allí el archivo seleccionado y reinicia la aplicación de Office correspondiente.",
+  statusExternal: "Configurado en otro lugar",
+  externalRegistrationNote: "[[brand]] ya está configurado en Office desde otra ubicación. Para no sobrescribir la configuración actual, la aplicación de escritorio la dejó intacta. Elimina primero la configuración anterior si deseas gestionarla desde aquí.",
+  statusConflict: "Conflicto de archivo",
+  errorFileConflict: "Ya existe un archivo distinto con el mismo nombre en la carpeta de destino. Se conservó sin cambios para evitar sobrescribirlo o eliminarlo. Compruébalo e inténtalo de nuevo.",
 }

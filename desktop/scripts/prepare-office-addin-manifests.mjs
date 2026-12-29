@@ -60,30 +60,34 @@ function removeQuiet(file) {
 
 /**
  * Render and write manifest-<siteId>.xml for every enabled site of `loaded`.
- * Writes atomically (safe under concurrent writers on Windows, dev-board#3013) and removes stale
- * manifest-*.xml files for sites no longer enabled so switching brands never leaves extra files.
+ * Brands without optional `ids.office.addinId` (brand-schema.json) skip generation cleanly while
+ * removing any stale manifest-*.xml files so switching brands never leaves extra files behind.
+ * Writes atomically (safe under concurrent writers on Windows, dev-board#3013).
  */
 export function prepareOfficeAddinManifests({
   loaded = loadBrand(),
   outDir = DEFAULT_OUT_DIR,
   templatePath = TEMPLATE_PATH,
 } = {}) {
-  const manifestSrc = fs.readFileSync(templatePath, 'utf8')
   fs.mkdirSync(outDir, { recursive: true })
+  const addinId = String((loaded && loaded.brand && loaded.brand.ids && loaded.brand.ids.office && loaded.brand.ids.office.addinId) || '').trim()
   const written = []
   const expectedNames = new Set()
-  for (const siteId of enabledSites(loaded)) {
-    const site = loaded.brand.sites[siteId]
-    const cloudBackend = site && site.hosts && site.hosts.cloudBackend
-    if (!cloudBackend || !/^https:\/\/[^\s/]+/.test(cloudBackend)) continue
-    const baseUrl = `${cloudBackend.replace(/\/+$/, '')}/office-addin`
-    const brandUrl = (site.web && site.web.origin) || ''
-    const { xml } = renderManifestXml({ manifestSrc, loaded, baseUrl, brandUrl })
-    const fileName = `manifest-${siteId}.xml`
-    const file = path.join(outDir, fileName)
-    writeAtomic(file, xml)
-    expectedNames.add(fileName)
-    written.push({ siteId, file, baseUrl })
+  if (addinId) {
+    const manifestSrc = fs.readFileSync(templatePath, 'utf8')
+    for (const siteId of enabledSites(loaded)) {
+      const site = loaded.brand.sites[siteId]
+      const cloudBackend = site && site.hosts && site.hosts.cloudBackend
+      if (!cloudBackend || !/^https:\/\/[^\s/]+/.test(cloudBackend)) continue
+      const baseUrl = `${cloudBackend.replace(/\/+$/, '')}/office-addin`
+      const brandUrl = (site.web && site.web.origin) || ''
+      const { xml } = renderManifestXml({ manifestSrc, loaded, baseUrl, brandUrl })
+      const fileName = `manifest-${siteId}.xml`
+      const file = path.join(outDir, fileName)
+      writeAtomic(file, xml)
+      expectedNames.add(fileName)
+      written.push({ siteId, file, baseUrl })
+    }
   }
   for (const name of fs.readdirSync(outDir)) {
     if (/^manifest-[a-z0-9_-]+\.xml$/i.test(name) && !expectedNames.has(name)) {

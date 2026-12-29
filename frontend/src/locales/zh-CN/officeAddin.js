@@ -5,7 +5,7 @@ export default {
   title: "Microsoft Office 插件",
   subtitle: "在 Word、Excel 和 PowerPoint 里直接使用 [[brand]]，安装一次即可在三个应用中使用。",
   chooseSiteTag: "请先选择站点",
-  chooseSitePrompt: "安装前请先选择你要使用的站点：",
+  chooseSitePrompt: "安装前请先选择你要使用的站点。如切换到与当前不同的站点，将断开已连接的账户并清除授权，需要重新登录：",
   siteMismatchNote: "当前已安装的插件对应 {installedSite}，与你现在使用的 {currentSite} 不一致。",
   switchSiteBtn: "切换为 {currentSite}",
   unknownSite: "其他站点",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "确定卸载 Word、Excel 和 PowerPoint 中的 [[brand]] 插件吗？卸载后重启 Office 即可生效。",
   uninstalledToast: "Office 插件已卸载，重启 Office 后生效",
   uninstallFailed: "未能完成卸载，请关闭正在运行的 Office 应用后重试。",
+  manualSetupCreateWefHint: "已为你打开上级文件夹并选中插件文件。如果里面还没有名为“wef”的文件夹，请先新建一个名为“wef”的文件夹，再将选中的文件拖进“wef”文件夹，最后重启对应的 Office 应用即可。",
+  statusExternal: "已由其他位置配置",
+  externalRegistrationNote: "检测到 Office 中已有其他位置配置的 [[brand]] 插件，为避免覆盖原有设置，桌面端暂不做自动修改。如需改由桌面端管理，请先移除原有配置后再试。",
+  statusConflict: "存在同名文件",
+  errorFileConflict: "目标文件夹中已有同名但来源不同的文件，为避免误删或覆盖，已保留原文件。请检查后再试。",
 }

@@ -21,7 +21,7 @@
           :is="'button'"
           type="button"
           class="oa-btn oa-btn-primary"
-          :disabled="busy || loading"
+          :disabled="busy || loading || status.externalRegistration"
           @click="handleInstall"
         >
           {{ primaryActionLabel }}
@@ -61,6 +61,13 @@
     <view v-if="status.siteMismatch" class="oa-banner oa-banner-warn" role="status">
       <text class="oa-banner-text">
         {{ $t('officeAddin.siteMismatchNote', { installedSite: installedSiteLabel, currentSite: currentSiteLabel }) }}
+      </text>
+    </view>
+
+    <!-- Windows 已指向其他自定义位置：先不动，在界面说明由其他方式管理 -->
+    <view v-if="status.externalRegistration" class="oa-banner oa-banner-warn" role="status">
+      <text class="oa-banner-text">
+        {{ $t('officeAddin.externalRegistrationNote') }}
       </text>
     </view>
 
@@ -128,7 +135,7 @@
         </component>
       </view>
       <text v-if="manualOpened" class="oa-subnote">
-        {{ $t('officeAddin.manualSetupHint') }}
+        {{ manualOpenedParent ? $t('officeAddin.manualSetupCreateWefHint') : $t('officeAddin.manualSetupHint') }}
       </text>
     </view>
 
@@ -155,6 +162,7 @@
 
 <script>
 import SettingsSection from '@/components/settings/SettingsSection.vue'
+import { HAS_OFFICE_ADDIN } from '@/config/brand.js'
 import { host } from '@/services/host.js'
 import { getSiteStatus, selectSite } from '@/services/api.js'
 import { resetSiteLinks } from '@/utils/siteLinks.js'
@@ -174,6 +182,8 @@ const EMPTY_STATUS = () => ({
   partial: false,
   anyInstalled: false,
   permissionDenied: false,
+  fileConflict: false,
+  externalRegistration: false,
   installedSiteId: null,
   siteMismatch: false,
   needsUpdate: false,
@@ -190,6 +200,7 @@ export default {
       uninstalling: false,
       selectingSite: false,
       manualOpened: false,
+      manualOpenedParent: false,
       errorMessage: '',
       apiSite: null,
       status: EMPTY_STATUS(),
@@ -197,7 +208,7 @@ export default {
   },
   computed: {
     supported() {
-      return Boolean(host.officeAddin && this.status && this.status.supported)
+      return Boolean(HAS_OFFICE_ADDIN && host.officeAddin && this.status && this.status.supported)
     },
     busy() {
       return this.installing || this.uninstalling || this.selectingSite
@@ -242,16 +253,18 @@ export default {
       return this.$t('officeAddin.installBtn')
     },
     winDotClass() {
-      if (this.status.siteMismatch) return 'is-warn'
+      if (this.status.siteMismatch || this.status.externalRegistration || this.status.fileConflict) return 'is-warn'
       if (this.status.installed) return 'is-ok'
       return 'is-idle'
     },
     winStatusTextClass() {
-      if (this.status.siteMismatch) return 'is-warn'
+      if (this.status.siteMismatch || this.status.externalRegistration || this.status.fileConflict) return 'is-warn'
       if (this.status.installed) return 'is-ok'
       return 'is-idle'
     },
     winStatusLabel() {
+      if (this.status.externalRegistration) return this.$t('officeAddin.statusExternal')
+      if (this.status.fileConflict) return this.$t('officeAddin.statusConflict')
       if (this.status.siteMismatch) return this.$t('officeAddin.statusMismatch')
       if (this.status.needsUpdate) return this.$t('officeAddin.statusUpdateAvailable')
       if (this.status.installed) return this.$t('officeAddin.statusInstalled')
@@ -281,17 +294,18 @@ export default {
     },
     dotClass(st) {
       if (st === 'installed') return this.status.siteMismatch ? 'is-warn' : 'is-ok'
-      if (st === 'permission-denied' || st === 'error') return 'is-warn'
+      if (st === 'permission-denied' || st === 'conflict' || st === 'error') return 'is-warn'
       return 'is-idle'
     },
     statusTextClass(st) {
       if (st === 'installed') return this.status.siteMismatch ? 'is-warn' : 'is-ok'
-      if (st === 'permission-denied' || st === 'error') return 'is-warn'
+      if (st === 'permission-denied' || st === 'conflict' || st === 'error') return 'is-warn'
       return 'is-idle'
     },
     hostStatusLabel(st) {
       if (st === 'installed') return this.$t('officeAddin.statusInstalled')
       if (st === 'permission-denied') return this.$t('officeAddin.statusNeedsPermission')
+      if (st === 'conflict') return this.$t('officeAddin.statusConflict')
       if (st === 'error') return this.$t('officeAddin.statusFailed')
       return this.$t('officeAddin.statusNotInstalled')
     },
@@ -301,8 +315,8 @@ export default {
         apiCurrentSite: (this.apiSite && this.apiSite.current) || '',
       }
     },
-    async refresh({ probeDisk = false } = {}) {
-      if (!host.officeAddin || typeof host.officeAddin.getStatus !== 'function') {
+    async refresh() {
+      if (!HAS_OFFICE_ADDIN || !host.officeAddin || typeof host.officeAddin.getStatus !== 'function') {
         this.loading = false
         return
       }
@@ -313,7 +327,7 @@ export default {
         } catch (_) {
           this.apiSite = null
         }
-        const st = await host.officeAddin.getStatus({ ...this.siteOpts(), probeDisk })
+        const st = await host.officeAddin.getStatus(this.siteOpts())
         if (st && typeof st === 'object') {
           this.status = { ...EMPTY_STATUS(), ...st }
         }
@@ -342,12 +356,13 @@ export default {
       this.installing = true
       this.errorMessage = ''
       this.manualOpened = false
+      this.manualOpenedParent = false
       try {
         const res = await host.officeAddin.install(this.siteOpts())
         if (res && res.status) {
           this.status = { ...EMPTY_STATUS(), ...res.status }
         } else {
-          await this.refresh({ probeDisk: true })
+          await this.refresh()
         }
         if (res && res.ok) {
           uni.showToast({ title: this.$t('officeAddin.installedToast'), icon: 'none' })
@@ -355,6 +370,10 @@ export default {
           this.status.siteChosen = false
         } else if (res && res.code === 'PERMISSION_DENIED') {
           // Handled inline by the macOS permission guidance banner
+        } else if (res && res.code === 'EXTERNAL_REGISTRATION') {
+          // Handled inline by the externalRegistration warning banner
+        } else if (res && res.code === 'FOREIGN_FILE_CONFLICT') {
+          this.errorMessage = this.$t('officeAddin.errorFileConflict')
         } else {
           this.errorMessage = this.isMac
             ? this.$t('officeAddin.installFailedMac')
@@ -384,15 +403,20 @@ export default {
       this.uninstalling = true
       this.errorMessage = ''
       this.manualOpened = false
+      this.manualOpenedParent = false
       try {
         const res = await host.officeAddin.uninstall(this.siteOpts())
         if (res && res.status) {
           this.status = { ...EMPTY_STATUS(), ...res.status }
         } else {
-          await this.refresh({ probeDisk: true })
+          await this.refresh()
         }
         if (res && res.ok) {
           uni.showToast({ title: this.$t('officeAddin.uninstalledToast'), icon: 'none' })
+        } else if (res && res.code === 'EXTERNAL_REGISTRATION') {
+          // Handled inline by the externalRegistration warning banner
+        } else if (res && res.code === 'FOREIGN_FILE_CONFLICT') {
+          this.errorMessage = this.$t('officeAddin.errorFileConflict')
         } else if (!res || res.code !== 'PERMISSION_DENIED') {
           this.errorMessage = this.$t('officeAddin.uninstallFailed')
         }
@@ -412,7 +436,10 @@ export default {
         .filter((h) => h.status === 'permission-denied' || h.status === 'error')
         .map((h) => h.id)
       const res = await host.officeAddin.revealManual({ ...this.siteOpts(), hostIds: deniedIds })
-      if (res && res.ok) this.manualOpened = true
+      if (res && res.ok) {
+        this.manualOpened = true
+        this.manualOpenedParent = Boolean(res.openedParentFolder)
+      }
     },
     handleDownloadFallback() {
       const siteId = this.status.targetSiteId || (this.apiSite && this.apiSite.current) || ''

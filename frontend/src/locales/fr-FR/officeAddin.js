@@ -5,7 +5,7 @@ export default {
   title: "Complément Microsoft Office",
   subtitle: "Utilisez [[brand]] directement dans Word, Excel et PowerPoint. Une seule installation configure les trois applications.",
   chooseSiteTag: "Choisissez d’abord un site",
-  chooseSitePrompt: "Choisissez le site que vous souhaitez utiliser avant l’installation :",
+  chooseSitePrompt: "Choisissez votre site avant l’installation. Passer à un site différent déconnectera votre compte et réinitialisera l’autorisation ; vous devrez vous reconnecter :",
   siteMismatchNote: "Le complément installé est configuré pour {installedSite}, qui diffère de votre site actuel {currentSite}.",
   switchSiteBtn: "Passer à {currentSite}",
   unknownSite: "un autre site",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Supprimer le complément [[brand]] de Word, Excel et PowerPoint ? Redémarrez Office pour appliquer le changement.",
   uninstalledToast: "Complément Office désinstallé. Redémarrez Office pour appliquer.",
   uninstallFailed: "Impossible de terminer la désinstallation. Fermez les applications Office ouvertes et réessayez.",
+  manualSetupCreateWefHint: "Le dossier parent a été ouvert et le fichier du complément a été sélectionné. S’il ne contient pas encore de dossier nommé « wef », créez un nouveau dossier nommé « wef », glissez-y le fichier sélectionné, puis redémarrez l’application Office concernée.",
+  statusExternal: "Configuré ailleurs",
+  externalRegistrationNote: "[[brand]] est déjà configuré dans Office depuis un autre emplacement. Pour éviter d’écraser la configuration existante, l’application de bureau ne l’a pas modifiée. Supprimez d’abord l’ancienne configuration si vous souhaitez la gérer ici.",
+  statusConflict: "Conflit de fichier",
+  errorFileConflict: "Un autre fichier portant le même nom existe déjà dans le dossier cible. Il a été conservé intact pour éviter tout écrasement ou suppression accidentelle. Vérifiez puis réessayez.",
 }

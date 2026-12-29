@@ -5,7 +5,7 @@ export default {
   title: "Add-in Microsoft Office",
   subtitle: "Gunakan [[brand]] langsung di Word, Excel, dan PowerPoint. Sekali pasang untuk ketiga aplikasi sekaligus.",
   chooseSiteTag: "Pilih situs dulu",
-  chooseSitePrompt: "Pilih situs yang ingin digunakan sebelum memasang:",
+  chooseSitePrompt: "Pilih situs yang ingin digunakan sebelum memasang. Beralih ke situs yang berbeda dari saat ini akan memutuskan akun dan menghapus otorisasi sehingga Anda perlu masuk kembali:",
   siteMismatchNote: "Add-in yang terpasang mengarah ke {installedSite}, berbeda dari {currentSite} yang sedang Anda gunakan.",
   switchSiteBtn: "Beralih ke {currentSite}",
   unknownSite: "situs lain",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Hapus add-in [[brand]] dari Word, Excel, dan PowerPoint? Mulai ulang Office agar perubahan berlaku.",
   uninstalledToast: "Add-in Office dihapus. Mulai ulang Office untuk menerapkan.",
   uninstallFailed: "Gagal menghapus add-in. Tutup aplikasi Office yang berjalan lalu coba lagi.",
+  manualSetupCreateWefHint: "Folder induk telah dibuka dan berkas add-in telah disorot. Jika belum ada folder bernama \"wef\" di dalamnya, buat folder baru bernama \"wef\", seret berkas yang disorot ke dalam folder \"wef\", lalu mulai ulang aplikasi Office terkait.",
+  statusExternal: "Diatur dari lokasi lain",
+  externalRegistrationNote: "[[brand]] sudah terpasang di Office dari lokasi lain. Agar tidak menimpa pengaturan yang ada, aplikasi desktop tidak mengubahnya. Hapus pengaturan lama terlebih dahulu jika ingin dikelola oleh aplikasi desktop.",
+  statusConflict: "Konflik berkas",
+  errorFileConflict: "Berkas lain dengan nama yang sama sudah ada di folder tujuan. Berkas asli dipertahankan agar tidak tertimpa atau terhapus. Silakan periksa lalu coba lagi.",
 }

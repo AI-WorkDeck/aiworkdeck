@@ -5,7 +5,7 @@ export default {
   title: "Suplemento do Microsoft Office",
   subtitle: "Use o [[brand]] diretamente no Word, Excel e PowerPoint. Uma única instalação configura os três aplicativos.",
   chooseSiteTag: "Escolha um site primeiro",
-  chooseSitePrompt: "Escolha qual site você deseja usar antes de instalar:",
+  chooseSitePrompt: "Escolha seu site antes de instalar. Trocar para um site diferente desconectará sua conta e limpará a autorização, exigindo novo login:",
   siteMismatchNote: "O suplemento instalado aponta para {installedSite}, diferente do seu {currentSite} atual.",
   switchSiteBtn: "Mudar para {currentSite}",
   unknownSite: "outro site",
@@ -40,4 +40,9 @@ export default {
   uninstallConfirmBody: "Remover o suplemento [[brand]] do Word, Excel e PowerPoint? Reinicie o Office para aplicar a alteração.",
   uninstalledToast: "Suplemento do Office desinstalado. Reinicie o Office para aplicar.",
   uninstallFailed: "Não foi possível desinstalar. Feche os aplicativos do Office abertos e tente novamente.",
+  manualSetupCreateWefHint: "A pasta superior foi aberta e o arquivo do suplemento foi selecionado. Se ainda não houver uma pasta chamada \"wef\" dentro dela, crie primeiro uma nova pasta chamada \"wef\", arraste o arquivo selecionado para dentro de \"wef\" e reinicie o aplicativo do Office.",
+  statusExternal: "Configurado em outro local",
+  externalRegistrationNote: "O [[brand]] já está configurado no Office a partir de outro local. Para evitar sobrescrever a configuração existente, o aplicativo desktop não fez alterações. Remova a configuração anterior primeiro se quiser gerenciá-la por aqui.",
+  statusConflict: "Conflito de arquivo",
+  errorFileConflict: "Já existe um arquivo diferente com o mesmo nome na pasta de destino. Ele foi mantido intacto para evitar sobrescrita ou exclusão acidental. Verifique e tente novamente.",
 }
