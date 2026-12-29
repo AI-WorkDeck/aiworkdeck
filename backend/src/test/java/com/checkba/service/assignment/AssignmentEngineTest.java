@@ -2281,7 +2281,10 @@ class AssignmentEngineTest {
             return platform;
         }
 
+        final List<Long> issued = new ArrayList<>();
+
         @Override public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
+            issued.add(run.getId());
             return "conv-" + UUID.randomUUID();
         }
 
@@ -2399,6 +2402,7 @@ class AssignmentEngineTest {
 
         engine.dispatch();
 
+        assertTrue(runner.issued.isEmpty(), "no conversation is issued for the deleted case");
         assertTrue(runner.started.isEmpty(), "no model is asked");
     }
 
