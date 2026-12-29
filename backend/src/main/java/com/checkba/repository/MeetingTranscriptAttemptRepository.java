@@ -32,7 +32,7 @@ public interface MeetingTranscriptAttemptRepository extends JpaRepository<Meetin
 
     /** Must commit before the request goes out: a crash after this point must not read as "nothing was sent". */
     @Transactional @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update MeetingTranscriptAttempt a set a.delivery='UNCONFIRMED', a.unusedReason=null, a.deliveredAt=:at"
+    @Query("update MeetingTranscriptAttempt a set a.delivery='UNCONFIRMED', a.unusedReason=null, a.sentAt=:at"
             + " where a.attemptId=:id and a.delivery='NOT_SENT' and a.termsJson<>'[]'" + CURRENT)
     int markSending(@Param("id") String attemptId, @Param("at") Instant at);
 

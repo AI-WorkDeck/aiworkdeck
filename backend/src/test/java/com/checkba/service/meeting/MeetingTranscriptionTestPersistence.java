@@ -17,6 +17,10 @@ final class MeetingTranscriptionTestPersistence {
             m.setAttemptId(((com.checkba.model.entity.MeetingTranscriptAttempt) inv.getArgument(1)).getAttemptId());
             return repo.save(m);
         });
+        var submitted = java.util.concurrent.ConcurrentHashMap.<String>newKeySet();
+        when(repo.enterSubmission(any(), anyString())).thenAnswer(inv -> repo.findById(inv.getArgument(0))
+                .filter(m -> inv.getArgument(1).equals(m.getAttemptId())).isPresent() && submitted.add(inv.getArgument(1)));
+        when(repo.mayHaveSubmitted(anyString())).thenAnswer(inv -> submitted.contains(inv.<String>getArgument(0)));
         doAnswer(inv -> {
             MeetingRecording m = repo.findById(inv.getArgument(0)).orElse(null);
             if (m == null || !inv.getArgument(1).equals(m.getAttemptId())
