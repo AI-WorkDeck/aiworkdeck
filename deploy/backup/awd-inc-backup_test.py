@@ -43,6 +43,11 @@ GIT_ENV = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null
                GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
 
 
+def read(path, mode="r"):
+    with open(path, mode) as f:
+        return f.read()
+
+
 def git(*args, **kw):
     return subprocess.run(["git"] + list(args), env=GIT_ENV, check=True, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, **kw).stdout.decode().strip()
@@ -128,7 +133,7 @@ class Case(unittest.TestCase):
                 for n in dirs + files:
                     p = os.path.join(d, n)
                     st = os.lstat(p)
-                    kind = os.readlink(p) if os.path.islink(p) else None if os.path.isdir(p) else open(p, "rb").read()
+                    kind = os.readlink(p) if os.path.islink(p) else None if os.path.isdir(p) else read(p, "rb")
                     mt = None if os.path.islink(p) else st.st_mtime_ns
                     res[os.path.relpath(p, os.fsencode(root))] = (B.stat.S_IFMT(st.st_mode), kind, mt,
                                                                   None if os.path.islink(p) else st.st_mode)
@@ -259,7 +264,7 @@ class BackupRestore(Case):
         _, out = self.restore()
         self.same_tree(self.data, out + "/cloud/data")
         _, out = self.restore(first)
-        self.assertEqual(open(out + "/cloud/data/projects/1/copy.docx", "rb").read(), b"contract")
+        self.assertEqual(read(out + "/cloud/data/projects/1/copy.docx", "rb"), b"contract")
         self.assertTrue(os.path.exists(out + "/cloud/data/projects/1/private.key"))
 
     def test_same_size_and_mtime_but_new_content(self):
@@ -272,7 +277,7 @@ class BackupRestore(Case):
         self.fake.time += DAY
         self.backup()
         _, out = self.restore()
-        self.assertEqual(open(out + "/cloud/data/projects/1/a", "rb").read(), b"two")
+        self.assertEqual(read(out + "/cloud/data/projects/1/a", "rb"), b"two")
 
     def test_renewal_rereads_the_file(self):
         """Content whose timestamps were forged must not be uploaded under the old name."""
@@ -291,7 +296,7 @@ class BackupRestore(Case):
                 for v in vs:
                     self.assertEqual(key, self.blob(v["data"]))
         _, out = self.restore()
-        self.assertEqual(open(out + "/cloud/data/projects/1/a", "rb").read(), b"evil")
+        self.assertEqual(read(out + "/cloud/data/projects/1/a", "rb"), b"evil")
 
     def test_renewed_every_five_days(self):
         self.write("projects/1/a", b"kept")
@@ -469,7 +474,7 @@ class BackupRestore(Case):
         self.backup(db_export=["/bin/sh", "-c", 'env > "$1/env"; echo x > "%s"' % late, "sh"])
         _, out = self.restore()
         self.assertTrue(os.path.exists(out + "/cloud/data/projects/late"))
-        self.assertNotIn("OSS_", open(out + "/db/env").read())
+        self.assertNotIn("OSS_", read(out + "/db/env"))
 
     def restless(self, path):
         """Makes the file look changed after every single read."""
@@ -856,7 +861,7 @@ class Verifying(Case):
         alerts, _ = self.verify(overdue_out=out)
         self.assertEqual(len(alerts), 1)
         self.assertRegex(alerts[0], r"超过 27 天.*当前版本 [1-9]")
-        rows = [line.split("\t") for line in open(out).read().splitlines()[1:]]
+        rows = [line.split("\t") for line in read(out).splitlines()[1:]]
         by_key = {r[0]: r for r in rows}
         self.assertEqual(by_key[self.blob(b"deleted by its user")][3:], ["yes", "yes"])
         # still in use: the overdue version may go because a newer upload of it exists
@@ -868,7 +873,7 @@ class Verifying(Case):
         self.fake.objects[key] = self.fake.objects[key][:1]
         out = os.path.join(self.tmp, "overdue.tsv")
         self.verify(overdue_out=out)
-        row = [r for r in open(out).read().splitlines() if r.startswith(key)][0]
+        row = [r for r in read(out).splitlines() if r.startswith(key)][0]
         self.assertTrue(row.endswith("\tNO"))
         self.assertTrue(self.deletable(out))
         # A newer upload under the same name does not count when its content is another one.
@@ -925,7 +930,7 @@ class Verifying(Case):
         with open(out) as f:
             self.assertIn(used + "\tCAEQ/+a==\t", f.read())
         self.fake.objects[used][0]["id"] = "V1\tx"
-        self.assertNotIn(used + "\tV1\t", open(out).read() if self.deletable(out) else "")
+        self.assertNotIn(used + "\tV1\t", read(out) if self.deletable(out) else "")
 
     def test_old_delete_markers(self):
         self.fake.put("inc/blobs/" + "0" * 64, b"", marker=True)
@@ -967,10 +972,10 @@ class Verifying(Case):
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
         os.environ.update(env)
         self.assertEqual(B.main(["verify", "--config", path]), 0)
-        self.assertIn("[正常] 备份核对 " + conf["prefix"], open(box).read())
+        self.assertIn("[正常] 备份核对 " + conf["prefix"], read(box))
         self.fake.fault = lambda *a: 500
         self.assertEqual(B.main(["verify", "--config", path]), 2)
-        self.assertIn("没跑完", open(box).read())
+        self.assertIn("没跑完", read(box))
 
 
 class Timeline(Case):
@@ -1003,7 +1008,7 @@ class Timeline(Case):
         for back in (1, 7, 15):  # index -15 is the backup made 14 days before the last one
             result, out = self.restore(self.promised[-back])
             self.assertEqual(result["missing"], [])
-            self.assertEqual(open(out + "/cloud/data/projects/1/daily", "rb").read(), b"day %d" % (40 - back))
+            self.assertEqual(read(out + "/cloud/data/projects/1/daily", "rb"), b"day %d" % (40 - back))
         self.assertLess(sum("/blobs/" in k for k in self.fake.objects), 30)
 
     def test_deleted_file_is_gone_in_time(self):
@@ -1182,7 +1187,7 @@ class Databases(Case):
         self.assertEqual(check["bad"], [])
         with gzip.open(out + "/db/pg-globals.sql.gz") as f:
             self.assertIn(b"CREATE ROLE", f.read())
-        self.assertEqual(open(out + "/db/pg-inc_src.rows").read(), "public.e\t0\npublic.t\t57\n")
+        self.assertEqual(read(out + "/db/pg-inc_src.rows"), "public.e\t0\npublic.t\t57\n")
         psql("create database inc_dst;")
         self.addCleanup(psql, "drop database inc_dst;")
         subprocess.run(["pg_restore", "-U", "postgres", "--exit-on-error", "-d", "inc_dst", out + "/db/pg-inc_src.dump"], check=True)
