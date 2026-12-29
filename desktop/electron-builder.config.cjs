@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The brand's part of the electron-builder configuration. package.json "build" extends this file, so every
 // `electron-builder` call gets it; everything that is the same for all brands stays in package.json.
-// Loading it also writes two git-ignored files the build reads:
-//   bundled/brand/brand.json       packaged as resources/brand.json, read by main/brand.js
-//   build/win/generated/brand.nsh  the NSIS defines of build/installer.nsh
+// Loading it also writes three git-ignored outputs the build reads:
+//   bundled/brand/brand.json                  packaged as resources/brand.json, read by main/brand.js
+//   build/win/generated/brand.nsh             the NSIS defines of build/installer.nsh
+//   bundled/office-addin/manifest-<site>.xml  packaged as resources/office-addin/, installed by main/services/office-addin-service.js
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
@@ -131,15 +133,58 @@ function packagedBrand(loaded, env = process.env) {
 
 function write(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, text)
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  try {
+    fs.writeFileSync(tmp, text)
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.renameSync(tmp, file)
+        break
+      } catch (err) {
+        if (process.platform !== 'win32' || (err.code !== 'EPERM' && err.code !== 'EACCES') || attempt >= 10) throw err
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * (attempt + 1))
+      }
+    }
+  } catch (err) {
+    try { fs.unlinkSync(tmp) } catch {}
+    throw err
+  }
+}
+
+function buildAndWrite(outDir = __dirname) {
+  const loaded = loadBrand()
+  const resolved = path.resolve(outDir)
+  write(path.join(resolved, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
+  write(path.join(resolved, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
+  execFileSync(
+    process.execPath,
+    [path.join(__dirname, 'scripts/prepare-office-addin-manifests.mjs'), '--out', path.join(resolved, 'bundled/office-addin'), '--quiet'],
+    { stdio: ['ignore', 'ignore', 'inherit'] },
+  )
+  return {
+    ...builderConfig(loaded),
+    beforePack: () => {
+      if (resolved !== __dirname) {
+        throw new Error(`Cannot package with redirected brand output (${resolved}); electron-builder reads desktop/bundled/brand/brand.json and desktop/build/win/generated/brand.nsh.`)
+      }
+      return drawMissingArt(loaded)
+    },
+  }
 }
 
 module.exports = () => {
-  const loaded = loadBrand()
-  write(path.join(__dirname, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
-  write(path.join(__dirname, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
-  execFileSync(process.execPath, [path.join(__dirname, 'scripts/prepare-office-addin-manifests.mjs')], { stdio: 'inherit' })
-  return { ...builderConfig(loaded), beforePack: () => drawMissingArt(loaded) }
+  if (process.env.AWD_BRAND_BUILD_OUT_DIR) {
+    throw new Error(
+      'AWD_BRAND_BUILD_OUT_DIR cannot be set during packaging: desktop/package.json extraResources and ' +
+      'desktop/build/installer.nsh always read desktop/bundled/brand/brand.json and desktop/build/win/generated/brand.nsh. ' +
+      'Unset AWD_BRAND_BUILD_OUT_DIR before running electron-builder.'
+    )
+  }
+  return buildAndWrite(__dirname)
+}
+module.exports.loadForOutDir = (outDir) => {
+  if (!outDir) throw new Error('loadForOutDir requires an output directory')
+  return buildAndWrite(outDir)
 }
 module.exports.builderConfig = builderConfig
 module.exports.nsisDefines = nsisDefines

@@ -68,6 +68,7 @@ public class McpEvidenceRetriever implements EvidenceRetriever {
 
     @Override
     public List<EvidenceItem> retrieve(EvidenceQuery query) {
+        if (query.remoteReadOnly()) return List.of();
         Map<String, Object> args = new HashMap<>();
         args.put("workspace_id", query.workspaceId());
         args.put("query", query.query());

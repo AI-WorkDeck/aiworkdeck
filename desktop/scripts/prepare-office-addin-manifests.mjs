@@ -50,9 +50,12 @@ export function prepareOfficeAddinManifests({
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const outIdx = process.argv.indexOf('--out')
+  const quiet = process.argv.includes('--quiet')
   const outDir = outIdx >= 0 && process.argv[outIdx + 1] ? path.resolve(process.argv[outIdx + 1]) : DEFAULT_OUT_DIR
   const written = prepareOfficeAddinManifests({ outDir })
-  for (const item of written) {
-    console.log(`[prepare-office-addin-manifests] ${item.siteId} -> ${path.relative(REPO_DIR, item.file)} (${item.baseUrl})`)
+  if (!quiet) {
+    for (const item of written) {
+      console.log(`[prepare-office-addin-manifests] ${item.siteId} -> ${path.relative(REPO_DIR, item.file)} (${item.baseUrl})`)
+    }
   }
 }
