@@ -54,6 +54,8 @@ export default {
     ACCESS: '权限拒绝',
   },
   action: {
+    FIRM_WORKFLOW_REASSIGNED: "改派利冲审批",
+    FIRM_WORKFLOW_WITHDRAWN: "撤回利冲申请",
     LOGIN: '登录',
     LOGIN_FAILED: '登录',
     DEVICE_TOKEN_ISSUED: '设备连接（签发设备令牌）',
@@ -91,6 +93,8 @@ export default {
     ACCOUNT_API_KEY_REVOKED: '吊销账户 Key',
   },
   detail: {
+    reviewerChanged: "审批人由{from}改为{to}",
+    reviewWithdrawn: "申请已撤回，原审批人：{from}",
     sep: '；',
     roleChanged: '由{from}改为{to}',
     role: '角色：{role}',
