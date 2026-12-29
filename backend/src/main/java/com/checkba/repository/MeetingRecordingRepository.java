@@ -10,7 +10,10 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 
 @Repository
-public interface MeetingRecordingRepository extends JpaRepository<MeetingRecording, Long> {
+public interface MeetingRecordingRepository extends JpaRepository<MeetingRecording, Long>, MeetingOriginalPersistence {
+
+    @org.springframework.data.jpa.repository.Query("select m.id from MeetingRecording m where m.id > :afterId order by m.id")
+    List<Long> originalBackfillPage(@org.springframework.data.repository.query.Param("afterId") long afterId, org.springframework.data.domain.Pageable page);
 
     List<MeetingRecording> findByProjectIdOrderByCreatedAtDesc(Long projectId);
 

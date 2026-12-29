@@ -45,6 +45,20 @@ class MeetingRecordingFileAccessTest {
         when(transcription.attachProgress(meeting)).thenReturn(meeting);
         mvc = MockMvcBuilders.standaloneSetup(new MeetingRecordingController(meetings, transcription, members, files, access)).build();
     }
+    @Test void originalsFollowAudioAclAndHaveNoEditRoute() throws Exception {
+        when(meetings.originals(20L)).thenReturn(List.of());
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            mvc.perform(get("/api/meetings/20/originals").header("X-Session-Id", "s")).andExpect(status().isForbidden());
+            verify(meetings, never()).originals(any());
+            audio.setClientVisible(true);
+            mvc.perform(get("/api/meetings/20/originals").header("X-Session-Id", "s")).andExpect(status().isOk());
+            audio.setClientVisible(false);
+            mvc.perform(get("/api/meetings/20/originals").header("X-Session-Id", "s")).andExpect(status().isForbidden());
+            mvc.perform(patch("/api/meetings/20/originals").header("X-Session-Id", "s")).andExpect(status().isMethodNotAllowed());
+        }
+    }
+
     void role(String role) { User user = new User(); user.setRole(role); when(users.findById(7L)).thenReturn(Optional.of(user)); }
     @Test void privateAudioTranscriptHiddenAtEveryReadEndpoint() throws Exception {
         try (var auth = mockStatic(AuthController.class)) {

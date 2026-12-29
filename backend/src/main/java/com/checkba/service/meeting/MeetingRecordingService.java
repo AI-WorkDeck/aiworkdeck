@@ -240,7 +240,7 @@ public class MeetingRecordingService {
     @Transactional
     public void delete(Long meetingId, Long userId) {
         MeetingRecording meeting = get(meetingId);
-        meetingRepository.delete(meeting);
+        meetingRepository.deleteWithOriginals(meetingId);
         if (meeting.getAudioFileId() != null && !Boolean.FALSE.equals(meeting.getOwnsAudioFile())) {
             try {
                 projectFileService.delete(meeting.getAudioFileId(), userId);
@@ -276,6 +276,12 @@ public class MeetingRecordingService {
         String custom = names.get(speakerId);
         if (custom != null && !custom.isBlank()) return custom;
         return LangText.of("说话人" + speakerId, "Speaker " + speakerId);
+    }
+
+    /** Caller must use the same source-file read permission as the recording. */
+    public List<com.checkba.model.entity.MeetingTranscriptOriginal> originals(Long meetingId) {
+        meetingRepository.preserveLegacy(meetingId);
+        return meetingRepository.readOriginals(meetingId);
     }
 
     /** 转写稿渲染成纯文本（AI 工具与导出共用）。 */
