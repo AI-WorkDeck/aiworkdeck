@@ -120,7 +120,15 @@ test('「修订与批注署名」设了就优先于昵称；清空回落昵称�
 // display name, never an email or phone, masked or not; with no name, ask once (D8 prompt).
 test('masked or plain email / phone is never a redline author; the next real name wins', async () => {
   const { needsAuthorPrompt } = await import('../../src/utils/editorAuthor.js')
-  for (const id of ['l*****@gmail.com', 'lu.zhiwei@example.com', '138****1234', '+86 138 0013 8000', '13800138000']) {
+  for (const id of [
+    'l*****@gmail.com', 'lu.zhiwei@example.com', '138****1234', '+86 138 0013 8000', '13800138000',
+    '\uff11\uff13\uff18\uff10\uff10\uff10\uff10\uff11\uff12\uff13\uff14',
+    '\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669',
+    '\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9',
+    '\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f',
+    '\u0e51\u0e52\u0e53\u0e54\u0e55\u0e56\u0e57\u0e58',
+    '13800001234\u0085',
+  ]) {
     assert.equal(pickAuthorName({ displayName: id }), '', id)
     assert.equal(needsAuthorPrompt({ override: '', resolvedName: pickAuthorName({ displayName: id }), dismissed: false }), true, id)
   }
