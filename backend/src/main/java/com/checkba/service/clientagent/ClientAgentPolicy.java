@@ -232,7 +232,8 @@ public final class ClientAgentPolicy {
      * appeal/evidence deadlines, rescheduling, and property holds without a literal hearing/trial keyword.
      */
     private static String caseSpecificUrgentMatch(String q) {
-        for (String s : splitSentences(q)) {
+        for (String raw : splitSentences(q)) {
+            String s = removeGapsBetweenHan(raw);
             if (s.isEmpty()) continue;
             if (s.contains("收到") && s.contains("法院")) return "收到法院材料";
             if (s.contains("法院") && containsAny(s, "票子", "一张纸", "寄到", "打电话", "来电")) return "法院通知";

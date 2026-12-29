@@ -196,7 +196,20 @@ class ClientAgentPolicyTest {
                 "開庭是下週三",
                 "下週三開庭，流程是什麼",
                 "收到傳票了",
-                "帳戶被凍結")) {
+                "帳戶被凍結",
+                // PR #2867 r4 review: Traditional 舉證 + split characters in per-sentence rules
+                "舉證期限快到了",
+                "舉證最晚哪天",
+                "舉證什麼時候截止",
+                "收 到 法 院 的信",
+                "法 院 打 电 话 来了",
+                "明天 去 法 院 要带什么",
+                "我 想 上 诉",
+                "上 诉 还来得及吗",
+                "判 决 下 来 了",
+                "证 据 最 晚 哪天交",
+                "举-证什么时候截止",
+                "我 的 庭 改 期 了吗")) {
             var r = ClientAgentPolicy.precheck(DEF, urgent);
             assertNotNull(r, "expected urgent escalation for: " + urgent);
             assertEquals(ClientAgentPolicy.Reason.URGENT, r.reason(), urgent);
