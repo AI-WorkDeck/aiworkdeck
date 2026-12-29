@@ -66,6 +66,39 @@ class ProjectDeleteCoverageTest {
 
     private final AtomicLong numbers = new AtomicLong(700_000);
 
+    /** The meeting plugin keeps its list of meetings in files, per user and case (dev-board#3032). */
+    @Test
+    void theMeetingListOfThePluginGoesWithTheCaseAndOnlyThat() throws Exception {
+        Long deleted = project(), other = project();
+        var users = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users");
+        var gone = List.of(users.resolve("7/projects/" + deleted), users.resolve("8/projects/" + deleted));
+        var kept = List.of(users.resolve("7/projects/" + other + "/state.json"), users.resolve("7/projects/" + deleted + "9/state.json"),
+                users.resolve(deleted + "/projects/" + other + "/state.json"), users.resolve("7/state.json"));
+        for (var dir : gone) {
+            java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Files.writeString(dir.resolve("state.json"), "{}");
+            java.nio.file.Files.writeString(dir.resolve(".state-1.json"), "{}"); // left by a write that was cut off
+        }
+        for (var file : kept) {
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, "{}");
+        }
+        // A link is not followed: what it points at may belong to something else.
+        var elsewhere = java.nio.file.Files.createTempDirectory("elsewhere");
+        var outside = java.nio.file.Files.createDirectories(elsewhere.resolve(deleted.toString())).resolve("state.json");
+        java.nio.file.Files.writeString(outside, "{}");
+        var link = java.nio.file.Files.createDirectories(users.resolve("9")).resolve("projects");
+        java.nio.file.Files.deleteIfExists(link);
+        java.nio.file.Files.createSymbolicLink(link, elsewhere);
+
+        projectService.deleteProject(deleted);
+
+        for (var dir : gone) assertTrue(java.nio.file.Files.notExists(dir), dir.toString());
+        for (var file : kept) assertTrue(java.nio.file.Files.exists(file), file.toString());
+        assertTrue(java.nio.file.Files.exists(outside));
+        java.nio.file.Files.delete(link);
+    }
+
     @Test
     void everyTableWithAProjectNumberIsEmptiedOrHasAReasonToStay() throws Exception {
         Long deleted = project();
