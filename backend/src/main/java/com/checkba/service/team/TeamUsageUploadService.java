@@ -29,9 +29,9 @@ import java.util.Map;
  *   <li>确实在某个团队里 —— 不在团队里上报没有任何接收方，白发一次请求还平添一条服务端记录。</li>
  * </ol>
  *
- * <p>功能开关 {@code team.usage.firm-opt-in.enabled}（默认关，dev-board#1890）打开后多一道
+ * <p>功能开关 {@code team.usage.firm-opt-in.enabled}（默认开，dev-board#1890）启用额外的
  * <b>律所级同意</b>：官网下发的 {@code team.workloadBoardEnabled} 不是 true 就不发（reason
- * {@code firm_not_opted_in}）。官网还没上这个字段之前开关保持关，行为与之前完全一样。
+ * {@code firm_not_opted_in}）。旧官网缺少这个字段时同样不发，不以缓存中的旧同意放行。
  *
  * <p>今天永远不传：当天还没过完，聚合出来的是半天数据，传上去下次还得覆盖。
  *
@@ -54,7 +54,7 @@ public class TeamUsageUploadService {
     private final TeamSettingsCache teamSettingsCache;
     private final TeamProjectNameNotice projectNameNotice;
     /** 律所级同意这道闸是否生效。不进构造器：加参数会牵动所有构造本服务的测试。 */
-    @Value("${team.usage.firm-opt-in.enabled:false}")
+    @Value("${team.usage.firm-opt-in.enabled:true}")
     private boolean firmOptInRequired;
 
     public TeamUsageUploadService(TeamUsageSettings settings,

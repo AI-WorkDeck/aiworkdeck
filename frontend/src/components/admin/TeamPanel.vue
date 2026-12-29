@@ -1004,12 +1004,20 @@ export default {
       try {
         const data = await getTeam()
         const hadTeam = !!this.team
+        const boardWasEnabled = this.team && this.team.workloadBoardEnabled === true
         this.team = (data && data.team) || null
         this.members = (data && data.members) || []
         this.pendingInvites = (data && data.pendingInvites) || []
         this.receivedInvites = (data && data.invites) || []
         this.firm = (data && data.firm) || null
         if (typeof (data && data.myRole) === 'string') this.myRole = data.myRole
+        // 管理者可能在另一台电脑关了看板；清掉旧数字，不等用户重进面板。
+        if (boardWasEnabled !== (this.team && this.team.workloadBoardEnabled === true)) {
+          this.summary = null
+          this.lastWeekMembers = null
+          await this.loadSharing()
+          if (hadTeam && this.team && (!this.firmOptInRequired || this.sharing.firmOptIn.enabled)) await this.loadSummary()
+        }
         if (!hadTeam && this.team) { this.renameDraft = this.team.name || ''; await this.loadSummary() }
       } catch (e) { /* keep what is shown */ }
       finally { this._refreshing = false }
@@ -1071,8 +1079,14 @@ export default {
       }
     },
     async loadSummary() {
+      this.lastWeekMembers = null
+      if (this.firmOptInRequired && !this.sharing.firmOptIn.enabled) {
+        this.summary = null
+        return
+      }
       try {
         const data = await getTeamSummary(this.range, this.scope)
+        if (this.firmOptInRequired && !this.sharing.firmOptIn.enabled) return
         this.summary = data || null
         // summary 的成员行带统计数字，比 /team 那份更完整；有就用它
         if (data && Array.isArray(data.members) && data.members.length) {
@@ -1087,6 +1101,7 @@ export default {
     async loadLastWeekMembers() {
       try {
         const data = await getTeamSummary(30, 'team')
+        if (this.firmOptInRequired && !this.sharing.firmOptIn.enabled) return
         this.lastWeekMembers = data && Array.isArray(data.members) ? data.members : null
       } catch (e) {
         // 取不到就退回 7 天档那份：上周一那格会是空的，但看板照常可用

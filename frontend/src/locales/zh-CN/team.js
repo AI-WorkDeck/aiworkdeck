@@ -162,8 +162,8 @@ export default {
   workloadBoardLabel: '开启工作量看板',
   workloadBoardFirmHint: '全所生效。开启后，自愿共享的成员才会上报每日工时与计数，不含文件和内容；关闭后成员不再上报。',
   workloadBoardTeamHint: '本团队生效。开启后，自愿共享的成员才会上报每日工时与计数，不含文件和内容；关闭后成员不再上报。',
-  workloadBoardOffNote: '本所还没开启工作量看板，开启前你的统计留在本机，不会上报。',
-  skipFirmNotOptedIn: '本所还没开启工作量看板，统计先留在本机',
+  workloadBoardOffNote: '管理者还没开启工作量看板，开启前你的统计留在本机，不会上报。',
+  skipFirmNotOptedIn: '管理者还没开启工作量看板，统计先留在本机',
 
   // ---- 项目名上云前的一次性确认（C4）。告知正文在后端（与版本号同源），这里只有标题与按钮 ----
   projectNamesTitle: '这些项目名将随统计上传',

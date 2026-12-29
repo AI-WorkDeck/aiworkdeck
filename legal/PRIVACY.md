@@ -262,7 +262,9 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 **默认关闭。** 每台机器要由使用者本人在「设置 - 团队 - 向团队共享我的使用统计」里显式打开，管理者无法代为打开。关闭状态下这条通道零外发请求。
 
-打开后，应用每天上报**一条**记录，内容全部是计数、日期与不可逆编号：
+**还须由律所或团队管理者开启工作量看板。** 已加入律所的团队由律所总部的负责人或管理员开启；未加入律所的团队由本团队的负责人或管理员开启。管理者开启看板与使用者本人开启共享，两项同意都具备后才上传。官网无法连接或未提供同意状态时不上传；管理者关闭看板后，下一次上报停止，团队看板不再展示已上报的统计。
+
+两项都打开后，应用每天上报**一条**记录，内容全部是计数、日期与不可逆编号：
 
 - 当日投入时长（分钟）、应用打开次数
 - AI 对话轮次、工具调用数、AI 编辑动作数、人工编辑动作数、新建项目数
@@ -427,7 +429,9 @@ A firm can form a team inside the app so that whoever runs it can see firm-wide 
 
 **Off by default.** Each machine's own user must turn it on explicitly under Settings - Team - "Share my usage stats with the team"; a manager cannot turn it on for someone else. While it is off this channel makes zero outbound requests.
 
-When on, the app uploads **one record a day**, made entirely of counts, a date, and irreversible codes: minutes invested and app launches; AI turns, tool calls, AI edit actions, manual edit actions, projects created; token totals split by billing source; and per-project minutes and AI usage where each project appears as an **irreversible anonymous code**.
+**A firm or team manager must also enable the workload board.** For teams in a firm, the headquarters team's owner or administrator enables it; for teams outside a firm, their own owner or administrator does so. Uploads require both the manager's consent and the individual user's sharing choice. Nothing is uploaded if the website is unreachable or does not provide the consent status. When the manager turns the board off, the next upload stops and previously uploaded statistics are no longer shown on the team board.
+
+With both switches on, the app uploads **one record a day**, made entirely of counts, a date, and irreversible codes: minutes invested and app launches; AI turns, tool calls, AI edit actions, manual edit actions, projects created; token totals split by billing source; and per-project minutes and AI usage where each project appears as an **irreversible anonymous code**.
 
 Unlike the anonymous channel, this record carries your account identity (authenticated with your account key) — showing a manager who used how much is precisely its purpose.
 
