@@ -216,6 +216,18 @@ class MobileTransferLoopbackIntegrationTest {
         desktop.syncFileBackups();Files.write(localFile,expected);
         assertEquals("backup",json("GET","/api/mobile/catalog/"+project.getUid()+"/files",session,null).path("files").get(1).path("source").asText());
         assertArrayEquals(expected,request("GET",preview,session,null).body());
+        // The original disappears here while the plan is over: its copy goes too, but only once the folder is really there.
+        com.checkba.storage.ProjectStorageResolver desktopRoots=mock(com.checkba.storage.ProjectStorageResolver.class);
+        Path projectFolder=ROOT.resolve("project-"+suffix);when(desktopRoots.projectRoot(project.getId())).thenReturn(projectFolder);
+        org.springframework.test.util.ReflectionTestUtils.setField(desktop,"projectStorage",desktopRoots);
+        project.setCreatedAt(LocalDateTime.now().minusDays(1));
+        when(desktopFiles.filesIncludingRecycled(project.getId())).thenReturn(java.util.List.of());
+        desktop.syncFileBackups();
+        assertArrayEquals(expected,request("GET",preview,session,null).body(),"folder missing: nothing is removed");
+        Files.createDirectories(projectFolder.resolve(".awd"));
+        desktop.syncFileBackups();
+        assertEquals(1,json("GET",preview,session,null).path("code").asInt());
+        backupService.cleanDeleted();assertTrue(backupRepository.findByUserId(userId).isEmpty());
         assertFalse(json("PUT","/api/mobile/backup-consent",session,Map.of("enabled",false,"consentVersion",MobileBackupService.CONSENT_VERSION)).path("enabled").asBoolean());
         assertEquals(1,json("GET",preview,session,null).path("code").asInt());
         backupService.cleanDeleted();assertTrue(backupRepository.findByUserId(userId).isEmpty());
@@ -451,7 +463,7 @@ class MobileTransferLoopbackIntegrationTest {
 
     private HttpResponse<byte[]> request(String method, String path, String session, Map<String, ?> body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseURL() + path))
-                .timeout(Duration.ofSeconds(15)).header("X-App-Language", "en-US");
+                .timeout(Duration.ofSeconds(15)).header("X-App-Language", "en-US").header("User-Agent", "synthetic-phone");
         if (session != null) builder.header("X-Session-Id", session);
         if (body == null) builder.method(method, HttpRequest.BodyPublishers.noBody());
         else builder.header("Content-Type", "application/json").method(method,

@@ -40,13 +40,17 @@ public class MobileBackupService {
     private User user(Long id) { return users.findById(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found"))); }
     public boolean enabled(Long id) { return user(id).isFileCloudBackupEnabled(); }
     public boolean eligible(Long id) { return enabled(id) && quota.canReadBackups(id); }
-    public Map<String,Object> consent(Long id) {
+    public Map<String,Object> consent(Long id) { return consentState(id,true); }
+    /** Desktops released before dev-board#2265 read any cloudAccess as "terms not accepted"; they get the reply they were built for. */
+    public Map<String,Object> consentForEarlierDesktop(Long id) { return consentState(id,false); }
+    private Map<String,Object> consentState(Long id,boolean backupRead) {
         User u=user(id);
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("enabled",u.isFileCloudBackupEnabled() && !u.isCloudBackupPaused()); out.put("backupPaused",u.isCloudBackupPaused()); out.put("decided",u.getFileCloudBackupDecidedAt()!=null);
         try { out.put("subscriptionActive",quota.subscriptionQuota(id)>0);out.put("subscriptionAvailable",true); }
         catch (MobileBillingFailureException e) { out.put("subscriptionActive",false);out.put("subscriptionAvailable",false); }
-        quota.appendBackupState(id,Boolean.TRUE.equals(out.get("subscriptionActive")),out);
+        if(backupRead) quota.appendBackupState(id,Boolean.TRUE.equals(out.get("subscriptionActive")),out);
+        else quota.appendCloudState(id,out);
         out.put("consentVersion",CONSENT_VERSION);
         out.put("cleanupPending",backups.findByUserId(id).stream().anyMatch(MobileFileBackup::isPendingDeletion)
                 || (versionObjects!=null && versionObjects.cleanupPending(id)));
@@ -80,7 +84,9 @@ public class MobileBackupService {
     public List<Map<String,Object>> list(Long id,String device,String key) {
         if (device==null || device.isBlank()) throw new IllegalArgumentException(com.checkba.service.LangText.of("缺少设备编号", "Missing device id"));
         return backups.findByUserId(id).stream().filter(row -> device.equals(row.getDeviceId()) && (key==null || key.equals(row.getProjectKey())))
-                .filter(row -> !row.isPendingDeletion()).map(this::entry).toList();
+                .filter(row -> !row.isPendingDeletion()).map(row -> {
+                    var out=entry(row);out.put("backedUpAt",row.getUpdatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());return out;
+                }).toList();
     }
     @Transactional
     public void manifest(Long id,String device,String key,List<Map<String,Object>> entries,Integer totalCount) {

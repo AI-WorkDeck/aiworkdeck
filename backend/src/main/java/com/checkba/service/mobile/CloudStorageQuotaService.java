@@ -184,7 +184,8 @@ public class CloudStorageQuotaService {
         try { if(!known && !canReadBackups(userId)) return; }
         catch(MobileBillingFailureException unavailable) { return; }
         Map<String,Object> access=new java.util.LinkedHashMap<>(Map.of("canUse",subscribed,"canWrite",subscribed,"reason","subscription"));
-        if(output.get("cloudAccess") instanceof Map<?,?> current) current.forEach((key,value)->access.put(String.valueOf(key),value));
+        // Not an unavailable authority (that returned above): this account has no cloud billing, so the plan decides.
+        if(output.get("cloudAccess") instanceof Map<?,?> current && !"billing_unavailable".equals(current.get("reason"))) current.forEach((key,value)->access.put(String.valueOf(key),value));
         access.put("canRead",true);
         output.put("cloudAccess",access);
     }

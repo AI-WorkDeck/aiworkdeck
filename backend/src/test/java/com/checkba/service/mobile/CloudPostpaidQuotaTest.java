@@ -129,5 +129,7 @@ class CloudPostpaidQuotaTest {
   when(billing.cloudState(3L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.NOT_CONNECTED,"unmapped"));
   Map<String,Object> unmapped=new HashMap<>();quota.appendBackupState(3L,false,unmapped);
   assertEquals(true,((Map<?,?>)unmapped.get("cloudAccess")).get("canRead"));assertEquals(false,((Map<?,?>)unmapped.get("cloudAccess")).get("canWrite"));
+  assertEquals("subscription",((Map<?,?>)unmapped.get("cloudAccess")).get("reason"),"the desktop then says the plan ended, not that terms are missing");
+  assertEquals("billing_unavailable",((Map<?,?>)offline.get("cloudAccess")).get("reason"));
  }
 }

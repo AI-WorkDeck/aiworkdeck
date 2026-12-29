@@ -86,6 +86,7 @@ public class MobileRelayClientService {
     private final boolean localMode;
     private final String configuredBaseUrl;
     @Autowired(required = false) private ProjectCatalogService projectCatalog;
+    @Autowired(required = false) private com.checkba.storage.ProjectStorageResolver projectStorage;
     @Autowired(required = false) private com.checkba.repository.ProjectRemoteRepository projectRemotes;
     @Autowired(required = false) private com.checkba.repository.CloudConnectionRepository cloudConnections;
     @Autowired(required = false) private com.checkba.service.task.ProjectTaskService mobileTasks;
@@ -399,7 +400,7 @@ public class MobileRelayClientService {
         if (!active()) return mapper.createObjectNode().put("available", false);
         if (retry) retryCloudBackupNow();
         String scope = catalogAccountScope();
-        JsonNode result = backupJson(beginCatalogSession(scope), "GET", "/api/mobile/backup-consent", null);
+        JsonNode result = backupJson(beginCatalogSession(scope), "GET", "/api/mobile/backup-consent?backupRead=1", null);
         ObjectNode out = (ObjectNode) result.deepCopy();
         out.put("accountScope", scope);
         out.put("available", true);
@@ -413,7 +414,7 @@ public class MobileRelayClientService {
         quotaPause = null;
         CatalogSession session = beginCatalogSession(scope);
         ObjectNode body = mapper.createObjectNode().put("enabled", enabled).put("consentVersion", version);
-        JsonNode result = backupJson(session, "PUT", "/api/mobile/backup-consent", body);
+        JsonNode result = backupJson(session, "PUT", "/api/mobile/backup-consent?backupRead=1", body);
         if (enabled) {
             dispatchNudge("backup", this::syncFileBackups);
             dispatchNudge("version-backup", this::syncVersionObjectBackups);
@@ -657,7 +658,8 @@ public class MobileRelayClientService {
         try {
             CatalogSession session = beginCatalogSession(catalogAccountScope());
             consent = backupJson(session, "GET", "/api/mobile/backup-consent", null);
-            if (!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) return;
+            if (!consent.path("enabled").asBoolean()) return;
+            if (!cloudAllowed(consent,"canWrite")) { removeBackupsOfDeletedFiles(session); return; }
             if (quotaPaused(consent)) return;
             pushDirectory();
             requireCatalogAccountScope(session.scope());
@@ -738,16 +740,111 @@ public class MobileRelayClientService {
                 }
             }
             // Only reconcile after every local project was read successfully; transient IO cannot erase backups.
-            for (JsonNode old : previous.values()) {
-                backupJson(session, "DELETE", "/api/mobile/backup/files?deviceId=" + queryValue(device)
-                        + "&projectKey=" + queryValue(old.path("projectKey").asText())
-                        + "&fileId=" + queryValue(old.path("id").asText()), null);
-            }
+            for (JsonNode old : previous.values()) deleteFileBackup(session, device, old);
         } catch (Exception e) {
             if (e instanceof QuotaFullException full) { pauseForQuota(consent, full, 1); return; }
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("Cloud file backup incomplete; will retry on next scheduled check ({})", e.getClass().getSimpleName());
         } finally { backupRunning.set(false); }
+    }
+
+    private void deleteFileBackup(CatalogSession session, String device, JsonNode backup) {
+        backupJson(session, "DELETE", "/api/mobile/backup/files?deviceId=" + queryValue(device)
+                + "&projectKey=" + queryValue(backup.path("projectKey").asText())
+                + "&fileId=" + queryValue(backup.path("id").asText()), null);
+    }
+
+    /**
+     * dev-board#2265: without a plan nothing is uploaded, but a file deleted here still leaves the cloud. The copy may
+     * be the user's last one and cannot be uploaded again, so anything short of proof keeps it. A project that is gone
+     * altogether is not handled here: deleting a project has its own purge marker ({@link #purgeDeletedDirectoryEntries}).
+     */
+    private void removeBackupsOfDeletedFiles(CatalogSession session) {
+        if (projectStorage == null) return;
+        String device = deviceId();
+        Map<String, JsonNode> backups = new LinkedHashMap<>();
+        for (JsonNode file : backupJson(session, "GET", "/api/mobile/backup/files?deviceId=" + queryValue(device), null).path("files"))
+            backups.put(file.path("projectKey").asText() + ":" + file.path("id").asText(), file);
+        if (backups.isEmpty()) return;
+        // Every project is listed before anything is deleted: one failed listing ends the run with nothing removed.
+        Map<Project, Map<Long, ProjectFile>> known = new LinkedHashMap<>();
+        List<ProjectFile> live = new ArrayList<>();
+        for (Project project : projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
+            Map<Long, ProjectFile> files = new HashMap<>();
+            for (ProjectFile file : projectFileService.filesIncludingRecycled(project.getId())) {
+                files.put(file.getId(), file);
+                if (!Boolean.TRUE.equals(file.getIsDeleted())) live.add(file);
+            }
+            known.put(project, files);
+        }
+        List<JsonNode> deleted = new ArrayList<>();
+        for (var entry : known.entrySet()) {
+            Project project = entry.getKey();
+            if (project.isLooseFileWorkspace() || project.isAssistantWorkspace()) continue;
+            List<JsonNode> own = backups.values().stream()
+                    .filter(backup -> project.getId().toString().equals(backup.path("projectKey").asText())).toList();
+            if (own.isEmpty()) continue;
+            Path root = projectStorage.projectRoot(project.getId());
+            if (!projectFolderPresent(root, entry.getValue().values())) continue;
+            for (JsonNode backup : own)
+                if (deletedHere(backup, project, root, entry.getValue(), live, backups.keySet())) deleted.add(backup);
+        }
+        for (JsonNode backup : deleted) deleteFileBackup(session, device, backup);
+    }
+
+    /** An unmounted disk can leave an empty or foreign folder at the same path: something of this project must be in it. */
+    private boolean projectFolderPresent(Path root, java.util.Collection<ProjectFile> files) {
+        if (!Files.isDirectory(root)) return false;
+        try (var listing = Files.list(root)) {
+            if (listing.findAny().isEmpty()) return false;
+        } catch (IOException | java.io.UncheckedIOException | java.nio.file.DirectoryIteratorException unreadable) {
+            return false;
+        }
+        if (Files.isDirectory(root.resolve(".awd"))) return true;
+        var storage = storageServiceFactory.getStorageService();
+        return files.stream().anyMatch(file -> file.getFilePath() != null && storage.exists(file.getFilePath()));
+    }
+
+    private boolean deletedHere(JsonNode backup, Project project, Path root, Map<Long, ProjectFile> files,
+                                List<ProjectFile> live, Set<String> backedUp) {
+        String uid = backup.path("uid").asText("");
+        if (uid.isEmpty() || live.stream().anyMatch(file -> uid.equals(file.getUid()))) return false;
+        ProjectFile row = files.get(parseLongOrNull(backup.path("id").asText()));
+        // In the recycle bin: deleted in the app. Its bytes stay on disk, so the disk says nothing here.
+        if (row != null) return Boolean.TRUE.equals(row.getIsDeleted()) && uid.equals(row.getUid());
+        // No row: deleted outside the app or permanently, or this is not the index the backup was made from.
+        long backedUpAt = backup.path("backedUpAt").asLong(0);
+        if (project.getCreatedAt() == null || backedUpAt < project.getCreatedAt()
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()) return false;
+        try {
+            Path path = root.resolve(backup.path("path").asText()).normalize();
+            if (path.equals(root.normalize()) || !path.startsWith(root.normalize())) return false;
+            // notExists, not !exists: false when the disk cannot tell. ".x.icloud" is a file iCloud moved off this Mac.
+            if (!Files.notExists(path) || !Files.notExists(path.resolveSibling("." + path.getFileName() + ".icloud"))) return false;
+        } catch (java.nio.file.InvalidPathException unusable) {
+            return false;
+        }
+        // Moved or renamed in Finder: same bytes under a new row that has no copy of its own and cannot get one now.
+        for (ProjectFile file : live) {
+            if (file.getFilePath() == null || backedUp.contains(file.getProjectId() + ":" + file.getId())) continue;
+            if (file.getFileSize() != null && file.getFileSize() != backup.path("size").asLong(-1)) continue;
+            if (mayHoldBytes(file, backup.path("sha256").asText())) return false;
+        }
+        return true;
+    }
+
+    /** True also when the bytes cannot be read. */
+    private boolean mayHoldBytes(ProjectFile file, String sha256) {
+        var storage = storageServiceFactory.getStorageService();
+        if (!storage.exists(file.getFilePath())) return true;
+        try (InputStream input = storage.load(file.getFilePath()).getInputStream()) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[65536]; int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            return HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(sha256);
+        } catch (IOException | RuntimeException | java.security.NoSuchAlgorithmException unreadable) {
+            return true;
+        }
     }
 
     private static String queryValue(String value) {

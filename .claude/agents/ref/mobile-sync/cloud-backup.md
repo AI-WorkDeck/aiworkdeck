@@ -31,7 +31,11 @@
   读备份只用 `CloudStorageQuotaService.canReadBackups`，写备份只用 `requireBackupWrite`（零字节文件和清单不占配额，光靠 `requireAdditional` 拦不住）；
   `canRead` 仍要有效订阅，留给日历、助理、记忆，不要混用。已接受后付费的账户仍按官网 cloud-state，冻结时不可读；账务查不到时拒绝。
   `backup-consent` 由 `appendBackupState` 给出 `cloudAccess.canRead:true/canWrite:false`，四个手机端都看这个字段决定是否显示云端文件。
-  桌面端同意仍在但不能写时不读本机文件、不上传，只把本机已删的版本历史同步删除；本机单个文件的删除要等续订后的下一轮对账才删云端副本。
+  桌面端同意仍在但不能写时不上传、不发清单，只同步删除：本机已删的版本历史，以及 `removeBackupsOfDeletedFiles` 能证实已删的单个文件。
+  **云端这份可能是用户仅剩的一份，删了也传不回去，拿不准一律保留**：任何项目列文件失败，整轮不删；项目根目录不在、读不了、为空，或里面既没有 `.awd` 也没有本项目登记过的文件（磁盘没挂上），该项目不删；
+  在回收站且 uid 相符才算应用内删除；索引里没有这一行时，还要磁盘确认不存在（`Files.notExists`，另查 iCloud 占位）、备份晚于项目建立（`backedUpAt`，防索引重建后编号重用）、没有同 uid 或同内容而自己没有备份的文件（在 Finder 里移动或改名）。
+  本机没有的项目不在这里处理，整项目删除走 `purgeDeletedDirectoryEntries` 的标记。换电脑是新 deviceId，列不到旧电脑的备份。
+  旧桌面端（不带 `backupRead`、UA 为 `Java-http-client`）把任何 `cloudAccess` 都当成「未接受条款」，`backup-consent` 给它原来的回包。
 - Blob 接缝新增 `putPersistent`：本地 `mobile-backup/`，OSS key `mobile-backup/{user}/{uuid}`。
   **旧 OSS setup 曾有全桶35天生命周期，换前缀并不够**：首次使用新版本前必须将真实桶规则
   限制为 `mobile-relay/` 并授予 GetBucketLifecycle；每次持久写先读取规则，若会过期备份则拒绝。

@@ -23,13 +23,22 @@ public class MobileBackupController {
         if(id==null) throw new UnauthorizedException(com.checkba.service.LangText.of("请先登录", "Please sign in first"));return id;
     }
     public record ConsentRequest(Boolean enabled,String consentVersion) {}
-    @GetMapping("/backup-consent") public Map<String,Object> consent(@RequestHeader(value="X-Session-Id",required=false) String session) {
-        return backups.consent(user(session));
+    /** Desktops since dev-board#2265 send backupRead; phones never use Java's HTTP client. */
+    private static boolean earlierDesktop(String agent,String backupRead) {
+        return backupRead==null && agent!=null && agent.startsWith("Java-http-client");
+    }
+    @GetMapping("/backup-consent") public Map<String,Object> consent(@RequestHeader(value="X-Session-Id",required=false) String session,
+            @RequestHeader(value="User-Agent",required=false) String agent,@RequestParam(required=false) String backupRead) {
+        Long id=user(session);
+        return earlierDesktop(agent,backupRead) ? backups.consentForEarlierDesktop(id) : backups.consent(id);
     }
     @PutMapping("/backup-consent") public Map<String,Object> consent(@RequestHeader(value="X-Session-Id",required=false) String session,
+            @RequestHeader(value="User-Agent",required=false) String agent,@RequestParam(required=false) String backupRead,
             @RequestBody ConsentRequest request) {
         if(request.enabled()==null) throw new IllegalArgumentException(com.checkba.service.LangText.of("缺少备份决定", "Missing backup decision"));
-        return backups.consent(user(session),request.enabled(),request.consentVersion());
+        Long id=user(session);
+        var saved=backups.consent(id,request.enabled(),request.consentVersion());
+        return earlierDesktop(agent,backupRead) ? backups.consentForEarlierDesktop(id) : saved;
     }
     @GetMapping("/backup/files") public Map<String,Object> list(@RequestHeader(value="X-Session-Id",required=false) String session,
             @RequestParam String deviceId,@RequestParam(required=false) String projectKey) {
