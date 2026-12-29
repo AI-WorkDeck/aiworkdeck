@@ -19,7 +19,10 @@ async function fixture(initial = {}) {
   const respond = (req, body, status = 200) => req.respond({ status, contentType: 'application/json', headers, body: JSON.stringify(body) })
   page.on('pageerror', error => errors.push(error.message))
   await page.evaluateOnNewDocument(() => {
-    if (location.protocol !== 'about:') localStorage.setItem('app_language', 'zh-CN')
+    if (location.protocol !== 'about:') {
+      localStorage.setItem('app_language', 'zh-CN')
+      localStorage.setItem('awd_work_log_recording', 'true') // the first-run note about the work log would cover the status bar
+    }
     window.checkbaDesktop = { ocr: {}, shell: { openExternal() {} } }
   })
   await page.setRequestInterception(true)
@@ -170,7 +173,7 @@ try {
       await f.page.waitForFunction(() => document.querySelector('.backup-actions > *').hasAttribute('disabled') || document.querySelector('.backup-actions > *').classList.contains('uni-button-disabled'))
       assert.equal(f.pendingPuts.length, 1)
       f.setState({ accountScope: 'synthetic-account-b', enabled: false, decided: true, subscriptionActive: false })
-      await f.page.evaluate(() => window.dispatchEvent(new CustomEvent('awd:account-changed')))
+      await f.page.evaluate(() => window.uni.$emit('awd:account-changed'))
       await f.page.waitForSelector('.backup-dialog', { hidden: true })
       await f.pendingPuts.shift()()
       await new Promise(resolve => setTimeout(resolve, 100))
@@ -189,11 +192,11 @@ try {
       assert.equal(f.pendingGets.length, 1)
       f.holdGet(false)
       f.setState({ accountScope: 'synthetic-account-b', enabled: false, decided: false, subscriptionActive: false })
-      await f.page.evaluate(() => window.dispatchEvent(new CustomEvent('awd:account-changed')))
+      await f.page.evaluate(() => window.uni.$emit('awd:account-changed'))
       await f.page.waitForFunction(() => document.querySelector('.backup-dialog')?.textContent.includes('云功能无需订阅'))
       await f.pendingGets.shift()()
       await new Promise(resolve => setTimeout(resolve, 100))
-      await f.page.waitForFunction(() => document.querySelector('.backup-trigger')?.textContent.includes('未开启'))
+      await f.page.waitForFunction(() => document.querySelector('.backup-trigger')?.textContent.includes('待选择'))
       assert.doesNotMatch(await f.page.$eval('.backup-dialog', el => el.textContent), /同意并开启|关闭云端备份/)
     } finally { await f.page.close() }
   })
