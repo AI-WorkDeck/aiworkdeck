@@ -1288,9 +1288,8 @@ public class MobileRelayClientService {
             CatalogSession session = beginCatalogSession(catalogAccountScope());
             JsonNode settings = workspaceJson(session, "GET", "/api/mobile/calendar/settings", null);
             if (!settings.path("enabled").asBoolean() || !cloudAllowed(settings,"canWrite")) return;
-            List<Project> projects = mobileWorkspaceProjects();
+            List<Project> projects = pushWorkspaceDirectory(session);
             if (projects.isEmpty()) return;
-            projects = pushWorkspaceDirectory(session, projects);
             requireCatalogAccountScope(session.scope());
             ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId())
                     .put("timeZone", java.time.ZoneId.systemDefault().getId())
@@ -1346,16 +1345,21 @@ public class MobileRelayClientService {
             JsonNode status = workspaceJson(session, "GET", "/api/mobile/assistant/status", null);
             if (!status.path("enabled").asBoolean() || !cloudAllowed(status,"canWrite")
                     || !status.path("backupEnabled").asBoolean()) return;
-            List<Project> projects = mobileWorkspaceProjects();
-            if (projects.isEmpty()) return;
             // Cleanup candidates intentionally include summaries already hidden by the current
             // directory, so an independently scheduled directory push cannot strand deleted projects.
             JsonNode summaries = workspaceJson(session, "GET", "/api/mobile/assistant/summaries?includeRemoved=true", null);
-            projects = pushWorkspaceDirectory(session, projects);
+            List<Project> projects = pushWorkspaceDirectory(session);
             requireCatalogAccountScope(session.scope());
+            List<JsonNode> own = new ArrayList<>();
+            for (JsonNode summary : summaries.isArray() ? summaries : summaries.path("summaries"))
+                if (deviceId().equals(summary.path("deviceId").asText())) own.add(summary);
             Set<String> keys = projects.stream().map(p -> p.getId().toString()).collect(java.util.stream.Collectors.toSet());
+            // Nothing here: the last project was deleted, or this is an empty instance sharing a real computer's identity.
+            // The cloud directory tells which, because only a deletion takes a row out of it.
+            if (projects.isEmpty() && !own.isEmpty()) keys = cloudDirectoryKeys(session);
             for (Project project : projects) {
                 requireCatalogAccountScope(session.scope());
+                if (!projectRepository.existsById(project.getId())) continue; // deleted since the list was read
                 try {
                     StringBuilder context = new StringBuilder("Project: ").append(project.getName()).append('\n');
                     context.append("Profile: ").append(mobileProfiles.getProfileFor(localIdentityService.localUserId(), project.getId())).append('\n');
@@ -1374,9 +1378,7 @@ public class MobileRelayClientService {
                     log.warn("One mobile project summary pending retry ({})", e.getClass().getSimpleName());
                 }
             }
-            JsonNode list = summaries.isArray() ? summaries : summaries.path("summaries");
-            for (JsonNode summary : list) if (deviceId().equals(summary.path("deviceId").asText())
-                    && !keys.contains(summary.path("projectKey").asText()))
+            for (JsonNode summary : own) if (!keys.contains(summary.path("projectKey").asText()))
                 workspaceJson(session, "DELETE", "/api/mobile/assistant/snapshots?deviceId=" + queryValue(deviceId())
                         + "&projectKey=" + queryValue(summary.path("projectKey").asText()), null);
         } catch (Exception e) {
@@ -1390,8 +1392,27 @@ public class MobileRelayClientService {
                 .filter(p -> p.getId() != null && p.getName() != null && !p.isLooseFileWorkspace() && !p.isAssistantWorkspace()).toList();
     }
 
-    private List<Project> pushWorkspaceDirectory(CatalogSession session, List<Project> projects) throws IOException {
-        requireCatalogAccountScope(session.scope());
+    /** This computer's projects in the cloud directory. The endpoint answers with a bare array. */
+    private Set<String> cloudDirectoryKeys(CatalogSession session) throws IOException {
+        HttpResponse<String> response = catalogExchange(session, "GET", "/api/mobile/projects", null);
+        JsonNode rows = response.statusCode() == 200 ? mapper.readTree(response.body()) : null;
+        if (rows == null || !rows.isArray()) throw new IOException("Project directory unavailable");
+        Set<String> keys = new HashSet<>();
+        for (JsonNode row : rows) if (deviceId().equals(row.path("deviceId").asText())) keys.add(row.path("key").asText());
+        return keys;
+    }
+
+    /** Removes what was deleted here, then sends what is left; returns the projects the cloud accepted. */
+    private List<Project> pushWorkspaceDirectory(CatalogSession session) throws IOException {
+        synchronized (directoryTurn) {
+            purgeDeletedDirectoryEntries((method, path) -> catalogExchange(session, method, path, null));
+            requireCatalogAccountScope(session.scope());
+            List<Project> projects = mobileWorkspaceProjects();
+            return projects.isEmpty() ? projects : sendWorkspaceDirectory(session, projects);
+        }
+    }
+
+    private List<Project> sendWorkspaceDirectory(CatalogSession session, List<Project> projects) throws IOException {
         ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId()).put("deviceName", deviceName());
         ArrayNode entries = body.putArray("projects");
         for (Project p : projects) {
@@ -1434,10 +1455,18 @@ public class MobileRelayClientService {
     }
 
     /**
+     * One turn at a time: remove what was deleted, read the list, send it (dev-board#3020). A list read before a deletion
+     * and sent after its removal would put the project back, with nothing left to remove it again.
+     */
+    private final Object directoryTurn = new Object();
+
+    private interface DirectoryCall { HttpResponse<String> send(String method, String path) throws Exception; }
+
+    /**
      * dev-board#2189: projects deleted here leave the cloud directory by key (the empty-list guard never lets the
      * last one go). Runs before every push, so the catalogue Refresh sees it at once. Failure keeps the marker.
      */
-    private void purgeDeletedDirectoryEntries() {
+    private void purgeDeletedDirectoryEntries(DirectoryCall call) {
         if (directoryPurgeMarkers == null) return;
         List<Long> pending;
         try { pending = directoryPurgeMarkers.pending(); }
@@ -1446,8 +1475,8 @@ public class MobileRelayClientService {
             try {
                 // Still here: the delete has not committed yet (or rolled back). Keep the marker, never clear it early.
                 if (projectRepository.existsById(projectId)) continue;
-                HttpResponse<String> response = authed("DELETE", "/api/mobile/projects?deviceId=" + queryValue(deviceId())
-                        + "&projectKey=" + projectId, null);
+                HttpResponse<String> response = call.send("DELETE", "/api/mobile/projects?deviceId=" + queryValue(deviceId())
+                        + "&projectKey=" + projectId);
                 if (!okEnvelope(response)) {
                     log.info("Deleted project not yet removed from the cloud directory (HTTP {}), will retry: project={}",
                             response == null ? -1 : response.statusCode(), projectId);
@@ -1467,8 +1496,12 @@ public class MobileRelayClientService {
     @Scheduled(initialDelay = 45_000, fixedDelay = 600_000)
     public void pushDirectory() {
         if (!active()) return;
+        synchronized (directoryTurn) { pushDirectoryInTurn(); }
+    }
+
+    private void pushDirectoryInTurn() {
         try {
-            purgeDeletedDirectoryEntries();
+            purgeDeletedDirectoryEntries((method, path) -> authed(method, path, null));
             Long userId = localIdentityService.localUserId();
             List<Project> projects = projectRepository.findByUserIdOrderByCreatedAtDesc(userId);
             ObjectNode body = mapper.createObjectNode();

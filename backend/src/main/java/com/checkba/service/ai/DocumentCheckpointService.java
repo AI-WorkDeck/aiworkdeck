@@ -409,6 +409,12 @@ public class DocumentCheckpointService {
         }
     }
 
+    /** 案卷已删，快照文件由 ProjectCleanupService 按目录删（dev-board#3020）。 */
+    public void forget(String conversationId) {
+        aiWrittenDigests.remove(conversationId);
+        checkpoints.remove(conversationId);
+    }
+
     public boolean hasCheckpoint(String conversationId) {
         Map<Long, Checkpoint> perFile = checkpoints.get(conversationId);
         return perFile != null && !perFile.isEmpty();

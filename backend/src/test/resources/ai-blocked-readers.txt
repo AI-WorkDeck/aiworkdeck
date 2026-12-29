@@ -37,7 +37,7 @@ ProjectFileController 2
 ProjectFileService 22
 ProjectFileTextExtractor 3
 ProjectRagService 1
-ProjectService 2
+ProjectService 1
 ProjectTreeManifestService 1
 SensitiveController 9
 SessionTitleSuggester 2
@@ -79,6 +79,7 @@ Pdfbox3TikaPdfParser 1
 PkulawChannel 1
 PlatformAiChannel 1
 PlatformGatewayBidLeadAdapter 1
+PlatformOfferedModels 1
 PlatformServiceController 1
 PluginBundledInstaller 5
 PluginContributionService 1
@@ -146,6 +147,7 @@ ProjectFilePdfLocateController 1
 ProjectFilePdfService 2
 ProjectObjectTransferService 5
 ProjectRepoService 14
+ProjectCleanupService 1
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14

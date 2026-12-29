@@ -7,7 +7,7 @@ import java.time.Instant;
 
 /**
  * What one client's questions cost the paying lawyer in one calendar month, a cautious estimate (dev-board#3010).
- * Kept when the assistant is deleted or republished, so that neither resets the month; deleted with the case.
+ * Kept when the assistant is deleted or republished, so that neither resets the month, and when the case is deleted (ProjectDeletionRetention).
  */
 @Entity @Table(name="client_agent_spend", uniqueConstraints=@UniqueConstraint(columnNames={"project_id","client_user_id","spend_month"}))
 @lombok.Data

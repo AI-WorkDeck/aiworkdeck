@@ -478,6 +478,7 @@ class DdWorkflowServiceTest {
                 mock(ProjectProfileFieldRepository.class), mock(TushareService.class), mock(ProjectVariableService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class), resolver, repo, memory,
                 mock(MemoryRemoteRepository.class), mock(CompletionEntryRepository.class), mock(org.springframework.context.ApplicationEventPublisher.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "cleanups", mock(ProjectCleanupService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "entityManager", entityManager);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "storageServiceFactory", storageFactory);
         var quota = mock(com.checkba.service.mobile.CloudStorageQuotaService.class);
@@ -487,6 +488,8 @@ class DdWorkflowServiceTest {
         doAnswer(i -> { ((Runnable) i.getArgument(1)).run(); return null; }).when(work).runProjectDeletion(eq(projectId), any());
         org.springframework.test.util.ReflectionTestUtils.setField(service, "workSessions", work);
         new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(tx -> service.deleteProject(projectId));
+        // 原件在提交之后由 ProjectCleanupService 删；这时已经没有引用挡着它
+        realStorage.delete(original.getFilePath());
         assertFalse(java.nio.file.Files.exists(root.resolve(original.getFilePath())));
         assertEquals(0, submissions.count()); assertEquals(0, notifications.count()); assertEquals(0, requests.count());
         assertEquals(0, items.count()); assertEquals(0, comments.count()); assertFalse(projects.existsById(projectId));
@@ -499,6 +502,7 @@ class DdWorkflowServiceTest {
         long notificationCount = notifications.count();
         long fileCount = files.count();
         var resolver = mock(com.checkba.storage.ProjectStorageResolver.class);
+        when(resolver.projectRoot(projectId)).thenReturn(java.nio.file.Path.of("/synthetic/projects/" + projectId));
         var service = new ProjectService(projects, members, mock(UserRepository.class), files,
                 mock(ProjectProfileFieldRepository.class), mock(TushareService.class), mock(ProjectVariableService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class), resolver,
@@ -512,12 +516,13 @@ class DdWorkflowServiceTest {
         var work = mock(com.checkba.version.WorkSessionService.class);
         doAnswer(i -> { ((Runnable) i.getArgument(1)).run(); return null; }).when(work).runProjectDeletion(eq(projectId), any());
         org.springframework.test.util.ReflectionTestUtils.setField(service, "workSessions", work);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "cleanups", mock(ProjectCleanupService.class));
+        // 删到最后一步才出错：行都删了，还没提交
         doAnswer(i -> {
             assertEquals(0, submissions.count(), "原件保护引用已在同一数据库事务中解除");
-            assertTrue(projects.existsById(projectId));
-            assertTrue(files.existsById(original.getId()));
-            throw new StorageException("模拟原件存储无法删除");
-        }).when(storage).delete(original.getFilePath());
+            assertFalse(projects.existsById(projectId));
+            throw new StorageException("模拟删除中途出错");
+        }).when(resolver).invalidate(projectId);
 
         var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
         assertThrows(StorageException.class, () -> transaction.executeWithoutResult(tx -> service.deleteProject(projectId)));
@@ -533,7 +538,7 @@ class DdWorkflowServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new DdOriginalGuard(submissions, files, resolver).requireMutableTree(original),
                 "事务回滚后原件应继续禁止改写和删除");
-        verify(resolver, never()).invalidate(anyLong());
+        verify(storage, never()).delete(anyString());
     }
 
     @Test void preloadedWebRequestEntityCannotHideAConcurrentReplacement() throws Exception {
