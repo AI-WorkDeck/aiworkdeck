@@ -17,5 +17,8 @@ public class MobileAssistantTurn {
     @Column(nullable=false,length=24) private String status;
     @Column(nullable=false) private long attemptRevision;
     @Column(length=256000) private String sourcesJson;
+    /** Number and provider name of this AI-generated answer (GB 45438-2025, AigcLabel). Null: answered before 2027, or no provider is set for this site. */
+    @Column(length=36) private String aigcProduceId;
+    @Column(length=200) private String aigcProducer;
     @Column(nullable=false) private java.time.Instant createdAt;
 }

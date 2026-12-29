@@ -241,4 +241,15 @@ class DesktopAssistantCopyImportServiceTest {
         public void close(){client.shutdown();server.stop(0);}
     }
 
+    /** dev-board#3046: the label of an AI answer arrives with it; one that is no such label is dropped, the message is not. */
+    @Test void keepsTheAigcLabelOfAnAnswer()throws Exception{
+        var payload=envelope(8);var snapshot=(ObjectNode)mapper.readTree(payload.get("snapshotJson").asText());var rows=snapshot.withArray("messages");
+        String label="{\"AIGC\":{\"Label\":\"1\",\"ContentProducer\":\"合成公司\",\"ProduceID\":\"n-1\",\"ReservedCode1\":\"\",\"ContentPropagator\":\"合成公司\",\"PropagateID\":\"n-1\",\"ReservedCode2\":\"\"}}";
+        ((ObjectNode)rows.get(0)).put("aigc",label);((ObjectNode)rows.get(1)).put("aigc",label);
+        ((ObjectNode)rows.get(3)).put("aigc","not json");((ObjectNode)rows.get(5)).put("aigc",label.replace("合成公司","长".repeat(1000)));((ObjectNode)rows.get(7)).putObject("aigc").put("Label","1");
+        String json=mapper.writeValueAsString(snapshot);payload.put("snapshotJson",json).put("sha256",DesktopAssistantCopyImportService.sha256(json));
+        var receipt=service.importCopy(session,payload);
+        assertEquals(java.util.Arrays.asList(null,label,null,null,null,null,null,null),
+                messages.findByConversationIdOrderByCreatedAtAsc(receipt.getConversationId()).stream().map(com.checkba.model.entity.ProjectAiMessage::getAigcLabel).toList());
+    }
 }

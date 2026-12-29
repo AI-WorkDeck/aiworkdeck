@@ -26,9 +26,19 @@
 
 `MobileAssistantTranscript.from` 是云端项目复制与电脑转存的共用文本出口：每条已完成assistant回答前增加LangText可见AI说明，用户问题不标，保留来源段与时间且不改原始turn。旧快照不回填；文本前缀不是文件标准隐式元数据。测试 `MobileAssistantTranscriptTest` 与 `MobileAssistantServiceTest`；其他客户端复制/导出另验。
 
+## 回答的 AIGC 信息（隐式标识，dev-board#3046）
+
+- `AigcLabel` 按 GB 45438-2025 附录 E 写一个 JSON 字符串（外层键 `AIGC`，七个值都是字符串）。对外与转存的键名都叫 `aigc`：chat / requests / conversations 的助手消息、桌面快照（version 仍为 1）、`project_ai_message.aigc_label`。没有就不出现这个键，用户问题没有。
+- 内容编号是完成事务里生成的随机 UUID，存在 `mobile_assistant_turn.aigc_produce_id`，凭它能查回那条回答；编号不含用户编号、手机号、正文。提供者名称同时存在 `aigc_producer`，以后改名不影响旧回答。**老回答没有编号就留空，不许补造。**
+- 名称来自品牌配置 `sites.<id>.legal.aigcProducer`，目前只有 aiworkdeck 的 cn 写了。站点按 `SiteProfileService.statisticsSite()` 判断；账户地址属于别的站点时也不写。国际站和其他品牌没有这个信息。
+- 复制到项目、转存电脑、随手问转项目、对话分叉都原样带走。电脑端导入只收格式对的（`AigcLabel.received`），不对就丢掉这个信息，对话照常导入。
+- 升级验证 `AigcColumnsUpgradeTest`：H2 每次都跑；PostgreSQL 要用环境变量 `AIGC_UPGRADE_PG_URL` 指到一个空的测试库。
+
 ## 个人助理内容安全与审计（dev-board#1717）
 
 `MobileAssistantContentSafetyService` 在 `MobileAssistantService.chat()` 中对输入和最终输出分别执行本地规则检查，不向另一家审核服务发送正文。BLOCK 输入在建 turn 和调用模型前停止；BLOCK/REVIEW 输出不保存或展示；REVIEW 通过既有 `user_feedback` 的 `ai-content-report` 队列生成幂等人工复核单，正文不自动附入复核单。
+
+项目摘要在保存前走同一套 `checkOutput`（dev-board#3046，会话 ID 固定为 `mobile-summary`）。没通过时存一行 `status=blocked` 的空摘要，返回一句说明；`sourceHash` 记的是「资料 + 规则版本」，所以同一份资料不会再调模型、再扣费，改了 `RULES_VERSION` 才会重看。没有资料时的固定说明不送审。
 
 审核事件复用 `UserActivityLog`（`actionType=mobile_assistant_content`），保留账户、时间、会话/请求 ID、阶段、SHA-256、类别、规则版本、决定及复核单 ID；`UserActivityLogService.RequestMetadata` 另保存经可信反代还原的来源 IP/端口和 User-Agent。不得在 metaInfo 写完整输入、输出或来源文件内容。需人工判断的命中类别统一为 `general_risk`。这一类型由 `SafetyRecordRetention` 按配置天数清理（默认 184，国际站 180），其余类型（其中 `ai_tool` 行可由 `tool-call-records.enabled` 关掉不写，判断只在 `UserActivityLogService.logActivity`）由 `UserActivityLogService` 清理 180 天前记录；安全审计留存与账户业务内容删除是不同边界。
 
