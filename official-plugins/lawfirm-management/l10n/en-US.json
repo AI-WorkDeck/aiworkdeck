@@ -850,5 +850,22 @@
   "panel.t.cloudNone": "There are no Firm cloud conflict records you can link yet.",
   "panel.t.cloudLinkConfirm": "Link and fetch decision",
   "panel.t.cloudLinkHint": "Already cleared this matter in Firm cloud? Link it and local progress follows the cloud final decision.",
-  "access.commentRequired": "Enter your review comment first, then clear or reject."
+  "access.commentRequired": "Enter your review comment first, then clear or reject.",
+  "access.workflow.withdrawn": "Withdrawn",
+  "access.workflow.noReviewer": "No eligible replacement. Appoint another colleague and ask them to accept.",
+  "access.workflow.target": "Reassign to",
+  "access.workflow.reassignAll": "Reassign all ({0})",
+  "access.workflow.reassign": "Reassign",
+  "access.workflow.reassigned": "Reassigned {0} applications.",
+  "access.workflow.pending": "Reassign pending applications",
+  "access.workflow.empty": "No pending applications.",
+  "access.workflow.assigned": "{0}: {1} pending applications",
+  "access.workflow.pendingSend": "Confirm whether the current application was sent before starting again.",
+  "access.workflow.resubmit": "Resubmit",
+  "access.workflow.resubmitHint": "Select a reviewer and check the consultation recipients and content before submitting. The original application is retained.",
+  "access.workflow.revoke": "Revoke committee appointment",
+  "access.workflow.revokeCount": "This member has {0} pending applications. Reassign them after revoking the appointment.",
+  "access.workflow.revokeUnknown": "This member will no longer be able to review. Check and reassign their pending applications.",
+  "access.workflow.withdraw": "Withdraw application",
+  "access.workflow.withdrawConfirm": "Withdrawal stops this review. The original application and opinions already given will be retained."
 }

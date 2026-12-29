@@ -850,5 +850,22 @@
   "panel.t.cloudNone": "फर्म क्लाउड में अभी ऐसा कोई हित-टकराव रिकॉर्ड नहीं है जिसे आप जोड़ सकें।",
   "panel.t.cloudLinkConfirm": "जोड़ें और निर्णय लाएँ",
   "panel.t.cloudLinkHint": "क्या इस मामले की हित-टकराव जाँच फर्म क्लाउड में हो चुकी है? जोड़ने पर स्थानीय प्रगति क्लाउड के अंतिम निर्णय के अनुसार चलेगी।",
-  "access.commentRequired": "पहले अपनी समीक्षा टिप्पणी लिखें, फिर स्वीकृति दें या अस्वीकार करें।"
+  "access.commentRequired": "पहले अपनी समीक्षा टिप्पणी लिखें, फिर स्वीकृति दें या अस्वीकार करें।",
+  "access.workflow.withdrawn": "वापस लिया गया",
+  "access.workflow.noReviewer": "कोई पात्र प्रतिस्थापन सदस्य नहीं है। किसी अन्य सहकर्मी को नियुक्त करें और उनसे स्वीकृति लें।",
+  "access.workflow.target": "इन्हें दोबारा सौंपें",
+  "access.workflow.reassignAll": "सभी दोबारा सौंपें ({0})",
+  "access.workflow.reassign": "दोबारा सौंपें",
+  "access.workflow.reassigned": "{0} आवेदन दोबारा सौंपे गए।",
+  "access.workflow.pending": "लंबित आवेदन दोबारा सौंपें",
+  "access.workflow.empty": "कोई लंबित आवेदन नहीं।",
+  "access.workflow.assigned": "{0}: {1} लंबित आवेदन",
+  "access.workflow.pendingSend": "दोबारा भरने से पहले पुष्टि करें कि वर्तमान आवेदन भेजा गया है या नहीं।",
+  "access.workflow.resubmit": "दोबारा जमा करें",
+  "access.workflow.resubmitHint": "सदस्य फिर चुनें और परामर्श प्राप्तकर्ताओं व सामग्री की जाँच करके जमा करें। मूल आवेदन सुरक्षित रहेगा।",
+  "access.workflow.revoke": "सदस्य की नियुक्ति रद्द करें",
+  "access.workflow.revokeCount": "इस सदस्य के पास {0} लंबित आवेदन हैं। नियुक्ति रद्द करने के बाद इन्हें दोबारा सौंपें।",
+  "access.workflow.revokeUnknown": "यह सदस्य अब समीक्षा नहीं कर सकेगा। उनके लंबित आवेदनों की जाँच कर दोबारा सौंपें।",
+  "access.workflow.withdraw": "आवेदन वापस लें",
+  "access.workflow.withdrawConfirm": "वापस लेने से यह समीक्षा रुक जाएगी। मूल आवेदन और पहले दी गई राय सुरक्षित रहेंगी।"
 }

@@ -7,7 +7,7 @@
   const labels = { PENDING: '待本人接受', ACCEPTED: '已接受', DECLINED: '已拒绝', REVOKED: '已撤销',
     PENDING_LAWYER_CLEARANCE: '待关联律师确认', PENDING_COMMITTEE_REVIEW: '待指定委员终审',
     APPROVED: '已通过', APPROVED_WITH_WALL: '附条件通过', REJECTED: '已拒绝' };
-  let data = null, epoch = 0, selectedId = '', pending = null, draftId = null;
+  let data = null, epoch = 0, selectedId = '', pending = null, draftId = null, recoveryHost = false;
   const members = new Map();
   $('workflow-practice').replaceChildren(...[...$('intake-practice-area').options].map(option => option.cloneNode(true)));
   const element = (tag, text, cls) => { const el = document.createElement(tag); if (text != null) el.textContent = text; if (cls) el.className = cls; return el; };
@@ -20,6 +20,92 @@
   // Never show a raw account id: use the name the server resolved, then the verified-member list, then a neutral label.
   function name(id, resolved) { return resolved || members.get(Number(id))?.name || L('access.colleague', '同所同事'); }
   const riskLabel = risk => L(`access.risk.${risk}`, risk);
+  const supports = action => recoveryHost && data?.capabilities?.includes(action);
+  const stateLabel = state => state === 'WITHDRAWN' ? L('access.workflow.withdrawn', '已撤回') : labels[state] || state;
+  function recoveryButton(label, actionName, run) {
+    const button = element('button', label); button.type = 'button'; button.dataset.action = actionName;
+    button.addEventListener('click', () => action(button, async started => {
+      button.setAttribute('aria-busy', 'true');
+      try { await run(started); } finally { button.removeAttribute('aria-busy'); }
+    }));
+    return button;
+  }
+  function confirmAction(button, container, role, message, label, run) {
+    container.querySelector(`[data-role="${role}"]`)?.remove();
+    const box = element('div', null, 'client-confirm'); box.dataset.role = role;
+    box.setAttribute('role', 'group');box.setAttribute('aria-label', label);
+    const cancel = element('button', L('client.cancel', '取消')); cancel.type = 'button';
+    const dismiss = () => { box.remove();button.disabled = false;button.focus(); };
+    cancel.addEventListener('click', dismiss);
+    box.addEventListener('keydown', event => { if (event.key === 'Escape' && !cancel.disabled) { event.preventDefault();dismiss(); } });
+    const ok = recoveryButton(label, role === 'revoke-confirm' ? 'confirm-revoke' : 'confirm-withdraw', async started => {
+      cancel.disabled = true;
+      try { await run(started); } finally { if (box.isConnected) cancel.disabled = false; }
+    });
+    box.append(element('p', message), cancel, ok);container.append(box);button.disabled = true;cancel.focus();
+  }
+  function eligible(record) {
+    return (data.committee || []).filter(a => a.state === 'ACCEPTED' &&
+      ![record.applicantId, record.leadId, record.committeeId, ...(record.consultedIds || [])].includes(a.member.userId)).map(a => a.member);
+  }
+  function assignmentControl(container, records, all) {
+    const candidates = eligible(records[0]).filter(m => records.every(r => eligible(r).some(other => other.userId === m.userId)));
+    if (!candidates.length) { container.append(element('p', L('access.workflow.noReviewer', '暂无可接任的委员，请先指派另一位同事并由其接受。'), 'hint'));return; }
+    const label = element('label', L('access.workflow.target', '改派给'));
+    const select = element('select');select.dataset.role = 'reassign-target';
+    for (const m of candidates) { const option = element('option', m.name);option.value = m.userId;select.append(option); }
+    label.append(select);container.append(label);
+    const button = recoveryButton(all ? L('access.workflow.reassignAll', '全部改派（{0} 件）', records.length) : L('access.workflow.reassign', '改派'),
+      all ? 'reassign-all' : 'reassign', async started => {
+        select.disabled = true;
+        try {
+          await request('workflowReassign', { committeeId: Number(select.value), records: records.map(r => ({ recordId: r.id, expectedVersion: r.version })) });
+          if (started === epoch) { await refresh(started);status(L('access.workflow.reassigned', '已改派 {0} 件审批。', records.length)); }
+        } finally { if (select.isConnected) select.disabled = false; }
+      });
+    container.append(button);
+  }
+  function renderReassignments() {
+    $('workflow-content').querySelector('[data-role="reassignment-queue"]')?.remove();
+    if (!data.self.firmAdmin || !supports('workflowReassign')) return;
+    const section = element('section');section.dataset.role = 'reassignment-queue';
+    section.append(element('h3', L('access.workflow.pending', '待批事项改派')));
+    const groups = new Map();
+    for (const record of data.reassignmentQueue || []) {
+      if (!groups.has(record.committeeId)) groups.set(record.committeeId, []);
+      groups.get(record.committeeId).push(record);
+    }
+    if (!groups.size) section.append(element('p', L('access.workflow.empty', '暂无待批事项。'), 'hint'));
+    for (const records of groups.values()) {
+      const group = element('details');group.open = groups.size === 1;
+      group.append(element('summary', L('access.workflow.assigned', '{0} 名下待批 {1} 件', name(records[0].committeeId, records[0].committeeName), records.length)));
+      assignmentControl(group, records, true);
+      for (const record of records) {
+        const row = element('div', null, 'workflow-assignment-row');row.dataset.recordId = record.id;
+        row.append(element('p', `${record.title} · ${stateLabel(record.status)}`));assignmentControl(row, [record], false);group.append(row);
+      }
+      section.append(group);
+    }
+    $('workflow-appointments').after(section);
+  }
+  function prepareResubmission(record) {
+    // Keep an unresolved send intact; a withdrawn record can always be opened again after it resolves.
+    if (pending) { status(L('access.workflow.pendingSend', '请先确认当前申请是否已发送，再重新填写。'));return; }
+    draftId = null;selectedId = ''; $('workflow-form').reset();
+    for (const input of $('workflow-form').querySelectorAll('input,textarea,select')) input.disabled = false;
+    for (const [field, key] of [['title', 'title'], ['client', 'clientName'], ['counterparty', 'counterpartyName'], ['practice', 'practiceArea']])
+      $(`workflow-${field}`).value = record[key] || '';
+    if (record.leadId) {
+      if (![...$('workflow-lead').options].some(o => o.value === String(record.leadId))) {
+        const option = element('option', name(record.leadId));option.value = record.leadId;$('workflow-lead').append(option);
+      }
+      $('workflow-lead').value = record.leadId;
+    }
+    $('workflow-consent').checked = false;$('workflow-revise').hidden = true;
+    $('workflow-submit').textContent = L('access.workflow.resubmit', '重新提交');
+    status(L('access.workflow.resubmitHint', '请重新选择委员、核对征询对象和内容后提交。原申请保留。'));
+    $('workflow-title').scrollIntoView?.({ block: 'nearest' });$('workflow-title').focus();
+  }
   async function action(button, fn) {
     if (button.disabled) return;
     button.disabled = true;
@@ -80,15 +166,23 @@
         decisionButton('接受委员指派', card, 'workflowAppointmentDecision', { recordId: a.id, expectedVersion: a.version, decision: 'ACCEPTED' });
         decisionButton('拒绝委员指派', card, 'workflowAppointmentDecision', { recordId: a.id, expectedVersion: a.version, decision: 'DECLINED' });
       }
-      if (data.self.firmAdmin && ['PENDING', 'ACCEPTED'].includes(a.state))
-        decisionButton('撤销委员指派', card, 'workflowAppoint', { userId: a.member.userId, decision: 'REVOKE' });
+      if (data.self.firmAdmin && ['PENDING', 'ACCEPTED'].includes(a.state)) {
+        const button = element('button', L('access.workflow.revoke', '撤销委员指派'));button.type = 'button';card.append(button);
+        button.addEventListener('click', () => confirmAction(button, card, 'revoke-confirm',
+          Number.isFinite(a.pendingCount) ? L('access.workflow.revokeCount', '该委员名下有 {0} 件待批，撤销后请改派。', a.pendingCount)
+            : L('access.workflow.revokeUnknown', '撤销后，该成员将不能再审批。请核对其待批事项并安排改派。'),
+          L('access.workflow.revoke', '撤销委员指派'), async started => {
+            await request('workflowAppoint', { userId: a.member.userId, decision: 'REVOKE' });
+            if (started === epoch) await refresh(started);
+          }));
+      }
       appointments.append(card);
     }
     const records = $('workflow-records'); records.replaceChildren();
     if (!data.records?.length) records.append(element('p', '暂无与你有关的云端利冲申请。', 'hint'));
     for (const record of data.records || []) {
       const card = element('article', null, 'card'); card.dataset.recordId = record.id; card.tabIndex = -1;
-      card.append(element('h3', record.title), element('p', `${labels[record.status] || record.status} · ${L('access.risk.line', '风险提示 {0}', riskLabel(record.risk))}`));
+      card.append(element('h3', record.title), element('p', `${stateLabel(record.status)} · ${L('access.risk.line', '风险提示 {0}', riskLabel(record.risk))}`));
       if (record.consultationContext) {
         const context = record.consultationContext;
         const details = element('section'); details.setAttribute('aria-label', '本次申请核查信息');
@@ -109,12 +203,24 @@
       if (record.canReview) {
         card.append(element('p', '请核查本案及关联律师意见后终审。系统风险提示不能代替委员判断；附条件放行需要核实条件已落实。', 'hint'));
         const comment = element('textarea'); comment.maxLength = 2000; comment.setAttribute('aria-label', '委员终审意见'); card.append(comment);
-        decisionButton('本人终审通过', card, 'workflowReview', { recordId: record.id, decision: 'APPROVED' }, comment);
-        decisionButton('本人终审拒绝', card, 'workflowReview', { recordId: record.id, decision: 'REJECTED' }, comment);
+        const version = supports('workflowReassign') ? { expectedVersion: record.version } : {};
+        decisionButton('本人终审通过', card, 'workflowReview', { recordId: record.id, ...version, decision: 'APPROVED' }, comment);
+        decisionButton('本人终审拒绝', card, 'workflowReview', { recordId: record.id, ...version, decision: 'REJECTED' }, comment);
       }
+      if (supports('workflowWithdraw') && record.canWithdraw) {
+        const button = element('button', L('access.workflow.withdraw', '撤回申请'));button.type = 'button';button.dataset.action = 'withdraw';card.append(button);
+        button.addEventListener('click', () => confirmAction(button, card, 'withdraw-confirm',
+          L('access.workflow.withdrawConfirm', '撤回后停止本次审批，原申请和已作出的意见会保留。'), L('access.workflow.withdraw', '撤回申请'), async started => {
+            await request('workflowWithdraw', { recordId: record.id, expectedVersion: record.version });
+            if (started === epoch) await refresh(started);
+          }));
+      }
+      if (record.status === 'WITHDRAWN' && record.applicantId === data.self.userId)
+        card.append(recoveryButton(L('access.workflow.resubmit', '重新提交'), 'resubmit', async () => prepareResubmission(record)));
       if (record.decisionComment) card.append(element('p', `终审意见：${record.decisionComment}`));
       records.append(card);
     }
+    renderReassignments();
     if (selectedId) {
       const card = [...$('cloud-workflow').querySelectorAll('[data-record-id]')].find(el => el.dataset.recordId === selectedId);
       if (card) { card.scrollIntoView?.({ block: 'nearest' }); card.focus?.(); }
@@ -177,7 +283,8 @@
     if (typeof target?.recordId !== 'string' || !/^[0-9a-f-]{36}$/i.test(target.recordId)) return;
     selectedId = target.recordId; $('tab-conflict').click(); action($('workflow-refresh'), refresh);
   }
-  awd.ready().then(() => {
+  awd.ready().then(context => {
+    recoveryHost = context?.capabilities?.includes('lawfirm.workflowRecovery') === true;
     awd.events.on('lawfirm.navigate', navigate);
     awd.events.on('account.changed', reset); awd.events.on('project.switched', reset);
   }).catch(error => status(error?.message || '宿主连接失败'));

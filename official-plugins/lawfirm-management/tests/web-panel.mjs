@@ -867,3 +867,31 @@ test('C19: a pending local intake links to the Firm cloud clearance and follows 
   assert.doesNotMatch(card().textContent, /待利冲委员终审/);
   assert.equal(card().querySelector('.cloud-link button'), null, 'a decided intake has nothing left to fetch');
 });
+
+test('an intake linked to a withdrawn Firm cloud application can be linked to the resubmitted one', async (t) => {
+  const old = '12345678-1234-1234-1234-123456789012', next = '22345678-1234-1234-1234-123456789012';
+  const p = await mountPanel({ onCall: (msg, state) => {
+    if (msg.method !== 'lawfirm.request') return undefined;
+    const { action, params = {} } = msg.params || {};
+    if (action === 'workflowOverview') return { self: { userId: 1 }, records: [
+      { id: old, title: state.intakes[0].title, clientName: '合成委托人', status: 'WITHDRAWN' },
+      { id: next, title: state.intakes[0].title, clientName: '合成委托人', status: 'PENDING_COMMITTEE_REVIEW' }] };
+    if (action === 'linkCloudClearance') {
+      Object.assign(state.intakes[0], { cloudWorkflowId: params.recordId, cloudWorkflowStatus: 'PENDING_COMMITTEE_REVIEW' });
+      return { intake: state.intakes[0] };
+    }
+    if (action === 'overview' && !state.intakes[0].cloudWorkflowId)
+      Object.assign(state.intakes[0], { status: 'PENDING_COMMITTEE_REVIEW', cloudWorkflowId: old, cloudWorkflowStatus: 'WITHDRAWN' });
+    return undefined;
+  } });
+  t.after(() => p.dom.window.close());
+  const card = () => p.$('intake-list').querySelector('.item-card');
+  assert.match(card().textContent, /已关联律所云端利冲：已撤回/);
+  [...card().querySelectorAll('.cloud-link button')].find(b => /关联律所云端利冲/.test(b.textContent)).click(); await tick();
+  assert.deepEqual([...card().querySelector('.cloud-link select').options].map(o => o.value), [next], 'the withdrawn application is not offered again');
+  [...card().querySelectorAll('.cloud-link button')].find(b => /关联并取回结论/.test(b.textContent)).click(); await tick();
+  const link = p.calls.find((c) => c.method === 'lawfirm.request' && c.params.action === 'linkCloudClearance');
+  assert.deepEqual(JSON.parse(JSON.stringify(link.params.params)), { intakeId: 1, recordId: next });
+  assert.match(card().textContent, /已关联律所云端利冲：待指定委员终审/);
+  assert.equal([...card().querySelectorAll('.cloud-link button')].some(b => /^关联律所云端利冲/.test(b.textContent)), false);
+});

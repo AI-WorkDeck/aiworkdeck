@@ -850,5 +850,22 @@
   "panel.t.cloudNone": "律所云端还没有你可以关联的利冲记录。",
   "panel.t.cloudLinkConfirm": "关联并取回结论",
   "panel.t.cloudLinkHint": "这件收案已在律所云端走过利冲？关联后，本机进度按云端终审结论更新。",
-  "access.commentRequired": "请先填写本人核查意见，再选择放行或拒绝。"
+  "access.commentRequired": "请先填写本人核查意见，再选择放行或拒绝。",
+  "access.workflow.withdrawn": "已撤回",
+  "access.workflow.noReviewer": "暂无可接任的委员，请先指派另一位同事并由其接受。",
+  "access.workflow.target": "改派给",
+  "access.workflow.reassignAll": "全部改派（{0} 件）",
+  "access.workflow.reassign": "改派",
+  "access.workflow.reassigned": "已改派 {0} 件审批。",
+  "access.workflow.pending": "待批事项改派",
+  "access.workflow.empty": "暂无待批事项。",
+  "access.workflow.assigned": "{0} 名下待批 {1} 件",
+  "access.workflow.pendingSend": "请先确认当前申请是否已发送，再重新填写。",
+  "access.workflow.resubmit": "重新提交",
+  "access.workflow.resubmitHint": "请重新选择委员、核对征询对象和内容后提交。原申请保留。",
+  "access.workflow.revoke": "撤销委员指派",
+  "access.workflow.revokeCount": "该委员名下有 {0} 件待批，撤销后请改派。",
+  "access.workflow.revokeUnknown": "撤销后，该成员将不能再审批。请核对其待批事项并安排改派。",
+  "access.workflow.withdraw": "撤回申请",
+  "access.workflow.withdrawConfirm": "撤回后停止本次审批，原申请和已作出的意见会保留。"
 }

@@ -850,5 +850,22 @@
   "panel.t.cloudNone": "Δεν υπάρχουν ακόμη εγγραφές σύγκρουσης στο cloud του γραφείου που μπορείτε να συνδέσετε.",
   "panel.t.cloudLinkConfirm": "Σύνδεση και λήψη απόφασης",
   "panel.t.cloudLinkHint": "Έχει ήδη ελεγχθεί αυτή η υπόθεση στο cloud του γραφείου; Συνδέστε την και η τοπική πρόοδος θα ακολουθεί την τελική απόφαση του cloud.",
-  "access.commentRequired": "Συμπληρώστε πρώτα το σχόλιο ελέγχου και μετά εγκρίνετε ή απορρίψτε."
+  "access.commentRequired": "Συμπληρώστε πρώτα το σχόλιο ελέγχου και μετά εγκρίνετε ή απορρίψτε.",
+  "access.workflow.withdrawn": "Αποσύρθηκε",
+  "access.workflow.noReviewer": "Δεν υπάρχει κατάλληλος αντικαταστάτης. Ορίστε άλλον συνάδελφο και ζητήστε να αποδεχτεί.",
+  "access.workflow.target": "Εκ νέου ανάθεση σε",
+  "access.workflow.reassignAll": "Ανάθεση όλων ({0})",
+  "access.workflow.reassign": "Εκ νέου ανάθεση",
+  "access.workflow.reassigned": "Ανατέθηκαν εκ νέου {0} αιτήσεις.",
+  "access.workflow.pending": "Εκ νέου ανάθεση εκκρεμών αιτήσεων",
+  "access.workflow.empty": "Δεν υπάρχουν εκκρεμείς αιτήσεις.",
+  "access.workflow.assigned": "{0}: {1} εκκρεμείς αιτήσεις",
+  "access.workflow.pendingSend": "Επιβεβαιώστε αν εστάλη η τρέχουσα αίτηση πριν τη συμπληρώσετε ξανά.",
+  "access.workflow.resubmit": "Επανυποβολή",
+  "access.workflow.resubmitHint": "Επιλέξτε μέλος και ελέγξτε τους αποδέκτες και το περιεχόμενο των γνωμοδοτήσεων. Η αρχική αίτηση διατηρείται.",
+  "access.workflow.revoke": "Ανάκληση ορισμού μέλους",
+  "access.workflow.revokeCount": "Το μέλος έχει {0} εκκρεμείς αιτήσεις. Αναθέστε τες εκ νέου μετά την ανάκληση.",
+  "access.workflow.revokeUnknown": "Το μέλος δεν θα μπορεί πλέον να εξετάζει αιτήσεις. Ελέγξτε και αναθέστε εκ νέου τις εκκρεμείς.",
+  "access.workflow.withdraw": "Απόσυρση αίτησης",
+  "access.workflow.withdrawConfirm": "Η απόσυρση σταματά την εξέταση. Η αρχική αίτηση και οι ήδη δοθείσες γνώμες διατηρούνται."
 }

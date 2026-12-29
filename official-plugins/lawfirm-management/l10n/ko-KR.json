@@ -850,5 +850,22 @@
   "panel.t.cloudNone": "연결할 수 있는 로펌 클라우드 이해충돌 기록이 아직 없습니다.",
   "panel.t.cloudLinkConfirm": "연결하고 결정 가져오기",
   "panel.t.cloudLinkHint": "이 사건을 이미 로펌 클라우드에서 이해충돌 검토했나요? 연결하면 이 기기의 진행 상황이 클라우드 최종 결정을 따릅니다.",
-  "access.commentRequired": "먼저 검토 의견을 입력한 뒤 승인 또는 거절하세요."
+  "access.commentRequired": "먼저 검토 의견을 입력한 뒤 승인 또는 거절하세요.",
+  "access.workflow.withdrawn": "철회됨",
+  "access.workflow.noReviewer": "대신할 수 있는 위원이 없습니다. 다른 동료를 지명하고 수락을 요청하세요.",
+  "access.workflow.target": "담당자 변경",
+  "access.workflow.reassignAll": "모두 변경({0}건)",
+  "access.workflow.reassign": "변경",
+  "access.workflow.reassigned": "신청 {0}건의 담당자를 변경했습니다.",
+  "access.workflow.pending": "대기 중인 신청 담당자 변경",
+  "access.workflow.empty": "대기 중인 신청이 없습니다.",
+  "access.workflow.assigned": "{0}: 대기 {1}건",
+  "access.workflow.pendingSend": "다시 작성하기 전에 현재 신청이 전송되었는지 확인하세요.",
+  "access.workflow.resubmit": "다시 제출",
+  "access.workflow.resubmitHint": "위원을 다시 선택하고 의견 조회 대상과 내용을 확인한 후 제출하세요. 원래 신청은 보존됩니다.",
+  "access.workflow.revoke": "위원 지명 취소",
+  "access.workflow.revokeCount": "이 위원에게 대기 중인 신청이 {0}건 있습니다. 지명 취소 후 담당자를 변경하세요.",
+  "access.workflow.revokeUnknown": "취소 후 이 위원은 더 이상 심사할 수 없습니다. 대기 중인 신청을 확인하고 담당자를 변경하세요.",
+  "access.workflow.withdraw": "신청 철회",
+  "access.workflow.withdrawConfirm": "철회하면 이번 심사가 중단됩니다. 원래 신청과 이미 제출된 의견은 보존됩니다."
 }

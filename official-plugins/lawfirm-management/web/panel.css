@@ -768,3 +768,9 @@ td .badge {
   min-width: 0;
   max-width: 100%;
 }
+/* Workflow recovery uses the existing form controls and inline confirmation surface. */
+[data-role="reassignment-queue"] { margin-block: var(--awd-panel-gap-lg, 14px); }
+[data-role="reassignment-queue"] details { margin-block: var(--awd-panel-gap, 8px); }
+[data-role="reassignment-queue"] label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--awd-panel-gap, 8px); max-width: 100%; }
+[data-role="reassignment-queue"] select { min-width: 0; max-width: 100%; }
+.workflow-assignment-row { padding-block: var(--awd-panel-gap, 8px); border-block-start: 1px solid var(--awd-border-subtle); }

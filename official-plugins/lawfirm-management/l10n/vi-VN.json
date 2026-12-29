@@ -850,5 +850,22 @@
   "panel.t.cloudNone": "Chưa có hồ sơ xung đột nào trên đám mây công ty để bạn liên kết.",
   "panel.t.cloudLinkConfirm": "Liên kết và lấy kết luận",
   "panel.t.cloudLinkHint": "Vụ việc này đã được kiểm tra xung đột trên đám mây công ty? Liên kết để tiến độ trên máy theo kết luận cuối cùng của đám mây.",
-  "access.commentRequired": "Hãy nhập ý kiến thẩm tra trước, rồi chấp thuận hoặc từ chối."
+  "access.commentRequired": "Hãy nhập ý kiến thẩm tra trước, rồi chấp thuận hoặc từ chối.",
+  "access.workflow.withdrawn": "Đã rút",
+  "access.workflow.noReviewer": "Chưa có thành viên thay thế đủ điều kiện. Hãy chỉ định đồng nghiệp khác và đề nghị họ chấp nhận.",
+  "access.workflow.target": "Giao lại cho",
+  "access.workflow.reassignAll": "Giao lại tất cả ({0})",
+  "access.workflow.reassign": "Giao lại",
+  "access.workflow.reassigned": "Đã giao lại {0} yêu cầu.",
+  "access.workflow.pending": "Giao lại các yêu cầu chờ duyệt",
+  "access.workflow.empty": "Không có yêu cầu chờ duyệt.",
+  "access.workflow.assigned": "{0}: {1} yêu cầu chờ duyệt",
+  "access.workflow.pendingSend": "Hãy xác nhận yêu cầu hiện tại đã được gửi chưa trước khi điền lại.",
+  "access.workflow.resubmit": "Gửi lại",
+  "access.workflow.resubmitHint": "Chọn lại thành viên, kiểm tra người được hỏi ý kiến và nội dung trước khi gửi. Yêu cầu gốc được giữ lại.",
+  "access.workflow.revoke": "Hủy chỉ định thành viên",
+  "access.workflow.revokeCount": "Thành viên này có {0} yêu cầu chờ duyệt. Hãy giao lại sau khi hủy chỉ định.",
+  "access.workflow.revokeUnknown": "Thành viên này sẽ không thể xét duyệt nữa. Hãy kiểm tra và giao lại các yêu cầu đang chờ.",
+  "access.workflow.withdraw": "Rút yêu cầu",
+  "access.workflow.withdrawConfirm": "Việc rút sẽ dừng xét duyệt này. Yêu cầu gốc và các ý kiến đã đưa ra vẫn được giữ lại."
 }

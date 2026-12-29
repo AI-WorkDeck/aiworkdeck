@@ -10,12 +10,12 @@ const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
 const script = readFileSync(new URL('../web/workflow.js', import.meta.url), 'utf8');
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
 const id = '12345678-1234-1234-1234-123456789012';
-async function harness({ self = { userId: 11, name: '合成申请人', firmAdmin: false }, failFirst = false } = {}) {
+async function harness({ self = { userId: 11, name: '合成申请人', firmAdmin: false }, failFirst = false, hostRecovery = true } = {}) {
   const dom = new JSDOM(html, { url: 'https://plugin.test', runScripts: 'outside-only' });
   Object.defineProperty(dom.window, 'crypto', { value: webcrypto });
   const calls = [], listeners = new Map();
   const data = { self, committee: [{ id, version: 7, member: { userId: 33, name: '合成委员' }, state: self.userId === 33 ? 'PENDING' : 'ACCEPTED' }], records: [] };
-  dom.window.awd = { ready: async () => ({}), events: { on: (name, fn) => listeners.set(name, fn) }, call: async (method, payload) => {
+  dom.window.awd = { ready: async () => ({ capabilities: hostRecovery ? ['lawfirm.workflowRecovery'] : [] }), events: { on: (name, fn) => listeners.set(name, fn) }, call: async (method, payload) => {
     calls.push(JSON.parse(JSON.stringify(payload)));
     if (payload.action === 'workflowOverview') return data;
     if (payload.action === 'workflowLookup') return { member: { userId: 22, name: '合成关联律师' } };
@@ -124,4 +124,106 @@ test('C22: an empty required comment is flagged next to the comment box, not at 
   assert.equal(h.calls.some(c => c.action === 'workflowClearance'), false);
   box.value = '本人核查后确认'; box.dispatchEvent(new h.dom.window.Event('input'));
   assert.equal(box.nextElementSibling?.classList.contains('field-error'), false);
+});
+
+test('revoking a committee member confirms the pending count without forcing reassignment first', async t => {
+  const h = await harness({ self: { userId: 11, name: '合成管理员', firmAdmin: true } });
+  t.after(() => h.dom.window.close());
+  h.data.capabilities = ['workflowReassign', 'workflowWithdraw'];
+  h.data.committee[0].pendingCount = 2;
+  await h.refresh();
+  [...h.$('workflow-appointments').querySelectorAll('button')].find(b => b.textContent === '撤销委员指派').click();
+  await tick();
+  assert.equal(h.calls.some(c => c.action === 'workflowAppoint'), false, 'opening confirmation does not revoke');
+  const confirmation = h.$('workflow-appointments').querySelector('[data-role="revoke-confirm"]');
+  assert.ok(confirmation);assert.match(confirmation.textContent, /2.*待批.*撤销后请改派/);
+  confirmation.querySelector('[data-action="confirm-revoke"]').click();await tick();
+  assert.deepEqual(h.calls.find(c => c.action === 'workflowAppoint').params, { userId: 33, decision: 'REVOKE' });
+  assert.equal(h.calls.some(c => c.action === 'workflowReassign'), false);
+});
+
+test('administrator can reassign all displayed pending applications using their observed versions', async t => {
+  const h = await harness({ self: { userId: 11, name: '合成管理员', firmAdmin: true } });
+  t.after(() => h.dom.window.close());
+  h.data.capabilities = ['workflowReassign', 'workflowWithdraw'];
+  h.data.committee.push({ id: 'replacement', version: 1, member: { userId: 44, name: '合成接任委员' }, state: 'ACCEPTED' });
+  h.data.committee[0].state = 'REVOKED';
+  h.data.reassignmentQueue = [
+    { id, version: 3, title: '合成待批甲', status: 'PENDING_COMMITTEE_REVIEW', applicantId: 22, leadId: 22, committeeId: 33 },
+    { id: '22345678-1234-1234-1234-123456789012', version: 5, title: '合成待批乙', status: 'PENDING_LAWYER_CLEARANCE', applicantId: 22, leadId: 22, committeeId: 33 }
+  ];
+  await h.refresh();
+  const queue = h.dom.window.document.querySelector('[data-role="reassignment-queue"]');
+  assert.ok(queue);assert.match(queue.textContent, /合成待批甲/);
+  const target = queue.querySelector('[data-role="reassign-target"]');
+  assert.deepEqual([...target.options].filter(o => o.value).map(o => o.value), ['44']);
+  target.value = '44';
+  queue.querySelector('[data-action="reassign-all"]').click();await tick();
+  assert.deepEqual(h.calls.find(c => c.action === 'workflowReassign').params, {
+    committeeId: 44, records: h.data.reassignmentQueue.map(r => ({ recordId: r.id, expectedVersion: r.version }))
+  });
+});
+
+test('applicant withdrawal requires confirmation and carries the displayed version', async t => {
+  const h = await harness();t.after(() => h.dom.window.close());
+  h.data.capabilities = ['workflowReassign', 'workflowWithdraw'];
+  h.data.records = [{ id, version: 4, title: '合成申请', clientName: '合成委托人', risk: 'GREEN', status: 'PENDING_COMMITTEE_REVIEW',
+    applicantId: 11, leadId: 11, committeeId: 33, canWithdraw: true, clearances: [] }];
+  await h.refresh();
+  const withdraw = h.$('workflow-records').querySelector('[data-action="withdraw"]');
+  assert.ok(withdraw);withdraw.click();await tick();
+  assert.equal(h.calls.some(c => c.action === 'workflowWithdraw'), false);
+  h.$('workflow-records').querySelector('[data-action="confirm-withdraw"]').click();await tick();
+  assert.deepEqual(h.calls.find(c => c.action === 'workflowWithdraw').params, { recordId: id, expectedVersion: 4 });
+});
+
+test('a new panel on an older host keeps the existing workflow usable without sending unsupported actions', async t => {
+  const h = await harness({ hostRecovery: false });t.after(() => h.dom.window.close());
+  h.data.capabilities = ['workflowReassign', 'workflowWithdraw']; // A newer cloud can sit behind an older desktop relay.
+  h.data.records = [{ id, version: 4, title: '合成申请', risk: 'GREEN', status: 'PENDING_COMMITTEE_REVIEW', applicantId: 11, canWithdraw: true, clearances: [] }];
+  await h.refresh();
+  assert.equal(h.dom.window.document.querySelector('[data-action="withdraw"]'), null);
+  assert.equal(h.dom.window.document.querySelector('[data-action="reassign-all"]'), null);
+  h.$('workflow-title').value = '兼容旧版';h.$('workflow-client').value = '合成委托人';h.$('workflow-consent').checked = true;
+  h.$('workflow-form').dispatchEvent(new h.dom.window.Event('submit', { cancelable: true }));await tick();
+  assert.equal(h.calls.filter(c => c.action === 'workflowSubmit').length, 1);
+  assert.equal(h.calls.some(c => ['workflowWithdraw', 'workflowReassign'].includes(c.action)), false);
+});
+
+test('new host with an older cloud does not expose unsupported recovery controls', async t => {
+  const h = await harness({ self: { userId: 11, name: '合成管理员', firmAdmin: true } });t.after(() => h.dom.window.close());
+  await h.refresh();
+  assert.equal(h.dom.window.document.querySelector('[data-role="reassignment-queue"]'), null);
+  assert.equal(h.dom.window.document.querySelector('[data-action="withdraw"]'), null);
+  assert.ok([...h.$('workflow-appointments').querySelectorAll('button')].some(b => b.textContent === '撤销委员指派'));
+});
+
+test('withdrawn application can prefill a fresh submission without restoring consent or reusing its ID', async t => {
+  const h = await harness();t.after(() => h.dom.window.close());
+  h.data.capabilities = ['workflowReassign', 'workflowWithdraw'];
+  h.data.records = [{ id, version: 5, title: '撤回的合成申请', clientName: '合成客户', counterpartyName: '合成对方',
+    status: 'WITHDRAWN', risk: 'GREEN', applicantId: 11, leadId: 11, committeeId: 33, clearances: [] }];
+  await h.refresh();h.$('workflow-consent').checked = true;
+  h.$('workflow-records').querySelector('[data-action="resubmit"]').click();await tick();
+  assert.equal(h.$('workflow-title').value, '撤回的合成申请');assert.equal(h.$('workflow-client').value, '合成客户');
+  assert.equal(h.$('workflow-consent').checked, false);assert.equal(h.calls.some(c => c.action === 'workflowSubmit'), false);
+  h.$('workflow-consent').checked = true;
+  h.$('workflow-form').dispatchEvent(new h.dom.window.Event('submit', { cancelable: true }));await tick();
+  assert.notEqual(h.calls.find(c => c.action === 'workflowSubmit').params.requestId, id);
+});
+
+test('single reassignment filters applicants, lead lawyers and consulted lawyers; cancelling revocation sends nothing', async t => {
+  const h = await harness({ self: { userId: 11, name: '合成管理员', firmAdmin: true } });t.after(() => h.dom.window.close());
+  h.data.capabilities = ['workflowReassign', 'workflowWithdraw'];
+  for (const userId of [22, 44, 55, 66]) h.data.committee.push({ id: String(userId), state: 'ACCEPTED', member: { userId, name: `Synthetic ${userId}` } });
+  h.data.reassignmentQueue = [{ id, version: 2, title: '合成申请', status: 'PENDING_LAWYER_CLEARANCE', applicantId: 22, leadId: 55, committeeId: 33, consultedIds: [66] }];
+  await h.refresh();
+  const row = h.dom.window.document.querySelector('.workflow-assignment-row');
+  assert.deepEqual([...row.querySelector('select').options].map(o => o.value), ['44']);
+  row.querySelector('[data-action="reassign"]').click();await tick();
+  assert.deepEqual(h.calls.find(c => c.action === 'workflowReassign').params, { committeeId: 44, records: [{ recordId: id, expectedVersion: 2 }] });
+  [...h.$('workflow-appointments').querySelectorAll('button')].find(b => b.textContent === '撤销委员指派').click();
+  const box = h.$('workflow-appointments').querySelector('[data-role="revoke-confirm"]');
+  box.querySelector('button').click();await tick();
+  assert.equal(h.calls.some(c => c.action === 'workflowAppoint'), false);
 });

@@ -850,5 +850,22 @@
   "panel.t.cloudNone": "Büro bulutunda bağlayabileceğiniz bir çatışma kaydı henüz yok.",
   "panel.t.cloudLinkConfirm": "Bağla ve kararı getir",
   "panel.t.cloudLinkHint": "Bu dosyanın çatışma kontrolü büro bulutunda yapıldı mı? Bağlayın; yerel ilerleme buluttaki nihai kararı izlesin.",
-  "access.commentRequired": "Önce inceleme görüşünüzü yazın, sonra onaylayın veya reddedin."
+  "access.commentRequired": "Önce inceleme görüşünüzü yazın, sonra onaylayın veya reddedin.",
+  "access.workflow.withdrawn": "Geri çekildi",
+  "access.workflow.noReviewer": "Uygun bir yedek üye yok. Başka bir meslektaş atayın ve kabul etmesini isteyin.",
+  "access.workflow.target": "Şu üyeye yeniden ata",
+  "access.workflow.reassignAll": "Tümünü yeniden ata ({0})",
+  "access.workflow.reassign": "Yeniden ata",
+  "access.workflow.reassigned": "{0} başvuru yeniden atandı.",
+  "access.workflow.pending": "Bekleyen başvuruları yeniden ata",
+  "access.workflow.empty": "Bekleyen başvuru yok.",
+  "access.workflow.assigned": "{0}: {1} bekleyen başvuru",
+  "access.workflow.pendingSend": "Yeniden doldurmadan önce mevcut başvurunun gönderilip gönderilmediğini doğrulayın.",
+  "access.workflow.resubmit": "Yeniden gönder",
+  "access.workflow.resubmitHint": "Üyeyi seçin, görüş istenen kişileri ve içeriği kontrol edip gönderin. İlk başvuru saklanır.",
+  "access.workflow.revoke": "Üye atamasını iptal et",
+  "access.workflow.revokeCount": "Bu üyenin {0} bekleyen başvurusu var. Atamayı iptal ettikten sonra yeniden atayın.",
+  "access.workflow.revokeUnknown": "Bu üye artık inceleme yapamayacak. Bekleyen başvurularını kontrol edip yeniden atayın.",
+  "access.workflow.withdraw": "Başvuruyu geri çek",
+  "access.workflow.withdrawConfirm": "Geri çekme bu incelemeyi durdurur. İlk başvuru ve verilmiş görüşler saklanır."
 }

@@ -850,5 +850,22 @@
   "panel.t.cloudNone": "Non ci sono ancora controlli conflitti nel cloud dello studio da collegare.",
   "panel.t.cloudLinkConfirm": "Collega e recupera la decisione",
   "panel.t.cloudLinkHint": "Questa pratica ha già superato il controllo conflitti nel cloud dello studio? Collegala e l’avanzamento locale seguirà la decisione finale del cloud.",
-  "access.commentRequired": "Inserisci prima il tuo parere, poi autorizza o respingi."
+  "access.commentRequired": "Inserisci prima il tuo parere, poi autorizza o respingi.",
+  "access.workflow.withdrawn": "Ritirata",
+  "access.workflow.noReviewer": "Nessun sostituto idoneo. Nomina un altro collega e chiedigli di accettare.",
+  "access.workflow.target": "Riassegna a",
+  "access.workflow.reassignAll": "Riassegna tutte ({0})",
+  "access.workflow.reassign": "Riassegna",
+  "access.workflow.reassigned": "Riassegnate {0} richieste.",
+  "access.workflow.pending": "Riassegna richieste in attesa",
+  "access.workflow.empty": "Nessuna richiesta in attesa.",
+  "access.workflow.assigned": "{0}: {1} richieste in attesa",
+  "access.workflow.pendingSend": "Verifica se la richiesta attuale è stata inviata prima di ricompilarla.",
+  "access.workflow.resubmit": "Invia di nuovo",
+  "access.workflow.resubmitHint": "Seleziona un membro e verifica destinatari e contenuto delle consultazioni. La richiesta originale resta conservata.",
+  "access.workflow.revoke": "Revoca la nomina",
+  "access.workflow.revokeCount": "Questo membro ha {0} richieste in attesa. Riassegnale dopo la revoca.",
+  "access.workflow.revokeUnknown": "Questo membro non potrà più esaminare le richieste. Controlla e riassegna quelle in attesa.",
+  "access.workflow.withdraw": "Ritira richiesta",
+  "access.workflow.withdrawConfirm": "Il ritiro interrompe questa verifica. La richiesta originale e i pareri già espressi restano conservati."
 }

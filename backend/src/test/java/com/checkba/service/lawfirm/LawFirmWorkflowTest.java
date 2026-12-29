@@ -42,6 +42,7 @@ class LawFirmWorkflowTest {
     @MockBean AccountDirectoryClient directory;
     @MockBean ProjectMemberService projectPermissions;
     @MockBean LawFirmCloudSwitches cloudSwitches;
+    @MockBean com.checkba.service.audit.FirmAuditLog firmAudit;
     final Map<String,OrgMembership> membership=new ConcurrentHashMap<>();
     Long admin,applicant,lawyer,committee,outsider;
     String firm;
@@ -119,6 +120,221 @@ class LawFirmWorkflowTest {
         assertEquals("REVOKED",appointments.findById(id).orElseThrow().getState());
         assertEquals("cancelled",inbox(committee).stream().filter(n->oldNotice.equals(n.get("id"))).findFirst().orElseThrow().get("actionState"));
         assertThrows(IllegalStateException.class,()->call(committee,"workflowAppointmentDecision",Map.of("recordId",id,"expectedVersion",appointment.get("version"),"decision","ACCEPTED")));
+    }
+
+    @Test void revokedCommitteeWorkRemainsInAdminQueueWithoutGrantingCaseContentAccess() {
+        accept();var record=call(applicant,"workflowSubmit",draft());
+        var overview=call(admin,"workflowOverview",Map.of());
+        var appointment=rows(overview,"committee").stream().filter(a->"ACCEPTED".equals(a.get("state"))).findFirst().orElseThrow();
+        assertEquals(1L,((Number)appointment.get("pendingCount")).longValue());
+        call(admin,"workflowAppoint",Map.of("userId",committee,"decision","REVOKE"));
+        assertEquals("REVOKED",appointments.findByFirmIdAndUserId(firm,committee).orElseThrow().getState());
+        var queue=rows(call(admin,"workflowOverview",Map.of()),"reassignmentQueue");
+        assertEquals(1,queue.size());assertEquals(record.get("id"),queue.get(0).get("id"));
+        assertFalse(queue.get(0).containsKey("clientName"));assertFalse(queue.get(0).containsKey("clearances"));
+        assertThrows(IllegalArgumentException.class,()->call(admin,"workflowDetail",Map.of("recordId",record.get("id"))));
+        assertTrue(rows(call(outsider,"workflowOverview",Map.of()),"reassignmentQueue").isEmpty());
+        assertTrue(rows(call(applicant,"workflowOverview",Map.of()),"reassignmentQueue").isEmpty());
+    }
+
+    @Test void administratorCanReassignAnAlreadyStrandedWorkflowToAnAcceptedColleague() {
+        accept();Long replacement=acceptedColleague();
+        var record=call(applicant,"workflowSubmit",draft());String id=(String)record.get("id");
+        record=call(lawyer,"workflowClearance",Map.of("recordId",id,"decision","APPROVED","comment","已核查"));
+        call(admin,"workflowAppoint",Map.of("userId",committee,"decision","REVOKE"));
+        call(admin,"workflowReassign",reassignment(replacement,record));
+        assertEquals(replacement,records.findById(id).orElseThrow().getCommitteeId());
+        assertEquals("PENDING_COMMITTEE_REVIEW",records.findById(id).orElseThrow().getStatus());
+        assertThrows(IllegalArgumentException.class,()->call(committee,"workflowDetail",Map.of("recordId",id)));
+        assertEquals(true,call(replacement,"workflowDetail",Map.of("recordId",id)).get("canReview"));
+        assertEquals(1,inbox(replacement).stream().filter(n->"COMMITTEE_REVIEW".equals(n.get("kind"))).count());
+        assertEquals("APPROVED",call(replacement,"workflowReview",Map.of("recordId",id,"decision","APPROVED","comment","改派后人工核查")).get("status"));
+    }
+
+    @Test void reassignmentRequiresAdminAndAnEligibleReviewerAndRejectsStaleVersions() {
+        accept();Long replacement=acceptedColleague();
+        var record=call(applicant,"workflowSubmit",draft());String id=(String)record.get("id");
+        assertThrows(IllegalArgumentException.class,()->call(applicant,"workflowReassign",reassignment(replacement,record)));
+        assertThrows(IllegalArgumentException.class,()->call(outsider,"workflowReassign",reassignment(replacement,record)));
+        for(Long invalid:List.of(applicant,lawyer,outsider))
+            assertThrows(IllegalArgumentException.class,()->call(admin,"workflowReassign",reassignment(invalid,record)));
+        call(admin,"workflowAppoint",Map.of("userId",replacement,"decision","REVOKE"));
+        assertThrows(IllegalArgumentException.class,()->call(admin,"workflowReassign",reassignment(replacement,record)));
+        var invite=call(admin,"workflowAppoint",Map.of("userId",replacement));
+        call(replacement,"workflowAppointmentDecision",Map.of("recordId",invite.get("id"),"expectedVersion",invite.get("version"),"decision","ACCEPTED"));
+        call(admin,"workflowReassign",reassignment(replacement,record));
+        var stale=assertThrows(IllegalStateException.class,()->call(admin,"workflowReassign",reassignment(committee,record)));
+        assertTrue(stale.getMessage().contains("刷新"));
+        assertEquals(replacement,records.findById(id).orElseThrow().getCommitteeId());
+    }
+
+    @Test void bulkReassignmentIsAtomicWhenOneSelectedWorkflowHasChanged() {
+        accept();Long replacement=acceptedColleague();
+        var first=call(applicant,"workflowSubmit",draft());var second=call(applicant,"workflowSubmit",draft());
+        var selections=reassignment(replacement,first,second);
+        call(lawyer,"workflowClearance",Map.of("recordId",second.get("id"),"decision","APPROVED","comment","先确认"));
+        clearInvocations(firmAudit);
+        assertThrows(IllegalStateException.class,()->call(admin,"workflowReassign",selections));
+        verify(firmAudit,never()).record(any());
+        assertEquals(committee,records.findById((String)first.get("id")).orElseThrow().getCommitteeId());
+        var latest=call(applicant,"workflowDetail",Map.of("recordId",second.get("id")));
+        call(admin,"workflowReassign",reassignment(replacement,first,latest));
+        assertEquals(replacement,records.findById((String)first.get("id")).orElseThrow().getCommitteeId());
+        assertEquals(replacement,records.findById((String)second.get("id")).orElseThrow().getCommitteeId());
+    }
+
+    @Test void applicantCanWithdrawAndResubmitWithoutErasingTheOriginalRecord() {
+        accept();var payload=draft();var original=call(applicant,"workflowSubmit",payload);String id=(String)original.get("id");
+        var withdrawal=Map.<String,Object>of("recordId",id,"expectedVersion",original.get("version"));
+        assertThrows(IllegalArgumentException.class,()->call(admin,"workflowWithdraw",withdrawal));
+        assertThrows(IllegalArgumentException.class,()->call(outsider,"workflowWithdraw",withdrawal));
+        assertEquals("WITHDRAWN",call(applicant,"workflowWithdraw",withdrawal).get("status"));
+        assertEquals("WITHDRAWN",records.findById(id).orElseThrow().getStatus());
+        assertEquals("PENDING",clearances(call(applicant,"workflowDetail",Map.of("recordId",id))).get(0).get("decision"));
+        assertTrue(inbox(lawyer).stream().filter(n->"CONFLICT_CLEARANCE".equals(n.get("kind"))).allMatch(n->"cancelled".equals(n.get("actionState"))));
+        assertThrows(IllegalStateException.class,()->call(lawyer,"workflowClearance",Map.of("recordId",id,"decision","APPROVED","comment","已撤回")));
+        payload.put("requestId",UUID.randomUUID().toString());
+        var replacement=call(applicant,"workflowSubmit",payload);
+        assertNotEquals(id,replacement.get("id"));assertTrue(records.existsById(id));
+        assertEquals(2,records.findByFirmIdOrderByCreatedAtDesc(firm).size());
+    }
+
+    @Test void concurrentReviewAndReassignmentHaveExactlyOneWinner() throws Exception {
+        accept();Long replacement=acceptedColleague();var draft=draft();draft.put("related",List.of());
+        var record=call(applicant,"workflowSubmit",draft);String id=(String)record.get("id");
+        ExecutorService pool=Executors.newFixedThreadPool(2);CountDownLatch gate=new CountDownLatch(1);
+        try {
+            Callable<Object> review=()->{gate.await();try{return call(committee,"workflowReview",Map.of("recordId",id,"expectedVersion",record.get("version"),"decision","APPROVED","comment","本人终审"));}catch(RuntimeException e){return e;}};
+            Callable<Object> reassign=()->{gate.await();try{return call(admin,"workflowReassign",reassignment(replacement,record));}catch(RuntimeException e){return e;}};
+            var a=pool.submit(review);var b=pool.submit(reassign);gate.countDown();
+            var results=List.of(a.get(30,TimeUnit.SECONDS),b.get(30,TimeUnit.SECONDS));
+            assertEquals(1,results.stream().filter(Map.class::isInstance).count());
+            var failure=(RuntimeException)results.stream().filter(RuntimeException.class::isInstance).findFirst().orElseThrow();
+            assertTrue(failure.getMessage().contains("刷新"),"the losing action explains how to recover");
+            var saved=records.findById(id).orElseThrow();
+            assertTrue(("APPROVED".equals(saved.getStatus())&&committee.equals(saved.getCommitteeId()))
+                    ||("PENDING_COMMITTEE_REVIEW".equals(saved.getStatus())&&replacement.equals(saved.getCommitteeId())));
+        } finally {pool.shutdownNow();}
+    }
+
+    @Test void recoveryAuditCapturesActorTimeAndPreviousAndNextReviewerWithoutCaseContents() {
+        accept();Long replacement=acceptedColleague();var record=call(applicant,"workflowSubmit",draft());
+        clearInvocations(firmAudit);
+        call(admin,"workflowReassign",reassignment(replacement,record));
+        var current=call(applicant,"workflowDetail",Map.of("recordId",record.get("id")));
+        call(applicant,"workflowWithdraw",Map.of("recordId",record.get("id"),"expectedVersion",current.get("version")));
+        var events=org.mockito.ArgumentCaptor.forClass(com.checkba.service.audit.FirmAuditLog.Event.class);
+        verify(firmAudit,times(2)).record(events.capture());
+        var moved=events.getAllValues().get(0);var withdrawn=events.getAllValues().get(1);
+        assertEquals("FIRM_WORKFLOW_REASSIGNED",auditField(moved,"action"));assertEquals(admin,auditField(moved,"actorUserId"));
+        assertEquals(record.get("id"),auditField(moved,"targetId"));assertEquals(firm,auditField(moved,"explicitFirmId"));
+        assertNotNull(auditField(moved,"occurredAt"));
+        var detail=(Map<?,?>)auditField(moved,"detail");
+        assertEquals(committee,detail.get("fromCommitteeId"));assertEquals(replacement,detail.get("toCommitteeId"));
+        assertFalse(detail.toString().contains("合成甲方"));assertFalse(detail.toString().contains("摘要"));
+        assertEquals("FIRM_WORKFLOW_WITHDRAWN",auditField(withdrawn,"action"));assertEquals(applicant,auditField(withdrawn,"actorUserId"));
+        assertNotNull(auditField(withdrawn,"occurredAt"));
+        var withdrawnDetail=(Map<?,?>)auditField(withdrawn,"detail");
+        assertEquals(replacement,withdrawnDetail.get("fromCommitteeId"));assertEquals(true,withdrawnDetail.get("reviewWithdrawn"));
+    }
+
+    @Test void reassignmentBackToAnEarlierReviewerCreatesAnActionableNewNotice() {
+        accept();Long replacement=acceptedColleague();var payload=draft();payload.put("related",List.of());
+        var first=call(applicant,"workflowSubmit",payload);String id=(String)first.get("id");
+        call(admin,"workflowReassign",reassignment(replacement,first));
+        var second=call(applicant,"workflowDetail",Map.of("recordId",id));
+        call(admin,"workflowReassign",reassignment(committee,second));
+        var notices=inbox(committee).stream().filter(n->"COMMITTEE_REVIEW".equals(n.get("kind"))).toList();
+        assertEquals(2,notices.size());assertEquals(1,notices.stream().filter(n->"pending".equals(n.get("actionState"))).count());
+        assertEquals("APPROVED",call(committee,"workflowReview",Map.of("recordId",id,"decision","APPROVED","comment","重新核查")).get("status"));
+        assertTrue(inbox(committee).stream().filter(n->"COMMITTEE_REVIEW".equals(n.get("kind"))).noneMatch(n->"pending".equals(n.get("actionState"))));
+    }
+
+    @Test void acceptedApplicantLeadAndConsultedLawyerStillCannotTakeOverFinalReview() {
+        accept();Long lead=user(false,firm);
+        for(Long id:List.of(applicant,lawyer,lead)) {
+            var invitation=call(admin,"workflowAppoint",Map.of("userId",id));
+            call(id,"workflowAppointmentDecision",Map.of("recordId",invitation.get("id"),"expectedVersion",invitation.get("version"),"decision","ACCEPTED"));
+        }
+        var payload=draft();payload.put("leadId",lead);var record=call(applicant,"workflowSubmit",payload);
+        for(Long id:List.of(applicant,lawyer,lead))
+            assertThrows(IllegalArgumentException.class,()->call(admin,"workflowReassign",reassignment(id,record)));
+        assertEquals(committee,records.findById((String)record.get("id")).orElseThrow().getCommitteeId());
+    }
+
+    @Test void departedOriginalReviewerDoesNotPreventReassignmentAndFinalDecisionsCannotBeReassignedOrWithdrawn() {
+        accept();Long replacement=acceptedColleague();var payload=draft();payload.put("related",List.of());
+        var record=call(applicant,"workflowSubmit",payload);String id=(String)record.get("id");
+        membership.put("account-"+committee,new OrgMembership("departed","other-firm",false));
+        assertEquals(1,rows(call(admin,"workflowOverview",Map.of()),"reassignmentQueue").size());
+        call(admin,"workflowReassign",reassignment(replacement,record));
+        var finalRecord=call(replacement,"workflowReview",Map.of("recordId",id,"decision","APPROVED","comment","已核查"));
+        Long another=acceptedColleague();
+        assertThrows(IllegalStateException.class,()->call(admin,"workflowReassign",reassignment(another,finalRecord)));
+        assertThrows(IllegalStateException.class,()->call(applicant,"workflowWithdraw",Map.of("recordId",id,"expectedVersion",finalRecord.get("version"))));
+    }
+
+    private Object auditField(Object event,String field) {return org.springframework.test.util.ReflectionTestUtils.getField(event,field);}
+
+    @Test void consultedLawyersAnswerIndependentlyEvenWhenTheReviewerChangedMeanwhile() {
+        accept();Long replacement=acceptedColleague();Long second=user(false,firm);var payload=draft();
+        var related=new ArrayList<Object>((List<?>)payload.get("related"));
+        var other=new LinkedHashMap<Object,Object>((Map<?,?>)related.get(0));other.put("userId",second);related.add(other);payload.put("related",related);
+        var record=call(applicant,"workflowSubmit",payload);String id=(String)record.get("id");
+        call(lawyer,"workflowClearance",Map.of("recordId",id,"expectedVersion",record.get("version"),"decision","APPROVED","comment","甲已核查"));
+        call(admin,"workflowReassign",reassignment(replacement,call(applicant,"workflowDetail",Map.of("recordId",id))));
+        assertEquals("PENDING_COMMITTEE_REVIEW",call(second,"workflowClearance",Map.of("recordId",id,"expectedVersion",record.get("version"),"decision","APPROVED","comment","乙已核查")).get("status"));
+        assertEquals(1,inbox(replacement).stream().filter(n->"COMMITTEE_REVIEW".equals(n.get("kind"))).count());
+        assertEquals(0,inbox(committee).stream().filter(n->"COMMITTEE_REVIEW".equals(n.get("kind"))).count());
+    }
+
+    @Test void finalReviewResentAfterALostReplySucceedsButAnOutdatedPageMustRefresh() {
+        accept();Long replacement=acceptedColleague();var payload=draft();payload.put("related",List.of());
+        var record=call(applicant,"workflowSubmit",payload);String id=(String)record.get("id");
+        call(admin,"workflowReassign",reassignment(replacement,record));
+        call(admin,"workflowReassign",reassignment(committee,call(applicant,"workflowDetail",Map.of("recordId",id))));
+        var outdated=new LinkedHashMap<String,Object>(Map.of("recordId",id,"expectedVersion",record.get("version"),"decision","APPROVED","comment","已核查"));
+        assertTrue(assertThrows(IllegalStateException.class,()->call(committee,"workflowReview",outdated)).getMessage().contains("刷新"));
+        outdated.put("expectedVersion",call(committee,"workflowDetail",Map.of("recordId",id)).get("version"));
+        assertEquals("APPROVED",call(committee,"workflowReview",outdated).get("status"));
+        assertEquals("APPROVED",call(committee,"workflowReview",outdated).get("status"));
+    }
+
+    /** Released plugins send no expectedVersion: both orders of review and reassignment keep one clear outcome. */
+    @Test void reviewWithoutAVersionIsSafeInEitherOrderWithReassignmentAndWithdrawal() {
+        accept();Long replacement=acceptedColleague();var payload=draft();payload.put("related",List.of());
+        var first=call(applicant,"workflowSubmit",payload);
+        var decision=Map.<String,Object>of("recordId",first.get("id"),"decision","APPROVED","comment","已核查");
+        call(admin,"workflowReassign",reassignment(replacement,first));
+        assertTrue(assertThrows(IllegalArgumentException.class,()->call(committee,"workflowReview",decision)).getMessage().contains("刷新"));
+        assertEquals("PENDING_COMMITTEE_REVIEW",records.findById((String)first.get("id")).orElseThrow().getStatus());
+        payload.put("requestId",UUID.randomUUID().toString());var second=call(applicant,"workflowSubmit",payload);
+        call(committee,"workflowReview",Map.of("recordId",second.get("id"),"decision","APPROVED","comment","已核查"));
+        assertThrows(IllegalStateException.class,()->call(admin,"workflowReassign",reassignment(replacement,second)));
+        assertEquals(committee,records.findById((String)second.get("id")).orElseThrow().getCommitteeId());
+        payload.put("requestId",UUID.randomUUID().toString());var third=call(applicant,"workflowSubmit",payload);
+        call(applicant,"workflowWithdraw",Map.of("recordId",third.get("id"),"expectedVersion",third.get("version")));
+        assertTrue(assertThrows(IllegalStateException.class,()->call(committee,"workflowReview",Map.of("recordId",third.get("id"),"decision","APPROVED","comment","已核查"))).getMessage().contains("刷新"));
+    }
+
+    @Test void failedReassignmentNotificationRollsBackTheAssignmentAndKeepsOldNoticePending() {
+        accept();Long replacement=acceptedColleague();var payload=draft();payload.put("related",List.of());
+        var record=call(applicant,"workflowSubmit",payload);String id=(String)record.get("id");
+        doThrow(new IllegalStateException("合成通知故障")).when(center).publishAuthorizedBusiness(eq("lawfirm"),anyString(),eq(admin),eq(List.of(replacement)),isNull(),anyString(),eq("COMMITTEE_REVIEW"),anyString(),anyString(),anyString(),anyMap());
+        assertThrows(IllegalStateException.class,()->call(admin,"workflowReassign",reassignment(replacement,record)));
+        assertEquals(committee,records.findById(id).orElseThrow().getCommitteeId());
+        assertTrue(inbox(committee).stream().filter(n->"COMMITTEE_REVIEW".equals(n.get("kind"))).allMatch(n->"pending".equals(n.get("actionState"))));
+    }
+
+    private Long acceptedColleague() {
+        Long id=user(false,firm);var invite=call(admin,"workflowAppoint",Map.of("userId",id));
+        call(id,"workflowAppointmentDecision",Map.of("recordId",invite.get("id"),"expectedVersion",invite.get("version"),"decision","ACCEPTED"));return id;
+    }
+    @SafeVarargs private final Map<String,Object> reassignment(Long target,Map<String,Object>... records) {
+        return Map.of("committeeId",target,"records",Arrays.stream(records).map(r->Map.of("recordId",r.get("id"),"expectedVersion",r.get("version"))).toList());
+    }
+    @SuppressWarnings("unchecked") private List<Map<String,Object>> rows(Map<String,Object> response,String key) {
+        return (List<Map<String,Object>>)response.getOrDefault(key,List.of());
     }
     @Test void accessPolicyPropagatesDirectoryAndUnexpectedOutagesButDeniesActualRevocation() {
         String event="workflow/"+UUID.randomUUID()+"/committee";

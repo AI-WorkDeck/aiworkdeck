@@ -1,5 +1,13 @@
 # plugin-system / 律所管理插件与律所云端
 
+## 在途审批改派与撤回（dev-board#1715，目标宿主 0.100.0 / 插件 0.1.26）
+
+`workflowOverview` 附加 `capabilities: [workflowReassign, workflowWithdraw]`、管理员专用 `reassignmentQueue` 与委员 `pendingCount`。队列只有标题、状态、版本及路由所需身份，不授予管理员 `workflowDetail` 的案件正文/征询权限；离所或已撤权的原委员不影响队列恢复。`workflowReassign {committeeId, records:[{recordId,expectedVersion}]}` 同一事务处理一件或批量，先全量核验再改；目标必须仍为同所已接受指派的委员，不能为原审批人、提交人、主办律师或被征询律师。`workflowWithdraw {recordId,expectedVersion}` 仅提交人可调用，改为 `WITHDRAWN`，保留原行、意见和通知；重新提交使用新 `requestId`，历史申请仍按既有规则参与后续利冲检索。已终审申请不可改派或撤回。
+
+五种流程写动作（提交、征询回复、终审、改派、撤回）先锁律所 scope，再按既有顺序锁用户和审批行；委员任命/撤销仍走用户锁，撤销不因在途审批被拒绝。新终审请求携带所见 `expectedVersion`，旧请求可不传，仍校验当前审批人和任命。终审的版本核对放在「同一决定重复提交」返回之后，丢了回包再发一次仍算成功；征询回复不核版本，多位律师同时打开页面也各答各的，撤回或终审后由状态拦住。每次改派生成独立 `committeeNoticeKey`，防止「甲→乙→甲」复用旧通知；旧行该字段为 null 时沿用旧键，新增列可空、无需搬迁旧数据。`FIRM_WORKFLOW_REASSIGNED/WITHDRAWN` 走现有 `FirmAuditLog`，只记操作人、时间、审批 ID、原/新审批人标量及撤回标记，不记案件正文。
+
+插件同时要求握手 `context.capabilities` 含 `lawfirm.workflowRecovery` 和云端 overview 声明动作，再显示改派/撤回；不能仅看云端能力（新版云端可能位于旧版桌面 relay 后面）。缺任一声明保留原有提交流程和撤销入口。前端撤销确认展示待批数，撤回后保留「重新提交」入口但重置发送编号和同意勾选。本机收案关联的云端申请为 `WITHDRAWN` 时，收案卡片重新给出「关联律所云端利冲」，可改关联到重新提交的那件。新增词条来自 `access.workflow.*`、后端 `i18n/lawfirm-workflow.json` 和宿主 `auditLog` 20 语言。回归入口：`LawFirmWorkflowTest`、`LawFirmWorkflowGatewayTest`、插件 `tests/cloud-workflow.mjs`、前端 `tests/firm-audit` 与 `tests/plugin-sdk/global-view-project.test.mjs`。
+
 从 `.claude/agents/plugin-system.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
 ### 律所管理插件与桌面宿主联动（dev-board#1282）
