@@ -92,7 +92,7 @@ class CloudMemberProxyJsonTest {
             assertEquals(Map.of("assessments", there), cloud.libraryAlsoDeleted(7L, 9L));
         }
         assertEquals("https://case.example.com/api/projects/55/also-deleted", gets.get(0));
-        for (String other : List.of("{\"code\":1,\"message\":\"无权删除此项目\"}", "{\"code\":0}", "{\"code\":0,\"data\":{}}",
+        for (String other : List.of("{\"code\":1,\"message\":\"无权删除此项目\"}", "{\"code\":1,\"data\":{\"assessments\":false}}", "{\"code\":0}", "{\"code\":0,\"data\":{}}",
                 "{\"code\":0,\"data\":{\"assessments\":null}}", "<html></html>", "")) {
             canned = other;
             assertThrows(RuntimeException.class, () -> cloud.libraryAlsoDeleted(7L, 9L), other);
