@@ -2721,7 +2721,7 @@ public class ProjectFileService {
         // 3. Create New (dev-board#2117: readable name chosen once at creation; never renamed later)
         String preferred = preferredConversationFolderName(projectId, conversationId);
         String baseName = preferred != null ? preferred : conversationId;
-        String initialName = resolveUniqueChildFolderName(projectId, parentId, baseName, null);
+        String initialName = resolveUniqueChildFolderName(projectId, parentId, baseName, conversationId);
         ProjectFile folder = new ProjectFile();
         folder.setProjectId(projectId);
         folder.setParentId(parentId);
@@ -2845,29 +2845,47 @@ public class ProjectFileService {
     }
 
     /**
-     * 同级目录下凡是本项目已有或曾用过的夹名（包括已进回收站的目录、以及既有文件物理路径占用的旧目录名）
+     * 同级目录下凡是本项目已有或曾用过的夹名（包括已进回收站的目录、既有文件物理路径占用的旧目录名、
+     * 以及本项目其他会话历史消息里出现过「AI 助手文件/&lt;夹名&gt;/」或「AI Assistant Files/&lt;夹名&gt;/」的目录名）
      * 一律视为占用并加 (2)/(3) 避让，确保历史对话里的路径绝不会打开别的会话的文件（dev-board#2117）。
      */
-    private String resolveUniqueChildFolderName(Long projectId, Long parentId, String desired, Long ignoreFolderId) {
+    private String resolveUniqueChildFolderName(Long projectId, Long parentId, String desired, String currentConversationId) {
         List<ProjectFile> siblings = projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, parentId);
         Set<String> taken = new HashSet<>();
         for (ProjectFile sib : siblings) {
-            if (ignoreFolderId != null && Objects.equals(ignoreFolderId, sib.getId())) continue;
             if (sib.getName() != null) taken.add(sib.getName().toLowerCase(Locale.ROOT));
         }
         for (ProjectFile row : projectFileRepository.findByProjectId(projectId)) {
-            if (ignoreFolderId != null && (Objects.equals(ignoreFolderId, row.getId()) || Objects.equals(ignoreFolderId, row.getParentId()))) {
-                continue;
-            }
             String segment = aiAssistantChildFolderFromPath(row.getFilePath());
             if (segment != null) taken.add(segment.toLowerCase(Locale.ROOT));
         }
-        if (!taken.contains(desired.toLowerCase(Locale.ROOT))) return desired;
+        if (!isChildFolderNameTaken(projectId, currentConversationId, taken, desired)) return desired;
         for (int n = 2; n < 1000; n++) {
             String candidate = desired + " (" + n + ")";
-            if (!taken.contains(candidate.toLowerCase(Locale.ROOT))) return candidate;
+            if (!isChildFolderNameTaken(projectId, currentConversationId, taken, candidate)) return candidate;
         }
         return desired + " (" + System.currentTimeMillis() + ")";
+    }
+
+    private boolean isChildFolderNameTaken(Long projectId, String currentConversationId, Set<String> taken, String candidate) {
+        if (taken.contains(candidate.toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        return isFolderNameReferencedByOtherConversationMessages(projectId, currentConversationId, candidate);
+    }
+
+    private boolean isFolderNameReferencedByOtherConversationMessages(Long projectId, String currentConversationId, String candidate) {
+        if (aiMessageRepository == null || projectId == null || !StringUtils.hasText(candidate)) return false;
+        String escaped = escapeLikePattern(candidate.toLowerCase(Locale.ROOT));
+        String zhPattern = "%" + AI_ASSISTANT_FOLDER_ZH.toLowerCase(Locale.ROOT) + "/" + escaped + "/%";
+        String enPattern = "%" + AI_ASSISTANT_FOLDER.toLowerCase(Locale.ROOT) + "/" + escaped + "/%";
+        String exclude = currentConversationId == null ? "" : currentConversationId;
+        return !aiMessageRepository.findFirstOtherConversationMessageMatchingFolderPath(
+                projectId, exclude, zhPattern, enPattern, org.springframework.data.domain.PageRequest.of(0, 1)).isEmpty();
+    }
+
+    private static String escapeLikePattern(String literal) {
+        return literal.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     private static String aiAssistantChildFolderFromPath(String filePath) {
@@ -2880,28 +2898,6 @@ public class ProjectFileService {
         int slash = normalized.indexOf('/', start);
         if (slash <= start) return null;
         return normalized.substring(start, slash);
-    }
-    
-    @Transactional
-    public void renameConversationFolder(Long projectId, String conversationId, String newTitle, Long userId) {
-        String clean = sanitizeConversationFolderTitle(newTitle);
-        if (clean == null || projectId == null || !StringUtils.hasText(conversationId)) return;
-        
-        // Find folder by wpsFileId = conversationId，只认本项目的（同 ensureConversationFolder）
-        Optional<ProjectFile> folderOpt = projectFileRepository.findByWpsFileId(conversationId).stream()
-                .filter(f -> Objects.equals(projectId, f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
-                .findFirst();
-        if (folderOpt.isPresent()) {
-            ProjectFile folder = folderOpt.get();
-            String target = resolveUniqueChildFolderName(projectId, folder.getParentId(), clean, folder.getId());
-            if (!target.equals(folder.getName())) {
-                try {
-                    rename(folder.getId(), target, userId); // Re-use standard rename logic
-                } catch (Exception e) {
-                    log.error("Failed to rename conversation folder {} to {}", conversationId, LogSafe.chars(target), e);
-                }
-            }
-        }
     }
 
     // ===== 压缩包（zip/7z/rar）预览与解压 =====================================

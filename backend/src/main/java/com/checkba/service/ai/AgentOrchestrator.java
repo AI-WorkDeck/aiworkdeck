@@ -6245,27 +6245,8 @@ public class AgentOrchestrator {
                 }
             }
             
-            // 3.1 Check for Title (Update Conversation Title)
-            // Pattern: <title>Title Content</title>
-            if (!guard.remoteReadOnly && content.contains("<title>")) {
-                java.util.regex.Pattern pTitle = java.util.regex.Pattern.compile("<title>([\\s\\S]*?)</title>");
-                java.util.regex.Matcher mTitle = pTitle.matcher(content);
-                if (mTitle.find()) {
-                    String newTitle = mTitle.group(1).trim();
-                    if (!newTitle.isEmpty()) {
-                        // Truncate to 30 chars for folder safety
-                        if (newTitle.length() > 30) newTitle = newTitle.substring(0, 30);
-                        
-                        log.info("Updating Conversation Title to: {}", LogSafe.chars(newTitle));
-                        try {
-                            // Update Folder Name in "AI Assistant Files"
-                            projectFileService.renameConversationFolder(Long.valueOf(projectId), conversationId, newTitle, userId);
-                        } catch (Exception e) {
-                             log.warn("Failed to update conversation folder title", LogSafe.trace(e));
-                        }
-                    }
-                }
-            }
+            // 3.1 <title> 标签仅用于对话展示，不再重命名 AI Assistant Files 下的会话文件夹（dev-board#2117），
+            // 确保会话夹名创建后不可变，避免历史消息中的计划路径失效或指向其他会话。
 
             // 3.2 反问停机（<question>）：模型缺关键前提、不敢猜，等用户回答。
             // 放在 artifact 之后：同一轮既给计划又问问题时，计划审批（含 artifact 落盘）优先，
