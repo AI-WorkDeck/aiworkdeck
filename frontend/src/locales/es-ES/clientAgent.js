@@ -38,7 +38,7 @@ export default {
   noBalanceOtherNoTopUp: "El saldo de la cuenta de {name}, que publicó el asistente, es insuficiente, así que las preguntas de los clientes ahora van al abogado. Ponte en contacto con el operador de este servicio.",
   updates: {
     count: 'Notas modificadas desde la publicación: {count}. Los clientes siguen viendo la versión publicada el {time}.',
-    blocked: 'Notas publicadas que ahora no son visibles para la IA: {count}. Es posible que los clientes sigan viendo ese contenido anterior. Tras actualizar, el asistente dejará de usar estas notas; también puede pausarlo antes.',
+    blocked: 'Notas publicadas que ahora no son visibles para la IA en la nube: {count}. Es posible que los clientes sigan viendo ese contenido anterior. Tras actualizar, el asistente dejará de usar estas notas; también puede pausarlo antes. Las carpetas con «Solo IA local» deben desmarcarse antes de actualizar.',
     unknown: "No se puede saber si las notas han cambiado. Actualice una vez desde este ordenador con la base de conocimiento actual y, a partir de entonces, se compararán los cambios.",
     unreadable: "Notas que no se pueden leer ahora: {count}. No se sabe si han cambiado; se volverán a comparar automáticamente cuando se puedan leer.",
     failed: "Esta vez no se ha podido comprobar si las notas han cambiado. Se volverá a intentar automáticamente en breve.",

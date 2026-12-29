@@ -87,6 +87,7 @@ export default {
   "deleteRecordingsHere": "As transcrições das gravações deste caso também serão excluídas; exporte antes as que você precisar.",
   "deleteAssessmentsAlso": "O material de avaliação de proteção de dados deste caso também será excluído e não poderá ser recuperado; exporte antes os relatórios de que você precisar e salve-os em outro lugar.",
   "deleteAssessmentsMaybe": "Não foi possível verificar se este caso tem material de avaliação de proteção de dados. Se tiver, ele também será excluído e não poderá ser recuperado.",
+  "deleteAssessmentsInLibrary": "Remover da Biblioteca de Casos da Equipe também exclui o material de avaliação de proteção de dados guardado lá, que não poderá ser recuperado; exporte antes os relatórios de que você precisar e salve-os em outro lugar.",
   "deleteAssistantHere": "As perguntas dos clientes ao assistente de IA e as notas publicadas também serão excluídas. Esta ação não pode ser desfeita.",
   "deleteAssistantHereMaybe": "Não foi possível verificar se este caso tem um assistente de IA para clientes. Se tiver, as perguntas dos clientes e as notas publicadas também serão excluídas.",
   "deleteKeeps": "Os registros de custos são mantidos, sem conteúdo do caso.",

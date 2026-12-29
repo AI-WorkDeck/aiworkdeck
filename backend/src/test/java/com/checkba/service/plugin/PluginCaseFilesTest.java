@@ -25,6 +25,8 @@ class PluginCaseFilesTest {
         assessment("u1", "p8");
         assessment("notes", "p7");
         assessment("u1x", "p7");
+        assessment("u01", "p7"); // 插件按用户编号建目录，不会有前导零
+        assessment("u0", "p7");
         Files.writeString(data.resolve("plugin-data/dpia-workbench/u5"), "a file, not a folder");
         assertEquals(Set.of(first, second), found(7));
         assertEquals(Set.of(), found(9));

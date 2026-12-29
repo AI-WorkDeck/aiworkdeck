@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { offersLibraryRemoval, colleagueCount, libraryOption, assistantState, confirmProjectDelete, deleteProjectWithLibrary, deleteProjectAndTell } from '../../src/utils/caseLibraryDelete.js'
+import { offersLibraryRemoval, colleagueCount, libraryOption, assistantState, libraryAssessmentsKey, confirmProjectDelete, deleteProjectWithLibrary, deleteProjectAndTell } from '../../src/utils/caseLibraryDelete.js'
 import { normalizeModalOptions } from '../../src/utils/dialogCore.js'
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src')
@@ -190,6 +190,32 @@ test('the confirm says assessment material goes too when there is some, or when 
   }
 })
 
+// The library copy may hold assessments this computer knows nothing about. An older library has no such question: say "if it does".
+test('removing the library copy: its own assessment material is asked for and named', async () => {
+  const holds = (assessments) => async () => ({ data: { assessments } })
+  const cannot = async () => { throw new Error('HTTP 404') }
+  const ask = async (here, inLibrary, status = { linked: true, myRole: 'OWNER' }) => {
+    let shown
+    const r = await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers: clientsOnly, getAssistant: assistant({ exists: false }), getAlsoDeleted: here, getLibraryAlsoDeleted: inLibrary, dialog: async (o) => { shown = o; return { confirm: true, option: true } }, t })
+    assert.equal(r.confirm, true, 'never blocks the deletion')
+    return shown.content.split('\n').map((k) => k.replace('projects.delete', '')).slice(1, -1)
+  }
+  assert.deepEqual(await ask(holds(false), holds(true)), ['AssessmentsInLibrary'])
+  assert.deepEqual(await ask(holds(false), holds(false)), [])
+  assert.deepEqual(await ask(holds(false), cannot), ['AssessmentsMaybe'])
+  assert.deepEqual(await ask(holds(false), async () => ({ data: {} })), ['AssessmentsMaybe'], 'no answer is not a no')
+  assert.deepEqual(await ask(holds(true), holds(true)), ['AssessmentsAlso'], 'said once')
+  assert.deepEqual(await ask(holds(true), cannot), ['AssessmentsAlso'])
+  assert.deepEqual(await ask(cannot, holds(true)), ['AssessmentsMaybe', 'AssessmentsInLibrary'])
+  assert.deepEqual(await ask(cannot, cannot), ['AssessmentsMaybe'])
+  const never = async () => { throw new Error('not asked') }
+  assert.deepEqual(await ask(holds(false), never, { linked: false }), [])
+  assert.deepEqual(await ask(holds(false), never, { linked: true, myRole: 'EDITOR' }), [], 'a colleague cannot remove the library copy')
+  assert.equal(await libraryAssessmentsKey(7, holds(true)), 'projects.deleteAssessmentsInLibrary')
+  assert.equal(await libraryAssessmentsKey(7, cannot), 'projects.deleteAssessmentsMaybe')
+  assert.equal(await libraryAssessmentsKey(7, holds(false)), '')
+})
+
 // Transcripts live in the database: keeping the folder does not keep them. Without a folder of the lawyer's own, no word about one.
 test('the confirm says recording transcripts go too, only when the case has recordings', async () => {
   const ask = async (status, getMeetings, localRoot) => {
@@ -330,7 +356,8 @@ test('both delete entry points and the Clients list use the library removal', ()
     assert.match(src, /confirmProjectDelete\([^)]*check: checkCloud, getMembers: getCloudMembers/, rel)
     assert.match(src, /getCloudMembers, getAssistant: clientAgentProject, getServerAssistant: serverClientAgent, getProject, dialog/, rel)
     assert.match(src, /confirmProjectDelete\([^)]*getMeetings: getMeetingRecordings/, rel)
-    assert.match(src, /getMeetings: getMeetingRecordings, getAlsoDeleted: getProjectAlsoDeleted,/, rel)
+    assert.match(src, /getMeetings: getMeetingRecordings, getAlsoDeleted: getProjectAlsoDeleted, getLibraryAlsoDeleted,/, rel)
+    assert.match(src, /import \{[^}]*getLibraryAlsoDeleted[^}]*\} from '@\/services\/api\.js'/, rel)
     assert.match(src, /import \{[^}]*getProjectAlsoDeleted[^}]*\} from '@\/services\/api\.js'/, rel)
     assert.match(src, /import \{[^}]*getMeetingRecordings[^}]*\} from '@\/services\/api\.js'/, rel)
     assert.match(src, /import \{[^}]*\bgetProject\b[^}]*\} from '@\/services\/api\.js'/, rel)
@@ -344,7 +371,13 @@ test('both delete entry points and the Clients list use the library removal', ()
   assert.match(collab, /viewerRole === 'OWNER'[^>]*>\s*<text[^>]*@tap="onRemoveFromLibrary"/)
   assert.match(collab, /await removeFromCaseLibrary\(this\.projectId\)/)
   assert.match(collab, /version\.removeFromLibraryConfirm'\) \+ '\\n' \+ this\.\$t\('projects\.deleteChatsAlso'\)/)
-  assert.match(collab, /assistant\.state === 'none' \? '' : [^)]*projects\.deleteAssistantAlso/)
+  assert.match(collab, /assistant\.state === 'none' \? '' : /)
+  // Not known: say so, never 「将一起删除」 (dev-board#3020)
+  assert.match(collab, /assistant\.state === 'unknown' \? 'projects\.deleteAssistantMaybe' : 'projects\.deleteAssistantAlso'/)
+  assert.match(collab, /import \{[^}]*getLibraryAlsoDeleted[^}]*\} from '@\/services\/api\.js'/)
+  assert.match(collab, /libraryAssessmentsKey\(this\.projectId, getLibraryAlsoDeleted\)/)
+  assert.match(collab, /assessments \? '\\n' \+ this\.\$t\(assessments\) : ''/)
+  assert.match(read('services/api.js'), /\/api\/cloud\/projects\/\$\{projectId\}\/library-also-deleted`,\s+method: 'GET'/)
   assert.match(read('services/api.js'), /\/api\/cloud\/projects\/\$\{projectId\}\/remove-from-library`, method: 'POST'/)
   // Every deletion in the app goes through the wrapper that tells about files left behind (dev-board#3032).
   assert.match(read('components/project-list/ProjectListPane.vue'), /deleteLocal: \(id\) => deleteProjectAndTell\(id, \{ deleteProject, dialog: showDialog,/)

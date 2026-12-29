@@ -87,6 +87,7 @@ export default {
   "deleteRecordingsHere": "Bu dosyanın kayıt transkriptleri de silinecek; gerekenleri önce dışa aktarın.",
   "deleteAssessmentsAlso": "Bu dosyanın veri koruma değerlendirmesi belgeleri de silinecek ve geri alınamayacak; gereken raporları önce dışa aktarıp başka bir yere kaydedin.",
   "deleteAssessmentsMaybe": "Bu dosyada veri koruma değerlendirmesi belgeleri olup olmadığı kontrol edilemedi. Varsa onlar da silinecek ve geri alınamayacak.",
+  "deleteAssessmentsInLibrary": "Takım Dava Kütüphanesinden kaldırıldığında orada saklanan veri koruma değerlendirmesi belgeleri de silinir ve geri alınamaz; gereken raporları önce dışa aktarıp başka bir yere kaydedin.",
   "deleteAssistantHere": "Müvekkillerin yapay zekâ asistanına sorduğu sorular ve yayımlanan notlar da silinecek. Bu işlem geri alınamaz.",
   "deleteAssistantHereMaybe": "Bu dosyada müvekkiller için bir yapay zekâ asistanı olup olmadığı denetlenemedi. Varsa müvekkillerin soruları ve yayımlanan notlar da silinecek.",
   "deleteKeeps": "Maliyet kayıtları saklanır; dosya içeriği barındırmazlar.",

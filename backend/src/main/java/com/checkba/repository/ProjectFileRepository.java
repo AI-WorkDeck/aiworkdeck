@@ -251,4 +251,10 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     /** 本项目里有没有一份文件的来源元数据带着这段内容（PPT 服务项目号的归属）。 */
     boolean existsByProjectIdAndMetaJsonContaining(Long projectId, String fragment);
+
+    /** 别的项目里可能也存在这些键上的文件行（含回收站）；键是路径还是编号由调用方按行再判。 */
+    @org.springframework.data.jpa.repository.Query("SELECT pf FROM ProjectFile pf WHERE pf.projectId <> :projectId "
+            + "AND (pf.filePath IN :keys OR pf.wpsFileId IN :keys)")
+    List<ProjectFile> findOtherProjectsFilesStoredAt(@org.springframework.data.repository.query.Param("projectId") Long projectId,
+            @org.springframework.data.repository.query.Param("keys") java.util.Collection<String> keys);
 }

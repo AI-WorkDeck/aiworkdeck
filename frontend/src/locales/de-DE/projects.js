@@ -87,6 +87,7 @@ export default {
   "deleteRecordingsHere": "Die Transkripte der Aufnahmen dieser Akte werden ebenfalls gelöscht. Exportieren Sie benötigte Transkripte vorher.",
   "deleteAssessmentsAlso": "Die Unterlagen zur Datenschutz-Folgenabschätzung dieser Akte werden ebenfalls gelöscht. Das lässt sich nicht rückgängig machen. Exportieren Sie benötigte Berichte vorher und speichern Sie sie an einem anderen Ort.",
   "deleteAssessmentsMaybe": "Es konnte nicht geprüft werden, ob diese Akte Unterlagen zur Datenschutz-Folgenabschätzung enthält. Falls ja, werden sie ebenfalls gelöscht. Das lässt sich nicht rückgängig machen.",
+  "deleteAssessmentsInLibrary": "Beim Entfernen aus der Team-Aktenbibliothek werden auch die dort gespeicherten Unterlagen zur Datenschutz-Folgenabschätzung gelöscht. Das lässt sich nicht rückgängig machen. Exportieren Sie benötigte Berichte vorher und speichern Sie sie an einem anderen Ort.",
   "deleteAssistantHere": "Die Fragen der Mandanten an den KI-Assistenten und die veröffentlichten Notizen werden ebenfalls gelöscht. Dies kann nicht rückgängig gemacht werden.",
   "deleteAssistantHereMaybe": "Es ließ sich nicht prüfen, ob diese Akte einen KI-Assistenten für Mandanten hat. Falls ja, werden die Fragen der Mandanten und die veröffentlichten Notizen mitgelöscht.",
   "deleteKeeps": "Kostenaufzeichnungen bleiben erhalten, ohne Inhalte der Akte.",

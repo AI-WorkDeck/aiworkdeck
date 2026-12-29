@@ -216,4 +216,35 @@ class OllamaProbeServiceTest {
             }
         }
     }
+
+    // ---- dev-board#3009: which models run on this computer. The shapes were recorded from Ollama 0.40.19.
+
+    private static final String CLOUD = "{\"models\":[{\"name\":\"qwen3:8b\",\"model\":\"qwen3:8b\"},"
+            + "{\"name\":\"gpt-oss:20b-cloud\",\"remote_model\":\"gpt-oss:20b\",\"remote_host\":\"https://ollama.com:443\"},"
+            + "{\"name\":\"plainname:latest\",\"remote_model\":\"gpt-oss:20b\",\"remote_host\":\"https://ollama.com:443\"}]}";
+
+    @Test
+    void onlyAModelThatOllamaRunsItselfIsOnThisComputer() {
+        probe.reply = new OllamaProbeService.HttpReply(200, CLOUD);
+        String at = "http://localhost:11434/v1";
+        assertTrue(probe.isOnThisComputer(at, "qwen3:8b"));
+        assertEquals("http://localhost:11434/api/tags", probe.requestedUrls.get(0));
+        for (String remote : List.of("gpt-oss:20b-cloud", "plainname", "plainname:latest", "kimi-k2:1t-cloud", "gpt-oss:20b:cloud", "qwen3:14b", "qwen3")) {
+            assertFalse(probe.isOnThisComputer(at, remote), remote);
+        }
+        assertEquals(List.of("qwen3:8b"), probe.modelsOnThisComputer(at));
+    }
+
+    @Test
+    void anythingThatDoesNotAnswerLikeOllamaIsNotOnThisComputer() {
+        for (var reply : List.of(new OllamaProbeService.HttpReply(404, "not found"), new OllamaProbeService.HttpReply(200, "<html>"),
+                new OllamaProbeService.HttpReply(200, "{\"data\":[{\"id\":\"qwen3:8b\"}]}"),
+                new OllamaProbeService.HttpReply(OllamaProbeService.HttpReply.NETWORK_FAILURE, null))) {
+            probe.reply = reply;
+            assertFalse(probe.isOnThisComputer("http://localhost:1234/v1", "qwen3:8b"), String.valueOf(reply.body()));
+        }
+        assertNull(probe.modelsOnThisComputer("http://localhost:11434"));
+        assertFalse(probe.isOnThisComputer(null, "qwen3:8b"));
+        assertFalse(probe.isOnThisComputer("http://localhost:11434", null));
+    }
 }

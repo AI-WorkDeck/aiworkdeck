@@ -5,10 +5,14 @@ package com.checkba.controller;
 import com.checkba.brand.BrandConfig;
 import com.checkba.model.entity.Project;
 import com.checkba.service.ProjectService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -19,6 +23,13 @@ import static org.mockito.Mockito.when;
 
 /** 删除确认框问：这个案卷有没有评估材料、腾讯会议逐字稿会一起删（dev-board#3020、#3032）。只有能删的人问得到。 */
 class ProjectControllerAlsoDeletedTest {
+    /** 数据目录跟着 user.home 走：换成用完即删的，不碰真实用户的，也不留给下一次运行。 */
+    @TempDir Path home;
+    private final String previousHome = System.getProperty("user.home");
+
+    @BeforeEach void ownHome() { System.setProperty("user.home", home.toString()); }
+    @AfterEach void restoreHome() { System.setProperty("user.home", previousHome); }
+
     @Test void theOwnerIsToldWhetherThereAreAssessments() throws Exception {
         long id = 930_201L;
         ProjectService projects = mock(ProjectService.class);

@@ -51,6 +51,12 @@ public class VaultAiMarks {
     private final ProjectFileAccessService access;
     private final ProjectRepository projects;
     private final ProjectCatalogService catalog;
+    private VaultLocalAiFolders localAiFolders;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLocalAiFolders(VaultLocalAiFolders localAiFolders) {
+        this.localAiFolders = localAiFolders;
+    }
 
     public record Note(String path, String title) {}
 
@@ -58,10 +64,28 @@ public class VaultAiMarks {
 
     record Origin(Long projectId, String name, LocalDateTime createdAt) {}
 
-    /** What is kept from the AI right now; equal for as long as nobody changes a mark. */
-    public record Marks(Set<String> uids, Set<String> contents, Map<Long, Origin> origins, String me) {
+    /**
+     * What is kept from the AI right now; equal for as long as nobody changes a mark.
+     *
+     * @param localOnly folders only an AI on this computer may read (dev-board#3009)
+     */
+    public record Marks(Set<String> uids, Set<String> contents, Map<Long, Origin> origins, String me, VaultLocalAiFolders.Folders localOnly) {
 
+        Marks(Set<String> uids, Set<String> contents, Map<Long, Origin> origins, String me) {
+            this(uids, contents, origins, me, VaultLocalAiFolders.Folders.NONE);
+        }
+
+        /** For any AI that is not known to run on this computer. */
         public boolean blocks(VaultService.NoteView note) {
+            return blocks(note, false);
+        }
+
+        /** @param onThisComputer the model has been checked ({@code LocalModelCheck}); never guess it */
+        public boolean blocks(VaultService.NoteView note, boolean onThisComputer) {
+            return !onThisComputer && localOnly.covers(note.path()) || isCopy(note);
+        }
+
+        private boolean isCopy(VaultService.NoteView note) {
             if (uids.isEmpty() && origins.isEmpty()) return false;
             if (contents.contains(note.revision())) return true;
             Map<String, String> props = VaultReview.props(note.content());
@@ -92,13 +116,14 @@ public class VaultAiMarks {
 
     public Marks current() {
         List<ProjectFile> blocked = files.findAllAiBlockedCandidates().stream()
-                .filter(f -> !ProjectFileAccessService.canAiRead(f)).toList();
+                .filter(ProjectFileAccessService::isAiMarked).toList();
         Marks marks = marks(blocked);
         // Deleted for good while marked: the copy in the vault is still a copy
         for (RememberedAiMark mark : remembered.findByFileUidIsNotNull()) {
             if (!mark.getFileUid().isBlank()) marks.uids().add(mark.getFileUid());
         }
-        return marks;
+        if (localAiFolders == null) return marks;
+        return new Marks(marks.uids(), marks.contents(), marks.origins(), marks.me(), localAiFolders.current());
     }
 
     /** The copies of one file, for the lawyer who has just kept it from the AI. */
@@ -117,8 +142,8 @@ public class VaultAiMarks {
                 continue; // nor can the AI read it
             }
             Note found = new Note(e.path(), stem(e.path()));
-            if (marks.blocks(note)) same.add(found);
-            else if (!all.blocks(note) && looksLike(note, file, marks)) maybe.add(found);
+            if (marks.isCopy(note)) same.add(found);
+            else if (!all.isCopy(note) && looksLike(note, file, marks)) maybe.add(found);
         }
         return new Copies(same, maybe);
     }

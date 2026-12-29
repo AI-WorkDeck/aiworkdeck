@@ -38,7 +38,7 @@ export default {
   noBalanceOtherNoTopUp: "Baki akaun penerbit, {name}, tidak mencukupi, jadi soalan klien kini dihantar kepada peguam. Sila hubungi pengendali perkhidmatan ini.",
   updates: {
     count: 'Nota yang berubah sejak diterbitkan: {count}. Klien masih melihat versi yang diterbitkan pada {time}.',
-    blocked: 'Nota diterbitkan yang kini tidak ditunjukkan kepada AI: {count}. Klien mungkin masih melihat kandungan lama itu. Selepas dikemas kini, pembantu tidak lagi menggunakan nota ini; anda juga boleh menjedanya dahulu.',
+    blocked: 'Nota diterbitkan yang kini tidak ditunjukkan kepada AI awan: {count}. Klien mungkin masih melihat kandungan lama itu. Selepas dikemas kini, pembantu tidak lagi menggunakan nota ini; anda juga boleh menjedanya dahulu. Folder yang ditetapkan kepada “AI setempat sahaja” mesti dinyahpilih sebelum mengemas kini.',
     unknown: "Tidak dapat dipastikan sama ada nota telah berubah. Kemas kini sekali dari komputer ini dengan pangkalan pengetahuan semasa, dan selepas itu perubahan akan dibandingkan.",
     unreadable: "Nota yang tidak dapat dibaca sekarang: {count}. Tidak diketahui sama ada nota itu berubah; perbandingan dibuat semula secara automatik apabila nota dapat dibaca.",
     failed: "Kali ini perubahan nota tidak dapat disemak. Percubaan semula dibuat secara automatik sebentar lagi.",

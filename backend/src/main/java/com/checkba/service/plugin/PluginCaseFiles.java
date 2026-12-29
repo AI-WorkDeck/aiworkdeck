@@ -43,7 +43,7 @@ public final class PluginCaseFiles {
         Path plugins = dataDir.resolve("plugin-data");
         if (!isRealDirectory(plugins)) return found;
         for (Path user : directories(plugins.resolve("dpia-workbench"))) {
-            if (user.getFileName().toString().matches("u\\d+")) add(found, user.resolve("p" + projectId));
+            if (user.getFileName().toString().matches("u[1-9]\\d*")) add(found, user.resolve("p" + projectId));
         }
         return found;
     }

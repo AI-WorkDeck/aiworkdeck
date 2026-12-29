@@ -595,6 +595,9 @@ async function refreshCatalogs() {
     if (cat && selectedModel.value && !cat.models.some((m) => m.id === selectedModel.value)) {
       selectedModel.value = ''
       saveModelChoice('')
+      // 换了模型就要说换成了哪个（dev-board#2286）
+      const now = cat.models.find((m) => m.id === cat.defaultModel)
+      notice.value = t('modelUnavailableSwitch', { name: (now && now.name) || cat.defaultModel || t('defaultModelOption') })
     }
   }).catch(() => {})
   fetchSkills(settings).then((list) => {

@@ -87,6 +87,7 @@ export default {
   "deleteRecordingsHere": "這個案卷的錄音轉寫會一起刪除；需要的話請先匯出。",
   "deleteAssessmentsAlso": "這個案卷的資料保護評估材料也會一起刪除，無法復原；需要的報告請先匯出並另存到別處。",
   "deleteAssessmentsMaybe": "沒能讀到這個案卷有沒有資料保護評估材料。如果有，也會一起刪除，無法復原。",
+  "deleteAssessmentsInLibrary": "從團隊案件庫移除時，那裡的資料保護評估材料也會一起刪除，無法復原；需要的報告請先匯出並另存到別處。",
   "deleteAssistantHere": "客戶向 AI 助理提的問題和已發布的筆記也會一起刪除，無法恢復。",
   "deleteAssistantHereMaybe": "沒能讀到這份案卷有沒有給客戶用的 AI 助理。如果有，客戶的提問和已發布的筆記會一起刪除。",
   "deleteKeeps": "費用記錄會保留，不含案卷內容。",
