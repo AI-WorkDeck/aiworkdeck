@@ -10,6 +10,7 @@
       <AwdSwitch :checked="info.enabled" :aria-label="$t('remoteAccess.toggle')" :disabled="busy" @change="onToggle" />
     </SettingsRow>
     <text class="ra-note">{{ $t('remoteAccess.signOutNote') }}</text>
+    <view class="ra-block"><ConnectionCheck /></view>
     <view v-if="info.enabled" class="ra-block">
       <SettingsRow :label="$t('remoteAccess.keepAwake')">
         <AwdSelect :range="awakeLabels" :value="awakeIndex" :aria-label="$t('remoteAccess.keepAwake')" :disabled="busy" @change="onKeepAwake" />
@@ -57,6 +58,7 @@
 import { getRemoteAccess, setRemoteAccessEnabled, setRemoteKeepAwake, startAddingRemoteDevice, decideRemoteDevice, revokeRemoteDevice } from '@/services/api.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
+import ConnectionCheck from '@/components/settings/ConnectionCheck.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
 import { formatDateTime } from '@/utils/projectHomeFormat.js'
@@ -68,7 +70,7 @@ const AWAKE_MODES = ['off', 'auto', 'on']
 
 export default {
   name: 'RemoteAccessSetting',
-  components: { AwdSelect, AwdSwitch, SettingsSection, SettingsRow },
+  components: { AwdSelect, AwdSwitch, ConnectionCheck, SettingsSection, SettingsRow },
   data() {
     return { info: null, busy: false, awake: null }
   },

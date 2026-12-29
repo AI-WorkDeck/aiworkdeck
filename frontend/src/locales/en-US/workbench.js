@@ -108,6 +108,8 @@ export default {
     "savedPendingAck": "Saved · confirming",
     "error_project": "The target project is unavailable. The original remains in cloud storage. Check the project ID.",
     "error_connection": "Connection failed. Will retry automatically.",
+    "error_proxyPassword": "Can't connect: the company network's proxy asks for a password, which is not supported yet. Ask your IT team to let {host} through without one, or use another network.",
+    "error_inspected": "Can't connect: the company network is inspecting encrypted connections. Ask your IT team to make {host} an exception, or use another network.",
     "error_download": "Download failed. The original remains in cloud storage. Will retry.",
     "error_save": "Could not save. Check local disk space and the project directory, then retry.",
     "needsAttention": "Needs attention",

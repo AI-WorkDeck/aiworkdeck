@@ -18,7 +18,7 @@ const view = (over = {}) => ({ available: true, enabled: true, keepAwake: 'off',
 
 function mount(api = {}, confirm = true, desktop = undefined) {
   const log = []
-  const names = ['getRemoteAccess', 'setRemoteAccessEnabled', 'setRemoteKeepAwake', 'startAddingRemoteDevice', 'decideRemoteDevice', 'revokeRemoteDevice', 'AwdSelect', 'AwdSwitch',
+  const names = ['getRemoteAccess', 'setRemoteAccessEnabled', 'setRemoteKeepAwake', 'startAddingRemoteDevice', 'decideRemoteDevice', 'revokeRemoteDevice', 'AwdSelect', 'AwdSwitch', 'ConnectionCheck',
     'SettingsSection', 'SettingsRow', 'formatDateTime', 'showDialog', 'uni', 'errorText', 'window']
   const body = script.content.replace(/^import .*$/gm, '').replace('export default {', 'return {')
   const options = new Function(...names, body)(
@@ -28,7 +28,7 @@ function mount(api = {}, confirm = true, desktop = undefined) {
     async () => { log.push(['add']); return view({ addingUntil: 5 }) },
     api.decide || (async (id, allow) => { log.push(['decide', id, allow]); return view({ pending: [] }) }),
     async (id) => { log.push(['revoke', id]); return view({ devices: [] }) },
-    {}, {}, {}, {}, (ms) => `t${ms}`,
+    {}, {}, {}, {}, {}, (ms) => `t${ms}`,
     async (o) => { log.push(['dialog', o.content]); return { confirm } },
     { showToast: (o) => log.push(['toast', o.title]) }, (e, fallback) => e.message || fallback, { checkbaDesktop: desktop })
   const vm = { ...options.data(), $t: (k, p) => (p ? `${k}:${JSON.stringify(p)}` : k), ...options.methods }
@@ -47,6 +47,7 @@ async function html(info, desktop, awake = null) {
   app.component('SettingsSection', slot).component('SettingsRow', slot)
   app.component('AwdSwitch', { props: ['checked'], render() { return Vue.h('i', { 'data-on': String(this.checked) }) } })
   app.component('AwdSelect', { props: ['range', 'value'], render() { return Vue.h('b', this.range[this.value]) } })
+  app.component('ConnectionCheck', { render() { return Vue.h('i', 'check-connection') } })
   return renderToString(app)
 }
 
@@ -59,7 +60,8 @@ test('waiting devices show name and check number, allowed ones their last use; n
   const off = await html(view({ enabled: false }))
   assert.match(off, /data-on="false"/)
   assert.doesNotMatch(off, /892436|remoteAccess\.devicesTitle/)
-  assert.doesNotMatch(await html(null), /remoteAccess/)
+  assert.match(off, /check-connection/, 'why it cannot connect is worth asking before turning it on')
+  assert.doesNotMatch(await html(null), /remoteAccess|check-connection/)
 })
 
 test('keep awake is off until chosen, says what each choice means and is hidden while remote access is off', async () => {
