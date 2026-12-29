@@ -824,6 +824,7 @@ components:
           type: string
         status:
           type: string
+          description: ready 正常；stale 资料已变化或超过24小时未同步；blocked 摘要未通过内容安全检查，summary 是给用户看的说明
         summary:
           type: string
         sources:
@@ -896,6 +897,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MobileAssistantReference"
+        aigc: &aigcLabel
+          type: string
+          description: 回答的生成合成标识，GB 45438-2025 附录 E 格式的 JSON 字符串，键为 AIGC，含 Label、ContentProducer、ProduceID 等七个字符串值。只有已完成且有编号的回答才有；国际站和启用标识之前的回答没有这个字段。
         status:
           type: string
           enum:
@@ -930,6 +934,7 @@ components:
                 type: string
               requestId:
                 type: string
+              aigc: *aigcLabel
               sources:
                 type: array
                 items:
@@ -1081,7 +1086,7 @@ components:
         targetProjectUid: { type: string, format: uuid }
         targetDeviceId: { type: string }
         targetProjectKey: { type: string }
-        snapshotJson: { type: string, description: UTF8最大16MiB完整JSON；version=1，绑定sourceConversationId/conversationId/targetProjectUid/targetDeviceId/targetProjectKey，messages数组为role/content/createdAt(ISO instant)。整单拒绝超限，不截断消息。 }
+        snapshotJson: { type: string, description: UTF8最大16MiB完整JSON；version=1，绑定sourceConversationId/conversationId/targetProjectUid/targetDeviceId/targetProjectKey，messages数组为role/content/createdAt(ISO instant)，有生成合成标识的助手消息另带可选字符串aigc（同MobileAssistantChatResult.aigc），不认识的字段应忽略。整单拒绝超限，不截断消息。 }
         sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         messageCount: { type: integer }
         expiresAt: { type: string, format: date-time }
