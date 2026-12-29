@@ -16,11 +16,21 @@
 - **编排器自己写的也不写**：远程轮不把计划落进项目文件夹，不改文件夹名。自动对话标题照常。
 - **仍会写的内部记录**：对话历史、运行状态照常落库；读记忆会顺手建索引、更新访问时间。都在应用自己的数据里，不碰项目文件。
 - **插话与排队**：`hasPendingSteering` / `claimPendingSteering` 只认性质相同的消息，远程的不并进电脑的一轮，反过来也一样，各自另起一轮。远程回答电脑上留下的确认卡，卡被消耗，操作不执行。
-- **入口** `RemoteTurnPolicy.prepare(request)`：开关 `mobile.relay.workbench-enabled`（默认 `false`）关着就抛 `IllegalStateException`；开着就标只读、能力 `none`、去掉当前文档。之后照常 `AgentInboxService.submit` + `AgentOrchestrator.acceptInboxSubmission`。权限、同意、付费由接入方调 `ChatTurnGuard` 的两个方法（见 `conversations-and-runs.md`），助理已删也由接入方判；提交时不要登记会话能力。目前没有调用方，中转的 `WB_SEND` 接上才生效。
+- **入口** `RemoteTurnPolicy.prepare(request)`：开关 `mobile.relay.workbench-enabled`（默认 `false`）关着就抛 `IllegalStateException`；开着就标只读、能力 `none`、去掉当前文档。之后照常 `AgentInboxService.submit` + `AgentOrchestrator.acceptInboxSubmission`。权限、同意、付费由接入方调 `ChatTurnGuard` 的两个方法（见 `conversations-and-runs.md`），助理已删也由接入方判；提交时不要登记会话能力。唯一的调用方是 `service/mobile/RemoteChatTurns`（见 `../mobile-sync/remote-workbench-send.md`），不要另开入口。
 - 已带标记的一轮不看开关，关掉开关不会放开它。
 - 被拒时的话在 `RemoteTurnPolicy.refusal()`，20 语种。
 - 回归：`RemoteToolSurfaceTest`（枚举真实注册表，名单外每一个都要拒）、`RemoteTurnOutsideSourcesTest`（证据来源、本机程序、不可重试，都带电脑上的对照）、`AgentOrchestratorDestructiveConfirmTest`（价格）、`AiPathOcrConsentTest`（扫描件）、`AgentOrchestratorInboxTest`（远程 / 重启 / 插话 / 确认卡）、`AgentInboxServiceTest`、`SubAgentServiceTest`、`PluginHostImplTest`、`TencentMeetingToolsTest`。
 
-## 打开功能前必须做
+## 退回旧版时不能被领走
 
-- **退回旧版时，排队的远程消息会按可写执行**：旧版不认 `remoteReadOnly`，会把收件箱里没跑完的远程消息当普通消息领走。做法建议：远程消息入箱时用旧版不会领取的状态或类型。没做完之前不要接 `WB_SEND`，也不要把 `mobile.relay.workbench-enabled` 打开。
+0.98.1 及更早的版本不认 `remoteReadOnly`，领到远程消息就会当成可写的来跑。所以落库时用它们不认识的写法：
+
+- 还没跑的远程消息，状态是 `remote_pending`（`AgentInboxService.REMOTE_PENDING`），不是 `pending`。给前端和各端看的仍写 `pending`。
+- 重启断点的键是 `_remoteCheckpoint`，不是 `_restartCheckpoint`。
+- 查「还没跑的」一律走 `AgentInboxService.isPending` 或仓库里已有的查询，不要自己写 `state = 'pending'`，会漏掉远程的。
+- 新版两种都认，自己重启后照常接着跑，仍然只读。
+- 2026-12-29 用 0.98.1 程序实测过：排队的和断点都不领，电脑自己的照常领。改这两处的写法要重测。
+
+## 停止
+
+`AgentOrchestrator.stopRemoteTurns()` 停掉在跑的远程轮，丢掉没跑的远程消息和远程断点；电脑发起的不动。退出登录、关远程访问、换账户时调用。
