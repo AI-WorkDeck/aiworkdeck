@@ -279,41 +279,28 @@
   {
    "headers": [
     {
-     "key": "Content-Encoding",
-     "value": "br"
+     "key": "Content-Type",
+     "value": "application/wasm"
     },
     {
-     "key": "Content-Type",
-     "value": "font/otf"
+     "key": "Content-Encoding",
+     "value": "br"
     }
    ],
-   "source": "/web/editor/compressed/cjk.ttc"
+   "source": "/web/editor/lowa/:version/soffice.wasm"
   },
   {
    "headers": [
     {
-     "key": "Content-Encoding",
-     "value": "br"
-    },
-    {
      "key": "Content-Type",
-     "value": "font/otf"
-    }
-   ],
-   "source": "/web/editor/compressed/cjk-serif.otf"
-  },
-  {
-   "headers": [
+     "value": "application/octet-stream"
+    },
     {
      "key": "Content-Encoding",
      "value": "br"
-    },
-    {
-     "key": "Content-Type",
-     "value": "font/ttf"
     }
    ],
-   "source": "/web/editor/compressed/cjk-kai.ttf"
+   "source": "/web/editor/lowa/:version/soffice.data"
   },
   {
    "headers": [
@@ -326,7 +313,33 @@
      "value": "font/ttf"
     }
    ],
-   "source": "/web/editor/compressed/cjk-fangsong.ttf"
+   "source": "/web/editor/compressed/:font([\\w-]+\\.ttf)"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/otf"
+    }
+   ],
+   "source": "/web/editor/compressed/:font([\\w-]+\\.otf)"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/collection"
+    }
+   ],
+   "source": "/web/editor/compressed/:font([\\w-]+\\.ttc)"
   },
   {
    "headers": [
