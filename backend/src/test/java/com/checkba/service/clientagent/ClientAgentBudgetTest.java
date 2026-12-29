@@ -687,6 +687,27 @@ class ClientAgentBudgetTest {
         assertEquals(List.of(), host.asked);
     }
 
+    /** The deletion lands after the waiting answer was read and before its question is: nothing to answer, and no failure. */
+    @Test
+    void anAnswerWhoseCaseIsDeletedAsItStartsIsDroppedQuietly() {
+        ask(client);
+        Long id = agent().getId();
+        host.reset();
+        var deletion = new java.util.concurrent.atomic.AtomicBoolean();
+        ClientAgentRepository slow = mock(ClientAgentRepository.class, call -> {
+            // another request deletes it: its own thread, its own transaction
+            if (call.getMethod().getName().equals("findById") && deletion.compareAndSet(false, true))
+                java.util.concurrent.CompletableFuture.runAsync(() -> deleteCase(projectId, () -> { })).get(20, java.util.concurrent.TimeUnit.SECONDS);
+            return org.mockito.AdditionalAnswers.delegatesTo(agents).answer(call);
+        });
+        ReflectionTestUtils.setField(service, "agents", slow);
+        try { service.ask(client, "试用期最长多久？", null); }
+        finally { ReflectionTestUtils.setField(service, "agents", agents); }
+        assertTrue(deletion.get());
+        assertEquals(List.of(), host.asked);
+        assertEquals(NOTHING, rowsOf(projectId, id));
+    }
+
     /** The money is still set aside and the deletion has only just begun: the model is not asked any more. */
     @Test
     void aModelIsNotAskedOnceTheDeletionHasBegun() throws Exception {
