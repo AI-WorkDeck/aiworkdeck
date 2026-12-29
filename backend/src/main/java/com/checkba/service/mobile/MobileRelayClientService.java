@@ -59,6 +59,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 桌面侧手机同步客户端（spec：aiworkdeck_mobile docs/specs/2026-08-20-project-sync-relay.md）。
@@ -772,6 +773,7 @@ public class MobileRelayClientService {
     private final ProjectFileService projectFileService;
     @Autowired(required=false) private MobileCaptureMoveFiles captureMoveFiles;
     @Autowired private DocumentMirrorWriter documentMirror;
+    @Autowired private com.checkba.service.LocalProjectService localProjects;
     @Autowired(required=false) private MobileCaptureOrganizationService captureOrganization;
     /** 「录音自动转写并生成笔录」（dev-board#1888）：开关关闭时它什么都不做；@Lazy 免得把转写链路拉进本类的启动顺序。 */
     @Autowired(required=false) @org.springframework.context.annotation.Lazy
@@ -883,6 +885,11 @@ public class MobileRelayClientService {
     private volatile Runnable doorbellAbort;
     /** 每次系统唤醒加一：正在读的流被断开、正在等的退避被跳过，都靠它。 */
     private final Semaphore doorbellWake = new Semaphore(0);
+    /** 系统唤醒过几次：取走之后机器睡过的指令不再执行，见 {@link RelayDeadline}。 */
+    private final AtomicLong wakes = new AtomicLong();
+    /** 单测可换。单位是毫秒与纳秒。 */
+    java.util.function.LongSupplier wallClock = System::currentTimeMillis;
+    java.util.function.LongSupplier monoClock = System::nanoTime;
 
     // 本次运行的收件记录：只保留最近 100 件，不持久化第二套文件台账。
     private final AtomicBoolean inboxRunning = new AtomicBoolean(false);
@@ -1766,7 +1773,9 @@ public class MobileRelayClientService {
             ackDocument(item, itemId);
             return;
         }
-        ProjectFile root = ensureFolder(projectId, null, docRoot, userId);
+        ProjectFile root = localProjects.withReconciliationLock(projectId, () -> projectFileService.getFilesByParent(projectId, null).stream()
+                .filter(f -> Boolean.TRUE.equals(f.getIsFolder()) && docRoot.equals(f.getName()))
+                .findFirst().orElseGet(() -> projectFileService.createFolderQuietly(projectId, null, docRoot, userId)));
 
         String token = currentToken();
         if (token == null) { receipt(item, "failed", "connection"); return; }
@@ -1790,8 +1799,12 @@ public class MobileRelayClientService {
             try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
                 storageServiceFactory.getStorageService().save(tmpPath, in);
             }
-            documentMirror.replace(projectId, tmpPath, finalPath, snapshot, () -> projectFileService.createOrUpdateFile(
-                    projectId, root.getId(), landedName, ext, item.path("fileSize").asLong(0), finalPath, null, userId));
+            // 与本机目录导入/对账同锁，顺序始终为目录锁 → 内容写入锁；下载已在锁外完成。
+            localProjects.withReconciliationLock(projectId, () -> {
+                documentMirror.replace(projectId, tmpPath, finalPath, snapshot, () -> projectFileService.registerMirroredFile(
+                        projectId, root.getId(), landedName, ext, item.path("fileSize").asLong(0), finalPath, userId));
+                return null;
+            });
         } catch (Exception e) {
             log.warn("手机同步：插件文档 {} 落盘失败，留待下轮重试", itemId, LogSafe.trace(e));
             try {
@@ -2391,6 +2404,7 @@ public class MobileRelayClientService {
      * 立即在新连接上重连；正在退避等待的也不等了。
      */
     public void reconnectAfterWake() {
+        wakes.incrementAndGet();
         renewHttp();
         if (doorbellStopped || !doorbellRunning.get()) return; // 没起门铃的，ensureDoorbell 会管
         log.info("手机同步：系统已唤醒，重建桌面端常连");
@@ -2407,6 +2421,10 @@ public class MobileRelayClientService {
      */
     private void renewHttp() {
         http = newHttpClient();
+    }
+
+    boolean takenOver() {
+        return doorbellTakenOver;
     }
 
     /** 起门铃线程（已在跑则什么也不做）。 */
@@ -2885,6 +2903,8 @@ public class MobileRelayClientService {
         try {
             // 远程访问（dev-board#1918）：没打开时云端当场回绝，不把请求发过来
             String workbench = desktopAssignmentRelayHandler.workbenchCapability();
+            // 从发请求之前起算，路上耽搁的也算；同一批里排在后面的，等前面几条的时间也算
+            RelayDeadline asked = RelayDeadline.startingNow(wallClock, monoClock, wakes::get);
             HttpResponse<String> resp = authed("GET",
                     "/api/mobile/assignments/relay/requests?deviceId=" + deviceId()
                             + (workbench == null ? "" : "&workbench=" + workbench)
@@ -2902,7 +2922,7 @@ public class MobileRelayClientService {
             JsonNode requests = mapper.readTree(resp.body()).path("requests");
             for (JsonNode request : requests) {
                 try {
-                    handleAssignmentRelayRequest(request);
+                    handleAssignmentRelayRequest(request, asked);
                 } catch (Exception e) {
                     log.warn("手机同步：交办中转请求 {} 处理失败（不影响其余）",
                             request.path("id").asText(""), e);
@@ -2915,7 +2935,7 @@ public class MobileRelayClientService {
         }
     }
 
-    private void handleAssignmentRelayRequest(JsonNode request) throws IOException {
+    private void handleAssignmentRelayRequest(JsonNode request, RelayDeadline asked) throws IOException {
         String id = request.path("id").asText("");
         String action = request.path("action").asText("");
         if (!REF_REQUEST_ID.matcher(id).matches()) {
@@ -2929,9 +2949,16 @@ public class MobileRelayClientService {
             payload.put("params", mapper.convertValue(request.get("params"),
                     new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
         }
+        // 旧版本云端不发 remainingMs：按它最多等的 30 秒，从取件起算。发了却不是整数的，说不准，不执行
+        JsonNode remaining = request.path("remainingMs");
+        RelayDeadline deadline = remaining.isMissingNode() ? asked
+                : asked.allowing(remaining.isIntegralNumber() ? remaining.asLong() : 0);
         Map<String, Object> result;
         try {
-            result = desktopAssignmentRelayHandler.handle(payload);
+            result = desktopAssignmentRelayHandler.handle(payload, deadline);
+            if (MobileAssistantRelayException.COMMAND_EXPIRED.equals(result.get("code"))) {
+                log.warn("手机同步：手机指令 {} 已过期，没有执行 action={}", id, action.matches("[A-Z_]{1,40}") ? action : "?");
+            }
         } catch (RuntimeException e) {
             log.warn("手机同步：交办中转请求 {} 处理异常", id, e);
             result = Map.of("ok", false, "error", "桌面端处理失败，可稍后重试。");

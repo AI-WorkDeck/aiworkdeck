@@ -34,6 +34,11 @@
 - `CHAT_HISTORY` 不给正在写的那条回答：流式途中每秒覆盖同一行，手机按消息编号往后取，先给半截就再也取不到完整的。正文清洗与提问解析只在 `MobileChatText`；新增写进正文的内部标签要同步那里。
 - `kind` 全表：`ASSISTANTS_DISABLED`、`ASSISTANT_BUSY`、`RATE_LIMITED`、`ASSISTANT_GONE`（助理已删或不是本人的；带 `assistantId` 的收件箱列表也回它；核对之后才被删的，编排器拒绝后同样归到它）、`NO_BALANCE` / `NOT_SIGNED_IN`（发送前的账户核对没过，这条没发出去）、`RELAY_BUSY`（云端等待数到顶，见下）。加新 `kind` 要同时改 `MobileAssistantRelayException.fromDesktop`，不认得的码到云端会丢掉。
 - 收下之后才失败的，看 `CHAT_HISTORY` 的 `failure: {kind, message}`（可空）：最近一轮状态是 ERROR 才有，下一轮开始就没了。`kind` 与交办运行器同一套键（`AgentOrchestrator.assistantFailureKey`，内存里、读了不删；桌面重启后只剩 `message`，`kind` 多半为 null）。同一句话也在最后一条助理消息里。
+- **取走之后耽搁了的指令不执行**（`RelayDeadline`，dev-board#1918）。云端随每条请求发 `remainingMs`（0–30000，手机还等多久；发时长不发时刻），电脑从**发出取件请求之前**起算，路上和排在前面几条的时间都算。墙上时钟与单调时钟都看，取走得多的；两者差出 2 秒（睡过、或改过时间）、或中间收到过系统唤醒，一律算过期。电脑的钟本来就快慢几小时不影响。
+  - 过期的什么也不做（只读的也不做），回 `{ok:false, code:COMMAND_EXPIRED, timeout:true}`，云端还在等的话就是 `TIMEOUT`；电脑日志记「已过期，没有执行」，只有编号和动作名。
+  - 旧云端不发 `remainingMs`：按 30 秒从取件起算，最坏离手机提交约 60 秒。发来的不是整数按 0，超过 30 秒按 30 秒。旧电脑忽略这个字段，行为同以前，**没有这层保护**。
+  - **新加会改东西的动作，写之前再调一次 `deadline.check()`**，放在等锁、联网之后；入口那次不够。写到一半才发现过期的要撤干净并让出编号（见 `submit`），重发那条路只核对、不撤已经排着的旧消息。
+  - 查不出的一种：睡眠的时长恰好被等量回拨的时钟抵消（差在 2 秒内），又没收到唤醒通知。
 - 收件箱决定路由在桌面不在线 / 超时 / 没有电脑时回 code 0 加在线状态外壳，`entry`、`pendingCount` 为 null = **没有记下**（`TIMEOUT` 时电脑可能已经收下，要再取一次详情）；调用方必须先看 `desktopOnline` 再当成功（H5 `MobileAssignmentInbox.vue` 会回滚）。
 - 确认卡（交办、不可撤销的操作）以 `question` 回给手机，没答什么也不执行。交办卡走 `AssignmentConfirmCard`（与桌面确认卡接口同一份，不再跑模型），其余按桌面问题卡的格式作为一条消息发回。多选、自由填写的提问写在消息里；等组件、等识别方式、等计划审批的，消息末尾是「这一步请在电脑上确认。」
 - **确认卡只认服务端**：问题编号留在历史里，模型写得出一模一样的 `<question … confirm="assignment">`。真假只看 `AgentInboxService.awaitingTool`（该对话最近开跑的那条收件箱行上挂着这个编号的调用）；手机的 `approve` / `cancel` 只在它认定时才给，其余提问一律 `o1…`。桌面确认卡接口与「按回答重放」走同一个 `awaitingRow`。新的一轮用户消息开始时，没答的待确认调用当场作废（`abandonPendingCalls`），回执落在那条用户消息前面。一条消息里几个 `<question>` 时手机与桌面都取最后一个。
@@ -43,4 +48,4 @@
 - 同一 `requestId` 换了文字：`accepted:false, kind:REQUEST_REUSED`。没能开跑的手机消息立即作废并让出编号（`discardUnstarted`），进程被杀留下的在启动时作废，手机重发不会跑两轮。
 - 删助理会停掉它工作区里在跑的轮次（`AssistantService.delete` → `AssistantChats`，见 `ref/ai-chat/assistant-and-dates.md`），助理、对话、收件箱条目与工作区都真删：处理到一半被删的动作抛什么都有可能，一律先看助理还在不在再回 `ASSISTANT_GONE`；`requireOwnForChat` 只给还在的助理补建工作区。
 - 云端不落库、不写盘、不记内容，条款在 `legal/PRIVACY.md`「手机与助理对话、查看交办」。桌面回的 `error` 可能带用户内容，`GlobalExceptionHandler` 对 `MobileAssistantRelayException` 只记 `kind`；`/api/mobile/**` 上的 `IllegalArgumentException` 与兜底异常只记类名，读不出来的请求体（任何路径）也只记类名（按应用内路径判断，与 context path、编码写法无关），解析器的话里带正文片段。
-- 回归：`MobileAssistantsControllerTest`（云端）、`DesktopAssistantRelayServiceTest`（桌面，真库）、`MobileAssistantsOpenApiContractTest`、`MobileChatTextTest`、`DestructiveConfirmationTest`（批准按钮 20 语种）、`AgentOrchestratorFailoverFlowTest.assistantChatKeepsItsLastFailureUntilTheNextTurn`。
+- 回归：`RelayDeadlineTest`、`MobileRelayClientExpiryTest`（含真的暂停进程；`-Dawd.test.relayPauseMs=35000` 跑真实的 30 秒）、`MobileAssistantsControllerTest`（云端）、`DesktopAssistantRelayServiceTest`（桌面，真库）、`MobileAssistantsOpenApiContractTest`、`MobileChatTextTest`、`DestructiveConfirmationTest`（批准按钮 20 语种）、`AgentOrchestratorFailoverFlowTest.assistantChatKeepsItsLastFailureUntilTheNextTurn`。

@@ -112,8 +112,13 @@ public class DesktopAssistantRelayService {
         }
     }
 
-    /** 处理一个动作，永不抛异常：{ok:true, data} 或 {ok:false, error, code?}。userId 恒为本机用户，不取自线上。 */
+    /** 刚收到、没有耽搁过的请求。 */
     Map<String, Object> handle(Long userId, String action, Map<String, Object> raw) {
+        return handle(userId, action, raw, RelayDeadline.startingNow());
+    }
+
+    /** 处理一个动作，永不抛异常：{ok:true, data} 或 {ok:false, error, code?}。userId 恒为本机用户，不取自线上。过期的不写任何东西。 */
+    Map<String, Object> handle(Long userId, String action, Map<String, Object> raw, RelayDeadline deadline) {
         if (!enabled) return refused(MobileAssistantRelayException.disabled());
         Long id = null;
         try {
@@ -123,9 +128,9 @@ public class DesktopAssistantRelayService {
                 case "ASSISTANTS" -> assistants(userId);
                 case "TASKS" -> tasks(userId, id);
                 case "CHAT_HISTORY" -> history(userId, id, (String) p.get("conversationId"), (Long) p.get("after"));
-                case "CHAT_SEND" -> send(userId, id, (String) p.get("requestId"), (String) p.get("conversationId"), (String) p.get("text"));
-                case "CHAT_ANSWER" -> answer(userId, id, (String) p.get("conversationId"), (String) p.get("questionId"), (String) p.get("optionId"));
-                case "CHAT_STOP" -> stop(userId, id, (String) p.get("conversationId"));
+                case "CHAT_SEND" -> send(userId, id, (String) p.get("requestId"), (String) p.get("conversationId"), (String) p.get("text"), deadline);
+                case "CHAT_ANSWER" -> answer(userId, id, (String) p.get("conversationId"), (String) p.get("questionId"), (String) p.get("optionId"), deadline);
+                case "CHAT_STOP" -> stop(userId, id, (String) p.get("conversationId"), deadline);
                 default -> throw new MobileAssistantRelayException(MobileAssistantRelayException.UNKNOWN_ACTION,
                         LangText.of("不支持的操作", "Unsupported action"));
             };
@@ -160,7 +165,8 @@ public class DesktopAssistantRelayService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", false);
         if (e.getKind() != null) out.put("code", e.getKind());
-        out.put("error", e.getMessage());
+        if (MobileAssistantRelayException.COMMAND_EXPIRED.equals(e.getKind())) out.put("timeout", true); // 云端还在等的话，按超时告诉手机
+        else out.put("error", e.getMessage());
         return out;
     }
 
@@ -281,7 +287,7 @@ public class DesktopAssistantRelayService {
         return view;
     }
 
-    private static String time(LocalDateTime t) {
+    static String time(LocalDateTime t) {
         return MobileAssignmentInboxService.utcTime(t, ZoneId.systemDefault());
     }
 
@@ -318,7 +324,7 @@ public class DesktopAssistantRelayService {
         }
         if (AgentRunStateService.RunStatus.ERROR.name().equals(status)) out.put("failure", failure(conversation, last));
 
-        int unfinished = running ? currentTurnStart(rows, conversation, runId) : rows.size();
+        int unfinished = running ? currentTurnStart(inbox, rows, conversation, runId) : rows.size();
         for (int i = 0; i < rows.size(); i++) {
             ProjectAiMessage row = rows.get(i);
             if (after != null && row.getId() <= after) continue;
@@ -335,22 +341,26 @@ public class DesktopAssistantRelayService {
             boolean stopped = !user && (MobileChatText.stopped(row.getContent())
                     || MobileChatText.cutByError(row.getContent()) && (row != last || out.get("failure") == null));
             if (text.isEmpty() && !stopped) continue;
-            boolean truncated = text.length() > MAX_SHOWN_CHARS;
-            if (truncated) text = cut(text);
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", String.valueOf(row.getId()));
-            m.put("role", user ? "user" : "assistant");
-            m.put("text", text);
-            m.put("createdAt", time(row.getCreatedAt()));
-            m.put("truncated", truncated);
-            m.put("stopped", stopped);
-            shown.add(m);
+            shown.add(message(row, user, text, stopped));
         }
         return out;
     }
 
-    private static String cut(String text) {
-        return text.substring(0, Character.isHighSurrogate(text.charAt(MAX_SHOWN_CHARS - 1)) ? MAX_SHOWN_CHARS - 1 : MAX_SHOWN_CHARS);
+    /** 一条消息给手机的样子；远程工作台（{@link DesktopWorkbenchRelayService}）同一套。 */
+    static Map<String, Object> message(ProjectAiMessage row, boolean user, String text, boolean stopped) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", String.valueOf(row.getId()));
+        m.put("role", user ? "user" : "assistant");
+        m.put("text", cut(text, MAX_SHOWN_CHARS));
+        m.put("createdAt", time(row.getCreatedAt()));
+        m.put("truncated", text.length() > MAX_SHOWN_CHARS);
+        m.put("stopped", stopped);
+        return m;
+    }
+
+    static String cut(String text, int max) {
+        return text == null || text.length() <= max ? text
+                : text.substring(0, Character.isHighSurrogate(text.charAt(max - 1)) ? max - 1 : max);
     }
 
     /** 云端对桌面回来的对话再套一遍同样的上限，不靠桌面自觉：留最近的 100 条，每条最多 2 万字；丢掉过消息时整体标 truncated。 */
@@ -360,7 +370,7 @@ public class DesktopAssistantRelayService {
         for (Object row : given.subList(Math.max(0, given.size() - HISTORY_LIMIT), given.size())) {
             if (row instanceof Map<?, ?> m && m.get("text") instanceof String text && text.length() > MAX_SHOWN_CHARS) {
                 Map<Object, Object> shorter = new LinkedHashMap<>(m);
-                shorter.put("text", cut(text));
+                shorter.put("text", cut(text, MAX_SHOWN_CHARS));
                 shorter.put("truncated", true);
                 kept.add(shorter);
             } else {
@@ -374,7 +384,7 @@ public class DesktopAssistantRelayService {
     }
 
     /** 正在跑的这一轮从哪一行之后开始：它的用户消息还没落库时，已有的行都是前几轮写完的。 */
-    private int currentTurnStart(List<ProjectAiMessage> rows, String conversation, String runId) {
+    static int currentTurnStart(AgentInboxService inbox, List<ProjectAiMessage> rows, String conversation, String runId) {
         int lastUser = rows.size() - 1;
         while (lastUser >= 0 && !"USER".equals(rows.get(lastUser).getRole())) lastUser--;
         if (lastUser < 0) return rows.size();
@@ -470,7 +480,9 @@ public class DesktopAssistantRelayService {
 
     // ---------------------------------------------------------------- chat: writing
 
-    private synchronized Map<String, Object> send(Long userId, Long assistantId, String requestId, String requested, String text) {
+    private synchronized Map<String, Object> send(Long userId, Long assistantId, String requestId, String requested, String text,
+                                                  RelayDeadline deadline) {
+        deadline.check(); // 可能排在另一条后面等过锁；requireOwnForChat 会补建工作区
         UserAssistant a = assistants.requireOwnForChat(userId, assistantId);
         String key = KEY_PREFIX + requestId;
         // 重发：回第一次那条的会话，不产生第二条（新对话第一次的回执丢了，手机还不知道会话编号）
@@ -481,10 +493,11 @@ public class DesktopAssistantRelayService {
             conversation = earlier.getConversationId();
         } else if (earlier != null) {
             conversation = earlier.getConversationId();
+            deadline.check();
             start(earlier);
         } else {
             conversation = requested != null ? requireConversation(userId, a, requested) : issuance.issue(userId, a.getHomeProjectId());
-            submit(userId, a, conversation, text, null, key);
+            submit(userId, a, conversation, text, null, key, deadline);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("conversationId", conversation);
@@ -493,7 +506,8 @@ public class DesktopAssistantRelayService {
         return out;
     }
 
-    private void submit(Long userId, UserAssistant a, String conversation, String message, String displayText, String key) {
+    private void submit(Long userId, UserAssistant a, String conversation, String message, String displayText, String key,
+                        RelayDeadline deadline) {
         models.ensurePaidAccess(userId);
         AgentChatRequest request = new AgentChatRequest();
         request.setProjectId(a.getHomeProjectId());
@@ -510,7 +524,13 @@ public class DesktopAssistantRelayService {
         request.setAppLanguage(LangText.localeCode());
         synchronized (inbox.conversationLock(conversation)) {
             if (orchestrator.hasActiveRun(conversation)) throw MobileAssistantRelayException.busy();
-            start(inbox.submit(request, userId));
+            deadline.check(); // 核对账户要联网，可能耽搁
+            AgentInboxItem item = inbox.submit(request, userId);
+            if (deadline.expired()) { // 刚存下就睡着了：作废并让出编号，手机重发时才不会跑两轮
+                inbox.discardUnstarted(item.getId());
+                throw MobileAssistantRelayException.expired();
+            }
+            start(item);
         }
     }
 
@@ -546,7 +566,9 @@ public class DesktopAssistantRelayService {
         return "auto";
     }
 
-    private synchronized Map<String, Object> answer(Long userId, Long assistantId, String requested, String questionId, String optionId) {
+    private synchronized Map<String, Object> answer(Long userId, Long assistantId, String requested, String questionId, String optionId,
+                                                    RelayDeadline deadline) {
+        deadline.check();
         UserAssistant a = assistants.requireOwnForChat(userId, assistantId);
         String conversation = requireConversation(userId, a, requested);
         List<ProjectAiMessage> rows = messages.listByConversationIdPage(conversation, null, 1);
@@ -565,23 +587,26 @@ public class DesktopAssistantRelayService {
             for (int i = 0; i < q.options().size(); i++) if (optionId(tool != null, i).equals(optionId)) chosen = i;
         }
         boolean accepted = chosen >= 0;
+        if (accepted) deadline.check();
         if (accepted && AssignmentConfirmation.TOOL.equals(tool)) {
             Map<String, Object> done = new AssignmentConfirmCard(assignments, inbox, messages, runStates, sse, targets)
                     .decide(userId, a.getHomeProjectId(), conversation, q.id(), chosen == 0, model(userId));
             accepted = !AssignmentConfirmCard.ALREADY_HANDLED.equals(done.get("status"));
         } else if (accepted) {
             String label = q.options().get(chosen);
-            submit(userId, a, conversation, q.answer(label), label, KEY_PREFIX + "answer-" + last.getId());
+            submit(userId, a, conversation, q.answer(label), label, KEY_PREFIX + "answer-" + last.getId(), deadline);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("accepted", accepted);
         return out;
     }
 
-    private Map<String, Object> stop(Long userId, Long assistantId, String requested) {
+    private Map<String, Object> stop(Long userId, Long assistantId, String requested, RelayDeadline deadline) {
         UserAssistant a = assistants.requireOwnForChat(userId, assistantId);
+        String conversation = requireConversation(userId, a, requested);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("stopped", orchestrator.setCancelled(requireConversation(userId, a, requested)));
+        deadline.check(); // 过了这么久，正在回答的可能已经是另一条
+        out.put("stopped", orchestrator.setCancelled(conversation));
         return out;
     }
 }

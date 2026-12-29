@@ -79,7 +79,8 @@ class AiAgentControllerTest {
                 projectMemberService,
                 mock(ClientCapabilityService.class),
                 subAgentService,
-                inboxService, chatModelFactory, fileAccess);
+                inboxService, chatModelFactory, fileAccess,
+                new com.checkba.service.ai.ChatTurnGuard(projectMemberService, fileAccess, messageService, chatModelFactory, agentOrchestrator));
     }
 
     @Test
@@ -220,7 +221,8 @@ class AiAgentControllerTest {
                 "https://www.aiworkdeck.com,https://www.workdeck.ai");
         AiAgentController web = new AiAgentController(sse, agentOrchestrator, messageService, backgroundTaskService,
                 pptxTools, mock(TodoListService.class), mock(AgentRunStateService.class), projectMemberService,
-                capabilities, subAgentService, inboxService, chatModelFactory, fileAccess);
+                capabilities, subAgentService, inboxService, chatModelFactory, fileAccess,
+                new com.checkba.service.ai.ChatTurnGuard(projectMemberService, fileAccess, messageService, chatModelFactory, agentOrchestrator));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
             when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
