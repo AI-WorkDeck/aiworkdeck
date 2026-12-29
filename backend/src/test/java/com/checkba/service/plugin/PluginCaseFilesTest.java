@@ -53,6 +53,12 @@ class PluginCaseFilesTest {
         assertEquals(List.of(), PluginCaseFiles.of(three, 7));
     }
 
+    @Test void aLinkInPlaceOfTheCaseIsNamedEvenWhenItLeadsNowhere() throws Exception {
+        Path link = Files.createDirectories(data.resolve("plugin-data/dpia-workbench/u1")).resolve("p7");
+        Files.createSymbolicLink(link, data.resolve("gone"));
+        assertEquals(Set.of(link), found(7));
+    }
+
     private Path assessment(String user, String project) throws IOException {
         Path dir = Files.createDirectories(data.resolve("plugin-data/dpia-workbench").resolve(user).resolve(project));
         Files.writeString(dir.resolve("state.json"), "{}");
