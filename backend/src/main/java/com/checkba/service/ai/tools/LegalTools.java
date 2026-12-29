@@ -329,6 +329,10 @@ public class LegalTools implements AgentToolComponent {
                 return vendorUnavailable(out);
             }
             return out;
+        } catch (com.checkba.service.ai.mcp.PluginMcpException e) {
+            log.warn("用户自连法宝 MCP 失败 server={} tool={} code={}: {}", server, tool, e.code(), LogSafe.chars(e.getMessage()));
+            String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.code();
+            return vendorUnavailable(detail);
         } catch (com.checkba.service.platform.GatewayException e) {
             switch (e.getKind()) {
                 case NOT_CONNECTED, UNAUTHORIZED, NO_CREDITS -> throw e;
