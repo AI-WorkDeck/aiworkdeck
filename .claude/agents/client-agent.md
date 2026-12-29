@@ -17,7 +17,7 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 | 共享 | `ClientAgentRunner.java` | 一次作答：`PlatformAiUserScope.call(付费人, getPlatformAnswerModel(60s,1500,空回用量))`，记 `recordPlatformUsage`；`ClientAgentService.generate` 外面套 `PlatformAiUserScope.callAskedBy(客户)`，国际站服务器的地区闸要看客户和付费律师两个人（dev-board#2990） |
 | 案件库 | `ClientAgentBudget.java`、`ClientAgentCost.java` | 每位客户每月的 AI 费用上限（dev-board#3010）：提问前按最高可能预留（每次模型调用一行 `client_agent_hold`）、答完按用量结清、没人管的由 `tidy()` 收拾；价格与系数来自 `PlatformModelCatalog` 和付费人的平台密钥 |
 | 案件库 | `ClientAgentService.java` + `controller/ClientAgentController.java` | 发布/暂停/删除、客户提问（异步作答、限流）、请律师处理、待办与回复；仅 server 模式（本机回 404） |
-| 案件库 | `model/entity/ClientAgent*.java`、`repository/ClientAgent*Repository.java` | 表 `client_agent`（每案卷一个，`owner_user_id` = 最近一次发布人 = 付费人）、`client_agent_doc`（知识快照）、`client_agent_message`、`client_agent_escalation`、`client_agent_spend`（案卷 + 客户 + 月，费用与提醒状态）、`client_agent_hold`（逐次调用的预留、单价与计入金额）。删除助手不删后两张，否则删了重发就能清零；删案卷时一起删（`ProjectService.PROJECT_SCOPED_ENTITIES`，与 `legal/PRIVACY.md` 一致） |
+| 案件库 | `model/entity/ClientAgent*.java`、`repository/ClientAgent*Repository.java` | 表 `client_agent`（每案卷一个，`owner_user_id` = 最近一次发布人 = 付费人）、`client_agent_doc`（知识快照）、`client_agent_message`、`client_agent_escalation`、`client_agent_spend`（案卷 + 客户 + 月，费用与提醒状态）、`client_agent_hold`（逐次调用的预留、单价与计入金额）。删除助手不删后两张，否则删了重发就能清零；删案卷时六张表同一事务一起删（`ProjectService.PROJECT_SCOPED_ENTITIES`，`client_agent_doc` 没有案卷列、在循环前单独按助手删；与 `legal/PRIVACY.md` 一致，dev-board#3020） |
 | 桌面 | `ClientAgentBuilderService.java` + `controller/ClientAgentBuilderController.java` | `/api/client-agent-builder/*`：文件夹（当前 vault）、草稿（`SystemSettingService` 键 `clientAgent.draft.<projectId>`）、测试对话（律师自己的账户）、发布与待办经 `CloudSyncService.proxyClientAgent` 转案件库 |
 | 桌面 | `ClientAgentMessageCenterSource.java` | 消息中心：每个案件库连接一次 `GET /api/client-agent/escalations/mine`（待处理）和一次 `/notices/mine`（费用提醒，不计入待处理数；旧案件库 404 = 没有提醒；读不到时待办照常显示），target `{kind:'client-agent', projectId}` |
 | 前端 | `components/client-agent/ClientAgentBuilder.vue`、`pages/project-overview/clientAgentTab.js` | 工作台标签 `tabType:'client-agent'`（单例、随标签快照恢复）；入口在「客户协作」面板 |
@@ -27,10 +27,12 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 ## 契约
 
 - **知识只走「发布快照」**：案件库没有 vault。改了笔记要重新发布；客户只看得到律师明确发布过的内容。
+- **删案卷 = 彻底删，助手跟着没**（dev-board#3020，没有「最近删除」）：凡是往一个案卷里写助手内容的事务，先 `lockCase()`（与删案卷同一把 `project` 行锁），锁不到就什么都不写；漏一处，删除同时答完的问题就会留下没人管的行。正在回答的那次模型请求收不回来，回答丢弃，不再问备用模型。客户再打开拿到 `reason: CASE_CLOSED`（门户显示 `clientAgent.portal.caseClosed`）。
+  律师只删本机时案件库那份的助手照常开着：两个删除入口都走 `frontend/src/utils/caseLibraryDelete.js`，会写明后果并可先停用；助手状态读不到时用「如果有……」的说法，不当作没有。
 - **谁付钱**：发布人（`owner_user_id`）在案件库上的 per-user 平台密钥。发布人已不是该案卷可写成员 / 密钥不可用 / 模型失败 → 问题转律师（`UNAVAILABLE`；付费人余额不足是 `NO_CREDITS`），不报错给客户、不回退机器密钥。每案卷每天最多 300 次作答，超出直接转律师。
 - **每位客户每月上限（dev-board#3010）**：默认 ¥30 / US$5（`client_monthly_limit_cents` 为空 = 默认，已发布的旧助手同样执行），律师在搭建页改，立即生效；0 = 全部转律师、不提醒。剩余额度不够一次最贵的作答时**不问模型**，原因 `BUDGET`。月份按站点时区（国内北京时间，国际 UTC）。
   - **预留三态**：`HELD`（没发给模型）→ `SENT`（发出前先提交，主、备模型各一行）→ `SETTLED`。启动时和每 5 分钟 `tidy()` 收拾超过 10 分钟的：`HELD` 退回，`SENT` 按最高计入并标 `estimated`；全靠带起始状态的条件更新，多台同时跑、迟到的结算都不会重复算。价格在预留时固定，结算不再查目录。
-  - **锁的先后固定**：月账行 → 预留行 → 助手行（改上限、结算、收拾都一样），反过来在 PostgreSQL 上会死锁；清余额提醒单独一个事务。
+  - **锁的先后固定**：（用户行）→ 案卷行 → 月账行 → 预留行 → 助手行（改上限、结算、收拾都一样），反过来在 PostgreSQL 上会死锁；清余额提醒单独一个事务。
   - **提醒按现在的状态算**：`recompute` 每次按已结清的金额重定档位，不再成立就撤掉；仅仅暂计的钱不触发提醒。
   - **估算保守，对外只说「按模型用量保守估算，未完成的请求可能暂计预估费用」**，不要写「只会偏高」：缺价格、缺系数、没有用量、超时或网关错误一律按最高算；只有 `LlmErrorClassifier.isSurelyUncharged` 认定没扣费的才不计。换模型、加备用模型或改作答长度时，`ClientAgentRunner` 的预留要一起改。
   - **客户什么都看不到**：客户接口的原始返回里不能有金额、上限、余额，也不能有 `BUDGET` / `NO_CREDITS`，一律显示 `UNAVAILABLE`（`ClientAgentBudgetTest.theClientSeesNoTraceOfTheLimit` 守着）。

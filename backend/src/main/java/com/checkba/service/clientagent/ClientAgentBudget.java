@@ -8,6 +8,7 @@ import com.checkba.model.entity.ClientAgentSpend;
 import com.checkba.repository.ClientAgentHoldRepository;
 import com.checkba.repository.ClientAgentRepository;
 import com.checkba.repository.ClientAgentSpendRepository;
+import com.checkba.repository.ProjectRepository;
 import com.checkba.service.ai.LlmErrorClassifier;
 import com.checkba.util.LogSafe;
 import dev.langchain4j.model.output.TokenUsage;
@@ -30,7 +31,7 @@ import java.util.*;
  * afterwards. {@link #tidy} deals with those nobody corrected: what was never sent is given back, what was sent counts
  * at the most it can have cost. Only lawyers ever see any of this.
  *
- * <p>Locks are always taken in this order: the client's month, its holds, the assistant.
+ * <p>Locks are always taken in this order: the case, the client's month, its holds, the assistant.
  */
 @Service
 public class ClientAgentBudget {
@@ -47,11 +48,12 @@ public class ClientAgentBudget {
     private final ClientAgentSpendRepository spends;
     private final ClientAgentHoldRepository holds;
     private final ClientAgentRepository agents;
+    private final ProjectRepository projects;
     private final ClientAgentCost cost;
     private final TransactionTemplate tx;
 
-    public ClientAgentBudget(ClientAgentSpendRepository spends, ClientAgentHoldRepository holds, ClientAgentRepository agents, ClientAgentCost cost, PlatformTransactionManager transactions) {
-        this.spends = spends; this.holds = holds; this.agents = agents; this.cost = cost;
+    public ClientAgentBudget(ClientAgentSpendRepository spends, ClientAgentHoldRepository holds, ClientAgentRepository agents, ProjectRepository projects, ClientAgentCost cost, PlatformTransactionManager transactions) {
+        this.spends = spends; this.holds = holds; this.agents = agents; this.projects = projects; this.cost = cost;
         this.tx = new TransactionTemplate(transactions);
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -179,6 +181,7 @@ public class ClientAgentBudget {
 
         private boolean setAside() {
             return Boolean.TRUE.equals(tx.execute(s -> {
+                lockCase();
                 ClientAgentSpend row = spends.lock(projectId, clientUserId, month).orElseGet(() -> {
                     ClientAgentSpend fresh = new ClientAgentSpend();
                     fresh.setProjectId(projectId); fresh.setClientUserId(clientUserId); fresh.setMonth(month); fresh.setCurrency(cost.currency());
@@ -194,6 +197,9 @@ public class ClientAgentBudget {
             }));
         }
 
+        /** Deleting the case takes the same lock: once that has begun nothing is written for it and no model is asked (dev-board#3020). */
+        private void lockCase() { if (projects.lockForImWrite(projectId).isEmpty()) throw new IllegalStateException("the case was deleted"); }
+
         private void hold(Part p) {
             ClientAgentHold h = new ClientAgentHold();
             h.setProjectId(projectId); h.setClientUserId(clientUserId); h.setMonth(month); h.setAgentId(agentId);
@@ -205,7 +211,7 @@ public class ClientAgentBudget {
         /** Right before {@code model} is asked: written down first, so that money possibly spent is never given back. Throws when it may not be asked any more. */
         void sending(String model) {
             Part p = of(model);
-            if (tx.execute(s -> holds.sent(p.holdId, Instant.now())) != 1) throw new IllegalStateException("the money set aside for this question is gone");
+            if (tx.execute(s -> { lockCase(); return holds.sent(p.holdId, Instant.now()); }) != 1) throw new IllegalStateException("the money set aside for this question is gone");
             p.asked = true;
         }
 

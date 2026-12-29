@@ -354,6 +354,8 @@ import {
   reconnectOfficialCloud, unbindCloudProject, removeFromCaseLibrary,
 } from '@/services/api.js'
 import { showDialog } from '@/utils/dialog.js'
+import { assistantState } from '@/utils/caseLibraryDelete.js'
+import { clientAgentProject } from '@/services/clientAgent.js'
 import { showPulled } from '@/utils/pullNotice.js'
 import { roleLabel, ASSIGNABLE_ROLES } from '@/config/memberRoles.js'
 import {
@@ -548,9 +550,10 @@ export default {
       })
     },
     async onRemoveFromLibrary() {
+      const assistant = await assistantState(this.projectId, clientAgentProject)
       const r = await showDialog({
         title: this.$t('version.removeFromLibrary'),
-        content: this.$t('version.removeFromLibraryConfirm'),
+        content: this.$t('version.removeFromLibraryConfirm') + (assistant.state === 'none' ? '' : '\n' + this.$t('projects.deleteAssistantAlso')),
         confirmText: this.$t('version.removeFromLibrary'),
         danger: true,
       })

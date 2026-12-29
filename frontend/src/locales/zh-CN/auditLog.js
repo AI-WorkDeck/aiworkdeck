@@ -60,6 +60,7 @@ export default {
     DEVICE_TOKEN_REVOKED: '撤销设备令牌',
     PROJECT_SHARED: '项目放入案件库',
     PROJECT_CHECKOUT: '案卷首次下载到设备',
+    PROJECT_DELETED: '删除项目',
     PROJECT_MEMBER_ADDED: '项目添加成员',
     PROJECT_MEMBER_REMOVED: '项目移出成员',
     PROJECT_MEMBER_ROLE_CHANGED: '项目成员角色变更',

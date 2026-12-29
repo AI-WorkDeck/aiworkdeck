@@ -152,6 +152,7 @@ export default {
     you: "Anda",
     failed: "Pertanyaan ini belum terjawab; silakan tanyakan lagi",
     unavailable: "Asisten AI tidak tersedia saat ini",
+    caseClosed: 'Kasus ini telah ditutup sehingga asisten AI tidak dapat digunakan lagi. Silakan hubungi pengacara Anda secara langsung.',
     tooLong: "Pertanyaan maksimal {count} karakter",
   },
 }

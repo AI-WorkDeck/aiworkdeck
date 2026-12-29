@@ -152,6 +152,7 @@ export default {
     you: '你',
     failed: '这个问题没有答完，请重新提问',
     unavailable: 'AI 助手暂时不可用',
+    caseClosed: '这份案卷已停用，不能再向 AI 助手提问，请直接联系律师。',
     tooLong: '问题不能超过 {count} 字',
   },
 }

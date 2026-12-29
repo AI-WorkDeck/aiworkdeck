@@ -152,6 +152,7 @@ export default {
     you: "나",
     failed: "이 질문에 답변하지 못했습니다. 다시 질문해 주세요",
     unavailable: "AI 어시스턴트를 지금은 사용할 수 없습니다",
+    caseClosed: '이 케이스는 종료되어 AI 어시스턴트를 더 이상 사용할 수 없습니다. 변호사에게 직접 문의하세요.',
     tooLong: "질문은 {count}자를 넘을 수 없습니다",
   },
 }

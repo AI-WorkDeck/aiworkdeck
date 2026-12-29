@@ -97,14 +97,24 @@ public class ProjectService {
      * 这些表全部只存一个裸 Long 的 projectId（没有 JPA 关联），而各 profile 都是
      * hibernate ddl-auto=update——裸 Long 列不会生成外键，数据库层也就没有
      * ON DELETE CASCADE。级联只能在这里手写，漏一张表就是一批永久孤儿行。
-     * 新增项目级实体时同步往这里加一条。
+     * 新增项目级实体时同步往这里加一条；没有项目编号的子表写进 {@link #PROJECT_CONTENT}。
+     * 漏了 {@code ProjectDeleteCoverageTest} 会红；确实要留的，在 {@link ProjectDeletionRetention#KEPT} 写明理由。
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
             "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
-            "ClientAgentSpend", "ClientAgentHold");
+            // The client assistant, in the order its own code locks these rows: the amounts first, the assistant last.
+            "ClientAgentSpend", "ClientAgentHold", "ClientAgentMessage", "ClientAgentEscalation", "ClientAgent",
+            // dev-board#3020: the work done in the case.
+            "DocFileLink", "DocInsightFinding", "DocInsightEntity", "DocInsightRun", "ExtractionCell", "ExtractionRun",
+            "PluginDoc", "PluginAgentSession", "PluginJob", "TabularBatchSnapshot", "TabularCellComment",
+            "TabularRowAssignment", "TabularTableShare", "TabularTemplate", "Tag", "ShareholderMeetingCheck",
+            "AssistantAssignmentRun", "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
+            "ProjectObjectLocalOnly", "ProjectObjectPlan",
+            // Append-only only while the case exists; that the case was deleted is in the firm's own audit log.
+            "TabularAuditEvent", "CollabEvent", "MessageCenterNotice");
 
     /**
      * 项目建好了（dev-board#438）。{@code VersionLifecycleService} 监听它自动开启版本记录——
@@ -459,11 +469,12 @@ public class ProjectService {
 
     private static final String IN_CONVERSATIONS = ".conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid)";
     private static final String IN_FILES = ".fileId in (select f.id from ProjectFile f where f.projectId = :pid)";
+    private static final String IN_EXTRACTIONS = ".runId in (select r.id from ExtractionRun r where r.projectId = :pid)";
     /**
-     * 删项目不管、但还留着助理对话与文件内容的行（dev-board#2588）。都在消息、文件行还在的时候删。
-     * token_usage 不在内：那是花费记录，没有内容。
+     * 对话与文件的内容（dev-board#2588 起只管助理工作区，dev-board#3020 起所有项目都删）：没有项目编号、或只删一部分的行。
+     * 都在消息、文件行还在的时候删。token_usage 不在内：那是花费记录，没有内容。
      */
-    private static final List<String> ASSISTANT_WORKSPACE_CONTENT = List.of(
+    private static final List<String> PROJECT_CONTENT = List.of(
             "ProjectAiMessageAttachment e where e.messageId in (select m.id from ProjectAiMessage m where m.projectId = :pid)",
             "ConversationSummary e where e.projectId = :pid or e" + IN_CONVERSATIONS,
             "ConversationFileChange e where e.projectId = :pid or e" + IN_CONVERSATIONS,
@@ -476,7 +487,15 @@ public class ProjectService {
             "ProjectFileReview e where e.projectId = :pid",
             "PendingRevision e where e.projectId = :pid",
             "ProjectFileTextCache e where e" + IN_FILES,
-            "FileVariable e where e" + IN_FILES);
+            "FileVariable e where e" + IN_FILES,
+            "FileTag e where e" + IN_FILES + " or e.tagId in (select t.id from Tag t where t.projectId = :pid)",
+            "ExtractionFile e where e" + IN_EXTRACTIONS,
+            "ExtractionRunColumn e where e" + IN_EXTRACTIONS,
+            "ExtractionRunUsage e where e" + IN_EXTRACTIONS,
+            "PluginDocEntry e where e.docId in (select d.id from PluginDoc d where d.projectId = :pid)",
+            "AssistantAssignmentSeenFile e where e.assignmentId in (select a.id from AssistantAssignment a where a.projectId = :pid)",
+            // 律师改成「对我所有案件生效」的那几条属于本人，留着
+            "HarnessEvolutionEntry e where e.projectId = :pid and (e.scope is null or e.scope <> 'user')");
 
     /**
      * 助理删掉时，连同它的自有工作区（对话、附件、它写的文件与磁盘目录）一起删。只认助理工作区，别的项目一律拒绝；
@@ -487,12 +506,7 @@ public class ProjectService {
         Project workspace = projectRepository.findById(id).orElse(null);
         if (workspace == null) return;
         if (!workspace.isAssistantWorkspace()) throw new IllegalStateException("Not an assistant workspace: " + id);
-        workSessions.runProjectDeletion(id, () -> {
-            for (String rows : ASSISTANT_WORKSPACE_CONTENT) {
-                entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
-            }
-            deleteProjectLocked(id);
-        });
+        workSessions.runProjectDeletion(id, () -> deleteProjectLocked(id));
     }
 
     /**
@@ -502,7 +516,7 @@ public class ProjectService {
     @Transactional
     public void purgeDeletedAssistantWorkspace(Long id) {
         if (projectRepository.existsById(id)) return;
-        for (String rows : ASSISTANT_WORKSPACE_CONTENT) {
+        for (String rows : PROJECT_CONTENT) {
             entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
         }
         entityManager.createQuery("delete from ProjectAiMessage m where m.projectId = :pid").setParameter("pid", id).executeUpdate();
@@ -642,19 +656,21 @@ public class ProjectService {
                         "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
                 .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
+        for (String rows : PROJECT_CONTENT) {
+            entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
+        }
+        // client_agent_doc（dev-board#3020）只存助手编号，趁 client_agent 还在先删。
+        entityManager.createQuery("delete from ClientAgentDoc d where d.agentId in (select a.id from ClientAgent a where a.projectId = :pid)")
+                .setParameter("pid", id).executeUpdate();
         for (String entity : PROJECT_SCOPED_ENTITIES) {
             entityManager.createQuery("delete from " + entity + " e where e.projectId = :pid")
                     .setParameter("pid", id)
                     .executeUpdate();
         }
-        if (cloudCleanup) {
-            entityManager.createQuery("delete from MemoryDocument d where d.spaceId in (select s.id from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner)")
-                    .setParameter("owner",String.valueOf(id)).executeUpdate();
-            entityManager.createQuery("delete from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner")
-                    .setParameter("owner",String.valueOf(id)).executeUpdate();
-            entityManager.createQuery("delete from MemoryEntry e where e.projectId = :pid and (e.scope is null or e.scope in (\'project\', \'file\', \'conversation\'))")
-                    .setParameter("pid", id).executeUpdate();
-        }
+        entityManager.createQuery("delete from MemoryDocument d where d.spaceId in (select s.id from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner)")
+                .setParameter("owner",String.valueOf(id)).executeUpdate();
+        entityManager.createQuery("delete from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner")
+                .setParameter("owner",String.valueOf(id)).executeUpdate();
         if (cloudCleanup && !metadataOnly) {
             // Strict before commit: failed physical cleanup keeps the project row for retry.
             if (ownsHistory) deleteDirectoryStrictly(gitDir);

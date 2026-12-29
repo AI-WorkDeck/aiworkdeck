@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "Token del dispositivo revocato",
     "PROJECT_SHARED": "Progetto aggiunto alla Libreria dei casi",
     "PROJECT_CHECKOUT": "Fascicolo scaricato per la prima volta su un dispositivo",
+    "PROJECT_DELETED": "Progetto eliminato",
     "PROJECT_MEMBER_ADDED": "Membro aggiunto al progetto",
     "PROJECT_MEMBER_REMOVED": "Membro rimosso dal progetto",
     "PROJECT_MEMBER_ROLE_CHANGED": "Ruolo di un membro del progetto modificato",

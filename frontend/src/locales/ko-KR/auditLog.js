@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "기기 토큰 폐기",
     "PROJECT_SHARED": "프로젝트를 사건 라이브러리에 추가",
     "PROJECT_CHECKOUT": "사건 파일을 기기에 처음 다운로드",
+    "PROJECT_DELETED": "프로젝트 삭제",
     "PROJECT_MEMBER_ADDED": "프로젝트 구성원 추가",
     "PROJECT_MEMBER_REMOVED": "프로젝트 구성원 제거",
     "PROJECT_MEMBER_ROLE_CHANGED": "프로젝트 구성원 역할 변경",

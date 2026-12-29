@@ -152,6 +152,7 @@ export default {
     you: "Sie",
     failed: "Diese Frage wurde nicht beantwortet; bitte stellen Sie sie erneut",
     unavailable: "Der KI-Assistent ist derzeit nicht verfügbar",
+    caseClosed: 'Diese Akte wurde geschlossen, der KI-Assistent kann nicht mehr genutzt werden. Bitte wenden Sie sich direkt an Ihren Anwalt.',
     tooLong: "Eine Frage darf höchstens {count} Zeichen haben",
   },
 }

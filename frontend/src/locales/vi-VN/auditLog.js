@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "Đã thu hồi mã thông báo thiết bị",
     "PROJECT_SHARED": "Dự án được thêm vào Thư viện vụ việc",
     "PROJECT_CHECKOUT": "Hồ sơ vụ việc được tải xuống thiết bị lần đầu",
+    "PROJECT_DELETED": "Đã xóa dự án",
     "PROJECT_MEMBER_ADDED": "Đã thêm thành viên dự án",
     "PROJECT_MEMBER_REMOVED": "Đã xóa thành viên dự án",
     "PROJECT_MEMBER_ROLE_CHANGED": "Đã đổi vai trò thành viên dự án",

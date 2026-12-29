@@ -152,6 +152,7 @@ export default {
     you: 'You',
     failed: "This question wasn't answered; please ask again",
     unavailable: 'The AI assistant is unavailable right now',
+    caseClosed: 'This case has been closed, so the AI assistant can no longer be used. Please contact your lawyer directly.',
     tooLong: 'A question can have at most {count} characters',
   },
 }
