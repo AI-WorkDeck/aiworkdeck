@@ -1299,6 +1299,41 @@ public class AgentOrchestrator {
             log.info("Cancel requested for {} but no run is active, ignoring", conversationId);
             return false;
         }
+        cancelRun(guard);
+        return true;
+    }
+
+    /**
+     * 停掉手机、网页发起、还没写完的回答（退出登录、换账户、关掉远程访问，dev-board#1918）：在跑的取消，
+     * 排着队的和等重启后接着跑的作废。电脑上自己发起的不碰。
+     */
+    public void stopRemoteTurns() {
+        discardWaitingRemoteTurns();
+        for (RunGuard guard : List.copyOf(activeRuns.values())) {
+            // 起跑时先登记、后写请求，都在会话锁里：拿到锁再看，不会漏掉刚登记的那一轮
+            synchronized (inboxService.conversationLock(guard.conversationId)) {
+                if (!isCurrentRun(guard) || guard.originalRequest == null || !guard.originalRequest.isRemoteReadOnly()) continue;
+                cancelRun(guard);
+            }
+        }
+        // 上面取消之前，正好为重启存下检查点的那一轮
+        discardWaitingRemoteTurns();
+    }
+
+    private void discardWaitingRemoteTurns() {
+        for (String conversationId : inboxService.discardRemote()) {
+            synchronized (inboxService.conversationLock(conversationId)) {
+                var state = agentRunStateService.get(conversationId);
+                if (activeRuns.get(conversationId) == null && state != null
+                        && state.status() == AgentRunStateService.RunStatus.INTERRUPTED) {
+                    agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.CANCELLED);
+                }
+            }
+        }
+    }
+
+    private void cancelRun(RunGuard guard) {
+        String conversationId = guard.conversationId;
         log.info("Cancelling conversation {} (run {})", conversationId, guard.runId);
         synchronized (guard) {
             guard.cancel();
@@ -1309,7 +1344,6 @@ public class AgentOrchestrator {
         if (subAgentService != null) subAgentService.cancelParentRun(conversationId, guard.runId);
         // 桥上的等待与 LLM 请求是两条独立的阻塞，缺一条停止就还是「按了要等」
         editorBridgeService.cancelPendingActions(conversationId);
-        return true;
     }
 
     /**
@@ -4585,7 +4619,7 @@ public class AgentOrchestrator {
         AiAgentController.AgentChatRequest request;
         synchronized (inbox.conversationLock(conversationId)) {
             com.checkba.model.entity.AgentInboxItem item = inbox.fresh(itemId);
-            if (!AgentInboxService.PENDING.equals(item.getState())) {
+            if (!AgentInboxService.isPending(item)) {
                 return item.getRunId() != null ? item.getRunId() : activeRunId(item.getConversationId());
             }
             requireInboxProjectAccess(item.getProjectId(), item.getUserId());
@@ -5979,6 +6013,8 @@ public class AgentOrchestrator {
                         modelStatus = "UNKNOWN";
                         instruction = OUTCOME_UNKNOWN_INSTRUCTION;
                     }
+                    // 远程一轮的拒绝自己写明了不可重试，不再教模型改参数（dev-board#1918）
+                    if (com.checkba.service.mobile.RemoteTurnPolicy.isToolRefusal(result)) instruction = "";
                     String feedbackMsg = String.format("[System Tool Execution Log]\nTool: %s\nStatus: %s\nOutput: %s\n\n%s",
                         code, modelStatus, modelCopy(guard, call.toolName(), call.argsJson(), result, conversationId), instruction);
 

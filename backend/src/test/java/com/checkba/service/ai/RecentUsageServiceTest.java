@@ -10,6 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -19,6 +20,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -60,6 +63,13 @@ class RecentUsageServiceTest {
     @AfterEach
     void stop() {
         service.shutdown();
+    }
+
+    /** Lets a background pool finish everything it was given, so that a count of its calls is final however late its threads ran. */
+    private void finish(String pool) throws InterruptedException {
+        ExecutorService threads = (ExecutorService) ReflectionTestUtils.getField(service, pool);
+        threads.shutdown();
+        assertTrue(threads.awaitTermination(10, TimeUnit.SECONDS));
     }
 
     private void rate(String currency, double exchange) {
@@ -214,7 +224,7 @@ class RecentUsageServiceTest {
 
     @Test
     @DisplayName("Turns older than two days are not asked for, and a slow website does not hold the page")
-    void boundedAsking() {
+    void boundedAsking() throws Exception {
         service.lines(1L, List.of(row(TAG, "m", "0.001", Duration.ofDays(3))), 50, WAIT);
         verify(turnCost, never()).readTurnCharge(any(), any());
 
@@ -222,11 +232,12 @@ class RecentUsageServiceTest {
         doAnswer(inv -> release.await(20, java.util.concurrent.TimeUnit.SECONDS)).when(turnCost).readTurnCharge(any(), any());
         List<TokenUsage> rows = List.of(row(TAG, "m", "0.001", Duration.ofMinutes(9)));
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-            assertEquals("estimate", service.lines(1L, rows, 50, Duration.ofMillis(50)).get(0).state());
+            assertEquals("estimate", service.lines(1L, rows, 50, Duration.ofSeconds(1)).get(0).state());
             service.lines(1L, rows, 50, Duration.ofMillis(50));
         });
-        verify(turnCost, times(1)).readTurnCharge(1L, TAG);   // the running question is not asked twice
         release.countDown();
+        finish("asker");
+        verify(turnCost, times(1)).readTurnCharge(1L, TAG);   // the running question is not asked twice
     }
 
     @Test
@@ -269,17 +280,18 @@ class RecentUsageServiceTest {
 
     @Test
     @DisplayName("A price list that does not answer neither holds the page nor hides amounts that do not need it")
-    void slowPriceList() {
+    void slowPriceList() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         when(catalog.current()).thenAnswer(inv -> { release.await(20, java.util.concurrent.TimeUnit.SECONDS); return list("USD"); });
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
             for (int i = 0; i < 3; i++) {
                 assertEquals(1200, service.lines(1L, List.of(row(null, "m", "0.001", Duration.ofMinutes(1))), 50,
-                        Duration.ofMillis(100)).get(0).micros());
+                        Duration.ofMillis(500)).get(0).micros());
             }
         });
-        verify(catalog, times(1)).current();
         release.countDown();
+        finish("lister");
+        verify(catalog, times(1)).current();
     }
 
     @Test
