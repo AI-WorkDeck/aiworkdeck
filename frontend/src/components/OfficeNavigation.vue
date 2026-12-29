@@ -26,7 +26,7 @@
       </template>
     </view>
     <!-- 巡检 20261203-0330：表格用户先右键/双击工作表标签；改名、删除不再只藏在工具栏菜单里。 -->
-    <view v-if="sheetMenu" class="office-nav-menu" role="menu" :style="{ left: sheetMenu.x + 'px', top: sheetMenu.y + 'px' }" @contextmenu.prevent>
+    <view v-if="sheetMenu" class="office-nav-menu awd-float" role="menu" :style="{ left: sheetMenu.x + 'px', top: sheetMenu.y + 'px' }" @contextmenu.prevent>
       <button type="button" role="menuitem" class="office-nav-menu-item" @click="startRename(sheetMenu.item)">{{ $t('editor.toolbar.calcSheetRename') }}</button>
       <button v-if="items.length > 1" type="button" role="menuitem" class="office-nav-menu-item danger" @click="deleteSheet(sheetMenu.item)">{{ $t('editor.toolbar.calcSheetDelete') }}</button>
     </view>

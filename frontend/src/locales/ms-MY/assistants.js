@@ -89,6 +89,13 @@ export default {
     create: "Perkara baharu",
   },
   template: "Templat",
+  templates: {
+    blank: "Kosong",
+    litigation: "Pembantu Litigasi",
+    nonlitigation: "Pembantu Transaksi",
+    contract: "Semakan Kontrak",
+  },
+  defaultName: "Pembantu Saya",
   createScope: "Menjaga semua perkara. Anda boleh mengubahnya kemudian.",
   createAction: "Cipta",
 }

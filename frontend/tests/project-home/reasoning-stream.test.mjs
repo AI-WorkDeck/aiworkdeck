@@ -50,7 +50,7 @@ function fnBody(code, header) {
   if (start < 0) return null
   const arrow = code.indexOf('=> {', start)
   const open = header.endsWith('{') ? start + header.length - 1
-    : (arrow >= 0 && arrow - start < 400 ? arrow + 3 : code.indexOf('{', start))
+    : (arrow >= 0 && arrow - start < 600 ? arrow + 3 : code.indexOf('{', start))
   let depth = 0
   for (let i = open; i < code.length; i++) {
     if (code[i] === '{') depth++

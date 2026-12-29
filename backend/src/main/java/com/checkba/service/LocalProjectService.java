@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.ProjectMember;
@@ -90,6 +91,14 @@ public class LocalProjectService {
     private org.springframework.beans.factory.ObjectProvider<com.checkba.version.VersionLifecycleService>
             versionLifecycleProvider;
     private com.checkba.version.VersionLifecycleService versionLifecycleOverride;
+
+    /** 不给 AI 看的标记跟着磁盘上的文件走（dev-board#2801）。 */
+    private LocalFolderAiMarks aiMarks;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setAiMarks(LocalFolderAiMarks aiMarks) {
+        this.aiMarks = aiMarks;
+    }
 
     void setVersionLifecycleForTest(com.checkba.version.VersionLifecycleService service) {
         this.versionLifecycleOverride = service;
@@ -258,7 +267,7 @@ public class LocalProjectService {
         java.util.concurrent.locks.ReentrantLock projectLock = lockForProject(project.getId());
         projectLock.lock();
         try {
-            stats = importFolder(project.getId(), root, userId);
+            stats = importFolder(project.getId(), root, userId, vanishedFileRows(project.getId()));
             if (StringUtils.hasText(openFileName)) {
                 openFileId = projectFileRepository
                         .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(project.getId(), null, openFileName)
@@ -283,12 +292,12 @@ public class LocalProjectService {
         final long watchMs = (System.nanoTime() - watchStartNs) / 1_000_000L;
         final long totalMs = (System.nanoTime() - startedNs) / 1_000_000L;
         if (totalMs >= 2000L) {
-            log.warn("打开本地文件夹项目耗时较长: project={}, root={}, reused={}, imported={}, truncated={}, truncatedCount={}, resolveMs={}, importMs={}, baselineMs={}, watchMs={}, totalMs={}",
-                    project.getId(), canonical, reused, stats.imported, stats.truncated, stats.truncatedCount,
+            log.warn("打开本地文件夹项目耗时较长: project={}, reused={}, imported={}, truncated={}, truncatedCount={}, resolveMs={}, importMs={}, baselineMs={}, watchMs={}, totalMs={}",
+                    project.getId(), reused, stats.imported, stats.truncated, stats.truncatedCount,
                     resolveMs, importMs, baselineMs, watchMs, totalMs);
         } else {
-            log.info("打开本地文件夹项目: project={}, root={}, reused={}, imported={}, truncated={}, truncatedCount={}, resolveMs={}, importMs={}, baselineMs={}, watchMs={}, totalMs={}",
-                    project.getId(), canonical, reused, stats.imported, stats.truncated, stats.truncatedCount,
+            log.info("打开本地文件夹项目: project={}, reused={}, imported={}, truncated={}, truncatedCount={}, resolveMs={}, importMs={}, baselineMs={}, watchMs={}, totalMs={}",
+                    project.getId(), reused, stats.imported, stats.truncated, stats.truncatedCount,
                     resolveMs, importMs, baselineMs, watchMs, totalMs);
         }
         telemetryService.record("project.created", java.util.Map.of(
@@ -375,7 +384,7 @@ public class LocalProjectService {
         }
         Path root = Paths.get(project.getLocalRoot());
         if (!Files.isDirectory(root)) {
-            log.warn("对账跳过：项目文件夹不可达 project={}, root={}", projectId, root);
+            log.warn("对账跳过：项目文件夹不可达 project={}", projectId);
             return new ReconcileResult(0, true, false, 0, false);
         }
         Long ownerId = project.getUserId();
@@ -390,14 +399,15 @@ public class LocalProjectService {
             // 此前 stats.truncated 只在 openLocalFolder 那侧被读取，watcher 触发的
             // reconcileProject 从不读它——超出 MAX_IMPORT_ENTRIES 上限的文件永远静默
             // 不进文件树，无日志无 API 信号。这里补上，与 openLocalFolder 的日志对齐。
-            log.warn("对账触发导入上限截断: project={}, root={}, 上限={}, truncatedCount={}",
-                    projectId, root, maxImportEntries, stats.truncatedCount);
+            log.warn("对账触发导入上限截断: project={}, 上限={}, truncatedCount={}",
+                    projectId, maxImportEntries, stats.truncatedCount);
         }
 
         // 删除同步：行在库、物理不存在 → 出索引（文件按 filePath 解析，文件夹按父链拼相对路径）
         java.util.List<ProjectFile> rows = projectFileRepository.findByProjectId(projectId);
         Map<Long, ProjectFile> byId = new HashMap<>(rows.size() * 2);
         for (ProjectFile f : rows) byId.put(f.getId(), f);
+        java.util.List<ProjectFile> gone = new java.util.ArrayList<>();
         for (ProjectFile f : rows) {
             if (Boolean.TRUE.equals(f.getIsDeleted())) continue;
             // 文件缓存区是应用内部文件夹，空着的时候磁盘上本就没有目录——不能判成「律师删了它」，
@@ -435,15 +445,18 @@ public class LocalProjectService {
                     // 拿不到真实路径（权限/竞态）时保持原判断，不误伤
                 }
             }
-            if (missing) {
-                // 父级已先出索引的行会随递归一起带走，这里再调一次回 false（幂等）
-                try {
-                    if (projectFileService.forgetVanished(f.getId(), ownerId)) {
-                        changed++;
-                    }
-                } catch (Exception e) {
-                    log.warn("对账移除失败: file={} ({})", f.getId(), e.getMessage());
+            if (missing) gone.add(f);
+        }
+        // 先把「不给 AI 看」记下来再出索引：文件离开又回到原处时要接回来（dev-board#2801）
+        if (aiMarks != null && !gone.isEmpty()) aiMarks.remember(projectId, gone, byId);
+        for (ProjectFile f : gone) {
+            // 父级已先出索引的行会随递归一起带走，这里再调一次回 false（幂等）
+            try {
+                if (projectFileService.forgetVanished(f.getId(), ownerId)) {
+                    changed++;
                 }
+            } catch (Exception e) {
+                log.warn("对账移除失败: file={} ({})", f.getId(), e.getMessage());
             }
         }
         if (changed > 0) {
@@ -652,7 +665,7 @@ public class LocalProjectService {
                 }
             });
         } catch (IOException e) {
-            log.warn("统计被截断子树失败（已数 {} 项）: {} ({})", counted[0], dir, e.getMessage());
+            log.warn("统计被截断子树失败（已数 {} 项）: {} ({})", counted[0], LogSafe.chars(dir), e.getMessage());
         }
         stats.truncatedCount += counted[0];
     }
@@ -745,10 +758,6 @@ public class LocalProjectService {
      * - 内存维护 {@code maxSortByParent} + 按层分批 {@code saveAll} + 末尾单次 {@code signalChange}：
      *   消除逐文件事务提交、逐文件 {@code maxSortOrder} 全表扫描与逐文件模板检查。
      */
-    private ImportStats importFolder(Long projectId, Path root, Long userId) {
-        return importFolder(projectId, root, userId, java.util.Collections.emptyMap());
-    }
-
     private ImportStats importFolder(Long projectId, Path root, Long userId, Map<Long, ProjectFile> vanished) {
         ImportStats stats = new ImportStats();
 
@@ -756,6 +765,7 @@ public class LocalProjectService {
         List<ProjectFile> existingRows = healExistingRows(projectId, projectFileRepository.findByProjectId(projectId));
         Map<String, ProjectFile> rowIndex = new HashMap<>(Math.max(16, existingRows.size() * 2));
         Map<Long, Integer> maxSortByParent = new HashMap<>();
+        LocalFolderAiMarks.Check aiCheck = aiMarks == null ? null : aiMarks.check(projectId, existingRows, vanished);
         for (ProjectFile f : existingRows) {
             Long normParent = normalizeParentId(f.getParentId());
             String key = rowKey(normParent, f.getName());
@@ -783,7 +793,7 @@ public class LocalProjectService {
                             .sorted(java.util.Comparator.comparing(p -> p.getFileName().toString()))
                             .toList();
                 } catch (IOException e) {
-                    log.warn("导入时无法访问目录，跳过: {} ({})", parentNode.dir(), e.getMessage());
+                    log.warn("导入时无法访问目录，跳过: {} ({})", LogSafe.chars(parentNode.dir()), e.getMessage());
                     continue;
                 }
                 for (Path child : children) {
@@ -792,7 +802,7 @@ public class LocalProjectService {
                     try {
                         attrs = Files.readAttributes(child, BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
                     } catch (IOException e) {
-                        log.warn("导入时无法访问，跳过: {} ({})", child, e.getMessage());
+                        log.warn("导入时无法访问，跳过: {} ({})", LogSafe.chars(child), e.getMessage());
                         continue;
                     }
                     if (attrs.isDirectory()) {
@@ -848,7 +858,7 @@ public class LocalProjectService {
                     continue;
                 }
                 if (row != null && Boolean.TRUE.equals(row.getIsFolder()) && !Boolean.TRUE.equals(row.getIsDeleted())) {
-                    log.warn("导入文件失败，跳过: {} (同名文件夹已存在)", entry.path());
+                    log.warn("导入文件失败，跳过: {} (同名文件夹已存在)", LogSafe.chars(entry.path()));
                     continue;
                 }
                 if (row == null) {
@@ -863,12 +873,12 @@ public class LocalProjectService {
                             stats.changed++;
                             continue;
                         } catch (Exception e) {
-                            log.warn("外部改名对齐失败，按新文件导入: {} ({})", entry.path(), e.getMessage());
+                            log.warn("外部改名对齐失败，按新文件导入: {} ({})", LogSafe.chars(entry.path()), e.getMessage());
                         }
                     }
                 }
                 if (!isValidNodeName(fileName)) {
-                    log.warn("导入文件失败，跳过非法名称: {}", entry.path());
+                    log.warn("导入文件失败，跳过非法名称: {}", LogSafe.chars(entry.path()));
                     continue;
                 }
                 ProjectFile createdFile = buildNewFileEntity(
@@ -881,6 +891,7 @@ public class LocalProjectService {
             }
 
             if (!filesToSave.isEmpty()) {
+                if (aiCheck != null) filesToSave.stream().filter(f -> f.getId() == null).forEach(aiCheck::mark);
                 saveFilesBatchSafely(filesToSave);
             }
 
@@ -910,11 +921,11 @@ public class LocalProjectService {
                     continue;
                 }
                 if (row != null && !Boolean.TRUE.equals(row.getIsFolder()) && !Boolean.TRUE.equals(row.getIsDeleted())) {
-                    log.warn("导入文件夹失败，跳过子树: {} (同名文件已存在)", entry.path());
+                    log.warn("导入文件夹失败，跳过子树: {} (同名文件已存在)", LogSafe.chars(entry.path()));
                     continue;
                 }
                 if (!isValidNodeName(dirName)) {
-                    log.warn("导入文件夹失败，跳过非法名称: {}", entry.path());
+                    log.warn("导入文件夹失败，跳过非法名称: {}", LogSafe.chars(entry.path()));
                     continue;
                 }
                 ProjectFile createdFolder = buildNewFolderEntity(
@@ -930,6 +941,7 @@ public class LocalProjectService {
             }
             currentLevel = nextLevel;
         }
+        if (aiCheck != null) aiCheck.finish();
 
         if (stats.changed > 0) {
             projectFileService.signalChange(projectId, userId, true);
@@ -980,6 +992,7 @@ public class LocalProjectService {
         }
 
         List<ProjectFile> reparented = new java.util.ArrayList<>();
+        List<ProjectFile> newlyKeptFromAi = new java.util.ArrayList<>();
         java.util.Deque<Long> bfsParents = new java.util.ArrayDeque<>();
         java.util.Set<Long> visitedParents = new java.util.HashSet<>();
         bfsParents.add(HEAL_ROOT_KEY);
@@ -1006,6 +1019,10 @@ public class LocalProjectService {
                     for (int i = 1; i < group.size(); i++) {
                         ProjectFile dup = group.get(i);
                         idsToPurge.add(dup.getId());
+                        if (ProjectFileAccessService.canAiRead(canonical) && !ProjectFileAccessService.canAiRead(dup)) {
+                            ProjectFileAccessService.inheritAiBlock(canonical, dup);
+                            newlyKeptFromAi.add(canonical);
+                        }
                         if (Boolean.TRUE.equals(canonical.getIsFolder())) {
                             List<ProjectFile> dupChildren = byParent.getOrDefault(dup.getId(), List.of());
                             for (ProjectFile dc : dupChildren) {
@@ -1033,6 +1050,7 @@ public class LocalProjectService {
         List<Long> purgeList = new java.util.ArrayList<>(idsToPurge);
         try {
             transactionTemplate.executeWithoutResult(status -> {
+                newlyKeptFromAi.forEach(f -> ProjectFileAccessService.storeAiBlock(f, projectFileRepository));
                 if (!validReparented.isEmpty()) {
                     projectFileRepository.saveAll(validReparented);
                 }
@@ -1064,7 +1082,7 @@ public class LocalProjectService {
                     try {
                         transactionTemplate.executeWithoutResult(status -> projectFileRepository.save(f));
                     } catch (Exception singleEx) {
-                        log.warn("导入文件失败，跳过: {} ({})", f.getName(), singleEx.getMessage());
+                        log.warn("导入文件失败，跳过: {} ({})", LogSafe.chars(f.getName()), singleEx.getMessage());
                     }
                 }
             }
@@ -1092,7 +1110,7 @@ public class LocalProjectService {
                             savedNodes.add(new DirLevelNode(pf.dir(), saved.getId(), pf.depth()));
                         }
                     } catch (Exception singleEx) {
-                        log.warn("导入文件夹失败，跳过子树: {} ({})", pf.dir(), singleEx.getMessage());
+                        log.warn("导入文件夹失败，跳过子树: {} ({})", LogSafe.chars(pf.dir()), singleEx.getMessage());
                     }
                 }
             }
@@ -1197,7 +1215,7 @@ public class LocalProjectService {
         return hit;
     }
 
-    private static String extensionOf(String name) {
+    static String extensionOf(String name) {
         if (name == null) return "";
         int dot = name.lastIndexOf('.');
         return dot > 0 ? name.substring(dot + 1).toLowerCase() : "";

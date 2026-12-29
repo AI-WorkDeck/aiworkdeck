@@ -126,6 +126,7 @@ public class DocumentReadService {
 
     /** allowOcr=false：只取文字层，扫描件记 no_text_layer，从不上传识别（开跑前的预估用）。 */
     private Result read(ProjectFile file, String runLanguage, boolean allowOcr) {
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) return Result.fail(UNSUPPORTED, com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         String ext = ext(file.getName());
         if (runLanguage == null && IMAGES.contains(ext)) {
             return Result.fail(UNSUPPORTED, LangText.of("图片，未逐张识别（需要时请单独打开识别）", "image, not recognised in a batch review (open it to recognise)"));
@@ -230,7 +231,12 @@ public class DocumentReadService {
                 + "Change it in Settings → AI → Scanned Document Recognition, then reread.";
     }
 
+    private static RunText keptFromAi() {
+        return new RunText(null, null, 0, false, UNSUPPORTED, com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
+    }
+
     private RunText readOnce(ProjectFile file, int maxChars, String language, boolean allowOcr) {
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) return keptFromAi();
         String ext = ext(file.getName());
         if (projectFileService != null && ("xls".equals(ext) || "xlsx".equals(ext))) {
             try {
@@ -351,6 +357,7 @@ public class DocumentReadService {
 
     /** Read current bytes, avoiding an mtime/size cache for a versioned reference standard. */
     public RunText readPlaybook(ProjectFile file, boolean allowOcr, String language) {
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) return keptFromAi();
         if (projectFileService != null) {
             try {
                 if (file.getFileSize() != null && file.getFileSize() > ProjectFileTextExtractor.MAX_BYTES)

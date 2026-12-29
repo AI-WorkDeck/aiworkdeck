@@ -47,6 +47,6 @@ public class CheckpointTools implements AgentToolComponent {
             return "Error: " + LangText.of("未执行恢复：无法获取当前会话ID。", "Restore was not performed: current conversation ID is unavailable.");
         }
         log.info("Tool: doc_restore_checkpoint explicitly confirmed");
-        return documentCheckpointService.restore(conversationId);
+        return documentCheckpointService.restore(conversationId, ProjectContextHolder.getUserId());
     }
 }

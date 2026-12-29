@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "Kosten onbekend",
-    notBilled: "Niet gefactureerd door AI WorkDeck",
+    notBilled: "Niet gefactureerd door [[brand]]",
     pending: "Wordt berekend",
     estimate: "Ongeveer {amount}",
   },
@@ -87,7 +87,7 @@ export default {
     pausedCap: "Gepauzeerd: maandlimiet bereikt",
     pausedCapLow: "Gepauzeerd: van de maandlimiet is te weinig over voor nog een run",
     pausedCapUnconfirmed: "Gepauzeerd: maandlimiet bereikt op basis van schattingen; verhoog de limiet of wacht op de cijfers",
-    pausedNoBalance: "Gepauzeerd: AI-tegoed is op",
+    pausedNoBalance: "Gepauzeerd: saldo is op",
     pausedNotSignedIn: "Gepauzeerd: inloggen nodig",
     pausedModelGone: "Gepauzeerd: het model is niet meer beschikbaar; bij hervatten wordt het huidige standaardmodel gebruikt",
     pausedNoAccess: "Gepauzeerd: geen toegang tot dit dossier",

@@ -15,7 +15,7 @@
       <view class="user-sidebar">
         <!-- Logo Area -->
         <view class="sidebar-logo-area">
-            <image src="/static/logo_full_v2.png" class="sidebar-logo awd-brand-logo" mode="heightFix" />
+            <image :src="logo.src" class="sidebar-logo" :class="{ 'awd-brand-logo': logo.recolour }" mode="heightFix" />
         </view>
 
         <view class="user-card">
@@ -37,7 +37,7 @@
 
           <view class="user-actions">
             <view class="action-item" @tap="goToProjectList">
-              <text class="action-text">{{ $t('account.backToProjectList') }}</text>
+              <text class="action-text">{{ $t(assistantId ? 'shell.back' : 'account.backToProjectList') }}</text>
               <text class="action-arrow">›</text>
             </view>
           </view>
@@ -106,7 +106,7 @@
     </view>
 
     <!-- 新建项目文件夹：命名弹窗 -->
-    <view v-awd-modal="() => (namingVisible = false)" v-if="namingVisible" class="naming-mask" @tap.self="namingVisible = false">
+    <view v-awd-modal="() => (namingVisible = false)" v-if="namingVisible" class="naming-mask awd-scrim" @tap.self="namingVisible = false">
       <view class="naming-dialog">
         <text class="naming-title">{{ $t('account.createFolderDialogTitle') }}</text>
         <text class="naming-location">{{ $t('account.locationLabel', { path: namingParentDir }) }}</text>
@@ -129,6 +129,7 @@
 </template>
 
 <script>
+import { brandLogo } from '@/utils/brandLogo.js'
 import { errorText } from '@/utils/errorToast.js'
 import { createProject, getCurrentUser as fetchCurrentUser } from '@/services/api.js'
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
@@ -144,6 +145,7 @@ export default {
       userDisplayName: this.$t('account.defaultUserName'),
       userAvatarUrl: '',
       busy: false,
+      assistantId: '', // 从助理页来的：返回时回到那个助理
       busyText: this.$t('account.busyOpeningProject'),
       blankName: '',
       namingVisible: false,
@@ -152,6 +154,7 @@ export default {
     }
   },
   onLoad(query) {
+    this.assistantId = (query && query.assistantId) || ''
     this.refreshUser()
     // 登录/退出/改昵称之后跟着变（英文 QA 2026-11-14 第 7 条：已登录仍显示「User」——
     // 只在 onLoad 读一次本地缓存，而桌面本地会话里缓存的用户没有昵称）
@@ -168,6 +171,9 @@ export default {
     uni.$off('awd:identity-updated', this._onUserChanged)
   },
   computed: {
+    logo() {
+      return brandLogo(this.$i18n.locale)
+    },
     isDesktop() {
       return !!(host.fs
         && host.fs.showOpenDialog)
@@ -193,6 +199,7 @@ export default {
     },
     // 两端都不是工作台（工作台参与的跳转才 reLaunch）；与 project-home.vue 的 goProjectList 同一分流
     goToProjectList() {
+      if (this.assistantId) return uni.reLaunch({ url: '/pages/project-overview/project-overview?tab=assistant&assistantId=' + encodeURIComponent(this.assistantId) })
       // 从项目列表页 navigateTo 进本页时，双向 navigateTo 会在页面栈里堆出
       // 多个列表实例（页面栈多实例地雷），全局返回键的可见性判据是「栈深度 > 1」，
       // 堆出的多余实例会让它在真正回到列表后仍然显示，点击又弹回本页——

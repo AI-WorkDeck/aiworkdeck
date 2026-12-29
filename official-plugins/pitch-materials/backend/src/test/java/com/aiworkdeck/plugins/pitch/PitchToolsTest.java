@@ -164,6 +164,24 @@ class PitchToolsTest {
     }
 
     @Test
+    void archiveNoticeWritesMarkdownIdempotentlyAndValidatesInput() throws Exception {
+        JsonNode bad = call("notice.archive", Map.of("content", "   "));
+        assertFalse(bad.path("success").asBoolean());
+        assertEquals("bad_params", bad.path("code").asText());
+
+        JsonNode first = call("notice.archive", Map.of("content", "# 招标公告\n预算：80万元", "lang", "zh-CN"));
+        assertTrue(first.path("success").asBoolean(), first.toString());
+        assertEquals("01-招标公告.md", first.path("data").path("path").asText());
+        assertFalse(first.path("data").path("reused").asBoolean());
+        assertTrue(new String(fake.read("01-招标公告.md"), java.nio.charset.StandardCharsets.UTF_8).contains("80万元"));
+
+        JsonNode second = call("notice.archive", Map.of("content", "# 招标公告\n预算：80万元", "lang", "zh-CN"));
+        assertTrue(second.path("success").asBoolean());
+        assertTrue(second.path("data").path("reused").asBoolean());
+        assertEquals("01-招标公告.md", second.path("data").path("path").asText());
+    }
+
+    @Test
     void internalModeKeepsRealClientNames() throws Exception {
         JsonNode r = call("generate", genArgs("docx", "sample", false));
         dump(r, "sample-bid-internal.docx");

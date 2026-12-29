@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- 「导出对外稿」（dev-board#2460 方案 B 流程一第 4 步）：修订稿 / 清洁稿两份，放进「对外」文件夹。 -->
 <template>
-  <view v-awd-modal="close" class="export-mask" @tap="close">
+  <view v-awd-modal="close" class="export-mask awd-scrim" @tap="close">
     <view class="export-dialog" role="dialog" aria-modal="true" :aria-label="$t('chat.reviewExport')" @tap.stop>
       <text class="export-title">{{ $t('chat.reviewExport') }}</text>
       <text v-if="pending" class="export-pending">{{ $t('chat.reviewExportPending', { count: pending }) }}</text>

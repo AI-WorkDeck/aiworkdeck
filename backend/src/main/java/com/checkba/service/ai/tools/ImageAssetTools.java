@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ImageAssetGeneration;
 import com.checkba.repository.ImageAssetGenerationRepository;
 import com.checkba.service.LangText;
@@ -34,6 +35,20 @@ public class ImageAssetTools implements AgentToolComponent {
     private final EditorBridgeService editor;
     private final org.springframework.transaction.PlatformTransactionManager transactions;
     private final CloudStorageQuotaService quota;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OfficialImagePermits officialImagePermits;
+
+    private String currentConversationId() {
+        ToolContext ctx = ToolContextHolder.get();
+        if (ctx != null && ctx.conversationId() != null && !ctx.conversationId().isBlank()) {
+            return ctx.conversationId();
+        }
+        return editor.getCurrentConversationId();
+    }
 
     /** 图片素材生成跑在 pptx-service 里：企业洁净版不含它，工具不下发给模型（dev-board#1941）。 */
     @Override
@@ -103,6 +118,19 @@ public class ImageAssetTools implements AgentToolComponent {
                         .contains(aspectRatio == null ? "" : aspectRatio)) return error();
         var prior = tasks.findByUserIdAndProjectIdAndRequestKey(user(), project(), requestKey);
         if (prior.isPresent()) return receipt(prior.get());
+        boolean useOfficialPermit = com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting);
+        if (useOfficialPermit) {
+            String convId = currentConversationId();
+            String providerId = ownAiRouting.activeProviderId();
+            String permitId = com.checkba.service.ai.own.OfficialImageConfirmation.takeApprovedPermit(
+                    convId, com.checkba.service.ai.own.OfficialImagePermits.Action.IMAGE);
+            com.checkba.service.ai.own.OfficialImagePermits.Scope expected =
+                    com.checkba.service.ai.own.OfficialImagePermits.Scope.forImage(
+                            user(), project(), convId, providerId, requestKey, prompt, aspectRatio, parentFolderId);
+            if (officialImagePermits == null || !officialImagePermits.consume(permitId, expected)) {
+                return "Error: " + com.checkba.service.ai.own.OfficialImageConfirmation.nonInteractiveRefusal(providerId);
+            }
+        }
         ImageAssetGeneration task = null;
         boolean persisted = false;
         try {
@@ -122,7 +150,9 @@ public class ImageAssetTools implements AgentToolComponent {
                             + " with the same requestKey after service recovery");
             }
             Long parent = GeneratedFileLocation.resolve(files, project(), parentFolderId, null);
-            var config = PlatformAiUserScope.call(user(), () -> pptx.buildModelConfig(null));
+            var config = PlatformAiUserScope.call(user(), () -> useOfficialPermit
+                    ? com.checkba.service.ai.own.OfficialImagePermits.callAuthorizedOfficial(() -> pptx.buildModelConfig(null))
+                    : pptx.buildModelConfig(null));
             task = new ImageAssetGeneration();
             task.setId(UUID.randomUUID().toString());
             task.setUserId(user());
@@ -139,6 +169,8 @@ public class ImageAssetTools implements AgentToolComponent {
             task.setState("PENDING");
             tasks.saveAndFlush(task);
             return receipt(task);
+        } catch (com.checkba.service.account.AccountException e) {
+            throw e;
         } catch (Exception e) {
             if (persisted) return receipt(task);
             return tasks.findByUserIdAndProjectIdAndRequestKey(user(), project(), requestKey)
@@ -160,6 +192,8 @@ public class ImageAssetTools implements AgentToolComponent {
             return new org.springframework.transaction.support.TransactionTemplate(transactions)
                     .execute(status -> importGeneration(generationId));
         } catch (Exception e) {
+            // 图已生成，只是存不进项目：说清原因，任务记录仍在，有空间后再查同一个任务即可
+            if (NewFileFailure.outOfSpace(e)) return NewFileFailure.error(e);
             return error();
         }
     }
@@ -243,7 +277,7 @@ public class ImageAssetTools implements AgentToolComponent {
                                             if (status == STATUS_COMMITTED) return;
                                             try { quota.removeRolledBackFile(projectId, key); }
                                             catch (Exception cleanupError) {
-                                                log.error("Asset rollback could not remove new file: {}", key, cleanupError);
+                                                log.error("Asset rollback could not remove new file: {}", LogSafe.chars(key), cleanupError);
                                             }
                                         }
                                     });

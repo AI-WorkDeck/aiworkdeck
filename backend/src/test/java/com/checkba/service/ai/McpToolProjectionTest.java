@@ -51,7 +51,11 @@ class McpToolProjectionTest {
         doAnswer(i -> store.put(i.getArgument(0), i.getArgument(1))).when(settings).set(anyString(), anyString());
         plugins = new PluginService(settings, pluginsDir.toString());
         ToolRegistry registry = new ToolRegistry(List.of(new TaskTools(tasks)), plugins, new ClientCapabilityService());
-        registry.setHostServiceRegistry(new HostServiceRegistry(tasks, members, null, null, null, null, null));
+        var hostServices = new HostServiceRegistry(tasks, members, null, null, null, null, null);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.hideBlockedNames(any(), any())).thenAnswer(i -> i.getArgument(1));
+        hostServices.setFileAccess(access);
+        registry.setHostServiceRegistry(hostServices);
         registry.init();
         projection = new McpToolProjection(registry, members, new ObjectMapper());
     }

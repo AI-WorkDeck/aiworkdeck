@@ -50,7 +50,7 @@ class LooseFileWorkspaceTest {
         StorageServiceFactory factory = mock(StorageServiceFactory.class);
         when(factory.getStorageService()).thenReturn(storage);
         fileService = new ProjectFileService(files, mock(com.checkba.service.ai.ProjectRagService.class), factory,
-                mock(WorkSessionService.class), mock(UserService.class), mock(com.checkba.service.quota.StageQuotaService.class),
+                mock(WorkSessionService.class), mock(UserService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class), mock(com.checkba.service.evidence.EvidenceLinkService.class));
         fileService.setStorageResolverForTest(resolver);
         events = mock(org.springframework.context.ApplicationEventPublisher.class);

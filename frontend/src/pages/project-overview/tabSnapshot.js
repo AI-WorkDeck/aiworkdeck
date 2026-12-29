@@ -218,7 +218,7 @@ export function snapshotHasAssistants(snapshot) {
   return [].concat(snapshot.left || [], snapshot.right || []).some((t) => tabKind(t) === 'assistant' || !!(t && t.workspaceProjectId))
 }
 
-const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath']
+const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath', 'aiBlocked']
 
 function keepTab(t, ctx) {
   const kind = tabKind(t)
@@ -447,6 +447,16 @@ export const tabSnapshotMethods = {
     }
     if (!this._tabSnapshotReady) return
     this.writeTabSnapshot()
+  },
+
+  /** 快照里有没有标签。读不到就当没有，与 restoreTabSnapshot 一致 */
+  hasTabsToRestore() {
+    try {
+      const snap = storageOf(this).getStorageSync(this.tabSnapshotKey())
+      return !!snap && [snap.left, snap.right].some((list) => Array.isArray(list) && list.length > 0)
+    } catch (e) {
+      return false
+    }
   },
 
   /**

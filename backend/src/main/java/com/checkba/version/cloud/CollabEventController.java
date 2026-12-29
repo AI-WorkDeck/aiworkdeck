@@ -94,7 +94,8 @@ public class CollabEventController {
 
     private Long requireMember(Long projectId, String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
-        if (userId == null || !memberService.hasReadPermission(projectId, userId)) {
+        if (userId == null || !memberService.hasReadPermission(projectId, userId)
+                || memberService.isClient(projectId, userId)) {
             throw new IllegalArgumentException(LangText.of(
                     "无权访问该项目", "You don't have access to this project"));
         }

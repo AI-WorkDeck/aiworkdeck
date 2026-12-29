@@ -328,4 +328,27 @@ class TaskControllerTest {
             verify(taskService).updateTask(eq(100L), eq(body));
         }
     }
+
+    /** origin 只认 next_step；只有能写这个项目的律师到得了这一步。 */
+    @Test
+    void originMarksATaskRecordedFromTheNextStep() {
+        Map<String, Object> body = new LinkedHashMap<>(Map.of("projectId", 7, "title", "下一步", "dueDate", "2026-12-23", "origin", "next_step"));
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(1L);
+            when(projectMemberService.hasWritePermission(7L, 1L)).thenReturn(true);
+            ProjectTask created = stubTask(9L, 7L);
+            when(taskService.createNextStepTask(eq(7L), any(ProjectTaskService.TaskDraft.class), eq(1L))).thenReturn(created);
+            when(taskService.toResponseMap(created)).thenReturn(responseMapOf(created));
+            controller.create(body, "s");
+            verify(taskService, never()).createTask(any(), any(ProjectTaskService.TaskDraft.class), any());
+
+            for (Object other : new Object[]{"ai", "user", "", 1}) {
+                body.put("origin", other);
+                assertThrows(IllegalArgumentException.class, () -> controller.create(body, "s"), String.valueOf(other));
+            }
+            body.put("origin", "next_step");
+            when(projectMemberService.hasWritePermission(7L, 1L)).thenReturn(false);
+            assertThrows(IllegalArgumentException.class, () -> controller.create(body, "s"));
+        }
+    }
 }

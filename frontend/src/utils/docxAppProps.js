@@ -8,7 +8,7 @@
  * 引擎 24.2.8-zhcn-r4）——
  *   · `xModel.getDocumentProperties()` 上根本没有 setGenerator/getGenerator 方法
  *     （zetajs 把 XDocumentProperties 的 Generator 暴露成属性）；
- *   · 属性写法 `dp.Generator = 'AI WorkDeck 0.36.0'` **写得进也读得回**，但导出件的
+ *   · 属性写法 `dp.Generator = '<产品名> 0.36.0'` **写得进也读得回**，但导出件的
  *     `docProps/app.xml` 里 `<Application>` 纹丝不动，仍是
  *     `ZetaOffice/24.2.8.0.beta1$Emscripten_x86 LibreOffice_project/<buildid>`；
  *   · `UserDefinedProperties.addProperty('Application', ...)` 只会多出一个
@@ -178,7 +178,7 @@ export function showRevisionsInWord(bytes) {
  * `application`，其余条目逐字节原样保留。
  *
  * @param {Uint8Array} bytes 原始 zip 字节
- * @param {string} application 形如 `AI WorkDeck 0.36.0`
+ * @param {string} application 形如 `<产品名> 0.36.0`
  * @returns {Promise<Uint8Array>} 打过标的新字节；任何一步不满足就是**原样的入参**
  */
 export async function stampApplication(bytes, application) {
@@ -187,7 +187,7 @@ export async function stampApplication(bytes, application) {
 }
 
 /** 换掉一个条目的文字（rewrite 返回 null = 放弃），其余条目逐字节原样保留；任何一步不满足就返回原样的入参。 */
-async function rewriteEntry(bytes, entryName, rewrite) {
+export async function rewriteEntry(bytes, entryName, rewrite) {
   try {
     if (!(bytes instanceof Uint8Array) || bytes.length < 22) return bytes
     if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return bytes // 'PK'
@@ -266,7 +266,7 @@ async function rewriteEntry(bytes, entryName, rewrite) {
         parts.push(ch)
         offset += ch.length
       } else {
-        const ch = bytes.slice(e.centralAt, e.centralAt + e.centralLen)
+        const ch = new Uint8Array(bytes.subarray(e.centralAt, e.centralAt + e.centralLen))
         putU32(ch, 42, newOff)
         parts.push(ch)
         offset += ch.length
@@ -346,4 +346,23 @@ function sameBytes(a, aOff, b, bOff, len) {
   if (aOff + len > a.length || bOff + len > b.length) return false
   for (let i = 0; i < len; i++) if (a[aOff + i] !== b[bOff + i]) return false
   return true
+}
+
+/**
+ * One part of an OOXML package as text (#2657 savedInputCheck): the text; MISSING_PART when the package is readable and
+ * has no such part; null when the bytes cannot be read as a package (or the part cannot be inflated).
+ */
+export const MISSING_PART = Symbol('missing part')
+export async function readZipEntryText(bytes, entryName) {
+  try {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+    const cd = readCentral(b)
+    if (!cd) return null
+    const entry = cd.entries.find((e) => e.name === entryName)
+    if (!entry) return MISSING_PART
+    const text = await readEntryText(b, entry)
+    return typeof text === 'string' ? text : null
+  } catch (e) {
+    return null
+  }
 }

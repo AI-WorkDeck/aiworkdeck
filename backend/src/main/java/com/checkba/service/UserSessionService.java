@@ -34,7 +34,7 @@ public class UserSessionService {
 
     /**
      * 滑动过期天数的代码默认值：一年，即「常驻」语义（桌面端与团队服务器用）。
-     * 官方云后端 addin.aiworkdeck.com 的「7 天滑动过期」是已上线契约，
+     * 官方插件云后端的「7 天滑动过期」是已上线契约，
      * 由 application-cloud.yml 显式配 security.session-idle-days: 7 钉住，绝不跟默认值漂移。
      */
     static final long DEFAULT_IDLE_DAYS = 365;
@@ -119,13 +119,15 @@ public class UserSessionService {
      * 于是项目列表恒为空且没有任何提示（用户看到的就是「一个项目都读不到」）。
      * 作废之后手机端被迫重新登录，短信验证会把它落到归一后的账号上。
      *
+     * <p>Also used when a lawyer takes back an access-code client's access (dev-board#2967).
+     *
      * @return 实际作废的会话条数
      */
     public long revokeAllForUser(Long userId) {
         if (userId == null) return 0;
         long removed = repository.deleteByUserId(userId);
         if (removed > 0) {
-            log.info("作废用户 {} 的全部登录会话 {} 条（手机号已转移到其它账号）", userId, removed);
+            log.info("作废用户 {} 的全部登录会话 {} 条", userId, removed);
         }
         return removed;
     }

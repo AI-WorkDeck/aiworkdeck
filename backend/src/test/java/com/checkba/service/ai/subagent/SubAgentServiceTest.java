@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -129,6 +130,27 @@ class SubAgentServiceTest {
             assertTrue(delivered.await(2, java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(List.of(99L), ids);
         } finally { release.countDown(); }
+    }
+
+    /** 子 Agent 读过的文件，主对话里不能再说「没打开」（dev-board#2588）。 */
+    @Test void aFileReadByASubAgentIsRegisteredForTheConversation() {
+        when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("read_document", "{\"fileId\":\"321\"}")).thenReturn(textTurn("读完"));
+        newService().dispatch("读文件", "摘要", List.of("read_document"),
+                new ToolContext(42L, "conv-sub-reads", 7L, AUX_MODEL, List.of(), null, "parent-run", null));
+        assertTrue(com.checkba.service.ai.FileReadLedger.chat("conv-sub-reads").touched().contains(321L));
+    }
+
+    /** 子 Agent 在法律数据库里查到的法条，主对话里有出处；没查成的不算（dev-board#2969）。 */
+    @Test void anArticleASubAgentLookedUpIsASourceForTheConversation() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("law_search").description("test").build()));
+        for (boolean found : new boolean[]{false, true}) {
+            when(registry.execute(eq("law_search"), any(), any())).thenReturn(new ToolRegistry.ToolResult("《民法典》第五百八十五条 约定的违约金过分高于造成的损失的", null, found));
+            when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{\"query\":\"违约金\"}")).thenReturn(textTurn("查完"));
+            newService().dispatch("查法条", "摘要", List.of("law_search"),
+                    new ToolContext(42L, "conv-sub-law-" + found, 7L, AUX_MODEL, List.of(), null, "parent-run", null));
+            var basis = com.checkba.service.ai.FileReadLedger.legal("conv-sub-law-" + found);
+            assertEquals(found, basis != null && !basis.given().isEmpty());
+        }
     }
 
     @Test void implicitDocumentEditUsesInheritedIdentityAndSuccessfulOpenUpdatesIt() {
@@ -277,7 +299,7 @@ class SubAgentServiceTest {
             h.onComplete("none".equals(choice) ? textTurn("命题 1：有依据（fileId=55 引文「…」）")
                     : toolCallTurn("read_document", "{\"fileId\":55}"));
             return null;
-        }).when(streaming).generateConsultRound(anyList(), anyList(), any(),
+        }).when(streaming).consultRound(anyList(), anyList(), any(),
                 org.mockito.ArgumentMatchers.<dev.langchain4j.model.StreamingResponseHandler<AiMessage>>any());
 
         SubAgentResult result = newService().dispatch("核验", "清单",
@@ -299,13 +321,36 @@ class SubAgentServiceTest {
             com.checkba.service.ai.ReasoningStreamingHandler h = inv.getArgument(3);
             h.onComplete(toolCallTurn("read_document", "{\"fileId\":55}"));
             return null;
-        }).when(streaming).generateConsultRound(anyList(), anyList(), any(),
+        }).when(streaming).consultRound(anyList(), anyList(), any(),
                 org.mockito.ArgumentMatchers.<dev.langchain4j.model.StreamingResponseHandler<AiMessage>>any());
 
         SubAgentResult result = newService().dispatch("核验", "清单", List.of("read_document"), PARENT_CTX, null, true);
 
         assertFalse(result.success());
         assertEquals(4, result.toolsUsed().size(), "nothing executed after the read budget");
+    }
+
+    /** dev-board#2863: the configured sub-agent model is an official id; on the user's own account it must not be used. */
+    @Test
+    void ownAccountSubtasksRunOnTheAccountAndNeverOnTheConfiguredOfficialModel() {
+        when(modelFactory.usesOwnAccount()).thenReturn(true);
+        when(modelFactory.auxModelIdInEffect()).thenReturn("deepseek-flash");
+        when(modelFactory.resolveEffectiveModelId(any())).thenAnswer(inv -> inv.getArgument(0));
+        com.checkba.service.ai.CancellableStreamingChatModel streaming = mock(com.checkba.service.ai.CancellableStreamingChatModel.class);
+        when(modelFactory.getStreamingChatModel(any())).thenReturn(streaming);
+        org.mockito.Mockito.doAnswer(inv -> {
+            dev.langchain4j.model.StreamingResponseHandler<AiMessage> h = inv.getArgument(2);
+            h.onComplete(textTurn("done"));
+            return null;
+        }).when(streaming).generate(anyList(), anyList(), any());
+
+        assertTrue(newService().dispatch("look it up", "a line", null, PARENT_CTX).success());
+        assertTrue(newService().dispatch("verify", "a list", null, PARENT_CTX, "deepseek-v4-pro").success());
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(modelFactory);
+        order.verify(modelFactory).getStreamingChatModel("deepseek-flash");
+        order.verify(modelFactory).getStreamingChatModel("deepseek-v4-pro");
+        verify(auxModelResolver, never()).subAgentModelId(any());
     }
 
     @Test
@@ -422,6 +467,20 @@ class SubAgentServiceTest {
     }
 
     @Test
+    @DisplayName("子 Agent 不能建日程事项：用户有没有要求、要不要出确认卡只有主 Agent 判得了（dev-board#2895）")
+    void scheduleItemsAreNotCreatedInsideASubAgent() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("task_create").description("test").build()));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                toolCallTurn("task_create", "{\"title\":\"开庭\",\"dueDate\":\"2027-01-05\"}"),
+                textTurn("最终结果"));
+
+        SubAgentResult result = newService().dispatch("把开庭加到日程", "结果", List.of("task_create"), PARENT_CTX);
+
+        assertTrue(result.success());
+        verify(registry, never()).execute(eq("task_create"), any(), any());
+    }
+
+    @Test
     @DisplayName("助理对话专用的工具不进子 Agent，点名要也不给（dev-board#2588）")
     void assistantChatToolsAreNotForSubAgents() {
         when(model.generate(anyList(), anyList())).thenReturn(
@@ -468,6 +527,31 @@ class SubAgentServiceTest {
         assertTrue(result.success());
         verify(registry, never()).execute(eq("calendar_wipe"), any(), any());
         assertTrue(result.toolsUsed().isEmpty());
+    }
+
+    @Test
+    @DisplayName("用户还没看过价格的收费服务：子 Agent 不调用，交回主 Agent；看过以后照常调用（dev-board#2827）")
+    void paidToolWaitsForThePrice() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("law_search").description("law").build()));
+        var prices = mock(com.checkba.service.platform.PaidServicePrices.class);
+        when(prices.toAsk(any(), any())).thenReturn(Set.of("pkulaw"));
+        when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{}"), textTurn("最终结果"));
+        SubAgentService service = newService();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "paidServicePrices", prices);
+
+        assertTrue(service.dispatch("任务", "结果", List.of("law_search"), PARENT_CTX).toolsUsed().isEmpty());
+        verify(registry, never()).execute(eq("law_search"), any(), any());
+
+        when(prices.toAsk(any(), any())).thenReturn(Set.of());
+        when(prices.payer()).thenReturn("cn:a#1");
+        var spentAs = new java.util.ArrayList<String>();
+        when(registry.execute(eq("law_search"), any(), any())).thenAnswer(inv -> {
+            spentAs.add(com.checkba.service.platform.PaidCallScope.payer());
+            return new ToolRegistry.ToolResult("条文", null, true);
+        });
+        when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{}"), textTurn("最终结果"));
+        service.dispatch("任务", "结果", List.of("law_search"), PARENT_CTX);
+        assertEquals(List.of("cn:a#1"), spentAs, "只花刚核对过的账户");
     }
 
     @Test

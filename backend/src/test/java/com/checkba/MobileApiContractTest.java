@@ -96,6 +96,18 @@ class MobileApiContractTest {
     @Autowired private com.checkba.service.FileTagService fileTags;
 
     @Test
+    void cloudAiConsentIsPerUserAndANoCountsAtOnce() throws Exception {
+        String url="/api/mobile/ai-consent", sid=register("consent_"+System.nanoTime()), other=register("consent_other_"+System.nanoTime());
+        mvc.perform(get(url)).andExpect(jsonPath("$.code").value(4010)).andExpect(openApi().isValid(validator));
+        mvc.perform(get(url).header("X-Session-Id",sid)).andExpect(jsonPath("$.data.answer").value("")).andExpect(openApi().isValid(validator));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(url).header("X-Session-Id",sid))
+                .andExpect(jsonPath("$.data.answer").value("yes")).andExpect(jsonPath("$.data.state").value("ok")).andExpect(openApi().isValid(validator));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(url).header("X-Session-Id",sid))
+                .andExpect(jsonPath("$.data.answer").value("no")).andExpect(openApi().isValid(validator));
+        mvc.perform(get(url).header("X-Session-Id",other)).andExpect(jsonPath("$.data.answer").value("")).andExpect(openApi().isValid(validator));
+    }
+
+    @Test
     void captureOrganizationIsOptInOwnedAndStableAcrossRetriesAndStatus() throws Exception {
         String sid=register("organize_"+System.nanoTime());
         Long user=com.checkba.controller.AuthController.getUserIdFromSession(sid);
@@ -635,6 +647,19 @@ class MobileApiContractTest {
                 .andExpect(jsonPath("$.code").value(4010)).andExpect(openApi().isValid(validator));
         mvc.perform(get("/api/mobile/transfer/quote").param("bytes", "4").header("X-Session-Id", sid))
                 .andExpect(jsonPath("$.credits").value(1)).andExpect(jsonPath("$.exactCents").value(0.0437)).andExpect(openApi().isValid(validator));
+        // 官网报价没带币种：用同一账户余额回答里的；问不到或不认识就不返回，不猜（dev-board#2827）
+        when(billing.currency("acct-transfer-" + userId)).thenReturn("USD");
+        mvc.perform(get("/api/mobile/transfer/quote").param("bytes", "4").header("X-Session-Id", sid))
+                .andExpect(jsonPath("$.currency").value("USD")).andExpect(openApi().isValid(validator));
+        for (String none : new String[]{null, "EUR"}) {
+            when(billing.currency(anyString())).thenReturn(none);
+            mvc.perform(get("/api/mobile/transfer/quote").param("bytes", "4").header("X-Session-Id", sid))
+                    .andExpect(jsonPath("$.credits").value(1)).andExpect(jsonPath("$.currency").doesNotExist());
+        }
+        when(billing.currency(anyString())).thenThrow(new MobileBillingClient.MobileBillingException(
+                com.checkba.service.mobile.MobileBillingKind.UNAVAILABLE, "x", "x"));
+        mvc.perform(get("/api/mobile/transfer/quote").param("bytes", "4").header("X-Session-Id", sid))
+                .andExpect(jsonPath("$.credits").value(1)).andExpect(jsonPath("$.currency").doesNotExist());
         // 旧官网不给精确价：字段整个不出现
         when(transferBilling.quote(anyString(), anyLong())).thenReturn(new TransferBillingClient.QuoteResult(1, 500L));
         mvc.perform(get("/api/mobile/transfer/quote").param("bytes", "4").header("X-Session-Id", sid))

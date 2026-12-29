@@ -56,7 +56,11 @@ class PluginDeclaredToolsTest {
         doAnswer(i -> store.put(i.getArgument(0), i.getArgument(1))).when(settings).set(anyString(), anyString());
         plugins = new PluginService(settings, pluginsDir.toString());
         registry = new ToolRegistry(List.of(), plugins, new ClientCapabilityService());
-        registry.setHostServiceRegistry(new HostServiceRegistry(tasks, members, null, null, null, null, null));
+        var hostServices = new HostServiceRegistry(tasks, members, null, null, null, null, null);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.hideBlockedNames(any(), any())).thenAnswer(i -> i.getArgument(1));
+        hostServices.setFileAccess(access);
+        registry.setHostServiceRegistry(hostServices);
         registry.init();
     }
 
@@ -89,6 +93,7 @@ class PluginDeclaredToolsTest {
         assertTrue(names().containsAll(List.of("hello_agent_tools_list_tasks", "hello_agent_tools_add_task")));
         assertTrue(registry.pluginToolNames().contains("hello_agent_tools_list_tasks"));
         assertTrue(registry.resolve("hello_agent_tools_add_task").orElseThrow().fromPlugin());
+        assertTrue(registry.runsPluginCode("hello_agent_tools_add_task") && !registry.runsPluginCode("no_such_tool"));
 
         // 读工具：身份取自服务端上下文，模型传的 userId 被忽略
         when(tasks.listForUser(7L, null, null)).thenReturn(List.of(Map.of("id", 1, "title", "举证期限")));

@@ -27,7 +27,8 @@ public class TagController {
     private void requireMember(String sessionId, Long projectId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("未登录");
-        if (projectId == null || !projectMemberService.hasReadPermission(projectId, userId)) {
+        if (projectId == null || !projectMemberService.hasReadPermission(projectId, userId)
+                || projectMemberService.isClient(projectId, userId)) {
             throw new IllegalArgumentException(LangText.of("无权访问该资源", "You don't have permission to access this resource"));
         }
     }

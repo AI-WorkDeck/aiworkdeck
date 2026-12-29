@@ -89,6 +89,13 @@ export default {
     create: "คดีใหม่",
   },
   template: "แม่แบบ",
+  templates: {
+    blank: "ว่างเปล่า",
+    litigation: "ผู้ช่วยด้านการดำเนินคดี",
+    nonlitigation: "ผู้ช่วยด้านธุรกรรม",
+    contract: "การตรวจทานสัญญา",
+  },
+  defaultName: "ผู้ช่วยของฉัน",
   createScope: "ดูแลทุกคดี เปลี่ยนได้ภายหลัง",
   createAction: "สร้าง",
 }

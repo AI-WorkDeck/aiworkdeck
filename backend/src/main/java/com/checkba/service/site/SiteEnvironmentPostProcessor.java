@@ -3,12 +3,15 @@
 
 package com.checkba.service.site;
 
+import com.checkba.brand.BrandConfig;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.EnvironmentPostProcessor;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 
 import java.nio.file.Path;
@@ -66,7 +69,8 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         }
     }
 
-    private void apply(ConfigurableEnvironment environment) {
+    /** 启动时与切站后走同一段：把所选站点的地址放进配置，切站后的状态因此与在该站点上重新启动一致。 */
+    static void apply(ConfigurableEnvironment environment) {
         if (!Boolean.parseBoolean(environment.getProperty("security.local-mode", "false"))) {
             return;
         }
@@ -74,39 +78,64 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         String siteId = resolveSiteId(environment);
         if (siteId == null) return;
 
-        String prefix = "ai.account.sites." + siteId + ".";
+        if (environment.getProperty("ai.account.sites." + siteId + ".base-url") == null) return; // 站点表没配，别插一个空源
+
         Map<String, Object> values = new LinkedHashMap<>();
         values.put(RESOLVED_SITE_KEY, siteId);
         if (legacy) values.put(LEGACY_INSTALL_KEY, "true");
-        copy(environment, values, prefix + "base-url", "ai.account.base-url");
-        copy(environment, values, prefix + "telemetry-ingest-url", "telemetry.ingest-url");
-
-        String registryBase = environment.getProperty(prefix + "registry-base-url");
-        if (registryBase != null && !registryBase.isBlank()) {
-            String base = trimTrailingSlash(registryBase);
-            values.put("ai.plugins.registry-url", base + "/plugins");
-            values.put("ai.skills.registry-url", base + "/skills");
-            // 0.91.0：组件包封禁表与下载源也跟站点走（国际站不先连大陆镜像）
-            values.put("ai.packs.revoked-url", base + "/packs/revoked");
-        }
-        String packsBase = environment.getProperty(prefix + "packs-base-url");
-        if (packsBase != null && !packsBase.isBlank()) {
-            values.put("ai.packs.base-urls[0]", trimTrailingSlash(packsBase));
-            String other = otherPacksBase(environment, siteId);
-            if (other != null) values.put("ai.packs.base-urls[1]", other);
-        }
-
-        if (values.size() == 1) return; // 只有站点 id，说明站点表没配，别插一个空源
+        values.putAll(SiteAddresses.of(environment, siteId));
 
         MutablePropertySources sources = environment.getPropertySources();
-        sources.remove(PROPERTY_SOURCE_NAME);
-        MapPropertySource source = new MapPropertySource(PROPERTY_SOURCE_NAME, values);
-        String systemEnv = StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
-        if (sources.contains(systemEnv)) {
-            sources.addAfter(systemEnv, source);
-        } else {
-            sources.addLast(source);
+        put(environment, new MapPropertySource(PROPERTY_SOURCE_NAME, values), false);
+
+        String insteadOf = SiteStateFile.read(stateDir(environment)).insteadOf();
+        if (insteadOf != null && insteadOf.equals(fixed(environment))) {
+            choose(environment, siteId);
         }
+    }
+
+    /** 用户在应用里选了站点，而账户地址另被写死时：选中站点的地址放在写死的之前。 */
+    private static final String CHOICE_SOURCE_NAME = "awdSiteChoice";
+
+    /**
+     * 用户切站：先按新站点重算全部地址，再让账户地址与站点跟着用户的选择走，写死的账户地址不能把其中一半拉回去。
+     * 只在允许切站时调用（{@link SiteProfileService#isPinned()} 为 false）。
+     */
+    static void switchTo(ConfigurableEnvironment environment, String siteId) {
+        apply(environment);
+        choose(environment, siteId);
+    }
+
+    private static void choose(ConfigurableEnvironment environment, String siteId) {
+        put(environment, new MapPropertySource(CHOICE_SOURCE_NAME, Map.of(RESOLVED_SITE_KEY, siteId,
+                "ai.account.base-url", environment.getProperty("ai.account.sites." + siteId + ".base-url", ""))), true);
+    }
+
+    /** 运维写死的账户地址与站点，写成一个字符串供 site.json 记下（{@link SiteStateFile.State#insteadOf}）；都没写死为 null。 */
+    static String fixed(ConfigurableEnvironment environment) {
+        String address = fixed(environment, "ai.account.base-url"), site = fixed(environment, RESOLVED_SITE_KEY);
+        return address == null && site == null ? null : (address == null ? "" : address) + " " + (site == null ? "" : site);
+    }
+
+    /** 来自环境变量、命令行、系统属性的值；没有为 null。 */
+    private static String fixed(ConfigurableEnvironment environment, String key) {
+        for (PropertySource<?> source : environment.getPropertySources()) {
+            if (source.getName().equals(PROPERTY_SOURCE_NAME)) return null;
+            if (source.getName().equals(CHOICE_SOURCE_NAME) || ConfigurationPropertySources.isAttachedConfigurationPropertySource(source)) continue;
+            Object value = source.getProperty(key);
+            if (value != null && !value.toString().isBlank()) return value.toString();
+        }
+        return null;
+    }
+
+    /** 放进配置；已经在时一步换掉，读取的一方看不到中间状态。 */
+    private static void put(ConfigurableEnvironment environment, MapPropertySource source, boolean first) {
+        MutablePropertySources sources = environment.getPropertySources();
+        String systemEnv = StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
+        if (sources.contains(source.getName())) sources.replace(source.getName(), source);
+        else if (first) sources.addFirst(source);
+        else if (sources.contains(systemEnv)) sources.addAfter(systemEnv, source);
+        else sources.addLast(source);
     }
 
     /** 0.91.0：没有 site.json、但本机已有数据库的老安装（不是第一次启动）。 */
@@ -122,17 +151,8 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         return SiteStateFile.read(dir).site() == null && java.nio.file.Files.exists(dir.resolve("local.mv.db"));
     }
 
-    private static String otherPacksBase(ConfigurableEnvironment environment, String siteId) {
-        for (String other : java.util.List.of("cn", "intl")) {
-            if (other.equals(siteId)) continue;
-            String base = environment.getProperty("ai.account.sites." + other + ".packs-base-url");
-            if (base != null && !base.isBlank()) return trimTrailingSlash(base);
-        }
-        return null;
-    }
-
     /** site.json 的选择优先，其次 default-site；解析出的站点必须存在且 enabled。 */
-    private String resolveSiteId(ConfigurableEnvironment environment) {
+    private static String resolveSiteId(ConfigurableEnvironment environment) {
         String chosen = SiteStateFile.read(stateDir(environment)).site();
         String fallback = orDefault(environment.getProperty("ai.account.default-site"), "cn");
         if (chosen != null && isEnabled(environment, chosen)) return chosen;
@@ -146,25 +166,13 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         return Boolean.parseBoolean(environment.getProperty(prefix + "enabled", "true"));
     }
 
-    /** 与 {@code @Value("${security.license.dir:${user.home}/.aiworkdeck}")} 的默认值保持一致。 */
+    /** 与 {@code @Value("${security.license.dir:${awd.data-dir}}")} 的默认值保持一致。 */
     private static Path stateDir(ConfigurableEnvironment environment) {
         String dir = environment.getProperty("security.license.dir");
         if (dir == null || dir.isBlank()) {
-            dir = System.getProperty("user.home") + "/.aiworkdeck";
+            return BrandConfig.get().dataDir();
         }
         return Path.of(dir);
-    }
-
-    private static void copy(ConfigurableEnvironment environment, Map<String, Object> into,
-                             String from, String to) {
-        String value = environment.getProperty(from);
-        if (value != null && !value.isBlank()) {
-            into.put(to, value);
-        }
-    }
-
-    private static String trimTrailingSlash(String url) {
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     private static String orDefault(String value, String fallback) {

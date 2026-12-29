@@ -106,7 +106,7 @@ public class AssistantService {
         UserAssistant existing = findDefault(userId).orElse(null);
         if (existing == null) {
             existing = locked(userId, () -> findDefault(userId).orElseGet(() -> insert(userId,
-                    LangText.of("我的助理", "My assistant"), null, AssistantTemplates.BLANK,
+                    AssistantTemplates.defaultName(), null, AssistantTemplates.BLANK,
                     AssistantTemplates.persona(AssistantTemplates.BLANK), true, true)));
         }
         assignments.adoptUnassigned(userId, existing.getId());
@@ -304,7 +304,7 @@ public class AssistantService {
         return a;
     }
 
-    private record HandOver(long count, List<String> names) {}
+    private record HandOver(long count, List<String> names, boolean toDefault) {}
 
     /**
      * 这个助理已不负责的案件，里面的交办转给此刻负责它的助理（{@link #findForMatter}）；接手的也不负责（或本人已用不了
@@ -314,6 +314,7 @@ public class AssistantService {
         UserAssistant current = assistants.findByIdAndUserIdAndDeletedFalse(from, userId).orElse(null);
         long count = 0;
         Set<String> names = new LinkedHashSet<>();
+        boolean toDefault = false;
         for (Long projectId : assignments.findProjectIdsOf(from)) {
             if (current != null && covers(current, projectId)) continue;
             UserAssistant to = findForMatter(userId, projectId).orElse(null);
@@ -323,8 +324,9 @@ public class AssistantService {
             if (live == 0) continue;
             count += live;
             names.add(to.getName());
+            toDefault |= Boolean.TRUE.equals(to.getIsDefault());
         }
-        return new HandOver(count, List.copyOf(names));
+        return new HandOver(count, List.copyOf(names), toDefault);
     }
 
     // ---------------------------------------------------------------- matters
@@ -347,7 +349,7 @@ public class AssistantService {
         return out;
     }
 
-    /** 回包同 {@link #mattersView}，另加 movedAssignments / movedTo：因此转走的交办数与接手的助理名。 */
+    /** 回包同 {@link #mattersView}，另加 movedAssignments / movedTo / movedToDefault：因此转走的交办数、接手的助理名、其中有没有默认助理。 */
     public Map<String, Object> setMatters(Long userId, Long id, Boolean coversAll, Collection<Long> projectIds) {
         requireOwn(userId, id);
         boolean all = Boolean.TRUE.equals(coversAll);
@@ -364,6 +366,7 @@ public class AssistantService {
         Map<String, Object> out = mattersView(userId, id);
         out.put("movedAssignments", handed.count());
         out.put("movedTo", handed.names());
+        out.put("movedToDefault", handed.toDefault());
         return out;
     }
 

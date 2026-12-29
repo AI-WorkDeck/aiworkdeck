@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as format from '../../src/utils/assignmentFormat.js'
 import * as avatarUtil from '../../src/utils/assistantAvatar.js'
+import * as names from '../../src/utils/assistantNames.js'
 import * as profileSaves from '../../src/utils/assistantProfileSaves.js'
 import { createPollGate } from '../../src/utils/pollGate.js'
 import { ICONS } from '../../src/config/icons.js'
@@ -17,6 +18,7 @@ import messageCenter from '../../src/locales/zh-CN/messageCenter.js'
 import errors from '../../src/locales/zh-CN/errors.js'
 import workbench from '../../src/locales/zh-CN/workbench.js'
 import chat from '../../src/locales/zh-CN/chat.js'
+import assistantsJa from '../../src/locales/ja-JP/assistants.js'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse, compileTemplate } = require('@vue/compiler-sfc')
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' })
@@ -56,12 +58,13 @@ function load(path, deps) {
 const ChatStub = {
   props: ['assistantMode', 'visible', 'projectId', 'projectName', 'conversationTitle', 'recentHistory', 'openers'],
   emits: ['toggle-history', 'load-history', 'refresh-history', 'new-chat', 'conversation-changed', 'client-action', 'message-action', 'artifact-open-tab', 'open-file', 'menu-state'],
-  data: () => ({ loaded: [], text: '', focused: 0 }),
+  data: () => ({ loaded: [], text: '', blocked: '', focused: 0 }),
   methods: {
     loadMessages(id, page) { this.loaded.push([id, page]); this.$emit('conversation-changed', id) },
     loadConversationMetadata() {},
     fillComposer(text) { this.text = text },
     composerText() { return this.text },
+    unsentText() { return this.text || this.blocked },
     focusComposer() { this.focused++ },
   },
   template: '<div class="chat-interface">{{ projectId }}|{{ openers.join("|") }}</div>',
@@ -79,9 +82,9 @@ function setup(t, api = {}, host = {}) {
   }
   const record = (name, result) => (...args) => { calls.push([name, ...args]); return typeof result === 'function' ? result(...args) : Promise.resolve(result) }
   const deps = {
-    uni, ICONS, ...format, ...avatarUtil, ...profileSaves, createPollGate, ChatInterface: ChatStub,
+    uni, ICONS, ...format, ...avatarUtil, ...names, ...profileSaves, createPollGate, ChatInterface: ChatStub,
     errorText: (error, fallback) => fallback || error.message, toUserMessage: error => ({ key: 'unknown', params: {}, action: 'retry', detail: error?.message || '' }),
-    getAppLanguage: () => 'zh-CN', requireRecharge() {}, setGlobalOverlay() {}, showDialog: async () => ({ confirm: true }),
+    getAppLanguage: () => 'zh-CN', requireRecharge() {}, topUpClosed: () => false, noTopUpKey: (key) => key, setGlobalOverlay() {}, showDialog: async () => ({ confirm: true }),
     showActionToast: options => actionToasts.push(options), dismissActionToasts() {}, uniStorage: {}, loadLastConversation: () => '',
     listAssignments: record('listAssignments', []), listAssistantAssignments: record('listAssistantAssignments', []),
     updateAssignment: record('updateAssignment', {}), deleteAssignment: record('deleteAssignment', {}),
@@ -168,6 +171,55 @@ test('新建：模板是单选行，没写过名字时名字跟着模板；提�
   dialog.querySelector('.acd-submit').click(); await tick()
   assert.equal(document.querySelector('.acd'), null, '建好就关')
   assert.deepEqual(env.called('host.create'), [['host.create', { name: '诉讼助理 2', avatar: 'plum:诉', templateKey: 'litigation' }]])
+})
+
+test('新建：模板名跟着界面语言（日语），名字随之预填；词条里没有的模板用后端给的名字', async t => {
+  TABLES.assistants = assistantsJa
+  t.after(() => { TABLES.assistants = assistants })
+  const env = setup(t, { listAssistantTemplates: async () => [{ key: 'blank', name: 'Blank' }, { key: 'litigation', name: 'Litigation assistant' }, { key: 'later', name: 'Added later' }] })
+  const view = env.mount('assistants/AssistantsPane.vue', { state: loaded() })
+  view.$('.ast-new').click(); await tick()
+  const dialog = document.querySelector('.acd')
+  assert.deepEqual([...dialog.querySelectorAll('.acd-template')].map(el => el.textContent.trim()), ['白紙', '訴訟アシスタント', 'Added later'])
+  dialog.querySelectorAll('input[type=radio]')[1].dispatchEvent(new dom.window.Event('change', { bubbles: true })); await tick()
+  assert.equal(dialog.querySelector('#acd-name').value, '訴訟アシスタント')
+})
+
+test('默认助理的名字：没改过就显示当前语言的，设定里也是，不当成改动存回去；改过的、别的助理的原样', async t => {
+  const env = setup(t, { getAssistant: async id => ({ id, name: 'My assistant', persona: '' }) })
+  const mine = env.mount('assistants/AssistantProfile.vue', { assistant: LIST[0] }); await tick()
+  assert.equal(mine.$('input[type=text]').value, '我的助理')
+  type(mine.$('textarea'), '说话简短'); await wait(850); await tick()
+  assert.deepEqual(env.called('updateAssistant'), [['updateAssistant', 1, { persona: '说话简短' }]])
+  mine.unmount()
+  const other = env.mount('assistants/AssistantProfile.vue', { assistant: LIST[1] }); await tick()
+  assert.equal(other.$('input[type=text]').value, 'My assistant')
+  const rows = setup(t, { listAssignments: async () => [row({ assistantName: 'My assistant', assistantIsDefault: true }), row({ id: 6, assistantName: '小林', assistantIsDefault: true }), row({ id: 7, assistantName: 'My assistant', assistantIsDefault: false })] })
+  const panel = rows.mount('assignments/AssignmentsPanel.vue', { projectId: '3', canOpenAssistant: true }); await tick()
+  assert.deepEqual(panel.$$('.as-meta-cost .as-link').map(el => el.textContent), ['我的助理', '小林', 'My assistant'])
+})
+
+test('默认助理的头像：设定里首字跟着显示的名字，只换色调时按库里名字的首字存，切换语言后还能跟着变', async t => {
+  const env = setup(t, { getAssistant: async id => ({ id, name: 'My assistant', avatar: 'pine:M', persona: '' }) })
+  const view = env.mount('assistants/AssistantProfile.vue', { assistant: LIST[0] }); await tick()
+  assert.equal(view.$('.ast-glyph').value, '我')
+  view.$('[data-tone=plum]').click(); await wait(850); await tick()
+  assert.deepEqual(env.called('updateAssistant'), [['updateAssistant', 1, { avatar: 'plum:M' }]])
+  assert.deepEqual(env.called('host.patch'), [['host.patch', { id: 1, avatar: 'plum:M' }]])
+  assert.equal(view.$('.ast-glyph').value, '我')
+})
+
+test('默认助理改名：头像上的首字换成新名字的，不露出库里旧名字的首字；自己选的字不动', async t => {
+  for (const [avatar, saved] of [['plum:M', { name: '小林', avatar: 'plum:小' }], ['plum:律', { name: '小林' }]]) {
+    const env = setup(t, { getAssistant: async id => ({ id, name: 'My assistant', avatar, persona: '' }) })
+    const view = env.mount('assistants/AssistantProfile.vue', { assistant: LIST[0] }); await tick()
+    const name = view.$('input[type=text]')
+    type(name, '小林'); name.dispatchEvent(new dom.window.Event('blur')); await tick()
+    assert.deepEqual(env.called('updateAssistant'), [['updateAssistant', 1, saved]])
+    assert.deepEqual(env.called('host.patch'), [['host.patch', { id: 1, ...saved }]])
+    assert.equal(view.$('.ast-glyph').value, avatar === 'plum:M' ? '小' : '律')
+    view.unmount()
+  }
 })
 
 test('新建失败：对话框留着、写过的字还在、说明原因', async t => {
@@ -400,7 +452,7 @@ test('没有案件：头部写「还没有案件」，旁边的「新建案件�
   assert.equal(none.$('.ast-none').tagName, 'SPAN', '是状态，不是按钮')
   assert.equal(none.$('.ast-scope').textContent, '新建案件')
   none.$('.ast-scope').click(); await tick()
-  assert.equal(env.called('host.createMatter').length, 1)
+  assert.deepEqual(env.called('host.createMatter'), [['host.createMatter', 1]], '带上助理，返回时回到它')
   none.unmount()
   const partial = await head({ coversAll: false, matterCount: 0 })
   assert.equal(partial.$('.ast-scope').textContent, '负责 0 个案件')
@@ -494,6 +546,45 @@ test('待你决定：每条带案件与花费；忽略后立刻离开列表、�
   view.$('.aed-undo-btn').click(); await tick()
   assert.deepEqual(env.called('host.adjustPending')[1], ['host.adjustPending', 1, 1])
   assert.deepEqual(shown(), ['要点 41', '要点 42'])
+})
+
+test('待你决定：花费结算后打开着的详情跟着变：就地换，不闪、展开的还展开；没变就不重取', async t => {
+  let cost = { state: 'PENDING' }
+  const remarks = '说明'.repeat(80)
+  const reads = []
+  const env = setup(t, {
+    listAssistantEntries: async () => ({ entries: [entry(41, { cost })] }),
+    getAssignmentEntry: async id => { reads.push(id); return entry(Number(id), { cost, remarks }) },
+  })
+  const view = env.mount('assistants/AssistantDecisions.vue', { assistantId: 1 }); await tick()
+  assert.ok(view.$('.aed-meta').textContent.includes('结算中'), view.$('.aed-meta').textContent)
+  view.$('.aed-link').click(); await tick()
+  const body = view.$('.aed-body')
+  env.uni.$emit('awd:message-center-changed'); await tick()
+  assert.equal(reads.length, 1, '没变就不重取')
+  cost = { state: 'SETTLED', cents: 9, currency: 'USD' }
+  env.uni.$emit('awd:message-center-changed'); await tick()
+  assert.ok(view.$('.adc-row').textContent.includes('$0.09'))
+  assert.ok(view.$('.aed-meta').textContent.includes('$0.09'), view.$('.aed-meta').textContent)
+  assert.equal(view.$('.aed-body'), body, '同一个节点，没有拆掉重画')
+  assert.equal(view.$('.aed-link').getAttribute('aria-expanded'), 'true')
+  env.uni.$emit('awd:message-center-changed'); await tick()
+  assert.equal(reads.length, 2)
+})
+
+test('待你决定：重取还没回来时点了忽略，迟到的旧详情不把它改回去', async t => {
+  let cost = { state: 'PENDING' }, release
+  const reads = []
+  const env = setup(t, {
+    listAssistantEntries: async () => ({ entries: [entry(41, { cost })] }),
+    getAssignmentEntry: id => { reads.push(id); return reads.length === 1 ? Promise.resolve(entry(41, { cost })) : new Promise(resolve => { release = () => resolve(entry(41, { cost })) }) },
+  })
+  const view = env.mount('assistants/AssistantDecisions.vue', { assistantId: 1 }); await tick()
+  cost = { state: 'SETTLED', cents: 9, currency: 'USD' }
+  env.uni.$emit('awd:message-center-changed'); await tick()
+  byText(view, '.aed-footer button', '忽略').click(); await tick()
+  release(); await tick()
+  assert.ok(view.$('.aed-undo-btn'), '仍是已忽略')
 })
 
 test('待你决定：可切到已处理；从交办行点进来直接看那一次；打开文件带着案件', async t => {
@@ -719,6 +810,9 @@ test('负责的案件：因此转走了交办就说一句去了哪，没转走�
   assert.equal(view.$('.amt-scope').textContent, '有 2 件交办转给了“诉讼助理”。')
   assert.deepEqual(env.toasts, [], 'N4 弹出来的提示会盖住头部那个案件数')
   assert.equal(changed.length, 1)
+  reply = { coversAll: false, matters, movedAssignments: 1, movedTo: ['My assistant'], movedToDefault: true }
+  view.$('input[type=checkbox]').click(); await tick()
+  assert.equal(view.$('.amt-scope').textContent, '有 1 件交办转给了“我的助理”。')
   reply = { coversAll: false, matters, movedAssignments: 0, movedTo: [] }
   view.$('input[type=checkbox]').click(); await tick()
   assert.equal(view.$('.amt-scope').textContent, '你看不到的，它也看不到。')
@@ -801,6 +895,9 @@ test('A14 草稿：切标签前与写快照前都收到标签上；重启后填�
   assert.equal(chat.text, '上次没发的')
   chat.text = '又改了'; page.keepDraft()
   assert.equal(tab.assistantDraft, '又改了')
+  chat.text = ''; chat.blocked = '停在同意卡那里的话'; page.keepDraft()
+  assert.equal(tab.assistantDraft, '停在同意卡那里的话')
+  chat.blocked = ''
   chat.text = ''; page.keepDraft()
   assert.equal(tab.assistantDraft, '', '发出去了就不留')
   view.$('.ast-chat').dispatchEvent(new dom.window.Event('input', { bubbles: true }))
@@ -823,7 +920,7 @@ test('A6 开场句：输入框空着才发，有字就不动它，只把光标�
 
 test('A12 助理对话里粘贴图片：说一句收不了；连着文字一起贴的照常贴文字，不提示；案件对话不受影响', () => {
   const toasts = [], inserted = []
-  const make = assistantMode => new Function('props', 'uni', 't', 'document', 'admitPastedImage', 'pastedImages', 'contextFiles', 'contextLimits', 'FileReader', cut('const handlePaste =', 'const chatSuggestions') + '\nreturn handlePaste')(
+  const make = assistantMode => new Function('props', 'uni', 't', 'document', 'admitPastedImage', 'pastedImages', 'contextFiles', 'contextLimits', 'FileReader', cut('const handlePaste =', 'const { ask: keepAsk') + '\nreturn handlePaste')(
     { assistantMode }, { showToast: options => toasts.push(options.title) }, $t, { execCommand: (_, __, text) => inserted.push(text) }, () => ({ ok: true }), { value: [] }, { value: [] }, { value: {} }, class { readAsDataURL() {} })
   const event = (text, ...types) => ({ preventDefault() {}, clipboardData: { items: types.map(kind => ({ type: kind, getAsFile: () => ({ size: 1 }) })), getData: () => text } })
   make(true)(event('', 'image/png'))
@@ -885,4 +982,10 @@ test('样式：只用令牌颜色，横向定位用逻辑属性，不用会被 u
     assert.doesNotMatch(css, /(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right|border-left|border-right):|text-align: (?:left|right)/, name)
     assert.doesNotMatch(css, /(?:^|[\s>])(?:input|button|textarea|label|form|image|text|view)(?:\s*[{,:[])/m, name)
   }
+})
+
+test('提示条在助理页落到分页条下面，不盖名字；回答里的分隔线上下留同样的距离', () => {
+  assert.match(readFileSync(new URL('../../src/components/AwdToastHost.vue', import.meta.url), 'utf8'), /body:has\(\.ast-page\) \.awd-toast-stack \{ top: 188px; \}/)
+  const hr = readFileSync(new URL('../../src/components/MarkdownPreview.vue', import.meta.url), 'utf8').match(/:deep\(hr\) \{([^}]*)\}/)
+  assert.match(hr[1], /margin: 14px 0;/)
 })

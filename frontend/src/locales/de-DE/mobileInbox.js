@@ -38,7 +38,7 @@ export default {
   "acceptedImmutable": "Angenommene Einträge können nicht mehr geändert werden.",
   "offline": {
     "offlineTitle": "Desktop-App ist offline",
-    "offlineBody": "Daueraufträge laufen auf AI WorkDeck Desktop. Öffnen Sie die App am Computer und prüfen Sie hier erneut.",
+    "offlineBody": "Daueraufträge laufen auf [[brand]] Desktop. Öffnen Sie die App am Computer und prüfen Sie hier erneut.",
     "noDesktopTitle": "Noch kein Desktop verbunden",
     "noDesktopBody": "Melden Sie sich mit diesem Konto am Desktop an und legen Sie einen Dauerauftrag an.",
     "timeoutTitle": "Desktop nicht erreichbar",

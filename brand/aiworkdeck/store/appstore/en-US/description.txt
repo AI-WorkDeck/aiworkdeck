@@ -1,0 +1,40 @@
+For professionals working on site — capture it, and it's already filed into the project.
+
+Lawyers running due diligence, auditors doing stocktakes, engineers inspecting factories and sites — the photos, video and audio shot on location usually mean exporting, renaming and sorting one by one back at the office. AI WorkDeck Mobile removes that step: shoot on your phone, and each capture is queued and delivered straight into the "Field media / date" folder of that project on your computer, alongside the rest of the project's files on the desktop app.
+
+A verifiable fingerprint on every capture
+A SHA-256 digest is computed the moment a capture is written, recorded together with capture time, GPS coordinates and accuracy, device model and OS version. The digest is generated on device and doesn't depend on a network connection. Location access is optional.
+
+Work captures, kept apart from personal photos
+Captures live in the app's own library, grouped by project and by day, separate from your personal photos. Whether a copy also goes to Photos is a single switch in Settings.
+
+Nothing lost to a dropped connection
+Uploading, staged and delivered are shown as separate states. Losing signal or quitting the app doesn't lose a file — it picks back up when you return.
+
+Project transfer and cloud backup
+Relay copies for desktop projects are deleted after the desktop confirms receipt; uncollected relay files are kept for 30 days. Cloud file backup is off by default. Active subscribers who explicitly enable it can preview backed-up files while their computer is offline. Cloud project files are stored in account cloud storage.
+
+Photo, video and audio in one viewfinder
+All three capture modes share one screen and file into the same project folder. Audio recording continues in the background. When a call or system event interrupts it, usable audio is saved with a clear notice. Reopen the app after an unexpected exit to see the recovery result.
+
+Assistant and calendar (Personal Pro)
+With Personal Pro, ask the assistant about projects you've backed up and see your desktop calendar on your phone with reminders. Each needs your separate consent.
+
+Firm review on your phone
+If your firm runs an AI firm portal, join it in Settings > Firm review. Once the firm approves you, a Reviews tab shows what needs you: read the client's questions and red flags, reply, confirm a call, and sign off a draft after Face ID, Touch ID or your passcode. Several firms or partner offices share one inbox.
+
+Apple Watch recording
+Start and stop recording on your watch; recordings transfer to your paired iPhone and upload into the project. Pending recordings stay on the watch while disconnected. Requires watchOS 10 or later.
+
+Who it's for
+Law-firm due diligence and site visits, audit stocktakes, factory inspections, engineering acceptance, insurance surveys, and anyone who needs what happens on site brought back into the project.
+
+The app is available in 20 languages. An AI WorkDeck account is required. Syncing to desktop projects also requires the AI WorkDeck desktop app.
+
+Optional Personal Pro monthly subscription
+Personal Pro is an optional Apple auto-renewable monthly subscription, currently offered on the mainland China storefront. Availability and price are shown on the in-app purchase screen. It includes 745 Credits per month (up to 200 per week) and 3GB of cloud storage, shared by the same AI WorkDeck account across supported platforms. The personal assistant and synced calendar require an active Personal Pro entitlement and separate consent.
+
+Payment is charged to your Apple account. The subscription renews automatically unless you cancel. Manage or cancel it in your Apple account subscription settings; access continues until the end of the paid period.
+
+Terms of Use (Apple Standard EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy Policy: https://www.aiworkdeck.com/en/legal/mobile-privacy

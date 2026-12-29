@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p><b>不变式：</b>
  * <ol>
- *   <li>反馈行与人工处置历史永不删除；每条的分诊结论与去向都回写同一反馈行。</li>
+ *   <li>用户提交的反馈行与人工处置历史永不删除（系统复核单结案后按期清理，不归这里管）；每条的分诊结论与去向都回写同一反馈行。</li>
  *   <li>一条反馈最多重试 {@code maxAttempts} 轮，之后停在 FAILED 等人；不会无限烧 token。</li>
  *   <li>两条出口都走不通时记 FAILED 并写明原因，**绝不悄悄标成已处理**。</li>
  *   <li>同时只允许一轮在跑。</li>
@@ -163,11 +163,18 @@ public class OptimizerAgentService {
         try {
             triage = isAiContentReport(fb) ? new FeedbackTriageService.TriageResult(
                     FeedbackTriageService.VERDICT_UNCLEAR, 0.0,
-                    LangText.of("AI 内容举报：待人工核查", "AI content report: human review required"),
-                    LangText.of("用户提交的 AI 内容举报，尚未作出处理结论。",
-                            "User-submitted AI content report; no resolution has been reached."),
+                    fb.isSystemReview()
+                            ? LangText.of("系统发起的内容安全复核，请优先处理", "System-generated content safety review: please handle first")
+                            : LangText.of("AI 内容举报：待人工核查", "AI content report: human review required"),
+                    fb.isSystemReview()
+                            ? LangText.of("系统发起的内容安全复核，尚未作出处理结论。",
+                                    "System-generated content safety review; no resolution has been reached.")
+                            : LangText.of("用户提交的 AI 内容举报，尚未作出处理结论。",
+                                    "User-submitted AI content report; no resolution has been reached."),
                     "unknown",
-                    LangText.of("须由人工核验举报内容与会话归属、采取适当措施并反馈；通知送达不代表结案。",
+                    fb.isSystemReview() ? LangText.of("须由人工核查并在反馈控制台结案；通知送达不代表结案。",
+                            "A human must review it and resolve it in the feedback console. Notification delivery is not resolution.")
+                            : LangText.of("须由人工核验举报内容与会话归属、采取适当措施并反馈；通知送达不代表结案。",
                             "A human must verify the report and conversation ownership, take appropriate action and respond. Notification delivery is not resolution."),
                     "{}") : triageService.triage(fb, attachments, props.getModel());
         } catch (Exception e) {

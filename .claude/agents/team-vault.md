@@ -76,7 +76,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 
 | 文件 | 作用 |
 |---|---|
-| `service/vault/VaultOnboardingService.java` | `scan`（只读：可整理文件、按类型计数、跳过原因、费用估算）→ `start` 后台任务：每份 `VaultDocumentConverter.toMarkdown(Path)` → 辅助模型出 `{title,category,summary,points,tags}` → 一次归类调用 `{folders,related}`（失败退回各自分类 + 共享标签互链）→ 每份一篇笔记（front-matter tags/source、摘要、要点、相关笔记 `[[…]]`、原文全文，原文里的 `[[` 转义）+ 根目录 `总目录.md`。笔记名与知识库里已有笔记名不重名（链接不歧义）。进度 `<user.home>/.aiworkdeck/vault-onboarding/job.json`：暂停/AI 不可用/退出后接着做，已读的不重读、已写的不重写（同内容同名文件认领）。AI 抛异常 = 暂停（`ai_unavailable`），回包不合格 = 该份 `ai_failed` |
+| `service/vault/VaultOnboardingService.java` | `scan`（只读：可整理文件、按类型计数、跳过原因、费用估算）→ `start` 后台任务：每份 `VaultDocumentConverter.toMarkdown(Path)` → 辅助模型出 `{title,category,summary,points,tags}` → 一次归类调用 `{folders,related}`（失败退回各自分类 + 共享标签互链）→ 每份一篇笔记（front-matter tags/source、摘要、要点、相关笔记 `[[…]]`、原文全文，原文里的 `[[` 转义）+ 根目录 `总目录.md`。笔记名与知识库里已有笔记名不重名（链接不歧义）。进度 `<user.home>/.aiworkdeck/vault-onboarding/job.json`：暂停/AI 不可用/退出后接着做，已读的不重读、已写的不重写（同内容同名文件认领）。AI 抛异常 = 暂停（`ai_unavailable`），回包不合格 = 该份 `ai_failed`。费用估算按真正发出去的模型计价（国内平台走 `ExtractionCostService` 的目录人民币价 × 加价），模型或单价未知时 `estimate.amount` 为 null、界面说「暂时无法估算」，不拿别的模型的价顶替（dev-board#2837） |
 | REST | `/api/vault/onboarding/{scan,start,resume,pause,status,dismiss}` |
 | 前端 | `components/vault/VaultOnboarding.vue`（问 → 准备 → 确认/费用 → 进度 → 成果 → 下一步）；纯函数 `vaultOnboarding.js`；`VaultWorkspace` 在无笔记或有任务时显示；设置卡片经注入 `openVaultOnboarding` 打开；下一步经 `askVaultAi` / `openTeamSettings`（project-overview provide） |
 
@@ -120,6 +120,9 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 | REST | `GET /api/vault/starter-templates`、`GET /api/vault/starter-templates/preview?id=`、`POST /api/vault/starter-templates/import`、`GET /api/vault/disk-path?path=` |
 | 前端 | `components/vault/VaultStarterTemplatesModal.vue`、`vaultStarterTemplates.js`；入口在 `VaultWorkspace.vue` 侧栏 `⋯` 菜单及 `VaultHome.vue` 按钮；点击 `.docx` 经 `getVaultDiskPath` + `openLocalFilePath` 直接在内置 Word 编辑器（LOWA）打开 |
 | 校验脚本与测试 | `scripts/verify-vault-starter-templates.mjs`、`VaultStarterTemplatesServiceTest.java`、`frontend/tests/vault/vault-starter-templates-2563.test.mjs` |
+
+## 「不给 AI 看」的文件（dev-board#2801）
+设了标记的项目文件不能存入知识库，也不进首次引导（`VaultOnboardingService` 按 `VaultAiMarks.onDisk()` 跨全机项目跳过，写出的笔记与总目录补记 `awd-source-uid`）；存入的副本及可按 `awd-source-uid`/本机来源编号/内容哈希认出的旧副本，在 `vault_search`、`vault_read`、`contextBlock`、`VaultAskService`、`ClientAgentBuilderService`、`ImAgentService` 与 `VaultMemoryGateway` 全部过滤。设标记时经 `GET /api/vault/copies` 区分已一并拦住与认不出来源的笔记并弹窗给入口。
 
 ## 已知地雷
 

@@ -336,9 +336,9 @@ public class FeedbackService {
         int safeLimit = Math.max(1, Math.min(200, limit));
         var page = PageRequest.of(0, safeLimit);
         if (status == null || status.isBlank()) {
-            return feedbackRepository.findByOrderByIdDesc(page);
+            return feedbackRepository.listAll(page);
         }
-        return feedbackRepository.findByStatusOrderByIdDesc(status.trim().toUpperCase(), page);
+        return feedbackRepository.listByStatus(status.trim().toUpperCase(), page);
     }
 
     /** 用户自己提交过的反馈（浮窗「我的反馈」用）：不要求管理员，只看自己的行。 */

@@ -89,6 +89,13 @@ export default {
     create: "Vụ việc mới",
   },
   template: "Mẫu",
+  templates: {
+    blank: "Trống",
+    litigation: "Trợ lý tranh tụng",
+    nonlitigation: "Trợ lý giao dịch",
+    contract: "Rà soát hợp đồng",
+  },
+  defaultName: "Trợ lý của tôi",
   createScope: "Phụ trách tất cả vụ việc. Bạn có thể đổi sau.",
   createAction: "Tạo",
 }

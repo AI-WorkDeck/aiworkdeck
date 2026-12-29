@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
+  <div v-if="visible" class="awd-mask awd-scrim" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog psub-dialog" role="dialog" aria-modal="true">
       <div class="awd-header psub-header">
         <span class="awd-title">{{ $t('pluginPlatform.subscribeTitle') }}</span>
@@ -370,7 +370,7 @@ export default {
   display: flex; align-items: center; justify-content: center;
   padding: 16px; box-sizing: border-box;
   background: var(--awd-overlay);
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(var(--awd-blur-dialog)); backdrop-filter: blur(var(--awd-blur-dialog));
 }
 .psub-dialog {
   width: 480px; max-width: calc(100vw - 32px); max-height: calc(100vh - 64px);

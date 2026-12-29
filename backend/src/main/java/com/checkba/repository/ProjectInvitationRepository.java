@@ -4,7 +4,11 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.ProjectInvitation;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -25,4 +29,17 @@ public interface ProjectInvitationRepository extends JpaRepository<ProjectInvita
      */
     List<ProjectInvitation> findByProjectIdAndType(Long projectId, String type);
     Optional<ProjectInvitation> findByProjectIdAndRelatedUserId(Long projectId, Long relatedUserId);
+
+    /**
+     * Row lock on one access code (dev-board#2967): sign-in, removal, direct revocation and re-issue of a code take
+     * this lock, so client access revocation takes effect immediately and a revoked code stays revoked.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from ProjectInvitation i where i.id = :id")
+    Optional<ProjectInvitation> lockById(@Param("id") Long id);
+
+    /** Same lock over a project's codes of the given types, all in one id order. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from ProjectInvitation i where i.projectId = :projectId and i.type in :types order by i.id")
+    List<ProjectInvitation> lockByProjectIdAndTypeIn(@Param("projectId") Long projectId, @Param("types") java.util.Collection<String> types);
 }

@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 const require = createRequire(import.meta.url)
 import { copyMonaco, localMonaco, MONACO_PUBLIC_DIR } from '../../scripts/local-monaco.mjs'
 
@@ -37,7 +38,7 @@ test('the dist guard fails on remote code loading in JS', () => {
     fs.mkdirSync(path.join(dist, 'assets'))
     fs.writeFileSync(path.join(dist, 'index.html'), '<html></html>')
     fs.writeFileSync(path.join(dist, 'assets', 'a.js'), 'i.src="https://cdn.jsdelivr.net/npm/x/loader.js";require.config({paths:{vs:"https://cdn.jsdelivr.net/npm/x"}})')
-    const script = new URL('../../scripts/check-dist-egress.mjs', import.meta.url).pathname
+    const script = fileURLToPath(new URL('../../scripts/check-dist-egress.mjs', import.meta.url))
     assert.throws(() => execFileSync(process.execPath, [script, dist], { stdio: 'pipe' }), /status 1|Command failed/)
     fs.writeFileSync(path.join(dist, 'assets', 'a.js'), 'i.src=new URL("static/monaco/vs/loader.js",document.baseURI).href')
     execFileSync(process.execPath, [script, dist], { stdio: 'pipe' })

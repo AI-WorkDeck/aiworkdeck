@@ -13,6 +13,7 @@ from PIL import Image
 from models import db, Task, Page, Material, PageImageVersion
 from utils import get_filtered_pages
 from utils.image_utils import check_image_resolution
+from services.ai_providers.image import image_policy
 from pathlib import Path
 from services.pdf_service import split_pdf_to_pages
 
@@ -236,11 +237,11 @@ def generate_descriptions_task(task_id: str, project_id: str, ai_service,
                 # 关键修复：在子线程中也需要应用上下文
                 with app.app_context():
                     try:
-                        # Get singleton AI service instance
+                        # Reuse the AIService built for this request (do not fall back to a stale global config)
                         from services.ai_service_manager import get_ai_service
-                        ai_service = get_ai_service()
-                        
-                        desc_text = ai_service.generate_page_description(
+                        task_ai_service = ai_service if ai_service is not None else get_ai_service()
+
+                        desc_text = task_ai_service.generate_page_description(
                             project_context, outline, page_outline, page_index,
                             language=language
                         )
@@ -371,7 +372,11 @@ def generate_images_task(task_id: str, project_id: str, ai_service, file_service
             # Generate images in parallel
             completed = 0
             failed = 0
+            failure_kinds = {}  # [checkba] reason -> count of failed pages (content-free)
             resolution_mismatched = 0  # Count of resolution mismatches
+            # [checkba] the platform channel admits a few requests per user at a time; more come back busy (429)
+            if getattr(getattr(ai_service, 'image_provider', None), 'is_platform', False):
+                max_workers = image_policy.image_workers(max_workers, 'awdai_')
             
             def generate_single_image(page_id, page_data, page_index):
                 """
@@ -466,7 +471,8 @@ def generate_images_task(task_id: str, project_id: str, ai_service, file_service
                         import traceback
                         error_detail = traceback.format_exc()
                         logger.error(f"Failed to generate image for page {page_id}: {error_detail}")
-                        return (page_id, None, str(e), None)
+                        # [checkba] content-free reason kept for the main backend (why pictures are missing)
+                        return (page_id, None, image_policy.failure_kind(e), None)
             
             # Use ThreadPoolExecutor for parallel generation
             # 关键：提前提取 page.id，不要传递 ORM 对象到子线程
@@ -494,6 +500,7 @@ def generate_images_task(task_id: str, project_id: str, ai_service, file_service
                         if error:
                             page.status = 'FAILED'
                             failed += 1
+                            failure_kinds[error] = failure_kinds.get(error, 0) + 1
                             db.session.commit()
                         else:
                             # 图片已在子线程中保存并创建版本记录，这里只需要更新计数
@@ -507,6 +514,7 @@ def generate_images_task(task_id: str, project_id: str, ai_service, file_service
                         progress = task.get_progress()
                         progress['completed'] = completed
                         progress['failed'] = failed
+                        progress['failure_kinds'] = dict(failure_kinds)
                         # 第一次检测到不匹配时设置警告
                         if resolution_mismatched > 0 and 'warning_message' not in progress:
                             progress['warning_message'] = "图片返回分辨率与设置不符，建议使用gemini格式以避免此问题"
@@ -1128,7 +1136,8 @@ def export_editable_pptx_with_recursive_analysis_task(
     max_workers: int = 4,
     export_extractor_method: str = 'hybrid',
     export_inpaint_method: str = 'hybrid',
-    app=None
+    app=None,
+    model_config=None
 ):
     """
     使用递归图片可编辑化分析导出可编辑PPTX的后台任务
@@ -1139,7 +1148,7 @@ def export_editable_pptx_with_recursive_analysis_task(
     - 支持任意尺寸和分辨率
     - 递归分析图片中的子图和图表
     - 更智能的坐标映射和元素提取
-    - 不需要 ai_service（使用 ImageEditabilityService 和 MinerU）
+    - 版面分析用 ImageEditabilityService 和 MinerU；文字样式与背景重绘用 model_config 指定的 AI
     
     Args:
         task_id: 任务ID
@@ -1152,6 +1161,7 @@ def export_editable_pptx_with_recursive_analysis_task(
         export_extractor_method: 组件提取方法 ('mineru' 或 'hybrid')
         export_inpaint_method: 背景修复方法 ('generative', 'baidu', 'hybrid')
         app: Flask应用实例
+        model_config: [checkba] 主后端随本次请求下发的模型配置；文字样式识别和背景重绘都用它
     """
     logger.info(f"🚀 Task {task_id} started: export_editable_pptx_with_recursive_analysis (project={project_id}, depth={max_depth}, workers={max_workers}, extractor={export_extractor_method}, inpaint={export_inpaint_method})")
     
@@ -1272,7 +1282,9 @@ def export_editable_pptx_with_recursive_analysis_task(
             
             # Step 2: 创建文字属性提取器
             from services.image_editability import TextAttributeExtractorFactory
-            text_attribute_extractor = TextAttributeExtractorFactory.create_caption_model_extractor()
+            from services.ai_service_manager import get_ai_service
+            ai_service = get_ai_service(model_config=model_config)
+            text_attribute_extractor = TextAttributeExtractorFactory.create_caption_model_extractor(ai_service=ai_service)
             progress_callback("准备", "文字属性提取器已初始化", 5)
             
             # Step 3: 调用导出方法（使用项目的导出设置）
@@ -1290,7 +1302,8 @@ def export_editable_pptx_with_recursive_analysis_task(
                 progress_callback=progress_callback,
                 export_extractor_method=export_extractor_method,
                 export_inpaint_method=export_inpaint_method,
-                fail_fast=fail_fast
+                fail_fast=fail_fast,
+                ai_service=ai_service
             )
             
             logger.info(f"✓ 可编辑PPTX已创建: {output_path}")

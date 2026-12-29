@@ -13,7 +13,7 @@
 //   - extraResources 里的 .exe（jre/bin/*.exe、python/*.exe 等）；
 //   - NsisTarget：卸载器（编进安装器之前）与最终安装器。
 // `electron-builder --dir --arm64` 同样走 signApp，所以 ARM64 壳目录里的
-// AI WorkDeck.exe 在被 installer.nsh 用 File /r 原样塞进安装器之前就已签好。
+// 应用 exe 在被 installer.nsh 用 File /r 原样塞进安装器之前就已签好。
 //
 // ── 三种情况 ──
 // 1. 没有签名配置（本机构建、fork PR、普通 PR）：三个 AZURE_SIGNING_* 环境变量

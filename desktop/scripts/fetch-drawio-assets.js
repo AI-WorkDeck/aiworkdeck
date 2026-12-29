@@ -40,9 +40,9 @@ const DEFAULT_WAR_URL =
   `https://github.com/jgraph/drawio/releases/download/${DRAWIO_VERSION}/draw.war`;
 
 // 出站 User-Agent。格式与后端 ProductIdentity.userAgent() 严格一致：
-// AIWorkDeck/<version> (<component>)。Node 脚本引不了 Java 常量，两边的一致性由
+// <name.ascii>/<version> (<component>)。Node 脚本引不了 Java 常量，两边的一致性由
 // desktop/tests/product-identity-ua.test.js 守住。版本号单一来源是 desktop/package.json。
-const USER_AGENT = `AIWorkDeck/${require('../package.json').version} (build-script)`;
+const USER_AGENT = `${require('../main/brand').brand.name.ascii}/${require('../package.json').version} (build-script)`;
 
 const OUT_DIR = path.join(__dirname, '../../frontend/dist/drawio');
 const VERSION_FILE = path.join(OUT_DIR, '.drawio-version');

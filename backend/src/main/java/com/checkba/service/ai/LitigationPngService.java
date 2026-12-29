@@ -100,7 +100,7 @@ public class LitigationPngService {
         serifFamily = registerOne(dir.resolve(SERIF_FILE));
         sansFamily = registerOne(dir.resolve(SANS_FILE));
         fontsReady = (serifFamily != null || sansFamily != null);
-        log.info("诉讼图 PNG 字体：serif={} sans={} (dir={})", serifFamily, sansFamily, dir);
+        log.info("诉讼图 PNG 字体：serif={} sans={} (dir={})", serifFamily, sansFamily, com.checkba.util.LogSafe.home(dir));
     }
 
     private String registerOne(Path file) {

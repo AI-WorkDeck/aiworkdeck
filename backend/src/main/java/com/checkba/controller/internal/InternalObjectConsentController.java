@@ -24,7 +24,7 @@ import java.util.Optional;
 
 /**
  * C54 (D2, CEO 11-30): the official case server (case instance) asks this account cloud (cloud instance), over
- * 127.0.0.1, whether an AI WorkDeck account consented to file cloud backup and may write — the same two facts the
+ * 127.0.0.1, whether an account consented to file cloud backup and may write — the same two facts the
  * desktop checks before a paid large-object upload. Before this, consent lived only in the desktop and the case server
  * accepted any over-allowance upload.
  *

@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.evidence;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MemoryEntry;
 import com.checkba.service.ai.memory.MemoryManager;
 import lombok.RequiredArgsConstructor;
@@ -57,7 +58,7 @@ public class MemoryEvidenceRetriever implements EvidenceRetriever {
         try {
             entries = memoryManager.retrieveMemories(projectId, query.query(), null, limit);
         } catch (Exception e) {
-            log.warn("evidence.retrieve.v1[memory]: 检索失败，返回空: {}", e.getMessage());
+            log.warn("evidence.retrieve.v1[memory]: 检索失败，返回空: {}", LogSafe.why(e));
             return List.of();
         }
 

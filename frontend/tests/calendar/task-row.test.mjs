@@ -147,6 +147,12 @@ test('重要小旗、提醒铃、负责人首字、compact 密度', async () => 
   assert.ok(!plain.includes('tr-flag'))
 })
 
+test('AI 建的事项带「AI」标记，手工建的没有（dev-board#2895）', async () => {
+  const task = { id: 1, title: 't', dueDate: dayKey(5), status: 'OPEN' }
+  assert.match(await render({ task: { ...task, source: 'ai' } }), /class="tr-ai-tag">calendar\.aiSourceTag</)
+  assert.ok(!(await render({ task: { ...task, source: 'manual' } })).includes('tr-ai-tag'))
+})
+
 test('emits 契约', () => {
   assert.deepEqual(TaskRow.emits, ['toggle', 'open', 'open-file', 'open-project', 'delete'])
 })

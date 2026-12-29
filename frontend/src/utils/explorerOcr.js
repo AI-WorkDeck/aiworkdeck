@@ -64,12 +64,13 @@ export async function runOcrBatch({ items, recognize, requestConsent = async () 
       }
       if (data && data.status === 'local_failed' && requestCloudFallback && !isCancelled()) {
         const localReason = data.notice || ''
+        const asking = cloudFallback === null
         if (cloudFallback === null) {
           cloudFallback = !!(await requestCloudFallback({ reason: localReason, notice: data.notice, version: data.version, item }))
           if (cloudFallback) consentVersion = data.version
         }
         if (cloudFallback) data = await recognize(item, { consentVersion, name, route: 'cloud' })
-        else data = { status: 'failed', notice: localReason }
+        else data = { status: 'failed', notice: localReason, declined: asking }
       }
       const status = data && data.status
       if (status === 'done') results.push({ item, status: 'done', text: data.text || '', file: data.file || null })
@@ -82,7 +83,7 @@ export async function runOcrBatch({ items, recognize, requestConsent = async () 
       else if (status === 'layout_unsupported') {
         stopped = data.notice || ''
         results.push({ item, status: 'failed', error: stopped })
-      } else results.push({ item, status: 'failed', error: (data && data.notice) || '' })
+      } else results.push({ item, status: 'failed', error: (data && data.notice) || '', ...(data && data.declined ? { declined: true } : {}) })
     } catch (error) {
       if (isFatal(error)) fatal = error
       results.push({ item, status: 'failed', error: (error && error.message) || '' })
@@ -100,6 +101,12 @@ export function summarizeOcrBatch(batch) {
     notRun: pick('notRun'),
     alreadySearchable: pick('alreadySearchable'),
   }
+}
+
+/** Nothing came out and the user knows why: they cancelled, or said no when asked. No summary needed. */
+export function endedByUser(batch) {
+  return !batch.fatal && batch.stopped == null
+    && batch.results.every(r => r.status === 'notRun' || r.status === 'skipped' || r.declined)
 }
 
 export function joinCopiedTexts(results) {

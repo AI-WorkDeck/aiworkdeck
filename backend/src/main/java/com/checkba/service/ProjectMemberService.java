@@ -5,6 +5,7 @@ package com.checkba.service;
 
 import com.checkba.model.entity.AccountBinding;
 import com.checkba.model.entity.Project;
+import com.checkba.model.entity.ProjectInvitation;
 import com.checkba.model.entity.ProjectMember;
 import com.checkba.model.entity.User;
 import com.checkba.repository.AccountBindingRepository;
@@ -55,8 +56,16 @@ public class ProjectMemberService {
     @Autowired(required = false)
     private AccountBindingRepository accountBindingRepository;
 
-    @Value("${ai.account.base-url:https://www.aiworkdeck.com}")
+    @Value("${ai.account.base-url}")
     private String accountBaseUrl;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.site.SiteProfileService sites;
+
+    /** 账户所在站点的官网；桌面端切站后跟着换。 */
+    private String accountBaseUrl() {
+        return sites == null ? accountBaseUrl : sites.baseUrl();
+    }
 
     // 本地查不到时回官网名录找账户 + 资格门（spec 2026-09-10）。同样**字段注入**，理由同上。
     // required=false：自建服务器与桌面单机上这条根本不接线，接了也因为名录未配置而短路。
@@ -77,6 +86,17 @@ public class ProjectMemberService {
      */
     @Autowired(required = false)
     private com.checkba.version.cloud.CollabEventService collabEventService;
+
+    /**
+     * Ends an access-code client's sessions when their access is taken back (dev-board#2967). Field injection for the
+     * same reason as above; required=false so hand-built instances in older tests keep working.
+     */
+    @Autowired(required = false)
+    private UserSessionService userSessionService;
+
+    /** Re-reads a locked access code (dev-board#2967); field-injected like the above, absent in hand-built instances. */
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
 
     /** 单测用：同上。 */
     void setCollabEventServiceForTest(com.checkba.version.cloud.CollabEventService service) {
@@ -128,6 +148,19 @@ public class ProjectMemberService {
     }
 
     /** Serialize every cloud membership addition with irreversible project cleanup. */
+    /**
+     * Row lock on one access code, with its current state re-read (dev-board#2967). Sign-in, removal, direct
+     * revocation and re-issue all take it, after {@link #lockCloudMembership}, so they run one after another and
+     * client access revocation takes effect immediately.
+     */
+    public Optional<ProjectInvitation> lockInvitation(Long invitationId) {
+        if (invitationId == null) return Optional.empty();
+        Optional<ProjectInvitation> row = invitationRepository.lockById(invitationId);
+        // A row already loaded in this transaction comes back as it was loaded: read it again under the lock.
+        if (row.isPresent() && entityManager != null && entityManager.contains(row.get())) entityManager.refresh(row.get());
+        return row;
+    }
+
     public void lockCloudMembership(Long projectId) {
         Project billingProject = projectRepository.findById(projectId).orElse(null);
         if (billingProject != null && billingProject.getCloudBillingOwnerId() != null) {
@@ -267,9 +300,9 @@ public class ProjectMemberService {
             return LangText.of("请填写同事的手机号或邮箱", "Enter your colleague's phone number or email");
         }
         if (denial == Denial.NOT_IN_ORG) {
-            return LangText.of(
-                    "对方已有 AI WorkDeck 账户。案件协作需要双方在同一团队或同一律所。对方尚未加入团队时，可在设置「团队」邀请加入；已有团队时，请双方团队负责人确认律所归属",
-                    "This person has an AI WorkDeck account. Case collaboration requires both people to be in the same team or law firm. If they have no team, you can invite them under Settings > Team. If they already have a team, ask both team owners to check their teams' law firm affiliations");
+            return LangText.branded(
+                    "对方已有 [[brand]] 账户。案件协作需要双方在同一团队或同一律所。对方尚未加入团队时，可在设置「团队」邀请加入；已有团队时，请双方团队负责人确认律所归属",
+                    "This person has an [[brand]] account. Case collaboration requires both people to be in the same team or law firm. If they have no team, you can invite them under Settings > Team. If they already have a team, ask both team owners to check their teams' law firm affiliations");
         }
         if (denial == Denial.REQUESTER_NO_TEAM) {
             return LangText.of(
@@ -278,26 +311,26 @@ public class ProjectMemberService {
         }
         if (denial == Denial.NOT_REGISTERED) {
             if (raw.contains("@")) {
-                return LangText.of(
-                        "还没有人用这个邮箱注册 AI WorkDeck 账户，请让对方先注册并登录一次桌面端",
-                        "Nobody has registered an AI WorkDeck account with that email yet. Ask them to register and sign in to the desktop app once");
+                return LangText.branded(
+                        "还没有人用这个邮箱注册 [[brand]] 账户，请让对方先注册并登录一次桌面端",
+                        "Nobody has registered an [[brand]] account with that email yet. Ask them to register and sign in to the desktop app once");
             }
             if (phoneForLookup(raw) != null) {
-                return LangText.of(
-                        "还没有人用这个手机号注册 AI WorkDeck 账户，请让对方先注册并登录一次桌面端",
-                        "Nobody has registered an AI WorkDeck account with that phone number yet. Ask them to register and sign in to the desktop app once");
+                return LangText.branded(
+                        "还没有人用这个手机号注册 [[brand]] 账户，请让对方先注册并登录一次桌面端",
+                        "Nobody has registered an [[brand]] account with that phone number yet. Ask them to register and sign in to the desktop app once");
             }
             return LangText.of("用户不存在: ", "User not found: ") + raw;
         }
         if (raw.contains("@")) {
-            return LangText.of(
-                    "对方还没用这个邮箱登录过 AI WorkDeck，请让对方先登录一次再加",
-                    "Nobody has signed in to AI WorkDeck with that email yet - ask them to sign in once, then add them");
+            return LangText.branded(
+                    "对方还没用这个邮箱登录过 [[brand]]，请让对方先登录一次再加",
+                    "Nobody has signed in to [[brand]] with that email yet - ask them to sign in once, then add them");
         }
         if (phoneForLookup(raw) != null) {
-            return LangText.of(
-                    "对方还没用这个手机号登录过 AI WorkDeck，请让对方先登录一次再加",
-                    "Nobody has signed in to AI WorkDeck with that phone number yet - ask them to sign in once, then add them");
+            return LangText.branded(
+                    "对方还没用这个手机号登录过 [[brand]]，请让对方先登录一次再加",
+                    "Nobody has signed in to [[brand]] with that phone number yet - ask them to sign in once, then add them");
         }
         return LangText.of("用户不存在: ", "User not found: ") + raw;
     }
@@ -379,11 +412,11 @@ public class ProjectMemberService {
         if (user.getAvatarUrl() != null && !user.getAvatarUrl().isBlank()) {
             return user.getAvatarUrl();
         }
-        if (accountBindingRepository == null || accountBaseUrl == null || accountBaseUrl.isBlank()) {
+        if (accountBindingRepository == null || accountBaseUrl() == null || accountBaseUrl().isBlank()) {
             return null;
         }
         return accountBindingRepository.findByUserId(user.getId())
-                .map(b -> trimTrailingSlash(accountBaseUrl) + "/api/avatar/" + b.getExternalAccountId())
+                .map(b -> trimTrailingSlash(accountBaseUrl()) + "/api/avatar/" + b.getExternalAccountId())
                 .orElse(null);
     }
 
@@ -398,11 +431,11 @@ public class ProjectMemberService {
             if (user.getAvatarUrl() != null && !user.getAvatarUrl().isBlank()) result.put(user.getId(), user.getAvatarUrl());
             else unbound.add(user.getId());
         }
-        if (unbound.isEmpty() || accountBindingRepository == null || accountBaseUrl == null || accountBaseUrl.isBlank()) {
+        if (unbound.isEmpty() || accountBindingRepository == null || accountBaseUrl() == null || accountBaseUrl().isBlank()) {
             return result;
         }
         for (AccountBinding binding : accountBindingRepository.findByUserIdIn(unbound)) {
-            result.putIfAbsent(binding.getUserId(), trimTrailingSlash(accountBaseUrl) + "/api/avatar/" + binding.getExternalAccountId());
+            result.putIfAbsent(binding.getUserId(), trimTrailingSlash(accountBaseUrl()) + "/api/avatar/" + binding.getExternalAccountId());
         }
         return result;
     }
@@ -503,7 +536,7 @@ public class ProjectMemberService {
         lockCloudMembership(projectId);
         String requesterRole = getMemberRole(projectId, requesterId);
         String targetRole = getMemberRole(projectId, targetUserId);
-        if (targetRole == null) {
+        if (targetRole == null || requesterRole == null) {
             throw new IllegalArgumentException(LangText.of("成员不存在", "Member not found"));
         }
         boolean allowed = !"OWNER".equals(targetRole) && !targetRole.startsWith("CLIENT")
@@ -531,12 +564,17 @@ public class ProjectMemberService {
         }
     }
 
+    /**
+     * @return true when the removed person held a shared access code: that code is revoked as well, so the lawyer is
+     *         told to issue a new one for anyone else they want to invite.
+     */
     @Transactional
-    public void removeMember(Long projectId, Long userIdToRemove, Long requesterId) {
+    public boolean removeMember(Long projectId, Long userIdToRemove, Long requesterId) {
         if (userIdToRemove.equals(requesterId)) {
              throw new IllegalArgumentException(LangText.of("无法将自己移出项目", "You cannot remove yourself from the project"));
         }
 
+        lockCloudMembership(projectId);
         String requesterRole = getMemberRole(projectId, requesterId);
         String targetRole = getMemberRole(projectId, userIdToRemove);
 
@@ -561,6 +599,10 @@ public class ProjectMemberService {
             throw new IllegalArgumentException(LangText.of("权限不足：您无法移除该角色的成员", "Insufficient permissions: you cannot remove a member with this role"));
         }
 
+        // The client's access codes are locked before the membership goes, so a sign-in with them waits for this.
+        boolean client = targetRole != null && targetRole.startsWith("CLIENT");
+        List<ProjectInvitation> codes = client ? clientCodesOf(projectId, userIdToRemove) : List.of();
+
         ProjectMember member = projectMemberRepository.findByProjectIdAndUserId(projectId, userIdToRemove)
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("成员不存在", "Member not found")));
 
@@ -568,15 +610,116 @@ public class ProjectMemberService {
         recordMemberEvent(com.checkba.version.cloud.CollabEvent.Kind.MEMBER_REMOVED,
                 projectId, requesterId, userIdToRemove, targetRole);
 
-        // 移出客户只删成员行不算收回权限：访问码没有有效期，持码人再登一次
-        // 就会被重新加成 CLIENT 成员，所以同时把他名下的访问码作废掉。
-        if (targetRole != null && targetRole.startsWith("CLIENT")) {
-            invitationRepository.findByProjectIdAndRelatedUserId(projectId, userIdToRemove)
-                    .ifPresent(invitation -> {
-                        invitation.setRevokedAt(LocalDateTime.now());
-                        invitationRepository.save(invitation);
-                    });
+        // Client access revocation takes effect immediately (dev-board#2967). The code the client came in with is
+        // revoked so it can't bring them back; a named code takes everyone who came in with it (it is one client);
+        // a shared code takes only this person and stays revoked for new sign-ins. Their sessions end now.
+        // Only access is taken back: messages, files and records stay.
+        boolean sharedCodeRevoked = false;
+        if (client) {
+            for (ProjectInvitation code : codes) {
+                if ("CLIENT_NAMED".equals(code.getType())) {
+                    revokeAndRemoveEveryone(code, requesterId);
+                } else {
+                    revoke(code);
+                    sharedCodeRevoked = true;
+                }
+            }
+            endAccessCodeSessions(userIdToRemove);
         }
+        return sharedCodeRevoked;
+    }
+
+    /**
+     * A lawyer revokes one access code directly (dev-board#2967): the code stops working and everyone who came in
+     * with it leaves the project with their sessions ended at once. Same permission as issuing a code.
+     *
+     * @return how many people were removed from the project
+     */
+    @Transactional
+    public int revokeAccessCode(Long projectId, Long invitationId, Long requesterId) {
+        lockCloudMembership(projectId);
+        if (!hasWritePermission(projectId, requesterId)) {
+            throw new IllegalArgumentException(LangText.of("权限不足：只有管理员或参与者可以作废访问码",
+                    "Insufficient permissions: only administrators or participants can revoke access codes"));
+        }
+        ProjectInvitation code = lockInvitation(invitationId)
+                .filter(i -> projectId.equals(i.getProjectId()))
+                .filter(i -> i.getType() != null && i.getType().startsWith("CLIENT"))
+                .orElse(null);
+        if (code == null) {
+            throw new IllegalArgumentException(LangText.of("访问码不存在", "Access code not found"));
+        }
+        return revokeAndRemoveEveryone(code, requesterId);
+    }
+
+    /**
+     * The project's access codes this client came in with, locked: as the code's own identity, or by a name typed
+     * with it (only an access-code account, role CLIENT, can have come in by a name).
+     */
+    private List<ProjectInvitation> clientCodesOf(Long projectId, Long userId) {
+        java.util.SortedSet<Long> ids = new java.util.TreeSet<>();
+        invitationRepository.findByProjectIdAndRelatedUserId(projectId, userId).map(ProjectInvitation::getId).ifPresent(ids::add);
+        userRepository.findById(userId).filter(ProjectMemberService::isAccessCodeAccount)
+                .map(u -> ClientInvitationService.invitationIdOfUsername(u.getUsername())).ifPresent(ids::add);
+        List<ProjectInvitation> codes = new java.util.ArrayList<>();
+        for (Long id : ids) { // id order: every path takes code locks in the same order
+            lockInvitation(id).filter(c -> projectId.equals(c.getProjectId())).ifPresent(codes::add);
+        }
+        return codes;
+    }
+
+    /**
+     * Revokes a code and takes back access from everyone who came in with it: the code's own identity and the
+     * access-code accounts created from names typed with it, whether or not they are still members. Only client
+     * memberships of access-code accounts are removed; the project owner and staff are never touched.
+     */
+    private int revokeAndRemoveEveryone(ProjectInvitation code, Long requesterId) {
+        revoke(code);
+        Long projectId = code.getProjectId();
+        Long ownerId = projectRepository.findById(projectId).map(Project::getUserId).orElse(null);
+        String prefix = ClientInvitationService.usernamePrefixOf(code.getId());
+        java.util.Map<Long, User> cameIn = new java.util.LinkedHashMap<>();
+        if (code.getRelatedUserId() != null) {
+            userRepository.findById(code.getRelatedUserId()).filter(ProjectMemberService::isAccessCodeAccount)
+                    .ifPresent(u -> cameIn.put(u.getId(), u));
+        }
+        for (User u : userRepository.findByUsernameStartingWith(prefix)) {
+            if (u.getUsername() != null && u.getUsername().startsWith(prefix) && isAccessCodeAccount(u)) cameIn.put(u.getId(), u);
+        }
+        int removed = 0;
+        for (Long userId : cameIn.keySet()) {
+            if (userId.equals(ownerId)) continue;
+            Optional<ProjectMember> row = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
+                    .filter(m -> m.getRole() != null && m.getRole().startsWith("CLIENT"));
+            if (row.isPresent()) {
+                projectMemberRepository.delete(row.get());
+                recordMemberEvent(com.checkba.version.cloud.CollabEvent.Kind.MEMBER_REMOVED,
+                        projectId, requesterId, userId, row.get().getRole());
+                removed++;
+            }
+            if (userSessionService != null) userSessionService.revokeAllForUser(userId);
+        }
+        return removed;
+    }
+
+    private static boolean isAccessCodeAccount(User u) {
+        return u != null && "CLIENT".equalsIgnoreCase(u.getRole());
+    }
+
+    private void revoke(ProjectInvitation code) {
+        if (code.getRevokedAt() != null) return;
+        code.setRevokedAt(LocalDateTime.now());
+        invitationRepository.save(code);
+    }
+
+    /**
+     * Sessions end only for access-code identities (account role CLIENT). An ordinary account that was a client of
+     * this one project keeps its sign-in: it may still work in other projects.
+     */
+    private void endAccessCodeSessions(Long userId) {
+        if (userSessionService == null || userId == null) return;
+        boolean accessCodeIdentity = userRepository.findById(userId).map(ProjectMemberService::isAccessCodeAccount).orElse(false);
+        if (accessCodeIdentity) userSessionService.revokeAllForUser(userId);
     }
 
     /**

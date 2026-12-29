@@ -20,7 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class CompletionControllerTest {
     private final CompletionService service = mock(CompletionService.class);
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new CompletionController(service))
+    private final com.checkba.service.platform.PaidServicePrices prices = mock(com.checkba.service.platform.PaidServicePrices.class);
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new CompletionController(service, prices))
             .setControllerAdvice(new GlobalExceptionHandler()).build();
 
     @Test
@@ -57,9 +58,13 @@ class CompletionControllerTest {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(9L);
             mvc.perform(post("/api/projects/1/completion/lookup").header("X-Session-Id", "sess").contentType(MediaType.APPLICATION_JSON)
                     .content("""
-                            {"kind":"COMPANY","text":"示例有限公司","userId":10}
+                            {"kind":"COMPANY","text":"示例有限公司","userId":10,"payer":"cn:a#k"}
                             """))
                     .andExpect(status().isOk());
+            var lookup = org.mockito.ArgumentCaptor.forClass(com.checkba.service.platform.PaidCallScope.Work.class);
+            verify(prices).spend(eq("cn:a#k"), lookup.capture());
+            verifyNoInteractions(service); // 核对账户的那一层不放行，就不会查
+            lookup.getValue().run();
             verify(service).lookupSelection(9L, 1L, "COMPANY", "示例有限公司");
         }
     }

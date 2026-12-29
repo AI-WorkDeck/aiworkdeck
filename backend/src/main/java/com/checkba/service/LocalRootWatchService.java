@@ -178,7 +178,7 @@ public class LocalRootWatchService {
                 if (startup && !hasCurrentRoot(projectId, localRoot)) return false;
                 Path root = Paths.get(localRoot);
                 if (!Files.isDirectory(root)) {
-                    log.warn("不监听不可达的项目文件夹: project={}, root={}", projectId, root);
+                    log.warn("不监听不可达的项目文件夹: project={}", projectId);
                     return false;
                 }
                 watcher = createWatcher(root, () -> {
@@ -208,8 +208,8 @@ public class LocalRootWatchService {
                         }
                     }
                     if (endedCurrent && !closing) {
-                        log.warn("文件夹监听终止（降级为重开项目时重扫）: project={}, root={} ({})",
-                                projectId, root, err == null ? "监听循环已退出" : err.toString());
+                        log.warn("文件夹监听终止（降级为重开项目时重扫）: project={} ({})",
+                                projectId, err == null ? "监听循环已退出" : err.toString());
                     }
                     if (endedCurrent && wasRegistered) closeWatcher(registeredWatcher);
                 });
@@ -223,11 +223,11 @@ public class LocalRootWatchService {
                     // 只为启动恢复安排一次补偿，沿用本代防抖队列与停止护栏。
                     if (startup) scheduleReconcile(projectId);
                 }
-                log.info("已监听项目文件夹: project={}, root={}", projectId, root);
+                log.info("已监听项目文件夹: project={}", projectId);
                 return true;
             } catch (Exception e) {
-                if (!closing) log.warn("启动文件夹监听失败（降级为重开项目时重扫）: project={}, root={} ({})",
-                        projectId, localRoot, e.toString());
+                if (!closing) log.warn("启动文件夹监听失败（降级为重开项目时重扫）: project={} ({})",
+                        projectId, e.toString());
                 return false;
             } finally {
                 boolean retained;

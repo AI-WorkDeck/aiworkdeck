@@ -89,6 +89,13 @@ export default {
     create: "Yeni dosya",
   },
   template: "Şablon",
+  templates: {
+    blank: "Boş",
+    litigation: "Dava Asistanı",
+    nonlitigation: "İşlem Asistanı",
+    contract: "Sözleşme İncelemesi",
+  },
+  defaultName: "Asistanım",
   createScope: "Tüm dosyalarla ilgilenir. Bunu sonra değiştirebilirsiniz.",
   createAction: "Oluştur",
 }

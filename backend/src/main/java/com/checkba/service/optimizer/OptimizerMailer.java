@@ -125,10 +125,10 @@ public class OptimizerMailer implements OptimizerNotifier {
                 List<FeedbackAttachment> attachments, OptimizerFeedbackSource source, String extraNote) {
         StringBuilder sb = new StringBuilder();
         sb.append("反馈 ").append(FeedbackRef.label(fb))
-                .append("（").append(UserFeedback.KIND_IDEA.equals(fb.getKind()) ? "用户选了「建议」" : "用户选了「报障」")
+                .append("（").append(fb.isSystemReview() ? "系统发起" : UserFeedback.KIND_IDEA.equals(fb.getKind()) ? "用户选了「建议」" : "用户选了「报障」")
                 .append("，").append(fb.getCreatedAt()).append("）\n\n");
 
-        sb.append("== 用户原话 ==\n");
+        sb.append(fb.isSystemReview() ? "== 说明 ==\n" : "== 用户原话 ==\n");
         sb.append(blank(fb.getText()) ? "（没写文字）" : fb.getText().trim()).append('\n');
         if (!blank(fb.getVoiceTranscript())) {
             sb.append("\n[语音转写] ").append(fb.getVoiceTranscript().trim()).append('\n');
@@ -176,7 +176,7 @@ public class OptimizerMailer implements OptimizerNotifier {
         sb.append("\n--\n")
                 .append("附件裸地址在浏览器里会 403（要带凭据），命令行取用取件密钥：\n")
                 .append("  curl -H \"X-Optimizer-Token: <你的 token>\" '<附件地址>' -o shot.png\n")
-                .append("这封信由 AI WorkDeck 优化者自动发出。**回信不会被系统读取**——\n")
+                .append(com.checkba.service.LangText.zh("这封信由 [[brand]] 优化者自动发出。**回信不会被系统读取**——\n"))
                 .append("要推进就直接去改代码，或把这条反馈的 status 改掉（反馈 ").append(FeedbackRef.label(fb))
                 .append("：").append(source.inboxOf(fb)).append(" 的表 user_feedback，id=")
                 .append(fb.getId()).append("）。\n");

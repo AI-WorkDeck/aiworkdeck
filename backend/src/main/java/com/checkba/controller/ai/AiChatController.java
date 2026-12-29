@@ -42,6 +42,12 @@ public class AiChatController {
     private final com.checkba.service.ai.AgentRunStateService agentRunStateService;
     private final com.checkba.service.ai.PlatformAiChannel platformAiChannel;
     private final com.checkba.config.AiContextProperties aiContextProperties;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
 
     public AiChatController(
             ProjectAiMessageService projectAiMessageService,
@@ -322,7 +328,11 @@ public class AiChatController {
         // Return a simple map or DTO
         Map<String, Object> config = new java.util.HashMap<>();
         config.put("activeProvider", activeProvider);
-        // 平台通道「AI WorkDeck 云端」是否可选：未连接官网账户时前端不展示该供应商。
+        if (chatModelFactory.usesOwnAccount()) {
+            config.put("ownAccountProvider", chatModelFactory.ownAccountProviderId());
+            config.put("ownAccountAskOnly", chatModelFactory.ownAccountAskOnly());
+        }
+        // 平台通道「本产品 云端」是否可选：未连接官网账户时前端不展示该供应商。
         // server 模式多租户下密钥是 per-user 的，判据也必须按人算——机器级的答案会
         // 让没直连账户的租户看到一个选了就报错的供应商。
         config.put("platformAiAvailable",
@@ -374,6 +384,9 @@ public class AiChatController {
             Long projectId = request.getProjectId();
             if (projectId == null) {
                 return ResponseEntity.badRequest().body(LangText.of("项目 ID 不能为空", "Project ID is required"));
+            }
+            if (!fileAccess.canAddFiles(projectId, userId)) {
+                return ResponseEntity.status(403).body(LangText.of("无权在该项目中新建文件", "You don't have permission to add files to this project"));
             }
             String fileName = request.getFileName();
             if (fileName == null || fileName.trim().isEmpty()) {

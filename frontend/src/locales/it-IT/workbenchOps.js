@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "L'OCR da acquisizione schermo è supportato solo sul web",
   "loadStagingFailed": "Impossibile caricare i file dell'area di transito",
   "addedToStaging": "Aggiunto all'area di transito",
-  "stagingFullTitle": "Area di transito piena",
-  "learnMore": "Scopri di più",
-  "okKnown": "Ho capito",
   "addToStagingFailed": "Impossibile aggiungere all'area di transito",
   "movedToRootFallback": "La cartella originale non esiste più; spostato nella directory principale",
   "removeFromStagingFailed": "Impossibile rimuovere dall'area di transito",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Usa il riconoscimento nel cloud",
   "ocrAlreadySearchable": "«{name}» ha già un livello di testo ed è ricercabile; non è stato creato alcun nuovo file",
   "ocrStopped": "Interrotto; {count} file non elaborati",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Azioni scheda",
     "close": "Chiudi",
@@ -97,4 +93,6 @@ export default {
     "closeAll": "Chiudi tutte"
   },
   "rightPaneHint": "Trascina qui una scheda, oppure fai clic su questo riquadro e apri un file da Esplora.",
+  "recordingActiveTipWeb": "Il tempo trascorso su file e pagine web viene registrato per progetto sul server e conservato per 180 giorni, pronto da importare come voci di tempo. Fai clic per vedere il registro; per sospenderlo usa il pulsante di registrazione nella barra superiore.",
+  "recordingDefaultOnBodyWeb": "Il tempo trascorso su file e pagine web viene registrato per progetto sul server e conservato per 180 giorni. A fine mese puoi importarlo nel registro delle ore.",
 }

@@ -49,11 +49,11 @@ export const EDITOR_RESERVED_EXCEPTIONS = new Set([
 
 const lang = (l) => (String(l || '').startsWith('zh') ? 'zh' : 'en')
 
-/** 取本地化文案。label 是 {zh,'zh-TW',en}：繁体（zh-TW/zh-HK/zh-Hant）用 'zh-TW'（D28），其余中文用 zh，别的语言用 en。 */
+/** 取本地化文案。label 是 {zh,'zh-TW',en}：繁体（zh-TW/zh-HK/zh-Hant）用 'zh-TW'（D28），其余中文用 zh，别的语言有自己的就用自己的，没有用 en。 */
 export function labelOf(item, appLang) {
   const l = item && item.label
   if (!l) return ''
-  if (lang(appLang) === 'en') return l.en || l.zh || ''
+  if (lang(appLang) === 'en') return l[appLang] || l.en || l.zh || ''
   if (/^zh-(TW|HK|MO|Hant)/i.test(String(appLang || ''))) return l['zh-TW'] || l.zh || l.en || ''
   return l.zh || l.en || ''
 }
@@ -110,10 +110,16 @@ export function isEnabled(cmd, state) {
   return true
 }
 
+/** 一条命令的名字：有分平台说法的按 state.platform 取。菜单与命令面板共用。 */
+export function commandLabel(cmd, state, appLang) {
+  const own = cmd.labelByPlatform && state && cmd.labelByPlatform[state.platform]
+  return labelOf(own ? { label: own } : cmd, appLang)
+}
+
 function toItem(cmd, state, appLang) {
   const item = {
     id: cmd.id,
-    label: labelOf(cmd, appLang),
+    label: commandLabel(cmd, state, appLang),
     enabled: isEnabled(cmd, state),
   }
   if (cmd.accel) item.accel = cmd.accel

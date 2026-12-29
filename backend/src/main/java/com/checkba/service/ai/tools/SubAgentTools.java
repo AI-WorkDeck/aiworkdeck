@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.subagent.SubAgentResult;
 import com.checkba.service.ai.subagent.SubAgentService;
 import dev.langchain4j.agent.tool.P;
@@ -45,7 +46,7 @@ public class SubAgentTools implements AgentToolComponent {
             @P("子任务的完整独立描述（子 Agent 看不到本对话）") String task_description,
             @P(value = "结果必须包含什么；不传则由子 Agent 自行决定", required = false) String expected_output,
             @P(value = "子 Agent 可用的工具名，JSON 数组或逗号分隔；不传即全部", required = false) String tool_scope) {
-        log.info("Tool: dispatch_subtask called, scope='{}'", tool_scope);
+        log.info("Tool: dispatch_subtask called, scope='{}'", LogSafe.chars(tool_scope));
         if (SubAgentService.inSubAgent()) {
             // 防递归第二道防线（第一道在 SubAgentService 的分发拦截）
             return "Error: dispatch_subtask is not available inside a sub-agent (nested delegation refused).";

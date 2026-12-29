@@ -155,7 +155,7 @@ public class CninfoAnnouncementService {
         try {
             orgId = fetchOrgId(stockCode, market);
         } catch (Exception e) {
-            log.warn("cninfo 获取 orgId 失败: stockCode={}", stockCode, e);
+            log.warn("cninfo 获取 orgId 失败", e);
             result.errors.add("获取公司 orgId 失败: " + e.getMessage());
             return result;
         }

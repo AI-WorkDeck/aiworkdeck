@@ -10,11 +10,22 @@ import openai
 import pytest
 
 
+def image_policy_module():
+    import importlib.util
+    path = Path(__file__).parents[2] / 'services/ai_providers/image/image_policy.py'
+    spec = importlib.util.spec_from_file_location('image_policy_under_test', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def text_provider(transport):
     # Load only this provider class, avoiding the unrelated Gemini/Flask app import tree.
     source = Path(__file__).parents[2] / 'services/ai_providers/text/openai_provider.py'
     cls = next(n for n in ast.parse(source.read_text()).body if isinstance(n, ast.ClassDef))
     scope = {
+        'image_policy': image_policy_module(),
+        'time': __import__('time'),
         'TextProvider': object,
         'strip_think_tags': lambda text: text,
         'logger': __import__('logging').getLogger('test-text-provider'),

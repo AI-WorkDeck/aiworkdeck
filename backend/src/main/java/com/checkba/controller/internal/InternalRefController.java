@@ -10,9 +10,11 @@ import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.file.ProjectFileTextExtractor;
 import com.checkba.version.ProjectRepoService;
+import com.checkba.version.ProjectTreeManifestService;
 import com.checkba.version.VersionException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -86,6 +89,18 @@ public class InternalRefController {
     private final ProjectFileTextExtractor extractor;
     private final com.checkba.service.ProjectFileAccessService fileAccess;
 
+    private ProjectTreeManifestService manifests;
+
+    /** Which files are kept from the AI (dev-board#2801): everything read here goes to a model. */
+    @Autowired
+    public void setManifests(ProjectTreeManifestService manifests) {
+        this.manifests = manifests;
+    }
+
+    private Set<String> keptFromAi(long projectId) {
+        return manifests == null ? Set.of() : manifests.aiBlockedPaths(projectId, repoService.mainBranch());
+    }
+
     public InternalRefController(@Value("${ref.internal.serve:false}") boolean serve,
                                  @Value("${ref.internal.secret:}") String secret,
                                  AccountBindingRepository bindings,
@@ -132,13 +147,16 @@ public class InternalRefController {
         Long projectId = asLong(body == null ? null : body.get("remoteProjectId"));
         String path = str(body, "path");
         if (userId == null || projectId == null || path == null || path.isBlank()
-                || path.startsWith(MANIFEST_PREFIX)
+                || com.checkba.service.ProjectFileAccessService.pathKey(path).startsWith(MANIFEST_PREFIX)
                 || !members.hasReadPermission(projectId, userId)
                 || members.isClient(projectId, userId) || fileAccess.isClient(projectId, userId)) {
             return ResponseEntity.ok(fail(NO_ACCESS));
         }
         byte[] bytes;
         try {
+            if (keptFromAi(projectId).contains(com.checkba.service.ProjectFileAccessService.pathKey(path))) {
+                return ResponseEntity.ok(fail(com.checkba.service.ProjectFileAccessService.aiBlockedNotice()));
+            }
             bytes = repoService.readBlobAtCommit(projectId, repoService.mainBranch(), path);
         } catch (VersionException e) {
             // 50MB 闸是写给律师看的话术，透传；其余是仓库本身出问题，只说得出一句笼统的
@@ -235,11 +253,12 @@ public class InternalRefController {
             if (head == null) {
                 return;
             }
+            Set<String> kept = keptFromAi(projectId);
             for (String path : repoService.listPaths(projectId, head)) {
                 if (out.size() >= MAX_ENTRIES) {
                     return;
                 }
-                if (path == null || path.startsWith(MANIFEST_PREFIX)) {
+                if (path == null || path.startsWith(MANIFEST_PREFIX) || kept.contains(com.checkba.service.ProjectFileAccessService.pathKey(path))) {
                     continue;
                 }
                 String name = fileName(path);

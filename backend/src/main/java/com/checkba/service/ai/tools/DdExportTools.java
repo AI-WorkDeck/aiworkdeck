@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.repository.EvidenceLinkRepository;
 import com.checkba.service.DdExportService;
 import dev.langchain4j.agent.tool.P;
@@ -38,7 +39,7 @@ public class DdExportTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: dd_export called kind={}, format={}, docFileId={}", kind, format, docFileId);
+        log.info("Tool: dd_export called kind={}, format={}, docFileId={}", LogSafe.choice(kind), LogSafe.choice(format), docFileId);
         try {
             Long resolvedDocFileId = docFileId != null ? docFileId : resolveSoleDocFileId(projectId);
             DdExportService.ExportResult r = ddExportService.export(userId, projectId, resolvedDocFileId, kind, format);
@@ -46,11 +47,9 @@ public class DdExportTools implements AgentToolComponent {
                     r.path(), r.fileId(), r.rows());
             return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
                     java.util.Map.of("status", "success", "db_id", r.fileId(), "message", message));
-        } catch (IllegalArgumentException e) {
-            return "Error: " + e.getMessage();
         } catch (Exception e) {
             log.error("dd_export failed", e);
-            return "Error: " + e.getMessage();
+            return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + NewFileFailure.detail(e);
         }
     }
 

@@ -47,6 +47,7 @@ public class AgentRestartController {
         if (body.conversationId() == null || body.projectId() == null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         try { return Map.of("resumed", orchestrator.resumeRestart(body.conversationId(), body.projectId(), body.activeFileId(), user(session))); }
+        catch (AgentOrchestrator.MarkedSinceRestart marked) { return Map.of("resumed", false, "reason", "ai_blocked"); }
         catch (SecurityException denied) { throw new ResponseStatusException(HttpStatus.FORBIDDEN); }
     }
 }

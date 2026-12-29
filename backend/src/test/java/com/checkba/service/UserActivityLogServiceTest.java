@@ -20,7 +20,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,6 +43,7 @@ class UserActivityLogServiceTest {
 
     @Mock private UserActivityLogRepository repository;
     @Mock private ProjectRepository projectRepository;
+    @Mock private ProjectMemberService projectMemberService;
 
     @InjectMocks private UserActivityLogService service;
 
@@ -96,6 +96,7 @@ class UserActivityLogServiceTest {
         UserActivityLog withProject = log(5L);
         when(repository.findTop500ByUserIdOrderByTimestampDesc(USER))
                 .thenReturn(Arrays.asList(withProject));
+        when(projectMemberService.hasReadPermission(5L, USER)).thenReturn(true);
         when(projectRepository.findAllById(anyList()))
                 .thenReturn(Arrays.asList(project(5L, "并购项目")));
 
@@ -111,9 +112,6 @@ class UserActivityLogServiceTest {
 
         when(repository.findTop500ByUserIdOrderByTimestampDesc(USER))
                 .thenReturn(Arrays.asList(legacy, deletedProject));
-        when(projectRepository.findAllById(anyList()))
-                .thenReturn(Collections.emptyList());
-
         List<UserActivityLog> logs = service.getUserLogs(USER);
 
         assertNull(logs.get(0).getProjectName());
@@ -136,13 +134,13 @@ class UserActivityLogServiceTest {
 
     @Test
     void purgeOldDeletesRowsOlderThanRetentionWindow() {
-        when(repository.deleteByTimestampBefore(any())).thenReturn(3L);
+        when(repository.deleteExpiredExcept(any(), any())).thenReturn(3);
 
         service.purgeOld();
 
         org.mockito.ArgumentCaptor<java.time.LocalDateTime> captor =
                 org.mockito.ArgumentCaptor.forClass(java.time.LocalDateTime.class);
-        verify(repository).deleteByTimestampBefore(captor.capture());
+        verify(repository).deleteExpiredExcept(captor.capture(), eq("mobile_assistant_content"));
         long daysBeforeNow = java.time.Duration.between(captor.getValue(), java.time.LocalDateTime.now()).toDays();
         assertTrue(Math.abs(daysBeforeNow - UserActivityLogService.RETENTION_DAYS) <= 1,
                 "清理截止时间应约为「现在减保留天数」，实际相差 " + daysBeforeNow + " 天");

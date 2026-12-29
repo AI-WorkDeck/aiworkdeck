@@ -11,7 +11,7 @@
       @mouseenter="onHoverTop(m.id)"
     >
       <text class="amb-top-t">{{ m.label }}</text>
-      <view v-if="openId === m.id" class="amb-menu" @tap.stop>
+      <view v-if="openId === m.id" class="amb-menu awd-float awd-float-parent" @tap.stop>
         <template v-for="(it, i) in m.items">
           <view v-if="it.type === 'separator'" :key="'s' + i" class="amb-sep"></view>
           <view
@@ -26,7 +26,7 @@
             <text class="amb-label">{{ it.label }}</text>
             <text v-if="it.accel" class="amb-accel">{{ pretty(it.accel) }}</text>
             <text v-else-if="it.submenu" class="amb-accel">›</text>
-            <view v-if="it.submenu && subOpenId === it.id" class="amb-submenu">
+            <view v-if="it.submenu && subOpenId === it.id" class="amb-submenu awd-float">
               <view
                 v-for="sub in it.submenu"
                 :key="sub.id"
@@ -113,7 +113,7 @@ export default {
       // 但为了两平台内容一致，这里原样保留成一个「应用」菜单。
       this.menus = (payload.menus || []).map((m) => ({
         ...m,
-        label: m.label || 'AI WorkDeck',
+        label: m.label || this.$t('common.productName'),
       }))
     },
     toggle(id) {

@@ -427,7 +427,7 @@ public class GitHttpController {
             return auth.get();
         } catch (GitAccessDeniedException e) {
             if (e.statusCode() == 401) {
-                response.setHeader("WWW-Authenticate", "Basic realm=\"AIWorkdeck Git\"");
+                response.setHeader("WWW-Authenticate", "Basic realm=\"" + com.checkba.brand.BrandConfig.get().text("name.ascii") + " Git\"");
             }
             response.sendError(e.statusCode());
             return null;

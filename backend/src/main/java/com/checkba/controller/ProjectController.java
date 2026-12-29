@@ -58,6 +58,9 @@ public class ProjectController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.version.WorkSessionService workSessionService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectCreationPolicy projectCreationPolicy;
+
     public ProjectController(ProjectService projectService, ProjectMemberService projectMemberService,
                              com.checkba.service.LocalProjectService localProjectService,
                              com.checkba.storage.ProjectStorageResolver storageResolver) {
@@ -74,6 +77,9 @@ public class ProjectController {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) {
             throw new IllegalArgumentException("请先登录");
+        }
+        if (projectCreationPolicy != null) {
+            projectCreationPolicy.assertRoleAllowedIfPresent(userId);
         }
         var replay = projectService.findCreatedByRequestId(request, userId);
         if (replay.isPresent()) return replay.get();
@@ -182,7 +188,7 @@ public class ProjectController {
         if (userId == null) {
             throw new IllegalArgumentException("请先登录");
         }
-        if (!projectMemberService.hasReadPermission(id, userId)) {
+        if (!projectMemberService.hasReadPermission(id, userId) || projectMemberService.isClient(id, userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问此项目", "You do not have access to this project"));
         }
         java.nio.file.Path root = storageResolver.projectRoot(id);
@@ -207,7 +213,13 @@ public class ProjectController {
         if (!projectMemberService.hasReadPermission(id, userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问此项目", "You do not have access to this project"));
         }
-        return projectService.getProject(id);
+        Project project = projectService.getProject(id);
+        if (!projectMemberService.isClient(id, userId)) return project;
+        // 客户不看律师电脑上的文件夹位置；返回副本，不改受管实体
+        Project shown = new Project();
+        org.springframework.beans.BeanUtils.copyProperties(project, shown);
+        shown.setLocalRoot(null);
+        return shown;
     }
 
     /**

@@ -89,6 +89,13 @@ export default {
     create: "Neues Mandat",
   },
   template: "Vorlage",
+  templates: {
+    blank: "Leer",
+    litigation: "Assistent für Prozessführung",
+    nonlitigation: "Assistent für Transaktionen",
+    contract: "Vertragsprüfung",
+  },
+  defaultName: "Mein Assistent",
   createScope: "Zuständig für alle Mandate. Sie können das später ändern.",
   createAction: "Erstellen",
 }

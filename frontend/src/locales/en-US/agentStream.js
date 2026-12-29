@@ -27,11 +27,14 @@ export default {
   // Re-entrancy guard toast on send
   alreadyStreamingToast: 'AI is still running. Wait for it to finish or click Stop.',
   // Error messages
-  regionBlockedNotice: '> **This model is not available in your current network region**: models hosted overseas are blocked by their providers when accessed from a Mainland China network. Switch to the AI WorkDeck Cloud channel in Settings, or choose a model marked as available in both regions and resend.',
-  quotaExhaustedNotice: '> **AI service credits exhausted**: the balance or quota for the current channel has been used up. With your own key, top up with your provider (such as OpenRouter); with the AI WorkDeck Cloud channel, check your credit allocation on the account page.',
+  regionBlockedNotice: '> **This model is not available in your current network region**: models hosted overseas are blocked by their providers when accessed from a Mainland China network. Switch to the [[brand]] Cloud channel in Settings, or choose a model marked as available in both regions and resend.',
+  "quotaExhaustedNoTopUp": "> **AI service balance used up**: the balance or quota for the current channel has been used up. Please contact the operator of this service.",
+  quotaExhaustedNotice: '> **AI service balance used up**: the balance or quota for the current channel has been used up. With your own key, top up with your provider (such as OpenRouter); with the [[brand]] Cloud channel, check your balance on the account page.',
   contextOverflowNotice: '> **The conversation exceeds the model context window**: automatic compression was attempted but it still does not fit. Start a new conversation, or attach fewer or shorter files.',
   networkUnreachableNotice: '> **Network connection failed**: could not reach the AI service. The network may be disconnected, or there may be a problem with your network settings. Check your connection and send the message again.',
   dataPolicyUnavailableNotice: '> **The model is temporarily unavailable.** Try again in a moment, or pick another model.',
+  emptyAnswerNotice: '> The model gave no answer this time. Send your message again or choose another model. The steps already completed still count toward usage.',
+  emptyAnswerAfterChangeNotice: '> The model may already have made changes but gave no explanation. Check your files and schedule before you decide whether to send the message again. The steps already completed still count toward usage.',
   interruptedRunEndedNotice: '> **The connection was interrupted**: this run finished in the background while the connection was down, so the text above may be incomplete. Refresh the page or reopen this conversation to see the full record.',
   internalErrorNotice: '> **This run was interrupted by an internal error**: the work already done and the tool execution log have been saved and remain visible in the history. Send another message to continue; if this keeps happening, use the feedback button in the bottom-right corner to send us this conversation.',
   // Subtask progress rows
@@ -48,6 +51,7 @@ export default {
   docStreamReasonFlushFailed: 'stream_flush failed',
   docStreamReasonBlocked: 'the content could not be written into the document',
   docStreamReasonNoBody: 'the model did not emit any document body',
+  docStreamReasonNoTracking: 'this document can\'t track changes, so nothing was written',
   docStreamReasonNothingReceived: 'the document received no content',
   missingFileIdError: 'Missing file ID',
   fileNotFoundError: 'File not found',
@@ -81,6 +85,6 @@ export default {
   "bqtInsufficientPoints": "Not enough Baoqingtian points. Recharge points in the Baoqingtian app and try again.",
   "bqtOutstandingDebt": "A previous points deduction failed. Recharge points in the Baoqingtian app, then contact support.",
   "bqtUnavailable": "The Baoqingtian service is temporarily unavailable. Please try again later.",
-  "bqtRechargeViaBqt": "Baoqingtian members recharge or renew in the Baoqingtian app; AI WorkDeck does not take payments for this account.",
+  "bqtRechargeViaBqt": "Baoqingtian members recharge or renew in the Baoqingtian app; [[brand]] does not take payments for this account.",
   "stopConfirmedWithEdits": "Stopped. {count} document edits were already applied."
 }

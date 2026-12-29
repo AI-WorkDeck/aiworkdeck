@@ -7,6 +7,7 @@ import path from 'node:path'
 import { createHash, verify } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { DEFAULT_BRAND_DIR } from '../../brand/tools/lib/brand.mjs'
 
 const repo = 'AI-WorkDeck/aiworkdeck'
 const run = (command, args, options = {}) => execFileSync(command, args, { encoding: 'utf8', timeout: 120000, ...options }).trim()
@@ -82,10 +83,10 @@ export async function downloadBuild(kind, platform, root, evidenceDir) {
     assert(release.tag_name === `v${version}` && !release.draft && !release.prerelease, 'Requires published stable release')
     const manifestDir = path.join(dir, 'signed-manifest'); fs.mkdirSync(manifestDir)
     run('gh', ['release', 'download', `v${version}`, '--repo', repo, '--pattern', 'manifest.json', '--pattern', 'manifest.json.sig', '--dir', manifestDir])
-    const source = run('git', ['show', `${sha}:desktop/main/services/update-service.js`])
-    const key = source.match(/const UPDATE_PUBKEY_PEM = `([^`]+)`/)
-    assert(key, 'Pinned source production public key missing')
-    expected = signedInstaller(fs.readFileSync(path.join(manifestDir, 'manifest.json')), fs.readFileSync(path.join(manifestDir, 'manifest.json.sig'), 'utf8'), key[1], version, platform)
+    // The key is a constant in builds from before the brand folder, and a file of the default brand since.
+    const key = run('git', ['show', `${sha}:desktop/main/services/update-service.js`]).match(/const UPDATE_PUBKEY_PEM = `([^`]+)`/)?.[1]
+      || run('git', ['show', `${sha}:brand/${path.basename(DEFAULT_BRAND_DIR)}/keys/update.pub.pem`])
+    expected = signedInstaller(fs.readFileSync(path.join(manifestDir, 'manifest.json')), fs.readFileSync(path.join(manifestDir, 'manifest.json.sig'), 'utf8'), key, version, platform)
     assert.equal(release.assets.filter(asset => asset.name === expected.name).length, 1, 'Expected exactly one release installer')
     run('gh', ['release', 'download', `v${version}`, '--repo', repo, '--pattern', expected.name, '--dir', dir], { timeout: 600000 })
     await verifyInstaller(path.join(dir, expected.name), expected)

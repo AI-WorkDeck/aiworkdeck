@@ -84,7 +84,7 @@ public class PluginConnectionController {
         try {
             connections.callback(state, code);
             return ResponseEntity.ok().header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer")
-                    .body("连接成功，请返回 AI WorkDeck。Connected. You can return to AI WorkDeck.");
+                    .body(com.checkba.service.LangText.zh("连接成功，请返回 [[brand]]。") + com.checkba.service.LangText.en("Connected. You can return to [[brand]]."));
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer")
                     .body("连接未完成，请从插件设置重试。Connection failed. Please retry from plugin settings.");

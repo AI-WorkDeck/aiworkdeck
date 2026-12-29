@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +25,7 @@ public class CalculatorTools implements AgentToolComponent {
             + "何时用：回答里要给出比例相乘、金额换算、合计等任何计算结果时，先用它算，不要心算。\n"
             + "不用于：法定期限（用 deadline_compute）、需要循环或表格数据的计算（用 run_python）。")
     public String calculate(@P("算式，如 2.7137% × 0.983% 或 38亿 × 0.0348%") String expression) {
-        log.info("Tool: calculate called expression='{}'", expression);
+        log.info("Tool: calculate called expression='{}'", LogSafe.chars(expression));
         BigDecimal v;
         try {
             v = Arithmetic.evaluate(expression);

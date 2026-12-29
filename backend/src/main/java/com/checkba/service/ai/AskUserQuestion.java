@@ -34,15 +34,19 @@ import java.util.regex.Pattern;
  * 反问停机同一套 AWAITING_INPUT 语义。
  */
 public record AskUserQuestion(String id, String question, String header,
-                              List<Option> options, boolean multiSelect, boolean allowOther, String confirmKind) {
+                              List<Option> options, boolean multiSelect, boolean allowOther, String confirmKind,
+                              CardModel model) {
+
+    /** 交办确认卡上写的模型（dev-board#2817）：交办按它运行。其他提问为 null。 */
+    public record CardModel(String id, String name) {}
 
     /** 普通提问：前端照旧给「其他」自由输入。 */
     public AskUserQuestion(String id, String question, String header, List<Option> options, boolean multiSelect) {
-        this(id, question, header, options, multiSelect, true, null);
+        this(id, question, header, options, multiSelect, true, null, null);
     }
 
     public AskUserQuestion(String id, String question, String header, List<Option> options, boolean multiSelect, boolean allowOther) {
-        this(id, question, header, options, multiSelect, allowOther, null);
+        this(id, question, header, options, multiSelect, allowOther, null, null);
     }
 
     /**
@@ -51,12 +55,16 @@ public record AskUserQuestion(String id, String question, String header,
      * 事件载荷带 {@code allowOther:false}、标记带 {@code other="false"}；普通提问两处都不带。
      */
     public AskUserQuestion withoutOther() {
-        return new AskUserQuestion(id, question, header, options, multiSelect, false, confirmKind);
+        return new AskUserQuestion(id, question, header, options, multiSelect, false, confirmKind, model);
     }
 
     /** 确认卡类型（如 {@code "assignment"}）：前端据此直连确定性保存接口，不重跑第二轮模型。 */
     public AskUserQuestion withConfirmKind(String kind) {
-        return new AskUserQuestion(id, question, header, options, multiSelect, allowOther, kind);
+        return new AskUserQuestion(id, question, header, options, multiSelect, allowOther, kind, model);
+    }
+
+    public AskUserQuestion withModel(CardModel cardModel) {
+        return new AskUserQuestion(id, question, header, options, multiSelect, allowOther, confirmKind, cardModel);
     }
 
     /** 工具名（{@code AskUserTools} 的方法名必须与它一致，ToolDeclarationContractTest 钉着）。 */
@@ -69,6 +77,10 @@ public record AskUserQuestion(String id, String question, String header,
     public static final String MARKUP_KIND = "ask_user";
     /** 回答消息的开头标签（前端拼、后端据此认出「这是对提问的回答」）。 */
     public static final String ANSWER_TAG = "ask_user_answer";
+
+    AskUserQuestion withOptions(List<Option> named) {
+        return new AskUserQuestion(id, question, header, named, multiSelect, allowOther, confirmKind, model);
+    }
 
     static final int MIN_OPTIONS = 2;
     static final int MAX_OPTIONS = 4;
@@ -95,7 +107,11 @@ public record AskUserQuestion(String id, String question, String header,
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    public record Option(String label, String description) {
+    /** matterId 非空：标签原来只有案件编号，已换成案件名（{@link MatterChoices}）；编号只写进标记，不显示。 */
+    public record Option(String label, String description, Long matterId) {
+        public Option(String label, String description) {
+            this(label, description, null);
+        }
     }
 
     /** 一个进程内唯一、不可猜的短 id（只用于把回答对应到提问，不承担鉴权）。 */
@@ -231,12 +247,14 @@ public record AskUserQuestion(String id, String question, String header,
         if (multiSelect) sb.append(" multi=\"true\"");
         if (confirmKind != null && !confirmKind.isBlank()) sb.append(" confirm=\"").append(attr(confirmKind)).append('"');
         if (!allowOther) sb.append(" other=\"false\"");
+        if (model != null) sb.append(" model=\"").append(attr(model.id())).append("\" modelName=\"").append(attr(model.name())).append('"');
         sb.append('>').append(AgentTagProtocol.escape(question));
         for (Option o : options) {
             sb.append("\n<option");
             if (o.description() != null && !o.description().isBlank()) {
                 sb.append(" description=\"").append(attr(o.description())).append('"');
             }
+            if (o.matterId() != null) sb.append(" matter=\"").append(o.matterId()).append('"');
             sb.append('>').append(AgentTagProtocol.escape(o.label())).append("</option>");
         }
         sb.append("\n</question>\n");
@@ -261,6 +279,10 @@ public record AskUserQuestion(String id, String question, String header,
         payload.put("multiSelect", multiSelect);
         if (!allowOther) payload.put("allowOther", false);
         if (confirmKind != null && !confirmKind.isBlank()) payload.put("confirmKind", confirmKind);
+        if (model != null) {
+            payload.put("modelId", model.id());
+            payload.put("modelName", model.name());
+        }
         try {
             return MAPPER.writeValueAsString(payload);
         } catch (Exception e) {

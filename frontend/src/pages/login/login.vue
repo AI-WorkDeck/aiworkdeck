@@ -13,7 +13,7 @@
           <text class="back-arrow">‹</text>
           <text>{{ $t('shell.back') || '返回' }}</text>
         </view>
-        <image class="nav-logo brand-mark awd-brand-logo" src="/static/logo_full_v2.png" mode="heightFix" />
+        <image class="nav-logo brand-mark" :class="{ 'awd-brand-logo': logo.recolour }" :src="logo.src" mode="heightFix" />
       </view>
       <view class="nav-right">
         <text class="nav-item">{{ $t('account.guideNav') }}</text>
@@ -23,7 +23,7 @@
     </view>
 
     <view class="main-layout">
-      <!-- 左栏：与桌面解锁页同一套品牌展示（BrandShowcase，文案以 design/copy/brand-copy.json 为准）。
+      <!-- 左栏：与桌面解锁页同一套品牌展示（BrandShowcase，文案以 brand/aiworkdeck/copy.json 为准）。
            只换视觉，登录逻辑一行不动（设计 2026-09-23 §2.5）。 -->
       <view class="showcase-section">
         <BrandShowcase />
@@ -35,7 +35,7 @@
           <view class="card-header">
             <image class="card-logo" src="/static/iconmark_v2.png" mode="heightFix" />
             <view class="card-texts">
-              <text class="product-name">AI WorkDeck</text>
+              <text class="product-name">{{ $t('common.productName') }}</text>
               <text class="product-subtitle">{{ $t('account.productSubtitle') }}</text>
             </view>
           </view>
@@ -124,6 +124,7 @@
 </template>
 
 <script>
+import { brandLogo } from '@/utils/brandLogo.js'
 import { errorText } from '@/utils/errorToast.js'
 import { login, register, getMyProjects, sendSmsCode, sendMailCode } from '@/services/api.js'
 import { saveSession, getSessionId, getCurrentUser } from '@/utils/auth.js'
@@ -167,6 +168,9 @@ export default {
     if (this.smsCountdownTimer) clearInterval(this.smsCountdownTimer)
   },
   computed: {
+    logo() {
+      return brandLogo(this.$i18n.locale)
+    },
     canGoBack() {
       try {
         return typeof getCurrentPages === 'function' && getCurrentPages().length > 1;
@@ -496,8 +500,8 @@ export default {
 .glass-card {
   width: 440px;
   background: var(--awd-glass);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(var(--awd-blur-card));
+  -webkit-backdrop-filter: blur(var(--awd-blur-card));
   border: 1px solid var(--awd-glass-border);
   border-radius: var(--awd-radius-lg);
   padding: var(--awd-space-8);

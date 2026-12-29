@@ -34,6 +34,10 @@ public class ImProjectFiles implements ImProjectActionHandler {
     private final ProjectCatalogService catalog;
     private final StorageServiceFactory storage;
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.CloudStorageQuotaService quota;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.UserRepository users;
 
     public ImProjectFiles(ImGatewayService gateway, ProjectMemberService access, ProjectRepository projects,
             ProjectFileService files, ProjectFileAccessService fileAccess, ProjectCatalogService catalog, StorageServiceFactory storage, ObjectMapper json) {
@@ -51,7 +55,8 @@ public class ImProjectFiles implements ImProjectActionHandler {
         if (userId == null || projectId == null || !access.hasReadPermission(projectId, userId))
             throw new IllegalArgumentException(com.checkba.service.LangText.of("没有当前项目的访问权限", "You do not have access to the current project"));
         gateway.assertAccountScope(accountScope);
-        projects.lockForImWrite(projectId).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("项目不存在", "Project not found")));
+        // Creating the identity file writes through the storage quota, so the owner rows come before the project here too.
+        lockOwnersThenProject(projectId);
         String uid = identity(userId, projectId, accountScope);
         gateway.assertAccountScope(accountScope);
         return uid;
@@ -105,17 +110,19 @@ public class ImProjectFiles implements ImProjectActionHandler {
 
     @Override @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Object execute(Long userId, Long projectId, String action, Map<String, Object> params) {
-        if (projectId == null || userId == null || !("sendFile".equals(action)
-                ? access.hasReadPermission(projectId, userId) : access.hasWritePermission(projectId, userId))) {
-            throw new IllegalArgumentException(com.checkba.service.LangText.of("没有此项目的文件操作权限", "You do not have file operation permission in this project"));
-        }
+        requireFileAccess(userId, projectId, action);
         String accountScope = gateway.captureAccountScope();
         String conversationId = uuid(params.get("conversationId"));
+        // On the server the IM calls below run in this transaction and hold the conversation row until it ends, so the
+        // rows that come before it in the lock order are taken first. On a desktop they run on the case server.
+        if (gateway.sharesTransaction()) lockOwnersThenProject(projectId);
         // Membership is always rechecked remotely, even for a previously imported attachment.
         remote(userId, accountScope, "members", Map.of("conversationId", conversationId));
         // Serialize identity creation and imports so a losing transaction cannot remove a winner's files.
         projects.lockForImWrite(projectId)
                 .orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("项目不存在", "Project not found")));
+        // Checked again now that every lock is held: a removal that committed while this request waited counts.
+        requireFileAccess(userId, projectId, action);
         return switch (action) {
             case "import" -> importAttachment(userId, projectId, conversationId, uuid(params.get("attachmentId")), accountScope);
             case "binding" -> bind(userId, projectId, conversationId, accountScope);
@@ -123,6 +130,33 @@ public class ImProjectFiles implements ImProjectActionHandler {
             case "sendFile" -> sendFile(userId, projectId, conversationId, params, accountScope);
             default -> throw new IllegalArgumentException(com.checkba.service.LangText.of("不支持的项目操作", "Unsupported project action"));
         };
+    }
+
+    private void requireFileAccess(Long userId, Long projectId, String action) {
+        if (projectId == null || userId == null || !("sendFile".equals(action)
+                ? access.hasReadPermission(projectId, userId) : access.hasWritePermission(projectId, userId))) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("没有此项目的文件操作权限", "You do not have file operation permission in this project"));
+        }
+    }
+
+    /**
+     * Lock order shared with removal, identity setup, the storage quota and cloud Git writes (dev-board#2967): the
+     * user rows this project's writes lock (its billing owner and, with storage quotas on, its owner; one row when they
+     * are the same user, in id order otherwise), then the project. A desktop has no such rows to take and only locks
+     * the project, as before.
+     */
+    private void lockOwnersThenProject(Long projectId) {
+        if (gateway.sharesTransaction() && users != null) {
+            var project = projects.findById(projectId)
+                    .orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("项目不存在", "Project not found")));
+            SortedSet<Long> owners = new TreeSet<>();
+            if (project.getCloudBillingOwnerId() != null) owners.add(project.getCloudBillingOwnerId());
+            if (quota != null && quota.isEnabled() && project.getUserId() != null) owners.add(project.getUserId());
+            for (Long owner : owners) users.lockStorageOwner(owner)
+                    .orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found")));
+        }
+        projects.lockForImWrite(projectId)
+                .orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("项目不存在", "Project not found")));
     }
 
     private Map<String, Object> bind(Long userId, Long projectId, String conversationId, String accountScope) {

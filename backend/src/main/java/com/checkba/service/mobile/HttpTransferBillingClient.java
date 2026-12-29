@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -70,7 +71,7 @@ public class HttpTransferBillingClient implements TransferBillingClient {
         int credits = json.path("credits").asInt();
         Long balanceCents = json.hasNonNull("balanceCents") ? json.path("balanceCents").asLong() : null;
         Double exactCents = json.path("exactCents").isNumber() ? json.path("exactCents").asDouble() : null;
-        return new QuoteResult(credits, exactCents, balanceCents);
+        return new QuoteResult(credits, exactCents, balanceCents, json.path("currency").textValue());
     }
 
     @Override
@@ -166,7 +167,7 @@ public class HttpTransferBillingClient implements TransferBillingClient {
             try {
                 return om.readTree(resp.body());
             } catch (Exception e) {
-                log.warn("跨设备传输计费响应解析失败: body={}", resp.body());
+                log.warn("跨设备传输计费响应解析失败: body={}", LogSafe.chars(resp.body()));
                 throw unavailable();
             }
         }
@@ -178,8 +179,8 @@ public class HttpTransferBillingClient implements TransferBillingClient {
                             : (json.hasNonNull("requiredCents") ? json.path("requiredCents").asInt() : null);
                     Long available = json.hasNonNull("availableCents") ? json.path("availableCents").asLong() : null;
                     throw new TransferBillingException(TransferBillingException.Kind.NO_CREDITS,
-                            LangText.of("Credits 余额不足，请前往官网充值后重试",
-                                    "Insufficient Credits balance. Please top up on the website and try again."),
+                            com.checkba.service.account.TopUp.text("creditsUsedUp", "账户余额不足，请前往官网充值后重试",
+                                    "Your balance is insufficient. Top up on the website and try again"),
                             required, available);
                 }
             } catch (TransferBillingException e) {
@@ -188,7 +189,7 @@ public class HttpTransferBillingClient implements TransferBillingClient {
                 // 409 体解析不出来按未知错误处理，落到下面的 UNAVAILABLE
             }
         }
-        log.warn("跨设备传输计费调用失败: status={}, body={}", status, resp.body());
+        log.warn("跨设备传输计费调用失败: {}", LogSafe.upstream(status, resp.body(), null));
         throw unavailable();
     }
 

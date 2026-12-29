@@ -30,7 +30,7 @@
     <span class="rail-ticks" aria-hidden="true">
       <span v-for="turn in turns" :key="turn.key" class="rail-tick" :class="tickClass(turn)"><i></i></span>
     </span>
-    <div v-if="open" ref="panelRef" class="rail-panel">
+    <div v-if="open" ref="panelRef" class="rail-panel awd-float">
       <button
         v-for="(turn, i) in turns"
         :key="turn.key"

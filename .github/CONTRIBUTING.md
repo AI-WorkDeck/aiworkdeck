@@ -2,7 +2,11 @@
 
 Thank you for your interest in contributing to AI WorkDeck! We welcome contributions from the community to help improve the kernel.
 
-New here? The project's governance — roles, the contributor → reviewer → maintainer ladder, and the RFC process for substantial changes — is described in [GOVERNANCE.md](../GOVERNANCE.md). Current maintainers are listed in [MAINTAINERS.md](../MAINTAINERS.md). Some issues carry cash bounties — see [BOUNTIES.md](../BOUNTIES.md).
+We do not pay for contributions and have no bounty program. Please do not open paid proposals.
+
+我们不为贡献付费，也没有赏金计划，请不要提交有偿提案。
+
+New here? The project's governance — roles, the contributor → reviewer → maintainer ladder, and the RFC process for substantial changes — is described in [GOVERNANCE.md](../GOVERNANCE.md). Current maintainers are listed in [MAINTAINERS.md](../MAINTAINERS.md).
 
 ## Licensing & CLA
 
@@ -22,6 +26,8 @@ Signing is automatic in the PR flow: on your first pull request, the CLA Assista
 2. **Create a new branch** for your feature or bugfix.
 3. **Commit your changes** with clear, descriptive commit messages.
 4. **Push to your branch** and submit a **Pull Request (PR)**.
+
+If your clone on Windows is older than the `.gitattributes` file, clone the repository again: Git does not change the line ends of files that are already checked out.
 
 For substantial changes (new subsystems, public API or plugin-SDK contract changes), open an [RFC](../rfcs/0000-template.md) first — see [GOVERNANCE.md](../GOVERNANCE.md#rfc-process).
 

@@ -239,19 +239,19 @@ public class PlatformAiKeyService {
         }
         AccountBinding binding = bindingRepository.findByUserId(userId)
                 .orElseThrow(() -> new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.of("该账号尚未通过账户 Key 完成直连，无法刷新平台 AI 通道额度",
-                                "This account has not been connected via an account key yet; the platform AI channel Credits cannot be refreshed")));
+                        LangText.of("该账号尚未通过账户 Key 完成直连，无法刷新平台 AI 通道",
+                                "This account has not been connected via an account key yet; the platform AI channel cannot be refreshed")));
         Map<String, Object> me = accountService.fetchProfileWith(key);
         Object accountId = me.get("accountId");
         if (accountId == null || String.valueOf(accountId).isBlank()) {
             throw new AccountException(AccountException.Kind.MALFORMED,
-                    LangText.of("官网账户信息缺少 accountId 字段，本服务器暂无法完成额度刷新",
-                            "The website account information is missing the accountId field; this server cannot refresh Credits yet"));
+                    LangText.of("官网账户信息缺少 accountId 字段，本服务器暂无法刷新平台 AI 通道",
+                            "The website account information is missing the accountId field; this server cannot refresh the platform AI channel yet"));
         }
         if (!binding.getExternalAccountId().equals(String.valueOf(accountId))) {
             throw new AccountException(AccountException.Kind.CONFLICT,
-                    LangText.of("这枚账户 Key 属于另一个 AI WorkDeck 账户，与本账号的直连关系不一致",
-                            "This account key belongs to a different AI WorkDeck account and does not match this account's connection"));
+                    LangText.branded("这枚账户 Key 属于另一个 [[brand]] 账户，与本账号的直连关系不一致",
+                            "This account key belongs to a different [[brand]] account and does not match this account's connection"));
         }
         provision(userId, key);
     }

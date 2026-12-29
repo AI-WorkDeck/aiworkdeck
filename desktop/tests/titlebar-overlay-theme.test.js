@@ -21,7 +21,7 @@ const vm = require('node:vm')
 const { EventEmitter } = require('node:events')
 
 const source = fs.readFileSync(path.join(__dirname, '../main/main.js'), 'utf8')
-const palette = JSON.parse(fs.readFileSync(path.join(__dirname, '../../design/tokens/awd-palette.json'), 'utf8'))
+const palette = JSON.parse(fs.readFileSync(path.join(__dirname, '../../brand/aiworkdeck/palette.json'), 'utf8'))
 
 function section(from, to) {
   const start = source.indexOf(from)
@@ -74,6 +74,8 @@ function harness({ platform = 'win32', systemDark = false } = {}) {
   app.isPackaged = false
   const context = vm.createContext({
     app, BrowserWindow: Window, path, console, nativeTheme,
+    // 毛玻璃关着：建窗参数与窗控配色和以前一样（window-glass.test.js 管开着的情形）
+    windowGlass: { windowOptions: () => ({ backgroundColor: require('../main/brand').brand.palette[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].bg }), isGlass: () => false, created() {}, changed() {}, readPower() {} },
     process: { platform, env: {} }, __dirname: path.join(__dirname, '../main'),
     screen: {
       getPrimaryDisplay: () => ({ workAreaSize: { width: 1400, height: 900 } }),
@@ -88,6 +90,7 @@ function harness({ platform = 'win32', systemDark = false } = {}) {
         './reload-guard': { attachReloadGuard: () => true },
         './services/backend-request-gate': require('../main/services/backend-request-gate'),
         './services/backend-access-token': require('../main/services/backend-access-token'),
+        './brand': require('../main/brand'),
         './window-state': require('../main/window-state'),
         './navigation-guard': require('../main/navigation-guard'),
         './renderer-recovery': require('../main/renderer-recovery'),

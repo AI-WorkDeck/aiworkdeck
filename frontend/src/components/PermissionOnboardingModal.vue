@@ -7,7 +7,7 @@
 -->
 <template>
   <div class="awd-perm-root">
-    <div v-awd-modal="dismissModal" v-if="visible" class="awd-perm-mask" @click.self="dismissModal">
+    <div v-awd-modal="dismissModal" v-if="visible" class="awd-perm-mask awd-scrim" @click.self="dismissModal">
       <div class="awd-perm-dialog" role="dialog" aria-modal="true">
         <div class="awd-perm-header">
           <div class="awd-perm-header-top">
@@ -76,11 +76,11 @@
             @dragstart="onAppCardDragStart"
           >
             <div class="awd-perm-drag-app">
-              <img v-if="appIconDataUrl" class="awd-perm-drag-icon" :src="appIconDataUrl" alt="AI WorkDeck" />
-              <div v-else class="awd-perm-drag-icon-fallback">AW</div>
+              <img v-if="appIconDataUrl" class="awd-perm-drag-icon" :src="appIconDataUrl" :alt="$t('common.productName')" />
+              <div v-else class="awd-perm-drag-icon-fallback">{{ initials }}</div>
               <div class="awd-perm-drag-meta">
                 <div class="awd-perm-drag-name">{{ appBundleName }}</div>
-                <div class="awd-perm-drag-path">{{ appBundlePath || '/Applications/AI WorkDeck.app' }}</div>
+                <div class="awd-perm-drag-path">{{ appBundlePath || `/Applications/${appBundleName}` }}</div>
               </div>
             </div>
             <div class="awd-perm-drag-pill">{{ $t('admin.permissionsDragActionPill') }}</div>
@@ -134,7 +134,7 @@ export default {
       visible: false,
       supported: false,
       items: [],
-      appBundleName: 'AI WorkDeck.app',
+      appBundleName: this.$t('common.productName') + '.app',
       appBundlePath: '',
       appIconDataUrl: '',
       focusedId: 'fullDiskAccess',
@@ -145,6 +145,9 @@ export default {
     }
   },
   computed: {
+    initials() {
+      return this.$t('common.productName').split(/\s+/).map((word) => word.slice(0, 1)).join('').slice(0, 2)
+    },
     displayItems() {
       const normalized = normalizePermissionItems(this.items, { wechat: this.siteId === 'cn' })
       const metaById = {
@@ -339,7 +342,7 @@ export default {
   inset: 0;
   z-index: 9998;
   background: var(--awd-overlay);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(var(--awd-blur-dialog));
   display: flex;
   align-items: center;
   justify-content: center;

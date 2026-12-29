@@ -20,7 +20,7 @@ public class AiModelProperties {
 
     /**
      * 模型提供商（三档，2026-08 收敛）：
-     * - AWD_CLOUD：平台通道「AI WorkDeck 云端」——密钥由官网按账户 provision，
+     * - AWD_CLOUD：平台通道「本产品 云端」——密钥由官网按账户 provision，
      *   仍走 OpenRouter，但用户不必自备 key（Spec §3）。未连接账户时不可选。
      * - OPENROUTER: OpenRouter（OpenAI 兼容），用户自备 Key
      * - OLLAMA：本地 Ollama 服务，离线/实验档，只支持 ASK 模式
@@ -34,8 +34,18 @@ public class AiModelProperties {
         OLLAMA,
         OPENROUTER,
         AWD_CLOUD,
+        /**
+         * The user's own AI account (dev-board#2863). Decided by {@code ai.own.active}
+         * ({@link com.checkba.service.ai.own.OwnAiSelection}); never stored as {@code ai.activeProvider}.
+         */
+        OWN_ACCOUNT,
         /** 本地开发模拟模型，只由 ai.mock.enabled 打开（见 MockAiGuard），不能在设置页或 yml 里选中 */
-        MOCK
+        MOCK;
+
+        /** May this be stored as {@code ai.activeProvider}. */
+        public boolean storable() {
+            return this != MOCK && this != OWN_ACCOUNT;
+        }
     }
 
     /**

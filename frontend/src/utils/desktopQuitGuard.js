@@ -24,6 +24,10 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
       attemptId = globalThis.crypto.randomUUID()
       abortPending = null
       const attempt = { attemptId }
+      // 暂停请求是否被服务接过：从没接过的，就不可能有任务停在半路等恢复（dev-board#2946）
+      let reached = false
+      // 撤销接口不通时，是否可能有任务停着等恢复：服务明说正在跑、已暂停都是 0 才算没有
+      let busy = false
       pending = (async () => {
         let started = now()
         const checkCancelled = () => {
@@ -41,7 +45,16 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
           await report('pausing')
           while (true) {
             check()
-            const state = await prepare(attempt)
+            let state
+            try {
+              state = await prepare(attempt)
+            } catch (error) {
+              // 本机服务停了：没有任务能停在半路，照常检查哪些没存上，按实际情况说
+              if (!reached && serviceUnreachable(error)) break
+              throw error
+            }
+            reached = true
+            busy = !(state && state.running === 0 && state.suspended === 0)
             check()
             if (state?.ready === true) break
             await wait(300)
@@ -49,7 +62,7 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
           await report('saving')
           const result = await flush()
           check()
-          if (result.failed) throw new Error(errorText('saveFailed'))
+          if (result.failed) throw new Error(errorText(saveFailedKey(result)))
           if (confirm) {
             await report('confirming')
             const accepted = await confirm({ isCurrent: () => current === generation })
@@ -59,14 +72,15 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
             // Recheck saves before ACK in case the confirmation itself edited a file.
             started = now()
             await report('saving')
-            const finalSave = await flush()
+            // final：最后一道。这时还有没存上的就不能放行（dev-board#2954 复审 A-1）
+            const finalSave = await flush({ final: true })
             check()
-            if (finalSave.failed) throw new Error(errorText('saveFailed'))
+            if (finalSave.failed) throw new Error(errorText(saveFailedKey(finalSave)))
           }
           return { ok: true }
         } catch (error) {
           let recoveryPending = false
-          try { recoveryPending = (await abortOnce())?.paused > 0 } catch (_) { recoveryPending = true }
+          try { recoveryPending = (await abortOnce())?.paused > 0 } catch (_) { recoveryPending = busy }
           return { ok: false, ...(error.cancelled && !recoveryPending ? { cancelled: true } : {}), error: (error.message || errorText('saveFailed'))
             + (recoveryPending ? '\n' + errorText('recoveryPending') : '') }
         } finally {
@@ -78,13 +92,27 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
   }
 }
 
+/** 请求根本没到本机服务（连接被拒、断开）；超时不算，服务可能还在干活 */
+const serviceUnreachable = (error) => {
+  const text = String(error?.errMsg || '')
+  return /request:fail/i.test(text) && !/timeout/i.test(text)
+}
+
+/** 没存上的是文档、是案件信息，还是都有 */
+const saveFailedKey = ({ failed, profile = 0 }) => (!profile ? 'saveFailed' : profile < failed ? 'saveFailedBoth' : 'saveFailedProfile')
+
 const workbenches = new Map()
-export function registerQuitSave(owner, save) { workbenches.set(owner, { save }) }
+/** profile：这一处存的是案件信息，不是文档 */
+export function registerQuitSave(owner, save, { profile = false } = {}) { workbenches.set(owner, { save, profile }) }
 export function unregisterQuitSave(owner) { workbenches.delete(owner) }
-export async function flushQuitWorkbenches() {
+export async function flushQuitWorkbenches(options) {
   let failed = 0
-  for (const { save } of workbenches.values()) {
-    try { failed += (await save()).failed || 0 } catch (_) { failed++ }
+  let profileFailed = 0
+  for (const { save, profile } of workbenches.values()) {
+    let count
+    try { count = (await save(options)).failed || 0 } catch (_) { count = 1 }
+    failed += count
+    if (profile) profileFailed += count
   }
-  return { failed }
+  return profileFailed ? { failed, profile: profileFailed } : { failed }
 }

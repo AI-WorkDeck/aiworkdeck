@@ -48,9 +48,9 @@ class MobileWorkspaceSyncHttpTest {
         var identity=mock(LocalIdentityService.class);when(identity.localUserId()).thenReturn(7L);
         var project=new Project();project.setId(42L);project.setName("Synthetic project");project.setUserId(7L);
         when(projects.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of(project));
-        when(tasks.listByProject(42L,null,null)).thenReturn(List.of(Map.of("id",3L,"title","Review draft","dueDate",LocalDate.of(2026,11,2),
+        when(tasks.listByProjectFor(any(),eq(42L),any(),any(),any())).thenReturn(List.of(Map.of("id",3L,"title","Review draft","dueDate",LocalDate.of(2026,11,2),
                 "dueTime",LocalTime.of(9,30),"status","OPEN","remindBefore",60,"files",List.of(Map.of("fileId",4L,"fileName","Draft.docx")))));
-        when(profiles.getProfile(42L)).thenReturn(List.of(Map.of("key","client","value","Synthetic client")));
+        when(profiles.getProfileFor(any(),eq(42L))).thenReturn(List.of(Map.of("key","client","value","Synthetic client")));
         server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         server.createContext("/api/mobile",ex->{
             String path=ex.getRequestURI().getPath();
@@ -93,6 +93,14 @@ class MobileWorkspaceSyncHttpTest {
         assertEquals(1,summaries.size());assertTrue(summaries.get(0).path("context").asText().contains("Synthetic client"));
         assertFalse(summaries.get(0).has("sources"));assertFalse(summaries.get(0).toString().contains("awdk_fixture"));
     }
+    /** dev-board#2801: the cloud writes its summary from these facts, so names of files kept from the AI go first. */
+    @Test void factsForTheSummaryDoNotNameFilesKeptFromTheAi() {
+        var access=mock(ProjectFileAccessService.class);
+        when(access.hideBlockedNames(eq(42L),contains("Synthetic client"))).thenReturn("masked facts");
+        ReflectionTestUtils.setField(client,"mobileFileAccess",access);
+        client.syncMobileAssistant();
+        assertEquals("masked facts",summaries.get(0).path("context").asText());
+    }
     @Test void absentConsentOrExpiredSubscriptionDoesNotEvenReadLocalProjectContent() {
         enabled=false;client.syncMobileCalendar();client.syncMobileAssistant();verifyNoInteractions(tasks,profiles);
         enabled=true;subscribed=false;client.syncMobileCalendar();client.syncMobileAssistant();verifyNoInteractions(tasks,profiles);
@@ -102,7 +110,7 @@ class MobileWorkspaceSyncHttpTest {
         switchAccount=true;client.syncMobileCalendar();assertTrue(calendar.isEmpty());verifyNoInteractions(tasks);
     }
     @Test void incompleteLocalReadNeverReplacesRemoteSnapshotWithAnEmptyList() {
-        when(tasks.listByProject(42L,null,null)).thenThrow(new IllegalStateException("read failed"));
+        when(tasks.listByProjectFor(any(),eq(42L),any(),any(),any())).thenThrow(new IllegalStateException("read failed"));
         client.syncMobileCalendar();assertTrue(calendar.isEmpty());
     }
     @Test void accountSwitchDuringDirectoryCannotReadOrPublishOldAccountContent() {
@@ -121,7 +129,7 @@ class MobileWorkspaceSyncHttpTest {
         client.syncMobileCalendar();client.syncMobileAssistant();
         assertEquals(1,calendar.size());assertEquals(1,calendar.get(0).path("events").size());
         assertEquals(List.of("42"),summaries.stream().map(s -> s.path("projectKey").asText()).toList());
-        verify(tasks,never()).listByProject(43L,null,null);
+        verify(tasks,never()).listByProjectFor(any(),eq(43L),any(),any(),any());
     }
     @Test void emptyLocalInstanceCannotEraseAnotherInstancesCalendarOrSummaries() {
         when(projects.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of());
@@ -141,7 +149,7 @@ class MobileWorkspaceSyncHttpTest {
         List<Map<String,Object>> history=new ArrayList<>(java.util.Collections.nCopies(5000,
                 Map.of("id",3L,"projectId",42L,"title","Overdue without reminder","dueDate",LocalDate.of(2020,1,1),"status","OPEN")));
         history.add(Map.of("id",9L,"projectId",42L,"title","Upcoming deadline","dueDate",LocalDate.of(2026,11,2),"status","OPEN","remindBefore",60));
-        when(tasks.listByProject(42L,null,null)).thenReturn(history);
+        when(tasks.listByProjectFor(any(),eq(42L),any(),any(),any())).thenReturn(history);
         client.syncMobileCalendar();
         assertEquals(1,calendar.size());
         assertEquals(5000,calendar.get(0).path("events").size());
@@ -153,7 +161,7 @@ class MobileWorkspaceSyncHttpTest {
         var first=projects.findByUserIdOrderByCreatedAtDesc(7L).get(0);
         var second=new Project();second.setId(43L);second.setName("Second synthetic project");second.setUserId(7L);
         when(projects.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of(first,second));
-        when(tasks.listByProject(43L,null,null)).thenReturn(List.of(Map.of("id",5L,"title","Second task","dueDate",LocalDate.of(2026,11,3),"status","OPEN")));
-        when(profiles.getProfile(43L)).thenReturn(List.of());
+        when(tasks.listByProjectFor(any(),eq(43L),any(),any(),any())).thenReturn(List.of(Map.of("id",5L,"title","Second task","dueDate",LocalDate.of(2026,11,3),"status","OPEN")));
+        when(profiles.getProfileFor(any(),eq(43L))).thenReturn(List.of());
     }
 }

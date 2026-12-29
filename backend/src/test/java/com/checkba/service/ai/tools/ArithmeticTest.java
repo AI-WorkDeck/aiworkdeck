@@ -92,4 +92,20 @@ class ArithmeticTest {
         assertTrue(tools.calculate("38亿 × 0.0348%").contains("132.24万"));
         assertTrue(tools.calculate("1 / 0").startsWith("错误："));
     }
+
+    /** dev-board#2588 真实模型复验：对的星期被当成算错，模型「更正」成了错的。 */
+    @Test
+    void weekdayStepsAndWholeQuotientsAreNotErrors() {
+        for (String s : new String[] {
+                "相隔 433 天，433 ÷ 7 = 61 周余 6 天，星期三 + 6 = 星期二。",
+                "共 68 天，68 ÷ 7 = 9 周余 5 天，周四 + 5 = 周二。", "- 68 ÷ 7 = 9周余5天（9×7=63，68-63=5）",
+                "432 ÷ 7 = 61，往后推几天就是星期几", "433 days: 433 / 7 = 61 weeks and 6 days",
+                "100 ÷ 7 = 14 余 2", "100 ÷ 7 = 14 remainder 2", "100 ÷ 7 = 14 ... 2", "19 ÷ 5 = 3（取整）", "19 ÷ 5 ≈ 4", "150 ÷ 100 ≈ 2", "433 ÷ 7 = 62 周少 1 天", "缴费截止日距今 433 ÷ 7 = 61 周余 6 天", "19 ÷ 5 = 约 4", "19 ÷ 5 = 3，向下取整"})
+            assertTrue(Arithmetic.findMismatches(s).isEmpty(), s + Arithmetic.findMismatches(s));
+        for (String s : new String[] {"100 × 3 = 400", "赔偿 100 × 3 = 400 元，5 天内付清", "100 ÷ 7 = 15 余 2", "100 ÷ 6 = 16 余 5", "19 ÷ 5 = 3", "700万 ÷ 7 = 10万，每人一份",
+                // 句子里有「天 / 周」但说的是钱
+                "日租金：70000 ÷ 7 = 100000 元。", "一周工资 7000 / 7 = 900 元/天", "Daily rate 7000 / 7 = 700 per day", "每天租金 7000 ÷ 7 = 1200 元。", "周租金 100 ÷ 7 = 15，按 2 周计",
+                "433 ÷ 7 = 50 周，星期三", "100 ÷ 7 = 15 余 2，星期三", "190 ÷ 100 ≈ 1 倍", "19 ÷ 5 ≈ 3"})
+            assertEquals(1, Arithmetic.findMismatches(s).size(), s);
+    }
 }

@@ -45,11 +45,10 @@ public class FeedbackContextCollector {
         if (csv != null && !csv.isBlank()) {
             return List.of(csv.split(","));
         }
-        // 默认两处：打包态桌面壳把 java 的输出写到 ~/.aiworkdeck/logs/backend.log；
+        // 默认两处：打包态桌面壳把 java 的输出写到 ${awd.data-dir}/logs/backend.log；
         // dev 态 restart-backend.sh 写在 backend/app.log（相对工作目录）。
-        String home = System.getProperty("user.home", "");
         return List.of(
-                Paths.get(home, ".aiworkdeck", "logs", "backend.log").toString(),
+                com.checkba.brand.BrandConfig.get().dataDir().resolve("logs/backend.log").toString(),
                 "app.log");
     }
 

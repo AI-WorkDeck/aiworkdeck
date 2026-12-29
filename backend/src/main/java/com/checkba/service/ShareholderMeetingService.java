@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.ShareholderMeetingCheck;
 import com.checkba.repository.ProjectFileRepository;
@@ -332,7 +333,7 @@ public class ShareholderMeetingService {
             info.put("fileId", saved.getId());
             info.put("fileName", saved.getName());
         } catch (Exception e) {
-            log.warn("巨潮公告下载失败: {}", ann.title(), e);
+            log.warn("巨潮公告下载失败: {}", LogSafe.chars(ann.title()), e);
             errors.add(ann.title() + LangText.of("：下载失败 ", ": download failed ") + e.getMessage());
         }
         return info;

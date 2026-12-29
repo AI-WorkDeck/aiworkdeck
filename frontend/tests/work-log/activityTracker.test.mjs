@@ -210,3 +210,44 @@ test('非文件标签的字符串 id 上报为 null，时长和名称照记；�
   assert.equal(calls[0][1], null)
   t.setRecording(false)
 })
+
+// dev-board#2665：客户成员不做工作记录。页面的真方法 + 真 ActivityTracker。
+test('客户成员：不采集、不弹告知、不发请求；律师照旧', async () => {
+  const vue = fs.readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const cut = (from, to) => { const i = vue.indexOf(from); assert.ok(i >= 0, from); return vue.slice(i, vue.indexOf(to, i)) }
+  const methods = cut('    startActivityTracking() {', '    // OCR 采集与浮层生命周期方法组已外置（Phase 3c）')
+  const onLoad = cut('    if (this.isClientView) activityTracker.stop()', '\n')
+  const onShow = cut('    this.isRecording = this.hasNamedProject', '\n')
+  // 两个键按浏览器存、不分账号：客户成员不受它们影响，也不改写它们
+  const cases = [[true], [true, true, 'pending'], [true, true, 'shown'], [true, false, 'shown'], [false]]
+  for (const [client, recording, notice] of cases) {
+    store.clear()
+    if (recording !== undefined) { store.set(mod.RECORDING_STORAGE_KEY, recording); store.set(mod.RECORDING_NOTICE_KEY, notice) }
+    const tracker = makeTracker(), dialogs = [], kept = [...store]
+    const showDialog = (d) => { dialogs.push(d); return Promise.resolve(null) }
+    const vm = new Function('activityTracker', 'showDialog', 'setTimeout', `return {${methods}}`)(tracker, showDialog, () => 0)
+    Object.assign(vm, { isClientView: client, hasNamedProject: true, project: { id: 3, name: 'P' }, focusedPane: 'left',
+      activeFileLeft: { id: 7, name: 'a.docx' }, isBrowserTab: () => false, $t: (k) => k, isRecording: false })
+    new Function('activityTracker', onLoad).call(vm, tracker)
+    tracker.trackActivePage('OPEN_FILE', 5, 'before.docx', 3) // 恢复标签早于 startActivityTracking
+    now += MIN
+    new Function('activityTracker', onShow).call(vm, tracker)
+    vm.startActivityTracking()
+    now += MIN
+    tracker.trackActivePage('OPEN_FILE', 8, 'b.docx', 3) // fileOpenTabs / tabDragSplit 直接调用
+    now += MIN
+    tracker.flushActiveSession()
+    await flushMicrotasks()
+    assert.equal(calls.length, client ? 0 : 3)
+    assert.equal(dialogs.length, client ? 0 : 1)
+    assert.equal(vm.isRecording, !client)
+    assert.equal(tracker._watching, !client)
+    if (client) {
+      vm.toggleRecording()
+      assert.equal(vm.isRecording, false)
+      assert.deepEqual([...store], kept)
+      if (recording !== undefined) assert.deepEqual([store.get(mod.RECORDING_STORAGE_KEY), store.get(mod.RECORDING_NOTICE_KEY)], [recording, notice])
+    }
+    tracker.stop()
+  }
+})

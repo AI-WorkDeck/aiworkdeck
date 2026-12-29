@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.ai.context.FileContentExtractorService;
@@ -43,7 +44,7 @@ import java.util.function.BiConsumer;
  * 团队 vault（A1）：本机磁盘上一个普通的 Markdown 文件夹，可被 Obsidian 同时打开。
  *
  * <ul>
- *   <li>位置：每个团队一个（无团队为个人 vault），默认 {@code <user.home>/AI WorkDeck Vault/<团队名>}；
+ *   <li>位置：每个团队一个（无团队为个人 vault），默认 {@code <user.home>/<产品名> Vault/<团队名>}；
  *       桌面端用 AWD_HOME 隔离时后端 JVM 的 user.home 已指向隔离目录。用户可改到任意已有文件夹（原样接管）。</li>
  *   <li>所有路径经 {@link VaultPaths} 校验；{@code .obsidian/}、{@code .trash/} 等隐藏目录不列出、不读写。</li>
  *   <li>写入带期望版本（文件 mtime 毫秒），不一致即冲突，不覆盖 Obsidian 刚保存的内容。</li>
@@ -61,7 +62,6 @@ public class VaultService {
     static final String PATH_KEY_PREFIX = "vault.path.";
     static final String PERSONAL_SCOPE = "personal";
     static final String PERSONAL_FOLDER = "Personal";
-    static final String VAULT_PARENT = "AI WorkDeck Vault";
     static final String TRASH = ".trash";
     static final long MAX_NOTE_BYTES = 5L * 1024 * 1024;
     static final long MAX_RAW_BYTES = 50L * 1024 * 1024;
@@ -249,7 +249,7 @@ public class VaultService {
         }
         String home = lower(homePath);
         if (home.equals(p) || home.startsWith(p + "/")) return true; // 主目录本身或其上级（/Users）
-        for (String inHome : new String[]{"Library", ".Trash", ".aiworkdeck", "AppData"}) {
+        for (String inHome : new String[]{"Library", ".Trash", com.checkba.brand.BrandConfig.get().text("ids.dataDirName"), "AppData"}) {
             if (within(p, home + "/" + inHome.toLowerCase(Locale.ROOT))) return true;
         }
         for (String sys : new String[]{"/System", "/Library", "/Applications", "/bin", "/sbin", "/usr",
@@ -300,7 +300,7 @@ public class VaultService {
             }
         } catch (Exception e) {
             // 未连接账户或离线：沿用上次知道的团队，不能因为断网把人切到另一个 vault。
-            log.debug("vault: team lookup failed, keeping cached scope: {}", e.toString());
+            log.debug("vault: team lookup failed, keeping cached scope: {}", LogSafe.why(e));
             return;
         }
         boolean changed;
@@ -335,7 +335,7 @@ public class VaultService {
 
     Path defaultPath() {
         String folder = PERSONAL_SCOPE.equals(scopeKey) ? PERSONAL_FOLDER : VaultPaths.folderName(scopeName, "Team");
-        return Path.of(System.getProperty("user.home"), VAULT_PARENT, folder);
+        return Path.of(System.getProperty("user.home"), com.checkba.brand.BrandConfig.get().name() + " Vault", folder);
     }
 
     private Path ensureOpen() throws IOException {
@@ -828,7 +828,7 @@ public class VaultService {
             w.watchAsync(watchExecutor);
         } catch (Exception e) {
             // 监听起不来只降级：外部改动在重新打开 vault 时全量重扫可见
-            log.warn("vault: watcher unavailable for {}: {}", r, e.toString());
+            log.warn("vault: watcher unavailable for {}: {}", LogSafe.chars(r), e.toString());
             watcher = null;
         }
     }
@@ -909,7 +909,7 @@ public class VaultService {
                 removeUnder(rel);
             }
         } catch (IOException e) {
-            log.debug("vault: refresh {} failed: {}", rel, e.toString());
+            log.debug("vault: refresh {} failed: {}", LogSafe.chars(rel), LogSafe.why(e));
         }
     }
 

@@ -79,7 +79,8 @@ public class PlatformGatewayClient {
         AccountService.ConnectionSnapshot connection = accountService.connectionSnapshot();
         String key = connection.key();
         if (key == null) throw new GatewayException(GatewayException.Kind.NOT_CONNECTED,
-                LangText.of("请登录 AI WorkDeck 账户后使用此功能", "Sign in to your AI WorkDeck account to use this feature"));
+                LangText.branded("请登录 [[brand]] 账户后使用此功能", "Sign in to your [[brand]] account to use this feature"));
+        requirePayer(connection);
         long requestVersion = connection.generation();
         String body;
         try {
@@ -109,7 +110,7 @@ public class PlatformGatewayClient {
         AccountService.ConnectionSnapshot connection = accountService.connectionSnapshot();
         String key = connection.key();
         if (key == null) throw new GatewayException(GatewayException.Kind.NOT_CONNECTED,
-                LangText.of("请登录 AI WorkDeck 账户后使用此功能", "Sign in to your AI WorkDeck account to use this feature"));
+                LangText.branded("请登录 [[brand]] 账户后使用此功能", "Sign in to your [[brand]] account to use this feature"));
         long requestVersion = connection.generation();
         PlatformGatewayTransport.Reply reply =
                 transport.send("GET", connection.baseUrl() + path, key, null, null, timeoutSeconds);
@@ -151,7 +152,22 @@ public class PlatformGatewayClient {
     }
 
     private void requireCurrent(AccountService.ConnectionSnapshot connection) {
-        if (!accountService.isCurrentConnection(connection)) throw new GatewayException(GatewayException.Kind.BAD_REQUEST,
+        if (!accountService.isCurrentConnection(connection)) throw accountChanged();
+    }
+
+    /**
+     * 用户按某个账户的价格点了「继续」（{@link PaidCallScope}）：要发出去的这个连接必须就是它的，否则不发。
+     * 先取连接、再认账户、最后确认连接没变：认出来的账户才一定是这个连接的。
+     */
+    private void requirePayer(AccountService.ConnectionSnapshot connection) {
+        String payer = PaidCallScope.payer();
+        if (payer == null) return;
+        if (!PaidServicePrices.known(payer) || !payer.equals(accountService.payer())) throw accountChanged();
+        requireCurrent(connection);
+    }
+
+    static GatewayException accountChanged() {
+        return new GatewayException(GatewayException.Kind.BAD_REQUEST,
                 LangText.of("账户已变化，请重试", "Account changed; please try again"));
     }
 
@@ -160,8 +176,8 @@ public class PlatformGatewayClient {
         if (key == null) {
             // 不发请求。发出去只会拿回 401，而 401 在桌面端会被判成凭据失效并清空权益缓存。
             throw new GatewayException(GatewayException.Kind.NOT_CONNECTED,
-                    LangText.of("请登录 AI WorkDeck 账户后使用此功能",
-                            "Sign in to your AI WorkDeck account to use this feature"));
+                    LangText.branded("请登录 [[brand]] 账户后使用此功能",
+                            "Sign in to your [[brand]] account to use this feature"));
         }
         return key;
     }
@@ -203,10 +219,11 @@ public class PlatformGatewayClient {
                     com.checkba.service.account.BqtBilling.message(code), code);
         }
         return switch (code) {
+            // 不转述官网原话：它写的是 "Credits 余额不足"，应用里只说余额（dev-board#2827）
             case "no_credits" -> new GatewayException(GatewayException.Kind.NO_CREDITS,
-                    fallback(serverMessage, LangText.of(
-                            "Credits 余额不足，到官网充值后即可继续",
-                            "Your Credits balance is insufficient. Top up on the website to continue")));
+                    com.checkba.service.account.TopUp.text("creditsUsedUp",
+                            "账户余额不足，到官网充值后即可继续",
+                            "Your balance is insufficient. Top up on the website to continue"));
             case "service_disabled", "not_configured" -> new GatewayException(
                     GatewayException.Kind.SERVICE_DISABLED,
                     fallback(serverMessage, LangText.of(
@@ -247,13 +264,13 @@ public class PlatformGatewayClient {
 
     /**
      * 网关不可达的文案<b>必须明说这不是用户的网络问题</b>。
-     * 账户通道那句「无法连接 AI WorkDeck 服务器，请检查网络后重试」会让用户去重启路由器，
+     * 账户通道那句「无法连接 本产品 服务器，请检查网络后重试」会让用户去重启路由器，
      * 而真实原因往往是我们正在发版。
      */
     private String unreachableMessage() {
-        return LangText.of(
-                "AI WorkDeck 平台服务暂时不可用（不是你的网络问题），请稍后重试",
-                "The AI WorkDeck platform service is temporarily unavailable (not a problem with your network). "
+        return LangText.branded(
+                "[[brand]] 平台服务暂时不可用（不是你的网络问题），请稍后重试",
+                "The [[brand]] platform service is temporarily unavailable (not a problem with your network). "
                         + "Please try again later");
     }
 

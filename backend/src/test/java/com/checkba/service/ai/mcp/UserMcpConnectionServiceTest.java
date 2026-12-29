@@ -52,6 +52,7 @@ class UserMcpConnectionServiceTest {
 
     @Test void offlineCrudAndWriteOnlyEncryptionAndUserAccountIsolation() {
         assertEquals(6, service.list(8L).size()); verifyNoInteractions(http);
+        assertTrue(service.list(8L).stream().noneMatch(c -> "qichacha-tender".equals(c.get("id"))));
         assertThrows(PluginMcpException.class, () -> service.save(8L, "custom-forged", new UserMcpConnectionService.Update("forged", "https://example.com", null, null)));
         String id = custom();
         assertFalse(store.values().stream().anyMatch(s -> s.contains("alice-token")));
