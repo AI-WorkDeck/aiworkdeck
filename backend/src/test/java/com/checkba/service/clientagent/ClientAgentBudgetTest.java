@@ -835,6 +835,103 @@ class ClientAgentBudgetTest {
         assertFalse(cache.containsKey(key));
     }
 
+    /** Publishes a note that says {@code mark}. */
+    Map<String, Object> publishNote(String mark) {
+        return service.publish(projectId, lawyer, Map.of("definition", Map.of("name", "合成助手", "lawyerName", "合成律师", "folders", List.of("须知")),
+                "docs", List.of(Map.of("path", "须知/试用期.md", "content", "# 试用期\n最长多久：" + mark))));
+    }
+
+    /** Number and version are how a computer recognises what it published: two computers must never get the same (dev-board#3010). */
+    @Test
+    void publishingAtTheSameMomentGivesEveryComputerItsOwnVersion() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            for (int round = 0; round < 10; round++) {
+                if (round % 5 == 0) service.delete(projectId, lawyer); // the first publication of all, too
+                int before = round % 5 * 4;
+                CountDownLatch go = new CountDownLatch(1);
+                Map<String, Future<Map<String, Object>>> all = new LinkedHashMap<>();
+                for (int i = 0; i < 4; i++) {
+                    String mark = "note-" + round + "-" + i;
+                    all.put(mark, pool.submit(() -> { go.await(); return publishNote(mark); }));
+                }
+                go.countDown();
+                Map<Object, String> byVersion = new TreeMap<>();
+                Set<Object> numbers = new HashSet<>();
+                for (var e : all.entrySet()) {
+                    Map<String, Object> seen = e.getValue().get(30, TimeUnit.SECONDS);
+                    byVersion.put(seen.get("version"), e.getKey()); numbers.add(seen.get("agentId"));
+                }
+                assertEquals(Set.of(before + 1, before + 2, before + 3, before + 4), byVersion.keySet());
+                assertEquals(Set.of(agent().getId()), numbers);
+                assertEquals(List.of("# 试用期\n最长多久：" + byVersion.get(before + 4)),
+                        docs.findByAgentIdOrderByPathAsc(agent().getId()).stream().map(ClientAgentDoc::getContent).toList(), "the notes of the newest version, once");
+            }
+        } finally { pool.shutdownNow(); }
+    }
+
+    /** The notes are kept in memory per number and version: a question between two publications must not keep the older ones alive. */
+    @Test
+    void afterTwoPublicationsAtOnceTheClientIsAnsweredFromTheLastOne() throws Exception {
+        int before = agent().getVersion();
+        // Each publication stops after its version is written and before its notes are.
+        BlockingQueue<CountDownLatch> stopped = new LinkedBlockingQueue<>();
+        ReflectionTestUtils.setField(service, "docs", java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{ClientAgentDocRepository.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("deleteByAgentId")) {
+                        CountDownLatch go = new CountDownLatch(1);
+                        stopped.add(go);
+                        if (!go.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("never released");
+                    }
+                    try { return method.invoke(docs, args); }
+                    catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                }));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Map<String, Object>> one = pool.submit(() -> publishNote("first-note"));
+            CountDownLatch first = stopped.poll(20, TimeUnit.SECONDS);
+            Future<Map<String, Object>> two = pool.submit(() -> publishNote("second-note"));
+            Thread.sleep(500); // the second is under way and waits for the first
+            assertFalse(two.isDone());
+            first.countDown();
+            assertEquals(before + 1, one.get(20, TimeUnit.SECONDS).get("version"));
+            CountDownLatch second = stopped.poll(20, TimeUnit.SECONDS);
+            ReflectionTestUtils.invokeMethod(service, "load", agent()); // what an answer reads at this moment
+            second.countDown();
+            Object version = two.get(20, TimeUnit.SECONDS).get("version");
+            assertEquals("ANSWERED", ask(client).get("outcome"));
+            assertTrue(host.lastRequest.contains("second-note"), host.lastRequest);
+            assertFalse(host.lastRequest.contains("first-note"), host.lastRequest);
+            assertEquals(before + 2, version);
+        } finally {
+            pool.shutdownNow();
+            ReflectionTestUtils.setField(service, "docs", docs);
+        }
+    }
+
+    /** With a model that answers normally: whatever the client's page asks for, the assistant's number is not in it. */
+    @Test
+    void theClientNeverGetsTheNumberOfTheAssistant() throws Exception {
+        long number = 987_654_321L + System.nanoTime() % 1_000_000; // unlike any other number in the replies
+        service.delete(projectId, lawyer);
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(s ->
+                entityManager.createNativeQuery("alter table client_agent alter column id restart with " + number).executeUpdate());
+        publish();
+        assertEquals(number, service.get(projectId, lawyer).get("agentId"), "the lawyer's computer does get it");
+
+        Map<String, Object> asked = service.ask(client, "试用期最长多久？", null);
+        Map<String, Object> rows = service.clientMessages(client, null);
+        Map<?, ?> answer = (Map<?, ?>) ((List<?>) rows.get("messages")).get(((List<?>) rows.get("messages")).size() - 1);
+        assertEquals("ANSWERED", answer.get("outcome"));
+        assertEquals(List.of(MAIN), host.asked);
+        Long id = ((Number) answer.get("id")).longValue();
+        String seen = new ObjectMapper().writeValueAsString(List.of(asked, rows, service.clientMessagesById(client, List.of(id)),
+                service.portal(client), service.requestLawyer(client, id)));
+        assertTrue(seen.contains("最长六个月"), seen);
+        for (String word : List.of("agentId", "version", String.valueOf(number))) assertFalse(seen.contains(word), word + " in " + seen);
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.get(projectId, client));
+    }
+
     @Test
     void theDefaultIsAnnouncedToMoreAssistantsThanOneBatchHolds() {
         List<ClientAgent> many = new ArrayList<>();
