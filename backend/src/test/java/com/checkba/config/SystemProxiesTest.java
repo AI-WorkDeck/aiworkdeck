@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.config;
 
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,6 +14,10 @@ import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.SocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,15 +52,51 @@ class SystemProxiesTest {
         AtomicInteger failures = new AtomicInteger();
         ProxySelector selector = corp(failures);
         for (String local : List.of("http://127.0.0.1:5269/", "http://127.8.8.8/", "http://localhost:11434/api",
-                "http://LOCALHOST/", "http://[::1]:5269/", "http://[0:0:0:0:0:0:0:1]/", "http://0.0.0.0:80/")) {
+                "http://LOCALHOST/", "http://[::1]:5269/", "http://[0:0:0:0:0:0:0:1]/", "http://0.0.0.0:80/",
+                "http://[::ffff:127.0.0.1]/", "http://[::ffff:127.0.0.1]:5269/", "http://[::ffff:7f00:1]/",
+                "http://[::FFFF:7F00:1]:5269/", "http://[0:0:0:0:0:ffff:127.8.8.8]/")) {
             assertEquals(List.of(Proxy.NO_PROXY), selector.select(URI.create(local)), local);
         }
         for (String remote : List.of("https://relay.example.test/", "https://localhost.example.test/",
-                "https://127.0.0.1.example.test/")) {
+                "https://127.0.0.1.example.test/",
+                "http://[::ffff:8.8.8.8]/", "http://[::ffff:808:808]:5269/", "http://[::ffff:126.255.255.255]/", "http://[::ffff:128.0.0.1]/")) {
             assertEquals(List.of(CORP), selector.select(URI.create(remote)), remote);
         }
         selector.connectFailed(URI.create("https://relay.example.test/"), CORP.address(), new IOException());
         assertEquals(1, failures.get());
+    }
+
+    /** 用产品同款客户端连真实的本机服务：代理会回 407（dev-board#1918 复核 R5）。 */
+    @Test
+    @DisplayName("本机地址写成 IPv4 映射的 IPv6，真实请求不经过代理")
+    void aMappedLoopbackAddressReachesTheLocalServiceItself() throws Exception {
+        HttpServer service = answering(200);
+        HttpServer proxy = answering(407);
+        try {
+            HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
+                    .proxy(SystemProxies.directToLocalNetwork(ProxySelector.of(proxy.getAddress()))).build();
+            for (String host : List.of("127.0.0.1", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]")) {
+                URI uri = URI.create("http://" + host + ":" + service.getAddress().getPort() + "/");
+                HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).build();
+                assertEquals(200, client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode(), host);
+            }
+            // 代理确实在用：映射的公网地址交给它，不会真的连出去
+            HttpRequest other = HttpRequest.newBuilder(URI.create("http://[::ffff:8.8.8.8]/")).timeout(Duration.ofSeconds(10)).build();
+            assertEquals(407, client.send(other, HttpResponse.BodyHandlers.discarding()).statusCode());
+        } finally {
+            service.stop(0);
+            proxy.stop(0);
+        }
+    }
+
+    private static HttpServer answering(int status) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(status, -1);
+            exchange.close();
+        });
+        server.start();
+        return server;
     }
 
     @Test

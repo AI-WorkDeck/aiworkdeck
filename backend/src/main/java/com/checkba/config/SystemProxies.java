@@ -74,7 +74,8 @@ public final class SystemProxies {
     private static boolean isThisComputer(String host) {
         if (host == null) return false;
         if (NUMBERS.matcher(host).matches()) return everyReading(host, ip -> ip.isLoopbackAddress() || ip.isAnyLocalAddress());
-        return host.equalsIgnoreCase("localhost") || host.equals("[::1]") || host.equals("[0:0:0:0:0:0:0:1]");
+        InetAddress ip = ipv6(host);
+        return host.equalsIgnoreCase("localhost") || ip != null && ip.isLoopbackAddress();
     }
 
     /** 启动参数里点名的代理照用，JVM 自己会先看它、再看系统设置。 */
@@ -88,13 +89,19 @@ public final class SystemProxies {
         String h = host.toLowerCase(Locale.ROOT);
         if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
         if (!h.startsWith("[")) return !h.contains(".") || h.endsWith(".local");
+        InetAddress ip = ipv6(h);
+        return ip != null && (ip.isSiteLocalAddress() || ip.isLinkLocalAddress()
+                || ip instanceof Inet6Address && (ip.getAddress()[0] & 0xfe) == 0xfc);
+    }
+
+    /** 方括号里的地址，不是这种写法返回 null。映射写法（[::ffff:127.0.0.1]）读出来就是那个 IPv4 地址。 */
+    private static InetAddress ipv6(String host) {
+        if (!host.startsWith("[")) return null;
         try {
             // 写成 IP 的不会触发域名解析；网卡名（%en0）与判断无关，本机没有那块网卡时还会报错，去掉
-            InetAddress ip = InetAddress.getByName(h.substring(1, h.length() - 1).replaceFirst("%.*", ""));
-            return ip.isSiteLocalAddress() || ip.isLinkLocalAddress()
-                    || ip instanceof Inet6Address && (ip.getAddress()[0] & 0xfe) == 0xfc;
+            return InetAddress.getByName(host.substring(1, host.length() - 1).replaceFirst("%.*", ""));
         } catch (UnknownHostException e) {
-            return false;
+            return null;
         }
     }
 
