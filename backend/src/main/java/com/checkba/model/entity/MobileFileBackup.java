@@ -23,4 +23,19 @@ public class MobileFileBackup {
     @Column(nullable=false,length=1024) private String storagePath;
     @Column(nullable=false) private boolean pendingDeletion;
     @Column(nullable=false) private LocalDateTime updatedAt;
+    /**
+     * dev-board#3025: when a row marked {@code pendingDeletion} may be removed for good. {@link #PURGE_NOW} means at
+     * once; any other time means the desktop reported a deleted file and the copy is held until then. Null on rows
+     * marked before this column existed (or by an older server): the cleaner decides those once.
+     */
+    private LocalDateTime purgeAfter;
+    /** dev-board#3025: set when support restores a held copy; until then a desktop delete for it is ignored. */
+    private LocalDateTime keepUntil;
+
+    public static final LocalDateTime PURGE_NOW=LocalDateTime.of(2000,1,1,0,0);
+    /** Hidden from the owner, takes no space and is not metered, also while a late physical deletion is retried. */
+    public boolean isHeld() { return pendingDeletion && purgeAfter!=null && !PURGE_NOW.equals(purgeAfter); }
+    public void hold(LocalDateTime until) { pendingDeletion=true;purgeAfter=until;keepUntil=null; }
+    /** A held copy that must go now stays outside usage, so it is not metered again for its last minute. */
+    public void purgeNow() { purgeAfter=isHeld()?LocalDateTime.now():PURGE_NOW;pendingDeletion=true;keepUntil=null; }
 }

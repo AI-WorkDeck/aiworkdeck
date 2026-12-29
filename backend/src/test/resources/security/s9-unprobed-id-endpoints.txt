@@ -50,6 +50,7 @@ GET /api/files/{fileId}/download
 GET /api/files/{fileId}/local-path
 GET /api/files/{fileId}/text
 GET /api/meetings/{meetingId}
+GET /api/meetings/{meetingId}/originals
 GET /api/memory-sync/{repoKey}/status
 GET /api/mobile/assignments/inbox/{id}
 GET /api/mobile/assistant/conversations/{id}
