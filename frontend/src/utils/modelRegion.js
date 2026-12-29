@@ -17,9 +17,13 @@ export function showRegionNotice(catalogResponse) {
 }
 
 /**
- * A saved pick that is no longer offered falls back to the default. For a closed-weight model that is a region
- * decision and the fallback is silent (the menu line explains it); any other model keeps the existing toast.
+ * A saved pick that is no longer offered falls back to the default, and the toast says so. Silent only when the region
+ * rule hides that vendor's models now (the menu line explains it): a closed-weight model can also leave the website's
+ * list, which has nothing to do with the region (dev-board#2286).
  */
-export function announceSavedModelFallback(savedId) {
-  return !!savedId && !isClosedWeightModelId(savedId)
+export function announceSavedModelFallback(savedId, catalogResponse) {
+  if (!savedId) return false
+  const hidden = catalogResponse?.regionHiddenVendors
+  const vendor = String(savedId).trim().toLowerCase().replace(/^~+/, '').split('/')[0]
+  return !(isClosedWeightModelId(savedId) && Array.isArray(hidden) && hidden.includes(vendor))
 }

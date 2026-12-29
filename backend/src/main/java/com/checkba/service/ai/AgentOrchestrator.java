@@ -4944,6 +4944,11 @@ public class AgentOrchestrator {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);
             }
             guard.reasoningEffortOverride = routeDecision.reasoningEffort();
+            // The website no longer offers the picked model: say which one answers instead (dev-board#2286)
+            if (!guard.assignmentRun && chatModelFactory.pickReplaced(request.getModel())) {
+                sendTextDelta(guard, "> " + com.checkba.service.pack.PackText.get("modelUnavailableSwitch")
+                        .replace("{name}", modelName(effectiveModelId)) + "\n\n");
+            }
             if (routeDecision.routed()) {
                 log.info("[SmartRouter] conv={} routed '{}' -> model={} (tier={}, effort={}, region={})",
                         conversationId, request.getModel(), effectiveModelId,
