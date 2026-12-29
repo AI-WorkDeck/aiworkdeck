@@ -7,7 +7,7 @@
 **案件库侧 `collab_event` 表**（`com.checkba.version.cloud`，spec §2.3）= 远端 reflog：
 git 历史只记得「产出了哪一版」，记不住「谁交了稿」「谁签出了一份」「谁被加进来了」。
 表落在服务端，桌面端经 `GET /api/cloud/projects/{id}/events` 代理读（`CloudSyncService.proxyCollabEvents`）。
-**只增不改**，`CollabEventService.record` 整段吞异常——事件是旁白，
+**只增不改**（删整个项目时随项目一起删，dev-board#3020），`CollabEventService.record` 整段吞异常——事件是旁白，
 不能为一行旁白让 push / 加人 / 建项目失败。七种 kind 与各自的记录点：
 
 | kind | 记在哪 | 要点 |

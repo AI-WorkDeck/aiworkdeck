@@ -108,7 +108,7 @@ export default {
   methods: {
     // 手机采集整理在云端用 AI：打开这里时问一次（dev-board#2650）；收文件本身不受影响
     async askConsent() { try { await requireCloudConsent({ opening: true }); this.consentNeeded = false } catch (_) { this.consentNeeded = true } },
-    mustFix(item) { return item.phase === 'failed' && ['project', 'save'].includes(item.message) },
+    mustFix(item) { return item.phase === 'failed' && ['project', 'save', 'gone'].includes(item.message) },
     dateTime(value) { return value ? new Date(value).toLocaleString() : '—' },
     time(value) { return value ? new Date(value).toLocaleTimeString() : this.$t('workbench.mobileReceive.notChecked') },
     async refresh() {

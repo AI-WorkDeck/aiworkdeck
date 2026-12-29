@@ -9,27 +9,30 @@ import com.checkba.service.mobile.CloudStorageQuotaService;
 import com.checkba.storage.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import java.nio.file.Path;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ProjectDeleteCloudQuotaTest {
-    @Test void failedCloudDeletionPreservesProjectAndFileAccounting() {
-        var projects = mock(ProjectRepository.class);
-        var files = mock(ProjectFileRepository.class);
-        var resolver = mock(ProjectStorageResolver.class);
-        var entityManager = mock(EntityManager.class);
-        var factory = mock(StorageServiceFactory.class);
-        var storage = mock(StorageService.class);
-        var quota = mock(CloudStorageQuotaService.class);
-        var service = new ProjectService(projects, mock(ProjectMemberRepository.class), mock(UserRepository.class),
-                files, mock(ProjectProfileFieldRepository.class), mock(TushareService.class), mock(ProjectVariableService.class),
-                mock(com.checkba.service.telemetry.TelemetryService.class), resolver,
-                mock(com.checkba.version.ProjectRepoService.class), mock(com.checkba.version.memory.MemoryRepoService.class),
-                mock(MemoryRemoteRepository.class), mock(CompletionEntryRepository.class),
-                mock(org.springframework.context.ApplicationEventPublisher.class));
+    final ProjectRepository projects = mock(ProjectRepository.class);
+    final ProjectFileRepository files = mock(ProjectFileRepository.class);
+    final ProjectStorageResolver resolver = mock(ProjectStorageResolver.class);
+    final EntityManager entityManager = mock(EntityManager.class);
+    final StorageServiceFactory factory = mock(StorageServiceFactory.class);
+    final CloudStorageQuotaService quota = mock(CloudStorageQuotaService.class);
+    final ProjectCleanupService cleanups = mock(ProjectCleanupService.class);
+    final ProjectService service = new ProjectService(projects, mock(ProjectMemberRepository.class), mock(UserRepository.class),
+            files, mock(ProjectProfileFieldRepository.class), mock(TushareService.class), mock(ProjectVariableService.class),
+            mock(com.checkba.service.telemetry.TelemetryService.class), resolver,
+            mock(com.checkba.version.ProjectRepoService.class), mock(com.checkba.version.memory.MemoryRepoService.class),
+            mock(MemoryRemoteRepository.class), mock(CompletionEntryRepository.class),
+            mock(org.springframework.context.ApplicationEventPublisher.class));
+
+    @BeforeEach void setup() {
         var sessions = mock(com.checkba.version.WorkSessionService.class);
         doAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; })
                 .when(sessions).runProjectDeletion(anyLong(), any());
@@ -37,31 +40,42 @@ class ProjectDeleteCloudQuotaTest {
         ReflectionTestUtils.setField(service, "entityManager", entityManager);
         ReflectionTestUtils.setField(service, "cloudStorageQuota", quota);
         ReflectionTestUtils.setField(service, "storageServiceFactory", factory);
+        ReflectionTestUtils.setField(service, "cleanups", cleanups);
         when(quota.isEnabled()).thenReturn(true);
-        when(factory.getStorageService()).thenReturn(storage);
+        when(resolver.projectRoot(1L)).thenReturn(Path.of("/synthetic/projects/1"));
         when(entityManager.find(Project.class, 1L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(new Project());
-        var releaseOriginals = mock(jakarta.persistence.Query.class);
-        String releaseQuery = "delete from DdSubmission s where s.projectId = :pid";
-        when(entityManager.createQuery(releaseQuery)).thenReturn(releaseOriginals);
-        when(releaseOriginals.setParameter("pid", 1L)).thenReturn(releaseOriginals);
-        var file = new ProjectFile(); file.setFilePath("projects/1/a.txt"); file.setIsFolder(false);
-        when(files.findByProjectId(1L)).thenReturn(List.of(file));
-        doThrow(new StorageException("disk unavailable")).when(storage).delete("projects/1/a.txt");
+        var query = mock(jakarta.persistence.Query.class, RETURNS_SELF);
+        doReturn(1).when(query).executeUpdate();
+        when(entityManager.createQuery(anyString())).thenReturn(query);
+        when(files.findByProjectId(1L)).thenReturn(List.of(file("projects/1/a.txt", false), file("legacy/b.txt", false),
+                file("projects/2/of-another-case.txt", false), file("legacy/folder", true)));
+    }
 
-        assertThrows(StorageException.class, () -> service.deleteProject(1L));
-        verify(quota).lockProjectForWrite(1L);
+    /** 提交之前一个字节都不碰；不在案卷目录里的旧存储对象交给提交后的清理。 */
+    @Test void anOrdinaryDeletionTouchesNoStoredObjectBeforeItsCommit() {
+        service.deleteProject(1L);
+
+        var order = inOrder(quota, entityManager, cleanups, projects);
+        order.verify(quota).lockProjectForWrite(1L);
+        order.verify(entityManager).find(Project.class, 1L, LockModeType.PESSIMISTIC_WRITE);
+        order.verify(cleanups).begin(1L);
+        order.verify(cleanups).register(1L, true, false, false, false, List.of("legacy/b.txt"));
+        order.verify(projects).deleteById(1L);
+        verifyNoInteractions(factory);
+    }
+
+    @Test void whatCannotBeRegisteredIsNotDeleted() {
+        doThrow(new IllegalStateException("synthetic")).when(cleanups).register(anyLong(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), any());
+
+        assertThrows(IllegalStateException.class, () -> service.deleteProject(1L));
+
+        verify(entityManager, never()).createQuery(anyString());
         verify(projects, never()).deleteById(anyLong());
-        // Only transactional original references may be released before physical deletion.
-        // Project/file accounting and every other cleanup query must wait for storage success.
-        verify(entityManager).find(Project.class, 1L, LockModeType.PESSIMISTIC_WRITE);
-        verify(entityManager).createQuery(releaseQuery);
-        verifyNoMoreInteractions(entityManager);
-        var deletionOrder = inOrder(releaseOriginals, storage);
-        deletionOrder.verify(releaseOriginals).setParameter("pid", 1L);
-        deletionOrder.verify(releaseOriginals).executeUpdate();
-        deletionOrder.verify(storage).delete("projects/1/a.txt");
-        verify(files).findByProjectId(1L);
-        verifyNoMoreInteractions(files);
-        verify(resolver, never()).invalidate(anyLong());
+        verifyNoInteractions(factory);
+    }
+
+    private static ProjectFile file(String path, boolean folder) {
+        var file = new ProjectFile(); file.setFilePath(path); file.setIsFolder(folder);
+        return file;
     }
 }

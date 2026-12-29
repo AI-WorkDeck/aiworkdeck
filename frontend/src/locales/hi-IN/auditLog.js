@@ -62,6 +62,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "डिवाइस टोकन रद्द किया गया",
     "PROJECT_SHARED": "प्रोजेक्ट को केस लाइब्रेरी में जोड़ा गया",
     "PROJECT_CHECKOUT": "केस फ़ाइल पहली बार डिवाइस पर डाउनलोड हुई",
+    "PROJECT_DELETED": "प्रोजेक्ट हटाया गया",
     "PROJECT_MEMBER_ADDED": "प्रोजेक्ट सदस्य जोड़ा गया",
     "PROJECT_MEMBER_REMOVED": "प्रोजेक्ट सदस्य हटाया गया",
     "PROJECT_MEMBER_ROLE_CHANGED": "प्रोजेक्ट सदस्य की भूमिका बदली गई",
