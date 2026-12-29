@@ -56,6 +56,8 @@ export default {
   data() { return { managerOpen: false, keptFiles: [], restoration: null, originalCollapsed: false, original: null, drafts: [], inputRecords: [], currentSha256: '', busy: false, error: '', refreshId: 0 } },
   watch: {
     'file.id': { immediate: true, handler() { this.originalCollapsed = false; this.refresh() } },
+    // A restored tab may mount before its uid; openFile then adds it to the same object (dev-board#2891).
+    'file.uid'(uid, previous) { if (uid && !previous && this.active) this.refreshInputs(this.refreshId, this.projectId, this.file.id) },
     projectId() { this.managerOpen = false; this.keptFiles = []; this.refresh() },
     refreshSignal() { this.refresh() },
     active(value) { if (value) this.refresh() },
@@ -103,23 +105,28 @@ export default {
         this.currentSha256 = state.data.currentSha256
         this.drafts = pending.data || []
         await inputRead
+        // Still no uid on the tab: the server's answer for this same file supplies it.
+        if (!this.file?.uid && state.data.fileUid) await this.refreshInputs(id, projectId, fileId, state.data.fileUid)
       } catch (error) {
         if (Number(error?.statusCode ?? error?.status) === 404) return
         if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId)
           this.error = 'editor.officeRecovery.recoveryUnavailable'
       }
     },
-    async refreshInputs(id, projectId, fileId) {
+    async refreshInputs(id, projectId, fileId, fallbackUid = '') {
       clearTimeout(this._inputRefreshTimer)
-      if (!this.file?.uid) return
+      if (id !== this.refreshId || fileId !== this.file?.id || projectId !== this.projectId) return
+      const uid = this.file.uid || fallbackUid
+      if (!uid) return
       try {
-        const store = officeInputStore(projectId, this.file)
+        const store = officeInputStore(projectId, { id: fileId, uid })
         const records = await store.list()
         if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId) {
           this._inputStore = store
           this.inputRecords = records.filter(record => record.sessionId !== this.inputSession)
           if (this.inputRecords.some(record => record.active)) {
-            this._inputRefreshTimer = setTimeout(() => this.refreshInputs(id, projectId, fileId), 31000)
+            clearTimeout(this._inputRefreshTimer)
+            this._inputRefreshTimer = setTimeout(() => this.refreshInputs(id, projectId, fileId, fallbackUid), 31000)
             this._inputRefreshTimer.unref?.()
           }
         }
