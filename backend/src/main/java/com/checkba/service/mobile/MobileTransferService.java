@@ -326,7 +326,7 @@ public class MobileTransferService {
             return new TransactionTemplate(cloudTransactions).execute(status -> saveStaged(userId, id, projectId));
         } catch (CloudNoSpaceException | CloudQuotaFullException refused) {
             // 上面的事务已经撤回，账户锁也放开了
-            if (!closeRefusedSave(userId, id, refused.getMessage())) awaitRefund(id);
+            closeRefusedSave(userId, id, refused.getMessage());
             throw refused;
         } catch (PullEndedException ended) {
             awaitRefund(id);
@@ -358,34 +358,56 @@ public class MobileTransferService {
                     stop = true;
                 }
             }
-            if (stop) throw new IllegalArgumentException(LangText.of(
-                    "这次拉取还在处理，请过几分钟再试", "This pull is still being processed. Try again in a few minutes."));
+            if (stop) throw stillProcessing();
         }
     }
 
+    private static IllegalArgumentException stillProcessing() {
+        return new IllegalArgumentException(LangText.of(
+                "这次拉取还在处理，请过几分钟再试", "This pull is still being processed. Try again in a few minutes."));
+    }
+
     /**
-     * 存不进的那一笔：先提交「失败」，再退款，最后记下已退。提交之后谁也不能再存或再取它，所以不会白拿文件；
-     * 退款没成功（或在这中间停了机）的由 {@link #retryRecentRefunds} 按同一个幂等键再退。
-     * 等锁期间别的窗口已经存成功或已经结束的，不动，返回 false。
+     * 存不进的那一笔当场结清；正常返回就是钱已经退了，调用方可以答复「存不进」。没结清的一律只说还在处理：
+     * 退款没成功的由 {@link #retryRecentRefunds} 再退；连「失败」都没能提交的（等账户锁超时等）
+     * 在行上记下拒绝原因，由同一个任务结束并退款。
      */
-    private boolean closeRefusedSave(Long userId, Long id, String reason) {
+    private void closeRefusedSave(Long userId, Long id, String reason) {
+        MobileTransferRequest closed;
         try {
-            MobileTransferRequest closed = new TransactionTemplate(cloudTransactions).execute(status -> {
-                lockAccount(userId);
-                MobileTransferRequest row = owned(userId, id);
-                if (!STATUS_STAGED.equals(row.getStatus())) return null;
-                row.setStatus(STATUS_FAILED);
-                row.setErrorMessage(truncate(reason, 1024));
-                row.setUpdatedAt(LocalDateTime.now());
-                return repository.save(row);
-            });
-            if (closed == null) return false;
-            releaseOriginal(id);
-            refundClosed(closed);
+            closed = endRefused(userId, id, reason);
         } catch (RuntimeException e) {
-            log.error("跨设备传输：存不进的那一笔没有当场结清，定时清理再处理 id={}", id, e);
+            log.error("跨设备传输：存不进的那一笔没有当场结清，几分钟内由补退任务处理 id={}", id, e);
+            try {
+                repository.markSaveRefused(id, truncate(reason, 1024), LocalDateTime.now());
+            } catch (RuntimeException markFailed) {
+                log.error("跨设备传输：拒绝记号也没写进去，等用户再存一次或七天清扫 id={}", id, markFailed);
+            }
+            throw stillProcessing();
         }
-        return true;
+        if (closed == null) awaitRefund(id);
+        else if (closed.getChargedCredits() != null && closed.getRefundedAt() == null) throw stillProcessing();
+    }
+
+    /**
+     * 先提交「失败」，再退款，最后记下已退。提交之后谁也不能再存或再取它，所以不会白拿文件；
+     * 在这中间停了机的，由 {@link #retryRecentRefunds} 按同一个幂等键再退。
+     * 等锁期间别的窗口已经存成功或已经结束的，不动，返回 null。
+     */
+    private MobileTransferRequest endRefused(Long userId, Long id, String reason) {
+        MobileTransferRequest closed = new TransactionTemplate(cloudTransactions).execute(status -> {
+            lockAccount(userId);
+            MobileTransferRequest row = owned(userId, id);
+            if (!STATUS_STAGED.equals(row.getStatus())) return null;
+            row.setStatus(STATUS_FAILED);
+            row.setErrorMessage(truncate(reason, 1024));
+            row.setUpdatedAt(LocalDateTime.now());
+            return repository.save(row);
+        });
+        if (closed == null) return null;
+        releaseOriginal(id);
+        refundClosed(closed);
+        return closed;
     }
 
     /**
@@ -866,9 +888,17 @@ public class MobileTransferService {
     /**
      * 每两分钟一次：一天以内结束、已扣还没退成的，再退一次（官网没有应答、退款前服务停了）。
      * 更早的留给每小时的 {@link #cleanupExpired}，免得长期退不掉的（账户已解绑）把日志刷满。
+     * 先把存不进、当时没能结束的那几笔结束并退款；只认带拒绝记号的，正常等着保存的不碰。
      */
     @Scheduled(initialDelay = 60 * 1000, fixedDelay = 2 * 60 * 1000)
     public void retryRecentRefunds() {
+        for (MobileTransferRequest row : repository.findRefusedButOpen()) {
+            try {
+                endRefused(row.getUserId(), row.getId(), row.getPayloadJson());
+            } catch (RuntimeException e) {
+                log.error("跨设备传输：存不进的那一笔仍没结清，下一轮再试 id={}", row.getId(), e);
+            }
+        }
         LocalDateTime now = LocalDateTime.now();
         repository.findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNullAndUpdatedAtBetween(
                 List.of(STATUS_EXPIRED, STATUS_FAILED), now.minusDays(1), now.minus(REFUND_IN_PROGRESS))

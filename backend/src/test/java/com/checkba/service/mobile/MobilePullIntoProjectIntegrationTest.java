@@ -107,6 +107,7 @@ class MobilePullIntoProjectIntegrationTest {
     @Autowired MobileTransferService transferService;
     @Autowired MobileBillingService mobileBillingService;
     @SpyBean MobileRelayBlobStore relayed;
+    @SpyBean com.checkba.repository.UserRepository accountRows;
     @MockBean TransferBillingClient billing;
     @MockBean MobileBillingClient mobileBilling;
     @MockBean WebTools webTools;
@@ -256,7 +257,7 @@ class MobilePullIntoProjectIntegrationTest {
         doThrow(new TransferBillingClient.TransferBillingException(
                 TransferBillingClient.TransferBillingException.Kind.UNAVAILABLE, "synthetic timeout"))
                 .doNothing().when(billing).refund(anyString(), anyString(), anyString());
-        assertEquals("NO_CLOUD_SPACE", save(free, id).path("reason").asText(), "the user is told why, not that the refund failed");
+        assertStillProcessing(save(free, id));
         MobileTransferRequest closed = transfers.findById(id).orElseThrow();
         assertEquals("FAILED", closed.getStatus());
         assertNull(closed.getRefundedAt());
@@ -522,9 +523,94 @@ class MobilePullIntoProjectIntegrationTest {
                 TransferBillingClient.TransferBillingException.Kind.UNAVAILABLE, "synthetic timeout"))
                 .doAnswer(call -> { website.refund(call.getArgument(1)); return null; })
                 .when(billing).refund(anyString(), anyString(), anyString());
-        assertEquals("NO_CLOUD_SPACE", save(free, id).path("reason").asText());
+        assertStillProcessing(save(free, id));
         assertEquals(498, website.balance);
         assertQuickRetryRefundsOnce(id);
+    }
+
+    // ---- the refused pull could not even be closed: the account lock was not to be had
+
+    @Test
+    void aRefusedPullThatCouldNotBeClosedIsClosedAndRefundedByTheNextQuickRetry() throws Exception {
+        Account free = account(null);
+        long id = refusedButNotClosed(free);
+        String original = transfers.findById(id).orElseThrow().getStoragePath();
+        assertEquals(498, website.balance);
+        transferService.retryRecentRefunds();
+        MobileTransferRequest closed = transfers.findById(id).orElseThrow();
+        assertEquals("FAILED", closed.getStatus());
+        assertNotNull(closed.getRefundedAt());
+        assertFalse(relayed.exists(original), "the relayed original must go");
+        assertEquals(500, website.balance);
+        assertTrue(save(free, id).path("message").asText().contains("has ended"));
+        transferService.retryRecentRefunds();
+        MobileTransferRequest row = transfers.findById(id).orElseThrow();
+        row.setCreatedAt(LocalDateTime.now().minusDays(8));
+        transfers.save(row);
+        transferService.cleanupExpired();
+        assertEquals(500, website.balance);
+        assertEquals(java.util.List.of("charge", "refund"), website.entries);
+        verify(billing, times(1)).refund(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void theQuickRetryLeavesAPullWaitingToBeSavedAlone() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        long id = stagedByOldPane(pro);
+        lastTouched(id, LocalDateTime.now().minusHours(3));
+        transferService.retryRecentRefunds();
+        assertEquals("STAGED", transfers.findById(id).orElseThrow().getStatus());
+        assertEquals(0, save(pro, id).path("code").asInt());
+        assertDeliveredOnceUnrefunded(pro, id);
+    }
+
+    /** The harder case: it carries the mark of an earlier refusal, there is room now, and the retry runs mid-save. */
+    @Test
+    void theQuickRetryLeavesAPullBeingSavedAlone() throws Exception {
+        Account pro = account(null);
+        long id = refusedButNotClosed(pro);
+        plan(pro, pro("2099-01-01T00:00:00Z", 3 * GB));
+        JsonNode[] both = whileTheFirstWindowIsSaving(pro, id, () -> {
+            transferService.retryRecentRefunds();
+            return null;
+        });
+        assertEquals(0, both[0].path("code").asInt(), both[0].toString());
+        assertDeliveredOnceUnrefunded(pro, id);
+        assertEquals(498, website.balance);
+    }
+
+    @Test
+    void theQuickRetryLeavesASavedPullAlone() throws Exception {
+        Account pro = account(null);
+        long id = refusedButNotClosed(pro);
+        plan(pro, pro("2099-01-01T00:00:00Z", 3 * GB));
+        assertEquals(0, save(pro, id).path("code").asInt());
+        lastTouched(id, LocalDateTime.now().minusMinutes(2));
+        transferService.retryRecentRefunds();
+        assertDeliveredOnceUnrefunded(pro, id);
+        assertEquals(498, website.balance);
+    }
+
+    /** A save refused for want of space while the account lock cannot be had for closing the pull. */
+    private long refusedButNotClosed(Account who) throws Exception {
+        long id = stagedByOldPane(who);
+        doAnswer(call -> {
+            if (java.util.Arrays.stream(Thread.currentThread().getStackTrace()).anyMatch(f -> f.getMethodName().equals("closeRefusedSave"))) {
+                throw new org.springframework.dao.CannotAcquireLockException("synthetic lock timeout");
+            }
+            return accountRows.findById(who.id());
+        }).when(accountRows).lockStorageOwner(who.id());
+        JsonNode answer = save(who, id);
+        reset(accountRows);
+        assertStillProcessing(answer);
+        assertEquals("STAGED", transfers.findById(id).orElseThrow().getStatus());
+        return id;
+    }
+
+    private static void assertStillProcessing(JsonNode answer) {
+        assertEquals(1, answer.path("code").asInt(), answer.toString());
+        assertTrue(answer.path("message").asText().contains("still being processed"), answer.toString());
+        assertTrue(answer.path("reason").asText("").isEmpty(), answer.toString());
     }
 
     private void assertQuickRetryRefundsOnce(long id) {
