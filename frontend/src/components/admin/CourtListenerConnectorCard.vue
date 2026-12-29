@@ -80,7 +80,6 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 h3 { margin: 0; font-size: 14px; font-weight: 600; }
 header span, p { color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 p { margin: 4px 0 0; }
-.connector-form { margin-block-start: 12px; }
 label { display: block; margin-block-end: 4px; font-size: 12px; }
 input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 8px; background: var(--awd-surface); color: var(--awd-text); border: 1px solid var(--awd-border); border-radius: 4px; font: inherit; }
 .connector-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
