@@ -32,7 +32,7 @@ jobs:
           java-version: '21'
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
       - uses: ./.github/actions/maven-setup
         with:
           restore: 'false'

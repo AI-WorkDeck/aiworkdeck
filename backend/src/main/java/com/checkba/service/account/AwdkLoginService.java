@@ -72,6 +72,9 @@ public class AwdkLoginService {
     private final DeviceTokenService deviceTokenService;
     private final com.checkba.service.ai.PlatformAiKeyService platformAiKeyService;
     private final ObjectMapper objectMapper = AccountService.stateMapper();
+    /** 写绑定前锁账号行、锁内重读（dev-board#2701）；单测里没有时退回原写法。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountBindingOwnership ownership;
 
     public AwdkLoginService(
             @Value("${security.awdk-login-enabled:false}") boolean enabled,
@@ -424,16 +427,24 @@ public class AwdkLoginService {
                 // 之后永不刷新，会让手机号注册的同事在参与人列表与时间线里一直挂着
                 // 官网早就改掉的打码手机号。username 不动——它是内部标识。
                 user = userService.refreshDisplayNameFromWebsite(user, displayName);
-                binding.setLastLoginAt(LocalDateTime.now());
-                bindingRepository.save(binding);
+                Long owner = binding.getUserId();
+                writeBinding(owner, () -> ownership.currentOwner(accountId)
+                        .filter(owner::equals).isPresent(), () -> {
+                    binding.setLastLoginAt(LocalDateTime.now());
+                    bindingRepository.save(binding);
+                });
                 return user;
             } catch (IllegalArgumentException e) {
                 // 绑定指向的用户已被删除：按首登重建，绑定改指新用户
                 log.warn("account_binding {} 指向的用户 {} 不存在，重建", accountId, binding.getUserId());
                 User user = createExternalUser(accountId, externalUsername, displayName);
-                binding.setUserId(user.getId());
-                binding.setLastLoginAt(LocalDateTime.now());
-                bindingRepository.save(binding);
+                Long gone = binding.getUserId();
+                writeBinding(user.getId(), () -> ownership.currentOwner(accountId)
+                        .filter(gone::equals).isPresent(), () -> {
+                    binding.setUserId(user.getId());
+                    binding.setLastLoginAt(LocalDateTime.now());
+                    bindingRepository.save(binding);
+                });
                 return user;
             }
         }
@@ -445,10 +456,42 @@ public class AwdkLoginService {
         binding.setUserId(user.getId());
         binding.setCreatedAt(LocalDateTime.now());
         binding.setLastLoginAt(LocalDateTime.now());
-        bindingRepository.save(binding);
+        writeBinding(user.getId(), () -> ownership.currentOwner(accountId).isEmpty()
+                && !bindingRepository.existsByUserId(user.getId()), () -> bindingRepository.save(binding));
         log.info("awdk 桥接首登建号: accountId={} -> userId={}",
                 accountId, user.getId());
         return user;
+    }
+
+    /**
+     * 写绑定（dev-board#2701）：锁住 {@code userId} 的账号行，锁里按库里当前值重读、{@code stillValid} 仍成立才写。
+     * 同一时刻官网注销通知可能已删了这个人或改了绑定，锁外读到的那份不再作数，请用户重新登录。
+     *
+     * <p>调用方都持有本类的监视器：先监视器、后行锁。持有行锁的一方不得再进本类的 synchronized 方法
+     * （复审第 4 轮 F1，加同事改成先解析人、再锁计费所有者与案卷）。等锁超时或被判死锁时给登录方一个
+     * 「稍后重试」，不让它落成笼统的「服务器内部错误」。
+     */
+    private void writeBinding(Long userId, java.util.function.BooleanSupplier stillValid, Runnable write) {
+        if (ownership == null) {
+            write.run();
+            return;
+        }
+        boolean written;
+        try {
+            written = ownership.underUserLock(userId, alive -> {
+                if (!alive || !stillValid.getAsBoolean()) return false;
+                write.run();
+                return true;
+            });
+        } catch (RuntimeException e) {
+            if (!AccountBindingOwnership.isLockFailure(e)) throw e;
+            log.warn("写账户绑定时等锁失败 userId={}: {}", userId, e.getClass().getSimpleName());
+            throw new AccountException(AccountException.Kind.CONFLICT,
+                    LangText.of("账户正忙，请稍后重新登录", "The account is busy; please sign in again shortly"),
+                    "account_busy");
+        }
+        if (!written) throw new AccountException(AccountException.Kind.CONFLICT,
+                LangText.of("账户状态刚发生变化，请重新登录", "The account changed just now; please sign in again"));
     }
 
     private static AccountException identityConflict() {
