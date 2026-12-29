@@ -106,7 +106,8 @@ public class ProjectService {
      * 漏了 {@code ProjectDeleteCoverageTest} 会红；确实要留的，在 {@link ProjectDeletionRetention#KEPT} 写明理由。
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
-            "MeetingTranscriptOriginal", "MeetingRecording", "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
+            "ProjectTranscriptVocabulary", "ProjectTranscriptConsent",
+            "MeetingTranscriptOriginal", "MeetingRecording", "ProjectMember", "ProjectFile", "HandDeletedFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
@@ -699,6 +700,8 @@ public class ProjectService {
         entityManager.createQuery("delete from AddinGitRepoLink l where l.cloudProjectId = :pid")
                 .setParameter("pid", id).executeUpdate();
         completionEntryRepository.deleteByScopeKey("p:" + id);
+        entityManager.createQuery("delete from SystemSetting s where s.key in (:keys)")
+                .setParameter("keys", com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(id)).executeUpdate();
         projectRepository.deleteById(id);
         storageResolver.invalidate(id);
 
