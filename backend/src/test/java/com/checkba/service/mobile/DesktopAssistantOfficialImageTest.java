@@ -132,7 +132,7 @@ class DesktopAssistantOfficialImageTest {
         for (String optId : List.of("approve", "cancel", "o1", "o2", "o3")) {
             @SuppressWarnings("unchecked")
             Map<String, Object> ans = (Map<String, Object>) ReflectionTestUtils.invokeMethod(
-                    relay, "answer", userId, assistantId, convId, "ask-mob-1", optId);
+                    relay, "answer", userId, assistantId, convId, "ask-mob-1", optId, RelayDeadline.startingNow());
             assertEquals(Boolean.FALSE, ans.get("accepted"), "answer must reject optionId=" + optId);
         }
         verify(models, times(0)).ensurePaidAccess(any());

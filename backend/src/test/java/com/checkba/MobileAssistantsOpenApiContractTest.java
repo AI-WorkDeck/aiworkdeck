@@ -248,7 +248,8 @@ class MobileAssistantsOpenApiContractTest {
             runStates.mark(conversation, AgentRunStateService.RunStatus.ERROR, assistant.getHomeProjectId(), user);
             JsonNode failure = call(get(base + "/chat").param("conversationId", conversation), sid).path("data").path("failure");
             assertTrue(failure.path("kind").isNull() && !failure.path("message").asText().isBlank(), failure.toString());
-            for (int i = 0; i < 4; i++) call(body(base + "/chat", SEND), sid);
+            // 每分钟 6 条只算电脑收到的：开头没有电脑时那一条不算，上面被拒的算一条
+            for (int i = 0; i < 5; i++) call(body(base + "/chat", SEND), sid);
             assertEquals("RATE_LIMITED", call(body(base + "/chat", SEND), sid).path("kind").asText());
         } finally {
             running.set(false);
