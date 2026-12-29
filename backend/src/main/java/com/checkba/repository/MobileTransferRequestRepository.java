@@ -29,12 +29,19 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     List<MobileTransferRequest> findByKindAndStatusAndCreatedAtBefore(
             String kind, String status, LocalDateTime cutoff);
 
-    /** 已送达、中转原件还没删掉的行，TTL 清扫每轮再删一次。 */
+    /** 已送达或已失败、中转原件还没删掉的行，TTL 清扫每轮再删一次。 */
     List<MobileTransferRequest> findByStatusAndStoragePathIsNotNull(String status);
 
     /** 已扣未退的行（EXPIRED/FAILED 且退款失败过或还没退），TTL 清扫每轮兜底重试一次。 */
     List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(
             List<String> statuses);
+
+    /** 同上，只取这段时间里结束的，供几分钟一次的补退。 */
+    List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNullAndUpdatedAtBetween(
+            List<String> statuses, LocalDateTime from, LocalDateTime to);
+
+    /** 这一笔已经结束、扣过费、还没退成。直接问库，不受本次请求里读过的旧值影响。 */
+    boolean existsByIdAndStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(Long id, List<String> statuses);
 
     /** 未投递 blob 的字节总和，与 MobileMediaInbox 同口径，两表之和才是配额共池的真实占用。 */
     @Query("select coalesce(sum(t.fileSize), 0) from MobileTransferRequest t"
@@ -53,6 +60,12 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     @Query("update MobileTransferRequest t set t.status = 'FAILED', t.updatedAt = :now"
             + " where t.id = :id and t.status = 'PENDING'")
     int failIfPending(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    /** 退款成功后只记这一列；已经记过的不改。 */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("update MobileTransferRequest t set t.refundedAt = :at where t.id = :id and t.refundedAt is null")
+    int markRefunded(@Param("id") Long id, @Param("at") LocalDateTime at);
 
     List<MobileTransferRequest> findByUserId(Long userId);
     long deleteByUserId(Long userId);
