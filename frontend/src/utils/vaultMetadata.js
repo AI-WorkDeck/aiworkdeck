@@ -65,7 +65,7 @@ export function vaultMetadataExtensions(label) {
     field,
     EditorView.theme({
       '.cm-vault-metadata': {
-        font: 'inherit', fontFamily: 'var(--awd-font-family)', color: 'var(--awd-text-2)',
+        font: 'inherit', fontFamily: 'var(--awd-font-sans)', color: 'var(--awd-text-2)',
         background: 'var(--awd-surface-2)', border: '1px solid var(--awd-border)',
         borderRadius: 'var(--awd-radius-sm)', padding: '4px 8px', cursor: 'pointer',
         textAlign: 'start', minHeight: '28px',
