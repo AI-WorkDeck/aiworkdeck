@@ -225,6 +225,7 @@ export default {
   "permClipboard": "الحافظة",
   "permLawfirm": "معلومات الفريق",
   "permWorklogRead": "ملخص سجلات عملك الخاصة",
+  "permProjectCreate": "إنشاء مشاريع (يتطلب نقرك)",
   "newlyCreatedTag": "جديد",
   "publishBtn": "النشر في السوق",
   "publishUpdateBtn": "التحديث في السوق",

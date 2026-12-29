@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Presse-papiers",
   "permLawfirm": "Informations sur l'équipe",
   "permWorklogRead": "Synthèse de vos propres relevés de travail",
+  "permProjectCreate": "Créer des projets (nécessite votre clic)",
   "newlyCreatedTag": "Nouveau",
   "publishBtn": "Publier sur la boutique d’extensions",
   "publishUpdateBtn": "Mettre à jour sur la boutique d’extensions",

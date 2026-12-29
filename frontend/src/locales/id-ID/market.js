@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Papan Klip",
   "permLawfirm": "Informasi tim",
   "permWorklogRead": "Ringkasan catatan kerja Anda sendiri",
+  "permProjectCreate": "Membuat proyek (memerlukan klik Anda)",
   "newlyCreatedTag": "Baru",
   "publishBtn": "Terbitkan ke Pasar Ekstensi",
   "publishUpdateBtn": "Perbarui di Pasar Ekstensi",

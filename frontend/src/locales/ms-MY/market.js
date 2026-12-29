@@ -225,6 +225,7 @@ export default {
   "permClipboard": "Papan keratan",
   "permLawfirm": "Maklumat pasukan",
   "permWorklogRead": "Ringkasan rekod kerja anda sendiri",
+  "permProjectCreate": "Cipta projek (memerlukan klik anda)",
   "newlyCreatedTag": "Baharu",
   "publishBtn": "Terbitkan ke Pasaran",
   "publishUpdateBtn": "Kemas kini di Pasaran",

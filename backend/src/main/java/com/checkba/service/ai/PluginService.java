@@ -49,7 +49,7 @@ public class PluginService {
      * 由 PluginPermissionParityTest 钉住，改这里要同批改那几处。
      */
     static final Set<String> KNOWN_PERMISSIONS = Set.of("file_read", "file_write", "network", "editor", "ai", "im",
-            "notifications", "lawfirm", "speech", "tasks", "clipboard", "worklog_read");
+            "notifications", "lawfirm", "speech", "tasks", "clipboard", "worklog_read", "project_create");
 
     /** manifest.packs 里的 pack id 规则，与 NativePackService / PluginMarketService 同一套 */
     private static final java.util.regex.Pattern PACK_ID =

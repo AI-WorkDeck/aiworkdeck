@@ -62,7 +62,7 @@
 // 广场装的插件调用一律 experimental_not_allowed——运行时闸是真保证，受理扫描只是辅助。
 import {
   getPlugins, getProjectFiles, getFileText, getAiConversations, invokePluginTool, pluginAiComplete, getPluginSettings, requestPluginIm, requestPluginNotifications,
-  requestPluginLawFirm,
+  requestPluginLawFirm, createPluginProject, requestPluginBidLeads,
   createEvidenceLink, addEvidenceTargets, getEvidenceLink, listEvidenceLinks,
   getTeam, getProjectMembers, getCurrentUser, searchProjectContent, getProjectTags, getProjectWorklogSummary,
   getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
@@ -90,7 +90,8 @@ import { WPS_INTERNAL_HTTP_LINK_BASE } from '@/config/workbenchActions.js'
 import { preparePluginImDrag, endPluginImDrag } from '@/utils/pluginImDrag.js'
 import { ACCOUNT_CHANGED_EVENT, requireAccount, requirePluginSubscription } from '@/utils/requireAccount.js'
 import { loadImDirectory, addImFriend, removeImFriend } from '@/utils/imDirectory.js'
-import { setHostEntry } from '@/composables/useHostEntries.js'
+import { setHostEntry, hostEntries } from '@/composables/useHostEntries.js'
+import { getCurrentUser as getAuthUser } from '@/utils/auth.js'
 import { runHostDownload } from '@/utils/hostDownload.js'
 import { revealInFolderKey } from '@/utils/windowChrome.js'
 
@@ -147,7 +148,9 @@ function extOf(name) {
 }
 
 /** ui.openSettings 可开的设置分区 → 工作台设置标签的深链（nav / service） */
-const PLUGIN_SETTINGS_SECTIONS = Object.freeze({ ocr: Object.freeze({ nav: 'ai', service: 'ocr' }) })
+const PLUGIN_SETTINGS_SECTIONS = Object.freeze({
+  ocr: Object.freeze({ nav: 'ai', service: 'ocr' })
+})
 
 /** ui.openFile 的可选定位符：只放行编辑器/预览已会消费的 docx/pdf 引文、pdf 页码与第几处匹配（occurrence），其余字段丢弃 */
 function sanitizePluginLocator(raw) {
@@ -399,6 +402,8 @@ export default {
       this.disposeBusinessServices()
       this.sessionGeneration++
       this.clearPreparedDrag()
+      // 遵循事件通道空载荷约定：绝不经 postMessage('*', ...) 向沙盒 iframe 外泄账号/用户标识；
+      // 宿主侧 storageKey() 已按 currentAccountScope() 分桶隔离，且 sessionGeneration++ 会重挂 iframe。
       this.forwardEvent('account.changed', {})
       this.initializeAuthorization()
     }
@@ -550,6 +555,26 @@ export default {
               if (!this.projectId) throw Object.assign(new Error('A project is required'), { code: 'no_project' })
               const res = await getProjectWorklogSummary(this.projectId)
               return res && res.data !== undefined ? res.data : res
+            },
+            // 标讯检索与详情：支持全局无项目态，经官网平台网关代采，凭据完全留在宿主侧
+            bidLeads: async (operation, params, signal) => {
+              if (!['status', 'search', 'detail'].includes(operation)) throw Object.assign(new Error('Unknown service operation'), { code: 'unknown_operation' })
+              if (!this.hasPermission('network')) throw Object.assign(new Error('network is required'), { code: 'permission_denied' })
+              const body = params && typeof params === 'object' && !Array.isArray(params) ? { ...params } : {}
+              delete body.requestId
+              let res
+              try {
+                res = await requestPluginBidLeads(this.pluginId, operation, body, { signal })
+              } catch (err) {
+                if (err && err.name === 'AbortError') throw err
+                const errorCode = err?.data?.errorCode || err?.errorCode || (typeof err?.code === 'string' ? err.code : 'invoke_failed')
+                const message = err?.data?.message || err?.message || 'Bid leads request failed'
+                throw Object.assign(new Error(message), { code: errorCode })
+              }
+              if (res && res.code !== undefined && res.code !== 0) {
+                throw Object.assign(new Error(res.message || 'Bid leads request failed'), { code: res.errorCode || 'invoke_failed' })
+              }
+              return res && res.data !== undefined ? res.data : res
             } },
           api: { searchProjectContent, getProjectTags, getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
             getLitigationVisualStatus, getLitigationDiagrams, getLitigationKickoffPrompt, restyleLitigationDiagram, packStatus, packInstall },
@@ -697,7 +722,7 @@ export default {
         // a global view);
         // ui.openWorkspace accepts { projectId } (older hosts ignore the argument).
         openProjectId: this.fileProjectId() ? String(this.fileProjectId()) : '',
-        capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry'],
+        capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry', 'projects.create', 'bidLeads'],
         language: getAppLanguage(),
         // The product this app is: name and shortName in the panel's language, the mark as a data: URL, and texts,
         // the values of the [[...]] tokens (brand/README.md) a panel may use in its own texts.
@@ -848,6 +873,49 @@ export default {
             return { ok: false, error: { code: e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
           }
         }
+        case 'bidLeads.status':
+        case 'bidLeads.search':
+        case 'bidLeads.detail': {
+          try {
+            const op = method.slice('bidLeads.'.length)
+            return { ok: true, result: clonePluginData(await this.businessServices().request('bidLeads', op, params || {})) }
+          } catch (e) {
+            return { ok: false, error: { code: e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
+          }
+        }
+        case 'projects.create': {
+          if (!this.hasPermission('project_create')) return this.denied('project_create')
+          if (!this.userJustActedHere()) {
+            return { ok: false, error: { code: 'permission_denied', message: L('只能在用户刚点击插件里的按钮时新建项目，请再点一次', 'Projects can only be created right after the user clicks in the plugin; click again') } }
+          }
+          const name = typeof params.name === 'string' ? params.name.trim() : ''
+          if (!name || name.length > 120) {
+            return { ok: false, error: { code: 'invalid_params', message: L('项目名称不能为空且不超过 120 字', 'Project name is required and must be at most 120 characters') } }
+          }
+          const clientRequestId = params.clientRequestId == null ? '' : String(params.clientRequestId).trim()
+          if (clientRequestId.length > 128) {
+            return { ok: false, error: { code: 'invalid_params', message: L('clientRequestId 超过 128 字符上限', 'clientRequestId exceeds 128 characters') } }
+          }
+          const projectType = typeof params.projectType === 'string' && params.projectType.trim() ? params.projectType.trim() : 'BLANK'
+          const payload = { name, projectType }
+          if (clientRequestId) payload.clientRequestId = clientRequestId
+          if (typeof params.listedCompanyName === 'string' && params.listedCompanyName.trim()) payload.listedCompanyName = params.listedCompanyName.trim()
+          if (typeof params.targetCompanyName === 'string' && params.targetCompanyName.trim()) payload.targetCompanyName = params.targetCompanyName.trim()
+          const generation = this.sessionGeneration
+          try {
+            const res = await createPluginProject(this.pluginId, payload)
+            if (generation !== this.sessionGeneration) return this.staleContext()
+            if (!res || res.code !== 0 || !res.data?.projectId) {
+              return { ok: false, error: { code: res?.errorCode || 'invoke_failed', message: res?.message || L('创建项目失败', 'Failed to create project') } }
+            }
+            if (res.data.created) {
+              try { uni.$emit('awd:projects-changed') } catch (_) {}
+            }
+            return { ok: true, result: { projectId: String(res.data.projectId), name: String(res.data.name || name), created: !!res.data.created } }
+          } catch (e) {
+            return { ok: false, error: { code: e?.data?.errorCode || 'invoke_failed', message: e?.message || L('创建项目失败', 'Failed to create project') } }
+          }
+        }
         case 'im.downloadAttachment': {
           if (!this.hasPermission('im')) return this.denied('im')
           const conversationId = typeof params.conversationId === 'string' ? params.conversationId.trim() : ''
@@ -987,7 +1055,8 @@ export default {
         case 'files.list':
           if (!this.hasPermission('file_read')) return this.denied('file_read')
           return { ok: true, result: { files: (await this.pluginFiles()).map(f => ({
-            id: String(f.id), path: f.path, name: f.name, size: f.size
+            id: String(f.id), path: f.path, name: f.name, size: f.size,
+            ...(f.updatedAt ? { updatedAt: f.updatedAt } : {})
           })) } }
 
         case 'files.read':
@@ -1028,7 +1097,9 @@ export default {
           if (serialized.length > STORAGE_LIMIT) {
             return { ok: false, error: { code: 'quota_exceeded', message: L('插件存储超过 64 KB 上限', 'Plugin storage exceeds the 64 KB limit') } }
           }
-          this.writeStore(serialized)
+          if (!this.writeStore(serialized)) {
+            return { ok: false, error: { code: 'quota_exceeded', message: L('写入插件存储失败，请清理缓存后重试', 'Failed to persist plugin storage; clear cache and retry') } }
+          }
           return { ok: true, result: {} }
         }
 
@@ -1478,6 +1549,7 @@ export default {
       return rows
         .filter(r => r && !r.isFolder)
         .map(r => ({ id: r.id, path: pathOf(r), name: r.name || '', size: r.fileSize || 0,
+          updatedAt: r.updatedAt ? String(r.updatedAt) : '',
           fileType: r.fileType || extOf(r.name), ...(r.aiBlocked === true ? { aiBlocked: true } : {}) }))
     },
 
@@ -1523,10 +1595,34 @@ export default {
       }
     },
 
-    // ==== 插件级 KV ====
+    // ==== 插件级 KV（按当前登录账号分区，防止同机切换账号串读缓存/待办）====
+
+    currentAccountScope() {
+      if (this.accountScope) return String(this.accountScope).replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 64)
+      const parts = []
+      try {
+        const u = typeof getAuthUser === 'function' ? getAuthUser() : null
+        if (u && (u.id != null || u.accountId != null)) parts.push('u' + String(u.id ?? u.accountId))
+      } catch (e) {}
+      try {
+        if (typeof hostEntries === 'object' && hostEntries && hostEntries.accountKey) {
+          parts.push('a' + String(hostEntries.accountKey))
+        }
+      } catch (e) {}
+      if (!parts.length) {
+        try {
+          const raw = typeof uni !== 'undefined' && typeof uni.getStorageSync === 'function'
+            ? uni.getStorageSync('checkba_user')
+            : null
+          const u = typeof raw === 'string' ? JSON.parse(raw) : raw
+          if (u && (u.id != null || u.accountId != null)) parts.push('u' + String(u.id ?? u.accountId))
+        } catch (e) {}
+      }
+      return (parts.length ? parts.join('_') : 'local').replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 64)
+    },
 
     storageKey() {
-      return STORAGE_PREFIX + (this.pluginId || 'unknown')
+      return STORAGE_PREFIX + this.currentAccountScope() + '_' + (this.pluginId || 'unknown')
     },
 
     readStore() {
@@ -1542,8 +1638,10 @@ export default {
     writeStore(serialized) {
       try {
         window.localStorage.setItem(this.storageKey(), serialized)
+        return true
       } catch (e) {
         console.warn('[PluginPane] 写入插件存储失败:', e)
+        return false
       }
     },
 

@@ -504,83 +504,112 @@
  },
  "pitch-materials/ar-SA": {
   "panel.err.not_signed_in": "يرجى تسجيل الدخول إلى AI WorkDeck.",
-  "panel.err.upgrade": "هذا الإصدار من AI WorkDeck قديم جداً. يرجى التحديث."
+  "panel.err.upgrade": "هذا الإصدار من AI WorkDeck قديم جداً. يرجى التحديث.",
+  "panel.leads.signInHint": "سجّل الدخول إلى حساب AI WorkDeck للبحث عن المناقصات وإعداد العروض بنقرة واحدة."
  },
  "pitch-materials/de-DE": {
   "panel.err.not_signed_in": "Bitte melden Sie sich bei AI WorkDeck an.",
-  "panel.err.upgrade": "Diese Version von AI WorkDeck ist zu alt. Bitte aktualisieren Sie."
+  "panel.err.upgrade": "Diese Version von AI WorkDeck ist zu alt. Bitte aktualisieren Sie.",
+  "panel.leads.signInHint": "Melden Sie sich mit Ihrem AI WorkDeck-Konto an, um Ausschreibungen zu durchsuchen und Angebote direkt vorzubereiten."
  },
  "pitch-materials/el-GR": {
   "panel.err.not_signed_in": "Συνδεθείτε στο AI WorkDeck.",
-  "panel.err.upgrade": "Αυτή η έκδοση του AI WorkDeck είναι πολύ παλιά. Ενημερώστε την."
+  "panel.err.upgrade": "Αυτή η έκδοση του AI WorkDeck είναι πολύ παλιά. Ενημερώστε την.",
+  "panel.leads.signInHint": "Συνδεθείτε στον λογαριασμό σας AI WorkDeck για αναζήτηση διαγωνισμών και προετοιμασία προσφορών με ένα κλικ."
  },
  "pitch-materials/en-US": {
   "panel.err.not_signed_in": "Please sign in to AI WorkDeck.",
-  "panel.err.upgrade": "This version of AI WorkDeck is too old. Please update."
+  "panel.err.upgrade": "This version of AI WorkDeck is too old. Please update.",
+  "panel.leads.errNotConnected": "Account disconnected or session expired. Sign in to AI WorkDeck again.",
+  "panel.leads.signInHint": "Sign in to your AI WorkDeck account to search tender leads and prepare bids in one click."
  },
  "pitch-materials/es-ES": {
   "panel.err.not_signed_in": "Inicie sesión en AI WorkDeck.",
-  "panel.err.upgrade": "Esta versión de AI WorkDeck es demasiado antigua. Actualícela."
+  "panel.err.upgrade": "Esta versión de AI WorkDeck es demasiado antigua. Actualícela.",
+  "panel.leads.errNotConnected": "Cuenta desconectada o sesión caducada. Vuelve a iniciar sesión en AI WorkDeck.",
+  "panel.leads.signInHint": "Inicia sesión con tu cuenta de AI WorkDeck para buscar licitaciones y preparar propuestas en un clic."
  },
  "pitch-materials/fr-FR": {
   "panel.err.not_signed_in": "Veuillez vous connecter à AI WorkDeck.",
-  "panel.err.upgrade": "Cette version d'AI WorkDeck est trop ancienne. Veuillez la mettre à jour."
+  "panel.err.upgrade": "Cette version d'AI WorkDeck est trop ancienne. Veuillez la mettre à jour.",
+  "panel.leads.signInHint": "Connectez votre compte AI WorkDeck pour rechercher des appels d’offres et préparer vos propositions en un clic."
  },
  "pitch-materials/hi-IN": {
   "panel.err.not_signed_in": "कृपया AI WorkDeck में साइन इन करें।",
-  "panel.err.upgrade": "AI WorkDeck का यह संस्करण बहुत पुराना है। कृपया अपडेट करें।"
+  "panel.err.upgrade": "AI WorkDeck का यह संस्करण बहुत पुराना है। कृपया अपडेट करें।",
+  "panel.leads.signInHint": "टेंडर अवसर खोजने और एक क्लिक में प्रस्ताव तैयार करने के लिए अपने AI WorkDeck खाते से जुड़ें।"
  },
  "pitch-materials/id-ID": {
   "panel.err.not_signed_in": "Silakan masuk ke AI WorkDeck.",
-  "panel.err.upgrade": "Versi AI WorkDeck ini terlalu lama. Silakan perbarui."
+  "panel.err.upgrade": "Versi AI WorkDeck ini terlalu lama. Silakan perbarui.",
+  "panel.leads.errNotConnected": "Akun terputus atau sesi berakhir. Silakan masuk kembali ke AI WorkDeck.",
+  "panel.leads.signInHint": "Masuk ke akun AI WorkDeck untuk mencari peluang tender dan menyiapkan proposal dalam satu klik."
  },
  "pitch-materials/it-IT": {
   "panel.err.not_signed_in": "Acceda ad AI WorkDeck.",
-  "panel.err.upgrade": "Questa versione di AI WorkDeck è troppo vecchia. La aggiorni."
+  "panel.err.upgrade": "Questa versione di AI WorkDeck è troppo vecchia. La aggiorni.",
+  "panel.leads.errNotConnected": "Account disconnesso o sessione scaduta. Accedi nuovamente ad AI WorkDeck.",
+  "panel.leads.signInHint": "Accedi al tuo account AI WorkDeck per cercare bandi di gara e preparare offerte con un clic."
  },
  "pitch-materials/ja-JP": {
   "panel.err.not_signed_in": "AI WorkDeck にサインインしてください。",
-  "panel.err.upgrade": "お使いの AI WorkDeck のバージョンが古すぎます。更新してください。"
+  "panel.err.upgrade": "お使いの AI WorkDeck のバージョンが古すぎます。更新してください。",
+  "panel.leads.signInHint": "AI WorkDeckアカウントに接続すると、入札案件の検索と提案書の自動作成が利用できます。"
  },
  "pitch-materials/ko-KR": {
   "panel.err.not_signed_in": "AI WorkDeck에 로그인해 주세요.",
-  "panel.err.upgrade": "이 버전의 AI WorkDeck은 너무 오래되었습니다. 업데이트해 주세요."
+  "panel.err.upgrade": "이 버전의 AI WorkDeck은 너무 오래되었습니다. 업데이트해 주세요.",
+  "panel.leads.signInHint": "AI WorkDeck 계정에 연결하면 입찰 공고를 바로 검색하고 한 번에 제안서를 준비할 수 있습니다."
  },
  "pitch-materials/ms-MY": {
   "panel.err.not_signed_in": "Sila log masuk ke AI WorkDeck.",
-  "panel.err.upgrade": "Versi AI WorkDeck ini terlalu lama. Sila kemas kini."
+  "panel.err.upgrade": "Versi AI WorkDeck ini terlalu lama. Sila kemas kini.",
+  "panel.leads.signInHint": "Log masuk akaun AI WorkDeck untuk mencari peluang tender dan menyediakan cadangan dengan satu klik."
  },
  "pitch-materials/nl-NL": {
   "panel.err.not_signed_in": "Meld u aan bij AI WorkDeck.",
-  "panel.err.upgrade": "Deze versie van AI WorkDeck is te oud. Werk bij."
+  "panel.err.upgrade": "Deze versie van AI WorkDeck is te oud. Werk bij.",
+  "panel.leads.errNotConnected": "Account niet verbonden of sessie verlopen. Meld je opnieuw aan bij AI WorkDeck.",
+  "panel.leads.signInHint": "Meld je aan met je AI WorkDeck-account om aanbestedingen te zoeken en direct offertes voor te bereiden."
  },
  "pitch-materials/pt-BR": {
   "panel.err.not_signed_in": "Entre no AI WorkDeck.",
-  "panel.err.upgrade": "Esta versão do AI WorkDeck é muito antiga. Atualize."
+  "panel.err.upgrade": "Esta versão do AI WorkDeck é muito antiga. Atualize.",
+  "panel.leads.errNotConnected": "Conta desconectada ou sessão expirada. Conecte sua conta AI WorkDeck novamente.",
+  "panel.leads.signInHint": "Conecte sua conta AI WorkDeck para pesquisar licitações e preparar propostas em um clique."
  },
  "pitch-materials/ru-RU": {
   "panel.err.not_signed_in": "Войдите в AI WorkDeck.",
-  "panel.err.upgrade": "Эта версия AI WorkDeck устарела. Обновите её."
+  "panel.err.upgrade": "Эта версия AI WorkDeck устарела. Обновите её.",
+  "panel.leads.errNotConnected": "Аккаунт отключён или сессия истекла. Подключите аккаунт AI WorkDeck снова.",
+  "panel.leads.signInHint": "Войдите в аккаунт AI WorkDeck, чтобы искать тендеры и готовить заявки в один клик."
  },
  "pitch-materials/th-TH": {
   "panel.err.not_signed_in": "โปรดลงชื่อเข้าใช้ AI WorkDeck",
-  "panel.err.upgrade": "AI WorkDeck เวอร์ชันนี้เก่าเกินไป โปรดอัปเดต"
+  "panel.err.upgrade": "AI WorkDeck เวอร์ชันนี้เก่าเกินไป โปรดอัปเดต",
+  "panel.leads.signInHint": "เชื่อมต่อบัญชี AI WorkDeck เพื่อค้นหาประกาศจัดซื้อจัดจ้างและเตรียมเอกสารยื่นข้อเสนอในคลิกเดียว"
  },
  "pitch-materials/tr-TR": {
   "panel.err.not_signed_in": "Lütfen AI WorkDeck'te oturum açın.",
-  "panel.err.upgrade": "AI WorkDeck'in bu sürümü çok eski. Lütfen güncelleyin."
+  "panel.err.upgrade": "AI WorkDeck'in bu sürümü çok eski. Lütfen güncelleyin.",
+  "panel.leads.signInHint": "İhaleleri aramak ve tek tıkla teklif hazırlamak için AI WorkDeck hesabınıza bağlanın."
  },
  "pitch-materials/vi-VN": {
   "panel.err.not_signed_in": "Hãy đăng nhập AI WorkDeck.",
-  "panel.err.upgrade": "Phiên bản AI WorkDeck này quá cũ. Hãy cập nhật."
+  "panel.err.upgrade": "Phiên bản AI WorkDeck này quá cũ. Hãy cập nhật.",
+  "panel.leads.signInHint": "Kết nối tài khoản AI WorkDeck để tìm gói thầu và chuẩn bị hồ sơ dự thầu chỉ với một cú nhấp."
  },
  "pitch-materials/zh-CN": {
   "panel.err.not_signed_in": "请先登录 AI WorkDeck。",
-  "panel.err.upgrade": "当前客户端版本过低，请升级 AI WorkDeck 后再用。"
+  "panel.err.upgrade": "当前客户端版本过低，请升级 AI WorkDeck 后再用。",
+  "panel.leads.errNotConnected": "账号未连接或登录已过期，请重新连接 AI WorkDeck 账号。",
+  "panel.leads.signInHint": "连接 AI WorkDeck 账号后即可直接检索标讯并一键准备投标材料。"
  },
  "pitch-materials/zh-TW": {
   "panel.err.not_signed_in": "請先登入 AI WorkDeck。",
-  "panel.err.upgrade": "目前使用者端版本過低，請升級 AI WorkDeck 後再使用。"
+  "panel.err.upgrade": "目前使用者端版本過低，請升級 AI WorkDeck 後再使用。",
+  "panel.leads.errNotConnected": "帳號未連接或登入已過期，請重新連接 AI WorkDeck 帳號。",
+  "panel.leads.signInHint": "連接 AI WorkDeck 帳號後即可直接檢索標訊並一鍵準備投標材料。"
  },
  "project-im/ar-SA": {
   "panel.inviteJoinHow": "يسجّل الطرف الآخر الدخول إلى تطبيق AI WorkDeck بحسابه الخاص ويُدخل الرمز في «مركز الرسائل ← المحادثات ← الانضمام برمز» أو في «دردشة المشروع ← الانضمام برمز». لا تقبل بوابة الموكلين هذا الرمز."
