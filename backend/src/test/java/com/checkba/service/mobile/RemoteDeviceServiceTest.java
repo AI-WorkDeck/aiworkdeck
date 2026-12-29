@@ -719,6 +719,7 @@ class RemoteDeviceServiceTest {
     @Test
     void expiredRequestsDoNothing() {
         service.setEnabled(true);
+        service.startAdding();
         RelayDeadline late = RelayDeadline.startingNow().allowing(0);
         refused("COMMAND_EXPIRED", service.handle("WB_PAIR_START", Map.of("commitment", b64(bytes(32))), late));
         for (int n = 0; n < 2; n++) {
