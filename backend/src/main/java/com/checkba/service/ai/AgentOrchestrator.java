@@ -901,6 +901,8 @@ public class AgentOrchestrator {
         String previousAnswer;
         /** 助理自己的对话（dev-board#2588，按项目类型判，{@link #enterAssistantChat}）：只有名单里的工具，不归类、不写项目记忆、不自进化。 */
         boolean assistantChat;
+        /** 从手机或网页远程发起的一轮（dev-board#1918，取自这一轮自己的请求）：只读，见 {@code RemoteTurnPolicy}。只跟这一轮，不进会话状态。 */
+        boolean remoteReadOnly;
         /** 这个对话里，个人习惯由律师点头才记（桌面端的案件对话）。 */
         volatile boolean asksToKeep;
         /** 续写中断的回答时，被打断的那条用户消息。 */
@@ -2098,10 +2100,10 @@ public class AgentOrchestrator {
                                          String projectId, Long userId, String modelId, AgentMode agentMode,
                                          StringBuilder executionLog) {
         AgentInboxService inbox = this.inboxService;
-        if (inbox == null || restartAttempts.containsKey(userId) || !inbox.hasPendingSteering(guard.conversationId)) return false;
+        if (inbox == null || restartAttempts.containsKey(userId) || !inbox.hasPendingSteering(guard.conversationId, guard.remoteReadOnly)) return false;
         requireInboxProjectAccess(Long.valueOf(projectId), userId);
         java.util.List<com.checkba.model.entity.AgentInboxItem> inputs =
-                inbox.claimPendingSteering(guard.conversationId, guard.runId);
+                inbox.claimPendingSteering(guard.conversationId, guard.runId, guard.remoteReadOnly);
         if (inputs.isEmpty()) return false;
         try {
             // Old/malformed mixed-project input must not survive as "applied" after rejection.
@@ -2168,7 +2170,7 @@ public class AgentOrchestrator {
                 requireAttachmentTools(ledger, modelId);
                 for (int i = assembled.size() - 1; i >= 0; i--) {
                     if (assembled.get(i) instanceof dev.langchain4j.data.message.UserMessage) {
-                        augmented = withAssistantFileNote(assembled.get(i), request, guard);
+                        augmented = withRemoteTurnNote(withAssistantFileNote(assembled.get(i), request, guard), guard);
                         break;
                     }
                 }
@@ -2759,7 +2761,7 @@ public class AgentOrchestrator {
      * 本轮又没成功落盘记忆时，返回一次性纠正提醒并置位；其余返回 null。每轮最多一次，不会循环。
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
-        if (guard == null || guard.assistantChat || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved || keepWanted(guard)
+        if (guard == null || guard.assistantChat || guard.remoteReadOnly || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved || keepWanted(guard)
                 || !isExplicitRememberRequest(guard.userMessage)) {
             return null;
         }
@@ -3153,7 +3155,7 @@ public class AgentOrchestrator {
                                                  Long userId, String modelId, RunGuard guard) {
         String argsJson = guard == null || guard.keptLines.isEmpty() ? rawArgs : guard.keptForms().applyToToolArgs(toolName, rawArgs);
         // 助理对话名单以外的工具：在建检查点等分发前的动作之前就停（真正的闸在 ToolRegistry.doExecute，子 Agent 也过那里）
-        String outsideAssistantList = assistantChatRefusal(guard, toolName, projectId);
+        String outsideAssistantList = outsideTurnList(guard, toolName, projectId);
         if (outsideAssistantList != null) {
             guard.noteToolResult(toolName, false);
             return new ToolRegistry.ToolResult(outsideAssistantList, null, true);
@@ -3268,6 +3270,7 @@ public class AgentOrchestrator {
                     ctx.cancellationCheck(), ctx.defaultOutputFolderId(), ctx.activeFileId(),
                     (id, kind) -> notifyVerifiedFile(conversationId, id, kind, projectId, effectTurn), ctx.userMessage());
         }
+        ctx = ctx.withRemoteReadOnly(guard != null && guard.remoteReadOnly);
         if (guard != null && isLowaSession(conversationId)) {
             guard.writeCheck.beforeTool(toolName, guard.activeFileId, this::harnessEditorRead);
         }
@@ -4005,13 +4008,14 @@ public class AgentOrchestrator {
 
     /**
      * 助理工作区里的每一轮（开跑、插话、重启续跑）都从这里进：没有编辑器，也没有当前文档——桌面上此刻开着的可能是任何案件的文档。
+     * 远程发起的一轮同样处理（dev-board#1918）；电脑上的下一条消息会把会话能力重记回来。
      * 每次都重判、重记：客户端每发一条消息都会把会话能力重记成它自己的。
      */
     private void enterAssistantChat(RunGuard guard, Long projectId, AiAgentController.AgentChatRequest request) {
         var policy = this.assistantChatPolicy;
         guard.assistantChat = policy != null && policy.isAssistantWorkspace(projectId);
-        if (!guard.assistantChat) return;
-        assistantFailureKeys.remove(guard.conversationId);
+        if (!guard.assistantChat && !guard.remoteReadOnly) return;
+        if (guard.assistantChat) assistantFailureKeys.remove(guard.conversationId);
         if (clientCapabilities != null) clientCapabilities.record(guard.conversationId, "none");
         request.setActiveContext(null);
         guard.activeFileId = null;
@@ -4030,6 +4034,20 @@ public class AgentOrchestrator {
                 "[System note] A file is open in the editor. An assistant wrote it and it is not part of the current matter, so it can be neither read nor edited here; do not call document tools for it. "
                         + "If the user asks you to look at or edit the open file, answer: \"An assistant wrote this file, and it is not part of the current matter. Use 'Save to Matter…' first, then ask me to edit it, or ask that assistant to edit it.\" "
                         + "Do not say that no document is open. Handle anything unrelated to it as usual.");
+        return withNote(user, note);
+    }
+
+    /** 远程一轮：告诉模型只能看和查，要动手的事请律师回电脑上做（dev-board#1918）。拦截不靠这句话。 */
+    private static dev.langchain4j.data.message.ChatMessage withRemoteTurnNote(dev.langchain4j.data.message.ChatMessage message, RunGuard guard) {
+        if (!guard.remoteReadOnly || !(message instanceof dev.langchain4j.data.message.UserMessage user)) return message;
+        return withNote(user, "\n\n" + LangText.of(
+                "[系统提示] 这条消息是从手机或网页发来的，这一轮只能查看和检索：不能新建、修改、移动或删除电脑上的文件，不能运行命令，不能建交办，也不能把内容发出去。"
+                        + "用户要做这类事时，直接说这一步要在电脑上做，可以先把建议的内容写在回答里；不要说已经做了。",
+                "[System note] This message was sent from a phone or the web, so this turn can only read and look things up: it cannot create, change, move or delete files on the computer, run commands, create assignments, or send content out. "
+                        + "If the user asks for something like that, say that this step has to be done on the computer; you may put the suggested text in your answer. Do not say it has been done."));
+    }
+
+    private static dev.langchain4j.data.message.ChatMessage withNote(dev.langchain4j.data.message.UserMessage user, String note) {
         java.util.List<dev.langchain4j.data.message.Content> contents = new java.util.ArrayList<>(user.contents());
         for (int i = contents.size() - 1; i >= 0; i--) {
             if (contents.get(i) instanceof dev.langchain4j.data.message.TextContent text) {
@@ -4037,7 +4055,7 @@ public class AgentOrchestrator {
                 return dev.langchain4j.data.message.UserMessage.from(contents);
             }
         }
-        return message;
+        return user;
     }
 
     /** 助理工作区里已经没有本人的助理了：这一轮不跑，话说给律师听。 */
@@ -4054,8 +4072,15 @@ public class AgentOrchestrator {
         return MatterChoices.named(question, () -> policy.assistantOf(Long.valueOf(projectId), userId).map(policy::matters).orElse(List.of()));
     }
 
-    private String assistantChatRefusal(RunGuard guard, String toolName, Long projectId) {
+    /** 这一轮的工具名单（远程一轮只读、助理对话）不放行时的那句话，放行为 null。真正的闸在 ToolRegistry.doExecute。 */
+    private String outsideTurnList(RunGuard guard, String toolName, Long projectId) {
+        String remote = remoteTurnRefusal(guard, toolName);
+        if (remote != null) return remote;
         return guard == null || !guard.assistantChat ? null : toolRegistry.assistantChatRefusal(toolName, projectId);
+    }
+
+    private String remoteTurnRefusal(RunGuard guard, String toolName) {
+        return guard == null || !guard.remoteReadOnly ? null : toolRegistry.remoteTurnRefusal(toolName);
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -4222,12 +4247,12 @@ public class AgentOrchestrator {
     public boolean resumeRestart(String conversationId, Long projectId, Long activeFileId, Long userId) {
         if (inboxService == null || restartAttempts.containsKey(userId)) return false;
         // 助理对话没有当前文档：客户端报来的是桌面上碰巧开着的那份，不拿它核对
-        if (assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(projectId)) activeFileId = null;
+        boolean assistantWorkspace = assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(projectId);
         synchronized (inboxService.conversationLock(conversationId)) {
             RunGuard running = activeRuns.get(conversationId);
             if (running != null) return java.util.Objects.equals(running.userId, userId)
                     && running.originalRequest != null && java.util.Objects.equals(running.originalRequest.getProjectId(), projectId)
-                    && java.util.Objects.equals(running.activeFileId, activeFileId);
+                    && java.util.Objects.equals(running.activeFileId, assistantWorkspace || running.remoteReadOnly ? null : activeFileId);
             var state = agentRunStateService.get(conversationId);
             if (state == null || state.status() != AgentRunStateService.RunStatus.INTERRUPTED) return false;
             var row = inboxService.restartCheckpoints(userId).stream()
@@ -4239,8 +4264,9 @@ public class AgentOrchestrator {
             if (!restartAccountMatches(cp)) return false;
             var data = cp.path("guard");
             Long expectedFileId = data.path("activeFileId").isNumber() ? data.path("activeFileId").longValue() : null;
-            if (!java.util.Objects.equals(expectedFileId, activeFileId)) return false;
             var request = inboxService.requestMetadataOf(row);
+            // 远程一轮（dev-board#1918）同样没有当前文档
+            if (!java.util.Objects.equals(expectedFileId, assistantWorkspace || request.isRemoteReadOnly() ? null : activeFileId)) return false;
             if ("office".equalsIgnoreCase(request.getClientCapability())) return false;
             if (markedSince(row.getCreatedAt(), userId)) {
                 inboxService.consumeRestartCheckpoint(row.getId());
@@ -4258,6 +4284,7 @@ public class AgentOrchestrator {
             guard.inboxItemId = row.getId();
             guard.userId = userId;
             guard.originalRequest = request;
+            guard.remoteReadOnly = request.isRemoteReadOnly();
             if (guard.activeFileId != null && !worksWithFile(guard.activeFileId, projectId, userId)) {
                 guard.activeFileId = null;
                 guard.activeFileName = null;
@@ -4585,6 +4612,7 @@ public class AgentOrchestrator {
             if (guard.conversationId.equals(old.getConversationId())) inboxService.consumeRestartCheckpoint(old.getId());
         }
         guard.originalRequest = request;
+        guard.remoteReadOnly = request.isRemoteReadOnly();
         guard.restartRequested = restartAttempts.containsKey(userId);
         guard.restartAttemptId = restartAttempts.get(userId);
         guard.trialAccountFingerprint = trialTurnMeter == null ? null : trialTurnMeter.accountFingerprint();
@@ -4737,7 +4765,7 @@ public class AgentOrchestrator {
             AgentInboxService.Clarification clarification = inboxService == null ? null
                     : inboxService.takeClarification(conversationId, request.getProjectId(), userId, request.getMessage(),
                             request.getActiveContext() == null ? null : request.getActiveContext().getId());
-            requireOfficialImageConsent(conversationId, request.getProjectId(), userId, request.getMessage(), agentMode);
+            if (!guard.remoteReadOnly) requireOfficialImageConsent(conversationId, request.getProjectId(), userId, request.getMessage(), agentMode);
             AgentInboxService.PendingCall pendingCall = takePendingCall(conversationId, projectId, userId, request.getMessage());
             // 等跨境同意等过了时间：直接说一句，不再问模型（模型不能替这句话改口）
             if (pendingCall != null && pendingCall.ownAccount() != null && officialImagePermits != null
@@ -4866,7 +4894,7 @@ public class AgentOrchestrator {
             requireAttachmentTools(ledger, effectiveModelId);
             if (!messages.isEmpty()) {
                 int current = messages.size() - 1;
-                messages.set(current, withAssistantFileNote(messages.get(current), request, guard));
+                messages.set(current, withRemoteTurnNote(withAssistantFileNote(messages.get(current), request, guard), guard));
                 messages.set(current, withEditStateNote(messages, guard, conversationId));
             }
 
@@ -4902,7 +4930,8 @@ public class AgentOrchestrator {
             // 记录活跃文档 ID（修改前自动检查点的目标）；每轮一个独立检查点
             // 回答确认卡（「恢复文档快照」等）是同一轮的继续，不是新的一轮：先清掉快照，重放的恢复就无物可恢复
             // （dev-board#2531：点「执行」后报「文档快照恢复失败」）
-            if (pendingCall == null || !RESTORE_CHECKPOINT_TOOL.equals(pendingCall.tool())) {
+            // 远程一轮不碰文件：电脑上那一轮留下的快照还要能撤销（dev-board#1918）
+            if (!guard.remoteReadOnly && (pendingCall == null || !RESTORE_CHECKPOINT_TOOL.equals(pendingCall.tool()))) {
                 documentCheckpointService.clearForNewRun(conversationId);
             }
             // 本轮的整段插入去重闸也一并重置（dev-board#464）——闸只在一轮内有效
@@ -4913,7 +4942,7 @@ public class AgentOrchestrator {
             guard.opinionInstructions.add(request.getMessage());
             guard.opinionTargetFileId = clarification == null ? guard.activeFileId : clarification.targetFileId();
             guard.opinionTargetFileName = clarification == null ? guard.activeFileName : clarification.targetFileName();
-            if (harnessEvolutionService != null) {
+            if (harnessEvolutionService != null && !guard.remoteReadOnly) {
                 guard.pendingRollbackSignal = harnessEvolutionService
                         .consumePendingRollback(conversationId)
                         .orElse(null);
@@ -4966,7 +4995,7 @@ public class AgentOrchestrator {
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
                 hidden.addAll(com.checkba.service.ai.tools.AssignmentTools.hiddenInScope(ConversationIssuanceService.ASSIGNMENT_SCOPE));
                 guard.unusableTools = hidden;
-            } else if (assignmentTools != null && !assignmentTools.offeredIn(
+            } else if (guard.remoteReadOnly || assignmentTools != null && !assignmentTools.offeredIn(
                     request.getProjectId(), userId, conversationId)) {
                 // 随手工作区、散件工作区、客户视角、Office / WPS 任务窗格里没有「交办」入口（复审 5 / 17）：不下发
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
@@ -5005,12 +5034,13 @@ public class AgentOrchestrator {
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
             saveAskedMemory(guard, messages, request.getMessage(), request.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
             if (!request.isContinueTurn()) leadWithNotSaved(guard, messages);
-            AskUserQuestion untracked = editorBridgeService.takeUntrackedQuestion(conversationId);
+            // 这张卡问的是电脑上那份文档，远程一轮既不出也不替它作答
+            AskUserQuestion untracked = guard.remoteReadOnly ? null : editorBridgeService.takeUntrackedQuestion(conversationId);
             if (untracked != null) {
                 stopForAskUser(guard, projectId, userId, executionLog.toString(), untracked);
                 return;
             }
-            String untrackedNote = editorBridgeService.applyUntrackedAnswer(conversationId, request.getMessage());
+            String untrackedNote = guard.remoteReadOnly ? null : editorBridgeService.applyUntrackedAnswer(conversationId, request.getMessage());
             if (untrackedNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(untrackedNote));
             // 技能指引默认要修订，工具又已经摘掉：说清楚这一轮怎么交付，并让律师知道怎么要修改（dev-board#2826）
             if (markOnlyReview(guard)) messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(MARK_ONLY_NOTE_ZH, MARK_ONLY_NOTE_EN)));
@@ -5469,7 +5499,7 @@ public class AgentOrchestrator {
                     dev.langchain4j.agent.tool.ToolExecutionRequest req = nativeRequests.get(nativeIndex);
                     // Native tool_calls must be paired before the steering USER message is inserted.
                     AgentInboxService inbox = this.inboxService;
-                    if (inbox != null && !restartAttempts.containsKey(userId) && inbox.hasPendingSteering(conversationId)) {
+                    if (inbox != null && !restartAttempts.containsKey(userId) && inbox.hasPendingSteering(conversationId, guard.remoteReadOnly)) {
                         cancelPendingNativeTools(nativeRequests, nativeIndex, messages, executionLog, guard);
                         messages.addAll(textCallNotes);
                         applyPendingSteering(guard, messages, projectId, userId, modelId, agentMode, executionLog);
@@ -5541,6 +5571,9 @@ public class AgentOrchestrator {
                     AskUserQuestion confirmGate = null;
                     if (replyTagCall) {
                         result = replyTagCallCorrection(req.name());
+                        success = false;
+                    } else if (remoteTurnRefusal(guard, req.name()) != null) {
+                        result = remoteTurnRefusal(guard, req.name());
                         success = false;
                     } else if (agentMode == AgentMode.ASK && !askAllows(guard, req.name())) {
                         result = guard.assignmentRun && ScheduleConfirmation.TOOL.equals(req.name())
@@ -5745,7 +5778,7 @@ public class AgentOrchestrator {
                 for (int xmlIndex = 0; xmlIndex < xmlCalls.size(); xmlIndex++) {
                     XmlToolCallParser.ParsedCall call = xmlCalls.get(xmlIndex);
                     AgentInboxService inbox = this.inboxService;
-                    if (inbox != null && !restartAttempts.containsKey(userId) && inbox.hasPendingSteering(conversationId)) {
+                    if (inbox != null && !restartAttempts.containsKey(userId) && inbox.hasPendingSteering(conversationId, guard.remoteReadOnly)) {
                         cancelPendingXmlTools(xmlCalls, xmlIndex, messages, executionLog, guard);
                         applyPendingSteering(guard, messages, projectId, userId, modelId, agentMode, executionLog);
                         continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
@@ -5780,6 +5813,9 @@ public class AgentOrchestrator {
                     ToolRegistry.ToolResult toolResult = null;
                     if (call.parseError() != null) {
                         result = call.parseError();
+                        xmlToolSuccess = false;
+                    } else if (remoteTurnRefusal(guard, call.toolName()) != null) {
+                        result = remoteTurnRefusal(guard, call.toolName());
                         xmlToolSuccess = false;
                     } else if (agentMode == AgentMode.ASK && !askAllows(guard, call.toolName())) {
                         result = guard.assignmentRun && ScheduleConfirmation.TOOL.equals(call.toolName())
@@ -6061,7 +6097,8 @@ public class AgentOrchestrator {
                 
                 log.info("Artifact detected: type={}, name={}, contentLength={}", type, LogSafe.chars(filename), artifactContent.length());
 
-                try {
+                // 远程一轮不往项目文件夹写：计划只留在对话里（dev-board#1918）
+                if (!guard.remoteReadOnly) try {
                      com.checkba.model.entity.ProjectFile saved = projectFileService.saveArtifactFile(
                              Long.valueOf(projectId), conversationId, filename, artifactContent, userId);
                      log.info("Artifact saved for {}: {}", conversationId, LogSafe.chars(filename));
@@ -6112,7 +6149,7 @@ public class AgentOrchestrator {
             
             // 3.1 Check for Title (Update Conversation Title)
             // Pattern: <title>Title Content</title>
-            if (content.contains("<title>")) {
+            if (!guard.remoteReadOnly && content.contains("<title>")) {
                 java.util.regex.Pattern pTitle = java.util.regex.Pattern.compile("<title>([\\s\\S]*?)</title>");
                 java.util.regex.Matcher mTitle = pTitle.matcher(content);
                 if (mTitle.find()) {
@@ -6423,7 +6460,8 @@ public class AgentOrchestrator {
             // 交办的后台运行不写项目/用户记忆（dev-board#2509）
             String memoryTurnTag = PlatformTurnScope.current();
             // 助理对话也不写：那会记进它的空壳项目（dev-board#2588）
-            if (guard == null || (!guard.assignmentRun && !guard.assistantChat)) try {
+            // 远程一轮也不写：记忆与版本记录都会落到电脑上的文件夹里（dev-board#1918）
+            if (guard == null || (!guard.assignmentRun && !guard.assistantChat && !guard.remoteReadOnly)) try {
                 // Q24：摘要在后台跑完之前，这一轮的费用查询回 pending，页脚不先给一个偏少的数
                 PlatformTurnScope.beginWork(memoryTurnTag);
                 memoryPipelineService.onConversationTurnCompleted(
@@ -6436,7 +6474,7 @@ public class AgentOrchestrator {
             // documentEdited 是「编辑器桥上写过东西」的唯一同步证据——那些字节要等前端
             // 自动保存才回到服务端，落版这一刻工作区还是干净的。只读轮两条判据都不成立，
             // commitAiRound 因此既不开工作段也不提交（dev-board#822）。
-            try {
+            if (guard == null || !guard.remoteReadOnly) try {
                 workSessionService.commitAiRound(Long.parseLong(projectId), userId,
                         guard != null && guard.documentEdited());
             } catch (Exception vEx) {
@@ -6723,7 +6761,10 @@ public class AgentOrchestrator {
         // 工具集按本轮活跃文档类型收窄（dev-board#729 ①）。guard.activeDocKind 在本轮起跑时算定，
         // 每轮递归都读同一个值——一轮内工具集必须不变，否则模型刚宣布要调的工具下一轮就消失了。
         // 助理对话从名单出发（dev-board#2588）：下发、list_tools 的清单、关键词披露都从这一份里挑
-        List<ToolSpecification> registered = guard != null && guard.assistantChat
+        // 远程一轮从只读名单出发（dev-board#1918）
+        List<ToolSpecification> registered = guard != null && guard.remoteReadOnly
+                ? toolRegistry.remoteTurnSpecifications(conversationId, guard.assistantChat)
+                : guard != null && guard.assistantChat
                 ? toolRegistry.assistantChatSpecifications(conversationId)
                 : toolRegistry.getAllSpecifications(conversationId, guard == null ? null : guard.activeDocKind);
         // 再去掉本轮运行期确定用不了的（dev-board#750）。这一层刻意放在编排器而不是注册表里：
@@ -7052,7 +7093,7 @@ public class AgentOrchestrator {
             if (System.nanoTime() >= deadline || guard == null || guard.isCancelled() || !isCurrentRun(guard)
                     || fileContentService == null || !editorBridgeService.mayStillProveWrite(guard.conversationId)
                     || !editorBridgeService.isEditorConnected(guard.conversationId)
-                    || (inbox != null && inbox.hasPendingSteering(guard.conversationId))) return false;
+                    || (inbox != null && inbox.hasPendingSteering(guard.conversationId, guard.remoteReadOnly))) return false;
             try {
                 Thread.sleep(summarySaveWaitPollMs);
             } catch (InterruptedException interrupted) {
@@ -7569,7 +7610,8 @@ public class AgentOrchestrator {
 
         com.checkba.service.ai.tools.ToolContext ctx = new com.checkba.service.ai.tools.ToolContext(
                 Long.parseLong(projectId), conversationId, userId, modelId,
-                guard.roundCandidates, guard.roundOffered, guard.runId, null, guard::isCancelled);
+                guard.roundCandidates, guard.roundOffered, guard.runId, null, guard::isCancelled)
+                .withRemoteReadOnly(guard.remoteReadOnly);
         // 项目真实文件清单（W6）：写进核验任务，并用来校验核验输出引用的来源
         List<OpinionCompletionCheck.ManifestEntry> manifest = projectFileManifest(projectId);
         com.checkba.service.ai.subagent.SubAgentResult outcome;
@@ -7780,7 +7822,7 @@ public class AgentOrchestrator {
             Long userId) {
         com.checkba.service.ai.harness.HarnessEvolutionService evoSvc = this.harnessEvolutionService;
         // 交办的后台运行不沉淀记忆、不注册技能（dev-board#2509）
-        if (evoSvc == null || guard == null || guard.assignmentRun || guard.assistantChat) {
+        if (evoSvc == null || guard == null || guard.assignmentRun || guard.assistantChat || guard.remoteReadOnly) {
             return;
         }
         try {
@@ -8907,7 +8949,7 @@ public class AgentOrchestrator {
     private boolean holdForScheduleCard(RunGuard guard, ScheduleBatch batch, java.util.List<BatchCall> calls, int index,
                                         Long projectId, Long userId, String modelId) {
         if (!ScheduleConfirmation.TOOL.equals(calls.get(index).name()) || guard.assignmentRun
-                || assistantChatRefusal(guard, ScheduleConfirmation.TOOL, projectId) != null
+                || outsideTurnList(guard, ScheduleConfirmation.TOOL, projectId) != null
                 || scheduleAskedByUser(guard, userId)) return false;
         if (!batch.decided) decideScheduleBatch(guard, batch, calls, index, projectId, userId, modelId);
         if (batch.card == null) {
@@ -9075,7 +9117,7 @@ public class AgentOrchestrator {
         com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
         String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName);
         if (prices == null || service == null || guard.assignmentRun || !toolRegistry.hasTool(toolName)
-                || assistantChatRefusal(guard, toolName, Long.valueOf(projectId)) != null) return null;
+                || outsideTurnList(guard, toolName, Long.valueOf(projectId)) != null) return null;
         guard.checkedPayer = prices.payer();
         if (!prices.spendsBalance(service, userId) || !always && prices.agreed(guard.checkedPayer, service)) return null;
         var quote = prices.lookUp();
@@ -9095,7 +9137,7 @@ public class AgentOrchestrator {
                                        String projectId, Long userId) {
         String service = pending == null ? null : com.checkba.service.platform.PaidServicePrices.serviceOfTool(pending.tool());
         PriceCard.Answer answer = service == null ? PriceCard.Answer.NOT_NOW : PriceCard.answer(message);
-        if (answer == PriceCard.Answer.NOT_NOW) return null;
+        if (answer == PriceCard.Answer.NOT_NOW || remoteTurnRefusal(guard, pending.tool()) != null) return null;
         com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
         if (prices == null) return null;
         String payer = pending.payer();
@@ -9218,8 +9260,8 @@ public class AgentOrchestrator {
     /** 带项目上下文的闸前校验：解析同项目 sourceTaskId 并核对目标日期不为空且不早于今天，杜绝残缺或必败确认卡。 */
     private String confirmationRefusal(RunGuard guard, String toolName, String argsJson, String projectId, Long userId) {
         // 助理对话名单以外的工具不出确认卡：确认了也不会执行
-        String outsideAssistantList = guard == null || !guard.assistantChat ? null
-                : assistantChatRefusal(guard, toolName, Long.valueOf(projectId));
+        String outsideAssistantList = guard == null || !guard.assistantChat && !guard.remoteReadOnly ? null
+                : outsideTurnList(guard, toolName, Long.valueOf(projectId));
         if (outsideAssistantList != null) return outsideAssistantList;
         boolean officialImage = needsOfficialImageConsent(toolName, argsJson, projectId, userId);
         // Nobody is there to press the button in an assignment run
@@ -9347,7 +9389,7 @@ public class AgentOrchestrator {
     }
 
     private boolean asksToKeep(RunGuard guard, Long projectId) {
-        return keepAsk != null && !guard.assistantChat && !guard.assignmentRun && keepAsk.asksIn(projectId, guard.conversationId);
+        return keepAsk != null && !guard.assistantChat && !guard.remoteReadOnly && !guard.assignmentRun && keepAsk.asksIn(projectId, guard.conversationId);
     }
 
     private void rememberKeptLines(RunGuard guard, Long projectId, Long userId) {
@@ -9398,7 +9440,7 @@ public class AgentOrchestrator {
     /** 助理对话里以「记住：」开头的消息：程序照原字存，不经过模型；显示一步，并告诉模型存了什么。 */
     private void saveAskedMemory(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages, String message,
                                  String displayText, Long projectId, Long userId, StringBuilder executionLog) {
-        if (!guard.assistantChat || guard.assignmentRun) return;
+        if (!guard.assistantChat || guard.assignmentRun || guard.remoteReadOnly) return;
         String words = com.checkba.service.assistant.RememberForm.words(message);
         if (words.isEmpty()) return;
         String shown = com.checkba.service.assistant.RememberForm.words(displayText);   // 附件在这里是文件名，不是内部编号
@@ -9515,6 +9557,9 @@ public class AgentOrchestrator {
                                      String projectId, String conversationId, Long userId, String modelId,
                                      AgentMode agentMode, StringBuilder executionLog) {
         if (pending == null) return null;
+        // 电脑上弹的确认卡在手机或网页上答了：不执行（dev-board#1918）
+        String remote = remoteTurnRefusal(guard, pending.tool());
+        if (remote != null) return "[系统提醒] 刚才等用户确认的操作没有执行。" + remote.replaceFirst("^Error: ", "");
         String name = toolRegistry.resolve(pending.tool()).map(ToolRegistry.RegisteredTool::displayName).orElse(pending.tool());
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = pending.tool();
         // An official-image card is recognised by the account kept with the call, not by the tool name alone

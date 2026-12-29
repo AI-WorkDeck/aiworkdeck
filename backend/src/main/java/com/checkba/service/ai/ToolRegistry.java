@@ -931,6 +931,22 @@ public class ToolRegistry {
         }
     }
 
+    /** 远程一轮（dev-board#1918）的工具闸：只读名单里的<b>内置</b>工具返回 null，其余一句白话拒绝。调用方已确认这一轮是远程的。 */
+    public String remoteTurnRefusal(String name) {
+        return inRemoteList(dispatchName(name)) ? null : "Error: " + com.checkba.service.mobile.RemoteTurnPolicy.refusal();
+    }
+
+    private boolean inRemoteList(String resolved) {
+        return resolved != null && builtinTools.containsKey(resolved)
+                && com.checkba.service.mobile.RemoteTurnPolicy.READ_ONLY_TOOLS.contains(resolved);
+    }
+
+    /** 远程一轮的全部工具规格：只读名单 ∩ 本会话可见的内置工具；在助理对话里再与助理的名单取交集。 */
+    public List<ToolSpecification> remoteTurnSpecifications(String conversationId, boolean assistantChat) {
+        return (assistantChat ? assistantChatSpecifications(conversationId) : getAllSpecifications(conversationId)).stream()
+                .filter(spec -> inRemoteList(spec.name())).toList();
+    }
+
     private static boolean inAssistantList(String name) {
         return name != null && com.checkba.service.assistant.AssistantChatPolicy.ASSISTANT_CHAT_TOOLS.contains(name);
     }
@@ -1530,6 +1546,11 @@ public class ToolRegistry {
         // 所有工具共用的一道项目闸：新工具不必自己记得查。每次调用现查，对话中途移出或改了角色立即生效
         if (!worksOnProject(ctx)) {
             return new ToolResult("Error: " + LangText.of("这个项目当前不可用。", "This project is not available."), null, true);
+        }
+        // 远程一轮只读：与下一道同样在各条分支之前判。看外层的调用，工具里再调工具时漏带标记也拦得住
+        if (ctx != null && ctx.remoteReadOnly() || com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) {
+            String notOnTheList = remoteTurnRefusal(resolvedName);
+            if (notOnTheList != null) return new ToolResult(notOnTheList, null, true);
         }
         // 助理对话：在 MCP、声明工具、插件各条分支之前判，名单以外一律到此为止
         String outsideAssistantList = ctx == null ? null : assistantChatRefusal(resolvedName, ctx.projectId());

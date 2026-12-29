@@ -515,6 +515,27 @@ class SubAgentServiceTest {
     }
 
     @Test
+    @DisplayName("远程一轮派出的子 Agent 也只读：点名写工具不给，读工具的上下文带着标记（dev-board#1918）")
+    void subAgentsOfARemoteTurnStayReadOnly() {
+        ToolContext remote = PARENT_CTX.withRemoteReadOnly(true);
+        when(registry.remoteTurnSpecifications("conv-main", false)).thenReturn(java.util.stream.Stream.of(
+                "read_file", "search_web", "ask_user", "dispatch_subtask")
+                .map(n -> ToolSpecification.builder().name(n).description(n).build()).toList());
+        for (List<String> scope : List.of(List.<String>of(), List.of("read_file", "write_file", "run_python"))) {
+            org.mockito.Mockito.clearInvocations(registry);
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    toolCallTurn("write_file", "{}"), toolCallTurn("run_python", "{}"),
+                    toolCallTurn("read_file", "{}"), textTurn("最终结果"));
+            SubAgentResult result = newService().dispatch("任务", "结果", scope, remote);
+            assertEquals(List.of("read_file"), result.toolsUsed(), scope.toString());
+            verify(registry, never()).getAllSpecifications(any());
+            verify(registry, never()).execute(eq("write_file"), any(), any());
+            verify(registry, never()).execute(eq("run_python"), any(), any());
+            verify(registry).execute(eq("read_file"), any(), org.mockito.ArgumentMatchers.argThat(ToolContext::remoteReadOnly));
+        }
+    }
+
+    @Test
     @DisplayName("需要用户确认的工具在子 Agent 里不可用：子 Agent 出不了确认卡，交回主 Agent 走确认闸")
     void confirmationGatedToolRefusedInsideSubAgent() {
         when(registry.requiresConfirmation("calendar_wipe")).thenReturn(true);

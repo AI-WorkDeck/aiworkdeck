@@ -29,8 +29,27 @@ public record ToolContext(
          * 工具写给模型、律师看不到的话（dev-board#2588）：只接在这次结果进模型消息栈的那一份后面，过程卡、落库、以后几轮的历史里都没有。
          * 「明天 / 本周」这类过几天就不对的话、给 AI 的要求、内部编号写在这里。null = 这条路没有这样的一份（交办、Office / WPS、MCP、插件、子 Agent）。
          */
-        java.util.function.Consumer<String> modelNote
+        java.util.function.Consumer<String> modelNote,
+        /** 这次调用属于从手机或网页远程发起的一轮（dev-board#1918）：只许只读名单里的工具，见 {@code RemoteTurnPolicy}。 */
+        boolean remoteReadOnly
 ) {
+
+    public ToolContext(Long projectId, String conversationId, Long userId, String modelId,
+                       java.util.List<dev.langchain4j.agent.tool.ToolSpecification> sessionTools,
+                       java.util.Set<String> offeredTools, String runId,
+                       java.util.Set<String> disclosedCategories,
+                       java.util.function.BooleanSupplier cancellationCheck, Long defaultOutputFolderId, Long activeFileId,
+                       java.util.function.BiConsumer<Long, String> fileChangeListener, String userMessage,
+                       java.util.function.Consumer<String> modelNote) {
+        this(projectId, conversationId, userId, modelId, sessionTools, offeredTools, runId, disclosedCategories,
+                cancellationCheck, defaultOutputFolderId, activeFileId, fileChangeListener, userMessage, modelNote, false);
+    }
+
+    public ToolContext withRemoteReadOnly(boolean remote) {
+        return remote == remoteReadOnly ? this : new ToolContext(projectId, conversationId, userId, modelId, sessionTools,
+                offeredTools, runId, disclosedCategories, cancellationCheck, defaultOutputFolderId, activeFileId,
+                fileChangeListener, userMessage, modelNote, remote);
+    }
 
     public ToolContext(Long projectId, String conversationId, Long userId, String modelId,
                        java.util.List<dev.langchain4j.agent.tool.ToolSpecification> sessionTools,

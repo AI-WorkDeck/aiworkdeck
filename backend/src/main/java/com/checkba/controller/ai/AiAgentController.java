@@ -1067,6 +1067,11 @@ public class AiAgentController {
         /** 可选：用户眼前开着的是助理写在自己工作区里的文件（dev-board#2588）。它不属于这个案件，不作 activeContext 带来。 */
         private boolean assistantFileOpen;
         /**
+         * 这一轮是从手机或网页远程发起的（dev-board#1918）：只读，见 {@code RemoteTurnPolicy}。随收件箱落库，重试、排队、重启续跑都还在。
+         * 由 {@code RemoteTurnPolicy.prepare} 置位；客户端自己带 true 只会收紧它自己这一轮。
+         */
+        private boolean remoteReadOnly;
+        /**
          * @deprecated 单选时代的字段，已收编为「只有一项的 {@link #skillIds}」。
          * 保留只为兼容不发 skillIds 的存量客户端；新客户端一律用 skillIds。
          */
@@ -1147,6 +1152,8 @@ public class AiAgentController {
         public void setSkillIds(java.util.List<String> skillIds) { this.skillIds = skillIds; }
         public boolean isAssistantFileOpen() { return assistantFileOpen; }
         public void setAssistantFileOpen(boolean assistantFileOpen) { this.assistantFileOpen = assistantFileOpen; }
+        public boolean isRemoteReadOnly() { return remoteReadOnly; }
+        public void setRemoteReadOnly(boolean remoteReadOnly) { this.remoteReadOnly = remoteReadOnly; }
         public boolean isDecisionAssistEnabled() { return decisionAssistEnabled; }
         /** X39：接着写上一条中途断开的回答（不新建用户消息，续写追加到同一条回答）。 */
         private boolean continueTurn;

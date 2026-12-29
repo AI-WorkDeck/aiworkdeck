@@ -2341,4 +2341,130 @@ class AgentOrchestratorInboxTest {
                     .resume("s", new com.checkba.controller.ai.AgentRestartController.Resume(CONV, 42L, null)));
         }
     }
+
+    private static AiAgentController.AgentChatRequest remote(AiAgentController.AgentChatRequest r) {
+        r.setRemoteReadOnly(true);
+        return r;
+    }
+
+    /** 每次工具执行时，那一轮是不是远程的（dev-board#1918）。第一次执行卡住，直到放行。 */
+    private List<Boolean> remoteFlagsOfRead(CountDownLatch entered, CountDownLatch release) {
+        var flags = new CopyOnWriteArrayList<Boolean>();
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            flags.add(inv.getArgument(2, com.checkba.service.ai.tools.ToolContext.class).remoteReadOnly());
+            if (flags.size() == 1) { entered.countDown(); await(release); }
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        return flags;
+    }
+
+    /** 电脑上正在跑时手机来一句（或反过来）：不并进正在跑的那一轮，等它结束后自己起一轮，各守各的限制。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,steer", "false,queue", "true,steer", "true,queue"})
+    void aRemoteMessageAndADesktopMessageNeverShareATurn(boolean firstIsRemote, String mode) throws Exception {
+        var caps = new ClientCapabilityService();
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "clientCapabilities", caps);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        List<Boolean> flags = remoteFlagsOfRead(entered, release);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))),
+                AiMessage.from(List.of(tool("read", "r2"))), AiMessage.from("one done"),
+                AiMessage.from(List.of(tool("read", "r3"))), AiMessage.from("two done")));
+        var desktop = withOpenDocument(request("desktop", "mix-desktop", mode));
+        var phone = remote(request("phone", "mix-phone", mode));
+        phone.setClientCapability("none");
+        AgentInboxItem first = inbox.submit(firstIsRemote ? phone : desktop, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        AgentInboxItem second = inbox.submit(firstIsRemote ? desktop : phone, 7L);
+        orchestrator.acceptInboxSubmission(second.getId());
+        assertEquals(AgentInboxService.PENDING, second.getState());
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(List.of(firstIsRemote, firstIsRemote, !firstIsRemote), flags);
+        assertEquals(5, modelRequests.size());
+        assertEquals(AgentInboxService.APPLIED, second.getState());
+        assertNotEquals(rows.get(first.getId()).getRunId(), rows.get(second.getId()).getRunId());
+        assertEquals(firstIsRemote ? ClientCapabilityService.Capability.LOWA : ClientCapabilityService.Capability.NONE, caps.capabilityOf(CONV));
+        verify(tools, times(firstIsRemote ? 3 : 2)).remoteTurnSpecifications(CONV, false);
+    }
+
+    /** 手机上连发两句：第二句照常并进来，还是只读，也不带电脑上开着的文档。 */
+    @Test
+    void steeringARemoteTurnKeepsItRemote() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        List<Boolean> flags = remoteFlagsOfRead(entered, release);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))),
+                AiMessage.from(List.of(tool("read", "r2"))), AiMessage.from("done")));
+        AgentInboxItem first = inbox.submit(remote(request("one", "rs-1", "steer")), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        AgentInboxItem second = inbox.submit(remote(withOpenDocument(request("two", "rs-2", "steer"))), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(List.of(true, true), flags);
+        assertEquals(rows.get(first.getId()).getRunId(), rows.get(second.getId()).getRunId());
+        verify(tools, never()).getAllSpecifications(any(), any());
+        var active = org.mockito.ArgumentCaptor.forClass(AiAgentController.ContextItem.class);
+        verify(assembler, times(2)).assemble(any(), any(), any(), any(), active.capture(), any(), any(), any(), any(), any(), any(), any());
+        assertEquals(Arrays.asList(null, null), active.getAllValues());
+    }
+
+    /** 还没起跑时应用重启：从库里读回来的那一条仍是只读。 */
+    @Test
+    void aQueuedRemoteMessageIsStillRemoteAfterARestart() {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(0);
+        AgentInboxItem item = inbox.submit(remote(request("later", "rq-1", "queue")), 7L);
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        List<Boolean> flags = remoteFlagsOfRead(entered, release);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("done")));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertEquals(List.of(true), flags);
+    }
+
+    /** 跑到一半应用重启，续跑的仍是只读；不拿电脑上此刻开着的文档核对。 */
+    @Test
+    void aRestartedRemoteTurnIsStillRemote() {
+        durableRunStates();
+        AgentInboxItem item = inbox.submit(remote(request("look", "rr-1", "steer")), 7L);
+        when(tools.execute(eq("look"), any(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-remote");
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("look", "t1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertEquals(1, orchestrator.pendingRestarts(7L).size());
+
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        List<Boolean> flags = remoteFlagsOfRead(new CountDownLatch(1), new CountDownLatch(0));
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("read", "t2")), AiMessage.from("done")));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
+        assertEquals(List.of(true), flags);
+        verify(tools, never()).getAllSpecifications(any(), any());
+        verifyNoInteractions((MemoryPipelineService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "memoryPipelineService"),
+                (com.checkba.version.WorkSessionService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "workSessionService"));
+    }
+
+    /** 电脑上弹的确认卡在手机上点「执行」：不执行，模型被告知要在电脑上做。 */
+    @Test
+    void approvingADesktopCardRemotelyDoesNotRunIt() {
+        String refusal = "Error: " + com.checkba.service.mobile.RemoteTurnPolicy.refusal();
+        when(tools.remoteTurnRefusal("move_to_trash")).thenReturn(refusal);
+        when(tools.requiresConfirmation("move_to_trash")).thenReturn(true);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("move_to_trash", "t1"))));
+        AgentInboxItem first = inbox.submit(request("delete it", "card-1", "steer"), 7L);
+        orchestrator.acceptInboxSubmission(first.getId());
+        String id = cn.hutool.json.JSONUtil.parseObj(rows.get(first.getId()).getRequestJson()).getStr("_pendingCallQuestionId");
+        assertNotNull(id);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("ok")));
+        orchestrator.acceptInboxSubmission(inbox.submit(remote(request("<ask_user_answer id=\"" + id
+                + "\">\nQuestion: q\nSelected:\n- 执行\n</ask_user_answer>", "card-2", "steer")), 7L).getId());
+        verify(tools, never()).execute(eq("move_to_trash"), any(), any());
+        assertTrue(modelRequests.get(1).stream().anyMatch(m -> text(m).contains(com.checkba.service.mobile.RemoteTurnPolicy.refusal())));
+    }
 }
