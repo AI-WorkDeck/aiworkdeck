@@ -402,8 +402,31 @@ public class AccountService {
     }
 
     /** 同 {@link #fetchAiUsage()}，但用调用方给定的 awdk_（server 模式 per-user 通道取汇率口径用）。 */
-    public Map<String, Object> fetchAiUsageWith(String awdkKey) {
-        return getJson("/api/account/ai-usage", awdkKey);
+    public Map<String, Object> fetchAiUsageWith(String awdkKey, String personCountries) {
+        AccountTransport.Reply reply = sendFor(personCountries, "GET", baseUrl() + "/api/account/ai-usage", awdkKey, null);
+        if (reply.networkFailure()) throw networkError();
+        return handle(reply);
+    }
+
+    /** Request header: the countries of the person this server asks for (website doc/desktop-contract.md). */
+    public static final String PERSON_COUNTRY_HEADER = "X-AWD-Person-Country";
+
+    private AccountTransport.Reply sendFor(String personCountries, String method, String url, String key, String body) {
+        return personCountries == null ? transport.send(method, url, key, body)
+                : transport.send(method, url, key, body, Map.of(PERSON_COUNTRY_HEADER, personCountries));
+    }
+
+    /**
+     * POST /api/account/ai-key/region: brings the settings of a platform AI key this server already holds in line with the
+     * person's countries, and returns the website's {@code aiRegion}. The key itself is the credential.
+     */
+    public Map<String, Object> updateAiKeyRegion(String runtimeKey, String accountId, String personCountries) {
+        String body = objectMapper.createObjectNode().put("accountId", accountId).toString();
+        String url = baseUrl() + "/api/account/ai-key/region";
+        AccountTransport.Reply reply = sendFor(personCountries, "POST", url, runtimeKey, body);
+        if (reply.networkFailure()) reply = sendFor(personCountries, "POST", url, runtimeKey, body);
+        if (reply.networkFailure()) throw networkError();
+        return handle(reply);
     }
 
     /**
@@ -417,7 +440,7 @@ public class AccountService {
      */
     public Map<String, Object> fetchAiKey() {
         ConnectionSnapshot connection = requireConnectionSnapshot();
-        return fetchAiKeyWith(connection.key(), true, connection.generation(), connection.baseUrl());
+        return fetchAiKeyWith(connection.key(), true, connection.generation(), connection.baseUrl(), null);
     }
 
     /**
@@ -426,15 +449,15 @@ public class AccountService {
      * server 模式的 per-user 平台通道走这条：桥接登录/显式刷新时短暂持有该用户的 Key，
      * 换回属于他自己的 runtime key，Key 本身用完即弃（见 {@code PlatformAiKeyService}）。
      */
-    public Map<String, Object> fetchAiKeyWith(String awdkKey) {
-        return fetchAiKeyWith(awdkKey, false, 0, baseUrl());
+    public Map<String, Object> fetchAiKeyWith(String awdkKey, String personCountries) {
+        return fetchAiKeyWith(awdkKey, false, 0, baseUrl(), personCountries);
     }
 
-    private Map<String, Object> fetchAiKeyWith(String key, boolean currentAccount, long requestVersion, String requestBaseUrl) {
-        AccountTransport.Reply reply = transport.send("POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
+    private Map<String, Object> fetchAiKeyWith(String key, boolean currentAccount, long requestVersion, String requestBaseUrl, String personCountries) {
+        AccountTransport.Reply reply = sendFor(personCountries, "POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
         if (reply.networkFailure()) {
             // 幂等端点；官网冷启动/瞬断时重试一次，别让新用户的唯一一次登录落成「额度尚未就绪」
-            reply = transport.send("POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
+            reply = sendFor(personCountries, "POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
         }
         if (reply.networkFailure()) {
             throw networkError();

@@ -150,20 +150,32 @@ public class PlatformModelCatalog {
         return connection.bailian() ? connection.baseUrl() : openRouterBase;
     }
 
-    /** Cache key of an account's catalogue: endpoint and credential. */
+    /** Cache key of an account's catalogue: endpoint, on a server the countries it was asked for, and credential ({@link #known}). */
     private String key(PlatformAiKeyService.Resolved connection) {
-        return base(connection) + ":" + connection.fingerprint();
+        String countries = countries(connection);
+        return base(connection) + (countries == null ? "" : ":" + countries) + ":" + connection.fingerprint();
+    }
+
+    /** The website gateway lists models by region and sees only this server; null on a desktop and for OpenRouter. */
+    private String countries(PlatformAiKeyService.Resolved connection) {
+        return connection.bailian() ? region().personCountriesForCall() : null;
+    }
+
+    private AccountTransport.Reply send(PlatformAiKeyService.Resolved connection) {
+        String url = base(connection) + "/models", countries = countries(connection);
+        return countries == null ? transport.send("GET", url, connection.apiKey(), null)
+                : transport.send("GET", url, connection.apiKey(), null,
+                        Map.of(com.checkba.service.account.AccountService.PERSON_COUNTRY_HEADER, countries));
     }
 
     /** 拉一次目录；网络失败或非 200（401/403 除外，交给调用方换 key）时退避后重试一次。 */
     private AccountTransport.Reply fetch(PlatformAiKeyService.Resolved connection) {
-        String base = base(connection);
-        AccountTransport.Reply reply = transport.send("GET", base + "/models", connection.apiKey(), null);
+        AccountTransport.Reply reply = send(connection);
         if (reply.status() == 200 || reply.status() == 401 || reply.status() == 403) return reply;
         log.warn("Model catalogue fetch failed (status={}), retrying once", reply.status());
         try { Thread.sleep(retryDelayMs); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return reply; }
-        reply = transport.send("GET", base + "/models", connection.apiKey(), null);
+        reply = send(connection);
         if (reply.status() != 200) log.warn("Model catalogue retry failed (status={})", reply.status());
         return reply;
     }

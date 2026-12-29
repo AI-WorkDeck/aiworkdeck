@@ -128,6 +128,33 @@ public class AiRegionPolicy {
         return out;
     }
 
+    /** The families an {@code aiRegion} allows: on, and allowed for the countries it was asked for. Empty when it says nothing. */
+    static Set<Family> allowedFamilies(Object aiRegion) {
+        ObservedRegion parsed = parse(aiRegion, Instant.EPOCH);
+        Set<Family> allowed = java.util.EnumSet.noneOf(Family.class);
+        if (parsed != null) for (Family f : Family.values()) {
+            if (parsed.closedWeight().get(f) && parsed.familiesEnabled().get(f)) allowed.add(f);
+        }
+        return allowed;
+    }
+
+    // ---------------- what a server tells the website ----------------
+
+    /**
+     * The countries of this person, for the website ({@code X-AWD-Person-Country}); it would otherwise see only the server's address.
+     * Null on a desktop, which speaks for itself.
+     */
+    String personCountries(Long userId) {
+        if (localMode) return null;
+        return serverRegion == null ? ServerAiRegion.NOT_KNOWN : serverRegion.statement(userId, true);
+    }
+
+    /** As above, for a model call or the model list of a firm account, for the people in {@link PlatformAiUserScope}. */
+    String personCountriesForCall() {
+        if (localMode) return null;
+        return serverRegion == null ? ServerAiRegion.NOT_KNOWN : serverRegion.statementForCall();
+    }
+
     /** The fresh observed region for this user (falling back to the machine connection), else null. */
     ObservedRegion current() {
         Long user = PlatformAiUserScope.current();

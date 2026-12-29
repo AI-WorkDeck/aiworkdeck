@@ -66,10 +66,6 @@ public class PlatformAiKey {
     @Column(length = 200)
     private String defaultModel;
 
-    /** Closed-weight families the website allowed for this key ("anthropic,openai"), null for none; see {@code ServerAiRegion}. */
-    @Column(length = 60)
-    private String closedWeight;
-
     @Column(nullable = false)
     private LocalDateTime fetchedAt;
 
