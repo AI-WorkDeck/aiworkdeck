@@ -14,6 +14,8 @@ import com.checkba.model.entity.MobileDeviceState;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.model.entity.RemoteDevice;
+import com.checkba.repository.AgentInboxItemRepository;
+import com.checkba.repository.AgentRunRecordRepository;
 import com.checkba.repository.MobileDeviceStateRepository;
 import com.checkba.repository.ProjectAiMessageRepository;
 import com.checkba.repository.ProjectFileRepository;
@@ -22,12 +24,17 @@ import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.RemoteDeviceRepository;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentOrchestrator;
+import com.checkba.service.ai.AgentRunStateService;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.ChatTurnGuard;
+import com.checkba.service.ai.ConversationIssuanceService;
 import com.checkba.service.ai.tools.WebTools;
 import com.checkba.service.vault.VaultService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -59,6 +66,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static com.atlassian.oai.validator.mockmvc.OpenApiValidationMatchers.openApi;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -103,7 +111,14 @@ class MobileWorkbenchOpenApiContractTest {
     @Autowired ProjectMemberService members;
     @Autowired ProjectAiMessageService messages;
     @Autowired AgentInboxService inbox;
+    @Autowired AgentInboxItemRepository inboxRows;
+    @Autowired AgentRunStateService runStates;
+    @Autowired AgentRunRecordRepository runRecords;
+    @Autowired ConversationIssuanceService issuance;
+    @Autowired ProjectFileAccessService fileAccess;
     @MockBean WebTools webTools;
+
+    final AgentOrchestrator orchestrator = mock(AgentOrchestrator.class);
 
     final LocalIdentityService identity = mock(LocalIdentityService.class);
     final SecureRandom random = new SecureRandom();
@@ -123,6 +138,7 @@ class MobileWorkbenchOpenApiContractTest {
         sid = om.readTree(registered).path("data").path("sessionId").asText();
         user = AuthController.getUserIdFromSession(sid);
         assertNotNull(user, registered);
+        when(orchestrator.acceptInboxSubmission(anyString(), anyBoolean())).thenReturn("run-1");
         // 只给手工装的电脑一侧用；云端的登录仍走真会话
         when(identity.localUserId()).thenReturn(user);
     }
@@ -143,7 +159,9 @@ class MobileWorkbenchOpenApiContractTest {
         org.mockito.Mockito.doAnswer(i -> stored.put(i.getArgument(0), i.getArgument(1))).when(settings).set(anyString(), anyString());
         RemoteDeviceService service = new RemoteDeviceService(true, account, settings, remoteDevices, jdbc, () -> deviceId, System::currentTimeMillis);
         service.setWorkbench(new DesktopWorkbenchRelayService(identity, itsProjects, members, files, remotes, messages,
-                mock(AgentOrchestrator.class), inbox, mock(VaultService.class)));
+                orchestrator, inbox, mock(VaultService.class), new RemoteChatTurns(new RemoteTurnPolicy(true),
+                new ChatTurnGuard(members, fileAccess, messages, mock(ChatModelFactory.class), orchestrator), issuance, messages, inbox, inboxRows,
+                orchestrator, runStates, runRecords, mock(ChatModelFactory.class))));
         if (on) service.setEnabled(true);
 
         MobileDeviceState state = new MobileDeviceState();
@@ -219,7 +237,7 @@ class MobileWorkbenchOpenApiContractTest {
         return projects.saveAndFlush(p);
     }
 
-    private void say(Project p, String conversation, String role, String text, LocalDateTime at) {
+    private ProjectAiMessage say(Project p, String conversation, String role, String text, LocalDateTime at) {
         ProjectAiMessage m = new ProjectAiMessage();
         m.setProjectId(p.getId());
         m.setUserId(user);
@@ -228,7 +246,7 @@ class MobileWorkbenchOpenApiContractTest {
         m.setRole(role);
         m.setContent(text);
         m.setCreatedAt(at);
-        rows.saveAndFlush(m);
+        return rows.saveAndFlush(m);
     }
 
     /** 整库导出里带着那段话的语句数。 */
@@ -282,19 +300,23 @@ class MobileWorkbenchOpenApiContractTest {
         }
     }
 
-    /** 没签名、改过参数、重放、没允许、撤销之后：三个动作都读不到东西。 */
+    /** 没签名、改过参数、重放、没允许、撤销之后：每个动作都读不到、也发不出东西。 */
     @Test
     void everyActionNeedsAFreshSignedRequestFromAnAllowedDevice() throws Exception {
         computer("desktop-a", projectService, true);
         Project p = project("Guarded matter");
         say(p, "guarded", "USER", "guarded words", BASE);
-        Map<String, Object> body = Map.of("projectId", p.getId(), "conversationId", "guarded");
+        Map<String, Object> plain = Map.of("projectId", p.getId(), "conversationId", "guarded");
+        Map<String, Map<String, Object>> bodies = new HashMap<>();
+        for (String action : DesktopWorkbenchRelayService.ACTIONS) bodies.put(action, plain);
+        bodies.put("WB_SEND", message(p, "guarded", "more", "guarded-send"));
+        bodies.put("WB_ANSWER", reply(p, "guarded-q", asked(p, "guarded-q"), "Li", "guarded-answer"));
         for (String action : DesktopWorkbenchRelayService.ACTIONS) {
-            assertEquals("DEVICE_NOT_ALLOWED", call("desktop-a", action, body).path("kind").asText(), action);
+            assertEquals("DEVICE_NOT_ALLOWED", call("desktop-a", action, bodies.get(action)).path("kind").asText(), action);
         }
         allow("desktop-a");
         for (String action : DesktopWorkbenchRelayService.ACTIONS) {
-            Map<String, Object> good = signed("desktop-a", action, body);
+            Map<String, Object> good = signed("desktop-a", action, bodies.get(action));
             Map<String, Object> changed = new HashMap<>(good);
             changed.put("body", om.writeValueAsString(Map.of("projectId", p.getId(), "conversationId", "other")));
             Map<String, Object> bare = new HashMap<>(good);
@@ -306,13 +328,83 @@ class MobileWorkbenchOpenApiContractTest {
             }
             String otherAction = action.equals("WB_PROJECTS") ? "WB_HISTORY" : "WB_PROJECTS";
             assertEquals(1, send(sid, "desktop-a", otherAction, good).path("code").asInt(), "signed for another action");
-            assertEquals(0, send(sid, "desktop-a", action, good).path("code").asInt());
+            assertEquals(0, inboxRows.findAll().stream().filter(r -> r.getConversationId().startsWith("guarded") && action.equals(
+                    r.getConversationId().equals("guarded") ? "WB_SEND" : "WB_ANSWER")).count(), action);
+            JsonNode accepted = send(sid, "desktop-a", action, good);
+            assertEquals(0, accepted.path("code").asInt(), accepted.toString());
             assertEquals("REQUEST_REPEATED", send(sid, "desktop-a", action, good).path("kind").asText());
         }
         remoteDevices.deleteAll();
         for (String action : DesktopWorkbenchRelayService.ACTIONS) {
-            assertEquals("DEVICE_NOT_ALLOWED", call("desktop-a", action, body).path("kind").asText(), action);
+            assertEquals("DEVICE_NOT_ALLOWED", call("desktop-a", action, bodies.get(action)).path("kind").asText(), action);
         }
+    }
+
+    private String asked(Project p, String conversation) {
+        say(p, conversation, "USER", "start", BASE);
+        ProjectAiMessage m = say(p, conversation, "ASSISTANT",
+                "<question kind=\"ask_user\" id=\"ask-1\">Which " + CANARY + "?<option>Zhang</option><option>Li</option></question>", BASE.plusSeconds(1));
+        runStates.mark(conversation, AgentRunStateService.RunStatus.AWAITING_INPUT, p.getId(), user);
+        return "q" + m.getId();
+    }
+
+    private static Map<String, Object> message(Project p, String conversation, String text, String requestId) {
+        Map<String, Object> body = new HashMap<>(Map.of("projectId", p.getId(), "newMessage", true, "text", text, "requestId", requestId));
+        body.put("conversationId", conversation);
+        body.put("questionId", null);
+        return body;
+    }
+
+    private static Map<String, Object> reply(Project p, String conversation, String question, String text, String requestId) {
+        return new HashMap<>(Map.of("projectId", p.getId(), "conversationId", conversation, "questionId", question, "text", text, "requestId", requestId));
+    }
+
+    /** 发消息、看到提问、回答、停止走一遍；说的话只在电脑自己的两张表里，不进日志。 */
+    @Test
+    void sendingAnsweringAndStoppingAreInTheContractAndTheWordsStayOnTheComputer() throws Exception {
+        computer("desktop-a", projectService, true);
+        allow("desktop-a");
+        Project p = project("Sending matter");
+        Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        Logger ours = (Logger) LoggerFactory.getLogger("com.checkba");
+        Level oursBefore = ours.getLevel();
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        log.start();
+        ours.setLevel(Level.TRACE);
+        root.addAppender(log);
+        String conversation = "asked-" + System.nanoTime();
+        try {
+            JsonNode opened = call("desktop-a", "WB_SEND", message(p, null, "new " + CANARY, "contract-1")).path("data");
+            assertTrue(opened.path("accepted").asBoolean(), opened.toString());
+            JsonNode again = call("desktop-a", "WB_SEND", message(p, null, "new " + CANARY, "contract-1")).path("data");
+            assertEquals(opened.path("conversationId"), again.path("conversationId"));
+
+            String question = asked(p, conversation);
+            JsonNode shown = call("desktop-a", "WB_HISTORY", Map.of("projectId", p.getId(), "conversationId", conversation)).path("data").path("question");
+            assertEquals(question, shown.path("id").asText(), shown.toString());
+            assertEquals("CONVERSATION_CHANGED", call("desktop-a", "WB_SEND", message(p, conversation, "Li", "contract-2")).path("kind").asText());
+            assertTrue(call("desktop-a", "WB_ANSWER", reply(p, conversation, question, "Li " + CANARY, "contract-2")).path("data").path("accepted").asBoolean());
+            when(orchestrator.hasActiveRun(conversation)).thenReturn(true);
+            assertEquals("AI_BUSY", call("desktop-a", "WB_SEND", message(p, conversation, "and", "contract-3")).path("kind").asText());
+            assertEquals("MESSAGE_ID_REUSED", call("desktop-a", "WB_SEND", message(p, null, "other", "contract-1")).path("kind").asText());
+            when(orchestrator.setCancelled(conversation)).thenReturn(true);
+            Map<String, Object> which = Map.of("projectId", p.getId(), "conversationId", conversation);
+            assertTrue(call("desktop-a", "WB_STOP", which).path("data").path("stopped").asBoolean());
+            when(orchestrator.setCancelled(conversation)).thenReturn(false);
+            JsonNode idle = call("desktop-a", "WB_STOP", which).path("data").path("stopped");
+            assertTrue(idle.isBoolean() && !idle.asBoolean());
+        } finally {
+            root.detachAppender(log);
+            ours.setLevel(oursBefore);
+        }
+        assertEquals(2, inboxRows.findAll().stream().filter(r -> p.getId().equals(r.getProjectId())).count());
+        List<String> holding = jdbc.queryForList("SCRIPT", String.class).stream().filter(l -> l != null && l.contains(CANARY))
+                .map(l -> l.split("\\(", 2)[0].toLowerCase(Locale.ROOT)).toList();
+        assertFalse(holding.isEmpty());
+        for (String statement : holding) {
+            assertTrue(statement.contains("agent_inbox") || statement.contains("ai_message") || statement.contains("\"project\"") || statement.contains(".project "), statement);
+        }
+        for (ILoggingEvent e : log.list) assertFalse(e.getFormattedMessage().contains(CANARY), e.getLoggerName() + " " + e.getFormattedMessage());
     }
 
     @Test
