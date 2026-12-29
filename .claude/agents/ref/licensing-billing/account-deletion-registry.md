@@ -19,11 +19,11 @@ The registry contains a separate decision and source for every entity, including
 children without user IDs. `DeletionPolicyRegistryTest` scans production entity
 classes and rejects missing tables, changed identity fields and changed parent links
 (`*Id`/`*Key`/`*Scope`), unknown actions, and accounting actions without a review date. Add each new entity
-explicitly; never add a catch-all rule to pass coverage. Three transcript
-tables are not on master yet and must be registered when their PRs land:
-`project_transcript_vocabulary` and `project_transcript_consent` (#2857), and
-`meeting_transcript_attempt` (#2864). Like `meeting_transcript_original` (#2850, registered),
-all are case content: they follow the verified project's deletion/retention and are never
+explicitly; never add a catch-all rule to pass coverage. One transcript
+table is not on master yet and must be registered when its PR lands:
+`meeting_transcript_attempt` (#2864). Like `meeting_transcript_original` (#2850),
+`project_transcript_vocabulary` and `project_transcript_consent` (#2857), all registered,
+it is case content: these follow the verified project's deletion/retention and are never
 deleted because one member closes an account.
 The consent row stores user ids only; show a closed account as the deleted-user placeholder.
 
