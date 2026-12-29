@@ -376,8 +376,7 @@ public class AwdkLoginService {
     private Map<String, Object> fetchMe(String key) {
         AccountTransport.Reply reply = transport.send("GET", baseUrl + "/api/account/me", key, null);
         if (reply.networkFailure()) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
+            throw reply.networkError();
         }
         int status = reply.status();
         if (status == 401 || status == 403) {

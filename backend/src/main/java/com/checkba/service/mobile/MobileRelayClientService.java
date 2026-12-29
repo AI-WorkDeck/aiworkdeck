@@ -9,6 +9,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.account.AccountService;
+import com.checkba.service.CompanyNetworkBlock;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.storage.StorageService;
@@ -894,6 +895,8 @@ public class MobileRelayClientService {
     private volatile String inboxAccount;
     private volatile long lastInboxCheck;
     private volatile String inboxError = "";
+    /** 最近一次请求是不是被公司网络挡下的。等到有请求走通才清，重试进行中不清，面板不会来回变（dev-board#1918）。 */
+    private volatile CompanyNetworkBlock networkBlock;
     /** Inbox checks that failed in a row for the current account; the first success resets it (dev-board#2517). */
     private int inboxFailuresInARow;
     /** This many failed checks in a row (about five minutes) count as a broken connection, not a blip. */
@@ -923,6 +926,9 @@ public class MobileRelayClientService {
         out.put("lastCheckedAt", lastInboxCheck);
         out.put("error", inboxError);
         out.put("connectionLost", inboxFailuresInARow >= CONNECTION_LOST_AFTER && usedPhone());
+        CompanyNetworkBlock block = networkBlock;
+        out.put("connectionReason", block == null ? "" : block.code);
+        out.put("connectionHost", block == null ? "" : relayHost());
         out.put("project", projectInfo(projectKey));
         out.put("items", receiptItems.values().stream().map(LinkedHashMap::new).toList());
         return out;
@@ -2956,11 +2962,13 @@ public class MobileRelayClientService {
                 invalidateToken();
                 token = currentToken();
                 if (token == null) return resp;
-                return send(method, path, jsonBody, token);
+                resp = send(method, path, jsonBody, token);
             }
+            networkBlock = CompanyNetworkBlock.of(resp.statusCode());
             return resp;
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            else networkBlock = CompanyNetworkBlock.of(e);
             log.warn("手机同步：出站失败 {} {}", method, path, e);
             return null;
         }
@@ -3021,7 +3029,7 @@ public class MobileRelayClientService {
         try {
             return call.call();
         } catch (IOException e) {
-            if (!droppedByPeer(e)) throw e;
+            if (!droppedByPeer(e) || CompanyNetworkBlock.of(e) != null) throw e;
             log.debug("手机同步：连接被对端断开，立即重试一次: {}", e.toString());
             return call.call();
         }
@@ -3045,6 +3053,12 @@ public class MobileRelayClientService {
         var snapshot=cloudEpoch.get();
         if(snapshot!=null && Objects.equals(token,snapshot.token())) builder.header("X-Cloud-Epoch",Long.toString(snapshot.epoch()));
         return builder;
+    }
+
+    /** 要请网管放行的那个地址。 */
+    private String relayHost() {
+        String host = URI.create(relayBaseUrl(accountService.connectionSnapshot().baseUrl())).getHost();
+        return host == null ? "" : host;
     }
 
     private String relayBaseUrl(String accountBaseUrl) {
@@ -3101,6 +3115,11 @@ public class MobileRelayClientService {
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body), StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            networkBlock = CompanyNetworkBlock.of(resp.statusCode());
+            if (networkBlock != null) {
+                log.warn("手机同步：桥接失败，代理要密码");
+                return null;
+            }
             JsonNode json = mapper.readTree(resp.body());
             if (resp.statusCode() >= 200 && resp.statusCode() < 300 && json.path("code").asInt(-1) == 0) {
                 synchronized (accountService) {
@@ -3116,6 +3135,7 @@ public class MobileRelayClientService {
             log.warn("手机同步：桥接失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             return null;
         } catch (Exception e) {
+            networkBlock = CompanyNetworkBlock.of(e);
             log.warn("手机同步：桥接异常", e);
             return null;
         }
