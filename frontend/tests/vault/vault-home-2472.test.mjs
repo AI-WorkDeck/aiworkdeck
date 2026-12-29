@@ -97,6 +97,6 @@ test('a stale preview cannot end the loading state of a newer one', () => {
 test('the home page says what a cloud AI receives, with or without notes (dev-board#3009)', () => {
   const home = read('../../src/components/vault/VaultHome.vue')
   assert.match(home, /<text class="vh-cloud-notice" data-vault-cloud-notice>\{\{ \$t\('vault\.cloudAiNotice'\) \}\}<\/text>/)
-  assert.match(zh.cloudAiNotice, /整个知识库的目录/, 'the whole list of notes goes out, not only the related ones')
+  assert.match(zh.cloudAiNotice, /笔记目录（含每篇的摘要或第一句）/, 'the list of notes goes out with a line of each, not only the related ones')
   assert.match(zh.cloudAiNotice, /可能发送全部笔记/, 'a small vault is sent whole')
 })

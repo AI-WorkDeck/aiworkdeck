@@ -217,7 +217,7 @@ export default {
   emptyHomeTitle: 'De kennisbank is leeg',
   emptyHomeText: 'Voeg modellen, praktijkrichtlijnen en memo\'s toe en stel hier vragen. AI antwoordt op basis daarvan met bronvermelding.',
   emptyHomeProjectHint: 'Alleen bestanden uit één dossier nodig? Vraag de AI-assistent in dat dossier.',
-  cloudAiNotice: 'Wanneer u een vraag stelt aan een cloud-AI, worden de inhoud van relevante notities en de lijst van alle notities in de kennisbank naar het gebruikte AI-model gestuurd. Bij weinig notities kunnen alle notities worden verstuurd. Dat geldt ook als u een vraag stelt in de chat van een project.',
+  cloudAiNotice: 'Wanneer u een vraag stelt aan een cloud-AI, worden de notitielijst (met de samenvatting of eerste regel van elke notitie) en relevante notities naar het gebruikte model gestuurd. Bij weinig notities kunnen alle notities worden verstuurd. Dat geldt ook in projectchats.',
   metaSaved: 'Opgeslagen door {name} · {time}',
   metaChecked: 'Gecontroleerd door {name} · {time}',
   namesReplacedTag: 'Cliëntnamen vervangen',
