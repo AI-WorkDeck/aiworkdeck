@@ -8033,6 +8033,7 @@ export default {
           }
           this[pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'] = existing.id
           this.focusedPane = pane
+          uni.$emit('awd:settings-activated')
           this.$nextTick(() => this.triggerWorkbenchResize())
           return
         }

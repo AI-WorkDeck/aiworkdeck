@@ -503,41 +503,6 @@
             </SettingsSection>
           </template>
 
-          <!-- 文件缓存区存储位置。「当前位置」永远显示：自选目录不可访问时，
-               下面那句「该目录当前不可访问」是文件突然打不开时唯一的指路牌。 -->
-          <SettingsSection v-if="storageLocation.path" :title="$t('admin.storageSectionTitle')" :description="$t('admin.storageSectionSubtitle')">
-              <SettingsRow :label="$t('admin.storageCurrentLabel')">
-                <text class="storage-path">{{ storageLocation.path }}</text>
-              </SettingsRow>
-              <text v-if="!storageLocation.available" class="storage-warn">
-                {{ $t('admin.storageUnavailableWarn') }}
-              </text>
-              <text v-else-if="!storageLocation.custom" class="account-note">
-                {{ $t('admin.storageDefaultNote') }}
-              </text>
-              <VersionUsageRow v-if="storageLocation.available" />
-              <view class="account-connect-actions">
-                <button
-                  class="comp-btn"
-                  :disabled="storageBusy"
-                  @tap="onChangeStorageLocation"
-                >
-                  {{ storageBusy ? $t('admin.migrating') : $t('admin.changeLocationButton') }}
-                </button>
-                <button
-                  v-if="storageLocation.custom"
-                  class="comp-btn"
-                  :disabled="storageBusy"
-                  @tap="onResetStorageLocation"
-                >
-                  {{ $t('admin.resetLocationButton') }}
-                </button>
-              </view>
-              <text class="account-note">
-                {{ $t('admin.storageMoveNotePrefix') }}<text class="storage-emph">{{ $t('admin.storageMoveNoteEm') }}</text>{{ $t('admin.storageMoveNoteSuffix') }}
-              </text>
-          </SettingsSection>
-
           <!-- 团队 vault 位置（dev-board#1895，仅桌面端） -->
           <VaultLocationSetting />
 
@@ -1086,6 +1051,44 @@
         <scroll-view v-else-if="activeNav === 'audit_log'" scroll-y class="config-scroll">
           <FirmAuditLogPanel />
         </scroll-view>
+        <!-- 存储空间（dev-board#3060 / #3061）：从「账户与余额」独立出来，
+             「更改位置」紧跟「当前位置」及迁移说明，下方以分隔线承接版本记录占用与重复占用空间。 -->
+        <scroll-view v-else-if="activeNav === 'storage'" scroll-y class="config-scroll">
+          <SettingsSection v-if="storageLocation.path" :title="$t('admin.storageSectionTitle')" :description="$t('admin.storageSectionSubtitle')">
+              <SettingsRow :label="$t('admin.storageCurrentLabel')">
+                <view class="storage-location-control">
+                  <text class="storage-path">{{ storageLocation.path }}</text>
+                  <view class="storage-location-actions">
+                    <button
+                      class="comp-btn"
+                      :disabled="storageBusy"
+                      @tap="onChangeStorageLocation"
+                    >
+                      {{ storageBusy ? $t('admin.migrating') : $t('admin.changeLocationButton') }}
+                    </button>
+                    <button
+                      v-if="storageLocation.custom"
+                      class="comp-btn"
+                      :disabled="storageBusy"
+                      @tap="onResetStorageLocation"
+                    >
+                      {{ $t('admin.resetLocationButton') }}
+                    </button>
+                  </view>
+                </view>
+              </SettingsRow>
+              <text v-if="!storageLocation.available" class="storage-warn">
+                {{ $t('admin.storageUnavailableWarn') }}
+              </text>
+              <text v-else-if="!storageLocation.custom" class="account-note storage-location-note">
+                {{ $t('admin.storageDefaultNote') }}
+              </text>
+              <text class="account-note storage-location-note">
+                {{ $t('admin.storageMoveNotePrefix') }}<text class="storage-emph">{{ $t('admin.storageMoveNoteEm') }}</text>{{ $t('admin.storageMoveNoteSuffix') }}
+              </text>
+              <VersionUsageRow v-if="storageLocation.available" />
+          </SettingsSection>
+        </scroll-view>
         <!-- 团队（dev-board#496）。接在链尾：这条 v-if/v-else-if 长链的链头是
              activeNav === 'ai'，动链头会拿到「v-else 没有相邻 v-if」的编译错。 -->
         <scroll-view v-else-if="activeNav === 'team'" scroll-y class="config-scroll">
@@ -1188,6 +1191,7 @@ const NAV_LABEL_KEYS = {
   workflows: 'chat.builtinWorkflowsFoldEntry',
   mcp: 'mcp.title',
   account: 'admin.navAccount',
+  storage: 'admin.navStorage',
   ai: 'admin.navAi',
   updates: 'admin.navUpdates',
   components: 'admin.navComponents',
@@ -1210,6 +1214,10 @@ export function resolveAdminNavKey(key) {
     workflow: 'workflows',
     workflows: 'workflows',
     'builtin-workflows': 'workflows',
+    storage: 'storage',
+    'storage-space': 'storage',
+    'version-space': 'storage',
+    'version-usage': 'storage',
   }
   return map[k] || k
 }
@@ -1310,6 +1318,7 @@ export default {
         // 'platform'（平台服务）2026-08-27 已撤——官方版外部服务统一平台代采，档位
         // 下拉全是单选项，分区已无实际作用（花费闸门/预扣提醒搬进了 'account' 末尾）。
         { key: 'account', label: this.$t('admin.navAccount'), group: 'system', desktopOnly: true },
+        { key: 'storage', label: this.$t('admin.navStorage'), group: 'system', desktopOnly: true },
         { key: 'ai', label: this.$t('admin.navAi'), group: 'system' },
         { key: 'updates', label: this.$t('admin.navUpdates'), group: 'system', desktopOnly: true },
         { key: 'components', label: this.$t('admin.navComponents'), group: 'system', desktopOnly: true },
@@ -1833,6 +1842,7 @@ export default {
     uni.$on('awd:consent-changed', this._onConsentChanged)
     uni.$on(CLOUD_CONSENT_CHANGED_EVENT, this.showCloudConsent)
     if (this.isDesktop) {
+      this.loadStorageLocation()
       // AI 面板的「产品云端」选项是否可选，取决于是否已连接账户。
       // status 是后端纯本地读盘，不打官网，可以随页面加载
       this.loadPlatformAiAvailability()
@@ -2274,6 +2284,10 @@ export default {
         refreshEntitlements()
         // 花费闸门 + 预扣/低余额提醒（原「平台服务」分区搬来的部分）
         this.loadPlatformServices()
+      }
+      if (nav.key === 'storage') {
+        this.loadStorageLocation()
+        uni.$emit('awd:settings-activated')
       }
       if (nav.key === 'feedback') {
         this.reloadFeedbackPanel()
@@ -4254,9 +4268,32 @@ $brand-accent: $brand-mint;
   margin-top: 10px;
 }
 
-/* 存储位置：路径要能整段看清，故等宽字体 + 允许换行 */
+/* 存储位置：路径要能整段看清，故等宽字体 + 允许换行；「更改位置」紧跟当前路径同行或折行（dev-board#3060） */
+.storage-location-control {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.storage-location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.storage-location-note {
+  display: block;
+  margin-top: 8px;
+}
+
 .storage-path {
-  flex: 1;
+  flex: 1 1 220px;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--awd-panel-fs);
   line-height: 18px;
