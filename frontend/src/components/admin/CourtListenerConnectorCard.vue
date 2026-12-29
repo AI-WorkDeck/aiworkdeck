@@ -4,7 +4,7 @@
   <section class="courtlistener-connector" :aria-label="$t('courtlistener.title')">
     <header><h3>{{ $t('courtlistener.title') }}</h3><span>{{ $t(state.enabled ? 'courtlistener.enabled' : 'mcp.disabled') }}</span></header>
     <p>{{ $t('courtlistener.description') }}</p>
-    <div class="connector-form">
+    <div>
       <label for="courtlistener-token">{{ $t('courtlistener.token') }}</label>
       <input id="courtlistener-token" v-model="token" type="password" autocomplete="new-password" spellcheck="false" maxlength="512" dir="ltr" :disabled="!!busy || !state.scopeToken" :placeholder="state.configured ? $t('mcp.tokenHint') : ''" @confirm="saveToken" @keydown.enter="onTokenEnter" />
       <div class="connector-actions">
