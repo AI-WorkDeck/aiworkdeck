@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** dev-board#3025: the five probes of the independent review of #2847, test bodies unchanged. */
+/** dev-board#3025: the probes of the two independent reviews of #2847, test bodies unchanged. */
 class ReviewerBackupProbeTest extends DesktopBackupFixture {
     @Autowired MobileRelayStoreService relay;
     private void restore(Desktop d) throws Exception {
@@ -89,5 +89,22 @@ class ReviewerBackupProbeTest extends DesktopBackupFixture {
         var response=send("GET","/api/mobile/preview/catalog/"+owner.project.getUid()+"/files/"+file.getUid()+"/content",stranger.session,null);
         assertFalse(response.body().equals("synthetic 1"));
         assertEquals(Map.of("exhibit-1.pdf","synthetic 1"),owner.onPhone());
+    }
+
+    @Test void newUidAndChangedBytesMustConvergeAfterRecovery() throws Exception {
+        Desktop d=new Desktop(1);
+        d.lose(1);d.minutes(1);restore(d);
+        d.add(99,UUID.randomUUID().toString(),"exhibit-1.pdf","changed new uid content");
+        for(int round=1;round<=3;round++) {
+            d.minutes(1);
+            var state=deviceStates.findByUserIdAndDeviceId(d.userId,d.device).orElseThrow();
+            state.setLastSeenAt(LocalDateTime.now().minusHours(1));deviceStates.save(state);
+            var files=json("GET","/api/mobile/catalog/"+d.project.getUid()+"/files",d.session,null).path("files");
+            List<String> contents=new ArrayList<>();
+            for(var f:files) if("backup".equals(f.path("source").asText()))
+                contents.add(send("GET","/api/mobile/preview/catalog/"+d.project.getUid()+"/files/"+f.path("uid").asText()+"/content",d.session,null).body());
+            System.out.printf("R2 changedUid round=%d rows=%d used=%d expected=%d contents=%s%n",round,d.rows().size(),quota.usedBytes(d.userId,true),bytes(d.tree),contents);
+        }
+        assertEquals(bytes(d.tree),quota.usedBytes(d.userId,true),"old restored bytes must not stay billed");
     }
 }
