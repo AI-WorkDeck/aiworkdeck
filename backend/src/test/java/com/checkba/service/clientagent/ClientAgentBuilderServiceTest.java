@@ -450,7 +450,7 @@ class ClientAgentBuilderServiceTest {
 
     /** The real list of folders, as the program finds it after a start. */
     void withLocalAiFolders() {
-        localAi = new com.checkba.service.vault.VaultLocalAiFolders(vault, settings, mock(com.checkba.service.ProjectStorageResolver.class), true);
+        localAi = new com.checkba.service.vault.VaultLocalAiFolders(vault, settings, mock(com.checkba.storage.ProjectStorageResolver.class), true);
         when(marks.current()).thenAnswer(i -> new com.checkba.service.vault.VaultAiMarks.Marks(Set.of(), Set.of(), Map.of(), null, localAi.current()));
     }
 
