@@ -34,7 +34,7 @@
 
     <!-- 蒙层负责「点外面关掉」；透明但要吃掉点击，否则关菜单的同时会点到下面的东西 -->
     <view v-if="open" class="awd-select-mask" @tap.stop="close"></view>
-    <view v-if="open" class="awd-select-menu" :class="{ 'is-searchable': searchable }" :style="menuStyle">
+    <view v-if="open" class="awd-select-menu awd-float" :class="{ 'is-searchable': searchable }" :style="menuStyle">
       <view v-if="searchable" class="awd-select-search">
         <input class="awd-select-search-input" :value="searchQuery" :placeholder="searchPlaceholder" :confirm-hold="true"
           :aria-label="searchLabel || ariaLabel" @input="onSearchInput" @keydown.stop="onSearchKey" />

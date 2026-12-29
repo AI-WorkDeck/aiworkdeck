@@ -60,12 +60,14 @@ public class PlatformModelCatalog {
      * @param helperModels   China site: not in the menu, but served when called by name (sorting of captures, review of
      *                       automatic writing, dictation); empty on an older website
      * @param unreadable   gateway rows we had to drop: their ids, "" for a row without one (dev-board#2817)
+     * @param mainModel    international firm gateway: the model the website offers for what a person asks, null if none.
+     *                     Only {@link #mainModel(Catalog)} may use it, after our own region check (dev-board#2989)
      */
     public record Catalog(String provider, String currency, String defaultModel,
                           double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels, List<Model> helperModels,
-                          Set<String> unreadable) {
+                          Set<String> unreadable, String mainModel) {
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels) {
-            this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, mainlandModels, List.of(), Set.of());
+            this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, mainlandModels, List.of(), Set.of(), null);
         }
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden) {
             this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, Set.of());
@@ -140,7 +142,8 @@ public class PlatformModelCatalog {
                     LangText.of("模型目录数据不完整，请稍后重试", "The model catalogue is incomplete. Retry shortly"));
         }
         if (cache.size() >= 256) cache.clear();
-        cache.put(key, new Snapshot(clock.getAsLong() + 60_000, catalog, false));
+        // a list made while the region answer changed belongs to neither
+        if (key.equals(key(connection))) cache.put(key, new Snapshot(clock.getAsLong() + 60_000, catalog, false));
         return catalog;
     }
 
@@ -148,20 +151,35 @@ public class PlatformModelCatalog {
         return connection.bailian() ? connection.baseUrl() : openRouterBase;
     }
 
-    /** Cache key of an account's catalogue: endpoint and credential. */
+    /**
+     * Cache key of an account's catalogue: endpoint, on a server the countries it was asked for (gateway) or the region verdicts
+     * it was filtered with (OpenRouter), and credential ({@link #known}).
+     */
     private String key(PlatformAiKeyService.Resolved connection) {
-        return base(connection) + ":" + connection.fingerprint();
+        String region = connection.bailian() ? countries(connection) : region().verdictsForCall();
+        return base(connection) + (region == null ? "" : ":" + region) + ":" + connection.fingerprint();
+    }
+
+    /** The website gateway lists models by region and sees only this server; null on a desktop and for OpenRouter. */
+    private String countries(PlatformAiKeyService.Resolved connection) {
+        return connection.bailian() ? region().personCountriesForCall() : null;
+    }
+
+    private AccountTransport.Reply send(PlatformAiKeyService.Resolved connection) {
+        String url = base(connection) + "/models", countries = countries(connection);
+        return countries == null ? transport.send("GET", url, connection.apiKey(), null)
+                : transport.send("GET", url, connection.apiKey(), null,
+                        Map.of(com.checkba.service.account.AccountService.PERSON_COUNTRY_HEADER, countries));
     }
 
     /** 拉一次目录；网络失败或非 200（401/403 除外，交给调用方换 key）时退避后重试一次。 */
     private AccountTransport.Reply fetch(PlatformAiKeyService.Resolved connection) {
-        String base = base(connection);
-        AccountTransport.Reply reply = transport.send("GET", base + "/models", connection.apiKey(), null);
+        AccountTransport.Reply reply = send(connection);
         if (reply.status() == 200 || reply.status() == 401 || reply.status() == 403) return reply;
         log.warn("Model catalogue fetch failed (status={}), retrying once", reply.status());
         try { Thread.sleep(retryDelayMs); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return reply; }
-        reply = transport.send("GET", base + "/models", connection.apiKey(), null);
+        reply = send(connection);
         if (reply.status() != 200) log.warn("Model catalogue retry failed (status={})", reply.status());
         return reply;
     }
@@ -211,7 +229,7 @@ public class PlatformModelCatalog {
         // 国际站（OpenRouter 全量目录）官网不下发默认模型：旧逻辑取「目录里第一个能调工具的」，
         // 那是 OpenRouter 的排序（2026-12-05 是一个被拒的 stealth 模型，用户先看到报错再回落）。
         // 没有指定时默认 Claude Sonnet 5.5（dev-board#1951）；目录里没有它才退回第一个能调工具的。
-        // intl default DeepSeek V4 Pro, then Grok 4.3 if V4 Pro is absent
+        // intl default DeepSeek V4 Pro, then the backup (Kimi K3) if V4 Pro is absent
         String fallback = bailian ? null : intl().getDefaultModel();
         String secondFallback = bailian ? null : intl().getFallbackModel();
         String defaultModel = firstToolModel(models, preferred)
@@ -232,7 +250,8 @@ public class PlatformModelCatalog {
                     if (model != null) helpers.add(model);
                 }
         return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden,
-                Collections.unmodifiableSet(mainland), List.copyOf(helpers), Set.copyOf(unreadable));
+                Collections.unmodifiableSet(mainland), List.copyOf(helpers), Set.copyOf(unreadable),
+                bailian && body.get("mainModel") instanceof String m && !m.isBlank() ? m : null);
     }
 
     private static Model bailianModel(Map<?, ?> row, String id, String name) {
@@ -263,7 +282,10 @@ public class PlatformModelCatalog {
 
     /** @param needsVision the input has pictures: a model that cannot read them is no replacement */
     public String mainlandInsteadOf(String wanted, boolean needsVision) {
-        Catalog catalog = current();
+        return mainlandInsteadOf(current(), wanted, needsVision);
+    }
+
+    String mainlandInsteadOf(Catalog catalog, String wanted, boolean needsVision) {
         Model model = catalog.models().stream().filter(m -> m.id().equals(wanted)).findFirst().orElse(null);
         List<Model> fit = catalog.models().stream().filter(Model::supportsTools).filter(m -> catalog.mainlandModels().contains(m.id()))
                 .sorted(Comparator.comparing((Model m) -> !m.id().equals(catalog.defaultModel()))).toList();
@@ -329,6 +351,19 @@ public class PlatformModelCatalog {
     public String resolve(String requested) { return resolveModel(requested, false).id(); }
 
     /**
+     * The model that answers what a person asks on the international platform ({@code platform.intl.main-model}), or null where
+     * it may not: the China site, a region that does not allow it or is unknown, or not in the list. A firm account's gateway
+     * names the model itself ({@code mainModel} in its list); without that field nothing changes. The region is checked
+     * here again because the list may be older than the last region report.
+     */
+    Model mainModel(Catalog catalog) {
+        String id = "openrouter".equals(catalog.provider()) ? intl().getMainModel() : catalog.mainModel();
+        if (id == null || id.isBlank() || !region().allowsPlatform(id.trim())) return null;
+        Model main = find(catalog, id.trim());
+        return main != null && main.supportsTools() ? main : null;
+    }
+
+    /**
      * The model that runs for this choice, id and name from one catalogue.
      *
      * @param assignmentRun a standing task's run: a model it names that the gateway's list does not have is a passing failure,
@@ -336,7 +371,10 @@ public class PlatformModelCatalog {
      *                      the list changed since; the next run meets the guard.
      */
     Model resolveModel(String requested, boolean assignmentRun) {
-        Catalog catalog = current();
+        return resolveModel(current(), requested, assignmentRun);
+    }
+
+    Model resolveModel(Catalog catalog, String requested, boolean assignmentRun) {
         String id = AllowedModels.canonicalModelId(requested);
         Model listed = find(catalog, id);
         if (listed != null) return listed;
@@ -376,17 +414,21 @@ public class PlatformModelCatalog {
                 .filter(m -> !needsVision || m.supportsVision()).filter(Model::supportsTools).findFirst().orElse(null);
         if ("bailian".equals(catalog.provider()) && route.routed()) {
             String preferred = route.tier() == SmartModelRouter.Tier.DEEP ? "qwen3.8-max" : "qwen3.8-flash";
-            exact = catalog.models().stream().filter(Model::supportsTools)
+            Model main = mainModel(catalog);
+            exact = main != null && (!needsVision || main.supportsVision()) ? main : catalog.models().stream().filter(Model::supportsTools)
                     .filter(m -> !needsVision || m.supportsVision())
                     .filter(m -> m.id().equals(preferred)).findFirst().orElse(exact);
         }
         if ("openrouter".equals(catalog.provider()) && route.routed()) {
-            // Auto on intl = DeepSeek V4 Pro, higher tier / images = Kimi K3, else Grok 4.3
+            // Auto on intl = Claude Opus where the region allows it. Elsewhere DeepSeek V4 Pro, higher tier / images = Kimi K3;
+            // each covers for the other (V4 Pro reads no images)
             boolean deep = route.tier() == SmartModelRouter.Tier.DEEP || needsVision;
-            List<String> order = deep ? List.of(intl().getDeepModel(), intl().getFallbackModel())
-                    : List.of(intl().getDefaultModel(), intl().getFallbackModel());
-            Model preferred = null;
-            for (String id : order) {
+            Set<String> order = new LinkedHashSet<>(deep
+                    ? Arrays.asList(intl().getDeepModel(), intl().getFallbackModel(), intl().getDefaultModel())
+                    : Arrays.asList(intl().getDefaultModel(), intl().getFallbackModel()));
+            Model preferred = mainModel(catalog);
+            if (preferred != null && needsVision && !preferred.supportsVision()) preferred = null;
+            for (String id : preferred != null ? Set.<String>of() : order) {
                 preferred = catalog.models().stream().filter(Model::supportsTools)
                         .filter(m -> !needsVision || m.supportsVision())
                         .filter(m -> m.id().equals(id)).findFirst().orElse(null);
@@ -395,8 +437,10 @@ public class PlatformModelCatalog {
             if (preferred != null) exact = preferred;
         }
         if (exact == null) {
+            // intl: a model no approved host serves would only be refused
             List<Model> candidates = catalog.models().stream().filter(Model::supportsTools)
-                    .filter(m -> !needsVision || m.supportsVision()).toList();
+                    .filter(m -> !needsVision || m.supportsVision())
+                    .filter(m -> !"openrouter".equals(catalog.provider()) || !intl().isUnserved(m.id())).toList();
             exact = candidates.stream().filter(m -> m.id().equals(catalog.defaultModel())).findFirst()
                     .orElse(candidates.isEmpty() ? null : candidates.get(0));
         }
@@ -409,9 +453,9 @@ public class PlatformModelCatalog {
     public String failover(List<String> candidates, String currentModel, Set<String> tried, boolean vision) {
         if (candidates == null) return null;
         Catalog catalog = current();
-        // intl: the configured failover chain has qwen (Alibaba-only hosts); use the intl chain
-        if ("openrouter".equals(catalog.provider())) {
-            candidates = List.of(catalog.defaultModel(), intl().getFallbackModel());
+        // intl: the configured failover chain has qwen (Alibaba-only hosts); use the backup, then V4 Pro where the backup was tried or is missing
+        if ("openrouter".equals(catalog.provider()) || catalog.mainModel() != null) {
+            candidates = Arrays.asList(intl().getFallbackModel(), intl().getDefaultModel()); // an unset one is skipped below
         }
         for (String candidate : candidates) {
             if (candidate == null || candidate.isBlank() || candidate.equalsIgnoreCase(currentModel)

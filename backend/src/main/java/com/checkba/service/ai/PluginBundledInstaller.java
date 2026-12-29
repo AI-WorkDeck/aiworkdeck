@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.ai;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.SystemSettingService;
 import com.checkba.util.Semver;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
@@ -38,13 +40,28 @@ public class PluginBundledInstaller {
             Path manifest = source.resolve(id).resolve("manifest.json");
             if (!Files.isRegularFile(manifest)) continue;
             try {
-                Map<String, Object> row = JSON.readValue(Files.readString(manifest), new TypeReference<>() {});
+                Map<String, Object> row = JSON.readValue(
+                        withNames("manifest.json", Files.readAllBytes(manifest)), new TypeReference<>() {});
                 if (!id.equals(row.get("id"))) throw new IllegalArgumentException("Bundled plugin id mismatch");
                 row.put("bundled", true);
                 result.add(row);
             } catch (java.io.IOException e) { throw new IllegalStateException("Invalid bundled plugin manifest", e); }
         }
         return result;
+    }
+
+    /**
+     * A file of a plugin that comes with the app, with the names of the brand filled in ([[brand]], brand/README.md).
+     * That happens once, here: marketplace packages have their names already (official-plugins/brand_zip.py), and the text
+     * of anybody else's plugin is never changed. null: a language the brand does not offer.
+     */
+    public static byte[] withNames(String path, byte[] data) {
+        String name = path.replace('\\', '/');
+        boolean l10n = name.startsWith("l10n/") && name.endsWith(".json");
+        if (!l10n && !name.equals("manifest.json")) return data;
+        String locale = l10n ? name.substring("l10n/".length(), name.length() - ".json".length()) : "zh-CN";
+        if (l10n && !BrandConfig.get().offers(locale)) return null;
+        return BrandConfig.get().resolveJson(new String(data, StandardCharsets.UTF_8), locale).getBytes(StandardCharsets.UTF_8);
     }
 
     public synchronized void installDefaults() {
@@ -97,7 +114,11 @@ public class PluginBundledInstaller {
                 if (Files.isSymbolicLink(file) || !file.toRealPath().startsWith(root)) throw new IllegalArgumentException("Bundled plugin contains a symbolic link");
                 Path output = staging.resolve(root.relativize(file));
                 if (Files.isDirectory(file)) Files.createDirectories(output);
-                else { Files.createDirectories(output.getParent()); Files.copy(file, output); }
+                else {
+                    byte[] data = withNames(root.relativize(file).toString(), Files.readAllBytes(file));
+                    if (data == null) continue;
+                    Files.createDirectories(output.getParent()); Files.write(output, data);
+                }
             }
             var staged = cn.hutool.json.JSONUtil.toBean(
                     Files.readString(staging.resolve("manifest.json")), PluginService.PluginMetadata.class);

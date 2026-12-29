@@ -90,7 +90,7 @@ for (const saved of [true, false]) test(`工作台新建项目先等保存，保
   const from = page.indexOf('    async leaveWorkbench('), end = page.indexOf('    goAllProjects()', from)
   const methods = new Function(menu)()
   const vm = { _libreRefs: { editor }, $t: k => k, $nextTick() {},
-    ...new Function('flushDirtyEditors', 'uni', 'return {' + page.slice(from, end) + '}')(flushDirtyEditors, uni) }
+    ...new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', 'return {' + page.slice(from, end) + '}')(flushDirtyEditors, uni, async () => true, () => ({})) }
   const run = new Function('state', 'uni', 'COMMAND_EVENT', bridge.slice(bridge.indexOf('function navigateFromMenu('), bridge.indexOf('async function handleAction(')) + ';return runAppCommand')({ page: 'workbench' }, uni, 'menu')
   await run('newProject')
   assert.deepEqual(events, ['save'], '保存完成前不能销毁工作台')

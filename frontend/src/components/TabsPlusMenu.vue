@@ -6,7 +6,7 @@
 <template>
   <div v-if="visible" class="tabs-plus-layer" @mousedown.stop @click.stop @contextmenu.prevent.stop>
     <div class="tabs-plus-mask" @click="close()"></div>
-    <div ref="menu" class="tabs-plus-menu" role="menu" :aria-label="$t('workbench.plusMenu.aria')"
+    <div ref="menu" class="tabs-plus-menu awd-float" role="menu" :aria-label="$t('workbench.plusMenu.aria')"
       :style="{ left: position.x + 'px', top: position.y + 'px' }" @keydown.stop="onKey">
       <div v-for="item in items" :key="item.key" role="menuitem" tabindex="-1" :data-key="item.key" @click="choose(item.key)">
         <FileTypeIcon v-if="item.type" :type="item.type" />

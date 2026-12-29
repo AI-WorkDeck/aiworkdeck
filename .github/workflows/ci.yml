@@ -110,6 +110,8 @@ jobs:
         # backend/pom.xml configures the real TCP ForkNodeFactory. A JVM -D...factory
         # property does not configure that Maven parameter; native output corrupted reports (#1709).
         run: mvn -B verify
+      - name: Backend build holds the files of one brand only
+        run: node --test scripts/tests/brand-backend-build.test.mjs
       - name: Verify and summarize Surefire report integrity
         if: always()
         working-directory: backend
@@ -236,7 +238,7 @@ jobs:
     timeout-minutes: 45
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
-      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16/
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -440,7 +442,7 @@ jobs:
         working-directory: frontend
         run: npm run test:standalone
       - name: Test shared, eval and official-plugin helper suites
-        run: node --test shared/tests/*.test.mjs scripts/eval/*.test.mjs official-plugins/aifirm-partner/tests/*.test.mjs official-plugins/dpia-workbench/tests/adapter.test.mjs official-plugins/pitch-materials/tests/core.test.mjs official-plugins/pitch-materials/tests/l10n.test.mjs
+        run: node --test shared/tests/*.test.mjs scripts/eval/*.test.mjs official-plugins/aifirm-partner/tests/*.test.mjs official-plugins/dpia-workbench/tests/adapter.test.mjs official-plugins/pitch-materials/tests/*.mjs
       - name: Test built-in Tencent Meeting request and UI contracts
         run: node --test frontend/tests/tmeet/*.test.mjs
       - name: Check emit/binding contracts

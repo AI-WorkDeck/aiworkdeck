@@ -3,12 +3,14 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LangText;
 import com.checkba.util.ZhHantConverter;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -21,10 +23,12 @@ import java.util.stream.Stream;
 public final class AiFailureNotices {
 
     private static final Map<String, Map<String, String>> TEXTS =
-            load("/i18n/ai-failure-notices.json", new TypeReference<>() { });
-    /** 0.94.4 及更早版本写进历史的账户类提示原文（中、英）与兜底前缀；只增不减，新提示靠标记。 */
+            BrandConfig.get().resolveAll(load("/i18n/ai-failure-notices.json", new TypeReference<>() { }));
+    /** 0.94.4 及更早版本写进历史的账户类提示原文（中、英）与兜底前缀；只增不减，新提示靠标记。
+     * 产品名的大小写改过一次，所以不分大小写比。 */
     private static final List<String> OLD = load("/i18n/ai-old-failure-notices.json", new TypeReference<List<String>>() { })
-            .stream().flatMap(t -> Stream.of(t, ZhHantConverter.toTraditional(t))).distinct().toList();
+            .stream().map(t -> BrandConfig.get().resolve(t, "en-US").toLowerCase(Locale.ROOT))
+            .flatMap(t -> Stream.of(t, ZhHantConverter.toTraditional(t))).distinct().toList();
 
     private AiFailureNotices() {
     }
@@ -74,6 +78,7 @@ public final class AiFailureNotices {
             case QUOTA_EXHAUSTED -> "quotaExhausted";
             case CONTEXT_OVERFLOW -> "contextOverflow";
             case DATA_POLICY_UNAVAILABLE -> "dataPolicyUnavailable";
+            case EMPTY_ANSWER -> EMPTY_ANSWER;
             case NETWORK_UNREACHABLE -> "networkUnreachable";
             // 与 taggedErrorMessage 同口径：没挂标记的分类，异常链是传输形态就补网络标记，
             // 前端的 includes 链先认它——这里也先认，当场与落库才是同一句
@@ -136,12 +141,20 @@ public final class AiFailureNotices {
 
     /** 本字段上线前落库的失败提示没有标记，只能按当时的原文认（整条就是那一句）。 */
     private static boolean isOldNotice(String content) {
-        String c = content.strip();
+        String c = content.strip().toLowerCase(Locale.ROOT);
         return c.length() < 400 && OLD.stream().anyMatch(c::startsWith);
     }
 
     /** 这台服务器没有配置任何模型（dev-board#2611）。 */
     public static final String MODEL_NOT_CONFIGURED = "modelNotConfigured";
+
+    /** 模型没有给出回答（dev-board#2894）；后一个用于本轮已经改过文件、日程等的情形。 */
+    public static final String EMPTY_ANSWER = "emptyAnswer";
+    public static final String EMPTY_ANSWER_AFTER_CHANGE = "emptyAnswerAfterChange";
+
+    static boolean isEmptyAnswerKey(String key) {
+        return EMPTY_ANSWER.equals(key) || EMPTY_ANSWER_AFTER_CHANGE.equals(key);
+    }
 
     /** 额度类提示的键：用户的余额 / 配额用完，或余额不够这一次请求（dev-board#2509 的交办据此暂停）。 */
     public static final String QUOTA_EXHAUSTED = "quotaExhausted";
@@ -160,7 +173,8 @@ public final class AiFailureNotices {
         String n = notice.strip();
         for (String key : List.of(QUOTA_EXHAUSTED, BALANCE_TOO_LOW)) {
             Map<String, String> texts = TEXTS.get(key);
-            if (texts != null && texts.values().stream().anyMatch(t -> t != null && t.strip().equals(n))) return true;
+            if (texts != null && Stream.concat(texts.values().stream(), com.checkba.service.account.TopUp.allLanguages(key).values().stream())
+                    .anyMatch(t -> t != null && t.strip().equals(n))) return true;
         }
         return false;
     }
@@ -173,10 +187,11 @@ public final class AiFailureNotices {
 
     /** 这一句在各语种下的原文。 */
     static List<String> everyForm(String key) {
-        return List.copyOf(TEXTS.get(key).values());
+        return Stream.concat(TEXTS.get(key).values().stream(),
+                com.checkba.service.account.TopUp.allLanguages(key).values().stream()).toList();
     }
 
     static String text(String key) {
-        return LangText.of(TEXTS.get(key));
+        return com.checkba.service.account.TopUp.text(key, TEXTS.get(key));
     }
 }

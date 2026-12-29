@@ -165,7 +165,12 @@ export function getApiBaseUrl() {
     // eslint-disable-next-line no-undef
     if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) {
       // eslint-disable-next-line no-undef
-      cachedApiBaseUrl = import.meta.env.VITE_API_BASE_URL;
+      const configuredBase = import.meta.env.VITE_API_BASE_URL;
+      if (configuredBase === 'same-origin' && typeof window !== 'undefined' && window.location && window.location.origin) {
+        cachedApiBaseUrl = window.location.origin;
+      } else {
+        cachedApiBaseUrl = configuredBase;
+      }
       console.log('[API] 使用环境变量配置的 API 地址:', cachedApiBaseUrl);
       return cachedApiBaseUrl;
     }
@@ -364,7 +369,7 @@ async function request(options) {
             reject(err);
           } else if (res.data.code === 4011 || (!accountAuthAttempt && isAccountRequired(res.data))) {
             // 需要账户（登录后置，dev-board#1046；后端 AccountRequired）：这台电脑还没登录
-            // AI WorkDeck 账户，而这项功能要账户（平台 AI、平台服务、广场付费项、官方案件库、
+            // 产品账户，而这项功能要账户（平台 AI、平台服务、广场付费项、官方案件库、
             // 会议云端转写、听写）。**这不是会话失效**——不清会话、不跳页；真正失效由前面的分支同步账户状态。
             // 就地弹登录层，关掉之后一律 reject（err.accountRequired=true；登录成功时
             // err.loggedIn=true，isAccountLoginRetry(err) 为真，调用方自行决定要不要重试）。
@@ -573,7 +578,8 @@ export function fetchCompanyBasicInfo(payload) {
   }).then(unwrapEnvelope);
 }
 
-// ===================== AI 助手相关 API =====================
+// ===================== AI 助手相关 API ==============}
+
 
 // 注：aiChat（POST /api/ai/chat）已随 v1 同步对话通道一并移除。
 // 对话走 SSE：见 /api/agent/connect + /api/agent/chat。
@@ -581,6 +587,29 @@ export function fetchCompanyBasicInfo(payload) {
 export function requestChatSuggestion(conversationId, modelId, runId = null) {
   // Q24：带上刚结束那一轮的 runId，建议的费用算进这一轮
   return request({ url: '/api/ai/suggestions', method: 'POST', data: { conversationId, modelId, ...(runId ? { runId } : {}) }, timeout: 20000, logBody: false, accountPrompt: false });
+}
+
+/** 「以后都这样」：刚答完的一轮要问律师哪几条（dev-board#2816）；没有要问的回 {}。 */
+export function requestKeepAsk(conversationId) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}`, method: 'POST', timeout: 65000, logBody: false, accountPrompt: false });
+}
+
+export function saveKeepAsk(conversationId, data) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}/save`, method: 'POST', data, timeout: 40000, logBody: false });
+}
+
+export function undoKeepAsk(conversationId, saved) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}/undo`, method: 'POST', data: { saved }, logBody: false });
+}
+
+/** 「AI 记住的」页：本案与所有案件两组；没有这个接口（网页版）时是 404。 */
+export function getKeptLines(projectId) {
+  return request({ url: '/api/ai/kept', method: 'GET', data: projectId ? { projectId } : {}, logBody: false });
+}
+
+/** action：edit / move / delete / restore */
+export function changeKeptLine(action, data) {
+  return request({ url: `/api/ai/kept/${action}`, method: 'POST', data, timeout: 40000, logBody: false });
 }
 
 /** The lawyer rejected, undid or rolled back AI changes: the local service voids the matter's earlier suggestions. No model call.
@@ -769,7 +798,8 @@ export function cancelBackgroundTask(conversationId, taskId) {
   });
 }
 
-// ===================== 插件后台任务（插件规范 v2.4 §11 Jobs） =====================
+// ===================== 插件后台任务（插件规范 v2.4 §11 Jobs） ==============}
+
 // 与上面的 Agent 后台任务是两套簿记：这套按项目归属、id 是 ULID、由 PluginJobService 驱动，
 // 进度经 SSE client_action `plugin_job_progress` 推送；这三个封装给列表/详情/取消用。
 export function listPluginJobs(projectId) {
@@ -1144,7 +1174,8 @@ export function pluginDevUninstall(id) {
   });
 }
 
-// ==================== 能力槽与能力包（设计稿 2026-09-07-capability-slots-self-upgrade-design） ====================
+// ==================== 能力槽与能力包（设计稿 2026-09-07-capability-slots-self-upgrade-design） =============}
+
 // 一个「能力槽」= 一项可替换的能力（首期只有诉讼可视化出图引擎）。以下六个接口一律 admin。
 
 // 槽列表 + 候选实现 + 当前选择 + 开发者模式开关状态
@@ -1506,7 +1537,8 @@ export function rollbackConversation(conversationId, locator = {}) {
   });
 }
 
-// ===================== 后台管理相关 API =====================
+// ===================== 后台管理相关 API ==============}
+
 
 // 获取后台配置（外部服务 + AI 配置）
 export function getAdminConfig() {
@@ -1606,7 +1638,8 @@ export function getFileLocalPath(fileId) {
   });
 }
 
-// ===================== 授权（解锁门）相关 API =====================
+// ===================== 授权（解锁门）相关 API ==============}
+
 
 // 查询本机授权状态：{ unlocked, mode: 'none'|'trial'|'account', plan,
 //                    accountConnected, edition: 'paid'|'trial'|'none' }
@@ -1687,7 +1720,8 @@ export function deactivateLicense() {
   }).then(cloudAccountChanged);
 }
 
-// ===================== 插件访问令牌（awdt_ 设备令牌）相关 API =====================
+// ===================== 插件访问令牌（awdt_ 设备令牌）相关 API ==============}
+
 //
 // 供 Microsoft Office 插件等外部客户端连接本机后端。桌面端单机免登、本机用户没有口令，
 // 走不了 /api/auth/device-token 那条账号口令路，改用 issue-local 拿当前本机会话换令牌
@@ -1722,7 +1756,8 @@ export function revokeDeviceToken(id) {
   });
 }
 
-// ===================== 本机工作区（免登身份）相关 API =====================
+// ===================== 本机工作区（免登身份）相关 API ==============}
+
 //
 // 单机免登下所有请求都解析为「本机用户」。老安装的库里往往不止一个账号
 // （admin 是系统播的空壳，真实数据在用户自己注册的账号名下），后端不再靠猜，
@@ -1758,7 +1793,8 @@ export function selectLocalIdentity(userId) {
   });
 }
 
-// ===================== 账户与用量（商业化 PR-B）相关 API =====================
+// ===================== 账户与用量（商业化 PR-B）相关 API ==============}
+
 //
 // 桌面后端把官网账户接口收敛成本机端点，前端一律只跟本机后端说话
 // （awdk_ Key 与 Bearer 鉴权都留在后端，不进渲染进程）。
@@ -1986,7 +2022,8 @@ export function getAccountUsage() {
   }).then(unwrapEnvelope);
 }
 
-// ===================== 余额 / 会员 / 充值（dev-board#183/#184/#187）=====================
+// ===================== 余额 / 会员 / 充值（dev-board#183/#184/#187）==============}
+
 
 // 顶栏余额的轻端点（后端带 TTL 缓存，可随 onShow 高频调）：
 // { connected, balanceCents, plan, membership: { level, key, nameZh, nameEn } | null }
@@ -2061,7 +2098,8 @@ export function getEntitlements(refresh = false) {
   }).then(unwrapEnvelope);
 }
 
-// ===================== 平台服务（外部服务的档位）=====================
+// ===================== 平台服务（外部服务的档位）==============}
+
 
 // 八项外部服务各自走哪一档：
 // { services: [{ service, provider, hasLocal, hasByokCredentials }],
@@ -2173,7 +2211,8 @@ export function acknowledgeMeetingAsrNotice(acknowledged) {
   }).then(unwrapEnvelope);
 }
 
-// ===================== 用户认证相关 API =====================
+// ===================== 用户认证相关 API ==============}
+
 
 // 用户注册
 export function register(username, password, displayName) {
@@ -2440,7 +2479,8 @@ export function renameProject(projectId, name) {
   });
 }
 
-// ===================== 项目文件管理相关 API =====================
+// ===================== 项目文件管理相关 API ==============}
+
 
 /**
  * 按项目内相对路径反查文件（计划审阅 dev-board#1022）：路径取自对话里「已保存到项目文件」那行。
@@ -2763,8 +2803,10 @@ export function mergeFilesToPdf(projectId, fileIds) {
 }
 
 
-// ===================== 脱敏处理 API =====================
-// ===================== 脱敏处理 API =====================
+// ===================== 脱敏处理 API ==============}
+
+// ===================== 脱敏处理 API ==============}
+
 export function getSensitiveOptions(opts = {}) {
   return request({ signal: opts.signal, logBody: false,
     url: '/api/sensitive/options',
@@ -2803,6 +2845,36 @@ export function getSensitiveMapping(payload, opts = {}) {
 
 export function saveSensitiveMapping(payload, opts = {}) {
   return request({ signal: opts.signal, logBody: false, url: '/api/sensitive/mapping/save', method: 'POST', data: payload, timeout: 120000 });
+}
+
+export function getRetainedOfficeOriginal(projectId, fileId) {
+  return request({ url: `/api/files/${fileId}/original?projectId=${encodeURIComponent(projectId)}`, method: 'GET' })
+}
+
+export function restoreRetainedOfficeOriginal(projectId, fileId, expectedSha256, fileUid, consent = []) {
+  return request({ url: `/api/files/${fileId}/original/restore?projectId=${encodeURIComponent(projectId)}`,
+    method: 'POST', data: { expectedSha256, fileUid, consent: consent.join(',') }, logBody: false })
+}
+
+export function listKeptOfficeFiles(projectId) {
+  return request({ url: `/api/files/kept-office-files?projectId=${encodeURIComponent(projectId)}`, method: 'GET', logBody: false })
+}
+export function deleteKeptOfficeFile(projectId, entry) {
+  return request({ url: `/api/files/kept-office-files/delete?projectId=${encodeURIComponent(projectId)}`, method: 'POST', data: entry, logBody: false })
+}
+
+export function listOfficeRecoveryDrafts(projectId, fileId) {
+  return request({ url: `/api/files/${fileId}/office-drafts?projectId=${encodeURIComponent(projectId)}`, method: 'GET', logBody: false })
+}
+
+export async function readOfficeRecoveryDraft(projectId, fileId, draft) {
+  const url = `${getApiBaseUrl().replace(/\/$/, '')}/api/files/${fileId}/office-drafts/${encodeURIComponent(draft.id)}?projectId=${encodeURIComponent(projectId)}&documentSession=${encodeURIComponent(draft.context.documentSession)}&sha256=${encodeURIComponent(draft.sha256)}`
+  const response = await fetch(url, { headers: getAuthHeaders(), cache: 'no-store' })
+  if (!response.ok) throw new Error('OFFICE_DRAFT_UNAVAILABLE')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+  if (bytes.length !== draft.size || hash !== draft.sha256) throw new Error('OFFICE_DRAFT_DAMAGED')
+  return bytes
 }
 
 // 获取文件详情
@@ -2954,7 +3026,8 @@ export function getProjectFavorites(projectId, q = '', limit = 80) {
   })
 }
 
-// ===================== EasyVoice (TTS) =====================
+// ===================== EasyVoice (TTS) ==============}
+
 
 export function getTtsVoices() {
   return request({
@@ -3137,6 +3210,24 @@ export function getVersionUsage(refresh) {
     url: `/api/storage/version-usage?refresh=${refresh ? 'true' : 'false'}`,
     method: 'GET',
   }).then(unwrapEnvelope)
+}
+
+// "Free Up Space": { available, phase, stopping, position, total, bytes, projects, problems }.
+// check, release and stop answer at once; the work runs in the background and is followed with getVersionSpace.
+export function getVersionSpace() {
+  return request({ url: '/api/storage/version-space', method: 'GET' }).then(unwrapEnvelope)
+}
+
+export function checkVersionSpace() {
+  return request({ url: '/api/storage/version-space/check', method: 'POST' }).then(unwrapEnvelope)
+}
+
+export function releaseVersionSpace() {
+  return request({ url: '/api/storage/version-space/release', method: 'POST' }).then(unwrapEnvelope)
+}
+
+export function stopVersionSpace() {
+  return request({ url: '/api/storage/version-space/stop', method: 'POST' }).then(unwrapEnvelope)
 }
 
 // 迁移存储位置。后端先复制再校验再切指针，原目录保留为备份；失败会回滚且保持原位置。
@@ -3346,7 +3437,8 @@ export const deleteUserVariable = (id) => {
   })
 }
 
-// ===================== 项目成员管理 =====================
+// ===================== 项目成员管理 ==============}
+
 export function getProjectMembers(projectId) {
   return request({
     url: `/api/projects/${projectId}/members`,
@@ -3381,7 +3473,8 @@ export function removeProjectMember(projectId, userId) {
   })
 }
 
-// ===================== 文件变量管理 =====================
+// ===================== 文件变量管理 ==============}
+
 export function getFileVariables(fileId) {
   return request({
     url: `/api/file-variables?fileId=${fileId}`,
@@ -3405,7 +3498,8 @@ export function deleteFileVariable(id) {
   })
 }
 
-// ===================== 用户活动日志 =====================
+// ===================== 用户活动日志 ==============}
+
 export function logActivity(actionType, targetId, targetName, duration, metaInfo, projectId) {
   return request({
     url: '/api/activity/log',
@@ -3443,7 +3537,8 @@ export function getProjectWorklogSummary(projectId) {
   })
 }
 
-// ===================== 产品埋点（匿名使用统计，与活动日志无关） =====================
+// ===================== 产品埋点（匿名使用统计，与活动日志无关） ==============}
+
 export function logTelemetryEvent(eventName, attrs) {
   return request({
     url: '/api/telemetry/event',
@@ -3471,7 +3566,8 @@ export function saveAppLanguageRemote(language) {
   })
 }
 
-// ===================== 团队（dev-board#496） =====================
+// ===================== 团队（dev-board#496） ==============}
+
 //
 // 全部经本地后端 /api/account/team* 透传到官网（Bearer awdk_ 在后端加），
 // 前端从不直连官网。信封与全站一致：request() 解出 {code,data}，unwrapEnvelope 取 data。
@@ -3739,7 +3835,8 @@ export function getTelemetrySummary(days = 30) {
   })
 }
 
-// ===================== 尽调清单管理 (Due Diligence) =====================
+// ===================== 尽调清单管理 (Due Diligence) ==============}
+
 // 放进团队案件库的案卷，清单以案件库为准（dev-board#1050）：桌面端本机 /api/dd/* 整体转发到
 // 案件库（后端 DdCloudProxyFilter）。清单/清单项 id 是案件库那一侧的，本机后端只能靠 projectId
 // 认出该往哪转——所以 dd 系列统一在末位收一个可选的 projectId，带上就拼成 ?projectId=。
@@ -3829,7 +3926,8 @@ export function copyDdRequest(requestId, projectId) {
   })
 }
 
-// ===================== 股东大会核查 (Shareholder Meeting) =====================
+// ===================== 股东大会核查 (Shareholder Meeting) ==============}
+
 export function getShareholderMeetingChecks(projectId) {
   return request({
     url: `/api/shareholder-meeting/projects/${projectId}`,
@@ -3902,7 +4000,8 @@ export function bindShareholderMeetingConversation(checkId, conversationId, stat
   })
 }
 
-// ===================== 会议录音 (Meeting Recording) =====================
+// ===================== 会议录音 (Meeting Recording) ==============}
+
 export function createMeetingRecording(projectId) {
   return request({
     url: `/api/meetings/projects/${projectId}`,
@@ -4016,7 +4115,8 @@ export function deleteMeetingRecording(meetingId) {
   })
 }
 
-// ==================== 编辑器操作结果回调 ====================
+// ==================== 编辑器操作结果回调 =============}
+
 
 export function getProjectVersionActionState(operationId, conversationId, stepId) {
   const step = stepId ? `&stepId=${encodeURIComponent(stepId)}` : ''
@@ -4085,7 +4185,8 @@ export function sendEditorResult(conversationId, requestId, success, data, error
   })
 }
 
-// ==================== 标签管理 (Tag Management) ====================
+// ==================== 标签管理 (Tag Management) =============}
+
 export function getProjectTags(projectId, opts = {}) {
   return request({ signal: opts.signal, logBody: false,
     url: `/api/projects/${projectId}/tags`,
@@ -4298,7 +4399,8 @@ export default {
   getProjectTasks
 }
 
-// ==================== 项目概览页（pages/project-home） ====================
+// ==================== 项目概览页（pages/project-home） =============}
+
 // 五个端点一律返回信封：request() 见到 {code:0,...} 时 resolve 的是整个响应体，
 // 所以调用方一律写 `const res = await getProjectProfile(id); res.data.fields`。
 // 反例：getMyProjects 走的是裸数组（ProjectController 直接返 List），别照抄这里加 .data。
@@ -4380,7 +4482,8 @@ export function getProjectTaskSummary(projectId) {
   });
 }
 
-// ==================== 日历/任务（B 期，spec: docs/superpowers/specs/2026-08-20-calendar-view-design.md） ====================
+// ==================== 日历/任务（B 期，spec: docs/superpowers/specs/2026-08-20-calendar-view-design.md） =============}
+
 
 /**
  * data: {projectId, title, dueDate(ISO 日期), dueTime?(HH:mm), type?, priority?, notes?, assigneeId?,
@@ -4433,7 +4536,8 @@ export function getCalendarSummary() {
   });
 }
 
-// ==================== 版本记录 ====================
+// ==================== 版本记录 =============}
+
 // 术语对齐 spec 第四节：对外只说「版本 / 本次工作」，不说 commit / branch。
 
 export function getVersionExitProjects() {
@@ -4777,7 +4881,8 @@ export function getDraftTimeline(projectId, draftId, limit = 50) {
   });
 }
 
-// ==================== 云端协作（v2）====================
+// ==================== 云端协作（v2）=============}
+
 // 术语：push=上传到云端 pull=从云端更新 clone=从云端接一个项目。界面零 Git 术语。
 
 // 账号口令连一个案件库。dev-board#440 起**界面上没有调用方**了：普通用户一律连官方
@@ -4980,7 +5085,8 @@ export function inviteCloudClient(projectId, clientName, shareHistory = false) {
     data: { clientName, shareHistory: shareHistory === true }, header: { 'Content-Type': 'application/json' } })
 }
 
-// ==================== 记忆同步 ====================
+// ==================== 记忆同步 =============}
+
 // repoKey：user-{userId}-memory / project-{projectId}-memory。
 // 凭据只写不读：status 只回打码后的 secretMasked；保存时 secret 留空表示沿用已存令牌。
 // dev-board#440 起 admin 里的「记忆同步」分区（自填 Git 地址/账号/令牌）已撤，这四个
@@ -5003,7 +5109,8 @@ export function syncMemoryNow(repoKey) {
   return request({ url: `/api/memory-sync/${repoKey}/sync`, method: 'POST' })
 }
 
-// ==================== Agent inbox / mid-run steering ====================
+// ==================== Agent inbox / mid-run steering =============}
+
 
 export function getAgentInbox(conversationId) {
   return request({
@@ -5028,7 +5135,8 @@ export function deleteAgentInboxItem(conversationId, messageId, expectedRevision
   }).then(unwrapEnvelope)
 }
 
-// ==================== Canonical Markdown memory ====================
+// ==================== Canonical Markdown memory =============}
+
 
 export function getMemorySpaces(projectId) {
   return request({
@@ -5071,6 +5179,15 @@ export function deleteMemoryFile(spaceId, path, expectedRevision) {
   }).then(unwrapEnvelope)
 }
 
+/** AI 自己记下的项目要点（当事人、日期、金额），不是文件；其他空间为空。 */
+export function getMemoryFacts(spaceId) {
+  return request({ url: '/api/ai/memory/facts', method: 'GET', params: { spaceId }, logBody: false }).then(unwrapEnvelope)
+}
+
+export function clearMemoryFacts(spaceId) {
+  return request({ url: `/api/ai/memory/facts?spaceId=${encodeURIComponent(spaceId)}`, method: 'DELETE' }).then(unwrapEnvelope)
+}
+
 export function downloadMemoryFile(spaceId, path) {
   return request({
     url: '/api/ai/memory/download',
@@ -5082,7 +5199,8 @@ export function downloadMemoryFile(spaceId, path) {
 }
 
 
-// ==================== 诉讼可视化（litviz） ====================
+// ==================== 诉讼可视化（litviz） =============}
+
 
 /** 出图环境自检：{available, reason, python, graphviz}。graphviz 只影响流程图一种布局。 */
 export function getLitigationVisualStatus() {
@@ -5128,7 +5246,8 @@ export function saveDrawioDiagram(projectId, fileId, payload) {
   })
 }
 
-// ==================== 腾讯会议 (tmeet CLI) ====================
+// ==================== 腾讯会议 (tmeet CLI) =============}
+
 
 export function getTmeetAuthStatus() {
   return request({
@@ -5275,6 +5394,20 @@ export const requestPluginLawFirm = (pluginId, projectId, action, params = {}) =
   data: { projectId, action, params }
 })
 
+export const createPluginProject = (pluginId, payload = {}) => request({
+  url: `/api/plugins/${encodeURIComponent(pluginId)}/projects`,
+  method: 'POST',
+  data: payload
+})
+
+export const requestPluginBidLeads = (pluginId, operation, params = {}, { signal } = {}) => request({
+  url: `/api/plugins/${encodeURIComponent(pluginId)}/bid-leads/${encodeURIComponent(operation)}`,
+  method: 'POST',
+  data: params,
+  signal,
+  logBody: false
+})
+
 export const getLawFirmOverview = (params = {}) => request({
   url: '/api/lawfirm/overview',
   method: 'GET',
@@ -5317,6 +5450,14 @@ export function updateProjectFileAccess(projectId, fileId, clientVisible) {
   }).then(unwrapEnvelope)
 }
 
+/** 「不给 AI 看」（dev-board#2801）：redactedFileId 是脱敏后的那份，被拦时给律师和 AI 指路用。 */
+export function updateProjectFileAiAccess(projectId, fileId, aiBlocked, redactedFileId) {
+  return request({
+    url: `/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/ai-access`,
+    method: 'PUT', data: redactedFileId == null ? { aiBlocked } : { aiBlocked, redactedFileId }
+  }).then(unwrapEnvelope)
+}
+
 // Only trusted host settings expose development service approval.
 export function getPluginDevTrust(pluginId) {
   return request({ url: `/api/plugins/${encodeURIComponent(pluginId)}/dev-trust`, method: 'GET', logBody: false })
@@ -5339,7 +5480,8 @@ export const cancelOcrRouting = (data, scope) => request({
   method: 'POST', data, header: scope?.headers, logBody: false,
 })
 
-// ===================== Harness² 用户自进化控制面板 API (dev-board#1481) =====================
+// ===================== Harness² 用户自进化控制面板 API (dev-board#1481) ==============}
+
 export const getHarnessEvolutions = (params = {}) => request({
   url: '/api/agent/harness/evolutions',
   method: 'GET',
@@ -5383,7 +5525,8 @@ export const importMcpConnections = (json, selectedIndices, scopeToken) => reque
 export const authorizeMcpConnection = (id, scopeToken) => request({ header: { 'X-MCP-Scope': scopeToken }, logBody: false, url: `/api/mcp/connections/${encodeURIComponent(id)}/oauth/authorize`, method: 'POST', timeout: 75000 })
 export const disconnectMcpOAuth = (id, scopeToken) => request({ header: { 'X-MCP-Scope': scopeToken }, logBody: false, url: `/api/mcp/connections/${encodeURIComponent(id)}/oauth`, method: 'DELETE' })
 
-// ==================== 外部 Agent 待审修订（MCP propose_revision，docs/plans/agent-app-control.md C7） ====================
+// ==================== 外部 Agent 待审修订（MCP propose_revision，docs/plans/agent-app-control.md C7） =============}
+
 export const listPendingRevisions = (params) => request({ url: '/api/revisions/pending', method: 'GET', params })
 export const acceptPendingRevision = (id) => request({ url: `/api/revisions/pending/${encodeURIComponent(id)}/accept`, method: 'POST' })
 export const markPendingRevisionApplied = (id) => request({ url: `/api/revisions/pending/${encodeURIComponent(id)}/applied`, method: 'POST' })
@@ -5409,6 +5552,15 @@ export const getTurnCost = (conversationId, runId) => request({
   url: `/api/agent/turn-cost/${encodeURIComponent(conversationId)}/${encodeURIComponent(runId)}`,
   method: 'GET'
 })
+
+// ---- 远程访问（dev-board#1918，只有电脑本机有这组接口）：都返回最新的整份状态。回答里有核对码，不进控制台 ----
+function remoteAccessCall(url = '', method = 'GET', data) {
+  return request({ url: `/api/remote-access${url}`, method, data, accountPrompt: false, logBody: false }).then(unwrapEnvelope)
+}
+export const getRemoteAccess = () => remoteAccessCall()
+export const setRemoteAccessEnabled = (enabled) => remoteAccessCall('', 'PUT', { enabled })
+export const decideRemoteDevice = (id, allow) => remoteAccessCall(`/pending/${encodeURIComponent(id)}`, 'POST', { allow })
+export const revokeRemoteDevice = (id) => remoteAccessCall(`/devices/${encodeURIComponent(id)}`, 'DELETE')
 
 // ---- 团队 vault（本机 Markdown 文件夹，兼容 Obsidian；dev-board#1895） ----
 // 失败时 err.data.error 是机器码（conflict/exists/not_found/invalid_path/…），文案由调用方按码本地化。
@@ -5439,6 +5591,7 @@ export const saveMarkdownToVault = (folder, name, markdown, category) =>
 export const importFileToVault = (fileId, folder, name, { category, replaceNames } = {}) =>
   vaultCall('/import-file', 'POST', { fileId, folder, name, category, replaceNames: !!replaceNames }, 150000);
 export const previewVaultImport = (fileId) => vaultCall('/import-file/preview', 'POST', { fileId }, 60000);
+export const getVaultFileCopies = (fileId) => vaultCall(`/copies?fileId=${encodeURIComponent(fileId)}`);
 // 知识库首页、问知识库、已核 / 待核（dev-board#2472，知识库方案 A）
 export const getVaultHome = () => vaultCall('/home');
 export const getVaultNoteReview = (path) => vaultCall(`/review?${vq(path)}`);

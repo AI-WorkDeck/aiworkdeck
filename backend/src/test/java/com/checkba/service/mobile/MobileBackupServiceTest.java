@@ -147,4 +147,18 @@ class MobileBackupServiceTest {
         verify(objects).revoke(1L);assertEquals(true,state.get("cleanupPending"));
         assertEquals(false,state.get("enabled"));
     }
+
+    @Test void manifestKeepsWhichFilesTheAiMayNotReadEvenBeyondTheListedOnes() throws Exception {
+        user.setFileCloudBackupEnabled(true);
+        String kept=UUID.randomUUID().toString();
+        List<Map<String,Object>> entries=new ArrayList<>();
+        for(int i=0;i<2000;i++) entries.add(Map.of("id",""+i,"uid",UUID.randomUUID().toString(),"name","a.txt","path","a.txt"));
+        entries.add(Map.of("id","2000","uid",kept,"name","b.txt","path","b.txt","aiBlocked",true));
+        var saved=org.mockito.ArgumentCaptor.forClass(MobileProjectManifest.class);
+        service.manifest(1L,"desktop","42",entries,null);
+        verify(manifests).save(saved.capture());
+        when(manifests.payloads(1L,"desktop","42")).thenReturn(List.of(saved.getValue().getPayloadJson()),List.of("{\"files\":[]}"));
+        assertEquals(Set.of(kept),service.aiBlockedUids(1L,"desktop","42"));
+        assertEquals(Set.of(),service.aiBlockedUids(1L,"desktop","42"),"a manifest from an older desktop");
+    }
 }

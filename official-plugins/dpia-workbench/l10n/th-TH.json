@@ -1,7 +1,7 @@
 {
   "plugin.name": "DPIA Workbench",
   "plugin.description": "การประเมินผลกระทบด้านการคุ้มครองข้อมูล: การตรวจสอบแหล่งที่มา การยืนยันข้อเท็จจริง การถาม-ตอบตามข้อซักถาม ความเสี่ยงและการแก้ไข การประเมินซ้ำอย่างต่อเนื่อง และรายงานแบบมีเวอร์ชัน ดัดแปลงจาก DSH DPIA Workbench ของ Zhu Lingfeng; ต้องใช้ Node.js, Python และ LibreOffice",
-  "plugin.author": "AI WorkDeck (ต้นทาง: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (ต้นทาง: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "ไฟล์ปฏิบัติการ Node.js",
   "setting.nodePath.description": "เว้นว่างไว้เพื่อใช้ node จาก PATH ของระบบ; ต้องใช้ Node.js เวอร์ชัน 20 ขึ้นไป",
   "setting.pythonPath.label": "ไฟล์ปฏิบัติการ Python",

@@ -3,7 +3,7 @@
 <template>
   <div v-if="visible" class="explorer-create-layer" @mousedown.stop @click.stop @contextmenu.prevent.stop>
     <div class="explorer-create-mask" @click="close()"></div>
-    <div ref="menu" class="explorer-create-menu" role="menu" :aria-label="$t('fileTree.newItem')"
+    <div ref="menu" class="explorer-create-menu awd-float" role="menu" :aria-label="$t('fileTree.newItem')"
       :style="{ left: position.x + 'px', top: position.y + 'px' }" @keydown.stop="onKey($event, false)">
       <div v-for="item in rootItems" :key="item.key" role="menuitem" tabindex="-1"
         :data-key="item.key" :class="{ active: activeKey === item.key }"
@@ -20,7 +20,7 @@
         <span v-if="item.key === 'file'" class="submenu-arrow" aria-hidden="true">›</span>
       </div>
     </div>
-    <div v-if="submenuOpen" ref="submenu" class="explorer-create-menu explorer-create-submenu" role="menu"
+    <div v-if="submenuOpen" ref="submenu" class="explorer-create-menu explorer-create-submenu awd-float" role="menu"
       :aria-label="$t('fileTree.newFileMenu')" :style="{ left: subPosition.x + 'px', top: subPosition.y + 'px' }"
       @mouseenter="clearAimTimer" @keydown.stop="onKey($event, true)">
       <div v-for="item in officeItems" :key="item.key" role="menuitem" tabindex="-1"

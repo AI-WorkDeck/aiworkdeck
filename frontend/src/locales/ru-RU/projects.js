@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "Ожидание компьютера · {device}",
   "catalogLoadingFiles": "Загрузка файлов. Вы можете закрыть этот список или выбрать другой проект.",
   "catalogCancelled": "Ожидание остановлено",
-  "catalogDeviceUnavailableHelp": "Откройте AI WorkDeck на устройстве {device}, затем обновите страницу, чтобы получить файлы.",
+  "catalogDeviceUnavailableHelp": "Откройте [[brand]] на устройстве {device}, затем обновите страницу, чтобы получить файлы.",
   "catalogOtherLocations": "Другие расположения",
   "catalogAvailabilityLocal": "Здесь",
   "catalogAvailabilityCloud": "Облако",
   "catalogAvailabilityRemote": "Доступно",
-  "catalogAvailabilityWaiting": "Ожидание компьютера"
+  "catalogAvailabilityWaiting": "Ожидание компьютера",
+  "unsaved": {
+    "mark": "Не сохранено",
+    "conflictMark": "Не сохранено: изменено в другом месте",
+    "saveAgain": "Сохранить ещё раз",
+    "leaveTitle": "Некоторые сведения по делу не сохранены",
+    "leaveBody": "Не сохранено: {fields}. Если уйти без сохранения, эти изменения будут потеряны.",
+    "stay": "Остаться здесь",
+    "discardLeave": "Не сохранять и уйти",
+    "listSep": ", "
+  }
 }

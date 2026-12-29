@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "還沒有專案。新建一個專案資料夾，或開啟電腦上已有的案卷資料夾。",
   "recentCurrent": "目前專案",
   "recentUpdated": "最近修改 {date}",
-  "guideStart": "開始使用 AI WorkDeck",
+  "guideStart": "開始使用 [[brand]]",
   "guideStartDesc": "建專案、放材料到 AI 起草，快速上手。",
   "guideAiEdit": "讓 AI 修改一份文件",
   "guideAiEditDesc": "看看律師怎樣用它改契約、寫文書、核對材料。",

@@ -6,6 +6,7 @@ export default {
   "contracts": "Met {amount} controleert u ongeveer {count} contracten van circa 10 pagina's",
   "laws": "Met {amount} doet u ongeveer {count} zoekopdrachten in wetten of zaken",
   "aiUse": "AI-gebruik ter waarde van {monthly}, hooguit {weekly} per week",
+  "aiUseNoWeek": "AI-gebruik ter waarde van {monthly} per 30 dagen",
   "storage": "{size} cloudopslag",
   "listTitle": "Wat kost wat",
   "law": "Zoeken in wetten of zaken",

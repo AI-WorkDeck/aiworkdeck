@@ -52,16 +52,17 @@ public class VaultAskService {
     private final VaultService vault;
     private final VaultKnowledgeService knowledge;
     private final VaultReviewService review;
+    private final VaultAiMarks aiMarks;
     private final Ai ai;
     private final ObjectMapper json = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     @Autowired
     public VaultAskService(VaultService vault, VaultKnowledgeService knowledge, VaultReviewService review,
-                           ChatModelFactory models, TokenUsageService usage) {
-        this(vault, knowledge, review, (userId, system, user) -> {
+                           VaultAiMarks aiMarks, ChatModelFactory models, TokenUsageService usage) {
+        this(vault, knowledge, review, aiMarks, (userId, system, user) -> {
             models.ensurePaidAccess(userId);
             return PlatformAiUserScope.call(userId, () -> {
-                String modelId = models.resolveDefaultModel();
+                String modelId = models.resolveMainModel();
                 var response = models.getChatModel(modelId, Duration.ofSeconds(120))
                         .generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
                 if (response.tokenUsage() != null) usage.recordUsage(null, userId, modelId, response.tokenUsage(), "vault-ask");
@@ -70,10 +71,11 @@ public class VaultAskService {
         });
     }
 
-    VaultAskService(VaultService vault, VaultKnowledgeService knowledge, VaultReviewService review, Ai ai) {
+    VaultAskService(VaultService vault, VaultKnowledgeService knowledge, VaultReviewService review, VaultAiMarks aiMarks, Ai ai) {
         this.vault = vault;
         this.knowledge = knowledge;
         this.review = review;
+        this.aiMarks = aiMarks;
         this.ai = ai;
     }
 
@@ -98,13 +100,16 @@ public class VaultAskService {
         } else {
             for (VaultKnowledgeService.Excerpt ex : knowledge.search(question, TOP_NOTES)) toRead.add(ex.path());
         }
+        VaultAiMarks.Marks marks = aiMarks.current();
         Map<String, VaultReviewService.NoteMeta> metas = new LinkedHashMap<>();
         StringBuilder notes = new StringBuilder();
         long used = 0;
         for (String path : toRead) {
             String content;
             try {
-                content = vault.read(path).content();
+                VaultService.NoteView note = vault.read(path);
+                if (marks.blocks(note)) continue; // counted in the total, so the answer says one was not read
+                content = note.content();
             } catch (IOException | RuntimeException e) {
                 continue;
             }

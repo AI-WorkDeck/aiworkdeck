@@ -17,7 +17,7 @@ export function track(eventName, attrs) {
     // 浏览器态未登录时一条都不发。/api/telemetry/event 本来就要会话，未登录必回
     // 4010，而 request() 收到 4010 会 reLaunch 登录页，reLaunch 又被 App.vue 的
     // 导航拦截器再记一条 ui.nav——「跳转 → 埋点 → 4010 → 跳转」自激成死循环，
-    // 浏览器端就是整页无限刷新（addin.aiworkdeck.com 实测）。桌面 local-mode
+    // 浏览器端就是整页无限刷新（官方云端实测）。桌面 local-mode
     // 免登录，恒可发。
     if (!isDesktopHost() && !getSessionId()) return
     // 客户门户（dev-board#1050）不埋点：来访的是律师的客户，不是产品用户，隐私声明也没把他们算进去

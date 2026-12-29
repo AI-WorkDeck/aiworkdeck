@@ -7,6 +7,7 @@ export default {
   contracts: '{amount} 大约能审 {count} 份 10 页左右的合同',
   laws: '{amount} 大约能查 {count} 次法规或案例',
   aiUse: '{monthly} 的 AI 用量，每周最多 {weekly}',
+  aiUseNoWeek: '每 30 天 {monthly} 的 AI 用量',
   storage: '{size} 云空间',
   listTitle: '每项多少钱',
   law: '法规、案例检索',

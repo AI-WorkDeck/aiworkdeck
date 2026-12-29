@@ -60,6 +60,8 @@ class ImAgentServiceTest {
     AtomicReference<String> prompt;
     Long owner,colleague,client,stranger;
     String project,team;
+    com.checkba.repository.ProjectFileRepository projectFiles;
+    com.checkba.repository.RememberedAiMarkRepository purgedMarks;
 
     @BeforeEach void setup() {
         owner=user("负责人");colleague=user("同事");client=user("客户");stranger=user("局外人");
@@ -67,7 +69,7 @@ class ImAgentServiceTest {
         memory=mock(MemoryOrganizationGateway.class);models=mock(ChatModelFactory.class);usage=mock(TokenUsageService.class);model=mock(ChatLanguageModel.class);
         jobs=new java.util.concurrent.ConcurrentLinkedDeque<>();allowed=new HashMap<>();prompt=new AtomicReference<>();
         when(memory.listSpaces(anyLong())).thenAnswer(call -> allowed.getOrDefault(call.getArgument(0),List.of()));
-        when(models.getPlatformChatModel(any(Duration.class),eq(1800))).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
+        when(models.getPlatformAnswerModel(any(Duration.class),eq(1800),any())).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
         when(model.generate(any(ChatMessage[].class))).thenAnswer(call -> {
             assertEquals(owner,PlatformAiUserScope.current());
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive(), "model call must not hold a DB transaction");
@@ -81,6 +83,8 @@ class ImAgentServiceTest {
         when(projectPermissions.hasReadPermission(anyLong(),anyLong())).thenAnswer(call -> projectAccess.contains(call.getArgument(0)+":"+call.getArgument(1)));
         ReflectionTestUtils.setField(im,"projectPermissions",projectPermissions);
         ReflectionTestUtils.setField(agent,"projectPermissions",projectPermissions);
+        projectFiles=mock(com.checkba.repository.ProjectFileRepository.class); purgedMarks=mock(com.checkba.repository.RememberedAiMarkRepository.class);
+        ReflectionTestUtils.setField(agent,"projectFiles",projectFiles); ReflectionTestUtils.setField(agent,"purgedMarks",purgedMarks);
     }
 
     Long user(String name) {
@@ -146,14 +150,14 @@ class ImAgentServiceTest {
     @Test void revokedBoundProjectBeforeGenerationNeverCallsModel() {
         Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
         long source=send(owner,id,"权限可撤销"); reply(owner,id,source); projectAccess.remove(projectId+":"+owner); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt(),any());
     }
 
     @Test void oldPrivateChatCanBindOnceAndRevocationBeforeGenerationBlocksModelAndEveryAction() {
         Long projectId=boundProject(); String id=bindPrivate(projectId); long source=send(owner,id,"私有资料问题");
         call(owner,"agentReply",Map.of("conversationId",id,"messageId",source,"projectContext","仅本人的授权资料"));
         projectAccess.remove(projectId+":"+owner); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt(),any());
         assertThrows(IllegalArgumentException.class,()->history(owner,id));
         assertThrows(IllegalArgumentException.class,()->ensure(owner,"project",project,true));
     }
@@ -172,7 +176,7 @@ class ImAgentServiceTest {
         Long projectId=boundProject(); String id=bindPrivate(projectId); long source=send(owner,id,"私有资料问题");
         call(owner,"agentReply",Map.of("conversationId",id,"messageId",source,"projectContext","排队前的内部材料"));
         when(projectPermissions.isClient(projectId,owner)).thenReturn(true); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt(),any());
         assertEquals(false,call(owner,"agentInfo",Map.of("conversationId",id)).get("canRequestAgent"));
         assertThrows(IllegalArgumentException.class,()->reply(owner,id,source));
     }
@@ -347,14 +351,14 @@ class ImAgentServiceTest {
             assertNotEquals(one.get(15,java.util.concurrent.TimeUnit.SECONDS),two.get(15,java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(1,jobs.size());
             assertEquals(1,java.util.stream.Stream.of(first,second).filter(turns::existsById).count());
-            jobs.remove().run();verify(models,times(1)).getPlatformChatModel(any(Duration.class),eq(1800));
+            jobs.remove().run();verify(models,times(1)).getPlatformAnswerModel(any(Duration.class),eq(1800),any());
             verify(models,never()).getChatModel(any(),any(Duration.class),any());
         } finally {workers.shutdownNow();}
     }
 
     @Test void unavailablePlatformAccountFailsWithoutFallingBackToGeneralModel() {
         String id=group();long source=send(owner,id,"问题");
-        when(models.getPlatformChatModel(any(Duration.class),eq(1800))).thenThrow(new com.checkba.service.account.AccountException(
+        when(models.getPlatformAnswerModel(any(Duration.class),eq(1800),any())).thenThrow(new com.checkba.service.account.AccountException(
                 com.checkba.service.account.AccountException.Kind.CONFLICT,"synthetic unavailable account"));
         reply(owner,id,source);jobs.remove().run();
         var turn=turns.findById(source).orElseThrow();assertEquals("failed",turn.getStatus());assertTrue(turn.getError().contains("余额"));
@@ -387,4 +391,33 @@ class ImAgentServiceTest {
         assertNull(com.checkba.service.AppLanguageScope.current());
     }
 
+    /** Sent into the chat from a project, an attachment is a copy of that file (dev-board#2801). */
+    @Test void anAttachmentFromAFileKeptFromTheAiIsNotRead() {
+        String kept=UUID.randomUUID().toString(),purged=UUID.randomUUID().toString(),free=UUID.randomUUID().toString();
+        when(projectFiles.isAiBlockedUid(kept)).thenReturn(true); when(purgedMarks.existsByFileUid(purged)).thenReturn(true);
+        String id=group();
+        attach(id,"青禾协议.txt","青禾原件正文",kept);attach(id,"旧协议.txt","已彻底删除的正文",purged);
+        attach(id,"普通协议.txt","普通协议正文",free);file(id,"另传.txt","电脑上传的正文",true);
+        long source=send(owner,id,"总结附件");reply(owner,id,source);jobs.remove().run();
+        for (String hidden:List.of("青禾","旧协议","已彻底删除的正文")) assertFalse(prompt.get().contains(hidden),prompt.get());
+        assertTrue(prompt.get().contains("普通协议正文"));assertTrue(prompt.get().contains("电脑上传的正文"));
+
+        ReflectionTestUtils.setField(agent,"projectFiles",null);
+        long next=send(owner,id,"再总结一次");reply(owner,id,next);jobs.remove().run();
+        assertFalse(prompt.get().contains("普通协议正文"),"without the check, nothing from a project");
+    }
+
+    @Test void anAttachmentMarkedBetweenTheQuestionAndTheAnswerIsNotSentOut() {
+        String uid=UUID.randomUUID().toString(),id=group();attach(id,"协议.txt","协议原件正文",uid);
+        when(projectFiles.isAiBlockedUid(uid)).thenReturn(false,true);
+        long source=send(owner,id,"总结附件");reply(owner,id,source);jobs.remove().run();
+        assertNull(prompt.get());assertEquals("failed",turns.findById(source).orElseThrow().getStatus());
+    }
+
+    private void attach(String id,String name,String text,String uid) {
+        String aid=(String)call(owner,"upload",Map.of("conversationId",id,"name",name,"base64",Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)),
+                "source",Map.of("projectUid",project,"fileUid",uid))).get("id");
+        call(owner,"fileAccess",Map.of("conversationId",id,"attachmentId",aid,"clientVisible",true));
+        call(owner,"send",Map.of("conversationId",id,"clientMessageId",UUID.randomUUID().toString(),"attachmentId",aid));
+    }
 }

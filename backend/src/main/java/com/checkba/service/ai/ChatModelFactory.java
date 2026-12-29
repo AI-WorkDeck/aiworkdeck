@@ -284,6 +284,7 @@ public class ChatModelFactory {
                     platformModelCatalog.model(mainland).name(), chosen.tier(), chosen.reasoningEffort(), true);
         }
         String id = !assignmentRun && notOffered(route.effectiveModelId()) ? null : route.effectiveModelId(); // null: the default
+        if (id == null || id.isBlank() || "default".equals(id)) id = mainAnswerModel(); // still null: the old default
         var model = platformModelCatalog.resolveModel(id, assignmentRun);
         String allowed = withConsent(model.id());
         if (!allowed.equals(model.id())) model = platformModelCatalog.model(allowed);
@@ -496,6 +497,39 @@ public class ChatModelFactory {
         return canResolvePlatformCatalog() ? offeredOrDefault(platformModelCatalog.resolve(configured)) : configured;
     }
 
+    /** The default an admin last chose in the settings. On a server, an older stored default does not count, see {@link #mainAnswerModel}. */
+    public static final String KEY_DEFAULT_MODEL_CHOSEN = "ai.defaultModel.chosen";
+
+    /**
+     * International platform: the model that answers what a person asks when no model is named, or null for the old default.
+     * A default the user stored comes first, then {@code platform.intl.main-model} where the region allows it.
+     *
+     * <p>On a server the stored default is one row for everybody, maybe set long before Opus. It only counts when an admin
+     * chose it since (dev-board#2989). Background work never comes here.
+     */
+    private String mainAnswerModel() {
+        if (!canResolvePlatformCatalog()) return null;
+        var catalog = platformModelCatalog.current();
+        if (platformAiChannel.isBailian() && catalog.mainModel() == null) return null; // the China site
+        String stored = getSetting("ai.defaultModel", null);
+        if (stored != null && (localMode || stored.equals(getSetting(KEY_DEFAULT_MODEL_CHOSEN, null)))) {
+            String id = AllowedModels.canonicalModelId(stored);
+            if (!intlProps().isUnserved(id) && regionPolicy().allowsPlatform(id)
+                    && catalog.models().stream().anyMatch(m -> m.id().equals(id))) return id;
+        }
+        var main = platformModelCatalog.mainModel(catalog);
+        return main == null ? null : main.id();
+    }
+
+    /** What a question without a named model really runs on; the model lists show this one as the default. */
+    public String resolveMainModel() {
+        String main = mainAnswerModel();
+        if (main != null) return main;
+        // International site, firm accounts included: an unnamed question runs on the list's own default (adaptPlatformRoute).
+        if (canResolvePlatformCatalog() && !platformAiChannel.isBailian()) return platformModelCatalog.current().defaultModel();
+        return resolveDefaultModel();
+    }
+
     /**
      * 辅助模型的非流式 ChatLanguageModel：服务起标题、上下文摘要、记忆抽取、memory_search、
      * 文件自动打标签这些「用户看不见但每轮都在跑」的内部调用。
@@ -512,6 +546,44 @@ public class ChatModelFactory {
      */
     public ChatLanguageModel getAuxChatModel() {
         return getChatModel(validatedAuxModelId());
+    }
+
+    /** Titles, conversation summaries, memory notes and the document analysis only; other helpers retain their existing route. */
+    public ChatLanguageModel getSmallHelperModel() {
+        String modelId = smallHelperModelId();
+        // Use the normal platform transport: credentials, credits and the live before-send consent gate stay in force.
+        return modelId == null ? getAuxChatModel() : handOut(getOrCreatePlatformModel(modelId), modelId);
+    }
+
+    /** The model {@link #getSmallHelperModel()} would send now; display only and never throws, like {@link #auxModelIdInEffect()}. */
+    public String smallHelperModelIdInEffect() {
+        try {
+            String modelId = smallHelperModelId();
+            if (modelId != null) return modelId;
+        } catch (RuntimeException e) {
+            log.warn("Small helper model in effect is unknown: {}", com.checkba.util.LogSafe.why(e));
+        }
+        return auxModelIdInEffect();
+    }
+
+    /** null = this account has no small helper of its own: the existing helper route applies. */
+    private String smallHelperModelId() {
+        String chosen = systemSettingService.get(AuxModelResolver.SETTING_AUX_MODEL, null);
+        if (usesOwnAccount() || !usesProviderCatalog() || !platformAiChannel.isBailian()
+                || !platformAiChannel.availableFor(PlatformAiUserScope.current())
+                || chosen != null && !chosen.isBlank()) return null;
+        // Bailian does not use the OpenRouter zero-retention helper (see underZeroRetention).
+        // Freeze the selection once, including helper-only entries that resolve() would replace by the default.
+        PlatformModelCatalog.Catalog catalog = platformModelCatalog.current();
+        String small = "qwen3.8-flash";
+        boolean offered = java.util.stream.Stream.concat(catalog.models().stream(), catalog.helperModels().stream())
+                .anyMatch(m -> small.equals(m.id()));
+        String modelId = offered ? small : platformModelCatalog.resolveModel(catalog, auxModelResolver.auxModelId(), false).id();
+        if (withoutConsent(PlatformAiUserScope.current()) && !catalog.mainlandModels().contains(modelId)) {
+            String mainland = platformModelCatalog.mainlandInsteadOf(catalog, modelId, false);
+            if (mainland != null) modelId = mainland;
+        }
+        return modelId;
     }
 
     /**
@@ -729,17 +801,56 @@ public class ChatModelFactory {
         if (routed != null) return handOut(routed, target.modelId());
         return handOut(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
-                .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
+                .customHeaders(platform ? platformHeaders(key, target.modelId()) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
-                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? consentGate(target.modelId()) : null), target.modelId());
+                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? sendGate(target.modelId()) : null), target.modelId());
     }
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
     public PlatformChatModel getPlatformChatModel(java.time.Duration timeout, Integer maxOutputTokens) {
-        return official(() -> platformChatModel(timeout, maxOutputTokens));
+        return official(() -> platformChatModel(timeout, maxOutputTokens, null));
     }
 
-    private PlatformChatModel platformChatModel(java.time.Duration timeout, Integer maxOutputTokens) {
+    /** Output tokens Claude may think with on top of the answer itself: it always thinks, and thinking counts as output. */
+    static final int ANSWER_THINKING_TOKENS = 4096;
+
+    /**
+     * Account-billed server work whose text a person asked for and reads (chat-app replies, client assistant, mobile assistant):
+     * the main answer model where this person may use it, otherwise exactly {@link #getPlatformChatModel} (dev-board#2990).
+     * When the main model fails or answers nothing, the old default answers once in the time that is left;
+     * {@link PlatformChatModel#modelId()} names the one that really answered.
+     *
+     * @param unanswered told the model and its tokens when the main model used some but answered nothing, before the second one is asked
+     */
+    public PlatformChatModel getPlatformAnswerModel(java.time.Duration timeout, int maxOutputTokens,
+                                                    java.util.function.BiConsumer<String, dev.langchain4j.model.output.TokenUsage> unanswered) {
+        return official(() -> {
+            long started = System.nanoTime();
+            requirePlatformAccount(timeout);
+            String main = mainAnswerModel();
+            if (main == null || !AiRegionPolicy.isClosedWeight(main)) return platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, null);
+            PlatformChatModel first = platformChatModel(remainingTimeout(timeout, started), maxOutputTokens + ANSWER_THINKING_TOKENS, main);
+            Long userId = PlatformAiUserScope.current();
+            boolean exempt = ConsentExemption.active();
+            var model = new AnswerWithFallback(first, () -> {
+                java.util.function.Supplier<PlatformChatModel> usual = () -> official(() -> {
+                    String other = openWeightDefault(); // first: looking it up takes time too
+                    if (AiRegionPolicy.isClosedWeight(other)) return null;
+                    return platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, other);
+                });
+                return PlatformAiUserScope.call(userId, () -> exempt ? ConsentExemption.call(usual) : usual.get());
+            }, () -> timeout.minusNanos(System.nanoTime() - started), unanswered);
+            return new PlatformChatModel(model, model::answeredBy);
+        });
+    }
+
+    /** The default of this server, or the built-in one when an administrator chose the closed-weight model that just failed. */
+    private String openWeightDefault() {
+        String usual = resolvePlatformModel("default", true);
+        return AiRegionPolicy.isClosedWeight(usual) ? intlDefaultModel() : usual;
+    }
+
+    private void requirePlatformAccount(java.time.Duration timeout) {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("Platform request deadline expired");
         }
@@ -747,12 +858,17 @@ public class ChatModelFactory {
         if (userId == null || (!localMode && platformAiChannel.usesMachineKey(userId))) {
             throw new com.checkba.service.account.AccountException(
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
-                    com.checkba.service.LangText.of(
-                            "本次沟通助手未连接可用的平台账户，请连接 AI  WorkDeck账户后重试",
-                            "No usable platform account is linked to this assistant session. Connect your AI WorkDeck account and try again."));
+                    com.checkba.service.LangText.branded(
+                            "本次沟通助手未连接可用的平台账户，请连接 [[brand]] 账户后重试",
+                            "No usable platform account is linked to this assistant session. Connect your [[brand]] account and try again."));
         }
+    }
+
+    /** @param chosen the model to use, null for the default of this server */
+    private PlatformChatModel platformChatModel(java.time.Duration timeout, Integer maxOutputTokens, String chosen) {
+        requirePlatformAccount(timeout);
         long started = System.nanoTime();
-        String modelId = resolvePlatformModel("default", true);
+        String modelId = chosen != null ? chosen : resolvePlatformModel("default", true);
         PlatformAiKeyService.Resolved connection = platformConnection(modelId); // Per-user credits, identity and usage baseline; failure is terminal.
         ChatLanguageModel routed = privacyRoutedChatModel(connection.apiKey(), platformBaseUrl(connection), modelId,
                 remainingTimeout(timeout, started), maxOutputTokens, connection.bailian(), true);
@@ -762,11 +878,11 @@ public class ChatModelFactory {
         }
         ChatLanguageModel model = OpenAiChatModel.builder().apiKey(connection.apiKey())
                 .baseUrl(platformBaseUrl(connection)).modelName(modelId)
-                .customHeaders(turnHeaders(connection.apiKey())).listeners(turnListeners(connection.apiKey()))
+                .customHeaders(platformHeaders(connection.apiKey(), modelId)).listeners(turnListeners(connection.apiKey()))
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), sendGate(modelId)), modelId);
     }
 
     /** Feature key of the capture refusal above, so the capture row can keep the reason and show its notice (dev-board#2377). */
@@ -812,11 +928,11 @@ public class ChatModelFactory {
         }
         ChatLanguageModel model = OpenAiChatModel.builder().apiKey(connection.apiKey())
                 .baseUrl(platformBaseUrl(connection)).modelName(modelId)
-                .customHeaders(turnHeaders(connection.apiKey())).listeners(turnListeners(connection.apiKey()))
+                .customHeaders(platformHeaders(connection.apiKey(), modelId)).listeners(turnListeners(connection.apiKey()))
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), sendGate(modelId)), modelId);
     }
 
     private String captureHelperModel(boolean bailian) {
@@ -825,7 +941,11 @@ public class ChatModelFactory {
         return bailian && AllowedModels.QWEN_3_7_FLASH.getModelId().equals(modelId) ? "qwen3.8-flash" : modelId;
     }
 
-    public record PlatformChatModel(ChatLanguageModel model, String modelId) {}
+    /** @param answeredBy the model that answered; before {@code generate} the one that will be asked first */
+    public record PlatformChatModel(ChatLanguageModel model, java.util.function.Supplier<String> answeredBy) {
+        public PlatformChatModel(ChatLanguageModel model, String modelId) { this(model, () -> modelId); }
+        public String modelId() { return answeredBy.get(); }
+    }
 
     /** 不属于会话的看图调用被拒时给用户的话：这类调用跟随设置里的默认模型，所以让用户去换它（20 语种）。 */
     public static String zeroRetentionDefaultNoVisionNotice() {
@@ -1064,21 +1184,21 @@ public class ChatModelFactory {
                         : zdrRoutingFor(target.modelId(), platform)));
         if (platform && !connection.bailian()) model.withPlatformChannel();
         atStandardPrice(model, baseUrl, platform && !connection.bailian());
-        return platform ? model.withBeforeSend(consentGate(target.modelId())) : model;
+        return platform ? model.withBeforeSend(sendGate(target.modelId())).withPersonCountries(callCountries(key, target.modelId())) : model;
     }
 
     /**
-     * provider 对象只发给 OpenRouter（含官方中转 addin.workdeck.ai/openrouter-relay，与 pptx-service 的 is_openrouter
+     * provider 对象只发给 OpenRouter（含国际站云后端的中转 /openrouter-relay，与 pptx-service 的 is_openrouter
      * 同一口径）。自备 Key 的用户可以填别的 OpenAI 兼容地址，那边不认这个字段，严格的会整条 400。
      */
-    static boolean isOpenRouterEndpoint(String baseUrl) {
+    public static boolean isOpenRouterEndpoint(String baseUrl) {
         if (baseUrl == null || baseUrl.isBlank()) return false;
         try {
             java.net.URI uri = java.net.URI.create(baseUrl.trim());
             String host = uri.getHost();
             String path = uri.getPath() == null ? "" : uri.getPath().replaceAll("/+$", "");
             return "openrouter.ai".equalsIgnoreCase(host)
-                    || "addin.workdeck.ai".equalsIgnoreCase(host) && "/openrouter-relay/api/v1".equals(path);
+                    || com.checkba.brand.BrandConfig.get().isHost(host, "intl", "cloudBackend") && "/openrouter-relay/api/v1".equals(path);
         } catch (IllegalArgumentException e) {
             return false;
         }
@@ -1218,7 +1338,7 @@ public class ChatModelFactory {
         if (routing == null) return null;
         OpenRouterStreamingChatModel transport = new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing);
-        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel();   // bailian/awdai_ returned null above
+        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel().withBeforeSend(sendGate(modelId));   // bailian/awdai_ returned null above
         atStandardPrice(transport, baseUrl, platform);
         return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts), modelId);
     }
@@ -1454,13 +1574,13 @@ public class ChatModelFactory {
                     // Custom Headers for OpenRouter
                     // .defaultRequestProperties(Map.of(
                     //         "HTTP-Referer", "https://checkba.com", // Replace with actual URL
-                    //         "X-Title", "Checkba AI WorkDeck"
+                    //         "X-Title", "Checkba"
                     // ))
                     .build(), modelId);
         });
     }
 
-    // ==================== 平台通道「AI WorkDeck 云端」 ====================
+    // ==================== 平台通道「本产品 云端」 ====================
 
     /** Explicit platform consumers also use the site catalogue when the desktop default is BYOK/local. */
     private String resolvePlatformModel(String targetModel, boolean logFallback) {
@@ -1509,10 +1629,54 @@ public class ChatModelFactory {
      * （目录缓存一分钟），阿里云改口后官网改名单即可，不用发版。
      */
     private Runnable consentGate(String modelId) {
-        Runnable gate = consentGate();
-        if (gate == null) return null;
+        Runnable consent = consentGate();
         Long userId = PlatformAiUserScope.current();
-        return () -> { if (!staysInMainland(userId, modelId)) gate.run(); };
+        return consent == null ? null : () -> { if (!staysInMainland(userId, modelId)) consent.run(); };
+    }
+
+    /**
+     * Checked before every send and resend on the platform channel: consent, and for closed-weight models the region.
+     * The region answer can change or expire between choosing the model and a send (dev-board#2989).
+     */
+    private Runnable sendGate(String modelId) {
+        Runnable gate = consentGate(modelId);
+        if (!AiRegionPolicy.isClosedWeight(modelId) || platformAiChannel != null && platformAiChannel.isBailian()) return gate;
+        Long userId = PlatformAiUserScope.current();
+        Long asker = PlatformAiUserScope.asker();
+        return () -> {
+            if (!PlatformAiUserScope.callAskedBy(asker, () -> PlatformAiUserScope.call(userId, () -> regionPolicy().allowsPlatform(modelId)))) throw new RegionNotAllowedException(modelId);
+            if (gate != null) gate.run();
+        };
+    }
+
+    /** A closed-weight model may not be sent (any more) from this region. Answered by the backup models. */
+    static final class RegionNotAllowedException extends RuntimeException {
+        RegionNotAllowedException(String modelId) { super("Model " + modelId + " is not available in this region"); }
+    }
+
+    /**
+     * International platform: the region stopped allowing {@code modelId} while a turn runs. Returns the model to go on with
+     * (the old default, or one that reads pictures), null when nothing changed.
+     *
+     * @throws RegionNotAllowedException the conversation has pictures and no other model reads them
+     */
+    public String regionReplacement(String modelId, boolean vision) {
+        if (!AiRegionPolicy.isClosedWeight(modelId) || !intlPlatform() || regionPolicy().allowsPlatform(modelId)) return null;
+        if (!vision) return intlDefaultModel();
+        String reads = platformModelCatalog == null ? null : platformModelCatalog.failover(java.util.List.of(), modelId, java.util.Set.of(), true);
+        if (reads == null) throw new RegionNotAllowedException(modelId);
+        return reads;
+    }
+
+    /**
+     * For another process of ours that calls the website gateway itself (pptx-service) and cannot say whom it asks for: on a
+     * server always the open-weight default instead of a closed-weight model. Everything else unchanged.
+     */
+    public String modelForOtherProcess(String modelId) {
+        if (!AiRegionPolicy.isClosedWeight(modelId) || regionPolicy().personCountriesForCall() == null
+                || !platformAiChannel.apiKey().startsWith("awdai_")) return modelId;
+        String preferred = platformModelCatalog.current().defaultModel();
+        return AiRegionPolicy.isClosedWeight(preferred) ? intlDefaultModel() : preferred;
     }
 
     private Runnable consentGate() {
@@ -1667,7 +1831,7 @@ public class ChatModelFactory {
      * 断开账户后把 activeProvider 从平台通道摘下来，返回切换到的供应商（本来就不是平台通道时返回 null）。
      *
      * 不做这一步的话：platformAiChannel 不可用 → 每条消息都在 {@link #platformConnection} 抛
-     * NOT_CONNECTED，而设置页仍把「AI WorkDeck 云端」渲染成正常选中（不可选标记刻意豁免当前选项），
+     * NOT_CONNECTED，而设置页仍把「本产品 云端」渲染成正常选中（不可选标记刻意豁免当前选项），
      * 用户看不出问题出在哪。落点按「哪个还能用」挑，避免一律摔回本地 Ollama（多数人没装）。
      */
     public String demotePlatformProvider() {
@@ -1710,6 +1874,33 @@ public class ChatModelFactory {
         return java.util.Map.of("X-AWD-Turn", tag);
     }
 
+    /** {@link #turnHeaders} and, on a server, {@link #callCountries}: the extra headers of one non-streamed platform call. */
+    private java.util.Map<String, String> platformHeaders(String apiKey, String modelId) {
+        java.util.function.Supplier<String> countries = callCountries(apiKey, modelId);
+        String named = countries == null ? null : countries.get();
+        if (named == null) return turnHeaders(apiKey);
+        java.util.Map<String, String> headers = new java.util.HashMap<>(turnHeaders(apiKey));
+        headers.put(com.checkba.service.account.AccountService.PERSON_COUNTRY_HEADER, named);
+        return headers;
+    }
+
+    /**
+     * A closed-weight model through the website gateway (awdai_, firm accounts): the countries of the people behind the call, read
+     * again for every send; the gateway sees only this server. Null for everything else, so nothing of it ever goes to OpenRouter.
+     */
+    private java.util.function.Supplier<String> callCountries(String apiKey, String modelId) {
+        if (apiKey == null || !apiKey.startsWith("awdai_") || !AiRegionPolicy.isClosedWeight(modelId)) return null;
+        Long userId = PlatformAiUserScope.current();
+        Long asker = PlatformAiUserScope.asker();
+        return () -> PlatformAiUserScope.callAskedBy(asker, () -> PlatformAiUserScope.call(userId, () -> regionPolicy().personCountriesForCall()));
+    }
+
+    /** Cached closed-weight models remember who is asking (region check), so a client's instance is not the lawyer's. */
+    private static String askerKey(String modelId) {
+        Long asker = PlatformAiUserScope.asker();
+        return asker == null || !AiRegionPolicy.isClosedWeight(modelId) ? "" : ":asker=" + asker;
+    }
+
     /**
      * Q24：国际平台通道（非 awdai_）的非流式模型挂上生成 id 记录器（{@link TurnGenerations#nonStreamed}），
      * 国内站靠请求头记账，不挂。
@@ -1725,20 +1916,20 @@ public class ChatModelFactory {
         PlatformAiKeyService.Resolved connection = platformConnection(modelId);
         String apiKey = connection.apiKey();
         String baseUrl = platformBaseUrl(connection);
-        String cacheKey = "awd_cloud:" + baseUrl + ":" + connection.fingerprint() + ":" + modelId;
-        java.util.Map<String, String> turnHeaders = turnHeaders(apiKey);
+        String cacheKey = "awd_cloud:" + baseUrl + ":" + connection.fingerprint() + ":" + modelId + askerKey(modelId);
+        java.util.Map<String, String> headers = platformHeaders(apiKey, modelId);
         if (zdrRoutingFor(modelId, !connection.bailian()) != null) {
             // awdai_ / 百炼返回 null：computeIfAbsent 不存，落到下面照旧
             ChatLanguageModel routed = modelCache.computeIfAbsent(cacheKey, k -> privacyRoutedChatModel(apiKey, baseUrl,
                     modelId, aiModelProperties.getOpenRouter().getTimeout(), null, connection.bailian(), true));
             if (routed != null) return routed;
         }
-        if (!turnHeaders.isEmpty()) {
-            // Q24：轮次里的辅助调用要带本轮计费标记；缓存实例的请求头是固定的，所以这里单独建一个
+        if (!headers.isEmpty()) {
+            // Q24：轮次里的辅助调用要带本轮计费标记（闭源模型另带所在国家）；缓存实例的请求头是固定的，所以这里单独建一个
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
-                    .timeout(config.getTimeout()).customHeaders(turnHeaders).listeners(turnListeners(apiKey))
-                    .logRequests(false).logResponses(false).build(), modelId), consentGate(modelId));
+                    .timeout(config.getTimeout()).customHeaders(headers).listeners(turnListeners(apiKey))
+                    .logRequests(false).logResponses(false).build(), modelId), sendGate(modelId));
         }
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud ChatModel instance for: {}", modelId);
@@ -1755,7 +1946,7 @@ public class ChatModelFactory {
                     // logRequests 必须为 false，理由见 streamingModel 的 javadoc（请求体物化）
                     .logRequests(false)
                     .logResponses(false)
-                    .build(), modelId), consentGate(modelId));
+                    .build(), modelId), sendGate(modelId));
         });
     }
 
@@ -1823,7 +2014,7 @@ public class ChatModelFactory {
 
     /**
      * 随包 application*.yml 里写着的 id 配错（目录改名而名单没跟上）：打 ERROR、照常启动——随包名单有
-     * {@code shippedConfigForcesZdrOnTenModelsAndOnlyPrefersWaferForTheTwoKimi} 逐个目录 id 守着，桌面端起不来比漏一个模型更糟。
+     * {@code shippedConfigForcesZdrOnElevenModelsAndOnlyPrefersWaferForTheTwoKimi} 逐个目录 id 守着，桌面端起不来比漏一个模型更糟。
      * 环境变量 / 外部 yml 覆盖里写了目录外的 id：启动失败（lead 2026-12-12，#2274 复审 N-c）。
      */
     static void checkPrivacyRoutingConfig(com.checkba.config.AiProviderRoutingProperties r, String shippedYaml) {
@@ -1959,14 +2150,14 @@ public class ChatModelFactory {
         String effort = connection.bailian() ? null : reasoningEffortFor(modelId, reasoningEffortOverride);
         String baseUrl = platformBaseUrl(connection);
         String cacheKey = "awd_cloud_stream:" + baseUrl + ":" + connection.fingerprint() + ":" + modelId
-                + (effort != null ? ":" + effort : "");
+                + (effort != null ? ":" + effort : "") + askerKey(modelId);
         return streamingModelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud StreamingChatModel for: {} (effort={})", modelId, effort);
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             var model = streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
             if (model instanceof OpenRouterStreamingChatModel or) {
-                or.withBeforeSend(consentGate(modelId));
+                or.withBeforeSend(sendGate(modelId)).withPersonCountries(callCountries(apiKey, modelId));
                 atStandardPrice(or, baseUrl, !connection.bailian());
             }
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or

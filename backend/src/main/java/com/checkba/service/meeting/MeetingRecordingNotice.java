@@ -56,14 +56,14 @@ public final class MeetingRecordingNotice {
      * 只讲风险不给出路的告知，用户唯一能做的是放弃这个功能。
      */
     public static String body() {
-        return LangText.of(
-                "开始录音前知悉：选择「平台代采」转写时，录音文件会上传到 AI WorkDeck 的对象存储（境内），"
+        return LangText.branded(
+                "开始录音前知悉：选择「平台代采」转写时，录音文件会上传到 [[brand]] 的对象存储（境内），"
                         + "再转给阿里云通义听悟完成转写；转写结束后我们即刻删除该文件，另有 24 小时的存储桶"
                         + "生命周期规则兜底清理。转写稿与录音本身仍留在你本机的项目文件里。"
                         + "会议里往往还有第三方的声音，确认你已取得他们的同意再录。"
                         + "这场谈话不能出网的话，打开「录音不出本机」，转写全程在本机完成，不上传任何音频。",
                 "Before you start recording: with platform-sourced transcription, the audio file is uploaded to "
-                        + "AI WorkDeck object storage (inside mainland China) and then handed to Alibaba Cloud Tingwu "
+                        + "[[brand]] object storage (inside mainland China) and then handed to Alibaba Cloud Tingwu "
                         + "for transcription. We delete the file as soon as transcription finishes, with a 24-hour "
                         + "bucket lifecycle rule as a backstop. The transcript and the recording itself stay in your "
                         + "local project files. Meetings usually capture other people's voices as well; make sure you "

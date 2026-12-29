@@ -15,6 +15,7 @@
 //
 // 设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
 
+import { DOWNLOAD_PAGE } from '@/config/brand.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { hostPlatform } from '@/utils/windowChrome.js'
 import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, commandLabel, isEnabled } from '@/config/commands/index.js'
@@ -132,6 +133,7 @@ async function runAppCommand(verb, arg) {
       return
     }
     case 'closeProject':
+      // 工作台里交给工作台的离开出口 leaveWorkbench：先落盘、问一次没存上的案件信息，再关（与项目切换器「关闭项目」同一条，dev-board#2954）
       if (state.page === 'workbench') {
         uni.$emit(COMMAND_EVENT, { verb: 'closeProject' })
         return
@@ -193,7 +195,7 @@ async function runAppCommand(verb, arg) {
           cancelText: t('common.close'),
           success: (res) => {
             if (res && res.confirm && host.shell && host.shell.openExternal) {
-              host.shell.openExternal(r.majorAvailable.page || 'https://www.aiworkdeck.com')
+              host.shell.openExternal(r.majorAvailable.page || DOWNLOAD_PAGE)
             }
           },
         })
@@ -221,6 +223,9 @@ async function runAppCommand(verb, arg) {
       if (r && r.ok === false) toast(r.message || t('shell.menuLogsUnavailable'))
       return
     }
+    case 'showAbout':
+      if (host.shell && host.shell.showAbout) await host.shell.showAbout()
+      return
     case 'showShortcuts': {
       const rows = listAvailableCommands().filter((c) => c.accel)
       const body = rows.map((c) => c.accel.replace(/CmdOrCtrl/g, '⌘').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧').replace(/\+/g, '') + '  ' + c.label)

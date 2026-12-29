@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "Đang chờ máy tính · {device}",
   "catalogLoadingFiles": "Đang tải tệp. Bạn có thể đóng danh sách này hoặc chọn dự án khác.",
   "catalogCancelled": "Đã ngừng chờ",
-  "catalogDeviceUnavailableHelp": "Mở AI WorkDeck trên {device}, sau đó làm mới để lấy tệp.",
+  "catalogDeviceUnavailableHelp": "Mở [[brand]] trên {device}, sau đó làm mới để lấy tệp.",
   "catalogOtherLocations": "Vị trí khác",
   "catalogAvailabilityLocal": "Tại đây",
   "catalogAvailabilityCloud": "Đám mây",
   "catalogAvailabilityRemote": "Khả dụng",
-  "catalogAvailabilityWaiting": "Đang chờ máy tính"
+  "catalogAvailabilityWaiting": "Đang chờ máy tính",
+  "unsaved": {
+    "mark": "Chưa lưu",
+    "conflictMark": "Chưa lưu: đã bị thay đổi ở nơi khác",
+    "saveAgain": "Lưu lại",
+    "leaveTitle": "Có thông tin vụ việc chưa được lưu",
+    "leaveBody": "Chưa lưu: {fields}. Nếu rời đi mà không lưu, các thay đổi này sẽ bị mất.",
+    "stay": "Ở lại đây",
+    "discardLeave": "Không lưu, rời đi",
+    "listSep": ", "
+  }
 }

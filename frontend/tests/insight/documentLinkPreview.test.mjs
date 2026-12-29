@@ -116,9 +116,10 @@ const built = await build({ stdin: { contents: `
   export { fileOpenTabsMethods } from './pages/project-overview/fileOpenTabs.js';
   export { tabDragSplitMethods } from './pages/project-overview/tabDragSplit.js';
 `, resolveDir: sourceRoot }, bundle: true, write: false, format: 'esm', platform: 'node', plugins: [{ name: 'io-only', setup(b) {
-  b.onResolve({ filter: /^@\/(services\/api|utils\/activityTracker|config\/icons)\.js$/ }, args => ({ path: args.path, namespace: 'stub' }))
+  b.onResolve({ filter: /^@\/(services\/api|utils\/activityTracker|utils\/dialog|config\/icons)\.js$/ }, args => ({ path: args.path, namespace: 'stub' }))
   b.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: args.path.includes('api')
-    ? 'export const getFileDetail=(...a)=>globalThis.__documentLinkTestIo.detail(...a); export const getEvidenceLink=(...a)=>globalThis.__documentLinkTestIo.evidence(...a); export const createEvidenceLink=()=>{}; export const addEvidenceTargets=()=>{}; export const updateEvidenceTarget=()=>{}; export const getProjectFiles=()=>{}; export const fetchProjectFileBytes=()=>{}; export const createComparisonFile=()=>{};'
+    ? 'export const getFileDetail=(...a)=>globalThis.__documentLinkTestIo.detail(...a); export const getEvidenceLink=(...a)=>globalThis.__documentLinkTestIo.evidence(...a); export const createEvidenceLink=()=>{}; export const addEvidenceTargets=()=>{}; export const updateEvidenceTarget=()=>{}; export const getProjectFiles=()=>{}; export const fetchProjectFileBytes=()=>{}; export const createComparisonFile=()=>{}; export const getRetainedOfficeOriginal=()=>{}; export const restoreRetainedOfficeOriginal=()=>{}; export const getApiBaseUrl=()=>"";'
+    : args.path.includes('dialog') ? 'export const showDialog=async()=>({confirm:false});'
     : args.path.includes('activityTracker') ? 'export const activityTracker={trackActivePage(){}}' : 'export const ICONS={}; export const fileGlyph=()=>"";' }))
   // X-S1 toast text: the real helper with an identity translate (the app's @/i18n needs uni)
   b.onResolve({ filter: /^@\/utils\/errorToast\.js$/ }, () => ({ path: fileURLToPath(new URL('../_lib/error-text.mjs', import.meta.url)) }))

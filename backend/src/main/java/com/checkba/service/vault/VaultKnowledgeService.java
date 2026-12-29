@@ -55,17 +55,19 @@ public class VaultKnowledgeService {
 
     public record Excerpt(String path, String cite, String heading, String text) {}
 
-    private record Corpus(List<VaultService.Entry> tree, ClientAgentKnowledge knowledge, int notes, String catalog) {}
+    private record Corpus(List<VaultService.Entry> tree, VaultAiMarks.Marks marks, ClientAgentKnowledge knowledge, int notes, String catalog) {}
 
     private final VaultService vault;
+    private final VaultAiMarks aiMarks;
 
     @Value("${security.local-mode:false}")
     private boolean localMode;
 
     private volatile Corpus corpus;
 
-    public VaultKnowledgeService(VaultService vault) {
+    public VaultKnowledgeService(VaultService vault, VaultAiMarks aiMarks) {
         this.vault = vault;
+        this.aiMarks = aiMarks;
     }
 
     /** 本机有一个至少有一篇笔记的知识库（决定 vault 工具下不下发、提示里提不提知识库）。绝不抛异常。 */
@@ -108,7 +110,7 @@ public class VaultKnowledgeService {
         Map<String, Excerpt> out = new LinkedHashMap<>();
         try {
             for (VaultService.SearchHit hit : vault.search(query.trim(), max * 2)) {
-                if (!VaultLinkIndex.isNote(hit.path()) || out.containsKey(hit.path())) continue;
+                if (!VaultLinkIndex.isNote(hit.path()) || out.containsKey(hit.path()) || c.marks().blocks(vault.read(hit.path()))) continue;
                 out.put(hit.path(), new Excerpt(hit.path(), cite(hit.path()), "", hit.snippet() == null ? "" : hit.snippet()));
                 if (out.size() >= max) return List.copyOf(out.values());
             }
@@ -176,12 +178,13 @@ public class VaultKnowledgeService {
         try {
             if (vault.rootIfPresent() == null) return null;
             List<VaultService.Entry> tree = vault.tree();
+            VaultAiMarks.Marks marks = aiMarks.current();
             Corpus c = corpus;
-            if (c != null && c.tree() == tree) return c;
+            if (c != null && c.tree() == tree && c.marks().equals(marks)) return c;
             synchronized (this) {
                 c = corpus;
-                if (c != null && c.tree() == tree) return c;
-                c = build(tree);
+                if (c != null && c.tree() == tree && c.marks().equals(marks)) return c;
+                c = build(tree, marks);
                 corpus = c;
                 return c;
             }
@@ -191,7 +194,7 @@ public class VaultKnowledgeService {
         }
     }
 
-    private Corpus build(List<VaultService.Entry> tree) {
+    private Corpus build(List<VaultService.Entry> tree, VaultAiMarks.Marks marks) {
         List<ClientAgentKnowledge.Doc> docs = new ArrayList<>();
         StringBuilder catalog = new StringBuilder();
         int listed = 0;
@@ -202,7 +205,12 @@ public class VaultKnowledgeService {
             notes++;
             if (docs.size() >= MAX_NOTES || total + e.size() > MAX_TOTAL_CHARS * 3) continue;
             try {
-                String content = vault.read(e.path()).content();
+                VaultService.NoteView note = vault.read(e.path());
+                if (marks.blocks(note)) {
+                    notes--; // a copy of a file kept from the AI: not even its title
+                    continue;
+                }
+                String content = note.content();
                 if (total + content.length() > MAX_TOTAL_CHARS) continue;
                 total += content.length();
                 docs.add(new ClientAgentKnowledge.Doc(e.path(), content));
@@ -220,7 +228,7 @@ public class VaultKnowledgeService {
             }
         }
         if (listed < notes) catalog.append("- …（另有 ").append(notes - listed).append(" 篇未列出，用 vault_search 检索）\n");
-        return new Corpus(tree, new ClientAgentKnowledge(docs), notes, catalog.toString());
+        return new Corpus(tree, marks, new ClientAgentKnowledge(docs), notes, catalog.toString());
     }
 
     private Excerpt excerpt(ClientAgentKnowledge.Chunk ch) {

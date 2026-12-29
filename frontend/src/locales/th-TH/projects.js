@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "รอคอมพิวเตอร์ · {device}",
   "catalogLoadingFiles": "กำลังโหลดไฟล์ คุณสามารถปิดรายการนี้หรือเลือกโครงการอื่นได้",
   "catalogCancelled": "หยุดรอแล้ว",
-  "catalogDeviceUnavailableHelp": "เปิด AI WorkDeck บน {device} จากนั้นรีเฟรชเพื่อดึงไฟล์",
+  "catalogDeviceUnavailableHelp": "เปิด [[brand]] บน {device} จากนั้นรีเฟรชเพื่อดึงไฟล์",
   "catalogOtherLocations": "ตำแหน่งอื่น ๆ",
   "catalogAvailabilityLocal": "ที่นี่",
   "catalogAvailabilityCloud": "คลาวด์",
   "catalogAvailabilityRemote": "พร้อมใช้งาน",
-  "catalogAvailabilityWaiting": "รอคอมพิวเตอร์"
+  "catalogAvailabilityWaiting": "รอคอมพิวเตอร์",
+  "unsaved": {
+    "mark": "ยังไม่ได้บันทึก",
+    "conflictMark": "ยังไม่ได้บันทึก: มีการแก้ไขจากที่อื่น",
+    "saveAgain": "บันทึกอีกครั้ง",
+    "leaveTitle": "มีข้อมูลคดีที่ยังไม่ได้บันทึก",
+    "leaveBody": "ยังไม่ได้บันทึก: {fields} หากออกโดยไม่บันทึก การเปลี่ยนแปลงเหล่านี้จะหายไป",
+    "stay": "อยู่ที่นี่",
+    "discardLeave": "ไม่บันทึก ออกเลย",
+    "listSep": ", "
+  }
 }

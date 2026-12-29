@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "Wacht op computer · {device}",
   "catalogLoadingFiles": "Bestanden worden geladen. U kunt deze lijst sluiten of een ander project selecteren.",
   "catalogCancelled": "Wachten gestopt",
-  "catalogDeviceUnavailableHelp": "Open AI WorkDeck op {device} en vernieuw daarna om de bestanden op te halen.",
+  "catalogDeviceUnavailableHelp": "Open [[brand]] op {device} en vernieuw daarna om de bestanden op te halen.",
   "catalogOtherLocations": "Andere locaties",
   "catalogAvailabilityLocal": "Hier",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Beschikbaar",
-  "catalogAvailabilityWaiting": "Wacht op computer"
+  "catalogAvailabilityWaiting": "Wacht op computer",
+  "unsaved": {
+    "mark": "Niet opgeslagen",
+    "conflictMark": "Niet opgeslagen: elders gewijzigd",
+    "saveAgain": "Opnieuw opslaan",
+    "leaveTitle": "Sommige zaakgegevens zijn niet opgeslagen",
+    "leaveBody": "Niet opgeslagen: {fields}. Als u vertrekt zonder op te slaan, gaan deze wijzigingen verloren.",
+    "stay": "Hier blijven",
+    "discardLeave": "Niet opslaan, verlaten",
+    "listSep": ", "
+  }
 }

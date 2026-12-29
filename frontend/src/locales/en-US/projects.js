@@ -198,10 +198,21 @@ export default {
   catalogDeviceUnavailable: "Waiting for computer · {device}",
   catalogLoadingFiles: "Loading files. You can close this list or select another project.",
   catalogCancelled: "Stopped waiting",
-  catalogDeviceUnavailableHelp: "Open AI WorkDeck on {device}, then refresh to retrieve files.",
+  catalogDeviceUnavailableHelp: "Open [[brand]] on {device}, then refresh to retrieve files.",
   catalogOtherLocations: 'Other locations',
   catalogAvailabilityLocal: 'Here',
   catalogAvailabilityCloud: 'Cloud',
   catalogAvailabilityRemote: 'Available',
   catalogAvailabilityWaiting: "Waiting for computer",
+  // 概览案件信息没存上（ProfileHeader.vue / profileWrites.js，dev-board#2954）
+  unsaved: {
+    mark: "Not saved",
+    conflictMark: "Not saved: changed elsewhere",
+    saveAgain: "Save again",
+    leaveTitle: "Some case details are not saved",
+    leaveBody: "Not saved: {fields}. If you leave without saving, these changes will be lost.",
+    stay: "Stay here",
+    discardLeave: "Don't save, leave",
+    listSep: ", ",
+  },
 }

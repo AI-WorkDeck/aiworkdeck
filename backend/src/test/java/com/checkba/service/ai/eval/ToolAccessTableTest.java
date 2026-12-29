@@ -85,6 +85,7 @@ class ToolAccessTableTest {
         when(files.getFile(any())).thenAnswer(i -> Optional.ofNullable(rows.get(i.<Long>getArgument(0)))
                 .orElseThrow(() -> new IllegalArgumentException("missing")));
         ProjectFileAccessService access = mock(ProjectFileAccessService.class);
+        when(access.hideBlockedNames(any(), any())).thenAnswer(i -> i.getArgument(1));
         UserRepository users = mock(UserRepository.class);
         when(users.findById(any())).thenAnswer(i -> {
             User u = new User();

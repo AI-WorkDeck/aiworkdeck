@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "Aguardando o computador · {device}",
   "catalogLoadingFiles": "Carregando arquivos. Você pode fechar esta lista ou selecionar outro projeto.",
   "catalogCancelled": "Espera interrompida",
-  "catalogDeviceUnavailableHelp": "Abra o AI WorkDeck em {device} e atualize para recuperar os arquivos.",
+  "catalogDeviceUnavailableHelp": "Abra o [[brand]] em {device} e atualize para recuperar os arquivos.",
   "catalogOtherLocations": "Outros locais",
   "catalogAvailabilityLocal": "Aqui",
   "catalogAvailabilityCloud": "Nuvem",
   "catalogAvailabilityRemote": "Disponível",
-  "catalogAvailabilityWaiting": "Aguardando o computador"
+  "catalogAvailabilityWaiting": "Aguardando o computador",
+  "unsaved": {
+    "mark": "Não salvo",
+    "conflictMark": "Não salvo: alterado em outro lugar",
+    "saveAgain": "Salvar novamente",
+    "leaveTitle": "Há informações do caso não salvas",
+    "leaveBody": "Não salvo: {fields}. Se você sair sem salvar, essas alterações serão perdidas.",
+    "stay": "Ficar aqui",
+    "discardLeave": "Não salvar e sair",
+    "listSep": ", "
+  }
 }

@@ -97,6 +97,7 @@ public class TokenUsage {
     public void setSite(String site) {
         this.site = site;
     }
+
     /** Billing tag of the turn this call belongs to (dev-board#2632); null outside a turn and on older rows. */
     @Column(length = 32)
     private String turnTag;

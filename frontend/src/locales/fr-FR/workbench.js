@@ -27,7 +27,7 @@ export default {
     "slow": "Démarrage en cours (le premier lancement après une mise à jour peut être plus long)",
     "details": "Détails",
     "hideDetails": "Masquer les détails",
-    "detailsBody": "AI WorkDeck exécute un service local sur cet ordinateur. Il démarre généralement en quelques secondes ; après une mise à jour, cela peut prendre jusqu’à une minute. S’il n’a pas démarré au bout de 90 secondes, une nouvelle tentative vous sera proposée.",
+    "detailsBody": "[[brand]] exécute un service local sur cet ordinateur. Il démarre généralement en quelques secondes ; après une mise à jour, cela peut prendre jusqu’à une minute. S’il n’a pas démarré au bout de 90 secondes, une nouvelle tentative vous sera proposée.",
   },
   "backendHealth": {
     "externalUnavailable": "Service local existant indisponible ; vérifiez l'application qui l'a démarré",
@@ -150,6 +150,14 @@ export default {
   "appearanceLight": "Clair",
   "appearanceDark": "Sombre",
   "appearanceSystem": "Suivre le système",
+  "glass": "Verre",
+  "glassOff": "Désactivé",
+  "glassFrosted": "Dépoli",
+  "glassClear": "Clair",
+  "glassBlocked": "Opaque pour l’instant, en raison du réglage système de transparence, de contraste ou d’économie d’énergie.",
+  "glassHint": "La fenêtre peut maintenant prendre l’aspect du verre dépoli",
+  "glassHintWhere": "Modifiable à tout moment dans « Apparence »",
+  "glassHintTry": "Essayer",
   "skinSectionTitle": "Thème",
   "skinDefaultName": "Sérénité orientale (par défaut)",
   "walletChipTitle": "Solde du compte et niveau d'abonnement ; cliquez pour ouvrir les paramètres du compte",
@@ -158,9 +166,9 @@ export default {
   "trialCountdown": "Essai - {n} jours restants",
   "reverifyCountdown": "Vérification requise - {n} jours restants",
   "graceLegacyTitle": "Votre essai se termine bientôt",
-  "graceLegacyBody": "Le déverrouillage par code d'essai cessera de fonctionner dans {n} jours. Créez un compte et connectez-vous pour continuer - tous vos projets et fichiers restent sur cet ordinateur et ne sont pas affectés. Contactez hi@aiworkdeck.com si vous avez besoin d'aide.",
+  "graceLegacyBody": "Le déverrouillage par code d'essai cessera de fonctionner dans {n} jours. Créez un compte et connectez-vous pour continuer - tous vos projets et fichiers restent sur cet ordinateur et ne sont pas affectés. Contactez [[support.main]] si vous avez besoin d'aide.",
   "graceReverifyTitle": "Vérification en ligne requise",
-  "graceReverifyBody": "Ce compte n'a pas été revérifié en ligne depuis un certain temps ; {n} jours restants. Le simple fait de lancer l'application en étant connecté termine la vérification automatiquement - rien à faire de votre côté. Si cet ordinateur n'a pas d'accès Internet, contactez hi@aiworkdeck.com pour obtenir une licence hors ligne.",
+  "graceReverifyBody": "Ce compte n'a pas été revérifié en ligne depuis un certain temps ; {n} jours restants. Le simple fait de lancer l'application en étant connecté termine la vérification automatiquement - rien à faire de votre côté. Si cet ordinateur n'a pas d'accès Internet, contactez [[support.main]] pour obtenir une licence hors ligne.",
   "openAccountPanel": "Ouvrir les paramètres du compte",
   "trialBadge": "Essai",
   "expandSidebar": "Développer la barre latérale",
@@ -304,7 +312,7 @@ export default {
   "adoptPendingText": "Fichiers en attente de votre décision",
   "adoptPendingCount": "{count} fichier(s) en attente de votre décision",
   "goHandle": "Résoudre",
-  "trialInfoBody": "Vous utilisez la version d'essai et toutes les fonctionnalités sont entièrement disponibles. Passez à la version complète pour connecter un compte AI WorkDeck, synchroniser le contenu acheté et utiliser le canal AI WorkDeck Cloud.",
+  "trialInfoBody": "Vous utilisez la version d'essai et toutes les fonctionnalités sont entièrement disponibles. Passez à la version complète pour connecter un compte [[brand]], synchroniser le contenu acheté et utiliser le canal [[brand]] Cloud.",
   "gotIt": "Compris",
   "learnFullVersion": "En savoir plus sur la version complète",
   "recordingActive": "Journalisation de l'activité",
@@ -516,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Exemple",
+    sampleNotice: "Les suivis de modifications, liens de preuve et brouillons alternatifs de ce projet de démonstration sont des exemples préconstruits et non générés en direct par l’IA.",
+    editorDegradedTitle: "L’éditeur n’a pas pu être installé. Aperçu uniquement pour l’instant.",
+    editorDegradedBody: "La démonstration a démarré en mode aperçu en lecture seule ; les fichiers d’éditeur non vérifiés ne sont jamais chargés.",
+  },
 }

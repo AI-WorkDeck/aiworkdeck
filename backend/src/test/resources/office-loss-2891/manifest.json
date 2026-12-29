@@ -1,0 +1,120 @@
+[
+  {
+    "name": "chart-workbook.docx",
+    "expectedLoss": [],
+    "sourceSha256": "00047e20a17041cadc815b26eea9d6986550c1c29b65933404d965919e279a55",
+    "exportedSha256": "3876000b084d97b37cb6dcf399c14cca83016a3b2329f7f8e08f218e034df56b"
+  },
+  {
+    "name": "content-controls.docx",
+    "expectedLoss": [],
+    "sourceSha256": "8df938af9244920884d511e8c240c5a3e72f50b921acc9ac7b08702cea9b3c54",
+    "exportedSha256": "7768567a7610753634d6bb4e71376e422e966a5ea400649ddc16bd5fbc8ddeb9"
+  },
+  {
+    "name": "contract.docx",
+    "expectedLoss": [],
+    "sourceSha256": "09df84b229bba7154b00ee2b79274ccb3e492e03990e7dc4ed05b5c538a949ab",
+    "exportedSha256": "9ee0ee7caa5b99ab36803badbc7d8ce1836822045aa938b9ce670886db798e25"
+  },
+  {
+    "name": "cross.pptx",
+    "expectedLoss": [],
+    "sourceSha256": "10e8a4227b7031dcf6eb5f3d0044522a525388e14da0ea03ba9d7481956eef56",
+    "exportedSha256": "d9eab264d5784e0f59b0de91ff6e261abc1028bf1db08669e45a26fa858f6da2"
+  },
+  {
+    "name": "doc-body.docx",
+    "expectedLoss": [],
+    "sourceSha256": "b3bdcfd0efbbf42cf6b98e777b92b4eff0653e2c5993959262657262cd2b2534",
+    "exportedSha256": "175d6af34f4382b1bb0c92c4d34cad493d6ded6968ebcdaefbe3ddaf8b906a35"
+  },
+  {
+    "name": "docx-many.docx",
+    "expectedLoss": [],
+    "sourceSha256": "8999c27ae73211b3c0ce28fb61933c80ab0f6d433304a6450ebdee0954815f96",
+    "exportedSha256": "66a206e2c7a37131a021226a9b0646d40e262a7ceb11eeed8e8d48df41cb68a1"
+  },
+  {
+    "name": "equation.docx",
+    "expectedLoss": [],
+    "sourceSha256": "bc3395fb55f78d36ed7b1804f8de8c5a210ece7bda01a102e2366512ae5ae7db",
+    "exportedSha256": "1709043ef3e35dc166d7d94bb13c58ff3ec28b76148be12b9d370588f33cbf4c"
+  },
+  {
+    "name": "pdf-body.docx",
+    "expectedLoss": [],
+    "sourceSha256": "c71e5ed757904a9b429af9b0dad08149a278e89d55d8570199db6b32ce2c0a0d",
+    "exportedSha256": "8e45344e9d183b031f5bb6249257d353599b2a882ae1fe38bd99ff07585bb8f9"
+  },
+  {
+    "name": "pptx-body.docx",
+    "expectedLoss": [],
+    "sourceSha256": "04f9a5599b0f080f2e13fbaeaa9ab927b0ce94eebfd740b5e4e2602d3001e755",
+    "exportedSha256": "d17c2fd208fcf65f9f388b60d22b313f57f07f7099c8e97be73afea93e8bb91e"
+  },
+  {
+    "name": "signature-line.docx",
+    "expectedLoss": [],
+    "sourceSha256": "e9002cd4929bf782ae77d9a0387a15239d9bd7a44a94dc5dacaa21f48c6b09fe",
+    "exportedSha256": "78bca537a75222613f96e6f20e4c198496f9bc3939e2351c10c7d63141ab2b19"
+  },
+  {
+    "name": "xls-body.docx",
+    "expectedLoss": [],
+    "sourceSha256": "06902549822b37ee7ca922b4bd4137b803ae9d612e394ef1793635ecdf5c75b4",
+    "exportedSha256": "5b71bc1257c56f21879fa7cae8d5abb378b3212ec955fa87b79a87aab7600f43"
+  },
+  {
+    "name": "xlsx-many.docx",
+    "expectedLoss": [],
+    "sourceSha256": "54df9c2bf353cd92eecf04182a71e04ee597b3ed261e2f53fe283d306b74adf4",
+    "exportedSha256": "1d83252f0fbf41f7812898a4977297e72bcd836f605a449812d795a86c9b48de"
+  },
+  {
+    "name": "activex.docx",
+    "expectedLoss": [
+      "activeX"
+    ],
+    "sourceSha256": "820ee3efa10e6d14cfaf365d7056f2fd58f229b6bb5686c489a5fee24a35ce14",
+    "exportedSha256": "1dd5b67c6068766b6f12bb16f7e9e2260cc91246c88c4a116b7dfd7f884ad73e"
+  },
+  {
+    "name": "smartart-minimal.docx",
+    "expectedLoss": [
+      "smartArt"
+    ],
+    "sourceSha256": "365c37a8409658bc754f30a3784d9a4fb95feb05c1d8aad23c85de0296e741c8",
+    "exportedSha256": "90079be7b9976860fe55fda736747fa0ea3cad3c87a7f40d31ba0de1707dc27c"
+  },
+  {
+    "name": "2889-repairable-0.docx",
+    "expectedLoss": [],
+    "sourceSha256": "e93aad1eda3744a49fdf94aba27d8891ecd835ac1d8ee5f6bad0d49ee6de00aa",
+    "exportedSha256": "9dcddb2fd38ccf125a6a1b6608783a70cd41d7745624cff9e965d49f34cbff7f"
+  },
+  {
+    "name": "2889-repairable-1.docx",
+    "expectedLoss": [],
+    "sourceSha256": "e93aad1eda3744a49fdf94aba27d8891ecd835ac1d8ee5f6bad0d49ee6de00aa",
+    "exportedSha256": "9dcddb2fd38ccf125a6a1b6608783a70cd41d7745624cff9e965d49f34cbff7f"
+  },
+  {
+    "name": "2889-repairable-2.docx",
+    "expectedLoss": [],
+    "sourceSha256": "e93aad1eda3744a49fdf94aba27d8891ecd835ac1d8ee5f6bad0d49ee6de00aa",
+    "exportedSha256": "9fcd482d3b7ad0d9a29f6e102e8300462c7487236be28bddf404a592a3af1408"
+  },
+  {
+    "name": "case-ledger.xlsx",
+    "expectedLoss": [],
+    "sourceSha256": "b196d78070c4743ab459a746040ba1de16d562860c13b37ed2b6a528480b0b69",
+    "exportedSha256": "95b2737f776fe4a66d26b170d8b3a36e37adbeb0e13759e763630e914317ee6b"
+  },
+  {
+    "name": "case-report.pptx",
+    "expectedLoss": [],
+    "sourceSha256": "02d9f8dd4c9b287093f0abc71d1dfcb379bf310cc1aa99c744c012dca98391d3",
+    "exportedSha256": "ffe26822ebe247d10f8e3ffd657bde41a5a379880ca407deb186c455344e3080"
+  }
+]

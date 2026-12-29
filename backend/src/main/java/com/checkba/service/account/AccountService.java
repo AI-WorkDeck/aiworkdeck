@@ -3,6 +3,7 @@
 
 package com.checkba.service.account;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -27,7 +28,7 @@ import java.util.UUID;
  * 桌面端永远不需要登录（Spec §1）：与账户的唯一连接方式是在设置页粘贴一枚
  * 官网账户页生成的 {@code awdk_} Key。连接后可以用平台 AI 通道、同步已购权益、看余额与流水。
  *
- * 落盘：{@code ~/.aiworkdeck/account.json}（权限 0600，与 PR-A 的 license.json 同目录同规格）。
+ * 落盘：{@code ${awd.data-dir}/account.json}（权限 0600，与 PR-A 的 license.json 同目录同规格）。
  * 出站请求一律 {@code Authorization: Bearer <key>}，5 秒超时，失败按
  * {@link AccountException.Kind} 分类——网络不可达绝不清除本地连接。
  *
@@ -38,10 +39,10 @@ import java.util.UUID;
 @Slf4j
 public class AccountService {
     /** 未连接账户的提示。zh-TW 显式给出（ZhHantConverter 缺「点/钮」时会半繁半简）。 */
-    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = java.util.Map.of(
-            "zh-CN", "尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接",
-            "zh-TW", "尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接",
-            "en-US", "No AI WorkDeck account connected yet. Use Sign in at the top right.");
+    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = com.checkba.service.LangText.table(java.util.Map.of(
+            "zh-CN", "尚未连接 [[brand]] 账户，可点右上角的账户按钮连接",
+            "zh-TW", "尚未連接 [[brand]] 帳戶，可點右上角的帳戶按鈕連接",
+            "en-US", "No [[brand]] account connected yet. Use Sign in at the top right."));
 
 
     private static final String KEY_PREFIX = "awdk_";
@@ -60,7 +61,7 @@ public class AccountService {
 
     public AccountService(
             com.checkba.service.site.SiteProfileService siteProfileService,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String accountDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String accountDir,
             AccountTransport transport,
             @org.springframework.context.annotation.Lazy
             com.checkba.service.LicenseService licenseService) {
@@ -81,7 +82,7 @@ public class AccountService {
         return siteProfileService.baseUrl();
     }
 
-    /** 持久化结构：~/.aiworkdeck/account.json */
+    /** 持久化结构：${awd.data-dir}/account.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class State {
         public String key;
@@ -140,7 +141,7 @@ public class AccountService {
         if (licenseService != null) {
             licenseService.markAccountUnlocked(key);
         }
-        log.info("已连接 AI WorkDeck 账户: {}", state.accountId);
+        log.info("已连接账户: {}", state.accountId);
         return status();
     }
 
@@ -401,8 +402,31 @@ public class AccountService {
     }
 
     /** 同 {@link #fetchAiUsage()}，但用调用方给定的 awdk_（server 模式 per-user 通道取汇率口径用）。 */
-    public Map<String, Object> fetchAiUsageWith(String awdkKey) {
-        return getJson("/api/account/ai-usage", awdkKey);
+    public Map<String, Object> fetchAiUsageWith(String awdkKey, String personCountries) {
+        AccountTransport.Reply reply = sendFor(personCountries, "GET", baseUrl() + "/api/account/ai-usage", awdkKey, null);
+        if (reply.networkFailure()) throw networkError();
+        return handle(reply);
+    }
+
+    /** Request header: the countries of the person this server asks for (website doc/desktop-contract.md). */
+    public static final String PERSON_COUNTRY_HEADER = "X-AWD-Person-Country";
+
+    private AccountTransport.Reply sendFor(String personCountries, String method, String url, String key, String body) {
+        return personCountries == null ? transport.send(method, url, key, body)
+                : transport.send(method, url, key, body, Map.of(PERSON_COUNTRY_HEADER, personCountries));
+    }
+
+    /**
+     * POST /api/account/ai-key/region: brings the settings of a platform AI key this server already holds in line with the
+     * person's countries, and returns the website's {@code aiRegion}. The key itself is the credential.
+     */
+    public Map<String, Object> updateAiKeyRegion(String runtimeKey, String accountId, String personCountries) {
+        String body = objectMapper.createObjectNode().put("accountId", accountId).toString();
+        String url = baseUrl() + "/api/account/ai-key/region";
+        AccountTransport.Reply reply = sendFor(personCountries, "POST", url, runtimeKey, body);
+        if (reply.networkFailure()) reply = sendFor(personCountries, "POST", url, runtimeKey, body);
+        if (reply.networkFailure()) throw networkError();
+        return handle(reply);
     }
 
     /**
@@ -416,7 +440,7 @@ public class AccountService {
      */
     public Map<String, Object> fetchAiKey() {
         ConnectionSnapshot connection = requireConnectionSnapshot();
-        return fetchAiKeyWith(connection.key(), true, connection.generation(), connection.baseUrl());
+        return fetchAiKeyWith(connection.key(), true, connection.generation(), connection.baseUrl(), null);
     }
 
     /**
@@ -425,15 +449,15 @@ public class AccountService {
      * server 模式的 per-user 平台通道走这条：桥接登录/显式刷新时短暂持有该用户的 Key，
      * 换回属于他自己的 runtime key，Key 本身用完即弃（见 {@code PlatformAiKeyService}）。
      */
-    public Map<String, Object> fetchAiKeyWith(String awdkKey) {
-        return fetchAiKeyWith(awdkKey, false, 0, baseUrl());
+    public Map<String, Object> fetchAiKeyWith(String awdkKey, String personCountries) {
+        return fetchAiKeyWith(awdkKey, false, 0, baseUrl(), personCountries);
     }
 
-    private Map<String, Object> fetchAiKeyWith(String key, boolean currentAccount, long requestVersion, String requestBaseUrl) {
-        AccountTransport.Reply reply = transport.send("POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
+    private Map<String, Object> fetchAiKeyWith(String key, boolean currentAccount, long requestVersion, String requestBaseUrl, String personCountries) {
+        AccountTransport.Reply reply = sendFor(personCountries, "POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
         if (reply.networkFailure()) {
             // 幂等端点；官网冷启动/瞬断时重试一次，别让新用户的唯一一次登录落成「额度尚未就绪」
-            reply = transport.send("POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
+            reply = sendFor(personCountries, "POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
         }
         if (reply.networkFailure()) {
             throw networkError();
@@ -450,7 +474,7 @@ public class AccountService {
             }
             if ("no_credits".equals(code)) {
                 throw new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.of("账户余额为空，到官网充值后即可使用平台 AI",
+                        TopUp.text("creditsUsedUp", "账户余额为空，到官网充值后即可使用平台 AI",
                                 "Your account balance is insufficient. Top up to use the platform AI channel"), "no_credits");
             }
             if ("no_allocation".equals(code)) {
@@ -643,6 +667,21 @@ public class AccountService {
         if (changed) saveState(state);
     }
 
+    /** 当前站点（cn / intl）。品牌在每个站点卖什么各写各的（pricing.json）。 */
+    public String currentSite() {
+        return siteProfileService.currentSite();
+    }
+
+    /** 品牌在当前站点不卖的东西不建单，也不联系官网。 */
+    private void requireSold(String block) {
+        if (!BrandConfig.get().sells(currentSite(), block)) throw notSold();
+    }
+
+    private static AccountException notSold() {
+        return new AccountException(AccountException.Kind.REJECTED,
+                LangText.of("此项目目前不出售", "This is not for sale at the moment"), "not_sold");
+    }
+
     // ==================== 会员与充值（dev-board#183/#184） ====================
 
     /**
@@ -663,6 +702,7 @@ public class AccountService {
      * {@code present:'redirect'}（+redirectUrl）；两种形状原样透传，不在桌面端分叉。
      */
     public Map<String, Object> createRecharge(long amountCents, String idempotencyKey) {
+        requireSold("topUp");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
@@ -677,6 +717,7 @@ public class AccountService {
      * 返回实际生效的 skuId、amount 和那份 introOffer，窗口据此写价格。
      */
     public Map<String, Object> createSubscriptionOrder(String idempotencyKey) {
+        requireSold("pro");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
@@ -824,7 +865,12 @@ public class AccountService {
         if (reply.networkFailure()) {
             throw networkError();
         }
-        return handle(reply, path);
+        Map<String, Object> plans = handle(reply, path);
+        if (!BrandConfig.get().sells(currentSite(), "marketplace")) {
+            plans = new LinkedHashMap<>(plans);
+            plans.put("plans", List.of());
+        }
+        return plans;
     }
 
     /** POST /api/payment/create —— 创建插件周期通行证订单（CNY 微信扫码 / USD Stripe 跳转）。 */
@@ -833,6 +879,7 @@ public class AccountService {
             String skuId,
             long amountCents,
             String idempotencyKey) {
+        requireSold("marketplace");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
@@ -1623,7 +1670,7 @@ public class AccountService {
         }
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("AI WorkDeck 服务器暂时不可用，请稍后重试", "The AI WorkDeck server is temporarily unavailable, please retry shortly"));
+                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,
@@ -1664,7 +1711,7 @@ public class AccountService {
 
     private static AccountException networkError() {
         return new AccountException(AccountException.Kind.NETWORK,
-                LangText.of("无法连接 AI WorkDeck 服务器，请检查网络后重试", "Could not connect to the AI WorkDeck server, please check your network and retry"));
+                LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
     }
 
     private Map<String, Object> parse(String body) {

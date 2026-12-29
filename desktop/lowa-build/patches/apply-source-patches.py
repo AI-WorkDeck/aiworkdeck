@@ -1954,6 +1954,19 @@ def slim_dictionaries(core, keep_langs=('en', 'zh')):
         print('SKIP slim_dictionaries: no instdir extensions directory present')
 
 
+def apply_ppt_series(core):
+    # Fail closed: an absent bundle or a partially applied series is not r17.
+    import subprocess
+    from pathlib import Path
+    directory = Path(__file__).resolve().parent / 'ppt-2899'
+    names = ['0001-master-layouts-upstream.patch', '0002-custom-prompts-upstream.patch', '0003-prompt-display-upstream.patch', '0004-template-ownership-upstream.patch', '0007-ppt-review-fallback.patch', '0008-ppt-new-autolayout.patch', '0009-ppt-placeholder-reference-id.patch', '0010-ppt-prototypes-layout-order-names.patch']
+    for name in names:
+        patch = directory / name
+        subprocess.run(['git', 'apply', '--check', str(patch)], cwd=core, check=True)
+        subprocess.run(['git', 'apply', str(patch)], cwd=core, check=True)
+        print('OK ppt-2899 ' + name)
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         description='Apply AI WorkDeck + ElyOffice Tier A source patches to LibreOffice core.'
@@ -2005,6 +2018,7 @@ def main(argv=None):
     patch_engine_heap_2gb(CORE)
     patch_redline_hide_keeps_marks(CORE)
     patch_review_comment_rects(CORE)
+    apply_ppt_series(CORE)
 
     if args.slim_dictionaries or os.path.isdir(f'{CORE}/instdir/share/extensions'):
         slim_dictionaries(CORE, keep_langs=keep_langs)

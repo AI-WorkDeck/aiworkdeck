@@ -13,7 +13,17 @@ import test from 'node:test'
 import assert from 'node:assert'
 import http from 'node:http'
 import { createRequire } from 'node:module'
-import { engineSourceTimeoutMs } from './fetch-lowa.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createHash } from 'node:crypto'
+import {
+  DEFAULT_OSS_BASE,
+  buildEngineSources,
+  engineSourceTimeoutMs,
+  ossFontBase,
+  verifyEngineDir,
+} from './fetch-lowa.mjs'
 
 const { get } = createRequire(import.meta.url)('../../desktop/scripts/fetch-lowa-assets.js')
 
@@ -47,4 +57,42 @@ test('a silent source fails after the idle window, not after a long cap', async 
     (url) => assert.rejects(get(url, {}), /stalled: no data for 2 s/))
   const took = Date.now() - t0
   assert.ok(took >= IDLE - 50 && took < IDLE + 5000, `failed after the idle window, not after a long cap (${took} ms)`)
+})
+
+test('北京 OSS 默认使用 awd-gf-demo-image 新目录 demo/lowa/<版本>/ 与 demo/fonts/', () => {
+  assert.equal(DEFAULT_OSS_BASE, 'https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo')
+  assert.equal(ossFontBase(), 'https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo/fonts/')
+  const sources = buildEngineSources({
+    pin: 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16-1g/',
+    pinPath: 'lowa-engine/24.2.8-zh-r16-1g',
+    env: {},
+  })
+  assert.deepEqual(sources, [
+    'https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo/lowa/24.2.8-zh-r16-1g/',
+    'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16-1g/',
+    'https://www.workdeck.ai/lowa-engine/24.2.8-zh-r16-1g/',
+  ])
+})
+
+test('verifyEngineDir 仅采信仓库清单，拒绝篡改文件（即便同目录放了伪造 .sha256）', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-fetch-lowa-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const sha = (b) => createHash('sha256').update(b).digest('hex')
+  const good = {
+    'soffice.js': Buffer.from('good-js'),
+    'soffice.wasm': Buffer.from('good-wasm'),
+    'soffice.data': Buffer.from('good-data'),
+    'soffice.data.js.metadata': Buffer.from('{}'),
+    '.encodings.json': Buffer.from('{"soffice.wasm":"br","soffice.data":"br"}\n'),
+  }
+  const pinPath = 'lowa-engine/test-1g'
+  const pins = { [pinPath]: Object.fromEntries(Object.entries(good).map(([k, v]) => [k, sha(v)])) }
+  for (const [k, v] of Object.entries(good)) fs.writeFileSync(path.join(dir, k), v)
+  assert.doesNotThrow(() => verifyEngineDir({ lowaDir: dir, pinPath, pins, strict: true }))
+
+  // 篡改 soffice.wasm 并放伪造 .sha256：仍必须校验失败
+  const evil = Buffer.from('tampered-wasm')
+  fs.writeFileSync(path.join(dir, 'soffice.wasm'), evil)
+  fs.writeFileSync(path.join(dir, 'soffice.wasm.sha256'), `${sha(evil)}  soffice.wasm\n`)
+  assert.throws(() => verifyEngineDir({ lowaDir: dir, pinPath, pins, strict: true }), /checksum mismatch for soffice\.wasm/)
 })

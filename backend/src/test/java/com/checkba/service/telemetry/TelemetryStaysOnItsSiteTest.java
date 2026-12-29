@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -76,7 +77,7 @@ class TelemetryStaysOnItsSiteTest {
         sites = mock(SiteProfileService.class);
         when(sites.statisticsSite()).thenAnswer(c -> site);
         when(sites.siteChosen()).thenReturn(true);
-        when(sites.statisticsAddress(any())).thenAnswer(c -> c.getArgument(0));
+        when(sites.statisticsAddress(any())).thenAnswer(c -> ADDRESS.get(site));
         when(sites.mayContact(any())).thenReturn(true);
         fresh();
     }
@@ -189,13 +190,14 @@ class TelemetryStaysOnItsSiteTest {
             SiteProperties table = new SiteProperties();
             for (String id : new String[]{"cn", "intl"}) {
                 SiteProperties.Site row = new SiteProperties.Site();
-                row.setBaseUrl("https://" + id + ".test");
+                row.setBaseUrl(id.equals("cn") ? "https://www.aiworkdeck.com" : "https://www.workdeck.ai");
                 row.setTelemetryIngestUrl(ADDRESS.get(id));
                 table.getSites().put(id, row);
             }
-            sites = new SiteProfileService((boolean) start[0], "https://intl.test", (String) start[1], dir.toString(), table);
+            sites = new SiteProfileService((boolean) start[0], "https://www.workdeck.ai", (String) start[1], dir.toString(), table);
             MockEnvironment environment = new MockEnvironment();
             if ((boolean) start[3]) environment.setProperty("telemetry.ingest-url", (String) start[2]);
+            else environment.getPropertySources().addLast(new MapPropertySource("class path resource [application.yml]", Map.of("telemetry.ingest-url", start[2])));
             ReflectionTestUtils.setField(sites, "environment", environment);
             ReflectionTestUtils.setField(sites, "legacyInstall", true); // the site is chosen
             site = sites.statisticsSite();

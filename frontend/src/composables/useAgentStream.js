@@ -13,6 +13,7 @@ import { deleteAgentInboxItem, getAgentInbox, getApiBaseUrl, getConversationMeta
 import { getSessionId } from '@/utils/auth.js'
 import { createProtocolTagRegex, decodeProtocolTags, decodeProtocolTagsIncremental } from '@/composables/agentTagProtocol.mjs'
 import { t } from '@/i18n'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { captureChatTimeline } from '@/components/AgentMessage/chatTimeline.mjs'
 import { nextBubbleId } from './bubbleId.js'
 import { documentEditedFromProcesses } from '@/utils/useInDocumentVisibility.js'
@@ -337,6 +338,8 @@ export function useAgentStream() {
         // 回答里的违约金、利息金额在文件里没找到时的那一句（dev-board#2810）。与 stopNotice 同理不并进
         // content：插入文档、导出、复制、存知识库都取 content，这句绝不能进律师要发出去的文件。
         amountNote: '',
+        // 中途换到备用模型时，写出这条回答的模型名（bubble_end / 历史都带）；没换过为空
+        answeredModel: '',
         // Harness 运行期自愈 / 收尾核验 / 自进化（dev-board#1481）：分别由 harness_adaptation、
         // verification_report、harness_evolution 三条 SSE 事件填充，供过程卡与根气泡卡片展示。
         harnessAdaptations: [],
@@ -2094,6 +2097,7 @@ export function useAgentStream() {
                     currentAssistantBubble.value.status = d.status || ''
                     currentAssistantBubble.value.documentEdited = !!d.documentEdited
                     currentAssistantBubble.value.amountNote = d.amountNote || ''
+                    currentAssistantBubble.value.answeredModel = d.answeredModel || ''
                     agentPaused.value = d.status === 'paused' ? { reason: d.reason || '' } : null
                     agentAwaitingInput.value = isUserQuestionAwaiting(d)
                     agentRunStatus.value = d.status === 'paused' ? 'PAUSED'
@@ -2162,7 +2166,7 @@ export function useAgentStream() {
                     // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER）：终局错误，
                     // 后端不会退避重试也不会换模型——换哪个模型都是同一个没钱的账户
                     currentAssistantBubble.value.content +=
-                        '\n\n' + t('agentStream.quotaExhaustedNotice') + '\n'
+                        '\n\n' + t(topUpClosed() ? 'agentStream.quotaExhaustedNoTopUp' : 'agentStream.quotaExhaustedNotice') + '\n'
                 } else if (errMsg.includes('AI_CONTEXT_OVERFLOW')) {
                     // 上下文超窗（后端 LlmErrorClassifier.CONTEXT_OVERFLOW_MARKER）：
                     // 走到这里说明后端强制压缩后仍装不下（或压不动）
@@ -2173,6 +2177,11 @@ export function useAgentStream() {
                     // 没有零留存端点，且没有同样零留存的备用模型可换。模型没下线，说「暂时不可用」
                     currentAssistantBubble.value.content +=
                         '\n\n' + t('agentStream.dataPolicyUnavailableNotice') + '\n'
+                } else if (errMsg.includes('AI_EMPTY_ANSWER')) {
+                    // 模型没有给出回答（后端 LlmErrorClassifier.EMPTY_ANSWER_MARKER，#2894）；
+                    // 本轮已经改过文件、日程等时换一句，请用户先看改动
+                    currentAssistantBubble.value.content += '\n\n' + t(errMsg.includes('[AI_NOTICE:emptyAnswerAfterChange]')
+                        ? 'agentStream.emptyAnswerAfterChangeNotice' : 'agentStream.emptyAnswerNotice') + '\n'
                 } else if (errMsg.includes('AI_NETWORK_UNREACHABLE')) {
                     // 本机连不上模型网关（后端 LlmErrorClassifier.NETWORK_UNREACHABLE_MARKER）：
                     // 断网/DNS 解析不了/TLS 握手被掐断。上游原文这时往往只有一个主机名
@@ -2203,7 +2212,7 @@ export function useAgentStream() {
             isStreaming.value = false
             roundSettled = true
             // Live terminal event only: history/recovery must not trigger paid suggestion generation.
-            if (evt === 'bubble_end' && agentRunStatus.value === 'FINISHED' && JSON.parse(dataStr).status === 'finished') turnFinishedHandler.value?.()
+            if (evt === 'bubble_end' && agentRunStatus.value === 'FINISHED' && JSON.parse(dataStr).status === 'finished') turnFinishedHandler.value?.(JSON.parse(dataStr))
         }
 
         // heartbeat 与三个后台任务事件已在气泡守卫之前处理（见上）

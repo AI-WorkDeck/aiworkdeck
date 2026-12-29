@@ -31,7 +31,7 @@ def test_get_ai_service_uses_switched_account_and_never_reuses_previous(monkeypa
             created.append(("text", api_key, api_base, model))
 
     class FakeImageProvider:
-        def __init__(self, api_key=None, api_base=None, model=None, provider_routing=None, modalities=None):
+        def __init__(self, api_key=None, api_base=None, model=None, provider_routing=None, openrouter=False, modalities=None):
             self.api_key = api_key
             self.api_base = api_base
             self.model = model

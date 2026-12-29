@@ -49,7 +49,8 @@ public class ImService {
      * theirs. Checked here, before any action, so the portal, the desktop client proxy and direct calls share one rule.
      */
     public static final Set<String> CLIENT_PORTAL_ACTIONS = Set.of("self", "projectGroup", "members", "messages", "send", "read", "upload", "download");
-    public static final String CHAT_INVITE_FOR_ACCOUNTS = "此邀请码用于 AI WorkDeck 账户；你可以在这里的项目沟通里与律师交流。";
+    public static final String CHAT_INVITE_FOR_ACCOUNTS =
+            com.checkba.service.LangText.zh("此邀请码用于 [[brand]] 账户；你可以在这里的项目沟通里与律师交流。");
     public static final String DENIED_GENERIC_CODE = "GENERIC_CODE";
     public static final String DENIED_CODE_INACTIVE = "CODE_INACTIVE", DENIED_OUT_OF_SCOPE = "OUT_OF_SCOPE", DENIED_ACTION = "ACTION_NOT_ALLOWED";
     /** C47: the lawyer revoked this client (same reason as {@link com.checkba.service.ClientAccessRevokedException}). */
@@ -135,18 +136,25 @@ public class ImService {
             portalCode = clientInvitations == null ? null : clientInvitations.activeInvitationFor(caller).orElse(null);
             if (portalCode == null) {
                 Long invited = clientInvitations == null ? null : clientInvitations.invitedProjectOf(caller).orElse(null);
-                boolean revoked = projectPermissions != null && projectPermissions.clientInvitationRevoked(invited, userId);
-                throw portalDenied(userId, invited, revoked ? DENIED_ACCESS_REVOKED : DENIED_CODE_INACTIVE);
+                // Only a person whose own access was taken back hears that; someone still in the project whose shared
+                // code is closed to new sign-ins keeps the shared-code answer (dev-board#2967).
+                var reason = clientInvitations == null ? com.checkba.service.ClientInvitationService.InactiveCodeReason.CODE_INACTIVE
+                        : clientInvitations.inactiveCodeReason(caller);
+                throw portalDenied(userId, invited, switch (reason) {
+                    case ACCESS_REVOKED -> DENIED_ACCESS_REVOKED;
+                    case SHARED_CODE -> DENIED_GENERIC_CODE;
+                    case CODE_INACTIVE -> DENIED_CODE_INACTIVE;
+                });
             }
             portalProjectId = portalCode.getProjectId();
             // A generic code is one identity shared by everyone holding it (and a typed name picks anyone's login):
             // chat needs a code issued to one named client.
             if (!"CLIENT_NAMED".equals(portalCode.getType())) throw portalDenied(userId, portalProjectId, DENIED_GENERIC_CODE);
             if ("join".equals(action)) {
-                // A chat invitation code is for AI WorkDeck accounts; say so instead of a generic refusal.
+                // A chat invitation code is for the product accounts; say so instead of a generic refusal.
                 portalDenied(userId, portalProjectId, DENIED_ACTION);
-                throw new ImAccessDeniedException(DENIED_ACTION, com.checkba.service.LangText.of(CHAT_INVITE_FOR_ACCOUNTS,
-                        "This invitation is for AI WorkDeck accounts. You can talk to your lawyers in this project's chat here."));
+                throw new ImAccessDeniedException(DENIED_ACTION, com.checkba.service.LangText.branded(CHAT_INVITE_FOR_ACCOUNTS,
+                        "This invitation is for [[brand]] accounts. You can talk to your lawyers in this project's chat here."));
             }
             if (!CLIENT_PORTAL_ACTIONS.contains(action)) throw portalDenied(userId, portalProjectId, DENIED_ACTION);
             if ("projectGroup".equals(action) && number(p, "projectId", -1) != portalProjectId)
@@ -179,9 +187,11 @@ public class ImService {
         if ("projectGroup".equals(action)) return projectGroup(userId, p, portalCode);
         if ("join".equals(action)) return join(userId, p);
         String conversationId = required(p, "conversationId", 36);
+        Long lockedProject = unlocked ? null : lockAheadOfConversation(action, conversationId, userId);
         // "read" only advances the caller's own cursor, atomically in SQL, so it does not queue behind the group either.
         ImConversation conversation = unlocked || "read".equals(action)
                 ? conversations.findById(conversationId).orElseThrow(ImService::unknownConversation) : lock(conversationId);
+        if (lockedProject != null && !lockedProject.equals(conversation.getProjectId())) throw unknownConversation();
         if (portalProjectId != null && !portalProjectId.equals(conversation.getProjectId()))
             throw portalDenied(userId, portalProjectId, DENIED_OUT_OF_SCOPE);
         ImMember member = requireMember(conversation.getId(), userId);
@@ -209,6 +219,26 @@ public class ImService {
         // Still a member now means nothing read was sent after a removal; otherwise the result is discarded.
         if (unlocked) requireMember(conversation.getId(), userId);
         return result;
+    }
+
+    /**
+     * Rows that come before the conversation in the lock order billing owner -> project -> conversation -> access code
+     * (dev-board#2967), taken before the conversation: removing a client from a project group goes on to revoke their
+     * access code under the project's membership lock, and an assistant reply holds its requester's account row, which
+     * may be the billing owner's. Everything is checked again once all locks are held.
+     *
+     * @return the project whose membership lock was taken, or null
+     */
+    private Long lockAheadOfConversation(String action, String conversationId, Long userId) {
+        if ("agentReply".equals(action)) {
+            users.lockStorageOwner(userId);
+            return null;
+        }
+        if (!"removeMember".equals(action) || projectPermissions == null) return null;
+        if (members.findByConversationIdAndUserId(conversationId, userId).isEmpty()) return null; // refused below
+        Long projectId = conversations.findById(conversationId).map(ImConversation::getProjectId).orElse(null);
+        if (projectId != null) projectPermissions.lockCloudMembership(projectId);
+        return projectId;
     }
 
     private Object create(Long userId, Map<String,Object> p) {

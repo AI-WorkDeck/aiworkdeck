@@ -23,7 +23,7 @@ function setup({ failed, workbench = true }) {
   }
   const host = {}
   const vm = { _libreRefs: { editor }, $t: k => k, $nextTick() {} }
-  const methods = new Function('flushDirtyEditors', 'uni', 'return {' + method('leaveWorkbench', '    goAllProjects()') + method('flushBeforeLeaving', '    async deleteWorkspaceProject(') + '}')(flushDirtyEditors, uni)
+  const methods = new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', 'return {' + method('leaveWorkbench', '    goAllProjects()') + method('flushBeforeLeaving', '    async deleteWorkspaceProject(') + '}')(flushDirtyEditors, uni, async () => true, () => ({}))
   for (const [name, fn] of Object.entries({ ...methods, ...new Function(menu)() })) vm[name] = fn.bind(vm)
   const runtime = new Function('uni', 'host', 'COMMAND_BY_ID', 'isEnabled', bridge + ';state.page = ' + JSON.stringify(workbench ? 'workbench' : 'project-list') + ';return { handleAction };')(uni, host, new Map(FILE_COMMANDS.map(c => [c.id, c])), () => true)
   return { effects, editor, vm, uni, async run(action) { await runtime.handleAction(action); await Promise.all(pending) } }

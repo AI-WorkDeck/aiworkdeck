@@ -15,9 +15,11 @@ import { initAppMenuBridge } from '@/utils/appMenuBridge.js'
 import { getAppLanguage, setAppLanguage, isLanguageManuallyChosen, normalizeLocaleCode, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
 import { applyI18nLocale } from '@/i18n/index.js'
 import { initAppTheme } from '@/utils/appTheme.js'
+import { initGlass } from '@/utils/glass.js'
 import { installModalFocusGuard } from '@/utils/modalFocusGuard.js'
 import { getAppLanguageRemote, saveAppLanguageRemote, prepareAgentRestart, abortAgentRestart } from '@/services/api.js'
 import { confirmProjectExit } from '@/utils/projectExitDialog.js'
+import { confirmQuitWithDrafts } from '@/components/project-home/profileWrites.js'
 import { createDesktopQuitGuard, flushQuitWorkbenches } from '@/utils/desktopQuitGuard.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 
@@ -29,6 +31,7 @@ export default {
     initWindowChrome()
     // 外观主题：也要最早——晚一步首屏会先白一下再变深（见 utils/appTheme.js）
     initAppTheme()
+    initGlass()
     // 应用语言：最早读一次（首启在此完成猜测并持久化），并把镜像写透到
     // 桌面主进程（菜单等原生文案）与后端 system_setting（prompt/文案语言）。
     // 之后语言切换（设置页 setAppLanguage）经 APP_LANGUAGE_EVENT 走同一条同步链。
@@ -110,7 +113,8 @@ export default {
         prepare: prepareAgentRestart,
         abort: abortAgentRestart,
         flush: flushQuitWorkbenches,
-        confirm: confirmProjectExit,
+        // 先点名没存上的案件信息（选留下就不退），再问版本
+        confirm: async (options) => (await confirmQuitWithDrafts(options)) && confirmProjectExit(options),
         progress: stage => {
           awaitingChoice = stage === 'confirming'
           if (awaitingChoice) uni.hideLoading()
@@ -236,8 +240,9 @@ export default {
 }
 </script>
 
+<style src="./styles/glass.css"></style>
 <style>
-/* AI WorkDeck Global Overrides */
+/* Global overrides */
 
 /* ============ 共享按钮 .awd-btn（POLISH X18） ============
    主按钮 / 次按钮 / 危险按钮的唯一定义。组件里不要再各自 scoped 重定义；
@@ -259,12 +264,14 @@ export default {
 
    此前全仓没有 html/body 字体规则：页面里的组件各自带字体没露馅，挂在 document.body
    上的 uni 弹层（<uni-toast>，以及接管前的 <uni-modal>）却直接掉到浏览器默认衬线字。
-   字栈与 uni.scss 的 $awd-font-serif / $awd-font-sans / $awd-font-mono 逐字一致
-   （字体不属于配色体系，不进 generate-tokens / check-palette，改一处要手动同步另一处）。 */
+   字栈与 uni.scss 的 $awd-font-serif / $awd-font-sans / $awd-font-mono 同源（theme.json）。 */
 :root {
+    /* AWD-TOKENS:BEGIN app-shape fonts */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
     --awd-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
     --awd-font-mono: 'JetBrains Mono', 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Courier New', monospace;
+    /* AWD-TOKENS:END app-shape fonts */
 }
 
 html,
@@ -294,14 +301,14 @@ uni-form > span {
    切换机制：utils/theme.js 在 documentElement 上挂 data-theme="light|dark"
    （「跟随系统」解析成其中之一后再挂，页面里不出现第三种状态）。
 
-   **下面两个 AWD-TOKENS 区段由脚本生成，不要手改。**
-   色源是 design/tokens/awd-palette.json（三个仓各存一份逐字节相同的副本），
+   **AWD-TOKENS 区段由脚本生成，不要手改。**
+   来源是默认品牌的 brand/aiworkdeck/palette.json 与 theme.json，
    改配色只改那里，然后跑 node scripts/generate-tokens.mjs 重新生成；
-   scripts/check-palette.mjs 在 CI 里对拍 sha256、令牌漂移与对比度。 */
+   scripts/check-palette.mjs 在 CI 里对拍令牌漂移与对比度。 */
 html,
 html[data-theme='light'] {
     /* AWD-TOKENS:BEGIN app-light */
-    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：brand/aiworkdeck/palette.json */
     /* 表面：底色 → 卡片 → 悬停/凹陷 → 更重的填充 */
     --awd-bg: #EDF2F0;
     --awd-surface: #F9FBFA;
@@ -365,7 +372,7 @@ html[data-theme='light'] {
        Markdown 用中性灰（它是纯文本，不属于任何一家），图片取紫——六个色相里
        只有紫既离前五种最远、又不是任何办公套件的品牌色，一眼能认出「这不是文档」。
        这六个是宿主软件的官方品牌色，是识别线索不是装饰，**不随配色体系变化**，
-       所以刻意留在生成区段之外（色源 awd-palette.json 的 frozen 块同此约定）。 */
+       所以刻意留在生成区段之外（palette.json 的 frozen 块同此约定）。 */
     --awd-file-word: #185ABD;
     --awd-file-ppt: #C43E1C;
     --awd-file-excel: #1D6F42;
@@ -375,9 +382,24 @@ html[data-theme='light'] {
     /* 宋韵精工（Neo-Oriental Editorial）建筑层次与高光令牌 */
     --awd-surface-elevated: #FFFFFF;
     --awd-specular: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    /* AWD-TOKENS:BEGIN app-shape shadows-light */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-shadow-island: 0 2px 10px rgba(42, 38, 30, 0.05), 0 0 0 1px rgba(46, 42, 34, 0.09);
     --awd-shadow-card: 0 1px 3px rgba(42, 38, 30, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
     --awd-shadow-btn: 0 1px 2px rgba(42, 38, 30, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    /* AWD-TOKENS:END app-shape shadows-light */
+    /* AWD-TOKENS:BEGIN app-shape glass-light */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
+    --awd-glass-mac-frosted: 45%;
+    --awd-glass-mac-clear: 36%;
+    --awd-glass-windows-frosted: 72%;
+    --awd-glass-windows-clear: 55%;
+    --awd-glass-float-frosted: 78%;
+    --awd-glass-float-clear: 64%;
+    --awd-glass-edge: rgba(11, 31, 28, 0.12);
+    --awd-glass-shadow: 0 10px 30px rgba(11, 31, 28, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    --awd-glass-dim: rgba(11, 31, 28, 0.07);
+    /* AWD-TOKENS:END app-shape glass-light */
     color-scheme: light;
 }
 
@@ -394,7 +416,7 @@ html[data-theme='dark'] {
        空态光晕不沿用浅色的带色雾——半透明色铺在深底上会糊成一团脏雾，
        改成不带色相的极淡提亮。 */
     /* AWD-TOKENS:BEGIN app-dark */
-    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：brand/aiworkdeck/palette.json */
     /* 表面：底色 → 卡片 → 悬停/凹陷 → 更重的填充 */
     --awd-bg: #151A19;
     --awd-surface: #1C2221;
@@ -465,9 +487,24 @@ html[data-theme='dark'] {
     /* 宋韵精工·徽墨夜览（Neo-Oriental Editorial Dark）建筑层次与高光令牌 */
     --awd-surface-elevated: #2A2620;
     --awd-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    /* AWD-TOKENS:BEGIN app-shape shadows-dark */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-shadow-island: 0 4px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07);
     --awd-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
     --awd-shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    /* AWD-TOKENS:END app-shape shadows-dark */
+    /* AWD-TOKENS:BEGIN app-shape glass-dark */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
+    --awd-glass-mac-frosted: 58%;
+    --awd-glass-mac-clear: 50%;
+    --awd-glass-windows-frosted: 72%;
+    --awd-glass-windows-clear: 58%;
+    --awd-glass-float-frosted: 86%;
+    --awd-glass-float-clear: 80%;
+    --awd-glass-edge: rgba(255, 255, 255, 0.14);
+    --awd-glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --awd-glass-dim: rgba(0, 0, 0, 0.35);
+    /* AWD-TOKENS:END app-shape glass-dark */
     color-scheme: dark;
 }
 
@@ -520,11 +557,26 @@ html {
     --awd-control-md: 32px;
     --awd-control-height: 32px;
     --awd-control-height-touch: 48px;
+    /* AWD-TOKENS:BEGIN app-shape radius */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-radius-sm: 4px;
     --awd-radius-md: 6px;
     --awd-radius-dialog: 8px;
     --awd-radius-lg: 10px;
     --awd-island-radius: 10px;
+    /* AWD-TOKENS:END app-shape radius */
+    /* AWD-TOKENS:BEGIN app-shape blur */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
+    --awd-glass-blur-frosted: 28px;
+    --awd-glass-blur-clear: 14px;
+    --awd-glass-blur-scrim: 6px;
+    --awd-glass-saturate: 1.25;
+    --awd-blur-scrim: 2px;
+    --awd-blur-dialog: 3px;
+    --awd-blur-strip: 4px;
+    --awd-blur-panel: 12px;
+    --awd-blur-card: 24px;
+    /* AWD-TOKENS:END app-shape blur */
     --awd-island-gap: 6px;
     --awd-font-size-body: 13px;
     --awd-font-size-reading: 15px;

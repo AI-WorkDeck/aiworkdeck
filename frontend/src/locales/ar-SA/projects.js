@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "بانتظار الكمبيوتر · {device}",
   "catalogLoadingFiles": "جارٍ تحميل الملفات. يمكنك إغلاق هذه القائمة أو اختيار مشروع آخر.",
   "catalogCancelled": "توقف الانتظار",
-  "catalogDeviceUnavailableHelp": "افتح AI WorkDeck على {device}، ثم حدّث الصفحة لاسترداد الملفات.",
+  "catalogDeviceUnavailableHelp": "افتح [[brand]] على {device}، ثم حدّث الصفحة لاسترداد الملفات.",
   "catalogOtherLocations": "مواقع أخرى",
   "catalogAvailabilityLocal": "هنا",
   "catalogAvailabilityCloud": "السحابة",
   "catalogAvailabilityRemote": "متوفر",
-  "catalogAvailabilityWaiting": "بانتظار الكمبيوتر"
+  "catalogAvailabilityWaiting": "بانتظار الكمبيوتر",
+  "unsaved": {
+    "mark": "غير محفوظ",
+    "conflictMark": "غير محفوظ: تم تغييره في مكان آخر",
+    "saveAgain": "حفظ مرة أخرى",
+    "leaveTitle": "بعض معلومات القضية غير محفوظة",
+    "leaveBody": "لم يتم حفظ: {fields}. إذا غادرت دون حفظ، فستفقد هذه التغييرات.",
+    "stay": "البقاء هنا",
+    "discardLeave": "عدم الحفظ والمغادرة",
+    "listSep": "، "
+  }
 }

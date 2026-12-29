@@ -3,13 +3,13 @@
 // First-run flow: unlock gate / unlock hint / local workspace picker / launch splash (the setup wizard was retired on 2026-08-27)
 export default {
   unlock: {
-    // Left-column brand copy: values must equal design/copy/brand-copy.json verbatim (checked by scripts/check-brand-copy.mjs); edit the JSON first
+    // Left-column brand copy: values must equal brand/aiworkdeck/copy.json verbatim (checked by scripts/check-brand-copy.mjs); edit the JSON first
     brand: {
-      brand: 'AI WorkDeck',
+      brand: '[[brand]]',
       edition: 'Community Edition',
-      tagline: 'The IDE for lawyers.',
+      tagline: 'The IDE for lawyers.',  // brand-ok: default brand copy; other brands use copy.json
       taglineAccent: 'for lawyers.',
-      lead: 'The AI workspace for lawyers and document professionals. Documents, conversations and research, all in one place.',
+      lead: 'The AI workspace for lawyers and document professionals. Documents, conversations and research, all in one place.',  // brand-ok: default brand copy; other brands use copy.json
       sources: {
         document: 'Word documents',
         mail: 'Email',
@@ -23,8 +23,8 @@ export default {
         law: 'Legal research',
         folder: 'Matter files',
       },
-      sourcesCaption: 'Ten kinds of work, gathered onto one desk',
-      valueStatement: 'Keep lawyers focused on professional judgment',
+      sourcesCaption: 'Ten kinds of work, gathered onto one desk',  // brand-ok: default brand copy; other brands use copy.json
+      valueStatement: 'Keep lawyers focused on professional judgment',  // brand-ok: default brand copy; other brands use copy.json
     },
     hongKong: 'Hong Kong',
     // Site segmented control (named by site id; unknown ids fall back to the backend displayName)
@@ -98,11 +98,13 @@ export default {
     consentHideNotice: 'Hide notice',
     consentFailed: 'Could not save that. Please try again.',
     consentLater: 'Later',
-    crossBorderNoticeBody: "The China site connects to Alibaba Cloud Bailian through AI WorkDeck servers; the international site uses OpenRouter. Text and file excerpts submitted to AI are used for inference and billing. Depending on the selected model, processing may take place outside mainland China. You can withdraw consent in Settings, which disables the platform AI channel.",
+    crossBorderNoticeBody: "The China site connects to Alibaba Cloud Bailian through [[brand]] servers; the international site uses OpenRouter. Text and file excerpts submitted to AI are used for inference and billing. Depending on the selected model, processing may take place outside mainland China. You can withdraw consent in Settings, which disables the platform AI channel.",
     agreementRequired: 'Check the box to accept the Terms of Service and Privacy Policy to continue',
     crossBorderLabelDomestic: "Separate consent: content submitted to AI may involve processing outside mainland China",
     crossBorderNoticeTitleDomestic: "Consent to possible processing outside mainland China",
-    crossBorderNoticeBodyDomestic: "The China site connects to Alibaba Cloud Bailian through AI WorkDeck servers. If you use a model that may leave mainland China, your question and the file content it needs may be processed outside mainland China to generate the answer and for billing. The model list shows which company processes it and where. You can withdraw consent in Settings; these models then stop, and the others keep working.",
+    crossBorderNoticeBodyDomestic: "The China site connects to Alibaba Cloud Bailian through [[brand]] servers. If you use a model that may leave mainland China, your question and the file content it needs may be processed outside mainland China to generate the answer and for billing. The model list shows which company processes it and where. You can withdraw consent in Settings; these models then stop, and the others keep working.",
+    "crossBorderNoticeBodyNeutral": "AI features use the model service configured by the operator of [[brand]]. Text and file excerpts submitted to AI are used for inference and billing; where they are processed depends on that service and may be outside your country or region. You can withdraw consent in Settings, which disables the platform AI channel.",
+    "crossBorderNoticeBodyDomesticNeutral": "AI features use the model service configured by the operator of [[brand]]. If you use a model that may leave mainland China, your question and the file content it needs may be processed outside mainland China to generate the answer and for billing. The model list shows which company processes it and where. You can withdraw consent in Settings; these models then stop, and the others keep working.",
     modelListLink: "View model list",
     switchSiteTitle: 'Switch Site',
     switchSiteContent: 'Switching to "{name}" will clear local data tied to the current site: the account connection, cached purchased entitlements, the platform AI key, and any license unlocked with an account key (trial-code unlocks are not affected).',

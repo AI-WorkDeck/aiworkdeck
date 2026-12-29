@@ -1139,6 +1139,7 @@ public class PptxTools implements AgentToolComponent {
                 imageModel = chatModelFactory.intlPptImageModel();
             }
             apiKey = platformAiChannel.apiKey();
+            textModel = chatModelFactory.modelForOtherProcess(textModel);
             // Q24：pptx-service 在外部进程里直连网关，请求带不上本轮计费标记；页脚据此注明「不含演示文稿生成」
             com.checkba.service.ai.PlatformTurnScope.markUntaggedSpend();
             // 平台凭据只发送到官方通道地址，不使用用户 BYOK 的自定义地址。
@@ -1167,7 +1168,7 @@ public class PptxTools implements AgentToolComponent {
             // OLLAMA 是离线/实验档：本地模型没有 OpenAI 兼容的图像生成接口，PPT 的图片阶段跑不了
             throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt",
                     "当前 AI 供应商是本地 Ollama（离线实验档），AI PPT 需要云端模型；"
-                            + "到设置页切换为「AI WorkDeck 云端」或 OpenRouter 后可重试");
+                            + com.checkba.service.LangText.zh("到设置页切换为「[[brand]] 云端」或 OpenRouter 后可重试"));
         }
 
         log.info("Building PPT model config: provider={}, textModel={} (requested={}), imageModel={}",
@@ -1183,6 +1184,8 @@ public class PptxTools implements AgentToolComponent {
         // 零留存 / 优先供应商（#2274 评审 M1）：pptx-service 自己调 OpenRouter，名单内模型的 provider 对象随配置下发
         boolean bailian = provider == AiModelProperties.Provider.AWD_CLOUD && platformAiChannel.isBailian();
         config.setNoRedirects(provider == AiModelProperties.Provider.OWN_ACCOUNT);
+        // The relay's address depends on the brand, so the component is told instead of comparing hosts itself
+        config.setImageOpenRouter(ChatModelFactory.isOpenRouterEndpoint(apiBase));
         // 用户自己的账户不加：按用户与对方的约定处理
         if (provider != AiModelProperties.Provider.OWN_ACCOUNT) {
             config.setTextProviderRouting(chatModelFactory.privacyProviderJson(textModel, apiKey, apiBase, bailian));

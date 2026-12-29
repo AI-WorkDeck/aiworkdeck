@@ -110,6 +110,8 @@ public class ContractReviewService {
         access(userId, projectId, true);
         if (body == null) throw new IllegalArgumentException(LangText.of("请指定文档和审查标准", "Select a document and a review standard"));
         ProjectFile file = document(userId, projectId, body.docFileId());
+        String refusal = ProjectFileAccessService.aiRefusal(file, files);
+        if (refusal != null) throw new IllegalArgumentException(refusal);
         String key = projectId + ":" + file.getId();
         if (!inFlight.add(key)) throw new IllegalArgumentException(LangText.of("这份文档正在审查，请稍候", "This document is being reviewed. Please wait."));
         try {
@@ -173,8 +175,11 @@ public class ContractReviewService {
     }
 
     private boolean isStale(ContractReviewRun row, ProjectFile file) {
-        try { return !row.getDocumentHash().equals(hash(read(file))); }
-        catch (RuntimeException ignored) { return true; }
+        try {
+            // Only a comparison for the lawyer: an earlier review of a file since kept from the AI is not out of date
+            String text = ProjectFileAccessService.canAiRead(file) ? read(file) : texts.extractTextForUser(file);
+            return !row.getDocumentHash().equals(hash(text));
+        } catch (Exception ignored) { return true; }
     }
 
     private String read(ProjectFile file) {

@@ -56,6 +56,7 @@ class MobileWorkspaceApiContractTest {
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("Synthetic response without external calls.")));
         when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("Synthetic project summary.")));
         when(models.getPlatformChatModel(any(),any())).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
+        when(models.getPlatformAnswerModel(any(),anyInt(),any())).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
     }
     String register() throws Exception {
         String name="workspace_"+UUID.randomUUID();

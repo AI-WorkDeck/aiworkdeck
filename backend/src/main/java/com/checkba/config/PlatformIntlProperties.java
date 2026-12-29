@@ -14,21 +14,29 @@ import java.util.Map;
 /**
  * International platform channel (OpenRouter with a provisioned key): models and data protection.
  *
- * <p>Our OpenRouter account is restricted to open-weight models: closed-weight families (Anthropic, Google, OpenAI)
- * are refused with 403 "violation of provider Terms Of Service". The international channel therefore runs on
- * open-weight models, and every request keeps to zero-retention endpoints outside mainland China (GM 2026-12-17).
+ * <p>What a person asks is answered by {@link #mainModel} (Claude Opus, dev-board#2989) where
+ * {@link com.checkba.service.ai.AiRegionPolicy} allows it. Everyone else, and all background work, runs on the open-weight
+ * models below. Every request keeps to zero-retention endpoints outside mainland China (GM 2026-12-17).
  * All of it is driven from this one block. cn (Bailian) never reads it.
  */
 @Component
 @ConfigurationProperties(prefix = "platform.intl")
 public class PlatformIntlProperties {
 
-    /** Default and Auto (non-deep) model. */
+    /**
+     * Answers what a person asks (Auto, no model named, standing tasks, knowledge base), only where the region rule allows it
+     * and the catalogue lists it; otherwise the models below, as before. Never used for helper calls. Blank: switched off.
+     */
+    private String mainModel = "anthropic/claude-opus-5.5";
+    /** Default and Auto (non-deep) model where {@link #mainModel} is not available. */
     private String defaultModel = "deepseek/deepseek-v4-pro";
-    /** Auto's higher tier (deep reasoning, images). */
+    /** Auto's higher tier (deep reasoning, images) where {@link #mainModel} is not available. */
     private String deepModel = "moonshotai/kimi-k3";
-    /** Used when the default/deep model is not in the catalogue, and as the last failover. */
-    private String fallbackModel = "x-ai/grok-4.3";
+    /**
+     * The backup: used when the default model is not in the catalogue and when a model fails during a turn. Where it is the
+     * one that failed or is missing, {@link #defaultModel} steps in.
+     */
+    private String fallbackModel = "moonshotai/kimi-k3";
     /** Helper calls (titles, memory, summaries, suggestions) on intl. */
     private String helperModel = "deepseek/deepseek-v4-flash";
     /**
@@ -54,6 +62,8 @@ public class PlatformIntlProperties {
      */
     private boolean priceListRefresh = false;
 
+    public String getMainModel() { return mainModel; }
+    public void setMainModel(String v) { this.mainModel = v; }
     public String getDefaultModel() { return defaultModel; }
     public void setDefaultModel(String v) { this.defaultModel = v; }
     public String getDeepModel() { return deepModel; }
@@ -110,6 +120,7 @@ public class PlatformIntlProperties {
     /** Defaults as approved by the GM (used by tests and when no Spring context binds the yml). */
     public static PlatformIntlProperties defaults() {
         PlatformIntlProperties p = new PlatformIntlProperties();
+        p.onlyProviders.put("anthropic/claude-opus-5.5", List.of("Amazon Bedrock", "Google"));
         p.onlyProviders.put("deepseek/deepseek-v4-pro", List.of("DeepInfra", "Azure"));
         p.onlyProviders.put("moonshotai/kimi-k3", List.of("Together", "Fireworks", "Amazon Bedrock", "Nebius",
                 "DeepInfra", "Parasail", "BaseTen"));

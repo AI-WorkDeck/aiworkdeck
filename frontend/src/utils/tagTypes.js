@@ -21,7 +21,7 @@ export function normalizeTagType(tag) {
 }
 
 // 建标签时的默认色系（spec 定案；颜色之后仍可在标签管理里改，这里只管新建默认值）。
-// 东方清雅配色体系（design/tokens/awd-palette.json，dev-board#731）换代：当事人取 warning
+// 东方清雅配色体系（brand/aiworkdeck/palette.json，dev-board#731）换代：当事人取 warning
 // 族、争议焦点取 danger 族、普通标签取 info 族。只换新建默认值，用户已保存的标签颜色是
 // 用户内容，不做存量迁移。
 export const TAG_TYPE_DEFAULT_COLORS = {

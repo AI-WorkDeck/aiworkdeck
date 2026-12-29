@@ -3,7 +3,7 @@
 <!--
   中栏「欢迎」标签的内容（dev-board#1047，spec 2026-09-29-defer-login-welcome-tab-design §6；结构对齐 VS Code 的 Welcome）。
 
-    品牌标题 + tagline / lead（文案全部取 design/copy/brand-copy.json 已有的 onboarding.unlock.brand.*，不自创）
+    品牌标题 + tagline / lead（文案全部取 brand/aiworkdeck/copy.json 已有的 onboarding.unlock.brand.*，不自创）
     开始：新建项目文件夹 / 打开已有文件夹 / 从团队案件库取一份案卷 / 加入或创建团队 / 凭访问码进入案卷（客户）
     最近：最多 8 条（最近打开优先，不足时按最近活动补齐，规则见 welcomeRecent.js）；「更多…」在本页展开全部目录
     上手指南：三张卡，指向官网现有页面，在工作台内置浏览器标签里打开
@@ -485,7 +485,12 @@ export default {
       this.allProjects = this.allProjects.filter(p => p.id !== id)
       this.recentProjects = buildRecentProjects(this.allProjects, getRecentProjectIds())
     },
-    onCatalogImported(result) { if (result?.projectId) this.openProject({ id: result.projectId }) },
+    onCatalogImported(result) {
+      if (!result?.projectId) return
+      // 取回到当前项目时文件行已由后端建好，本机目录监听不会再报变化（dev-board#2955）：让宿主立刻重拉
+      if (this.isCurrent({ id: result.projectId })) { this.$emit('activate-current-project', { refreshFiles: true }); return }
+      this.openProject({ id: result.projectId })
+    },
     onCloudAccepted(localProjectId) {
       if (localProjectId) this.openProject({ id: localProjectId })
       else this.loadRecent()

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-awd-modal="close" v-if="visible" class="workdeck-dialog-mask" :class="{ 'yield-to-login': loginLayerOpen }" @tap="close">
+  <view v-awd-modal="close" v-if="visible" class="workdeck-dialog-mask awd-scrim" :class="{ 'yield-to-login': loginLayerOpen }" @tap="close">
     <view class="workdeck-dialog" @tap.stop>
       <view class="workdeck-dialog-header">
         <text class="workdeck-dialog-title">{{ $t('version.addPeopleTitle') }}</text>
@@ -563,7 +563,7 @@ export default {
     },
     async onShareToLibrary() {
       if (this.sharing) return
-      // 没有配置好的案件库连接、要走官方案件库：先就地登录 AI WorkDeck 账户
+      // 没有配置好的案件库连接、要走官方案件库：先就地登录 产品账户
       // （登录后置，dev-board#1046）。取消就停在原地
       if (!this.connections.length && this.officialAvailable
           && !(await requireAccount({ reason: 'team' }))) return
@@ -779,7 +779,7 @@ export default {
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(var(--awd-blur-scrim));
 }
 .yield-to-login {
   visibility: hidden;

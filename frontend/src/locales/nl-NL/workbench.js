@@ -27,7 +27,7 @@ export default {
     "slow": "Nog bezig met opstarten (de eerste start na een update kan langer duren)",
     "details": "Details",
     "hideDetails": "Details verbergen",
-    "detailsBody": "AI WorkDeck draait een lokale dienst op deze computer. Die start meestal binnen enkele seconden; na een update kan het tot een minuut duren. Als de dienst na 90 seconden nog niet is gestart, krijgt u de optie het opnieuw te proberen.",
+    "detailsBody": "[[brand]] draait een lokale dienst op deze computer. Die start meestal binnen enkele seconden; na een update kan het tot een minuut duren. Als de dienst na 90 seconden nog niet is gestart, krijgt u de optie het opnieuw te proberen.",
   },
   "backendHealth": {
     "externalUnavailable": "Bestaande lokale service niet beschikbaar; controleer de app die deze heeft gestart",
@@ -150,6 +150,14 @@ export default {
   "appearanceLight": "Licht",
   "appearanceDark": "Donker",
   "appearanceSystem": "Systeem volgen",
+  "glass": "Glas",
+  "glassOff": "Uit",
+  "glassFrosted": "Mat",
+  "glassClear": "Helder",
+  "glassBlocked": "Nu dekkend, door de systeeminstelling voor transparantie, contrast of energiebesparing.",
+  "glassHint": "Het venster kan er nu uitzien als matglas",
+  "glassHintWhere": "Altijd te wijzigen onder ‘Uiterlijk’",
+  "glassHintTry": "Proberen",
   "skinSectionTitle": "Thema-skin",
   "skinDefaultName": "Oosterse sereniteit (standaard)",
   "walletChipTitle": "Accountsaldo en lidmaatschapsniveau; klik om accountinstellingen te openen",
@@ -158,9 +166,9 @@ export default {
   "trialCountdown": "Proefversie - nog {n} dagen",
   "reverifyCountdown": "Verificatie vereist - nog {n} dagen",
   "graceLegacyTitle": "Uw proefversie eindigt binnenkort",
-  "graceLegacyBody": "Het ontgrendelen met proefcode werkt over {n} dagen niet meer. Maak een account aan en meld u aan om door te gaan - alle projecten en bestanden blijven op deze computer en worden niet beïnvloed. Neem contact op met hi@aiworkdeck.com als u hulp nodig heeft.",
+  "graceLegacyBody": "Het ontgrendelen met proefcode werkt over {n} dagen niet meer. Maak een account aan en meld u aan om door te gaan - alle projecten en bestanden blijven op deze computer en worden niet beïnvloed. Neem contact op met [[support.main]] als u hulp nodig heeft.",
   "graceReverifyTitle": "Online verificatie vereist",
-  "graceReverifyBody": "Dit account is al een tijdje niet meer online geverifieerd; er blijven {n} dagen over. Door simpelweg de app te starten met een internetverbinding wordt dit automatisch voltooid - u hoeft niets te doen. Als deze computer geen internettoegang heeft, neem dan contact op met hi@aiworkdeck.com voor een offline licentie.",
+  "graceReverifyBody": "Dit account is al een tijdje niet meer online geverifieerd; er blijven {n} dagen over. Door simpelweg de app te starten met een internetverbinding wordt dit automatisch voltooid - u hoeft niets te doen. Als deze computer geen internettoegang heeft, neem dan contact op met [[support.main]] voor een offline licentie.",
   "openAccountPanel": "Accountinstellingen openen",
   "trialBadge": "Proefversie",
   "expandSidebar": "Zijbalk uitklappen",
@@ -304,7 +312,7 @@ export default {
   "adoptPendingText": "Bestanden wachten op jouw beslissing",
   "adoptPendingCount": "{count} bestand(en) wachten op jouw beslissing",
   "goHandle": "Afronden",
-  "trialInfoBody": "Je gebruikt de proefversie en alle functies zijn volledig beschikbaar. Upgrade naar de volledige versie om een AI WorkDeck-account te koppelen, aangekochte content te synchroniseren en het AI WorkDeck Cloud-kanaal te gebruiken.",
+  "trialInfoBody": "Je gebruikt de proefversie en alle functies zijn volledig beschikbaar. Upgrade naar de volledige versie om een [[brand]]-account te koppelen, aangekochte content te synchroniseren en het [[brand]] Cloud-kanaal te gebruiken.",
   "gotIt": "Begrepen",
   "learnFullVersion": "Meer informatie over de volledige versie",
   "recordingActive": "Activiteit wordt gelogd",
@@ -516,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Voorbeeld",
+    sampleNotice: "De wijzigingen, bewijsverwijzingen en het alternatieve concept in dit demoproject zijn vooraf gemaakte voorbeelden en niet live door AI gegenereerd.",
+    editorDegradedTitle: "De editor kon niet worden geïnstalleerd. Voorlopig alleen voorbeeldweergave.",
+    editorDegradedBody: "De demo is gestart in alleen-lezen voorbeeldmodus; niet-geverifieerde editorbestanden worden nooit geladen.",
+  },
 }

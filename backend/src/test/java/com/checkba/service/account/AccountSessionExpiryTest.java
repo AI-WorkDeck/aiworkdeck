@@ -161,7 +161,7 @@ class AccountSessionExpiryTest {
         transport.reply = new AccountTransport.Reply(401, "{\"error\":\"unauthorized\"}");
         assertThrows(AccountException.class, () -> service.connect(KEY));
         assertThrows(AccountException.class, () -> service.fetchProfileWith(KEY));
-        assertThrows(AccountException.class, () -> service.fetchAiKeyWith(KEY));
+        assertThrows(AccountException.class, () -> service.fetchAiKeyWith(KEY, null));
         assertThrows(AccountException.class, () -> service.loginWithPassword("test@example.invalid", "wrong"));
         assertTrue(service.isConnected());
     }

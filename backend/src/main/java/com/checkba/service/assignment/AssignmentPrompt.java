@@ -4,6 +4,7 @@ package com.checkba.service.assignment;
 
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.service.LangText;
+import com.checkba.service.ai.ScheduleRequest;
 import com.checkba.service.revision.PendingRevisionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -130,6 +131,10 @@ public final class AssignmentPrompt {
             sb.append("   列事项、期限、安排之前，先用 task_list 查本案的日程和待办（只查得到本案的），再看文件；同一件事只列一次。")
                     .append("没查成时，在正文里用一句话写明没有查看日程和待办，不要当作没有事项。")
                     .append("日程和待办里的事项，出处写“本案日程”，不写事项编号。\n");
+            if (ScheduleRequest.askedByInstruction(a.getInstruction())) {
+                sb.append("   交办内容要求把日期记进日程：先用 task_list 查过，日程里还没有的，再用 task_create 逐条加到本案日程；")
+                        .append("只加文件里写明的具体日期，并在正文里列出加了哪些。\n");
+            }
             sb.append("   案件里有一份函件、文书或付款单据的文本，不等于它已经发出、提交、送达或付款：只有文件本身是发出或送达的凭证（如快递单、邮件发送记录、签收回执、法院受理或盖章件、银行流水），")
                     .append("或者本案日程里这样登记了，才能写成已经发出、提交、送达或付款，并从凭证上的日期起算期限。只有文本、没有凭证时，写“案件里有一份日期为某日的某某函，未见发出凭证”，")
                     .append("不要写已发出，也不要写期限已经起算或正在起算；可以写“若于某日送达，则某日届满”，并在文中对读的人写一句“请你确认是否已经发出”。\n");
@@ -222,6 +227,10 @@ public final class AssignmentPrompt {
                     .append("(it only covers this matter), then the files; list each thing once. If that call did not succeed, say in one ")
                     .append("sentence in the document that the calendar and to-dos were not checked; never treat it as nothing to do. ")
                     .append("For items from there, give \"matter calendar\" as the source and never write their id numbers.\n");
+            if (ScheduleRequest.askedByInstruction(a.getInstruction())) {
+                sb.append("   The instruction asks for dates to be put in the schedule: after checking task_list, use task_create to add each one ")
+                        .append("that is not there yet to this matter's schedule. Add only specific dates written in the files, and list in the document what you added.\n");
+            }
             sb.append("   The text of a letter, a filing or a payment document in the matter does not show that it was sent, filed, served or paid. ")
                     .append("Write that something was sent, filed, served or paid, and count a period from that date, only when a file is itself proof of it ")
                     .append("(a courier slip, a record of an e-mail being sent, a signed receipt, a court acceptance or stamped copy, a bank statement) or the matter calendar records it. ")

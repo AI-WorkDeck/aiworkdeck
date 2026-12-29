@@ -6,6 +6,7 @@ export default {
   "contracts": "{amount} permettent de relire environ {count} contrats d'une dizaine de pages",
   "laws": "{amount} permettent environ {count} recherches de lois ou d'affaires",
   "aiUse": "{monthly} d'utilisation de l'AI, au plus {weekly} par semaine",
+  "aiUseNoWeek": "{monthly} d'utilisation de l'AI tous les 30 jours",
   "storage": "{size} de stockage cloud",
   "listTitle": "Combien coûte chaque service",
   "law": "Recherche de lois ou d'affaires",

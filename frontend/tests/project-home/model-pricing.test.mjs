@@ -75,13 +75,14 @@ test('两个数：实付价读 display*，标价读美元字段，旧后端缺 d
   assert.deepEqual(modelPriceTexts({ inputPricePerM: 3, outputPricePerM: 15 }, { basis: 'charged', currency: 'CNY', factor: 8.52 }), { input: '-', output: '-' })
 })
 
-// 国际站官方通道现有的 14 个模型，[美元基价]，实付 = 基价 × 1.2（dev-board#2835）
+// 国际站官方通道现有的 15 个模型，[美元基价]，实付 = 基价 × 1.2（dev-board#2835）
 const INTL_BASE = {
   'deepseek/deepseek-v4-pro': [1.91, 3.83], 'deepseek/deepseek-v4-flash': [0.21, 0.56], 'moonshotai/kimi-k3': [3.3, 16.5],
   'x-ai/grok-4.3': [1.25, 2.5], 'z-ai/glm-5.2': [0.62, 2.42], 'moonshotai/kimi-k2.6': [0.65, 3.41],
   'moonshotai/kimi-k3.1-pro': [0.3, 8], 'minimax/minimax-m3': [0.3, 1.2], 'anthropic/claude-sonnet-5': [2, 10],
   'anthropic/claude-sonnet-5.5': [2, 10], 'anthropic/claude-haiku-4.5': [1, 5], 'google/gemini-3.6-flash': [0.75, 3.75],
   'openai/gpt-5.6-terra': [2, 12], 'x-ai/grok-4.5': [2, 6],
+  'anthropic/claude-opus-5.5': [4, 20],
 }
 
 test('美元实付价向上取到显示精度：显示的数不低于实扣；人民币与标价的写法不变', () => {

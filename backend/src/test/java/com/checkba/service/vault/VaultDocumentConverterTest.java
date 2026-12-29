@@ -98,4 +98,19 @@ class VaultDocumentConverterTest {
         java.nio.file.Files.writeString(kit, "secret");
         assertThrows(java.io.IOException.class, () -> c.toMarkdown(kit));
     }
+
+    @Test
+    void aFileKeptFromTheAiIsNotCopiedIntoTheKnowledgeBase() {
+        var storage = org.mockito.Mockito.mock(com.checkba.storage.StorageServiceFactory.class);
+        var c = new VaultDocumentConverter(storage, new com.checkba.service.DocumentTextService(storage), null);
+        for (String name : java.util.List.of("a.pdf", "a.docx", "a.txt")) {
+            var original = new com.checkba.model.entity.ProjectFile();
+            original.setName(name);
+            original.setFilePath("projects/1/" + name);
+            original.setAiBlocked(true);
+            var refused = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> c.toMarkdown(original));
+            assertEquals(com.checkba.service.ProjectFileAccessService.aiBlockedNotice(), refused.getMessage());
+        }
+        org.mockito.Mockito.verifyNoInteractions(storage);
+    }
 }

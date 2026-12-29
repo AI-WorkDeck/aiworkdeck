@@ -199,10 +199,21 @@ export default {
   catalogDeviceUnavailable: "需打开电脑 · {device}",
   catalogLoadingFiles: "正在读取文件清单，可关闭或选择其他项目",
   catalogCancelled: "已停止等待",
-  catalogDeviceUnavailableHelp: "请打开“{device}”上的 AI WorkDeck，再刷新获取文件。",
+  catalogDeviceUnavailableHelp: "请打开“{device}”上的 [[brand]]，再刷新获取文件。",
   catalogOtherLocations: '其他位置',
   catalogAvailabilityLocal: '本机',
   catalogAvailabilityCloud: '云端',
   catalogAvailabilityRemote: '可获取',
   catalogAvailabilityWaiting: '待电脑开启',
+  // 概览案件信息没存上（ProfileHeader.vue / profileWrites.js，dev-board#2954）
+  unsaved: {
+    mark: "未保存",
+    conflictMark: "未保存：别处已改过",
+    saveAgain: "再存一次",
+    leaveTitle: "有案件信息没保存",
+    leaveBody: "{fields}还没存上。不保存就离开，这些改动会丢失。",
+    stay: "留在这里",
+    discardLeave: "不保存，离开",
+    listSep: "、",
+  },
 }

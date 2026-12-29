@@ -68,6 +68,19 @@ public class ProjectService {
     private com.checkba.repository.ProjectRemoteRepository cloudProjectRemotes;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProjectCreationPolicy projectCreationPolicy;
+
+    /**
+     * Canonical server-side project name normalization shared with plugin project creation:
+     * strips control/bidi characters and path/filename separators, collapses whitespace, and trims.
+     */
+    public static String normalizeProjectName(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("[\\\\/:*?\"<>|\\u0000-\\u001f\\u007f\\u202a-\\u202e\\u2066-\\u2069]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
 
     private void assignCloudBillingOwner(Project project, Long userId) {
         if (!localMode && cloudStorageQuota != null && cloudStorageQuota.isEnabled()) {
@@ -87,7 +100,7 @@ public class ProjectService {
      * 新增项目级实体时同步往这里加一条。
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
-            "ProjectMember", "ProjectFile", "ProjectVariable", "ProjectProfileField",
+            "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest");
@@ -132,6 +145,9 @@ public class ProjectService {
 
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
+        }
+        if (projectCreationPolicy != null) {
+            projectCreationPolicy.assertRoleAllowedIfPresent(userId);
         }
 
         Project project = new Project();

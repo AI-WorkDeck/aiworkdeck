@@ -102,7 +102,7 @@ export default {
   "inviteValidity": "Kode berlaku 24 jam dan hanya sekali pakai; membuat kode baru membatalkan kode sebelumnya.",
   "inviteGenerate": "Buat kode",
   "inviteHintMember": "Siapa pun yang memegang kode ini dapat bergabung ke percakapan dan membaca pesan sebelumnya. Bagikan hanya kepada orang yang dituju. Berlaku hingga {time}.",
-  "inviteJoinHow": "Orang tersebut masuk ke aplikasi AI WorkDeck dengan akunnya sendiri lalu memasukkan kode di “{center} → {chats} → {join}” atau di “{plugin}”. Portal klien tidak menerima kode ini.",
+  "inviteJoinHow": "Orang tersebut masuk ke aplikasi [[brand]] dengan akunnya sendiri lalu memasukkan kode di “{center} → {chats} → {join}” atau di “{plugin}”. Portal klien tidak menerima kode ini.",
   "inviteCopy": "Salin kode",
   "inviteCopied": "Tersalin",
   "inviteDone": "Selesai",

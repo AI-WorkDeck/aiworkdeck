@@ -110,6 +110,21 @@ class ClientAgentServiceTest {
         verify(runner, times(1)).answer(any(), any(), any(), any(), any(), any(), any());
     }
 
+    /** The region check needs the client's own whereabouts, although the lawyer pays (dev-board#2990). */
+    @Test
+    void theAnswerIsAskedForInTheClientsName() {
+        service.publish(projectId, lawyer, publishBody("# 试用期\n最长六个月"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        List<Long> askers = new ArrayList<>();
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+            askers.add(com.checkba.service.ai.PlatformAiUserScope.asker());
+            return new ClientAgentPolicy.Result(ClientAgentPolicy.Outcome.ANSWERED, "最长六个月。", null, "", List.of());
+        });
+        service.ask(client, "试用期最长多久？", "k1");
+        assertEquals(List.of(client), askers);
+        assertNull(com.checkba.service.ai.PlatformAiUserScope.asker());
+    }
+
     @Test
     void escalationsBecomeTheLawyersToDoAndTheReplyReachesTheClient() {
         service.publish(projectId, lawyer, publishBody("# 试用期\n最长六个月"));

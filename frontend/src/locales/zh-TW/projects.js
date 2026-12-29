@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "需開啟電腦 · {device}",
   "catalogLoadingFiles": "正在讀取檔案清單，可關閉或選擇其他專案",
   "catalogCancelled": "已停止等待",
-  "catalogDeviceUnavailableHelp": "請開啟「{device}」上的 AI WorkDeck，再重新整理取得檔案。",
+  "catalogDeviceUnavailableHelp": "請開啟「{device}」上的 [[brand]]，再重新整理取得檔案。",
   "catalogOtherLocations": "其他位置",
   "catalogAvailabilityLocal": "本機",
   "catalogAvailabilityCloud": "雲端",
   "catalogAvailabilityRemote": "可取得",
-  "catalogAvailabilityWaiting": "待電腦開啟"
+  "catalogAvailabilityWaiting": "待電腦開啟",
+  "unsaved": {
+    "mark": "未儲存",
+    "conflictMark": "未儲存：別處已改過",
+    "saveAgain": "再存一次",
+    "leaveTitle": "有案件資訊沒儲存",
+    "leaveBody": "{fields}還沒存上。不儲存就離開，這些改動會遺失。",
+    "stay": "留在這裡",
+    "discardLeave": "不儲存，離開",
+    "listSep": "、"
+  }
 }

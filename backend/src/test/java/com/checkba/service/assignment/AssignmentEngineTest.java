@@ -41,6 +41,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
@@ -69,6 +70,7 @@ class AssignmentEngineTest {
     @Autowired AssistantAssignmentRunRepository runs;
     @Autowired AssistantAssignmentSeenFileRepository seen;
     @Autowired ProjectFileRepository files;
+    @Autowired jakarta.persistence.EntityManager entities;
     @Autowired ProjectRepository projects;
     @Autowired TokenUsageRepository usage;
     @Autowired PlatformTransactionManager transactions;
@@ -433,6 +435,7 @@ class AssignmentEngineTest {
         AssistantAssignmentRun r = runsOf(a).get(0);
         runner.stoppedReading = true;
         runner.stoppedReason = AssignmentTexts.STOPPED_ROUNDS;
+        runner.answeredModel = "Kimi K3";
         runner.reads = new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(readOne), java.util.Set.of());
         String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
         runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n# 摘要\n要点。\n</" + body + ">\n<" + tag
@@ -446,6 +449,7 @@ class AssignmentEngineTest {
         assertEquals(AssistantAssignmentRun.SUCCEEDED, done.getStatus());
         assertTrue(done.getStoppedReadingAtLimit());
         assertEquals(true, service.entryView(done).get("stoppedReadingAtLimit"));
+        assertEquals("Kimi K3", service.entryView(done).get("answeredModel"), "the run names the backup model that wrote the result");
         assertEquals("ROUNDS", service.entryView(done).get("stoppedReadingReason"), "the round limit says so, not the spending limit");
         done.setStoppedReadingReason(null);   // a row from before the reason existed reads as the spending limit
         assertEquals("SPEND", service.entryView(done).get("stoppedReadingReason"));
@@ -1959,10 +1963,10 @@ class AssignmentEngineTest {
         matterFiles(Map.of("合同.txt", CONTRACT, "扫描件.pdf", ""));
         assertEquals(expected, did(LIST, "zh-CN", "k-4", body));
         MatterAmounts late = mock(MatterAmounts.class);
-        when(late.of(any(), any())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), true));
+        when(late.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), true));
         engine.setMatterAmounts(late);
         assertEquals(expected, did(LIST, "zh-CN", "k-5", body));
-        when(late.of(any(), any())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
+        when(late.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
         assertEquals("列出欠租。", did(LIST, "zh-CN", "k-6", body), "a file holds an amount nobody can read for sure: say nothing");
         engine.setMatterAmounts(null);
         assertEquals(expected, did(LIST, "zh-CN", "k-7", body));
@@ -1981,6 +1985,29 @@ class AssignmentEngineTest {
             files.save(f);
         }
         assertEquals(NOTICE + "（指：2,265元）\n列出欠租。", did(LIST, "zh-CN", "k-draft", "违约金合计2,265元。"));
+    }
+
+    /** dev-board#2969：法条、利率没有出处的，提醒在回报最前面，草稿里没有；文件里有、账本丢了、文件没查完都不说。 */
+    @Test
+    void anArticleWithoutASourceIsPointedOutInTheReportAndNeverInTheDraft() throws Exception {
+        String law = "未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。", body = "按《民法典》第585条可以调低，上限约年利率24%。";
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
+        assertEquals(law + "（《民法典》第585条、年利率24%）\n列出欠租。", did(LIST, "zh-CN", "k-law", body));
+        assertFalse(AssignmentOutputs.buildDraftMarkdown("t", saved).contains("没有找到出处"));
+        assertEquals(NOTICE + "（指：2,265元）\n" + law + "（《民法典》第585条）\n列出欠租。", did(LIST, "zh-CN", "k-law-both", "违约金合计2,265元。《民法典》第585条允许酌减。"));
+        String longDid = "列出欠租。".repeat(300), cut = finishedRun(LIST, "zh-CN", "k-law-long", "违约金合计2,265元。" + body, longDid, "n", "r").getDid();
+        assertTrue(cut.length() == 1000 && cut.contains(NOTICE) && cut.contains(law) && cut.contains("列出欠租。".repeat(100)), cut);
+        matterFiles(Map.of("合同.txt", CONTRACT, "函.txt", "《民法典》第五百八十五条，年利率24%"));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-file", body));
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        runner.legal = null;
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-lost", body), "nobody knows what the run was given");
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
+        MatterAmounts unfinished = mock(MatterAmounts.class);
+        when(unfinished.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
+        engine.setMatterAmounts(unfinished);
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-unfinished", body));
     }
 
     @Test
@@ -2276,6 +2303,11 @@ class AssignmentEngineTest {
 
         com.checkba.service.ai.FileReadLedger.Reads reads;
         java.util.NavigableSet<java.math.BigDecimal> given;
+        com.checkba.service.ai.LegalSourceCheck.Basis legal;
+
+        @Override public com.checkba.service.ai.LegalSourceCheck.Basis legalSources(AssistantAssignmentRun run) {
+            return legal;
+        }
 
         @Override public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
             return given;
@@ -2288,6 +2320,11 @@ class AssignmentEngineTest {
         }
 
         String stoppedReason;
+        String answeredModel;
+
+        @Override public String answeredModel(AssistantAssignmentRun run) {
+            return answeredModel;
+        }
 
         @Override public String stoppedReadingReason(AssistantAssignmentRun run) {
             return !stoppedReading ? null : stoppedReason != null ? stoppedReason : AssignmentTexts.STOPPED_SPEND;
@@ -2742,5 +2779,45 @@ class AssignmentEngineTest {
         @Override public ZoneId getZone() { return zone; }
         @Override public Clock withZone(ZoneId zone) { return this; }
         @Override public Instant instant() { return instant; }
+    }
+
+    /** The way the service sets it: a plain save leaves the mark as it is. */
+    private void mark(ProjectFile f, boolean blocked) {
+        files.saveAndFlush(f);
+        assertEquals(1, files.updateAiBlock(f.getId(), blocked, clock.now(), null, null, false));
+        entities.clear();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("a new file kept from the AI starts no run, and is read once it is switched back")
+    void aNewFileKeptFromTheAiWaitsUntilItIsSwitchedBack() {
+        AssistantAssignment a = watermarked();
+        long start = reload(a).getFileWatermark();
+        ProjectFile kept = file("青禾示例有限公司合同.pdf", "kept-1", "sha-kept-1", clock.now().minusMinutes(5));
+        mark(kept, true);
+        assertEquals(0, engine.sweepNewFiles());
+        clock.advanceSeconds(7200);
+        assertEquals(0, engine.sweepNewFiles());
+        assertEquals(start, reload(a).getFileWatermark(), "the watermark does not pass it");
+        mark(kept, false);
+        engine.sweepNewFiles();
+        engine.sweepNewFiles();
+        assertEquals(1, runsOf(a).size(), "read once after a lawyer switched it back");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("a file marked while its run waits, and other marked files, are not named in the prompt")
+    void aRunNamesNoFileKeptFromTheAi() {
+        watermarked();
+        ProjectFile trigger = file("青禾示例有限公司合同.pdf", "kept-2", "sha-kept-2", clock.now().minusMinutes(5));
+        ProjectFile other = file("青禾示例有限公司章程.pdf", "kept-3", "sha-kept-3", clock.now().minusDays(9));
+        file("普通材料.pdf", "kept-4", "sha-kept-4", clock.now().minusMinutes(5));
+        mark(other, true);
+        assertEquals(1, engine.sweepNewFiles());
+        mark(trigger, true);
+        engine.dispatch();
+        assertTrue(runner.lastPrompt.contains("普通材料.pdf"), runner.lastPrompt);
+        assertTrue(runner.lastPrompt.contains("一份不给 AI 看的文件"), runner.lastPrompt);
+        assertFalse(runner.lastPrompt.contains("青禾示例有限公司"), runner.lastPrompt);
     }
 }

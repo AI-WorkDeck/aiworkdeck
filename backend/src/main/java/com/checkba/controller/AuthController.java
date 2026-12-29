@@ -63,7 +63,6 @@ public class AuthController {
     static final int CODE_PHONE_BINDING_REQUIRED = 4006;
 
     /** 认证器 App 里显示的服务名。 */
-    private static final String TOTP_ISSUER = "AI WorkDeck";
 
     /**
      * awdk 桥接限速的用户名维度占位：与真实用户名共用一套失败锁定，
@@ -185,7 +184,7 @@ public class AuthController {
      * 补绑期已过、账号仍未绑手机号时的拒登信封（spec §5）。
      *
      * <p>调用点必须落在**签发会话/设备令牌之前**——先签发再拒等于已经给出了一个能用的凭据，
-     * 客户端存下来照样能用。文案指向 {@code hi@aiworkdeck.com}：被锁在门外的人只剩这一个出口。
+     * 客户端存下来照样能用。文案指向 客服邮箱：被锁在门外的人只剩这一个出口。
      *
      * @return 需要拒登时返回 4006 信封；返回 null 表示放行，调用方据
      *         {@link PhoneLoginGuard.PhoneGate#MUST_BIND} 决定是否让客户端弹强制补绑。
@@ -197,9 +196,9 @@ public class AuthController {
         result.put("code", CODE_PHONE_BINDING_REQUIRED);
         result.put("message", LangText.of(
                 "该账号未绑定手机号，补绑期已于 " + deadline + " 结束。"
-                        + "请发邮件到 " + PhoneLoginGuard.SUPPORT_EMAIL + " 申请人工代绑。",
+                        + "请发邮件到 " + PhoneLoginGuard.supportEmail() + " 申请人工代绑。",
                 "This account has no phone number linked, and the grace period ended on " + deadline
-                        + ". Please email " + PhoneLoginGuard.SUPPORT_EMAIL + " to have it linked manually."));
+                        + ". Please email " + PhoneLoginGuard.supportEmail() + " to have it linked manually."));
         return result;
     }
 
@@ -704,7 +703,7 @@ public class AuthController {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
         try {
-            var setup = secondFactorService.startSetup(userId, TOTP_ISSUER);
+            var setup = secondFactorService.startSetup(userId, com.checkba.brand.BrandConfig.get().text("ids.totpIssuer"));
             return Map.of("code", 0, "data", Map.of(
                     "secret", setup.secret(),
                     "provisioningUri", setup.provisioningUri()));
@@ -1154,17 +1153,13 @@ public class AuthController {
                 throw e;
             }
 
-            // 带称呼：同码同称呼复用同一个客户用户（不再每次新建，见 createClientUser）
-            User user;
-            if (request.getDisplayName() != null && !request.getDisplayName().trim().isEmpty()) {
-                user = clientInvitationService.createClientUser(invitation, request.getDisplayName());
-            } else {
-                 // Fallback to the generic user linked to the invitation (legacy)
-                 user = userService.getUserById(invitation.getRelatedUserId());
-            }
+            // 带称呼：同码同称呼复用同一个客户用户（不再每次新建，见 createClientUser）；不带称呼登录成码对应的客户。
+            // The code and membership are checked again and the session stored under the code's lock (dev-board#2967).
+            ClientInvitationService.SignedIn signedIn = clientInvitationService.signIn(invitation, request.getDisplayName());
+            User user = signedIn.user();
             authAbuseGuard.recordLoginSuccess(ip, CLIENT_CODE_RATE_KEY);
 
-            String sessionId = userSessionService.issue(user.getId());
+            String sessionId = signedIn.sessionId();
             if (firmAudit != null) {
                 firmAudit.record(com.checkba.service.audit.FirmAuditLog.event("CLIENT", "CLIENT_PORTAL_LOGIN")
                         .actor(user.getId()).project(invitation.getProjectId()).detail("invitationType", invitation.getType()));
@@ -1263,10 +1258,32 @@ public class AuthController {
         return result;
     }
 
+    private static volatile com.checkba.service.ai.ServerAiRegion staticServerAiRegion;
+
+    /** 所有控制器都从 {@link #getUserIdFromSession} 认人，所以「这个人从哪个国家来」也只在那里记（dev-board#2990）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setServerAiRegion(com.checkba.service.ai.ServerAiRegion region) { staticServerAiRegion = region; }
+
     /**
      * 根据 sessionId 获取用户 ID（供其他 Controller 使用）
      */
     public static Long getUserIdFromSession(String sessionId) {
+        Long userId = resolveUserId(sessionId);
+        var region = staticServerAiRegion;
+        if (region != null) region.saw(userId);
+        return userId;
+    }
+
+    /**
+     * Call this only where the request itself is this person asking the AI, or opening the model list. Only that can make Claude
+     * available on our international server; every other request can only take it away (dev-board#2990).
+     */
+    public static void personAsks(Long userId) {
+        var region = staticServerAiRegion;
+        if (region != null) region.asked(userId);
+    }
+
+    private static Long resolveUserId(String sessionId) {
         // 设备令牌分支保持原样（团队服务器连接凭据，与本机登录解耦）
         if (sessionId != null
                 && sessionId.startsWith(com.checkba.service.DeviceTokenService.TOKEN_PREFIX)

@@ -27,7 +27,7 @@ export default {
     "slow": "Avvio ancora in corso (il primo avvio dopo un aggiornamento può richiedere più tempo)",
     "details": "Dettagli",
     "hideDetails": "Nascondi dettagli",
-    "detailsBody": "AI WorkDeck esegue un servizio locale su questo computer. Di solito si avvia in pochi secondi; dopo un aggiornamento può richiedere fino a un minuto. Se non si è avviato dopo 90 secondi, ti verrà proposto di riprovare.",
+    "detailsBody": "[[brand]] esegue un servizio locale su questo computer. Di solito si avvia in pochi secondi; dopo un aggiornamento può richiedere fino a un minuto. Se non si è avviato dopo 90 secondi, ti verrà proposto di riprovare.",
   },
   "backendHealth": {
     "externalUnavailable": "Servizio locale esistente non disponibile; verificare l'app che lo ha avviato",
@@ -150,6 +150,14 @@ export default {
   "appearanceLight": "Chiaro",
   "appearanceDark": "Scuro",
   "appearanceSystem": "Segui il sistema",
+  "glass": "Vetro",
+  "glassOff": "Disattivato",
+  "glassFrosted": "Satinato",
+  "glassClear": "Trasparente",
+  "glassBlocked": "Per ora opaco, per l’impostazione di trasparenza, contrasto o risparmio energetico del sistema.",
+  "glassHint": "Ora la finestra può sembrare vetro satinato",
+  "glassHintWhere": "Si può cambiare in qualsiasi momento in «Aspetto»",
+  "glassHintTry": "Prova",
   "skinSectionTitle": "Tema grafico",
   "skinDefaultName": "Serenità orientale (predefinito)",
   "walletChipTitle": "Saldo dell'account e livello di abbonamento; fai clic per aprire le impostazioni dell'account",
@@ -158,9 +166,9 @@ export default {
   "trialCountdown": "Prova - {n} giorni rimanenti",
   "reverifyCountdown": "Verifica necessaria - {n} giorni rimanenti",
   "graceLegacyTitle": "La versione di prova sta per terminare",
-  "graceLegacyBody": "Lo sblocco con codice di prova smetterà di funzionare tra {n} giorni. Crea un account e accedi per continuare: tutti i progetti e i file rimangono su questo computer e non sono interessati. Contatta hi@aiworkdeck.com se hai bisogno di aiuto.",
+  "graceLegacyBody": "Lo sblocco con codice di prova smetterà di funzionare tra {n} giorni. Crea un account e accedi per continuare: tutti i progetti e i file rimangono su questo computer e non sono interessati. Contatta [[support.main]] se hai bisogno di aiuto.",
   "graceReverifyTitle": "Verifica online necessaria",
-  "graceReverifyBody": "Questo account non è stato riverificato online da un po' di tempo; restano {n} giorni. È sufficiente avviare l'app mentre si è connessi per completare la verifica automaticamente - non devi fare nulla. Se questo computer non ha accesso a Internet, contatta hi@aiworkdeck.com per una licenza offline.",
+  "graceReverifyBody": "Questo account non è stato riverificato online da un po' di tempo; restano {n} giorni. È sufficiente avviare l'app mentre si è connessi per completare la verifica automaticamente - non devi fare nulla. Se questo computer non ha accesso a Internet, contatta [[support.main]] per una licenza offline.",
   "openAccountPanel": "Apri le impostazioni dell'account",
   "trialBadge": "Prova",
   "expandSidebar": "Espandi barra laterale",
@@ -304,7 +312,7 @@ export default {
   "adoptPendingText": "File in attesa della tua decisione",
   "adoptPendingCount": "{count} file in attesa della tua decisione",
   "goHandle": "Risolvi",
-  "trialInfoBody": "Stai utilizzando la versione di prova e tutte le funzionalità sono completamente disponibili. Esegui l'aggiornamento alla versione completa per connettere un account AI WorkDeck, sincronizzare i contenuti acquistati e utilizzare il canale AI WorkDeck Cloud.",
+  "trialInfoBody": "Stai utilizzando la versione di prova e tutte le funzionalità sono completamente disponibili. Esegui l'aggiornamento alla versione completa per connettere un account [[brand]], sincronizzare i contenuti acquistati e utilizzare il canale [[brand]] Cloud.",
   "gotIt": "Capito",
   "learnFullVersion": "Scopri di più sulla versione completa",
   "recordingActive": "Registrazione dell'attività nel registro",
@@ -516,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Esempio",
+    sampleNotice: "Le revisioni, i collegamenti alle prove e la bozza alternativa in questo progetto dimostrativo sono esempi predefiniti, non generati dal vivo dall’IA.",
+    editorDegradedTitle: "Impossibile installare l’editor. Per ora solo anteprima.",
+    editorDegradedBody: "La demo è stata avviata in modalità anteprima di sola lettura; i file dell’editor non verificati non vengono mai caricati.",
+  },
 }

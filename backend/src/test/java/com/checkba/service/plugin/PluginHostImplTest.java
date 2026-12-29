@@ -334,6 +334,8 @@ class PluginHostImplTest {
 
     @Test
     void evidenceLinkAtQuoteGoesThroughTheHostAnchorFlow() {
+        file(3, "a.docx", false);
+        file(4, "b.pdf", false);
         // 插件不许自己拼 worker 原语建链：宿主按引文查找→选中→打书签→套超链接→落库，与 doc_link_evidence 同一份实现
         when(editorBridge.executeEditorCommand(eq("find_text_locations"), anyMap()))
                 .thenReturn("{\"matches\":[{\"anchorId\":\"a1\",\"text\":\"表1-1 收购人主体基本情况表\"}]}");
@@ -357,6 +359,8 @@ class PluginHostImplTest {
     @Test
     @DisplayName("Evidence.create 映射到 EvidenceLinkService.create(createdByKind=plugin)")
     void evidenceCreatePassesPluginKind() {
+        file(3, "a.docx", false);
+        file(4, "b.pdf", false);
         EvidenceLinkViews.LinkView view = new EvidenceLinkViews.LinkView(5L, "EVID_X", 3L, "anchor", "hash", "1.2", "title",
                 "active", "plugin", null, null, List.of(
                 new EvidenceLinkViews.TargetView(8L, 4L, new EvidenceLinkViews.FileBrief(4L, "b.pdf", "pdf", null, false),
@@ -370,6 +374,53 @@ class PluginHostImplTest {
         assertEquals(1, out.targets().size());
         assertEquals("b.pdf", out.targets().get(0).fileName());
         assertEquals(8L, out.targets().get(0).id());
+    }
+
+    @Test
+    @DisplayName("不给 AI 看的文件（dev-board#2801）：插件的清单没有名字，正文、识别、标签、引文都拿不到；改回来后照常")
+    void filesKeptFromTheAiAreClosedToPlugins() throws Exception {
+        String party = "青禾示例有限公司";
+        ProjectFile original = file(3, party + ".pdf", false);
+        original.setMetaJson("{\"title\":\"" + party + "\"}");
+        original.setAiBlocked(true);
+        ProjectFile copy = file(4, "合同_脱敏.pdf", false);
+        when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT)).thenReturn(List.of(original, copy));
+        when(storage.load(anyString())).thenAnswer(i -> new org.springframework.core.io.ByteArrayResource(party.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        when(documentTextService.extractText(any())).thenReturn(party);
+        Tag tag = new Tag();
+        tag.setId(1L);
+        tag.setName(party);
+        when(fileTagService.getTagsByFileId(anyLong())).thenReturn(List.of(tag));
+        var locator = new ObjectMapper().readTree("{\"quote\":\"" + party + "\"}");
+        when(evidenceLinkService.listByDoc(USER, PROJECT, 3L, null, null)).thenReturn(List.of(new EvidenceLinkViews.LinkView(5L, "E", 3L,
+                party, "h", party, party, "active", "user", null, null, List.of(new EvidenceLinkViews.TargetView(8L, 3L,
+                new EvidenceLinkViews.FileBrief(3L, party + ".pdf", "pdf", null, false), locator, "supports", "user", null, null)))));
+
+        String listed = host.files().list(PROJECT, null, true) + " " + host.files().get(PROJECT, 3)
+                + host.tags().tagsOf(PROJECT, 3) + host.evidence().listByDoc(PROJECT, 3);
+        assertTrue(!listed.contains(party), listed);
+        assertTrue(listed.contains("合同_脱敏.pdf"), "the redacted copy is listed as before");
+        List<org.junit.jupiter.api.function.Executable> reads = List.of(
+                () -> host.files().open(PROJECT, 3),
+                () -> host.text().extract(PROJECT, 3, 0),
+                () -> host.text().ocr(PROJECT, 3, null),
+                () -> host.text().pdfPageTexts(PROJECT, 3, 1, 0),
+                () -> host.evidence().linkAtQuote(PROJECT, 3, "甲方", List.of(new TargetInput(4L, null, "supports", "plugin", null, null))),
+                () -> host.evidence().create(PROJECT, 3, "E", "甲方", null, null, List.of()),
+                () -> host.docs().exec("get_document_text", java.util.Map.of("fileId", "3")));
+        for (var read : reads) {
+            String said = assertThrows(IllegalArgumentException.class, read).getMessage();
+            assertEquals(com.checkba.service.ProjectFileAccessService.aiBlockedNotice(), said);
+        }
+        verify(storage, never()).load(anyString());
+        verify(documentTextService, never()).extractText(any());
+        verify(editorBridge, never()).executeEditorCommand(anyString(), anyMap());
+
+        original.setAiBlocked(false);
+        assertEquals(party, host.text().extract(PROJECT, 3, 0));
+        assertEquals(party, new String(host.files().open(PROJECT, 3).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(party + ".pdf", host.files().get(PROJECT, 3).name());
+        assertEquals(party, host.evidence().listByDoc(PROJECT, 3).get(0).anchorText());
     }
 
     @Test

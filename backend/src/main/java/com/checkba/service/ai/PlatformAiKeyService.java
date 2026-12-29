@@ -181,7 +181,7 @@ public class PlatformAiKeyService {
                     LangText.of("本服务器未配置平台 AI 通道密钥的存储密钥，暂无法启用该通道",
                             "This server has no storage secret configured for the platform AI channel key; this channel cannot be enabled yet"));
         }
-        Map<String, Object> body = accountService.fetchAiKeyWith(awdkKey);
+        Map<String, Object> body = accountService.fetchAiKeyWith(awdkKey, personCountries(userId));
         Resolved connection = parseConnection(body, accountService);
         String plaintext = connection.apiKey();
 
@@ -202,6 +202,24 @@ public class PlatformAiKeyService {
         log.info("已为用户 {} 取得平台 AI 通道密钥（指纹 {}）", userId, entity.getKeyFingerprint());
     }
 
+    private String personCountries(Long userId) {
+        return regionPolicy == null ? ServerAiRegion.NOT_KNOWN : regionPolicy.personCountries(userId);
+    }
+
+    /**
+     * Server only: names the person's countries to the website, which sets their stored key to match, and returns the closed-weight
+     * families it allows. Works with the stored key itself, so nobody has to sign in again. No awdk_ is needed.
+     *
+     * @throws AccountException the website could not be reached, refused, or does not know this request yet
+     */
+    java.util.Set<AiRegionPolicy.Family> alignRegion(Long userId, String countries) {
+        Resolved connection = resolve(userId).orElse(null);
+        AccountBinding binding = bindingRepository.findByUserId(userId).orElse(null);
+        if (connection == null || binding == null) return java.util.Set.of();
+        return AiRegionPolicy.allowedFamilies(
+                accountService.updateAiKeyRegion(connection.apiKey(), binding.getExternalAccountId(), countries).get("aiRegion"));
+    }
+
     /**
      * 记下官网当前的计价口径（币种/汇率/毛利乘数），供额度面板把美元折成用户真正看到的本币。
      * 取不到（旧官网、网络抖动）不影响取 key：清空这三列，展示端退回美元，绝不沿用旧汇率去算新额度。
@@ -209,7 +227,7 @@ public class PlatformAiKeyService {
     private void applyChargedRate(PlatformAiKey entity, String awdkKey) {
         ModelPriceDisplayService.ChargedRate rate = null;
         try {
-            rate = ModelPriceDisplayService.parse(accountService.fetchAiUsageWith(awdkKey));
+            rate = ModelPriceDisplayService.parse(accountService.fetchAiUsageWith(awdkKey, personCountries(entity.getUserId())));
         } catch (Exception e) {
             log.debug("读取官网计价口径失败，额度按美元显示: {}", e.getMessage());
         }
@@ -250,8 +268,8 @@ public class PlatformAiKeyService {
         }
         if (!binding.getExternalAccountId().equals(String.valueOf(accountId))) {
             throw new AccountException(AccountException.Kind.CONFLICT,
-                    LangText.of("这枚账户 Key 属于另一个 AI WorkDeck 账户，与本账号的直连关系不一致",
-                            "This account key belongs to a different AI WorkDeck account and does not match this account's connection"));
+                    LangText.branded("这枚账户 Key 属于另一个 [[brand]] 账户，与本账号的直连关系不一致",
+                            "This account key belongs to a different [[brand]] account and does not match this account's connection"));
         }
         provision(userId, key);
     }

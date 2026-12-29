@@ -829,9 +829,9 @@ public class MobileTransferService {
     private void checkQuota(Long userId, long declaredSize) {
         long used = mediaInboxRepository.sumPendingBytes(userId) + repository.sumPendingBytes(userId);
         if (used + Math.max(0, declaredSize) > MobileRelayStoreService.QUOTA_BYTES) {
-            throw new IllegalArgumentException(LangText.of(
-                    "云端临时中转空间已满（200MB）：请在桌面端打开 AI WorkDeck 收取已上传的文件后重试",
-                    "Cloud relay storage is full (200MB). Open AI WorkDeck on your desktop to collect pending items, then retry."));
+            throw new IllegalArgumentException(LangText.branded(
+                    "云端临时中转空间已满（200MB）：请在桌面端打开 [[brand]] 收取已上传的文件后重试",
+                    "Cloud relay storage is full (200MB). Open [[brand]] on your desktop to collect pending items, then retry."));
         }
     }
 
@@ -887,7 +887,7 @@ public class MobileTransferService {
         return switch (e.getKind()) {
             case DISABLED -> new IllegalArgumentException(e.getMessage());
             case UNAVAILABLE -> new IllegalArgumentException(e.getMessage());
-            case NO_CREDITS -> new IllegalArgumentException(LangText.of(
+            case NO_CREDITS -> new IllegalArgumentException(com.checkba.service.account.TopUp.text("creditsUsedUp",
                     "账户余额不足，请前往官网充值后重试",
                     "Your balance is insufficient. Top up on the website and try again"));
         };

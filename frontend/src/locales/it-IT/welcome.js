@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Nessun progetto presente. Crea una cartella di progetto oppure apri una cartella di fascicolo già presente su questo computer.",
   "recentCurrent": "Progetto corrente",
   "recentUpdated": "Modificato il {date}",
-  "guideStart": "Inizia con AI WorkDeck",
+  "guideStart": "Inizia con [[brand]]",
   "guideStartDesc": "Il percorso di onboarding sul nostro sito web: crea un progetto, aggiungi materiali, lascia che l'IA rediga.",
   "guideAiEdit": "Fai revisionare un documento dall'IA",
   "guideAiEditDesc": "Scopri come gli avvocati lo usano per revisionare contratti, redigere atti e verificare i materiali.",

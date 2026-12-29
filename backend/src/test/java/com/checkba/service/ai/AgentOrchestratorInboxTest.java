@@ -108,6 +108,8 @@ class AgentOrchestratorInboxTest {
         orchestrator = newProcess();
     }
 
+    private final com.checkba.service.ProjectFileAccessService fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
+
     private AgentOrchestrator newProcess() {
         AiContextProperties props = new AiContextProperties();
         AgentOrchestrator created = new AgentOrchestrator(
@@ -121,6 +123,7 @@ class AgentOrchestratorInboxTest {
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
                 new OfficePassStateStore());
         created.setInboxService(inbox);
+        created.setFileAccess(fileAccess);
         org.springframework.test.util.ReflectionTestUtils.setField(created, "projectMemberService", members);
         return created;
     }
@@ -298,6 +301,39 @@ class AgentOrchestratorInboxTest {
         assertFalse(run.isAlive());
         assertEquals(2, modelRequests.size());
         assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains(sentence)), sseEvents.toString());
+    }
+
+    /** dev-board#2895: the lawyer asked, then took it back while the turn was running: a card, nothing written. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"算了,0", "Never mind.,0", "字体用宋体,1"})
+    void aWithdrawalSentDuringTheTurnRevokesTheScheduleRequest(String interjection, int expected) throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger written = new AtomicInteger();
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(tools.execute(eq("task_create"), any(), any())).thenAnswer(inv -> {
+            if (!ScheduleConfirmation.proposing()) written.incrementAndGet();
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(tools.hasTool("task_create")).thenReturn(true);
+        var create = ToolExecutionRequest.builder().id("t1").name("task_create").arguments("{\"title\":\"Hearing\",\"dueDate\":\"2027-01-05\"}").build();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))),
+                AiMessage.from(List.of(create)), AiMessage.from("好的。")));
+        var ask = request("把开庭加到日程", "schedule-first", "steer");
+        ask.setMode("AGENT");
+        var first = inbox.submit(ask, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        inbox.submit(request(interjection, "schedule-steer", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(expected, written.get());
+        assertEquals(expected == 0, sseEvents.stream().anyMatch(e -> e.startsWith("ask_user:")), sseEvents.toString());
     }
 
     /**
@@ -592,6 +628,58 @@ class AgentOrchestratorInboxTest {
         return r;
     }
 
+    /** dev-board#2801: the reminder about edits made since the last turn quotes the document; not for a file kept from the AI. */
+    @Test
+    void theEditReminderQuotesNothingFromAFileKeptFromTheAi() {
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        var open = new com.checkba.model.entity.ProjectFile();
+        open.setId(99L); open.setProjectId(42L);
+        when(files.findFile(99L)).thenReturn(Optional.of(open));
+        var ledger = (EditStateLedger) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "editLedger");
+        ledger.recordAiLeft(7L, CONV, new EditStateLedger.Snapshot(99L, "合同.docx", List.of("甲方：青禾示例有限公司"),
+                List.of(new EditStateLedger.Revision("r1", "Insert", "青禾示例有限公司"))));
+        ledger.reconcile(7L, CONV, new EditStateLedger.Snapshot(99L, "合同.docx", List.of("甲方："), List.of()), false);
+        ledger.forgetBaseline(7L, CONV, 99L);
+        // a new list each turn: the note is written into the list
+        org.mockito.Mockito.doAnswer(i -> new ArrayList<>(List.of(dev.langchain4j.data.message.UserMessage.from("改一下"),
+                AiMessage.from("<tool_code>doc_replace_text({})</tool_code>"), dev.langchain4j.data.message.UserMessage.from("继续"))))
+                .when(assembler).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("done")));
+
+        orchestrator.acceptInboxSubmission(inbox.submit(withOpenDocument(request("继续", "edit-1", "steer")), 7L).getId());
+        assertTrue(modelRequests.get(0).toString().contains("青禾示例有限公司"), "control: " + modelRequests);
+
+        modelRequests.clear();
+        open.setAiBlocked(true);
+        orchestrator.acceptInboxSubmission(inbox.submit(withOpenDocument(request("继续", "edit-2", "steer")), 7L).getId());
+        assertEquals(1, modelRequests.size());
+        assertFalse(modelRequests.get(0).toString().contains("青禾示例有限公司"), modelRequests.toString());
+    }
+
+    /** dev-board#2801: a mark set while an answer is being written does not take back what that answer already read. */
+    @Test
+    void anAnswerInProgressKeepsWhatItAlreadyRead() {
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        var original = new com.checkba.model.entity.ProjectFile();
+        original.setId(98L); original.setProjectId(42L);
+        when(files.findFile(98L)).thenReturn(Optional.of(original));
+        when(tools.hasTool("read")).thenReturn(true);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            var read = new ToolRegistry.ToolResult("甲方：青禾示例有限公司", null, true);
+            original.setAiBlocked(true); // the lawyer sets it right after the read
+            original.setAiBlockedAt(java.time.LocalDateTime.now());
+            return read;
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
+                AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("甲方已核对。")));
+        var ask = request("核对甲方", "in-progress", "steer");
+        ask.setMode("AGENT");
+        orchestrator.acceptInboxSubmission(inbox.submit(ask, 7L).getId());
+        assertEquals(2, modelRequests.size(), "the turn goes on to its answer");
+        assertTrue(modelRequests.get(1).toString().contains("甲方：青禾示例有限公司"), modelRequests.get(1).toString());
+        assertTrue(sseEvents.toString().contains("甲方已核对。"), sseEvents.toString());
+    }
+
     @Test
     void steeringAnAssistantChatBringsNoEditorAndNoOpenDocument() throws Exception {
         var caps = new ClientCapabilityService();
@@ -625,6 +713,31 @@ class AgentOrchestratorInboxTest {
         verify(assembler, times(2)).assemble(any(), any(), any(), any(), active.capture(), any(), any(), any(), any(), any(), any(), any());
         assertEquals(Arrays.asList(null, null), active.getAllValues());
         verify(tools, never()).getAllSpecifications(any(), any());
+    }
+
+    /** 先用英文问、运行中改口要中文：中文回答就是律师要的，不再追加一次英文重写（dev-board#2872）；反过来则要重写。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"Please summarize the termination clause., 改用中文，先给我结论。, 2",
+            "请总结解除条款, Please summarize the termination clause in plain words., 3"})
+    void aMessageSentWhileRunningDecidesTheReplyLanguage(String asked, String steered, int requests) throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>")));
+        var first = inbox.submit(request(asked, "lang-1", "steer"), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        inbox.submit(request(steered, "lang-2", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(requests, modelRequests.size());
     }
 
     /** 中途插的一句以「记住：」开头：照原字存一次；开头那条没有这样写，不存。 */
@@ -709,6 +822,11 @@ class AgentOrchestratorInboxTest {
                 .when(assembler).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
+    private void history(String earlierAnswer) {
+        doAnswer(inv -> new ArrayList<ChatMessage>(List.of(UserMessage.from("前一问"), AiMessage.from(earlierAnswer), UserMessage.from(String.valueOf((Object) inv.getArgument(2))))))
+                .when(assembler).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
     /** Word、WPS 窗格里打开的文档只内联在系统提示里：里面写着的金额是有出处的。对话摘要、打开的助理草稿不算。 */
     @Test
     void anAmountInTheOpenDocumentGetsNoNotice() {
@@ -729,7 +847,7 @@ class AgentOrchestratorInboxTest {
 
     private static com.checkba.service.assignment.MatterAmounts matterWith(boolean clear, String... numbers) {
         var matter = mock(com.checkba.service.assignment.MatterAmounts.class);
-        when(matter.of(any(), any())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(
+        when(matter.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(
                 new java.util.TreeSet<>(java.util.Arrays.stream(numbers).map(java.math.BigDecimal::new).toList()), clear));
         return matter;
     }
@@ -745,7 +863,7 @@ class AgentOrchestratorInboxTest {
         assertEquals("", none);
         AiMessage answer = AiMessage.from("违约金合计2,265元。");
         var broken = mock(com.checkba.service.assignment.MatterAmounts.class);
-        when(broken.of(any(), any())).thenThrow(new IllegalStateException("disk"));
+        when(broken.of(any(), any(), anyBoolean(), anyBoolean())).thenThrow(new IllegalStateException("disk"));
         assertEquals("", lateChargeTurn("lc-broken", "欠租情况怎么样", broken, answer), "the files could not be checked: say nothing");
         assertEquals(LATE_ZH + "（指：2,265元）", lateChargeTurn("lc-one", "欠租情况怎么样", matterWith(true), answer));
         assertFalse(lateChargeTurn("lc-unclear", "欠租情况怎么样", matterWith(false), answer).contains(LATE_ZH), "not every file was looked at: say nothing");
@@ -760,6 +878,165 @@ class AgentOrchestratorInboxTest {
         assertTrue(lateChargeTurn("src-calc", "欠租情况怎么样", matterWith(true), AiMessage.from(List.of(tool("calculate", "c"))), answer).contains(LATE_ZH));
         assertFalse(lateChargeTurn("src-matter", "欠租情况怎么样", matterWith(true, "2265"), answer).contains(LATE_ZH));
         assertFalse(lateChargeTurn("src-said", "对方认可违约金2265元，写一句回复", matterWith(true), answer).contains(LATE_ZH));
+    }
+
+    private static final String LAW_ZH = "未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。";
+
+    /** 同 lateChargeTurn，法条账本也清掉；提醒绝不在正文与正文增量里。 */
+    private String lawTurn(String key, String said, com.checkba.service.assignment.MatterAmounts matter, AiMessage... replies) {
+        var ledger = FileReadLedger.legal(CONV);
+        if (ledger != null) {
+            ledger.given().clear();
+            ledger.own().clear();
+            ledger.written().clear();
+        }
+        String shown = lateChargeTurn(key, said, matter, replies);
+        for (String e : sseEvents) if (!e.startsWith("bubble_end:")) assertFalse(e.contains("没有找到出处") || e.contains("no source was found"), e);
+        for (var i : mockingDetails(messageService).getInvocations()) if (i.getMethod().getName().equals("upsertAssistantMessage"))
+            assertFalse(i.getArgument(4, String.class).contains("没有找到出处"), "never part of the answer");
+        return shown;
+    }
+
+    private static com.checkba.service.assignment.MatterAmounts matterSaying(Long file, String text) {
+        var matter = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(matter.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(
+                new java.util.TreeSet<>(), true, Map.of(file, LegalSourceCheck.collect(text, false)), true));
+        return matter;
+    }
+
+    /** dev-board#2969：法条、利率没有出处时另给一句，正文一字不动；案件文件里有、没查完、查文件出错都不说；与违约金那句并存。 */
+    @Test
+    void anArticleOrRateWithoutASourceGetsANote() {
+        String said = "违约金会不会被调低";
+        AiMessage answer = AiMessage.from("按《民法典》第585条可以酌减，上限约年利率24%。");
+        assertEquals(LAW_ZH + "（《民法典》第585条、年利率24%）", lawTurn("law-none", said, matterWith(true), answer));
+        assertTrue(mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .anyMatch(i -> i.getArgument(4, String.class).contains("按《民法典》第585条可以酌减，上限约年利率24%。")), "the answer is kept as written");
+        assertEquals("", lawTurn("law-matter", said, matterSaying(5L, "《民法典》第五百八十五条；年利率24%"), answer), "a file nobody opened");
+        assertEquals("", lawTurn("law-unclear", said, matterWith(false), answer));
+        var broken = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(broken.of(any(), any(), anyBoolean(), anyBoolean())).thenThrow(new IllegalStateException("disk"));
+        assertEquals("", lawTurn("law-broken", said, broken, answer));
+        assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("law-said", "按《民法典》第585条、年利率24%写一句", matterWith(true), answer), "a rate the lawyer gave counts, an article they only named does not");
+        assertEquals(LATE_ZH + "（指：2,265元）\n" + LAW_ZH + "（《民法典》第585条）", lawTurn("law-both", said, matterWith(true), AiMessage.from("违约金合计2,265元。《民法典》第585条允许酌减。")));
+        assertTrue(lawTurn("law-en", "can it be reduced", matterWith(true), AiMessage.from("Under Article 585 of the Civil Code it can be reduced."))
+                .startsWith("Not verified: no source was found"));
+        assertEquals("", lawTurn("law-json", said, matterWith(true), AiMessage.from("{\"basis\":\"《民法典》第585条\"}")));
+    }
+
+    @Test
+    void anArticleReadThisTurnHasASource() {
+        String said = "违约金会不会被调低", text = "《民法典》第五百八十五条";
+        AiMessage answer = AiMessage.from("按《民法典》第585条可以酌减。");
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(text, null, true));
+        for (String source : List.of("extract_file_text", "law_search")) assertEquals("", lawTurn("law-" + source, said, matterWith(true), AiMessage.from(List.of(tool(source, "s"))), answer), source);
+        for (String none : List.of("search_web", "browse_url", "memory_read")) assertTrue(lawTurn("law-" + none, said, matterWith(true), AiMessage.from(List.of(tool(none, "s"))), answer).startsWith(LAW_ZH), none);
+        AiMessage official = AiMessage.from(List.of(ToolExecutionRequest.builder().id("o").name("browse_url").arguments("{\"url\":\"https://flk.npc.gov.cn/a\"}").build()));
+        assertEquals("", lawTurn("law-official", said, matterWith(true), official, answer));
+        system("rules <active_document name=\"合同.docx\"><![CDATA[依照《民法典》第五百八十五条]]></active_document>");
+        assertEquals("", lawTurn("law-open", said, matterWith(true), answer));
+    }
+
+    /** 重启后账本空了：历史里引着的法律数据库结果仍算出处；历史里别的工具读回来的、助理自己说过的不算。 */
+    @Test
+    void anArticleFoundInAnEarlierTurnHasASource() {
+        AiMessage answer = AiMessage.from("按《民法典》第585条可以酌减。");
+        String quoted = "查过了。\n\n[Earlier result of %s, as read then:]\n《民法典》第五百八十五条\n[End of earlier result]";
+        history(quoted.formatted("law_search"));
+        assertEquals("", lawTurn("law-earlier", "可以吗", matterWith(true), answer));
+        int round = 0;
+        for (String none : List.of(quoted.formatted("search_web"), quoted.formatted("extract_file_text"), "按《民法典》第五百八十五条可以。")) {
+            history(none);
+            assertTrue(lawTurn("law-earlier-none-" + round++, "可以吗", matterWith(true), answer).startsWith(LAW_ZH), none);
+        }
+    }
+
+    /** 助理自己写进文件的字也核对，写过的文件回头再读不算出处；打开着的助理草稿不算。 */
+    @Test
+    void whatTheAssistantWroteIntoAFileIsCheckedAndIsNeverASource() {
+        when(tools.isReadOnlyTool(any())).thenAnswer(inv -> !"write_docx".equals(inv.getArgument(0)));
+        when(tools.execute(any(), any(), any())).thenAnswer(inv -> new ToolRegistry.ToolResult("write_docx".equals(inv.getArgument(0))
+                ? "{\"status\":\"success\",\"db_id\":88}" : "依照《民法典》第五百八十五条", null, true));
+        AiMessage write = AiMessage.from(List.of(ToolExecutionRequest.builder().id("w").name("write_docx")
+                .arguments("{\"fileName\":\"函.docx\",\"markdownContent\":\"依照《民法典》第五百八十五条\"}").build()));
+        AiMessage read = AiMessage.from(List.of(ToolExecutionRequest.builder().id("r").name("extract_file_text").arguments("{\"fileId\":88}").build()));
+        assertEquals(LAW_ZH + "（《民法典》第五百八十五条（写入的文件里））", lawTurn("law-write", "写一封函", matterWith(true), write, AiMessage.from("已写好。")));
+        assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("law-reread", "写一封函", matterSaying(88L, "依照《民法典》第五百八十五条"), write, read,
+                AiMessage.from("已写好，依据《民法典》第585条。")));
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        when(files.findFile(9L)).thenReturn(Optional.of(new com.checkba.model.entity.ProjectFile()));
+        var matter = matterWith(true);
+        when(matter.draft(any())).thenReturn(true);
+        system("rules <active_document id=\"9\" name=\"草稿.docx\"><![CDATA[依照《民法典》第五百八十五条]]></active_document>");
+        assertTrue(lawTurn("law-draft", "可以吗", matter, AiMessage.from("按《民法典》第585条可以。")).startsWith(LAW_ZH));
+    }
+
+    /** 按路径读：读的是助理自己写的那份，不算出处；读的是别的文件，同一条法条照样有出处。 */
+    @Test
+    void readingByPathKnowsWhichFileItIs() {
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        var own = new com.checkba.model.entity.ProjectFile();
+        own.setId(88L);
+        own.setProjectId(3L);
+        own.setFilePath("projects/3/函.docx");
+        when(files.findFile(88L)).thenReturn(Optional.of(own));
+        var root = java.nio.file.Path.of("/awd-none/projects/3");
+        orchestrator.storagePaths = mock(com.checkba.storage.ProjectStorageResolver.class);
+        when(orchestrator.storagePaths.projectRoot(3L)).thenReturn(root);
+        when(orchestrator.storagePaths.resolve("projects/3/函.docx")).thenReturn(root.resolve("函.docx"));
+        when(tools.isReadOnlyTool(any())).thenAnswer(i -> !"write_docx".equals(i.getArgument(0)));
+        when(tools.execute(any(), any(), any())).thenAnswer(i -> new ToolRegistry.ToolResult("write_docx".equals(i.getArgument(0))
+                ? "{\"status\":\"success\",\"db_id\":88}" : "依照《民法典》第五百八十五条", null, true));
+        AiMessage write = AiMessage.from(List.of(ToolExecutionRequest.builder().id("w").name("write_docx")
+                .arguments("{\"fileName\":\"函.docx\",\"markdownContent\":\"依照《民法典》第五百八十五条\"}").build()));
+        AiMessage done = AiMessage.from("已写好，依据《民法典》第585条。");
+        int round = 0;
+        for (String path : List.of("函.docx", "./函.docx", "来往/../函.docx", root + "/函.docx"))
+            assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("law-own-by-path-" + round++, "写一封函", matterSaying(88L, "依照《民法典》第五百八十五条"), write,
+                    readByPath(path), done), path);
+        for (String path : List.of("原始资料.txt", "来往/函.docx", root + "/来往/函.docx"))
+            assertEquals("", lawTurn("law-other-by-path-" + round++, "写一封函", matterWith(true), write, readByPath(path), done), path);
+    }
+
+    private static AiMessage readByPath(String path) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id("r").name("read_file").arguments("{\"filePath\":\"" + path + "\"}").build()));
+    }
+
+    /** 改过一份参考文档，不影响另一份参考文档里本来就有的引用。 */
+    @Test
+    void writingInOneReferenceDocumentLeavesTheOtherAsASource() {
+        when(tools.isReadOnlyTool(any())).thenAnswer(i -> !"ref_edit".equals(i.getArgument(0)));
+        when(tools.execute(any(), any(), any())).thenAnswer(i -> new ToolRegistry.ToolResult("依照《民法典》第五百八十五条", null, true));
+        AiMessage edit = AiMessage.from(List.of(ToolExecutionRequest.builder().id("e").name("ref_edit")
+                .arguments("{\"ref\":\"open:a\",\"command\":\"replace_text\",\"argsJson\":\"{\\\"findText\\\":\\\"甲\\\",\\\"replaceText\\\":\\\"《民法典》第585条\\\"}\"}").build()));
+        AiMessage done = AiMessage.from("已改好，依据《民法典》第585条。");
+        assertEquals("", lawTurn("law-ref-other", "改一下", matterWith(true), edit, readRef("open:b"), done));
+        assertTrue(lawTurn("law-ref-same", "改一下", matterWith(true), edit, readRef("open:a"), done).startsWith(LAW_ZH));
+    }
+
+    private static AiMessage readRef(String ref) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id("r").name("ref_read").arguments("{\"ref\":\"" + ref + "\"}").build()));
+    }
+
+    /** 金额与法条各查各的：一样没查完，另一样照说；只查还没有出处的那一样。 */
+    @Test
+    void oneUnfinishedCheckDoesNotSilenceTheOther() {
+        String said = "违约金会不会被调低";
+        AiMessage both = AiMessage.from("违约金合计2,265元。《民法典》第585条允许酌减。");
+        var noLaws = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(noLaws.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(new java.util.TreeSet<>(), true, Map.of(), false));
+        assertEquals(LATE_ZH + "（指：2,265元）", lawTurn("law-half-a", said, noLaws, both));
+        var noAmounts = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(noAmounts.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(new java.util.TreeSet<>(), false, Map.of(), true));
+        assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("law-half-b", said, noAmounts, both));
+        verify(noAmounts).of(any(), any(), eq(true), eq(true));
+        var matter = matterWith(true);
+        lawTurn("law-only", said, matter, AiMessage.from("《民法典》第585条允许酌减。"));
+        verify(matter).of(any(), any(), eq(false), eq(true));
+        var money = matterWith(true);
+        lawTurn("law-money", said, money, AiMessage.from("违约金合计2,265元。"));
+        verify(money).of(any(), any(), eq(true), eq(false));
     }
 
     /** 以前存下的记忆不算出处，不管由哪个工具读回来；同一个工具读回来的知识库笔记、别的证据仍算。 */
@@ -1593,6 +1870,37 @@ class AgentOrchestratorInboxTest {
         verify(assembler, times(1)).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
+    /** dev-board#2816：重启后接着跑，交办运行仍不读、不套用律师记下的话；普通对话照样套用。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void aResumedAssignmentRunNeitherReadsNorAppliesWhatIsKept(boolean assignment) {
+        durableRunStates();
+        if (assignment) when(messageService.conversationScopeOf(CONV)).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        var keepAsk = mock(com.checkba.service.ai.keep.KeepAskService.class);
+        when(keepAsk.kept(any(), any())).thenReturn(List.of("用“贵公司”，不用“贵司”"));
+        orchestrator.setKeepAsk(keepAsk);
+        var item = inbox.submit(request("写一份函", "restart-kept", "steer"), 7L);
+        when(tools.execute(eq("review_files"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("read", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("review_files", "tool-1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertNotNull(inbox.restartCheckpoint(item));
+
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        org.mockito.Mockito.clearInvocations(keepAsk);
+        orchestrator.setKeepAsk(keepAsk);
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("<final>请贵司核对。</final>")));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        String shown = String.join("", sseEvents);
+        assertTrue(shown.contains(assignment ? "请贵司核对" : "请贵公司核对"), shown);
+        assertFalse(shown.contains(assignment ? "请贵公司核对" : "请贵司核对"), shown);
+        verify(keepAsk, times(assignment ? 0 : 1)).kept(any(), any());
+    }
+
     /** dev-board#2320: a continuation that produced nothing must not say its work was saved. */
     @Test
     void continuationThatFailsWithNothingProducedSavesTheLiveNotice() {
@@ -1984,5 +2292,53 @@ class AgentOrchestratorInboxTest {
         run.join(5000);
         assertFalse(run.isAlive());
         assertEquals(1, modelRequests.size(), "nothing more is paid for");
+    }
+
+    /** Suspends a turn whose tool read a file, then starts a new process, as a restart of the app does. */
+    private com.checkba.model.entity.AgentInboxItem suspendedAfterReading() {
+        durableRunStates();
+        var item = inbox.submit(request("Summarise the contract", "marked", "steer"), 7L);
+        when(tools.execute(eq("read_clause"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-marked");
+            return new ToolRegistry.ToolResult("Party A is Synthetic Holdings", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("read_clause", "tool-1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertNotNull(inbox.restartCheckpoint(item));
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("Done")));
+        return item;
+    }
+
+    @Test
+    void aTurnIsNotContinuedWhenAFileWasKeptFromTheAiAfterItBegan() {
+        var item = suspendedAfterReading();
+        when(fileAccess.projectsMarkedSince(item.getCreatedAt())).thenReturn(List.of(42L));
+        assertThrows(AgentOrchestrator.MarkedSinceRestart.class, () -> orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        assertEquals(1, modelRequests.size(), "what was read before does not go out again");
+        assertNull(inbox.restartCheckpoint(item));
+        assertTrue(orchestrator.pendingRestarts(7L).isEmpty());
+        when(fileAccess.projectsMarkedSince(any())).thenReturn(List.of());
+        assertFalse(orchestrator.resumeRestart(CONV, 42L, null, 7L), "changing the mark back does not bring it back");
+    }
+
+    @Test
+    void aMarkInAProjectTheUserCannotReadDoesNotStopTheTurn() {
+        var item = suspendedAfterReading();
+        when(fileAccess.projectsMarkedSince(item.getCreatedAt())).thenReturn(List.of(43L));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        assertEquals(2, modelRequests.size());
+    }
+
+    @Test
+    void theClientIsToldWhyATurnWasNotContinued() {
+        var stopped = mock(AgentOrchestrator.class);
+        when(stopped.resumeRestart(CONV, 42L, null, 7L)).thenThrow(new AgentOrchestrator.MarkedSinceRestart());
+        try (var auth = org.mockito.Mockito.mockStatic(com.checkba.controller.AuthController.class)) {
+            auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            assertEquals(Map.of("resumed", false, "reason", "ai_blocked"), new com.checkba.controller.ai.AgentRestartController(stopped)
+                    .resume("s", new com.checkba.controller.ai.AgentRestartController.Resume(CONV, 42L, null)));
+        }
     }
 }

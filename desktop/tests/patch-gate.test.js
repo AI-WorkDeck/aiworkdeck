@@ -98,3 +98,25 @@ test('补丁版允许字体表不变或少请求；全量版允许新字体', (t
   repo.commit('v0.52.0')
   assert.equal(repo.run('v0.52.0').status, 0)
 })
+
+// Since the brand folder (dev-board#2619) the installed shell is also made of these. A patch carries none of them.
+for (const file of ['desktop/electron-builder.config.cjs', 'brand/tools/lib/tokens.cjs', 'brand/tools/lib/brand.cjs', 'brand/locales.json',
+  'brand/aiworkdeck/brand.json', 'brand/aiworkdeck/palette.json', 'brand/aiworkdeck/copy.json', 'brand/aiworkdeck/theme.json',
+  'brand/aiworkdeck/keys/update.pub.pem', 'brand/aiworkdeck/logo/app-icon-desktop.png', 'brand/aiworkdeck/art/dmg-background.png']) {
+  test(`a patch release may not change ${file}`, (t) => {
+    const repo = fixture(t)
+    repo.write(file, 'changed\n')
+    repo.commit('v0.51.4')
+    const result = repo.run('v0.51.4')
+    assert.equal(result.status, 1, result.stdout + result.stderr)
+    assert.match(result.stdout, /0\.52\.0/)
+  })
+}
+
+test('brand files that an installed shell does not read may change in a patch release', (t) => {
+  const repo = fixture(t)
+  for (const file of ['brand/README.md', 'brand/aiworkdeck/store/appstore/en-US/name.txt', 'brand/fixtures/acme/brand.json']) repo.write(file, 'changed\n')
+  repo.commit('v0.51.4')
+  const result = repo.run('v0.51.4')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+})

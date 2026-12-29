@@ -91,7 +91,7 @@ class PlatformAiKeyServiceTest {
         Map<String, Object> body = new HashMap<>();
         body.put("openrouterKey", key);
         body.put("limitUsd", limit);
-        when(accountService.fetchAiKeyWith(anyString())).thenReturn(body);
+        when(accountService.fetchAiKeyWith(anyString(), any())).thenReturn(body);
     }
 
     private static void assertNotMistakenForLogout(String message) {
@@ -115,6 +115,37 @@ class PlatformAiKeyServiceTest {
         assertFalse(stored.getKeyEnc().contains(AWDK), "库里更不得出现 awdk_ 明文");
         assertEquals(RUNTIME_KEY, service.resolve(1L).orElseThrow().apiKey());
         assertEquals(10.0, stored.getLimitUsd());
+    }
+
+    @Test
+    @DisplayName("a server names the person's countries with both sign-in requests; a desktop names none (dev-board#2998)")
+    void thePersonsCountriesGoWithTheKeyRequests() {
+        websiteReturnsKey(RUNTIME_KEY, 10.0);
+        AiRegionPolicy policy = mock(AiRegionPolicy.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "regionPolicy", policy);
+        when(policy.personCountries(1L)).thenReturn("US");
+        service.provision(1L, AWDK);
+        verify(accountService).fetchAiKeyWith(AWDK, "US");
+        verify(accountService).fetchAiUsageWith(AWDK, "US");
+        when(policy.personCountries(1L)).thenReturn(null);
+        service.provision(1L, AWDK);
+        verify(accountService).fetchAiKeyWith(AWDK, null);
+    }
+
+    @Test
+    @DisplayName("a stored key is brought in line with the key itself, no sign-in (dev-board#2998)")
+    void aStoredKeyIsAligned() {
+        websiteReturnsKey(RUNTIME_KEY, 10.0);
+        service.provision(1L, AWDK);
+        assertEquals(java.util.Set.of(), service.alignRegion(1L, "US"), "not bound: nothing is asked");
+        bind(1L, "acc_alice");
+        when(accountService.updateAiKeyRegion(RUNTIME_KEY, "acc_alice", "US"))
+                .thenReturn(Map.of("aiRegion", AiRegionFixtures.aiRegion("US", "anthropic")));
+        when(accountService.updateAiKeyRegion(RUNTIME_KEY, "acc_alice", "CN,US"))
+                .thenReturn(Map.of("aiRegion", AiRegionFixtures.aiRegion("CN", "anthropic")));
+        assertEquals(java.util.Set.of(AiRegionPolicy.Family.ANTHROPIC), service.alignRegion(1L, "US"));
+        assertEquals(java.util.Set.of(), service.alignRegion(1L, "CN,US"));
+        assertEquals(java.util.Set.of(), service.alignRegion(2L, "US"), "no key");
     }
 
     @Test
@@ -149,16 +180,16 @@ class PlatformAiKeyServiceTest {
         // doThrow 而不是 when().thenThrow()：已被 stub 成抛异常的 mock，在 when() 里再调一次会当场抛
         doThrow(new AccountException(AccountException.Kind.CONFLICT,
                 "尚未分配 AI 额度，请到官网账户页从余额分配"))
-                .when(accountService).fetchAiKeyWith(anyString());
+                .when(accountService).fetchAiKeyWith(anyString(), any());
         assertDoesNotThrow(() -> service.tryProvision(1L, AWDK));
         assertTrue(rows.isEmpty());
 
         doThrow(new AccountException(AccountException.Kind.NETWORK,
                 "无法连接 AI WorkDeck 服务器，请检查网络后重试"))
-                .when(accountService).fetchAiKeyWith(anyString());
+                .when(accountService).fetchAiKeyWith(anyString(), any());
         assertDoesNotThrow(() -> service.tryProvision(1L, AWDK));
 
-        doThrow(new RuntimeException("boom")).when(accountService).fetchAiKeyWith(anyString());
+        doThrow(new RuntimeException("boom")).when(accountService).fetchAiKeyWith(anyString(), any());
         assertDoesNotThrow(() -> service.tryProvision(1L, AWDK));
         assertTrue(rows.isEmpty(), "取不到就什么都不写");
     }
@@ -250,7 +281,7 @@ class PlatformAiKeyServiceTest {
         AccountException e = assertThrows(AccountException.class, () -> service.refresh(1L, AWDK));
         assertNotMistakenForLogout(e.getMessage());
         assertTrue(rows.isEmpty(), "校验没过就不该有任何写入");
-        verify(accountService, never()).fetchAiKeyWith(anyString());
+        verify(accountService, never()).fetchAiKeyWith(anyString(), any());
     }
 
     @Test
@@ -329,7 +360,7 @@ class PlatformAiKeyServiceTest {
         usage.put("exchangeRate", 7.2);
         usage.put("marginMultiplier", 1.16);
         usage.put("currency", "CNY");
-        when(accountService.fetchAiUsageWith(anyString())).thenReturn(usage);
+        when(accountService.fetchAiUsageWith(anyString(), any())).thenReturn(usage);
         service.provision(1L, AWDK);
 
         PlatformUsageAccountant accountant = mock(PlatformUsageAccountant.class);
@@ -342,7 +373,7 @@ class PlatformAiKeyServiceTest {
         assertEquals(2.39, status.get("limitUsd"), "美元原值保持不变");
 
         // 官网取不到汇率：重新 provision 清掉旧口径，回到美元
-        when(accountService.fetchAiUsageWith(anyString())).thenThrow(new RuntimeException("down"));
+        when(accountService.fetchAiUsageWith(anyString(), any())).thenThrow(new RuntimeException("down"));
         service.provision(1L, AWDK);
         Map<String, Object> usd = service.status(1L, accountant);
         assertEquals("USD", usd.get("currency"));

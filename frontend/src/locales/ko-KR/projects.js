@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "컴퓨터 대기 중 · {device}",
   "catalogLoadingFiles": "파일을 로드하는 중입니다. 이 목록을 닫거나 다른 프로젝트를 선택할 수 있습니다.",
   "catalogCancelled": "대기 중지됨",
-  "catalogDeviceUnavailableHelp": "{device}에서 AI WorkDeck을 연 후 새로고침하여 파일을 가져오세요.",
+  "catalogDeviceUnavailableHelp": "{device}에서 [[brand:obj]] 연 후 새로고침하여 파일을 가져오세요.",
   "catalogOtherLocations": "기타 위치",
   "catalogAvailabilityLocal": "여기",
   "catalogAvailabilityCloud": "클라우드",
   "catalogAvailabilityRemote": "사용 가능",
-  "catalogAvailabilityWaiting": "컴퓨터 대기 중"
+  "catalogAvailabilityWaiting": "컴퓨터 대기 중",
+  "unsaved": {
+    "mark": "저장 안 됨",
+    "conflictMark": "저장 안 됨: 다른 곳에서 변경됨",
+    "saveAgain": "다시 저장",
+    "leaveTitle": "저장되지 않은 사건 정보가 있습니다",
+    "leaveBody": "저장되지 않음: {fields}. 저장하지 않고 나가면 이 변경 내용은 사라집니다.",
+    "stay": "여기 머무르기",
+    "discardLeave": "저장하지 않고 나가기",
+    "listSep": ", "
+  }
 }

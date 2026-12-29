@@ -11,7 +11,7 @@ export default {
   subtitle: 'Collaborate across law firms, teams and projects; review usage by team',
   privacyLine: 'Team stats upload counts. Project names are uploaded only when the team has turned sharing on and this machine has confirmed consent; otherwise only anonymous project codes are sent. Never document content, file names, or conversations',
   needAccountTitle: 'No account connected',
-  needAccountDesc: 'Teams live on your AI WorkDeck account. Connect one under "Account & Balance", then come back.',
+  needAccountDesc: 'Teams live on your [[brand]] account. Connect one under "Account & Balance", then come back.',
   goAccount: 'Go to Account & balance',
   loadFailed: 'Team information is temporarily unavailable, retry shortly',
   retry: 'Retry',
@@ -24,7 +24,7 @@ export default {
 
   emptyIntroStep2: '2. In the team, invite colleagues by phone number, or send them the invite code.',
 
-  emptyIntroStep3: '3. Your colleague signs in to AI WorkDeck on their own computer and accepts the invite on this page.',
+  emptyIntroStep3: '3. Your colleague signs in to [[brand]] on their own computer and accepts the invite on this page.',
 
   createTitle: 'Create a team',
   createDesc: 'You become the owner and can invite colleagues by phone number.',
@@ -247,7 +247,7 @@ export default {
   memoryReasonNoProject: 'Open a project first',
   memoryReasonProjectForbidden: 'No access to this project',
   memoryReasonTemporarilyUnavailable: 'Temporarily unavailable',
-  memoryReasonNotConnected: 'Not signed in to an AI WorkDeck account',
+  memoryReasonNotConnected: 'Not signed in to an [[brand]] account',
   memoryReasonSharedUnconfigured: 'Not set up on this server',
-  memoryReasonNotBound: 'Not linked to an AI WorkDeck account',
+  memoryReasonNotBound: 'Not linked to an [[brand]] account',
 }

@@ -7,7 +7,7 @@ import { createDesktopQuitGuard } from '../../src/utils/desktopQuitGuard.js'
 
 const source = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
 const block = source.slice(source.indexOf('    let systemOpenPending'), source.indexOf('    // IDE 化：拖一个文件夹'))
-function harness({ prepare = async () => ({ ready: true }), flush = async () => ({ failed: 0 }), open = async () => {}, confirm = async () => true, abort = async () => ({ paused: 0 }) } = {}) {
+function harness({ prepare = async () => ({ ready: true }), flush = async () => ({ failed: 0 }), open = async () => {}, confirm = async () => true, drafts = async () => true, abort = async () => ({ paused: 0 }) } = {}) {
   const events = [], handlers = {}, modals = []
   const host = { lifecycle: {
     onPrepareQuit: fn => { handlers.prepare = fn },
@@ -19,9 +19,10 @@ function harness({ prepare = async () => ({ ready: true }), flush = async () => 
     showModal: options => { events.push('modal'); modals.push(options) },
   }
   new Function('host', 'uni', 'window', 'createDesktopQuitGuard', 'prepareAgentRestart', 'abortAgentRestart',
-    'flushQuitWorkbenches', 'confirmProjectExit', 'setGlobalOverlay', 'openLocalRootPath', 'openLocalFilePath', block).call({ $t: key => key }, host, uni,
+    'flushQuitWorkbenches', 'confirmProjectExit', 'confirmQuitWithDrafts', 'setGlobalOverlay', 'openLocalRootPath', 'openLocalFilePath', block).call({ $t: key => key }, host, uni,
     { addEventListener: (_, fn) => { handlers.key = fn } }, createDesktopQuitGuard,
     prepare, async () => { events.push('abort'); return await abort() }, flush, confirm,
+    drafts,
     enabled => events.push(enabled ? 'blocked' : 'unblocked'), open, open)
   return { events, handlers, modals, escape() { handlers.key({ key: 'Escape', preventDefault() {}, stopImmediatePropagation() {} }) } }
 }
@@ -102,6 +103,17 @@ test('cancelling the version choice keeps the app open and resumes AI without a 
   assert.ok(h.events.includes('abort'))
   assert.equal(h.events.at(-1), 'unblocked')
   assert.ok(!h.events.includes('modal'))
+})
+
+test('keeping unsaved case info stops the quit before the version prompt (dev-board#2954)', async () => {
+  let versionAsked = false, draftsAsked = false
+  const h = harness({ drafts: async () => { draftsAsked = true; return false }, confirm: async () => { versionAsked = true; return true } })
+  const result = await h.handlers.prepare()
+  assert.equal(result.ok, false)
+  assert.equal(result.cancelled, true)
+  assert.equal(draftsAsked, true)
+  assert.equal(versionAsked, false)
+  assert.equal(h.events.at(-1), 'unblocked')
 })
 
 test('a completed Mac window hide resumes the paused task and releases its overlay', async () => {

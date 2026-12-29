@@ -64,6 +64,8 @@ function harness({ dark = false } = {}) {
     // createMainWindow 用 nativeTheme 决定窗口的 backgroundColor（首屏白闪兜底，dev-board#731）。
     // 默认给浅色：桌面壳启动时 applyNativeTheme('light') 就是出厂值，与真实运行一致。
     nativeTheme: { shouldUseDarkColors: dark },
+    // 毛玻璃关着：建窗参数与窗控配色和以前一样（window-glass.test.js 管开着的情形）
+    windowGlass: { windowOptions: () => ({ backgroundColor: require('../main/brand').brand.palette[dark ? 'dark' : 'light'].bg }), isGlass: () => false, created() {}, changed() {}, readPower() {} },
     process: { platform: 'win32', env: {} }, __dirname: path.join(__dirname, '../main'),
     screen: {
       getPrimaryDisplay: () => ({ workAreaSize: { width: 1400, height: 900 } }),
@@ -78,6 +80,7 @@ function harness({ dark = false } = {}) {
         './reload-guard': { attachReloadGuard: () => true },
         './services/backend-request-gate': require('../main/services/backend-request-gate'),
         './services/backend-access-token': require('../main/services/backend-access-token'),
+        './brand': require('../main/brand'),
         './window-state': require('../main/window-state'),
         './navigation-guard': require('../main/navigation-guard'),
         './renderer-recovery': require('../main/renderer-recovery'),
@@ -154,11 +157,11 @@ test('已销毁的窗口收到迟到的 maximize 不抛错（sendChromeState 的
 })
 
 // 首屏白闪兜底（dev-board#731）：主窗口必须自带 backgroundColor，否则 Electron 默认白底，
-// 换成玉脂白外壳后每次启动都会闪一下纯白。取值必须来自色源 design/tokens/awd-palette.json，
+// 换成玉脂白外壳后每次启动都会闪一下纯白。取值必须来自色源 brand/aiworkdeck/palette.json，
 // 不许在 main.js 里另写一套字面量。
 test('主窗口带 backgroundColor，且取值与色源一致（浅色）', () => {
   const palette = JSON.parse(
-    fs.readFileSync(path.join(__dirname, '../../design/tokens/awd-palette.json'), 'utf8')
+    fs.readFileSync(path.join(__dirname, '../../brand/aiworkdeck/palette.json'), 'utf8')
   )
   const h = harness()
   h.context.create()
@@ -171,7 +174,7 @@ test('主窗口带 backgroundColor，且取值与色源一致（浅色）', () =
 
 test('系统处于深色时主窗口底色跟着走，不会先闪浅色', () => {
   const palette = JSON.parse(
-    fs.readFileSync(path.join(__dirname, '../../design/tokens/awd-palette.json'), 'utf8')
+    fs.readFileSync(path.join(__dirname, '../../brand/aiworkdeck/palette.json'), 'utf8')
   )
   const h = harness({ dark: true })
   h.context.create()

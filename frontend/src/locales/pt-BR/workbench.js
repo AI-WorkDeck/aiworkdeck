@@ -27,7 +27,7 @@ export default {
     "slow": "Ainda iniciando (a primeira inicialização após uma atualização pode demorar mais)",
     "details": "Detalhes",
     "hideDetails": "Ocultar detalhes",
-    "detailsBody": "O AI WorkDeck executa um serviço local neste computador. Ele costuma iniciar em poucos segundos; após uma atualização, pode levar até um minuto. Se não tiver iniciado após 90 segundos, você poderá tentar novamente.",
+    "detailsBody": "O [[brand]] executa um serviço local neste computador. Ele costuma iniciar em poucos segundos; após uma atualização, pode levar até um minuto. Se não tiver iniciado após 90 segundos, você poderá tentar novamente.",
   },
   "backendHealth": {
     "externalUnavailable": "Serviço local existente indisponível; verifique o aplicativo que o iniciou",
@@ -150,6 +150,14 @@ export default {
   "appearanceLight": "Claro",
   "appearanceDark": "Escuro",
   "appearanceSystem": "Seguir o sistema",
+  "glass": "Vidro",
+  "glassOff": "Desativado",
+  "glassFrosted": "Fosco",
+  "glassClear": "Claro",
+  "glassBlocked": "Opaco por enquanto, devido à configuração de transparência, contraste ou economia de energia do sistema.",
+  "glassHint": "A janela agora pode ter aparência de vidro fosco",
+  "glassHintWhere": "Altere quando quiser em “Aparência”",
+  "glassHintTry": "Experimentar",
   "skinSectionTitle": "Tema visual",
   "skinDefaultName": "Serenidade Oriental (padrão)",
   "walletChipTitle": "Saldo da conta e nível de associação; clique para abrir as configurações da conta",
@@ -158,9 +166,9 @@ export default {
   "trialCountdown": "Avaliação - {n} dias restantes",
   "reverifyCountdown": "Verificação necessária - {n} dias restantes",
   "graceLegacyTitle": "Sua avaliação está terminando",
-  "graceLegacyBody": "O desbloqueio com código de avaliação deixará de funcionar em {n} dias. Crie uma conta e entre para continuar - todos os projetos e arquivos permanecem neste computador e não são afetados. Entre em contato com hi@aiworkdeck.com se precisar de ajuda.",
+  "graceLegacyBody": "O desbloqueio com código de avaliação deixará de funcionar em {n} dias. Crie uma conta e entre para continuar - todos os projetos e arquivos permanecem neste computador e não são afetados. Entre em contato com [[support.main]] se precisar de ajuda.",
   "graceReverifyTitle": "Verificação on-line necessária",
-  "graceReverifyBody": "Esta conta não foi reverificada online há algum tempo; restam {n} dias. Basta iniciar o aplicativo conectado à internet para que a verificação seja concluída automaticamente - você não precisa fazer nada. Se este computador não tiver acesso à internet, entre em contato com hi@aiworkdeck.com para obter uma licença offline.",
+  "graceReverifyBody": "Esta conta não foi reverificada online há algum tempo; restam {n} dias. Basta iniciar o aplicativo conectado à internet para que a verificação seja concluída automaticamente - você não precisa fazer nada. Se este computador não tiver acesso à internet, entre em contato com [[support.main]] para obter uma licença offline.",
   "openAccountPanel": "Abrir configurações da conta",
   "trialBadge": "Avaliação",
   "expandSidebar": "Expandir barra lateral",
@@ -304,7 +312,7 @@ export default {
   "adoptPendingText": "Arquivos aguardando sua decisão",
   "adoptPendingCount": "{count} arquivo(s) aguardando sua decisão",
   "goHandle": "Resolver",
-  "trialInfoBody": "Você está usando a versão de teste e todos os recursos estão totalmente disponíveis. Faça upgrade para a versão completa para conectar uma conta do AI WorkDeck, sincronizar o conteúdo comprado e usar o canal AI WorkDeck Cloud.",
+  "trialInfoBody": "Você está usando a versão de teste e todos os recursos estão totalmente disponíveis. Faça upgrade para a versão completa para conectar uma conta do [[brand]], sincronizar o conteúdo comprado e usar o canal [[brand]] Cloud.",
   "gotIt": "Entendi",
   "learnFullVersion": "Saiba mais sobre a versão completa",
   "recordingActive": "Registrando atividades",
@@ -516,5 +524,11 @@ export default {
       "web": "{host}",
       "cell": "{sheet}!{cell}"
     }
-  }
+  },
+  quickstart: {
+    sampleBadge: "Exemplo",
+    sampleNotice: "As revisões controladas, os vínculos de evidência e o rascunho alternativo neste projeto de demonstração são exemplos pré-preparados, não gerados ao vivo pela IA.",
+    editorDegradedTitle: "Não foi possível instalar o editor. Por enquanto, somente visualização.",
+    editorDegradedBody: "A demonstração foi iniciada no modo de visualização somente leitura; arquivos de editor não verificados nunca são carregados.",
+  },
 }

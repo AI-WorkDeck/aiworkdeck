@@ -99,6 +99,13 @@ public class PluginHostFactory {
         this.assistantChatPolicy = policy;
     }
 
+    com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @Autowired(required = false)
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
     private final ThreadLocal<ToolCall> currentCall = new ThreadLocal<>();
     private final ThreadLocal<Boolean> inJob = new ThreadLocal<>();
     private final Map<String, PluginHost> hosts = new ConcurrentHashMap<>();

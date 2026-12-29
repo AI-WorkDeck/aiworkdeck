@@ -854,8 +854,6 @@ export default {
 :global(html[data-skin-texture='frosted-glass']) .own-ai-card {
   background: var(--awd-glass);
   border-color: var(--awd-border);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
   box-shadow: inset 0 1px 0 var(--awd-glass-border), var(--awd-shadow-sm);
 }
 </style>

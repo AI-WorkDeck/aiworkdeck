@@ -59,6 +59,16 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
 
     @Override
     public String turnTag() { return turnTag; }
+
+    private volatile String promptSession;
+    public void setPromptSession(String promptSession) { this.promptSession = promptSession; }
+    @Override
+    public String promptSession() { return promptSession; }
+
+    private volatile int lastingMessages = Integer.MAX_VALUE;
+    public void setLastingMessages(int lastingMessages) { this.lastingMessages = lastingMessages; }
+    @Override
+    public int lastingMessages() { return lastingMessages; }
     private boolean isBubbleStarted = false;
     private String currentBubbleId;
 
@@ -77,6 +87,46 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     // 终态只允许进入一次：看门狗超时与真实回调可能竞争，double-terminal 会重复关流/重复清理
     private final java.util.concurrent.atomic.AtomicBoolean terminated =
             new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /**
+     * 本轮的正文、思考与收尾排成一队，一次只走一件；{@code steps} 同时是这几个字段的锁。
+     * 流线程与看门狗线程会撞在一起：终态判断和入队在锁内一起做，收尾一入队就不再收别的，
+     * 所以收尾总在最后，它看到的快照就是全部已发内容。
+     * <b>锁内只碰队列</b>：真正的处理（SSE、落库、编排器回调）都在锁外，由先到的那条线程依次跑完；
+     * 后到的放进队就走，不等——看门狗是全进程一条线程，不许被某个慢客户端拖住。
+     */
+    private final java.util.ArrayDeque<Runnable> steps = new java.util.ArrayDeque<>();
+    private boolean stepping = false;
+
+    private void inTurn(boolean last, Runnable step) {
+        synchronized (steps) {
+            if (terminated.get()) return;
+            if (last) terminated.set(true);
+            steps.add(step);
+            if (stepping) return;
+            stepping = true;
+        }
+        Throwable failure = null;
+        while (true) {
+            Runnable next;
+            synchronized (steps) {
+                next = steps.poll();
+                if (next == null) {
+                    stepping = false;
+                    break;
+                }
+            }
+            try {
+                next.run();
+            } catch (Throwable t) {
+                // 一段正文处理失败不能让排在后面的收尾落空；跑完再抛回去
+                if (failure == null) failure = t;
+            }
+        }
+        if (failure instanceof RuntimeException e) throw e;
+        if (failure instanceof Error e) throw e;
+    }
+
     // 是否已有 token 流出（重试决策依据：零 token 的失败轮可安全重放，不会给用户看重复内容）
     private volatile boolean streamedAnyToken = false;
     // 是否已有思考增量流出（思考型模型）。刻意与 streamedAnyToken 分开：
@@ -151,6 +201,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
 
     public boolean hasStreamedTokens() {
         return streamedAnyToken;
+    }
+
+    /** 已流出过看得见的正文；只有空白不算（{@link #hasStreamedTokens()} 连空白也算）。 */
+    boolean hasStreamedVisibleText() {
+        return contentCharsSeen.get() > 0;
     }
 
     /**
@@ -320,6 +375,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态后到达的迟到 token 丢弃（看门狗已终止本轮时，底层流可能还在吐）；
         // 用户停止之后同理——在途缓冲里那几段不该再往前端、快照与文档里走
         if (terminated.get() || cancelled()) return;
+        inTurn(false, () -> next(token));
+    }
+
+    private void next(String token) {
+        if (cancelled()) return;
         lastActivityNanos = now();
         if (token != null && !token.isEmpty()) {
             lastByteNanos = lastActivityNanos;
@@ -328,9 +388,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             if (!token.isBlank()) contentCharsSeen.addAndGet(token.strip().length());
         }
         if (token != null) {
+            if (forms != null) token = forms.feed(token);
+            if (token.isEmpty()) return;
             // 模型自己写的 <tool_output> 与写在调用之后的 <final> 不进聊天流与快照（dev-board#1975/#1981）；
-            // 编辑器流本来就隐藏这些标签，照旧吃原始 token
-            String visible = resultFilter.feed(token);
+            // 编辑器流本来就隐藏这些标签，照旧吃原始 token。星期先核对再拦，与落库同一个次序
+            String visible = resultFilter.feed(weekdays == null ? token : weekdays.feed(token));
             // Notify token callback for real-time state tracking
             if (onToken != null && !visible.isEmpty()) {
                 onToken.accept(visible);
@@ -343,7 +405,45 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         }
     }
 
+    /** 律师记下的字面写法（dev-board#2816）：在最前面改好，屏幕、存档、写进文档的和回给模型的都是同一份字。 */
+    private com.checkba.service.ai.keep.KeptForms keptForms = com.checkba.service.ai.keep.KeptForms.NONE;
+    private com.checkba.service.ai.keep.KeptForms.Stream forms;
+
+    public void setKeptForms(com.checkba.service.ai.keep.KeptForms keptForms) {
+        if (keptForms == null || keptForms.isEmpty()) return;
+        this.keptForms = keptForms;
+        this.forms = keptForms.stream();
+    }
+
+    private Response<AiMessage> inKeptForms(Response<AiMessage> response) {
+        AiMessage said = response == null ? null : response.content();
+        if (forms == null || said == null || said.text() == null) return response;
+        String text = keptForms.apply(said.text());
+        if (text.equals(said.text())) return response;
+        return new Response<>(said.hasToolExecutionRequests() ? AiMessage.from(text, said.toolExecutionRequests()) : AiMessage.from(text),
+                response.tokenUsage(), response.finishReason());
+    }
+
     private final ModelAuthoredResultFilter resultFilter = new ModelAuthoredResultFilter();
+    /** 日期后面括号里的星期（dev-board#2662）；null = 不核对（往文档里写正文的那几轮）。编辑器流不经过它。 */
+    private volatile WeekdayFix weekdays;
+
+    void setWeekdays(WeekdayFix.Sources sources) {
+        weekdays = sources == null ? null : new WeekdayFix(sources);
+    }
+
+    /** 流结束：压着的那一句按整段判断后放出，用户看到的与落库的是同一份；出错或停止时原样放出。 */
+    private void release(boolean complete) {
+        // 记下的写法也压着几个字：先写法、后星期，与出字时和落库时同一个次序
+        String tail = forms == null ? "" : forms.flush();
+        if (complete && !tail.isEmpty()) processEditorStream(tail);
+        String rest = resultFilter.feed(weekdays == null ? tail
+                : complete && !cancelled() ? weekdays.feed(tail) + weekdays.flush() : weekdays.abandon() + tail);
+        if (complete) rest += resultFilter.flush();
+        if (rest.isEmpty()) return;
+        if (onToken != null) onToken.accept(rest);
+        processBuffer(rest);
+    }
 
     /** 本轮模型正文里是否有被拦下的自写工具结果 / 抢答。 */
     public boolean droppedModelAuthoredResults() {
@@ -360,6 +460,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     @Override
     public void onReasoning(String reasoningDelta) {
         if (terminated.get() || cancelled() || reasoningDelta == null || reasoningDelta.isEmpty()) return;
+        inTurn(false, () -> reason(reasoningDelta));
+    }
+
+    private void reason(String reasoningDelta) {
+        if (cancelled()) return;
         lastActivityNanos = now();
         lastByteNanos = lastActivityNanos;
         streamedAnyReasoning = true;
@@ -1005,13 +1110,13 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     @Override
     public void onComplete(Response<AiMessage> response) {
         // 终态幂等：看门狗可能已抢先终止本轮
-        if (!terminated.compareAndSet(false, true)) return;
+        inTurn(true, () -> complete(response));
+    }
+
+    private void complete(Response<AiMessage> response) {
         cancelWatchdog();
-        String filterTail = resultFilter.flush();
-        if (!filterTail.isEmpty()) {
-            if (onToken != null) onToken.accept(filterTail);
-            processBuffer(filterTail);
-        }
+        release(true);
+        response = inKeptForms(response);
         // Flush remaining buffer
         if (buffer.length() > 0) {
             emitText(buffer.toString());
@@ -1026,9 +1131,27 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             }
         }
         
+        reportUsage(response.tokenUsage());
+
+        // Callback if supplied (for Loop)
+        // 注意：如果有回调，说明可能还有后续循环（工具调用），不要在这里发送 bubble_end
+        // bubble_end 应该在整个循环真正结束时由 AgentOrchestrator 发送
+        if (onCompleteCallback != null) {
+            log.info("Response completed for {} ({} chars)", conversationId, fullContentBuilder.length());
+            EvalTranscript.write("Response completed for {}. Full content:\n{}", conversationId, fullContentBuilder);
+            flushPendingText();
+            onCompleteCallback.accept(response);
+        } else {
+            // 没有回调，说明是简单的单次响应，发送 bubble_end
+            flushPendingText();
+            sendSse("bubble_end", "{\"status\":\"finished\"}");
+        }
+    }
+
+    /** 本次请求的用量：发给前端并记账。每个 handler 只有一个终态（terminated），所以至多记一次。 */
+    private void reportUsage(dev.langchain4j.model.output.TokenUsage usage) {
         // Emit Token Usage to Frontend
-        if (response.tokenUsage() != null) {
-            dev.langchain4j.model.output.TokenUsage usage = response.tokenUsage();
+        if (usage != null) {
             int promptTokens = usage.inputTokenCount() != null ? usage.inputTokenCount() : 0;
             int completionTokens = usage.outputTokenCount() != null ? usage.outputTokenCount() : 0;
             int totalTokens = usage.totalTokenCount() != null ? usage.totalTokenCount() : (promptTokens + completionTokens);
@@ -1045,27 +1168,18 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         }
         
         // Record Usage
-        if (response.tokenUsage() != null) {
+        if (usage != null) {
             // This runs on the HTTP client's thread, before the turn's scope is set up again
             PlatformTurnScope.run(turnTag, () -> TokenUsageService.billedTo(billedTo, () -> tokenUsageService.recordUsage(
-                Long.parseLong(projectId), userId, modelId, response.tokenUsage(), conversationId,
+                Long.parseLong(projectId), userId, modelId, usage, conversationId,
                 cachedTokens, cacheWriteTokens, providerCost
             )));
         }
-        
-        // Callback if supplied (for Loop)
-        // 注意：如果有回调，说明可能还有后续循环（工具调用），不要在这里发送 bubble_end
-        // bubble_end 应该在整个循环真正结束时由 AgentOrchestrator 发送
-        if (onCompleteCallback != null) {
-            log.info("Response completed for {} ({} chars)", conversationId, fullContentBuilder.length());
-            EvalTranscript.write("Response completed for {}. Full content:\n{}", conversationId, fullContentBuilder);
-            flushPendingText();
-            onCompleteCallback.accept(response);
-        } else {
-            // 没有回调，说明是简单的单次响应，发送 bubble_end
-            flushPendingText();
-            sendSse("bubble_end", "{\"status\":\"finished\"}");
-        }
+    }
+
+    /** 这一轮没有给出回答、但编排器有现成的话可说（只写说明的那一轮，dev-board#2281）：当成空回答走正常收尾。 */
+    void completeWithoutAnswer() {
+        onCompleteCallback.accept(Response.from(AiMessage.from("")));
     }
     
     // Callback Interface
@@ -1082,10 +1196,25 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
 
     @Override
     public void onError(Throwable error) {
-        // 终态幂等：真实回调与看门狗超时可能竞争，只允许第一个进入
-        if (!terminated.compareAndSet(false, true)) return;
+        // 终态幂等：真实回调与看门狗超时可能竞争，只允许第一个进入。
+        // 看门狗的收尾可能轮到流线程来跑，本轮的语言要跟过去
+        String language = com.checkba.service.AppLanguageScope.current();
+        inTurn(true, () -> com.checkba.service.AppLanguageScope.run(language, () -> fail(error)));
+    }
+
+    private void fail(Throwable error) {
         cancelWatchdog();
+        release(false);
         log.error("Stream error for {} model={} provider={}", conversationId, modelId, LogSafe.provider(providerForLog()), LogSafe.trace(error));
+        // 没有给出回答的请求照样计费（dev-board#2894）：按给出空回答的这个模型记账，之后换不换模型都不影响
+        var empty = LlmErrorClassifier.emptyAnswer(error);
+        if (empty != null) {
+            try {
+                reportUsage(empty.tokenUsage());
+            } catch (RuntimeException e) {
+                log.warn("Usage of an empty answer was not recorded for {}: {}", conversationId, LogSafe.why(e));
+            }
+        }
         // 有编排器回调时把错误处置完全交给它：瞬时错误可能走自动重试，
         // 此时不能先发 error 事件（前端会渲染"执行中断"），是否发由回调决定。
         if (onErrorCallback != null) {

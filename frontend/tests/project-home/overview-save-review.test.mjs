@@ -397,16 +397,27 @@ run('刚按完回车、刚切走左栏就退出：等在途的那次；什么都
   idle.me.end()
 })
 
-run('退出时才发现已被别人改过，或正提示着：不盖掉、不悄悄丢，拦下这次退出，字还在；决定之后就能退', async (ctx) => {
+// dev-board#2954：存不上不再由退出守卫的保存段拦下（那样只有一句「没存上」、没得选），改由退出确认点名问他
+run('退出时才发现已被别人改过，或正提示着：不盖掉、不悄悄丢，字还在；退出确认点名这一栏，留下就不退，不保存才退', async (ctx) => {
   for (const shown of [false, true]) {
     const { w, me } = await quitting(ctx, 'workbench', 'client')
     w.db.fields.client = '同事的'
     if (shown) { await me.press('Enter'); await me.pass(1500) }
     const reply = await quit(me)
-    assert.deepEqual([reply.ok, reply.error, w.db.fields.client, me.input().value], [false, 'saveFailedProfile', '同事的', '我写的'], String(shown))
+    assert.deepEqual([reply.ok, w.db.fields.client, me.input().value], [true, '同事的', '我写的'], String(shown))
     assert.equal(me.home.$('.profile-conflict-text').textContent, '同事的')
-    await me.pass(1500); window.HTMLElement.prototype.focus.call(me.input()); await me.press('Escape')
-    assert.equal((await quit(me)).ok, true)
+    assert.equal(me.writes().peekDraft(3, 'client').value, '我写的', String(shown))
+    const { confirmQuitWithDrafts } = me.writes()
+    for (const confirm of [false, true]) {
+      let asked = null
+      globalThis.uni.showModal = (o) => { asked = o; o.success({ confirm }) }
+      let out
+      confirmQuitWithDrafts().then((v) => { out = v })
+      for (let i = 0; i < 120 && out === undefined; i++) await me.pass(50)
+      assert.equal(out, confirm, String(shown) + confirm)
+      assert.match(asked.content, new RegExp(t('projects.profileField.client')))
+    }
+    assert.equal(w.db.fields.client, '同事的', '退出确认不盖掉别人的')
     me.end()
   }
 })

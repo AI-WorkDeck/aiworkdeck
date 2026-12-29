@@ -40,6 +40,13 @@
       "operations": {
         "summary": { "access": "read", "requiredPermissions": ["worklog_read"] }
       }
+    },
+    "bidLeads": {
+      "operations": {
+        "status": { "access": "read", "requiredPermissions": ["network"] },
+        "search": { "access": "read", "requiredPermissions": ["network"] },
+        "detail": { "access": "read", "requiredPermissions": ["network"] }
+      }
     }
   }
 }

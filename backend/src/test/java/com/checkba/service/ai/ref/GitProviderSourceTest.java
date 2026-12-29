@@ -146,6 +146,23 @@ class GitProviderSourceTest {
 
     // ==================== read ====================
 
+    /** dev-board#2801: the linked repository can be a matter of ours, with files marked as not for the AI. */
+    @Test
+    void aFileMarkedInTheRepositorysOwnListIsNeitherListedNorRead() throws Exception {
+        linked(link(4L, "acme", "docs"));
+        when(client.listPaths(any(), anyString()))
+                .thenReturn(List.of(".awd/tree.json", "合同/青禾示例有限公司合同.docx", "合同/脱敏.docx"));
+        when(client.readFile(any(), anyString(), eq(".awd/tree.json"))).thenReturn(("{\"version\":2,\"nodes\":["
+                + "{\"relPath\":\"合同/青禾示例有限公司合同.docx\",\"aiBlocked\":true},{\"relPath\":\"合同/脱敏.docx\"}]}")
+                .getBytes(StandardCharsets.UTF_8));
+
+        assertThat(src.list(q)).extracting(RefEntry::ref).containsExactly("git:4:合同/脱敏.docx");
+        assertThatThrownBy(() -> src.read(q, "4:合同/青禾示例有限公司合同.docx", null))
+                .isInstanceOf(RefSourceException.class).hasMessageContaining("不给 AI 看").hasMessageNotContaining("青禾");
+        assertThatThrownBy(() -> src.read(q, "4:.awd/tree.json", null)).isInstanceOf(RefSourceException.class);
+        org.mockito.Mockito.verifyNoInteractions(extractor);
+    }
+
     @Test
     void readsBytesThroughTheSharedExtractor() throws Exception {
         AddinGitRepoLink l = link(4L, "acme", "docs");
@@ -165,7 +182,7 @@ class GitProviderSourceTest {
     @Test
     void locatorOnAnUnopenedFileIsAnnouncedNotSwallowed() throws Exception {
         linked(link(4L, "acme", "docs"));
-        when(client.readFile(any(), anyString(), anyString()))
+        when(client.readFile(any(), anyString(), eq("a/x.docx")))
                 .thenReturn("bytes".getBytes(StandardCharsets.UTF_8));
         when(extractor.extractBytes(anyString(), any())).thenReturn("正文");
 

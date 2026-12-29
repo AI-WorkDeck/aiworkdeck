@@ -18,6 +18,9 @@ Playbook 最多完整读取 200 万字符，超限拒绝，不将截断正文当
 
 dev-board#181（后端部分）+ #182 + #541（DOC 第四类实体）。
 
+## 「不给 AI 看」的文件（dev-board#2801）
+解析、对照卷宗、审阅表、抽取运行在把正文交给模型前都要过 `ProjectFileAccessService.aiRefusal`；抽取运行排队后还要再查一次（排队期间可能刚设上）。审阅表交给 AI 的快照去掉来自这类原件的行并告知行数，表本身对律师不变。契约见 `ref/ai-chat/ai-blocked-files.md`。
+
 ## 关键文件
 
 ### 本地写作词库与选区查询（dev-board#538）
@@ -128,7 +131,9 @@ startParse（同步）：写权限 → 文件校验 → 单飞闸 → 落 RUNNIN
   ↓ executor（专用 2 线程池，整段包在 PlatformAiUserScope.run(userId, …) 里）
 ① 读取文档   DocumentTextService.extractText，超 insight.max-chars 截断并在 phase 里写明
 ② 确定性预抽取  案号正则 + 书名号法规正则 + 书名号文档正则（正则那条腿保证下限，永不漏不编）
-③ 逐块 LLM 抽取  chunk-chars=10000 / overlap=500，每块一次 getAuxChatModel().generate
+③ 逐块 LLM 抽取  chunk-chars=10000 / overlap=500，每块一次 getSmallHelperModel().generate
+                （#2910：百炼目录有 qwen3.8-flash 且没自选辅助模型时用它，否则同 getAuxChatModel；深入审校仍用 getAuxChatModel）
+                引文里带原始制表符也能读，不因此丢整块
                 单块失败只跳过这一块；每块记一笔 token_usage
 ④ 合并去重   按 (kind, normKey)，出处累加（上限 max-mentions），展示名取最长的
 ④' 文档匹配   resolveDocFiles：DOC 候选对项目文件树，命中的 normKey 改写成 `file:<id>` 后**再合并一次**
@@ -547,7 +552,7 @@ cd backend && mvn clean test                      # 全量（跨类常量内联�
 - `ExternalProviderResolver` 在官方桌面运行时把付费服务固定到平台网关，防止历史 BYOK 或非法 LOCAL 档绕过账户；仅本地 ASR 保留 LOCAL。TTS、本地审校、DOC 项目内文件匹配不产生平台费用，不受此限制。
 
 首次全文核验、单条刷新、编辑器右键「在线查询」（`writingAssistanceHost` 的 `tellPrice`）前先告知法规检索 / 企业信息的单价（`utils/priceNoticeGate.js`，dev-board#2827），用户可取消；
-价格取不到就直接继续。规则见 licensing-billing.md「应用里的价格与文案」。
+价格取不到就直接继续。规则见 ref/licensing-billing/prices.md「应用里的价格与文案」。
 
 ## 法条选区查询与企查查模糊匹配提示（dev-board#1289/#1290，2026-10-15）
 

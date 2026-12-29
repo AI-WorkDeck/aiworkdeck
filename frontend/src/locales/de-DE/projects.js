@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "Wartet auf Computer · {device}",
   "catalogLoadingFiles": "Dateien werden geladen. Sie können diese Liste schließen oder ein anderes Projekt auswählen.",
   "catalogCancelled": "Warten beendet",
-  "catalogDeviceUnavailableHelp": "Öffnen Sie AI WorkDeck auf {device} und aktualisieren Sie dann, um die Dateien abzurufen.",
+  "catalogDeviceUnavailableHelp": "Öffnen Sie [[brand]] auf {device} und aktualisieren Sie dann, um die Dateien abzurufen.",
   "catalogOtherLocations": "Andere Speicherorte",
   "catalogAvailabilityLocal": "Hier",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Verfügbar",
-  "catalogAvailabilityWaiting": "Wartet auf Computer"
+  "catalogAvailabilityWaiting": "Wartet auf Computer",
+  "unsaved": {
+    "mark": "Nicht gespeichert",
+    "conflictMark": "Nicht gespeichert: anderswo geändert",
+    "saveAgain": "Erneut speichern",
+    "leaveTitle": "Einige Falldaten sind nicht gespeichert",
+    "leaveBody": "Nicht gespeichert: {fields}. Wenn Sie ohne Speichern gehen, gehen diese Änderungen verloren.",
+    "stay": "Hier bleiben",
+    "discardLeave": "Nicht speichern, verlassen",
+    "listSep": ", "
+  }
 }

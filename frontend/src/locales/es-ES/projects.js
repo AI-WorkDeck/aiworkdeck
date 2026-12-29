@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "Esperando al equipo · {device}",
   "catalogLoadingFiles": "Cargando archivos. Puede cerrar esta lista o seleccionar otro proyecto.",
   "catalogCancelled": "Se detuvo la espera",
-  "catalogDeviceUnavailableHelp": "Abra AI WorkDeck en {device} y actualice para recuperar los archivos.",
+  "catalogDeviceUnavailableHelp": "Abra [[brand]] en {device} y actualice para recuperar los archivos.",
   "catalogOtherLocations": "Otras ubicaciones",
   "catalogAvailabilityLocal": "Aquí",
   "catalogAvailabilityCloud": "Nube",
   "catalogAvailabilityRemote": "Disponible",
-  "catalogAvailabilityWaiting": "Esperando al equipo"
+  "catalogAvailabilityWaiting": "Esperando al equipo",
+  "unsaved": {
+    "mark": "Sin guardar",
+    "conflictMark": "Sin guardar: modificado en otro lugar",
+    "saveAgain": "Guardar de nuevo",
+    "leaveTitle": "Hay datos del asunto sin guardar",
+    "leaveBody": "Sin guardar: {fields}. Si sale sin guardar, estos cambios se perderán.",
+    "stay": "Quedarse aquí",
+    "discardLeave": "No guardar y salir",
+    "listSep": ", "
+  }
 }

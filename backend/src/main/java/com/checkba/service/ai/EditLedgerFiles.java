@@ -24,7 +24,7 @@ import java.util.stream.Stream;
  * Where {@link EditStateLedger} records survive a backend restart or app relaunch (dev-board#2604).
  *
  * <p>A record holds document text as the AI left it, so it is written to disk <b>only in desktop local mode</b>,
- * on the user's own machine ({@code ~/.aiworkdeck/edit-ledger}). On a team server, the official cloud backend or
+ * on the user's own machine ({@code edit-ledger} in the data folder of the brand). On a team server, the official cloud backend or
  * the web workbench nothing is written: the ledger stays in memory and a restart falls back to the "may have
  * changed" note. Layout: {@code <dir>/<hash(user)>/<hash(conversation)>/<hash(file)>.json}, directories 0700 and
  * files 0600; at most {@link EditStateLedger#MAX_ENTRIES} files. Deleting a conversation or an account deletes its
@@ -50,11 +50,11 @@ public class EditLedgerFiles {
         this.dir = dir;
     }
 
-    /** {@code ~/.aiworkdeck/edit-ledger}, or {@code -Dawd.editLedger.dir}. */
+    /** {@code edit-ledger} in the data folder of the brand, or {@code -Dawd.editLedger.dir}. */
     static Path defaultDir() {
         String override = System.getProperty("awd.editLedger.dir");
         if (override != null && !override.isBlank()) return Path.of(override);
-        return Path.of(System.getProperty("user.home"), ".aiworkdeck", "edit-ledger");
+        return com.checkba.brand.BrandConfig.get().dataDir().resolve("edit-ledger");
     }
 
     boolean persistent() {

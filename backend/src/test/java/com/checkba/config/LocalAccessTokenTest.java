@@ -38,7 +38,7 @@ class LocalAccessTokenTest {
             var body = mapper.readTree(response.getContentAsString());
             assertEquals("LOCAL_CREDENTIAL_REQUIRED", body.get("reason").asText());
             assertEquals("localAccessDenied", body.get("messageKey").asText());
-            assertEquals(texts.get(locale.code()).asText(), body.get("message").asText());
+            assertEquals(com.checkba.brand.BrandConfig.get().resolve(texts.get(locale.code()).asText(), locale.code()), body.get("message").asText());
             assertFalse(body.get("message").asText().isBlank());
         }
     }
@@ -127,7 +127,7 @@ class LocalAccessTokenTest {
             assertAdmission(foreign, r, false);
         }
         assertEquals(42L, service.resolveUserId(issued.plaintext()));
-        for (String path : new String[]{"/api/mcp-server/enable", "/api/auth/device-token/issue-local", "/api/projects/open-local", "/api/admin/config", "/api/local-core/projects/1/files/1/content"}) {
+        for (String path : new String[]{"/api/mcp-server/enable", "/api/auth/device-token/issue-local", "/api/projects/open-local", "/api/admin/config", "/api/local-core/projects/1/files/1/content", "/api/remote-access", "/api/remote-access/pending/p1"}) {
             var r = request("POST", path, null); r.addHeader("X-Session-Id", issued.plaintext());
             assertAdmission(own, r, false);
         }

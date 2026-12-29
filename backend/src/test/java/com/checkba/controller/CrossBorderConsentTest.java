@@ -98,4 +98,37 @@ class CrossBorderConsentTest {
         assertEquals("AWD_CLOUD", stored.get("ai.activeProvider"));
         assertFalse(consent.hasConsent());
     }
+
+    @Test
+    @DisplayName("保存设置：默认模型真的改了才记成「管理员选过」；旧客户端把原值原样送回来不算（dev-board#2989）")
+    void onlyAChangedDefaultModelCountsAsChosen() {
+        stored.put("ai.defaultModel", "moonshotai/kimi-k3");
+        saveDefaultModel("moonshotai/kimi-k3");
+        assertFalse(stored.containsKey("ai.defaultModel.chosen"));
+        saveDefaultModel("deepseek/deepseek-v4-pro");
+        assertEquals("deepseek/deepseek-v4-pro", stored.get("ai.defaultModel"));
+        assertEquals("deepseek/deepseek-v4-pro", stored.get("ai.defaultModel.chosen"));
+    }
+
+    private void saveDefaultModel(String id) {
+        User admin = new User();
+        admin.setId(1L);
+        AdminConfigController.AiConfig ai = new AdminConfigController.AiConfig();
+        ai.setDefaultModel(id);
+        var request = new AdminConfigController.AdminConfigUpdateRequest();
+        request.setAi(ai);
+        CrossBorderConsentService consent = consent();
+        var users = mock(com.checkba.repository.UserRepository.class);
+        when(users.findById(1L)).thenReturn(java.util.Optional.of(admin));
+        var access = mock(com.checkba.service.AdminAccessService.class);
+        when(access.isAdmin(any())).thenReturn(true);
+        var models = mock(com.checkba.service.ai.ChatModelFactory.class);
+        when(models.isSavableOfficialModel(anyString())).thenReturn(true);
+        var controller = new AdminConfigController(settings, users, mock(AiModelProperties.class), access,
+                new com.fasterxml.jackson.databind.ObjectMapper(), models, consent);
+        try (var auth = org.mockito.Mockito.mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(1L);
+            assertEquals(200, controller.updateAdminConfig("s", request).getStatusCode().value());
+        }
+    }
 }

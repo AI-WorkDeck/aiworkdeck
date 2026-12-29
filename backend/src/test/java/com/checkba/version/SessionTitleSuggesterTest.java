@@ -145,6 +145,38 @@ class SessionTitleSuggesterTest {
         assertFalse(digest.contains("备忘"), digest);
     }
 
+    /** dev-board#2801: neither the text nor any name of a file kept from the AI, the name before a rename included. */
+    @Test
+    void digestLeavesOutFilesKeptFromTheAi() throws Exception {
+        long pid = 33L;
+        Files.createDirectories(project(pid));
+        Files.writeString(project(pid).resolve("青禾示例有限公司合同.txt"), "甲方：青禾示例有限公司");
+        Files.writeString(project(pid).resolve("备忘.txt"), "一");
+        ProjectFile original = new ProjectFile();
+        original.setProjectId(pid);
+        original.setName("青禾示例有限公司合同.txt");
+        original.setFilePath("projects/33/青禾示例有限公司合同.txt");
+        original.setIsFolder(false);
+        fileRepo.save(original);
+        svc.enableVersionRecording(pid, "陆知微", "lawyer@example.test");
+
+        original.setAiBlocked(true);
+        original.setName("原件.txt");
+        original.setFilePath("projects/33/原件.txt");
+        Files.move(project(pid).resolve("青禾示例有限公司合同.txt"), project(pid).resolve("原件.txt"));
+        Files.writeString(project(pid).resolve("原件.txt"), "甲方：青禾示例有限公司\n第二条");
+        Files.writeString(project(pid).resolve("备忘.txt"), "二");
+
+        SessionTitleSuggester s = suggester();
+        s.setManifests(manifestSvc);
+        String digest = s.digest(pid);
+        assertTrue(digest.contains("+ 二"), digest);
+        assertFalse(digest.contains("青禾") || digest.contains("原件") || digest.contains("第二条"), digest);
+
+        original.setAiBlocked(false);
+        assertTrue(s.digest(pid).contains("青禾"), "switched back, it is summarised again");
+    }
+
     @Test
     void suggestCleansTheModelReplyAndRefusesWhenNothingChanged() throws Exception {
         long pid = 31L;

@@ -36,7 +36,7 @@
 
     <div
       v-if="open"
-      class="awd-lang-dropdown"
+      class="awd-lang-dropdown awd-float"
       role="listbox"
       :aria-label="$t('common.languagePickerLabel')"
       @keydown="onDropdownKeydown"

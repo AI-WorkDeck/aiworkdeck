@@ -59,7 +59,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>账户已连接（本机持有 awdk_）时自动工作，零配置：
  * <ul>
- *   <li>用 awdk_ 到云中转后端换 awdt_ 设备令牌（存 ~/.aiworkdeck/mobile-relay.json，0600）；</li>
+ *   <li>用 awdk_ 到云中转后端换 awdt_ 设备令牌（存 ${awd.data-dir}/mobile-relay.json，0600）；</li>
  *   <li>周期把本机项目清单 {key, name} 推到云端目录（手机端「选择项目」的数据源）；</li>
  *   <li>轮询中转区取回现场影像，落到项目「现场影像/YYYY-MM-DD/」，落盘成功即 ACK
  *       （云端 ACK 后立即删 blob——落地即删）。</li>
@@ -90,6 +90,7 @@ public class MobileRelayClientService {
     @Autowired(required = false) private com.checkba.repository.CloudConnectionRepository cloudConnections;
     @Autowired(required = false) private com.checkba.service.task.ProjectTaskService mobileTasks;
     @Autowired(required = false) private com.checkba.service.ProjectProfileService mobileProfiles;
+    @Autowired(required = false) private com.checkba.service.ProjectFileAccessService mobileFileAccess;
     @Autowired(required=false) private DesktopAssistantCopyImportService assistantCopyImporter;
     @Autowired(required=false) private com.checkba.repository.DesktopAssistantCopyReceiptRepository assistantCopyReceipts;
     private final AtomicBoolean assistantCopyRunning = new AtomicBoolean();
@@ -681,6 +682,8 @@ public class MobileRelayClientService {
                     entry.put("path", listEntryPath(file, byId)); entry.put("isFolder", folder);
                     entry.put("parentId", file.getParentId() == null ? null : file.getParentId().toString());
                     entry.put("size", file.getFileSize() == null ? 0L : file.getFileSize());
+                    // The copy stays for the lawyer's phone; the phone assistant must not read it (dev-board#2801)
+                    if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) entry.put("aiBlocked", true);
                 }
                 manifest.put("totalCount", entries.size());
                 backupJson(session, "PUT", "/api/mobile/backup/manifest", manifest);
@@ -1015,7 +1018,7 @@ public class MobileRelayClientService {
         while (receiptItems.size() > 100) receiptItems.remove(receiptItems.keySet().iterator().next());
     }
 
-    /** 持久化结构：~/.aiworkdeck/mobile-relay.json */
+    /** 持久化结构：${awd.data-dir}/mobile-relay.json */
     public static class RelayState {
         public String deviceId;
         public String token;
@@ -1028,8 +1031,8 @@ public class MobileRelayClientService {
             @Value("${mobile.relay.enabled:true}") boolean enabled,
             @Value("${security.local-mode:false}") boolean localMode,
             @Value("${mobile.relay.base-url:}") String configuredBaseUrl,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String accountBaseUrl,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${ai.account.base-url}") String accountBaseUrl,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             AccountService accountService,
             LocalIdentityService localIdentityService,
             ProjectRepository projectRepository,
@@ -1144,6 +1147,8 @@ public class MobileRelayClientService {
                     StringBuilder context = new StringBuilder("Project: ").append(project.getName()).append('\n');
                     context.append("Profile: ").append(mobileProfiles.getProfileFor(localIdentityService.localUserId(), project.getId())).append('\n');
                     context.append("Tasks: ").append(mobileTasks.listByProjectFor(localIdentityService.localUserId(), project.getId(), null, null, null));
+                    if (mobileFileAccess != null)
+                        context = new StringBuilder(mobileFileAccess.hideBlockedNames(project.getId(), context.toString()));
                     if (context.length() > 23_900) context.setLength(23_900);
                     if (context.length() == 23_900) context.append("\n[Context truncated; consult source files for detail.]");
                     ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId())
@@ -1270,7 +1275,7 @@ public class MobileRelayClientService {
                 if (cloudId != null) e.put("cloudProjectId", cloudId);
             }
             // 空清单不推送：同一台机器上 e2e/dev/优化者等多个后端实例共享同一份
-            // ~/.aiworkdeck/mobile-relay.json 的 relay 身份，测试实例本地库是空的，
+            // ${awd.data-dir}/mobile-relay.json 的 relay 身份，测试实例本地库是空的，
             // 推空清单会把真桌面端的云端目录整批顶成 0 行（服务端也有守卫，这里从源头掐掉）。
             if (arr.isEmpty()) {
                 log.info("手机同步：本机项目清单为空，跳过目录推送（防空清单顶掉云端目录）");
@@ -2682,11 +2687,14 @@ public class MobileRelayClientService {
         if (!assignmentRelayEnabled || desktopAssignmentRelayHandler == null || !active()) return;
         if (assignmentRelayUnsupported) return;
         try {
+            // 远程访问（dev-board#1918）：没打开时云端当场回绝，不把请求发过来
+            String workbench = desktopAssignmentRelayHandler.workbenchCapability();
             HttpResponse<String> resp = authed("GET",
                     "/api/mobile/assignments/relay/requests?deviceId=" + deviceId()
+                            + (workbench == null ? "" : "&workbench=" + workbench)
                             // 助理动作（dev-board#2588）：mobile.relay.assistants-enabled=false 时云端不会把它们发过来
                             + "&assistants=" + (desktopAssignmentRelayHandler.assistantsEnabled()
-                            ? MobileAssignmentRelayStore.ASSISTANTS_ON : MobileAssignmentRelayStore.ASSISTANTS_OFF), null);
+                            ? MobileAssignmentRelayStore.ON : MobileAssignmentRelayStore.OFF), null);
             if (resp == null) return;
             if (resp.statusCode() == 404) {
                 assignmentRelayUnsupported = true;
@@ -2846,8 +2854,8 @@ public class MobileRelayClientService {
 
     private String relayBaseUrl(String accountBaseUrl) {
         if (!configuredBaseUrl.isBlank()) return configuredBaseUrl;
-        return com.checkba.version.OfficialCloudEndpoint.isInternationalSite(accountBaseUrl)
-                ? "https://addin.workdeck.ai" : "https://addin.aiworkdeck.com";
+        return com.checkba.brand.BrandConfig.get().host(
+                com.checkba.version.OfficialCloudEndpoint.siteOf(accountBaseUrl), "cloudBackend");
     }
 
     private String tokenBaseUrl(String token) {

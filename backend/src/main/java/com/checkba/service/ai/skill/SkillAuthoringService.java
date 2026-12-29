@@ -257,8 +257,8 @@ public class SkillAuthoringService {
         opts.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
         opts.setAllowUnicode(true);
         opts.setWidth(Integer.MAX_VALUE);
-        String header = "# " + LangText.of("由 AI WorkDeck 在本机创建（一句话写 Skill）",
-                "Created on this computer by AI WorkDeck (one-sentence skill)") + "\n";
+        String header = "# " + LangText.branded("由 [[brand]] 在本机创建（一句话写 Skill）",
+                "Created on this computer by [[brand]] (one-sentence skill)") + "\n";
         return header + new Yaml(opts).dump(map);
     }
 

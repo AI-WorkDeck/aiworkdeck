@@ -6,6 +6,7 @@ export default {
   "contracts": "{amount} cukup untuk menyemak kira-kira {count} kontrak sekitar 10 halaman",
   "laws": "{amount} cukup untuk kira-kira {count} carian undang-undang atau kes",
   "aiUse": "Penggunaan AI bernilai {monthly}, paling banyak {weekly} seminggu",
+  "aiUseNoWeek": "Penggunaan AI bernilai {monthly} setiap 30 hari",
   "storage": "{size} storan awan",
   "listTitle": "Berapa kos setiap satu",
   "law": "Carian undang-undang atau kes",

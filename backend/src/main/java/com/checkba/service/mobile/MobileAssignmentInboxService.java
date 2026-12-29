@@ -63,7 +63,7 @@ public class MobileAssignmentInboxService {
     public static final String STATUS_OFFLINE = "OFFLINE";
     public static final String STATUS_NO_DESKTOP = "NO_DESKTOP";
     public static final String STATUS_TIMEOUT = "TIMEOUT";
-    /** 桌面端不认识这个动作：手机提示更新电脑上的 AI WorkDeck（dev-board#2588）。 */
+    /** 桌面端不认识这个动作：手机提示更新电脑上的 本产品（dev-board#2588）。 */
     public static final String STATUS_UPDATE_REQUIRED = "UPDATE_REQUIRED";
 
     public static final String NUDGE_KIND = "assignment";
@@ -442,6 +442,24 @@ public class MobileAssignmentInboxService {
             if (!outcome.ok()) throw MobileAssistantRelayException.fromDesktop(outcome.code(), outcome.error());
             return withDesktop("CHAT_HISTORY".equals(action) ? DesktopAssistantRelayService.bounded(outcome.data()) : outcome.data(),
                     STATUS_ONLINE, target);
+        });
+    }
+
+    /** 远程工作台的一次中转（dev-board#1918）：只转交，核对都在电脑上做。必须指明是哪台电脑，编号在签名里。 */
+    CompletableFuture<Map<String, Object>> relayWorkbench(Long userId, String deviceId, String action, Map<String, Object> params) {
+        TargetDevice target = resolveTargetDevice(userId, deviceId);
+        if (target == null) return CompletableFuture.completedFuture(withDesktop(Map.of(), STATUS_NO_DESKTOP, null));
+        if (!target.online()) return CompletableFuture.completedFuture(withDesktop(Map.of(), STATUS_OFFLINE, target));
+        return exchangeWithDesktop(userId, target, action, params, outcome -> {
+            if (outcome.timedOut()) return withDesktop(Map.of(), STATUS_TIMEOUT, target);
+            if (MobileAssistantRelayException.UNKNOWN_ACTION.equals(outcome.code())) {
+                return withDesktop(Map.of(), STATUS_UPDATE_REQUIRED, target);
+            }
+            if (!outcome.ok()) {
+                throw RemoteAccessText.has(outcome.code()) ? new RemoteAccessException(outcome.code())
+                        : MobileAssistantRelayException.fromDesktop(outcome.code(), outcome.error());
+            }
+            return withDesktop(outcome.data(), STATUS_ONLINE, target);
         });
     }
 

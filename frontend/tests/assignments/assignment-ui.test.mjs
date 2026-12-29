@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { createRequire } from 'node:module'
 import * as format from '../../src/utils/assignmentFormat.js'
 import { ICONS } from '../../src/config/icons.js'
@@ -474,6 +475,12 @@ test('entry detail: a run that stopped reading at its spending limit says so in 
     await tick()
     assert.equal(h.host.querySelector('.aed-stopped-reading').textContent.trim(), line, reason)
   }
+})
+
+test('entry detail: a run finished by the backup model names that model', async t => {
+  const f = mount(t, Detail(entryDeps({ getAssignmentEntry: async () => baseEntry({ answeredModel: 'Kimi K3' }), decideAssignmentEntry: async () => ({}), retryAssignmentEntry: async () => ({}) }, fakeUni())), { notice })
+  await tick()
+  assert.equal(f.host.querySelector('.aed-answered-model').textContent.trim(), '由 Kimi K3 回答')
 })
 
 // 拍摄走查 s1 #22/#23: what 接受 and 忽略 do, in one quiet line under the two buttons; not on a failed entry.

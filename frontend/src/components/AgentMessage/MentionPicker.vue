@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <view
-    class="mention-picker"
+    class="mention-picker awd-float"
     :class="{ 'is-below': placement === 'bottom' }"
     role="listbox"
     :aria-label="title || $t('chat.mentionTitle')"

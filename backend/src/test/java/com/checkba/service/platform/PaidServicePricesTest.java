@@ -259,4 +259,39 @@ class PaidServicePricesTest {
         });
         assertEquals(List.of("cn:a#1", "cn:a#1"), seen);
     }
+
+    @Test
+    @DisplayName("精确 op 单价：不回落通配价，国际站亚美分精确值保留小数位而非粗暴四舍五入到整分")
+    void exactOpPriceTextMatchesExactOpAndPreservesSubCentPrecision() throws Exception {
+        PaidServicePrices p = prices();
+
+        // Only wildcard qichacha/* exists -> exactOpPriceText("qichacha", "search_tenders") MUST return null (never fall back to *)
+        PaidServicePrices.Quote wildcardOnly = p.lookUp();
+        assertNull(p.exactOpPriceText(wildcardOnly, "qichacha", "search_tenders"));
+
+        // Exact op on cn: 36 cents -> ¥0.36 / 次
+        answers("""
+                {"pricing":[
+                  {"service":"qichacha","op":"*","unit":"call","enabled":true,"creditsPerUnit":12},
+                  {"service":"qichacha","op":"search_tenders","unit":"call","enabled":true,"creditsPerUnit":36}
+                ]}""");
+        PaidServicePrices.Quote cnQuote = p.lookUp();
+        assertEquals("¥0.36 / 次", p.exactOpPriceText(cnQuote, "qichacha", "search_tenders"));
+        assertEquals("¥0.36 / 次", p.cachedExactOpPriceText("qichacha", "search_tenders"));
+        assertNull(p.exactOpPriceText(cnQuote, "qichacha", "get_tender_detail"));
+
+        // Exact op on intl with sub-cent exactCentsPerUnit (5.3683272 cents -> $0.0537 / 次) and whole cent (36 -> $0.36 / 次)
+        when(site.currentSite()).thenReturn("intl");
+        answers("""
+                {"pricing":[
+                  {"service":"qichacha","op":"*","unit":"call","enabled":true,"exactCentsPerUnit":1.7894424},
+                  {"service":"qichacha","op":"search_tenders","unit":"call","enabled":true,"exactCentsPerUnit":5.3683272},
+                  {"service":"qichacha","op":"get_tender_detail","unit":"call","enabled":true,"exactCentsPerUnit":36}
+                ]}""");
+        PaidServicePrices.Quote intlQuote = p.lookUp();
+        assertEquals("$0.0537 / 次", p.exactOpPriceText(intlQuote, "qichacha", "search_tenders"),
+                "sub-cent intl price must keep 4-decimal precision instead of rounding to $0.05");
+        assertEquals("$0.36 / 次", p.exactOpPriceText(intlQuote, "qichacha", "get_tender_detail"),
+                "whole-cent intl price keeps 2-decimal formatting");
+    }
 }

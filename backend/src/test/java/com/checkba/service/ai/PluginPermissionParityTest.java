@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PluginPermissionParityTest {
 
     static final List<String> CANONICAL = List.of("file_read", "file_write", "network", "editor", "ai", "im",
-            "notifications", "lawfirm", "speech", "tasks", "clipboard", "worklog_read");
+            "notifications", "lawfirm", "speech", "tasks", "clipboard", "worklog_read", "project_create");
 
     private static final Path ROOT = Path.of("..");
     private static final ObjectMapper JSON = new ObjectMapper();

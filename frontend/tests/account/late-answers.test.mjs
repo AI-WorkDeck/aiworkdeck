@@ -124,7 +124,7 @@ const EMPTY = { loaded: false, available: true, balanceCents: null }
 function settings() {
   const b = queue(), p = queue(), m = queue(), state = { account: 0 }
   const deps = { getAccountBalance: b.ask, getPlatformPrices: p.ask, getAccountMembership: m.ask, getCloudAccountGeneration: () => state.account }
-  const page = { siteInUse: 'cn', prices: null, walletData: { ...EMPTY }, membershipData: null }
+  const page = { siteInUse: 'cn', showTiers: true, prices: null, walletData: { ...EMPTY }, membershipData: null }
   page.loadWallet = method('components/admin/AdminPane.vue', 'loadWallet', deps)
   return { b, p, m, state, page }
 }

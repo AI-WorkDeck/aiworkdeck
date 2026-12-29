@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.checkba.testsupport.OfficeFixtures.docx;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -60,7 +61,7 @@ class LocalCoreVersionHandoffTest {
         root = Files.createDirectory(temporary.resolve("storage"));
         journal = Files.createDirectory(temporary.resolve("journal"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         document = Files.createDirectories(root.resolve("projects/101")).resolve("contract.docx");
-        Files.writeString(document, "AAAA");
+        Files.write(document, docx("AAAA"));
         database = new JdbcDataSource();
         database.setURL("jdbc:h2:file:" + temporary.resolve("profile") + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE");
         sql("CREATE TABLE app_users(id BIGINT PRIMARY KEY, username VARCHAR UNIQUE, display_name VARCHAR, avatar_url VARCHAR, role VARCHAR, subscription_type VARCHAR, phone VARCHAR, verified_email VARCHAR, totp_enabled BOOLEAN)");
@@ -71,7 +72,7 @@ class LocalCoreVersionHandoffTest {
         sql("CREATE TABLE dd_submission(project_id BIGINT, file_ids_json VARCHAR)");
         sql("INSERT INTO app_users(id,username,display_name,role) VALUES(11,'actual-author','Actual Author','USER')");
         sql("INSERT INTO project(id,name,project_type,user_id,uid) VALUES(101,'Project','CASE',11,'project-101')");
-        sql("INSERT INTO project_file(id,project_id,is_folder,name,file_type,file_size,file_path,user_id,client_visible,is_deleted,uid) VALUES(1001,101,FALSE,'contract.docx','docx',4,'projects/101/contract.docx',11,FALSE,FALSE,'file-1001')");
+        sql("INSERT INTO project_file(id,project_id,is_folder,name,file_type,file_size,file_path,user_id,client_visible,is_deleted,uid) VALUES(1001,101,FALSE,'contract.docx','docx',?,'projects/101/contract.docx',11,FALSE,FALSE,'file-1001')", Files.size(document));
         var store = new LocalCoreStore(database, root); store.selectIdentity(11);
         content = new LocalCoreContentService(database, store, journal, "handoff-fixture", 1024 * 1024);
         projects = mock(ProjectRepository.class);
@@ -141,7 +142,7 @@ class LocalCoreVersionHandoffTest {
 
     private void save(String next) throws Exception {
         String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(document)));
-        byte[] bytes = next.getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = docx(next);
         content.save(new LocalCoreContentService.SaveRequest(UUID.randomUUID(), 101, 1001, "file-1001", 11, hash, bytes.length),
                 new ByteArrayInputStream(bytes));
     }
@@ -154,13 +155,13 @@ class LocalCoreVersionHandoffTest {
         save("BBBB"); save("CCCC");
         handoff(content);
         assertTrue(content.beforeImagesForHandoff().isEmpty());
-        assertEquals("AAAA", new String(repos.readBlobAtCommit(101, "HEAD", "contract.docx"), StandardCharsets.UTF_8));
-        assertEquals("CCCC", Files.readString(document));
+        assertArrayEquals(docx("AAAA"), repos.readBlobAtCommit(101, "HEAD", "contract.docx"));
+        assertArrayEquals(docx("CCCC"), Files.readAllBytes(document));
         assertEquals("Actual Author", repos.log(101, "HEAD", 1).get(0).authorName());
         assertEquals("file-1001", manifests.readAtRef(101, "HEAD").nodes().get(0).uid());
         assertFalse(repos.pendingChanges(101).isEmpty());
         assertNotNull(repos.commitAll(101, "saved", "auto", null, "Actual Author", "author@example.test"));
-        assertEquals("CCCC", new String(repos.readBlobAtCommit(101, "HEAD", "contract.docx"), StandardCharsets.UTF_8));
+        assertArrayEquals(docx("CCCC"), repos.readBlobAtCommit(101, "HEAD", "contract.docx"));
         verifyNoInteractions(events, scheduler);
     }
 
@@ -188,17 +189,21 @@ class LocalCoreVersionHandoffTest {
         handoff(content);
         assertTrue(content.beforeImagesForHandoff().isEmpty()); assertFalse(repos.isInitialized(101));
         lifecycle.setAutoEnableForTest(true); save("DDDD"); handoff(content);
-        assertEquals("CCCC", new String(repos.readBlobAtCommit(101, "HEAD", "contract.docx"), StandardCharsets.UTF_8));
-        assertEquals("DDDD", Files.readString(document));
+        assertArrayEquals(docx("CCCC"), repos.readBlobAtCommit(101, "HEAD", "contract.docx"));
+        assertArrayEquals(docx("DDDD"), Files.readAllBytes(document));
     }
 
     @Test void guardrailIncludesLargerBeforeBytesEvenAfterTheCurrentDocumentShrank() throws Exception {
-        Files.writeString(document, "a larger original document");
+        byte[] larger = docx(new java.util.Random(2891).ints(4096, 'a', 'z' + 1)
+                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString());
+        int limit = docx("small").length + 512;
+        assertTrue(larger.length > limit, "Only the before-image may exceed the size guardrail");
+        Files.write(document, larger);
         sql("UPDATE project_file SET file_size=? WHERE id=1001", Files.size(document));
-        save("small"); lifecycle.setGuardrailForTest(10, 100);
+        save("small"); lifecycle.setGuardrailForTest(limit, 100);
         handoff(content);
         assertTrue(content.beforeImagesForHandoff().isEmpty()); assertFalse(repos.isInitialized(101));
-        assertEquals("small", Files.readString(document));
+        assertArrayEquals(docx("small"), Files.readAllBytes(document));
     }
 
     @Test void metadataPathChangeAndUnmarkedUnbornRepoFailWithoutAck() throws Exception {
@@ -227,18 +232,18 @@ class LocalCoreVersionHandoffTest {
     }
 
     @Test void looseExternalFilesAreAcknowledgedWithoutCreatingVersionMetadata() throws Exception {
-        document = temporary.resolve("external.docx"); Files.writeString(document, "AAAA");
+        document = temporary.resolve("external.docx"); Files.write(document, docx("AAAA"));
         sql("UPDATE project SET project_type='LOOSE_FILES' WHERE id=101");
         sql("UPDATE project_file SET file_path='projects/101/loose/item', external_path=? WHERE id=1001", document.toString());
         save("BBBB"); handoff(content);
         assertTrue(content.beforeImagesForHandoff().isEmpty());
-        assertFalse(repos.isInitialized(101)); assertEquals("BBBB", Files.readString(document));
+        assertFalse(repos.isInitialized(101)); assertArrayEquals(docx("BBBB"), Files.readAllBytes(document));
         assertFalse(Files.exists(root.resolve("projects/101/.awd")));
     }
 
     @Test void fileCountGuardrailAcknowledgesWithoutCreatingHistory() throws Exception {
         Files.writeString(document.resolveSibling("other.txt"), "other");
-        save("BBBB"); lifecycle.setGuardrailForTest(1024, 1);
+        save("BBBB"); lifecycle.setGuardrailForTest(1024 * 1024, 1);
         handoff(content);
         assertTrue(content.beforeImagesForHandoff().isEmpty()); assertFalse(repos.isInitialized(101));
     }
@@ -249,7 +254,7 @@ class LocalCoreVersionHandoffTest {
         sql("UPDATE project SET local_root=? WHERE id=101", changedRoot.toString());
         assertThrows(VersionException.class, () -> handoff(content));
         assertEquals(1, content.beforeImagesForHandoff().size());
-        assertEquals("BBBB", Files.readString(document)); assertFalse(repos.isInitialized(101));
+        assertArrayEquals(docx("BBBB"), Files.readAllBytes(document)); assertFalse(repos.isInitialized(101));
     }
 
     @Test void missingHistoricalActorCannotCreateASyntheticAuthor() throws Exception {
@@ -295,7 +300,7 @@ class LocalCoreVersionHandoffTest {
         var batches = org.mockito.ArgumentCaptor.forClass(List.class);
         verify(source, times(2)).acknowledgeHandoff(batches.capture(), startsWith("CREATED:"));
         assertEquals(List.of(200, 1), batches.getAllValues().stream().map(List::size).toList());
-        assertEquals("AAAA", new String(repos.readBlobAtCommit(101, "HEAD", "contract.docx"), StandardCharsets.UTF_8));
-        assertEquals("BBBB", Files.readString(document));
+        assertArrayEquals(docx("AAAA"), repos.readBlobAtCommit(101, "HEAD", "contract.docx"));
+        assertArrayEquals(docx("BBBB"), Files.readAllBytes(document));
     }
 }

@@ -178,10 +178,20 @@ export default {
   "catalogDeviceUnavailable": "Αναμονή για υπολογιστή · {device}",
   "catalogLoadingFiles": "Φόρτωση αρχείων. Μπορείτε να κλείσετε αυτή τη λίστα ή να επιλέξετε another έργο.",
   "catalogCancelled": "Η αναμονή διακόπηκε",
-  "catalogDeviceUnavailableHelp": "Ανοίξτε το AI WorkDeck στη συσκευή {device} και μετά ανανεώστε για να ανακτήσετε τα αρχεία.",
+  "catalogDeviceUnavailableHelp": "Ανοίξτε το [[brand]] στη συσκευή {device} και μετά ανανεώστε για να ανακτήσετε τα αρχεία.",
   "catalogOtherLocations": "Άλλες τοποθεσίες",
   "catalogAvailabilityLocal": "Εδώ",
   "catalogAvailabilityCloud": "Σύννεφο",
   "catalogAvailabilityRemote": "Διαθέσιμο",
-  "catalogAvailabilityWaiting": "Αναμονή για υπολογιστή"
+  "catalogAvailabilityWaiting": "Αναμονή για υπολογιστή",
+  "unsaved": {
+    "mark": "Δεν αποθηκεύτηκε",
+    "conflictMark": "Δεν αποθηκεύτηκε: άλλαξε αλλού",
+    "saveAgain": "Αποθήκευση ξανά",
+    "leaveTitle": "Ορισμένα στοιχεία υπόθεσης δεν αποθηκεύτηκαν",
+    "leaveBody": "Δεν αποθηκεύτηκαν: {fields}. Αν φύγετε χωρίς αποθήκευση, αυτές οι αλλαγές θα χαθούν.",
+    "stay": "Παραμονή εδώ",
+    "discardLeave": "Χωρίς αποθήκευση, έξοδος",
+    "listSep": ", "
+  }
 }

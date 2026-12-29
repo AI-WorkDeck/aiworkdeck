@@ -77,6 +77,7 @@ public class AiModelCatalogController {
         if (userId == null) {
             return ResponseEntity.status(401).body(com.checkba.service.LangText.of("请先登录", "Please sign in first"));
         }
+        AuthController.personAsks(userId); // so the list names the model that will answer
 
         if (chatModelFactory.usesOwnAccount()) {
             return ownAccountModels();
@@ -193,7 +194,10 @@ public class AiModelCatalogController {
             // 名单为空 = 阿里云还没有确认任何一个：界面照旧，不显示处理地点（dev-board#2650）
             if (!catalog.mainlandModels().isEmpty()) dto.put("mainland", catalog.mainlandModels().contains(m.id()));
             if (m.note() != null) dto.put("note", m.note());
-            dto.put("displayInputPerM", roundPrice(m.inputPricePerMillion() * factor));
+            // Claude keeps what it read in the prompt cache, and storing costs 1.25 times the input price: show the most that
+            // text can cost (dev-board#2989). Reading it again costs far less.
+            double input = !domestic && m.id().startsWith("anthropic/") ? m.inputPricePerMillion() * 1.25 : m.inputPricePerMillion();
+            dto.put("displayInputPerM", roundPrice(input * factor));
             dto.put("displayOutputPerM", roundPrice(m.outputPricePerMillion() * factor));
             double weighted = (m.inputPricePerMillion() * .8 + m.outputPricePerMillion() * .2);
             dto.put("priceLevel", cny ? (weighted <= 2 ? 1 : weighted <= 7 ? 2 : weighted <= 21 ? 3 : 4)
@@ -214,7 +218,7 @@ public class AiModelCatalogController {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("provider", catalog.provider()); body.put("networkRegion", "GLOBAL");
         body.put("networkRegionMode", "provider"); body.put("networkRegionBasis", "");
-        body.put("defaultModel", chatModelFactory.resolveDefaultModel()); body.put("priceDisplay", display);
+        body.put("defaultModel", chatModelFactory.resolveMainModel()); body.put("priceDisplay", display);
         body.put("models", models);
         // platform catalogue only: the picker shows "Some models aren't available in your region." (item 302)
         body.put("regionLimited", catalog.regionHidden() > 0);

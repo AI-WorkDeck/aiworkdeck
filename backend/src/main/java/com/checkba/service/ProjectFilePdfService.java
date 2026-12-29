@@ -99,7 +99,7 @@ public class ProjectFilePdfService {
         int[] hidden = {0};
         byte[] pdfBytes = convertSingleFileToPdfBytes(source, hidden);
         String targetName = fileStem(source.getName()) + ".pdf";
-        return new PdfConversion(saveGeneratedPdf(projectId, source.getParentId(), targetName, pdfBytes, userId), hidden[0]);
+        return new PdfConversion(saveGeneratedPdf(projectId, source.getParentId(), targetName, pdfBytes, userId, source), hidden[0]);
     }
 
     /**
@@ -170,7 +170,7 @@ public class ProjectFilePdfService {
         ProjectFile first = sources.get(0);
         String mergedName = fileStem(first.getName())
                 + LangText.of("等" + sources.size() + "份合并.pdf", "_merged_" + sources.size() + ".pdf");
-        return new PdfConversion(saveGeneratedPdf(projectId, first.getParentId(), mergedName, mergedBytes, userId), hidden[0]);
+        return new PdfConversion(saveGeneratedPdf(projectId, first.getParentId(), mergedName, mergedBytes, userId, sources.toArray(ProjectFile[]::new)), hidden[0]);
     }
 
     /**
@@ -204,7 +204,7 @@ public class ProjectFilePdfService {
         return file;
     }
 
-    private ProjectFile saveGeneratedPdf(Long projectId, Long parentId, String fileName, byte[] pdfBytes, Long userId) {
+    private ProjectFile saveGeneratedPdf(Long projectId, Long parentId, String fileName, byte[] pdfBytes, Long userId, ProjectFile... sources) {
         if (pdfBytes == null || pdfBytes.length == 0) {
             throw new IllegalArgumentException(LangText.of("生成的 PDF 内容为空", "Generated PDF is empty"));
         }
@@ -221,6 +221,7 @@ public class ProjectFilePdfService {
             }
             throw new IllegalArgumentException(LangText.of("保存 PDF 文件失败: " + e.getMessage(), "Failed to save PDF: " + e.getMessage()), e);
         }
+        ProjectFileAccessService.inheritAiBlock(projectFileRepository, created, sources);
         created.setFileSize((long) pdfBytes.length);
         created.setUpdatedAt(LocalDateTime.now());
         return projectFileRepository.save(created);

@@ -6,7 +6,7 @@
       <div v-if="!messages.length" class="empty">
         <!-- 未登录空态（dev-board#192）：品牌化欢迎卡替代一句红字 -->
         <div v-if="!configured" class="welcome">
-          <img class="welcome-logo" :src="logoSrc" alt="AI WorkDeck" />
+          <img class="welcome-logo" :src="logoSrc" :alt="brandName()" />
           <!-- AppSource 1100.1.5 首次使用体验：首屏先讲清能做什么，再给登录与注册两个入口 -->
           <div class="welcome-title">{{ t('welcomeTitle') }}</div>
           <ul class="welcome-benefits">
@@ -137,12 +137,13 @@
                是因为它不是执行失败，红字会误导用户以为文档没改成。 -->
           <div v-if="msg.notice" class="msg-notice">{{ msg.notice }}</div>
           <div v-if="msg.amountNote" class="msg-notice">{{ msg.amountNote }}</div>
+          <div v-if="msg.answeredModel" class="msg-notice">{{ t('answeredByModel', { name: msg.answeredModel }) }}</div>
           <div v-if="msg.error" class="msg-error">{{ msg.error }}</div>
           <!-- 额度耗尽的充值入口（dev-board#198）：付费在官网账户页完成，浏览器打开 -->
           <button
             v-if="msg.errorKind === 'quota' && siteRecharge"
             class="option-btn recharge-btn"
-            :title="t('rechargeTitle')"
+            :title="t(rechargeTitleKey(settings.serverUrl))"
             @click="openExternal(siteRecharge)"
           >{{ t('recharge') }}</button>
         </template>
@@ -408,11 +409,11 @@ import { openTransfer } from '../lib/transfer.js'
 import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName, hostFamily, crossDocTrackingOk } from '../lib/hostBridge.js'
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
 import { postDictate, CONSENT_REASON } from '../lib/api.js'
-import { t, currentLang } from '../lib/i18n.js'
+import { t, brandName, currentLang } from '../lib/i18n.js'
 import { wordDocumentIsBlank, insertSampleContract, isFirstUse, runSample } from '../lib/sampleContract.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
-import { rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
+import { rechargeTitleKey, rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
 import { riseIn, panelUp, popIn, staggerIn } from '../lib/motion.js'
 
 /**
@@ -1239,6 +1240,7 @@ async function confirmDelete(c) {
   color: var(--awd-text-secondary);
   font-size: 12px;
   line-height: 1.5;
+  white-space: pre-line;
 }
 
 .recharge-btn {

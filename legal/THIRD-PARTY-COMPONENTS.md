@@ -147,6 +147,7 @@ Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `
 | org.bytedeco javacv/ffmpeg/opencv/tesseract 1.5.10 | Apache-2.0 wrappers; FFmpeg natives LGPL-3.0-or-later | In the backend jar. |
 | mysql-connector-j 9.7.0 | GPL-2.0 with Universal FOSS Exception | Only the MySQL team-server profile (`application-prod.yml`) uses it. |
 | hibernate-core 6.6.53, openhtmltopdf 1.0.10 | LGPL-2.1 | Used unmodified as libraries. |
+| com.maxmind.db:maxmind-db 4.2.0 | Apache-2.0 | Reads a country database file on a server. No database is shipped; our own server uses DB-IP "IP to Country Lite" (CC BY 4.0). |
 | Playwright driver bundle 1.43.0 | Apache-2.0 (includes Node.js, MIT) | Browser automation. |
 | Team Vault starter contract templates (`vault-starter-templates/`) | CC-BY-4.0 (Common Paper, Bonterms), CC0-1.0 (General Legal `docx-originals/`), and `LicenseRef-PRC-Official-Model` (SAMR official model contracts from `htsfwb.samr.gov.cn`, PRC Copyright Law Art. 5(1)) | Offline starter `.docx` templates (~1.61 MB, 24 files, pinned upstream commits / official SAMR IDs) in backend resources; each template remains under its publisher's license or official publication basis (see `UPSTREAM.md` §6 and `backend/src/main/resources/vault-starter-templates/THIRD-PARTY-NOTICES.md`). |
 

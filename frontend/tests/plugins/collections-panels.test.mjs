@@ -19,7 +19,7 @@ function component(path, deps = {}) {
     else names.push(spec.trim())
     return ''
   }).replace('export default', 'return')
-  const all = { ...Object.fromEntries(names.map(name => [name, {}])), uni: { showToast() {}, $emit() {} }, createCalendarWorkspaceState, localDateKey, ...deps }
+  const all = { ...Object.fromEntries(names.map(name => [name, {}])), uni: { showToast() {}, $emit() {} }, window: { awd: {} }, createCalendarWorkspaceState, localDateKey, ...deps }
   return new Function(...Object.keys(all), script)(...Object.values(all))
 }
 function vm(options, props = {}) {

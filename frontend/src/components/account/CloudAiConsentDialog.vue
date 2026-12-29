@@ -3,7 +3,7 @@
 <!-- 云端功能用 AI 的单独同意框（dev-board#2650）：由 services/cloudAiConsent.js 在第一次用到时叫出来。两个选择一样重。 -->
 <template>
   <Teleport to="body">
-    <div v-if="request" class="cloud-consent-overlay" v-awd-modal="close" @click.self="close">
+    <div v-if="request" class="cloud-consent-overlay awd-scrim" v-awd-modal="close" @click.self="close">
       <section class="cloud-consent-dialog" role="dialog" aria-modal="true" :aria-label="$t('cloudConsent.title')" tabindex="-1">
         <CloudAiConsentCard :blocked="request.blocked" @answered="finish" />
       </section>

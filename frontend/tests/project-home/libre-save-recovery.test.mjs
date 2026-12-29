@@ -230,7 +230,7 @@ test('上传请求具备超时和中止终态，不会永远保持 saving', asyn
     open() {} setRequestHeader() {} send() {}
   }
   const opts = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getCloudWriteHeaders', 'XMLHttpRequest', body)(...Object.values(barriers), null, null, null, async () => ({}), Xhr)
-  const vm = { $t: k => k }
+  const vm = { $t: k => k, officeLossConsent: opts.methods.officeLossConsent }
   const pending = opts.methods.uploadBytes.call(vm, '/upload/7', new Uint8Array([1]), 'a.docx')
   await Promise.resolve() // cloud authorization completes before opening the upload
   assert.equal(xhr.timeout, 60000)
@@ -487,7 +487,7 @@ test('仅上传网络/超时/5xx有恢复资格，取消及4xx没有', async () 
     let xhr
     class Xhr { constructor() { xhr = this } open() {} setRequestHeader() {} send() {} }
     const opts = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getCloudWriteHeaders', 'XMLHttpRequest', body)(...Object.values(barriers), null, null, null, async () => ({}), Xhr)
-    const pending = opts.methods.uploadBytes.call({ $t: k => k }, '/upload/7', new Uint8Array([1]), 'a.docx')
+    const pending = opts.methods.uploadBytes.call({ $t: k => k, officeLossConsent: opts.methods.officeLossConsent }, '/upload/7', new Uint8Array([1]), 'a.docx')
     await Promise.resolve()
     if (typeof outcome === 'number') { xhr.status = outcome; xhr.onload() } else xhr['on' + outcome]()
     await assert.rejects(pending, e => Boolean(e.backendUnavailable) === (outcome === 'error' || outcome === 'timeout' || outcome >= 500))
@@ -535,7 +535,7 @@ test('版本忙碌只信任明确的未开始写入回执，其他HTTP错误保�
     let xhr
     class Xhr { constructor() { xhr = this } open() {} setRequestHeader() {} send() {} }
     const opts = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getCloudWriteHeaders', 'XMLHttpRequest', body)(...Object.values(barriers), null, null, null, async () => ({}), Xhr)
-    const pending = opts.methods.uploadBytes.call({ $t: k => k }, '/upload/7', new Uint8Array([1]), 'a.docx')
+    const pending = opts.methods.uploadBytes.call({ $t: k => k, officeLossConsent: opts.methods.officeLossConsent }, '/upload/7', new Uint8Array([1]), 'a.docx')
     await Promise.resolve()
     xhr.status = status
     xhr.response = typeof response === 'string' ? response : JSON.stringify(response)
@@ -698,7 +698,7 @@ test('后端 409 STALE_SAVE 表示更新的保存已落盘，不按「文件被�
   let xhr
   class Xhr { constructor() { xhr = this } open() {} setRequestHeader() {} send() {} }
   const opts = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getCloudWriteHeaders', 'XMLHttpRequest', body)(...Object.values(barriers), null, null, null, async () => ({}), Xhr)
-  const pending = opts.methods.uploadBytes.call({ $t: k => k }, '/upload/7', new Uint8Array([1]), 'a.docx')
+  const pending = opts.methods.uploadBytes.call({ $t: k => k, officeLossConsent: opts.methods.officeLossConsent }, '/upload/7', new Uint8Array([1]), 'a.docx')
   await Promise.resolve()
   xhr.status = 409; xhr.response = JSON.stringify({ code: -1, reason: 'STALE_SAVE' }); xhr.onload()
   await assert.rejects(pending, e => e.staleSave === true)
@@ -1048,3 +1048,30 @@ for (const name of ['Contract.修订稿', 'Contract', 'Contract.DOCX', 'Contract
     } finally { relay.dispose() }
   })
 }
+
+test('a server loss refusal keeps the source save blocked and hands the exact export to recovery', async () => {
+  const draft = { id: 'durable-export', findings: [{ kind: 'smartArt', count: 4, fingerprint: 'a'.repeat(64) }] }
+  let recovered = null
+  const vm = makeVm({ projectId: 289187, file: { id: 289187, name: 'synthetic.docx' },
+    uploadBytes: async () => { throw Object.assign(new Error('OFFICE_CONTENT_LOSS'), {
+      status: 409, reason: 'OFFICE_CONTENT_LOSS', saveNotPublished: true, officeDraft: draft }) },
+    handleOfficeContentLoss: async (bytes, received) => { recovered = { bytes: [...bytes], received }; vm.officeLossWaiting = true; return false },
+  })
+  assert.equal(await vm.saveDocument({ trackSnapshot: true }), false)
+  assert.deepEqual(recovered, { bytes: [1, 2, 3], received: draft })
+  assert.equal(vm.statusKey, 'ready')
+  assert.equal(vm._saveRetryKind, null)
+  const barrier = barriers.beginCheckpointSaveBarrier(vm.projectId, vm.file.id, 'loss-refusal')
+  assert.equal(await barrier.drained, true, 'a verified refusal leaves no uncertain upload')
+  barriers.endCheckpointSaveBarrier(vm.projectId, vm.file.id, 'loss-refusal')
+})
+
+test('autosave keeps updating pending recovery drafts without treating them as saved source bytes', async () => {
+  const vm = makeVm({ officeLossWaiting: true, saveDocument: async () => false,
+    scheduleAutoSave() { this.scheduled = true } })
+  await vm.autoSave()
+  assert.equal(vm.dirty, true)
+  assert.notEqual(vm._savePaused, true)
+  vm.onDocModified()
+  assert.equal(vm.scheduled, true)
+})

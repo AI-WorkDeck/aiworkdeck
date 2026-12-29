@@ -140,6 +140,19 @@ class SubAgentServiceTest {
         assertTrue(com.checkba.service.ai.FileReadLedger.chat("conv-sub-reads").touched().contains(321L));
     }
 
+    /** 子 Agent 在法律数据库里查到的法条，主对话里有出处；没查成的不算（dev-board#2969）。 */
+    @Test void anArticleASubAgentLookedUpIsASourceForTheConversation() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("law_search").description("test").build()));
+        for (boolean found : new boolean[]{false, true}) {
+            when(registry.execute(eq("law_search"), any(), any())).thenReturn(new ToolRegistry.ToolResult("《民法典》第五百八十五条 约定的违约金过分高于造成的损失的", null, found));
+            when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{\"query\":\"违约金\"}")).thenReturn(textTurn("查完"));
+            newService().dispatch("查法条", "摘要", List.of("law_search"),
+                    new ToolContext(42L, "conv-sub-law-" + found, 7L, AUX_MODEL, List.of(), null, "parent-run", null));
+            var basis = com.checkba.service.ai.FileReadLedger.legal("conv-sub-law-" + found);
+            assertEquals(found, basis != null && !basis.given().isEmpty());
+        }
+    }
+
     @Test void implicitDocumentEditUsesInheritedIdentityAndSuccessfulOpenUpdatesIt() {
         when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("doc_open_file").description("test").build(), ToolSpecification.builder().name("doc_find_replace").description("test").build()));
         var meta = mock(com.checkba.service.ai.tools.ToolMeta.class);
@@ -451,6 +464,20 @@ class SubAgentServiceTest {
         assertTrue(result.success());
         verify(registry, never()).execute(eq("ask_user"), any(), any());
         assertTrue(result.toolsUsed().isEmpty(), "拒绝的调用不计入 toolsUsed");
+    }
+
+    @Test
+    @DisplayName("子 Agent 不能建日程事项：用户有没有要求、要不要出确认卡只有主 Agent 判得了（dev-board#2895）")
+    void scheduleItemsAreNotCreatedInsideASubAgent() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("task_create").description("test").build()));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                toolCallTurn("task_create", "{\"title\":\"开庭\",\"dueDate\":\"2027-01-05\"}"),
+                textTurn("最终结果"));
+
+        SubAgentResult result = newService().dispatch("把开庭加到日程", "结果", List.of("task_create"), PARENT_CTX);
+
+        assertTrue(result.success());
+        verify(registry, never()).execute(eq("task_create"), any(), any());
     }
 
     @Test

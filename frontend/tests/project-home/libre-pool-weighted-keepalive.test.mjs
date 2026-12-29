@@ -137,4 +137,5 @@ test('淘汰前的保存是最后一次：带 final，引擎里没报上来的�
   await vm.evictLibreInstance('left:1')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].final, true, '淘汰即卸载，必须按关闭同一口径 final flush')
+  assert.equal(calls[0].allowQuestion, false, 'background eviction never opens a loss dialog')
 })

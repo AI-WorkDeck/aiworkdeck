@@ -104,3 +104,29 @@ test('recovery material reads only a current project file and never prepares an 
   await assert.rejects(services.request('sensitive', 'recovery', { fileId: 2 }), { code: 'not_found' })
   assert.equal(calls.length, 1)
 })
+test('a finished redaction hands the original and its copy to the host; a failed or cancelled one does not', async () => {
+  for (const [answer, expectedExposed] of [
+    [{ data: { file: { id: 9 } } }, []],
+    [{ file: { id: 9 } }, []],
+    [{ data: { file: { id: 9 }, exposedNames: ['青禾诉云杉案'] } }, ['青禾诉云杉案']],
+  ]) {
+    const asked = []
+    const { services } = fixture({ permissions: () => ['file_read', 'file_write'], api: { desensitizeFile: async () => answer, previewSensitiveFile: async () => answer },
+      actions: { prepareFile: async () => false, redacted: (...args) => { asked.push(args) } } })
+    await services.request('sensitive', 'preview', { fileId: 1 })
+    assert.deepEqual(asked, [])
+    assert.equal(await services.request('sensitive', 'redact', { fileId: 1 }), answer)
+    assert.deepEqual(asked, [[1, { id: 9 }, expectedExposed]])
+  }
+  const asked = []
+  let release
+  const options = { permissions: () => ['file_read', 'file_write'], actions: { prepareFile: async () => false, redacted: () => asked.push(1) } }
+  const failed = fixture({ ...options, api: { desensitizeFile: async () => { throw new Error('x') } } })
+  await assert.rejects(failed.services.request('sensitive', 'redact', { fileId: 1 }))
+  const late = fixture({ ...options, api: { desensitizeFile: () => new Promise(done => { release = done }) } })
+  const pending = late.services.request('sensitive', 'redact', { fileId: 1, requestId: 'a' })
+  await new Promise(resolve => setTimeout(resolve, 5))
+  late.services.cancel('a'); release({ file: { id: 9 } })
+  await assert.rejects(pending, { code: 'cancelled' })
+  assert.deepEqual(asked, [])
+})

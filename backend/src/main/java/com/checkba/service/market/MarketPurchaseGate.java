@@ -4,6 +4,7 @@
 package com.checkba.service.market;
 
 import cn.hutool.json.JSONUtil;
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LangText;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.entitlement.EntitlementService;
@@ -44,14 +45,21 @@ public class MarketPurchaseGate {
 
     /** 没选站时只拦落在站点上的注册表地址；测试替身、自建源照常可用。 */
     public boolean mayContact(String url) {
-        return sites == null || sites.mayContact(url);
+        return url != null && !url.isBlank() && (sites == null || sites.mayContact(url));
     }
 
-    public String registryUrl(String configured, String kind) {
-        if (sites == null) return configured;
-        for (String host : java.util.List.of("www.aiworkdeck.com", "aiworkdeck.com", "www.workdeck.ai", "workdeck.ai")) {
-            if (("https://" + host + "/api/registry/" + kind).equals(configured))
-                return sites.profile().registryBaseUrl() + "/" + kind;
+    public String registryUrl(String startup, String kind) {
+        if (sites == null) return startup;
+        String configured = sites.address("ai." + kind + ".registry-url", startup);
+        // An address of one of our own registries means "the marketplace", so it follows the site of the user
+        BrandConfig brand = BrandConfig.get();
+        for (String site : java.util.List.of("cn", "intl")) {
+            if ((brand.host(site, "registry") + "/" + kind).equals(configured)
+                    || brand.webOrigins(site).stream().anyMatch(origin -> (origin + "/api/registry/" + kind).equals(configured)))
+            {
+                String current = sites.profile().registryBaseUrl();
+                return current.isBlank() ? "" : current + "/" + kind;
+            }
         }
         return configured;
     }
@@ -100,6 +108,21 @@ public class MarketPurchaseGate {
         return accountService.isConnected();
     }
 
+    /** 品牌在当前站点是否卖付费的 Skill 与插件（pricing.json 的 marketplace）。 */
+    private boolean sellsPaidItems() {
+        return BrandConfig.get().sells(accountService.currentSite(), "marketplace");
+    }
+
+    /** 广场列表里要不要列这一项：不卖付费项的站点只列免费的和已购的。 */
+    public boolean isListed(Integer priceCents, boolean purchased) {
+        return priceCents == null || priceCents <= 0 || purchased || sellsPaidItems();
+    }
+
+    private static IllegalStateException notSold(String itemName) {
+        return new IllegalStateException(com.checkba.service.LangText.of(
+                "「" + itemName + "」目前不出售", "\"" + itemName + "\" is not for sale at the moment"));
+    }
+
     /** 该条目是否已购（账户权益缓存口径，仅用于列表/详情的标注）。 */
     public boolean purchased(String feature) {
         return entitlementService.isEnabled(feature);
@@ -120,6 +143,7 @@ public class MarketPurchaseGate {
         }
         String key = accountService.currentKeyOrNull();
         if (key == null) {
+            if (!sellsPaidItems()) throw notSold(itemName);
             throw needAccount(itemName, priceCents);
         }
         return key;
@@ -147,11 +171,11 @@ public class MarketPurchaseGate {
      */
     private String needAccountMessage(String itemName, int priceCents) {
         // 不再指路「去设置页」：4011 到了前端会就地弹登录层（登录后置，dev-board#1046）
-        return LangText.of(
+        return LangText.branded(
                 "「" + itemName + "」是付费项目" + (priceCents > 0 ? "（" + price(priceCents) + "）" : "")
-                        + "，连接 AI WorkDeck 账户后才能安装",
+                        + "，连接 [[brand]] 账户后才能安装",
                 itemName + " is a paid item" + (priceCents > 0 ? " (" + price(priceCents) + ")" : "")
-                        + ". Connect your AI WorkDeck account to install it.");
+                        + ". Connect your [[brand]] account to install it.");
     }
 
     /** 付费项 + 未连账户 → AccountException(NOT_CONNECTED, reason=market)，全局处理器回 4011。 */
@@ -168,6 +192,7 @@ public class MarketPurchaseGate {
      * 不说明用户没买过。这条分支只有价格未知的降级路径能走到（价格已知时 {@link #bearerFor} 已本地拦下）。
      */
     public RuntimeException paymentRequired(String responseBody, String fallbackName, int fallbackPriceCents) {
+        if (!sellsPaidItems()) return notSold(fallbackName);
         String name = fallbackName;
         int cents = fallbackPriceCents;
         try {

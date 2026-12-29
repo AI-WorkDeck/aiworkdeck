@@ -10,7 +10,7 @@
     <packaging>jar</packaging>
 
     <name>plugin-api</name>
-    <description>AI WorkDeck 插件宿主 SPI（纯接口，无第三方依赖；版本独立于桌面端，只加不破）</description>
+    <description>插件宿主 SPI（纯接口，无第三方依赖；版本独立于桌面端，只加不破）</description>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>

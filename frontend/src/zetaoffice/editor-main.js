@@ -534,7 +534,9 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     if (res && typeof res.formatPainter === 'boolean') document.documentElement.classList.toggle('lo-format-painter', res.formatPainter)
     return res
   }
+  let inputRecoveryContext = null
   endpoint.executor.executeCommand = async (action, params, callOpts) => {
+    if (action === 'load_document' && params?.bytes !== undefined) inputRecoveryContext = params.inputRecoveryContext || null
     if (['capture_writing_context', 'accept_writing_suggestion'].includes(action) && semanticWriting?.isComposing())
       return { success: false, available: false, reason: 'composing', error: 'composing', message: '请先完成当前输入，再生成或采用建议。' }
     if (action === 'get_cursor_rect') {
@@ -615,6 +617,8 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       onAssistanceKey: (event) => writingAssistance?.keydown(event) || false,
       onCommentRequested: () => relayCommentRequest(),
       onSaveRequested: () => hostTransport.send({ __lo: 'lo-relay', type: 'save-request' }),
+      getRecoveryContext: () => inputRecoveryContext,
+      onRecovery: event => hostTransport.send({ __lo: 'lo-relay', type: 'input-recovery', event }),
       onError: (message, code, refused) => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message, code, refused }),
       onLog: (m) => { console.log('[zeta-editor]', m); if (VERIFY) vlog(m) },
     })

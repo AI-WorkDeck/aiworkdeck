@@ -280,7 +280,8 @@ public class DocInsightService {
     public ReviewResult review(Long userId, Long projectId, Long docFileId,
                                List<ParagraphInput> inputs, boolean deep, boolean truncated) {
         if (deep) requireWrite(projectId, userId); else requireRead(projectId, userId);
-        requireDoc(projectId, docFileId);
+        ProjectFile doc = requireDoc(projectId, docFileId);
+        if (deep) requireAiMayRead(doc);
         List<ParagraphInput> safe = inputs == null ? List.of() : inputs.stream()
                 .filter(java.util.Objects::nonNull)
                 .map(p -> new ParagraphInput(p.index(), p.text() == null ? "" : p.text(), p.numbering()))
@@ -534,7 +535,7 @@ public class DocInsightService {
             case REGION_BLOCKED -> DEEP_REASON_REGION;
             case NETWORK_UNREACHABLE -> DEEP_REASON_NETWORK;
             case TRANSIENT -> isTimeout(e) ? DEEP_REASON_TIMEOUT : DEEP_REASON_UPSTREAM;
-            case FATAL -> DEEP_REASON_FAILED;
+            case FATAL, EMPTY_ANSWER -> DEEP_REASON_FAILED;
         };
     }
 
@@ -698,6 +699,7 @@ public class DocInsightService {
     public StartResult startParse(Long userId, Long projectId, Long docFileId) {
         requireWrite(projectId, userId);
         ProjectFile file = requireDoc(projectId, docFileId);
+        requireAiMayRead(file);
         chatModelFactory.ensurePaidAccess(userId);
 
         String key = projectId + ":" + docFileId;
@@ -713,7 +715,7 @@ public class DocInsightService {
             run.setDocFileId(docFileId);
             run.setStatus(DocInsightRun.STATUS_RUNNING);
             run.setPhase(LangText.of("等待解析", "Waiting to parse"));
-            run.setModel(PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect));
+            run.setModel(PlatformAiUserScope.call(userId, chatModelFactory::smallHelperModelIdInEffect));
             run.setStartedAt(LocalDateTime.now());
             run = runs.save(run);
         } catch (RuntimeException e) {
@@ -818,7 +820,7 @@ public class DocInsightService {
             phase(runId, LangText.of("抽取实体 ", "Extracting entities ") + (i + 1) + "/" + chunks.size());
             // Recheck the account and Credits before every paid chunk, including cached models.
             // Configuration/account failures stop the whole run rather than skipping into another charge.
-            ChatLanguageModel model = chatModelFactory.getAuxChatModel();
+            ChatLanguageModel model = chatModelFactory.getSmallHelperModel();
             try {
                 // 走 List 版而不是可变参数版：可变参数是接口的 default 方法，
                 // 单测里 mock 掉之后不会转发到真正的实现，stub 会落空
@@ -1047,7 +1049,7 @@ public class DocInsightService {
      * 拿全称重打一次 REST。<b>网关失败一律 UNAVAILABLE + userHint</b>，不当成「查无此企业」。
      *
      * <p>唯一的例外是上游说「查询无结果」：那是一次跑完的检索，落 <b>NOT_FOUND 而不是 UNAVAILABLE</b>，
-     * 也不该摆一句「请联系 hi@aiworkdeck.com」——对着一家文中虚构的公司让用户去找客服（dev-board#395）。
+     * 也不该摆一句「请联系 客服邮箱」——对着一家文中虚构的公司让用户去找客服（dev-board#395）。
      */
     private void retrieveCompany(DocInsightEntity row) {
         String name = row.getName();
@@ -2175,6 +2177,11 @@ public class DocInsightService {
         if (userId == null || projectId == null || !members.hasWritePermission(projectId, userId)) {
             throw new IllegalArgumentException(LangText.of("无权限修改该项目", "No write access to this project"));
         }
+    }
+
+    private void requireAiMayRead(ProjectFile file) {
+        String refusal = ProjectFileAccessService.aiRefusal(file, files);
+        if (refusal != null) throw new IllegalArgumentException(refusal);
     }
 
     private ProjectFile requireDoc(Long projectId, Long docFileId) {

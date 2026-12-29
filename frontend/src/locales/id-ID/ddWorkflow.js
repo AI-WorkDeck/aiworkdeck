@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "Undangan ini untuk akun AI WorkDeck. Anda dapat berbicara dengan pengacara Anda di obrolan proyek di sini.",
+      "chatInviteCode": "Undangan ini untuk akun [[brand]]. Anda dapat berbicara dengan pengacara Anda di obrolan proyek di sini.",
       "openChat": "Buka obrolan proyek",
       "joinFirst": "Masuk dulu ke proyek dengan kode akses yang dikirim pengacara Anda, lalu gunakan obrolan proyek.",
       "title": "Obrolan Proyek",
@@ -181,7 +181,7 @@ export default {
     "joining": "Bergabung…",
     "caseLibrary": "Pustaka kasus",
     "officialCaseLibrary": "Pustaka kasus resmi",
-    "personalWorkspaceHint": "Proyek yang diikuti tetap berada di tab ini. Anda dapat terus menggunakan fitur AI WorkDeck lainnya.",
+    "personalWorkspaceHint": "Proyek yang diikuti tetap berada di tab ini. Anda dapat terus menggunakan fitur [[brand]] lainnya.",
     "stepConnectTitle": "1. Hubungkan dengan kode akses",
     "stepConnectDesc": "Gunakan kode dari pengacara Anda untuk menghubungkan proyek undangan tanpa mengubah akun utama atau berkas lokal Anda.",
     "stepConnectDescPortal": "Masukkan kode akses dari pengacara Anda untuk melihat daftar dokumen yang perlu disiapkan.",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "Kode sumber",
     "fallbackProject": "Proyek undangan {id}",
     "fallbackFile": "Berkas",
-    "notificationTitle": "AI WorkDeck · Uji tuntas",
+    "notificationTitle": "[[brand]] · Uji tuntas",
     "reasonSeparator": ": ",
     "status": {
       "category": "Kategori dokumen",

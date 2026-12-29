@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="sm-backdrop" @tap.self="close" @keydown.esc="close">
+  <view v-if="visible" class="sm-backdrop awd-scrim" @tap.self="close" @keydown.esc="close">
     <view class="sm-dialog" role="dialog" aria-modal="true" :aria-label="$t('market.skillMdImportTitle')">
       <view class="sm-head">
         <text class="sm-title">{{ $t('market.skillMdImportTitle') }}</text>
