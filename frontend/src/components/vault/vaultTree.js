@@ -42,9 +42,40 @@ export function vaultDisplayPath(path, t) {
   return parts.join('/')
 }
 
+export function isSystemTeamRulesRow(row) {
+  return Boolean(row && row.dir && row.path === 'AI Memory')
+}
+
 export function vaultEntryLabel(row, t) {
-  return row.dir && row.path === 'AI Memory' ? t('vault.teamRules')
+  return isSystemTeamRulesRow(row) ? t('vault.teamRules')
     : row.dir ? row.name : row.name.replace(/\.md$/i, '')
+}
+
+/** Display only: clean raw wiki links, root AI Memory/ path, and YAML fence delimiters in snippets/backlinks. */
+export function vaultDisplaySnippet(text, t) {
+  let s = String(text || '')
+  if (!s) return ''
+  s = s.replace(/!?\[\[([^\[\]\n]+)\]\]/g, (_match, rawInner) => {
+    let inner = rawInner
+    const pipe = inner.indexOf('|')
+    if (pipe >= 0) {
+      const alias = inner.slice(pipe + 1).trim()
+      if (alias) return alias
+      inner = inner.slice(0, pipe)
+    }
+    const hash = inner.indexOf('#')
+    if (hash >= 0) {
+      const target = inner.slice(0, hash).trim()
+      const heading = inner.slice(hash + 1).trim()
+      const shown = target ? vaultDisplayPath(target, t) : ''
+      return shown && heading ? `${shown} · ${heading}` : (shown || heading)
+    }
+    return vaultDisplayPath(inner.trim(), t)
+  })
+  const rules = t('vault.teamRules')
+  s = s.replace(/(^|[\s"'「『“（(【\[])AI Memory\//g, `$1${rules}/`)
+  s = s.replace(/(^|\s)(?:---|\.\.\.)(?=\s|$)/g, '$1').replace(/\s{2,}/g, ' ').trim()
+  return s
 }
 
 const ERROR_KEYS = {
@@ -66,6 +97,7 @@ const ERROR_KEYS = {
   sync_unavailable: 'vault.errSyncUnavailable',
   self_check: 'vault.errSelfCheck',
   names_not_replaced: 'vault.errNamesNotReplaced',
+  system_folder: 'vault.errSystemFolder',
   local_ai_memory_folder: 'vault.errLocalAiMemory',
   local_ai_list_unreadable: 'vault.errLocalAiList',
 }

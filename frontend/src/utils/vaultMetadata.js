@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { EditorState, StateEffect, StateField } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType } from '@codemirror/view'
+import { EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction } from '@codemirror/state'
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from '@codemirror/view'
 
 // Offsets only: never parse or serialize the properties. CRs and BOM remain document content.
 export function vaultMetadataRange(doc) {
@@ -13,20 +13,52 @@ export function vaultMetadataRange(doc) {
   return null
 }
 
+/** First editable body offset when metadata is collapsed (includes the newline after closing ---). */
+export function vaultMetadataBodyStart(doc) {
+  const range = vaultMetadataRange(doc)
+  if (!range) return 0
+  const closing = doc.lineAt(range.to)
+  return closing.number < doc.lines ? closing.to + 1 : closing.to
+}
+
 export const toggleVaultMetadata = StateEffect.define()
+
+function detectRtl(view) {
+  if (view && view.dom && typeof view.dom.closest === 'function') {
+    if (view.dom.closest('[dir="rtl"]')) return true
+    if (view.dom.closest('[dir="ltr"]')) return false
+  }
+  return typeof document !== 'undefined' && document.documentElement?.dir === 'rtl'
+}
 
 export function vaultMetadataExtensions(label) {
   class MetadataToggle extends WidgetType {
-    constructor(expanded) { super(); this.expanded = expanded }
-    eq(other) { return this.expanded === other.expanded }
+    constructor(expanded, rtl) {
+      super()
+      this.expanded = expanded
+      this.rtl = !!rtl
+    }
+    eq(other) { return this.expanded === other.expanded && this.rtl === other.rtl }
     toDOM(view) {
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'cm-vault-metadata'
-      button.textContent = `${this.expanded ? '▾' : '▸'} ${label()}`
+      const rtl = detectRtl(view)
+      const arrow = this.expanded ? '▾' : (rtl ? '◂' : '▸')
+      button.textContent = `${arrow} ${label()}`
       button.setAttribute('aria-expanded', String(this.expanded))
       button.addEventListener('click', () => {
-        view.dispatch({ effects: toggleVaultMetadata.of(!this.expanded) })
+        const nextExpanded = !this.expanded
+        const effects = toggleVaultMetadata.of(nextExpanded)
+        const spec = { effects }
+        if (!nextExpanded) {
+          const guard = vaultMetadataBodyStart(view.state.doc)
+          const main = view.state.selection.main
+          if (guard > 0 && (main.anchor < guard || main.head < guard)) {
+            spec.selection = EditorSelection.range(Math.max(main.anchor, guard), Math.max(main.head, guard))
+          }
+        }
+        view.dispatch(spec)
         // Keep keyboard focus on the replacement control after it is redrawn.
         view.dom.querySelector('.cm-vault-metadata')?.focus()
       })
@@ -34,21 +66,25 @@ export function vaultMetadataExtensions(label) {
     }
     ignoreEvent() { return true }
   }
-  const decorations = (doc, expanded) => {
+  const decorations = (doc, expanded, rtl) => {
     const range = vaultMetadataRange(doc)
     if (!range) return Decoration.none
-    const widget = new MetadataToggle(expanded)
+    const widget = new MetadataToggle(expanded, rtl)
     return Decoration.set([expanded
       ? Decoration.widget({ widget, block: true, side: -1 }).range(0)
       : Decoration.replace({ widget, block: true }).range(range.from, range.to)])
   }
   const field = StateField.define({
-    create(state) { return { expanded: false, decorations: decorations(state.doc, false) } },
+    create(state) {
+      const rtl = detectRtl(null)
+      return { expanded: false, rtl, decorations: decorations(state.doc, false, rtl) }
+    },
     update(value, tr) {
       let expanded = value.expanded
       for (const effect of tr.effects) if (effect.is(toggleVaultMetadata)) expanded = effect.value
-      if (!tr.docChanged && expanded === value.expanded) return value
-      return { expanded, decorations: decorations(tr.state.doc, expanded) }
+      const rtl = detectRtl(null)
+      if (!tr.docChanged && expanded === value.expanded && rtl === value.rtl) return value
+      return { expanded, rtl, decorations: decorations(tr.state.doc, expanded, rtl) }
     },
     provide: (f) => [
       EditorView.decorations.from(f, (v) => v.decorations),
@@ -59,10 +95,187 @@ export function vaultMetadataExtensions(label) {
       }),
     ],
   })
+
+  const collapsedGuard = (state) => {
+    const meta = state.field(field, false)
+    if (!meta || meta.expanded) return null
+    const range = vaultMetadataRange(state.doc)
+    if (!range) return null
+    const guard = vaultMetadataBodyStart(state.doc)
+    return { range, guard, hasTrailingNewline: guard > range.to }
+  }
+
+  // Ironclad guard when metadata is collapsed: no user edit (typing, Backspace, Delete, Cut, Paste,
+  // Drag&Drop, Undo/Redo, IME, SelectAll) can touch [0, guard) or place the selection inside it.
+  const protectCollapsed = EditorState.transactionFilter.of((tr) => {
+    if (tr.annotation(Transaction.remote)) return tr
+    if (tr.effects.some((e) => e.is(toggleVaultMetadata))) return tr
+    const info = collapsedGuard(tr.startState)
+    if (!info) return tr
+    const { guard, hasTrailingNewline } = info
+
+    if (tr.docChanged) {
+      let touchesProtected = false
+      const specs = []
+      let lastClampedInsertEnd = null
+      tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+        const text = inserted.toString()
+        if (fromA < guard) {
+          touchesProtected = true
+          if (toA > guard) {
+            // Straddling edit (e.g. native SelectAll replace/paste/drop): keep [0, guard) untouched, replace body only.
+            specs.push({ from: guard, to: toA, insert: text })
+            lastClampedInsertEnd = guard + text.length
+          } else if (fromA === toA && text.length > 0) {
+            // Pure insertion at collapsed start (before focus clamped): place at start of body.
+            const payload = hasTrailingNewline ? text : `\n${text}`
+            specs.push({ from: guard, to: guard, insert: payload })
+            lastClampedInsertEnd = guard + payload.length
+          }
+          // Otherwise (pure deletion/edit wholly inside [0, guard), e.g. Backspace at body line 1 or Undo of hidden metadata): drop.
+        } else if (!hasTrailingNewline && fromA === guard && text.length > 0 && !text.startsWith('\n')) {
+          touchesProtected = true
+          const payload = `\n${text}`
+          specs.push({ from: guard, to: toA, insert: payload })
+          lastClampedInsertEnd = guard + payload.length
+        } else {
+          specs.push({ from: fromA, to: toA, insert: text })
+        }
+      })
+      if (touchesProtected) {
+        if (!specs.length) return []
+        const changes = tr.startState.changes(specs)
+        const maxLen = changes.newLength
+        let selection
+        if (lastClampedInsertEnd != null) {
+          const pos = Math.min(maxLen, Math.max(guard, lastClampedInsertEnd))
+          selection = EditorSelection.cursor(pos)
+        } else if (tr.selection) {
+          selection = EditorSelection.create(
+            tr.selection.ranges.map((r) => EditorSelection.range(
+              Math.min(maxLen, Math.max(guard, r.anchor)),
+              Math.min(maxLen, Math.max(guard, r.head)),
+            )),
+            tr.selection.mainIndex,
+          )
+        }
+        return {
+          changes,
+          selection,
+          effects: tr.effects,
+          scrollIntoView: tr.scrollIntoView,
+        }
+      }
+    }
+
+    if (tr.selection) {
+      const needsClamp = tr.selection.ranges.some((r) => r.anchor < guard || r.head < guard)
+      if (needsClamp) {
+        const clamped = EditorSelection.create(
+          tr.selection.ranges.map((r) => EditorSelection.range(
+            Math.max(guard, r.anchor),
+            Math.max(guard, r.head),
+          )),
+          tr.selection.mainIndex,
+        )
+        if (tr.docChanged) {
+          return {
+            changes: tr.changes,
+            selection: clamped,
+            effects: tr.effects,
+            scrollIntoView: tr.scrollIntoView,
+          }
+        }
+        return {
+          selection: clamped,
+          effects: tr.effects,
+          scrollIntoView: tr.scrollIntoView,
+        }
+      }
+    }
+    return tr
+  })
+
+  const protectKeys = Prec.high(keymap.of([
+    {
+      key: 'Mod-a',
+      run(view) {
+        const info = collapsedGuard(view.state)
+        if (!info) return false
+        view.dispatch({
+          selection: EditorSelection.single(info.guard, view.state.doc.length),
+          userEvent: 'select',
+        })
+        return true
+      },
+    },
+    {
+      key: 'Backspace',
+      run(view) {
+        const info = collapsedGuard(view.state)
+        if (!info) return false
+        const { main } = view.state.selection
+        return main.empty && main.from <= info.guard
+      },
+    },
+    {
+      key: 'Mod-Backspace',
+      run(view) {
+        const info = collapsedGuard(view.state)
+        if (!info) return false
+        const { main } = view.state.selection
+        return main.empty && main.from <= info.guard
+      },
+    },
+    {
+      key: 'Alt-Backspace',
+      run(view) {
+        const info = collapsedGuard(view.state)
+        if (!info) return false
+        const { main } = view.state.selection
+        return main.empty && main.from <= info.guard
+      },
+    },
+  ]))
+
+  const clampInitialCursor = ViewPlugin.fromClass(class {
+    constructor(view) {
+      queueMicrotask(() => {
+        if (!view.dom.isConnected) return
+        const info = collapsedGuard(view.state)
+        if (!info) return
+        const main = view.state.selection.main
+        if (main.anchor < info.guard || main.head < info.guard) {
+          view.dispatch({
+            selection: EditorSelection.range(Math.max(info.guard, main.anchor), Math.max(info.guard, main.head)),
+          })
+        }
+      })
+    }
+  })
+
+  const focusClamp = EditorView.domEventHandlers({
+    focus(_event, view) {
+      const info = collapsedGuard(view.state)
+      if (!info) return false
+      const main = view.state.selection.main
+      if (main.anchor < info.guard || main.head < info.guard) {
+        view.dispatch({
+          selection: EditorSelection.range(Math.max(info.guard, main.anchor), Math.max(info.guard, main.head)),
+        })
+      }
+      return false
+    },
+  })
+
   return [
     // The default splitter consumes CRLF and bare CR. Splitting only on LF preserves all bytes.
     EditorState.lineSeparator.of('\n'),
     field,
+    protectCollapsed,
+    protectKeys,
+    clampInitialCursor,
+    focusClamp,
     EditorView.theme({
       // Splitting only on LF leaves a bare CR on blank CRLF lines; keep those lines one row tall so gutter numbers never overlap.
       '.cm-line': { minHeight: '1.7em' },

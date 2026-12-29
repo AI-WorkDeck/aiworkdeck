@@ -167,7 +167,7 @@
             <text v-if="itemSummary(activeTemplate)" class="vst-detail-summary">{{ itemSummary(activeTemplate) }}</text>
 
             <view v-if="activeState && activeState.path" class="vst-saved-path">
-              <text>{{ $t('vault.starterSavedAt', { path: activeState.path }) }}</text>
+              <text>{{ $t('vault.starterSavedAt', { path: displayPath(activeState.path) }) }}</text>
             </view>
             <view v-if="activeState && activeState.status === 'failed'" class="vst-error-line" role="alert">
               <text>{{ errTextForCode(activeState.error) }}</text>
@@ -230,7 +230,7 @@ import {
   previewVaultStarterTemplate,
   importVaultStarterTemplates,
 } from '@/services/api.js'
-import { vaultErrorText } from './vaultTree.js'
+import { vaultErrorText, vaultDisplayPath } from './vaultTree.js'
 import {
   templateTitle,
   templateSummary,
@@ -377,6 +377,9 @@ export default {
       } else {
         this.selectedIds = [...this.selectedIds, id]
       }
+    },
+    displayPath(path) {
+      return vaultDisplayPath(path, this.$t)
     },
     async selectTemplate(item) {
       if (!item || !item.id) return

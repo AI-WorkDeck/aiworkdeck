@@ -3,12 +3,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Transaction } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { history, undo } from '@codemirror/commands'
-import { vaultMetadataExtensions, vaultMetadataRange, toggleVaultMetadata } from '../../src/utils/vaultMetadata.js'
+import { vaultMetadataExtensions, vaultMetadataRange, vaultMetadataBodyStart, toggleVaultMetadata } from '../../src/utils/vaultMetadata.js'
 import { createVaultNoteAdapter } from '../../src/components/vault/vaultNoteAdapter.js'
-import { vaultDisplayPath, vaultEntryLabel, noteFileName } from '../../src/components/vault/vaultTree.js'
+import { vaultDisplayPath, vaultEntryLabel, noteFileName, isSystemTeamRulesRow, vaultDisplaySnippet, vaultErrorText } from '../../src/components/vault/vaultTree.js'
 import { stripFrontMatter } from '../../src/components/vault/vaultHome.js'
 
 const t = (key) => ({ 'vault.teamRules': '团队规矩' })[key] || key
@@ -112,7 +112,19 @@ test('ordinary notes and unclosed properties stay visible, remote text refresh r
     assert.deepEqual(Buffer.from(state.doc.toString()), Buffer.from(doc))
   }
   let state = EditorState.create({ doc: '---\ntags: []\n---\nBody', extensions: vaultMetadataExtensions(() => 'Tags and sources') })
-  state = state.update({ changes: { from: 0, to: state.doc.length, insert: 'No properties' } }).state
+  // User edit straddling collapsed frontmatter keeps frontmatter untouched and replaces only body
+  const userReplaced = state.update({ changes: { from: 0, to: state.doc.length, insert: 'New body' } }).state
+  assert.equal(userReplaced.doc.toString(), '---\ntags: []\n---\nNew body')
+  assert.equal(decorations(userReplaced).length, 1)
+  // Backspace at first body offset is blocked while collapsed
+  const guard = vaultMetadataBodyStart(state.doc)
+  const backspaced = state.update({ changes: { from: guard - 1, to: guard, insert: '' } }).state
+  assert.equal(backspaced.doc.toString(), '---\ntags: []\n---\nBody')
+  // Remote disk refresh (Transaction.remote) still replaces the full document and recomputes the fold
+  state = state.update({
+    changes: { from: 0, to: state.doc.length, insert: 'No properties' },
+    annotations: Transaction.remote.of(true),
+  }).state
   assert.equal(decorations(state).length, 0)
 })
 
@@ -133,18 +145,44 @@ test('all 20 languages use plain main-surface copy and put format details in Lea
   for (const locale of locales) {
     const path = new URL(`${locale.name}/vault.js`, root)
     const { default: strings } = await import(path.href)
-    for (const key of ['teamRules', 'metadata', 'learnMore', 'searchPlaceholder', 'backlinks', 'noNoteOpen', 'noBacklinks', 'conflictBanner', 'settingsDescription', 'errNotNote', 'obHaveVaultHint', 'tabName', 'emptyHomeText', 'emptyHomeTitle']) {
+    for (const key of ['teamRules', 'teamRulesHint', 'errSystemFolder', 'searchTagHint', 'metadata', 'learnMore', 'searchPlaceholder', 'backlinks', 'noNoteOpen', 'noBacklinks', 'conflictBanner', 'settingsDescription', 'errNotNote', 'obHaveVaultHint', 'tabName', 'emptyHomeText', 'emptyHomeTitle', 'deleteConfirm', 'readOnlyNotUtf8', 'linksSkipped', 'errNotUtf8', 'errLocalAiMemory']) {
       assert.ok(strings[key], `${locale.name}.${key}`)
-      assert.doesNotMatch(strings[key], /Markdown|Obsidian|YAML|\[\[|\bvault\b|\.md\b/i, `${locale.name}.${key}`)
+      assert.doesNotMatch(strings[key], /Markdown|Obsidian|YAML|\[\[|\bvault\b|\.md\b|\.trash|UTF-8|AI Memory/i, `${locale.name}.${key}`)
     }
     assert.match(strings.formatDetails, /Markdown/)
+    assert.match(strings.searchTagHint, /#/)
     checked++
   }
   assert.equal(checked, 20)
   const enVault = (await import('../../src/locales/en-US/vault.js')).default
   assert.ok(enVault.railLabel.length <= 8, `en-US vault.railLabel must fit rail without ellipsis (got "${enVault.railLabel}")`)
+  assert.equal(enVault.tabName, enVault.railLabel, 'en-US rail and page title must match')
+  assert.equal(enVault.teamVault, enVault.railLabel, 'en-US rail and sidebar header must match')
   const vaultHome = readFileSync(new URL('../../src/components/vault/VaultHome.vue', import.meta.url), 'utf8')
   assert.match(vaultHome, /:title="displayPath\(n\.path\)"/)
   const vaultMeta = readFileSync(new URL('../../src/utils/vaultMetadata.js', import.meta.url), 'utf8')
   assert.match(vaultMeta, /'\.cm-line':\s*\{\s*minHeight:/)
+  const workspace = readFileSync(new URL('../../src/components/vault/VaultWorkspace.vue', import.meta.url), 'utf8')
+  assert.match(workspace, /v-if="!isSystemTeamRules\(row\)"/)
+  assert.match(workspace, /data-vault-system-rules/)
+  assert.match(workspace, /displaySnippet\(hit\.snippet\)/)
+  assert.match(workspace, /displaySnippet\(b\.context\)/)
+  assert.match(workspace, /vault-search-hint/)
+  const rootBubble = readFileSync(new URL('../../src/components/AgentMessage/RootBubble.vue', import.meta.url), 'utf8')
+  assert.match(rootBubble, /displayVaultSource\(source\)/)
+  const starterModal = readFileSync(new URL('../../src/components/vault/VaultStarterTemplatesModal.vue', import.meta.url), 'utf8')
+  assert.match(starterModal, /displayPath\(activeState\.path\)/)
+  const locationSetting = readFileSync(new URL('../../src/components/settings/VaultLocationSetting.vue', import.meta.url), 'utf8')
+  assert.match(locationSetting, /class="vault-setting-path"/)
+})
+
+test('system Team rules folder is distinguished, blocked from rename, and snippets hide raw syntax', () => {
+  assert.equal(isSystemTeamRulesRow({ dir: true, path: 'AI Memory', name: 'AI Memory' }), true)
+  assert.equal(isSystemTeamRulesRow({ dir: true, path: '团队规矩', name: '团队规矩' }), false)
+  assert.equal(isSystemTeamRulesRow({ dir: true, path: 'Notes/AI Memory', name: 'AI Memory' }), false)
+  assert.equal(isSystemTeamRulesRow({ dir: false, path: 'AI Memory', name: 'AI Memory' }), false)
+  assert.equal(vaultErrorText({ data: { error: 'system_folder' } }, (k) => k), 'vault.errSystemFolder')
+  assert.equal(vaultDisplaySnippet('参见 [[AI Memory/合同审查口径]] 与 [[AI Memory/规范|审核规范]]', t), '参见 团队规矩/合同审查口径 与 审核规范')
+  assert.equal(vaultDisplaySnippet('--- tags: [合同] --- # 标题', t), 'tags: [合同] # 标题')
+  assert.equal(vaultDisplaySnippet('---', t), '')
 })

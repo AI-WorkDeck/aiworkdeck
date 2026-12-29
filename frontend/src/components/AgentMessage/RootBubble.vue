@@ -82,7 +82,7 @@
                </svg>
                <span>{{ $t('vault.aiSourcesLabel') }}</span>
                <span v-for="source in vaultSources" :key="source" role="button" tabindex="0" class="vault-source-chip"
-                 :title="$t('vault.aiSourceOpen')" @click.stop="openVaultNote(source)" @keydown.enter.stop="openVaultNote(source)">{{ source }}</span>
+                 :title="$t('vault.aiSourceOpen')" @click.stop="openVaultNote(source)" @keydown.enter.stop="openVaultNote(source)">{{ displayVaultSource(source) }}</span>
             </div>
 
             <!-- 依据（dev-board#2467，走查 AG2）：这一轮读过 / 逐份核查命中的文件，灰字一行，文件名可点开 -->
@@ -243,6 +243,7 @@ import LegalReferenceCard from '../legal/LegalReferenceCard.vue'
 import CrossBorderConsentCard from '../account/CrossBorderConsentCard.vue'
 import LegalReferencePane from '../legal/LegalReferencePane.vue'
 import { legalMessageParts, referencesFromTools, legalReadableText, allowPlainJsonLegalReferences, liveLawToolOutputs, corroborateReference } from '@/utils/legalReferences.js'
+import { vaultDisplayPath } from '@/components/vault/vaultTree.js'
 import MarkdownPreview from '../MarkdownPreview.vue'
 import AwdInlineError from '../AwdInlineError.vue'
 import { continueDecision } from '@/utils/continueDecision.js'
@@ -394,6 +395,7 @@ const vaultSources = computed(() => {
   const content = props.bubble.content || ''
   return vaultCitations(timeline.value.filter((e) => e.type === 'text').map((e) => content.slice(e.start, e.end)).join('\n\n'))
 })
+const displayVaultSource = (source) => vaultDisplayPath(source, t)
 function openVaultNote(target) {
   emit('reading-interaction')
   if (openVaultNoteHost && target) openVaultNoteHost(target)

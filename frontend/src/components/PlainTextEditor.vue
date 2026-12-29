@@ -73,7 +73,7 @@
 // 2. 下载失败/可疑空下载即封保存（朴素版 docLoadFailed 闸，PR#194 同款事故的预防）；
 // 3. reloadFromBackend()：版本退回/AI text_* 直改后，宿主命令就地重载，丢弃本地
 //    未保存态（版本操作以后端为准），否则下一次自动保存会把旧内容写回去。
-import { EditorState, Compartment } from '@codemirror/state'
+import { EditorState, Compartment, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { search, searchKeymap, openSearchPanel } from '@codemirror/search'
@@ -332,7 +332,11 @@ export default {
       this._applyingRemote = true
       try {
         const head = Math.min(this._view.state.selection.main.head, text.length)
-        this._view.dispatch({ changes: { from: 0, to: this._view.state.doc.length, insert: text }, selection: { anchor: head } })
+        this._view.dispatch({
+          changes: { from: 0, to: this._view.state.doc.length, insert: text },
+          selection: { anchor: head },
+          annotations: Transaction.remote.of(true),
+        })
       } finally {
         this._applyingRemote = false
       }
