@@ -128,8 +128,19 @@ public class ServerAiRegion {
     private void tellWebsite(Long userId) {
         if (database == null) return;
         try {
-            ask(userId, statement(userId, true));
+            ask(userId, statement(userId, true), false);
         } catch (RuntimeException e) {
+            log.warn("Closed-weight check: the website could not be asked ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    /** The website has handed out this person's key again, perhaps the same one: what it said before no longer counts. Never throws. */
+    void keyIssued(Long userId) {
+        if (userId == null || !answers.containsKey(userId)) return;
+        try {
+            ask(userId, statement(userId, true), true);
+        } catch (RuntimeException e) {
+            answers.remove(userId);
             log.warn("Closed-weight check: the website could not be asked ({})", e.getClass().getSimpleName());
         }
     }
@@ -171,10 +182,11 @@ public class ServerAiRegion {
     /**
      * What the website said about one key and one {@link #statement}.
      *
-     * @param before   the previous answer to the same question, used while a newer one is on its way; null if there is none
+     * @param before   the previous answer to the same question, used until {@code beforeEnds} while a newer one is on its way;
+     *                 null if there is none
      * @param families the answer; null when the website could not be asked or refused
      */
-    private record Answer(String key, String countries, Instant at, Set<AiRegionPolicy.Family> before,
+    private record Answer(String key, String countries, Instant at, Set<AiRegionPolicy.Family> before, Instant beforeEnds,
                           CompletableFuture<Set<AiRegionPolicy.Family>> families) {
         Set<AiRegionPolicy.Family> now() { return families.getNow(null); }
         boolean due(Instant now) {
@@ -186,18 +198,20 @@ public class ServerAiRegion {
      * Tells the website the person's countries, so that it sets their key to match, and asks what it allows. Runs in the background;
      * asks again only when the key or the countries changed or the answer is old. One request at a time for each person: an older
      * one can never take effect after a newer one. Null when the person has no key.
+     *
+     * @param anew ask even if the present answer is recent, and do not use it meanwhile
      */
-    private Answer ask(Long user, String countries) {
+    private Answer ask(Long user, String countries, boolean anew) {
         String key = keys.fingerprintOrNull(user);
         if (key == null) return null;
         Instant now = clock.get();
         CompletableFuture<Set<AiRegionPolicy.Family>> result = new CompletableFuture<>();
         CompletableFuture<?>[] earlier = {null};
         Answer answer = answers.compute(user, (id, last) -> {
-            boolean same = last != null && last.key().equals(key) && last.countries().equals(countries);
+            boolean same = !anew && last != null && last.key().equals(key) && last.countries().equals(countries);
             if (same && !last.due(now)) return last;
             earlier[0] = last == null ? CompletableFuture.completedFuture(null) : last.families();
-            return new Answer(key, countries, now, same ? last.now() : null, result);
+            return new Answer(key, countries, now, same ? last.now() : null, same ? last.at().plus(KEEP_ANSWER) : null, result);
         });
         if (answer.families() != result) return answer;
         earlier[0].whenCompleteAsync((ignored, error) -> {
@@ -236,13 +250,21 @@ public class ServerAiRegion {
         if (!on(family)) return AiRegionPolicy.Verdict.SWITCH_OFF;
         Long user = PlatformAiUserScope.current();
         if (user == null) return AiRegionPolicy.Verdict.SWITCH_OFF;
+        AiRegionPolicy.Verdict here = whereaboutsForCall(user, listed);
+        if (here != AiRegionPolicy.Verdict.ALLOWED) return here;
+        boolean website = allowedByWebsite(user).contains(family);
+        here = whereaboutsForCall(user, listed); // again: the website's answer may have taken a moment
+        return here == AiRegionPolicy.Verdict.ALLOWED && !website ? AiRegionPolicy.Verdict.SWITCH_OFF : here;
+    }
+
+    /** Who pays, who asks, and the web request being handled. */
+    private AiRegionPolicy.Verdict whereaboutsForCall(Long user, Predicate<String> listed) {
         AiRegionPolicy.Verdict person = whereabouts(user, listed);
         Long asker = PlatformAiUserScope.asker();
         if (person == AiRegionPolicy.Verdict.ALLOWED && asker != null) person = whereabouts(asker, listed);
         if (person != AiRegionPolicy.Verdict.ALLOWED) return person;
         HttpServletRequest request = request();
-        if (request != null && !listed.test(countryOf(request))) return AiRegionPolicy.Verdict.REGION;
-        return allowedByWebsite(user).contains(family) ? AiRegionPolicy.Verdict.ALLOWED : AiRegionPolicy.Verdict.SWITCH_OFF;
+        return request == null || listed.test(countryOf(request)) ? AiRegionPolicy.Verdict.ALLOWED : AiRegionPolicy.Verdict.REGION;
     }
 
     private AiRegionPolicy.Verdict whereabouts(Long person, Predicate<String> listed) {
@@ -266,12 +288,12 @@ public class ServerAiRegion {
 
     private Set<AiRegionPolicy.Family> allowedByWebsite(Long user) {
         try {
-            Answer answer = ask(user, statement(user, false));
+            Answer answer = ask(user, statement(user, false), false);
             if (answer == null) return Set.of();
-            if (!answer.families().isDone() && answer.before() != null) return answer.before();
+            if (!answer.families().isDone() && answer.before() != null && answer.beforeEnds().isAfter(clock.get())) return answer.before();
             long wait = Math.max(0, Duration.between(clock.get(), answer.at().plus(WAIT)).toMillis());
             Set<AiRegionPolicy.Family> families = answer.families().get(wait, TimeUnit.MILLISECONDS);
-            return families == null ? Set.of() : families;
+            return families == null || answers.get(user) != answer ? Set.of() : families; // replaced while we waited: no longer counts
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (TimeoutException | ExecutionException | RuntimeException e) {

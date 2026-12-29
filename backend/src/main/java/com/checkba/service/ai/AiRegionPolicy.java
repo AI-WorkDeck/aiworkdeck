@@ -106,7 +106,10 @@ public class AiRegionPolicy {
      * @param userId the per-user key owner, or null for this machine's own connection
      */
     public void record(Long userId, Object aiRegion) {
-        if (!localMode) return; // a server has its own rule
+        if (!localMode) { // a server has its own rule
+            if (serverRegion != null) serverRegion.keyIssued(userId);
+            return;
+        }
         String key = userId == null ? MACHINE : "u:" + userId;
         ObservedRegion parsed = parse(aiRegion, clock.get());
         if (parsed == null) observed.remove(key);
@@ -155,6 +158,16 @@ public class AiRegionPolicy {
         return serverRegion == null ? ServerAiRegion.NOT_KNOWN : serverRegion.statementForCall();
     }
 
+    /** On a server, the verdict on each family for the people in {@link PlatformAiUserScope}, to tell lists made under different ones apart. */
+    String verdictsForCall() {
+        if (localMode) return null;
+        return java.util.Arrays.stream(Family.values()).map(f -> serverVerdict(f).name()).collect(java.util.stream.Collectors.joining(","));
+    }
+
+    private Verdict serverVerdict(Family f) {
+        return serverRegion == null ? Verdict.SWITCH_OFF : serverRegion.verdict(f, country -> listed(f, country));
+    }
+
     /** The fresh observed region for this user (falling back to the machine connection), else null. */
     ObservedRegion current() {
         Long user = PlatformAiUserScope.current();
@@ -177,7 +190,7 @@ public class AiRegionPolicy {
     public Verdict platform(String modelId) {
         Family f = familyOf(modelId);
         if (f == null) return Verdict.ALLOWED;
-        if (!localMode) return serverRegion == null ? Verdict.SWITCH_OFF : serverRegion.verdict(f, country -> listed(f, country));
+        if (!localMode) return serverVerdict(f);
         ObservedRegion r = current();
         if (r == null) {
             Runnable refresher = staleRefresher;

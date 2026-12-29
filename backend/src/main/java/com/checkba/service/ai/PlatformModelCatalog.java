@@ -142,7 +142,8 @@ public class PlatformModelCatalog {
                     LangText.of("模型目录数据不完整，请稍后重试", "The model catalogue is incomplete. Retry shortly"));
         }
         if (cache.size() >= 256) cache.clear();
-        cache.put(key, new Snapshot(clock.getAsLong() + 60_000, catalog, false));
+        // a list made while the region answer changed belongs to neither
+        if (key.equals(key(connection))) cache.put(key, new Snapshot(clock.getAsLong() + 60_000, catalog, false));
         return catalog;
     }
 
@@ -150,10 +151,13 @@ public class PlatformModelCatalog {
         return connection.bailian() ? connection.baseUrl() : openRouterBase;
     }
 
-    /** Cache key of an account's catalogue: endpoint, on a server the countries it was asked for, and credential ({@link #known}). */
+    /**
+     * Cache key of an account's catalogue: endpoint, on a server the countries it was asked for (gateway) or the region verdicts
+     * it was filtered with (OpenRouter), and credential ({@link #known}).
+     */
     private String key(PlatformAiKeyService.Resolved connection) {
-        String countries = countries(connection);
-        return base(connection) + (countries == null ? "" : ":" + countries) + ":" + connection.fingerprint();
+        String region = connection.bailian() ? countries(connection) : region().verdictsForCall();
+        return base(connection) + (region == null ? "" : ":" + region) + ":" + connection.fingerprint();
     }
 
     /** The website gateway lists models by region and sees only this server; null on a desktop and for OpenRouter. */

@@ -356,6 +356,59 @@ class ServerAiRegionTest {
     }
 
     @Test
+    @DisplayName("an answer that was replaced while a check waited for it does not count, and neither does where the person was before")
+    void replacedWhileWaiting() throws Exception {
+        for (String next : List.of("JP", "CN")) {
+            told.clear();
+            build();
+            region.pool = java.util.concurrent.ForkJoinPool.commonPool();
+            CountDownLatch release = new CountDownLatch(1);
+            org.mockito.Mockito.doAnswer(i -> {
+                told.add(i.getArgument(0) + " " + i.getArgument(1));
+                if (!"US".equals(i.getArgument(1))) return Set.of();
+                release.await();
+                return Set.of(Family.ANTHROPIC);
+            }).when(keys).alignRegion(any(), any());
+            visit(ANN, "US");
+            var waiting = java.util.concurrent.CompletableFuture.supplyAsync(() -> asks(ANN));
+            Thread.sleep(200);
+            traffic(ANN, next);
+            release.countDown();
+            assertEquals("CN".equals(next) ? REGION : SWITCH_OFF, waiting.get(4, java.util.concurrent.TimeUnit.SECONDS), next);
+        }
+    }
+
+    @Test
+    @DisplayName("a key handed out again, even the same one, is asked about again and the earlier answer does not count meanwhile")
+    void aKeyHandedOutAgain() throws Exception {
+        policy.record(ANN, null);
+        toldInTheEnd(); // nothing was asked before, nothing to correct
+        visit(ANN, "US");
+        assertEquals(ALLOWED, asks(ANN));
+        org.mockito.Mockito.doAnswer(i -> { website(i.getArgument(0), i.getArgument(1)); return Set.of(); }).when(keys).alignRegion(any(), any());
+        policy.record(ANN, AiRegionFixtures.aiRegion("US"));
+        toldInTheEnd("7 US", "7 US");
+        assertEquals(SWITCH_OFF, asks(ANN));
+    }
+
+    @Test
+    @DisplayName("while a renewal is on its way the earlier answer counts, but no longer than fifteen minutes in all")
+    void anEarlierAnswerEnds() {
+        visit(ANN, "US");
+        List<Runnable> queue = new java.util.ArrayList<>();
+        region.pool = queue::add;
+        now = now.plus(Duration.ofMinutes(10));
+        assertEquals(ALLOWED, asks(ANN));
+        now = now.plus(Duration.ofMinutes(4));
+        assertEquals(ALLOWED, asks(ANN));
+        now = now.plus(Duration.ofMinutes(1));
+        assertEquals(SWITCH_OFF, asks(ANN));
+        assertEquals(1, queue.size());
+        queue.get(0).run();
+        assertEquals(ALLOWED, asks(ANN));
+    }
+
+    @Test
     @DisplayName("what the website is told: at sign-in the request counts, for a firm's call everyone behind it; a desktop says nothing")
     void statements() {
         during(from("US"), () -> assertEquals("US", policy.personCountries(ANN), "first sign-in"));

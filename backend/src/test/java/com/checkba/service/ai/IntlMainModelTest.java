@@ -154,6 +154,26 @@ class IntlMainModelTest {
         assertEquals(V4, models.regionReplacement(OPUS, false));
     }
 
+    @Test
+    @DisplayName("our server: a list read before the person's region was confirmed does not hide Opus afterwards (dev-board#2998)")
+    void theListFollowsTheConfirmation() {
+        AiRegionPolicy.Verdict[] verdict = {AiRegionPolicy.Verdict.SWITCH_OFF};
+        ServerAiRegion person = mock(ServerAiRegion.class);
+        when(person.verdict(any(), any())).thenAnswer(i -> verdict[0]);
+        AiRegionPolicy server = AiRegionPolicy.withDefaults();
+        server.setLocalModeForTest(false);
+        server.setServerRegionForTest(person);
+        region(server);
+        ReflectionTestUtils.setField(models, "localMode", false);
+        assertFalse(catalog.contains(OPUS));
+        assertEquals(V4, models.resolveMainModel());
+        verdict[0] = AiRegionPolicy.Verdict.ALLOWED;
+        assertTrue(catalog.contains(OPUS));
+        assertEquals(OPUS, models.resolveMainModel());
+        verdict[0] = AiRegionPolicy.Verdict.REGION;
+        assertFalse(catalog.contains(OPUS));
+    }
+
     private void assertOldDefault() {
         assertEquals(V4, auto(SmartModelRouter.Tier.BALANCED, false));
         assertEquals(KIMI, auto(SmartModelRouter.Tier.DEEP, false));
