@@ -170,11 +170,24 @@ class MobileWorkbenchControllerTest {
         assertEquals("REMOTE_OFF", answer(mvc, off).path("kind").asText());
     }
 
+    /** 离线、没回应、旧版本、开关关着：四种结果各不相同（后两种见上一条）。 */
+    @Test
+    void anOfflineComputerAndASilentOneAreToldApart() throws Exception {
+        MockMvc mvc = cloud(true);
+        String projects = body(DEVICE, "WB_PROJECTS", Map.of("body", "{}"));
+        assertEquals("OFFLINE", answer(mvc, send(mvc, "owner", projects)).path("data").path("desktopStatus").asText());
+        stream.connect(OWNER, DEVICE);
+        MvcResult silent = send(mvc, "owner", projects);
+        assertEquals(1, poll(mvc, "on").size());
+        assertEquals("TIMEOUT", answer(mvc, silent).path("data").path("desktopStatus").asText());
+    }
+
     @Test
     void theComputersRefusalsKeepTheirKind() throws Exception {
         stream.connect(OWNER, DEVICE);
         MockMvc mvc = cloud(true);
-        for (String kind : List.of("DEVICE_NOT_ALLOWED", "REQUEST_EXPIRED", "REQUEST_REPEATED", "REQUEST_INVALID", "PAIRING_LIMIT", "PAIRING_GONE")) {
+        for (String kind : List.of("DEVICE_NOT_ALLOWED", "REQUEST_EXPIRED", "REQUEST_REPEATED", "REQUEST_INVALID", "ADDING_CLOSED", "PAIRING_LIMIT", "PAIRING_GONE",
+                "PROJECT_GONE", "CONVERSATION_GONE", "CONTENT_WITHHELD")) {
             MvcResult waiting = send(mvc, "owner", body(DEVICE, "WB_HELLO", Map.of("body", "{}")));
             giveBack(mvc, poll(mvc, "on").path(0).path("id").asText(), "?deviceId=" + DEVICE, "{\"ok\":false,\"code\":\"" + kind + "\",\"error\":\"x\"}");
             JsonNode b = answer(mvc, waiting);
@@ -231,12 +244,14 @@ class MobileWorkbenchControllerTest {
         verifyNoInteractions(service);
         for (MockHttpServletRequestBuilder r : List.of(get("/api/remote-access"),
                 put("/api/remote-access").contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"),
+                post("/api/remote-access/adding"),
                 post("/api/remote-access/pending/p1").contentType(MediaType.APPLICATION_JSON).content("{\"allow\":false}"),
                 delete("/api/remote-access/devices/d1"))) {
             JsonNode b = answer(mvc, mvc.perform(r.header("X-Session-Id", "owner")).andReturn());
             assertTrue(b.path("data").path("enabled").asBoolean(), b.toString());
         }
         verify(service).setEnabled(true);
+        verify(service).startAdding();
         verify(service).decide("p1", false);
         verify(service).revoke("d1");
         JsonNode vague = answer(mvc, mvc.perform(post("/api/remote-access/pending/p1").contentType(MediaType.APPLICATION_JSON)

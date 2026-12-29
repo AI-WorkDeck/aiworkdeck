@@ -33,4 +33,9 @@ public interface RemoteDeviceRepository extends JpaRepository<RemoteDevice, Stri
     @Transactional
     @Query("delete from RemoteDevice d where d.id = :id and d.accountScope = :accountScope and d.desktopId = :desktopId")
     int revoke(@Param("id") String id, @Param("accountScope") String accountScope, @Param("desktopId") String desktopId);
+
+    @Modifying
+    @Transactional
+    @Query("delete from RemoteDevice d where d.accountScope <> :accountScope")
+    int deleteOfOtherAccounts(@Param("accountScope") String accountScope);
 }

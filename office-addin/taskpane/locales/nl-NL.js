@@ -500,6 +500,8 @@ export default {
   "transferPriceUnavailable": "De prijs is nu niet beschikbaar. Er is niets in rekening gebracht.",
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
+  "transferNoCloudSpace": "Dit account heeft nog geen cloudopslag, dus dit bestand kan niet in een project worden opgeslagen. Open het op de computer waarop het staat.",
+  "transferCloudSpaceFull": "De cloudopslag is vol, dus dit bestand past er niet meer in. Verwijder cloudbestanden die u niet meer nodig hebt permanent (bestanden in de Prullenbak nemen nog steeds ruimte in) en selecteer het opnieuw.",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

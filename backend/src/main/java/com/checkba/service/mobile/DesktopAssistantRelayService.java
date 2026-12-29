@@ -281,7 +281,7 @@ public class DesktopAssistantRelayService {
         return view;
     }
 
-    private static String time(LocalDateTime t) {
+    static String time(LocalDateTime t) {
         return MobileAssignmentInboxService.utcTime(t, ZoneId.systemDefault());
     }
 
@@ -318,7 +318,7 @@ public class DesktopAssistantRelayService {
         }
         if (AgentRunStateService.RunStatus.ERROR.name().equals(status)) out.put("failure", failure(conversation, last));
 
-        int unfinished = running ? currentTurnStart(rows, conversation, runId) : rows.size();
+        int unfinished = running ? currentTurnStart(inbox, rows, conversation, runId) : rows.size();
         for (int i = 0; i < rows.size(); i++) {
             ProjectAiMessage row = rows.get(i);
             if (after != null && row.getId() <= after) continue;
@@ -335,22 +335,26 @@ public class DesktopAssistantRelayService {
             boolean stopped = !user && (MobileChatText.stopped(row.getContent())
                     || MobileChatText.cutByError(row.getContent()) && (row != last || out.get("failure") == null));
             if (text.isEmpty() && !stopped) continue;
-            boolean truncated = text.length() > MAX_SHOWN_CHARS;
-            if (truncated) text = cut(text);
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", String.valueOf(row.getId()));
-            m.put("role", user ? "user" : "assistant");
-            m.put("text", text);
-            m.put("createdAt", time(row.getCreatedAt()));
-            m.put("truncated", truncated);
-            m.put("stopped", stopped);
-            shown.add(m);
+            shown.add(message(row, user, text, stopped));
         }
         return out;
     }
 
-    private static String cut(String text) {
-        return text.substring(0, Character.isHighSurrogate(text.charAt(MAX_SHOWN_CHARS - 1)) ? MAX_SHOWN_CHARS - 1 : MAX_SHOWN_CHARS);
+    /** 一条消息给手机的样子；远程工作台（{@link DesktopWorkbenchRelayService}）同一套。 */
+    static Map<String, Object> message(ProjectAiMessage row, boolean user, String text, boolean stopped) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", String.valueOf(row.getId()));
+        m.put("role", user ? "user" : "assistant");
+        m.put("text", cut(text, MAX_SHOWN_CHARS));
+        m.put("createdAt", time(row.getCreatedAt()));
+        m.put("truncated", text.length() > MAX_SHOWN_CHARS);
+        m.put("stopped", stopped);
+        return m;
+    }
+
+    static String cut(String text, int max) {
+        return text == null || text.length() <= max ? text
+                : text.substring(0, Character.isHighSurrogate(text.charAt(max - 1)) ? max - 1 : max);
     }
 
     /** 云端对桌面回来的对话再套一遍同样的上限，不靠桌面自觉：留最近的 100 条，每条最多 2 万字；丢掉过消息时整体标 truncated。 */
@@ -360,7 +364,7 @@ public class DesktopAssistantRelayService {
         for (Object row : given.subList(Math.max(0, given.size() - HISTORY_LIMIT), given.size())) {
             if (row instanceof Map<?, ?> m && m.get("text") instanceof String text && text.length() > MAX_SHOWN_CHARS) {
                 Map<Object, Object> shorter = new LinkedHashMap<>(m);
-                shorter.put("text", cut(text));
+                shorter.put("text", cut(text, MAX_SHOWN_CHARS));
                 shorter.put("truncated", true);
                 kept.add(shorter);
             } else {
@@ -374,7 +378,7 @@ public class DesktopAssistantRelayService {
     }
 
     /** 正在跑的这一轮从哪一行之后开始：它的用户消息还没落库时，已有的行都是前几轮写完的。 */
-    private int currentTurnStart(List<ProjectAiMessage> rows, String conversation, String runId) {
+    static int currentTurnStart(AgentInboxService inbox, List<ProjectAiMessage> rows, String conversation, String runId) {
         int lastUser = rows.size() - 1;
         while (lastUser >= 0 && !"USER".equals(rows.get(lastUser).getRole())) lastUser--;
         if (lastUser < 0) return rows.size();
