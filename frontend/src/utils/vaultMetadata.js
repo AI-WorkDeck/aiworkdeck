@@ -64,11 +64,13 @@ export function vaultMetadataExtensions(label) {
     EditorState.lineSeparator.of('\n'),
     field,
     EditorView.theme({
+      // Splitting only on LF leaves a bare CR on blank CRLF lines; keep those lines one row tall so gutter numbers never overlap.
+      '.cm-line': { minHeight: '1.7em' },
       '.cm-vault-metadata': {
         font: 'inherit', fontFamily: 'var(--awd-font-sans)', color: 'var(--awd-text-2)',
         background: 'var(--awd-surface-2)', border: '1px solid var(--awd-border)',
-        borderRadius: 'var(--awd-radius-sm)', padding: '4px 8px', cursor: 'pointer',
-        textAlign: 'start', minHeight: '28px',
+        borderRadius: 'var(--awd-radius-sm)', padding: '4px 8px', margin: '2px 6px 6px',
+        cursor: 'pointer', textAlign: 'start', minHeight: '28px',
       },
       '.cm-vault-metadata:focus-visible': { outline: '2px solid var(--awd-accent)', outlineOffset: '2px' },
     }),

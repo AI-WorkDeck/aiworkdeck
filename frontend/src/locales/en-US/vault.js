@@ -7,7 +7,7 @@ export default {
   metadata: "Tags and sources",
   teamRules: "Team rules",
   tabName: 'Team Knowledge Base',
-  railLabel: "Knowledge Base",
+  railLabel: "Library",
   teamVault: 'Team Knowledge Base',
   newNote: 'New Note',
   newFolder: 'New Folder',

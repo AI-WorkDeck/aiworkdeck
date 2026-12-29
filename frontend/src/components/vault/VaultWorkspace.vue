@@ -810,7 +810,7 @@ export default {
 
 <style scoped>
 .vault-ws { display: flex; height: 100%; width: 100%; background: var(--awd-surface); color: var(--awd-text); }
-.vault-side { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--awd-border-subtle); background: var(--awd-surface-2); }
+.vault-side { width: 272px; flex-shrink: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--awd-border-subtle); background: var(--awd-surface-2); }
 .vault-side-head { display: flex; align-items: center; gap: 4px; padding: 10px 8px 6px; }
 .vault-title { flex: 1; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vault-icon-btn { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 4px; cursor: pointer; color: var(--awd-text-2); font-size: 13px; }

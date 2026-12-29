@@ -141,4 +141,10 @@ test('all 20 languages use plain main-surface copy and put format details in Lea
     checked++
   }
   assert.equal(checked, 20)
+  const enVault = (await import('../../src/locales/en-US/vault.js')).default
+  assert.ok(enVault.railLabel.length <= 8, `en-US vault.railLabel must fit rail without ellipsis (got "${enVault.railLabel}")`)
+  const vaultHome = readFileSync(new URL('../../src/components/vault/VaultHome.vue', import.meta.url), 'utf8')
+  assert.match(vaultHome, /:title="displayPath\(n\.path\)"/)
+  const vaultMeta = readFileSync(new URL('../../src/utils/vaultMetadata.js', import.meta.url), 'utf8')
+  assert.match(vaultMeta, /'\.cm-line':\s*\{\s*minHeight:/)
 })
