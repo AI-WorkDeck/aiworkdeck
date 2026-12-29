@@ -18,7 +18,7 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 
 - `account-login.md`：手机密码登录桥、历史身份继承。红线：客户端不得把受限 setupToken 当 sessionId。
 - `cloud-catalog.md`：账户统一目录、云项目位置、持久云归档、临时项目转存。红线：插件归档不能当桌面原件的替代来源；配额不退回机器级账户；请求与导入必须带 `accountScope`，换账户立即拒绝旧面板操作。
-- `cloud-backup.md`：手机预览、备份同意、文件备份、大文件历史对象、云空间已满、清除云端历史、按量计费下的暂停。红线：客户端文件名和本机权益不能当云端权限；PUT 同意必须显式传 `enabled`；首次启用前先核对真实桶的生命周期规则，换前缀不够；关闭同意立即禁读；桌面逐个文件的删除在云端保留 30 天，标待删只用 `hold()` / `purgeNow()`；上传失败不回退为 Git blob；60 秒轮询不许带 `retry=true`；新增准入点不直接用全局 `postpaidEnabled()`；恢复账户与开启备份是两步。
+- `cloud-backup.md`：手机预览、备份同意、文件备份、大文件历史对象、云空间已满、清除云端历史、按量计费下的暂停。红线：客户端文件名和本机权益不能当云端权限；PUT 同意必须显式传 `enabled`；首次启用前先核对真实桶的生命周期规则，换前缀不够；关闭同意立即禁读；电脑上找不到的文件不许删云端备份，只有 `deleteByHand` / `permDeleteByHand` 留下记录的才删；读同意只走 `readConsent`；桌面逐个文件的删除在云端保留 30 天，标待删只用 `hold()` / `purgeNow()`；上传失败不回退为 Git blob；60 秒轮询不许带 `retry=true`；新增准入点不直接用全局 `postpaidEnabled()`；恢复账户与开启备份是两步。
 - `capture-and-moves.md`：现场采集整理、归档移动。红线：`organize` 必须由用户明确开启；生成名在首次落库前冻结，之后不 rename；移动不重写旧 `clientMediaId` 的目标，也不走收费的 PULL/PUSH；目标真实落盘且大小与 SHA256 一致后才移除源；任意非零 code 不等于可重新选目标；云端 AI 单独同意为 `ask` / `blocked` 时传 `organize=false`，采集件照常保存。
 - `ai-blocked-files.md`：手机读桌面文件、云端备份清单、手机移动文件时，「不给 AI 看」的标记怎么跟着走。红线：桌面侧读文件给手机前先过 `canAiRead`；手机移动文件要经 `keepMark` 带上标记。
 - `addin-mirror.md`：Office/WPS 插件归档的对话镜像与文档镜像。红线：字节先落、库后动；绝不落一份不比已落盘更新的快照。

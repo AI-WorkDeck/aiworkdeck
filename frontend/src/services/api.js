@@ -5369,6 +5369,13 @@ export function getMobileBackupConsent({ retry = false } = {}) {
 export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
 }
+/** 电脑上找不到、云端备份还在的文件（dev-board#3025）：先列给用户看，删不删由用户定。 */
+export function getMissingMobileBackups() {
+  return request({ url: '/api/mobile-receive/missing-backups', method: 'GET', timeout: 120000 })
+}
+export function deleteMissingMobileBackups(data) {
+  return request({ url: '/api/mobile-receive/missing-backups/delete', method: 'POST', data, timeout: 600000 })
+}
 
 export async function requestPluginIm(pluginId, projectId, action, params) {
   // 会话助理在云端用 AI：第一次叫它时先问（dev-board#2650）；人与人的消息不受影响

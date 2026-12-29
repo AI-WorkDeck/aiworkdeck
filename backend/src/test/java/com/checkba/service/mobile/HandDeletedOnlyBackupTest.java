@@ -285,4 +285,56 @@ class HandDeletedOnlyBackupTest extends DesktopBackupFixture {
         computer.worker.syncFileBackups();
         assertEquals(Set.of("kept.pdf"), computer.inCloud());
     }
+
+    // ---- The user decides about the missing ones ----
+
+    @SuppressWarnings("unchecked")
+    @ParameterizedTest @EnumSource(Plan.class)
+    void theUserDeletesTheMissingBackupsTheyWereShown(Plan plan) throws Exception {
+        Computer computer = new Computer("kept.pdf", "Folder/gone.pdf", "returns.pdf", "later.pdf");
+        plan(plan);
+        for (String name : List.of("Folder/gone.pdf", "returns.pdf")) Files.delete(computer.root.resolve(name));
+        computer.minutes(1);
+        var shown = computer.worker.missingBackups();
+        var files = (List<Map<String, Object>>) shown.get("files");
+        assertEquals(Set.of("Folder/gone.pdf", "returns.pdf"), new HashSet<>(files.stream().map(f -> f.get("path")).toList()));
+        assertEquals("Synthetic", files.get(0).get("projectName"));
+
+        computer.write("returns.pdf", "synthetic returns.pdf");
+        Files.delete(computer.root.resolve("later.pdf"));
+        localProjects.reconcileProject(computer.projectId);
+        var left = computer.worker.deleteMissingBackups((String) shown.get("accountScope"), mapper.valueToTree(files));
+        assertEquals(Set.of("kept.pdf", "returns.pdf", "later.pdf"), computer.inCloud());
+        assertEquals(List.of("later.pdf"), ((List<Map<String, Object>>) left.get("files")).stream().map(f -> f.get("path")).toList());
+        assertEquals(1, computer.missing());
+        assertThrows(RuntimeException.class, () -> computer.worker.deleteMissingBackups("another account", mapper.valueToTree(files)));
+    }
+
+    @Test void theReminderChangesOnlyWhenTheMissingFilesDo() throws Exception {
+        Computer computer = new Computer(exhibits(3));
+        assertEquals("", computer.worker.backupConsent().path("missingBackupsKey").asText("-"));
+        Files.delete(computer.root.resolve("exhibit-1.pdf"));
+        computer.minutes(1);
+        String first = computer.worker.backupConsent().path("missingBackupsKey").asText();
+        computer.minutes(1);
+        assertEquals(first, computer.worker.backupConsent().path("missingBackupsKey").asText());
+        // Another size than exhibit-2: the folder check takes a lone file of the same size and type for a renamed one.
+        computer.write("exhibit-1.pdf", "exhibit-1.pdf, another copy");
+        Files.delete(computer.root.resolve("exhibit-2.pdf"));
+        computer.minutes(1);
+        assertEquals(1, computer.missing());
+        assertNotEquals(first, computer.worker.backupConsent().path("missingBackupsKey").asText());
+    }
+
+    /** Another document was put where the missing one had been: one current copy, and the old one stays recoverable. */
+    @Test void anotherFileAtTheSamePlaceTakesOverAndTheOldCopyIsHeld() throws Exception {
+        Computer computer = new Computer("kept.pdf", "contract.pdf");
+        Files.delete(computer.root.resolve("contract.pdf"));
+        computer.minutes(2);
+        computer.write("contract.pdf", "a different document");
+        computer.minutes(2);
+        assertEquals(Set.of("kept.pdf", "contract.pdf"), computer.inCloud());
+        assertEquals(1, backups.findByUserId(computer.account).stream().filter(MobileFileBackup::isHeld).count());
+        assertEquals(0, computer.missing());
+    }
 }

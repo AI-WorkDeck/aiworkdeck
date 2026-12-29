@@ -161,9 +161,17 @@ public class MobileBackupService {
             }
         });
         LocalDateTime now=LocalDateTime.now();
-        // dev-board#3025: the same file is back, so its held copies are superseded; never keep two.
-        for (MobileFileBackup held:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key))
-            if (held.isHeld() && !Objects.equals(held.getId(),row.getId()) && supersedes(uid,path,sha256,held)) { held.purgeNow();backups.save(held); }
+        // dev-board#3025: the same file is back, so its held copies are superseded; never keep two. A current copy at the
+        // same place is from before the desktop numbered the file again (its drive was away): the desktop no longer
+        // deletes that one, so it goes here, at once if it is the same file and otherwise like a deleted one.
+        for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key)) {
+            if (Objects.equals(other.getId(),row.getId())) continue;
+            boolean current=!other.isPendingDeletion() && path.equals(other.getPath());
+            if ((current || other.isHeld()) && supersedes(uid,path,sha256,other)) other.purgeNow();
+            else if (current) other.hold(now.plusDays(DELETED_FILE_DAYS));
+            else continue;
+            backups.save(other);
+        }
         if (old!=null) {
             // Retain failed deletions for the retry worker; persistent objects have no expiration safety net.
             MobileFileBackup obsolete=new MobileFileBackup();

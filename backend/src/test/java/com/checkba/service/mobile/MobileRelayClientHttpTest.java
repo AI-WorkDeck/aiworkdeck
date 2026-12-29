@@ -1462,24 +1462,27 @@ class MobileRelayClientHttpTest {
         verify(storageService, never()).load("synthetic/script.exe");
     }
 
+    /** dev-board#3025: deleting a project has its own purge marker; one that is merely not in the index keeps its backups. */
     @Test
-    void backupRemovesDeletedProjectsOnlyAfterSuccessfulLocalScan() {
+    void backupOfAProjectThatIsNotOnThisComputerIsKept() throws Exception {
         server.createContext("/api/mobile/backup-consent", ex -> respond(ex, 200, "{\"enabled\":true,\"subscriptionActive\":true}"));
         AtomicInteger deletes = new AtomicInteger();
         server.createContext("/api/mobile/backup/manifest", ex -> respond(ex, 200, "{\"code\":0}"));
         server.createContext("/api/mobile/backup/files", ex -> {
             if (ex.getRequestMethod().equals("DELETE")) { deletes.incrementAndGet(); respond(ex, 200, "{\"code\":0}"); }
-            else respond(ex, 200, "{\"files\":[{\"id\":\"10\",\"projectKey\":\"99\"}]}");
+            else respond(ex, 200, "{\"files\":[{\"id\":\"10\",\"projectKey\":\"99\"},{\"id\":\"11\",\"projectKey\":\"98\"}]}");
         });
         var client = service();
-        when(projectFileService.getFileTree(42L)).thenThrow(new IllegalStateException("unavailable"));
-        client.syncFileBackups(); assertEquals(0, deletes.get());
-        doReturn(List.of()).when(projectFileService).getFileTree(42L);
-        client.syncFileBackups(); assertEquals(1, deletes.get());
+        var markers = mock(MobileDirectoryPurgeMarkers.class);
+        when(markers.pending()).thenReturn(List.of(98L));
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "directoryPurgeMarkers", markers);
+        client.syncFileBackups();
+        assertEquals(0, deletes.get());
+        assertEquals(1, client.backupConsent().path("missingBackups").asInt(), "the project being deleted is not missing");
     }
 
     @Test
-    void backupDeletesObsoleteCopyWhenFileExceedsTransferLimit() throws Exception {
+    void backupKeepsTheEarlierCopyWhenFileExceedsTransferLimit() throws Exception {
         server.createContext("/api/mobile/backup-consent", ex -> respond(ex, 200, "{\"enabled\":true,\"subscriptionActive\":true}"));
         var file = addNode(null, "large.pdf", false);
         file.setFilePath("synthetic/large.pdf");
@@ -1493,7 +1496,7 @@ class MobileRelayClientHttpTest {
             else respond(ex, 200, "{\"files\":[{\"id\":\"" + file.getId() + "\",\"projectKey\":\"42\"}]}");
         });
         service().syncFileBackups();
-        assertEquals(1, deletes.get());
+        assertEquals(0, deletes.get());
         verify(resource, never()).getInputStream();
     }
 
@@ -1628,16 +1631,17 @@ class MobileRelayClientHttpTest {
         final List<String> writes = new CopyOnWriteArrayList<>();
         final List<Map<String, Object>> copies = new ArrayList<>();
         final Project project = projectRepository.findById(42L).orElseThrow();
-        final com.checkba.storage.ProjectStorageResolver roots = mock(com.checkba.storage.ProjectStorageResolver.class);
+        final List<com.checkba.model.entity.HandDeletedFile> byHand = new ArrayList<>();
+        final com.checkba.repository.HandDeletedFileRepository records = mock(com.checkba.repository.HandDeletedFileRepository.class);
         volatile Runnable whenListed = () -> { };
         MobileRelayClientService client;
         String device;
 
         EndedPlan() throws Exception {
-            project.setCreatedAt(java.time.LocalDateTime.now().minusDays(30));
-            Files.createDirectories(root.resolve(".awd"));
-            when(roots.projectRoot(42L)).thenReturn(root);
+            Files.createDirectories(root);
+            when(records.findAll()).thenAnswer(inv -> List.copyOf(byHand));
             when(projectFileService.filesIncludingRecycled(42L)).thenAnswer(inv -> tree.stream().filter(f -> !f.getIsFolder()).toList());
+            when(projectFileService.getFileTree(42L)).thenAnswer(inv -> tree.stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).toList());
             when(storageService.exists(anyString())).thenAnswer(inv -> Files.exists(root.resolve(inv.getArgument(0, String.class))));
             when(storageService.load(anyString())).thenAnswer(inv -> new org.springframework.core.io.FileSystemResource(root.resolve(inv.getArgument(0, String.class))));
             server.createContext("/api/mobile/backup-consent", ex -> respond(ex, 200,
@@ -1655,7 +1659,7 @@ class MobileRelayClientHttpTest {
             });
             client = service();
             device = client.deviceId();
-            org.springframework.test.util.ReflectionTestUtils.setField(client, "projectStorage", roots);
+            org.springframework.test.util.ReflectionTestUtils.setField(client, "handDeletedFiles", records);
         }
 
         /** A file on disk, in the index and in the cloud. */
@@ -1665,13 +1669,20 @@ class MobileRelayClientHttpTest {
             file.setUid(java.util.UUID.randomUUID().toString()); file.setFilePath(name); file.setFileSize((long) bytes.length);
             Files.write(root.resolve(name), bytes);
             copies.add(new java.util.HashMap<>(Map.of("id", file.getId().toString(), "projectKey", "42", "uid", file.getUid(), "name", name,
-                    "path", name, "size", bytes.length, "sha256", java.util.HexFormat.of().formatHex(digest(bytes)),
-                    "backedUpAt", System.currentTimeMillis() - 86_400_000L)));
+                    "path", name, "size", bytes.length, "sha256", java.util.HexFormat.of().formatHex(digest(bytes)))));
             return file;
         }
 
         /** Deleted in Finder: the folder check has already dropped the row. */
         void deleteOutside(ProjectFile file) throws Exception { Files.delete(root.resolve(file.getFilePath())); tree.remove(file); }
+
+        /** Deleted by the user in the app: in the recycle bin, bytes in place. */
+        void deleteInApp(ProjectFile file) {
+            file.setIsDeleted(true);
+            var record = new com.checkba.model.entity.HandDeletedFile();
+            record.setProjectId(42L); record.setFileUid(file.getUid());
+            byHand.add(record);
+        }
 
         void sync(String... expected) {
             removed.clear();
@@ -1682,87 +1693,54 @@ class MobileRelayClientHttpTest {
     }
 
     @Test
-    void afterThePlanEndedFilesDeletedHereLeaveTheCloudAndNothingIsUploaded() throws Exception {
+    void afterThePlanEndedOnlyFilesDeletedInTheAppLeaveTheCloudAndNothingIsUploaded() throws Exception {
         var ended = new EndedPlan();
-        ProjectFile kept = ended.backedUp("kept.pdf"), outside = ended.backedUp("outside.pdf"), recycled = ended.backedUp("recycled.pdf");
+        ended.backedUp("kept.pdf"); ProjectFile outside = ended.backedUp("outside.pdf"), inApp = ended.backedUp("in-app.pdf");
         ended.sync();
         ended.deleteOutside(outside);
-        recycled.setIsDeleted(true); // the recycle bin keeps the bytes in place
+        ended.deleteInApp(inApp);
         Files.writeString(ended.root.resolve("kept.pdf"), "edited after expiry");
-        ended.sync(outside.getId().toString(), recycled.getId().toString());
-        assertTrue(tree.contains(kept)); assertTrue(dirBodies.isEmpty());
-    }
-
-    @Test
-    void afterThePlanEndedAMissingUnmountedOrForeignProjectFolderRemovesNothing() throws Exception {
-        var ended = new EndedPlan();
-        ended.backedUp("kept.pdf"); ended.deleteOutside(ended.backedUp("gone.pdf"));
-        ended.backedUp("recycled.pdf").setIsDeleted(true);
-        Path away = stateDir.resolve("moved-away");
-        Files.move(ended.root, away); // folder moved, or the disk is not connected
-        ended.sync();
-        Files.createDirectories(ended.root); // the empty folder a disconnected disk leaves behind
-        ended.sync();
-        Files.writeString(ended.root.resolve("unrelated.txt"), "x"); // something else at the same path
-        ended.sync();
-        Files.delete(ended.root.resolve("unrelated.txt")); Files.delete(ended.root); Files.writeString(ended.root, "not a folder");
-        ended.sync();
-        Files.delete(ended.root); Files.move(away, ended.root);
-        ended.sync(ended.copies.get(1).get("id").toString(), ended.copies.get(2).get("id").toString());
+        // Another file now has this number: what was deleted by hand is not the file that was backed up.
+        ProjectFile reused = ended.backedUp("reused.pdf"); reused.setUid(java.util.UUID.randomUUID().toString()); ended.deleteInApp(reused);
+        ended.sync(inApp.getId().toString());
+        verify(ended.records).deleteAll(List.of(ended.byHand.get(0)));
+        assertEquals(2, ended.client.backupConsent().path("missingBackups").asInt());
+        assertTrue(dirBodies.isEmpty());
     }
 
     @Test
     void afterThePlanEndedAFailedListingRemovesNothing() throws Exception {
         var ended = new EndedPlan();
-        ended.backedUp("kept.pdf"); ProjectFile gone = ended.backedUp("gone.pdf"); ended.deleteOutside(gone);
+        ended.backedUp("kept.pdf"); ProjectFile gone = ended.backedUp("gone.pdf"); ended.deleteInApp(gone);
         // The project with the deleted file lists fine; another one fails afterwards.
         Project other = new Project(); other.setId(43L); other.setUserId(7L); other.setName("Other");
         when(projectRepository.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of(ended.project, other));
         when(projectFileService.filesIncludingRecycled(43L)).thenThrow(new IllegalStateException("database busy"));
         ended.sync();
         doReturn(List.of()).when(projectFileService).filesIncludingRecycled(43L);
-        assertTrue(ended.root.toFile().setReadable(false));
-        try {
-            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(ended.root), "running as root");
-            ended.sync();
-        } finally { assertTrue(ended.root.toFile().setReadable(true)); }
         ended.sync(gone.getId().toString());
     }
 
     @Test
-    void afterThePlanEndedAnotherComputerOrARebuiltIndexRemovesNothing() throws Exception {
+    void afterThePlanEndedAnotherComputerRemovesNothing() throws Exception {
         var ended = new EndedPlan();
-        ended.backedUp("kept.pdf"); ProjectFile gone = ended.backedUp("gone.pdf"); ended.deleteOutside(gone);
+        ended.backedUp("kept.pdf"); ProjectFile gone = ended.backedUp("gone.pdf"); ended.deleteInApp(gone);
         // Another computer: its own device id, so the old computer's copies are never even listed.
         var here = ended.client;
         Path elsewhere = Files.createDirectories(stateDir.resolve("new-computer"));
         ended.client = track(new MobileRelayClientService(true, true, baseUrl, "https://www.aiworkdeck.com", elsewhere.toString(),
                 accountService, localIdentityService, projectRepository, projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
-        org.springframework.test.util.ReflectionTestUtils.setField(ended.client, "projectStorage", ended.roots);
+        org.springframework.test.util.ReflectionTestUtils.setField(ended.client, "handDeletedFiles", ended.records);
         assertNotEquals(here.deviceId(), ended.client.deviceId());
         ended.sync();
         ended.client = here;
-        // The project is not on this computer at all.
-        when(projectRepository.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of());
-        ended.sync();
-        when(projectRepository.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of(ended.project));
-        // The local index was rebuilt and project number 42 was given out again after the copy was made.
-        var created = ended.project.getCreatedAt();
-        ended.project.setCreatedAt(java.time.LocalDateTime.now());
-        ended.sync();
-        ended.project.setCreatedAt(null);
-        ended.sync();
-        ended.project.setCreatedAt(created);
-        Object uploaded = ended.copies.get(1).remove("backedUpAt"); // a cloud that does not say when
-        ended.sync();
-        ended.copies.get(1).put("backedUpAt", uploaded);
         ended.sync(gone.getId().toString());
     }
 
     @Test
     void afterThePlanEndedSignedOutOrSwitchedAccountsRemoveNothing() throws Exception {
         var ended = new EndedPlan();
-        ended.backedUp("kept.pdf"); ProjectFile gone = ended.backedUp("gone.pdf"); ended.deleteOutside(gone);
+        ended.backedUp("kept.pdf"); ended.deleteInApp(ended.backedUp("gone.pdf"));
         String key = accountService.currentKeyOrNull(), fingerprint = accountService.accountFingerprintOrNull();
         when(accountService.currentKeyOrNull()).thenReturn(null);
         when(accountService.accountFingerprintOrNull()).thenReturn(null);
@@ -1771,30 +1749,6 @@ class MobileRelayClientHttpTest {
         when(accountService.accountFingerprintOrNull()).thenReturn(fingerprint);
         ended.whenListed = () -> when(accountService.accountFingerprintOrNull()).thenReturn("another-account");
         ended.sync();
-    }
-
-    @Test
-    void afterThePlanEndedMovedOffloadedOrUnprovenFilesKeepTheirCopy() throws Exception {
-        var ended = new EndedPlan();
-        ended.backedUp("kept.pdf");
-        // Renamed in Finder: a new row, same bytes, no copy of its own.
-        ProjectFile before = ended.backedUp("before.pdf");
-        Files.move(ended.root.resolve("before.pdf"), ended.root.resolve("after.pdf")); tree.remove(before);
-        ProjectFile after = addNode(null, "after.pdf", false);
-        after.setUid(java.util.UUID.randomUUID().toString()); after.setFilePath("after.pdf"); after.setFileSize(before.getFileSize());
-        // Row dropped although the file is there; moved off this Mac by iCloud; in the index without bytes (a colleague's file).
-        tree.remove(ended.backedUp("still-here.pdf"));
-        ProjectFile offloaded = ended.backedUp("offloaded.pdf"); ended.deleteOutside(offloaded);
-        Files.writeString(ended.root.resolve(".offloaded.pdf.icloud"), "placeholder");
-        Files.delete(ended.root.resolve(ended.backedUp("placeholder.pdf").getFilePath()));
-        // Another file now has this number; a path that leaves the project folder.
-        ProjectFile reused = ended.backedUp("reused.pdf"); reused.setIsDeleted(true); reused.setUid(java.util.UUID.randomUUID().toString());
-        ProjectFile escaping = ended.backedUp("escaping.pdf"); ended.deleteOutside(escaping);
-        ended.copies.get(ended.copies.size() - 1).put("path", "../nowhere/escaping.pdf");
-        ended.sync();
-        // The renamed file is then deleted as well.
-        ended.deleteOutside(after);
-        ended.sync(before.getId().toString());
     }
 
     /** dev-board#3025: large version files that are only missing here are never deleted from the cloud; that takes an explicit history deletion. */

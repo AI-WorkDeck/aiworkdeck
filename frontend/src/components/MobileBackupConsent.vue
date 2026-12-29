@@ -2,11 +2,31 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <view class="mobile-backup">
-    <button v-if="state?.available" class="backup-trigger" role="button" tabindex="0" @keydown.enter.prevent="openDialog()" @keydown.space.prevent="openDialog()" @click="openDialog()">{{ $t('workbench.mobileBackup.title') }} · {{ $t('workbench.mobileBackup.' + backupLabel) }}</button>
+    <button v-if="state?.available" class="backup-trigger" role="button" tabindex="0" @keydown.enter.prevent="openDialog()" @keydown.space.prevent="openDialog()" @click="openDialog()">{{ $t('workbench.mobileBackup.title') }} · {{ missingCount && !missingKept ? $t('workbench.mobileBackup.missingLabel', { count: missingCount }) : $t('workbench.mobileBackup.' + backupLabel) }}</button>
     <Teleport to="body">
       <div v-if="open && state?.available" class="backup-overlay awd-scrim" v-awd-modal="close" @keydown.tab="trapFocus">
         <section class="backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-title" tabindex="-1" ref="dialog">
           <h2 id="backup-title">{{ $t('workbench.mobileBackup.title') }}</h2>
+          <!-- dev-board#3025: a file that is gone from this computer keeps its backup until the user says otherwise -->
+          <section v-if="missingCount" class="backup-missing">
+            <p role="status"><strong>{{ $t('workbench.mobileBackup.missingNotice', { count: missingCount }) }}</strong></p>
+            <p>{{ $t('workbench.mobileBackup.missingHint') }}</p>
+            <ul v-if="missingFiles?.length" class="backup-missing-list">
+              <li v-for="file in missingFiles" :key="file.projectKey + ':' + file.id"><bdi>{{ file.path }}</bdi><span v-if="file.projectName"> · <bdi>{{ file.projectName }}</bdi></span></li>
+            </ul>
+            <p v-if="confirmingDelete" role="alert" class="backup-error">{{ $t('workbench.mobileBackup.missingConfirm', { count: missingFiles.length }) }}</p>
+            <div class="backup-actions">
+              <template v-if="confirmingDelete">
+                <button role="button" :tabindex="saving ? -1 : 0" :aria-disabled="saving" :disabled="saving" @keydown.enter.prevent="confirmingDelete = false" @keydown.space.prevent="confirmingDelete = false" @click="confirmingDelete = false">{{ $t('workbench.mobileBackup.missingCancel') }}</button>
+                <button role="button" :tabindex="saving ? -1 : 0" :aria-disabled="saving" :disabled="saving" @keydown.enter.prevent="deleteMissing" @keydown.space.prevent="deleteMissing" @click="deleteMissing">{{ $t('workbench.mobileBackup.missingConfirmDelete') }}</button>
+              </template>
+              <template v-else>
+                <button v-if="missingFiles?.length" role="button" :tabindex="saving ? -1 : 0" :aria-disabled="saving" :disabled="saving" @keydown.enter.prevent="confirmingDelete = true" @keydown.space.prevent="confirmingDelete = true" @click="confirmingDelete = true">{{ $t('workbench.mobileBackup.missingDelete') }}</button>
+                <button v-else role="button" :tabindex="saving ? -1 : 0" :aria-disabled="saving" :disabled="saving" @keydown.enter.prevent="showMissing" @keydown.space.prevent="showMissing" @click="showMissing">{{ $t('workbench.mobileBackup.missingShow') }}</button>
+                <button v-if="!missingKept" class="backup-btn-primary" role="button" :tabindex="saving ? -1 : 0" :aria-disabled="saving" :disabled="saving" @keydown.enter.prevent="keepMissing" @keydown.space.prevent="keepMissing" @click="keepMissing">{{ $t('workbench.mobileBackup.missingKeep') }}</button>
+              </template>
+            </div>
+          </section>
           <template v-if="state.enabled">
             <p>{{ $t('workbench.mobileBackup.enabledIntro') }}</p>
             <p v-if="canWrite">{{ $t('workbench.mobileBackup.pending') }}</p>
@@ -55,12 +75,14 @@
 </template>
 <script>
 import { OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
-import { getMobileBackupConsent, setMobileBackupConsent } from '@/services/api.js'
+import { deleteMissingMobileBackups, getMissingMobileBackups, getMobileBackupConsent, setMobileBackupConsent } from '@/services/api.js'
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
+// Per account: the list of missing files the user chose to keep. A different list is mentioned again.
+const KEPT_KEY = 'awd_missing_backups_kept:'
 export default {
-  data: () => ({ state: null, open: false, unreachable: false, saving: false, error: '', dismissedScope: '', epoch: 0, requestId: 0, stopped: false, timer: null, lastInputAt: 0 }),
+  data: () => ({ missingFiles: null, confirmingDelete: false, keptMissing: '', state: null, open: false, unreachable: false, saving: false, error: '', dismissedScope: '', epoch: 0, requestId: 0, stopped: false, timer: null, lastInputAt: 0 }),
   computed: {
     canWrite() {
       if (this.state?.cloudAccess != null) return this.state.cloudAccess.canWrite === true
@@ -71,6 +93,8 @@ export default {
       if (this.state?.cloudAccess == null || this.state.cloudAccess.reason === 'subscription') return 'planEnded'
       return this.state.billing?.accepted ? 'writesPaused' : 'accessRequired'
     },
+    missingCount() { return this.state?.enabled ? this.state.missingBackups || 0 : 0 },
+    missingKept() { return this.keptMissing === this.state?.missingBackupsKey },
     backupLabel() {
       if (!this.state?.decided) return 'undecided'
       if (!this.state?.enabled) return 'disabled'
@@ -81,7 +105,7 @@ export default {
       return 'enabled'
     },
   },
-  watch: { open(value) { if (value) this.$nextTick(() => this.$refs.dialog?.focus()) } },
+  watch: { open(value) { this.forgetMissing(); if (value) this.$nextTick(() => this.$refs.dialog?.focus()) } },
   mounted() {
     // Account changes are broadcast on the uni event bus (requireAccount.broadcastAccountChanged), not on window.
     uni.$on(ACCOUNT_CHANGED_EVENT, this.accountChanged)
@@ -119,7 +143,7 @@ export default {
     },
     openDialog(options = {}) { this.open = true; return this.refresh({ ...options, retry: true }) },
     noteInput(event) { if (!this.$refs.dialog?.contains(event.target)) this.lastInputAt = Date.now() },
-    accountChanged() { this.epoch++; this.state = null; this.open = false; this.error = ''; this.saving = false; this.refresh({ prompt: true }) },
+    accountChanged() { this.epoch++; this.state = null; this.forgetMissing(); this.open = false; this.error = ''; this.saving = false; this.refresh({ prompt: true }) },
     /**
      * Only the check that follows opening the workbench or signing in may ask on its own, and only
      * if the user has not started doing something meanwhile. Background re-checks never pop the
@@ -135,7 +159,9 @@ export default {
         const state = await getMobileBackupConsent({ retry })
         if (this.stopped || epoch !== this.epoch || requestId !== this.requestId) return
         if (this.state?.accountScope && this.state.accountScope !== state.accountScope) { this.open = false; this.error = '' }
+        if (this.state?.missingBackupsKey !== state.missingBackupsKey && !this.confirmingDelete) this.forgetMissing()
         this.state = state
+        try { this.keptMissing = localStorage.getItem(KEPT_KEY + state.accountScope) || '' } catch (_) {}
         if (state.available) this.unreachable = false
         if (prompt && state.available && !state.decided && this.dismissedScope !== state.accountScope && this.lastInputAt < startedAt) this.open = true
         // C53: opened on purpose → say it can't open now; a background check stays silent
@@ -151,6 +177,32 @@ export default {
       if (this.saving) return
       if (this.error) { this.dismissedScope = this.state.accountScope; this.open = false; return }
       if (!this.state.decided) await this.save(false); else this.open = false
+    },
+    forgetMissing() { this.missingFiles = null; this.confirmingDelete = false },
+    keepMissing() {
+      this.keptMissing = this.state.missingBackupsKey
+      try { localStorage.setItem(KEPT_KEY + this.state.accountScope, this.keptMissing) } catch (_) {}
+      this.open = false
+    },
+    showMissing() { return this.loadMissing(() => getMissingMobileBackups()) },
+    /** Only what was listed on screen, and only after the second question. */
+    deleteMissing() {
+      const accountScope = this.state.accountScope, files = this.missingFiles
+      return this.loadMissing(() => deleteMissingMobileBackups({ accountScope, files }))
+    },
+    async loadMissing(request) {
+      if (this.saving) return
+      const epoch = this.epoch
+      this.saving = true; this.error = ''; this.requestId++
+      try {
+        const { files } = await request()
+        if (this.stopped || epoch !== this.epoch) return
+        this.missingFiles = files; this.confirmingDelete = false
+        this.state = { ...this.state, missingBackups: files.length }
+      } catch (_) { if (epoch === this.epoch) this.error = this.$t('workbench.mobileBackup.error') }
+      finally { if (epoch === this.epoch) this.saving = false }
+      // The poll that ran into `saving` stopped its own timer; a full space may have room again.
+      if (!this.stopped && epoch === this.epoch) { clearTimeout(this.timer); this.timer = setTimeout(() => this.refresh(), 5000) }
     },
     openBilling() {
       openExternalUrl(accountPageUrl())
@@ -178,6 +230,9 @@ export default {
 .backup-dialog { width: min(520px, 100%); max-height: 85vh; overflow: auto; box-sizing: border-box; padding: var(--awd-space-6); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-dialog); background: var(--awd-surface); color: var(--awd-text); box-shadow: var(--awd-shadow-lg); font-size: var(--awd-font-size-reading); line-height: var(--awd-line-height-ui); }
 .backup-dialog h2 { margin: 0 0 var(--awd-space-4); font-size: var(--awd-font-size-title); }
 .backup-notice { padding: var(--awd-space-3); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-surface-3); margin: 0 0 var(--awd-space-3); }
+.backup-missing { margin: 0 0 var(--awd-space-5); padding: var(--awd-space-3); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); }
+.backup-missing p { margin: 0 0 var(--awd-space-2); }
+.backup-missing-list { max-height: 30vh; overflow: auto; margin: 0; padding-inline-start: var(--awd-space-5); overflow-wrap: anywhere; }
 .backup-actions { display: flex; flex-wrap: wrap; gap: var(--awd-space-3); justify-content: flex-end; margin-top: var(--awd-space-5); }
 .backup-actions button { background: var(--awd-surface-3); color: var(--awd-text); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); font: inherit; padding: var(--awd-space-2) var(--awd-space-4); cursor: pointer; }
 .backup-actions button.backup-btn-primary { background: var(--awd-accent); color: #fff; border-color: var(--awd-accent); }

@@ -31,10 +31,8 @@
   读备份只用 `CloudStorageQuotaService.canReadBackups`，写备份只用 `requireBackupWrite`（零字节文件和清单不占配额，光靠 `requireAdditional` 拦不住）；
   `canRead` 仍要有效订阅，留给日历、助理、记忆，不要混用。已接受后付费的账户仍按官网 cloud-state，冻结时不可读；账务查不到时拒绝。
   `backup-consent` 由 `appendBackupState` 给出 `cloudAccess.canRead:true/canWrite:false`，四个手机端都看这个字段决定是否显示云端文件。
-  桌面端同意仍在但不能写时不上传、不发清单，只同步删除：本机已删的版本历史，以及 `removeBackupsOfDeletedFiles` 能证实已删的单个文件。
-  **云端这份可能是用户仅剩的一份，删了也传不回去，拿不准一律保留**：任何项目列文件失败，整轮不删；项目根目录不在、读不了、为空，或里面既没有 `.awd` 也没有本项目登记过的文件（磁盘没挂上），该项目不删；
-  在回收站且 uid 相符才算应用内删除；索引里没有这一行时，还要磁盘确认不存在（`Files.notExists`，另查 iCloud 占位）、备份晚于项目建立（`backedUpAt`，防索引重建后编号重用）、没有同 uid 或同内容而自己没有备份的文件（在 Finder 里移动或改名）。
-  本机没有的项目不在这里处理，整项目删除走 `purgeDeletedDirectoryEntries` 的标记。换电脑是新 deviceId，列不到旧电脑的备份。
+  桌面端同意仍在但不能写时不上传、不发清单，只同步删除：本机已删的版本历史，以及用户在应用里删的文件（规则见下「只有亲手删的才离开云端」）。
+  桌面读同意一律走 `MobileRelayClientService.readConsent`（带 `?backupRead=1`）；漏带会被云端当成旧桌面，没接入按量计费的账户即使在付费期也得到 `canWrite=false`，后台停止上传。
   旧桌面端（不带 `backupRead`、UA 为 `Java-http-client`）把任何 `cloudAccess` 都当成「未接受条款」，`backup-consent` 给它原来的回包。
 - Blob 接缝新增 `putPersistent`：本地 `mobile-backup/`，OSS key `mobile-backup/{user}/{uuid}`。
   **旧 OSS setup 曾有全桶35天生命周期，换前缀并不够**：首次使用新版本前必须将真实桶规则
@@ -43,8 +41,18 @@
 - 关闭同意立即禁读并将所有备份标为待删；账号注销也保留待删收据。每60秒逐行独立事务删除，
   失败保留行重试。写入散列失败、部分失败或事务回滚也建立独立删除收据，不能只依赖
   deleteQuietly（备份对象没有TTL兜底）。清理重读用户锁下状态，防与重新启用后的替换竞争。
-- **桌面端逐个文件发来的删除保留 30 天（dev-board#3025）**：桌面 `syncFileBackups` 对账后，凡本地索引里没有的文件都发
-  `DELETE /backup/files`；硬盘没挂上、只拷了一部分、网盘占位文件都会走到这里，所以「桌面来删」不等于「用户删了」。
+- **只有亲手删的才离开云端（dev-board#3025，付费期内与到期后同一套规则）**：电脑上找不到不等于用户删了（硬盘没挂上、只拷了一部分、iCloud 占位、索引重建）。
+  - 证据是 `hand_deleted_file` 表（projectId + fileUid），只由 `ProjectFileService.deleteByHand / permDeleteByHand` 写，**只有响应用户点击的控制器可以调它们**；
+    文件夹对账、AI、会议连带删除用普通的 `delete / permDelete`，不留证据。还原或文件重新出现会清掉记录；官方云端不记。
+  - 每轮 `reconcileBackups` 在上传之前跑：有记录 → 删云端再清记录；其余找不到的（按 uid 查所有项目含回收站，再按同项目同路径）→ 保留并计入 `missingBackups`。任何项目列举失败，整轮不删。
+    本机没有的整个项目也算找不到；整项目删除只走 `MobileDirectoryPurgeMarkers`。上传循环不再删任何东西，超过单件上限或改了类型的旧副本也留着。
+  - 界面：`backup-consent` 多回 `missingBackups`（数量）与 `missingBackupsKey`（指纹）；`MobileBackupConsent.vue` 状态栏显示「电脑上找不到 N 份」，不自己弹窗。
+    「保留备份」按账户在本机记住指纹，清单变了再提醒；删除走 `GET /api/mobile-receive/missing-backups` 列出 → 用户确认 → `POST …/missing-backups/delete`，服务端重新核对仍找不到且 `sha256` 没变才删。
+  - 云端 `put()`：同项目同路径的另一条当前副本，是同一文件就立即清，不是就按 30 天保留（桌面不再替它发删除）。
+  - 已知边界：`LocalProjectService.claimMovedRow` 会把同目录、同扩展名、同大小的唯一候选认成改名，两份不同文件恰好如此时，旧副本按「被新版本替换」处理。
+  - 护栏 `HandDeletedOnlyBackupTest`（真实索引、磁盘、worker 与 HTTP，付费与到期各跑一遍）、`frontend/tests/mobile-backup/missing-backups.test.mjs`。
+- **桌面端逐个文件发来的删除保留 30 天（dev-board#3025）**：0.99.0 及更早的桌面 `syncFileBackups` 对账后，凡本地索引里没有的文件都发
+  `DELETE /backup/files`；硬盘没挂上、只拷了一部分、网盘占位文件都会走到这里，所以「旧桌面来删」不等于「用户删了」。
   `MobileBackupService.delete()` 只把行标成保留（`pendingDeletion=true` + `purgeAfter=30 天后`，`isHeld()`）：不进任何列表、
   不能读、不计占用与计费、不算 `cleanupPending`。同一文件再上传时旧副本立即清，不留两份。
   - **标待删必须写明是哪一种**：`hold()` 只许 `delete()` 用；关闭同意、注销、删整个项目、替换旧字节、上传失败残留一律 `purgeNow()`。
