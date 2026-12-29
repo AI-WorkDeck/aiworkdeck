@@ -3,6 +3,7 @@
 // dev-board#1896: the lawyer's builder tab (interview, test chat, publish, to-dos) and its workbench wiring.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import { options, instance, translator, source } from './harness.mjs'
 import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
 import { formatMoney } from '../../src/utils/assignmentFormat.js'
@@ -29,6 +30,8 @@ async function builder(api = {}) {
     reconnectOfficialCloud: api.reconnect || (async () => { sent.reconnected = (sent.reconnected || 0) + 1 }),
     getAppLanguage: () => 'zh-CN',
     errorText: (e, fallback) => (e && e.message) || fallback,
+    topUpClosed: () => !!api.topUpClosed,
+    personalName: name => name,
     requireCloudConsent: api.consent || (async () => {}),
     CloudAiConsentCard: {},
   })
@@ -76,6 +79,31 @@ test('the test chat sends only answered turns as history and shows escalations w
   assert.deepEqual(asked[2], [{ question: '试用期多久', answer: '好' }])
   assert.equal(vm.testTurns[1].outcome, 'ESCALATED')
   assert.equal(vm.reasonText(vm.testTurns[1].reason), '涉及期限或紧急事项')
+})
+
+test('a site that sells no top-up tells the lawyer to contact its operator, in every language (dev-board#3010)', async () => {
+  for (const publishedByMe of [true, false]) {
+    const remote = { publishedByMe, publishedBy: '合成律师' }
+    const open = (await builder()).vm
+    open.remote = remote
+    assert.match(open.noBalanceText, /充值后/)
+    const closed = (await builder({ topUpClosed: true })).vm
+    closed.remote = remote
+    assert.match(closed.noBalanceText, /请联系本服务的运营方/)
+    assert.doesNotMatch(closed.noBalanceText, /充值/)
+    assert.equal(closed.noBalanceText.includes('合成律师'), !publishedByMe)
+  }
+  const locales = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(l => /^[a-z]{2}-[A-Z]{2}$/.test(l))
+  assert.equal(locales.length, 20)
+  for (const locale of locales) {
+    const words = (await import(`../../src/locales/${locale}/clientAgent.js`)).default
+    // the first version ends with what happens after a top-up; the second must not keep that sentence
+    for (const key of ['noBalance', 'noBalanceOther']) {
+      assert.doesNotMatch(words[key + 'NoTopUp'], /充值|儲值|チャージ|충전|top[ -]?up|recharge|recarg|ricaric|aufladen|пополн|nạp thêm|isi ulang/i, locale)
+      assert.notEqual(words[key + 'NoTopUp'], words[key], locale)
+    }
+    assert.ok(words.noBalanceOtherNoTopUp.includes('{name}'), locale)
+  }
 })
 
 test('a to-do is closed with or without a reply', async () => {

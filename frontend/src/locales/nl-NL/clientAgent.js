@@ -34,6 +34,8 @@ export default {
   billingNote: "De AI-kosten van cliëntvragen worden in rekening gebracht op het tegoed van het account van de publicerende partij.",
   noBalance: 'Het tegoed van de publicerende partij is te laag, dus vragen van cliënten komen nu bij jou. Na het opwaarderen antwoordt de assistent weer vanaf de volgende vraag.',
   noBalanceOther: 'Het tegoed van {name}, die de assistent publiceerde, is te laag, dus vragen van cliënten gaan nu naar de advocaat. Na het opwaarderen antwoordt de assistent weer vanaf de volgende vraag.',
+  noBalanceNoTopUp: "Het tegoed van de publicerende partij is te laag, dus vragen van cliënten komen nu bij jou. Neem contact op met de beheerder van deze dienst.",
+  noBalanceOtherNoTopUp: "Het tegoed van {name}, die de assistent publiceerde, is te laag, dus vragen van cliënten gaan nu naar de advocaat. Neem contact op met de beheerder van deze dienst.",
   updates: {
     count: 'Notities gewijzigd sinds publicatie: {count}. Cliënten zien nog steeds de versie van {time}.',
     blocked: 'Gepubliceerde notities die nu niet voor de AI zijn: {count}. Cliënten kunnen die oudere inhoud mogelijk nog zien. Na het bijwerken gebruikt de assistent deze notities niet meer; u kunt hem ook eerst pauzeren.',

@@ -34,6 +34,8 @@ export default {
   billingNote: "Kos AI bagi soalan klien ditolak daripada baki akaun penerbit.",
   noBalance: 'Baki akaun penerbit tidak mencukupi, jadi soalan klien kini dihantar kepada anda. Selepas tambah nilai, jawapan disambung semula mulai soalan seterusnya.',
   noBalanceOther: 'Baki akaun penerbit, {name}, tidak mencukupi, jadi soalan klien kini dihantar kepada peguam. Selepas tambah nilai, jawapan disambung semula mulai soalan seterusnya.',
+  noBalanceNoTopUp: "Baki akaun penerbit tidak mencukupi, jadi soalan klien kini dihantar kepada anda. Sila hubungi pengendali perkhidmatan ini.",
+  noBalanceOtherNoTopUp: "Baki akaun penerbit, {name}, tidak mencukupi, jadi soalan klien kini dihantar kepada peguam. Sila hubungi pengendali perkhidmatan ini.",
   updates: {
     count: 'Nota yang berubah sejak diterbitkan: {count}. Klien masih melihat versi yang diterbitkan pada {time}.',
     blocked: 'Nota diterbitkan yang kini tidak ditunjukkan kepada AI: {count}. Klien mungkin masih melihat kandungan lama itu. Selepas dikemas kini, pembantu tidak lagi menggunakan nota ini; anda juga boleh menjedanya dahulu.',

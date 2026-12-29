@@ -34,6 +34,8 @@ export default {
   billingNote: "Les coûts d’IA des questions des clients sont débités du solde du compte de l’éditeur.",
   noBalance: 'Le solde du compte de l’éditeur est insuffisant : les questions des clients vous sont désormais transmises. Après un rechargement, les réponses reprennent dès la question suivante.',
   noBalanceOther: 'Le solde du compte de l’éditeur, {name}, est insuffisant : les questions des clients sont désormais transmises à l’avocat. Après un rechargement, les réponses reprennent dès la question suivante.',
+  noBalanceNoTopUp: "Le solde du compte de l’éditeur est insuffisant : les questions des clients vous sont désormais transmises. Veuillez contacter l’exploitant de ce service.",
+  noBalanceOtherNoTopUp: "Le solde du compte de l’éditeur, {name}, est insuffisant : les questions des clients sont désormais transmises à l’avocat. Veuillez contacter l’exploitant de ce service.",
   updates: {
     count: 'Notes modifiées depuis la publication : {count}. Les clients voient toujours la version publiée le {time}.',
     blocked: 'Notes publiées désormais non montrées à l’IA : {count}. Les clients peuvent encore voir cet ancien contenu. Après la mise à jour, l’assistant n’utilisera plus ces notes ; vous pouvez aussi le mettre d’abord en pause.',

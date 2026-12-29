@@ -34,6 +34,8 @@ export default {
   billingNote: "AI costs of client questions are charged to the publisher's account balance.",
   noBalance: "The publisher's account balance is too low, so client questions now come to you. After a top-up, answers resume with the next question.",
   noBalanceOther: 'The account balance of the publisher, {name}, is too low, so client questions now go to the lawyer. After a top-up, answers resume with the next question.',
+  noBalanceNoTopUp: "The publisher's account balance is too low, so client questions now come to you. Please contact the operator of this service.",
+  noBalanceOtherNoTopUp: "The account balance of the publisher, {name}, is too low, so client questions now go to the lawyer. Please contact the operator of this service.",
   updates: {
     count: 'Notes changed since publishing: {count}. Clients still see the version published {time}.',
     blocked: 'Published notes now kept from AI: {count}. Clients may still see that older content. Once you update, the assistant stops using these notes; you can also pause it first.',

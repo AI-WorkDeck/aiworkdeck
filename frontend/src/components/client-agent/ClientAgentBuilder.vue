@@ -45,7 +45,7 @@
 
     <p v-if="remote && remote.exists && updates && !updates.known" class="ca-meta">{{ $t('clientAgent.updates.unknown') }}</p>
     <p v-if="remote && remote.exists && remote.noBalanceAt" class="ca-notice is-warning" role="status">
-      {{ remote.publishedByMe ? $t('clientAgent.noBalance') : $t('clientAgent.noBalanceOther', { name: personalName(remote.publishedBy) || $t('account.defaultUserName') }) }}
+      {{ noBalanceText }}
     </p>
     <p v-if="limitState === 'unsupported'" class="ca-notice is-warning" role="status">{{ $t('clientAgent.limit.unsupported') }}</p>
     <p v-else-if="limitState === 'before'" class="ca-meta">{{ $t('clientAgent.limit.before', { amount: money(remote.limit.monthlyCents) }) }}</p>
@@ -200,6 +200,7 @@ import { reconnectOfficialCloud } from '@/services/api.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { formatMoney } from '@/utils/assignmentFormat.js'
 import { errorText } from '@/utils/errorToast.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireCloudConsent } from '@/services/cloudAiConsent.js'
 import CloudAiConsentCard from '@/components/account/CloudAiConsentCard.vue'
 
@@ -218,6 +219,13 @@ export default {
     testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null, consentNeeded: false, limitDraft: '', updates: null, updatesFailed: false,
   }),
   computed: {
+    // 站点不卖充值时换第二套说法：请联系运营方（与 TopUp.java 同一条规则）
+    noBalanceText() {
+      const closed = topUpClosed()
+      if (this.remote.publishedByMe) return this.$t(closed ? 'clientAgent.noBalanceNoTopUp' : 'clientAgent.noBalance')
+      const name = personalName(this.remote.publishedBy) || this.$t('account.defaultUserName')
+      return this.$t(closed ? 'clientAgent.noBalanceOtherNoTopUp' : 'clientAgent.noBalanceOther', { name })
+    },
     statusKey() { return this.remote && this.remote.exists ? this.remote.status : 'draft' },
     canPublish() { return this.linked && !this.remoteError && this.def.folders.length > 0 },
     // An older case library sends no limit at all: say that nothing holds the cost back yet (dev-board#3010).

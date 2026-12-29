@@ -34,6 +34,8 @@ export default {
   billingNote: "Biaya AI dari pertanyaan klien dibebankan ke saldo akun penerbit.",
   noBalance: 'Saldo akun penerbit tidak cukup, jadi pertanyaan klien kini masuk ke Anda. Setelah saldo diisi, jawaban berlanjut mulai pertanyaan berikutnya.',
   noBalanceOther: 'Saldo akun penerbit, {name}, tidak cukup, jadi pertanyaan klien kini diteruskan ke pengacara. Setelah saldo diisi, jawaban berlanjut mulai pertanyaan berikutnya.',
+  noBalanceNoTopUp: "Saldo akun penerbit tidak cukup, jadi pertanyaan klien kini masuk ke Anda. Hubungi pengelola layanan ini.",
+  noBalanceOtherNoTopUp: "Saldo akun penerbit, {name}, tidak cukup, jadi pertanyaan klien kini diteruskan ke pengacara. Hubungi pengelola layanan ini.",
   updates: {
     count: 'Catatan yang berubah sejak dipublikasikan: {count}. Klien masih melihat versi yang dipublikasikan {time}.',
     blocked: 'Catatan terpublikasi yang kini tidak ditampilkan ke AI: {count}. Klien mungkin masih melihat konten lama itu. Setelah diperbarui, asisten tidak lagi memakai catatan ini; Anda juga dapat menjedanya terlebih dahulu.',
