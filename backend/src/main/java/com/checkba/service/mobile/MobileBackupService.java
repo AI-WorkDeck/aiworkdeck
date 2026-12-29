@@ -143,11 +143,16 @@ public class MobileBackupService {
             }
         });
         LocalDateTime now=LocalDateTime.now();
-        // dev-board#3025: the same file is back, so its held and restored copies are superseded; never keep two.
-        for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key))
-            if ((other.isHeld() || other.getKeepUntil()!=null) && !Objects.equals(other.getId(),row.getId()) && supersedes(uid,path,sha256,other)) {
-                other.purgeNow();backups.save(other);
-            }
+        // dev-board#3025: the same file is back, so its held and restored copies are superseded; never keep two. Another
+        // file at the place of a restored copy hides that copy again for 30 days instead of listing one path twice.
+        for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key)) {
+            boolean restored=other.getKeepUntil()!=null;
+            if (Objects.equals(other.getId(),row.getId()) || !restored && !other.isHeld()) continue;
+            if (supersedes(uid,path,sha256,other)) other.purgeNow();
+            else if (restored && path.equals(other.getPath())) other.hold(now.plusDays(DELETED_FILE_DAYS));
+            else continue;
+            backups.save(other);
+        }
         if (old!=null) {
             // Retain failed deletions for the retry worker; persistent objects have no expiration safety net.
             MobileFileBackup obsolete=new MobileFileBackup();
@@ -157,7 +162,8 @@ public class MobileBackupService {
             obsolete.setSize(row.getSize());obsolete.setStoragePath(old);obsolete.setUpdatedAt(now);
             obsolete.setPendingDeletion(row.isPendingDeletion());obsolete.setPurgeAfter(row.getPurgeAfter());
             // A rebuilt local index can hand this file id to another file; the held or restored one keeps its time.
-            LocalDateTime keep=row.isHeld()?row.getPurgeAfter():row.getKeepUntil();
+            LocalDateTime keep=row.isHeld()?row.getPurgeAfter()
+                    :row.getKeepUntil()!=null && path.equals(row.getPath())?now.plusDays(DELETED_FILE_DAYS):row.getKeepUntil();
             if (keep!=null && keep.isAfter(now) && !supersedes(uid,path,sha256,row)) obsolete.hold(keep); else obsolete.purgeNow();
             backups.save(obsolete);
         }
@@ -192,25 +198,39 @@ public class MobileBackupService {
                     if (((LocalDateTime)b.get("removedFrom")).isBefore((LocalDateTime)a.get("removedFrom"))) a.put("removedFrom",b.get("removedFrom"));return a; });
         return List.copyOf(groups.values());
     }
+    /** Latest deletion first, so that it is the one restored under its own name. */
     private List<MobileFileBackup> recoverable(Long id,String device,String key) {
         LocalDateTime now=LocalDateTime.now();
         return backups.findByUserId(id).stream().filter(row -> row.isHeld() && row.getPurgeAfter().isAfter(now)
-                && (device==null || device.equals(row.getDeviceId())) && (key==null || key.equals(row.getProjectKey()))).toList();
+                && (device==null || device.equals(row.getDeviceId())) && (key==null || key.equals(row.getProjectKey())))
+                .sorted(Comparator.comparing(MobileFileBackup::getPurgeAfter).reversed()).toList();
+    }
+    private static List<String> place(MobileFileBackup row) { return List.of(row.getDeviceId(),row.getProjectKey(),row.getPath()); }
+    static String numbered(String value,int n,int max) {
+        int dot=value.lastIndexOf('.');if (dot<=value.lastIndexOf('/')+1) dot=value.length();
+        String end=" ("+n+")"+value.substring(dot);
+        return value.substring(0,Math.min(dot,max-end.length()))+end;
     }
     /**
      * Support action: make the held copies visible again. The desktop still lacks the files and asks again within a
      * minute, so its delete is ignored for another {@link #DELETED_FILE_DAYS} days. Restored bytes count as usage again.
+     * Where a visible file has the same path by now, the restored one gets a number in its name: neither replaces the other.
      */
     @Transactional
     public Map<String,Object> restoreDeleted(Long id,String device,String key) {
         users.lockStorageOwner(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found")));
         quota.storageChanging(id);
-        LocalDateTime keep=LocalDateTime.now().plusDays(DELETED_FILE_DAYS);int files=0,missing=0;long bytes=0;
+        LocalDateTime keep=LocalDateTime.now().plusDays(DELETED_FILE_DAYS);int files=0,missing=0,renamed=0;long bytes=0;
+        Set<List<String>> taken=new HashSet<>();
+        for (MobileFileBackup row:backups.findByUserId(id)) if (!row.isPendingDeletion()) taken.add(place(row));
         for (MobileFileBackup row:recoverable(id,device,key)) {
             if (!blobs.exists(row.getStoragePath())) { missing++;continue; }
+            String name=row.getName(),path=row.getPath();int n=1;
+            while (!taken.add(place(row))) { n++;row.setName(numbered(name,n,512));row.setPath(numbered(path,n,1024)); }
+            if (n>1) renamed++;
             row.setPendingDeletion(false);row.setPurgeAfter(null);row.setKeepUntil(keep);backups.save(row);files++;bytes+=row.getSize();
         }
-        return Map.of("restoredFiles",files,"restoredBytes",bytes,"missingFiles",missing,"keepUntil",keep);
+        return Map.of("restoredFiles",files,"restoredBytes",bytes,"renamedFiles",renamed,"missingFiles",missing,"keepUntil",keep);
     }
     private void independentTransaction(Runnable action) {
         if (transactions==null) { action.run();return; } // Pure unit tests have no Spring transaction manager.
