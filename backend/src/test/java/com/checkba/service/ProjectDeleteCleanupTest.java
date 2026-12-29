@@ -135,6 +135,9 @@ class ProjectDeleteCleanupTest {
         Files.createSymbolicLink(mine.resolve("exports"), outside);
         Path linked = Files.createDirectories(root.resolve("u3")).resolve("p" + gone);
         Files.createSymbolicLink(linked, outside);
+        // 注销时授权的云端清理提交之前就删，照这份清单逐个删。
+        assertTrue(cleanups.otherDirectories(gone).containsAll(List.of(mine, colleague, linked)));
+        assertFalse(cleanups.otherDirectories(gone).contains(other));
 
         projectService.deleteProject(gone);
 

@@ -330,7 +330,13 @@ public class ProjectController {
     public Map<String, Object> alsoDeleted(
             @PathVariable Long id,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) throws java.io.IOException {
-        return Map.of("code", 0, "data", Map.of("assessments", false));
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new IllegalArgumentException(com.checkba.service.LangText.of("请先登录", "Please sign in first"));
+        if (!projectService.getProject(id).getUserId().equals(userId)) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("无权删除此项目", "You do not have permission to delete this project"));
+        }
+        boolean assessments = !com.checkba.service.plugin.PluginCaseFiles.of(com.checkba.brand.BrandConfig.get().dataDir(), id).isEmpty();
+        return Map.of("code", 0, "data", Map.of("assessments", assessments));
     }
 
     /**
