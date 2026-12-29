@@ -36,10 +36,27 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         MeetingRecording current = locked(incoming.getId());
         // Late completion/failure/poll after deletion must never recreate a recording.
         if (current == null) return incoming;
+        if (current.getRowVersion() != detached.getRowVersion()) return current;
         // Status/error callbacks must not publish text left in memory after a rolled-back result.
         detached.setTranscriptJson(current.getTranscriptJson());
         detached.setSummaryJson(current.getSummaryJson());
-        return em.merge(detached);
+        MeetingRecording saved = em.merge(detached);
+        em.flush();
+        // Several polling paths retain their input between writes. Keep its version current too.
+        org.springframework.beans.BeanUtils.copyProperties(saved, incoming);
+        return saved;
+    }
+
+    @Override public MeetingRecording updateAutoInterview(MeetingRecording expected, String nextState) {
+        String state = expected.getAutoInterview();
+        String attempt = attemptKey(expected);
+        MeetingRecording current = locked(expected.getId());
+        if (current == null || !Objects.equals(current.getAutoInterview(), state)
+                || !Objects.equals(attemptKey(current), attempt)) return null;
+        // Update only this workflow's field on the locked current version, never merge its old text.
+        current.setAutoInterview(nextState);
+        em.flush();
+        return current;
     }
 
     private String attemptKey(MeetingRecording m) {
@@ -69,7 +86,7 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
     }
 
     private void preserve(MeetingRecording m) {
-        if (m.getTranscriptJson() == null || m.getTranscriptJson().isBlank()) return;
+        if (m.getTranscriptJson() == null) return;
         Long count = em.createQuery("select count(o) from MeetingTranscriptOriginal o where o.meetingId=:id", Long.class)
                 .setParameter("id", m.getId()).getSingleResult();
         if (count == 0) em.persist(MeetingTranscriptOriginal.capture(m, "legacy", m.getTranscriptJson(), true));

@@ -8,6 +8,7 @@ import java.util.List;
 
 public interface MeetingOriginalPersistence {
     MeetingRecording saveExisting(MeetingRecording meeting);
+    MeetingRecording updateAutoInterview(MeetingRecording expected, String nextState);
     MeetingRecording publishTranscript(MeetingRecording attempt, String transcript, String summary, boolean empty);
     void preserveLegacy(Long meetingId);
     void deleteWithOriginals(Long meetingId);

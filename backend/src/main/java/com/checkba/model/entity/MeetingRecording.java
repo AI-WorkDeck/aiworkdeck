@@ -44,6 +44,11 @@ public class MeetingRecording {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** Optimistic guard for every writer, including long-running interview generation. */
+    @Version
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    private long rowVersion;
+
     @Column(nullable = false)
     private Long projectId;
 

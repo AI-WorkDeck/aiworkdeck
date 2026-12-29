@@ -206,7 +206,7 @@ public class MeetingRecordingService {
         if (durationMs != null && durationMs > 0) {
             meeting.setDurationMs(durationMs);
         }
-        return meetingRepository.save(meeting);
+        return meetingRepository.saveExisting(meeting);
     }
 
     @Transactional
@@ -215,7 +215,7 @@ public class MeetingRecordingService {
         if (title != null && !title.isBlank()) {
             meeting.setTitle(title.trim());
         }
-        return meetingRepository.save(meeting);
+        return meetingRepository.saveExisting(meeting);
     }
 
     @Transactional
@@ -227,7 +227,7 @@ public class MeetingRecordingService {
             throw new IllegalArgumentException(LangText.of(
                     "说话人名称格式非法", "Invalid speaker name format"));
         }
-        return meetingRepository.save(meeting);
+        return meetingRepository.saveExisting(meeting);
     }
 
     /**

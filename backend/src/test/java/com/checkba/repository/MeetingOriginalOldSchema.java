@@ -8,17 +8,27 @@ import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import java.util.Map;
 
-/** Both mapped classes are unchanged from bfc1df2f2 (before PR A). Create the actual old tables,
+/** Reconstruct bfc1df2f2 schema: existing entities, without the new snapshot table or row_version column.
  * seed synthetic data, close the database, then let the new JPA application upgrade it. */
 final class MeetingOriginalOldSchema {
-    static void create(String url, String driver, String dialect, String user) {
+    private static final String MeetingTranscriptOriginalName = "com.checkba.model.entity.MeetingTranscriptOriginal";
+    static void create(String url, String driver, String dialect, String user) throws Exception {
         var registry = new StandardServiceRegistryBuilder().applySettings(Map.of(
                 "hibernate.connection.url", url, "hibernate.connection.driver_class", driver,
                 "hibernate.connection.username", user, "hibernate.connection.password", "",
                 "hibernate.physical_naming_strategy", "org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy",
                 "hibernate.dialect", dialect, "hibernate.hbm2ddl.auto", "create")).build();
-        try (var factory = new MetadataSources(registry).addAnnotatedClass(Project.class)
-                .addAnnotatedClass(MeetingRecording.class).buildMetadata().buildSessionFactory();
+        var sources = new MetadataSources(registry);
+        var scan = new org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider(false);
+        scan.addIncludeFilter(new org.springframework.core.type.filter.AnnotationTypeFilter(jakarta.persistence.Entity.class));
+        int entityCount = 0;
+        for (var bean : scan.findCandidateComponents("com.checkba")) {
+            if (MeetingTranscriptOriginalName.equals(bean.getBeanClassName())) continue;
+            try { sources.addAnnotatedClass(Class.forName(bean.getBeanClassName())); entityCount++; }
+            catch (ClassNotFoundException e) { throw new IllegalStateException(e); }
+        }
+        if (entityCount < 20) throw new AssertionError("Expected the full old application entity set");
+        try (var factory = sources.buildMetadata().buildSessionFactory();
              var session = factory.openSession()) {
             var tx = session.beginTransaction();
             var p = new Project(); p.setName("Legacy synthetic"); p.setProjectType("LITIGATION");
@@ -29,5 +39,8 @@ final class MeetingOriginalOldSchema {
             m.setTranscriptJson("[{\"speaker\":\"1\",\"start\":0,\"end\":1000,\"text\":\"致衡八十二万二千\"}]");
             session.persist(m); tx.commit();
         } finally { StandardServiceRegistryBuilder.destroy(registry); }
+        try (var connection = java.sql.DriverManager.getConnection(url, user, ""); var sql = connection.createStatement()) {
+            sql.execute("alter table meeting_recording drop column row_version");
+        }
     }
 }

@@ -43,6 +43,7 @@ class MeetingRecordingServiceTest {
         projectFileRepository = mock(ProjectFileRepository.class);
         projectFileService = mock(ProjectFileService.class);
         when(meetingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(meetingRepository.saveExisting(any())).thenAnswer(inv -> inv.getArgument(0));
         service = new MeetingRecordingService(
                 meetingRepository, projectFileRepository,
                 projectFileService, mock(StorageServiceFactory.class));

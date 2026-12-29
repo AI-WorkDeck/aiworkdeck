@@ -37,12 +37,17 @@ abstract class MeetingOriginalDatabaseTest {
         var legacy = meetings.findByProjectIdOrderByCreatedAtDesc(1L).stream()
                 .filter(m -> "Legacy fixture".equals(m.getTitle())).findFirst().orElseThrow();
         String before = legacy.getTranscriptJson();
+        var created = legacy.getCreatedAt(); var updated = legacy.getUpdatedAt();
+        long version = legacy.getRowVersion();
         meetings.preserveLegacy(legacy.getId()); meetings.preserveLegacy(legacy.getId());
         var originals = meetings.readOriginals(legacy.getId());
         assertEquals(1, originals.size()); var o = originals.get(0);
-        assertEquals("LEGACY_STANDARDIZED", o.getOrigin()); assertEquals(before, o.getTranscriptJson());
+        assertEquals("historical_standardized", o.getOrigin()); assertEquals(before, o.getTranscriptJson());
         assertNull(o.getProvider()); assertNull(o.getRequestedModel()); assertNull(o.getAudioHash()); assertNull(o.getGeneratedAt());
         assertNotNull(o.getPreservedAt());
+        var after = meetings.findById(legacy.getId()).orElseThrow();
+        assertEquals(created, after.getCreatedAt()); assertEquals(updated, after.getUpdatedAt());
+        assertEquals(version, after.getRowVersion());
         assertEquals(before, meetings.findById(legacy.getId()).orElseThrow().getTranscriptJson());
     }
 
@@ -151,5 +156,77 @@ abstract class MeetingOriginalDatabaseTest {
         meetings.deleteWithOriginals(a.getId());
         assertEquals("unrelated", meetings.findById(b.getId()).orElseThrow().getTranscriptJson());
         assertEquals(1, meetings.readOriginals(b.getId()).size());
+    }
+
+    @Test void malformedHistoricalTextIsKeptAndDistinguishedFromEmptySuccess() {
+        for (String text : new String[]{"[broken", "", "{}", "[] trailing", "[]"}) {
+            var m = recording(text);
+            m.setGatewayTaskId("old-gateway"); m.setTingwuTaskId("old-tingwu");
+            meetings.saveExisting(m);
+            meetings.preserveLegacy(m.getId()); meetings.preserveLegacy(m.getId());
+            var originals = meetings.readOriginals(m.getId());
+            assertEquals(1, originals.size()); var original = originals.get(0);
+            assertEquals(text, original.getTranscriptJson());
+            assertEquals(text.equals("[]") ? "EMPTY" : "NEEDS_REVIEW", original.getContentState());
+            assertEquals("old-gateway", original.getGatewayTaskId());
+            assertEquals("old-tingwu", original.getTingwuTaskId());
+            assertNull(original.getProvider());
+            assertEquals(text, meetings.findById(m.getId()).orElseThrow().getTranscriptJson());
+        }
+        var silent = recording(null);
+        meetings.publishTranscript(silent, "[]", null, true);
+        assertEquals("EMPTY", meetings.readOriginals(silent.getId()).get(0).getContentState());
+        assertEquals(MeetingRecording.STATUS_EMPTY, meetings.findById(silent.getId()).orElseThrow().getStatus());
+    }
+
+    @Test void staleWholeRowAndFailureCannotOverwritePublishedTextOrStatus() {
+        var m = recording(null);
+        var stale = meetings.findById(m.getId()).orElseThrow();
+        meetings.publishTranscript(m, "new", null, false);
+        stale.setStatus(MeetingRecording.STATUS_FAILED); stale.setError("late failure");
+        meetings.saveExisting(stale);
+        assertThrows(org.springframework.orm.ObjectOptimisticLockingFailureException.class, () -> meetings.saveAndFlush(stale));
+        var current = meetings.findById(m.getId()).orElseThrow();
+        assertEquals("new", current.getTranscriptJson());
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBED, current.getStatus());
+        assertTrue(current.getRowVersion() > stale.getRowVersion());
+    }
+
+    @Test void automaticInterviewCompletionCannotRestoreOldTranscriptOrVersion() throws Exception {
+        var m = recording("old");
+        m = meetings.updateAutoInterview(m, MeetingRecording.AUTO_PENDING);
+        m = meetings.updateAutoInterview(m, MeetingRecording.AUTO_GENERATING);
+        final Long id = m.getId();
+        var read = new java.util.concurrent.CountDownLatch(1);
+        var resume = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var completion = pool.submit(() -> {
+                var old = meetings.findById(id).orElseThrow();
+                read.countDown();
+                if (!resume.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("resume timeout");
+                return meetings.updateAutoInterview(old, MeetingRecording.AUTO_DONE);
+            });
+            assertTrue(read.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            var published = meetings.publishTranscript(m, "new", null, false);
+            long revision = published.getRowVersion();
+            resume.countDown();
+            assertNotNull(completion.get(10, java.util.concurrent.TimeUnit.SECONDS));
+            var current = meetings.findById(id).orElseThrow();
+            assertEquals("new", current.getTranscriptJson());
+            assertEquals(MeetingRecording.AUTO_DONE, current.getAutoInterview());
+            assertTrue(current.getRowVersion() > revision);
+            assertEquals(2, meetings.readOriginals(id).size());
+        } finally { resume.countDown(); pool.shutdownNow(); }
+    }
+
+    @Test void automaticInterviewCannotCompleteAnotherAttemptOrRecreateDeletedRecording() {
+        var old = meetings.updateAutoInterview(recording(null), MeetingRecording.AUTO_GENERATING);
+        var retry = meetings.findById(old.getId()).orElseThrow();
+        retry.setGatewayTaskId("new-attempt"); meetings.saveExisting(retry);
+        assertNull(meetings.updateAutoInterview(old, MeetingRecording.AUTO_DONE));
+        meetings.deleteWithOriginals(old.getId());
+        assertNull(meetings.updateAutoInterview(retry, MeetingRecording.AUTO_FAILED));
+        assertFalse(meetings.existsById(old.getId()));
     }
 }

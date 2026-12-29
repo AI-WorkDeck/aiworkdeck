@@ -59,6 +59,21 @@ class MeetingRecordingFileAccessTest {
         }
     }
 
+    @Test void historicalOriginalIsLabelledAndMalformedTextIsNotDiscarded() throws Exception {
+        role("USER");
+        var original = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "legacy", "[broken", true);
+        when(meetings.originals(20L)).thenReturn(List.of(original));
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            mvc.perform(get("/api/meetings/20/originals").header("X-Session-Id", "s"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].label").value("历史标准化原稿"))
+                    .andExpect(jsonPath("$[0].original.origin").value("historical_standardized"))
+                    .andExpect(jsonPath("$[0].original.contentState").value("NEEDS_REVIEW"))
+                    .andExpect(jsonPath("$[0].original.transcriptJson").value("[broken"));
+        }
+    }
+
     void role(String role) { User user = new User(); user.setRole(role); when(users.findById(7L)).thenReturn(Optional.of(user)); }
     @Test void privateAudioTranscriptHiddenAtEveryReadEndpoint() throws Exception {
         try (var auth = mockStatic(AuthController.class)) {

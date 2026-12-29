@@ -184,7 +184,7 @@ public class MeetingRecordingController {
         return meetingService.originals(meetingId).stream().map(original -> {
             java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
             result.put("original", original);
-            result.put("label", "LEGACY_STANDARDIZED".equals(original.getOrigin())
+            result.put("label", "historical_standardized".equals(original.getOrigin())
                     ? LangText.of("历史标准化原稿", "Historical standardized original")
                     : LangText.of("标准化原稿", "Standardized original"));
             result.put("missingMetadataLabel", LangText.of("当时未记录", "Not recorded at the time"));
