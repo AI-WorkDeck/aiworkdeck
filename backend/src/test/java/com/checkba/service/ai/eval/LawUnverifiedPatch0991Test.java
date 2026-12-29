@@ -3,8 +3,11 @@
 
 package com.checkba.service.ai.eval;
 
+import com.checkba.service.AppLanguageService;
+import com.checkba.service.LangText;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.ai.ClientCapabilityService;
+import com.checkba.service.ai.LawSourceDownPolicy;
 import com.checkba.service.ai.PluginService;
 import com.checkba.service.ai.SseEmitterService;
 import com.checkba.service.ai.ToolRegistry;
@@ -14,12 +17,15 @@ import com.checkba.service.ai.tools.ToolContext;
 import com.checkba.service.legal.PkulawChannel;
 import com.checkba.service.platform.ExternalProviderResolver;
 import com.checkba.service.platform.ExternalServiceProvider;
+import com.checkba.service.platform.GatewayException;
 import com.checkba.service.platform.PlatformGatewayClient;
 import com.checkba.service.platform.PlatformGatewayTransport;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -42,8 +48,13 @@ import static org.mockito.Mockito.*;
  *       中英文均测。</li>
  * </ul>
  */
-@DisplayName("0.99.1 法条补丁：六类失败必标未核实与六类不误标边界")
+@DisplayName("0.99.1 法条补丁：八类失败必标未核实与六类不误标边界")
 class LawUnverifiedPatch0991Test {
+
+    @AfterEach
+    void resetLang() {
+        LangText.reset();
+    }
 
     private static final String ARTICLE_585_TEXT = "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。";
 
@@ -397,6 +408,104 @@ class LawUnverifiedPatch0991Test {
         String enNotice = enStreamed.substring(enIdx);
         assertTrue(enNotice.contains("584"), "EN notice must name failed 584: " + enNotice);
         assertFalse(enNotice.contains("585"), "EN notice must NOT name verified 585: " + enNotice);
+    }
+
+    @ParameterizedTest(name = "账户受阻不带 Error 前缀且中英文均标未核实: {0} en={1}")
+    @CsvSource({"NO_CREDITS,false", "NO_CREDITS,true", "NOT_CONNECTED,false", "NOT_CONNECTED,true", "UNAUTHORIZED,false", "UNAUTHORIZED,true"})
+    void accountBlockedHasNoErrorPrefixInZhAndEn(GatewayException.Kind kind, boolean english) {
+        AppLanguageService app = mock(AppLanguageService.class);
+        when(app.isEnglish()).thenReturn(english);
+        when(app.language()).thenReturn(english ? "en-US" : "zh-CN");
+        LangText.register(app);
+
+        PkulawChannel channel = mock(PkulawChannel.class);
+        when(channel.callTool(anyString(), anyString(), anyMap())).thenThrow(new GatewayException(kind, "synthetic"));
+        SseEmitterService sse = mock(SseEmitterService.class);
+        ToolRegistry registry = new ToolRegistry(List.of(new LegalTools(null, channel, null)),
+                new PluginService(), new ClientCapabilityService());
+        ReflectionTestUtils.setField(registry, "sseEmitterService", sse);
+        registry.init();
+
+        for (var entry : Map.of(
+                "get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}",
+                "law_search", "{\"query\":\"民法典第585条\"}").entrySet()) {
+            var res = registry.execute(entry.getKey(), entry.getValue(), new ToolContext(1L, "conv-acct", 7L, null));
+            assertTrue(res.success(), "账户受阻不计入连续失败纠正: " + res.output());
+            assertFalse(res.output().stripLeading().startsWith("Error"), "不得以 Error 开头: " + res.output());
+            assertFalse(res.output().stripLeading().startsWith("错误"), "不得以 错误 开头: " + res.output());
+            assertTrue(LegalTools.isVendorUnavailable(res.output()), res.output());
+            assertTrue(res.output().contains(english ? "unverified" : "未核实"), res.output());
+        }
+        verify(sse, times(2)).send(eq("conv-acct"), eq("account_action_required"), any());
+    }
+
+    @Test
+    @DisplayName("复核用例：余额用完后写「经核实」仍被拦并补标")
+    void claimedVerifiedWithJingHeShiStillTriggersUnverifiedNotice() {
+        String fail = runLegalTool(402, "{\"error\":\"no_credits\",\"message\":\"no credits\"}", true).result().output();
+        assertTrue(LegalTools.isVendorUnavailable(fail), fail);
+
+        EvalHarness.RunResult zh = replayWithToolOutput("jingheshi-zh", "违约金能不能调低", fail, List.of(
+                "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"585\")</tool_code>",
+                "<final>经核实，按《民法典》第585条可以酌减。</final>",
+                "<final>更正：上述《民法典》第585条未能从权威法源核实（未核实）。</final>"));
+        assertEquals(0, zh.remainingScriptTurns(), "写「经核实」必须触发补标轮");
+        assertTrue(assistantAnswerText(zh).contains("未核实"), assistantAnswerText(zh));
+
+        // 即使回答同时写了「经核实」与「未核实」，LawSourceDownPolicy 仍应判为自相矛盾并触发提醒
+        LawSourceDownPolicy policy = new LawSourceDownPolicy();
+        policy.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true, fail);
+        assertNotNull(policy.unverifiedNotice("经核实，按《民法典》第585条可以酌减（未核实）。"),
+                "同时写「经核实」与「未核实」仍应触发提醒/兜底");
+        assertNull(policy.unverifiedNotice("未经核实：按《民法典》第585条可以酌减。"),
+                "「未经核实」不能误判为自称已核实");
+    }
+
+    @ParameterizedTest(name = "软跳过与预算上限中英文前缀均不被当成已查成来源: en={0}")
+    @CsvSource({"false", "true"})
+    void budgetAndSoftSkipLocalizedZhAndEnNeverCountAsVerifiedSource(boolean english) {
+        AppLanguageService app = mock(AppLanguageService.class);
+        when(app.isEnglish()).thenReturn(english);
+        when(app.language()).thenReturn(english ? "en-US" : "zh-CN");
+        LangText.register(app);
+
+        PkulawChannel budgetChannel = mock(PkulawChannel.class);
+        when(budgetChannel.callTool(anyString(), anyString(), anyMap()))
+                .thenThrow(new GatewayException(GatewayException.Kind.BUDGET_EXCEEDED, "budget cap"));
+        ToolRegistry budgetReg = new ToolRegistry(List.of(new LegalTools(null, budgetChannel, null)),
+                new PluginService(), new ClientCapabilityService());
+        budgetReg.init();
+        var budgetRes = budgetReg.execute("get_law_article",
+                "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}",
+                new ToolContext(1L, "conv-budget", 7L, null));
+        assertTrue(budgetRes.success(), "预算上限不计入连续失败: " + budgetRes.output());
+        assertFalse(budgetRes.output().stripLeading().startsWith("Error"), budgetRes.output());
+        assertTrue(LegalTools.isVendorUnavailable(budgetRes.output()), budgetRes.output());
+        assertTrue(budgetRes.output().startsWith(english ? "Statute lookup is unavailable" : "法规检索本次不可用"),
+                budgetRes.output());
+
+        // 中英文「没查到/不可用」前缀即使不带标记，也不能被当成已查成法条
+        PkulawChannel badReqChannel = mock(PkulawChannel.class);
+        when(badReqChannel.callTool(anyString(), anyString(), anyMap()))
+                .thenThrow(new GatewayException(GatewayException.Kind.BAD_REQUEST, "bad param"));
+        ToolRegistry badReqReg = new ToolRegistry(List.of(new LegalTools(null, badReqChannel, null)),
+                new PluginService(), new ClientCapabilityService());
+        badReqReg.init();
+        var badReqRes = badReqReg.execute("get_law_article",
+                "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}",
+                new ToolContext(1L, "conv-badreq", 7L, null));
+        assertTrue(badReqRes.success(), badReqRes.output());
+        assertTrue(badReqRes.output().startsWith(english ? "Statute lookup is unavailable" : "法规检索本次不可用"),
+                badReqRes.output());
+
+        LawSourceDownPolicy policy = new LawSourceDownPolicy();
+        policy.noteUnavailable();
+        policy.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true, badReqRes.output());
+        String notice = policy.unverifiedNotice(english
+                ? "Under Article 585 of the Civil Code, liquidated damages may be reduced."
+                : "按《民法典》第585条，当事人可以请求法院适当减少违约金。");
+        assertNotNull(notice, "软跳过中英文输出都不能被当成已核实来源");
+        assertTrue(english ? notice.contains("Unverified:") : notice.contains("未核实"), notice);
     }
 
     private static List<EvalCase.Turn> turnsOf(String... texts) {
