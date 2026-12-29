@@ -165,7 +165,6 @@ export default {
   "deStepReview": "2 Xem lại",
   "deStepCreate": "3 Tạo bản sao",
   "deSelectedStrategies": "Đã chọn {count}",
-  "deReviewNotice": "Xem lại bản xem trước và các lưu ý trước khi tạo bản sao.",
   "deWorkflow": "Chọn bản gốc → Xem trước và tạo bản sao → Chỉnh sửa bản sao → Khôi phục cục bộ. Tab tài liệu không làm đổi thanh bên.",
   "deResultEditing": "Bản sao đã che thông tin đang mở để chỉnh sửa. Lựa chọn đầu vào ở đây không tự động thay đổi theo tab tài liệu.",
   "dePdfResult": "PDF đã che thông tin đang mở để xem lại. Bản sao raster hóa này không thể chỉnh sửa hoặc khôi phục trực tiếp.",
