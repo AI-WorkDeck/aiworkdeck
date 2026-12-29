@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /** 会议服务的纯逻辑面：说话人改名映射、转写稿渲染、kick-off prompt 契约（含英文侧）。 */
 class MeetingRecordingServiceTest {
