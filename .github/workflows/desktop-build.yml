@@ -715,6 +715,7 @@ jobs:
           if ($files.Count -eq 0) { throw 'no installer exe in release/' }
           $files += (Resolve-Path 'release\win-unpacked\AI WorkDeck.exe').Path
           $files += (Resolve-Path 'build\win\arm64-shell\AI WorkDeck.exe').Path
+          $files += @('x64', 'arm64' | ForEach-Object { (Resolve-Path "release\win-unpacked\resources\windows-power\$_\orca_windows_power.node").Path })
           foreach ($f in $files) {
             "=== $f"
             $out = & $signtool.FullName verify /pa /v $f 2>&1 | Out-String

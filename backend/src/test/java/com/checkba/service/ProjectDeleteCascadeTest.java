@@ -56,7 +56,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -74,6 +76,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectDeleteCascadeTest {
 
     @Autowired private ProjectService projectService;
+    @Autowired private SystemSettingService systemSettings;
     @Autowired private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     @Autowired private ProjectRepository projectRepository;
     @Autowired private ProjectMemberRepository memberRepository;
@@ -180,6 +183,23 @@ class ProjectDeleteCascadeTest {
 
         assertFalse(reviewStandards.existsById(standard.getId()));
         assertFalse(reviewRuns.existsById(run.getId()));
+    }
+
+    /** What this computer keeps about a client assistant goes with the case, and only with that case (dev-board#3010). */
+    @Test
+    void deleteProject_removesWhatIsKeptAboutItsClientAssistant() throws IOException {
+        Long projectId = seedProject();
+        Long other = projectId * 10 + 1;   // starts with the same digits
+        var mine = com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(projectId);
+        var others = com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(other);
+        assertEquals(3, mine.size());
+        for (String key : mine) systemSettings.set(key, "{}");
+        for (String key : others) systemSettings.set(key, "{}");
+
+        projectService.deleteProject(projectId);
+
+        for (String key : mine) assertNull(systemSettings.get(key, null), key);
+        for (String key : others) { assertEquals("{}", systemSettings.get(key, null), key); systemSettings.remove(key); }
     }
 
     private com.checkba.model.entity.AddinGitRepoLink link(long user, long project) {
