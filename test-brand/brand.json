@@ -6,7 +6,32 @@
     "full": "LM Test Desk",
     "short": "LM Test Desk",
     "ascii": "LMTestDesk",
-    "locales": {}
+    "locales": {
+      "tr-TR": {
+        "forms": {
+          "acc": "LM Test Desk",
+          "dat": "LM Test Desk",
+          "gen": "LM Test Desk",
+          "loc": "LM Test Desk",
+          "abl": "LM Test Desk",
+          "rel": "LM Test Desk"
+        }
+      },
+      "ko-KR": {
+        "forms": {
+          "subj": "LM Test Desk",
+          "obj": "LM Test Desk",
+          "topic": "LM Test Desk",
+          "with": "LM Test Desk",
+          "dir": "LM Test Desk"
+        }
+      },
+      "de-DE": {
+        "forms": {
+          "comp": "LM Test Desk"
+        }
+      }
+    }
   },
   "company": {
     "legalName": {
