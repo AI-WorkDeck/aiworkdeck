@@ -247,10 +247,11 @@ test('macOS passive getStatus never probes ~/Library/Containers before first ins
       const val = target[prop]
       if (typeof val !== 'function') return val
       return (...args) => {
-        const hit = args.find((a) => typeof a === 'string' && a.includes('Library/Containers'))
+        const hit = args.find((a) => typeof a === 'string' && a.replace(/\\/g, '/').includes('Library/Containers'))
         if (hit) {
-          containerTouches.push(`${String(prop)}:${hit}`)
-          if (denyHosts.some((d) => hit.includes(d))) {
+          const norm = hit.replace(/\\/g, '/')
+          containerTouches.push(`${String(prop)}:${norm}`)
+          if (denyHosts.some((d) => norm.includes(d))) {
             const err = new Error('Operation not permitted')
             err.code = 'EPERM'
             throw err
