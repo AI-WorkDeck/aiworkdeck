@@ -121,7 +121,7 @@ export default {
     "error_inspected": "Bağlanılamıyor: Şirket ağı şifreli bağlantıları denetliyor. BT ekibinizden {host} için istisna tanımlamasını isteyin veya başka bir ağ kullanın.",
     "error_download": "İndirme başarısız. Orijinal dosya bulut depolamada kalır. Tekrar denenecek.",
     "error_incomplete": "Dosya eksik geldi ve kaydedilmedi. Orijinal dosya bulut depolamada kalır. Bir süre sonra yeniden alınacak; hemen denemek için “Hemen kontrol et” seçeneğini kullanın.",
-    "error_gone": "Dosya eksiksiz alınamadı ve artık bulutta sunulmuyor. Burada hiçbir şey kaydedilmedi. Telefondaki orijinali kontrol edip yeniden gönderin.",
+    "error_gone": "Dosya eksiksiz alınamadı ve artık bulutta sunulmuyor. Burada hiçbir şey kaydedilmedi. Gönderen cihazdaki orijinali kontrol edip yeniden gönderin.",
     "error_save": "Kaydedilemedi. Yerel disk alanını ve proje dizinini kontrol edin, sonra tekrar deneyin.",
     "needsAttention": "Dikkat gerektiriyor",
     "needsActionHint": "Bazı dosyalar alınamadı. Nedenini aşağıda görün.",

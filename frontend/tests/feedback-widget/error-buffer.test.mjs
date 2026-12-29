@@ -38,3 +38,13 @@ test('what locates the error stays', () => {
   assert.equal(last({ stack: 'run@http://h/app.js:1:2' }).stack, 'at run (app.js:1:2)')
   assert.equal(last({ message: '保存失败' }).message, '[4 chars]')
 })
+
+test('message lines that look like stack frames are dropped', () => {
+  for (const line of [
+    'zhangsan@acme.com 10:30:00', 'awdt_S3CRETVALUE@127.0.0.1:8080:1:2', 'please change the price@10:30:00',
+    'at zhangsan@acme.com 10:30:00', '    at Acme merger.pdf:1:2', 'at please change the price (10:30:00)', 'at Acme-merger.html:3:4',
+    'please change the price@Acme-merger.html:3:4', 'at open (http://h/张三离婚协议.docx:1:2)',
+  ]) assert.equal(last({ message: 'x', stack: `Error: 保存失败\n${line}` }).stack, '', line)
+  const frames = last({ stack: ['please change the price@http://h/app.js:1:2', 'awdt_S3CRETVALUE@http://h/app.js:3:4', '    at async Proxy.save (file:///Users/zhangsan/app/index-a1.js:5:6)', '    at new Sheet (http://h/app.js:7:8)'].join('\n') })
+  assert.equal(frames.stack, 'at ? (app.js:1:2)\nat ? (app.js:3:4)\nat async Proxy.save (index-a1.js:5:6)\nat new Sheet (app.js:7:8)')
+})

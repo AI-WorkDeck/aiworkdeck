@@ -121,7 +121,7 @@ export default {
     "error_inspected": "Impossibile connettersi: la rete aziendale ispeziona le connessioni cifrate. Chieda al reparto IT di aggiungere un'eccezione per {host} oppure usi un'altra rete.",
     "error_download": "Download non riuscito. L'originale resta nell'archiviazione cloud. Nuovo tentativo.",
     "error_incomplete": "Il file è arrivato incompleto e non è stato salvato. L’originale resta nell’archiviazione cloud. Verrà scaricato di nuovo più tardi; scegli «Verifica adesso» per riprovare subito.",
-    "error_gone": "Il file non è mai arrivato completo e non è più disponibile nel cloud. Qui non è stato salvato nulla. Controlla l’originale sul telefono e invialo di nuovo.",
+    "error_gone": "Il file non è mai arrivato completo e non è più disponibile nel cloud. Qui non è stato salvato nulla. Controlla l’originale sul dispositivo di invio e invialo di nuovo.",
     "error_save": "Impossibile salvare. Verifica lo spazio su disco locale e la directory del progetto, quindi riprova.",
     "needsAttention": "Richiede attenzione",
     "needsActionHint": "Alcuni file non sono stati ricevuti. Vedi il motivo qui sotto.",

@@ -121,7 +121,7 @@ export default {
     "error_inspected": "Tidak dapat menyambung: rangkaian syarikat sedang memeriksa sambungan yang disulitkan. Minta pasukan IT mengecualikan {host}, atau gunakan rangkaian lain.",
     "error_download": "Muat turun gagal. Fail asal kekal dalam storan awan. Akan dicuba semula.",
     "error_incomplete": "Fail diterima tidak lengkap dan tidak disimpan. Fail asal kekal dalam storan awan. Fail akan diambil semula selepas beberapa ketika; pilih “Semak sekarang” untuk mencuba dengan segera.",
-    "error_gone": "Fail tidak pernah diterima dengan lengkap dan tidak lagi tersedia di awan. Tiada apa-apa disimpan di sini. Semak fail asal pada telefon dan hantar semula.",
+    "error_gone": "Fail tidak pernah diterima dengan lengkap dan tidak lagi tersedia di awan. Tiada apa-apa disimpan di sini. Semak fail asal pada peranti penghantar dan hantar semula.",
     "error_save": "Tidak dapat menyimpan. Semak ruang cakera setempat dan direktori projek, kemudian cuba lagi.",
     "needsAttention": "Perlu perhatian",
     "needsActionHint": "Sesetengah fail tidak diterima. Lihat sebabnya di bawah.",

@@ -21,6 +21,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 常见故障去掉说明文字后仍查得出原因：类型、固定字段、逐层原因都在，文件名与自由文字不在。 */
@@ -102,10 +103,16 @@ class LogSafeTest {
             "token awdt_S3CRETVALUE expired", "awdk_S3CRETVALUE", "key awdai_S3CRETVALUE.",
             "Authorization: Bearer S3CRETVALUE", "Authorization: Basic S3CRETVALUE==", "X-Session-Id: S3CRETVALUE",
             "{\"token\":\"S3CRETVALUE\",\"userId\":3}", "{\\\"accessToken\\\":\\\"S3CRETVALUE\\\"}", "apiKey=S3CRETVALUE",
+            "{\"token\" : \"S3CRETVALUE\"}", "{\"token\":  \"S3CRETVALUE\"}", "{\"password\":\"ab,1;2&S3CRETVALUE\"}", "{\"password\":\"a\\\"S3CRETVALUE\"}",
+            "{'token': 'S3CRETVALUE'}", "X-Api-Key:  S3CRETVALUE", "X-Api-Key :\tS3CRETVALUE", "session_id=S3CRETVALUE", "token：S3CRETVALUE", "token=123-S3CRETVALUE",
+            "Cookie: a=1; session=S3CRETVALUE", "{\"Cookie\" : \"a=1; session=S3CRETVALUE\"}", "Set-Cookie: a=1; Path=/; b=S3CRETVALUE",
+            "Authorization: Token S3CRETVALUE", "authorization :  ApiKey S3CRETVALUE", "Authorization: Digest username=\"a\", response=\"S3CRETVALUE\"",
+            "GET https://h/p?file=张三离婚协议.docx&token=S3CRETVALUE 失败", "GET /p?q=请把违约金改成三十万&token=S3CRETVALUE",
+            "GET /p?q=甲方，张三&token=S3CRETVALUE", "GET /p?q=it's张三&x=S3CRETVALUE", "GET /p?raw&文件=张三.docx&x=S3CRETVALUE",
             "password=S3CRETVALUE", "sk-or-v1-S3CRETVALUE0123", "eyJhbGciOiJIUzI1NiJ9.S3CRETVALUE.S3CRETVALUE"})
     void credentialsAreRemoved(String line) {
         String out = LogSafe.withoutSecrets("before\n" + line + "\nafter\n");
-        assertFalse(out.contains("S3CRETVALUE"), out);
+        for (String secret : List.of("S3CRETVALUE", "张三", "违约金")) assertFalse(out.contains(secret), out);
         assertTrue(out.startsWith("before\n") && out.endsWith("\nafter\n"), out);
     }
 
@@ -113,6 +120,16 @@ class LogSafeTest {
     void textWithoutCredentialsIsLeftAlone() {
         String log = "影像 9 落盘失败\n\tat com.checkba.A.b(A.java:52)\nusage promptTokens=1200 completion_token=33 status=200\n为什么失败? 见下一行 a=b\n";
         assertEquals(log, LogSafe.withoutSecrets(log));
+        String lengths = "token=[16 chars] sessionId=[36 chars] {\"completion_token\": 33, \"id\": 7}\ntoken:\n下一行\n";
+        assertEquals(lengths, LogSafe.withoutSecrets(lengths));
         assertEquals("GET https://h/a/b.bin?[removed] 403", LogSafe.withoutSecrets("GET https://h/a/b.bin?Signature=abc&Expires=1 403"));
+    }
+
+    @Test
+    void longLinesAreHandledQuickly() {
+        for (String piece : List.of("a", "?", "token", "\\", "\\\"", "token\"", "token=\"\\\"", "-_", "?a", " ")) {
+            String line = "password:\"" + piece.repeat(100_000 / piece.length());
+            assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> LogSafe.withoutSecrets(line), piece);
+        }
     }
 }

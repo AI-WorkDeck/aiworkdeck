@@ -121,7 +121,7 @@ export default {
     "error_inspected": "Geen verbinding: het bedrijfsnetwerk inspecteert versleutelde verbindingen. Vraag uw IT-afdeling om een uitzondering voor {host} of gebruik een ander netwerk.",
     "error_download": "Download mislukt. Het origineel blijft in de cloudopslag. Er wordt opnieuw geprobeerd.",
     "error_incomplete": "Het bestand kwam onvolledig binnen en is niet opgeslagen. Het origineel blijft in de cloudopslag. Het wordt later opnieuw opgehaald; kies ‘Nu controleren’ om het meteen te proberen.",
-    "error_gone": "Het bestand is nooit volledig aangekomen en is niet meer beschikbaar in de cloud. Hier is niets opgeslagen. Controleer het origineel op de telefoon en verstuur het opnieuw.",
+    "error_gone": "Het bestand is nooit volledig aangekomen en is niet meer beschikbaar in de cloud. Hier is niets opgeslagen. Controleer het origineel op het verzendende apparaat en verstuur het opnieuw.",
     "error_save": "Opslaan niet mogelijk. Controleer de lokale schijfruimte en de projectmap en probeer het opnieuw.",
     "needsAttention": "Vereist aandacht",
     "needsActionHint": "Sommige bestanden zijn niet ontvangen. Zie hieronder waarom.",

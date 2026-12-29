@@ -121,7 +121,7 @@ export default {
     "error_inspected": "Connexion impossible : le réseau de l’entreprise inspecte les connexions chiffrées. Demandez à votre service informatique d’ajouter une exception pour {host}, ou utilisez un autre réseau.",
     "error_download": "Échec du téléchargement. L'original reste dans le stockage cloud. Nouvelle tentative.",
     "error_incomplete": "Le fichier est arrivé incomplet et n’a pas été enregistré. L’original reste dans le stockage cloud. Il sera récupéré de nouveau plus tard ; choisissez « Vérifier maintenant » pour réessayer tout de suite.",
-    "error_gone": "Le fichier n’est jamais arrivé complet et n’est plus disponible dans le cloud. Rien n’a été enregistré ici. Vérifiez l’original sur le téléphone et renvoyez-le.",
+    "error_gone": "Le fichier n’est jamais arrivé complet et n’est plus disponible dans le cloud. Rien n’a été enregistré ici. Vérifiez l’original sur l’appareil d’envoi et renvoyez-le.",
     "error_save": "Impossible d'enregistrer. Vérifiez l'espace disque local et le répertoire du projet, puis réessayez.",
     "needsAttention": "Nécessite votre attention",
     "needsActionHint": "Certains fichiers n’ont pas été reçus. Voir la raison ci-dessous.",

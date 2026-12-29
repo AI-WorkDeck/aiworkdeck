@@ -121,7 +121,7 @@ export default {
     "error_inspected": "Não foi possível conectar: a rede da empresa está inspecionando conexões criptografadas. Peça à equipe de TI que crie uma exceção para {host} ou use outra rede.",
     "error_download": "Falha no download. O original permanece no armazenamento em nuvem. Tentaremos novamente.",
     "error_incomplete": "O arquivo chegou incompleto e não foi salvo. O original permanece no armazenamento em nuvem. Ele será baixado novamente mais tarde; escolha “Verificar agora” para tentar imediatamente.",
-    "error_gone": "O arquivo nunca chegou completo e não está mais disponível na nuvem. Nada foi salvo aqui. Verifique o original no celular e envie-o novamente.",
+    "error_gone": "O arquivo nunca chegou completo e não está mais disponível na nuvem. Nada foi salvo aqui. Verifique o original no dispositivo de envio e envie-o novamente.",
     "error_save": "Não foi possível salvar. Verifique o espaço em disco local e o diretório do projeto e tente novamente.",
     "needsAttention": "Requer atenção",
     "needsActionHint": "Alguns arquivos não foram recebidos. Veja o motivo abaixo.",
