@@ -198,7 +198,7 @@ test('removing the library copy: its own assessment material is asked for and na
     let shown
     const r = await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers: clientsOnly, getAssistant: assistant({ exists: false }), getAlsoDeleted: here, getLibraryAlsoDeleted: inLibrary, dialog: async (o) => { shown = o; return { confirm: true, option: true } }, t })
     assert.equal(r.confirm, true, 'never blocks the deletion')
-    return shown.content.split('\n').map((k) => k.replace('projects.delete', '')).slice(1, -1)
+    return shown.content.split('\n').map((k) => k.replace('projects.delete', '')).filter((k) => k.startsWith('Assessments'))
   }
   assert.deepEqual(await ask(holds(false), holds(true)), ['AssessmentsInLibrary'])
   assert.deepEqual(await ask(holds(false), holds(false)), [])
