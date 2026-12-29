@@ -790,6 +790,7 @@ public class MobileTransferService {
         if (!STATUS_PENDING.equals(row.getStatus())) {
             throw new IllegalArgumentException(LangText.of("该请求当前状态不接受应答", "This request cannot accept a reply now"));
         }
+        relayStore.requireDeviceProject(userId, row.getDeviceId(), row.getProjectKey()); // 目录已撤、这一行还没来得及结束
         List<Map<String, Object>> src = files == null ? List.of() : files;
         int receivedCount = src.size();
         Integer knownTotal = totalCount;

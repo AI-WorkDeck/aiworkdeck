@@ -12,6 +12,7 @@
 - **电脑上的案卷删掉以后（dev-board#3063）**：`DELETE /api/mobile/projects` 先撤目录行，再叫 `endForDeletedProject`：没办完的置
   FAILED 并退款，这个案卷的行清空文件名、清单和 `remoteFileId`，扣退费的列留着核对。LIST/PULL/PUSH 建行都先锁账户、再核目录里
   还有这个案卷（`requireDeviceProject`），所以删掉以后不会有新的，也不会先扣费再发现没有案卷；测试夹具要先建目录行。
+  清单应答（`submitFiles`）同样核目录：撤目录和结束传输是两个事务，中间收下清单会重建带文件名的 `MobileProjectManifest`，之后没人删。
   实体带 `@DynamicUpdate`，去掉会让先读到的旧行把清空的列写回来。
 - 两条链路：**拉取**（LIST PENDING→DONE 出清单；PULL 建行即扣费 PENDING→B 上传 STAGED→A
   save-to-project 落云项目「跨设备文件/日期/名+requestId前8位」DELIVERED，字节先落盘后
