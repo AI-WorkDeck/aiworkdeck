@@ -133,6 +133,57 @@ class TencentMeetingDeletionTest {
         assertEquals(1, deletions.findByUserId(user).size());
     }
 
+    /** 同一场会议归在两个案卷下：先删的已经留了记号，后删的不能因此删不掉。 */
+    @Test
+    void casesSharingARecordingCanBothBeDeleted() {
+        Long first = project();
+        Long second = project();
+        service.syncMeetings(user, first, false);
+        TencentMeetingRecord twin = new TencentMeetingRecord();
+        twin.setUserId(user);
+        twin.setProjectId(second);
+        twin.setMeetingId("twin");
+        twin.setRecordFileId(file);
+        twin.setSubject("Synthetic meeting");
+        records.save(twin);
+        projectService.deleteProject(first);
+        assertEquals(second, mine().get(0).getProjectId());
+        projectService.deleteProject(second);
+        assertTrue(mine().isEmpty());
+        assertEquals(1, deletions.findByUserId(user).size());
+    }
+
+    /** 同步到一半案卷被删：后面的会议不再下载。 */
+    @Test
+    void theRestIsNotFetchedOnceTheCaseIsDeleted() {
+        Long pid = project();
+        String next = recordedNext();
+        when(cli.getTranscript(any(), eq(file))).thenAnswer(call -> {
+            projectService.deleteProject(pid);
+            return transcript();
+        });
+        assertEquals(0, service.syncMeetings(user, pid, false).getAddedCount());
+        assertTrue(mine().isEmpty());
+        verify(cli).getTranscript(any(), eq(file));
+        verify(cli, never()).getTranscript(any(), eq(next));
+    }
+
+    /** 刷新未归案卷的一场时，它被归进某案卷又随之删掉：不存回来，也不耽误后面的会议。 */
+    @Test
+    void aMeetingFiledAndDeletedDuringARefreshDoesNotStopTheOthers() {
+        service.syncMeetings(user, null, false);
+        String next = recordedNext();
+        when(cli.getTranscript(any(), eq(file))).thenAnswer(call -> {
+            Long pid = project();
+            service.linkProject(mine().get(0).getId(), pid, user);
+            projectService.deleteProject(pid);
+            return transcript();
+        });
+        service.syncMeetings(user, null, true);
+        assertEquals(List.of(next), mine().stream().map(TencentMeetingRecord::getRecordFileId).toList());
+        assertEquals(1, deletions.findByUserId(user).size());
+    }
+
     /** 逐字稿还在下载，案卷就被删了：下载完的那一份不写进去。 */
     @Test
     void aTranscriptThatArrivesAfterItsCaseIsDeletedIsDropped() {
@@ -166,6 +217,15 @@ class TencentMeetingDeletionTest {
         projectService.deleteProject(pid);
         Long record = mine().get(0).getId();
         assertThrows(IllegalArgumentException.class, () -> service.linkProject(record, pid, user));
+    }
+
+    /** 第二场录制，排在第一场之后。 */
+    private String recordedNext() {
+        String next = "file-" + UUID.randomUUID();
+        when(cli.listRecordings(any(), any(), anyInt(), any())).thenReturn(List.of(TmeetMeetingItem.builder()
+                .meetingId("meeting-next").subject("Next synthetic meeting").startTime(LocalDateTime.now())
+                .records(List.of(TmeetMeetingItem.TmeetRecordFile.builder().recordFileId(next).build())).build()));
+        return next;
     }
 
     private static List<TmeetParagraph> transcript() {

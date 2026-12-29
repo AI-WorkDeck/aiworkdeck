@@ -2151,6 +2151,29 @@ class ExtractionRunServiceTest {
     }
 
     @Test
+    @DisplayName("点了继续、格子还没标上时案卷被删：不把格子写回来，不问模型（dev-board#3032）")
+    void aRunWhoseCaseIsDeletedWhileItResumesLeavesNothing() throws Exception {
+        long project = realCase();
+        service.confirmThreshold = 1;
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 317L)).get("runId");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!ExtractionRun.AWAITING_CONFIRMATION.equals(runs.findById(runId).orElseThrow().getStatus())
+                && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        service.cancel(PLUGIN, project, runId);
+        com.checkba.service.tabular.TabularAuditHook hook = Mockito.mock(com.checkba.service.tabular.TabularAuditHook.class);
+        when(hook.lockedCellKeys(any(), Mockito.anyLong(), any(), any())).thenAnswer(inv -> {
+            deleteCaseWithItsTables(project);
+            return java.util.Set.of();
+        });
+        service.setTabularAuditHook(hook);
+        assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.resume(PLUGIN, project, USER, runId)).code());
+        Mockito.verify(hook).lockedCellKeys(any(), Mockito.anyLong(), any(), any());
+        assertTrue(live().isEmpty());
+        assertNoContentLeft();
+        assertEquals(0, model.calls.get());
+    }
+
+    @Test
     @DisplayName("等确认时案卷被删：确认不了也继续不了，不问模型（dev-board#3032）")
     void aRunOfADeletedCaseCannotBeConfirmedOrResumed() throws Exception {
         long project = realCase();
