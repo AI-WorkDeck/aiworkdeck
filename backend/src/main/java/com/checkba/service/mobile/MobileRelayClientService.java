@@ -50,8 +50,13 @@ import java.util.Objects;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -775,8 +780,12 @@ public class MobileRelayClientService {
     private final DesktopRefHandler desktopRefHandler;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Path stateFile;
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10)).build();
+    /** 全类出站共用。换掉它（{@link #renewHttp}）就是丢开它名下已建的连接；在途请求留在旧的上面自己走完。 */
+    private volatile HttpClient http = newHttpClient();
+
+    private static HttpClient newHttpClient() {
+        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    }
 
     /** 上次成功推送的目录哈希：清单没变就不重复出站。 */
     private volatile String lastPushedHash;
@@ -838,6 +847,18 @@ public class MobileRelayClientService {
      * <p>取云端心跳间隔（15 秒）的两倍：低于它的连接一律当作短命连接继续翻倍退避。
      */
     static long DOORBELL_STABLE_MS = 30_000L;
+    /**
+     * 门铃流多久没有任何一行就当线已经断了（dev-board#1918）。云端每 15 秒一个 ping，留够连丢四个的余地；
+     * 睡眠、换网络、拔网线之后两头都收不到断线通知，不设这条线就会一直等下去。
+     */
+    static long DOORBELL_SILENT_MS = 75_000L;
+    /** 一个期限里检查几次：75 秒查 15 次，即每 5 秒一次，发现得最多晚 5 秒。 */
+    static final int DOORBELL_SILENT_CHECKS = 15;
+    private volatile ScheduledExecutorService doorbellWatch;
+    /** 断开正在建或正在读的那条门铃流；没有时为 null。 */
+    private volatile Runnable doorbellAbort;
+    /** 每次系统唤醒加一：正在读的流被断开、正在等的退避被跳过，都靠它。 */
+    private final Semaphore doorbellWake = new Semaphore(0);
 
     // 本次运行的收件记录：只保留最近 100 件，不持久化第二套文件台账。
     private final AtomicBoolean inboxRunning = new AtomicBoolean(false);
@@ -2341,6 +2362,27 @@ public class MobileRelayClientService {
         startDoorbell();
     }
 
+    /**
+     * 系统刚从睡眠醒来（dev-board#1918）：睡前的连接多半已经死了又没人通知，不等 {@link #DOORBELL_SILENT_MS}，
+     * 立即在新连接上重连；正在退避等待的也不等了。
+     */
+    public void reconnectAfterWake() {
+        renewHttp();
+        if (doorbellStopped || !doorbellRunning.get()) return; // 没起门铃的，ensureDoorbell 会管
+        log.info("手机同步：系统已唤醒，重建桌面端常连");
+        doorbellWake.release();
+        Runnable abort = doorbellAbort;
+        if (abort != null) abort.run();
+    }
+
+    /**
+     * 丢开已建的连接。HTTP/2 下门铃与取件共用一条连接，线断了却没人知道时，只重开门铃会又落回那条死连接上，
+     * 取件也一直超时。旧客户端不关：上面可能还有正在传的大文件，走完就由回收清理。
+     */
+    private void renewHttp() {
+        http = newHttpClient();
+    }
+
     /** 起门铃线程（已在跑则什么也不做）。 */
     void startDoorbell() {
         if (doorbellStopped || !doorbellRunning.compareAndSet(false, true)) return;
@@ -2367,6 +2409,19 @@ public class MobileRelayClientService {
         if (executor != null) executor.shutdownNow();
         ExecutorService nudges = nudgeExecutor;
         if (nudges != null) nudges.shutdownNow();
+        ExecutorService watch = doorbellWatch;
+        if (watch != null) watch.shutdownNow();
+    }
+
+    private synchronized ScheduledExecutorService doorbellWatch() {
+        if (doorbellWatch == null) {
+            doorbellWatch = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "mobile-relay-doorbell-watch");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        return doorbellWatch;
     }
 
     private synchronized ExecutorService doorbellExecutor() {
@@ -2381,7 +2436,7 @@ public class MobileRelayClientService {
     }
 
     /** 门铃流的一轮结果：决定下一轮要不要连、等多久。 */
-    enum Doorbell { CONNECTED, FAILED, SUPERSEDED, UNSUPPORTED, REBIND }
+    enum Doorbell { CONNECTED, FAILED, SUPERSEDED, UNSUPPORTED, REBIND, SILENT }
 
     /**
      * 断线重连循环：连上并活够 {@link #DOORBELL_STABLE_MS} 才把退避复位；被别的连接顶掉
@@ -2406,7 +2461,10 @@ public class MobileRelayClientService {
                 if (outcome == Doorbell.UNSUPPORTED || doorbellStopped || !active()) return;
                 backoff = nextDoorbellBackoff(backoff, outcome, System.currentTimeMillis() - openedAt);
                 try {
-                    Thread.sleep(backoff);
+                    if (doorbellWake.tryAcquire(backoff, TimeUnit.MILLISECONDS)) {
+                        doorbellWake.drainPermits();
+                        backoff = DOORBELL_MIN_BACKOFF_MS;
+                    }
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     return;
@@ -2428,12 +2486,13 @@ public class MobileRelayClientService {
      * （relay 前的 nginx 对 SSE 配错/过载，头发完就关）同样会走到 CONNECTED，按它复位
      * 就是每秒一次重连、每秒一次令牌查库，而且永远不会自己好。短命连接一律继续翻倍。
      *
-     * <p>REBIND 是本机主动断开去换账号令牌的，不算故障，照常立刻重连。
+     * <p>REBIND 是本机主动断开去换账号令牌的，不算故障，照常立刻重连。SILENT 本身已经等满了
+     * {@link #DOORBELL_SILENT_MS}，再快也是 76 秒一次，不必再加码。
      */
     static long nextDoorbellBackoff(long current, Doorbell outcome, long livedMs) {
         long doubled = Math.min(Math.max(current, DOORBELL_MIN_BACKOFF_MS) * 2, DOORBELL_MAX_BACKOFF_MS);
         return switch (outcome) {
-            case REBIND -> DOORBELL_MIN_BACKOFF_MS;
+            case REBIND, SILENT -> DOORBELL_MIN_BACKOFF_MS;
             case CONNECTED -> livedMs >= DOORBELL_STABLE_MS ? DOORBELL_MIN_BACKOFF_MS : doubled;
             case SUPERSEDED -> DOORBELL_MAX_BACKOFF_MS;
             default -> doubled;
@@ -2443,9 +2502,9 @@ public class MobileRelayClientService {
     /**
      * 连一次门铃流并一直读到断开。
      *
-     * <p>刻意**不设请求超时**：这条流本来就要一直开着，设了超时等于给自己定时断线。代价是
-     * 对端无声消失时这里可能挂住不报错——可以接受，因为门铃从来只是「快一点」，
-     * {@link #pollInbox()} 的 60 秒轮询是兜底，挂住最多退回到今天的行为。
+     * <p>不设整条流的总时限（它本来就要一直开着），只设「多久没有动静」的期限：从发起请求算起，
+     * 每读到一行重新计时，满 {@link #DOORBELL_SILENT_MS} 就断开重连（dev-board#1918）。连响应头都等不到的也算。
+     * 计时取墙上时钟与单调时钟里走得多的那个：睡眠期间后者会停，用户改系统时间会让前者倒退。
      *
      * <p>换账号守卫：云端在**建连那一刻**把这条流登记在 (userId, deviceId) 名下，之后不再
      * 重新鉴权。用户换账号后其余出站都经 {@link #currentToken()} 自动改投新账号，唯独这条流
@@ -2462,8 +2521,56 @@ public class MobileRelayClientService {
                 .header("X-Session-Id", token)
                 .header("Accept", "text/event-stream")
                 .GET().build();
-        HttpResponse<java.util.stream.Stream<String>> resp =
-                http.send(req, HttpResponse.BodyHandlers.ofLines());
+        CompletableFuture<HttpResponse<java.util.stream.Stream<String>>> pending =
+                http.sendAsync(req, HttpResponse.BodyHandlers.ofLines());
+        // 还没有响应的取消掉；已经在读的关掉响应体，读流的线程随即醒来
+        Runnable abort = () -> {
+            if (!pending.cancel(true)) pending.thenAccept(r -> r.body().close());
+        };
+        DoorbellSilence silence = new DoorbellSilence();
+        AtomicBoolean silent = new AtomicBoolean();
+        long every = Math.max(1, DOORBELL_SILENT_MS / DOORBELL_SILENT_CHECKS);
+        var watch = doorbellWatch().scheduleWithFixedDelay(() -> {
+            if (silence.ms() < DOORBELL_SILENT_MS || !silent.compareAndSet(false, true)) return;
+            log.info("手机同步：桌面端常连 {} 秒没有动静，断开重连", DOORBELL_SILENT_MS / 1000);
+            renewHttp();
+            abort.run();
+        }, every, every, TimeUnit.MILLISECONDS);
+        doorbellAbort = abort;
+        try {
+            if (doorbellWake.availablePermits() > 0) abort.run(); // 唤醒恰好落在发起与登记之间
+            Doorbell outcome = readDoorbellStream(pending.get(), boundFingerprint, silence);
+            return silent.get() ? Doorbell.SILENT : outcome;
+        } catch (InterruptedException e) {
+            abort.run(); // 关停：别把连接留在后面
+            throw e;
+        } catch (ExecutionException | RuntimeException e) {
+            if (silent.get()) return Doorbell.SILENT;
+            throw e instanceof ExecutionException && e.getCause() instanceof IOException io
+                    ? io : new IOException(e);
+        } finally {
+            watch.cancel(false);
+            doorbellAbort = null;
+        }
+    }
+
+    /** 距上一次有动静多久。 */
+    private static final class DoorbellSilence {
+        private volatile long wall = System.currentTimeMillis();
+        private volatile long mono = System.nanoTime();
+
+        void reset() {
+            wall = System.currentTimeMillis();
+            mono = System.nanoTime();
+        }
+
+        long ms() {
+            return Math.max(System.currentTimeMillis() - wall, (System.nanoTime() - mono) / 1_000_000);
+        }
+    }
+
+    private Doorbell readDoorbellStream(HttpResponse<java.util.stream.Stream<String>> resp, String boundFingerprint,
+                                        DoorbellSilence silence) {
         Doorbell early = doorbellEarlyExit(resp.statusCode(), resp.body());
         if (early != null) return early;
 
@@ -2472,6 +2579,7 @@ public class MobileRelayClientService {
         try (java.util.stream.Stream<String> lines = resp.body()) {
             for (java.util.Iterator<String> it = lines.iterator(); it.hasNext(); ) {
                 String line = it.next();
+                silence.reset();
                 if (doorbellStopped || !active()) return Doorbell.CONNECTED;
                 if (accountSwitched(boundFingerprint)) {
                     log.info("手机同步：账户已切换，重建桌面端常连");
