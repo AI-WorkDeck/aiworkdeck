@@ -534,6 +534,8 @@ export const EN = {
   transferBadResponse: 'Could not parse the server response',
   transferBackendUnreachable: 'Could not reach the backend server; check your network',
   transferPollTimeout: 'Timed out waiting; please try again later',
+  transferNoCloudSpace: 'This account has no cloud storage yet, so this file can’t be saved to a project. Open it on the computer that has it.',
+  transferCloudSpaceFull: 'Cloud storage is full, so this file doesn’t fit. Delete cloud files you no longer need, then select it again.',
 
   // ---- TransferPanel.vue（dev-board#251）----
   menuTransfer: 'Cross-device file',

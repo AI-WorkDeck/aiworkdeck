@@ -483,6 +483,8 @@ export default {
   "transferBadResponse": "Could not parse the server response",
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
+  "transferNoCloudSpace": "Akaun ini belum mempunyai storan awan, jadi fail ini tidak dapat disimpan ke projek. Buka fail ini pada komputer yang menyimpannya.",
+  "transferCloudSpaceFull": "Storan awan penuh, jadi fail ini tidak muat. Padam fail awan yang tidak diperlukan lagi, kemudian pilih fail ini semula.",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

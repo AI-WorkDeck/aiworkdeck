@@ -546,6 +546,8 @@ export const ZH = {
   transferBadResponse: '服务器返回的数据无法识别',
   transferBackendUnreachable: '连接不到后端服务器，请检查网络',
   transferPollTimeout: '等待超时，请稍后重试',
+  transferNoCloudSpace: '还没有开通云空间，这个文件存不进项目。请在存有这个文件的电脑上打开它。',
+  transferCloudSpaceFull: '云空间已满，放不下这个文件。请先删除不用的云端文件，再重新选择它。',
 
   // ---- TransferPanel.vue（dev-board#251）----
   menuTransfer: '跨设备文件',

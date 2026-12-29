@@ -158,6 +158,30 @@ public class MobileTransferService {
         }
     }
 
+    /** 要存进云项目的那一笔的报价：先查存不存得进，存不进直接拒绝，不让用户看到报价后去确认。 */
+    public TransferBillingClient.QuoteResult quote(Long userId, long bytes, Long saveProjectId) {
+        if (saveProjectId != null) requireSavable(userId, saveProjectId, bytes);
+        return quote(userId, bytes);
+    }
+
+    /**
+     * 扣费之前就查明这份文件存不存得进目标云项目，规则与 {@link #saveToProject} 落盘前用的是同一套。
+     * 文件清单可能没有大小（0），按至少 1 字节查：没有云空间的账户一个字节也存不进。
+     */
+    private void requireSavable(Long userId, Long projectId, long size) {
+        requireAccountId(userId); // 账户没关联官网时说的是「没关联」，不是「没有空间」
+        requireOwnProject(userId, projectId);
+        if (postpaidQuota != null) postpaidQuota.requireProjectCapacity(projectId, Math.max(1, size));
+    }
+
+    private void requireOwnProject(Long userId, Long projectId) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
+        if (!userId.equals(project.getUserId())) {
+            throw new IllegalArgumentException(LangText.of("无权访问该项目", "You do not have access to this project"));
+        }
+    }
+
     /** 建 LIST 请求：在线检查，不扣费。requestId 撞既有行按幂等返回既有行。 */
     public MobileTransferRequest list(Long userId, String deviceId, String projectKey, String requestId) {
         requireRequestId(requestId);
@@ -206,7 +230,7 @@ public class MobileTransferService {
     }
 
     /**
-     * 建 PULL 请求：在线检查 → 大小上限 → 扣费（幂等键 xfer-requestId）→ 建行。
+     * 建 PULL 请求：在线检查 → 大小上限 →（要存进云项目的）云空间检查 → 扣费（幂等键 xfer-requestId）→ 建行。
      * requestId 撞既有行 = 幂等返回既有行（不重复扣费——既有行早已带着当初扣费的结果）。
      */
     @org.springframework.transaction.annotation.Transactional
@@ -219,6 +243,21 @@ public class MobileTransferService {
     @org.springframework.transaction.annotation.Transactional
     public MobileTransferRequest pull(Long userId, String deviceId, String projectKey, String remoteFileId,
             String fileName, long fileSize, String requestId, boolean previewOnly) {
+        return createPull(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, previewOnly, null);
+    }
+
+    /**
+     * 拉取后要存进云项目 saveProjectId 的那一种（Office/WPS 窗格）：存不进就在扣费之前拒绝。
+     * 手机和桌面端直接取字节（content + ack），不占云空间，不走这里。
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public MobileTransferRequest pullIntoProject(Long userId, String deviceId, String projectKey, String remoteFileId,
+            String fileName, long fileSize, String requestId, Long saveProjectId) {
+        return createPull(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, false, saveProjectId);
+    }
+
+    private MobileTransferRequest createPull(Long userId, String deviceId, String projectKey, String remoteFileId,
+            String fileName, long fileSize, String requestId, boolean previewOnly, Long saveProjectId) {
         requireCloudPublication(userId);
         requireRequestId(requestId);
         Optional<MobileTransferRequest> existing = repository.findByUserIdAndRequestId(userId, requestId);
@@ -240,6 +279,7 @@ public class MobileTransferService {
         requireOnline(userId, deviceId);
         long size = Math.max(0, fileSize);
         requireSizeLimit(size);
+        if (saveProjectId != null) requireSavable(userId, saveProjectId, size);
 
         TransferBillingClient.ChargeResult charge = charge(userId, size, "xfer-" + requestId, requestId);
 
@@ -281,11 +321,7 @@ public class MobileTransferService {
         if (projectId == null) {
             throw new IllegalArgumentException(LangText.of("缺少项目标识", "Missing project id"));
         }
-        Project project = projectRepository.findById(projectId)
-                .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
-        if (!userId.equals(project.getUserId())) {
-            throw new IllegalArgumentException(LangText.of("无权访问该项目", "You do not have access to this project"));
-        }
+        requireOwnProject(userId, projectId);
 
         String dateStr = row.getCreatedAt().toLocalDate().toString();
         String landedName = landedFileName(row.getFileName(), row.getRequestId());

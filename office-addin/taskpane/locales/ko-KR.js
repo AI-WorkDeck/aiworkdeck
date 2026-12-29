@@ -483,6 +483,8 @@ export default {
   "transferBadResponse": "Could not parse the server response",
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
+  "transferNoCloudSpace": "이 계정에는 아직 클라우드 저장 공간이 없어 이 파일을 프로젝트에 저장할 수 없습니다. 파일이 있는 컴퓨터에서 열어 주세요.",
+  "transferCloudSpaceFull": "클라우드 저장 공간이 가득 차 이 파일을 저장할 수 없습니다. 필요 없는 클라우드 파일을 삭제한 뒤 다시 선택해 주세요.",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

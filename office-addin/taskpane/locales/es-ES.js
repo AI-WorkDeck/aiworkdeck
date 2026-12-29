@@ -483,6 +483,8 @@ export default {
   "transferBadResponse": "No se pudo analizar la respuesta del servidor",
   "transferBackendUnreachable": "No se pudo alcanzar el servidor backend; comprueba tu red",
   "transferPollTimeout": "Tiempo de espera agotado; inténtalo de nuevo más tarde",
+  "transferNoCloudSpace": "Esta cuenta todavía no tiene espacio en la nube, así que este archivo no se puede guardar en un proyecto. Ábralo en el ordenador donde está.",
+  "transferCloudSpaceFull": "El espacio en la nube está lleno y este archivo no cabe. Elimine los archivos de la nube que ya no necesite y vuelva a seleccionarlo.",
   "menuTransfer": "Archivo multiplataforma",
   "transferPanelTitle": "Transferencia de archivos entre dispositivos",
   "transferTabPull": "Extraer",

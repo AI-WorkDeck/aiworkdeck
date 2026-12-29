@@ -483,6 +483,8 @@ export default {
   "transferBadResponse": "Could not parse the server response",
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
+  "transferNoCloudSpace": "لا تتوفر لهذا الحساب مساحة تخزين سحابية بعد، لذا لا يمكن حفظ هذا الملف في مشروع. افتحه على الكمبيوتر الموجود عليه.",
+  "transferCloudSpaceFull": "مساحة التخزين السحابية ممتلئة ولا تتسع لهذا الملف. احذف الملفات السحابية التي لم تعد بحاجة إليها، ثم حدده مرة أخرى.",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

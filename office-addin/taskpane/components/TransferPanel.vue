@@ -209,6 +209,7 @@ const pullSelectedFile = ref(null)
 const pullQuote = ref(null)
 const pullQuoteLoading = ref(false)
 const pullQuoteError = ref('')
+const pullTargetProjectId = ref(null)
 
 const pullStage = ref('idle') // idle/pulling/saving/done/error
 const pullTransferId = ref('')
@@ -278,15 +279,29 @@ function selectPullFile(f) {
 
 async function loadPullQuote() {
   if (!pullSelectedFile.value || pullSelectedFile.value.isFolder) return
+  const file = pullSelectedFile.value
   pullQuoteLoading.value = true
   pullQuoteError.value = ''
   try {
-    pullQuote.value = await fetchQuote(props.settings, pullSelectedFile.value.size)
+    const projectId = await resolvePullTarget()
+    const quote = await fetchQuote(props.settings, file.size, projectId)
+    if (pullSelectedFile.value !== file) return
+    pullTargetProjectId.value = projectId
+    pullQuote.value = quote
   } catch (e) {
-    pullQuoteError.value = errorText(e, t('transferBadResponse'))
+    if (pullSelectedFile.value === file) pullQuoteError.value = errorText(e, t('transferBadResponse'))
   } finally {
-    pullQuoteLoading.value = false
+    if (pullSelectedFile.value === file) pullQuoteLoading.value = false
   }
+}
+
+/** 拉到的文件要存进哪个云项目：扣费之前就定下来，存不进时报价那一步就会被拒绝，不出「确认拉取」。 */
+async function resolvePullTarget() {
+  const current = parseInt(props.projectId, 10)
+  if (current) return current
+  const created = await ensureAddinDefaultProject(props.settings)
+  if (!created) throw new Error(t('gitLinkNoProject'))
+  return created.id
 }
 
 async function confirmPull() {
@@ -294,6 +309,7 @@ async function confirmPull() {
   pullStage.value = 'pulling'
   pullError.value = ''
   const file = pullSelectedFile.value
+  const targetProjectId = pullTargetProjectId.value
   try {
     const { id } = await createPull(props.settings, {
       deviceId: pullDeviceId.value,
@@ -301,7 +317,8 @@ async function confirmPull() {
       remoteFileId: file.id,
       fileName: file.name,
       fileSize: file.size,
-      requestId: newRequestId()
+      requestId: newRequestId(),
+      saveProjectId: targetProjectId
     })
     pullTransferId.value = id
     const tr = await pollUntil(async () => {
@@ -315,12 +332,7 @@ async function confirmPull() {
       return
     }
     pullStage.value = 'saving'
-    let targetProjectId = props.projectId
-    if (!targetProjectId) {
-      const created = await ensureAddinDefaultProject(props.settings)
-      if (created) targetProjectId = String(created.id)
-    }
-    pullResult.value = await saveToProject(props.settings, id, parseInt(targetProjectId, 10))
+    pullResult.value = await saveToProject(props.settings, id, targetProjectId)
     pullStage.value = 'done'
   } catch (e) {
     pullError.value = errorText(e, t('transferBadResponse'))

@@ -399,6 +399,10 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   失败留 refundedAt 空由每小时 TTL 清扫重试）；TTL：LIST 10 分钟/PULL PENDING 24h/
   PULL STAGED 7 天/PUSH STAGED 30 天。单文件上限 200MB（nginx 同款）；**配额与手机中转
   共池 3GB**（storeMediaTx 与 transfer 两侧都算两表之和）。
+- **要存进云项目的拉取，存不进就在扣费之前拒绝**：Office/WPS 窗格的报价和 PULL 都带 `saveProjectId`，后端先按
+  save-to-project 同一套规则（账户已关联官网、项目是自己的、`requireProjectCapacity`）查一遍，拒绝时不扣费、不建行，
+  原因在信封的 `reason`（`NO_CLOUD_SPACE` / `QUOTA_FULL`）。大小未知按 1 字节查。手机和桌面端直接取字节（content + ack），
+  不占云空间，不带这个字段，免费账户照常可用。护栏 `MobilePullIntoProjectIntegrationTest`。
 - 桌面端 B 侧：`pollInbox()` 末尾 **finally** 里挂 `pollTransferCommands()`（该方法有多个
   early return，直接追加会漏跑）；GET /commands 404=旧服务器进程内静默钉死；hot=true 或
   处理过命令→独立 daemon 线程 5 秒短轮询 120 秒热窗口（常量包可见供测试缩短）。PUSH 落盘

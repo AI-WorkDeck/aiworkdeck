@@ -69,6 +69,9 @@ async function readEnvelope(resp) {
     throw new Error(t('transferBadResponse'))
   }
   if (!data || data.code !== 0) {
+    // 存不进云项目的两种原因：服务端那句是含计费与扩容的通用文案，这里只说原因和用户能做什么。
+    if (data?.reason === 'NO_CLOUD_SPACE') throw new Error(t('transferNoCloudSpace'))
+    if (data?.reason === 'QUOTA_FULL') throw new Error(t('transferCloudSpaceFull'))
     const message = data && data.message ? String(data.message) : ''
     throw new Error(message || t('transferBadResponse'))
   }
@@ -116,10 +119,14 @@ export function creditsText(cents, locale = getLangTag()) {
   return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
 }
 
-/** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents, creditsText}；credits 是分，显示用 creditsText */
-export async function fetchQuote({ serverUrl, token }, bytes) {
+/**
+ * GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents, creditsText}；credits 是分，显示用 creditsText。
+ * 拉取要存进云项目，带上 saveProjectId：存不进时服务端直接拒绝，不给报价。
+ */
+export async function fetchQuote({ serverUrl, token }, bytes, saveProjectId = null) {
   const base = requireBase(serverUrl)
-  const data = await getJson(base, `/api/mobile/transfer/quote?bytes=${encodeURIComponent(bytes)}`, token)
+  const target = saveProjectId == null ? '' : `&saveProjectId=${encodeURIComponent(saveProjectId)}`
+  const data = await getJson(base, `/api/mobile/transfer/quote?bytes=${encodeURIComponent(bytes)}${target}`, token)
   const text = creditsText(data.exactCents != null ? data.exactCents : data.credits)
   if (text === null) throw new Error(t('transferBadResponse'))
   return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null, creditsText: text }
@@ -139,11 +146,11 @@ export async function fetchTransfer({ serverUrl, token }, id) {
   return data.transfer
 }
 
-/** POST /api/mobile/transfer/pull {...} → {id, credits}（撞既有 requestId 幂等回既有行） */
-export async function createPull({ serverUrl, token }, { deviceId, projectKey, remoteFileId, fileName, fileSize, requestId }) {
+/** POST /api/mobile/transfer/pull {...} → {id, credits}（撞既有 requestId 幂等回既有行；saveProjectId 存不进时扣费前拒绝） */
+export async function createPull({ serverUrl, token }, { deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, saveProjectId }) {
   const base = requireBase(serverUrl)
   const data = await postJson(base, '/api/mobile/transfer/pull', token, {
-    deviceId, projectKey, remoteFileId, fileName, fileSize, requestId
+    deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, saveProjectId
   })
   return { id: data.id, credits: data.credits }
 }

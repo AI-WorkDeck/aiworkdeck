@@ -44,13 +44,14 @@ public class MobileTransferController {
 
     // ==================== 发起端（A） ====================
 
-    /** GET /quote?bytes=N */
+    /** GET /quote?bytes=N[&saveProjectId=P]：带 saveProjectId 时先查存不存得进那个云项目，存不进就拒绝。 */
     @GetMapping("/quote")
     public Map<String, Object> quote(
             @RequestParam("bytes") long bytes,
+            @RequestParam(value = "saveProjectId", required = false) Long saveProjectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
-        TransferBillingClient.QuoteResult q = service.quote(userId, bytes);
+        TransferBillingClient.QuoteResult q = service.quote(userId, bytes, saveProjectId);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("code", 0);
         out.put("credits", q.credits());
@@ -91,6 +92,8 @@ public class MobileTransferController {
         private String fileName;
         private Long fileSize;
         private String requestId;
+        /** 可空：拉到以后要存进的云项目。带了它，存不进就在扣费之前拒绝。 */
+        private Long saveProjectId;
     }
 
     @PostMapping("/pull")
@@ -98,9 +101,10 @@ public class MobileTransferController {
             @RequestBody PullRequest request,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
-        MobileTransferRequest row = service.pull(userId, request.getDeviceId(), request.getProjectKey(),
+        MobileTransferRequest row = service.pullIntoProject(userId, request.getDeviceId(), request.getProjectKey(),
                 request.getRemoteFileId(), request.getFileName(),
-                request.getFileSize() == null ? 0 : request.getFileSize(), request.getRequestId());
+                request.getFileSize() == null ? 0 : request.getFileSize(), request.getRequestId(),
+                request.getSaveProjectId());
         return Map.of("code", 0, "id", row.getId(), "credits", row.getChargedCredits());
     }
 

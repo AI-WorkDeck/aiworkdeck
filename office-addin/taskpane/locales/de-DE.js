@@ -483,6 +483,8 @@ export default {
   "transferBadResponse": "Die Serverantwort konnte nicht analysiert werden",
   "transferBackendUnreachable": "Der Backend-Server ist nicht erreichbar; überprüfen Sie Ihr Netzwerk",
   "transferPollTimeout": "Zeitüberschreitung beim Warten; bitte später erneut versuchen",
+  "transferNoCloudSpace": "Dieses Konto hat noch keinen Cloud-Speicher, daher kann diese Datei nicht in einem Projekt gespeichert werden. Öffnen Sie sie auf dem Computer, auf dem sie liegt.",
+  "transferCloudSpaceFull": "Der Cloud-Speicher ist voll, diese Datei passt nicht mehr hinein. Löschen Sie nicht mehr benötigte Cloud-Dateien und wählen Sie sie dann erneut aus.",
   "menuTransfer": "Geräteübergreifende Datei",
   "transferPanelTitle": "Geräteübergreifende Dateiübertragung",
   "transferTabPull": "Ziehen",

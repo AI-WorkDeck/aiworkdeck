@@ -10,10 +10,12 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 
 import {
   fetchQuote, creditsText, createPull, newRequestId, pollUntil, MAX_TRANSFER_BYTES
 } from './transfer.js'
+import { setLang } from './i18n.js'
 
 /** 与 api.test.js 同款 stub（本文件独立引用，两个测试文件互不干扰） */
 function stubFetch(handler) {
@@ -153,6 +155,51 @@ test('createPull：撞既有 requestId 时服务端幂等回既有行，客户�
   } finally {
     f.restore()
   }
+})
+
+test('拉取要存进云项目：报价和建请求都带上目标项目，投送的报价不带', async () => {
+  const f = stubFetch(() => jsonReply({ code: 0, id: 'xfer-1', credits: 2 }))
+  try {
+    const cfg = { serverUrl: 'https://addin.example.com', token: 't' }
+    await fetchQuote(cfg, 1024, 7)
+    await fetchQuote(cfg, 1024)
+    await createPull(cfg, {
+      deviceId: 'dev-a', projectKey: '42', remoteFileId: 'f-1', fileName: 'a.docx', fileSize: 1024,
+      requestId: newRequestId(), saveProjectId: 7
+    })
+    assert.ok(f.calls[0].url.endsWith('/quote?bytes=1024&saveProjectId=7'))
+    assert.ok(f.calls[1].url.endsWith('/quote?bytes=1024'))
+    assert.equal(JSON.parse(f.calls[2].options.body).saveProjectId, 7)
+  } finally {
+    f.restore()
+  }
+})
+
+test('存不进云项目时说清原因：没有云空间、空间满了分开写，不照搬服务端的通用文案', async () => {
+  for (const [reason, zh, en] of [
+    ['NO_CLOUD_SPACE', /还没有开通云空间/, /no cloud storage yet/],
+    ['QUOTA_FULL', /云空间已满/, /storage is full/]
+  ]) {
+    const f = stubFetch(() => jsonReply({ code: 1, reason, message: '请检查账务状态，扩容请联系客服' }))
+    try {
+      const cfg = { serverUrl: 'https://addin.example.com', token: 't' }
+      setLang('zh-CN')
+      await assert.rejects(fetchQuote(cfg, 1024, 7), zh)
+      setLang('en-US')
+      await assert.rejects(fetchQuote(cfg, 1024, 7), en)
+    } finally {
+      setLang('zh-CN')
+      f.restore()
+    }
+  }
+})
+
+test('面板先定目标项目再报价，存进项目用的是同一个；报价被拒时没有「确认拉取」', () => {
+  const src = fs.readFileSync(new URL('../components/TransferPanel.vue', import.meta.url), 'utf8')
+  assert.match(src, /const projectId = await resolvePullTarget\(\)\s+const quote = await fetchQuote\(props\.settings, file\.size, projectId\)/)
+  assert.match(src, /saveProjectId: targetProjectId/)
+  assert.match(src, /saveToProject\(props\.settings, id, targetProjectId\)/)
+  assert.match(src, /v-else-if="pullQuoteError"[\s\S]*?v-else-if="pullQuote"[\s\S]*?confirmPull/)
 })
 
 // ==================== pollUntil ====================
