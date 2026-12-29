@@ -88,10 +88,10 @@ public class ClientAgentBuilderController {
 
     /** How far the notes have moved on from the version clients see, compared on this computer only (dev-board#3010). */
     @GetMapping("/projects/{projectId}/updates")
-    public ResponseEntity<Map<String, Object>> updates(@PathVariable Long projectId, @RequestParam(defaultValue = "0") long version, @RequestParam(required = false) String publishedAt,
+    public ResponseEntity<Map<String, Object>> updates(@PathVariable Long projectId, @RequestParam(defaultValue = "0") long agentId, @RequestParam(defaultValue = "0") long version,
                                                        @RequestHeader(value = "X-Session-Id", required = false) String session) throws Exception {
         lawyer(projectId, session);
-        ClientAgentPublishedCopy.Changes c = builder.changesSince(projectId, version, publishedAt);
+        ClientAgentPublishedCopy.Changes c = builder.changesSince(projectId, agentId, version);
         return ok(c == null ? Map.of("known", false) : Map.of("known", true, "updates", c.updates(), "blocked", c.blocked(), "unreadable", c.unreadable()));
     }
 

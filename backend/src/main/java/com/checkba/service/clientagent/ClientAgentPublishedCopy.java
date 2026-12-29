@@ -8,21 +8,17 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.*;
 
 /**
  * What this computer last published for one assistant (dev-board#3010): paths and fingerprints only, no note text.
+ * {@code agentId} is the assistant's own number in the case library, 0 when it was not told.
  * Kept on this computer, to tell the lawyer that the notes have moved on while clients still see the old copy.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record ClientAgentPublishedCopy(String vault, long version, String publishedAt, List<String> folders, Map<String, String> notes, Set<String> unreadable) {
+public record ClientAgentPublishedCopy(String vault, long agentId, long version, List<String> folders, Map<String, String> notes, Set<String> unreadable) {
 
     public ClientAgentPublishedCopy { if (unreadable == null) unreadable = Set.of(); }
-
-    /** The case library answers with its clock's precision first and its database's later: the same moment, rounded. */
-    private static final Duration ROUNDING = Duration.ofSeconds(1);
 
     /**
      * {@code blocked}: published notes since kept from AI; {@code updates}: every other difference, a rename being one;
@@ -34,18 +30,16 @@ public record ClientAgentPublishedCopy(String vault, long version, String publis
         @JsonIgnore public boolean found() { return updates > 0 || blocked > 0; }
     }
 
-    static ClientAgentPublishedCopy of(String vault, long version, String publishedAt, List<String> folders, ClientAgentBuilderService.Snapshot snap) {
-        return new ClientAgentPublishedCopy(vault, version, publishedAt, folders, fingerprints(snap), snap.unreadable());
+    static ClientAgentPublishedCopy of(String vault, long agentId, long version, List<String> folders, ClientAgentBuilderService.Snapshot snap) {
+        return new ClientAgentPublishedCopy(vault, agentId, version, folders, fingerprints(snap), snap.unreadable());
     }
 
     /**
-     * False when someone published since, from another computer or another account. The version number tells; the time only
-     * rules out an assistant deleted and published anew elsewhere, whose numbers start at 1 again.
+     * False when someone published since, from another computer or another account. An assistant deleted and published anew
+     * starts at version 1 again but has another number. A number that is missing on either side proves nothing.
      */
-    boolean isVersion(long otherVersion, String other) {
-        if (version <= 0 || version != otherVersion) return false;
-        try { return Duration.between(Instant.parse(publishedAt), Instant.parse(other)).abs().compareTo(ROUNDING) <= 0; }
-        catch (RuntimeException unknown) { return false; }
+    boolean isVersion(long otherAgentId, long otherVersion) {
+        return agentId > 0 && version > 0 && agentId == otherAgentId && version == otherVersion;
     }
 
     /** Compared with what publishing now would send. Notes already unreadable then are nothing new. */

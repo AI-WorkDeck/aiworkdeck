@@ -117,13 +117,16 @@ class ClientAgentBuilderServiceTest {
 
     // ---------------------------------------------------------------- updates since publishing (dev-board#3010)
 
-    static final String AT = "2026-12-20T04:00:00.123456789Z", AT_FROM_THE_DATABASE = "2026-12-20T04:00:00.123457Z";
+    static final String AT = "2026-12-20T04:00:00.123456Z";
+    static final long AGENT = 7;
 
     void publish() throws Exception { publish(1); }
 
-    void publish(long version) throws Exception {
+    void publish(long version) throws Exception { publish("\"agentId\":" + AGENT + ",", version); }
+
+    void publish(String agentId, long version) throws Exception {
         when(cloud.proxyClientAgent(eq(5L), eq("PUT"), eq(""), any())).thenReturn(new CloudSyncService.RawResponse(200, "application/json", null,
-                ("{\"code\":0,\"data\":{\"exists\":true,\"version\":" + version + ",\"publishedAt\":\"" + AT + "\"}}").getBytes()));
+                ("{\"code\":0,\"data\":{\"exists\":true," + agentId + "\"version\":" + version + ",\"publishedAt\":\"" + AT + "\"}}").getBytes()));
         builder.publish(5L, Map.of("folders", List.of("客户须知")));
     }
 
@@ -136,8 +139,11 @@ class ClientAgentBuilderServiceTest {
 
     ClientAgentPublishedCopy.Changes since() throws Exception {
         reopen();
-        return builder.changesSince(5L, 1, AT_FROM_THE_DATABASE);
+        return compare(AGENT, 1, AT);
     }
+
+    /** What the builder page asks after the case library told it {@code agentId} and {@code version}, published {@code at}: the time says nothing. */
+    ClientAgentPublishedCopy.Changes compare(long agentId, long version, String at) throws Exception { return builder.changesSince(5L, agentId, version); }
 
     static ClientAgentPublishedCopy.Changes changes(int updates, int blocked) { return changes(updates, blocked, 0); }
 
@@ -193,14 +199,42 @@ class ClientAgentBuilderServiceTest {
         assertEquals(changes(0, 1), since(), "renamed since, still the text clients can see");
     }
 
+    /** Deleted and published anew elsewhere: another assistant, though its versions start at 1 again (dev-board#3010). */
+    @Test
+    void anAssistantDeletedAndPublishedAnewIsNotTheOneThisComputerPublished() throws Exception {
+        publish();
+        assertEquals(changes(0, 0), since());
+        for (String at : List.of("2026-12-20T04:00:00.218671Z", AT, "2026-12-20T03:59:59.223456Z", "2026-12-21T04:00:00Z"))
+            assertNull(compare(AGENT + 1, 1, at), at);
+        assertNotNull(since(), "asking about another assistant forgets nothing");
+    }
+
+    @Test
+    void publishingAgainFromHereIsRecognised() throws Exception {
+        publish();
+        publish(2);
+        assertEquals(changes(0, 0), compare(AGENT, 2, "2026-12-20T05:00:00Z"));
+        assertNull(compare(AGENT, 1, AT));
+    }
+
+    @Test
+    void withoutTheAssistantsNumberNothingIsKnown() throws Exception {
+        publish();
+        assertNull(compare(0, 1, AT), "the case library does not tell it");
+        String key = ClientAgentBuilderService.PUBLISHED_KEY + 5;
+        store.put(key, store.get(key).replaceFirst("\"agentId\":\\d+,?", ""));
+        assertNull(compare(AGENT, 1, AT), "recorded here before the number existed");
+        assertNull(compare(0, 1, AT), "two missing numbers are not the same assistant");
+        publish("", 1);
+        assertNull(compare(0, 1, AT), "published to an older case library");
+    }
+
     @Test
     void itDoesNotGuessWhenThisComputerDidNotPublishThatVersion() throws Exception {
         assertNull(since(), "published before this version, or elsewhere");
         publish();
-        assertNull(builder.changesSince(5L, 2, AT), "someone published since, within the same second");
-        assertNull(builder.changesSince(5L, 1, "2026-12-21T04:00:00Z"), "deleted and published anew elsewhere: version 1 again");
-        assertNull(builder.changesSince(5L, 0, AT), "a case library that does not tell the version");
-        assertNull(builder.changesSince(5L, 1, null));
+        assertNull(compare(AGENT, 2, AT), "someone published since, at the same moment");
+        assertNull(compare(AGENT, 0, AT), "a case library that does not tell the version");
         store.replaceAll((k, v) -> k.startsWith(ClientAgentBuilderService.PUBLISHED_KEY) ? v.replace(root.toString(), root + "-other") : v);
         assertNull(since(), "another vault is open");
         publish();
@@ -230,9 +264,9 @@ class ClientAgentBuilderServiceTest {
         VaultService counted = spy(vault);
         builder = new ClientAgentBuilderService(counted, com.checkba.service.vault.VaultAiMarksTest.nothing(), settings, permissions, cloud, runner);
         publish();
-        builder.changesSince(5L, 1, AT);
+        compare(AGENT, 1, AT);
         clearInvocations(counted);
-        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT));
         verify(counted, never()).read(any());
     }
 
@@ -240,25 +274,25 @@ class ClientAgentBuilderServiceTest {
     void aNoteThatCannotBeReadNowIsNeitherDeletedNorUnchanged() throws Exception {
         publish();
         VaultService flaky = unreadable("客户须知/试用期.md");
-        assertEquals(changes(0, 0, 1), builder.changesSince(5L, 1, AT));
+        assertEquals(changes(0, 0, 1), compare(AGENT, 1, AT));
         assertFalse(changes(0, 0, 1).none(), "not the same as nothing changed");
         doCallRealMethod().when(flaky).read("客户须知/试用期.md");
-        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT), "not remembered once it can be read");
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT), "not remembered once it can be read");
 
         Files.writeString(root.resolve("客户须知/年假.md"), "# 年假");
         reopen();
         unreadable("客户须知/试用期.md");
-        assertEquals(changes(1, 0, 1), builder.changesSince(5L, 1, AT), "what is certain is still counted");
+        assertEquals(changes(1, 0, 1), compare(AGENT, 1, AT), "what is certain is still counted");
     }
 
     @Test
     void aNoteAlreadyUnreadableWhenPublishingIsNothingNew() throws Exception {
         VaultService flaky = unreadable("客户须知/试用期.md");
         publish();
-        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT));
         doCallRealMethod().when(flaky).read("客户须知/试用期.md");
         reopen();
-        assertEquals(changes(1, 0), builder.changesSince(5L, 1, AT), "readable now: clients do not have it yet");
+        assertEquals(changes(1, 0), compare(AGENT, 1, AT), "readable now: clients do not have it yet");
     }
 
     @Test
@@ -273,7 +307,7 @@ class ClientAgentBuilderServiceTest {
         builder.reminderRead(5L);
 
         unreadable("客户须知/证据.md");
-        var unsure = builder.changesSince(5L, 1, AT);
+        var unsure = compare(AGENT, 1, AT);
         assertEquals(changes(0, 1, 1), unsure, "what was found stands until the note can be read");
         assertNotNull(builder.remind(5L, unsure).readAt());
         assertNotNull(builder.remind(5L, since()).readAt(), "the same finding again is not news");
@@ -295,7 +329,7 @@ class ClientAgentBuilderServiceTest {
         builder = new ClientAgentBuilderService(switching, marks, settings, permissions, cloud, runner);
         Instant start = Instant.parse("2026-12-20T05:00:00Z");
         builder.clock = Clock.fixed(start, ZoneOffset.UTC);
-        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT));
 
         Path f = root.resolve("客户须知/试用期.md");
         var time = Files.getLastModifiedTime(f);
@@ -305,7 +339,7 @@ class ClientAgentBuilderServiceTest {
         assertEquals(size, Files.size(f));
         // What the vault does after a file event: a new listing, here with exactly the same entries.
         now[0] = new VaultService(settings, accounts, mock(VaultEventService.class));
-        try { assertEquals(changes(1, 0), builder.changesSince(5L, 1, AT)); }
+        try { assertEquals(changes(1, 0), compare(AGENT, 1, AT)); }
         finally { now[0].shutdown(); }
     }
 
@@ -318,12 +352,12 @@ class ClientAgentBuilderServiceTest {
         builder = new ClientAgentBuilderService(noEvents, marks, settings, permissions, cloud, runner);
         Instant start = Instant.parse("2026-12-20T05:00:00Z");
         builder.clock = Clock.fixed(start, ZoneOffset.UTC);
-        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT));
         Files.writeString(root.resolve("客户须知/试用期.md"), "# 试用期\n最长三个月");
         builder.clock = Clock.fixed(start.plus(ClientAgentBuilderService.COMPARE_AGAIN).minus(Duration.ofSeconds(1)), ZoneOffset.UTC);
-        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT));
         builder.clock = Clock.fixed(start.plus(ClientAgentBuilderService.COMPARE_AGAIN), ZoneOffset.UTC);
-        assertEquals(changes(1, 0), builder.changesSince(5L, 1, AT));
+        assertEquals(changes(1, 0), compare(AGENT, 1, AT));
     }
 
     @Test
@@ -351,7 +385,7 @@ class ClientAgentBuilderServiceTest {
         };
         assertThrows(IllegalArgumentException.class, () -> builder.publish(5L, Map.of("folders", List.of("客户须知"))));
         assertThrows(IllegalArgumentException.class, () -> builder.test(1L, Map.of("definition", Map.of("folders", List.of("客户须知")), "question", "q")));
-        assertEquals(changes(0, 1), builder.changesSince(5L, 1, AT));
+        assertEquals(changes(0, 1), compare(AGENT, 1, AT));
     }
 
     @Test
@@ -359,13 +393,13 @@ class ClientAgentBuilderServiceTest {
         VaultService counted = spy(vault);
         builder = new ClientAgentBuilderService(counted, marks, settings, permissions, cloud, runner);
         publish();
-        builder.changesSince(5L, 1, AT);
+        compare(AGENT, 1, AT);
         builder.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(6L));
         clearInvocations(counted);
-        builder.changesSince(5L, 1, AT);
+        compare(AGENT, 1, AT);
         verify(counted, never()).read(any());
         builder.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(5L));
-        builder.changesSince(5L, 1, AT);
+        compare(AGENT, 1, AT);
         verify(counted, atLeastOnce()).read(any());
     }
 

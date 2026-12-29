@@ -170,8 +170,9 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
         if (r.status() != 200) throw new IllegalStateException("HTTP " + r.status());
         Map<String, Object> body = json.readValue(r.body(), new TypeReference<Map<String, Object>>() {});
         if (!(body.get("data") instanceof Map<?, ?> agent) || !Boolean.TRUE.equals(agent.get("exists")) || !"ACTIVE".equals(agent.get("status"))) return null;
+        if (!(agent.get("agentId") instanceof Number agentId) || !(agent.get("version") instanceof Number version)
+                || !builder.isMyVersion(localProjectId, agentId.longValue(), version.longValue())) return null;
         String publishedAt = Objects.toString(agent.get("publishedAt"), "");
-        if (!(agent.get("version") instanceof Number version) || !builder.isMyVersion(localProjectId, version.longValue(), publishedAt)) return null;
         ClientAgentBuilderService.Reminder reminder = builder.remind(localProjectId, changes);
         String day = Instant.parse(publishedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString();
         String how = LangText.of("要让客户看到新内容，请打开「客户问答助手」点「更新发布」。", "To give clients the new content, open Client Q&A Assistant and click Update.");

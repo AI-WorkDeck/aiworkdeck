@@ -243,9 +243,9 @@ test('notes changed after publishing: the lawyer sees how many, and what is kept
   let answer = { known: true, updates: 0, blocked: 0 }
   const asked = []
   const { vm } = await builder({
-    project: async () => ({ linked: true, draft: { folders: ['客户须知'] }, remote: { exists: true, status: 'ACTIVE', version: 1, publishedAt: PUBLISHED } }),
-    updates: async (id, version, at) => { asked.push([version, at]); return answer },
-    publish: async () => { answer = { known: true, updates: 0, blocked: 0 }; return { exists: true, status: 'ACTIVE', version: 2, publishedAt: AGAIN } },
+    project: async () => ({ linked: true, draft: { folders: ['客户须知'] }, remote: { exists: true, status: 'ACTIVE', agentId: 7, version: 1, publishedAt: PUBLISHED } }),
+    updates: async (id, agentId, version) => { asked.push([agentId, version]); return answer },
+    publish: async () => { answer = { known: true, updates: 0, blocked: 0 }; return { exists: true, status: 'ACTIVE', agentId: 7, version: 2, publishedAt: AGAIN } },
   })
   const settle = () => new Promise(resolve => setTimeout(resolve))
   await vm.load(); await settle()
@@ -257,7 +257,7 @@ test('notes changed after publishing: the lawyer sees how many, and what is kept
   assert.equal(vm.outdated, false, 'clients see nothing while it is paused')
   vm.remote.status = 'ACTIVE'
   await vm.publish(); await settle()
-  assert.deepEqual(asked, [[1, PUBLISHED], [1, PUBLISHED], [2, AGAIN]], 'compared with the version clients see')
+  assert.deepEqual(asked, [[7, 1], [7, 1], [7, 2]], 'compared with the version clients see')
   assert.equal(vm.outdated, false)
   answer = { known: false }
   await vm.loadUpdates()
@@ -314,12 +314,15 @@ test('a failure about an earlier version is not shown for the new one', async ()
 })
 
 test('an answer about an earlier version or another case is dropped', async () => {
-  let release
-  const { vm } = await builder({ updates: () => new Promise(resolve => { release = resolve }) })
-  vm.remote = { exists: true, status: 'ACTIVE', publishedAt: 'a' }
-  const waiting = vm.loadUpdates()
-  vm.remote = { exists: true, status: 'ACTIVE', publishedAt: 'b' }
-  release({ known: true, updates: 5, blocked: 0 })
-  await waiting
-  assert.equal(vm.updates, null)
+  // published again, or deleted and published anew elsewhere: the time may well be the same
+  for (const next of [{ agentId: 7, version: 2 }, { agentId: 8, version: 1 }]) {
+    let release
+    const { vm } = await builder({ updates: () => new Promise(resolve => { release = resolve }) })
+    vm.remote = { exists: true, status: 'ACTIVE', agentId: 7, version: 1, publishedAt: 'a' }
+    const waiting = vm.loadUpdates()
+    vm.remote = { exists: true, status: 'ACTIVE', ...next, publishedAt: 'a' }
+    release({ known: true, updates: 5, blocked: 0 })
+    await waiting
+    assert.equal(vm.updates, null)
+  }
 })

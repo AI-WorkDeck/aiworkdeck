@@ -125,15 +125,15 @@ class ClientAgentMessageCenterSourceTest {
     void outdated(ClientAgentPublishedCopy.Changes changes, String readAt, String agent) throws Exception {
         when(cloud.clientAgentEscalationsMine(conn)).thenReturn(json(200, "{\"code\":0,\"data\":[]}"));
         when(builder.changesSinceMyVersion(10L)).thenReturn(changes);
-        when(builder.isMyVersion(10L, 4, PUBLISHED)).thenReturn(true);
+        when(builder.isMyVersion(10L, 7, 4)).thenReturn(true);
         when(builder.remind(10L, changes)).thenReturn(changes.found() ? new ClientAgentBuilderService.Reminder("2026-12-28T01:00:00Z", changes.updates(), changes.blocked(), readAt) : null);
         when(cloud.proxyClientAgent(eq(10L), eq("GET"), eq(""), any())).thenReturn(json(200, "{\"code\":0,\"data\":" + agent + "}"));
     }
 
-    static String agent(String status, String publishedAt) { return agent(status, 4, publishedAt); }
+    static String agent(String status, String publishedAt) { return agent(status, 7, 4, publishedAt); }
 
-    static String agent(String status, long version, String publishedAt) {
-        return "{\"exists\":true,\"status\":\"" + status + "\",\"version\":" + version + ",\"publishedAt\":\"" + publishedAt + "\"}";
+    static String agent(String status, long agentId, long version, String publishedAt) {
+        return "{\"exists\":true,\"status\":\"" + status + "\",\"agentId\":" + agentId + ",\"version\":" + version + ",\"publishedAt\":\"" + publishedAt + "\"}";
     }
 
     @Test
@@ -165,10 +165,12 @@ class ClientAgentMessageCenterSourceTest {
         assertEquals(List.of(), source.list(1L, 50).items());
         outdated(1, 0, null, "{\"exists\":false}");
         assertEquals(List.of(), source.list(1L, 50).items());
-        outdated(1, 0, null, agent("ACTIVE", "2026-12-27T04:00:00Z"));
+        outdated(1, 0, null, agent("ACTIVE", 7, 5, PUBLISHED));
         assertEquals(List.of(), source.list(1L, 50).items(), "someone else published since");
-        outdated(1, 0, null, agent("ACTIVE", 5, PUBLISHED));
-        assertEquals(List.of(), source.list(1L, 50).items(), "in the same second");
+        outdated(1, 0, null, agent("ACTIVE", 8, 4, PUBLISHED));
+        assertEquals(List.of(), source.list(1L, 50).items(), "deleted and published anew elsewhere");
+        outdated(1, 0, null, agent("ACTIVE", PUBLISHED).replace("\"agentId\":7,", ""));
+        assertEquals(List.of(), source.list(1L, 50).items(), "an older case library does not tell which assistant it is");
         verify(builder, never()).remind(any(), any());
 
         outdated(0, 0, null, agent("ACTIVE", PUBLISHED));

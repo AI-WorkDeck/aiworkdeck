@@ -188,10 +188,9 @@ public class ClientAgentBuilderService {
         try {
             forgetPublished(projectId);
             Map<String, Object> agent = asMap(json.readValue(r.body(), new TypeReference<Map<String, Object>>() {}).get("data"));
-            String at = Objects.toString(agent.get("publishedAt"), "");
             Path root = vault.rootIfPresent();
-            if (!(agent.get("version") instanceof Number version) || at.isEmpty() || root == null) return;
-            settings.set(PUBLISHED_KEY + projectId, json.writeValueAsString(ClientAgentPublishedCopy.of(root.toString(), version.longValue(), at, def.folders(), snap)));
+            if (!(agent.get("agentId") instanceof Number agentId) || !(agent.get("version") instanceof Number version) || root == null) return;
+            settings.set(PUBLISHED_KEY + projectId, json.writeValueAsString(ClientAgentPublishedCopy.of(root.toString(), agentId.longValue(), version.longValue(), def.folders(), snap)));
         } catch (IOException | RuntimeException e) { log.warn("client agent: published copy of project {} not remembered: {}", projectId, e.toString()); }
     }
 
@@ -213,13 +212,13 @@ public class ClientAgentBuilderService {
      * What changed in the notes since the version clients see now; null when this computer cannot tell: it did not publish
      * that version, or another vault is open.
      */
-    public ClientAgentPublishedCopy.Changes changesSince(Long projectId, long version, String publishedAt) throws IOException {
-        return isMyVersion(projectId, version, publishedAt) ? changesSinceMyVersion(projectId) : null;
+    public ClientAgentPublishedCopy.Changes changesSince(Long projectId, long agentId, long version) throws IOException {
+        return isMyVersion(projectId, agentId, version) ? changesSinceMyVersion(projectId) : null;
     }
 
-    public boolean isMyVersion(Long projectId, long version, String publishedAt) {
+    public boolean isMyVersion(Long projectId, long agentId, long version) {
         ClientAgentPublishedCopy copy = published(projectId);
-        return copy != null && copy.isVersion(version, publishedAt);
+        return copy != null && copy.isVersion(agentId, version);
     }
 
     /** Same, for the version this computer published last; the caller still has to ask whether clients see that one. */

@@ -283,10 +283,10 @@ export default {
       try { this.todos = await clientAgentEscalations(this.projectId) || [] } catch (e) { /* the next refresh says what's wrong */ }
     },
     async loadUpdates() {
-      const projectId = this.projectId, { version, publishedAt } = this.remote
+      const projectId = this.projectId, { agentId, version } = this.remote
       let updates = null
-      try { updates = await clientAgentUpdates(projectId, version, publishedAt) } catch (e) { /* said below; the next refresh tries again */ }
-      if (projectId !== this.projectId || !this.remote || publishedAt !== this.remote.publishedAt) return
+      try { updates = await clientAgentUpdates(projectId, agentId, version) } catch (e) { /* said below; the next refresh tries again */ }
+      if (projectId !== this.projectId || !this.remote || agentId !== this.remote.agentId || version !== this.remote.version) return
       this.updatesFailed = !updates
       if (updates) this.updates = updates
     },
