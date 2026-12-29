@@ -71,9 +71,11 @@ class AccountClosureRevokeTest {
         });
         long before = failures.count();
 
-        Map<String, Object> reply = auth.deleteAccount(tokens.issue(id, "phone").plaintext());
+        Map<String, Object> reply = auth.deleteAccount(tokens.issue(id, "phone").plaintext(), null);
 
         assertEquals(0, reply.get("code"));
+        assertEquals("PROCESSING", data(reply).get("status"), "other servers may still be deleting");
+        assertEquals(AccountClosureText.get("closureAccepted", Map.of()), reply.get("message"));
         assertEquals(List.of(), data(reply).get("remoteTokensNotRevoked"));
         verify(cloudSync).revokeRemoteTokenReporting(eq(SERVER), eq(41L), eq("remote-token-" + id));
         assertEquals(before, failures.count());
@@ -87,10 +89,11 @@ class AccountClosureRevokeTest {
         when(cloudSync.revokeRemoteTokenReporting(eq(SERVER), eq(42L), any())).thenReturn(CloudSyncService.RevokeOutcome.REJECTED);
         long before = failures.count();
 
-        Map<String, Object> reply = auth.deleteAccount(tokens.issue(id, "phone").plaintext());
+        Map<String, Object> reply = auth.deleteAccount(tokens.issue(id, "phone").plaintext(), null);
 
         assertEquals(0, reply.get("code"));
-        assertEquals(AccountClosureText.get("remoteTokensNotRevoked", Map.of("servers", SERVER)), reply.get("message"));
+        assertEquals(AccountClosureText.get("closureAccepted", Map.of()) + "\n"
+                + AccountClosureText.get("remoteTokensNotRevoked", Map.of("servers", SERVER)), reply.get("message"));
         assertTrue(((String) reply.get("message")).contains(SERVER));
         assertEquals(List.of(SERVER), data(reply).get("remoteTokensNotRevoked"));
         assertEquals(before + 1, failures.count());
@@ -116,7 +119,7 @@ class AccountClosureRevokeTest {
         Map<String, Object> reply;
         String logs;
         try (CapturedLogs captured = new CapturedLogs(AccountDeletionService.class.getName())) {
-            reply = auth.deleteAccount(tokens.issue(id, "phone").plaintext());
+            reply = auth.deleteAccount(tokens.issue(id, "phone").plaintext(), null);
             logs = captured.text();
         }
 

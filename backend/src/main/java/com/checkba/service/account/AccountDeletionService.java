@@ -174,9 +174,10 @@ public class AccountDeletionService {
     /**
      * 删除结果，仅用于日志与回包里的计数（不回具体内容）。
      * unrevokedServers = 对方服务器上没能作废设备令牌的云端连接地址（dev-board#2701），要告诉用户。
+     * registered = 已登记、其余数据还在处理（服务器上都是；桌面端本机账号没有后续，删完就是删完）。
      */
     public record Result(int media, long projects, long devices, long transfers, long sessions,
-                         List<String> unrevokedServers) {}
+                         List<String> unrevokedServers, boolean registered) {}
 
     /** 旧客户端：没有逐个确认过项目，正式项目一律留待核对。 */
     public Result deleteAccount(Long userId) { return deleteAccount(userId, List.of()); }
@@ -218,10 +219,10 @@ public class AccountDeletionService {
                 // 官网注销通知在撤令牌期间抢先删掉了这个人（复审第 4 轮 F4）：本机数据与登记已由那条路完成，
                 // 这次注销照样算成功，没撤掉的远端令牌照样告诉用户（失败记录已在独立事务里落库）。
                 log.info("账号在撤销远端令牌期间已被官网注销通知删除 userId={}，未作废的远端令牌 {}", userId, unrevoked.size());
-                return new Result(0, 0, 0, 0, 0, unrevoked);
+                return new Result(0, 0, 0, 0, 0, unrevoked, closures != null);
             }
             if (closures != null) registered[0] = closures.register(userId, accountId, null);
-            return deleteLocalData(userId, unrevoked);
+            return deleteLocalData(userId, unrevoked, registered[0] != null);
         });
         log.info("账号已注销 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}、未作废的远端令牌 {}",
                 userId, r.media(), r.projects(), r.devices(), r.transfers(), r.sessions(), unrevoked.size());
@@ -264,13 +265,13 @@ public class AccountDeletionService {
     @Transactional
     public void deleteClosedOnWebsite(Long userId) {
         if (entityManager.find(com.checkba.model.entity.User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) return;
-        Result r = deleteLocalData(userId, List.of());
+        Result r = deleteLocalData(userId, List.of(), true);
         log.info("官网已注销，本机账号已删除 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}",
                 userId, r.media(), r.projects(), r.devices(), r.transfers(), r.sessions());
     }
 
     /** 两条注销路共用：删本机属于这个人的数据，最后删账号行。调用方已锁住账号行。 */
-    private Result deleteLocalData(Long userId, List<String> unrevoked) {
+    private Result deleteLocalData(Long userId, List<String> unrevoked, boolean registered) {
         deleteKeysConnectionsAndActivity(userId);
         if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
             backup.purgeNow();mobileBackups.save(backup);
@@ -310,7 +311,7 @@ public class AccountDeletionService {
         if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
         completionEntryRepository.deleteByScopeKey("u:" + userId);
         userRepository.deleteById(userId);
-        return new Result((int) media, projects, devices, transfers, sessions, unrevoked);
+        return new Result((int) media, projects, devices, transfers, sessions, unrevoked, registered);
     }
 
     /**

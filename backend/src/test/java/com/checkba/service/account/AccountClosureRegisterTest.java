@@ -57,6 +57,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 /**
  * Closing an account writes one register row, stops everything running for that person, and decides project by project
@@ -73,6 +74,8 @@ public class AccountClosureRegisterTest {
     private static final FirmLookup NO_FIRM = new FirmLookup(FirmStanding.CONFIRMED_NO_FIRM, null);
 
     @Autowired AccountDeletionService deletion;
+    @Autowired com.checkba.controller.AuthController auth;
+    @Autowired com.checkba.service.DeviceTokenService tokens;
     @Autowired AccountClosureRegister register;
     @Autowired SignInChangeService changes;
     @Autowired ProjectOwnershipGuard guard;
@@ -256,6 +259,27 @@ public class AccountClosureRegisterTest {
         }
         assertTrue(guard.hasActiveOwner(stranger));
         assertFalse(outcomes(p).containsKey(stranger));
+    }
+
+    @Test
+    void theRequestMayCarryTheConfirmedProjectsAndAnOldAppSendsNoBody() throws Exception {
+        var http = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(auth).build();
+        Person withList = person();
+        Long confirmed = project(withList.id, "CASE");
+        Long other = project(withList.id, "CASE");
+        http.perform(close(withList).contentType("application/json").content("{\"confirmedProjectIds\":[" + confirmed + ",null]}"))
+                .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.status").value("PROCESSING"));
+        assertEquals(Map.of(confirmed, "DELETE", other, "REVIEW"), outcomes(withList));
+
+        Person oldApp = person();
+        Long unconfirmed = project(oldApp.id, "CASE");
+        http.perform(close(oldApp)).andExpect(jsonPath("$.code").value(0));
+        assertEquals(Map.of(unconfirmed, "REVIEW"), outcomes(oldApp));
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder close(Person p) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/account/delete")
+                .header("X-Session-Id", tokens.issue(p.id, "phone").plaintext());
     }
 
     @Test
