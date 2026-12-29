@@ -107,6 +107,8 @@ export default {
     "savedPendingAck": "Guardado · confirmando",
     "error_project": "El proyecto de destino no está disponible. El original permanece en el almacenamiento en la nube. Compruebe el ID del proyecto.",
     "error_connection": "Error de conexión. Se reintentará automáticamente.",
+    "error_proxyPassword": "No se puede conectar: el proxy de la red de la empresa pide una contraseña, algo que todavía no se admite. Pida al equipo de TI que permita {host} sin contraseña o use otra red.",
+    "error_inspected": "No se puede conectar: la red de la empresa inspecciona las conexiones cifradas. Pida al equipo de TI que añada una excepción para {host} o use otra red.",
     "error_download": "Error al descargar. El original permanece en el almacenamiento en la nube. Se reintentará.",
     "error_save": "No se pudo guardar. Compruebe el espacio en disco local y el directorio del proyecto, y vuelva a intentarlo.",
     "needsAttention": "Requiere atención",

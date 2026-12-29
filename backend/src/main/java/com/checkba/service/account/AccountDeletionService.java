@@ -220,7 +220,7 @@ public class AccountDeletionService {
     private Result deleteLocalData(Long userId, List<String> unrevoked) {
         deleteKeysConnectionsAndActivity(userId);
         if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
-            backup.setPendingDeletion(true);mobileBackups.save(backup);
+            backup.purgeNow();mobileBackups.save(backup);
         }
         if (versionObjects != null) versionObjects.revoke(userId);
         if (chatSuggestions != null) chatSuggestions.deleteByUserId(userId);

@@ -279,6 +279,32 @@
   {
    "headers": [
     {
+     "key": "Content-Type",
+     "value": "application/wasm"
+    },
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    }
+   ],
+   "source": "/web/editor/lowa/:version/soffice.wasm"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Type",
+     "value": "application/octet-stream"
+    },
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    }
+   ],
+   "source": "/web/editor/lowa/:version/soffice.data"
+  },
+  {
+   "headers": [
+    {
      "key": "Content-Encoding",
      "value": "br"
     },
@@ -331,6 +357,45 @@
   {
    "headers": [
     {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/ttf"
+    }
+   ],
+   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.ttf)"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/otf"
+    }
+   ],
+   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.otf)"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/otf"
+    }
+   ],
+   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.ttc)"
+  },
+  {
+   "headers": [
+    {
      "key": "Cross-Origin-Resource-Policy",
      "value": "cross-origin"
     }
@@ -349,6 +414,15 @@
     }
    ],
    "source": "/captcha-embed"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Security-Policy",
+     "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: https://addin.aiworkdeck.com; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    }
+   ],
+   "source": "/web/remote"
   }
  ],
  "otherSite": {

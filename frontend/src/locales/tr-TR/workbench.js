@@ -107,6 +107,8 @@ export default {
     "savedPendingAck": "Kaydedildi · onaylanıyor",
     "error_project": "Hedef proje kullanılamıyor. Orijinal dosya bulut depolamada kalır. Proje kimliğini kontrol edin.",
     "error_connection": "Bağlantı başarısız. Otomatik olarak tekrar denenecek.",
+    "error_proxyPassword": "Bağlanılamıyor: Şirket ağının proxy sunucusu parola istiyor ve bu henüz desteklenmiyor. BT ekibinizden {host} adresine parolasız izin vermesini isteyin veya başka bir ağ kullanın.",
+    "error_inspected": "Bağlanılamıyor: Şirket ağı şifreli bağlantıları denetliyor. BT ekibinizden {host} için istisna tanımlamasını isteyin veya başka bir ağ kullanın.",
     "error_download": "İndirme başarısız. Orijinal dosya bulut depolamada kalır. Tekrar denenecek.",
     "error_save": "Kaydedilemedi. Yerel disk alanını ve proje dizinini kontrol edin, sonra tekrar deneyin.",
     "needsAttention": "Dikkat gerektiriyor",

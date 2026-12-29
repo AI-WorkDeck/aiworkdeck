@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 
 const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+const fold = readFileSync(new URL('../../src/pages/project-overview/headerFold.js', import.meta.url), 'utf8')
 
 test('the top-bar control is labelled for what it does and exposes its state', () => {
   const m = /\n    recordingToggleLabel\(\) \{[\s\S]*?\n    \},/.exec(page)
@@ -17,7 +18,7 @@ test('the top-bar control is labelled for what it does and exposes its state', (
   const btn = /<view[^>]*@tap="toggleRecording"[\s\S]*?>/.exec(page)[0]
   assert.match(btn, /:title="topBarTip\(recordingToggleLabel/)
   assert.match(btn, /:aria-pressed="isRecording \? 'true' : 'false'"/)
-  assert.match(page, /toggleRecording\(\)">\s*<text class="theme-menu-text">\{\{ recordingToggleLabel \}\}/)
+  assert.match(fold, /add\('record', this\.recordingToggleLabel, \(\) => this\.toggleRecording\(\), this\.isRecording\)/)
 })
 
 test('the status-bar logging item explains itself and opens Activity Log settings', () => {
