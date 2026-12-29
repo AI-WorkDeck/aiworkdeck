@@ -113,9 +113,9 @@ class MeetingRecordingFileAccessTest {
         ProjectFile material = new ProjectFile(); material.setId(3L); material.setProjectId(10L); material.setUserId(2L);
         when(files.findById(3L)).thenReturn(Optional.of(material));
         audio.setClientVisible(true); meeting.setTranscriptAttemptId("a1");
-        var used = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "attempt:a1", "[]", false);
-        var unused = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "attempt:a2", "[]", false);
-        var old = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "legacy", "[]", true);
+        var used = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "attempt:a1", "[]");
+        var unused = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "attempt:a2", "[]");
+        var old = com.checkba.model.entity.MeetingTranscriptOriginal.legacy(meeting, "legacy", "[]", false);
         when(meetings.originals(20L)).thenReturn(List.of(used, unused, old));
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
