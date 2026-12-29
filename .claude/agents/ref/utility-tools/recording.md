@@ -186,6 +186,8 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 
 - `MeetingRecording.attemptId` 是最近一次提交，`transcriptAttemptId` 是**屏上这份正文**出自哪次；重转写失败时两者不同，判断正文来源只看后者。两列都不进接口返回；为空表示升级前的数据，没送过词单，不倒填。
 - 后台线程、失败收尾、任务号登记和发布都带 attemptId 比对。`inFlight` 是「会议 → attemptId」，旧线程只能摘自己的。**新增异步路径不许只按 meetingId 改状态**：成功走 `publishTranscript`，失败走 `failAttempt`。
+- 请求上游建任务之前必须先调 `enterSubmission`（独立事务写 `submittingAt`），返回 false 就不许联系上游。重启后据此分清「没联系过上游」和「可能已提交、任务号没确认」；后者的文案要说明重新提交可能再次计费。它**不能防止重复提交**：平台档要网关按 attemptId 回放，归 dev-board#484 的 E/F。
+- 退回旧版后提交的任务会沿用旧 attemptId：发布时任务号与那次原稿不同，就按 `gateway:<id>`／`tingwu:<id>` 另存，`transcriptAttemptId` 置空。补存的旧正文（`legacy`）只有确认任务号属于它时才写任务号。
 - 新原稿的 `attemptKey` 是 `attempt:<uuid>`；旧提交仍按上游任务号，两种不混用。
 - 词单随 attempt 冻结（`termsJson`）。`delivery` 只有 `NOT_SENT / UNCONFIRMED / ACCEPTED`；更新语句都带「仍是当前 attempt 且转写中」，返回 0 就是没生效，调用方不得继续发送。收到接受回执前不得标 `ACCEPTED`；未发送时实际词集为空，原因写在 `unusedReason`。目前没有发送能力，一律是 `NOT_SENT` ＋ `SENDING_UNAVAILABLE`。
 - 删录音、删案卷与原稿同一事务删 attempt（`deleteWithOriginals`、`PROJECT_SCOPED_ENTITIES`）。
