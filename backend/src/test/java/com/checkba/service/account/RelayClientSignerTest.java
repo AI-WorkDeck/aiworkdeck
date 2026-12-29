@@ -58,6 +58,7 @@ class RelayClientSignerTest {
     private static class RecordingTransport implements AccountTransport {
         final List<Sent> sent = new ArrayList<>();
         int status = 200;
+        int withHeaders;
 
         @Override
         public Reply send(String method, String url, String bearerKey, String jsonBody) {
@@ -66,6 +67,7 @@ class RelayClientSignerTest {
 
         @Override
         public Reply send(String method, String url, String bearerKey, String jsonBody, Map<String, String> headers) {
+            withHeaders++;
             return record(url, jsonBody, headers);
         }
 
@@ -141,6 +143,7 @@ class RelayClientSignerTest {
         callAll(controller(signer(SECRET, false)), proxied());
 
         assertEquals(ALL, transport.sent.stream().map(Sent::path).toList());
+        assertEquals(ALL.size(), transport.withHeaders);
         for (Sent sent : transport.sent) {
             assertEquals(USER_IP, sent.headers().get("X-AWD-Relay-Client-IP"), sent.path());
             // 按官网的核对方式，用实际发出的请求体重算
@@ -201,6 +204,7 @@ class RelayClientSignerTest {
             transport.sent.clear();
             callAll(controller(off), proxied());
             assertEquals(ALL.size(), transport.sent.size());
+            assertEquals(0, transport.withHeaders, "关闭时仍走原来的四参出站路径");
             transport.sent.forEach(s -> assertEquals(Map.of(), s.headers(), s.path()));
         }
     }

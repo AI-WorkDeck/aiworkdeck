@@ -56,7 +56,9 @@ final class AccountLoginExchange {
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException(e); // 入参都是 String，序列化不会失败
         }
-        AccountTransport.Reply reply = transport.send("POST", baseUrl + path, null, json, headers);
+        AccountTransport.Reply reply = headers.isEmpty()
+                ? transport.send("POST", baseUrl + path, null, json)
+                : transport.send("POST", baseUrl + path, null, json, headers);
         if (reply.networkFailure()) {
             throw new AccountException(AccountException.Kind.NETWORK,
                     LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试",
