@@ -26,6 +26,8 @@ public class AccountDeletionJob {
     @Column(length = 128) private String externalAccountId;
     @Column(nullable = false) private Instant requestedAt;
     private Instant closedAt;
+    /** When every project this person owned had been decided on; null means the next round still has to do it. */
+    private Instant ownershipDecidedAt;
     @Column(nullable = false, length = 32) private String policyVersion;
     @Column(nullable = false, length = 32) private String status = "REGISTERED";
     /** Finished phases, exact target locators and items to retry. Never content, credentials or exception text. */
