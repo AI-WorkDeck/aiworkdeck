@@ -4812,7 +4812,7 @@ public class AgentOrchestrator {
                             request.getActiveContext(),
                             effectiveSkills,
                             networkRegion,
-                            // 国际站平台 AI 的智能模式默认 Claude Sonnet 5.5（dev-board#1951）；境内站与自带 key 不变
+                            // 国际站平台 AI：地区允许时 Claude Opus，否则开放权重模型（dev-board#2989）；境内站与自带 key 不变
                             chatModelFactory.usesProviderCatalog() && !chatModelFactory.isDomesticPlatform());
             if (chatModelFactory.usesProviderCatalog()) {
                 boolean imageInput = SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext());
@@ -5077,6 +5077,19 @@ public class AgentOrchestrator {
         }
 
         if (suspendForRestart(messages, projectId, userId, modelId, depth, executionLog, agentMode, guard)) return;
+        // The region answer changed during the turn (dev-board#2989): go on with the old default, under its own name
+        String regional;
+        try {
+            regional = chatModelFactory.regionReplacement(modelId, com.checkba.service.ai.context.ChatMessageText.containsImage(messages));
+        } catch (ChatModelFactory.RegionNotAllowedException e) {
+            handleStreamErrorTerminal(guard, projectId, userId, e, LlmErrorClassifier.Kind.REGION_BLOCKED, executionLog);
+            return;
+        }
+        if (regional != null) {
+            guard.triedModels.add(modelId.toLowerCase(java.util.Locale.ROOT));
+            if (switchToFailoverModel(regional, LlmErrorClassifier.Kind.REGION_BLOCKED, null, messages, conversationId, projectId,
+                    userId, modelId, depth, executionLog, agentMode, guard)) return;
+        }
         if (isCurrentRun(guard)) agentRunStateService.noteTurnModel(conversationId, modelId);
 
         // Productive work has no fixed turn count. Cancellation, bounded request retries, context
@@ -5137,6 +5150,7 @@ public class AgentOrchestrator {
         // Q24：平台通道请求带本轮计费标记；runId 随 token_usage 给前端，用来查这一轮的实扣金额
         handler.setRunId(guard.runId);
         if (installIdentity != null) handler.setTurnTag(installIdentity.turnTag(conversationId, guard.runId));
+        handler.setPromptSession(PromptCacheSessions.of(conversationId));
 
         handler.setKeptForms(guard.keptForms());
 
@@ -6826,6 +6840,12 @@ public class AgentOrchestrator {
             // Re-resolve on every round: logout/zero balance must stop continuation, and an
             // account switch must never keep spending the previous model instance's key.
             StreamingChatLanguageModel currentModel = chatModelFactory.getStreamingChatModel(modelId);
+            // Reading attachments and compacting take time: a region lost since the start of the round gives another model
+            // here under the old name. Answered in onError, which switches openly (dev-board#2989).
+            if (chatModelFactory.regionReplacement(modelId, com.checkba.service.ai.context.ChatMessageText.containsImage(messages)) != null) {
+                throw new ChatModelFactory.RegionNotAllowedException(modelId);
+            }
+            handler.setLastingMessages(lastingMessages(guard, messages));
             // 交办计数（走查 B2）：拿到模型、马上发请求才算一次；拿模型时就失败（没登录、模型下架、余额不足）不算
             if (guard.assignmentRun && guard.conversationId != null) {
                 assignmentModelRequests.merge(guard.conversationId, 1, Integer::sum);
@@ -9168,6 +9188,15 @@ public class AgentOrchestrator {
         if (guard.dateFilesNote == null) return;
         messages.remove(guard.dateFilesNote);
         guard.dateFilesNote = null;
+    }
+
+    /** Messages before the first note that is only there for this request; the schedule note stays for the whole turn. */
+    static int lastingMessages(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        for (int i = 0; i < messages.size(); i++) {
+            var m = messages.get(i);
+            if (m == guard.standingNote || m == guard.dateFilesNote) return i;
+        }
+        return messages.size();
     }
 
     private static void dropStandingSchedule(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {

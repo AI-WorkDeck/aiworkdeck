@@ -284,6 +284,7 @@ public class ChatModelFactory {
                     platformModelCatalog.model(mainland).name(), chosen.tier(), chosen.reasoningEffort(), true);
         }
         String id = !assignmentRun && notOffered(route.effectiveModelId()) ? null : route.effectiveModelId(); // null: the default
+        if (id == null || id.isBlank() || "default".equals(id)) id = mainAnswerModel(); // still null: the old default
         var model = platformModelCatalog.resolveModel(id, assignmentRun);
         String allowed = withConsent(model.id());
         if (!allowed.equals(model.id())) model = platformModelCatalog.model(allowed);
@@ -494,6 +495,39 @@ public class ChatModelFactory {
         if (usesOwnAccount()) return ownAiRouting.modelFor(null);
         String configured = AllowedModels.canonicalModelId(getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()));
         return canResolvePlatformCatalog() ? offeredOrDefault(platformModelCatalog.resolve(configured)) : configured;
+    }
+
+    /** The default an admin last chose in the settings. On a server, an older stored default does not count, see {@link #mainAnswerModel}. */
+    public static final String KEY_DEFAULT_MODEL_CHOSEN = "ai.defaultModel.chosen";
+
+    /**
+     * International platform: the model that answers what a person asks when no model is named, or null for the old default.
+     * A default the user stored comes first, then {@code platform.intl.main-model} where the region allows it.
+     *
+     * <p>On a server the stored default is one row for everybody, maybe set long before Opus. It only counts when an admin
+     * chose it since (dev-board#2989). Background work never comes here.
+     */
+    private String mainAnswerModel() {
+        if (!canResolvePlatformCatalog()) return null;
+        var catalog = platformModelCatalog.current();
+        if (platformAiChannel.isBailian() && catalog.mainModel() == null) return null; // the China site
+        String stored = getSetting("ai.defaultModel", null);
+        if (stored != null && (localMode || stored.equals(getSetting(KEY_DEFAULT_MODEL_CHOSEN, null)))) {
+            String id = AllowedModels.canonicalModelId(stored);
+            if (!intlProps().isUnserved(id) && regionPolicy().allowsPlatform(id)
+                    && catalog.models().stream().anyMatch(m -> m.id().equals(id))) return id;
+        }
+        var main = platformModelCatalog.mainModel(catalog);
+        return main == null ? null : main.id();
+    }
+
+    /** What a question without a named model really runs on; the model lists show this one as the default. */
+    public String resolveMainModel() {
+        String main = mainAnswerModel();
+        if (main != null) return main;
+        // International site, firm accounts included: an unnamed question runs on the list's own default (adaptPlatformRoute).
+        if (canResolvePlatformCatalog() && !platformAiChannel.isBailian()) return platformModelCatalog.current().defaultModel();
+        return resolveDefaultModel();
     }
 
     /**
@@ -769,7 +803,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
                 .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
-                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? consentGate(target.modelId()) : null), target.modelId());
+                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? sendGate(target.modelId()) : null), target.modelId());
     }
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
@@ -804,7 +838,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), sendGate(modelId)), modelId);
     }
 
     /** Feature key of the capture refusal above, so the capture row can keep the reason and show its notice (dev-board#2377). */
@@ -854,7 +888,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), sendGate(modelId)), modelId);
     }
 
     private String captureHelperModel(boolean bailian) {
@@ -1102,7 +1136,7 @@ public class ChatModelFactory {
                         : zdrRoutingFor(target.modelId(), platform)));
         if (platform && !connection.bailian()) model.withPlatformChannel();
         atStandardPrice(model, baseUrl, platform && !connection.bailian());
-        return platform ? model.withBeforeSend(consentGate(target.modelId())) : model;
+        return platform ? model.withBeforeSend(sendGate(target.modelId())) : model;
     }
 
     /**
@@ -1256,7 +1290,7 @@ public class ChatModelFactory {
         if (routing == null) return null;
         OpenRouterStreamingChatModel transport = new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing);
-        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel();   // bailian/awdai_ returned null above
+        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel().withBeforeSend(sendGate(modelId));   // bailian/awdai_ returned null above
         atStandardPrice(transport, baseUrl, platform);
         return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts), modelId);
     }
@@ -1547,10 +1581,42 @@ public class ChatModelFactory {
      * （目录缓存一分钟），阿里云改口后官网改名单即可，不用发版。
      */
     private Runnable consentGate(String modelId) {
-        Runnable gate = consentGate();
-        if (gate == null) return null;
+        Runnable consent = consentGate();
         Long userId = PlatformAiUserScope.current();
-        return () -> { if (!staysInMainland(userId, modelId)) gate.run(); };
+        return consent == null ? null : () -> { if (!staysInMainland(userId, modelId)) consent.run(); };
+    }
+
+    /**
+     * Checked before every send and resend on the platform channel: consent, and for closed-weight models the region.
+     * The region answer can change or expire between choosing the model and a send (dev-board#2989).
+     */
+    private Runnable sendGate(String modelId) {
+        Runnable gate = consentGate(modelId);
+        if (!AiRegionPolicy.isClosedWeight(modelId) || platformAiChannel != null && platformAiChannel.isBailian()) return gate;
+        Long userId = PlatformAiUserScope.current();
+        return () -> {
+            if (!PlatformAiUserScope.call(userId, () -> regionPolicy().allowsPlatform(modelId))) throw new RegionNotAllowedException(modelId);
+            if (gate != null) gate.run();
+        };
+    }
+
+    /** A closed-weight model may not be sent (any more) from this region. Answered by the backup models. */
+    static final class RegionNotAllowedException extends RuntimeException {
+        RegionNotAllowedException(String modelId) { super("Model " + modelId + " is not available in this region"); }
+    }
+
+    /**
+     * International platform: the region stopped allowing {@code modelId} while a turn runs. Returns the model to go on with
+     * (the old default, or one that reads pictures), null when nothing changed.
+     *
+     * @throws RegionNotAllowedException the conversation has pictures and no other model reads them
+     */
+    public String regionReplacement(String modelId, boolean vision) {
+        if (!AiRegionPolicy.isClosedWeight(modelId) || !intlPlatform() || regionPolicy().allowsPlatform(modelId)) return null;
+        if (!vision) return intlDefaultModel();
+        String reads = platformModelCatalog == null ? null : platformModelCatalog.failover(java.util.List.of(), modelId, java.util.Set.of(), true);
+        if (reads == null) throw new RegionNotAllowedException(modelId);
+        return reads;
     }
 
     private Runnable consentGate() {
@@ -1776,7 +1842,7 @@ public class ChatModelFactory {
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
                     .timeout(config.getTimeout()).customHeaders(turnHeaders).listeners(turnListeners(apiKey))
-                    .logRequests(false).logResponses(false).build(), modelId), consentGate(modelId));
+                    .logRequests(false).logResponses(false).build(), modelId), sendGate(modelId));
         }
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud ChatModel instance for: {}", modelId);
@@ -1793,7 +1859,7 @@ public class ChatModelFactory {
                     // logRequests 必须为 false，理由见 streamingModel 的 javadoc（请求体物化）
                     .logRequests(false)
                     .logResponses(false)
-                    .build(), modelId), consentGate(modelId));
+                    .build(), modelId), sendGate(modelId));
         });
     }
 
@@ -1861,7 +1927,7 @@ public class ChatModelFactory {
 
     /**
      * 随包 application*.yml 里写着的 id 配错（目录改名而名单没跟上）：打 ERROR、照常启动——随包名单有
-     * {@code shippedConfigForcesZdrOnTenModelsAndOnlyPrefersWaferForTheTwoKimi} 逐个目录 id 守着，桌面端起不来比漏一个模型更糟。
+     * {@code shippedConfigForcesZdrOnElevenModelsAndOnlyPrefersWaferForTheTwoKimi} 逐个目录 id 守着，桌面端起不来比漏一个模型更糟。
      * 环境变量 / 外部 yml 覆盖里写了目录外的 id：启动失败（lead 2026-12-12，#2274 复审 N-c）。
      */
     static void checkPrivacyRoutingConfig(com.checkba.config.AiProviderRoutingProperties r, String shippedYaml) {
@@ -2004,7 +2070,7 @@ public class ChatModelFactory {
             var model = streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
             if (model instanceof OpenRouterStreamingChatModel or) {
-                or.withBeforeSend(consentGate(modelId));
+                or.withBeforeSend(sendGate(modelId));
                 atStandardPrice(or, baseUrl, !connection.bailian());
             }
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or

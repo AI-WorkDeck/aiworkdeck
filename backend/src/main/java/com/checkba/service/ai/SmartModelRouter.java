@@ -118,7 +118,8 @@ public class SmartModelRouter {
     }
 
     /**
-     * @param claudeDefault 国际站平台 AI（名字沿用 dev-board#1951）：开放权重模型：DEEP/带图 → Kimi K3，其余 → DeepSeek V4 Pro
+     * @param claudeDefault 国际站平台 AI（名字沿用 dev-board#1951）：先按开放权重模型选：DEEP/带图 → Kimi K3，其余 → DeepSeek V4 Pro；
+     *                      地区允许时由 {@link PlatformModelCatalog#adapt} 换成 platform.intl.main-model（Claude Opus，dev-board#2989）
      */
     public RouteDecision route(
             String requestedModel,
@@ -144,8 +145,8 @@ public class SmartModelRouter {
         AllowedModels.Region region = networkRegion != null ? networkRegion : AllowedModels.Region.GLOBAL;
 
         Tier tier = classifyTier(safeMessage, msgLen, agentMode, nonDirContextCount, hasImage, skills);
-        // The intl OpenRouter account is restricted to open-weight models. intl platform Auto =
-        // DeepSeek V4 Pro; the higher tier (and images, which V4 Pro cannot read) = Kimi K3.
+        // intl platform Auto without Claude: DeepSeek V4 Pro; the higher tier (and images, which V4 Pro cannot read) = Kimi K3.
+        // PlatformModelCatalog.adapt puts Claude Opus first where the region allows it.
         AllowedModels selected = claudeDefault
                 ? (tier == Tier.DEEP || hasImage ? AllowedModels.KIMI_K3 : AllowedModels.DEEPSEEK_V4_PRO)
                 : selectModel(tier, hasImage, region, agentMode, skills, safeMessage);

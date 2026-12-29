@@ -131,6 +131,12 @@ public enum AllowedModels {
 
     // ==================== 国际（境内网络会被 403 region 拒绝）====================
 
+    // 国际站平台通道的主回答默认模型（dev-board#2989）；这里登记的是自备 Key 通道可选项。
+    CLAUDE_OPUS_5_5("anthropic/claude-opus-5.5", "Claude Opus 5.5",
+            Vendor.ANTHROPIC, Region.INTERNATIONAL, 1_000_000,
+            true,
+            tier(0, 4.0, 20.0)),   // OpenRouter headline, checked 2026-12-28
+
     // 国际网络下「智能模式」各档的默认模型（dev-board#1951，2026-12-05 起）。
     CLAUDE_SONNET_5_5("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5",
             Vendor.ANTHROPIC, Region.INTERNATIONAL, 1_000_000,

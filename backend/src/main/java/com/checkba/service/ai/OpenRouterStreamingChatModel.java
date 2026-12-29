@@ -448,6 +448,11 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         return this;
     }
 
+    /** The check refused a call that had waited its turn; nothing was sent. */
+    private static final class SendRefused extends IOException {
+        SendRefused(RuntimeException why) { super(why); }
+    }
+
     /** A resend is a new transfer: the check runs again. Returns the refusal, or null when it may go out. */
     private RuntimeException refusedNow() {
         try {
@@ -604,11 +609,20 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         if (cacheMarkers) {
             body = markSystemForCaching(body);
         }
+        final boolean claude = !ownAccount && !oneShot && isAnthropic(modelName);
+        // the website gateway (awdai_) refuses a request with cache markers
+        if (claude && cacheMarkers) {
+            body = markHistoryForCaching(body, handler instanceof ReasoningStreamingHandler rh ? rh.lastingMessages() : Integer.MAX_VALUE);
+            // only OpenRouter knows this field; providerRouting is only set for its address
+            if (providerRouting != null && handler instanceof ReasoningStreamingHandler rh) body = withPromptSession(body, rh.promptSession());
+        }
         if (reasoningEffort != null) {
             body = withReasoningEffort(body, reasoningEffort);
         }
         if (consultToolChoice != null && toolSpecifications != null && !toolSpecifications.isEmpty()) {
-            body = withConsultRound(body, consultToolChoice,
+            // Claude refuses a named tool while it thinks, and a changing tool_choice drops its cached history
+            String choice = claude && !"none".equals(consultToolChoice) ? "auto" : consultToolChoice;
+            body = withConsultRound(body, choice,
                     toolSpecifications.stream().anyMatch(t -> consultToolChoice.equals(t.name())));
         }
         // Explicit routing also applies to bounded writing; local provider requeue remains disabled below.
@@ -707,10 +721,10 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                     in = holder.get();
                 }
                 if (in == null || in.cancelled || in.session != of) return false;
+                RuntimeException refused = refusedNow();
+                if (refused != null) { of.fail(refused); return true; }
                 java.util.function.UnaryOperator<String> change;
                 if (forPrice) {
-                    RuntimeException refused = refusedNow();
-                    if (refused != null) { of.fail(refused); return true; }
                     change = b -> withMaxPrice(withoutMaxPrice(b), newCap);
                     if (newCap == null) of.onAnswer = () -> prices.resendWorked(modelName, priceCap);
                 } else {
@@ -821,10 +835,17 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         Request request = rb.build();
         session.sentAtNanos = System.nanoTime();
         session.requestChars = body.length();
-        Call call = transport.newCall(request);
+        // The call can wait for a free slot after the check in send(): asked again when it really starts (dev-board#2989)
+        OkHttpClient checked = beforeSend == null ? transport : transport.newBuilder().addInterceptor(chain -> {
+            RuntimeException refused = refusedNow();
+            if (refused != null) throw new SendRefused(refused);
+            return chain.proceed(chain.request());
+        }).build();
+        Call call = checked.newCall(request);
         call.enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
+                if (e instanceof SendRefused refused) { session.fail(refused.getCause()); return; }
                 if (onConnFailure != null && !call.isCanceled() && onConnFailure.test(e)) return;
                 session.fail(e);
             }
@@ -1097,9 +1118,9 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
      * {@code String}（字节码实证），{@code Content} 也只有 type/text/imageUrl 三个字段，
      * 都塞不进 {@code cache_control}。在序列化<b>之后</b>补一刀是改动面最小的做法。
      *
-     * <p><b>只打一个断点</b>：Anthropic 最多 4 个显式断点，本次预算全给 system 的稳定段——
+     * <p><b>这里只打一个断点</b>：Anthropic 最多 4 个显式断点，system 的稳定段占一个——
      * 它每轮重发、体量最大（Office 插件会话把最长 20 万字符的正文内联进来）。
-     * 历史消息的滚动断点是另一件事，不在本次范围。
+     * 历史消息的三个滚动断点由 {@link #markHistoryForCaching} 打，只给 Claude。
      *
      * <p><b>短于最小长度不会报错，只是不缓存</b>：Anthropic 的最小可缓存前缀是
      * Sonnet 4.x / Opus 4-4.1 为 1024 token、Haiku 3.5 为 2048、Opus 4.5+ 与 Haiku 4.5 为 4096。
@@ -1142,6 +1163,65 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             return body;
         } catch (Exception e) {
             log.warn("Failed to mark system prompt for caching, sending request unmarked", LogSafe.trace(e));
+            return body;
+        }
+    }
+
+    static boolean isAnthropic(String modelId) {
+        return modelId != null && modelId.trim().toLowerCase(java.util.Locale.ROOT).startsWith("anthropic/");
+    }
+
+    /**
+     * Rolling cache markers on the last three messages (dev-board#2989). One question makes many requests, each resending
+     * everything read so far; without these only the system text is read from the cache.
+     *
+     * <p>Only the first {@code lasting} messages count: what follows starts with a note that is there for this request alone
+     * (dates of the files, standing instructions), so the next request shares nothing from there on. With the system marker
+     * that makes the four Anthropic allows. A message without text (tool calls only) is skipped.
+     */
+    static String markHistoryForCaching(String body, int lasting) {
+        try {
+            JsonNode root = LENIENT.readTree(body);
+            if (!(root.path("messages") instanceof com.fasterxml.jackson.databind.node.ArrayNode messages)) return body;
+            int marked = 0;
+            for (int i = Math.min(messages.size(), lasting) - 1; i >= 0 && marked < 3; i--) {
+                if (!(messages.get(i) instanceof ObjectNode msg) || "system".equals(msg.path("role").asText())) continue;
+                if (markLastText(msg)) marked++;
+            }
+            return marked == 0 ? body : LENIENT.writeValueAsString(root);
+        } catch (Exception e) {
+            log.warn("Failed to mark the conversation for caching, sending request without it", LogSafe.trace(e));
+            return body;
+        }
+    }
+
+    private static boolean markLastText(ObjectNode msg) {
+        JsonNode content = msg.get("content");
+        if (content != null && content.isTextual() && !content.asText().isBlank()) {
+            ObjectNode block = LENIENT.createObjectNode().put("type", "text").put("text", content.asText());
+            msg.set("content", LENIENT.createArrayNode().add(block));
+            content = msg.get("content");
+        }
+        if (content == null || !content.isArray()) return false;
+        for (int i = content.size() - 1; i >= 0; i--) {
+            if (content.get(i) instanceof ObjectNode block && "text".equals(block.path("type").asText())
+                    && !block.path("text").asText().isBlank()) {
+                block.set("cache_control", LENIENT.createObjectNode().put("type", "ephemeral"));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** OpenRouter keeps requests with the same {@code session_id} on one host, which is where their prompt cache is. */
+    static String withPromptSession(String body, String session) {
+        if (session == null || session.isBlank()) return body;
+        try {
+            ObjectNode root = (ObjectNode) LENIENT.readTree(body);
+            root.put("session_id", session);
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the session id to request body: {}", e.getClass().getSimpleName());
             return body;
         }
     }

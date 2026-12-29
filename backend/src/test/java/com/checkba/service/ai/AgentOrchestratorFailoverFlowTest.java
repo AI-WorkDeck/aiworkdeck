@@ -183,6 +183,57 @@ class AgentOrchestratorFailoverFlowTest {
     }
 
     @Test
+    @DisplayName("dev-board#2989: the region is lost between two rounds: the next round runs on the old default, and the user is told")
+    void aRegionLostBetweenRoundsMovesTheTurnToTheOldDefault() {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        var first = continuationModel(requests);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(first);
+        when(chatModelFactory.getStreamingChatModel(BACKUP)).thenReturn(new HealthyModel("备用模型答完了"));
+        when(chatModelFactory.regionReplacement(eq(PRIMARY), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenAnswer(i -> requests.get() > 0 ? BACKUP : null);
+
+        run("conv-region-lost");
+
+        assertEquals(1, requests.get(), "no second request to the model the region no longer allows");
+        assertTrue(allText().contains("备用模型答完了"), allText());
+        assertTrue(allText().contains(BACKUP), "the notice names the model that goes on: " + allText());
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-region-lost").status());
+    }
+
+    @Test
+    @DisplayName("dev-board#2989: the region is lost after the check at the start of the round: still an open switch, never another model under the old name")
+    void aRegionLostWhileTheRoundIsPreparedIsAlsoSwitchedOpenly() {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        var silentlyReplaced = continuationModel(requests);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(silentlyReplaced);
+        when(chatModelFactory.getStreamingChatModel(BACKUP)).thenReturn(new HealthyModel("备用模型答完了"));
+        when(chatModelFactory.regionReplacement(eq(PRIMARY), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(null, BACKUP);
+
+        run("conv-region-late");
+
+        assertEquals(0, requests.get(), "nothing is sent under the old name");
+        assertTrue(allText().contains("备用模型答完了"), allText());
+        assertTrue(allText().contains(BACKUP), allText());
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-region-late").status());
+    }
+
+    @Test
+    @DisplayName("dev-board#2989: no other model reads the pictures: the turn ends with the region message and nothing is sent")
+    void aRegionLostWithPicturesAndNoOtherReaderEndsTheTurn() {
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        var model = continuationModel(requests);
+        when(chatModelFactory.getStreamingChatModel(any())).thenReturn(model);
+        when(chatModelFactory.regionReplacement(eq(PRIMARY), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenThrow(new ChatModelFactory.RegionNotAllowedException(PRIMARY));
+
+        run("conv-region-pictures");
+
+        assertEquals(0, requests.get());
+        assertTrue(allText().contains(LlmErrorClassifier.REGION_BLOCKED_MARKER), allText());
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-region-pictures").status());
+    }
+
+    @Test
     void continuationStopsWithRechargePayloadBeforeAnotherPaidRequest() {
         var requests = new java.util.concurrent.atomic.AtomicInteger();
         var model = continuationModel(requests);

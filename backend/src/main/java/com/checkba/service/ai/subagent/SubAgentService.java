@@ -412,6 +412,7 @@ public class SubAgentService {
                            List<String> toolScope, ToolContext parentCtx, String modelId, Progress progress,
                            boolean mustConsult) {
         boolean consultNudged = false;
+        String promptSession = UUID.randomUUID().toString();
         // 子 Agent 继承主会话的客户端能力（不变式 3 同款思路）：
         // office 会话派生的子 Agent 同样不该看到 doc_*/sheet_* 死路径工具
         String parentConversationId = parentCtx != null ? parentCtx.conversationId() : null;
@@ -468,9 +469,9 @@ public class SubAgentService {
                 String choice = mustConsult && !specs.isEmpty() ? consultToolChoice(round, toolsUsed.isEmpty(), specs) : null;
                 if (choice != null && !"auto".equals(choice)) log.info("[SubAgent] {} round {} tool_choice {}", subtaskId, round, choice);
                 if (streaming instanceof com.checkba.service.ai.CancellableStreamingChatModel orm && choice != null) {
-                    response = generateBlocking(orm, messages, specs, choice, cacheUsage, turnTag(parentCtx));
+                    response = generateBlocking(orm, messages, specs, choice, cacheUsage, turnTag(parentCtx), promptSession);
                 } else if (streaming instanceof com.checkba.service.ai.CancellableStreamingChatModel) {
-                    response = generateBlocking(streaming, messages, specs, cacheUsage, turnTag(parentCtx));
+                    response = generateBlocking(streaming, messages, specs, cacheUsage, turnTag(parentCtx), promptSession);
                 } else {
                     ChatLanguageModel model = chatModelFactory.getChatModel(modelId);
                     response = specs.isEmpty() ? model.generate(messages) : model.generate(messages, specs);
@@ -592,7 +593,8 @@ public class SubAgentService {
 
     static Response<AiMessage> generateBlocking(com.checkba.service.ai.CancellableStreamingChatModel model,
                                                 List<ChatMessage> messages, List<ToolSpecification> specs,
-                                                String toolChoice, Integer[] cacheUsage, String turnTag) throws Exception {
+                                                String toolChoice, Integer[] cacheUsage, String turnTag,
+                                                String promptSession) throws Exception {
         java.util.concurrent.CompletableFuture<Response<AiMessage>> done = new java.util.concurrent.CompletableFuture<>();
         com.checkba.service.ai.ReasoningStreamingHandler handler = new com.checkba.service.ai.ReasoningStreamingHandler() {
             @Override public void onNext(String token) { }
@@ -603,6 +605,7 @@ public class SubAgentService {
                 cacheUsage[1] = cacheWriteTokens;
             }
             @Override public String turnTag() { return turnTag; }
+            @Override public String promptSession() { return promptSession; }
         };
         model.consultRound(messages, specs, toolChoice, handler);
         try {
@@ -617,7 +620,8 @@ public class SubAgentService {
     static Response<AiMessage> generateBlocking(dev.langchain4j.model.chat.StreamingChatLanguageModel model,
                                                 List<ChatMessage> messages,
                                                 List<dev.langchain4j.agent.tool.ToolSpecification> specs,
-                                                Integer[] cacheUsage, String turnTag) throws Exception {
+                                                Integer[] cacheUsage, String turnTag,
+                                                String promptSession) throws Exception {
         java.util.concurrent.CompletableFuture<Response<AiMessage>> done = new java.util.concurrent.CompletableFuture<>();
         com.checkba.service.ai.ReasoningStreamingHandler handler = new com.checkba.service.ai.ReasoningStreamingHandler() {
             @Override public void onNext(String token) { }
@@ -628,6 +632,7 @@ public class SubAgentService {
                 cacheUsage[1] = cacheWriteTokens;
             }
             @Override public String turnTag() { return turnTag; }
+            @Override public String promptSession() { return promptSession; }
         };
         if (specs == null || specs.isEmpty()) model.generate(messages, handler);
         else model.generate(messages, specs, handler);

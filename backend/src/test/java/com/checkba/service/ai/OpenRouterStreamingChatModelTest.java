@@ -183,6 +183,22 @@ class OpenRouterStreamingChatModelTest {
     }
 
     @Test
+    @DisplayName("Claude through the website gateway: no cache marker and no session id, the gateway refuses both (dev-board#2989)")
+    void claudeThroughTheGatewayCarriesNoCacheMarkers() throws Exception {
+        serveStream(chunk("{\"content\":\"ok\"}", "stop") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "awdai_synthetic", baseUrl(), "anthropic/claude-opus-5.5", Duration.ofSeconds(5), 5, null, null);
+        Collector collector = new Collector();
+        model.generate(List.of(dev.langchain4j.data.message.SystemMessage.from("rules"), UserMessage.from("first"),
+                AiMessage.from("answer"), UserMessage.from("second")), collector);
+        collector.await();
+        assertNull(collector.error.get());
+        for (String field : List.of("cache_control", "session_id", "provider")) {
+            assertFalse(lastRequestBody.contains("\"" + field + "\":"), lastRequestBody);
+        }
+    }
+
+    @Test
     @DisplayName("思考增量走 onReasoning、正文走 onNext、保活注释走 onKeepAlive，三条通道互不串")
     void reasoningContentAndKeepAliveAreSeparated() throws Exception {
         serveStream(""

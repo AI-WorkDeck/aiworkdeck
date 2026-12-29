@@ -371,8 +371,8 @@ class AssignmentCostTest {
         assertEquals(635_250L, cost.nextRequestMicros(100_000, 10_000, "moonshotai/kimi-k3", "USD").longValue());
         // grok 4.3 from 200k input on: 2.5 / 5
         assertEquals(742_500L, cost.nextRequestMicros(200_000, 10_000, "x-ai/grok-4.3", "USD").longValue());
-        // no approved hosts: the highest built-in price, 4 / 18
-        assertEquals(1_298_000L, cost.nextRequestMicros(200_000, 10_000, "x-ai/grok-4.5", "USD").longValue());
+        // no approved hosts: the highest built-in prices, 4 / 20 (Opus 5.5)
+        assertEquals(1_320_000L, cost.nextRequestMicros(200_000, 10_000, "x-ai/grok-4.5", "USD").longValue());
         AssistantAssignmentRun pending = run(303, AssistantAssignmentRun.COST_PENDING, null, null);
         pending.setFinishedAt(null);
         when(usage.findByConversationId("conv-303")).thenReturn(List.of(row("moonshotai/kimi-k3", "platform", null, 100_000, 10_000)));
@@ -388,8 +388,8 @@ class AssignmentCostTest {
                 new com.checkba.service.ai.PlatformModelCatalog.Model("x/dear", "D", "x", 1000, 100, true, false, 30, 60, false, false))));
         cost.setCatalog(catalog);
         when(prices.currentRate()).thenReturn(USD_MARGIN);
-        // highest built-in price 4 / 18 (long-context tier): (1M x 4 x 1.25 + 0.1M x 18) x 1.1 = $7.48
-        assertEquals(7_480_000L, cost.nextRequestMicros(1_000_000, 100_000, "x/free", "USD").longValue());
+        // highest built-in prices 4 / 20 (Opus 5.5): (1M x 4 x 1.25 + 0.1M x 20) x 1.1 = $7.70
+        assertEquals(7_700_000L, cost.nextRequestMicros(1_000_000, 100_000, "x/free", "USD").longValue());
         // its own list price is higher: (1M x 30 x 1.25 + 0.1M x 60) x 1.1 = $47.85
         assertEquals(47_850_000L, cost.nextRequestMicros(1_000_000, 100_000, "x/dear", "USD").longValue());
 
@@ -404,7 +404,7 @@ class AssignmentCostTest {
         when(usage.findByConversationId("conv-302")).thenReturn(List.of(row("x/free", "platform", null, 100_000, 10_000)));
         AssignmentCost.Money m = cost.monthSpent(a, NOW);
         assertFalse(m.unknown());
-        assertEquals(64, m.cents(), "(0.4 + 0.18) x 1.1, rounded up; not 0");
+        assertEquals(66, m.cents(), "(0.4 + 0.2) x 1.1; not 0");
     }
 
     @Test

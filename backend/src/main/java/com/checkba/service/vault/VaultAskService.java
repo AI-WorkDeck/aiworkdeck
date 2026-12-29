@@ -62,7 +62,7 @@ public class VaultAskService {
         this(vault, knowledge, review, aiMarks, (userId, system, user) -> {
             models.ensurePaidAccess(userId);
             return PlatformAiUserScope.call(userId, () -> {
-                String modelId = models.resolveDefaultModel();
+                String modelId = models.resolveMainModel();
                 var response = models.getChatModel(modelId, Duration.ofSeconds(120))
                         .generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
                 if (response.tokenUsage() != null) usage.recordUsage(null, userId, modelId, response.tokenUsage(), "vault-ask");
