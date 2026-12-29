@@ -65,7 +65,7 @@ public class AccountDeletionExecutor {
 
     public AccountDeletionExecutor(AccountDeletionExecutionProperties properties, AccountDeletionJobRepository jobs, AccountClosureRegister register,
                                    ProjectService projects, ProjectStoreQuarantine quarantine, ProjectCleanupRepository cleanups,
-                                   PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
+                                   AccountPersonalData personal, PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
         this.properties = properties;
         this.jobs = jobs;
         this.register = register;
@@ -75,6 +75,8 @@ public class AccountDeletionExecutor {
         this.transaction = new TransactionTemplate(transactions);
         this.desktop = DesktopMode.isDesktop(environment);
         this.site = site.statisticsSite();
+        steps.put("personal files", personal::deleteFiles);
+        steps.put("personal rows", personal::deleteRows);
         steps.put("projects", this::deleteProjects);
     }
 
@@ -125,7 +127,9 @@ public class AccountDeletionExecutor {
     }
 
     private boolean needsReview(AccountDeletionJob job) {
-        for (JsonNode project : register.read(job.getCheckpointJson()).path("projects"))
+        JsonNode checkpoint = register.read(job.getCheckpointJson());
+        if (!checkpoint.path("left").isEmpty()) return true;
+        for (JsonNode project : checkpoint.path("projects"))
             if ("REVIEW".equals(project.path("outcome").asText()) || !project.path("left").isEmpty()) return true;
         return false;
     }

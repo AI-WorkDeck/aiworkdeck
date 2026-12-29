@@ -4,6 +4,7 @@ package com.checkba.service.account;
 
 import com.checkba.config.DesktopMode;
 import com.checkba.model.entity.AccountDeletionJob;
+import com.checkba.model.entity.MobileCaptureRemoval;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.User;
 import com.checkba.repository.AccountDeletionJobRepository;
@@ -37,6 +38,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -151,6 +153,9 @@ public class AccountClosureRegister {
         }
         job.setStatus(REGISTERED);
         job.setClosedAt(Instant.now());
+        ObjectNode checkpoint = read(job.getCheckpointJson());
+        rememberFiles(checkpoint, userId);
+        job.setCheckpointJson(checkpoint.toString());
         jobs.save(job);
         entityManager.flush();
 
@@ -165,6 +170,16 @@ public class AccountClosureRegister {
                         + "a.updatedAt = :now, a.version = coalesce(a.version, 0) + 1 where a.userId = :user and a.state = 'ACTIVE'")
                 .setParameter("reason", PAUSED_BY_CLOSURE).setParameter("user", userId).setParameter("now", now).executeUpdate();
         return job.getId();
+    }
+
+    /** Where files are that only a row about to be deleted names. */
+    private void rememberFiles(ObjectNode checkpoint, Long user) {
+        ArrayNode inbox = checkpoint.putArray("inbox"), moved = checkpoint.putArray("moved");
+        entityManager.createQuery("select m.storagePath from MobileMediaInbox m where m.userId = :user and m.storagePath is not null", String.class)
+                .setParameter("user", user).getResultList().forEach(inbox::add);
+        entityManager.createQuery("select r from MobileCaptureRemoval r where r.accountScope = :scope and r.state <> 'DONE'", MobileCaptureRemoval.class)
+                .setParameter("scope", "cloud:" + user).getResultList()
+                .forEach(r -> moved.addObject().put("path", r.getQuarantinePath()).put("file", r.getFileId()).put("uid", r.getFileUid()));
     }
 
     /** A notice about an account the app has already deleted here. Takes no account lock: there is no row left to lock. */
@@ -294,6 +309,16 @@ public class AccountClosureRegister {
 
     /** With the time: the website's numbers start over when its database is restored. */
     private static String eventId(SignInChange notice) { return "signin-change:" + notice.id() + ":" + notice.at().toEpochMilli(); }
+
+    /** Changes the checkpoint of a registered closure, in a transaction of its own. */
+    void note(String jobId, Consumer<ObjectNode> change) {
+        transaction.executeWithoutResult(status -> {
+            AccountDeletionJob job = jobs.lockById(jobId).orElseThrow();
+            ObjectNode checkpoint = read(job.getCheckpointJson());
+            change.accept(checkpoint);
+            job.setCheckpointJson(checkpoint.toString());
+        });
+    }
 
     ObjectNode read(String checkpoint) {
         try {

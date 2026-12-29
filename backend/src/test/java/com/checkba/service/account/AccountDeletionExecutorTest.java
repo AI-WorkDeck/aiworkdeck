@@ -247,7 +247,165 @@ public class AccountDeletionExecutorTest {
         assertFalse(projects.existsById(project));
     }
 
+    // ---------- personal files and rows ----------
+
+    @Test
+    void rowsThatArrivedLateGoFromEveryPersonalTableAndOtherPeoplesStay() {
+        Person p = person();
+        Person other = person();
+        deletion.deleteAccount(p.id, List.of());
+        Map<Class<?>, String> tables = new LinkedHashMap<>();
+        for (Class<?> type : personalTables()) {
+            String field = List.of("userId", "recipientId", "accountScope").stream()
+                    .filter(f -> org.springframework.util.ReflectionUtils.findField(type, f) != null).findFirst().orElse(null);
+            if (field == null || type == User.class) continue;
+            tables.put(type, field);
+            for (Person who : List.of(p, other)) row(type, field, who);
+        }
+        assertTrue(tables.size() > 35, "the register lists the personal tables");
+        Map<Class<?>, Long> theirs = new HashMap<>();
+        tables.forEach((type, field) -> theirs.put(type, count(type, field, other)));
+        later();
+        for (var t : tables.entrySet()) {
+            if (t.getKey() != MobileFileBackup.class && t.getKey() != MobileVersionObject.class)
+                assertEquals(0, count(t.getKey(), t.getValue(), p), t.getKey().getSimpleName());
+            assertEquals(theirs.get(t.getKey()), count(t.getKey(), t.getValue(), other), t.getKey().getSimpleName());
+        }
+    }
+
+    @Test
+    void rowsUnderAPersonalRowGoWithIt() {
+        Person p = person();
+        Person other = person();
+        deletion.deleteAccount(p.id, List.of());
+        Map<Person, List<Object>> children = new LinkedHashMap<>();
+        for (Person who : List.of(p, other)) {
+            Object connection = row(CloudConnection.class, "userId", who), assistant = row(UserAssistant.class, "userId", who);
+            Object assignment = row(AssistantAssignment.class, "userId", who);
+            Object device = row(RemoteDevice.class, "accountScope", who);
+            children.put(who, List.of(save(blank(ProjectRemote.class), Map.of("connectionId", id(connection))),
+                    save(blank(UserAssistantMatter.class), Map.of("assistantId", id(assistant))),
+                    save(blank(UserAssistantMemory.class), Map.of("assistantId", id(assistant))),
+                    save(blank(AssistantAssignmentSeenFile.class), Map.of("assignmentId", id(assignment))),
+                    save(blank(RemoteDeviceNonce.class), Map.of("id", id(device) + "00ff"))));
+        }
+        later();
+        for (Object gone : children.get(p)) assertNull(em.find(gone.getClass(), id(gone)), gone.getClass().getSimpleName());
+        for (Object stays : children.get(other)) assertNotNull(em.find(stays.getClass(), id(stays)), stays.getClass().getSimpleName());
+    }
+
+    @Test
+    void backupsAreWaitedForUntilTheirObjectsAreGone() {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        row(MobileFileBackup.class, "userId", p);
+        later();
+        assertEquals("RUNNING", only(p).getStatus());
+        jdbc.update("delete from mobile_file_backup where user_id = ?", p.id);
+        later();
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    @Test
+    void clipboardAndFavouriteFilesGoAndARowIsKeptUntilItsFileIsGone() throws IOException {
+        Person p = person();
+        Path clip = write(root.resolve("clipboard/" + p.id + "/one")), shot = write(root.resolve("favorites/" + p.id + "/fav.png"));
+        // A folder with something in it can't be deleted as a file.
+        Path stuck = write(root.resolve("clipboard/" + p.id + "/two/inside"));
+        clip(p, "clipboard/" + p.id + "/one");
+        Object second = clip(p, "clipboard/" + p.id + "/two");
+        save(blank(WebFavorite.class), Map.of("userId", p.id, "imagePath", "favorites/" + p.id + "/fav.png"));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertFalse(Files.exists(clip) || Files.exists(shot));
+        assertNotNull(em.find(ClipboardItem.class, id(second)));
+        assertEquals("BLOCKED", only(p).getStatus());
+        assertNotNull(only(p).getFailureKind());
+
+        Files.delete(stuck);
+        later();
+        assertFalse(Files.exists(stuck.getParent()));
+        assertNull(em.find(ClipboardItem.class, id(second)));
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    @Test
+    void aClipboardRowPointingAtSomebodyElsesFileDoesNotTakeIt() throws IOException {
+        Person p = person();
+        Person other = person();
+        Path theirs = write(root.resolve("clipboard/" + other.id + "/theirs"));
+        clip(p, "clipboard/" + other.id + "/theirs");
+        clip(p, "clipboard/" + p.id + "/../" + other.id + "/theirs");
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertTrue(Files.exists(theirs));
+        assertEquals("NEEDS_REVIEW", only(p).getStatus());
+    }
+
+    /** Closing the account deletes these quietly; the register keeps where they were until they are really gone. */
+    @Test
+    void aPhotoTheClosureCouldNotDeleteIsDeletedLater() throws IOException {
+        Person p = person();
+        Path stuck = write(root.resolve("mobile-relay/" + p.id + "/photo/inside"));
+        save(blank(MobileMediaInbox.class), Map.of("userId", p.id, "storagePath", stuck.getParent().toAbsolutePath().normalize().toString()));
+        deletion.deleteAccount(p.id, List.of());
+        assertTrue(Files.exists(stuck.getParent()));
+        later();
+        assertEquals("BLOCKED", only(p).getStatus());
+        Files.delete(stuck);
+        later();
+        assertFalse(Files.exists(stuck.getParent()));
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+        assertFalse(only(p).getCheckpointJson().contains("photo"), "a finished step keeps no locations");
+    }
+
+    @Test
+    void aMovedAwayOriginalGoesButOneAProjectFileStillNeedsStays() throws IOException {
+        Person p = person();
+        Person colleague = person();
+        Long shared = project(p.id, "CASE");
+        member(shared, colleague.id, "PARTICIPANT");
+        Path moved = removal(p, shared, "DETACHED", Map.of());
+        Path needed = root.resolve("projects/" + shared + "/needed.jpg");
+        file(shared, "needed.jpg");
+        ProjectFile row = em.createQuery("select f from ProjectFile f where f.projectId = :p", ProjectFile.class).setParameter("p", shared).getSingleResult();
+        Files.delete(needed);
+        Path onlyCopy = removal(p, shared, "PREPARED", Map.of("fileId", row.getId(), "fileUid", row.getUid()));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertFalse(Files.exists(moved));
+        assertTrue(Files.exists(onlyCopy), "the shared project's file is only here now");
+        assertEquals("NEEDS_REVIEW", only(p).getStatus());
+    }
+
     // ---------- fixtures ----------
+
+    private static List<Class<?>> personalTables() {
+        return DeletionPolicyRegistry.load().policies().stream()
+                .filter(t -> "DELETE_PERSONAL".equals(t.personalAction()) && "DELETE_PERSONAL".equals(t.sharedAction()))
+                .<Class<?>>map(t -> org.springframework.util.ClassUtils.resolveClassName(t.entity(), null)).toList();
+    }
+
+    private Object row(Class<?> type, String field, Person who) {
+        return save((Object) blank(type), Map.of(field, "accountScope".equals(field) ? "cloud:" + who.id : who.id));
+    }
+
+    private long count(Class<?> type, String field, Person who) {
+        return em.createQuery("select count(x) from " + type.getSimpleName() + " x where x." + field + " = :v", Long.class)
+                .setParameter("v", "accountScope".equals(field) ? "cloud:" + who.id : who.id).getSingleResult();
+    }
+
+    private Object clip(Person p, String path) {
+        return save(blank(ClipboardItem.class), Map.of("userId", p.id, "type", "IMAGE", "meta", "{\"path\":\"" + path + "\"}"));
+    }
+
+    private Path removal(Person p, Long project, String state, Map<String, Object> more) throws IOException {
+        String key = "projects/" + project + "/.mobile-moves/" + UUID.randomUUID() + ".pending";
+        Map<String, Object> values = new HashMap<>(Map.of("accountScope", "cloud:" + p.id, "projectId", project, "quarantinePath", key, "state", state));
+        values.putAll(more);
+        save(blank(MobileCaptureRemoval.class), values);
+        return write(root.resolve(key));
+    }
 
     private void later() { executor.run(Instant.now().plus(Duration.ofMinutes(11))); }
 
