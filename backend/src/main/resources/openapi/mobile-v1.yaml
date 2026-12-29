@@ -1225,7 +1225,7 @@ components:
         code=1 时的机器可读判别位（dev-board#2588），只按它分支、不匹配 message；没有 kind 的 code=1 是一般失败。
           ASSISTANTS_DISABLED 未开放（云端或电脑上关了开关），收起入口
           ASSISTANT_BUSY      这段对话还在回答上一条
-          RATE_LIMITED        每个用户每分钟最多发 6 条
+          RATE_LIMITED        每个用户每分钟最多发 6 条（电脑收到的才算）；不论电脑在不在线，每分钟最多调用 30 次
           ASSISTANT_GONE      这个助理已在电脑上删除（或不是本人的），退回列表并刷新
           NO_BALANCE          AI 额度用完，这条没发出去
           NOT_SIGNED_IN       电脑上没登录账户，这条没发出去

@@ -40,6 +40,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * 手机端「待你决定」交办回报服务（dev-board#2509 Slice 3）。
@@ -408,9 +409,9 @@ public class MobileAssignmentInboxService {
         if (assistantId != null) params.put("assistantId", assistantId);
         params.put("status", statusFilter);
         params.put("limit", limit);
-        return exchangeWithDesktop(userId, target, "LIST", params, outcome -> {
-            if (outcome.timedOut()) {
-                return offlineListResponse(STATUS_TIMEOUT, target.deviceId(), target.deviceName(), target.lastSeenAt());
+        return exchangeWithDesktop(userId, target, "LIST", params, () -> { }, outcome -> {
+            if (outcome.unanswered() != null) {
+                return offlineListResponse(outcome.unanswered(), target.deviceId(), target.deviceName(), target.lastSeenAt());
             }
             if (MobileAssistantRelayException.ASSISTANT_GONE.equals(outcome.code())) throw MobileAssistantRelayException.gone();
             if (!outcome.ok()) {
@@ -427,15 +428,18 @@ public class MobileAssignmentInboxService {
     /**
      * 助理的一次中转（dev-board#2588）：桌面不在线、超时或版本太旧时回 empty 加上状态外壳，桌面拒绝时抛
      * {@link MobileAssistantRelayException}。
+     *
+     * @param reserve 确认电脑在线、真要转过去之前调用（占一次限额，超限在这里抛）；返回的动作在电脑到底没取走时执行（退还）
      */
     CompletableFuture<Map<String, Object>> relayAssistant(Long userId, String requestedDeviceId, String action,
-                                                          Map<String, Object> params, Map<String, Object> empty) {
+                                                          Map<String, Object> params, Map<String, Object> empty,
+                                                          Supplier<Runnable> reserve) {
         TargetDevice target = resolveTargetDevice(userId, requestedDeviceId, true);
         if (target == null) return CompletableFuture.completedFuture(withDesktop(empty, STATUS_NO_DESKTOP, null));
         if (!target.online()) return CompletableFuture.completedFuture(withDesktop(empty, STATUS_OFFLINE, target));
-        return exchangeWithDesktop(userId, target, action, params, outcome -> {
+        return exchangeWithDesktop(userId, target, action, params, reserve.get(), outcome -> {
             // 没来取件可能只是桌面关了中转、或云端刚重启：只有来取过、却不报助理能力的才是「请更新」
-            if (outcome.timedOut()) return withDesktop(empty, STATUS_TIMEOUT, target);
+            if (outcome.unanswered() != null) return withDesktop(empty, outcome.unanswered(), target);
             if (MobileAssistantRelayException.UNKNOWN_ACTION.equals(outcome.code())) {
                 return withDesktop(empty, STATUS_UPDATE_REQUIRED, target);
             }
@@ -468,9 +472,9 @@ public class MobileAssignmentInboxService {
             return CompletableFuture.completedFuture(
                     offlineEntryResponse(STATUS_OFFLINE, target.deviceId(), target.deviceName(), target.lastSeenAt()));
         }
-        return exchangeWithDesktop(userId, target, "DETAIL", Map.of("runId", runId), outcome -> {
-            if (outcome.timedOut()) {
-                return offlineEntryResponse(STATUS_TIMEOUT, target.deviceId(), target.deviceName(), target.lastSeenAt());
+        return exchangeWithDesktop(userId, target, "DETAIL", Map.of("runId", runId), () -> { }, outcome -> {
+            if (outcome.unanswered() != null) {
+                return offlineEntryResponse(outcome.unanswered(), target.deviceId(), target.deviceName(), target.lastSeenAt());
             }
             if (!outcome.ok()) {
                 throw new IllegalArgumentException(outcome.error());
@@ -486,8 +490,8 @@ public class MobileAssignmentInboxService {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("runId", runId);
         params.put("decision", decision);
-        return exchangeWithDesktop(userId, target, "DECIDE", params, outcome -> {
-            if (outcome.timedOut()) return undecidedResponse(STATUS_TIMEOUT, target);
+        return exchangeWithDesktop(userId, target, "DECIDE", params, () -> { }, outcome -> {
+            if (outcome.unanswered() != null) return undecidedResponse(outcome.unanswered(), target);
             if (!outcome.ok()) {
                 throw new IllegalArgumentException(outcome.error());
             }
@@ -566,27 +570,44 @@ public class MobileAssignmentInboxService {
         return fallbackIso;
     }
 
-    /** code：桌面拒绝时的机器码（可空，见 {@link MobileAssistantRelayException}）。 */
-    private record RelayOutcome(boolean ok, boolean timedOut, Map<String, Object> data, String error, String code) {
-        RelayOutcome(boolean ok, boolean timedOut, Map<String, Object> data, String error) {
-            this(ok, timedOut, data, error, null);
-        }
+    /** 电脑在门铃不通时自己来取件：这段时间算在线（见 {@link DesktopStreamService#polled}）。 */
+    public void desktopPolled(Long userId, String deviceId) {
+        if (stream != null) stream.polled(userId, deviceId);
     }
 
-    /** 转给桌面并在它回应（或超时）时用 view 作答；等待期间不占线程。view 在别的线程上跑，语言仍是手机这次请求的。 */
+    /**
+     * unanswered：没等到桌面答复时的状态（{@link #STATUS_TIMEOUT} / {@link #STATUS_OFFLINE}），答了为 null。
+     * code：桌面拒绝时的机器码（可空，见 {@link MobileAssistantRelayException}）。
+     */
+    private record RelayOutcome(boolean ok, String unanswered, Map<String, Object> data, String error, String code) {
+    }
+
+    /**
+     * 转给桌面并在它回应（或超时）时用 view 作答；等待期间不占线程。view 在别的线程上跑，语言仍是手机这次请求的。
+     * notCollected 在电脑始终没有取走这条请求时执行一次。
+     */
     private CompletableFuture<Map<String, Object>> exchangeWithDesktop(Long userId, TargetDevice target, String action,
-                                                                       Map<String, Object> params,
+                                                                       Map<String, Object> params, Runnable notCollected,
                                                                        Function<RelayOutcome, Map<String, Object>> view) {
-        MobileAssignmentRelayStore.Pending pending = relayStore.submit(userId, target.deviceId(), action, params);
+        MobileAssignmentRelayStore.Pending pending;
+        try {
+            pending = relayStore.submit(userId, target.deviceId(), action, params);
+        } catch (RuntimeException e) {
+            notCollected.run();
+            throw e;
+        }
         String language = LangText.localeCode();
         CompletableFuture<Map<String, Object>> answer = pending.future().orTimeout(waitMillis, TimeUnit.MILLISECONDS)
                 .handle((reply, late) -> {
                     // B-1：超时时立即摘除挂起请求（0 秒残留），杜绝取消后的 DECIDE 写操作被桌面端滞后取走执行
                     relayStore.cancel(pending.id());
+                    if (!pending.collected().getAsBoolean()) notCollected.run();
                     return AppLanguageScope.call(language, () -> view.apply(outcomeOf(late == null ? reply : null)));
                 });
         boolean nudged = stream != null && stream.nudge(userId, target.deviceId(), NUDGE_KIND);
-        if (!nudged) {
+        if (!nudged && !stream.isOnline(userId, target.deviceId()) && relayStore.withdrawAsOffline(pending.id())) {
+            log.debug("按门铃时发现桌面已断开，按离线作答：id={}, action={}", pending.id(), action);
+        } else if (!nudged) {
             log.debug("交办手机中转门铃未直达，等待轮询兜底：id={}, action={}", pending.id(), action);
         }
         return answer;
@@ -594,16 +615,19 @@ public class MobileAssignmentInboxService {
 
     @SuppressWarnings("unchecked")
     private static RelayOutcome outcomeOf(Map<String, Object> reply) {
+        if (reply != null && Boolean.TRUE.equals(reply.get("offline"))) {
+            return new RelayOutcome(false, STATUS_OFFLINE, Map.of(), null, null);
+        }
         if (reply == null || Boolean.TRUE.equals(reply.get("timeout"))) {
-            return new RelayOutcome(false, true, Map.of(), null);
+            return new RelayOutcome(false, STATUS_TIMEOUT, Map.of(), null, null);
         }
         if (Boolean.TRUE.equals(reply.get("ok"))) {
-            return new RelayOutcome(true, false, reply.get("data") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of(), null);
+            return new RelayOutcome(true, null, reply.get("data") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of(), null, null);
         }
         String err = reply.get("error") instanceof String s && !s.isBlank()
                 ? s
                 : LangText.of("桌面端暂时无法处理该请求，请稍后重试。", "Desktop could not handle the request. Try again later.");
-        return new RelayOutcome(false, false, Map.of(), err, reply.get("code") instanceof String c ? c : null);
+        return new RelayOutcome(false, null, Map.of(), err, reply.get("code") instanceof String c ? c : null);
     }
 
     private static Map<String, Object> offlineListResponse(String status, String deviceId, String deviceName, String lastSeenAt) {

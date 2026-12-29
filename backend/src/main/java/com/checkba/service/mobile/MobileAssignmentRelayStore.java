@@ -18,8 +18,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 /**
@@ -47,8 +48,12 @@ public class MobileAssignmentRelayStore {
 
     public enum Outcome { OK, STALE, FORBIDDEN }
 
-    public record Pending(String id, CompletableFuture<Map<String, Object>> future) {
+    /** collected：电脑已经取走这条请求。撤回或答完之后不再变化。 */
+    public record Pending(String id, CompletableFuture<Map<String, Object>> future, BooleanSupplier collected) {
     }
+
+    /** 等电脑来取 → 已取走，或在取走之前撤回；两者只会成一个。 */
+    private enum State { WAITING, SENT, WITHDRAWN }
 
     private static final class Request {
         final String id;
@@ -59,7 +64,7 @@ public class MobileAssignmentRelayStore {
         final long createdAt;
         final long seq;
         final CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
-        final AtomicBoolean dispatched = new AtomicBoolean();
+        final AtomicReference<State> state = new AtomicReference<>(State.WAITING);
 
         Request(String id, Long userId, String deviceId, String action, Map<String, Object> params,
                 long createdAt, long seq) {
@@ -133,7 +138,7 @@ public class MobileAssignmentRelayStore {
             byUserDevice.computeIfAbsent(deviceKey(userId, deviceId), k -> ConcurrentHashMap.newKeySet()).add(r.id);
         }
         log.debug("交办手机中转请求登记：id={}, action={}", r.id, action);
-        return new Pending(r.id, r.future);
+        return new Pending(r.id, r.future, () -> r.state.get() == State.SENT);
     }
 
     /** 这个用户同类的等待数。「停止」单独计数：别的请求占满名额时，也要停得下正在花钱的回答。 */
@@ -162,7 +167,7 @@ public class MobileAssignmentRelayStore {
         for (String id : bucket) {
             Request r = requests.get(id);
             if (r != null && userId.equals(r.userId) && deviceId.equals(r.deviceId)
-                    && !expired(r) && !r.dispatched.get()) {
+                    && !expired(r) && r.state.get() == State.WAITING) {
                 mine.add(r);
             }
         }
@@ -174,7 +179,7 @@ public class MobileAssignmentRelayStore {
                         ? MobileAssistantRelayException.ASSISTANTS_DISABLED : MobileAssistantRelayException.UNKNOWN_ACTION));
                 continue;
             }
-            if (r.dispatched.compareAndSet(false, true)) {
+            if (r.state.compareAndSet(State.WAITING, State.SENT)) {
                 out.add(r.toWire());
             }
         }
@@ -226,9 +231,20 @@ public class MobileAssignmentRelayStore {
             removed = removeLocked(r);
         }
         if (removed == null) return false;
+        removed.state.compareAndSet(State.WAITING, State.WITHDRAWN); // take 可能正拿着它：谁先改谁算
         removed.future.complete(timeout());
         log.debug("交办手机中转请求已取消摘除：id={}", id);
         return true;
+    }
+
+    /** 电脑还没取走就撤回，并立即以离线作答；已经取走的不动（继续等它的答复），返回 false。 */
+    boolean withdrawAsOffline(String id) {
+        Request r = id == null ? null : requests.get(id);
+        if (r == null || !r.state.compareAndSet(State.WAITING, State.WITHDRAWN)) return false;
+        synchronized (indexLock) {
+            removeLocked(r);
+        }
+        return r.future.complete(Map.of("ok", false, "offline", true));
     }
 
     @Scheduled(fixedDelay = 10_000)
