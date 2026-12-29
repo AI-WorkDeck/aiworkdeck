@@ -3079,9 +3079,9 @@ public class AgentOrchestrator {
             } catch (Exception ignore) { /* fileId 非数字时保持原值 */ }
         }
 
-        // 法源不可用态（gap P8）：任何工具输出带法宝不可用标记即进入；放行的替代查询附「第几次 / 须标未核实」
+        // 法源不可用态（gap P8 / dev-board#3050）：任何工具输出带法宝不可用标记即进入；记录同回合已查成条文以防误标
         if (guard != null) {
-            guard.lawSource.noteResult(result.success() ? toolName : null, result.output());
+            guard.lawSource.noteResult(toolName, argsJson, result.success(), result.output());
             guard.figures.noteResult(toolName, result.success(), result.output());
             String lookupNotice = guard.lawSource.lookupNotice(toolName);
             if (lookupNotice != null) {
@@ -5822,6 +5822,14 @@ public class AgentOrchestrator {
 
             // 3.7 纠正后仍是口头完成（office-tier1）：如实补一句「没改成」，不再追问
             if (!summaryOnly) {
+                // 法源不可用且补标轮后仍未标「未核实」或仍自称已核实（dev-board#3050）：由服务端兜底附上标注
+                String lawSourceNotice = guard.lawSource.finalNotice(content);
+                if (lawSourceNotice != null) {
+                    log.warn("[LawSourceDown] corrective round still omitted unverified marker in {}, appending notice",
+                            conversationId);
+                    sendTextDelta(guard, lawSourceNotice);
+                    content = content + lawSourceNotice;
+                }
                 // 更正轮之后算式仍不一致（dev-board#1922）：把代码复算结果如实附上
                 String figuresNotice = guard.figures.finalNotice(content);
                 if (figuresNotice != null) {
