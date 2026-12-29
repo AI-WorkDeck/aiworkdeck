@@ -18,12 +18,13 @@ const view = (over = {}) => ({ available: true, enabled: true, pending: [PENDING
 
 function mount(api = {}, confirm = true) {
   const log = []
-  const names = ['getRemoteAccess', 'setRemoteAccessEnabled', 'decideRemoteDevice', 'revokeRemoteDevice', 'AwdSwitch',
+  const names = ['getRemoteAccess', 'setRemoteAccessEnabled', 'startAddingRemoteDevice', 'decideRemoteDevice', 'revokeRemoteDevice', 'AwdSwitch',
     'SettingsSection', 'SettingsRow', 'formatDateTime', 'showDialog', 'uni', 'errorText']
   const body = script.content.replace(/^import .*$/gm, '').replace('export default {', 'return {')
   const options = new Function(...names, body)(
     api.get || (async () => view()),
     async (on) => { log.push(['toggle', on]); return view({ enabled: on }) },
+    async () => { log.push(['add']); return view({ addingUntil: 5 }) },
     api.decide || (async (id, allow) => { log.push(['decide', id, allow]); return view({ pending: [] }) }),
     async (id) => { log.push(['revoke', id]); return view({ devices: [] }) },
     {}, {}, {}, (ms) => `t${ms}`,
@@ -66,6 +67,23 @@ test('allow, deny and revoke act on the chosen device; revoke asks first', async
   const no = mount({}, false)
   await no.vm.onRevoke(DEVICE)
   assert.deepEqual(no.log.map(([k]) => k), ['dialog'])
+})
+
+test('adding a device is one click away at any time; open shows until when, used up says what to do first', async () => {
+  const { vm, log } = mount()
+  await vm.onAdd()
+  assert.deepEqual(log, [['add']])
+  const words = (over) => html(view({ pending: [], ...over }))
+  const idle = await words({})
+  assert.match(idle, /remoteAccess\.addNote/)
+  const open = await words({ addingUntil: 5 })
+  assert.match(open, /remoteAccess\.addingOpen:[^<]*t5/)
+  const used = await words({ addingUntil: 5, addingUsedUp: true })
+  assert.match(used, /remoteAccess\.addingUsedUp/)
+  assert.doesNotMatch(used, /remoteAccess\.addingOpen/)
+  for (const page of [idle, open, used]) assert.match(page, /<button[^>]*>remoteAccess\.add</)
+  assert.doesNotMatch(await words({ enabled: false }), /remoteAccess\.add</)
+  assert.match(await words({ enabled: false }), /remoteAccess\.signOutNote/)
 })
 
 test('a refresh asked before an action cannot bring the old state back', async () => {
