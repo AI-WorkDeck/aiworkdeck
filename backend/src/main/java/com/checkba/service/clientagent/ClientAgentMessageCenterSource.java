@@ -9,6 +9,7 @@ import com.checkba.service.ProjectMemberService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.account.TopUp;
 import com.checkba.service.messagecenter.MessageCenterSource;
+import com.checkba.util.LogSafe;
 import com.checkba.version.CloudSyncService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,7 +55,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
     @Override
     public Snapshot list(Long userId, int limit) {
         try { return listOrThrow(userId, limit); }
-        catch (RuntimeException e) { log.warn("client agent to-dos unavailable: {}", e.toString()); throw e; }
+        catch (RuntimeException e) { log.warn("client agent to-dos unavailable: {}", LogSafe.why(e)); throw e; }
     }
 
     private Snapshot listOrThrow(Long userId, int limit) {
@@ -77,7 +78,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
                     try {
                         Entry e = outdated(local);
                         if (e != null) notices.add(e);
-                    } catch (java.io.IOException | RuntimeException e) { compared = false; log.warn("client agent: updates of project {} not compared: {}", local, e.toString()); }
+                    } catch (java.io.IOException | RuntimeException e) { compared = false; log.warn("client agent: updates of project {} not compared: {}", local, LogSafe.why(e)); }
                 }
                 if (!compared) throw new IllegalStateException("updates not compared");
             } catch (RuntimeException e) { unavailable.add("client-agent:" + group.getKey().getId()); }

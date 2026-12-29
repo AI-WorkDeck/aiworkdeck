@@ -57,7 +57,7 @@
           <text>{{ $t('vault.localAiMissing', { name: f }) }} </text>
           <text v-if="localAi.canChange" class="vault-link-btn" role="button" tabindex="0" @tap="applyLocalAi(f, false)" @keydown.enter="applyLocalAi(f, false)">{{ $t('vault.localAiGone') }}</text>
         </view>
-        <view v-if="!localAi.canChange" class="vault-sync-issue warn"><text>{{ $t('vault.localAiAskAdmin') }}</text></view>
+        <view v-if="!localAi.canChange && !(localAi.unreadable && localAi.canRewrite)" class="vault-sync-issue warn"><text>{{ $t('vault.localAiAskAdmin') }}</text></view>
       </view>
       <input
         v-model="query"

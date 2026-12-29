@@ -8,6 +8,7 @@ import com.checkba.service.ProjectService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultService;
+import com.checkba.util.LogSafe;
 import com.checkba.version.CloudSyncService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -209,7 +210,7 @@ public class ClientAgentBuilderService {
             Path root = vault.rootIfPresent();
             if (!(agent.get("agentId") instanceof Number agentId) || !(agent.get("version") instanceof Number version) || root == null) return;
             settings.set(PUBLISHED_KEY + projectId, json.writeValueAsString(ClientAgentPublishedCopy.of(root.toString(), agentId.longValue(), version.longValue(), def.folders(), snap)));
-        } catch (IOException | RuntimeException e) { log.warn("client agent: published copy of project {} not remembered: {}", projectId, e.toString()); }
+        } catch (IOException | RuntimeException e) { log.warn("client agent: published copy of project {} not remembered: {}", projectId, LogSafe.why(e)); }
     }
 
     private void forgetPublished(Long projectId) {

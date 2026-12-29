@@ -209,6 +209,7 @@ export default {
 .vh-answer.vh-muted { flex-direction: row; align-items: center; gap: 8px; color: var(--awd-text-3); }
 .vh-answer-error { flex-direction: row; align-items: center; gap: 12px; color: var(--awd-danger-text); }
 .vh-coverage { font-size: 12px; color: var(--awd-text-2); }
+.vh-coverage .vh-link { margin-inline-start: 6px; }
 .vh-answer-text { white-space: pre-wrap; line-height: 1.7; overflow-wrap: anywhere; }
 .vh-section { font-size: 12px; font-weight: 600; color: var(--awd-text-2); }
 .vh-sources { display: flex; flex-direction: column; gap: 2px; }
