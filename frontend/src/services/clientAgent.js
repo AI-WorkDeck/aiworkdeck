@@ -11,6 +11,8 @@ const builder = (path, method = 'GET', body, extra = {}) =>
 
 export const clientAgentFolders = () => builder('/folders')
 export const clientAgentProject = projectId => builder(`/projects/${projectId}`)
+// The same case on this server itself (its own web pages); a computer's backend answers 404.
+export const serverClientAgent = projectId => api.request({ url: `/api/projects/${projectId}/client-agent`, method: 'GET' }).then(data)
 export const clientAgentUpdates = (projectId, agentId, version) => builder(`/projects/${projectId}/updates?agentId=${Number(agentId) || 0}&version=${Number(version) || 0}`)
 export const saveClientAgentDraft = (projectId, definition) => builder(`/projects/${projectId}/draft`, 'PUT', definition)
 export const testClientAgent = (projectId, definition, question, history) =>

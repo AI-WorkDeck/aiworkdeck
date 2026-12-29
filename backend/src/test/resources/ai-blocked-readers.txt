@@ -146,7 +146,8 @@ ProjectFilePdfLocateController 1
 ProjectFilePdfService 2
 ProjectObjectTransferService 5
 ProjectRepoService 14
-ProjectService 2
+ProjectCleanupService 1
+ProjectService 1
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14

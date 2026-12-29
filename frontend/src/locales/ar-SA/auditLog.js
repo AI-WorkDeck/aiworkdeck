@@ -62,6 +62,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "تم إلغاء رمز الجهاز",
     "PROJECT_SHARED": "تمت إضافة المشروع إلى مكتبة القضايا",
     "PROJECT_CHECKOUT": "تنزيل ملف القضية إلى جهاز لأول مرة",
+    "PROJECT_DELETED": "حُذف المشروع",
     "PROJECT_MEMBER_ADDED": "تمت إضافة عضو إلى المشروع",
     "PROJECT_MEMBER_REMOVED": "تمت إزالة عضو من المشروع",
     "PROJECT_MEMBER_ROLE_CHANGED": "تم تغيير دور عضو في المشروع",
