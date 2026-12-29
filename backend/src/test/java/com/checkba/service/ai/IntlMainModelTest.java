@@ -361,7 +361,7 @@ class IntlMainModelTest {
         assertEquals(Map.of("X-AWD-Person-Country", "US"), headers("awdai_a", OPUS));
         assertEquals(Map.of(), headers("awdai_a", V4));
         assertEquals(Map.of(), headers("sk-or-x", OPUS));
-        assertEquals(OPUS, models.modelForOtherProcess(OPUS));
+        assertEquals(V4, models.modelForOtherProcess(OPUS), "the other process cannot name anybody, so it never gets one");
         assertEquals("", ReflectionTestUtils.invokeMethod(models, "askerKey", OPUS));
         assertEquals(":asker=9", PlatformAiUserScope.callAskedBy(9L, () -> ReflectionTestUtils.<String>invokeMethod(models, "askerKey", OPUS)));
 
@@ -369,7 +369,7 @@ class IntlMainModelTest {
         catalog.current();
         assertEquals(List.of("US", "unknown"), lists);
         assertEquals(Map.of("X-AWD-Person-Country", "unknown"), headers("awdai_a", OPUS));
-        assertEquals(V4, models.modelForOtherProcess(OPUS), "the other process cannot name anybody");
+        assertEquals(V4, models.modelForOtherProcess(OPUS));
         assertEquals(KIMI, models.modelForOtherProcess(KIMI));
 
         gateway = false;

@@ -1670,11 +1670,11 @@ public class ChatModelFactory {
 
     /**
      * For another process of ours that calls the website gateway itself (pptx-service) and cannot say whom it asks for: on a
-     * server, a closed-weight model only while the region check allows it, else the open-weight default. Everything else unchanged.
+     * server always the open-weight default instead of a closed-weight model. Everything else unchanged.
      */
     public String modelForOtherProcess(String modelId) {
         if (!AiRegionPolicy.isClosedWeight(modelId) || regionPolicy().personCountriesForCall() == null
-                || !platformAiChannel.apiKey().startsWith("awdai_") || regionPolicy().allowsPlatform(modelId)) return modelId;
+                || !platformAiChannel.apiKey().startsWith("awdai_")) return modelId;
         String preferred = platformModelCatalog.current().defaultModel();
         return AiRegionPolicy.isClosedWeight(preferred) ? intlDefaultModel() : preferred;
     }
