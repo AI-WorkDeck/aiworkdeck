@@ -368,10 +368,15 @@ public class LocalProjectService {
         if (projectId == null) {
             return new ReconcileResult(0, false, false, 0, false);
         }
+        return withReconciliationLock(projectId, () -> doReconcileProject(projectId));
+    }
+
+    /** 收件发布与目录对账互斥：不能把已落盘、尚未登记的快照误认成本机编辑。网络下载不得在此锁内。 */
+    public <T> T withReconciliationLock(Long projectId, java.util.function.Supplier<T> body) {
         java.util.concurrent.locks.ReentrantLock projectLock = lockForProject(projectId);
         projectLock.lock();
         try {
-            return doReconcileProject(projectId);
+            return body.get();
         } finally {
             projectLock.unlock();
         }

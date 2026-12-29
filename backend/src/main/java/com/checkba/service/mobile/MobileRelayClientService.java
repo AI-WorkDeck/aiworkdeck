@@ -766,6 +766,7 @@ public class MobileRelayClientService {
     private final ProjectFileService projectFileService;
     @Autowired(required=false) private MobileCaptureMoveFiles captureMoveFiles;
     @Autowired private DocumentMirrorWriter documentMirror;
+    @Autowired private com.checkba.service.LocalProjectService localProjects;
     @Autowired(required=false) private MobileCaptureOrganizationService captureOrganization;
     /** 「录音自动转写并生成笔录」（dev-board#1888）：开关关闭时它什么都不做；@Lazy 免得把转写链路拉进本类的启动顺序。 */
     @Autowired(required=false) @org.springframework.context.annotation.Lazy
@@ -1721,7 +1722,9 @@ public class MobileRelayClientService {
             ackDocument(item, itemId);
             return;
         }
-        ProjectFile root = ensureFolder(projectId, null, docRoot, userId);
+        ProjectFile root = localProjects.withReconciliationLock(projectId, () -> projectFileService.getFilesByParent(projectId, null).stream()
+                .filter(f -> Boolean.TRUE.equals(f.getIsFolder()) && docRoot.equals(f.getName()))
+                .findFirst().orElseGet(() -> projectFileService.createFolderQuietly(projectId, null, docRoot, userId)));
 
         String token = currentToken();
         if (token == null) { receipt(item, "failed", "connection"); return; }
@@ -1745,8 +1748,12 @@ public class MobileRelayClientService {
             try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
                 storageServiceFactory.getStorageService().save(tmpPath, in);
             }
-            documentMirror.replace(projectId, tmpPath, finalPath, snapshot, () -> projectFileService.createOrUpdateFile(
-                    projectId, root.getId(), landedName, ext, item.path("fileSize").asLong(0), finalPath, null, userId));
+            // 与本机目录导入/对账同锁，顺序始终为目录锁 → 内容写入锁；下载已在锁外完成。
+            localProjects.withReconciliationLock(projectId, () -> {
+                documentMirror.replace(projectId, tmpPath, finalPath, snapshot, () -> projectFileService.registerMirroredFile(
+                        projectId, root.getId(), landedName, ext, item.path("fileSize").asLong(0), finalPath, userId));
+                return null;
+            });
         } catch (Exception e) {
             log.warn("手机同步：插件文档 {} 落盘失败，留待下轮重试", itemId, LogSafe.trace(e));
             try {
