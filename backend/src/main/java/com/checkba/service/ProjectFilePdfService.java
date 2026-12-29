@@ -34,7 +34,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 资源管理器右键「转为 PDF」与多选「合并为 PDF」（dev-board#1291）。
@@ -78,6 +80,9 @@ public class ProjectFilePdfService {
     private final LibreOfficePdfConverter libreOfficePdfConverter;
     private final LitigationPngService litigationPngService;
 
+    /** 进行中的合并 → 正在处理第几份（从 1 起，已是 PDF 的也算一份）。只在内存里，合并结束即移除（dev-board#2485）。 */
+    private final Map<String, Integer> mergeProgress = new ConcurrentHashMap<>();
+
     /**
      * 将单个项目文件（Word/PPT/Excel/图片）转为 PDF 并保存在同一目录下（同名自动加序号）。
      */
@@ -113,6 +118,21 @@ public class ProjectFilePdfService {
     /** 同 {@link #mergeFilesToPdf}，另报告各 Word 文件里按最终稿视图隐去的修订总数（dev-board#1967）。 */
     @Transactional
     public PdfConversion mergeFilesToPdfReport(Long projectId, List<Long> fileIds, Long userId) {
+        return mergeFilesToPdfReport(projectId, fileIds, userId, null);
+    }
+
+    /** 当前用户这次合并正在处理第几份；没有这次合并或已结束时为 0。 */
+    public int mergeProgress(Long projectId, String progressId, Long userId) {
+        return mergeProgress.getOrDefault(progressKey(projectId, progressId, userId), 0);
+    }
+
+    private static String progressKey(Long projectId, String progressId, Long userId) {
+        return userId + ":" + projectId + ":" + progressId;
+    }
+
+    /** 同上；progressId 非空时，合并期间可用 {@link #mergeProgress} 读到第几份。 */
+    @Transactional
+    public PdfConversion mergeFilesToPdfReport(Long projectId, List<Long> fileIds, Long userId, String progressId) {
         if (fileIds == null || fileIds.isEmpty()) {
             throw new IllegalArgumentException(LangText.of("请至少选择 2 个文件进行合并", "Please select at least 2 files to merge"));
         }
@@ -137,7 +157,12 @@ public class ProjectFilePdfService {
         try (PDDocument dest = new PDDocument();
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PDFMergerUtility merger = new PDFMergerUtility();
+            int current = 0;
             for (ProjectFile src : sources) {
+                current++;
+                if (StringUtils.hasText(progressId)) {
+                    mergeProgress.put(progressKey(projectId, progressId, userId), current);
+                }
                 byte[] singlePdf = convertSingleFileToPdfBytes(src, hidden);
                 PDDocument doc = Loader.loadPDF(singlePdf);
                 if (doc.isEncrypted()) {
@@ -159,6 +184,9 @@ public class ProjectFilePdfService {
                     "合并 PDF 失败: " + e.getMessage(),
                     "Failed to merge PDFs: " + e.getMessage()), e);
         } finally {
+            if (StringUtils.hasText(progressId)) {
+                mergeProgress.remove(progressKey(projectId, progressId, userId));
+            }
             for (PDDocument d : opened) {
                 try {
                     d.close();

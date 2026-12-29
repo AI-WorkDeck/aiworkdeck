@@ -90,6 +90,7 @@ public class DesktopAssistantCopyImportService {
             previous=time;
             var message=new ProjectAiMessage();message.setProjectId(projectId);message.setUserId(session.userId());
             message.setConversationId(conversationId);message.setRole(role);message.setContent(content);message.setCreatedAt(time);
+            if(role.equals("ASSISTANT"))message.setAigcLabel(AigcLabel.received(row.path("aigc")));
             // No sourceChannel: unlike an Office mirror this is a new, ordinary, editable conversation.
             imported.add(message);
         }

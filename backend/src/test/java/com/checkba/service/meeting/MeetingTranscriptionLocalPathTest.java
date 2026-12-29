@@ -223,6 +223,44 @@ class MeetingTranscriptionLocalPathTest {
     }
 
     @Test
+    @DisplayName("重新提交后，上一次的线程失败收尾不影响新这次：不判失败，也不让新这次被当成「上次被中断」")
+    void lateFailureOfAnEarlierAttemptLeavesTheNewOneAlone() throws Exception {
+        CountDownLatch firstRunning = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        CountDownLatch secondRunning = new CountDownLatch(1);
+        CountDownLatch releaseSecond = new CountDownLatch(1);
+        when(localAsr.transcribe(any(File.class))).thenAnswer(inv -> {
+            firstRunning.countDown();
+            releaseFirst.await(3, TimeUnit.SECONDS);
+            throw new IllegalStateException("旧的一次失败");
+        }).thenAnswer(inv -> {
+            secondRunning.countDown();
+            releaseSecond.await(3, TimeUnit.SECONDS);
+            return LOCAL_JSON;
+        });
+
+        MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
+        MeetingTranscriptionService service = service();
+        service.startTranscription(7L);
+        assertTrue(firstRunning.await(3, TimeUnit.SECONDS));
+        String first = m.getAttemptId();
+
+        m.setStatus(MeetingRecording.STATUS_FAILED);
+        service.startTranscription(7L);
+        String second = m.getAttemptId();
+        assertNotEquals(first, second);
+
+        releaseFirst.countDown();
+        assertTrue(secondRunning.await(3, TimeUnit.SECONDS));
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, service.refreshIfNeeded(m).getStatus());
+        assertNull(m.getError());
+
+        releaseSecond.countDown();
+        awaitUntil(() -> MeetingRecording.STATUS_TRANSCRIBED.equals(m.getStatus()));
+        assertEquals(second, m.getAttemptId());
+    }
+
+    @Test
     @DisplayName("isConfigured 按档分：local 档要求服务起着且模型已下，只起服务不算")
     void configuredRequiresBothServiceAndModel() {
         assertTrue(service().isConfigured());

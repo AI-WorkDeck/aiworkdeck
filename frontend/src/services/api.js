@@ -2788,17 +2788,26 @@ export function convertFileToPdf(projectId, fileId) {
 }
 
 // 多个文件分别转 PDF 后合并为一个 PDF（dev-board#1291）
-export function mergeFilesToPdf(projectId, fileIds) {
+// progressId：合并期间凭它用 getMergePdfProgress 读正在处理第几份（dev-board#2485）
+export function mergeFilesToPdf(projectId, fileIds, progressId) {
   return request({
     url: `/api/projects/${projectId}/files/batch/merge-pdf`,
     method: 'POST',
     timeout: 180000,
     data: {
       fileIds,
+      progressId,
     },
     header: {
       'Content-Type': 'application/json',
     },
+  });
+}
+
+export function getMergePdfProgress(projectId, progressId) {
+  return request({
+    url: `/api/projects/${projectId}/files/batch/merge-pdf/progress?progressId=${encodeURIComponent(progressId)}`,
+    method: 'GET',
   });
 }
 
@@ -5634,6 +5643,11 @@ export const getVaultHistory = (path, before) =>
 export const revertVaultFile = (path, revision) => vaultCall('/sync/revert', 'POST', { path, revision });
 export const setVaultFolderLock = (folder, locked) => vaultCall('/sync/lock', 'POST', { folder, locked: !!locked });
 // 内置公开合同模板库（dev-board#2563）：目录、只读预览、幂等导入、安全本机路径解析
+// Folders only AI on this computer may read (dev-board#3009)
+export const getVaultLocalAiFolders = () => vaultCall('/local-ai-folders');
+export const setVaultLocalAiFolder = (folder, on) => vaultCall('/local-ai-folders', 'POST', { folder, on });
+export const rewriteVaultLocalAiFolders = () => vaultCall('/local-ai-folders', 'POST', { rewrite: true });
+export const getVaultLocalAiSetup = () => vaultCall('/local-ai');
 export const getVaultStarterTemplates = () => vaultCall('/starter-templates');
 export const previewVaultStarterTemplate = (id) =>
   vaultCall(`/starter-templates/preview?id=${encodeURIComponent(id)}`);

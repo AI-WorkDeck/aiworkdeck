@@ -26,6 +26,7 @@
 - 要同意条款或付款的，AI 不启动，回 `ACCOUNT_ON_COMPUTER`；联网失败回 `COMPUTER_NOT_READY`。
 - 忙时拒绝（`AI_BUSY`），不排队、不插话。
 - 同一 `requestId` 重发回上次的结果，不查账户、不再跑；内容不同、或回答的不是同一道提问，回 `MESSAGE_ID_REUSED`（提问编号存在 `AgentChatRequest.remoteQuestionId`）。收件箱里存的是 `remote-` + 编号。
+- 用过「只用本机 AI」笔记的对话（`ProjectAiMessageService.localOnly`，dev-board#3009）发、答、停、读都回 `CONVERSATION_GONE`，在 `requireConversation` 里查。**重发不经过它**，`start` 里另查一次：还没起跑的那条作废。设了「只用本机 AI」的项目由 `readable` 回 `CONTENT_WITHHELD`，发消息在 `prepare` 和 `start` 各查一次。新增动作两处都要核对。
 - 存下以后没起跑（电脑正在重启、已过有效期）要 `discardUnstarted`，让出编号。
 - 退出登录、关远程访问、换账户时，停掉在跑的远程轮，丢掉还没跑的远程消息；电脑自己发起的不动。`accountConnected()` 取不到账户编号时只停回答，名单和开关留着。**单独撤销一台设备不停在跑的回答**：一轮不记是哪台设备发起的。那一轮只能查看，撤销后那台设备也看不到结果。
 - 云端限次：每人每分钟 6 条、总尝试 30 次。停止不限；中转队列里停止（`CHAT_STOP`、`WB_STOP`）也单独计数，新增停止动作要加进 `MobileAssignmentRelayStore.STOPS`。同一项目里同一编号 10 分钟内重发不占条数，只记项目号和编号，不记正文；读不出项目号或编号的按新消息占。同一编号几份同时在路上，全被拒才退还。电脑明确拒绝、没取走时退还；取走了没回应的不退。

@@ -164,7 +164,6 @@ export default {
   "deStepReview": "2 Vérifier",
   "deStepCreate": "3 Créer une copie",
   "deSelectedStrategies": "{count} sélectionné(s)",
-  "deReviewNotice": "Vérifiez l'aperçu et les avis avant de créer une copie.",
   "deWorkflow": "Sélectionner l'original → Aperçu et création de copie → Modifier la copie → Restaurer localement. Les onglets de documents ne changent pas la barre latérale.",
   "deResultEditing": "La copie anonymisée est ouverte en modification. La sélection ici ne suit pas automatiquement les changements d'onglets de documents.",
   "dePdfResult": "Le PDF anonymisé est ouvert en consultation. Cette copie rastérisée ne peut pas être directement modifiée ni restaurée.",
