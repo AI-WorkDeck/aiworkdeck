@@ -7,6 +7,7 @@ AWD_BACKUP_TEST_PG=1 also runs the database export; it needs a throwaway Postgre
 """
 import ast
 import contextlib
+import errno
 import gzip
 import importlib.util
 import io
@@ -834,7 +835,8 @@ class Process(Case):
 
     def start(self, *args, **kw):
         env = {"PATH": os.environ["PATH"], "OSS_ACCESS_KEY_ID": "backup", "OSS_ACCESS_KEY_SECRET": "secret-backup", "LC_ALL": "C"}
-        return subprocess.Popen([sys.executable, "-I", SCRIPT] + list(args) + ["--config", os.path.join(self.tmp, "conf-backup.json")],
+        # -B: under test_disk_full, root would leave truncated caches in Python's own library.
+        return subprocess.Popen([sys.executable, "-I", "-B", SCRIPT] + list(args) + ["--config", os.path.join(self.tmp, "conf-backup.json")],
                                 env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
 
     def test_killed_half_way(self):
@@ -861,15 +863,31 @@ class Process(Case):
         self.assertEqual(self.restore()[0]["missing"], [])
 
     def test_disk_full(self):
-        """No file may grow past 4 KB, which is what a full disk does to the manifest."""
+        """No file may grow past 4 KB, which is what a full disk does: first to the state, then to the manifest."""
         def limit():
             signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
             resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
         p = self.start("backup", preexec_fn=limit)
         out = p.communicate()[0].decode()
         self.assertEqual(p.returncode, 1, out)
-        self.assertIn("File too large", out)
+        self.assertIn("失败：OperationalError", out)
         self.assertNotIn("Traceback", out)
+        self.assertEqual(self.snapshots(), [])
+
+        finish, old = B.Backup.finish, resource.getrlimit(resource.RLIMIT_FSIZE)
+        def full(backup, work):
+            resource.setrlimit(resource.RLIMIT_FSIZE, (4096, old[1]))
+            try:
+                finish(backup, work)
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, old)
+        self.addCleanup(signal.signal, signal.SIGXFSZ, signal.signal(signal.SIGXFSZ, signal.SIG_IGN))
+        B.Backup.finish = full
+        self.addCleanup(setattr, B.Backup, "finish", finish)
+        with self.assertRaises(OSError) as e:
+            self.backup()
+        self.assertEqual(e.exception.errno, errno.EFBIG)
+        self.assertEqual(len(self.fake.objects), 30)
         self.assertEqual(self.snapshots(), [])
 
     def test_rules_command(self):
