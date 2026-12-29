@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "請按內建契約審查流程審查目前契約，識別核心風險條款，並以修訂或批註方式給出修改建議。",
   "thinkingProcess": "思考過程",
   "toolFailedSuffix": "（失敗）",
+  "toolUnknownSuffix": "（結果未確認，請核對文件）",
   "colon": "：",
   "planLabel": "計畫",
   "proceedWithPlan": "按此計畫推進",

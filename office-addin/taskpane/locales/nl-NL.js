@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "Beoordeel alstublieft het huidige contract met de ingebouwde workflow voor contractbeoordeling, identificeer de belangrijkste risicoclausules en pas revisiesuggesties toe als bijgehouden wijzigingen of opmerkingen.",
   "thinkingProcess": "Denken",
   "toolFailedSuffix": " (mislukt)",
+  "toolUnknownSuffix": " (niet bevestigd — controleer het document)",
   "colon": ": ",
   "planLabel": "Plan",
   "proceedWithPlan": "Doorgaan met dit plan",

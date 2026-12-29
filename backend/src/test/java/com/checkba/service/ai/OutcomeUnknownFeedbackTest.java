@@ -20,8 +20,12 @@ class OutcomeUnknownFeedbackTest {
     @Test
     void bridgeTimeoutIsRecognisedAsOutcomeUnknown() {
         assertTrue(AgentOrchestrator.outcomeUnknown(EditorBridgeService.TIMEOUT_RESULT_JSON));
+        assertTrue(AgentOrchestrator.outcomeUnknown(OfficeBridgeService.timeoutResultJson(30)));
+        assertTrue(AgentOrchestrator.outcomeUnknown(
+                "{\"error\":\"host failed after write\",\"partialResult\":{\"operation\":\"save\",\"outcomeUnknown\":true,\"retryable\":false}}"));
         assertFalse(AgentOrchestrator.outcomeUnknown("{\"error\": \"文件不存在\"}"));
         assertFalse(AgentOrchestrator.outcomeUnknown("{\"error\": \"x\", \"outcomeUnknown\": false}"));
+        assertFalse(AgentOrchestrator.outcomeUnknown("{\"error\": \"x\", \"partialResult\": {\"outcomeUnknown\": false}}"));
         assertFalse(AgentOrchestrator.outcomeUnknown("Error: outcomeUnknown mentioned in plain text"));
         assertFalse(AgentOrchestrator.outcomeUnknown(null));
     }

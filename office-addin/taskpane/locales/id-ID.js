@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "Silakan tinjau kontrak saat ini menggunakan workflow contract review bawaan, identifikasi klausul berisiko utama, dan terapkan saran revisi sebagai tracked changes atau komentar.",
   "thinkingProcess": "Berpikir",
   "toolFailedSuffix": " (gagal)",
+  "toolUnknownSuffix": " (belum terkonfirmasi — periksa dokumen)",
   "colon": ": ",
   "planLabel": "Rencana",
   "proceedWithPlan": "Lanjutkan dengan rencana ini",

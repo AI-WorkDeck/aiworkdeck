@@ -147,6 +147,9 @@ class MobileRelayStoreServiceTest {
         assertEquals(1000, result.storedCount(), "storedCount 应该等于上限，不多不少");
         assertEquals(1000, service.listDirectory(1L).size(),
             "数据库里实际存下的行数必须等于上限——截断而不是静默丢弃或异常拒绝整批");
+        assertTrue(dirRepository.findByUserIdAndDeviceId(1L, "dev-a").stream()
+                .allMatch(row -> Boolean.TRUE.equals(row.getDirectoryTruncated())),
+            "dev-board#2270: 截断后的目录行必须持久化 directoryTruncated=true 供 /api/mobile/catalog 输出");
     }
 
     @Test
@@ -163,6 +166,9 @@ class MobileRelayStoreServiceTest {
         assertEquals(2, result.totalCount());
         assertEquals(2, result.storedCount());
         assertEquals(2, service.listDirectory(1L).size());
+        assertTrue(dirRepository.findByUserIdAndDeviceId(1L, "dev-a").stream()
+                .noneMatch(row -> Boolean.TRUE.equals(row.getDirectoryTruncated())),
+            "未截断的目录行不应带 directoryTruncated=true");
     }
 
     @Test

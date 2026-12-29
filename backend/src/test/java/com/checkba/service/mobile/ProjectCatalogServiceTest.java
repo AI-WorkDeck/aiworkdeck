@@ -135,4 +135,28 @@ class ProjectCatalogServiceTest {
         assertEquals(1024L,resultFiles.get(0).get("size"),"Downloads use real blob length despite stale metadata");
         assertEquals("a",resultFiles.get(1).get("deviceId"));assertEquals("1",resultFiles.get(1).get("projectKey"));
     }
+
+    @Test void truncatedDesktopDirectoryMarksEveryDesktopLocationEvenWhenMergedCountShrinks() {
+        // dev-board#2270: two truncated rows sharing a projectUid merge into 1 catalog project (<1000),
+        // so clients cannot infer truncation by counting items; each desktop location must carry truncated=true.
+        String sharedUid = UUID.randomUUID().toString();
+        MobileProjectDir a1 = desktop("dev-trunc", "1", "Shared A", sharedUid, null);
+        a1.setDirectoryTruncated(true);
+        MobileProjectDir a2 = desktop("dev-trunc", "2", "Shared A copy", sharedUid, null);
+        a2.setDirectoryTruncated(true);
+        MobileProjectDir b1 = desktop("dev-full", "1", "Full B", UUID.randomUUID().toString(), null);
+        when(dirs.findByUserIdOrderByUpdatedAtDesc(1L)).thenReturn(List.of(a1, a2, b1));
+
+        var catalog = service.catalog(1L);
+        assertEquals(2, catalog.size());
+        var sharedLocs = (List<Map<String, Object>>) catalog.get(0).get("locations");
+        assertEquals(2, sharedLocs.size());
+        for (Map<String, Object> loc : sharedLocs) {
+            assertEquals("dev-trunc", loc.get("deviceId"));
+            assertEquals(Boolean.TRUE, loc.get("truncated"));
+        }
+        var fullLocs = (List<Map<String, Object>>) catalog.get(1).get("locations");
+        assertEquals(1, fullLocs.size());
+        assertFalse(fullLocs.get(0).containsKey("truncated"));
+    }
 }

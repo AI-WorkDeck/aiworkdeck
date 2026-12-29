@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "يرجى مراجعة العقد الحالي باستخدام سير عمل مراجعة العقود المدمج، وتحديد البنود الرئيسية ذات المخاطر، وتطبيق اقتراحات المراجعة كتغييرات متتبعة أو تعليقات.",
   "thinkingProcess": "جارٍ التفكير",
   "toolFailedSuffix": " (فشل)",
+  "toolUnknownSuffix": " (غير مؤكد — يرجى مراجعة المستند)",
   "colon": ": ",
   "planLabel": "الخطة",
   "proceedWithPlan": "المتابعة بهذه الخطة",

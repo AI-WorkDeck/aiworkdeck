@@ -3688,15 +3688,25 @@ public class AgentOrchestrator {
             + "and do NOT claim it succeeded or that it failed. Tell the user plainly, in ordinary words without tool names, that this step "
             + "is not confirmed and ask them to check it in the editor before you continue.)";
 
-    /** 工具回执自己声明结局未知（{@code "outcomeUnknown": true}，如 EditorBridgeService.TIMEOUT_RESULT_JSON）。 */
+    /**
+     * 工具回执自己声明结局未知（{@code "outcomeUnknown": true}），涵盖：
+     * 顶层声明（{@link EditorBridgeService#TIMEOUT_RESULT_JSON}、{@link OfficeBridgeService#timeoutResultJson}）
+     * 与 Office/WPS 插件部分执行失败回执（{@code partialResult.outcomeUnknown == true}）。
+     */
     static boolean outcomeUnknown(String output) {
         if (output == null || !output.contains("outcomeUnknown")) return false;
         try {
-            Object v = cn.hutool.json.JSONUtil.parseObj(output.trim()).get("outcomeUnknown");
-            return Boolean.TRUE.equals(v) || "true".equals(String.valueOf(v));
+            cn.hutool.json.JSONObject obj = cn.hutool.json.JSONUtil.parseObj(output.trim());
+            if (isTrueFlag(obj.get("outcomeUnknown"))) return true;
+            cn.hutool.json.JSONObject partial = obj.getJSONObject("partialResult");
+            return partial != null && isTrueFlag(partial.get("outcomeUnknown"));
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private static boolean isTrueFlag(Object v) {
+        return Boolean.TRUE.equals(v) || "true".equals(String.valueOf(v));
     }
 
     /** 注册表没标只读、但改不到用户任何东西的工具（dev-board#2894）：执行计划、读技能说明、切换打开的文档。 */
@@ -9814,6 +9824,10 @@ public class AgentOrchestrator {
         }
         // 远程一轮的拒绝已写明不可重试：下面那句「改正参数重试同一步」会把它说反
         if (com.checkba.service.mobile.RemoteTurnPolicy.isToolRefusal(result)) {
+            return result;
+        }
+        // 结局未知（桥超时 / 插件部分写入未确认）不能诱导模型改正参数重试同一步（dev-board#471/#2279）
+        if (outcomeUnknown(result)) {
             return result;
         }
         guard.consecutiveFailures++;

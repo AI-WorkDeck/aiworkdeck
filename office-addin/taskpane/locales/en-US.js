@@ -167,6 +167,7 @@ export const EN = {
   // ---- ChatView.vue：消息气泡 ----
   thinkingProcess: 'Thinking',
   toolFailedSuffix: ' (failed)',
+  toolUnknownSuffix: ' (unconfirmed — please check document)',
   colon: ': ',
   planLabel: 'Plan',
   proceedWithPlan: 'Proceed with this plan',

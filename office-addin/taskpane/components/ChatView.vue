@@ -54,11 +54,15 @@
               :title="tool.error || ''"
             >
               <span v-if="tool.status === 'running'" class="chip-spinner"></span>
-              {{ commandDisplayName(tool.command, tool.tracked) }}<span v-if="tool.status === 'failed'">{{ t('toolFailedSuffix') }}</span>
+              {{ commandDisplayName(tool.command, tool.tracked) }}<span v-if="tool.status === 'failed'">{{ t('toolFailedSuffix') }}</span><span v-else-if="tool.status === 'unknown'">{{ t('toolUnknownSuffix') }}</span>
             </span>
           </div>
           <!-- 失败详情不能只回传给模型：用户要看得到哪一步、为什么失败（dev-board#147/#149） -->
           <div v-for="(tool, ti) in failedTools(msg)" :key="'e' + ti" class="tool-error">
+            {{ commandDisplayName(tool.command) }}{{ t('colon') }}{{ tool.error }}
+          </div>
+          <!-- 结局未知（超时/回传丢失/部分执行，dev-board#2279）：提示核对文档，不误报失败 -->
+          <div v-for="(tool, ti) in unknownTools(msg)" :key="'u' + ti" class="tool-unknown">
             {{ commandDisplayName(tool.command) }}{{ t('colon') }}{{ tool.error }}
           </div>
           <!-- 计划/交付物卡（<artifact> 整块）：此前直接丢弃，审批型计划在插件端看不到本体 -->
@@ -678,6 +682,10 @@ function failedTools(msg) {
   return (msg.tools || []).filter((t) => t.status === 'failed' && t.error)
 }
 
+function unknownTools(msg) {
+  return (msg.tools || []).filter((t) => t.status === 'unknown' && t.error)
+}
+
 function formatTime(v) {
   if (!v) return ''
   try {
@@ -1088,10 +1096,12 @@ async function confirmDelete(c) {
   font-size: 11px;
 }
 
-/* 三态要一眼可辨（dev-board#147）：running 有转圈、done 变主色勾边、failed 红 */
+/* 三态/结局未知要一眼可辨（dev-board#147/#2279）：running 有转圈、done 变主色勾边、unknown 琥珀色提示核对、failed 红 */
 .tool-chip.running { color: var(--awd-text); border-color: var(--awd-primary); }
 .tool-chip.done { color: var(--awd-primary); border-color: var(--awd-primary); background: var(--awd-user-bubble); }
+.tool-chip.unknown { color: var(--awd-warn, #b45309); border-color: var(--awd-warn, #b45309); }
 .tool-chip.failed { color: var(--awd-danger); border-color: var(--awd-danger); }
+.tool-unknown { font-size: 11px; color: var(--awd-warn, #b45309); margin-bottom: 4px; word-break: break-word; }
 
 .chip-spinner {
   display: inline-block;

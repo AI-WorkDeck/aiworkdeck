@@ -884,6 +884,11 @@ export async function postOfficeResult({ serverUrl, token }, payload) {
       console.warn('[Addin] office 结果回传被拒绝', resp.status)
       throw new Error(t('apiChatFailedHttp', { status: resp.status }))
     }
+    try {
+      return await resp.json()
+    } catch (_) {
+      return null
+    }
   } finally {
     if (timer) clearTimeout(timer)
   }
