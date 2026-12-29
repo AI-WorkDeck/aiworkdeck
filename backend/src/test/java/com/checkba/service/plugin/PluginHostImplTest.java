@@ -172,6 +172,23 @@ class PluginHostImplTest {
     }
 
     @Test
+    @DisplayName("远程一轮只读（dev-board#1918）：插件代码在远程这一轮里读写宿主都拒绝，电脑上的一轮照常")
+    void nothingRunsFromARemoteTurn() {
+        ToolContext call = new ToolContext(PROJECT, "conv-1", USER, null);
+        factory.bindCall(call);
+        com.checkba.service.ai.tools.ToolContextHolder.set(call.withRemoteReadOnly(true));
+        try {
+            assertThrows(IllegalArgumentException.class, () -> host.files().list(PROJECT, null, false));
+            assertThrows(IllegalArgumentException.class, () -> host.files().createFolderPath(PROJECT, List.of("a")));
+            verify(projectFileService, never()).ensureFolderPath(anyLong(), anyLong(), anyList());
+            com.checkba.service.ai.tools.ToolContextHolder.set(call);
+            org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> host.files().list(PROJECT, null, false));
+        } finally {
+            com.checkba.service.ai.tools.ToolContextHolder.clear();
+        }
+    }
+
+    @Test
     @DisplayName("没有调用上下文的线程（既非工具分发也非任务体）一律拒绝")
     void noCallContextRejected() {
         factory.clear();

@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BrandTopUpTextTest {
 
     private static final List<String> KEYS = List.of("creditsUsedUp", "balanceTooLowForRequest", "quotaExhausted", "turnStopped",
-            "assignmentNotRun", "overdueBody");
+            "assignmentNotRun", "overdueBody", "clientAgentNoBalance");
     private static final Pattern TOP_UP = Pattern.compile("充值|儲值|チャージ|충전|(?i:top[ -]?up|recharge|recarg|ricaric|aufladen|пополн|nạp thêm|isi ulang)");
 
     private final List<Supplier<String>> texts = List.of(

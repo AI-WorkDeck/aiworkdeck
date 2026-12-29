@@ -169,7 +169,7 @@ checked against msoffcrypto-tool as an independent implementation.
 | Upstream Project | Orca by Lovecast Inc. |
 | Upstream Repository | `https://github.com/stablyai/orca` (commit `a976dd5a0f49b003dd15ee8c0f565bb45d609e12`) |
 | Upstream License | `MIT` |
-| Local Paths | `desktop/main/own-ai/credential-file-io.js`, `desktop/main/own-ai/encrypted-api-key-file-store.js`, `frontend/src/utils/ownAiAccounts.js`, `frontend/src/components/admin/OwnAiAccountsSection.vue`, `frontend/src/components/admin/OwnAiAccountRow.vue` |
+| Local Paths | `desktop/main/own-ai/credential-file-io.js`, `desktop/main/own-ai/encrypted-api-key-file-store.js`, `frontend/src/utils/ownAiAccounts.js`, `frontend/src/components/admin/OwnAiAccountsSection.vue`, `frontend/src/components/admin/OwnAiAccountRow.vue`, `shared/remote-device.mjs`, `desktop/main/keep-awake.js`, `desktop/main/power/`, `desktop/native/windows-power/` |
 
 JavaScript ports of `src/main/credentials/credential-file-io.ts`,
 `encrypted-api-key-file-store.ts` and the small helpers named in each file header, where
@@ -189,3 +189,20 @@ copyright notice (`SPDX-License-Identifier: AGPL-3.0-or-later AND MIT`). Local c
 reimplemented in Vue 3 with AI WorkDeck's `--awd-*` design tokens and 20-locale i18n;
 automatic account switching, credential-file readers, and subscription sign-in flows are
 omitted.
+
+Remote device keys (dev-board#1918), from commit `a4bea46f4157784d25643d6ab25132f5b726e325`:
+`shared/remote-device.mjs` (browser key kept non-extractable in IndexedDB, create race, support
+check, canonical base64) and `backend/src/main/java/com/checkba/service/mobile/RemoteDeviceProof.java`
+(canonical base64 and device-name cleaning, rewritten in Java). Each file header names what was
+taken and keeps the full MIT notice. The signed messages, the commit-then-reveal check number,
+replay protection and the allow list are AI WorkDeck's own; see
+`docs/superpowers/specs/2026-12-29-remote-device-protocol.md`.
+
+Keep this computer awake (dev-board#1918), also from commit `a4bea46f4157784d25643d6ab25132f5b726e325`:
+JavaScript ports of `src/main/power/{macos-system-sleep-assertion,electron-awake-blocker,windows-power-request}.ts`
+in `desktop/main/power/`, the hold/release decision of `agent-awake-service.ts` in
+`desktop/main/keep-awake.js`, and the native addon `native/windows-power` (C++ source unchanged) in
+`desktop/native/windows-power/`. Each file header keeps the full MIT notice. Local changes: the
+decision comes from the AI WorkDeck backend instead of Orca's agent status; the keep-screen-on
+option, Linux, WSL and team policy are left out; the addon is built while the Windows package is
+made and loaded from the app's resources folder. The addon is compiled with `node-addon-api` (MIT).

@@ -88,7 +88,8 @@ public final class MobileRelayLocalBlobStore implements MobileRelayBlobStore {
         try {
             Files.deleteIfExists(safeLocatorPath(locator));
         } catch (IOException e) {
-            log.warn("删除中转 blob 失败，留给 TTL/生命周期兜底: {}", locator, e);
+            // 只记异常类名：路径与异常文字里可能带账号标识（dev-board#2701 复审第 4 轮 F5）
+            log.warn("删除中转 blob 失败，留给 TTL/生命周期兜底: {}", e.getClass().getSimpleName());
         }
     }
 

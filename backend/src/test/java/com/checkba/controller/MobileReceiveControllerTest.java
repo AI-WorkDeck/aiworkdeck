@@ -16,6 +16,8 @@ class MobileReceiveControllerTest {
     void controllerIsOnlyRegisteredOnLocalDesktop() {
         var runner = new org.springframework.boot.test.context.runner.ApplicationContextRunner()
                 .withBean(MobileRelayClientService.class, () -> mock(MobileRelayClientService.class))
+                .withInitializer(context -> context.getBeanFactory().registerSingleton("localProjects",
+                        mock(com.checkba.service.LocalProjectService.class)))
                 .withBean(com.checkba.service.mobile.DocumentMirrorWriter.class, () -> mock(com.checkba.service.mobile.DocumentMirrorWriter.class))
                 .withUserConfiguration(MobileReceiveController.class);
         runner.withPropertyValues("security.local-mode=false").run(context ->

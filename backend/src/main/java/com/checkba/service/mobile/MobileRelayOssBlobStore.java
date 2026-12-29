@@ -110,7 +110,8 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
         } catch (Exception e) {
             // OSSException/ClientException 是 RuntimeException：catch-all 才保得住
             // 「删不掉不挡 ACK」的语义（形状照抄 MeetingOssClientImpl.deleteQuietly）
-            log.warn("删除中转 blob 失败，留给桶生命周期兜底: {}", locator, e);
+            // 只记异常类名：对象键与异常文字里可能带账号标识（dev-board#2701 复审第 4 轮 F5）
+            log.warn("删除中转 blob 失败，留给桶生命周期兜底: {}", e.getClass().getSimpleName());
         }
     }
 

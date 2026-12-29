@@ -54,6 +54,10 @@ public class AccountSwitchCleanup {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.vault.sync.VaultSyncService vaultSync;
 
+    /** 远程访问（只在桌面版存在，dev-board#1918）；非 final：不进构造器，单测可不设。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.RemoteDeviceService remoteDevices;
+
     /** 单机桌面版判别位。非 final：不进 {@code @RequiredArgsConstructor}，单测用 ReflectionTestUtils 设。 */
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
@@ -79,6 +83,7 @@ public class AccountSwitchCleanup {
      *         {@code previousAccountDiffers:true}，前端弹一次「本机项目属于这台电脑」的说明。
      */
     public boolean afterConnect() {
+        if (remoteDevices != null) remoteDevices.accountConnected();
         invalidateAll();
         entitlementService.refreshAsync();
         // 连接前（登录弹层/粘 Key/解锁页）记下的跨境同意归这个账户；没经过同意的换号不继承上一个账户的同意
@@ -113,6 +118,8 @@ public class AccountSwitchCleanup {
      * @return 降级到的供应商名；单机版、或本来就不是平台通道时返回 null
      */
     public String afterDisconnect() {
+        // 退出登录就关掉远程访问、清掉允许过的设备；放最前面，后面哪一步出错都不影响它
+        if (remoteDevices != null) remoteDevices.signedOut();
         invalidateAll();
         // 本机行不再顶着上一个账户的名字与头像（§5.5）。账户记录不清，见 KEY_LAST_ACCOUNT_ID
         identitySync.resetToLocal();

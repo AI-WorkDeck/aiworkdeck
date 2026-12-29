@@ -4,6 +4,8 @@
 package com.checkba.service;
 
 import com.checkba.model.entity.ChatSuggestion;
+import com.checkba.model.entity.ClientAgentHold;
+import com.checkba.model.entity.ClientAgentSpend;
 import com.checkba.model.entity.EvidenceLink;
 import com.checkba.model.entity.EvidenceLinkTarget;
 import com.checkba.model.entity.Project;
@@ -51,9 +53,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -71,6 +76,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectDeleteCascadeTest {
 
     @Autowired private ProjectService projectService;
+    @Autowired private SystemSettingService systemSettings;
     @Autowired private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     @Autowired private ProjectRepository projectRepository;
     @Autowired private ProjectMemberRepository memberRepository;
@@ -100,6 +106,62 @@ class ProjectDeleteCascadeTest {
     @Autowired private com.checkba.repository.UserRepository users;
     @Autowired private com.checkba.repository.AccountBindingRepository bindings;
 
+    @Autowired private com.checkba.repository.MeetingRecordingRepository meetings;
+    @Autowired private com.checkba.repository.ProjectTranscriptVocabularyRepository transcriptVocabularies;
+    @Autowired private com.checkba.repository.ProjectTranscriptConsentRepository transcriptConsents;
+
+    @Test void projectDeleteIncludesVocabularyAndConsentInTheSameTransaction() throws IOException {
+        Long project = seedProject();
+        var vocabulary = new com.checkba.model.entity.ProjectTranscriptVocabulary(); vocabulary.setProjectId(project);
+        transcriptVocabularies.saveAndFlush(vocabulary);
+        var consent = new com.checkba.model.entity.ProjectTranscriptConsent(); consent.setProjectId(project);
+        transcriptConsents.saveAndFlush(consent);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                    projectService.deleteProject(project);
+                    throw new IllegalStateException("synthetic deletion failure");
+                }));
+        assertTrue(transcriptVocabularies.findByProjectId(project).isPresent());
+        assertTrue(transcriptConsents.findByProjectId(project).isPresent());
+        projectService.deleteProject(project);
+        assertTrue(transcriptVocabularies.findByProjectId(project).isEmpty());
+        assertTrue(transcriptConsents.findByProjectId(project).isEmpty());
+    }
+
+    @Test void failedProjectDeleteRestoresOriginalAndRecording() throws IOException {
+        Long project = seedProject();
+        var m = new com.checkba.model.entity.MeetingRecording();
+        m.setProjectId(project); m.setTitle("Synthetic rollback"); m.setCreatedBy(9000L);
+        m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-rollback");
+        var saved = meetings.saveAndFlush(m);
+        meetings.publishTranscript(saved, "[]", null, true);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    projectService.deleteProject(project);
+                    throw new IllegalStateException("synthetic deletion failure");
+                }));
+        assertTrue(projectRepository.existsById(project));
+        assertTrue(meetings.existsById(saved.getId()));
+        org.junit.jupiter.api.Assertions.assertEquals(1, meetings.readOriginals(saved.getId()).size());
+    }
+
+    @Test void projectDeleteRemovesOriginalsAndRejectsLateTranscription() throws IOException {
+        Long project = seedProject();
+        var m = new com.checkba.model.entity.MeetingRecording();
+        m.setProjectId(project); m.setTitle("Synthetic original"); m.setCreatedBy(9000L);
+        m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-task");
+        m = meetings.saveAndFlush(m);
+        meetings.publishTranscript(m, "[]", null, true);
+        assertFalse(meetings.readOriginals(m.getId()).isEmpty());
+        projectService.deleteProject(project);
+        assertFalse(meetings.existsById(m.getId()));
+        assertTrue(meetings.readOriginals(m.getId()).isEmpty());
+        meetings.publishTranscript(m, "[]", null, true);
+        meetings.saveExisting(m);
+        assertFalse(meetings.existsById(m.getId()));
+        assertTrue(meetings.readOriginals(m.getId()).isEmpty());
+    }
+
     @Test
     void deleteProject_removesReviewRulesAndQuotedContractSnapshots() throws IOException {
         Long projectId = seedProject();
@@ -121,6 +183,23 @@ class ProjectDeleteCascadeTest {
 
         assertFalse(reviewStandards.existsById(standard.getId()));
         assertFalse(reviewRuns.existsById(run.getId()));
+    }
+
+    /** What this computer keeps about a client assistant goes with the case, and only with that case (dev-board#3010). */
+    @Test
+    void deleteProject_removesWhatIsKeptAboutItsClientAssistant() throws IOException {
+        Long projectId = seedProject();
+        Long other = projectId * 10 + 1;   // starts with the same digits
+        var mine = com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(projectId);
+        var others = com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(other);
+        assertEquals(3, mine.size());
+        for (String key : mine) systemSettings.set(key, "{}");
+        for (String key : others) systemSettings.set(key, "{}");
+
+        projectService.deleteProject(projectId);
+
+        for (String key : mine) assertNull(systemSettings.get(key, null), key);
+        for (String key : others) { assertEquals("{}", systemSettings.get(key, null), key); systemSettings.remove(key); }
     }
 
     private com.checkba.model.entity.AddinGitRepoLink link(long user, long project) {
@@ -241,6 +320,8 @@ class ProjectDeleteCascadeTest {
     @Test
     void deleteProject_clearsEveryProjectScopedTableAndOnDiskDirectory() throws IOException {
         Long projectId = seedProject();
+        clientAgentCosts(projectId); // dev-board#3010
+        clientAgentCosts(projectId + 100_000L);
 
         Path projectDir = storageResolver.projectRoot(projectId);
         Path gitDir = projectRepoService.gitDir(projectId);
@@ -265,6 +346,9 @@ class ProjectDeleteCascadeTest {
         assertTrue(aiMessageRepository.findByProjectIdOrderByCreatedAtAsc(projectId).isEmpty(), "project_ai_message 残留孤儿行");
         assertTrue(evidenceLinkRepository.findByProjectIdAndDocFileIdOrderByIdAsc(projectId, seededDocFileId).isEmpty(), "evidence_link 残留孤儿行");
         assertTrue(evidenceLinkTargetRepository.findByFileId(seededEvidenceFileId).isEmpty(), "evidence_link_target 残留孤儿行（没有 project_id，要按 link id 级联）");
+
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(projectId + 100_000L), clientAgentSpends.findAll().stream().map(ClientAgentSpend::getProjectId).toList(), "client_agent_spend");
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(projectId + 100_000L), clientAgentHolds.findAll().stream().map(ClientAgentHold::getProjectId).toList(), "client_agent_hold");
 
         assertFalse(Files.exists(projectDir), "项目目录仍留在磁盘上: " + projectDir);
         assertFalse(Files.exists(gitDir), "版本记录仓库仍留在磁盘上: " + gitDir);
@@ -441,6 +525,19 @@ class ProjectDeleteCascadeTest {
     private Long seededDocFileId;
     private Long seededEvidenceFileId;
     private Long seededTaskId;
+
+    @Autowired private com.checkba.repository.ClientAgentSpendRepository clientAgentSpends;
+    @Autowired private com.checkba.repository.ClientAgentHoldRepository clientAgentHolds;
+
+    private void clientAgentCosts(Long projectId) {
+        ClientAgentSpend spend = new ClientAgentSpend();
+        spend.setProjectId(projectId); spend.setClientUserId(9001L); spend.setMonth("2026-12"); spend.setCurrency("CNY"); spend.setUsedMicros(5);
+        clientAgentSpends.save(spend);
+        ClientAgentHold hold = new ClientAgentHold();
+        hold.setProjectId(projectId); hold.setClientUserId(9001L); hold.setMonth("2026-12"); hold.setAgentId(1L); hold.setModel("synthetic");
+        hold.setInputPrice(1); hold.setOutputPrice(1); hold.setMostMicros(5); hold.setState(ClientAgentHold.HELD); hold.setCreatedAt(java.time.Instant.now());
+        clientAgentHolds.save(hold);
+    }
 
     private Long seedProject() {
         Project project = new Project();

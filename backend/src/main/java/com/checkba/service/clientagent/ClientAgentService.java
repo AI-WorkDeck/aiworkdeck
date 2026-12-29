@@ -52,6 +52,7 @@ public class ClientAgentService {
     static final int CLIENT_PER_DAY = 60;
     static final int AGENT_PER_DAY = 300;
     static final int MAX_DOC_PATH = 500;
+    static final int ANNOUNCE_AT_ONCE = 200;
 
     /** Refusals a portal client gets; the codes match the portal chat's so the UI handles both alike. */
     public static class ClientDenied extends RuntimeException {
@@ -78,6 +79,9 @@ public class ClientAgentService {
     private final ProjectMemberService permissions;
     private final ClientInvitationService invitations;
     private final ClientAgentRunner runner;
+    private final ClientAgentBudget budget;
+    private final ProjectInvitationRepository codes;
+    private final ClientAgentSpendRepository spendRows;
     private final TransactionTemplate tx;
     private final Executor executor;
     private final ObjectMapper json = new ObjectMapper();
@@ -91,8 +95,9 @@ public class ClientAgentService {
     @Autowired
     public ClientAgentService(ClientAgentRepository agents, ClientAgentDocRepository docs, ClientAgentMessageRepository messages,
                               ClientAgentEscalationRepository escalations, UserRepository users, ProjectMemberService permissions,
-                              ClientInvitationService invitations, ClientAgentRunner runner, PlatformTransactionManager transactions) {
-        this(agents, docs, messages, escalations, users, permissions, invitations, runner, transactions,
+                              ClientInvitationService invitations, ClientAgentRunner runner, ClientAgentBudget budget,
+                              ProjectInvitationRepository codes, ClientAgentSpendRepository spendRows, PlatformTransactionManager transactions) {
+        this(agents, docs, messages, escalations, users, permissions, invitations, runner, budget, codes, spendRows, transactions,
                 new ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), task -> {
                     Thread t = new Thread(task, "client-agent"); t.setDaemon(true); return t;
                 }, new ThreadPoolExecutor.AbortPolicy()));
@@ -100,10 +105,11 @@ public class ClientAgentService {
 
     ClientAgentService(ClientAgentRepository agents, ClientAgentDocRepository docs, ClientAgentMessageRepository messages,
                        ClientAgentEscalationRepository escalations, UserRepository users, ProjectMemberService permissions,
-                       ClientInvitationService invitations, ClientAgentRunner runner, PlatformTransactionManager transactions,
+                       ClientInvitationService invitations, ClientAgentRunner runner, ClientAgentBudget budget,
+                       ProjectInvitationRepository codes, ClientAgentSpendRepository spendRows, PlatformTransactionManager transactions,
                        Executor executor) {
         this.agents = agents; this.docs = docs; this.messages = messages; this.escalations = escalations; this.users = users;
-        this.permissions = permissions; this.invitations = invitations; this.runner = runner; this.executor = executor;
+        this.permissions = permissions; this.invitations = invitations; this.runner = runner; this.budget = budget; this.codes = codes; this.spendRows = spendRows; this.executor = executor;
         this.tx = new TransactionTemplate(transactions);
         // Generation may start from afterCommit of the asking transaction (the busy fallback; tests run it inline).
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -124,6 +130,9 @@ public class ClientAgentService {
         return tx.execute(status -> {
             ClientAgent agent = agents.findByProjectId(projectId).orElseGet(ClientAgent::new);
             Instant now = Instant.now();
+            // An older assistant keeps "no limit chosen": it follows the default (dev-board#3010).
+            if (agent.getId() == null) agent.setClientMonthlyLimitCents(budget.defaultCents());
+            agent.setNoBalanceAt(null); agent.setNoBalanceReadAt(null); // perhaps another payer now
             agent.setProjectId(projectId);
             agent.setOwnerUserId(userId);
             agent.setDefinitionJson(write(def.toMap()));
@@ -146,7 +155,8 @@ public class ClientAgentService {
 
     public Map<String, Object> get(Long projectId, Long userId) {
         requireLawyer(projectId, userId);
-        return agents.findByProjectId(projectId).map(a -> view(a, userId)).orElseGet(() -> Map.of("exists", false));
+        return agents.findByProjectId(projectId).map(a -> view(a, userId)).orElseGet(() ->
+                Map.of("exists", false, "limit", Map.of("currency", budget.currency(), "monthlyCents", budget.defaultCents())));
     }
 
     public Map<String, Object> setStatus(Long projectId, Long userId, String status) {
@@ -159,7 +169,78 @@ public class ClientAgentService {
         });
     }
 
-    /** Removes the agent, its knowledge, its conversations and its to-dos. */
+    /** What each client may cost per calendar month, in hundredths; counts from the next question on. 0 = every question goes to the lawyer. */
+    public Map<String, Object> setLimit(Long projectId, Long userId, Object monthlyCents) {
+        requireLawyer(projectId, userId);
+        if (!(monthlyCents instanceof Integer cents) || cents < 0 || cents > ClientAgentBudget.MAX_LIMIT_CENTS)
+            throw new IllegalArgumentException(LangText.of("每月上限请填 0 到 " + ClientAgentBudget.MAX_LIMIT_CENTS / 100 + " 之间的金额",
+                    "Enter a monthly limit between 0 and " + ClientAgentBudget.MAX_LIMIT_CENTS / 100));
+        return tx.execute(s -> {
+            List<ClientAgentSpend> month = budget.lockMonth(projectId);
+            ClientAgent agent = agents.findByProjectId(projectId).orElseThrow(this::notPublished);
+            Instant now = Instant.now();
+            agent.setClientMonthlyLimitCents(cents); agent.setUpdatedAt(now);
+            if (agent.getLimitNoticeAt() != null && agent.getLimitNoticeReadAt() == null) agent.setLimitNoticeReadAt(now);
+            agent = agents.saveAndFlush(agent);
+            budget.limitChanged(agent, month);
+            return view(agent, userId);
+        });
+    }
+
+    /** Reminders about money for the lawyers' message center: a client's month, the payer's balance, the default limit of older assistants. */
+    public List<Map<String, Object>> notices(Long userId) {
+        if (userId == null || isClientUser(userId)) throw new Forbidden();
+        List<Map<String, Object>> out = new ArrayList<>();
+        Map<Long, Optional<ClientAgent>> mine = new HashMap<>();
+        java.util.function.Function<Long, Optional<ClientAgent>> agentOf = p -> mine.computeIfAbsent(p, id ->
+                !permissions.isClient(id, userId) && permissions.hasWritePermission(id, userId) ? agents.findByProjectId(id) : Optional.empty());
+        for (ClientAgent row : agents.findByNoBalanceAtIsNotNullOrLimitNoticeAtIsNotNull()) agentOf.apply(row.getProjectId()).ifPresent(a -> {
+            if (a.getNoBalanceAt() != null) out.add(notice(a, "balance", "NO_CREDITS", a.getNoBalanceAt(), a.getNoBalanceReadAt()));
+            // Said once: gone some time after it was read.
+            if (a.getLimitNoticeAt() != null && (a.getLimitNoticeReadAt() == null || a.getLimitNoticeReadAt().isAfter(Instant.now().minus(Duration.ofDays(30)))))
+                out.add(notice(a, "default", "DEFAULT_LIMIT", a.getLimitNoticeAt(), a.getLimitNoticeReadAt()));
+        });
+        for (ClientAgentSpend spend : spendRows.findByMonthAndNoticeLevelGreaterThanOrderByIdDesc(budget.month(), 0)) {
+            agentOf.apply(spend.getProjectId()).ifPresent(a -> {
+                int level = spend.getNoticeLevel();
+                Map<String, Object> n = notice(a, "spend-" + spend.getId(), level >= ClientAgentBudget.USED_UP ? "LIMIT_REACHED" : level >= ClientAgentBudget.SHORT ? "LIMIT_SHORT" : "LIMIT_NEAR",
+                        spend.getNoticeAt(), spend.getReadAt());
+                n.put("clientName", displayName(spend.getClientUserId()));
+                n.put("usedCents", ClientAgentBudget.cents(spend.getUsedMicros()));
+                if (spend.getRefusedMicros() != null) n.put("questionCents", ClientAgentBudget.cents(spend.getRefusedMicros()));
+                out.add(n);
+            });
+            if (out.size() >= 200) break;
+        }
+        return out;
+    }
+
+    private Map<String, Object> notice(ClientAgent a, String key, String kind, Instant at, Instant readAt) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("key", key);
+        out.put("kind", kind);
+        out.put("projectId", a.getProjectId());
+        out.put("currency", budget.currency());
+        out.put("monthlyCents", budget.limitCents(a));
+        out.put("at", at.toString());
+        out.put("readAt", readAt == null ? null : readAt.toString());
+        return out;
+    }
+
+    public void markNoticeRead(Long projectId, Long userId, String key) {
+        requireLawyer(projectId, userId);
+        Instant now = Instant.now();
+        tx.executeWithoutResult(s -> {
+            if (key != null && key.matches("spend-[1-9][0-9]{0,17}")) {
+                spendRows.findById(Long.valueOf(key.substring(6))).filter(x -> projectId.equals(x.getProjectId()) && x.getReadAt() == null)
+                        .ifPresent(x -> spendRows.read(x.getId(), x.getNoticeLevel(), now));
+            } else if ("balance".equals(key)) agents.noBalanceRead(projectId, now);
+            else if ("default".equals(key)) agents.limitNoticeRead(projectId, now);
+            else throw new IllegalArgumentException(LangText.of("这条提醒不存在", "Reminder not found"));
+        });
+    }
+
+    /** Removes the agent, its knowledge, its conversations and its to-dos. What its clients cost this month stays counted. */
     public void delete(Long projectId, Long userId) {
         requireLawyer(projectId, userId);
         tx.executeWithoutResult(s -> agents.findByProjectId(projectId).ifPresent(agent -> {
@@ -222,16 +303,43 @@ public class ClientAgentService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("exists", true);
         out.put("status", a.getStatus());
+        // With the version, how a computer recognises what it published: another number once deleted and published anew (dev-board#3010).
+        out.put("agentId", a.getId());
         out.put("version", a.getVersion());
         out.put("publishedAt", a.getPublishedAt().toString());
         out.put("docCount", a.getDocCount());
         out.put("totalChars", a.getTotalChars());
-        out.put("definition", read(a.getDefinitionJson()));
+        out.put("definition", definition(a).toMap());
         out.put("publishedBy", displayName(a.getOwnerUserId()));
         out.put("publishedByMe", Objects.equals(a.getOwnerUserId(), viewer));
         out.put("openEscalations", escalations.countByProjectIdAndStatus(a.getProjectId(), "OPEN"));
         // Whether the payer's account is bridged with an AI key here; without one every question goes to the lawyer.
         out.put("billingReady", platformKeys == null || platformKeys.resolve(a.getOwnerUserId()).isPresent());
+        out.put("limit", limitView(a));
+        out.put("noBalanceAt", a.getNoBalanceAt() == null ? null : a.getNoBalanceAt().toString());
+        return out;
+    }
+
+    /** The desktop takes a missing "limit" for a case library that does not have limits yet. */
+    private Map<String, Object> limitView(ClientAgent a) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("currency", budget.currency());
+        out.put("monthlyCents", budget.limitCents(a));
+        out.put("isDefault", budget.limitCents(a) == budget.defaultCents());
+        out.put("maxCents", ClientAgentBudget.MAX_LIMIT_CENTS);
+        out.put("month", budget.month());
+        out.put("clients", codes.findByProjectIdAndType(a.getProjectId(), "CLIENT_NAMED").stream().map(ProjectInvitation::getRelatedUserId)
+                .filter(Objects::nonNull).distinct().filter(id -> users.findById(id).flatMap(invitations::activeInvitationFor)
+                        .filter(c -> a.getProjectId().equals(c.getProjectId())).isPresent()).count());
+        Map<Long, Long> unconfirmed = budget.unconfirmed(a.getProjectId());
+        out.put("spent", budget.thisMonth(a.getProjectId()).stream().filter(x -> x.getUsedMicros() > 0 || x.getNoticeLevel() > 0).map(x -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("clientName", displayName(x.getClientUserId()));
+            row.put("cents", ClientAgentBudget.cents(x.getUsedMicros()));
+            row.put("heldCents", ClientAgentBudget.cents(unconfirmed.getOrDefault(x.getClientUserId(), 0L))); // part of "cents"
+            row.put("level", x.getNoticeLevel());
+            return row;
+        }).toList());
         return out;
     }
 
@@ -241,7 +349,8 @@ public class ClientAgentService {
         out.put("projectId", e.getProjectId());
         out.put("clientName", e.getClientName());
         out.put("question", e.getQuestion());
-        out.put("reason", e.getReason());
+        out.put("reason", forClient(e.getReason())); // an older desktop has no words for the newer reasons
+        out.put("reasonCode", e.getReason());
         out.put("detail", e.getDetail());
         out.put("status", e.getStatus());
         out.put("reply", e.getReply());
@@ -383,6 +492,10 @@ public class ClientAgentService {
         });
     }
 
+    private static String forClient(String reason) {
+        return reason == null ? null : ClientAgentPolicy.Reason.valueOf(reason).forClient().name();
+    }
+
     private Map<String, Object> messageView(ClientAgentMessage m) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", m.getId());
@@ -390,7 +503,7 @@ public class ClientAgentService {
         out.put("text", m.getText());
         out.put("status", m.getStatus());
         out.put("outcome", m.getOutcome());
-        out.put("reason", m.getReason());
+        out.put("reason", forClient(m.getReason()));
         out.put("escalated", m.getEscalationId() != null);
         // dev-board#2142: a client never sees a lawyer's phone or email, even masked; older rows are blanked on read.
         out.put("authorName", "CLIENT".equals(m.getRole()) ? null
@@ -420,10 +533,12 @@ public class ClientAgentService {
                 // The lawyer pays, the client asks: the region check needs both (dev-board#2990).
                 result = com.checkba.service.ai.PlatformAiUserScope.callAskedBy(a.getClientUserId(), () ->
                         runner.answer(agent.getOwnerUserId(), loaded.def(), loaded.knowledge(), loaded.outline(),
-                                history(a), q.getText(), "client-agent:" + agent.getId()));
+                                history(a), q.getText(), "client-agent:" + agent.getId(), budget.meter(agent, a.getClientUserId())));
             } catch (RuntimeException failure) {
                 log.warn("client agent {} answer {} failed: {}", agent.getId(), answerId, LogSafe.why(failure));
-                result = ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.UNAVAILABLE, clip(failure instanceof com.checkba.service.account.AccountException ? failure.getMessage() : failure.getClass().getSimpleName(), 300));
+                boolean noBalance = com.checkba.service.ai.LlmErrorClassifier.isPayerBalance(failure);
+                if (noBalance) tx.executeWithoutResult(s -> agents.noBalance(agent.getId(), Instant.now()));
+                result = ClientAgentPolicy.Result.escalate(noBalance ? ClientAgentPolicy.Reason.NO_CREDITS : ClientAgentPolicy.Reason.UNAVAILABLE, noBalance ? "" : clip(failure instanceof com.checkba.service.account.AccountException ? failure.getMessage() : failure.getClass().getSimpleName(), 300));
             }
         }
         ClientAgentPolicy.Result done = result;
@@ -454,7 +569,7 @@ public class ClientAgentService {
         ClientAgentDefinition def = definition(agent);
         ClientAgentEscalation e = escalate(agent, q, result.reason(), result.detail());
         a.setText(ClientAgentPolicy.escalatedText(def));
-        a.setOutcome("ESCALATED"); a.setReason(result.reason().name()); a.setStatus("done"); a.setEscalationId(e.getId());
+        a.setOutcome("ESCALATED"); a.setReason(result.reason().forClient().name()); a.setStatus("done"); a.setEscalationId(e.getId());
         a.setAuthorName(clip(def.displayName(), 100));
         messages.save(a);
     }
@@ -495,6 +610,7 @@ public class ClientAgentService {
         Loaded hit = cache.get(key);
         if (hit != null) return hit;
         List<ClientAgentKnowledge.Doc> list = docs.findByAgentIdOrderByPathAsc(agent.getId()).stream()
+                .filter(d -> !ClientAgentDefinition.isInternalMemoryPath(d.getPath()))
                 .map(d -> new ClientAgentKnowledge.Doc(d.getPath(), d.getContent())).toList();
         Loaded loaded = new Loaded(definition(agent), new ClientAgentKnowledge(list), ClientAgentKnowledge.titles(list, 60));
         cache.keySet().removeIf(k -> k.startsWith(agent.getId() + ":"));
@@ -513,6 +629,18 @@ public class ClientAgentService {
         });
     }
 
+    /** Assistants published before limits existed now follow the default: their lawyers are told once (dev-board#3010). */
+    @EventListener(ApplicationReadyEvent.class)
+    public void announceDefaultLimit() {
+        long after = 0;
+        while (true) { // a few at a time: publishing and answering go on meanwhile
+            List<Long> some = agents.withoutLimitNotice(after, PageRequest.of(0, ANNOUNCE_AT_ONCE));
+            if (some.isEmpty()) return;
+            tx.executeWithoutResult(s -> agents.announceDefaultLimit(some, Instant.now()));
+            after = some.get(some.size() - 1);
+        }
+    }
+
     @PreDestroy
     public void close() { if (executor instanceof ExecutorService service) service.shutdownNow(); }
 
@@ -528,7 +656,7 @@ public class ClientAgentService {
         for (Object o : list) {
             if (!(o instanceof Map<?, ?> m) || !(m.get("path") instanceof String path) || !(m.get("content") instanceof String content)) continue;
             String p = path.strip();
-            if (p.isEmpty() || p.length() > MAX_DOC_PATH || !seen.add(p)) continue;
+            if (p.isEmpty() || p.length() > MAX_DOC_PATH || ClientAgentDefinition.isInternalMemoryPath(p) || !seen.add(p)) continue;
             total += content.length();
             if (total > ClientAgentKnowledge.MAX_TOTAL_CHARS)
                 throw new IllegalArgumentException(LangText.of("资料总量超过上限（200 万字），请少选几个文件夹", "The notes exceed the 2-million-character limit; please select fewer folders"));

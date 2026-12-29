@@ -340,6 +340,30 @@ public final class LlmErrorClassifier {
         return null;
     }
 
+    /**
+     * The balance of the account that pays for this request is too low: refused by the gateway (402) or already when its key
+     * was fetched (409 no_credits). Our own OpenRouter account running dry is not that, and no user can top it up (dev-board#3010).
+     */
+    public static boolean isPayerBalance(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException account) return "no_credits".equals(account.getReason());
+        }
+        return classify(err) == Kind.QUOTA_EXHAUSTED && !"openrouter_credits".equals(limitSource(err));
+    }
+
+    /**
+     * Surely nothing was charged for this failed request: it never left, or was refused before a model ran. False when in doubt
+     * (a timeout, a broken connection, a gateway error), because the model may have answered all the same (dev-board#3010).
+     */
+    public static boolean isSurelyUncharged(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException || t instanceof ChatModelFactory.RegionNotAllowedException) return true;
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http)
+                return http.code() == 503 || http.code() >= 400 && http.code() < 500 && http.code() != 408;
+        }
+        return classify(err) == Kind.NETWORK_UNREACHABLE;
+    }
+
     /** 异常链上的「没有给出回答」；没有返回 null。 */
     static OpenRouterStreamingChatModel.EmptyResponseException emptyAnswer(Throwable err) {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {

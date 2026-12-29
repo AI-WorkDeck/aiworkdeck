@@ -31,7 +31,7 @@ import static org.mockito.Mockito.when;
  * {@code @ExceptionHandler} 接住，落进通用兜底回一句和输入毫不相关的「服务器内部错误」，
  * 而不是查重分支本该给出的「用户已在项目中」。
  *
- * <p>addMember 整体是 {@code @Transactional}：修法只把插入异常翻译成同一条
+ * <p>插入在 addMember 锁内那段事务里：修法只把插入异常翻译成同一条
  * IllegalArgumentException 后立即向外抛、不在同一事务里再发任何查询——插入失败后
  * 部分数据库（如 Postgres）的当前事务已经不可再用，追加恢复性查询本身会再报错。
  */
@@ -71,6 +71,10 @@ class ProjectMemberServiceAddMemberRaceTest {
         // 查重时（先查后插的"查"）还没有——两个并发请求都会看到这个状态
         when(projectMemberRepository.findByProjectIdAndUserId(PROJECT_ID, TARGET_USER_ID))
                 .thenReturn(Optional.empty());
+        // 锁内那段：按 id 锁候选人，再按库里当前值重判权限（dev-board#2701 第 5 轮）
+        when(projectRepository.readCloudBillingOwnerId(PROJECT_ID)).thenReturn(null);
+        when(userRepository.lockStorageOwner(TARGET_USER_ID)).thenReturn(Optional.of(target));
+        when(projectRepository.readOwnerId(PROJECT_ID)).thenReturn(OWNER_ID);
         // 插入时撞上另一个并发请求已经提交的同一行
         when(projectMemberRepository.save(any()))
                 .thenThrow(new DataIntegrityViolationException("duplicate key"));

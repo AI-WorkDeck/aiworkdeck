@@ -87,6 +87,10 @@ public class ProjectMemberService {
     @Autowired(required = false)
     private com.checkba.version.cloud.CollabEventService collabEventService;
 
+    /** 加成员的锁内那段事务（见 {@link #addMember}）；手工 new 的单测实例没有，就地执行。 */
+    @Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     /**
      * Ends an access-code client's sessions when their access is taken back (dev-board#2967). Field injection for the
      * same reason as above; required=false so hand-built instances in older tests keep working.
@@ -172,36 +176,83 @@ public class ProjectMemberService {
     /**
      * 把一个人加进项目。
      *
+     * <p>本方法刻意不挂 {@code @Transactional}（dev-board#2701 复审第 5 轮 R1/R2）：解析人可能经官网名录
+     * 预建桥接用户，那段事务必须自己提交、放掉账号行锁，否则两个互加对方的请求会以相反顺序锁同两行账号。
+     * 解析完之后才在一个新事务里按用户 id 升序锁候选人与计费所有者、再锁案卷，锁里用当前库值重判权限。
+     * 顺序统一为：监视器 → 账号行（按 id）→ 绑定行 → 案卷；持有行锁时不出网、不进监视器。
+     *
      * @param identifier 手机号 / 邮箱 / 用户名——律师输入什么就传什么，解析见
      *                   {@link #resolveMemberUser(String)}
      */
-    @Transactional
     public void addMember(Long projectId, String identifier, String role, Long requesterId) {
-        lockCloudMembership(projectId);
+        // 不持锁的预检：没权限就别去问官网名录
         checkAdminPermission(projectId, requesterId);
-
         User user = resolveMemberUser(identifier, requesterId);
+        inTransaction(() -> admitResolvedMember(projectId, user.getId(), role, requesterId));
+    }
 
-        if (projectMemberRepository.findByProjectIdAndUserId(projectId, user.getId()).isPresent()) {
+    private void admitResolvedMember(Long projectId, Long candidateId, String role, Long requesterId) {
+        Long billingOwner = projectRepository.readCloudBillingOwnerId(projectId);
+        java.util.TreeSet<Long> accounts = new java.util.TreeSet<>();
+        accounts.add(candidateId);
+        if (billingOwner != null) accounts.add(billingOwner);
+        for (Long id : accounts) {
+            if (userRepository.lockStorageOwner(id).isEmpty()) {
+                throw new IllegalArgumentException(id.equals(candidateId)
+                        ? LangText.of("用户不存在", "User not found")
+                        : LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
+            }
+        }
+        if (billingOwner != null) {
+            projectRepository.lockForImWrite(projectId).orElseThrow(() ->
+                    new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
+            if (!billingOwner.equals(projectRepository.readCloudBillingOwnerId(projectId))) {
+                throw new IllegalArgumentException(LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
+            }
+        }
+        // 锁之前的权限判断可能已过时。按库里的当前值重判：同一请求里早先读进持久化上下文的成员实体
+        // （开着 OSIV 时一直受管）不会随别的事务提交而刷新，拿它判等于没判（第 5 轮 R1）。
+        checkCurrentAdminPermission(projectId, requesterId);
+
+        if (projectMemberRepository.findByProjectIdAndUserId(projectId, candidateId).isPresent()) {
             throw new IllegalArgumentException(LangText.of("用户已在项目中", "User is already in this project"));
         }
 
         ProjectMember member = new ProjectMember();
         member.setProjectId(projectId);
-        member.setUserId(user.getId());
+        member.setUserId(candidateId);
         member.setRole(assignableRole(role));
         try {
             projectMemberRepository.save(member);
         } catch (DataIntegrityViolationException e) {
             // 先查后插不是原子的：两个并发请求都查到"不在项目中"就都会插入，第二个撞上
-            // (project_id, user_id) 唯一约束。这里不追加恢复性查询——本方法整体
-            // @Transactional，插入失败后同一事务在部分数据库（如 Postgres）上已经
-            // 不可再用，追加查询本身会再报错——只把异常翻译成查重分支本该给出的提示，
-            // 跟着事务一起干净回滚。
+            // (project_id, user_id) 唯一约束。这里不追加恢复性查询——插入失败后同一事务在部分
+            // 数据库（如 Postgres）上已经不可再用，追加查询本身会再报错——只把异常翻译成查重分支
+            // 本该给出的提示，跟着事务一起干净回滚。
             throw new IllegalArgumentException(LangText.of("用户已在项目中", "User is already in this project"));
         }
         recordMemberEvent(com.checkba.version.cloud.CollabEvent.Kind.MEMBER_ADDED,
-                projectId, requesterId, user.getId(), role);
+                projectId, requesterId, candidateId, role);
+    }
+
+    private void inTransaction(Runnable work) {
+        if (transactionManager == null) {
+            work.run();
+            return;
+        }
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> work.run());
+    }
+
+    /** 与 {@link #checkAdminPermission} 同一判据，但只读标量：不取、不信持久化上下文里的旧实体。 */
+    private void checkCurrentAdminPermission(Long projectId, Long userId) {
+        Long owner = projectRepository.readOwnerId(projectId);
+        if (owner == null) {
+            throw new IllegalArgumentException(LangText.of("项目不存在", "Project not found"));
+        }
+        if (owner.equals(userId)) return;
+        if ("ADMIN".equals(projectMemberRepository.readRole(projectId, userId).orElse(null))) return;
+        throw new IllegalArgumentException(LangText.of("权限不足：只有管理员可以执行此操作", "Insufficient permissions: only project administrators can perform this action"));
     }
 
     /**
