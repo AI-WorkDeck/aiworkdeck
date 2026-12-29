@@ -219,10 +219,11 @@ class AssistantDeleteAndSaveIntegrationTest {
 
         assertArrayEquals(new Long[2], answer, "nothing is written for a project that is gone");
         assertEquals(List.of(), tablesContaining(MARKER));
-        assertEquals(List.of(), tablesContaining(late));
+        // 待清理登记里只有会话编号，清完就划掉（ProjectCleanupService）
+        assertEquals(List.of("project_cleanup.payload"), tablesContaining(late).stream().map(String::toLowerCase).toList());
         assertEquals("CANCELLED", runStates.statusName(late), "the state in memory is still right");
         runStates.suspendForRestart(late, a.getHomeProjectId(), lawyer);
-        assertEquals(List.of(), tablesContaining(late));
+        assertEquals(List.of("project_cleanup.payload"), tablesContaining(late).stream().map(String::toLowerCase).toList());
 
         // 项目还在的照旧写
         String matter = String.valueOf(matter(lawyer, "BLANK", "甲案"));
