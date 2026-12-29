@@ -30,7 +30,8 @@
 #   - 远端命令一律走「引号化 heredoc + 位置参数」，不做本地插值，杜绝嵌套引号踩空。
 #
 # 相关：desktop/lowa-build/mega-build.sh（产出引擎）、
-#       .github/workflows/desktop-build.yml 的 LOWA_BASE_URL（版本指针，唯一一处）。
+#       .github/workflows/desktop-build.yml 的 LOWA_BASE_URL（版本指针，唯一一处）、
+#       改指针之前先建 GitHub 副本：desktop/lowa-build/README.md「换引擎版本的顺序」。
 
 set -euo pipefail
 

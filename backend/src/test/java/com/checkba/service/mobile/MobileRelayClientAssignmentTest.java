@@ -3,6 +3,9 @@
 
 package com.checkba.service.mobile;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectFileService;
@@ -14,6 +17,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -46,6 +50,8 @@ class MobileRelayClientAssignmentTest {
     private final List<String> relayQueries = new CopyOnWriteArrayList<>();
     private final List<String> resultQueries = new CopyOnWriteArrayList<>();
 
+    private volatile String relayAnswer = "{\"code\":0,\"requests\":[{\"id\":\"req-1111\",\"action\":\"LIST\",\"params\":{\"status\":\"pending\"}}]}";
+
     @TempDir Path stateDir;
 
     @BeforeEach
@@ -58,7 +64,7 @@ class MobileRelayClientAssignmentTest {
         server.createContext("/api/mobile/assignments/relay/requests", ex -> {
             relayGetCount.incrementAndGet();
             relayQueries.add(ex.getRequestURI().getQuery());
-            respond(ex, 200, "{\"code\":0,\"requests\":[{\"id\":\"req-1111\",\"action\":\"LIST\",\"params\":{\"status\":\"pending\"}}]}");
+            respond(ex, 200, relayAnswer);
         });
         server.createContext("/api/mobile/assignments/relay/", ex -> {
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -126,6 +132,42 @@ class MobileRelayClientAssignmentTest {
         service.pollAssignmentRelayRequests();
         assertTrue(relayQueries.get(0).endsWith("&assistants=on"), relayQueries.toString());
         assertTrue(relayQueries.get(1).endsWith("&assistants=off"), relayQueries.toString());
+    }
+
+    /** dev-board#1918：远程访问也报 on / off；这个版本没开放时不带，云端回「请更新」。 */
+    @Test
+    void pollSaysWhetherRemoteAccessIsOnHere() {
+        service.setDesktopAssignmentRelayHandlerForTest(handler);
+        when(handler.workbenchCapability()).thenReturn("on", "off", null);
+        for (int i = 0; i < 3; i++) service.pollAssignmentRelayRequests();
+        assertTrue(relayQueries.get(0).contains("&workbench=on&"), relayQueries.toString());
+        assertTrue(relayQueries.get(1).contains("&workbench=off&"), relayQueries.toString());
+        assertFalse(relayQueries.get(2).contains("workbench"), relayQueries.toString());
+    }
+
+    /** dev-board#1918：正文里可能是对话内容。解析失败、处理失败时日志只写类型，不写异常本身（异常文字里带着正文片段）。 */
+    @Test
+    void failuresAreLoggedWithoutTheRequestsContent() {
+        service.setDesktopAssignmentRelayHandlerForTest(handler);
+        Logger log = (Logger) LoggerFactory.getLogger(MobileRelayClientService.class);
+        ListAppender<ILoggingEvent> seen = new ListAppender<>();
+        seen.start();
+        log.addAppender(seen);
+        try {
+            when(handler.handle(any())).thenThrow(new IllegalStateException("canary-content"));
+            service.pollAssignmentRelayRequests();
+            int afterHandler = seen.list.size();
+            assertTrue(afterHandler > 0, "the failure is logged");
+            relayAnswer = "{\"code\":0,\"requests\":[{\"id\":\"req-2\",\"params\":{\"body\":canary-content}}]}";
+            service.pollAssignmentRelayRequests();
+            assertTrue(seen.list.size() > afterHandler, "the unreadable answer is logged");
+        } finally {
+            log.detachAppender(seen);
+        }
+        for (ILoggingEvent e : seen.list) {
+            assertFalse(e.getFormattedMessage().contains("canary"), e.getFormattedMessage());
+            assertNull(e.getThrowableProxy(), e.getFormattedMessage());
+        }
     }
 
     @Test

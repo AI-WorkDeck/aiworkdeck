@@ -41,6 +41,11 @@ public class HttpAccountTransport implements AccountTransport {
 
     @Override
     public Reply send(String method, String url, String bearerKey, String jsonBody) {
+        return send(method, url, bearerKey, jsonBody, java.util.Map.of());
+    }
+
+    @Override
+    public Reply send(String method, String url, String bearerKey, String jsonBody, java.util.Map<String, String> headers) {
         try {
             HttpRequest.BodyPublisher body = jsonBody == null
                     ? HttpRequest.BodyPublishers.noBody()
@@ -57,6 +62,7 @@ public class HttpAccountTransport implements AccountTransport {
                 builder.header("X-AWD-AI-Protocol", "2");
                 builder.header("X-AWD-AI-Capabilities", "intl-gateway");
             }
+            headers.forEach(builder::header);
             if (jsonBody != null) {
                 builder.header("Content-Type", "application/json");
             }
