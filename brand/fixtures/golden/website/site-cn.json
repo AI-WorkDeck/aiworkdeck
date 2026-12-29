@@ -253,6 +253,33 @@
   {
    "headers": [
     {
+     "key": "Cache-Control",
+     "value": "public, max-age=31536000, immutable"
+    }
+   ],
+   "source": "/web/editor/v/:id([a-f0-9]{16})/:path*"
+  },
+  {
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "public, max-age=31536000, immutable"
+    }
+   ],
+   "source": "/web/editor/lowa/:id([a-f0-9]{16})/:path*"
+  },
+  {
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "public, max-age=31536000, immutable"
+    }
+   ],
+   "source": "/web/editor/compressed/:font([\\w-]+-[a-f0-9]{12}\\.(?:ttf|otf|ttc))"
+  },
+  {
+   "headers": [
+    {
      "key": "Content-Type",
      "value": "application/wasm"
     },
