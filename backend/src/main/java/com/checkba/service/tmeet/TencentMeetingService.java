@@ -43,6 +43,10 @@ public class TencentMeetingService {
     private final ProjectFileService projectFileService;
     private final StorageServiceFactory storageServiceFactory;
     private final ProjectMemberService projectMemberService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectPresence presence;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.TencentMeetingDeletionRepository deletions;
     private final ObjectMapper objectMapper = new ObjectMapper();
     /** 正在同步的用户：手动点击与定时任务重叠会各插一份记录，进程内互斥即可。 */
     private final Set<Long> runningUsers = ConcurrentHashMap.newKeySet();
@@ -97,6 +101,7 @@ public class TencentMeetingService {
         return syncMeetings(userId, projectId, force, false);
     }
 
+    /** reimport：本人点了「重新导入」，随案卷删掉的会议也导回来；其余同步一律跳过它们（dev-board#3032）。 */
     public SyncSummary syncMeetings(Long userId, Long projectId, boolean force, boolean reimport) {
         TmeetAuthStatus auth = tmeetCliService.getAuthStatus();
         if (!auth.isLoggedIn()) {
@@ -108,13 +113,13 @@ public class TencentMeetingService {
             throw new IllegalStateException(LangText.of("同步正在进行中", "Sync already in progress"));
         }
         try {
-            return doSyncMeetings(userId, projectId, force);
+            return doSyncMeetings(userId, projectId, force, reimport);
         } finally {
             runningUsers.remove(userId);
         }
     }
 
-    private SyncSummary doSyncMeetings(Long userId, Long projectId, boolean force) {
+    private SyncSummary doSyncMeetings(Long userId, Long projectId, boolean force, boolean reimport) {
         TencentMeetingSyncConfig cfg = getOrCreateConfig(userId);
         cfg.setLastSyncStatus("RUNNING");
         cfg.setLastSyncMessage(LangText.of("正在拉取会议列表中...", "Fetching meeting list..."));
@@ -122,6 +127,7 @@ public class TencentMeetingService {
 
         int added = 0;
         int skipped = 0;
+        int deleted = 0;
         int totalFound = 0;
 
         try {
@@ -177,13 +183,24 @@ public class TencentMeetingService {
 
                 // 查重：已同步且无需强制覆盖则跳过
                 Optional<TencentMeetingRecord> existingOpt = recordRepository.findFirstByRecordFileIdOrderByIdAsc(recordFileId);
+                boolean mine = existingOpt.isPresent() && userId.equals(existingOpt.get().getUserId());
+                if (!mine && !reimport && deletions != null && deletions.existsByUserIdAndRecordFileId(userId, recordFileId)) {
+                    skipped++;
+                    deleted++;
+                    continue;
+                }
                 if (existingOpt.isPresent() && !force) {
                     TencentMeetingRecord existing = existingOpt.get();
                     // 如果传入了 projectId 且原有记录尚未绑定，顺便绑定
                     if (projectId != null && existing.getProjectId() == null) {
                         existing.setProjectId(projectId);
-                        recordRepository.save(existing);
+                        store(existing);
                     }
+                    skipped++;
+                    continue;
+                }
+
+                if (presence != null && !presence.exists(projectId)) {
                     skipped++;
                     continue;
                 }
@@ -243,8 +260,8 @@ public class TencentMeetingService {
                 record.setSyncedAt(LocalDateTime.now());
                 record.setError(null);
 
-                recordRepository.save(record);
-                added++;
+                if (store(record)) added++;
+                else skipped++;
             }
 
             String message = LangText.of(
@@ -260,6 +277,7 @@ public class TencentMeetingService {
             return SyncSummary.builder()
                     .addedCount(added)
                     .skippedCount(skipped)
+                    .deletedCount(deleted)
                     .totalFound(totalFound)
                     .message(message)
                     .build();
@@ -271,6 +289,27 @@ public class TencentMeetingService {
             fresh.setLastSyncMessage(LangText.of("同步失败: ", "Sync failed: ") + e.getMessage());
             configRepository.save(fresh);
             throw new RuntimeException(LangText.of("腾讯会议同步失败: ", "Tencent Meeting sync failed: ") + e.getMessage(), e);
+        }
+    }
+
+    /** 下载期间案卷或这一行可能已被删掉：那样就不写，返回 false。 */
+    private boolean store(TencentMeetingRecord record) {
+        if (presence == null) {
+            recordRepository.save(record);
+            return true;
+        }
+        return presence.write(record.getProjectId(), false, () -> {
+            if (record.getId() != null && recordRepository.lockById(record.getId()).isEmpty()) return false;
+            recordRepository.save(record);
+            deletions.deleteByUserIdAndRecordFileId(record.getUserId(), record.getRecordFileId());
+            return true;
+        });
+    }
+
+    /** 权限检查之后案卷可能刚被删掉；在本事务里锁住它，删掉了就不写。 */
+    private void requireStillThere(Long projectId) {
+        if (presence != null && !presence.lock(projectId)) {
+            throw new IllegalArgumentException(LangText.of("无权写入该项目", "No write permission on this project"));
         }
     }
 
@@ -302,6 +341,7 @@ public class TencentMeetingService {
     public TencentMeetingRecord linkProject(Long id, Long projectId, Long userId) {
         TencentMeetingRecord record = getMeeting(id, userId);
         if (projectId != null) requireWrite(projectId, userId);
+        requireStillThere(projectId);
         record.setProjectId(projectId);
         return recordRepository.save(record);
     }
@@ -433,6 +473,8 @@ public class TencentMeetingService {
 
         ProjectFile file = projectFileService.createFile(projectId, null, fileName, "md",
                 (long) bytes.length, null, null, userId, ProjectFileService.ConflictPolicy.RENAME);
+        // 放在 createFile 之后：它在云端先锁所有者再锁案卷，顺序不能反。
+        requireStillThere(projectId);
         storageServiceFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(bytes));
 
         // 顺便把该会议关联到该项目

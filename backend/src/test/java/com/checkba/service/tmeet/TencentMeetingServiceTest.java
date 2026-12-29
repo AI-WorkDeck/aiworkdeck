@@ -160,4 +160,27 @@ class TencentMeetingServiceTest {
         // 结束后可再次同步
         assertDoesNotThrow(() -> service.syncMeetings(7L, null, false));
     }
+
+    /** 权限检查通过之后案卷才被删（dev-board#3032）：关联和导出都不写。 */
+    @Test
+    void aCaseDeletedJustAfterThePermissionCheckReceivesNothing() {
+        var permissions = Mockito.mock(com.checkba.service.ProjectMemberService.class);
+        when(permissions.hasWritePermission(5L, 7L)).thenReturn(true);
+        service = new TencentMeetingService(tmeetCliService, recordRepository, configRepository,
+                projectFileService, storageServiceFactory, permissions);
+        var presence = Mockito.mock(com.checkba.service.ProjectPresence.class);
+        when(presence.lock(5L)).thenReturn(false);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "presence", presence);
+        TencentMeetingRecord record = new TencentMeetingRecord();
+        record.setId(3L);
+        record.setUserId(7L);
+        record.setSubject("Synthetic meeting");
+        when(recordRepository.findById(3L)).thenReturn(Optional.of(record));
+
+        assertThrows(IllegalArgumentException.class, () -> service.linkProject(3L, 5L, 7L));
+        assertThrows(IllegalArgumentException.class, () -> service.exportToProjectDoc(3L, 5L, 7L));
+
+        Mockito.verify(recordRepository, Mockito.never()).save(any());
+        Mockito.verifyNoInteractions(storageServiceFactory);
+    }
 }

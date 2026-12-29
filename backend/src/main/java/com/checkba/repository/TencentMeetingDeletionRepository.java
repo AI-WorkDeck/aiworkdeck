@@ -10,4 +10,8 @@ import java.util.List;
 
 public interface TencentMeetingDeletionRepository extends JpaRepository<TencentMeetingDeletion, Long> {
     List<TencentMeetingDeletion> findByUserId(Long userId);
+
+    boolean existsByUserIdAndRecordFileId(Long userId, String recordFileId);
+
+    void deleteByUserIdAndRecordFileId(Long userId, String recordFileId);
 }

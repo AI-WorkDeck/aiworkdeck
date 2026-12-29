@@ -114,6 +114,9 @@ public class ImAgentService {
         String scopeKey=key;
         String binding=ImService.sha((scope+"\n"+key+"\n"+(privateChat ? userId : "shared")).getBytes(StandardCharsets.UTF_8));
         return tx.execute(status -> {
+            // dev-board#3032: the access check above ran before this transaction; the matter may be gone by now.
+            if (verifiedProject!=null && projects!=null && projects.lockForImWrite(verifiedProject).isEmpty())
+                throw bad(com.checkba.service.LangText.of("项目关联无效", "Invalid project association"));
             var existing=conversations.findByAgentBindingKey(binding);
             if (existing.isPresent()) {
                 ImConversation c=conversations.lockById(existing.get().getId()).orElseThrow();
