@@ -12,6 +12,8 @@
         <text class="vh-scope">{{ scope }}</text>
         <text v-if="org" class="vh-org" :title="org">{{ org }}</text>
       </view>
+      <!-- 云端 AI 会收到什么（dev-board#3009）：有没有笔记都显示 -->
+      <text class="vh-cloud-notice" data-vault-cloud-notice>{{ $t('vault.cloudAiNotice') }}</text>
 
       <view v-if="loadError" class="vh-error" role="alert">
         <text>{{ loadError }}</text>
@@ -187,6 +189,7 @@ export default {
 .vh-scope { font-size: 12px; color: var(--awd-accent-text); background: var(--awd-accent-wash); padding: 2px 8px; border-radius: 10px; flex-shrink: 0; }
 .vh-org { font-size: 12px; color: var(--awd-text-3); margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .vh-muted { color: var(--awd-text-3); }
+.vh-cloud-notice { font-size: 12px; line-height: 1.6; color: var(--awd-text-2); }
 .vh-ask { display: flex; gap: 8px; margin: 0; }
 .vh-ask-input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; font-size: 14px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface); color: var(--awd-text); }
 .vh-ask-input:focus { outline: var(--awd-focus-width, 2px) solid var(--awd-accent); outline-offset: 0; border-color: transparent; }
