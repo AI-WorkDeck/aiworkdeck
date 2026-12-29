@@ -59,8 +59,8 @@ public final class CompanyNetwork {
 
         private void serve() {
             while (!listener.isClosed()) {
-                try (Socket s = listener.accept()) {
-                    BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+                try (Socket s = listener.accept();
+                     BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1))) {
                     for (String line; (line = in.readLine()) != null && !line.isEmpty(); ) {
                         // 只读到头结束
                     }
