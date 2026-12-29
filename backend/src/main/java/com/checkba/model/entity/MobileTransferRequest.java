@@ -79,7 +79,7 @@ public class MobileTransferRequest {
     @Column(length = 1024)
     private String storagePath;
 
-    /** LIST 结果 files 数组 JSON（服务端截到 2000 条）。 */
+    /** LIST 结果 files 数组 JSON（服务端截到 2000 条）。PULL 行只在存不进又没能当场结清时用：记拒绝原因，等补退任务结束。 */
     @Column(columnDefinition = "TEXT")
     private String payloadJson;
 

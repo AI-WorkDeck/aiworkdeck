@@ -500,6 +500,8 @@ export default {
   "transferPriceUnavailable": "Le prix n'est pas disponible pour le moment. Rien n'a été débité.",
   "transferBackendUnreachable": "Impossible de joindre le serveur backend ; vérifiez votre réseau",
   "transferPollTimeout": "Délai d'attente dépassé ; veuillez réessayer plus tard",
+  "transferNoCloudSpace": "Ce compte ne dispose pas encore d’espace cloud : ce fichier ne peut pas être enregistré dans un projet. Ouvrez-le sur l’ordinateur où il se trouve.",
+  "transferCloudSpaceFull": "L’espace cloud est plein : ce fichier n’y tient pas. Supprimez définitivement les fichiers cloud devenus inutiles (ceux de la Corbeille occupent toujours de l’espace), puis sélectionnez-le à nouveau.",
   "menuTransfer": "Fichier multi-appareils",
   "transferPanelTitle": "Transfert de fichiers entre appareils",
   "transferTabPull": "Tirer",
