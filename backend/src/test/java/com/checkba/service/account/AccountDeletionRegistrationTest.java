@@ -55,7 +55,10 @@ class AccountDeletionRegistrationTest {
             try (var session = factory.openSession()) {
                 var tx = session.beginTransaction();
                 try { session.persist(job("duplicate", "site-a")); tx.commit(); }
-                catch (RuntimeException e) { if (tx.isActive()) tx.rollback(); throw e; }
+                catch (RuntimeException e) {
+                    if (tx.isActive()) { tx.rollback(); }
+                    throw e;
+                }
             }
         });
         try (var session = factory.openSession()) {
