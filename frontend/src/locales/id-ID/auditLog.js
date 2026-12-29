@@ -54,6 +54,8 @@ export default {
     "ACCESS": "Akses Ditolak"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Alihkan peninjauan konflik",
+    "FIRM_WORKFLOW_WITHDRAWN": "Tarik permohonan konflik",
     "LOGIN": "Login",
     "LOGIN_FAILED": "Login",
     "DEVICE_TOKEN_ISSUED": "Perangkat terhubung (token perangkat diterbitkan)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Kunci akun dicabut"
   },
   "detail": {
+    "reviewerChanged": "Peninjau berubah dari {from} menjadi {to}",
+    "reviewWithdrawn": "Permohonan ditarik; peninjau sebelumnya: {from}",
     "sep": "; ",
     "roleChanged": "Diubah dari {from} menjadi {to}",
     "role": "Peran: {role}",
