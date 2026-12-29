@@ -26,6 +26,9 @@ public final class ExactLengthInputStream extends FilterInputStream {
         this.expected = expected;
     }
 
+    /** 核对用的大小；读到末尾没抛出，内容就正好是这么多字节。 */
+    public long expected() { return expected; }
+
     @Override public int read() throws IOException {
         byte[] one = new byte[1];
         return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;

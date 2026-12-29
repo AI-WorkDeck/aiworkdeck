@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayOutputStream;
@@ -79,6 +80,7 @@ class MobileRelayTruncatedBodyTest {
     private volatile String inbox = "[]";
     private volatile String commands = "[]";
     private volatile byte[] contentResponse;
+    private volatile Runnable onDownload = () -> {};
 
     @BeforeEach
     void setUp() throws Exception {
@@ -114,9 +116,9 @@ class MobileRelayTruncatedBodyTest {
         when(files.availablePlace(anyLong(), any(), anyString())).thenAnswer(inv ->
                 new ProjectFileService.NewFilePlace(inv.getArgument(2), "projects/42/landed/" + inv.getArgument(2)));
         when(files.registerFile(anyLong(), any(), anyString(), anyString(), anyLong(), anyString(), any(), anyLong()))
-                .thenAnswer(inv -> register(inv.getArgument(1), inv.getArgument(2), inv.getArgument(5), inv.getArgument(6)));
+                .thenAnswer(inv -> register(inv.getArgument(1), inv.getArgument(2), inv.getArgument(4), inv.getArgument(5), inv.getArgument(6)));
         when(files.registerMirroredFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), anyLong()))
-                .thenAnswer(inv -> register(inv.getArgument(1), inv.getArgument(2), inv.getArgument(5), null));
+                .thenAnswer(inv -> register(inv.getArgument(1), inv.getArgument(2), inv.getArgument(4), inv.getArgument(5), null));
 
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(storageDir.toString());
@@ -217,6 +219,46 @@ class MobileRelayTruncatedBodyTest {
         assertEquals("failed/gone", shown());
     }
 
+    /** 门铃与热窗口直接取投送命令，不经过收件轮询：这一次运行还没轮询过收件箱、或刚换了账户，也要照样显示。 */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aTransferTriggeredByTheDoorbellIsShownToo(boolean accountJustSwitched) throws Exception {
+        if (accountJustSwitched) {
+            service.pollInbox();
+            when(accountService.accountFingerprintOrNull()).thenReturn("fp-5678");
+        }
+        offer(Kind.PUSH, "10");
+        contentResponse = response(Framing.UNTIL_CLOSE, "0123", 4, true);
+        service.pollTransferCommands();
+        assertEquals("failed/incomplete", shown());
+
+        commands = "[]";
+        service.pollTransferCommands();
+        assertEquals("failed/gone", shown());
+    }
+
+    /** 下载途中换了账户：前一个账户的失败既不显示给后一个账户，也不算进它的等待次数。 */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void aFailureFromThePreviousAccountIsNotCounted(Kind kind) throws Exception {
+        service.clock = () -> 1_000_000;
+        offer(kind, "10");
+        contentResponse = response(Framing.UNTIL_CLOSE, "0123", 4, true);
+        onDownload = () -> when(accountService.accountFingerprintOrNull()).thenReturn("fp-5678");
+        poll(kind);
+        assertEquals("", shown());
+
+        onDownload = () -> {};
+        poll(kind);
+        assertEquals("failed/incomplete", shown());
+        poll(kind);
+        assertEquals(3, downloads.get(), "后一个账户第一次没收全，下一轮就重取");
+    }
+
+    private void poll(Kind kind) {
+        if (kind == Kind.PUSH) service.pollTransferCommands(); else service.pollInbox();
+    }
+
     /** 收件状态里唯一一件的「阶段/原因」。 */
     private String shown() {
         List<?> items = (List<?>) service.receiveStatus("42").get("items");
@@ -271,6 +313,7 @@ class MobileRelayTruncatedBodyTest {
 
     private void assertLandedAndAcked() throws IOException {
         assertEquals(1, landed().size());
+        assertEquals(BODY.length(), landed().get(0).getFileSize(), "登记的大小是实际收到的字节数，列表没给大小时也一样");
         assertEquals(BODY, Files.readString(storageDir.resolve(landed().get(0).getFilePath())));
         assertEquals(1, storedFiles().size(), storedFiles().toString());
         assertEquals(1, acked.size());
@@ -300,8 +343,9 @@ class MobileRelayTruncatedBodyTest {
         }
     }
 
-    private ProjectFile register(Long parentId, String name, String path, String meta) {
+    private ProjectFile register(Long parentId, String name, long size, String path, String meta) {
         ProjectFile f = node(parentId, name, false);
+        f.setFileSize(size);
         f.setFilePath(path);
         f.setMetaJson(meta);
         return f;
@@ -359,6 +403,7 @@ class MobileRelayTruncatedBodyTest {
             OutputStream out = socket.getOutputStream();
             if (path.endsWith("/content")) {
                 downloads.incrementAndGet();
+                onDownload.run();
                 out.write(contentResponse);
             } else {
                 if (path.endsWith("/ack")) acked.add(path);
