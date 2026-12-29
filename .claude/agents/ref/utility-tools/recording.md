@@ -169,7 +169,9 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 验证：`MeetingOriginalH2FileTest` 用旧应用实体集（排除新增快照表、移除新 row_version 列）创建实际文件库、关闭重开后升级；`MeetingOriginalPostgres14Test` 对专用本机PG14库执行相同事务用例，CI独立服务不依赖可跳过的系统PG探测。`MeetingRecordingFileAccessTest` 守原稿ACL，`ProjectDeleteCascadeTest` 守实际案卷删除链。
 # 案卷名单基础（dev-board#484，C＋D，0.101.0）
 
-`TranscriptVocabularyService` 保存明确选定的材料专名及人工词，读取已填的两项公司名称；材料走 `extractTextWithoutOcr`，不启动 OCR/模型。出处由服务端核验并记录文件 ID、提取内容/路径/版本指纹和 UTF-16 位置。每次预览和保存重新检查项目、文件当前权限、AI 禁止标记及版本；过期/不可读词不返回，已带出处的同名候选不能通过人工入口抹掉来源。人工词必须主动确认，不能推断人的记忆来源。名单最多 100 词，可排除单词；删除人工/材料条目与排除公司词分别处理。
+`TranscriptVocabularyService` 保存明确选定的材料专名及人工词，读取已填的两项公司名称；材料走 `extractTextWithoutOcr`，不启动 OCR/模型。出处由服务端核验并记录文件 ID、提取内容/路径/版本指纹和 UTF-16 位置。每次预览和保存重新检查项目、文件当前权限、AI 禁止标记及版本；过期/不可读词不返回，已带出处的同名候选不能通过人工入口抹掉来源。人工词必须主动确认，不能推断人的记忆来源。可排除单词，删除人工/材料条目与排除公司词分别处理。
+
+每个名字在名单里只有一条，**排除跟着名字文字走，不跟来源走**：来源改版、公司名换栏后仍是排除，只有律师重新纳入才恢复；去掉一个与公司名相同的词，等于排除这个公司名。材料改版后重新选同名词，用新出处替换失效的旧条目并保留排除标记。上限 100 词只数当前可用的词；暂时不可用的词留着，来源恢复后重新可用，总数满 500 条时才清最早的失效词，不清被排除的。
 
 `ProjectTranscriptVocabulary` / `ProjectTranscriptConsent` 只在本机业务数据库保存，不属于 ProjectFile，也不加入云同步/手机目录。项目彻底删除在现有事务清理两表。`TranscriptConsentService` 只保存案卷、实际服务商、告知版本、来源规则及操作者的一次选择；默认关闭，相同范围不重复写入，撤回立即失效。选择记录不是发送许可。
 
