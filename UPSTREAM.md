@@ -189,3 +189,11 @@ copyright notice (`SPDX-License-Identifier: AGPL-3.0-or-later AND MIT`). Local c
 reimplemented in Vue 3 with AI WorkDeck's `--awd-*` design tokens and 20-locale i18n;
 automatic account switching, credential-file readers, and subscription sign-in flows are
 omitted.
+
+Remote device keys (dev-board#1918), from commit `a4bea46f4157784d25643d6ab25132f5b726e325`:
+`shared/remote-device.mjs` (browser key kept non-extractable in IndexedDB, create race, support
+check, canonical base64) and `backend/src/main/java/com/checkba/service/mobile/RemoteDeviceProof.java`
+(canonical base64 and device-name cleaning, rewritten in Java). Each file header names what was
+taken and keeps the full MIT notice. The signed messages, the commit-then-reveal check number,
+replay protection and the allow list are AI WorkDeck's own; see
+`docs/superpowers/specs/2026-12-29-remote-device-protocol.md`.

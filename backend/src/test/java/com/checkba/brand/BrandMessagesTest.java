@@ -35,7 +35,7 @@ class BrandMessagesTest {
     @Test
     void messagesNeverShowATokenInALanguageTheBrandLacks() throws Exception {
         BrandTestSupport.with("onesite", () -> {
-            for (String file : new String[]{"local-access.json", "ai-failure-notices.json"}) {
+            for (String file : new String[]{"local-access.json", "ai-failure-notices.json", "remote-access.json"}) {
                 try (var in = getClass().getResourceAsStream("/i18n/" + file)) {
                     Map<String, Map<String, String>> texts = JSON.readValue(in, new TypeReference<>() { });
                     Map<String, String> english = new java.util.HashMap<>();

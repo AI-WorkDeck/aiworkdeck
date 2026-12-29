@@ -22,7 +22,7 @@ class MobileAssistantOsivTest {
         assertFalse(matches(mapped, "/api/mobile/assistant/chat"));
         assertFalse(matches(mapped, "/api/mobile/assistant/snapshots"));
         for (String waiting : new String[]{"/api/mobile/assistants", "/api/mobile/assistants/1/chat", "/api/mobile/assignments/inbox",
-                "/api/mobile/assignments/inbox/3/decision", "/api/mobile/assignments/relay/x/result"}) {
+                "/api/mobile/assignments/inbox/3/decision", "/api/mobile/assignments/relay/x/result", "/api/mobile/workbench/call"}) {
             assertFalse(matches(mapped, waiting), waiting + " waits for the desktop without a connection");
         }
         assertTrue(matches(mapped, "/api/mobile/assistant/status"));
