@@ -18,7 +18,7 @@
   所以本功能排在 Boot 升级之后合并），不要在 pom 里单独钉回旧版。
   回归：`mvn test -Dtest=OpsHealthMetricsTest,DesktopContextSmokeTest`；巡检脚本 `python3 -I deploy/ops/awd-health-check_test.py`。
   pom 加了依赖 → 只能随大版本（`patch-gate`）。
-- **`deploy/publish-lowa-engine.sh` — 换 LOWA 引擎必须走它，别手工传**（issue #310）。
+- **`deploy/publish-lowa-engine.sh` — 换 LOWA 引擎必须走它，别手工传**（issue #310）。发完、改版本指针之前，还要在 GitHub 建 `lowa-engine-<版本>` 副本，步骤见 `desktop/lowa-build/README.md`「换引擎版本的顺序」（dev-board#2971）。
   `check-build <目录>` 只在本地验产物；`publish <目录> <版本号>` 发到两台机；`verify <版本号>` 切指针前必跑。
   它把三件必须同时做对的事绑在一起：按形态判定该压不该压、**两台机都同步**（新加坡是本地镜像直出、
   不回源北京，而 CI 从境外解析走新加坡——只传北京会让境内 curl 全 200 而 CI 报 404）、
@@ -46,3 +46,12 @@
   改任一侧要两处同改；接线由 `ProjectStorageResolverTest.profilesWireTheSizeLimit` 钉住。
   回归：`UserRateLimiterTest`、`FileControllerUploadLimitsTest`、`AiAgentControllerTest`、`BrowserProxyControllerTest`、
   `FileOcrControllerTest`、前端 `tests/project-home/server-rate-limit-429.test.mjs`、加载项 `postChatRateLimit.test.js`。
+- **服务器增量备份（`deploy/backup/`，说明在同目录 README.md，dev-board#2940）**：取代每晚整份打包的备份；代码已写，**尚未在真实桶上跑过，也未上线**。
+  同一内容按 SHA-256 只传一次，每晚另写一份文件清单；桶里不靠脚本删，没人用的内容不再续期、按规则到期。
+  - 分片阈值 100 MiB、分片 64 MiB 写死：分片上传的 ETag 随切法变，改了会让站外核对误报「内容被换过」。
+  - 上传完成必须比对整文件 CRC64；正式桶只接受 20/4/5、19/4/4 两组天数；桶里读回的四条规则缺一条就不上传。
+  - 先导数据库、后扫文件；Git 仓库先读引用（`refs/` 在前、`packed-refs` 在后）、后读对象。顺序反了，恢复出来会缺文件、缺分支或缺对象，缺分支 `git fsck` 查不出来。
+  - 读三次都在变的文件算备份失败，只有 `allow_unstable` 写明的放行并每天告警；正在用的 SQLite 库必须排除，另走快照。
+  - OSS 返回的 XML 带默认命名空间，一律走 `parse_xml`，不直接用 `ET.fromstring`。
+  - 仓库公开：真实桶名、目录、IP 不写进配置样例和说明。
+  - 改动后跑 `python3 -I deploy/backup/awd-inc-backup_test.py`；CI 是 `server-backup.yml`，另跑 PostgreSQL、超过 5 GB 的文件和 Python 3.6。

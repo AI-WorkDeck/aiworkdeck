@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 /**
- * 设置 → 远程访问（dev-board#1918）：开关、允许新设备、撤销。只在电脑本机注册；
+ * 设置 → 远程访问（dev-board#1918）：开关、保持电脑唤醒、允许新设备、撤销。只在电脑本机注册；
  * 路径刻意不在 /api/mobile/ 下：那里连设备令牌（awdt_）都能到，允许设备的事只能由坐在电脑前的人做。
  */
 @RestController
@@ -35,6 +35,21 @@ public class RemoteAccessController {
                                           @RequestHeader(value = "X-Session-Id", required = false) String session) {
         requireUser(session);
         service.setEnabled(flag(body, "enabled"));
+        return reply();
+    }
+
+    @PutMapping("/keep-awake")
+    public Map<String, Object> setKeepAwake(@RequestBody Map<String, Object> body,
+                                            @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        requireUser(session);
+        service.setKeepAwake(body.get("mode") instanceof String mode ? mode : null);
+        return reply();
+    }
+
+    @PostMapping("/adding")
+    public Map<String, Object> startAdding(@RequestHeader(value = "X-Session-Id", required = false) String session) {
+        requireUser(session);
+        service.startAdding();
         return reply();
     }
 

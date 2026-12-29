@@ -560,7 +560,7 @@ class MobileApiContractTest {
                 .andExpect(jsonPath("$.files[0].isFolder").value(true)).andExpect(jsonPath("$.files[1].parentId").value("1"))
                 .andExpect(openApi().isValid(validator));
         mvc.perform(get("/api/mobile/backup/files").param("deviceId","backup-device").header("X-Session-Id",sid))
-                .andExpect(jsonPath("$.files[0].sha256").value(hash)).andExpect(openApi().isValid(validator));
+                .andExpect(jsonPath("$.files[0].sha256").value(hash)).andExpect(jsonPath("$.files[0].backedUpAt").isNumber()).andExpect(openApi().isValid(validator));
         mvc.perform(post("/api/mobile/preview/pull").header("X-Session-Id",sid).contentType(APPLICATION_JSON)
                 .content(om.writeValueAsString(Map.of("deviceId","backup-device","projectKey","42","remoteFileId","3","requestId",java.util.UUID.randomUUID().toString()))))
                 .andExpect(jsonPath("$.code").value(1)).andExpect(openApi().isValid(validator));
@@ -569,7 +569,23 @@ class MobileApiContractTest {
                 .andExpect(header().longValue("Content-Length",bytes.length)).andExpect(openApi().isValid(validator));
         when(billing.balance(anyString())).thenReturn(new MobileBillingClient.BalanceResult(0L,"CNY","free",Map.of()));
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(mobileBillingService,"invalidateBalance",userId);
-        mvc.perform(get(contentPath).header("X-Session-Id",sid)).andExpect(jsonPath("$.code").value(1)).andExpect(openApi().isValid(validator));
+        // dev-board#2265: without a plan the stored copy still opens; a changed file is refused with the cloud space notice.
+        mvc.perform(get("/api/mobile/backup-consent").header("X-Session-Id",sid)).andExpect(jsonPath("$.subscriptionActive").value(false))
+                .andExpect(jsonPath("$.cloudAccess.canRead").value(true)).andExpect(jsonPath("$.cloudAccess.canWrite").value(false)).andExpect(openApi().isValid(validator));
+        // A desktop released before this reply shows the wrong notice for any cloudAccess: it keeps its old reply.
+        mvc.perform(get("/api/mobile/backup-consent").header("X-Session-Id",sid).header("User-Agent","Java-http-client/21.0.5"))
+                .andExpect(jsonPath("$.enabled").value(true)).andExpect(jsonPath("$.cloudAccess").doesNotExist()).andExpect(openApi().isValid(validator));
+        mvc.perform(get("/api/mobile/backup-consent").param("backupRead","1").header("X-Session-Id",sid).header("User-Agent","Java-http-client/21.0.5"))
+                .andExpect(jsonPath("$.cloudAccess.canRead").value(true)).andExpect(openApi().isValid(validator));
+        mvc.perform(get(contentPath).header("X-Session-Id",sid)).andExpect(content().bytes(bytes)).andExpect(openApi().isValid(validator));
+        byte[] edited="%PDF-edited".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        mvc.perform(multipart("/api/mobile/backup/files").file(new MockMultipartFile("file","sample.pdf","application/pdf",edited))
+                .param("deviceId","backup-device").param("projectKey","42").param("fileId","2").param("uid",fileUid)
+                .param("name","sample.pdf").param("path","folder/sample.pdf").param("sha256",java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(edited)))
+                .header("X-Session-Id",sid).with(request -> {request.setMethod("PUT");return request;}))
+                .andExpect(jsonPath("$.code").value(1)).andExpect(jsonPath("$.reason").value("NO_CLOUD_SPACE"))
+                .andExpect(jsonPath("$.message").value(com.checkba.service.mobile.CloudBillingText.get("storageLimit"))).andExpect(openApi().isValid(validator));
+        mvc.perform(get(contentPath).header("X-Session-Id",sid)).andExpect(content().bytes(bytes));
         mvc.perform(put("/api/mobile/backup-consent").header("X-Session-Id",sid).contentType(APPLICATION_JSON)
                 .content("{\"enabled\":false,\"consentVersion\":\"2026-10-11\"}"))
                 .andExpect(jsonPath("$.enabled").value(false)).andExpect(jsonPath("$.cleanupPending").value(true)).andExpect(openApi().isValid(validator));

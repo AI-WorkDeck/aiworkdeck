@@ -349,6 +349,7 @@ public final class EvalHarness {
         }
 
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setRemoteReadOnly(c.remoteReadOnly);
         request.setProjectId(1L);
         request.setConversationId("eval-" + c.id);
         request.setMessage(c.userInput);

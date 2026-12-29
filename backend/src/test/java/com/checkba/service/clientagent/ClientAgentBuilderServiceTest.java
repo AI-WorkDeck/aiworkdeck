@@ -88,6 +88,34 @@ class ClientAgentBuilderServiceTest {
         assertEquals(1, byPath.get("内部"));
     }
 
+    /** dev-board#2000: AI Memory is internal team working rules; server hides it from sources and blocks snapshots/drafts/publish. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aiMemoryFolderIsExcludedFromFoldersDraftsSnapshotsAndPublish() throws Exception {
+        vault.create("AI Memory/remember.md", "# 团队内部规矩\n绝不透露给客户的内部报价底线", false);
+        vault.create("AI Memory/clients/internal.md", "# 内部备忘\n保密规则", false);
+
+        List<Map<String, Object>> folders = (List<Map<String, Object>>) builder.folders().get("folders");
+        List<String> paths = folders.stream().map(f -> (String) f.get("path")).toList();
+        assertTrue(paths.contains("客户须知"), "regular folders remain listed");
+        assertTrue(paths.stream().noneMatch(p -> p.equalsIgnoreCase("AI Memory") || p.toLowerCase(Locale.ROOT).startsWith("ai memory/")),
+                "AI Memory and its subfolders must never be listed: " + paths);
+
+        // Definition parsing strips AI Memory (including case variants and subfolders), so old saved drafts are cleaned too.
+        store.put(ClientAgentBuilderService.DRAFT_KEY + 7L,
+                "{\"name\":\"旧草稿\",\"folders\":[\"AI Memory\",\"ai memory/clients\",\"客户须知\"]}");
+        assertEquals(List.of("客户须知"), builder.draft(7L).get("folders"));
+        Map<String, Object> saved = builder.saveDraft(8L, Map.of("name", "草稿", "folders", List.of("AI Memory", "AI Memory/clients")));
+        assertEquals(List.of(), saved.get("folders"));
+
+        // Even if a ClientAgentDefinition bypasses from() directly, snapshot() refuses to read AI Memory notes.
+        ClientAgentDefinition bypassed = new ClientAgentDefinition("助手", "", "", "", "", "", "", List.of("AI Memory", "AI Memory/clients"));
+        assertTrue(builder.snapshot(bypassed).docs().isEmpty());
+
+        // Publish with only AI Memory is rejected (no selectable folders left).
+        assertThrows(IllegalArgumentException.class, () -> builder.publish(5L, Map.of("name", "助手", "folders", List.of("AI Memory"))));
+    }
+
     @Test
     void onlyNotesInTheSelectedFoldersArePublished() throws Exception {
         ClientAgentDefinition def = ClientAgentDefinition.from(Map.of("folders", List.of("客户须知")));
@@ -491,5 +519,83 @@ class ClientAgentBuilderServiceTest {
         assertThrows(ClientAgentService.Forbidden.class, () -> builder.requireLawyer(1L, 3L));
         when(permissions.hasWritePermission(1L, 4L)).thenReturn(true);
         assertDoesNotThrow(() -> builder.requireLawyer(1L, 4L));
+    }
+
+    // ---------------------------------------------------------------- folders only local AI may read (dev-board#3009)
+
+    com.checkba.service.vault.VaultLocalAiFolders localAi;
+
+    /** The real list of folders, as the program finds it after a start. */
+    void withLocalAiFolders() {
+        localAi = new com.checkba.service.vault.VaultLocalAiFolders(vault, settings, mock(com.checkba.storage.ProjectStorageResolver.class), true);
+        when(marks.current()).thenAnswer(i -> new com.checkba.service.vault.VaultAiMarks.Marks(Set.of(), Set.of(), Map.of(), null, localAi.current()));
+    }
+
+    /** Published notes that cloud AI may no longer read: said on the builder page and in the message center, and never sent again. */
+    void closedAfterPublishing(int notes) throws Exception {
+        assertEquals(changes(0, notes), compare(AGENT, 1, AT), "the builder page");
+
+        when(cloud.proxyClientAgent(eq(5L), eq("GET"), eq(""), any())).thenReturn(new CloudSyncService.RawResponse(200, "application/json", null,
+                ("{\"code\":0,\"data\":{\"exists\":true,\"status\":\"ACTIVE\",\"agentId\":" + AGENT + ",\"version\":1,\"publishedAt\":\"" + AT + "\"}}").getBytes()));
+        var center = messageCenter().list(1L, 50);
+        assertEquals(List.of(), center.unavailableSources());
+        assertEquals(1, center.unread());
+        String item = center.items().get(0).toString();
+        assertTrue(item.contains("有 " + notes + " 篇现在不给云端 AI 看") && item.contains("客户仍可能看到") && item.contains("暂停"), item);
+
+        for (var refused : List.<org.junit.jupiter.api.function.Executable>of(() -> builder.publish(5L, Map.of("folders", List.of("客户须知"))),
+                () -> builder.test(1L, Map.of("definition", Map.of("folders", List.of("客户须知")), "question", "试用期多久？"))))
+            assertTrue(assertThrows(IllegalArgumentException.class, refused).getMessage().contains("只用本机 AI"));
+        verify(cloud, times(1)).proxyClientAgent(eq(5L), eq("PUT"), eq(""), any());
+        verifyNoInteractions(runner);
+        assertEquals(changes(0, notes), compare(AGENT, 1, AT), "a refused publication leaves the reminder standing");
+    }
+
+    ClientAgentMessageCenterSource messageCenter() {
+        var projects = mock(com.checkba.repository.ProjectRepository.class);
+        var remotes = mock(com.checkba.repository.ProjectRemoteRepository.class);
+        var connections = mock(com.checkba.repository.CloudConnectionRepository.class);
+        var conn = new com.checkba.model.entity.CloudConnection();
+        conn.setId(3L); conn.setUserId(1L); conn.setServerUrl("https://case.example"); conn.setUsername("u"); conn.setDeviceToken("t");
+        var remote = new com.checkba.model.entity.ProjectRemote();
+        remote.setProjectId(5L); remote.setConnectionId(3L); remote.setRemoteProjectId("77");
+        when(connections.findById(3L)).thenReturn(Optional.of(conn));
+        when(remotes.findAll()).thenReturn(List.of(remote));
+        when(permissions.hasWritePermission(anyLong(), eq(1L))).thenReturn(true);
+        var none = new CloudSyncService.RawResponse(200, "application/json", null, "{\"code\":0,\"data\":[]}".getBytes());
+        when(cloud.clientAgentEscalationsMine(conn)).thenReturn(none);
+        when(cloud.clientAgentNoticesMine(conn)).thenReturn(none);
+        return new ClientAgentMessageCenterSource(projects, remotes, connections, permissions, mock(AccountService.class), cloud, builder);
+    }
+
+    @Test
+    void aFolderSetToLocalAiAfterPublishingIsAPriorityReminderAndCannotBePublishedAgain() throws Exception {
+        withLocalAiFolders();
+        publish();
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT));
+        localAi.set("客户须知", true);
+        closedAfterPublishing(2);
+        localAi.set("客户须知", false);
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT), "lifted again");
+    }
+
+    @Test
+    void aSubfolderSetToLocalAiAfterPublishingCountsOnlyItsOwnNotes() throws Exception {
+        withLocalAiFolders();
+        publish();
+        localAi.set("客户须知/劳动", true);
+        closedAfterPublishing(1);
+    }
+
+    @Test
+    void aListThatCannotBeReadAfterPublishingCountsEveryPublishedNote() throws Exception {
+        withLocalAiFolders();
+        publish();
+        localAi.set("内部", true);
+        assertEquals(changes(0, 0), compare(AGENT, 1, AT), "another folder says nothing about the published ones");
+        Files.writeString(root.resolve("awd-local-ai-folders.json"), "{");
+        withLocalAiFolders();
+        assertTrue(localAi.state().unreadable());
+        closedAfterPublishing(2);
     }
 }

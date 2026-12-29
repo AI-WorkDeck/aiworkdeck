@@ -31,6 +31,7 @@ public class MobileAssistantService {
     private static final int SOURCE_LIMIT = 20;
     /** Prompt material cap (dev-board#1898): 100k chars timed out at 45 s in production; the coverage note reports what was left out. */
     private static final int MATERIAL_LIMIT = 60_000;
+    private static final String BLOCKED = "blocked";
     private final MobileAssistantConsentRepository consents;
     private final MobileProjectSummaryRepository summaries;
     private final MobileAssistantTurnRepository turns;
@@ -48,6 +49,10 @@ public class MobileAssistantService {
     private final TransactionTemplate tx;
     /** Used when the calendar mirror has no zone: mainland site → Asia/Shanghai, international site → UTC. */
     private ZoneId siteZone=ZoneId.of("Asia/Shanghai");
+    /** Which site this server belongs to decides whose name goes on an answer; null in tests that do not care. */
+    private com.checkba.service.site.SiteProfileService sites;
+    /** dev-board#3046, both off unless the server turns them on: the AIGC label of an answer, the content check of a summary. */
+    private boolean labelAnswers, checkSummaries;
     private final ObjectMapper json = new ObjectMapper();
     private final Set<String> generating = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -64,6 +69,24 @@ public class MobileAssistantService {
     }
     @org.springframework.beans.factory.annotation.Value("${ai.account.resolved-site:cn}")
     void setSite(String site) { siteZone=com.checkba.service.UserClock.siteZone(site); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSites(com.checkba.service.site.SiteProfileService sites) {this.sites=sites;}
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSwitches(@org.springframework.beans.factory.annotation.Value("${mobile.assistant.aigc-label-enabled:false}") boolean labelAnswers,
+            @org.springframework.beans.factory.annotation.Value("${mobile.assistant.summary-check-enabled:false}") boolean checkSummaries) {
+        this.labelAnswers=labelAnswers;this.checkSummaries=checkSummaries;
+    }
+    private String producer() {return labelAnswers ? com.checkba.service.site.AigcProvider.nameFor(sites) : null;}
+
+    /** What an operator checks after changing a switch. */
+    @jakarta.annotation.PostConstruct
+    void logSwitches() {
+        var log=org.slf4j.LoggerFactory.getLogger(MobileAssistantService.class);String producer=producer();
+        log.info("手机助理回答的 AI 标识：{}",producer!=null ? "写入，服务提供者 "+producer : labelAnswers ? "不写入（开关已打开，但这里不是国内官方站，或品牌没有填服务提供者）" : "不写入（开关未打开）");
+        log.info("手机项目摘要的内容审核：{}",checkSummaries ? "打开" : "关闭");
+    }
 
     public Map<String,Object> status(Long user) {
         boolean subscribed=false, subscriptionAvailable=true, backed=Boolean.TRUE.equals(consents.backupEnabled(user));
@@ -145,7 +168,9 @@ public class MobileAssistantService {
         String backupHash=backupHash(files), sourceHash=hash(dir.getName()+"\n"+context+"\n"+backupHash);
         var prior=summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key);
         if (prior.isPresent() && sourceTime.isBefore(Instant.parse(prior.get().getSourceUpdatedAt()))) throw bad("已有较新的项目快照","A newer project snapshot is already available");
-        if (prior.isPresent() && "ready".equals(prior.get().getStatus()) && sourceHash.equals(prior.get().getSourceHash())) {
+        // A blocked summary is kept as an empty row, so the same material is not sent to the model again; new rules look again.
+        String blockedHash=hash(sourceHash+"\n"+MobileAssistantContentSafetyService.RULES_VERSION);
+        if (prior.isPresent() && (BLOCKED.equals(prior.get().getStatus()) ? checkSummaries ? blockedHash : "" : "ready".equals(prior.get().getStatus()) ? sourceHash : "").equals(prior.get().getSourceHash())) {
             requireRevision(user,revision);
             // A new desktop heartbeat proves metadata freshness without buying another model call.
             tx.executeWithoutResult(s -> {var c=consents.lockByUserId(user).orElseThrow();
@@ -169,7 +194,8 @@ public class MobileAssistantService {
         }
         material.append("\n覆盖范围：已读取 ").append(read).append(" 份云备份（最多20份，每份最多12000字），云备份文件共 ").append(files.size()).append(" 份。未备份、未解析和截断内容未读取。");
         String summary;
-        if (read==0 && context.isBlank()) summary=LangText.of("尚无可读取的项目档案、待办或文件正文，等待桌面同步及云备份。","No readable project profile, tasks or file text is available yet. Waiting for desktop sync and cloud backup.");
+        boolean generated=read>0 || !context.isBlank();
+        if (!generated) summary=LangText.of("尚无可读取的项目档案、待办或文件正文，等待桌面同步及云备份。","No readable project profile, tasks or file text is available yet. Waiting for desktop sync and cloud backup.");
         else try { summary=PlatformAiUserScope.call(user,()-> {
             requireRevision(user,revision);
             var model=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformChatModel(summaryBudget(material.length()),2200));
@@ -185,17 +211,24 @@ public class MobileAssistantService {
         requireRevision(user,revision); directory(user,device,key);
         if (!backupHash.equals(backupHash(sourceFiles(user,device,key)))) throw bad("云备份已变化，稍后重新生成摘要","Cloud backups changed; regenerate the summary later");
         String resultSummary=bounded(summary,16000);
+        boolean blocked=checkSummaries && generated && !passesCheck(user,blockedHash,resultSummary);
         MobileProjectSummary row=tx.execute(s -> {
             users.lockStorageOwner(user).orElseThrow();quota.requireCloudWrite(user);
             checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
             var current=summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).orElseGet(MobileProjectSummary::new);
             if(current.getSourceUpdatedAt()!=null && sourceTime.isBefore(Instant.parse(current.getSourceUpdatedAt()))) throw bad("已有较新的项目快照","A newer project snapshot is already available");
             current.setUserId(user);current.setDeviceId(device);current.setProjectKey(key);current.setProjectName(dir.getName());
-            current.setSourceUpdatedAt(sourceDate);current.setSourceHash(sourceHash);current.setBackupHash(backupHash);
-            current.setContext(context);current.setSummary(resultSummary);current.setSourcesJson(encode(sources));
-            current.setStatus("ready");current.setUpdatedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));return summaries.saveAndFlush(current);
+            current.setSourceUpdatedAt(sourceDate);current.setSourceHash(blocked ? blockedHash : sourceHash);current.setBackupHash(backupHash);
+            current.setContext(context);current.setSummary(blocked ? "" : resultSummary);current.setSourcesJson(encode(blocked ? List.of() : sources));
+            current.setStatus(blocked ? BLOCKED : "ready");current.setUpdatedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));return summaries.saveAndFlush(current);
         });
         var result=publicSummaryView(user,row);requireRevision(user,revision);return result;
+    }
+
+    /** The check of every answer, for a summary too. A repeated push of the same material keeps one review ticket. */
+    private boolean passesCheck(Long user,String hash,String summary) {
+        try {contentSafety.checkOutput(user,"mobile-summary",UUID.nameUUIDFromBytes((user+"\n"+hash).getBytes(StandardCharsets.UTF_8)).toString(),summary,null);return true;}
+        catch(MobileAssistantContentSafetyService.Rejected notShown) {return false;}
     }
 
     /** 90 s base plus 1 s per 2,000 prompt chars, capped below the desktop's 3-minute PUT deadline. */
@@ -221,14 +254,20 @@ public class MobileAssistantService {
         return summaries.findByUserIdOrderByUpdatedAtDesc(user).stream().filter(s -> allowed.contains(s.getDeviceId()+"\n"+s.getProjectKey())).toList();
     }
     private boolean stale(Long user,MobileProjectSummary s) {
-        return Instant.parse(s.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24)))
-                || !s.getBackupHash().equals(backupHash(sourceFiles(user,s.getDeviceId(),s.getProjectKey())));
+        return stale(s,backupHash(sourceFiles(user,s.getDeviceId(),s.getProjectKey())));
+    }
+    /** A blocked summary does not go stale with time: it keeps saying why there is none until the files change. */
+    private static boolean stale(MobileProjectSummary s,String fingerprint) {
+        return !s.getBackupHash().equals(fingerprint)
+                || !BLOCKED.equals(s.getStatus()) && Instant.parse(s.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24)));
     }
     private Map<String,Object> view(MobileProjectSummary s,boolean stale) {
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("id",s.getId());out.put("deviceId",s.getDeviceId());out.put("projectKey",s.getProjectKey());
         out.put("projectName",s.getProjectName());out.put("sourceUpdatedAt",s.getSourceUpdatedAt());
-        out.put("updatedAt",s.getUpdatedAt().toString());out.put("status",stale ? "stale" : s.getStatus());out.put("summary",s.getSummary());
+        out.put("updatedAt",s.getUpdatedAt().toString());out.put("status",stale ? "stale" : s.getStatus());out.put("summary",BLOCKED.equals(s.getStatus())
+                ? LangText.of("这个项目的摘要没有通过内容安全检查，所以没有显示，也没有保存。原文件不受影响，项目资料更新后会重新生成。","The summary of this project did not pass the safety check, so it is not shown and was not saved. Your files are not affected. A new summary is generated when the project materials change.")
+                : s.getSummary());
         out.put("sources",decode(s.getSourcesJson()));return out;
     }
     public List<Map<String,Object>> search(Long user,String query) {
@@ -259,7 +298,7 @@ public class MobileAssistantService {
     private Map<String,Object> summaryView(Long user,MobileProjectSummary summary) {
         var current=sourceFiles(user,summary.getDeviceId(),summary.getProjectKey());
         String fingerprint=backupHash(current);
-        var out=view(summary,Instant.parse(summary.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24))) || !summary.getBackupHash().equals(fingerprint));
+        var out=view(summary,stale(summary,fingerprint));
         out.put("sourceFingerprint",fingerprint);
         var readHashes=new HashMap<Object,Object>();
         for(var source:decode(summary.getSourcesJson())) readHashes.put(source.get("id"),source.get("sha256"));
@@ -358,7 +397,10 @@ public class MobileAssistantService {
                 users.lockStorageOwner(user).orElseThrow();quota.requireCloudWrite(user);
                 checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
                 var row=requireAttempt(turn);
-                row.setAnswer(bounded(answer,24000));row.setStatus("completed");row.setSourcesJson(encode(refs.values()));return turns.saveAndFlush(row);
+                row.setAnswer(bounded(answer,24000));row.setStatus("completed");
+                String producer=producer();
+                row.setAigcProducer(producer);row.setAigcProduceId(producer==null ? null : UUID.randomUUID().toString());
+                row.setSourcesJson(encode(refs.values()));return turns.saveAndFlush(row);
             });
             return turnView(completed);
         } catch(RuntimeException e) {
@@ -533,7 +575,7 @@ public class MobileAssistantService {
         var included=new ArrayList<MobileAssistantTurn>();
         for(var row:rows) {
             messages.add(Map.of("role","user","content",row.getQuestion(),"createdAt",row.getCreatedAt().toString(),"requestId",row.getRequestId()));
-            if("completed".equals(row.getStatus()) && turnSourcesAvailable(user,row)) {messages.add(Map.of("role","assistant","content",row.getAnswer(),"createdAt",row.getCreatedAt().toString(),"sources",decode(row.getSourcesJson())));included.add(row);}
+            if("completed".equals(row.getStatus()) && turnSourcesAvailable(user,row)) {messages.add(withLabel(row,Map.of("role","assistant","content",row.getAnswer(),"createdAt",row.getCreatedAt().toString(),"sources",decode(row.getSourcesJson()))));included.add(row);}
         }
         requireRevision(user,revision);
         for(var row:included) requireTurnSources(user,row);
@@ -588,7 +630,13 @@ public class MobileAssistantService {
         try {requireTurnSources(user,turn);return true;} catch(IllegalArgumentException unavailable) {return false;}
     }
     private Map<String,Object> turnView(MobileAssistantTurn row) {
-        return Map.of("conversationId",row.getConversationId(),"requestId",row.getRequestId(),"status",row.getStatus(),"answer",Objects.toString(row.getAnswer(),""),"sources",decode(row.getSourcesJson()));
+        return withLabel(row,Map.of("conversationId",row.getConversationId(),"requestId",row.getRequestId(),"status",row.getStatus(),"answer",Objects.toString(row.getAnswer(),""),"sources",decode(row.getSourcesJson())));
+    }
+    /** "aigc" only when the answer has a label; an answer without one gets no key and no invented number. */
+    private static Map<String,Object> withLabel(MobileAssistantTurn row,Map<String,Object> view) {
+        String label=AigcLabel.of(row.getAigcProducer(),row.getAigcProduceId());
+        if(label==null) return view;
+        var out=new LinkedHashMap<>(view);out.put("aigc",label);return out;
     }
     private static ToolSpecification spec(String name,String description,String... params) {
         var schema=JsonObjectSchema.builder();for(String param:params) schema.addStringProperty(param);

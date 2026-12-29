@@ -70,6 +70,14 @@ public class ProjectFileService {
         this.rememberedAiMarks = rememberedAiMarks;
     }
 
+    /** Null only where a test builds this service by hand. */
+    private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setHandDeletedFiles(com.checkba.repository.HandDeletedFileRepository handDeletedFiles) {
+        this.handDeletedFiles = handDeletedFiles;
+    }
+
     /** 手工 new 出来的实例（测试）补上解析器。 */
     void setStorageResolverForTest(com.checkba.storage.ProjectStorageResolver resolver) {
         this.storageResolver = resolver;
@@ -284,7 +292,19 @@ public class ProjectFileService {
     @Transactional
     public ProjectFile createOrUpdateFile(Long projectId, Long parentId, String name, String fileType, 
                                   Long fileSize, String filePath, String wpsFileId, Long userId) {
-        
+        return createOrUpdateFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId, true);
+    }
+
+    /** 插件回传已落盘的快照：登记首次收到的文件也不是本机用户开始工作。 */
+    @Transactional
+    public ProjectFile registerMirroredFile(Long projectId, Long parentId, String name, String fileType,
+                                            Long fileSize, String filePath, Long userId) {
+        if (!StringUtils.hasText(filePath)) throw new IllegalArgumentException("filePath must not be blank");
+        return createOrUpdateFile(projectId, parentId, name, fileType, fileSize, filePath, null, userId, false);
+    }
+
+    private ProjectFile createOrUpdateFile(Long projectId, Long parentId, String name, String fileType,
+                                           Long fileSize, String filePath, String wpsFileId, Long userId, boolean signal) {
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, name);
         if (existing.isPresent()) {
             ProjectFile f = existing.get();
@@ -310,7 +330,8 @@ public class ProjectFileService {
             log.info("Updating existing file in DB: {}", LogSafe.chars(name));
             return projectFileRepository.save(f);
         } else {
-            return createFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId);
+            return createFileInternal(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId,
+                    ConflictPolicy.FAIL, null, null, signal);
         }
     }
 
@@ -443,6 +464,13 @@ public class ProjectFileService {
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
                                            Long fileSize, String filePath, String wpsFileId, Long userId,
                                            ConflictPolicy policy, byte[] content, String metaJson) {
+        return createFileInternal(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId,
+                policy, content, metaJson, true);
+    }
+
+    private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
+                                           Long fileSize, String filePath, String wpsFileId, Long userId,
+                                           ConflictPolicy policy, byte[] content, String metaJson, boolean signal) {
         if (projectId == null) {
             throw new IllegalArgumentException(LangText.of("项目 ID 不能为空", "Project ID must not be empty"));
         }
@@ -531,7 +559,7 @@ public class ProjectFileService {
             log.warn("物理文件创建失败（首次保存时会重新写入）: {}", LogSafe.chars(filePath), e);
         }
 
-        signalChange(projectId, userId);
+        if (signal) signalChange(projectId, userId);
         return savedFile;
     }
 
@@ -1245,6 +1273,57 @@ public class ProjectFileService {
         signalChange(file.getProjectId(), userId);
     }
 
+    /**
+     * The user deletes a file or folder in the app. Only the deletions made through these ByHand methods and
+     * {@link #batchDelete} take the cloud backup with them (dev-board#3025); the AI, clean-up code and the folder
+     * check use the plain ones.
+     */
+    @Transactional
+    public void deleteByHand(Long fileId, Long userId) {
+        rememberDeletedByHand(fileId, false);
+        delete(fileId, userId);
+    }
+
+    /** The user empties the recycle bin, see {@link #deleteByHand}. */
+    @Transactional
+    public void permDeleteByHand(Long fileId, Long userId, boolean diskHandled) {
+        rememberDeletedByHand(fileId, true);
+        permDelete(fileId, userId, diskHandled);
+    }
+
+    /** {@code recycled}: also what was already in the recycle bin below this folder. */
+    private void rememberDeletedByHand(Long fileId, boolean recycled) {
+        // The official cloud has no backups of its own files.
+        if (handDeletedFiles == null || cloudStorageQuota != null && cloudStorageQuota.isEnabled()) return;
+        ProjectFile top = fileId == null ? null : projectFileRepository.findById(fileId).orElse(null);
+        if (top == null) return;
+        List<ProjectFile> tree = new ArrayList<>();
+        collectSubtree(top, tree);
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (var row : handDeletedFiles.findByProjectId(top.getProjectId())) known.add(row.getFileUid());
+        for (ProjectFile file : tree) {
+            if (Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getUid())
+                    || !recycled && Boolean.TRUE.equals(file.getIsDeleted()) || !known.add(file.getUid())) continue;
+            var row = new com.checkba.model.entity.HandDeletedFile();
+            row.setProjectId(file.getProjectId());
+            row.setFileUid(file.getUid());
+            row.setDeletedAt(LocalDateTime.now());
+            handDeletedFiles.save(row);
+        }
+    }
+
+    /** These files are back, or left the disk without the user deleting them. */
+    private void forgetDeletedByHand(ProjectFile top) {
+        if (handDeletedFiles == null) return;
+        var rows = handDeletedFiles.findByProjectId(top.getProjectId());
+        if (rows.isEmpty()) return;
+        List<ProjectFile> tree = new ArrayList<>();
+        collectSubtree(top, tree);
+        java.util.Set<String> live = new java.util.HashSet<>();
+        for (ProjectFile file : tree) if (!Boolean.TRUE.equals(file.getIsDeleted())) live.add(file.getUid());
+        handDeletedFiles.deleteAll(rows.stream().filter(row -> live.contains(row.getFileUid())).toList());
+    }
+
     private void softDeleteRecursive(ProjectFile file) {
         requireManagedFile(file);
         // 如果是文件夹，递归软删除子文件
@@ -1347,6 +1426,7 @@ public class ProjectFileService {
         if (file == null) {
             return false;
         }
+        forgetDeletedByHand(file);
         purgeRecursive(file, false);
         signalChange(file.getProjectId(), userId);
         return true;
@@ -1443,7 +1523,7 @@ public class ProjectFileService {
 
         // dev-board#2801: earlier versions still hold the file, and going back to one must bring it back marked
         if (rememberedAiMarks != null && filePath != null && !Boolean.TRUE.equals(file.getIsFolder())
-                && !ProjectFileAccessService.canAiRead(file)) {
+                && ProjectFileAccessService.isAiMarked(file)) {
             com.checkba.model.entity.RememberedAiMark mark = new com.checkba.model.entity.RememberedAiMark();
             mark.setProjectId(file.getProjectId());
             mark.setFilePath(filePath);
@@ -1521,11 +1601,16 @@ public class ProjectFileService {
      * 而且另一条活着的登记指着同一个。精确查重只比名字，不分大小写的磁盘上还要问这一句。
      */
     private boolean diskNameUsedByLiveRow(Long projectId, Long parentId, String name, Long selfId) {
+        return diskNameUsedByOtherLiveRow(projectId, parentId, name, r -> r.getId().equals(selfId));
+    }
+
+    private boolean diskNameUsedByOtherLiveRow(Long projectId, Long parentId, String name,
+                                               java.util.function.Predicate<ProjectFile> exclude) {
         var storage = storageServiceFactory.getStorageService();
         String path = buildPhysicalPath(projectId, parentId, name);
         if (!storage.exists(path)) return false;
         return projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
-                .filter(r -> !r.getId().equals(selfId))
+                .filter(r -> !exclude.test(r))
                 .anyMatch(r -> {
                     boolean folder = Boolean.TRUE.equals(r.getIsFolder());
                     if (folder && !foldPath(name).equals(foldPath(r.getName()))) return false;
@@ -1584,9 +1669,12 @@ public class ProjectFileService {
     /** 往这个位置写会不会落在另一份在用的文件身上。完全同名的那条登记不算：调用方把它当作更新同一份。 */
     public boolean nameHeldByAnotherLiveFile(Long projectId, Long parentId, String name) {
         Long parent = parentId == null || parentId == 0L ? null : parentId;
-        Long same = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parent, name)
-                .map(ProjectFile::getId).orElse(null);
-        return diskNameUsedByLiveRow(projectId, parent, name, same);
+        // 与查占用共用同一次查询，直接排除同一父目录下完全同名的存活文件行：
+        // 避免并发新建在「先查同名」与「再查占用」之间提交，把完全同名的文件误判成只差大小写或写法（dev-board#2907）。
+        return diskNameUsedByOtherLiveRow(projectId, parent, name,
+                r -> !Boolean.TRUE.equals(r.getIsFolder())
+                        && Objects.equals(r.getParentId(), parent)
+                        && Objects.equals(name, r.getName()));
     }
 
     private List<ProjectFile> getAllChildrenIncludingDeleted(Long projectId, Long parentId) {
@@ -1610,6 +1698,7 @@ public class ProjectFileService {
                      "A file or folder with this name already exists at the original location; rename it before restoring: ") + file.getName());
          }
          restoreRecursive(file);
+         forgetDeletedByHand(file);
          signalChange(file.getProjectId(), userId);
     }
     
@@ -1731,7 +1820,7 @@ public class ProjectFileService {
     }
 
     /**
-     * 批量删除（支持文件夹递归删除）
+     * 用户在界面里批量删除（支持文件夹递归删除），同 {@link #deleteByHand}
      */
     @Transactional
     public void batchDelete(Long projectId, com.checkba.model.dto.ProjectFileBatchRequest request, Long userId) {
@@ -1746,7 +1835,7 @@ public class ProjectFileService {
                 throw new IllegalArgumentException(LangText.of("跨项目删除不支持: ", "Cross-project deletion is not supported: ") + id);
             }
             try {
-                delete(id, userId);
+                deleteByHand(id, userId);
             } catch (IllegalArgumentException e) {
                 // 忽略文件不存在的错误，实现幂等删除（消息可能是中文或英文，两个都要匹配）
                 if (e.getMessage() != null && (e.getMessage().contains("文件不存在") || e.getMessage().contains("File not found"))) {

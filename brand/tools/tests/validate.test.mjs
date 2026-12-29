@@ -33,6 +33,20 @@ test('the default brand and both test brands are ready for release', () => {
   assert.deepEqual(validateBrand(path.join(KIT_DIR, 'fixtures', 'onesite')).errors, [])
 })
 
+test('a checkout copy of fixtures/onesite passes release validation, but editing it into another brand still requires replacing placeholder logos', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-onesite-copy-'))
+  try {
+    const copy = path.join(tmp, 'brand', 'fixtures', 'onesite')
+    fs.cpSync(path.join(KIT_DIR, 'fixtures', 'onesite'), copy, { recursive: true })
+    assert.deepEqual(validateBrand(copy).errors, [])
+    const file = path.join(copy, 'brand.json')
+    const edited = JSON.parse(fs.readFileSync(file, 'utf8'))
+    edited.name.ascii = 'MyRealDesk'
+    fs.writeFileSync(file, JSON.stringify(edited))
+    assert.match(validateBrand(copy).errors.join('\n'), /logo\/mark\.png: is still the placeholder picture/)
+  } finally { fs.rmSync(tmp, { recursive: true }) }
+})
+
 test('secrets are refused', () => {
   const word = ['PRIVATE', 'KEY'].join(' ')
   assert.match(broken(({ write }) => write('keys/update.pub.pem', `-----BEGIN ${word}-----\nx\n-----END ${word}-----\n`)), /contains the words PRIVATE KEY/)

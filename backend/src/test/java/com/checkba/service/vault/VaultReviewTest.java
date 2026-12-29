@@ -305,6 +305,6 @@ class VaultReviewTest {
     void aSummaryFailureDoesNotBlockSaving() {
         VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(),
                 (u, s, q) -> { throw new IllegalStateException("offline"); });
-        assertNull(asker.summary(1L, "# 文件\n内容"));
+        assertNull(asker.summary(1L, "# 文件\n内容", "模板"));
     }
 }

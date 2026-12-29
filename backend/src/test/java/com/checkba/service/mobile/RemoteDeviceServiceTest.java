@@ -29,7 +29,11 @@ import java.security.SecureRandom;
 import java.security.Signature;
 import java.util.*;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -131,6 +135,7 @@ class RemoteDeviceServiceTest {
         }
 
         void allowedAs(String name) {
+            service.startAdding();
             Pairing p = pair(name);
             data(p.reveal());
             service.decide(p.id, true);
@@ -206,6 +211,12 @@ class RemoteDeviceServiceTest {
         return (List<Map<String, Object>>) service.view().get(key);
     }
 
+    /** 主人打开远程访问，并点了「添加设备」。 */
+    private void addingADevice() {
+        service.setEnabled(true);
+        service.startAdding();
+    }
+
     private Map<String, Object> hello() {
         return service.handle("WB_HELLO", phone.request("WB_HELLO", "{}"));
     }
@@ -244,7 +255,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void aNewDeviceIsListedWithTheSameNumberAndGetsInOnlyAfterTheOwnerAllowsIt() {
-        service.setEnabled(true);
+        addingADevice();
         Pairing p = phone.pair("Test Phone");
         assertTrue(list("pending").isEmpty(), "nothing to decide before the values are shown");
         Map<String, Object> revealed = data(p.reveal());
@@ -256,7 +267,7 @@ class RemoteDeviceServiceTest {
 
         service.decide(p.id, true);
         assertEquals("ALLOWED", data(p.status()).get("state"));
-        assertEquals(Map.of("allowed", true), data(hello()));
+        assertEquals(Map.of("allowed", true, "keepAwake", "off"), data(hello()));
         assertTrue(list("pending").isEmpty());
         assertEquals("Test Phone", list("devices").get(0).get("name"));
         RemoteDevice row = devices.findAll().get(0);
@@ -267,8 +278,42 @@ class RemoteDeviceServiceTest {
     }
 
     @Test
-    void aRefusedDeviceStaysOut() {
+    void keepAwakeIsTheOwnersChoiceAndEndsWithRemoteAccess() {
+        assertEquals("off", service.keepAwake());
+        assertEquals("REMOTE_OFF", assertThrows(RemoteAccessException.class, () -> service.setKeepAwake("on")).getKind());
         service.setEnabled(true);
+        assertEquals("off", service.view().get("keepAwake"), "turning remote access on does not turn this on");
+        for (String wrong : new String[]{null, "", "ON", "always"}) {
+            assertThrows(IllegalArgumentException.class, () -> service.setKeepAwake(wrong));
+        }
+        service.setKeepAwake("auto");
+        service.setEnabled(true);
+        service = start(true);
+        assertEquals("auto", service.keepAwake(), "kept over a restart and a repeated switch-on");
+        phone.allowedAs("Test Phone");
+        assertEquals("auto", data(hello()).get("keepAwake"));
+
+        service.setEnabled(false);
+        assertEquals(List.of("off", "off"), List.of(service.keepAwake(), service.view().get("keepAwake")));
+        service.setEnabled(true);
+        assertEquals("off", service.keepAwake());
+
+        service.setKeepAwake("on");
+        scope = "cn:account-2";
+        assertEquals("off", service.keepAwake());
+        service.setEnabled(true);
+        assertEquals("off", service.keepAwake(), "another account does not inherit it");
+        service.setKeepAwake("on");
+        service.signedOut();
+        service.setEnabled(true);
+        assertEquals("off", service.keepAwake(), "signing out ends it too");
+        stored.put(RemoteDeviceService.KEEP_AWAKE, "something else");
+        assertEquals("off", service.keepAwake());
+    }
+
+    @Test
+    void aRefusedDeviceStaysOut() {
+        addingADevice();
         Pairing p = phone.pair("Test Phone");
         p.reveal();
         service.decide(p.id, false);
@@ -279,7 +324,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void swappingAnyValueAfterTheCommitmentIsCaughtAndEndsThePairing() throws Exception {
-        service.setEnabled(true);
+        addingADevice();
         Phone other = new Phone();
         List<java.util.function.BiConsumer<Pairing, Map<String, Object>>> swaps = List.of(
                 (p, v) -> {
@@ -302,7 +347,7 @@ class RemoteDeviceServiceTest {
     /** 中间人对电脑从头用自己的钥匙发起：两边各自都走得通，但主人看到的号码与手机上的不同。 */
     @Test
     void aSwappedKeyFromTheStartShowsADifferentNumber() throws Exception {
-        service.setEnabled(true);
+        addingADevice();
         Pairing real = new Pairing(phone, "Test Phone");
         real.id = "ab".repeat(16);          // 中间人冒充电脑给手机的回答
         real.desktopNonce = bytes(32);
@@ -319,7 +364,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void aPairingLastsTenMinutes() {
-        service.setEnabled(true);
+        addingADevice();
         Pairing p = phone.pair("Test Phone");
         p.reveal();
         now.addAndGet(10 * MINUTE - 1);
@@ -333,7 +378,7 @@ class RemoteDeviceServiceTest {
 
     @Test
     void aLostAnswerCanBeAskedAgainAndARestartedPageLeavesOneNumber() {
-        service.setEnabled(true);
+        addingADevice();
         Pairing first = phone.pair("Test Phone");
         first.reveal();
         assertEquals("PENDING", data(first.reveal()).get("state"));
@@ -343,24 +388,199 @@ class RemoteDeviceServiceTest {
         refused("PAIRING_GONE", first.status());
     }
 
+    /** 申请一次，返回被拒的原因；接受了返回 null。 */
+    private String startOnce() {
+        Map<String, Object> reply = service.handle("WB_PAIR_START", Map.of("commitment", b64(bytes(32))));
+        return Boolean.TRUE.equals(reply.get("ok")) ? null : (String) reply.get("code");
+    }
+
     @Test
-    void newDevicesAreLimitedToFiveInTenMinutesAndTwentyADay() {
+    void newDevicesAreAcceptedOnlyForTenMinutesAfterTheOwnerAsksForOne() {
+        assertEquals("REMOTE_OFF", assertThrows(RemoteAccessException.class, () -> service.startAdding()).getKind());
         service.setEnabled(true);
-        Map<String, Object> start = Map.of("commitment", b64(bytes(32)));
-        for (int round = 0; round < 4; round++) {
-            for (int i = 0; i < 5; i++) data(service.handle("WB_PAIR_START", start));
-            refused("PAIRING_LIMIT", service.handle("WB_PAIR_START", start));
-            now.addAndGet(10 * MINUTE);
+        assertNull(service.view().get("addingUntil"));
+        assertEquals("ADDING_CLOSED", startOnce());
+        service.startAdding();
+        assertEquals(now.get() + 10 * MINUTE, service.view().get("addingUntil"));
+        now.addAndGet(10 * MINUTE - 1);
+        assertNull(startOnce());
+        now.addAndGet(1);
+        assertEquals("ADDING_CLOSED", startOnce());
+        assertNull(service.view().get("addingUntil"));
+    }
+
+    @Test
+    void fiveTriesPerClickAndTheOwnerCanAlwaysClickAgain() {
+        addingADevice();
+        Pairing waiting = phone.pair("Test Phone");
+        data(waiting.reveal());
+        for (int i = 0; i < 4; i++) assertNull(startOnce());
+        assertEquals("PAIRING_LIMIT", startOnce());
+        assertEquals(true, service.view().get("addingUsedUp"));
+        assertEquals(1, list("pending").size(), "a device that is already waiting can still be allowed");
+        for (int round = 0; round < 8; round++) {
+            service.startAdding();
+            assertEquals(false, service.view().get("addingUsedUp"));
+            for (int i = 0; i < 5; i++) assertNull(startOnce());
+            assertEquals("PAIRING_LIMIT", startOnce());
         }
-        refused("PAIRING_LIMIT", service.handle("WB_PAIR_START", start));
-        now.addAndGet(DAY);
-        data(service.handle("WB_PAIR_START", start));
+        refused("PAIRING_GONE", waiting.status());
+    }
+
+    @Test
+    void allowingOneEndsTheRound() throws Exception {
+        addingADevice();
+        Pairing mine = phone.pair("Test Phone");
+        data(mine.reveal());
+        Pairing other = new Phone().pair("Another");
+        data(other.reveal());
+        service.decide(mine.id, true);
+        assertTrue(list("pending").isEmpty());
+        assertNull(service.view().get("addingUntil"));
+        assertEquals("ADDING_CLOSED", startOnce());
+        refused("PAIRING_GONE", other.status());
+        assertEquals("ALLOWED", data(mine.status()).get("state"), "the allowed device still gets its answer");
+    }
+
+    @Test
+    void refusingOneKeepsTheRoundOpen() {
+        addingADevice();
+        Pairing p = phone.pair("Test Phone");
+        data(p.reveal());
+        service.decide(p.id, false);
+        assertNull(startOnce());
+    }
+
+    @Test
+    void aRestartOrTheSwitchEndsTheRound() {
+        addingADevice();
+        service = start(true);
+        assertEquals("ADDING_CLOSED", startOnce());
+        service.startAdding();
+        service.setEnabled(false);
+        service.setEnabled(true);
+        assertEquals("ADDING_CLOSED", startOnce());
+    }
+
+    @Test
+    void namesLongerThanTheLimitAreRefusedOnBothSidesAlike() {
+        addingADevice();
+        data(phone.pair("n".repeat(64)).reveal());
+        refused("REQUEST_INVALID", phone.pair("n".repeat(65)).reveal());
+    }
+
+    // ---------------------------------------------------------------- 退出登录、换账户
+
+    @Test
+    void signingOutTurnsItOffAndForgetsEveryDevice() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        service.startAdding();
+        Pairing waiting = phone.pair("Test Phone");
+        scope = null;                       // 退出之后才走到清理，那时已经取不到账户
+        service.signedOut();
+        assertEquals(0, devices.count());
+        scope = "cn:account-1";
+        assertEquals("off", service.capability(), "signing in again does not turn it back on");
+        service.setEnabled(true);
+        refused("DEVICE_NOT_ALLOWED", hello());
+        refused("PAIRING_GONE", waiting.status());
+        assertEquals("ADDING_CLOSED", startOnce());
+        phone.allowedAs("Test Phone");
+        data(hello());
+    }
+
+    /** 断网、登录临时失效时取不到账户编号：只是暂时不放行，名单和开关都留着。 */
+    @Test
+    void aSignInThatIsOnlyUnavailableForNowKeepsEverything() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        scope = null;
+        refused("REMOTE_OFF", hello());
+        service.accountConnected();
+        service.view();
+        assertEquals(1, devices.count());
+        scope = "cn:account-1";
+        service.accountConnected();
+        data(hello());
+    }
+
+    /** 连上了却还不知道是谁：可能换了人，先停下手机发起的回答；名单和开关等认出来再说。 */
+    @Test
+    void connectingBeforeTheAccountIsKnownStopsWhatPhonesStarted() {
+        DesktopWorkbenchRelayService workbench = mock(DesktopWorkbenchRelayService.class);
+        service.setWorkbench(workbench);
+        scope = null;
+        service.accountConnected();
+        verify(workbench, never()).stopRemoteTurns();
+        scope = "cn:account-1";
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        scope = null;
+        service.accountConnected();
+        verify(workbench, times(1)).stopRemoteTurns();
+        assertEquals(1, devices.count());
+        scope = "cn:account-1";
+        service.accountConnected();
+        verify(workbench, times(1)).stopRemoteTurns();
+        assertTrue(service.enabled());
+    }
+
+    @Test
+    void connectingAsSomeoneElseForgetsTheOldDevices() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        service.startAdding();
+        scope = "cn:account-2";
+        service.accountConnected();
+        assertEquals(0, devices.count());
+        scope = "cn:account-1";
+        assertEquals("off", service.capability());
+    }
+
+    // ---------------------------------------------------------------- 撤销与正在执行的请求
+
+    /** 核对和执行在同一把锁里：撤销要等正在执行的那个做完才返回，返回之后再没有它的动作。 */
+    @Test
+    void onceRevokeReturnsNothingFromThatDeviceIsStillRunning() throws Exception {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        CountDownLatch running = new CountDownLatch(1), finish = new CountDownLatch(1);
+        AtomicBoolean done = new AtomicBoolean();
+        DesktopWorkbenchRelayService workbench = mock(DesktopWorkbenchRelayService.class);
+        when(workbench.handle(anyString(), anyString())).thenAnswer(i -> {
+            running.countDown();
+            assertTrue(finish.await(20, TimeUnit.SECONDS));
+            done.set(true);
+            return Map.of();
+        });
+        service.setWorkbench(workbench);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            Map<String, Object> q = phone.request("WB_PROJECTS", "{}");
+            var request = pool.submit(() -> service.handle("WB_PROJECTS", q));
+            assertTrue(running.await(20, TimeUnit.SECONDS));
+            var revoked = pool.submit(() -> {
+                service.revoke(phone.keyId());
+                return done.get();
+            });
+            assertThrows(TimeoutException.class, () -> revoked.get(300, TimeUnit.MILLISECONDS));
+            finish.countDown();
+            assertTrue(revoked.get(20, TimeUnit.SECONDS), "revoke returned before the running request had finished");
+            data(request.get(20, TimeUnit.SECONDS));
+        } finally {
+            finish.countDown();
+            pool.shutdownNow();
+        }
+        refused("DEVICE_NOT_ALLOWED", service.handle("WB_PROJECTS", phone.request("WB_PROJECTS", "{}")));
+        verify(workbench, times(1)).handle(anyString(), anyString());
     }
 
     @Test
     void turningItOffDropsWaitingDevicesAndKeepsAllowedOnesForNextTime() throws Exception {
         service.setEnabled(true);
         phone.allowedAs("Test Phone");
+        service.startAdding();
         Pairing waiting = new Phone().pair("Another");
         waiting.reveal();
         service.setEnabled(false);
@@ -528,7 +748,7 @@ class RemoteDeviceServiceTest {
         log.addAppender(seen);
         List<String> secrets = new ArrayList<>(List.of("Test Phone", "canary-body", phone.keyId(), b64(phone.publicKey), scope));
         try {
-            service.setEnabled(true);
+            addingADevice();
             Pairing p = phone.pair("Test Phone");
             data(p.reveal());
             secrets.addAll(List.of(p.code(), p.id, b64(p.clientNonce), b64(p.desktopNonce)));
@@ -548,5 +768,135 @@ class RemoteDeviceServiceTest {
         for (ILoggingEvent e : seen.list) {
             for (String secret : secrets) assertFalse(e.getFormattedMessage().contains(secret), e.getFormattedMessage());
         }
+    }
+
+    /** 过期的一条都不做：不登记配对、不亮号码、不放行，也不占请求编号；重新来一次照常。 */
+    @Test
+    void expiredRequestsDoNothing() {
+        service.setEnabled(true);
+        service.startAdding();
+        RelayDeadline late = RelayDeadline.startingNow().allowing(0);
+        refused("COMMAND_EXPIRED", service.handle("WB_PAIR_START", Map.of("commitment", b64(bytes(32))), late));
+        for (int n = 0; n < 2; n++) {
+            Pairing p = phone.pair("Test Phone");
+            AtomicLong calls = new AtomicLong(-1);
+            int step = n;
+            refused("COMMAND_EXPIRED", service.handle("WB_PAIR_REVEAL", p.values(),
+                    RelayDeadline.startingNow(() -> 0, () -> 0, () -> calls.getAndIncrement() < step ? 0 : 1)));
+            assertTrue(list("pending").isEmpty());
+        }
+        phone.allowedAs("Test Phone");
+        Map<String, Object> q = phone.request("WB_HELLO", "{}");
+        refused("COMMAND_EXPIRED", service.handle("WB_HELLO", q, late));
+        assertEquals(0, jdbc.queryForObject("select count(*) from remote_device_nonce", Integer.class));
+        data(service.handle("WB_HELLO", q));
+    }
+
+    // ---------------------------------------------------------------- 发消息：查账户时放开锁，回来重新核对
+
+    /** 会发消息的工作台替身；whileChecking 在查账户那一会儿执行，那时没有拿锁。 */
+    private DesktopWorkbenchRelayService sending(Runnable whileChecking) {
+        DesktopWorkbenchRelayService workbench = mock(DesktopWorkbenchRelayService.class);
+        when(workbench.prepare(anyString(), anyString())).thenAnswer(i -> {
+            assertTrue(Thread.holdsLock(service));
+            return new RemoteChatTurns.Turn(1L, 2L, null, null, "x", "request-1");
+        });
+        doAnswer(i -> {
+            assertFalse(Thread.holdsLock(service), "no network while holding the lock");
+            whileChecking.run();
+            return null;
+        }).when(workbench).checkAccount(any());
+        when(workbench.start(any(), anyString(), any())).thenAnswer(i -> {
+            assertTrue(Thread.holdsLock(service));
+            return Map.of("accepted", true);
+        });
+        service.setWorkbench(workbench);
+        return workbench;
+    }
+
+    private Map<String, Object> sendOne() {
+        return service.handle("WB_SEND", phone.request("WB_SEND", "{}"));
+    }
+
+    @Test
+    void theAccountIsCheckedWithoutTheLockAndTheMessageStartedWithIt() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        DesktopWorkbenchRelayService workbench = sending(() -> { });
+        assertEquals(true, data(sendOne()).get("accepted"));
+        verify(workbench, times(1)).start(any(), anyString(), any());
+    }
+
+    @Test
+    void whateverIsTurnedOffDuringTheAccountCheckStopsTheMessage() {
+        String first = scope;
+        Map<String, Runnable> off = new LinkedHashMap<>();
+        off.put("switched off", () -> service.setEnabled(false));
+        off.put("off and on again", () -> { service.setEnabled(false); service.setEnabled(true); });
+        off.put("signed out", () -> service.signedOut());
+        off.put("another account", () -> scope = "cn:account-2");
+        off.forEach((what, change) -> {
+            scope = first;
+            service.setEnabled(true);
+            phone.allowedAs("Test Phone");
+            DesktopWorkbenchRelayService workbench = sending(change);
+            refused("REMOTE_OFF", sendOne());
+            verify(workbench, never()).start(any(), anyString(), any());
+        });
+        scope = first;
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        DesktopWorkbenchRelayService workbench = sending(() -> service.revoke(phone.keyId()));
+        refused("DEVICE_NOT_ALLOWED", sendOne());
+        verify(workbench, never()).start(any(), anyString(), any());
+    }
+
+    @Test
+    void aMessageThatExpiresDuringTheAccountCheckIsNotStarted() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        AtomicLong wakes = new AtomicLong();
+        DesktopWorkbenchRelayService workbench = sending(wakes::incrementAndGet);
+        refused("COMMAND_EXPIRED", service.handle("WB_SEND", phone.request("WB_SEND", "{}"), RelayDeadline.startingNow(() -> 0, () -> 0, wakes::get)));
+        verify(workbench).checkAccount(any());
+        verify(workbench, never()).start(any(), anyString(), any());
+    }
+
+    @Test
+    void aResentMessageDoesNotAskAboutTheAccountAgain() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        DesktopWorkbenchRelayService workbench = sending(() -> { });
+        RemoteChatTurns.Turn again = mock(RemoteChatTurns.Turn.class);
+        when(again.resent()).thenReturn(true);
+        doReturn(again).when(workbench).prepare(anyString(), anyString());
+        data(sendOne());
+        verify(workbench, never()).checkAccount(any());
+    }
+
+    /** 关开关、退出登录、换账户都停掉手机发起的回答；只撤销一台设备不停。停不掉也不挡住清理。 */
+    @Test
+    void closingRemoteAccessStopsWhatPhonesStarted() {
+        DesktopWorkbenchRelayService workbench = mock(DesktopWorkbenchRelayService.class);
+        doThrow(new IllegalStateException("x")).when(workbench).stopRemoteTurns();
+        service.setWorkbench(workbench);
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        service.revoke(phone.keyId());
+        service.accountConnected();
+        verify(workbench, never()).stopRemoteTurns();
+        service.setEnabled(false);
+        verify(workbench, times(1)).stopRemoteTurns();
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        service.signedOut();
+        verify(workbench, times(2)).stopRemoteTurns();
+        assertEquals(0, devices.count());
+        assertFalse(service.enabled());
+        service.setEnabled(true);
+        scope = "cn:account-2";
+        service.accountConnected();
+        verify(workbench, times(3)).stopRemoteTurns();
+        assertTrue(stored.values().stream().noneMatch("cn:account-1"::equals));
     }
 }

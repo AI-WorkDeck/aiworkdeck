@@ -90,6 +90,19 @@ server {
         proxy_cache off;
         client_max_body_size 9m;
     }
+    # 远程工作台的项目名、对话正文同样只许过内存；要在后端打开开关之前就有这一段（dev-board#1918）
+    location /api/mobile/workbench/ {
+        proxy_pass http://127.0.0.1:9696;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_cache off;
+        client_max_body_size 9m;
+    }
 
     # ---- 登录/桥接端点限频（AuthAbuseGuard 的前置闸；目前只支持单个后端进程）----
     location = /api/auth/awdk-login {

@@ -49,6 +49,17 @@ public class ContextCompressor {
                                        ProjectMemory projectMemory,
                                        ConversationSummary conversationSummary,
                                        int targetTokens) {
+        return compress(messages, projectMemory, conversationSummary, targetTokens, true);
+    }
+
+    /** Same, but no model reads the messages: the summary is put together by the program (dev-board#3009). */
+    public List<ChatMessage> compressWithoutModel(List<ChatMessage> messages, ProjectMemory projectMemory,
+                                                  ConversationSummary conversationSummary, int targetTokens) {
+        return compress(messages, projectMemory, conversationSummary, targetTokens, false);
+    }
+
+    private List<ChatMessage> compress(List<ChatMessage> messages, ProjectMemory projectMemory,
+                                       ConversationSummary conversationSummary, int targetTokens, boolean askModel) {
         int currentTokens = estimateTokens(messages);
         
         log.info("Context compression: currentTokens={}, targetTokens={}, messageCount={}",
@@ -97,7 +108,7 @@ public class ContextCompressor {
         }
 
         // 第四层：生成摘要替换旧消息
-        result = summarizeOldMessages(result, targetTokens);
+        result = summarizeOldMessages(result, askModel);
         int afterSummarize = estimateTokens(result);
         log.debug("After summarizing old messages: {} tokens", afterSummarize);
         
@@ -296,7 +307,7 @@ public class ContextCompressor {
     /**
      * 第三层：摘要旧消息
      */
-    private List<ChatMessage> summarizeOldMessages(List<ChatMessage> messages, int targetTokens) {
+    private List<ChatMessage> summarizeOldMessages(List<ChatMessage> messages, boolean askModel) {
         if (messages.size() <= contextProperties.getCompression().getMinMessagesForSummarize()) {
             // 消息太少，不需要摘要
             return messages;
@@ -310,7 +321,8 @@ public class ContextCompressor {
         List<ChatMessage> recentMessages = messages.subList(messages.size() - keepRecent, messages.size());
         
         // 为旧消息生成摘要
-        String summary = conversationSummarizer.generateQuickSummary(oldMessages);
+        String summary = askModel ? conversationSummarizer.generateQuickSummary(oldMessages)
+                : conversationSummarizer.quickSummaryWithoutModel(oldMessages);
         
         // 添加摘要作为系统消息
         result.add(SystemMessage.from("[对话历史摘要]\n" + summary));

@@ -58,6 +58,10 @@
         </view>
         <view v-else-if="answer" class="vh-answer" aria-live="polite">
           <text class="vh-coverage">{{ coverage }}</text>
+          <view v-if="answer.withheld > 0" class="vh-coverage" data-vault-withheld>
+            <text>{{ $t('vault.localAiWithheld', { count: answer.withheld }) }} </text>
+            <text class="vh-link" role="button" tabindex="0" @tap="$emit('local-ai-setup')" @keydown.enter="$emit('local-ai-setup')">{{ $t('vault.localAiSetup') }}</text>
+          </view>
           <text v-if="answer.answer" class="vh-answer-text">{{ answer.answer }}</text>
           <view v-if="answer.sources.length" class="vh-sources">
             <text class="vh-section">{{ $t('vault.sourcesTitle') }}</text>
@@ -124,7 +128,7 @@ export default {
     // 树一变（本机写、同步、Obsidian）宿主就加一，首页跟着重读
     refreshKey: { type: Number, default: 0 },
   },
-  emits: ['open-note', 'open-file', 'import-folder', 'new-note', 'open-starter-templates'],
+  emits: ['open-note', 'open-file', 'import-folder', 'new-note', 'open-starter-templates', 'local-ai-setup'],
   data() {
     return { home: null, loaded: false, loadError: '', question: '', asking: false, askError: '', answer: null }
   },
@@ -183,7 +187,7 @@ export default {
 
 <style scoped>
 .vh { flex: 1; min-height: 0; }
-.vh-inner { max-width: 880px; margin: 0 auto; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 16px; }
+.vh-inner { max-width: 880px; margin: 0 auto; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
 .vh-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .vh-title { font-size: var(--awd-font-size-title, 18px); font-weight: 600; color: var(--awd-text); flex-shrink: 0; }
 .vh-scope { font-size: 12px; color: var(--awd-accent-text); background: var(--awd-accent-wash); padding: 2px 8px; border-radius: 10px; flex-shrink: 0; }
@@ -205,6 +209,7 @@ export default {
 .vh-answer.vh-muted { flex-direction: row; align-items: center; gap: 8px; color: var(--awd-text-3); }
 .vh-answer-error { flex-direction: row; align-items: center; gap: 12px; color: var(--awd-danger-text); }
 .vh-coverage { font-size: 12px; color: var(--awd-text-2); }
+.vh-coverage .vh-link { margin-inline-start: 6px; }
 .vh-answer-text { white-space: pre-wrap; line-height: 1.7; overflow-wrap: anywhere; }
 .vh-section { font-size: 12px; font-weight: 600; color: var(--awd-text-2); }
 .vh-sources { display: flex; flex-direction: column; gap: 2px; }
@@ -241,5 +246,11 @@ export default {
 @media (prefers-reduced-motion: reduce) {
   .vh-answer { animation: none; }
   .vh-spinner { animation-duration: 2.4s; }
+}
+@container (max-width: 560px) {
+  .vh-head { flex-wrap: wrap; row-gap: 6px; }
+  .vh-title { flex-shrink: 1; min-width: 0; overflow-wrap: break-word; }
+  .vh-scope { flex-shrink: 1; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vh-org { margin-inline-start: 0; max-width: 100%; }
 }
 </style>

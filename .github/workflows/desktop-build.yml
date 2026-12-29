@@ -205,6 +205,9 @@ jobs:
           # immutable; wasm/data served brotli so the installer stays small).
           # Unset -> upstream CDN (English UI). Build recipe: desktop/lowa-build/.
           LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
+          # Tried first, LOWA_BASE_URL is the fallback (dev-board#2971). Not for builds that may reach users or
+          # customers: release tags and the manual clean build use LOWA_BASE_URL only.
+          LOWA_ENGINE_COPY: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.build_profile != 'clean' && 'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-' || '' }}
         run: |
           # Track A (Epic #43): download the LibreOffice WASM runtime (soffice.*)
           # into dist/zetaoffice/lowa and an OFL-licensed CJK font (Noto Sans SC)
@@ -712,6 +715,7 @@ jobs:
           if ($files.Count -eq 0) { throw 'no installer exe in release/' }
           $files += (Resolve-Path 'release\win-unpacked\AI WorkDeck.exe').Path
           $files += (Resolve-Path 'build\win\arm64-shell\AI WorkDeck.exe').Path
+          $files += @('x64', 'arm64' | ForEach-Object { (Resolve-Path "release\win-unpacked\resources\windows-power\$_\orca_windows_power.node").Path })
           foreach ($f in $files) {
             "=== $f"
             $out = & $signtool.FullName verify /pa /v $f 2>&1 | Out-String
@@ -798,6 +802,17 @@ jobs:
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: node desktop/scripts/finalize-update-manifest.js artifacts "${GITHUB_REF_NAME#v}"
+      - name: Find the previous product release for the notes
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Never left to GitHub: it can pick an engine prerelease or skip the last patch (dev-board#2971).
+        run: |
+          set -euo pipefail
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | {tag_name, draft, prerelease} | tojson' \
+            | node desktop/scripts/previous-release-tag.js "$GITHUB_REF_NAME")
+          echo "release notes start from $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -809,11 +824,12 @@ jobs:
             artifacts/*.exe
             artifacts/patch/*
           # Auto-generate a "What's Changed" changelog from merged PRs since the
-          # last tag, appended below the bilingual body template. Without this a
+          # previous product release, appended below the bilingual body template. Without this a
           # tag build creates a Release with EMPTY notes (had to `gh release edit`
           # by hand every time). The template is version-agnostic so it stays
           # correct on every release; per-release highlights can still be edited in.
           generate_release_notes: true
+          previous_tag: ${{ steps.previous.outputs.tag }}
           body: |
             ## AI WorkDeck — 律师的 AI 原生工作台 / The lawyer's AI-native workstation
 

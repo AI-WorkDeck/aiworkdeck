@@ -53,7 +53,8 @@ final class RemoteDeviceProof {
     static final int SIGNATURE_BYTES = 64;
 
     private static final String DOMAIN = "awd-remote-device/v1";
-    private static final int MAX_NAME = 64;
+    /** 名称最长几个字符（UTF-16），和 shared/remote-device.mjs 的 MAX_NAME_CHARS 一致；再长的不收。 */
+    static final int MAX_NAME = 64;
     /** Ed25519 公钥的 X.509 外壳（RFC 8410）；后面接 32 字节原始公钥。 */
     private static final byte[] X509_PREFIX = HexFormat.of().parseHex("302a300506032b6570032100");
 
