@@ -147,9 +147,42 @@
   取回后：文件重新计入占用；`keepUntil`（30 天）之前桌面端再发来的删除不生效，之后恢复正常，所以请用户在这之前把文件取走。
   取不回的情况：超过 30 天；用户关闭过云端备份、删除了整个项目或注销了账户；手机读取仍要求云存储可用（订阅或按量有效、已同意备份）。
   日志 `journalctl -u aiworkdeck-cloud | grep 'deleted cloud backups restored'` 有记录，不含文件名。
-  **换版与回退**：不要让新旧两版后端同时运行。退回不认识 `purge_after` 的旧版后，它会在 60 秒内把保留中的备份全部清掉；
-  必须回退时，先停服务，跟用户数据负责人确认后再启动旧版。
-- 更新后端：本地重新 package → scp 覆盖 backend.jar → `systemctl restart aiworkdeck-cloud`
+  取回的文件恢复为正常备份：重新出现在手机上，和其他备份一样更新、删除。
+- **第一次换到带「保留 30 天」的版本（dev-board#3025）**：国内云端、国际云端、案件库各做一遍，三个库都有这张表。
+  1. **备份**数据库，等 `pg_dump` 跑完再往下做：它运行期间一直占着表，加列会等不到锁。
+  2. **加列，在换包之前单独做，旧版照常运行**（库名：云端 `aiworkdeck_cloud`，案件库 `aiworkdeck_case`）：
+     ```bash
+     sudo -u postgres psql -v ON_ERROR_STOP=1 aiworkdeck_cloud <<'SQL'
+     SET lock_timeout = '2s';
+     ALTER TABLE mobile_file_backup
+       ADD COLUMN IF NOT EXISTS purge_after timestamp(6),
+       ADD COLUMN IF NOT EXISTS keep_until timestamp(6);
+     SQL
+     ```
+     报 `canceling statement due to lock timeout` 就是有人占着表：什么都没改，等 10 秒再跑一次，**不要去掉 2 秒上限**
+     （等锁期间，手机和电脑读备份都会跟着卡住）。连续 5 次不成就停下，看是谁占着：
+     ```bash
+     sudo -u postgres psql aiworkdeck_cloud -c "select pid,state,xact_start,left(query,80) from pg_stat_activity where xact_start < now()-interval '2 seconds' order by xact_start"
+     ```
+  3. **核对两列**，应为两行，都是 `timestamp without time zone | 6 | YES`：
+     ```bash
+     sudo -u postgres psql aiworkdeck_cloud -Atc "select column_name,data_type,datetime_precision,is_nullable from information_schema.columns where table_name='mobile_file_backup' and column_name in ('purge_after','keep_until') order by 1"
+     ```
+     加列后，旧版每个数据库连接第一次存新备份可能失败一次，日志是 `cached plan must not change result type`；
+     之后自己恢复，电脑下一轮会重传。不用重启旧版。
+  4. **换包**：`systemctl stop`（不要只杀进程，`Restart=always` 5 秒后会拉起来），确认已退出，再覆盖 jar、启动：
+     ```bash
+     systemctl stop aiworkdeck-cloud
+     systemctl show -p ActiveState -p MainPID aiworkdeck-cloud   # 必须是 inactive 和 0
+     ss -ltnp | grep ':9696 '                                    # 必须没有输出
+     install -m 644 <新包> /opt/aiworkdeck/cloud/backend.jar
+     systemctl start aiworkdeck-cloud
+     curl -fsS http://127.0.0.1:9696/api/health/ready            # 起来前会失败，每 5 秒重试
+     ```
+     再跑一次第 3 步，类型不变。
+  5. **退回**：新版启动过以后，**停服务，不启动旧版，向前修**。旧版每 60 秒清理一次待删备份，间隔写死在代码里，没有配置能停或拉长；
+     它不认识这两列，一启动就会把保留中的备份全部清掉，取不回来。只加了列、还没启动过新版时，继续用旧版没有问题，两列留着不删。
+- 更新后端（第一次换到带「保留 30 天」的版本见上一条）：本地重新 package → scp 覆盖 backend.jar → `systemctl restart aiworkdeck-cloud`
 
   **package 必须带 `-Djavacpp.platform=linux-x86_64`**：
   ```bash
