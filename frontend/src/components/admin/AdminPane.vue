@@ -295,6 +295,11 @@
               </view>
           </SettingsSection>
 
+          <!-- 检查连接（dev-board#1918）：没登录、账户状态读不出来时也要在，那时最需要它 -->
+          <SettingsSection v-if="isDesktop" :title="$t('connectionCheck.title')">
+              <ConnectionCheck />
+          </SettingsSection>
+
           <!-- 已连接：账户信息 + 余额 + 本地用量明细 -->
           <template v-if="accountLoadState === 'ready' && account.connected">
             <!-- 会员钱包卡（dev-board#183）：余额 + 充值 + 等级/成长值/升档进度。
@@ -1159,6 +1164,7 @@ import LanguagePicker from '@/components/LanguagePicker.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import OfficeAddinSection from '@/components/settings/OfficeAddinSection.vue'
 import DocGeneratorSetting from '@/components/settings/DocGeneratorSetting.vue'
+import ConnectionCheck from '@/components/settings/ConnectionCheck.vue'
 import RemoteAccessSetting from '@/components/settings/RemoteAccessSetting.vue'
 import VaultLocationSetting from '@/components/settings/VaultLocationSetting.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
@@ -1215,6 +1221,7 @@ export default {
   components: {
     AvatarInitial,
     DocGeneratorSetting,
+    ConnectionCheck,
     RemoteAccessSetting,
     VaultLocationSetting,
     VersionUsageRow,

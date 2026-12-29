@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const path = require('path')
-const { app, BrowserWindow, BrowserView, webContents, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, dialog } = require('electron')
+const { app, BrowserWindow, BrowserView, webContents, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, powerSaveBlocker, dialog } = require('electron')
 const { createServiceManager } = require('./services/service-manager')
 const { BackendSupervisor } = require('./services/backend-supervisor')
 const { createBackendDescriptor } = require('./services/backend-service')
@@ -1887,6 +1887,24 @@ function ownAiAccounts() {
 require('./own-ai/accounts').registerOwnAiIpc(ipcMain, ownAiAccounts,
   (event) => !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame)
 
+// Keep this computer awake for remote access (dev-board#1918): off unless the owner chose otherwise in Settings.
+let keepAwake = null
+function startKeepAwake() {
+  const { createKeepAwake, registerKeepAwakeIpc, ROUTE } = require('./keep-awake')
+  const { requestOwnedBackend } = require('./services/backend-service')
+  keepAwake = createKeepAwake({
+    ask: async () => {
+      const response = await requestOwnedBackend(services, 'GET', ROUTE)
+      return response?.status === 200 ? response.body : null
+    },
+    reason: `${require('./brand').brand.name.full} remote access`,
+    powerMonitor, powerSaveBlocker
+  })
+  registerKeepAwakeIpc(ipcMain, keepAwake,
+    (event) => !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame)
+}
+app.whenReady().then(startKeepAwake)
+
 // 剪贴板「暂停记录」（dev-board#1713）：停掉系统轮询 + 应用内 copy 推送，并落 prefs
 ipcMain.handle('checkba:clipboard-get-paused', () => ({ ok: true, paused: clipboardCapturePaused === true }))
 ipcMain.handle('checkba:clipboard-set-paused', (_evt, payload) => {
@@ -2535,6 +2553,7 @@ async function finishServicesShutdownAndExit({ signal = null } = {}) {
     logDesktopEvent('quit-begin', signal ? { pid: process.pid, signal } : { pid: process.pid })
     saveMainWindowState()
     backendSupervisor?.stop()
+    keepAwake?.dispose()
     // ② 立刻把窗口藏掉。preventDefault 之后停服务要好几秒，原来这段时间里窗口
     //    完全可用、还能建 SSE 发新请求，然后整个应用在同一瞬间消失——用户看到的
     //    就是「闪退」。先 hide 才是 Mac 应用按 ⌘Q 的正常观感：窗口立刻消失，

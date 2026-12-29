@@ -119,7 +119,23 @@ test('connection trouble is stated quietly when the user opens the panel', async
   const { vm } = create(async () => ({ active: true, error: 'connection', items: [] }))
   await vm.refresh(); vm.open = true
   assert.equal(vm.connectionTrouble, true); assert.equal(vm.hasFailure, false)
-  assert.match(source, /v-else-if="connectionTrouble"[^>]*>\{\{ \$t\('workbench\.mobileReceive\.error_connection'\) \}\}/)
+  assert.equal(vm.connectionText, '连接失败，稍后自动重试。')
+  assert.match(source, /v-else-if="connectionTrouble"[^>]*>\{\{ connectionText \}\}/)
+})
+// dev-board#1918: a company network in the way does not fix itself, so the panel names the cause and the address to allow
+test('the panel says which kind of company network is in the way, also while a retry is running', async () => {
+  let status = { active: true, error: 'connection', connectionReason: 'proxyPassword', connectionHost: 'relay.example.test', items: [] }
+  const { vm } = create(async () => status)
+  await vm.refresh()
+  assert.match(vm.connectionText, /代理需要密码/); assert.match(vm.connectionText, /relay\.example\.test/)
+  assert.equal(vm.visible, false, 'still never shows up uninvited'); assert.equal(vm.hasFailure, false)
+  status = { ...status, error: '', checking: true, connectionReason: 'inspected' }
+  await vm.refresh()
+  assert.equal(vm.connectionTrouble, true, 'the retry in progress does not read as healthy')
+  assert.match(vm.connectionText, /公司网络在检查加密连接/); assert.match(vm.connectionText, /relay\.example\.test/)
+  status = { ...status, connectionReason: 'somethingNewer', error: 'connection' }
+  await vm.refresh()
+  assert.equal(vm.connectionText, '连接失败，稍后自动重试。')
 })
 test('never set up: hidden even when the relay is unreachable (no red 需要处理 for a first-day user)', async () => {
   const offline = create(async () => { throw Error('offline') })
