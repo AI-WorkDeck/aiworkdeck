@@ -217,16 +217,48 @@
   {
    "headers": [
     {
+     "key": "Cache-Control",
+     "value": "public, max-age=31536000, immutable"
+    }
+   ],
+   "source": "/web/editor/lowa/:path*"
+  },
+  {
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "no-cache"
+    }
+   ],
+   "source": "/web/editor/lowa/.encodings.json"
+  },
+  {
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "no-cache"
+    }
+   ],
+   "source": "/web/editor/lowa/:version/.encodings.json"
+  },
+  {
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "public, max-age=31536000, immutable"
+    }
+   ],
+   "source": "/web/editor/compressed/:path*"
+  },
+  {
+   "headers": [
+    {
      "key": "Content-Type",
      "value": "application/wasm"
     },
     {
      "key": "Content-Encoding",
      "value": "br"
-    },
-    {
-     "key": "Cache-Control",
-     "value": "public, max-age=31536000, immutable"
     }
    ],
    "source": "/web/editor/lowa/soffice.wasm"
@@ -240,31 +272,9 @@
     {
      "key": "Content-Encoding",
      "value": "br"
-    },
-    {
-     "key": "Cache-Control",
-     "value": "public, max-age=31536000, immutable"
     }
    ],
    "source": "/web/editor/lowa/soffice.data"
-  },
-  {
-   "headers": [
-    {
-     "key": "Cache-Control",
-     "value": "public, max-age=31536000, immutable"
-    }
-   ],
-   "source": "/web/editor/lowa/soffice.js"
-  },
-  {
-   "headers": [
-    {
-     "key": "Cache-Control",
-     "value": "public, max-age=31536000, immutable"
-    }
-   ],
-   "source": "/web/editor/lowa/soffice.data.js.metadata"
   },
   {
    "headers": [
@@ -275,10 +285,6 @@
     {
      "key": "Content-Type",
      "value": "font/otf"
-    },
-    {
-     "key": "Cache-Control",
-     "value": "public, max-age=31536000, immutable"
     }
    ],
    "source": "/web/editor/compressed/cjk.ttc"
@@ -292,10 +298,6 @@
     {
      "key": "Content-Type",
      "value": "font/otf"
-    },
-    {
-     "key": "Cache-Control",
-     "value": "public, max-age=31536000, immutable"
     }
    ],
    "source": "/web/editor/compressed/cjk-serif.otf"
@@ -309,10 +311,6 @@
     {
      "key": "Content-Type",
      "value": "font/ttf"
-    },
-    {
-     "key": "Cache-Control",
-     "value": "public, max-age=31536000, immutable"
     }
    ],
    "source": "/web/editor/compressed/cjk-kai.ttf"
@@ -326,10 +324,6 @@
     {
      "key": "Content-Type",
      "value": "font/ttf"
-    },
-    {
-     "key": "Cache-Control",
-     "value": "public, max-age=31536000, immutable"
     }
    ],
    "source": "/web/editor/compressed/cjk-fangsong.ttf"
