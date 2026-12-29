@@ -19,14 +19,14 @@
       <!-- ==================== 拉取 ==================== -->
       <div v-if="activeTab === 'pull'" class="tab-body">
         <label class="field-label">{{ t('transferDeviceLabel') }}</label>
-        <select v-model="pullDeviceId" class="field-select" @change="onPullDeviceChange">
+        <select v-model="pullDeviceId" class="field-select" :disabled="pullBusy" @change="onPullDeviceChange">
           <option value="" disabled>{{ t('transferChooseDevicePlaceholder') }}</option>
           <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">{{ deviceLabel(d) }}</option>
         </select>
 
         <template v-if="pullDeviceId">
           <label class="field-label">{{ t('transferProjectLabel') }}</label>
-          <select v-model="pullProjectKey" class="field-select" @change="onPullProjectChange">
+          <select v-model="pullProjectKey" class="field-select" :disabled="pullBusy" @change="onPullProjectChange">
             <option value="" disabled>{{ t('transferChooseProjectPlaceholder') }}</option>
             <option v-for="p in pullProjects" :key="p.key" :value="p.key">{{ p.name }}</option>
           </select>
@@ -36,7 +36,7 @@
 
         <button
           class="btn primary"
-          :disabled="!pullDeviceId || !pullProjectKey || pullOffline || pullListStage === 'loading'"
+          :disabled="!pullDeviceId || !pullProjectKey || pullOffline || pullListStage === 'loading' || pullBusy"
           @click="fetchList"
         >{{ pullListStage === 'loading' ? t('transferListLoading') : t('transferFetchListBtn') }}</button>
         <p v-if="pullListStage === 'loading'" class="hint">{{ t('transferListWaitingHint') }}</p>
@@ -49,8 +49,8 @@
               v-for="f in pullFiles"
               :key="f.id"
               class="file-row"
-              :class="{ selected: pullSelectedFile && pullSelectedFile.id === f.id, disabled: f.size > MAX_TRANSFER_BYTES }"
-              :disabled="f.size > MAX_TRANSFER_BYTES"
+              :class="{ selected: pullSelectedFile && pullSelectedFile.id === f.id, disabled: f.size > MAX_TRANSFER_BYTES || pullBusy }"
+              :disabled="f.size > MAX_TRANSFER_BYTES || pullBusy"
               @click="selectPullFile(f)"
             >
               <span class="file-name">{{ f.name }}</span>
@@ -209,8 +209,11 @@ const pullSelectedFile = ref(null)
 const pullQuote = ref(null)
 const pullQuoteLoading = ref(false)
 const pullQuoteError = ref('')
+const pullTargetProjectId = ref(null)
 
 const pullStage = ref('idle') // idle/pulling/saving/done/error
+/** 正在传或正在存：换电脑、换项目、刷新清单、选文件都先锁住，办完或取消后再选。 */
+const pullBusy = computed(() => pullStage.value === 'pulling' || pullStage.value === 'saving')
 const pullTransferId = ref('')
 const pullError = ref('')
 const pullResult = ref(null)
@@ -268,7 +271,7 @@ async function fetchList() {
 }
 
 function selectPullFile(f) {
-  if (f.isFolder || f.size > MAX_TRANSFER_BYTES) return
+  if (pullBusy.value || f.isFolder || f.size > MAX_TRANSFER_BYTES) return
   pullSelectedFile.value = f
   pullQuote.value = null
   pullQuoteError.value = ''
@@ -278,51 +281,66 @@ function selectPullFile(f) {
 
 async function loadPullQuote() {
   if (!pullSelectedFile.value || pullSelectedFile.value.isFolder) return
+  const file = pullSelectedFile.value
   pullQuoteLoading.value = true
   pullQuoteError.value = ''
   try {
-    pullQuote.value = await fetchQuote(props.settings, pullSelectedFile.value.size)
+    const projectId = await resolvePullTarget()
+    const quote = await fetchQuote(props.settings, file.size, projectId)
+    if (pullSelectedFile.value !== file) return
+    pullTargetProjectId.value = projectId
+    pullQuote.value = quote
   } catch (e) {
-    pullQuoteError.value = errorText(e, t('transferBadResponse'))
+    if (pullSelectedFile.value === file) pullQuoteError.value = errorText(e, t('transferBadResponse'))
   } finally {
-    pullQuoteLoading.value = false
+    if (pullSelectedFile.value === file) pullQuoteLoading.value = false
   }
 }
 
+/** 拉到的文件要存进哪个云项目：扣费之前就定下来，存不进时报价那一步就会被拒绝，不出「确认拉取」。 */
+async function resolvePullTarget() {
+  const current = parseInt(props.projectId, 10)
+  if (current) return current
+  const created = await ensureAddinDefaultProject(props.settings)
+  if (!created) throw new Error(t('gitLinkNoProject'))
+  return created.id
+}
+
 async function confirmPull() {
-  if (!pullSelectedFile.value || pullSelectedFile.value.isFolder || pullStage.value === 'pulling') return
+  if (!pullSelectedFile.value || pullSelectedFile.value.isFolder || pullBusy.value) return
   pullStage.value = 'pulling'
   pullError.value = ''
+  pullTransferId.value = ''
   const file = pullSelectedFile.value
+  const targetProjectId = pullTargetProjectId.value
+  let id = ''
   try {
-    const { id } = await createPull(props.settings, {
+    id = (await createPull(props.settings, {
       deviceId: pullDeviceId.value,
       projectKey: pullProjectKey.value,
       remoteFileId: file.id,
       fileName: file.name,
       fileSize: file.size,
-      requestId: newRequestId()
-    })
+      requestId: newRequestId(),
+      saveProjectId: targetProjectId
+    })).id
     pullTransferId.value = id
     const tr = await pollUntil(async () => {
       const cur = await fetchTransfer(props.settings, id)
       const done = cur.status === 'STAGED' || cur.status === 'FAILED' || cur.status === 'EXPIRED'
       return done ? cur : null
     }, { intervalMs: 3000, timeoutMs: 30 * 60 * 1000 })
+    if (pullTransferId.value !== id) return // 已取消，面板可能在拉别的文件了
     if (tr.status !== 'STAGED') {
       pullError.value = tr.error || t('transferBadResponse')
       pullStage.value = 'error'
       return
     }
     pullStage.value = 'saving'
-    let targetProjectId = props.projectId
-    if (!targetProjectId) {
-      const created = await ensureAddinDefaultProject(props.settings)
-      if (created) targetProjectId = String(created.id)
-    }
-    pullResult.value = await saveToProject(props.settings, id, parseInt(targetProjectId, 10))
+    pullResult.value = await saveToProject(props.settings, id, targetProjectId)
     pullStage.value = 'done'
   } catch (e) {
+    if (pullTransferId.value !== id) return
     pullError.value = errorText(e, t('transferBadResponse'))
     pullStage.value = 'error'
   }
