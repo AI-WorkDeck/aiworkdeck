@@ -2004,6 +2004,14 @@ class MobileRelayClientHttpTest {
         volatile java.util.function.IntPredicate corrupt = index -> false;
         volatile Runnable beforeBucketAnswers = () -> { };
 
+        private static int partNumber(String text) {
+            try {
+                return Integer.parseInt(text);
+            } catch (NumberFormatException notANumber) {
+                throw new AssertionError("请求的分块编号不是数字: " + text, notANumber);
+            }
+        }
+
         DirectRig(int size) throws Exception {
             original = new byte[size];
             new java.util.Random(7).nextBytes(original);
@@ -2015,20 +2023,20 @@ class MobileRelayClientHttpTest {
                 String path = ex.getRequestURI().getPath();
                 if (path.endsWith("/direct")) {
                     asked.incrementAndGet();
-                    int index = Integer.parseInt(path.split("/parts/")[1].split("/")[0]);
+                    int index = partNumber(path.split("/parts/")[1].split("/")[0]);
                     byte[] part = part(index);
                     respond(ex, offerStatus, offered ? "{\"direct\":true,\"url\":\"https://" + DIRECT_HOST + "/bucket/" + index
                             + "?x-oss-signature=SYNTHETIC-SIGNATURE\",\"size\":" + part.length + ",\"sha256\":\""
                             + java.util.HexFormat.of().formatHex(digest(part)) + "\"}" : "{\"direct\":false}");
                 } else if (path.contains("/parts/")) {
                     relayed.incrementAndGet();
-                    bytes(ex, part(Integer.parseInt(path.split("/parts/")[1])));
+                    bytes(ex, part(partNumber(path.split("/parts/")[1])));
                 } else respond(ex, 200, "{\"complete\":true,\"sha256\":\"" + ref.sha256() + "\",\"size\":" + ref.size() + "}");
             });
             server.createContext("/bucket/", ex -> {
                 bucketRequests.add(ex.getRequestHeaders());
                 beforeBucketAnswers.run();
-                int index = Integer.parseInt(ex.getRequestURI().getPath().substring("/bucket/".length()));
+                int index = partNumber(ex.getRequestURI().getPath().substring("/bucket/".length()));
                 byte[] part = part(index);
                 if (corrupt.test(index)) part[part.length - 1] ^= 1;
                 bytes(ex, part);
