@@ -37,8 +37,9 @@ test('Q9: Profile & sign-in starts with a sign-in card while signed out', () => 
   const admin = read('components/admin/AdminPane.vue')
   const page = admin.slice(admin.indexOf("activeNav === 'personal_settings'"))
   const card = page.indexOf("$t('admin.signInCardTitle')")
-  assert.ok(card > 0 && card < page.indexOf('<PersonalSettingsPanel />'), 'the card comes before the settings panel')
-  assert.match(page.slice(0, page.indexOf('<PersonalSettingsPanel />')), /!account\.connected[\s\S]*@tap="onLoginAccount"/)
+  const panel = page.indexOf('<PersonalSettingsPanel')
+  assert.ok(card > 0 && card < panel, 'the card comes before the settings panel')
+  assert.match(page.slice(0, panel), /!account\.connected[\s\S]*@tap="onLoginAccount"/)
   // the account state is loaded when this page is shown, not only on "Account & balance"
   assert.match(admin, /activeNav: \{\s*immediate: true,\s*handler\(key\) \{\s*if \(key === 'personal_settings'[^\n]*this\.loadAccount\(\)/)
 })
