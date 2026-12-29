@@ -152,7 +152,11 @@ public class ImProjectFiles implements ImProjectActionHandler {
             SortedSet<Long> owners = new TreeSet<>();
             if (project.getCloudBillingOwnerId() != null) owners.add(project.getCloudBillingOwnerId());
             if (quota != null && quota.isEnabled() && project.getUserId() != null) owners.add(project.getUserId());
-            for (Long owner : owners) users.lockStorageOwner(owner)
+            // With storage quotas on, the quota takes the whole set (adding the acting user when postpaid is on), asks the
+            // website about unbound accounts before any lock, and records the rows so the later file write does not lock
+            // the acting user after the project (dev-board#2701).
+            if (quota != null && quota.isEnabled()) quota.lockWriteSet(owners);
+            else for (Long owner : owners) users.lockStorageOwner(owner)
                     .orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found")));
         }
         projects.lockForImWrite(projectId)
