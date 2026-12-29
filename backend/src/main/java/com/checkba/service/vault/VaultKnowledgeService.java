@@ -55,7 +55,17 @@ public class VaultKnowledgeService {
 
     public record Excerpt(String path, String cite, String heading, String text) {}
 
-    private record Corpus(List<VaultService.Entry> tree, VaultAiMarks.Marks marks, ClientAgentKnowledge knowledge, int notes, String catalog) {}
+    /**
+     * What one question brings into a chat (dev-board#3009).
+     *
+     * @param usesLocalOnly the text holds notes that only an AI on this computer may read
+     * @param withheld      such notes that bear on the question and were left out: for the lawyer, never for the model
+     */
+    public record Context(String text, boolean usesLocalOnly, int withheld) {}
+
+    /** The catalog, {@code knowledge} and {@code notes} leave out folders for AI on this computer only; {@code localOnly} is just those. */
+    private record Corpus(List<VaultService.Entry> tree, VaultAiMarks.Marks marks, ClientAgentKnowledge knowledge, int notes, String catalog,
+                          ClientAgentKnowledge localOnly) {}
 
     private final VaultService vault;
     private final VaultAiMarks aiMarks;
@@ -83,12 +93,16 @@ public class VaultKnowledgeService {
     /** 自动检索：与问题明显相关的笔记（最多 {@link #CONTEXT_NOTES} 篇，每篇一段摘录）；不相关就是空表。 */
     public List<Excerpt> relevant(String question) {
         Corpus c = corpus();
-        if (c == null || question == null || question.isBlank()) return List.of();
+        return c == null ? List.of() : relevant(c.knowledge(), question, CONTEXT_NOTES);
+    }
+
+    private List<Excerpt> relevant(ClientAgentKnowledge notes, String question, int limit) {
+        if (question == null || question.isBlank()) return List.of();
         String cleaned = stripFillers(question);
         Set<String> q = new LinkedHashSet<>(ClientAgentKnowledge.terms(cleaned));
         if (q.size() < 2) return List.of();
         Map<String, Excerpt> best = new LinkedHashMap<>();
-        for (ClientAgentKnowledge.Hit h : c.knowledge().search(cleaned)) {
+        for (ClientAgentKnowledge.Hit h : notes.search(cleaned)) {
             ClientAgentKnowledge.Chunk ch = h.chunk();
             if (best.containsKey(ch.path())) continue;
             String hay = (ch.path() + " " + ch.heading() + " " + ch.text()).toLowerCase(Locale.ROOT);
@@ -97,9 +111,19 @@ public class VaultKnowledgeService {
             boolean enough = matched >= 4 || (matched >= 2 && matched * 5 >= q.size() * 2);
             if (!enough) continue;
             best.put(ch.path(), excerpt(ch));
-            if (best.size() >= CONTEXT_NOTES) break;
+            if (best.size() >= limit) break;
         }
         return List.copyOf(best.values());
+    }
+
+    /** Also notes only an AI on this computer may read; the caller has checked the model. */
+    List<Excerpt> searchOnThisComputer(String query, int limit) {
+        Corpus c = corpus();
+        List<Excerpt> open = search(query, limit);
+        if (c == null) return open;
+        List<Excerpt> closed = new ArrayList<>(relevant(c.localOnly(), query, limit));
+        for (Excerpt e : open) if (closed.size() < limit) closed.add(e);
+        return closed;
     }
 
     /** vault_search：先列文件名 / 正文里字面出现查询词的笔记，再补关键词打分命中的；每篇一条。 */
@@ -130,11 +154,30 @@ public class VaultKnowledgeService {
      * 有相关笔记时附上摘录与引用规则；知识库有笔记但这一问没命中时，只用一句话提醒可以查。
      */
     public String contextBlock(String question, boolean english) {
-        if (!localMode) return "";
-        Corpus corpus = corpus();
-        int notes = corpus == null ? 0 : corpus.notes();
-        if (notes == 0) return "";
-        List<Excerpt> hits = relevant(question);
+        return context(question, english, () -> false).text();
+    }
+
+    /**
+     * @param onThisComputer whether the model that answers runs on this computer; asked only when it matters. A note only
+     *                       such a model may read comes in when it bears on the question, and is never in the catalog, so
+     *                       that a chat which did not need one stays an ordinary chat.
+     */
+    public Context context(String question, boolean english, java.util.function.BooleanSupplier onThisComputer) {
+        Corpus corpus = localMode ? corpus() : null;
+        if (corpus == null) return new Context("", false, 0);
+        List<Excerpt> localOnly = relevant(corpus.localOnly(), question, Integer.MAX_VALUE);
+        if (localOnly.isEmpty()) return new Context(block(corpus, relevant(corpus.knowledge(), question, CONTEXT_NOTES), english), false, 0);
+        if (!onThisComputer.getAsBoolean()) {
+            return new Context(block(corpus, relevant(corpus.knowledge(), question, CONTEXT_NOTES), english), false, localOnly.size());
+        }
+        List<Excerpt> hits = new ArrayList<>(localOnly.subList(0, Math.min(CONTEXT_NOTES, localOnly.size())));
+        hits.addAll(relevant(corpus.knowledge(), question, CONTEXT_NOTES));
+        return new Context(block(corpus, hits, english), true, 0);
+    }
+
+    private static String block(Corpus corpus, List<Excerpt> hits, boolean english) {
+        int notes = corpus.notes();
+        if (notes == 0 && hits.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
         if (english) {
             sb.append("\n\n# Team Vault (team knowledge base)\n");
@@ -196,12 +239,26 @@ public class VaultKnowledgeService {
 
     private Corpus build(List<VaultService.Entry> tree, VaultAiMarks.Marks marks) {
         List<ClientAgentKnowledge.Doc> docs = new ArrayList<>();
+        List<ClientAgentKnowledge.Doc> localOnly = new ArrayList<>();
+        long localOnlyChars = 0;
         StringBuilder catalog = new StringBuilder();
         int listed = 0;
         long total = 0;
         int notes = 0;
         for (VaultService.Entry e : tree) {
             if (e.dir() || !VaultLinkIndex.isNote(e.path())) continue;
+            if (marks.localOnly().covers(e.path())) {
+                if (localOnly.size() >= MAX_NOTES || localOnlyChars + e.size() > MAX_TOTAL_CHARS * 3) continue;
+                try {
+                    VaultService.NoteView note = vault.read(e.path());
+                    if (marks.blocks(note, true) || localOnlyChars + note.content().length() > MAX_TOTAL_CHARS) continue;
+                    localOnlyChars += note.content().length();
+                    localOnly.add(new ClientAgentKnowledge.Doc(e.path(), note.content()));
+                } catch (IOException | RuntimeException ignored) {
+                    // as below: not in the corpus
+                }
+                continue;
+            }
             notes++;
             if (docs.size() >= MAX_NOTES || total + e.size() > MAX_TOTAL_CHARS * 3) continue;
             try {
@@ -228,7 +285,8 @@ public class VaultKnowledgeService {
             }
         }
         if (listed < notes) catalog.append("- …（另有 ").append(notes - listed).append(" 篇未列出，用 vault_search 检索）\n");
-        return new Corpus(tree, marks, new ClientAgentKnowledge(docs), notes, catalog.toString());
+        return new Corpus(tree, marks, new ClientAgentKnowledge(docs), notes, catalog.toString(),
+                new ClientAgentKnowledge(localOnly));
     }
 
     private Excerpt excerpt(ClientAgentKnowledge.Chunk ch) {

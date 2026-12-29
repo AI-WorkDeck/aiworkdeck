@@ -143,6 +143,7 @@ nothing is derived from another address. Without `registry` there is no marketpl
 |---|---|
 | `features.darkMode` | you offer a dark theme; `palette.json` then needs `roles.dark`. `new-brand.mjs` has already written one, so the switch is enough |
 | `sites.<id>.legal.crossBorderConsent` | an AI model you use runs outside the country of your users. The app then asks for their consent |
+| `sites.<id>.legal.aigcProducer` | (a company name, not `true`) you offer the phone assistant in mainland China. Its answers then carry the AI-generated content label with this name, once the server also sets `AWD_ASSISTANT_AIGC_LABEL_ENABLED=true` (off by default); absent = no label |
 | `features.community`, `.chatRoom`, `.quiz`, `.membershipTiers` | you want our forum, chat room, fun quiz or member levels on your website. Absent = off |
 
 ### Prices

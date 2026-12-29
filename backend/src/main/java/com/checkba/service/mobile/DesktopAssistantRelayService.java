@@ -309,6 +309,7 @@ public class DesktopAssistantRelayService {
         // 先看在不在跑、再读消息、再看一次：两次都没在跑，读到的才是写完的回答
         String runId = orchestrator.activeRunId(conversation);
         List<ProjectAiMessage> rows = messages.listByConversationIdPage(conversation, null, HISTORY_LIMIT);
+        requireSendable(conversation);
         boolean running = runId != null || orchestrator.hasActiveRun(conversation);
         out.put("running", running);
         if (running) out.put("activity", activity(userId, conversation));
@@ -463,6 +464,7 @@ public class DesktopAssistantRelayService {
 
     private String latestConversation(Long userId, UserAssistant a) {
         return messages.listConversations(a.getHomeProjectId(), userId).stream()
+                .filter(row -> !messages.localOnly((String) row.get("conversationId"))) // 不经手机中转（dev-board#3009）
                 .max(Comparator.comparing(row -> (LocalDateTime) row.get("updatedAt"), Comparator.nullsFirst(Comparator.naturalOrder())))
                 .map(row -> (String) row.get("conversationId")).orElse(null);
     }
@@ -472,10 +474,18 @@ public class DesktopAssistantRelayService {
         boolean stored = messages.isConversationOwnedBy(conversation, userId);
         boolean issued = !stored && userId.equals(issuance.ownerOf(conversation))
                 && Objects.equals(a.getHomeProjectId(), issuance.projectOf(conversation));
-        if (!stored && !issued || messages.isConversationOfAnotherProject(conversation, a.getHomeProjectId())) {
-            throw new IllegalArgumentException(LangText.of("这段对话不存在，或不是这个助理的", "This conversation doesn't exist, or isn't with this assistant"));
-        }
+        if (!stored && !issued || messages.isConversationOfAnotherProject(conversation, a.getHomeProjectId())) throw notHere();
+        requireSendable(conversation);
         return conversation;
+    }
+
+    /** 用过「只用本机 AI」笔记的对话不经手机中转（dev-board#3009）。读完消息再查一次：标记总是先于用到笔记的回答落库。 */
+    private void requireSendable(String conversation) {
+        if (messages.localOnly(conversation)) throw notHere();
+    }
+
+    private static IllegalArgumentException notHere() {
+        return new IllegalArgumentException(LangText.of("这段对话不存在，或不是这个助理的", "This conversation doesn't exist, or isn't with this assistant"));
     }
 
     // ---------------------------------------------------------------- chat: writing
@@ -572,6 +582,7 @@ public class DesktopAssistantRelayService {
         UserAssistant a = assistants.requireOwnForChat(userId, assistantId);
         String conversation = requireConversation(userId, a, requested);
         List<ProjectAiMessage> rows = messages.listByConversationIdPage(conversation, null, 1);
+        requireSendable(conversation);
         ProjectAiMessage last = rows.isEmpty() ? null : rows.get(0);
         MobileChatText.Question q = orchestrator.hasActiveRun(conversation) ? null : openQuestion(status(conversation), last);
         int chosen = -1;

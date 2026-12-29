@@ -77,7 +77,7 @@ public final class ProjectDeletionRetention {
             Map.entry("列 MobileProjectDir.projectKey", "删：同上"),
             Map.entry("列 MobileProjectManifest.projectKey", "删：同上"),
             Map.entry("列 MobileFileBackup.projectKey", "删：同上，文件由云端的清理任务删"),
-            Map.entry("列 MobileProjectSummary.projectKey", "删：桌面下次同步摘要时撤下已经不在的案卷"),
+            Map.entry("列 MobileProjectSummary.projectKey", "删：同上；日历快照里这个案卷的事项也一起去掉"),
             Map.entry("列 MobileMediaInbox.projectKey", "到期删：中转件，取走就删内容，最多留 30 天"),
             Map.entry("列 AddinConvSyncOutbox.projectKey", "到期删：等电脑取走的对话，取走就删，最多留 30 天"),
             Map.entry("列 MobileTransferRequest.projectKey", "未随案卷删：设备之间传文件的记录，注销账户时删"),

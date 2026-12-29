@@ -21,6 +21,7 @@ export default {
   "balanceTooLowForRequest": "AI bakiyeniz bu istek için yetersiz; bu istek için ücret alınmadı. Ayarlar → Hesap ve bakiye bölümünden yükleme yapın.",
   "platformCreditsUnavailable": "AI hizmeti bizim tarafımızdaki bir sorun nedeniyle şu anda istek alamıyor. Sorun bakiyenizde değil ve ücret alınmadı. Lütfen daha sonra yeniden deneyin.",
   "modelNotConfigured": "Bu sunucuda henüz yapılandırılmış bir yapay zekâ modeli yok, bu yüzden yeniden denemek işe yaramaz. Sunucu yöneticisinden OPENROUTER_API_KEY ortam değişkenini (kendi OpenRouter API anahtarınız) ayarlayıp arka ucu yeniden başlatmasını isteyin, ardından bu mesajı yeniden gönderin.",
+  "localOnlyChat": "Bu sohbette “Yalnızca yerel yapay zekâ” olarak ayarlanmış bilgi bankası notları kullanıldı; bu nedenle bulut yapay zekâsıyla devam edemez. Yeni bir sohbet başlatın veya bu bilgisayardaki yapay zekâya geri dönün.",
   "rateLimited": "Şu anda çok fazla istek var, bu yüzden model hizmeti hızı sınırlıyor. Bir dakika bekleyip tekrar deneyin.",
   "modelUnavailable": "Seçilen model şu anda kullanılamıyor. Daha sonra tekrar deneyin veya mesaj kutusunun altından başka bir model seçin.",
   "modelKeyInvalid": "Model sağlayıcı, bu cihazın eski bir kurulumdan hâlâ kullandığı anahtarı reddetti. Bunun yerine [[brand:gen]] yapay zekâsını kullanmak için giriş yapın.",

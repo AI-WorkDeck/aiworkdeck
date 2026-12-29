@@ -658,10 +658,16 @@ public class ProjectService {
         return StringUtils.hasText(key) ? key : null;
     }
 
-    /** 不在 {@code projects/<编号>/} 下的旧存储对象；键指向别的案卷的不算本案卷的。 */
+    /** 不在 {@code projects/<编号>/} 下的旧存储对象；键指向别的案卷的、别的案卷也在用的，都不算本案卷的。 */
     private List<String> storedOutsideTheCase(Long id) {
-        return projectFileRepository.findByProjectId(id).stream().map(ProjectService::storageKey)
-                .filter(key -> key != null && !key.matches("projects/\\d+/.*")).distinct().toList();
+        List<String> keys = new java.util.ArrayList<>(projectFileRepository.findByProjectId(id).stream().map(ProjectService::storageKey)
+                .filter(key -> key != null && !key.matches("projects/\\d+/.*")).distinct().toList());
+        java.util.Set<String> shared = new java.util.HashSet<>();
+        for (int from = 0; from < keys.size(); from += 500)
+            projectFileRepository.findOtherProjectsFilesStoredAt(id, keys.subList(from, Math.min(keys.size(), from + 500)))
+                    .forEach(file -> shared.add(storageKey(file)));
+        keys.removeAll(shared);
+        return List.copyOf(keys);
     }
 
     private void deleteWhere(String rows, Long id) {
