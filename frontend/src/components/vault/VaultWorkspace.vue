@@ -33,10 +33,10 @@
       </view>
       <view v-if="syncOn && (syncStatus.conflicts.length || syncStatus.problems.length)" class="vault-sync-issues">
         <view v-for="c in syncStatus.conflicts" :key="'c:' + c" class="vault-sync-issue" @tap="openNote(c)">
-          <text>{{ $t('vault.conflictCopy', { name: c }) }}</text>
+          <text>{{ $t('vault.conflictCopy', { name: displayPath(c) }) }}</text>
         </view>
         <view v-for="p in syncStatus.problems" :key="'p:' + p.path" class="vault-sync-issue warn">
-          <text>{{ $t(problemKey(p.reason), { name: p.path }) }}</text>
+          <text>{{ $t(problemKey(p.reason), { name: displayPath(p.path) }) }}</text>
         </view>
       </view>
       <input
@@ -58,7 +58,7 @@
             <view class="vault-link-btn" role="button" tabindex="0" @tap="askByMeaning" @keydown.enter="askByMeaning">{{ $t('vault.askVaultByMeaning') }}</view>
           </view>
           <view v-for="hit in searchHits" :key="hit.path" class="vault-hit" @tap="openNote(hit.path)">
-            <text class="vault-hit-name">{{ hit.path }}</text>
+            <text class="vault-hit-name">{{ displayPath(hit.path) }}</text>
             <text v-if="hit.snippet" class="vault-hit-snip">{{ hit.snippet }}</text>
           </view>
         </template>
@@ -88,8 +88,8 @@
       <view v-if="info && info.truncated" class="vault-foot vault-warn">
         <text>{{ $t('vault.tooLarge') }}</text>
       </view>
-      <view v-if="info" class="vault-foot" :title="info.path">
-        <text class="vault-foot-path">{{ info.path }}</text>
+      <view v-if="info" class="vault-foot">
+        <VaultLearnMore :path="info.path" />
       </view>
     </view>
 
@@ -167,13 +167,13 @@
       <view v-if="!openPath" class="vault-empty">{{ $t('vault.noNoteOpen') }}</view>
       <view v-else-if="!backlinks.length" class="vault-empty">{{ $t('vault.noBacklinks') }}</view>
       <view v-for="(b, i) in backlinks" :key="b.source + ':' + i" class="vault-hit" @tap="openNote(b.source)">
-        <text class="vault-hit-name">{{ b.source }}</text>
+        <text class="vault-hit-name">{{ displayPath(b.source) }}</text>
         <text class="vault-hit-snip">{{ b.context }}</text>
       </view>
       <template v-if="unresolvedHere.length">
         <text class="vault-aside-title">{{ $t('vault.unresolvedLinks') }}</text>
         <view v-for="t in unresolvedHere" :key="t" class="vault-hit" :title="$t('vault.createFromLink')" @tap="openLink(t)">
-          <text class="vault-hit-name unresolved">{{ t }}</text>
+          <text class="vault-hit-name unresolved">{{ displayPath(t) }}</text>
         </view>
       </template>
       </template>
@@ -187,6 +187,8 @@ import PlainTextEditor from '@/components/PlainTextEditor.vue'
 import VaultOnboarding from './VaultOnboarding.vue'
 import VaultHome from './VaultHome.vue'
 import VaultStarterTemplatesModal from './VaultStarterTemplatesModal.vue'
+import VaultLearnMore from './VaultLearnMore.vue'
+import { vaultMetadataExtensions } from '@/utils/vaultMetadata.js'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
 import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { showDialog } from '@/utils/dialog.js'
@@ -198,7 +200,7 @@ import {
   subscribeVaultEvents, getVaultSyncStatus, syncVaultNow, setVaultSyncPaused, getVaultHistory, revertVaultFile,
   setVaultFolderLock, getVaultOnboarding, getVaultNoteReview, markVaultNoteChecked, getVaultDiskPath,
 } from '@/services/api.js'
-import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
+import { vaultErrorText, buildVaultRows, noteFileName, vaultEntryLabel, vaultDisplayPath } from './vaultTree.js'
 import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
 import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows } from './vaultSync.js'
 import { shortDate, stripFrontMatter } from './vaultHome.js'
@@ -206,7 +208,7 @@ import { isOpenableVaultDocument } from './vaultStarterTemplates.js'
 
 export default {
   name: 'VaultWorkspace',
-  components: { PlainTextEditor, VaultOnboarding, VaultHome, VaultStarterTemplatesModal },
+  components: { PlainTextEditor, VaultOnboarding, VaultHome, VaultStarterTemplatesModal, VaultLearnMore },
   // 宿主（工作台）把本编辑器登记进 flushDirtyEditors：切项目、退出登录、退出应用时一并落盘
   inject: { registerVaultEditor: { default: null }, askVaultAi: { default: null }, openVaultSourceFile: { default: null } },
   props: {
@@ -266,7 +268,7 @@ export default {
       return buildVaultRows(this.entries, this.collapsed)
     },
     editorFile() {
-      return { id: null, name: this.openPath, fileType: 'md' }
+      return { id: null, name: this.displayPath(this.openPath), fileType: 'md' }
     },
     syncOn() {
       return syncActive(this.syncStatus)
@@ -301,10 +303,10 @@ export default {
     this._embedCache = {}
     this._editor = null
     this._extras = {
-      extensions: vaultEditorExtensions({
+      extensions: [...vaultEditorExtensions({
         suggest: (q) => suggestVaultLinks(q),
         open: (target) => this.openLink(target),
-      }),
+      }), ...vaultMetadataExtensions(() => this.$t('vault.metadata'))],
       // 阅读视图不显示 front-matter（已核 / 待核等属性在笔记头里显示；dev-board#2472）
       renderPreview: (text) => md.render(stripFrontMatter(text)),
       onPreviewClick: (event) => {
@@ -343,7 +345,10 @@ export default {
       return /\.md$/i.test(path)
     },
     displayName(row) {
-      return row.dir ? row.name : row.name.replace(/\.md$/i, '')
+      return vaultEntryLabel(row, this.$t)
+    },
+    displayPath(path) {
+      return vaultDisplayPath(path, this.$t)
     },
     errText(e) {
       return vaultErrorText(e, this.$t)
@@ -756,7 +761,7 @@ export default {
     },
 
     async renameEntry(row) {
-      const current = this.displayName(row)
+      const current = row.dir ? row.name : this.displayName(row)
       const name = await this.askName(this.$t('vault.rename'), current)
       if (!name || name === current) return
       const parent = row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/') + 1) : ''
@@ -841,7 +846,6 @@ export default {
 .vault-aside-tab { font-size: 12px; color: var(--awd-text-3); cursor: pointer; padding-bottom: 2px; }
 .vault-aside-tab.active { color: var(--awd-text); border-bottom: 2px solid var(--awd-accent); }
 .vault-warn { color: var(--awd-warning-text); font-size: 11px; }
-.vault-foot-path { display: block; font-size: 11px; color: var(--awd-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
 .vault-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .vault-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; font-size: 12px; background: var(--awd-warning-soft); color: var(--awd-warning-text); }
 .vault-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--awd-text-2); padding: 24px; text-align: center; }

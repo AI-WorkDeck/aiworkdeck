@@ -30,6 +30,19 @@ export function noteFileName(name) {
   return /\.md$/i.test(base) ? base : `${base}.md`
 }
 
+/** Display only: the root memory directory is a protocol path, never rename it for translation. */
+export function vaultDisplayPath(path, t) {
+  const parts = String(path || '').split('/')
+  if (parts[0] === 'AI Memory' && parts.length > 1) parts[0] = t('vault.teamRules')
+  parts[parts.length - 1] = parts[parts.length - 1].replace(/\.md$/i, '')
+  return parts.join('/')
+}
+
+export function vaultEntryLabel(row, t) {
+  return row.dir && row.path === 'AI Memory' ? t('vault.teamRules')
+    : row.dir ? row.name : row.name.replace(/\.md$/i, '')
+}
+
 const ERROR_KEYS = {
   conflict: 'vault.errConflict',
   exists: 'vault.errExists',

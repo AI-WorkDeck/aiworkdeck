@@ -205,7 +205,10 @@
               <view v-else class="vst-preview-body markdown-body" v-html="previewHtml"></view>
             </view>
 
-            <text v-if="activePublisher" class="vst-disclaimer">{{ pubNotice(activePublisher) }}</text>
+            <details v-if="activePublisher" class="vst-disclaimer">
+              <summary>{{ $t('vault.learnMore') }}</summary>
+              <p>{{ pubNotice(activePublisher) }}</p>
+            </details>
           </template>
           <view v-else class="vst-empty">
             <text>{{ $t('vault.starterSelectHint') }}</text>
