@@ -19,6 +19,14 @@ test('global plugin views keep projectId null and get the open named project as 
 const paneSrc = readFileSync(new URL('../../src/components/PluginPane.vue', import.meta.url), 'utf8')
 const paneBody = paneSrc.slice(paneSrc.indexOf('<script>') + 8, paneSrc.indexOf('</script>'))
   .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace(/export\s+default/, 'return')
+test('the host advertises workflow recovery separately from cloud capabilities', () => {
+  const body = paneSrc.match(/buildContext\(\) \{([\s\S]*?)\n    },/)[1]
+  const context = new Function('getAppLanguage', 'panelBrand', 'siteLinks', 'getResolvedTheme', 'collectThemeTokens', body)
+    .call({ pluginId: 'lawfirm-management', surface: 'workspace', projectId: null, fileProjectId: () => null },
+      () => 'en-US', () => ({}), () => ({ current: {} }), () => 'light', () => ({}))
+  assert.ok(context.capabilities.includes('lawfirm.workflowRecovery'))
+  assert.ok(context.capabilities.includes('ui.openWorkspace.projectId'))
+})
 function pane({ projectId = null, openProjectId = null } = {}) {
   const calls = { files: [], tools: [], lawfirm: [] }
   const options = new Function('getProjectFiles', 'invokePluginTool', 'requestPluginLawFirm', 'getAppLanguage', 'uni', paneBody)(

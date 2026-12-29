@@ -4,6 +4,8 @@
 
 本文档是 Web 插件开发的操作指南；字段以 sdk/plugin-sdk/manifest.schema.json 与 SDK README、SERVICES.md 为准。先核对宿主支持版本，不凭记忆创造方法。
 
+律所审批恢复（宿主 0.100.0）：仅在握手 `context.capabilities` 含 `lawfirm.workflowRecovery`，且 `workflowOverview.capabilities` 含相应动作时使用 `workflowReassign` / `workflowWithdraw`；缺一就保留旧流程，不发送不支持的动作。改派参数为 `{committeeId, records:[{recordId,expectedVersion}]}`，撤回为 `{recordId,expectedVersion}`；版本必须来自刚读到的记录，不自行猜测。
+
 ## 工作流程（每轮迭代都走这个环）
 
 1. **新插件**：先用 `plugin_dev_scaffold(pluginId, displayName)` 建骨架。它会在项目「插件开发/<id>/」下生成 manifest.json、web/index.html、web/awd-plugin-sdk.js、类型声明和 manifest.schema.json，并返回源码文件夹 ID（后面安装要用）。

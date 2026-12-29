@@ -71,7 +71,6 @@
         <button class="workdeck-btn full-width" :class="{ 'workdeck-btn-primary': !preview }" :disabled="previewDisabled" role="button" :tabindex="previewDisabled ? -1 : 0" :aria-disabled="previewDisabled || null" @keydown="onActionKey($event, handlePreview, previewDisabled)" @tap="handlePreview">{{ $t('panels.dePreview') }}</button>
         <view v-if="preview" class="preview-text">{{ preview.text }}</view>
         <template v-if="preview">
-        <text class="help-text">{{ $t('panels.deReviewNotice') }}</text>
         <template v-if="effectiveMode === 'TOKEN' && !mappingExists">
           <view class="section-title">{{ $t('panels.dePassword') }}</view>
           <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.dePasswordHint')" />
@@ -101,7 +100,7 @@
         <view class="mapping-list">
           <view v-for="entry in visibleMappingEntries" :key="entry.token" class="mapping-item">
             <view class="checkbox" role="checkbox" :aria-checked="mappingSelected.includes(entry.token)" :aria-label="$t('panels.deMappingSelect', { code: entry.token })"
-              :tabindex="processing ? -1 : 0" :class="{ checked: mappingSelected.includes(entry.token) }" @tap="toggleMappingSelection(entry.token)" @keydown="onActionKey($event, () => toggleMappingSelection(entry.token), processing)"><text v-if="mappingSelected.includes(entry.token)" class="check-mark">✓</text></view>
+              :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" :class="{ checked: mappingSelected.includes(entry.token) }" @tap="toggleMappingSelection(entry.token)" @keydown="onActionKey($event, () => toggleMappingSelection(entry.token), processing)"><text v-if="mappingSelected.includes(entry.token)" class="check-mark">✓</text></view>
             <view class="mapping-body">
               <text class="mapping-code">{{ entry.token }}</text>
               <text class="mapping-value-text">{{ entry.value }}</text>
@@ -552,9 +551,11 @@ export default {
 .workdeck-btn-primary { border-color: var(--awd-accent); background: var(--awd-accent); color: var(--awd-text-on-accent); font-weight: 600; }
 .workdeck-btn-primary:not([disabled]):hover { background: var(--awd-accent-hover); border-color: var(--awd-accent-hover); }
 .mini-btn[disabled], .workdeck-btn[disabled] { background: var(--awd-surface-2); color: var(--awd-text-3); border-color: var(--awd-border); cursor: not-allowed; }
-.operation-tabs { padding-block: var(--awd-panel-gap); }
+.operation-tabs { padding-block: var(--awd-panel-gap); flex-wrap: wrap; }
+/* 词不从中间断开；一排放不下就整个按钮换到下一排（dev-board#2489） */
+.operation-tabs .mini-btn { flex: 1 1 0; min-width: min-content; max-width: 100%; word-break: keep-all; overflow-wrap: break-word; }
 .full-width { width: 100%; }
-.help-text { display: block; color: var(--awd-text-2); font-size: var(--awd-panel-fs); line-height: 1.6; margin: var(--awd-panel-gap) 0; overflow-wrap: anywhere; }
+.help-text { display: block; color: var(--awd-text-2); font-size: var(--awd-panel-fs); line-height: 1.6; margin: var(--awd-panel-gap) 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .suspect-text { color: var(--awd-warning-text); }
 .suspect-list { display: flex; flex-direction: column; gap: var(--awd-space-1); }
 .suspect-item { display: flex; align-items: center; gap: var(--awd-panel-gap); padding: var(--awd-space-1) var(--awd-space-2); border: 1px solid var(--awd-panel-border); border-radius: var(--awd-panel-radius); background: var(--awd-surface); }
@@ -572,10 +573,16 @@ export default {
 .strategies-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: var(--awd-space-1) var(--awd-space-2); }
 .strategy-item { display: flex; align-items: center; min-width: 0; min-height: var(--awd-control-sm); cursor: pointer; }
 .strategy-item:hover { background: var(--awd-panel-accent-wash); }
-.checkbox { width: 14px; height: 14px; flex-shrink: 0; border: 1px solid var(--awd-border-strong); border-radius: var(--awd-radius-sm); margin-right: var(--awd-space-2); display: flex; align-items: center; justify-content: center; }
+.checkbox { width: 14px; height: 14px; flex-shrink: 0; border: 1px solid var(--awd-border-strong); border-radius: var(--awd-radius-sm); margin-inline-end: var(--awd-space-2); display: flex; align-items: center; justify-content: center; }
 .checkbox.checked { background: var(--awd-accent); border-color: var(--awd-accent); }
 .check-mark { color: var(--awd-text-on-accent); font-size: var(--awd-panel-fs-meta); }
+/* 处理中不可选：看得出是灰的（dev-board#2488） */
+.strategy-item[aria-disabled], .checkbox[aria-disabled] { cursor: not-allowed; }
+.strategy-item[aria-disabled]:hover { background: transparent; }
+.strategy-item[aria-disabled] .checkbox, .mapping-item .checkbox[aria-disabled] { background: var(--awd-surface-2); border-color: var(--awd-border); }
+.strategy-item[aria-disabled] .check-mark, .checkbox[aria-disabled] .check-mark { color: var(--awd-text-3); }
 .strategy-label { font-size: var(--awd-panel-fs); color: var(--awd-panel-text); overflow-wrap: anywhere; }
+.strategy-item[aria-disabled] .strategy-label { color: var(--awd-text-3); }
 .error-text, .processing-text { margin: 0 var(--awd-panel-pad-x) var(--awd-panel-gap); padding: var(--awd-space-2); font-size: var(--awd-panel-fs); line-height: 1.5; border-radius: var(--awd-panel-radius); overflow-wrap: anywhere; }
 .error-text { color: var(--awd-danger-text); background: var(--awd-danger-soft); }
 .processing-text { color: var(--awd-accent-text); background: var(--awd-accent-wash); }

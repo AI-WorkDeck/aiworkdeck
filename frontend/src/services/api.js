@@ -2804,17 +2804,26 @@ export function convertFileToPdf(projectId, fileId) {
 }
 
 // 多个文件分别转 PDF 后合并为一个 PDF（dev-board#1291）
-export function mergeFilesToPdf(projectId, fileIds) {
+// progressId：合并期间凭它用 getMergePdfProgress 读正在处理第几份（dev-board#2485）
+export function mergeFilesToPdf(projectId, fileIds, progressId) {
   return request({
     url: `/api/projects/${projectId}/files/batch/merge-pdf`,
     method: 'POST',
     timeout: 180000,
     data: {
       fileIds,
+      progressId,
     },
     header: {
       'Content-Type': 'application/json',
     },
+  });
+}
+
+export function getMergePdfProgress(projectId, progressId) {
+  return request({
+    url: `/api/projects/${projectId}/files/batch/merge-pdf/progress?progressId=${encodeURIComponent(progressId)}`,
+    method: 'GET',
   });
 }
 
