@@ -109,6 +109,10 @@ public class AigcFileLabels {
         return stamp(carry(old, ext, next, ext), ext, source);
     }
 
+    public byte[] rewrite(byte[] old, byte[] next, String ext, String source, Long userId, String conversationId) {
+        return stamp(carry(old, ext, next, ext), ext, source, userId, conversationId);
+    }
+
     /** A generation that delivers its file later; {@code id} is the number the file will get. */
     public void reserve(String id, String source) {
         try {

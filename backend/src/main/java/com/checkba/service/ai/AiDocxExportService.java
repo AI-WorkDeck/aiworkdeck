@@ -389,15 +389,19 @@ public class AiDocxExportService {
     /**
      * 先生成完整的 docx 字节，再一次建好文件行（带元数据）与磁盘文件（dev-board#2509 交办结果）：
      * 项目文件夹里不出现空白模板那一刻，文件夹监听看到的只会是完整的文件。其他调用方照旧用 {@link #exportMarkdownToDocx}。
+     *
+     * @param askedBy        交办的用户；{@code conversationId} 是这次运行的对话。这里不在工具调用里，
+     *                       AIGC 编号要靠它们对回那次生成（dev-board#3049）
      */
     public ProjectFile exportMarkdownToDocxComplete(Long projectId, Long parentId, Long userId, String fileName,
-                                                    String markdownContent, String metaJson) {
+                                                    String markdownContent, String metaJson, Long askedBy, String conversationId) {
         if (projectId == null) throw new IllegalArgumentException("项目 ID 不能为空");
         if (!StringUtils.hasText(fileName)) throw new IllegalArgumentException("文件名不能为空");
         String markdown = stripXmlInvalidChars(markdownContent == null ? "" : markdownContent);
         byte[] bytes;
         try {
-            bytes = labelled(renderDocx(projectId, markdown, null).toByteArray());
+            bytes = renderDocx(projectId, markdown, null).toByteArray();
+            if (aigcLabels != null) bytes = aigcLabels.stamp(bytes, "docx", "assignment", askedBy, conversationId);
         } catch (Exception e) {
             throw new RuntimeException("生成 Word 文件失败: " + e.getMessage(), e);
         }
@@ -417,11 +421,24 @@ public class AiDocxExportService {
      */
     public ProjectFile overwriteMarkdownDocx(Long projectId, Long fileId, Long userId,
                                              String markdownContent, StyleProfile profile) {
+        return overwrite(projectId, fileId, userId, markdownContent, profile,
+                (old, next) -> aigcLabels.rewrite(old, next, "docx", "write-docx"));
+    }
+
+    /** 交办结果覆盖自己没写完的那份；后两个参数同 {@link #exportMarkdownToDocxComplete}。 */
+    public ProjectFile overwriteMarkdownDocx(Long projectId, Long fileId, Long userId, String markdownContent,
+                                             Long askedBy, String conversationId) {
+        return overwrite(projectId, fileId, userId, markdownContent, null,
+                (old, next) -> aigcLabels.rewrite(old, next, "docx", "assignment", askedBy, conversationId));
+    }
+
+    private ProjectFile overwrite(Long projectId, Long fileId, Long userId, String markdownContent, StyleProfile profile,
+                                  java.util.function.BinaryOperator<byte[]> label) {
         String markdown = stripXmlInvalidChars(markdownContent == null ? "" : markdownContent);
         byte[] bytes;
         try {
             bytes = renderDocx(projectId, markdown, profile).toByteArray();
-            if (aigcLabels != null) bytes = aigcLabels.rewrite(bytesOrNull(fileId), bytes, "docx", "write-docx");
+            if (aigcLabels != null) bytes = label.apply(bytesOrNull(fileId), bytes);
         } catch (Exception e) {
             throw new RuntimeException("生成 Word 文件失败: " + e.getMessage(), e);
         }

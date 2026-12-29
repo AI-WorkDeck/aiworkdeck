@@ -235,4 +235,21 @@ class DocumentEditToolsNewFileFolderTest {
         verify(h.fileService(), never()).createOrUpdateFile(anyLong(), any(), anyString(), anyString(),
                 any(), anyString(), anyString(), anyLong());
     }
+
+    @Test
+    @DisplayName("dev-board#3049：AI 新建的 Word、表格、PPT 从建立起就带 AIGC 标识，对应记录不在项目文件夹里")
+    void newFilesCarryTheAigcRecord(@TempDir Path dir, @TempDir Path home) throws Exception {
+        Harness h = harness(dir);
+        h.tools().setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+        h.tools().doc_start_stream(null, "备忘录.docx", PROJECT_ID, null);
+        h.tools().sheet_create_file("明细", PROJECT_ID, null);
+        h.tools().slide_create_file("汇报", PROJECT_ID, null);
+        for (String name : new String[]{"备忘录.docx", "明细.xlsx", "汇报.pptx"}) {
+            String ext = name.substring(name.lastIndexOf('.') + 1);
+            com.checkba.service.aigc.AigcTestLabels.entryOf(Files.readAllBytes(dir.resolve(name)), ext, home, "create-file");
+        }
+        try (var all = Files.walk(dir)) {
+            assertEquals(3, all.filter(Files::isRegularFile).count(), "nothing but the three files in the project folder");
+        }
+    }
 }

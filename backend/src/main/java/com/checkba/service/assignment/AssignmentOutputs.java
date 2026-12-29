@@ -94,14 +94,15 @@ class AssignmentOutputs {
         }
         String name = resolveNonCollidingName(baseTitle, stamp, existingNames);
         if (row != null) {
-            ProjectFile full = docx.overwriteMarkdownDocx(projectId, row.getId(), AGENT_USER_ID, markdown, null);
+            ProjectFile full = docx.overwriteMarkdownDocx(projectId, row.getId(), AGENT_USER_ID, markdown,
+                    run.getUserId(), run.getConversationId());
             ProjectFile fresh = fileRepository.findById(full.getId()).orElse(full);
             fresh.setMetaJson(mergedMeta(fresh.getMetaJson(), assignment.getId(), run.getId()));
             row = fileRepository.save(fresh);
         } else {
             // 先生成完整内容，再一次建好文件行（带元数据）和磁盘文件：文件夹里不出现空白那一刻
             row = docx.exportMarkdownToDocxComplete(projectId, folder.getId(), AGENT_USER_ID, name, markdown,
-                    mergedMeta(null, assignment.getId(), run.getId()));
+                    mergedMeta(null, assignment.getId(), run.getId()), run.getUserId(), run.getConversationId());
         }
         try {
             if (storage.hasLocalRoot(projectId)) localChanges.filesChanged(projectId);
