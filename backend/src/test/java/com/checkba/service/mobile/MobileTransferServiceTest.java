@@ -76,6 +76,8 @@ class MobileTransferServiceTest {
     private com.checkba.storage.StorageServiceFactory storageFactory;
     @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired
+    private com.checkba.repository.MobileProjectManifestRepository manifests;
 
     @MockBean
     private TransferBillingClient billing;
@@ -100,6 +102,15 @@ class MobileTransferServiceTest {
         reset(blobStoreSpy, projectFileServiceSpy);
         bindAccount(USER_A, "acct-a");
         bindAccount(USER_B, "acct-b");
+        directory(USER_A, "dev-a", "42", "1");
+        directory(USER_A, "dev-b", "1");
+        directory(999L, "dev-x", "42");
+    }
+
+    /** 只有还在电脑目录里的案卷才能传（dev-board#3063）。 */
+    private void directory(Long userId, String deviceId, String... keys) {
+        relayStore.replaceDirectory(userId, deviceId, deviceId, java.util.Arrays.stream(keys)
+                .map(key -> new MobileRelayStoreService.DirEntry(key, "Synthetic " + key)).toList());
     }
 
     /**
@@ -661,6 +672,7 @@ class MobileTransferServiceTest {
         user.setDisplayName("投送测试");
         Long userId = userRepository.save(user).getId();
         bindAccount(userId, "acct-dup");
+        directory(userId, "dev-b", "1");
         when(billing.charge(any(), anyLong(), anyString(), anyString()))
                 .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-same"));
         Project p = newProject(userId, "同时投送的项目");
@@ -893,5 +905,171 @@ class MobileTransferServiceTest {
         service.cleanupExpired();
         assertEquals("EXPIRED", transferRepository.findById(row.getId()).orElseThrow().getStatus());
         verifyNoInteractions(billing);
+    }
+
+    // ==================== 案卷删除后（dev-board#3063） ====================
+
+    @Test
+    @DisplayName("案卷删除：办完的记录只留费用，文件名、清单、文件编号和失败原因都清掉；别的案卷、设备、用户的不动")
+    void aDeletedCaseLeavesOnlyWhatTheChargeNeeds() {
+        List<MobileTransferRequest> gone = List.of(finished(USER_A, "dev-a", "42", "PULL", "DELIVERED"),
+                finished(USER_A, "dev-a", "42", "LIST", "DONE"), finished(USER_A, "dev-a", "42", "PULL", "FAILED"),
+                finished(USER_A, "dev-a", "42", "PUSH", "EXPIRED"));
+        List<MobileTransferRequest> kept = List.of(finished(USER_A, "dev-a", "1", "PULL", "DELIVERED"),
+                finished(USER_A, "dev-b", "42", "PULL", "DELIVERED"), finished(USER_B, "dev-a", "42", "PULL", "DELIVERED"));
+
+        service.endForDeletedProject(USER_A, "dev-a", "42");
+
+        for (MobileTransferRequest before : gone) {
+            MobileTransferRequest after = transferRepository.findById(before.getId()).orElseThrow();
+            assertNoContent(after);
+            assertEquals(before.getStatus(), after.getStatus());
+            assertEquals(before.getRequestId(), after.getRequestId());
+            assertEquals(7, after.getChargedCredits());
+            assertEquals("ledger-old", after.getChargeLedgerId());
+            assertEquals(10L, after.getFileSize());
+            assertNotNull(after.getRefundedAt());
+        }
+        for (MobileTransferRequest before : kept) {
+            MobileTransferRequest after = transferRepository.findById(before.getId()).orElseThrow();
+            assertEquals("secret.pdf", after.getFileName());
+            assertEquals("[\"secret.pdf\"]", after.getPayloadJson());
+            assertEquals("file-9", after.getRemoteFileId());
+            assertEquals("could not read secret.pdf", after.getErrorMessage());
+        }
+        verify(billing, never()).refund(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("案卷删除：没办完的结束并退款一次，中转原件删掉；再来一次什么都不变")
+    void whatWasStillOpenIsEndedAndRefundedOnce() throws Exception {
+        relayStore.touchDevice(USER_A, "dev-a");
+        when(billing.charge(anyString(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(4, "ledger-pull"), new TransferBillingClient.ChargeResult(5, "ledger-staged"),
+                        new TransferBillingClient.ChargeResult(6, "ledger-push"));
+        MobileTransferRequest listing = service.list(USER_A, "dev-a", "42", newRequestId());
+        MobileTransferRequest pulling = service.pull(USER_A, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId());
+        MobileTransferRequest staged = service.pull(USER_A, "dev-a", "42", "file-2", "secret.pdf", 5, newRequestId());
+        service.upload(USER_A, staged.getId(), new ByteArrayInputStream("bytes".getBytes(StandardCharsets.UTF_8)), 5);
+        MobileTransferRequest pushed = service.push(USER_A, "dev-a", "42", ownFile().getId(), newRequestId());
+        List<String> originals = List.of(transferRepository.findById(staged.getId()).orElseThrow().getStoragePath(), pushed.getStoragePath());
+        for (String original : originals) assertTrue(blobStoreSpy.exists(original));
+
+        for (int time = 0; time < 2; time++) {
+            service.endForDeletedProject(USER_A, "dev-a", "42");
+
+            for (MobileTransferRequest before : List.of(listing, pulling, staged, pushed)) {
+                MobileTransferRequest after = transferRepository.findById(before.getId()).orElseThrow();
+                assertEquals("FAILED", after.getStatus());
+                assertNoContent(after);
+                assertNull(after.getStoragePath());
+                assertEquals(before.getChargedCredits(), after.getChargedCredits());
+                assertEquals(before.getChargeLedgerId() != null, after.getRefundedAt() != null);
+            }
+            for (String original : originals) assertFalse(blobStoreSpy.exists(original), "中转原件还在");
+            verify(billing, times(3)).refund(anyString(), anyString(), anyString());
+        }
+        verify(billing).refund("acct-a", "ledger-pull", "xferrf-" + pulling.getRequestId());
+        verify(billing).refund("acct-a", "ledger-staged", "xferrf-" + staged.getRequestId());
+        verify(billing).refund("acct-a", "ledger-push", "xferrf-" + pushed.getRequestId());
+    }
+
+    @Test
+    @DisplayName("案卷删除：当时没退成的，照旧由定时补退退掉")
+    void aRefundThatFailedIsRetriedAfterTheCaseIsGone() {
+        relayStore.touchDevice(USER_A, "dev-a");
+        when(billing.charge(anyString(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(4, "ledger-late"));
+        doThrow(new RuntimeException("offline")).doNothing().when(billing).refund(anyString(), eq("ledger-late"), anyString());
+        MobileTransferRequest row = service.pull(USER_A, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId());
+
+        service.endForDeletedProject(USER_A, "dev-a", "42");
+        MobileTransferRequest ended = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("FAILED", ended.getStatus());
+        assertNoContent(ended);
+        assertNull(ended.getRefundedAt());
+
+        service.cleanupExpired();
+        assertNotNull(transferRepository.findById(row.getId()).orElseThrow().getRefundedAt());
+    }
+
+    @Test
+    @DisplayName("案卷删除：电脑晚到的清单不再收，文件名不会写回来")
+    void aLateFileListIsRefused() {
+        relayStore.touchDevice(USER_A, "dev-a");
+        MobileTransferRequest row = service.list(USER_A, "dev-a", "42", newRequestId());
+        relayStore.removeDirectoryEntry(USER_A, "dev-a", "42");
+        service.endForDeletedProject(USER_A, "dev-a", "42");
+
+        assertThrows(IllegalArgumentException.class, () -> service.submitFiles(USER_A, row.getId(),
+                List.of(Map.of("id", "1", "name", "secret.pdf", "path", "secret.pdf", "size", 1)), 1));
+
+        assertNoContent(transferRepository.findById(row.getId()).orElseThrow());
+        assertTrue(manifests.findByUserIdAndDeviceIdAndProjectKey(USER_A, "dev-a", "42").isEmpty());
+    }
+
+    @Test
+    @DisplayName("案卷删除：已经不在电脑目录里的案卷，查清单、拉取、投送都在扣费之前拒绝")
+    void nothingNewStartsForACaseThatIsGone() throws Exception {
+        relayStore.touchDevice(USER_A, "dev-a");
+        when(billing.charge(anyString(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(4, "ledger-none"));
+        Long file = ownFile().getId();
+        relayStore.removeDirectoryEntry(USER_A, "dev-a", "42");
+
+        for (org.junit.jupiter.api.function.Executable start : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> service.list(USER_A, "dev-a", "42", newRequestId()),
+                () -> service.pull(USER_A, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId()),
+                () -> service.pullIntoProject(USER_A, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId(), null),
+                () -> service.push(USER_A, "dev-a", "42", file, newRequestId()))) {
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, start);
+            assertTrue(refused.getMessage().contains("项目不存在"), refused.getMessage());
+        }
+
+        assertEquals(0, transferRepository.count());
+        verify(billing, never()).charge(anyString(), anyLong(), anyString(), anyString());
+        verify(desktopStream, never()).nudge(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("案卷删除：删除前读到的旧行后存，也不会把文件名写回来")
+    void anOlderCopyOfTheRowDoesNotBringTheNameBack() {
+        Long id = finished(USER_A, "dev-a", "42", "PULL", "DELIVERED").getId();
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            MobileTransferRequest older = transferRepository.findById(id).orElseThrow();
+            java.util.concurrent.CompletableFuture.runAsync(() -> service.endForDeletedProject(USER_A, "dev-a", "42")).join();
+            older.setFileSize(11L);
+        });
+        MobileTransferRequest after = transferRepository.findById(id).orElseThrow();
+        assertEquals(11L, after.getFileSize());
+        assertNoContent(after);
+    }
+
+    /** 早已办完的一笔：每一列能带内容的都带着。 */
+    private MobileTransferRequest finished(Long userId, String deviceId, String key, String kind, String status) {
+        MobileTransferRequest row = new MobileTransferRequest();
+        row.setUserId(userId); row.setRequestId(newRequestId()); row.setKind(kind); row.setStatus(status);
+        row.setDeviceId(deviceId); row.setProjectKey(key); row.setRemoteFileId("file-9"); row.setFileName("secret.pdf");
+        row.setFileSize(10L); row.setPayloadJson("[\"secret.pdf\"]"); row.setErrorMessage("could not read secret.pdf");
+        row.setChargedCredits(7); row.setChargeLedgerId("ledger-old"); row.setRefundedAt(LocalDateTime.now());
+        row.setCreatedAt(LocalDateTime.now()); row.setUpdatedAt(LocalDateTime.now());
+        return transferRepository.saveAndFlush(row);
+    }
+
+    private ProjectFile ownFile() throws Exception {
+        Project project = newProject(USER_A, "Synthetic source");
+        byte[] content = "synthetic".getBytes(StandardCharsets.UTF_8);
+        ProjectFile file = projectFileService.createFile(project.getId(), null, "secret.txt", "txt", (long) content.length, null, null, USER_A);
+        storageFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(content));
+        return file;
+    }
+
+    /** 失败的仍要说一句为什么，但不能带文件名。 */
+    private static void assertNoContent(MobileTransferRequest row) {
+        assertNull(row.getFileName());
+        assertNull(row.getPayloadJson());
+        assertNull(row.getRemoteFileId());
+        if ("FAILED".equals(row.getStatus())) assertEquals("电脑上已删除这个项目，传输已结束", row.getErrorMessage());
+        else assertNull(row.getErrorMessage());
     }
 }

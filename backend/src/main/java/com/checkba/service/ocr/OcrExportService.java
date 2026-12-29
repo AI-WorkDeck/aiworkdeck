@@ -93,6 +93,16 @@ public class OcrExportService {
         this.pdfEdit = pdfEdit; this.cache = cache;
     }
 
+    /** The case is gone: its recognized text goes too, unless another case holds the same scan. */
+    public void forgetProject(long projectId) throws java.io.IOException {
+        cache.release(projectId);
+    }
+
+    /** Recognized text whose cases are gone, or whose case is unknown and that nobody has used for a month. */
+    public void dropUnusedResults(java.util.function.LongPredicate caseExists) throws java.io.IOException {
+        cache.sweep(caseExists);
+    }
+
     /** Same readiness rule as scanned-PDF conversion in {@code PdfTools}. */
     public boolean localReady() {
         try {
@@ -138,8 +148,8 @@ public class OcrExportService {
      * One raw RecognizeAllText result per page ("" for a blank page that was not uploaded).
      * All-or-nothing like {@link PdfCloudOcrService#recognizePages}; cached only with coordinates.
      */
-    public List<String> cloudPages(byte[] sourceBytes, byte[] pdfBytes, PdfCloudOcrService.UploadGuard guard) throws Exception {
-        String cached = cache.get(sourceBytes, CLOUD);
+    public List<String> cloudPages(long projectId, byte[] sourceBytes, byte[] pdfBytes, PdfCloudOcrService.UploadGuard guard) throws Exception {
+        String cached = cache.get(projectId, sourceBytes, CLOUD);
         if (cached != null) {
             List<String> pages = new ArrayList<>();
             for (JsonNode raw : MAPPER.readTree(cached).path("pages")) pages.add(raw.asText(""));
@@ -180,7 +190,7 @@ public class OcrExportService {
             }
         }
         guard.check(); // a cancel during the last request must not produce a late file
-        cache.put(sourceBytes, CLOUD, MAPPER.writeValueAsString(Map.of("pages", pages)));
+        cache.put(projectId, sourceBytes, CLOUD, MAPPER.writeValueAsString(Map.of("pages", pages)));
         return pages;
     }
 
@@ -219,9 +229,9 @@ public class OcrExportService {
 
     // =================================================================== local
 
-    public LocalResult local(byte[] sourceBytes, byte[] pdfBytes, boolean layout) throws Exception {
+    public LocalResult local(long projectId, byte[] sourceBytes, byte[] pdfBytes, boolean layout) throws Exception {
         String variant = layout ? LOCAL_LAYOUT : LOCAL_TEXT;
-        String cached = cache.get(sourceBytes, variant);
+        String cached = cache.get(projectId, sourceBytes, variant);
         JSONObject data;
         if (cached != null) {
             data = new JSONObject(cached);
@@ -237,7 +247,7 @@ public class OcrExportService {
             }
             if (data == null || data.getStr("markdown", "").isBlank())
                 throw new IllegalStateException(LangText.of("本地识别未返回内容", "Local recognition returned no content"));
-            cache.put(sourceBytes, variant, data.toString());
+            cache.put(projectId, sourceBytes, variant, data.toString());
         }
         return parseLocal(data);
     }

@@ -649,6 +649,7 @@ class MobileApiContractTest {
         Long userId = om.readTree(mvc.perform(get("/api/auth/me").header("X-Session-Id", sid))
                 .andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
         relayStore.touchDevice(userId, "dev-transfer");
+        relayStore.replaceDirectory(userId, "dev-transfer", "Mac", java.util.List.of(new com.checkba.service.mobile.MobileRelayStoreService.DirEntry("42", "Synthetic")));
         AccountBinding binding = new AccountBinding();
         binding.setUserId(userId);
         binding.setExternalAccountId("acct-transfer-" + userId);

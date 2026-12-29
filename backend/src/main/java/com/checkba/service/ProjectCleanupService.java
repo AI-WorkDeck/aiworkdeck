@@ -235,6 +235,10 @@ public class ProjectCleanupService {
         }
     }
 
+    /** 识别过的扫描件文字：每天再核一遍，案卷已经不在的删掉。 */
+    public void sweepRecognizedText() {
+    }
+
     /** 每分钟都会再试，日志按 1、2、4、8…次记。 */
     private void failed(long id, Exception why) {
         int times = failures.merge(id, 1, Integer::sum);

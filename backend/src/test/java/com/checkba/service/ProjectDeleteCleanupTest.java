@@ -96,6 +96,8 @@ class ProjectDeleteCleanupTest {
     @Autowired ProjectRagService rag;
     @Autowired MobileDirectoryPurgeMarkers purgeMarkers;
     @Autowired @Qualifier("memoryEmbeddingStore") EmbeddingStore<TextSegment> vectors;
+    @Autowired com.checkba.service.ocr.OcrExportService ocrExport;
+    @Autowired com.checkba.repository.MobileCaptureOrganizationRepository captures;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
     @PersistenceContext EntityManager entityManager;
@@ -123,6 +125,100 @@ class ProjectDeleteCleanupTest {
         projectService.deleteProject(gone);
 
         for (Path file : ofTheTalk) assertTrue(Files.exists(file), file + " 被误删");
+    }
+
+    /** 识别过的扫描件文字按文件内容存一份，两个案卷有同一份扫描件时共用（dev-board#3063）。 */
+    @Test void recognizedTextGoesWithTheLastCaseThatUsesIt() {
+        long gone = project(), kept = project();
+        byte[] own = scan(), shared = scan();
+        recognized().put(gone, own, "v", "synthetic");
+        recognized().put(gone, shared, "v", "synthetic");
+        recognized().get(kept, shared, "v");
+
+        projectService.deleteProject(gone);
+        assertFalse(recognizedTextIsKept(own));
+        assertTrue(recognizedTextIsKept(shared), "另一个案卷还在用");
+
+        projectService.deleteProject(kept);
+        assertFalse(recognizedTextIsKept(shared));
+    }
+
+    @Test void recognizedTextThatCouldNotBeDeletedIsDeletedLater() throws Exception {
+        long id = project();
+        byte[] scan = scan();
+        recognized().put(id, scan, "v", "synthetic");
+        Path entry = recognizedFile(scan);
+        Files.delete(entry);
+        Files.createDirectories(entry.resolve("in-the-way"));
+
+        projectService.deleteProject(id);
+        overdue(id);
+        cleanups.sweep();
+        assertEquals(1, registered(id), "没删成却忘了");
+
+        Files.delete(entry.resolve("in-the-way"));
+        Files.delete(entry);
+        Files.writeString(entry, "synthetic");
+        overdue(id);
+        cleanups.sweep();
+        assertFalse(Files.exists(entry));
+        assertEquals(0, registered(id));
+    }
+
+    /** 识别要好几分钟：案卷删掉以后才写进来的，由每分钟的清扫和每天那一遍删。 */
+    @Test void recognizedTextThatArrivesLateIsSweptAway() {
+        long soon = project(), muchLater = project(), kept = project();
+        byte[] first = scan(), second = scan(), live = scan();
+        projectService.deleteProject(soon);
+        recognized().put(soon, first, "v", "synthetic");
+        cleanups.sweep();
+        assertFalse(recognizedTextIsKept(first));
+
+        projectService.deleteProject(muchLater);
+        overdue(muchLater);
+        cleanups.sweep();
+        assertEquals(0, registered(muchLater));
+        recognized().put(muchLater, second, "v", "synthetic");
+        recognized().put(kept, live, "v", "synthetic");
+        cleanups.sweepRecognizedText();
+        assertFalse(recognizedTextIsKept(second));
+        assertTrue(recognizedTextIsKept(live));
+    }
+
+    /** 手机把资料直接传进云端案卷时，取的名字、标签记在 deviceId 为 cloud 的行里（dev-board#3063）。 */
+    @Test void namesGivenToCapturesGoWithTheCloudCase() {
+        long gone = project(), kept = project();
+        capture("cloud", gone);
+        capture("cloud", kept);
+        capture("dev-a", gone); // 某台电脑上恰好同号的案卷
+
+        projectService.deleteProject(gone);
+
+        assertEquals(List.of("cloud " + kept, "dev-a " + gone), jdbc.queryForList(
+                "select device_id || ' ' || project_key from mobile_capture_organization where project_key in (?, ?) order by device_id",
+                String.class, String.valueOf(gone), String.valueOf(kept)));
+    }
+
+    private void capture(String device, long project) {
+        var row = new com.checkba.model.entity.MobileCaptureOrganization();
+        row.setUserId(9000L); row.setClientMediaId(UUID.randomUUID().toString()); row.setDeviceId(device); row.setProjectKey(String.valueOf(project));
+        row.setOriginalName("source.m4a"); row.setFileName("synthetic.m4a"); row.setMediaType("audio"); row.setFileSize(3);
+        row.setState("ready"); row.setRuleVersion("test"); row.setStartedAt(LocalDateTime.now());
+        captures.save(row);
+    }
+
+    private com.checkba.service.ocr.OcrResultCache recognized() {
+        Object target = org.springframework.test.util.AopTestUtils.getTargetObject(ocrExport);
+        return (com.checkba.service.ocr.OcrResultCache) ReflectionTestUtils.getField(target, "cache");
+    }
+
+    private static byte[] scan() { return UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8); }
+
+    /** 直接看磁盘：读一次缓存会把读的案卷也记上。 */
+    private boolean recognizedTextIsKept(byte[] scan) { return Files.exists(recognizedFile(scan)); }
+
+    private Path recognizedFile(byte[] scan) {
+        return ReflectionTestUtils.invokeMethod(recognized(), "file", scan, "v");
     }
 
     @Test void settingsKeptPerCaseGoWithTheCase() {

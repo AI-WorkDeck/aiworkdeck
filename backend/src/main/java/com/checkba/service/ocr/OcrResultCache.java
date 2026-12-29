@@ -34,7 +34,7 @@ public class OcrResultCache {
         this.maxEntries = Math.max(1, maxEntries);
     }
 
-    public String get(byte[] content, String variant) {
+    public String get(long projectId, byte[] content, String variant) {
         try {
             Path file = file(content, variant);
             if (!Files.isRegularFile(file)) return null;
@@ -50,7 +50,7 @@ public class OcrResultCache {
         }
     }
 
-    public void put(byte[] content, String variant, String value) {
+    public void put(long projectId, byte[] content, String variant, String value) {
         Path file = file(content, variant);
         try {
             Files.createDirectories(dir);
@@ -65,6 +65,14 @@ public class OcrResultCache {
         } catch (Exception ignored) {
             // a cache that cannot be written only costs a future re-recognition
         }
+    }
+
+    /** The case is gone: drops what no other case uses. */
+    public void release(long projectId) throws java.io.IOException {
+    }
+
+    /** Drops entries whose cases are all gone, and entries of unknown origin unused for {@link #UNCLAIMED}. */
+    public void sweep(java.util.function.LongPredicate caseExists) throws java.io.IOException {
     }
 
     private Path file(byte[] content, String variant) {

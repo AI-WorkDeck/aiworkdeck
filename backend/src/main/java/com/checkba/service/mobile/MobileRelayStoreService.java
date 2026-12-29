@@ -137,6 +137,8 @@ public class MobileRelayStoreService {
     private com.checkba.repository.MobileProjectSummaryRepository projectSummaries;
     @Autowired(required = false)
     private com.checkba.repository.MobileCalendarSnapshotRepository calendarSnapshots;
+    @Autowired(required = false)
+    private com.checkba.repository.MobileCaptureOrganizationRepository captureOrganizations;
 
     /**
      * dev-board#2189: the desktop deleted this project. Its directory row, file snapshot, file backups, summary and

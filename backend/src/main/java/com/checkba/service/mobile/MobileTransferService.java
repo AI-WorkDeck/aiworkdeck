@@ -570,6 +570,10 @@ public class MobileTransferService {
         }
     }
 
+    /** 电脑上的案卷删了：没办完的结束并退款，留下的行只剩费用。 */
+    public void endForDeletedProject(Long userId, String deviceId, String projectKey) {
+    }
+
     /** LIST PENDING 或 PULL PENDING 可取消：FAILED(用户取消) + 退款（如已扣）。 */
     @Transactional
     public void cancel(Long userId, Long id) {

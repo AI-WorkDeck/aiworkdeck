@@ -59,6 +59,8 @@ class MobileTransferEndpointIntegrationTest {
     @Autowired
     private MobileRelayStoreService relayStore;
     @Autowired
+    private com.checkba.service.mobile.MobileTransferService transfers;
+    @Autowired
     private ProjectFileService projectFileService;
     @Autowired
     private StorageServiceFactory storageServiceFactory;
@@ -83,6 +85,10 @@ class MobileTransferEndpointIntegrationTest {
         MvcResult r = mvc.perform(get("/api/auth/me").header("X-Session-Id", sessionId))
                 .andExpect(status().isOk()).andReturn();
         return om.readTree(r.getResponse().getContentAsString()).path("data").path("id").asLong();
+    }
+
+    private void directory(Long userId, String deviceId, String key) {
+        relayStore.replaceDirectory(userId, deviceId, deviceId, java.util.List.of(new MobileRelayStoreService.DirEntry(key, "Synthetic")));
     }
 
     private void bindAccount(String sessionId, String accountId) throws Exception {
@@ -125,6 +131,7 @@ class MobileTransferEndpointIntegrationTest {
         String b = register("xfer_list_b_" + System.nanoTime());
         Long userIdA = userIdOf(a);
         relayStore.touchDevice(userIdA, "dev-a");
+        directory(userIdA, "dev-a", "42");
 
         String requestId = java.util.UUID.randomUUID().toString();
         String listBody = """
@@ -172,6 +179,7 @@ class MobileTransferEndpointIntegrationTest {
         bindAccount(a, "acct-pull-a");
         Long userIdA = userIdOf(a);
         relayStore.touchDevice(userIdA, "dev-a");
+        directory(userIdA, "dev-a", "42");
 
         when(billing.quote(eq("acct-pull-a"), eq(9L)))
                 .thenReturn(new TransferBillingClient.QuoteResult(2, 500L));
@@ -247,6 +255,7 @@ class MobileTransferEndpointIntegrationTest {
         bindAccount(a, "acct-big-a");
         Long userIdA = userIdOf(a);
         relayStore.touchDevice(userIdA, "dev-a");
+        directory(userIdA, "dev-a", "42");
 
         long overLimit = 200L * 1024 * 1024 + 1;
         String requestId = java.util.UUID.randomUUID().toString();
@@ -288,6 +297,7 @@ class MobileTransferEndpointIntegrationTest {
 
         when(billing.charge(eq("acct-push-a"), anyLong(), anyString(), anyString()))
                 .thenReturn(new TransferBillingClient.ChargeResult(1, "ledger-e2e-push"));
+        directory(userIdA, "dev-b", "1");
 
         String requestId = java.util.UUID.randomUUID().toString();
         String pushBody = "{\"targetDeviceId\":\"dev-b\",\"projectKey\":\"1\",\"fileId\":"
@@ -330,5 +340,32 @@ class MobileTransferEndpointIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(1))
                 .andExpect(jsonPath("$.message").value("跨设备传输未在此服务器开通"));
+    }
+
+    /** dev-board#3063: the desktop reports a deleted project here; its transfers end with it, another project's do not. */
+    @Test
+    void aProjectDeletedOnTheDesktopEndsItsTransfers() throws Exception {
+        String a = register("xfer_gone_a_" + System.nanoTime());
+        Long userIdA = userIdOf(a);
+        bindAccount(a, "acct-gone-a");
+        relayStore.touchDevice(userIdA, "dev-a");
+        relayStore.replaceDirectory(userIdA, "dev-a", "dev-a", java.util.List.of(
+                new MobileRelayStoreService.DirEntry("42", "Gone"), new MobileRelayStoreService.DirEntry("43", "Kept")));
+        when(billing.charge(eq("acct-gone-a"), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-gone"), new TransferBillingClient.ChargeResult(2, "ledger-kept"));
+        long gone = transfers.pull(userIdA, "dev-a", "42", "file-1", "secret.pdf", 10, java.util.UUID.randomUUID().toString()).getId();
+        long kept = transfers.pull(userIdA, "dev-a", "43", "file-1", "other.pdf", 10, java.util.UUID.randomUUID().toString()).getId();
+
+        mvc.perform(delete("/api/mobile/projects").param("deviceId", "dev-a").param("projectKey", "42").header("X-Session-Id", a))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0));
+
+        mvc.perform(get("/api/mobile/transfer/" + gone).header("X-Session-Id", a))
+                .andExpect(jsonPath("$.transfer.status").value("FAILED"))
+                .andExpect(jsonPath("$.transfer.fileName").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(get("/api/mobile/transfer/" + kept).header("X-Session-Id", a))
+                .andExpect(jsonPath("$.transfer.status").value("PENDING"))
+                .andExpect(jsonPath("$.transfer.fileName").value("other.pdf"));
+        verify(billing, times(1)).refund(eq("acct-gone-a"), eq("ledger-gone"), anyString());
+        verify(billing, never()).refund(anyString(), eq("ledger-kept"), anyString());
     }
 }
