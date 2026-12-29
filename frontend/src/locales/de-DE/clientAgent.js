@@ -34,6 +34,8 @@ export default {
   billingNote: "Die KI-Kosten für Mandantenfragen werden dem Guthaben der veröffentlichenden Person belastet.",
   noBalance: 'Das Guthaben der veröffentlichenden Person reicht nicht aus, daher gehen Mandantenfragen jetzt an Sie. Nach dem Aufladen antwortet der Assistent ab der nächsten Frage wieder.',
   noBalanceOther: 'Das Guthaben von {name} (Veröffentlichung) reicht nicht aus, daher gehen Mandantenfragen jetzt an den Anwalt. Nach dem Aufladen antwortet der Assistent ab der nächsten Frage wieder.',
+  noBalanceNoTopUp: "Das Guthaben der veröffentlichenden Person reicht nicht aus, daher gehen Mandantenfragen jetzt an Sie. Bitte wenden Sie sich an den Betreiber dieses Dienstes.",
+  noBalanceOtherNoTopUp: "Das Guthaben von {name} (Veröffentlichung) reicht nicht aus, daher gehen Mandantenfragen jetzt an den Anwalt. Bitte wenden Sie sich an den Betreiber dieses Dienstes.",
   limit: {
     title: 'Monatliches KI-Limit pro Mandant',
     label: 'Pro Mandant höchstens etwa',

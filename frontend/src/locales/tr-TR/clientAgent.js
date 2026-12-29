@@ -34,6 +34,8 @@ export default {
   billingNote: "Müvekkil sorularının yapay zekâ maliyeti, yayımlayanın hesap bakiyesinden düşülür.",
   noBalance: 'Yayımlayanın hesap bakiyesi yetersiz; bu yüzden müvekkil soruları şu anda size geliyor. Bakiye yüklendikten sonra yanıtlar bir sonraki soruyla yeniden başlar.',
   noBalanceOther: 'Yayımlayanın ({name}) hesap bakiyesi yetersiz; bu yüzden müvekkil soruları şu anda avukata gidiyor. Bakiye yüklendikten sonra yanıtlar bir sonraki soruyla yeniden başlar.',
+  noBalanceNoTopUp: "Yayımlayanın hesap bakiyesi yetersiz; bu yüzden müvekkil soruları şu anda size geliyor. Lütfen bu hizmetin işletmecisiyle iletişime geçin.",
+  noBalanceOtherNoTopUp: "Yayımlayanın ({name}) hesap bakiyesi yetersiz; bu yüzden müvekkil soruları şu anda avukata gidiyor. Lütfen bu hizmetin işletmecisiyle iletişime geçin.",
   limit: {
     title: 'Müvekkil başına aylık yapay zekâ sınırı',
     label: 'Müvekkil başına en fazla yaklaşık',

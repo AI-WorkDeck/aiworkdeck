@@ -34,6 +34,8 @@ export default {
   billingNote: '客户提问产生的 AI 费用从发布者的账户余额中扣除。',
   noBalance: '发布者账户余额不足，客户的问题现在都转给你。充值后，从客户的下一个问题起自动恢复。',
   noBalanceOther: '发布者 {name} 的账户余额不足，客户的问题现在都转给律师。充值后，从客户的下一个问题起自动恢复。',
+  noBalanceNoTopUp: "发布者账户余额不足，客户的问题现在都转给你。请联系本服务的运营方。",
+  noBalanceOtherNoTopUp: "发布者 {name} 的账户余额不足，客户的问题现在都转给律师。请联系本服务的运营方。",
   limit: {
     title: '每位客户的每月 AI 费用上限',
     label: '每位客户每月最多约',

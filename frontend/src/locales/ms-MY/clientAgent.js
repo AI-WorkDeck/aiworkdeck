@@ -34,6 +34,8 @@ export default {
   billingNote: "Kos AI bagi soalan klien ditolak daripada baki akaun penerbit.",
   noBalance: 'Baki akaun penerbit tidak mencukupi, jadi soalan klien kini dihantar kepada anda. Selepas tambah nilai, jawapan disambung semula mulai soalan seterusnya.',
   noBalanceOther: 'Baki akaun penerbit, {name}, tidak mencukupi, jadi soalan klien kini dihantar kepada peguam. Selepas tambah nilai, jawapan disambung semula mulai soalan seterusnya.',
+  noBalanceNoTopUp: "Baki akaun penerbit tidak mencukupi, jadi soalan klien kini dihantar kepada anda. Sila hubungi pengendali perkhidmatan ini.",
+  noBalanceOtherNoTopUp: "Baki akaun penerbit, {name}, tidak mencukupi, jadi soalan klien kini dihantar kepada peguam. Sila hubungi pengendali perkhidmatan ini.",
   limit: {
     title: 'Had kos AI bulanan bagi setiap klien',
     label: 'Setiap klien paling banyak kira-kira',

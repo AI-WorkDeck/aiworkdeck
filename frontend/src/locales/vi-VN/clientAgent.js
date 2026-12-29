@@ -34,6 +34,8 @@ export default {
   billingNote: "Chi phí AI của các câu hỏi từ khách hàng được trừ vào số dư tài khoản của người xuất bản.",
   noBalance: 'Số dư tài khoản của người xuất bản không đủ nên câu hỏi của khách hàng hiện được chuyển đến bạn. Sau khi nạp tiền, trợ lý sẽ trả lời lại từ câu hỏi tiếp theo.',
   noBalanceOther: 'Số dư tài khoản của người xuất bản {name} không đủ nên câu hỏi của khách hàng hiện được chuyển đến luật sư. Sau khi nạp tiền, trợ lý sẽ trả lời lại từ câu hỏi tiếp theo.',
+  noBalanceNoTopUp: "Số dư tài khoản của người xuất bản không đủ nên câu hỏi của khách hàng hiện được chuyển đến bạn. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.",
+  noBalanceOtherNoTopUp: "Số dư tài khoản của người xuất bản {name} không đủ nên câu hỏi của khách hàng hiện được chuyển đến luật sư. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.",
   limit: {
     title: 'Giới hạn chi phí AI hằng tháng cho mỗi khách hàng',
     label: 'Mỗi khách hàng tối đa khoảng',

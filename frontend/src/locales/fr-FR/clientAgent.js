@@ -34,6 +34,8 @@ export default {
   billingNote: "Les coûts d’IA des questions des clients sont débités du solde du compte de l’éditeur.",
   noBalance: 'Le solde du compte de l’éditeur est insuffisant : les questions des clients vous sont désormais transmises. Après un rechargement, les réponses reprennent dès la question suivante.',
   noBalanceOther: 'Le solde du compte de l’éditeur, {name}, est insuffisant : les questions des clients sont désormais transmises à l’avocat. Après un rechargement, les réponses reprennent dès la question suivante.',
+  noBalanceNoTopUp: "Le solde du compte de l’éditeur est insuffisant : les questions des clients vous sont désormais transmises. Veuillez contacter l’exploitant de ce service.",
+  noBalanceOtherNoTopUp: "Le solde du compte de l’éditeur, {name}, est insuffisant : les questions des clients sont désormais transmises à l’avocat. Veuillez contacter l’exploitant de ce service.",
   limit: {
     title: 'Limite mensuelle d’IA par client',
     label: 'Par client, au maximum environ',

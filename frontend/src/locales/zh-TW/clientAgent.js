@@ -34,6 +34,8 @@ export default {
   billingNote: "客戶提問產生的 AI 費用，會從發布者的帳戶餘額中扣除。",
   noBalance: '發布者帳戶餘額不足，客戶的問題現在都轉給你。儲值後，從客戶的下一個問題起自動恢復。',
   noBalanceOther: '發布者 {name} 的帳戶餘額不足，客戶的問題現在都轉給律師。儲值後，從客戶的下一個問題起自動恢復。',
+  noBalanceNoTopUp: "發布者帳戶餘額不足，客戶的問題現在都轉給你。請聯絡本服務的營運方。",
+  noBalanceOtherNoTopUp: "發布者 {name} 的帳戶餘額不足，客戶的問題現在都轉給律師。請聯絡本服務的營運方。",
   limit: {
     title: '每位客戶的每月 AI 費用上限',
     label: '每位客戶每月最多約',

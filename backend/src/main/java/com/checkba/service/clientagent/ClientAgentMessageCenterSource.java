@@ -7,6 +7,7 @@ import com.checkba.repository.*;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.account.AccountService;
+import com.checkba.service.account.TopUp;
 import com.checkba.service.messagecenter.MessageCenterSource;
 import com.checkba.version.CloudSyncService;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -129,7 +130,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
             }
             case "NO_CREDITS" -> {
                 title = LangText.of("账户余额不足，客户问答助手无法回答", "Client Q&A Assistant can't answer: account balance too low");
-                body = LangText.of("发布者的账户余额不足，客户的问题现在都转给你。充值后，从客户的下一个问题起自动恢复。",
+                body = TopUp.text("clientAgentNoBalance", "发布者的账户余额不足，客户的问题现在都转给你。充值后，从客户的下一个问题起自动恢复。",
                         "The publisher's account balance is too low, so client questions now come to you. After a top-up, answers resume with the next question.");
             }
             case "DEFAULT_LIMIT" -> {

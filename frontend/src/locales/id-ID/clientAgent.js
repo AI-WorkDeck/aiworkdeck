@@ -34,6 +34,8 @@ export default {
   billingNote: "Biaya AI dari pertanyaan klien dibebankan ke saldo akun penerbit.",
   noBalance: 'Saldo akun penerbit tidak cukup, jadi pertanyaan klien kini masuk ke Anda. Setelah saldo diisi, jawaban berlanjut mulai pertanyaan berikutnya.',
   noBalanceOther: 'Saldo akun penerbit, {name}, tidak cukup, jadi pertanyaan klien kini diteruskan ke pengacara. Setelah saldo diisi, jawaban berlanjut mulai pertanyaan berikutnya.',
+  noBalanceNoTopUp: "Saldo akun penerbit tidak cukup, jadi pertanyaan klien kini masuk ke Anda. Hubungi pengelola layanan ini.",
+  noBalanceOtherNoTopUp: "Saldo akun penerbit, {name}, tidak cukup, jadi pertanyaan klien kini diteruskan ke pengacara. Hubungi pengelola layanan ini.",
   limit: {
     title: 'Batas biaya AI bulanan per klien',
     label: 'Per klien paling banyak sekitar',

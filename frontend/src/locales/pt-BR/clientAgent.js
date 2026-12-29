@@ -34,6 +34,8 @@ export default {
   billingNote: "Os custos de IA das perguntas dos clientes são cobrados do saldo da conta de quem publica.",
   noBalance: 'O saldo da conta de quem publicou é insuficiente, então as perguntas dos clientes agora vão para você. Após a recarga, as respostas voltam na próxima pergunta.',
   noBalanceOther: 'O saldo da conta de {name}, que publicou o assistente, é insuficiente, então as perguntas dos clientes agora vão para o advogado. Após a recarga, as respostas voltam na próxima pergunta.',
+  noBalanceNoTopUp: "O saldo da conta de quem publicou é insuficiente, então as perguntas dos clientes agora vão para você. Entre em contato com o operador deste serviço.",
+  noBalanceOtherNoTopUp: "O saldo da conta de {name}, que publicou o assistente, é insuficiente, então as perguntas dos clientes agora vão para o advogado. Entre em contato com o operador deste serviço.",
   limit: {
     title: 'Limite mensal de IA por cliente',
     label: 'Por cliente, no máximo cerca de',

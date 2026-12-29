@@ -34,6 +34,8 @@ export default {
   billingNote: "AI costs of client questions are charged to the publisher's account balance.",
   noBalance: "The publisher's account balance is too low, so client questions now come to you. After a top-up, answers resume with the next question.",
   noBalanceOther: 'The account balance of the publisher, {name}, is too low, so client questions now go to the lawyer. After a top-up, answers resume with the next question.',
+  noBalanceNoTopUp: "The publisher's account balance is too low, so client questions now come to you. Please contact the operator of this service.",
+  noBalanceOtherNoTopUp: "The account balance of the publisher, {name}, is too low, so client questions now go to the lawyer. Please contact the operator of this service.",
   limit: {
     title: 'Monthly AI limit per client',
     label: 'Per client, at most about',
