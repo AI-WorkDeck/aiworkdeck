@@ -25,6 +25,7 @@ public class ClientAgentRunner {
 
     static final int HISTORY_TURNS = 4;
     static final int HISTORY_CHARS = 800;
+    static final int ANSWER_TOKENS = 1500;
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
 
     private final ChatModelFactory models;
@@ -38,18 +39,50 @@ public class ClientAgentRunner {
     public ClientAgentPolicy.Result answer(Long billedUserId, ClientAgentDefinition def, ClientAgentKnowledge knowledge,
                                            List<String> outline, List<ClientAgentPolicy.Turn> history, String question,
                                            String usageTag) {
+        return answer(billedUserId, def, knowledge, outline, history, question, usageTag, null);
+    }
+
+    /** @param meter keeps the client's monthly limit; null when the lawyer tries the assistant out (dev-board#3010) */
+    public ClientAgentPolicy.Result answer(Long billedUserId, ClientAgentDefinition def, ClientAgentKnowledge knowledge,
+                                           List<String> outline, List<ClientAgentPolicy.Turn> history, String question,
+                                           String usageTag, ClientAgentBudget.Meter meter) {
         ClientAgentPolicy.Result pre = ClientAgentPolicy.precheck(def, question);
         if (pre != null) return pre;
         List<ClientAgentKnowledge.Hit> hits = knowledge.search(question);
         List<ChatMessage> messages = messages(ClientAgentPolicy.systemPrompt(def, outline, hits), history, question);
         String raw = PlatformAiUserScope.call(billedUserId, () -> {
-            var platform = com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformAnswerModel(Duration.ofSeconds(60), 1500,
-                    (model, spent) -> usage.recordPlatformUsage(null, billedUserId, model, spent, usageTag)));
-            var response = platform.model().generate(messages);
+            var platform = com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformAnswerModel(Duration.ofSeconds(60), ANSWER_TOKENS,
+                    (model, spent) -> {
+                        usage.recordPlatformUsage(null, billedUserId, model, spent, usageTag);
+                        if (meter != null) meter.unanswered(model, spent);
+                    }));
+            if (meter != null) {
+                String first = platform.modelId(), second = models.secondAnswerModel(platform);
+                if (!meter.reserve(first, models.mostAnswerTokens(first, ANSWER_TOKENS),
+                        second, second == null ? 0 : models.mostAnswerTokens(second, ANSWER_TOKENS), mostPromptTokens(messages))) return null;
+                ChatModelFactory.beforeSecond(platform, meter::sending);
+                try { meter.sending(first); }
+                catch (RuntimeException e) { meter.unsent(); throw e; }
+            }
+            dev.langchain4j.model.output.Response<AiMessage> response;
+            try { response = platform.model().generate(messages); }
+            catch (RuntimeException e) {
+                if (meter != null) meter.failed(platform.modelId(), e, ChatModelFactory.firstFailure(platform));
+                throw e;
+            }
+            if (meter != null) meter.answered(platform.modelId(), response.tokenUsage(), ChatModelFactory.firstFailure(platform));
             if (response.tokenUsage() != null) usage.recordPlatformUsage(null, billedUserId, platform.modelId(), response.tokenUsage(), usageTag);
             return response.content() == null ? "" : Objects.toString(response.content().text(), "");
         });
+        if (raw == null) return ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.BUDGET, "");
         return ClientAgentPolicy.parse(raw, hits);
+    }
+
+    /** No tokenizer makes more tokens than there are UTF-8 bytes; the rest covers the message frames. */
+    static long mostPromptTokens(List<ChatMessage> messages) {
+        long out = 1024;
+        for (ChatMessage m : messages) out += 32 + m.text().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        return out;
     }
 
     static List<ChatMessage> messages(String system, List<ClientAgentPolicy.Turn> history, String question) {
