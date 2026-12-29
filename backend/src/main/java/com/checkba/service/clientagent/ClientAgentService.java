@@ -539,9 +539,16 @@ public class ClientAgentService {
         ClientAgentMessage a = messages.findById(answerId).orElse(null);
         if (a == null || !"pending".equals(a.getStatus())) return;
         ClientAgent agent = agents.findById(a.getAgentId()).orElse(null);
-        ClientAgentMessage q = questionBefore(a);
+        if (agent == null) return; // deleted with its case; nothing below would be written either
+        ClientAgentMessage q;
+        try {
+            q = questionBefore(a);
+        } catch (IllegalStateException missing) {
+            if (!messages.existsById(answerId)) return; // the case went between the two reads, both rows with it
+            throw missing;
+        }
         ClientAgentPolicy.Result result;
-        if (agent == null || !"ACTIVE".equals(agent.getStatus())) {
+        if (!"ACTIVE".equals(agent.getStatus())) {
             result = ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.UNAVAILABLE, "paused");
         } else if (isClientUser(agent.getOwnerUserId()) || !permissions.hasWritePermission(agent.getProjectId(), agent.getOwnerUserId())) {
             // The paying lawyer has left the case: nobody may be billed, so the lawyers handle it.
