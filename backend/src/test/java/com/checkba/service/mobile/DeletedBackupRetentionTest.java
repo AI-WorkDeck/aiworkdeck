@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class DeletedBackupRetentionTest extends DesktopBackupFixture {
     @Autowired MobileRelayStoreService relay;
     @Autowired AccountDeletionService deletion;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
     private String admin() {
         return sessions.issue(users.findByUsername("admin").orElseThrow().getId());
@@ -232,5 +233,78 @@ class DeletedBackupRetentionTest extends DesktopBackupFixture {
             assertEquals(1, desktop.rows().stream().filter(MobileFileBackup::isHeld).count());
             assertEquals(0, quota.usedBytes(desktop.userId, true));
         }
+    }
+
+    private Map<String, Object> upload(Desktop desktop, String uid, String path, String content, String hashed) throws Exception {
+        byte[] bytes = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String sha = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(hashed.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        return service.put(desktop.userId, desktop.device, "42", "99", uid, path, path, null, sha, new java.io.ByteArrayInputStream(bytes), bytes.length);
+    }
+
+    /** A new file at the same place hides the restored copy, but only once the new one is safely stored. */
+    @Test void aRestoredCopyStaysVisibleUntilTheNewFileAtItsPlaceIsStored() throws Exception {
+        Desktop desktop = new Desktop(2);
+        desktop.lose(1); desktop.minutes(1); restore(desktop, 1);
+        Map<String, String> before = desktop.onPhone();
+        long used = quota.usedBytes(desktop.userId, true);
+        String uid = UUID.randomUUID().toString();
+
+        assertThrows(IllegalArgumentException.class, () -> upload(desktop, uid, "exhibit-1.pdf", "new file", "other bytes"));
+        assertEquals(before, desktop.onPhone(), "a damaged upload changes nothing");
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            try { upload(desktop, uid, "exhibit-1.pdf", "new file", "new file"); } catch (Exception e) { throw new AssertionError(e); }
+            status.setRollbackOnly();
+        });
+        service.cleanDeleted();
+        assertEquals(before, desktop.onPhone(), "nor does an upload the database did not keep");
+        assertEquals(used, quota.usedBytes(desktop.userId, true));
+
+        everyRow(desktop, row -> { if (row.getKeepUntil() != null) row.setKeepUntil(LocalDateTime.now().plusDays(3)); });
+        LocalDateTime start = LocalDateTime.now();
+        upload(desktop, uid, "exhibit-1.pdf", "new file", "new file");
+        service.cleanDeleted();
+        assertEquals(Map.of("exhibit-1.pdf", "new file", "exhibit-2.pdf", "synthetic 2"), desktop.onPhone());
+        var held = desktop.rows().stream().filter(MobileFileBackup::isHeld).toList();
+        assertEquals(1, held.size());
+        assertFalse(held.get(0).getPurgeAfter().isBefore(start.plusDays(30)), "30 days from now, not what was left of the protection");
+        assertEquals(used - "synthetic 1".length() + "new file".length(), quota.usedBytes(desktop.userId, true));
+    }
+
+    @Test void aCopyHiddenByANewFileCanBeRestoredAgainBesideIt() throws Exception {
+        for (long id : List.of(99L, 1L)) {   // a new row, or the rebuilt index gives the old number to the new file
+            Desktop desktop = new Desktop(1);
+            desktop.lose(1); desktop.minutes(1); restore(desktop, 1);
+            var file = desktop.add(id, UUID.randomUUID().toString(), "exhibit-1.pdf", "new file");
+            desktop.minutes(3);
+            assertEquals(Map.of("exhibit-1.pdf", "new file"), desktop.onPhone());
+            assertEquals(bytes(desktop.tree), quota.usedBytes(desktop.userId, true));
+
+            restore(desktop, 1); desktop.minutes(3);
+            Map<String, String> both = Map.of("exhibit-1.pdf", "new file", "exhibit-1 (2).pdf", "synthetic 1");
+            assertEquals(both, desktop.onPhone(), "neither replaces the other");
+
+            java.nio.file.Files.writeString(desktop.home.resolve("exhibit-1.pdf"), "new file, edited");
+            desktop.minutes(2);
+            assertEquals(Map.of("exhibit-1.pdf", "new file, edited", "exhibit-1 (2).pdf", "synthetic 1"), desktop.onPhone());
+            assertEquals(2, desktop.rows().size());
+
+            desktop.tree.remove(file); desktop.minutes(1); restore(desktop, 1); desktop.minutes(1);
+            assertEquals(2, desktop.onPhone().size(), "its own name is free again, so nothing is renamed twice");
+        }
+    }
+
+    @Test void twoHeldCopiesOfOnePlaceAreRestoredSideBySideTheLatestUnderItsOwnName() throws Exception {
+        Desktop desktop = new Desktop(1);
+        desktop.lose(1); desktop.minutes(1);
+        desktop.add(99, UUID.randomUUID().toString(), "exhibit-1.pdf", "new file"); desktop.minutes(1);
+        desktop.lose(1); desktop.minutes(1);
+        restore(desktop, 2);
+        assertEquals(Map.of("exhibit-1.pdf", "new file", "exhibit-1 (2).pdf", "synthetic 1"), desktop.onPhone());
+    }
+
+    @Test void aNumberedNameKeepsItsFolderExtensionAndLength() {
+        assertEquals("a.b/deed (2).pdf", MobileBackupService.numbered("a.b/deed.pdf", 2, 1024));
+        assertEquals("a.b/deed (3)", MobileBackupService.numbered("a.b/deed", 3, 1024));
+        assertEquals("dee (12).pdf", MobileBackupService.numbered("deeds.pdf", 12, 12));
     }
 }

@@ -139,7 +139,7 @@
      curl -s -H "X-Session-Id: $SID" -H 'Content-Type: application/json' \
        -d '{"userId":12,"deviceId":"…","projectKey":"…"}' http://127.0.0.1:9696/api/admin/deleted-backups/restore
      ```
-     返回 `restoredFiles`、`restoredBytes`、`missingFiles`（字节已不在存储里、取不回的份数）、`keepUntil`。
+     返回 `restoredFiles`、`restoredBytes`、`renamedFiles`（因同一位置已有文件而改名的份数，见下）、`missingFiles`（字节已不在存储里、取不回的份数）、`keepUntil`。
      `restoredFiles` 与上一步的份数对不上就停下来查，不要重复执行。
   4. 请用户退出桌面端，等手机上该电脑显示离线（电脑在线时手机只读电脑上的文件，不列云端备份），再在手机上打开这个项目，把文件逐个打开并保存出来；
      放回电脑上的项目文件夹后重新打开桌面端，会照常备份，不会留两份。
@@ -147,7 +147,9 @@
   取回后：文件重新计入占用；`keepUntil`（30 天）之前桌面端再发来的删除不生效，之后恢复正常，所以请用户在这之前把文件取走。
   取不回的情况：超过 30 天；用户关闭过云端备份、删除了整个项目或注销了账户；手机读取仍要求云存储可用（订阅或按量有效、已同意备份）。
   日志 `journalctl -u aiworkdeck-cloud | grep 'deleted cloud backups restored'` 有记录，不含文件名。
-  取回的文件恢复为正常备份：重新出现在手机上，和其他备份一样更新、删除。
+  取回的文件重新出现在手机上，同一个文件再上传时照常更新。桌面端发来的删除在 `keepUntil` 之前不生效，之后才和其他备份一样保留 30 天再删；关闭备份、删除整个项目、注销账户随时照常清除。
+  **取回后同一位置又来了另一个文件**：新文件传成功的同时，取回的那份回到保留状态（手机上看不到、不计占用），从那一刻起再留 30 天；新文件没传成功，取回的那份照旧可见。
+  **这时再次取回**：不覆盖新文件。取回的那份在文件名后加编号，如 `合同.pdf` 旁边多出 `合同 (2).pdf`，两份都能打开、都计占用；同一位置有几份可取回时，最近删的用原名。请告诉用户带编号的是旧的那份。
 - **第一次换到带「保留 30 天」的版本（dev-board#3025）**：国内云端、国际云端、案件库各做一遍，三个库都有这张表。
   1. **备份**数据库，等 `pg_dump` 跑完再往下做：它运行期间一直占着表，加列会等不到锁。
   2. **加列，在换包之前单独做，旧版照常运行**（库名：云端 `aiworkdeck_cloud`，案件库 `aiworkdeck_case`）：
@@ -173,13 +175,15 @@
   4. **换包**：`systemctl stop`（不要只杀进程，`Restart=always` 5 秒后会拉起来），确认已退出，再覆盖 jar、启动：
      ```bash
      systemctl stop aiworkdeck-cloud
-     systemctl show -p ActiveState -p MainPID aiworkdeck-cloud   # 必须是 inactive 和 0
+     systemctl show -p ActiveState -p MainPID -p ExecMainStatus aiworkdeck-cloud   # MainPID 必须是 0
      ss -ltnp | grep ':9696 '                                    # 必须没有输出
      install -m 644 <新包> /opt/aiworkdeck/cloud/backend.jar
      systemctl start aiworkdeck-cloud
      curl -fsS http://127.0.0.1:9696/api/health/ready            # 起来前会失败，每 5 秒重试
      ```
-     再跑一次第 3 步，类型不变。
+     停下后显示 `failed` 且 `ExecMainStatus=143` 是正常退出（Java 收到停止信号就回 143），跑一次 `systemctl reset-failed aiworkdeck-cloud` 再继续；
+     是别的数字就先看日志。再跑一次第 3 步，类型不变。
+     **这一次不要用带自动退回的换包脚本**（`awd-deploy-jar.py`、`swap-host.py`）：核对不过时它们会自己启动旧版，正好触发第 5 步说的清除。
   5. **退回**：新版启动过以后，**停服务，不启动旧版，向前修**。旧版每 60 秒清理一次待删备份，间隔写死在代码里，没有配置能停或拉长；
      它不认识这两列，一启动就会把保留中的备份全部清掉，取不回来。只加了列、还没启动过新版时，继续用旧版没有问题，两列留着不删。
 - 更新后端（第一次换到带「保留 30 天」的版本见上一条）：本地重新 package → scp 覆盖 backend.jar → `systemctl restart aiworkdeck-cloud`
