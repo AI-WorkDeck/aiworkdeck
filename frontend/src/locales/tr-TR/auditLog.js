@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "Cihaz belirteci iptal edildi",
     "PROJECT_SHARED": "Proje Dava Kütüphanesine eklendi",
     "PROJECT_CHECKOUT": "Dava dosyası bir cihaza ilk kez indirildi",
+    "PROJECT_DELETED": "Proje silindi",
     "PROJECT_MEMBER_ADDED": "Proje üyesi eklendi",
     "PROJECT_MEMBER_REMOVED": "Proje üyesi çıkarıldı",
     "PROJECT_MEMBER_ROLE_CHANGED": "Proje üyesinin rolü değiştirildi",

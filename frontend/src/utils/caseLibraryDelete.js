@@ -11,6 +11,9 @@
 //   · 名单读不到 → 默认不勾，用笼统的说法。
 // 勾上就先移除案件库那份（访问码随之作废）；移除失败（如连不上）不悄悄中止，说明原因并让律师选
 // 「重试」或「仅删除本机」，取消则什么都不删。
+// 案件库那份带着给客户用的 AI 助手时（dev-board#3020）：移除会连客户的提问和已发布的笔记一起删，确认框写明；
+// 不移除而助手还开着时，客户仍可继续提问，删本机前再问一次要不要先停用。
+// 案卷里有录音转写时（不论连没连案件库）也写明：转写稿只在库里，留着本地文件夹也留不住没导出的。
 // 依赖全部注入，node 测试直接导入。
 
 const isClientRole = (role) => typeof role === 'string' && role.startsWith('CLIENT')
@@ -37,13 +40,25 @@ export function libraryOption(colleagues, t) {
   return { label: t('projects.deleteAlsoFromLibrary'), checked: false }
 }
 
+/** 案件库那份的 AI 助手：'none' | 'open' | 'off' | 'unknown'（读不到），mine = 看的人就是发布人（付费人）。 */
+export async function assistantState(projectId, getAssistant) {
+  try {
+    const { remote, remoteError } = (await getAssistant(projectId)) || {}
+    if (!remote || remoteError) return { state: 'unknown', mine: false }
+    if (!remote.exists) return { state: 'none', mine: false }
+    return { state: remote.status === 'ACTIVE' ? 'open' : 'off', mine: remote.publishedByMe === true }
+  } catch (e) {
+    return { state: 'unknown', mine: false }
+  }
+}
+
 /**
  * 弹删除确认框。deps：{ getStatus(id), check(id)（在线复核，取回 myRole）, getMembers(id)（案件库名单）,
- * dialog(opts) → Promise<{ confirm, option? }>, t(key, params) }。getStatus / check / getMembers 都回 { data }。
+ * getAssistant(id)（案件库那份的 AI 助手，clientAgentProject）, getMeetings(id)（本案卷的录音，getMeetingRecordings，回 { meetings }）, dialog(opts) → Promise<{ confirm, option? }>, t(key, params) }。getStatus / check / getMembers 都回 { data }。
  * 本机状态里的角色是内存缓存，软件重启后要等一次在线复核才有，所以连着案件库又没有角色时先 check 一次。
- * 返回 { confirm, removeFromLibrary }。读不到状态时按「不连案件库」处理（照原来的确认框）。
+ * 返回 { confirm, removeFromLibrary }，助手还开着时另带 assistantOpen: true。读不到状态时按「不连案件库」处理（照原来的确认框）。
  */
-export async function confirmProjectDelete(projectId, { getStatus, check, getMembers, dialog, t }) {
+export async function confirmProjectDelete(projectId, { getStatus, check, getMembers, getAssistant, getMeetings, dialog, t }) {
   let status = null
   try {
     const res = await getStatus(projectId)
@@ -64,40 +79,80 @@ export async function confirmProjectDelete(projectId, { getStatus, check, getMem
     cancelText: t('projects.cancel'),
     confirmText: t('projects.confirm'),
   }
+  const [assistant, members, recordings] = await Promise.all([
+    getAssistant && status && status.linked && !status.removed ? assistantState(projectId, getAssistant) : { state: 'none', mine: false },
+    offer ? readMembers(projectId, getMembers) : null,
+    hasRecordings(projectId, getMeetings),
+  ])
+  if (recordings) opts.content += '\n' + t('projects.deleteRecordingsAlso')
   if (offer) {
-    let members = null
-    try {
-      const res = getMembers ? await getMembers(projectId) : null
-      members = (res && res.data && res.data.members) || null
-    } catch (e) {
-      members = null
-    }
+    if (assistant.state === 'unknown') opts.content += '\n' + t('projects.deleteAssistantMaybe')
+    else if (assistant.state !== 'none') opts.content += '\n' + t('projects.deleteAssistantAlso')
     const option = libraryOption(colleagueCount(members), t)
     opts.optionLabel = option.label
     opts.optionChecked = option.checked
   }
   const r = await dialog(opts)
   const confirm = !!(r && r.confirm)
-  return { confirm, removeFromLibrary: confirm && offer && r.option === true }
+  const result = { confirm, removeFromLibrary: confirm && offer && r.option === true }
+  if (assistant.state === 'open' && (offer || assistant.mine)) result.assistantOpen = true
+  return result
 }
+
+async function readMembers(projectId, getMembers) {
+  try {
+    const res = getMembers ? await getMembers(projectId) : null
+    return (res && res.data && res.data.members) || null
+  } catch (e) {
+    return null
+  }
+}
+
+/** 读不到就当没有：不为一句提醒拦住删除。 */
+async function hasRecordings(projectId, getMeetings) {
+  try {
+    const { meetings } = (getMeetings && await getMeetings(projectId)) || {}
+    return Array.isArray(meetings) && meetings.length > 0
+  } catch (e) {
+    return false
+  }
+}
+
+const reasonText = (e, reasonOf) => String(reasonOf(e) || '').replace(/[。．.!！\s]+$/u, '')
 
 /**
  * 先移除案件库那份，再做本机删除。移除失败时弹选项表（原因写在标题里）：「重试」/「仅删除本机」；
- * 取消（含 Esc、点遮罩）什么都不删，返回 false。deps：{ removeFromCaseLibrary, deleteLocal, sheet, t, reasonOf }。
+ * 取消（含 Esc、点遮罩）什么都不删，返回 false。案件库那份留着而助手还开着（assistantOpen）时，删本机前再问一次：
+ * 「停用再删」/「不停用」；停用失败说明原因，可再选。
+ * deps：{ removeFromCaseLibrary, deleteLocal, sheet, t, reasonOf, assistantOpen, turnOffAssistant }。
  */
-export async function deleteProjectWithLibrary(projectId, removeFromLibrary, { removeFromCaseLibrary, deleteLocal, sheet, t, reasonOf }) {
+export async function deleteProjectWithLibrary(projectId, removeFromLibrary, { removeFromCaseLibrary, deleteLocal, sheet, t, reasonOf, assistantOpen, turnOffAssistant }) {
+  let kept = !removeFromLibrary
   while (removeFromLibrary) {
     try {
       await removeFromCaseLibrary(projectId)
       break
     } catch (e) {
       const r = await sheet({
-        title: t('projects.libraryRemoveFailed', { reason: String(reasonOf(e) || '').replace(/[。．.!！\s]+$/u, '') }),
+        title: t('projects.libraryRemoveFailed', { reason: reasonText(e, reasonOf) }),
         itemList: [t('projects.libraryRemoveRetry'), t('projects.libraryDeleteLocalOnly')],
       })
       const choice = r && r.tapIndex
-      if (choice === 1) break
+      if (choice === 1) { kept = true; break }
       if (choice !== 0) return false
+    }
+  }
+  let title = t('projects.assistantStillOpen')
+  while (kept && assistantOpen) {
+    const r = await sheet({ title, itemList: [t('projects.assistantOffAndDelete'), t('projects.assistantKeepOpen')] })
+    const choice = r && r.tapIndex
+    if (choice === 1) break
+    if (choice !== 0) return false
+    try {
+      await turnOffAssistant(projectId)
+      break
+    } catch (e) {
+      title = t('projects.assistantOffFailed', { reason: reasonText(e, reasonOf) })
     }
   }
   return deleteLocal(projectId)

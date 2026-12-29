@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "Токен устройства отозван",
     "PROJECT_SHARED": "Проект добавлен в библиотеку дел",
     "PROJECT_CHECKOUT": "Материалы дела впервые скачаны на устройство",
+    "PROJECT_DELETED": "Проект удалён",
     "PROJECT_MEMBER_ADDED": "Участник добавлен в проект",
     "PROJECT_MEMBER_REMOVED": "Участник удалён из проекта",
     "PROJECT_MEMBER_ROLE_CHANGED": "Роль участника проекта изменена",

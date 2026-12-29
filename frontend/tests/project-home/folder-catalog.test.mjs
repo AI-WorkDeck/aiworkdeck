@@ -16,6 +16,7 @@ function fixture() {
     confirmProjectDelete, deleteProjectWithLibrary,
     getCloudStatus: async () => ({ data: { linked: false } }), checkCloud: async () => ({}), getCloudMembers: async () => ({}),
     removeFromCaseLibrary: async (id) => calls.push(['library', id]), showSheet: async () => ({ tapIndex: -1 }),
+    clientAgentProject: async () => { throw new Error('not linked: not asked') }, setClientAgentStatus: async () => ({}), getMeetingRecordings: async () => ({ meetings: [] }),
     showDialog: (opts) => new Promise((resolve) => { modal = { ...opts, answer: resolve } }),
   }
   const code = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'globalThis.component =')

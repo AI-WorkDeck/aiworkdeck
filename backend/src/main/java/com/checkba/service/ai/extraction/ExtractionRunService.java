@@ -141,6 +141,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         this.tabularAuditHook = tabularAuditHook;
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
     // 测试里调小
     int windowTokens = DEFAULT_WINDOW_TOKENS;
     long backoffMs = 2_000;
@@ -616,7 +623,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             ExtractionCostService.Rate rate = costService.rate();
             run.setChannel(rate.channel());
             run.setCurrency(rate.currency());
-            runs.save(run);
+            if (!saveUnlessCaseDeleted(run)) throw PluginBridgeException.notFound(LangText.of("项目不存在", "Project not found"));
             RunCtx ctx = new RunCtx(run, cols);
             ctx.rate = rate;
             ctx.model = model;
@@ -702,7 +709,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 run.setFinishedAt(LocalDateTime.now());
                 run.setUpdatedAt(LocalDateTime.now());
                 revertUnfinished(run, "model_error", null);
-                runs.save(run);
+                saveUnlessCaseDeleted(run);
             } catch (Exception e) {
                 log.warn("extraction run {}: could not record the failed start: {}", ctx.run.getId(), LogSafe.why(e));
             }
@@ -2005,7 +2012,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         releaseTexts(ctx);
         flush(ctx, true);
         live.remove(run.getId());
-        if (tabularAuditHook != null) {
+        if (tabularAuditHook != null && !ctx.cancelled) {
             try { tabularAuditHook.onRunCompleted(run); }
             catch (RuntimeException e) { log.warn("Run {} finished but its notification could not be saved", run.getId(), LogSafe.trace(e)); }
         }
@@ -2033,10 +2040,36 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         if (!force && now - ctx.lastFlush < FLUSH_MS) return;
         ctx.lastFlush = now;
         ctx.run.setUpdatedAt(LocalDateTime.now());
-        runs.save(ctx.run);
+        try {
+            if (!saveUnlessCaseDeleted(ctx.run)) {
+                // 案卷已删，删除时这一行已经结束并清空：停下，什么都不写回去
+                ctx.cancelled = true;
+                ctx.queue.clear();
+                releaseTexts(ctx);
+                live.remove(ctx.run.getId());
+                return;
+            }
+        } catch (RuntimeException e) {
+            // 顺带的计数没写成就等下一次；抛出去会让已经答完的那次调用被当成失败重问，多花一次钱
+            if (force) throw e;
+            log.warn("extraction run {}: progress not saved: {}", ctx.run.getId(), LogSafe.why(e));
+            return;
+        }
         if (force) {
             for (FileWork fw : ctx.files.values()) fw.row = runFiles.save(fw.row);
         }
+    }
+
+    /** 锁住案卷行再存；案卷已删就不存，返回 false（dev-board#3020：那一行留着核对花费，内容已清空）。 */
+    private boolean saveUnlessCaseDeleted(ExtractionRun run) {
+        if (presence == null) {
+            runs.save(run);
+            return true;
+        }
+        return presence.write(run.getProjectId(), false, () -> {
+            runs.save(run);
+            return true;
+        });
     }
 
     // ================================================================== confirm / cancel / resume
@@ -2094,7 +2127,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             r.setFinishedAt(LocalDateTime.now());
             markFilesStopped(r, "cancelled");
             revertUnfinished(r, "cancelled", null);
-            runs.save(r);
+            saveUnlessCaseDeleted(r);
         }
     }
 
@@ -2337,7 +2370,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 r.setUpdatedAt(LocalDateTime.now());
                 markFilesStopped(r, "cancelled");
                 revertUnfinished(r, "cancelled", LangText.of("应用重启，抽取中断", "the app restarted and the run was interrupted"));
-                runs.save(r);
+                if (!saveUnlessCaseDeleted(r)) {
+                    // 案卷不在了：没有人再写这一行，重读一遍只改状态。这之前删的案卷留下的行也在这里结束，不占名额
+                    ExtractionRun left = runs.findById(r.getId()).orElse(null);
+                    if (left == null || !left.isActive()) continue;
+                    left.setStatus(ExtractionRun.INTERRUPTED);
+                    left.setUpdatedAt(LocalDateTime.now());
+                    runs.save(left);
+                }
                 log.info("extraction run {} marked interrupted after a restart", r.getId());
             }
         } catch (Exception e) {

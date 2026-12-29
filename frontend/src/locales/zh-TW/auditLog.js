@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "撤銷裝置權杖",
     "PROJECT_SHARED": "專案放入案件庫",
     "PROJECT_CHECKOUT": "案卷首次下載到裝置",
+    "PROJECT_DELETED": "刪除專案",
     "PROJECT_MEMBER_ADDED": "專案新增成員",
     "PROJECT_MEMBER_REMOVED": "專案移除成員",
     "PROJECT_MEMBER_ROLE_CHANGED": "專案成員角色變更",

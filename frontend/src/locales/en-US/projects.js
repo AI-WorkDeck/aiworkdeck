@@ -89,6 +89,13 @@ export default {
   libraryRemoveRetry: 'Try again',
   libraryDeleteLocalOnly: 'Delete only on this computer (keep the Team Case Library copy)',
   libraryRemoveUnknownReason: 'Couldn\'t remove it from the Team Case Library',
+  deleteAssistantAlso: "Removing it from the Team Case Library also deletes the questions clients asked the AI assistant and the notes you published. This can't be undone.",
+  deleteRecordingsAlso: "This case's recording transcripts will be deleted too. Keeping the local folder does not keep transcripts you haven't exported, so export any you need first.",
+  deleteAssistantMaybe: "Couldn't check whether this case has an AI assistant for clients. If it does: removing the case from the Team Case Library also deletes clients' questions and the published notes; deleting only on this computer lets clients keep asking.",
+  assistantStillOpen: 'The Team Case Library copy stays and its AI assistant is still on: clients can keep asking questions, and usage is still charged.',
+  assistantOffAndDelete: 'Turn off the AI assistant, then delete here',
+  assistantKeepOpen: 'Leave it on and delete only here',
+  assistantOffFailed: "Couldn't turn off the AI assistant: {reason}. The project has not been deleted.",
   deleteSuccess: 'Deleted',
   deleteFailedRetry: 'Failed to delete. Please try again later',
 

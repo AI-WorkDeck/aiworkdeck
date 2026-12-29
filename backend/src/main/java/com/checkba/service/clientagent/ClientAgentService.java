@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -82,6 +83,7 @@ public class ClientAgentService {
     private final ClientAgentBudget budget;
     private final ProjectInvitationRepository codes;
     private final ClientAgentSpendRepository spendRows;
+    private final ProjectRepository projects;
     private final TransactionTemplate tx;
     private final Executor executor;
     private final ObjectMapper json = new ObjectMapper();
@@ -96,8 +98,8 @@ public class ClientAgentService {
     public ClientAgentService(ClientAgentRepository agents, ClientAgentDocRepository docs, ClientAgentMessageRepository messages,
                               ClientAgentEscalationRepository escalations, UserRepository users, ProjectMemberService permissions,
                               ClientInvitationService invitations, ClientAgentRunner runner, ClientAgentBudget budget,
-                              ProjectInvitationRepository codes, ClientAgentSpendRepository spendRows, PlatformTransactionManager transactions) {
-        this(agents, docs, messages, escalations, users, permissions, invitations, runner, budget, codes, spendRows, transactions,
+                              ProjectInvitationRepository codes, ClientAgentSpendRepository spendRows, ProjectRepository projects, PlatformTransactionManager transactions) {
+        this(agents, docs, messages, escalations, users, permissions, invitations, runner, budget, codes, spendRows, projects, transactions,
                 new ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), task -> {
                     Thread t = new Thread(task, "client-agent"); t.setDaemon(true); return t;
                 }, new ThreadPoolExecutor.AbortPolicy()));
@@ -106,14 +108,21 @@ public class ClientAgentService {
     ClientAgentService(ClientAgentRepository agents, ClientAgentDocRepository docs, ClientAgentMessageRepository messages,
                        ClientAgentEscalationRepository escalations, UserRepository users, ProjectMemberService permissions,
                        ClientInvitationService invitations, ClientAgentRunner runner, ClientAgentBudget budget,
-                       ProjectInvitationRepository codes, ClientAgentSpendRepository spendRows, PlatformTransactionManager transactions,
+                       ProjectInvitationRepository codes, ClientAgentSpendRepository spendRows, ProjectRepository projects, PlatformTransactionManager transactions,
                        Executor executor) {
         this.agents = agents; this.docs = docs; this.messages = messages; this.escalations = escalations; this.users = users;
-        this.permissions = permissions; this.invitations = invitations; this.runner = runner; this.budget = budget; this.codes = codes; this.spendRows = spendRows; this.executor = executor;
+        this.permissions = permissions; this.invitations = invitations; this.runner = runner; this.budget = budget; this.codes = codes; this.spendRows = spendRows; this.projects = projects; this.executor = executor;
         this.tx = new TransactionTemplate(transactions);
         // Generation may start from afterCommit of the asking transaction (the busy fallback; tests run it inline).
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
+
+    /**
+     * False when the case has been deleted. Before changing what belongs to a case: takes the same lock as deleting it, so nothing is
+     * written to a case that is being deleted (dev-board#3020). In every transaction this lock comes before the client's month,
+     * its holds and the assistant.
+     */
+    private boolean lockCase(Long projectId) { return projects.lockForImWrite(projectId).isPresent(); }
 
     // ------------------------------------------------------------------ lawyer side
 
@@ -128,6 +137,7 @@ public class ClientAgentService {
         ClientAgentDefinition def = ClientAgentDefinition.from(body == null ? null : asMap(body.get("definition")));
         List<ClientAgentKnowledge.Doc> snapshot = docsFrom(body == null ? null : body.get("docs"));
         return tx.execute(status -> {
+            if (!lockCase(projectId)) throw new Forbidden();
             ClientAgent agent = agents.findByProjectId(projectId).orElseGet(ClientAgent::new);
             Instant now = Instant.now();
             // An older assistant keeps "no limit chosen": it follows the default (dev-board#3010).
@@ -163,6 +173,7 @@ public class ClientAgentService {
         requireLawyer(projectId, userId);
         if (!"ACTIVE".equals(status) && !"PAUSED".equals(status)) throw new IllegalArgumentException(LangText.of("状态无效", "Invalid status"));
         return tx.execute(s -> {
+            if (!lockCase(projectId)) throw new Forbidden();
             ClientAgent agent = agents.findByProjectId(projectId).orElseThrow(this::notPublished);
             agent.setStatus(status); agent.setUpdatedAt(Instant.now());
             return view(agents.saveAndFlush(agent), userId);
@@ -176,6 +187,7 @@ public class ClientAgentService {
             throw new IllegalArgumentException(LangText.of("每月上限请填 0 到 " + ClientAgentBudget.MAX_LIMIT_CENTS / 100 + " 之间的金额",
                     "Enter a monthly limit between 0 and " + ClientAgentBudget.MAX_LIMIT_CENTS / 100));
         return tx.execute(s -> {
+            if (!lockCase(projectId)) throw new Forbidden();
             List<ClientAgentSpend> month = budget.lockMonth(projectId);
             ClientAgent agent = agents.findByProjectId(projectId).orElseThrow(this::notPublished);
             Instant now = Instant.now();
@@ -243,7 +255,7 @@ public class ClientAgentService {
     /** Removes the agent, its knowledge, its conversations and its to-dos. What its clients cost this month stays counted. */
     public void delete(Long projectId, Long userId) {
         requireLawyer(projectId, userId);
-        tx.executeWithoutResult(s -> agents.findByProjectId(projectId).ifPresent(agent -> {
+        tx.executeWithoutResult(s -> projects.lockForImWrite(projectId).flatMap(p -> agents.findByProjectId(projectId)).ifPresent(agent -> {
             docs.deleteByAgentId(agent.getId());
             messages.deleteByAgentId(agent.getId());
             escalations.deleteByAgentId(agent.getId());
@@ -275,6 +287,7 @@ public class ClientAgentService {
         String text = reply == null ? "" : reply.strip();
         if (text.length() > 4000) throw new IllegalArgumentException(LangText.of("回复不能超过 4000 字", "A reply can't exceed 4000 characters"));
         return tx.execute(s -> {
+            if (!lockCase(projectId)) throw new Forbidden();
             ClientAgentEscalation e = escalations.findById(escalationId).filter(x -> projectId.equals(x.getProjectId()))
                     .orElseThrow(() -> new IllegalArgumentException(LangText.of("待办不存在", "To-do not found")));
             if ("DONE".equals(e.getStatus())) return escalationView(e);
@@ -371,11 +384,17 @@ public class ClientAgentService {
             switch (invitations.inactiveCodeReason(caller)) {
                 case ACCESS_REVOKED -> throw new ClientDenied("ACCESS_REVOKED", LangText.of("律师已收回你的访问权限", "Your lawyer has withdrawn your access"));
                 case SHARED_CODE -> throw genericCodeDenied();
+                case CASE_DELETED -> throw caseDeleted();
                 default -> throw new ClientDenied("CODE_INACTIVE", LangText.of("访问码已失效，请向律师索取新的访问码", "This access code is no longer valid; ask your lawyer for a new one"));
             }
         }
         if (!"CLIENT_NAMED".equals(code.getType())) throw genericCodeDenied();
         return code.getProjectId();
+    }
+
+    private static ClientDenied caseDeleted() {
+        return new ClientDenied("CASE_CLOSED", LangText.of("这份案卷已停用，不能再向 AI 问答助手提问，请直接联系律师",
+                "This case has been closed, so the AI assistant can no longer be used; please contact your lawyer directly"));
     }
 
     private static ClientDenied genericCodeDenied() {
@@ -431,6 +450,7 @@ public class ClientAgentService {
         String language = LangText.localeCode();
         Map<String, Object> result = tx.execute(s -> {
             users.lockStorageOwner(userId);
+            if (!lockCase(projectId)) throw caseDeleted();
             ClientAgent agent = agents.findByProjectId(projectId).filter(a -> "ACTIVE".equals(a.getStatus()))
                     .orElseThrow(() -> new IllegalArgumentException(LangText.of("律师暂未开放 AI 问答助手", "Your lawyer hasn't opened the AI assistant")));
             if (key != null && !key.isEmpty()) {
@@ -478,6 +498,7 @@ public class ClientAgentService {
     public Map<String, Object> requestLawyer(Long userId, Long answerMessageId) {
         Long projectId = requireClient(userId);
         return tx.execute(s -> {
+            if (!lockCase(projectId)) throw caseDeleted();
             ClientAgentMessage a = messages.findById(answerMessageId == null ? -1L : answerMessageId)
                     .filter(m -> userId.equals(m.getClientUserId()) && projectId.equals(m.getProjectId()) && "AI".equals(m.getRole()))
                     .orElseThrow(() -> new IllegalArgumentException(LangText.of("消息不存在", "Message not found")));
@@ -518,9 +539,16 @@ public class ClientAgentService {
         ClientAgentMessage a = messages.findById(answerId).orElse(null);
         if (a == null || !"pending".equals(a.getStatus())) return;
         ClientAgent agent = agents.findById(a.getAgentId()).orElse(null);
-        ClientAgentMessage q = questionBefore(a);
+        if (agent == null) return; // deleted with its case; nothing below would be written either
+        ClientAgentMessage q;
+        try {
+            q = questionBefore(a);
+        } catch (IllegalStateException missing) {
+            if (!messages.existsById(answerId)) return; // the case went between the two reads, both rows with it
+            throw missing;
+        }
         ClientAgentPolicy.Result result;
-        if (agent == null || !"ACTIVE".equals(agent.getStatus())) {
+        if (!"ACTIVE".equals(agent.getStatus())) {
             result = ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.UNAVAILABLE, "paused");
         } else if (isClientUser(agent.getOwnerUserId()) || !permissions.hasWritePermission(agent.getProjectId(), agent.getOwnerUserId())) {
             // The paying lawyer has left the case: nobody may be billed, so the lawyers handle it.
@@ -541,6 +569,7 @@ public class ClientAgentService {
         }
         ClientAgentPolicy.Result done = result;
         tx.executeWithoutResult(s -> {
+            if (!lockCase(a.getProjectId())) return; // the case was deleted meanwhile, its conversations with it
             ClientAgentMessage fresh = messages.findById(answerId).orElse(null);
             if (fresh == null || !"pending".equals(fresh.getStatus())) return;
             ClientAgent current = agents.findById(fresh.getAgentId()).orElse(null);
@@ -557,7 +586,7 @@ public class ClientAgentService {
     }
 
     private void generateFallback(long answerId) {
-        tx.executeWithoutResult(s -> messages.findById(answerId).filter(m -> "pending".equals(m.getStatus())).ifPresent(a -> {
+        tx.executeWithoutResult(s -> messages.findById(answerId).filter(m -> "pending".equals(m.getStatus()) && lockCase(m.getProjectId())).ifPresent(a -> {
             ClientAgent agent = agents.findById(a.getAgentId()).orElse(null);
             if (agent != null) finishEscalated(a, questionBefore(a), agent, ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.UNAVAILABLE, "busy"));
         }));
@@ -614,6 +643,10 @@ public class ClientAgentService {
         cache.put(key, loaded);
         return loaded;
     }
+
+    /** Notes of assistants that are gone leave the memory too, whoever deleted them and on whichever server. */
+    @Scheduled(fixedDelay = 300_000)
+    public void forgetDeleted() { cache.keySet().removeIf(k -> !agents.existsById(Long.valueOf(k.substring(0, k.indexOf(':'))))); }
 
     @EventListener(ApplicationReadyEvent.class)
     public void recoverInterrupted() {

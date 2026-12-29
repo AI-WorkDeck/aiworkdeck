@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "เพิกถอนโทเค็นอุปกรณ์",
     "PROJECT_SHARED": "เพิ่มโปรเจกต์ในคลังคดี",
     "PROJECT_CHECKOUT": "ดาวน์โหลดแฟ้มคดีลงอุปกรณ์เป็นครั้งแรก",
+    "PROJECT_DELETED": "ลบโปรเจกต์",
     "PROJECT_MEMBER_ADDED": "เพิ่มสมาชิกโปรเจกต์",
     "PROJECT_MEMBER_REMOVED": "ลบสมาชิกโปรเจกต์",
     "PROJECT_MEMBER_ROLE_CHANGED": "เปลี่ยนบทบาทสมาชิกโปรเจกต์",

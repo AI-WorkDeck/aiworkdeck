@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "Apparaattoken ingetrokken",
     "PROJECT_SHARED": "Project toegevoegd aan de zaakbibliotheek",
     "PROJECT_CHECKOUT": "Dossier voor het eerst naar een apparaat gedownload",
+    "PROJECT_DELETED": "Project verwijderd",
     "PROJECT_MEMBER_ADDED": "Projectlid toegevoegd",
     "PROJECT_MEMBER_REMOVED": "Projectlid verwijderd",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rol van projectlid gewijzigd",

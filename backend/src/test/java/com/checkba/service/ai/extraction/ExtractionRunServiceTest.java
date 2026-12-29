@@ -106,6 +106,8 @@ class ExtractionRunServiceTest {
     @Autowired TokenUsageRepository tokenUsages;
     @Autowired PlatformTransactionManager tx;
     @Autowired javax.sql.DataSource dataSource;
+    @Autowired com.checkba.repository.ProjectRepository projects;
+    @Autowired jakarta.persistence.EntityManager em;
 
     final Map<Long, ProjectFile> files = new HashMap<>();
     final Map<Long, String> texts = new ConcurrentHashMap<>();
@@ -1726,6 +1728,129 @@ class ExtractionRunServiceTest {
 
         assertEquals(List.of("extraction_run.columns_json", "extraction_file.column_ids"), widened);
         assertEquals(List.of(), repair.repair(), "already TEXT: the second pass changes nothing");
+    }
+
+    // ------------------------------------------------------------------ 删案卷（dev-board#3020）
+
+    private long realCase() {
+        service.setPresence(new com.checkba.service.ProjectPresence(projects, tx));
+        com.checkba.model.entity.Project p = new com.checkba.model.entity.Project();
+        p.setName("合成案卷");
+        p.setProjectType("TEST");
+        p.setListedCompanyName("合成公司");
+        p.setTargetCompanyName("合成标的");
+        p.setUserId(USER);
+        return projects.saveAndFlush(p).getId();
+    }
+
+    /** 删案卷对 extraction_run 做的事：锁案卷行、清内容并结束、删案卷行，同一事务。 */
+    private void deleteCase(long project) {
+        new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(s -> {
+            projects.lockForImWrite(project).orElseThrow();
+            em.createQuery(com.checkba.service.ProjectService.CLOSE_EXTRACTION_RUNS).setParameter("pid", project)
+                    .setParameter("now", LocalDateTime.now()).executeUpdate();
+            projects.deleteById(project);
+        });
+    }
+
+    private Map<String, Object> bodyIn(long project, long fileId) {
+        file(fileId, "合成合同.docx", filler(400, "供货")).setProjectId(project);
+        String table = (String) docService.create(PLUGIN, project, USER, "审阅表", "tabular-review.table").get("id");
+        Map<String, Object> b = body(table, List.of(fileId), List.of(col("law", "text", "适用法律？")));
+        b.put("tableInstructions", "合成的整表说明");
+        return b;
+    }
+
+    private void assertClosedWithoutContent(String runId) {
+        ExtractionRun r = runs.findById(runId).orElseThrow();
+        assertEquals(ExtractionRun.CANCELLED, r.getStatus());
+        assertNotNull(r.getFinishedAt());
+        assertEquals("null null null null", r.getTableInstructions() + " " + r.getColumnsJson() + " " + r.getScopeJson() + " " + r.getError());
+        assertEquals(0, runs.countByUserIdAndStatusIn(USER, ExtractionRunService.ACTIVE), "占着名额");
+    }
+
+    @Test
+    @DisplayName("抽取跑到一半案卷被删：迟到的结果不把清空的内容写回来，也不再问模型；已经花的那一次照记")
+    void aRunWhoseCaseIsDeletedMeanwhileStaysClosed() throws Exception {
+        long project = realCase();
+        model.gate = new CountDownLatch(1);
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 301L)).get("runId");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (model.calls.get() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        int asked = model.calls.get();
+        assertTrue(asked > 0);
+        assertNotNull(runs.findById(runId).orElseThrow().getTableInstructions());
+
+        deleteCase(project);
+        assertClosedWithoutContent(runId);
+        Thread.sleep(600); // 过了合并落库的间隔，下一次计数会真的写
+        model.gate.countDown();
+        Map<?, ?> live = (Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(service, "live");
+        while (!live.isEmpty() && System.currentTimeMillis() < deadline + 10_000) Thread.sleep(20);
+        assertTrue(live.isEmpty(), "运行还留在内存里");
+        Thread.sleep(300);
+
+        assertClosedWithoutContent(runId);
+        assertTrue(model.calls.get() <= asked + ExtractionRunService.PER_RUN_CALLS, "案卷没了还在接着问：" + model.calls.get());
+        assertTrue(usages.findAll().stream().filter(u -> runId.equals(u.getRunId())).count() >= asked, "已经花的没有记下");
+    }
+
+    @Test
+    @DisplayName("案卷已删：新的抽取开不了，也不留下一行")
+    void aRunCannotStartInADeletedCase() {
+        long project = realCase();
+        Map<String, Object> body = bodyIn(project, 302L);
+        deleteCase(project);
+        assertThrows(PluginBridgeException.class, () -> service.start(PLUGIN, project, USER, body));
+        assertEquals(0, runs.count());
+        assertEquals(0, model.calls.get());
+    }
+
+    @Test
+    @DisplayName("点停止时案卷刚好被删：不把清空的内容写回来")
+    void stoppingARunWhoseCaseIsDeletedWritesNothingBack() throws Exception {
+        long project = realCase();
+        model.gate = new CountDownLatch(1);
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 303L)).get("runId");
+        // 等到模型那一次已经在途：再早一点，后台自己就会发现案卷没了先停下
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (model.calls.get() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        assertTrue(model.calls.get() > 0);
+        deleteCase(project);
+        service.cancel(PLUGIN, project, runId);
+        assertClosedWithoutContent(runId);
+    }
+
+    @Test
+    @DisplayName("重启收尾读到运行之后案卷才被删：不把清空的内容写回来")
+    void recoveryDoesNotBringBackTheContentOfADeletedCase() {
+        long project = realCase();
+        ExtractionRun r = new ExtractionRun();
+        r.setId("01DELETEDCASERUN0000000000");
+        r.setPluginId(PLUGIN);
+        r.setProjectId(project);
+        r.setTableRef("t-deleted");
+        r.setUserId(USER);
+        r.setLanguage("zh-CN");
+        r.setStatus(ExtractionRun.RUNNING);
+        r.setTableInstructions("合成的整表说明");
+        r.setColumnsJson("law");
+        r.setCreatedAt(LocalDateTime.now());
+        runs.save(r);
+        ExtractionRunRepository hooked = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
+        Mockito.doAnswer(inv -> {
+            List<ExtractionRun> read = runs.findByStatusIn(inv.getArgument(0));
+            deleteCase(project);
+            return read;
+        }).when(hooked).findByStatusIn(any());
+        ExtractionRunService restarted = newService(hooked, cells, cost);
+        restarted.setPresence(new com.checkba.service.ProjectPresence(projects, tx));
+        try {
+            restarted.recoverInterrupted();
+        } finally {
+            restarted.shutdown();
+        }
+        assertClosedWithoutContent(r.getId());
     }
 
     // ------------------------------------------------------------------ scripted model

@@ -60,6 +60,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "Jeton d’appareil révoqué",
     "PROJECT_SHARED": "Projet ajouté à la bibliothèque de dossiers",
     "PROJECT_CHECKOUT": "Dossier téléchargé pour la première fois sur un appareil",
+    "PROJECT_DELETED": "Projet supprimé",
     "PROJECT_MEMBER_ADDED": "Membre ajouté au projet",
     "PROJECT_MEMBER_REMOVED": "Membre retiré du projet",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rôle d’un membre du projet modifié",

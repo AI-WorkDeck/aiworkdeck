@@ -152,6 +152,7 @@ export default {
     you: "Bạn",
     failed: "Câu hỏi này chưa được trả lời; vui lòng hỏi lại",
     unavailable: "Trợ lý AI hiện không khả dụng",
+    caseClosed: 'Vụ án này đã đóng nên không thể dùng trợ lý AI nữa. Vui lòng liên hệ trực tiếp với luật sư của bạn.',
     tooLong: "Câu hỏi tối đa {count} ký tự",
   },
 }
