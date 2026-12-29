@@ -22,7 +22,7 @@
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "5881b71c294ab38f349ae42060f3e5f0ce0d4f80d285c5e0fb3f42c8d07dff51  frontend/src/components/AwdSelect.vue",
     "af8c0ef05a853f4e31844ea0ef6a311b997b524ec8703ba4dd165ecbcd19be72  frontend/src/components/AwdSwitch.vue",
-    "0626108b3930f3bad46a1b5c2f949b9d8778422ee994e6286be2b373b651bc7b  frontend/src/components/EasyVoicePane.vue",
+    "961f7c3e5e57591de490f85ea4aa5c9ede398edfb482d1d737609d3cf7eda00d  frontend/src/components/EasyVoicePane.vue",
     "d9def36d72140a941cfdf5ba58022980b00df8c10db537ad218239be6f06cc67  frontend/src/components/MeetingRecordingPanel.vue",
     "0b51231b8208fa6682713f0bc277eafdb5bf17049b57d56c434b92c2cc248958  frontend/src/config/icons.js",
     "d7bce879e43f5a6a9e42aaab01a2c40ba9916a7fdf0d14e639cd8f0cf93283b5  frontend/src/config/platformServices.js",
@@ -237,11 +237,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
+    "fbe518c51e0e606ee3d7db9110225b15a90b044bda93f08685e896c64791fab6  official-plugins/voice/web/assets/index-8VrOszgM.js",
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "7a84180c270124c47f7190d38a7a4b09b6a33c92307bc8136d327fa284293131  official-plugins/voice/web/assets/index-CXSsms3c.js",
-    "4514ab2d866911da7ea92b266fd2d749e3711c8ba2d17448684424fe32aac7a0  official-plugins/voice/web/assets/pages-panel.DIKssK9P.js",
-    "04a512ff61a7ce02f46341f7182fbf89865b2033bd26777855502d603263a5db  official-plugins/voice/web/assets/panel-KVix6THv.css",
+    "13ca4f7aad4a98547b2641a521ed9038393ada01b2e813b52194666af09c4420  official-plugins/voice/web/assets/pages-panel.pZJ7QYD6.js",
+    "23067906283d8ceeb3fe5ea037fc1f1aafc054ba732424b1e32770ea6f60cf5d  official-plugins/voice/web/assets/panel-BCLo1yNa.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "efb8e16effd29232e5a9916bb8c067be040925a8b12be955ebbd18201e3b9ca3  official-plugins/voice/web/index.html"
+    "e7c4aff8a1e7e176948d928937bd74619905d142801ddacf7560a124b6ea96e2  official-plugins/voice/web/index.html"
   ]
 }
