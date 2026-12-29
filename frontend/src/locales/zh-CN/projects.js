@@ -90,6 +90,7 @@ export default {
   libraryRemoveRetry: '重试',
   libraryDeleteLocalOnly: '仅删除本机（团队案件库那份保留）',
   libraryRemoveUnknownReason: '没能从团队案件库移除',
+  deleteChatsAlso: '从团队案件库移除时，项目群的聊天和群里的文件也会一起删除，无法恢复。',
   deleteAssistantAlso: '从团队案件库移除时，客户向 AI 助手提的问题和已发布的笔记也会一起删除，无法恢复。',
   deleteRecordingsAlso: '这个案卷的录音转写会一起删除，保留本地文件夹也留不住没导出的转写稿；需要的话请先导出。',
   deleteAssistantMaybe: '没能读到这份案卷有没有给客户用的 AI 助手。如果有：从团队案件库移除时，客户的提问和已发布的笔记会一起删除；只删本机时，客户仍可继续提问。',

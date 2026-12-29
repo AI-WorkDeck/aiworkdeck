@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Reintentar",
   "libraryDeleteLocalOnly": "Eliminar solo en este equipo (conservar la copia de la Biblioteca)",
   "libraryRemoveUnknownReason": "No se pudo quitar de la Biblioteca de expedientes del equipo",
+  "deleteChatsAlso": "Al quitarlo de la Biblioteca de expedientes del equipo también se eliminan el chat del grupo del proyecto y los archivos enviados en él. Esta acción no se puede deshacer.",
   "deleteAssistantAlso": "Al quitarlo de la Biblioteca de expedientes del equipo también se eliminan las preguntas de los clientes al asistente de IA y las notas publicadas. Esta acción no se puede deshacer.",
   "deleteRecordingsAlso": "También se eliminarán las transcripciones de las grabaciones de este expediente. Conservar la carpeta local no conserva las transcripciones sin exportar; exporta antes las que necesites.",
   "deleteAssistantMaybe": "No se ha podido comprobar si este expediente tiene un asistente de IA para clientes. Si lo tiene: al quitarlo de la Biblioteca de expedientes del equipo también se eliminan las preguntas de los clientes y las notas publicadas; si solo se elimina en este equipo, los clientes pueden seguir preguntando.",

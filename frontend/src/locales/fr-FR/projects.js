@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Réessayer",
   "libraryDeleteLocalOnly": "Supprimer uniquement sur cet ordinateur (garder la copie de la bibliothèque d'équipe)",
   "libraryRemoveUnknownReason": "Impossible de le retirer de la bibliothèque de dossiers d'équipe",
+  "deleteChatsAlso": "Le retrait de la bibliothèque de dossiers d'équipe supprime aussi la conversation du groupe du projet et les fichiers qui y ont été envoyés. Cette action est irréversible.",
   "deleteAssistantAlso": "Le retrait de la bibliothèque de dossiers d'équipe supprime aussi les questions posées par les clients à l'assistant IA et les notes publiées. Cette action est irréversible.",
   "deleteRecordingsAlso": "Les transcriptions des enregistrements de ce dossier seront aussi supprimées. Conserver le dossier local ne conserve pas les transcriptions non exportées ; exportez d'abord celles dont vous avez besoin.",
   "deleteAssistantMaybe": "Impossible de vérifier si ce dossier a un assistant IA pour les clients. Si c'est le cas : le retrait de la bibliothèque de dossiers d'équipe supprime aussi les questions des clients et les notes publiées ; une suppression sur cet ordinateur uniquement laisse les clients continuer à poser des questions.",

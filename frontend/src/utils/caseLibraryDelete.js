@@ -86,6 +86,7 @@ export async function confirmProjectDelete(projectId, { getStatus, check, getMem
   ])
   if (recordings) opts.content += '\n' + t('projects.deleteRecordingsAlso')
   if (offer) {
+    opts.content += '\n' + t('projects.deleteChatsAlso')
     if (assistant.state === 'unknown') opts.content += '\n' + t('projects.deleteAssistantMaybe')
     else if (assistant.state !== 'none') opts.content += '\n' + t('projects.deleteAssistantAlso')
     const option = libraryOption(colleagueCount(members), t)

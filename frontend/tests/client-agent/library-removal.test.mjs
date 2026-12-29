@@ -155,7 +155,8 @@ async function confirmWith(status, getAssistant, answer = { confirm: true, optio
 
 test('the confirm says clients\' questions and the published notes go too, only when there is an assistant', async () => {
   const owner = { linked: true, myRole: 'OWNER' }
-  const plain = 'projects.deleteConfirmContent'
+  const bare = 'projects.deleteConfirmContent'
+  const plain = bare + '\nprojects.deleteChatsAlso'
   for (const remote of [OPEN, { exists: true, status: 'PAUSED' }]) {
     assert.equal((await confirmWith(owner, assistant(remote))).shown.content, plain + '\nprojects.deleteAssistantAlso')
   }
@@ -166,8 +167,8 @@ test('the confirm says clients\' questions and the published notes go too, only 
     assert.deepEqual(r, { confirm: true, removeFromLibrary: false })
   }
   const never = async () => { throw new Error('not asked') }
-  assert.equal((await confirmWith({ linked: false }, never)).shown.content, plain)
-  assert.equal((await confirmWith({ linked: true, removed: true, myRole: 'OWNER' }, never)).shown.content, plain)
+  assert.equal((await confirmWith({ linked: false }, never)).shown.content, bare, 'no library copy: no chat goes')
+  assert.equal((await confirmWith({ linked: true, removed: true, myRole: 'OWNER' }, never)).shown.content, bare)
 })
 
 // Transcripts live in the database: keeping the folder does not keep them.
@@ -181,7 +182,7 @@ test('the confirm says recording transcripts go too, only when the case has reco
   const asked = []
   const some = async (id) => { asked.push(id); return { meetings: [{ id: 1 }] } }
   assert.deepEqual(await ask({ linked: false }, some), ['projects.deleteConfirmContent', 'projects.deleteRecordingsAlso'], 'also without a library copy')
-  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some), ['projects.deleteConfirmContent', 'projects.deleteRecordingsAlso', 'projects.deleteAssistantAlso'])
+  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some), ['projects.deleteConfirmContent', 'projects.deleteRecordingsAlso', 'projects.deleteChatsAlso', 'projects.deleteAssistantAlso'])
   assert.deepEqual(asked, [7, 7])
   for (const none of [async () => ({ meetings: [] }), async () => null, async () => { throw new Error('offline') }, undefined]) {
     assert.deepEqual(await ask({ linked: false }, none), ['projects.deleteConfirmContent'])
@@ -254,6 +255,7 @@ test('both delete entry points and the Clients list use the library removal', ()
   const collab = read('components/collab/CollabDialog.vue')
   assert.match(collab, /viewerRole === 'OWNER'[^>]*>\s*<text[^>]*@tap="onRemoveFromLibrary"/)
   assert.match(collab, /await removeFromCaseLibrary\(this\.projectId\)/)
+  assert.match(collab, /version\.removeFromLibraryConfirm'\) \+ '\\n' \+ this\.\$t\('projects\.deleteChatsAlso'\)/)
   assert.match(collab, /assistant\.state === 'none' \? '' : [^)]*projects\.deleteAssistantAlso/)
   assert.match(read('services/api.js'), /\/api\/cloud\/projects\/\$\{projectId\}\/remove-from-library`, method: 'POST'/)
 })

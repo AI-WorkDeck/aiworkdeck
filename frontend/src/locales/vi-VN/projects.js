@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Thử lại",
   "libraryDeleteLocalOnly": "Chỉ xóa trên máy tính này (giữ bản trong Thư viện vụ án nhóm)",
   "libraryRemoveUnknownReason": "Không thể xóa khỏi Thư viện vụ án nhóm",
+  "deleteChatsAlso": "Khi xóa khỏi Thư viện vụ án nhóm, cuộc trò chuyện của nhóm dự án và các tệp đã gửi trong đó cũng bị xóa. Hành động này không thể hoàn tác.",
   "deleteAssistantAlso": "Khi xóa khỏi Thư viện vụ án nhóm, các câu hỏi khách hàng đã gửi cho trợ lý AI và các ghi chú đã phát hành cũng bị xóa. Hành động này không thể hoàn tác.",
   "deleteRecordingsAlso": "Bản chép lời các bản ghi âm của vụ việc này cũng sẽ bị xóa. Giữ lại thư mục trên máy cũng không giữ được bản chép lời chưa xuất; hãy xuất trước những bản bạn cần.",
   "deleteAssistantMaybe": "Không kiểm tra được vụ án này có trợ lý AI dành cho khách hàng hay không. Nếu có: khi xóa khỏi Thư viện vụ án nhóm, câu hỏi của khách hàng và các ghi chú đã phát hành cũng bị xóa; nếu chỉ xóa trên máy tính này, khách hàng vẫn có thể tiếp tục đặt câu hỏi.",

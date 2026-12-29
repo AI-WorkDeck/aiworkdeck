@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Coba lagi",
   "libraryDeleteLocalOnly": "Hapus hanya di komputer ini (salinan di Pustaka Kasus Tim tetap ada)",
   "libraryRemoveUnknownReason": "Gagal menghapus dari Pustaka Kasus Tim",
+  "deleteChatsAlso": "Menghapus dari Pustaka Kasus Tim juga menghapus obrolan grup proyek dan file yang dikirim di dalamnya. Tindakan ini tidak dapat dibatalkan.",
   "deleteAssistantAlso": "Menghapus dari Pustaka Kasus Tim juga menghapus pertanyaan klien kepada asisten AI dan catatan yang telah diterbitkan. Tindakan ini tidak dapat dibatalkan.",
   "deleteRecordingsAlso": "Transkrip rekaman perkara ini juga akan dihapus. Menyimpan folder lokal tidak menyimpan transkrip yang belum diekspor; ekspor dahulu yang Anda perlukan.",
   "deleteAssistantMaybe": "Tidak dapat memeriksa apakah kasus ini memiliki asisten AI untuk klien. Jika ada: menghapus dari Pustaka Kasus Tim juga menghapus pertanyaan klien dan catatan yang telah diterbitkan; jika hanya dihapus di komputer ini, klien tetap dapat bertanya.",

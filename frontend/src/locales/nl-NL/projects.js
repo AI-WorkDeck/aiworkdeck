@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Opnieuw proberen",
   "libraryDeleteLocalOnly": "Alleen op deze computer verwijderen (kopie in de bibliotheek blijft)",
   "libraryRemoveUnknownReason": "Verwijderen uit de Teamdossierbibliotheek is mislukt",
+  "deleteChatsAlso": "Bij verwijderen uit de Teamdossierbibliotheek worden ook de groepschat van het project en de daarin verzonden bestanden verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "deleteAssistantAlso": "Bij verwijderen uit de Teamdossierbibliotheek worden ook de vragen van cliënten aan de AI-assistent en de gepubliceerde notities verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "deleteRecordingsAlso": "De transcripties van de opnamen in dit dossier worden ook verwijderd. Als u de lokale map bewaart, blijven niet-geëxporteerde transcripties niet behouden; exporteer eerst wat u nodig hebt.",
   "deleteAssistantMaybe": "Er kon niet worden nagegaan of dit dossier een AI-assistent voor cliënten heeft. Zo ja: bij verwijderen uit de Teamdossierbibliotheek worden ook de vragen van cliënten en de gepubliceerde notities verwijderd; bij alleen op deze computer verwijderen kunnen cliënten vragen blijven stellen.",

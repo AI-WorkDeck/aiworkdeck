@@ -553,7 +553,7 @@ export default {
       const assistant = await assistantState(this.projectId, clientAgentProject)
       const r = await showDialog({
         title: this.$t('version.removeFromLibrary'),
-        content: this.$t('version.removeFromLibraryConfirm') + (assistant.state === 'none' ? '' : '\n' + this.$t('projects.deleteAssistantAlso')),
+        content: this.$t('version.removeFromLibraryConfirm') + '\n' + this.$t('projects.deleteChatsAlso') + (assistant.state === 'none' ? '' : '\n' + this.$t('projects.deleteAssistantAlso')),
         confirmText: this.$t('version.removeFromLibrary'),
         danger: true,
       })

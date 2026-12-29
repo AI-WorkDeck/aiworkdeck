@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Erneut versuchen",
   "libraryDeleteLocalOnly": "Nur auf diesem Computer löschen (Kopie in der Team-Aktenbibliothek bleibt)",
   "libraryRemoveUnknownReason": "Entfernen aus der Team-Aktenbibliothek fehlgeschlagen",
+  "deleteChatsAlso": "Beim Entfernen aus der Team-Aktenbibliothek werden auch der Projektgruppen-Chat und die darin gesendeten Dateien gelöscht. Dies kann nicht rückgängig gemacht werden.",
   "deleteAssistantAlso": "Beim Entfernen aus der Team-Aktenbibliothek werden auch die Fragen der Mandanten an den KI-Assistenten und die veröffentlichten Notizen gelöscht. Dies kann nicht rückgängig gemacht werden.",
   "deleteRecordingsAlso": "Die Transkripte der Aufnahmen dieser Akte werden ebenfalls gelöscht. Auch wenn Sie den lokalen Ordner behalten, bleiben nicht exportierte Transkripte nicht erhalten. Exportieren Sie benötigte Transkripte vorher.",
   "deleteAssistantMaybe": "Es ließ sich nicht prüfen, ob diese Akte einen KI-Assistenten für Mandanten hat. Falls ja: Beim Entfernen aus der Team-Aktenbibliothek werden die Fragen der Mandanten und die veröffentlichten Notizen mitgelöscht; beim Löschen nur auf diesem Computer können Mandanten weiter Fragen stellen.",

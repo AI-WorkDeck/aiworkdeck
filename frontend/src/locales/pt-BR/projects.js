@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Tentar novamente",
   "libraryDeleteLocalOnly": "Excluir só neste computador (manter a cópia da Biblioteca)",
   "libraryRemoveUnknownReason": "Não foi possível remover da Biblioteca de Casos da Equipe",
+  "deleteChatsAlso": "Remover da Biblioteca de Casos da Equipe também exclui o chat do grupo do projeto e os arquivos enviados nele. Esta ação não pode ser desfeita.",
   "deleteAssistantAlso": "Remover da Biblioteca de Casos da Equipe também exclui as perguntas dos clientes ao assistente de IA e as notas publicadas. Esta ação não pode ser desfeita.",
   "deleteRecordingsAlso": "As transcrições das gravações deste caso também serão excluídas. Manter a pasta local não preserva transcrições não exportadas; exporte antes as que você precisar.",
   "deleteAssistantMaybe": "Não foi possível verificar se este caso tem um assistente de IA para clientes. Se tiver: remover da Biblioteca de Casos da Equipe também exclui as perguntas dos clientes e as notas publicadas; excluir só neste computador permite que os clientes continuem perguntando.",

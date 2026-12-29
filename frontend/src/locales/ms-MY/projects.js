@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Cuba lagi",
   "libraryDeleteLocalOnly": "Padam pada komputer ini sahaja (salinan Pustaka Kes Pasukan dikekalkan)",
   "libraryRemoveUnknownReason": "Tidak dapat mengalih keluar daripada Pustaka Kes Pasukan",
+  "deleteChatsAlso": "Mengalih keluar daripada Pustaka Kes Pasukan juga memadamkan sembang kumpulan projek dan fail yang dihantar di dalamnya. Tindakan ini tidak boleh dibatalkan.",
   "deleteAssistantAlso": "Mengalih keluar daripada Pustaka Kes Pasukan juga memadamkan soalan pelanggan kepada pembantu AI dan nota yang telah diterbitkan. Tindakan ini tidak boleh dibatalkan.",
   "deleteRecordingsAlso": "Transkrip rakaman kes ini juga akan dipadamkan. Mengekalkan folder setempat tidak mengekalkan transkrip yang belum dieksport; eksport dahulu yang anda perlukan.",
   "deleteAssistantMaybe": "Tidak dapat menyemak sama ada kes ini mempunyai pembantu AI untuk pelanggan. Jika ada: mengalih keluar daripada Pustaka Kes Pasukan juga memadamkan soalan pelanggan dan nota yang telah diterbitkan; jika dipadam pada komputer ini sahaja, pelanggan masih boleh bertanya.",

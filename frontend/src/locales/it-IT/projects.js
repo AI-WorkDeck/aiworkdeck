@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Riprova",
   "libraryDeleteLocalOnly": "Elimina solo su questo computer (mantieni la copia nella Raccolta)",
   "libraryRemoveUnknownReason": "Impossibile rimuoverlo dalla Raccolta fascicoli del team",
+  "deleteChatsAlso": "La rimozione dalla Raccolta fascicoli del team elimina anche la chat del gruppo del progetto e i file inviati al suo interno. Questa azione non può essere annullata.",
   "deleteAssistantAlso": "La rimozione dalla Raccolta fascicoli del team elimina anche le domande poste dai clienti all'assistente IA e le note pubblicate. Questa azione non può essere annullata.",
   "deleteRecordingsAlso": "Verranno eliminate anche le trascrizioni delle registrazioni di questo fascicolo. Conservare la cartella locale non conserva le trascrizioni non esportate: esporta prima quelle che ti servono.",
   "deleteAssistantMaybe": "Non è stato possibile verificare se questo fascicolo ha un assistente IA per i clienti. Se c'è: la rimozione dalla Raccolta fascicoli del team elimina anche le domande dei clienti e le note pubblicate; eliminando solo su questo computer i clienti possono continuare a fare domande.",

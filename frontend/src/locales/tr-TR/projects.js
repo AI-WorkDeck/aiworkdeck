@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "Tekrar dene",
   "libraryDeleteLocalOnly": "Yalnızca bu bilgisayarda sil (kütüphanedeki kopya kalır)",
   "libraryRemoveUnknownReason": "Takım Dava Kütüphanesinden kaldırılamadı",
+  "deleteChatsAlso": "Takım Dava Kütüphanesinden kaldırıldığında proje grubu sohbeti ve orada gönderilen dosyalar da silinir. Bu işlem geri alınamaz.",
   "deleteAssistantAlso": "Takım Dava Kütüphanesinden kaldırıldığında müvekkillerin yapay zekâ asistanına sorduğu sorular ve yayımlanan notlar da silinir. Bu işlem geri alınamaz.",
   "deleteRecordingsAlso": "Bu dosyanın kayıt transkriptleri de silinecek. Yerel klasörü saklamak, dışa aktarılmamış transkriptleri korumaz; gerekenleri önce dışa aktarın.",
   "deleteAssistantMaybe": "Bu dosyada müvekkiller için bir yapay zekâ asistanı olup olmadığı denetlenemedi. Varsa: Takım Dava Kütüphanesinden kaldırıldığında müvekkillerin soruları ve yayımlanan notlar da silinir; yalnızca bu bilgisayarda silinirse müvekkiller soru sormaya devam edebilir.",

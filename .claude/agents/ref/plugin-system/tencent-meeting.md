@@ -24,6 +24,10 @@
 
 面板统一消费awd语义token，搜索宽度100%/控件高度32px、触控至少48px，未知连接组件状态不启用连接。连接组件缺失、配置/列表读取失败有本地可操作说明；公共开关/选择器具可访问名称。验证见frontend/tests/tmeet/tmeet-panel-contract.test.mjs。QA隔离后端实读status/config/list通过；QA未装CLI，未声称完成供应商OAuth与真实同步。
 
+### 删案卷与再次同步（dev-board#3032）
+
+归在案卷下的逐字稿（`tencent_meeting_record`）随案卷删；同一事务里 `ProjectService.rememberDeletedMeetings` 把「用户 + recordFileId」记进 `tencent_meeting_deletion`，之后的自动和手动同步都跳过，回包 `deletedCount` 说明有几场。只有 `/sync?reimport=true` 才导回来，成功入库就去掉记号；面板目前没有这个入口。没归到案卷的记录不动。同步边下载边写，写库一律走 `store()`：在案卷锁内核对案卷和这一行都还在。`linkProject`、`exportToProjectDoc` 在权限检查之后还要 `requireStillThere`；后者放在 `createFile` 之后（它在云端先锁所有者再锁案卷）。已知边界：导入进行到一半时案卷被删，那一场没有记号，下次自动同步会当作「未归案卷」导入。回归 `TencentMeetingDeletionTest`、`TencentMeetingDeletionPostgresTest`。
+
 ## 会议与侧栏面板体验（2026-10-27，#1534/#1535/#1537）（节选）
 
 腾讯会议声明 sidebar/account 与 workspace/meetings 两个视图，复用同一可信入口；PluginPane 握手 `context.surface` 区分 `sidebar`/`workspace`，未提供时插件保留 combined 兼容。左栏只处理账号授权及同步范围，工作区为可搜索会议列表与正文双列，620px以下在列表/正文间返回；正文、列表独立滚动，纪要/待办/导出操作常驻。重新聚焦只后台检查授权，不锁按钮或重建列表；同步与刷新列表仍是明确操作，不能在登录锁持有期间并发 CLI 调用。测试 `official-plugins/tencent-meeting/tests/workspace-browser.mjs` 使用真实sandbox iframe/SDK与合成接口。

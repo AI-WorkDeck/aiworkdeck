@@ -80,6 +80,7 @@ export default {
   "libraryRemoveRetry": "다시 시도",
   "libraryDeleteLocalOnly": "이 컴퓨터에서만 삭제(팀 케이스 라이브러리 사본은 유지)",
   "libraryRemoveUnknownReason": "팀 케이스 라이브러리에서 제거하지 못했습니다",
+  "deleteChatsAlso": "팀 케이스 라이브러리에서 제거하면 프로젝트 그룹 채팅과 그 안에서 보낸 파일도 함께 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
   "deleteAssistantAlso": "팀 케이스 라이브러리에서 제거하면 고객이 AI 어시스턴트에 한 질문과 게시된 노트도 함께 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
   "deleteRecordingsAlso": "이 사건의 녹음 전사본도 함께 삭제됩니다. 로컬 폴더를 남겨 두어도 내보내지 않은 전사본은 남지 않으니, 필요하면 먼저 내보내세요.",
   "deleteAssistantMaybe": "이 케이스에 고객용 AI 어시스턴트가 있는지 확인하지 못했습니다. 있는 경우, 팀 케이스 라이브러리에서 제거하면 고객의 질문과 게시된 노트도 함께 삭제되고, 이 컴퓨터에서만 삭제하면 고객은 계속 질문할 수 있습니다.",
