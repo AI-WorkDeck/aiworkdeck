@@ -141,8 +141,22 @@ class BrandSitesTest {
     }
 
     @Test
-    void packsAreCheckedWithTheKeysOfPluginsUnlessTheBrandSeparatesThem() {
+    void packsAreCheckedWithTheKeysOfPluginsUnlessTheBrandSeparatesThem() throws Exception {
         Map<String, String> all = ResolvedProperties.of("desktop");
         assertEquals(all.get("ai.plugins.registry-public-key"), all.get("ai.packs.registry-public-key"));
+
+        String plugins = pem("registry"), packs = pem("update");
+        assertNotEquals(plugins, packs, "the sample needs two different keys");
+        BrandTestSupport.withChange("acme", brand -> ((ObjectNode) brand.at("/trust")).putArray("packKeys").add("keys/update.pub.pem"), () -> {
+            for (String profile : new String[]{"desktop", "cloud"}) {
+                Map<String, String> own = ResolvedProperties.of(profile);
+                assertEquals(plugins, own.get("ai.plugins.registry-public-key"), profile);
+                assertEquals(packs, own.get("ai.packs.registry-public-key"), profile);
+            }
+        });
+    }
+
+    private static String pem(String key) throws Exception {
+        return Files.readString(Path.of("../brand/fixtures/acme/keys", key + ".pub.pem")).strip();
     }
 }
