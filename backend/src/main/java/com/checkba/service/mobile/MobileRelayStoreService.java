@@ -148,8 +148,8 @@ public class MobileRelayStoreService {
             directoryManifests.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey).ifPresent(directoryManifests::delete);
         int queued = 0;
         if (fileBackups != null) for (var row : fileBackups.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey)) {
-            if (row.isPendingDeletion()) continue;
-            row.setPendingDeletion(true); fileBackups.save(row); queued++;
+            if (row.isPendingDeletion() && !row.isHeld()) continue;
+            row.purgeNow(); fileBackups.save(row); queued++;
         }
         log.info("[audit] mobile directory entry removed after desktop project delete: userId={}, deviceId={}, projectKey={}, backupsQueued={}",
                 userId, deviceId, projectKey, queued);

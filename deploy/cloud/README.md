@@ -124,6 +124,30 @@
   有一条问不清就不出报告。它不删任何东西，也没有对应的删除接口；要不要清理由人工看过再定。
   对官网不是完全只读：每个关联各问一次，官网会顺带刷新部分账户的积分快照；账号多时会慢。
   看不到的两类：关联行已经不在的账号（官网注销后，本人又在手机上读过一次余额，关联行就会被清掉）；不带 `user_id` 列的表里的数据（如项目里的文件内容）。
+- **取回桌面端删掉的云端备份（dev-board#3025）**：桌面端逐个文件删除的备份在云端保留 30 天，期间用户看不到、不占空间、不计费。
+  只在用户本人要求时做。要管理员会话，在服务器上走回环；国内站、国际站、案件库用法相同（案件库端口 9797）。
+  1. 找到账号编号 `userId`：管理后台按手机号或邮箱查；或按官网账户 id 查 `account_binding` 的 `user_id`。
+  2. 看还有多少可以取回（只有份数、字节数和最早清除时间，没有文件名）：
+     ```bash
+     read -rs SID   # 管理员登录后的 sessionId，不进命令历史
+     curl -s -H "X-Session-Id: $SID" "http://127.0.0.1:9696/api/admin/deleted-backups?userId=12"
+     ```
+     `removedFrom` 是这一组里最早要清除的时间（服务器时间）。空列表就是没有可取回的。
+  3. 取回。`deviceId`、`projectKey` 用上一步返回的值，只取这一个项目；两项都不写就是该账号的全部：
+     ```bash
+     curl -s -H "X-Session-Id: $SID" -H 'Content-Type: application/json' \
+       -d '{"userId":12,"deviceId":"…","projectKey":"…"}' http://127.0.0.1:9696/api/admin/deleted-backups/restore
+     ```
+     返回 `restoredFiles`、`restoredBytes`、`missingFiles`（字节已不在存储里、取不回的份数）、`keepUntil`。
+     `restoredFiles` 与上一步的份数对不上就停下来查，不要重复执行。
+  4. 请用户退出桌面端，等手机上该电脑显示离线（电脑在线时手机只读电脑上的文件，不列云端备份），再在手机上打开这个项目，把文件逐个打开并保存出来；
+     放回电脑上的项目文件夹后重新打开桌面端，会照常备份，不会留两份。
+
+  取回后：文件重新计入占用；`keepUntil`（30 天）之前桌面端再发来的删除不生效，之后恢复正常，所以请用户在这之前把文件取走。
+  取不回的情况：超过 30 天；用户关闭过云端备份、删除了整个项目或注销了账户；手机读取仍要求云存储可用（订阅或按量有效、已同意备份）。
+  日志 `journalctl -u aiworkdeck-cloud | grep 'deleted cloud backups restored'` 有记录，不含文件名。
+  **换版与回退**：不要让新旧两版后端同时运行。退回不认识 `purge_after` 的旧版后，它会在 60 秒内把保留中的备份全部清掉；
+  必须回退时，先停服务，跟用户数据负责人确认后再启动旧版。
 - 更新后端：本地重新 package → scp 覆盖 backend.jar → `systemctl restart aiworkdeck-cloud`
 
   **package 必须带 `-Djavacpp.platform=linux-x86_64`**：
