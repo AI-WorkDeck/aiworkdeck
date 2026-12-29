@@ -32,6 +32,8 @@ jobs:
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # Tried first; LOWA_BASE_URL is the fallback (dev-board#2971, see fetch-lowa-assets.js).
+      LOWA_ENGINE_COPY: https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
