@@ -1179,6 +1179,135 @@ class AgentOrchestratorInboxTest {
         assertFalse(afterSuccessEn.toLowerCase(java.util.Locale.ROOT).contains("unverified"), afterSuccessEn);
     }
 
+    /** PR #2872 复核三条 + dev-board#3071 + #2881 三项边界（桌面端，用录好的法宝回复实跑）。 */
+    @Test
+    void followUpReviewItemsAndUnqueriedArticlesOnDesktopWithRecordedPkulawReplies() throws Exception {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        String notFound9999 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article_notfound.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+
+        // 1. 查无之后只写「经核实」不带条号 -> 必须补标并兜底未核实
+        AiMessage call9999 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("nf").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}").build()));
+        when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(notFound9999, null, true));
+        int reqBefore = modelRequests.size();
+        lawTurn("nf-claim-only", "请查民法典第9999条", matterWith(true),
+                call9999, AiMessage.from("经核实，可以支持。"), AiMessage.from("维持上述结论。"));
+        assertEquals(3, modelRequests.size() - reqBefore, "查无后写经核实必须触发补标一轮");
+        String nfSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(nfSaved.contains("未核实"), "查无后拒不补标应由服务端兜底未核实：" + nfSaved);
+
+        // 2. 几条里只有一部分查到（录好的1082成功，584失败）-> 只点名 584，不把 1082 算进去
+        AiMessage call1082 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("ok1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build()));
+        AiMessage call584 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("fail584").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}").build()));
+        when(tools.execute(eq("get_law_article"), any(), any())).thenAnswer(inv -> {
+            String a = inv.getArgument(1, String.class);
+            if (a.contains("1082")) return new ToolRegistry.ToolResult(found1082, null, true);
+            return new ToolRegistry.ToolResult("Error: " + com.checkba.service.ai.tools.LegalTools.VENDOR_UNAVAILABLE_MARKER + " 暂不可用", null, false);
+        });
+        reqBefore = modelRequests.size();
+        lawTurn("partial-fail", "查1082和584", matterWith(true),
+                call1082, call584,
+                AiMessage.from("《民法典》第1082条保护孕期女方；《民法典》第584条规定损失赔偿范围。"),
+                AiMessage.from("维持上述结论。"));
+        assertEquals(4, modelRequests.size() - reqBefore, "部分失败应触发补标轮");
+        String partialSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(partialSaved.contains("未核实") && partialSaved.contains("584"), partialSaved);
+        assertFalse(partialSaved.substring(partialSaved.lastIndexOf("未核实")).contains("1082"), "兜底不能把已查到的1082算进去：" + partialSaved);
+
+        // 3. dev-board#3071：完全没查的法条（单条/多条/带法名/不带法名）一律标未核实并点名，已查到的不标；合同条款不误标
+        when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+        // 3a. 多条并列：1082 查了、585 没查，不带「经核实」-> amountNote 只点名 585，不点名 1082
+        String notePartialUnqueried = lawTurn("unqueried-partial", "离婚与违约金", matterWith(true),
+                call1082, AiMessage.from("《民法典》第1082条保护孕期女方；《民法典》第585条允许酌减违约金。"));
+        assertTrue(notePartialUnqueried.contains("未核实") && notePartialUnqueried.contains("585"), notePartialUnqueried);
+        assertFalse(notePartialUnqueried.contains("1082"), "已查到的1082不应标：" + notePartialUnqueried);
+
+        // 3b. 多条并列、开头带「经核实」：1082 查了、585 没查 -> 补标与兜底只点名 585，不点名 1082
+        reqBefore = modelRequests.size();
+        lawTurn("unqueried-partial-verified-claim", "离婚与违约金", matterWith(true),
+                call1082,
+                AiMessage.from("经核实，《民法典》第1082条保护孕期女方；《民法典》第585条允许酌减违约金。"),
+                AiMessage.from("维持上述结论。"));
+        assertEquals(3, modelRequests.size() - reqBefore, "写经核实但漏查585必须触发补标");
+        String claimPartialSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(claimPartialSaved.contains("未核实") && claimPartialSaved.substring(claimPartialSaved.lastIndexOf("未核实")).contains("585"), claimPartialSaved);
+        assertFalse(claimPartialSaved.substring(claimPartialSaved.lastIndexOf("未核实")).contains("1082"), claimPartialSaved);
+
+        // 3c. 不带法名的裸条号（中英文），没去查 -> 标未核实并点名
+        String bareZhNote = lawTurn("unqueried-bare-zh", "违约金条款能改吗", matterWith(true),
+                AiMessage.from("按第585条，违约金条款可以请求酌减。"));
+        assertTrue(bareZhNote.contains("未核实") && bareZhNote.contains("第585条"), bareZhNote);
+        String bareEnNote = lawTurn("unqueried-bare-en", "Can it be reduced?", matterWith(true),
+                AiMessage.from("Under Article 585, excessive liquidated damages can be reduced."));
+        assertTrue(bareEnNote.toLowerCase(java.util.Locale.ROOT).contains("not verified") && bareEnNote.contains("Article 585"), bareEnNote);
+
+        // 3d. #2881 检查 B：584 正文里偶然提到第五百八十五条，但查 585 失败 -> 585 必须标未核实，584 不标
+        when(tools.execute(eq("get_law_article"), any(), any())).thenAnswer(inv -> {
+            String a = inv.getArgument(1, String.class);
+            if (a.contains("584")) return new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
+            return new ToolRegistry.ToolResult("Error: " + com.checkba.service.ai.tools.LegalTools.VENDOR_UNAVAILABLE_MARKER + " 暂不可用", null, false);
+        });
+        AiMessage call585 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("fail585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build()));
+        lawTurn("incidental-ref-failed", "查584和585", matterWith(true),
+                call584, call585,
+                AiMessage.from("按《民法典》第584条赔偿损失，按《民法典》第585条酌减违约金。"),
+                AiMessage.from("维持上述结论。"));
+        String incidentalSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(incidentalSaved.contains("未核实") && incidentalSaved.substring(incidentalSaved.lastIndexOf("未核实")).contains("585"), incidentalSaved);
+        assertFalse(incidentalSaved.substring(incidentalSaved.lastIndexOf("未核实")).contains("584"), incidentalSaved);
+
+        // 4. 复核条目 3：法宝工具在、没去查也没失败，写「经核实」+法律结论须标；复核人 6 条反例不标
+        reqBefore = modelRequests.size();
+        lawTurn("offered-never-called-pos", "违约金太高怎么办", matterWith(true),
+                AiMessage.from("经核实，违约金过高可以请求法院酌减。"),
+                AiMessage.from("维持上述结论。"));
+        assertEquals(2, modelRequests.size() - reqBefore, "法宝在没查却写经核实+法律结论必须触发补标");
+        String posSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(posSaved.contains("未核实"), posSaved);
+
+        for (String neg : List.of(
+                "经核实合同第三条，付款期限为30日",
+                "经核实，甲方名称前后一致",
+                "已核对付款凭证",
+                "已改好，并已核对全部12处",
+                "经核实，双方约定由北京仲裁委员会仲裁",
+                "经核实，判决书记载法院支持了违约金请求")) {
+            reqBefore = modelRequests.size();
+            String negNote = lawTurn("offered-never-called-neg-" + neg.hashCode(), "帮我核对一下", matterWith(true), AiMessage.from(neg));
+            assertEquals(1, modelRequests.size() - reqBefore, "复核反例不应触发补标：" + neg);
+            assertEquals("", negNote, "复核反例不应出 amountNote：" + neg);
+            String negSaved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertFalse(negSaved.contains("未核实"), "复核反例不应附未核实：" + negSaved);
+        }
+    }
+
     /** 重启后账本空了：历史里引着的法律数据库结果仍算出处；历史里别的工具读回来的、助理自己说过的不算。 */
     @Test
     void anArticleFoundInAnEarlierTurnHasASource() {

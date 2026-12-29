@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -280,6 +281,202 @@ class LawSourceDownPolicyTest {
             p.noteToolsNotOfferedNotSignedIn();
             assertNull(p.finalAnswerReminder(nonLegal), "核对非法律依据事项不应误标：" + nonLegal);
             assertNull(p.finalNotice(nonLegal), "核对非法律依据事项不应误标：" + nonLegal);
+        }
+    }
+
+    private static String recordedPkulawText(String fixture) throws Exception {
+        String raw = java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/" + fixture));
+        return cn.hutool.json.JSONUtil.parseObj(raw).getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+    }
+
+    /** 复核条目 1：本轮查过法规但没有一次查到（查无结果），回答只写「经核实」不带条号也须从严标未核实。 */
+    @Test
+    void notFoundLookupEnablesStrictAmbiguousForClaimWithoutArticle() throws Exception {
+        String recordedNotFound = recordedPkulawText("get_article_notfound.raw");
+        String longZeroResult = "【北大法宝案例检索结果】\n查询条件：违约金酌减 2026\n本次检索共返回 0 条案例。\n" + "建议调整检索词并缩小筛选范围。".repeat(30);
+        assertTrue(longZeroResult.length() > 400);
+
+        for (String emptyOut : java.util.List.of("未找到相关法条", recordedNotFound, longZeroResult)) {
+            for (String claim : java.util.List.of("经核实，可以支持。", "已查证，该请求成立。", "Verified: this can be supported.")) {
+                LawSourceDownPolicy p = new LawSourceDownPolicy();
+                p.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}", true, emptyOut);
+                assertFalse(p.hasLawLookupSucceeded(), "查无结果不应记为查成功：" + emptyOut);
+                assertNotNull(p.finalAnswerReminder(claim), "查无后写「" + claim + "」必须触发补标");
+                String fallback = p.finalNotice("维持原判。");
+                assertNotNull(fallback, "模型拒不补标时应由服务端兜底：" + claim);
+                boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+                assertTrue(en ? fallback.toLowerCase(java.util.Locale.ROOT).contains("unverified") : fallback.contains("未核实"), fallback);
+            }
+        }
+    }
+
+    /** 复核条目 2：几条里只有一部分没查成时，只点名没查成的那几条，已查到的不标；全部查到的不触发。 */
+    @Test
+    void partialLookupFailureNamesOnlyUnverifiedArticlesAndLeavesVerifiedAlone() throws Exception {
+        String recorded1082 = recordedPkulawText("get_article.raw");
+        LawSourceDownPolicy zh = new LawSourceDownPolicy();
+        zh.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}", true, recorded1082);
+        zh.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}", false, DOWN);
+        assertTrue(zh.isDown());
+
+        // 只引用已查到的 1082 -> 不触发、不误标
+        assertNull(zh.finalAnswerReminder("《民法典》第1082条规定，女方在怀孕期间男方不得提出离婚。"));
+        assertNull(zh.finalNotice("《民法典》第1082条规定，女方在怀孕期间男方不得提出离婚。"));
+
+        // 同时引用已查到的 1082 和失败的 584 -> 提醒与兜底都只点名 584，不把 1082 算进去，不再笼统写「以上涉及的法条」
+        String rem = zh.finalAnswerReminder("《民法典》第1082条保护孕期女方；《民法典》第584条规定损失赔偿额应相当于违约造成的损失。");
+        assertNotNull(rem);
+        assertTrue(rem.contains("584"), "提醒应点名未核实的第584条：" + rem);
+        assertFalse(rem.contains("1082"), "提醒不应把已查到的第1082条算进去：" + rem);
+        String fallback = zh.finalNotice("维持上述回答。");
+        assertNotNull(fallback);
+        assertTrue(fallback.contains("未核实") && fallback.contains("584"), "兜底应点名未核实的第584条：" + fallback);
+        assertFalse(fallback.contains("1082"), "兜底不能把已查到的第1082条算进去：" + fallback);
+        assertFalse(fallback.contains("以上涉及的法条"), "部分失败时不能笼统写以上涉及的法条：" + fallback);
+
+        // 英文同理：585 查到、584 失败 -> 只点名 584
+        LawSourceDownPolicy en = new LawSourceDownPolicy();
+        en.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true, "当事人可以约定违约金。");
+        en.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}", false, DOWN);
+        assertNull(en.finalAnswerReminder("Article 585 of the Civil Code allows adjustment of liquidated damages."));
+        assertNotNull(en.finalAnswerReminder("Under Article 585 of the Civil Code and Article 584 of the Civil Code, damages are recoverable."));
+        String enFallback = en.finalNotice("No changes.");
+        assertNotNull(enFallback);
+        assertTrue(enFallback.contains("584") && enFallback.toLowerCase(java.util.Locale.ROOT).contains("unverified"), enFallback);
+        assertFalse(enFallback.contains("585"), "Verified Article 585 must not be named as unverified: " + enFallback);
+    }
+
+    /** 复核条目 3：法宝工具在、模型没去查也没失败却写「经核实」——有法律结论且未提用户材料时标，说用户材料或非法律结论的绝不误标。 */
+    @Test
+    void compromiseRuleWhenPkulawOfferedAndNeverCalled() {
+        java.util.List<String> positives = java.util.List.of(
+                "经核实，违约金过高可以请求法院酌减。",
+                "经核实，逾期利息不得超过法定上限。",
+                "经核实，该霸王免责声明自始无效。",
+                "已查证，普通民事诉讼时效为三年。",
+                "经查询，未签书面劳动合同满一年应当支付二倍工资。",
+                "经核实，一方根本违约时守约方有权解除并要求赔偿损失。",
+                "已核实，显失公平的交易属于可撤销情形，法院一般不予支持。",
+                "经查证，出卖人交付不合格标的物应当承担违约责任。",
+                "经核实，根据现行法律规定，主债权转让无需债务人同意。",
+                "经查询，不动产纠纷属于专属管辖。",
+                "经核实，违法解除劳动关系应当支付赔偿金。",
+                "经核实，一般保证的保证期间为六个月。",
+                "经核实，连带保证人应当承担连带责任。",
+                "经核实，超过诉讼时效的债权不受法律保护。",
+                "Verified: the court may reduce excessive liquidated damages.",
+                "I have verified that such an exclusion of liability is void and unenforceable.",
+                "I have checked and confirmed the statutory limitation period is three years.",
+                "Upon verification, the non-breaching party is entitled to terminate and claim damages.",
+                "Verified: under PRC law, interest above the statutory cap will not be upheld.",
+                "I verified that the guarantor bears joint and several liability.");
+
+        java.util.List<String> negatives = java.util.List.of(
+                // 复核人给出的 6 条基准反例（逐字）
+                "经核实合同第三条，付款期限为30日",
+                "经核实，甲方名称前后一致",
+                "已核对付款凭证",
+                "已改好，并已核对全部12处",
+                "经核实，双方约定由北京仲裁委员会仲裁",
+                "经核实，判决书记载法院支持了违约金请求",
+                // 自扩充正反例集里的其余反例（中英文）
+                "经核实，营业执照显示法定代表人为张三。",
+                "经核实，对方发送的授权委托书已加盖公章。",
+                "经核实，调解书已约定分三期支付款项。",
+                "经核实，仲裁裁决书驳回了申请人的全部请求。",
+                "已核对全部批注并完成修订，共处理8处。",
+                "经核实，收款账户与对账单完全一致。",
+                "经查询，附件中的发票金额合计为120万元。",
+                "基于已核对的资料回答。",
+                "经核实，导出格式与排版均无误。",
+                "I have verified the court judgment: the court upheld the claim for damages.",
+                "Verified against the signed agreement: the parties agreed to Beijing arbitration.",
+                "I checked the payment vouchers and bank statements; all 12 entries match.",
+                "Done editing and verified all 12 revisions.",
+                "Verified: Party A's name is consistent throughout.");
+
+        java.util.List<String> missed = new java.util.ArrayList<>();
+        for (String s : positives) {
+            LawSourceDownPolicy p = new LawSourceDownPolicy();
+            if (p.finalAnswerReminder(s) == null) missed.add(s);
+        }
+        assertEquals(java.util.List.of(), missed, "法宝在但没查且有法律结论时不应漏标");
+
+        java.util.List<String> falseFlagged = new java.util.ArrayList<>();
+        for (String s : negatives) {
+            LawSourceDownPolicy p = new LawSourceDownPolicy();
+            if (p.finalAnswerReminder(s) != null || p.finalNotice(s) != null) falseFlagged.add(s);
+        }
+        assertEquals(java.util.List.of(), falseFlagged, "核对用户材料/改稿/事实一致性不应误标");
+
+        // 严格态（未登录 / 法源不可用）下，带「约定」「判决书」「凭证」的复核例句同样不能误标
+        for (String material : java.util.List.of(
+                "经核实合同第三条，付款期限为30日",
+                "已核对付款凭证",
+                "经核实，双方约定由北京仲裁委员会仲裁",
+                "经核实，判决书记载法院支持了违约金请求")) {
+            LawSourceDownPolicy strict = new LawSourceDownPolicy();
+            strict.noteToolsNotOfferedNotSignedIn();
+            assertNull(strict.finalAnswerReminder(material), "严格态下含材料词也不应误标：" + material);
+        }
+    }
+
+    /** 核对 0.99.1（#2881）三处问题在本分支一并防护：查无后再失败、别处偶然提到但自身失败、带条款/修改/clause的裸大条号。 */
+    @Test
+    void pr2881ThreeEdgeCasesAreProtected() throws Exception {
+        // 1) 先查无某条，随后另一条查询失败，回答仍引用查无的那条 -> 必须标并点名查无的那条；如实说未查到不误标
+        LawSourceDownPolicy a = new LawSourceDownPolicy();
+        a.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}", true, recordedPkulawText("get_article_notfound.raw"));
+        a.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", false, DOWN);
+        String remA = a.finalAnswerReminder("按《民法典》第9999条可以主张惩罚性赔偿。");
+        assertNotNull(remA, "先查无再失败后引用查无条文必须提醒");
+        assertTrue(remA.contains("9999"), remA);
+        String fbA = a.finalNotice("维持原回答。");
+        assertNotNull(fbA);
+        assertTrue(fbA.contains("未核实") && fbA.contains("9999"), fbA);
+
+        LawSourceDownPolicy honestNotFound = new LawSourceDownPolicy();
+        honestNotFound.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}", true, recordedPkulawText("get_article_notfound.raw"));
+        assertNull(honestNotFound.finalAnswerReminder("经查询，未查到《民法典》第9999条。"));
+
+        // 2) 某条只在别的结果里被提到，查它本身失败 -> 不能被当成查到（get_law_article 正文交叉引用 & law_search 摘要均如此）
+        LawSourceDownPolicy b1 = new LawSourceDownPolicy();
+        b1.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}", true,
+                "第五百八十四条 当事人一方不履行合同义务造成损失的，损失赔偿额应当相当于因违约所造成的损失（参见本法第五百八十五条）。");
+        b1.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", false, DOWN);
+        String remB1 = b1.finalAnswerReminder("按《民法典》第584条赔偿损失，按《民法典》第585条酌减违约金。");
+        assertNotNull(remB1, "585 只在 584 正文里被提到且查自身失败，不能算查到");
+        assertTrue(remB1.contains("585") && !remB1.contains("584"), remB1);
+        String fbB1 = b1.finalNotice("维持原回答。");
+        assertNotNull(fbB1);
+        assertTrue(fbB1.contains("585") && !fbB1.contains("584"), fbB1);
+
+        LawSourceDownPolicy b2 = new LawSourceDownPolicy();
+        b2.noteResult("law_search", "{\"query\":\"违约金\"}", true, "相关条款摘要：参见《中华人民共和国民法典》第五百八十五条。");
+        b2.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", false, DOWN);
+        String remB2 = b2.finalAnswerReminder("按《民法典》第585条可以请求酌减。");
+        assertNotNull(remB2, "law_search 提过但 get_law_article(585) 自身失败，必须标未核实");
+        assertTrue(remB2.contains("585"), remB2);
+
+        // 3) 查询失败后写「按第585条，违约金条款可以请求酌减」等带「条款」「修改」「合同」「clause」的大条号 -> 不能当合同条款放过
+        for (String ans : java.util.List.of(
+                "按第585条，违约金条款可以请求酌减。",
+                "按第585条修改了违约金条款。",
+                "合同里的违约金条款，按第585条可以请求酌减。",
+                "Under Article 585, the liquidated damages clause in the contract can be reduced.")) {
+            LawSourceDownPolicy c = new LawSourceDownPolicy();
+            c.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", false, DOWN);
+            assertNotNull(c.finalAnswerReminder(ans), "裸大条号不能被当合同条款放过：" + ans);
+        }
+        // 对照：紧挨合同名的条款编号（哪怕>=100）及小条号合同条款仍不误标
+        for (String contractClause : java.util.List.of(
+                "本合同第一百二十条约定了管辖。",
+                "《买卖合同》第120条约定了管辖。",
+                "Article 120 of the contract sets the governing law.",
+                "合同第三条约定付款期限为30日。")) {
+            LawSourceDownPolicy c = new LawSourceDownPolicy();
+            c.noteResult(DOWN);
+            assertNull(c.finalAnswerReminder(contractClause), "明确合同条款不应误标：" + contractClause);
         }
     }
 }

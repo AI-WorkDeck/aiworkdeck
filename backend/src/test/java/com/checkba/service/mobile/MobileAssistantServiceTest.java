@@ -183,6 +183,78 @@ class MobileAssistantServiceTest {
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
         assertEquals(raw,service.chat(user,chat("违约金能调低吗")).get("answer"),"正常查到不能误标");
     }
+
+    /** dev-board#3071 + #2881：手机端对单条/多条/带法名/不带法名未查法条点名标未核实，已查到和合同条款不误标，用录好的法宝回复实跑。 */
+    @Test void unqueriedArticlesSingleMultiNamedBareAndPartialLookupOnMobile() throws Exception {
+        enable();
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        var searchSpec = ToolSpecification.builder().name("law_search").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        when(tools.resolve("law_search")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, searchSpec, null, false)));
+
+        // 1. 多条并列、只查了 1082、没查 585，且开头带「经核实」-> 只点名 585，绝不点名 1082
+        var call1082 = ToolExecutionRequest.builder().id("m1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+        String multiAns = "经核实，《民法典》第1082条保护孕期女方；《民法典》第585条允许酌减违约金。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(multiAns)));
+        String multiOut = service.chat(user, chat("查1082和585")).get("answer").toString();
+        assertTrue(multiOut.contains("未核实") && multiOut.substring(multiOut.lastIndexOf("未核实")).contains("585"), multiOut);
+        assertFalse(multiOut.substring(multiOut.lastIndexOf("未核实")).contains("1082"), "已查到的1082不应标：" + multiOut);
+
+        // 2. 不带法名的裸条号（中英文），没去查 -> 标未核实并点名
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("按第585条，违约金条款可以请求酌减。")));
+        String bareZh = service.chat(user, chat("违约金条款能酌减吗")).get("answer").toString();
+        assertTrue(bareZh.contains("未核实") && bareZh.contains("第585条"), bareZh);
+
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("Under Article 585, excessive liquidated damages can be reduced.")));
+        String bareEn = service.chat(user, chat("Can liquidated damages be reduced?")).get("answer").toString();
+        assertTrue(bareEn.toLowerCase(Locale.ROOT).contains("not verified") && bareEn.contains("Article 585"), bareEn);
+
+        // 3. #2881 检查 B：584 正文偶然提到第五百八十五条，或 law_search 摘要提过 585 但查 585 失败 -> 585 仍须点名未核实，584 不标
+        var call584 = ToolExecutionRequest.builder().id("m584").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}").build();
+        var call585 = ToolExecutionRequest.builder().id("m585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv -> {
+            String a = inv.getArgument(1, String.class);
+            if (a.contains("584")) return new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
+            return new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 暂不可用", null, false);
+        });
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(call584, call585))),
+                Response.from(AiMessage.from("按《民法典》第584条赔偿损失，按《民法典》第585条酌减违约金。")));
+        String crossOut = service.chat(user, chat("查584和585")).get("answer").toString();
+        assertTrue(crossOut.contains("未核实") && crossOut.substring(crossOut.lastIndexOf("未核实")).contains("585"), crossOut);
+        assertFalse(crossOut.substring(crossOut.lastIndexOf("未核实")).contains("584"), crossOut);
+
+        var callSearch = ToolExecutionRequest.builder().id("ms").name("law_search").arguments("{\"query\":\"违约金\"}").build();
+        when(tools.execute(eq("law_search"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("摘要：参见《中华人民共和国民法典》第五百八十五条。", null, true));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(callSearch, call585))),
+                Response.from(AiMessage.from("按《民法典》第585条可以酌减。")));
+        String searchThenFailOut = service.chat(user, chat("查585")).get("answer").toString();
+        assertTrue(searchThenFailOut.contains("未核实") && searchThenFailOut.substring(searchThenFailOut.lastIndexOf("未核实")).contains("585"), searchThenFailOut);
+
+        // 4. 对照：说合同条款和用户材料的句子绝不误标；没查却写经核实+法律结论要标（清空60秒6次限流窗口再测）
+        turns.deleteAll();
+        for (String ok : List.of(
+                "经核实合同第三条，付款期限为30日",
+                "经核实，双方约定由北京仲裁委员会仲裁",
+                "经核实，判决书记载法院支持了违约金请求",
+                "已核对付款凭证")) {
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(ok)));
+            assertEquals(ok, service.chat(user, chat("帮我核对一下")).get("answer"), "不应误标：" + ok);
+        }
+        String claimOnly = "经核实，违约金过高可以请求法院酌减。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(claimOnly)));
+        String claimOut = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
+        assertTrue(claimOut.contains("未核实"), "手机端没查却写经核实+法律结论也应标未核实：" + claimOut);
+    }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
         String id=String.valueOf(service.search(user,"").get(0).get("id")),raw="开庭时间是2027年1月5日（周一）。";

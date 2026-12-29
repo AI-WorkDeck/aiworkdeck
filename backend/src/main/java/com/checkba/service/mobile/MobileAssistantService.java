@@ -485,26 +485,36 @@ public class MobileAssistantService {
         }
         throw bad("本次检索已达到上限，请缩小问题范围后重试","The search limit was reached; please narrow your question and retry");
     }
-    /** 法条、利率在这一轮读到的资料、法律数据库结果和用户的话里都没有的，最后加一段提醒（dev-board#2969）；模型写的字不改，以前的回答、模型写的项目摘要和搜索预览都不算出处。 */
+    /** 法条、利率在这一轮读到的资料、法律数据库结果和用户的话里都没有的，最后加一段提醒（dev-board#2969 / #3071）；模型写的字不改，以前的回答、模型写的项目摘要和搜索预览都不算出处。 */
     private static String withLegalNote(String answer,List<ChatMessage> history) {
-        var cited=new ArrayList<>(LegalSourceCheck.find(answer));
-        if(cited.isEmpty() || LegalSourceCheck.machineRead(answer)) return answer;
+        if(answer==null || answer.isBlank() || LegalSourceCheck.machineRead(answer)) return answer;
         var given=new ArrayList<LegalSourceCheck.Doc>();
         var arguments=new HashMap<String,String>();
+        var policy=new com.checkba.service.ai.LawSourceDownPolicy();
         for(var m:history) {
             if(m instanceof AiMessage a && a.hasToolExecutionRequests()) a.toolExecutionRequests().forEach(c -> arguments.put(c.id(),c.arguments()));
             else if(m instanceof UserMessage u) given.add(LegalSourceCheck.fromUser(u.singleText()));
             else if(m instanceof ToolExecutionResultMessage t) {
-                var doc=LegalSourceCheck.isLegalDatabase(t.toolName()) ? LegalSourceCheck.fromDatabase(t.toolName(),arguments.get(t.id()),t.text())
-                        : Set.of("read_project_source","read_calendar").contains(t.toolName()) ? LegalSourceCheck.collect(t.text(),false) : null;
+                String out=t.text()==null ? "" : t.text();
+                boolean ok=!out.stripLeading().startsWith("Error:") && !out.stripLeading().startsWith("错误:");
+                policy.noteResult(t.toolName(),arguments.get(t.id()),ok,out);
+                var doc=LegalSourceCheck.isLegalDatabase(t.toolName()) ? LegalSourceCheck.fromDatabase(t.toolName(),arguments.get(t.id()),out)
+                        : Set.of("read_project_source","read_calendar").contains(t.toolName()) ? LegalSourceCheck.collect(out,false) : null;
                 if(doc!=null) given.add(doc);
             }
         }
+        var cited=new ArrayList<>(LegalSourceCheck.find(answer));
         var basis=new LegalSourceCheck.Basis(given);
-        cited.removeIf(c -> LegalSourceCheck.known(c,basis,Map.of()));
-        if(cited.isEmpty()) return answer;
-        String all=answer.stripTrailing()+"\n\n"+com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of());
-        return all.length()>24000 ? answer : all;   // 回答那一列最多 24000 字
+        cited.removeIf(c -> !policy.isExplicitlyFailed(c) && LegalSourceCheck.known(c,basis,Map.of()));
+        if(!cited.isEmpty()) {
+            String all=answer.stripTrailing()+"\n\n"+com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of());
+            return all.length()>24000 ? answer : all;   // 回答那一列最多 24000 字
+        }
+        if(!policy.hasLawLookupSucceeded() && com.checkba.service.ai.LawSourceDownPolicy.hasUnverifiedLegalClaim(answer,policy.isStrictAmbiguous())) {
+            String all=answer.stripTrailing()+"\n\n"+com.checkba.service.ai.LawSourceDownPolicy.mobileUnverifiedClaimNotice(answer);
+            return all.length()>24000 ? answer : all;
+        }
+        return answer;
     }
     /** The existing calendar read path: calendar consent, read entitlement and account directory filter all apply. */
     private Map<String,Object> calendarState(Long user) {

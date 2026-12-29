@@ -232,9 +232,12 @@ public final class LegalSourceCheck {
             if (h.lead != null) written = h.lead + written;
             Item item = new Item(h.law, h.article, h.lpr, h.value, h.value == null || h.lpr ? null : slack(s, h), written);
             int[] in = sentences.stream().filter(p -> h.start >= p[0] && h.start < p[1]).findFirst().orElse(new int[]{h.start, h.end});
-            // 「……第585条。（未核实）」：紧跟在句号后面的括号也算这一句
+            String sent = s.substring(in[0], in[1]);
+            boolean selfVerified = LawSourceDownPolicy.claimsVerified(sent);
+            // 「……第585条。（未核实）」：紧跟在句号后面的括号也算这一句；同一句既写「经核实」又写「其他条文未核实」时不算已标
             Matcher after = Pattern.compile("^.?\\s?[(（][^()（）\\n]{1,40}[)）]").matcher(s.substring(in[1], Math.min(s.length(), in[1] + 45)));
-            if (within(notices, h.start) || noticed.indexOf(written) >= 0 || MARKED.matcher(s.substring(in[0], in[1])).find() || after.find() && MARKED.matcher(after.group()).find()) marked.add(item.key());
+            if (within(notices, h.start) || noticed.indexOf(written) >= 0
+                    || (!selfVerified && (MARKED.matcher(sent).find() || after.find() && MARKED.matcher(after.group()).find()))) marked.add(item.key());
             else found.add(item);
         }
         found.removeIf(i -> marked.contains(i.key()));
@@ -319,8 +322,14 @@ public final class LegalSourceCheck {
         if (!holdsText(json == null ? head : json)) return null;
         if ("get_law_article".equals(tool)) try {
             var args = cn.hutool.json.JSONUtil.parseObj(argsJson);
+            String title = args.getStr("title", "").replaceAll("[《》]", "").strip();
             String number = args.getStr("number", "").strip().replaceAll("^第|条$", "");
-            output += "\n《" + args.getStr("title", "").replaceAll("[《》]", "") + "》第" + number + "条";
+            if (!title.isEmpty() && !number.isEmpty()) {
+                // 只把本次实际查到的这一条记成法条出处，不把正文里偶然交叉引用的别条当成已查到（#2881）；正文里的利率/LPR仍保留
+                Doc queried = collect("《" + title + "》第" + number + "条", true);
+                Doc body = collect(output, true);
+                return new Doc(queried.cites(), queried.laws(), queried.articles(), queried.ranges(), body.rates(), body.lpr(), true);
+            }
         } catch (RuntimeException e) {
             // 参数读不出来：只看结果正文
         }
@@ -328,7 +337,10 @@ public final class LegalSourceCheck {
     }
 
     private static final Pattern NOTHING_FOUND = Pattern.compile(
-            "未找到|没有找到|未检索到|未查到|没有查到|无相关|暂无|不可用(?!于)|(?i:not\\sfound|no\\s(?:results?|match|records?)|unavailable)|^null$");
+            "未找到|没有找到|未检索到|未查到|没有查到|未查询到|查无|未命中|无相关|暂无|共返回\\s*0\\s*条|不可用(?!于)|(?i:not\\sfound|no\\s(?:results?|match|records?)|unavailable)|^null$");
+    /** 长回执开头（前 160 字）明确写明 0 条结果时也算没查到，不误伤长法条正文里偶然出现的「未找到」。 */
+    private static final Pattern ZERO_RESULT_HEADER = Pattern.compile(
+            "(?:本次检索)?共(?:返回|检索到|找到)\\s*0\\s*条|(?i)\\b(?:returned|found)\\s+0\\s+(?:results?|cases?|articles?|items?)\\b|\\btotal\\s*[:=]\\s*0\\b");
     /** 查询回执里装正文的字段；一个都没装着东西就是没查到。 */
     private static final Set<String> RESULT_KEYS = Set.of("data", "result", "results", "items", "list", "records", "content", "text");
     /** 不是正文的字段：提示、诊断、把查询词又念了一遍的。 */
@@ -350,7 +362,8 @@ public final class LegalSourceCheck {
                 && !t.startsWith("法规检索本次不可用")
                 && !t.startsWith("Statute lookup is unavailable")
                 && !LegalTools.isPkulawCreditsExhausted(t)
-                && !NOTHING_FOUND.matcher(t.length() < 400 ? t : t.substring(0, 30)).find();
+                && !NOTHING_FOUND.matcher(t.length() < 400 ? t : t.substring(0, 30)).find()
+                && !ZERO_RESULT_HEADER.matcher(t.length() < 160 ? t : t.substring(0, 160)).find();
     }
 
     /** 北大法宝、CourtListener、名字里写着 law / legal 的外接法律工具。 */
@@ -462,12 +475,22 @@ public final class LegalSourceCheck {
             Matcher m = p.matcher(s);
             while (m.find()) if (!EN_NOT_A_LAW.matcher(m.group("law")).find()) add(out, m, norm(m.group("law")));
         }
-        if (!strict) {
-            Matcher m = EN_ANY_ARTICLE.matcher(s);
-            while (m.find()) if (number(m) > 0) out.add(article(m.start(), m.end(), null, articleNumber(m)));
+        Matcher enAny = EN_ANY_ARTICLE.matcher(s);
+        while (enAny.find()) {
+            int n = number(enAny);
+            if (n <= 0) continue;
+            if (strict) {
+                if (n < STATUTE_SIZED || EN_CONTRACT_AFTER.matcher(s.substring(enAny.end(), Math.min(s.length(), enAny.end() + 60))).find()) continue;
+                add(out, enAny, null);
+            } else {
+                out.add(article(enAny.start(), enAny.end(), null, articleNumber(enAny)));
+            }
         }
         return out;
     }
+
+    private static final Pattern EN_CONTRACT_AFTER = Pattern.compile(
+            "^\\s*(?:of|in|under)\\s+(?:the\\s+)?(?:[A-Za-z][\\w-]{0,20}\\s+){0,3}(?i:contract|agreement|lease|deed|nda)\\b");
 
     private static void ranges(String s, Set<Range> out) {
         for (Pattern p : List.of(RANGE, EN_RANGE)) {
@@ -546,7 +569,7 @@ public final class LegalSourceCheck {
     }
 
     /** 归一后的法名：表内法律用规范简称；司法解释去掉套话、以 * 结尾；英文有对应中文的换成中文，其余小写。 */
-    private static String norm(String title) {
+    static String norm(String title) {
         String t = title.replaceAll("[\\s〈〉《》“”\"]", "").replaceAll("[(（][^()（）]*[)）]", "");
         if (t.chars().noneMatch(c -> c >= 0x4E00 && c <= 0x9FFF)) {
             String en = title.toLowerCase(Locale.ROOT).strip().replaceFirst("^the\\s+", "").replaceAll("\\s+", " ");
@@ -564,7 +587,7 @@ public final class LegalSourceCheck {
     }
 
     /** 说不准是不是同一部时当作是：条号已经一样了，宁可不提醒。 */
-    private static boolean sameLaw(String a, String b) {
+    static boolean sameLaw(String a, String b) {
         if (a.equals(b)) return true;
         boolean ia = a.endsWith("*"), ib = b.endsWith("*");
         if (ia != ib) return !ia && ascii(a) || !ib && ascii(b);

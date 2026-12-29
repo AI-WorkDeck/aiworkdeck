@@ -266,7 +266,7 @@ public class AgentOrchestrator {
     }
 
     private String lawSourceFinalReminder(RunGuard guard, String conversationId, String content) {
-        if (!guard.lawSource.isDown() && guard.lawSource.isNotOfferedNotSignedIn()
+        if (!guard.lawSource.isDown() && !guard.lawSource.hasFailedArticles()
                 && !LawSourceDownPolicy.claimsVerified(content) && allCitedBackedByFiles(conversationId, content)) {
             return null;
         }
@@ -274,7 +274,7 @@ public class AgentOrchestrator {
     }
 
     private String lawSourceFinalNotice(RunGuard guard, String conversationId, String content) {
-        if (!guard.lawSource.isDown() && guard.lawSource.isNotOfferedNotSignedIn()
+        if (!guard.lawSource.isDown() && !guard.lawSource.hasFailedArticles()
                 && !LawSourceDownPolicy.claimsVerified(content) && allCitedBackedByFiles(conversationId, content)) {
             return null;
         }
@@ -308,8 +308,8 @@ public class AgentOrchestrator {
         var given = FileReadLedger.given(conversationId);
         var sources = FileReadLedger.legal(conversationId);
         amounts.removeIf(a -> LateChargeAmounts.known(a, given));
-        cited.removeIf(c -> LegalSourceCheck.known(c, sources, Map.of()));
-        written.removeIf(c -> LegalSourceCheck.known(c, sources, Map.of()));
+        cited.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, Map.of()));
+        written.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, Map.of()));
         if (sources == null) {   // 账记满了：出处不全，不说
             cited.clear();
             written.clear();
@@ -327,8 +327,8 @@ public class AgentOrchestrator {
                 written.clear();
             }
             amounts.removeIf(a -> LateChargeAmounts.known(a, found.numbers()));
-            cited.removeIf(c -> LegalSourceCheck.known(c, sources, found.legal()));
-            written.removeIf(c -> LegalSourceCheck.known(c, sources, found.legal()));
+            cited.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, found.legal()));
+            written.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, found.legal()));
         } catch (RuntimeException e) {
             log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 查不了就不说，不影响收尾
             return "";
@@ -3455,13 +3455,12 @@ public class AgentOrchestrator {
             } catch (Exception ignore) { /* fileId 非数字时保持原值 */ }
         }
 
-        // 法源不可用态（gap P8）：任何工具输出带法宝不可用标记即进入；放行的替代查询附「第几次 / 须标未核实」
+        // 法源不可用态（gap P8）：任何工具输出带法宝不可用标记即进入；记录每条查到/失败/查无结果；放行的替代查询附「第几次 / 须标未核实」
         if (guard != null) {
-            guard.lawSource.noteResult(result.success() ? toolName : null, result.output());
-            if (result.success() && ((LegalSourceCheck.isLegalDatabase(toolName)
-                    && LegalSourceCheck.fromDatabase(toolName, rawArgs, result.output()) != null)
-                    || ("browse_url".equals(toolName) && LegalSourceCheck.officialPage(argument(rawArgs, "url"))))) {
-                guard.lawSource.noteLawLookupSucceeded();
+            guard.lawSource.noteResult(toolName, rawArgs, result.success(), result.output());
+            if (result.success() && "browse_url".equals(toolName)
+                    && LegalSourceCheck.officialPage(argument(rawArgs, "url"))) {
+                guard.lawSource.noteOfficialPageRead(result.output());
             }
             if (com.checkba.service.ai.tools.LegalTools.isVendorUnavailable(result.output())) {
                 java.util.Set<String> merged = new java.util.HashSet<>(guard.unusableTools);
