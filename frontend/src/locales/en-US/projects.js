@@ -95,6 +95,7 @@ export default {
   deleteRecordingsHere: "This case's recording transcripts will be deleted too. Export any you need first.",
   deleteAssessmentsAlso: "This case's data protection assessment material will be deleted too. This can't be undone. Export any reports you need and save them elsewhere first.",
   deleteAssessmentsMaybe: "Couldn't check whether this case has data protection assessment material. If it does, that will be deleted too. This can't be undone.",
+  deleteAssessmentsInLibrary: "Removing it from the Team Case Library also deletes the data protection assessment material kept there. This can't be undone. Export any reports you need and save them elsewhere first.",
   deleteAssistantHere: "The questions clients asked the AI assistant and the notes you published will be deleted too. This can't be undone.",
   deleteAssistantHereMaybe: "Couldn't check whether this case has an AI assistant for clients. If it does, clients' questions and the published notes will be deleted too.",
   deleteKeeps: 'Cost records are kept, without any case content.',

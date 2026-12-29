@@ -433,7 +433,18 @@ public class CloudSyncService {
      * 连不上、老版本没有这个接口、或回的不是这个形状都抛错：不知道，不能说成没有。
      */
     public Map<String, Object> libraryAlsoDeleted(long projectId, Long userId) {
-        return Map.of();
+        ProjectRemote remote = requireRemoteBinding(projectId);
+        CloudConnection conn = ownedConnection(remote.getConnectionId(), userId);
+        JSONObject resp = JSONUtil.parseObj(httpGet(
+                conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId() + "/also-deleted",
+                conn.getDeviceToken()));
+        JSONObject data = resp.getInt("code", 1) == 0 ? resp.getJSONObject("data") : null;
+        if (data == null || !(data.get("assessments") instanceof Boolean assessments)) {
+            throw VersionException.userFacing(LangText.of(
+                    "没能从案件库读到会一起删除的内容，请重试",
+                    "Couldn't read from the case library what else would be deleted. Please try again."));
+        }
+        return Map.of("assessments", assessments);
     }
 
     public java.util.List<CloudConnection> listConnections(Long userId) {

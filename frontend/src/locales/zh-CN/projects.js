@@ -96,6 +96,7 @@ export default {
   deleteRecordingsHere: '这个案卷的录音转写会一起删除；需要的话请先导出。',
   deleteAssessmentsAlso: '这个案卷的数据保护评估材料也会一起删除，无法恢复；需要的报告请先导出并另存到别处。',
   deleteAssessmentsMaybe: '没能读到这个案卷有没有数据保护评估材料。如果有，也会一起删除，无法恢复。',
+  deleteAssessmentsInLibrary: '从团队案件库移除时，那里的数据保护评估材料也会一起删除，无法恢复；需要的报告请先导出并另存到别处。',
   deleteAssistantHere: '客户向 AI 助手提的问题和已发布的笔记也会一起删除，无法恢复。',
   deleteAssistantHereMaybe: '没能读到这份案卷有没有给客户用的 AI 助手。如果有，客户的提问和已发布的笔记会一起删除。',
   deleteKeeps: '费用记录会保留，不含案卷内容。',

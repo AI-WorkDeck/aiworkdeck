@@ -86,6 +86,7 @@ export default {
   "deleteRecordingsHere": "De transcripties van de opnamen in dit dossier worden ook verwijderd; exporteer eerst wat u nodig hebt.",
   "deleteAssessmentsAlso": "Het materiaal van de gegevensbeschermingsbeoordeling in dit dossier wordt ook verwijderd en kan niet worden hersteld; exporteer eerst de rapporten die u nodig hebt en bewaar ze elders.",
   "deleteAssessmentsMaybe": "Er kon niet worden gecontroleerd of dit dossier materiaal van een gegevensbeschermingsbeoordeling bevat. Zo ja, dan wordt dat ook verwijderd en kan het niet worden hersteld.",
+  "deleteAssessmentsInLibrary": "Bij verwijderen uit de Teamdossierbibliotheek wordt ook het daar bewaarde materiaal van de gegevensbeschermingsbeoordeling verwijderd en kan het niet worden hersteld; exporteer eerst de rapporten die u nodig hebt en bewaar ze elders.",
   "deleteAssistantHere": "De vragen van cliënten aan de AI-assistent en de gepubliceerde notities worden ook verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "deleteAssistantHereMaybe": "Er kon niet worden nagegaan of dit dossier een AI-assistent voor cliënten heeft. Zo ja, dan worden ook de vragen van cliënten en de gepubliceerde notities verwijderd.",
   "deleteKeeps": "Kostengegevens blijven bewaard, zonder inhoud uit het dossier.",

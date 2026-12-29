@@ -30,7 +30,7 @@ public final class PluginCaseFiles {
         try (DirectoryStream<Path> all = Files.newDirectoryStream(users)) {
             for (Path user : all) {
                 Path mine = user.resolve("p" + projectId);
-                if (user.getFileName().toString().matches("u\\d+") && isRealDirectory(user)
+                if (user.getFileName().toString().matches("u[1-9]\\d*") && isRealDirectory(user)
                         && Files.exists(mine, LinkOption.NOFOLLOW_LINKS)) found.add(mine);
             }
         } catch (DirectoryIteratorException e) {

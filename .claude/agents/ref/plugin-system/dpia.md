@@ -8,4 +8,4 @@
 
 **Windows DPIA 运行环境（dev-board#1394）**：适配器子进程与 Java 环境检测入口都明确设置 `PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8`，前者控制上游默认文件读写、后者控制管道协议；不能只在 CI 设编码来掩盖产品问题。Windows LibreOffice 优先命令行 `soffice.com`，再兼容 `.exe`，显式配置仍受尊重。Windows Server 普通账户实测已发现 `.exe --version` 持续超时、`.com` 正常返回，完整新包回归以验收报告为准。
 
-**随案卷删除（dev-board#3020）**：删案卷后，宿主 `ProjectCleanupService` 按 `PluginCaseFiles` 删掉每个用户的 `plugin-data/dpia-workbench/u<用户>/p<案卷>`，从数据目录往下每一层都不跟随软链接；没删成的每分钟再试。这条路径由 `DpiaWorkbenchTools.run` 决定，两边要一起改。确认框靠 `GET /api/projects/{id}/also-deleted` 知道有没有评估材料（只有案卷负责人能问）；案卷里已导出的报告跟案卷文件走。禁用或卸载插件不影响这条清理。
+**随案卷删除（dev-board#3020）**：删案卷后，宿主 `ProjectCleanupService` 按 `PluginCaseFiles` 删掉每个用户的 `plugin-data/dpia-workbench/u<用户>/p<案卷>`，从数据目录往下每一层都不跟随软链接；没删成的每分钟再试。这条路径由 `DpiaWorkbenchTools.run` 决定，两边要一起改。确认框靠 `GET /api/projects/{id}/also-deleted` 知道有没有评估材料（只有案卷负责人能问）；从团队案件库移除时，桌面后端用 `GET /api/cloud/projects/{id}/library-also-deleted` 转问案件库同一个接口，连不上、老版本或回的不是布尔都算读不到，不能当成没有；案卷里已导出的报告跟案卷文件走。禁用或卸载插件不影响这条清理。

@@ -86,6 +86,7 @@ export default {
   "deleteRecordingsHere": "Transkrip rekaman perkara ini juga akan dihapus; ekspor dahulu yang Anda perlukan.",
   "deleteAssessmentsAlso": "Materi penilaian pelindungan data perkara ini juga akan dihapus dan tidak dapat dipulihkan; ekspor dahulu laporan yang Anda perlukan dan simpan di tempat lain.",
   "deleteAssessmentsMaybe": "Tidak dapat memeriksa apakah perkara ini memiliki materi penilaian pelindungan data. Jika ada, materi itu juga akan dihapus dan tidak dapat dipulihkan.",
+  "deleteAssessmentsInLibrary": "Menghapus dari Pustaka Kasus Tim juga menghapus materi penilaian pelindungan data yang tersimpan di sana dan tidak dapat dipulihkan; ekspor dahulu laporan yang Anda perlukan dan simpan di tempat lain.",
   "deleteAssistantHere": "Pertanyaan klien kepada asisten AI dan catatan yang telah diterbitkan juga akan dihapus. Tindakan ini tidak dapat dibatalkan.",
   "deleteAssistantHereMaybe": "Tidak dapat memeriksa apakah kasus ini memiliki asisten AI untuk klien. Jika ada, pertanyaan klien dan catatan yang telah diterbitkan juga akan dihapus.",
   "deleteKeeps": "Catatan biaya tetap disimpan, tanpa isi kasus.",

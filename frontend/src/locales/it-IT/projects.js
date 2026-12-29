@@ -86,6 +86,7 @@ export default {
   "deleteRecordingsHere": "Verranno eliminate anche le trascrizioni delle registrazioni di questo fascicolo: esporta prima quelle che ti servono.",
   "deleteAssessmentsAlso": "Verrà eliminato anche il materiale di valutazione sulla protezione dei dati di questo fascicolo, senza possibilità di recupero: esporta prima i rapporti che ti servono e salvali altrove.",
   "deleteAssessmentsMaybe": "Non è stato possibile verificare se questo fascicolo contiene materiale di valutazione sulla protezione dei dati. Se c’è, verrà eliminato anche quello, senza possibilità di recupero.",
+  "deleteAssessmentsInLibrary": "La rimozione dalla Raccolta fascicoli del team elimina anche il materiale di valutazione sulla protezione dei dati conservato lì, senza possibilità di recupero: esporta prima i rapporti che ti servono e salvali altrove.",
   "deleteAssistantHere": "Verranno eliminate anche le domande poste dai clienti all'assistente IA e le note pubblicate. Questa azione non può essere annullata.",
   "deleteAssistantHereMaybe": "Non è stato possibile verificare se questo fascicolo ha un assistente IA per i clienti. Se c'è, verranno eliminate anche le domande dei clienti e le note pubblicate.",
   "deleteKeeps": "I registri dei costi vengono conservati, senza contenuti del fascicolo.",

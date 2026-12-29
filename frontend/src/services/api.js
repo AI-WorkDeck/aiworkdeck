@@ -4975,6 +4975,11 @@ export function removeFromCaseLibrary(projectId) {
   return request({ url: `/api/cloud/projects/${projectId}/remove-from-library`, method: 'POST' })
 }
 
+// dev-board#3020：移除之前先问案件库那份有没有评估材料，回 { data: { assessments } }；连不上或老版本案件库会报错
+export function getLibraryAlsoDeleted(projectId) {
+  return request({ url: `/api/cloud/projects/${projectId}/library-also-deleted`, method: 'GET' })
+}
+
 export function getCloudStatus(projectId) {
   return observeCloudConnectivity(projectId, 'status', () =>
     request({ url: `/api/cloud/projects/${projectId}/status`, method: 'GET' }))
