@@ -30,6 +30,11 @@ public class TtsService {
 
     private static final Logger logger = LoggerFactory.getLogger(TtsService.class);
     private static final String TEMP_AUDIO_DIR = System.getProperty("java.io.tmpdir") + File.separator + "awd_tts_audio";
+    /**
+     * The first reading after kokoro-service starts also loads the model: 62-107 s on a Windows 11 PC, and an idle
+     * stop makes that happen again (dev-board#2226). Must stay below the frontend's TTS_TIMEOUT.
+     */
+    static final int READ_TIMEOUT_MS = 180_000;
 
     private final SystemSettingService systemSettingService;
 
@@ -54,7 +59,7 @@ public class TtsService {
         org.springframework.http.client.SimpleClientHttpRequestFactory factory =
                 new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10_000);
-        factory.setReadTimeout(60_000);
+        factory.setReadTimeout(READ_TIMEOUT_MS);
         return new RestTemplate(factory);
     }
 

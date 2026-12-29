@@ -8,6 +8,7 @@ dev-board#2226、#2219。涉及 `desktop/main/services/{service-ensure,service-i
 - 两条启动入口走同一个 ensurer：界面 `host.services.ensure`（IPC `checkba:service-ensure`，算手动，跳过退避）；后端 `LocalServiceStarter` 向主进程的 `POST /ensure` 发 `{"names":[…]}`，回 `{results:{<服务名>:{ok,disabled,message}}}`。
 - 该入口只听 `127.0.0.1` 随机端口，令牌每次启动随机生成，经 `AWD_SERVICE_ENSURE_URL` / `AWD_SERVICE_ENSURE_TOKEN` 注入后端。只有打包版注入；没有这两个变量时（开发态、服务器版）后端不请求启动，沿用原来直连服务的行为。
 - 启动等待上限（`startTimeoutMs`）：PPTX 90 秒，MinerU 180 秒，Kokoro 与 ASR 60 秒。PPTX 原为 30 秒，2 核 8 GB 的 Windows 机器实测不够，会被判失败并结束；`service-ensure.test.js` 守住每个服务不少于 60 秒。
+- 服务起来不等于能用：Kokoro 第一次合成才载入模型，Win11 真机上用过 60 秒以上。后端等合成结果的上限因此是 180 秒（`TtsService.READ_TIMEOUT_MS`，原 60 秒会报「音频未能准备完成」），前端 `TTS_TIMEOUT` 要比它长。
 - 启动失败后自动请求按 30、60、120、300 秒退避，期间直接返回上次的错误；用户手动点击立即重试，成功后清零。
 - 点击先到后端的入口，由控制器调 `LocalServiceStarter.userAsked(服务名)`（同一令牌的 `POST /clicked`）：只结束退避，不启动；随后的请求才真启动。点击时正有一次启动在途且失败，下一次请求也立即启动。已接：转写提交与重试、录音文件转写、朗读、PPT 生成与补页、对话发消息（聊天里说「再试一次」）。**新增由点击触发、经后端用到这些服务的入口要照接**；录音结束自动转写、自动访谈、音色列表、轮询不许调，否则退避失效。
 - 扫描识别在启动阶段取消：界面与队列立刻放开，启动本身继续（别处可能也在等），结果没人读，不影响下一批。
