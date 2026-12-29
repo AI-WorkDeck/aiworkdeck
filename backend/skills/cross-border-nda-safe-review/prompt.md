@@ -87,7 +87,7 @@
   - **删除**：newText 传空字符串。
   - 回执说原文已变，就重新查找；绝不退回全文替换。
 - **Word 插件**：`office_search` 后用 `office_replace_text`（Word 原生修订，填写 `reason`）；多处修改用一次 `office_replace_batch`。
-- **通过 AI WorkDeck 本机 MCP 服务器接入的外部 Agent** 用 `propose_revision`（`baseVersion` 填 `read_file` 返回的
+- **通过 [[brand]] 本机 MCP 服务器接入的外部 Agent** 用 `propose_revision`（`baseVersion` 填 `read_file` 返回的
   `version`；每条修改是逐字照抄的 `find` + `replace`）。律师接受前不写入文件，接受后以修订痕迹落入。它不是应用内工具，
   这里不要调用。
 - **绝不**整段重写、重新生成文档、另存干净稿或关闭修订。本会话看不到任何带修订痕迹的编辑工具时不要改文档，

@@ -6,6 +6,7 @@ package com.checkba.service.account;
 import com.checkba.controller.AuthController;
 import com.checkba.model.entity.User;
 import com.checkba.service.AdminAccessService;
+import com.checkba.service.LangText;
 import com.checkba.service.UserService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -46,6 +47,15 @@ public class MachineAccountGuard {
      * @throws IllegalArgumentException 会话无效（「未登录」）或非 admin（业务错误）
      */
     public void requireMachineScope(String sessionId) {
+        requireMachineScope(sessionId, "账户连接与权益同步属于服务器级配置，仅管理员账号可操作");
+    }
+
+    /** 同一判定，用在对整台服务器生效的设置上（匿名统计、文档属性、默认语言、撤回跨境同意、协议版本记录）。 */
+    public void requireServerSettingScope(String sessionId) {
+        requireMachineScope(sessionId, LangText.of("仅管理员可操作", "Administrator permission required"));
+    }
+
+    private void requireMachineScope(String sessionId, String refusal) {
         if (localMode) return;
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) {
@@ -58,7 +68,7 @@ public class MachineAccountGuard {
             throw new IllegalArgumentException("未登录");
         }
         if (!adminAccessService.isAdmin(user)) {
-            throw new IllegalArgumentException("账户连接与权益同步属于服务器级配置，仅管理员账号可操作");
+            throw new IllegalArgumentException(refusal);
         }
     }
 }

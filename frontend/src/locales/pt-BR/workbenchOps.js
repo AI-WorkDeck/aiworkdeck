@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "O OCR de captura de tela é suportado apenas na versão web",
   "loadStagingFailed": "Falha ao carregar os arquivos da área temporária",
   "addedToStaging": "Adicionado à área temporária",
-  "stagingFullTitle": "Área temporária cheia",
-  "learnMore": "Saiba mais",
-  "okKnown": "Entendi",
   "addToStagingFailed": "Falha ao adicionar à área temporária",
   "movedToRootFallback": "A pasta original não existe mais; movido para o diretório raiz",
   "removeFromStagingFailed": "Falha ao remover da área temporária",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Usar reconhecimento na nuvem",
   "ocrAlreadySearchable": "«{name}» já tem camada de texto e permite pesquisa; nenhum arquivo novo foi criado",
   "ocrStopped": "Interrompido; {count} arquivo(s) não processados",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Ações da aba",
     "close": "Fechar",
@@ -97,4 +93,6 @@ export default {
     "closeAll": "Fechar todas"
   },
   "rightPaneHint": "Arraste uma aba para cá, ou clique neste painel e abra um arquivo pelo Explorador.",
+  "recordingActiveTipWeb": "Seu tempo em arquivos e páginas da web é registrado por projeto no servidor e mantido por 180 dias, pronto para importar como lançamentos de horas. Clique para ver o registro; para pausar, use o botão de gravação na barra superior.",
+  "recordingDefaultOnBodyWeb": "O tempo em arquivos e páginas da web é registrado por projeto no servidor e mantido por 180 dias. Você pode importá-lo para sua planilha de horas no fim do mês.",
 }

@@ -3,6 +3,7 @@
 
 package com.checkba.service.tmeet;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.TencentMeetingRecord;
 import com.checkba.model.entity.TencentMeetingSyncConfig;
@@ -140,7 +141,7 @@ public class TencentMeetingService {
                     }
                 }
             } catch (Exception e) {
-                log.warn("拉取已结束会议列表告警: {}", e.getMessage());
+                log.warn("拉取已结束会议列表告警: {}", LogSafe.why(e));
             }
 
             try {
@@ -153,7 +154,7 @@ public class TencentMeetingService {
                     }
                 }
             } catch (Exception e) {
-                log.warn("拉取录制列表告警: {}", e.getMessage());
+                log.warn("拉取录制列表告警: {}", LogSafe.why(e));
             }
 
             totalFound = candidateMeetings.size();
@@ -188,14 +189,14 @@ public class TencentMeetingService {
                 try {
                     paragraphs = tmeetCliService.getTranscript(meeting.getMeetingId(), recordFileId);
                 } catch (Exception e) {
-                    log.warn("拉取逐字稿失败 (meetingId={}, fid={}): {}", meeting.getMeetingId(), recordFileId, e.getMessage());
+                    log.warn("拉取逐字稿失败 (meetingId={}, fid={}): {}", meeting.getMeetingId(), recordFileId, LogSafe.why(e));
                 }
 
                 TmeetSmartMinutes smartMinutes = null;
                 try {
                     smartMinutes = tmeetCliService.getSmartMinutes(recordFileId);
                 } catch (Exception e) {
-                    log.warn("拉取智能纪要失败 (fid={}): {}", recordFileId, e.getMessage());
+                    log.warn("拉取智能纪要失败 (fid={}): {}", recordFileId, LogSafe.why(e));
                 }
 
                 Set<String> speakers = new LinkedHashSet<>();
@@ -260,7 +261,7 @@ public class TencentMeetingService {
                     .build();
 
         } catch (Exception e) {
-            log.error("腾讯会议同步发生异常", e);
+            log.error("腾讯会议同步发生异常", LogSafe.trace(e));
             TencentMeetingSyncConfig fresh = getOrCreateConfig(userId);
             fresh.setLastSyncStatus("FAILED");
             fresh.setLastSyncMessage(LangText.of("同步失败: ", "Sync failed: ") + e.getMessage());
@@ -319,7 +320,7 @@ public class TencentMeetingService {
             }
             return sb.toString().trim();
         } catch (Exception e) {
-            log.warn("解析逐字稿 JSON 失败: {}", e.getMessage());
+            log.warn("解析逐字稿 JSON 失败: {}", LogSafe.why(e));
             return "";
         }
     }

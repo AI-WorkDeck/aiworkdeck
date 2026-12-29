@@ -3,6 +3,7 @@
 
 package com.checkba.service.feedback;
 
+import com.checkba.util.LogSafe;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -98,7 +99,7 @@ public class VoiceTranscriptionService {
             JsonNode text = node.get("text");
             return text == null ? "" : text.asText("");
         } catch (Exception e) {
-            log.warn("语音转写失败（附件仍已保存）: {}", e.toString());
+            log.warn("语音转写失败（附件仍已保存）: {}", LogSafe.why(e));
             return "";
         }
     }

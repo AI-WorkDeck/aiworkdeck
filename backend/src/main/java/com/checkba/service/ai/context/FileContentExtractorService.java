@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.context;
 
+import com.checkba.util.LogSafe;
 import com.checkba.config.AiContextProperties;
 import com.checkba.service.OcrService;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -81,7 +82,7 @@ public class FileContentExtractorService {
         }
 
         if (file.length() > maxFileSize()) {
-            log.warn("File skipped due to size limit ({} > {}): {}", file.length(), maxFileSize(), file.getName());
+            log.warn("File skipped due to size limit ({} > {}): {}", file.length(), maxFileSize(), LogSafe.chars(file.getName()));
             return "[System: File skipped - exceeds size limit]";
         }
 
@@ -94,7 +95,7 @@ public class FileContentExtractorService {
                 return "";
             }
         } catch (Exception e) {
-            log.warn("Failed to extract text from file: {}", fileName, e);
+            log.warn("Failed to extract text from file: {}", LogSafe.chars(fileName), e);
             return "[System: Error reading file content]";
         }
     }
@@ -157,21 +158,21 @@ public class FileContentExtractorService {
         String ext = getExtension(fileName);
         
         if (!isOcrSupported(fileName)) {
-            log.warn("File type not supported for OCR: {}", fileName);
+            log.warn("File type not supported for OCR: {}", LogSafe.chars(fileName));
             return "[System: 该文件类型不支持 OCR]";
         }
 
         if (file.length() > maxFileSize()) {
-            log.warn("File skipped due to size limit ({} > {}): {}", file.length(), maxFileSize(), file.getName());
+            log.warn("File skipped due to size limit ({} > {}): {}", file.length(), maxFileSize(), LogSafe.chars(file.getName()));
             return "[System: 文件超过大小限制]";
         }
 
         try {
             if ("pdf".equals(ext)) {
                 // PDF：先 PDFBox 抽文字层，抽不出才逐页渲染 + OCR
-                log.info("Extracting PDF text for file: {} (size={} bytes)", fileName, file.length());
+                log.info("Extracting PDF text for file: {} (size={} bytes)", LogSafe.chars(fileName), file.length());
                 String result = extractTextFromPdfWithOcr(file, displayName, fileId);
-                log.info("Completed PDF extraction for file: {}. Result length: {}", fileName, result.length());
+                log.info("Completed PDF extraction for file: {}. Result length: {}", LogSafe.chars(fileName), result.length());
                 return result;
             } else {
                 // Image: 直接 OCR
@@ -179,15 +180,15 @@ public class FileContentExtractorService {
                 if (blocked != null) {
                     return "[System: " + blocked + "]";
                 }
-                log.info("Starting Image OCR for file: {}", fileName);
+                log.info("Starting Image OCR for file: {}", LogSafe.chars(fileName));
                 byte[] bytes = Files.readAllBytes(file.toPath());
                 String base64 = Base64.getEncoder().encodeToString(bytes);
                 OcrResult result = ocrService.recognizeGeneral(base64);
-                log.info("Completed Image OCR for file: {}. Text length: {}", fileName, result.getText().length());
+                log.info("Completed Image OCR for file: {}. Text length: {}", LogSafe.chars(fileName), result.getText().length());
                 return result.getText();
             }
         } catch (Exception e) {
-            log.error("OCR extraction failed for: {}", fileName, e);
+            log.error("OCR extraction failed for: {}", LogSafe.chars(fileName), e);
             return "[System: OCR 识别失败: " + e.getMessage() + "]";
         }
     }
@@ -210,7 +211,7 @@ public class FileContentExtractorService {
             String textLayer = readTextLayer(document, pdfFile.getName());
             if (PdfTextLayer.isUsable(textLayer)) {
                 log.info("PDF {} has a usable text layer ({} chars), skipping OCR entirely",
-                        pdfFile.getName(), textLayer.length());
+                        LogSafe.chars(pdfFile.getName()), textLayer.length());
                 return textLayer;
             }
             // 文字层不可用才需要云端 OCR；带文字层的 PDF 不受同意设置影响（不上传、不计费）
@@ -242,7 +243,7 @@ public class FileContentExtractorService {
                         allText.append(result.getText()).append("\n\n");
                     }
                 } catch (Exception e) {
-                    log.warn("Failed to OCR page {} of {}", page + 1, pdfFile.getName(), e);
+                    log.warn("Failed to OCR page {} of {}", page + 1, LogSafe.chars(pdfFile.getName()), e);
                     allText.append("--- 第 ").append(page + 1).append(" 页 (OCR 失败) ---\n\n");
                 }
             }
@@ -267,7 +268,7 @@ public class FileContentExtractorService {
             String text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
             return text == null ? "" : text;
         } catch (Exception e) {
-            log.warn("Failed to read the text layer of {}, falling back to OCR: {}", fileName, e.toString());
+            log.warn("Failed to read the text layer of {}, falling back to OCR: {}", LogSafe.chars(fileName), e.toString());
             return "";
         }
     }

@@ -1,9 +1,9 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# DPIA 工作台的 AI WorkDeck 适配
+# DPIA 工作台的 [[brand]] 适配
 
 本插件复用朱玲凤 / The-Data-Galaxy 的 DSH DPIA Workbench，固定上游 0.3.11-beta.6。
-这是 AI WorkDeck 原生执行会话，不是 DeepSeek Harness。不安装、不调用 DSH。
+这是 [[brand]] 原生执行会话，不是 DeepSeek Harness。不安装、不调用 DSH。
 
 工作台开始按钮发起的消息包含案件 ID 和冻结任务。首先使用 `dpia_workbench_task`
 的 `context` 操作取得 requestId，随后 `read` 读取 `skill/SKILL.md` 和其当前阶段所需引用。

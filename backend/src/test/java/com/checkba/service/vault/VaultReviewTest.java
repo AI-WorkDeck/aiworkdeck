@@ -258,7 +258,7 @@ class VaultReviewTest {
         vault.create("备忘录/团建.md", "# 团建\n周五聚餐。\n", false);
         review.setTeamForTest(new VaultReviewService.Team(true, "组", "", 3, "ADMIN", "acc-lin", "林"));
         String[] seen = new String[2];
-        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, (u, sys, user) -> {
+        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(), (u, sys, user) -> {
             seen[0] = sys;
             seen[1] = user;
             return "```json\n{\"answer\":\"代表接收方时赔偿直接损失、以约定金额为上限。\",\"used\":[{\"path\":\"范本/保密协议（接收方版）.md\",\"where\":\"第六条\"},"
@@ -278,16 +278,32 @@ class VaultReviewTest {
         assertFalse(seen[1].contains("awd-review"), "front-matter is not sent to the model");
     }
 
+    /** Counted but not read, so the answer says one note was left out (dev-board#2801). */
+    @Test
+    void askLeavesOutACopyOfAFileKeptFromTheAi() throws Exception {
+        vault.create("范本/a.md", VaultReview.withProps("# 甲\n正文甲\n", Map.of(VaultReview.SOURCE_UID, "u1")), false);
+        vault.create("范本/b.md", "# 乙\n正文乙\n", false);
+        String[] seen = new String[1];
+        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.keeping("u1"),
+                (u, sys, user) -> { seen[0] = user; return "{\"answer\":\"乙\",\"used\":[{\"path\":\"范本/a.md\"}]}"; });
+        VaultAskService.Answer a = asker.ask(1L, "正文写了什么？");
+        assertFalse(seen[0].contains("正文甲") || seen[0].contains("a.md"), seen[0]);
+        assertTrue(seen[0].contains("正文乙"));
+        assertEquals(2, a.total());
+        assertEquals(1, a.read());
+        assertEquals(0, a.sources().size());
+    }
+
     @Test
     void askOnAnEmptyVaultDoesNotCallTheModel() throws Exception {
-        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review,
+        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(),
                 (u, s, q) -> { throw new AssertionError("no model call"); });
         assertEquals(0, asker.ask(1L, "随便问").total());
     }
 
     @Test
     void aSummaryFailureDoesNotBlockSaving() {
-        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review,
+        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(),
                 (u, s, q) -> { throw new IllegalStateException("offline"); });
         assertNull(asker.summary(1L, "# 文件\n内容"));
     }

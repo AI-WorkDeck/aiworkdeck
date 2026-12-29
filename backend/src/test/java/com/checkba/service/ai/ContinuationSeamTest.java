@@ -46,4 +46,16 @@ class ContinuationSeamTest {
                 AgentOrchestrator.joinContinuation(prefix, prefix
                         + "<final>6. **付款方式与节点**\n   明确预付款比例，应设计成“先验收后付款”的流程。\n\n7. **违约责任**</final>"));
     }
+
+    @Test
+    void theSavedRowDropsAPreambleOnlyWithAnExactRestart() {
+        String prefix = "<final>三、原告未采取合理措施减轻损失\n根据《民法典》第五百九十一条之规";
+        String preamble = "好的，我接着上一段被截断的内容继续撰写：\n\n";
+        String restarted = "三、原告未采取合理措施减轻损失\n根据《民法典》第五百九十一条之规定，应当减轻损失。";
+        assertEquals(prefix + "定，应当减轻损失。</final>",
+                AgentOrchestrator.joinContinuation(prefix, prefix + "<final>" + preamble + restarted + "</final>"));
+        String proper = preamble + "定，应当减轻损失。";
+        assertEquals(prefix + proper + "</final>",
+                AgentOrchestrator.joinContinuation(prefix, prefix + "<final>" + proper + "</final>"));
+    }
 }

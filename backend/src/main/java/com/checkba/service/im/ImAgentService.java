@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.im;
 
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.LangText;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
@@ -44,6 +45,10 @@ public class ImAgentService {
     private com.checkba.service.ProjectMemberService projectPermissions;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private ImSharedProjectContext sharedProjects;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.ProjectFileRepository projectFiles;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.RememberedAiMarkRepository purgedMarks;
 
     @org.springframework.beans.factory.annotation.Autowired
     public ImAgentService(ImConversationRepository conversations, ImMemberRepository members,
@@ -165,7 +170,8 @@ public class ImAgentService {
         ImAgentTurn turn=turns.findById(id).orElse(null);
         if (turn!=null && !"failed".equals(turn.getStatus())) return receipt(turn);
         if (turn!=null && turn.getAttempts()>=3) throw bad(com.checkba.service.LangText.of("此消息已重试三次，请重新发送消息", "This message has been retried three times; please send a new message"));
-        // Lock order is conversation -> requester. Different conversations cannot race this user's admission.
+        // ImService already holds the requester's row, taken before the conversation (dev-board#2967 lock order).
+        // Different conversations cannot race this user's admission.
         users.lockStorageOwner(userId).orElseThrow(()->bad(com.checkba.service.LangText.of("用户不存在", "User not found")));
         if (turns.existsByConversationIdAndStatusIn(c.getId(),ACTIVE)) throw bad(com.checkba.service.LangText.of("助手正在回复，请稍后再试", "Assistant is currently replying; please try again later"));
         if (turns.existsByRequestedByAndStatusIn(userId,ACTIVE) || turns.countByRequestedByAndUpdatedAtAfter(userId,Instant.now().minusSeconds(60))>=6)
@@ -204,7 +210,7 @@ public class ImAgentService {
     }
 
     private record Snapshot(String conversationId,Long userId,String scope,String scopeKey,String name,
-                            String title,boolean privateChat,Long projectId,String audience,List<Long> readers,String question,String context,List<AttachmentRef> files) {}
+                            String title,boolean privateChat,Long projectId,String audience,List<Long> readers,List<Long> clients,String question,String context,List<AttachmentRef> files) {}
     private record AttachmentRef(String id,String name) {}
 
     private void generate(long sourceId,String projectContext) {
@@ -246,7 +252,7 @@ public class ImAgentService {
                 } catch (RuntimeException unavailable) {shared += LangText.of("\n部分共享资料本次未读取。", "\nSome shared materials were not read this time.");}
             }
             ImSharedProjectContext.Prepared projectMaterial = sharedProjects != null && !snapshot.privateChat() && "project".equals(snapshot.scope())
-                    ? sharedProjects.prepare(snapshot.projectId(), snapshot.readers(), snapshot.question()) : null;
+                    ? sharedProjects.prepare(snapshot.projectId(), snapshot.readers(), snapshot.clients(), snapshot.question()) : null;
             String context=snapshot.context()+attachmentContext(snapshot);
             if (projectMaterial != null) context += projectMaterial.text();
             if (!shared.isBlank()) context+=LangText.of("\n所选层级的共享记忆（未读取下属项目）：\n", "\nShared memory of the selected scope (child projects have not been read):\n")+shared;
@@ -254,9 +260,9 @@ public class ImAgentService {
             requireProjectReplyAccess(snapshot.projectId(),snapshot.userId());
             String prompt=context;
             String answer=PlatformAiUserScope.call(snapshot.userId(),()-> {
-                var platform=models.getPlatformChatModel(Duration.ofSeconds(45),1800);
+                var platform=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformChatModel(Duration.ofSeconds(45),1800));
                 var response=platform.model().generate(
-                        SystemMessage.from("你是AI WorkDeck的"+snapshot.name()+"。你是明确标识的AI成员，不是真人律师。"
+                        SystemMessage.from(LangText.zh("你是[[brand]]的")+snapshot.name()+"。你是明确标识的AI成员，不是真人律师。"
                                 +"仅根据这次提供的会话和资料进行只读讨论。没有编辑、发送、联网、检索文件或任何其他工具；不得声称已执行操作。"
                                 +"不知道的事实应明确说明并索取必要信息。附件仅提供名称时，明确未读取正文。"
                                 +"项目标识只是沟通范围，不赋予读取项目、其他群、其他团队或律所材料的权限。"
@@ -316,14 +322,24 @@ public class ImAgentService {
                 fingerprint.append('|').append(m.getAttachmentId()).append(':').append(uploadedBy).append(':').append(visible).append(':').append(a[3]);
                 boolean readable=Boolean.TRUE.equals(c.getAgentPrivate())
                         ? !Boolean.TRUE.equals(client.get(userId)) || userId.equals(uploadedBy) || visible : visible;
-                if (readable) {
+                if (readable && keptFromAi((String)a[7],(String)a[1])) {
+                    fingerprint.append("|kept-from-ai");
+                    context.append("附件：").append(ProjectFileAccessService.aiBlockedNotice()).append('\n');
+                } else if (readable) {
                     context.append("可读附件名称：").append(clip((String)a[1],180)).append("（正文是否读取以附件材料段说明为准）\n");
                     if (readableFiles.stream().noneMatch(file -> file.id().equals(m.getAttachmentId()))) readableFiles.add(new AttachmentRef(m.getAttachmentId(),(String)a[1]));
                 } else context.append("此消息包含未向全体成员开放的附件；附件名称和正文均未提供。\n");
             }
         }
         return new Snapshot(c.getId(),userId,c.getAgentScope(),c.getAgentScopeKey(),c.getAgentName(),c.getTitle(),
-                Boolean.TRUE.equals(c.getAgentPrivate()),projectAssociation(c),fingerprint.toString(),List.copyOf(readers),history.stream().filter(message -> message.getId() == sourceId).map(ImMessage::getText).filter(Objects::nonNull).findFirst().orElse(""),clip(context.toString(),44000),List.copyOf(readableFiles));
+                Boolean.TRUE.equals(c.getAgentPrivate()),projectAssociation(c),fingerprint.toString(),List.copyOf(readers),client.keySet().stream().filter(client::get).toList(),history.stream().filter(message -> message.getId() == sourceId).map(ImMessage::getText).filter(Objects::nonNull).findFirst().orElse(""),clip(context.toString(),44000),List.copyOf(readableFiles));
+    }
+
+    /** An attachment sent from a project is a copy of that file (dev-board#2801); one uploaded from the disk has no mark. */
+    private boolean keptFromAi(String sourceFileUid,String name) {
+        if (com.checkba.service.sensitive.SensitiveRecoveryKit.isRecoveryFile(name)) return true;
+        if (sourceFileUid==null || sourceFileUid.isBlank()) return false;
+        return projectFiles==null || purgedMarks==null || projectFiles.isAiBlockedUid(sourceFileUid) || purgedMarks.existsByFileUid(sourceFileUid);
     }
 
     private String attachmentContext(Snapshot snapshot) {
@@ -333,6 +349,7 @@ public class ImAgentService {
         for (AttachmentRef ref:snapshot.files().subList(start,snapshot.files().size())) {
             ImAttachment file=attachments.findById(ref.id()).orElseThrow(()->bad("attachment changed"));
             text.append("\n附件材料：").append(ref.name()).append('\n');
+            if (keptFromAi(file.getSourceFileUid(),file.getName())) throw bad("attachment changed");
             if (file.getSize()>ImService.MAX_FILE_BYTES) {text.append("未读取：文件超过8MiB。\n");continue;}
             try {
                 String body=extractor.extractBytes(ref.name(),file.getContent());
@@ -376,15 +393,18 @@ public class ImAgentService {
     }
 
     private static String failureMessage(Exception failure) {
+        // 缺跨境单独同意不是额度问题：原样说清楚（dev-board#2650）
+        if (failure instanceof com.checkba.service.account.AccountException account
+                && com.checkba.service.ai.CrossBorderConsentService.REASON.equals(account.getReason())) return account.getMessage();
         if (failure instanceof com.checkba.service.account.AccountException account) return switch(account.getKind()) {
-            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接AI WorkDeck账户后重试", "Please reconnect your AI WorkDeck account and try again");
-            case CONFLICT -> com.checkba.service.LangText.of("当前账户的AI额度不可用，请检查账户余额与额度后重试", "AI quota is unavailable for this account; please check your balance and quota and try again");
+            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.branded("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
+            case CONFLICT -> com.checkba.service.LangText.of("当前账户的余额不可用，请检查账户余额后重试", "The balance of this account is unavailable; please check it and try again");
             case NETWORK -> com.checkba.service.LangText.of("账户服务暂时无法连接，请稍后重试", "Account service is temporarily unreachable; please try again later");
             default -> com.checkba.service.LangText.of("账户暂时无法使用AI，请检查账户设置后重试", "Account cannot use AI right now; please check your account settings and try again");
         };
         if (failure instanceof com.checkba.service.platform.GatewayException gateway) return switch(gateway.getKind()) {
-            case NO_CREDITS -> com.checkba.service.LangText.of("账户Credits余额不足，充值后重试", "Insufficient account Credits balance; please top up and try again");
-            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接AI WorkDeck账户后重试", "Please reconnect your AI WorkDeck account and try again");
+            case NO_CREDITS -> com.checkba.service.account.TopUp.text("creditsUsedUp", "账户余额不足，充值后重试", "Your balance is insufficient; please top up and try again");
+            case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.branded("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");
             default -> com.checkba.service.LangText.of("AI服务暂时不可用，请稍后重试", "AI service is temporarily unavailable; please try again later");
         };
         return com.checkba.service.LangText.of("助手未能完成回复，或会话权限已变化。请检查后重试", "Assistant could not complete the reply, or conversation permissions changed. Please check and try again");

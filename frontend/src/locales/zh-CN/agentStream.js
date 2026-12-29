@@ -25,11 +25,14 @@ export default {
   // 发送防重入 toast
   alreadyStreamingToast: 'AI 正在执行中，请等待完成或点击停止',
   // 错误提示
-  regionBlockedNotice: '> **该模型在当前网络环境不可用**：境外模型在境内网络会被服务商按地域拒绝。可在设置中改用 AI WorkDeck 云端通道，或换成标注“境内外均可用”的模型后重新发送。',
-  quotaExhaustedNotice: '> **AI 服务额度不足**：当前通道的余额或配额已用完。使用自备 Key 时请到服务商（如 OpenRouter）充值；使用 AI WorkDeck 云端通道时请到官网账户页检查额度分配。',
+  regionBlockedNotice: '> **该模型在当前网络环境不可用**：境外模型在境内网络会被服务商按地域拒绝。可在设置中改用 [[brand]] 云端通道，或换成标注“境内外均可用”的模型后重新发送。',
+  "quotaExhaustedNoTopUp": "> **AI 服务余额不足**：当前通道的余额或配额已用完。请联系本服务的运营方。",
+  quotaExhaustedNotice: '> **AI 服务余额不足**：当前通道的余额或配额已用完。使用自备 Key 时请到服务商（如 OpenRouter）充值；使用 [[brand]] 云端通道时请到官网账户页查看余额。',
   contextOverflowNotice: '> **对话上下文超出模型窗口**：已尝试自动压缩仍超限。建议开启新对话继续，或减少一次携带的文件数量与长度。',
   networkUnreachableNotice: '> **网络连接异常**：连不上 AI 服务，可能是网络断开或网络设置有问题。请检查网络后重新发送这条消息。',
   dataPolicyUnavailableNotice: '> **模型暂时不可用**：请稍后重试，或换一个模型。',
+  emptyAnswerNotice: '> 模型这次没有给出回答。请再发一次，或换一个模型。已完成的步骤照常计入用量。',
+  emptyAnswerAfterChangeNotice: '> 模型可能已经改动了部分内容，但没有给出说明。请先查看文件和日程，再决定是否重新发送。已完成的步骤照常计入用量。',
   interruptedRunEndedNotice: '> **连接曾中断**：断线期间这一轮已在后台结束，上面显示的内容可能不完整。刷新页面或重新打开这个会话可查看完整记录。',
   internalErrorNotice: '> **本轮执行被内部错误中断**：已完成的操作与工具执行过程都已保存，可在历史里查看。请再发一次消息继续；如果反复出现，请通过右下角反馈把这段对话发给我们。',
   // 子任务进度行
@@ -46,6 +49,7 @@ export default {
   docStreamReasonFlushFailed: 'stream_flush 失败',
   docStreamReasonBlocked: '内容没能写进文档',
   docStreamReasonNoBody: '模型没有向文档输出任何正文',
+  docStreamReasonNoTracking: '这份文档不能留修订痕迹，所以没有写入',
   docStreamReasonNothingReceived: '文档没有收到任何内容',
   missingFileIdError: '缺少文件ID',
   fileNotFoundError: '文件不存在',
@@ -79,6 +83,6 @@ export default {
   "bqtInsufficientPoints": "包晴天积分不足，请在包晴天 App 充值积分后重试。",
   "bqtOutstandingDebt": "此前有一笔扣点未成功。请在包晴天 App 充值积分，然后联系客服处理。",
   "bqtUnavailable": "包晴天服务暂时不可用，请稍后重试。",
-  "bqtRechargeViaBqt": "包晴天会员请在包晴天 App 充值或续费，AI WorkDeck 内不提供充值。",
+  "bqtRechargeViaBqt": "包晴天会员请在包晴天 App 充值或续费，[[brand]] 内不提供充值。",
   "stopConfirmedWithEdits": "已停止。已完成 {count} 次文档修改。"
 }

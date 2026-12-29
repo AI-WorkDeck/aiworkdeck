@@ -3,6 +3,7 @@
 
 package com.checkba.service.tabular;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
@@ -365,7 +366,7 @@ public class TabularColumnAuthoringService {
         Map<String, Object> ai = extractionRunService.aiStatus(userId);
         if (!Boolean.TRUE.equals(ai.get("ready"))) {
             throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
-                    ? LangText.of("请先登录 AI WorkDeck 账户", "Sign in to your AI WorkDeck account first")
+                    ? LangText.branded("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
                     : "no_balance".equals(ai.get("reason"))
                     ? LangText.of("账户余额不足", "Your account balance is used up")
                     : LangText.of("AI 暂不可用", "AI is not available right now"));
@@ -380,7 +381,7 @@ public class TabularColumnAuthoringService {
         try {
             return PlatformAiUserScope.call(userId, () -> chatModelFactory.getAuxChatModel(CALL_TIMEOUT));
         } catch (Exception e) {
-            log.warn("tabular authoring: no model for user {}: {}", userId, e.toString());
+            log.warn("tabular authoring: no model for user {}: {}", userId, LogSafe.why(e));
             throw new PluginBridgeException("ai_unavailable", LangText.of("AI 暂不可用", "AI is not available right now"));
         }
     }
@@ -391,15 +392,16 @@ public class TabularColumnAuthoringService {
         try {
             r = PlatformAiUserScope.call(userId, () -> model.generate(msgs));
         } catch (Exception e) {
-            log.warn("{} model call failed: {}", opName, cap(String.valueOf(e.getMessage()), 300));
+            log.warn("{} model call failed: {}", opName, LogSafe.why(e));
             throw new PluginBridgeException("ai_unavailable", LangText.of("AI 生成建议失败，请重试", "AI request failed; please try again"));
         }
         try {
             if (r != null && r.tokenUsage() != null) {
-                tokenUsageService.recordUsageReturningId(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
+                tokenUsageService.recordUsageReturningId(projectId, userId,
+                        chatModelFactory.modelIdOf(model), r.tokenUsage(), null);
             }
         } catch (Exception e) {
-            log.warn("{} usage record failed: {}", opName, e.toString());
+            log.warn("{} usage record failed: {}", opName, LogSafe.why(e));
         }
         return r == null || r.content() == null ? null : r.content().text();
     }
@@ -417,6 +419,7 @@ public class TabularColumnAuthoringService {
         for (ProjectFile pf : projectFiles.findAllById(ids)) {
             if (pf == null || !projectId.equals(pf.getProjectId())) continue;
             if (Boolean.TRUE.equals(pf.getIsDeleted()) || pf.getDeletedAt() != null) continue;
+            if (!com.checkba.service.ProjectFileAccessService.canAiRead(pf)) continue; // the names go into the prompt (dev-board#2801)
             if (pf.getName() != null && !pf.getName().isBlank()) {
                 names.add(pf.getName().trim());
             }

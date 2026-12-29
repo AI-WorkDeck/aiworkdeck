@@ -3,13 +3,13 @@
 <template>
   <view class="file-tree" tabindex="0" @keydown="handleKeyDown" @mousedown="focusTree" @click="focusTree">
 
-    <!-- AI WorkDeck Style Modals System -->
+    <!-- Modals -->
     <!-- 删除确认（单个/批量、软删/硬删）走应用内对话框 AwdDialog（showDeleteConfirmDialog
          方法里的 showDialog 调用），不再是这里内联的 awd-dialog-mask：这块以前只认 @tap，
          Esc 不关（BUG-10，v0.49.0 真机批次 I）。 -->
 
     <!-- 4. Manage Tags Modal -->
-    <view v-awd-modal v-if="showTagEditDialog" class="awd-dialog-mask" @tap="showTagEditDialog = false">
+    <view v-awd-modal v-if="showTagEditDialog" class="awd-dialog-mask awd-scrim" @tap="showTagEditDialog = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row is-stacked">
@@ -55,14 +55,14 @@
     </view>
 
     <!-- 5. Tag Manager (Global) -->
-    <view v-awd-modal v-if="showTagManager" class="awd-dialog-mask" style="z-index: 3100;" @tap="showTagManager = false">
+    <view v-awd-modal v-if="showTagManager" class="awd-dialog-mask awd-scrim" style="z-index: 3100;" @tap="showTagManager = false">
        <view @tap.stop>
           <TagManager :project-id="projectId" @close="showTagManager = false" />
        </view>
     </view>
 
     <!-- 6. Folder Selector Popup (Nested) -->
-    <view v-awd-modal v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
+    <view v-awd-modal v-if="showFolderSelector" class="awd-dialog-mask awd-scrim" style="z-index: 3000;" @tap="showFolderSelector = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
@@ -146,7 +146,7 @@
       @contextmenu.prevent="closeContextMenu"
     >
       <view
-        class="context-menu"
+        class="context-menu awd-float"
         role="menu"
         :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
         @tap.stop
@@ -278,6 +278,16 @@
             </view>
             <text class="context-menu-text">{{ $t('fileTree.clientAccessTitle') }}</text>
           </view>
+          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle'" class="context-menu-item" @tap="handleFileAiAccess(contextMenu.targetItem)">
+            <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" stroke-linecap="round" stroke-linejoin="round"/>
+                <path v-if="!contextMenu.targetItem.aiBlocked" d="M4 4l16 16" stroke-linecap="round"/>
+                <circle v-else cx="12" cy="12" r="3"/>
+              </svg>
+            </view>
+            <text class="context-menu-text">{{ $t(contextMenu.targetItem.aiBlocked ? 'fileTree.aiAccessAllow' : 'fileTree.aiAccessBlock') }}</text>
+          </view>
         </view>
         <view class="context-menu-group">
           <view v-if="canPrintContext()" class="context-menu-item" @tap="handleContextPrint">
@@ -381,7 +391,7 @@
       </view>
       <view
         v-if="ctxSub"
-        class="context-menu context-menu-flyout"
+        class="context-menu context-menu-flyout awd-float"
         role="menu"
         :style="{ left: ctxSubPos.x + 'px', top: ctxSubPos.y + 'px' }"
         @tap.stop
@@ -422,7 +432,7 @@
       @tap="closeRecycleMenu"
       @contextmenu.prevent="closeRecycleMenu"
     >
-      <view class="context-menu recycle-context-menu" role="menu" :style="{ left: recycleMenu.x + 'px', top: recycleMenu.y + 'px' }" @tap.stop>
+      <view class="context-menu recycle-context-menu awd-float" role="menu" :style="{ left: recycleMenu.x + 'px', top: recycleMenu.y + 'px' }" @tap.stop>
         <view class="context-menu-group">
           <view class="context-menu-item" role="menuitem" @tap="onRecycleMenu('restore')">
             <text class="context-menu-text">{{ $t('fileTree.restore') }}</text>
@@ -458,7 +468,7 @@
 
       <!-- Sort Menu (Dropdown) -->
       <view v-if="showSortMenu" class="sort-menu-mask" @tap="showSortMenu = false">
-         <view class="sort-menu" @tap.stop>
+         <view class="sort-menu awd-float" @tap.stop>
             <view class="sort-item" :class="{ active: sortMode === 'name' }" @tap="setSortMode('name')">
                <text>{{ $t('fileTree.sortName') }}</text>
                <text v-if="sortMode === 'name'">✓</text>
@@ -586,6 +596,11 @@
                </text>
             </text>
             <text v-if="isTagView && renamingId !== item.id" class="tag-file-location" :title="tagFileLocation(item)">{{ tagFileLocation(item) }}</text>
+            <text
+              v-if="!item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
+              class="tree-item-due"
+              :title="$t('fileTree.aiAccessRefusal')"
+            >{{ $t('fileTree.aiAccessBadge') }}</text>
             <!-- C12：仅在本机（未共享）/ 仅在同事的电脑上 -->
             <text
               v-if="!item.isFolder && viewMode !== 'recycle' && localOnlyByFileId[item.id]"
@@ -731,6 +746,11 @@
                </text>
             </text>
             <text v-if="isTagView && renamingId !== item.id" class="tag-file-location" :title="tagFileLocation(item)">{{ tagFileLocation(item) }}</text>
+            <text
+              v-if="!item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
+              class="tree-item-due"
+              :title="$t('fileTree.aiAccessRefusal')"
+            >{{ $t('fileTree.aiAccessBadge') }}</text>
             <!-- C12：仅在本机（未共享）/ 仅在同事的电脑上 -->
             <text
               v-if="!item.isFolder && viewMode !== 'recycle' && localOnlyByFileId[item.id]"
@@ -851,7 +871,7 @@
     </view>
 
     <!-- Recycle Bin Dialog -->
-    <view v-if="showRecycleBin" class="form-dialog-mask" @tap="showRecycleBin = false">
+    <view v-if="showRecycleBin" class="form-dialog-mask awd-scrim" @tap="showRecycleBin = false">
       <view class="form-dialog-modal" @tap.stop>
          <view class="form-dialog-header">
            <text class="form-dialog-title">{{ $t('fileTree.recycleBin') }}</text>
@@ -872,7 +892,7 @@
 
 
     <!-- 重命名对话框 -->
-    <view v-if="showRenameDialog" class="dialog-overlay" @tap="showRenameDialog = false">
+    <view v-if="showRenameDialog" class="dialog-overlay awd-scrim" @tap="showRenameDialog = false">
       <view class="dialog-content" @tap.stop>
         <view class="dialog-header">
           <text class="dialog-title">{{ $t('fileTree.rename') }}</text>
@@ -900,6 +920,7 @@ import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, create
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
+import { askGuessedFiles, changeAiAccess } from '@/utils/aiAccess.js'
 import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles, collectSubtreeIds } from '@/utils/fileTreeRecycle.js'
 import { groupByParent, buildTreeFromGroups } from '@/utils/fileTreeBuild.js'
 import { evidenceRefCounts } from '@/services/api.js'
@@ -908,10 +929,10 @@ import { warmDragImage, applyDragImage } from '@/utils/dragImage.js'
 import { readArchiveEntryDrag, isArchiveEntryDrag } from '@/utils/archiveEntryDrag.js'
 import { importArchiveEntry } from '@/services/api.js'
 import { getCloudLocalOnly } from '@/services/api.js'
-import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile } from '@/utils/fileTreeExternalDrop.js'
+import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } from '@/utils/fileLocalDrag.js'
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
-import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle } from '@/utils/fileTreePdfActions.js'
+import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget } from '@/utils/fileTreePdfActions.js'
 import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
 import { isWithinSubmenuAim } from '@/utils/menuAim.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
@@ -968,6 +989,8 @@ export default {
       required: true
     },
     enableTagView: { type: Boolean, default: false },
+    // 宿主监听了 file-export-pdf 才开：没有内置引擎可走的宿主（文件选择器）照旧弹失败说明（dev-board#2608）。
+    builtInPdfExport: { type: Boolean, default: false },
     // 仅已确认的本机文件夹项目订阅磁盘变化；托管项目和文件选择器默认不订阅。
     watchLocalFiles: {
       type: Boolean,
@@ -1540,6 +1563,22 @@ export default {
         if (current()) this.fileAccessBusy = false
       }
     },
+    async handleFileAiAccess(item) {
+      this.closeContextMenu()
+      if (!item || item.isFolder || item.readOnly || this.viewMode === 'recycle' || this.fileAccessBusy) return
+      const projectId = this.projectId
+      const requestId = ++this.fileAccessRequest
+      const isCurrent = () => requestId === this.fileAccessRequest && String(projectId) === String(this.projectId)
+      this.fileAccessBusy = true
+      try {
+        const changed = await changeAiAccess({ projectId, file: item, blocked: !item.aiBlocked, isCurrent,
+          openSettings: opts => uni.$emit('awd:open-settings', opts),
+          openVault: path => uni.$emit('awd:open-vault', path ? { path } : {}) })
+        if (changed) await this.loadFiles()
+      } finally {
+        if (isCurrent()) this.fileAccessBusy = false
+      }
+    },
     // BUG-40：Plan 模式落盘的根目录物理名是英文 "AI Assistant Files"（后端契约，
     // ProjectOverviewService.AI_ARTIFACT_FOLDER_NAME，改物理名要动落盘路径/统计条剔除
     // 逻辑等多处后端代码，风险不小）。这里只在文件树的展示层加一个中文别名，
@@ -1690,9 +1729,14 @@ export default {
           // 过滤掉系统文件夹（在 allFiles 层面过滤，确保所有地方都不会显示）
           const hiddenNames = new Set(['.stagezone', '__staging_area__'])
           this.allFiles = (allFiles || []).filter(f => !hiddenNames.has(f.name))
+          // 整棵树确实写进来的是哪一次：概览借用 allFiles 之前凭它判断（卸载、被顶掉、失败时与 fileLoadRequest 对不上）
+          this._treeLoadedBy = requestId
 
           this.files = this.buildTreeView(this.allFiles, this.parentId)
           if (typeof this.saveSnapshotToCache === 'function') this.saveSnapshotToCache()
+          const here = () => String(projectId) === String(this.projectId)
+          askGuessedFiles({ projectId, files: this.allFiles.filter(f => !f.readOnly), isCurrent: here })
+            .then(changed => { if (changed) this.loadFiles() }).catch(() => {})
         } else {
           // 只加载当前文件夹下的文件
           let files = await getProjectFiles(projectId, this.parentId)
@@ -3201,8 +3245,14 @@ export default {
       } catch (e) {
         console.error('转 PDF 失败:', e)
         uni.hideLoading()
+        // 本机没有 LibreOffice（dev-board#2608）：直接走内置引擎，不先弹「转 PDF 失败」
+        const fallback = this.builtInPdfExport ? builtInPdfFallbackTarget(e, [item]) : null
+        if (fallback) {
+          if (this.projectId === projectId) this.$emit('file-export-pdf', fallback)
+          return
+        }
         uni.showModal(pdfConversionRecoveryOptions({
-          error: e, items: [item], t: (key) => this.$t(key),
+          error: e, items: [item], t: (key) => this.$t(key), canRecover: this.builtInPdfExport,
           openFile: (file) => this.$emit('file-open', file),
           exportFile: (file) => { if (this.projectId === projectId) this.$emit('file-export-pdf', file) },
         }))
@@ -3239,7 +3289,7 @@ export default {
         console.error('合并为 PDF 失败:', e)
         uni.hideLoading()
         uni.showModal(pdfConversionRecoveryOptions({
-          error: e, items, t: (key) => this.$t(key),
+          error: e, items, t: (key) => this.$t(key), canRecover: this.builtInPdfExport,
           openFile: (file) => this.$emit('file-open', file),
           exportFile: (file) => { if (this.projectId === projectId) this.$emit('file-export-pdf', file) },
         }))
@@ -4233,10 +4283,12 @@ export default {
       let failCount = 0
       let lastError = ''
       let sourceFailCount = 0
+      const savedAs = []
       for (const file of items) {
         try {
-          await importDroppedFile(file, host.fs, path => importLocalFile(projectId, path, targetParentId))
+          const result = await importDroppedFile(file, host.fs, path => importLocalFile(projectId, path, targetParentId))
           successCount++
+          if (savedUnderAnotherName(file.name, result?.data?.name)) savedAs.push(result.data.name)
         } catch (e) {
           failCount++
           if (e && e.dropCode) sourceFailCount++
@@ -4248,7 +4300,13 @@ export default {
         return
       }
       await this.loadFiles()
-      if (failCount === 0) {
+      if (savedAs.length) {
+        // 与现有文件只差大小写时后端加序号另存：说清实际文件名
+        const summary = failCount
+          ? [this.$t('fileTree.importPartialResult', { success: successCount, fail: failCount })]
+          : items.length > 1 ? [this.$t('fileTree.importSuccessCount', { count: successCount })] : []
+        uni.showToast({ title: [...summary, this.$t('editor.copySavedPlain', { name: savedAs.join(', ') })].join('\n'), icon: 'none', duration: 4000 })
+      } else if (failCount === 0) {
         uni.showToast({ title: this.$t('fileTree.importSuccessCount', { count: successCount }), icon: 'success', duration: 2000 })
       } else if (successCount === 0) {
         this.showErrorModal(lastError || this.$t('fileTree.importFileFailedRetry'), this.$t('fileTree.importFailed'))
@@ -5840,7 +5898,7 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-ite
   line-height: 1;
 }
 
-/* AI WORKDECK Dialog Styles */
+/* Dialog styles */
 .awd-dialog-mask {
   position: fixed;
   top: 0;
@@ -5848,7 +5906,7 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-ite
   right: 0;
   bottom: 0;
   background-color: var(--awd-overlay);
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(var(--awd-blur-scrim));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5957,7 +6015,7 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-ite
   flex-shrink: 0;
 }
 
-/* AI WorkDeck Buttons */
+/* Buttons */
 .awd-btn {
   display: inline-flex;
   align-items: center;
@@ -5976,7 +6034,7 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-ite
   transform: translateY(1px);
 }
 
-/* Primary is now Forest Green to match AI WorkDeck */
+/* Primary uses the accent colour */
 .awd-btn-primary {
   background-color: var(--awd-accent); /* Forest Green */
   color: var(--awd-text-on-accent);

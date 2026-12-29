@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MemoryEntry;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.memory.AgenticRetriever;
@@ -64,6 +65,42 @@ public class MemoryTools implements AgentToolComponent {
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
 
+    private com.checkba.service.ai.memory.MatterNames matterNames;
+
+    @Autowired(required = false)
+    public void setMatterNames(com.checkba.service.ai.memory.MatterNames matterNames) {
+        this.matterNames = matterNames;
+    }
+
+    /** 要写进个人记忆的话里属于本案的词（dev-board#2816）；没有就是空。 */
+    private java.util.Optional<String> onlyThisMatter(String text, String before) {
+        return matterNames == null ? java.util.Optional.empty()
+                : matterNames.foundIn(ProjectContextHolder.getProjectIdAsLong(), text, before);
+    }
+
+    private static String keptInMatter(String word) {
+        return "\n" + com.checkba.service.LangText.of(
+                "内容里有本案的「" + word + "」，所以没有存进个人记忆，改存在本项目：只在本案有效，别的案件不会用到，项目里除客户外的其他成员都能看到。"
+                        + "回复用户时必须说明：这条已存在本项目，项目里除客户外的其他成员都能看到；不要说以后所有案件都这样。"
+                        + "如果其中也有对所有案件都成立的写法，去掉本案的名称与编号后另存一条。",
+                "It mentions \"" + word + "\" from this matter, so it was not saved to personal memory but in this project: "
+                        + "it applies only to this matter, other matters will not use it, and the other members of the project, except clients, can see it. "
+                        + "When you reply, tell the user it was saved in this project and that the other project members, except clients, can see it; "
+                        + "do not say it now applies to all matters. If part of it holds for every matter, save that part again without the matter's names and numbers.");
+    }
+
+    /** 带本案名称的个人记忆要改存本项目，而当前用户在本项目只能读（dev-board#2673）。 */
+    private static String matterRuleReadOnly(String word) {
+        return "Error: " + com.checkba.service.LangText.of(
+                "内容里有本案的「" + word + "」，所以这条不能存进个人记忆，要存进本项目；而你在本项目只能读，不能写入。"
+                        + "这一步没有执行，什么都没有保存。请把这个原因如实告诉用户；需要保存时请项目管理员调整权限，"
+                        + "或去掉本案的名称与编号后再存进个人记忆。",
+                "It mentions \"" + word + "\" from this matter, so it cannot go into personal memory and would have to be saved in this project, "
+                        + "but you have read-only access to this project. This step was not run and nothing was saved. "
+                        + "Tell the user this reason as it is; to save it, ask a project admin to change the access, "
+                        + "or remove the matter's names and numbers and save it to personal memory.");
+    }
+
     /**
      * 保存结构化记忆
      */
@@ -83,7 +120,7 @@ public class MemoryTools implements AgentToolComponent {
             @P(value = "可选。user（preference 缺省）/ project（其余缺省）/ conversation / file（需 sourceFileId）/ global / team（团队规矩）/ firm（全所规定）", required = false) String scope,
             @P(value = "可选。来源文件 ID，scope=file 时必填", required = false) Long sourceFileId
     ) {
-        log.info("Tool: save_memory called type={}, key={}, protected={}, scope={}", type, key, isProtected, scope);
+        log.info("Tool: save_memory called type={}, key={}, protected={}, scope={}", LogSafe.choice(type), LogSafe.chars(key), isProtected, LogSafe.choice(scope));
 
         String shared = scope == null ? "" : scope.trim().toLowerCase();
         if ("team".equals(shared) || "firm".equals(shared)) {
@@ -100,6 +137,11 @@ public class MemoryTools implements AgentToolComponent {
         // 用户级/通用知识不强依赖项目上下文，其余作用域必须有项目ID
         boolean projectFree = MemoryEntry.MemoryScope.USER.equals(normalizedScope)
                 || MemoryEntry.MemoryScope.GLOBAL.equals(normalizedScope);
+        String matterWord = projectFree ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
+        if (matterWord != null) {
+            normalizedScope = MemoryEntry.MemoryScope.PROJECT;
+            projectFree = false;
+        }
         if (projectId == null && !projectFree) {
             return "错误：无法获取当前项目ID，请确保在项目上下文中使用此工具。";
         }
@@ -112,7 +154,7 @@ public class MemoryTools implements AgentToolComponent {
 
         // 项目、对话、文件作用域都写进项目记忆：与 memory_write 一样要项目写权限
         if (!projectFree && projectMembers != null && !projectMembers.hasWritePermission(projectId, userId)) {
-            return ToolAccessPolicy.readOnly();
+            return matterWord != null ? matterRuleReadOnly(matterWord) : ToolAccessPolicy.readOnly();
         }
 
         // 验证类型
@@ -138,9 +180,10 @@ public class MemoryTools implements AgentToolComponent {
             MemoryTier tier = MemoryTier.fromScopeAndType(normalizedScope, type);
 
             return String.format("✓ 记忆已保存\n- 层级: %s (%s)\n- 类型: %s\n- 作用域: %s\n- 关键词: %s\n- 受保护: %s",
-                    tier.code(), tier.labelZh(), type, normalizedScope, key, isProtected ? "是" : "否");
+                    tier.code(), tier.labelZh(), type, normalizedScope, key, isProtected ? "是" : "否")
+                    + (matterWord == null ? "" : keptInMatter(matterWord));
         } catch (Exception e) {
-            log.error("Failed to save memory: {}", e.getMessage(), e);
+            log.error("Failed to save memory: {}", LogSafe.why(e), LogSafe.trace(e));
             return "错误：保存记忆时出错: " + e.getMessage();
         }
     }
@@ -209,8 +252,23 @@ public class MemoryTools implements AgentToolComponent {
             @P(value = "可选。quick（默认）/ hybrid / deep", required = false) String depth,
             @P(value = "可选。返回条数 1-20，不传按档位取默认值", required = false) Integer limit
     ) {
-        log.info("Tool: query_memory called query='{}', type='{}', scope='{}', depth='{}'", query, type, scope, depth);
+        log.info("Tool: query_memory called query='{}', type='{}', scope='{}', depth='{}'", LogSafe.chars(query), LogSafe.choice(type), LogSafe.choice(scope), LogSafe.choice(depth));
         return retrieveWithDepth(query, type, scope, sourceFileId, depth, limit);
+    }
+
+    /**
+     * 客户（账户或成员角色是客户）碰不到项目记忆。入口已经拦住客户，这里再拦一次；
+     * 拿不到当前用户时不拦，律师的路径不受影响。
+     */
+    private boolean isClient(Long projectId) {
+        Long userId = ProjectContextHolder.getUserId();
+        return projectMembers != null && userId != null && projectMembers.isClient(projectId, userId);
+    }
+
+    private static String clientRefusal() {
+        return "Error: " + com.checkba.service.LangText.of(
+                "客户账号不能查看或修改项目记忆。这一步没有执行。",
+                "Client accounts cannot view or change the project memory. This step was not run.");
     }
 
     /** 三档检索的唯一实现。depth 认不出来一律回落 quick——检索档位填错绝不该让整次调用失败。 */
@@ -220,6 +278,9 @@ public class MemoryTools implements AgentToolComponent {
 
         if (projectId == null) {
             return "错误：无法获取当前项目ID。";
+        }
+        if (isClient(projectId)) {
+            return clientRefusal();
         }
 
         String mode = depth == null ? "quick" : depth.trim().toLowerCase();
@@ -249,7 +310,7 @@ public class MemoryTools implements AgentToolComponent {
 
             return sb.toString();
         } catch (Exception e) {
-            log.error("Failed to query memory (depth={}): {}", mode, e.getMessage(), e);
+            log.error("Failed to query memory (depth={}): {}", mode, LogSafe.why(e), LogSafe.trace(e));
             return "错误：查询记忆时出错: " + e.getMessage();
         }
     }
@@ -334,19 +395,22 @@ public class MemoryTools implements AgentToolComponent {
             @P("要更新的字段: projectName/projectType/listedCompany/targetCompany/transactionStructure/transactionAmount") String field,
             @P("新的值") String value
     ) {
-        log.info("Tool: update_project_info called field={}, value={}", field, value);
+        log.info("Tool: update_project_info called field={}, value={}", LogSafe.choice(field), LogSafe.chars(value));
         
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         
         if (projectId == null) {
             return "错误：无法获取当前项目ID。";
         }
+        if (isClient(projectId)) {
+            return clientRefusal();
+        }
         
         try {
             memoryManager.updateProjectField(projectId, field, value);
             return String.format("✓ 项目信息已更新\n- 字段: %s\n- 新值: %s", field, value);
         } catch (Exception e) {
-            log.error("Failed to update project info: {}", e.getMessage(), e);
+            log.error("Failed to update project info: {}", LogSafe.why(e), LogSafe.trace(e));
             return "错误：更新项目信息时出错: " + e.getMessage();
         }
     }
@@ -416,8 +480,15 @@ public class MemoryTools implements AgentToolComponent {
         try {
             MemorySpaceView space = resolveDocumentSpace(scope);
             requireWritable(space);
+            String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, currentText(space, path)).orElse(null) : null;
+            if (word != null) {
+                space = resolveDocumentSpace("project");
+                if (!space.writable()) return matterRuleReadOnly(word);
+                path = freePath(space, path);
+                expectedRevision = 0;
+            }
             MemoryFileView file = memoryDocumentService.write(currentUser(), space.id(), path, content, expectedRevision);
-            return "✓ 记忆已保存: " + file.path() + " revision=" + file.revision();
+            return "✓ 记忆已保存: " + file.path() + " revision=" + file.revision() + (word == null ? "" : keptInMatter(word));
         } catch (Exception e) {
             return documentError("写入记忆文件", e);
         }
@@ -445,6 +516,11 @@ public class MemoryTools implements AgentToolComponent {
             String replacement = newText == null ? "" : newText;
             String content = current.content().substring(0, first) + replacement
                     + current.content().substring(first + oldText.length());
+            String word = "user".equals(space.scope()) ? onlyThisMatter(replacement, current.content()).orElse(null) : null;
+            if (word != null) {
+                return "错误：没有修改。新文字里有本案的「" + word + "」，不能写进个人记忆（所有案件都会用到）。"
+                        + "这一条用 save_memory(scope=project) 存到本案。";
+            }
             MemoryFileView updated = memoryDocumentService.write(
                     currentUser(), space.id(), path, content, expectedRevision);
             return "✓ 记忆已编辑: " + updated.path() + " revision=" + updated.revision();
@@ -484,6 +560,26 @@ public class MemoryTools implements AgentToolComponent {
                     }
                     return space;
                 }).orElseThrow(() -> new IllegalStateException("该记忆空间暂不可用"));
+    }
+
+    /** 这个路径现在的正文；没有就是空串。 */
+    private String currentText(MemorySpaceView space, String path) {
+        try {
+            String text = memoryDocumentService.read(currentUser(), space.id(), path).content();
+            return text == null ? "" : text;
+        } catch (RuntimeException notFound) {
+            return "";
+        }
+    }
+
+    /** 本案里同名的已经有了就换个名字，不覆盖原来的。 */
+    private String freePath(MemorySpaceView space, String path) {
+        java.util.Set<String> taken = memoryDocumentService.listFiles(currentUser(), space.id()).stream()
+                .map(f -> f.path().toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
+        String stem = path.toLowerCase(java.util.Locale.ROOT).endsWith(".md") ? path.substring(0, path.length() - 3) : path;
+        String free = path;
+        for (int n = 2; taken.contains(free.toLowerCase(java.util.Locale.ROOT)); n++) free = stem + "-" + n + ".md";
+        return free;
     }
 
     private static void requireWritable(MemorySpaceView space) {

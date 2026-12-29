@@ -3,6 +3,7 @@
 
 package com.checkba.service.revision;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.PendingRevision;
 import com.checkba.model.entity.ProjectFile;
@@ -10,6 +11,7 @@ import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.PendingRevisionRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.DocxPendingRevisionText;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.file.ProjectFileTextExtractor;
@@ -98,6 +100,9 @@ public class PendingRevisionService {
         if (file == null || file.getProjectId() == null || !members.hasWritePermission(file.getProjectId(), userId)) {
             throw new RevisionException(LangText.of("文件不存在或无写权限：", "File not found or no write access: ") + fileId);
         }
+        if (!ProjectFileAccessService.canAiRead(file)) {
+            throw new RevisionException(ProjectFileAccessService.aiBlockedNotice());
+        }
         if (!isWordDocument(file)) {
             throw new RevisionException(LangText.of(
                     "暂只支持对 Word 文档（.docx/.doc）提交修订提案：", "Revision proposals currently support Word documents (.docx/.doc) only: ")
@@ -115,8 +120,8 @@ public class PendingRevisionService {
         validate(edits);
         checkFinds(file, edits);
         if (repository.countByFileId(fileId) >= MAX_PENDING_PER_FILE) {
-            throw new RevisionException(LangText.of("该文件待审提案已达上限，请先在 AI WorkDeck 中处理",
-                    "Too many pending proposals for this file; review them in AI WorkDeck first"));
+            throw new RevisionException(LangText.branded("该文件待审提案已达上限，请先在 [[brand]] 中处理",
+                    "Too many pending proposals for this file; review them in [[brand]] first"));
         }
         PendingRevision r = new PendingRevision();
         r.setFileId(fileId);
@@ -170,7 +175,7 @@ public class PendingRevisionService {
         try {
             text = textExtractor.extract(file);
         } catch (Exception e) {
-            log.debug("propose: text check skipped for file {}: {}", file.getId(), e.getMessage());
+            log.debug("propose: text check skipped for file {}: {}", file.getId(), LogSafe.why(e));
             return;
         }
         if (text == null || text.isBlank()) return;

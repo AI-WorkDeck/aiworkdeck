@@ -26,6 +26,9 @@ interface AssignmentRunner {
     /** 付费通道的同步预检；不过时抛 {@code AccountException}。 */
     void ensurePaidAccess(Long userId);
 
+    /** 没有跨境同意、交办指定的模型又可能离开内地：这次要改用的模型；不用换返回 null（dev-board#2650）。 */
+    default com.checkba.service.ai.PlatformModelCatalog.Model replacedModel(AssistantAssignment assignment) { return null; }
+
     /**
      * 新开一个 assignment 范围的隐藏对话，只签发、还不提交。引擎先把会话 id 落到运行行上再 {@link #start}：
      * 提交之后应用退出，重启时也知道这次可能已经计费（成本按「结算中」处理，不当成没花钱）。
@@ -56,6 +59,16 @@ interface AssignmentRunner {
         return null;
     }
 
+    /** 给过这次运行的材料里写着的数（dev-board#2810）；没有账（应用重启过）返回 null。 */
+    default java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
+        return null;
+    }
+
+    /** 给过这次运行的材料里写着的法条与利率（dev-board#2969）；没有账（应用重启过）返回 null，那时不提醒。 */
+    default com.checkba.service.ai.LegalSourceCheck.Basis legalSources(AssistantAssignmentRun run) {
+        return null;
+    }
+
     /** 这次运行到了单次花费上限、没读完全部文件（第一级花费闸）。 */
     default boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
         return false;
@@ -64,6 +77,11 @@ interface AssignmentRunner {
     /** 没读完的原因（{@code AssignmentTexts.STOPPED_*}）；读完了返回 null。 */
     default String stoppedReadingReason(AssistantAssignmentRun run) {
         return stoppedReadingAtLimit(run) ? AssignmentTexts.STOPPED_SPEND : null;
+    }
+
+    /** 运行中途换到备用模型时，写出结果的模型的显示名；没换过返回 null。 */
+    default String answeredModel(AssistantAssignmentRun run) {
+        return null;
     }
 
     /** 运行行已经收尾：放掉为这条会话记的东西。 */

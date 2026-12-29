@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "Bulut erişimi değişti. Devam etmeden önce sayfayı yenileyin veya uygulamayı yeniden açın. Yerel dosyalar silinmeyecektir.",
   workspaceSessionUnavailable: "Çalışma alanı oturumu geri yüklenemedi",
   "confirm": "Tamam",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "İstek başarısız oldu ({status})",
   "tooManyRequests": "Çok fazla istek. Lütfen biraz bekleyip tekrar deneyin",
   "smsVerificationRequired": "Bu işlem SMS doğrulaması gerektirir",
-  "freeQuotaExceeded": "Tüm ücretsiz kredilerinizi kullandınız",
   "serviceErrorRetryLater": "Hizmet hatası. Lütfen daha sonra tekrar deneyin",
   "loginExpired": "Oturum süresi doldu. Lütfen yeniden oturum açın",
   "uploadFailed": "Yükleme başarısız",

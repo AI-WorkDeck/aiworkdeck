@@ -50,7 +50,7 @@
 //
 // 桥协议（与 sdk/plugin-sdk/awd-plugin-sdk.js 及官网模板/宿主模拟器同一份契约，
 // 三处任何一处单独改动都会让插件跑不起来）：
-//   握手  宿主 -> 插件   { awd: 1, type: 'init', context: { pluginId, projectId, language, theme, themeTokens } }
+//   握手  宿主 -> 插件   { awd: 1, type: 'init', context: { pluginId, projectId, language, brand, theme, themeTokens } }
 //   请求  插件 -> 宿主   { awd: 1, type: 'call', seq, method, params }
 //   响应  宿主 -> 插件   { awd: 1, type: 'result', seq, ok, result | error: { code, message } }
 //   主题  宿主 -> 插件   { awd: 1, type: 'theme', theme, tokens }（v2.6，切换时推送；
@@ -62,7 +62,7 @@
 // 广场装的插件调用一律 experimental_not_allowed——运行时闸是真保证，受理扫描只是辅助。
 import {
   getPlugins, getProjectFiles, getFileText, getAiConversations, invokePluginTool, pluginAiComplete, getPluginSettings, requestPluginIm, requestPluginNotifications,
-  requestPluginLawFirm,
+  requestPluginLawFirm, createPluginProject, requestPluginBidLeads,
   createEvidenceLink, addEvidenceTargets, getEvidenceLink, listEvidenceLinks,
   getTeam, getProjectMembers, getCurrentUser, searchProjectContent, getProjectTags, getProjectWorklogSummary,
   getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
@@ -70,6 +70,8 @@ import {
   getProjectLocalPath
 } from '@/services/api.js'
 import { host } from '@/services/host.js'
+import { panelBrand } from '@/config/brand.js'
+import { loadSiteLinks, siteLinks } from '@/utils/siteLinks.js'
 import { createPluginCollectionServices } from '@/utils/pluginCollectionServices.js'
 import { subscribe as subscribeTaskChanges } from '@/utils/taskStore.js'
 import { createPluginInsightServices } from '@/utils/pluginInsightServices.js'
@@ -79,6 +81,7 @@ import { createPluginPlatformServices } from '@/utils/pluginPlatformServices.js'
 import { createPluginDocsBridge } from '@/utils/pluginDocsBridge.js'
 import * as pluginDocsApi from '@/services/pluginDocsApi.js'
 import { PLUGIN_DOC_ACTIONS } from '@/config/pluginDocActions.js'
+import { announceAiChangesWithdrawn, withdrawsChanges } from '@/utils/aiChangesWithdrawn.js'
 import { APP_LANGUAGE_EVENT, getAppLanguage } from '@/utils/appLanguage.js'
 import { getResolvedTheme, collectThemeTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { resolveAnchor, toPluginLink, toTargetInputs } from '@/utils/pluginEvidence.js'
@@ -87,7 +90,8 @@ import { WPS_INTERNAL_HTTP_LINK_BASE } from '@/config/workbenchActions.js'
 import { preparePluginImDrag, endPluginImDrag } from '@/utils/pluginImDrag.js'
 import { ACCOUNT_CHANGED_EVENT, requireAccount, requirePluginSubscription } from '@/utils/requireAccount.js'
 import { loadImDirectory, addImFriend, removeImFriend } from '@/utils/imDirectory.js'
-import { setHostEntry } from '@/composables/useHostEntries.js'
+import { setHostEntry, hostEntries } from '@/composables/useHostEntries.js'
+import { getCurrentUser as getAuthUser } from '@/utils/auth.js'
 import { runHostDownload } from '@/utils/hostDownload.js'
 import { revealInFolderKey } from '@/utils/windowChrome.js'
 
@@ -144,7 +148,9 @@ function extOf(name) {
 }
 
 /** ui.openSettings 可开的设置分区 → 工作台设置标签的深链（nav / service） */
-const PLUGIN_SETTINGS_SECTIONS = Object.freeze({ ocr: Object.freeze({ nav: 'ai', service: 'ocr' }) })
+const PLUGIN_SETTINGS_SECTIONS = Object.freeze({
+  ocr: Object.freeze({ nav: 'ai', service: 'ocr' })
+})
 
 /** ui.openFile 的可选定位符：只放行编辑器/预览已会消费的 docx/pdf 引文、pdf 页码与第几处匹配（occurrence），其余字段丢弃 */
 function sanitizePluginLocator(raw) {
@@ -324,6 +330,7 @@ export default {
         : 'allow-scripts allow-forms allow-same-origin allow-popups allow-modals allow-downloads'
     }
   },
+  beforeCreate() { loadSiteLinks() }, // the panel context names the site in use
   created() {
     // 事件通道状态（v2.7）：刻意不进 data——不驱动渲染，Set/定时器也不适合响应式代理
     this._subscribedEvents = new Set()
@@ -342,7 +349,7 @@ export default {
     // 事件源（v2.7）：FileTree.loadFiles 成功后与编辑器选区变化时各发一个应用级事件，
     // 这里按插件的订阅集合转发进 iframe（未订阅不推，见 forwardEvent）
     if (this.hasPermission('speech') && host.model?.onProgress) this._unsubscribeSpeech = host.model.onProgress(event => { if (['kokoro-models', 'asr-models'].includes(event?.id)) this.forwardEvent('speech.progress', event) })
-    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:entitlements-changed', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
+    this._collectionEvents = [['awd:clipboard-saved', 'clipboard.changed'], ['awd:favorites-changed', 'favorites.changed'], ['awd:meeting-recording-stopped', 'speech.stopped']].map(([source, event]) => {
       const callback = () => this.forwardEvent(event, {})
       uni.$on(source, callback)
       return () => uni.$off(source, callback)
@@ -395,6 +402,8 @@ export default {
       this.disposeBusinessServices()
       this.sessionGeneration++
       this.clearPreparedDrag()
+      // 遵循事件通道空载荷约定：绝不经 postMessage('*', ...) 向沙盒 iframe 外泄账号/用户标识；
+      // 宿主侧 storageKey() 已按 currentAccountScope() 分桶隔离，且 sessionGeneration++ 会重挂 iframe。
       this.forwardEvent('account.changed', {})
       this.initializeAuthorization()
     }
@@ -546,6 +555,26 @@ export default {
               if (!this.projectId) throw Object.assign(new Error('A project is required'), { code: 'no_project' })
               const res = await getProjectWorklogSummary(this.projectId)
               return res && res.data !== undefined ? res.data : res
+            },
+            // 标讯检索与详情：支持全局无项目态，经官网平台网关代采，凭据完全留在宿主侧
+            bidLeads: async (operation, params, signal) => {
+              if (!['status', 'search', 'detail'].includes(operation)) throw Object.assign(new Error('Unknown service operation'), { code: 'unknown_operation' })
+              if (!this.hasPermission('network')) throw Object.assign(new Error('network is required'), { code: 'permission_denied' })
+              const body = params && typeof params === 'object' && !Array.isArray(params) ? { ...params } : {}
+              delete body.requestId
+              let res
+              try {
+                res = await requestPluginBidLeads(this.pluginId, operation, body, { signal })
+              } catch (err) {
+                if (err && err.name === 'AbortError') throw err
+                const errorCode = err?.data?.errorCode || err?.errorCode || (typeof err?.code === 'string' ? err.code : 'invoke_failed')
+                const message = err?.data?.message || err?.message || 'Bid leads request failed'
+                throw Object.assign(new Error(message), { code: errorCode })
+              }
+              if (res && res.code !== undefined && res.code !== 0) {
+                throw Object.assign(new Error(res.message || 'Bid leads request failed'), { code: res.errorCode || 'invoke_failed' })
+              }
+              return res && res.data !== undefined ? res.data : res
             } },
           api: { searchProjectContent, getProjectTags, getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
             getLitigationVisualStatus, getLitigationDiagrams, getLitigationKickoffPrompt, restyleLitigationDiagram, packStatus, packInstall },
@@ -656,7 +685,10 @@ export default {
         if (row && typeof row.name === 'string' && row.name.trim()) plugin = row.name.trim()
       } catch (_) { /* 名称取不到就显示 id */ }
       const calls = Number.isFinite(estimate.calls) ? estimate.calls : 0
-      const content = amount
+      const content = cost.channel === 'own'
+        // 走用户自己的 AI 账户：费用由那一家收，不报金额（dev-board#2863）
+        ? this.$t('pluginPlatform.extractSpendBodyOwn', { plugin, calls })
+        : amount
         ? this.$t('pluginPlatform.extractSpendBody', { plugin, calls, amount })
         : this.$t('pluginPlatform.extractSpendBodyNoAmount', { plugin, calls })
       return new Promise(resolve => uni.showModal({
@@ -668,10 +700,12 @@ export default {
     clearPreparedDrag() {
       endPluginImDrag(this)
     },
-    onFrameLoad() {
+    async onFrameLoad() {
       if (!this.isWebPlugin || !this.authorizationReady) return
       const frame = this.$refs.pluginFrame
       if (!frame || !frame.contentWindow) return
+      await loadSiteLinks() // the context carries the contact and website of the site in use, and is sent once
+      if (this.$refs.pluginFrame !== frame || !frame.contentWindow) return
       // 时序：load 之后才握手。插件侧 SDK 是同步 <script>，此刻监听已就位。
       frame.contentWindow.postMessage(
         { awd: PROTOCOL, type: 'init', context: this.buildContext() },
@@ -688,8 +722,11 @@ export default {
         // a global view);
         // ui.openWorkspace accepts { projectId } (older hosts ignore the argument).
         openProjectId: this.fileProjectId() ? String(this.fileProjectId()) : '',
-        capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry'],
+        capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry', 'projects.create', 'bidLeads'],
         language: getAppLanguage(),
+        // The product this app is: name and shortName in the panel's language, the mark as a data: URL, and texts,
+        // the values of the [[...]] tokens (brand/README.md) a panel may use in its own texts.
+        brand: panelBrand(getAppLanguage(), siteLinks().current),
         // 外壳自 dev-board#223 起有深浅两态，握手把当前生效的那个告诉插件
         theme: getResolvedTheme(),
         // v2.6：语义色令牌整表随握手注入（SDK 收到即写成 iframe 里的 CSS 变量，
@@ -836,6 +873,49 @@ export default {
             return { ok: false, error: { code: e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
           }
         }
+        case 'bidLeads.status':
+        case 'bidLeads.search':
+        case 'bidLeads.detail': {
+          try {
+            const op = method.slice('bidLeads.'.length)
+            return { ok: true, result: clonePluginData(await this.businessServices().request('bidLeads', op, params || {})) }
+          } catch (e) {
+            return { ok: false, error: { code: e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
+          }
+        }
+        case 'projects.create': {
+          if (!this.hasPermission('project_create')) return this.denied('project_create')
+          if (!this.userJustActedHere()) {
+            return { ok: false, error: { code: 'permission_denied', message: L('只能在用户刚点击插件里的按钮时新建项目，请再点一次', 'Projects can only be created right after the user clicks in the plugin; click again') } }
+          }
+          const name = typeof params.name === 'string' ? params.name.trim() : ''
+          if (!name || name.length > 120) {
+            return { ok: false, error: { code: 'invalid_params', message: L('项目名称不能为空且不超过 120 字', 'Project name is required and must be at most 120 characters') } }
+          }
+          const clientRequestId = params.clientRequestId == null ? '' : String(params.clientRequestId).trim()
+          if (clientRequestId.length > 128) {
+            return { ok: false, error: { code: 'invalid_params', message: L('clientRequestId 超过 128 字符上限', 'clientRequestId exceeds 128 characters') } }
+          }
+          const projectType = typeof params.projectType === 'string' && params.projectType.trim() ? params.projectType.trim() : 'BLANK'
+          const payload = { name, projectType }
+          if (clientRequestId) payload.clientRequestId = clientRequestId
+          if (typeof params.listedCompanyName === 'string' && params.listedCompanyName.trim()) payload.listedCompanyName = params.listedCompanyName.trim()
+          if (typeof params.targetCompanyName === 'string' && params.targetCompanyName.trim()) payload.targetCompanyName = params.targetCompanyName.trim()
+          const generation = this.sessionGeneration
+          try {
+            const res = await createPluginProject(this.pluginId, payload)
+            if (generation !== this.sessionGeneration) return this.staleContext()
+            if (!res || res.code !== 0 || !res.data?.projectId) {
+              return { ok: false, error: { code: res?.errorCode || 'invoke_failed', message: res?.message || L('创建项目失败', 'Failed to create project') } }
+            }
+            if (res.data.created) {
+              try { uni.$emit('awd:projects-changed') } catch (_) {}
+            }
+            return { ok: true, result: { projectId: String(res.data.projectId), name: String(res.data.name || name), created: !!res.data.created } }
+          } catch (e) {
+            return { ok: false, error: { code: e?.data?.errorCode || 'invoke_failed', message: e?.message || L('创建项目失败', 'Failed to create project') } }
+          }
+        }
         case 'im.downloadAttachment': {
           if (!this.hasPermission('im')) return this.denied('im')
           const conversationId = typeof params.conversationId === 'string' ? params.conversationId.trim() : ''
@@ -950,7 +1030,7 @@ export default {
           const projectId = this.fileProjectId()
           const isCurrent = () => generation === this.sessionGeneration && String(projectId) === String(this.fileProjectId())
           try {
-            const hit = (await this.listProjectFiles()).find(f => f.path === path)
+            const hit = (await this.pluginFiles()).find(f => f.path === path)
             if (!isCurrent()) return this.staleContext()
             if (!hit) return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
             if (method === 'files.prepareDrag') {
@@ -974,8 +1054,9 @@ export default {
 
         case 'files.list':
           if (!this.hasPermission('file_read')) return this.denied('file_read')
-          return { ok: true, result: { files: (await this.listProjectFiles()).map(f => ({
-            id: String(f.id), path: f.path, name: f.name, size: f.size
+          return { ok: true, result: { files: (await this.pluginFiles()).map(f => ({
+            id: String(f.id), path: f.path, name: f.name, size: f.size,
+            ...(f.updatedAt ? { updatedAt: f.updatedAt } : {})
           })) } }
 
         case 'files.read':
@@ -1016,7 +1097,9 @@ export default {
           if (serialized.length > STORAGE_LIMIT) {
             return { ok: false, error: { code: 'quota_exceeded', message: L('插件存储超过 64 KB 上限', 'Plugin storage exceeds the 64 KB limit') } }
           }
-          this.writeStore(serialized)
+          if (!this.writeStore(serialized)) {
+            return { ok: false, error: { code: 'quota_exceeded', message: L('写入插件存储失败，请清理缓存后重试', 'Failed to persist plugin storage; clear cache and retry') } }
+          }
           return { ok: true, result: {} }
         }
 
@@ -1106,7 +1189,7 @@ export default {
           const fileId = byId ? String(params.fileId) : ''
           const path = String(params.path == null ? '' : params.path)
           const generation = this.sessionGeneration
-          const hit = (await this.listProjectFiles()).find(f => byId ? String(f.id) === fileId : f.path === path)
+          const hit = (await this.pluginFiles()).find(f => byId ? String(f.id) === fileId : f.path === path)
           if (generation !== this.sessionGeneration) return this.staleContext()
           if (!hit) return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + (byId ? fileId : path) } }
           // 与 evidence.locate 打开底稿同一条路：工作台监听后走 openFileLinkTarget；
@@ -1142,9 +1225,14 @@ export default {
           }
           const ed = this.activeEditor()
           if (!ed) return this.noActiveDocument(L('没有打开的文档，doc.exec 只作用于当前聚焦的编辑器', 'No active document. doc.exec only operates on the currently focused editor.'))
-          // __agent: 修订署名 "AI WorkDeck"、Writer 修订模式行为与 AI 管线一致——
+          if (ed.aiBlocked) return this.keptFromAi()
+          // __agent: 修订署名 AI_AUTHOR、Writer 修订模式行为与 AI 管线一致——
           // 插件写入可被用户逐条接受/拒绝（executor 之后还有 EDITOR_ACTIONS 第二道既有闸）
-          const r = await ed.executor(action, Object.assign({}, params.params || {}, { __agent: true }))
+          const docParams = params.params || {}
+          const projectId = this.fileProjectId() || undefined
+          const r = await ed.executor(action, Object.assign({}, docParams, { __agent: true }))
+          // The editor keeps __agent commands silent (the AI correcting itself); a plugin's undo or reject is not that (dev-board#2793)
+          if (withdrawsChanges(action, { action: docParams.action }, r)) announceAiChangesWithdrawn(projectId)
           return { ok: true, result: { result: r == null ? {} : r } }
         }
 
@@ -1300,22 +1388,22 @@ export default {
       if (typeof this.getActiveEditor !== 'function') return null
       const ed = this.getActiveEditor()
       if (!ed || typeof ed.executor !== 'function' || !ed.fileId) return null
-      return { executor: ed.executor, fileId: Number(ed.fileId) }
+      return { executor: ed.executor, fileId: Number(ed.fileId), aiBlocked: ed.aiBlocked === true }
     },
 
     /** 一次拉全树，同时给出 path->id 与 id->path 两张表（evidence.* 都要双向查） */
     async pathTables() {
-      const files = await this.listProjectFiles()
+      const files = await this.pluginFiles()
       const idByPath = new Map()
       const pathById = new Map()
       files.forEach(f => { idByPath.set(f.path, f.id); pathById.set(f.id, f.path) })
-      return { idByPath, pathById }
+      return { idByPath, pathById, kept: new Set(files.filter(f => f.aiBlocked).map(f => String(f.id))) }
     },
 
     async evidenceList(params) {
       const en = typeof getAppLanguage === 'function' && !String(getAppLanguage() || 'zh-CN').startsWith('zh')
       const L = (zh, enText) => (en ? enText : zh)
-      const { idByPath, pathById } = await this.pathTables()
+      const { idByPath, pathById, kept } = await this.pathTables()
       let query
       if (params.path) {
         const fileId = idByPath.get(String(params.path))
@@ -1335,7 +1423,7 @@ export default {
       }
       const res = await listEvidenceLinks(this.projectId, query)
       const links = Array.isArray(res) ? res : (res && res.data) || []
-      return { ok: true, result: { links: links.map(l => toPluginLink(l, pathById)) } }
+      return { ok: true, result: { links: links.map(l => toPluginLink(l, pathById, kept)) } }
     },
 
     async evidenceLink(params) {
@@ -1343,6 +1431,7 @@ export default {
       const L = (zh, enText) => (en ? enText : zh)
       const ed = this.activeEditor()
       if (!ed) return this.noActiveDocument()
+      if (ed.aiBlocked) return this.keptFromAi()
       const { idByPath } = await this.pathTables()
       if (params.docPath) {
         // 书签只能打在当前聚焦的编辑器里，docPath 指向别的文档无法代劳
@@ -1460,7 +1549,21 @@ export default {
       return rows
         .filter(r => r && !r.isFolder)
         .map(r => ({ id: r.id, path: pathOf(r), name: r.name || '', size: r.fileSize || 0,
-          fileType: r.fileType || extOf(r.name) }))
+          updatedAt: r.updatedAt ? String(r.updatedAt) : '',
+          fileType: r.fileType || extOf(r.name), ...(r.aiBlocked === true ? { aiBlocked: true } : {}) }))
+    },
+
+    // 插件拿到的清单（dev-board#2801）：「不给 AI 看」的文件只留编号，名字和路径都不给；宿主自己的面板服务用上面那份全的
+    async pluginFiles() {
+      return (await this.listProjectFiles()).map(f => {
+        if (!f.aiBlocked) return f
+        const name = this.$t('fileTree.aiAccessHiddenName', { id: f.id })
+        return { ...f, path: name, name }
+      })
+    },
+
+    keptFromAi() {
+      return { ok: false, error: { code: 'permission_denied', message: this.$t('fileTree.aiAccessRefusal') } }
     },
 
     async readProjectFile(path) {
@@ -1469,10 +1572,11 @@ export default {
       if (!path) {
         return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
       }
-      const hit = (await this.listProjectFiles()).find(f => f.path === path)
+      const hit = (await this.pluginFiles()).find(f => f.path === path)
       if (!hit) {
         return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
       }
+      if (hit.aiBlocked) return this.keptFromAi()
       if (!READABLE_EXTS.has(extOf(hit.name))) {
         return {
           ok: false,
@@ -1491,10 +1595,34 @@ export default {
       }
     },
 
-    // ==== 插件级 KV ====
+    // ==== 插件级 KV（按当前登录账号分区，防止同机切换账号串读缓存/待办）====
+
+    currentAccountScope() {
+      if (this.accountScope) return String(this.accountScope).replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 64)
+      const parts = []
+      try {
+        const u = typeof getAuthUser === 'function' ? getAuthUser() : null
+        if (u && (u.id != null || u.accountId != null)) parts.push('u' + String(u.id ?? u.accountId))
+      } catch (e) {}
+      try {
+        if (typeof hostEntries === 'object' && hostEntries && hostEntries.accountKey) {
+          parts.push('a' + String(hostEntries.accountKey))
+        }
+      } catch (e) {}
+      if (!parts.length) {
+        try {
+          const raw = typeof uni !== 'undefined' && typeof uni.getStorageSync === 'function'
+            ? uni.getStorageSync('checkba_user')
+            : null
+          const u = typeof raw === 'string' ? JSON.parse(raw) : raw
+          if (u && (u.id != null || u.accountId != null)) parts.push('u' + String(u.id ?? u.accountId))
+        } catch (e) {}
+      }
+      return (parts.length ? parts.join('_') : 'local').replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 64)
+    },
 
     storageKey() {
-      return STORAGE_PREFIX + (this.pluginId || 'unknown')
+      return STORAGE_PREFIX + this.currentAccountScope() + '_' + (this.pluginId || 'unknown')
     },
 
     readStore() {
@@ -1510,8 +1638,10 @@ export default {
     writeStore(serialized) {
       try {
         window.localStorage.setItem(this.storageKey(), serialized)
+        return true
       } catch (e) {
         console.warn('[PluginPane] 写入插件存储失败:', e)
+        return false
       }
     },
 

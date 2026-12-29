@@ -406,7 +406,7 @@ class ProjectFileServiceArchiveTest {
         AtomicLong ids = new AtomicLong(100);
         List<ProjectFile> saved = new ArrayList<>();
         // the original folder 「巡检证据」 still sits next to the zip
-        when(projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(anyLong(), any(), any(), anyLong()))
+        when(projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(anyLong(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1) == null && "巡检证据".equals(inv.getArgument(2)));
         when(projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(anyLong(), any()))
                 .thenReturn(List.of());

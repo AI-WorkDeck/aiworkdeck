@@ -439,6 +439,23 @@ class OpenRouterStreamingChatModelTest {
         assertEquals("开始写入。\n", c.content.toString());
     }
 
+    @Test
+    @DisplayName("dev-board#2867: Qwen 模板写进正文的调用——流里和最终正文都不留原文，还原成文本调用")
+    void qwenTemplateCallInContentBecomesXmlCall() throws Exception {
+        String text = "先列清单。\n<todo_write>\n<parameter=todos>\n[]\n</parameter>\n</function>";
+        serveStream(contentChunks(text, 5) + chunk("{}", "stop") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "sk-test", baseUrl(), "qwen/qwen3.7-plus", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("审一下")),
+                List.of(ToolSpecification.builder().name("todo_write").description("todo").build()), c);
+        c.await();
+        assertNull(c.error.get(), () -> "不该出错：" + c.error.get());
+        String clean = "先列清单。\n<tool_code>todo_write({\"todos\":\"[]\"})</tool_code>";
+        assertEquals(clean, c.content.toString());
+        assertEquals(clean, c.done.get().content().text());
+    }
+
     // ==================== dev-board#2512: usage.cost on the final stream event ====================
 
     private static final class CostCollector implements ReasoningStreamingHandler {
@@ -571,5 +588,86 @@ class OpenRouterStreamingChatModelTest {
         model.generate(List.of(UserMessage.from("hi")), c);
         assertTrue(c.settled.await(10, TimeUnit.SECONDS));
         assertEquals(0, c.costCalls.get());
+    }
+
+    @Test
+    @DisplayName("dev-board#2894: a stream without an answer still reports its cost, before the error")
+    void anEmptyAnswerReportsItsCost() throws Exception {
+        serveStream(chunk("{\"content\":\"\"}", "stop")
+                + "data: {\"id\":\"gen-1\",\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20,\"cost\":0.002}}\n\ndata: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel("sk-or-x", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        model.providerCostChannel = true;
+        List<String> order = new java.util.concurrent.CopyOnWriteArrayList<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        CountDownLatch settled = new CountDownLatch(1);
+        model.generate(List.of(UserMessage.from("hi")), new ReasoningStreamingHandler() {
+            @Override public void onNext(String token) { }
+            @Override public void onComplete(Response<AiMessage> r) { order.add("complete"); settled.countDown(); }
+            @Override public void onError(Throwable t) { error.set(t); order.add("error"); settled.countDown(); }
+            @Override public void onProviderCost(java.math.BigDecimal c) { order.add("cost " + c); }
+        });
+        assertTrue(settled.await(10, TimeUnit.SECONDS));
+        assertEquals(List.of("cost 0.002", "error"), order);
+        var empty = org.junit.jupiter.api.Assertions.assertInstanceOf(OpenRouterStreamingChatModel.EmptyResponseException.class, error.get());
+        assertEquals(120, empty.tokenUsage().totalTokenCount());
+    }
+
+    @Test
+    @DisplayName("dev-board#2894: only whitespace, or only reasoning, is one empty answer: one usage record, one end state")
+    void whitespaceOrReasoningOnlyEndsOnceAsAnEmptyAnswer() throws Exception {
+        String usageBlock = "data: {\"id\":\"gen-1\",\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20,\"cost\":0.002}}\n\ndata: [DONE]\n\n";
+        for (String body : List.of(chunk("{\"content\":\"\\n\\n\"}", null) + chunk("{\"content\":\"  \"}", "stop"),
+                chunk("{\"reasoning\":\"先核对第三条\"}", null) + chunk("{}", "stop"))) {
+            stopServer();
+            startServer();
+            serveStream(body + usageBlock);
+            OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel("sk-or-x", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+            model.providerCostChannel = true;
+            TokenUsageService usage = org.mockito.Mockito.mock(TokenUsageService.class);
+            AgentStreamHandler h = new AgentStreamHandler(org.mockito.Mockito.mock(SseEmitterService.class), "conv-e", usage,
+                    "1", 1L, "deepseek/deepseek-v4-pro", 0L);
+            List<String> ends = new java.util.concurrent.CopyOnWriteArrayList<>();
+            CountDownLatch done = new CountDownLatch(1);
+            h.setOnComplete(r -> { ends.add("complete"); done.countDown(); });
+            h.setOnError(e -> { ends.add(LlmErrorClassifier.classify(e).name()); done.countDown(); });
+            model.generate(List.of(UserMessage.from("hi")), h);
+            assertTrue(done.await(10, TimeUnit.SECONDS));
+            Thread.sleep(200);
+            assertEquals(List.of("EMPTY_ANSWER"), ends, body);
+            org.mockito.Mockito.verify(usage, org.mockito.Mockito.times(1)).recordUsage(org.mockito.ArgumentMatchers.eq(1L),
+                    org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.eq("deepseek/deepseek-v4-pro"),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("conv-e"), org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(new java.math.BigDecimal("0.002")));
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#2894: a 402 re-send with fewer max_tokens is free, so it happens even while the turn forbids paid re-sends")
+    void anAffordableRefusalIsStillResentWhenPaidResendsAreForbidden() throws Exception {
+        for (boolean allowed : new boolean[]{true, false}) {
+            stopServer();
+            startServer();
+            AtomicInteger requests = new AtomicInteger();
+            server.createContext("/api/v1/chat/completions", ex -> {
+                ex.getRequestBody().readAllBytes();
+                boolean first = requests.incrementAndGet() == 1;
+                byte[] out = (first ? "{\"error\":{\"message\":\"This request requires more credits, or fewer max_tokens. You requested up to "
+                        + "32768 tokens, but can only afford 16226\",\"code\":402}}"
+                        : chunk("{\"content\":\"ok\"}", "stop") + "data: [DONE]\n\n").getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().add("Content-Type", first ? "application/json" : "text/event-stream");
+                ex.sendResponseHeaders(first ? 402 : 200, out.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(out); }
+            });
+            AgentStreamHandler h = new AgentStreamHandler(org.mockito.Mockito.mock(SseEmitterService.class), "conv-r",
+                    org.mockito.Mockito.mock(TokenUsageService.class), "1", 1L, "deepseek/deepseek-v4-pro", 0L);
+            h.setResendCheck(() -> allowed);
+            CountDownLatch done = new CountDownLatch(1);
+            h.setOnComplete(r -> done.countDown());
+            h.setOnError(e -> done.countDown());
+            new OpenRouterStreamingChatModel("sk-or-x", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5))
+                    .generate(List.of(UserMessage.from("hi")), h);
+            assertTrue(done.await(10, TimeUnit.SECONDS));
+            assertEquals(2, requests.get(), "allowed=" + allowed);
+        }
     }
 }

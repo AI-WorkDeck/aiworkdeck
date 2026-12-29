@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.PluginDevService;
 import com.checkba.service.ai.context.ProjectContextHolder;
@@ -52,7 +53,7 @@ public class PluginDevTools implements AgentToolComponent {
             @P("插件 id（小写字母/数字/连字符，2-50 位，例如 checklist-helper）") String pluginId,
             @P("插件显示名（给用户看的中文名）") String displayName
     ) {
-        log.info("Tool: plugin_dev_scaffold called for id={}", pluginId);
+        log.info("Tool: plugin_dev_scaffold called for id={}", LogSafe.id(pluginId));
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         Long userId = ProjectContextHolder.getUserId();
         if (projectId == null) {

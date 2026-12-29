@@ -18,7 +18,7 @@
       </text>
     </view>
     
-    <view v-if="showDropdown" class="dropdown-menu" :class="{ 'is-inline': inline }">
+    <view v-if="showDropdown" class="dropdown-menu" :class="{ 'is-inline': inline, 'awd-float': !inline }">
       <!-- Color Picker Mode -->
       <view v-if="isCreatingTag" class="color-picker-mode">
         <view class="picker-header">
@@ -142,7 +142,7 @@ export default {
       pendingTagName: '',
       selectedType: TAG_TYPE_NORMAL,
       selectedColor: TAG_TYPE_DEFAULT_COLORS[TAG_TYPE_NORMAL],
-      // 东方清雅体系的分类色板（design/tokens/awd-palette.json v2.0.0）。
+      // 东方清雅体系的分类色板（brand/aiworkdeck/palette.json v2.0.0）。
       // 前十档与 TagManager 同源：CIELCh 上 L*=45 / C*=26，色相角 24° 起每 36° 一格。
       // 后六档是浅一阶的第二梯队（L*=60 / C*=24，色相角 42° 起每 60° 一格），
       // 靠明度差而不是更密的色相分格拉开距离；末档是暖中性灰。

@@ -55,7 +55,7 @@ public class AiConfiguration {
                         .baseUrl(orCfg.getBaseUrl())
                         .modelName(orCfg.getDefaultModel())
                         .timeout(orCfg.getTimeout())
-                        .build());
+                        .build(), orCfg.getDefaultModel());
             }
             log.warn("provider={} 但 yml 未提供静态 OpenRouter key，兜底 bean 退回 Ollama 占位实例；"
                     + "实际对话由 ChatModelFactory 按 system_setting 里的密钥路由", provider);
@@ -69,6 +69,6 @@ public class AiConfiguration {
                 .modelName(ollamaCfg.getModelName())
                 .temperature(ollamaCfg.getTemperature())
                 .timeout(ollamaCfg.getTimeout())
-                .build());
+                .build(), ollamaCfg.getModelName());
     }
 }

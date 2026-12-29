@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -41,9 +42,12 @@ import java.util.Base64;
 public class VoiceDictationService {
 
     // 转写模型可配（ai.dictation.model / 环境变量 AI_DICTATION_MODEL）。
-    // 默认 mimo-v2.5：2026-08-25 实测大陆与新加坡出口都可达、普通话逐字准确（10s 级）；
+    // 默认 mimo-v2.6-flash（dev-board#2737）：mimo-v2.5 已被 OpenRouter 撤下（404）；
     // gemini-flash 更快但御三家从大陆出口恒 403（北京云后端会踩），SG 实例可用 env 覆写提速。
     // 不进模型选择器目录——听写专用，不参与对话模型路由。
+    static final String MIMO_V2_6_FLASH = "xiaomi/mimo-v2.6-flash";
+    // 只允许这两家零留存供应商：2026-12-23 各跑 24 次（真人与合成录音）没有空结果；Inworld 听中英混说会乱写。
+    private static final java.util.List<String> MIMO_PROVIDERS = java.util.List.of("deepinfra", "venice");
 
     private static final int MAX_AUDIO_BYTES = 6 * 1024 * 1024;
     private static final int MAX_DURATION_MS = 90_000;
@@ -88,6 +92,12 @@ public class VoiceDictationService {
         this.providerRouting = providerRouting;
     }
 
+    /** Standard prices for {@code provider.max_price} on the intl channel; null = no cap. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private OpenRouterStandardPrices standardPrices;
+
+    void setStandardPricesForTest(OpenRouterStandardPrices p) { this.standardPrices = p; }
+
     public VoiceDictationService(PlatformAiChannel platformAiChannel, PlatformCreditsGate platformCreditsGate,
                                  String baseUrl, String dictationModel) {
         this(platformAiChannel, platformCreditsGate, baseUrl, dictationModel, null);
@@ -97,7 +107,7 @@ public class VoiceDictationService {
     public VoiceDictationService(PlatformAiChannel platformAiChannel,
                                  PlatformCreditsGate platformCreditsGate,
                                  @Value("${ai.providers.openrouter.base-url:https://openrouter.ai/api/v1}") String baseUrl,
-                                 @Value("${ai.dictation.model:xiaomi/mimo-v2.5}") String dictationModel,
+                                 @Value("${ai.dictation.model:" + MIMO_V2_6_FLASH + "}") String dictationModel,
                                  PlatformUsageAccountant usageAccountant) {
         this.platformAiChannel = platformAiChannel;
         this.platformCreditsGate = platformCreditsGate;
@@ -114,6 +124,12 @@ public class VoiceDictationService {
 
     private CrossBorderConsentService crossBorderConsent;
 
+    /** 国内站听写用的模型，不在对话菜单里；官网名单标它留在内地时不需要同意。 */
+    static final String DOMESTIC_MODEL = "qwen3.8-omni-flash";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformModelCatalog modelCatalog;
+
     public record Dictation(String text) {}
 
     /**
@@ -126,7 +142,11 @@ public class VoiceDictationService {
                 Duration.ofSeconds(60), null, false).text());
     }
 
-    public record SampleDictation(String text, String modelId, dev.langchain4j.model.output.TokenUsage tokenUsage) {}
+    public record SampleDictation(String text, String modelId, dev.langchain4j.model.output.TokenUsage tokenUsage, String provider) {
+        public SampleDictation(String text, String modelId, dev.langchain4j.model.output.TokenUsage tokenUsage) {
+            this(text, modelId, tokenUsage, "");
+        }
+    }
 
     /** Explicit short capture sampling; caller owns persistent deduplication and recording this usage receipt. */
     public SampleDictation transcribeSample(Long userId, String audioBase64, String format, long durationMs,
@@ -136,7 +156,7 @@ public class VoiceDictationService {
             throw new IllegalArgumentException("Invalid capture dictation budget");
         if (userId == null || platformAiChannel.usesMachineKey(userId) || usageAccountant == null)
             throw new IllegalStateException(LangText.of("采集预读需要账户平台通道", "Capture preview needs an account platform channel"));
-        return transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true);
+        return ConsentExemption.call(() -> transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true));
     }
 
     private SampleDictation transcribeBounded(Long userId, String audioBase64, String format, long durationMs,
@@ -169,23 +189,26 @@ public class VoiceDictationService {
             if (!platformAiChannel.availableFor(userId)) {
                 // 没有账户（桌面未连接 / 云端未桥接）：4011，调用方就地弹登录（登录后置，dev-board#1046）
                 throw com.checkba.service.account.AccountRequired.exception(
-                        com.checkba.service.account.AccountRequired.REASON_DICTATION, LangText.of(
-                                "语音听写走平台通道，需要连接 AI WorkDeck 账户",
-                                "Dictation uses the platform channel and needs a connected AI WorkDeck account"));
+                        com.checkba.service.account.AccountRequired.REASON_DICTATION, LangText.branded(
+                                "语音听写走平台通道，需要连接 [[brand]] 账户",
+                                "Dictation uses the platform channel and needs a connected [[brand]] account"));
             }
             // 账户在、只是这一刻取不到密钥（未分配额度 / 官网抖动）：不是「要登录」
             throw new IllegalStateException(LangText.of(
-                    "语音听写暂时取不到平台通道（可能尚未分配 AI 额度，或官网暂时不可达），请稍后重试",
-                    "Dictation can't reach the platform channel right now (AI Credits may not be allocated yet, or the website is unreachable); please retry shortly"));
+                    "语音听写暂时取不到平台通道（可能账户尚未就绪，或官网暂时不可达），请稍后重试",
+                    "Dictation can't reach the platform channel right now (your account may not be ready yet, or the website is unreachable); please retry shortly"));
         }
 
         if (capture) usageAccountant.ensureBaselineAsync(userId);
         ObjectNode body = objectMapper.createObjectNode();
-        String effectiveModel = resolved.bailian() ? "qwen3.8-omni-flash" : dictationModel;
+        String effectiveModel = resolved.bailian() ? DOMESTIC_MODEL : dictationModel;
         body.put("model", effectiveModel);
         if (maxOutputTokens != null) body.put("max_tokens", maxOutputTokens);
         else if (resolved.bailian()) body.put("max_tokens", 4096);
         if (resolved.bailian()) body.put("enable_thinking", false);
+        boolean mimo = !resolved.bailian() && MIMO_V2_6_FLASH.equals(effectiveModel);
+        // 默认会先思考，常把转写留在思考里、正文返回空
+        if (mimo) body.putObject("reasoning").put("enabled", false);
         ArrayNode messages = body.putArray("messages");
         ObjectNode msg = messages.addObject();
         msg.put("role", "user");
@@ -199,16 +222,33 @@ public class VoiceDictationService {
         inputAudio.put("format", format);
         content.addObject().put("type", "text").put("text", PROMPT);
 
+        SampleDictation result = send(userId, resolved, effectiveModel, body, mimo ? MIMO_PROVIDERS : java.util.List.of(), timeout, started, capture);
+        if (capture || !result.text().isEmpty()) return result;
+        if (mimo) {
+            platformCreditsGate.ensureCredits(userId);
+            java.util.List<String> others = MIMO_PROVIDERS.stream().filter(p -> !p.equalsIgnoreCase(result.provider())).toList();
+            SampleDictation second = send(userId, resolved, effectiveModel, body, others.size() == 1 ? others : MIMO_PROVIDERS, timeout, started, false);
+            if (!second.text().isEmpty()) return second;
+        }
+        throw new IllegalStateException(LangText.of("没有听清，请重试", "Sorry, I didn't catch that. Please try again"));
+    }
+
+    private SampleDictation send(Long userId, PlatformAiKeyService.Resolved resolved, String effectiveModel, ObjectNode body,
+                                 java.util.List<String> onlyProviders, Duration timeout, long started, boolean capture) {
         HttpRequest request;
+        Object payer;
+        OpenRouterStandardPrices.Price priceCap = standardPriceFor(effectiveModel, resolved, baseUrl);
+        String sent;
         try {
+            sent = atStandardPrice(withPrivacyRouting(objectMapper.writeValueAsString(body), effectiveModel, resolved,
+                    providerRouting, baseUrl, onlyProviders), resolved, baseUrl, priceCap);
             request = HttpRequest.newBuilder()
                     .uri(URI.create((resolved.bailian() ? resolved.baseUrl() : baseUrl) + "/chat/completions"))
                     .timeout(Duration.ofNanos(Math.max(1, timeout.toNanos() - (System.nanoTime() - started))))
                     .header("Authorization", "Bearer " + resolved.apiKey())
                     .header("Content-Type", "application/json")
                     .header("X-Request-Id", java.util.UUID.randomUUID().toString())
-                    .POST(HttpRequest.BodyPublishers.ofString(withPrivacyRouting(
-                            objectMapper.writeValueAsString(body), effectiveModel, resolved, providerRouting, baseUrl)))
+                    .POST(HttpRequest.BodyPublishers.ofString(sent))
                     .build();
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("听写请求构造失败", "Failed to build the dictation request"));
@@ -216,8 +256,24 @@ public class VoiceDictationService {
 
         requireConsent(userId);   // the balance check and the key above can wait on the network; it may be withdrawn meanwhile
         HttpResponse<String> response;
+        boolean capDropped = false;
         try {
+            payer = resolved.bailian() ? null : TurnGenerations.payerNow(resolved.apiKey());
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (onOpenRouter(resolved, baseUrl)) OpenRouterStandardPrices.logRefusal(effectiveModel, response.statusCode(), response.body());
+            // Refused because of the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
+            if (OpenRouterStandardPrices.mayResend(effectiveModel, priceCap, response.statusCode(), response.body())) {
+                OpenRouterStandardPrices.Price newCap = standardPrices.afterRefusal(effectiveModel, priceCap);
+                requireConsent(userId);
+                capDropped = newCap == null;
+                response = httpClient.send(HttpRequest.newBuilder(request, (name, value) -> true)
+                        .timeout(Duration.ofNanos(Math.max(1, timeout.toNanos() - (System.nanoTime() - started))))
+                        .POST(HttpRequest.BodyPublishers.ofString(OpenRouterStreamingChatModel.withMaxPrice(
+                                OpenRouterStreamingChatModel.withoutMaxPrice(sent), newCap))).build(),
+                        HttpResponse.BodyHandlers.ofString());
+            }
+        } catch (com.checkba.service.account.AccountException e) {
+            throw e;   // consent withdrawn before the second send
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(LangText.of("听写被中断", "Dictation was interrupted"));
@@ -235,8 +291,8 @@ public class VoiceDictationService {
         if (response.statusCode() == 402) {
             throw new com.checkba.service.account.AccountException(
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
-                    LangText.of("账户 Credits 余额不足，充值后即可继续听写",
-                            "Your Credits balance is insufficient. Top up to continue dictation"), "no_credits");
+                    com.checkba.service.account.TopUp.text("creditsUsedUp", "账户余额不足，充值后即可继续听写",
+                            "Your balance is insufficient. Top up to continue dictation"), "no_credits");
         }
         if (response.statusCode() == 429) {
             throw new IllegalStateException(LangText.of("听写请求过于频繁，请稍候几秒再试", "Too many dictation requests; wait a few seconds and retry"));
@@ -245,14 +301,16 @@ public class VoiceDictationService {
             log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={} (dictation)", effectiveModel);
         }
         if (response.statusCode() >= 400) {
-            if (capture) log.warn("Capture audio provider failed: status={}", response.statusCode());
-            else log.warn("听写上游返回 {}: {}", response.statusCode(), brief(response.body()));
+            log.warn("{}: model={} status={} {}", capture ? "Capture audio provider failed" : "听写上游返回错误", effectiveModel,
+                    response.statusCode(), LogSafe.upstream(response.statusCode(), response.body(),
+                            response.headers().firstValue("x-request-id").orElse(null)));
             throw new IllegalStateException(LangText.of("听写失败（上游 " + response.statusCode() + "），请重试",
                     "Dictation failed (upstream " + response.statusCode() + "), please retry"));
         }
 
         try {
             JsonNode root = objectMapper.readTree(response.body());
+            if (capDropped && !root.path("choices").isEmpty()) standardPrices.resendWorked(effectiveModel, priceCap);
             String text = root.path("choices").path(0).path("message").path("content").asText("").trim();
             // 个别模型把「空转写」输出成一对字面引号；顺手剥掉包裹引号
             if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
@@ -265,7 +323,12 @@ public class VoiceDictationService {
                     && tokens.path("completion_tokens").canConvertToInt()
                     ? new dev.langchain4j.model.output.TokenUsage(Math.max(0, tokens.path("prompt_tokens").asInt()),
                             Math.max(0, tokens.path("completion_tokens").asInt())) : null;
-            return new SampleDictation(text, effectiveModel, tokenUsage);
+            if (!resolved.bailian()) {   // paid by the account: reported like every other platform call (dev-board#2632)
+                String tag = TurnGenerations.tagOrNew(PlatformTurnScope.current());
+                TurnGenerations.platformCall(tag, root.path("id").textValue(), payer);
+                TurnGenerations.finished(tag, tokenUsage);
+            }
+            return new SampleDictation(text, effectiveModel, tokenUsage, root.path("provider").asText(""));
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("听写响应无法解析", "Dictation response could not be parsed"));
         }
@@ -303,22 +366,48 @@ public class VoiceDictationService {
         return cleaned.trim();
     }
 
-    private static String brief(String s) {
-        if (s == null) return "";
-        return s.length() > 300 ? s.substring(0, 300) : s;
-    }
-
     /** 只对 OpenRouter 通道（非百炼、非 awdai_ 网关、地址确是 OpenRouter）加；加不进零留存时抛错不发（fail closed）。 */
     static String withPrivacyRouting(String json, String model, PlatformAiKeyService.Resolved resolved,
                                      com.checkba.config.AiProviderRoutingProperties r, String baseUrl) {
-        if (r == null || resolved.bailian() || resolved.apiKey() == null || resolved.apiKey().startsWith("awdai_")
+        return withPrivacyRouting(json, model, resolved, r, baseUrl, java.util.List.of());
+    }
+
+    /** {@code only} 非空：只准这几家，并且必须零留存、不得收集数据。 */
+    static String withPrivacyRouting(String json, String model, PlatformAiKeyService.Resolved resolved,
+                                     com.checkba.config.AiProviderRoutingProperties r, String baseUrl, java.util.List<String> only) {
+        if (r == null && only.isEmpty() || resolved.bailian() || resolved.apiKey() == null || resolved.apiKey().startsWith("awdai_")
                 || !ChatModelFactory.isOpenRouterEndpoint(baseUrl)) return json;
         OpenRouterStreamingChatModel.ProviderRouting routing =
-                OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(r.zdr(model), r.preferredProviders(model));
+                !only.isEmpty() ? OpenRouterStreamingChatModel.ProviderRouting.intl(null, only, java.util.List.of())
+                        : OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(r.zdr(model), r.preferredProviders(model));
         return routing == null ? json : OpenRouterStreamingChatModel.withProviderRouting(json, routing);
     }
+
+    /** Same channel test as {@link #withPrivacyRouting}: only the OpenRouter platform channel. */
+    private boolean onOpenRouter(PlatformAiKeyService.Resolved resolved, String baseUrl) {
+        return !resolved.bailian() && resolved.apiKey() != null && !resolved.apiKey().startsWith("awdai_")
+                && (ChatModelFactory.isOpenRouterEndpoint(baseUrl) || baseUrl.equals(openRouterEndpointForTest));
+    }
+
+    /** Tests treat a local server as the OpenRouter endpoint (never set in production). */
+    String openRouterEndpointForTest;
+
+    OpenRouterStandardPrices.Price standardPriceFor(String model, PlatformAiKeyService.Resolved resolved, String baseUrl) {
+        return standardPrices != null && onOpenRouter(resolved, baseUrl) ? standardPrices.of(model) : null;
+    }
+
+    String atStandardPrice(String json, PlatformAiKeyService.Resolved resolved, String baseUrl,
+                           OpenRouterStandardPrices.Price cap) {
+        return !onOpenRouter(resolved, baseUrl) ? json
+                : OpenRouterStreamingChatModel.withMaxPrice(OpenRouterStreamingChatModel.withStandardTier(json), cap);
+    }
+
     private void requireConsent(Long userId) {
-        if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+        if (crossBorderConsent == null) return;
+        if (modelCatalog != null && platformAiChannel.isBailian()
+                && PlatformAiUserScope.call(userId, () -> modelCatalog.staysInMainland(DOMESTIC_MODEL))) return;
+        if (platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+        else if (platformAiChannel.usesUserKey(userId)) crossBorderConsent.requireForUserCall(userId, ConsentExemption.active());
     }
 
 }

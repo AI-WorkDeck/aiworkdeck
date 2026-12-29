@@ -48,7 +48,7 @@ class FeedbackAiReportServiceTest {
 
     @Test
     void savesProgressWithoutPretendingItIsResolved() {
-        when(feedbackRepository.findById(7L)).thenReturn(Optional.of(report));
+        when(feedbackRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(report));
         when(feedbackRepository.saveAndFlush(report)).thenReturn(report);
 
         service.record(7L, handler, new FeedbackAiReportService.AiReportResolutionCommand(
@@ -74,7 +74,7 @@ class FeedbackAiReportServiceTest {
 
     @Test
     void resolutionRequiresHumanFieldsAndStoresCurrentSummary() {
-        when(feedbackRepository.findById(7L)).thenReturn(Optional.of(report));
+        when(feedbackRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(report));
         when(feedbackRepository.saveAndFlush(report)).thenReturn(report);
 
         service.record(7L, handler, new FeedbackAiReportService.AiReportResolutionCommand(
@@ -95,7 +95,7 @@ class FeedbackAiReportServiceTest {
     @Test
     void rejectsNonReportAndMalformedContext() {
         report.setContextJson("{\"client\":{\"type\":\"bug\"}}");
-        when(feedbackRepository.findById(7L)).thenReturn(Optional.of(report));
+        when(feedbackRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(report));
         assertThrows(IllegalArgumentException.class, () -> service.record(7L, handler, command("PROGRESS")));
         report.setContextJson("not-json");
         assertThrows(IllegalArgumentException.class, () -> service.record(7L, handler, command("PROGRESS")));
@@ -104,7 +104,7 @@ class FeedbackAiReportServiceTest {
 
     @Test
     void rejectsInvalidInput() {
-        when(feedbackRepository.findById(7L)).thenReturn(Optional.of(report));
+        when(feedbackRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(report));
         assertThrows(IllegalArgumentException.class, () -> service.record(7L, handler,
                 new FeedbackAiReportService.AiReportResolutionCommand("RESOLVED", "", "action", null, null, 0L)));
         assertThrows(IllegalArgumentException.class, () -> service.record(7L, handler,
@@ -120,7 +120,7 @@ class FeedbackAiReportServiceTest {
 
     @Test
     void staleVersionAndRepeatedResolutionAreRejected() {
-        when(feedbackRepository.findById(7L)).thenReturn(Optional.of(report));
+        when(feedbackRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(report));
         assertThrows(FeedbackAiReportService.ConflictException.class,
                 () -> service.record(7L, handler, command("PROGRESS", 1L)));
         assertThrows(FeedbackAiReportService.ConflictException.class,

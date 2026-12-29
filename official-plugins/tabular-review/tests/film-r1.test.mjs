@@ -172,13 +172,13 @@ test('film r1 #5：扫描件识别失败（OCR 开着）才给“重读”；重
   assert.match(p.q('.tr-run').textContent, /正在读 0 \/ 1 份/)
 })
 
-test('film r1 #3：运行前预估写钱（用记下的单价）；没有单价时说明开始后显示；运行中显示宿主的预计花费', async (t) => {
-  const host = await seededHost({ files: FILES, answer, text: (f) => TEXT[f] || '', kv: { rate: { centsPerCall: 0.07, currency: 'USD' } } })
-  const p = await openPanel(host)
+test('film r1 #3：老宿主运行前预估写钱（用记下的单价）；新宿主先写正在估算；运行中显示宿主的预计花费', async (t) => {
+  const old = await seededHost({ files: FILES, answer, text: (f) => TEXT[f] || '', unknown: ['extract.estimate'], kv: { rate: { centsPerCall: 0.07, currency: 'USD' } } })
+  const p = await openPanel(old)
   t.after(() => p.close())
   const all = p.q('input[data-sall]'); all.checked = true; all.dispatchEvent(new p.w.Event('change', { bubbles: true })); await tick()
-  assert.match(p.q('.setup-foot .est').textContent, /4 份 · 6 列 · 约 \d+ 次 AI 调用，约 US\$0\.00\d，约 \d+ 分钟/)
-  host.opts.kv.rate = null
+  await p.until(() => /4 份 · 6 列 · 约 \d+ 次 AI 调用，约 US\$0\.00\d，约 \d+ 分钟/.test(p.q('.setup-foot .est').textContent), 2000)
+  const host = await seededHost({ files: FILES, answer, text: (f) => TEXT[f] || '' })
   const p2 = await openPanel(host)
   t.after(() => p2.close())
   const all2 = p2.q('input[data-sall]'); all2.checked = true; all2.dispatchEvent(new p2.w.Event('change', { bubbles: true })); await tick()
@@ -265,5 +265,5 @@ test('film r1 #2：插件名、视图名与面板标题在 20 个语种里一致
   const man = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'))
   assert.equal(man.name, '表格审阅')
   assert.equal(man.contributes.views[0].name, '表格审阅')
-  assert.equal(man.version, '0.3.3')
+  assert.equal(man.version, '0.3.6')
 })

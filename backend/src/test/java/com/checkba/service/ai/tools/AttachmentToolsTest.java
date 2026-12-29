@@ -73,6 +73,7 @@ class AttachmentToolsTest {
         List<ProjectAiMessageAttachment> rows = new ArrayList<>();
         for (long i = 1; i <= 101; i++) rows.add(row(i, 500));
         when(attachments.findPageAfter(eq(77L), eq(0L), any())).thenReturn(rows);
+        tools.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
         String result = tools.list_attached_files(77L, null, 1L, 2L, "own");
         assertTrue(result.length() < 12500);
         assertTrue(result.contains("nextAfterId="));

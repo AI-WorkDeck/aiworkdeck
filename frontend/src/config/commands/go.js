@@ -46,7 +46,7 @@ export const GO_COMMANDS = [
     id: 'go.calendar',
     label: { zh: '日程', 'zh-TW': '日程', en: 'Schedule' },
     menu: 'go', group: 2,
-    when: ['workbench'],
+    when: ['workbench', 'notClient'],
     run: 'wb:goCalendar',
   },
   // 团队 vault（dev-board#1895）

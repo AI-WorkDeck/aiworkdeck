@@ -24,6 +24,11 @@ class FeedbackConsoleAiReportTest {
         assertTrue(html.contains("aiProgressSaved: '核查进展已保存"));
         assertTrue(html.contains("aiProgressSaved: 'Progress saved."));
         assertTrue(html.contains("published to the feedback record"));
+        assertTrue(html.contains("['priorityReview', 'reviewOverdue'].forEach"));
+        assertTrue(html.contains("reviewOverdue: '已超过 30 天'"));
+        assertTrue(html.contains("reviewOverdue: 'Over 30 days'"));
+        assertTrue(html.contains("priorityReview: '需优先复核'"));
+        assertTrue(html.contains("priorityReview: 'Priority review'"));
         assertFalse(html.contains(".innerHTML"));
     }
 }

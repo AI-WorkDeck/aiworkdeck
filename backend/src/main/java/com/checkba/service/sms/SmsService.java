@@ -3,6 +3,7 @@
 
 package com.checkba.service.sms;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -114,7 +115,7 @@ public class SmsService implements SmsGateway {
         String body = signedForm(params, accessKeySecret);
         SmsTransport.Reply reply = transport.postForm(ENDPOINT, body);
         if (reply.status() != 200) {
-            log.warn("短信网关异常: status={} body={}", reply.status(), abbreviate(reply.body()));
+            log.warn("短信网关异常: {}", LogSafe.upstream(reply.status(), reply.body(), null));
             throw new IllegalArgumentException(LangText.of("短信发送失败，请稍后重试", "Failed to send SMS, please retry shortly"));
         }
         String resultCode;
@@ -122,10 +123,10 @@ public class SmsService implements SmsGateway {
             JsonNode node = MAPPER.readTree(reply.body());
             resultCode = node.path("Code").asText("");
             if (!"OK".equals(resultCode)) {
-                log.warn("短信发送被拒: code={} message={}", resultCode, node.path("Message").asText(""));
+                log.warn("短信发送被拒: {}", LogSafe.upstream(reply.status(), reply.body(), null));
             }
         } catch (Exception e) {
-            log.warn("短信响应解析失败: {}", abbreviate(reply.body()));
+            log.warn("短信响应解析失败: {}", LogSafe.chars(reply.body()));
             throw new IllegalArgumentException(LangText.of("短信发送失败，请稍后重试", "Failed to send SMS, please retry shortly"));
         }
         if ("OK".equals(resultCode)) {
@@ -167,10 +168,5 @@ public class SmsService implements SmsGateway {
                 .replace("+", "%20")
                 .replace("*", "%2A")
                 .replace("%7E", "~");
-    }
-
-    private static String abbreviate(String s) {
-        if (s == null) return "";
-        return s.length() > 300 ? s.substring(0, 300) + "..." : s;
     }
 }

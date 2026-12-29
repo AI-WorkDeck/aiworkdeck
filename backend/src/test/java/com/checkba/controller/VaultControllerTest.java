@@ -38,7 +38,7 @@ class VaultControllerTest {
             p.setProjectType(type);
             when(projects.findById(p.getId())).thenReturn(Optional.of(p));
         }
-        VaultController vault = new VaultController(null, null, null, mock(ProjectFileRepository.class), null, null, null, null, null, projects, null);
+        VaultController vault = new VaultController(null, null, null, mock(ProjectFileRepository.class), null, null, null, null, null, projects, null, null, null);
         ProjectFile file = new ProjectFile();
         file.setName("回函.docx");
         file.setProjectId(1L);

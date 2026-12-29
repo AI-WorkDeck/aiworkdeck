@@ -24,8 +24,9 @@ import java.util.Map;
  * docs/superpowers/specs/2026-08-20-calendar-view-design.md）。
  *
  * GET /api/calendar?from=&to= → 当前用户可见的全部项目的任务聚合，不新建表。
- * 「用户可见项目」复用 ProjectController /my 同一套判定
- * （ProjectService.getUserProjects：创建的项目 ∪ 成员项目），不自造过滤逻辑。
+ * 「用户可见项目」用 ProjectService.getTaskVisibleProjects：与 /api/projects/my 同一套判定
+ * （创建的项目 ∪ 成员项目），另加本人的临时项目与独立文件工作区——它们不进项目列表，
+ * 但里面的事项要在日程、待办与提醒里出现。
  */
 @RestController
 @RequestMapping("/api/calendar")
@@ -63,7 +64,7 @@ public class CalendarController {
         if (userId == null) throw new IllegalArgumentException("未登录");
 
         Map<Long, String> projectNames = new HashMap<>();
-        for (Project p : projectService.getUserProjects(userId)) {
+        for (Project p : projectService.getTaskVisibleProjects(userId)) {
             projectNames.put(p.getId(), p.getName());
         }
         Map<String, Object> summary = taskService.summarize(userId, List.copyOf(projectNames.keySet()));

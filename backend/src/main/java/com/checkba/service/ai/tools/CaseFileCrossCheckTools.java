@@ -53,6 +53,12 @@ public class CaseFileCrossCheckTools implements AgentToolComponent {
     private final ProjectFileRepository projectFileRepository;
     private final ProjectFileTextExtractor textExtractor;
     private final ProjectMemberService projectMemberService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
 
     @ToolMeta(displayName = "对照卷宗核对", category = "document")
     @Tool("【核对·对照卷宗必用】把当前文书与本项目卷宗里的其他材料逐份比对，找出日期、金额、名称、信用代码、账号不一致之处。"
@@ -87,6 +93,8 @@ public class CaseFileCrossCheckTools implements AgentToolComponent {
         if (doc == null || Boolean.TRUE.equals(doc.getIsFolder())) {
             return "Error: 本项目里没有 fileId=" + docId + " 的文件";
         }
+        String kept = ToolFileGuard.rejectIfAiBlocked(doc, fileAccess);
+        if (kept != null) return kept;
         log.info("Tool: casefile_crosscheck projectId={} docFileId={}", projectId, docId);
 
         String docText;
@@ -107,6 +115,11 @@ public class CaseFileCrossCheckTools implements AgentToolComponent {
         for (ProjectFile f : files) {
             if (f.getId() == null || f.getId().equals(docId) || Boolean.TRUE.equals(f.getIsFolder())) continue;
             if (!READABLE.contains(ext(f.getName()))) continue;
+            String keptSource = ToolFileGuard.rejectIfAiBlocked(f, fileAccess);
+            if (keptSource != null) {
+                skipped.add(Map.of("file", ToolFileGuard.listedName(f), "reason", keptSource));
+                continue;
+            }
             if (++considered > MAX_FILES) {
                 skipped.add(Map.of("file", f.getName(), "reason", "超过单次核对上限 " + MAX_FILES + " 份"));
                 continue;

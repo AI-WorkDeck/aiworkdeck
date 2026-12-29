@@ -279,7 +279,7 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
    */
   function hintAction(hint) {
     if (hint === 'NOT_CONNECTED' || hint === 'UNAUTHORIZED') button(t.login, () => rpc('login').catch(() => {}))
-    else if (hint === 'NO_CREDITS') button(t.recharge, () => rpc('recharge').catch(() => {}))
+    else if (hint === 'NO_CREDITS' && config.canTopUp !== false) button(t.recharge, () => rpc('recharge').catch(() => {}))
   }
   // point：右键菜单那一点。结果卡沿用同一坐标，不从选区旁跳到画布右侧（教程反馈 108）。
   // selection：令牌是否覆盖一段选区——只有这时才给「仅替换为正确全称」。

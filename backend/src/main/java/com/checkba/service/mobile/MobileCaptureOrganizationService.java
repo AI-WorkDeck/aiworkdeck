@@ -212,6 +212,8 @@ public class MobileCaptureOrganizationService {
         // dev-board#2377: a failed capture says why when the user can act on it (shown in the request's language)
         if("failed".equals(row.getState()) && MobileCaptureOrganizationEngine.REASON_ZERO_RETENTION_VISION.equals(row.getReason()))
             out.put("notice",com.checkba.service.ai.ChatModelFactory.captureNoVisionNotice());
+        if("failed".equals(row.getState()) && MobileCaptureOrganizationEngine.REASON_CONSENT.equals(row.getReason()))
+            out.put("notice",com.checkba.service.ai.CrossBorderConsentService.userConsentNotice());
         return out;
     }
     private String write(Object value) {

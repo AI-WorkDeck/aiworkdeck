@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.controller.AuthController;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.AdminAccessService;
@@ -379,7 +380,9 @@ public class PluginController {
             return ResponseEntity.ok(errorCoded("quota_exceeded", e.getMessage()));
         }
         try {
-            String modelId = chatModelFactory.auxModelIdInEffect();
+            dev.langchain4j.model.chat.ChatLanguageModel model =
+                    com.checkba.service.ai.PlatformAiUserScope.call(userId, () -> chatModelFactory.getAuxChatModel());
+            String modelId = chatModelFactory.modelIdOf(model);
             java.util.List<dev.langchain4j.data.message.ChatMessage> messages = new java.util.ArrayList<>();
             if (system != null && !system.isBlank()) {
                 messages.add(dev.langchain4j.data.message.SystemMessage.from(system));
@@ -387,14 +390,14 @@ public class PluginController {
             messages.add(dev.langchain4j.data.message.UserMessage.from(prompt));
             dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> r =
                     com.checkba.service.ai.PlatformAiUserScope.call(userId,
-                            () -> chatModelFactory.getAuxChatModel().generate(messages));
+                            () -> model.generate(messages));
             try {
                 if (r.tokenUsage() != null) {
                     tokenUsageService.recordUsage(projectId, userId, modelId, r.tokenUsage(), null);
                 }
             } catch (Exception e) {
                 org.slf4j.LoggerFactory.getLogger(PluginController.class)
-                        .warn("plugin {} ai.request usage record failed: {}", pluginId, e.getMessage());
+                        .warn("plugin {} ai.request usage record failed: {}", pluginId, LogSafe.why(e));
             }
             org.slf4j.LoggerFactory.getLogger(PluginController.class)
                     .info("plugin {} ai.request purpose={} model={} tokens={}", pluginId, purpose, modelId, r.tokenUsage());

@@ -1,8 +1,11 @@
 {
   "name": "uni-preset-vue",
   "version": "0.0.0",
+  "imports": {
+    "#brand": "./scripts/brand-node.mjs"
+  },
   "scripts": {
-    "postinstall": "node scripts/patch-uni-h5-scrollview.mjs && node scripts/patch-uni-h5-slots.mjs",
+    "postinstall": "node scripts/patch-uni-h5-scrollview.mjs && node scripts/patch-uni-h5-slots.mjs && node scripts/patch-uni-compiler-shared.mjs",
     "check:emits": "node scripts/check-emit-bindings.mjs",
     "check:locales": "node scripts/check-locale-parity.mjs && node scripts/check-brand-copy.mjs && node scripts/check-terminology.mjs && node scripts/check-zh-punctuation.mjs && node scripts/check-zh-tw-conversion.mjs",
     "check:nav": "node scripts/check-navigation-contract.mjs",
@@ -55,6 +58,8 @@
     "test:lowa-long-doc-review": "node tests/lowa-e2e/long-doc-review.mjs",
     "test:lowa-paired-redlines": "node tests/lowa-e2e/paired-redlines.mjs",
     "test:lowa-number-tokens": "node tests/lowa-e2e/number-tokens.mjs",
+    "test:lowa-word-tokens": "node tests/lowa-e2e/word-tokens.mjs",
+    "test:lowa-word-objects": "node tests/lowa-e2e/word-objects.mjs",
     "test:lowa-comment-batch": "node tests/lowa-e2e/comment-batch.mjs",
     "test:lowa-comment-anchor-keys": "node tests/lowa-e2e/comment-anchor-keys.mjs",
     "test:lowa-comment-shading": "node tests/lowa-e2e/comment-shading.mjs",
@@ -75,6 +80,7 @@
     "test:lowa-evidence-drop": "node tests/lowa-e2e/evidence-drop-click.mjs",
     "test:writing-desktop": "node tests/desktop-e2e/writing.mjs",
     "test:lowa-completion": "node tests/lowa-e2e/completion.mjs",
+    "test:lowa-embedded-office": "node tests/lowa-e2e/embedded-office.mjs",
     "test:lowa-unit": "node --test tests/lowa-unit/*.test.mjs",
     "test:lowa-comparison-contract": "node tests/lowa-e2e/comparison-contract-versions.mjs",
     "test:lowa-e2e": "node tests/lowa-e2e/run.mjs",
@@ -116,6 +122,7 @@
     "test:lowa-editor-skin": "node tests/lowa-e2e/editor-skin.mjs",
     "test:lowa-word-review": "node tests/lowa-e2e/word-review.mjs",
     "test:lowa-agent-read-inline": "node tests/lowa-e2e/agent-read-inline-paragraphs.mjs",
+    "test:lowa-calc-save-after-cell-edit": "node tests/lowa-e2e/calc-save-after-cell-edit.mjs",
     "test:lowa-format-painter": "node tests/lowa-e2e/format-painter.mjs",
     "test:lowa-revision-view-toggle": "node tests/lowa-e2e/revision-view-toggle.mjs",
     "test:lowa-guest-panel-language": "node tests/lowa-e2e/guest-panel-language.mjs",
@@ -212,6 +219,7 @@
     "@fullcalendar/list": "^6.1.21",
     "@fullcalendar/timegrid": "^6.1.21",
     "@fullcalendar/vue3": "^6.1.21",
+    "@vue/shared": "3.5.44",
     "animejs": "^4.2.2",
     "cfb": "^1.2.2",
     "chinese-days": "^1.5.9",
@@ -227,6 +235,7 @@
     "punycode": "^2.3.1",
     "qrcode": "^1.5.4",
     "qs": "^6.16.1",
+    "saxes": "^6.0.0",
     "send": "^0.19.0",
     "uc.micro": "^2.1.0",
     "vue": "^3.4.21",
@@ -251,6 +260,7 @@
     "@dcloudio/uni-stacktracey": "3.0.0-4080420251103001",
     "@dcloudio/vite-plugin-uni": "3.0.0-4080420251103001",
     "@vue/runtime-core": "^3.4.21",
+    "acorn": "8.15.0",
     "jsdom": "^27.4.0",
     "puppeteer-core": "^25.16.0",
     "sass": "^1.94.2",
@@ -290,6 +300,84 @@
     "uuid": "^11.1.1",
     "vite": "$vite",
     "ws": "^8.21.0",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "@vue/compiler-core@3.4.21": {
+      "@vue/shared": "3.4.21"
+    },
+    "@vue/compiler-dom@3.4.21": {
+      "@vue/shared": "3.4.21"
+    },
+    "@vue/compiler-sfc@3.4.21": {
+      "@vue/shared": "3.4.21"
+    },
+    "@vue/compiler-ssr@3.4.21": {
+      "@vue/shared": "3.4.21"
+    },
+    "@dcloudio/uni-app": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-app-uts": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-cli-shared": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-cloud": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-h5": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-h5-vite": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-alipay": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-baidu": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-compiler": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-harmony": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-jd": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-kuaishou": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-lark": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-qq": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-toutiao": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-vite": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-vue": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-weixin": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-mp-xhs": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-quickapp-webview": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/uni-shared": {
+      "@vue/shared": "3.5.44"
+    },
+    "@dcloudio/vite-plugin-uni": {
+      "@vue/shared": "3.5.44"
+    }
   }
 }

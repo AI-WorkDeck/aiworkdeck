@@ -3,6 +3,7 @@
 
 package com.checkba.version.merge;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.version.CloudSyncService;
 import com.checkba.version.HistoryTypeClassifier;
@@ -206,7 +207,7 @@ public class ProvenanceService {
             try {
                 submit(projectId, path, sha);
             } catch (Exception e) {
-                log.debug("预算溯源没排上队: project={} path={}", projectId, path, e);
+                log.debug("预算溯源没排上队: project={} path={}", projectId, LogSafe.chars(path), LogSafe.trace(e));
             }
         }
     }
@@ -554,7 +555,7 @@ public class ProvenanceService {
             Files.write(dir.resolve(sha + ".json"), JSON.writeValueAsBytes(payload));
         } catch (Exception e) {
             // 缓存写不了只是下次重算，不能让它吃掉这一次的结果
-            log.debug("溯源缓存写不了: project={} path={} sha={}", projectId, relPath, sha, e);
+            log.debug("溯源缓存写不了: project={} path={} sha={}", projectId, LogSafe.chars(relPath), sha, LogSafe.trace(e));
         }
     }
 
@@ -616,7 +617,7 @@ public class ProvenanceService {
         try {
             out.put("dirty", repoService.isPathDirty(projectId, relPath));
         } catch (Exception e) {
-            log.debug("读单文件脏位失败: project={} path={}", projectId, relPath, e);
+            log.debug("读单文件脏位失败: project={} path={}", projectId, LogSafe.chars(relPath), LogSafe.trace(e));
         }
         try {
             VersionEntry e = repoService.latestNamedVersionForPath(projectId, ref, relPath, maxHistory);

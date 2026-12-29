@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "スクリーンショットOCRはWebのみ対応しています",
   "loadStagingFailed": "ステージングエリアのファイル読み込みに失敗しました",
   "addedToStaging": "ステージングエリアに追加しました",
-  "stagingFullTitle": "ファイルステージングエリアが満杯です",
-  "learnMore": "詳細を見る",
-  "okKnown": "了解",
   "addToStagingFailed": "ステージングエリアへの追加に失敗しました",
   "movedToRootFallback": "元のフォルダが存在しないため、ルートディレクトリに移動しました",
   "removeFromStagingFailed": "ステージングエリアからの移動に失敗しました",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "クラウド認識に切り替える",
   "ocrAlreadySearchable": "「{name}」にはすでにテキストレイヤーがあり検索できるため、新しいファイルは作成しませんでした",
   "ocrStopped": "停止しました。未処理 {count} 件",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "タブの操作",
     "close": "閉じる",
@@ -97,4 +93,6 @@ export default {
     "closeAll": "すべて閉じる"
   },
   "rightPaneHint": "ここにタブをドラッグするか、この側をクリックしてからエクスプローラーでファイルを開きます。",
+  "recordingActiveTipWeb": "ファイルや Web ページで過ごした時間はプロジェクトごとにサーバーに記録され、180 日間保存されます。作業時間として取り込めます。クリックで記録を表示。一時停止は上部バーの記録ボタンで行います。",
+  "recordingDefaultOnBodyWeb": "ファイルや Web ページで費やした時間はプロジェクトごとにサーバーに記録され、180 日間保存されます。月末に工数として取り込めます。",
 }

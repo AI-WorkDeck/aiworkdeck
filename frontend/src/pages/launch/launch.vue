@@ -4,7 +4,7 @@
   <!-- 启动引导页：极简浅色 splash，只做路由分流，不承载任何业务 UI -->
   <view class="launch-page">
     <view class="launch-center">
-      <image class="launch-logo awd-brand-logo" src="/static/logo_full_v2.png" mode="heightFix" />
+      <image class="launch-logo" :class="{ 'awd-brand-logo': logo.recolour }" :src="logo.src" mode="heightFix" />
       <view v-if="!failed" class="launch-loading">
         <view class="launch-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(progress * 100)">
           <view class="launch-progress-fill" :style="{ width: (progress * 100).toFixed(1) + '%' }"></view>
@@ -21,6 +21,7 @@
 </template>
 
 <script>
+import { brandLogo } from '@/utils/brandLogo.js'
 import {
   getLicenseStatus,
   getLocalIdentityStatus,
@@ -40,6 +41,11 @@ const BACKEND_DEADLINE_MS = 120000
 
 export default {
   name: 'LaunchPage',
+  computed: {
+    logo() {
+      return brandLogo(this.$i18n.locale)
+    },
+  },
   data() {
     return {
       failed: false,

@@ -519,6 +519,15 @@ class DesktopAssistantRelayServiceTest {
         assertNotEquals(conversation, send("req-3", null, "新开一段"));
     }
 
+    /** dev-board#2863: a model service on this computer may not support tools, so it only answers questions. */
+    @Test
+    void anOwnModelServiceWithoutToolsOnlyAnswersQuestions() {
+        when(models.ownAccountAskOnly()).thenReturn(true);
+        send("req-1", null, "这周有哪些日期？");
+        AgentInboxItem item = inboxRows.findFirstByUserIdAndProjectIdAndClientRequestId(alice, assistant.getHomeProjectId(), "mobile-req-1").orElseThrow();
+        assertEquals("ASK", inbox.requestMetadataOf(item).getMode());
+    }
+
     @Test
     void accountTroubleOnTheComputerIsPassedOnAndNothingIsSubmitted() {
         Map<AccountException, String> refusals = new LinkedHashMap<>();
@@ -639,6 +648,20 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(conversation, data("CHAT_HISTORY").path("conversationId").asText(), "without an id: the latest one");
     }
 
+    /** dev-board#2810: the phone has no place of its own for the note yet, so nothing of it is sent there, least of all inside the answer text. */
+    @Test
+    void theAmountNoteIsNotSentToThePhone() {
+        String conversation = send("req-1", null, "违约金多少？");
+        messages.upsertAssistantMessage(String.valueOf(assistant.getHomeProjectId()), alice, conversation, null,
+                "<final>违约金2,265元。</final>", null, null, "请核对");
+        states.mark(conversation, AgentRunStateService.RunStatus.FINISHED);
+        active.remove(conversation);
+        JsonNode history = data("CHAT_HISTORY", "conversationId", conversation);
+        assertEquals("assistant:违约金2,265元。", texts(history).get(1));
+        assertFalse(history.toString().contains("请核对"), "nowhere in what the phone gets");
+        assertTrue(messageRows.findAll().stream().noneMatch(m -> m.getContent().contains("请核对")));
+    }
+
     @Test
     void aStoppedAnswerIsAFieldNotAWordInTheText() {
         String marker = AgentOrchestrator.CANCEL_MARKERS.get(0);
@@ -746,6 +769,26 @@ class DesktopAssistantRelayServiceTest {
         JsonNode done = data("CHAT_HISTORY", "conversationId", conversation);
         assertTrue(done.path("question").isNull());
         assertEquals("assistant:好，已交给诉讼助理：摘要。", texts(done).get(2));
+    }
+
+    /** dev-board#2817：手机上确认也按卡上写的模型存，不看电脑上最近用的；手机收到的卡片文字不变。 */
+    @Test
+    void aCardConfirmedOnThePhoneKeepsTheModelWrittenOnIt() {
+        String args = "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\",\"matterId\":" + covered + "}";
+        String conversation = send("req-1", null, "以后每来新文件先出摘要");
+        AskUserQuestion plain = AssignmentConfirmation.question(args, "ask-1", "¥20.00");
+        AskUserQuestion card = plain.withModel(new AskUserQuestion.CardModel("x-ai/grok-4.3", "xAI: Grok 4.3"));
+        inbox.rememberPendingCall(active.get(conversation), card.id(),
+                new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args, "x-ai/grok-4.3", null, null));
+        finish(conversation, card.toMarkup(), AgentRunStateService.RunStatus.AWAITING_INPUT);
+
+        assertEquals(plain.question(), data("CHAT_HISTORY", "conversationId", conversation).path("question").path("text").asText());
+        assertTrue(data("CHAT_ANSWER", "conversationId", conversation, "questionId", "ask-1", "optionId", "approve").path("accepted").asBoolean());
+        assertEquals("x-ai/grok-4.3", assignmentRows.findAll().get(0).getModelId());
+        // 电脑上助理页的交办行写着这个模型的名字
+        when(models.knownModelName("x-ai/grok-4.3")).thenReturn("xAI: Grok 4.3");
+        ((AssignmentService) ReflectionTestUtils.getField(service, "assignments")).setModels(models);
+        assertEquals("xAI: Grok 4.3", assistants.assignmentsView(alice, assistant.getId()).get(0).get("modelName"));
     }
 
     @Test

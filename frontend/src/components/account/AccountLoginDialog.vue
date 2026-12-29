@@ -14,7 +14,7 @@
   `<component :is="'button'">` / `<component :is="'input'">` 拿真原生元素；事件用 @click 不用 @tap。
   v-model 在 `<component :is>` 上会被编译成组件 v-model（modelValue），所以输入框一律 :value + @input。
 
-  站点分段控件、手机号/邮箱验证码、两枚同意勾选、语言切换、试用码/粘 Key（仅 trialCodeEnabled）
+  站点分段控件、手机号/邮箱验证码、协议勾选、语言切换、试用码/粘 Key（仅 trialCodeEnabled）
   的行为与原解锁页逐条一致，改动只有三处：加「暂不登录」出口；两项同意在提交前记下
   （utils/accountConsent.js，原 completeSetup 的那一半）；首启向导提交整段删掉（后端 DataInitializer 接管）。
 -->
@@ -30,8 +30,8 @@
     >
       <div v-if="variant === 'dialog'" class="awd-login-close" role="button" :title="$t('account.loginDialog.close')" @click="cancel">&#x2715;</div>
 
-      <!-- Logo 图片自带 AI WorkDeck 字标，下面不再重复写一行文字标题 -->
-      <img class="unlock-logo awd-brand-logo" src="/static/logo_full_v2.png" alt="AI WorkDeck" />
+      <!-- Logo 图片自带产品名字标，下面不再重复写一行文字标题 -->
+      <img class="unlock-logo" :class="{ 'awd-brand-logo': logo.recolour }" :src="logo.src" :alt="$t('common.productName')" />
 
       <!-- 弹层形态：顶部一句说明是哪个功能要账户 -->
       <div v-if="variant === 'dialog'" class="awd-login-reason" :role="reason === 'expired' ? 'alert' : undefined">{{ reasonText }}</div>
@@ -81,8 +81,6 @@
       <div v-show="mode === 'login'" class="unlock-main">
         <div class="unlock-title">{{ $t('onboarding.unlock.title') }}</div>
         <div class="unlock-desc">{{ $t(authFlow === 'setup' ? 'accountPassword.setupHint' : authFlow === 'reset' ? 'accountPassword.resetHint' : (isPhoneSite ? 'accountPassword.intro' : 'accountPassword.introEmail')) }}</div>
-        <div v-if="promoActive" class="unlock-promo">{{ $t('onboarding.unlock.promoLine', { amount: promoAmount }) }}</div>
-        <div v-else-if="siteStatus.current === 'cn' && mode === 'login' && (authFlow === 'register' || authFlow === 'password')" class="unlock-promo">{{ $t('onboarding.unlock.proIntroBanner') }}</div>
 
         <div class="unlock-form">
           <!-- 标识符按站点取：cn 是手机号，intl 是邮箱。两个字段各自保留输入。 -->
@@ -149,7 +147,7 @@
           </div>
           <div v-if="authFlow === 'setup' || authFlow === 'reset'" class="unlock-desc">{{ $t('accountPassword.passwordHint') }}</div>
           <!-- 国际站注册/设密：可选填 Circle 联盟所邀请码（dev-board#1665） -->
-          <div v-if="!isPhoneSite && (authFlow === 'register' || authFlow === 'setup')" class="unlock-circle-box">
+          <div v-if="partnerInvites && !isPhoneSite && (authFlow === 'register' || authFlow === 'setup')" class="unlock-circle-box">
             <div class="unlock-desc" style="margin-bottom: 4px;">{{ $t('account.circleInviteLabel') }}</div>
             <div class="unlock-field-box">
               <component
@@ -229,7 +227,7 @@
             <span v-if="canRescue" class="unlock-link" role="button" @click="handleRescue">
               {{ rescueBusy ? $t('onboarding.unlock.rescueSwitching') : rescueLabel }}
             </span>
-            <span class="unlock-link" role="button" @click="openTrialCodePage">{{ $t('onboarding.unlock.getTrialCode') }}</span>
+            <span v-if="trialCodeUrl" class="unlock-link" role="button" @click="openTrialCodePage">{{ $t('onboarding.unlock.getTrialCode') }}</span>
           </div>
         </div>
       </div>
@@ -255,13 +253,6 @@
             <span class="unlock-link" @click.stop="openLegalDoc('terms')">{{ $t('onboarding.unlock.termsName') }}</span>
             {{ $t('onboarding.unlock.agreeAnd') }}
             <span class="unlock-link" @click.stop="openLegalDoc('privacy')">{{ $t('onboarding.unlock.privacyName') }}</span>
-          </span>
-        </div>
-        <div v-if="crossBorderApplies" class="consent-row" role="checkbox" :aria-checked="crossBorderChecked ? 'true' : 'false'" @click="crossBorderChecked = !crossBorderChecked">
-          <span class="consent-mark" :class="{ checked: crossBorderChecked }"></span>
-          <span class="consent-text">
-            {{ $t(crossBorderKey('crossBorderLabel')) }}
-            <span class="unlock-link" @click.stop="showCrossBorderNotice">{{ $t('onboarding.unlock.crossBorderView') }}</span>
           </span>
         </div>
       </div>
@@ -318,6 +309,8 @@
 </template>
 
 <script>
+import { brandLogo } from '@/utils/brandLogo.js'
+import { IS_DEFAULT_BRAND, SOURCE_URL } from '@/config/brand.js'
 import { localizeSites } from '@/utils/siteNames.js'
 import { activateLicense, getLicenseStatus, getSiteStatus, selectSite, sendAccountLoginCode, loginAccount, getAccountCaptchaConfig, getAccountCaptchaChallenge, accountPasswordOperation, createBqtScanSession, pollBqtScanStatus, getAppLanguageRemote, saveAppLanguageRemote } from '@/services/api.js'
 import { setupCaptcha, teardownCaptcha } from '@/utils/captcha.js'
@@ -330,14 +323,12 @@ import { getAppLanguage, setAppLanguage, isLanguageManuallyChosen, normalizeLoca
 import { siteLanguageToApply } from '@/utils/siteLanguage.js'
 import { applyI18nLocale } from '@/i18n/index.js'
 import { recordAccountConsents } from '@/utils/accountConsent.js'
+import { writesDefaultLanguage } from '@/utils/auth.js'
 import { showDialog } from '@/utils/dialog.js'
 import LanguagePicker from '@/components/LanguagePicker.vue'
 
 // 与站点无关（GitHub README），不走 siteBaseUrl()
-const TRIAL_CODE_URL = 'https://github.com/AI-WorkDeck/aiworkdeck#readme'
-
-// 共创开发者计划注册赠金的窗口末端：北京时间 2026-10-01 00:00（= 2026-09-30 16:00 UTC）。
-const PROMO_END_TS = Date.parse('2026-09-30T16:00:00Z')
+const TRIAL_CODE_URL = SOURCE_URL && `${SOURCE_URL}#readme`
 
 // 首装按界面语言预选站点只做一次，落本机标记（与原解锁页同一个键）
 const SITE_PRESELECT_KEY = 'awd_site_preselected'
@@ -361,6 +352,7 @@ export default {
       unlocking: false,
       // 判据只有后端一处（security.license.trial-code.enabled）；查不到时按 true 渲染
       trialCodeEnabled: true,
+      trialCodeUrl: TRIAL_CODE_URL,
       siteStatus: { current: '', pinned: false, multiSite: false, sites: [] },
       siteBusy: false,
       rescueBusy: false,
@@ -378,6 +370,7 @@ export default {
       email: '',
       smsCode: '',
       inviteCode: '',
+      partnerInvites: IS_DEFAULT_BRAND, // 联盟所邀请码是我们自己的计划，换标产品没有
       bqtSession: null,
       bqtScanEnabled: false,
       bqtLoading: false,
@@ -403,24 +396,20 @@ export default {
       captchaGen: 0,
       // 两项同意都绝不预勾选：预勾选的同意无效（跨境那枚还是个保法 39 条的单独同意）
       agreementChecked: false,
-      crossBorderChecked: false,
       // 界面语言的响应式副本（appLanguage 的缓存不是响应式的）
       uiLang: getAppLanguage(),
       done: false,
     }
   },
   computed: {
+    logo() {
+      return brandLogo(this.$i18n.locale)
+    },
     isPhoneSite() {
       return this.siteStatus.current !== 'intl'
     },
     codeIdentifier() {
       return this.isPhoneSite ? (this.phone || '').trim() : (this.email || '').trim()
-    },
-    promoActive() {
-      return Date.now() < PROMO_END_TS
-    },
-    promoAmount() {
-      return this.isPhoneSite ? '¥99.99' : '$9.90'
     },
     isEn() {
       return this.uiLang === 'en-US' || !String(this.uiLang || 'zh-CN').startsWith('zh')
@@ -462,13 +451,8 @@ export default {
     submitBusy() {
       return this.loggingIn || this.unlocking || this.compatLoading
     },
-    /** 当前站点是否征求跨境单独同意（后端站点表 cross-border-consent；缺字段按要征求）。 */
-    crossBorderApplies() {
-      const cur = (this.siteStatus.sites || []).find((s) => s && s.id === this.siteStatus.current)
-      return !cur || cur.crossBorderConsent !== false
-    },
     consentsReady() {
-      return this.agreementChecked && (this.crossBorderChecked || !this.crossBorderApplies)
+      return this.agreementChecked
     },
   },
   watch: {
@@ -692,7 +676,7 @@ export default {
       this.bqtExpired = false
       this.errorMsg = ''
       try {
-        await recordAccountConsents({ crossBorder: this.crossBorderApplies })
+        await recordAccountConsents()
         const session = await createBqtScanSession()
         if (this.done || this.mode !== 'bqt') return
         this.bqtSession = session
@@ -812,46 +796,16 @@ export default {
       if (this.mode === 'code') this.handleUnlock()
       else this.handleLogin()
     },
-    /**
-     * 跨境同意的措辞按站点取（问题 2+38）：国内站接阿里云百炼，只是「可能涉及境外处理」，
-     * 勾选框、告知、提示统一这个口径；国际站沿用原措辞。同意项本身两站都保留。
-     */
-    crossBorderKey(name) {
-      return `onboarding.unlock.${name}${this.isPhoneSite ? 'Domestic' : ''}`
-    },
-    /** 两项同意是提交前置：不满足时把提示给在勾选框旁边，而不是提交失败之后。两项都缺时一次说清（问题 1）。 */
+    /** 协议同意是提交前置：不满足时把提示给在勾选框旁边。跨境同意不在这里问，选用可能离开内地的模型时才问（dev-board#2650）。 */
     consentGatePassed() {
-      if (!this.crossBorderApplies) {
-        if (this.agreementChecked) return true
-        this.errorMsg = this.$t('onboarding.unlock.agreementRequired')
-        return false
-      }
-      if (!this.agreementChecked && !this.crossBorderChecked) {
-        this.errorMsg = this.$t('onboarding.unlock.consentBothRequired')
-        return false
-      }
-      if (!this.agreementChecked) {
-        this.errorMsg = this.$t('onboarding.unlock.agreementRequired')
-        return false
-      }
-      if (!this.crossBorderChecked) {
-        this.errorMsg = this.$t(this.crossBorderKey('crossBorderRequired'))
-        return false
-      }
-      return true
+      if (this.agreementChecked) return true
+      this.errorMsg = this.$t('onboarding.unlock.agreementRequired')
+      return false
     },
     openLegalDoc(kind) {
       const locale = (this.$i18n && this.$i18n.locale) || 'zh'
       const lang = String(locale).toLowerCase().startsWith('zh') ? 'zh' : 'en'
       openExternalUrl(`${siteBaseUrl()}/${lang}/legal/${kind}`)
-    },
-    showCrossBorderNotice() {
-      uni.showModal({
-        title: this.$t(this.crossBorderKey('crossBorderNoticeTitle')),
-        content: this.$t(this.crossBorderKey('crossBorderNoticeBody')),
-        showCancel: false,
-        confirmText: this.$t('onboarding.unlock.gotIt'),
-      })
     },
     async handleLogin() {
       if (!this.consentGatePassed()) return
@@ -886,8 +840,7 @@ export default {
       this.errorMsg = ''
       this.loggingIn = true
       try {
-        // 同意落在连接之前：连上账户就是内容开始能出境的时点（accountConsent.js 文件头）
-        await recordAccountConsents({ crossBorder: this.crossBorderApplies })
+        await recordAccountConsents()
         if (this.done) return
         if (this.authFlow === 'reset') {
           await accountPasswordOperation('reset', { ...payload, password: this.password })
@@ -945,7 +898,7 @@ export default {
       this.errorMsg = ''
       this.unlocking = true
       try {
-        await recordAccountConsents({ crossBorder: this.crossBorderApplies })
+        await recordAccountConsents()
         const res = await activateLicense(code)
         await this.finishUnlock(res)
       } catch (e) {
@@ -982,7 +935,7 @@ export default {
       if (toast) uni.showToast({ title: toast.title, icon: 'success', duration: 1600 })
       try {
         if (isLanguageManuallyChosen()) {
-          saveAppLanguageRemote(getAppLanguage()).catch(() => {})
+          if (writesDefaultLanguage()) saveAppLanguageRemote(getAppLanguage()).catch(() => {})
         } else {
           getAppLanguageRemote()
             .then((r) => {
@@ -1154,7 +1107,7 @@ export default {
   box-sizing: border-box;
   overflow-y: auto;
   background: var(--awd-overlay);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(var(--awd-blur-dialog));
   font-family: var(--awd-font-sans, inherit);
 }
 
@@ -1323,13 +1276,6 @@ export default {
   line-height: 1.6;
   color: var(--awd-text-2);
   margin-bottom: 22px;
-}
-
-.unlock-promo {
-  margin: -12px 0 18px;
-  font-size: var(--awd-panel-fs);
-  line-height: 1.6;
-  color: var(--awd-gold-text);
 }
 
 .unlock-form {

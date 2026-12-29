@@ -63,10 +63,15 @@ public class SensitiveService {
      */
     public record Result(String path, String recoveryKit, Map<String, Integer> counts,
                          Map<String, Integer> suspects, List<String> warnings, String name,
-                         List<Map<String, Object>> unresolved) {
+                         List<Map<String, Object>> unresolved, List<String> exposedNames) {
+        public Result(String path, String recoveryKit, Map<String, Integer> counts,
+                      Map<String, Integer> suspects, List<String> warnings, String name,
+                      List<Map<String, Object>> unresolved) {
+            this(path, recoveryKit, counts, suspects, warnings, name, unresolved, List.of());
+        }
         public Result(String path, String recoveryKit, Map<String, Integer> counts,
                       Map<String, Integer> suspects, List<String> warnings, String name) {
-            this(path, recoveryKit, counts, suspects, warnings, name, List.of());
+            this(path, recoveryKit, counts, suspects, warnings, name, List.of(), List.of());
         }
     }
     /** suspectItems：疑似号码的原值与类型（去重、最多 100 条），只在本机预览里给，面板据此提供「仍然遮蔽」。 */
@@ -128,6 +133,15 @@ public class SensitiveService {
                 "Rule-based detection may miss or over-match items; please review the preview and add abbreviations or names as custom terms."));
     }
 
+    /**
+     * Names that are ordinary words as well (方可, 明月) are not replaced everywhere; say so (dev-board#2803).
+     * Only the number; the panel lists the words itself.
+     */
+    private static void addNamesToCheck(SensitiveTextEngine engine, List<String> messages) {
+        int count = engine.namesToCheck().size();
+        if (count > 0) messages.add(RedactionText.get("namesToCheck").replace("{count}", String.valueOf(count)));
+    }
+
     private SensitiveTextEngine engine(Options options, String text) {
         return engine(options, text, null);
     }
@@ -170,8 +184,11 @@ public class SensitiveService {
             engine = engine(options, text, mapping);
             preview = engine.apply(text);
         }
-        var messages = new ArrayList<>(warnings(ext));
+        // The preview is where somebody decides to trust the result, so it says that detection can miss something.
+        var messages = new ArrayList<>(TEXT_EXTENSIONS.contains(ext) ? List.<String>of() : warnings(ext));
+        messages.add(RedactionText.get("readThrough"));
         if (engine.counts().isEmpty()) messages.add(LangText.of("未识别到敏感信息，不代表原文没有敏感信息。", "No sensitive items were detected; this does not guarantee the document contains none."));
+        addNamesToCheck(engine, messages);
         if (preview.length() > 12000) messages.add(LangText.of("预览仅显示前12000字符，统计和实际处理覆盖全文。", "Preview shows only the first 12,000 characters; statistics and actual processing cover the full document."));
         return new Preview(preview.substring(0, Math.min(12000, preview.length())),
                 engine.counts(), engine.suspects(), messages, engine.suspectItems().stream().limit(100).toList());
@@ -186,11 +203,17 @@ public class SensitiveService {
         return processFile(filePath, options, sourceName, null);
     }
 
-    /**
-     * @param mapping project mapping shared by every round (dev-board#1897), mutated in place:
-     *                known originals reuse their code, new ones are appended. Null = one-off codes.
-     */
     public Result processFile(String filePath, Options options, String sourceName, SensitiveMapping mapping) throws Exception {
+        return processFile(filePath, options, sourceName, mapping, List.of());
+    }
+
+    /**
+     * @param mapping        project mapping shared by every round (dev-board#1897), mutated in place:
+     *                       known originals reuse their code, new ones are appended. Null = one-off codes.
+     * @param containerNames matter name and ancestor folder names; checked in memory against replaced terms (dev-board#2801)
+     */
+    public Result processFile(String filePath, Options options, String sourceName, SensitiveMapping mapping,
+                              List<String> containerNames) throws Exception {
         Path source = Path.of(filePath);
         boolean reversible = options.mode().equals("TOKEN");
         String ext = validateSource(source, reversible);
@@ -201,13 +224,13 @@ public class SensitiveService {
             Path docx = pdfToDocx(source);
             try {
                 String name = sourceName == null || sourceName.isBlank() ? source.getFileName().toString() : sourceName;
-                Result inner = processFile(docx.toString(), options, stem(name, source) + ".docx", mapping);
+                Result inner = processFile(docx.toString(), options, stem(name, source) + ".docx", mapping, containerNames);
                 // The redacted output belongs next to the source like every other output; only the
                 // unredacted intermediate lives in the system temp dir.
                 Path dest = outputPath(source, "docx", LangText.of("已脱敏", "Redacted"));
                 Files.move(Path.of(inner.path()), dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 return new Result(dest.toString(), inner.recoveryKit(), inner.counts(), inner.suspects(),
-                        pdfDocxWarnings(inner.warnings()), inner.name(), inner.unresolved());
+                        pdfDocxWarnings(inner.warnings()), inner.name(), inner.unresolved(), inner.exposedNames());
             } finally { Files.deleteIfExists(docx); }
         }
         SensitiveOoxml doc = OOXML_EXTENSIONS.contains(ext) ? new SensitiveOoxml(source) : null;
@@ -220,12 +243,20 @@ public class SensitiveService {
             else Files.writeString(dest, engine.apply(text), StandardCharsets.UTF_8);
             Map<String, Integer> counts = engine.counts();
             // 文件名与正文同一引擎、同一编号表，复敏时按同一份映射还原；统计只算正文。
-            String name = outputName(engine.apply(stem(sourceName, source)), LangText.of("（已脱敏）", " (Redacted)"), ext);
+            String stem = stem(sourceName, source);
+            var nameEdits = engine.edits(stem);
+            boolean neutral = engine.leavesPartOfAName(stem, nameEdits);
+            String name = outputName(neutral ? LangText.of("文件", "File") : SensitiveTextEngine.apply(stem, nameEdits), LangText.of("（已脱敏）", " (Redacted)"), ext);
             String kit = reversible && !engine.recovery().isEmpty() ? SensitiveRecoveryKit.encrypt(engine.recovery(), options.password()) : "";
             var messages = new ArrayList<>(warnings(ext));
             if (doc != null) messages.addAll(embeddedWarnings(doc));
             if (counts.isEmpty()) messages.add(LangText.of("未识别到敏感信息，本次没有替换任何内容。", "No sensitive items were detected; no content was replaced."));
-            return new Result(dest.toString(), kit, counts, engine.suspects(), messages, name);
+            addNamesToCheck(engine, messages);
+            if (neutral) messages.add(LangText.of("原文件名里含有已隐去的名称或其简称，副本已改用中性的文件名。", "The original file name contained a hidden name or part of one, so the copy was given a neutral file name."));
+            List<String> exposedNames = containerNames == null ? List.of() : containerNames.stream()
+                    .filter(Objects::nonNull).map(String::trim).filter(n -> !n.isEmpty())
+                    .filter(engine::mentionsReplaced).distinct().toList();
+            return new Result(dest.toString(), kit, counts, engine.suspects(), messages, name, List.of(), exposedNames);
         } catch (Exception e) { Files.deleteIfExists(dest); throw e; }
     }
 

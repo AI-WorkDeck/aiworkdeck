@@ -9,6 +9,8 @@ import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.model.entity.Project;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.service.mobile.ProjectCatalogService;
+import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultAskService;
 import com.checkba.service.vault.VaultClientNames;
 import com.checkba.service.vault.VaultDocumentConverter;
@@ -63,6 +65,8 @@ public class VaultController {
     private final VaultAskService asker;
     private final ProjectRepository projects;
     private final VaultStarterTemplatesService starterTemplates;
+    private final VaultAiMarks aiMarks;
+    private final ProjectCatalogService catalog;
 
     @Value("${security.local-mode:false}")
     private boolean localMode;
@@ -70,8 +74,11 @@ public class VaultController {
     public VaultController(VaultService vault, VaultEventService events, VaultDocumentConverter converter,
                            ProjectFileRepository files, ProjectFileAccessService fileAccess, VaultSyncService sync,
                            VaultOnboardingService onboarding, VaultReviewService review, VaultAskService asker,
-                           ProjectRepository projects, VaultStarterTemplatesService starterTemplates) {
+                           ProjectRepository projects, VaultStarterTemplatesService starterTemplates,
+                           VaultAiMarks aiMarks, ProjectCatalogService catalog) {
         this.vault = vault;
+        this.aiMarks = aiMarks;
+        this.catalog = catalog;
         this.events = events;
         this.converter = converter;
         this.files = files;
@@ -247,7 +254,7 @@ public class VaultController {
                                                     @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
             String category = category(body);
-            String markdown = VaultReview.withProps(str(body, "markdown"), review.savedProps(category, null, null, null, false));
+            String markdown = VaultReview.withProps(str(body, "markdown"), review.savedProps(category, null, null, null, null, false));
             return vault.createUnique(folderFor(body, category), str(body, "name"), markdown);
         });
     }
@@ -305,9 +312,23 @@ public class VaultController {
             String category = category(body);
             // 先加属性再把摘要插到 front-matter 之后：源文件是带 front-matter 的 .md 时，摘要不会把它挤进正文
             String content = VaultReview.withProps(clean.markdown(),
-                    review.savedProps(category, clean.source(), file.getId(), file.getProjectId(), clean.replaced()));
+                    review.savedProps(category, clean.source(), file.getId(), file.getProjectId(),
+                            catalog.ensureFileUid(file), clean.replaced()));
             if (summaryLine != null) content = VaultReview.insertAfterProps(content, summaryLine);
             return vault.createUnique(folderFor(body, category), clean.name(), content);
+        });
+    }
+
+    /** Copies of a file the lawyer has just kept from the AI (dev-board#2801): the certain ones and the ones that look alike. */
+    @GetMapping("/copies")
+    public ResponseEntity<Map<String, Object>> copies(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                      @RequestParam("fileId") Long fileId) {
+        return handle(sid, u -> {
+            ProjectFile file = files.findById(fileId).orElse(null);
+            if (file == null || !fileAccess.canRead(file, u)) {
+                throw new VaultService.VaultException("forbidden", LangText.of("无权读取该文件", "No access to this file"));
+            }
+            return aiMarks.copiesOf(file);
         });
     }
 
@@ -410,7 +431,7 @@ public class VaultController {
     @PostMapping("/onboarding/scan")
     public ResponseEntity<Map<String, Object>> onboardingScan(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                               @RequestBody Map<String, Object> body) {
-        return handle(sid, u -> onboarding.scan(str(body, "path")));
+        return handle(sid, u -> onboarding.scan(u, str(body, "path")));
     }
 
     @PostMapping("/onboarding/start")

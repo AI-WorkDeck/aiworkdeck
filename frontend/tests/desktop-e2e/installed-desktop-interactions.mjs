@@ -252,6 +252,23 @@ finally { $graphics.Dispose(); $bitmap.Dispose() }`
       const result = await response.json()
       return (result.data?.items || result.items || []).filter(i => i.type === 'IMAGE').map(i => i.id)
     })
+    // System-wide clipboard capture is opt-in on a fresh install (dev-board#1979):
+    // confirm it starts paused, then turn it on through the real Clipboard panel switch.
+    const initialClipboardState = await page.evaluate(() => window.checkbaDesktop.clipboard.getPaused())
+    assert.equal(initialClipboardState?.paused, true, 'Fresh install must start with system clipboard capture paused (dev-board#1979)')
+    await page.evaluate(() => window.__checkbaActiveOverviewVm.openPanelInItsDock('clipboard'))
+    const toggleFrame = await until(async () => {
+      for (const element of await page.$$('.plugin-iframe')) {
+        if (!await element.isVisible()) continue
+        const frame = await element.contentFrame()
+        if (!frame) continue
+        const hasSwitch = await frame.evaluate(() => !!document.querySelector('.clip-toolbar .clip-tool-btn[role="switch"][aria-checked="true"]'))
+        if (hasSwitch) return frame
+      }
+    }, 'clipboard opt-in Start Recording switch visible', 30000)
+    await toggleFrame.click('.clip-toolbar .clip-tool-btn[role="switch"][aria-checked="true"]')
+    await toggleFrame.waitForSelector('.clip-toolbar .clip-tool-btn[role="switch"][aria-checked="false"]', { visible: true, timeout: 15000 })
+    await until(async () => (await page.evaluate(() => window.checkbaDesktop.clipboard.getPaused()))?.paused === false, 'clipboard watcher unpaused after Start Recording click', 15000)
     await sleep(1500) // Production clipboard watcher primes without replaying initial OS contents.
     const text = `Installed clipboard ${token} 中文`
     clipboardTouched = true

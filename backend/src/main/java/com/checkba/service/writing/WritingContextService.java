@@ -8,6 +8,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectVariableRepository;
 import com.checkba.service.DocumentTextService;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import org.springframework.stereotype.Service;
@@ -49,7 +50,7 @@ public class WritingContextService {
         require(userId,projectId,false);
         var options=files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
                 .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()))
-                .filter(f -> !SensitiveRecoveryKit.isRecoveryFile(f.getName())).limit(300)
+                .filter(ProjectFileAccessService::canAiRead).limit(300)
                 .map(f -> new FileOption(f.getId(),f.getName())).toList();
         return new Settings(value(projectId,STANCE),value(projectId,CUTOFF),options);
     }
@@ -72,6 +73,8 @@ public class WritingContextService {
         if(f==null || !projectId.equals(f.getProjectId()) || Boolean.TRUE.equals(f.getIsDeleted()) || Boolean.TRUE.equals(f.getIsFolder())
                 || SensitiveRecoveryKit.isRecoveryFile(f.getName()))
             throw new IllegalArgumentException(LangText.of("参考文档不可用或不属于当前项目", "Reference document is unavailable or does not belong to this project"));
+        String refusal=ProjectFileAccessService.aiRefusal(f,files);
+        if(refusal!=null) throw new IllegalArgumentException(refusal);
         if(f.getFileSize()!=null && f.getFileSize()>8*1024*1024) throw new IllegalArgumentException(LangText.of("请选用 8 MB 以内的文本材料", "Please select reference materials under 8 MB"));
         return f;
     }

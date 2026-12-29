@@ -12,5 +12,5 @@ const SRC = readFileSync(new URL('../../src/components/CommandPalette.vue', impo
 test("'app' 菜单的兜底分类标签不是裸英文单词 'App'", () => {
   const script = SRC.slice(SRC.indexOf('<script>'))
   assert.doesNotMatch(script, /:\s*'App'/, "命令面板的分类标签兜底不该是纯英文单词 'App'，会跟中文分类标签混排")
-  assert.match(script, /m\.label \? labelOf\(m, lang\) : 'AI WorkDeck'/, '兜底应改用品牌名（中英文一致），而不是需要翻译的英文单词')
+  assert.match(script, /m\.label \? labelOf\(m, lang\) : this\.\$t\('common\.productName'\)/, '兜底应改用产品名，而不是需要翻译的英文单词')
 })

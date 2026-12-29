@@ -43,14 +43,14 @@ test('dev-board#2460：项目已打开时欢迎页不再有第二个提问框，
 })
 
 test('问题 14：切换器下拉底部有「关闭项目」，执行 file.closeProject', () => {
-  const menu = page.slice(page.indexOf('class="switcher-menu"'), page.indexOf('</view>\n            <view v-if="isScratchWorkspace"'))
+  const menu = page.slice(page.indexOf('class="switcher-menu awd-float"'), page.indexOf('</view>\n            <view v-if="isScratchWorkspace"'))
   const all = menu.indexOf('switcher-all')
   const close = menu.indexOf('switcher-close')
   assert.ok(all > 0 && close > all, '「关闭项目」应在「全部项目…」之后、下拉最底部')
-  assert.match(menu, /<view v-if="hasNamedProject" class="switcher-item switcher-close" @tap="closeProjectFromSwitcher">/)
+  assert.match(menu, /<view v-if="hasNamedProject" class="switcher-item switcher-close" role="button" tabindex="0" @tap="closeProjectFromSwitcher">/)
   const body = methodBody(page, 'async closeProjectFromSwitcher()')
   assert.match(body, /this\.projectSwitcherOpen = false/)
-  assert.match(body, /this\.runWelcomeCommand\('file\.closeProject'\)/, '先落盘再走菜单同一条命令')
+  assert.match(body, /await this\.leaveWorkbench\('\/pages\/project-list\/project-list'\)/, '与菜单「关闭项目」同一个离开出口：落盘、问一次没存上的案件信息，再关（dev-board#2954）')
   assert.match(read('src/config/commands/file.js'), /id: 'file\.closeProject',[\s\S]*?run: 'app:closeProject'/)
 })
 

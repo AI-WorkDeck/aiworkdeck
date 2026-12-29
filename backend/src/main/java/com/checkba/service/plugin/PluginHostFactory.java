@@ -99,6 +99,13 @@ public class PluginHostFactory {
         this.assistantChatPolicy = policy;
     }
 
+    com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @Autowired(required = false)
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
     private final ThreadLocal<ToolCall> currentCall = new ThreadLocal<>();
     private final ThreadLocal<Boolean> inJob = new ThreadLocal<>();
     private final Map<String, PluginHost> hosts = new ConcurrentHashMap<>();
@@ -216,6 +223,16 @@ public class PluginHostFactory {
     public void clear() {
         currentCall.remove();
         inJob.remove();
+    }
+
+    /** 记下当前线程绑定的调用（含是否在后台任务里），返回还原它的动作：插件工具途中再调别的工具时用。 */
+    public Runnable savedCall() {
+        ToolCall call = currentCall.get();
+        boolean job = inJob();
+        return () -> {
+            clear();
+            if (job) bindJob(call); else bindCall(call);
+        };
     }
 
     ToolCall currentCall() {

@@ -14,7 +14,6 @@ import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectMemberRepository;
 import com.checkba.repository.ProjectRepository;
-import com.checkba.service.quota.StageQuotaService;
 import com.checkba.storage.ProjectStorageResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.Nullable;
@@ -83,7 +82,7 @@ public class ProjectOverviewService {
         this.fileAccess = fileAccess;
     }
 
-    /** 给某个人看的统计：文件数与文件夹数和他能看到的一致，后台任务只给律师。 */
+    /** 给某个人看的统计：文件数与文件夹数和他能看到的一致，后台任务与参与人数只给律师。 */
     public Map<String, Object> stats(Long projectId, Long viewerId) {
         Map<String, Object> data = stats(projectId);
         if (fileAccess == null || !fileAccess.isClient(projectId, viewerId)) return data;
@@ -95,6 +94,7 @@ public class ProjectOverviewService {
         data.put("folderCount", folders);
         data.put("isLocalRoot", false);
         data.put("backgroundRuns", List.of());
+        data.remove("memberCount");
         return data;
     }
 
@@ -147,7 +147,7 @@ public class ProjectOverviewService {
     }
 
     private boolean isSystemFolderName(String name) {
-        return StageQuotaService.STAGING_FOLDER_NAME.equals(name)
+        return ProjectFileService.STAGING_FOLDER_NAME.equals(name)
                 || AI_ARTIFACT_FOLDER_NAME.equals(name);
     }
 

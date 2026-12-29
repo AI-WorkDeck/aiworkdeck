@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div class="scratch-copy-mask" @keydown="onKeydown">
+  <div class="scratch-copy-mask awd-scrim" @keydown="onKeydown">
     <section ref="panel" class="scratch-copy-dialog" role="dialog" aria-modal="true" :aria-label="$t('workbench.scratchCopyTitle')" tabindex="-1" :aria-busy="busy">
       <header class="scratch-copy-header">
         <h3>{{ $t('workbench.scratchCopyTitle') }}</h3>

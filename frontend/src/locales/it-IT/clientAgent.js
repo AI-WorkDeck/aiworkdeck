@@ -31,7 +31,7 @@ export default {
   reconnecting: "Ricollegamento…",
   reconnectedReady: "Ricollegato. Ora l'assistente IA risponde per primo alle domande dei clienti",
   reconnectedNotReady: "Ricollegato, ma la libreria dei casi non ha ancora accesso IA. Riprova più tardi o contattaci",
-  billingNote: "I costi IA delle domande dei clienti vengono addebitati sui crediti dell’account di chi pubblica.",
+  billingNote: "I costi IA delle domande dei clienti vengono addebitati sul saldo dell’account di chi pubblica.",
   steps: {
     identity: "Nome e saluto",
     knowledge: "Conoscenza",

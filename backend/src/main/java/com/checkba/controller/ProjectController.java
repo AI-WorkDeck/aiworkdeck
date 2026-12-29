@@ -58,6 +58,9 @@ public class ProjectController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.version.WorkSessionService workSessionService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectCreationPolicy projectCreationPolicy;
+
     public ProjectController(ProjectService projectService, ProjectMemberService projectMemberService,
                              com.checkba.service.LocalProjectService localProjectService,
                              com.checkba.storage.ProjectStorageResolver storageResolver) {
@@ -74,6 +77,9 @@ public class ProjectController {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) {
             throw new IllegalArgumentException("请先登录");
+        }
+        if (projectCreationPolicy != null) {
+            projectCreationPolicy.assertRoleAllowedIfPresent(userId);
         }
         var replay = projectService.findCreatedByRequestId(request, userId);
         if (replay.isPresent()) return replay.get();

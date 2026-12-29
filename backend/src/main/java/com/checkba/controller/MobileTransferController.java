@@ -56,6 +56,7 @@ public class MobileTransferController {
         out.put("credits", q.credits());
         if (q.exactCents() != null) out.put("exactCents", q.exactCents());
         out.put("balanceCents", q.balanceCents());
+        if (q.currency() != null) out.put("currency", q.currency());
         return out;
     }
 

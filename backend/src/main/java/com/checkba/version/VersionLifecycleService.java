@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.Project;
 import com.checkba.repository.ProjectRemoteRepository;
 import com.checkba.repository.ProjectRepository;
@@ -486,7 +487,7 @@ public class VersionLifecycleService {
             });
         } catch (IOException e) {
             // 遍历本身失败（权限/盘拔了）：当作"估不出来"，按超限处理，不冒然开启
-            log.warn("估算工作区体积失败: root={}", root, e);
+            log.warn("估算工作区体积失败: root={}", LogSafe.chars(root), e);
             return new Estimate(bytes[0], files[0], true);
         }
         return new Estimate(bytes[0], files[0], exceeded[0]);

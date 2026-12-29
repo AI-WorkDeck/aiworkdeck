@@ -20,6 +20,12 @@ public class AttachmentTools implements AgentToolComponent {
     private final ProjectAiMessageRepository messages;
     private final ProjectAiMessageAttachmentRepository attachments;
     private final com.checkba.service.ProjectMemberService projectMembers;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
 
     @ToolMeta(displayName = "列出本轮附件", category = "file")
     @Tool("列出本会话某条用户消息的附件（最多 100 条引用，不含内容）。\n"
@@ -45,7 +51,7 @@ public class AttachmentTools implements AgentToolComponent {
         long next = cursor;
         for (var row : rows) {
             String line = "[" + row.getKind() + "] fileId=" + row.getFileId() + " name="
-                    + safeName(row.getName()) + "\n";
+                    + safeName(nameForAi(row)) + "\n";
             if (shown == 100 || (shown > 0 && result.length() + line.length() > 12000)) break;
             result.append(line);
             next = row.getId();
@@ -59,6 +65,14 @@ public class AttachmentTools implements AgentToolComponent {
             result.append(AttachmentMessages.text("manifestEnd"));
         }
         return result.toString();
+    }
+
+    /** A file the lawyer keeps from the AI is listed with the refusal, not with its name (dev-board#2801). */
+    private String nameForAi(com.checkba.model.entity.ProjectAiMessageAttachment row) {
+        String id = row.getFileId() == null ? "" : row.getFileId().trim();
+        String refusal = !id.matches("[0-9]{1,18}") ? null
+                : com.checkba.service.ProjectFileAccessService.aiRefusal(fileAccess, Long.valueOf(id));
+        return refusal == null ? row.getName() : refusal;
     }
 
     private static String denied() {

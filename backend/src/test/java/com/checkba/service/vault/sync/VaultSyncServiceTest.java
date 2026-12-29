@@ -140,7 +140,7 @@ class VaultSyncServiceTest {
         sync.syncNow();
 
         RemoteMemoryOrganizationGateway remote = mock(RemoteMemoryOrganizationGateway.class);
-        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault);
+        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault, com.checkba.service.vault.VaultAiMarksTest.nothing());
         List<MemoryFileView> files = memory.listFiles(1L, FakeVaultServer.VAULT);
         assertEquals(1, files.size());
         assertEquals("preferences.md", files.get(0).path());
@@ -178,7 +178,7 @@ class VaultSyncServiceTest {
         // 官网暂时连不上（团队空间标为不可用）也照样从本机读
         when(remote.listSpaces(1L)).thenReturn(List.of(
                 com.checkba.service.ai.memory.document.MemorySpaceView.unavailable("team", "团队记忆", "offline")));
-        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault);
+        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault, com.checkba.service.vault.VaultAiMarksTest.nothing());
         var team = memory.listSpaces(1L).get(0);
         assertTrue(team.available());
 

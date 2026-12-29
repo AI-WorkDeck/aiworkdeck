@@ -75,7 +75,7 @@ class AuthControllerMailTest {
     void loginSceneCountsPasswordFailures() {
         UserService userService = mock(UserService.class);
         when(userService.login(anyString(), anyString())).thenThrow(new IllegalArgumentException("用户名或密码错误"));
-        AuthAbuseGuard guard = mock(AuthAbuseGuard.class);
+        AuthAbuseGuard guard = spy(new AuthAbuseGuard(false, "open"));
         MailAuthService mail = mock(MailAuthService.class);
 
         Map<String, Object> result = controller(userService, guard, mail)
@@ -94,7 +94,7 @@ class AuthControllerMailTest {
     void loginSceneSendsOnCorrectPassword() {
         UserService userService = mock(UserService.class);
         when(userService.login(anyString(), anyString())).thenReturn(boundUser());
-        AuthAbuseGuard guard = mock(AuthAbuseGuard.class);
+        AuthAbuseGuard guard = spy(new AuthAbuseGuard(false, "open"));
         MailAuthService mail = mock(MailAuthService.class);
         when(mail.sendLoginCode(any())).thenReturn("a***@gmail.com");
 
@@ -109,7 +109,7 @@ class AuthControllerMailTest {
     @Test
     @DisplayName("bind 场景没有会话就拒，不碰发信也不占限频额度")
     void bindSceneRequiresSession() {
-        AuthAbuseGuard guard = mock(AuthAbuseGuard.class);
+        AuthAbuseGuard guard = spy(new AuthAbuseGuard(false, "open"));
         MailAuthService mail = mock(MailAuthService.class);
 
         Map<String, Object> result = controller(mock(UserService.class), guard, mail)
@@ -129,7 +129,7 @@ class AuthControllerMailTest {
         r.setEmail("new@qq.com");
         r.setCode("123456");
 
-        Map<String, Object> result = controller(mock(UserService.class), mock(AuthAbuseGuard.class), mail)
+        Map<String, Object> result = controller(mock(UserService.class), spy(new AuthAbuseGuard(false, "open")), mail)
                 .bindEmail(r, null);
 
         assertEquals(4010, result.get("code"));
@@ -139,7 +139,7 @@ class AuthControllerMailTest {
     @Test
     @DisplayName("免密登录发码走同一把 IP 限频闸——否则换个端点就能绕过限频")
     void passwordlessSendSharesRateLimiter() {
-        AuthAbuseGuard guard = mock(AuthAbuseGuard.class);
+        AuthAbuseGuard guard = spy(new AuthAbuseGuard(false, "open"));
         MailAuthService mail = mock(MailAuthService.class);
 
         Map<String, Object> result = controller(mock(UserService.class), guard, mail)
@@ -154,7 +154,7 @@ class AuthControllerMailTest {
     @Test
     @DisplayName("免密登录验码失败必须计入锁定——单枚码的尝试上限管不住换码重来")
     void passwordlessFailureCountsTowardLockout() {
-        AuthAbuseGuard guard = mock(AuthAbuseGuard.class);
+        AuthAbuseGuard guard = spy(new AuthAbuseGuard(false, "open"));
         MailAuthService mail = mock(MailAuthService.class);
         when(mail.verifySigninCode(anyString(), anyString()))
                 .thenThrow(new IllegalArgumentException("验证码错误或已过期"));
@@ -171,7 +171,7 @@ class AuthControllerMailTest {
     @Test
     @DisplayName("已被锁定时直接拒，不消费验证码")
     void passwordlessRespectsLockout() {
-        AuthAbuseGuard guard = mock(AuthAbuseGuard.class);
+        AuthAbuseGuard guard = spy(new AuthAbuseGuard(false, "open"));
         doThrow(new IllegalArgumentException("尝试过于频繁，请稍后再试"))
                 .when(guard).checkLoginAttempt(anyString(), anyString());
         MailAuthService mail = mock(MailAuthService.class);
@@ -186,7 +186,7 @@ class AuthControllerMailTest {
     @Test
     @DisplayName("免密登录成功才签发会话，且回包结构与密码登录一致")
     void passwordlessIssuesSessionOnSuccess() {
-        AuthAbuseGuard guard = mock(AuthAbuseGuard.class);
+        AuthAbuseGuard guard = spy(new AuthAbuseGuard(false, "open"));
         MailAuthService mail = mock(MailAuthService.class);
         when(mail.verifySigninCode(anyString(), anyString())).thenReturn(boundUser());
 

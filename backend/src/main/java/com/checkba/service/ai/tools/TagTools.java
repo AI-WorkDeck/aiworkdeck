@@ -3,10 +3,12 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.Tag;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.FileTagService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.TagService;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -48,6 +50,8 @@ public class TagTools implements AgentToolComponent {
         }
 
         List<Tag> tags = tagService.getProjectTags(projectId);
+        List<ProjectFile> kept = ProjectFileAccessService.aiBlockedFiles(projectId, projectFileRepository);
+        if (!kept.isEmpty()) tags = fileTagService.withoutTagsOnlyOn(kept, tags);
         if (tags.isEmpty()) {
             return "当前项目暂无标签。";
         }
@@ -91,7 +95,7 @@ public class TagTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: tag_file fileId={} tagName='{}' type={} project={}", fileId, tagName, type, projectId);
+        log.info("Tool: tag_file fileId={} tagName='{}' type={} project={}", fileId, LogSafe.chars(tagName), LogSafe.choice(type), projectId);
 
         if (projectId == null) {
             return "错误：无法获取当前项目ID，请在项目上下文中使用此工具。";
@@ -138,7 +142,7 @@ public class TagTools implements AgentToolComponent {
             @P("要移除的标签名称") String tagName,
             Long projectId
     ) {
-        log.info("Tool: tag_remove_from_file fileId={} tagName='{}' project={}", fileId, tagName, projectId);
+        log.info("Tool: tag_remove_from_file fileId={} tagName='{}' project={}", fileId, LogSafe.chars(tagName), projectId);
 
         if (projectId == null) {
             return "错误：无法获取当前项目ID，请在项目上下文中使用此工具。";

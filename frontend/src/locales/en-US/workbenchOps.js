@@ -61,9 +61,6 @@ export default {
   // stagingArea.js
   loadStagingFailed: 'Failed to load staging area files',
   addedToStaging: 'Added to staging area',
-  stagingFullTitle: 'Staging Area Full',
-  learnMore: 'Learn More',
-  okKnown: 'Got It',
   addToStagingFailed: 'Failed to add to staging area',
   movedToRootFallback: 'Original folder no longer exists; moved to the root directory',
   removeFromStagingFailed: 'Failed to remove from staging area',
@@ -103,7 +100,6 @@ export default {
   ocrLocalFailedConfirm: 'Use cloud recognition',
   ocrAlreadySearchable: '"{name}" already has a text layer and is searchable; no new file was created',
   ocrStopped: 'Stopped; {count} file(s) not processed',
-  "subscribeProBtn": "Pro ¥9.9",
   // tab strip right-click menu (patrol 1205-0150)
   tabMenu: {
     aria: 'Tab actions',
@@ -114,4 +110,6 @@ export default {
   },
   // split view: the idle right pane says how to fill it (patrol 1203-0410)
   rightPaneHint: 'Drag a tab here, or click this pane and open a file from the Explorer.',
+  recordingActiveTipWeb: "Your time in files and web pages is recorded per project on the server and kept for 180 days, ready to import as time entries. Click to see the log; pause it with the record button on the top bar.",
+  recordingDefaultOnBodyWeb: "Time spent on files and web pages is recorded per project on the server and kept for 180 days. You can import it into your timesheet at month end.",
 }

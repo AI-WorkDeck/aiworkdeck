@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "Texterfassung per Screenshot (OCR) wird nur im Web unterstützt",
   "loadStagingFailed": "Dateien im Zwischenspeicher konnten nicht geladen werden",
   "addedToStaging": "Zum Zwischenspeicher hinzugefügt",
-  "stagingFullTitle": "Zwischenspeicher voll",
-  "learnMore": "Mehr erfahren",
-  "okKnown": "Verstanden",
   "addToStagingFailed": "Hinzufügen zum Zwischenspeicher fehlgeschlagen",
   "movedToRootFallback": "Ursprünglicher Ordner existiert nicht mehr; in das Stammverzeichnis verschoben",
   "removeFromStagingFailed": "Entfernen aus dem Zwischenspeicher fehlgeschlagen",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Cloud-Erkennung verwenden",
   "ocrAlreadySearchable": "„{name}“ hat bereits eine Textebene und ist durchsuchbar; es wurde keine neue Datei erstellt",
   "ocrStopped": "Angehalten; {count} Datei(en) nicht verarbeitet",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Tab-Aktionen",
     "close": "Schließen",
@@ -97,4 +93,6 @@ export default {
     "closeAll": "Alle schließen"
   },
   "rightPaneHint": "Ziehen Sie einen Tab hierher oder klicken Sie in diesen Bereich und öffnen Sie eine Datei im Dateibaum.",
+  "recordingActiveTipWeb": "Ihre Zeit in Dateien und Webseiten wird pro Projekt auf dem Server protokolliert, 180 Tage aufbewahrt und kann als Zeiteinträge importiert werden. Klicken, um das Protokoll anzuzeigen; pausieren Sie es mit der Aufnahmetaste in der oberen Leiste.",
+  "recordingDefaultOnBodyWeb": "Die Zeit in Dateien und Webseiten wird pro Projekt auf dem Server protokolliert und 180 Tage aufbewahrt. Am Monatsende können Sie sie in Ihre Zeiterfassung importieren.",
 }
