@@ -717,6 +717,7 @@ public class ProjectService {
             else log.warn("版本库目录属于另一个项目，删除项目时保留: project={}, gitDir={}", id, gitDir);
             deleteDirectoryQuietly(memoryGitDir);
             deleteDirectoryQuietly(memoryWorkTree);
+            com.checkba.service.plugin.MeetingPluginFiles.deleteProject(id);
         };
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(

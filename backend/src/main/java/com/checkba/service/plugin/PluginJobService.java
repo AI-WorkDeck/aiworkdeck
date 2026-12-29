@@ -248,6 +248,17 @@ public class PluginJobService {
             }
         } finally {
             Thread.interrupted();
+            forgetMeetingsOfDeletedCase(s.job);
+        }
+    }
+
+    /** 会议同步可能在案卷删完之后才写完它的本机列表：任务结束时再核对一次，案卷不在就把写回来的清掉（dev-board#3032）。 */
+    private void forgetMeetingsOfDeletedCase(PluginJob job) {
+        if (presence == null || job.getProjectId() == null || !MeetingPluginFiles.PLUGIN_ID.equals(job.getPluginId())) return;
+        try {
+            if (!presence.exists(job.getProjectId())) MeetingPluginFiles.deleteProject(job.getProjectId());
+        } catch (RuntimeException e) {
+            log.warn("Plugin job {} could not check its case: {}", job.getId(), LogSafe.why(e));
         }
     }
 
