@@ -191,6 +191,7 @@ export default {
   "deviceTokenTip": "Dùng cho các client bên ngoài như add-in Microsoft Office để kết nối tới máy này. Token tương đương với định danh truy cập của bạn — hãy giữ an toàn.",
   "officeAddinDownloadLabel": "Add-in Office",
   "officeAddinDownloadAction": "Tải trình cài đặt",
+  "officeAddinManageAction": "Cài đặt / Quản lý",
   "tokenNameLabel": "Nhãn",
   "tokenNamePlaceholder": "vd. Add-in Word (tùy chọn)",
   "issueTokenBtn": "Tạo token",

@@ -143,12 +143,12 @@ async function runAppCommand(verb, arg) {
     case 'openSettings':
       // 工作台里「系统设置」是中栏的一个标签（2026-08-19），不再整页跳转——
       // 跳页会把标签、编辑器、AI 会话整个换掉。工作台之外仍走薄壳页。
-      // 命令表不动（仍是 app:openSettings），只是这里按语境分流。
+      // 支持带目标分区参数（如 app:openSettings:components）。
       if (state.page === 'workbench') {
-        uni.$emit(COMMAND_EVENT, { verb: 'openSettings' })
+        uni.$emit(COMMAND_EVENT, arg ? { verb: 'openSettings', arg } : { verb: 'openSettings' })
         return
       }
-      uni.navigateTo({ url: '/pages/admin/admin' })
+      uni.navigateTo({ url: arg ? `/pages/admin/admin?nav=${encodeURIComponent(arg)}` : '/pages/admin/admin' })
       return
     case 'openAccount':
       // 「账户与余额」分区：工作台里开设置标签并定位，其余页面走薄壳页的 ?nav=account

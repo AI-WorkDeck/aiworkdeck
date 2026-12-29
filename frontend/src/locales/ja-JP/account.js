@@ -191,6 +191,7 @@ export default {
   "deviceTokenTip": "Microsoft Office アドインなどの外部クライアントをこのマシンに接続するためのものです。トークンはあなたのアクセス識別情報に相当します — 安全に保管してください。",
   "officeAddinDownloadLabel": "Office アドイン",
   "officeAddinDownloadAction": "インストーラーをダウンロード",
+  "officeAddinManageAction": "インストール / 管理",
   "tokenNameLabel": "ラベル",
   "tokenNamePlaceholder": "例: Word アドイン(任意)",
   "issueTokenBtn": "トークンを生成",

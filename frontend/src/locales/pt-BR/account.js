@@ -191,6 +191,7 @@ export default {
   "deviceTokenTip": "Para que clientes externos, como complementos do Microsoft Office, possam se conectar a esta máquina. Um token equivale à sua identidade de acesso — mantenha-o seguro.",
   "officeAddinDownloadLabel": "Suplemento do Office",
   "officeAddinDownloadAction": "Baixar instalador",
+  "officeAddinManageAction": "Instalar / Gerenciar",
   "tokenNameLabel": "Rótulo",
   "tokenNamePlaceholder": "ex.: Complemento do Word (opcional)",
   "issueTokenBtn": "Gerar token",

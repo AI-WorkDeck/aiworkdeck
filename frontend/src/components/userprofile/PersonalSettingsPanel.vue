@@ -193,8 +193,9 @@
 
       <!-- 插件访问令牌（桌面端）：Office 插件等外部客户端连接本机后端的凭据 -->
       <SettingsSection v-if="isDesktop" :title="$t('account.deviceTokenGroupTitle')" :description="$t('account.deviceTokenTip')">
-        <!-- 安装包按当前站点与系统区分（dev-board#1904） -->
+        <!-- Office 插件入口：桌面端优先直达内置一键安装，保留独立安装包下载作兜底（dev-board#71 / #1904） -->
         <SettingsRow :label="$t('account.officeAddinDownloadLabel')">
+          <text v-if="hasBuiltInOfficeAddin" class="bind-link" @tap="openBuiltInOfficeAddin">{{ $t('account.officeAddinManageAction') }}</text>
           <text class="bind-link" @tap="openOfficeAddinDownload">{{ $t('account.officeAddinDownloadAction') }}</text>
         </SettingsRow>
         <SettingsRow :label="$t('account.tokenNameLabel')">
@@ -256,10 +257,14 @@ import { isMarketAutoUpdateOn, setMarketAutoUpdate } from '@/utils/marketAutoUpd
 
 export default {
   name: 'PersonalSettingsPanel',
+  emits: ['open-office-addin'],
   components: { AvatarInitial, AwdSwitch, LanguagePicker, SettingsSection, SettingsRow },
   computed: {
     isDesktop() {
       return isDesktopHost()
+    },
+    hasBuiltInOfficeAddin() {
+      return Boolean(host.officeAddin && typeof host.officeAddin.install === 'function')
     },
     /**
      * 昵称能不能改、头像能不能删（Spec §6）：只有「local-mode 且已连接账户」这条路
@@ -555,6 +560,9 @@ export default {
         // 旧后端没有该端点：当作没有令牌，不打扰用户
         this.deviceTokens = []
       }
+    },
+    openBuiltInOfficeAddin() {
+      this.$emit('open-office-addin')
     },
     async openOfficeAddinDownload() {
       const { current } = await loadSiteLinks()

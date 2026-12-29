@@ -138,6 +138,7 @@ module.exports = () => {
   const loaded = loadBrand()
   write(path.join(__dirname, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
   write(path.join(__dirname, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
+  execFileSync(process.execPath, [path.join(__dirname, 'scripts/prepare-office-addin-manifests.mjs')], { stdio: 'inherit' })
   return { ...builderConfig(loaded), beforePack: () => drawMissingArt(loaded) }
 }
 module.exports.builderConfig = builderConfig

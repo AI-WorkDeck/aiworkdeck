@@ -164,6 +164,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 
 ## 已知地雷（节选）
 
+- 桌面端内置 Microsoft Office 插件一键安装（`dev-board#71`）：主进程服务 `desktop/main/services/office-addin-service.js`，打包期由 `desktop/scripts/prepare-office-addin-manifests.mjs` 按品牌各启用站点生成 `resources/office-addin/manifest-<site>.xml`。前端卡片 `frontend/src/components/settings/OfficeAddinSection.vue` 挂在 `AdminPane.vue` 的 `components` 分区顶部，`tools.officeAddin`（「工具 → 安装 Office 插件…」）经 `app:openSettings:components` 直达；`PersonalSettingsPanel.vue` 的旧下载行保留独立安装包兜底并新增直达管理入口。红线：被动打开设置页在 macOS 未安装前绝不探测 `~/Library/Containers`（防无上下文 TCC 弹窗）；授权指引只开「隐私与安全性」，绝不劝开完全磁盘访问权限；多站品牌未选站前绝不默认装国内站；界面文案禁底层工程词。
 - admin 页有「数据统计」分区（nav key `telemetry`）：匿名使用统计两开关 + 本地统计页，
   API 见 api.js 的 getTelemetrySettings/updateTelemetrySettings/getTelemetrySummary。
   页面路由埋点在 App.vue onLaunch 的 uni.addInterceptor（唯一收口，别在 50 处调用点逐个埋）；

@@ -142,6 +142,13 @@
     "to": "official-plugins"
    },
    {
+    "filter": [
+     "manifest-*.xml"
+    ],
+    "from": "bundled/office-addin",
+    "to": "office-addin"
+   },
+   {
     "from": "bundled/brand/brand.json",
     "to": "brand.json"
    }
@@ -184,6 +191,7 @@
    "entitlements": "build/entitlements.mac.plist",
    "entitlementsInherit": "build/entitlements.mac.plist",
    "extendInfo": {
+    "NSAppDataUsageDescription": "用于在 Microsoft Word、Excel 和 PowerPoint 中安装或移除本应用的 Office 插件，不会读取你的文档内容。 Used to install or remove this app's Office add-in for Microsoft Word, Excel, and PowerPoint without reading your documents.",
     "NSMicrophoneUsageDescription": "麦克风用于两件事：会议录音插件录制会议音频（保存到你的项目文件，用于转写与纪要），以及反馈浮窗“说一段”的语音留言。均为你主动点击才开始，不会在后台采集。 The microphone is used for the meeting-recording plugin (audio saved to your project for transcription and minutes) and for the in-app feedback voice note. Recording starts only when you click, never in the background."
    },
    "fileAssociations": [

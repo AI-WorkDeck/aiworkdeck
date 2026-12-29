@@ -31,6 +31,14 @@ export const TOOLS_COMMANDS = [
   },
 
   {
+    id: 'tools.officeAddin',
+    label: { zh: '安装 Office 插件…', 'zh-TW': '安裝 Office 外掛…', en: 'Install Office Add-in…' },
+    menu: 'tools', group: 2,
+    when: ['notClient'],
+    run: 'app:openSettings:components',
+  },
+
+  {
     id: 'tools.feedback',
     label: { zh: '反馈…', 'zh-TW': '意見回饋…', en: 'Send Feedback…' },
     menu: 'tools', group: 3,

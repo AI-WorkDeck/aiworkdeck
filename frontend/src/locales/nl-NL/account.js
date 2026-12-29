@@ -191,6 +191,7 @@ export default {
   "deviceTokenTip": "Zodat externe clients zoals Microsoft Office-invoegtoepassingen verbinding kunnen maken met deze computer. Een token komt overeen met uw toegangsidentiteit — bewaar het veilig.",
   "officeAddinDownloadLabel": "Office-invoegtoepassing",
   "officeAddinDownloadAction": "Installatieprogramma downloaden",
+  "officeAddinManageAction": "Installeren / Beheren",
   "tokenNameLabel": "Naamlabel",
   "tokenNamePlaceholder": "bijv. Word-invoegtoepassing (optioneel)",
   "issueTokenBtn": "Token genereren",

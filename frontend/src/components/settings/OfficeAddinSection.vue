@@ -1,0 +1,596 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  桌面端内置 Microsoft Office 插件（Word / Excel / PowerPoint）一键安装与管理卡片（dev-board#71）。
+  挂在「设置 → 系统 → 组件管理」顶部，菜单「工具 → 安装 Office 插件…」直达此处。
+  文案约定：只写用户要做什么，不出现底层工程词；「国内站 / 国际站」仅在已装站点与当前站点
+  不一致（或尚未选站）时才显示；macOS 授权引导只指向系统设置对应隐私页，不劝用户开完全磁盘访问。
+-->
+<template>
+  <SettingsSection
+    v-if="supported"
+    :title="$t('admin.officeAddin.title')"
+    :description="$t('admin.officeAddin.subtitle')"
+  >
+    <template #actions>
+      <template v-if="needsSiteSelection">
+        <text class="oa-pending-tag">{{ $t('admin.officeAddin.chooseSiteTag') }}</text>
+      </template>
+      <template v-else>
+        <button
+          type="button"
+          class="oa-btn oa-btn-primary"
+          :disabled="busy || loading"
+          @click="handleInstall"
+        >
+          {{ primaryActionLabel }}
+        </button>
+        <button
+          v-if="status.anyInstalled"
+          type="button"
+          class="oa-btn oa-btn-danger"
+          :disabled="busy || loading"
+          @click="handleUninstall"
+        >
+          {{ uninstalling ? $t('admin.officeAddin.uninstalling') : $t('admin.officeAddin.uninstallBtn') }}
+        </button>
+      </template>
+    </template>
+
+    <!-- 多站品牌尚未选站：不默认装国内站，先让用户就地选好 -->
+    <view v-if="needsSiteSelection" class="oa-banner oa-banner-info">
+      <text class="oa-banner-text">{{ $t('admin.officeAddin.chooseSitePrompt') }}</text>
+      <view class="oa-inline-actions">
+        <button
+          v-for="s in siteChoices"
+          :key="s.id"
+          type="button"
+          class="oa-btn oa-btn-primary"
+          :disabled="busy"
+          @click="handleChooseSite(s)"
+        >
+          {{ s.label }}
+        </button>
+      </view>
+    </view>
+
+    <!-- 站点不一致：只在已装插件与当前站点不同才显示国内站 / 国际站 -->
+    <view v-if="status.siteMismatch" class="oa-banner oa-banner-warn" role="status">
+      <text class="oa-banner-text">
+        {{ $t('admin.officeAddin.siteMismatchNote', { installedSite: installedSiteLabel, currentSite: currentSiteLabel }) }}
+      </text>
+    </view>
+
+    <!-- macOS：三宿主逐行状态（无嵌套卡片，1px 细线分隔） -->
+    <view v-if="isMac" class="oa-host-list">
+      <view v-for="item in status.hosts" :key="item.id" class="oa-host-row">
+        <view class="oa-host-left">
+          <view class="oa-dot" :class="dotClass(item.status)" />
+          <text class="oa-host-name">{{ item.name }}</text>
+        </view>
+        <text class="oa-host-status" :class="statusTextClass(item.status)">
+          {{ hostStatusLabel(item.status) }}
+        </text>
+      </view>
+    </view>
+
+    <!-- Windows：简洁单行状态 -->
+    <view v-else class="oa-win-row">
+      <view class="oa-host-left">
+        <view class="oa-dot" :class="winDotClass" />
+        <text class="oa-host-name">{{ $t('admin.officeAddin.winAppsLabel') }}</text>
+      </view>
+      <text class="oa-host-status" :class="winStatusTextClass">
+        {{ winStatusLabel }}
+      </text>
+    </view>
+
+    <!-- 未检测到本机 Office（温和提示，不阻断提前安装） -->
+    <text v-if="!loading && !status.officeDetected && !status.anyInstalled" class="oa-note">
+      {{ $t('admin.officeAddin.officeNotDetected') }}
+    </text>
+
+    <!-- macOS 系统拒绝写入：保留已成功的宿主，只引导这一项需要的权限，不劝开完全磁盘访问 -->
+    <view v-if="isMac && status.permissionDenied" class="oa-banner oa-banner-warn" role="alert">
+      <text class="oa-banner-text">
+        {{ $t('admin.officeAddin.macPermissionNote', { apps: deniedAppsLabel }) }}
+      </text>
+      <view class="oa-inline-actions">
+        <button
+          type="button"
+          class="oa-btn oa-btn-primary"
+          :disabled="busy"
+          @click="handleOpenPermissionSettings"
+        >
+          {{ $t('admin.officeAddin.openSystemSettingsBtn') }}
+        </button>
+        <button
+          type="button"
+          class="oa-btn"
+          :disabled="busy"
+          @click="handleInstall"
+        >
+          {{ $t('admin.officeAddin.retryBtn') }}
+        </button>
+        <button
+          type="button"
+          class="oa-btn"
+          :disabled="busy"
+          @click="handleRevealManual"
+        >
+          {{ $t('admin.officeAddin.manualSetupBtn') }}
+        </button>
+      </view>
+      <text v-if="manualOpened" class="oa-subnote">
+        {{ $t('admin.officeAddin.manualSetupHint') }}
+      </text>
+    </view>
+
+    <!-- 其它失败态（如 Windows 被安全软件或策略拦截） -->
+    <view v-else-if="errorMessage" class="oa-banner oa-banner-danger" role="alert">
+      <text class="oa-banner-text">{{ errorMessage }}</text>
+      <view class="oa-inline-actions">
+        <button type="button" class="oa-btn" :disabled="busy" @click="handleInstall">
+          {{ $t('admin.officeAddin.retryBtn') }}
+        </button>
+        <button type="button" class="oa-btn" :disabled="busy" @click="handleDownloadFallback">
+          {{ $t('admin.officeAddin.downloadInstallerBtn') }}
+        </button>
+      </view>
+    </view>
+
+    <!-- 安装完成后的清晰指引 -->
+    <view v-if="status.anyInstalled && !status.permissionDenied && !status.siteMismatch" class="oa-guidance">
+      <text class="oa-note">{{ $t('admin.officeAddin.restartHint') }}</text>
+      <text v-if="isMac" class="oa-note">{{ $t('admin.officeAddin.macRibbonHint') }}</text>
+    </view>
+  </SettingsSection>
+</template>
+
+<script>
+import SettingsSection from '@/components/settings/SettingsSection.vue'
+import { host } from '@/services/host.js'
+import { getSiteStatus, selectSite } from '@/services/api.js'
+import { resetSiteLinks } from '@/utils/siteLinks.js'
+import { openExternalUrl } from '@/utils/externalLink.js'
+import { officeAddinDownloadUrl } from '@/utils/officeAddinDownload.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
+
+const EMPTY_STATUS = () => ({
+  supported: false,
+  platform: '',
+  officeDetected: true,
+  multiSite: false,
+  siteChosen: true,
+  targetSiteId: null,
+  availableSites: [],
+  installed: false,
+  partial: false,
+  anyInstalled: false,
+  permissionDenied: false,
+  installedSiteId: null,
+  siteMismatch: false,
+  needsUpdate: false,
+  hosts: [],
+})
+
+export default {
+  name: 'OfficeAddinSection',
+  components: { SettingsSection },
+  data() {
+    return {
+      loading: true,
+      installing: false,
+      uninstalling: false,
+      selectingSite: false,
+      manualOpened: false,
+      errorMessage: '',
+      apiSite: null,
+      status: EMPTY_STATUS(),
+    }
+  },
+  computed: {
+    supported() {
+      return Boolean(host.officeAddin && this.status && this.status.supported)
+    },
+    busy() {
+      return this.installing || this.uninstalling || this.selectingSite
+    },
+    isMac() {
+      return this.status.platform === 'darwin'
+    },
+    needsSiteSelection() {
+      return Boolean(this.status.multiSite && !this.status.siteChosen)
+    },
+    siteChoices() {
+      const apiSites = (this.apiSite && Array.isArray(this.apiSite.sites) && this.apiSite.sites) || []
+      const list = apiSites.length ? apiSites : (this.status.availableSites || [])
+      return list.map((s) => ({
+        id: s.id,
+        label: this.formatSiteName(s.id, s.displayName),
+      }))
+    },
+    installedSiteLabel() {
+      return this.formatSiteName(this.status.installedSiteId)
+    },
+    currentSiteLabel() {
+      return this.formatSiteName(this.status.targetSiteId)
+    },
+    deniedAppsLabel() {
+      const denied = (this.status.hosts || [])
+        .filter((h) => h.status === 'permission-denied')
+        .map((h) => h.name)
+      const list = denied.length ? denied : ['Word', 'Excel', 'PowerPoint']
+      const sep = getAppLanguage().startsWith('zh') ? '、' : ', '
+      return list.join(sep)
+    },
+    primaryActionLabel() {
+      if (this.installing) return this.$t('admin.officeAddin.installing')
+      if (this.status.siteMismatch) {
+        return this.$t('admin.officeAddin.switchSiteBtn', { currentSite: this.currentSiteLabel })
+      }
+      if (this.status.permissionDenied) return this.$t('admin.officeAddin.retryBtn')
+      if (this.status.needsUpdate) return this.$t('admin.officeAddin.updateBtn')
+      if (this.status.installed) return this.$t('admin.officeAddin.reinstallBtn')
+      if (this.status.partial) return this.$t('admin.officeAddin.completeInstallBtn')
+      return this.$t('admin.officeAddin.installBtn')
+    },
+    winDotClass() {
+      if (this.status.siteMismatch) return 'is-warn'
+      if (this.status.installed) return 'is-ok'
+      return 'is-idle'
+    },
+    winStatusTextClass() {
+      if (this.status.siteMismatch) return 'is-warn'
+      if (this.status.installed) return 'is-ok'
+      return 'is-idle'
+    },
+    winStatusLabel() {
+      if (this.status.siteMismatch) return this.$t('admin.officeAddin.statusMismatch')
+      if (this.status.needsUpdate) return this.$t('admin.officeAddin.statusUpdateAvailable')
+      if (this.status.installed) return this.$t('admin.officeAddin.statusInstalled')
+      return this.$t('admin.officeAddin.statusNotInstalled')
+    },
+  },
+  mounted() {
+    this.refresh()
+  },
+  methods: {
+    formatSiteName(siteId, rawDisplayName) {
+      if (!siteId || siteId === 'unknown') return this.$t('admin.officeAddin.unknownSite')
+      const apiMatch = (this.apiSite && Array.isArray(this.apiSite.sites))
+        ? this.apiSite.sites.find((s) => s.id === siteId)
+        : null
+      if (apiMatch && typeof apiMatch.displayName === 'string' && apiMatch.displayName) {
+        return apiMatch.displayName
+      }
+      const brandMatch = (this.status.availableSites || []).find((s) => s.id === siteId)
+      const dn = rawDisplayName || (brandMatch && brandMatch.displayName)
+      if (typeof dn === 'string' && dn) return dn
+      if (dn && typeof dn === 'object') {
+        const lang = getAppLanguage()
+        return (lang.startsWith('zh') ? dn.zh : dn.en) || dn.en || dn.zh || siteId
+      }
+      return siteId
+    },
+    dotClass(st) {
+      if (st === 'installed') return this.status.siteMismatch ? 'is-warn' : 'is-ok'
+      if (st === 'permission-denied' || st === 'error') return 'is-warn'
+      return 'is-idle'
+    },
+    statusTextClass(st) {
+      if (st === 'installed') return this.status.siteMismatch ? 'is-warn' : 'is-ok'
+      if (st === 'permission-denied' || st === 'error') return 'is-warn'
+      return 'is-idle'
+    },
+    hostStatusLabel(st) {
+      if (st === 'installed') return this.$t('admin.officeAddin.statusInstalled')
+      if (st === 'permission-denied') return this.$t('admin.officeAddin.statusNeedsPermission')
+      if (st === 'error') return this.$t('admin.officeAddin.statusFailed')
+      return this.$t('admin.officeAddin.statusNotInstalled')
+    },
+    siteOpts() {
+      return {
+        pinned: Boolean(this.apiSite && this.apiSite.pinned),
+        apiCurrentSite: (this.apiSite && this.apiSite.current) || '',
+      }
+    },
+    async refresh({ probeDisk = false } = {}) {
+      if (!host.officeAddin || typeof host.officeAddin.getStatus !== 'function') {
+        this.loading = false
+        return
+      }
+      this.loading = true
+      try {
+        try {
+          this.apiSite = await getSiteStatus()
+        } catch (_) {
+          this.apiSite = null
+        }
+        const st = await host.officeAddin.getStatus({ ...this.siteOpts(), probeDisk })
+        if (st && typeof st === 'object') {
+          this.status = { ...EMPTY_STATUS(), ...st }
+        }
+      } catch (_) {
+        // Keep previous state cleanly
+      } finally {
+        this.loading = false
+      }
+    },
+    async handleChooseSite(site) {
+      if (!site || !site.id || this.busy) return
+      this.selectingSite = true
+      this.errorMessage = ''
+      try {
+        await selectSite(site.id)
+        resetSiteLinks()
+        await this.refresh()
+      } catch (_) {
+        this.errorMessage = this.$t('admin.officeAddin.siteSelectFailed')
+      } finally {
+        this.selectingSite = false
+      }
+    },
+    async handleInstall() {
+      if (!host.officeAddin || this.busy) return
+      this.installing = true
+      this.errorMessage = ''
+      this.manualOpened = false
+      try {
+        const res = await host.officeAddin.install(this.siteOpts())
+        if (res && res.status) {
+          this.status = { ...EMPTY_STATUS(), ...res.status }
+        } else {
+          await this.refresh({ probeDisk: true })
+        }
+        if (res && res.ok) {
+          uni.showToast({ title: this.$t('admin.officeAddin.installedToast'), icon: 'none' })
+        } else if (res && res.code === 'SITE_NOT_CHOSEN') {
+          this.status.siteChosen = false
+        } else if (res && res.code === 'PERMISSION_DENIED') {
+          // Handled inline by the macOS permission guidance banner
+        } else {
+          this.errorMessage = this.isMac
+            ? this.$t('admin.officeAddin.installFailedMac')
+            : this.$t('admin.officeAddin.installFailedWin')
+        }
+      } catch (_) {
+        this.errorMessage = this.isMac
+          ? this.$t('admin.officeAddin.installFailedMac')
+          : this.$t('admin.officeAddin.installFailedWin')
+      } finally {
+        this.installing = false
+      }
+    },
+    handleUninstall() {
+      if (!host.officeAddin || this.busy) return
+      uni.showModal({
+        title: this.$t('admin.officeAddin.uninstallConfirmTitle'),
+        content: this.$t('admin.officeAddin.uninstallConfirmBody'),
+        confirmText: this.$t('admin.officeAddin.uninstallBtn'),
+        cancelText: this.$t('common.cancel'),
+        success: (r) => {
+          if (r && r.confirm) this.performUninstall()
+        },
+      })
+    },
+    async performUninstall() {
+      this.uninstalling = true
+      this.errorMessage = ''
+      this.manualOpened = false
+      try {
+        const res = await host.officeAddin.uninstall(this.siteOpts())
+        if (res && res.status) {
+          this.status = { ...EMPTY_STATUS(), ...res.status }
+        } else {
+          await this.refresh({ probeDisk: true })
+        }
+        if (res && res.ok) {
+          uni.showToast({ title: this.$t('admin.officeAddin.uninstalledToast'), icon: 'none' })
+        } else if (!res || res.code !== 'PERMISSION_DENIED') {
+          this.errorMessage = this.$t('admin.officeAddin.uninstallFailed')
+        }
+      } catch (_) {
+        this.errorMessage = this.$t('admin.officeAddin.uninstallFailed')
+      } finally {
+        this.uninstalling = false
+      }
+    },
+    async handleOpenPermissionSettings() {
+      if (!host.officeAddin || typeof host.officeAddin.openPermissionSettings !== 'function') return
+      await host.officeAddin.openPermissionSettings()
+    },
+    async handleRevealManual() {
+      if (!host.officeAddin || typeof host.officeAddin.revealManual !== 'function') return
+      const deniedIds = (this.status.hosts || [])
+        .filter((h) => h.status === 'permission-denied' || h.status === 'error')
+        .map((h) => h.id)
+      const res = await host.officeAddin.revealManual({ ...this.siteOpts(), hostIds: deniedIds })
+      if (res && res.ok) this.manualOpened = true
+    },
+    handleDownloadFallback() {
+      const siteId = this.status.targetSiteId || (this.apiSite && this.apiSite.current) || ''
+      const platform = this.status.platform || (host.chrome && host.chrome.platform) || ''
+      openExternalUrl(officeAddinDownloadUrl(siteId, platform))
+    },
+  },
+}
+</script>
+
+<style lang="scss" scoped>
+.oa-host-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.oa-host-row,
+.oa-win-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--awd-border);
+}
+
+.oa-host-row:last-child,
+.oa-win-row {
+  border-bottom: none;
+}
+
+.oa-host-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.oa-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--awd-text-3);
+}
+
+.oa-dot.is-ok {
+  background: var(--awd-accent);
+}
+
+.oa-dot.is-warn {
+  background: var(--awd-warning);
+}
+
+.oa-host-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--awd-text);
+}
+
+.oa-host-status {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--awd-text-3);
+  white-space: nowrap;
+}
+
+.oa-host-status.is-ok {
+  color: var(--awd-accent-text);
+}
+
+.oa-host-status.is-warn {
+  color: var(--awd-warning-text);
+}
+
+.oa-pending-tag {
+  font-size: 12px;
+  color: var(--awd-text-2);
+}
+
+.oa-banner {
+  padding: 10px 12px;
+  border-radius: var(--awd-radius-md);
+  border: 1px solid var(--awd-border);
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oa-banner-info {
+  background: var(--awd-surface-2);
+}
+
+.oa-banner-warn {
+  background: var(--awd-warning-soft);
+  border-color: var(--awd-warning);
+}
+
+.oa-banner-danger {
+  background: var(--awd-surface-2);
+  border-color: var(--awd-danger-text);
+}
+
+.oa-banner-text {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--awd-text);
+}
+
+.oa-banner-danger .oa-banner-text {
+  color: var(--awd-danger-text);
+}
+
+.oa-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.oa-btn {
+  margin: 0;
+  padding: 5px 12px;
+  min-height: 30px;
+  border-radius: var(--awd-radius-md);
+  border: 1px solid var(--awd-border-strong);
+  background: var(--awd-surface);
+  color: var(--awd-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.oa-btn:hover:not(:disabled) {
+  background: var(--awd-panel-hover);
+}
+
+.oa-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.oa-btn-primary {
+  background: var(--awd-accent);
+  border-color: var(--awd-accent);
+  color: var(--awd-text-on-accent);
+}
+
+.oa-btn-primary:hover:not(:disabled) {
+  background: var(--awd-accent-hover);
+  border-color: var(--awd-accent-hover);
+}
+
+.oa-btn-danger {
+  color: var(--awd-danger-text);
+  border-color: var(--awd-border-strong);
+  background: transparent;
+}
+
+.oa-btn-danger:hover:not(:disabled) {
+  background: var(--awd-panel-hover);
+}
+
+.oa-guidance {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--awd-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.oa-note,
+.oa-subnote {
+  display: block;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--awd-text-2);
+}
+
+.oa-note + .oa-note {
+  margin-top: 2px;
+}
+</style>

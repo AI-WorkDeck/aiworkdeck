@@ -33,12 +33,59 @@ const DEV_BASE_URL = 'https://localhost:3000'
 const GLOBAL_OFFICE_JS = 'https://appsforoffice.microsoft.com/lib/1/hosted/office.js'
 const CHINA_OFFICE_JS = 'https://appsforoffice.cdn.partner.office365.cn/appsforoffice/lib/1/hosted/office.js'
 
-/** 托管 host → 官网。不在表里的 host（律所私有部署）用默认站点的官网，或用 --brand-url 显式指定。 */
-const SITES = enabledSites(loaded).map((id) => loaded.brand.sites[id])
-const WEB_BY_ADDIN_HOST = Object.fromEntries(SITES.map((site) => [new URL(site.hosts.cloudBackend).host, site.web.origin]))
-const DEFAULT_WEB = SITES[0].web.origin
-
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+/**
+ * Pure manifest renderer shared by `build-manifest.mjs` and desktop build bundling
+ * (`desktop/scripts/prepare-office-addin-manifests.mjs`).
+ */
+export function renderManifestXml({ manifestSrc, loaded: brandLoaded = loaded, baseUrl, brandUrl = '' }) {
+  const sites = enabledSites(brandLoaded).map((id) => brandLoaded.brand.sites[id])
+  const webByAddinHost = Object.fromEntries(sites.map((site) => [new URL(site.hosts.cloudBackend).host, site.web.origin]))
+  const defaultWeb = sites[0].web.origin
+
+  const normalizedBase = String(baseUrl || `${sites[0].hosts.cloudBackend}/office-addin`).trim().replace(/\/+$/, '')
+  if (!/^https:\/\/[^\s/]+/.test(normalizedBase)) {
+    throw new Error(`部署地址必须是 https origin（Office 只加载 https 任务窗格页面）：${normalizedBase}`)
+  }
+
+  const addinHost = new URL(normalizedBase).host
+  const webUrl = String(brandUrl || webByAddinHost[addinHost] || '').trim().replace(/\/+$/, '')
+  if (webUrl && !/^https:\/\/[^\s/]+/.test(webUrl)) {
+    throw new Error(`官网地址必须是 https origin：${webUrl}`)
+  }
+
+  if (!manifestSrc.includes(DEV_BASE_URL)) {
+    throw new Error(`manifest.xml 中未找到开发态地址 ${DEV_BASE_URL}，模板可能已被改动`)
+  }
+  const addinOrigin = new URL(normalizedBase).origin
+  const values = { '{{addinId}}': brandLoaded.brand.ids.office.addinId, '{{webOrigin}}': webUrl || defaultWeb }
+  let appDomains = 0
+  const xml = rewriteXml(manifestSrc, (value, { element, attributes }) => {
+    // AppDomain 只能是 origin（scheme + host），不能带路径：Partner Center 的包校验对
+    // 带路径的地址直接报 "Invalid Manifest AppDomain Urls"（2026-09-16 提交实测）
+    if (element === 'AppDomain' && value.trim() === DEV_BASE_URL) {
+      appDomains += 1
+      return addinOrigin
+    }
+    const filled = value.replaceAll(DEV_BASE_URL, () => normalizedBase).replace(/\{\{\w+\}\}/g, (key) => {
+      if (!(key in values)) throw new Error(`manifest.xml 里的 ${key} 没有对应的品牌值`)
+      return values[key]
+    })
+    // 每个 Override 用它自己语言的产品名，其余位置用清单的 DefaultLocale（zh-CN）
+    return resolveTokens(filled, tokenValues(brandLoaded, attributes.Locale || 'zh-CN'))
+  })
+  if (appDomains !== 1) throw new Error(`AppDomain 未收口为 origin：期望一处 ${addinOrigin}`)
+
+  return {
+    xml,
+    baseUrl: normalizedBase,
+    webUrl: webUrl || defaultWeb,
+    knownHost: Boolean(webUrl),
+    addinHost,
+    defaultWeb,
+  }
+}
 
 function parseArgs(argv) {
   const args = { url: process.env.ADDIN_BASE_URL || '', china: false, out: 'dist-deploy', brandUrl: '' }
@@ -62,77 +109,54 @@ function fail(message) {
   process.exit(1)
 }
 
-const args = parseArgs(process.argv.slice(2))
-if (args.help) {
-  console.log('用法：node scripts/build-manifest.mjs [--url https://addin.yourfirm.com] [--china] [--out dist-deploy]')
-  process.exit(args.help === true && process.argv.length > 2 ? 1 : 0)
-}
-
-const baseUrl = (args.url || `${SITES[0].hosts.cloudBackend}/office-addin`).trim().replace(/\/+$/, '')
-if (!/^https:\/\/[^\s/]+/.test(baseUrl)) {
-  fail(`部署地址必须是 https origin（Office 只加载 https 任务窗格页面）：${baseUrl}`)
-}
-
-const outDir = path.resolve(rootDir, args.out)
-fs.mkdirSync(outDir, { recursive: true })
-
-// 官网地址：显式 --brand-url 优先，否则按托管 host 派生
-const addinHost = new URL(baseUrl).host
-const webUrl = (args.brandUrl || WEB_BY_ADDIN_HOST[addinHost] || '').trim().replace(/\/+$/, '')
-if (webUrl && !/^https:\/\/[^\s/]+/.test(webUrl)) fail(`官网地址必须是 https origin：${webUrl}`)
-if (!webUrl) {
-  console.warn(`[build-manifest] 警告：${addinHost} 不是品牌的插件主站，SupportUrl/LearnMoreUrl 用 ${DEFAULT_WEB}（需要的话用 --brand-url 指定）`)
-}
-
-// 1. manifest：由 rewriteXml 逐个值改写并按所在位置编码，产品名与地址里有什么字符都仍是合法 XML
-const manifestSrc = fs.readFileSync(path.join(rootDir, 'manifest.xml'), 'utf8')
-if (!manifestSrc.includes(DEV_BASE_URL)) {
-  fail(`manifest.xml 中未找到开发态地址 ${DEV_BASE_URL}，模板可能已被改动`)
-}
-const addinOrigin = new URL(baseUrl).origin
-const values = { '{{addinId}}': loaded.brand.ids.office.addinId, '{{webOrigin}}': webUrl || DEFAULT_WEB }
-let appDomains = 0
-const manifestOut = rewriteXml(manifestSrc, (value, { element, attributes }) => {
-  // AppDomain 只能是 origin（scheme + host），不能带路径：Partner Center 的包校验对
-  // 带路径的地址直接报 "Invalid Manifest AppDomain Urls"（2026-09-16 提交实测）
-  if (element === 'AppDomain' && value.trim() === DEV_BASE_URL) {
-    appDomains += 1
-    return addinOrigin
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = parseArgs(process.argv.slice(2))
+  if (args.help) {
+    console.log('用法：node scripts/build-manifest.mjs [--url https://addin.yourfirm.com] [--china] [--out dist-deploy]')
+    process.exit(args.help === true && process.argv.length > 2 ? 1 : 0)
   }
-  const filled = value.replaceAll(DEV_BASE_URL, () => baseUrl).replace(/\{\{\w+\}\}/g, (key) => {
-    if (!(key in values)) fail(`manifest.xml 里的 ${key} 没有对应的品牌值`)
-    return values[key]
-  })
-  // 每个 Override 用它自己语言的产品名，其余位置用清单的 DefaultLocale（zh-CN）
-  return resolveTokens(filled, tokenValues(loaded, attributes.Locale || 'zh-CN'))
-})
-if (appDomains !== 1) fail(`AppDomain 未收口为 origin：期望一处 ${addinOrigin}`)
 
-fs.writeFileSync(path.join(outDir, 'manifest.xml'), manifestOut)
-console.log(`[build-manifest] manifest.xml -> ${path.relative(rootDir, outDir)}/manifest.xml（品牌: ${loaded.id}，URL: ${baseUrl}，官网: ${webUrl || DEFAULT_WEB}）`)
+  const outDir = path.resolve(rootDir, args.out)
+  fs.mkdirSync(outDir, { recursive: true })
 
-// 2. dist：拷入输出目录，得到完整可托管产物
-const distDir = path.join(rootDir, 'dist')
-if (fs.existsSync(path.join(distDir, 'taskpane.html'))) {
-  fs.cpSync(distDir, outDir, { recursive: true })
-  console.log(`[build-manifest] dist/ 已拷入 ${path.relative(rootDir, outDir)}/`)
-} else {
-  console.warn('[build-manifest] 警告：dist/taskpane.html 不存在（未跑 npm run build？），仅生成 manifest')
-}
-
-// 3. 世纪互联变体：替换输出目录中 taskpane.html 的 office.js CDN
-if (args.china) {
-  const pagePath = path.join(outDir, 'taskpane.html')
-  if (!fs.existsSync(pagePath)) {
-    fail('--china 需要输出目录中存在 taskpane.html（先跑 npm run build）')
+  // 1. manifest：由 rewriteXml 逐个值改写并按所在位置编码，产品名与地址里有什么字符都仍是合法 XML
+  const manifestSrc = fs.readFileSync(path.join(rootDir, 'manifest.xml'), 'utf8')
+  let rendered
+  try {
+    rendered = renderManifestXml({ manifestSrc, loaded, baseUrl: args.url, brandUrl: args.brandUrl })
+  } catch (err) {
+    fail(err.message)
   }
-  const page = fs.readFileSync(pagePath, 'utf8')
-  if (!page.includes(GLOBAL_OFFICE_JS)) {
-    fail('taskpane.html 中未找到全球版 office.js CDN 地址，模板可能已被改动')
+  if (!rendered.knownHost) {
+    console.warn(`[build-manifest] 警告：${rendered.addinHost} 不是品牌的插件主站，SupportUrl/LearnMoreUrl 用 ${rendered.defaultWeb}（需要的话用 --brand-url 指定）`)
   }
-  fs.writeFileSync(pagePath, page.split(GLOBAL_OFFICE_JS).join(CHINA_OFFICE_JS))
-  console.log('[build-manifest] 世纪互联变体：office.js CDN 已替换为 partner.office365.cn')
-}
 
-console.log('[build-manifest] 完成。校验：npx office-addin-manifest validate ' +
-  path.relative(rootDir, path.join(outDir, 'manifest.xml')))
+  fs.writeFileSync(path.join(outDir, 'manifest.xml'), rendered.xml)
+  console.log(`[build-manifest] manifest.xml -> ${path.relative(rootDir, outDir)}/manifest.xml（品牌: ${loaded.id}，URL: ${rendered.baseUrl}，官网: ${rendered.webUrl}）`)
+
+  // 2. dist：拷入输出目录，得到完整可托管产物
+  const distDir = path.join(rootDir, 'dist')
+  if (fs.existsSync(path.join(distDir, 'taskpane.html'))) {
+    fs.cpSync(distDir, outDir, { recursive: true })
+    console.log(`[build-manifest] dist/ 已拷入 ${path.relative(rootDir, outDir)}/`)
+  } else {
+    console.warn('[build-manifest] 警告：dist/taskpane.html 不存在（未跑 npm run build？），仅生成 manifest')
+  }
+
+  // 3. 世纪互联变体：替换输出目录中 taskpane.html 的 office.js CDN
+  if (args.china) {
+    const pagePath = path.join(outDir, 'taskpane.html')
+    if (!fs.existsSync(pagePath)) {
+      fail('--china 需要输出目录中存在 taskpane.html（先跑 npm run build）')
+    }
+    const page = fs.readFileSync(pagePath, 'utf8')
+    if (!page.includes(GLOBAL_OFFICE_JS)) {
+      fail('taskpane.html 中未找到全球版 office.js CDN 地址，模板可能已被改动')
+    }
+    fs.writeFileSync(pagePath, page.split(GLOBAL_OFFICE_JS).join(CHINA_OFFICE_JS))
+    console.log('[build-manifest] 世纪互联变体：office.js CDN 已替换为 partner.office365.cn')
+  }
+
+  console.log('[build-manifest] 完成。校验：npx office-addin-manifest validate ' +
+    path.relative(rootDir, path.join(outDir, 'manifest.xml')))
+}
