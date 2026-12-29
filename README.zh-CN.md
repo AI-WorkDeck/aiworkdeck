@@ -1,15 +1,3 @@
-> **这是发布前的完整代码**，放在分支 `brand/into-master` 上，三个仓库同名。可以用它演练、准备换标和试着构建；**正式使用请等 `v0.100.0` 发布**，到时换到那个标签。
->
-> ```bash
-> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck.git
-> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck-website.git
-> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck-mobile.git
-> ```
->
-> - **查过**：三个仓库的合并、后端编译，界面、桌面端、加载项、官网和手机端共用部分的单元测试，换标检查；后端测试、浏览器测试和文档引擎测试（[检查记录](https://github.com/AI-WorkDeck/aiworkdeck/pull/2655/checks)）；在一台干净的 Ubuntu 24.04 上完整安装并用模拟的短信和 AI 试用（[运行记录](https://github.com/AI-WorkDeck/aiworkdeck/actions/runs/51539763423)）。
-> - **这一版还没有查**：换标后的服务器安装，在中国大陆的服务器上安装，以及 Windows、macOS、iOS、安卓的构建。前几天的版本都构建过，也换标安装过。
-> - 从这里开始：[换标手册](docs/rebranding.zh-CN.md) · [完整自建手册](docs/self-hosting.zh-CN.md) · [自己的技能包](docs/own-skills.zh-CN.md)
-
 <p align="center">
   <a href="https://www.aiworkdeck.com/zh">
     <picture>
