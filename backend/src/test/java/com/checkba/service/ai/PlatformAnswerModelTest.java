@@ -62,12 +62,14 @@ class PlatformAnswerModelTest {
             JsonNode request = json.readTree(exchange.getRequestBody());
             received.add(request);
             Object does = host.getOrDefault(request.path("model").asText(), "answer of " + request.path("model").asText());
+            boolean stream = request.path("stream").asBoolean() && !(does instanceof Integer);
             byte[] reply = json.writeValueAsBytes(does instanceof Integer
                     ? Map.of("error", Map.of("message", "refused"))
-                    : Map.of("id", "x", "object", "chat.completion", "created", 1, "model", request.path("model").asText(),
-                            "choices", List.of(Map.of("index", 0, "finish_reason", "stop", "message", Map.of("role", "assistant", "content", does))),
+                    : Map.of("id", "x", "object", stream ? "chat.completion.chunk" : "chat.completion", "created", 1, "model", request.path("model").asText(),
+                            "choices", List.of(Map.of("index", 0, "finish_reason", "stop", stream ? "delta" : "message", Map.of("role", "assistant", "content", does))),
                             "usage", Map.of("prompt_tokens", 10, "completion_tokens", 2, "total_tokens", 12)));
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            if (stream) reply = ("data: " + new String(reply, StandardCharsets.UTF_8) + "\n\ndata: [DONE]\n\n").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", stream ? "text/event-stream" : "application/json");
             exchange.sendResponseHeaders(does instanceof Integer status ? status : 200, reply.length);
             exchange.getResponseBody().write(reply);
             exchange.close();
