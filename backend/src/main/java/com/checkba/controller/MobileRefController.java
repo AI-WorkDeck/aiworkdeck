@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +61,7 @@ public class MobileRefController {
     @GetMapping("/desktop/stream")
     public ResponseEntity<SseEmitter> desktopStream(
             @RequestParam(value = "deviceId", required = false) String deviceId,
+            @RequestHeader(value = "X-Device-Name", required = false) String deviceName,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) {
@@ -67,7 +70,7 @@ public class MobileRefController {
         if (!validDeviceId(deviceId)) {
             return ResponseEntity.badRequest().build();
         }
-        relayStore.touchDevice(userId, deviceId);
+        relayStore.touchDevice(userId, deviceId, decodedName(deviceName));
         SseEmitter emitter = stream.connect(userId, deviceId);
         return ResponseEntity.ok()
                 .header("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -75,15 +78,27 @@ public class MobileRefController {
                 .body(emitter);
     }
 
-    /** 取件：取出即标记已下发，同一条不会下发第二次。 */
+    /** 电脑名（URL 编码的 UTF-8，dev-board#1918）。旧版本不带；解不开就当没带，不挡连接。 */
+    private static String decodedName(String header) {
+        if (header == null) return null;
+        try {
+            return URLDecoder.decode(header, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** 取件：取出即标记已下发，同一条不会下发第二次。polling=1：门铃不通、电脑正隔几秒自己来取。 */
     @GetMapping("/ref/requests")
     public Map<String, Object> takeRequests(
             @RequestParam(value = "deviceId", required = false) String deviceId,
+            @RequestParam(value = "polling", required = false) String polling,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
         if (!validDeviceId(deviceId)) {
             throw new IllegalArgumentException(LangText.of("缺少设备标识", "Missing device id"));
         }
+        if ("1".equals(polling)) stream.polled(userId, deviceId);
         List<Map<String, Object>> taken = requests.take(userId, deviceId);
         if (!taken.isEmpty()) {
             log.info("桌面端取走参考请求 {} 条：userId={}, deviceId={}", taken.size(), userId, deviceId);

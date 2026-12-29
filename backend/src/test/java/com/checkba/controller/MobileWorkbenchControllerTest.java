@@ -170,6 +170,23 @@ class MobileWorkbenchControllerTest {
         assertEquals("REMOTE_OFF", answer(mvc, off).path("kind").asText());
     }
 
+    /** 按门铃时才发现连接断了：马上说离线，请求也撤回；门铃不通但在主动取件的电脑照样能收到。 */
+    @Test
+    void aComputerFoundGoneIsOfflineAtOnceAndOneCollectingByItselfIsStillReached() throws Exception {
+        MockMvc mvc = cloud(true);
+        String hello = body(DEVICE, "WB_HELLO", Map.of("body", "{}"));
+        stream.connect(OWNER, DEVICE).complete();
+        long asked = System.nanoTime();
+        assertEquals("OFFLINE", answer(mvc, send(mvc, "owner", hello)).path("data").path("desktopStatus").asText());
+        assertTrue(System.nanoTime() - asked < 2_500_000_000L, "does not sit out the wait");
+        assertTrue(poll(mvc, "on").isEmpty(), "withdrawn");
+        poll(mvc, "on&polling=1");
+        MvcResult waiting = send(mvc, "owner", hello);
+        String id = poll(mvc, "on&polling=1").path(0).path("id").asText();
+        giveBack(mvc, id, "?deviceId=" + DEVICE, "{\"ok\":true,\"data\":{\"allowed\":true}}");
+        assertEquals("ONLINE", answer(mvc, waiting).path("data").path("desktopStatus").asText());
+    }
+
     /** 离线、没回应、旧版本、开关关着：四种结果各不相同（后两种见上一条）。 */
     @Test
     void anOfflineComputerAndASilentOneAreToldApart() throws Exception {

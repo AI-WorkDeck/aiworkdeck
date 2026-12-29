@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -30,18 +31,36 @@ final class AnswerWithFallback implements ChatLanguageModel {
     private final Supplier<ChatModelFactory.PlatformChatModel> fallback;
     private final Supplier<Duration> left;
     private final BiConsumer<String, TokenUsage> unanswered;
+    private final Supplier<String> second;
+    private volatile Consumer<String> beforeSecond = model -> { };
     private volatile String answeredBy;
+    private volatile RuntimeException firstFailure;
 
     AnswerWithFallback(ChatModelFactory.PlatformChatModel first, Supplier<ChatModelFactory.PlatformChatModel> fallback, Supplier<Duration> left,
                        BiConsumer<String, TokenUsage> unanswered) {
+        this(first, fallback, left, unanswered, () -> null);
+    }
+
+    /** @param second names the model {@code fallback} will hand out, the same one each time */
+    AnswerWithFallback(ChatModelFactory.PlatformChatModel first, Supplier<ChatModelFactory.PlatformChatModel> fallback, Supplier<Duration> left,
+                       BiConsumer<String, TokenUsage> unanswered, Supplier<String> second) {
         this.first = first;
         this.fallback = fallback;
         this.left = left;
         this.unanswered = unanswered;
+        this.second = second;
         this.answeredBy = first.modelId();
     }
 
     String answeredBy() { return answeredBy; }
+
+    String second() { return second.get(); }
+
+    /** Told the second model right before it is asked; when this throws, it is not asked. */
+    void beforeSecond(Consumer<String> told) { beforeSecond = told; }
+
+    /** Why the main model failed, null when it did not. */
+    RuntimeException firstFailure() { return firstFailure; }
 
     @Override
     public Response<AiMessage> generate(List<ChatMessage> messages) { return ask(m -> m.generate(messages)); }
@@ -57,7 +76,7 @@ final class AnswerWithFallback implements ChatLanguageModel {
             answer = call.apply(first.model());
             if (hasContent(answer)) return answer;
         } catch (RuntimeException e) {
-            failure = e;
+            failure = firstFailure = e;
             kind = LlmErrorClassifier.classify(e);
         }
         if (!kind.failoverable() || left.get().compareTo(MIN_LEFT) < 0) {
@@ -71,6 +90,7 @@ final class AnswerWithFallback implements ChatLanguageModel {
             return Response.from(AiMessage.from("")); // its tokens are recorded already
         }
         log.warn("{} {}; {} answers instead", first.modelId(), kind, usual.modelId());
+        beforeSecond.accept(usual.modelId());
         answeredBy = usual.modelId();
         return call.apply(usual.model());
     }
