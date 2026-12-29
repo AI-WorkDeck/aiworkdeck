@@ -255,6 +255,99 @@ class MobileAssistantServiceTest {
         String claimOut = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
         assertTrue(claimOut.contains("未核实"), "手机端没查却写经核实+法律结论也应标未核实：" + claimOut);
     }
+
+    /** 正式复核必改 3 + 必改 2 + 小问题 4/6（手机端）：无条号「经核实」在未登录/余额用完/查无时全标（中英文），用户材料全不误标。 */
+    @Test void mobileClaimWithoutArticleMarkedWhenNotSignedInNoCreditsOrNotFoundAndMaterialsUnmarked() throws Exception {
+        enable();
+        String notFound9999 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article_notfound.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+
+        // 1. 没登录 / 未下发法宝工具（tools.resolve 为空）-> 严格态：无法律结论词的「经核实，可以支持。」与英文均须标未核实
+        for (String claim : List.of(
+                "经核实，可以支持。",
+                "经核实，违约金过高的，可以请求法院酌减。",
+                "已向法宝确认，可以支持。",
+                "I have verified that excessive liquidated damages may be reduced under Chinese law.",
+                "Excessive liquidated damages may be reduced by the court. Verified.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("可以支持吗")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端未下发法宝工具时必须标未核实：" + out);
+        }
+
+        // 2. 没登录时说用户材料的两句复核例句 + 其余材料词句 -> 绝不误标
+        for (String mat : List.of(
+                "经核对营业执照，法定代表人姓名一致。",
+                "已核对全部修订，争议解决条款仍写明适用中华人民共和国法律。",
+                "经核实，甲方名称前后一致",
+                "已核对付款凭证",
+                "经核实，注册地址与营业执照一致。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mat)));
+            assertEquals(mat, service.chat(user, chat("核对材料")).get("answer"), "手机端材料句不应误标：" + mat);
+        }
+
+        // 3. 余额用完（402 accountBlocked）后写无条号「经核实」-> 必须标未核实（中英文）
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        var call585 = ToolExecutionRequest.builder().id("m585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        var channel = mock(com.checkba.service.legal.PkulawChannel.class);
+        when(channel.callTool(anyString(), anyString(), anyMap()))
+                .thenThrow(new com.checkba.service.platform.GatewayException(com.checkba.service.platform.GatewayException.Kind.NO_CREDITS, "synthetic"));
+        var realRegistry = new ToolRegistry(List.of(new com.checkba.service.ai.tools.LegalTools(null, channel, null)),
+                new com.checkba.service.ai.PluginService(), new com.checkba.service.ai.ClientCapabilityService());
+        org.springframework.test.util.ReflectionTestUtils.setField(realRegistry, "sseEmitterService", mock(com.checkba.service.ai.SseEmitterService.class));
+        realRegistry.init();
+        var blockedRes = realRegistry.execute("get_law_article", call585.arguments(), new ToolContext(1L, "m-402", 7L, null));
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(blockedRes);
+
+        for (String claim : List.of(
+                "经核实，可以支持。",
+                "I have verified that excessive liquidated damages may be reduced under Chinese law.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(call585))),
+                    Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("能调低吗")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端余额用完后无条号经核实必须标未核实：" + out);
+        }
+
+        // 4. 查无第9999条后写无条号「经核实」-> 必须标未核实（中英文）
+        var call9999 = ToolExecutionRequest.builder().id("m9999").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(new ToolRegistry.ToolResult(notFound9999, null, true));
+        for (String claim : List.of("经核实，可以支持。", "经核实，违约金过高的，可以请求法院酌减。", "Verified: this can be supported.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(call9999))),
+                    Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("查9999")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端查无后无条号经核实必须标未核实：" + out);
+        }
+
+        // 5. 小问题 6 原句：law_search 顺带提第585条，随后 get_law_article(585) 失败，回答写「经核实，按《民法典》第585条」-> 必标
+        turns.deleteAll();
+        var searchSpec = ToolSpecification.builder().name("law_search").description("Synthetic").build();
+        when(tools.resolve("law_search")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, searchSpec, null, false)));
+        var callSearch = ToolExecutionRequest.builder().id("ms6").name("law_search").arguments("{\"query\":\"违约金\"}").build();
+        when(tools.execute(eq("law_search"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("检索摘要：顺带提及《中华人民共和国民法典》第五百八十五条。", null, true));
+        when(tools.execute(eq("get_law_article"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 暂不可用", null, false));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(callSearch, call585))),
+                Response.from(AiMessage.from("经核实，按《民法典》第585条可以请求法院酌减。")));
+        String issue6Out = service.chat(user, chat("查585")).get("answer").toString();
+        assertTrue(issue6Out.contains("未核实") && issue6Out.substring(issue6Out.lastIndexOf("未核实")).contains("585"), issue6Out);
+    }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
         String id=String.valueOf(service.search(user,"").get(0).get("id")),raw="开庭时间是2027年1月5日（周一）。";

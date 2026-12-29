@@ -421,6 +421,64 @@ class LawSourceDownPolicyTest {
         }
     }
 
+    /** 正式复核报告必改 2（两句误标 + 5 个材料词）与小问题 4（7 种漏认说法），中英文、严格态与折中态全覆盖。 */
+    @Test
+    void formalReviewFalsePositivesAndUnrecognizedClaimPhrasings() {
+        // 必改 2：无论工具在、未登录还是法源不可用，这批核对材料句均不得误标
+        java.util.List<String> mustNotFlag = java.util.List.of(
+                "经核对营业执照，法定代表人姓名一致。",
+                "已核对全部修订，争议解决条款仍写明适用中华人民共和国法律。",
+                "经核实，甲方名称前后一致",
+                "已核对付款凭证",
+                "经核实，注册地址与营业执照一致。",
+                "After checking the business license, the legal representative's name matches.",
+                "Verified all revisions; the dispute resolution clause still states PRC law governs.",
+                "Verified: the registered address matches the business license.",
+                "Party A's name matches the contract. Verified.");
+
+        for (String s : mustNotFlag) {
+            LawSourceDownPolicy offered = new LawSourceDownPolicy();
+            assertNull(offered.finalAnswerReminder(s), "折中态不应误标：" + s);
+
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            assertNull(notSignedIn.finalAnswerReminder(s), "未登录严格态不应误标：" + s);
+
+            LawSourceDownPolicy down = new LawSourceDownPolicy();
+            down.noteResult(DOWN);
+            assertNull(down.finalAnswerReminder(s), "法源不可用严格态不应误标：" + s);
+        }
+
+        // 小问题 4：7 种原先没认出来的核实说法（中英文）在未登录/失败/未查时必须标出
+        java.util.List<String> mustFlag = java.util.List.of(
+                "我查证过了，违约金过高可以请求法院酌减。",
+                "以上法律依据核对无误。",
+                "已向法宝确认，可以支持。",
+                "根据法宝检索结果，该约定无效。",
+                "According to PKULaw, excessive liquidated damages may be reduced.",
+                "Confirmed against the statute database that this penalty can be reduced.",
+                "Excessive liquidated damages may be reduced by the court. Verified.");
+
+        for (String s : mustFlag) {
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            assertNotNull(notSignedIn.finalAnswerReminder(s), "未登录时漏认说法：" + s);
+            assertNotNull(notSignedIn.finalNotice("维持原回答。"), "未登录时兜底漏标：" + s);
+
+            LawSourceDownPolicy offered = new LawSourceDownPolicy();
+            assertNotNull(offered.finalAnswerReminder(s), "法宝在未查且含法律依据/结论时漏认说法：" + s);
+        }
+
+        // 否定式不能误标
+        for (String negated : java.util.List.of(
+                "本轮未向法宝确认，请自行核对。",
+                "This was not confirmed against the statute database.")) {
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            assertNull(notSignedIn.finalAnswerReminder(negated), "否定式不应误标：" + negated);
+        }
+    }
+
     /** 核对 0.99.1（#2881）三处问题在本分支一并防护：查无后再失败、别处偶然提到但自身失败、带条款/修改/clause的裸大条号。 */
     @Test
     void pr2881ThreeEdgeCasesAreProtected() throws Exception {

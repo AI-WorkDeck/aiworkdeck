@@ -1295,7 +1295,10 @@ class AgentOrchestratorInboxTest {
                 "已核对付款凭证",
                 "已改好，并已核对全部12处",
                 "经核实，双方约定由北京仲裁委员会仲裁",
-                "经核实，判决书记载法院支持了违约金请求")) {
+                "经核实，判决书记载法院支持了违约金请求",
+                "经核对营业执照，法定代表人姓名一致。",
+                "已核对全部修订，争议解决条款仍写明适用中华人民共和国法律。",
+                "经核实，注册地址与营业执照一致。")) {
             reqBefore = modelRequests.size();
             String negNote = lawTurn("offered-never-called-neg-" + neg.hashCode(), "帮我核对一下", matterWith(true), AiMessage.from(neg));
             assertEquals(1, modelRequests.size() - reqBefore, "复核反例不应触发补标：" + neg);
@@ -1305,6 +1308,26 @@ class AgentOrchestratorInboxTest {
                     .map(i -> i.getArgument(4, String.class))
                     .reduce((a, b) -> b).orElse("");
             assertFalse(negSaved.contains("未核实"), "复核反例不应附未核实：" + negSaved);
+        }
+
+        // 5. 正式复核小问题 4（桌面端，未登录时漏认说法）与必改 2（未登录时两句材料句仍不误标）
+        when(tools.unusableToolNames()).thenReturn(com.checkba.service.ai.tools.LegalTools.pkulawToolNames());
+        for (String claim : List.of(
+                "我查证过了，违约金过高可以请求法院酌减。",
+                "以上法律依据核对无误。",
+                "According to PKULaw, excessive liquidated damages may be reduced.",
+                "Excessive liquidated damages may be reduced by the court. Verified.")) {
+            reqBefore = modelRequests.size();
+            lawTurn("issue4-desktop-" + claim.hashCode(), "违约金能调低吗", matterWith(true),
+                    AiMessage.from(claim), AiMessage.from("维持上述结论。"));
+            assertEquals(2, modelRequests.size() - reqBefore, "未登录时应认出核实说法：" + claim);
+        }
+        for (String mat : List.of(
+                "经核对营业执照，法定代表人姓名一致。",
+                "已核对全部修订，争议解决条款仍写明适用中华人民共和国法律。")) {
+            reqBefore = modelRequests.size();
+            lawTurn("issue2-desktop-" + mat.hashCode(), "帮我核对", matterWith(true), AiMessage.from(mat));
+            assertEquals(1, modelRequests.size() - reqBefore, "未登录时材料句不应误标：" + mat);
         }
     }
 
