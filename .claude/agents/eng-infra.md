@@ -137,7 +137,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
    出新版本 + `deploy/publish-pack.sh`，**先于打 tag** verify 通过；已装用户靠 `PackUpdater` 24h 内自动追新。
    官方插件判据：源 `manifest.json` 版本高于 `/api/registry/plugins` → 北京 `publish-plugin.mjs` 上架 +
    国际站同步；声明了更高 `minHostVersion` 的要等桌面正式版发出后再上。LOWA：`desktop-build.yml`
-   的 `LOWA_BASE_URL` 变了 → `publish-lowa-engine.sh publish/verify` 先于打 tag。
+   的 `LOWA_BASE_URL` 变了 → `publish-lowa-engine.sh publish/verify` 先于打 tag，自动检查用的 GitHub 副本先于改指针（`desktop/lowa-build/README.md`「换引擎版本的顺序」）。发布说明的起点由 `desktop/scripts/previous-release-tag.js` 指定为上一个正式 `v*` 版本，不交给 GitHub 选（它可能选中引擎预发布，或跳过上一个补丁版）。
    内置 skill（`backend/skills/*`，脱敏等）只随完整安装包走，不在此列。它们由 extraResources 放到 `Resources/skills`，SkillRegistry 从该物理目录加载；`backend-app` 补丁只有 `app.jar`，没有 skill 资源或 classpath 补偿。`patch-gate.sh` 拒绝内置 skill 变更的小版本（dev-board#1114），必须升 `0.(X+1).0`；临时 Git 仓回归见 `desktop/tests/patch-gate.test.js`。
 4.8. **官网版本记录是发版硬步骤（2026-09-23 维护者定，dev-board#862）**：
    每发一个 0.X 大版本，就在官网仓 `AI-WorkDeck/aiworkdeck-website`（2026-11-11 起公开新仓；旧 `aiworkdeck_website` 已归档只读；本机 `1-1 aiworkdeckweb` 的 origin 已指向新仓）的
