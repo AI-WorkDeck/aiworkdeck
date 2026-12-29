@@ -165,7 +165,6 @@ export default {
   "deStepReview": "2 Semak",
   "deStepCreate": "3 Cipta salinan",
   "deSelectedStrategies": "{count} dipilih",
-  "deReviewNotice": "Semak pratonton dan notis sebelum membuat salinan.",
   "deWorkflow": "Pilih asal → Pratonton dan buat salinan → Edit salinan → Pulihkan secara setempat. Tab dokumen tidak menukar bar sisi.",
   "deResultEditing": "Salinan yang telah disunting dibuka untuk diedit. Pilihan input di sini tidak mengikut perubahan tab dokumen secara automatik.",
   "dePdfResult": "PDF yang telah disunting dibuka untuk semakan. Salinan raster ini tidak boleh diedit atau dipulihkan secara langsung.",

@@ -54,6 +54,8 @@ export default {
     "ACCESS": "Erişim Reddedildi"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Çıkar çatışması incelemesini yeniden ata",
+    "FIRM_WORKFLOW_WITHDRAWN": "Çıkar çatışması başvurusunu geri çek",
     "LOGIN": "Oturum açma",
     "LOGIN_FAILED": "Oturum açma",
     "DEVICE_TOKEN_ISSUED": "Cihaz bağlandı (cihaz belirteci verildi)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Hesap anahtarı iptal edildi"
   },
   "detail": {
+    "reviewerChanged": "İnceleyen {from} yerine {to} olarak değiştirildi",
+    "reviewWithdrawn": "Başvuru geri çekildi; önceki inceleyen: {from}",
     "sep": "; ",
     "roleChanged": "{from} rolünden {to} rolüne değiştirildi",
     "role": "Rol: {role}",

@@ -54,6 +54,8 @@ export default {
     "ACCESS": "Accès refusé"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Réattribuer l’examen de conflit",
+    "FIRM_WORKFLOW_WITHDRAWN": "Retirer la demande de conflit",
     "LOGIN": "Connexion",
     "LOGIN_FAILED": "Connexion",
     "DEVICE_TOKEN_ISSUED": "Appareil connecté (jeton d’appareil émis)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Clé de compte révoquée"
   },
   "detail": {
+    "reviewerChanged": "Examinateur remplacé : {from} → {to}",
+    "reviewWithdrawn": "Demande retirée ; ancien examinateur : {from}",
     "sep": "; ",
     "roleChanged": "Modifié de {from} à {to}",
     "role": "Rôle : {role}",

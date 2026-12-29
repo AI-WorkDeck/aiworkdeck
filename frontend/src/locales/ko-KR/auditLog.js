@@ -54,6 +54,8 @@ export default {
     "ACCESS": "접근 거부"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "이해충돌 심사 담당자 변경",
+    "FIRM_WORKFLOW_WITHDRAWN": "이해충돌 신청 철회",
     "LOGIN": "로그인",
     "LOGIN_FAILED": "로그인",
     "DEVICE_TOKEN_ISSUED": "기기 연결(기기 토큰 발급)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "계정 키 폐기"
   },
   "detail": {
+    "reviewerChanged": "심사 담당자가 {from}에서 {to}(으)로 변경됨",
+    "reviewWithdrawn": "신청 철회됨. 이전 심사 담당자: {from}",
     "sep": "; ",
     "roleChanged": "{from}에서 {to}(으)로 변경",
     "role": "역할: {role}",
