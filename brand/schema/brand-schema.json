@@ -425,7 +425,8 @@
             "governingLaw": { "$ref": "#/$defs/zhEn" },
             "termsEffective": { "type": "string", "pattern": "^(\\d{4}-\\d{2}-\\d{2}|TODO.*)$" },
             "privacyEffective": { "type": "string", "pattern": "^(\\d{4}-\\d{2}-\\d{2}|TODO.*)$" },
-            "crossBorderConsent": { "type": "boolean", "default": true, "description": "Ask for separate consent before content is sent to a model provider abroad (ai.account.sites.<id>.cross-border-consent). Set true when an AI model you use runs outside the country of your users, false when all of them run inside it." }
+            "crossBorderConsent": { "type": "boolean", "default": true, "description": "Ask for separate consent before content is sent to a model provider abroad (ai.account.sites.<id>.cross-border-consent). Set true when an AI model you use runs outside the country of your users, false when all of them run inside it." },
+            "aigcProducer": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Name of the service provider in the label of AI-generated answers of the phone assistant (GB 45438-2025, Appendix E, ContentProducer), for a service offered in mainland China. Use the registered name of the company that is responsible for the service there; it may differ from company. Leave out: answers carry no label. Example: \"北京示例科技有限公司\". Read by: B." }
           }
         }
       }

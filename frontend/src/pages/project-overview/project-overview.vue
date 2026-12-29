@@ -362,11 +362,6 @@
       </view>
     </view>
 
-    <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery" role="status" aria-live="polite">
-      <text>{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : (pdfRecovery.phase === 'exporting' ? 'fileTree.pdfResumeExporting' : 'fileTree.pdfResumeOpening'), { name: pdfRecovery.name }) }}</text>
-      <button v-if="pdfRecovery.phase === 'failed'" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</button>
-      <button class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</button>
-    </view>
     <view v-if="restartPendingTasks.length" class="restart-recovery" role="status" aria-live="polite">
       <text>{{ restartRestoring ? $t('workbench.restartRestoring') : (restartRecoveryFailed ? $t('workbench.restartRestoreFailed') : $t('workbench.restartPending', { count: restartPendingTasks.length })) }}</text>
       <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
@@ -1921,6 +1916,15 @@
                 </view>
               </view>
 
+              <!-- 转 PDF 的进度条（dev-board#2486）：在编辑区内贴底，不占位。外壳常驻，读屏才会念出里面后来出现的文字；
+                   按钮用原生 button，uni 的 <button> 编译成 <uni-button>，键盘到不了。 -->
+              <view class="pdf-export-recovery-host" role="status" aria-live="polite" aria-atomic="true">
+                <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery">
+                  <text class="pdf-export-recovery-text">{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : 'fileTree.pdfConverting', { name: pdfRecovery.name }) }}</text>
+                  <component :is="'button'" v-if="pdfRecovery.phase === 'failed'" type="button" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</component>
+                  <component :is="'button'" type="button" class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</component>
+                </view>
+              </view>
             </view>
 
             <!-- 底部常用工具面板（仅占中间工作区宽度；右侧 AI 面板优先完整显示） -->

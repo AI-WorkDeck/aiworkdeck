@@ -137,11 +137,12 @@ class ProjectAiMessageImportForkTest {
         LocalDateTime ts = LocalDateTime.of(2026, 8, 30, 10, 0, 0);
         service.importExternalMessage(1L, 9L, "conv-x", "ASSISTANT", "违约金2,265元", null, "office-word", 1L, ts, "请核对");
         assertEquals("请核对", rows.get(0).getAmountNote());
-        rows.get(0).setAnsweredModel("Kimi K3");
+        rows.get(0).setAnsweredModel("Kimi K3");rows.get(0).setAigcLabel("{\"AIGC\":{}}");
         String forked = service.forkConversation("conv-x", 9L);
         ProjectAiMessage copy = rows.stream().filter(m -> forked.equals(m.getConversationId())).findFirst().orElseThrow();
         assertEquals("请核对", copy.getAmountNote());
         assertEquals("Kimi K3", copy.getAnsweredModel(), "回答是哪个模型写的随分叉走");
+        assertEquals("{\"AIGC\":{}}", copy.getAigcLabel(), "生成合成标识随分叉走（dev-board#3046）");
         assertEquals("违约金2,265元", copy.getContent());
         service.importExternalMessage(1L, 9L, "conv-x", "ASSISTANT", "改写", null, "office-word", 1L, ts, null);
         assertNull(rows.get(0).getAmountNote());

@@ -14,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
@@ -32,6 +33,8 @@ class ProjectFileControllerIdorTest {
     private FileTagService fileTagService;
 
     @Mock private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @Mock private com.checkba.service.ProjectFilePdfService projectFilePdfService;
 
     @InjectMocks
     private ProjectFileController controller;
@@ -77,6 +80,30 @@ class ProjectFileControllerIdorTest {
 
             controller.rename(1L, 50L, req, "sess");
             verify(projectFileService).rename(50L, "ok", 1L);
+        }
+    }
+
+    /** 合并进度与合并本身同一道门（dev-board#2485）：未登录、非成员、只读成员都读不到。 */
+    @Test
+    void mergeProgressNeedsWriteAccess() {
+        controller.setProjectFilePdfServiceForTest(projectFilePdfService);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
+            assertThrows(com.checkba.exception.UnauthorizedException.class, () -> controller.mergeToPdfProgress(1L, "p1", null));
+
+            auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
+            when(projectMemberService.hasReadPermission(1L, 1L)).thenReturn(false);
+            assertThrows(IllegalArgumentException.class, () -> controller.mergeToPdfProgress(1L, "p1", "sess"));
+
+            when(projectMemberService.hasReadPermission(1L, 1L)).thenReturn(true);
+            when(fileAccess.isClient(1L, 1L)).thenReturn(false);
+            when(projectMemberService.hasWritePermission(1L, 1L)).thenReturn(false);
+            assertThrows(IllegalArgumentException.class, () -> controller.mergeToPdfProgress(1L, "p1", "sess"));
+            verifyNoInteractions(projectFilePdfService);
+
+            when(projectMemberService.hasWritePermission(1L, 1L)).thenReturn(true);
+            when(projectFilePdfService.mergeProgress(1L, "p1", 1L)).thenReturn(2);
+            assertEquals(java.util.Map.of("current", 2), controller.mergeToPdfProgress(1L, "p1", "sess").get("data"));
         }
     }
 }
