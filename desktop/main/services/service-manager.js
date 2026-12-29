@@ -3,7 +3,7 @@
 const path = require('path')
 const net = require('net')
 const fs = require('fs')
-const { spawn } = require('child_process')
+const { spawn, execFile } = require('child_process')
 const { randomUUID } = require('node:crypto')
 const { isLaunchBound, watchBackendBind } = require('./backend-bind-readiness')
 
@@ -42,6 +42,15 @@ function findFreePort() {
   })
 }
 
+// Windows: kill() ends only the process itself, its children stay (dev-board#2226). taskkill ends the children too.
+function killTree(p) {
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe')
+  return new Promise((resolve) => execFile(exe, ['/F', '/T', '/PID', String(p.pid)], { windowsHide: true, timeout: 15000 }, (e) => {
+    if (e) try { p.kill() } catch (_) { /* already gone */ }
+    resolve()
+  }))
+}
+
 /**
  * 服务描述符（descriptor）契约：
  * {
@@ -57,6 +66,7 @@ function findFreePort() {
  *   startupHealth?: (ctx, port, build, launch) => Promise<boolean> // 可选的首屏就绪；不代替完整健康
  *   requestStop?: (ctx, port, controlToken) => Promise<boolean> // 本次 child 的优雅退出
  *   stopTimeoutMs?: number            // SIGKILL 前宽限；后端需要覆盖 Spring graceful 时间
+ *   stopTree?: boolean                // Windows：停止时连同它开的子进程一起结束
  *   startTimeoutMs: (ctx) => number
  *   prepare?: (ctx) => Promise<void>   // spawn 前置（dev 构建 jar / 打包态跑 DB 迁移）
  *   commands: (ctx) => [{cmd, args, env, cwd}]           // 候选命令，按序轮试
@@ -314,6 +324,7 @@ class ServiceManager {
       let finished = false
       let killTimer = null
       let exitTimer = null
+      let tree = null
       const done = () => {
         if (finished) return
         finished = true
@@ -322,11 +333,12 @@ class ServiceManager {
         if (killTimer) { clearTimeout(killTimer); killTimer = null }
         if (exitTimer) clearTimeout(exitTimer)
         if (this.procs.get(name) === p) this.procs.delete(name)
-        resolve({ ok: true })
+        Promise.resolve(tree).then(() => resolve({ ok: true }))
       }
       p.once('exit', done)
       const terminate = () => {
         if (finished) return
+        if (process.platform === 'win32' && this.descriptors.get(name)?.stopTree) { tree = killTree(p); return }
         try { p.kill('SIGTERM') } catch (e) { p.removeListener('exit', done); reject(e) }
       }
       const requestStop = canRequestStop ? this.stopRequests.get(name) : null

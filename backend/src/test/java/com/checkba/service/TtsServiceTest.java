@@ -68,6 +68,15 @@ class TtsServiceTest {
                         "I/O error", new java.io.IOException("broken pipe"))));
     }
 
+    /** dev-board#2226: at 60 s the first reading after an idle stop failed on a real Windows 11 PC while the model was loading. */
+    @Test
+    void waitsForTheModelToLoadOnTheFirstReading() {
+        TtsService tts = new TtsService(org.mockito.Mockito.mock(SystemSettingService.class));
+        Object rest = org.springframework.test.util.ReflectionTestUtils.getField(tts, "restTemplate");
+        Object factory = ((org.springframework.web.client.RestTemplate) rest).getRequestFactory();
+        assertTrue((int) org.springframework.test.util.ReflectionTestUtils.getField(factory, "readTimeout") >= 150_000);
+    }
+
     private static TtsService service(String configured, String builtIn, com.checkba.service.pack.LocalServiceStarter starter) {
         SystemSettingService settings = org.mockito.Mockito.mock(SystemSettingService.class);
         org.mockito.Mockito.when(settings.get("external.tts.localBaseUrl", builtIn)).thenReturn(configured);

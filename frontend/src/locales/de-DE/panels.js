@@ -164,7 +164,6 @@ export default {
   "deStepReview": "2 Prüfen",
   "deStepCreate": "3 Kopie erstellen",
   "deSelectedStrategies": "{count} ausgewählt",
-  "deReviewNotice": "Prüfen Sie die Vorschau und Hinweise, bevor Sie eine Kopie erstellen.",
   "deWorkflow": "Original auswählen → Vorschau & Kopie erstellen → Kopie bearbeiten → Lokal wiederherstellen. Dokument-Tabs wechseln nicht die Seitenleiste.",
   "deResultEditing": "Die geschwärzte Kopie ist zur Bearbeitung geöffnet. Die hier gewählte Datei folgt einem Wechsel der Dokument-Tabs nicht automatisch.",
   "dePdfResult": "Das geschwärzte PDF ist zur Prüfung geöffnet. Diese gerasterte Kopie kann nicht direkt bearbeitet oder wiederhergestellt werden.",

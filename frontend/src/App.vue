@@ -691,6 +691,10 @@ html.is-win .page-project-overview.compact-mode .project-header {
     box-sizing: border-box;
     gap: 16px;
 }
+@media (max-width: 768px) {
+    html.is-win .page-project-overview .project-header,
+    html.is-win .page-project-overview.compact-mode .project-header { gap: 8px; }
+}
 html.is-win .project-header .amb {
     position: absolute;
     top: 4px;
@@ -702,7 +706,6 @@ html.is-win .project-header .amb {
 html.is-win .project-header .header-left,
 html.is-win .project-header .project-info { flex: 1; min-width: 0; max-width: none; }
 html.is-win .project-header .project-title-row { min-width: 0; }
-html.is-win .project-header .header-right { flex-shrink: 0; }
 html.is-win .project-header .project-meta {
     min-width: 0;
     overflow: hidden;

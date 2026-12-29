@@ -165,7 +165,6 @@ export default {
   "deStepReview": "2 Tinjau",
   "deStepCreate": "3 Buat salinan",
   "deSelectedStrategies": "{count} dipilih",
-  "deReviewNotice": "Tinjau pratinjau dan pemberitahuan sebelum membuat salinan.",
   "deWorkflow": "Pilih asli → Pratinjau dan buat salinan → Edit salinan → Pulihkan secara lokal. Tab dokumen tidak mengubah panel samping.",
   "deResultEditing": "Salinan yang telah disunting terbuka untuk diedit. Pilihan input di sini tidak mengikuti perubahan tab dokumen secara otomatis.",
   "dePdfResult": "PDF yang telah disunting terbuka untuk ditinjau. Salinan rasterisasi ini tidak dapat diedit atau dipulihkan secara langsung.",

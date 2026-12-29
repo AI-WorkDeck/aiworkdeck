@@ -108,3 +108,24 @@ test('AWD_SERVICE_IDLE_MINUTES', () => {
   assert.strictEqual(idleMinutes({ AWD_SERVICE_IDLE_MINUTES: '0' }), 0)
   for (const bad of ['x', '-1', ' ']) assert.strictEqual(idleMinutes({ AWD_SERVICE_IDLE_MINUTES: bad }), 10)
 })
+
+// Found on an 8 GB Windows machine: every scan followed by an idle stop left one more MinerU worker in memory.
+test('Windows: stopping MinerU also ends the worker process it started', { skip: process.platform !== 'win32' }, async (t) => {
+  const { createMineruDescriptor } = require('../main/services/mineru-service')
+  const { stopTree, stopTimeoutMs } = createMineruDescriptor({ isInstalled: () => true })
+  const mgr = createServiceManager({ packaged: false, dataDir: os.tmpdir(), projectRoot: __dirname })
+  t.after(() => mgr.stopAll())
+  // detached: like a Python worker, it is not ended together with its parent
+  const parent = `const w = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
+    require('http').createServer((q, s) => s.end(String(w.pid))).listen(Number(process.env.PORT), '127.0.0.1')`
+  mgr.register({ name: 'mineru-service', eager: false, logName: 'mineru-service', stopTree, stopTimeoutMs, port: findFreePort, startTimeoutMs: () => 10_000,
+    commands: (ctx) => [{ cmd: process.execPath, args: ['-e', parent], env: { ...process.env, PORT: String(ctx.ports['mineru-service']) }, cwd: os.tmpdir() }] })
+  await mgr.allocatePorts()
+  assert.strictEqual((await mgr.start('mineru-service')).ok, true)
+  const worker = Number(await (await fetch(`http://127.0.0.1:${mgr.ports['mineru-service']}`)).text())
+  const alive = () => { try { process.kill(worker, 0); return true } catch (_) { return false } }
+  t.after(() => { if (alive()) process.kill(worker) })
+  assert.ok(alive())
+  await mgr.stop('mineru-service')
+  assert.strictEqual(alive(), false)
+})

@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Transcript originals databases
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/transcript-originals.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  originals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: awd
+          POSTGRES_DB: awd_transcript_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U awd -d awd_transcript_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Maven setup
+        uses: ./.github/actions/maven-setup
+      - name: Install host SPI
+        run: mvn -B -q -f backend/plugin-api/pom.xml install
+      - name: Old file H2 upgrade and real PostgreSQL 14
+        working-directory: backend
+        run: >-
+          mvn -B test
+          -Dawd.test.pg14.url=jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/awd_transcript_test
+          -Dtest=MeetingOriginalH2FileTest,MeetingOriginalPostgres14Test,MeetingOriginalBackfillTest,MeetingRecordingFileAccessTest,MeetingRecordingServiceTest,MeetingAutoInterviewServiceTest,MeetingTranscriptionServiceTest,MeetingTranscriptionLocalPathTest,MeetingTranscriptionPlatformPathTest,ProjectDeleteCascadeTest,TranscriptVocabularyServiceTest,TranscriptConsentServiceTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transcript-originals-results
+          path: backend/target/surefire-reports/

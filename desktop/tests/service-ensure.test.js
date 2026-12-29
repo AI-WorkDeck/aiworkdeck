@@ -199,6 +199,13 @@ test('main.js: the endpoint is up before the backend starts, and the IPC goes th
   assert.ok(prepare > 0 && prepare < src.indexOf(".then(() => services.start('backend')"))
 })
 
+test('a slow computer gets at least a minute for each service to come up', () => {
+  for (const file of ['pptx-service', 'mineru-service', 'kokoro-service', 'asr-service']) {
+    const d = Object.values(require(`../main/services/${file}`)).filter((f) => typeof f === 'function' && /Descriptor$/.test(f.name)).map((f) => f())[0]
+    assert.ok(d.startTimeoutMs({}) >= 60000, `${file}: ${d.startTimeoutMs({})}`)
+  }
+})
+
 test('the backend gets the endpoint only when the shell runs the services', () => {
   const { spawnEnv } = require('../main/services/backend-service')
   const ctx = { packaged: false, projectRoot: path.join(__dirname, '..', '..'), dataDir: '/nonexistent', ports: { backend: 1 }, appVersion: '0.0.0' }

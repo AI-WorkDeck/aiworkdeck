@@ -179,6 +179,23 @@ public class MeetingRecordingController {
         return result;
     }
 
+    /** Read-only original text; exactly the same source-file ACL as the recording. */
+    @GetMapping("/{meetingId}/originals")
+    public java.util.List<java.util.Map<String, Object>> originals(
+            @PathVariable Long meetingId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        requireMemberByMeeting(sessionId, meetingId);
+        return meetingService.originals(meetingId).stream().map(original -> {
+            java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+            result.put("original", original);
+            result.put("label", "historical_standardized".equals(original.getOrigin())
+                    ? LangText.of("历史标准化原稿", "Historical standardized original")
+                    : LangText.of("标准化原稿", "Standardized original"));
+            result.put("missingMetadataLabel", LangText.of("当时未记录", "Not recorded at the time"));
+            return result;
+        }).toList();
+    }
+
     /** 详情（poll-on-read：转写中会顺手查一次听悟并推进状态）。 */
     @GetMapping("/{meetingId}")
     public MeetingRecording get(

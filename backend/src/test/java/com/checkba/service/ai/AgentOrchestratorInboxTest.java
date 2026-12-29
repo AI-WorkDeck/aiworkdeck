@@ -2190,7 +2190,9 @@ class AgentOrchestratorInboxTest {
                                 && Objects.equals(i.getClientRequestId(), inv.getArgument(2))).findFirst());
         when(repo.findRestartCheckpoints(anyLong())).thenAnswer(inv -> rows.values().stream()
                 .filter(row -> Objects.equals(row.getUserId(), inv.getArgument(0))
-                        && row.getRequestJson().contains("_restartCheckpoint")).toList());
+                        && (row.getRequestJson().contains("_restartCheckpoint") || row.getRequestJson().contains("_remoteCheckpoint"))).toList());
+        when(repo.findRemoteCheckpoints()).thenAnswer(inv -> rows.values().stream().filter(row -> row.getRequestJson().contains("_remoteCheckpoint")).toList());
+        when(repo.findByState(anyString())).thenAnswer(inv -> rows.values().stream().filter(row -> Objects.equals(row.getState(), inv.getArgument(0))).toList());
         when(repo.findByRunIdAndState(anyString(), anyString())).thenAnswer(inv -> rows.values().stream()
                 .filter(row -> Objects.equals(row.getRunId(), inv.getArgument(0))
                         && Objects.equals(row.getState(), inv.getArgument(1))).toList());
@@ -2378,7 +2380,7 @@ class AgentOrchestratorInboxTest {
         assertTrue(entered.await(5, TimeUnit.SECONDS));
         AgentInboxItem second = inbox.submit(firstIsRemote ? desktop : phone, 7L);
         orchestrator.acceptInboxSubmission(second.getId());
-        assertEquals(AgentInboxService.PENDING, second.getState());
+        assertEquals(firstIsRemote ? AgentInboxService.PENDING : AgentInboxService.REMOTE_PENDING, second.getState());
         release.countDown();
         run.join(5000);
         assertFalse(run.isAlive());
@@ -2466,5 +2468,99 @@ class AgentOrchestratorInboxTest {
                 + "\">\nQuestion: q\nSelected:\n- 执行\n</ask_user_answer>", "card-2", "steer")), 7L).getId());
         verify(tools, never()).execute(eq("move_to_trash"), any(), any());
         assertTrue(modelRequests.get(1).stream().anyMatch(m -> text(m).contains(com.checkba.service.mobile.RemoteTurnPolicy.refusal())));
+    }
+
+    /** 0.98.1 及更早的版本领消息时问的两件事：状态是不是 pending，有没有 _restartCheckpoint。 */
+    private boolean anOlderVersionWouldRun(AgentInboxItem row) {
+        return "pending".equals(row.getState()) || row.getRequestJson().contains("_restartCheckpoint");
+    }
+
+    @Test
+    void anOlderVersionFindsNoRemoteMessageToRunButThisOneDoes() {
+        durableRunStates();
+        AgentInboxItem queued = inbox.submit(remote(request("later", "old-1", "queue")), 7L);
+        assertFalse(anOlderVersionWouldRun(queued));
+        assertTrue(anOlderVersionWouldRun(inbox.submit(request("typed here", "old-2", "queue"), 7L)));
+        assertEquals("pending", inbox.snapshot(CONV).items().get(0).state(), "what clients see does not change");
+        rows.clear();
+
+        AgentInboxItem cut = inbox.submit(remote(request("look", "old-3", "steer")), 7L);
+        when(tools.execute(eq("look"), any(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-old");
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("look", "t1"))));
+        orchestrator.acceptInboxSubmission(cut.getId());
+        assertTrue(rows.get(cut.getId()).getRequestJson().contains("_remoteCheckpoint"));
+        assertFalse(anOlderVersionWouldRun(rows.get(cut.getId())));
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        assertEquals(1, orchestrator.pendingRestarts(7L).size());
+    }
+
+    /** 关开关、退出、换账户：手机发起的停掉、排队的和断点的作废；电脑自己发起的照常。 */
+    @Test
+    void stoppingRemoteTurnsLeavesTheDesktopsOwnAlone() throws Exception {
+        CountDownLatch entered = new CountDownLatch(2), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        // 两段对话同时用它，所以按收到的内容答：刚拿到工具结果就写完，否则先读一次
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(new StreamingChatLanguageModel() {
+            @Override public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                generate(messages, List.of(), handler);
+            }
+            @Override public void generate(List<ChatMessage> messages, List<ToolSpecification> specifications, StreamingResponseHandler<AiMessage> handler) {
+                modelRequests.add(new ArrayList<>(messages));
+                boolean read = messages.get(messages.size() - 1) instanceof dev.langchain4j.data.message.ToolExecutionResultMessage;
+                handler.onComplete(Response.from(read ? AiMessage.from("done") : AiMessage.from(List.of(tool("read", "r1")))));
+            }
+        });
+        var there = remote(request("from phone", "stop-1", "queue"));
+        there.setConversationId("phone-chat");
+        AgentInboxItem phone = inbox.submit(there, 7L), desktop = inbox.submit(request("typed here", "stop-2", "queue"), 7L);
+        Thread a = new Thread(() -> orchestrator.acceptInboxSubmission(phone.getId())), b = new Thread(() -> orchestrator.acceptInboxSubmission(desktop.getId()));
+        a.start();
+        b.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        AgentInboxItem waitingHere = inbox.submit(remote(request("queued behind the desktop", "stop-3", "queue")), 7L);
+        var idle = remote(request("never ran", "stop-4", "queue"));
+        idle.setConversationId("idle-chat");
+        AgentInboxItem never = inbox.submit(idle, 7L);
+        AgentInboxItem typed = inbox.submit(request("typed next", "stop-5", "queue"), 7L);
+
+        Thread stop = new Thread(() -> orchestrator.stopRemoteTurns());
+        stop.start();
+        for (int i = 0; i < 500 && !orchestrator.isCancelled("phone-chat"); i++) Thread.sleep(10);
+        assertTrue(orchestrator.isCancelled("phone-chat"));
+        assertFalse(orchestrator.isCancelled(CONV));
+        release.countDown();
+        for (Thread t : List.of(stop, a, b)) { t.join(5000); assertFalse(t.isAlive()); }
+        assertFalse(AgentInboxService.isPending(rows.get(waitingHere.getId())));
+        assertFalse(AgentInboxService.isPending(rows.get(never.getId())));
+        assertNotEquals(AgentInboxService.APPLIED, rows.get(waitingHere.getId()).getState());
+        assertEquals(AgentInboxService.APPLIED, rows.get(typed.getId()).getState(), "the desktop's own queue still runs");
+        assertEquals(5, modelRequests.size(), "one for the stopped phone turn, two each for the desktop's");
+    }
+
+    @Test
+    void stoppingRemoteTurnsAlsoDropsTheOnesCutByARestart() {
+        durableRunStates();
+        AgentInboxItem cut = inbox.submit(remote(request("look", "stop-6", "steer")), 7L);
+        when(tools.execute(eq("look"), any(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-stop");
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("look", "t1"))));
+        orchestrator.acceptInboxSubmission(cut.getId());
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        assertEquals(1, orchestrator.pendingRestarts(7L).size());
+        orchestrator.stopRemoteTurns();
+        assertTrue(orchestrator.pendingRestarts(7L).isEmpty());
+        assertFalse(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        assertEquals(1, modelRequests.size());
     }
 }

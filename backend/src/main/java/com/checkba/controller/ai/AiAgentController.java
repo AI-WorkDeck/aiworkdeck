@@ -1040,6 +1040,8 @@ public class AiAgentController {
          * 由 {@code RemoteTurnPolicy.prepare} 置位；客户端自己带 true 只会收紧它自己这一轮。
          */
         private boolean remoteReadOnly;
+        /** 远程回答的是哪一道提问，由 {@code RemoteChatTurns} 写入；同一编号重发时核对，别的地方不用。 */
+        private String remoteQuestionId;
         /**
          * @deprecated 单选时代的字段，已收编为「只有一项的 {@link #skillIds}」。
          * 保留只为兼容不发 skillIds 的存量客户端；新客户端一律用 skillIds。
@@ -1123,6 +1125,8 @@ public class AiAgentController {
         public void setAssistantFileOpen(boolean assistantFileOpen) { this.assistantFileOpen = assistantFileOpen; }
         public boolean isRemoteReadOnly() { return remoteReadOnly; }
         public void setRemoteReadOnly(boolean remoteReadOnly) { this.remoteReadOnly = remoteReadOnly; }
+        public String getRemoteQuestionId() { return remoteQuestionId; }
+        public void setRemoteQuestionId(String remoteQuestionId) { this.remoteQuestionId = remoteQuestionId; }
         public boolean isDecisionAssistEnabled() { return decisionAssistEnabled; }
         /** X39：接着写上一条中途断开的回答（不新建用户消息，续写追加到同一条回答）。 */
         private boolean continueTurn;

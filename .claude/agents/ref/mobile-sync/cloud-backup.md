@@ -12,8 +12,8 @@
   它给传输行/命令加 `previewOnly:true`，桌面再次检查真实本地文件名后才读文件上传。
   通用 `/transfer/pull` 和 `/catalog/.../content` 仍服务桌面/Office用途，不全面套用手机限制。
 - 手机云/备份原件入口是 `GET /api/mobile/preview/catalog/{uid}/files/{fileUid}/content`，
-  读取目录实际选定来源，要求账户有效订阅、`app_users` 上明确备份同意且扩展名支持；
-  未同意、订阅过期、备份缺失提示需桌面在线。不得把客户端文件名或本机账户权益当云端权限。
+  读取目录实际选定来源，要求 `app_users` 上明确备份同意且扩展名支持，**不要求有效订阅**（见下「订阅到期后的备份」）；
+  未同意、按量账户被冻结、备份缺失提示需桌面在线。不得把客户端文件名或本机账户权益当云端权限。
 - `GET/PUT /api/mobile/backup-consent` 保存账户决定；PUT 必须显式传 enabled 和当前
   `consentVersion:2026-10-11`。旧行 nullable 字段默认关闭/未决定，不替用户同意。
   返回 `enabled/decided/subscriptionActive/consentVersion/cleanupPending`。
@@ -26,6 +26,14 @@
 - `MobileFileBackup` 是独立于临时中转的持久行。服务端在同一用户锁下检查订阅、同意、项目
   归属、200MiB 单件限制、SHA256/实际长度与持久配额；备份和既有云项目共用 3GiB 池。
   替换先写新对象，旧对象转删除收据，待清理字节仍计占用，故替换需要整份新文件的余量。
+- **订阅到期后的备份（dev-board#2265）**：官网承诺「订阅到期后停止新增持久文件，已有文件仍可下载或删除」。到期、免费、配额 0 三种情况一样：
+  已有备份（文件与历史对象）照常列出、下载、删除，不因到期清理；新增、覆盖、清单和历史对象分块一律拒绝，回 `NO_CLOUD_SPACE` 与 `storageLimit` 文案。
+  读备份只用 `CloudStorageQuotaService.canReadBackups`，写备份只用 `requireBackupWrite`（零字节文件和清单不占配额，光靠 `requireAdditional` 拦不住）；
+  `canRead` 仍要有效订阅，留给日历、助理、记忆，不要混用。已接受后付费的账户仍按官网 cloud-state，冻结时不可读；账务查不到时拒绝。
+  `backup-consent` 由 `appendBackupState` 给出 `cloudAccess.canRead:true/canWrite:false`，四个手机端都看这个字段决定是否显示云端文件。
+  桌面端同意仍在但不能写时不上传、不发清单，只同步删除：本机已删的版本历史，以及用户在应用里删的文件（规则见下「只有亲手删的才离开云端」）。
+  桌面读同意一律走 `MobileRelayClientService.readConsent`（带 `?backupRead=1`）；漏带会被云端当成旧桌面，没接入按量计费的账户即使在付费期也得到 `canWrite=false`，后台停止上传。
+  旧桌面端（不带 `backupRead`、UA 为 `Java-http-client`）把任何 `cloudAccess` 都当成「未接受条款」，`backup-consent` 给它原来的回包。
 - Blob 接缝新增 `putPersistent`：本地 `mobile-backup/`，OSS key `mobile-backup/{user}/{uuid}`。
   **旧 OSS setup 曾有全桶35天生命周期，换前缀并不够**：首次使用新版本前必须将真实桶规则
   限制为 `mobile-relay/` 并授予 GetBucketLifecycle；每次持久写先读取规则，若会过期备份则拒绝。
@@ -33,6 +41,32 @@
 - 关闭同意立即禁读并将所有备份标为待删；账号注销也保留待删收据。每60秒逐行独立事务删除，
   失败保留行重试。写入散列失败、部分失败或事务回滚也建立独立删除收据，不能只依赖
   deleteQuietly（备份对象没有TTL兜底）。清理重读用户锁下状态，防与重新启用后的替换竞争。
+- **只有亲手删的才离开云端（dev-board#3025，付费期内与到期后同一套规则）**：电脑上找不到不等于用户删了（硬盘没挂上、只拷了一部分、iCloud 占位、索引重建）。
+  - 证据是 `hand_deleted_file` 表（projectId + fileUid），只由 `ProjectFileService.deleteByHand / permDeleteByHand` 写，**只有响应用户点击的控制器可以调它们**；
+    文件夹对账、AI、会议连带删除用普通的 `delete / permDelete`，不留证据。还原或文件重新出现会清掉记录；官方云端不记。
+  - 每轮 `reconcileBackups` 在上传之前跑：有记录 → 删云端再清记录；其余找不到的（按 uid 查所有项目含回收站，再按同项目同路径）→ 保留并计入 `missingBackups`。任何项目列举失败，整轮不删。
+    本机没有的整个项目也算找不到；整项目删除只走 `MobileDirectoryPurgeMarkers`。上传循环不再删任何东西，超过单件上限或改了类型的旧副本也留着。
+  - 界面：`backup-consent` 多回 `missingBackups`（数量）与 `missingBackupsKey`（指纹）；`MobileBackupConsent.vue` 状态栏显示「电脑上找不到 N 份」，不自己弹窗。
+    「保留备份」按账户在本机记住指纹，清单变了再提醒；删除走 `GET /api/mobile-receive/missing-backups` 列出 → 用户确认 → `POST …/missing-backups/delete`，服务端重新核对仍找不到且 `sha256` 没变才删。
+  - 云端 `put()`：同项目同路径的另一条当前副本，是同一文件就立即清，不是就按 30 天保留（桌面不再替它发删除）。
+  - 已知边界：`LocalProjectService.claimMovedRow` 会把同目录、同扩展名、同大小的唯一候选认成改名，两份不同文件恰好如此时，旧副本按「被新版本替换」处理。
+  - 护栏 `HandDeletedOnlyBackupTest`（真实索引、磁盘、worker 与 HTTP，付费与到期各跑一遍）、`frontend/tests/mobile-backup/missing-backups.test.mjs`。
+- **桌面端逐个文件发来的删除保留 30 天（dev-board#3025）**：0.99.0 及更早的桌面 `syncFileBackups` 对账后，凡本地索引里没有的文件都发
+  `DELETE /backup/files`；硬盘没挂上、只拷了一部分、网盘占位文件都会走到这里，所以「旧桌面来删」不等于「用户删了」。
+  `MobileBackupService.delete()` 只把行标成保留（`pendingDeletion=true` + `purgeAfter=30 天后`，`isHeld()`）：不进任何列表、
+  不能读、不计占用与计费、不算 `cleanupPending`。同一文件再上传时旧副本立即清，不留两份；
+  取回过的行（`keepUntil` 非空）同样适用，但旧编号已给了另一份文件时不动它（`supersedes()`）。
+  - **标待删必须写明是哪一种**：`hold()` 只许 `delete()` 和 `put()` 里让位的取回副本用；关闭同意、注销、删整个项目、替换旧字节、上传失败残留一律 `purgeNow()`。
+    不要直接 `setPendingDeletion(true)`：`purgeAfter` 为空表示这一列出现之前的旧行，清理时先判断、把结果写进行里、再删字节，
+    存储失败重试时结论不变。判断规则：关了备份或注销的、以及目录行和文件清单（manifest）都不在的（旧版删整个项目两样都删）立即清；
+    其余一律从那一刻起给 30 天，包括分不清的（只缺一样，或关了备份又马上打开）：多留的副本看不见、不计占用，误删却找不回来。
+  - 取回：管理员接口 `/api/admin/deleted-backups`，步骤见 `deploy/cloud/README.md`。取回的行带 `keepUntil`，30 天内忽略桌面的删除，
+    否则桌面 60 秒后又删一次。
+    同一路径来了另一个文件（uid 和内容都不同）时，`put()` 存好新文件后在同一事务里把取回的那份重新 `hold()` 30 天，不许同一路径列两份；
+    再次取回时路径已被占用就给旧的那份加编号（`numbered()`，`合同 (2).pdf`），不覆盖任何一份。
+  - 换包、加列与「不能退回旧版」：`deploy/cloud/README.md`。
+  - 护栏 `DeletedBackupRetentionTest`、`ReviewerBackupProbeTest`、`MissingFilesKeepCloudBackupTest`（真实 worker + 真实 HTTP，10 个文件缺 1 / 5 / 10 个）。
+  - 大文件历史对象没有这条路：桌面只上传，不因本机缺对象发删除（`MobileRelayClientHttpTest.versionObjectsMissingOnThisComputerAreNeverDeletedFromTheCloud`）。
 - 验证：`MobileBackupServiceTest`、`MobileRelayOssBlobStoreTest` 生命周期护栏、
   `MobileApiContractTest.backupConsentPreviewAndFolderContractPreserveBytesAndDenyByDefault`、
   `MobileTransferLoopbackIntegrationTest.realBackupWorkerConsentUploadOfflinePreviewAndRevocationRoundTrip`
@@ -46,7 +80,7 @@
 - `/api/mobile/backup/version-objects/{sha}` GET 返回 parts/complete；`/parts/{index}` PUT 原始
   `application/octet-stream`（必须 Content-Length，query: deviceId/projectKey/size/partSha），
   `/complete` POST 验证所有块后才发布，`/parts/{index}` GET 只允许完整对象下载。
-  同意、有效订阅和账户目录归属对读写/状态均执行，不开放跨用户散列探测。
+  同意和账户目录归属对读写/状态均执行，写入另需有效订阅或按量权限（到期后可读不可写，dev-board#2265），不开放跨用户散列探测。
 - 实际 blob 复用 `MobileRelayBlobStore.putPersistent` 的 `mobile-backup/` 前缀及生命周期护栏；
   云对象不随下载、当前文件删除或手机 ACK 删除。关闭备份/注销立即禁读并标待删，60秒清理重试。
   上传失败/事务回滚保留删除收据，待删对象和未完成块仍计入同一持久配额。

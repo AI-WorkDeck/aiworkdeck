@@ -603,8 +603,9 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
         return share;
     }
 
-    private static void assertNotRevokedOrExpired(TabularTableShare share, LocalDateTime now) {
-        if (share.getRevokedAt() != null) {
+    private void assertNotRevokedOrExpired(TabularTableShare share, LocalDateTime now) {
+        // A deleted case answers like a revoked link, so the answer does not tell that the case ever existed
+        if (share.getRevokedAt() != null || !collabService.projectExists(share.getProjectId())) {
             throw TabularShareException.gone("SHARE_REVOKED",
                     LangText.of("此分享链接已被吊销", "This share link has been revoked"));
         }
