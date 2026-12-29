@@ -71,7 +71,7 @@ class ConversationFolderProjectScopeTest {
         String conv1 = "conv-1796729108801-u3q1";
         String conv2 = "conv-1796729108802-u3q2";
 
-        aiMessageService.saveMessage(matter, lawyer, "USER", "帮我制定股权转让尽调工作计划", conv1);
+        aiMessageService.saveMessage(String.valueOf(matter), lawyer, conv1, "USER", "帮我制定股权转让尽调工作计划");
         ProjectFile plan1 = projectFiles.saveArtifactFile(matter, conv1, "三步工作计划", "# Plan 1\n", lawyer);
         ProjectFile folder1 = files.findById(plan1.getParentId()).orElseThrow();
         assertEquals("帮我制定股权转让尽调工作计划", folder1.getName(), "initial folder uses human-readable prompt, not raw conv-id");
@@ -82,7 +82,7 @@ class ConversationFolderProjectScopeTest {
         assertEquals("股权转让尽调", files.findById(folder1.getId()).orElseThrow().getName());
 
         // A second conversation with the exact same title gets disambiguated cleanly without failing
-        aiMessageService.saveMessage(matter, lawyer, "USER", "另一轮讨论", conv2);
+        aiMessageService.saveMessage(String.valueOf(matter), lawyer, conv2, "USER", "另一轮讨论");
         aiMessageService.updateConversationTitle(conv2, "股权转让尽调");
         ProjectFile plan2 = projectFiles.saveArtifactFile(matter, conv2, "二期计划", "# Plan 2\n", lawyer);
         ProjectFile folder2 = files.findById(plan2.getParentId()).orElseThrow();
