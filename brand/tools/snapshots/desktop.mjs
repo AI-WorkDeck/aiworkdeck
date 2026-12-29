@@ -33,17 +33,22 @@ export default async function collect(all) {
       'strings.json': { ...strings, 'legal-notices.json': notices },
       'strings-code.json': literalStrings(ctx, ['desktop/main', 'desktop/preload'], /\.js$/),
       'app.json': rest,
-      'nsis.json': nsisDefines(root),
+      'nsis.json': nsisDefines(root, path.join(home, 'builder-out')),
     }
   } finally { fs.rmSync(home, { recursive: true, force: true }) }
 }
 
 /** The fixed texts of the Windows installer. */
-function nsisDefines(root) {
+function nsisDefines(root, buildOut) {
   const out = {}
   // The probe loaded the builder config, which wrote brand.nsh (ignored by git).
-  for (const rel of ['desktop/build/win/generated/brand.nsh', 'desktop/build/installer.nsh', 'desktop/build/win/file-associations.nsh']) {
-    const file = path.join(root, rel)
+  const isolatedNsh = buildOut && path.join(buildOut, 'build/win/generated/brand.nsh')
+  const files = [
+    isolatedNsh && fs.existsSync(isolatedNsh) ? isolatedNsh : path.join(root, 'desktop/build/win/generated/brand.nsh'),
+    path.join(root, 'desktop/build/installer.nsh'),
+    path.join(root, 'desktop/build/win/file-associations.nsh'),
+  ]
+  for (const file of files) {
     if (!fs.existsSync(file)) continue // trees from before the brand folder (--against)
     for (const m of fs.readFileSync(file, 'utf8').matchAll(/^\s*!define (AWD_\w+) "([^"]*)"/gm)) out[m[1]] = m[2].replaceAll('${AWD_BRAND_NAME}', out.AWD_BRAND_NAME)
   }
