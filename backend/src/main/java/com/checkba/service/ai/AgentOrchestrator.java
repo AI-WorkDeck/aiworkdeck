@@ -2606,6 +2606,9 @@ public class AgentOrchestrator {
     static boolean claimsUnexecutedEdit(RunGuard guard, String content, java.util.function.Predicate<String> isReadOnly) {
         if (guard == null || content == null) return false;
         if (guard.toolsSucceeded.stream().anyMatch(isReadOnly.negate())) return false;
+        // 结局未知或部分执行（桥超时等，toolChangedSomething=true）时文档可能已改动，
+        // 绝不能把它当成「没执行任何工具」并催模型重新发起写入（dev-board#471/#2279）。
+        if (guard.toolChangedSomething) return false;
         if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()
                 || forbidsTools(guard.userMessage) || forbidsEdits(guard.userMessage)) return false;
         String prose = CLAIM_NOISE.matcher(content).replaceAll(" ");
