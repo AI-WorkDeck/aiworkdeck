@@ -42,5 +42,27 @@
     "vi-VN": "Thành phần PPT hiện không phản hồi (có thể đang khởi động), vì vậy chưa có gì được gửi đi. Hãy đợi một chút rồi thử lại.",
     "zh-CN": "PPT 组件暂时没有响应（可能仍在启动），因此没有发送任何内容。请稍等片刻后重试。",
     "zh-TW": "PPT 元件暫時沒有回應（可能仍在啟動），因此沒有傳送任何內容。請稍候片刻後重試。"
+  },
+  "modelUnavailableSwitch": {
+    "ar-SA": "النموذج الذي اخترته آخر مرة لم يعد متاحًا. تم التبديل إلى \"{name}\".",
+    "de-DE": "Ihr zuletzt ausgewähltes Modell ist nicht mehr verfügbar. Es wurde auf „{name}“ umgestellt.",
+    "el-GR": "Το τελευταίο μοντέλο που επιλέξατε δεν είναι πλέον διαθέσιμο. Έγινε μετάβαση στο «{name}».",
+    "en-US": "Your last selected model is no longer available. Switched to \"{name}\".",
+    "es-ES": "El último modelo seleccionado ya no está disponible. Se cambió a «{name}».",
+    "fr-FR": "Le dernier modèle sélectionné n’est plus disponible. Basculement vers « {name} ».",
+    "hi-IN": "आपका अंतिम चयनित मॉडल अब उपलब्ध नहीं है। \"{name}\" पर स्विच किया गया।",
+    "id-ID": "Model yang terakhir Anda pilih tidak lagi tersedia. Beralih ke \"{name}\".",
+    "it-IT": "L'ultimo modello selezionato non è più disponibile. Passato a \"{name}\".",
+    "ja-JP": "最後に選択したモデルは利用できなくなりました。「{name}」に切り替えました。",
+    "ko-KR": "마지막으로 선택한 모델을 더 이상 사용할 수 없습니다. \"{name}\"(으)로 전환했습니다.",
+    "ms-MY": "Model terakhir yang anda pilih tidak lagi tersedia. Ditukar ke \"{name}\".",
+    "nl-NL": "Uw laatst geselecteerde model is niet meer beschikbaar. Overgeschakeld naar \"{name}\".",
+    "pt-BR": "O último modelo selecionado não está mais disponível. Alternado para \"{name}\".",
+    "ru-RU": "Ваша последняя выбранная модель больше недоступна. Выполнено переключение на «{name}».",
+    "th-TH": "โมเดลล่าสุดที่คุณเลือกไม่พร้อมใช้งานอีกต่อไป สลับไปที่ \"{name}\" แล้ว",
+    "tr-TR": "Son seçtiğiniz model artık kullanılamıyor. \"{name}\" modeline geçildi.",
+    "vi-VN": "Mô hình bạn đã chọn lần cuối không còn khả dụng. Đã chuyển sang \"{name}\".",
+    "zh-CN": "上次选择的模型不再可用，已切换为“{name}”",
+    "zh-TW": "上次選擇的模型不再可用，已切換為「{name}」"
   }
 }

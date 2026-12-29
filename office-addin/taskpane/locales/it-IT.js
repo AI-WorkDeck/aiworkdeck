@@ -203,6 +203,7 @@ export default {
   "modelSelectTitle": "Modello per questo turno",
   "modelNoVisionTag": "Nessuna lettura delle immagini",
   "modelNoteLongFiles": "Adatto a fascicoli lunghi",
+  "modelUnavailableSwitch": "L'ultimo modello selezionato non è più disponibile. Passato a \"{name}\".",
   "modelNoteSafetyRetention": "Il fornitore può conservare parte dei contenuti per verifiche di sicurezza",
   "visionDowngradeTag": "saranno lette come testo",
   "visionModelPicked": "Questo modello non può leggere le immagini direttamente; le immagini saranno elaborate come testo riconosciuto.",

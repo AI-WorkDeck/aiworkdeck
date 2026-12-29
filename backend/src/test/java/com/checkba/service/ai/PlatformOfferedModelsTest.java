@@ -34,6 +34,8 @@ class PlatformOfferedModelsTest {
         return m;
     }
 
+    private static String note(PlatformOfferedModels m, String id) { return m.forCatalogue(List.of("g/two")).note(id); }
+
     @Test
     @DisplayName("按完整编号匹配，带提示键；请求不带密钥；五分钟内不重取")
     void readsTheListWithoutAKey() {
@@ -45,9 +47,9 @@ class PlatformOfferedModelsTest {
         assertEquals(List.of("GET https://www.workdeck.ai/api/ai/offered-models null null"), calls);
         assertFalse(m.lacks("a/one"));
         for (String id : List.of("x/other", "a/one:batch", "~a/one")) assertTrue(m.lacks(id), id);
-        assertNull(m.note("a/one"));
-        assertNull(m.note("x/other"));
-        assertEquals("safety_retention", m.note("g/two"));
+        assertNull(note(m, "a/one"));
+        assertNull(note(m, "x/other"));
+        assertEquals("safety_retention", note(m, "g/two"));
         assertTrue(m.certainlyLacks("x/other"));
         now += 300_001;
         assertTrue(m.certainlyLacks("x/other"));
@@ -66,12 +68,12 @@ class PlatformOfferedModelsTest {
             assertFalse(restarted.certainlyLacks("x/other"));
             assertTrue(restarted.lacks("x/other"));
             assertFalse(restarted.lacks("a/one"));
-            assertEquals("safety_retention", restarted.note("g/two"));
+            assertEquals("safety_retention", note(restarted, "g/two"));
         }
         PlatformOfferedModels elsewhere = create("https://other.example");
         elsewhere.refreshForMenu();
         assertFalse(elsewhere.lacks("x/other"));
-        assertNull(elsewhere.note("g/two"));
+        assertNull(elsewhere.forCatalogue(List.of("g/two")));
     }
 
     @Test
@@ -88,6 +90,26 @@ class PlatformOfferedModelsTest {
         reply = new AccountTransport.Reply(200, LIST);
         m.refreshForMenu();
         assertTrue(m.lacks("x/other"));
+    }
+
+    @Test
+    @DisplayName("有旧名单时取不到：一分钟内不再请求，期间照用旧名单")
+    void aFailedReadIsNotRepeatedForAMinute() {
+        create("https://www.workdeck.ai").refreshForMenu();
+        reply = new AccountTransport.Reply(503, "{}");
+        PlatformOfferedModels m = create("https://www.workdeck.ai");
+        calls.clear();
+        for (int i = 0; i < 20; i++) {
+            assertFalse(m.certainlyLacks("x/other"));
+            m.refreshForMenu();
+            m.refreshSoon();
+            now += 2_900;
+        }
+        assertEquals(1, calls.size());
+        assertTrue(m.lacks("x/other"));
+        now += 2_001;
+        assertFalse(m.certainlyLacks("x/other"));
+        assertEquals(2, calls.size());
     }
 
     @Test

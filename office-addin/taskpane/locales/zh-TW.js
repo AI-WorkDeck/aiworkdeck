@@ -203,6 +203,7 @@ export default {
   "modelSelectTitle": "本輪使用的模型",
   "modelNoVisionTag": "不支援讀圖",
   "modelNoteLongFiles": "適合長篇案卷",
+  "modelUnavailableSwitch": "上次選擇的模型不再可用，已切換為「{name}」",
   "modelNoteSafetyRetention": "供應商可能為安全審查保留部分內容",
   "visionDowngradeTag": "將按文字識別處理",
   "visionModelPicked": "該模型不支援直接讀圖，圖片將按文字識別處理。",

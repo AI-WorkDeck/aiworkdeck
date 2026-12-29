@@ -233,6 +233,7 @@ export const EN = {
   modelSelectTitle: 'Model for this turn',
   modelNoVisionTag: 'No image reading',
   modelNoteLongFiles: 'Good for long case files',
+  modelUnavailableSwitch: 'Your last selected model is no longer available. Switched to "{name}".',
   modelNoteSafetyRetention: 'The provider may keep some content for safety review',
   visionDowngradeTag: 'will be read as text',
   visionModelPicked: 'This model cannot read images directly; images will be processed as recognized text.',

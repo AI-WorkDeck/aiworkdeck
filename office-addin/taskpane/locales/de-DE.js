@@ -203,6 +203,7 @@ export default {
   "modelSelectTitle": "Modell für diesen Durchgang",
   "modelNoVisionTag": "Keine Bilderkennung",
   "modelNoteLongFiles": "Gut für lange Akten",
+  "modelUnavailableSwitch": "Ihr zuletzt ausgewähltes Modell ist nicht mehr verfügbar. Es wurde auf „{name}“ umgestellt.",
   "modelNoteSafetyRetention": "Der Anbieter kann einen Teil der Inhalte für Sicherheitsprüfungen aufbewahren",
   "visionDowngradeTag": "wird als Text gelesen",
   "visionModelPicked": "Dieses Modell kann Bilder nicht direkt lesen; Bilder werden als erkannter Text verarbeitet.",

@@ -203,6 +203,7 @@ export default {
   "modelSelectTitle": "Model for this turn",
   "modelNoVisionTag": "No image reading",
   "modelNoteLongFiles": "Sesuai untuk fail kes yang panjang",
+  "modelUnavailableSwitch": "Model terakhir yang anda pilih tidak lagi tersedia. Ditukar ke \"{name}\".",
   "modelNoteSafetyRetention": "Penyedia mungkin menyimpan sebahagian kandungan untuk semakan keselamatan",
   "visionDowngradeTag": "will be read as text",
   "visionModelPicked": "This model cannot read images directly; images will be processed as recognized text.",

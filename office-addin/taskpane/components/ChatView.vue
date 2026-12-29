@@ -285,16 +285,16 @@
           <button
             v-for="m in g.models"
             :key="m.id"
-            class="menu-row"
+            class="menu-row model-row"
             @click="pickModel(m.id)"
           >
             <span class="row-stack">
               <span class="row-label">{{ m.name }}</span>
-              <span v-if="m.note === 'long_files'" class="row-meta">{{ t('modelNoteLongFiles') }}</span>
-              <span v-else-if="m.note === 'safety_retention'" class="row-meta">{{ t('modelNoteSafetyRetention') }}</span>
             </span>
             <span v-if="m.vision === false" class="row-tag">{{ t('modelNoVisionTag') }}</span>
             <span v-if="selectedModel === m.id" class="row-check">✓</span>
+            <span v-if="m.note === 'long_files'" class="row-note">{{ t('modelNoteLongFiles') }}</span>
+            <span v-else-if="m.note === 'safety_retention'" class="row-note">{{ t('modelNoteSafetyRetention') }}</span>
           </button>
           </template>
         </template>
@@ -1433,6 +1433,19 @@ async function confirmDelete(c) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--awd-text-secondary);
+  font-size: 11px;
+}
+
+/* 模型说明独占一行、整句显示：不和右边的角标、勾挤 */
+.model-row { flex-wrap: wrap; row-gap: 1px; }
+/* 名字被角标挤窄时换行，不截断：截成「Gemini 3.…」就分不清是哪个 */
+.model-row .row-label { white-space: normal; }
+.row-note {
+  flex: 0 0 100%;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--awd-text-secondary);
   font-size: 11px;
 }

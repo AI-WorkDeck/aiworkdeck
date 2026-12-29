@@ -306,7 +306,7 @@ class PlatformIntlPolicyTest {
         when(channel.availableFor(any())).thenReturn(true);
 
         assertFalse(factory.notOffered(gone), "no list read yet: as before");
-        assertSame(offered, factory.offeredForMenu());
+        assertTrue(factory.offeredForMenu().lacks(gone));
         assertTrue(factory.notOffered(gone));
         assertFalse(factory.notOffered(kept));
         assertFalse(factory.isAvailableModel(gone));

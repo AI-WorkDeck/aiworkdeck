@@ -203,6 +203,7 @@ export default {
   "modelSelectTitle": "Model for this turn",
   "modelNoVisionTag": "No image reading",
   "modelNoteLongFiles": "Phù hợp với hồ sơ vụ việc dài",
+  "modelUnavailableSwitch": "Mô hình bạn đã chọn lần cuối không còn khả dụng. Đã chuyển sang \"{name}\".",
   "modelNoteSafetyRetention": "Nhà cung cấp có thể lưu giữ một phần nội dung để kiểm tra an toàn",
   "visionDowngradeTag": "will be read as text",
   "visionModelPicked": "This model cannot read images directly; images will be processed as recognized text.",

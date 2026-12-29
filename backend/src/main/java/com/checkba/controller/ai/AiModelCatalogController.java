@@ -224,6 +224,8 @@ public class AiModelCatalogController {
         body.put("models", models);
         // platform catalogue only: the picker shows "Some models aren't available in your region." (item 302)
         body.put("regionLimited", catalog.regionHidden() > 0);
+        // a saved pick of one of these is replaced without a message; any other replacement is announced (dev-board#2286)
+        body.put("regionHiddenVendors", catalog.regionHidden() > 0 ? chatModelFactory.regionHiddenVendors() : List.of());
         return ResponseEntity.ok(body);
     }
 

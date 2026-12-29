@@ -32,5 +32,5 @@ test('the wording exists in all 20 languages, desktop and add-in', async () => {
     }
   }
   const view = read('../../../office-addin/taskpane/components/ChatView.vue')
-  assert.match(view, /m\.note === 'safety_retention'" class="row-meta">\{\{ t\('modelNoteSafetyRetention'\) \}\}/)
+  assert.match(view, /m\.note === 'safety_retention'" class="row-note">\{\{ t\('modelNoteSafetyRetention'\) \}\}/)
 })

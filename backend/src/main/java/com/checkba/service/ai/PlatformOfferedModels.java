@@ -13,7 +13,9 @@ import org.springframework.stereotype.Service;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.HashMap;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -25,6 +27,7 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>The request carries no key and nothing about the account. The last list read is kept on disk and stays in use while
  * the website cannot be reached. Without any list nothing is left out here, so a menu is never empty because of it.
+ * The same goes for a list that has nothing in common with the catalogue, see {@link #forCatalogue}.
  */
 @Service
 @Slf4j
@@ -34,8 +37,18 @@ public class PlatformOfferedModels {
     private static final long FRESH_MS = 300_000;
     private static final long RETRY_MS = 60_000;
 
-    /** @param notes model id to hint key, "" for none; @param freshUntil 0 for the copy from disk */
+    /** @param notes model id to hint key, "" for none, in the website's order; @param freshUntil 0 for the copy from disk */
     private record Offered(String url, Map<String, String> notes, long freshUntil) {}
+
+    /** What the menu and every choice of a model go by. @param notes as above */
+    public record Offer(Map<String, String> notes) {
+        public boolean lacks(String modelId) { return modelId != null && !notes.containsKey(AllowedModels.canonicalModelId(modelId)); }
+        /** The hint key the website gives for this model (safety_retention), or null. */
+        public String note(String modelId) {
+            String note = modelId == null ? null : notes.get(AllowedModels.canonicalModelId(modelId));
+            return note == null || note.isEmpty() ? null : note;
+        }
+    }
 
     private final AccountTransport transport;
     private final SiteProfileService site;
@@ -48,6 +61,10 @@ public class PlatformOfferedModels {
     long readLimitMs = 10_000;
 
     private volatile Offered current;
+    /** The last list that had a model of the catalogue; {@link #current} itself unless the website sent an unusable one. */
+    private volatile Offered usable;
+    /** The unusable list already logged. */
+    private volatile Offered warned;
     /** Guarded by this. */
     private String triedUrl;
     private long nextReadAt;
@@ -58,7 +75,7 @@ public class PlatformOfferedModels {
         this.transport = transport;
         this.site = site;
         this.file = Path.of(stateDir, FILE);
-        this.current = load();
+        load();
     }
 
     /** The website leaves this model out. False while there is no list. No network call. */
@@ -74,11 +91,38 @@ public class PlatformOfferedModels {
         return list != null && list.freshUntil() > clock.getAsLong() && lacks(modelId);
     }
 
-    /** The hint key the website gives for this model (safety_retention), or null. No network call. */
-    public String note(String modelId) {
+    /**
+     * The list to use with a catalogue that has these models: the current one, or the last usable one when the current has
+     * none of them. Null without any list; an empty offer when no list has any of them. No network call.
+     */
+    Offer forCatalogue(Collection<String> modelIds) {
         Offered list = list();
-        String note = list == null || modelId == null ? null : list.notes().get(AllowedModels.canonicalModelId(modelId));
-        return note == null || note.isEmpty() ? null : note;
+        if (list == null) return null;
+        if (fits(list, modelIds)) {
+            if (usable == null || !usable.url().equals(list.url()) || !usable.notes().equals(list.notes())) {
+                usable = list;
+                save();
+            }
+            return new Offer(list.notes());
+        }
+        Offered last = usable;
+        boolean kept = last != null && last.url().equals(list.url()) && fits(last, modelIds);
+        if (warned != list) {
+            warned = list;
+            log.warn("List of offered models has none of the {} models of the catalogue, using {}", modelIds.size(),
+                    kept ? "the last usable list" : "the built-in models");
+        }
+        return new Offer(kept ? last.notes() : Map.of());
+    }
+
+    /** The current list has a model of this catalogue; one that has none is no reason to stop an assignment. */
+    boolean fits(Collection<String> modelIds) {
+        Offered list = list();
+        return list != null && fits(list, modelIds);
+    }
+
+    private static boolean fits(Offered list, Collection<String> modelIds) {
+        return modelIds.stream().anyMatch(id -> list.notes().containsKey(AllowedModels.canonicalModelId(id)));
     }
 
     /** Before a menu is made: waits for the website only when there is no list at all. */
@@ -137,7 +181,7 @@ public class PlatformOfferedModels {
                 if (!url.equals(triedUrl)) return;   // the site changed meanwhile and its list is on the way
                 current = new Offered(url, notes, clock.getAsLong() + FRESH_MS);
                 nextReadAt = clock.getAsLong() + FRESH_MS;
-                save(url, reply.body());
+                save();
             }
         } catch (Exception e) {
             log.warn("List of offered models unavailable: {}", e.getClass().getSimpleName());
@@ -145,34 +189,47 @@ public class PlatformOfferedModels {
     }
 
     private static Map<String, String> parse(JsonNode body) {
-        Map<String, String> notes = new HashMap<>();
+        Map<String, String> notes = new LinkedHashMap<>();
         for (JsonNode row : body.path("models")) {
             String id = row.path("id").asText("");
             if (!id.isBlank()) notes.put(id, row.path("note").asText(""));
         }
-        return Map.copyOf(notes);
+        return Collections.unmodifiableMap(notes);
     }
 
-    private Offered load() {
+    private void load() {
         try {
-            if (!Files.exists(file)) return null;
+            if (!Files.exists(file)) return;
             JsonNode saved = mapper.readTree(Files.readAllBytes(file));
-            Map<String, String> notes = parse(saved.path("list"));
-            return notes.isEmpty() ? null : new Offered(saved.path("url").asText(""), notes, 0);
+            current = read(saved, "list");
+            usable = read(saved, "usable");
         } catch (Exception e) {
             log.warn("Saved list of offered models unreadable: {}", e.getClass().getSimpleName());
-            return null;
         }
     }
 
-    private void save(String url, String body) {
+    private static Offered read(JsonNode saved, String field) {
+        Map<String, String> notes = parse(saved.path(field));
+        return notes.isEmpty() ? null : new Offered(saved.path("url").asText(""), notes, 0);
+    }
+
+    private synchronized void save() {
+        Offered list = current, last = usable;
         try {
+            Map<String, Object> saved = new LinkedHashMap<>();
+            saved.put("url", list.url());
+            saved.put("list", json(list));
+            if (last != null && last.url().equals(list.url())) saved.put("usable", json(last));
             Files.createDirectories(file.getParent());
             Path part = file.resolveSibling(FILE + ".tmp");
-            Files.write(part, mapper.writeValueAsBytes(Map.of("url", url, "list", mapper.readTree(body))));
+            Files.write(part, mapper.writeValueAsBytes(saved));
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception e) {
             log.warn("List of offered models not saved: {}", e.getClass().getSimpleName());
         }
+    }
+
+    private static Object json(Offered list) {
+        return Map.of("models", list.notes().entrySet().stream().map(e -> Map.of("id", e.getKey(), "note", e.getValue())).toList());
     }
 }

@@ -161,20 +161,35 @@ public class ChatModelFactory {
      * A stored choice of such a model falls back to the site default in chat; a standing assignment is paused instead ({@link #requireAssignmentModel}).
      */
     public boolean notOffered(String modelId) {
-        return (intlProps().isUnserved(modelId) || offeredModels != null && offeredModels.lacks(modelId)) && offersByList();
+        if (intlProps().isUnserved(modelId)) return offersByList();
+        if (offeredModels == null || !offeredModels.lacks(modelId) || !offersByList()) return false;
+        try { return platformModelCatalog == null || platformModelCatalog.leavesOut(modelId); }
+        catch (RuntimeException unreadable) { return true; } // the list alone decides
+    }
+
+    /** Chat: this picked model runs as the default because we do not offer it. False where the region rule hides it: that stays silent. */
+    public boolean pickReplaced(String modelId) {
+        return modelId != null && !modelId.isBlank() && !"default".equals(modelId) && !SmartModelRouter.isAutoModel(modelId)
+                && !usesOwnAccount() && regionPolicy().allowsPlatform(modelId) && notOffered(modelId);
+    }
+
+    /** Vendors whose models the region rule hides here, as in the model ids ({@code anthropic}): the picker keeps quiet about these only. */
+    public java.util.List<String> regionHiddenVendors() {
+        return java.util.stream.Stream.of(AiRegionPolicy.Family.values()).map(f -> f.name().toLowerCase(java.util.Locale.ROOT))
+                .filter(v -> regionPolicy().platform(v + "/any") == AiRegionPolicy.Verdict.REGION).toList();
     }
 
     /** The international platform channel of a normal account: the only one whose models we pick from OpenRouter's full list. */
     private boolean offersByList() { return intlPlatform() && !firmGateway(); }
 
     /**
-     * For the model menu: the website's list, read again when due, or null on every other channel. Ask it before
-     * {@link #notOffered}, which looks up the channel for each model it leaves out.
+     * For the model menu: what the website's list, read again when due, leaves of the catalogue; null without a list and on
+     * every other channel. Ask it before {@link #notOffered}, which looks up the channel for each model it leaves out.
      */
-    public PlatformOfferedModels offeredForMenu() {
+    public PlatformOfferedModels.Offer offeredForMenu() {
         if (offeredModels == null || !offersByList()) return null;
         offeredModels.refreshForMenu();
-        return offeredModels;
+        return platformModelCatalog.offered(platformModelCatalog.current());
     }
 
     /** A firm account goes through the website gateway on either site; {@link #intlPlatform()} only looks at the site. */
@@ -225,14 +240,15 @@ public class ChatModelFactory {
 
     /**
      * 交办存的模型确定不提供（dev-board#2817）。按账户实际走的网关判断，不看站点：百炼网关（国内站、任一站点的团队账户）
-     * 看它自己的目录，国际站平台通道看配置和刚取到的官网清单（旧清单不算数，不因此停交办）。升级时的一次性清空与运行前的暂停共用这一处。
+     * 看它自己的目录，国际站平台通道看配置和刚取到的官网清单（旧清单、与目录对不上的清单都不算数，不因此停交办）。升级时的一次性清空与运行前的暂停共用这一处。
      * 空与 auto 不算；用本地模型或自备 Key 时都不算。没登录、目录读不到或读不全时抛出，不猜。
      */
     public boolean assignmentModelNotOffered(String id) {
         if (id == null || id.isBlank() || SmartModelRouter.isAutoModel(id) || !usesProviderCatalog()) return false;
         return platformAiChannel.connection().bailian()
                 ? platformModelCatalog.gatewayLacks(AllowedModels.canonicalModelId(id))
-                : intlPlatform() && (intlProps().isUnserved(id) || offeredModels != null && offeredModels.certainlyLacks(id));
+                : intlPlatform() && (intlProps().isUnserved(id) || offeredModels != null && offeredModels.certainlyLacks(id)
+                        && platformModelCatalog.offeredListFits());
     }
 
     /** 现在能确定 {@link #assignmentModelNotOffered} 的答案，否则抛出。国际站平台通道看配置，不需要目录；没登录时抛出。 */

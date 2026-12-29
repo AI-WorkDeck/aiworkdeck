@@ -447,11 +447,10 @@ class AiModelCatalogControllerTest {
     @DisplayName("国际站：官网清单里没有的不显示，安全留存的带提示键；网关自己的提示键优先")
     void theWebsitesListDecidesAndGivesTheNote() {
         ChatModelFactory factory = mock(ChatModelFactory.class);
-        var offered = mock(com.checkba.service.ai.PlatformOfferedModels.class);
+        var offered = new com.checkba.service.ai.PlatformOfferedModels.Offer(Map.of("google/gemini-3.6-pro", "safety_retention", "a", ""));
         when(factory.usesProviderCatalog()).thenReturn(true);
         when(factory.offeredForMenu()).thenReturn(offered);
-        when(offered.lacks("gone")).thenReturn(true);
-        when(offered.note("google/gemini-3.6-pro")).thenReturn("safety_retention");
+        when(factory.regionHiddenVendors()).thenReturn(List.of("anthropic"));
         when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog("openrouter", "USD", "a", 1,
                 List.of(priced("google/gemini-3.6-pro", 1, 2, true), priced("gone", 1, 2, true), priced("a", 1, 2, true))));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
@@ -462,6 +461,7 @@ class AiModelCatalogControllerTest {
             assertEquals(List.of("google/gemini-3.6-pro", "a"), rows.stream().map(r -> r.get("id")).toList());
             assertEquals("safety_retention", rows.get(0).get("note"));
             assertFalse(rows.get(1).containsKey("note"));
+            assertEquals(List.of(), body.get("regionHiddenVendors"), "nothing hidden for the region");
         }
     }
 
