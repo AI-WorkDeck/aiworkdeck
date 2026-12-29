@@ -4078,6 +4078,7 @@ public class AgentOrchestrator {
         json.path("clarificationSkillIds").forEach(value -> guard.clarificationSkillIds.add(value.asText()));
         json.path("expandedToolCategories").forEach(value -> guard.expandedToolCategories.add(value.asText()));
         json.path("unusableTools").forEach(value -> guard.unusableTools.add(value.asText()));
+        guard.lawSource.noteInitialUnusable(guard.unusableTools);
         json.path("triedModels").forEach(value -> guard.triedModels.add(value.asText()));
         try { guard.stuck.restore(SKILL_UPDATE_MAPPER.treeToValue(json.path("stuck"), StuckDetector.Snapshot.class)); }
         catch (Exception invalid) { throw new IllegalStateException("Invalid restart progress", invalid); }
@@ -4546,6 +4547,7 @@ public class AgentOrchestrator {
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
             // 一句「尚未连接 AI WorkDeck 账户」，而模型会为此白花一整轮（3~5 秒）
             guard.unusableTools = toolRegistry.unusableToolNames();
+            guard.lawSource.noteInitialUnusable(guard.unusableTools);
             if (guard.assignmentRun) {
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
                 hidden.addAll(com.checkba.service.ai.tools.AssignmentTools.hiddenInScope(ConversationIssuanceService.ASSIGNMENT_SCOPE));
@@ -5766,7 +5768,7 @@ public class AgentOrchestrator {
             // 具体条文却没标「未核实」或自称已核实 → 补一轮简短说明，每轮最多一次。已流给用户的正文并进执行日志
             // （历史与用户实时所见一致：正文 → 补充说明），提醒本身只进模型上下文。
             if (!summaryOnly) {
-                String lawSourceReminder = guard.lawSource.finalAnswerReminder(content);
+                String lawSourceReminder = guard.lawSource.finalAnswerReminder(content, agentMode == AgentMode.ASK);
                 if (lawSourceReminder != null) {
                     log.warn("[LawSourceDown] final answer cites statutes without an unverified marker in {}, "
                             + "injecting one corrective round", conversationId);
@@ -6284,6 +6286,9 @@ public class AgentOrchestrator {
                 offeredNames.add(spec.name());
             }
             guard.roundOffered = java.util.Collections.unmodifiableSet(offeredNames);
+            if (!summaryOnly) {
+                guard.lawSource.noteOfferedTools(offeredNames);
+            }
             if (offeredNames.contains(ToolDisclosurePolicy.CATALOG_TOOL)) {
                 guard.catalogOffered = true;
             }

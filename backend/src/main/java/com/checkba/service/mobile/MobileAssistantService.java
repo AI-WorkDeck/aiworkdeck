@@ -402,6 +402,7 @@ public class MobileAssistantService {
         for(String name:EXTERNAL_TOOLS) tools.resolve(name).ifPresent(tool -> specs.add(tool.spec()));
         Set<String> offered=specs.stream().map(ToolSpecification::name).collect(java.util.stream.Collectors.toSet());
         LawSourceDownPolicy lawSource = new LawSourceDownPolicy();
+        lawSource.noteOfferedTools(offered);
         int count=0;
         for(int round=0;round<5;round++) {
             requireRevision(user,revision);requireAttempt(turn);

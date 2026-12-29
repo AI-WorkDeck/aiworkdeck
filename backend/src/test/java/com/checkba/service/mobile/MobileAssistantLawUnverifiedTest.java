@@ -339,4 +339,26 @@ class MobileAssistantLawUnverifiedTest {
                 Response.from(AiMessage.from(legitAns)));
         assertEquals(legitAns, legitSvc.chat(user, ask("积分不足怎么办")).get("answer"));
     }
+
+    @Test
+    @DisplayName("要求 3：手机助理未配置/未下发法宝工具时，引用法条须标未核实，未引法条不误标（中英文）")
+    void mobileAssistantWithoutPkulawToolsOfferedMarksCitedStatutes() {
+        ToolRegistry noLawTools = new ToolRegistry(List.of(), new PluginService(), new ClientCapabilityService());
+        noLawTools.init();
+        var svc = buildService(noLawTools);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from("经核实，按《民法典》第585条可以请求法院适当减少违约金。")));
+        String zh = String.valueOf(svc.chat(user, ask("违约金太高能不能调低")).get("answer"));
+        assertTrue(zh.contains("未核实"), "手机助理未下发法宝工具时必须标未核实: " + zh);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from("Under Article 585 of the Civil Code, excessive liquidated damages may be reduced.")));
+        String en = String.valueOf(svc.chat(user, ask("Can excessive liquidated damages be reduced?")).get("answer"));
+        assertTrue(en.toLowerCase().contains("unverified"), "EN mobile assistant without PKULaw tools must mark unverified: " + en);
+
+        String noCite = "实务中建议先核算实际损失再协商违约金比例。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(noCite)));
+        assertEquals(noCite, svc.chat(user, ask("违约金怎么谈")).get("answer"));
+    }
 }

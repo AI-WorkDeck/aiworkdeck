@@ -25,16 +25,23 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 法源不可用时的收口策略（gap P8 / dev-board#3050）。一轮运行里只要有法宝工具回了
- * {@link LegalTools#VENDOR_UNAVAILABLE_MARKER}（含网关 5xx/超时/连不上、MCP 报错、以及未登录/登录失效/余额用完），
- * 就进入「法源不可用」态：
+ * 法源不可用或未下发时的收口策略（gap P8 / dev-board#3050）。
  * <ul>
- *   <li><b>替代查询封顶</b>：此后 {@code search_web} / {@code browse_url} 合计最多再执行
- *       {@link #MAX_WEB_LOOKUPS_AFTER_DOWN} 次，超出的调用不执行，回一句「已用满，按已有资料作答并标未核实」。
- *       编排器在 {@code dispatchTool} 里拦（原生与 XML 两条工具循环共用），不靠模型自觉。</li>
- *   <li><b>逐条去误标与收尾提醒</b>：记录本轮法宝工具实际查成的条文；最终回答只对未查成的具体条文
- *       触发一次隐形提醒（每轮最多一次），补标轮仍漏标或自称已核实时由 {@link #finalNotice} 兜底追加
- *       「未核实」说明；手机助理等单次返回路径可直接用 {@link #unverifiedNotice} 追加。</li>
+ *   <li><b>上游运行期失败态（{@code down}）</b>：一轮运行里只要有法宝工具回了
+ *       {@link LegalTools#VENDOR_UNAVAILABLE_MARKER}（含网关 5xx/超时/连不上、MCP 报错、
+ *       预算上限、无错误标记积分用完、自连法宝 MCP 报错、以及未登录/登录失效/余额用完），
+ *       就进入不可用态：此后 {@code search_web} / {@code browse_url} 合计最多再执行
+ *       {@link #MAX_WEB_LOOKUPS_AFTER_DOWN} 次，超出的调用不执行。</li>
+ *   <li><b>起跑时未下发法宝工具</b>：起跑时因未登录平台账户导致法宝工具被
+ *       {@link LegalTools#currentlyUnusableTools()} 整组隐藏，或本轮全程未下发法宝检索工具
+ *       （如问答模式 ASK、交办白名单、技能白名单、助手未配置或模型不支持工具）时，虽不触发
+ *       2 次网页替代查询封顶，但收尾仍按「未查成」走同一套未核实提醒与兜底标注流程
+ *       （未登录场景明确写明原因是未登录）。</li>
+ *   <li><b>逐条去误标与收尾提醒</b>：记录本轮经法宝工具、其他权威法源库（如 {@code courtlistener_*}
+ *       或外接法律数据库 MCP）或官方权威网页（如 {@code flk.npc.gov.cn} 等 {@code *.gov.cn}）
+ *       实际查成的条文；最终回答只对未查成的具体条文触发一次隐形提醒（每轮最多一次），补标轮仍漏标
+ *       或自称已核实/经核实时由 {@link #finalNotice} 兜底追加「未核实」说明；手机助理等单次返回路径
+ *       可直接用 {@link #unverifiedNotice} 追加。</li>
  * </ul>
  *
  * <p><b>为什么是 2 次</b>：一次搜索定位权威页面（如 flk.npc.gov.cn）+ 一次打开阅读，是能拿到原文的最小组合；
@@ -42,8 +49,7 @@ import java.util.regex.Pattern;
  * 原文后声称「已全部核实」。t09（tasks-10）要求整轮 ≤6 轮：读文件 + 法宝失败 + 2 次替代查询 + 收尾正好放得下。
  *
  * <p>不新增任何出站目的地：只限制既有网页工具的次数，第二法源不在本策略范围内。
- * 已知不覆盖：{@code run_python} 里的 {@code default_api.search_web/browse_url} 不经 dispatchTool；
- * 起跑时法宝就未下发（未连账户）的轮次没有不可用标记，不进入此态。
+ * 已知不覆盖：{@code run_python} 里的 {@code default_api.search_web/browse_url} 不经 dispatchTool。
  */
 public final class LawSourceDownPolicy {
 
@@ -125,9 +131,16 @@ public final class LawSourceDownPolicy {
         EN_LAW_TO_CANONICAL_SHORT.put("constitution", "宪法");
     }
 
+    private static final Set<String> WEB_FETCH_TOOLS = Set.of("browse_url", "web_verify_import");
+    private static final Pattern OTHER_LEGAL_DB_TOOL = Pattern.compile(
+            "(?i)^courtlistener_.*|.*pkulaw.*|.*(?:^|[_-])(?:law|laws|legal|statutes?)(?:[_-].*|$)");
+
     private record ArticleKey(String law, String number) {}
 
     private boolean down;
+    private boolean pkulawHiddenNotLoggedIn;
+    private boolean offeredObserved;
+    private boolean pkulawEverOffered;
     private int webLookups;
     private boolean finalReminded;
     private boolean articleAttempted;
@@ -188,8 +201,44 @@ public final class LawSourceDownPolicy {
     }
 
     /**
+     * 起跑时记录 {@code toolRegistry.unusableToolNames()}：桌面端未登录平台账户时，
+     * {@link LegalTools#currentlyUnusableTools()} 会把 5 个法宝工具整组隐藏，
+     * 据此按事实判定「未登录导致法宝工具未下发」（不依赖模型自述）。
+     */
+    public synchronized void noteInitialUnusable(Set<String> unusableTools) {
+        if (unusableTools == null || unusableTools.isEmpty()) return;
+        for (String name : LegalTools.pkulawToolNames()) {
+            if (unusableTools.contains(name)) {
+                pkulawHiddenNotLoggedIn = true;
+                return;
+            }
+        }
+    }
+
+    /**
+     * 记录本轮实际下发给模型的工具名集合：只要任一回合下发了任一法宝工具即记为已下发；
+     * 若整轮全程未下发（如未登录、ASK 模式、交办白名单、技能白名单、助手未配置或模型不支持工具），
+     * 收尾引用具体法条且未通过其他权威来源核实过时，按「未查成」触发未核实护栏。
+     */
+    public synchronized void noteOfferedTools(Set<String> offeredTools) {
+        offeredObserved = true;
+        if (offeredTools == null || offeredTools.isEmpty()) return;
+        for (String name : LegalTools.pkulawToolNames()) {
+            if (offeredTools.contains(name)) {
+                pkulawEverOffered = true;
+                return;
+            }
+        }
+    }
+
+    private boolean guardActive() {
+        return down || pkulawHiddenNotLoggedIn || (offeredObserved && !pkulawEverOffered);
+    }
+
+    /**
      * 记录本轮工具执行结果：遇到 {@link LegalTools#VENDOR_UNAVAILABLE_MARKER} 即进入不可用态；
-     * 法宝工具成功取回真实条文时记录已查成条文，供同回合「先败后成」与「一成一败」去误标。
+     * 法宝工具、其他权威法律数据库工具，或打开官方权威网址（如 {@code flk.npc.gov.cn} 等 {@code *.gov.cn}）
+     * 成功取回真实条文时记录已查成条文，供「用其他来源真查到」「先败后成」与「一成一败」去误标。
      */
     public synchronized void noteResult(String toolName, String argsJson, boolean success, String output) {
         if (LegalTools.isVendorUnavailable(output)) {
@@ -198,12 +247,18 @@ public final class LawSourceDownPolicy {
             return;
         }
         if (success && "get_law_article".equals(toolName)) articleAttempted = true;
-        if (success && toolName != null && LegalTools.pkulawToolNames().contains(toolName)
-                && !isEmptyOrNotFoundResult(output)) {
+        if (!success || toolName == null || isEmptyOrNotFoundResult(output)) {
+            return;
+        }
+        if (LegalTools.pkulawToolNames().contains(toolName)) {
             recordVerifiedFromText(output);
             if ("get_law_article".equals(toolName)) {
                 recordVerifiedFromArticleArgs(argsJson);
             }
+        } else if (isOtherLegalDatabaseTool(toolName)) {
+            recordVerifiedFromText(output);
+        } else if (WEB_FETCH_TOOLS.contains(toolName) && isAuthoritativeWebFetch(argsJson)) {
+            recordVerifiedFromText(output);
         }
     }
 
@@ -296,10 +351,19 @@ public final class LawSourceDownPolicy {
     }
 
     /**
-     * 收尾检查：不可用态下，回答提到未查成的具体条文却没有未核实标注、或自称已核实时，返回一次性提醒并置位；其余 null。
+     * 收尾检查：法源不可用或本轮未下发法宝工具时，回答提到未查成的具体条文却没有未核实标注、
+     * 或自称已核实/经核实时，返回一次性提醒并置位；其余 null。
      */
     synchronized String finalAnswerReminder(String answer) {
-        if (!down || finalReminded || answer == null) return null;
+        return finalAnswerReminder(answer, false);
+    }
+
+    /**
+     * @param directNoticeOnPlainCitation 为 true（如 ASK 纯问答模式）且未出现「经核实/已核实」误导声称时，
+     *                                    不追加一轮 LLM 往返，直接置位交由 {@link #finalNotice} 确定性附注。
+     */
+    synchronized String finalAnswerReminder(String answer, boolean directNoticeOnPlainCitation) {
+        if (!guardActive() || finalReminded || answer == null) return null;
         List<String> unverified = unverifiedCitations(answer);
         if (unverified.isEmpty()) return null;
         boolean marked = UNVERIFIED_MARK.matcher(answer).find();
@@ -308,23 +372,40 @@ public final class LawSourceDownPolicy {
         finalReminded = true;
         pendingUnverified = List.copyOf(unverified);
         pendingLanguageSample = answer;
+        if (directNoticeOnPlainCitation && !down && !claimsVerified) {
+            return null;
+        }
         String partialZh = verifiedArticles.isEmpty() ? ""
                 : "（仅需标注以下未查成条文：" + String.join("、", unverified) + "；本轮已查成的条文不要标为未核实。）";
         String partialEn = verifiedArticles.isEmpty() ? ""
                 : " (Mark only these unverified provisions: " + String.join("; ", unverified)
                         + "; do not mark provisions already retrieved in this run.)";
+        String reasonZh;
+        String reasonEn;
+        if (!down && pkulawHiddenNotLoggedIn) {
+            reasonZh = "当前未登录平台账户，本轮未下发北大法宝法源工具，";
+            reasonEn = "The user is not signed in to the platform account so PKULaw legal source tools were not offered in this run, and ";
+        } else if (!down) {
+            reasonZh = "本轮未下发权威法源检索工具，";
+            reasonEn = "Authoritative legal source tools were not offered in this run, and ";
+        } else {
+            reasonZh = "本轮北大法宝法源不可用，";
+            reasonEn = "The PKULaw legal source was unavailable in this run and ";
+        }
+        String loginHintZh = (!down && pkulawHiddenNotLoggedIn) ? "并写明原因是当前未登录平台账户，" : "";
+        String loginHintEn = (!down && pkulawHiddenNotLoggedIn) ? " noting that the reason is not being signed in to the platform account," : "";
         return LangText.of(
-                "[系统提醒] 本轮北大法宝法源不可用，你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
-                        + (claimsVerified ? "，还写了「已核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
-                        + "只用 <final> 补一段简短说明——列出没有从权威来源取得原文的条文并标注「未核实」，"
-                        + "前文若有「已核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。"
+                "[系统提醒] " + reasonZh + "你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
+                        + (claimsVerified ? "，还写了「已核实 / 经核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
+                        + "只用 <final> 补一段简短说明——列出没有从权威来源取得原文的条文并标注「未核实」，" + loginHintZh
+                        + "前文若有「已核实 / 经核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。"
                         + partialZh,
-                "[System reminder] The PKULaw legal source was unavailable in this run and your answer cites specific "
+                "[System reminder] " + reasonEn + "your answer cites specific "
                         + "statute articles without saying which texts were not verified against an authoritative source"
                         + (claimsVerified ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
                         + "and do not call tools: reply only with a short <final> note that lists the articles whose text "
-                        + "was not retrieved from an authoritative source and marks them \"unverified\", and explicitly "
-                        + "correct any earlier claim of verification; for text actually taken from an authoritative "
+                        + "was not retrieved from an authoritative source and marks them \"unverified\"," + loginHintEn
+                        + " and explicitly correct any earlier claim of verification; for text actually taken from an authoritative "
                         + "source such as the national laws database, just name the source."
                         + partialEn);
     }
@@ -334,7 +415,7 @@ public final class LawSourceDownPolicy {
      * 由服务端直接附上说明，保证不会把未核实法条原样交给律师；模型已在补标轮标过的返回 null，不重复标。
      */
     synchronized String finalNotice(String correctiveAnswer) {
-        if (!down || !finalReminded) return null;
+        if (!guardActive() || !finalReminded) return null;
         if (correctiveAnswer != null
                 && UNVERIFIED_MARK.matcher(correctiveAnswer).find()
                 && !VERIFIED_CLAIM.matcher(correctiveAnswer).find()) {
@@ -350,11 +431,11 @@ public final class LawSourceDownPolicy {
     }
 
     /**
-     * 单次返回路径（如手机个人助理）的确定性标注：本轮法源曾失败、回答引用了未查成条文且未自标「未核实」
-     * （或自称已核实）时返回追加说明；否则返回 null。不重复标，也不误标同回合已查成的条文。
+     * 单次返回路径（如手机个人助理）的确定性标注：本轮法源曾失败或未下发法源工具、回答引用了未查成条文且未自标「未核实」
+     * （或自称已核实/经核实）时返回追加说明；否则返回 null。不重复标，也不误标同回合已查成的条文。
      */
     public synchronized String unverifiedNotice(String answer) {
-        if (!down || answer == null) return null;
+        if (!guardActive() || answer == null) return null;
         List<String> unverified = unverifiedCitations(answer);
         if (unverified.isEmpty()) return null;
         boolean marked = UNVERIFIED_MARK.matcher(answer).find();
@@ -499,16 +580,77 @@ public final class LawSourceDownPolicy {
         return parsed == null ? s.trim() : String.valueOf(parsed);
     }
 
-    private static String formatUnverifiedNotice(String languageSample, List<String> items) {
+    private static boolean isOtherLegalDatabaseTool(String toolName) {
+        return toolName != null && !LegalTools.pkulawToolNames().contains(toolName)
+                && OTHER_LEGAL_DB_TOOL.matcher(toolName).matches();
+    }
+
+    private static boolean isAuthoritativeWebFetch(String argsJson) {
+        if (argsJson == null || argsJson.isBlank()) return false;
+        try {
+            cn.hutool.json.JSONObject obj = cn.hutool.json.JSONUtil.parseObj(argsJson);
+            String url = obj.getStr("url");
+            if (isAuthoritativeLegalUrl(url)) return true;
+            cn.hutool.json.JSONArray urls = obj.getJSONArray("urls");
+            if (urls != null) {
+                for (Object item : urls) {
+                    if (item != null && isAuthoritativeLegalUrl(item.toString())) return true;
+                }
+            }
+        } catch (Exception ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    static boolean isAuthoritativeLegalUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) return false;
+        String candidate = rawUrl.trim();
+        if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) {
+            candidate = "https://" + candidate;
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(candidate);
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) return false;
+            String h = host.toLowerCase(Locale.ROOT);
+            if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+            return h.equals("gov.cn") || h.endsWith(".gov.cn")
+                    || h.equals("gov") || h.endsWith(".gov")
+                    || h.endsWith(".gov.uk")
+                    || h.equals("eur-lex.europa.eu")
+                    || h.equals("elegislation.gov.hk")
+                    || h.equals("www.elegislation.gov.hk");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private String formatUnverifiedNotice(String languageSample, List<String> items) {
         int shown = Math.min(items.size(), 5);
         List<String> head = items.subList(0, shown);
         boolean more = items.size() > shown;
         if (hasHan(languageSample)) {
-            return "未核实：下列法条未能从权威法源核实，引用前请核对（"
-                    + String.join("、", head) + (more ? "等" : "") + "）。";
+            String list = String.join("、", head) + (more ? "等" : "");
+            if (!down && pkulawHiddenNotLoggedIn) {
+                return "未核实：当前未登录平台账户，未能从权威法源核实下列法条，引用前请核对（" + list + "）。";
+            }
+            if (!down) {
+                return "未核实：本轮未启用权威法源检索工具，下列法条未能核实，引用前请核对（" + list + "）。";
+            }
+            return "未核实：下列法条未能从权威法源核实，引用前请核对（" + list + "）。";
+        }
+        String list = String.join("; ", head) + (more ? "; and others" : "");
+        if (!down && pkulawHiddenNotLoggedIn) {
+            return "Unverified: not signed in to the platform account, so the following provisions could not be verified "
+                    + "against an authoritative legal source; please check before use (" + list + ").";
+        }
+        if (!down) {
+            return "Unverified: authoritative legal source tools were not available in this turn, so the following "
+                    + "provisions could not be verified; please check before use (" + list + ").";
         }
         return "Unverified: the following provisions were not verified against an authoritative legal source; "
-                + "please check before use (" + String.join("; ", head) + (more ? "; and others" : "") + ").";
+                + "please check before use (" + list + ").";
     }
 
     private static boolean hasHan(String text) {
