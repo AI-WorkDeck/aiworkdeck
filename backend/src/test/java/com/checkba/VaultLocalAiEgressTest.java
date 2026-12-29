@@ -94,6 +94,8 @@ class VaultLocalAiEgressTest {
             + "\"output_modalities\":[\"text\"]},\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000001\",\"completion\":\"0.000002\"}}").toList()) + "]}";
     /** What goes wrong with the next streamed answer: "gone" and "long" refuse it for good, "busy" once. */
     private static volatile String fault = "";
+    /** The question {@link #fault} and {@link #meanwhile} wait for: a late summary of an earlier question must not use them up. */
+    private static volatile String faultOn = "";
     private static volatile String goneModel = "";
     /** Runs once, when the service on this computer has the next streamed question in hand and has not answered yet. */
     private static volatile Runnable meanwhile;
@@ -168,7 +170,7 @@ class VaultLocalAiEgressTest {
             return;
         }
         JsonNode body = raw.startsWith("{") ? JSON.readTree(raw) : JSON.createObjectNode();
-        if (body.path("stream").asBoolean()) {
+        if (body.path("stream").asBoolean() && raw.contains(faultOn)) {
             Runnable now = meanwhile;
             if (now != null && exchange.getRequestHeaders().getFirst("Host").startsWith("127.0.0.1")) {
                 meanwhile = null;
@@ -393,22 +395,25 @@ class VaultLocalAiEgressTest {
         String busy = fresh(), refused = fresh(), many = fresh();
         use("127.0.0.1");
         sent("account changed meanwhile: retry after a failure", table, toCloud, () -> {
+            faultOn = "cap, while busy?";
             fault = "busy";
             meanwhile = () -> use("0.0.0.0");
-            ask(matter, busy, "What is the indemnity cap?", Map.of());
+            ask(matter, busy, "What is the indemnity cap, while busy?", Map.of());
         });
         use("127.0.0.1");
         sent("account changed meanwhile: refused, then asked again", table, toCloud, () -> {
+            faultOn = "cap, when refused?";
             fault = "gone";
             goneModel = "";
             meanwhile = () -> use("0.0.0.0");
-            ask(matter, refused, "What is the indemnity cap?", Map.of());
+            ask(matter, refused, "What is the indemnity cap, when refused?", Map.of());
             fault = "";
             ask(matter, refused, "What is the indemnity cap?", Map.of());
         });
         use("127.0.0.1");
         for (int i = 0; i < 8; i++) ask(matter, many, "What is the indemnity cap? Part " + i, Map.of());
         sent("account changed meanwhile: summary of a long chat", table, toCloud, () -> {
+            faultOn = "cap, in short?";
             meanwhile = () -> use("0.0.0.0");
             ask(matter, many, "What is the indemnity cap, in short?", Map.of());
             api(HttpMethod.POST, "/api/ai/suggestions", Map.of("conversationId", many, "modelId", "test-main"));
@@ -427,17 +432,20 @@ class VaultLocalAiEgressTest {
         String many = fresh();
         for (int i = 0; i < 7; i++) ask(matter, many, "What is the indemnity cap? Part " + i + " " + "A long passage. ".repeat(200), Map.of());
         sent("chat: shortened after the model finds it too long", cloud, () -> {
+            faultOn = "cap, in short?";
             fault = "long";
             ask(matter, many, "What is the indemnity cap, in short?", Map.of());
         });
-        List<Integer> sizes = received.stream().filter(q -> q.contains("\"stream\":true") || q.contains("\"stream\" : true")).map(String::length).toList();
+        assertEquals("", fault, "the question was refused as too long");
+        List<Integer> sizes = received.stream().filter(q -> q.contains("cap, in short?")).filter(q -> q.contains("\"stream\":true") || q.contains("\"stream\" : true")).map(String::length).toList();
         assertTrue(sizes.size() >= 2 && sizes.get(1) < sizes.get(0), "sent again, shorter: " + sizes);
         sent("chat: summary kept of a long chat", cloud, () -> ask(matter, many, "What is the indemnity cap, once more?", Map.of()));
         selection.setActive(null); // the backup models belong to the official account
         sent("chat: backup model after a refusal", cloud, () -> {
+            faultOn = "cap, with a backup?";
             fault = "gone";
             goneModel = "";
-            ask(matter, fresh(), "What is the indemnity cap?", Map.of());
+            ask(matter, fresh(), "What is the indemnity cap, with a backup?", Map.of());
             fault = "";
         });
         List<String> asked = received.stream().filter(q -> q.contains("\"stream\":true") || q.contains("\"stream\" : true")).map(q -> q.replaceAll("(?s).*?\"model\"\\s*:\\s*\"([^\"]+)\".*", "$1")).distinct().toList();
