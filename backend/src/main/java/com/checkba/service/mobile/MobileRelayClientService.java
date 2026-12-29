@@ -4,11 +4,13 @@
 package com.checkba.service.mobile;
 
 import com.checkba.util.LogSafe;
+import com.checkba.model.entity.HandDeletedFile;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.account.AccountService;
+import com.checkba.service.CompanyNetworkBlock;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.storage.StorageService;
@@ -41,6 +43,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
@@ -93,6 +96,7 @@ public class MobileRelayClientService {
     private final boolean localMode;
     private final String configuredBaseUrl;
     @Autowired(required = false) private ProjectCatalogService projectCatalog;
+    @Autowired(required = false) private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
     @Autowired(required = false) private com.checkba.repository.ProjectRemoteRepository projectRemotes;
     @Autowired(required = false) private com.checkba.repository.CloudConnectionRepository cloudConnections;
     @Autowired(required = false) private com.checkba.service.task.ProjectTaskService mobileTasks;
@@ -406,21 +410,34 @@ public class MobileRelayClientService {
         if (!active()) return mapper.createObjectNode().put("available", false);
         if (retry) retryCloudBackupNow();
         String scope = catalogAccountScope();
-        JsonNode result = backupJson(beginCatalogSession(scope), "GET", "/api/mobile/backup-consent", null);
+        JsonNode result = readConsent(beginCatalogSession(scope));
         ObjectNode out = (ObjectNode) result.deepCopy();
         out.put("accountScope", scope);
         out.put("available", true);
         out.set("objectBackup",mapper.valueToTree(scope.equals(versionBackupScope) ? versionBackupStatus
                 : Map.of("state","idle","pendingObjects",0,"lastError","")));
+        MissingBackups missing = missingBackups;
+        List<String> keys = missing != null && scope.equals(missing.scope()) && out.path("enabled").asBoolean()
+                ? missing.keys() : List.of();
+        out.put("missingBackups", keys.size());
+        out.put("missingBackupsKey", keys.isEmpty() ? "" : keys.size() + "-" + Integer.toHexString(keys.hashCode()));
         return out;
     }
 
+    /**
+     * Every read of the backup consent goes through here. Without {@code backupRead=1} the cloud takes this for an old
+     * desktop and answers {@code canWrite=false} on accounts that never connected usage billing, paid plan or not.
+     */
+    private JsonNode readConsent(CatalogSession session) {
+        return backupJson(session, "GET", "/api/mobile/backup-consent?backupRead=1", null);
+    }
+
     public JsonNode setBackupConsent(boolean enabled, String version, String scope) {
-        if (!enabled) versionBackupGeneration.incrementAndGet();
+        if (!enabled) { versionBackupGeneration.incrementAndGet(); missingBackups = null; }
         quotaPause = null;
         CatalogSession session = beginCatalogSession(scope);
         ObjectNode body = mapper.createObjectNode().put("enabled", enabled).put("consentVersion", version);
-        JsonNode result = backupJson(session, "PUT", "/api/mobile/backup-consent", body);
+        JsonNode result = backupJson(session, "PUT", "/api/mobile/backup-consent?backupRead=1", body);
         if (enabled) {
             dispatchNudge("backup", this::syncFileBackups);
             dispatchNudge("version-backup", this::syncVersionObjectBackups);
@@ -489,7 +506,7 @@ public class MobileRelayClientService {
     private void requireVersionBackupActive(CatalogSession session,long generation) {
         requireCatalogAccountScope(session.scope());
         if(generation!=versionBackupGeneration.get()) throw new java.util.concurrent.CancellationException();
-        JsonNode consent=backupJson(session,"GET","/api/mobile/backup-consent",null);
+        JsonNode consent=readConsent(session);
         if(!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")
                 || (session.epoch!=null && consent.path("cloudAccess").path("epoch").asLong(-1)!=session.epoch)
                 || generation!=versionBackupGeneration.get()) throw new java.util.concurrent.CancellationException();
@@ -576,8 +593,10 @@ public class MobileRelayClientService {
         try {
             CatalogSession session=beginCatalogSession(catalogAccountScope());
             versionBackupScope=session.scope();
-            consent=backupJson(session,"GET","/api/mobile/backup-consent",null);
+            consent=readConsent(session);
             if(!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) {
+                // dev-board#2265: after a plan ends nothing new is uploaded, but history deleted here still leaves the cloud.
+                if(consent.path("enabled").asBoolean()) purgeDeletedHistory(session);
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",0,"lastError","");return;
             }
             if(quotaPaused(consent)) {
@@ -661,15 +680,14 @@ public class MobileRelayClientService {
         JsonNode consent = null;
         try {
             CatalogSession session = beginCatalogSession(catalogAccountScope());
-            consent = backupJson(session, "GET", "/api/mobile/backup-consent", null);
-            if (!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) return;
-            if (quotaPaused(consent)) return;
+            consent = readConsent(session);
+            if (!consent.path("enabled").asBoolean()) return;
+            // Before the plan and quota checks: deleting needs neither, and it frees the space a paused upload waits for.
+            Map<String, JsonNode> previous = reconcileBackups(session);
+            if (!cloudAllowed(consent,"canWrite") || quotaPaused(consent)) return;
             pushDirectory();
             requireCatalogAccountScope(session.scope());
             String device = deviceId();
-            JsonNode remote = backupJson(session, "GET", "/api/mobile/backup/files?deviceId=" + queryValue(device), null);
-            Map<String, JsonNode> previous = new LinkedHashMap<>();
-            for (JsonNode file : remote.path("files")) previous.put(file.path("projectKey").asText() + ":" + file.path("id").asText(), file);
             for (Project project : projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
                 if (project.isLooseFileWorkspace() || project.isAssistantWorkspace()) continue;
                 requireCatalogAccountScope(session.scope());
@@ -699,17 +717,17 @@ public class MobileRelayClientService {
                     if (file.getFilePath() == null) continue;
                     String identity = projectKey + ":" + file.getId();
                     // C12: e.g. a colleague's 「仅在 X 的电脑上」 placeholder has no bytes here. Skip it instead of
-                    // aborting the whole run every minute, and keep any earlier backup copy (never erased by absence).
+                    // aborting the whole run every minute.
                     // Ask first: load() logs an ERROR for a missing file (lane C r3: one per minute); the catch is
                     // only for a file removed between the two calls.
                     var storage = storageServiceFactory.getStorageService();
-                    if (!storage.exists(file.getFilePath())) { previous.remove(identity); continue; }
+                    if (!storage.exists(file.getFilePath())) continue;
                     org.springframework.core.io.Resource resource;
                     try { resource = storage.load(file.getFilePath()); }
-                    catch (com.checkba.storage.StorageException missing) { previous.remove(identity); continue; }
+                    catch (com.checkba.storage.StorageException missing) { continue; }
                     long size = resource.contentLength();
                     if (size > MobileTransferService.MAX_TRANSFER_BYTES) continue;
-                    JsonNode old = previous.remove(identity);
+                    JsonNode old = previous.get(identity);
                     MessageDigest digest = MessageDigest.getInstance("SHA-256");
                     try (InputStream input = resource.getInputStream()) {
                         byte[] buffer = new byte[65536]; int count;
@@ -742,17 +760,155 @@ public class MobileRelayClientService {
                     }
                 }
             }
-            // Only reconcile after every local project was read successfully; transient IO cannot erase backups.
-            for (JsonNode old : previous.values()) {
-                backupJson(session, "DELETE", "/api/mobile/backup/files?deviceId=" + queryValue(device)
-                        + "&projectKey=" + queryValue(old.path("projectKey").asText())
-                        + "&fileId=" + queryValue(old.path("id").asText()), null);
-            }
         } catch (Exception e) {
             if (e instanceof QuotaFullException full) { pauseForQuota(consent, full, 1); return; }
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("Cloud file backup incomplete; will retry on next scheduled check ({})", e.getClass().getSimpleName());
         } finally { backupRunning.set(false); }
+    }
+
+    private void deleteFileBackup(CatalogSession session, String device, JsonNode backup) {
+        backupJson(session, "DELETE", "/api/mobile/backup/files?deviceId=" + queryValue(device)
+                + "&projectKey=" + queryValue(backup.path("projectKey").asText())
+                + "&fileId=" + queryValue(backup.path("id").asText()), null);
+    }
+
+    /** Backups nobody deleted in the app whose file is not on this computer. The user decides about them. */
+    private volatile MissingBackups missingBackups;
+
+    private record MissingBackups(String scope, List<String> keys) {}
+
+    /** {@code deletedByHand}: with the record that proves it. */
+    private record BackupScan(Map<String, JsonNode> all, Map<String, List<HandDeletedFile>> deletedByHand,
+                              List<HandDeletedFile> outdated, Map<String, String> missing) {}
+
+    private static String backupKey(JsonNode backup) {
+        return backup.path("projectKey").asText() + ":" + backup.path("id").asText();
+    }
+
+    /**
+     * dev-board#3025, with and without a plan: not on the disk is not the same as deleted. A drive can be unplugged, a
+     * folder half copied or moved to iCloud, an index rebuilt. So a backup leaves the cloud only if the user deleted the
+     * file in the app ({@link com.checkba.service.ProjectFileService#deleteByHand}); every other one stays and is
+     * reported as missing. One failed listing ends the run with nothing deleted. Deleting a whole project has its own
+     * purge marker ({@link #purgeDeletedDirectoryEntries}).
+     *
+     * @return the backups still in the cloud, by project and file number
+     */
+    private Map<String, JsonNode> reconcileBackups(CatalogSession session) throws IOException {
+        BackupScan scan = scanBackups(session);
+        if (!scan.outdated().isEmpty()) handDeletedFiles.deleteAll(scan.outdated());
+        for (var entry : scan.deletedByHand().entrySet()) {
+            deleteFileBackup(session, deviceId(), scan.all().remove(entry.getKey()));
+            // Done. Were the backup ever brought back in the cloud, it must not be deleted a second time.
+            handDeletedFiles.deleteAll(entry.getValue());
+            quotaPause = null;
+        }
+        missingBackups = new MissingBackups(session.scope(), scan.missing().keySet().stream().sorted().toList());
+        return scan.all();
+    }
+
+    private BackupScan scanBackups(CatalogSession session) throws IOException {
+        // Before the files: a file seen below was restored after the record was made, never the other way round.
+        List<HandDeletedFile> records = handDeletedFiles == null ? List.of() : handDeletedFiles.findAll();
+        Map<String, JsonNode> all = new LinkedHashMap<>();
+        for (JsonNode file : backupJson(session, "GET", "/api/mobile/backup/files?deviceId=" + queryValue(deviceId()), null).path("files"))
+            all.put(backupKey(file), file);
+        Map<String, Project> projects = new LinkedHashMap<>();
+        Map<String, List<ProjectFile>> byUid = new HashMap<>();
+        Map<String, ProjectFile> byKey = new HashMap<>();
+        Set<String> live = new HashSet<>();
+        for (Project project : projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
+            projects.put(project.getId().toString(), project);
+            for (ProjectFile file : projectFileService.filesIncludingRecycled(project.getId())) {
+                byKey.put(project.getId() + ":" + file.getId(), file);
+                if (file.getUid() == null) continue;
+                byUid.computeIfAbsent(file.getUid(), uid -> new ArrayList<>()).add(file);
+                if (!Boolean.TRUE.equals(file.getIsDeleted())) live.add(project.getId() + ":" + file.getUid());
+            }
+        }
+        Set<String> beingDeleted = new HashSet<>();
+        if (directoryPurgeMarkers != null) for (Long id : directoryPurgeMarkers.pending()) beingDeleted.add(id.toString());
+
+        Map<String, List<HandDeletedFile>> proof = new HashMap<>();
+        List<HandDeletedFile> outdated = new ArrayList<>();
+        for (HandDeletedFile record : records) {
+            String key = record.getProjectId() + ":" + record.getFileUid();
+            if (live.contains(key)) outdated.add(record);
+            else proof.computeIfAbsent(key, k -> new ArrayList<>()).add(record);
+        }
+        Map<String, List<HandDeletedFile>> deletedByHand = new LinkedHashMap<>();
+        Map<String, String> missing = new LinkedHashMap<>();
+        Map<String, Set<String>> pathsHere = new HashMap<>();
+        for (var entry : all.entrySet()) {
+            JsonNode backup = entry.getValue();
+            String projectKey = backup.path("projectKey").asText(), uid = backup.path("uid").asText("");
+            if (beingDeleted.contains(projectKey)) continue;
+            List<HandDeletedFile> byHand = uid.isEmpty() ? null : proof.get(projectKey + ":" + uid);
+            if (byHand != null) { deletedByHand.put(entry.getKey(), byHand); continue; }
+            ProjectFile numbered = byKey.get(entry.getKey());
+            if (uid.isEmpty() ? numbered != null && onDisk(numbered)
+                    : byUid.getOrDefault(uid, List.of()).stream().anyMatch(this::onDisk)) continue;
+            // A drive that was away comes back under new numbers: the same place in the same project.
+            Project project = projects.get(projectKey);
+            if (project != null && pathsHere.computeIfAbsent(projectKey, k -> livePaths(project)).contains(backup.path("path").asText())) continue;
+            missing.put(entry.getKey(), project == null ? "" : project.getName());
+        }
+        return new BackupScan(all, deletedByHand, outdated, missing);
+    }
+
+    private boolean onDisk(ProjectFile file) {
+        return file.getFilePath() != null && storageServiceFactory.getStorageService().exists(file.getFilePath());
+    }
+
+    private Set<String> livePaths(Project project) {
+        List<ProjectFile> tree = projectFileService.getFileTree(project.getId());
+        Map<Long, ProjectFile> byId = new HashMap<>();
+        for (ProjectFile file : tree) byId.put(file.getId(), file);
+        Set<String> paths = new HashSet<>();
+        for (ProjectFile file : tree) if (!Boolean.TRUE.equals(file.getIsFolder()) && onDisk(file)) paths.add(listEntryPath(file, byId));
+        return paths;
+    }
+
+    /** What the user is asked about, looked up now: a drive may have come back since the last run. */
+    public Map<String, Object> missingBackups() {
+        return missingBackups(beginCatalogSession(catalogAccountScope()));
+    }
+
+    private Map<String, Object> missingBackups(CatalogSession session) {
+        BackupScan scan = scanEnabledBackups(session);
+        missingBackups = new MissingBackups(session.scope(), scan.missing().keySet().stream().sorted().toList());
+        List<Map<String, Object>> files = new ArrayList<>();
+        scan.missing().forEach((key, projectName) -> {
+            JsonNode backup = scan.all().get(key);
+            files.add(Map.of("projectKey", backup.path("projectKey").asText(), "id", backup.path("id").asText(),
+                    "sha256", backup.path("sha256").asText(), "path", backup.path("path").asText(),
+                    "projectName", projectName, "size", backup.path("size").asLong()));
+        });
+        return Map.of("accountScope", session.scope(), "files", files);
+    }
+
+    private BackupScan scanEnabledBackups(CatalogSession session) {
+        try {
+            if (!readConsent(session).path("enabled").asBoolean())
+                return new BackupScan(Map.of(), Map.of(), List.of(), Map.of());
+            return scanBackups(session);
+        } catch (IOException e) {
+            throw new IllegalStateException(LangText.of("云端请求失败", "Cloud request failed"), e);
+        }
+    }
+
+    /** Deletes the listed backups, except those whose file has turned up or whose copy has changed since the user looked. */
+    public Map<String, Object> deleteMissingBackups(String scope, JsonNode files) {
+        CatalogSession session = beginCatalogSession(scope);
+        BackupScan scan = scanEnabledBackups(session);
+        for (JsonNode file : files) {
+            JsonNode backup = scan.missing().containsKey(backupKey(file)) ? scan.all().get(backupKey(file)) : null;
+            if (backup != null && backup.path("sha256").asText().equals(file.path("sha256").asText()))
+                deleteFileBackup(session, deviceId(), backup);
+        }
+        quotaPause = null;
+        return missingBackups(session);
     }
 
     private static String queryValue(String value) {
@@ -901,6 +1057,8 @@ public class MobileRelayClientService {
     private volatile String inboxAccount;
     private volatile long lastInboxCheck;
     private volatile String inboxError = "";
+    /** 最近一次请求是不是被公司网络挡下的。等到有请求走通才清，重试进行中不清，面板不会来回变（dev-board#1918）。 */
+    private volatile CompanyNetworkBlock networkBlock;
     /** Inbox checks that failed in a row for the current account; the first success resets it (dev-board#2517). */
     private int inboxFailuresInARow;
     /** This many failed checks in a row (about five minutes) count as a broken connection, not a blip. */
@@ -930,6 +1088,9 @@ public class MobileRelayClientService {
         out.put("lastCheckedAt", lastInboxCheck);
         out.put("error", inboxError);
         out.put("connectionLost", inboxFailuresInARow >= CONNECTION_LOST_AFTER && usedPhone());
+        CompanyNetworkBlock block = networkBlock;
+        out.put("connectionReason", block == null ? "" : block.code);
+        out.put("connectionHost", block == null ? "" : relayHost());
         out.put("project", projectInfo(projectKey));
         out.put("items", receiptItems.values().stream().map(LinkedHashMap::new).toList());
         return out;
@@ -2987,11 +3148,13 @@ public class MobileRelayClientService {
                 invalidateToken();
                 token = currentToken();
                 if (token == null) return resp;
-                return send(method, path, jsonBody, token);
+                resp = send(method, path, jsonBody, token);
             }
+            networkBlock = CompanyNetworkBlock.of(resp.statusCode());
             return resp;
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            else networkBlock = CompanyNetworkBlock.of(e);
             log.warn("手机同步：出站失败 {} {}", method, path, e);
             return null;
         }
@@ -3052,7 +3215,7 @@ public class MobileRelayClientService {
         try {
             return call.call();
         } catch (IOException e) {
-            if (!droppedByPeer(e)) throw e;
+            if (!droppedByPeer(e) || CompanyNetworkBlock.of(e) != null) throw e;
             log.debug("手机同步：连接被对端断开，立即重试一次: {}", e.toString());
             return call.call();
         }
@@ -3076,6 +3239,18 @@ public class MobileRelayClientService {
         var snapshot=cloudEpoch.get();
         if(snapshot!=null && Objects.equals(token,snapshot.token())) builder.header("X-Cloud-Epoch",Long.toString(snapshot.epoch()));
         return builder;
+    }
+
+    /** 本产品自己的服务器：账户官网与手机中转。「检查连接」逐个去连，也是要请网管放行的全部地址；没登录也有。 */
+    public List<String> serverAddresses() {
+        String site = accountService.connectionSnapshot().baseUrl();
+        return java.util.stream.Stream.of(relayBaseUrl(site), site).distinct().toList();
+    }
+
+    /** 要请网管放行的那个地址。 */
+    private String relayHost() {
+        String host = URI.create(relayBaseUrl(accountService.connectionSnapshot().baseUrl())).getHost();
+        return host == null ? "" : host;
     }
 
     private String relayBaseUrl(String accountBaseUrl) {
@@ -3132,6 +3307,11 @@ public class MobileRelayClientService {
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body), StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            networkBlock = CompanyNetworkBlock.of(resp.statusCode());
+            if (networkBlock != null) {
+                log.warn("手机同步：桥接失败，代理要密码");
+                return null;
+            }
             JsonNode json = mapper.readTree(resp.body());
             if (resp.statusCode() >= 200 && resp.statusCode() < 300 && json.path("code").asInt(-1) == 0) {
                 synchronized (accountService) {
@@ -3147,6 +3327,7 @@ public class MobileRelayClientService {
             log.warn("手机同步：桥接失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             return null;
         } catch (Exception e) {
+            networkBlock = CompanyNetworkBlock.of(e);
             log.warn("手机同步：桥接异常", e);
             return null;
         }

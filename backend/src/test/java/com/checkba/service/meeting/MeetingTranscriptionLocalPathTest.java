@@ -67,7 +67,7 @@ class MeetingTranscriptionLocalPathTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        meetingRepository = mock(MeetingRecordingRepository.class);
+        meetingRepository = MeetingTranscriptionTestPersistence.repository();
         projectFileRepository = mock(ProjectFileRepository.class);
         storageResolver = mock(ProjectStorageResolver.class);
         settingService = mock(SystemSettingService.class);

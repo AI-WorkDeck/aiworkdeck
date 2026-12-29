@@ -59,7 +59,7 @@ class MeetingTranscriptionTimeoutTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        meetingRepository = mock(MeetingRecordingRepository.class);
+        meetingRepository = MeetingTranscriptionTestPersistence.repository();
         settingService = mock(SystemSettingService.class);
         tingwu = mock(TingwuClient.class);
         resolver = mock(ExternalProviderResolver.class);

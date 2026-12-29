@@ -12,6 +12,8 @@ public record ClientAgentDefinition(String name, String greeting, String audienc
                                     String escalate, String tone, String lawyerName, List<String> folders) {
 
     public static final int MAX_FOLDERS = 50;
+    /** Team memory folder in the vault (dev-board#2000): internal rules, never exposed to invited clients. */
+    public static final String INTERNAL_MEMORY_FOLDER = "AI Memory";
 
     /** Trimmed, length-capped copy; blank fields stay empty strings. Unknown keys are ignored. */
     public static ClientAgentDefinition from(Map<String, ?> raw) {
@@ -21,11 +23,28 @@ public record ClientAgentDefinition(String name, String greeting, String audienc
             for (Object o : list) {
                 if (!(o instanceof String s)) continue;
                 String f = trimSlashes(s.trim().replace('\\', '/'));
+                if (f.isEmpty() || isInternalMemoryPath(f)) continue;
                 if (!folders.contains(f) && folders.size() < MAX_FOLDERS && f.length() <= 300) folders.add(f);
             }
         }
         return new ClientAgentDefinition(text(m, "name", 40), text(m, "greeting", 500), text(m, "audience", 1000),
                 text(m, "scope", 2000), text(m, "escalate", 2000), text(m, "tone", 300), text(m, "lawyerName", 60), List.copyOf(folders));
+    }
+
+    /** True for the vault's team memory folder ({@code AI Memory}) or any folder/note inside it (case-insensitive). */
+    public static boolean isInternalMemoryPath(String path) {
+        if (path == null) return false;
+        Deque<String> parts = new ArrayDeque<>();
+        for (String raw : path.trim().replace('\\', '/').split("/")) {
+            String seg = raw.trim();
+            if (seg.isEmpty() || ".".equals(seg)) continue;
+            if ("..".equals(seg)) {
+                if (!parts.isEmpty()) parts.removeLast();
+                continue;
+            }
+            parts.addLast(seg);
+        }
+        return !parts.isEmpty() && INTERNAL_MEMORY_FOLDER.equalsIgnoreCase(parts.peekFirst());
     }
 
     /** Leading and trailing '/' removed without a regex (user input; CodeQL polynomial-redos). */
