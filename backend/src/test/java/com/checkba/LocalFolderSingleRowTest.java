@@ -277,6 +277,27 @@ class LocalFolderSingleRowTest {
         assertSingleRows();
     }
 
+    @Test void oldRowsWithoutAPathCanStillBeRenamedAndMoved() throws Exception {
+        newRoot();
+        open();
+        ProjectFile old = new ProjectFile();
+        old.setProjectId(project);
+        old.setUserId(user);
+        old.setIsFolder(false);
+        old.setIsDeleted(false);
+        old.setName("旧记录.txt");
+        old.setFileType("txt");
+        old.setSortOrder(0);
+        old.setCreatedAt(java.time.LocalDateTime.now());
+        old.setUpdatedAt(old.getCreatedAt());
+        long id = files.save(old).getId(), folder = service.createFolder(project, null, "归档", user).getId();
+        service.rename(id, "改名.txt", user);
+        service.move(id, folder, null, user);
+        ProjectFile after = files.findById(id).orElseThrow();
+        assertEquals("改名.txt", after.getName());
+        assertEquals(folder, after.getParentId());
+    }
+
     // ---- 以前已经多出来的行 ----
 
     @Test void oldDuplicatesCollapseOntoTheMarkedRowAndTheFileStays() throws Exception {

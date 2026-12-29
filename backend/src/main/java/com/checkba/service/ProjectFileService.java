@@ -2090,6 +2090,7 @@ public class ProjectFileService {
      * 官方云由所有者行锁排队，不走这里。只在本进程内有效：自托管与桌面都是一个后端进程、文件在本机磁盘。
      */
     private boolean claimPath(String path) {
+        if (!StringUtils.hasText(path)) return true; // 历史遗留的行没有路径，也就没有磁盘文件可占
         if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()
                 || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return true;
         PathClaims mine = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
