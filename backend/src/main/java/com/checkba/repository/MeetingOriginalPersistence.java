@@ -3,11 +3,16 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.MeetingRecording;
+import com.checkba.model.entity.MeetingTranscriptAttempt;
 import com.checkba.model.entity.MeetingTranscriptOriginal;
 import java.util.List;
 
 public interface MeetingOriginalPersistence {
     MeetingRecording saveExisting(MeetingRecording meeting);
+    /** Save the prepared recording and its new attempt together. The attempt lost if the returned attemptId differs. */
+    MeetingRecording beginAttempt(MeetingRecording meeting, MeetingTranscriptAttempt attempt);
+    /** Fail only this attempt, and only while it is still being transcribed. */
+    void failAttempt(Long meetingId, String attemptId, String error);
     MeetingRecording updateAutoInterview(MeetingRecording expected, String nextState);
     MeetingRecording recordSubmittedTask(MeetingRecording expected, String taskId, boolean platform);
     MeetingRecording publishTranscript(MeetingRecording attempt, String transcript, String summary, boolean empty);

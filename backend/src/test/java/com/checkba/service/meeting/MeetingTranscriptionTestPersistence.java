@@ -12,6 +12,19 @@ final class MeetingTranscriptionTestPersistence {
     static MeetingRecordingRepository repository() {
         var repo = mock(MeetingRecordingRepository.class);
         when(repo.saveExisting(any())).thenAnswer(inv -> repo.save(inv.getArgument(0)));
+        when(repo.beginAttempt(any(), any())).thenAnswer(inv -> {
+            MeetingRecording m = inv.getArgument(0);
+            m.setAttemptId(((com.checkba.model.entity.MeetingTranscriptAttempt) inv.getArgument(1)).getAttemptId());
+            return repo.save(m);
+        });
+        doAnswer(inv -> {
+            MeetingRecording m = repo.findById(inv.getArgument(0)).orElse(null);
+            if (m == null || !inv.getArgument(1).equals(m.getAttemptId())
+                    || !MeetingRecording.STATUS_TRANSCRIBING.equals(m.getStatus())) return null;
+            m.setStatus(MeetingRecording.STATUS_FAILED); m.setError(inv.getArgument(2));
+            repo.save(m);
+            return null;
+        }).when(repo).failAttempt(any(), anyString(), any());
         when(repo.recordSubmittedTask(any(), anyString(), anyBoolean())).thenAnswer(inv -> {
             MeetingRecording m = inv.getArgument(0);
             if ((boolean) inv.getArgument(2)) m.setGatewayTaskId(inv.getArgument(1));

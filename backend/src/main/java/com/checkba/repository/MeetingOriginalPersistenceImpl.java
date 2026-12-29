@@ -3,6 +3,7 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.MeetingRecording;
+import com.checkba.model.entity.MeetingTranscriptAttempt;
 import com.checkba.model.entity.MeetingTranscriptOriginal;
 import com.checkba.model.entity.Project;
 import jakarta.persistence.*;
@@ -40,11 +41,27 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         // Status/error callbacks must not publish text left in memory after a rolled-back result.
         detached.setTranscriptJson(current.getTranscriptJson());
         detached.setSummaryJson(current.getSummaryJson());
+        detached.setTranscriptAttemptId(current.getTranscriptAttemptId());
         MeetingRecording saved = em.merge(detached);
         em.flush();
         // Several polling paths retain their input between writes. Keep its version current too.
         org.springframework.beans.BeanUtils.copyProperties(saved, incoming);
         return saved;
+    }
+
+    @Override public MeetingRecording beginAttempt(MeetingRecording meeting, MeetingTranscriptAttempt attempt) {
+        meeting.setAttemptId(attempt.getAttemptId());
+        MeetingRecording saved = saveExisting(meeting);
+        MeetingRecording current = locked(meeting.getId()); // null when the recording was deleted meanwhile
+        if (current != null && Objects.equals(current.getAttemptId(), attempt.getAttemptId())) em.persist(attempt);
+        return saved;
+    }
+
+    @Override public void failAttempt(Long meetingId, String attemptId, String error) {
+        MeetingRecording current = locked(meetingId);
+        if (current == null || !Objects.equals(current.getAttemptId(), attemptId)
+                || !MeetingRecording.STATUS_TRANSCRIBING.equals(current.getStatus())) return;
+        current.setStatus(MeetingRecording.STATUS_FAILED); current.setError(error);
     }
 
     @Override public MeetingRecording updateAutoInterview(MeetingRecording expected, String nextState) {
@@ -59,7 +76,9 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         return current;
     }
 
+    /** Rows submitted before attempts existed keep the key their originals were stored under. */
     private String attemptKey(MeetingRecording m) {
+        if (m.getAttemptId() != null) return "attempt:" + m.getAttemptId();
         if (m.getGatewayTaskId() != null) return "gateway:" + m.getGatewayTaskId();
         if (m.getTingwuTaskId() != null) return "tingwu:" + m.getTingwuTaskId();
         return "local:" + (m.getTranscribingStartedAt() == null ? "unrecorded"
@@ -71,6 +90,9 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         MeetingRecording current = locked(expected.getId());
         if (current == null || !MeetingRecording.STATUS_TRANSCRIBING.equals(current.getStatus())
                 || !Objects.equals(attemptKey(current), attempt)) return null;
+        // One attempt has one upstream task. The attempt key no longer changes when the first ID arrives.
+        String known = platform ? current.getGatewayTaskId() : current.getTingwuTaskId();
+        if (known != null && !known.equals(taskId)) return null;
         // A concurrent rename must not lose the upstream task ID (and its existing charge).
         if (platform) current.setGatewayTaskId(taskId); else current.setTingwuTaskId(taskId);
         current.setLastPolledAt(java.time.LocalDateTime.now());
@@ -91,6 +113,7 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         em.persist(MeetingTranscriptOriginal.capture(current, key, transcript, false));
         em.flush(); // original must be stored successfully before publishing the projection
         current.setTranscriptJson(transcript); current.setSummaryJson(summary);
+        current.setTranscriptAttemptId(current.getAttemptId());
         current.setStatus(empty ? MeetingRecording.STATUS_EMPTY : MeetingRecording.STATUS_TRANSCRIBED);
         current.setError(null);
         em.flush(); // failure rolls back both snapshot and projection
@@ -113,6 +136,7 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         MeetingRecording m = locked(id);
         if (m == null) return;
         em.createQuery("delete from MeetingTranscriptOriginal o where o.meetingId=:id").setParameter("id", id).executeUpdate();
+        em.createQuery("delete from MeetingTranscriptAttempt a where a.meetingId=:id").setParameter("id", id).executeUpdate();
         em.remove(m);
     }
 

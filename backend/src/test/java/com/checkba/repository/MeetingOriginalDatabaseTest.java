@@ -43,6 +43,7 @@ abstract class MeetingOriginalDatabaseTest {
         vocabularies.deleteById(stored.getId()); consents.deleteById(consent.getId());
     }
     @Autowired MeetingRecordingRepository meetings;
+    @Autowired MeetingTranscriptAttemptRepository attempts;
     @Autowired ProjectRepository projects;
     @Autowired EntityManager em;
     @Autowired PlatformTransactionManager transactions;
@@ -263,5 +264,106 @@ abstract class MeetingOriginalDatabaseTest {
         assertNull(meetings.recordSubmittedTask(submitted, "late-task", true));
         meetings.deleteWithOriginals(saved.getId());
         assertNull(meetings.recordSubmittedTask(saved, "deleted-task", true));
+    }
+
+    private static final String WORDS = "[{\"text\":\"林青\",\"source\":\"MANUAL\"}]";
+
+    MeetingRecording begin(MeetingRecording meeting) {
+        meeting.setStatus(MeetingRecording.STATUS_TRANSCRIBING); meeting.setError(null);
+        meeting.setGatewayTaskId(null); meeting.setTingwuTaskId(null);
+        return meetings.beginAttempt(meeting, MeetingTranscriptAttempt.start(meeting, "PLATFORM",
+                MeetingTranscriptAttempt.REASON_SENDING_UNAVAILABLE));
+    }
+
+    @Test void eachResubmissionStoresItsOwnAttemptAndLateResultsCannotReachTheNextOne() {
+        var first = begin(recording("[{\"text\":\"old\"}]"));
+        assertEquals(1, attempts.findByMeetingIdOrderById(first.getId()).size());
+        var row = attempts.findByAttemptId(first.getAttemptId()).orElseThrow();
+        assertEquals("[]", row.getTermsJson()); assertEquals(MeetingTranscriptAttempt.NOT_SENT, row.getDelivery());
+        assertEquals("SENDING_UNAVAILABLE", row.getUnusedReason()); assertNull(row.getDeliveredAt());
+
+        meetings.failAttempt(first.getId(), first.getAttemptId(), "synthetic failure");
+        assertEquals(MeetingRecording.STATUS_FAILED, meetings.findById(first.getId()).orElseThrow().getStatus());
+        var second = begin(meetings.findById(first.getId()).orElseThrow());
+        assertNotEquals(first.getAttemptId(), second.getAttemptId());
+
+        meetings.failAttempt(first.getId(), first.getAttemptId(), "late failure");
+        assertNull(meetings.recordSubmittedTask(first, "late-task", true));
+        meetings.publishTranscript(first, "[{\"text\":\"late\"}]", null, false);
+        var current = meetings.findById(first.getId()).orElseThrow();
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, current.getStatus());
+        assertNull(current.getError()); assertNull(current.getGatewayTaskId());
+        assertNull(current.getTranscriptAttemptId());
+        assertEquals("[{\"text\":\"old\"}]", current.getTranscriptJson());
+
+        assertNotNull(meetings.recordSubmittedTask(second, "second-task", true));
+        assertNull(meetings.recordSubmittedTask(second, "duplicate-task", true));
+        meetings.publishTranscript(second, "[{\"text\":\"new\"}]", null, false);
+        var done = meetings.findById(first.getId()).orElseThrow();
+        assertEquals("second-task", done.getGatewayTaskId());
+        assertEquals(second.getAttemptId(), done.getTranscriptAttemptId());
+        assertEquals("attempt:" + second.getAttemptId(), meetings.readOriginals(first.getId()).get(1).getAttemptKey());
+        meetings.failAttempt(first.getId(), second.getAttemptId(), "failure after the result");
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBED, meetings.findById(first.getId()).orElseThrow().getStatus());
+    }
+
+    @Test void restartingKeepsTheSourceOfTheTextStillOnScreen() {
+        var first = begin(recording(null));
+        meetings.publishTranscript(first, "[{\"text\":\"first\"}]", null, false);
+        var again = meetings.findById(first.getId()).orElseThrow();
+        again.setTranscriptAttemptId(null); // a caller cannot detach or relabel the published text
+        var second = begin(again);
+        var current = meetings.findById(first.getId()).orElseThrow();
+        assertEquals(second.getAttemptId(), current.getAttemptId());
+        assertEquals(first.getAttemptId(), current.getTranscriptAttemptId());
+        assertEquals("[{\"text\":\"first\"}]", current.getTranscriptJson());
+    }
+
+    @Test void losingOrDeletedSubmissionLeavesNoAttempt() {
+        var stale = recording(null);
+        var renamed = meetings.findById(stale.getId()).orElseThrow();
+        renamed.setTitle("Renamed"); meetings.saveExisting(renamed);
+        var result = begin(stale);
+        assertNull(result.getAttemptId());
+        assertTrue(attempts.findByMeetingIdOrderById(stale.getId()).isEmpty());
+
+        var deleted = begin(recording(null));
+        meetings.deleteWithOriginals(deleted.getId());
+        assertTrue(attempts.findByMeetingIdOrderById(deleted.getId()).isEmpty());
+        begin(deleted);
+        assertFalse(meetings.existsById(deleted.getId()));
+        assertTrue(attempts.findByMeetingIdOrderById(deleted.getId()).isEmpty());
+
+        var rolledBack = recording(null);
+        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            begin(rolledBack); throw new IllegalStateException("synthetic failure");
+        }));
+        assertTrue(attempts.findByMeetingIdOrderById(rolledBack.getId()).isEmpty());
+        assertNull(meetings.findById(rolledBack.getId()).orElseThrow().getAttemptId());
+    }
+
+    @Test void namesCountAsSentOnlyInOrderAndOnlyForTheCurrentAttempt() {
+        var first = begin(recording(null)); String id = first.getAttemptId();
+        assertEquals(0, attempts.markSending(id, java.time.Instant.now())); // nothing frozen
+        assertEquals(1, attempts.freezeTerms(id, WORDS, "notice-1", "rules-1"));
+        assertEquals(0, attempts.freezeTerms(id, "[{\"text\":\"other\"}]", "notice-1", "rules-1"));
+        assertEquals(0, attempts.markAccepted(id)); // no receipt without a send
+        assertEquals(MeetingTranscriptAttempt.NOT_SENT, attempts.findByAttemptId(id).orElseThrow().getDelivery());
+        assertEquals(1, attempts.markUnused(id, "SYNTHETIC"));
+        assertEquals(1, attempts.markSending(id, java.time.Instant.now()));
+        var sending = attempts.findByAttemptId(id).orElseThrow();
+        assertEquals(MeetingTranscriptAttempt.UNCONFIRMED, sending.getDelivery());
+        assertEquals(WORDS, sending.getTermsJson()); assertNull(sending.getUnusedReason());
+        assertEquals(0, attempts.markUnused(id, "LATE")); // sent names cannot be written off as unused
+
+        meetings.failAttempt(first.getId(), id, "synthetic failure");
+        assertEquals(0, attempts.markAccepted(id));
+        var second = begin(meetings.findById(first.getId()).orElseThrow());
+        assertEquals(0, attempts.markAccepted(id)); // late receipt of the replaced attempt
+        assertEquals(1, attempts.freezeTerms(second.getAttemptId(), WORDS, "notice-1", "rules-1"));
+        assertEquals(1, attempts.markSending(second.getAttemptId(), java.time.Instant.now()));
+        assertEquals(1, attempts.markAccepted(second.getAttemptId()));
+        assertEquals(MeetingTranscriptAttempt.UNCONFIRMED, attempts.findByAttemptId(id).orElseThrow().getDelivery());
+        assertEquals(MeetingTranscriptAttempt.ACCEPTED, attempts.findByAttemptId(second.getAttemptId()).orElseThrow().getDelivery());
     }
 }

@@ -167,12 +167,25 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 `MeetingRecording.rowVersion` 给旧整行写入统一加乐观锁；`saveExisting` 只接受读到的版本，且不得发布正文。自动笔录用 `updateAutoInterview` 在项目/录音锁下比较原工作流状态和 attempt，只更新自动状态，不合并长任务读到的旧稿。损坏历史 JSON 原字节保留，`contentState=NEEDS_REVIEW`；有效空数组标 `EMPTY`，新成功静音也留一份原稿。历史上游任务号分别保留为 gateway/tingwu 字段，不据此猜服务商或生成时间。
 
 验证：`MeetingOriginalH2FileTest` 用旧应用实体集（排除新增快照表、移除新 row_version 列）创建实际文件库、关闭重开后升级；`MeetingOriginalPostgres14Test` 对专用本机PG14库执行相同事务用例，CI独立服务不依赖可跳过的系统PG探测。`MeetingRecordingFileAccessTest` 守原稿ACL，`ProjectDeleteCascadeTest` 守实际案卷删除链。
+
 # 案卷名单基础（dev-board#484，C＋D，0.101.0）
 
 `TranscriptVocabularyService` 保存明确选定的材料专名及人工词，读取已填的两项公司名称；材料走 `extractTextWithoutOcr`，不启动 OCR/模型。出处由服务端核验并记录文件 ID、提取内容/路径/版本指纹和 UTF-16 位置。每次预览和保存重新检查项目、文件当前权限、AI 禁止标记及版本；过期/不可读词不返回，已带出处的同名候选不能通过人工入口抹掉来源。人工词必须主动确认，不能推断人的记忆来源。名单最多 100 词，可排除单词；删除人工/材料条目与排除公司词分别处理。
 
 `ProjectTranscriptVocabulary` / `ProjectTranscriptConsent` 只在本机业务数据库保存，不属于 ProjectFile，也不加入云同步/手机目录。项目彻底删除在现有事务清理两表。`TranscriptConsentService` 只保存案卷、实际服务商、告知版本、来源规则及操作者的一次选择；默认关闭，相同范围不重复写入，撤回立即失效。选择记录不是发送许可。
 
-这一块没有 HTTP 入口或前端开关；`Preview.sendingAvailable` 固定为 false，既有转写不读这份名单，也不会标“已用词”。`rememberChoice` 暂为包内方法，只供后续受控接线。实际发送记录、分享/撤权后对派生转写正文的全入口检查在下一块补齐；统一发送判定须等 #2844 合入后接最终 `LocalAiPlaces`，不能自行增加本机判断。隐私文字上线且 B/F 有实际发送能力后才能开放开关。
+这一块没有 HTTP 入口或前端开关；`Preview.sendingAvailable` 固定为 false，既有转写不读这份名单，也不会标“已用词”。`rememberChoice` 暂为包内方法，只供后续受控接线。实际发送记录见下面「提交尝试」；分享/撤权后对派生转写正文的全入口检查在再下一块补齐；统一发送判定须等 #2844 合入后接最终 `LocalAiPlaces`，不能自行增加本机判断。隐私文字上线且 B/F 有实际发送能力后才能开放开关。
 
 验证：`TranscriptVocabularyServiceTest`、`TranscriptConsentServiceTest`；`MeetingOriginalH2FileTest`/`MeetingOriginalPostgres14Test` 同时验证新增表及回滚，`ProjectDeleteCascadeTest` 验证两表的项目删除与事务回滚。专项 CI 收录这些测试；存储与模拟权限检查不代表真实上游已使用名单。
+
+## 提交尝试（dev-board#484，C＋D，0.101.0）
+
+`MeetingTranscriptAttempt`：每次**真正重新提交**先由服务端生成 `attemptId`，与录音的「转写中」同一事务落库（`beginAttempt`），之后才出队或联系上游；被别的写入抢先、录音已删或事务回滚，都不留 attempt。按已有任务号恢复查询不算新提交，沿用原来那次。
+
+- `MeetingRecording.attemptId` 是最近一次提交，`transcriptAttemptId` 是**屏上这份正文**出自哪次；重转写失败时两者不同，判断正文来源只看后者。两列都不进接口返回；为空表示升级前的数据，没送过词单，不倒填。
+- 后台线程、失败收尾、任务号登记和发布都带 attemptId 比对。`inFlight` 是「会议 → attemptId」，旧线程只能摘自己的。**新增异步路径不许只按 meetingId 改状态**：成功走 `publishTranscript`，失败走 `failAttempt`。
+- 新原稿的 `attemptKey` 是 `attempt:<uuid>`；旧提交仍按上游任务号，两种不混用。
+- 词单随 attempt 冻结（`termsJson`）。`delivery` 只有 `NOT_SENT / UNCONFIRMED / ACCEPTED`；更新语句都带「仍是当前 attempt 且转写中」，返回 0 就是没生效，调用方不得继续发送。收到接受回执前不得标 `ACCEPTED`；未发送时实际词集为空，原因写在 `unusedReason`。目前没有发送能力，一律是 `NOT_SENT` ＋ `SENDING_UNAVAILABLE`。
+- 删录音、删案卷与原稿同一事务删 attempt（`deleteWithOriginals`、`PROJECT_SCOPED_ENTITIES`）。
+
+验证：`MeetingOriginalDatabaseTest`（H2 与 PG14 共用）、`MeetingTranscriptionLocalPathTest`、`ProjectDeleteCascadeTest`。
