@@ -2467,6 +2467,14 @@ export function getProject(projectId) {
   });
 }
 
+// 删这个案卷时还会一起删的、别处问不到的内容；回 { data: { assessments } }（只有负责人能问，dev-board#3020）
+export function getProjectAlsoDeleted(projectId) {
+  return request({
+    url: `/api/projects/${projectId}/also-deleted`,
+    method: 'GET',
+  });
+}
+
 // 重命名项目
 export function renameProject(projectId, name) {
   return request({

@@ -84,6 +84,8 @@ export default {
   "deleteRecordingsAlso": "También se eliminarán las transcripciones de las grabaciones de este expediente. Conservar la carpeta local no conserva las transcripciones sin exportar; exporta antes las que necesites.",
   "deleteAssistantMaybe": "No se ha podido comprobar si este expediente tiene un asistente de IA para clientes. Si lo tiene: al quitarlo de la Biblioteca de expedientes del equipo también se eliminan las preguntas de los clientes y las notas publicadas; si solo se elimina en este equipo, los clientes pueden seguir preguntando.",
   "deleteRecordingsHere": "También se eliminarán las transcripciones de las grabaciones de este expediente; exporta antes las que necesites.",
+  "deleteAssessmentsAlso": "También se eliminará el material de evaluación de protección de datos de este expediente y no se podrá recuperar; exporta antes los informes que necesites y guárdalos en otro lugar.",
+  "deleteAssessmentsMaybe": "No se ha podido comprobar si este expediente tiene material de evaluación de protección de datos. Si lo tiene, también se eliminará y no se podrá recuperar.",
   "deleteAssistantHere": "También se eliminarán las preguntas de los clientes al asistente de IA y las notas publicadas. Esta acción no se puede deshacer.",
   "deleteAssistantHereMaybe": "No se ha podido comprobar si este expediente tiene un asistente de IA para clientes. Si lo tiene, también se eliminarán las preguntas de los clientes y las notas publicadas.",
   "deleteKeeps": "Los registros de costes se conservan, sin contenido del expediente.",

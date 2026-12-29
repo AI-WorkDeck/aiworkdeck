@@ -84,6 +84,8 @@ export default {
   "deleteRecordingsAlso": "Bản chép lời các bản ghi âm của vụ việc này cũng sẽ bị xóa. Giữ lại thư mục trên máy cũng không giữ được bản chép lời chưa xuất; hãy xuất trước những bản bạn cần.",
   "deleteAssistantMaybe": "Không kiểm tra được vụ án này có trợ lý AI dành cho khách hàng hay không. Nếu có: khi xóa khỏi Thư viện vụ án nhóm, câu hỏi của khách hàng và các ghi chú đã phát hành cũng bị xóa; nếu chỉ xóa trên máy tính này, khách hàng vẫn có thể tiếp tục đặt câu hỏi.",
   "deleteRecordingsHere": "Bản chép lời các bản ghi âm của vụ việc này cũng sẽ bị xóa; hãy xuất trước những bản bạn cần.",
+  "deleteAssessmentsAlso": "Tài liệu đánh giá bảo vệ dữ liệu của vụ việc này cũng sẽ bị xóa và không thể khôi phục; hãy xuất trước các báo cáo bạn cần và lưu ở nơi khác.",
+  "deleteAssessmentsMaybe": "Không kiểm tra được vụ việc này có tài liệu đánh giá bảo vệ dữ liệu hay không. Nếu có, chúng cũng sẽ bị xóa và không thể khôi phục.",
   "deleteAssistantHere": "Các câu hỏi khách hàng đã gửi cho trợ lý AI và các ghi chú đã phát hành cũng sẽ bị xóa. Hành động này không thể hoàn tác.",
   "deleteAssistantHereMaybe": "Không kiểm tra được vụ án này có trợ lý AI dành cho khách hàng hay không. Nếu có, câu hỏi của khách hàng và các ghi chú đã phát hành cũng sẽ bị xóa.",
   "deleteKeeps": "Hồ sơ chi phí được giữ lại, không chứa nội dung vụ án.",

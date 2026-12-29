@@ -84,6 +84,8 @@ export default {
   "deleteRecordingsAlso": "Transkrip rakaman kes ini juga akan dipadamkan. Mengekalkan folder setempat tidak mengekalkan transkrip yang belum dieksport; eksport dahulu yang anda perlukan.",
   "deleteAssistantMaybe": "Tidak dapat menyemak sama ada kes ini mempunyai pembantu AI untuk pelanggan. Jika ada: mengalih keluar daripada Pustaka Kes Pasukan juga memadamkan soalan pelanggan dan nota yang telah diterbitkan; jika dipadam pada komputer ini sahaja, pelanggan masih boleh bertanya.",
   "deleteRecordingsHere": "Transkrip rakaman kes ini juga akan dipadamkan; eksport dahulu yang anda perlukan.",
+  "deleteAssessmentsAlso": "Bahan penilaian perlindungan data kes ini juga akan dipadamkan dan tidak boleh dipulihkan; eksport dahulu laporan yang anda perlukan dan simpan di tempat lain.",
+  "deleteAssessmentsMaybe": "Tidak dapat menyemak sama ada kes ini mempunyai bahan penilaian perlindungan data. Jika ada, bahan itu juga akan dipadamkan dan tidak boleh dipulihkan.",
   "deleteAssistantHere": "Soalan pelanggan kepada pembantu AI dan nota yang telah diterbitkan juga akan dipadamkan. Tindakan ini tidak boleh dibatalkan.",
   "deleteAssistantHereMaybe": "Tidak dapat menyemak sama ada kes ini mempunyai pembantu AI untuk pelanggan. Jika ada, soalan pelanggan dan nota yang telah diterbitkan juga akan dipadamkan.",
   "deleteKeeps": "Rekod kos disimpan, tanpa sebarang kandungan kes.",

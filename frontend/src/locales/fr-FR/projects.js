@@ -84,6 +84,8 @@ export default {
   "deleteRecordingsAlso": "Les transcriptions des enregistrements de ce dossier seront aussi supprimées. Conserver le dossier local ne conserve pas les transcriptions non exportées ; exportez d'abord celles dont vous avez besoin.",
   "deleteAssistantMaybe": "Impossible de vérifier si ce dossier a un assistant IA pour les clients. Si c'est le cas : le retrait de la bibliothèque de dossiers d'équipe supprime aussi les questions des clients et les notes publiées ; une suppression sur cet ordinateur uniquement laisse les clients continuer à poser des questions.",
   "deleteRecordingsHere": "Les transcriptions des enregistrements de ce dossier seront aussi supprimées ; exportez d'abord celles dont vous avez besoin.",
+  "deleteAssessmentsAlso": "Les documents d'analyse d'impact sur la protection des données de ce dossier seront aussi supprimés, de façon irréversible ; exportez d'abord les rapports dont vous avez besoin et enregistrez-les ailleurs.",
+  "deleteAssessmentsMaybe": "Impossible de vérifier si ce dossier contient des documents d'analyse d'impact sur la protection des données. Si c'est le cas, ils seront aussi supprimés, de façon irréversible.",
   "deleteAssistantHere": "Les questions posées par les clients à l'assistant IA et les notes publiées seront aussi supprimées. Cette action est irréversible.",
   "deleteAssistantHereMaybe": "Impossible de vérifier si ce dossier a un assistant IA pour les clients. Si c'est le cas, les questions des clients et les notes publiées seront aussi supprimées.",
   "deleteKeeps": "Les relevés de coûts sont conservés, sans aucun contenu du dossier.",

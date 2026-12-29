@@ -232,7 +232,7 @@ import { errorText } from '@/utils/errorToast.js'
  * 首次登录的「可选组件」面板随启动落点一起搬去了工作台的 onLoad（本面板不一定是启动时
  * 挂着的那个左栏面板）；当日事项摘要同理搬去工作台 mounted。
  */
-import { getMyProjects, getProject, deleteProject, renameProject, getProjectMembers, removeProjectMember, getCurrentUser as getCurrentUserApi, getCloudStatus, checkCloud, getCloudMembers, removeFromCaseLibrary, getMeetingRecordings } from '@/services/api.js'
+import { getMyProjects, getProject, deleteProject, renameProject, getProjectMembers, removeProjectMember, getCurrentUser as getCurrentUserApi, getCloudStatus, checkCloud, getCloudMembers, removeFromCaseLibrary, getMeetingRecordings, getProjectAlsoDeleted } from '@/services/api.js'
 import { showDialog, showSheet } from '@/utils/dialog.js'
 import { confirmProjectDelete, deleteProjectWithLibrary } from '@/utils/caseLibraryDelete.js'
 import { clientAgentProject, serverClientAgent, setClientAgentStatus } from '@/services/clientAgent.js'
@@ -638,7 +638,7 @@ export default {
       if (localProjectId) this.goToProject(localProjectId)
     },
     async handleDeleteProject(projectId) {
-      const { confirm, removeFromLibrary, assistantOpen } = await confirmProjectDelete(projectId, { getStatus: getCloudStatus, check: checkCloud, getMembers: getCloudMembers, getAssistant: clientAgentProject, getServerAssistant: serverClientAgent, getProject, dialog: showDialog, getMeetings: getMeetingRecordings, t: (k, p) => this.$t(k, p) })
+      const { confirm, removeFromLibrary, assistantOpen } = await confirmProjectDelete(projectId, { getStatus: getCloudStatus, check: checkCloud, getMembers: getCloudMembers, getAssistant: clientAgentProject, getServerAssistant: serverClientAgent, getProject, dialog: showDialog, getMeetings: getMeetingRecordings, getAlsoDeleted: getProjectAlsoDeleted, t: (k, p) => this.$t(k, p) })
       if (!confirm) return
       this.deletingProjectId = projectId
       try {
