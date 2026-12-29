@@ -6,6 +6,7 @@ export default {
   "contracts": "{amount} 大約能審 {count} 份 10 頁左右的合同",
   "laws": "{amount} 大約能查 {count} 次法規或案例",
   "aiUse": "{monthly} 的 AI 用量，每週最多 {weekly}",
+  "aiUseNoWeek": "每 30 天 {monthly} 的 AI 用量",
   "storage": "{size} 雲端空間",
   "listTitle": "每項多少錢",
   "law": "法規、案例檢索",

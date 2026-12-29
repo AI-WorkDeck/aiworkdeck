@@ -42,7 +42,7 @@ const computed = { ...member('isCnSite'), ...member('walletCurrencySymbol'), ...
 /** Vue's own output only: a tag becomes a space, a comment nothing */
 const textOf = (html) => html.split('<').map((part, i) => (i === 0 ? part : (part.startsWith('!--') ? '' : ' ') + part.slice(part.indexOf('>') + 1))).join('')
 async function show(site, all, data = {}) {
-  const app = Vue.createSSRApp({ ssrRender, data: () => page(site, data), computed, methods: { ...member('subscriptionAmount'), formatUsageTime: (v) => v, tierDisplayName: (t) => t.key } })
+  const app = Vue.createSSRApp({ ssrRender, data: () => page(site, data), computed, methods: { ...member('subscriptionAmount'), hasWeeklyLimit: prices.hasWeeklyLimit, formatUsageTime: (v) => v, tierDisplayName: (t) => t.key } })
   app.component('SettingsSection', { props: ['title', 'description'], render() { return Vue.h('section', [this.title, '|', this.description, '|', this.$slots.default?.()]) } })
   app.config.globalProperties.$t = words(all)
   app.config.globalProperties.$i18n = { locale: all === zh ? 'zh-CN' : 'en-US' }
@@ -83,6 +83,9 @@ test('a running plan: used and included in the currency of the site', async () =
   assert.match(text, /本周期：¥123\.45 \/ ¥745/)
   assert.match(text, /本周：¥0 \/ ¥200/)
   assert.match(await show('intl', en, { subscription: { ...plan, monthlyLimitCents: null } }), /This period: \$123\.45 \/ —/)
+  const noWeek = await show('intl', en, { subscription: { ...plan, monthlyUsedCents: 500, monthlyLimitCents: 2000, weeklyLimitCents: 2000 } })
+  assert.match(noWeek, /This period: \$5 \/ \$20/)
+  assert.doesNotMatch(noWeek, /This week/)
 })
 
 test('levels: shown in percent, and not at all when the account has none', async () => {

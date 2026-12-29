@@ -406,8 +406,8 @@
             <SettingsSection v-if="subscription && plan" :title="plan.title" :description="$t('admin.subscriptionSeparate')">
               <view v-if="subscription.active" class="provider-card">
                 <text class="provider-name">{{ $t('admin.subscriptionMonth', { used: subscriptionAmount(subscription.monthlyUsedCents), limit: subscriptionAmount(subscription.monthlyLimitCents) }) }}</text>
-                <text class="account-note">{{ $t('admin.subscriptionWeek', { used: subscriptionAmount(subscription.weeklyUsedCents), limit: subscriptionAmount(subscription.weeklyLimitCents) }) }}</text>
-                <text class="account-note">{{ $t('admin.subscriptionReset', { date: formatUsageTime(subscription.weeklyEnd) }) }}</text>
+                <text v-if="hasWeeklyLimit(subscription.monthlyLimitCents, subscription.weeklyLimitCents)" class="account-note">{{ $t('admin.subscriptionWeek', { used: subscriptionAmount(subscription.weeklyUsedCents), limit: subscriptionAmount(subscription.weeklyLimitCents) }) }}</text>
+                <text v-if="hasWeeklyLimit(subscription.monthlyLimitCents, subscription.weeklyLimitCents)" class="account-note">{{ $t('admin.subscriptionReset', { date: formatUsageTime(subscription.weeklyEnd) }) }}</text>
                 <text class="account-note">{{ $t('admin.subscriptionEnds', { date: formatUsageTime(subscription.periodEnd) }) }}</text>
                 <text class="account-note">{{ $t(subscription.walletFallbackEnabled ? 'admin.subscriptionFallbackOn' : 'admin.subscriptionFallbackOff') }}</text>
                 <text v-if="isBqtBilling" class="account-note">{{ $t('admin.bqtPayInApp') }}</text>
@@ -420,7 +420,7 @@
                 <text class="account-note">{{ plan.inactiveNote }}</text>
                 <!-- 首次价和之后的价总是一起写；官网没答的那一行不显示（dev-board#2827） -->
                 <text v-if="pro" class="account-note">{{ pro.intro ? $t('prices.proTerms', pro) : $t('prices.proPrice', { price: pro.standard }) }}</text>
-                <text v-if="proContents.aiUse" class="account-note">{{ $t('prices.aiUse', proContents.aiUse) }}</text>
+                <text v-if="proContents.aiUse" class="account-note">{{ $t(proContents.aiUse.weekly ? 'prices.aiUse' : 'prices.aiUseNoWeek', proContents.aiUse) }}</text>
                 <text v-if="proContents.storage" class="account-note">{{ $t('prices.storage', { size: proContents.storage }) }}</text>
                 <text class="account-note">{{ $t('prices.noRenewal') }}</text>
                 <text v-if="isBqtBilling" class="account-note">{{ $t('admin.bqtPayInApp') }}</text>
@@ -1132,7 +1132,7 @@ import { shouldPromptNameNudge } from '@/utils/identityProfile.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import RechargeDialog from '@/components/RechargeDialog.vue'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
-import { amount, currencySymbol, proPrices, proIncludes } from '@/utils/prices.js'
+import { amount, currencySymbol, proPrices, proIncludes, hasWeeklyLimit } from '@/utils/prices.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
 import PersonalWorkLogPanel from '@/components/userprofile/PersonalWorkLogPanel.vue'
@@ -1878,6 +1878,7 @@ export default {
     }
   },
   methods: {
+    hasWeeklyLimit,
     isReferencePrice,
     scrollToOcr() {
       this.$nextTick(() => setTimeout(() => {

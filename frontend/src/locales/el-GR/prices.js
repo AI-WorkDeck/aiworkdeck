@@ -6,6 +6,7 @@ export default {
   "contracts": "Με {amount} ελέγχετε περίπου {count} συμβάσεις των 10 σελίδων",
   "laws": "Με {amount} κάνετε περίπου {count} αναζητήσεις νόμων ή υποθέσεων",
   "aiUse": "Χρήση AI αξίας {monthly}, έως {weekly} την εβδομάδα",
+  "aiUseNoWeek": "Χρήση AI αξίας {monthly} κάθε 30 ημέρες",
   "storage": "{size} χώρος στο cloud",
   "listTitle": "Πόσο κοστίζει το καθένα",
   "law": "Αναζήτηση νόμων ή υποθέσεων",

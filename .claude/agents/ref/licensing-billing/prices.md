@@ -9,6 +9,8 @@
 - **应用里不写死任何价格**。唯一算法在 `frontend/src/utils/prices.js`（与官网价格页同一套取整），数字来自 `GET /api/gateway/pricing`
   的 `services[]` 与可选的 `offers`（`contractReviewCents`、`pro.monthlyLimitCents`、`pro.weeklyLimitCents`、`pro.cloudStorageBytes`），
   Pro 价格来自 `subscription.introOffer`。官网没回答、字段缺失或 ≤0，就少一行，绝不显示旧数或 0。
+- **每周上限不是每个站点都有**（dev-board#2991）：国际站 Pro 每 30 天 20 Credits，没有每周上限，官网把 `weeklyLimitCents` 写成与每 30 天的数相同。
+  `hasWeeklyLimit(monthly, weekly)` 判断：周上限 ≥ 月额度就不提「每周」，用 `prices.aiUseNoWeek`，设置页也不显示那一行。改价前买的人仍带旧的周上限，照旧显示。
 - **首次价与标准价永远一起出现**（「前 3 次 ¥9.9，之后 ¥149」）；首次价用完的人只看到标准价。
 - **金额按站点写 ¥ / $**，前端 `currencySymbol(site)`，后端 `SiteProfile.currencySymbol()`；站点未知时不写金额。
   界面上不出现 Credits / 积分 / 额度（包晴天积分除外），护栏 `frontend/tests/account/money-words.test.mjs`。
