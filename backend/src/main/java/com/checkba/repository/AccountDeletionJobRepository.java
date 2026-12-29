@@ -48,6 +48,11 @@ public interface AccountDeletionJobRepository extends JpaRepository<AccountDelet
             + "and j.status = 'ACCEPTED' and j.requestedAt < :before order by j.requestedAt")
     List<AccountDeletionJob> acceptedBefore(String site, String instance, Instant before);
 
+    /** Decided closures not finished yet, once the requests still running at the time have had time to end. */
+    @Query("select j.id from AccountDeletionJob j where j.siteId = :site and j.instanceId = :instance "
+            + "and j.status in ('REGISTERED', 'RUNNING', 'BLOCKED') and j.ownershipDecidedAt is not null and j.closedAt < :before order by j.closedAt")
+    List<String> executable(String site, String instance, Instant before);
+
     /** Whether this person's closure has been accepted, so they can no longer be anyone's new project owner. */
     @Query("select count(j) > 0 from AccountDeletionJob j where j.siteId = :site and j.instanceId = :instance "
             + "and j.userId = :user and j.status not in ('PREPARING', 'ABORTED')")

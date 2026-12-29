@@ -8,7 +8,7 @@ import lombok.Setter;
 import java.time.Instant;
 
 /**
- * Registration only. No cascade to accounts or projects, and no automatic executor.
+ * No cascade to accounts or projects. {@code AccountDeletionExecutor} works through it when switched on.
  * One row per closed local account and instance; there is no per-record child table (12-29 decision 7).
  * One website event can close several local accounts. userId is required because a unique constraint never matches NULLs.
  */

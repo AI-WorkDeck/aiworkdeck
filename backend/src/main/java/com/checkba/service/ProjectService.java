@@ -579,6 +579,114 @@ public class ProjectService {
         });
     }
 
+    /**
+     * What came of deleting a project of a closed account.
+     *
+     * @param done  the project is gone; false when it no longer is plainly that person's alone, and nothing was touched
+     * @param left  under the kept copies of this number, what is not known to be this project's (relative to the storage root)
+     */
+    public record ClosureDeletion(boolean done, List<String> left) {}
+
+    /**
+     * Deletes one project of an account that is already gone (dev-board#2715), after checking everything once more under
+     * the project's lock. There is no account row and no quota to settle any more.
+     *
+     * @param untouched whether still nobody else has had to do with the project; asked inside the same transaction
+     */
+    @Transactional
+    public ClosureDeletion deleteForClosedAccount(Long id, Long ownerId, String expectedUid, java.util.function.BooleanSupplier untouched) {
+        ClosureDeletion[] result = {new ClosureDeletion(false, List.of())};
+        workSessions.runProjectDeletion(id, () -> {
+            Project project = entityManager.find(Project.class, id, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            if (project == null) {
+                result[0] = new ClosureDeletion(true, List.of());
+                return;
+            }
+            if (!java.util.Objects.equals(expectedUid, project.getUid()) || !ownerId.equals(project.getUserId())
+                    || !Project.OWNER_UNVERIFIED.equals(project.getOwnerState()) || StringUtils.hasText(project.getLocalRoot())
+                    || !project.isHiddenWorkspace() && project.getFirmId() != null
+                    || !untouched.getAsBoolean() || !storedInItsOwnFolder(id)) return;
+            boolean ownsHistory = projectRepoService.ownsRepository(id);
+            String memoryRepoKey = com.checkba.version.memory.MemoryRealm.project(id).repoKey();
+            for (Path path : List.of(storageResolver.projectRoot(id), projectRepoService.gitDir(id), projectRepoService.objects().projectRoot(id),
+                    memoryRepoService.gitDir(memoryRepoKey), memoryRepoService.workTree(memoryRepoKey))) requireCloudPath(path);
+            List<String> only = new java.util.ArrayList<>(), left = new java.util.ArrayList<>();
+            sortKeptCopies(id, ownerId, only, left);
+            if (!ownsHistory) left.add("repos/project-" + id + ".git");
+            cleanups.begin(id);
+            cleanups.register(id, true, ownsHistory, false, true, List.of(), only);
+            deleteRows(id);
+            projectRepository.deleteById(id);
+            storageResolver.invalidate(id);
+            result[0] = new ClosureDeletion(true, left);
+        });
+        return result[0];
+    }
+
+    /** Never follow a persisted storage key into another project or out of the storage root. */
+    private boolean storedInItsOwnFolder(Long id) {
+        return projectFileRepository.findByProjectId(id).stream().map(ProjectService::storageKey).filter(java.util.Objects::nonNull)
+                .allMatch(key -> key.startsWith("projects/" + id + "/") && !key.contains("\\")
+                        && !java.util.Arrays.asList(key.split("/")).contains(".."));
+    }
+
+    /**
+     * The two folders of kept copies are named after the project's number only, and numbers start over with a new
+     * database. The names inside follow from this project's own files; anything else there is not known to be its.
+     */
+    private void sortKeptCopies(Long id, Long ownerId, List<String> own, List<String> others) {
+        java.util.Set<String> files = new java.util.HashSet<>(), inputs = new java.util.HashSet<>(), mirrors = new java.util.HashSet<>();
+        for (var file : projectFileRepository.findByProjectId(id)) {
+            if (StringUtils.hasText(file.getUid())) {
+                files.add(sha256(file.getUid()));
+                inputs.add(sha256(ownerId + ":" + file.getUid()));
+            }
+            String key = storageKey(file);
+            if (key == null) continue;
+            mirrors.add(com.checkba.service.mobile.DocumentMirrorWriter.keptKey(id, key));
+            mirrors.add(com.checkba.service.mobile.DocumentMirrorWriter.stateKey(id, key));
+        }
+        String mirror = com.checkba.service.mobile.DocumentMirrorWriter.KEPT_ROOT + "/" + id, kept = "retained-originals/" + id;
+        for (String name : names(mirror)) (mirrors.contains(mirror + "/" + name) ? own : others).add(mirror + "/" + name);
+        for (String name : names(kept)) {
+            String path = kept + "/" + name;
+            if (name.equals("drafts")) {
+                for (String actor : names(path)) for (String file : names(path + "/" + actor))
+                    (files.contains(file) ? own : others).add(path + "/" + actor + "/" + file);
+            } else if (name.equals("input-recovery")) {
+                for (String input : names(path)) (inputs.contains(input) ? own : others).add(path + "/" + input);
+            } else if (!name.equals(".lock")) {
+                java.util.regex.Matcher file = KEPT_ORIGINAL.matcher(name);
+                (file.matches() && files.contains(file.group(1)) ? own : others).add(path);
+            }
+        }
+    }
+
+    /** One file's kept original, a damaged copy of it, or the note that it was put back. */
+    private static final java.util.regex.Pattern KEPT_ORIGINAL =
+            java.util.regex.Pattern.compile("(?:\\.damaged-|\\.restored-)?([0-9a-f]{64})(?:-[0-9a-f-]{36})?");
+
+    private List<String> names(String directory) {
+        Path dir = storageResolver.globalRoot().resolve(directory);
+        if (!Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return List.of();
+        requireCloudPath(dir);
+        if (!Files.isDirectory(dir)) return List.of("");
+        try (var entries = Files.list(dir)) {
+            return entries.map(p -> p.getFileName().toString()).sorted().toList();
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static String sha256(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private void deleteProjectLocked(Long id) { deleteProjectLocked(id, false, false); }
 
     private void deleteProjectLocked(Long id, boolean cloudCleanup, boolean metadataOnly) {

@@ -116,9 +116,10 @@ public class ProjectCleanupService {
      * @param directoryMark 通知云端把这个案卷从账号目录里去掉
      * @param quiet         注销授权的清理：不算普通删除，不通知本地监听
      * @param keys          案卷目录之外的存储对象
+     * @param only          留底目录里只删这几处（相对存储根）；null 为整个目录。注销时用：同号旧案卷留下的不能一起删
      */
     record Leftovers(boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys,
-                     Map<Parent, List<String>> ids) {
+                     Map<Parent, List<String>> ids, List<String> only) {
         Set<String> conversations() {
             Set<String> all = new HashSet<>(ids.getOrDefault(Parent.CONVERSATION, List.of()));
             all.addAll(ids.getOrDefault(Parent.RUN_CONVERSATION, List.of()));
@@ -178,13 +179,17 @@ public class ProjectCleanupService {
 
     /** 在删除事务里、删行之前登记，和删除一起提交或一起作罢。 */
     public void register(long id, boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys) {
+        register(id, ownFiles, ownsHistory, directoryMark, quiet, keys, null);
+    }
+
+    void register(long id, boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys, List<String> only) {
         Map<Parent, List<String>> ids = new LinkedHashMap<>();
         for (Parent parent : Parent.values()) {
             List<String> found = entityManager.createQuery(parent.ids, Object.class).setParameter("pid", id).getResultList()
                     .stream().map(String::valueOf).toList();
             if (!found.isEmpty()) ids.put(parent, found);
         }
-        Leftovers left = new Leftovers(ownFiles, ownsHistory, directoryMark, quiet, keys, ids);
+        Leftovers left = new Leftovers(ownFiles, ownsHistory, directoryMark, quiet, keys, ids, only);
         ProjectCleanup row = new ProjectCleanup();
         row.setProjectId(id);
         try {
@@ -279,7 +284,9 @@ public class ProjectCleanupService {
         String number = Long.toString(id);
         boolean done = true;
         if (left.ownFiles()) done &= step(id, "files", () -> deleteTree(root.resolve("projects").resolve(number)));
-        for (Path dir : List.of(root.resolve(DocumentMirrorWriter.KEPT_ROOT).resolve(number), root.resolve("retained-originals").resolve(number)))
+        List<Path> kept = left.only() != null ? left.only().stream().map(root::resolve).toList()
+                : List.of(root.resolve(DocumentMirrorWriter.KEPT_ROOT).resolve(number), root.resolve("retained-originals").resolve(number));
+        for (Path dir : kept)
             done &= step(id, "originals", () -> deleteTree(dir));
         if (left.ownsHistory()) {
             done &= step(id, "history", () -> deleteTree(repos.gitDir(id)));

@@ -246,7 +246,7 @@ public class AccountClosureRegister {
     }
 
     /** Any sign that somebody other than the owner has had to do with this project, whether or not they still do. */
-    private boolean hasTraces(Long project, Long owner) {
+    boolean hasTraces(Long project, Long owner) {
         for (String others : List.of(
                 "ProjectMember x where x.projectId = :project and x.userId <> :owner",
                 "ImConversation x where x.projectId = :project or (x.agentProjectId = :project and x.ownerId <> :owner)",
@@ -295,7 +295,7 @@ public class AccountClosureRegister {
     /** With the time: the website's numbers start over when its database is restored. */
     private static String eventId(SignInChange notice) { return "signin-change:" + notice.id() + ":" + notice.at().toEpochMilli(); }
 
-    private ObjectNode read(String checkpoint) {
+    ObjectNode read(String checkpoint) {
         try {
             return checkpoint == null ? json.createObjectNode() : (ObjectNode) json.readTree(checkpoint);
         } catch (JsonProcessingException e) {
