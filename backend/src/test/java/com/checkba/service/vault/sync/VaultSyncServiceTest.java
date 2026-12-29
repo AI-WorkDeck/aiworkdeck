@@ -292,9 +292,10 @@ class VaultSyncServiceTest {
             var folders = new com.checkba.service.vault.VaultLocalAiFolders(vault, mock(SystemSettingService.class), null, true);
             assertTrue(folders.state().unreadable());
 
-            // the folder named after the note disappears between two scans
-            Path gone = vault.root().resolve(note);
-            org.springframework.test.util.ReflectionTestUtils.setField(vault, "root", gone.resolveSibling("missing"));
+            // the disk fails while the vault is scanned again
+            org.springframework.test.util.ReflectionTestUtils.setField(vault, "index", mock(com.checkba.service.vault.VaultLinkIndex.class, i -> {
+                throw new java.nio.file.NoSuchFileException(vault.root().resolve(note).toString());
+            }));
             org.springframework.test.util.ReflectionTestUtils.setField(vault, "pendingRebuild", true);
             org.springframework.test.util.ReflectionTestUtils.invokeMethod(vault, "flushPending");
 

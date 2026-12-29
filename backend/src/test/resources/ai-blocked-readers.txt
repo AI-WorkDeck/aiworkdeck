@@ -187,7 +187,7 @@ MeetingTranscriptionService 4
 VaultService 10
 VaultSyncEngine 4
 VaultSyncState 3
-VaultLocalAiFolders 3
+VaultLocalAiFolders 5
 
 [a phone capture while it is uploaded, before it has a record that could be marked]
 MobileCaptureOrganizationEngine 4

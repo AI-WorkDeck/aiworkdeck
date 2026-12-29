@@ -65,6 +65,8 @@ public class EvalCase {
      * 写 "office" 才能断言 Office/WPS 任务窗格那一族的可见性（dev-board#818）。
      */
     public String clientCapability;
+    /** 从手机或网页远程发起的一轮（dev-board#1918）：只读。 */
+    public boolean remoteReadOnly;
     /** 可选：Office 会话的宿主（word / excel / powerpoint），仅 clientCapability=office 时有意义，缺省 word */
     public String officeHost;
     /**

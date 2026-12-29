@@ -248,6 +248,9 @@ class PluginHostImpl implements PluginHost {
         if (f.assistantChatPolicy != null && f.assistantChatPolicy.isAssistantWorkspace(c.projectId())) {
             throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
         }
+        if (com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) {
+            throw new IllegalArgumentException(com.checkba.service.mobile.RemoteTurnPolicy.refusal());
+        }
         return c;
     }
 
