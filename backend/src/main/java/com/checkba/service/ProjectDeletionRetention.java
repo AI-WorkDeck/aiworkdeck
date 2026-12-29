@@ -73,6 +73,7 @@ public final class ProjectDeletionRetention {
             Map.entry("列 MobileCloudReceipt.projectUid", "留：手机上传回执，没有内容，理由同 KEPT"),
             Map.entry("列 ImAttachment.sourceProjectUid", "留：发进聊天的附件属于那个聊天，这里只记它从哪个案卷来"),
             Map.entry("列 MobileProjectDir.projectUid", "删：桌面删案卷后通知云端撤下这一行（MobileDirectoryPurgeMarkers）"),
+            Map.entry("列 ImConversation.agentScopeKey", "同一行的 agentProjectId 指向案卷；要删，由 dev-board#3032 处理"),
             // 下面这些在云端，projectKey 是那台电脑上的案卷编号，和云端自己的案卷无关
             Map.entry("列 MobileProjectDir.projectKey", "删：同上"),
             Map.entry("列 MobileProjectManifest.projectKey", "删：同上"),

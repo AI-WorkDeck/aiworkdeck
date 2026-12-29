@@ -147,6 +147,7 @@ test('a failed removal (offline) says why and offers try again / delete only her
 // dev-board#3020: the assistant goes with the library copy; a copy that stays keeps answering clients
 const assistant = (remote) => async () => ({ draft: {}, linked: true, remote })
 const OPEN = { exists: true, status: 'ACTIVE' }
+const KEEPS = '\nprojects.deleteKeeps'
 async function confirmWith(status, getAssistant, answer = { confirm: true, option: false }) {
   let shown
   const r = await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers: clientsOnly, getAssistant, dialog: async (o) => { shown = o; return answer }, t })
@@ -157,35 +158,63 @@ test('the confirm says clients\' questions and the published notes go too, only 
   const owner = { linked: true, myRole: 'OWNER' }
   const plain = 'projects.deleteConfirmContent'
   for (const remote of [OPEN, { exists: true, status: 'PAUSED' }]) {
-    assert.equal((await confirmWith(owner, assistant(remote))).shown.content, plain + '\nprojects.deleteAssistantAlso')
+    assert.equal((await confirmWith(owner, assistant(remote))).shown.content, plain + '\nprojects.deleteAssistantAlso' + KEEPS)
   }
-  assert.equal((await confirmWith(owner, assistant({ exists: false }))).shown.content, plain)
+  assert.equal((await confirmWith(owner, assistant({ exists: false }))).shown.content, plain + KEEPS)
   for (const unreadable of [async () => { throw new Error('offline') }, async () => ({ linked: true, remoteError: 'offline' }), async () => null]) {
     const { r, shown } = await confirmWith(owner, unreadable)
-    assert.equal(shown.content, plain + '\nprojects.deleteAssistantMaybe', 'unreadable: say what would happen, never that there is none')
+    assert.equal(shown.content, plain + '\nprojects.deleteAssistantMaybe' + KEEPS, 'unreadable: say what would happen, never that there is none')
     assert.deepEqual(r, { confirm: true, removeFromLibrary: false })
   }
   const never = async () => { throw new Error('not asked') }
-  assert.equal((await confirmWith({ linked: false }, never)).shown.content, plain)
-  assert.equal((await confirmWith({ linked: true, removed: true, myRole: 'OWNER' }, never)).shown.content, plain)
+  assert.equal((await confirmWith({ linked: false }, never)).shown.content, plain + KEEPS)
+  assert.equal((await confirmWith({ linked: true, removed: true, myRole: 'OWNER' }, never)).shown.content, plain + KEEPS)
 })
 
-// Transcripts live in the database: keeping the folder does not keep them.
+// Transcripts live in the database: keeping the folder does not keep them. Without a folder of the lawyer's own, no word about one.
 test('the confirm says recording transcripts go too, only when the case has recordings', async () => {
-  const ask = async (status, getMeetings) => {
+  const ask = async (status, getMeetings, localRoot) => {
     let shown
-    const r = await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers: clientsOnly, getAssistant: assistant(OPEN), getMeetings, dialog: async (o) => { shown = o; return { confirm: true, option: false } }, t })
+    const r = await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers: clientsOnly, getAssistant: assistant(OPEN), getMeetings, getProject: async () => { if (localRoot === 'unreadable') throw new Error('offline'); return { localRoot } }, dialog: async (o) => { shown = o; return { confirm: true, option: false } }, t })
     assert.equal(r.confirm, true)
-    return shown.content.split('\n')
+    return shown.content.split('\n').map((k) => k.replace('projects.delete', ''))
   }
   const asked = []
   const some = async (id) => { asked.push(id); return { meetings: [{ id: 1 }] } }
-  assert.deepEqual(await ask({ linked: false }, some), ['projects.deleteConfirmContent', 'projects.deleteRecordingsAlso'], 'also without a library copy')
-  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some), ['projects.deleteConfirmContent', 'projects.deleteRecordingsAlso', 'projects.deleteAssistantAlso'])
-  assert.deepEqual(asked, [7, 7])
+  assert.deepEqual(await ask({ linked: false }, some, '/synthetic/folder'), ['ConfirmContent', 'RecordingsAlso', 'Keeps'], 'also without a library copy')
+  assert.deepEqual(await ask({ linked: false }, some, null), ['ConfirmContent', 'RecordingsHere', 'Keeps'], 'no folder to keep')
+  assert.deepEqual(await ask({ linked: false }, some, 'unreadable'), ['ConfirmContent', 'RecordingsHere', 'Keeps'])
+  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some, '/synthetic/folder'), ['ConfirmContent', 'RecordingsAlso', 'AssistantAlso', 'Keeps'])
+  assert.deepEqual(asked, [7, 7, 7, 7])
   for (const none of [async () => ({ meetings: [] }), async () => null, async () => { throw new Error('offline') }, undefined]) {
-    assert.deepEqual(await ask({ linked: false }, none), ['projects.deleteConfirmContent'])
+    assert.deepEqual(await ask({ linked: false }, none), ['ConfirmContent', 'Keeps'])
   }
+})
+
+// dev-board#3020: on a server's own web pages the case is the library copy itself, so its assistant is read there.
+test('deleting on the server itself says the assistant goes too', async () => {
+  const on = async (status, getServerAssistant) => {
+    let shown
+    const r = await confirmProjectDelete(7, {
+      getStatus: async () => { if (!status) throw new Error('down'); return { data: status } }, getMembers: clientsOnly, getAssistant: assistant({ exists: false }),
+      getServerAssistant, dialog: async (o) => { shown = o; return { confirm: true, option: false } }, t,
+    })
+    return { r, lines: shown.content.split('\n').map((k) => k.replace('projects.delete', '')) }
+  }
+  const asked = []
+  const there = async (id) => { asked.push(id); return OPEN }
+  const gone = { confirm: true, removeFromLibrary: false }
+  for (const status of [{ linked: false }, null]) {
+    assert.deepEqual(await on(status, there), { r: gone, lines: ['ConfirmContent', 'AssistantHere', 'Keeps'] })
+  }
+  assert.deepEqual(asked, [7, 7])
+  assert.deepEqual((await on({ linked: false }, async () => ({ exists: false }))).lines, ['ConfirmContent', 'Keeps'])
+  const desktop = async () => { throw Object.assign(new Error('Not found'), { status: 404 }) }
+  assert.deepEqual((await on({ linked: false }, desktop)).lines, ['ConfirmContent', 'Keeps'], 'a computer has no assistants of its own')
+  const down = async () => { throw Object.assign(new Error('down'), { status: 500 }) }
+  assert.deepEqual((await on({ linked: false }, down)).lines, ['ConfirmContent', 'AssistantHereMaybe', 'Keeps'])
+  const never = async () => { throw new Error('not asked') }
+  assert.deepEqual((await on({ linked: true, myRole: 'OWNER' }, never)).lines, ['ConfirmContent', 'Keeps'], 'a linked computer asks the library instead')
 })
 
 test('an assistant left on is reported to whoever can turn it off: the owner, or the colleague who published it', async () => {
@@ -193,7 +222,7 @@ test('an assistant left on is reported to whoever can turn it off: the owner, or
   assert.equal((await confirmWith({ linked: true, myRole: 'OWNER' }, assistant({ exists: true, status: 'PAUSED' }))).r.assistantOpen, undefined)
   const colleague = await confirmWith({ linked: true, myRole: 'EDITOR' }, assistant(OPEN))
   assert.equal(colleague.r.assistantOpen, undefined)
-  assert.equal(colleague.shown.content, 'projects.deleteConfirmContent', 'a colleague cannot remove the library copy')
+  assert.equal(colleague.shown.content, 'projects.deleteConfirmContent' + KEEPS, 'a colleague cannot remove the library copy')
   assert.equal((await confirmWith({ linked: true, myRole: 'EDITOR' }, assistant({ ...OPEN, publishedByMe: true }))).r.assistantOpen, true)
   assert.deepEqual(await assistantState(7, assistant(OPEN)), { state: 'open', mine: false })
 })
@@ -243,14 +272,16 @@ test('both delete entry points and the Clients list use the library removal', ()
   for (const rel of ['components/project-list/ProjectListPane.vue', 'components/welcome/FolderCatalog.vue']) {
     const src = read(rel)
     assert.match(src, /confirmProjectDelete\([^)]*check: checkCloud, getMembers: getCloudMembers/, rel)
-    assert.match(src, /getCloudMembers, getAssistant: clientAgentProject, dialog/, rel)
+    assert.match(src, /getCloudMembers, getAssistant: clientAgentProject, getServerAssistant: serverClientAgent, getProject, dialog/, rel)
     assert.match(src, /confirmProjectDelete\([^)]*getMeetings: getMeetingRecordings/, rel)
     assert.match(src, /import \{[^}]*getMeetingRecordings[^}]*\} from '@\/services\/api\.js'/, rel)
+    assert.match(src, /import \{[^}]*\bgetProject\b[^}]*\} from '@\/services\/api\.js'/, rel)
     assert.match(src, /assistantOpen, turnOffAssistant: \(id\) => setClientAgentStatus\(id, 'PAUSED'\)/, rel)
     assert.match(src, /sheet: showSheet/, rel)
     assert.match(src, /=== false\) return/, rel)
     assert.match(src, /deleteProjectWithLibrary\(/, rel)
   }
+  assert.match(read('services/clientAgent.js'), /serverClientAgent = projectId => api\.request\(\{ url: `\/api\/projects\/\$\{projectId\}\/client-agent`, method: 'GET' \}\)\.then\(data\)/)
   const collab = read('components/collab/CollabDialog.vue')
   assert.match(collab, /viewerRole === 'OWNER'[^>]*>\s*<text[^>]*@tap="onRemoveFromLibrary"/)
   assert.match(collab, /await removeFromCaseLibrary\(this\.projectId\)/)
