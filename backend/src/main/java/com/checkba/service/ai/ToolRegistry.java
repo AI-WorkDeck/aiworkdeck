@@ -1776,17 +1776,15 @@ public class ToolRegistry {
             sseEmitterService.send(ctx.conversationId(), "account_action_required",
                     cn.hutool.json.JSONUtil.toJsonStr(payload));
         }
-        String text = payload.get("message") + LangText.of(
-                "。本次已跳过该操作，请基于已有信息继续完成任务，不要重复调用。",
-                ". This operation was skipped. Continue using the available information without retrying it.");
         if (tool != null && tool.spec() != null
                 && com.checkba.service.ai.tools.LegalTools.pkulawToolNames().contains(tool.spec().name())) {
-            text = text + " " + com.checkba.service.ai.tools.LegalTools.VENDOR_UNAVAILABLE_MARKER + " "
-                    + LangText.of(
-                    "凡没有从权威来源取得原文的条文内容，须逐条标注「未核实」，不得当作原文引用，也不得声称已核实。",
-                    "Mark every statute text not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
+            return new ToolResult(
+                    com.checkba.service.ai.tools.LegalTools.accountBlocked(String.valueOf(payload.get("message"))),
+                    tool, true);
         }
-        return new ToolResult(text, tool, true);
+        return new ToolResult(payload.get("message") + LangText.of(
+                "。本次已跳过该操作，请基于已有信息继续完成任务，不要重复调用。",
+                ". This operation was skipped. Continue using the available information without retrying it."), tool, true);
     }
 
     private cn.hutool.json.JSONObject parseArgs(String toolName, String argsJson) {

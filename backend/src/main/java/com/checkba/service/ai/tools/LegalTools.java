@@ -90,6 +90,18 @@ public class LegalTools implements AgentToolComponent {
                         + "not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
     }
 
+    /**
+     * 余额用完、没登录、登录失效：没查到法条，和法源不可用同样要标「未核实」。
+     * 刻意不带 Error 前缀：账户动作不计入连续失败纠正。
+     */
+    public static String accountBlocked(String message) {
+        return com.checkba.service.LangText.of(
+                VENDOR_UNAVAILABLE_MARKER + " " + message + "。本次没有查到任何法条或案例，本轮不要再调用北大法宝工具，请基于已有信息继续完成任务。"
+                        + "凡没有从权威来源取得原文的条文，须逐条标注「未核实」，不得当作原文引用，也不得声称已核实。",
+                VENDOR_UNAVAILABLE_MARKER + " " + message + ". No statute or case was retrieved. Do not call PKULaw tools again in this run; continue using the available information. "
+                        + "Mark every statute text not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
+    }
+
     private static final java.util.regex.Pattern PKULAW_UNMARKED_QUOTA = java.util.regex.Pattern.compile(
             "^(?:900001[\\s:：,，-]*积分不足(?:[^\\r\\n]{0,120}(?:充值|pkulaw|额度|积分))?[。！!]?$"
                     + "|法规和案例检索暂时不可用，本次未扣费[^\\r\\n]{0,80}$)");
@@ -327,11 +339,14 @@ public class LegalTools implements AgentToolComponent {
                 }
                 case BUDGET_EXCEEDED -> {
                     log.warn("平台法规检索触发预算上限 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
-                    return "法规检索本次不可用：" + e.getMessage() + e.userHint()
-                            + " 本次已跳过法规检索，请基于已有信息继续完成任务。 " + VENDOR_UNAVAILABLE_MARKER + " "
-                            + com.checkba.service.LangText.of(
-                            "凡没有从权威来源取得原文的条文内容，须逐条标注「未核实」，不得当作原文引用，也不得声称已核实。",
-                            "Mark every statute text not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
+                    // 刻意不带 Error / 错误 前缀：预算上限跳过检索、继续作答，不计入连续失败纠正，但须标未核实
+                    return com.checkba.service.LangText.of(
+                            "法规检索本次不可用：" + e.getMessage() + e.userHint()
+                                    + " 本次已跳过法规检索，请基于已有信息继续完成任务。 " + VENDOR_UNAVAILABLE_MARKER
+                                    + " 凡没有从权威来源取得原文的条文内容，须逐条标注「未核实」，不得当作原文引用，也不得声称已核实。",
+                            "Statute lookup is unavailable this time: " + e.getMessage() + e.userHint()
+                                    + " Statute lookup was skipped; continue with the available information. " + VENDOR_UNAVAILABLE_MARKER
+                                    + " Mark every statute text not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
                 }
                 default -> { }
             }
@@ -339,8 +354,11 @@ public class LegalTools implements AgentToolComponent {
             // 刻意不带 Error / 错误 前缀（dev-board#1065 T-11 裁决）：这是「跳过法规检索、继续干活」的
             // 软失败，判成失败会让连续失败纠正回路催模型换思路，而正确的下一步正是照常把任务做完。
             // ToolFailureClassificationTest 的源码扫描把这一处列在白名单里，改文案时同步那里。
-            return "法规检索本次不可用：" + e.getMessage() + e.userHint()
-                    + " 本次已跳过法规检索，请基于已有信息继续完成任务。";
+            return com.checkba.service.LangText.of(
+                    "法规检索本次不可用：" + e.getMessage() + e.userHint()
+                            + " 本次已跳过法规检索，请基于已有信息继续完成任务。",
+                    "Statute lookup is unavailable this time: " + e.getMessage() + e.userHint()
+                            + " Statute lookup was skipped; continue with the available information.");
         }
     }
 }

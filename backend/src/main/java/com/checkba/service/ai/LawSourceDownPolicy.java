@@ -70,9 +70,9 @@ public final class LawSourceDownPolicy {
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
                     + "|(?:未|未能|无法|没有)从权威"
                     + "|(?i)unverified|not\\s+(?:been\\s+)?verified|to\\s+be\\s+verified|non-authoritative");
-    /** 自称已核实。 */
+    /** 自称已核实（含「经核实」，排除「未经核实」「不得声称已核实」等否定表达）。 */
     private static final Pattern VERIFIED_CLAIM = Pattern.compile(
-            "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有)(?:已|均已|已经|都已)(?:逐条|全部)?(?:核实|核验|验证)"
+            "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有)(?:已|均已|已经|都已|经)(?:逐条|全部)?(?:核实|核验|验证)"
                     + "|(?i)\\b(?:all|fully|have|has been|were|was)\\s+verified\\b");
     /** 数据库正常返回但查无结果的短文案：不算已核实来源，也不触发法源不可用。 */
     private static final Pattern NOT_FOUND_RESULT = Pattern.compile(
@@ -447,6 +447,8 @@ public final class LawSourceDownPolicy {
         String t = output.strip();
         if ("[]".equals(t) || "{}".equals(t) || "null".equalsIgnoreCase(t)) return true;
         if (t.startsWith("Error") || t.startsWith("错误") || t.startsWith("{\"error\"")) return true;
+        if (t.startsWith("法规检索本次不可用")
+                || t.toLowerCase(Locale.ROOT).startsWith("statute lookup is unavailable")) return true;
         return t.length() < 200 && NOT_FOUND_RESULT.matcher(t).find();
     }
 
