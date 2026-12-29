@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
  * 头一律不看。{@code X-Forwarded-For} 永远不看：它是可追加的链，客户端能往里塞任意值。
  *
  * <p>case/cloud profile 另开了 {@code forward-headers-strategy: native}（RemoteIpValve），
+ * 且将地址头固定为 nginx 覆盖写入的 {@code X-Real-IP}、可信代理限定为回环。
  * 那里 {@code getRemoteAddr()} 到这一步已是真实地址（非回环），本类原样返回；
  * 没开它的 profile（prod/团队服务器）则由本类从 {@code X-Real-IP} 还原，不再退化成全站一个桶。
  */
