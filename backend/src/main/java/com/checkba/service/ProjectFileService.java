@@ -284,7 +284,19 @@ public class ProjectFileService {
     @Transactional
     public ProjectFile createOrUpdateFile(Long projectId, Long parentId, String name, String fileType, 
                                   Long fileSize, String filePath, String wpsFileId, Long userId) {
-        
+        return createOrUpdateFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId, true);
+    }
+
+    /** 插件回传已落盘的快照：登记首次收到的文件也不是本机用户开始工作。 */
+    @Transactional
+    public ProjectFile registerMirroredFile(Long projectId, Long parentId, String name, String fileType,
+                                            Long fileSize, String filePath, Long userId) {
+        if (!StringUtils.hasText(filePath)) throw new IllegalArgumentException("filePath must not be blank");
+        return createOrUpdateFile(projectId, parentId, name, fileType, fileSize, filePath, null, userId, false);
+    }
+
+    private ProjectFile createOrUpdateFile(Long projectId, Long parentId, String name, String fileType,
+                                           Long fileSize, String filePath, String wpsFileId, Long userId, boolean signal) {
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, name);
         if (existing.isPresent()) {
             ProjectFile f = existing.get();
@@ -310,7 +322,8 @@ public class ProjectFileService {
             log.info("Updating existing file in DB: {}", LogSafe.chars(name));
             return projectFileRepository.save(f);
         } else {
-            return createFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId);
+            return createFileInternal(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId,
+                    ConflictPolicy.FAIL, null, null, signal);
         }
     }
 
@@ -443,6 +456,13 @@ public class ProjectFileService {
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
                                            Long fileSize, String filePath, String wpsFileId, Long userId,
                                            ConflictPolicy policy, byte[] content, String metaJson) {
+        return createFileInternal(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId,
+                policy, content, metaJson, true);
+    }
+
+    private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
+                                           Long fileSize, String filePath, String wpsFileId, Long userId,
+                                           ConflictPolicy policy, byte[] content, String metaJson, boolean signal) {
         if (projectId == null) {
             throw new IllegalArgumentException(LangText.of("项目 ID 不能为空", "Project ID must not be empty"));
         }
@@ -531,7 +551,7 @@ public class ProjectFileService {
             log.warn("物理文件创建失败（首次保存时会重新写入）: {}", LogSafe.chars(filePath), e);
         }
 
-        signalChange(projectId, userId);
+        if (signal) signalChange(projectId, userId);
         return savedFile;
     }
 

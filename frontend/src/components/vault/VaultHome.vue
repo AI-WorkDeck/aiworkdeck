@@ -183,7 +183,7 @@ export default {
 
 <style scoped>
 .vh { flex: 1; min-height: 0; }
-.vh-inner { max-width: 880px; margin: 0 auto; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 16px; }
+.vh-inner { max-width: 880px; margin: 0 auto; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
 .vh-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .vh-title { font-size: var(--awd-font-size-title, 18px); font-weight: 600; color: var(--awd-text); flex-shrink: 0; }
 .vh-scope { font-size: 12px; color: var(--awd-accent-text); background: var(--awd-accent-wash); padding: 2px 8px; border-radius: 10px; flex-shrink: 0; }
@@ -241,5 +241,11 @@ export default {
 @media (prefers-reduced-motion: reduce) {
   .vh-answer { animation: none; }
   .vh-spinner { animation-duration: 2.4s; }
+}
+@container (max-width: 560px) {
+  .vh-head { flex-wrap: wrap; row-gap: 6px; }
+  .vh-title { flex-shrink: 1; min-width: 0; overflow-wrap: break-word; }
+  .vh-scope { flex-shrink: 1; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vh-org { margin-inline-start: 0; max-width: 100%; }
 }
 </style>

@@ -77,11 +77,13 @@ public class MobileAssignmentRelayStore {
             this.seq = seq;
         }
 
-        Map<String, Object> toWire() {
+        /** remainingMs：手机还等多久（dev-board#1918）。发时长不发时刻，两边的钟不必一致；旧版本桌面不认识，会忽略。 */
+        Map<String, Object> toWire(long now) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", id);
             m.put("action", action);
             m.put("params", params);
+            m.put("remainingMs", Math.max(0, Math.min(TTL_MS, TTL_MS - (now - createdAt))));
             return m;
         }
     }
@@ -190,7 +192,7 @@ public class MobileAssignmentRelayStore {
                 continue;
             }
             if (r.state.compareAndSet(State.WAITING, State.SENT)) {
-                out.add(r.toWire());
+                out.add(r.toWire(clock.getAsLong()));
             }
         }
         return out;

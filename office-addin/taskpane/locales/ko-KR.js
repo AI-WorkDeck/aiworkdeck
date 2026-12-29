@@ -500,6 +500,8 @@ export default {
   "transferPriceUnavailable": "지금은 가격을 확인할 수 없습니다. 요금은 청구되지 않았습니다.",
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
+  "transferNoCloudSpace": "이 계정에는 아직 클라우드 저장 공간이 없어 이 파일을 프로젝트에 저장할 수 없습니다. 파일이 있는 컴퓨터에서 열어 주세요.",
+  "transferCloudSpaceFull": "클라우드 저장 공간이 가득 차 이 파일을 저장할 수 없습니다. 필요 없는 클라우드 파일을 영구 삭제한 뒤(휴지통에 있는 파일도 공간을 차지합니다) 다시 선택해 주세요.",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

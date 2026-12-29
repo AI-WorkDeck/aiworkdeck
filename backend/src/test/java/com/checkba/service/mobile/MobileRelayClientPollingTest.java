@@ -30,6 +30,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -94,7 +96,7 @@ class MobileRelayClientPollingTest {
                 mock(StorageServiceFactory.class), mock(com.checkba.service.ProjectAiMessageService.class),
                 mock(DesktopRefHandler.class));
         DesktopAssignmentRelayHandler handler = mock(DesktopAssignmentRelayHandler.class);
-        when(handler.handle(any())).thenReturn(Map.of("ok", true, "data", Map.of()));
+        when(handler.handle(any(), any())).thenReturn(Map.of("ok", true, "data", Map.of()));
         service.setDesktopAssignmentRelayHandlerForTest(handler);
     }
 
@@ -204,12 +206,19 @@ class MobileRelayClientPollingTest {
     void leavesTheRequestsToTheInstanceThatTookOver() throws Exception {
         superseded = true;
         service.startDoorbell();
-        awaitTrue(() -> streams.size() == 1, "连上过");
-        Thread.sleep(300);
-        int before = relayTakes.size();
-        Thread.sleep(1_000);
-        assertEquals(before, relayTakes.size());
-        assertTrue(before <= 1, "至多刚连上时那一次");
+        awaitTrue(service::takenOver, "读到了顶替通知");
+        // 连上之前的主动取件、刚连上时的补取都不算抢，但可能还在路上：等满一秒没有新的，再开始数
+        AtomicInteger seen = new AtomicInteger(-1);
+        AtomicLong since = new AtomicLong();
+        awaitTrue(() -> {
+            int now = relayTakes.size() + refTakes.size();
+            if (seen.getAndSet(now) != now) since.set(System.nanoTime());
+            return System.nanoTime() - since.get() > 1_000_000_000L;
+        }, "顶替之后还一直在取");
+        waiting.add("theirs");
+        Thread.sleep(1_000); // 照常取的话有 10 次
+        assertEquals(seen.get(), relayTakes.size() + refTakes.size());
+        assertTrue(!answered.contains("theirs"), "留给顶替它的那一个");
     }
 
     @Test
