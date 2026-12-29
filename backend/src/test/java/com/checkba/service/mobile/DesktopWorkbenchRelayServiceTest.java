@@ -325,6 +325,22 @@ class DesktopWorkbenchRelayServiceTest {
         refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", open.getId(), "conversationId", "open"));
     }
 
+    /** 只有占位文件、冲突副本或大小写不同的名单时，同样不给。 */
+    @Test
+    void anyFormOfTheListKeepsTheContentHere(@TempDir Path dir) throws Exception {
+        int n = 0;
+        for (String name : List.of(".awd-local-ai-folders.json.icloud", ".awd-local-ai-folders (conflict).json.icloud",
+                "awd-local-ai-folders (conflict).json", "AWD-Local-AI-Folders.JSON")) {
+            Path library = dir.resolve("library" + n++);
+            Project p = mine("Matter");
+            p.setLocalRoot(Files.createDirectories(library.resolve("Case A")).toString());
+            assertFalse(service.contentWithheld(p), "no list yet");
+            Files.writeString(library.resolve(name), "x");
+            p.setLocalRoot(Files.createDirectories(library.resolve("Case B")).toString());
+            assertTrue(service.contentWithheld(p), name);
+        }
+    }
+
     /** 普通项目里用过「只用本机 AI」笔记的对话（dev-board#3009）：列表里没有，直接给编号也读不到，翻页不漏别的。 */
     @Test
     void conversationsThatUsedNotesForAiOnThisComputerAreNotSent() {

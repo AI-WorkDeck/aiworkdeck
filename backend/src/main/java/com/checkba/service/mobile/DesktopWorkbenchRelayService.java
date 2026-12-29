@@ -15,6 +15,7 @@ import com.checkba.service.ProjectService;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentOrchestrator;
 import com.checkba.service.ai.MobileChatText;
+import com.checkba.service.vault.VaultLocalAiFolders;
 import com.checkba.service.vault.VaultService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -164,9 +165,9 @@ class DesktopWorkbenchRelayService {
         }
     }
 
-    /** 名单在，或者看不出在不在。 */
+    /** 名单在（占位文件、冲突副本也算），或者看不出在不在。 */
     private static boolean listed(Path folder) {
-        return !Files.notExists(folder.resolve(LOCAL_AI_LIST));
+        return !Files.notExists(folder.resolve(LOCAL_AI_LIST)) || VaultLocalAiFolders.mayHoldList(folder);
     }
 
     /** 解析链接；已经不在磁盘上的按字面算。 */

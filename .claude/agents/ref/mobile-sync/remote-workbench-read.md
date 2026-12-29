@@ -22,7 +22,7 @@
 
 ## 「只用本机 AI」的内容（dev-board#3009）
 
-远程只列项目名称，`contentWithheld=true`，对话列表和历史一律回 `CONTENT_WITHHELD`。判断：项目文件夹在设过名单（`awd-local-ai-folders.json`）的知识库里面，或把这个知识库包在里面；不看名单里具体是哪几个文件夹；查不清就不给。
+远程只列项目名称，`contentWithheld=true`，对话列表和历史一律回 `CONTENT_WITHHELD`。判断：项目文件夹在设过名单（`awd-local-ai-folders.json`，占位文件、冲突副本也算）的知识库里面，或把这个知识库包在里面；不看名单里具体是哪几个文件夹；查不清就不给。
 
 - 名单文件被删时，按这台电脑记住的上次名单算（`ProjectFileAccessService.hasLocalAiPlace`，与版本工具同一个判断）。取消设置后，这类项目仍只给名称：以前的对话里可能还有内容。
 - 普通项目里用过这类笔记的对话带 `local_only` 标记：列表里不出现，直接给编号回 `CONVERSATION_GONE`。历史要**先读消息、再查标记**，标记总是先于用到笔记的回答落库。项目的位置判断也一样：读完再查一次（`stillOpen`），中途设了限制就不给。以后新增的远程动作（发消息、导出）也要核对这个标记。

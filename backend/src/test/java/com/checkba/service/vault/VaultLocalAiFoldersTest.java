@@ -442,6 +442,71 @@ class VaultLocalAiFoldersTest {
         assertFalse(folders.covers(other.resolve("b.md")));
     }
 
+    /** Only a stand-in, a conflict copy or another spelling lies there: nobody can tell from the main name that a list is near. */
+    @Test
+    void aVaultNobodyOpenedHereIsToldByAnyFormOfItsList() throws Exception {
+        String list = "{\"folders\":[\"Secret\"]}";
+        Map<String, String> alone = new java.util.LinkedHashMap<>();
+        alone.put(".awd-local-ai-folders.json.icloud", "bplist00");
+        alone.put(".awd-local-ai-folders (conflict).json.icloud", "bplist00");
+        alone.put("awd-local-ai-folders (conflict).json", list);
+        alone.put("awd-local-ai-folders.sync-conflict-20261229-101010-ABCDEFG.json", list);
+        alone.put("AWD-Local-AI-Folders.JSON", list);
+        int n = 0;
+        for (Map.Entry<String, String> file : alone.entrySet()) {
+            Path other = Files.createDirectories(tmp.resolve("form" + n++ + "/Secret/deep")).getParent().getParent();
+            Files.writeString(other.resolve(file.getKey()), file.getValue());
+            assertTrue(folders.covers(other.resolve("Secret/a.md")), file.getKey());
+            assertTrue(folders.covers(other.resolve("Secret/deep/a.md")), file.getKey());
+            assertEquals(file.getKey().endsWith(".icloud"), folders.covers(other.resolve("b.md")), "a stand-in says nothing, so all is closed: " + file.getKey());
+        }
+        Path plain = Files.createDirectories(tmp.resolve("plain"));
+        Files.writeString(plain.resolve("local-ai-folders.json"), list);
+        Files.writeString(plain.resolve(".icloud"), "");
+        assertFalse(folders.covers(plain.resolve("Secret/a.md")), "nothing like the list there");
+    }
+
+    @Test
+    void aStandInForAConflictCopyClosesTheOpenVault() throws Exception {
+        folders.set("Matters", true);
+        assertFalse(closed("Public/Guide.md"));
+        Files.writeString(root.resolve(".awd-local-ai-folders (conflict).json.icloud"), "bplist00");
+        restart();
+        assertTrue(folders.state().unreadable() && closed("Public/Guide.md"));
+    }
+
+    @Test
+    void aLinkInsideAVaultNobodyOpenedHereDoesNotLeadPastItsList() throws Exception {
+        Path other = Files.createDirectories(tmp.resolve("other/Secret")).getParent();
+        Files.writeString(other.resolve(VaultLocalAiFolders.FILE), "{\"folders\":[\"Secret\"]}");
+        Path elsewhere = Files.createDirectories(tmp.resolve("elsewhere"));
+        Files.writeString(elsewhere.resolve("own.md"), "x");
+        Files.createSymbolicLink(other.resolve("Secret/out"), elsewhere);
+        assertTrue(folders.covers(other.resolve("Secret/out/own.md")));
+    }
+
+    @Test
+    void aListFarTooLongIsNotReadAndClosesTheVault() throws Exception {
+        write("{\"folders\":[\"Matters\"]}" + " ".repeat(VaultLocalAiFolders.LIST_MAX_BYTES));
+        assertTrue(folders.state().unreadable() && closed("Public/Guide.md"));
+        write("{\"folders\":[\"Matters\"]}" + " ".repeat(VaultLocalAiFolders.LIST_MAX_BYTES - 25));
+        assertTrue(!folders.state().unreadable() && closed("Matters/Acme/Retainer.md") && !closed("Public/Guide.md"), "just short enough");
+    }
+
+    /** Where letter case does not count, the other spelling is the file just written. */
+    @Test
+    void writingTheListAnewKeepsItWhenItWasSpelledOtherwise() throws Exception {
+        Files.writeString(root.resolve("AWD-Local-AI-Folders.json"), "{\"folders\":[\"Matters\"]}");
+        restart();
+        folders.set("Public", true);
+        try (var all = Files.list(root)) {
+            assertEquals(1, all.filter(f -> f.getFileName().toString().toLowerCase().startsWith("awd-local-ai")).count());
+        }
+        store.clear(); // another computer, which knows only the list
+        restart();
+        assertTrue(closed("Matters/Acme/Retainer.md") && closed("Public/Guide.md"));
+    }
+
     @Test
     void projectsKnowWhetherSuchAFolderLiesInThem() throws Exception {
         when(storage.projectRoot(1L)).thenReturn(root.resolve("Matters"));

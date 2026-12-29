@@ -23,11 +23,13 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
@@ -65,6 +67,8 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
     static final String SEEN_KEY = "vault.local_ai_seen";
     /** The team's shared rules. Colleagues without a synced copy are served them by the website, where this list has no say. */
     private static final String TEAM_MEMORY = "ai memory";
+    /** Thousands of folders fit; more is no list of ours, and is not read. */
+    static final int LIST_MAX_BYTES = 1_000_000;
     private static final long FRESH_NANOS = 2_000_000_000L;
     private static final long ABOVE_NANOS = 30_000_000_000L;
     private static final int ABOVE_MAX = 5_000;
@@ -131,7 +135,7 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         MemoryUnreadable(Throwable cause) { super("remembered folders unreadable", cause); }
     }
 
-    private record Above(List<Path> roots, long at) {}
+    private record Above(boolean list, long at) {}
 
     private final VaultService vault;
     private final SystemSettingService settings;
@@ -202,8 +206,13 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         try {
             Path real = realOf(path);
             Path asGiven = path.toAbsolutePath().normalize();
-            for (Path root : roots(real)) {
-                if (coveredIn(root, real) || !asGiven.equals(real) && coveredIn(root, asGiven)) return true;
+            Set<Path> places = new LinkedHashSet<>(List.of(real));
+            if (!asGiven.equals(real)) {
+                // A link inside a listed folder leads out of it: also ask about every place passed on the way
+                for (Path p = asGiven; p != null; p = p.getParent()) places.add(realOf(p).resolve(p.relativize(asGiven)));
+            }
+            for (Path place : places) {
+                for (Path root : roots(place)) if (coveredIn(root, place)) return true;
             }
             return false;
         } catch (IOException | RuntimeException e) {
@@ -329,31 +338,35 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
      *
      * <p>CodeQL reports the look-ups here and the read in {@link #readList} as java/path-injection. The place does come
      * from outside (a file the lawyer opened or imported), but it only chooses which parent folders are looked at:
-     * the name looked for is fixed, nothing is written there, links are not followed, and whoever asks about a place
-     * gets yes or no, never what a file says. Keeping the search inside the open vault or the project folders would let
+     * only names of the list count ({@link #isList}), nothing is written there, links are not followed, and whoever asks
+     * about a place gets yes or no, never what a file says. Keeping the search inside the open vault or the project folders would let
      * a listed folder through when it is reached another way: a vault used before or never opened here, a link, a single
      * file opened from the disk. So every parent is looked at, and what cannot be looked at counts as closed.
      */
     private List<Path> rootsAbove(Path real) {
-        Path dir = real.getParent();
-        if (dir == null) return List.of();
-        Above hit = above.get(dir);
-        if (hit != null && System.nanoTime() - hit.at() < ABOVE_NANOS) return hit.roots();
         List<Path> roots = new ArrayList<>();
-        for (Path p = dir; p != null; p = p.getParent()) {
-            if (mayHoldList(p)) roots.add(p);
+        for (Path p = real.getParent(); p != null; p = p.getParent()) {
+            Above hit = above.get(p);
+            if (hit == null || System.nanoTime() - hit.at() >= ABOVE_NANOS) {
+                hit = new Above(mayHoldList(p), System.nanoTime());
+                if (above.size() >= ABOVE_MAX) above.clear();
+                above.put(p, hit);
+            }
+            if (hit.list()) roots.add(p);
         }
-        if (above.size() >= ABOVE_MAX) above.clear();
-        above.put(dir, new Above(List.copyOf(roots), System.nanoTime()));
         return roots;
     }
 
-    private static boolean mayHoldList(Path dir) {
-        if (Files.notExists(dir.resolve(FILE), LinkOption.NOFOLLOW_LINKS)) return false;
-        if (Files.exists(dir.resolve(FILE), LinkOption.NOFOLLOW_LINKS)) return true;
-        try (DirectoryStream<Path> open = Files.newDirectoryStream(dir)) {
-            return true; // the folder can be read and still this cannot be told
+    /** Whether a list lies in this folder in any form {@link #readList} knows, or this cannot be told. */
+    public static boolean mayHoldList(Path dir) {
+        try {
+            return !lists(dir).isEmpty();
+        } catch (NoSuchFileException | NotDirectoryException none) {
+            return false;
         } catch (IOException e) {
+            for (String name : List.of(FILE, "." + FILE + ".icloud")) {
+                if (Files.exists(dir.resolve(name), LinkOption.NOFOLLOW_LINKS)) return true;
+            }
             // A folder the system keeps from this program altogether, such as a parent of iCloud Drive, is no vault of it
             return !(e instanceof AccessDeniedException) && !String.valueOf(e.getMessage()).contains("Operation not permitted");
         }
@@ -442,7 +455,9 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
                 if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return null;
                 JsonNode body;
                 try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-                    body = mapper.readTree(in.readAllBytes());
+                    byte[] text = in.readNBytes(LIST_MAX_BYTES + 1);
+                    if (text.length > LIST_MAX_BYTES) return null;
+                    body = mapper.readTree(text);
                 }
                 JsonNode version = body.path("version"), revision = body.path("revision");
                 if (!body.isObject() || !body.path("folders").isArray()
@@ -495,13 +510,16 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         List<Path> found = new ArrayList<>();
         try (DirectoryStream<Path> all = Files.newDirectoryStream(root, p -> isList(key(p.getFileName().toString())))) {
             all.forEach(found::add);
+        } catch (DirectoryIteratorException brokeOff) {
+            throw brokeOff.getCause();
         }
         return found;
     }
 
-    /** Also the copy a sync conflict leaves, and the stand-in iCloud leaves for a file it has not downloaded. */
+    /** Also the copy a sync conflict leaves, and the stand-in iCloud leaves for either while it is not downloaded. By {@link #key}. */
     private static boolean isList(String name) {
-        return name.startsWith(FILE_STEM) && name.endsWith(".json") || name.equals("." + FILE + ".icloud");
+        String standsFor = name.startsWith("." + FILE_STEM) && name.endsWith(".icloud") ? name.substring(1, name.length() - ".icloud".length()) : name;
+        return standsFor.startsWith(FILE_STEM) && standsFor.endsWith(".json");
     }
 
     private static Place place(Path root, String rel) {
@@ -665,8 +683,13 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         gone.putAll(listed.gone());
         body.put("released", records(listed, listed.released()));
         body.put("gone", records(listed, gone));
-        VaultService.atomicWrite(root.resolve(FILE), mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(body));
-        for (Path other : old) if (!other.getFileName().toString().equals(FILE)) Files.deleteIfExists(other); // merged into the main one
+        byte[] text = mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(body);
+        if (text.length > LIST_MAX_BYTES) throw new IOException("too many folders for the list");
+        Path main = root.resolve(FILE);
+        VaultService.atomicWrite(main, text);
+        for (Path other : old) { // merged into the main one, which another spelling may be, where letter case does not count
+            if (!key(other.getFileName().toString()).equals(FILE) || !Files.isSameFile(other, main)) Files.deleteIfExists(other);
+        }
         vaults.clear();
         above.clear();
     }
