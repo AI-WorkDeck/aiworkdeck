@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=Nightly AI WorkDeck incremental backup
+
+[Timer]
+# After the nightly Git maintenance and the full backup; must finish before 08:00 Beijing (00:00 UTC),
+# otherwise removal of deleted content takes one more day.
+OnCalendar=*-*-* 04:30:00 Asia/Shanghai
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -909,6 +909,74 @@ class NewFileCloudSpaceTest {
     }
 
     @Test
+    @DisplayName("同名文件在占用检查窗口内提交：write_file 与 AI 计划都不误报「只差大小写」，只差大小写或 Unicode 写法的仍拒绝")
+    void concurrentCommitDuringNameCheckNeverFalselyRefusesExactName() throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        // 1) write_file：根与子文件夹下，在检查磁盘占用那一刻另一个写入刚提交了完全同名的文件
+        for (Long parent : new Long[]{null, folder}) {
+            var injected = new java.util.concurrent.atomic.AtomicBoolean(false);
+            doAnswer(inv -> {
+                String path = inv.getArgument(0);
+                if (path != null && path.endsWith("/稿.txt") && injected.compareAndSet(false, true)) {
+                    service.createFileWithContent(project, parent, "稿.txt", "txt", 1L,
+                            ProjectFileService.ConflictPolicy.FAIL, "第一份".getBytes(StandardCharsets.UTF_8), null);
+                }
+                return inv.callRealMethod();
+            }).when(storage).exists(anyString());
+            String out = tools.write_file("稿.txt", "第二份", project, parent, null, null);
+            doCallRealMethod().when(storage).exists(anyString());
+            assertTrue(injected.get(), "测试钩子必须命中检查窗口");
+            assertTrue(success(out), "完全同名不应误报只差大小写：" + out);
+            assertEquals(1, rows().size());
+            assertEquals("第二份", new String(service.getFileBytes(rows().get(0).getId()), StandardCharsets.UTF_8));
+            clearFiles();
+        }
+
+        // 2) saveArtifactFile：先建好对话目录，再在检查窗口内由独立事务提交完全同名的计划文件
+        service.saveArtifactFile(project, "conv-race", "seed", "初始化", 1L);
+        var artifactInjected = new java.util.concurrent.atomic.AtomicBoolean(false);
+        doAnswer(inv -> {
+            String path = inv.getArgument(0);
+            if (path != null && path.endsWith("/plan.md") && artifactInjected.compareAndSet(false, true)) {
+                var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+                tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                tx.executeWithoutResult(s -> service.saveArtifactFile(project, "conv-race", "plan", "第一份", 1L));
+            }
+            return inv.callRealMethod();
+        }).when(storage).exists(anyString());
+        ProjectFile plan = service.saveArtifactFile(project, "conv-race", "plan", "第二份", 1L);
+        doCallRealMethod().when(storage).exists(anyString());
+        assertTrue(artifactInjected.get(), "测试钩子必须命中 saveArtifactFile 检查窗口");
+        assertEquals("第二份", new String(service.getFileBytes(plan.getId()), StandardCharsets.UTF_8));
+        clearFiles();
+
+        // 3) 反向保护：窗口内提交的是只差大小写或只差 Unicode 组合写法的文件时，仍必须拒绝且原文件不变
+        for (String[] pair : new String[][]{{"Notes.txt", "notes.txt"}, {"R\u00e9sum\u00e9.txt", "Re\u0301sume\u0301.txt"}}) {
+            Path probe = Files.createFile(dir.resolve(pair[0]));
+            boolean oneFile = Files.exists(dir.resolve(pair[1]));
+            Files.delete(probe);
+            if (!oneFile) continue;
+            var variantInjected = new java.util.concurrent.atomic.AtomicBoolean(false);
+            doAnswer(inv -> {
+                String path = inv.getArgument(0);
+                if (path != null && path.endsWith("/" + pair[1]) && variantInjected.compareAndSet(false, true)) {
+                    service.createFileWithContent(project, null, pair[0], "txt", 1L,
+                            ProjectFileService.ConflictPolicy.FAIL, "原内容".getBytes(StandardCharsets.UTF_8), null);
+                }
+                return inv.callRealMethod();
+            }).when(storage).exists(anyString());
+            String refused = tools.write_file(pair[1], "新内容", project, null, null, null);
+            doCallRealMethod().when(storage).exists(anyString());
+            assertTrue(variantInjected.get(), "测试钩子必须命中变体检查窗口：" + pair[1]);
+            assertFalse(success(refused), "只差大小写或 Unicode 写法时仍应拒绝：" + refused);
+            assertEquals(1, rows().size());
+            assertEquals(pair[0], rows().get(0).getName());
+            assertEquals("原内容", new String(service.getFileBytes(rows().get(0).getId()), StandardCharsets.UTF_8));
+            clearFiles();
+        }
+    }
+
+    @Test
     @DisplayName("同名同内容同时新建，一个提交失败：清理不碰另一个的文件，失败的名字随后可用")
     void aFailedCreateNeverRemovesTheOtherOnesFile() throws Exception {
         inBothDeployments(() -> {

@@ -1630,11 +1630,16 @@ public class ProjectFileService {
      * 而且另一条活着的登记指着同一个。精确查重只比名字，不分大小写的磁盘上还要问这一句。
      */
     private boolean diskNameUsedByLiveRow(Long projectId, Long parentId, String name, Long selfId) {
+        return diskNameUsedByOtherLiveRow(projectId, parentId, name, r -> r.getId().equals(selfId));
+    }
+
+    private boolean diskNameUsedByOtherLiveRow(Long projectId, Long parentId, String name,
+                                               java.util.function.Predicate<ProjectFile> exclude) {
         var storage = storageServiceFactory.getStorageService();
         String path = buildPhysicalPath(projectId, parentId, name);
         if (!storage.exists(path)) return false;
         return projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
-                .filter(r -> !r.getId().equals(selfId))
+                .filter(r -> !exclude.test(r))
                 .anyMatch(r -> {
                     boolean folder = Boolean.TRUE.equals(r.getIsFolder());
                     if (folder && !foldPath(name).equals(foldPath(r.getName()))) return false;
@@ -1693,9 +1698,12 @@ public class ProjectFileService {
     /** 往这个位置写会不会落在另一份在用的文件身上。完全同名的那条登记不算：调用方把它当作更新同一份。 */
     public boolean nameHeldByAnotherLiveFile(Long projectId, Long parentId, String name) {
         Long parent = parentId == null || parentId == 0L ? null : parentId;
-        Long same = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parent, name)
-                .map(ProjectFile::getId).orElse(null);
-        return diskNameUsedByLiveRow(projectId, parent, name, same);
+        // 与查占用共用同一次查询，直接排除同一父目录下完全同名的存活文件行：
+        // 避免并发新建在「先查同名」与「再查占用」之间提交，把完全同名的文件误判成只差大小写或写法（dev-board#2907）。
+        return diskNameUsedByOtherLiveRow(projectId, parent, name,
+                r -> !Boolean.TRUE.equals(r.getIsFolder())
+                        && Objects.equals(r.getParentId(), parent)
+                        && Objects.equals(name, r.getName()));
     }
 
     private List<ProjectFile> getAllChildrenIncludingDeleted(Long projectId, Long parentId) {

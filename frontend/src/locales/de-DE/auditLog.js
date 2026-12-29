@@ -54,6 +54,8 @@ export default {
     "ACCESS": "Zugriff verweigert"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Konfliktprüfung neu zuweisen",
+    "FIRM_WORKFLOW_WITHDRAWN": "Konfliktantrag zurückziehen",
     "LOGIN": "Anmeldung",
     "LOGIN_FAILED": "Anmeldung",
     "DEVICE_TOKEN_ISSUED": "Gerät verbunden (Gerätetoken ausgestellt)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Konto-Schlüssel widerrufen"
   },
   "detail": {
+    "reviewerChanged": "Prüfer von {from} zu {to} geändert",
+    "reviewWithdrawn": "Antrag zurückgezogen; vorheriger Prüfer: {from}",
     "sep": "; ",
     "roleChanged": "Geändert von {from} zu {to}",
     "role": "Rolle: {role}",
