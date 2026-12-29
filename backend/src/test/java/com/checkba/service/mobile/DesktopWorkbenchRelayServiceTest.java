@@ -6,6 +6,8 @@ import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.model.entity.ProjectMember;
 import com.checkba.model.entity.ProjectRemote;
+import com.checkba.repository.AgentInboxItemRepository;
+import com.checkba.repository.AgentRunRecordRepository;
 import com.checkba.repository.ProjectAiMessageRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectMemberRepository;
@@ -17,6 +19,10 @@ import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentOrchestrator;
+import com.checkba.service.ai.AgentRunStateService;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.ChatTurnGuard;
+import com.checkba.service.ai.ConversationIssuanceService;
 import com.checkba.service.ai.tools.WebTools;
 import com.checkba.service.vault.VaultService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -63,6 +69,11 @@ class DesktopWorkbenchRelayServiceTest {
     @Autowired ProjectFileRepository files;
     @Autowired ProjectRemoteRepository remotes;
     @Autowired ProjectAiMessageRepository rows;
+    @Autowired ConversationIssuanceService issuance;
+    @Autowired AgentInboxItemRepository inboxRows;
+    @Autowired AgentRunStateService runStates;
+    @Autowired AgentRunRecordRepository runRecords;
+    @Autowired ChatModelFactory models;
     @MockBean WebTools webTools;
 
     final AgentOrchestrator orchestrator = mock(AgentOrchestrator.class);
@@ -79,7 +90,11 @@ class DesktopWorkbenchRelayServiceTest {
         me = identity.localUserId();
         colleague = me + 1000;
         service = new DesktopWorkbenchRelayService(identity, projectService, memberService, files, remotes, messageService,
-                orchestrator, inbox, vault);
+                orchestrator, inbox, vault, turns(mock(ChatTurnGuard.class)));
+    }
+
+    private RemoteChatTurns turns(ChatTurnGuard guard) {
+        return new RemoteChatTurns(new RemoteTurnPolicy(true), guard, issuance, messageService, inbox, inboxRows, orchestrator, runStates, runRecords, models);
     }
 
     private Project project(String name, Long owner, String type) {

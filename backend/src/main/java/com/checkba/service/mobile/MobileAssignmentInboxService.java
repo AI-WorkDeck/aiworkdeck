@@ -449,13 +449,20 @@ public class MobileAssignmentInboxService {
         });
     }
 
-    /** 远程工作台的一次中转（dev-board#1918）：只转交，核对都在电脑上做。必须指明是哪台电脑，编号在签名里。 */
-    CompletableFuture<Map<String, Object>> relayWorkbench(Long userId, String deviceId, String action, Map<String, Object> params) {
+    /**
+     * 远程工作台的一次中转（dev-board#1918）：只转交，核对都在电脑上做。必须指明是哪台电脑，编号在签名里。
+     *
+     * @param reserve 同 {@link #relayAssistant}；电脑明确拒绝时也退还
+     */
+    CompletableFuture<Map<String, Object>> relayWorkbench(Long userId, String deviceId, String action, Map<String, Object> params,
+                                                          Supplier<Runnable> reserve) {
         TargetDevice target = resolveTargetDevice(userId, deviceId);
         if (target == null) return CompletableFuture.completedFuture(withDesktop(Map.of(), STATUS_NO_DESKTOP, null));
         if (!target.online()) return CompletableFuture.completedFuture(withDesktop(Map.of(), STATUS_OFFLINE, target));
-        return exchangeWithDesktop(userId, target, action, params, () -> { }, outcome -> {
+        Runnable refund = reserve.get();
+        return exchangeWithDesktop(userId, target, action, params, refund, outcome -> {
             if (outcome.unanswered() != null) return withDesktop(Map.of(), outcome.unanswered(), target);
+            if (!outcome.ok()) refund.run();
             if (MobileAssistantRelayException.UNKNOWN_ACTION.equals(outcome.code())) {
                 return withDesktop(Map.of(), STATUS_UPDATE_REQUIRED, target);
             }
