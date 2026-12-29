@@ -54,6 +54,8 @@ export default {
     "ACCESS": "Toegang geweigerd"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Conflictonderzoek opnieuw toewijzen",
+    "FIRM_WORKFLOW_WITHDRAWN": "Conflictaanvraag intrekken",
     "LOGIN": "Aanmelden",
     "LOGIN_FAILED": "Aanmelden",
     "DEVICE_TOKEN_ISSUED": "Apparaat verbonden (apparaattoken uitgegeven)",
@@ -91,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Accountsleutel ingetrokken"
   },
   "detail": {
+    "reviewerChanged": "Beoordelaar gewijzigd van {from} naar {to}",
+    "reviewWithdrawn": "Aanvraag ingetrokken; vorige beoordelaar: {from}",
     "sep": "; ",
     "roleChanged": "Gewijzigd van {from} naar {to}",
     "role": "Rol: {role}",

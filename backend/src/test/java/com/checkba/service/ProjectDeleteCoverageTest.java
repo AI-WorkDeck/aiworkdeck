@@ -19,6 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -49,12 +51,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link ProjectService} 里删掉它，这里就红；确实要留的，写进 {@link ProjectDeletionRetention#KEPT} 并说明理由。
  * 没有项目编号的子表认不出来，靠 {@link #rowsThatOnlyPointAtSomethingInTheCaseGoToo()} 逐张写明。
  */
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:project-delete-coverage;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
-        "storage.local.root-path=target/test-storage-delete-coverage"
-})
+@SpringBootTest(properties =
+        "spring.datasource.url=jdbc:h2:mem:project-delete-coverage;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1")
 @ActiveProfiles("desktop")
 class ProjectDeleteCoverageTest {
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void ownStorage(org.springframework.test.context.DynamicPropertyRegistry registry) throws Exception {
+        Path root = Files.createDirectories(Path.of("target")).toAbsolutePath();
+        Path own = Files.createTempDirectory(root, "delete-coverage-");
+        registry.add("storage.local.root-path", own::toString);
+    }
+
+    /** 合成的行会被每分钟的后台任务当真（例如 AssignmentEngine 去跑一条交办），这里不让它们插进来。 */
+    @org.springframework.test.context.bean.override.mockito.MockitoBean(name = "taskScheduler") org.springframework.scheduling.TaskScheduler clock;
 
     @Autowired private ProjectService projectService;
     @Autowired private EntityManager em;
@@ -104,17 +114,21 @@ class ProjectDeleteCoverageTest {
         Long deleted = project();
         Long other = project();
         Map<String, Class<?>> columns = new TreeMap<>();
+        Set<String> texts = new TreeSet<>();
         for (var entity : em.getMetamodel().getEntities()) {
             for (var attribute : entity.getSingularAttributes()) {
-                if (attribute.getName().toLowerCase().endsWith("projectid") && Set.of(Long.class, long.class).contains(attribute.getJavaType()))
-                    columns.put(entity.getName() + "." + attribute.getName(), entity.getJavaType());
+                if (!attribute.getName().toLowerCase().matches(".*(project|case|matter)id")) continue;
+                String column = entity.getName() + "." + attribute.getName();
+                assertTrue(Set.of(Long.class, long.class, String.class).contains(attribute.getJavaType()), column + " 是没见过的编号类型 " + attribute.getJavaType());
+                columns.put(column, entity.getJavaType());
+                if (attribute.getJavaType() == String.class) texts.add(column);
             }
         }
         assertTrue(columns.size() > 60, "只找到这些: " + columns.keySet());
         for (var column : columns.entrySet()) {
             String field = column.getKey().substring(column.getKey().indexOf('.') + 1);
-            row(column.getValue(), Map.of(field, deleted));
-            row(column.getValue(), Map.of(field, other));
+            row(column.getValue(), Map.of(field, number(column.getKey(), texts, deleted)));
+            row(column.getValue(), Map.of(field, number(column.getKey(), texts, other)));
         }
 
         projectService.deleteProject(deleted);
@@ -122,8 +136,8 @@ class ProjectDeleteCoverageTest {
         Set<String> left = new TreeSet<>();
         Set<String> takenFromTheOtherCase = new TreeSet<>();
         for (String column : columns.keySet()) {
-            if (count(column, deleted) > 0) left.add(column);
-            if (count(column, other) != 1) takenFromTheOtherCase.add(column);
+            if (count(column, number(column, texts, deleted)) > 0) left.add(column);
+            if (count(column, number(column, texts, other)) != 1) takenFromTheOtherCase.add(column);
         }
         assertEquals(Set.of(), takenFromTheOtherCase, "别的项目的行也被删了");
         Set<String> missed = new TreeSet<>(left);
@@ -132,6 +146,53 @@ class ProjectDeleteCoverageTest {
         Set<String> stale = new TreeSet<>(KEPT.keySet());
         stale.removeAll(left);
         assertEquals(Set.of(), stale, "KEPT 里这些已经会被删掉（或没有这个字段了），把它们去掉");
+    }
+
+    private static final String DIRECTORY = "(?:globalRoot\\(\\)|[sS]torageRoot)(?:\\)|\\s|\\.toAbsolutePath\\(\\)|\\.normalize\\(\\))*(?:\\.resolve\\(|,\\s*)\"([\\w.-]+)";
+    private static final String STORAGE_KEY = "\\w*(?:[pP]ath|[kK]ey)\\s*=\\s*\"([\\w.-]+)/\"\\s*\\+|KEPT_ROOT\\s*=\\s*\"([\\w.-]+)\"";
+    private static final String DATA = "dataDir\\(\\)\\.resolve\\(\"([\\w.-]+)|\"(plugin-data)";
+    private static final String TABLE = "\\.table\\(\"(\\w+)\"|(?i:insert\\s+into)\\s+(\\w+)";
+
+    /** 逐表核对看不见的地方：每一处都要有人想过删案卷时怎么办，登记在 {@link ProjectDeletionRetention#BY_HAND}。 */
+    @Test
+    void placesThatTheRowCheckCannotSeeAreRegisteredByHand() throws Exception {
+        Set<String> found = new TreeSet<>();
+        Set<String> mapped = new TreeSet<>(em.unwrap(org.hibernate.Session.class).getSessionFactory()
+                .unwrap(org.hibernate.engine.spi.SessionFactoryImplementor.class).getMappingMetamodel().streamEntityDescriptors()
+                .map(entity -> entity.getIdentifierTableName().toLowerCase()).toList());
+        List<Path> sources = new ArrayList<>();
+        for (Path tree : List.of(Path.of("src/main/java"), Path.of("../official-plugins"))) {
+            try (var walk = Files.walk(tree)) {
+                walk.filter(file -> file.toString().endsWith(".java") && !file.toString().contains("/src/test/")
+                        && !file.endsWith("ProjectDeletionRetention.java")).forEach(sources::add);
+            }
+        }
+        for (Path file : sources) {
+            String source = Files.readString(file);
+            names(source, DIRECTORY).forEach(name -> found.add("目录 " + name));
+            // word/ 是 docx 包里的路径，不是磁盘目录
+            names(source, STORAGE_KEY).stream().filter(name -> !name.equals("word")).forEach(name -> found.add("目录 " + name));
+            names(source, DATA).forEach(name -> found.add("数据 " + name));
+            names(source, TABLE).stream().filter(name -> !mapped.contains(name.toLowerCase())).forEach(name -> found.add("表 " + name));
+        }
+        for (var entity : em.getMetamodel().getEntities())
+            for (var attribute : entity.getSingularAttributes())
+                if (attribute.getName().toLowerCase().matches(".*(ownerkey|scopekey|repokey|projectkey|projectuid|casekey|matterkey)"))
+                    found.add("列 " + entity.getName() + "." + attribute.getName());
+
+        Set<String> missing = new TreeSet<>(found);
+        missing.removeAll(ProjectDeletionRetention.BY_HAND.keySet());
+        assertEquals(Set.of(), missing, "想清楚删案卷时这些怎么办，再写进 ProjectDeletionRetention.BY_HAND");
+        Set<String> stale = new TreeSet<>(ProjectDeletionRetention.BY_HAND.keySet());
+        stale.removeAll(found);
+        assertEquals(Set.of(), stale, "BY_HAND 里这些已经没有了，去掉");
+    }
+
+    private static Set<String> names(String source, String pattern) {
+        Set<String> names = new TreeSet<>();
+        var matcher = java.util.regex.Pattern.compile(pattern).matcher(source);
+        while (matcher.find()) names.add(matcher.group(1) != null ? matcher.group(1) : matcher.group(2));
+        return names;
     }
 
     /** 这些表没有项目编号，只指向案卷里的另一行。 */
@@ -415,7 +476,11 @@ class ProjectDeleteCoverageTest {
         return Boolean.TRUE.equals(new TransactionTemplate(transactions).execute(status -> em.find(row.getClass(), id(row)) != null));
     }
 
-    private long count(String column, Long projectId) {
+    private static Object number(String column, Set<String> texts, Long projectId) {
+        return texts.contains(column) ? projectId.toString() : projectId;
+    }
+
+    private long count(String column, Object projectId) {
         int dot = column.indexOf('.');
         return em.createQuery("select count(e) from " + column.substring(0, dot) + " e where e." + column.substring(dot + 1) + " = :pid", Long.class)
                 .setParameter("pid", projectId).getSingleResult();

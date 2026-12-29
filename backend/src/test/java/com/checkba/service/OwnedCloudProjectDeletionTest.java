@@ -24,6 +24,7 @@ class OwnedCloudProjectDeletionTest {
  ProjectRepository projects;ProjectFileRepository files;ProjectMemberRepository members;
  ProjectRemoteRepository remotes;CloudStorageQuotaService quota;
  ApplicationEventPublisher events;Path cloud, local, projectDir, gitDir, memoryDir, memoryWork;
+ ProjectCleanupService cleanups;StorageService storage;EntityManager em;
  @BeforeEach void setup() throws Exception {
   cloud=Files.createDirectories(root.resolve("official-cloud"));local=Files.writeString(root.resolve("local-original.docx"),"local content");
   projectDir=Files.createDirectories(cloud.resolve("projects/1"));gitDir=Files.createDirectories(cloud.resolve("repos/project-1.git"));
@@ -38,9 +39,10 @@ class OwnedCloudProjectDeletionTest {
   var memory=mock(MemoryRepoService.class);when(memory.gitDir(anyString())).thenReturn(memoryDir);when(memory.workTree(anyString())).thenReturn(memoryWork);
   service=new ProjectService(projects,members,users,files,mock(ProjectProfileFieldRepository.class),mock(TushareService.class),mock(ProjectVariableService.class),mock(com.checkba.service.telemetry.TelemetryService.class),resolver,repo,memory,mock(MemoryRemoteRepository.class),mock(CompletionEntryRepository.class),events);
   var sessions=mock(WorkSessionService.class);doAnswer(c->{c.<Runnable>getArgument(1).run();return null;}).when(sessions).runProjectDeletion(anyLong(),any());
-  var em=mock(EntityManager.class);var query=mock(Query.class);when(em.createQuery(anyString())).thenReturn(query);when(query.setParameter(anyString(),any())).thenReturn(query);
+  em=mock(EntityManager.class);var query=mock(Query.class);when(em.createQuery(anyString())).thenReturn(query);when(query.setParameter(anyString(),any())).thenReturn(query);
   var rows=mock(TypedQuery.class,RETURNS_SELF);when(em.createQuery(anyString(),any(Class.class))).thenReturn(rows); // no chats, no meetings
-  var storage=mock(StorageService.class);doAnswer(c->{Files.deleteIfExists(cloud.resolve(c.<String>getArgument(0)));return null;}).when(storage).delete(anyString());
+  storage=mock(StorageService.class);cleanups=mock(ProjectCleanupService.class);ReflectionTestUtils.setField(service,"cleanups",cleanups);
+  doAnswer(c->{Files.deleteIfExists(cloud.resolve(c.<String>getArgument(0)));return null;}).when(storage).delete(anyString());
   var factory=mock(StorageServiceFactory.class);when(factory.getStorageService()).thenReturn(storage);
   ReflectionTestUtils.setField(service,"workSessions",sessions);ReflectionTestUtils.setField(service,"entityManager",em);ReflectionTestUtils.setField(service,"cloudStorageQuota",quota);ReflectionTestUtils.setField(service,"storageServiceFactory",factory);ReflectionTestUtils.setField(service,"cloudProjectRemotes",remotes);
   when(quota.isEnabled()).thenReturn(true);
@@ -52,6 +54,14 @@ class OwnedCloudProjectDeletionTest {
   byte[] before=Files.readAllBytes(local);service.deleteOwnedCloudProject(1L,7L,"project-uid");
   for(Path p:List.of(projectDir,gitDir,memoryDir,memoryWork))assertFalse(Files.exists(p));
   assertArrayEquals(before,Files.readAllBytes(local));verify(projects).deleteById(1L);verifyNoInteractions(events);
+ }
+ /** 账户那边要等字节真没了才算完成，所以这条路提交之前就删；删不掉就留着案卷行再来。 */
+ @Test void aStoredFileThatCannotBeDeletedKeepsTheCaseRow() {
+  doThrow(new StorageException("synthetic")).when(storage).delete("projects/1/sample.txt");
+  assertThrows(StorageException.class,()->service.deleteOwnedCloudProject(1L,7L,"project-uid"));
+  var order=inOrder(cleanups,em,storage);order.verify(cleanups).begin(1L);order.verify(cleanups).register(1L,true,true,false,true,List.of());
+  order.verify(em).createQuery("delete from DdSubmission e where e.projectId = :pid");order.verify(storage).delete("projects/1/sample.txt");
+  verify(projects,never()).deleteById(anyLong());
  }
  @Test void sharedOrUnknownOwnershipCannotStartDeleting() throws Exception {
   var collaborator=new ProjectMember();collaborator.setUserId(8L);when(members.findByProjectId(1L)).thenReturn(List.of(collaborator));

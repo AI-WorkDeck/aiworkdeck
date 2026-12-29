@@ -45,6 +45,10 @@ public class RemoteDeviceService {
 
     static final String ACTION_PREFIX = "WB_";
     static final String ENABLED_FOR = "remote_access.enabled_for";
+    static final String KEEP_AWAKE = "remote_access.keep_awake";
+    static final String KEEP_AWAKE_OFF = "off";
+    static final String KEEP_AWAKE_AUTO = "auto";
+    static final String KEEP_AWAKE_ON = "on";
     /** 主人点一次「添加设备」，这么久之内接受新设备的申请。 */
     static final long ADDING_MS = 10 * 60_000;
     /**
@@ -97,6 +101,8 @@ public class RemoteDeviceService {
     private long addingUntil;
     private int starts;
     private long nextNonceCleanup;
+    /** 关掉、退出、换账户一次加一：查账户时放开过锁，回来要认得出中间断过。 */
+    private long closings;
 
     @Autowired
     public RemoteDeviceService(@Value("${mobile.relay.workbench-enabled:false}") boolean available,
@@ -138,11 +144,33 @@ public class RemoteDeviceService {
         if (!available) throw new RemoteAccessException(REMOTE_DISABLED);
         stopAdding();
         pairings.clear();
+        // 保持唤醒跟着远程访问走：关掉、或换账户后重新打开，都回到「关」，要主人再选一次
+        if (!on || !enabled()) settings.remove(KEEP_AWAKE);
         if (!on) {
             settings.remove(ENABLED_FOR);
+            stopRemoteTurns();
             return;
         }
         settings.set(ENABLED_FOR, requireAccount());
+    }
+
+    /** 保持电脑唤醒的档位 on / auto（仅 AI 工作时）/ off。远程访问没开着就一定是 off，存的值不认识也是。 */
+    public String keepAwake() {
+        return enabled() ? storedKeepAwake() : KEEP_AWAKE_OFF;
+    }
+
+    private String storedKeepAwake() {
+        String mode = settings.get(KEEP_AWAKE, KEEP_AWAKE_OFF);
+        return KEEP_AWAKE_ON.equals(mode) || KEEP_AWAKE_AUTO.equals(mode) ? mode : KEEP_AWAKE_OFF;
+    }
+
+    /** 只有这台电脑的设置页能改；远程来的动作里没有这一项。 */
+    public synchronized void setKeepAwake(String mode) {
+        if (!KEEP_AWAKE_ON.equals(mode) && !KEEP_AWAKE_AUTO.equals(mode) && !KEEP_AWAKE_OFF.equals(mode)) {
+            throw new IllegalArgumentException("Unknown mode");
+        }
+        if (enabledScope() == null) throw new RemoteAccessException(REMOTE_OFF);
+        settings.set(KEEP_AWAKE, mode);
     }
 
     /**
@@ -154,18 +182,35 @@ public class RemoteDeviceService {
         pairings.clear();
         settings.remove(ENABLED_FOR);
         devices.deleteAllInBatch();
+        stopRemoteTurns();
     }
 
-    /** 刚连上账户：没退出就直接换了人的，清掉上一个账户的；还是同一个人、或账户编号还没取到，都不动。 */
+    /** 入口已经关上、锁还拿着：停下来之后不会再有新的。停不掉也不能挡住退出登录的其余清理。 */
+    private void stopRemoteTurns() {
+        closings++;
+        if (workbench == null) return;
+        try {
+            workbench.stopRemoteTurns();
+        } catch (RuntimeException e) {
+            log.warn("远程访问：停止回答失败 type={}", e.getClass().getSimpleName());
+        }
+    }
+
+    /** 刚连上账户：没退出就直接换了人的，清掉上一个账户的；还是同一个人的不动。账户编号还没取到时，名单和开关先留着，只停下手机发起的回答。 */
     public synchronized void accountConnected() {
         String scope = account.billingAccountOrNull();
-        if (scope == null) return;
-        devices.deleteOfOtherAccounts(scope);
         String enabledFor = settings.get(ENABLED_FOR, "");
-        if (enabledFor == null || enabledFor.isEmpty() || enabledFor.equals(scope)) return;
+        boolean on = enabledFor != null && !enabledFor.isEmpty();
+        if (scope == null) {
+            if (on) stopRemoteTurns();
+            return;
+        }
+        devices.deleteOfOtherAccounts(scope);
+        if (!on || enabledFor.equals(scope)) return;
         stopAdding();
         pairings.clear();
         settings.remove(ENABLED_FOR);
+        stopRemoteTurns();
     }
 
     /** 主人点了「添加设备」：重新开始一轮。随时可以再点，别人把次数用光也挡不住本人。 */
@@ -207,6 +252,7 @@ public class RemoteDeviceService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("available", available);
         out.put("enabled", scope != null);
+        out.put("keepAwake", scope != null ? storedKeepAwake() : KEEP_AWAKE_OFF);
         List<Map<String, Object>> waiting = new ArrayList<>();
         List<Map<String, Object>> allowed = new ArrayList<>();
         out.put("addingUntil", scope != null && adding() ? addingUntil : null);
@@ -281,21 +327,43 @@ public class RemoteDeviceService {
 
     /**
      * 所有 {@code WB_*} 动作的唯一入口，返回回传云端的 body。不抛异常。过期的不执行，等锁花掉的时间也算在内。
-     * 从核对到执行都在这把锁里，和撤销、开关、退出登录同一把：撤销一返回，就不会再有核对过、还没执行的请求。
-     * 所以执行里只做很快的事；要等 AI 回答的动作只在这里发起，不要在这里等。
+     * 核对和执行都拿着这把锁，和撤销、开关、退出登录同一把：撤销一返回，就不会再有核对过、还没执行的请求。
+     * 所以执行里只做很快的事，不联网；要等 AI 回答的动作只在这里发起，不要在这里等。
+     * 发消息要先联网查同意和余额，那一段放开锁，拿回来以后设备、开关、对话重新核对。
      */
-    synchronized Map<String, Object> handle(String action, Map<String, Object> params, RelayDeadline deadline) {
+    Map<String, Object> handle(String action, Map<String, Object> params, RelayDeadline deadline) {
         try {
-            deadline.check();
-            String scope = enabledScope();
-            if (!available) throw new RemoteAccessException(REMOTE_DISABLED);
-            if (scope == null) throw new RemoteAccessException(REMOTE_OFF);
-            return ok(switch (action) {
-                case "WB_PAIR_START" -> pairStart(scope, params, deadline);
-                case "WB_PAIR_REVEAL" -> pairReveal(scope, params, deadline);
-                case "WB_PAIR_STATUS" -> pairStatus(scope, params);
-                default -> execute(authenticate(scope, action, params), action, (String) params.get("body"), deadline);
-            });
+            String body = params.get("body") instanceof String s ? s : null;
+            RemoteChatTurns.Turn turn;
+            String scope;
+            String deviceKeyId;
+            long before;
+            synchronized (this) {
+                deadline.check();
+                scope = enabledScope();
+                if (!available) throw new RemoteAccessException(REMOTE_DISABLED);
+                if (scope == null) throw new RemoteAccessException(REMOTE_OFF);
+                switch (action) {
+                    case "WB_PAIR_START": return ok(pairStart(scope, params, deadline));
+                    case "WB_PAIR_REVEAL": return ok(pairReveal(scope, params, deadline));
+                    case "WB_PAIR_STATUS": return ok(pairStatus(scope, params));
+                    default:
+                }
+                deviceKeyId = authenticate(scope, action, params).getId();
+                if (workbench == null || !DesktopWorkbenchRelayService.TURNS.contains(action)) {
+                    return ok(execute(action, body, null, deadline));
+                }
+                deadline.check();
+                turn = workbench.prepare(action, body);
+                if (turn.resent()) return ok(execute(action, body, turn, deadline));
+                before = closings;
+            }
+            workbench.checkAccount(turn);
+            synchronized (this) {
+                if (before != closings || !scope.equals(enabledScope())) throw new RemoteAccessException(REMOTE_OFF);
+                allowed(deviceKeyId, scope);
+                return ok(execute(action, body, turn, deadline));
+            }
         } catch (MobileAssistantRelayException e) {
             log.info("远程访问：拒绝 kind={}", e.getKind());
             return DesktopAssistantRelayService.refused(e);
@@ -312,10 +380,14 @@ public class RemoteDeviceService {
         this.workbench = workbench;
     }
 
-    /** 已核对过的请求。新的工作台动作加在这里，不要绕开 {@link #authenticate}；会改东西的，写之前再 check 一次有效期。 */
-    private Map<String, Object> execute(RemoteDevice device, String action, String body, RelayDeadline deadline) {
+    /**
+     * 已核对过的请求，拿着锁调用。新的工作台动作加在这里，不要绕开 {@link #authenticate}；会改东西的，写之前再 check 一次有效期。
+     * turn 只有发消息、回答提问才有。
+     */
+    private Map<String, Object> execute(String action, String body, RemoteChatTurns.Turn turn, RelayDeadline deadline) {
         deadline.check(); // 核对身份可能等过数据库
-        if ("WB_HELLO".equals(action)) return Map.of("allowed", true);
+        if ("WB_HELLO".equals(action)) return Map.of("allowed", true, "keepAwake", keepAwake());
+        if (turn != null) return workbench.start(turn, body, deadline);
         if (workbench != null && DesktopWorkbenchRelayService.ACTIONS.contains(action)) return workbench.handle(action, body);
         throw new MobileAssistantRelayException(MobileAssistantRelayException.UNKNOWN_ACTION, null);
     }
@@ -331,9 +403,7 @@ public class RemoteDeviceService {
         }
         long ts = ((Number) params.get("ts")).longValue();
         String desktop = desktopId.get();
-        RemoteDevice device = devices.findByIdAndAccountScopeAndDesktopId(keyId, scope, desktop)
-                .filter(d -> !d.getLastUsedAt().isBefore(oldestUse()))
-                .orElseThrow(() -> new RemoteAccessException(DEVICE_NOT_ALLOWED));
+        RemoteDevice device = allowed(keyId, scope);
         byte[] publicKey = Base64.getDecoder().decode(device.getPublicKey());
         if (!RemoteDeviceProof.verify(publicKey, RemoteDeviceProof.requestMessage(desktop, action, body, ts, nonce), sig)) {
             throw new RemoteAccessException(REQUEST_INVALID);
@@ -343,6 +413,12 @@ public class RemoteDeviceService {
         rememberNonce(keyId + HexFormat.of().formatHex(nonce), ts);
         if (device.getLastUsedAt().toInstant(ZoneOffset.UTC).toEpochMilli() < now - TOUCH_EVERY_MS) devices.touch(keyId, utcNow());
         return device;
+    }
+
+    private RemoteDevice allowed(String keyId, String scope) {
+        return devices.findByIdAndAccountScopeAndDesktopId(keyId, scope, desktopId.get())
+                .filter(d -> !d.getLastUsedAt().isBefore(oldestUse()))
+                .orElseThrow(() -> new RemoteAccessException(DEVICE_NOT_ALLOWED));
     }
 
     private void rememberNonce(String id, long ts) {

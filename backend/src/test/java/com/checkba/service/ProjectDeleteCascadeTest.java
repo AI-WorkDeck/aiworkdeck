@@ -80,6 +80,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectDeleteCascadeTest {
 
     @Autowired private ProjectService projectService;
+    @Autowired private ProjectCleanupService cleanups;
+    @Autowired private com.checkba.repository.ProjectCleanupRepository cleanupRecords;
     @Autowired private SystemSettingService systemSettings;
     @Autowired private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     @Autowired private ProjectRepository projectRepository;
@@ -113,6 +115,7 @@ class ProjectDeleteCascadeTest {
     @Autowired private com.checkba.repository.MeetingRecordingRepository meetings;
     @Autowired private com.checkba.repository.ProjectTranscriptVocabularyRepository transcriptVocabularies;
     @Autowired private com.checkba.repository.ProjectTranscriptConsentRepository transcriptConsents;
+    @Autowired private com.checkba.repository.MeetingTranscriptAttemptRepository transcriptAttempts;
 
     @Autowired private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
 
@@ -170,9 +173,12 @@ class ProjectDeleteCascadeTest {
         m.setProjectId(project); m.setTitle("Synthetic original"); m.setCreatedBy(9000L);
         m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-task");
         m = meetings.saveAndFlush(m);
+        m = meetings.beginAttempt(m, com.checkba.model.entity.MeetingTranscriptAttempt.start(m, "PLATFORM", null));
         meetings.publishTranscript(m, "[]", null, true);
         assertFalse(meetings.readOriginals(m.getId()).isEmpty());
+        assertFalse(transcriptAttempts.findByMeetingIdOrderById(m.getId()).isEmpty());
         projectService.deleteProject(project);
+        assertTrue(transcriptAttempts.findByMeetingIdOrderById(m.getId()).isEmpty());
         assertFalse(meetings.existsById(m.getId()));
         assertTrue(meetings.readOriginals(m.getId()).isEmpty());
         meetings.publishTranscript(m, "[]", null, true);
@@ -454,7 +460,7 @@ class ProjectDeleteCascadeTest {
     }
 
     @Test
-    void objectDeletionFailureKeepsProjectRowAndNeverFollowsExternalLink() throws IOException {
+    void objectDeletionFailureIsRetriedAndNeverFollowsExternalLink() throws IOException {
         Long projectId = seedProject();
         Path objectRoot = projectRepoService.objects().projectRoot(projectId);
         Path outside = Files.createTempDirectory("awd-delete-protected-");
@@ -465,15 +471,23 @@ class ProjectDeleteCascadeTest {
             catch (UnsupportedOperationException | IOException e) {
                 org.junit.jupiter.api.Assumptions.assumeTrue(false, "Symbolic links unavailable");
             }
-            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                    () -> projectService.deleteProject(projectId));
-            assertTrue(projectRepository.existsById(projectId));
-            org.junit.jupiter.api.Assertions.assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
+            projectService.deleteProject(projectId);
+
+            assertFalse(projectRepository.existsById(projectId));
+            assertTrue(cleanupRecords.existsById(projectId), "没删成的要记着再删");
+            assertTrue(Files.exists(objectRoot, java.nio.file.LinkOption.NOFOLLOW_LINKS));
+            assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
+
+            Files.delete(objectRoot);
+            Files.createDirectories(objectRoot);
+            Files.writeString(objectRoot.resolve("left"), "left over");
+            cleanups.sweep();
+            assertFalse(Files.exists(objectRoot), "修好之后下一次清扫要删掉它");
+            assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
         } finally {
-            Files.deleteIfExists(objectRoot);
+            ProjectCleanupService.deleteTree(objectRoot);
             Files.deleteIfExists(outside.resolve("keep.txt"));
             Files.deleteIfExists(outside);
-            projectService.deleteProject(projectId);
         }
     }
 
