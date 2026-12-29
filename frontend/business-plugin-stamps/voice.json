@@ -219,7 +219,7 @@
     "2fb7504e58645a460fe9afa7c712114b8ac34f0affc9d8418296a32509b8347a  frontend/src/utils/ttsSystemReader.js",
     "57d698aa7ca81bdaea05c7cb166835b3c3c11b7857a4402b2730ab37096b8422  frontend/src/utils/ttsText.js",
     "6d7ac18b247a0665148683afb15a12a1409f0df5c803067c829de9973b5a2f45  frontend/src/utils/ttsWav.js",
-    "9ee4cbad853bc306ac14960242ee45298aff1502b2361b82258f1123d461bbf0  frontend/src/utils/userMessage.js",
+    "0f3934b9dc393c2cfbf2d40b5329720e7d7d03ffe627f58a4b09c31e20d5085e  frontend/src/utils/userMessage.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -238,10 +238,10 @@
   },
   "outputs": [
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "021ffac9c6fdbb08b5e633a1dc20a8d98d42a8be8ef9fcd70137115572ca45ef  official-plugins/voice/web/assets/index-C7VgZQeE.js",
-    "179dcb00e45dee8e683b855fadf8dc5ce043c2d41a250035fc8b7dfc049cf4b0  official-plugins/voice/web/assets/pages-panel.CHjCZ3A0.js",
+    "d6141886ed4eac5697734e16542a14593b62b9f20d5e14d15fc931b5196273c0  official-plugins/voice/web/assets/index-BH8zPXQf.js",
+    "7fdc22b063468f2933720de0cb61323d04334f57e989ba1be8bc9f2ba18486a1  official-plugins/voice/web/assets/pages-panel.Bff65uQ6.js",
     "04a512ff61a7ce02f46341f7182fbf89865b2033bd26777855502d603263a5db  official-plugins/voice/web/assets/panel-KVix6THv.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "40d02b0f793baeec5569ff73dfb8696f84b72db79c1de7228f81c565602225a1  official-plugins/voice/web/index.html"
+    "b5a9ecc3c0e05585629ba9e4b28f257dab545b3ec12f0a3cd6fe13091248bd16  official-plugins/voice/web/index.html"
   ]
 }

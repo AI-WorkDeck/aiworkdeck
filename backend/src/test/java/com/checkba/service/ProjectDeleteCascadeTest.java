@@ -107,6 +107,26 @@ class ProjectDeleteCascadeTest {
     @Autowired private com.checkba.repository.AccountBindingRepository bindings;
 
     @Autowired private com.checkba.repository.MeetingRecordingRepository meetings;
+    @Autowired private com.checkba.repository.ProjectTranscriptVocabularyRepository transcriptVocabularies;
+    @Autowired private com.checkba.repository.ProjectTranscriptConsentRepository transcriptConsents;
+
+    @Test void projectDeleteIncludesVocabularyAndConsentInTheSameTransaction() throws IOException {
+        Long project = seedProject();
+        var vocabulary = new com.checkba.model.entity.ProjectTranscriptVocabulary(); vocabulary.setProjectId(project);
+        transcriptVocabularies.saveAndFlush(vocabulary);
+        var consent = new com.checkba.model.entity.ProjectTranscriptConsent(); consent.setProjectId(project);
+        transcriptConsents.saveAndFlush(consent);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                    projectService.deleteProject(project);
+                    throw new IllegalStateException("synthetic deletion failure");
+                }));
+        assertTrue(transcriptVocabularies.findByProjectId(project).isPresent());
+        assertTrue(transcriptConsents.findByProjectId(project).isPresent());
+        projectService.deleteProject(project);
+        assertTrue(transcriptVocabularies.findByProjectId(project).isEmpty());
+        assertTrue(transcriptConsents.findByProjectId(project).isEmpty());
+    }
 
     @Test void failedProjectDeleteRestoresOriginalAndRecording() throws IOException {
         Long project = seedProject();

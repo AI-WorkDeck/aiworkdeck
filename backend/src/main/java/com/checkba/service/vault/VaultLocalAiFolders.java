@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -323,7 +324,16 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         return localMode ? vault.rootIfPresent() : null;
     }
 
-    /** Vaults that this place lies in, told by the list file at their root. */
+    /**
+     * Vaults that this place lies in, told by the list file at their root.
+     *
+     * <p>CodeQL reports the look-ups here and the read in {@link #readList} as java/path-injection. The place does come
+     * from outside (a file the lawyer opened or imported), but it only chooses which parent folders are looked at:
+     * the name looked for is fixed, nothing is written there, links are not followed, and whoever asks about a place
+     * gets yes or no, never what a file says. Keeping the search inside the open vault or the project folders would let
+     * a listed folder through when it is reached another way: a vault used before or never opened here, a link, a single
+     * file opened from the disk. So every parent is looked at, and what cannot be looked at counts as closed.
+     */
     private List<Path> rootsAbove(Path real) {
         Path dir = real.getParent();
         if (dir == null) return List.of();
@@ -421,6 +431,7 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
 
     /**
      * Null when a list is there but cannot be read, or is not one. A sync conflict leaves a second list: both count.
+     * Opens nothing but files named like the list ({@link #isList}) directly in {@code root}, and no links; see {@link #rootsAbove}.
      *
      * @param seen the highest revision this computer knows
      */
@@ -429,7 +440,10 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         try {
             for (Path file : lists(root)) {
                 if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return null;
-                JsonNode body = mapper.readTree(Files.readAllBytes(file));
+                JsonNode body;
+                try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                    body = mapper.readTree(in.readAllBytes());
+                }
                 JsonNode version = body.path("version"), revision = body.path("revision");
                 if (!body.isObject() || !body.path("folders").isArray()
                         || !version.isMissingNode() && !(version.isInt() && version.asInt() == 1)

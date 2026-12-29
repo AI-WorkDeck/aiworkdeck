@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -389,6 +390,48 @@ class VaultLocalAiFoldersTest {
         assertFalse(folders.covers(Files.writeString(elsewhere.resolve("own.md"), "x")));
         Files.createSymbolicLink(root.resolve("Matters/out"), elsewhere);
         assertTrue(folders.covers(root.resolve("Matters/out/own.md")), "reached through the folder");
+    }
+
+    @Test
+    void aPathWithDotsOrToAnotherPlaceOpensNoOtherFileAndLetsNothingThrough() throws Exception {
+        folders.set("Matters/Acme", true);
+        Files.createSymbolicLink(root.resolve("Public/side"), root.resolve("Matters/Acme"));
+        for (String way : List.of("Public/../Matters/Acme/Retainer.md", "Matters/Acme/../Acme/Retainer.md",
+                "../" + root.getFileName() + "/Matters/Acme/Retainer.md", "Public/side/Retainer.md", "Public/side/../Acme/Retainer.md")) {
+            assertTrue(folders.covers(Path.of(root + "/" + way)), way);
+        }
+
+        // Other files cannot be read at all: trying to would count as a failed check, so as closed
+        Path elsewhere = Files.createDirectories(tmp.resolve("elsewhere"));
+        for (Path other : List.of(root.resolve("Public/Guide.md"), Files.writeString(elsewhere.resolve("own.md"), "x"),
+                Files.writeString(elsewhere.resolve("folders.json"), "{\"folders\":[\"own.md\"]}"))) {
+            Files.setPosixFilePermissions(other, Set.of());
+        }
+        restart();
+        for (Path open : List.of(Path.of(root + "/Matters/Acme/../../Public/Guide.md"), elsewhere.resolve("own.md"),
+                Path.of(root + "/" + root.relativize(elsewhere) + "/own.md"))) {
+            assertFalse(folders.covers(open), open.toString());
+        }
+
+        String before = Files.readString(list());
+        for (String out : List.of("../elsewhere", "Matters/../../elsewhere", root.relativize(elsewhere).toString(), elsewhere.toString())) {
+            assertThrows(VaultService.VaultException.class, () -> folders.set(out, true), out);
+        }
+        assertEquals(before, Files.readString(list()));
+
+        // A link in the list's place is not followed, though what it points to would be a list that closes nothing
+        Path empty = Files.writeString(tmp.resolve("empty.json"), "{\"folders\":[]}");
+        Files.createSymbolicLink(elsewhere.resolve(VaultLocalAiFolders.FILE), empty);
+        restart();
+        assertTrue(folders.covers(elsewhere.resolve("own.md")));
+        Files.delete(list());
+        Files.createSymbolicLink(list(), empty);
+        restart();
+        assertTrue(folders.state().unreadable() && closed("Public/Guide.md") && closed("Matters/Acme/Retainer.md"));
+
+        Files.delete(list());
+        write("{\"folders\":[\"../elsewhere\"]}");
+        assertTrue(folders.state().unreadable() && closed("Public/Guide.md"), "a list that names a place outside is damaged");
     }
 
     @Test
