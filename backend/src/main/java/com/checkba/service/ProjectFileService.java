@@ -70,6 +70,10 @@ public class ProjectFileService {
         this.rememberedAiMarks = rememberedAiMarks;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.checkba.repository.ProjectAiMessageRepository aiMessageRepository;
+
     /** 手工 new 出来的实例（测试）补上解析器。 */
     void setStorageResolverForTest(com.checkba.storage.ProjectStorageResolver resolver) {
         this.storageResolver = resolver;
@@ -2621,13 +2625,20 @@ public class ProjectFileService {
     }
 
     private ProjectFile ensureConversationFolder(Long projectId, Long parentId, String conversationId, Long userId) {
+        String preferred = preferredConversationFolderName(projectId, conversationId);
+
         // 1. Try by wpsFileId (Robust lookup)
         // 只认本项目的会话夹：同一会话 id 出现在别的项目（id 撞车或跨项目复用）时，
         // 不能把本项目的计划写进别的项目的文件夹（案卷之间的信息隔离）。
         Optional<ProjectFile> byWpsId = projectFileRepository.findByWpsFileId(conversationId).stream()
                 .filter(f -> Objects.equals(projectId, f.getProjectId())).findFirst();
         if (byWpsId.isPresent() && !Boolean.TRUE.equals(byWpsId.get().getIsDeleted())) {
-            return byWpsId.get();
+            ProjectFile existing = byWpsId.get();
+            if (preferred != null && conversationId != null && conversationId.equals(existing.getName())) {
+                renameConversationFolder(projectId, conversationId, preferred, userId);
+                return projectFileRepository.findById(existing.getId()).orElse(existing);
+            }
+            return existing;
         }
         
         // 2. Try by Name (Fallback / Initial creation if wpsId wasn't set)
@@ -2639,16 +2650,23 @@ public class ProjectFileService {
                 f.setWpsFileId(conversationId);
                 projectFileRepository.save(f);
             }
+            if (preferred != null && conversationId != null && conversationId.equals(f.getName())) {
+                renameConversationFolder(projectId, conversationId, preferred, userId);
+                return projectFileRepository.findById(f.getId()).orElse(f);
+            }
             return f;
         }
         
         // 3. Create New
-        // Reuse createFolder logic but set wpsFileId manually
+        // Reuse createFolder logic but set wpsFileId manually (dev-board#2117: prefer human-readable conversation title)
+        String initialName = preferred != null
+                ? resolveUniqueChildFolderName(projectId, parentId, preferred, null)
+                : conversationId;
         ProjectFile folder = new ProjectFile();
         folder.setProjectId(projectId);
         folder.setParentId(parentId);
         folder.setIsFolder(true);
-        folder.setName(conversationId); // Default name is ID
+        folder.setName(initialName);
         folder.setSortOrder(0);
         folder.setUserId(userId);
         folder.setCreatedAt(LocalDateTime.now());
@@ -2659,24 +2677,95 @@ public class ProjectFileService {
         materializeLocalFolder(saved);
         return saved;
     }
+
+    /**
+     * 为「AI Assistant Files」下的会话子目录推导人类可读名称（dev-board#2117）：
+     * 优先取该会话在本项目中的 conversationTitle，其次取首条用户消息的摘要；均无则返回 null（退回 conversationId）。
+     */
+    String preferredConversationFolderName(Long projectId, String conversationId) {
+        if (aiMessageRepository == null || projectId == null || !StringUtils.hasText(conversationId)) return null;
+        List<com.checkba.model.entity.ProjectAiMessage> msgs = aiMessageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
+        if (msgs == null || msgs.isEmpty()) return null;
+        String firstUser = null;
+        for (com.checkba.model.entity.ProjectAiMessage m : msgs) {
+            if (!Objects.equals(projectId, m.getProjectId())) continue;
+            if (StringUtils.hasText(m.getConversationTitle()) && !conversationId.equals(m.getConversationTitle().trim())) {
+                String clean = sanitizeConversationFolderTitle(m.getConversationTitle());
+                if (clean != null) return clean;
+            }
+            if (firstUser == null && "USER".equalsIgnoreCase(m.getRole())) {
+                String candidate = StringUtils.hasText(m.getDisplayContent()) ? m.getDisplayContent() : m.getContent();
+                if (StringUtils.hasText(candidate)) firstUser = candidate;
+            }
+        }
+        if (firstUser == null) return null;
+        // 去掉协议标签，保留人话前缀
+        String stripped = stripAngleBracketTags(firstUser);
+        return sanitizeConversationFolderTitle(stripped);
+    }
+
+    /** 线性去掉尖括号协议标签（如 {@code <ask_user_answer ...>}），避免正则回溯或残留告警。 */
+    private static String stripAngleBracketTags(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        int depth = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '<') {
+                depth++;
+                out.append(' ');
+            } else if (c == '>' && depth > 0) {
+                depth--;
+            } else if (depth == 0) {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /** 清理会话文件夹名里的非法路径字符并限制在 30 字内；结果为空或保留名则返回 null。 */
+    static String sanitizeConversationFolderTitle(String raw) {
+        if (!StringUtils.hasText(raw)) return null;
+        String s = raw.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]+", " ").replaceAll("\\s+", " ").trim();
+        if (s.length() > 30) s = s.substring(0, 30).trim();
+        while (s.endsWith(".")) s = s.substring(0, s.length() - 1).trim();
+        if (s.isEmpty() || ".".equals(s) || "..".equals(s)) return null;
+        return s;
+    }
+
+    /** 同级目录下已有同名子文件夹时加 (2)/(3) 避让，防止两个同名对话改名冲突。 */
+    private String resolveUniqueChildFolderName(Long projectId, Long parentId, String desired, Long ignoreFolderId) {
+        List<ProjectFile> siblings = projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, parentId);
+        Set<String> taken = new HashSet<>();
+        for (ProjectFile sib : siblings) {
+            if (Boolean.TRUE.equals(sib.getIsDeleted())) continue;
+            if (ignoreFolderId != null && Objects.equals(ignoreFolderId, sib.getId())) continue;
+            if (sib.getName() != null) taken.add(sib.getName().toLowerCase(Locale.ROOT));
+        }
+        if (!taken.contains(desired.toLowerCase(Locale.ROOT))) return desired;
+        for (int n = 2; n < 1000; n++) {
+            String candidate = desired + " (" + n + ")";
+            if (!taken.contains(candidate.toLowerCase(Locale.ROOT))) return candidate;
+        }
+        return desired + " (" + System.currentTimeMillis() + ")";
+    }
     
     @Transactional
     public void renameConversationFolder(Long projectId, String conversationId, String newTitle, Long userId) {
-        if (!StringUtils.hasText(newTitle)) return;
+        String clean = sanitizeConversationFolderTitle(newTitle);
+        if (clean == null || projectId == null || !StringUtils.hasText(conversationId)) return;
         
         // Find folder by wpsFileId = conversationId，只认本项目的（同 ensureConversationFolder）
         Optional<ProjectFile> folderOpt = projectFileRepository.findByWpsFileId(conversationId).stream()
-                .filter(f -> Objects.equals(projectId, f.getProjectId())).findFirst();
+                .filter(f -> Objects.equals(projectId, f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                .findFirst();
         if (folderOpt.isPresent()) {
             ProjectFile folder = folderOpt.get();
-            // Only rename if different
-            if (!folder.getName().equals(newTitle)) {
+            String target = resolveUniqueChildFolderName(projectId, folder.getParentId(), clean, folder.getId());
+            if (!target.equals(folder.getName())) {
                 try {
-                    rename(folder.getId(), newTitle, userId); // Re-use standard rename logic
+                    rename(folder.getId(), target, userId); // Re-use standard rename logic
                 } catch (Exception e) {
-                    log.error("Failed to rename conversation folder {} to {}", conversationId, LogSafe.chars(newTitle), e);
-                    // Fallback: force update DB Name if physical rename fails?
-                    // rename() already handles DB update even if physical fails (partially)
+                    log.error("Failed to rename conversation folder {} to {}", conversationId, LogSafe.chars(target), e);
                 }
             }
         }

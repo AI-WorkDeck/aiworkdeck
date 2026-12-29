@@ -36,6 +36,8 @@ class ConversationFolderProjectScopeTest {
     @Autowired ProjectFileRepository files;
     @Autowired ProjectRepository projects;
     @Autowired UserRepository users;
+    @Autowired com.checkba.repository.ProjectAiMessageRepository aiMessages;
+    @Autowired ProjectAiMessageService aiMessageService;
 
     @Test
     void aSharedConversationIdNeverCrossesProjects() {
@@ -59,6 +61,33 @@ class ConversationFolderProjectScopeTest {
         assertEquals("B title", files.findById(folderB.getId()).orElseThrow().getName());
         assertEquals(SHARED_CONVERSATION, files.findById(folderA.getId()).orElseThrow().getName(),
                 "A's folder keeps its name");
+    }
+
+    /** dev-board#2117 (R2/R3): conversation folders use human-readable titles instead of raw conv-IDs and stay in sync on title updates. */
+    @Test
+    void conversationFolderUsesHumanReadableTitleAndSyncsOnRename() {
+        Long lawyer = user("lawyer-2117");
+        Long matter = project("Matter 2117", lawyer);
+        String conv1 = "conv-1796729108801-u3q1";
+        String conv2 = "conv-1796729108802-u3q2";
+
+        aiMessageService.saveMessage(matter, lawyer, "USER", "帮我制定股权转让尽调工作计划", conv1);
+        ProjectFile plan1 = projectFiles.saveArtifactFile(matter, conv1, "三步工作计划", "# Plan 1\n", lawyer);
+        ProjectFile folder1 = files.findById(plan1.getParentId()).orElseThrow();
+        assertEquals("帮我制定股权转让尽调工作计划", folder1.getName(), "initial folder uses human-readable prompt, not raw conv-id");
+        assertEquals(conv1, folder1.getWpsFileId(), "linked by conversationId for later renames");
+
+        // Title generation / manual rename updates the persisted folder name
+        aiMessageService.updateConversationTitle(conv1, "股权转让尽调");
+        assertEquals("股权转让尽调", files.findById(folder1.getId()).orElseThrow().getName());
+
+        // A second conversation with the exact same title gets disambiguated cleanly without failing
+        aiMessageService.saveMessage(matter, lawyer, "USER", "另一轮讨论", conv2);
+        aiMessageService.updateConversationTitle(conv2, "股权转让尽调");
+        ProjectFile plan2 = projectFiles.saveArtifactFile(matter, conv2, "二期计划", "# Plan 2\n", lawyer);
+        ProjectFile folder2 = files.findById(plan2.getParentId()).orElseThrow();
+        assertEquals("股权转让尽调 (2)", folder2.getName());
+        assertNotEquals(folder1.getId(), folder2.getId());
     }
 
     private Long user(String name) {

@@ -328,6 +328,41 @@ class PluginMarketServiceTest {
         var en = com.checkba.service.AppLanguageScope.call("en-US", svc::listMarket);
         assertEquals("Bids and Proposals", en.get(0).getName());
         assertEquals("zh", en.get(0).getContentLanguage(), "plugin contentLanguage passes through for the In Chinese tag");
+        assertFalse(en.get(0).isLocalized(), "unlocalized Chinese-only third-party plugin stays localized=false");
+    }
+
+    /** dev-board#2203 (R2): plugins with l10n for the active UI locale are marked localized and clear contentLanguage=zh. */
+    @Test
+    void localizedPluginClearsChineseOnlyTagInJapaneseAndArabicWhileThirdPartyChinesePluginKeepsIt() throws Exception {
+        Path bundledDir = pluginsDir.resolve("bundled-l10n-test");
+        Path lvL10n = bundledDir.resolve("litigation-visual/l10n");
+        Files.createDirectories(lvL10n);
+        Files.writeString(lvL10n.resolve("zh-CN.json"), "{\"name\":\"诉讼可视化\",\"desc\":\"生成诉讼图表\"}");
+        Files.writeString(lvL10n.resolve("ja-JP.json"), "{\"name\":\"訴訟の可視化\",\"desc\":\"事件資料を選択\"}");
+        Files.writeString(lvL10n.resolve("ar-SA.json"), "{\"name\":\"التصور القضائي\",\"desc\":\"إنشاء مخططات قضائية\"}");
+        pluginService.bundledDir = bundledDir.toString();
+
+        PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, gate) {
+            @Override protected String httpGet(String url) {
+                return "[{\"id\":\"litigation-visual\",\"name\":\"诉讼可视化\",\"description\":\"生成诉讼图表\",\"contentLanguage\":\"zh\"},"
+                        + "{\"id\":\"third-party-cn\",\"name\":\"离婚协议助手\",\"description\":\"仅中文模板\",\"contentLanguage\":\"zh\"}]";
+            }
+        };
+
+        var ja = com.checkba.service.AppLanguageScope.call("ja-JP", svc::listMarket);
+        assertTrue(ja.get(0).isLocalized(), "bundled/l10n plugin is localized in ja-JP");
+        assertNull(ja.get(0).getContentLanguage(), "localized plugin no longer carries contentLanguage=zh");
+        assertEquals("訴訟の可視化", ja.get(0).getName());
+        assertFalse(ja.get(1).isLocalized(), "pure-Chinese 3rd-party plugin is not localized in ja-JP");
+        assertEquals("zh", ja.get(1).getContentLanguage());
+
+        var ar = com.checkba.service.AppLanguageScope.call("ar-SA", svc::listMarket);
+        assertTrue(ar.get(0).isLocalized(), "bundled/l10n plugin is localized in ar-SA");
+        assertNull(ar.get(0).getContentLanguage());
+        assertEquals("التصور القضائي", ar.get(0).getName());
+        assertFalse(ar.get(1).isLocalized());
+        assertEquals("zh", ar.get(1).getContentLanguage());
     }
 
     @Test
