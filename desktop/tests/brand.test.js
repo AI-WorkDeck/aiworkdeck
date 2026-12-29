@@ -200,3 +200,63 @@ test('a brand skill never takes the place of one of ours, also not one of a plug
   refused({ 'my-skill/SKILL.md': 'No header' }, /my-skill.*must be the same/)
   refused({ 'my-skill/notes.txt': 'x' }, /my-skill is no skill/)
 })
+
+test('electron-builder.config writes brand.json atomically and isolates output when AWD_BRAND_BUILD_OUT_DIR is set (dev-board#3013)', async (t) => {
+  const { spawn } = require('node:child_process')
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-atomic-'))
+  t.after(() => fs.rmSync(outDir, { recursive: true, force: true }))
+  const target = path.join(outDir, 'bundled/brand/brand.json')
+  const env = { ...process.env, AWD_BRAND_DIR: '', AWD_BRAND_BUILD_OUT_DIR: outDir }
+  delete env.NODE_TEST_CONTEXT
+  // Seed the target file before concurrent writers and readers start
+  execFileSync(process.execPath, ['-e', "require('./electron-builder.config.cjs')()"], { cwd: DESKTOP, env })
+  assert.equal(JSON.parse(fs.readFileSync(target, 'utf8')).id, 'aiworkdeck')
+
+  const runWorker = (code) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', code], { cwd: DESKTOP, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = '', err = ''
+    child.stdout.on('data', (d) => { out += d })
+    child.stderr.on('data', (d) => { err += d })
+    child.on('error', reject)
+    child.on('close', (code) => resolve({ code, out, err }))
+  })
+  const writerCode = "const cfg = require('./electron-builder.config.cjs'); for (let i = 0; i < 40; i++) cfg();"
+  const readerCode = `
+    const fs = require('node:fs');
+    const file = ${JSON.stringify(target)};
+    for (let i = 0; i < 1000; i++) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (parsed.id !== 'aiworkdeck') throw new Error('unexpected brand id: ' + parsed.id);
+    }
+  `
+  const results = await Promise.all([runWorker(writerCode), runWorker(writerCode), runWorker(readerCode), runWorker(readerCode)])
+  for (const res of results) assert.equal(res.code, 0, res.err || res.out)
+  // No stray temporary files left next to brand.json or brand.nsh
+  assert.deepEqual(fs.readdirSync(path.join(outDir, 'bundled/brand')), ['brand.json'])
+  assert.deepEqual(fs.readdirSync(path.join(outDir, 'build/win/generated')), ['brand.nsh'])
+
+  // Parallel probes of different brands isolate their outputs instead of clobbering each other
+  const acmeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-probe-'))
+  const defaultOut = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-default-'))
+  t.after(() => {
+    fs.rmSync(acmeHome, { recursive: true, force: true })
+    fs.rmSync(defaultOut, { recursive: true, force: true })
+  })
+  const runProc = (args, procEnv) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd: DESKTOP, env: procEnv, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = '', err = ''
+    child.stdout.on('data', (d) => { out += d })
+    child.stderr.on('data', (d) => { err += d })
+    child.on('error', reject)
+    child.on('close', (code) => resolve({ code, out, err }))
+  })
+  const probe = path.join(DESKTOP, '../brand/tools/snapshots/desktop-probe.cjs')
+  const [acmeRes, defRes] = await Promise.all([
+    runProc([probe, path.join(DESKTOP, '..'), acmeHome], { ...env, AWD_BRAND_DIR: ACME, AWD_BRAND_BUILD_OUT_DIR: '' }),
+    runProc(['-e', "require('./electron-builder.config.cjs')()"], { ...env, AWD_BRAND_DIR: '', AWD_BRAND_BUILD_OUT_DIR: defaultOut }),
+  ])
+  assert.equal(acmeRes.code, 0, acmeRes.err)
+  assert.equal(defRes.code, 0, defRes.err)
+  assert.equal(JSON.parse(acmeRes.out).packaged.dataDir, '.acmedesk')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(defaultOut, 'bundled/brand/brand.json'), 'utf8')).id, 'aiworkdeck')
+})

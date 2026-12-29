@@ -5,6 +5,7 @@
 // Loading it also writes two git-ignored files the build reads:
 //   bundled/brand/brand.json       packaged as resources/brand.json, read by main/brand.js
 //   build/win/generated/brand.nsh  the NSIS defines of build/installer.nsh
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
@@ -131,13 +132,29 @@ function packagedBrand(loaded, env = process.env) {
 
 function write(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, text)
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  try {
+    fs.writeFileSync(tmp, text)
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.renameSync(tmp, file)
+        break
+      } catch (err) {
+        if (process.platform !== 'win32' || (err.code !== 'EPERM' && err.code !== 'EACCES') || attempt >= 10) throw err
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * (attempt + 1))
+      }
+    }
+  } catch (err) {
+    try { fs.unlinkSync(tmp) } catch {}
+    throw err
+  }
 }
 
 module.exports = () => {
   const loaded = loadBrand()
-  write(path.join(__dirname, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
-  write(path.join(__dirname, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
+  const out = process.env.AWD_BRAND_BUILD_OUT_DIR ? path.resolve(process.env.AWD_BRAND_BUILD_OUT_DIR) : __dirname
+  write(path.join(out, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
+  write(path.join(out, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
   return { ...builderConfig(loaded), beforePack: () => drawMissingArt(loaded) }
 }
 module.exports.builderConfig = builderConfig
