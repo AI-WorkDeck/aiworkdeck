@@ -231,12 +231,14 @@ class MobileWorkbenchControllerTest {
         verifyNoInteractions(service);
         for (MockHttpServletRequestBuilder r : List.of(get("/api/remote-access"),
                 put("/api/remote-access").contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"),
+                put("/api/remote-access/keep-awake").contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"auto\"}"),
                 post("/api/remote-access/pending/p1").contentType(MediaType.APPLICATION_JSON).content("{\"allow\":false}"),
                 delete("/api/remote-access/devices/d1"))) {
             JsonNode b = answer(mvc, mvc.perform(r.header("X-Session-Id", "owner")).andReturn());
             assertTrue(b.path("data").path("enabled").asBoolean(), b.toString());
         }
         verify(service).setEnabled(true);
+        verify(service).setKeepAwake("auto");
         verify(service).decide("p1", false);
         verify(service).revoke("d1");
         JsonNode vague = answer(mvc, mvc.perform(post("/api/remote-access/pending/p1").contentType(MediaType.APPLICATION_JSON)

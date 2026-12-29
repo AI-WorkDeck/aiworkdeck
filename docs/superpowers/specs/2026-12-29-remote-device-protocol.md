@@ -70,7 +70,7 @@
 
 重试要重新取 `ts` 和 `nonce` 并重新签。写操作重试时，`body` 里带业务自己的 `requestId`，由业务认出同一件事。时钟不自动校正：收到 `REQUEST_EXPIRED` 就显示 `message`，请用户校准时间。
 
-`WB_HELLO`（body `{}`）→ `{allowed:true}`，用来判断这台设备是否已允许。
+`WB_HELLO`（body `{}`）→ `{allowed:true, keepAwake:"on|auto|off"}`，用来判断这台设备是否已允许。`keepAwake` 是电脑上「保持电脑唤醒」的档位（开 / 仅 AI 工作时 / 关），手机和网页只显示，不能改。
 
 ## 6. 各端看到什么 kind 该做什么
 

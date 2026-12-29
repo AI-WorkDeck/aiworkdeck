@@ -256,7 +256,7 @@ class RemoteDeviceServiceTest {
 
         service.decide(p.id, true);
         assertEquals("ALLOWED", data(p.status()).get("state"));
-        assertEquals(Map.of("allowed", true), data(hello()));
+        assertEquals(Map.of("allowed", true, "keepAwake", "off"), data(hello()));
         assertTrue(list("pending").isEmpty());
         assertEquals("Test Phone", list("devices").get(0).get("name"));
         RemoteDevice row = devices.findAll().get(0);
@@ -264,6 +264,36 @@ class RemoteDeviceServiceTest {
                 List.of(row.getId(), row.getPublicKey(), row.getAccountScope(), row.getDesktopId()));
         service = start(true);
         data(hello());
+    }
+
+    @Test
+    void keepAwakeIsTheOwnersChoiceAndEndsWithRemoteAccess() {
+        assertEquals("off", service.keepAwake());
+        assertEquals("REMOTE_OFF", assertThrows(RemoteAccessException.class, () -> service.setKeepAwake("on")).getKind());
+        service.setEnabled(true);
+        assertEquals("off", service.view().get("keepAwake"), "turning remote access on does not turn this on");
+        for (String wrong : new String[]{null, "", "ON", "always"}) {
+            assertThrows(IllegalArgumentException.class, () -> service.setKeepAwake(wrong));
+        }
+        service.setKeepAwake("auto");
+        service.setEnabled(true);
+        service = start(true);
+        assertEquals("auto", service.keepAwake(), "kept over a restart and a repeated switch-on");
+        phone.allowedAs("Test Phone");
+        assertEquals("auto", data(hello()).get("keepAwake"));
+
+        service.setEnabled(false);
+        assertEquals(List.of("off", "off"), List.of(service.keepAwake(), service.view().get("keepAwake")));
+        service.setEnabled(true);
+        assertEquals("off", service.keepAwake());
+
+        service.setKeepAwake("on");
+        scope = "cn:account-2";
+        assertEquals("off", service.keepAwake());
+        service.setEnabled(true);
+        assertEquals("off", service.keepAwake(), "another account does not inherit it");
+        stored.put(RemoteDeviceService.KEEP_AWAKE, "something else");
+        assertEquals("off", service.keepAwake());
     }
 
     @Test
