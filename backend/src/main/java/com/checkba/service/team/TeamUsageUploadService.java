@@ -13,7 +13,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -33,6 +35,14 @@ import java.util.Map;
  * <p>功能开关 {@code team.usage.firm-opt-in.enabled}（默认开，dev-board#1890）启用额外的
  * <b>律所级同意</b>：官网下发的 {@code team.workloadBoardEnabled} 不是 true 就不发（reason
  * {@code firm_not_opted_in}）。旧官网缺少这个字段时同样不发，不以缓存中的旧同意放行。
+ *
+ * <p>复核边界（dev-board#1890 第 1–4、7 条）：
+ * <ul>
+ *   <li>只传管理者和本人都同意之后产生的记录；关闭或撤回期间不补传；同意当天只算同意时刻以后的工作；</li>
+ *   <li>团队、律所或账户变更（含官网返回 {@code memberConsentRequired}）时立即关共享、清台账、重置项目名确认并要求重新同意；</li>
+ *   <li>上传循环中每传一天前重查本机开关、账户、归属范围与项目名决定，中途关闭立即停；</li>
+ *   <li>某天仍有未结束的 ACTIVE WORK 工作段时跳过当天且不记为已传。</li>
+ * </ul>
  *
  * <p>今天永远不传：当天还没过完，聚合出来的是半天数据，传上去下次还得覆盖。
  *
@@ -185,6 +195,81 @@ public class TeamUsageUploadService {
     }
 
     /**
+     * 用户在设置页打开本地共享开关后绑定当前团队/律所归属范围，并尽力通知官网确认当前纪元。
+     * 断网或旧官网 404 时静默忽略：下次上报仍会随 payload 带上 {@code consentEpoch}。
+     */
+    public void onSharingEnabled() {
+        String accountId = safeCurrentAccountId();
+        String teamId = teamSettingsCache.teamId();
+        String firmId = teamSettingsCache.firmId();
+        String epoch = teamSettingsCache.consentEpoch();
+        if (!teamId.isEmpty() || !epoch.isEmpty() || (accountId != null && !accountId.isEmpty())) {
+            settings.recordConsentScope(accountId, teamId, firmId, epoch);
+        }
+        if (!epoch.isEmpty() && accountService.isConnected()) {
+            try {
+                accountService.confirmTeamConsent(epoch);
+                teamSettingsCache.clearMemberConsentRequired();
+            } catch (Exception e) {
+                log.debug("向官网登记当前归属纪元同意失败（不影响本地开启，将在下次上报时携带）: {}", e.toString());
+            }
+        }
+    }
+
+    /**
+     * 团队或律所归属发生主动变更（并入/退出律所、换团队等）时立刻撤销本机共享与项目名决定。
+     */
+    public void revokeForOrgChange() {
+        settings.setEnabled(false);
+        settings.clearConsentScope();
+        settings.resetLedger();
+        projectNameNotice.reset();
+        teamSettingsCache.clear();
+    }
+
+    /**
+     * 用官网返回的 {@code GET /api/account/team} 视图对账本机同意范围。
+     * 团队消失、换团队、换律所或官网要求重新同意（{@code memberConsentRequired}）时，
+     * 立即关掉本机共享开关、清台账并重置项目名决定。
+     *
+     * @return {@code true} 表示当前仍在团队且未触发重新同意撤销
+     */
+    public boolean reconcileTeamView(Map<?, ?> body) {
+        if (body == null || !(body.get("team") instanceof Map<?, ?> team)) {
+            teamSettingsCache.clear();
+            if (settings.enabled() || settings.hasConsentScope()) {
+                settings.setEnabled(false);
+                settings.clearConsentScope();
+                settings.resetLedger();
+                projectNameNotice.reset();
+            }
+            return false;
+        }
+        teamSettingsCache.rememberView(body);
+        String accountId = body.get("myAccountId") instanceof String s && !s.isBlank()
+                ? s.trim()
+                : safeCurrentAccountId();
+        String teamId = str(team.get("id"));
+        String firmId = str(team.get("firmId"));
+        String epoch = str(team.get("consentEpoch"));
+        boolean reconsentRequired = Boolean.TRUE.equals(body.get("memberConsentRequired"));
+
+        boolean scopeChanged = settings.consentScopeDiffers(accountId, teamId, firmId, epoch);
+        if (scopeChanged || reconsentRequired) {
+            settings.setEnabled(false);
+            settings.clearConsentScope();
+            settings.resetLedger();
+            projectNameNotice.reset();
+            return false;
+        }
+        if (settings.enabled() && !settings.hasConsentScope()
+                && (!teamId.isEmpty() || !epoch.isEmpty())) {
+            settings.recordConsentScope(accountId, teamId, firmId, epoch);
+        }
+        return true;
+    }
+
+    /**
      * 待上传的项目名清单（去重，按最早的缺口在前）。<b>只读库、不发任何网络请求</b>——
      * 这是给确认框用的预览，不能顺手把还没确认的名字先发出去。
      */
@@ -192,11 +277,17 @@ public class TeamUsageUploadService {
         if (!localIdentityService.isLocalMode()) return java.util.List.of();
         Long userId = localIdentityService.localUserId();
         LocalDate today = LocalDate.now();
+        ConsentWindow window = computeConsentWindow();
         java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
         for (int i = BACKFILL_DAYS; i >= 1; i--) {
             LocalDate date = today.minusDays(i);
+            if (window.startDay != null && date.isBefore(window.startDay)) continue;
             if (settings.alreadyUploaded(date)) continue;
-            collectProjectNames(rollupService.rollupFor(date, userId), names);
+            if (rollupService.hasActiveWorkSession(date, userId)) continue;
+            Map<String, Object> payload = (window.startDay != null && date.equals(window.startDay) && window.effectiveSince != null)
+                    ? rollupService.rollupFor(date, userId, window.effectiveSince)
+                    : rollupService.rollupFor(date, userId);
+            collectProjectNames(payload, names);
         }
         return java.util.List.copyOf(names);
     }
@@ -220,33 +311,117 @@ public class TeamUsageUploadService {
         if (firmOptInRequired && !teamSettingsCache.workloadBoardEnabled()) {
             throw new SkippedException("firm_not_opted_in");
         }
+        // hasTeam() 里的对账若发现换团队/换律所/需重新同意，已经关掉开关
+        if (!settings.enabled()) throw new SkippedException("reconsent_required");
+
+        String startAccountId = safeCurrentAccountId();
+        String startTeamId = teamSettingsCache.teamId();
+        String startFirmId = teamSettingsCache.firmId();
+        String startEpoch = teamSettingsCache.consentEpoch();
+        ConsentWindow window = computeConsentWindow();
 
         Long userId = localIdentityService.localUserId();
         LocalDate today = LocalDate.now();
         int uploaded = 0;
-        // 从最早的缺口往今天推：管理者第一次打开开关时，看到的应该是一段完整的历史，
-        // 而不是先冒出昨天、过一天再冒出前天
+        // 从最早的缺口往今天推：只传管理者与本人都同意之后产生的记录（第 1 条），
+        // 且每传一天前都重查本机开关、账户、归属范围与项目名决定（第 4 条）。
         for (int i = BACKFILL_DAYS; i >= 1; i--) {
+            ensureStillAuthorized(startAccountId, startTeamId, startFirmId, startEpoch);
             LocalDate date = today.minusDays(i);
+            if (window.startDay != null && date.isBefore(window.startDay)) continue;
             if (settings.alreadyUploaded(date)) continue;
-            Map<String, Object> payload = rollupService.rollupFor(date, userId);
+            if (rollupService.hasActiveWorkSession(date, userId)) continue;
+
+            Map<String, Object> payload = (window.startDay != null && date.equals(window.startDay) && window.effectiveSince != null)
+                    ? rollupService.rollupFor(date, userId, window.effectiveSince)
+                    : rollupService.rollupFor(date, userId);
             if (isEmptyDay(payload)) {
                 // 那天根本没开过应用。标记成已传，免得每轮都重算一遍空数据
                 settings.markUploaded(date);
                 continue;
             }
+            ensureStillAuthorized(startAccountId, startTeamId, startFirmId, startEpoch);
             if (!settleProjectNames(payload)) throw new SkippedException("project_names_pending");
-            accountService.uploadTeamUsage(rollupService.toJson(payload));
+            if (!startEpoch.isEmpty()) {
+                payload.put("consentEpoch", startEpoch);
+            }
+            try {
+                accountService.uploadTeamUsage(rollupService.toJson(payload));
+            } catch (AccountException e) {
+                if (isFirmReconsentError(e)) {
+                    settings.setEnabled(false);
+                    settings.clearConsentScope();
+                    settings.resetLedger();
+                    projectNameNotice.reset();
+                    throw new SkippedException("reconsent_required");
+                }
+                throw e;
+            }
             settings.markUploaded(date);
             uploaded++;
         }
         return uploaded;
     }
 
+    /** 上传循环每传一天前重查本机开关、账户连接与归属范围（dev-board#1890 第 4 条）。 */
+    private void ensureStillAuthorized(String startAccountId, String startTeamId,
+                                       String startFirmId, String startEpoch) {
+        if (!settings.enabled()) throw new SkippedException("disabled");
+        if (!accountService.isConnected()) throw new SkippedException("not_connected");
+        String curAccountId = safeCurrentAccountId();
+        if (startAccountId != null && !startAccountId.isEmpty()
+                && (curAccountId == null || !startAccountId.equals(curAccountId))) {
+            throw new SkippedException("scope_changed");
+        }
+        if (settings.consentScopeDiffers(curAccountId, startTeamId, startFirmId, startEpoch)) {
+            throw new SkippedException("scope_changed");
+        }
+    }
+
+    private record ConsentWindow(LocalDate startDay, Instant effectiveSince) {}
+
+    /**
+     * 双方共同同意生效的最晚时刻：取「本人开启共享、管理者开启看板、本人入队、团队并入律所」四者之最大。
+     * 若均无时间戳（旧官网/未设置），返回 (null, null) 保持兼容。
+     */
+    private ConsentWindow computeConsentWindow() {
+        Instant max = maxInstant(
+                settings.enabledAt(),
+                teamSettingsCache.workloadBoardEnabledAt(),
+                teamSettingsCache.myJoinedAt(),
+                teamSettingsCache.firmJoinedAt()
+        );
+        LocalDate startDay = max == null ? null : LocalDate.ofInstant(max, ZoneId.systemDefault());
+        // 换律所场景下官网按 firmJoinedAt 的 UTC 日期切分：若本机时区早于 UTC 日期，顺延至次日 00:00，
+        // 严格满足「按时刻分不开就从次日起算」且避免触发 403 date_before_firm_join。
+        String firmJoinedRaw = teamSettingsCache.firmJoinedAtRaw();
+        if (firmJoinedRaw != null && firmJoinedRaw.length() >= 10) {
+            try {
+                LocalDate utcFirmDay = LocalDate.parse(firmJoinedRaw.substring(0, 10));
+                if (startDay == null || utcFirmDay.isAfter(startDay)) {
+                    startDay = utcFirmDay;
+                    max = startDay.atStartOfDay(ZoneId.systemDefault()).toInstant();
+                }
+            } catch (Exception ignored) {
+                // ignore malformed date
+            }
+        }
+        return new ConsentWindow(startDay, max);
+    }
+
+    private static Instant maxInstant(Instant... instants) {
+        Instant max = null;
+        for (Instant ins : instants) {
+            if (ins != null && (max == null || ins.isAfter(max))) {
+                max = ins;
+            }
+        }
+        return max;
+    }
+
     /**
      * 团队判定：官网 {@code GET /api/account/team} 的 {@code team} 字段。
-     * 顺手把「共享项目名」缓存到本机——聚合时要靠它决定带不带项目名，
-     * 而聚合跑在后台线程里，不该临时去打一次网络。
+     * 顺手刷新缓存并对账归属范围：若团队/律所已变更或官网要求重新同意，立即关闭共享并抛出跳过。
      */
     private boolean hasTeam() {
         Map<String, Object> body;
@@ -257,9 +432,32 @@ public class TeamUsageUploadService {
             teamSettingsCache.remember(null);
             throw new SkippedException("team_unavailable");
         }
-        if (!(body.get("team") instanceof Map<?, ?> team)) return false;
-        teamSettingsCache.remember(team);
+        if (!(body.get("team") instanceof Map<?, ?>)) {
+            reconcileTeamView(body);
+            return false;
+        }
+        if (!reconcileTeamView(body)) {
+            throw new SkippedException("reconsent_required");
+        }
         return true;
+    }
+
+    private String safeCurrentAccountId() {
+        try {
+            return accountService.currentAccountIdOrNull();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean isFirmReconsentError(AccountException e) {
+        if ("firm_reconsent_required".equals(e.getReason())) return true;
+        String msg = e.getMessage();
+        return msg != null && msg.contains("firm_reconsent_required");
+    }
+
+    private static String str(Object v) {
+        return v instanceof String s ? s.trim() : "";
     }
 
     /**

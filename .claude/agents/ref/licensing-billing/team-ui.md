@@ -8,7 +8,7 @@
 - `TeamUsageRollupService.unassignedTasks`：本人名下（非散件/草稿工作区）项目里 OPEN 且 `assigneeId` 为空的事项**计数**，上报时刻的快照；只计数不带标题。它不计入 `isEmptyDay`。
 - 前端 `components/admin/TeamWeekBoard.vue`（TeamPanel 在 scope=team、range=7 时渲染）+ 纯函数 `utils/teamWeek.js`。**负荷口径按「已结束的工作日」**：上报只覆盖昨天及更早，今天的工时永远不在数据里，算进分母会让每周一全员「有余力」；周一本周还没有过完的工作日，改看上周一至周五（`boardWeek`，标题与工时 KPI 换成「上周」并加一行说明；7 天档的窗口够不着上周一，`TeamPanel` 周一另取一次 30 天档的成员日数据传给看板，dev-board#1713），看板注明「数据截至昨天」。「AI 修订次数」是最近 7 天保留在文档里的 AI 编辑动作数，不是文档篇数，文案必须这么写。
 - 验证：`node --test frontend/tests/team/team-week.test.mjs`；`TeamUsageRollupServiceTest`；官网 `npm run test:team`。
-- 工作量看板须管理者同意（dev-board#1890）：成员面板的 20 秒刷新会同步开关变化，撤回时清掉统计与上周数据；未同意时不请求 summary，撤回前发出的迟到响应也不显示。回归 `frontend/tests/team/team-firm-optin.test.mjs`。
+- 工作量看板须管理者同意（dev-board#1890）：成员面板的 20 秒刷新会同步开关变化，撤回时清掉统计与上周数据；未同意时不请求 summary，撤回前发出的迟到响应也不显示；看板未开时显示 `boardOffEmpty` 并隐藏空项目卡；关闭看板弹确认框说明不删旧数据。断网（`loadError`）仍读本机共享开关并允许随时关闭。周看板无数据成员显示「未共享或暂无数据」（不标「有余力」），`.wcol-hours` 固定 116px 防英文表头重叠，底部注明工时口径。回归 `frontend/tests/team/team-firm-optin.test.mjs`、`frontend/tests/team/team-week.test.mjs`。
 
 ### 入口地图（验收清单，缺一项算没做完；设计 §10.4）
 

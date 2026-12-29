@@ -515,11 +515,13 @@ public class AccountController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireUser(sessionId);
         Map<String, Object> body = accountService.fetchTeam();
-        // 顺手缓存「共享项目名」：日聚合跑在后台线程里，靠它决定项目行带不带项目名
+        // 顺手缓存「共享项目名」与看板/归属状态，并按新归属对账本地共享开关与项目名确认
         if (body.get("team") instanceof Map<?, ?> team) {
             teamSettingsCache.remember(team);
+            teamUsageUploadService.reconcileTeamView(body);
         } else {
             teamSettingsCache.clear();
+            teamUsageUploadService.reconcileTeamView(body);
             // 已经不在任何团队里了：项目名那个决定是对着<b>那个团队</b>的听众给的，
             // 换了听众必须重新问一次（C4）
             teamUsageUploadService.resetProjectNameNotice();
@@ -593,13 +595,14 @@ public class AccountController {
         return ok(accountService.revokeTeamInvite(id));
     }
 
-    /** 接受邀请（被邀请手机号本人）。加入后本机的团队设置缓存要跟着刷新。 */
+    /** 接受邀请（被邀请手机号本人）。加入后本机的团队设置缓存要跟着刷新，并重置共享开关。 */
     @PostMapping("/team/invites/{id}/accept")
     public Map<String, Object> acceptTeamInvite(
             @org.springframework.web.bind.annotation.PathVariable("id") String id,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireUser(sessionId);
         Map<String, Object> joined = accountService.acceptTeamInvite(id);
+        teamUsageUploadService.revokeForOrgChange();
         if (joined.get("team") instanceof Map<?, ?> team) {
             teamSettingsCache.remember(team);
         }
@@ -664,7 +667,7 @@ public class AccountController {
 
     // ---- 层级与加入流程（设计 §10.3）：同样只转发，角色判定全在官网 ----
 
-    /** 用 8 位团队邀请码加入：{@code {code}}。加入后刷新本机的团队设置缓存。 */
+    /** 用 8 位团队邀请码加入：{@code {code}}。加入后重置本机共享开关并刷新团队设置缓存。 */
     @PostMapping("/team/join")
     public Map<String, Object> joinTeam(
             @RequestBody(required = false) Map<String, String> body,
@@ -675,6 +678,7 @@ public class AccountController {
             throw new IllegalArgumentException(LangText.of("邀请码不能为空", "Invite code cannot be empty"));
         }
         Map<String, Object> joined = accountService.joinTeam(code);
+        teamUsageUploadService.revokeForOrgChange();
         if (joined.get("team") instanceof Map<?, ?> team) {
             teamSettingsCache.remember(team);
         }
@@ -702,7 +706,7 @@ public class AccountController {
         return ok(accountService.createFirm(name));
     }
 
-    /** 本团队按律所邀请码并入律所：{@code {code}}。 */
+    /** 本团队按律所邀请码并入律所：{@code {code}}。并入后立即关闭本机共享开关并要求重新同意。 */
     @PostMapping("/team/firm/join")
     public Map<String, Object> joinFirm(
             @RequestBody(required = false) Map<String, String> body,
@@ -712,7 +716,9 @@ public class AccountController {
         if (code == null || code.trim().isEmpty()) {
             throw new IllegalArgumentException(LangText.of("邀请码不能为空", "Invite code cannot be empty"));
         }
-        return ok(accountService.joinFirm(code));
+        Map<String, Object> joined = accountService.joinFirm(code);
+        teamUsageUploadService.revokeForOrgChange();
+        return ok(joined);
     }
 
     /**
@@ -749,7 +755,11 @@ public class AccountController {
             @org.springframework.web.bind.annotation.PathVariable("teamId") String teamId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireUser(sessionId);
-        return ok(accountService.removeFirmTeam(teamId));
+        Map<String, Object> result = accountService.removeFirmTeam(teamId);
+        if (teamId != null && teamId.equals(teamSettingsCache.teamId())) {
+            teamUsageUploadService.revokeForOrgChange();
+        }
+        return ok(result);
     }
 
     /** 给项目短码起别名：{@code {label}}。空串表示清掉别名，退回显示短码。 */
@@ -776,7 +786,7 @@ public class AccountController {
         return ok(sharingState());
     }
 
-    /** 改开关：{@code {enabled}}。关掉时不删已上报的数据（那在官网，退团队才清）。 */
+    /** 改开关：{@code {enabled}}。关闭后立即停止后续上传，已上报的数据不删除（退出或换团队也不删除历史汇总）。 */
     @PutMapping("/team/usage-sharing")
     public Map<String, Object> setTeamUsageSharing(
             @RequestBody(required = false) Map<String, Object> body,
@@ -786,6 +796,9 @@ public class AccountController {
             throw new IllegalArgumentException(LangText.of("enabled 必须是布尔值", "enabled must be a boolean"));
         }
         teamUsageSettings.setEnabled(enabled);
+        if (enabled) {
+            teamUsageUploadService.onSharingEnabled();
+        }
         return ok(sharingState());
     }
 

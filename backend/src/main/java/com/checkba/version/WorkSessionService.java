@@ -790,6 +790,67 @@ public class WorkSessionService {
     }
 
     /**
+     * 应用启动时按最后一次动作的时间收尾上次进程遗留的 ACTIVE WORK 工作段（dev-board#1890 第 7 条）。
+     *
+     * <p>只处理 {@code startedAt < sessionStartedAt} 的 WORK 段（绝不动当前进程刚开的段，也不动 DRAFT 长命分支），
+     * 并检查仓库当前仍停在该工作分支上再结束合并；合并成功后把 {@code endedAt} 设为 {@code lastActivityAt}
+     * （无 lastActivityAt 时退回 startedAt）并标记 {@code idleEnded=true}，防止关机/重启间隔被错算成工时。
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    @org.springframework.core.annotation.Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
+    public int recoverStaleActiveSessionsOnStartup() {
+        List<WorkSession> activeWork = sessionRepository.findByStatusAndSessionType(
+                WorkSession.Status.ACTIVE, WorkSession.SessionType.WORK);
+        if (activeWork == null || activeWork.isEmpty()) return 0;
+        int recovered = 0;
+        for (WorkSession candidate : activeWork) {
+            if (candidate == null || candidate.getId() == null || candidate.getProjectId() == null) continue;
+            if (candidate.getStartedAt() == null || !candidate.getStartedAt().isBefore(sessionStartedAt)) continue;
+            long projectId = candidate.getProjectId();
+            ReentrantLock lock = repoLock(projectId);
+            lock.lock();
+            try {
+                if (deletedProjects.contains(projectId)) continue;
+                Optional<WorkSession> current = activeSession(projectId);
+                if (current.isEmpty() || !candidate.getId().equals(current.get().getId())) continue;
+                WorkSession stale = current.get();
+                if (stale.getSessionType() != WorkSession.SessionType.WORK) continue;
+                if (!repoService.isInitialized(projectId)) continue;
+                String currentBranch = repoService.currentBranch(projectId);
+                if (!Objects.equals(stale.getBranchName(), currentBranch)) continue;
+
+                LocalDateTime lastActivity = stale.getLastActivityAt();
+                LocalDateTime effectiveEnd = (lastActivity != null && !lastActivity.isBefore(stale.getStartedAt()))
+                        ? lastActivity
+                        : stale.getStartedAt();
+
+                PendingActor actor = actors.get(projectId);
+                String recoveryAuthor = (actor != null && actor.userName() != null && !actor.userName().isBlank())
+                        ? actor.userName()
+                        : AI_AUTHOR_NAME;
+                AppLanguageScope.run(backgroundLanguage(actor),
+                        () -> endSession(projectId, stale.getUserId(), recoveryAuthor, null));
+
+                Optional<WorkSession> after = sessionRepository.findById(stale.getId());
+                if (after.isPresent() && after.get().getStatus() != WorkSession.Status.ACTIVE) {
+                    WorkSession done = after.get();
+                    done.setEndedAt(effectiveEnd);
+                    done.setIdleEnded(true);
+                    sessionRepository.save(done);
+                    recovered++;
+                    log.info("启动时按最后活动时间收尾遗留工作段: project={}, session={}, endedAt={}",
+                            projectId, stale.getId(), effectiveEnd);
+                }
+            } catch (Exception e) {
+                log.warn("启动收尾遗留工作段失败（已跳过）: project={}, session={}", projectId, candidate.getId(), e);
+            } finally {
+                lock.unlock();
+            }
+        }
+        return recovered;
+    }
+
+    /**
      * 没有 ACTIVE 工作段则建分支并切过去。**任何隐式开段的入口都会走到这里**——
      * onChangeSignal / commitNow（进而 endSession/discardSession/revertTo）——
      * 所以「真正创建新工作段」这个分支必须顺手武装空闲定时器，否则由 commitNow

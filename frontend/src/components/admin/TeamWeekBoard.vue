@@ -77,8 +77,11 @@
         <text class="wcol wcol-current">{{ r.current }}</text>
         <text class="wcol wcol-hours">{{ r.hours }}</text>
         <view class="wcol wcol-load week-load">
-          <view class="week-bar"><view class="week-bar-fill" :class="'band-' + r.band" :style="{ width: r.barPct + '%' }"></view></view>
-          <text class="week-load-text">{{ bandLabel(r.band) }}</text>
+          <template v-if="r.hasData">
+            <view class="week-bar"><view class="week-bar-fill" :class="'band-' + r.band" :style="{ width: r.barPct + '%' }"></view></view>
+            <text class="week-load-text">{{ bandLabel(r.band) }}</text>
+          </template>
+          <text v-else class="week-load-text week-load-nodata">{{ $t('team.weekBandNoData') }}</text>
         </view>
       </view>
     </view>
@@ -86,7 +89,7 @@
 </template>
 
 <script>
-import { boardWeek, memberWeek, loadBand, loadRatio, cellLevel } from '@/utils/teamWeek.js'
+import { boardWeek, memberWeek, memberLoadBand, loadRatio, cellLevel } from '@/utils/teamWeek.js'
 
 const BANDS = ['light', 'balanced', 'busy']
 
@@ -134,13 +137,14 @@ export default {
     rows() {
       const members = (this.week.lastWeek && this.lastWeekMembers)
         || ((this.summary && Array.isArray(this.summary.members)) ? this.summary.members : [])
-      // 忙的排前面：看板要回答的是「谁忙不过来，谁还有余力」
+      // 忙的排前面，没有数据的成员排在最后并标为「未共享或暂无数据」（dev-board#1890 第 8 条）
       return members.map((m) => {
         const week = memberWeek(m, this.days)
         const name = m.displayName || m.accountId || ''
         const title = m.title || ''
-        const band = loadBand(week.weekMinutes, this.today)
-        const ratio = loadRatio(week.weekMinutes, this.today)
+        const hasData = !!week.hasData
+        const band = memberLoadBand(week, this.today)
+        const ratio = hasData ? loadRatio(week.weekMinutes, this.today) : 0
         let current = '—'
         if (week.currentLabel) current = week.currentLabel
         else if (week.hasProject) current = this.$t('team.weekProjectHidden')
@@ -148,6 +152,7 @@ export default {
           accountId: m.accountId,
           name,
           title,
+          hasData,
           initial: Array.from(name)[0] || '?',
           subline: title || this.roleLabel(m.role),
           week: {
@@ -159,11 +164,14 @@ export default {
             })),
           },
           current,
-          hours: this.$t('team.weekHoursShort', { hours: (week.weekMinutes / 60).toFixed(1) }),
+          hours: hasData ? this.$t('team.weekHoursShort', { hours: (week.weekMinutes / 60).toFixed(1) }) : '—',
           band,
           barPct: Math.round((Math.min(ratio, 1.2) / 1.2) * 100),
         }
-      }).sort((a, b) => b.week.weekMinutes - a.week.weekMinutes)
+      }).sort((a, b) => {
+        if (a.hasData !== b.hasData) return a.hasData ? -1 : 1
+        return b.week.weekMinutes - a.week.weekMinutes
+      })
     },
     totalHours() {
       const mins = this.rows.reduce((s, r) => s + r.week.weekMinutes, 0)
@@ -244,17 +252,17 @@ export default {
   gap: 10px;
   padding: 8px 10px;
   /* The table scrolls sideways as a whole; every column keeps a readable minimum */
-  min-width: 620px;
+  min-width: 720px;
 }
 .week-row + .week-row { border-top: 1px solid var(--awd-border-subtle); }
 .week-row-head { background: var(--awd-surface-2); }
 .wcol { font-size: 12px; color: var(--awd-text); text-align: start; min-width: 0; }
 .week-row-head .wcol { color: var(--awd-text-2); }
-.wcol-member { flex: 2.2 1 150px; }
+.wcol-member { flex: 2.0 1 150px; }
 .wcol-days { flex: 0 0 132px; }
-.wcol-current { flex: 1.6 1 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wcol-hours { flex: 0 0 68px; white-space: nowrap; }
-.wcol-load { flex: 1.6 1 120px; }
+.wcol-current { flex: 1.5 1 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wcol-hours { flex: 0 0 116px; white-space: nowrap; }
+.wcol-load { flex: 1.8 1 148px; }
 
 .week-member { display: flex; align-items: center; gap: 8px; }
 .week-avatar {
@@ -298,4 +306,5 @@ export default {
 }
 .week-bar-fill { height: 100%; border-radius: 3px; }
 .week-load-text { flex: none; font-size: 12px; color: var(--awd-text-2); }
+.week-load-nodata { color: var(--awd-text-3); }
 </style>

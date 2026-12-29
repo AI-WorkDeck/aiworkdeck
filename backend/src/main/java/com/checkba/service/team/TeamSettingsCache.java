@@ -6,6 +6,7 @@ package com.checkba.service.team;
 import com.checkba.service.SystemSettingService;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.Map;
 
 /**
@@ -33,6 +34,13 @@ public class TeamSettingsCache {
      * 开启 {@code team.usage.firm-opt-in.enabled} 后宁可不上报，也不替律所做主。
      */
     public static final String KEY_WORKLOAD_BOARD = "team.workloadBoardEnabled";
+    public static final String KEY_WORKLOAD_BOARD_ENABLED_AT = "team.workloadBoardEnabledAt";
+    public static final String KEY_TEAM_ID = "team.cached.teamId";
+    public static final String KEY_FIRM_ID = "team.cached.firmId";
+    public static final String KEY_FIRM_JOINED_AT = "team.cached.firmJoinedAt";
+    public static final String KEY_CONSENT_EPOCH = "team.cached.consentEpoch";
+    public static final String KEY_MY_JOINED_AT = "team.cached.myJoinedAt";
+    public static final String KEY_MEMBER_CONSENT_REQUIRED = "team.cached.memberConsentRequired";
 
     private final SystemSettingService settings;
 
@@ -48,6 +56,42 @@ public class TeamSettingsCache {
         return Boolean.parseBoolean(settings.get(KEY_WORKLOAD_BOARD, "false"));
     }
 
+    public Instant workloadBoardEnabledAt() {
+        return parseInstant(settings.get(KEY_WORKLOAD_BOARD_ENABLED_AT, ""));
+    }
+
+    public String teamId() {
+        return settings.get(KEY_TEAM_ID, "");
+    }
+
+    public String firmId() {
+        return settings.get(KEY_FIRM_ID, "");
+    }
+
+    public Instant firmJoinedAt() {
+        return parseInstant(settings.get(KEY_FIRM_JOINED_AT, ""));
+    }
+
+    public String firmJoinedAtRaw() {
+        return settings.get(KEY_FIRM_JOINED_AT, "");
+    }
+
+    public String consentEpoch() {
+        return settings.get(KEY_CONSENT_EPOCH, "");
+    }
+
+    public Instant myJoinedAt() {
+        return parseInstant(settings.get(KEY_MY_JOINED_AT, ""));
+    }
+
+    public boolean memberConsentRequired() {
+        return Boolean.parseBoolean(settings.get(KEY_MEMBER_CONSENT_REQUIRED, "false"));
+    }
+
+    public void clearMemberConsentRequired() {
+        settings.set(KEY_MEMBER_CONSENT_REQUIRED, "false");
+    }
+
     /**
      * 从官网返回的 team 对象里记下需要缓存的字段，不保留旧值。
      * 「共享项目名」缺失时按 true；「工作量看板」缺失时按 false。
@@ -57,11 +101,49 @@ public class TeamSettingsCache {
         settings.set(KEY_SHARE_PROJECT_NAMES, Boolean.toString(share));
         boolean board = team != null && Boolean.TRUE.equals(team.get("workloadBoardEnabled"));
         settings.set(KEY_WORKLOAD_BOARD, Boolean.toString(board));
+        settings.set(KEY_WORKLOAD_BOARD_ENABLED_AT, board ? str(team.get("workloadBoardEnabledAt")) : "");
+        settings.set(KEY_TEAM_ID, team == null ? "" : str(team.get("id")));
+        settings.set(KEY_FIRM_ID, team == null ? "" : str(team.get("firmId")));
+        settings.set(KEY_FIRM_JOINED_AT, team == null ? "" : str(team.get("firmJoinedAt")));
+        settings.set(KEY_CONSENT_EPOCH, team == null ? "" : str(team.get("consentEpoch")));
+    }
+
+    /** 从完整的 GET /api/account/team 响应里记下 team 与成员级字段。 */
+    public void rememberView(Map<?, ?> body) {
+        Object rawTeam = body == null ? null : body.get("team");
+        if (rawTeam instanceof Map<?, ?> team) {
+            remember(team);
+            settings.set(KEY_MY_JOINED_AT, str(body.get("myJoinedAt")));
+            settings.set(KEY_MEMBER_CONSENT_REQUIRED,
+                    Boolean.toString(Boolean.TRUE.equals(body.get("memberConsentRequired"))));
+        } else {
+            clear();
+        }
     }
 
     /** 断开账户 / 退出团队后清回默认值。 */
     public void clear() {
         settings.set(KEY_SHARE_PROJECT_NAMES, "true");
         settings.set(KEY_WORKLOAD_BOARD, "false");
+        settings.set(KEY_WORKLOAD_BOARD_ENABLED_AT, "");
+        settings.set(KEY_TEAM_ID, "");
+        settings.set(KEY_FIRM_ID, "");
+        settings.set(KEY_FIRM_JOINED_AT, "");
+        settings.set(KEY_CONSENT_EPOCH, "");
+        settings.set(KEY_MY_JOINED_AT, "");
+        settings.set(KEY_MEMBER_CONSENT_REQUIRED, "false");
+    }
+
+    private static String str(Object v) {
+        return v instanceof String s ? s.trim() : "";
+    }
+
+    private static Instant parseInstant(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Instant.parse(raw.trim());
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 }

@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  weekDays, memberWeek, loadBand, loadRatio, cellLevel, completedWorkdays, boardWeek,
+  weekDays, memberWeek, memberLoadBand, loadBand, loadRatio, cellLevel, completedWorkdays, boardWeek,
   LIGHT_MAX_RATIO, BALANCED_MAX_RATIO,
 } from '../../src/utils/teamWeek.js'
 
@@ -98,4 +98,19 @@ test('loadBand: Monday rates last week over 5 days; Sunday uses 5 days', () => {
 test('cellLevel boundaries', () => {
   const got = [0, 1, 119, 120, 299, 300, 479, 480, 900].map(cellLevel)
   assert.deepEqual(got, [0, 1, 1, 2, 2, 3, 3, 4, 4])
+})
+
+test('memberLoadBand: no uploaded days in the week returns nodata, never light (dev-board#1890 item 8)', () => {
+  const wed = new Date(2026, 10, 4)
+  const noData = memberWeek({ daily: [] }, MON)
+  assert.equal(noData.hasData, false)
+  assert.equal(memberLoadBand(noData, wed), 'nodata')
+
+  const sharedZero = memberWeek({ daily: [{ date: '2026-11-02', activeMinutes: 0 }] }, MON)
+  assert.equal(sharedZero.hasData, true)
+  assert.equal(memberLoadBand(sharedZero, wed), 'light')
+
+  const busy = memberWeek({ daily: [{ date: '2026-11-02', activeMinutes: 1000 }] }, MON)
+  assert.equal(busy.hasData, true)
+  assert.equal(memberLoadBand(busy, wed), 'busy')
 })

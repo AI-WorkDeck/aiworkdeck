@@ -106,3 +106,37 @@ for (const name of ['loadSummary', 'loadLastWeekMembers']) {
     assert.deepEqual(vm.members, roster)
   })
 }
+
+test('offline (loadError): reload still loads local sharing state and loadError UI keeps the switch (small #4)', async () => {
+  let sharingLoaded = 0
+  const vm = {
+    connected: false,
+    loadError: false,
+    async loadSharing() { sharingLoaded++ },
+    async loadSummary() { assert.fail('no summary request when getTeam fails') },
+  }
+  await method('reload', {
+    getAccountStatus: async () => ({ connected: true }),
+    getTeam: async () => { throw new Error('offline') },
+  }).call(vm)
+  assert.equal(vm.loadError, true)
+  assert.equal(sharingLoaded, 1, '断网时仍须读取本机共享开关状态')
+  const errBranch = source.slice(source.indexOf('v-else-if="loadError"'), source.indexOf('v-else-if="!team"'))
+  assert.match(errBranch, /@change="onToggleSharing"/, '断网态必须保留本机共享开关，成员可随时关闭')
+})
+
+test('board off shows boardOffEmpty and hides empty Projects card; disabling board confirms retention (small #1 & item 6)', () => {
+  assert.match(source, /workloadBoardVisible \? 'team\.emptyData' : 'team\.boardOffEmpty'/)
+  assert.match(source, /<view v-if="workloadBoardVisible" class="section-card">\s*<view class="section-header">\s*<text class="section-title">\{\{ \$t\('team\.projectsTitle'\) \}\}/)
+  assert.match(source, /team\.confirmDisableWorkloadBoard/)
+  assert.match(source, /team\.hoursBasisNote/)
+})
+
+test('EN copy fixes "Until they do" and week board hours column has room for EN header (small #2 & #3)', () => {
+  const en = readFileSync(new URL('../../src/locales/en-US/team.js', import.meta.url), 'utf8')
+  assert.ok(!en.includes('Until it does'), 'EN grammar fix: Until they do')
+  assert.ok(en.includes('Until they do'))
+  const board = readFileSync(new URL('../../src/components/admin/TeamWeekBoard.vue', import.meta.url), 'utf8')
+  assert.match(board, /\.wcol-hours\s*\{\s*flex:\s*0 0 116px;\s*white-space:\s*nowrap;\s*\}/)
+  assert.match(board, /team\.weekBandNoData/)
+})

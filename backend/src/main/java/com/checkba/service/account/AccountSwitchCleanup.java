@@ -145,9 +145,10 @@ public class AccountSwitchCleanup {
         // 不清的话换一个没充值的新账号进来，顶栏会先展示上一个账号的余额/等级直到缓存自然过期
         accountService.clearBalanceCache();
         accountService.clearAllPluginAssertionCaches();
-        // 团队台账同理（dev-board#496）：「哪些天已经传过了」记的是「传给<b>那个</b>账户」，
-        // 换了人必须从头传；「共享项目名」是上一个团队的设置，留着会让下一个团队的
-        // 日聚合按旧团队的口径带上项目名
+        // 团队共享开关、同意范围、上报台账与项目名确认一并撤销（dev-board#496 / #1890 第 2 条）：
+        // 换账户或退出登录后必须关闭共享、清掉原范围并重新征求同意，不得把旧同意继承给下一个账户。
+        teamUsageSettings.setEnabled(false);
+        teamUsageSettings.clearConsentScope();
         teamUsageSettings.resetLedger();
         teamSettingsCache.clear();
         // 项目名上云的那一次确认同理（C4）：它是对着上一个账户所在团队的听众给的，

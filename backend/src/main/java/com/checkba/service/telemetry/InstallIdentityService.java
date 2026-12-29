@@ -106,6 +106,22 @@ public class InstallIdentityService {
     }
 
     /**
+     * 团队统计的设备标识：HMAC-SHA256(install-secret, "team-device") 前 32 位十六进制（dev-board#1890 第 7 条）。
+     * 与匿名遥测的 {@link #installId()} 密码学隔离：盐只留本机、永不上传，不能反推或关联到匿名通道；
+     * 同一台电脑稳定一致，供官网按设备分开存再相加（同一账户两台电脑工作量不互相覆盖）。
+     */
+    public String teamDeviceId() {
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(secret(), "HmacSHA256"));
+            byte[] digest = mac.doFinal("team-device".getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 32);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
      * Q24：平台通道一轮对话的计费标记，HMAC-SHA256(install-secret, "turn:" + conversationId + ":" + runId)
      * 前 32 位十六进制。随该轮每次网关请求放在 {@code X-AWD-Turn} 头里，官网据此汇总这一轮的实扣金额。
      * 不含任何内容，不可反推会话或轮次，跨安装不可关联（盐只在本机）；只给本轮费用查询用，不进埋点。

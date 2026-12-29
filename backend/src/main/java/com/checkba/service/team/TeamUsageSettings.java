@@ -27,6 +27,13 @@ public class TeamUsageSettings {
 
     /** 总开关。默认 false——不打开就一个字节都不出本机。 */
     public static final String KEY_ENABLED = "team.usage.enabled";
+    /** 最近一次开启本机共享开关的时刻（ISO-8601），关闭时清空（dev-board#1890 第 1 条：不补传同意之前或关闭期间）。 */
+    public static final String KEY_ENABLED_AT = "team.usage.enabledAt";
+    /** 本机当前同意所绑定的账户 / 团队 / 律所 / 归属纪元（dev-board#1890 第 2、3 条）。 */
+    public static final String KEY_CONSENT_ACCOUNT_ID = "team.usage.consentAccountId";
+    public static final String KEY_CONSENT_TEAM_ID = "team.usage.consentTeamId";
+    public static final String KEY_CONSENT_FIRM_ID = "team.usage.consentFirmId";
+    public static final String KEY_CONSENT_EPOCH = "team.usage.consentEpoch";
     /** 最近一次成功上报的时刻（ISO-8601），供设置页展示。 */
     public static final String KEY_LAST_UPLOAD_AT = "team.usage.lastUploadAt";
     /** 已确认上报的日期清单（逗号分隔的 ISO 日期），用于补传时跳过已传的日子。 */
@@ -46,7 +53,76 @@ public class TeamUsageSettings {
     }
 
     public void setEnabled(boolean value) {
+        boolean wasEnabled = enabled();
         settings.set(KEY_ENABLED, Boolean.toString(value));
+        if (value) {
+            if (!wasEnabled || enabledAt() == null) {
+                settings.set(KEY_ENABLED_AT, Instant.now().toString());
+            }
+        } else {
+            // 关闭时清掉同意时刻：再次打开时按新时刻起算，关闭期间绝不补传。
+            settings.set(KEY_ENABLED_AT, "");
+        }
+    }
+
+    /** 最近一次打开共享开关的时刻；关着或未记录时为 null。 */
+    public Instant enabledAt() {
+        String raw = settings.get(KEY_ENABLED_AT, "");
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Instant.parse(raw.trim());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** 记录本机同意所针对的账户 / 团队 / 律所 / 归属纪元。 */
+    public void recordConsentScope(String accountId, String teamId, String firmId, String consentEpoch) {
+        settings.set(KEY_CONSENT_ACCOUNT_ID, accountId == null ? "" : accountId.trim());
+        settings.set(KEY_CONSENT_TEAM_ID, teamId == null ? "" : teamId.trim());
+        settings.set(KEY_CONSENT_FIRM_ID, firmId == null ? "" : firmId.trim());
+        settings.set(KEY_CONSENT_EPOCH, consentEpoch == null ? "" : consentEpoch.trim());
+    }
+
+    /** 清空同意归属范围（换账户 / 退团队 / 换团队 / 换律所时调用）。 */
+    public void clearConsentScope() {
+        settings.set(KEY_CONSENT_ACCOUNT_ID, "");
+        settings.set(KEY_CONSENT_TEAM_ID, "");
+        settings.set(KEY_CONSENT_FIRM_ID, "");
+        settings.set(KEY_CONSENT_EPOCH, "");
+    }
+
+    public boolean hasConsentScope() {
+        return !nonNull(settings.get(KEY_CONSENT_TEAM_ID, "")).isEmpty()
+                || !nonNull(settings.get(KEY_CONSENT_ACCOUNT_ID, "")).isEmpty()
+                || !nonNull(settings.get(KEY_CONSENT_EPOCH, "")).isEmpty();
+    }
+
+    /**
+     * 判断当前账户 / 团队 / 律所 / 归属纪元是否与本机此前同意的范围发生了实质变化。
+     * 尚未绑定任何范围时返回 false（由首次同步或开启开关时绑定）。
+     */
+    public boolean consentScopeDiffers(String accountId, String teamId, String firmId, String consentEpoch) {
+        if (!hasConsentScope()) return false;
+        String savedAccount = nonNull(settings.get(KEY_CONSENT_ACCOUNT_ID, ""));
+        String savedTeam = nonNull(settings.get(KEY_CONSENT_TEAM_ID, ""));
+        String savedFirm = nonNull(settings.get(KEY_CONSENT_FIRM_ID, ""));
+        String savedEpoch = nonNull(settings.get(KEY_CONSENT_EPOCH, ""));
+
+        String curAccount = nonNull(accountId);
+        String curTeam = nonNull(teamId);
+        String curFirm = nonNull(firmId);
+        String curEpoch = nonNull(consentEpoch);
+
+        if (!savedAccount.isEmpty() && !curAccount.isEmpty() && !savedAccount.equals(curAccount)) return true;
+        if (!savedTeam.isEmpty() && !savedTeam.equals(curTeam)) return true;
+        if (!savedFirm.equals(curFirm)) return true;
+        if (!savedEpoch.isEmpty() && !curEpoch.isEmpty() && !savedEpoch.equals(curEpoch)) return true;
+        return false;
+    }
+
+    private static String nonNull(String s) {
+        return s == null ? "" : s.trim();
     }
 
     /** 空串表示从未成功上报过（前端显示「尚未上报」，不要顶成某个时间）。 */

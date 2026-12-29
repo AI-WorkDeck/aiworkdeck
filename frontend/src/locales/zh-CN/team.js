@@ -85,8 +85,8 @@ export default {
   removeMember: '移除',
   leaveTeam: '退出团队',
   confirmChangeRole: '把 {name} 从 {from} 改为 {to}？',
-  confirmRemove: '确认把该成员移出团队？移出后他的历史统计仍保留。',
-  confirmLeave: '确认退出团队？退出后你看不到团队统计。',
+  confirmRemove: '确认把该成员移出团队？移出后停止后续上传，已上传的历史统计不会删除，团队与律所管理者在看板开启期间仍可看到。',
+  confirmLeave: '确认退出团队？退出后停止后续上传，你将看不到团队统计；已上传的历史统计不会删除，原团队与原律所管理者在看板开启期间仍可看到。',
 
   // ---- 项目 ----
   projectsTitle: '项目',
@@ -135,9 +135,9 @@ export default {
   colTeam: '团队',
   colTeamMembers: '人数',
   removeFirmTeam: '移出律所',
-  confirmRemoveFirmTeam: '确认把该团队移出律所？移出后它的统计不再计入全所汇总。',
+  confirmRemoveFirmTeam: '确认把该团队移出律所？移出后该团队不再计入新汇总，此前已上传的历史记录不会删除，原律所与本团队管理者在看板开启期间仍可看到。',
   leaveFirm: '退出律所',
-  confirmLeaveFirm: '确认让本团队退出律所？退出后看不到全所汇总。',
+  confirmLeaveFirm: '确认让本团队退出律所？退出后看不到全所汇总，并会关闭本机共享需重新确认；此前已上传的历史记录不会删除，原律所与本团队管理者在看板开启期间仍可看到。',
   firmTeamsTableTitle: '各团队',
   colTeamMinutes: '投入时长',
 
@@ -146,8 +146,8 @@ export default {
   usageSharingSectionTitle: '使用统计上报',
   lastUploadLabel: '上次上报',
   sharingTitle: '向团队共享我的使用统计',
-  sharingSwitchDesc: '开启后每天上传一次当日计数',
-  sharingDesc: '每天上传一条计数（投入时长、AI 轮次、编辑动作数）。项目名仅在团队开启共享且本机确认同意后才一并上传，否则只带匿名项目编号。不含任何文档内容。默认关闭。',
+  sharingSwitchDesc: '开启后仅上传管理者与你都同意之后产生的每日计数（不补传同意前或关闭期间的记录）；关闭立即停止后续上传，已上传的不删除，原团队/律所管理者在看板开启期间仍可看到',
+  sharingDesc: '每日上传一条本机汇总计数（投入时长、打开次数、新建项目数、AI 对话轮次、工具调用数、AI 与人工编辑动作数、未分派待办数、token 用量合计及按项目分的时长与 AI 使用量，另含与匿名统计隔离的设备标识以合并多台电脑工时）。仅上传双方都同意之后产生的记录，同意当天只算同意时刻以后的工作；关闭或撤回期间不补传。项目名仅在团队开启共享且本机确认同意后才一并上传，否则只传匿名编号。不含文档内容、文件名与对话。关闭后停止上传，已上传的不删除。默认关闭。',
   sharingDesktopOnly: '这台机器是团队服务器模式，使用统计按人区分不了，该开关不可用。',
   uploadNow: '立即上报',
   lastUploadAt: '上次上报：{time}',
@@ -161,10 +161,13 @@ export default {
   skipTeamUnavailable: '暂时无法确认团队设置，统计先留在本机',
   skipProjectNamesPending: '项目名还没确认，统计先留在本机',
   workloadBoardLabel: '开启工作量看板',
-  workloadBoardFirmHint: '全所生效。开启后，自愿共享的成员才会上报每日工时与计数，不含文件和内容；关闭后成员不再上报。',
-  workloadBoardTeamHint: '本团队生效。开启后，自愿共享的成员才会上报每日工时与计数，不含文件和内容；关闭后成员不再上报。',
+  workloadBoardFirmHint: '全所生效。开启后，自愿共享的成员仅上传开启且本人同意之后的每日工时、计数与（经团队开启且本人确认同意后的）案卷/项目名，不含文档内容；关闭后成员停止后续上传且看板隐藏已上传数据（不删除，重开恢复可见）。',
+  workloadBoardTeamHint: '本团队生效。开启后，自愿共享的成员仅上传开启且本人同意之后的每日工时、计数与（经团队开启且本人确认同意后的）案卷/项目名，不含文档内容；关闭后成员停止后续上传且看板隐藏已上传数据（不删除，重开恢复可见）。',
   workloadBoardOffNote: '管理者还没开启工作量看板，开启前你的统计留在本机，不会上报。',
+  confirmDisableWorkloadBoard: '确认关闭工作量看板？关闭后成员立即停止后续上传，看板隐藏全部统计；已上传的历史数据不会删除，重新开启后恢复可见。',
   skipFirmNotOptedIn: '管理者还没开启工作量看板，统计先留在本机',
+  skipReconsentRequired: '团队或律所归属已变化，共享开关已自动关闭，需重新开启确认后才会上传',
+  skipScopeChanged: '账户或团队归属在上报途中发生变化，已停止后续上传',
 
   // ---- 项目名上云前的一次性确认（C4）。告知正文在后端（与版本号同源），这里只有标题与按钮 ----
   projectNamesTitle: '这些项目名将随统计上传',
@@ -185,6 +188,8 @@ export default {
 
   // ---- 空态 ----
   emptyData: '还没有统计数据。成员打开数据共享开关后，次日可以看到。',
+  boardOffEmpty: '工作量看板未开启。管理者开启后，自愿共享的成员会在次日显示统计。',
+  hoursBasisNote: '工时口径：按工作段开始日期归属当天（跨零点整段计入开始日）；多项目并行时按项目分别累计；未触发空闲结束的长段按起止时间计算，单日上限 16 小时。',
 
   // ---- 律所决策者看板（TeamPanel.vue） ----
   lawfirmDashboardTitle: '律所决策者与管委会看板',
@@ -216,13 +221,13 @@ export default {
   switchTeamDesc: '当前团队：{team}。一个账户同一时间只属于一个团队，切换会先退出当前团队，再用邀请码加入新团队。',
   switchTeamButton: '退出并加入新团队',
   switchTeamOwnerBlocked: '你是本团队负责人，负责人不能退出团队，因此暂不能切换到其他团队。',
-  confirmSwitchTeam: '将先退出“{team}”，再用邀请码加入新团队。退出后看不到原团队统计与通讯录；项目沟通中的已有会话按会话成员身份保留。若加入失败，需要原团队重新邀请。继续？',
+  confirmSwitchTeam: '将先退出“{team}”，再用邀请码加入新团队。切换会自动关闭本机共享并重置项目名决定，须重新同意后才向新团队上传；此前已上传给原团队的历史统计不会删除，原团队与原律所管理者仍可看到，不会挪到新团队。退出后看不到原团队统计与通讯录；项目沟通中的已有会话按会话成员身份保留。若加入失败，需要原团队重新邀请。继续？',
   switchTeamHalfDone: '已退出“{team}”，但加入新团队未完成：{reason}。可核对邀请码后重新加入，或请原团队负责人重新邀请。',
   switchTeamDone: '已切换到新团队',
   switchFirmTitle: '切换律所',
   switchFirmButton: '退出并并入新律所',
   switchFirmHeadBlocked: '本团队是律所总部团队，总部团队不能退出律所，因此不能切换律所。',
-  confirmSwitchFirm: '将让本团队先退出“{firm}”，再用律所邀请码并入新律所。退出后看不到原律所汇总与律所通讯录。若并入失败，本团队将暂不属于任何律所。继续？',
+  confirmSwitchFirm: '将让本团队先退出“{firm}”，再用律所邀请码并入新律所。换律所后本机共享会自动关闭并要求每位成员重新同意；新律所只统计并入之后的记录，旧律所期间的数据不对新律所展示，且原律所已存历史记录不会删除（原律所管理者在看板开启期间仍可看到）。退出后看不到原律所汇总与律所通讯录。若并入失败，本团队将暂不属于任何律所。继续？',
   switchFirmHalfDone: '本团队已退出“{firm}”，但并入新律所未完成：{reason}。可核对律所邀请码后重新并入。',
   switchFirmDone: '已切换到新律所',
 
@@ -233,6 +238,7 @@ export default {
   weekBandLight: "有余力",
   weekBandBalanced: "适中",
   weekBandBusy: "忙碌",
+  weekBandNoData: "未共享或暂无数据",
   weekDataThrough: "数据截至昨天：成员的工作记录每天自动上报一次",
   weekLastWeekNote: "本周还没有过完的工作日，先看上周（周一至周五）",
   weekKpiProjects: "进行中项目",

@@ -90,7 +90,12 @@
 
 - 功能开关 `team.usage.firm-opt-in.enabled`（`@Value`，**默认开**；官网 PR #142 已上线 `team.workloadBoardEnabled`）。打开后上报多第五道闸：`TeamSettingsCache.workloadBoardEnabled()` 不是 true 就跳过，reason `firm_not_opted_in`。**缺字段 = 没开**（与「共享项目名」缺字段 = true 相反，别抄错），`remember` 每次覆盖、`clear` 回 false。
 - `firmOptIn:{required,enabled}` 挂在 `GET /team/usage-sharing`；`required=false` 时 `TeamPanel` 整块不渲染。管理者开关：入所走 `PUT /team/firm {workloadBoardEnabled}`（`AccountService.updateFirmWorkloadBoard`），未入所走 `PUT /team` 白名单字段；判权在官网，`canManageWorkloadBoard` 只管显示。
-- 回归：`TeamSettingsCacheTest`、`TeamUsageUploadServiceTest` 的默认配置、撤回、缺字段、离线用例、`AccountControllerTeamTest.workloadBoardSwitchIsForwarded`、`frontend/tests/team/team-firm-optin-source.test.mjs`。
+- 回归：`TeamSettingsCacheTest`、`TeamUsageUploadServiceTest`、`TeamUsageReviewFixesTest`、`WorkSessionServiceTest`（启动收尾遗留工作段）、`AccountControllerTeamTest.workloadBoardSwitchIsForwarded`、`frontend/tests/team/team-firm-optin.test.mjs`、`frontend/tests/team/team-firm-optin-source.test.mjs`。
+- 复核加固（dev-board#1890）：
+  - **同意后起算**：`TeamUsageSettings.enabledAt()` 与官网 `workloadBoardEnabledAt` / `myJoinedAt` / `firmJoinedAt` 取最晚时刻作为起点；同意当天经 `rollupFor(date, userId, since)` 只算同意时刻之后，关闭/撤回期间不补传。
+  - **归属变化撤销**：换账户（`AccountSwitchCleanup`）、换团队、入所/换所（`reconcileTeamView` / `revokeForOrgChange` / `memberConsentRequired`）立即关闭本地共享开关、清同意范围与台账、重置 `TeamProjectNameNotice`。
+  - **上传中途即停**：`TeamUsageUploadService.run()` 每传一天前重查本机开关、账户连接、归属范围与项目名决定。
+  - **工时与多设备**：`WorkSessionService.recoverStaleActiveSessionsOnStartup()` 启动按 `lastActivityAt` 收尾遗留 `ACTIVE WORK` 段（不动 `DRAFT`）；`hasActiveWorkSession` 为真时当天跳过且不记已传；payload 携带 `InstallIdentityService.teamDeviceId()`（与匿名 `install-id` 密码学隔离）供官网按设备分开存再相加。官网先上线（数据库只加不删，兼容旧桌面与新桌面）。
 
 ### 三层结构与加入流程（设计 §10）
 

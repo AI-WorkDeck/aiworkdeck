@@ -136,13 +136,28 @@
       </view>
     </view>
 
-    <!-- 取数失败：给重试，不把整块吞掉 -->
-    <view v-else-if="loadError" class="section-card">
-      <view class="section-body">
-        <text class="empty-line">{{ $t('team.loadFailed') }}</text>
-        <view class="team-btn" @tap="reload">{{ $t('team.retry') }}</view>
+    <!-- 取数失败：给重试，同时保留本机共享开关让成员断网时也能关掉共享（dev-board#1890 小问题 4） -->
+    <template v-else-if="loadError">
+      <view class="section-card">
+        <view class="section-body">
+          <text class="empty-line">{{ $t('team.loadFailed') }}</text>
+          <view class="team-btn" @tap="reload">{{ $t('team.retry') }}</view>
+        </view>
       </view>
-    </view>
+      <SettingsSection
+        v-if="sharing.available !== false"
+        :title="$t('team.usageSharingSectionTitle')"
+        :description="$t('team.sharingDesc')"
+      >
+        <SettingsRow :label="$t('team.sharingTitle')" :hint="sharingHint">
+          <AwdSwitch
+            :checked="!!sharing.enabled"
+            :disabled="busy || sharing.available === false"
+            @change="onToggleSharing"
+          />
+        </SettingsRow>
+      </SettingsSection>
+    </template>
 
     <!-- 态 2：已连接、没有团队。
          三条路并排，一条都不藏在二级菜单里（设计 §10.4 第 4 条）：
@@ -336,8 +351,9 @@
               </view>
             </view>
             <text class="team-footnote">{{ savedFormulaText }}</text>
+            <text class="team-footnote">{{ $t('team.hoursBasisNote') }}</text>
           </template>
-          <text v-else class="empty-line">{{ $t('team.emptyData') }}</text>
+          <text v-else class="empty-line">{{ $t(workloadBoardVisible ? 'team.emptyData' : 'team.boardOffEmpty') }}</text>
         </view>
       </view>
 
@@ -537,8 +553,8 @@
         </view>
       </view>
 
-      <!-- 项目 -->
-      <view class="section-card">
+      <!-- 项目（看板未开启时隐藏空项目卡，dev-board#1890 小问题 1） -->
+      <view v-if="workloadBoardVisible" class="section-card">
         <view class="section-header">
           <text class="section-title">{{ $t('team.projectsTitle') }}</text>
           <text class="section-subtitle">{{ $t('team.projectsNote') }}</text>
@@ -1056,6 +1072,8 @@ export default {
         if (!this.firm) this.scope = 'team'
       } catch (e) {
         this.loadError = true
+        // 断网或官网不可达时仍读本机共享状态，确保成员随时能关掉本机共享开关（dev-board#1890 小问题 4）
+        await this.loadSharing()
         return
       }
       await this.loadSharing()
@@ -1473,12 +1491,23 @@ export default {
       })
     },
     onToggleWorkloadBoard(next) {
-      this.run(async () => {
+      const apply = () => this.run(async () => {
         if (this.firm) await updateFirmWorkloadBoard(!!next)
         else await updateTeam({ workloadBoardEnabled: !!next })
         // 重新拉团队信息：后端借此用官网的权威值刷新本机缓存，再读一次共享状态
         await this.reload()
       })
+      if (!next) {
+        uni.showModal({
+          title: this.$t('team.workloadBoardLabel'),
+          content: this.$t('team.confirmDisableWorkloadBoard'),
+          success: (res) => {
+            if (res && res.confirm) apply()
+          },
+        })
+        return
+      }
+      apply()
     },
     onToggleSharing(next) {
       this.run(async () => {
@@ -1560,6 +1589,8 @@ export default {
           team_unavailable: 'team.skipTeamUnavailable',
           project_names_pending: 'team.skipProjectNamesPending',
           firm_not_opted_in: 'team.skipFirmNotOptedIn',
+          reconsent_required: 'team.skipReconsentRequired',
+          scope_changed: 'team.skipScopeChanged',
         }
         this.toast(this.$t(reasons[result.reason] || 'team.loadFailed'))
         // 卡在项目名这一关上时就地把确认框摆出来：只丢一句提示等于让用户自己去找入口
