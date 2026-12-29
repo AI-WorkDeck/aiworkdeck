@@ -33,12 +33,13 @@ public final class CompanyNetwork {
     private CompanyNetwork() {
     }
 
-    /** 对任何请求都回 407 的代理；打开期间本 JVM 新建的客户端都走它，{@link #off} 后改为直连。 */
+    /** 对任何请求都回 407（可用 {@link #answer} 换成别的拒绝）的代理；打开期间本 JVM 新建的客户端都走它，{@link #off} 后改为直连。 */
     public static final class PasswordProxy implements AutoCloseable {
         private final ServerSocket listener = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         private final ProxySelector before = ProxySelector.getDefault();
         public final AtomicInteger asked = new AtomicInteger();
         public volatile boolean off;
+        public volatile String answer = "407 Proxy Authentication Required";
 
         public PasswordProxy() throws IOException {
             Thread t = new Thread(this::serve, "password-proxy");
@@ -65,7 +66,7 @@ public final class CompanyNetwork {
                         // 只读到头结束
                     }
                     asked.incrementAndGet();
-                    s.getOutputStream().write(("HTTP/1.1 407 Proxy Authentication Required\r\n"
+                    s.getOutputStream().write(("HTTP/1.1 " + answer + "\r\n"
                             + "Proxy-Authenticate: Basic realm=\"corp\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                             .getBytes(StandardCharsets.ISO_8859_1));
                 } catch (IOException closed) {
