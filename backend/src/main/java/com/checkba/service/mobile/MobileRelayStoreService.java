@@ -4,6 +4,7 @@
 package com.checkba.service.mobile;
 
 import com.checkba.model.entity.MobileDeviceState;
+import com.checkba.model.entity.MobileFileBackup;
 import com.checkba.model.entity.MobileMediaInbox;
 import com.checkba.model.entity.MobileProjectDir;
 import com.checkba.repository.MobileDeviceStateRepository;
@@ -148,7 +149,8 @@ public class MobileRelayStoreService {
             directoryManifests.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey).ifPresent(directoryManifests::delete);
         int queued = 0;
         if (fileBackups != null) for (var row : fileBackups.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey)) {
-            if (row.isPendingDeletion() && !row.isHeld()) continue;
+            // A null time is a mark by an older server that may still be read as a single deleted file: settle it here.
+            if (row.isPendingDeletion() && MobileFileBackup.PURGE_NOW.equals(row.getPurgeAfter())) continue;
             row.purgeNow(); fileBackups.save(row); queued++;
         }
         log.info("[audit] mobile directory entry removed after desktop project delete: userId={}, deviceId={}, projectKey={}, backupsQueued={}",
