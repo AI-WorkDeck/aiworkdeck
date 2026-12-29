@@ -24,7 +24,7 @@
 | POST `/{id}/chat/stop` | `CHAT_STOP` |
 | GET `/api/mobile/assignments/inbox?assistantId=` | 既有 `LIST`，加可选 `assistantId` |
 
-- 开关 `mobile.relay.assistants-enabled` 默认 `true`，云端与桌面各读一次；关着回 `kind=ASSISTANTS_DISABLED`。桌面这侧还依赖 `mobile.relay.assignments-enabled`：那个关了整条中转都不取件。
+- 开关 `mobile.relay.assistants-enabled` 默认 `true`，云端与桌面各读一次；关着回 `kind=ASSISTANTS_DISABLED`。桌面这侧还依赖 `mobile.relay.assignments-enabled`：那个关了整条中转都不取件。普通项目的远程对话另有 `mobile.relay.workbench-enabled`（默认 `false`），入口 `RemoteTurnPolicy.prepare`，规则见 `ref/ai-chat/remote-turn.md`；中转动作还没接。
 - 桌面取件时带 `assistants=on|off`（旧版本不带）。云端据此当场回绝：不带 → `desktopStatus=UPDATE_REQUIRED`，`off` → `ASSISTANTS_DISABLED`。从没来取过件的（桌面关了中转、云端刚重启）等到超时是 `TIMEOUT`，不是「请更新」。**加新动作时要给取件参数加新的能力值**，否则认识旧动作的桌面只能靠 `UNKNOWN_ACTION` 回绝。
 - 不带 `deviceId` 时，助理动作与带 `assistantId` 的收件箱列表在在线设备里先挑报了 `assistants=on` 的，再挑刚连上、还没来取过件的（云端刚重启），再是会来取件但版本旧或关了开关的（立刻回「请更新」「未开放」），最后是门铃连了超过 90 秒从没取过件的（0.95 / 0.96，问它只会等到超时），各档内取最近活跃的（`MobileAssignmentRelayStore.assistantsRank`）；收件箱三个老动作仍只看最近活跃。
 - 给手机的时间（条目 `createdAt` / `finishedAt` / `trigger.scheduledFor`，对话消息 `createdAt`，交办 `nextFireAt` / `lastRun.*`，助理 `createdAt` / `updatedAt`）一律换成 UTC、到秒、以 `Z` 结尾（`MobileAssignmentInboxService.utcTime`），手机按自己的时区显示；**不许带偏移或时区名**：我们不向云端发送电脑的时区（负责人 2026-12-22 定）。`targetDate` 是纯日期、`timeOfDay` 是电脑上的钟点，都不换算。桌面本机接口（`/api/assistants*`、`/api/assignment-entries/*`）仍是无时区的本机时间，不走这个入口。0.97 桌面发的是无时区的本机时间，云端不改写，手机两种都要能读。钉子 `PhoneTimes.check`（走遍回包）：新增给手机的时间字段照样走 `utcTime`。

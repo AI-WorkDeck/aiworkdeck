@@ -425,6 +425,8 @@ public class UserMcpConnectionService {
         BooleanSupplier permitted = () -> allowed.getAsBoolean() && current.getAsBoolean();
         Map<String, Object> result;
         if ("stdio".equals(c.transport())) {
+            // 从手机或网页发起的一轮不在电脑上启动程序（dev-board#1918）
+            if (com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) throw new com.checkba.service.mobile.RemoteTurnPolicy.Refused();
             requireLocal(c); result = stdio.call(stdioConfig(c, secret), tool.name(), tool.inputSchema(), args, permitted);
         } else {
             String token = accessToken(scope, c, secret, permitted);

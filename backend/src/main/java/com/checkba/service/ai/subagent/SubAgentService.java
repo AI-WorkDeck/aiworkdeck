@@ -418,9 +418,12 @@ public class SubAgentService {
         String parentConversationId = parentCtx != null ? parentCtx.conversationId() : null;
         // 助理对话派出的子 Agent 用同一份工具名单（dev-board#2588）
         boolean assistantChat = parentCtx != null && toolRegistry.isAssistantChat(parentCtx.projectId());
-        List<ToolSpecification> session = assistantChat ? toolRegistry.assistantChatSpecifications(parentConversationId)
+        // 远程一轮派出的子 Agent 同样只读（dev-board#1918）
+        boolean remote = parentCtx != null && parentCtx.remoteReadOnly();
+        List<ToolSpecification> session = remote ? toolRegistry.remoteTurnSpecifications(parentConversationId, assistantChat)
+                : assistantChat ? toolRegistry.assistantChatSpecifications(parentConversationId)
                 : toolRegistry.getAllSpecifications(parentConversationId);
-        Set<String> allowed = resolveScope(toolScope, session, assistantChat);
+        Set<String> allowed = resolveScope(toolScope, session, assistantChat, remote);
         List<ToolSpecification> specs = session.stream()
                 .filter(s -> allowed.contains(s.name()))
                 .toList();
@@ -431,7 +434,8 @@ public class SubAgentService {
                 ? new ToolContext(null, null, null, modelId, specs, allowed, null, null,
                         () -> progress.isCancelled(null))
                 : new ToolContext(parentCtx.projectId(), parentCtx.conversationId(), parentCtx.userId(), modelId,
-                        specs, allowed, null, null, () -> progress.isCancelled(parentCtx), parentCtx.defaultOutputFolderId(), parentCtx.activeFileId(), parentCtx.fileChangeListener());
+                        specs, allowed, null, null, () -> progress.isCancelled(parentCtx), parentCtx.defaultOutputFolderId(), parentCtx.activeFileId(), parentCtx.fileChangeListener())
+                        .withRemoteReadOnly(remote);
 
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(SystemMessage.from(buildSystemPrompt(expectedOutput, allowed, mustConsult)));
@@ -766,7 +770,8 @@ public class SubAgentService {
         }
     }
 
-    private Set<String> resolveScope(List<String> toolScope, List<ToolSpecification> session, boolean assistantChat) {
+    private Set<String> resolveScope(List<String> toolScope, List<ToolSpecification> session, boolean assistantChat,
+                                     boolean remote) {
         Set<String> allowed = new LinkedHashSet<>();
         if (toolScope == null || toolScope.isEmpty()) {
             for (ToolSpecification spec : session) {
@@ -782,6 +787,7 @@ public class SubAgentService {
         }
         allowed.remove(DISPATCH_TOOL_NAME);
         allowed.remove(com.checkba.service.ai.AskUserQuestion.TOOL_NAME);
+        if (remote) allowed.retainAll(com.checkba.service.mobile.RemoteTurnPolicy.SUB_AGENT_TOOLS);
         if (assistantChat) allowed.retainAll(com.checkba.service.assistant.AssistantChatPolicy.SUB_AGENT_TOOLS);
         else allowed.removeAll(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS);
         return allowed;

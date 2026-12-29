@@ -19,6 +19,8 @@ import java.util.Map;
  * @param sourceFilters 来源过滤（如记忆作用域 project/file/global），空列表 = 不过滤
  * @param accessContext 访问上下文（userId/conversationId 等），实现据此做权限裁剪
  * @param limit         结果上限，非正数按实现默认值处理
+ * @param remoteReadOnly 宿主内部标记，不属于对外契约（不进 MCP 参数，也不进插件的公开 record）：这次检索来自手机或网页
+ *                       远程发起的一轮（dev-board#1918）。插件来源在自己的线程池里跑，线程变量带不过去，只能写在请求里
  */
 public record EvidenceQuery(
         String workspaceId,
@@ -26,10 +28,16 @@ public record EvidenceQuery(
         LocalDate asOf,
         List<String> sourceFilters,
         Map<String, String> accessContext,
-        int limit) {
+        int limit,
+        boolean remoteReadOnly) {
 
     public EvidenceQuery {
         sourceFilters = sourceFilters == null ? List.of() : List.copyOf(sourceFilters);
         accessContext = accessContext == null ? Map.of() : Map.copyOf(accessContext);
+    }
+
+    public EvidenceQuery(String workspaceId, String query, LocalDate asOf, List<String> sourceFilters,
+                         Map<String, String> accessContext, int limit) {
+        this(workspaceId, query, asOf, sourceFilters, accessContext, limit, false);
     }
 }

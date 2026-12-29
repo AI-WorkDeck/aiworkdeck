@@ -213,6 +213,10 @@ public class HostServiceRegistry {
         if (assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(contextProjectId)) {
             throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
         }
+        // 远程一轮只读（dev-board#1918），同样是第二道
+        if (com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) {
+            throw new IllegalArgumentException(com.checkba.service.mobile.RemoteTurnPolicy.refusal());
+        }
         if (fileAccess == null) {
             throw new IllegalArgumentException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         }

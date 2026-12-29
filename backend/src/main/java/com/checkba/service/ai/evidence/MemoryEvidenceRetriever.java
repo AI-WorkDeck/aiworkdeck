@@ -46,6 +46,11 @@ public class MemoryEvidenceRetriever implements EvidenceRetriever {
     }
 
     @Override
+    public boolean allowedInRemoteTurn() {
+        return true;
+    }
+
+    @Override
     public List<EvidenceItem> retrieve(EvidenceQuery query) {
         Long projectId = parseWorkspaceId(query.workspaceId());
         if (projectId == null) {
